@@ -338,31 +338,13 @@ WOLFSSL_TEST_VIS void wc_MemZero_Add(const char* name, const void* addr,
 WOLFSSL_LOCAL void wc_MemZero_Check(void* addr, size_t len);
 #endif
 
-/* wc_compat.h may have declared this first; -Wredundant-decls rejects both */
-#ifndef WC_FORCE_ZERO_DECLARED
-    #define WC_FORCE_ZERO_DECLARED
-    #ifdef WOLFSSL_NO_FORCE_ZERO
-        /* NOLINTNEXTLINE(readability-redundant-declaration) */
-        void ForceZero(void* mem, size_t len);
-        #undef wc_ForceZero
-        #define wc_ForceZero ForceZero
-    #else
-        /* NOLINTNEXTLINE(readability-redundant-declaration) */
-        WOLFSSL_API void wc_ForceZero(void *mem, size_t len);
-    #endif
-#endif
+/* wc_ForceZero()/wc_ConstantCompare() are declared in wc_port.h. */
 
 #if defined(USE_INTEGER_HEAP_MATH) || defined(OPENSSL_EXTRA)
 /* implementation behind the default XREALLOC_SCRUBBED() (types.h).
  * Internal: WOLFSSL_TEST_VIS only so test.c and api.c can exercise it. */
 WOLFSSL_TEST_VIS void *wc_ReallocScrubbed(void *ptr, size_t oldSz,
                                           size_t size, void *heap, int type);
-#endif
-
-#if !defined(WOLFSSL_NO_CONST_CMP) && !defined(WC_NO_CONST_CMP_API)
-/* Compare length bytes of a and b in constant time.
- * Returns 0 if equal, positive if they differ, and 1 if length is negative. */
-WOLFSSL_API int wc_ConstantCompare(const byte* a, const byte* b, int length);
 #endif
 
 #ifdef WC_DEBUG_CIPHER_LIFECYCLE
