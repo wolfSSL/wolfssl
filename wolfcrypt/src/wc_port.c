@@ -109,14 +109,13 @@ Threading/Mutex options:
 
 #include <wolfssl/wolfcrypt/libwolfssl_sources.h>
 
-/* ForceZero() for the scrubbing reallocator below */
-#if defined(USE_INTEGER_HEAP_MATH) || defined(OPENSSL_EXTRA)
+/* ForceZero()/ConstantCompare() for the exported wrappers and the
+ * scrubbing reallocator below */
 #ifdef NO_INLINE
     #include <wolfssl/wolfcrypt/misc.h>
 #else
     #define WOLFSSL_MISC_INCLUDED
     #include <wolfcrypt/src/misc.c>
-#endif
 #endif
 
 #ifdef __APPLE__
@@ -815,6 +814,25 @@ WC_NO_INLINE void wc_BarrierDataSink(void* p)
         *(void (* const volatile *)(void*))&wc_BarrierDataSinkPtr;
     fn(p);
 }
+
+/* Exported wrappers; here rather than memory.c, which some builds omit. */
+#ifndef WOLFSSL_NO_FORCE_ZERO
+void wc_ForceZero(void *mem, size_t len)
+{
+    /* ForceZero() may call XMEMSET(), and memset(NULL, 0, 0) is undefined. */
+    if (len > 0) {
+        ForceZero(mem, len);
+    }
+}
+#endif /* !WOLFSSL_NO_FORCE_ZERO */
+
+#if !defined(WOLFSSL_NO_CONST_CMP) && !defined(WC_NO_CONST_CMP_API)
+int wc_ConstantCompare(const unsigned char* a,
+    const unsigned char* b, int length)
+{
+    return ConstantCompare(a, b, length);
+}
+#endif /* !WOLFSSL_NO_CONST_CMP */
 
 #if defined(USE_INTEGER_HEAP_MATH) || defined(OPENSSL_EXTRA)
 /* Make sure we zero memory even when we do not have ForceZero. */

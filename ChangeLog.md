@@ -230,6 +230,10 @@
 * Fixed `wolfSSL_CTX_set1_sigalgs_list()` on a context whose cipher suites
   had not been built yet: `wolfSSL_new()` left them empty and the handshake
   failed. by @SparkiDev (PR 12259)
+* **Fix (`wc_ForceZero()`/`wc_ConstantCompare()` undefined without
+  `memory.c`)**: `--disable-memory`, `--enable-leanpsk` and `--enable-leantls`
+  builds could not link them.  Both moved to `wc_port.c`, declared in
+  `wc_port.h`.  No ABI change.
 
 ## Fixes
 
