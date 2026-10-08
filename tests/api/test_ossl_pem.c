@@ -540,8 +540,10 @@ int test_wolfSSL_PEM_PrivateKey_dsa(void)
 #else
     ExpectIntEQ(BIO_pending(bio), 2390);
 #endif
-    BIO_reset(bio);
 #endif
+    /* Drop what was written above, in every build, so the check below
+     * counts one write. */
+    BIO_reset(bio);
 
     ExpectIntEQ(PEM_write_bio_PrivateKey(bio, pkey, NULL, NULL, 0, NULL, NULL),
         1);

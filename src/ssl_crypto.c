@@ -865,6 +865,11 @@ int wolfSSL_SHA3_224_Init(WOLFSSL_SHA3_224_CTX* sha3_224)
 {
     /* Ensure WOLFSSL_SHA3_224_CTX is big enough for wolfCrypt wc_Sha3. */
     WOLFSSL_ASSERT_SIZEOF_GE(WOLFSSL_SHA3_224_CTX, wc_Sha3);
+    /* And no bigger than needed: the holder is an array of pointers, and
+     * sizing it in bytes made every EVP_MD_CTX eight times too big. Checks
+     * the holder, as ALIGN16 pads the context. */
+    wc_static_assert(sizeof(((WOLFSSL_SHA3_224_CTX*)0)->holder) <
+        sizeof(wc_Sha3) + sizeof(void*));
 
     WOLFSSL_ENTER("SHA3_224_Init");
 
@@ -3803,6 +3808,16 @@ int wolfSSL_RAND_Init(void)
 {
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
 #ifdef HAVE_GLOBAL_RNG
+#if !defined(WOLFSSL_MUTEX_INITIALIZER) && !defined(SINGLE_THREADED)
+    /* Without a static initializer the mutex only exists after
+     * wolfSSL_Init(), so report no global RNG and let the caller make one.
+     * SINGLE_THREADED has no real mutex, so RAND_* keeps working there before
+     * wolfSSL_Init(). */
+    if (globalRNGMutex_valid != 1) {
+        WOLFSSL_MSG("Global RNG mutex not initialized - call wolfSSL_Init()");
+        return ret;
+    }
+#endif
     if (wc_LockMutex(&globalRNGMutex) == 0) {
         if (WOLFSSL_ATOMIC_LOAD(initGlobalRNG) == 0) {
             ret = wc_InitRng(&globalRNG);

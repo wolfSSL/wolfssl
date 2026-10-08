@@ -236,6 +236,61 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
  * @return  RSA key on success.
  * @return  NULL on failure.
  */
+/* Get the RNG that blinds private key operations, creating it on first use.
+ * Not done in wolfSSL_RSA_new_ex() as seeding a DRBG is costly and public key
+ * operations never need it. No lock: a wolfCrypt RSA key can't be used by two
+ * threads at once (key->state), so neither can this.
+ *
+ * @param [in, out] rsa  RSA key.
+ * @return  The RNG set on the wolfCrypt key on success.
+ * @return  NULL when no RNG could be provided.
+ */
+WC_RNG* wolfssl_rsa_ensure_rng(WOLFSSL_RSA* rsa)
+{
+#if !defined(HAVE_FIPS) && defined(WC_RSA_BLINDING)
+    RsaKey* key;
+    WC_RNG* rng;
+    int own = 1;
+
+    if ((rsa == NULL) || (rsa->internal == NULL)) {
+        return NULL;
+    }
+    key = (RsaKey*)rsa->internal;
+    if (key->rng != NULL) {
+        return key->rng;
+    }
+
+    rng = (WC_RNG*)XMALLOC(sizeof(WC_RNG), rsa->heap, DYNAMIC_TYPE_RNG);
+#if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
+    if ((rng != NULL) && (wc_InitRng_ex(rng, rsa->heap, rsa->devId) != 0)) {
+#else
+    if ((rng != NULL) && (wc_InitRng_ex(rng, rsa->heap, INVALID_DEVID) != 0)) {
+#endif
+        WOLFSSL_MSG("InitRng failure, attempting to use global RNG");
+        XFREE(rng, rsa->heap, DYNAMIC_TYPE_RNG);
+        rng = NULL;
+    }
+    if (rng == NULL) {
+        /* Get the wolfSSL global RNG - not thread safe. */
+        rng = wolfssl_get_global_rng();
+        own = 0;
+    }
+    if (rng == NULL) {
+        WOLFSSL_ERROR_MSG("wolfSSL_RSA no WC_RNG for blinding");
+        return NULL;
+    }
+
+    (void)wc_RsaSetRNG(key, rng);
+    rsa->ownRng = (byte)own;
+
+    return rng;
+#else
+    (void)rsa;
+    return NULL;
+#endif /* !HAVE_FIPS && WC_RSA_BLINDING */
+}
+
+
 WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
 {
     WOLFSSL_RSA* rsa = NULL;
@@ -265,6 +320,10 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
         XMEMSET(rsa, 0, sizeof(WOLFSSL_RSA));
         /* Cache heap to use for all allocations. */
         rsa->heap = heap;
+    #if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
+        /* For the blinding RNG, created on first use. */
+        rsa->devId = devId;
+    #endif
     #ifdef OPENSSL_EXTRA
         /* Always have a method set. */
         rsa->meth = wolfSSL_RSA_get_default_method();
@@ -285,37 +344,10 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
             rsaKeyInited = 1;
         }
     }
-    #if !defined(HAVE_FIPS) && defined(WC_RSA_BLINDING)
     if (!err) {
-        WC_RNG* rng;
+        /* The blinding RNG is set up by wolfssl_rsa_ensure_rng() on the first
+         * private key operation, as seeding it is costly. */
 
-        /* Create a local RNG. */
-        rng = (WC_RNG*)XMALLOC(sizeof(WC_RNG), heap, DYNAMIC_TYPE_RNG);
-        if ((rng != NULL) && (wc_InitRng_ex(rng, heap, devId) != 0)) {
-            WOLFSSL_MSG("InitRng failure, attempting to use global RNG");
-            XFREE(rng, heap, DYNAMIC_TYPE_RNG);
-            rng = NULL;
-        }
-
-        rsa->ownRng = 1;
-        if (rng == NULL) {
-            /* Get the wolfSSL global RNG - not thread safe. */
-            rng = wolfssl_get_global_rng();
-            rsa->ownRng = 0;
-        }
-        if (rng == NULL) {
-            /* Couldn't create global either. */
-            WOLFSSL_ERROR_MSG("wolfSSL_RSA_new no WC_RNG for blinding");
-            err = 1;
-        }
-        else {
-            /* Set the local or global RNG into the wolfCrypt RSA key. */
-            (void)wc_RsaSetRNG(key, rng);
-            /* Won't fail as key and rng are not NULL. */
-        }
-    }
-    #endif /* !HAVE_FIPS && WC_RSA_BLINDING */
-    if (!err) {
         /* Set wolfCrypt RSA key into RSA key. */
         rsa->internal = key;
         /* Data from external RSA key has not been set into internal one. */
@@ -2425,8 +2457,8 @@ WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA* rsa, WC_RNG** tmpRng, int* initTmpRng)
         *initTmpRng = 0;
 
     #if !defined(HAVE_FIPS) && defined(WC_RSA_BLINDING)
-        /* Use wolfCrypt RSA key's RNG if available/set. */
-        rng = ((RsaKey*)rsa->internal)->rng;
+        /* Use wolfCrypt RSA key's RNG, setting it up if needed. */
+        rng = wolfssl_rsa_ensure_rng(rsa);
     #endif
     }
     if ((!err) && (rng == NULL) && (tmpRng != NULL)) {
@@ -3643,6 +3675,14 @@ int wolfSSL_RSA_private_decrypt(int len, const unsigned char* from,
             ret = WOLFSSL_FATAL_ERROR;
         }
     }
+
+    /* Uses the wolfCrypt key's RNG, so set it up first. */
+#if !defined(HAVE_FIPS) && defined(WC_RSA_BLINDING)
+    if ((ret == 0) && (wolfssl_rsa_ensure_rng(rsa) == NULL)) {
+        WOLFSSL_ERROR_MSG("No RNG for RSA blinding");
+        ret = WOLFSSL_FATAL_ERROR;
+    }
+#endif
 
     if (ret == 0) {
         /* Use wolfCrypt to private-decrypt with RSA key.
