@@ -2010,8 +2010,9 @@ int test_evp_cipher_aes_ccm_iv_gen(void)
             ivs[0]), WOLFSSL_SUCCESS);
         ExpectBufEQ(ivs[0], iv, NONCE_SZ);
         if (m == 0) {
+            /* CCM seals in Update. */
             ExpectIntEQ(EVP_CipherUpdate(encCtx, cipherText, &outl, plainText,
-                sizeof(plainText)), WOLFSSL_SUCCESS);
+                sizeof(plainText)), WOLFSSL_FAILURE);
             ExpectIntEQ(EVP_CipherFinal(encCtx, cipherText, &outl),
                 WOLFSSL_FAILURE);
         }
@@ -2543,12 +2544,12 @@ int test_evp_cipher_aes_ccm_message_iv(void)
         ExpectIntEQ(EVP_EncryptInit_ex(decryptCtx, NULL, NULL, NULL, NULL),
                     WOLFSSL_SUCCESS);
         ExpectIntEQ(EVP_EncryptUpdate(decryptCtx, output, &len, input,
-                                     sizeof(input)), WOLFSSL_SUCCESS);
+                                     sizeof(input)), WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_EncryptFinal_ex(decryptCtx, output, &len),
                     WOLFSSL_FAILURE);
 
         ExpectIntEQ(EVP_EncryptUpdate(ctx, output, &len, input,
-                                     sizeof(input)), WOLFSSL_SUCCESS);
+                                     sizeof(input)), WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_EncryptFinal_ex(ctx, output, &len),
                     WOLFSSL_FAILURE);
 
@@ -2617,6 +2618,140 @@ int test_evp_cipher_aes_ccm_message_iv(void)
     return EXPECT_RESULT();
 }
 
+/* CCM is done in EVP_CipherUpdate(), as OpenSSL does: the payload goes in
+ * one call, which returns the data and, on decrypt, checks the tag. Final
+ * returns no data and only does an empty message itself. */
+int test_evp_cipher_aes_ccm_update_msg(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_AESCCM) && \
+    defined(WOLFSSL_AES_128) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    EVP_CIPHER_CTX* ctx = NULL;
+    byte key[AES_128_KEY_SIZE];
+    byte iv[GCM_NONCE_MID_SZ];
+    byte aad[5] = {1, 2, 3, 4, 5};
+    byte pt[20];
+    byte ct[sizeof(pt)];
+    byte ct2[sizeof(pt)];
+    byte dec[sizeof(pt)];
+    byte tag[WC_AES_BLOCK_SIZE];
+    byte tag2[WC_AES_BLOCK_SIZE];
+    byte emptyTag[WC_AES_BLOCK_SIZE];
+    int len = 0;
+    int i;
+
+    XMEMSET(key, 0x11, sizeof(key));
+    XMEMSET(iv, 0x22, sizeof(iv));
+    XMEMSET(pt, 0x33, sizeof(pt));
+    XMEMSET(tag, 0, sizeof(tag));
+    XMEMSET(tag2, 0, sizeof(tag2));
+    XMEMSET(emptyTag, 0, sizeof(emptyTag));
+
+    /* Seal: length, AAD, then the payload, which returns the data. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_ccm(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &len, NULL, (int)sizeof(pt)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(len, (int)sizeof(pt));
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &len, NULL, -1), WOLFSSL_FAILURE);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &len, aad, (int)sizeof(aad)),
+        WOLFSSL_SUCCESS);
+    /* No input for a payload. */
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, ct, &len, NULL, (int)sizeof(pt)),
+        WOLFSSL_FAILURE);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, ct, &len, pt, (int)sizeof(pt)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(len, (int)sizeof(pt));
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, ct, &len), WOLFSSL_SUCCESS);
+    ExpectIntEQ(len, 0);
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG,
+        (int)sizeof(tag), tag), WOLFSSL_SUCCESS);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+#ifdef HAVE_AESGCM
+    /* Only CCM takes a length declaration. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_gcm(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &len, NULL, (int)sizeof(pt)),
+        WOLFSSL_FAILURE);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+#endif
+
+    /* EVP_Cipher() gives the same message. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_ccm(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_Cipher(ctx, NULL, aad, sizeof(aad)), (int)sizeof(aad));
+    ExpectIntEQ(EVP_Cipher(ctx, ct2, pt, sizeof(pt)), (int)sizeof(pt));
+    ExpectIntGE(EVP_Cipher(ctx, NULL, NULL, 0), 0);
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG,
+        (int)sizeof(tag2), tag2), WOLFSSL_SUCCESS);
+    ExpectBufEQ(ct2, ct, sizeof(ct));
+    ExpectBufEQ(tag2, tag, sizeof(tag));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Open: the payload call checks the tag; Final follows its result. */
+    for (i = 0; i < 2; i++) {
+        tag[0] ^= (byte)i;
+        ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+        ExpectIntEQ(EVP_DecryptInit_ex(ctx, EVP_aes_128_ccm(), NULL, key, iv),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG,
+            (int)sizeof(tag), tag), WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_DecryptUpdate(ctx, NULL, &len, NULL, (int)sizeof(ct)),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_DecryptUpdate(ctx, NULL, &len, aad, (int)sizeof(aad)),
+            WOLFSSL_SUCCESS);
+        XMEMSET(dec, 0, sizeof(dec));
+        ExpectIntEQ(EVP_DecryptUpdate(ctx, dec, &len, ct, (int)sizeof(ct)),
+            (i == 0) ? WOLFSSL_SUCCESS : WOLFSSL_FAILURE);
+        if (i == 0) {
+            ExpectIntEQ(len, (int)sizeof(ct));
+            ExpectBufEQ(dec, pt, sizeof(pt));
+        }
+        ExpectIntEQ(EVP_DecryptFinal_ex(ctx, dec, &len),
+            (i == 0) ? WOLFSSL_SUCCESS : WOLFSSL_FAILURE);
+        ExpectIntEQ(len, 0);
+        EVP_CIPHER_CTX_free(ctx);
+        ctx = NULL;
+    }
+
+    /* AAD only: Final does the empty message, and checks its tag. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_ccm(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &len, aad, (int)sizeof(aad)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, ct, &len), WOLFSSL_SUCCESS);
+    ExpectIntEQ(len, 0);
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG,
+        (int)sizeof(emptyTag), emptyTag), WOLFSSL_SUCCESS);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+    for (i = 0; i < 2; i++) {
+        emptyTag[0] ^= (byte)i;
+        ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+        ExpectIntEQ(EVP_DecryptInit_ex(ctx, EVP_aes_128_ccm(), NULL, key, iv),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG,
+            (int)sizeof(emptyTag), emptyTag), WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_DecryptUpdate(ctx, NULL, &len, aad, (int)sizeof(aad)),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_DecryptFinal_ex(ctx, dec, &len),
+            (i == 0) ? WOLFSSL_SUCCESS : WOLFSSL_FAILURE);
+        EVP_CIPHER_CTX_free(ctx);
+        ctx = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_evp_cipher_aes_ccm_iv_lifecycle(void)
 {
     EXPECT_DECLS;
@@ -2654,7 +2789,7 @@ int test_evp_cipher_aes_ccm_iv_lifecycle(void)
                                       key, NULL), WOLFSSL_SUCCESS);
         ExpectIntLT(EVP_Cipher(fresh, ct, input, sizeof(input)), 0);
         ExpectIntEQ(EVP_EncryptUpdate(fresh, ct, &len, input,
-                                     sizeof(input)), WOLFSSL_SUCCESS);
+                                     sizeof(input)), WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_EncryptFinal_ex(fresh, ct, &len), WOLFSSL_FAILURE);
 
         /* Reset keeps ctx->iv, so a key-only re-init must stay blocked. */
@@ -2693,14 +2828,15 @@ int test_evp_cipher_aes_ccm_iv_lifecycle(void)
             XMEMSET(pt, 0, sizeof(pt));
             ExpectIntEQ(EVP_DecryptUpdate(dec, pt, &len, ct, sizeof(ct)),
                         WOLFSSL_SUCCESS);
-            ExpectIntEQ(EVP_DecryptFinal_ex(dec, pt, &len), WOLFSSL_SUCCESS);
             ExpectIntEQ(len, (int)sizeof(pt));
+            ExpectIntEQ(EVP_DecryptFinal_ex(dec, pt, &len), WOLFSSL_SUCCESS);
+            ExpectIntEQ(len, 0);
             ExpectBufEQ(pt, input, sizeof(input));
         }
         ExpectIntEQ(EVP_EncryptInit_ex(dec, NULL, NULL, NULL, NULL),
                     WOLFSSL_SUCCESS);
         ExpectIntEQ(EVP_EncryptUpdate(dec, pt, &len, input, sizeof(input)),
-                    WOLFSSL_SUCCESS);
+                    WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_EncryptFinal_ex(dec, pt, &len), WOLFSSL_FAILURE);
 
         /* An encrypt Final keeps the IV for a NULL-IV decrypt reinit. */
@@ -2740,7 +2876,7 @@ int test_evp_cipher_aes_ccm_iv_lifecycle(void)
         ExpectIntEQ(EVP_EncryptUpdate(enc, NULL, &len, aad, sizeof(aad)),
                     WOLFSSL_SUCCESS);
         ExpectIntEQ(EVP_EncryptUpdate(enc, ct, &len, input,
-                                     sizeof(input)), WOLFSSL_SUCCESS);
+                                     sizeof(input)), WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_EncryptFinal_ex(enc, ct, &len), WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_CIPHER_CTX_ctrl(enc, EVP_CTRL_GCM_SET_IV_FIXED,
                                        4, iv), WOLFSSL_SUCCESS);
@@ -2810,10 +2946,10 @@ int test_evp_cipher_aes_ccm_iv_lifecycle(void)
             ExpectIntEQ(EVP_CIPHER_CTX_ctrl(enc, EVP_CTRL_CCM_GET_TAG,
                         sizeof(tag), tag), WOLFSSL_SUCCESS);
             XMEMSET(pt, 0, sizeof(pt));
-            ExpectIntEQ(EVP_DecryptUpdate(dec, pt, &len, ct, sizeof(ct)),
-                        WOLFSSL_SUCCESS);
             ExpectIntEQ(EVP_CIPHER_CTX_ctrl(dec, EVP_CTRL_CCM_SET_TAG,
                         sizeof(tag), tag), WOLFSSL_SUCCESS);
+            ExpectIntEQ(EVP_DecryptUpdate(dec, pt, &len, ct, sizeof(ct)),
+                        WOLFSSL_SUCCESS);
             ExpectIntEQ(EVP_DecryptFinal_ex(dec, pt, &len), WOLFSSL_SUCCESS);
             ExpectBufEQ(pt, input, sizeof(input));
         }
@@ -3004,12 +3140,13 @@ int test_wolfssl_EVP_aes_ccm(void)
             ExpectIntEQ(1, EVP_DecryptInit_ex(&de[i], NULL, NULL, key, iv));
 
         }
+        /* CCM checks the tag in Update, so it's set first. */
+        ExpectIntEQ(1, EVP_CIPHER_CTX_ctrl(&de[i], EVP_CTRL_CCM_SET_TAG,
+            AES_BLOCK_SIZE, tag));
         ExpectIntEQ(1, EVP_DecryptUpdate(&de[i], NULL, &len, aad, aadSz));
         ExpectIntEQ(1, EVP_DecryptUpdate(&de[i], decryptedtxt, &len, ciphertxt,
             ciphertxtSz));
         decryptedtxtSz = len;
-        ExpectIntEQ(1, EVP_CIPHER_CTX_ctrl(&de[i], EVP_CTRL_CCM_SET_TAG,
-            AES_BLOCK_SIZE, tag));
         ExpectIntEQ(1, EVP_DecryptFinal_ex(&de[i], decryptedtxt, &len));
         decryptedtxtSz += len;
         ExpectIntEQ(ciphertxtSz, decryptedtxtSz);
@@ -3021,7 +3158,7 @@ int test_wolfssl_EVP_aes_ccm(void)
         ExpectIntEQ(1, EVP_CIPHER_CTX_ctrl(&de[i], EVP_CTRL_CCM_SET_TAG,
             AES_BLOCK_SIZE, tag));
         /* fail due to wrong tag */
-        ExpectIntEQ(1, EVP_DecryptUpdate(&de[i], decryptedtxt, &len, ciphertxt,
+        ExpectIntEQ(0, EVP_DecryptUpdate(&de[i], decryptedtxt, &len, ciphertxt,
             ciphertxtSz));
         ExpectIntEQ(0, EVP_DecryptFinal_ex(&de[i], decryptedtxt, &len));
         ExpectIntEQ(0, len);
@@ -4119,8 +4256,11 @@ int test_evp_cipher_aead_iv_gen_state(void)
                 ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG,
                     TAG_SZ, tags[1]), WOLFSSL_SUCCESS);
                 if (i == 0) {
+                    /* CCM checks the tag in Update, GCM in Final. */
                     ExpectIntEQ(EVP_CipherUpdate(ctx, calcPlainText, &outl,
-                        cipherText[1], sizeof(plainText)), WOLFSSL_SUCCESS);
+                        cipherText[1], sizeof(plainText)),
+                        ((k == 0) && !isGcm[c]) ? WOLFSSL_FAILURE :
+                        WOLFSSL_SUCCESS);
                     ExpectIntEQ(EVP_CipherFinal(ctx, calcPlainText, &outl),
                         (k == 0) ? WOLFSSL_FAILURE : WOLFSSL_SUCCESS);
                 }
@@ -4186,8 +4326,11 @@ int test_evp_cipher_aead_iv_gen_state(void)
                 ExpectIntEQ(EVP_CipherUpdate(ctx, NULL, &outl, aad,
                     sizeof(aad)), WOLFSSL_SUCCESS);
             }
+            /* CCM checks the tag in Update, GCM in Final. */
             ExpectIntEQ(EVP_CipherUpdate(ctx, calcPlainText, &outl,
-                cipherText[rec], sizeof(plainText)), WOLFSSL_SUCCESS);
+                cipherText[rec], sizeof(plainText)),
+                (isGcm[c] || (withAad == (rec == 0))) ? WOLFSSL_SUCCESS :
+                WOLFSSL_FAILURE);
             ExpectIntEQ(EVP_CipherFinal(ctx, calcPlainText, &outl),
                 (withAad == (rec == 0)) ? WOLFSSL_SUCCESS : WOLFSSL_FAILURE);
             EVP_CIPHER_CTX_free(ctx);
@@ -4680,8 +4823,11 @@ int test_wolfssl_EVP_sm4_aead_iv_gen(void)
         tag[0] ^= 0x01;
         ExpectIntEQ(EVP_CIPHER_CTX_ctrl(decCtx, EVP_CTRL_GCM_SET_TAG,
             sizeof(tag), tag), WOLFSSL_SUCCESS);
+        /* CCM checks the tag in Update, GCM in Final. */
         ExpectIntEQ(EVP_CipherUpdate(decCtx, calcPlainText, &outl, cipherText,
-            sizeof(cipherText)), WOLFSSL_SUCCESS);
+            sizeof(cipherText)),
+            (EVP_CIPHER_mode(ciphers[c]) == EVP_CIPH_CCM_MODE) ?
+            WOLFSSL_FAILURE : WOLFSSL_SUCCESS);
         ExpectIntNE(EVP_CipherFinal(decCtx, calcPlainText, &outl),
             WOLFSSL_SUCCESS);
         tag[0] ^= 0x01;
@@ -5056,18 +5202,18 @@ int test_evp_cipher_sm4_ccm_message_iv(void)
         ExpectIntEQ(EVP_EncryptInit_ex(decryptCtx, NULL, NULL, NULL, NULL),
                     WOLFSSL_SUCCESS);
         ExpectIntEQ(EVP_EncryptUpdate(decryptCtx, output, &len, input,
-                                     sizeof(input)), WOLFSSL_SUCCESS);
+                                     sizeof(input)), WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_EncryptFinal_ex(decryptCtx, output, &len),
                     WOLFSSL_FAILURE);
 
         ExpectIntEQ(EVP_EncryptUpdate(ctx, output, &len, input,
-                                     sizeof(input)), WOLFSSL_SUCCESS);
+                                     sizeof(input)), WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_EncryptFinal_ex(ctx, output, &len),
                     WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_EncryptInit_ex(ctx, NULL, NULL, NULL, NULL),
                     WOLFSSL_SUCCESS);
         ExpectIntEQ(EVP_EncryptUpdate(ctx, output, &len, input,
-                                     sizeof(input)), WOLFSSL_SUCCESS);
+                                     sizeof(input)), WOLFSSL_FAILURE);
         ExpectIntEQ(EVP_EncryptFinal_ex(ctx, output, &len),
                     WOLFSSL_FAILURE);
 
@@ -5234,12 +5380,13 @@ int test_wolfssl_EVP_sm4_ccm(void)
             ExpectIntEQ(1, EVP_DecryptInit_ex(&de[i], NULL, NULL, key, iv));
 
         }
+        /* CCM checks the tag in Update, so it's set first. */
+        ExpectIntEQ(1, EVP_CIPHER_CTX_ctrl(&de[i], EVP_CTRL_CCM_SET_TAG,
+            SM4_BLOCK_SIZE, tag));
         ExpectIntEQ(1, EVP_DecryptUpdate(&de[i], NULL, &len, aad, aadSz));
         ExpectIntEQ(1, EVP_DecryptUpdate(&de[i], decryptedtxt, &len, ciphertxt,
             ciphertxtSz));
         decryptedtxtSz = len;
-        ExpectIntEQ(1, EVP_CIPHER_CTX_ctrl(&de[i], EVP_CTRL_CCM_SET_TAG,
-            SM4_BLOCK_SIZE, tag));
         ExpectIntEQ(1, EVP_DecryptFinal_ex(&de[i], decryptedtxt, &len));
         decryptedtxtSz += len;
         ExpectIntEQ(ciphertxtSz, decryptedtxtSz);
@@ -5251,7 +5398,7 @@ int test_wolfssl_EVP_sm4_ccm(void)
         ExpectIntEQ(1, EVP_CIPHER_CTX_ctrl(&de[i], EVP_CTRL_CCM_SET_TAG,
             SM4_BLOCK_SIZE, tag));
         /* fail due to wrong tag */
-        ExpectIntEQ(1, EVP_DecryptUpdate(&de[i], decryptedtxt, &len, ciphertxt,
+        ExpectIntEQ(0, EVP_DecryptUpdate(&de[i], decryptedtxt, &len, ciphertxt,
             ciphertxtSz));
         ExpectIntEQ(0, EVP_DecryptFinal_ex(&de[i], decryptedtxt, &len));
         ExpectIntEQ(0, len);
@@ -6115,6 +6262,8 @@ static int test_evp_aead_reinit_one(const EVP_CIPHER* cipher)
     byte tag[WC_AES_BLOCK_SIZE];
     int len = 0;
     int total = 0;
+    /* CCM opens the whole message in Update: with no tag set, it fails. */
+    int isCcm = (EVP_CIPHER_mode(cipher) == EVP_CIPH_CCM_MODE);
 
     XMEMSET(key, 0x11, sizeof(key));
     XMEMSET(iv1, 0x22, sizeof(iv1));
@@ -6166,15 +6315,15 @@ static int test_evp_aead_reinit_one(const EVP_CIPHER* cipher)
     ExpectIntEQ(EVP_DecryptInit_ex(ctx, cipher, NULL, key, iv1),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(EVP_DecryptUpdate(ctx, out, &len, first, (int)sizeof(first)),
-        WOLFSSL_SUCCESS);
+        isCcm ? WOLFSSL_FAILURE : WOLFSSL_SUCCESS);
     ExpectIntEQ(EVP_DecryptInit_ex(ctx, NULL, NULL, NULL, iv2),
         WOLFSSL_SUCCESS);
     XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG,
+        (int)sizeof(refTag), refTag), WOLFSSL_SUCCESS);
     ExpectIntEQ(EVP_DecryptUpdate(ctx, out, &len, refCt, (int)sizeof(msg)),
         WOLFSSL_SUCCESS);
     total = len;
-    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG,
-        (int)sizeof(refTag), refTag), WOLFSSL_SUCCESS);
     ExpectIntEQ(EVP_DecryptFinal_ex(ctx, out + total, &len), WOLFSSL_SUCCESS);
     total += len;
     ExpectIntEQ(total, (int)sizeof(msg));
@@ -6523,6 +6672,346 @@ int test_evp_cipher_aes_xts_devid(void)
     ExpectIntEQ(test_evp_xts_devid_one(EVP_aes_256_xts(),
         2 * AES_256_KEY_SIZE), TEST_SUCCESS);
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* EVP_CipherInit() on a context that already holds a cipher must adopt the new
+ * one.
+ */
+int test_wolfssl_EVP_cipher_reinit(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(HAVE_AES_CBC)
+    byte key[32];
+    byte iv[16];
+    int i;
+    /* Ciphers sharing a key schedule or name prefix. */
+    struct {
+        const EVP_CIPHER* (*get)(void);
+        int keyLen;
+        int blockSize;
+    } ciphers[] = {
+    #ifdef WOLFSSL_AES_128
+        { EVP_aes_128_cbc, 16, 16 },
+    #endif
+    /* So an AES-192 only build has no empty initializer. */
+    #ifdef WOLFSSL_AES_192
+        { EVP_aes_192_cbc, 24, 16 },
+    #endif
+    #ifdef WOLFSSL_AES_256
+        { EVP_aes_256_cbc, 32, 16 },
+    #endif
+    #ifdef HAVE_AES_ECB
+        #ifdef WOLFSSL_AES_128
+        { EVP_aes_128_ecb, 16, 16 },
+        #endif
+    #endif
+    #ifndef NO_DES3
+        { EVP_des_cbc,      8,  8 },
+        { EVP_des_ede3_cbc, 24, 8 },
+        #ifdef WOLFSSL_DES_ECB
+        { EVP_des_ecb,      8,  8 },
+        { EVP_des_ede3_ecb, 24, 8 },
+        #endif
+    #endif
+    };
+    int n = (int)(sizeof(ciphers) / sizeof(ciphers[0]));
+    int j;
+
+    for (i = 0; i < (int)sizeof(key); i++) key[i] = (byte)i;
+    for (i = 0; i < (int)sizeof(iv);  i++) iv[i]  = (byte)(0x80 + i);
+
+    /* Every ordered pair. */
+    for (i = 0; i < n; i++) {
+        for (j = 0; j < n; j++) {
+            EVP_CIPHER_CTX* ctx = NULL;
+            EVP_CIPHER_CTX* fresh = NULL;
+
+            ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+            ExpectIntEQ(1, EVP_EncryptInit_ex(ctx, ciphers[i].get(), NULL, key,
+                iv));
+            ExpectIntEQ(1, EVP_EncryptInit_ex(ctx, ciphers[j].get(), NULL, key,
+                iv));
+
+            /* Must match a context that only ever held the second cipher. */
+            ExpectNotNull(fresh = EVP_CIPHER_CTX_new());
+            ExpectIntEQ(1, EVP_EncryptInit_ex(fresh, ciphers[j].get(), NULL,
+                key, iv));
+
+            ExpectIntEQ(ciphers[j].keyLen, EVP_CIPHER_CTX_key_length(ctx));
+            ExpectIntEQ(ciphers[j].blockSize, EVP_CIPHER_CTX_block_size(ctx));
+            ExpectIntEQ(EVP_CIPHER_CTX_key_length(fresh),
+                EVP_CIPHER_CTX_key_length(ctx));
+            ExpectIntEQ(EVP_CIPHER_CTX_block_size(fresh),
+                EVP_CIPHER_CTX_block_size(ctx));
+            ExpectIntEQ(EVP_CIPHER_CTX_nid(fresh), EVP_CIPHER_CTX_nid(ctx));
+
+            EVP_CIPHER_CTX_free(fresh);
+            EVP_CIPHER_CTX_free(ctx);
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A copy of a cipher name must give the same cipher as the library's own
+ * name constant.
+ */
+int test_wolfssl_EVP_cipher_name_copy(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
+    defined(WOLFSSL_AES_128)
+    char name[32];
+    const EVP_CIPHER* byConst = NULL;
+    const EVP_CIPHER* byCopy = NULL;
+    byte key[16];
+    byte iv[16];
+    int i;
+
+    for (i = 0; i < (int)sizeof(key); i++) key[i] = (byte)i;
+    for (i = 0; i < (int)sizeof(iv);  i++) iv[i]  = (byte)(0x80 + i);
+
+    ExpectNotNull(byConst = EVP_aes_128_cbc());
+    /* A separate copy of the same text, so the pointer cannot match. */
+    XSTRNCPY(name, (const char*)byConst, sizeof(name) - 1);
+    name[sizeof(name) - 1] = '\0';
+    ExpectNotNull(byCopy = (const EVP_CIPHER*)name);
+    ExpectTrue(byConst != byCopy);
+
+    ExpectIntEQ(EVP_CIPHER_block_size(byConst), EVP_CIPHER_block_size(byCopy));
+    ExpectIntEQ(EVP_CIPHER_key_length(byConst), EVP_CIPHER_key_length(byCopy));
+    ExpectIntEQ(EVP_CIPHER_iv_length(byConst), EVP_CIPHER_iv_length(byCopy));
+    ExpectIntEQ(EVP_CIPHER_nid(byConst), EVP_CIPHER_nid(byCopy));
+
+    /* And it initializes a context the same way. */
+    {
+        EVP_CIPHER_CTX* a = NULL;
+        EVP_CIPHER_CTX* b = NULL;
+
+        ExpectNotNull(a = EVP_CIPHER_CTX_new());
+        ExpectNotNull(b = EVP_CIPHER_CTX_new());
+        ExpectIntEQ(1, EVP_EncryptInit_ex(a, byConst, NULL, key, iv));
+        ExpectIntEQ(1, EVP_EncryptInit_ex(b, byCopy, NULL, key, iv));
+        ExpectIntEQ(EVP_CIPHER_CTX_nid(a), EVP_CIPHER_CTX_nid(b));
+        ExpectIntEQ(EVP_CIPHER_CTX_key_length(a), EVP_CIPHER_CTX_key_length(b));
+        EVP_CIPHER_CTX_free(b);
+        EVP_CIPHER_CTX_free(a);
+    }
+
+    /* A name that is no cipher at all resolves to nothing. */
+    ExpectNull(EVP_get_cipherbyname("definitely-not-a-cipher"));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* An EVP_CIPHER_CTX reused for a different cipher must release the first
+ * cipher's state (else it leaks) and set up the second as a fresh context
+ * would. */
+int test_wolfssl_EVP_cipher_switch_reinit(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
+    defined(WOLFSSL_AES_128) && defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
+    byte key[32];
+    byte iv[16];
+    byte pt[32];
+    byte reused[48];
+    byte fresh[48];
+    int reusedLen = 0;
+    int freshLen = 0;
+    EVP_CIPHER_CTX* ctx = NULL;
+
+    XMEMSET(key, 0x41, sizeof(key));
+    XMEMSET(iv, 0x42, sizeof(iv));
+    XMEMSET(pt, 0x43, sizeof(pt));
+
+    /* Use the context for AES-128-CBC first, so it has live AES state. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(1, EVP_EncryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, iv));
+    ExpectIntEQ(1, EVP_EncryptUpdate(ctx, reused, &reusedLen, pt,
+        (int)sizeof(pt)));
+    /* Then switch it to a cipher held in another member of the union. */
+    reusedLen = 0;
+    ExpectIntEQ(1, EVP_EncryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, key,
+        iv));
+    ExpectIntEQ(1, EVP_EncryptUpdate(ctx, reused, &reusedLen, pt,
+        (int)sizeof(pt)));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* The same cipher on a context that has only ever held it. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(1, EVP_EncryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, key,
+        iv));
+    ExpectIntEQ(1, EVP_EncryptUpdate(ctx, fresh, &freshLen, pt,
+        (int)sizeof(pt)));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    ExpectIntEQ(reusedLen, freshLen);
+    ExpectIntEQ(0, XMEMCMP(reused, fresh, (size_t)freshLen));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* EVP_CIPHER_CTX_init() on a context holding a key must wipe the key
+ * schedule, as cleanup would no longer see a cipher to free. Not with
+ * WC_DEBUG_CIPHER_LIFECYCLE, whose tag that drops would show as a leak. */
+int test_wolfssl_EVP_CIPHER_CTX_init_wipes(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
+    defined(WOLFSSL_AES_128) && !defined(WC_DEBUG_CIPHER_LIFECYCLE)
+    EVP_CIPHER_CTX ctx;
+    byte key[16];
+    byte iv[16];
+    byte zero[sizeof(ctx.cipher)];
+
+    XMEMSET(key, 0x5A, sizeof(key));
+    XMEMSET(iv, 0, sizeof(iv));
+    XMEMSET(zero, 0, sizeof(zero));
+    EVP_CIPHER_CTX_init(&ctx);
+    ExpectIntEQ(EVP_EncryptInit_ex(&ctx, EVP_aes_128_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    EVP_CIPHER_CTX_init(&ctx);
+    ExpectBufEQ(&ctx.cipher, zero, sizeof(zero));
+    EVP_CIPHER_CTX_cleanup(&ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* EVP_CIPHER_CTX_cleanup() must zero only the 32-byte ChaCha20-Poly1305 key,
+ * whatever ctx->keyLen is. Needs ASAN to catch a regression. */
+int test_wolfssl_EVP_chacha20_poly1305_key_free(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
+    byte key[64];
+    byte iv[16];
+    EVP_CIPHER_CTX* ctx = NULL;
+
+    XMEMSET(key, 0x41, 32);
+    /* AES-XTS refuses a key whose two halves match. */
+    XMEMSET(key + 32, 0x5a, 32);
+    XMEMSET(iv, 0x42, sizeof(iv));
+
+    /* A key length the caller invented, larger than the buffer. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(1, EVP_EncryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, key,
+        iv));
+    ExpectIntEQ(1, EVP_CIPHER_CTX_set_key_length(ctx, 4096));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+#if defined(WOLFSSL_AES_XTS) && defined(WOLFSSL_AES_256) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3))
+    /* The same through a switch to AES-256-XTS (64-byte key). */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(1, EVP_EncryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, key,
+        iv));
+    ExpectIntEQ(1, EVP_EncryptInit_ex(ctx, EVP_aes_256_xts(), NULL, key, iv));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * EVP_get_cipherbyname() with cipher names and aliases in any casing, and
+ * NULL.
+ */
+int test_wolfSSL_EVP_get_cipherbyname_names(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES)
+    /* Names that the cipher table holds itself. */
+    static const char* const canonical[] = {
+#if defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128)
+        "AES-128-CBC",
+#endif
+#if defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
+        "AES-256-CBC",
+#endif
+#if defined(HAVE_AESGCM) && defined(WOLFSSL_AES_256)
+        "AES-256-GCM",
+#endif
+        NULL
+    };
+    /* Spellings that only the alternatives table knows. */
+    static const char* const alternates[] = {
+#if defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128)
+        "aes128-cbc", "aes128",
+#endif
+#if defined(HAVE_AESGCM) && defined(WOLFSSL_AES_256)
+        "id-aes256-GCM",
+#endif
+        NULL
+    };
+    const char* const* lists[3];
+    int li;
+    char buf[64];
+
+    lists[0] = canonical;
+    lists[1] = alternates;
+    lists[2] = NULL;
+
+    /* Names and aliases must resolve the same in any casing. */
+    for (li = 0; lists[li] != NULL; li++) {
+        const char* const* list = lists[li];
+        int i;
+
+        for (i = 0; list[i] != NULL; i++) {
+            const WOLFSSL_EVP_CIPHER* c = NULL;
+            int mode;
+            size_t n = XSTRLEN(list[i]);
+
+            if (n >= sizeof(buf)) {
+                continue;
+            }
+            ExpectNotNull(c = wolfSSL_EVP_get_cipherbyname(list[i]));
+            /* Must be a usable cipher, not just non-NULL. */
+            ExpectIntNE(wolfSSL_EVP_CIPHER_nid(c), 0);
+            ExpectIntGT(wolfSSL_EVP_Cipher_key_length(c), 0);
+
+            /* mode 0 lower cases, mode 1 upper cases, mode 2 alternates. */
+            for (mode = 0; mode < 3; mode++) {
+                const WOLFSSL_EVP_CIPHER* got = NULL;
+                int j;
+
+                for (j = 0; j < (int)n; j++) {
+                    char ch = list[i][j];
+                    int up = (mode == 1) || ((mode == 2) && ((j & 1) == 0));
+
+                    if (up) {
+                        if ((ch >= 'a') && (ch <= 'z')) {
+                            ch = (char)(ch - 'a' + 'A');
+                        }
+                    }
+                    else if ((ch >= 'A') && (ch <= 'Z')) {
+                        ch = (char)(ch - 'A' + 'a');
+                    }
+                    buf[j] = ch;
+                }
+                buf[n] = '\0';
+
+                ExpectNotNull(got = wolfSSL_EVP_get_cipherbyname(buf));
+                ExpectPtrEq(got, c);
+            }
+        }
+    }
+
+    /* Unknown and NULL names give NULL. */
+    ExpectNull(wolfSSL_EVP_get_cipherbyname(NULL));
+    ExpectNull(wolfSSL_EVP_get_cipherbyname(""));
+    ExpectNull(wolfSSL_EVP_get_cipherbyname("NO-SUCH-CIPHER"));
+    ExpectNull(wolfSSL_EVP_get_cipherbyname("AES-256"));
+    ExpectNull(wolfSSL_EVP_get_cipherbyname("AES-256-GCMM"));
+
+    /* The digest equivalent had the same NULL problem. */
+    ExpectNull(wolfSSL_EVP_get_digestbyname(NULL));
 #endif
     return EXPECT_RESULT();
 }
