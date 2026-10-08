@@ -97,6 +97,12 @@ int test_evp_cipher_cfb1_length_overflow(void);
 int test_evp_cipher_init_change_cipher(void);
 int test_evp_cipher_aead_reinit_new_message(void);
 int test_evp_cipher_aes_xts_devid(void);
+int test_wolfssl_EVP_cipher_reinit(void);
+int test_wolfssl_EVP_cipher_name_copy(void);
+int test_wolfssl_EVP_cipher_switch_reinit(void);
+int test_wolfssl_EVP_chacha20_poly1305_key_free(void);
+int test_wolfssl_EVP_CIPHER_CTX_init_wipes(void);
+int test_wolfSSL_EVP_get_cipherbyname_names(void);
 
 #define TEST_EVP_CIPHER_DECLS                                               \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CIPHER_CTX),             \
@@ -171,6 +177,14 @@ int test_evp_cipher_aes_xts_devid(void);
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_cfb1_length_overflow),   \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_init_change_cipher),    \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_reinit_new_message), \
-    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aes_xts_devid)
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aes_xts_devid),         \
+    TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_cipher_reinit),         \
+    TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_cipher_name_copy),      \
+    TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_cipher_switch_reinit),  \
+    TEST_DECL_GROUP("evp_cipher",                                          \
+        test_wolfssl_EVP_chacha20_poly1305_key_free),                      \
+    TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_CIPHER_CTX_init_wipes),  \
+    TEST_DECL_GROUP("evp_cipher",                                          \
+        test_wolfSSL_EVP_get_cipherbyname_names)
 
 #endif /* WOLFCRYPT_TEST_EVP_CIPHER_H */

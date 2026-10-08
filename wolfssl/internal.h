@@ -8109,6 +8109,7 @@ static WC_INLINE int wolfSSL_curve_is_disabled(const WOLFSSL* ssl,
 #endif
 
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+WOLFSSL_LOCAL WC_RNG* wolfssl_rsa_ensure_rng(WOLFSSL_RSA* rsa);
 WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
                                          int *initTmpRng);
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */

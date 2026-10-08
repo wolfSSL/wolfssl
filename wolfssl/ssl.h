@@ -653,6 +653,8 @@ struct WOLFSSL_EVP_PKEY {
     /* option bits */
     WC_BITFIELD isPriv:1; /* key holds private material, 0 means public only */
     WC_BITFIELD isRaw:1;  /* pkey.ptr holds raw key bytes, 0 means DER */
+    /* rng is set up on first use, as seeding it is costly. */
+    WC_BITFIELD rngInited:1;
     WC_BITFIELD ownDh:1;  /* if struct owns DH  and should free it */
     WC_BITFIELD ownEcc:1; /* if struct owns ECC and should free it */
     WC_BITFIELD ownDsa:1; /* if struct owns DSA and should free it */

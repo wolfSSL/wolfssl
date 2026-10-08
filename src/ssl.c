@@ -303,14 +303,20 @@ static WC_MAYBE_UNUSED wolfSSL_Mutex globalRNGMutex
 static int globalRNGMutex_valid = 0;
 #endif
 
-#ifdef OPENSSL_EXTRA
-/* Serialise use of globalRNG. The mutex is not needed when the RNG locks
- * itself. A crypto callback found by WOLF_CRYPTO_CB_FIND runs outside the RNG
- * lock, so keep the mutex then. globalRNGMutex still guards init and free.
- * Only for the helpers below. */
+/* globalRNG locks itself, so threads can share it without globalRNGMutex.
+ * Not with WOLF_CRYPTO_CB_FIND, whose callback runs outside the RNG's lock, or
+ * WOLFSSL_NO_ATOMICS, where the lock field is read before it is taken.
+ * Used by the global RNG helpers and WOLFSSL_PK_GLOBAL_RNG. */
 #if defined(WC_RNG_HAVE_AUTO_LOCK) && \
     !defined(WC_RNG_AUTO_LOCK_DEFAULT_OFF) && \
     !defined(WOLF_CRYPTO_CB_FIND) && !defined(WOLFSSL_NO_ATOMICS)
+    #define WOLFSSL_GLOBAL_RNG_SELF_LOCKING
+#endif
+
+#ifdef OPENSSL_EXTRA
+/* Serialise use of globalRNG, unless it locks itself. globalRNGMutex still
+ * guards init and free. */
+#ifdef WOLFSSL_GLOBAL_RNG_SELF_LOCKING
 static int wolfssl_global_rng_lock(void)
 {
     return 0;
@@ -493,6 +499,18 @@ WC_RNG* wolfssl_make_global_rng(void)
  * for RSA, DH, ECC and DSA for BN. */
 WC_RNG* wolfssl_make_rng(WC_RNG* rng, int* local);
 
+/* Give public key operations the global RNG rather than seeding one per call,
+ * which can cost more than the operation. Only where that is safe: the RNG
+ * locks itself, or there is one thread. Not with a FIPS v6 or older or selftest
+ * DRBG, which does not reseed after fork() (see WOLFSSL_RAND_CHECK_PID).
+ * WOLFSSL_PK_LOCAL_RNG forces an RNG per call. */
+#if !defined(WOLFSSL_PK_LOCAL_RNG) && \
+    !((defined(HAVE_FIPS) && FIPS_VERSION3_LE(6,0,0)) || \
+      defined(HAVE_SELFTEST)) && \
+    (defined(WOLFSSL_GLOBAL_RNG_SELF_LOCKING) || defined(SINGLE_THREADED))
+    #define WOLFSSL_PK_GLOBAL_RNG
+#endif
+
 /* Make a random number generator or get global if possible.
  *
  * Global may not be available and NULL will be returned.
@@ -507,7 +525,20 @@ WC_RNG* wolfssl_make_rng(WC_RNG* rng, int* local)
     WC_RNG* ret = NULL;
 #ifdef WOLFSSL_SMALL_STACK
     int freeRng = 0;
+#endif
 
+#ifdef WOLFSSL_PK_GLOBAL_RNG
+    /* Hand back the shared one, which is already seeded. */
+    ret = wolfssl_make_global_rng();
+    if (ret != NULL) {
+        /* Not the caller's to free. */
+        *local = 0;
+        return ret;
+    }
+    /* No global to be had, so fall through and make one. */
+#endif
+
+#ifdef WOLFSSL_SMALL_STACK
     /* Allocate RNG object . */
     if (rng == NULL) {
         rng = (WC_RNG*)XMALLOC(sizeof(WC_RNG), NULL, DYNAMIC_TYPE_RNG);

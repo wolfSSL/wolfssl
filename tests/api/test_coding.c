@@ -23,6 +23,9 @@
 #include <wolfssl/wolfcrypt/coding.h>
 #include <tests/api/api.h>
 #include <tests/api/test_coding.h>
+#ifdef OPENSSL_EXTRA
+    #include <wolfssl/openssl/evp.h>
+#endif
 
 /*
  * MC/DC DecisionCoverage for wolfcrypt/src/coding.c (Base64 / Base16).
@@ -32,6 +35,63 @@
  * only indirectly via Base64_Decode() on inputs containing embedded
  * whitespace / CR / LF, in test_wc_Base64_DecodeWhitespaceCoverage below.
  */
+
+/* Input ending part way through a group, after each of its first three
+ * characters (trailing spaces keep the decode loop going): an error for
+ * Base64_Decode(), held back for the next call when streaming. A bad line
+ * ending there is an error either way. */
+int test_wc_Base64_DecodeGroupCut(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CODING) && defined(WOLFSSL_BASE64_DECODE)
+    static const char* const cut[] = { "Y   ", "YW  ", "YWJ " };
+    static const char* const bad[] = { "Y\rXX", "YW\rXX", "YWJ\rX" };
+    byte   out[16];
+    word32 outLen;
+    size_t k;
+
+    for (k = 0; k < sizeof(cut) / sizeof(cut[0]); k++) {
+        outLen = (word32)sizeof(out);
+        ExpectIntEQ(Base64_Decode((const byte*)cut[k],
+            (word32)XSTRLEN(cut[k]), out, &outLen),
+            WC_NO_ERR_TRACE(BUFFER_E));
+        outLen = (word32)sizeof(out);
+        ExpectIntEQ(Base64_Decode((const byte*)bad[k],
+            (word32)XSTRLEN(bad[k]), out, &outLen),
+            WC_NO_ERR_TRACE(ASN_INPUT_E));
+    }
+    /* Output buffer exactly the decoded size: no room for a NUL. */
+    out[3] = 0xA5;
+    outLen = 3;
+    ExpectIntEQ(Base64_Decode((const byte*)"YWJj", 4, out, &outLen), 0);
+    ExpectIntEQ(outLen, 3);
+    ExpectIntEQ(out[3], 0xA5);
+#if defined(OPENSSL_EXTRA)
+    {
+        /* A whole group first, so the chunk goes to the bulk decoder. */
+        static const char* const held[] = { "YWJjY   ", "YWJjYW  ",
+                                            "YWJjYWJ " };
+
+        for (k = 0; k < sizeof(held) / sizeof(held[0]); k++) {
+            EVP_ENCODE_CTX* ctx = NULL;
+            int outl = 0;
+
+            ExpectNotNull(ctx = EVP_ENCODE_CTX_new());
+            EVP_DecodeInit(ctx);
+            ExpectIntGE(EVP_DecodeUpdate(ctx, out, &outl,
+                (const unsigned char*)held[k], (int)XSTRLEN(held[k])), 0);
+            ExpectIntEQ(outl, 3);
+            EVP_DecodeInit(ctx);
+            outl = 0;
+            ExpectIntEQ(EVP_DecodeUpdate(ctx, out, &outl,
+                (const unsigned char*)bad[k], (int)XSTRLEN(bad[k])), -1);
+            EVP_ENCODE_CTX_free(ctx);
+        }
+    }
+#endif
+#endif
+    return EXPECT_RESULT();
+}
 
 /* Exercises the argument-check OR, the padding logic, the bad-character and
  * short-output-buffer branches of Base64_Decode() (constant-time path) and
@@ -579,6 +639,103 @@ int test_wc_Utf8_DecodeChar(void)
             ExpectIntEQ(cp, want[i]);
         }
         ExpectIntEQ(idx, (word32)sizeof(edge));
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * Known-answer vectors for the base64 encoders, produced independently of
+ * wolfSSL. Lengths 45 to 49 and 96 to 97 straddle the 64-character line.
+ */
+int test_wc_Base64_EncodeKnownAnswer(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CODING) && defined(WOLFSSL_BASE64_ENCODE)
+    static const struct {
+        word32      inLen;
+        byte        in[100];
+        const char* std;    /* Base64_Encode      */
+        const char* esc;    /* Base64_EncodeEsc   */
+        const char* nonl;   /* Base64_Encode_NoNl */
+    } vec[] = {
+        { 1, { 0x66 },
+          "Zg==\n", "Zg%3D%3D%0A", "Zg==" },
+        { 2, { 0x66, 0x6F },
+          "Zm8=\n", "Zm8%3D%0A", "Zm8=" },
+        { 3, { 0x66, 0x6F, 0x6F },
+          "Zm9v\n", "Zm9v%0A", "Zm9v" },
+        { 6, { 0x66, 0x6F, 0x6F, 0x62, 0x61, 0x72 },
+          "Zm9vYmFy\n", "Zm9vYmFy%0A", "Zm9vYmFy" },
+        /* 48 bytes: exactly one full line, so no break is emitted inside. */
+        { 48, { 0x03, 0x0A, 0x11, 0x18, 0x1F, 0x26, 0x2D, 0x34, 0x3B, 0x42,
+                0x49, 0x50, 0x57, 0x5E, 0x65, 0x6C, 0x73, 0x7A, 0x81, 0x88,
+                0x8F, 0x96, 0x9D, 0xA4, 0xAB, 0xB2, 0xB9, 0xC0, 0xC7, 0xCE,
+                0xD5, 0xDC, 0xE3, 0xEA, 0xF1, 0xF8, 0xFF, 0x06, 0x0D, 0x14,
+                0x1B, 0x22, 0x29, 0x30, 0x37, 0x3E, 0x45, 0x4C },
+          "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4/wYNFBsiKTA3PkVM\n",
+          "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4/wYNFBsiKTA3PkVM"
+          "%0A",
+          "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4/wYNFBsiKTA3PkVM" },
+        /* 49 bytes: one byte past the line, so a break then a padded group. */
+        { 49, { 0x03, 0x0A, 0x11, 0x18, 0x1F, 0x26, 0x2D, 0x34, 0x3B, 0x42,
+                0x49, 0x50, 0x57, 0x5E, 0x65, 0x6C, 0x73, 0x7A, 0x81, 0x88,
+                0x8F, 0x96, 0x9D, 0xA4, 0xAB, 0xB2, 0xB9, 0xC0, 0xC7, 0xCE,
+                0xD5, 0xDC, 0xE3, 0xEA, 0xF1, 0xF8, 0xFF, 0x06, 0x0D, 0x14,
+                0x1B, 0x22, 0x29, 0x30, 0x37, 0x3E, 0x45, 0x4C, 0x53 },
+          "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4/wYNFBsiKTA3PkVM\n"
+          "Uw==\n",
+          "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4/wYNFBsiKTA3PkVM"
+          "%0AUw%3D%3D%0A",
+          "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4/wYNFBsiKTA3PkVM"
+          "Uw==" },
+        /* Has '+' and '=', which only the escaped encoder rewrites. */
+        { 10, { 0xFB, 0xFF, 0xBF, 0xFF, 0xEF, 0xFF, 0x00, 0x00, 0x00, 0xFF },
+          "+/+//+//AAAA/w==\n",
+          "%2B/%2B//%2B//AAAA/w%3D%3D%0A",
+          "+/+//+//AAAA/w==" }
+    };
+    byte   out[256];
+    word32 outLen;
+    size_t v;
+
+    for (v = 0; v < sizeof(vec) / sizeof(vec[0]); v++) {
+        word32 expSz;
+
+        /* Base64_Encode */
+        expSz = (word32)XSTRLEN(vec[v].std);
+        XMEMSET(out, 0xCC, sizeof(out));
+        outLen = (word32)sizeof(out);
+        ExpectIntEQ(Base64_Encode(vec[v].in, vec[v].inLen, out, &outLen), 0);
+        ExpectIntEQ(outLen, expSz);
+        ExpectIntEQ(XMEMCMP(out, vec[v].std, expSz), 0);
+
+        /* The size query has to agree with what the encode produced. */
+        outLen = 0;
+        ExpectIntEQ(Base64_Encode(vec[v].in, vec[v].inLen, NULL, &outLen),
+            WC_NO_ERR_TRACE(LENGTH_ONLY_E));
+        ExpectIntEQ(outLen, expSz);
+
+        /* An output buffer one byte short must be refused. */
+        outLen = expSz - 1;
+        ExpectIntLT(Base64_Encode(vec[v].in, vec[v].inLen, out, &outLen), 0);
+
+        /* Base64_Encode_NoNl */
+        expSz = (word32)XSTRLEN(vec[v].nonl);
+        XMEMSET(out, 0xCC, sizeof(out));
+        outLen = (word32)sizeof(out);
+        ExpectIntEQ(Base64_Encode_NoNl(vec[v].in, vec[v].inLen, out, &outLen),
+            0);
+        ExpectIntEQ(outLen, expSz);
+        ExpectIntEQ(XMEMCMP(out, vec[v].nonl, expSz), 0);
+
+        /* Base64_EncodeEsc */
+        expSz = (word32)XSTRLEN(vec[v].esc);
+        XMEMSET(out, 0xCC, sizeof(out));
+        outLen = (word32)sizeof(out);
+        ExpectIntEQ(Base64_EncodeEsc(vec[v].in, vec[v].inLen, out, &outLen), 0);
+        ExpectIntEQ(outLen, expSz);
+        ExpectIntEQ(XMEMCMP(out, vec[v].esc, expSz), 0);
     }
 #endif
     return EXPECT_RESULT();

@@ -126,7 +126,64 @@ static const struct s_ent {
 #endif
     {WC_HASH_TYPE_NONE, 0, NULL}
 };
+
+/* The md_tbl entry's own name pointer for a hash type, or NULL if none.
+ * Callers compare EVP_MD pointers, so the accessors must return the table's
+ * pointer, not a separate copy of the literal. */
+WC_MAYBE_UNUSED static const WOLFSSL_EVP_MD* MacType2Md(enum wc_HashType macType)
+{
+    const struct s_ent *ent;
+
+    for (ent = md_tbl; ent->name != NULL; ent++) {
+        if (ent->macType == macType) {
+            return (const WOLFSSL_EVP_MD *)ent->name;
+        }
+    }
+    return NULL;
+}
+
 #endif /* OPENSSL_EXTRA || HAVE_CURL */
+
+/* EvpPkeyRng() callers: the Curve/Ed key generators, and X25519 blinding in
+ * EVP_PKEY_new_raw_private_key() (also built for WOLFSSL_WPAS_SMALL). Must
+ * list every caller. */
+#if (defined(OPENSSL_EXTRA) && \
+     (defined(HAVE_CURVE25519) || defined(HAVE_CURVE448) || \
+      (defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_EXPORT) && \
+       defined(HAVE_ED25519_MAKE_KEY)))) || \
+    (defined(WOLFSSL_WPAS_SMALL) && !defined(NO_CERTS) && \
+     defined(HAVE_CURVE25519) && defined(WOLFSSL_CURVE25519_BLINDING))
+    #define WOLFSSL_EVP_PKEY_HAVE_RNG
+#endif
+
+#ifdef WOLFSSL_EVP_PKEY_HAVE_RNG
+/* Get the key's RNG, seeding it on first use, as seeding is costly and most
+ * keys never need it.
+ *
+ * pkey  key object, must not be NULL
+ *
+ * Returns the RNG, or NULL when it could not be seeded.
+ */
+static WC_RNG* EvpPkeyRng(WOLFSSL_EVP_PKEY* pkey)
+{
+    if (!pkey->rngInited) {
+        int ret;
+
+    #ifndef HAVE_FIPS
+        ret = wc_InitRng_ex(&pkey->rng, pkey->heap, INVALID_DEVID);
+    #else
+        ret = wc_InitRng(&pkey->rng);
+    #endif
+        if (ret != 0) {
+            WOLFSSL_MSG("Issue initializing RNG");
+            return NULL;
+        }
+        pkey->rngInited = 1;
+    }
+
+    return &pkey->rng;
+}
+#endif /* WOLFSSL_EVP_PKEY_HAVE_RNG */
 
 #if defined(OPENSSL_EXTRA)
 
@@ -337,6 +394,26 @@ int wolfSSL_EVP_PKEY_is_a(const WOLFSSL_EVP_PKEY *pkey, const char *name) {
 static unsigned int cipherType(const WOLFSSL_EVP_CIPHER *cipher);
 
 static enum wc_HashType EvpMd2MacType(const WOLFSSL_EVP_MD *md);
+
+#ifndef NO_RSA
+/* Get the NID of the digest for a hash type, without going via its name.
+ *
+ * macType  hash type to look up
+ *
+ * Returns the NID, or WC_NID_undef when the hash type has no entry.
+ */
+static int MacType2Nid(enum wc_HashType macType)
+{
+    const struct s_ent *ent;
+
+    for (ent = md_tbl; ent->name != NULL; ent++) {
+        if (ent->macType == macType) {
+            return ent->nid;
+        }
+    }
+    return WC_NID_undef;
+}
+#endif /* !NO_RSA */
 
 /* Getter function for cipher key length
  *
@@ -2092,205 +2169,6 @@ int wolfSSL_EVP_CIPHER_CTX_block_size(const WOLFSSL_EVP_CIPHER_CTX *ctx)
     }
 }
 
-static unsigned int cipherType(const WOLFSSL_EVP_CIPHER *cipher)
-{
-    if (cipher == NULL) return 0; /* dummy for #ifdef */
-#ifndef NO_DES3
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_DES_CBC))
-        return WC_DES_CBC_TYPE;
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_DES_EDE3_CBC))
-        return WC_DES_EDE3_CBC_TYPE;
-#if !defined(NO_DES3)
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_DES_ECB))
-        return WC_DES_ECB_TYPE;
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_DES_EDE3_ECB))
-        return WC_DES_EDE3_ECB_TYPE;
-#endif /* NO_DES3 && HAVE_AES_ECB */
-#endif
-#if !defined(NO_AES)
-#if defined(HAVE_AES_CBC) || defined(WOLFSSL_AES_DIRECT)
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_CBC))
-        return WC_AES_128_CBC_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_CBC))
-        return WC_AES_192_CBC_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_CBC))
-        return WC_AES_256_CBC_TYPE;
-    #endif
-#endif /* HAVE_AES_CBC || WOLFSSL_AES_DIRECT */
-#if defined(HAVE_AESGCM)
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_GCM))
-        return WC_AES_128_GCM_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_GCM))
-        return WC_AES_192_GCM_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_GCM))
-        return WC_AES_256_GCM_TYPE;
-    #endif
-#endif /* HAVE_AESGCM */
-#if defined(HAVE_AESCCM)
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_CCM))
-        return WC_AES_128_CCM_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_CCM))
-        return WC_AES_192_CCM_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_CCM))
-        return WC_AES_256_CCM_TYPE;
-    #endif
-#endif /* HAVE_AESCCM */
-#if defined(WOLFSSL_AES_COUNTER)
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_CTR))
-        return WC_AES_128_CTR_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_CTR))
-        return WC_AES_192_CTR_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_CTR))
-        return WC_AES_256_CTR_TYPE;
-    #endif
-#endif /* HAVE_AES_CBC */
-#if defined(HAVE_AES_ECB)
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_ECB))
-        return WC_AES_128_ECB_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_ECB))
-        return WC_AES_192_ECB_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_ECB))
-        return WC_AES_256_ECB_TYPE;
-    #endif
-#endif /*HAVE_AES_CBC */
-#if defined(WOLFSSL_AES_XTS) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3))
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_XTS))
-        return WC_AES_128_XTS_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_XTS))
-        return WC_AES_256_XTS_TYPE;
-    #endif
-#endif /* WOLFSSL_AES_XTS */
-#if defined(WOLFSSL_AES_CFB)
-#ifndef WOLFSSL_NO_AES_CFB_1_8
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_CFB1))
-        return WC_AES_128_CFB1_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_CFB1))
-        return WC_AES_192_CFB1_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_CFB1))
-        return WC_AES_256_CFB1_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_CFB8))
-        return WC_AES_128_CFB8_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_CFB8))
-        return WC_AES_192_CFB8_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_CFB8))
-        return WC_AES_256_CFB8_TYPE;
-    #endif
-#endif /* !WOLFSSL_NO_AES_CFB_1_8 */
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_CFB128))
-        return WC_AES_128_CFB128_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_CFB128))
-        return WC_AES_192_CFB128_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_CFB128))
-        return WC_AES_256_CFB128_TYPE;
-    #endif
-#endif /*HAVE_AES_CBC */
-#if defined(WOLFSSL_AES_OFB)
-    #ifdef WOLFSSL_AES_128
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_OFB))
-      return WC_AES_128_OFB_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_OFB))
-      return WC_AES_192_OFB_TYPE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_OFB))
-      return WC_AES_256_OFB_TYPE;
-    #endif
-#endif
-#endif /* !NO_AES */
-#if defined(HAVE_ARIA)
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_ARIA_128_GCM))
-        return WC_ARIA_128_GCM_TYPE;
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_ARIA_192_GCM))
-        return WC_ARIA_192_GCM_TYPE;
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_ARIA_256_GCM))
-        return WC_ARIA_256_GCM_TYPE;
-#endif /* HAVE_ARIA */
-
-#ifndef NO_RC4
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_ARC4))
-      return WC_ARC4_TYPE;
-#endif
-
-#if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_CHACHA20_POLY1305))
-        return WC_CHACHA20_POLY1305_TYPE;
-#endif
-
-#ifdef HAVE_CHACHA
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_CHACHA20))
-        return WC_CHACHA20_TYPE;
-#endif
-
-#ifdef WOLFSSL_SM4_ECB
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_SM4_ECB))
-        return WC_SM4_ECB_TYPE;
-#endif
-#ifdef WOLFSSL_SM4_CBC
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_SM4_CBC))
-        return WC_SM4_CBC_TYPE;
-#endif
-#ifdef WOLFSSL_SM4_CTR
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_SM4_CTR))
-        return WC_SM4_CTR_TYPE;
-#endif
-#ifdef WOLFSSL_SM4_GCM
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_SM4_GCM))
-        return WC_SM4_GCM_TYPE;
-#endif
-#ifdef WOLFSSL_SM4_CCM
-    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_SM4_CCM))
-        return WC_SM4_CCM_TYPE;
-#endif
-
-      else return 0;
-}
-
 /* Getter function for cipher type string
  *
  * cipherType  cipherType enum value to get string for
@@ -3880,7 +3758,10 @@ int wolfSSL_EVP_PKEY_bits(const WOLFSSL_EVP_PKEY *pkey)
 
 #ifdef HAVE_ECC
     case WC_EVP_PKEY_EC:
-        if (pkey->ecc == NULL || pkey->ecc->internal == NULL) {
+        /* No curve on the wolfCrypt key until a key is set: older
+         * wc_ecc_size() doesn't check. */
+        if (pkey->ecc == NULL || pkey->ecc->internal == NULL ||
+                ((ecc_key*)pkey->ecc->internal)->dp == NULL) {
             WOLFSSL_MSG("No ECC key has been set");
             break;
         }
@@ -4013,6 +3894,13 @@ static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key);
 #if !defined(NO_RSA) && defined(WOLFSSL_KEY_TO_DER)
 static int PopulateRSAEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey);
 #endif
+/* Whether wolfSSL_EVP_PKEY_keygen() has a case that needs the pkey's RNG:
+ * X25519, X448 or Ed25519. Must match the guards on those cases. */
+#if defined(HAVE_CURVE25519) || defined(HAVE_CURVE448) || \
+    (defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_EXPORT) && \
+     defined(HAVE_ED25519_MAKE_KEY))
+    #define WOLFSSL_EVP_KEYGEN_HAVE_RNG
+#endif
 
 int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
   WOLFSSL_EVP_PKEY **ppkey)
@@ -4020,6 +3908,9 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
     int ownPkey = 0;
     WOLFSSL_EVP_PKEY* pkey;
+#ifdef WOLFSSL_EVP_KEYGEN_HAVE_RNG
+    WC_RNG* rng;
+#endif
 #if defined(WOLFSSL_KEY_GEN) && !defined(NO_RSA)
     WOLFSSL_RSA* rsaTmp;
 #endif
@@ -4141,13 +4032,15 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
                 }
             #ifdef WOLFSSL_CURVE25519_BLINDING
                 /* Use the EVP_PKEY's RNG for scalar blinding on derive. */
-                (void)wc_curve25519_set_rng(pkey->curve25519, &pkey->rng);
+                (void)wc_curve25519_set_rng(pkey->curve25519,
+                    EvpPkeyRng(pkey));
             #endif
                 pkey->ownCurve25519 = 1;
             }
-            /* Reuse the RNG already initialized on the EVP_PKEY. */
-            if (wc_curve25519_make_key(&pkey->rng, CURVE25519_KEYSIZE,
-                    pkey->curve25519) == 0) {
+            /* The EVP_PKEY's RNG, seeded now if this is its first use. */
+            rng = EvpPkeyRng(pkey);
+            if ((rng != NULL) && (wc_curve25519_make_key(rng,
+                    CURVE25519_KEYSIZE, pkey->curve25519) == 0)) {
                 ret = WOLFSSL_SUCCESS;
             }
             break;
@@ -4169,9 +4062,10 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
                 }
                 pkey->ownCurve448 = 1;
             }
-            /* Reuse the RNG already initialized on the EVP_PKEY. */
-            if (wc_curve448_make_key(&pkey->rng, CURVE448_KEY_SIZE,
-                    pkey->curve448) == 0) {
+            /* The EVP_PKEY's RNG, seeded now if this is its first use. */
+            rng = EvpPkeyRng(pkey);
+            if ((rng != NULL) && (wc_curve448_make_key(rng, CURVE448_KEY_SIZE,
+                    pkey->curve448) == 0)) {
                 ret = WOLFSSL_SUCCESS;
             }
             break;
@@ -4191,9 +4085,10 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
                 pkey->ownEd25519 = 1;
                 newEd25519 = 1;
             }
-            /* Reuse the RNG already initialized on the EVP_PKEY. */
-            if (wc_ed25519_make_key(&pkey->rng, ED25519_KEY_SIZE,
-                    pkey->ed25519) == 0) {
+            /* The EVP_PKEY's RNG, seeded now if this is its first use. */
+            rng = EvpPkeyRng(pkey);
+            if ((rng != NULL) && (wc_ed25519_make_key(rng, ED25519_KEY_SIZE,
+                    pkey->ed25519) == 0)) {
                 /* Cache the PKCS#8 PrivateKeyInfo DER so the EVP/SSL paths
                  * (use_PrivateKey, EVP_PKEY2PKCS8) can load and serialize the
                  * key, mirroring the state the decode path produces. */
@@ -4300,7 +4195,10 @@ int wolfSSL_EVP_PKEY_size(WOLFSSL_EVP_PKEY *pkey)
 
 #ifdef HAVE_ECC
     case WC_EVP_PKEY_EC:
-        if (pkey->ecc == NULL || pkey->ecc->internal == NULL) {
+        /* No curve on the wolfCrypt key until a key is set: older
+         * wc_ecc_sig_size() doesn't check. */
+        if (pkey->ecc == NULL || pkey->ecc->internal == NULL ||
+                ((ecc_key*)pkey->ecc->internal)->dp == NULL) {
             WOLFSSL_MSG("No ECC key has been set");
             break;
         }
@@ -5436,12 +5334,9 @@ int wolfSSL_EVP_DigestSignFinal(WOLFSSL_EVP_MD_CTX *ctx, unsigned char *sig,
     #if !defined(NO_RSA)
         case WC_EVP_PKEY_RSA: {
             unsigned int sigSz = (unsigned int)*siglen;
-            int nid;
-            const WOLFSSL_EVP_MD *md = wolfSSL_EVP_MD_CTX_md(ctx);
-            if (md == NULL)
-                break;
-            nid = wolfSSL_EVP_MD_type(md);
-            if (nid < 0)
+            /* Not HMAC, so map ctx->macType straight to a NID. */
+            int nid = MacType2Nid(ctx->macType);
+            if (nid == WC_NID_undef)
                 break;
             ret = wolfSSL_RSA_sign_generic_padding(nid, digest, hashLen,
                     sig, &sigSz, ctx->pctx->pkey->rsa, 1, ctx->pctx->padding);
@@ -5991,6 +5886,38 @@ static const struct cipher{
     { 0, NULL, 0}
 };
 
+/* Get the cipher type enum value for a cipher, from cipher_tbl.
+ *
+ * cipher  cipher name, may be NULL
+ *
+ * Returns the cipher type, or 0 when the name is not a known cipher.
+ */
+static unsigned int cipherType(const WOLFSSL_EVP_CIPHER *cipher)
+{
+    const struct cipher *ent;
+
+    if (cipher == NULL) {
+        return 0;
+    }
+
+    /* Usually the name pointer from cipher_tbl itself, as EVP_aes_128_cbc()
+     * and friends return, so compare pointers first. */
+    for (ent = cipher_tbl; ent->name != NULL; ent++) {
+        if (ent->name == (const char *)cipher) {
+            return ent->type;
+        }
+    }
+
+    /* A name the caller spelled out: compare text. */
+    for (ent = cipher_tbl; ent->name != NULL; ent++) {
+        if (EVP_CIPHER_TYPE_MATCHES(cipher, ent->name)) {
+            return ent->type;
+        }
+    }
+    return 0;
+}
+
+
 /* returns cipher using provided ctx type */
 const WOLFSSL_EVP_CIPHER *wolfSSL_EVP_CIPHER_CTX_cipher(
     const WOLFSSL_EVP_CIPHER_CTX *ctx)
@@ -6018,7 +5945,14 @@ int wolfSSL_EVP_CIPHER_nid(const WOLFSSL_EVP_CIPHER *cipher)
         return 0;
     }
 
-    for (c = cipher_tbl; c->type != 0; c++) {
+    /* As in cipherType(): compare pointers first. */
+    for (c = cipher_tbl; c->name != NULL; c++) {
+        if (c->name == (const char *)cipher) {
+            return c->nid;
+        }
+    }
+
+    for (c = cipher_tbl; c->name != NULL; c++) {
         if (XSTRCMP(cipher, c->name) == 0) {
             return c->nid;
         }
@@ -6137,18 +6071,29 @@ const WOLFSSL_EVP_CIPHER *wolfSSL_EVP_get_cipherbyname(const char *name)
 
     WOLFSSL_ENTER("EVP_get_cipherbyname");
 
-    for (al = cipher_alias_tbl; al->name != NULL; al++) {
-        /* Accept any case alternative version of an alias. */
-        if (XSTRCASECMP(name, al->alias) == 0) {
-            name = al->name;
-            break;
-        }
+    if (name == NULL) {
+        return NULL;
     }
 
+    /* Cipher names first: most aliases are just another casing of one. */
     for (ent = cipher_tbl; ent->name != NULL; ent++) {
         /* Accept any case alternative version of name. */
         if (XSTRCASECMP(name, ent->name) == 0) {
             return (WOLFSSL_EVP_CIPHER *)ent->name;
+        }
+    }
+
+    /* Then the aliases. */
+    for (al = cipher_alias_tbl; al->name != NULL; al++) {
+        /* Accept any case alternative version of an alias. */
+        if (XSTRCASECMP(name, al->alias) == 0) {
+            /* Look the cipher up, by pointer, as it may not be compiled in. */
+            for (ent = cipher_tbl; ent->name != NULL; ent++) {
+                if (ent->name == al->name) {
+                    return (WOLFSSL_EVP_CIPHER *)ent->name;
+                }
+            }
+            break;
         }
     }
 
@@ -6496,19 +6441,27 @@ void wolfSSL_EVP_init(void)
      * returns WOLFSSL_SUCCESS on success */
     int wolfSSL_EVP_MD_CTX_copy_ex(WOLFSSL_EVP_MD_CTX *out, const WOLFSSL_EVP_MD_CTX *in)
     {
+        /* Copy all but the hash state, which is deep copied below. */
+        wc_static_assert(WC_OFFSETOF(WOLFSSL_EVP_MD_CTX, macType) ==
+            sizeof(((WOLFSSL_EVP_MD_CTX*)0)->hash));
+
         if ((out == NULL) || (in == NULL)) return WOLFSSL_FAILURE;
         WOLFSSL_ENTER("EVP_CIPHER_MD_CTX_copy_ex");
         wolfSSL_EVP_MD_CTX_cleanup(out);
-        XMEMCPY(out, in, sizeof(WOLFSSL_EVP_MD_CTX));
-        /* Zero hash context after shallow copy to prevent shared sub-pointers
-         * with src, even if the pctx allocation below fails. The hash Copy
-         * function will perform the proper deep copy. */
-        XMEMSET(&out->hash, 0, sizeof(out->hash));
+
+        XMEMCPY((byte*)out + WC_OFFSETOF(WOLFSSL_EVP_MD_CTX, macType),
+                (const byte*)in + WC_OFFSETOF(WOLFSSL_EVP_MD_CTX, macType),
+                sizeof(WOLFSSL_EVP_MD_CTX) -
+                    WC_OFFSETOF(WOLFSSL_EVP_MD_CTX, macType));
+
+        /* Don't share in's pctx if the deep copy fails. */
+        out->pctx = NULL;
         if (in->pctx != NULL) {
             out->pctx = wolfSSL_EVP_PKEY_CTX_new(in->pctx->pkey, NULL);
             if (out->pctx == NULL)
                 return WOLFSSL_FAILURE;
         }
+        /* out's hash state was zeroed by the cleanup above. */
         return wolfSSL_EVP_MD_Copy_Hasher(out, (WOLFSSL_EVP_MD_CTX*)in);
     }
     #ifndef NO_AES
@@ -7491,8 +7444,8 @@ void wolfSSL_EVP_init(void)
 
 #if defined(HAVE_AESGCM) && ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) \
     || FIPS_VERSION_GE(2,0))
+    /* ctx->cipherType is set by wolfSSL_EVP_CipherInit(). */
     static int EvpCipherInitAesGCM(WOLFSSL_EVP_CIPHER_CTX* ctx,
-                                   const WOLFSSL_EVP_CIPHER* type,
                                    const byte* key, const byte* iv, int enc)
     {
         int ret = WOLFSSL_SUCCESS;
@@ -7516,24 +7469,21 @@ void wolfSSL_EVP_init(void)
         }
 
     #ifdef WOLFSSL_AES_128
-        if (ctx->cipherType == WC_AES_128_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_GCM))) {
+        if (ctx->cipherType == WC_AES_128_GCM_TYPE) {
             WOLFSSL_MSG("EVP_AES_128_GCM");
             ctx->cipherType = WC_AES_128_GCM_TYPE;
             ctx->keyLen = AES_128_KEY_SIZE;
         }
     #endif
     #ifdef WOLFSSL_AES_192
-        if (ctx->cipherType == WC_AES_192_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_GCM))) {
+        if (ctx->cipherType == WC_AES_192_GCM_TYPE) {
             WOLFSSL_MSG("EVP_AES_192_GCM");
             ctx->cipherType = WC_AES_192_GCM_TYPE;
             ctx->keyLen = AES_192_KEY_SIZE;
         }
     #endif
     #ifdef WOLFSSL_AES_256
-        if (ctx->cipherType == WC_AES_256_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_GCM))) {
+        if (ctx->cipherType == WC_AES_256_GCM_TYPE) {
             WOLFSSL_MSG("EVP_AES_256_GCM");
             ctx->cipherType = WC_AES_256_GCM_TYPE;
             ctx->keyLen = AES_256_KEY_SIZE;
@@ -7891,18 +7841,15 @@ void wolfSSL_EVP_init(void)
     {
         int ret = WOLFSSL_SUCCESS;
 
-        if (ctx->cipherType == WC_ARIA_128_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_ARIA_128_GCM))) {
+        if (ctx->cipherType == WC_ARIA_128_GCM_TYPE) {
             WOLFSSL_MSG("EVP_ARIA_128_GCM");
             ctx->cipherType = WC_ARIA_128_GCM_TYPE;
             ctx->keyLen = ARIA_128_KEY_SIZE;
-        } else if (ctx->cipherType == WC_ARIA_192_GCM_TYPE ||
-                   (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_ARIA_192_GCM))) {
+        } else if (ctx->cipherType == WC_ARIA_192_GCM_TYPE) {
             WOLFSSL_MSG("EVP_ARIA_192_GCM");
             ctx->cipherType = WC_ARIA_192_GCM_TYPE;
             ctx->keyLen = ARIA_192_KEY_SIZE;
-        } else if (ctx->cipherType == WC_ARIA_256_GCM_TYPE ||
-                   (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_ARIA_256_GCM))) {
+        } else if (ctx->cipherType == WC_ARIA_256_GCM_TYPE) {
             WOLFSSL_MSG("EVP_ARIA_256_GCM");
             ctx->cipherType = WC_ARIA_256_GCM_TYPE;
             ctx->keyLen = ARIA_256_KEY_SIZE;
@@ -7980,6 +7927,7 @@ void wolfSSL_EVP_init(void)
     {
         int ret = 0;
         unsigned long keepFlags = 0;
+        int newType = 0;
 #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
         int ivProvided = (iv != NULL);
@@ -7999,7 +7947,8 @@ void wolfSSL_EVP_init(void)
             return WOLFSSL_FAILURE;
         }
         if (type != NULL) {
-            int newType = (int)cipherType(type);
+            /* Resolve the name once; the blocks below compare types. */
+            newType = (int)cipherType(type);
             if ((newType == 0) && EVP_CIPHER_TYPE_MATCHES(type, EVP_NULL))
                 newType = WC_NULL_CIPHER_TYPE;
             /* Re-initializing a used context for a different cipher must
@@ -8027,6 +7976,11 @@ void wolfSSL_EVP_init(void)
 #endif
         }
 
+        /* An unknown name leaves ctx->cipherType as it was. */
+        if (newType != 0) {
+            ctx->cipherType = (unsigned char)newType;
+        }
+
         /* always clear buffer state */
         ctx->bufUsed = 0;
         ctx->lastUsed = 0;
@@ -8050,8 +8004,7 @@ void wolfSSL_EVP_init(void)
 #ifndef NO_AES
     #if defined(HAVE_AES_CBC) || defined(WOLFSSL_AES_DIRECT)
         #ifdef WOLFSSL_AES_128
-        if (ctx->cipherType == WC_AES_128_CBC_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_CBC))) {
+        if (ctx->cipherType == WC_AES_128_CBC_TYPE) {
             WOLFSSL_MSG("EVP_AES_128_CBC");
             ctx->cipherType = WC_AES_128_CBC_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8080,8 +8033,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_128 */
         #ifdef WOLFSSL_AES_192
-        if (ctx->cipherType == WC_AES_192_CBC_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_CBC))) {
+        if (ctx->cipherType == WC_AES_192_CBC_TYPE) {
             WOLFSSL_MSG("EVP_AES_192_CBC");
             ctx->cipherType = WC_AES_192_CBC_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8110,8 +8062,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_192 */
         #ifdef WOLFSSL_AES_256
-        if (ctx->cipherType == WC_AES_256_CBC_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_CBC))) {
+        if (ctx->cipherType == WC_AES_256_CBC_TYPE) {
             WOLFSSL_MSG("EVP_AES_256_CBC");
             ctx->cipherType = WC_AES_256_CBC_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8148,19 +8099,16 @@ void wolfSSL_EVP_init(void)
         || FIPS_VERSION_GE(2,0))
         if (FALSE
         #ifdef WOLFSSL_AES_128
-            || ctx->cipherType == WC_AES_128_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_GCM))
+            || ctx->cipherType == WC_AES_128_GCM_TYPE
         #endif
         #ifdef WOLFSSL_AES_192
-            || ctx->cipherType == WC_AES_192_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_GCM))
+            || ctx->cipherType == WC_AES_192_GCM_TYPE
         #endif
         #ifdef WOLFSSL_AES_256
-            || ctx->cipherType == WC_AES_256_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_GCM))
+            || ctx->cipherType == WC_AES_256_GCM_TYPE
         #endif
           ) {
-            if (EvpCipherInitAesGCM(ctx, type, key, iv, enc)
+            if (EvpCipherInitAesGCM(ctx, key, iv, enc)
                 != WOLFSSL_SUCCESS) {
                 return WOLFSSL_FAILURE;
             }
@@ -8200,8 +8148,7 @@ void wolfSSL_EVP_init(void)
             * HAVE_FIPS_VERSION >= 2 */
 #ifdef WOLFSSL_AES_COUNTER
         #ifdef WOLFSSL_AES_128
-        if (ctx->cipherType == WC_AES_128_CTR_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_CTR))) {
+        if (ctx->cipherType == WC_AES_128_CTR_TYPE) {
             WOLFSSL_MSG("EVP_AES_128_CTR");
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
             ctx->cipherType = WC_AES_128_CTR_TYPE;
@@ -8233,8 +8180,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_128 */
         #ifdef WOLFSSL_AES_192
-        if (ctx->cipherType == WC_AES_192_CTR_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_CTR))) {
+        if (ctx->cipherType == WC_AES_192_CTR_TYPE) {
             WOLFSSL_MSG("EVP_AES_192_CTR");
             ctx->cipherType = WC_AES_192_CTR_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8266,8 +8212,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_192 */
         #ifdef WOLFSSL_AES_256
-        if (ctx->cipherType == WC_AES_256_CTR_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_CTR))) {
+        if (ctx->cipherType == WC_AES_256_CTR_TYPE) {
             WOLFSSL_MSG("EVP_AES_256_CTR");
             ctx->cipherType = WC_AES_256_CTR_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8301,8 +8246,7 @@ void wolfSSL_EVP_init(void)
 #endif /* WOLFSSL_AES_COUNTER */
     #ifdef HAVE_AES_ECB
         #ifdef WOLFSSL_AES_128
-        if (ctx->cipherType == WC_AES_128_ECB_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_ECB))) {
+        if (ctx->cipherType == WC_AES_128_ECB_TYPE) {
             WOLFSSL_MSG("EVP_AES_128_ECB");
             ctx->cipherType = WC_AES_128_ECB_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8325,8 +8269,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_128 */
         #ifdef WOLFSSL_AES_192
-        if (ctx->cipherType == WC_AES_192_ECB_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_ECB))) {
+        if (ctx->cipherType == WC_AES_192_ECB_TYPE) {
             WOLFSSL_MSG("EVP_AES_192_ECB");
             ctx->cipherType = WC_AES_192_ECB_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8349,8 +8292,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_192 */
         #ifdef WOLFSSL_AES_256
-        if (ctx->cipherType == WC_AES_256_ECB_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_ECB))) {
+        if (ctx->cipherType == WC_AES_256_ECB_TYPE) {
             WOLFSSL_MSG("EVP_AES_256_ECB");
             ctx->cipherType = WC_AES_256_ECB_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8376,8 +8318,7 @@ void wolfSSL_EVP_init(void)
     #ifdef WOLFSSL_AES_CFB
     #ifndef WOLFSSL_NO_AES_CFB_1_8
         #ifdef WOLFSSL_AES_128
-        if (ctx->cipherType == WC_AES_128_CFB1_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_CFB1))) {
+        if (ctx->cipherType == WC_AES_128_CFB1_TYPE) {
             WOLFSSL_MSG("EVP_AES_128_CFB1");
             ctx->cipherType = WC_AES_128_CFB1_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8405,8 +8346,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_128 */
         #ifdef WOLFSSL_AES_192
-        if (ctx->cipherType == WC_AES_192_CFB1_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_CFB1))) {
+        if (ctx->cipherType == WC_AES_192_CFB1_TYPE) {
             WOLFSSL_MSG("EVP_AES_192_CFB1");
             ctx->cipherType = WC_AES_192_CFB1_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8434,8 +8374,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_192 */
         #ifdef WOLFSSL_AES_256
-        if (ctx->cipherType == WC_AES_256_CFB1_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_CFB1))) {
+        if (ctx->cipherType == WC_AES_256_CFB1_TYPE) {
             WOLFSSL_MSG("EVP_AES_256_CFB1");
             ctx->cipherType = WC_AES_256_CFB1_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8467,8 +8406,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_256 */
         #ifdef WOLFSSL_AES_128
-        if (ctx->cipherType == WC_AES_128_CFB8_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_CFB8))) {
+        if (ctx->cipherType == WC_AES_128_CFB8_TYPE) {
             WOLFSSL_MSG("EVP_AES_128_CFB8");
             ctx->cipherType = WC_AES_128_CFB8_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8496,8 +8434,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_128 */
         #ifdef WOLFSSL_AES_192
-        if (ctx->cipherType == WC_AES_192_CFB8_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_CFB8))) {
+        if (ctx->cipherType == WC_AES_192_CFB8_TYPE) {
             WOLFSSL_MSG("EVP_AES_192_CFB8");
             ctx->cipherType = WC_AES_192_CFB8_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8525,8 +8462,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_192 */
         #ifdef WOLFSSL_AES_256
-        if (ctx->cipherType == WC_AES_256_CFB8_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_CFB8))) {
+        if (ctx->cipherType == WC_AES_256_CFB8_TYPE) {
             WOLFSSL_MSG("EVP_AES_256_CFB8");
             ctx->cipherType = WC_AES_256_CFB8_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8559,8 +8495,7 @@ void wolfSSL_EVP_init(void)
         #endif /* WOLFSSL_AES_256 */
         #endif /* !WOLFSSL_NO_AES_CFB_1_8 */
         #ifdef WOLFSSL_AES_128
-        if (ctx->cipherType == WC_AES_128_CFB128_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_CFB128))) {
+        if (ctx->cipherType == WC_AES_128_CFB128_TYPE) {
             WOLFSSL_MSG("EVP_AES_128_CFB128");
             ctx->cipherType = WC_AES_128_CFB128_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8588,8 +8523,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_128 */
         #ifdef WOLFSSL_AES_192
-        if (ctx->cipherType == WC_AES_192_CFB128_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_CFB128))) {
+        if (ctx->cipherType == WC_AES_192_CFB128_TYPE) {
             WOLFSSL_MSG("EVP_AES_192_CFB128");
             ctx->cipherType = WC_AES_192_CFB128_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8617,8 +8551,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_192 */
         #ifdef WOLFSSL_AES_256
-        if (ctx->cipherType == WC_AES_256_CFB128_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_CFB128))) {
+        if (ctx->cipherType == WC_AES_256_CFB128_TYPE) {
             WOLFSSL_MSG("EVP_AES_256_CFB128");
             ctx->cipherType = WC_AES_256_CFB128_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8652,8 +8585,7 @@ void wolfSSL_EVP_init(void)
     #endif /* WOLFSSL_AES_CFB */
     #ifdef WOLFSSL_AES_OFB
         #ifdef WOLFSSL_AES_128
-        if (ctx->cipherType == WC_AES_128_OFB_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_OFB))) {
+        if (ctx->cipherType == WC_AES_128_OFB_TYPE) {
             WOLFSSL_MSG("EVP_AES_128_OFB");
             ctx->cipherType = WC_AES_128_OFB_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8681,8 +8613,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_128 */
         #ifdef WOLFSSL_AES_192
-        if (ctx->cipherType == WC_AES_192_OFB_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_OFB))) {
+        if (ctx->cipherType == WC_AES_192_OFB_TYPE) {
             WOLFSSL_MSG("EVP_AES_192_OFB");
             ctx->cipherType = WC_AES_192_OFB_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8710,8 +8641,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_192 */
         #ifdef WOLFSSL_AES_256
-        if (ctx->cipherType == WC_AES_256_OFB_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_OFB))) {
+        if (ctx->cipherType == WC_AES_256_OFB_TYPE) {
             WOLFSSL_MSG("EVP_AES_256_OFB");
             ctx->cipherType = WC_AES_256_OFB_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8746,8 +8676,7 @@ void wolfSSL_EVP_init(void)
         #if defined(WOLFSSL_AES_XTS) && \
             (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3))
         #ifdef WOLFSSL_AES_128
-        if (ctx->cipherType == WC_AES_128_XTS_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_XTS))) {
+        if (ctx->cipherType == WC_AES_128_XTS_TYPE) {
             WOLFSSL_MSG("EVP_AES_128_XTS");
             ctx->cipherType = WC_AES_128_XTS_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8787,8 +8716,7 @@ void wolfSSL_EVP_init(void)
         }
         #endif /* WOLFSSL_AES_128 */
         #ifdef WOLFSSL_AES_256
-        if (ctx->cipherType == WC_AES_256_XTS_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_XTS))) {
+        if (ctx->cipherType == WC_AES_256_XTS_TYPE) {
             WOLFSSL_MSG("EVP_AES_256_XTS");
             ctx->cipherType = WC_AES_256_XTS_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8831,12 +8759,9 @@ void wolfSSL_EVP_init(void)
               (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3)) */
 #endif /* NO_AES */
     #if defined(HAVE_ARIA)
-        if (ctx->cipherType == WC_ARIA_128_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_ARIA_128_GCM))
-            || ctx->cipherType == WC_ARIA_192_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_ARIA_192_GCM))
-            || ctx->cipherType == WC_ARIA_256_GCM_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_ARIA_256_GCM))
+        if (ctx->cipherType == WC_ARIA_128_GCM_TYPE
+            || ctx->cipherType == WC_ARIA_192_GCM_TYPE
+            || ctx->cipherType == WC_ARIA_256_GCM_TYPE
           ) {
             if (EvpCipherInitAriaGCM(ctx, type, key, iv, enc)
                 != WOLFSSL_SUCCESS) {
@@ -8851,8 +8776,7 @@ void wolfSSL_EVP_init(void)
 
 
 #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
-        if (ctx->cipherType == WC_CHACHA20_POLY1305_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_CHACHA20_POLY1305))) {
+        if (ctx->cipherType == WC_CHACHA20_POLY1305_TYPE) {
             WOLFSSL_MSG("EVP_CHACHA20_POLY1305");
             ctx->cipherType = WC_CHACHA20_POLY1305_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8888,8 +8812,7 @@ void wolfSSL_EVP_init(void)
         }
 #endif
 #ifdef HAVE_CHACHA
-        if (ctx->cipherType == WC_CHACHA20_TYPE ||
-            (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_CHACHA20))) {
+        if (ctx->cipherType == WC_CHACHA20_TYPE) {
             WOLFSSL_MSG("EVP_CHACHA20");
             ctx->cipherType = WC_CHACHA20_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8923,8 +8846,7 @@ void wolfSSL_EVP_init(void)
         }
 #endif
 #ifdef WOLFSSL_SM4_ECB
-        if (ctx->cipherType == WC_SM4_ECB_TYPE ||
-                (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_SM4_ECB))) {
+        if (ctx->cipherType == WC_SM4_ECB_TYPE) {
             WOLFSSL_MSG("EVP_SM4_ECB");
             ctx->cipherType = WC_SM4_ECB_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8942,8 +8864,7 @@ void wolfSSL_EVP_init(void)
         }
 #endif
 #ifdef WOLFSSL_SM4_CBC
-        if (ctx->cipherType == WC_SM4_CBC_TYPE ||
-                (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_SM4_CBC))) {
+        if (ctx->cipherType == WC_SM4_CBC_TYPE) {
             WOLFSSL_MSG("EVP_SM4_CBC");
             ctx->cipherType = WC_SM4_CBC_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8968,8 +8889,7 @@ void wolfSSL_EVP_init(void)
         }
 #endif
 #ifdef WOLFSSL_SM4_CTR
-        if (ctx->cipherType == WC_SM4_CTR_TYPE ||
-                (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_SM4_CTR))) {
+        if (ctx->cipherType == WC_SM4_CTR_TYPE) {
             WOLFSSL_MSG("EVP_SM4_CTR");
             ctx->cipherType = WC_SM4_CTR_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -8994,8 +8914,7 @@ void wolfSSL_EVP_init(void)
         }
 #endif
 #ifdef WOLFSSL_SM4_GCM
-        if (ctx->cipherType == WC_SM4_GCM_TYPE ||
-                (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_SM4_GCM))) {
+        if (ctx->cipherType == WC_SM4_GCM_TYPE) {
             WOLFSSL_MSG("EVP_SM4_GCM");
             ctx->cipherType = WC_SM4_GCM_TYPE;
             ctx->flags &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -9078,8 +8997,7 @@ void wolfSSL_EVP_init(void)
         }
 #endif
 #ifndef NO_DES3
-        if (ctx->cipherType == WC_DES_CBC_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_DES_CBC))) {
+        if (ctx->cipherType == WC_DES_CBC_TYPE) {
             WOLFSSL_MSG("EVP_DES_CBC");
             ctx->cipherType = WC_DES_CBC_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -9100,8 +9018,7 @@ void wolfSSL_EVP_init(void)
                 wc_Des_SetIV(&ctx->cipher.des, iv);
         }
 #ifdef WOLFSSL_DES_ECB
-        else if (ctx->cipherType == WC_DES_ECB_TYPE ||
-                 (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_DES_ECB))) {
+        else if (ctx->cipherType == WC_DES_ECB_TYPE) {
             WOLFSSL_MSG("EVP_DES_ECB");
             ctx->cipherType = WC_DES_ECB_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -9119,9 +9036,7 @@ void wolfSSL_EVP_init(void)
             }
         }
 #endif
-        else if (ctx->cipherType == WC_DES_EDE3_CBC_TYPE ||
-                 (type &&
-                  EVP_CIPHER_TYPE_MATCHES(type, EVP_DES_EDE3_CBC))) {
+        else if (ctx->cipherType == WC_DES_EDE3_CBC_TYPE) {
             WOLFSSL_MSG("EVP_DES_EDE3_CBC");
             ctx->cipherType = WC_DES_EDE3_CBC_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -9144,9 +9059,7 @@ void wolfSSL_EVP_init(void)
                     return WOLFSSL_FAILURE;
             }
         }
-        else if (ctx->cipherType == WC_DES_EDE3_ECB_TYPE ||
-                 (type &&
-                  EVP_CIPHER_TYPE_MATCHES(type, EVP_DES_EDE3_ECB))) {
+        else if (ctx->cipherType == WC_DES_EDE3_ECB_TYPE) {
             WOLFSSL_MSG("EVP_DES_EDE3_ECB");
             ctx->cipherType = WC_DES_EDE3_ECB_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -9164,8 +9077,7 @@ void wolfSSL_EVP_init(void)
         }
 #endif /* NO_DES3 */
 #ifndef NO_RC4
-        if (ctx->cipherType == WC_ARC4_TYPE ||
-                (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_ARC4))) {
+        if (ctx->cipherType == WC_ARC4_TYPE) {
             WOLFSSL_MSG("ARC4");
             ctx->cipherType = WC_ARC4_TYPE;
             ctx->flags     &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
@@ -9177,8 +9089,7 @@ void wolfSSL_EVP_init(void)
                 wc_Arc4SetKey(&ctx->cipher.arc4, key, (word32)ctx->keyLen);
         }
 #endif /* NO_RC4 */
-        if (ctx->cipherType == WC_NULL_CIPHER_TYPE ||
-                (type && EVP_CIPHER_TYPE_MATCHES(type, EVP_NULL))) {
+        if (ctx->cipherType == WC_NULL_CIPHER_TYPE) {
             WOLFSSL_MSG("NULL cipher");
             ctx->cipherType = WC_NULL_CIPHER_TYPE;
             ctx->keyLen = 0;
@@ -10198,14 +10109,6 @@ int wolfSSL_EVP_PKEY_set1_RSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_RSA *key)
     }
 #endif
 
-#ifdef WC_RSA_BLINDING
-    if (key->ownRng == 0) {
-        if (wc_RsaSetRNG((RsaKey*)pkey->rsa->internal, &pkey->rng) != 0) {
-            WOLFSSL_MSG("Error setting RSA rng");
-            return WOLFSSL_FAILURE;
-        }
-    }
-#endif
     return WOLFSSL_SUCCESS;
 }
 #endif /* !NO_RSA */
@@ -10775,19 +10678,26 @@ int wolfSSL_EVP_PKEY_set1_EC_KEY(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_EC_KEY *key)
     pkey->ecc    = key;
     pkey->ownEcc = 1; /* pkey needs to call free on key */
     pkey->type   = WC_EVP_PKEY_EC;
-    ret = ECC_populate_EVP_PKEY(pkey, key);
-    if (ret != WOLFSSL_SUCCESS) {
-        /* Free stale buffer from old key. */
-        if (pkey->pkey.ptr != NULL) {
-            if (pkey->pkey_sz > 0) {
-                ForceZero(pkey->pkey.ptr, (word32)pkey->pkey_sz);
-            }
-            XFREE(pkey->pkey.ptr, pkey->heap, DYNAMIC_TYPE_OPENSSL);
-        }
-        pkey->pkey.ptr = NULL;
-        pkey->pkey_sz = 0;
-        pkey->pkcs8HeaderSz = 0;
+    if ((key->internal != NULL) && (((ecc_key*)key->internal)->type == 0)) {
+        /* No key yet: accepted, as OpenSSL does, with no encoding. */
+        ret = WOLFSSL_SUCCESS;
     }
+    else {
+        ret = ECC_populate_EVP_PKEY(pkey, key);
+        if (ret == WOLFSSL_SUCCESS) {
+            return ret;
+        }
+    }
+    /* No encoding of this key: free any from an old key. */
+    if (pkey->pkey.ptr != NULL) {
+        if (pkey->pkey_sz > 0) {
+            ForceZero(pkey->pkey.ptr, (word32)pkey->pkey_sz);
+        }
+        XFREE(pkey->pkey.ptr, pkey->heap, DYNAMIC_TYPE_OPENSSL);
+    }
+    pkey->pkey.ptr = NULL;
+    pkey->pkey_sz = 0;
+    pkey->pkcs8HeaderSz = 0;
     return ret;
 #else
     (void)pkey;
@@ -11289,183 +11199,103 @@ int wolfSSL_EVP_CIPHER_CTX_iv_length(const WOLFSSL_EVP_CIPHER_CTX* ctx)
 
 int wolfSSL_EVP_CIPHER_iv_length(const WOLFSSL_EVP_CIPHER* cipher)
 {
-    const char *name = (const char *)cipher;
     WOLFSSL_MSG("wolfSSL_EVP_CIPHER_iv_length");
 
+    /* Modes with no IV, and unknown names, give 0. */
+    switch (cipherType(cipher)) {
 #ifndef NO_AES
 #if defined(HAVE_AES_CBC) || defined(WOLFSSL_AES_DIRECT)
-    #ifdef WOLFSSL_AES_128
-    if (XSTRCMP(name, EVP_AES_128_CBC) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    if (XSTRCMP(name, EVP_AES_192_CBC) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    if (XSTRCMP(name, EVP_AES_256_CBC) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-#endif /* HAVE_AES_CBC || WOLFSSL_AES_DIRECT */
+        case WC_AES_128_CBC_TYPE:
+        case WC_AES_192_CBC_TYPE:
+        case WC_AES_256_CBC_TYPE:
+            return WC_AES_BLOCK_SIZE;
+#endif
 #if (!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || \
     (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION >= 2))
 #ifdef HAVE_AESGCM
-    #ifdef WOLFSSL_AES_128
-    if (XSTRCMP(name, EVP_AES_128_GCM) == 0)
-        return GCM_NONCE_MID_SZ;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    if (XSTRCMP(name, EVP_AES_192_GCM) == 0)
-        return GCM_NONCE_MID_SZ;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    if (XSTRCMP(name, EVP_AES_256_GCM) == 0)
-        return GCM_NONCE_MID_SZ;
-    #endif
-#endif /* HAVE_AESGCM */
+        case WC_AES_128_GCM_TYPE:
+        case WC_AES_192_GCM_TYPE:
+        case WC_AES_256_GCM_TYPE:
+            return GCM_NONCE_MID_SZ;
+#endif
 #ifdef HAVE_AESCCM
-    #ifdef WOLFSSL_AES_128
-    if (XSTRCMP(name, EVP_AES_128_CCM) == 0)
-        return CCM_NONCE_MIN_SZ;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    if (XSTRCMP(name, EVP_AES_192_CCM) == 0)
-        return CCM_NONCE_MIN_SZ;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    if (XSTRCMP(name, EVP_AES_256_CCM) == 0)
-        return CCM_NONCE_MIN_SZ;
-    #endif
-#endif /* HAVE_AESCCM */
+        case WC_AES_128_CCM_TYPE:
+        case WC_AES_192_CCM_TYPE:
+        case WC_AES_256_CCM_TYPE:
+            return CCM_NONCE_MIN_SZ;
+#endif
 #endif /* (HAVE_FIPS && !HAVE_SELFTEST) || HAVE_FIPS_VERSION >= 2 */
 #ifdef WOLFSSL_AES_COUNTER
-    #ifdef WOLFSSL_AES_128
-    if (XSTRCMP(name, EVP_AES_128_CTR) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    if (XSTRCMP(name, EVP_AES_192_CTR) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    if (XSTRCMP(name, EVP_AES_256_CTR) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
+        case WC_AES_128_CTR_TYPE:
+        case WC_AES_192_CTR_TYPE:
+        case WC_AES_256_CTR_TYPE:
+            return WC_AES_BLOCK_SIZE;
 #endif
 #if defined(WOLFSSL_AES_XTS) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3))
-    #ifdef WOLFSSL_AES_128
-    if (XSTRCMP(name, EVP_AES_128_XTS) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif /* WOLFSSL_AES_128 */
-
-    #ifdef WOLFSSL_AES_256
-    if (XSTRCMP(name, EVP_AES_256_XTS) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif /* WOLFSSL_AES_256 */
-#endif /* WOLFSSL_AES_XTS && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3)) */
-
+        case WC_AES_128_XTS_TYPE:
+        case WC_AES_256_XTS_TYPE:
+            return WC_AES_BLOCK_SIZE;
+#endif
 #ifdef WOLFSSL_AES_OFB
-    #ifdef WOLFSSL_AES_128
-    if (XSTRCMP(name, EVP_AES_128_OFB) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    if (XSTRCMP(name, EVP_AES_192_OFB) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    if (XSTRCMP(name, EVP_AES_256_OFB) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-#endif /* WOLFSSL_AES_OFB */
+        case WC_AES_128_OFB_TYPE:
+        case WC_AES_192_OFB_TYPE:
+        case WC_AES_256_OFB_TYPE:
+            return WC_AES_BLOCK_SIZE;
+#endif
 #ifdef WOLFSSL_AES_CFB
 #ifndef WOLFSSL_NO_AES_CFB_1_8
-    #ifdef WOLFSSL_AES_128
-    if (XSTRCMP(name, EVP_AES_128_CFB1) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    if (XSTRCMP(name, EVP_AES_192_CFB1) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    if (XSTRCMP(name, EVP_AES_256_CFB1) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_128
-    if (XSTRCMP(name, EVP_AES_128_CFB8) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    if (XSTRCMP(name, EVP_AES_192_CFB8) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    if (XSTRCMP(name, EVP_AES_256_CFB8) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
+        case WC_AES_128_CFB1_TYPE:
+        case WC_AES_192_CFB1_TYPE:
+        case WC_AES_256_CFB1_TYPE:
+        case WC_AES_128_CFB8_TYPE:
+        case WC_AES_192_CFB8_TYPE:
+        case WC_AES_256_CFB8_TYPE:
+            return WC_AES_BLOCK_SIZE;
 #endif /* !WOLFSSL_NO_AES_CFB_1_8 */
-    #ifdef WOLFSSL_AES_128
-    if (XSTRCMP(name, EVP_AES_128_CFB128) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_192
-    if (XSTRCMP(name, EVP_AES_192_CFB128) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
-    #ifdef WOLFSSL_AES_256
-    if (XSTRCMP(name, EVP_AES_256_CFB128) == 0)
-        return WC_AES_BLOCK_SIZE;
-    #endif
+        case WC_AES_128_CFB128_TYPE:
+        case WC_AES_192_CFB128_TYPE:
+        case WC_AES_256_CFB128_TYPE:
+            return WC_AES_BLOCK_SIZE;
 #endif /* WOLFSSL_AES_CFB */
-
-#endif
+#endif /* !NO_AES */
 #ifdef HAVE_ARIA
-    if (XSTRCMP(name, EVP_ARIA_128_GCM) == 0)
-        return GCM_NONCE_MID_SZ;
-    if (XSTRCMP(name, EVP_ARIA_192_GCM) == 0)
-        return GCM_NONCE_MID_SZ;
-    if (XSTRCMP(name, EVP_ARIA_256_GCM) == 0)
-        return GCM_NONCE_MID_SZ;
-#endif /* HAVE_ARIA */
-
+        case WC_ARIA_128_GCM_TYPE:
+        case WC_ARIA_192_GCM_TYPE:
+        case WC_ARIA_256_GCM_TYPE:
+            return GCM_NONCE_MID_SZ;
+#endif
 #ifndef NO_DES3
-    if ((XSTRCMP(name, EVP_DES_CBC) == 0) ||
-           (XSTRCMP(name, EVP_DES_EDE3_CBC) == 0)) {
-        return DES_BLOCK_SIZE;
-    }
+        case WC_DES_CBC_TYPE:
+        case WC_DES_EDE3_CBC_TYPE:
+            return DES_BLOCK_SIZE;
 #endif
-
 #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
-    if (XSTRCMP(name, EVP_CHACHA20_POLY1305) == 0)
-        return CHACHA20_POLY1305_AEAD_IV_SIZE;
+        case WC_CHACHA20_POLY1305_TYPE:
+            return CHACHA20_POLY1305_AEAD_IV_SIZE;
 #endif
-
 #ifdef HAVE_CHACHA
-    if (XSTRCMP(name, EVP_CHACHA20) == 0)
-        return WOLFSSL_EVP_CHACHA_IV_BYTES;
+        case WC_CHACHA20_TYPE:
+            return WOLFSSL_EVP_CHACHA_IV_BYTES;
 #endif
-
 #ifdef WOLFSSL_SM4_CBC
-    if (XSTRCMP(name, EVP_SM4_CBC) == 0)
-        return SM4_BLOCK_SIZE;
+        case WC_SM4_CBC_TYPE:
+            return SM4_BLOCK_SIZE;
 #endif
 #ifdef WOLFSSL_SM4_CTR
-    if (XSTRCMP(name, EVP_SM4_CTR) == 0)
-        return SM4_BLOCK_SIZE;
+        case WC_SM4_CTR_TYPE:
+            return SM4_BLOCK_SIZE;
 #endif
 #ifdef WOLFSSL_SM4_GCM
-    if (XSTRCMP(name, EVP_SM4_GCM) == 0)
-        return GCM_NONCE_MID_SZ;
+        case WC_SM4_GCM_TYPE:
+            return GCM_NONCE_MID_SZ;
 #endif
 #ifdef WOLFSSL_SM4_CCM
-    if (XSTRCMP(name, EVP_SM4_CCM) == 0)
-        return CCM_NONCE_MIN_SZ;
+        case WC_SM4_CCM_TYPE:
+            return CCM_NONCE_MIN_SZ;
 #endif
-
-    (void)name;
-
-    return 0;
+        default:
+            return 0;
+    }
 }
 
 
@@ -11677,17 +11507,59 @@ int wolfSSL_EVP_PKEY_assign_DH(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_DH* key)
 #if defined(OPENSSL_EXTRA) || defined(HAVE_CURL)
 /* EVP Digest functions used with cURL build too */
 
-static enum wc_HashType EvpMd2MacType(const WOLFSSL_EVP_MD *md)
+/* Find the md_tbl entry for a digest name, comparing pointers first.
+ *
+ * md  digest name, may be NULL
+ *
+ * Returns the entry, or NULL when the name is not a known digest.
+ */
+static const struct s_ent* EvpMdEntry(const WOLFSSL_EVP_MD *md)
 {
-    if (md != NULL) {
-        const struct s_ent *ent;
-        for (ent = md_tbl; ent->name != NULL; ent++) {
-            if (XSTRCMP((const char *)md, ent->name) == 0) {
-                return ent->macType;
-            }
+    const struct s_ent *ent;
+
+    if (md == NULL) {
+        return NULL;
+    }
+
+    for (ent = md_tbl; ent->name != NULL; ent++) {
+        if (ent->name == (const char *)md) {
+            return ent;
         }
     }
-    return WC_HASH_TYPE_NONE;
+
+    for (ent = md_tbl; ent->name != NULL; ent++) {
+        if (XSTRCMP((const char *)md, ent->name) == 0) {
+            return ent;
+        }
+    }
+    return NULL;
+}
+
+static enum wc_HashType EvpMd2MacType(const WOLFSSL_EVP_MD *md)
+{
+    const struct s_ent *ent = EvpMdEntry(md);
+
+    return (ent != NULL) ? ent->macType : WC_HASH_TYPE_NONE;
+}
+
+/* Get the hash type a digest context was initialized with, from
+ * ctx->macType. HMAC and NULL contexts give WC_HASH_TYPE_NONE.
+ *
+ * ctx  digest context, may be NULL
+ *
+ * Returns the hash type, or WC_HASH_TYPE_NONE when there is no digest.
+ */
+static enum wc_HashType EvpMdCtx2MacType(const WOLFSSL_EVP_MD_CTX *ctx)
+{
+    if (ctx == NULL) {
+        return WC_HASH_TYPE_NONE;
+    }
+#ifndef NO_HMAC
+    if (ctx->isHMAC) {
+        return WC_HASH_TYPE_NONE;
+    }
+#endif
+    return ctx->macType;
 }
 
 int wolfSSL_EVP_DigestInit_ex(WOLFSSL_EVP_MD_CTX* ctx,
@@ -11764,6 +11636,10 @@ const WOLFSSL_EVP_MD *wolfSSL_EVP_get_digestbyname(const char *name)
     const struct alias  *al;
     const struct s_ent *ent;
 
+    if (name == NULL) {
+        return NULL;
+    }
+
     for (al = digest_alias_tbl; al->name != NULL; al++) {
         if(XSTRCMP(name, al->alias) == 0) {
             name = al->name;
@@ -11787,7 +11663,7 @@ const WOLFSSL_EVP_MD *wolfSSL_EVP_get_digestbyname(const char *name)
  */
 int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
 {
-    const struct s_ent *ent ;
+    const struct s_ent *ent;
     WOLFSSL_ENTER("EVP_MD_type");
 
     if (type == NULL) {
@@ -11795,12 +11671,8 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
         return WC_NID_undef;
     }
 
-    for (ent = md_tbl; ent->name != NULL; ent++) {
-        if (XSTRCMP((const char *)type, ent->name) == 0) {
-            return ent->nid;
-        }
-    }
-    return WC_NID_undef;
+    ent = EvpMdEntry(type);
+    return (ent != NULL) ? ent->nid : WC_NID_undef;
 }
 
 #ifndef NO_MD4
@@ -11809,7 +11681,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_md4(void)
     {
         WOLFSSL_ENTER("EVP_md4");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_md4);
+        return MacType2Md(WC_HASH_TYPE_MD4);
     }
 
 #endif /* !NO_MD4 */
@@ -11820,7 +11692,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_md5(void)
     {
         WOLFSSL_ENTER("EVP_md5");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_md5);
+        return MacType2Md(WC_HASH_TYPE_MD5);
     }
 
 #endif /* !NO_MD5 */
@@ -11833,7 +11705,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_blake2b512(void)
     {
         WOLFSSL_ENTER("wolfSSL_EVP_blake2b512");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_blake2b512);
+        return MacType2Md(WC_HASH_TYPE_BLAKE2B);
     }
 
 #endif
@@ -11846,7 +11718,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_blake2s256(void)
     {
         WOLFSSL_ENTER("EVP_blake2s256");
-        return wolfSSL_EVP_get_digestbyname("BLAKE2s256");
+        return MacType2Md(WC_HASH_TYPE_BLAKE2S);
     }
 
 #endif
@@ -11872,7 +11744,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha1(void)
     {
         WOLFSSL_ENTER("EVP_sha1");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha1);
+        return MacType2Md(WC_HASH_TYPE_SHA);
     }
 #endif /* NO_SHA */
 
@@ -11881,7 +11753,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha224(void)
     {
         WOLFSSL_ENTER("EVP_sha224");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha224);
+        return MacType2Md(WC_HASH_TYPE_SHA224);
     }
 
 #endif /* WOLFSSL_SHA224 */
@@ -11890,7 +11762,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha256(void)
     {
         WOLFSSL_ENTER("EVP_sha256");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha256);
+        return MacType2Md(WC_HASH_TYPE_SHA256);
     }
 
 #ifdef WOLFSSL_SHA384
@@ -11898,7 +11770,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha384(void)
     {
         WOLFSSL_ENTER("EVP_sha384");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha384);
+        return MacType2Md(WC_HASH_TYPE_SHA384);
     }
 
 #endif /* WOLFSSL_SHA384 */
@@ -11908,7 +11780,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha512(void)
     {
         WOLFSSL_ENTER("EVP_sha512");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha512);
+        return MacType2Md(WC_HASH_TYPE_SHA512);
     }
 
 #ifndef WOLFSSL_NOSHA512_224
@@ -11916,7 +11788,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha512_224(void)
     {
         WOLFSSL_ENTER("EVP_sha512_224");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha512_224);
+        return MacType2Md(WC_HASH_TYPE_SHA512_224);
     }
 
 #endif /* !WOLFSSL_NOSHA512_224 */
@@ -11925,7 +11797,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha512_256(void)
     {
         WOLFSSL_ENTER("EVP_sha512_256");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha512_256);
+        return MacType2Md(WC_HASH_TYPE_SHA512_256);
     }
 
 #endif /* !WOLFSSL_NOSHA512_224 */
@@ -11937,7 +11809,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha3_224(void)
     {
         WOLFSSL_ENTER("EVP_sha3_224");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha3_224);
+        return MacType2Md(WC_HASH_TYPE_SHA3_224);
     }
 #endif /* WOLFSSL_NOSHA3_224 */
 
@@ -11946,7 +11818,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha3_256(void)
     {
         WOLFSSL_ENTER("EVP_sha3_256");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha3_256);
+        return MacType2Md(WC_HASH_TYPE_SHA3_256);
     }
 #endif /* WOLFSSL_NOSHA3_256 */
 
@@ -11954,7 +11826,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha3_384(void)
     {
         WOLFSSL_ENTER("EVP_sha3_384");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha3_384);
+        return MacType2Md(WC_HASH_TYPE_SHA3_384);
     }
 #endif /* WOLFSSL_NOSHA3_384 */
 
@@ -11962,7 +11834,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sha3_512(void)
     {
         WOLFSSL_ENTER("EVP_sha3_512");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sha3_512);
+        return MacType2Md(WC_HASH_TYPE_SHA3_512);
     }
 #endif /* WOLFSSL_NOSHA3_512 */
 
@@ -11970,7 +11842,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_shake128(void)
     {
         WOLFSSL_ENTER("EVP_shake128");
-        return wolfSSL_EVP_get_digestbyname("SHAKE128");
+        return MacType2Md(WC_HASH_TYPE_SHAKE128);
     }
 #endif /* WOLFSSL_SHAKE128 */
 
@@ -11978,7 +11850,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_shake256(void)
     {
         WOLFSSL_ENTER("EVP_shake256");
-        return wolfSSL_EVP_get_digestbyname("SHAKE256");
+        return MacType2Md(WC_HASH_TYPE_SHAKE256);
     }
 #endif /* WOLFSSL_SHAKE256 */
 
@@ -11988,7 +11860,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     const WOLFSSL_EVP_MD* wolfSSL_EVP_sm3(void)
     {
         WOLFSSL_ENTER("EVP_sm3");
-        return wolfSSL_EVP_get_digestbyname(WC_SN_sm3);
+        return MacType2Md(WC_HASH_TYPE_SM3);
     }
 #endif /* WOLFSSL_SM3 */
 
@@ -12051,6 +11923,8 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
     {
         WOLFSSL_ENTER("EVP_CIPHER_MD_CTX_init");
         XMEMSET(ctx, 0, sizeof(WOLFSSL_EVP_MD_CTX));
+        /* Zero is MD5 in some FIPS and selftest builds. */
+        ctx->macType = WC_HASH_TYPE_NONE;
     }
 
     const WOLFSSL_EVP_MD *wolfSSL_EVP_MD_CTX_md(const WOLFSSL_EVP_MD_CTX *ctx)
@@ -12449,7 +12323,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
         int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
         enum wc_HashType macType;
 
-        macType = EvpMd2MacType(wolfSSL_EVP_MD_CTX_md(ctx));
+        macType = EvpMdCtx2MacType(ctx);
         switch (macType) {
             case WC_HASH_TYPE_MD4:
         #ifndef NO_MD4
@@ -12825,7 +12699,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
 
         WOLFSSL_ENTER("wolfSSL_EVP_DigestFinal");
 
-        macType = EvpMd2MacType(wolfSSL_EVP_MD_CTX_md(ctx));
+        macType = EvpMdCtx2MacType(ctx);
         switch (macType) {
             case WC_HASH_TYPE_MD4:
             case WC_HASH_TYPE_MD5:
@@ -12899,7 +12773,7 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
             return WOLFSSL_FAILURE;
         len = (unsigned int)sz;
 
-        macType = EvpMd2MacType(wolfSSL_EVP_MD_CTX_md(ctx));
+        macType = EvpMdCtx2MacType(ctx);
         return wolfSSL_EVP_DigestFinal_Common(ctx, md, &len, macType);
     }
 
@@ -12983,6 +12857,8 @@ const WOLFSSL_EVP_MD* wolfSSL_EVP_get_digestbynid(int id)
 }
 int wolfSSL_EVP_MD_block_size(const WOLFSSL_EVP_MD* type)
 {
+    const struct s_ent *ent;
+
     WOLFSSL_MSG("wolfSSL_EVP_MD_block_size");
 
     if (type == NULL) {
@@ -12990,84 +12866,80 @@ int wolfSSL_EVP_MD_block_size(const WOLFSSL_EVP_MD* type)
         return WOLFSSL_FAILURE;
     }
 
+    ent = EvpMdEntry(type);
+    if (ent == NULL) {
+        return WOLFSSL_FAILURE;
+    }
+
+    /* SHA-512/224, SHA-512/256 and BLAKE2 are not answered, as before. */
+    switch ((int)ent->macType) {
 #ifndef NO_SHA
-    if ((XSTRCMP(type, "SHA") == 0) || (XSTRCMP(type, WC_SN_sha1) == 0)) {
-        return WC_SHA_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA:
+            return WC_SHA_BLOCK_SIZE;
 #endif
 #ifndef NO_SHA256
-    if (XSTRCMP(type, WC_SN_sha256) == 0) {
-        return WC_SHA256_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA256:
+            return WC_SHA256_BLOCK_SIZE;
 #endif
 #ifndef NO_MD4
-    if (XSTRCMP(type, WC_SN_md4) == 0) {
-        return WC_MD4_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_MD4:
+            return WC_MD4_BLOCK_SIZE;
 #endif
 #ifndef NO_MD5
-    if (XSTRCMP(type, WC_SN_md5) == 0) {
-        return WC_MD5_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_MD5:
+            return WC_MD5_BLOCK_SIZE;
 #endif
 #ifdef WOLFSSL_SHA224
-    if (XSTRCMP(type, WC_SN_sha224) == 0) {
-        return WC_SHA224_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA224:
+            return WC_SHA224_BLOCK_SIZE;
 #endif
 #ifdef WOLFSSL_SHA384
-    if (XSTRCMP(type, WC_SN_sha384) == 0) {
-        return WC_SHA384_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA384:
+            return WC_SHA384_BLOCK_SIZE;
 #endif
 #ifdef WOLFSSL_SHA512
-    if (XSTRCMP(type, WC_SN_sha512) == 0) {
-        return WC_SHA512_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA512:
+            return WC_SHA512_BLOCK_SIZE;
 #endif
 #ifdef WOLFSSL_SHA3
 #ifndef WOLFSSL_NOSHA3_224
-    if (XSTRCMP(type, WC_SN_sha3_224) == 0) {
-        return WC_SHA3_224_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA3_224:
+            return WC_SHA3_224_BLOCK_SIZE;
 #endif
 #ifndef WOLFSSL_NOSHA3_256
-    if (XSTRCMP(type, WC_SN_sha3_256) == 0) {
-        return WC_SHA3_256_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA3_256:
+            return WC_SHA3_256_BLOCK_SIZE;
 #endif
 #ifndef WOLFSSL_NOSHA3_384
-    if (XSTRCMP(type, WC_SN_sha3_384) == 0) {
-        return WC_SHA3_384_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA3_384:
+            return WC_SHA3_384_BLOCK_SIZE;
 #endif
 #ifndef WOLFSSL_NOSHA3_512
-    if (XSTRCMP(type, WC_SN_sha3_512) == 0) {
-        return WC_SHA3_512_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA3_512:
+            return WC_SHA3_512_BLOCK_SIZE;
 #endif
-#if defined(WOLFSSL_SHA3) && defined(WOLFSSL_SHAKE128)
-    if (XSTRCMP(type, WC_SN_shake128) == 0) {
-        return WC_SHA3_128_BLOCK_SIZE;
-    } else
+#ifdef WOLFSSL_SHAKE128
+        case WC_HASH_TYPE_SHAKE128:
+            return WC_SHA3_128_BLOCK_SIZE;
 #endif
-#if defined(WOLFSSL_SHA3) && defined(WOLFSSL_SHAKE256)
-    if (XSTRCMP(type, WC_SN_shake256) == 0) {
-        return WC_SHA3_256_BLOCK_SIZE;
-    } else
+#ifdef WOLFSSL_SHAKE256
+        case WC_HASH_TYPE_SHAKE256:
+            return WC_SHA3_256_BLOCK_SIZE;
 #endif
 #endif /* WOLFSSL_SHA3 */
 #ifdef WOLFSSL_SM3
-    if (XSTRCMP(type, WC_SN_sm3) == 0) {
-        return WC_SM3_BLOCK_SIZE;
-    } else
+        case WC_HASH_TYPE_SM3:
+            return WC_SM3_BLOCK_SIZE;
 #endif
-
-    return WOLFSSL_FAILURE;
+        default:
+            return WOLFSSL_FAILURE;
+    }
 }
 
 int wolfSSL_EVP_MD_size(const WOLFSSL_EVP_MD* type)
 {
+    const struct s_ent *ent;
+
     WOLFSSL_MSG("wolfSSL_EVP_MD_size");
 
     if (type == NULL) {
@@ -13075,80 +12947,74 @@ int wolfSSL_EVP_MD_size(const WOLFSSL_EVP_MD* type)
         return WOLFSSL_FAILURE;
     }
 
+    ent = EvpMdEntry(type);
+    if (ent == NULL) {
+        return WOLFSSL_FAILURE;
+    }
+
+    /* BLAKE2 and SHAKE are not answered, as before. */
+    switch ((int)ent->macType) {
 #ifndef NO_SHA
-    if ((XSTRCMP(type, "SHA") == 0) || (XSTRCMP(type, WC_SN_sha1) == 0)) {
-        return WC_SHA_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA:
+            return WC_SHA_DIGEST_SIZE;
 #endif
 #ifndef NO_SHA256
-    if (XSTRCMP(type, WC_SN_sha256) == 0) {
-        return WC_SHA256_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA256:
+            return WC_SHA256_DIGEST_SIZE;
 #endif
 #ifndef NO_MD4
-    if (XSTRCMP(type, WC_SN_md4) == 0) {
-        return WC_MD4_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_MD4:
+            return WC_MD4_DIGEST_SIZE;
 #endif
 #ifndef NO_MD5
-    if (XSTRCMP(type, WC_SN_md5) == 0) {
-        return WC_MD5_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_MD5:
+            return WC_MD5_DIGEST_SIZE;
 #endif
 #ifdef WOLFSSL_SHA224
-    if (XSTRCMP(type, WC_SN_sha224) == 0) {
-        return WC_SHA224_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA224:
+            return WC_SHA224_DIGEST_SIZE;
 #endif
 #ifdef WOLFSSL_SHA384
-    if (XSTRCMP(type, WC_SN_sha384) == 0) {
-        return WC_SHA384_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA384:
+            return WC_SHA384_DIGEST_SIZE;
 #endif
 #ifdef WOLFSSL_SHA512
-    if (XSTRCMP(type, WC_SN_sha512) == 0) {
-        return WC_SHA512_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA512:
+            return WC_SHA512_DIGEST_SIZE;
 #ifndef WOLFSSL_NOSHA512_224
-    if (XSTRCMP(type, WC_SN_sha512_224) == 0) {
-        return WC_SHA512_224_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA512_224:
+            return WC_SHA512_224_DIGEST_SIZE;
 #endif
 #ifndef WOLFSSL_NOSHA512_256
-    if (XSTRCMP(type, WC_SN_sha512_256) == 0) {
-        return WC_SHA512_256_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA512_256:
+            return WC_SHA512_256_DIGEST_SIZE;
 #endif
-#endif
+#endif /* WOLFSSL_SHA512 */
 #ifdef WOLFSSL_SHA3
 #ifndef WOLFSSL_NOSHA3_224
-    if (XSTRCMP(type, WC_SN_sha3_224) == 0) {
-        return WC_SHA3_224_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA3_224:
+            return WC_SHA3_224_DIGEST_SIZE;
 #endif
 #ifndef WOLFSSL_NOSHA3_256
-    if (XSTRCMP(type, WC_SN_sha3_256) == 0) {
-        return WC_SHA3_256_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA3_256:
+            return WC_SHA3_256_DIGEST_SIZE;
 #endif
 #ifndef WOLFSSL_NOSHA3_384
-    if (XSTRCMP(type, WC_SN_sha3_384) == 0) {
-        return WC_SHA3_384_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA3_384:
+            return WC_SHA3_384_DIGEST_SIZE;
 #endif
 #ifndef WOLFSSL_NOSHA3_512
-    if (XSTRCMP(type, WC_SN_sha3_512) == 0) {
-        return WC_SHA3_512_DIGEST_SIZE;
-    } else
+        case WC_HASH_TYPE_SHA3_512:
+            return WC_SHA3_512_DIGEST_SIZE;
 #endif
 #endif /* WOLFSSL_SHA3 */
 #ifdef WOLFSSL_SM3
-    if (XSTRCMP(type, WC_SN_sm3) == 0) {
-        return WC_SM3_DIGEST_SIZE;
-    }
+        case WC_HASH_TYPE_SM3:
+            return WC_SM3_DIGEST_SIZE;
 #endif
-
-    return WOLFSSL_FAILURE;
+        default:
+            return WOLFSSL_FAILURE;
+    }
 }
 
 #endif /* OPENSSL_EXTRA  || HAVE_CURL */
@@ -13173,17 +13039,7 @@ WOLFSSL_EVP_PKEY* wolfSSL_EVP_PKEY_new_ex(void* heap)
         pkey->heap = heap;
         pkey->type = WOLFSSL_EVP_PKEY_DEFAULT;
 
-#ifndef HAVE_FIPS
-        ret = wc_InitRng_ex(&pkey->rng, heap, INVALID_DEVID);
-#else
-        ret = wc_InitRng(&pkey->rng);
-#endif
-        if (ret != 0){
-            /* Free directly since mutex for ref count not set yet */
-            XFREE(pkey, heap, DYNAMIC_TYPE_PUBLIC_KEY);
-            WOLFSSL_MSG("Issue initializing RNG");
-            return NULL;
-        }
+        /* The RNG is seeded by EvpPkeyRng() on first use. */
 
         wolfSSL_RefInit(&pkey->ref, &ret);
     #ifdef WOLFSSL_REFCNT_ERROR_RETURN
@@ -13219,7 +13075,10 @@ void wolfSSL_EVP_PKEY_free(WOLFSSL_EVP_PKEY* key)
     #endif
 
         if (doFree) {
-            wc_FreeRng(&key->rng);
+            if (key->rngInited) {
+                wc_FreeRng(&key->rng);
+                key->rngInited = 0;
+            }
 
             if (key->pkey.ptr != NULL) {
                 /* Holds the private key DER for a private pkey. */
@@ -14731,7 +14590,9 @@ int  wolfSSL_EVP_EncodeUpdate(WOLFSSL_EVP_ENCODE_CTX* ctx,
                 &outsz);
             if (res == 0) {
                 ctx->remaining = 0;
-                *outl = (int)outsz;
+                /* Don't overwrite it with what follows. */
+                out   += outsz;
+                *outl += (int)outsz;
             }
             else
                 return 0;   /* return with error */
@@ -14746,12 +14607,29 @@ int  wolfSSL_EVP_EncodeUpdate(WOLFSSL_EVP_ENCODE_CTX* ctx,
      * the specified input data.
      */
 
+    /* Encode whole blocks together: each gives exactly one line, unless
+     * BASE64_LINE_SZ changes the line width. Batched, as Base64_Encode() takes
+     * less than WOLFSSL_MAX_32BIT / 4 bytes. */
     while (inl >= BASE64_ENCODE_BLOCK_SIZE) {
-        outsz = BASE64_ENCODE_RESULT_BLOCK_SIZE + 1;/* 64 byte and one for LF*/
-        res = Base64_Encode(in, BASE64_ENCODE_BLOCK_SIZE,out,&outsz);
+        const word32 maxBlocks =
+            (WOLFSSL_MAX_32BIT / 4 - 1) / BASE64_ENCODE_BLOCK_SIZE;
+        word32 blocks = (word32)inl / BASE64_ENCODE_BLOCK_SIZE;
+        word32 inSz;
+
+#if defined(BASE64_LINE_SZ) && \
+    (BASE64_LINE_SZ != BASE64_ENCODE_RESULT_BLOCK_SIZE)
+        blocks = 1;
+#endif
+        if (blocks > maxBlocks) {
+            blocks = maxBlocks;
+        }
+        inSz = blocks * BASE64_ENCODE_BLOCK_SIZE;
+
+        outsz = blocks * (BASE64_ENCODE_RESULT_BLOCK_SIZE + 1);
+        res = Base64_Encode(in, inSz, out, &outsz);
         if (res == 0) {
-            in    += BASE64_ENCODE_BLOCK_SIZE;
-            inl   -= BASE64_ENCODE_BLOCK_SIZE;
+            in    += inSz;
+            inl   -= (int)inSz;
             out   += outsz;
             *outl += (int)outsz;
         }
@@ -14836,9 +14714,6 @@ int  wolfSSL_EVP_DecodeUpdate(WOLFSSL_EVP_ENCODE_CTX* ctx,
     int    pad = 0;
     int    i;
     unsigned char c;
-    int pad3 = 0;
-    int pad4 = 0;
-    byte e[4];
 
     WOLFSSL_ENTER("wolfSSL_EVP_DecodeUpdate");
 
@@ -14860,14 +14735,19 @@ int  wolfSSL_EVP_DecodeUpdate(WOLFSSL_EVP_ENCODE_CTX* ctx,
 
     /* if the remaining data exist in the ctx, add input data to them to create
     a block(4bytes) for decoding*/
-    if (ctx->remaining > 0 && inl > 0) {
+    if (ctx->remaining > 0 && inLen > 0) {
 
         int cpySz = (int)min(
             (word32)(BASE64_DECODE_BLOCK_SIZE - ctx->remaining), (word32)inl);
 
         for ( i = 0; cpySz > 0 && inLen > 0; i++) {
-            if (Base64_SkipNewline(in, &inLen, &j) == WC_NO_ERR_TRACE(ASN_INPUT_E)) {
+            res = Base64_SkipNewline(in, &inLen, &j);
+            if (res == WC_NO_ERR_TRACE(ASN_INPUT_E)) {
                 return -1;  /* detected an illegal char in input */
+            }
+            if (res != 0) {
+                /* Nothing usable left; inLen and j are unchanged. */
+                break;
             }
             c = in[j++];
 
@@ -14878,117 +14758,64 @@ int  wolfSSL_EVP_DecodeUpdate(WOLFSSL_EVP_ENCODE_CTX* ctx,
             inLen--;
             cpySz--;
         }
+        ctx->remaining += i;
 
-        outsz = sizeof(ctx->data);
-        res = Base64_Decode( ctx->data, BASE64_DECODE_BLOCK_SIZE, out, &outsz);
-        if (res == 0) {
+        /* Only decode a whole group. */
+        if (ctx->remaining == BASE64_DECODE_BLOCK_SIZE) {
+            word32 consumed = 0;
+
+            /* No NUL terminator: the caller may have room for 3 bytes only. */
+            outsz = 3;
+            res = Base64_Decode_ex(ctx->data, BASE64_DECODE_BLOCK_SIZE, out,
+                &outsz, &consumed);
+            if ((res != 0) || (consumed != BASE64_DECODE_BLOCK_SIZE)) {
+                *outl = 0;
+                return -1;   /* return with error */
+            }
             *outl += (int)outsz;
             out   += outsz;
 
             ctx->remaining = 0;
             XMEMSET(ctx->data, 0, sizeof(ctx->data));
         }
-        else {
-            *outl = 0;
-            return -1;   /* return with error */
-        }
     }
 
-    /* Base64_Decode is not a streaming process, so it processes
-     * the input data and exits. If a line break or whitespace
-     * character is found in the input data, it will be skipped,
-     * but if the end point of the input data is reached as a result,
-     * Base64_Decode will stop processing there. The data cleansing is
-     * required before Base64_Decode so that the processing does not
-     * stop within 4 bytes, which is the unit of Base64 decoding processing.
-     * The logic that exists before calling Base64_Decode in a While Loop is
-     * a data cleansing process that removes line breaks and whitespace.
-     */
-    while (inLen > 3) {
-        if ((res = Base64_SkipNewline(in, &inLen, &j)) != 0) {
-            if (res == WC_NO_ERR_TRACE(BUFFER_E)) {
-                break;
-            }
-            else {
-                *outl = 0;
-                return -1;
-            }
-        }
-        e[0] = in[j++];
-        if (e[0] == '\0') {
-            /* a NUL byte ends the input, nothing is left to buffer */
-            inLen = 0;
-            break;
-        }
-        inLen--;
-        if ((res = Base64_SkipNewline(in, &inLen, &j)) != 0) {
-            if (res == WC_NO_ERR_TRACE(BUFFER_E)) {
-                break;
-            }
-            else {
-                *outl = 0;
-                return -1;
-            }
-        }
-        e[1] = in[j++];
-        inLen--;
-        if ((res = Base64_SkipNewline(in, &inLen, &j)) != 0) {
-            if (res == WC_NO_ERR_TRACE(BUFFER_E)) {
-                break;
-            }
-            else {
-                *outl = 0;
-                return -1;
-            }
-        }
-        e[2] = in[j++];
-        inLen--;
-        if ((res = Base64_SkipNewline(in, &inLen, &j)) != 0) {
-            if (res == WC_NO_ERR_TRACE(BUFFER_E)) {
-                break;
-            }
-            else {
-                *outl = 0;
-                return -1;
-            }
-        }
-        e[3] = in[j++];
-        inLen--;
+    /* Decode all whole groups in one call; Base64_Decode_ex() says where to
+     * resume. */
+    if (inLen > 3) {
+        word32 consumed = 0;
 
-        if (e[0] == '=')
-            pad = 1;
-        if (e[1] == '=')
-            pad = 1;
-        if (e[2] == '=') {
-            pad = 1;
-            pad3 = 1;
-        }
-        if (e[3] == '=') {
-            pad = 1;
-            pad4 = 1;
-        }
-        if (pad3 && !pad4) {
+        /* At most 3 bytes per 4 characters: whitespace and padding only
+         * reduce it. */
+        outsz = (inLen / BASE64_DECODE_BLOCK_SIZE) * 3;
+        res = Base64_Decode_ex(in + j, inLen, out, &outsz, &consumed);
+        if (res != 0) {
             *outl = 0;
             return -1;
         }
 
-        /* decode four bytes */
-        outsz = sizeof(ctx->data);
-        res = Base64_Decode( e, BASE64_DECODE_BLOCK_SIZE, out, &outsz);
-        if (res < 0) {
-            *outl = 0;
-            return -1;
+        /* Padding ends the message. */
+        if (consumed > 0) {
+            word32 k;
+            for (k = 0; k < consumed; k++) {
+                if (in[j + k] == '=') {
+                    pad = 1;
+                    break;
+                }
+            }
         }
 
         *outl += (int)outsz;
-        out   += outsz;
+        j     += consumed;
+        inLen -= consumed;
     }
     /* copy left data to ctx */
     if (inLen > 0) {
+        /* Append to the partial group held in ctx->data; only the space
+         * past it is stale. */
+        i = ctx->remaining;
+        XMEMSET(ctx->data + i, 0, sizeof(ctx->data) - (size_t)i);
 
-        XMEMSET(ctx->data, 0, sizeof(ctx->data));
-
-        i = 0;
         while (inLen > 0) {
             c = in[j++];
             if (c== '\n' || c == '\r' || c == ' ') {
