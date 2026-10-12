@@ -53,7 +53,9 @@ unsigned int wolfSSL_X509_get_extension_flags(WOLFSSL_X509* x509)
         if (x509->keyUsageSet) {
             flags |= WOLFSSL_EXFLAG_KUSAGE;
         }
-        if (x509->extKeyUsageSrc != NULL) {
+        /* The flag, not the KeyPurposeId list: a bitmask set through
+         * wolfSSL_X509_add_ext() has no list. */
+        if (x509->extKeyUsageSet) {
             flags |= WOLFSSL_EXFLAG_XKUSAGE;
         }
     }
@@ -1547,8 +1549,45 @@ static int wolfssl_x509_add_ext_key_usage_sk(WOLFSSL_X509* x509,
     x509->extKeyUsageCount = (word32)num;
     x509->extKeyUsage      = usage;
     x509->extKeyUsageCrit  = (byte)ext->crit;
+    x509->extKeyUsageSet   = 1;
 
     return WOLFSSL_SUCCESS;
+}
+
+/* Count the purposes a bitmask of EXTKEYUSE_* flags names.
+ *
+ * @param [in] usage  Bitmask of EXTKEYUSE_* flags.
+ * @return  Number of purposes named.
+ */
+static word32 wolfssl_x509_ext_key_usage_count(byte usage)
+{
+    word32 cnt = 0;
+
+    while (usage != 0) {
+        cnt += (word32)(usage & 1);
+        usage >>= 1;
+    }
+
+    return cnt;
+}
+
+/* Record an extendedKeyUsage set as a bitmask rather than an encoding.
+ *
+ * Any encoding left from a previous value is dropped, as it describes
+ * something else once the bits are replaced.
+ *
+ * @param [in, out] x509  Certificate.
+ * @param [in]      crit  Whether the extension is critical.
+ */
+static void wolfssl_x509_set_ext_key_usage_bits(WOLFSSL_X509* x509, int crit)
+{
+    x509->extKeyUsageCrit  = (byte)crit;
+    x509->extKeyUsageSet   = 1;
+    x509->extKeyUsageCount = wolfssl_x509_ext_key_usage_count(
+        x509->extKeyUsage);
+    XFREE(x509->extKeyUsageSrc, x509->heap, DYNAMIC_TYPE_X509_EXT);
+    x509->extKeyUsageSrc = NULL;
+    x509->extKeyUsageSz  = 0;
 }
 
 int wolfSSL_X509_add_ext(WOLFSSL_X509 *x509, WOLFSSL_X509_EXTENSION *ext,
@@ -1625,7 +1664,7 @@ int wolfSSL_X509_add_ext(WOLFSSL_X509 *x509, WOLFSSL_X509_EXTENSION *ext,
             if (ext->value.length == sizeof(byte)) {
                 /* if ext->value is already 1 byte, set directly */
                 x509->extKeyUsage = *(byte*)ext->value.data;
-                x509->extKeyUsageCrit = (byte)ext->crit;
+                wolfssl_x509_set_ext_key_usage_bits(x509, ext->crit);
             }
             else if (ext->value.length > 0) {
                 /* ext->value is comma-delimited string, convert to word16 */
@@ -1633,7 +1672,7 @@ int wolfSSL_X509_add_ext(WOLFSSL_X509 *x509, WOLFSSL_X509_EXTENSION *ext,
                                         x509->heap) != 0) {
                     return WOLFSSL_FAILURE;
                 }
-                x509->extKeyUsageCrit = (byte)ext->crit;
+                wolfssl_x509_set_ext_key_usage_bits(x509, ext->crit);
             }
             else {
                 return WOLFSSL_FAILURE;
@@ -3928,7 +3967,9 @@ static int wolfssl_x509_ext_is_set(const WOLFSSL_X509 *x509, int nid)
     case WC_NID_key_usage:
         return x509->keyUsageSet != 0;
     case WC_NID_ext_key_usage:
-        return (x509->extKeyUsage != 0) || (x509->extKeyUsageSrc != NULL);
+        /* The flag, not the bits or the list: an empty extendedKeyUsage has
+         * neither. */
+        return x509->extKeyUsageSet != 0;
     case WC_NID_basic_constraints:
         return x509->basicConstSet != 0;
     case WC_NID_subject_key_identifier:
@@ -3982,6 +4023,7 @@ static int wolfssl_x509_remove_ext(WOLFSSL_X509 *x509, int nid)
         x509->extKeyUsageCount = 0;
         x509->extKeyUsage = 0;
         x509->extKeyUsageCrit = 0;
+        x509->extKeyUsageSet = 0;
         break;
     case WC_NID_basic_constraints:
         x509->isCa = 0;
@@ -4422,31 +4464,60 @@ int wolfSSL_X509_pubkey_digest(const WOLFSSL_X509 *x509,
 
 #ifdef OPENSSL_EXTRA
 
-    #ifndef NO_WOLFSSL_STUB
+    /* Get the environment variable overriding the default CA certificate
+     * file, the one wolfSSL_CTX_load_system_CA_certs() reads.
+     *
+     * @return  Environment variable name.
+     */
     const char* wolfSSL_X509_get_default_cert_file_env(void)
     {
-        WOLFSSL_STUB("X509_get_default_cert_file_env");
-        return "";
+        return "SSL_CERT_FILE";
     }
 
+    /* Get the environment variable overriding the default CA certificate
+     * directory, the one wolfSSL_CTX_load_system_CA_certs() reads.
+     *
+     * @return  Environment variable name.
+     */
+    const char* wolfSSL_X509_get_default_cert_dir_env(void)
+    {
+        return "SSL_CERT_DIR";
+    }
+
+    #ifndef NO_WOLFSSL_STUB
+    /* Get the default CA certificate file.  wolfSSL has no compiled-in CA
+     * bundle path to report.
+     *
+     * @return  Empty string.
+     */
     const char* wolfSSL_X509_get_default_cert_file(void)
     {
         WOLFSSL_STUB("X509_get_default_cert_file");
         return "";
     }
+    #endif
 
-    const char* wolfSSL_X509_get_default_cert_dir_env(void)
-    {
-        WOLFSSL_STUB("X509_get_default_cert_dir_env");
-        return "";
-    }
-
+    /* Get the default CA certificate directory: the first of the system CA
+     * directories wolfSSL would search.
+     *
+     * @return  Default CA certificate directory.
+     * @return  Empty string when the build has no system CA directory list.
+     */
     const char* wolfSSL_X509_get_default_cert_dir(void)
     {
-        WOLFSSL_STUB("X509_get_default_cert_dir");
+    #if defined(WOLFSSL_SYS_CA_CERTS) && !defined(NO_FILESYSTEM) && \
+        !defined(_WIN32) && !defined(USE_WINDOWS_API) && !defined(__APPLE__)
+        const char** dirs;
+        word32 num = 0;
+
+        dirs = wolfSSL_get_system_CA_dirs(&num);
+        if ((dirs != NULL) && (num > 0)) {
+            return dirs[0];
+        }
+    #endif
+        WOLFSSL_MSG("No default certificate directory for this build");
         return "";
     }
-    #endif
 
 #endif /* OPENSSL_EXTRA */
 
@@ -7442,7 +7513,9 @@ int wolfSSL_X509_cmp(const WOLFSSL_X509 *a, const WOLFSSL_X509 *b)
                 case WC_NID_crl_distribution_points:
                     isSet = x509->CRLdistSet; break;
                 case WC_NID_ext_key_usage:
-                    isSet = ((x509->extKeyUsageSrc) ? 1 : 0); break;
+                    /* As in wolfssl_x509_ext_is_set(): the flag, not the
+                     * list. */
+                    isSet = x509->extKeyUsageSet; break;
                 case WC_NID_info_access:
                     isSet = x509->authInfoSet; break;
             #if defined(WOLFSSL_SEP) || defined(WOLFSSL_QT)
@@ -13451,7 +13524,9 @@ static int CertFromX509(Cert* cert, WOLFSSL_X509* x509)
 
     cert->keyUsage = x509->keyUsage;
     cert->extKeyUsage = x509->extKeyUsage;
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
     cert->nsCertType = x509->nsCertType;
+#endif
 
     if (x509->rawCRLInfo != NULL) {
         if (x509->rawCRLInfoSz > CTC_MAX_CRLINFO_SZ) {
@@ -18070,6 +18145,277 @@ WOLFSSL_X509* wolfSSL_X509_dup(WOLFSSL_X509 *x)
           SESSION_CERTS */
 
 #if defined(OPENSSL_EXTRA)
+/* Check the netscape-cert-type extension as OpenSSL's ns_reject() does: an
+ * absent extension constrains nothing, one present and naming none of the
+ * wanted types refuses.
+ */
+static int wolfssl_x509_check_ns_cert_type(WOLFSSL_X509* x, byte wanted)
+{
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    if (x->nsCertTypeSet && ((x->nsCertType & wanted) == 0)) {
+        WOLFSSL_MSG("Certificate netscape cert type does not allow purpose");
+        return 0;
+    }
+#else
+    (void)x;
+    (void)wanted;
+#endif
+    return 1;
+}
+
+/* Decide whether a certificate may act as a CA, mirroring OpenSSL's
+ * check_ca().
+ *
+ * @param [in] x  Certificate.
+ * @return  0 when it may not act as a CA.
+ * @return  How it was decided when it may: 1 basicConstraints, 3 a version 1
+ *          root, 4 keyUsage without basicConstraints, 5 a netscape type.
+ */
+static int wolfssl_x509_check_ca(WOLFSSL_X509* x)
+{
+    /* keyUsage, when present, has to allow certificate signing. */
+    if (x->keyUsageSet && ((x->keyUsage & KEYUSE_KEY_CERT_SIGN) == 0)) {
+        return 0;
+    }
+
+    /* basicConstraints, when present, is the answer. */
+    if (x->basicConstSet) {
+        return x->isCa ? 1 : 0;
+    }
+
+    /* Without basicConstraints, fall back the way OpenSSL does. */
+    if ((x->version == 1) && x->selfSigned) {
+        /* A version 1 self-signed certificate is taken as a root.  Stricter
+         * than OpenSSL's EXFLAG_SS, which asks only that the names match and
+         * that the signature algorithm goes with the key algorithm: here the
+         * parse verified the signature against the certificate's own key.
+         * ParseCertRelative() skips that for a CA_TYPE root whose authority
+         * key identifier names its own key, which a version 1 certificate
+         * cannot have. */
+        return 3;
+    }
+    if (x->keyUsageSet) {
+        /* keyUsage got this far, so it allows certificate signing. */
+        return 4;
+    }
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    if ((x->nsCertType & (WC_NS_SSL_CA | WC_NS_SMIME_CA | WC_NS_OBJSIGN_CA))
+            != 0) {
+        return 5;
+    }
+#endif
+    return 0;
+}
+
+/* Decide whether a certificate may act as a CA for the TLS roles, as
+ * OpenSSL's check_ssl_ca(): one that only a netscape type vouched for has to
+ * have named the SSL CA type.
+ *
+ * @param [in] x  Certificate.
+ * @return  0 when it may not, non-zero when it may.
+ */
+static int wolfssl_x509_check_ssl_ca(WOLFSSL_X509* x)
+{
+    int ret = wolfssl_x509_check_ca(x);
+
+    if (ret == 0) {
+        return 0;
+    }
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    if ((ret == 5) && ((x->nsCertType & WC_NS_SSL_CA) == 0)) {
+        return 0;
+    }
+#endif
+    return ret;
+}
+
+/* Check whether a certificate can be used for a given role.
+ *
+ * Only the extensions present constrain it, as in OpenSSL: an absent
+ * extendedKeyUsage (RFC 5280 sec. 4.2.1.12) or keyUsage (sec. 4.2.1.3)
+ * restricts nothing.
+ *
+ * @param [in] x   Certificate to check.
+ * @param [in] id  WOLFSSL_X509_PURPOSE_* value, or -1 to ask only that the
+ *                 extensions be usable.
+ * @param [in] ca  Non-zero to check it as a CA rather than an end entity.
+ * @return  1 when usable for the role, 0 when not.
+ * @return  3, 4 or 5 for a CA, as wolfssl_x509_check_ca() reports it.
+ * @return  WOLFSSL_FATAL_ERROR when x is NULL.
+ */
+int wolfSSL_X509_check_purpose(WOLFSSL_X509* x, int id, int ca)
+{
+    byte ekuWanted;
+    word16 kuWanted;
+    byte nsWanted;
+    /* Which of OpenSSL's CA rules this role applies when ca is set. */
+    enum { CA_RULE_SSL, CA_RULE_SMIME, CA_RULE_PLAIN } caRule = CA_RULE_PLAIN;
+
+    WOLFSSL_ENTER("wolfSSL_X509_check_purpose");
+
+    if (x == NULL) {
+        return WOLFSSL_FATAL_ERROR;
+    }
+
+    /* -1 asks only that the extensions be readable; wolfSSL parsed them when
+     * decoding, so there is nothing to populate. */
+    if (id == -1) {
+        return 1;
+    }
+
+    switch (id) {
+        case WOLFSSL_X509_PURPOSE_ANY:
+            /* Constrains nothing, for a CA as much as for a leaf. */
+            return 1;
+        case WOLFSSL_X509_PURPOSE_OCSP_HELPER:
+            /* A leaf is left to the OCSP code; a CA still has to be one. */
+            if (!ca) {
+                return 1;
+            }
+            /* OpenSSL returns check_ca()'s own value here, not a boolean. */
+            return wolfssl_x509_check_ca(x);
+        case WOLFSSL_X509_PURPOSE_SSL_CLIENT:
+            ekuWanted = EXTKEYUSE_CLIENT_AUTH;
+            caRule    = CA_RULE_SSL;
+            kuWanted  = KEYUSE_DIGITAL_SIG | KEYUSE_KEY_AGREE;
+            nsWanted  = WC_NS_SSL_CLIENT;
+            break;
+        case WOLFSSL_X509_PURPOSE_SSL_SERVER:
+            ekuWanted = EXTKEYUSE_SERVER_AUTH;
+            caRule    = CA_RULE_SSL;
+            kuWanted  = KEYUSE_DIGITAL_SIG | KEYUSE_KEY_ENCIPHER |
+                        KEYUSE_KEY_AGREE;
+            nsWanted  = WC_NS_SSL_SERVER;
+            break;
+        case WOLFSSL_X509_PURPOSE_NS_SSL_SERVER:
+            ekuWanted = EXTKEYUSE_SERVER_AUTH;
+            caRule    = CA_RULE_SSL;
+            kuWanted  = KEYUSE_KEY_ENCIPHER;
+            nsWanted  = WC_NS_SSL_SERVER;
+            break;
+        case WOLFSSL_X509_PURPOSE_SMIME_SIGN:
+            ekuWanted = EXTKEYUSE_EMAILPROT;
+            caRule    = CA_RULE_SMIME;
+            kuWanted  = KEYUSE_DIGITAL_SIG | KEYUSE_CONTENT_COMMIT;
+            /* WC_NS_SSL_CLIENT alongside WC_NS_SMIME, as OpenSSL's
+             * workaround for certificates setting only the former. */
+            nsWanted  = WC_NS_SMIME | WC_NS_SSL_CLIENT;
+            break;
+        case WOLFSSL_X509_PURPOSE_SMIME_ENCRYPT:
+            ekuWanted = EXTKEYUSE_EMAILPROT;
+            caRule    = CA_RULE_SMIME;
+            kuWanted  = KEYUSE_KEY_ENCIPHER;
+            nsWanted  = WC_NS_SMIME | WC_NS_SSL_CLIENT;
+            break;
+        case WOLFSSL_X509_PURPOSE_CRL_SIGN:
+            /* No extendedKeyUsage or netscape type is defined for CRL
+             * signing. */
+            ekuWanted = 0;
+            kuWanted  = KEYUSE_CRL_SIGN;
+            nsWanted  = 0;
+            break;
+        case WOLFSSL_X509_PURPOSE_CODE_SIGN:
+            /* A CA for code signing is just a CA. */
+            if (ca) {
+                return wolfssl_x509_check_ca(x);
+            }
+            /* CA/Browser Forum baseline requirements, as OpenSSL checks
+             * them. */
+            if ((!x->keyUsageSet) || (!x->keyUsageCrit) ||
+                    ((x->keyUsage & KEYUSE_DIGITAL_SIG) == 0) ||
+                    ((x->keyUsage &
+                        (KEYUSE_KEY_CERT_SIGN | KEYUSE_CRL_SIGN)) != 0)) {
+                WOLFSSL_MSG("Key usage does not allow code signing");
+                return 0;
+            }
+            if ((!x->extKeyUsageSet) ||
+                    ((x->extKeyUsage & EXTKEYUSE_CODESIGN) == 0) ||
+                    ((x->extKeyUsage &
+                        (EXTKEYUSE_ANY | EXTKEYUSE_SERVER_AUTH)) != 0)) {
+                WOLFSSL_MSG("Extended key usage does not allow code signing");
+                return 0;
+            }
+            return 1;
+        case WOLFSSL_X509_PURPOSE_TIMESTAMP_SIGN:
+            /* A CA for timestamping is just a CA. */
+            if (ca) {
+                return wolfssl_x509_check_ca(x);
+            }
+            /* RFC 3161 2.3: extendedKeyUsage critical and holding
+             * id-kp-timeStamping alone, as Tsp_CheckSignerCert() checks it.
+             * The count rules out a second, unrecognized OID, which OpenSSL
+             * accepts because it compares only the bits it knows. */
+            if ((!x->extKeyUsageSet) || (!x->extKeyUsageCrit) ||
+                    (x->extKeyUsage != EXTKEYUSE_TIMESTAMP) ||
+                    (x->extKeyUsageCount != 1)) {
+                WOLFSSL_MSG("Extended key usage does not allow timestamping");
+                return 0;
+            }
+            /* keyUsage, when present, may allow digital signatures and
+             * non-repudiation and nothing else, as Tsp_CheckSignerCert(). */
+            if (x->keyUsageSet &&
+                    (((x->keyUsage &
+                        (KEYUSE_DIGITAL_SIG | KEYUSE_CONTENT_COMMIT)) == 0) ||
+                     ((x->keyUsage & (word16)~(word16)(KEYUSE_DIGITAL_SIG |
+                        KEYUSE_CONTENT_COMMIT)) != 0))) {
+                WOLFSSL_MSG("Key usage does not allow timestamping");
+                return 0;
+            }
+            return 1;
+        default:
+            /* Not permitted rather than an error, as OpenSSL answers: a
+             * caller writing "if (X509_check_purpose(...))" would read a
+             * negative return as permission granted. */
+            WOLFSSL_MSG("Unsupported X509 purpose");
+            return 0;
+    }
+
+    /* extendedKeyUsage: present and naming none of the accepted uses.
+     * Before the CA rules, as OpenSSL does, so a CA whose extendedKeyUsage
+     * excludes the role is refused for it.  anyExtendedKeyUsage does not
+     * satisfy a specific purpose, as in OpenSSL's xku_reject(). */
+    if ((ekuWanted != 0) && x->extKeyUsageSet &&
+            ((x->extKeyUsage & ekuWanted) == 0)) {
+        WOLFSSL_MSG("Certificate extended key usage does not allow purpose");
+        return 0;
+    }
+
+    if (ca) {
+        int caRet;
+
+        if (caRule == CA_RULE_SSL) {
+            return wolfssl_x509_check_ssl_ca(x) != 0;
+        }
+        caRet = wolfssl_x509_check_ca(x);
+        if (caRet == 0) {
+            return 0;
+        }
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+        /* One only a netscape type vouched for has to name the S/MIME CA
+         * type. */
+        if ((caRule == CA_RULE_SMIME) && (caRet == 5) &&
+                ((x->nsCertType & WC_NS_SMIME_CA) == 0)) {
+            return 0;
+        }
+#endif
+        /* How it was decided, as OpenSSL does. */
+        return caRet;
+    }
+
+    /* keyUsage: present and naming none of the accepted uses. */
+    if ((kuWanted != 0) && x->keyUsageSet &&
+            ((x->keyUsage & kuWanted) == 0)) {
+        WOLFSSL_MSG("Certificate key usage does not allow purpose");
+        return 0;
+    }
+
+    if ((nsWanted != 0) && !wolfssl_x509_check_ns_cert_type(x, nsWanted)) {
+        return 0;
+    }
+
+    return 1;
+}
+
 int wolfSSL_X509_check_ca(WOLFSSL_X509 *x509)
 {
     WOLFSSL_ENTER("wolfSSL_X509_check_ca");
@@ -18754,6 +19100,10 @@ int wolfSSL_X509_set_ns_cert_type(WOLFSSL_X509* x509, int nsCertType)
     }
 
     x509->nsCertType = (byte)nsCertType;
+    /* A zero mask is an absent extension, not one permitting nothing: the
+     * encoder writes it out only for a non-zero value, so a certificate
+     * signed from this X509 would carry none. */
+    x509->nsCertTypeSet = (nsCertType != 0) ? 1 : 0;
 
     return WOLFSSL_SUCCESS;
 }

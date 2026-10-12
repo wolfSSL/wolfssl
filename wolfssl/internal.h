@@ -4639,6 +4639,11 @@ struct WOLFSSL_CTX {
     WOLF_STACK_OF(WOLFSSL_CIPHER)* suitesStack; /* stack of available cipher
                                                  * suites */
 #endif
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_SERVER)
+    CallbackClientHello chCb;     /* called on receiving a ClientHello */
+    void*               chCbArg;  /* user context for chCb */
+#endif
     void*       heap;             /* for user memory overrides */
     byte        verifyDepth;
     byte        verifyPeer:1;
@@ -6495,6 +6500,10 @@ struct WOLFSSL_X509 {
     void*            heap;                           /* heap hint */
     byte             dynamicMemory;                  /* dynamic memory flag */
     byte             isCa:1;
+    /* Mirrors DecodedCert::selfSigned: self-issued, and its own key verified
+     * the signature.  Set by ParseCertRelative(), so one assembled through
+     * the X509 setters does not have it. */
+    byte             selfSigned:1;
 #ifdef WOLFSSL_CERT_EXT
     char             certPolicies[MAX_CERTPOL_NB][MAX_CERTPOL_SZ];
     int              certPoliciesNb;
@@ -6537,6 +6546,9 @@ struct WOLFSSL_X509 {
     word32           extKeyUsageCount;
 #ifndef IGNORE_NETSCAPE_CERT_TYPE
     byte             nsCertType;
+    /* Whether the extension was present: an all-zero value permits nothing
+     * and cannot be told from absence by the bits alone. */
+    WC_BITFIELD      nsCertTypeSet:1;
 #endif
 #ifdef OPENSSL_ALL
     word32           subjAltNameSz;
@@ -6549,6 +6561,10 @@ struct WOLFSSL_X509 {
     byte             keyUsageSet:1;
     byte             keyUsageCrit:1;
     byte             extKeyUsageCrit:1;
+    /* Whether extendedKeyUsage was present: an empty SEQUENCE permits
+     * nothing and cannot be told from absence by extKeyUsageSrc alone.  From
+     * DecodedCert's extExtKeyUsageSet, not its extKeyUsageSet (keyUsage). */
+    byte             extKeyUsageSet:1;
     byte             subjKeyIdSet:1;
     byte             pathLengthSet:1;
 
@@ -7641,6 +7657,11 @@ struct WOLFSSL {
 #endif
 #if defined(OPENSSL_EXTRA)
     WOLFSSL_STACK* supportedCiphers; /* Used in wolfSSL_get_ciphers_compat */
+#if defined(HAVE_TLS_EXTENSIONS) && !defined(NO_WOLFSSL_SERVER)
+    const byte* chExts;   /* raw ClientHello extension block, only valid
+                           * for the duration of the ClientHello callback */
+    word16      chExtsSz;
+#endif
     WOLFSSL_STACK* peerCertChain;    /* Used in wolfSSL_get_peer_cert_chain */
     WOLFSSL_STACK* verifiedChain;    /* peer cert chain to CA */
 #ifdef KEEP_OUR_CERT

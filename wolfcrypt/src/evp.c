@@ -166,6 +166,30 @@ static const struct s_ent {
     #endif /* WOLFSSL_AES_XTS &&
               (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3)) */
 
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP)
+    /* OpenSSL's short names for these ciphers. */
+    #ifdef WOLFSSL_AES_128
+        static const char EVP_AES_128_WRAP[] = "id-aes128-wrap";
+    #endif
+    #ifdef WOLFSSL_AES_192
+        static const char EVP_AES_192_WRAP[] = "id-aes192-wrap";
+    #endif
+    #ifdef WOLFSSL_AES_256
+        static const char EVP_AES_256_WRAP[] = "id-aes256-wrap";
+    #endif
+    #ifdef WOLFSSL_AES_KEYWRAP_PADDING
+    #ifdef WOLFSSL_AES_128
+        static const char EVP_AES_128_WRAP_PAD[] = "id-aes128-wrap-pad";
+    #endif
+    #ifdef WOLFSSL_AES_192
+        static const char EVP_AES_192_WRAP_PAD[] = "id-aes192-wrap-pad";
+    #endif
+    #ifdef WOLFSSL_AES_256
+        static const char EVP_AES_256_WRAP_PAD[] = "id-aes256-wrap-pad";
+    #endif
+    #endif /* WOLFSSL_AES_KEYWRAP_PADDING */
+    #endif /* WOLFSSL_EVP_AES_KEYWRAP */
+
     #ifdef WOLFSSL_AES_CFB
     #ifndef WOLFSSL_NO_AES_CFB_1_8
     #ifdef WOLFSSL_AES_128
@@ -383,6 +407,17 @@ int wolfSSL_EVP_Cipher_key_length(const WOLFSSL_EVP_CIPHER* c)
       case WC_AES_128_XTS_TYPE: return 16 * 2;
       case WC_AES_256_XTS_TYPE: return 32 * 2;
   #endif
+  #if defined(WOLFSSL_EVP_AES_KEYWRAP)
+      case WC_AES_128_WRAP_TYPE: return 16;
+      case WC_AES_192_WRAP_TYPE: return 24;
+      case WC_AES_256_WRAP_TYPE: return 32;
+  #endif
+  #if defined(WOLFSSL_EVP_AES_KEYWRAP) && \
+      defined(WOLFSSL_AES_KEYWRAP_PADDING)
+      case WC_AES_128_WRAP_PAD_TYPE: return 16;
+      case WC_AES_192_WRAP_PAD_TYPE: return 24;
+      case WC_AES_256_WRAP_PAD_TYPE: return 32;
+  #endif
   #if defined(HAVE_AESGCM)
       case WC_AES_128_GCM_TYPE: return 16;
       case WC_AES_192_GCM_TYPE: return 24;
@@ -515,6 +550,23 @@ int wolfSSL_EVP_CIPHER_CTX_reset(WOLFSSL_EVP_CIPHER_CTX *ctx)
 int wolfSSL_EVP_CIPHER_CTX_mode(const WOLFSSL_EVP_CIPHER_CTX *ctx)
 {
   if (ctx == NULL) return 0;
+#if defined(WOLFSSL_EVP_AES_KEYWRAP)
+  /* WOLFSSL_EVP_CIPH_MODE covers only the low three bits, so the wrap mode
+   * does not survive the mask; report it from the cipher type. */
+  switch (ctx->cipherType) {
+      case WC_AES_128_WRAP_TYPE:
+      case WC_AES_192_WRAP_TYPE:
+      case WC_AES_256_WRAP_TYPE:
+  #ifdef WOLFSSL_AES_KEYWRAP_PADDING
+      case WC_AES_128_WRAP_PAD_TYPE:
+      case WC_AES_192_WRAP_PAD_TYPE:
+      case WC_AES_256_WRAP_PAD_TYPE:
+  #endif
+          return WOLFSSL_EVP_CIPH_WRAP_MODE;
+      default:
+          break;
+  }
+#endif
   return (int)(ctx->flags & WOLFSSL_EVP_CIPH_MODE);
 }
 
@@ -1079,6 +1131,120 @@ static int wolfSSL_EVP_CipherUpdate_AriaGCM(WOLFSSL_EVP_CIPHER_CTX *ctx,
 
 
 /* returns WOLFSSL_SUCCESS on success and WOLFSSL_FAILURE on failure */
+#if defined(WOLFSSL_EVP_AES_KEYWRAP)
+/* Wrap or unwrap a key with AES-KW (RFC 3394).
+ *
+ * One shot: the whole key must be present at once, so CipherFinal emits
+ * nothing and a second call carrying data is refused - wrapping the pieces
+ * separately would not unwrap.
+ *
+ * Returns WOLFSSL_SUCCESS on success, WOLFSSL_FAILURE otherwise.
+ */
+static int wolfSSL_EVP_Cipher_Wrap(WOLFSSL_EVP_CIPHER_CTX *ctx,
+    unsigned char *out, int *outl, const unsigned char *in, int inl)
+{
+    int ret;
+    const byte* iv = NULL;
+    int pad = 0;
+
+    *outl = 0;
+
+    if (ctx->bufUsed != 0) {
+        WOLFSSL_MSG("AES key wrap takes all of its input at once");
+        return WOLFSSL_FAILURE;
+    }
+
+#ifdef WOLFSSL_AES_KEYWRAP_PADDING
+    switch (ctx->cipherType) {
+        case WC_AES_128_WRAP_PAD_TYPE:
+        case WC_AES_192_WRAP_PAD_TYPE:
+        case WC_AES_256_WRAP_PAD_TYPE:
+            pad = 1;
+            break;
+        default:
+            break;
+    }
+#endif
+
+    if (in == NULL || inl <= 0) {
+        WOLFSSL_MSG("Bad argument");
+        return WOLFSSL_FAILURE;
+    }
+
+    /* Unwrapping needs the integrity check value plus one semiblock, RFC 3394
+     * two.  Rejected here too, so a size query cannot answer negative. */
+    if (!ctx->enc) {
+        int minIn = pad ? (2 * KEYWRAP_BLOCK_SIZE) : (3 * KEYWRAP_BLOCK_SIZE);
+
+        if ((inl < minIn) || ((inl % KEYWRAP_BLOCK_SIZE) != 0)) {
+            WOLFSSL_MSG("AES key wrap input too short");
+            return WOLFSSL_FAILURE;
+        }
+    }
+
+    /* Report the size needed, as OpenSSL does for a NULL output.  RFC 5649
+     * rounds up to a semiblock, and unwrapping only knows the true length
+     * once the header is checked, so this is the largest it can be. */
+    if (out == NULL) {
+        if (ctx->enc) {
+            *outl = pad ?
+                (((inl + KEYWRAP_BLOCK_SIZE - 1) / KEYWRAP_BLOCK_SIZE) *
+                    KEYWRAP_BLOCK_SIZE) + KEYWRAP_BLOCK_SIZE :
+                (inl + KEYWRAP_BLOCK_SIZE);
+        }
+        else {
+            *outl = inl - KEYWRAP_BLOCK_SIZE;
+        }
+        return WOLFSSL_SUCCESS;
+    }
+
+    /* Recorded at init rather than guessed from the value, since all-zero is
+     * a legitimate ICV and has to stay distinct from the RFC default. */
+    if (ctx->kwIvSupplied) {
+        iv = ctx->iv;
+    }
+
+#ifdef WOLFSSL_AES_KEYWRAP_PADDING
+    if (pad) {
+        word32 outSz = ctx->enc ?
+            (word32)((((inl + KEYWRAP_BLOCK_SIZE - 1) / KEYWRAP_BLOCK_SIZE) *
+                KEYWRAP_BLOCK_SIZE) + KEYWRAP_BLOCK_SIZE) :
+            (word32)(inl - KEYWRAP_BLOCK_SIZE);
+
+        if (ctx->enc) {
+            ret = wc_AesKeyWrap_Pad_ex(&ctx->cipher.aes, in, (word32)inl, out,
+                outSz, iv);
+        }
+        else {
+            ret = wc_AesKeyUnWrap_Pad_ex(&ctx->cipher.aes, in, (word32)inl,
+                out, outSz, iv);
+        }
+    }
+    else
+#endif
+    if (ctx->enc) {
+        ret = wc_AesKeyWrap_ex(&ctx->cipher.aes, in, (word32)inl, out,
+            (word32)(inl + KEYWRAP_BLOCK_SIZE), iv);
+    }
+    else {
+        ret = wc_AesKeyUnWrap_ex(&ctx->cipher.aes, in, (word32)inl, out,
+            (word32)(inl - KEYWRAP_BLOCK_SIZE), iv);
+    }
+
+    if (ret < 0) {
+        WOLFSSL_MSG("AES key wrap failed");
+        return WOLFSSL_FAILURE;
+    }
+
+    *outl = ret;
+    /* Remember that the one shot has been taken, so a second update with
+     * data is caught above. */
+    ctx->bufUsed = 1;
+
+    return WOLFSSL_SUCCESS;
+}
+#endif /* WOLFSSL_EVP_AES_KEYWRAP */
+
 int wolfSSL_EVP_CipherUpdate(WOLFSSL_EVP_CIPHER_CTX *ctx,
                                    unsigned char *out, int *outl,
                                    const unsigned char *in, int inl)
@@ -1104,6 +1270,20 @@ int wolfSSL_EVP_CipherUpdate(WOLFSSL_EVP_CIPHER_CTX *ctx,
     }
 
     switch (ctx->cipherType) {
+#if defined(WOLFSSL_EVP_AES_KEYWRAP)
+        case WC_AES_128_WRAP_TYPE:
+        case WC_AES_192_WRAP_TYPE:
+        case WC_AES_256_WRAP_TYPE:
+            WOLFSSL_MSG("AES key wrap");
+            return wolfSSL_EVP_Cipher_Wrap(ctx, out, outl, in, inl);
+#ifdef WOLFSSL_AES_KEYWRAP_PADDING
+        case WC_AES_128_WRAP_PAD_TYPE:
+        case WC_AES_192_WRAP_PAD_TYPE:
+        case WC_AES_256_WRAP_PAD_TYPE:
+            WOLFSSL_MSG("AES key wrap with padding");
+            return wolfSSL_EVP_Cipher_Wrap(ctx, out, outl, in, inl);
+#endif
+#endif /* WOLFSSL_EVP_AES_KEYWRAP */
         case WC_NULL_CIPHER_TYPE:
             if (out == NULL) {
                 WOLFSSL_MSG("Bad argument");
@@ -1379,6 +1559,21 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
 
     WOLFSSL_ENTER("wolfSSL_EVP_CipherFinal");
     switch (ctx->cipherType) {
+#if defined(WOLFSSL_EVP_AES_KEYWRAP)
+        case WC_AES_128_WRAP_TYPE:
+        case WC_AES_192_WRAP_TYPE:
+        case WC_AES_256_WRAP_TYPE:
+            /* The wrap was done by CipherUpdate, so there is nothing left to
+             * emit here, as with OpenSSL's wrap ciphers. */
+#ifdef WOLFSSL_AES_KEYWRAP_PADDING
+        case WC_AES_128_WRAP_PAD_TYPE:
+        case WC_AES_192_WRAP_PAD_TYPE:
+        case WC_AES_256_WRAP_PAD_TYPE:
+#endif
+            *outl = 0;
+            ret = WOLFSSL_SUCCESS;
+            break;
+#endif /* WOLFSSL_EVP_AES_KEYWRAP */
 #if defined(HAVE_AESGCM) && ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) \
     || FIPS_VERSION_GE(2,0))
         case WC_AES_128_GCM_TYPE:
@@ -2042,6 +2237,19 @@ int wolfSSL_EVP_CIPHER_CTX_block_size(const WOLFSSL_EVP_CIPHER_CTX *ctx)
     case WC_SM4_CCM_TYPE:
 #endif
         return ctx->block_size;
+#if defined(WOLFSSL_EVP_AES_KEYWRAP)
+    case WC_AES_128_WRAP_TYPE:
+    case WC_AES_192_WRAP_TYPE:
+    case WC_AES_256_WRAP_TYPE:
+        return ctx->block_size;
+#endif
+#if defined(WOLFSSL_EVP_AES_KEYWRAP) && \
+    defined(WOLFSSL_AES_KEYWRAP_PADDING)
+    case WC_AES_128_WRAP_PAD_TYPE:
+    case WC_AES_192_WRAP_PAD_TYPE:
+    case WC_AES_256_WRAP_PAD_TYPE:
+        return ctx->block_size;
+#endif
 #endif /* !NO_AES || !NO_DES3 || WOLFSSL_SM4 */
     default:
         return 0;
@@ -2144,6 +2352,35 @@ static unsigned int cipherType(const WOLFSSL_EVP_CIPHER *cipher)
         return WC_AES_256_XTS_TYPE;
     #endif
 #endif /* WOLFSSL_AES_XTS */
+#if defined(WOLFSSL_EVP_AES_KEYWRAP)
+    #ifdef WOLFSSL_AES_128
+    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_WRAP))
+        return WC_AES_128_WRAP_TYPE;
+    #endif
+    #ifdef WOLFSSL_AES_192
+    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_WRAP))
+        return WC_AES_192_WRAP_TYPE;
+    #endif
+    #ifdef WOLFSSL_AES_256
+    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_WRAP))
+        return WC_AES_256_WRAP_TYPE;
+    #endif
+#endif /* WOLFSSL_EVP_AES_KEYWRAP */
+#if defined(WOLFSSL_EVP_AES_KEYWRAP) && \
+    defined(WOLFSSL_AES_KEYWRAP_PADDING)
+    #ifdef WOLFSSL_AES_128
+    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_128_WRAP_PAD))
+        return WC_AES_128_WRAP_PAD_TYPE;
+    #endif
+    #ifdef WOLFSSL_AES_192
+    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_192_WRAP_PAD))
+        return WC_AES_192_WRAP_PAD_TYPE;
+    #endif
+    #ifdef WOLFSSL_AES_256
+    else if (EVP_CIPHER_TYPE_MATCHES(cipher, EVP_AES_256_WRAP_PAD))
+        return WC_AES_256_WRAP_PAD_TYPE;
+    #endif
+#endif /* ... WOLFSSL_AES_KEYWRAP_PADDING */
 #if defined(WOLFSSL_AES_CFB)
 #ifndef WOLFSSL_NO_AES_CFB_1_8
     #ifdef WOLFSSL_AES_128
@@ -2326,6 +2563,29 @@ const char* wolfSSL_EVP_CIPHER_type_string(unsigned int cipherType)
         case WC_AES_256_XTS_TYPE:       return EVP_AES_256_XTS;
         #endif
     #endif /* WOLFSSL_AES_XTS && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3)) */
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP)
+        #ifdef WOLFSSL_AES_128
+        case WC_AES_128_WRAP_TYPE:      return EVP_AES_128_WRAP;
+        #endif
+        #ifdef WOLFSSL_AES_192
+        case WC_AES_192_WRAP_TYPE:      return EVP_AES_192_WRAP;
+        #endif
+        #ifdef WOLFSSL_AES_256
+        case WC_AES_256_WRAP_TYPE:      return EVP_AES_256_WRAP;
+        #endif
+    #endif /* WOLFSSL_EVP_AES_KEYWRAP */
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP) && \
+        defined(WOLFSSL_AES_KEYWRAP_PADDING)
+        #ifdef WOLFSSL_AES_128
+        case WC_AES_128_WRAP_PAD_TYPE:  return EVP_AES_128_WRAP_PAD;
+        #endif
+        #ifdef WOLFSSL_AES_192
+        case WC_AES_192_WRAP_PAD_TYPE:  return EVP_AES_192_WRAP_PAD;
+        #endif
+        #ifdef WOLFSSL_AES_256
+        case WC_AES_256_WRAP_PAD_TYPE:  return EVP_AES_256_WRAP_PAD;
+        #endif
+    #endif /* ... WOLFSSL_AES_KEYWRAP_PADDING */
     #if defined(HAVE_AESGCM)
         #ifdef WOLFSSL_AES_128
         case WC_AES_128_GCM_TYPE:       return EVP_AES_128_GCM;
@@ -2467,6 +2727,19 @@ int wolfSSL_EVP_CIPHER_block_size(const WOLFSSL_EVP_CIPHER *cipher)
         case WC_AES_256_XTS_TYPE:
             return 1;
     #endif
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP)
+        case WC_AES_128_WRAP_TYPE:
+        case WC_AES_192_WRAP_TYPE:
+        case WC_AES_256_WRAP_TYPE:
+            return 8;
+    #endif
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP) && \
+        defined(WOLFSSL_AES_KEYWRAP_PADDING)
+        case WC_AES_128_WRAP_PAD_TYPE:
+        case WC_AES_192_WRAP_PAD_TYPE:
+        case WC_AES_256_WRAP_PAD_TYPE:
+            return 8;
+    #endif /* ... WOLFSSL_AES_KEYWRAP_PADDING */
   #endif /* NO_AES */
 
   #ifndef NO_RC4
@@ -2577,6 +2850,19 @@ unsigned long WOLFSSL_CIPHER_mode(const WOLFSSL_EVP_CIPHER *cipher)
         case WC_AES_256_XTS_TYPE:
             return WOLFSSL_EVP_CIPH_XTS_MODE;
     #endif
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP)
+        case WC_AES_128_WRAP_TYPE:
+        case WC_AES_192_WRAP_TYPE:
+        case WC_AES_256_WRAP_TYPE:
+            return WOLFSSL_EVP_CIPH_WRAP_MODE;
+    #endif
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP) && \
+        defined(WOLFSSL_AES_KEYWRAP_PADDING)
+        case WC_AES_128_WRAP_PAD_TYPE:
+        case WC_AES_192_WRAP_PAD_TYPE:
+        case WC_AES_256_WRAP_PAD_TYPE:
+            return WOLFSSL_EVP_CIPH_WRAP_MODE;
+    #endif /* ... WOLFSSL_AES_KEYWRAP_PADDING */
         case WC_AES_128_ECB_TYPE:
         case WC_AES_192_ECB_TYPE:
         case WC_AES_256_ECB_TYPE:
@@ -2641,7 +2927,10 @@ int WOLFSSL_EVP_CIPHER_mode(const WOLFSSL_EVP_CIPHER *cipher)
 {
     if (cipher == NULL)
         return 0;
-    return (int)(WOLFSSL_CIPHER_mode(cipher) & WOLFSSL_EVP_CIPH_MODE);
+    /* The wrap mode bit is outside WOLFSSL_EVP_CIPH_MODE, so masking with
+     * that alone would drop it and disagree with EVP_CIPHER_CTX_mode(). */
+    return (int)(WOLFSSL_CIPHER_mode(cipher) &
+        (WOLFSSL_EVP_CIPH_MODE | WOLFSSL_EVP_CIPH_WRAP_MODE));
 }
 
 void wolfSSL_EVP_CIPHER_CTX_set_flags(WOLFSSL_EVP_CIPHER_CTX *ctx, int flags)
@@ -3969,6 +4258,36 @@ static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key);
 static int PopulateRSAEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey);
 #endif
 
+#if defined(HAVE_CURVE25519) || defined(HAVE_CURVE448) || \
+    (defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_EXPORT) && \
+     defined(HAVE_ED25519_MAKE_KEY))
+/* Drop the cached encoding an EVP_PKEY was built from.
+ *
+ * The getters prefer a cached raw or DER encoding over the key object, so one
+ * left from the key being replaced would report a private key from the
+ * encoding and a public key from the new object.  Nothing needs the cache -
+ * X25519, X448 and Ed25519 export from the object, and RSA and EC rebuild
+ * their encoding rather than coming through here.
+ *
+ * @param [in, out] pkey  Key whose cached encoding is no longer valid.
+ */
+static void wolfssl_evp_pkey_drop_encoding(WOLFSSL_EVP_PKEY* pkey)
+{
+    if (pkey->pkey.ptr != NULL) {
+        if (pkey->pkey_sz > 0) {
+            ForceZero(pkey->pkey.ptr, (word32)pkey->pkey_sz);
+        }
+        XFREE(pkey->pkey.ptr, pkey->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        pkey->pkey.ptr = NULL;
+    }
+    pkey->pkey_sz = 0;
+    pkey->isRaw = 0;
+    /* A header size left over from the discarded encoding would make the
+     * export paths slice bytes off whatever replaces it. */
+    pkey->pkcs8HeaderSz = 0;
+}
+#endif
+
 int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
   WOLFSSL_EVP_PKEY **ppkey)
 {
@@ -4081,6 +4400,7 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
 #endif
 #ifdef HAVE_CURVE25519
         case WC_EVP_PKEY_X25519:
+            wolfssl_evp_pkey_drop_encoding(pkey);
             if (pkey->curve25519 == NULL) {
                 pkey->curve25519 = (curve25519_key*)XMALLOC(
                     sizeof(curve25519_key), pkey->heap, DYNAMIC_TYPE_CURVE25519);
@@ -4109,6 +4429,7 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
 #endif
 #ifdef HAVE_CURVE448
         case WC_EVP_PKEY_X448:
+            wolfssl_evp_pkey_drop_encoding(pkey);
             if (pkey->curve448 == NULL) {
                 pkey->curve448 = (curve448_key*)XMALLOC(sizeof(curve448_key),
                     pkey->heap, DYNAMIC_TYPE_CURVE448);
@@ -4137,6 +4458,7 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
             /* Only free a key THIS call allocated on the failure path; a
              * caller-supplied key (ownEd25519 already set) must survive. */
             int newEd25519 = 0;
+            wolfssl_evp_pkey_drop_encoding(pkey);
             if (pkey->ed25519 == NULL) {
                 pkey->ed25519 = wolfSSL_ED25519_new(pkey->heap, INVALID_DEVID);
                 if (pkey->ed25519 == NULL) {
@@ -5851,6 +6173,32 @@ static const struct cipher{
     {WC_AES_256_XTS_TYPE, EVP_AES_256_XTS, WC_NID_aes_256_xts},
     #endif
     #endif
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP)
+    #ifdef WOLFSSL_AES_128
+    {WC_AES_128_WRAP_TYPE, EVP_AES_128_WRAP, WC_NID_id_aes128_wrap},
+    #endif
+    #ifdef WOLFSSL_AES_192
+    {WC_AES_192_WRAP_TYPE, EVP_AES_192_WRAP, WC_NID_id_aes192_wrap},
+    #endif
+    #ifdef WOLFSSL_AES_256
+    {WC_AES_256_WRAP_TYPE, EVP_AES_256_WRAP, WC_NID_id_aes256_wrap},
+    #endif
+    #endif /* WOLFSSL_EVP_AES_KEYWRAP */
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP) && \
+        defined(WOLFSSL_AES_KEYWRAP_PADDING)
+    #ifdef WOLFSSL_AES_128
+    {WC_AES_128_WRAP_PAD_TYPE, EVP_AES_128_WRAP_PAD,
+        WC_NID_id_aes128_wrap_pad},
+    #endif
+    #ifdef WOLFSSL_AES_192
+    {WC_AES_192_WRAP_PAD_TYPE, EVP_AES_192_WRAP_PAD,
+        WC_NID_id_aes192_wrap_pad},
+    #endif
+    #ifdef WOLFSSL_AES_256
+    {WC_AES_256_WRAP_PAD_TYPE, EVP_AES_256_WRAP_PAD,
+        WC_NID_id_aes256_wrap_pad},
+    #endif
+    #endif /* ... WOLFSSL_AES_KEYWRAP_PADDING */
 
     #ifdef HAVE_AESGCM
     #ifdef WOLFSSL_AES_128
@@ -6618,6 +6966,53 @@ void wolfSSL_EVP_init(void)
     #endif /* WOLFSSL_AES_XTS &&
               (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3)) */
 
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP)
+    #ifdef WOLFSSL_AES_128
+    const WOLFSSL_EVP_CIPHER* wolfSSL_EVP_aes_128_wrap(void)
+    {
+        WOLFSSL_ENTER("wolfSSL_EVP_aes_128_wrap");
+        return EVP_AES_128_WRAP;
+    }
+    #endif /* WOLFSSL_AES_128 */
+    #ifdef WOLFSSL_AES_192
+    const WOLFSSL_EVP_CIPHER* wolfSSL_EVP_aes_192_wrap(void)
+    {
+        WOLFSSL_ENTER("wolfSSL_EVP_aes_192_wrap");
+        return EVP_AES_192_WRAP;
+    }
+    #endif /* WOLFSSL_AES_192 */
+    #ifdef WOLFSSL_AES_256
+    const WOLFSSL_EVP_CIPHER* wolfSSL_EVP_aes_256_wrap(void)
+    {
+        WOLFSSL_ENTER("wolfSSL_EVP_aes_256_wrap");
+        return EVP_AES_256_WRAP;
+    }
+    #endif /* WOLFSSL_AES_256 */
+    #ifdef WOLFSSL_AES_KEYWRAP_PADDING
+    #ifdef WOLFSSL_AES_128
+    const WOLFSSL_EVP_CIPHER* wolfSSL_EVP_aes_128_wrap_pad(void)
+    {
+        WOLFSSL_ENTER("wolfSSL_EVP_aes_128_wrap_pad");
+        return EVP_AES_128_WRAP_PAD;
+    }
+    #endif /* WOLFSSL_AES_128 */
+    #ifdef WOLFSSL_AES_192
+    const WOLFSSL_EVP_CIPHER* wolfSSL_EVP_aes_192_wrap_pad(void)
+    {
+        WOLFSSL_ENTER("wolfSSL_EVP_aes_192_wrap_pad");
+        return EVP_AES_192_WRAP_PAD;
+    }
+    #endif /* WOLFSSL_AES_192 */
+    #ifdef WOLFSSL_AES_256
+    const WOLFSSL_EVP_CIPHER* wolfSSL_EVP_aes_256_wrap_pad(void)
+    {
+        WOLFSSL_ENTER("wolfSSL_EVP_aes_256_wrap_pad");
+        return EVP_AES_256_WRAP_PAD;
+    }
+    #endif /* WOLFSSL_AES_256 */
+    #endif /* WOLFSSL_AES_KEYWRAP_PADDING */
+    #endif /* WOLFSSL_EVP_AES_KEYWRAP */
+
     #ifdef HAVE_AESGCM
     #ifdef WOLFSSL_AES_128
     const WOLFSSL_EVP_CIPHER* wolfSSL_EVP_aes_128_gcm(void)
@@ -7201,7 +7596,8 @@ void wolfSSL_EVP_init(void)
     defined(HAVE_AES_ECB) || \
     defined(WOLFSSL_AES_CFB) || \
     defined(WOLFSSL_AES_OFB) || \
-    defined(WOLFSSL_AES_XTS)
+    defined(WOLFSSL_AES_XTS) || \
+    defined(WOLFSSL_EVP_AES_KEYWRAP)
 
     #if defined(HAVE_AESGCM)
                 case WC_AES_128_GCM_TYPE:
@@ -7243,6 +7639,17 @@ void wolfSSL_EVP_init(void)
                 case WC_AES_128_OFB_TYPE:
                 case WC_AES_192_OFB_TYPE:
                 case WC_AES_256_OFB_TYPE:
+    #endif
+    #ifdef WOLFSSL_EVP_AES_KEYWRAP
+                /* Key wrap keys an Aes of its own in EVP_CipherInit(). */
+                case WC_AES_128_WRAP_TYPE:
+                case WC_AES_192_WRAP_TYPE:
+                case WC_AES_256_WRAP_TYPE:
+        #ifdef WOLFSSL_AES_KEYWRAP_PADDING
+                case WC_AES_128_WRAP_PAD_TYPE:
+                case WC_AES_192_WRAP_PAD_TYPE:
+                case WC_AES_256_WRAP_PAD_TYPE:
+        #endif
     #endif
                     wc_AesFree(&ctx->cipher.aes);
                     ctx->flags &=
@@ -7328,6 +7735,9 @@ void wolfSSL_EVP_init(void)
             ctx->authIvGenEnable = 0;
             ctx->authIncIv = 0;
             ctx->authIvUsed = 1;
+#endif
+#ifdef WOLFSSL_EVP_AES_KEYWRAP
+            ctx->kwIvSupplied = 0;
 #endif
         }
 
@@ -7903,7 +8313,10 @@ void wolfSSL_EVP_init(void)
         int ret = 0;
         unsigned long keepFlags = 0;
 #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
-    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM) || \
+    defined(WOLFSSL_EVP_AES_KEYWRAP)
+        /* Recorded before a NULL IV is replaced with the context's own
+         * buffer below. */
         int ivProvided = (iv != NULL);
 #endif
         (void)key;
@@ -8751,6 +9164,153 @@ void wolfSSL_EVP_init(void)
         #endif /* WOLFSSL_AES_256 */
     #endif /* WOLFSSL_AES_XTS &&
               (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3)) */
+
+    #if defined(WOLFSSL_EVP_AES_KEYWRAP)
+        /* AES Key Wrap (RFC 3394).  The KEK is an ordinary AES key and the
+         * wrapping is done in one shot by CipherUpdate, so only the key
+         * schedule is needed here. */
+        {
+            int wrapKeyLen = 0;
+
+            /* One cascade, as at most one can match, each branch keeping its
+             * trailing else inside its own guard; nothing matching leaves
+             * wrapKeyLen at 0.  A named cipher decides by itself and the
+             * stored type is read only by a partial re-init naming none:
+             * accepting either would let a stale stored type win, wrapping
+             * for AES-256-WRAP under the first 16 bytes of the new KEK. */
+        #ifdef WOLFSSL_AES_128
+            if ((type != NULL) ?
+                    EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_WRAP) :
+                    (ctx->cipherType == WC_AES_128_WRAP_TYPE)) {
+                WOLFSSL_MSG("EVP_AES_128_WRAP");
+                ctx->cipherType = WC_AES_128_WRAP_TYPE;
+                wrapKeyLen = 16;
+            }
+            else
+        #endif
+        #ifdef WOLFSSL_AES_192
+            if ((type != NULL) ?
+                    EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_WRAP) :
+                    (ctx->cipherType == WC_AES_192_WRAP_TYPE)) {
+                WOLFSSL_MSG("EVP_AES_192_WRAP");
+                ctx->cipherType = WC_AES_192_WRAP_TYPE;
+                wrapKeyLen = 24;
+            }
+            else
+        #endif
+        #ifdef WOLFSSL_AES_256
+            if ((type != NULL) ?
+                    EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_WRAP) :
+                    (ctx->cipherType == WC_AES_256_WRAP_TYPE)) {
+                WOLFSSL_MSG("EVP_AES_256_WRAP");
+                ctx->cipherType = WC_AES_256_WRAP_TYPE;
+                wrapKeyLen = 32;
+            }
+            else
+        #endif
+        #ifdef WOLFSSL_AES_KEYWRAP_PADDING
+        #ifdef WOLFSSL_AES_128
+            if ((type != NULL) ?
+                    EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_128_WRAP_PAD) :
+                    (ctx->cipherType == WC_AES_128_WRAP_PAD_TYPE)) {
+                WOLFSSL_MSG("EVP_AES_128_WRAP_PAD");
+                ctx->cipherType = WC_AES_128_WRAP_PAD_TYPE;
+                wrapKeyLen = 16;
+            }
+            else
+        #endif
+        #ifdef WOLFSSL_AES_192
+            if ((type != NULL) ?
+                    EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_192_WRAP_PAD) :
+                    (ctx->cipherType == WC_AES_192_WRAP_PAD_TYPE)) {
+                WOLFSSL_MSG("EVP_AES_192_WRAP_PAD");
+                ctx->cipherType = WC_AES_192_WRAP_PAD_TYPE;
+                wrapKeyLen = 24;
+            }
+            else
+        #endif
+        #ifdef WOLFSSL_AES_256
+            if ((type != NULL) ?
+                    EVP_CIPHER_TYPE_MATCHES(type, EVP_AES_256_WRAP_PAD) :
+                    (ctx->cipherType == WC_AES_256_WRAP_PAD_TYPE)) {
+                WOLFSSL_MSG("EVP_AES_256_WRAP_PAD");
+                ctx->cipherType = WC_AES_256_WRAP_PAD_TYPE;
+                wrapKeyLen = 32;
+            }
+            else
+        #endif
+        #endif /* WOLFSSL_AES_KEYWRAP_PADDING */
+            {
+                /* Not one of the key wrap ciphers - the handling below is
+                 * skipped and the usual cipher setup runs instead. */
+            }
+
+            if (wrapKeyLen != 0) {
+                ctx->flags &= (unsigned long)~WOLFSSL_EVP_CIPH_MODE;
+                ctx->flags |= WOLFSSL_EVP_CIPH_WRAP_MODE;
+                ctx->keyLen = wrapKeyLen;
+                /* RFC 3394 works in 8 byte semiblocks. */
+                ctx->block_size = 8;
+                /* The unpadded form takes the whole 8 byte integrity check
+                 * value; the padded form's AIV holds the message length in
+                 * its low half, so only the constant half can be given. */
+                ctx->ivSz = KEYWRAP_BLOCK_SIZE;
+            #ifdef WOLFSSL_AES_KEYWRAP_PADDING
+                if ((ctx->cipherType == WC_AES_128_WRAP_PAD_TYPE) ||
+                        (ctx->cipherType == WC_AES_192_WRAP_PAD_TYPE) ||
+                        (ctx->cipherType == WC_AES_256_WRAP_PAD_TYPE)) {
+                    ctx->ivSz = KEYWRAP_BLOCK_SIZE / 2;
+                }
+            #endif
+
+                /* Remember whether an ICV was given, so CipherUpdate can
+                 * tell the RFC default from an explicit all-zero value.
+                 * ivProvided rather than iv, since a NULL iv has by now been
+                 * replaced with the context's own buffer, which on a reused
+                 * context still holds the previous value.  As in OpenSSL's
+                 * aes_wrap_init_key(), an init supplying a key establishes
+                 * the ICV and one supplying neither leaves it alone. */
+                if (ivProvided) {
+                    if (iv != ctx->iv) {
+                        XMEMCPY(ctx->iv, iv, (size_t)ctx->ivSz);
+                    }
+                    ctx->kwIvSupplied = 1;
+                }
+                else if (key != NULL) {
+                    XMEMSET(ctx->iv, 0, (size_t)ctx->ivSz);
+                    ctx->kwIvSupplied = 0;
+                }
+
+                if (enc == 0 || enc == 1) {
+                    ctx->enc = enc ? 1 : 0;
+                }
+
+                /* Only once per context, as the context may be initialised
+                 * again to change key or direction: a second wc_AesInit()
+                 * would orphan what the first allocated. */
+                if (!(ctx->flags & WOLFSSL_EVP_CIPH_LOW_LEVEL_INITED)) {
+                    if (wc_AesInit(&ctx->cipher.aes, NULL,
+                            INVALID_DEVID) != 0) {
+                        WOLFSSL_MSG("wc_AesInit() failed");
+                        return WOLFSSL_FAILURE;
+                    }
+                    ctx->flags |= WOLFSSL_EVP_CIPH_LOW_LEVEL_INITED;
+                }
+
+                if (key != NULL) {
+                    /* Wrapping uses the forward AES function and unwrapping
+                     * the inverse, so the schedule direction follows enc. */
+                    ret = AesSetKey_ex(&ctx->cipher.aes, key,
+                        (word32)ctx->keyLen, NULL,
+                        ctx->enc ? AES_ENCRYPTION : AES_DECRYPTION, 1);
+                    if (ret != 0) {
+                        WOLFSSL_MSG("AesSetKey_ex() failed");
+                        return WOLFSSL_FAILURE;
+                    }
+                }
+            }
+        }
+    #endif /* WOLFSSL_EVP_AES_KEYWRAP */
 #endif /* NO_AES */
     #if defined(HAVE_ARIA)
         if (ctx->cipherType == WC_ARIA_128_GCM_TYPE ||
@@ -9140,6 +9700,23 @@ void wolfSSL_EVP_init(void)
             case WC_AES_256_CBC_TYPE :
                 return WC_NID_aes_256_cbc;
 #endif
+#if defined(WOLFSSL_EVP_AES_KEYWRAP)
+            case WC_AES_128_WRAP_TYPE :
+                return WC_NID_id_aes128_wrap;
+            case WC_AES_192_WRAP_TYPE :
+                return WC_NID_id_aes192_wrap;
+            case WC_AES_256_WRAP_TYPE :
+                return WC_NID_id_aes256_wrap;
+#endif
+#if defined(WOLFSSL_EVP_AES_KEYWRAP) && \
+    defined(WOLFSSL_AES_KEYWRAP_PADDING)
+            case WC_AES_128_WRAP_PAD_TYPE :
+                return WC_NID_id_aes128_wrap_pad;
+            case WC_AES_192_WRAP_PAD_TYPE :
+                return WC_NID_id_aes192_wrap_pad;
+            case WC_AES_256_WRAP_PAD_TYPE :
+                return WC_NID_id_aes256_wrap_pad;
+#endif
 #ifdef HAVE_AESGCM
             case WC_AES_128_GCM_TYPE :
                 return WC_NID_aes_128_gcm;
@@ -9337,6 +9914,123 @@ void wolfSSL_EVP_init(void)
         return WOLFSSL_SUCCESS;
     }
 #endif /* !NO_AES || !NO_DES3 */
+
+/* Guard matches the condition on the iv field of WOLFSSL_EVP_CIPHER_CTX. */
+#if !defined(NO_AES) || defined(WOLFSSL_SM4) || \
+    (defined(HAVE_CHACHA) && defined(HAVE_POLY1305)) || !defined(NO_DES3)
+    /* Locate the working IV of a cipher context.
+     *
+     * wolfCrypt keeps the chaining value in the cipher, so point at it there
+     * rather than copying it into ctx->iv, which would change what
+     * EVP_CIPHER_CTX_get_iv() reports.  ECB and the AEAD modes have none and
+     * report the IV as it was set.
+     *
+     * @param [in] ctx  Cipher context.
+     * @return  The working IV for the chaining modes, otherwise the IV as it
+     *          was set.
+     */
+    static unsigned char* wolfssl_evp_cipher_working_iv(
+        WOLFSSL_EVP_CIPHER_CTX* ctx)
+    {
+        switch (ctx->cipherType) {
+    /* Each mode below is optional: with none built there is no case label
+     * left and the return would be unreachable. */
+    #if !defined(NO_AES) && (defined(HAVE_AES_CBC) || \
+        defined(WOLFSSL_AES_COUNTER) || defined(WOLFSSL_AES_OFB) || \
+        defined(WOLFSSL_AES_CFB))
+        #ifdef HAVE_AES_CBC
+            case WC_AES_128_CBC_TYPE:
+            case WC_AES_192_CBC_TYPE:
+            case WC_AES_256_CBC_TYPE:
+        #endif
+        #ifdef WOLFSSL_AES_COUNTER
+            case WC_AES_128_CTR_TYPE:
+            case WC_AES_192_CTR_TYPE:
+            case WC_AES_256_CTR_TYPE:
+        #endif
+        #ifdef WOLFSSL_AES_OFB
+            case WC_AES_128_OFB_TYPE:
+            case WC_AES_192_OFB_TYPE:
+            case WC_AES_256_OFB_TYPE:
+        #endif
+        #ifdef WOLFSSL_AES_CFB
+            case WC_AES_128_CFB1_TYPE:
+            case WC_AES_192_CFB1_TYPE:
+            case WC_AES_256_CFB1_TYPE:
+            case WC_AES_128_CFB8_TYPE:
+            case WC_AES_192_CFB8_TYPE:
+            case WC_AES_256_CFB8_TYPE:
+            case WC_AES_128_CFB128_TYPE:
+            case WC_AES_192_CFB128_TYPE:
+            case WC_AES_256_CFB128_TYPE:
+        #endif
+                return (unsigned char*)ctx->cipher.aes.reg;
+    #endif
+    #ifndef NO_DES3
+            case WC_DES_CBC_TYPE:
+                return (unsigned char*)ctx->cipher.des.reg;
+            case WC_DES_EDE3_CBC_TYPE:
+                return (unsigned char*)ctx->cipher.des3.reg;
+    #endif
+    /* SM4 keeps its chaining value in the cipher too, under its own name. */
+    #ifdef WOLFSSL_SM4_CBC
+            case WC_SM4_CBC_TYPE:
+                return (unsigned char*)&ctx->cipher.sm4.iv;
+    #endif
+    #ifdef WOLFSSL_SM4_CTR
+            case WC_SM4_CTR_TYPE:
+                return (unsigned char*)&ctx->cipher.sm4.iv;
+    #endif
+            default:
+                return ctx->iv;
+        }
+    }
+
+    /* Get a pointer to the working IV of a cipher context.
+     *
+     * For a chaining mode this changes as data is processed: after a CBC
+     * encryption it is the last ciphertext block, as in OpenSSL.  It points
+     * into the cipher's state, so a value written back takes effect at once.
+     *
+     * @param [in] ctx  Cipher context.
+     * @return  Pointer to the working IV on success.
+     * @return  NULL when ctx is NULL.
+     */
+    const unsigned char* wolfSSL_EVP_CIPHER_CTX_iv(
+        const WOLFSSL_EVP_CIPHER_CTX* ctx)
+    {
+        WOLFSSL_ENTER("wolfSSL_EVP_CIPHER_CTX_iv");
+
+        if (ctx == NULL) {
+            WOLFSSL_MSG("Bad parameter");
+            return NULL;
+        }
+
+        return wolfssl_evp_cipher_working_iv(
+            (WOLFSSL_EVP_CIPHER_CTX*)ctx);
+    }
+
+    /* Get a modifiable pointer to the working IV of a cipher context.
+     *
+     * @param [in] ctx  Cipher context.
+     * @return  Pointer to the working IV on success.
+     * @return  NULL when ctx is NULL.
+     */
+    unsigned char* wolfSSL_EVP_CIPHER_CTX_iv_noconst(
+        WOLFSSL_EVP_CIPHER_CTX* ctx)
+    {
+        WOLFSSL_ENTER("wolfSSL_EVP_CIPHER_CTX_iv_noconst");
+
+        if (ctx == NULL) {
+            WOLFSSL_MSG("Bad parameter");
+            return NULL;
+        }
+
+        return wolfssl_evp_cipher_working_iv(
+            (WOLFSSL_EVP_CIPHER_CTX*)ctx);
+    }
+#endif /* !NO_AES || WOLFSSL_SM4 || (HAVE_CHACHA && HAVE_POLY1305) ||
+        * !NO_DES3 */
 
     static int IsCipherTypeAEAD(unsigned int type)
     {
@@ -10997,6 +11691,21 @@ int wolfSSL_EVP_CIPHER_CTX_iv_length(const WOLFSSL_EVP_CIPHER_CTX* ctx)
             WOLFSSL_MSG("AES CBC");
             return WC_AES_BLOCK_SIZE;
 #endif
+#if defined(WOLFSSL_EVP_AES_KEYWRAP)
+        case WC_AES_128_WRAP_TYPE :
+        case WC_AES_192_WRAP_TYPE :
+        case WC_AES_256_WRAP_TYPE :
+            WOLFSSL_MSG("AES key wrap");
+            return KEYWRAP_BLOCK_SIZE;
+#ifdef WOLFSSL_AES_KEYWRAP_PADDING
+        case WC_AES_128_WRAP_PAD_TYPE :
+        case WC_AES_192_WRAP_PAD_TYPE :
+        case WC_AES_256_WRAP_PAD_TYPE :
+            WOLFSSL_MSG("AES key wrap with padding");
+            /* Only the constant half of the AIV can be given. */
+            return KEYWRAP_BLOCK_SIZE / 2;
+#endif
+#endif
 #if (!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || \
     (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION >= 2))
 #ifdef HAVE_AESGCM
@@ -11137,6 +11846,42 @@ int wolfSSL_EVP_CIPHER_iv_length(const WOLFSSL_EVP_CIPHER* cipher)
     WOLFSSL_MSG("wolfSSL_EVP_CIPHER_iv_length");
 
 #ifndef NO_AES
+#ifdef WOLFSSL_EVP_AES_KEYWRAP
+    /* The unpadded form takes the whole 8 byte integrity check value, the
+     * padded form only the constant half of its AIV, as in OpenSSL. */
+    #ifdef WOLFSSL_AES_128
+    if (XSTRCMP(name, EVP_AES_128_WRAP) == 0) {
+        return KEYWRAP_BLOCK_SIZE;
+    }
+    #endif
+    #ifdef WOLFSSL_AES_192
+    if (XSTRCMP(name, EVP_AES_192_WRAP) == 0) {
+        return KEYWRAP_BLOCK_SIZE;
+    }
+    #endif
+    #ifdef WOLFSSL_AES_256
+    if (XSTRCMP(name, EVP_AES_256_WRAP) == 0) {
+        return KEYWRAP_BLOCK_SIZE;
+    }
+    #endif
+    #ifdef WOLFSSL_AES_KEYWRAP_PADDING
+    #ifdef WOLFSSL_AES_128
+    if (XSTRCMP(name, EVP_AES_128_WRAP_PAD) == 0) {
+        return KEYWRAP_BLOCK_SIZE / 2;
+    }
+    #endif
+    #ifdef WOLFSSL_AES_192
+    if (XSTRCMP(name, EVP_AES_192_WRAP_PAD) == 0) {
+        return KEYWRAP_BLOCK_SIZE / 2;
+    }
+    #endif
+    #ifdef WOLFSSL_AES_256
+    if (XSTRCMP(name, EVP_AES_256_WRAP_PAD) == 0) {
+        return KEYWRAP_BLOCK_SIZE / 2;
+    }
+    #endif
+    #endif
+#endif /* WOLFSSL_EVP_AES_KEYWRAP */
 #if defined(HAVE_AES_CBC) || defined(WOLFSSL_AES_DIRECT)
     #ifdef WOLFSSL_AES_128
     if (XSTRCMP(name, EVP_AES_128_CBC) == 0)
@@ -11645,6 +12390,22 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
         }
     }
     return WC_NID_undef;
+}
+
+/* Return the "null" message digest.
+ *
+ * A WOLFSSL_EVP_MD is a digest name, and this one matches no real digest, so
+ * it is only useful for identity comparison, which is what callers use it
+ * for.  The digest routines reject it rather than hashing with it.
+ *
+ * @return  The null message digest.
+ */
+const WOLFSSL_EVP_MD* wolfSSL_EVP_md_null(void)
+{
+    static const WOLFSSL_EVP_MD wolfssl_evp_md_null[] = "NULL";
+
+    WOLFSSL_ENTER("EVP_md_null");
+    return wolfssl_evp_md_null;
 }
 
 #ifndef NO_MD4

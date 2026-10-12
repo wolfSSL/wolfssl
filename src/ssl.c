@@ -10581,6 +10581,88 @@ const char* wolfSSL_get_cipher_list_compat(const WOLFSSL* ssl, int priority)
 
     return NULL;
 }
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_SERVER)
+/* Set the callback invoked when a ClientHello has been received.
+ *
+ * The callback runs before the extensions are processed, so it may inspect
+ * them with wolfSSL_client_hello_get0_ext() and switch the context in use.
+ *
+ * Two limits come from wolfSSL_set_SSL_CTX(), not from this callback: it
+ * leaves the WOLFSSL's cached settings - verify mode and callback, suites,
+ * version bounds, key size minimums, ALPN selection - pinned to the original
+ * context, and it runs once the ClientHello's version has been accepted, so
+ * it cannot admit a version that context refused.
+ *
+ * @param [in, out] ctx  SSL/TLS context.
+ * @param [in]      cb   Callback, or NULL to remove one.
+ * @param [in]      arg  User context passed to the callback.
+ */
+void wolfSSL_CTX_set_client_hello_cb(WOLFSSL_CTX* ctx, CallbackClientHello cb,
+    void* arg)
+{
+    WOLFSSL_ENTER("wolfSSL_CTX_set_client_hello_cb");
+
+    if (ctx != NULL) {
+        ctx->chCb = cb;
+        ctx->chCbArg = arg;
+    }
+}
+
+/* Find an extension in the ClientHello being processed.
+ *
+ * Only valid from within a ClientHello callback: the data points into the
+ * record being parsed.  It is the extension body, without type or length.
+ *
+ * @param [in]  ssl     SSL object.
+ * @param [in]  type    Extension type to find.
+ * @param [out] out     Extension data.
+ * @param [out] outLen  Length of extension data.
+ * @return  1 when the extension is present.
+ * @return  0 when it is not, on bad parameters, or when called outside a
+ *          ClientHello callback.
+ */
+int wolfSSL_client_hello_get0_ext(WOLFSSL* ssl, unsigned int type,
+    const unsigned char** out, size_t* outLen)
+{
+    word16 idx = 0;
+
+    WOLFSSL_ENTER("wolfSSL_client_hello_get0_ext");
+
+    if ((ssl == NULL) || (out == NULL) || (outLen == NULL) ||
+            (ssl->chExts == NULL)) {
+        return 0;
+    }
+
+    /* Walk the extension block: 2 byte type, 2 byte length, then body. */
+    while ((word32)idx + OPAQUE16_LEN + OPAQUE16_LEN <= ssl->chExtsSz) {
+        word16 extType;
+        word16 extLen;
+
+        ato16(ssl->chExts + idx, &extType);
+        idx += OPAQUE16_LEN;
+        ato16(ssl->chExts + idx, &extLen);
+        idx += OPAQUE16_LEN;
+
+        if ((word32)idx + extLen > ssl->chExtsSz) {
+            /* Truncated extension - stop rather than read past the end. */
+            break;
+        }
+        /* Widen the stored type rather than narrowing the requested one, so
+         * a value no extension can carry reports absence. */
+        if (type == (unsigned int)extType) {
+            *out = ssl->chExts + idx;
+            *outLen = (size_t)extLen;
+            return 1;
+        }
+        idx += extLen;
+    }
+
+    return 0;
+}
+#endif
+
 #endif /* OPENSSL_EXTRA || OPENSSL_ALL || WOLFSSL_NGINX || WOLFSSL_HAPROXY */
 #ifdef OPENSSL_ALL
 /* returned pointer is to an internal element in WOLFSSL struct and should not
@@ -11800,6 +11882,20 @@ void wolfSSL_BUF_MEM_free(WOLFSSL_BUF_MEM* buf)
 
         switch (ctx->cipherType) {
 #ifndef NO_AES
+#if defined(HAVE_AES_KEYWRAP)
+            case WC_AES_128_WRAP_TYPE :
+            case WC_AES_192_WRAP_TYPE :
+            case WC_AES_256_WRAP_TYPE :
+#ifdef WOLFSSL_AES_KEYWRAP_PADDING
+            case WC_AES_128_WRAP_PAD_TYPE :
+            case WC_AES_192_WRAP_PAD_TYPE :
+            case WC_AES_256_WRAP_PAD_TYPE :
+#endif
+                /* ctx->iv holds the integrity check value, not a chaining
+                 * register, so there is nothing to read back. */
+                WOLFSSL_MSG("AES key wrap");
+                break;
+#endif
 #if defined(HAVE_AES_CBC) || defined(WOLFSSL_AES_DIRECT)
             case WC_AES_128_CBC_TYPE :
             case WC_AES_192_CBC_TYPE :
