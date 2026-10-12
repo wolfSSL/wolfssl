@@ -156,6 +156,11 @@ int test_tls_hmac_inner_cid_decision_coverage(void);
 int test_tls_unset_fd_no_stdin_io(void);
 int test_tls_async_read_pending_write(void);
 int test_tls_async_write_pending_read(void);
+int test_wolfSSL_client_hello_cb(void);
+int test_wolfSSL_client_hello_cb_no_extensions(void);
+int test_wolfSSL_client_hello_cb_sslv2_format(void);
+int test_wolfSSL_client_hello_cb_sslv3(void);
+int test_wolfSSL_client_hello_cb_bad_extensions(void);
 
 #define TEST_TLS_DECLS                                                         \
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
@@ -298,6 +303,11 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls_hmac_inner_cid_decision_coverage),     \
         TEST_DECL_GROUP("tls", test_tls_unset_fd_no_stdin_io),                 \
         TEST_DECL_GROUP("tls", test_tls_async_read_pending_write),             \
-        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read)
+        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read),             \
+        TEST_DECL_GROUP("tls", test_wolfSSL_client_hello_cb),                  \
+        TEST_DECL_GROUP("tls", test_wolfSSL_client_hello_cb_no_extensions),    \
+        TEST_DECL_GROUP("tls", test_wolfSSL_client_hello_cb_sslv2_format),     \
+        TEST_DECL_GROUP("tls", test_wolfSSL_client_hello_cb_sslv3),            \
+        TEST_DECL_GROUP("tls", test_wolfSSL_client_hello_cb_bad_extensions)
 
 #endif /* TESTS_API_TEST_TLS_H */
