@@ -8574,6 +8574,42 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     }
 #endif
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_SERVER)
+    /* Let the application inspect the raw extensions before they are
+     * processed, so it can pick a context.
+     *
+     * Once per ClientHello the peer sent, not once per pass over one.  An
+     * accepted ECH hello is parsed twice - the outer hello, then the inner
+     * hello it carried encrypted, which this function is re-entered for with
+     * echProcessingInner set - and an application that counts connections or
+     * refuses unknown names must not be handed the same hello twice, nor
+     * asked about a hello whose place the server has already decided to give
+     * to another.  The run is the outer pass, so under ECH the name seen is
+     * the public one: this callback is positioned before extensions are
+     * processed, which is necessarily before ECH has been decrypted.  The SNI
+     * callback, which runs after, sees the inner name. */
+    if ((ssl->ctx->chCb != NULL)
+    #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
+            && !ssl->options.echProcessingInner
+    #endif
+            ) {
+        int chAlert = handshake_failure;
+        int chRet;
+
+        ssl->chExts = input + args->idx;
+        ssl->chExtsSz = totalExtSz;
+        chRet = ssl->ctx->chCb(ssl, &chAlert, ssl->ctx->chCbArg);
+        ssl->chExts = NULL;
+        ssl->chExtsSz = 0;
+
+        if (chRet != WOLFSSL_CLIENT_HELLO_SUCCESS) {
+            WOLFSSL_MSG("ClientHello callback failed handshake");
+            SendAlert(ssl, alert_fatal, (int)chAlert);
+            ERROR_OUT(CLIENT_HELLO_CB_E, exit_dch);
+        }
+    }
+#endif
     /* Parse extensions */
     if ((ret = TLSX_Parse(ssl, input + args->idx, totalExtSz, client_hello,
                                                             ssl->clSuites))) {
