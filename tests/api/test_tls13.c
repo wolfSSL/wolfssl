@@ -11648,6 +11648,1714 @@ int test_tls13_empty_record_limit(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(WOLFSSL_THREADED_CRYPT)
+static int test_tls13_cover_traffic_send_fail_cb(WOLFSSL* ssl, char* buf,
+    int sz, void* ctx)
+{
+    (void)ssl;
+    (void)buf;
+    (void)sz;
+    (void)ctx;
+    return WOLFSSL_CBIO_ERR_GENERAL;
+}
+
+static int test_tls13_cover_traffic_send_close_cb(WOLFSSL* ssl, char* buf,
+    int sz, void* ctx)
+{
+    (void)ssl;
+    (void)buf;
+    (void)sz;
+    (void)ctx;
+    return WOLFSSL_CBIO_ERR_CONN_CLOSE;
+}
+
+#ifdef WOLFSSL_QUIC
+static int test_tls13_cover_traffic_quic_secrets(WOLFSSL* ssl,
+    WOLFSSL_ENCRYPTION_LEVEL level, const uint8_t* rx, const uint8_t* tx,
+    size_t len)
+{
+    (void)ssl;
+    (void)level;
+    (void)rx;
+    (void)tx;
+    (void)len;
+    return 1;
+}
+
+static int test_tls13_cover_traffic_quic_add_hs(WOLFSSL* ssl,
+    WOLFSSL_ENCRYPTION_LEVEL level, const uint8_t* data, size_t len)
+{
+    (void)ssl;
+    (void)level;
+    (void)data;
+    (void)len;
+    return 1;
+}
+
+static int test_tls13_cover_traffic_quic_flush(WOLFSSL* ssl)
+{
+    (void)ssl;
+    return 1;
+}
+
+static int test_tls13_cover_traffic_quic_alert(WOLFSSL* ssl,
+    WOLFSSL_ENCRYPTION_LEVEL level, uint8_t alertType)
+{
+    (void)ssl;
+    (void)level;
+    (void)alertType;
+    return 1;
+}
+
+static const WOLFSSL_QUIC_METHOD test_tls13_cover_traffic_quic_method = {
+    test_tls13_cover_traffic_quic_secrets,
+    test_tls13_cover_traffic_quic_add_hs,
+    test_tls13_cover_traffic_quic_flush,
+    test_tls13_cover_traffic_quic_alert
+};
+#endif
+#endif
+
+/* Test each wolfSSL_send_cover_traffic() call sends one padding-only
+ * record that the peer discards. */
+int test_tls13_send_cover_traffic(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(WOLFSSL_THREADED_CRYPT)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    static const int padSzs[] = { 0, 1, 255, MAX_RECORD_SIZE };
+    char buf[64];
+    int emptySz = 0;
+    int recSz;
+    word32 outSz = 0;
+    size_t i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+
+    ExpectIntEQ(wolfSSL_send_cover_traffic(NULL, 0),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    /* Consume any post-handshake messages (e.g. NewSessionTicket). */
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, -1),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, MAX_RECORD_SIZE + 1),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(test_ctx.s_len, 0);
+
+    if (EXPECT_SUCCESS())
+        emptySz = RECORD_HEADER_SZ + 1 + ssl_c->specs.aead_mac_size;
+    for (i = 0; i < XELEM_CNT(padSzs) && EXPECT_SUCCESS(); i++) {
+        recSz = emptySz + padSzs[i];
+        ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, padSzs[i]),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_ctx.s_len, recSz);
+        ExpectIntEQ(test_ctx.s_buff[0], application_data);
+        ExpectIntEQ((test_ctx.s_buff[3] << 8) | test_ctx.s_buff[4],
+                    recSz - RECORD_HEADER_SZ);
+        /* The server decrypts and discards it, then waits for more. */
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_ctx.s_len, 0);
+        /* Data still flows and resets the peer's empty record count. */
+        ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1), 1);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 1);
+    }
+
+    /* WANT_WRITE queues the record; a retry while blocked is WANT_WRITE
+     * again, as for wolfSSL_write(). A zero-length write also sends it. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 16),
+                WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 16),
+                WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(wolfSSL_want_write(ssl_c), 1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(test_ctx.s_len, 0);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, buf, 0), 0);
+    /* Flushed, no error. */
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_NONE);
+    ExpectIntEQ(test_ctx.s_len, emptySz + 16);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "again", 5), 5);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 5);
+    ExpectBufEQ(buf, "again", 5);
+
+    /* A data write sends the queued record first. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 32),
+                WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "data", 4), 4);
+    ExpectIntEQ(test_ctx.s_len, (emptySz + 32) + (emptySz + 4));
+    /* The server discards the cover record and reads on to the data. */
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 4);
+    ExpectBufEQ(buf, "data", 4);
+
+    /* The retry sends the queued record, and no second one. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 8),
+                WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 8),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ctx.s_len, emptySz + 8);
+    ExpectIntEQ((test_ctx.s_buff[3] << 8) | test_ctx.s_buff[4],
+                emptySz + 8 - RECORD_HEADER_SZ);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_NONE);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "fifth", 5), 5);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 5);
+    ExpectBufEQ(buf, "fifth", 5);
+
+    /* Likewise a queued KeyUpdate; the record uses the new keys. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_update_keys(ssl_c), WOLFSSL_ERROR_WANT_WRITE);
+    if (EXPECT_SUCCESS())
+        outSz = ssl_c->buffers.outputBuffer.length;
+    ExpectIntGT(outSz, 0);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 16),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ctx.s_len, (int)outSz + (emptySz + 16));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_NONE);
+    /* The server takes the KeyUpdate, then the record under the new keys. */
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_ctx.s_len, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "sixth", 5), 5);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 5);
+    ExpectBufEQ(buf, "sixth", 5);
+    /* The server's KeyUpdate response. */
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* A write waiting on WANT_WRITE must be retried first. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "third", 5), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 16),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "third", 5), 5);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 5);
+    ExpectBufEQ(buf, "third", 5);
+
+    /* A pending warning alert goes out first, then the record. */
+    if (EXPECT_SUCCESS()) {
+        ssl_c->pendingAlert.code = user_canceled;
+        ssl_c->pendingAlert.level = alert_warning;
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ctx.s_len, (emptySz + ALERT_SIZE) + emptySz);
+    test_memio_clear_buffer(&test_ctx, 0);
+
+#if defined(OPENSSL_EXTRA) || defined(DEBUG_WOLFSSL_VERBOSE) || \
+    defined(HAVE_CURL)
+    /* A queued record that another call flushed is not credited to the
+     * first call on the object reused for a new connection. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    test_memio_clear_buffer(&test_ctx, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ctx.s_len, emptySz);
+    test_memio_clear_buffer(&test_ctx, 0);
+#endif
+
+    /* A send failure is left for wolfSSL_get_error(). */
+    if (EXPECT_SUCCESS())
+        wolfSSL_SSLSetIOSend(ssl_c, test_tls13_cover_traffic_send_fail_cb);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* A peer close is reported as wolfSSL_write() reports it. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS())
+        wolfSSL_SSLSetIOSend(ssl_c, test_tls13_cover_traffic_send_close_cb);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* Likewise when flushing earlier output; nothing new is queued. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    if (EXPECT_SUCCESS()) {
+        outSz = ssl_c->buffers.outputBuffer.length;
+        wolfSSL_SSLSetIOSend(ssl_c, test_tls13_cover_traffic_send_close_cb);
+    }
+    ExpectIntGT(outSz, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+        ExpectIntEQ(ssl_c->buffers.outputBuffer.length, outSz);
+    }
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* And a local failure sending it is left for wolfSSL_get_error(). */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    if (EXPECT_SUCCESS()) {
+        outSz = ssl_c->buffers.outputBuffer.length;
+        wolfSSL_SSLSetIOSend(ssl_c, test_tls13_cover_traffic_send_fail_cb);
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->buffers.outputBuffer.length, outSz);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#elif defined(WOLFSSL_TLS13) && defined(WOLFSSL_THREADED_CRYPT)
+    ExpectIntEQ(wolfSSL_send_cover_traffic(NULL, 0),
+                WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test cover traffic is refused, writing nothing, when application data may
+ * not be sent. */
+int test_tls13_send_cover_traffic_refused(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(WOLFSSL_THREADED_CRYPT)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char buf[64];
+    int sLen = 0;
+
+    /* A server record that fails to decrypt. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    test_memio_clear_buffer(&test_ctx, 1);
+    /* The stored record error alone refuses, before any alert is sent, as
+     * for wolfSSL_write(). */
+    if (EXPECT_SUCCESS())
+        ssl_c->error = VERIFY_MAC_ERROR;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(VERIFY_MAC_ERROR));
+    if (EXPECT_SUCCESS())
+        ssl_c->error = DECRYPT_ERROR;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(DECRYPT_ERROR));
+    ExpectIntEQ(test_ctx.s_len, 0);
+    if (EXPECT_SUCCESS())
+        ssl_c->error = 0;
+    ExpectIntEQ(wolfSSL_write(ssl_s, "x", 1), 1);
+    if (EXPECT_SUCCESS())
+        test_ctx.c_buff[test_ctx.c_len - 1] ^= 0x01;
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    /* The fatal alert sent for it ends the write side. */
+    sLen = test_ctx.s_len;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+    ExpectIntEQ(test_ctx.s_len, sLen);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* After close_notify. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+    sLen = test_ctx.s_len;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E));
+    ExpectIntEQ(test_ctx.s_len, sLen);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* A close_notify held by WANT_WRITE is still sent after a refusal. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E));
+    ExpectIntEQ(wolfSSL_want_write(ssl_c), 1);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntGT(test_ctx.s_len, 0);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* A pending fatal alert goes out alone. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    test_memio_clear_buffer(&test_ctx, 0);
+    if (EXPECT_SUCCESS()) {
+        ssl_c->pendingAlert.code = internal_error;
+        ssl_c->pendingAlert.level = alert_fatal;
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_ctx.s_len, RECORD_HEADER_SZ + ALERT_SIZE + 1 +
+                    ssl_c->specs.aead_mac_size);
+    }
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* Likewise when the fatal alert can only be queued. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    test_memio_clear_buffer(&test_ctx, 0);
+    if (EXPECT_SUCCESS()) {
+        ssl_c->pendingAlert.code = internal_error;
+        ssl_c->pendingAlert.level = alert_fatal;
+    }
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+    ExpectIntEQ(wolfSSL_want_write(ssl_c), 1);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_c->buffers.outputBuffer.length,
+                    RECORD_HEADER_SZ + ALERT_SIZE + 1 +
+                    ssl_c->specs.aead_mac_size);
+    }
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(test_ctx.s_len, 0);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* A local failure sending the fatal alert is not a peer close. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+        ssl_c->pendingAlert.code = internal_error;
+        ssl_c->pendingAlert.level = alert_fatal;
+        wolfSSL_SSLSetIOSend(ssl_c, test_tls13_cover_traffic_send_fail_cb);
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* A client Finished queued on WANT_WRITE is left for wolfSSL_connect(). */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+#ifdef WOLFSSL_TLS13_MIDDLEBOX_COMPAT
+    /* Otherwise WANT_WRITE stops on the ChangeCipherSpec before Finished. */
+    if (EXPECT_SUCCESS())
+        ssl_c->options.tls13MiddleBoxCompat = 0;
+#endif
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_WRITE);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->options.handShakeDone, 1);
+    sLen = test_ctx.s_len;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(wolfSSL_want_write(ssl_c), 1);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(test_ctx.s_len, sLen);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 1);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED)
+    /* Likewise a server NewSessionTicket, for wolfSSL_accept(). */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    test_memio_simulate_want_write(&test_ctx, 0, 1);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_WRITE);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_s->options.handShakeDone, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_s, 0),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(wolfSSL_want_write(ssl_s), 1);
+    test_memio_simulate_want_write(&test_ctx, 0, 0);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    /* The client takes the ticket, and no second one follows. */
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_s, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 1);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+#endif
+
+#ifndef WOLFSSL_NO_TLS12
+    /* Not available on a TLS 1.2 connection. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+#endif
+
+    /* A close_notify a failed wolfSSL_shutdown() left pending refuses every
+     * call and is left for wolfSSL_shutdown(). That then completes, also when
+     * the peer's close_notify has already arrived. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_ZERO_RETURN);
+    sLen = test_ctx.s_len;
+    if (EXPECT_SUCCESS()) {
+        /* As a wolfSSL_shutdown() failing in CheckAvailableSize(). */
+        ssl_c->error = MEMORY_E;
+        ssl_c->pendingAlert.code = close_notify;
+        ssl_c->pendingAlert.level = alert_warning;
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E));
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E));
+    ExpectIntEQ(test_ctx.s_len, sLen);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(MEMORY_E));
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SUCCESS);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* A wolfSSL_write() that found the peer closed reports that, not a write
+     * to retry. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS())
+        wolfSSL_SSLSetIOSend(ssl_c, test_tls13_cover_traffic_send_close_cb);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+        ExpectIntGT(ssl_c->buffers.plainSz, 0);
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+#ifdef WOLFSSL_DTLS13
+    /* Not available on a DTLS 1.3 connection. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method),
+                0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+#endif
+
+#ifdef WOLFSSL_QUIC
+    /* Not available on a QUIC connection, which carries no TLS records. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    test_memio_clear_buffer(&test_ctx, 0);
+    ExpectIntEQ(wolfSSL_set_quic_method(ssl_c,
+                    &test_tls13_cover_traffic_quic_method), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(test_ctx.s_len, 0);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test cover traffic leaves alone the error state other calls depend on: a
+ * suspended handshake message, a read side ZERO_RETURN, and a pending fatal
+ * alert on a write duplicate. Any other error left by an earlier failure is
+ * cleared once a record is sent, as by wolfSSL_write(). */
+int test_tls13_send_cover_traffic_keeps_error(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(WOLFSSL_THREADED_CRYPT)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char buf[64];
+#ifdef WOLFSSL_HAVE_HS_SUSPEND
+    static const int suspendErr[] = {
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        WC_NO_ERR_TRACE(WC_PENDING_E),
+    #endif
+    #ifdef WOLFSSL_NONBLOCK_OCSP
+        WC_NO_ERR_TRACE(OCSP_WANT_READ),
+    #endif
+    #ifdef WOLFSSL_CHAIN_VERIFY_CB
+        WC_NO_ERR_TRACE(CHAIN_VERIFY_WANT_E),
+    #endif
+    };
+    size_t i;
+#endif
+#if defined(HAVE_WRITE_DUP) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL *ssl_w = NULL;
+    word32 keyUpdates = 0;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    test_memio_clear_buffer(&test_ctx, 0);
+
+#ifdef WOLFSSL_HAVE_HS_SUSPEND
+    /* A suspended post-handshake message resumes from ssl->error: refused,
+     * nothing sent, and the error kept. */
+    for (i = 0; i < sizeof(suspendErr) / sizeof(suspendErr[0]); i++) {
+        if (EXPECT_SUCCESS())
+            ssl_c->error = suspendErr[i];
+        ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                    WC_NO_ERR_TRACE(BAD_STATE_E));
+        if (EXPECT_SUCCESS())
+            ExpectIntEQ(ssl_c->error, suspendErr[i]);
+        ExpectIntEQ(test_ctx.s_len, 0);
+    }
+    if (EXPECT_SUCCESS())
+        ssl_c->error = 0;
+#endif
+
+    /* An error a failed call left, e.g. MEMORY_E, would stop wolfSSL_read():
+     * a record sent clears it. */
+    if (EXPECT_SUCCESS())
+        ssl_c->error = MEMORY_E;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->error, 0);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* After the peer's close_notify, cover traffic still goes out, and the
+     * read side keeps reporting the clean close. */
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_ZERO_RETURN);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_SUCCESS);
+    ExpectIntGT(test_ctx.s_len, 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_ZERO_RETURN);
+    /* A later read is refused on the stored close, not sent to the
+     * transport. */
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_ZERO_RETURN);
+    /* Also when the record first hits WANT_WRITE: the retry that sends it
+     * reports the close again. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_ZERO_RETURN);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_ZERO_RETURN);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+#if defined(HAVE_WRITE_DUP) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER)
+    /* A write duplicate with an error left, as wolfSSL_write(), does not do
+     * the read side's delegated KeyUpdate ahead of its pending fatal alert:
+     * the alert goes out alone. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+    ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    test_memio_clear_buffer(&test_ctx, 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_w->dupWrite->keyUpdateRespond, 1);
+        keyUpdates = w64GetLow32(ssl_w->keys.keyUpdateCount);
+        /* As left by a wolfSSL_shutdown() that failed to build the alert. */
+        ssl_w->pendingAlert.code = internal_error;
+        ssl_w->pendingAlert.level = alert_fatal;
+        ssl_w->error = MEMORY_E;
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+                WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_ctx.s_len, RECORD_HEADER_SZ + ALERT_SIZE + 1 +
+                    ssl_w->specs.aead_mac_size);
+        ExpectIntEQ(w64GetLow32(ssl_w->keys.keyUpdateCount), keyUpdates);
+    }
+
+    wolfSSL_free(ssl_w);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test a negotiated maximum fragment length bounds the padding. */
+int test_tls13_send_cover_traffic_mfl(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(HAVE_MAX_FRAGMENT)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char buf[64];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, WOLFSSL_MFL_2_9),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+
+    /* The limit bounds the content type too. */
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 512),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 511),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test wolfSSL_set_max_send_fragment() bounds the padding. */
+int test_tls13_send_cover_traffic_send_cap(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(OPENSSL_EXTRA)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char buf[64];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_set_max_send_fragment(ssl_c, 1024), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 1025),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(test_ctx.s_len, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 1024),
+                WOLFSSL_SUCCESS);
+    /* Header, padding, content type and tag in one record. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_ctx.s_len,
+                    RECORD_HEADER_SZ + 1024 + 1 + ssl_c->specs.aead_mac_size);
+    }
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test a write duplicate sends a delegated KeyUpdate before the record. */
+int test_tls13_send_cover_traffic_write_dup(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(HAVE_WRITE_DUP) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *ssl_w = NULL;
+    char buf[64];
+    int required = 1;
+    int sLen = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    /* A queued cover record another call flushed is not credited to the
+     * duplicate's first call. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_update_keys(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    /* ssl_c becomes read-only; ssl_w is the write side. */
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+    sLen = test_ctx.s_len;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0), WOLFSSL_SUCCESS);
+    ExpectIntGT(test_ctx.s_len, sLen);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(WRITE_DUP_WRITE_E));
+
+    /* The server asks for a KeyUpdate in return. */
+    ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_key_update_response(ssl_s, &required), 0);
+    ExpectIntEQ(required, 1);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_key_update_response(ssl_s, &required), 0);
+    ExpectIntEQ(required, 0);
+
+    /* A close_notify seen by the read side is returned here, every time. */
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntLE(wolfSSL_read(ssl_c, buf, sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_ZERO_RETURN);
+    sLen = test_ctx.s_len;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+                WC_NO_ERR_TRACE(ZERO_RETURN));
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+                WC_NO_ERR_TRACE(ZERO_RETURN));
+    ExpectIntEQ(test_ctx.s_len, sLen);
+
+    wolfSSL_free(ssl_w);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test cover traffic on the integrity-only TLS 1.3 suites. */
+int test_tls13_send_cover_traffic_null_cipher(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(HAVE_NULL_CIPHER) && \
+    (defined(BUILD_TLS_SHA256_SHA256) || defined(BUILD_TLS_SHA384_SHA384))
+    static const char* suites[] = {
+    #ifdef BUILD_TLS_SHA256_SHA256
+        "TLS13-SHA256-SHA256",
+    #endif
+    #ifdef BUILD_TLS_SHA384_SHA384
+        "TLS13-SHA384-SHA384",
+    #endif
+    };
+    static const int padSzs[] = { 0, MAX_RECORD_SIZE };
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char buf[64];
+    size_t i;
+    size_t j;
+
+    for (i = 0; i < XELEM_CNT(suites) && EXPECT_SUCCESS(); i++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_ctx.c_ciphers = test_ctx.s_ciphers = suites[i];
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                        &ssl_s, wolfTLSv1_3_client_method,
+                        wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+        test_memio_clear_buffer(&test_ctx, 0);
+
+        for (j = 0; j < XELEM_CNT(padSzs) && EXPECT_SUCCESS(); j++) {
+            ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, padSzs[j]),
+                        WOLFSSL_SUCCESS);
+            if (EXPECT_SUCCESS()) {
+                ExpectIntEQ(test_ctx.s_len, RECORD_HEADER_SZ + 1 +
+                            padSzs[j] + ssl_c->specs.aead_mac_size);
+            }
+            ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                        WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1), 1);
+            ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 1);
+        }
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test a wolfSSL peer fails after WOLFSSL_MAX_EMPTY_RECORDS cover records in
+ * a row. */
+int test_tls13_send_cover_traffic_empty_limit(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(WOLFSSL_THREADED_CRYPT)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char buf[64];
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+
+    /* One short of the limit. Read each record so memio never fills. */
+    for (i = 0; i < WOLFSSL_MAX_EMPTY_RECORDS - 1 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_s, 8),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    }
+    ExpectIntEQ(wolfSSL_write(ssl_s, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 1);
+
+    /* The count restarted at the data record; the limit now fails it. */
+    for (i = 0; i < WOLFSSL_MAX_EMPTY_RECORDS - 1 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_s, 8),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_s, 8),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+                WC_NO_ERR_TRACE(EMPTY_RECORD_LIMIT_E));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test write duplicate errors: a delegated KeyUpdate hitting WANT_WRITE,
+ * close_notify, and a read side decrypt error. */
+int test_tls13_send_cover_traffic_write_dup_errors(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(HAVE_WRITE_DUP) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *ssl_w = NULL;
+    char buf[64];
+    int required = 1;
+    int sLen = 0;
+    int mac = 0;
+    int ret = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+    if (EXPECT_SUCCESS())
+        mac = ssl_w->specs.aead_mac_size;
+    ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+
+    /* The KeyUpdate blocks before the record is built; the retry sends it,
+     * then builds the record. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+                WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(wolfSSL_want_write(ssl_w), 1);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0), WOLFSSL_SUCCESS);
+    /* The KeyUpdate, then the cover record. */
+    ExpectIntEQ(test_ctx.s_len,
+                (RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + OPAQUE8_LEN + 1 +
+                 mac) + (RECORD_HEADER_SZ + 1 + mac));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_key_update_response(ssl_s, &required), 0);
+    ExpectIntEQ(required, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_w, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 1);
+
+    /* After close_notify, a delegated KeyUpdate response is not sent. */
+    ExpectIntEQ(wolfSSL_shutdown(ssl_w), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    sLen = test_ctx.s_len;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+                WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E));
+    ExpectIntEQ(test_ctx.s_len, sLen);
+    wolfSSL_free(ssl_w);
+    ssl_w = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* An earlier failure on the write side does not hold back a delegated
+     * KeyUpdate response past the next record. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+    if (EXPECT_SUCCESS()) {
+        mac = ssl_w->specs.aead_mac_size;
+        /* As a cover-traffic call failing in CheckAvailableSize(). */
+        ssl_w->error = MEMORY_E;
+    }
+    ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    sLen = test_ctx.s_len;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_w->error, 0);
+    /* The KeyUpdate, then the cover record, on the first call. */
+    ExpectIntEQ(test_ctx.s_len, sLen +
+                (RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + OPAQUE8_LEN + 1 +
+                 mac) + (RECORD_HEADER_SZ + 1 + mac));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_key_update_response(ssl_s, &required), 0);
+    ExpectIntEQ(required, 0);
+    wolfSSL_free(ssl_w);
+    ssl_w = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* A read side error does not hide a queued close_notify: WANT_WRITE is
+     * kept, and wolfSSL_shutdown() still flushes it. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_w), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_want_write(ssl_w), 1);
+    if (EXPECT_SUCCESS())
+        ssl_w->dupWrite->dupErr = ZERO_RETURN;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+                WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E));
+    ExpectIntEQ(wolfSSL_want_write(ssl_w), 1);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(test_ctx.s_len, 0);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_w), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntGT(test_ctx.s_len, 0);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, 0), WOLFSSL_ERROR_ZERO_RETURN);
+    wolfSSL_free(ssl_w);
+    ssl_w = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* After a read side decrypt error, nothing more is sent. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+                WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_s, "x", 1), 1);
+    if (EXPECT_SUCCESS())
+        test_ctx.c_buff[test_ctx.c_len - 1] ^= 0x01;
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    test_memio_clear_buffer(&test_ctx, 0);
+    ret = wolfSSL_send_cover_traffic(ssl_w, 0);
+    ExpectIntLT(ret, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0), ret);
+    ExpectIntEQ(test_ctx.s_len, 0);
+
+    wolfSSL_free(ssl_w);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    !defined(WOLFSSL_TLS13_IGNORE_AEAD_LIMITS)
+struct test_tls13_cover_send_ctx {
+    struct test_memio_ctx* memio;
+    int allow;   /* sends to accept before WANT_WRITE, -1 for all */
+};
+
+/* Send callback that accepts a set number of sends, then blocks. */
+static int test_tls13_cover_send_cb(WOLFSSL* ssl, char* data, int sz,
+    void* ctx)
+{
+    struct test_tls13_cover_send_ctx* sctx =
+        (struct test_tls13_cover_send_ctx*)ctx;
+
+    if (sctx->allow == 0)
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    if (sctx->allow > 0)
+        sctx->allow--;
+    return test_memio_write_cb(ssl, data, sz, sctx->memio);
+}
+#endif
+
+/* Test cover traffic waits for a write stopped by an AEAD limit KeyUpdate.
+ *
+ * A wolfSSL_write() of two records that reaches the AEAD limit after the
+ * first queues a KeyUpdate. When that hits WANT_WRITE, only prevSent records
+ * where to resume. Cover traffic sent before the retry would flush the
+ * KeyUpdate and lose it, and the retry would send the first record again.
+ */
+int test_tls13_send_cover_traffic_write_resume(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    !defined(WOLFSSL_TLS13_IGNORE_AEAD_LIMITS)
+    struct test_memio_ctx test_ctx;
+    struct test_tls13_cover_send_ctx sctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    word32 limitLo = w64GetLow32(AEAD_AES_LIMIT);
+    int sz = MAX_RECORD_SIZE + 1;
+    byte* msg = NULL;
+    byte* buf = NULL;
+    char tmp[64];
+    int got = 0;
+    int ret = 0;
+    int sLen = 0;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "TLS13-AES128-GCM-SHA256";
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, tmp, sizeof(tmp)), -1);
+    ExpectNotNull(msg = (byte*)XMALLOC((size_t)sz, NULL,
+                                       DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(buf = (byte*)XMALLOC((size_t)sz, NULL,
+                                       DYNAMIC_TYPE_TMP_BUFFER));
+    for (i = 0; (msg != NULL) && (i < sz); i++)
+        msg[i] = (byte)i;
+
+    /* One record below the limit: the second record needs a KeyUpdate. */
+    if (EXPECT_SUCCESS()) {
+        ssl_c->keys.sequence_number_hi = 0;
+        ssl_c->keys.sequence_number_lo = limitLo - 1;
+        ssl_s->keys.peer_sequence_number_hi = 0;
+        ssl_s->keys.peer_sequence_number_lo = limitLo - 1;
+    }
+    sctx.memio = &test_ctx;
+    sctx.allow = 1;
+    wolfSSL_SSLSetIOSend(ssl_c, test_tls13_cover_send_cb);
+    wolfSSL_SetIOWriteCtx(ssl_c, &sctx);
+
+    /* The first record goes out, the KeyUpdate is queued. */
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, sz),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_WRITE);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_c->buffers.plainSz, 0);
+        ExpectIntGT(ssl_c->buffers.prevSent, 0);
+    }
+
+    /* Refused until the write is retried, and nothing is sent. */
+    sctx.allow = -1;
+    sLen = test_ctx.s_len;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(test_ctx.s_len, sLen);
+
+    /* The retry finishes the write, and the peer gets each byte once. */
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, sz), sz);
+    while (EXPECT_SUCCESS() && (got < sz)) {
+        ret = wolfSSL_read(ssl_s, buf + got, sz - got);
+        if (ret <= 0)
+            break;
+        got += ret;
+    }
+    ExpectIntEQ(got, sz);
+    if ((msg != NULL) && (buf != NULL))
+        ExpectBufEQ(buf, msg, sz);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sz), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* Now cover traffic goes ahead. */
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_SUCCESS);
+
+    XFREE(msg, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test a shutdown after an unretried WANT_WRITE write is final for cover
+ * traffic: the close_notify flush also sends the queued record. */
+int test_tls13_send_cover_traffic_write_shutdown(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+
+    /* Sends the queued record and the close_notify; the write is never
+     * retried, so plainSz stays set. */
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+    if (EXPECT_SUCCESS())
+        ExpectIntGT(ssl_c->buffers.plainSz, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test an owed KeyUpdate goes out first and the record uses the new keys. */
+int test_tls13_send_cover_traffic_rekey(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    !defined(WOLFSSL_TLS13_IGNORE_AEAD_LIMITS)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    word32 limitLo = w64GetLow32(AEAD_AES_LIMIT);
+    word32 seqLo = 0;
+    char buf[64];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "TLS13-AES128-GCM-SHA256";
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+
+    /* At the AEAD limit, with the KeyUpdate hitting WANT_WRITE. */
+    if (EXPECT_SUCCESS()) {
+        ssl_c->keys.sequence_number_hi = 0;
+        ssl_c->keys.sequence_number_lo = limitLo;
+        ssl_s->keys.peer_sequence_number_hi = 0;
+        ssl_s->keys.peer_sequence_number_lo = limitLo;
+    }
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_ERROR_WANT_WRITE);
+    /* Rekeyed, and the record is not built yet. */
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->keys.sequence_number_lo, 0);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0), WOLFSSL_SUCCESS);
+    /* The retry took the first number under the new keys. */
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->keys.sequence_number_lo, 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+
+    /* At the AEAD limit with no key updates left: refused, nothing sent. */
+    if (EXPECT_SUCCESS()) {
+        seqLo = ssl_c->keys.sequence_number_lo;
+        ssl_c->keys.sequence_number_hi = 0;
+        ssl_c->keys.sequence_number_lo = limitLo;
+        ssl_c->keys.keyUpdateCount = w64From32(TLS13_KEY_UPDATE_MAX_HI32,
+                                               TLS13_KEY_UPDATE_MAX_LO32);
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(test_ctx.s_len, 0);
+    if (EXPECT_SUCCESS()) {
+        ssl_c->keys.keyUpdateCount = w64From32(0, 0);
+        ssl_c->keys.sequence_number_lo = seqLo;
+        ssl_c->error = 0;
+    }
+
+#ifdef WOLFSSL_RW_THREADED
+    /* A KeyUpdate response left for the next write. */
+    if (EXPECT_SUCCESS()) {
+        ssl_c->keys.sequence_number_lo = 5;
+        ssl_c->options.sendKeyUpdate = 1;
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->keys.sequence_number_lo, 1);
+
+    /* Likewise when the KeyUpdate hits WANT_WRITE: the record is queued
+     * behind it, under the new keys. */
+    if (EXPECT_SUCCESS())
+        ssl_c->options.sendKeyUpdate = 1;
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_ERROR_WANT_WRITE);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->keys.sequence_number_lo, 1);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, buf, 0), 0);
+    ExpectIntGT(test_ctx.s_len, 0);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_c->buffers.outputBuffer.length, 0);
+#endif
+
+#ifdef WOLFSSL_ASYNC_CRYPT
+    /* A suspended record build refuses without writing. */
+    test_memio_clear_buffer(&test_ctx, 0);
+    if (EXPECT_SUCCESS())
+        ssl_c->options.buildArgs13Set = 1;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(test_ctx.s_len, 0);
+    if (EXPECT_SUCCESS())
+        ssl_c->options.buildArgs13Set = 0;
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test a KeyUpdate response DoTls13KeyUpdate() left for the next write, while
+ * output was blocked, goes out ahead of the cover record. At the key update
+ * limit it is dropped instead, as SendData() does. */
+int test_tls13_send_cover_traffic_deferred_key_update(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    !defined(WOLFSSL_RW_THREADED) && !defined(HAVE_IO_POOL)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char buf[64];
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* One response is queued and one left for the next write. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    for (i = 0; i < 2; i++) {
+        if (EXPECT_SUCCESS())
+            ssl_s->keys.updateResponseReq = 0;
+        ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    }
+    if (EXPECT_SUCCESS()) {
+        ExpectTrue(w64Equal(ssl_c->keys.keyUpdateCount, w64From32(0, 1)));
+        ExpectIntEQ(ssl_c->options.sendKeyUpdate, 1);
+    }
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+
+    /* Flushes the queued response, then sends the deferred one, then the
+     * record under the keys it installs. */
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectTrue(w64Equal(ssl_c->keys.keyUpdateCount, w64From32(0, 2)));
+        ExpectIntEQ(ssl_c->options.sendKeyUpdate, 0);
+        ExpectIntEQ(ssl_c->keys.sequence_number_lo, 1);
+        ExpectIntEQ(ssl_c->buffers.outputBuffer.length, 0);
+    }
+    /* The server takes both KeyUpdates and the cover record. */
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_s->keys.updateResponseReq, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 1);
+
+    /* At the key update limit the deferred response is dropped and the
+     * record goes out under the current keys. */
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    for (i = 0; i < 2; i++) {
+        if (EXPECT_SUCCESS())
+            ssl_s->keys.updateResponseReq = 0;
+        ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    }
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_c->options.sendKeyUpdate, 1);
+        ssl_c->keys.keyUpdateCount = w64From32(TLS13_KEY_UPDATE_MAX_HI32,
+                                               TLS13_KEY_UPDATE_MAX_LO32);
+    }
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_c, 0),
+                WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_c->options.sendKeyUpdate, 0);
+        ExpectIntEQ(ssl_c->keys.keyUpdateRespond, 0);
+        ExpectIntEQ(ssl_c->keys.sequence_number_lo, 1);
+    }
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    defined(HAVE_WRITE_DUP) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_RSA) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM)
+/* Set up a connected client that can answer a CertificateRequest. */
+static int test_tls13_cover_traffic_pha_setup(struct test_memio_ctx* test_ctx,
+    WOLFSSL_CTX** ctx_c, WOLFSSL_CTX** ctx_s, WOLFSSL** ssl_c, WOLFSSL** ssl_s)
+{
+    EXPECT_DECLS;
+    char buf[64];
+
+    XMEMSET(test_ctx, 0, sizeof(*test_ctx));
+    ExpectIntEQ(test_memio_setup(test_ctx, ctx_c, ctx_s, ssl_c, ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    /* The write duplicate takes its certificate from the context. */
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(*ctx_c, cliCertFile,
+                    WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(*ctx_c, cliKeyFile,
+                    WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_certificate_file(*ssl_c, cliCertFile,
+                    WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(*ssl_c, cliKeyFile,
+                    WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_allow_post_handshake_auth(*ssl_c), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(*ctx_s, cliCertFile, NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(*ssl_c, *ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(*ssl_c, buf, sizeof(buf)), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Test a write duplicate refuses while a post-handshake auth flight is
+ * queued, and wolfSSL_write() completes it once. */
+int test_tls13_send_cover_traffic_pha(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    defined(HAVE_WRITE_DUP) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_RSA) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *ssl_w = NULL;
+    char buf[64];
+
+    /* This call starts the delegated flight; its Finished blocks. */
+    ExpectIntEQ(test_tls13_cover_traffic_pha_setup(&test_ctx, &ctx_c, &ctx_s,
+                    &ssl_c, &ssl_s), TEST_SUCCESS);
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntGT(test_ctx.c_len, 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_set_group_messages(ssl_w), WOLFSSL_SUCCESS);
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_w->options.handShakeState, HANDSHAKE_DONE);
+    ExpectIntEQ(wolfSSL_want_write(ssl_w), 1);
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+    ExpectIntEQ(test_ctx.s_len, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_w, buf, 0), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+                WOLFSSL_ERROR_WANT_READ);
+    /* A second Finished would go out here and fail the server's read. */
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write(ssl_w, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 1);
+    wolfSSL_free(ssl_w);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test that a TLS 1.3 NewSessionTicket with a ticket shorter than ID_LEN
  * (32 bytes) does not cause an unsigned integer underflow / OOB read in
  * SetTicket. Uses a full memio handshake, then injects a crafted
@@ -11838,8 +13546,8 @@ int test_tls13_new_session_ticket_max_lifetime(void)
 
     /* Reading the post-handshake NewSessionTicket should surface the
      * over-limit lifetime as SERVER_HINT_ERROR. */
-    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), WOLFSSL_FATAL_ERROR);
-    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
                 WC_NO_ERR_TRACE(SERVER_HINT_ERROR));
 
     wolfSSL_free(ssl_c);
@@ -15016,6 +16724,66 @@ int test_tls13_no_write_after_close_notify(void)
     return EXPECT_RESULT();
 }
 
+/* A transport EOF without a fatal alert does not block cover traffic, as for
+ * wolfSSL_write() in test_tls13_write_after_transport_close(). */
+int test_tls13_send_cover_traffic_after_transport_close(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_THREADED_CRYPT)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char readBuf[32];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    if (ssl_s != NULL)
+        wolfSSL_SSLSetIORecv(ssl_s, ConnCloseRecv);
+    ExpectIntLE(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)), 0);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->options.isClosed, 1);
+        ExpectIntEQ(ssl_s->options.fatalAlert, 0);
+    }
+
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_s, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntGT(test_ctx.c_len, 0);
+    /* The peer discards it. */
+    ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, (int)sizeof(readBuf)),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_ctx.c_len, 0);
+
+    /* A failed send of the record after the EOF is a peer close. An owed
+     * KeyUpdate that fails is BUILD_MSG_ERROR, as for wolfSSL_write(). */
+    if (ssl_s != NULL)
+        wolfSSL_SSLSetIOSend(ssl_s, test_tls13_cover_traffic_send_fail_cb);
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_s, 0),
+        WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E));
+    if (EXPECT_SUCCESS()) {
+        ssl_s->buffers.outputBuffer.length = 0;
+        ssl_s->error = 0;
+        ssl_s->options.sendKeyUpdate = 1;
+    }
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_s, 0),
+        WC_NO_ERR_TRACE(BUILD_MSG_ERROR));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A write refused after our close_notify must not fail the shutdown. */
 int test_tls13_shutdown_after_refused_write(void)
 {
@@ -17189,6 +18957,106 @@ int test_tls13_cryptocb_async(void)
     return EXPECT_RESULT();
 }
 
+/* Test a write duplicate refuses while a post-handshake auth signature is
+ * pending, keeping WC_PENDING_E. */
+int test_tls13_send_cover_traffic_pha_async(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLF_CRYPTO_CB) && \
+    defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_REINVOKE) && \
+    defined(HAVE_ECC) && defined(HAVE_SUPPORTED_CURVES) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_THREADED_CRYPT) && defined(HAVE_WRITE_DUP) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL*     ssl_c = NULL;
+    WOLFSSL*     ssl_s = NULL;
+    WOLFSSL*     ssl_w = NULL;
+    TestTls13PendCtx cliCtx;
+    struct test_memio_ctx memio;
+    char buf[64];
+    int sLen = 0;
+
+    XMEMSET(&cliCtx, 0, sizeof(cliCtx));
+    XMEMSET(&memio, 0, sizeof(memio));
+    cliCtx.target = TEST_TLS13_PEND_ECDSA_SIGN;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_CB_PEND_DEVID_C,
+        TestTls13PendCb, &cliCtx), 0);
+
+    /* Client signs via the device; write dup takes its identity from ctx. */
+    ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_SetDevId(ctx_c, TEST_TLS13_CB_PEND_DEVID_C),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+        "./certs/ca-ecc-cert.pem", 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_file(ctx_c,
+        "./certs/client-ecc-cert.pem"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c,
+        "./certs/ecc-client-key.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_file(ctx_s,
+        "./certs/server-ecc.pem"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, "./certs/ecc-key.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s,
+        "./certs/client-ecc-cert.pem", 0), WOLFSSL_SUCCESS);
+
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+    if (EXPECT_SUCCESS()) {
+        int groups[1];
+        groups[0] = WOLFSSL_ECC_SECP256R1;
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_s, groups, 1), WOLFSSL_SUCCESS);
+        wolfSSL_SSLSetIORecv(ssl_c, test_memio_read_cb);
+        wolfSSL_SSLSetIOSend(ssl_c, test_memio_write_cb);
+        wolfSSL_SSLSetIORecv(ssl_s, test_memio_read_cb);
+        wolfSSL_SSLSetIOSend(ssl_s, test_memio_write_cb);
+        wolfSSL_SetIOReadCtx(ssl_c, &memio);
+        wolfSSL_SetIOWriteCtx(ssl_c, &memio);
+        wolfSSL_SetIOReadCtx(ssl_s, &memio);
+        wolfSSL_SetIOWriteCtx(ssl_s, &memio);
+    }
+    ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+    wolfSSL_set_verify(ssl_s,
+        WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_POST_HANDSHAKE, NULL);
+
+    /* No client certificate is asked for, so nothing is signed yet. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(cliCtx.pended, 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+
+    /* The read side hands the CertificateRequest to the write side. */
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* The flight's CertificateVerify pends: refused, the cause kept. The
+     * Certificate before it has gone out. */
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntGT(cliCtx.pended, 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_w, -1), WC_NO_ERR_TRACE(WC_PENDING_E));
+    /* Calling again is refused the same way, and adds nothing. */
+    sLen = memio.s_len;
+    ExpectIntEQ(wolfSSL_send_cover_traffic(ssl_w, 0),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(memio.s_len, sLen);
+
+    wolfSSL_free(ssl_w);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS13_CB_PEND_DEVID_C);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
@@ -17202,11 +19070,11 @@ static int test_tls13_handshake_to_ticket(WOLFSSL* ssl_c, WOLFSSL* ssl_s)
 
     /* ClientHello. */
     ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
-    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WOLFSSL_ERROR_WANT_READ);
     /* Server flight. */
     ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WOLFSSL_ERROR_WANT_READ);
     /* Client Finished. */
     ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);

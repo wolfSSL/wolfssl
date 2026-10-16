@@ -32062,11 +32062,38 @@ static int ssl_in_handshake(WOLFSSL *ssl, int sending_data)
     return 0;
 }
 
-int SendData(WOLFSSL* ssl, const void* data, size_t sz)
+/* Whether application data must wait for the handshake to finish.
+ *
+ * ssl  The SSL/TLS object.
+ * returns 1 when the handshake is in progress, otherwise 0.
+ */
+int wolfssl_local_InHandshakeForSend(WOLFSSL* ssl)
+{
+    return ssl_in_handshake(ssl, 1);
+}
+
+/* Send application data.
+ *
+ * ssl    The SSL/TLS object.
+ * data   The data to send.
+ * sz     The number of bytes of data.
+ * padSz  -1 for a normal write. Otherwise TLS v1.3 cover traffic: one record
+ *        with no content and padSz bytes of padding (RFC 8446 Section 5.4).
+ *        sz must be 0. On success, ssl->error is ZERO_RETURN after a
+ *        received close_notify.
+ * returns the number of bytes sent, or a negative value on failure.
+ */
+int wolfssl_local_SendData_ex(WOLFSSL* ssl, const void* data, size_t sz,
+                              int padSz)
 {
     word32 sent = 0; /* plainText size */
     int sendSz,
         ret;
+#ifdef WOLFSSL_TLS13
+    int cover = (padSz >= 0);
+#else
+    const int cover = 0;   /* cover traffic is TLS 1.3 only */
+#endif
 #if defined(WOLFSSL_EARLY_DATA) && defined(WOLFSSL_EARLY_DATA_GROUP)
     int groupMsgs = 0;
 #endif
@@ -32188,7 +32215,9 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
                 error = SOCKET_PEER_CLOSED_E;
                 ssl->error = error;
                 WOLFSSL_ERROR(error);
-                return 0;  /* peer reset or closed */
+                /* peer reset or closed; a cover record has no length to
+                 * report it with. */
+                return cover ? error : 0;
             }
             return (ssl->error = error);
         }
@@ -32250,6 +32279,20 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
         if (ret != 0) {
             ssl->error = BUILD_MSG_ERROR;
             return WOLFSSL_FATAL_ERROR;
+        }
+    }
+#endif
+
+#ifdef WOLFSSL_TLS13
+    /* The cover record the last call queued has been sent. As for plainSz
+     * below, the retry is reported as the send. */
+    if (ssl->buffers.outputBuffer.length == 0 && ssl->options.coverQueued) {
+        ssl->options.coverQueued = 0;
+        if (cover) {
+            WOLFSSL_MSG("sent queued cover traffic record");
+            /* The WANT_WRITE this retry cleared replaced a ZERO_RETURN. */
+            ssl->error = ssl->options.closeNotify ? ZERO_RETURN : 0;
+            return 0;
         }
     }
 #endif
@@ -32338,7 +32381,7 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
         #endif
             if (ret == WC_NO_ERR_TRACE(WANT_WRITE)) {
                 /* KeyUpdate queued: done, or resume here after the retry */
-                if (sent == (word32)sz) {
+                if (sent == (word32)sz && !cover) {
                     break;
                 }
                 ssl->buffers.prevSent = sent;
@@ -32389,10 +32432,11 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
         }
 #endif /* WOLFSSL_DTLS13 */
 
-        if (sent == (word32)sz) break;
+        /* A cover record has no content, so is built once with sz 0. */
+        if (sent == (word32)sz && !cover) break;
 
         buffSz = (int)((word32)sz - sent);
-        if (buffSz <= 0) {
+        if (buffSz <= 0 && !cover) {
             WOLFSSL_MSG("error: sent size exceeds input size");
             ssl->error = BAD_FUNC_ARG;
             return WOLFSSL_FATAL_ERROR;
@@ -32439,7 +32483,8 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
              * incompressible full size fragment fails BuildMessage()'s outSz
              * bound.  DTLS above cannot do this: there the size is charged
              * against the MTU. */
-            outputSz = wolfssl_local_GetRecordSize(ssl, buffSz + compExtra, 1);
+            outputSz = wolfssl_local_GetRecordSize(ssl,
+                           buffSz + compExtra + (cover ? padSz : 0), 1);
         }
 
         /* check for available size, it does also DTLS MTU checks */
@@ -32508,8 +32553,11 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
         }
         else {
 #ifdef WOLFSSL_TLS13
-            sendSz = BuildTls13Message(ssl, out, outputSz, sendBuffer, buffSz,
-                                       application_data, 0, 0, 1);
+            /* A cover record is built without async, so no suspended build
+             * is left for a retry with different padding to resume. */
+            sendSz = wolfssl_local_BuildTls13Message_ex(ssl, out, outputSz,
+                         sendBuffer, buffSz, application_data, 0, 0, !cover,
+                         cover ? (word16)padSz : 0);
 #else
             sendSz = BUFFER_ERROR;
 #endif
@@ -32579,20 +32627,36 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
                doesn't present like WANT_WRITE */
             ssl->buffers.plainSz  = (word32)plainSz;
             ssl->buffers.prevSent = sent;
+        #ifdef WOLFSSL_TLS13
+            if (cover)
+                ssl->options.coverQueued = 1;
+        #endif
             if (error == WC_NO_ERR_TRACE(SOCKET_ERROR_E) &&
                     (ssl->options.connReset || ssl->options.isClosed)) {
                 error = SOCKET_PEER_CLOSED_E;
                 ssl->error = SOCKET_PEER_CLOSED_E;
                 WOLFSSL_ERROR(error);
-                return 0;  /* peer reset or closed */
+                /* peer reset or closed; a cover record has no length to
+                 * report it with. */
+                return cover ? error : 0;
             }
             return error;
         }
+        /* Clear any previous errors. A cover record, sent while the
+         * connection is idle, keeps reporting a received close_notify to
+         * wolfSSL_read(), also after a WANT_WRITE replaced it. */
+        else if (cover && ssl->options.closeNotify) {
+            ssl->error = ZERO_RETURN;
+        }
         else {
-            ssl->error = 0; /* Clear any previous errors */
+            ssl->error = 0;
         }
 
         sent += (word32)plainSz;
+
+        /* The one cover record is sent. */
+        if (cover)
+            break;
 
         /* only one message per attempt */
         if (ssl->options.partialWrite == 1) {
@@ -32603,6 +32667,12 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
     }
 
     return sent;
+}
+
+/* Send application data. See wolfssl_local_SendData_ex(). */
+int SendData(WOLFSSL* ssl, const void* data, size_t sz)
+{
+    return wolfssl_local_SendData_ex(ssl, data, sz, -1);
 }
 
 /* process input data */
