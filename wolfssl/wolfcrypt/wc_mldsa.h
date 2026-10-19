@@ -692,6 +692,11 @@ struct wc_MlDsaKey {
     byte pubKeySet;
     byte prvKeySet;
     byte level; /* 2,3 or 5 */
+#ifdef WOLF_PRIVATE_KEY_ID
+    /* Set by InitId/InitLabel: the level is a placeholder until the device
+     * says which key it holds. Cleared by wc_MlDsaKey_SetParams(). */
+    byte devLevelOpen;
+#endif
 #if defined(WOLFSSL_MLDSA_DYNAMIC_KEYS)
     word32 kSz; /* allocated size of secret key buffer */
 #endif

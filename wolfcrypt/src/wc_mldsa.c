@@ -16672,18 +16672,161 @@ static int mldsa_make_pub_key(wc_MlDsaKey* key)
 }
 #endif /* !WOLF_CRYPTO_CB_ONLY_MLDSA */
 
+#ifdef WOLF_CRYPTO_CB
+/* Get the public key from the device for a key with no key held here.
+ *
+ * The device writes the public key into a temporary buffer, which is then
+ * imported with wc_MlDsaKey_ImportPubRaw(). On failure the key keeps its
+ * level and has no public key set.
+ *
+ * @param [in, out] key  ML-DSA key with the parameters set and no public or
+ *                       private key set.
+ * @return  0 on success.
+ * @return  CRYPTOCB_UNAVAILABLE when no device does the operation.
+ * @return  BUFFER_E when the device's public key is the wrong size, or a
+ *          smaller level's key written without its size.
+ * @return  PUBLIC_KEY_E when the device's public key is all zeros.
+ * @return  BAD_STATE_E when the device changed the key's parameters.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Other negative when an error occurs.
+ */
+static int mldsa_make_pub_key_dev(wc_MlDsaKey* key)
+{
+    int ret;
+    /* Kept here: a device that frees the key clears key->heap. */
+    void* heap = key->heap;
+    const wc_MlDsaParams* params = key->params;
+    /* Parameters of the device's key. */
+    const wc_MlDsaParams* pubParams = params;
+    /* With the level open this is the largest level: any key fits. */
+    word32 pubSz = params->pkSz;
+    int levelTaken = 0;
+    word32 i;
+    WC_DECLARE_VAR(pub, byte, MLDSA_MAX_PUB_KEY_SIZE, heap);
+
+    WC_ALLOC_VAR_EX(pub, byte, MLDSA_MAX_PUB_KEY_SIZE, heap,
+        DYNAMIC_TYPE_MLDSA, return MEMORY_E);
+    /* Zeros show a device that reports success without writing. */
+    XMEMSET(pub, 0, MLDSA_MAX_PUB_KEY_SIZE);
+
+    ret = wc_CryptoCb_PqcSignatureMakePub(key, WC_PQC_SIG_TYPE_MLDSA, pub,
+        &pubSz);
+    /* Whatever the device returned, it must not have reset the key. */
+    if (key->params != params) {
+        ret = BAD_STATE_E;
+    }
+#ifdef WOLF_PRIVATE_KEY_ID
+    if ((ret == 0) && key->devLevelOpen) {
+        /* Level not chosen by the caller: the device key's, when this build
+         * has it. */
+        static const byte levels[] = {
+            WC_ML_DSA_44, WC_ML_DSA_65, WC_ML_DSA_87
+        };
+        const wc_MlDsaParams* lvlParams = NULL;
+
+        pubParams = NULL;
+        for (i = 0; i < (word32)XELEM_CNT(levels); i++) {
+            if ((mldsa_get_params(levels[i], &lvlParams) == 0) &&
+                    (lvlParams->pkSz == pubSz)) {
+                pubParams = lvlParams;
+            }
+        }
+        levelTaken = 1;
+    }
+#endif
+    if ((ret == 0) && ((pubParams == NULL) || (pubSz != pubParams->pkSz))) {
+        ret = BUFFER_E;
+    }
+    /* A public key is never all zeros: nothing was written. */
+    if (ret == 0) {
+        byte acc = 0;
+
+        for (i = 0; i < pubSz; i++) {
+            acc |= pub[i];
+        }
+        if (acc == 0) {
+            ret = PUBLIC_KEY_E;
+        }
+    }
+    /* A device that left *pubOutSz as given and wrote a smaller level's key
+     * leaves the end of the buffer zero. Every standard size counts, compiled
+     * in or not: the device may hold a level this build lacks. */
+    if (ret == 0) {
+        static const word32 stdPkSz[] = {
+            WC_MLDSA_44_PUB_KEY_SIZE, WC_MLDSA_65_PUB_KEY_SIZE,
+            WC_MLDSA_87_PUB_KEY_SIZE
+        };
+        word32 tailStart = 0;
+        byte acc = 0;
+
+        for (i = 0; i < (word32)XELEM_CNT(stdPkSz); i++) {
+            if (stdPkSz[i] < pubSz) {
+                tailStart = stdPkSz[i];
+            }
+        }
+        if (tailStart > 0) {
+            for (i = tailStart; i < pubSz; i++) {
+                acc |= pub[i];
+            }
+            if (acc == 0) {
+                ret = BUFFER_E;
+            }
+        }
+    }
+    if ((ret == 0) && levelTaken) {
+        ret = wc_MlDsaKey_SetParams(key, pubParams->level);
+    }
+    if (ret == 0) {
+        ret = wc_MlDsaKey_ImportPubRaw(key, pub, pubSz);
+        if (ret != 0) {
+            /* Import failed: put the key back as it was given. */
+        #ifdef WOLFSSL_MLDSA_DYNAMIC_KEYS
+            if (key->p != NULL)
+        #endif
+            {
+                XMEMSET(key->p, 0, key->params->pkSz);
+            }
+        #ifdef WOLF_PRIVATE_KEY_ID
+            if (levelTaken) {
+                (void)wc_MlDsaKey_SetParams(key, params->level);
+                key->devLevelOpen = 1;
+            }
+        #endif
+        }
+    }
+    if (ret != 0) {
+        /* A public key the device set through the API isn't left set. */
+        key->pubKeySet = 0;
+    }
+
+    WC_FREE_VAR_EX(pub, heap, DYNAMIC_TYPE_MLDSA);
+    (void)heap;
+    return ret;
+}
+#endif /* WOLF_CRYPTO_CB */
+
 /* Derive the public key (rho || t1) from the private key.
  *
  * When the public key is already set it is only checked against the private
  * key's tr.
  *
- * @param [in, out] key  ML-DSA key with the private key set.
+ * A device-bound key with no private or public key held here gets the
+ * public key from the device. A key from wc_MlDsaKey_InitId() or
+ * wc_MlDsaKey_InitLabel() with no wc_MlDsaKey_SetParams() call takes the
+ * level of the device's key. A key whose public key came from a device has
+ * no private key here, so a repeat call returns BAD_FUNC_ARG.
+ *
+ * @param [in, out] key  ML-DSA key with the private key set, or bound to a
+ *                       device that holds it.
  * @return  0 on success, or when the set public key matches tr.
  * @return  BAD_FUNC_ARG when key is NULL, or the private key or parameters
  *          are not set.
- * @return  PUBLIC_KEY_E when the public key does not match the private key.
- * @return  NO_VALID_DEVID when the software implementation is not compiled
- *          in.
+ * @return  BUFFER_E when the device's public key is the wrong size.
+ * @return  PUBLIC_KEY_E when the public key does not match the private key
+ *          or the device's public key is all zeros.
+ * @return  BAD_STATE_E when the device changed the key's parameters.
+ * @return  NO_VALID_DEVID when the private key is set and the software
+ *          implementation is not compiled in.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  Other negative when an error occurs.
  */
@@ -16691,13 +16834,33 @@ int wc_MlDsaKey_MakePublicKey(wc_MlDsaKey* key)
 {
     int ret = 0;
 
-    /* Derivation needs the local private key bytes: a devId-bound key with
-     * imported private material derives in software, while a key that only
-     * references a device-held private key (id/label) has prvKeySet == 0. */
-    if ((key == NULL) || (!key->prvKeySet) || (key->params == NULL)) {
+    if ((key == NULL) || (key->params == NULL)) {
         ret = BAD_FUNC_ARG;
     }
 
+#ifdef WOLF_CRYPTO_CB
+    /* A device/id-backed key has no local private material (prvKeySet == 0),
+     * so ask the device before the prvKeySet check. A private key held here
+     * is not sent: the device's public key could not be checked against it.
+     * A public key set here is not sent either: the device's key would
+     * replace it. */
+    if ((ret == 0) && (!key->prvKeySet) && (!key->pubKeySet)) {
+    #ifndef WOLF_CRYPTO_CB_FIND
+        if (key->devId != INVALID_DEVID)
+    #endif
+        {
+            ret = mldsa_make_pub_key_dev(key);
+            if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+                return ret;
+            /* No device answered: there is no private key to derive from. */
+            ret = 0;
+        }
+    }
+#endif
+
+    if ((ret == 0) && (!key->prvKeySet)) {
+        ret = BAD_FUNC_ARG;
+    }
 #ifdef WOLF_CRYPTO_CB_ONLY_MLDSA
     /* No software check or derivation, and no device operation for it. */
     if (ret == 0) {
@@ -17750,6 +17913,10 @@ int wc_MlDsaKey_InitId(wc_MlDsaKey* key, const unsigned char* id, int len,
     if (ret == 0) {
         ret = wc_MlDsaKey_SetParams(key, MLDSA_DEV_KEY_LEVEL);
     }
+    /* Not chosen by the caller: the device's key may be of another level. */
+    if (ret == 0) {
+        key->devLevelOpen = 1;
+    }
 
     return ret;
 }
@@ -17794,6 +17961,9 @@ int wc_MlDsaKey_InitLabel(wc_MlDsaKey* key, const char* label, void* heap,
     /* Set the highest level this build has; see wc_MlDsaKey_InitId. */
     if (ret == 0) {
         ret = wc_MlDsaKey_SetParams(key, MLDSA_DEV_KEY_LEVEL);
+    }
+    if (ret == 0) {
+        key->devLevelOpen = 1;
     }
 
     return ret;
@@ -17901,6 +18071,10 @@ int wc_MlDsaKey_SetParams(wc_MlDsaKey* key, byte level)
         key->level = level % WC_ML_DSA_DRAFT;
         key->pubKeySet = 0;
         key->prvKeySet = 0;
+    #ifdef WOLF_PRIVATE_KEY_ID
+        /* The level is now the caller's choice. */
+        key->devLevelOpen = 0;
+    #endif
     }
 
     return ret;
