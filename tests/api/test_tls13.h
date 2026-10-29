@@ -47,6 +47,7 @@ int test_tls13_rpk_unoffered_cert_type(void);
 int test_tls13_rpk_multiple_certs(void);
 int test_tls13_pq_groups(void);
 int test_tls13_multi_pqc_key_share(void);
+int test_tls13_mlkem1024x448_group(void);
 int test_tls13_mlkem_bad_key_share(void);
 int test_tls13_early_data(void);
 int test_tls13_early_data_group_write_retry(void);
@@ -252,6 +253,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_rpk_multiple_certs), \
     TEST_DECL_GROUP("tls13", test_tls13_pq_groups),             \
     TEST_DECL_GROUP("tls13", test_tls13_multi_pqc_key_share),   \
+    TEST_DECL_GROUP("tls13", test_tls13_mlkem1024x448_group),   \
     TEST_DECL_GROUP("tls13", test_tls13_mlkem_bad_key_share),   \
     TEST_DECL_GROUP("tls13", test_tls13_early_data),            \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_group_write_retry), \

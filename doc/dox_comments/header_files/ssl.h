@@ -16960,13 +16960,15 @@ int  wolfSSL_set1_sigalgs_list(WOLFSSL* ssl, const char* list);
 
     ML-KEM hybrid groups additionally require the build option of their curve
     (HAVE_ECC, HAVE_CURVE25519 or HAVE_CURVE448) and WOLFSSL_PQC_HYBRIDS
-    (or WOLFSSL_EXTRA_PQC_HYBRIDS for the "extra" set):
+    (or WOLFSSL_EXTRA_PQC_HYBRIDS for the "extra" set).
+    MLKEM1024X448 is not available in FIPS builds:
 
     | Name                | Hybrid flag set            |
     | ------------------- | -------------------------- |
     | SecP256r1MLKEM768   | WOLFSSL_PQC_HYBRIDS        |
     | SecP384r1MLKEM1024  | WOLFSSL_PQC_HYBRIDS        |
     | X25519MLKEM768      | WOLFSSL_PQC_HYBRIDS        |
+    | MLKEM1024X448       | WOLFSSL_PQC_HYBRIDS        |
     | SecP256r1MLKEM512   | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | SecP384r1MLKEM768   | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | SecP521r1MLKEM1024  | WOLFSSL_EXTRA_PQC_HYBRIDS  |
@@ -17179,13 +17181,15 @@ int  wolfSSL_preferred_group(WOLFSSL* ssl);
 
     ML-KEM hybrid groups additionally require the build option of their curve
     (HAVE_ECC, HAVE_CURVE25519 or HAVE_CURVE448) and WOLFSSL_PQC_HYBRIDS
-    (or WOLFSSL_EXTRA_PQC_HYBRIDS for the "extra" set):
+    (or WOLFSSL_EXTRA_PQC_HYBRIDS for the "extra" set).
+    MLKEM1024X448 is not available in FIPS builds:
 
     | Identifier                       | Hybrid flag set            |
     | -------------------------------- | -------------------------- |
     | WOLFSSL_SECP256R1MLKEM768        | WOLFSSL_PQC_HYBRIDS        |
     | WOLFSSL_X25519MLKEM768           | WOLFSSL_PQC_HYBRIDS        |
     | WOLFSSL_SECP384R1MLKEM1024       | WOLFSSL_PQC_HYBRIDS        |
+    | WOLFSSL_MLKEM1024X448            | WOLFSSL_PQC_HYBRIDS        |
     | WOLFSSL_SECP256R1MLKEM512        | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | WOLFSSL_SECP384R1MLKEM768        | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | WOLFSSL_SECP521R1MLKEM1024       | WOLFSSL_EXTRA_PQC_HYBRIDS  |

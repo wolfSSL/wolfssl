@@ -766,6 +766,12 @@ static void SetKeyShare(WOLFSSL* ssl, int onlyKeyShare, int useX25519,
                 groups[count] = WOLFSSL_SECP384R1MLKEM1024;
             }
             else
+            #ifdef HAVE_CURVE448
+            if (XSTRCMP(pqcAlg, "MLKEM1024X448") == 0) {
+                groups[count] = WOLFSSL_MLKEM1024X448;
+            }
+            else
+            #endif /* HAVE_CURVE448 */
             #endif /* WOLFSSL_PQC_HYBRIDS */
         #endif
         #if !defined(WOLFSSL_NO_ML_KEM_512) && defined(HAVE_CURVE25519) && \
@@ -1111,7 +1117,8 @@ static const char* server_usage_msg[][75] = {
             "            SecP384r1MLKEM1024,\n"
             "            X25519MLKEM512,\n"
             "            X25519MLKEM768,\n"
-            "            X448MLKEM768\n"
+            "            X448MLKEM768,\n"
+            "            MLKEM1024X448\n"
 #endif
 #ifdef WOLFSSL_MLKEM_KYBER
             "            KYBER_LEVEL1, KYBER_LEVEL3, KYBER_LEVEL5, "
@@ -1348,7 +1355,8 @@ static const char* server_usage_msg[][75] = {
             "            SecP384r1MLKEM1024,\n"
             "            X25519MLKEM512,\n"
             "            X25519MLKEM768,\n"
-            "            X448MLKEM768\n"
+            "            X448MLKEM768,\n"
+            "            MLKEM1024X448\n"
 #endif
 #ifdef WOLFSSL_MLKEM_KYBER
             "            KYBER_LEVEL1, KYBER_LEVEL3, KYBER_LEVEL5, "

@@ -188,6 +188,11 @@ static int TLSX_PreTls13Reachable(const WOLFSSL* ssl);
         #define TLSX_HAVE_SECP521R1
     #endif
 #endif
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    defined(WOLFSSL_PQC_HYBRIDS) && !defined(WOLFSSL_NO_ML_KEM_1024) && \
+    !defined(HAVE_FIPS) && defined(HAVE_CURVE448) && ECC_MIN_KEY_SZ <= 448
+    #define TLSX_HAVE_MLKEM1024X448
+#endif
 
 /* Digest enable checks */
 #ifdef NO_OLD_TLS /* TLS 1.2 only */
@@ -4845,6 +4850,10 @@ static const PqcHybridGroup pqcHybridGroups[] = {
     { "SecP384r1MLKEM1024", WOLFSSL_SECP384R1MLKEM1024, WOLFSSL_ECC_SECP384R1,
       WOLFSSL_ML_KEM_1024, 0 },
     #endif
+    #ifdef TLSX_HAVE_MLKEM1024X448
+    { "MLKEM1024X448", WOLFSSL_MLKEM1024X448, WOLFSSL_ECC_X448,
+      WOLFSSL_ML_KEM_1024, 1 },
+    #endif
 #endif /* WOLFSSL_PQC_HYBRIDS */
 #ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
     #if !defined(WOLFSSL_NO_ML_KEM_512) && defined(TLSX_HAVE_SECP256R1)
@@ -5147,6 +5156,9 @@ static const word16 preferredGroup[] = {
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_1024) && defined(TLSX_HAVE_SECP384R1)
     WOLFSSL_SECP384R1MLKEM1024,
+    #endif
+    #ifdef TLSX_HAVE_MLKEM1024X448
+    WOLFSSL_MLKEM1024X448,
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_768) && defined(TLSX_HAVE_SECP256R1)
     WOLFSSL_SECP256R1MLKEM768,
@@ -12284,7 +12296,7 @@ int TLSX_KeyShare_Empty(WOLFSSL* ssl)
  * most widely deployed group at each tier rather than the strongest.
  *
  * Selection order when not user-defined:
- *   1. A standardized PQ/T hybrid using X25519 or SECP256R1, if available.
+ *   1. A WOLFSSL_PQC_HYBRIDS group, if available.
  *   2. SECP256R1, then X25519, then SECP384R1.
  *   3. FFDHE 2048 or 3072, for DH-only TLS 1.3 builds.
  *   4. preferredGroup[0] as a final fallback for any other configuration.
@@ -12308,6 +12320,9 @@ int TLSX_KeyShare_Empty(WOLFSSL* ssl)
       !defined(WOLFSSL_NO_ML_KEM) && defined(WOLFSSL_PQC_HYBRIDS) && \
       !defined(WOLFSSL_NO_ML_KEM_1024) && defined(TLSX_HAVE_SECP384R1)
     #define WOLFSSL_KEY_SHARE_DEFAULT_GROUP WOLFSSL_SECP384R1MLKEM1024
+#elif defined(WOLFSSL_TLS13) && defined(WOLFSSL_HAVE_MLKEM_CLIENT_SUPPORT) && \
+      defined(TLSX_HAVE_MLKEM1024X448)
+    #define WOLFSSL_KEY_SHARE_DEFAULT_GROUP WOLFSSL_MLKEM1024X448
 #elif defined(HAVE_ECC) && (!defined(NO_ECC256) || \
       defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256 && \
       !defined(NO_ECC_SECP)
