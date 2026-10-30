@@ -800,7 +800,6 @@ WOLFSSL_API   void wc_ForkLock_SetBroken(wc_ForkLock* lock, int broken)
 }
 #endif
 
-#ifdef WC_BARRIER_DATA_USES_SINK
 /* Callee of the portable WC_BARRIER_DATA() arm. It is reached through a
  * pointer read with a volatile load, so link time optimization cannot see
  * that the body is empty and drop the escape of the buffer address. */
@@ -816,7 +815,6 @@ WC_NO_INLINE void wc_BarrierDataSink(void* p)
         *(void (* const volatile *)(void*))&wc_BarrierDataSinkPtr;
     fn(p);
 }
-#endif /* WC_BARRIER_DATA_USES_SINK */
 
 #if defined(USE_INTEGER_HEAP_MATH) || defined(OPENSSL_EXTRA)
 /* Make sure we zero memory even when we do not have ForceZero. */
