@@ -111,10 +111,14 @@
 /* file-static injector state (one TU per white-box, so file scope is fine) */
 static long mcdc_fm_count   = 0;  /* mp_* calls seen since arm/disarm */
 static long mcdc_fm_fail_at = 0;  /* fail from this index on; 0 = off  */
+static int  mcdc_fm_only    = 0;  /* fail at that index alone          */
 
 MCDC_FM_MAYBE_UNUSED static int mcdc_fm_hit(void)
 {
     mcdc_fm_count++;
+    if (mcdc_fm_only) {
+        return mcdc_fm_count == mcdc_fm_fail_at;
+    }
     return (mcdc_fm_fail_at != 0) && (mcdc_fm_count >= mcdc_fm_fail_at);
 }
 
@@ -122,6 +126,16 @@ MCDC_FM_MAYBE_UNUSED static int mcdc_fm_hit(void)
 MCDC_FM_MAYBE_UNUSED static void mcdc_fm_arm(long n)
 {
     mcdc_fm_count   = 0;
+    mcdc_fm_only    = 0;
+    mcdc_fm_fail_at = (n > 0) ? n : 0;
+}
+
+/* Arm one-shot: ONLY the n-th mp_* call returns MP_VAL, so a caller that drops
+ * its return code goes on to succeed. */
+MCDC_FM_MAYBE_UNUSED static void mcdc_fm_arm_only(long n)
+{
+    mcdc_fm_count   = 0;
+    mcdc_fm_only    = 1;
     mcdc_fm_fail_at = (n > 0) ? n : 0;
 }
 

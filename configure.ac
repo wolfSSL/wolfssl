@@ -1998,13 +1998,16 @@ then
     # non-FIPS algorithm.
     test "$enable_eccsi" = "" && test "$enable_ecc" != "no" && enable_eccsi=yes
 
-    # sp-math is incompatible with ECC custom curves and SRP.
+    # sp-math is incompatible with ECC custom curves, SRP and EC-JPAKE.
     if test "$ENABLED_SP_MATH" != "yes"
     then
         test "$enable_ecccustcurves" = "" && enable_ecccustcurves=yes
         test "$enable_ecccustcurves" != "no" && test "$enable_brainpool" = "" && enable_brainpool=yes
         test "$enable_ecccustcurves" != "no" && AM_CFLAGS="$AM_CFLAGS -DHAVE_ECC_CDH -DHAVE_ECC_KOBLITZ -DHAVE_ECC_SECPR2 -DHAVE_ECC_SECPR3"
         test "$enable_srp" = "" && enable_srp=yes
+        test "$enable_ecjpake" = "" && test "$enable_ecc" != "no" && \
+            test "$enable_sha256" != "no" && test "$enable_rng" != "no" && \
+            test "${with_eccminsz:-0}" -le 256 && enable_ecjpake=yes
     fi
 
 fi
@@ -10658,6 +10661,32 @@ then
 fi
 
 
+# EC-JPAKE password authenticated key exchange
+AC_ARG_ENABLE([ecjpake],
+    [AS_HELP_STRING([--enable-ecjpake],[Enable EC-JPAKE (default: disabled)])],
+    [ ENABLED_ECJPAKE=$enableval ],
+    [ ENABLED_ECJPAKE=no ]
+    )
+
+if test "x$ENABLED_ECJPAKE" = "xyes"
+then
+    if test "$ENABLED_ECC" = "no" || test "$ENABLED_SHA256" = "no" || \
+       test "$ENABLED_RNG" = "no"
+    then
+        AC_MSG_ERROR([--enable-ecjpake requires ECC, SHA-256 and RNG.])
+    fi
+    if test "$ENABLED_ECCMINSZ" -gt 256
+    then
+        AC_MSG_ERROR([--enable-ecjpake requires --with-eccminsz=256 or less.])
+    fi
+    if test "$ENABLED_SP_MATH" = "yes"
+    then
+        AC_MSG_ERROR([--enable-ecjpake is not supported with --enable-sp-math.])
+    fi
+    AM_CFLAGS="$AM_CFLAGS -DWOLFCRYPT_HAVE_ECJPAKE"
+fi
+
+
 # Indefinite length encoded BER message support
 AC_ARG_ENABLE([indef],
     [AS_HELP_STRING([--enable-indef],[Enable parsing of indefinite length encoded msgs (default: disabled)])],
@@ -15227,6 +15256,7 @@ AM_CONDITIONAL([BUILD_OCSP_STAPLING_V2],[test "x$ENABLED_CERTIFICATE_STATUS_REQU
 AM_CONDITIONAL([BUILD_CRL],[test "x$ENABLED_CRL" != "xno" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_CRL_MONITOR],[test "x$ENABLED_CRL_MONITOR" = "xyes"])
 AM_CONDITIONAL([BUILD_SRP],[test "x$ENABLED_SRP" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
+AM_CONDITIONAL([BUILD_ECJPAKE],[test "x$ENABLED_ECJPAKE" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([USE_VALGRIND],[test "x$ENABLED_VALGRIND" = "xyes"])
 AM_CONDITIONAL([BUILD_MD4],[test "x$ENABLED_MD4" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_PWDBASED],[test "x$ENABLED_PWDBASED" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
@@ -15969,6 +15999,7 @@ echo "   * wolfTPM:                    $ENABLED_WOLFTPM"
 echo "   * wolfCLU:                    $ENABLED_WOLFCLU"
 echo "   * wolfSCEP:                   $ENABLED_WOLFSCEP"
 echo "   * Secure Remote Password:     $ENABLED_SRP"
+echo "   * EC-JPAKE:                   $ENABLED_ECJPAKE"
 echo "   * Small Stack:                $ENABLED_SMALL_STACK"
 echo "   * Linux Kernel Module:        $ENABLED_LINUXKM"
 
