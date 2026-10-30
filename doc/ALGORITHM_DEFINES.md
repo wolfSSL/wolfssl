@@ -607,6 +607,7 @@ treat it as a prompt to connect a real entropy source on your hardware.
 | --- | --- | --- |
 | `HAVE_HPKE` | Hybrid Public Key Encryption (RFC 9180). Pulls in HKDF, and needs a KEM — ECC or Curve25519 | `--enable-hpke` |
 | `WOLFCRYPT_HAVE_SRP` | SRP password-authenticated key exchange (RFC 5054) | `--enable-srp` |
+| `WOLFCRYPT_HAVE_ECJPAKE` | EC-JPAKE password-authenticated key exchange (RFC 8236) on P-256, with the TLS message encoding used by Thread commissioning. Needs ECC with P-256, SHA-256 and an RNG. Not supported with `WOLFSSL_SP_MATH`, with STM32 PKA or NXP LTC ECC, or in builds without the software point math (ATECC508A/608A, `WOLFSSL_NO_ECC_SW`, most `WOLF_CRYPTO_CB_ONLY_ECC`) | `--enable-ecjpake` |
 | `HAVE_PKCS7` | PKCS#7 / CMS signing and enveloping, used for firmware signing and S/MIME | `--enable-pkcs7` |
 
 HPKE is what wolfSSL's Encrypted Client Hello support is built on, so enable it

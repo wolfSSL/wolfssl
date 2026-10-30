@@ -21,6 +21,7 @@ test_ecc_fault_whitebox
 test_ecc_whitebox
 test_eccsi_fault_whitebox
 test_eccsi_whitebox
+test_ecjpake_fault_whitebox
 test_ed25519_hash_fault_whitebox
 test_ed25519_whitebox
 test_ed448_hash_fault_whitebox
