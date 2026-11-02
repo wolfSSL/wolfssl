@@ -12,6 +12,8 @@ EXTRA_DIST+= wolfssl/debug-trace-error-codes.h
 EXTRA_DIST+= wolfssl/debug-untrace-error-codes.h
 
 nobase_include_HEADERS+= \
+                         wolfssl/build_check.h \
+                         wolfssl/build_check_list.h \
                          wolfssl/error-ssl.h \
                          wolfssl/ssl.h \
                          wolfssl/sniffer_error.h \
