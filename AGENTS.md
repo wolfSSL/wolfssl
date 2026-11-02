@@ -90,6 +90,29 @@ and corrupts memory at runtime.
 - `user_settings.h` builds: define `WOLFSSL_USER_SETTINGS` for **both** the library
   and the application, and keep one shared `user_settings.h` on the include path.
 - Never commit a generated `wolfssl/options.h` (it is per-configure output).
+- To verify at run time, include `<wolfssl/wolfcrypt/build_check.h>` and call
+  `wc_CheckBuildConfig(&mismatch)` before `wolfSSL_Init()`, or
+  `wc_CheckBuildConfigEx(&mismatch, buf, 2048)` to also get a description
+  naming each difference (`HAVE_ECC: app=on lib=off; sizeof(Aes): ...`).
+  It compares the app's wolfCrypt feature-macro bits and the sizes of public
+  wolfCrypt structs apps allocate (keys, contexts, `Cert`, ...) with the
+  loaded library's, and returns `BUILD_CONFIG_MISMATCH_E` on a difference.
+  For the TLS layer, also include `<wolfssl/build_check.h>` and call
+  `wolfSSL_CheckBuildConfig()` / `wolfSSL_CheckBuildConfigEx()`: TLS and
+  OpenSSL compat macros, compat struct sizes (`EVP_*`, `SHA*` contexts, ...)
+  and the `options.h` hash. The wolfCrypt check needs `WC_BUILD_CONFIG_CHECK`
+  (`--enable-wc-build-config-check`, implied by `--enable-all-crypto`), the
+  TLS check `WOLFSSL_BUILD_CONFIG_CHECK` (`--enable-tls-build-config-check`,
+  implied by `--enable-all`); both are off by default (add them to
+  `user_settings.h` yourself). The `Ex` functions and the names also need
+  `HAVE_WC_INTROSPECTION` and not `NO_ERROR_STRINGS`: test
+  `WC_BUILD_CONFIG_DESCRIBE` / `WOLFSSL_BUILD_CONFIG_DESCRIBE`. Including
+  either header also maps `wolfCrypt_Init()` / `wolfSSL_Init()` in that file
+  to checked variants that return `BUILD_CONFIG_MISMATCH_E` without
+  initializing (opt out with `WC_BUILD_CONFIG_NO_INIT_CHECK`). When a
+  public struct's layout starts depending on a new macro, CI
+  (`build-config-check.yml`) asks for it to be added to
+  `wolfssl/wolfcrypt/build_check_list.h` or `wolfssl/build_check_list.h`.
 
 ## Autotools build (primary)
 
