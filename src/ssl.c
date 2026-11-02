@@ -34,6 +34,7 @@
 #include <wolfssl/wolfcrypt/error-crypt.h>
 #include <wolfssl/wolfcrypt/coding.h>
 #include <wolfssl/wolfcrypt/kdf.h>
+#include <wolfssl/build_check.h>
 #ifdef NO_INLINE
     #include <wolfssl/wolfcrypt/misc.h>
 #else
@@ -2824,6 +2825,202 @@ int wolfSSL_Init(void)
 
     return ret;
 }
+
+#if defined(WOLFSSL_BUILD_CONFIG_CHECK) && !defined(WOLFCRYPT_ONLY)
+
+/* The TLS layer build configuration check (wolfssl/build_check.h). The
+ * comparison and description are shared with the wolfCrypt check
+ * (wolfcrypt/src/logging.c). */
+
+/* The version 1 fields are fixed; a later version only appends. */
+wc_static_assert(sizeof(wolfSSL_BuildConfig) == WOLFSSL_BUILD_CONFIG_V1_SZ);
+
+#ifdef WOLFSSL_BUILD_CONFIG_DESCRIBE
+/* Names for the fingerprint, built from the same list that
+ * wolfSSL_BuildConfig_Local() expands. */
+static const wc_BuildName wolfssl_build_names[] = {
+#define WC_BCF(w, b, n)     { WC_BUILD_NAME_FEATURE, (w), (b), #n },
+#define WC_BCF_NO(w, b, n)  { WC_BUILD_NAME_FEATURE, (w), (b), #n },
+#define WC_BCS(s, t)        { WC_BUILD_NAME_SIZE, (s), 0, #t },
+#define WC_BCS_NO(s, t)     { WC_BUILD_NAME_SIZE, (s), 0, #t },
+#define WC_BCS_UNKNOWN(s, t) { WC_BUILD_NAME_SIZE, (s), 0, #t },
+#define WC_BCV(s, m)        { WC_BUILD_NAME_VALUE, (s), 0, #m },
+#define WC_BCV_UNKNOWN(s, m) { WC_BUILD_NAME_VALUE, (s), 0, #m },
+#include <wolfssl/build_check_list.h>
+#undef WC_BCF
+#undef WC_BCF_NO
+#undef WC_BCS
+#undef WC_BCS_NO
+#undef WC_BCS_UNKNOWN
+#undef WC_BCV
+#undef WC_BCV_UNKNOWN
+    { 0, 0, 0, NULL }
+};
+    #define WOLFSSL_BUILD_TLS_NAMES wolfssl_build_names
+#else
+    #define WOLFSSL_BUILD_TLS_NAMES NULL
+#endif
+
+/* Check that a caller's struct has a layout this library can read: version 1
+ * or later, and covering at least the version 1 fields. */
+static int wolfssl_build_config_valid(const wolfSSL_BuildConfig* cfg)
+{
+    return (cfg != NULL) &&
+        (cfg->structSz >= WOLFSSL_BUILD_CONFIG_V1_SZ) &&
+        (cfg->cfgVersion >= 1);
+}
+
+/* The version 1 fields of cfg, for the shared comparison. */
+static void wolfssl_build_config_view(const wolfSSL_BuildConfig* cfg,
+    wc_BuildConfigView* v)
+{
+    v->libVersionHex = cfg->libVersionHex;
+    v->optionsHash   = cfg->optionsHash;
+    v->features      = cfg->features;
+    v->sizes         = cfg->sizes;
+    v->featureWords  = WOLFSSL_BUILD_FEATURE_WORDS;
+    v->sizeCount     = WOLFSSL_BUILD_SIZE_COUNT;
+}
+
+/* Report the TLS layer build configuration this library was compiled with.
+ *
+ * cfg    [out]  Filled with the library's configuration fingerprint.
+ * cfgSz  [in]   Size of the caller's *cfg in bytes, normally sizeof(*cfg).
+ *               At most this many bytes are written; cfg->structSz is set to
+ *               the number written.
+ * returns 0 on success, BAD_FUNC_ARG when cfg is NULL or cfgSz is less than
+ *         WOLFSSL_BUILD_CONFIG_V1_SZ.
+ */
+int wolfSSL_GetBuildConfig(wolfSSL_BuildConfig* cfg, word32 cfgSz)
+{
+    wolfSSL_BuildConfig lib;
+
+    if ((cfg == NULL) || (cfgSz < WOLFSSL_BUILD_CONFIG_V1_SZ)) {
+        return BAD_FUNC_ARG;
+    }
+    if (cfgSz > (word32)sizeof(lib)) {
+        cfgSz = (word32)sizeof(lib);
+    }
+    wolfSSL_BuildConfig_Local(&lib);
+    lib.structSz = cfgSz;
+    XMEMCPY(cfg, &lib, cfgSz);
+    return 0;
+}
+
+/* Compare a caller's TLS layer build configuration with the library's. As
+ * wc_CompareBuildConfig() does for wolfCrypt.
+ *
+ * cfg       [in]   Caller's configuration (see wolfSSL_BuildConfig_Local()).
+ * mismatch  [out]  Optional; receives a WC_BUILD_MISMATCH_* bitmask.
+ * returns 0 when the configurations match, BUILD_CONFIG_MISMATCH_E when they
+ *         differ, BAD_FUNC_ARG on NULL cfg or an unrecognized layout.
+ */
+int wolfSSL_CompareBuildConfig(const wolfSSL_BuildConfig* cfg,
+    word32* mismatch)
+{
+    wolfSSL_BuildConfig lib;
+    wc_BuildConfigView appV;
+    wc_BuildConfigView libV;
+    word32 diff;
+
+    if (mismatch != NULL) {
+        *mismatch = 0;
+    }
+    if (!wolfssl_build_config_valid(cfg)) {
+        return BAD_FUNC_ARG;
+    }
+
+    wolfSSL_BuildConfig_Local(&lib);
+    wolfssl_build_config_view(cfg, &appV);
+    wolfssl_build_config_view(&lib, &libV);
+    diff = wc_BuildConfigCompareViews(&appV, &libV, WOLFSSL_BUILD_TLS_NAMES);
+
+    if (mismatch != NULL) {
+        *mismatch = diff;
+    }
+    return (diff == 0) ? 0 : BUILD_CONFIG_MISMATCH_E;
+}
+
+/* wolfSSL_Init(), refused when the caller's TLS layer configuration
+ * differs.
+ *
+ * cfg  [in]  Caller's configuration (see wolfSSL_BuildConfig_Local()).
+ * returns BUILD_CONFIG_MISMATCH_E without initializing when the
+ *         configurations differ, BAD_FUNC_ARG on NULL cfg or an unrecognized
+ *         layout, otherwise the wolfSSL_Init() result.
+ */
+int wolfSSL_Init_BuildCheck(const wolfSSL_BuildConfig* cfg)
+{
+    word32 mismatch = 0;
+    int ret = wolfSSL_CompareBuildConfig(cfg, &mismatch);
+
+    ret = wc_BuildConfigInitResult(ret, mismatch);
+
+    if (ret == 0) {
+        ret = wolfSSL_Init();
+    }
+    return ret;
+}
+
+#ifdef WOLFSSL_BUILD_CONFIG_DESCRIBE
+
+/* Name of the macro behind a TLS layer feature bit, or NULL for an unused or
+ * out of range bit. */
+const char* wolfSSL_BuildConfigFeatureName(word32 word, word32 bit)
+{
+    if ((word >= (word32)WOLFSSL_BUILD_FEATURE_WORDS) || (bit >= 32)) {
+        return NULL;
+    }
+    return wc_BuildConfigNameOf(wolfssl_build_names, WC_BUILD_NAME_FEATURE,
+        word, bit);
+}
+
+/* Type, or macro for a value slot, recorded in a TLS layer size slot, or
+ * NULL for an unused or out of range slot. */
+const char* wolfSSL_BuildConfigSizeName(word32 slot)
+{
+    const char* name;
+
+    if (slot >= (word32)WOLFSSL_BUILD_SIZE_COUNT) {
+        return NULL;
+    }
+    name = wc_BuildConfigNameOf(wolfssl_build_names, WC_BUILD_NAME_SIZE, slot,
+        0);
+    if (name == NULL) {
+        name = wc_BuildConfigNameOf(wolfssl_build_names, WC_BUILD_NAME_VALUE,
+            slot, 0);
+    }
+    return name;
+}
+
+/* Describe how a caller's TLS layer build configuration differs from the
+ * library's. As wc_BuildConfigMismatchString() does for wolfCrypt, with the
+ * same return values. */
+int wolfSSL_BuildConfigMismatchString(const wolfSSL_BuildConfig* cfg,
+    char* buf, word32 bufSz)
+{
+    wolfSSL_BuildConfig lib;
+    wc_BuildConfigView appV;
+    wc_BuildConfigView libV;
+
+    if ((buf == NULL) || (bufSz == 0)) {
+        return BAD_FUNC_ARG;
+    }
+    buf[0] = '\0';
+    if (!wolfssl_build_config_valid(cfg)) {
+        return BAD_FUNC_ARG;
+    }
+
+    wolfSSL_BuildConfig_Local(&lib);
+    wolfssl_build_config_view(cfg, &appV);
+    wolfssl_build_config_view(&lib, &libV);
+    return wc_BuildConfigDescribeViews(&appV, &libV, wolfssl_build_names, buf,
+        bufSz);
+}
+
+#endif /* WOLFSSL_BUILD_CONFIG_DESCRIBE */
+
+#endif /* WOLFSSL_BUILD_CONFIG_CHECK && !WOLFCRYPT_ONLY */
 
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
 /* Helper function for wolfSSL_crypto_policy_enable and
