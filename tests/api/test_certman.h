@@ -30,6 +30,7 @@ int test_wolfSSL_CertManagerLoadCABuffer(void);
 int test_wolfSSL_CertManager_CA_min_key_size(void);
 int test_wolfSSL_CertManagerLoadCABuffer_ex(void);
 int test_wolfSSL_CertManagerLoadCABufferType(void);
+int test_wolfSSL_CertManagerCAKeySize(void);
 int test_wolfSSL_CertManagerGetCerts(void);
 int test_wolfSSL_CertManagerSetVerify(void);
 int test_wolfSSL_CertManagerNameConstraint(void);
@@ -85,6 +86,7 @@ int test_wolfSSL_trust_peer_cert_dates(void);
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManager_CA_min_key_size),      \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerLoadCABuffer_ex),    \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerLoadCABufferType),   \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerCAKeySize),          \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerGetCerts),           \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerSetVerify),          \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerNameConstraint),     \
