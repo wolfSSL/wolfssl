@@ -9322,8 +9322,9 @@ int wolfssl_local_get_ex_new_index(int class_index, long ctx_l, void* ctx_ptr,
     static int ssl_session_idx = 0;
     static int x509_idx = 0;
     /* Index 0 holds the WOLFSSL object, see
-     * wolfSSL_get_ex_data_X509_STORE_CTX_idx(). */
-    static int x509_store_ctx_idx = 1;
+     * wolfSSL_get_ex_data_X509_STORE_CTX_idx(). Index 1 holds the
+     * X509_STORE_CTX_set_app_data() data. */
+    static int x509_store_ctx_idx = 2;
 
     int idx = -1;
 
