@@ -5423,10 +5423,11 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #undef WOLFSSL_DYNAMIC_PEER_CERT
 #endif
 
-/* X509_STORE_get0_objects() can only enumerate a store's certificates when the
- * CA table keeps their DER. The get_crl callback of a store is also only asked
- * about a trusted CA above the peer's chain when it has the DER of that CA.
- * Costs one DER copy per loaded CA, so it stays optional; define
+/* X509_verify_cert() can only put a CA of the cert manager on the chain and
+ * check it, and X509_STORE_get0_objects() can only enumerate a store's
+ * certificates, when the CA table keeps their DER. The get_crl callback of a
+ * store is also only asked about a trusted CA above the peer's chain when it
+ * has the DER of that CA. Costs one DER copy per loaded CA; define
  * WOLFSSL_NO_SIGNER_DER_CERT to opt back out. */
 #if defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_SIGNER_DER_CERT)
     #undef  WOLFSSL_SIGNER_DER_CERT
