@@ -66,6 +66,7 @@ int test_wolfSSL_get_peer_cert_chain_server(void);
 int test_wolfSSL_set_peer_cert_chain(void);
 int test_wolfSSL_get0_verified_chain(void);
 int test_wolfSSL_get0_verified_chain_path(void);
+int test_wolfSSL_get0_verified_chain_anchor(void);
 int test_wolfSSL_CA_list_add(void);
 int test_wolfSSL_CA_list_get(void);
 int test_wolfSSL_load_client_CA_file(void);
@@ -137,6 +138,8 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_set_peer_cert_chain),         \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get0_verified_chain),         \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get0_verified_chain_path),    \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_get0_verified_chain_anchor),                          \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CA_list_add),                 \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CA_list_get),                 \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_load_client_CA_file),         \
