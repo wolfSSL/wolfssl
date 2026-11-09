@@ -41,6 +41,23 @@ Unsupported parameter combinations also use software.
 Hardware errors can still fail an operation, including a hash or CMAC already
 in progress.
 
+## Random generation
+
+The hardware true random number generator (TRNG) seeds wolfCrypt's software
+Hash-DRBG by default. Persistent health test failures or timeouts return
+`RNG_FAILURE_E`.
+
+For direct access to the TRNG, use these functions:
+
+- `wc_CracenTrngRead()` reads conditioned random bytes and initializes the
+  hardware if needed.
+- `wc_CracenTrngOff()` powers it down until the next read.
+- `wc_CracenTrngGetStats()` reports starts, recoveries, alarms and bytes read.
+
+The TRNG stays powered between reads unless `WOLFSSL_CRACEN_TRNG_ON_DEMAND`
+is defined. Powering it down saves idle power but adds a startup delay to the
+next read.
+
 ## Configuration
 
 Set these macros in the shared `user_settings.h` or compiler definitions.
@@ -64,6 +81,7 @@ also be enabled.
 | `WOLFSSL_CRACEN_DEVID` | `0x4352` | Device ID used by `wc_CracenInit()` |
 | `WOLFSSL_CRACEN_NO_SEED` | Off | Do not select the TRNG as the `wc_GenerateSeed()` implementation |
 | `WOLFSSL_CRACEN_RNG_DIRECT` | Off | Return TRNG output directly from `wc_RNG_GenerateBlock()` for this device |
+| `WOLFSSL_CRACEN_TRNG_ON_DEMAND` | Off | Power down the TRNG after each read |
 | `WOLFSSL_CRACEN_HOST_TEST` | Off | Build for a host computer with software fallback |
 | `WOLFSSL_CRACEN_HOST_EMULATE` | Off | Test the port with software emulation; also enables `WOLFSSL_CRACEN_HOST_TEST` |
 
@@ -74,6 +92,8 @@ Advanced timing and recovery settings:
 | `WOLFSSL_CRACEN_TIMEOUT` | `0x400000` | Hardware polling limit |
 | `WOLFSSL_CRACEN_TRNG_CLKDIV` | 241 | TRNG sampling clock divider |
 | `WOLFSSL_CRACEN_TRNG_INITWAIT` | 512 | Cycles to wait before sampling at startup |
+| `WOLFSSL_CRACEN_TRNG_OFFTIMER` | 0 | Cycles to wait before stopping sampling when the output buffer is full |
+| `WOLFSSL_CRACEN_TRNG_MAX_RECOVERIES` | 3 | Restart attempts after a failed health test |
 
 ## Testing
 
