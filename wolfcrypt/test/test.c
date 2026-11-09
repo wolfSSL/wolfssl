@@ -555,6 +555,9 @@ static const byte const_byte_array[] = "A+Gd\0\0\0";
     #if defined(WOLFSSL_MAX3266X) || defined(WOLFSSL_MAX3266X_OLD)
         #include <wolfssl/wolfcrypt/port/maxim/max3266x-cryptocb.h>
     #endif
+    #ifdef WOLFSSL_NRF54L_CRACEN
+        #include <wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h>
+    #endif
     #ifdef WOLFSSL_RTL8735B_HOST_TEST
         #include <wolfssl/wolfcrypt/port/realtek/rtl8735b.h>
     #endif
@@ -2761,6 +2764,12 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
     ret = wc_Csec_RegisterDevice(WOLFSSL_NXP_CSEC_DEVID);
     if (ret != 0 && ret != WC_NO_ERR_TRACE(ALREADY_E))
         TEST_FAIL("NXP CSEc register failed!\n", ret);
+#endif
+#ifdef WOLFSSL_NRF54L_CRACEN
+    if (wc_CracenInit() != 0 &&
+            !wc_CryptoCb_IsDeviceRegistered(WOLFSSL_CRACEN_DEVID)) {
+        printf("Couldn't init the CRACEN device\n");
+    }
 #endif
 #endif
 
