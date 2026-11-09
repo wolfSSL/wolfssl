@@ -288,6 +288,7 @@ int test_tls13_sct_pha_request_reset(void);
 int test_tls13_sct_with_ocsp_staple(void);
 int test_tls13_sct_set_fail_keeps_list(void);
 int test_tls12_sct_ext_placement(void);
+int test_tls13_msg_callback_server_hello(void);
 
 #define TEST_TLS13_DECLS                                        \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
@@ -554,6 +555,7 @@ int test_tls12_sct_ext_placement(void);
     TEST_DECL_GROUP("tls13", test_tls13_sct_pha_request_reset), \
     TEST_DECL_GROUP("tls13", test_tls13_sct_with_ocsp_staple), \
     TEST_DECL_GROUP("tls13", test_tls13_sct_set_fail_keeps_list), \
-    TEST_DECL_GROUP("tls13", test_tls12_sct_ext_placement)
+    TEST_DECL_GROUP("tls13", test_tls12_sct_ext_placement), \
+    TEST_DECL_GROUP("tls13", test_tls13_msg_callback_server_hello)
 
 #endif /* WOLFCRYPT_TEST_TLS13_H */
