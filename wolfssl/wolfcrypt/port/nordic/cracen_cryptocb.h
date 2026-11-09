@@ -44,6 +44,12 @@ WOLFSSL_API int  wc_CracenCryptoCb_UnRegisterDevice(int devId);
 /* Hardware configuration read at init, for diagnostics. */
 WOLFSSL_API int  wc_CracenGetInfo(wc_CracenHwInfo* info);
 
+/* Read conditioned TRNG output without the DRBG; initialize if needed. */
+WOLFSSL_API int  wc_CracenTrngRead(byte* out, word32 sz);
+/* Power the TRNG down until the next read. */
+WOLFSSL_API void wc_CracenTrngOff(void);
+WOLFSSL_API int  wc_CracenTrngGetStats(wc_CracenTrngStats* stats);
+
 /* devCtx markers for objects owned by the port. */
 #define WC_CRACEN_MARK_FRESH ((void*)1) /* fields reset, no hardware state */
 #define WC_CRACEN_MARK_STATE ((void*)2) /* hardware state exported into object */
