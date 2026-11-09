@@ -54,6 +54,9 @@ ALL TESTS PASSED
 Test failures identify the case and end with `FAILED:` and a failure count.
 Include the full console output when reporting a problem.
 
+The random generator checks look for obvious faults, such as repeated output.
+They are not a certification test.
+
 ## Configuration
 
 Edit `user_settings.h` to select algorithms. The port's full configuration
@@ -77,6 +80,7 @@ The Makefile accepts these settings on the command line:
 | `CFLAGS_EXTRA` | Empty | Additional compiler flags |
 | `NRFX_TAG` | `v3.14.0` | nrfx version |
 | `CMSIS_TAG` | `5.9.0` | CMSIS version |
+| `TRNG_DUMP` | 0 | Bytes of TRNG output to print as hex after testing; 0 disables the dump |
 
 Build and dependency locations can also be overridden:
 
@@ -92,3 +96,31 @@ Build and dependency locations can also be overridden:
 To change dependency versions, run `make distclean`, then `make deps` with
 the new version settings. `distclean` removes both build output and downloaded
 dependencies.
+
+## Export random data
+
+To capture 1 MiB of TRNG output for analysis, build with `TRNG_DUMP` and log
+the serial output:
+
+```sh
+make clean
+make TRNG_DUMP=1048576
+make flash TRNG_DUMP=1048576
+picocom -b 115200 /dev/ttyACM0 --logfile trng.log
+```
+
+Reset the board after opening the terminal. Wait for `---END TRNG---`, then
+close the terminal and extract the data:
+
+```sh
+sed -n '/---BEGIN TRNG---/,/---END TRNG---/p' trng.log |
+    grep -v -- '---' | tr -d '\r' | xxd -r -p > trng.bin
+```
+
+Analyze `trng.bin` with `ent`, `dieharder`, or `rngtest`, if installed:
+
+```sh
+ent trng.bin
+dieharder -a -g 201 -f trng.bin
+rngtest < trng.bin
+```
