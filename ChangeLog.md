@@ -26,6 +26,32 @@
   curve equation need no curve arithmetic, so both are still done on the host.
   Both macros are documented in
   `wolfcrypt/src/port/nxp/README_SE050.md` and `IDE/CRYPTOCELL/README.md`. by @SparkiDev
+* Added AES CTR_DRBG (NIST SP 800-90A section 10.2.1, with the derivation
+  function) as a compile-time alternative to the Hash_DRBGs:
+  `--enable-ctr-drbg` (CMake `-DWOLFSSL_CTR_DRBG=yes`, or `WOLFSSL_DRBG_CTR` in
+  `user_settings.h`). When compiled in it is the default DRBG for new `WC_RNG`
+  instances. It uses AES-256 by default, the 256-bit security strength of the
+  Hash_DRBGs; `--enable-ctr-drbg=aes128` (`WOLFSSL_DRBG_CTR_AES128`) opts in
+  to the faster AES-128 at 128-bit strength. Without AES-256 compiled in it
+  uses AES-128, and configure and CMake warn of the lower strength as they do
+  for the explicit choice. `wc_CtrDrbg_Disable()`,
+  `wc_CtrDrbg_Enable()` and `WC_RNG_INIT_FLAG_DRBG_CTR` select the flavor at
+  run time, and `wc_RNG_HealthTest_CTR_ex()` runs the CAVP/ACVP known-answer
+  procedure. CTR_DRBG is not part of any FIPS or self-test module, and
+  configure, CMake and `random.h` refuse that combination. Where the C table
+  AES is the AES implementation (and on 32-bit Arm table asm, which is moved
+  to the C table AES), it turns on `WOLFSSL_AES_TOUCH_LINES` for cache-timing
+  resistance, which makes that AES much slower for the whole build;
+  `--disable-aes-touch-lines` (`WOLFSSL_AES_NO_TOUCH_LINES`) opts out.
+  Hardware AES (AES-NI, Arm Crypto Extensions) and bitsliced AES are
+  unaffected. In `WOLFSSL_ASYNC_CRYPT` builds the DRBG's AES runs
+  synchronously in software unless `WOLFSSL_DRBG_CTR_ASYNC` is defined. The
+  table-asm backends that touch-lines does not harden, and the memory each
+  CTR_DRBG `WC_RNG` holds, are described in `wolfssl/wolfcrypt/random.h`.
+  The non-FIPS Visual Studio settings (`IDE/WIN/user_settings.h` and
+  `IDE/WIN10/user_settings.h`) gain an opt-in CTR_DRBG block, off by default
+  (`#if 0`), with AES counter mode and, for `IDE/WIN` x64, AES-NI.
+  by @SparkiDev
 
 ## Behavioral Changes
 * **Behavioral change (DSA now uses the leftmost |q| bytes of the digest)**:

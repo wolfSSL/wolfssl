@@ -70,6 +70,7 @@ test_pkcs7_mutate_whitebox
 test_poly1305_whitebox
 test_puf_gf_whitebox
 test_pwdbased_whitebox
+test_random_ctr_fault_whitebox
 test_random_fault_whitebox
 test_random_whitebox
 test_rsa_fault_whitebox

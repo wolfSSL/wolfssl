@@ -120,7 +120,14 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
  * WOLFSSL_AES_SMALL_TABLES: Use smaller AES S-box tables         default: off
  * WOLFSSL_AES_NO_UNROLL:   Disable AES round loop unrolling      default: off
  * WOLFSSL_AES_TOUCH_LINES: Touch all cache lines for             default: off
- *                           resistance; routes Arm asm to C core
+ *                           resistance; routes 32-bit Arm table   (on for
+ *                           asm (Thumb-2/NO_HW_CRYPTO) to the C   RISC-V, and
+ *                           core.                                 CTR_DRBG)
+ *                           With WOLFSSL_DRBG_CTR it is on for the C table
+ *                           AES and that 32-bit Arm asm, not with
+ *                           WC_AES_BITSLICED or WC_NO_CACHE_RESISTANT (see
+ *                           settings.h); WOLFSSL_AES_NO_TOUCH_LINES clears
+ *                           those defaults.
  * WC_CACHE_LINE_SZ:        TOUCH_LINES stride; <= memory read     default: 64
  *                           width (8 on Cortex-M, 32 others)        x86_64
  * WOLFSSL_AES_TABLE_SECTION: Linker section for AES tables,       default: none
@@ -2819,8 +2826,8 @@ static WARN_UNUSED_RESULT word32 inv_col_mul(
 
 #ifndef WC_NO_CACHE_RESISTANT
 
-/* WOLFSSL_AES_TOUCH_LINES is auto-enabled for __riscv above, before the table
- * alignment is decided. */
+/* WOLFSSL_AES_TOUCH_LINES is auto-enabled for __riscv above (and for
+ * CTR_DRBG in settings.h), before the table alignment is decided. */
 
 #ifndef WOLFSSL_AES_SMALL_TABLES
 /* load 4 Te Tables into cache by cache line stride */
@@ -8598,11 +8605,27 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
 
     #ifdef NEED_AES_CTR_SOFT
         #ifndef WC_AES_USE_ARMASM
-        /* Increment AES counter */
+        /* Increment AES counter: the whole 128-bit block, big-endian, mod
+         * 2^128. */
         static WC_INLINE void IncrementAesCounter(byte* inOutCtr)
         {
             /* in network byte order so start at end and work back */
             int i;
+        #ifdef WOLFSSL_DRBG_CTR
+            /* Branch-free, visiting every byte, so the time taken does not
+             * depend on the counter: CTR_DRBG makes AES-CTR its output
+             * function, and the counter its secret V.  (About 3ns a block
+             * more than the early exit below; these builds already run the
+             * C table AES with touch-lines, which costs far more.) */
+            word32 carry = 1;
+            for (i = WC_AES_BLOCK_SIZE - 1; i >= 0; i--) {
+                /* WC_OCTET, not a bare ++: where CHAR_BIT != 8 a byte cell
+                 * holds 0x100 and never wraps, so the carry is lost. */
+                carry += (word32)WC_OCTET(inOutCtr[i]);
+                inOutCtr[i] = WC_OCTET(carry);
+                carry >>= 8;
+            }
+        #else
             for (i = WC_AES_BLOCK_SIZE - 1; i >= 0; i--) {
                 /* WC_OCTET, not a bare ++: where CHAR_BIT != 8 a byte cell
                  * holds 0x100 and never wraps, so the carry is lost. */
@@ -8610,6 +8633,7 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
                 if (inOutCtr[i] != 0)  /* we're done unless we overflow */
                     return;
             }
+        #endif
         }
         #endif
 

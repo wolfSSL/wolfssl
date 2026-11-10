@@ -153,9 +153,6 @@ WOLFSSL_LOCAL void WC_ARG_NOT_NULL(1) GHASH(Gcm* gcm, const byte* a,
     #include <wolfssl/wolfcrypt/fips.h>
 #endif /* HAVE_FIPS_VERSION >= 2 */
 
-#ifndef WC_NO_RNG
-    #include <wolfssl/wolfcrypt/random.h>
-#endif
 #ifdef STM32_CRYPTO
     #include <wolfssl/wolfcrypt/port/st/stm32.h>
 #endif
@@ -207,9 +204,6 @@ WOLFSSL_LOCAL void WC_ARG_NOT_NULL(1) GHASH(Gcm* gcm, const byte* a,
 #endif
 
 
-#if defined(HAVE_AESGCM) && !defined(WC_NO_RNG)
-    #include <wolfssl/wolfcrypt/random.h>
-#endif
 
 #if defined(WOLFSSL_HAVE_PSA) && !defined(WOLFSSL_PSA_NO_AES)
 #include <psa/crypto.h>
@@ -601,6 +595,14 @@ struct Aes {
 #ifndef WC_AES_TYPE_DEFINED
     typedef struct Aes Aes;
     #define WC_AES_TYPE_DEFINED
+#endif
+
+/* random.h comes after struct Aes, not with the other includes above: with
+ * WOLFSSL_DRBG_CTR the CTR_DRBG state in random.h holds an Aes, and random.h
+ * includes this header in turn.  Nothing above needs random.h; the WC_RNG
+ * prototypes below do. */
+#ifndef WC_NO_RNG
+    #include <wolfssl/wolfcrypt/random.h>
 #endif
 
 #ifdef WOLFSSL_AES_XTS

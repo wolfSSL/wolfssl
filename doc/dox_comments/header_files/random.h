@@ -775,15 +775,23 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed, const byte* nonce, word32 nonceSz,
     \brief Disables the SHA-256 Hash_DRBG in the process-wide runtime setting.  The setting decides the DRBG flavor of every WC_RNG whose
     constructor was not told one explicitly: all of the constructors with no
     flags argument, and the flags-bearing ones (wc_InitRng_ex2() and the
-    others taking WC_RNG_INIT_FLAG_* flags) when neither
-    WC_RNG_INIT_FLAG_DRBG_SHA256 nor WC_RNG_INIT_FLAG_DRBG_SHA512 is given;
-    either of those flags overrides the setting for that instance.  The
-    setting is read once, at instantiation, so instances already alive are
-    unaffected.  Both compiled-in flavors start enabled, with SHA-512
-    preferred where WOLFSSL_DRBG_SHA512 is defined, except that
-    WOLFSSL_NO_SHA256_DRBG starts SHA-256 disabled (still compiled in, and
-    enable-able); after this call the setting is SHA-512 only.  The last
-    enabled flavor cannot be disabled.
+    others taking WC_RNG_INIT_FLAG_* flags) when none of
+    WC_RNG_INIT_FLAG_DRBG_SHA256, WC_RNG_INIT_FLAG_DRBG_SHA512 and
+    WC_RNG_INIT_FLAG_DRBG_CTR is given; any of those flags overrides the
+    setting for that instance.  The setting is read once, at instantiation,
+    so instances already alive are unaffected.  All compiled-in flavors
+    start enabled, except that WOLFSSL_NO_SHA256_DRBG starts SHA-256
+    disabled (still compiled in, and enable-able).  An instance takes the
+    most preferred flavor enabled: CTR_DRBG (WOLFSSL_DRBG_CTR), then SHA-512
+    (WOLFSSL_DRBG_SHA512), then SHA-256.  So after this call new instances
+    use SHA-512 only where CTR_DRBG is not compiled in or is disabled too:
+    in a WOLFSSL_DRBG_CTR build, call wc_CtrDrbg_Disable() as well to get
+    SHA-512, or better, pass WC_RNG_INIT_FLAG_DRBG_SHA512 to the
+    constructor.  CTR_DRBG's default key size, AES-256, keeps the 256-bit
+    strength of the Hash_DRBGs; a build with WOLFSSL_DRBG_CTR_AES128 has
+    128-bit strength, so there code disabling SHA-256 for 256-bit strength
+    (e.g. CNSA 2.0) must also disable CTR_DRBG.  The last enabled flavor
+    cannot be disabled.
 
     The setting is an atomic word, and the enable/disable calls update it
     by compare-and-swap, so concurrent calls serialize: the guard against
@@ -797,13 +805,14 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed, const byte* nonce, word32 nonceSz,
     \return 0 On success
     \return BAD_STATE_E SHA-256 is the only enabled flavor, so it stays
     enabled.
-    \return NOT_COMPILED_IN WOLFSSL_DRBG_SHA512 is not defined, so there is
-    no other flavor to leave enabled.
+    \return NOT_COMPILED_IN Neither WOLFSSL_DRBG_SHA512 nor WOLFSSL_DRBG_CTR
+    is defined, so there is no other flavor to leave enabled.
 
     _Example_
     \code
     wc_Sha256Drbg_Disable();
-    // New instances without an explicit flavor flag now use SHA-512 ...
+    // New instances without an explicit flavor flag now use SHA-512
+    // (CTR_DRBG instead, if compiled in and enabled) ...
     WC_RNG rng;
     wc_InitRng(&rng);
     // ... unless the constructor is told otherwise.
@@ -868,23 +877,25 @@ int wc_Sha256Drbg_IsDisabled(void);
     \ingroup Random
 
     \brief Disables the SHA-512 Hash_DRBG in the process-wide runtime setting, so that instances created after the call without an explicit
-    flavor flag use SHA-256.  The setting's scope -- that it is read once at
-    instantiation, and that WC_RNG_INIT_FLAG_DRBG_SHA256 /
-    WC_RNG_INIT_FLAG_DRBG_SHA512 override it per instance -- and its
-    concurrency are described at wc_Sha256Drbg_Disable().  The last
-    enabled flavor cannot be disabled.  Available when WOLFSSL_DRBG_SHA512
-    is defined.  Requires HAVE_HASHDRBG.
+    flavor flag use the most preferred flavor still enabled: CTR_DRBG where
+    WOLFSSL_DRBG_CTR is defined and it is enabled, else SHA-256.  The
+    setting's scope -- that it is read once at instantiation, and that the
+    WC_RNG_INIT_FLAG_DRBG_* flags override it per instance -- its preference
+    order, and its concurrency are described at wc_Sha256Drbg_Disable().
+    The last enabled flavor cannot be disabled.  Available when
+    WOLFSSL_DRBG_SHA512 is defined.  Requires HAVE_HASHDRBG.
 
     \return 0 On success
     \return BAD_STATE_E SHA-512 is the only enabled flavor, so it stays
     enabled.
-    \return NOT_COMPILED_IN NO_SHA256 is defined, so there is no other
-    flavor to leave enabled.
+    \return NOT_COMPILED_IN NO_SHA256 is defined and WOLFSSL_DRBG_CTR is
+    not, so there is no other flavor to leave enabled.
 
     _Example_
     \code
     wc_Sha512Drbg_Disable();
-    // New WC_RNG instances will now use SHA-256 DRBG
+    // New WC_RNG instances will now use SHA-256 DRBG (CTR_DRBG instead,
+    // if compiled in and enabled)
     WC_RNG rng;
     wc_InitRng(&rng);
     \endcode
@@ -942,6 +953,176 @@ int wc_Sha512Drbg_Enable(void);
     \sa wc_Sha512Drbg_Enable
 */
 int wc_Sha512Drbg_IsDisabled(void);
+
+/*!
+    \ingroup Random
+
+    \brief Disables the AES CTR_DRBG in the process-wide runtime setting, so
+    that instances created after the call without an explicit flavor flag
+    use a Hash_DRBG (SHA-512 where compiled in and enabled, else SHA-256).
+    CTR_DRBG is compiled in by WOLFSSL_DRBG_CTR (configure
+    --enable-ctr-drbg, CMake WOLFSSL_CTR_DRBG) and is then the default
+    flavor.  WC_RNG_INIT_FLAG_DRBG_CTR selects it per instance regardless
+    of this setting.  The setting's scope and concurrency are described at
+    wc_Sha256Drbg_Disable().  The last enabled flavor cannot be disabled.
+    Available when WOLFSSL_DRBG_CTR is defined.  Requires HAVE_HASHDRBG.
+
+    A CTR_DRBG instance's AES uses the devId given to wc_InitRng_ex() or
+    wc_InitRng_ex2(), so crypto callbacks see it.  With WOLFSSL_ASYNC_CRYPT
+    it runs synchronously in software by default, as the Hash_DRBGs do;
+    define WOLFSSL_DRBG_CTR_ASYNC to let it use the async device, each
+    operation waited on to completion.  Each CTR_DRBG instance holds a
+    whole Aes (sizeof(Aes)); see the CTR_DRBG notes in
+    wolfssl/wolfcrypt/random.h for that cost, and for the table-lookup AES
+    backends that touch-lines does not harden.
+
+    \return 0 On success
+    \return BAD_STATE_E CTR_DRBG is the only enabled flavor, so it stays
+    enabled.
+    \return NOT_COMPILED_IN No Hash_DRBG is compiled in, so there is no
+    other flavor to leave enabled.
+
+    _Example_
+    \code
+    wc_CtrDrbg_Disable();
+    // New WC_RNG instances will now use a Hash_DRBG
+    WC_RNG rng;
+    wc_InitRng(&rng);
+    \endcode
+
+    \sa wc_CtrDrbg_Enable
+    \sa wc_CtrDrbg_IsDisabled
+    \sa wc_Sha512Drbg_Disable
+*/
+int wc_CtrDrbg_Disable(void);
+
+/*!
+    \ingroup Random
+
+    \brief Re-enables the AES CTR_DRBG in the process-wide runtime setting
+    after a prior call to wc_CtrDrbg_Disable().  Affects only instances
+    created after the call, and not those whose constructor was given an
+    explicit flavor flag.  Available when WOLFSSL_DRBG_CTR is defined.
+    Requires HAVE_HASHDRBG.
+
+    \return 0 On success
+
+    _Example_
+    \code
+    wc_CtrDrbg_Disable();
+    // ... use a Hash_DRBG only ...
+    wc_CtrDrbg_Enable();
+    // New WC_RNG instances use CTR_DRBG again
+    \endcode
+
+    \sa wc_CtrDrbg_Disable
+    \sa wc_CtrDrbg_IsDisabled
+*/
+int wc_CtrDrbg_Enable(void);
+
+/*!
+    \ingroup Random
+
+    \brief Returns whether the AES CTR_DRBG is currently disabled in the
+    process-wide runtime setting (see wc_CtrDrbg_Disable()).  Says nothing
+    about instances already alive, or about ones whose constructor was given
+    an explicit flavor flag.  Available when WOLFSSL_DRBG_CTR is defined.
+    Requires HAVE_HASHDRBG.
+
+    \return 1 CTR_DRBG is disabled
+    \return 0 CTR_DRBG is enabled (not disabled)
+
+    _Example_
+    \code
+    if (wc_CtrDrbg_IsDisabled()) {
+        printf("CTR_DRBG is off\n");
+    }
+    \endcode
+
+    \sa wc_CtrDrbg_Disable
+    \sa wc_CtrDrbg_Enable
+*/
+int wc_CtrDrbg_IsDisabled(void);
+
+/*!
+    \ingroup Random
+
+    \brief Known-answer test entry point for the AES CTR_DRBG with the
+    derivation function (SP 800-90A Rev. 1 Section 10.2.1), for CAVP/ACVP
+    style testing.  Runs the DRBGVS procedure on a fresh internal state and
+    returns the output of the second generate.  The AES key size is chosen
+    by keySz, independently of the key size WC_RNG instances use
+    (WC_DRBG_CTR_KEY_SZ).
+    predResistance=0: Instantiate(entropyA, nonce, persoString) ->
+    Reseed(entropyB, additionalReseed) -> Generate(additionalA), discarded
+    -> Generate(additionalB), returned.
+    predResistance=1: Instantiate(entropyA, nonce, persoString) ->
+    Reseed(entropyB, additionalA) -> Generate, discarded ->
+    Reseed(entropyC, additionalB) -> Generate, returned.
+    A reseed is skipped when its entropy input is empty (NULL with length 0).
+    Available when WOLFSSL_DRBG_CTR is defined.
+
+    \return 0 On success
+    \return BAD_FUNC_ARG keySz is not 16 or 32 (or that AES key size is not
+    compiled in), entropyA or output is NULL, outputSz is 0 or more than
+    RNG_MAX_BLOCK_LEN, any other input is NULL with a nonzero length, or
+    an input the procedure would not use is not empty: entropyC without
+    prediction resistance, additionalReseed with it, or the additional input
+    of a reseed that is skipped (additionalReseed, or with prediction
+    resistance additionalA or additionalB, when entropyB or entropyC is
+    empty).
+    \return MEMORY_E Memory allocation failed.
+    \return WC_FAILURE A DRBG operation failed.
+
+    \param keySz AES key size in bytes: 16 (AES-128) or 32 (AES-256).
+    \param predResistance Nonzero for the prediction resistance procedure.
+    \param nonce Nonce, may be NULL.
+    \param nonceSz Nonce size in bytes.
+    \param persoString Personalization string, may be NULL.
+    \param persoStringSz Personalization string size in bytes.
+    \param entropyA Entropy input for instantiation.
+    \param entropyASz Size of entropyA in bytes.
+    \param entropyB Entropy input for the (first) reseed, may be NULL.
+    \param entropyBSz Size of entropyB in bytes.
+    \param entropyC Entropy input for the second reseed (prediction
+    resistance only), may be NULL.
+    \param entropyCsz Size of entropyC in bytes.
+    \param additionalA Additional input for the first generate (or first
+    reseed with prediction resistance), may be NULL.
+    \param additionalASz Size of additionalA in bytes.
+    \param additionalB Additional input for the second generate (or second
+    reseed with prediction resistance), may be NULL.
+    \param additionalBSz Size of additionalB in bytes.
+    \param additionalReseed Additional input for the reseed (no prediction
+    resistance only), may be NULL.
+    \param additionalReseedSz Size of additionalReseed in bytes.
+    \param output Buffer for the returned bits.
+    \param outputSz Number of bytes to return.
+    \param heap Heap hint, may be NULL.
+    \param devId Device identifier, or INVALID_DEVID.
+
+    _Example_
+    \code
+    byte out[64];
+    int ret = wc_RNG_HealthTest_CTR_ex(16, 0, nonce, sizeof(nonce), NULL, 0,
+        entropy, sizeof(entropy), entropyReseed, sizeof(entropyReseed),
+        NULL, 0, NULL, 0, NULL, 0, NULL, 0, out, sizeof(out), NULL,
+        INVALID_DEVID);
+    \endcode
+
+    \sa wc_RNG_HealthTest_SHA512_ex2
+*/
+int wc_RNG_HealthTest_CTR_ex(word32 keySz, int predResistance,
+    const byte* nonce, word32 nonceSz,
+    const byte* persoString, word32 persoStringSz,
+    const byte* entropyA, word32 entropyASz,
+    const byte* entropyB, word32 entropyBSz,
+    const byte* entropyC, word32 entropyCsz,
+    const byte* additionalA, word32 additionalASz,
+    const byte* additionalB, word32 additionalBSz,
+    const byte* additionalReseed, word32 additionalReseedSz,
+    byte* output, word32 outputSz,
+    void* heap, int devId);
 
 /*!
     \ingroup Random
@@ -1030,25 +1211,27 @@ int wc_Sha512Drbg_IsDisabled(void);
     WC_RNG_INIT_FLAG_TEST_USER_SEED qualifies caller-supplied seed material
     only (see wc_InitRngNonce_UserSeed()); here, with none, it is refused.
 
-    Two flags fix the Hash_DRBG flavor for this instance:
+    Three flags fix the DRBG flavor for this instance:
     WC_RNG_INIT_FLAG_DRBG_SHA512 selects the SHA-512 DRBG
-    (WOLFSSL_DRBG_SHA512) and WC_RNG_INIT_FLAG_DRBG_SHA256 the SHA-256 DRBG,
-    each overriding the process-wide runtime setting for this instance
-    alone, whatever any thread has done to the setting with
-    wc_Sha256Drbg_Disable() or wc_Sha512Drbg_Disable().  Naming neither
-    leaves the choice to that setting, exactly as every constructor did
-    before these flags existed: SHA-512 where it is compiled in and enabled,
-    SHA-256 otherwise, and BAD_STATE_E if nothing is enabled.  The override
+    (WOLFSSL_DRBG_SHA512), WC_RNG_INIT_FLAG_DRBG_SHA256 the SHA-256 DRBG and
+    WC_RNG_INIT_FLAG_DRBG_CTR the AES CTR_DRBG (WOLFSSL_DRBG_CTR), each
+    overriding the process-wide runtime setting for this instance alone,
+    whatever any thread has done to the setting with wc_Sha256Drbg_Disable(),
+    wc_Sha512Drbg_Disable() or wc_CtrDrbg_Disable().  Naming more than one is
+    BAD_FUNC_ARG.  Naming none leaves the choice to that setting, exactly as
+    every constructor did before these flags existed: CTR_DRBG where it is
+    compiled in and enabled, then SHA-512, then SHA-256, and BAD_STATE_E if
+    nothing is enabled.  The override
     reaches any compiled-in flavor, including one the setting has disabled
     -- by a runtime call, or initially by WOLFSSL_NO_SHA256_DRBG, which
-    starts SHA-256 disabled but still builds it.  Naming both is
-    BAD_FUNC_ARG, and naming a flavor the build lacks (NO_SHA256, or no
-    WOLFSSL_DRBG_SHA512) is NOT_COMPILED_IN.
+    starts SHA-256 disabled but still builds it.  Naming a flavor the build
+    lacks (NO_SHA256, no WOLFSSL_DRBG_SHA512, or no WOLFSSL_DRBG_CTR) is
+    NOT_COMPILED_IN.
 
     \return 0 Success
     \return BAD_FUNC_ARG rng is null, or the flags contradict each other,
-    or WC_RNG_INIT_FLAG_TEST_USER_SEED with no user seed, or both DRBG
-    flavor flags.
+    or WC_RNG_INIT_FLAG_TEST_USER_SEED with no user seed, or more than one
+    DRBG flavor flag.
     \return NOT_COMPILED_IN A requested flag is not compiled in, including a
     DRBG flavor flag for a flavor the build lacks.
     \return BAD_STATE_E No DRBG flavor flag was given and the runtime setting has none enabled.

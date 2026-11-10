@@ -206,6 +206,46 @@ jobs:
         cd ..
         rm -rf build
 
+# AES CTR_DRBG: the default key size (AES-256) through the full test suite,
+# AES-128 through the crypto tests, and a mistyped value refused rather than
+# turned into yes or no.
+    - name: Build wolfssl with CTR_DRBG
+      run: |
+        mkdir build
+        cd build
+        cmake -DWOLFSSL_CTR_DRBG=yes .. > /dev/null
+        grep -q '^#define WOLFSSL_DRBG_CTR$' wolfssl/options.h
+        # bash -e ignores a failing '!' command: test and exit explicitly.
+        if grep -q '^#define WOLFSSL_DRBG_CTR_AES128$' wolfssl/options.h; then
+          echo "::error::-DWOLFSSL_CTR_DRBG=yes defined WOLFSSL_DRBG_CTR_AES128"
+          exit 1
+        fi
+        cmake --build .
+        ctest -j $(nproc) --output-on-failure
+
+        cd ..
+        rm -rf build
+        mkdir build
+        cd build
+        cmake -DWOLFSSL_CRYPT_ONLY=yes -DWOLFSSL_CTR_DRBG=aes128 .. > /dev/null
+        grep -q '^#define WOLFSSL_DRBG_CTR$' wolfssl/options.h
+        grep -q '^#define WOLFSSL_DRBG_CTR_AES128$' wolfssl/options.h
+        cmake --build .
+        ctest -j $(nproc) --output-on-failure
+
+        cd ..
+        rm -rf build
+        mkdir build
+        cd build
+        if cmake -DWOLFSSL_CTR_DRBG=AES128 .. > cfg.log 2>&1; then
+          echo "::error::-DWOLFSSL_CTR_DRBG=AES128 was accepted"
+          exit 1
+        fi
+        grep -q "Invalid WOLFSSL_CTR_DRBG value 'AES128'" cfg.log
+
+        cd ..
+        rm -rf build
+
 # CMake build with user_settings.h
     - name: Build wolfssl with user_settings.h
       run: |
