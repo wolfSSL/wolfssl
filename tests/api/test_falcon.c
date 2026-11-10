@@ -818,8 +818,9 @@ int test_wc_falcon_error_paths(void)
 
 /* The pinned digests only reproduce under the DRBG they were produced with:
  * SHA-256 and SHA-512 Hash_DRBG take different seed sizes, so one seed gives
- * two unrelated streams. Hence the SHA-512 requirement below and the run-time
- * check for wc_Sha512Drbg_Disable(); anything bypassing the DRBG is excluded. */
+ * two unrelated streams. Hence the SHA-512 requirement below and the
+ * per-instance WC_RNG_INIT_FLAG_DRBG_SHA512; anything bypassing the DRBG is
+ * excluded. */
 #if defined(TEST_FALCON_HAVE_SIGN) && defined(WC_RNG_SEED_CB) && \
     defined(HAVE_HASHDRBG) && !defined(NO_SHA256) && \
     !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
@@ -934,14 +935,6 @@ int test_wc_falcon_deterministic(void)
         sig = prv + FALCON_MAX_KEY_SIZE;
     }
 
-    /* The random group can leave the SHA-512 DRBG disabled process-wide, which
-     * silently switches the stream. Skip rather than report six digest
-     * mismatches for a reason that has nothing to do with Falcon. */
-    if ((buf != NULL) && wc_Sha512Drbg_IsDisabled()) {
-        XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-        return TEST_SKIPPED;
-    }
-
     /* DoExpect, not ExpectIntEQ: the latter evaluates its argument only while
      * no earlier expectation has failed, so the restore at the end would be
      * skipped by the very failure it has to clean up after. */
@@ -964,8 +957,12 @@ int test_wc_falcon_deterministic(void)
         XMEMSET(&key, 0, sizeof(key));
         XMEMSET(&rng, 0, sizeof(rng));
 
-        /* Same reason: pair the free with an init that actually ran. */
-        if (wc_InitRng(&rng) == 0) {
+        /* Same reason: pair the free with an init that actually ran.  The
+         * SHA-512 DRBG is requested for this instance, so neither the
+         * process-wide flavor setting (which the random group can change)
+         * nor a preferred CTR_DRBG can switch the stream. */
+        if (wc_InitRng_ex2(&rng, NULL, INVALID_DEVID,
+                           WC_RNG_INIT_FLAG_DRBG_SHA512) == 0) {
             rngInited = 1;
         }
         ExpectIntEQ(rngInited, 1);

@@ -41,6 +41,12 @@
 #endif
 
 #include <wolfssl/wolfcrypt/random.h>
+#ifdef WOLFSSL_DRBG_CTR
+    #include <wolfssl/wolfcrypt/aes.h>
+    #if defined(HAVE_HASHDRBG) && !defined(HAVE_SELFTEST)
+        #include <tests/api/test_random_ctr_drbg_kats.h>
+    #endif
+#endif
 #include <wolfssl/wolfcrypt/types.h>
 #ifdef HAVE_ENTROPY_MEMUSE
     #include <wolfssl/wolfcrypt/wolfentropy.h>
@@ -152,6 +158,22 @@ int test_wc_RNG_ReseedBoundary(void)
     if (!drbgChecked && rng.drbgType == WC_DRBG_SHA512) {
         if (rng.drbg512 != NULL && rng.status == WC_DRBG_OK) {
             word64 startCtr = RESEED_CTR(&rng);
+            ExpectIntEQ(wc_RNG_GenerateBlock(&rng, out, sizeof(out)), 0);
+            if (RESEED_CTR(&rng) == startCtr + 1) {
+                RESEED_CTR(&rng) = WC_RESEED_INTERVAL - 1;
+                ExpectIntEQ(wc_RNG_GenerateBlock(&rng, out, sizeof(out)), 0);
+                ExpectTrue(RESEED_CTR(&rng) == WC_RESEED_INTERVAL);
+                ExpectIntEQ(wc_RNG_GenerateBlock(&rng, out, sizeof(out)), 0);
+                ExpectTrue(RESEED_CTR(&rng) == 2);
+                drbgChecked = 1;
+            }
+        }
+    }
+#endif
+#ifdef WOLFSSL_DRBG_CTR
+    if (!drbgChecked && rng.drbgType == WC_DRBG_CTR) {
+        if (rng.drbgctr != NULL && rng.status == WC_DRBG_OK) {
+            wc_drbg_reseed_ctr_t startCtr = RESEED_CTR(&rng);
             ExpectIntEQ(wc_RNG_GenerateBlock(&rng, out, sizeof(out)), 0);
             if (RESEED_CTR(&rng) == startCtr + 1) {
                 RESEED_CTR(&rng) = WC_RESEED_INTERVAL - 1;
@@ -1500,6 +1522,19 @@ int test_wc_RNG_DrbgDisable(void)
     WC_RNG rng;
     byte output[16];
 
+#ifdef WOLFSSL_DRBG_CTR
+    /* CTR_DRBG, when compiled in, is preferred over both Hash_DRBGs. */
+    ExpectIntEQ(wc_CtrDrbg_IsDisabled(), 0);
+    XMEMSET(&rng, 0, sizeof(WC_RNG));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(rng.drbgType, WC_DRBG_CTR);
+    ExpectIntEQ(wc_RNG_GenerateBlock(&rng, output, sizeof(output)), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    /* Take it out of the way for the Hash_DRBG cases below. */
+    ExpectIntEQ(wc_CtrDrbg_Disable(), 0);
+    ExpectIntEQ(wc_CtrDrbg_IsDisabled(), 1);
+#endif
+
     ExpectIntEQ(wc_Sha256Drbg_IsDisabled(), 0);
     ExpectIntEQ(wc_Sha512Drbg_IsDisabled(), 0);
 
@@ -1523,7 +1558,7 @@ int test_wc_RNG_DrbgDisable(void)
     ExpectIntEQ(wc_Sha256Drbg_Disable(), WC_NO_ERR_TRACE(BAD_STATE_E));
 
     /* Re-enable SHA-512, then disable SHA-256 instead (symmetric case). */
-    ExpectIntEQ(wc_Sha512Drbg_Enable(), 0);
+    DoExpectIntEQ(wc_Sha512Drbg_Enable(), 0);
     ExpectIntEQ(wc_Sha512Drbg_IsDisabled(), 0);
     ExpectIntEQ(wc_Sha256Drbg_Disable(), 0);
     ExpectIntEQ(wc_Sha256Drbg_IsDisabled(), 1);
@@ -1538,9 +1573,634 @@ int test_wc_RNG_DrbgDisable(void)
     ExpectIntEQ(wc_Sha512Drbg_Disable(), WC_NO_ERR_TRACE(BAD_STATE_E));
 
     /* Restore both enabled for any later use of the RNG in this
-     * process. */
-    ExpectIntEQ(wc_Sha256Drbg_Enable(), 0);
+     * process.  Every restore of the process-wide setting is a DoExpect:
+     * ExpectIntEQ stops evaluating its argument once an expectation has
+     * failed, which would leave flavors disabled for every later test. */
+    DoExpectIntEQ(wc_Sha256Drbg_Enable(), 0);
     ExpectIntEQ(wc_Sha256Drbg_IsDisabled(), 0);
+
+#ifdef WOLFSSL_DRBG_CTR
+    /* CTR_DRBG as the last flavor standing: both Hash_DRBGs may go, and
+     * then CTR_DRBG may not. */
+    DoExpectIntEQ(wc_CtrDrbg_Enable(), 0);
+    ExpectIntEQ(wc_CtrDrbg_IsDisabled(), 0);
+    ExpectIntEQ(wc_Sha256Drbg_Disable(), 0);
+    ExpectIntEQ(wc_Sha512Drbg_Disable(), 0);
+    ExpectIntEQ(wc_CtrDrbg_Disable(), WC_NO_ERR_TRACE(BAD_STATE_E));
+    XMEMSET(&rng, 0, sizeof(WC_RNG));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(rng.drbgType, WC_DRBG_CTR);
+    ExpectIntEQ(wc_RNG_GenerateBlock(&rng, output, sizeof(output)), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    DoExpectIntEQ(wc_Sha256Drbg_Enable(), 0);
+    DoExpectIntEQ(wc_Sha512Drbg_Enable(), 0);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* wc_CtrDrbg_*() runtime selectors where SHA-512 DRBG is not compiled in
+ * (test_wc_RNG_DrbgDisable() covers the SHA-512 builds): CTR_DRBG with
+ * SHA-256 DRBG, and a CTR_DRBG-only build (SHA-256 DRBG compiled in but
+ * starting disabled, or not compiled in at all).  The last enabled flavor is
+ * never disabled. */
+int test_wc_RNG_CtrDrbgSelect(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_HASHDRBG) && defined(WOLFSSL_DRBG_CTR) && \
+    !defined(WOLFSSL_DRBG_SHA512) && !defined(HAVE_SELFTEST) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_INTEL_RDRAND)
+    WC_RNG rng;
+    byte output[16];
+
+    /* CTR_DRBG is preferred, and the default flavor. */
+    ExpectIntEQ(wc_CtrDrbg_IsDisabled(), 0);
+    XMEMSET(&rng, 0, sizeof(WC_RNG));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(rng.drbgType, WC_DRBG_CTR);
+    ExpectIntEQ(wc_RNG_GenerateBlock(&rng, output, sizeof(output)), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+
+    if (! wc_Sha256Drbg_IsDisabled()) {
+        /* CTR_DRBG + SHA-256: either may go while the other stays. */
+        ExpectIntEQ(wc_Sha256Drbg_Disable(), 0);
+        ExpectIntEQ(wc_Sha256Drbg_IsDisabled(), 1);
+        ExpectIntEQ(wc_CtrDrbg_Disable(), WC_NO_ERR_TRACE(BAD_STATE_E));
+        XMEMSET(&rng, 0, sizeof(WC_RNG));
+        ExpectIntEQ(wc_InitRng(&rng), 0);
+        ExpectIntEQ(rng.drbgType, WC_DRBG_CTR);
+        DoExpectIntEQ(wc_FreeRng(&rng), 0);
+        /* DoExpect: restores of the process-wide setting must run even
+         * after a failed expectation. */
+        DoExpectIntEQ(wc_Sha256Drbg_Enable(), 0);
+
+        ExpectIntEQ(wc_CtrDrbg_Disable(), 0);
+        ExpectIntEQ(wc_CtrDrbg_IsDisabled(), 1);
+        ExpectIntEQ(wc_Sha256Drbg_Disable(), WC_NO_ERR_TRACE(BAD_STATE_E));
+        XMEMSET(&rng, 0, sizeof(WC_RNG));
+        ExpectIntEQ(wc_InitRng(&rng), 0);
+        ExpectIntEQ(rng.drbgType, WC_DRBG_SHA256);
+        ExpectIntEQ(wc_RNG_GenerateBlock(&rng, output, sizeof(output)), 0);
+        DoExpectIntEQ(wc_FreeRng(&rng), 0);
+        DoExpectIntEQ(wc_CtrDrbg_Enable(), 0);
+    }
+    else {
+        /* CTR_DRBG only: it cannot be disabled. */
+    #ifdef NO_SHA256
+        ExpectIntEQ(wc_CtrDrbg_Disable(), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    #else
+        ExpectIntEQ(wc_CtrDrbg_Disable(), WC_NO_ERR_TRACE(BAD_STATE_E));
+        /* ... but SHA-256 DRBG, compiled in, can still be asked for. */
+        XMEMSET(&rng, 0, sizeof(WC_RNG));
+        ExpectIntEQ(wc_InitRng_ex2(&rng, HEAP_HINT, INVALID_DEVID,
+                                   WC_RNG_INIT_FLAG_DRBG_SHA256), 0);
+        ExpectIntEQ(rng.drbgType, WC_DRBG_SHA256);
+        DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    #endif
+        ExpectIntEQ(wc_CtrDrbg_IsDisabled(), 0);
+    }
+    ExpectIntEQ(wc_CtrDrbg_IsDisabled(), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_HASHDRBG) && defined(WOLFSSL_DRBG_CTR) && \
+    defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_FIND) && \
+    defined(WOLFSSL_AES_COUNTER) && \
+    (!defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLFSSL_DRBG_CTR_ASYNC)) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_INTEL_RDRAND) && \
+    !defined(HAVE_SELFTEST)
+#define TEST_CTR_DRBG_FAIL_INJECT
+#include <wolfssl/wolfcrypt/cryptocb.h>
+
+#define TEST_CTR_DRBG_FAIL_DEVID 0x43545249 /* "CTRI" */
+#define TEST_CTR_DRBG_FAIL_MAX_OPS 64
+static const Aes* ctrDrbgFailTarget = NULL; /* the DRBG's own context */
+static int ctrDrbgFailAt = 0;    /* the AES operation to fail; 0: none */
+static int ctrDrbgAesOps = 0;    /* AES operations counted so far */
+/* Count every AES context, the health tests' own included, not only
+ * ctrDrbgFailTarget. */
+static int ctrDrbgFailAnyAes = 0;
+/* "Encrypt" every block on every context to zeros, and report success: a
+ * device returning wrong output, for the health tests' known answers. */
+static int ctrDrbgCorruptAes = 0;
+
+/* Crypto callback that offloads nothing.
+ *
+ * Counts the AES operations on the watched context (not the health tests'
+ * own contexts, unless ctrDrbgFailAnyAes is set) and fails the chosen one.
+ * With ctrDrbgCorruptAes set it instead handles every AES operation itself,
+ * writing zeros.
+ *
+ * @param [in]      devId  Device identifier.
+ * @param [in, out] info   Operation to perform.
+ * @param [in]      ctx    Device context: unused.
+ *
+ * @return  0 when the output was written as zeros.
+ * @return  WC_HW_E for the operation chosen to fail.
+ * @return  CRYPTOCB_UNAVAILABLE to have software do the operation.
+ */
+static int test_CtrDrbg_FailCb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    const Aes* aes = NULL;
+    byte* out = NULL;
+    word32 sz = 0;
+
+    (void)devId;
+    (void)ctx;
+    if (info->algo_type != WC_ALGO_TYPE_CIPHER)
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    switch (info->cipher.type) {
+        case WC_CIPHER_AES_CBC:
+            aes = info->cipher.aescbc.aes;
+            out = info->cipher.aescbc.out;
+            sz = info->cipher.aescbc.sz;
+            break;
+        case WC_CIPHER_AES_CTR:
+            aes = info->cipher.aesctr.aes;
+            out = info->cipher.aesctr.out;
+            sz = info->cipher.aesctr.sz;
+            break;
+    #if defined(HAVE_AES_ECB) || defined(WOLFSSL_AES_DIRECT)
+        case WC_CIPHER_AES_ECB:
+            aes = info->cipher.aesecb.aes;
+            out = info->cipher.aesecb.out;
+            sz = info->cipher.aesecb.sz;
+            break;
+    #endif
+        default:
+            break;
+    }
+    if ((aes != NULL) && ctrDrbgCorruptAes) {
+        XMEMSET(out, 0, sz);
+        return 0;
+    }
+    if ((aes != NULL) && (ctrDrbgFailAnyAes || (aes == ctrDrbgFailTarget))) {
+        ctrDrbgAesOps++;
+        if (ctrDrbgAesOps == ctrDrbgFailAt)
+            return WC_NO_ERR_TRACE(WC_HW_E);
+    }
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+
+/* The state is Key and V, and its cipher context is at rest on Key. */
+static int test_CtrDrbg_StateIs(struct DRBG_CTR_internal* drbg,
+                                const byte* Key, const byte* V)
+{
+    EXPECT_DECLS;
+    static const byte zeroIv[WC_AES_BLOCK_SIZE] = { 0 };
+    Aes ref;
+
+    /* ref first: Expect* skips its argument after a failed check, which
+     * would leave ref uninitialized for wc_AesFree(). */
+    ExpectIntEQ(wc_AesInit(&ref, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectBufEQ(drbg->Key, Key, sizeof(drbg->Key));
+    ExpectBufEQ(drbg->V, V, sizeof(drbg->V));
+    ExpectIntEQ(drbg->aesKeyed, 1);
+    ExpectBufEQ(drbg->aes.reg, zeroIv, sizeof(zeroIv));
+    ExpectIntEQ(wc_AesSetKey(&ref, Key, drbg->keySz, NULL, AES_ENCRYPTION),
+                0);
+    ExpectBufEQ(drbg->aes.key, ref.key, sizeof(ref.key));
+    wc_AesFree(&ref);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* CTR_DRBG failure contract: when any AES operation of a generate, a stir or
+ * a reseed fails, the state (Key, V, reseed counter) is unchanged, the
+ * cipher context
+ * is back at rest on the old Key, the caller's output is wiped (the part
+ * already written straight to it included), and the next call carries on
+ * from the old state. */
+int test_wc_RNG_CtrDrbg_FailureState(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CTR_DRBG_FAIL_INJECT
+    static const byte zeros[300] = { 0 };
+    WC_RNG rng;
+    struct DRBG_CTR_internal* drbg = NULL;
+    byte Key[WC_DRBG_CTR_MAX_KEY_SZ];
+    byte V[WC_DRBG_CTR_BLOCK_SZ];
+    byte ctr[WC_AES_BLOCK_SIZE];
+    byte out[300];   /* > CTR_DRBG_FUSED_MAX: direct and fused parts */
+    byte expect[300];
+    byte add[48];
+    wc_drbg_reseed_ctr_t reseedCtr = 0;
+    Aes ref;
+    int ret;
+    int k;
+    int i;
+
+    XMEMSET(add, 0x3c, sizeof(add));
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_CTR_DRBG_FAIL_DEVID,
+                                           test_CtrDrbg_FailCb, NULL), 0);
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng_ex2(&rng, HEAP_HINT, TEST_CTR_DRBG_FAIL_DEVID,
+                               WC_RNG_INIT_FLAG_DRBG_CTR), 0);
+    ExpectIntEQ(rng.drbgType, WC_DRBG_CTR);
+    ExpectNotNull(drbg = (struct DRBG_CTR_internal*)rng.drbgctr);
+    if (drbg != NULL)
+        ctrDrbgFailTarget = &drbg->aes;
+
+    /* Generate: fail each AES operation in turn, until one runs clean. */
+    ret = -1;
+    for (k = 1; (k <= TEST_CTR_DRBG_FAIL_MAX_OPS) && EXPECT_SUCCESS(); k++) {
+        XMEMCPY(Key, drbg->Key, sizeof(Key));
+        XMEMCPY(V, drbg->V, sizeof(V));
+        reseedCtr = rng.reseedCtr;
+        XMEMSET(out, 0xa5, sizeof(out));
+        ctrDrbgAesOps = 0;
+        ctrDrbgFailAt = k;
+        ret = wc_RNG_GenerateBlock(&rng, out, sizeof(out));
+        ctrDrbgFailAt = 0;
+        if (ret == 0)
+            break;
+        ExpectBufEQ(out, zeros, sizeof(out));
+        ExpectTrue(rng.reseedCtr == reseedCtr);
+        ExpectIntEQ(test_CtrDrbg_StateIs(drbg, Key, V), TEST_SUCCESS);
+    }
+    ExpectIntEQ(ret, 0);
+    ExpectIntGT(k, 1);
+    /* ... and that one is the old state's output: E(Key, V+1) || ... */
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(ctr, V, sizeof(ctr));
+        /* WC_OCTET: a byte may be wider than an octet (C28x). */
+        for (i = WC_AES_BLOCK_SIZE - 1; i >= 0; i--) {
+            ctr[i] = WC_OCTET(ctr[i] + 1);
+            if (ctr[i] != 0)
+                break;
+        }
+        XMEMSET(expect, 0, sizeof(expect));
+        ExpectIntEQ(wc_AesInit(&ref, HEAP_HINT, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_AesSetKey(&ref, Key, drbg->keySz, ctr,
+                                 AES_ENCRYPTION), 0);
+        ExpectIntEQ(wc_AesCtrEncrypt(&ref, expect, expect, sizeof(expect)),
+                    0);
+        wc_AesFree(&ref);
+        ExpectBufEQ(out, expect, sizeof(out));
+        ExpectTrue(rng.reseedCtr == reseedCtr + 1);
+    }
+
+    /* Stir (the additional-input path: the df's CBC, then AES-CTR). */
+    ret = -1;
+    for (k = 1; (k <= TEST_CTR_DRBG_FAIL_MAX_OPS) && EXPECT_SUCCESS(); k++) {
+        XMEMCPY(Key, drbg->Key, sizeof(Key));
+        XMEMCPY(V, drbg->V, sizeof(V));
+        reseedCtr = rng.reseedCtr;
+        ctrDrbgAesOps = 0;
+        ctrDrbgFailAt = k;
+        ret = wc_RNG_DRBG_Stir(&rng, add, sizeof(add));
+        ctrDrbgFailAt = 0;
+        if (ret == 0)
+            break;
+        ExpectTrue(rng.reseedCtr == reseedCtr);
+        ExpectIntEQ(test_CtrDrbg_StateIs(drbg, Key, V), TEST_SUCCESS);
+    }
+    ExpectIntEQ(ret, 0);
+    ExpectIntGT(k, 2);   /* the df and the Update both reached */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(XMEMCMP(drbg->Key, Key, sizeof(Key)) == 0 &&
+                    XMEMCMP(drbg->V, V, sizeof(V)) == 0, 0);
+        ExpectIntEQ(wc_RNG_GenerateBlock(&rng, out, sizeof(out)), 0);
+    }
+
+#if !(defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE))
+    /* Reseed (Ctr_DRBG_Seed: the df, then the Update).  User reseeds of a
+     * conformant RBGC instance are refused, so not there. */
+    ret = -1;
+    for (k = 1; (k <= TEST_CTR_DRBG_FAIL_MAX_OPS) && EXPECT_SUCCESS(); k++) {
+        XMEMCPY(Key, drbg->Key, sizeof(Key));
+        XMEMCPY(V, drbg->V, sizeof(V));
+        reseedCtr = rng.reseedCtr;
+        ctrDrbgAesOps = 0;
+        ctrDrbgFailAt = k;
+        ret = wc_RNG_DRBG_Reseed(&rng, add, sizeof(add));
+        ctrDrbgFailAt = 0;
+        if (ret == 0)
+            break;
+        ExpectTrue(rng.reseedCtr == reseedCtr);
+        ExpectIntEQ(test_CtrDrbg_StateIs(drbg, Key, V), TEST_SUCCESS);
+    }
+    ExpectIntEQ(ret, 0);
+    ExpectIntGT(k, 2);
+    ExpectTrue(rng.reseedCtr == 1);
+    ExpectIntEQ(wc_RNG_GenerateBlock(&rng, out, sizeof(out)), 0);
+#endif
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    ctrDrbgFailTarget = NULL;
+    wc_CryptoCb_UnRegisterDevice(TEST_CTR_DRBG_FAIL_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* CTR_DRBG health tests on a failing or lying device.
+ *
+ * The CAVP procedure, wc_RNG_HealthTest_CTR_ex(), fails cleanly whichever of
+ * its AES operations fails.  The known-answer test run at instantiation and
+ * at reseed fails when an AES operation fails, and when the device returns
+ * wrong output: the known answer does not match.
+ *
+ * @return  TEST_SUCCESS when all checks pass.
+ * @return  TEST_FAIL otherwise.
+ */
+int test_wc_RNG_CtrDrbg_HealthTestFaults(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CTR_DRBG_FAIL_INJECT
+    WC_RNG rng;
+    byte ent[48];
+    byte nonce[16];
+    byte add[16];
+    byte out[64];
+    int ret;
+    int k;
+
+    XMEMSET(ent, 0x11, sizeof(ent));
+    XMEMSET(nonce, 0x22, sizeof(nonce));
+    XMEMSET(add, 0x33, sizeof(add));
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_CTR_DRBG_FAIL_DEVID,
+        test_CtrDrbg_FailCb, NULL), 0);
+    ctrDrbgFailAnyAes = 1;
+
+    /* CAVP procedure with prediction resistance: fail each AES operation in
+     * turn (the instantiate's, the reseeds' and the generates'), until one
+     * runs clean. */
+    ret = -1;
+    for (k = 1; (k <= TEST_CTR_DRBG_FAIL_MAX_OPS) && EXPECT_SUCCESS(); k++) {
+        ctrDrbgAesOps = 0;
+        ctrDrbgFailAt = k;
+        ret = wc_RNG_HealthTest_CTR_ex(WC_DRBG_CTR_KEY_SZ, 1,
+            nonce, sizeof(nonce), NULL, 0, ent, sizeof(ent),
+            ent, sizeof(ent), ent, sizeof(ent), add, sizeof(add),
+            add, sizeof(add), NULL, 0, out, sizeof(out), HEAP_HINT,
+            TEST_CTR_DRBG_FAIL_DEVID);
+        ctrDrbgFailAt = 0;
+        if (ret == 0)
+            break;
+        /* WC_HW_E itself, or WC_FAILURE for a DRBG_FAILURE. */
+        ExpectIntLT(ret, 0);
+    }
+    ExpectIntEQ(ret, 0);
+    ExpectIntGT(k, 4);
+
+    /* Instantiation: fail each AES operation in turn, the known-answer
+     * test's included, until one runs clean. */
+    ret = -1;
+    for (k = 1; (k <= TEST_CTR_DRBG_FAIL_MAX_OPS) && EXPECT_SUCCESS(); k++) {
+        XMEMSET(&rng, 0, sizeof(rng));
+        ctrDrbgAesOps = 0;
+        ctrDrbgFailAt = k;
+        ret = wc_InitRng_ex2(&rng, HEAP_HINT, TEST_CTR_DRBG_FAIL_DEVID,
+            WC_RNG_INIT_FLAG_DRBG_CTR);
+        ctrDrbgFailAt = 0;
+        if (ret == 0)
+            break;
+        ExpectIntNE(ret, 0);
+    }
+    ExpectIntEQ(ret, 0);
+    ExpectIntGT(k, 1);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+
+    /* Instantiation on a device giving wrong output: the known answer does
+     * not match. */
+    XMEMSET(&rng, 0, sizeof(rng));
+    ctrDrbgCorruptAes = 1;
+    ret = wc_InitRng_ex2(&rng, HEAP_HINT, TEST_CTR_DRBG_FAIL_DEVID,
+        WC_RNG_INIT_FLAG_DRBG_CTR);
+    ctrDrbgCorruptAes = 0;
+    ExpectIntNE(ret, 0);
+
+    /* Reseed: its known-answer test runs first, so the first AES operation
+     * is the test's. */
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng_ex2(&rng, HEAP_HINT, TEST_CTR_DRBG_FAIL_DEVID,
+        WC_RNG_INIT_FLAG_DRBG_CTR), 0);
+    ExpectIntEQ(wc_RNG_DRBG_ScheduleReseed(&rng), 0);
+    ctrDrbgAesOps = 0;
+    ctrDrbgFailAt = 1;
+    ExpectIntNE(wc_RNG_GenerateBlock(&rng, out, sizeof(out)), 0);
+    ctrDrbgFailAt = 0;
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+
+    /* Reseed on a device giving wrong output. */
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng_ex2(&rng, HEAP_HINT, TEST_CTR_DRBG_FAIL_DEVID,
+        WC_RNG_INIT_FLAG_DRBG_CTR), 0);
+    ExpectIntEQ(wc_RNG_DRBG_ScheduleReseed(&rng), 0);
+    ctrDrbgCorruptAes = 1;
+    ExpectIntNE(wc_RNG_GenerateBlock(&rng, out, sizeof(out)), 0);
+    ctrDrbgCorruptAes = 0;
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+
+    ctrDrbgFailAnyAes = 0;
+    wc_CryptoCb_UnRegisterDevice(TEST_CTR_DRBG_FAIL_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_HASHDRBG) && defined(WOLFSSL_DRBG_CTR) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_INTEL_RDRAND) && \
+    !defined(HAVE_SELFTEST)
+#define TEST_CTR_DRBG_DECISIONS
+#endif
+
+/* CTR_DRBG arms of the shared DRBG accessors and of the CAVP procedure.
+ *
+ * A CTR_DRBG WC_RNG with its state pointer cleared is not present and cannot
+ * be stirred; a SHA-256 one takes no CTR_DRBG arm.  The CAVP procedure
+ * rejects each input it would drop, and runs with each optional input
+ * absent: NULL, or present with no length.
+ *
+ * @return  TEST_SUCCESS when all checks pass.
+ * @return  TEST_FAIL otherwise.
+ */
+int test_wc_RNG_CtrDrbgDecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CTR_DRBG_DECISIONS
+    WC_RNG rng;
+    byte ent[48];
+    byte nonce[16];
+    byte add[16];
+    byte out[64];
+    void* saved = NULL;
+    const word32 keySz = WC_DRBG_CTR_KEY_SZ;
+#ifdef WOLFSSL_TEST_STATIC_BUILD
+    wc_drbg_reseed_ctr_t ctr;
+#endif
+
+    XMEMSET(ent, 0x11, sizeof(ent));
+    XMEMSET(nonce, 0x22, sizeof(nonce));
+    XMEMSET(add, 0x33, sizeof(add));
+
+    /* CTR_DRBG: present and stirred, then neither with no state. */
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng_ex2(&rng, HEAP_HINT, INVALID_DEVID,
+        WC_RNG_INIT_FLAG_DRBG_CTR), 0);
+    ExpectIntEQ(rng.drbgType, WC_DRBG_CTR);
+    ExpectIntEQ(wc_RNG_DRBG_Present(&rng), 1);
+#ifdef WOLFSSL_TEST_STATIC_BUILD
+    ExpectIntEQ(wc_RNG_DRBG_GetReseedCtr(&rng, &ctr), 0);
+#endif
+    ExpectIntEQ(wc_RNG_DRBG_Stir(&rng, add, sizeof(add)), 0);
+    if (EXPECT_SUCCESS()) {
+        saved = rng.drbgctr;
+        rng.drbgctr = NULL;
+        ExpectIntEQ(wc_RNG_DRBG_Present(&rng), 0);
+        ExpectIntEQ(wc_RNG_DRBG_Stir(&rng, add, sizeof(add)),
+            WC_NO_ERR_TRACE(RNG_FAILURE_E));
+        rng.drbgctr = (struct DRBG_CTR *)saved;
+    }
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+
+#if !defined(NO_SHA256) && !defined(WOLFSSL_NO_SHA256_DRBG)
+    /* SHA-256: the CTR_DRBG stir arm is not taken. */
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng_ex2(&rng, HEAP_HINT, INVALID_DEVID,
+        WC_RNG_INIT_FLAG_DRBG_SHA256), 0);
+    ExpectIntEQ(rng.drbgType, WC_DRBG_SHA256);
+    ExpectIntEQ(wc_RNG_DRBG_Stir(&rng, add, sizeof(add)), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    /* SHA-512, no longer the default: stirred (a generate with no output),
+     * then a SHA-512 WC_RNG with no state freed. */
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng_ex2(&rng, HEAP_HINT, INVALID_DEVID,
+        WC_RNG_INIT_FLAG_DRBG_SHA512), 0);
+    ExpectIntEQ(rng.drbgType, WC_DRBG_SHA512);
+    ExpectIntEQ(wc_RNG_DRBG_Stir(&rng, add, sizeof(add)), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    XMEMSET(&rng, 0, sizeof(rng));
+    rng.drbgType = WC_DRBG_SHA512;
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+
+    /* Bad output buffer: NULL, and longer than one request may be. */
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 0, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), NULL, 0, NULL, 0, NULL, 0, NULL, 0,
+        NULL, 0, NULL, sizeof(out), HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 0, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), NULL, 0, NULL, 0, NULL, 0, NULL, 0,
+        NULL, 0, out, (word32)RNG_MAX_BLOCK_LEN + 1, HEAP_HINT,
+        INVALID_DEVID), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* A NULL input with a length: personalization, second additional. */
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 0, nonce, sizeof(nonce),
+        NULL, 1, ent, sizeof(ent), NULL, 0, NULL, 0, NULL, 0, NULL, 0,
+        NULL, 0, out, sizeof(out), HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 0, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), NULL, 0, NULL, 0, NULL, 0, NULL, 1,
+        NULL, 0, out, sizeof(out), HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* ... and the same with the second additional input given. */
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 0, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), NULL, 0, NULL, 0, NULL, 0, add, 1,
+        NULL, 0, out, sizeof(out), HEAP_HINT, INVALID_DEVID), 0);
+
+    /* Prediction resistance with both reseeds and their additional input,
+     * then each additional input with its reseed skipped. */
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 1, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), ent, sizeof(ent), ent, sizeof(ent),
+        add, sizeof(add), add, sizeof(add), NULL, 0, out, sizeof(out),
+        HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 1, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), ent, 0, ent, sizeof(ent),
+        add, sizeof(add), add, sizeof(add), NULL, 0, out, sizeof(out),
+        HEAP_HINT, INVALID_DEVID), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 1, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), ent, sizeof(ent), ent, 0,
+        add, sizeof(add), add, sizeof(add), NULL, 0, out, sizeof(out),
+        HEAP_HINT, INVALID_DEVID), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* ... and the same with no second additional input. */
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 1, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), ent, sizeof(ent), ent, 0,
+        add, sizeof(add), NULL, 0, NULL, 0, out, sizeof(out),
+        HEAP_HINT, INVALID_DEVID), 0);
+
+    /* Prediction resistance with no reseed: the entropy inputs NULL, then
+     * present with no length. */
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 1, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), NULL, 0, NULL, 0, NULL, 0, NULL, 0,
+        NULL, 0, out, sizeof(out), HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 1, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), ent, 0, ent, 0, NULL, 0, NULL, 0,
+        NULL, 0, out, sizeof(out), HEAP_HINT, INVALID_DEVID), 0);
+    /* No prediction resistance: the reseed's entropy present with no
+     * length, and the first additional input too. */
+    ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(keySz, 0, nonce, sizeof(nonce),
+        NULL, 0, ent, sizeof(ent), ent, 0, NULL, 0, add, 0, NULL, 0,
+        NULL, 0, out, sizeof(out), HEAP_HINT, INVALID_DEVID), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* CTR_DRBG backtracking resistance at rest: where the AES context lives in
+ * the DRBG state, after every operation it must hold the key schedule of the
+ * state's current Key (never the Key just retired, which with the counter
+ * would recompute the output just returned) and a zero IV (never a counter or
+ * a derivation-function chaining value). */
+int test_wc_RNG_CtrDrbg_AtRest(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_HASHDRBG) && defined(WOLFSSL_DRBG_CTR) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_INTEL_RDRAND) && \
+    !defined(HAVE_SELFTEST)
+    static const word32 sizes[] = { 0, 1, 15, 16, 17, 33, 128, 129, 143, 300 };
+    static const byte zeroIv[WC_AES_BLOCK_SIZE] = { 0 };
+    WC_RNG rng;
+    Aes ref;
+    byte out[300];
+    byte seed[64];
+    int i;
+
+    XMEMSET(seed, 0x5a, sizeof(seed));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng_ex2(&rng, HEAP_HINT, INVALID_DEVID,
+                               WC_RNG_INIT_FLAG_DRBG_CTR), 0);
+    for (i = 0; (i < 30) && EXPECT_SUCCESS(); i++) {
+        struct DRBG_CTR_internal* drbg =
+            (struct DRBG_CTR_internal*)rng.drbgctr;
+
+        switch (i % 3) {
+            case 0:
+                ExpectIntEQ(wc_RNG_GenerateBlock(&rng, out,
+                    sizes[i % (sizeof(sizes) / sizeof(sizes[0]))]), 0);
+                break;
+            case 1:
+                ExpectIntEQ(wc_RNG_DRBG_Stir(&rng, seed, sizeof(seed)), 0);
+                break;
+            default:
+            #if defined(WC_RNG_HAVE_RBGC) && \
+                defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
+                /* user reseeds of a conformant instance are refused here;
+                 * reseed from the primary source instead, the seed as
+                 * additional input. */
+                ExpectIntEQ(wc_RNG_DRBG_Reseed(&rng, seed, sizeof(seed)),
+                            WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E));
+                ExpectIntEQ(wc_RNG_DRBG_Reseed_Now(&rng, seed, sizeof(seed)),
+                            0);
+            #else
+                ExpectIntEQ(wc_RNG_DRBG_Reseed(&rng, seed, sizeof(seed)), 0);
+            #endif
+                break;
+        }
+        ExpectNotNull(drbg);
+        if (EXPECT_SUCCESS()) {
+            /* ref first: Expect* skips its argument after a failed check,
+             * which would leave ref uninitialized for wc_AesFree(). */
+            ExpectIntEQ(wc_AesInit(&ref, HEAP_HINT, INVALID_DEVID), 0);
+            ExpectIntEQ(drbg->aesKeyed, 1);
+            ExpectIntEQ(XMEMCMP(drbg->aes.reg, zeroIv, sizeof(zeroIv)), 0);
+            ExpectIntEQ(wc_AesSetKey(&ref, drbg->Key, drbg->keySz, NULL,
+                                     AES_ENCRYPTION), 0);
+            ExpectIntEQ(XMEMCMP(drbg->aes.key, ref.key, sizeof(ref.key)), 0);
+            wc_AesFree(&ref);
+        }
+    }
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
 #endif
     return EXPECT_RESULT();
 }
@@ -1653,21 +2313,38 @@ int test_wc_DrbgFeatureCoverage(void)
     word32 i;
     int    j;
 
-    for (j = 0; j < 2; j++) {
+    for (j = 0; j < 3; j++) {
+    #ifdef WOLFSSL_DRBG_CTR
+        /* j==2: CTR_DRBG, which is preferred whenever enabled.  Set at the
+         * top of every iteration, so the `continue` below (no SHA-512) can
+         * not leave it disabled for j==2. */
+        if (j < 2)
+            (void)wc_CtrDrbg_Disable();
+        else
+            (void)wc_CtrDrbg_Enable();
+    #else
+        if (j == 2)
+            break;
+    #endif
     #if defined(WOLFSSL_DRBG_SHA512) && \
         (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
         /* j==0: SHA-256 width (disable SHA-512); j==1: SHA-512 width. */
         if (j == 0)
             (void)wc_Sha512Drbg_Disable();
-        else
+        else if (j == 1)
             (void)wc_Sha256Drbg_Disable();
     #else
         if (j == 1)
-            break; /* only one width compiled in */
+            continue; /* only one width compiled in */
     #endif
 
         XMEMSET(&rng, 0, sizeof(rng));
         ExpectIntEQ(wc_InitRng_ex(&rng, HEAP_HINT, INVALID_DEVID), 0);
+    #ifdef WOLFSSL_DRBG_CTR
+        /* the CTR_DRBG pass must really be CTR_DRBG */
+        if (j == 2)
+            ExpectIntEQ(rng.drbgType, WC_DRBG_CTR);
+    #endif
 
         for (i = 0; i < (word32)(sizeof(sizes) / sizeof(sizes[0])); i++) {
             XMEMSET(big, 0, sizeof(big));
@@ -1713,6 +2390,21 @@ int test_wc_DrbgFeatureCoverage(void)
             }
         }
     #endif
+    #ifdef WOLFSSL_DRBG_CTR
+        if (rng.drbgType == WC_DRBG_CTR) {
+            if (rng.drbgctr != NULL && rng.status == WC_DRBG_OK) {
+                wc_drbg_reseed_ctr_t startCtr = RESEED_CTR(&rng);
+                ExpectIntEQ(wc_RNG_GenerateBlock(&rng, big, 32), 0);
+                if (RESEED_CTR(&rng) == startCtr + 1) {
+                    RESEED_CTR(&rng) = WC_RESEED_INTERVAL - 1;
+                    ExpectIntEQ(wc_RNG_GenerateBlock(&rng, big, 32), 0);
+                    ExpectTrue(RESEED_CTR(&rng) == WC_RESEED_INTERVAL);
+                    ExpectIntEQ(wc_RNG_GenerateBlock(&rng, big, 32), 0);
+                    ExpectTrue(RESEED_CTR(&rng) == 2);
+                }
+            }
+        }
+    #endif
         DoExpectIntEQ(wc_FreeRng(&rng), 0);
 
     #if defined(WOLFSSL_DRBG_SHA512) && \
@@ -1720,6 +2412,9 @@ int test_wc_DrbgFeatureCoverage(void)
         /* Restore both widths for later tests sharing this process. */
         (void)wc_Sha256Drbg_Enable();
         (void)wc_Sha512Drbg_Enable();
+    #endif
+    #ifdef WOLFSSL_DRBG_CTR
+        (void)wc_CtrDrbg_Enable();
     #endif
     }
 #endif
@@ -1747,6 +2442,12 @@ int test_wc_DrbgReworkDecisionCoverage(void)
 
     XMEMSET(seed, 7, sizeof(seed));
     XMEMSET(nonce, 9, sizeof(nonce));
+#ifdef WOLFSSL_DRBG_CTR
+    /* CTR_DRBG is preferred over both widths: out of the way, so each
+     * section below gets the width it asks for.  Refused, and harmless,
+     * where it is the only flavor. */
+    (void)wc_CtrDrbg_Disable();
+#endif
 
 #if defined(WOLFSSL_DRBG_SHA512) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
@@ -1896,6 +2597,9 @@ int test_wc_DrbgReworkDecisionCoverage(void)
      * disabled through the nonce section so those entry points run on
      * the SHA-256 width. */
     (void)wc_Sha512Drbg_Enable();
+#endif
+#ifdef WOLFSSL_DRBG_CTR
+    (void)wc_CtrDrbg_Enable();
 #endif
 #endif
     return EXPECT_RESULT();
@@ -2533,6 +3237,121 @@ int test_wc_RNG_Fork(void)
     }
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_HASHDRBG) && defined(WOLFSSL_DRBG_CTR) && \
+    !defined(HAVE_SELFTEST)
+#define TEST_CTR_DRBG_KAT_MAX 64  /* bytes: the longest input or output */
+
+/* Hex string to bytes.  Returns the byte count, or -1 if it does not fit or
+ * is not hex. */
+static int test_CtrDrbgKat_Hex(const char* hex, byte* out)
+{
+    int n = 0;
+    int i;
+    int nib;
+    byte b = 0;
+
+    for (i = 0; hex[i] != '\0'; i++) {
+        char c = hex[i];
+
+        if ((c >= '0') && (c <= '9'))
+            nib = c - '0';
+        else if ((c >= 'a') && (c <= 'f'))
+            nib = c - 'a' + 10;
+        else if ((c >= 'A') && (c <= 'F'))
+            nib = c - 'A' + 10;
+        else
+            return -1;
+        b = (byte)((b << 4) | nib);
+        if ((i & 1) == 1) {
+            if (n == TEST_CTR_DRBG_KAT_MAX)
+                return -1;
+            out[n++] = b;
+            b = 0;
+        }
+    }
+    return ((i & 1) == 0) ? n : -1;
+}
+#endif
+
+/* AES CTR_DRBG against NIST CAVP: COUNT = 0 of every use-df parameter group
+ * (test_random_ctr_drbg_kats.h) through wc_RNG_HealthTest_CTR_ex(), for each
+ * AES key size compiled in.  testwolfcrypt carries four of these; this runs
+ * all 96 groups -- every nonce, personalization string and additional input
+ * length, without reseed, with one, and with prediction resistance. */
+int test_wc_RNG_HealthTest_CTR_CAVP(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_HASHDRBG) && defined(WOLFSSL_DRBG_CTR) && \
+    !defined(HAVE_SELFTEST)
+    byte nonce[TEST_CTR_DRBG_KAT_MAX];
+    byte perso[TEST_CTR_DRBG_KAT_MAX];
+    byte entropyA[TEST_CTR_DRBG_KAT_MAX];
+    byte entropyB[TEST_CTR_DRBG_KAT_MAX];
+    byte entropyC[TEST_CTR_DRBG_KAT_MAX];
+    byte addA[TEST_CTR_DRBG_KAT_MAX];
+    byte addB[TEST_CTR_DRBG_KAT_MAX];
+    byte addReseed[TEST_CTR_DRBG_KAT_MAX];
+    byte expected[TEST_CTR_DRBG_KAT_MAX];
+    byte output[TEST_CTR_DRBG_KAT_MAX];
+    int nonceSz, persoSz, entropyASz, entropyBSz, entropyCSz;
+    int addASz, addBSz, addReseedSz, outSz;
+    int ran = 0;
+    word32 i;
+
+    for (i = 0; (i < (word32)(sizeof(ctrDrbgKats) / sizeof(ctrDrbgKats[0])))
+                && EXPECT_SUCCESS(); i++) {
+        const CtrDrbgKat* kat = &ctrDrbgKats[i];
+
+    #ifndef WOLFSSL_AES_128
+        if (kat->keySz == 16)
+            continue;
+    #endif
+    #ifndef WOLFSSL_AES_256
+        if (kat->keySz == 32)
+            continue;
+    #endif
+        nonceSz = test_CtrDrbgKat_Hex(kat->nonce, nonce);
+        persoSz = test_CtrDrbgKat_Hex(kat->perso, perso);
+        entropyASz = test_CtrDrbgKat_Hex(kat->entropyA, entropyA);
+        entropyBSz = test_CtrDrbgKat_Hex(kat->entropyB, entropyB);
+        entropyCSz = test_CtrDrbgKat_Hex(kat->entropyC, entropyC);
+        addASz = test_CtrDrbgKat_Hex(kat->addA, addA);
+        addBSz = test_CtrDrbgKat_Hex(kat->addB, addB);
+        addReseedSz = test_CtrDrbgKat_Hex(kat->addReseed, addReseed);
+        outSz = test_CtrDrbgKat_Hex(kat->output, expected);
+        ExpectTrue((nonceSz >= 0) && (persoSz >= 0) && (entropyASz > 0) &&
+                   (entropyBSz >= 0) && (entropyCSz >= 0) && (addASz >= 0) &&
+                   (addBSz >= 0) && (addReseedSz >= 0) && (outSz > 0));
+        if (EXPECT_FAIL())
+            break;
+
+        /* An empty input goes in as NULL, as a caller without one would. */
+        XMEMSET(output, 0, sizeof(output));
+        ExpectIntEQ(wc_RNG_HealthTest_CTR_ex(kat->keySz, kat->predResistance,
+            (nonceSz > 0) ? nonce : NULL, (word32)nonceSz,
+            (persoSz > 0) ? perso : NULL, (word32)persoSz,
+            entropyA, (word32)entropyASz,
+            (entropyBSz > 0) ? entropyB : NULL, (word32)entropyBSz,
+            (entropyCSz > 0) ? entropyC : NULL, (word32)entropyCSz,
+            (addASz > 0) ? addA : NULL, (word32)addASz,
+            (addBSz > 0) ? addB : NULL, (word32)addBSz,
+            (addReseedSz > 0) ? addReseed : NULL, (word32)addReseedSz,
+            output, (word32)outSz, HEAP_HINT, INVALID_DEVID), 0);
+        ExpectBufEQ(output, expected, outSz);
+        ran++;
+    }
+    /* Each key size compiled in runs its 48. */
+#ifdef WOLFSSL_AES_128
+    ran -= 48;
+#endif
+#ifdef WOLFSSL_AES_256
+    ran -= 48;
+#endif
+    ExpectIntEQ(ran, 0);
 #endif
     return EXPECT_RESULT();
 }

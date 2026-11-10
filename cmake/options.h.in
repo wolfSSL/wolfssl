@@ -137,6 +137,12 @@ extern "C" {
 #cmakedefine HAVE_FFDHE_2048
 #undef HAVE_HASHDRBG
 #cmakedefine HAVE_HASHDRBG
+#undef WOLFSSL_DRBG_CTR
+#cmakedefine WOLFSSL_DRBG_CTR
+#undef WOLFSSL_DRBG_CTR_AES128
+#cmakedefine WOLFSSL_DRBG_CTR_AES128
+#undef WOLFSSL_DRBG_CTR_AES256
+#cmakedefine WOLFSSL_DRBG_CTR_AES256
 #undef HAVE_HKDF
 #cmakedefine HAVE_HKDF
 #undef WOLFSSL_PUF
