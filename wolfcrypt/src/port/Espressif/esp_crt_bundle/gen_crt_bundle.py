@@ -43,7 +43,18 @@ import re
 import unicodedata
 import struct
 import sys
+import warnings
 from io import open
+
+# Some roots that Mozilla still trusts (e.g. Go Daddy Root Certificate
+# Authority - G2) have serial number 0, which RFC 5280 disallows. cryptography
+# warns when it parses them; it will keep accepting them while common trust
+# stores need it: https://github.com/pyca/cryptography/issues/12948
+# Ignore just that warning, so the build log stays clean and builds that turn
+# warnings into errors (PYTHONWARNINGS=error) still work.
+warnings.filterwarnings(
+    'ignore',
+    message="Parsed a serial number which wasn't positive")
 
 try:
     from cryptography import x509
