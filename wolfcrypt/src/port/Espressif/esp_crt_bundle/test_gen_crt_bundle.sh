@@ -31,6 +31,7 @@ PY=${1:-python3}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 FAILED=0
+PYENV=
 
 # Number of certificates in the given PEM files.
 pem_count() {
@@ -43,7 +44,8 @@ run_mode() {
     EXPECT=$2
     shift 2
     rm -f "$WORK/x509_crt_bundle_wolfssl"
-    if ! (cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@"); then
+    # shellcheck disable=SC2086 # PYENV is empty or one VAR=value word
+    if ! (cd "$WORK" && env $PYENV "$PY" "$DIR/gen_crt_bundle.py" -q "$@"); then
         echo "FAIL $NAME: gen_crt_bundle.py exited non-zero"
         FAILED=1
         return
@@ -113,6 +115,14 @@ run_mode "CMN" $(( N_CMN + N_LOCAL )) \
     --input "$ALL" "$LOCAL" --filter "$CSV"
 run_mode "CMN+DEPRECATED" $(( N_CMN + N_LOCAL + N_DEPRECATED )) \
     --input "$ALL" "$LOCAL" "$DEPRECATED" --filter "$CSV"
+
+# Bundles include roots with serial number 0, which cryptography warns about.
+# Generation must still work when warnings are errors.
+PYENV=PYTHONWARNINGS=error
+run_mode "FULL+DEPRECATED (warnings as errors)" \
+    $(( N_ALL + N_LOCAL + N_DEPRECATED )) \
+    --input "$ALL" "$LOCAL" "$DEPRECATED"
+PYENV=
 
 # reject <name> <gen_crt_bundle.py args...>: generation must fail rather than
 # drop roots.
