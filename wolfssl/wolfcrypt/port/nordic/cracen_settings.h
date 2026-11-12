@@ -40,7 +40,8 @@
 #if !defined(WOLFSSL_CRACEN_TRNG)   && \
     !defined(WOLFSSL_CRACEN_HASH)   && \
     !defined(WOLFSSL_CRACEN_CIPHER) && \
-    !defined(WOLFSSL_CRACEN_CMAC)
+    !defined(WOLFSSL_CRACEN_CMAC)   && \
+    !defined(WOLFSSL_CRACEN_PK)
     /* Enable each engine only when its wc_CryptoInfo union member exists. */
     #ifndef WC_NO_RNG
         #define WOLFSSL_CRACEN_TRNG
@@ -55,6 +56,16 @@
             #define WOLFSSL_CRACEN_CMAC
         #endif
     #endif
+    #if defined(HAVE_ECC) || !defined(NO_RSA) || !defined(NO_DH) || \
+        defined(HAVE_CURVE25519) || defined(HAVE_ED25519)
+        #define WOLFSSL_CRACEN_PK
+    #endif
+#endif
+
+/* Enable scalar/exponent, modulus and projective-coordinate randomization. */
+#if defined(WOLFSSL_CRACEN_PK) && !defined(WOLFSSL_CRACEN_PK_NO_CM) && \
+    !defined(WOLFSSL_CRACEN_PK_CM)
+    #define WOLFSSL_CRACEN_PK_CM
 #endif
 
 #ifndef WOLFSSL_CRACEN_DEVID
