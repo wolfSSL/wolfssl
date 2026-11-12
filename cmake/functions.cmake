@@ -1231,29 +1231,30 @@ function(generate_lib_src_list LIB_SOURCES)
 
         if(BUILD_CURVE25519)
             list(APPEND LIB_SOURCES wolfcrypt/src/curve25519.c)
-            if(BUILD_ARMASM)
-                if (BUILD_ARMASM_INLINE)
-                    list(APPEND LIB_SOURCES
-                        wolfcrypt/src/port/arm/armv8-32-curve25519_c.c
-                        wolfcrypt/src/port/arm/armv8-curve25519_c.c)
-                else()
-                    list(APPEND LIB_SOURCES
-                        wolfcrypt/src/port/arm/armv8-32-curve25519.S
-                        wolfcrypt/src/port/arm/armv8-curve25519.S)
-                endif()
-
-                if(BUILD_ARMASM_INLINE AND BUILD_ARM_THUMB)
-                    list(APPEND LIB_SOURCES
-                        wolfcrypt/src/port/arm/thumb2-curve25519_c.c)
-                elseif(BUILD_ARM_THUMB)
-                    list(APPEND LIB_SOURCES
-                        wolfcrypt/src/port/arm/thumb2-curve25519.S)
-                endif()
-            endif()
         endif()
 
         if(BUILD_ED25519)
             list(APPEND LIB_SOURCES wolfcrypt/src/ed25519.c)
+        endif()
+
+        if(BUILD_ARMASM AND (BUILD_FEMATH OR BUILD_GEMATH))
+            if(BUILD_ARMASM_INLINE)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/arm/armv8-32-curve25519_c.c
+                    wolfcrypt/src/port/arm/armv8-curve25519_c.c)
+            else()
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/arm/armv8-32-curve25519.S
+                    wolfcrypt/src/port/arm/armv8-curve25519.S)
+            endif()
+
+            if(BUILD_ARMASM_INLINE AND BUILD_ARM_THUMB)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/arm/thumb2-curve25519_c.c)
+            elseif(BUILD_ARM_THUMB)
+                list(APPEND LIB_SOURCES
+                    wolfcrypt/src/port/arm/thumb2-curve25519.S)
+            endif()
         endif()
 
         if(BUILD_FEMATH)
