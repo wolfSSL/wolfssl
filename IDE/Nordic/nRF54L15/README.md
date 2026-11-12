@@ -10,6 +10,7 @@ algorithms and integration instructions.
 
 - An nRF54L15 DK.
 - `arm-none-eabi-gcc`, `make` and `git`.
+- `curl` to download the public key microcode.
 - `nrfutil` with the `device` command to flash the board.
 - A serial terminal, such as `picocom`.
 
@@ -27,6 +28,12 @@ make flash
 `make deps` downloads nrfx and CMSIS headers into `deps/`. Their licenses are
 BSD-3-Clause and Apache-2.0, respectively. Dependencies only need to be
 downloaded once.
+
+It also downloads Nordic's public key microcode to `deps/cracen_microcode.h`.
+That file is licensed under `LicenseRef-Nordic-5-Clause` and is included in
+the test firmware. Check its license before redistributing the firmware.
+If the download fails, the build still works but public key operations use
+software.
 
 The default firmware is `build/wolfcrypt_cracen_test.hex`. `make flash`
 programs the board and resets it to start the tests.
@@ -57,6 +64,10 @@ Include the full console output when reporting a problem.
 The random generator checks look for obvious faults, such as repeated output.
 They are not a certification test.
 
+For public key hardware tests, also check that the microcode message reports
+`load 0, ready 1`. Passing software fallback tests does not confirm public key
+hardware is working.
+
 ## Configuration
 
 Edit `user_settings.h` to select algorithms. The port's full configuration
@@ -80,7 +91,9 @@ The Makefile accepts these settings on the command line:
 | `CFLAGS_EXTRA` | Empty | Additional compiler flags |
 | `NRFX_TAG` | `v3.14.0` | nrfx version |
 | `CMSIS_TAG` | `5.9.0` | CMSIS version |
+| `SDK_NRF_REF` | Pinned in `Makefile` | nRF Connect SDK revision for the microcode |
 | `TRNG_DUMP` | 0 | Bytes of TRNG output to print as hex after testing; 0 disables the dump |
+| `TAMPER_RESET` | 1 | Set to 0 to report tamper events without resetting the board |
 
 Build and dependency locations can also be overridden:
 
@@ -124,3 +137,20 @@ ent trng.bin
 dieharder -a -g 201 -f trng.bin
 rngtest < trng.bin
 ```
+
+## Troubleshooting
+
+If flashing reports a protected access port, run `nrfutil device recover`
+and flash again. Recovery erases the device.
+
+If the board repeatedly resets during public key tests, disable the automatic
+tamper reset for diagnosis:
+
+```sh
+make clean
+make TAMPER_RESET=0
+make flash TAMPER_RESET=0
+```
+
+Tamper events still count as test failures and are printed in the console
+output. Restore the default `TAMPER_RESET=1` after diagnosis.

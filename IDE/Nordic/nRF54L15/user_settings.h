@@ -28,9 +28,9 @@
 extern "C" {
 #endif
 
-/* Also selects WC_USE_DEVID and the TRNG seed source. */
 #define WOLFSSL_NRF54L_CRACEN
 
+/* Bare metal, without OS services. */
 #define WOLFCRYPT_ONLY
 #define SINGLE_THREADED
 #define NO_FILESYSTEM
@@ -58,13 +58,28 @@ extern "C" {
 #define HAVE_AESCCM
 #define WOLFSSL_CMAC
 
-/* RNG: Hash-DRBG seeded from the CRACEN TRNG */
+/* RNG: Hash-DRBG seeded from the TRNG */
 #define HAVE_HASHDRBG
 
-#define NO_RSA
-#define NO_DH
+/* Include P-224 and Brainpool to test loading curve parameters. */
+#define HAVE_ECC
+#define ECC_USER_CURVES
+#define ECC_MIN_KEY_SZ 192
+#define HAVE_ECC192
+#define HAVE_ECC224
+#define HAVE_ECC384
+#define HAVE_ECC521
+#define WOLFSSL_CUSTOM_CURVES
+#define HAVE_ECC_BRAINPOOL
+#define WC_RSA_BLINDING
+#define WOLFSSL_DH_CONST
+#define HAVE_CURVE25519
+#define HAVE_ED25519
+#define USE_CERT_BUFFERS_2048
+#define USE_CERT_BUFFERS_256
+
+/* not needed by the test */
 #define NO_DSA
-#define NO_ASN
 #define NO_CERTS
 #define NO_PWDBASED
 #define NO_PKCS12
@@ -77,10 +92,8 @@ extern "C" {
 #define WOLFSSL_NO_SHAKE128
 #define WOLFSSL_NO_SHAKE256
 
-/* Required by settings.h even without public key algorithms. */
 #define TFM_TIMING_RESISTANT
 #define ECC_TIMING_RESISTANT
-#define WC_RSA_BLINDING
 
 #ifdef __cplusplus
 }
