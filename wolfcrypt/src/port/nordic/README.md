@@ -32,14 +32,44 @@ compiler. A plain `--enable-cracen` selects host testing, not hardware.
 | AES-GCM | Encryption and decryption with a 96-bit IV and tags of 4 to 16 bytes |
 | AES-CMAC | Message authentication, including streaming updates |
 | Random generation | Hardware random source for wolfCrypt's Hash-DRBG |
+| ECC | ECDSA, ECDH, key generation, public key derivation and validation on prime curves up to 521 bits |
+| RSA | Public and private operations |
+| DH | Shared secret calculation |
+| X25519 | Key generation, public key derivation and shared secret calculation |
+| Ed25519, Ed25519ctx, Ed25519ph | Key generation, signing and verification |
 
 AES-CCM, AES-CFB, AES-OFB, AES-XTS, ChaCha20-Poly1305, SHA-3,
 SHA-512/224 and SHA-512/256 use software.
-Public key operations use software.
+RSA and DH key generation, deterministic ECDSA, signing with a
+caller-supplied ECDSA nonce, Ed448 and X448 also use software.
 
 Unsupported parameter combinations also use software.
 Hardware errors can still fail an operation, including a hash or CMAC already
 in progress.
+
+## Public key setup
+
+Public key acceleration requires Nordic's `microcode_binary.h` from the nRF
+Connect SDK. The file is not distributed with wolfSSL and is licensed under
+`LicenseRef-Nordic-5-Clause`. The
+[test project's Makefile](../../../../IDE/Nordic/nRF54L15/Makefile) provides a
+download URL and a pinned revision.
+
+After initializing the port, load the microcode supplied by that header:
+
+```c
+ret = wc_CracenPkLoadMicrocode(ba414ep_ucode, BA414EP_UCODE_SIZE);
+if (ret != 0)
+    return ret;
+```
+
+The size argument is a count of 32-bit words. `wc_CracenPkReady()` returns 1
+when public key acceleration is ready. Without the microcode, public key
+operations use software. Load it again after cleanup and reinitialization.
+
+ECC, RSA and DH private key operations use side channel protection by
+default when the hardware can apply it. Otherwise they run without it.
+`WOLFSSL_CRACEN_PK_NO_CM` disables this protection.
 
 ## Random generation
 
@@ -74,6 +104,7 @@ also be enabled.
 | `WOLFSSL_CRACEN_CIPHER` | AES encryption and decryption |
 | `WOLFSSL_CRACEN_CMAC` | AES-CMAC |
 | `WOLFSSL_CRACEN_TRNG` | Hardware random generation |
+| `WOLFSSL_CRACEN_PK` | ECC, RSA, DH, X25519 and Ed25519 |
 
 | Option | Default | Description |
 |---|---|---|
@@ -82,6 +113,7 @@ also be enabled.
 | `WOLFSSL_CRACEN_NO_SEED` | Off | Do not select the TRNG as the `wc_GenerateSeed()` implementation |
 | `WOLFSSL_CRACEN_RNG_DIRECT` | Off | Return TRNG output directly from `wc_RNG_GenerateBlock()` for this device |
 | `WOLFSSL_CRACEN_TRNG_ON_DEMAND` | Off | Power down the TRNG after each read |
+| `WOLFSSL_CRACEN_PK_NO_CM` | Off | Disable public key side channel protection |
 | `WOLFSSL_CRACEN_HOST_TEST` | Off | Build for a host computer with software fallback |
 | `WOLFSSL_CRACEN_HOST_EMULATE` | Off | Test the port with software emulation; also enables `WOLFSSL_CRACEN_HOST_TEST` |
 
@@ -94,6 +126,7 @@ Advanced timing and recovery settings:
 | `WOLFSSL_CRACEN_TRNG_INITWAIT` | 512 | Cycles to wait before sampling at startup |
 | `WOLFSSL_CRACEN_TRNG_OFFTIMER` | 0 | Cycles to wait before stopping sampling when the output buffer is full |
 | `WOLFSSL_CRACEN_TRNG_MAX_RECOVERIES` | 3 | Restart attempts after a failed health test |
+| `WOLFSSL_CRACEN_PK_TIMEOUT` | `0x4000000` | Polling limit for public key operations |
 
 ## Testing
 
