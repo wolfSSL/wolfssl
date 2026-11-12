@@ -1781,6 +1781,8 @@ int fp_submod_ct(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     d->dp[i]   = (fp_digit)w;
     w        >>= DIGIT_BIT;
   }
+  /* Top digit of a was consumed - ct operations read it assuming zero. */
+  d->dp[i] = 0;
   /* Result will always have digits equal to or less than those in modulus. */
   d->used = i;
   d->sign = FP_ZPOS;

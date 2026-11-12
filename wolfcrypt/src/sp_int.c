@@ -18258,6 +18258,13 @@ int sp_sqrmod(const sp_int* a, const sp_int* m, sp_int* r)
 #if defined(WOLFSSL_SP_MATH_ALL) || defined(WOLFSSL_HAVE_SP_DH) || \
     defined(WOLFCRYPT_HAVE_ECCSI) || defined(WOLFCRYPT_HAVE_SAKKE) || \
     defined(OPENSSL_ALL)
+/* Signed double width type available - see sp_int.h. */
+#if (SP_WORD_SIZE < 64) || ((defined(WOLFSSL_SP_MATH) || \
+    defined(WOLFSSL_SP_MATH_ALL)) && !defined(_WIN64) && \
+    defined(WOLFSSL_UINT128_T_DEFINED))
+    #define SP_INT_HAVE_SWORD
+#endif
+
 #ifndef WOLFSSL_NO_CT_OPS
 /* Constant time zeroing of the digits of a from used up to n2.
  *
@@ -18382,7 +18389,7 @@ WC_MAYBE_UNUSED static void _sp_mont_red_sub_ct(sp_int* a, const sp_int* m,
     unsigned int i;
     volatile sp_int_digit vmask;
     sp_int_digit mask;
-#ifndef SQR_MUL_ASM
+#if !defined(SQR_MUL_ASM) || defined(SP_INT_HAVE_SWORD)
     sp_int_sword w = 0;
 
     /* a = a - m */
