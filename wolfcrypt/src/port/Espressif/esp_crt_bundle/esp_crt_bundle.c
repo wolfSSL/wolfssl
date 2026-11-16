@@ -391,7 +391,8 @@ static CB_INLINE int cert_manager_load(int preverify,
     wolfSSL_X509_get_cert_items("peer", peer, &issuer, &subject);
 
     /* It is the caller's responsibility to check conditions to add cert. */
-    if ((preverify == 0)  && (store->error == ASN_NO_SIGNER_E)) {
+    if ((preverify == 0) &&
+        (store->error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))) {
         ESP_LOGCBI(TAG, "Confirmed call for ASN_NO_SIGNER_E");
     }
     else {
@@ -720,7 +721,8 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb_before_date(int preverify,
         ESP_LOGE(TAG, "wolfssl_ssl_conf_verify_cb_before_date store is null");
         preverify = 0;
     }
-    else if ((preverify == 0) && (store->error == ASN_BEFORE_DATE_E)) {
+    else if ((preverify == 0) &&
+             (store->error == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E))) {
         ESP_LOGW(TAG, "Overriding ASN_BEFORE_DATE_E!");
         preverify = 1;
     }
@@ -735,7 +737,8 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb_after_date(int preverify,
         ESP_LOGE(TAG, "wolfssl_ssl_conf_verify_cb_after_date store is null");
         preverify = 0;
     }
-    else if ((preverify == 0) && (store->error == ASN_AFTER_DATE_E)) {
+    else if ((preverify == 0) &&
+             (store->error == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))) {
         ESP_LOGW(TAG, "Overriding ASN_AFTER_DATE_E!");
         preverify = 1;
     }
@@ -1104,7 +1107,8 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb(int preverify,
 
     /* One possible condition is the error "Failed to find signer".
      * This is where we search the bundle for a matching needed CA cert. */
-    if ((preverify == 0) && (store->error == ASN_NO_SIGNER_E)) {
+    if ((preverify == 0) &&
+        (store->error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))) {
         ESP_LOGCBW(TAG, "Setting _need_bundle_cert!");
         _need_bundle_cert = 1;
 
@@ -1116,11 +1120,13 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb(int preverify,
 #if defined(WOLFSSL_DEBUG_CERT_BUNDLE) && defined(WOLFSSL_DEBUG_IGNORE_ASN_TIME)
     esp_show_current_datetime();
 
-    if ((preverify == 0) && (store->error == ASN_BEFORE_DATE_E)) {
+    if ((preverify == 0) &&
+        (store->error == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E))) {
         preverify = wolfssl_ssl_conf_verify_cb_before_date(preverify, store);
     }
 
-    if ((preverify == 0) && (store->error == ASN_AFTER_DATE_E)) {
+    if ((preverify == 0) &&
+        (store->error == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))) {
         preverify = wolfssl_ssl_conf_verify_cb_after_date(preverify, store);
     }
 #endif
