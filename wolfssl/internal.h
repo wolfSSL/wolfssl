@@ -2408,6 +2408,7 @@ WOLFSSL_LOCAL byte SslMaxMinor(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int TlsMinorAllowed(unsigned long mask, int minor);
 WOLFSSL_LOCAL int SslFixedVersionMasked(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int SslReconcileVersion(WOLFSSL* ssl);
+WOLFSSL_LOCAL int IsTls13CipherSuite(byte first, byte second);
 WOLFSSL_LOCAL int InitSSL_Side(WOLFSSL* ssl, word16 side);
 
 
