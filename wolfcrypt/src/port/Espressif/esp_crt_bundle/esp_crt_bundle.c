@@ -798,14 +798,154 @@ void print_cert_subject_and_issuer(WOLFSSL_X509_STORE_CTX* store)
 } /* print_cert_subject_and_issuer */
 #endif
 
+/* Get the cert the store reports an error for. With alt cert chains this is a
+ * copy of the top peer cert, which the caller frees; otherwise the store's
+ * current cert, which wolfSSL frees after the callback.
+ * Returns the cert, or NULL on error. */
+static WOLFSSL_X509* wolfssl_bundle_store_cert(WOLFSSL_X509_STORE_CTX* store)
+{
+    WOLFSSL_X509* cert = NULL;
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_ALT_CERT_CHAINS)
+    WOLFSSL_BUFFER_INFO buffer;
+#endif
+#if defined(OPENSSL_EXTRA) && defined(CONFIG_WOLFSSL_DEBUG_CERT_BUNDLE)
+    WOLFSSL_STACK* chain;
+    int numCerts;
+#endif
+
+#ifdef OPENSSL_EXTRA
+    #ifdef WOLFSSL_ALT_CERT_CHAINS
+    /*  Retrieve the last WOLFSSL_BUFFER_INFO struct with alt chains */
+    if (store->totalCerts > 0) {
+        buffer = store->certs[store->totalCerts - 1];
+        cert = wolfSSL_X509_d2i(NULL, (const unsigned char*)buffer.buffer,
+                                buffer.length);
+    }
+    #else
+    cert = wolfSSL_X509_STORE_CTX_get_current_cert(store);
+    #endif
+
+    #ifdef CONFIG_WOLFSSL_DEBUG_CERT_BUNDLE
+    chain = wolfSSL_X509_STORE_CTX_get_chain(store);
+    numCerts = wolfSSL_sk_X509_num(chain);
+    if (chain == NULL) {
+        numCerts = 0; /* Verification failed. */
+    }
+    ESP_LOGI(TAG, "Number of certificates in chain: %d", numCerts);
+    print_cert_subject_and_issuer(store);
+    #endif
+#else
+    cert = store->current_cert;
+#endif
+    if (cert == NULL) {
+        ESP_LOGE(TAG, "Failed to get current certificate.\n");
+    }
+    return cert;
+}
+
+/* Look for a bundle root that the peer chain leads to, and load it.
+ * Sets found, is_ca and cross_signed. dcert is scratch space.
+ * Returns preverify. */
+static int wolfssl_bundle_search_chain(int preverify,
+                                       WOLFSSL_X509_STORE_CTX* store,
+                                       WOLFSSL_X509* store_cert,
+                                       DecodedCert* dcert, int* found,
+                                       int* is_ca, int* cross_signed)
+{
+    int ret;
+#ifdef WOLFSSL_ALT_CERT_CHAINS
+    WOLFSSL_X509* chain_cert;
+    int i;
+
+    /* The path may end at any cert the server sent (RFC 4158), so try
+     * each one from the top down, until a bundle root issued it. This
+     * passes over a cross-sign whose issuer is not in the bundle, and a
+     * root the server sent that is not in the bundle, such as AAA
+     * Certificate Services above the USERTrust cross-sign. Each try
+     * verifies the reported cert through the bundle root, so nothing is
+     * accepted without a path to that root. With alt cert chains,
+     * store_cert is the top cert, certs[totalCerts - 1]. */
+    ret = wolfssl_bundle_check_cert(preverify, store, store_cert,
+                                    store->totalCerts - 1, dcert,
+                                    found, is_ca, cross_signed);
+    for (i = store->totalCerts - 2;
+         (ret != WOLFSSL_SUCCESS) && (i >= store->error_depth); i--) {
+        chain_cert = wolfSSL_X509_d2i(NULL, store->certs[i].buffer,
+                                      (int)store->certs[i].length);
+        if (chain_cert != NULL) {
+            ret = wolfssl_bundle_check_cert(preverify, store, chain_cert,
+                                            i, dcert, found,
+                                            is_ca, cross_signed);
+            wolfSSL_X509_free(chain_cert);
+        }
+    }
+#else
+    /* wolfSSL trusts each chain CA the callback accepts for the rest of this
+     * connection, so only the reported cert can be tried: skipping an
+     * untrusted root here would make it a trusted signer for the rest of the
+     * chain. */
+    ret = wolfssl_bundle_check_cert(preverify, store, store_cert,
+                                    store->error_depth, dcert,
+                                    found, is_ca, cross_signed);
+#endif
+    return ret;
+}
+
+/* Finish after the bundle search: without alt cert chains, verify the store
+ * again now that the bundle root is loaded.
+ * Returns preverify. */
+static int wolfssl_bundle_search_done(int ret, WOLFSSL_X509_STORE_CTX* store,
+                                      int found, int is_ca, int cross_signed)
+{
+    if ((found == 1) && (ret == WOLFSSL_SUCCESS) && !cross_signed) {
+        if (is_ca) {
+            ESP_LOGCBI(TAG, "Added Certificate Authority.");
+        }
+        else {
+            ESP_LOGCBW(TAG, "Warning: Added end-entity leaf certificate.");
+        }
+
+        /* cert_manager_load() added the bundle cert to the Certificate
+         * Manager of this store, which is where wolfSSL looks for it. */
+#ifdef WOLFSSL_ALT_CERT_CHAINS
+        /* Store verify will fail when alt certs enabled. */
+        ESP_LOGCBI(TAG, "Skipping store verify with "
+                        "WOLFSSL_ALT_CERT_CHAINS enabled.");
+        (void)store;
+#else
+        ESP_LOGCBI(TAG, "wolfSSL_X509_verify_cert(store)");
+        ret = wolfSSL_X509_verify_cert(store);
+        if (ret == WOLFSSL_SUCCESS) {
+            ESP_LOGCBI(TAG, "Successfully verified cert in updated store!");
+        }
+        else {
+            ESP_LOGE(TAG, "Failed to verify cert in updated store! "
+                          "ret = %d", ret);
+            ret = WOLFSSL_FAILURE;
+        }
+#endif
+    }
+    else if (cross_signed) {
+        ESP_LOGCBI(TAG, "Accepted a cross-signed copy of a bundle root.");
+    }
+    else {
+        ESP_LOGE(TAG, "No certificate bundle root verifies the chain.");
+#ifndef WOLFSSL_ALT_CERT_CHAINS
+        ESP_LOGE(TAG, "If the server sends a root that is not in the "
+                      "bundle, enable WOLFSSL_ALT_CERT_CHAINS.");
+#endif
+        ret = WOLFSSL_FAILURE;
+    }
+    return ret;
+}
+
 /* wolfssl_ssl_conf_verify_cb_no_signer() should only be called
  *  from wolfssl_ssl_conf_verify_cb, handling the special case of
- *  TLS handshake preverify failure for the "No Signer" condition. */
+ *  TLS handshake preverify failure for the "No Signer" condition.
+ * Returns preverify. */
 static CB_INLINE int wolfssl_ssl_conf_verify_cb_no_signer(int preverify,
                                                  WOLFSSL_X509_STORE_CTX* store)
 {
-    /* With alt cert chains, a copy this callback frees; otherwise the
-     * store's current cert, which wolfSSL frees after the callback. */
     WOLFSSL_X509* store_cert = NULL;
     WOLFSSL_X509_NAME* store_cert_subject = NULL; /* part of store_cert*/
     /* the bundle cert being looked at */
@@ -813,19 +953,7 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb_no_signer(int preverify,
     int bundle_is_ca = 0;
     /* per call: tasks can verify chains at the same time */
     int crt_found = 0;
-
     int cross_signed = 0;
-
-#ifdef WOLFSSL_ALT_CERT_CHAINS
-    WOLFSSL_BUFFER_INFO buffer;
-    WOLFSSL_X509* chain_cert;
-    int i;
-#endif
-#ifdef CONFIG_WOLFSSL_DEBUG_CERT_BUNDLE
-    WOLFSSL_STACK* chain;
-    int numCerts;
-#endif
-
     int ret = WOLFSSL_SUCCESS;
 
     WOLFSSL_ENTER("wolfssl_ssl_conf_verify_cb_no_signer");
@@ -869,40 +997,11 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb_no_signer(int preverify,
 
     /* Get the current cert from the store. */
     if (ret == WOLFSSL_SUCCESS) {
-        /* Get the current certificate being verified during the certificate
-         * chain validation process. */
-#ifdef OPENSSL_EXTRA
-    #ifdef WOLFSSL_ALT_CERT_CHAINS
-            /*  Retrieve the last WOLFSSL_BUFFER_INFO struct with alt chains */
-            buffer = store->certs[store->totalCerts - 1];
-            store_cert = wolfSSL_X509_d2i(NULL,
-                                          (const unsigned char*)buffer.buffer,
-                                          buffer.length);
-    #else
-            store_cert = wolfSSL_X509_STORE_CTX_get_current_cert(store);
-    #endif
-
-    #ifdef CONFIG_WOLFSSL_DEBUG_CERT_BUNDLE
-        chain = wolfSSL_X509_STORE_CTX_get_chain(store);
-        numCerts = wolfSSL_sk_X509_num(chain);
-        if (!chain) {
-            numCerts = 0; /* Verification failed. */
-        }
-        ESP_LOGI(TAG, "Number of certificates in chain: %d", numCerts);
-        print_cert_subject_and_issuer(store);
-    #endif
-#else
-        store_cert = store->current_cert;
-#endif
+        store_cert = wolfssl_bundle_store_cert(store);
         if (store_cert == NULL) {
-            ESP_LOGE(TAG, "Failed to get current certificate.\n");
             ret = WOLFSSL_FAILURE;
         }
-        else {
-            ret = WOLFSSL_SUCCESS;
-        }
-    } /* this (ret == WOLFSSL_SUCCESS) step to get cert from store */
-
+    }
 
     /* Get the target name and subject from the current_cert(store) */
     if (ret == WOLFSSL_SUCCESS) {
@@ -923,86 +1022,16 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb_no_signer(int preverify,
      * bundle. */
     if (ret == WOLFSSL_SUCCESS) {
         _cert_bundle_loaded = 1;
-
-#ifdef WOLFSSL_ALT_CERT_CHAINS
-        /* The path may end at any cert the server sent (RFC 4158), so try
-         * each one from the top down, until a bundle root issued it. This
-         * passes over a cross-sign whose issuer is not in the bundle, and a
-         * root the server sent that is not in the bundle, such as AAA
-         * Certificate Services above the USERTrust cross-sign. Each try
-         * verifies the reported cert through the bundle root, so nothing is
-         * accepted without a path to that root. With alt cert chains,
-         * store_cert is the top cert, certs[totalCerts - 1]. */
-        ret = wolfssl_bundle_check_cert(preverify, store, store_cert,
-                                        store->totalCerts - 1, bundle_dcert,
-                                        &crt_found, &bundle_is_ca,
-                                        &cross_signed);
-        for (i = store->totalCerts - 2;
-             (ret != WOLFSSL_SUCCESS) && (i >= store->error_depth); i--) {
-            chain_cert = wolfSSL_X509_d2i(NULL, store->certs[i].buffer,
-                                          (int)store->certs[i].length);
-            if (chain_cert != NULL) {
-                ret = wolfssl_bundle_check_cert(preverify, store, chain_cert,
-                                                i, bundle_dcert, &crt_found,
-                                                &bundle_is_ca, &cross_signed);
-                wolfSSL_X509_free(chain_cert);
-            }
-        }
-#else
-        /* wolfSSL trusts each chain CA the callback accepts for the rest of
-         * this connection, so only the reported cert can be tried: skipping
-         * an untrusted root here would make it a trusted signer for the rest
-         * of the chain. */
-        ret = wolfssl_bundle_check_cert(preverify, store, store_cert,
-                                        store->error_depth, bundle_dcert,
-                                        &crt_found, &bundle_is_ca,
-                                        &cross_signed);
-#endif
-
-        if ((crt_found == 1) && (ret == WOLFSSL_SUCCESS) && !cross_signed) {
-            if (bundle_is_ca) {
-                ESP_LOGCBI(TAG, "Added Certificate Authority.");
-            }
-            else {
-                ESP_LOGCBW(TAG, "Warning: Added end-entity leaf certificate.");
-            }
-
-            /* cert_manager_load() added the bundle cert to the Certificate
-             * Manager of this store, which is where wolfSSL looks for it. */
-#ifdef WOLFSSL_ALT_CERT_CHAINS
-            /* Store verify will fail when alt certs enabled. */
-            ESP_LOGCBI(TAG, "Skipping store verify with "
-                            "WOLFSSL_ALT_CERT_CHAINS enabled.");
-#else
-            ESP_LOGCBI(TAG, "wolfSSL_X509_verify_cert(store)");
-            ret = wolfSSL_X509_verify_cert(store);
-            if (ret == WOLFSSL_SUCCESS) {
-                ESP_LOGCBI(TAG, "Successfully verified cert in updated store!");
-            }
-            else {
-                ESP_LOGE(TAG, "Failed to verify cert in updated store! "
-                              "ret = %d", ret);
-                ret = WOLFSSL_FAILURE;
-            }
-#endif
-        } /* crt_found */
-        else if (cross_signed) {
-            ESP_LOGCBI(TAG, "Accepted a cross-signed copy of a bundle root.");
-        }
-        else {
-            ESP_LOGE(TAG, "No certificate bundle root verifies the chain.");
-#ifndef WOLFSSL_ALT_CERT_CHAINS
-            ESP_LOGE(TAG, "If the server sends a root that is not in the "
-                          "bundle, enable WOLFSSL_ALT_CERT_CHAINS.");
-#endif
-            ret = WOLFSSL_FAILURE;
-        }
-    } /* Did not find a cert */
+        ret = wolfssl_bundle_search_chain(preverify, store, store_cert,
+                                          bundle_dcert, &crt_found,
+                                          &bundle_is_ca, &cross_signed);
+        ret = wolfssl_bundle_search_done(ret, store, crt_found, bundle_is_ca,
+                                         cross_signed);
+    }
     else {
-        /* not successful, so return zero for failure. */
+        /* Failed to init, didn't even try to search. */
         ret = WOLFSSL_FAILURE;
-    } /* Failed to init, didn't even try to search. */
-
+    }
 
     /* Clean up and exit */
     WC_FREE_VAR_EX(bundle_dcert, NULL, DYNAMIC_TYPE_DCERT);
