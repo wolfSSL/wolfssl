@@ -236,7 +236,6 @@ int wolfSSL_X509_get_cert_items(char* CERT_TAG,
                                 WOLFSSL_X509_NAME** issuer,
                                 WOLFSSL_X509_NAME** subject)
 {
-    char stringVaue[X509_MAX_SUBJECT_LEN + 1];
 #ifdef WOLFSSL_DEBUG_CERT_BUNDLE
     char before_str[CTC_DATE_SIZE];
     char after_str[CTC_DATE_SIZE];
@@ -245,23 +244,23 @@ int wolfSSL_X509_get_cert_items(char* CERT_TAG,
     int ret = WOLFSSL_SUCCESS; /* Not ESP value! Success = 1, fail = 0 */
 
     *issuer  = wolfSSL_X509_get_issuer_name(cert);
-    if (wolfSSL_X509_NAME_oneline(*issuer,
-                                  stringVaue, sizeof(stringVaue)) == NULL) {
-        ESP_LOGE(TAG, "%s Error converting subject name to string.", CERT_TAG);
+    if ((*issuer == NULL) || ((*issuer)->name == NULL)) {
+        ESP_LOGE(TAG, "%s Error getting the issuer name.", CERT_TAG);
         ret = WOLFSSL_FAILURE;
     }
     else {
-        ESP_LOGCBI(TAG, "%s Store Cert Issuer: %s", CERT_TAG, stringVaue);
+        ESP_LOGCBI(TAG, "%s Store Cert Issuer: %s", CERT_TAG,
+                        (*issuer)->name);
     }
 
     *subject = wolfSSL_X509_get_subject_name(cert);
-    if (wolfSSL_X509_NAME_oneline(*subject,
-                                  stringVaue, sizeof(stringVaue)) == NULL) {
-        ESP_LOGE(TAG, "%s Error converting subject name to string.", CERT_TAG);
+    if ((*subject == NULL) || ((*subject)->name == NULL)) {
+        ESP_LOGE(TAG, "%s Error getting the subject name.", CERT_TAG);
         ret = WOLFSSL_FAILURE;
     }
     else {
-        ESP_LOGCBI(TAG, "%s Store Cert Subject: %s", CERT_TAG, stringVaue );
+        ESP_LOGCBI(TAG, "%s Store Cert Subject: %s", CERT_TAG,
+                        (*subject)->name);
     }
 
 #ifdef WOLFSSL_DEBUG_CERT_BUNDLE
@@ -805,8 +804,6 @@ void print_cert_subject_and_issuer(WOLFSSL_X509_STORE_CTX* store)
 static CB_INLINE int wolfssl_ssl_conf_verify_cb_no_signer(int preverify,
                                                  WOLFSSL_X509_STORE_CTX* store)
 {
-    char subjectName[X509_MAX_SUBJECT_LEN + 1];
-
     /* With alt cert chains, a copy this callback frees; otherwise the
      * store's current cert, which wolfSSL frees after the callback. */
     WOLFSSL_X509* store_cert = NULL;
@@ -910,13 +907,14 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb_no_signer(int preverify,
     /* Get the target name and subject from the current_cert(store) */
     if (ret == WOLFSSL_SUCCESS) {
         store_cert_subject = wolfSSL_X509_get_subject_name(store_cert);
-        if (wolfSSL_X509_NAME_oneline(store_cert_subject, subjectName,
-                                      sizeof(subjectName)) == NULL) {
-            ESP_LOGE(TAG, "Error converting subject name to string.");
+        if ((store_cert_subject == NULL) ||
+            (store_cert_subject->name == NULL)) {
+            ESP_LOGE(TAG, "Error getting the store cert subject name.");
             ret = WOLFSSL_FAILURE;
         }
         else {
-            ESP_LOGCBNI(TAG, "Store Cert Subject: %s", subjectName );
+            ESP_LOGCBNI(TAG, "Store Cert Subject: %s",
+                             store_cert_subject->name);
         }
     }
 
