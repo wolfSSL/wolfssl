@@ -2462,6 +2462,7 @@ WOLFSSL_LOCAL int ResumeSuiteOffered(const WOLFSSL* ssl, const Suites* suites);
 WOLFSSL_LOCAL int SessionTicketExpired(const WOLFSSL* ssl);
 #endif
 #endif
+WOLFSSL_LOCAL int IsTls13CipherSuite(byte first, byte second);
 WOLFSSL_LOCAL int InitSSL_Side(WOLFSSL* ssl, word16 side);
 
 
