@@ -68,6 +68,10 @@ esp_err_t esp_crt_bundle_attach(void *conf)
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
 
+#if defined(CONFIG_WOLFSSL_CERTIFICATE_BUNDLE) && !defined(OPENSSL_EXTRA)
+    #error "The wolfSSL certificate bundle requires OPENSSL_EXTRA"
+#endif
+
 #ifdef WOLFSSL_CMAKE_REQUIRED_ESP_TLS
     /* We're already here since CONFIG_ESP_TLS_USING_WOLFSSL is enabled,    */
     /* but do we have a recent version of wolfSSL CMakeLists.txt to support */
@@ -299,6 +303,12 @@ int wolfSSL_X509_get_cert_items(char* CERT_TAG,
  * callback belongs to the TLS layer, so verify through a private one. */
 static CB_INLINE int store_verify_peer(WOLFSSL_X509_STORE_CTX* store, int last)
 {
+#ifndef OPENSSL_EXTRA
+    /* Only a bundle cert gets here, and the bundle needs OPENSSL_EXTRA. */
+    (void)store;
+    (void)last;
+    return WOLFSSL_FAILURE;
+#else
     int ret = WOLFSSL_FAILURE;
     int i;
     WOLFSSL_X509* this_cert;
@@ -332,6 +342,7 @@ static CB_INLINE int store_verify_peer(WOLFSSL_X509_STORE_CTX* store, int last)
     wolfSSL_sk_X509_pop_free(untrusted, NULL);
 
     return ret;
+#endif /* OPENSSL_EXTRA */
 }
 
 /*
@@ -805,27 +816,26 @@ void print_cert_subject_and_issuer(WOLFSSL_X509_STORE_CTX* store)
 static WOLFSSL_X509* wolfssl_bundle_store_cert(WOLFSSL_X509_STORE_CTX* store)
 {
     WOLFSSL_X509* cert = NULL;
-#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_ALT_CERT_CHAINS)
+#ifdef WOLFSSL_ALT_CERT_CHAINS
     WOLFSSL_BUFFER_INFO buffer;
 #endif
-#if defined(OPENSSL_EXTRA) && defined(CONFIG_WOLFSSL_DEBUG_CERT_BUNDLE)
+#ifdef CONFIG_WOLFSSL_DEBUG_CERT_BUNDLE
     WOLFSSL_STACK* chain;
     int numCerts;
 #endif
 
-#ifdef OPENSSL_EXTRA
-    #ifdef WOLFSSL_ALT_CERT_CHAINS
+#ifdef WOLFSSL_ALT_CERT_CHAINS
     /*  Retrieve the last WOLFSSL_BUFFER_INFO struct with alt chains */
     if (store->totalCerts > 0) {
         buffer = store->certs[store->totalCerts - 1];
         cert = wolfSSL_X509_d2i(NULL, (const unsigned char*)buffer.buffer,
                                 buffer.length);
     }
-    #else
+#else
     cert = wolfSSL_X509_STORE_CTX_get_current_cert(store);
-    #endif
+#endif
 
-    #ifdef CONFIG_WOLFSSL_DEBUG_CERT_BUNDLE
+#ifdef CONFIG_WOLFSSL_DEBUG_CERT_BUNDLE
     chain = wolfSSL_X509_STORE_CTX_get_chain(store);
     numCerts = wolfSSL_sk_X509_num(chain);
     if (chain == NULL) {
@@ -833,9 +843,6 @@ static WOLFSSL_X509* wolfssl_bundle_store_cert(WOLFSSL_X509_STORE_CTX* store)
     }
     ESP_LOGI(TAG, "Number of certificates in chain: %d", numCerts);
     print_cert_subject_and_issuer(store);
-    #endif
-#else
-    cert = store->current_cert;
 #endif
     if (cert == NULL) {
         ESP_LOGE(TAG, "Failed to get current certificate.\n");
@@ -1035,7 +1042,7 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb_no_signer(int preverify,
 
     /* Clean up and exit */
     WC_FREE_VAR_EX(bundle_dcert, NULL, DYNAMIC_TYPE_DCERT);
-#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_ALT_CERT_CHAINS)
+#ifdef WOLFSSL_ALT_CERT_CHAINS
     wolfSSL_X509_free(store_cert);
 #endif
 
