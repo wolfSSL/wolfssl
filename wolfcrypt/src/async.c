@@ -31,6 +31,9 @@
     defined(WOLF_CRYPTO_CB_ASYNC_POLL)
 #include <wolfssl/wolfcrypt/cryptocb.h>
 #endif
+#ifdef WOLFSSL_HAVE_MLKEM
+#include <wolfssl/wolfcrypt/wc_mlkem.h>
+#endif
 
 
 static WC_ASYNC_DEV* wolfAsync_GetDev(WOLF_EVENT* event)
@@ -84,6 +87,8 @@ WOLFSSL_TEST_VIS void wolfAsync_SwForceSyncType(int type)
 static int wolfAsync_DoSw(WC_ASYNC_DEV* asyncDev)
 {
     int ret = 0;
+    /* Set by operations with no key state to resume after a failure. */
+    int endOnError = 0;
     WC_ASYNC_SW* sw;
 
     if (asyncDev == NULL) {
@@ -303,6 +308,93 @@ static int wolfAsync_DoSw(WC_ASYNC_DEV* asyncDev)
             break;
         }
 #endif /* HAVE_CURVE25519 */
+#ifdef WOLFSSL_HAVE_MLDSA
+    #if !defined(WOLFSSL_MLDSA_VERIFY_ONLY) && \
+        !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)
+        case ASYNC_SW_MLDSA_MAKE:
+        {
+            ret = wc_MlDsaKey_MakeKey(
+                (wc_MlDsaKey*)sw->mldsaMake.key,
+                (WC_RNG*)sw->mldsaMake.rng
+            );
+            endOnError = 1;
+            break;
+        }
+    #endif /* !WOLFSSL_MLDSA_VERIFY_ONLY && !WOLFSSL_MLDSA_NO_MAKE_KEY */
+    #if !defined(WOLFSSL_MLDSA_VERIFY_ONLY) && !defined(WOLFSSL_MLDSA_NO_SIGN)
+        case ASYNC_SW_MLDSA_SIGN:
+        {
+            ret = wc_MlDsaKey_SignCtx(
+                (wc_MlDsaKey*)sw->mldsaSign.key,
+                sw->mldsaSign.ctx,
+                sw->mldsaSign.ctxLen,
+                sw->mldsaSign.sig,
+                sw->mldsaSign.sigLen,
+                sw->mldsaSign.msg,
+                sw->mldsaSign.msgLen,
+                (WC_RNG*)sw->mldsaSign.rng
+            );
+            endOnError = 1;
+            break;
+        }
+    #endif /* !WOLFSSL_MLDSA_VERIFY_ONLY && !WOLFSSL_MLDSA_NO_SIGN */
+    #ifndef WOLFSSL_MLDSA_NO_VERIFY
+        case ASYNC_SW_MLDSA_VERIFY:
+        {
+            ret = wc_MlDsaKey_VerifyCtx(
+                (wc_MlDsaKey*)sw->mldsaVerify.key,
+                sw->mldsaVerify.sig,
+                sw->mldsaVerify.sigLen,
+                sw->mldsaVerify.ctx,
+                sw->mldsaVerify.ctxLen,
+                sw->mldsaVerify.msg,
+                sw->mldsaVerify.msgLen,
+                sw->mldsaVerify.res
+            );
+            endOnError = 1;
+            break;
+        }
+    #endif /* !WOLFSSL_MLDSA_NO_VERIFY */
+#endif /* WOLFSSL_HAVE_MLDSA */
+#ifdef WOLFSSL_HAVE_MLKEM
+    #ifndef WOLFSSL_MLKEM_NO_MAKE_KEY
+        case ASYNC_SW_MLKEM_MAKE:
+        {
+            ret = wc_MlKemKey_MakeKey(
+                (MlKemKey*)sw->mlkemMake.key,
+                (WC_RNG*)sw->mlkemMake.rng
+            );
+            endOnError = 1;
+            break;
+        }
+    #endif /* !WOLFSSL_MLKEM_NO_MAKE_KEY */
+    #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
+        case ASYNC_SW_MLKEM_ENCAP:
+        {
+            ret = wc_MlKemKey_Encapsulate(
+                (MlKemKey*)sw->mlkemEncap.key,
+                sw->mlkemEncap.ct,
+                sw->mlkemEncap.ss,
+                (WC_RNG*)sw->mlkemEncap.rng
+            );
+            endOnError = 1;
+            break;
+        }
+    #endif /* !WOLFSSL_MLKEM_NO_ENCAPSULATE */
+    #ifndef WOLFSSL_MLKEM_NO_DECAPSULATE
+        case ASYNC_SW_MLKEM_DECAP:
+        {
+            ret = wc_MlKemKey_Decapsulate(
+                (MlKemKey*)sw->mlkemDecap.key,
+                sw->mlkemDecap.ss,
+                sw->mlkemDecap.ct,
+                sw->mlkemDecap.ctLen
+            );
+            endOnError = 1;
+            break;
+        }
+    #endif /* !WOLFSSL_MLKEM_NO_DECAPSULATE */
+#endif /* WOLFSSL_HAVE_MLKEM */
         default:
             WOLFSSL_MSG("Invalid async crypt SW type!");
             ret = BAD_FUNC_ARG;
@@ -310,10 +402,10 @@ static int wolfAsync_DoSw(WC_ASYNC_DEV* asyncDev)
     };
 
     /* Reset test type */
-    if (ret == FP_WOULDBLOCK) {
+    if (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK)) {
         ret = WC_PENDING_E;
     }
-    else if (ret == 0) {
+    else if ((ret == 0) || endOnError) {
         sw->type = ASYNC_SW_NONE;
     }
 
@@ -605,7 +697,9 @@ int wolfAsync_EventPoll(WOLF_EVENT* event, WOLF_EVENT_FLAG flags)
         /* poll QAT hardware, callback returns data, IntelQaPoll sets event */
         ret = IntelQaPoll(asyncDev);
     #elif defined(WOLFSSL_ASYNC_CRYPT_SW)
-        event->ret = wolfAsync_DoSw(asyncDev);
+        if (event->state != WOLF_EVENT_STATE_DONE) {
+            event->ret = wolfAsync_DoSw(asyncDev);
+        }
     #endif
 
     #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLF_CRYPTO_CB) && \
@@ -768,10 +862,13 @@ int wolfAsync_EventQueuePoll(WOLF_EVENT_QUEUE* queue, void* context_filter,
                     }
 
                 #elif defined(WOLFSSL_ASYNC_CRYPT_SW)
+                    /* A completed result stays until it is drained. */
+                    if ((event->state != WOLF_EVENT_STATE_DONE)
                     #ifdef WOLF_ASYNC_SW_SKIP_MOD
                         /* Simulate random hardware not done */
-                        if (count % WOLF_ASYNC_SW_SKIP_MOD)
+                        && (count % WOLF_ASYNC_SW_SKIP_MOD)
                     #endif
+                        )
                         {
                             event->ret = wolfAsync_DoSw(asyncDev);
                         }
