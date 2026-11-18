@@ -731,6 +731,12 @@
     ((Cmac*)XMALLOC(sizeof(Cmac), (heap), DYNAMIC_TYPE_CMAC))
 #define WC_FREE_CMAC(cmac, heap) \
     do {XFREE((cmac), (heap), DYNAMIC_TYPE_CMAC);} while (0)
+
+/* dh.c is in-boundary except in the FIPS v7.0.0 module. */
+#if defined(_WC_BUILDING_DH_C) && defined(HAVE_FIPS) && \
+    (FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(7,1,0)) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define FIPS_NO_WRAPPERS
 #endif
 
 #if (defined(HAVE_FIPS) || defined(HAVE_SELFTEST)) &&   \
