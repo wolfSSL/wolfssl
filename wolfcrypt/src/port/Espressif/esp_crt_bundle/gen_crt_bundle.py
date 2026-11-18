@@ -287,13 +287,35 @@ class CertificateBundle:
         with open("cert_bundle.log", "w") as file:
             # Write to the file
             file.write("init.\n")
-        self.certificates = self.sort_certificates_by_as_is(self.certificates)
+        # Render each subject once: the sort key is also the duplicate key.
+        keyed = sorted(((self.sorting_key_as_is(crt), crt)
+                        for crt in self.certificates),
+                       key=lambda kc: kc[0])
 
+        # esp_crt_bundle.c finds a root by a binary search on its subject
+        # name, so of two different certs with one subject only one is ever
+        # found. Drop exact duplicates; fail on conflicting ones. Compare the
+        # rendered subject the bundle is sorted on, so names that differ only
+        # in what rendering drops (non-ASCII, unprintables) also collide.
+        by_subject = {}
+        unique = []
+        for key, crt in keyed:
+            der = crt.public_bytes(serialization.Encoding.DER)
+            if key in by_subject:
+                if by_subject[key] != der:
+                    critical('Two certificates with subject %s' %
+                             crt.subject.rfc4514_string())
+                    raise InputError('Duplicate certificate subject')
+                status('Dropping a repeated certificate: %s' %
+                       crt.subject.rfc4514_string())
+                continue
+            by_subject[key] = der
+            unique.append((crt, der))
+        self.certificates = [crt for crt, _ in unique]
 
-        bundle = struct.pack('>H', len(self.certificates))
+        bundle = struct.pack('>H', len(unique))
 
-        for crt in self.certificates:
-            cert_der = crt.public_bytes(serialization.Encoding.DER)
+        for _, cert_der in unique:
             cert_der_len = len(cert_der)
 
             len_data = struct.pack('>H', cert_der_len)
@@ -376,9 +398,10 @@ def main():
     if len(bundle.certificates) == 0:
         raise InputError('No certificates found in any input')
 
-    status('Successfully added %d certificates in total' % len(bundle.certificates))
-
     crt_bundle = bundle.create_bundle()
+
+    # After create_bundle(), which drops repeated certificates.
+    status('Successfully added %d certificates in total' % len(bundle.certificates))
 
     with open(ca_bundle_bin_file, 'wb') as f:
         f.write(crt_bundle)

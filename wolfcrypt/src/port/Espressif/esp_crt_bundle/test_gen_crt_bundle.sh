@@ -78,8 +78,9 @@ next(rows)
 print(len({row[1] for row in rows if row}))' "$CSV")
 
 # The roots excluded on purpose (see README.md) must not be in any input.
-# The old Firmaprofesional root shares its name with the current one; the
-# host test's order check catches a duplicate name instead.
+# The old Firmaprofesional root shares its name with the current one;
+# gen_crt_bundle.py fails on such a duplicate subject (tested below), and the
+# host test's order check is a second safeguard.
 for pem in "$ALL" "$LOCAL" "$DEPRECATED"; do
     openssl crl2pkcs7 -nocrl -certfile "$pem" |
         openssl pkcs7 -print_certs -noout
@@ -124,14 +125,22 @@ run_mode "FULL+DEPRECATED (warnings as errors)" \
     --input "$ALL" "$LOCAL" "$DEPRECATED"
 PYENV=
 
-# reject <name> <gen_crt_bundle.py args...>: generation must fail rather than
-# drop roots.
+# reject <name> [--expect <message>] <gen_crt_bundle.py args...>: generation
+# must fail rather than drop roots, and print <message> when given.
 reject() {
     NAME=$1
     shift
-    if (cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@") \
-            > /dev/null 2>&1; then
+    EXPECT_MSG=
+    if [ "$1" = "--expect" ]; then
+        EXPECT_MSG=$2
+        shift 2
+    fi
+    if OUT=$(cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@" 2>&1); then
         echo "FAIL $NAME was accepted"
+        FAILED=1
+    elif [ -n "$EXPECT_MSG" ] &&
+            ! printf '%s\n' "$OUT" | grep -qF -- "$EXPECT_MSG"; then
+        echo "FAIL $NAME failed without \"$EXPECT_MSG\": $OUT"
         FAILED=1
     else
         echo "ok   rejected: $NAME"
@@ -147,5 +156,18 @@ reject "PEM input with no certificate" --input "$ALL" "$WORK/empty.pem"
 mkdir "$WORK/local"
 sed 's/^-----BEGIN CERTIFICATE-----$/& /' "$ALL" > "$WORK/local/cacrt_local.pem"
 reject "unreadable cacrt_local.pem" --input "$ALL" "$WORK/local/cacrt_local.pem"
+# The callback finds a root by its subject: a repeated cert is dropped, but
+# two different certs with one subject (here the self-signed test root and
+# its cross-sign) must fail.
+run_mode "FULL with a repeated input" $(( N_ALL + N_LOCAL )) \
+    --input "$ALL" "$LOCAL" "$ALL"
+awk '/BEGIN CERT/ {n++} n == 2' "$DIR/test/certs/x_ok.pem" > "$WORK/cross.pem"
+if [ "$(pem_count "$WORK/cross.pem")" -ne 1 ]; then
+    echo "FAIL cross.pem: expected the one cross-sign from x_ok.pem"
+    FAILED=1
+fi
+reject "two certificates with one subject" \
+    --expect "Duplicate certificate subject" \
+    --input "$DIR/test/certs/test_roots.pem" "$WORK/cross.pem"
 
 exit $FAILED

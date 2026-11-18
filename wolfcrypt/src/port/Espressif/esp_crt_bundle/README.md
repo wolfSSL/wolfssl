@@ -22,6 +22,11 @@ When in doubt, delete the `./build` directory. This is particularly important wh
 | `cacrt_local.pem` | Extra roots for this port (currently none) | FULL and CMN |
 | `cacrt_deprecated.pem` | Unexpired roots Mozilla removed for age, retirement or at the CA's request | Only with `WOLFSSL_CERTIFICATE_BUNDLE_DEPRECATED_LIST` |
 
+The verify callback finds a root by its subject, so every certificate in a
+bundle, including a custom bundle, needs a unique subject. Exact duplicates
+are dropped; two different certificates with one subject fail the build. To
+use a reissued root, replace the existing one instead of adding a second copy.
+
 To update the bundle:
 
 1. Replace `cacrt_all.pem` with a current curl `cacert.pem`.
