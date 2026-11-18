@@ -122,3 +122,33 @@ chain other_skid "/O=wolfSSL Test/CN=Test Root" root \
     "subjectKeyIdentifier=$OTHER_SKID"
 
 cat root.pem plroot.pem ncroot.pem pcroot.pem sub.pem > "$OUT/test_roots.pem"
+
+# Roots for the bundle order: subjects whose wolfSSL string differs from the
+# raw DER text, so the sort key must match wolfSSL's rendering. An older
+# sort key replaced '=' with a space, which sorted 'a=b' before 'a-b' while
+# strcmp() on wolfSSL's string puts it after. '/', '+' and '\' are escaped
+# in the runtime string; organizationIdentifier is left out of it.
+# The bundle order must match the strcmp order of the subject strings.
+key eq_k
+key dash_k
+key slash_k
+key plus_k
+key bs_k
+key orgid_k
+key mv_k
+key mvz_k
+standin eq_root eq_k "/CN=a=b" hash
+standin dash_root dash_k "/CN=a-b" hash
+standin slash_root slash_k '/CN=a\/b' hash
+standin plus_root plus_k '/CN=a\+b' hash
+standin bs_root bs_k '/CN=a\\b' hash
+standin orgid_root orgid_k '/organizationIdentifier=VATXX-1/CN=orgid' hash
+# Multi-valued RDN, written with OU before CN: the sort key must follow the
+# order wolfSSL renders the RDN in (DER SET OF order), not the order written.
+# DER order gives "/O=x/CN=a/OU=b"; the order as written gives "/O=x/OU=b/CN=a".
+# mvz sorts between the two, so a wrong order puts the pair out of strcmp()
+# order.
+standin mv_root mv_k '/O=x/OU=b+CN=a' hash
+standin mvz_root mvz_k '/O=x/CN=z' hash
+cat eq_root.pem dash_root.pem slash_root.pem plus_root.pem bs_root.pem \
+    orgid_root.pem mv_root.pem mvz_root.pem > "$OUT/test_names.pem"

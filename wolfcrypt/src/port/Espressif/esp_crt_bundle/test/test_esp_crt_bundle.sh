@@ -116,10 +116,12 @@ gen_bundle full_deprecated --input "$ALL" "$LOCAL" "$DEPRECATED"
 gen_bundle cmn --input "$ALL" "$LOCAL" --filter "$CSV"
 gen_bundle cmn_deprecated --input "$ALL" "$LOCAL" "$DEPRECATED" \
     --filter "$CSV"
-# Plus the test roots, for the chain checks.
-gen_bundle trust --input "$ALL" "$LOCAL" "$CERTS/test_roots.pem"
+# Plus the test roots, for the chain checks, and the roots whose wolfSSL
+# subject string differs from the raw name text, for the bundle order.
+gen_bundle trust --input "$ALL" "$LOCAL" "$CERTS/test_roots.pem" \
+    "$CERTS/test_names.pem"
 gen_bundle trust_deprecated --input "$ALL" "$LOCAL" "$DEPRECATED" \
-    "$CERTS/test_roots.pem"
+    "$CERTS/test_roots.pem" "$CERTS/test_names.pem"
 
 for b in full full_deprecated cmn cmn_deprecated trust trust_deprecated; do
     check "$WORK/test-default" order "$WORK/$b/x509_crt_bundle_wolfssl"

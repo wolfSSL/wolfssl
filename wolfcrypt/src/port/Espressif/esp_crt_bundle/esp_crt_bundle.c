@@ -498,9 +498,9 @@ static int wolfssl_bundle_find(DecodedCert* dcert, const char* name,
 
         ESP_LOGCBNI(TAG, "This Bundle Item Subject Name: %s",
                          dcert->subject);
-        /* gen_crt_bundle.py sorts with its own key, which only approximates
-         * this name string. The binary search needs both orders to agree;
-         * test_esp_crt_bundle.sh checks that. */
+        /* gen_crt_bundle.py sorts on this same string (its
+         * runtime_subject_key()). The binary search needs both orders to
+         * agree; test_esp_crt_bundle.sh checks that. */
         cmp_res = XSTRCMP(dcert->subject, name);
         if (cmp_res == 0) {
             *der = cert_data;

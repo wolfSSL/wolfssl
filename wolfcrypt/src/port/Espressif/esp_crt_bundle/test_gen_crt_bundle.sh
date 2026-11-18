@@ -78,8 +78,9 @@ next(rows)
 print(len({row[1] for row in rows if row}))' "$CSV")
 
 # The roots excluded on purpose (see README.md) must not be in any input.
-# The old Firmaprofesional root shares its name with the current one; the
-# host test's order check catches a duplicate name instead.
+# The old Firmaprofesional root shares its name with the current one;
+# gen_crt_bundle.py fails on such a duplicate subject (tested below), and the
+# host test's order check is a second safeguard.
 for pem in "$ALL" "$LOCAL" "$DEPRECATED"; do
     openssl crl2pkcs7 -nocrl -certfile "$pem" |
         openssl pkcs7 -print_certs -noout
@@ -124,14 +125,22 @@ run_mode "FULL+DEPRECATED (warnings as errors)" \
     --input "$ALL" "$LOCAL" "$DEPRECATED"
 PYENV=
 
-# reject <name> <gen_crt_bundle.py args...>: generation must fail rather than
-# drop roots.
+# reject <name> [--expect <message>] <gen_crt_bundle.py args...>: generation
+# must fail rather than drop roots, and print <message> when given.
 reject() {
     NAME=$1
     shift
-    if (cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@") \
-            > /dev/null 2>&1; then
+    EXPECT_MSG=
+    if [ "$1" = "--expect" ]; then
+        EXPECT_MSG=$2
+        shift 2
+    fi
+    if OUT=$(cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@" 2>&1); then
         echo "FAIL $NAME was accepted"
+        FAILED=1
+    elif [ -n "$EXPECT_MSG" ] &&
+            ! printf '%s\n' "$OUT" | grep -qF -- "$EXPECT_MSG"; then
+        echo "FAIL $NAME failed without \"$EXPECT_MSG\": $OUT"
         FAILED=1
     else
         echo "ok   rejected: $NAME"
@@ -147,5 +156,79 @@ reject "PEM input with no certificate" --input "$ALL" "$WORK/empty.pem"
 mkdir "$WORK/local"
 sed 's/^-----BEGIN CERTIFICATE-----$/& /' "$ALL" > "$WORK/local/cacrt_local.pem"
 reject "unreadable cacrt_local.pem" --input "$ALL" "$WORK/local/cacrt_local.pem"
+# The callback finds a root by its subject: a repeated cert is dropped, but
+# two different certs with one subject (here the self-signed test root and
+# its cross-sign) must fail.
+run_mode "FULL with a repeated input" $(( N_ALL + N_LOCAL )) \
+    --input "$ALL" "$LOCAL" "$ALL"
+awk '/BEGIN CERT/ {n++} n == 2' "$DIR/test/certs/x_ok.pem" > "$WORK/cross.pem"
+if [ "$(pem_count "$WORK/cross.pem")" -ne 1 ]; then
+    echo "FAIL cross.pem: expected the one cross-sign from x_ok.pem"
+    FAILED=1
+fi
+reject "two certificates with one subject" \
+    --expect "Duplicate certificate subject" \
+    --input "$DIR/test/certs/test_roots.pem" "$WORK/cross.pem"
+
+# Subjects the sort key cannot render as wolfSSL does: a givenName (wolfSSL
+# renders it only with WOLFSSL_CERT_NAME_ALL) and a BMPString CN (wolfSSL
+# copies the bytes; cryptography decodes them). Both must be refused, not
+# sorted wrong.
+openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/rk.key"
+openssl req -x509 -new -key "$WORK/rk.key" -subj "/GN=x/CN=gn" -days 1 \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -out "$WORK/gn_root.pem" 2>/dev/null
+printf '[req]\ndistinguished_name=dn\nprompt=no\nstring_mask=pkix\n[dn]\nCN=bmp@x\n' \
+    > "$WORK/bmp.cnf"
+openssl req -x509 -new -key "$WORK/rk.key" -config "$WORK/bmp.cnf" -days 1 \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -out "$WORK/bmp_root.pem" 2>/dev/null
+reject "givenName subject" \
+    --expect "does not render as wolfSSL does" \
+    --input "$ALL" "$WORK/gn_root.pem"
+reject "BMPString subject" \
+    --expect "does not render as wolfSSL does" \
+    --input "$ALL" "$WORK/bmp_root.pem"
+# A subject past WC_ASN_NAME_MAX: GetRDN() would drop RDNs, so refuse it.
+# Six 60-byte OUs, since a single attribute is capped at 64 bytes.
+OU60=$(printf 'o%.0s' $(seq 1 60))
+LONG="/OU=$OU60/OU=$OU60/OU=$OU60/OU=$OU60/OU=$OU60/OU=$OU60/CN=long"
+openssl req -x509 -new -key "$WORK/rk.key" -subj "$LONG" -days 1 \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -out "$WORK/long_root.pem" 2>/dev/null
+reject "subject longer than wolfSSL keeps" \
+    --expect "longer than wolfSSL keeps" \
+    --input "$ALL" "$WORK/long_root.pem"
+# A pilot attribute (arc 2) that wolfSSL's GetRDN() does not know fails the
+# whole cert, so the root could never be found. openssl cannot write one, so
+# build the cert with the cryptography package the generator already needs.
+"$PY" - "$WORK/pilot_root.pem" <<'EOF'
+import datetime, sys
+from cryptography import x509
+from cryptography.x509.oid import NameOID, ObjectIdentifier
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+key = ec.generate_private_key(ec.SECP256R1())
+name = x509.Name([
+    x509.NameAttribute(ObjectIdentifier('0.9.2342.19200300.100.1.2'), 'p'),
+    x509.NameAttribute(NameOID.COMMON_NAME, 'pilot'),
+])
+now = datetime.datetime(2026, 1, 1)
+cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+        .public_key(key.public_key()).serial_number(1)
+        .not_valid_before(now).not_valid_after(now.replace(year=2126))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None),
+                       critical=True)
+        .add_extension(x509.KeyUsage(False, False, False, False, False,
+                                     True, True, False, False), critical=True)
+        .sign(key, hashes.SHA256()))
+open(sys.argv[1], 'wb').write(cert.public_bytes(serialization.Encoding.PEM))
+EOF
+reject "pilot attribute wolfSSL does not parse" \
+    --expect "does not parse" \
+    --input "$ALL" "$WORK/pilot_root.pem"
 
 exit $FAILED

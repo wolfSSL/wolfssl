@@ -228,6 +228,7 @@ EXTRA_DIST += wolfcrypt/src/port/ti/ti-aes.c \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/stub/freertos/event_groups.h \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/gen_test_certs.sh \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/test_roots.pem \
+              wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/test_names.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/gts_root_r1_by_globalsign.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/gts_root_r4_by_globalsign.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/usertrust_ecc_by_aaa.pem \
