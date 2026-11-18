@@ -6510,6 +6510,89 @@ int test_wc_ecc_mulmod_negative(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_mulmod_negative */
 
+#if defined(HAVE_ECC) && defined(WOLFSSL_PUBLIC_MP) && \
+    defined(WOLFSSL_PUBLIC_ECC_ADD_DBL) && \
+    !defined(NO_ECC256) && !defined(NO_ECC_SECP) && \
+    (!defined(ECC_MIN_KEY_SZ) || (ECC_MIN_KEY_SZ <= 256)) && \
+    !(defined(WOLFSSL_ATECC508A) || defined(WOLFSSL_ATECC608A) || \
+      defined(WOLFSSL_MICROCHIP_TA100)) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_STM32_PKA) && \
+    !defined(FREESCALE_LTC_ECC) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+#define TEST_ECC_MAP_CURVES
+
+/* ecc_map() of an unmapped k*G must equal the mapped k*G on curve id. */
+static int test_ecc_map_curve(int id)
+{
+    EXPECT_DECLS;
+    const ecc_set_type* dp = NULL;
+    ecc_point* g = NULL;
+    ecc_point* r1 = NULL;
+    ecc_point* r2 = NULL;
+    mp_int     k;
+    mp_int     a;
+    mp_int     prime;
+    mp_digit   mp = 0;
+
+    XMEMSET(&k, 0, sizeof(mp_int));
+    XMEMSET(&a, 0, sizeof(mp_int));
+    XMEMSET(&prime, 0, sizeof(mp_int));
+    ExpectNotNull(dp = wc_ecc_get_curve_params(wc_ecc_get_curve_idx(id)));
+    ExpectNotNull(g = wc_ecc_new_point());
+    ExpectNotNull(r1 = wc_ecc_new_point());
+    ExpectNotNull(r2 = wc_ecc_new_point());
+    ExpectIntEQ(mp_init_multi(&k, &a, &prime, NULL, NULL, NULL), 0);
+    ExpectIntEQ(mp_read_radix(&k, "1234567890ABCDEF1234567890ABCDEF",
+        MP_RADIX_HEX), 0);
+    if ((dp != NULL) && (g != NULL)) {
+        ExpectIntEQ(mp_read_radix(&a, dp->Af, MP_RADIX_HEX), 0);
+        ExpectIntEQ(mp_read_radix(&prime, dp->prime, MP_RADIX_HEX), 0);
+        ExpectIntEQ(mp_read_radix(g->x, dp->Gx, MP_RADIX_HEX), 0);
+        ExpectIntEQ(mp_read_radix(g->y, dp->Gy, MP_RADIX_HEX), 0);
+        ExpectIntEQ(mp_set(g->z, 1), 0);
+    }
+
+    ExpectIntEQ(wc_ecc_mulmod_ex(&k, g, r1, &a, &prime, 0, NULL), 0);
+    ExpectIntEQ(mp_montgomery_setup(&prime, &mp), 0);
+    if (r1 != NULL) {
+        ExpectIntEQ(ecc_map(r1, &prime, mp), 0);
+    }
+    ExpectIntEQ(wc_ecc_mulmod_ex(&k, g, r2, &a, &prime, 1, NULL), 0);
+    if ((r1 != NULL) && (r2 != NULL)) {
+        ExpectIntEQ(mp_cmp(r1->x, r2->x), MP_EQ);
+        ExpectIntEQ(mp_cmp(r1->y, r2->y), MP_EQ);
+        ExpectIntEQ(mp_cmp_d(r1->z, 1), MP_EQ);
+    }
+
+    mp_clear(&k);
+    mp_clear(&a);
+    mp_clear(&prime);
+    wc_ecc_del_point(r2);
+    wc_ecc_del_point(r1);
+    wc_ecc_del_point(g);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Testing that ecc_map() maps a point on every curve size the build has. */
+int test_wc_ecc_map_curves(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_MAP_CURVES
+    ExpectIntEQ(test_ecc_map_curve(ECC_SECP256R1), TEST_SUCCESS);
+#if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 384
+    ExpectIntEQ(test_ecc_map_curve(ECC_SECP384R1), TEST_SUCCESS);
+#endif
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 521
+    ExpectIntEQ(test_ecc_map_curve(ECC_SECP521R1), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_map_curves */
+
 /*
  * Testing that wc_ecc_mulmod() of the private key and the base point gives
  * the public key, on every curve compiled in. This covers curves the SP code
