@@ -7789,7 +7789,6 @@ do {                                                                           \
     } while (0)
 
 WOLFSSL_LOCAL int  SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup);
-WOLFSSL_LOCAL int  SetSSL_CTX_CheckVersion(WOLFSSL* ssl, WOLFSSL_CTX* ctx);
 WOLFSSL_LOCAL int  ClearSSL(WOLFSSL* ssl, byte keepResults);
 WOLFSSL_LOCAL int  InitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup);
 WOLFSSL_LOCAL int  ReinitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup);
@@ -8024,6 +8023,7 @@ WOLFSSL_LOCAL int TLSv1_3_Capable(WOLFSSL* ssl);
 WOLFSSL_LOCAL void FreeHandshakeResources(WOLFSSL* ssl);
 WOLFSSL_LOCAL void FreeEphemeralKeys(WOLFSSL* ssl);
 WOLFSSL_LOCAL void ResetAlertHistory(WOLFSSL* ssl);
+WOLFSSL_LOCAL void StartConnection(WOLFSSL* ssl);
 WOLFSSL_LOCAL void SetDefaultHmac(WOLFSSL* ssl);
 #ifdef WOLFSSL_ASYNC_CRYPT
 WOLFSSL_LOCAL int AsyncDetachEvent(WOLFSSL* ssl);

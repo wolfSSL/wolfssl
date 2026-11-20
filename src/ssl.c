@@ -6547,13 +6547,12 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         if (!keepResults) {
             /* The peer's version is not the limit for the next connection. */
             if (ssl->options.downgrade) {
-                ssl->version.minor = ssl->options.versionSet ?
-                    ssl->options.maxVersionMinor :
-                    ssl->ctx->method->version.minor;
-                /* The version mask only covers TLS. */
-                if (!ssl->options.dtls &&
-                        (SetSSL_CTX_CheckVersion(ssl, ssl->ctx) != 0)) {
-                    return WOLFSSL_FAILURE;
+                int minor = SslAllowedMinor(ssl, SslMaxMinor(ssl));
+
+                if (minor >= 0 && minor != ssl->version.minor) {
+                    ssl->version.minor = (byte)minor;
+                    if (ResetSuitesForVersion(ssl) != 0)
+                        return WOLFSSL_FAILURE;
                 }
             }
 

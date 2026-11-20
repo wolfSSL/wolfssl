@@ -6351,6 +6351,8 @@ static int test_clear_cmp(const WOLFSSL* reused, const WOLFSSL* fresh,
     r->timeout = fresh->timeout;
     /* Rebuilt in an allocation of its own. */
     r->suites = fresh->suites;
+    /* Unfiltered list, kept once a version has filtered it. */
+    r->suitesUser = fresh->suitesUser;
     /* Kept for wolfSSL_get_client_ciphers() until the next ClientHello. */
     r->clSuites = fresh->clSuites;
 #ifdef OPENSSL_EXTRA
@@ -6656,7 +6658,7 @@ static int test_clear_keeps_version_mask(void)
     EXPECT_DECLS;
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
-    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *ssl_s2 = NULL;
     int i;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
@@ -6678,9 +6680,26 @@ static int test_clear_keeps_version_mask(void)
         if (ssl_s != NULL)
             ExpectIntEQ(ssl_s->version.minor, TLSv1_2_MINOR);
     }
+    /* The downgraded client starts from its own version again, and a
+     * setting made after that is not undone by another clear. */
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->version.minor, TLSv1_2_MINOR);
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->version.minor, TLSv1_3_MINOR);
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, &ssl_s2,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s2, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_3_VERSION);
+    (void)wolfSSL_set_options(ssl_c, WOLFSSL_OP_NO_TLSv1_3);
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->version.minor, TLSv1_2_MINOR);
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_s2);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
     return EXPECT_RESULT();
