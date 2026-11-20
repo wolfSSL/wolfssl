@@ -151,6 +151,10 @@ if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
         message(STATUS "mlongcalls for all components")
         idf_build_set_property(COMPILE_OPTIONS "-mlongcalls" APPEND)
     endif()
+
+    # ESP-IDF 6 treats all warnings as errors by default. Keep #warning
+    # notices, such as the Xtensa constant time one in settings.h, as warnings.
+    idf_build_set_property(COMPILE_OPTIONS "-Wno-error=cpp" APPEND)
 endif()
 
 project(wolfssl_benchmark)
