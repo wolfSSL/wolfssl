@@ -30,6 +30,10 @@
 
 #include <wolfssl/wolfcrypt/wolfmath.h>
 
+#ifdef WC_ECC_DERIVE_PUB_HELPER
+    #include <wolfssl/wolfcrypt/ecc.h>
+#endif
+
 #ifdef WOLFSSL_ASYNC_CRYPT
     #include <wolfssl/wolfcrypt/async.h>
 #endif
@@ -422,6 +426,237 @@ int wc_bigint_to_mp(WC_BIGINT* src, mp_int* dst)
     return err;
 }
 #endif /* HAVE_WOLF_BIGINT */
+
+#ifdef WC_ECC_DERIVE_PUB_HELPER
+/* ecc.c's ecc_check_privkey_range() is the range check. FIPS and self-test
+ * copies of ecc.c may predate it, so those builds use a copy of it here. */
+#if defined(HAVE_FIPS) || defined(HAVE_SELFTEST) || \
+    !defined(HAVE_ECC_KEY_IMPORT)
+    #define WM_ECC_PRIV_RANGE_COPY
+#endif
+
+#ifdef WM_ECC_PRIV_RANGE_COPY
+/* The scalar of a key, and dropping any unblinded copy of it. FIPS and
+ * self-test copies of ecc.h may predate both. src/pk_ec.c has the same
+ * split. */
+#ifdef WOLFSSL_HAVE_ECC_KEY_GET_PRIV
+    #define wm_ecc_get_priv(key)    wc_ecc_key_get_priv(key)
+#else
+    #define wm_ecc_get_priv(key)    (&((key)->k))
+#endif
+#if defined(HAVE_FIPS) || defined(HAVE_SELFTEST)
+    #define wm_ecc_put_k(key)       WC_DO_NOTHING
+#else
+    #define wm_ecc_put_k(key)       ecc_put_k(key)
+#endif
+
+/* Copy of ecc_check_privkey_range() in ecc.c; keep the two in step. */
+static int ecc_priv_only_check_range_copy(ecc_key* key)
+{
+    int ret = 0;
+    mp_int* k;
+    WC_DECLARE_VAR(order, mp_int, 1, 0);
+
+    if (key->dp == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    k = wm_ecc_get_priv(key);
+#ifdef WOLFSSL_SE050
+    /* A key held in the secure element has a zero scalar in software. */
+    if (mp_iszero(k)) {
+        wm_ecc_put_k(key);
+        return 0;
+    }
+#endif
+    if (mp_iszero(k) || mp_isneg(k)) {
+        wm_ecc_put_k(key);
+        return ECC_PRIV_KEY_E;
+    }
+
+    WC_ALLOC_VAR_EX(order, mp_int, 1, key->heap, DYNAMIC_TYPE_ECC,
+        ret=MEMORY_E);
+    if (ret == 0) {
+        ret = mp_init(order);
+    }
+    if (ret == 0) {
+        ret = mp_read_radix(order, key->dp->order, MP_RADIX_HEX);
+    #ifdef WOLFSSL_SM2
+        /* SM2: the scalar must be less than order - 1. dp is &ecc_sets[idx]
+         * for a named curve, as ecc.c tests. */
+        if ((ret == 0) && (key->idx != ECC_CUSTOM_IDX) &&
+                (key->dp->id == ECC_SM2P256V1)) {
+            ret = mp_sub_d(order, 1, order);
+        }
+    #endif
+        if ((ret == 0) && (mp_cmp(k, order) != MP_LT)) {
+            ret = ECC_PRIV_KEY_E;
+        }
+        mp_clear(order);
+    }
+    WC_FREE_VAR_EX(order, key->heap, DYNAMIC_TYPE_ECC);
+    wm_ecc_put_k(key);
+
+    return ret;
+}
+#endif /* WM_ECC_PRIV_RANGE_COPY */
+
+/* Check the scalar of a key left private-only is in [1, n-1], SP 800-56Ar3
+ * section 5.6.2.1.2: the one check a scalar without its point allows, as
+ * wc_ecc_check_key() needs the point. ecc.c checks it on import, but FIPS
+ * copies of ecc.c may predate that. A KCAPI key whose scalar the kernel holds
+ * (key->handle set) is exempt, as _ecc_validate_public_key() in ecc.c exempts
+ * it, since this also runs after import.
+ *
+ * key  private-only key, cannot be NULL
+ *
+ * returns 0 when the scalar is in range, ECC_PRIV_KEY_E when it is not, or
+ *         another error.
+ */
+static int ecc_priv_only_check_range(ecc_key* key)
+{
+#ifdef WOLFSSL_KCAPI_ECC
+    /* The scalar is held by the kernel. */
+    if (key->handle != NULL) {
+        return 0;
+    }
+#endif
+#ifdef WM_ECC_PRIV_RANGE_COPY
+    return ecc_priv_only_check_range_copy(key);
+#else
+    return ecc_check_privkey_range(key);
+#endif
+}
+
+/* One attempt at caching the public point of a private-only key. */
+static int ecc_derive_pub(ecc_key* key, WC_RNG* rng)
+{
+#ifndef ALT_ECC_SIZE
+    /* The derivation re-initializes the coordinates. With heap math they can
+     * still own digits, e.g. from a full key the EC_KEY held before. */
+    mp_clear(key->pubkey.x);
+    mp_clear(key->pubkey.y);
+    mp_clear(key->pubkey.z);
+#endif
+#if defined(HAVE_SELFTEST) || \
+    (defined(HAVE_FIPS) && FIPS_VERSION_LT(5,0))
+    (void)rng;
+    return wc_ecc_make_pub(key, NULL);
+#else
+    return wc_ecc_make_pub_ex(key, NULL, rng);
+#endif
+}
+
+/* Derive and cache the public point of a private-only key.
+ *
+ * SEC1/RFC 5915 makes the publicKey field optional, so
+ * wc_EccPrivateKeyDecode() can leave key->type == ECC_PRIVATEKEY_ONLY.
+ * Lives here rather than in ecc.c so FIPS builds, which swap ecc.c for a
+ * tagged copy, have it too.
+ *
+ * Completes synchronously: a pending crypto callback is called again in place,
+ * up to WOLFSSL_ASYNC_MAX_REINVOKE times, and WC_PENDING_E is never returned.
+ * A caller that can resume an async operation does not get to yield here.
+ *
+ * key  private key to complete, cannot be NULL
+ * rng  RNG for blinding the generic multiply, may be NULL: key->rng is used
+ *      instead. Required, on every curve, in builds that can run the generic
+ *      multiply. The SP base-point multiply does not use it.
+ *
+ * returns 0 when the key holds a public point, ECC_PRIVATEONLY_E when the
+ *         build or device has no derivation and the key was left
+ *         private-only with its scalar in range (a CAAM black key, whose
+ *         private part is an encrypted blob, is returned private-only
+ *         unchecked), ECC_PRIV_KEY_E when such a
+ *         key's scalar is out of range, MISSING_RNG_E when neither rng
+ *         nor key->rng is set in a build that needs one, WC_HW_WAIT_E when a
+ *         crypto callback stayed pending, or another error when the
+ *         derivation failed.
+ */
+int wc_ecc_derive_pub_if_needed(ecc_key* key, WC_RNG* rng)
+{
+    int ret;
+
+    if (key == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    if (key->type != ECC_PRIVATEKEY_ONLY) {
+        return 0;
+    }
+#ifdef WOLFSSL_CAAM
+    /* A black key holds an encrypted blob, not a scalar. */
+    if (key->blackKey != 0) {
+        return WC_NO_ERR_TRACE(ECC_PRIVATEONLY_E);
+    }
+#endif
+
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,0)) && \
+    defined(ECC_TIMING_RESISTANT)
+    if (rng == NULL) {
+        rng = key->rng;
+    }
+#endif
+#ifdef WC_ECC_DERIVE_PUB_NEEDS_RNG
+    /* Fail rather than multiply by the private scalar unblinded, as RSA
+     * private operations do. Required on every curve and for device keys:
+     * whether the SP base-point multiply, which ignores the RNG, or the
+     * generic one runs is decided in ecc.c, and a FIPS copy of ecc.c may not
+     * decide as the current one does. */
+    if (rng == NULL) {
+        return MISSING_RNG_E;
+    }
+#endif
+    ret = ecc_derive_pub(key, rng);
+#ifdef WOLFSSL_ASYNC_CRYPT
+    /* Callers read key->type and key->pubkey as soon as this returns. */
+    #if defined(WOLF_CRYPTO_CB) && !defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+        !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM)
+    {
+        /* Crypto callbacks are the only async backend. A pending ECC callback
+         * completes only when called again: wc_AsyncWait() polls, which never
+         * runs it, and would wait forever. Each call restarts the derivation
+         * from the private-only key. */
+        int reinvoke = 0;
+
+        while ((ret == WC_NO_ERR_TRACE(WC_PENDING_E)) &&
+                (reinvoke++ < WOLFSSL_ASYNC_MAX_REINVOKE)) {
+            ret = ecc_derive_pub(key, rng);
+        }
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            WOLFSSL_MSG("ECC make-pub callback still pending after retry "
+                        "limit");
+            ret = WC_HW_WAIT_E;
+        }
+    }
+    #else
+    ret = wc_AsyncWait(ret, &key->asyncDev, WC_ASYNC_FLAG_NONE);
+    #endif
+#endif
+
+    if (ret != 0) {
+        /* FIPS copies of ecc.c promote the key even when make-pub fails, and
+         * a pending derivation is promoted before the device has a point. */
+        key->type = ECC_PRIVATEKEY_ONLY;
+    }
+    /* No derivation in this build or device. WC_KEY_SIZE_E is an SP-only
+     * build without this curve. */
+    if ((ret == WC_NO_ERR_TRACE(NOT_COMPILED_IN)) ||
+            (ret == WC_NO_ERR_TRACE(NO_VALID_DEVID)) ||
+            (ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E))) {
+        ret = WC_NO_ERR_TRACE(ECC_PRIVATEONLY_E);
+    }
+    /* A key handed back private-only has at least a scalar in range. */
+    if (ret == WC_NO_ERR_TRACE(ECC_PRIVATEONLY_E)) {
+        int rangeRet = ecc_priv_only_check_range(key);
+
+        if (rangeRet != 0) {
+            ret = rangeRet;
+        }
+    }
+
+    return ret;
+}
+#endif /* WC_ECC_DERIVE_PUB_HELPER */
 
 #endif /* !NO_BIG_INT || WOLFSSL_SP_MATH */
 

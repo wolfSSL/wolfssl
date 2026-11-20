@@ -145,6 +145,31 @@ WOLFSSL_API int wc_export_int(mp_int* mp, byte* buf, word32* len,
     WOLFSSL_LOCAL int wc_bigint_to_mp(WC_BIGINT* src, mp_int* dst);
 #endif /* HAVE_WOLF_BIGINT */
 
+/* Built only for its callers: the compatibility layer, PKCS#7 signing and
+ * TLS 1.3 static ephemeral keys. */
+#if defined(HAVE_ECC) && !defined(NO_BIG_INT) && \
+    (defined(OPENSSL_EXTRA) || defined(HAVE_PKCS7) || \
+     defined(WOLFSSL_STATIC_EPHEMERAL))
+    #define WC_ECC_DERIVE_PUB_HELPER
+    /* Here, not ecc.h: FIPS builds swap ecc.h for a tagged copy. */
+    struct ecc_key;
+    WOLFSSL_LOCAL int wc_ecc_derive_pub_if_needed(struct ecc_key* key,
+        WC_RNG* rng);
+
+    /* Builds whose derivation can run the generic software multiply, which
+     * blinds with an RNG: the helper requires one. WC_ECC_SW_MAKE_PUB, from
+     * settings.h, is the gate ecc.c uses for HAVE_ECC_MAKE_PUB: without it
+     * there is no derivation. WOLFSSL_SP_MATH builds have only the SP
+     * base-point multiply, which takes no RNG. Self-test and pre-v5 FIPS
+     * ecc.c copies take no RNG. Callers make an RNG only here. */
+    #if defined(ECC_TIMING_RESISTANT) && !defined(HAVE_SELFTEST) && \
+        (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,0)) && \
+        !defined(WOLFSSL_SP_MATH) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+        defined(WC_ECC_SW_MAKE_PUB)
+        #define WC_ECC_DERIVE_PUB_NEEDS_RNG
+    #endif
+#endif
+
 
 #ifdef HAVE_WC_INTROSPECTION
     WOLFSSL_API const char *wc_GetMathInfo(void);

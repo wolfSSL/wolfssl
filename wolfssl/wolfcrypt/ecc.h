@@ -1017,6 +1017,8 @@ int wc_ecc_import_raw_ex(ecc_key* key, const char* qx, const char* qy,
 WOLFSSL_API
 int wc_ecc_import_unsigned(ecc_key* key, const byte* qx, const byte* qy,
                    const byte* d, int curve_id);
+WOLFSSL_LOCAL
+int ecc_check_privkey_range(ecc_key* key);
 #endif /* HAVE_ECC_KEY_IMPORT */
 
 #ifdef HAVE_ECC_KEY_EXPORT
