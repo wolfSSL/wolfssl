@@ -479,6 +479,8 @@ static int wolfssl_bundle_find(DecodedCert* dcert, const char* name,
              * number 0, which strict ASN checking only accepts in a
              * self-signed CA loaded as a trust anchor. */
             wc_InitDecodedCert(dcert, cert_data, (word32)cert_len, NULL);
+            /* Only the subject string is compared: skip the X509_NAMEs. */
+            dcert->noX509Name = 1;
             ret = wc_ParseCert(dcert, CA_TYPE, NO_VERIFY, NULL);
             if (ret == 0) {
                 break;
@@ -628,6 +630,9 @@ static int wolfssl_bundle_cross_sign(int preverify,
 
     wc_InitDecodedCert(dcert, root_der, (word32)root_sz, NULL);
     wc_InitDecodedCert(cross_dcert, cross_der, (word32)cross_sz, NULL);
+    /* Only keys, hashes and extensions are compared: skip the X509_NAMEs. */
+    dcert->noX509Name = 1;
+    cross_dcert->noX509Name = 1;
     if ((wc_ParseCert(dcert, CA_TYPE, NO_VERIFY, NULL) == 0) &&
         (wc_ParseCert(cross_dcert, CERT_TYPE, NO_VERIFY, NULL) == 0)) {
         same_key = wolfssl_bundle_same_root_key(dcert, cross_dcert);
