@@ -549,12 +549,14 @@ MODULE_PARM_DESC(rodata_dump_path,
 
 #endif /* WC_LINUXKM_SUPPORT_DUMP_TO_FILE */
 
-#ifdef HAVE_FIPS
+/* No self-test machinery exists in dev-no-post builds, so the rerun
+ * node must not either. */
+#if defined(HAVE_FIPS) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
     static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_attribute *mattr, struct module_kobject *mk,
                                        const char *buf, size_t count);
     static struct module_attribute FIPS_rerun_self_test_attr = __ATTR(FIPS_rerun_self_test, 0220, NULL, FIPS_rerun_self_test_handler);
     static int installed_sysfs_FIPS_files = 0;
-#endif
+#endif /* HAVE_FIPS && !WOLFSSL_FIPS_DEV_NO_POST */
 
 #ifdef LINUXKM_LKCAPI_REGISTER
     #include "linuxkm/lkcapi_glue.c"
@@ -960,9 +962,15 @@ int wc_linuxkm_GenerateSeed_IntelRD(struct OS_Seed* os, byte* output, word32 sz)
     #ifndef HAVE_FIPS
         #error FIPS_OPTEST requires HAVE_FIPS.
     #endif
+    #ifdef WOLFSSL_FIPS_DEV_NO_POST
+        #error FIPS_OPTEST is incompatible with WOLFSSL_FIPS_DEV_NO_POST (no POST machinery to exercise).
+    #endif
     extern int linuxkm_op_test_1(int argc, const char* argv[]);
     extern int linuxkm_op_test_wrapper(void);
     static wolfSSL_Atomic_Int *conTestFailure_ptr = NULL;
+  #if FIPS_VERSION3_GE(7,0,0)
+    static wolfSSL_Atomic_Int *fipsMode_ptr = NULL;
+  #endif
     #ifdef HAVE_WC_FIPS_OPTEST_CONTESTFAILURE_EXPORT
         WOLFSSL_API extern wolfSSL_Atomic_Int wc_fips_optest_conTestFailure;
     #endif
@@ -1373,7 +1381,11 @@ static int wolfssl_init(void)
         svr_disallowed_snapshot = wc_svr_disallowed_count_current();
     #endif
 
+#if FIPS_VERSION3_GE(7,0,0)
+        ret = wolfCrypt_IntegrityRetest_fips();
+#else
         ret = wolfCrypt_IntegrityTest_fips();
+#endif
 
         REENABLE_VECTOR_REGISTERS();
 
@@ -1487,7 +1499,11 @@ static int wolfssl_init(void)
 #endif
 
     if (ret != 0) {
-        pr_err("ERROR: wc_RunAllCast_fips() failed with return value %d\n", ret);
+        if (ret < 0)
+            pr_err("ERROR: wc_RunAllCast_fips() refused: %s\n",
+                   wc_GetErrorString(ret));
+        else
+            pr_err("ERROR: wc_RunAllCast_fips(): %d CAST%s failed\n", ret, ret == 1 ? "" : "s");
         (void)libwolfssl_cleanup();
         return -ECANCELED;
     }
@@ -1539,7 +1555,10 @@ static int wolfssl_init(void)
         }
 
         if (ret != 0) {
-            pr_err("ERROR: wc_RunAllCast_fips() with DISABLE_VECTOR_REGISTERS() returned %d.\n", ret);
+            if (ret < 0)
+                pr_err("ERROR: wc_RunAllCast_fips() with DISABLE_VECTOR_REGISTERS() returned %d: %s.\n", ret, wc_GetErrorString(ret));
+            else
+                pr_err("ERROR: wc_RunAllCast_fips() with DISABLE_VECTOR_REGISTERS(): %d CAST%s failed\n", ret, ret == 1 ? "" : "s");
             (void)libwolfssl_cleanup();
             return -ECANCELED;
         }
@@ -1593,6 +1612,15 @@ static int wolfssl_init(void)
         return -ECANCELED;
     }
     #endif
+
+  #if FIPS_VERSION3_GE(7,0,0)
+    fipsMode_ptr = (wolfSSL_Atomic_Int *)my_kallsyms_lookup_name("fipsMode");
+    if (fipsMode_ptr == NULL) {
+        pr_err("ERROR: couldn't obtain fipsMode_ptr.\n");
+        (void)libwolfssl_cleanup();
+        return -ECANCELED;
+    }
+  #endif
 
     ret = linuxkm_sysfs_install_attr(&FIPS_optest_trig_attr.attr, &installed_sysfs_FIPS_optest_trig_files);
     if (ret != 0) {
@@ -1730,9 +1758,9 @@ static int wolfssl_init(void)
 #endif /* !LINUXKM_LKCAPI_REGISTER_ONLY_ON_COMMAND */
 #endif /* LINUXKM_LKCAPI_REGISTER */
 
-#ifdef HAVE_FIPS
+#if defined(HAVE_FIPS) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
     (void)linuxkm_sysfs_install_attr(&FIPS_rerun_self_test_attr.attr, &installed_sysfs_FIPS_files);
-#endif
+#endif /* HAVE_FIPS && !WOLFSSL_FIPS_DEV_NO_POST */
 
 #ifdef WOLFSSL_LINUXKM_BENCHMARKS
     #ifdef WC_LINUXKM_HAVE_STACK_DEBUG
@@ -1781,7 +1809,7 @@ static int wolfssl_init(void)
 module_init(wolfssl_init);
 
 static void wc_linuxkm_deinstall(void) {
-#ifdef HAVE_FIPS
+#if defined(HAVE_FIPS) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
     (void)linuxkm_sysfs_deinstall_attr(&FIPS_rerun_self_test_attr.attr, &installed_sysfs_FIPS_files);
 #ifdef FIPS_OPTEST
     (void)linuxkm_sysfs_deinstall_attr(&FIPS_optest_trig_attr.attr, &installed_sysfs_FIPS_optest_trig_files);
@@ -1811,9 +1839,10 @@ static void wolfssl_exit(void)
 #if defined(HAVE_FIPS) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
     {
         int ret = wc_RunAllCast_fips();
-        if (ret != 0) {
-            pr_err("ERROR: wc_RunAllCast_fips() failed at shutdown with return value %d\n", ret);
-        }
+        if (ret < 0)
+            pr_err("ERROR: wc_RunAllCast_fips() failed at shutdown with return value %d: %s\n", ret, wc_GetErrorString(ret));
+        else if (ret > 0)
+            pr_err("ERROR: wc_RunAllCast_fips() failed at shutdown: %d CAST%s failed\n", ret, ret == 1 ? "" : "s");
         else
             pr_info("wolfCrypt FIPS re-self-test succeeded at unload: all algorithms re-verified.\n");
     }
@@ -2718,7 +2747,7 @@ static WC_MAYBE_UNUSED void *my_kallsyms_lookup_name(const char *name) {
 
 #endif /* CONFIG_HAVE_KPROBES */
 
-#ifdef HAVE_FIPS
+#if defined(HAVE_FIPS) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
 
 static wolfSSL_Atomic_Int in_fips_test = WOLFSSL_ATOMIC_INITIALIZER(-1);
 
@@ -2752,17 +2781,70 @@ static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_a
     pr_info("wolfCrypt: rerunning FIPS self-test on command.\n");
 
     if (WC_SIG_IGNORE_BEGIN() >= 0) {
+#if FIPS_VERSION3_GE(7,0,0)
+        int cur_fipsMode = wolfCrypt_GetMode_fips();
+        switch ((enum FipsModeId)cur_fipsMode) {
+        case FIPS_MODE_INIT:
+        case FIPS_MODE_DEGRADED:
+        case FIPS_MODE_DEGRADED_PENDING:
+            ret = wolfCrypt_IntegrityTest_fips();
+            break;
+        case FIPS_MODE_NORMAL:
+            ret = wolfCrypt_IntegrityRetest_fips();
+            break;
+        case FIPS_MODE_FAILED:
+            pr_crit("ERROR: fipsMode is _FAILED -- restart required.\n");
+            ret = FIPS_NOT_ALLOWED_E;
+            break;
+        case FIPS_MODE_UNENTERED:
+        case FIPS_MODE_IN_ENTRY_SETUP:
+            pr_warn("warning: FIPS self-test triggered before initial setup completed.\n");
+            ret = NOT_READY_E;
+            break;
+        default:
+            pr_err("ERROR: fipsMode has unexpected value %d.\n", cur_fipsMode);
+            ret = BAD_STATE_E;
+            break;
+        }
+#else
         ret = wolfCrypt_IntegrityTest_fips();
+#endif
         (void)WC_SIG_IGNORE_END();
     }
     else {
         pr_err("ERROR: WC_SIG_IGNORE_BEGIN() failed.\n");
-        ret = -1;
+        ret = WC_FAILURE;
     }
     if (ret != 0) {
-        pr_err("ERROR: wolfCrypt_IntegrityTest_fips: error %d\n", ret);
+        pr_err("ERROR: FIPS self-test: error %d: %s\n", ret, wc_GetErrorString(ret));
         WOLFSSL_ATOMIC_STORE(in_fips_test, -1);
-        return -EINVAL;
+        if (ret == WC_NO_ERR_TRACE(NOT_READY_E))
+            return -EAGAIN;
+#if FIPS_VERSION3_GE(7,0,0)
+        else if (wolfCrypt_GetMode_fips() == FIPS_MODE_FAILED) {
+            /* The module is latched FAILED, so key the errno on the
+             * write-once cause cell, not this run's verdict code (on
+             * v7 any verdict latches FAILED, so a code check here
+             * would shadow the integrity case): IN_CORE_FIPS_E reads
+             * -ELIBBAD, matching the wolfCrypt_GetStatus_fips() leg
+             * below; anything else is reload-only -- the module is
+             * gone as a service, which in kernel idiom is -ENODEV,
+             * matching the wc_RunAllCast_fips() leg below.  This also
+             * answers the same way on a repeat invocation against an
+             * already-failed module. */
+            if (wolfCrypt_GetStatus_fips() ==
+                WC_NO_ERR_TRACE(IN_CORE_FIPS_E))
+                return -ELIBBAD;
+            else
+                return -ENODEV;
+        }
+#endif
+        else if (ret == WC_NO_ERR_TRACE(IN_CORE_FIPS_E))
+            /* pre-v7: matching the wolfCrypt_GetStatus_fips() leg
+             * below. */
+            return -ELIBBAD;
+        else
+            return -EINVAL;
     }
 
     ret = wolfCrypt_GetStatus_fips();
@@ -2778,8 +2860,22 @@ static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_a
     ret = wc_RunAllCast_fips();
     if (ret != 0) {
         WOLFSSL_ATOMIC_STORE(in_fips_test, -1);
-        pr_err("ERROR: wc_RunAllCast_fips() failed with return value %d\n", ret);
-        return -EINVAL;
+        if (ret < 0) {
+            pr_err("ERROR: wc_RunAllCast_fips() refused: %s\n", wc_GetErrorString(ret));
+            if (ret == WC_NO_ERR_TRACE(NOT_READY_E))
+                return -EAGAIN;
+            else if (ret == WC_NO_ERR_TRACE(FIPS_NOT_ALLOWED_E))
+                /* FAILED is reload-only: until a power cycle the
+                 * module is gone as a service, which in kernel idiom
+                 * is -ENODEV, not an argument problem. */
+                return -ENODEV;
+            else
+                return -EINVAL;
+        }
+        else {
+            pr_err("ERROR: wc_RunAllCast_fips(): %d CAST%s failed\n", ret, ret == 1 ? "" : "s");
+            return -EINVAL;
+        }
     }
 
 #ifdef WC_LINUXKM_SVR_DYNAMIC_AUDITING
@@ -2803,7 +2899,10 @@ static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_a
 
         if (ret != 0) {
             WOLFSSL_ATOMIC_STORE(in_fips_test, -1);
-            pr_err("ERROR: wc_RunAllCast_fips() with DISABLE_VECTOR_REGISTERS() returned %d.\n", ret);
+            if (ret < 0)
+                pr_err("ERROR: wc_RunAllCast_fips() with DISABLE_VECTOR_REGISTERS() refused: %s\n", wc_GetErrorString(ret));
+            else
+                pr_err("ERROR: wc_RunAllCast_fips() with DISABLE_VECTOR_REGISTERS(): %d CAST%s failed\n", ret, ret == 1 ? "" : "s");
             return -EINVAL;
         }
     }
@@ -2978,10 +3077,18 @@ out:
     WOLFSSL_ATOMIC_STORE(*conTestFailure_ptr, 0);
     for (i = 0; i < FIPS_CAST_COUNT; ++i)
         fipsCastStatus_put(i, FIPS_CAST_STATE_INIT);
+  #if FIPS_VERSION3_GE(7,0,0)
+    /* The reload-only doctrine: fipsEntry()'s entry exchange refuses a
+     * module latched FIPS_MODE_FAILED, so the power-cycle equivalent
+     * must itself reset the mode -- from outside the boundary, like
+     * conTestFailure.  fipsEntry() then re-establishes posStatus and
+     * posReturn as on a fresh insmod. */
+    WOLFSSL_ATOMIC_STORE(*fipsMode_ptr, FIPS_MODE_UNENTERED);
     /* note, must call fipsEntry() here, not wolfCrypt_IntegrityTest_fips(),
      * because wc_GetCastStatus_fips(FIPS_CAST_HMAC_SHA2_256) isn't available
      * anymore.
      */
+  #endif
     if (WC_SIG_IGNORE_BEGIN() >= 0) {
         fipsEntry();
         (void)WC_SIG_IGNORE_END();
@@ -3040,4 +3147,4 @@ static ssize_t FIPS_optest_trig_audit_c_handler(WC_MODULE_ATTR_CONST struct modu
 
 #endif /* FIPS_OPTEST */
 
-#endif /* HAVE_FIPS */
+#endif /* HAVE_FIPS && !WOLFSSL_FIPS_DEV_NO_POST */
