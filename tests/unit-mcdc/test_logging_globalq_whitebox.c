@@ -74,8 +74,9 @@
  * this file #includes logging.c directly, its file-static helpers
  * (getErrorNodeCurrentIdx(), removeErrorNode(), peekErrorNode()) and file
  * globals (wc_errors, wc_current_node, wc_last_node, wc_errors_count) are
- * also in scope in this translation unit and are read (never written
- * directly) to confirm queue shape between calls.
+ * also in scope in this translation unit. They are read to confirm queue
+ * shape between calls; wb_get_error_node_current_idx() also sets
+ * wc_current_node directly to reach states the public API can not.
  *
  * Build: intended to be compiled the same way as the other white-box files
  * in this directory (same MC/DC CFLAGS, -DHAVE_CONFIG_H and -I<workspace>
@@ -242,19 +243,17 @@ static void wb_peek_line_data_ignore_err(void)
  *   "current != wc_current_node && current != NULL"
  *
  * getErrorNodeCurrentIdx() is a file-static helper, in scope in this TU
- * (see file header), so it is called directly rather than through
- * wc_GetErrorNodeErr(): that public wrapper only reaches it when
- * pullErrorNode() returns a non-negative value, which never happens for
- * wolfSSL's own (negative) error codes and would otherwise force awkward
- * positive placeholder "error" values just to route around it.
+ * (see file header), so it is called directly. Its only caller is
+ * wc_PeekErrorNodeLineData().
  *
  *   - op1 FALSE immediately (0 iterations): wc_current_node == wc_errors
- *     (the head) -- the default state right after wc_AddErrorNode(), before
- *     anything pulls the cursor forward.
+ *     (the head) -- the only state production code reaches, since pulls
+ *     free their node.
  *   - op1 TRUE, op2 TRUE for one iteration, then op1 FALSE (found): two
- *     nodes queued, wc_PullErrorNode() advances the cursor to the 2nd node
- *     while wc_errors (the list head pointer) still points at the 1st, so
- *     the search walks exactly one non-matching, non-NULL node.
+ *     nodes queued and the file-static cursor pointed at the 2nd node while
+ *     wc_errors (the list head pointer) still points at the 1st, so the
+ *     search walks exactly one non-matching, non-NULL node. A pull can not
+ *     set this up: it frees the node it reads, leaving the cursor at head.
  *   - op1 TRUE, op2 FALSE (list exhausted without finding the cursor): this
  *     defensive "cursor not found" case never occurs through the public API
  *     (pullErrorNode()/removeErrorNode() always keep wc_current_node
@@ -281,15 +280,14 @@ static void wb_get_error_node_current_idx(void)
     WB_CHECK(idx == 0, ":1340 op1 false at head (cursor==wc_errors)");
 
     /* op1 TRUE, op2 TRUE for one iteration, then op1 FALSE (found): two
-     * nodes queued, pull the first so the cursor advances to the 2nd node
-     * while wc_errors still points at the (still-linked) 1st node. */
+     * nodes queued, cursor on the 2nd while wc_errors is the 1st. */
     wc_ClearErrorNodes();
     WB_CHECK(wc_AddErrorNode(WC_KEY_SIZE_E, 60, (char*)"n1", (char*)"f1")
             == 0, "AddErrorNode #1");
     WB_CHECK(wc_AddErrorNode(BUFFER_E, 61, (char*)"n2", (char*)"f2")
             == 0, "AddErrorNode #2");
-    WB_CHECK(wc_PullErrorNode(NULL, NULL, NULL) == WC_NO_ERR_TRACE(WC_KEY_SIZE_E),
-            ":1340 setup pull #1");
+    if (wc_errors != NULL)
+        wc_current_node = wc_errors->next;
     idx = getErrorNodeCurrentIdx();
     WB_CHECK(idx == 1,
             ":1340 op1/op2 true for one iteration (cursor advanced past "
@@ -367,6 +365,31 @@ static void wb_remove_error_node(void)
 #endif
 }
 
+/* ------------------------------------------------------------------------- *
+ * Pulls free their node whatever value it holds, even one that reads as
+ * "queue empty", so a read error can not keep a place in a full queue.
+ * ------------------------------------------------------------------------- */
+static void wb_pull_frees_node(void)
+{
+#if defined(WOLFSSL_HAVE_ERROR_QUEUE) && !defined(ERROR_QUEUE_PER_THREAD)
+    wc_ClearErrorNodes();
+    WB_CHECK(wc_AddErrorNode(BAD_STATE_E, 70, (char*)"n1", (char*)"f1")
+            == 0, "AddErrorNode BAD_STATE_E");
+    (void)wc_PullErrorNode(NULL, NULL, NULL);
+    WB_CHECK(wc_errors_count == 0, "wc_PullErrorNode frees any node");
+    WB_CHECK(wc_AddErrorNode(BAD_STATE_E, 71, (char*)"n1", (char*)"f1")
+            == 0, "AddErrorNode BAD_STATE_E");
+    (void)wc_GetErrorNodeErr();
+    WB_CHECK(wc_errors_count == 0, "wc_GetErrorNodeErr frees any node");
+    wc_ClearErrorNodes();
+
+    WB_NOTE("wc_PullErrorNode/wc_GetErrorNodeErr free the pulled node");
+#else
+    WB_NOTE("global error queue not compiled in this variant; pull-frees "
+            "skipped");
+#endif
+}
+
 int main(void)
 {
     printf("logging.c global error-queue white-box supplement\n");
@@ -382,6 +405,7 @@ int main(void)
     wb_peek_line_data_ignore_err();
     wb_get_error_node_current_idx();
     wb_remove_error_node();
+    wb_pull_frees_node();
 
 #if defined(WOLFSSL_HAVE_ERROR_QUEUE) && !defined(ERROR_QUEUE_PER_THREAD)
     (void)wc_LoggingCleanup();

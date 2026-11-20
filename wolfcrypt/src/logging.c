@@ -1099,7 +1099,7 @@ static struct wc_error_queue* wc_errors;
 static int wc_errors_count = 0;
 /* pointer to last node in queue to make insertion O(1) */
 static struct wc_error_queue* wc_last_node;
-/* The 'current' cursor the application is using to access the list */
+/* The next node to pull. Pulls free their node, so this is always wc_errors */
 static struct wc_error_queue* wc_current_node;
 
 /* heap info currently used for allocation of entries */
@@ -1231,6 +1231,31 @@ int wc_PeekErrorNode(int idx, const char **file, const char **reason,
     return ret;
 }
 
+static void unlinkErrorNode(struct wc_error_queue* current)
+{
+    if (current != NULL) {
+        if (current->prev != NULL)
+            current->prev->next = current->next;
+        if (current->next != NULL)
+            current->next->prev = current->prev;
+        if (wc_last_node == current)
+            wc_last_node = current->prev;
+        if (wc_errors == current)
+            wc_errors = current->next;
+        if (wc_current_node == current)
+            wc_current_node = current->next;
+        XFREE(current, current->heap, DYNAMIC_TYPE_LOG);
+        wc_errors_count--;
+
+        /* last node left in list was free'd, reset list head */
+        if (wc_errors_count == 0) {
+            wc_errors       = NULL;
+            wc_last_node    = NULL;
+            wc_current_node = NULL;
+        }
+    }
+}
+
 static int pullErrorNode(const char **file, const char **reason, int *line)
 {
     struct wc_error_queue* err;
@@ -1247,14 +1272,15 @@ static int pullErrorNode(const char **file, const char **reason, int *line)
         *line = err->line;
     }
     value = err->value;
-    wc_current_node = err->next;
+    unlinkErrorNode(err);
 
     return value;
 }
 
-/* Pulls the current node from error queue and increments current state.
- * Note: this does not delete nodes. The file and reason pointers returned are
- *       to copies that are valid until the next peek or pull.
+/* Pulls the current node from error queue and removes it, as the per-thread
+ * queue does, so errors that were read do not hold places in a full queue.
+ * The file and reason pointers returned are to copies that are valid until
+ * the next peek or pull.
  *
  * file   pointer to file that error was in. Can be NULL to return no file.
  * reason error string giving reason for error. Can be NULL to return no reason.
@@ -1347,8 +1373,8 @@ int wc_AddErrorNode(int error, int line, char* buf, char* file)
             err->prev = wc_last_node;
             wc_last_node = err;
 
-            /* check the case where have read to the end of the queue and the
-             * current node to read needs updated */
+            /* defensive, wc_current_node is NULL only when the queue is
+             * empty, which is handled above */
             if (wc_current_node == NULL) {
                 wc_current_node = err;
             }
@@ -1359,9 +1385,8 @@ int wc_AddErrorNode(int error, int line, char* buf, char* file)
 }
 
 /* returns the current index into the queue, which is the node that
- * wc_current_node is pointing to. It can be greater than zero in cases
- * where wc_PullErrorNode() has been called without the node having been
- * removed. */
+ * wc_current_node is pointing to. Pulls free their node, so no production
+ * path moves the cursor off the head and this returns zero. */
 static int getErrorNodeCurrentIdx(void)
 {
     int ret = 0;
@@ -1392,27 +1417,7 @@ static void removeErrorNode(int idx)
         for (; current != NULL && idx > 0; idx--)
              current = current->next;
     }
-    if (current != NULL) {
-        if (current->prev != NULL)
-            current->prev->next = current->next;
-        if (current->next != NULL)
-            current->next->prev = current->prev;
-        if (wc_last_node == current)
-            wc_last_node = current->prev;
-        if (wc_errors == current)
-            wc_errors = current->next;
-        if (wc_current_node == current)
-            wc_current_node = current->next;
-        XFREE(current, current->heap, DYNAMIC_TYPE_LOG);
-        wc_errors_count--;
-
-        /* last node left in list was free'd, reset list head */
-        if (wc_errors_count == 0) {
-            wc_errors       = NULL;
-            wc_last_node    = NULL;
-            wc_current_node = NULL;
-        }
-    }
+    unlinkErrorNode(current);
 }
 
 /* Removes the error node at the specified index.
@@ -1436,8 +1441,7 @@ static void clearErrorNodes(void)
 {
     struct wc_error_queue* current;
     struct wc_error_queue* next;
-    /* free all nodes from error queue (even previously 'pulled' ones) starting
-     * at the lists absolute head of wc_errors */
+    /* free all nodes from error queue starting at the head, wc_errors */
 
     current = (struct wc_error_queue*)wc_errors;
     while (current != NULL) {
@@ -1496,8 +1500,7 @@ int wc_ERR_remove_state(void)
     return 0;
 }
 
-/* Mark the newest node in the queue. Nodes before wc_current_node were already
- * read and are not in the queue.
+/* Mark the newest node in the queue.
  * Returns 1 on success and 0 when the queue is empty. */
 int wc_SetErrorNodeMark(void)
 {
@@ -1538,7 +1541,7 @@ int wc_PopErrorNodesToMark(void)
         removeErrorNode(-1);
     }
     if (ret == 0) {
-        /* Also drop the entries that were already read. */
+        /* Reset the list state, as the queue is empty now. */
         clearErrorNodes();
     }
 
@@ -1614,25 +1617,6 @@ int wc_GetErrorNodeErr(void)
             ret = 0 - ret; /* return absolute value of error */
             /* panic and try to clear out nodes */
             clearErrorNodes();
-        }
-    }
-    else {
-        int idx = getErrorNodeCurrentIdx();
-        if (idx < 0) {
-            WOLFSSL_MSG("Error with getting current index!");
-            ret = BAD_STATE_E;
-            WOLFSSL_LEAVE("wolfSSL_ERR_get_error", ret);
-
-            /* panic and try to clear out nodes and reset queue state */
-            clearErrorNodes();
-        }
-        else if (idx > 0) {
-            idx -= 1;
-            removeErrorNode(idx);
-        }
-        else {
-            /* if current idx is 0 then the queue only had one node */
-            removeErrorNode(idx);
         }
     }
 

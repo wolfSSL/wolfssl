@@ -22611,11 +22611,6 @@ static int test_wolfSSL_PKCS8_d2i(void)
     return EXPECT_RESULT();
 }
 
-#if !defined(SINGLE_THREADED) && defined(ERROR_QUEUE_PER_THREAD) && \
-    !defined(NO_ERROR_QUEUE) && defined(OPENSSL_EXTRA) && \
-    defined(DEBUG_WOLFSSL)
-#define LOGGING_THREADS 5
-#define ERROR_COUNT 10
 /* copied from logging.c since this is not exposed otherwise */
 #ifndef ERROR_QUEUE_MAX
 #ifdef ERROR_QUEUE_PER_THREAD
@@ -22625,6 +22620,12 @@ static int test_wolfSSL_PKCS8_d2i(void)
     #define ERROR_QUEUE_MAX 100
 #endif
 #endif
+
+#if !defined(SINGLE_THREADED) && defined(ERROR_QUEUE_PER_THREAD) && \
+    !defined(NO_ERROR_QUEUE) && defined(OPENSSL_EXTRA) && \
+    defined(DEBUG_WOLFSSL)
+#define LOGGING_THREADS 5
+#define ERROR_COUNT 10
 
 static volatile int loggingThreadsReady;
 static THREAD_RETURN WOLFSSL_THREAD test_logging(void* args)
@@ -22648,7 +22649,7 @@ static THREAD_RETURN WOLFSSL_THREAD test_logging(void* args)
     AssertIntEQ(errorCount, ERROR_COUNT);
 
     /* test max queue behavior, trying to add an arbitrary 3 errors over */
-    ERR_clear_error(); /* ERR_get_error_line() does not remove */
+    ERR_clear_error(); /* empty the queue before filling it */
     errorCount = 0;
     for (i = 0; i < ERROR_QUEUE_MAX + 3; i++)
         ERR_put_error(ERR_LIB_PEM, SYS_F_ACCEPT, -990 - i, __FILE__, __LINE__);
@@ -22694,6 +22695,73 @@ static int test_error_queue_per_thread(void)
     res = TEST_SUCCESS;
 #endif
     return res;
+}
+
+/* Errors read with ERR_get_error_line() must not keep a full queue full. */
+static int test_error_queue_read_frees(void)
+{
+    EXPECT_DECLS;
+/* ERR_put_error() stores the caller's file and line only in these builds. */
+#if defined(WOLFSSL_HAVE_ERROR_QUEUE) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_ERROR_QUEUE) && !defined(_WIN32)
+    const char* file;
+    const char* data;
+    int line;
+    int flags;
+    int i;
+
+    ERR_clear_error();
+    /* Fill past the queue size, so the queue is full. */
+    for (i = 0; i < ERROR_QUEUE_MAX + 3; i++)
+        ERR_put_error(0, SYS_F_ACCEPT, 1, "this file", i);
+    for (i = 0; i < ERROR_QUEUE_MAX + 3 &&
+            ERR_get_error_line(&file, &line) != 0; i++)
+        ;
+    ExpectIntEQ(i, ERROR_QUEUE_MAX);
+    /* Errors that were read are gone, as in OpenSSL. */
+    ExpectIntEQ(ERR_peek_last_error(), 0);
+
+    /* The returned strings are still valid after the read removes it. */
+    file = NULL;
+    line = -1;
+    ERR_put_error(0, SYS_F_ACCEPT, 3, "this file", 7);
+    ExpectIntEQ(ERR_get_error_line(&file, &line), 3);
+    ExpectNotNull(file);
+    if (file != NULL)
+        ExpectStrEQ(file, "this file");
+    ExpectIntEQ(line, 7);
+    ExpectIntEQ(ERR_peek_last_error(), 0);
+
+    file = NULL;
+    data = NULL;
+    ERR_put_error(0, SYS_F_ACCEPT, 4, "that file", 8);
+    ExpectIntEQ(ERR_get_error_line_data(&file, &line, &data, &flags), 4);
+    ExpectNotNull(file);
+    if (file != NULL)
+        ExpectStrEQ(file, "that file");
+    ExpectIntEQ(line, 8);
+    ExpectNotNull(data);
+    if (data != NULL)
+        ExpectNotNull(XSTRSTR(data, "that file"));
+
+    /* Reading the head keeps the rest in order. */
+    ERR_put_error(0, SYS_F_ACCEPT, 5, "this file", 1);
+    ERR_put_error(0, SYS_F_ACCEPT, 6, "this file", 2);
+    ERR_put_error(0, SYS_F_ACCEPT, 7, "this file", 3);
+    ExpectIntEQ(ERR_get_error_line(&file, &line), 5);
+    ExpectIntEQ(ERR_peek_error(), 6);
+    ExpectIntEQ(ERR_peek_last_error(), 7);
+    ExpectIntEQ(ERR_get_error(), 6);
+    ExpectIntEQ(ERR_get_error(), 7);
+    ExpectIntEQ(ERR_peek_last_error(), 0);
+
+    for (i = 0; i < 2; i++) {
+        ERR_put_error(0, SYS_F_ACCEPT, 2, "this file", i);
+        ExpectIntEQ(ERR_get_error(), 2);
+    }
+    ERR_clear_error();
+#endif
+    return EXPECT_RESULT();
 }
 
 static int test_wolfSSL_ERR_put_error(void)
@@ -49490,6 +49558,7 @@ TEST_CASE testCases[] = {
 
     /* Can't memory test as callbacks use Assert. */
     TEST_DECL(test_error_queue_per_thread),
+    TEST_DECL(test_error_queue_read_frees),
     TEST_DECL(test_wolfSSL_ERR_put_error),
     TEST_DECL(test_wolfSSL_ERR_get_error_order),
     TEST_DECL(test_wolfSSL_ERR_set_mark),
