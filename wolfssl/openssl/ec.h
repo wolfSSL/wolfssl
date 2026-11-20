@@ -187,6 +187,8 @@ struct WOLFSSL_EC_KEY {
     /* option bits */
     WC_BITFIELD inSet:1;                /* internal set from external ? */
     WC_BITFIELD exSet:1;                /* external set from internal ? */
+    WC_BITFIELD pubDerived:1;           /* pub_key derived from priv_key, not
+                                         * supplied ? */
 
     wolfSSL_Ref ref;             /* Reference count information. */
 };
