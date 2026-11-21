@@ -42585,8 +42585,8 @@ static wc_test_ret_t rsa_sig_test(RsaKey* key, word32 keyLen, int modLen, WC_RNG
     if (ret != 0 && ret != WC_NO_ERR_TRACE(MISSING_RNG_E))
     #endif
     #endif
-#elif defined(HAVE_FIPS) || !defined(WC_RSA_BLINDING)
-    /* FIPS140 implementation does not do blinding */
+#elif !defined(WC_RSA_BLINDING)
+    /* Without blinding no RNG is needed. */
     if (ret != 0)
 #elif defined(WOLFSSL_RSA_PUBLIC_ONLY) || defined(WOLFSSL_RSA_VERIFY_ONLY)
     if (ret != WC_NO_ERR_TRACE(SIG_TYPE_E))
@@ -44688,6 +44688,10 @@ static wc_test_ret_t rsa_keygen_test(WC_RNG* rng)
 #if !defined(WC_TEST_SKIP_RSA_PRIVATE_EXPORT) && !defined(WOLFSSL_MICROCHIP)
     int    derSz = 0;
 #endif
+#if defined(WOLFSSL_RSA_KEY_CHECK) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_RSA_BLINDING)
+    int    i;
+#endif
 
 #if defined(WOLF_CRYPTO_CB_ONLY_RSA) && !defined(WOLFSSL_SWDEV)
     if (devId == INVALID_DEVID) {
@@ -44727,6 +44731,91 @@ static wc_test_ret_t rsa_keygen_test(WC_RNG* rng)
 
 #ifdef WOLFSSL_RSA_KEY_CHECK
     ret = wc_CheckRsaKey(genKey);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+#endif
+#if defined(WOLFSSL_RSA_KEY_CHECK) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_RSA_BLINDING)
+    /* Blinded keygen keeps d < LCM(p - 1, q - 1) (FIPS 186-5 A.1.1); a d mod
+     * (p - 1)(q - 1) passes for one key with chance at most 1/2. */
+    for (i = 0; i < 8; i++) {
+        ret = wc_FreeRsaKey(genKey);
+        if (ret == 0)
+            ret = test_RsaInit(genKey, HEAP_HINT, devId);
+        while (ret == 0) {
+            ret = wc_MakeRsaKey(genKey, keySz, WC_RSA_EXPONENT, rng);
+        #if defined(WOLFSSL_ASYNC_CRYPT)
+            ret = wc_AsyncWait(ret, &genKey->asyncDev, WC_ASYNC_FLAG_NONE);
+        #endif
+            if (ret != WC_NO_ERR_TRACE(PRIME_GEN_E))
+                break;
+            ret = 0;
+        }
+        if (ret == 0)
+            ret = wc_CheckRsaKey(genKey);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    }
+#endif
+#if defined(WOLFSSL_RSA_KEY_CHECK) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WOLFSSL_PUBLIC_MP)
+    /* d + 1 still passes the CRT pair-wise test but d * e != 1 mod
+     * LCM(p - 1, q - 1): SP 800-56B Rev2 sec 6.4.1.2.1 step 6b. */
+    ret = mp_add_d(&genKey->d, 1, &genKey->d);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    ret = wc_CheckRsaKey(genKey);
+    if (ret != WC_NO_ERR_TRACE(MP_EXPTMOD_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    ret = mp_sub_d(&genKey->d, 1, &genKey->d);
+    if (ret == 0)
+        ret = wc_CheckRsaKey(genKey);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+#ifndef WOLFSSL_NO_MALLOC
+    /* d + LCM(p - 1, q - 1) still inverts e but is not below the LCM:
+     * SP 800-56B Rev2 sec 6.4.1.2.1 step 6a. */
+    {
+        mp_int* t = (mp_int*)XMALLOC(sizeof(mp_int) * 3, HEAP_HINT,
+                                     DYNAMIC_TYPE_TMP_BUFFER);
+        if (t == NULL)
+            ERROR_OUT(WC_TEST_RET_ENC_ERRNO, exit_rsa);
+        ret = mp_init_multi(&t[0], &t[1], &t[2], NULL, NULL, NULL);
+        if (ret == 0)
+            ret = mp_sub_d(&genKey->p, 1, &t[0]);
+        if (ret == 0)
+            ret = mp_sub_d(&genKey->q, 1, &t[1]);
+        if (ret == 0)
+            ret = mp_lcm(&t[0], &t[1], &t[2]);
+        if (ret == 0)
+            ret = mp_copy(&genKey->d, &t[0]);
+        if (ret == 0)
+            ret = mp_add(&genKey->d, &t[2], &genKey->d);
+        if (ret == 0) {
+            ret = wc_CheckRsaKey(genKey);
+            ret = (ret == WC_NO_ERR_TRACE(MP_EXPTMOD_E)) ? 0 :
+                                                          WC_TEST_RET_ENC_EC(ret);
+            if (mp_copy(&t[0], &genKey->d) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+        }
+        mp_forcezero(&t[0]);
+        mp_forcezero(&t[1]);
+        mp_forcezero(&t[2]);
+        XFREE(t, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        if (ret != 0)
+            ERROR_OUT(ret, exit_rsa);
+    }
+#endif
+    /* A public exponent out of range is refused before the pair-wise test,
+     * not reported as a failed one. */
+    ret = mp_set_int(&genKey->e, 3);
+    if (ret == 0)
+        ret = wc_CheckRsaKey(genKey);
+    if (ret != WC_NO_ERR_TRACE(MP_EXPTMOD_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    ret = mp_set_int(&genKey->e, WC_RSA_EXPONENT);
+    if (ret == 0)
+        ret = wc_CheckRsaKey(genKey);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
 #endif
