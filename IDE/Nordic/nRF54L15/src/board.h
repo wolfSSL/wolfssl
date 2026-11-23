@@ -27,7 +27,6 @@
 void     board_init(void);
 uint32_t board_cycles(void);
 uint32_t board_clock_hz(void);
-void     board_debug_report(void);
 
 void     board_tamper_reset_disable(void);
 /* Read STATUS and optionally EVENTS_TAMPER and PROTECT.CRACENTAMP.STATUS. */
