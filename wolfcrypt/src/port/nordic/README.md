@@ -68,7 +68,7 @@ when public key acceleration is ready. Without the microcode, public key
 operations use software. Load it again after cleanup and reinitialization.
 
 ECC, RSA and DH private key operations use side channel protection by
-default when the hardware can apply it. Otherwise they run without it.
+default. If the hardware cannot apply it, those operations use software.
 `WOLFSSL_CRACEN_PK_NO_CM` disables this protection.
 
 ## Random generation

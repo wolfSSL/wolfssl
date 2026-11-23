@@ -62,7 +62,9 @@
     #endif
 #endif
 
-/* Enable scalar/exponent, modulus and projective-coordinate randomization. */
+/* Enable scalar/exponent, modulus and projective-coordinate randomization.
+ * Blinding uses the TRNG even without WOLFSSL_CRACEN_TRNG; private operations
+ * fall back to software if they cannot be blinded. */
 #if defined(WOLFSSL_CRACEN_PK) && !defined(WOLFSSL_CRACEN_PK_NO_CM) && \
     !defined(WOLFSSL_CRACEN_PK_CM)
     #define WOLFSSL_CRACEN_PK_CM
