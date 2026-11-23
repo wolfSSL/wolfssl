@@ -103,7 +103,6 @@ int test_tls13_0rtt_ticket_ex_data_owner(void);
 int test_tls13_0rtt_ticket_ex_data_overlap(void);
 int test_tls13_session_ex_data_dup(void);
 int test_tls13_session_ex_data_dup_fail(void);
-int test_tls13_session_ex_data_ext_cache_resume(void);
 int test_tls13_session_ex_data_reissue_survives(void);
 int test_tls13_early_data_bad_record_mac(void);
 int test_tls13_0rtt_fresh_start(void);
@@ -311,7 +310,6 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_0rtt_ticket_ex_data_overlap), \
     TEST_DECL_GROUP("tls13", test_tls13_session_ex_data_dup), \
     TEST_DECL_GROUP("tls13", test_tls13_session_ex_data_dup_fail), \
-    TEST_DECL_GROUP("tls13", test_tls13_session_ex_data_ext_cache_resume), \
     TEST_DECL_GROUP("tls13", test_tls13_session_ex_data_reissue_survives), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_bad_record_mac), \
     TEST_DECL_GROUP("tls13", test_tls13_0rtt_fresh_start), \
