@@ -150,11 +150,8 @@ static int cracen_cmac_final(Cmac* cmac, byte* out, word32* outSz)
         cmac->bufferSz, mac, 1);
     if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
         ret = WC_HW_E;
-    if (ret == 0) {
-        if (*outSz > WC_AES_BLOCK_SIZE)
-            *outSz = WC_AES_BLOCK_SIZE;
+    if (ret == 0)
         XMEMCPY(out, mac, *outSz);
-    }
 
     ForceZero(cmac->aes.devKey, sizeof(cmac->aes.devKey));
     cmac->aes.keylen = 0;
@@ -183,7 +180,16 @@ int wc_CracenCmac(wc_CryptoInfo* info)
     if (info->cmac.type != WC_CMAC_AES)
         return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
 
-    /* wc_AesCmacGenerate_ex combines init, update and final in one request. */
+    /* wc_AesCmacGenerate_ex combines init, update and final in one request.
+     * Check the tag length here: that API calls us before checking it. */
+    if (info->cmac.out != NULL) {
+        if (info->cmac.outSz == NULL)
+            return BAD_FUNC_ARG;
+        if (*info->cmac.outSz < WC_CMAC_TAG_MIN_SZ ||
+                *info->cmac.outSz > WC_CMAC_TAG_MAX_SZ) {
+            return BUFFER_E;
+        }
+    }
     if (info->cmac.key != NULL) {
         ret = cracen_cmac_init(cmac, info->cmac.key, info->cmac.keySz);
         if (ret != 0)
