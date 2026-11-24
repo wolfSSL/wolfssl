@@ -6092,6 +6092,53 @@ int test_wolfSSL_CertManagerNameConstraint_orphan_chain_ca(void)
     return EXPECT_RESULT();
 }
 
+/* Not an NC-walk test: the no-AKID intermediate's issuer-name lookup
+ * finds the same-DN trust anchor in cm before extraCAList (where the
+ * constrained CA lives) is ever checked, so the chain fails on a
+ * signature mismatch and the NC walk is never reached. Exercises
+ * store-vs-pool lookup order, not name-constraint enforcement. */
+int test_wolfSSL_CertManagerNameConstraint_csr2_pool(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
+    !defined(IGNORE_NAME_CONSTRAINTS) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SHA256)
+    test_ssl_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_cb.method = wolfTLSv1_2_client_method;
+    test_ctx.s_cb.method = wolfTLSv1_2_server_method;
+    test_ctx.c_cb.caPemFile = "./certs/test/nc-ancestor/csr2-root-cert.pem";
+    test_ctx.s_cb.certPemFile =
+        "./certs/test/nc-ancestor/csr2-leaf-chain.pem";
+    test_ctx.s_cb.keyPemFile =
+        "./certs/test/nc-ancestor/csr2-leaf-attacker-key.pem";
+    ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+
+    wolfSSL_set_verify(test_ctx.c_ssl, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(test_ctx.c_ctx),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseOCSPStaplingV2(test_ctx.c_ssl,
+        WOLFSSL_CSR2_OCSP_MULTI, 0), WOLFSSL_SUCCESS);
+    /* Server must echo stapling too, or the pool never gets populated. */
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(test_ctx.s_ctx),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntNE(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+        TEST_SUCCESS);
+    /* cm's same-DN root is found by name before extraCAList, so the
+     * intermediate's signature check fails against the wrong key; if
+     * extraCAList is ever searched first here, expect ASN_NAME_INVALID_E
+     * instead. The check above is what guards the actual bypass. */
+    ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+
+    test_ssl_memio_cleanup(&test_ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_TRUST_PEER_CERT) && !defined(NO_ASN_TIME_CHECK) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
 /* Before the validity period of certs/test/expired/expired-cert.pem */
