@@ -2434,6 +2434,10 @@ WOLFSSL_LOCAL byte SslMaxMinor(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int TlsMinorAllowed(unsigned long mask, int minor);
 WOLFSSL_LOCAL int SslFixedVersionMasked(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int SslReconcileVersion(WOLFSSL* ssl);
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12)
+WOLFSSL_LOCAL int ResumeSuiteOffered(const WOLFSSL* ssl, const Suites* suites);
+#endif
 WOLFSSL_LOCAL int InitSSL_Side(WOLFSSL* ssl, word16 side);
 
 
