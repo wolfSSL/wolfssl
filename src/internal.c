@@ -1686,6 +1686,18 @@ static int ExportOptions(WOLFSSL* ssl, byte* exp, word32 len, byte ver,
         exp[idx++] = options->fatalAlert;
     }
 
+    if (ver > WOLFSSL_EXPORT_VERSION_7) {
+#ifdef HAVE_RECORD_SIZE_LIMIT
+        c16toa(ssl->recordSizeLimit, exp + idx);     idx += OPAQUE16_LEN;
+        c16toa(ssl->peerRecordSizeLimit, exp + idx); idx += OPAQUE16_LEN;
+        c16toa(ssl->recordSizeLimitSent, exp + idx); idx += OPAQUE16_LEN;
+#else
+        c16toa(zero, exp + idx); idx += OPAQUE16_LEN;
+        c16toa(zero, exp + idx); idx += OPAQUE16_LEN;
+        c16toa(zero, exp + idx); idx += OPAQUE16_LEN;
+#endif
+    }
+
     /* version of connection */
     exp[idx++] = ssl->version.major;
     exp[idx++] = ssl->version.minor;
@@ -1747,6 +1759,13 @@ static int ImportOptions(WOLFSSL* ssl, const byte* exp, word32 len, byte ver,
     switch (ver) {
         case WOLFSSL_EXPORT_VERSION:
             if (len < DTLS_EXPORT_OPT_SZ) {
+                WOLFSSL_MSG("Sanity check on buffer size failed");
+                return BAD_FUNC_ARG;
+            }
+            break;
+
+        case WOLFSSL_EXPORT_VERSION_7:
+            if (len < DTLS_EXPORT_OPT_SZ_7) {
                 WOLFSSL_MSG("Sanity check on buffer size failed");
                 return BAD_FUNC_ARG;
             }
@@ -1950,6 +1969,38 @@ static int ImportOptions(WOLFSSL* ssl, const byte* exp, word32 len, byte ver,
         options->fatalAlert = options->isClosed;
     }
 
+    if (ver > WOLFSSL_EXPORT_VERSION_7) {
+        word16 limit;
+        word16 peerLimit;
+        word16 limitSent;
+
+        ato16(exp + idx, &limit);     idx += OPAQUE16_LEN;
+        ato16(exp + idx, &peerLimit); idx += OPAQUE16_LEN;
+        ato16(exp + idx, &limitSent); idx += OPAQUE16_LEN;
+#ifdef HAVE_RECORD_SIZE_LIMIT
+        ssl->recordSizeLimit = limit;
+        ssl->peerRecordSizeLimit = peerLimit;
+        ssl->recordSizeLimitSent = limitSent;
+#else
+        /* Without the extension this end would send records the peer
+         * refuses. */
+        if ((peerLimit != 0) && (peerLimit < MAX_RECORD_SIZE)) {
+            WOLFSSL_MSG("Exported session needs record_size_limit");
+            return BAD_STATE_E;
+        }
+        (void)limit;
+        (void)limitSent;
+#endif
+    }
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    else {
+        /* Older exports carry no limits: none was negotiated. */
+        ssl->recordSizeLimit = 0;
+        ssl->peerRecordSizeLimit = 0;
+        ssl->recordSizeLimitSent = 0;
+    }
+#endif
+
     /* version of connection */
     if (ssl->version.major != exp[idx++] || ssl->version.minor != exp[idx++]) {
         WOLFSSL_MSG("Version mismatch ie DTLS v1 vs v1.2");
@@ -2022,7 +2073,8 @@ static int ImportPeerInfo(WOLFSSL* ssl, const byte* buf, word32 len, byte ver)
     word16 port;
     char   ip[MAX_EXPORT_IP];
 
-    if (ver != WOLFSSL_EXPORT_VERSION && ver != WOLFSSL_EXPORT_VERSION_6 &&
+    if (ver != WOLFSSL_EXPORT_VERSION && ver != WOLFSSL_EXPORT_VERSION_7 &&
+            ver != WOLFSSL_EXPORT_VERSION_6 &&
             ver != WOLFSSL_EXPORT_VERSION_5 &&
             ver != WOLFSSL_EXPORT_VERSION_4 &&
             ver != WOLFSSL_EXPORT_VERSION_3) {
@@ -2187,6 +2239,7 @@ int wolfSSL_dtls_import_state_internal(WOLFSSL* ssl, const byte* buf, word32 sz)
     /* perform sanity checks and extract Options information used */
     switch (version) {
         case WOLFSSL_EXPORT_VERSION:
+        case WOLFSSL_EXPORT_VERSION_7:
         case WOLFSSL_EXPORT_VERSION_6:
             break;
 
@@ -2301,6 +2354,15 @@ int wolfSSL_session_import_internal(WOLFSSL* ssl, const unsigned char* buf,
                 }
                 else {
                     optSz = TLS_EXPORT_OPT_SZ;
+                }
+                break;
+
+            case WOLFSSL_EXPORT_VERSION_7:
+                if (type == WOLFSSL_EXPORT_DTLS) {
+                    optSz = DTLS_EXPORT_OPT_SZ_7;
+                }
+                else {
+                    optSz = TLS_EXPORT_OPT_SZ_7;
                 }
                 break;
 
@@ -3183,6 +3245,11 @@ int InitSSL_Ctx(WOLFSSL_CTX* ctx, WOLFSSL_METHOD* method, void* heap)
      * fallback. A caller override replaces it; passing 0 resets it to this
      * default (see wolfSSL_CTX_set_default_read_buffer_len()). */
     ctx->readAheadSz = WOLFSSL_READ_AHEAD_SZ;
+#endif
+
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    /* Advertised by default; 0 turns it off. */
+    ctx->recordSizeLimit = WOLFSSL_RECORD_SIZE_LIMIT_DEFAULT;
 #endif
 
 #ifdef WOLFSSL_DTLS
@@ -9647,6 +9714,12 @@ int InitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     ssl->options.useClientOrder = ctx->useClientOrder;
     ssl->options.mutualAuth = ctx->mutualAuth;
 
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    /* Not in InitSSL_Tls13Options(): TLS 1.2 uses it too. */
+    ssl->recordSizeLimit = ctx->recordSizeLimit;
+    ssl->options.recordSizeLimitSet = ctx->recordSizeLimitSet;
+#endif
+
 #ifdef WOLFSSL_TLS13
     InitSSL_Tls13Options(ssl, ctx);
 #endif /* WOLFSSL_TLS13 */
@@ -13202,7 +13275,7 @@ WC_MAYBE_UNUSED static void AddFragHeaders(byte* output, word32 fragSz,
  * @param type    Type of message being sent
  * @return        0 on success and negative otherwise
  */
-WC_MAYBE_UNUSED static int SendHandshakeMsg(WOLFSSL* ssl, byte* input,
+int SendHandshakeMsg(WOLFSSL* ssl, byte* input,
         word32 inputSz, enum HandShakeType type, const char* packetName)
 {
     int maxFrag;
@@ -13278,8 +13351,14 @@ WC_MAYBE_UNUSED static int SendHandshakeMsg(WOLFSSL* ssl, byte* input,
         if (fragSz > (word32)MAX_RECORD_SIZE)
             return BUFFER_E;
         outputSz = headerSz + (int)fragSz;
-        if (IsEncryptionOn(ssl, 1))
+        if (IsEncryptionOn(ssl, 1)) {
             outputSz += cipherExtraData(ssl);
+        #ifdef WOLFSSL_TLS13
+            /* The inner content type. */
+            if (IsAtLeastTLSv1_3(ssl->version))
+                outputSz++;
+        #endif
+        }
         if ((ret = CheckAvailableSize(ssl, outputSz)) != 0)
             return ret;
         if (ssl->buffers.outputBuffer.buffer == NULL)
@@ -13363,6 +13442,90 @@ WC_MAYBE_UNUSED static int SendHandshakeMsg(WOLFSSL* ssl, byte* input,
     ssl->fragOffset = 0;
     ssl->options.buildingMsg = 0;
     return ret;
+}
+
+/**
+ * Queue a built handshake message over several records when it is too big
+ * for one: the peer's max_fragment_length or record_size_limit. For messages
+ * that are otherwise encrypted whole. TLS only: over DTLS 1.2 nothing is
+ * split.
+ *
+ * Nothing is flushed: TLS only flushes when asked. After a WANT_WRITE the
+ * caller would be called again and build the message again, so the caller
+ * updates its state, then flushes.
+ * @param ssl     Connection object
+ * @param msg     The built message: record header, handshake header, then
+ *                body. Usually in the output buffer, so it is copied.
+ * @param msgSz   Bytes of message.
+ * @param type    Handshake message type.
+ * @param name    Message name for tracing.
+ * @param hashMsg Whether the message goes into the transcript hash. A TLS 1.3
+ *                NewSessionTicket does not.
+ * @return        1 when queued, 0 when it fits one record and is left to the
+ *                caller, negative on failure.
+ */
+int SendHandshakeMsgSplit(WOLFSSL* ssl, const byte* msg, word32 msgSz,
+                          enum HandShakeType type, const char* name,
+                          int hashMsg)
+{
+    word32 rHdrSz  = RECORD_HEADER_SZ;
+    word32 hsHdrSz = HANDSHAKE_HEADER_SZ;
+    byte   groupMessages;
+    byte*  copy;
+    int    maxPlain;
+    int    ret;
+
+    if (ssl == NULL || msg == NULL)
+        return BAD_FUNC_ARG;
+#ifdef WOLFSSL_DTLS
+    if (ssl->options.dtls) {
+        rHdrSz  = DTLS_RECORD_HEADER_SZ;
+        hsHdrSz = DTLS_HANDSHAKE_HEADER_SZ;
+    }
+#endif
+    if (msgSz < rHdrSz + hsHdrSz)
+        return BUFFER_E;
+
+    maxPlain = wolfssl_local_GetMaxPlaintextSize(ssl);
+    if (maxPlain < 0)
+        return maxPlain;
+    if (msgSz - rHdrSz <= (word32)maxPlain)
+        return 0;
+
+#ifdef WOLFSSL_DTLS
+    /* Not split over DTLS: CheckAvailableSize() can flush part way, and the
+     * retry would hash the message again, and a server ignores a ClientHello
+     * in fragments. Over the peer's record_size_limit is an error, like over
+     * the MTU; otherwise the message goes in one record as before. */
+    if (ssl->options.dtls) {
+    #ifdef HAVE_RECORD_SIZE_LIMIT
+        if ((ssl->peerRecordSizeLimit != 0) && (IsEncryptionOn(ssl, 1) == 1) &&
+                (msgSz - rHdrSz > ssl->peerRecordSizeLimit)) {
+            WOLFSSL_MSG("Handshake message over the peer's record size limit");
+            WOLFSSL_ERROR_VERBOSE(DTLS_SIZE_ERROR);
+            return DTLS_SIZE_ERROR;
+        }
+    #endif
+        return 0;
+    }
+#endif
+
+    copy = (byte*)XMALLOC(msgSz, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    if (copy == NULL)
+        return MEMORY_E;
+    XMEMCPY(copy, msg, msgSz);
+
+    /* SendHandshakeMsg() hashes the message unless it is building one. */
+    ssl->options.buildingMsg = (hashMsg == 0);
+    groupMessages = (byte)ssl->options.groupMessages;
+    ssl->options.groupMessages = 1;
+    ret = SendHandshakeMsg(ssl, copy, msgSz - rHdrSz - hsHdrSz, type, name);
+    ssl->options.groupMessages = groupMessages;
+    /* A NewSessionTicket carries ticket_age_add. */
+    ForceZero(copy, msgSz);
+    XFREE(copy, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return (ret == 0) ? 1 : ret;
 }
 
 
@@ -14575,6 +14738,79 @@ static int GetDtlsRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
 }
 #endif /* WOLFSSL_DTLS */
 
+#ifdef HAVE_RECORD_SIZE_LIMIT
+#ifdef WOLFSSL_EARLY_DATA
+/* Whether the record just decrypted is 0-RTT data. */
+static int RecordIsEarlyData(const WOLFSSL* ssl)
+{
+    if (ssl->earlyData != process_early_data)
+        return 0;
+#ifdef WOLFSSL_DTLS13
+    /* DTLS 1.3 has no EndOfEarlyData: tell by the epoch. */
+    if (ssl->options.dtls) {
+        return w64Equal(ssl->keys.curEpoch64,
+                        w64From32(0, DTLS13_EPOCH_EARLYDATA));
+    }
+#endif
+    return 1;
+}
+#endif
+
+/* Whether RFC 8449's limit applies to the current record: both ends sent the
+ * extension and the record is protected.
+ *
+ * A server exempts 0-RTT data, written before the client saw its limit.
+ * Before decryption that is every record until the handshake is done, so that
+ * rejected 0-RTT records reach the skip path in ProcessReply(). After
+ * decryption it is only records opened with the early data keys.
+ */
+static int RecordSizeLimitBinds(const WOLFSSL* ssl, int decrypted)
+{
+    if ((ssl->recordSizeLimit == 0) || (ssl->peerRecordSizeLimit == 0))
+        return 0;
+    if (!IsEncryptionOn(ssl, 0))
+        return 0;
+#ifdef WOLFSSL_EARLY_DATA
+    if (ssl->options.side == WOLFSSL_SERVER_END) {
+        if (decrypted) {
+            if (RecordIsEarlyData(ssl))
+                return 0;
+        }
+        else if ((ssl->earlyData >= early_data_ext) &&
+                (ssl->earlyData < done_early_data) &&
+                (ssl->options.handShakeState != HANDSHAKE_DONE)) {
+            return 0;
+        }
+    }
+#endif
+    (void)decrypted;
+
+    return 1;
+}
+
+/* The largest plaintext the peer may send: the content alone (RFC 8449
+ * Sect. 4). Taken from the value sent, as a client advertises before the
+ * version is known and includes the TLS 1.3 content type byte.
+ */
+static word32 RecordSizeLimitMaxPlain(const WOLFSSL* ssl)
+{
+    word32 maxSz;
+
+    if (ssl->recordSizeLimitSent != 0) {
+        maxSz = (word32)ssl->recordSizeLimitSent;
+#ifdef WOLFSSL_TLS13
+        if (IsAtLeastTLSv1_3(ssl->version))
+            maxSz--;
+#endif
+    }
+    else {
+        maxSz = (word32)ssl->recordSizeLimit;
+    }
+
+    return maxSz;
+}
+#endif /* HAVE_RECORD_SIZE_LIMIT */
+
 /* do all verify and sanity checks on record header */
 static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
                            RecordLayerHeader* rh, word16 *size)
@@ -14691,6 +14927,60 @@ static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
         WOLFSSL_MSG_EX("Record length %d exceeds max record size", *size);
         WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
         return LENGTH_ERROR;
+    }
+#endif
+
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    /* RFC 8449 Sect. 4: a record over our limit is a record_overflow, which
+     * the caller sends for LENGTH_ERROR. The limit is on the plaintext, so
+     * allow the negotiated suite's expansion on top. The plaintext is checked
+     * again once decrypted. */
+    if (RecordSizeLimitBinds(ssl, 0)) {
+        word32 maxSz = RecordSizeLimitMaxPlain(ssl);
+
+    #ifdef WOLFSSL_TLS13
+        if (IsAtLeastTLSv1_3(ssl->version)) {
+            /* Content type byte and tag. */
+            maxSz += 1 + (word32)ssl->specs.aead_mac_size;
+        }
+        else
+    #endif
+        {
+            /* Not MAX_MSG_EXTRA: that is far too generous for AEAD suites. */
+            int    cipherExtra = cipherExtraData(ssl);
+            word32 suiteExtra;
+
+            if (cipherExtra < 0)
+                cipherExtra = 0;
+            suiteExtra = (word32)cipherExtra;
+    #ifndef WOLFSSL_AEAD_ONLY
+            if (ssl->specs.cipher_type == block) {
+                /* The peer may pad up to MAX_PAD_SIZE, not just one block. */
+                if ((word32)ssl->specs.block_size < MAX_PAD_SIZE) {
+                    suiteExtra += MAX_PAD_SIZE -
+                                  (word32)ssl->specs.block_size;
+                }
+            }
+    #endif
+    #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_CID)
+            /* RFC 9146: a CID record adds the content type byte, which
+             * cipherExtraData() counts only when we send a CID, and padding.
+             */
+            if (rh->type == dtls12_cid) {
+                if (DtlsGetCidTxSize(ssl) == 0)
+                    suiteExtra += 1;
+                suiteExtra += MAX_PAD_SIZE;
+            }
+    #endif
+            maxSz += suiteExtra;
+        }
+
+        if ((word32)*size > maxSz) {
+            WOLFSSL_MSG_EX("Record length %d exceeds record size limit",
+                           *size);
+            WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
+            return LENGTH_ERROR;
+        }
     }
 #endif
 
@@ -28701,6 +28991,27 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                 ssl->curSize -= (word16)ssl->keys.padSz;
             }
 
+#ifdef HAVE_RECORD_SIZE_LIMIT
+            /* The plaintext length is known only now. The header check has
+             * to allow for maximum padding, so minimally padded records over
+             * the limit get past it. */
+            if (((word32)ssl->curSize > RecordSizeLimitMaxPlain(ssl)) &&
+                    RecordSizeLimitBinds(ssl, 1)) {
+                WOLFSSL_MSG_EX("Plaintext length %d exceeds record size limit",
+                               ssl->curSize);
+            #ifdef WOLFSSL_DTLS
+                /* As for a record that fails the header check. */
+                if (ssl->options.dtls) {
+                    DropAndRestartProcessReply(ssl);
+                    continue;
+                }
+            #endif
+                SendAlert(ssl, alert_fatal, record_overflow);
+                WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
+                return LENGTH_ERROR;
+            }
+#endif
+
             /* in case > 1 msg per record */
             ssl->curStartIdx = ssl->buffers.inputBuffer.idx;
 
@@ -30814,6 +31125,14 @@ static int BuildMsgOrHashOutput(WOLFSSL* ssl, byte* output, int* sendSz,
     if (IsEncryptionOn(ssl, 1)) {
         byte* input;
         int   recordHeaderSz = RECORD_HEADER_SZ;
+
+        /* A renegotiation, where a peer's limit can be below the message. */
+        ret = SendHandshakeMsgSplit(ssl, output, (word32)inputSz, type, name,
+                                    1);
+        if (ret < 0)
+            return ret;
+        if (ret == 1)
+            return 0;
 
         if (ssl->options.dtls)
             recordHeaderSz += DTLS_RECORD_EXTRA;
@@ -41465,7 +41784,25 @@ int SendClientKeyExchange(WOLFSSL* ssl)
 
         case TLS_ASYNC_END:
         {
+            int queued = 0;
+
             if (IsEncryptionOn(ssl, 1)) {
+                /* A renegotiation, where a peer's limit can be below the
+                 * message. */
+                ret = SendHandshakeMsgSplit(ssl, args->output,
+                    (word32)args->inputSz + (ssl->options.dtls ?
+                        DTLS_RECORD_HEADER_SZ : RECORD_HEADER_SZ),
+                    client_key_exchange, "ClientKeyExchange", 1);
+                if (ret < 0)
+                    goto exit_scke;
+                queued = ret;
+                ret = 0;
+            }
+            if (queued) {
+                XFREE(args->input, ssl->heap, DYNAMIC_TYPE_IN_BUFFER);
+                args->input = NULL;
+            }
+            else if (IsEncryptionOn(ssl, 1)) {
             #ifdef WOLFSSL_DTLS
                 if (IsDtlsNotSctpMode(ssl) &&
                         (ret = DtlsMsgPoolSave(ssl, args->input, args->inputSz, client_key_exchange)) != 0) {
@@ -41499,19 +41836,21 @@ int SendClientKeyExchange(WOLFSSL* ssl)
                 goto exit_scke;
             }
 
-        #if defined(WOLFSSL_CALLBACKS) || defined(OPENSSL_EXTRA)
-            if (ssl->hsInfoOn)
-                AddPacketName(ssl, "ClientKeyExchange");
-            if (ssl->toInfoOn) {
-                ret = AddPacketInfo(ssl, "ClientKeyExchange", handshake,
-                         args->output, args->sendSz, WRITE_PROTO, 0, ssl->heap);
-                if (ret != 0) {
-                    goto exit_scke;
+            if (!queued) {
+            #if defined(WOLFSSL_CALLBACKS) || defined(OPENSSL_EXTRA)
+                if (ssl->hsInfoOn)
+                    AddPacketName(ssl, "ClientKeyExchange");
+                if (ssl->toInfoOn) {
+                    ret = AddPacketInfo(ssl, "ClientKeyExchange", handshake,
+                        args->output, args->sendSz, WRITE_PROTO, 0, ssl->heap);
+                    if (ret != 0) {
+                        goto exit_scke;
+                    }
                 }
-            }
-        #endif
+            #endif
 
-            ssl->buffers.outputBuffer.length += (word32)args->sendSz;
+                ssl->buffers.outputBuffer.length += (word32)args->sendSz;
+            }
 
             if (!ssl->options.groupMessages) {
                 ret = SendBuffered(ssl);
@@ -50243,6 +50582,15 @@ int wolfSSL_GetMaxFragSize(WOLFSSL* ssl)
         maxFragment = ssl->max_fragment;
     }
 #endif /* HAVE_MAX_FRAGMENT */
+
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    /* RFC 8449 Sect. 4: protected records only. The value is already
+     * payload, without the TLS 1.3 content type byte. */
+    if ((ssl->peerRecordSizeLimit != 0) && (IsEncryptionOn(ssl, 1) == 1) &&
+            (maxFragment > (int)ssl->peerRecordSizeLimit)) {
+        maxFragment = (int)ssl->peerRecordSizeLimit;
+    }
+#endif /* HAVE_RECORD_SIZE_LIMIT */
 
     return maxFragment;
 }

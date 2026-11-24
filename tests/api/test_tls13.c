@@ -34,6 +34,23 @@
 #include <tests/utils.h>
 #include <tests/api/test_tls13.h>
 
+#if defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+/* The last alert ssl received, after reading what is waiting for it; -1 for
+ * none. */
+static WC_MAYBE_UNUSED int RslPeerAlert(WOLFSSL* ssl)
+{
+    WOLFSSL_ALERT_HISTORY h;
+    char buf[16];
+
+    (void)wolfSSL_read(ssl, buf, (int)sizeof(buf));
+    XMEMSET(&h, 0, sizeof(h));
+    if (wolfSSL_get_alert_history(ssl, &h) != WOLFSSL_SUCCESS)
+        return -1;
+    return h.last_rx.code;
+}
+#endif
+
 #if defined(HAVE_ECC) && !defined(NO_ECC_SECP) && \
     (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
     #define TEST_HAVE_SECP256R1
@@ -7009,6 +7026,338 @@ int test_tls13_early_data_0rtt_replay(void)
 }
 #endif
 
+/* The context level setter, the inheritance it relies on, and what survives a
+ * wolfSSL_clear(). Configuration set on the context has to reach objects made
+ * from it, and a recycled object has to forget the peer's limit while keeping
+ * its own. */
+int test_tls13_record_size_limit_ctx(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    /* Argument checking on the context setter, including the 0 opt-out. */
+    ExpectIntEQ(wolfSSL_CTX_UseRecordSizeLimit(NULL, 512),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_UseRecordSizeLimit(ctx_c, 63),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_UseRecordSizeLimit(ctx_c,
+        WOLFSSL_RECORD_SIZE_LIMIT_MAX + 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_UseRecordSizeLimit(ctx_c,
+        WOLFSSL_RECORD_SIZE_LIMIT_OFF), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseRecordSizeLimit(ctx_c, 700), WOLFSSL_SUCCESS);
+    /* test_memio_setup() only configures a context it creates itself, so this
+     * pre-made one needs the CA and the memio transport wired up by hand. */
+    ExpectTrue(wolfSSL_CTX_load_verify_locations(ctx_c, caCertFile, 0)
+        == WOLFSSL_SUCCESS);
+    wolfSSL_SetIORecv(ctx_c, test_memio_read_cb);
+    wolfSSL_SetIOSend(ctx_c, test_memio_write_cb);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+
+    /* Inherited by an object made after the context was configured. */
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->recordSizeLimit, 700);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->peerRecordSizeLimit, 700);
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_s), 700);
+
+    /* Recycling the object drops what the peer said but keeps this end's own
+     * configuration, which is not part of the connection. */
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->peerRecordSizeLimit, 0);
+        ExpectIntEQ(ssl_c->recordSizeLimit, 700);
+        /* What was advertised belongs to the connection as well: the receive
+         * path holds the peer to it, and wolfSSL_UseRecordSizeLimit() reads
+         * it as an offer already made. */
+        ExpectIntEQ(ssl_c->recordSizeLimitSent, 0);
+    }
+    /* So the recycled object can be reconfigured, which is the point of
+     * recycling it. */
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 900), WOLFSSL_SUCCESS);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->recordSizeLimit, 900);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c,
+        WOLFSSL_RECORD_SIZE_LIMIT_OFF), WOLFSSL_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* 0-RTT records over the server's limit are accepted: the client wrote them
+ * before it saw the limit. */
+int test_tls13_record_size_limit_early_data(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    char buf[64];
+    char early[1024];
+    char readBuf[sizeof(early)];
+    int written = 0;
+    int nread = 0;
+    int ret;
+    int i;
+
+    XMEMSET(early, 'E', sizeof(early));
+
+    /* First connection: get a ticket that allows 0-RTT. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 512), WOLFSSL_SUCCESS);
+    /* The return convention is build dependent - this returns 0 on success
+     * unless OPENSSL_EXTRA or WOLFSSL_ERROR_CODE_OPENSSL is defined, when it
+     * returns WOLFSSL_SUCCESS - so assert the effect instead. */
+    (void)wolfSSL_set_max_early_data(ssl_s, (unsigned int)sizeof(early) * 4);
+    ExpectIntEQ(wolfSSL_get_max_early_data(ssl_s), (int)sizeof(early) * 4);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+
+    /* Resume and write early data twice the server's 512-byte limit. The
+     * contexts are kept: a new server context has new ticket keys, so the
+     * ticket would not resume and the early data would be rejected and
+     * skipped - which is test_tls13_record_size_limit_early_data_rejected's
+     * case, not this one. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 512), WOLFSSL_SUCCESS);
+    /* The return convention is build dependent - this returns 0 on success
+     * unless OPENSSL_EXTRA or WOLFSSL_ERROR_CODE_OPENSSL is defined, when it
+     * returns WOLFSSL_SUCCESS - so assert the effect instead. */
+    (void)wolfSSL_set_max_early_data(ssl_s, (unsigned int)sizeof(early) * 4);
+    ExpectIntEQ(wolfSSL_get_max_early_data(ssl_s), (int)sizeof(early) * 4);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
+        &written), (int)sizeof(early));
+
+    /* Read until the 1024 bytes of early data arrive whole. */
+    for (i = 0; (i < 4) && (nread == 0) && EXPECT_SUCCESS(); i++) {
+        ret = wolfSSL_read_early_data(ssl_s, readBuf, (int)sizeof(readBuf),
+            &nread);
+        if (ret < 0) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+                WOLFSSL_ERROR_WANT_READ);
+        }
+    }
+    ExpectIntEQ(nread, (int)sizeof(early));
+    ExpectIntEQ(XMEMCMP(readBuf, early, sizeof(early)), 0);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s),
+        WOLFSSL_EARLY_DATA_ACCEPTED);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server that never calls wolfSSL_read_early_data() rejects 0-RTT and stays
+ * at early_data_ext. Its skipped 0-RTT records must not hit the limit. */
+int test_tls13_record_size_limit_early_data_rejected(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    char buf[64];
+    char early[1024];
+    char msg[] = "hello wolfssl!";
+    int written = 0;
+
+    XMEMSET(early, 'E', sizeof(early));
+
+    /* First connection: a ticket whose max_early_data_size lets the client
+     * try 0-RTT on the next one. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    /* The return convention is build dependent, so assert the effect. */
+    (void)wolfSSL_set_max_early_data(ssl_s, (unsigned int)sizeof(early) * 4);
+    ExpectIntEQ(wolfSSL_get_max_early_data(ssl_s), (int)sizeof(early) * 4);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* Resume, writing early data at twice the server's limit. The server
+     * allows 0-RTT in its tickets but this handshake never asks for the
+     * data, so it answers no early_data extension and the records it has
+     * already been handed are rejected 0-RTT to be skipped. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 512), WOLFSSL_SUCCESS);
+    (void)wolfSSL_set_max_early_data(ssl_s, (unsigned int)sizeof(early) * 4);
+    ExpectIntEQ(wolfSSL_get_max_early_data(ssl_s), (int)sizeof(early) * 4);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
+        &written), (int)sizeof(early));
+    /* No wolfSSL_read_early_data() on the server: that is the point. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c),
+        WOLFSSL_EARLY_DATA_REJECTED);
+    /* The server returned after its Finished: this read skips the 0-RTT
+     * records. */
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg) - 1),
+        (int)sizeof(msg) - 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf) - 1),
+        (int)sizeof(msg) - 1);
+    /* The state this is about: the server was handed the early_data
+     * extension but never armed itself to read the data, so it stayed at
+     * early_data_ext for the whole handshake. */
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->earlyData, early_data_ext);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM) && \
+    defined(HAVE_AESGCM) && !defined(NO_SHA256) && defined(WOLFSSL_SHA384) && \
+    defined(WOLFSSL_AES_128) && defined(WOLFSSL_AES_256)
+#define TEST_RSL_EARLY_DATA_HS
+/* Runs when the CertificateRequest arrives: the client then ignores the
+ * server's limit for its Certificate. */
+static int test_rsl_client_ignore_limit_cb(WOLFSSL* ssl, void* arg)
+{
+    (void)arg;
+    ssl->peerRecordSizeLimit = 0;
+    return 1;
+}
+#endif
+
+/* A server rejecting 0-RTT stays at early_data_ext until the handshake is
+ * done. Only the 0-RTT records are exempt from its limit, not the client's
+ * handshake records: here a Certificate over it, in a full handshake after
+ * the PSK was turned down. */
+int test_tls13_record_size_limit_early_data_hs(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RSL_EARLY_DATA_HS
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    char buf[64];
+    char early[16];
+    int written = 0;
+
+    XMEMSET(early, 'E', sizeof(early));
+
+    /* A ticket that allows 0-RTT, for a SHA-256 suite. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, "TLS13-AES128-GCM-SHA256"),
+        WOLFSSL_SUCCESS);
+    (void)wolfSSL_set_max_early_data(ssl_s, 1024);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* The server only takes a SHA-384 suite, so the PSK is refused, and asks
+     * for a client certificate. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, "TLS13-AES256-GCM-SHA384"),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 256), WOLFSSL_SUCCESS);
+    /* Room for the rejected 0-RTT record to be skipped. */
+    (void)wolfSSL_set_max_early_data(ssl_s, 1024);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_cert_cb(ctx_c, test_rsl_client_ignore_limit_cb, NULL);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
+        &written), (int)sizeof(early));
+
+    /* The server returns from wolfSSL_accept() after its Finished, so the
+     * client's flight is read here. */
+    (void)test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->options.resuming, 0);
+        ExpectIntEQ(ssl_s->earlyData, early_data_ext);
+    }
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), -1);
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(LENGTH_ERROR));
+    ExpectIntEQ(RslPeerAlert(ssl_c), record_overflow);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Verify that maxEarlyDataSz defaults to 0 (RFC 8446 E.5): a server that
  * has not called wolfSSL_set_max_early_data must not advertise 0-RTT in its
  * NewSessionTicket. Fails without the ctx->maxEarlyDataSz=0 default fix
@@ -13229,6 +13578,1263 @@ int test_tls13_client_cookie_too_big(void)
     return EXPECT_RESULT();
 }
 
+/* Inject a record of a chosen length into the client's input and report the
+ * client's raw error, or a negative setup failure. The check is on the
+ * header, so the body can be filler. */
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+/* Inject one record of ourLimit + content type + the negotiated AEAD tag +
+ * overBy bytes, and report the error the client raised. Those are the whole
+ * of a TLS 1.3 record's expansion over the payload limit, so overBy == 0 is
+ * exactly the largest record the limit permits and overBy == 1 is the first
+ * one it does not. */
+static int RecordOfSize(word16 ourLimit, int overBy, int* peerAlert)
+{
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char  out[128];
+    int   err = 0;
+    word32 bodySz;
+    word32 recSz;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    if (test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method) != 0) {
+        err = -1;
+        goto done;
+    }
+    if (wolfSSL_UseRecordSizeLimit(ssl_c, ourLimit) != WOLFSSL_SUCCESS ||
+            wolfSSL_UseRecordSizeLimit(ssl_s, 4096) != WOLFSSL_SUCCESS) {
+        err = -2;
+        goto done;
+    }
+    if (test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) != 0) {
+        err = -3;
+        goto done;
+    }
+
+    /* Only known once a cipher suite is negotiated. */
+    /* ourLimit is payload, so the largest permitted record is that plus the
+     * TLS 1.3 content type byte plus the AEAD tag. */
+    bodySz = (word32)((int)ourLimit + 1 + ssl_c->specs.aead_mac_size + overBy);
+    recSz = RECORD_HEADER_SZ + bodySz;
+
+    if ((test_ctx.c_len + (int)recSz) >= TEST_MEMIO_BUF_SZ ||
+            test_ctx.c_msg_count >= TEST_MEMIO_MAX_MSGS) {
+        err = -4;
+        goto done;
+    }
+
+    {
+        byte* p = test_ctx.c_buff + test_ctx.c_len;
+
+        p[0] = application_data;
+        p[1] = SSLv3_MAJOR;
+        p[2] = TLSv1_2_MINOR;   /* the wire version TLS 1.3 records carry */
+        c16toa((word16)bodySz, p + 3);
+        XMEMSET(p + RECORD_HEADER_SZ, 0, bodySz);
+
+        /* Register it the way test_memio_write_cb() would. */
+        test_ctx.c_msg_sizes[test_ctx.c_msg_count++] = (int)recSz;
+        test_ctx.c_len += (int)recSz;
+    }
+
+    (void)wolfSSL_read(ssl_c, out, (int)sizeof(out));
+    /* Raw: wolfSSL_get_error() remaps this under OPENSSL_EXTRA. */
+    err = ssl_c->error;
+    if (peerAlert != NULL)
+        *peerAlert = RslPeerAlert(ssl_s);
+
+done:
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return err;
+}
+#endif
+
+/* The TLS 1.2 RecordOfSize(): the allowance is the suite's expansion, and
+ * overBy is measured from there. */
+#if defined(HAVE_RECORD_SIZE_LIMIT) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+static int Tls12RecordOfSize(word16 ourLimit, int overBy,
+    method_provider client_meth, int typeByteOffered, int* peerAlert)
+{
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char   out[128];
+    int    err = 0;
+    word32 bodySz;
+    word32 recSz;
+    word32 extra;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    if (test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            client_meth, wolfTLSv1_2_server_method) != 0) {
+        err = -1;
+        goto done;
+    }
+    if (wolfSSL_UseRecordSizeLimit(ssl_c, ourLimit) != WOLFSSL_SUCCESS ||
+            wolfSSL_UseRecordSizeLimit(ssl_s, 4096) != WOLFSSL_SUCCESS) {
+        err = -2;
+        goto done;
+    }
+    if (test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) != 0) {
+        err = -3;
+        goto done;
+    }
+
+    /* Measured, not recomputed: wolfssl_local_GetRecordSize() reports what the
+     * implementation itself would emit for a payload, so the per-record
+     * expansion comes straight from the code under test rather than from a
+     * copy of its arithmetic here. cipherExtraData(), which GetRecordHeader()
+     * calls, is WOLFSSL_LOCAL and so not linkable from the tests. */
+    {
+        int probe = wolfssl_local_GetRecordSize(ssl_c, 64, 1);
+
+        if (probe < 0) {
+            err = -5;
+            goto done;
+        }
+        extra = (word32)probe - RECORD_HEADER_SZ - 64;
+    }
+#ifndef WOLFSSL_AEAD_ONLY
+    if (ssl_c->specs.cipher_type == block) {
+        /* GetRecordHeader() trades the padding the probe includes for the
+         * full MAX_PAD_SIZE a peer may use. That padding is not always a whole
+         * block - 64 bytes plus a 20-byte SHA-1 MAC pads with 12, where a
+         * SHA-256 MAC pads with 16 - so it is taken from the measurement:
+         * what the probe added beyond the explicit IV and the MAC. */
+        word32 fixed = (word32)ssl_c->specs.block_size +
+                       (word32)ssl_c->specs.hash_size;
+
+        if ((extra >= fixed) && (extra - fixed < MAX_PAD_SIZE))
+            extra += MAX_PAD_SIZE - (extra - fixed);
+    }
+#endif
+    /* A downgraded TLS 1.3 client advertised the content type byte too. */
+    if (typeByteOffered)
+        extra += 1;
+
+    bodySz = (word32)((int)ourLimit + (int)extra + overBy);
+    recSz = RECORD_HEADER_SZ + bodySz;
+    if ((test_ctx.c_len + (int)recSz) >= TEST_MEMIO_BUF_SZ ||
+            test_ctx.c_msg_count >= TEST_MEMIO_MAX_MSGS) {
+        err = -4;
+        goto done;
+    }
+
+    {
+        byte* p = test_ctx.c_buff + test_ctx.c_len;
+
+        p[0] = application_data;
+        p[1] = SSLv3_MAJOR;
+        p[2] = TLSv1_2_MINOR;
+        c16toa((word16)bodySz, p + 3);
+        XMEMSET(p + RECORD_HEADER_SZ, 0, bodySz);
+        test_ctx.c_msg_sizes[test_ctx.c_msg_count++] = (int)recSz;
+        test_ctx.c_len += (int)recSz;
+    }
+
+    (void)wolfSSL_read(ssl_c, out, (int)sizeof(out));
+    err = ssl_c->error;
+    if (peerAlert != NULL)
+        *peerAlert = RslPeerAlert(ssl_s);
+
+done:
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return err;
+}
+#endif
+
+int test_tls12_record_size_limit_overflow(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_RECORD_SIZE_LIMIT) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    const word16 ourLimit = 512;
+    int peerAlert = -1;
+
+    /* A TLS 1.2 only client: one byte over the suite's expansion is refused
+     * with record_overflow, the boundary itself is not (it fails later as
+     * filler). */
+    ExpectIntEQ(Tls12RecordOfSize(ourLimit, 1, wolfTLSv1_2_client_method, 0,
+        &peerAlert), WC_NO_ERR_TRACE(LENGTH_ERROR));
+    ExpectIntEQ(peerAlert, record_overflow);
+    ExpectIntNE(Tls12RecordOfSize(ourLimit, 0, wolfTLSv1_2_client_method, 0,
+        NULL), WC_NO_ERR_TRACE(LENGTH_ERROR));
+#ifdef WOLFSSL_TLS13
+    /* A downgraded TLS 1.3 client advertised the content type byte too, so
+     * its boundary is one byte higher. */
+    peerAlert = -1;
+    ExpectIntEQ(Tls12RecordOfSize(ourLimit, 1, wolfSSLv23_client_method, 1,
+        &peerAlert), WC_NO_ERR_TRACE(LENGTH_ERROR));
+    ExpectIntEQ(peerAlert, record_overflow);
+    ExpectIntNE(Tls12RecordOfSize(ourLimit, 0, wolfSSLv23_client_method, 1,
+        NULL), WC_NO_ERR_TRACE(LENGTH_ERROR));
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The header check allows for CBC padding, so a minimally padded record over
+ * the limit is only caught once decrypted. */
+#if defined(HAVE_RECORD_SIZE_LIMIT) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_AEAD_ONLY) && !defined(NO_SHA256) && \
+    defined(HAVE_AES_CBC) && defined(HAVE_ECC) && !defined(NO_AES_128)
+/* The client advertises ourLimit and the server sends one CBC record of
+ * payloadSz bytes, which is accepted or refused with record_overflow.
+ * typeByteOffered: the advertisement included the TLS 1.3 content type byte.
+ */
+static int Tls12PlaintextOfSize(method_provider client_meth, word16 ourLimit,
+    int payloadSz, int typeByteOffered, int expectAccept)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte  payload[1024];
+    char  out[2048];
+
+    XMEMSET(payload, 'A', sizeof(payload));
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client_meth, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_c,
+        "ECDHE-RSA-AES128-SHA256"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_s,
+        "ECDHE-RSA-AES128-SHA256"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, ourLimit), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 4096), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->specs.cipher_type, block);
+        /* TLS 1.2 in force however the client got here. */
+        ExpectIntEQ(ssl_c->version.minor, TLSv1_2_MINOR);
+        /* What the client actually put on the wire, which is what it may
+         * hold the server to. */
+        ExpectIntEQ(ssl_c->recordSizeLimitSent,
+            (word16)(ourLimit + (typeByteOffered ? 1 : 0)));
+    }
+
+    /* The server honours the client's limit, so lift that cap to make it emit
+     * the record a non-conforming or hostile peer would send. */
+    if (ssl_s != NULL)
+        ssl_s->peerRecordSizeLimit = 4096;
+    ExpectIntEQ(wolfSSL_write(ssl_s, payload, payloadSz), payloadSz);
+
+    if (expectAccept) {
+        ExpectIntEQ(wolfSSL_read(ssl_c, out, (int)sizeof(out)), payloadSz);
+    }
+    else {
+        /* Refused, with the alert RFC 8449 requires. */
+        ExpectIntLT(wolfSSL_read(ssl_c, out, (int)sizeof(out)), 0);
+        if (ssl_c != NULL)
+            ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(LENGTH_ERROR));
+        ExpectIntEQ(RslPeerAlert(ssl_s), record_overflow);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls12_record_size_limit_plaintext(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_RECORD_SIZE_LIMIT) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_AEAD_ONLY) && !defined(NO_SHA256) && \
+    defined(HAVE_AES_CBC) && defined(HAVE_ECC) && !defined(NO_AES_128)
+    const word16 ourLimit = 512;
+
+    /* A TLS 1.2 only client advertises 512 and means 512 bytes of content.
+     * 576 is over it, yet inside the padding allowance the ciphertext check
+     * has to make: 576 + 16 explicit IV + 32 MAC + one block of padding is
+     * comfortably under the limit plus the MAX_PAD_SIZE that check permits,
+     * so only the check on the decrypted plaintext can catch it. */
+    ExpectIntEQ(Tls12PlaintextOfSize(wolfTLSv1_2_client_method, ourLimit,
+        576, 0, 0), TEST_SUCCESS);
+    /* The limit itself is content this client may be sent. */
+    ExpectIntEQ(Tls12PlaintextOfSize(wolfTLSv1_2_client_method, ourLimit,
+        512, 0, 1), TEST_SUCCESS);
+    /* One past it is not, and no content type byte was offered that could
+     * make room for it. */
+    ExpectIntEQ(Tls12PlaintextOfSize(wolfTLSv1_2_client_method, ourLimit,
+        513, 0, 0), TEST_SUCCESS);
+
+#ifdef WOLFSSL_TLS13
+    /* A TLS 1.3 capable client offering the same 512 advertises 513, since
+     * the value it sends counts the TLSInnerPlaintext content type byte. The
+     * server here speaks only TLS 1.2, where there is no such byte, so all
+     * 513 are content the server is entitled to send and this end must take
+     * them: holding it to 512 would be enforcing a limit it never offered. */
+    ExpectIntEQ(Tls12PlaintextOfSize(wolfSSLv23_client_method, ourLimit,
+        513, 1, 1), TEST_SUCCESS);
+    /* 514 is over what was advertised either way. */
+    ExpectIntEQ(Tls12PlaintextOfSize(wolfSSLv23_client_method, ourLimit,
+        514, 1, 0), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A peer's record_size_limit of 64 and a long post-handshake request context
+ * leave the first Certificate fragment too small for its fixed header, which
+ * must be refused rather than overflow the buffer. The two values are set by
+ * hand, as a wolfSSL server sends neither. */
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+#define TEST_CERT_REQ_CTX_RSL
+/* Answer a post-handshake CertificateRequest whose context is reqCtxLen bytes
+ * while the peer's record_size_limit is 64. When refuse is set the answer must
+ * fail with BUFFER_E; otherwise it must go out and the server accept it. */
+static int test_tls13_cert_req_ctx_rsl_one(byte reqCtxLen, int refuse)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    CertReqCtx* reqCtx = NULL;
+    char  msg[] = "hello wolfssl!";
+    char  buf[64];
+    /* The RFC 8449 minimum of 64, as TLSX_RecordSizeLimit_Parse() stores it
+     * at TLS 1.3: payload only, the content type byte already off. That
+     * leaves 63 - 4 = 59 bytes of the first fragment for a fixed header of
+     * 1 + reqCtxLen + 3 + 3. */
+    const word16 peerLimit = 63;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    /* The client needs a certificate of its own, so the answer carries one
+     * and takes the branch that copies it. */
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_POST_HANDSHAKE, NULL);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg) - 1),
+        (int)sizeof(msg) - 1);
+
+    /* Take the CertificateRequest without answering it, so the context it
+     * queued can be replaced by the one a different peer would have sent. */
+    if (EXPECT_SUCCESS())
+        ssl_c->options.handShakeState = CLIENT_FINISHED_COMPLETE;
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf) - 1),
+        (int)sizeof(msg) - 1);
+    ExpectIntEQ(ssl_c->options.sendVerify, SEND_CERT);
+    ExpectNotNull(ssl_c->certReqCtx);
+
+    /* DoTls13CertificateRequest() allocates and queues exactly this way for
+     * a context longer than one byte. */
+    if (EXPECT_SUCCESS()) {
+        ExpectNotNull(reqCtx = (CertReqCtx*)XMALLOC(
+            sizeof(CertReqCtx) + reqCtxLen - 1, ssl_c->heap,
+            DYNAMIC_TYPE_TMP_BUFFER));
+    }
+    if (EXPECT_SUCCESS() && (reqCtx != NULL)) {
+        reqCtx->next = ssl_c->certReqCtx;
+        reqCtx->len = reqCtxLen;
+        XMEMSET(&reqCtx->ctx, 0xA5, reqCtxLen);
+        ssl_c->certReqCtx = reqCtx;
+        ssl_c->peerRecordSizeLimit = peerLimit;
+
+        /* What DoTls13CertificateRequest() does to answer a post-handshake
+         * request. */
+        ssl_c->options.clientState = CLIENT_HELLO_COMPLETE;
+        ssl_c->options.connectState = FIRST_REPLY_DONE;
+        ssl_c->options.handShakeState = CLIENT_HELLO_COMPLETE;
+        ssl_c->options.processReply = 0;
+        if (refuse) {
+            ExpectIntNE(wolfSSL_connect_TLSv13(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(BUFFER_E));
+        }
+        else {
+            ExpectIntEQ(wolfSSL_connect_TLSv13(ssl_c), WOLFSSL_SUCCESS);
+        }
+    }
+    if (!refuse) {
+        /* The server reassembles the fragmented Certificate and parses it as
+         * far as the context, which it never sent: only the substitution
+         * above is refused, not the framing. */
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf) - 1), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+            WC_NO_ERR_TRACE(INVALID_CERT_CTX_E));
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_cert_req_ctx_record_size_limit(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CERT_REQ_CTX_RSL
+    /* Fixed header of 67 bytes: does not fit. */
+    ExpectIntEQ(test_tls13_cert_req_ctx_rsl_one(60, 1), TEST_SUCCESS);
+    /* Fixed header of exactly 59 bytes: fits, but leaves no room for any
+     * certificate data, so the fragment loop could never advance. */
+    ExpectIntEQ(test_tls13_cert_req_ctx_rsl_one(52, 1), TEST_SUCCESS);
+    /* One byte of room is enough to make progress. */
+    ExpectIntEQ(test_tls13_cert_req_ctx_rsl_one(51, 0), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A record over our limit is refused with record_overflow (RFC 8449 Sect. 4);
+ * one at the limit is not. */
+int test_tls13_record_size_limit_overflow(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    const word16 ourLimit = 512;
+    int peerAlert = -1;
+    int err;
+
+    /* One byte over: refused, with record_overflow. */
+    err = RecordOfSize(ourLimit, 1, &peerAlert);
+    ExpectIntEQ(err, WC_NO_ERR_TRACE(LENGTH_ERROR));
+    ExpectIntEQ(peerAlert, record_overflow);
+
+    /* Exactly at the allowance: the header check must let this through, so
+     * it fails later as undecryptable filler instead. Without this the test
+     * would still pass if the limit were applied far too strictly. */
+    err = RecordOfSize(ourLimit, 0, NULL);
+    ExpectIntNE(err, WC_NO_ERR_TRACE(LENGTH_ERROR));
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_SNI) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_CERTS) && !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+#define TEST_RSL_HANDSHAKE_OVERFLOW
+/* Runs once the ClientHello is parsed: the server answers record_size_limit
+ * and then ignores the client's. */
+static int test_rsl_ignore_limit_cb(WOLFSSL* ssl, int* ad, void* arg)
+{
+    (void)ad;
+    (void)arg;
+    ssl->peerRecordSizeLimit = 0;
+    return 0;
+}
+#endif
+
+/* An encrypted handshake record over the limit is refused like application
+ * data: here the server's Certificate. */
+int test_tls13_record_size_limit_overflow_handshake(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RSL_HANDSHAKE_OVERFLOW
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_CTX_set_servername_callback(ctx_s, test_rsl_ignore_limit_cb);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 256), WOLFSSL_SUCCESS);
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL) {
+        /* EncryptedExtensions was taken, so the limit was in force. */
+        ExpectIntNE(ssl_c->peerRecordSizeLimit, 0);
+        ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(LENGTH_ERROR));
+    }
+    ExpectIntEQ(RslPeerAlert(ssl_s), record_overflow);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 8449 Sect. 5: a client receiving both max_fragment_length and
+ * record_size_limit aborts, in either order. A handshake runs first so the
+ * client has offered both; the EncryptedExtensions is then made up. */
+int test_tls13_record_size_limit_both_exts(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MAX_FRAGMENT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    /* record_size_limit(28) = 512, then max_fragment_length(1) = 2^9. */
+    static const byte rslFirst[] = {
+        0x00, 0x1c, 0x00, 0x02, 0x02, 0x00,
+        0x00, 0x01, 0x00, 0x01, 0x01
+    };
+    /* The same two the other way round. */
+    static const byte mflFirst[] = {
+        0x00, 0x01, 0x00, 0x01, 0x01,
+        0x00, 0x1c, 0x00, 0x02, 0x02, 0x00
+    };
+    const byte* order[2];
+    word16 orderSz[2];
+    int i;
+
+    order[0] = rslFirst;   orderSz[0] = (word16)sizeof(rslFirst);
+    order[1] = mflFirst;   orderSz[1] = (word16)sizeof(mflFirst);
+
+    for (i = 0; i < 2; i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 512), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, WOLFSSL_MFL_2_9),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 512), WOLFSSL_SUCCESS);
+
+        /* A client may offer both; RFC 8449 Sect. 5 has the server answer
+         * with record_size_limit and ignore the max_fragment_length, so this
+         * handshake completes. */
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        ExpectIntEQ(TLSX_Parse(ssl_c, order[i], orderSz[i],
+            encrypted_extensions, NULL),
+            WC_NO_ERR_TRACE(INVALID_PARAMETER));
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The default limit stands aside for a max_fragment_length the user asked
+ * for (RFC 8449 Sect. 5 would have the server ignore it); a limit the user
+ * set does not. */
+int test_tls13_record_size_limit_vs_mfl(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MAX_FRAGMENT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    /* Only max_fragment_length asked for: the default stays quiet and
+     * max_fragment_length negotiates as it always did. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, WOLFSSL_MFL_2_9),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->max_fragment, 512);
+        ExpectIntEQ(ssl_c->peerRecordSizeLimit, 0);
+    }
+
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* Both asked for explicitly: RFC 8449 Sect. 5 gives it to
+     * record_size_limit and the server drops the max_fragment_length. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, WOLFSSL_MFL_2_9),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 700), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->peerRecordSizeLimit, 700);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->max_fragment, MAX_RECORD_SIZE);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A small negotiated record_size_limit forces EncryptedExtensions and
+ * NewSessionTicket across several records. Self-checking: the client enforces
+ * the limit it advertised on receipt, so an unfragmented message from the
+ * server fails the handshake or the ticket read right here. */
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+static int test_rsl_ww_count;
+
+/* Every other send is WANT_WRITE. */
+static int test_rsl_ww_send(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    if ((test_rsl_ww_count++ & 1) == 0)
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    return test_memio_write_cb(ssl, buf, sz, ctx);
+}
+#endif
+
+int test_tls13_record_size_limit_fragment(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    /* 64 is the minimum. At 300 handshake messages fit and a ticket does
+     * not. The last case has the server's sends fail with WANT_WRITE. */
+    static const word16 limits[] = { 64, 300, 64 };
+    size_t i;
+
+    for (i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        char readBuf[64];
+    #ifdef HAVE_ALPN
+        char alpn[] = "a-protocol-name-long-enough-to-take-encrypted-"
+                      "extensions-past-the-smallest-record-size-limit";
+    #endif
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        /* Both ends: RFC 8449 Sect. 4 only negotiates the extension when
+         * both send it, and a server with no limit of its own stays silent. */
+        ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, limits[i]),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, limits[i]),
+            WOLFSSL_SUCCESS);
+    #ifdef HAVE_ALPN
+        /* EncryptedExtensions over 64 bytes. */
+        ExpectIntEQ(wolfSSL_UseALPN(ssl_c, alpn, (word32)XSTRLEN(alpn),
+            WOLFSSL_ALPN_FAILED_ON_MISMATCH), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseALPN(ssl_s, alpn, (word32)XSTRLEN(alpn),
+            WOLFSSL_ALPN_FAILED_ON_MISMATCH), WOLFSSL_SUCCESS);
+    #endif
+        /* A CertificateRequest, over 64 bytes with a CA name. */
+        ExpectTrue(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, 0)
+            == WOLFSSL_SUCCESS);
+    #if defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_CA_NAMES) && \
+        !defined(NO_BIO)
+        if (ctx_s != NULL) {
+            wolfSSL_CTX_set_client_CA_list(ctx_s,
+                wolfSSL_load_client_CA_file(cliCertFile));
+        }
+    #endif
+        if (ssl_s != NULL)
+            wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+        ExpectTrue(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            CERT_FILETYPE) == WOLFSSL_SUCCESS);
+        ExpectTrue(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            CERT_FILETYPE) == WOLFSSL_SUCCESS);
+
+        if (i == 2) {
+            /* Each message flushed by itself, so a send can fail part way
+             * through the flight. */
+            ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), WOLFSSL_SUCCESS);
+            if (ctx_s != NULL)
+                ctx_s->autoRetry = 0;
+            test_rsl_ww_count = 0;
+            wolfSSL_SSLSetIOSend(ssl_s, test_rsl_ww_send);
+        }
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 256, NULL), 0);
+        ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_s), limits[i]);
+
+        /* The NewSessionTicket, under the same limit. */
+        ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, (int)sizeof(readBuf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A NewSessionTicket split under the smallest limit is still not part of the
+ * transcript: a post-handshake CertificateRequest after it completes. */
+int test_tls13_record_size_limit_nst_pha(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && defined(HAVE_SESSION_TICKET) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char readBuf[8];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c,
+        WOLFSSL_RECORD_SIZE_LIMIT_MIN), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s,
+        WOLFSSL_RECORD_SIZE_LIMIT_MIN), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+    ExpectTrue(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        CERT_FILETYPE) == WOLFSSL_SUCCESS);
+    ExpectTrue(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        CERT_FILETYPE) == WOLFSSL_SUCCESS);
+    ExpectTrue(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, 0)
+        == WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* The ticket alone is over the limit, so the message was split. */
+    ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, (int)sizeof(readBuf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    if (ssl_c != NULL)
+        ExpectIntGT(ssl_c->session->ticketLen, WOLFSSL_RECORD_SIZE_LIMIT_MIN);
+
+    /* The client's CertificateVerify and Finished cover a transcript without
+     * the NewSessionTicket. */
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, (int)sizeof(readBuf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)), 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A negotiated max_fragment_length also splits a CertificateRequest that is
+ * too big for one record. The server's sends are parsed and every record
+ * checked: receipt allows some slack and would not notice. */
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MAX_FRAGMENT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && defined(HAVE_ECC) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM) && \
+    defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_CA_NAMES)
+static int test_mfl_hs_maxRecord;
+
+/* Note the longest protected record in each send. The ServerHello is in the
+ * clear and a post-quantum key share can take it past 512 bytes. */
+static int test_mfl_hs_send(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    int i = 0;
+
+    while (i + RECORD_HEADER_SZ <= sz) {
+        int len = ((byte)buf[i + 3] << 8) | (byte)buf[i + 4];
+
+        if (((byte)buf[i] == application_data) &&
+                (len > test_mfl_hs_maxRecord))
+            test_mfl_hs_maxRecord = len;
+        i += RECORD_HEADER_SZ + len;
+    }
+    return test_memio_write_cb(ssl, buf, sz, ctx);
+}
+#endif
+
+int test_tls13_max_fragment_hs_msg(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MAX_FRAGMENT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && defined(HAVE_ECC) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM) && \
+    defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_CA_NAMES)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char* caNames[] = {
+        cliCertFile, caCertFile, svrCertFile, caEccCertFile, cliEccCertFile
+    };
+    size_t i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, WOLFSSL_MFL_2_9),
+        WOLFSSL_SUCCESS);
+
+    /* A CertificateRequest well over 512 bytes. */
+    for (i = 0; i < sizeof(caNames) / sizeof(caNames[0]); i++) {
+        WOLFSSL_X509* x509 = NULL;
+
+        ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(caNames[i],
+            CERT_FILETYPE));
+        ExpectIntEQ(wolfSSL_CTX_add_client_CA(ctx_s, x509), 1);
+        wolfSSL_X509_free(x509);
+    }
+    ExpectTrue(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, 0)
+        == WOLFSSL_SUCCESS);
+    if (ssl_s != NULL)
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectTrue(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        CERT_FILETYPE) == WOLFSSL_SUCCESS);
+    ExpectTrue(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        CERT_FILETYPE) == WOLFSSL_SUCCESS);
+
+    test_mfl_hs_maxRecord = 0;
+    wolfSSL_SSLSetIOSend(ssl_s, test_mfl_hs_send);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->max_fragment, 512);
+    /* 512 bytes of handshake, the inner content type and a 16-byte tag. */
+    ExpectIntLE(test_mfl_hs_maxRecord, 512 + 1 + 16);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test the record_size_limit extension (RFC 8449): each end caps what it
+ * sends to the other's limit. */
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+#define TEST_RSL_MAX_EXTS 32
+/* Lists the extension types of the ClientHello record in buf, in order,
+ * skipping the ChangeCipherSpec that middlebox compatibility sends before a
+ * second ClientHello. Returns the count, or -1 when there is no ClientHello. */
+static int test_rsl_ch_ext_types(const byte* buf, int len, word16* types)
+{
+    int idx = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + OPAQUE16_LEN + RAN_LEN;
+    int end;
+    int cnt = 0;
+    word16 sz;
+
+    while (len >= RECORD_HEADER_SZ && buf[0] == change_cipher_spec) {
+        ato16(buf + RECORD_HEADER_SZ - OPAQUE16_LEN, &sz);
+        if (RECORD_HEADER_SZ + sz > len)
+            return -1;
+        buf += RECORD_HEADER_SZ + sz;
+        len -= RECORD_HEADER_SZ + sz;
+    }
+    if (len < idx + OPAQUE8_LEN || buf[0] != handshake ||
+            buf[RECORD_HEADER_SZ] != client_hello)
+        return -1;
+    idx += OPAQUE8_LEN + buf[idx];                  /* session id */
+    if (idx + OPAQUE16_LEN > len)
+        return -1;
+    ato16(buf + idx, &sz);
+    idx += OPAQUE16_LEN + sz;                       /* cipher suites */
+    if (idx + OPAQUE8_LEN > len)
+        return -1;
+    idx += OPAQUE8_LEN + buf[idx];                  /* compression */
+    if (idx + OPAQUE16_LEN > len)
+        return -1;
+    ato16(buf + idx, &sz);
+    idx += OPAQUE16_LEN;
+    end = idx + sz;
+    if (end > len)
+        return -1;
+    while (idx + 2 * OPAQUE16_LEN <= end && cnt < TEST_RSL_MAX_EXTS) {
+        ato16(buf + idx, &types[cnt++]);
+        ato16(buf + idx + OPAQUE16_LEN, &sz);
+        idx += 2 * OPAQUE16_LEN + sz;
+    }
+    return (idx == end) ? cnt : -1;
+}
+#endif
+
+/* The ClientHello sent after a HelloRetryRequest keeps record_size_limit where
+ * the first one had it (RFC 8446 Sect. 4.1.2). */
+int test_tls13_record_size_limit_hrr_order(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    word16 types1[TEST_RSL_MAX_EXTS];
+    word16 types2[TEST_RSL_MAX_EXTS];
+    int cnt1 = -1;
+    int cnt2 = -1;
+    int i;
+    int pos1 = -1;
+    int pos2 = -1;
+    int cookie = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 1024), WOLFSSL_SUCCESS);
+    /* No key share, so the server asks for one. */
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    if (EXPECT_SUCCESS())
+        cnt1 = test_rsl_ch_ext_types(test_ctx.s_buff, test_ctx.s_len, types1);
+    ExpectIntGT(cnt1, 0);
+
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->options.serverState,
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE);
+    }
+    if (EXPECT_SUCCESS())
+        cnt2 = test_rsl_ch_ext_types(test_ctx.s_buff, test_ctx.s_len, types2);
+
+    /* Other extensions may move (supported_versions is pushed again), so
+     * only the place of record_size_limit is checked, not counting a cookie:
+     * the one extension a second ClientHello adds. */
+    for (i = 0; i < cnt1; i++) {
+        if (types1[i] == TLSXT_RECORD_SIZE_LIMIT)
+            pos1 = i;
+    }
+    for (i = 0; i < cnt2; i++) {
+        if (types2[i] == TLSXT_COOKIE)
+            cookie = 1;
+        else if (types2[i] == TLSXT_RECORD_SIZE_LIMIT)
+            pos2 = i - cookie;
+    }
+    ExpectIntEQ(cnt2 - cookie, cnt1);
+    ExpectIntGE(pos1, 0);
+    ExpectIntEQ(pos2, pos1);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->peerRecordSizeLimit, 1024);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls13_record_size_limit(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_RECORD_SIZE_LIMIT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    /* An unsolicited response is an unsupported_extension abort: no
+     * ClientHello was built on this object, so nothing was offered yet.
+     * WOLFSSL_OLD_UNSUPPORTED_EXTENSION does not change that here: its
+     * leniency is for TLS 1.2 and earlier, and this is a TLS 1.3 client. */
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL_CTX* uctx = NULL;
+        WOLFSSL* ussl = NULL;
+        static const byte resp[] = { 0x00, 0x1c, 0x00, 0x02, 0x04, 0x00 };
+
+        ExpectNotNull(uctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+        ExpectNotNull(ussl = wolfSSL_new(uctx));
+        ExpectIntEQ(TLSX_Parse(ussl, resp, (word16)sizeof(resp),
+            encrypted_extensions, NULL),
+            WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+        wolfSSL_free(ussl);
+        wolfSSL_CTX_free(uctx);
+    }
+
+    /* Malformed on the wire, on objects of their own: TLSX_Parse() records
+     * state on the object it is handed, so these must not share one with the
+     * handshakes below. A value under 64 is a fatal illegal_parameter
+     * (RFC 8449 Sect. 4) and a wrong length is a decode error. */
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL_CTX* pctx = NULL;
+        WOLFSSL* pssl = NULL;
+        static const byte tooSmall[] = { 0x00, 0x1c, 0x00, 0x02, 0x00, 0x3f };
+        static const byte badLen[]   = { 0x00, 0x1c, 0x00, 0x01, 0x02 };
+        static const byte badLen3[]  = { 0x00, 0x1c, 0x00, 0x03, 0x02, 0x00,
+                                         0x00 };
+
+        ExpectNotNull(pctx = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+        ExpectTrue(wolfSSL_CTX_use_certificate_file(pctx, svrCertFile,
+            CERT_FILETYPE));
+        ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(pctx, svrKeyFile,
+            CERT_FILETYPE));
+        ExpectNotNull(pssl = wolfSSL_new(pctx));
+        ExpectIntEQ(TLSX_Parse(pssl, tooSmall, (word16)sizeof(tooSmall),
+            client_hello, (Suites*)WOLFSSL_SUITES(pssl)),
+            WC_NO_ERR_TRACE(INVALID_PARAMETER));
+        ExpectIntEQ(TLSX_Parse(pssl, badLen, (word16)sizeof(badLen),
+            client_hello, (Suites*)WOLFSSL_SUITES(pssl)),
+            WC_NO_ERR_TRACE(BUFFER_ERROR));
+        ExpectIntEQ(TLSX_Parse(pssl, badLen3, (word16)sizeof(badLen3),
+            client_hello, (Suites*)WOLFSSL_SUITES(pssl)),
+            WC_NO_ERR_TRACE(BUFFER_ERROR));
+        wolfSSL_free(pssl);
+        wolfSSL_CTX_free(pctx);
+    }
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+
+    /* Out of range values are refused: below the RFC minimum of 64, and above
+     * the largest payload, 2^14 (the wire value adds the content type byte at
+     * TLS 1.3). */
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(NULL, 512),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 63),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* 0 is not "too small", it is the way to stop advertising. */
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c,
+        WOLFSSL_RECORD_SIZE_LIMIT_MAX + 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c,
+        WOLFSSL_RECORD_SIZE_LIMIT_MAX), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 512), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 1024), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* Too late to change: the value was advertised and is being enforced, so
+     * tightening it now would reject records the peer is entitled to send. */
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 256),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 256),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* Each end learned the other's limit. */
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->peerRecordSizeLimit, 1024);
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->peerRecordSizeLimit, 512);
+
+    /* And caps what it sends to it. Both ends name the same number because
+     * the limit is a payload size at this level; the content type byte lives
+     * only in the extension's encoding. */
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_s), 512);
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_c), 1024);
+
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* The RFC minimum of 64 works end to end. It fragments the flight hard,
+     * so the exchange needs many more round trips than a normal handshake,
+     * which is the point of pinning it. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c,
+        WOLFSSL_RECORD_SIZE_LIMIT_MIN), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s,
+        WOLFSSL_RECORD_SIZE_LIMIT_MIN), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 200, NULL), 0);
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_c),
+        WOLFSSL_RECORD_SIZE_LIMIT_MIN);
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_s),
+        WOLFSSL_RECORD_SIZE_LIMIT_MIN);
+
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* Only this end advertises. The peer answers nothing, so the limits are
+     * not negotiated and must not be enforced: enforcing on advertisement
+     * alone terminated every handshake with a peer lacking RFC 8449, which is
+     * how OpenSSL and BoringSSL behave today. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 512), WOLFSSL_SUCCESS);
+    /* A limit is advertised by default now, so the server is silenced
+     * explicitly with 0 rather than by leaving it unset. */
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->recordSizeLimit, 512);
+        ExpectIntEQ(ssl_c->peerRecordSizeLimit, 0);
+    }
+    /* Nothing learned, so nothing capped. */
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_c), MAX_RECORD_SIZE);
+    /* The server did not answer, so the extension is not negotiated and it
+     * is not bound by the client's 512 (RFC 8449 Sect. 4). */
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->peerRecordSizeLimit, 0);
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_s), MAX_RECORD_SIZE);
+
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* Turned off on both ends: nothing is advertised and nothing is capped. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_s, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->peerRecordSizeLimit, 0);
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_c), MAX_RECORD_SIZE);
+
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* Left alone, both ends advertise the default and negotiate it, which is
+     * what makes the extension useful without the application asking. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->peerRecordSizeLimit,
+            WOLFSSL_RECORD_SIZE_LIMIT_DEFAULT);
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->peerRecordSizeLimit,
+            WOLFSSL_RECORD_SIZE_LIMIT_DEFAULT);
+    /* The default is a full record's worth of payload, and payload is the
+     * unit, so it survives the round trip unchanged. A default that cost a
+     * byte would fail here. */
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_c),
+        WOLFSSL_RECORD_SIZE_LIMIT_DEFAULT);
+    ExpectIntEQ(wolfSSL_GetMaxOutputSize(ssl_c), MAX_RECORD_SIZE);
+
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test that each extension added recently is refused in messages it is not
+ * listed for. */
+int test_tls13_new_ext_placement(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    (!defined(NO_RSA) || defined(HAVE_ECC))
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    Suites* suites = NULL;
+#ifdef HAVE_SNI
+    /* server_name: CH, EE, CR. */
+    static const byte sni[] = {
+        0x00, 0x00, 0x00, 0x10, 0x00, 0x0e, 0x00, 0x00, 0x0b,
+        'w', 'o', 'l', 'f', 's', 's', 'l', '.', 'c', 'o', 'm'
+    };
+#endif
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    /* record_size_limit: CH, EE. */
+    static const byte rsl[] = { 0x00, 0x1c, 0x00, 0x02, 0x02, 0x00 };
+#endif
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    /* The certificate exists only so wolfSSL_new() succeeds for a server
+     * object - nothing below sends one - so use whichever algorithm the
+     * build has. svrCertFile is RSA, which a build without RSA cannot
+     * load. */
+#ifndef NO_RSA
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx, svrCertFile,
+        CERT_FILETYPE));
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx, svrKeyFile,
+        CERT_FILETYPE));
+#else
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx, eccCertFile,
+        CERT_FILETYPE));
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx, eccKeyFile,
+        CERT_FILETYPE));
+#endif
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (ssl != NULL)
+        suites = (Suites*)WOLFSSL_SUITES(ssl);
+    /* Every use below sits behind one of the extension macros, so a build with
+     * none of them leaves this set and never read. */
+    (void)suites;
+
+#ifdef HAVE_SNI
+    ExpectIntEQ(TLSX_Parse(ssl, sni, (word16)sizeof(sni), client_hello,
+        suites), 0);
+    ExpectIntEQ(TLSX_Parse(ssl, sni, (word16)sizeof(sni), session_ticket,
+        NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+#endif
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    ExpectIntEQ(TLSX_Parse(ssl, rsl, (word16)sizeof(rsl), client_hello,
+        suites), 0);
+    /* Listed for CH and EE, so a CertificateRequest is refused. */
+    ExpectIntEQ(TLSX_Parse(ssl, rsl, (word16)sizeof(rsl), certificate_request,
+        suites), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+    ExpectIntEQ(TLSX_Parse(ssl, rsl, (word16)sizeof(rsl), session_ticket,
+        NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+#endif
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test the cookie extension of a ClientHello on the server. How much of it a
  * server checks depends on the build:
  *  - without WOLFSSL_TLS13_COOKIE there is no cookie code, so the extension
@@ -13241,7 +14847,7 @@ int test_tls13_server_cookie_parse(void)
 {
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
-    defined(HAVE_ECC) && !defined(NO_FILESYSTEM)
+    defined(HAVE_ECC) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
     int expectBad = 0;
@@ -19127,6 +20733,75 @@ int test_tls13_export_server_ticket_after_import(void)
     EXPECT_DECLS;
 #if defined(TEST_TLS13_EXPORT) && defined(HAVE_SESSION_TICKET)
     ExpectIntEQ(test_tls13_export_ticket_after_import(0), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The RFC 8449 limits survive an export and import: the imported server
+ * still fragments to the client's limit and the imported client still enforces
+ * it. A version 7 export, from before the limits were carried, imports with
+ * none. */
+int test_tls13_record_size_limit_export(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_TLS13_EXPORT) && defined(HAVE_RECORD_SIZE_LIMIT)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *imp = NULL;
+    unsigned char* session = NULL;
+    unsigned int sessionSz = 0;
+    byte msg[1500];
+    byte buf[1500];
+    word16 limit = 0;
+    word16 peerLimit = 0;
+    word16 limitSent = 0;
+
+    XMEMSET(msg, 'r', sizeof(msg));
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseRecordSizeLimit(ssl_c, 512), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(test_tls13_export_pump(ssl_c), 0);
+    if (ssl_c != NULL) {
+        limit = ssl_c->recordSizeLimit;
+        limitSent = ssl_c->recordSizeLimitSent;
+    }
+    if (ssl_s != NULL)
+        peerLimit = ssl_s->peerRecordSizeLimit;
+    ExpectIntEQ(peerLimit, 512);
+
+    ExpectIntEQ(test_tls13_export_reload(ctx_s, &test_ctx, &ssl_s),
+                TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_export_reload(ctx_c, &test_ctx, &ssl_c),
+                TEST_SUCCESS);
+    if ((ssl_c != NULL) && (ssl_s != NULL)) {
+        ExpectIntEQ(ssl_s->peerRecordSizeLimit, peerLimit);
+        ExpectIntEQ(ssl_c->recordSizeLimit, limit);
+        ExpectIntEQ(ssl_c->recordSizeLimitSent, limitSent);
+    }
+    /* Three records of at most 512 bytes, which the client accepts. */
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntEQ(test_ctx.c_msg_count, 3);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), 512);
+    ExpectBufEQ(buf, msg, 512);
+
+    /* Version 7 has no limits to carry. */
+    ExpectIntEQ(test_tls13_export_alloc(ssl_s, &session, &sessionSz),
+                TEST_SUCCESS);
+    if (session != NULL)
+        test_export_options_v7(session, &sessionSz);
+    ExpectNotNull(imp = wolfSSL_new(ctx_s));
+    ExpectIntEQ(wolfSSL_tls_import(imp, session, sessionSz), (int)sessionSz);
+    if (imp != NULL) {
+        ExpectIntEQ(imp->peerRecordSizeLimit, 0);
+        ExpectIntEQ(imp->recordSizeLimit, 0);
+    }
+
+    wolfSSL_free(imp);
+    XFREE(session, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    test_tls13_export_free(ctx_c, ctx_s, ssl_c, ssl_s);
 #endif
     return EXPECT_RESULT();
 }

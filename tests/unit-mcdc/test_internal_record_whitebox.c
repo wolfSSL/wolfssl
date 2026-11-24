@@ -274,6 +274,73 @@ done:
     return failed;
 }
 
+/* SendHandshakeMsgSplit: every caller passes an object and a message, and over
+ * DTLS 1.2 no handshake message with encryption on comes near the peer's
+ * record_size_limit from tests/api. Nothing is queued in any row here: each
+ * returns before the copy. */
+static int wb_split_rows(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    static byte msg[DTLS_RECORD_HEADER_SZ + 2000];
+    int failed = 0;
+
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    if (SendHandshakeMsgSplit(NULL, msg, sizeof(msg), client_hello, "wb",
+            1) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        failed = 1;
+    if (SendHandshakeMsgSplit(ssl, NULL, sizeof(msg), client_hello, "wb",
+            1) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        failed = 1;
+    /* Both present: refused only for being shorter than the headers. */
+    if (SendHandshakeMsgSplit(ssl, msg, 1, client_hello, "wb", 1) !=
+            WC_NO_ERR_TRACE(BUFFER_E))
+        failed = 1;
+
+#if defined(WOLFSSL_DTLS) && defined(HAVE_RECORD_SIZE_LIMIT)
+    {
+        /* The message is over the MTU in every row, so the limit decides.
+         * Baseline: a limit below the message, encryption on: refused. */
+        static const struct {
+            word16 limit;
+            byte   encrypt;
+            int    expect;
+            const char* name;
+        } rows[] = {
+            { 1000, 1, WC_NO_ERR_TRACE(DTLS_SIZE_ERROR), "over the limit" },
+            {    0, 1, 0,               "no limit" },
+            { 1000, 0, 0,               "not encrypted" },
+            { 4000, 1, 0,               "under the limit" },
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            int ret;
+
+            XMEMSET(ssl, 0, sizeof(*ssl));
+            ssl->ctx = ctx;
+            ssl->options.dtls = 1;
+            ssl->version.major = DTLS_MAJOR;
+            ssl->version.minor = DTLSv1_2_MINOR;
+        #ifdef WOLFSSL_DTLS_MTU
+            ssl->dtlsMtuSz = MAX_MTU;
+        #endif
+            ssl->peerRecordSizeLimit = rows[i].limit;
+            ssl->keys.encryptionOn = rows[i].encrypt;
+            ssl->encrypt.setup = rows[i].encrypt;
+            ret = SendHandshakeMsgSplit(ssl, msg, sizeof(msg), client_hello,
+                "wb", 1);
+            if (ret != rows[i].expect) {
+                printf("internal record white-box: split %s: %d\n",
+                    rows[i].name, ret);
+                failed = 1;
+            }
+        }
+    }
+#endif
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    return failed;
+}
+
 #endif
 
 int main(void)
@@ -450,6 +517,10 @@ int main(void)
         failed = 1;
     }
 #endif
+    if (wb_split_rows(ctx, ssl)) {
+        puts("internal record white-box: unexpected handshake split result");
+        failed = 1;
+    }
 
     printf("internal record white-box: %d GetRecordHeader calls\n", g_calls);
 

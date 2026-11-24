@@ -3281,7 +3281,8 @@ int Dtls13WriteAckMessage(WOLFSSL* ssl,
 
     WOLFSSL_MSG("write ack records");
 
-    while (recordNumberList != NULL) {
+    /* The list may go on: the rest goes in another ACK. */
+    while (recordNumberList != NULL && written < msgSz) {
         if (written + DTLS13_RN_SIZE > msgSz)
             return BUFFER_E;
         WOLFSSL_MSG_EX("epoch %d seq %d", recordNumberList->epoch,
@@ -3465,6 +3466,45 @@ int Dtls13DoScheduledWork(WOLFSSL* ssl)
     }
 
     return 0;
+}
+
+/* Send the ACKs scheduled and not yet sent, as when a flush to make room cut
+ * them short, and none of the other scheduled work: a KeyUpdate must not go
+ * out in the middle of a flight.
+ *
+ * ssl  The SSL/TLS object.
+ * returns 0 on success, otherwise failure.
+ */
+int Dtls13SendPendingAcks(WOLFSSL* ssl)
+{
+    int sendAcks;
+    int ret;
+
+#ifdef HAVE_WRITE_DUP
+    /* The read side cannot encrypt: its scheduled work hands ACKs over. */
+    if (ssl->dupWrite != NULL && ssl->dupSide == READ_DUP_SIDE)
+        return 0;
+#endif
+
+#ifdef WOLFSSL_RW_THREADED
+    ret = wc_LockMutex(&ssl->dtls13Rtx.mutex);
+    if (ret < 0)
+        return ret;
+#endif
+    sendAcks = ssl->dtls13Rtx.sendAcks;
+    ssl->dtls13Rtx.sendAcks = 0;
+#ifdef WOLFSSL_RW_THREADED
+    wc_UnLockMutex(&ssl->dtls13Rtx.mutex);
+#endif
+    if (!sendAcks)
+        return 0;
+
+    ssl->dtls13SendingAckOrRtx = 1;
+    ret = SendDtls13Ack(ssl);
+    if (ret == 0)
+        ssl->dtls13SendingAckOrRtx = 0;
+
+    return ret;
 }
 
 /* Send ACKs when available after a timeout but only retransmit the last
@@ -3719,6 +3759,11 @@ int SendDtls13Ack(WOLFSSL* ssl)
     int headerSize;
     word32 length;
     byte* output;
+    Dtls13RecordNumber* rn;
+    word16 left;
+    word16 perAck;
+    word16 n;
+    int maxPlain;
     int ret;
 
     if (ssl->dtls13EncryptEpoch == NULL)
@@ -3744,42 +3789,78 @@ int SendDtls13Ack(WOLFSSL* ssl)
     if (ret != 0)
         return ret;
 
+    /* As many record numbers as fit in what the peer accepts in a record,
+     * its record_size_limit or the MTU. The rest go in more ACKs. */
+    maxPlain = wolfssl_local_GetMaxPlaintextSize(ssl);
+    if (maxPlain < 0)
+        return maxPlain;
+    perAck = 1;
+    if (maxPlain > OPAQUE16_LEN + DTLS13_RN_SIZE)
+        perAck = (word16)((maxPlain - OPAQUE16_LEN) / DTLS13_RN_SIZE);
+
 #ifdef WOLFSSL_RW_THREADED
     ret = wc_LockMutex(&ssl->dtls13Rtx.mutex);
     if (ret < 0)
         return ret;
 #endif
-    ret = Dtls13WriteAckMessage(ssl, ssl->dtls13Rtx.seenRecords,
-        ssl->dtls13Rtx.seenRecordsCount, &length);
+    rn = ssl->dtls13Rtx.seenRecords;
+    left = ssl->dtls13Rtx.seenRecordsCount;
+    do {
+        n = (left < perAck) ? left : perAck;
+        ret = Dtls13WriteAckMessage(ssl, rn, n, &length);
+        if (ret != 0)
+            break;
+
+        output = GetOutputBuffer(ssl);
+
+        if (w64IsZero(ssl->dtls13EncryptEpoch->epochNumber)) {
+            ret = Dtls13RlAddPlaintextHeader(ssl, output, ack, (word16)length);
+            if (ret != 0)
+                break;
+
+            ssl->buffers.outputBuffer.length += length + DTLS_RECORD_HEADER_SZ;
+        }
+        else {
+            outputSize = ssl->buffers.outputBuffer.bufferSize -
+                         ssl->buffers.outputBuffer.idx -
+                         ssl->buffers.outputBuffer.length;
+
+            headerSize = Dtls13GetRlHeaderLength(ssl, 1);
+
+            ret = BuildTls13Message(ssl, output, (int)outputSize,
+                output + headerSize, (int)length, ack, 0, 0, 0);
+            if (ret < 0)
+                break;
+
+            ssl->buffers.outputBuffer.length += (word32)ret;
+            ret = 0;
+        }
+
+        left = (word16)(left - n);
+        while (n-- > 0 && rn != NULL)
+            rn = rn->next;
+    } while (left > 0);
+    /* A flush to make room cut the ACKs short. Those already built wait in
+     * the output buffer; keep the record numbers not yet in one, for when
+     * the output drains. */
+    if (ret == WC_NO_ERR_TRACE(WANT_WRITE)) {
+        Dtls13RecordNumber* sent = ssl->dtls13Rtx.seenRecords;
+
+        while (sent != NULL && sent != rn) {
+            Dtls13RecordNumber* next = sent->next;
+
+            XFREE(sent, ssl->heap, DYNAMIC_TYPE_DTLS_MSG);
+            sent = next;
+        }
+        ssl->dtls13Rtx.seenRecords = rn;
+        ssl->dtls13Rtx.seenRecordsCount = left;
+        ssl->dtls13Rtx.sendAcks = 1;
+    }
 #ifdef WOLFSSL_RW_THREADED
     wc_UnLockMutex(&ssl->dtls13Rtx.mutex);
 #endif
     if (ret != 0)
         return ret;
-
-    output = GetOutputBuffer(ssl);
-
-    if (w64IsZero(ssl->dtls13EncryptEpoch->epochNumber)) {
-        ret = Dtls13RlAddPlaintextHeader(ssl, output, ack, (word16)length);
-        if (ret != 0)
-            return ret;
-
-        ssl->buffers.outputBuffer.length += length + DTLS_RECORD_HEADER_SZ;
-    }
-    else {
-        outputSize = ssl->buffers.outputBuffer.bufferSize -
-                     ssl->buffers.outputBuffer.idx -
-                     ssl->buffers.outputBuffer.length;
-
-        headerSize = Dtls13GetRlHeaderLength(ssl, 1);
-
-        ret = BuildTls13Message(ssl, output, outputSize, output + headerSize,
-            length, ack, 0, 0, 0);
-        if (ret < 0)
-            return ret;
-
-        ssl->buffers.outputBuffer.length += ret;
-    }
 
     Dtls13RtxFlushAcks(ssl);
 

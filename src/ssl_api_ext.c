@@ -769,6 +769,75 @@ int wolfSSL_set1_groups(WOLFSSL* ssl, int* groups, int count)
 #endif /* OPENSSL_EXTRA */
 #endif /* HAVE_SUPPORTED_CURVES */
 
+#ifdef HAVE_RECORD_SIZE_LIMIT
+/* Set the largest record payload this end accepts, advertised with the
+ * RFC 8449 record_size_limit extension (on by default). Call before the
+ * handshake. Not allowed with compression.
+ *
+ * @param [in] ssl    SSL/TLS object.
+ * @param [in] limit  Largest record payload accepted, 64 to 2^14, or 0 to
+ *                    not advertise a limit at all.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  BAD_FUNC_ARG when ssl is NULL, limit is out of range, this
+ *          connection compresses its records, or the limit has already been
+ *          advertised or the peer's read.
+ */
+int wolfSSL_UseRecordSizeLimit(WOLFSSL* ssl, word16 limit)
+{
+    WOLFSSL_ENTER("wolfSSL_UseRecordSizeLimit");
+
+    if ((ssl == NULL) ||
+            ((limit != 0) && (limit < WOLFSSL_RECORD_SIZE_LIMIT_MIN)) ||
+            (limit > WOLFSSL_RECORD_SIZE_LIMIT_MAX)) {
+        return BAD_FUNC_ARG;
+    }
+    /* The peer would not know about a change once the value is advertised
+     * or the peer's read. handShakeState is no guide: it stays NULL_STATE
+     * well into the handshake. */
+    if ((TLSX_Find(ssl->extensions, TLSX_RECORD_SIZE_LIMIT) != NULL) ||
+            (ssl->peerRecordSizeLimit != 0) ||
+            (ssl->recordSizeLimitSent != 0)) {
+        WOLFSSL_MSG("Record size limit already advertised or negotiated");
+        return BAD_FUNC_ARG;
+    }
+#ifdef HAVE_LIBZ
+    if (ssl->options.usingCompression) {
+        WOLFSSL_MSG("Records are compressed, cannot take a record size limit");
+        return BAD_FUNC_ARG;
+    }
+#endif
+    ssl->recordSizeLimit = limit;
+    ssl->options.recordSizeLimitSet = 1;
+
+    return WOLFSSL_SUCCESS;
+}
+
+/* Set the largest protected record accepted, on the context.
+ *
+ * See wolfSSL_UseRecordSizeLimit(). Objects created afterwards inherit it.
+ *
+ * @param [in] ctx    SSL/TLS context object.
+ * @param [in] limit  Largest record payload accepted, 64 to 2^14, or 0 to
+ *                    not advertise a limit at all.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  BAD_FUNC_ARG when ctx is NULL or limit is out of range.
+ */
+int wolfSSL_CTX_UseRecordSizeLimit(WOLFSSL_CTX* ctx, word16 limit)
+{
+    WOLFSSL_ENTER("wolfSSL_CTX_UseRecordSizeLimit");
+
+    if ((ctx == NULL) ||
+            ((limit != 0) && (limit < WOLFSSL_RECORD_SIZE_LIMIT_MIN)) ||
+            (limit > WOLFSSL_RECORD_SIZE_LIMIT_MAX)) {
+        return BAD_FUNC_ARG;
+    }
+    ctx->recordSizeLimit = limit;
+    ctx->recordSizeLimitSet = 1;
+
+    return WOLFSSL_SUCCESS;
+}
+#endif /* HAVE_RECORD_SIZE_LIMIT */
+
 /* Application-Layer Protocol Negotiation */
 #ifdef HAVE_ALPN
 

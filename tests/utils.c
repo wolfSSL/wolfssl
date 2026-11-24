@@ -895,9 +895,10 @@ int test_memio_setup(struct test_memio_ctx *ctx,
 }
 
 #ifdef WOLFSSL_SESSION_EXPORT
-/* Relabel a session export as version 6 and drop fatalAlert, the options byte
- * ahead of the two connection version bytes that version 6 does not have. */
-void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
+/* Relabel a session export as an older version by dropping the dropSz options
+ * bytes that come just ahead of the two connection version bytes. */
+static void test_export_options_downgrade(unsigned char* session,
+    unsigned int* sessionSz, unsigned int dropSz, byte ver)
 {
     const unsigned int totalLenAt = WOLFSSL_EXPORT_LEN;
     const unsigned int optLenAt = 2 * WOLFSSL_EXPORT_LEN;
@@ -909,17 +910,31 @@ void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
     totalLen = ((unsigned int)session[totalLenAt] << 8) |
         session[totalLenAt + 1];
     optSz = ((unsigned int)session[optLenAt] << 8) | session[optLenAt + 1];
-    at = optAt + optSz - 3;
+    at = optAt + optSz - 2 - dropSz;
 
-    XMEMMOVE(session + at, session + at + 1, *sessionSz - at - 1);
-    *sessionSz -= 1;
-    totalLen -= 1;
-    optSz -= 1;
-    session[1] = (byte)((session[1] & 0xF0) | WOLFSSL_EXPORT_VERSION_6);
+    XMEMMOVE(session + at, session + at + dropSz, *sessionSz - at - dropSz);
+    *sessionSz -= dropSz;
+    totalLen -= dropSz;
+    optSz -= dropSz;
+    session[1] = (byte)((session[1] & 0xF0) | ver);
     session[totalLenAt] = (byte)(totalLen >> 8);
     session[totalLenAt + 1] = (byte)totalLen;
     session[optLenAt] = (byte)(optSz >> 8);
     session[optLenAt + 1] = (byte)optSz;
+}
+
+/* Version 7: no record_size_limit fields. */
+void test_export_options_v7(unsigned char* session, unsigned int* sessionSz)
+{
+    test_export_options_downgrade(session, sessionSz, 3 * OPAQUE16_LEN,
+        WOLFSSL_EXPORT_VERSION_7);
+}
+
+/* Version 6: no fatalAlert byte either. */
+void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
+{
+    test_export_options_downgrade(session, sessionSz, 1 + 3 * OPAQUE16_LEN,
+        WOLFSSL_EXPORT_VERSION_6);
 }
 #endif /* WOLFSSL_SESSION_EXPORT */
 
