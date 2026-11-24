@@ -374,7 +374,8 @@ if(WOLFSSL_ALL)
         WOLFSSL_OCSPSTAPLING WOLFSSL_OCSPSTAPLING_V2 WOLFSSL_OPENSSLALL
         WOLFSSL_OPENSSLEXTRA WOLFSSL_POSTAUTH WOLFSSL_QUIC WOLFSSL_SAVECERT
         WOLFSSL_SAVESESSION WOLFSSL_SCEP WOLFSSL_SESSION_TICKET WOLFSSL_SNI
-        WOLFSSL_SRTP WOLFSSL_TLS13 WOLFSSL_SCT)
+        WOLFSSL_SRTP WOLFSSL_TLS13 WOLFSSL_SCT
+        WOLFSSL_RECORDSIZELIMIT)
         default_option(${_o} "yes")
     endforeach()
 
@@ -857,7 +858,8 @@ if(WOLFSSL_CRYPT_ONLY)
                WOLFSSL_PKCALLBACKS WOLFSSL_QUIC
                WOLFSSL_RENEGOTIATION_INDICATION WOLFSSL_SECURE_RENEGOTIATION
                WOLFSSL_SECURE_RENEGOTIATION_INFO
-               WOLFSSL_SNI WOLFSSL_SRTP WOLFSSL_TLSX WOLFSSL_SCT)
+               WOLFSSL_SNI WOLFSSL_SRTP WOLFSSL_TLSX WOLFSSL_SCT
+               WOLFSSL_RECORDSIZELIMIT)
         force_option(${_o} "no")
     endforeach()
     message(STATUS "WOLFSSL_CRYPT_ONLY: TLS layer off, including its options")
@@ -2424,6 +2426,9 @@ if(NOT WOLFSSL_TLS)
     default_option(WOLFSSL_SECURE_RENEGOTIATION_INFO "no")
     # signed_certificate_timestamp needs the TLS layer.
     force_option(WOLFSSL_SCT "no")
+    # record_size_limit needs the TLS layer, and its API is compiled only with it, so
+    # an explicit -DWOLFSSL_RECORDSIZELIMIT=yes is overridden here, as --disable-tls does.
+    force_option(WOLFSSL_RECORDSIZELIMIT "no")
 endif()
 
 # TLSv1.2
@@ -3244,6 +3249,8 @@ endif()
 if(WOLFSSL_TLSX)
     override_cache(WOLFSSL_ENC_THEN_MAC "yes")
     default_option(WOLFSSL_SCT "yes")
+    # A pure extension, which is what --enable-tlsx means in configure.ac.
+    default_option(WOLFSSL_RECORDSIZELIMIT "yes")
 endif()
 
 if(WOLFSSL_SNIFFER)
@@ -5101,6 +5108,17 @@ add_option("WOLFSSL_SCT"
 if(WOLFSSL_SCT)
     list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_TLS_EXTENSIONS")
     list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_SIGNED_CERT_TIMESTAMP")
+endif()
+
+# Record size limit (RFC 8449). Applies to TLS 1.2 as well as TLS 1.3, where
+# the server answers in the ServerHello rather than EncryptedExtensions, so
+# it imposes no TLS 1.3 requirement.
+add_option("WOLFSSL_RECORDSIZELIMIT"
+           "Enable RFC 8449 record_size_limit, for TLS 1.2 and TLS 1.3 (default: disabled)"
+           "no" "yes;no")
+if(WOLFSSL_RECORDSIZELIMIT)
+    list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_TLS_EXTENSIONS")
+    list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_RECORD_SIZE_LIMIT")
 endif()
 
 

@@ -934,9 +934,18 @@ int test_async_read_retry(WOLFSSL* ssl, char* buf, int sz)
 #endif /* WOLFSSL_ASYNC_CRYPT */
 
 #ifdef WOLFSSL_SESSION_EXPORT
-/* Relabel a session export as version 6 and drop fatalAlert, the options byte
- * ahead of the two connection version bytes that version 6 does not have. */
-void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
+/* Relabel a session export as an older version.
+ *
+ * Drops the options bytes the older version does not have, which are just
+ * ahead of the two connection version bytes, and fixes up the lengths.
+ *
+ * @param [in, out] session    Session export to relabel.
+ * @param [in, out] sessionSz  Size of the session export in bytes.
+ * @param [in]      ver        Export version to label it with.
+ * @param [in]      dropSz     Number of options bytes to drop.
+ */
+static void test_export_options_relabel(unsigned char* session,
+    unsigned int* sessionSz, byte ver, unsigned int dropSz)
 {
     const unsigned int totalLenAt = WOLFSSL_EXPORT_LEN;
     const unsigned int optLenAt = 2 * WOLFSSL_EXPORT_LEN;
@@ -948,17 +957,43 @@ void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
     totalLen = ((unsigned int)session[totalLenAt] << 8) |
         session[totalLenAt + 1];
     optSz = ((unsigned int)session[optLenAt] << 8) | session[optLenAt + 1];
-    at = optAt + optSz - 3;
+    at = optAt + optSz - 2 - dropSz;
 
-    XMEMMOVE(session + at, session + at + 1, *sessionSz - at - 1);
-    *sessionSz -= 1;
-    totalLen -= 1;
-    optSz -= 1;
-    session[1] = (byte)((session[1] & 0xF0) | WOLFSSL_EXPORT_VERSION_6);
+    XMEMMOVE(session + at, session + at + dropSz, *sessionSz - at - dropSz);
+    *sessionSz -= dropSz;
+    totalLen -= dropSz;
+    optSz -= dropSz;
+    session[1] = (byte)((session[1] & 0xF0) | ver);
     session[totalLenAt] = (byte)(totalLen >> 8);
     session[totalLenAt + 1] = (byte)totalLen;
     session[optLenAt] = (byte)(optSz >> 8);
     session[optLenAt + 1] = (byte)optSz;
+}
+
+/* Relabel a session export as version 6.
+ *
+ * Drops fatalAlert and the three record_size_limit fields.
+ *
+ * @param [in, out] session    Session export to relabel.
+ * @param [in, out] sessionSz  Size of the session export in bytes.
+ */
+void test_export_options_v6(unsigned char* session, unsigned int* sessionSz)
+{
+    test_export_options_relabel(session, sessionSz, WOLFSSL_EXPORT_VERSION_6,
+        1 + 3 * OPAQUE16_LEN);
+}
+
+/* Relabel a session export as version 7, the 5.9.6 release format.
+ *
+ * Drops the three record_size_limit fields.
+ *
+ * @param [in, out] session    Session export to relabel.
+ * @param [in, out] sessionSz  Size of the session export in bytes.
+ */
+void test_export_options_v7(unsigned char* session, unsigned int* sessionSz)
+{
+    test_export_options_relabel(session, sessionSz, WOLFSSL_EXPORT_VERSION_7,
+        3 * OPAQUE16_LEN);
 }
 #endif /* WOLFSSL_SESSION_EXPORT */
 
