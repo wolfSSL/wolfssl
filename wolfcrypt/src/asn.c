@@ -26676,30 +26676,35 @@ Signer* findSignerByName(Signer *list, byte *hash)
     return NULL;
 }
 
-#ifndef IGNORE_NAME_CONSTRAINTS
-/* Find a signer for cert in cm and extraCAList. Prefers AKID->SKID
- * with name-hash validation. Fall back to name-only when AKID is
- * absent. A CA of cm that system trust bars for any of the WOLFSSL_CA_*
- * bits in side is passed over. */
-static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
-                                      Signer* extraCAList, Signer* cert,
-                                      byte side)
+/* Find a signer in cm and extraCAList by AKID (preferred) or subject name.
+ * AKID is authoritative: when authKeyIdSet, a name-hash mismatch or a
+ * store miss never falls back to a name-only match, in cm or extraCAList.
+ * A name-only store match never returns skip. A CA of cm that system trust
+ * bars for any of the WOLFSSL_CA_* bits in side is passed over.
+ */
+static Signer* FindSignerByAkidOrName_ex(WOLFSSL_CERT_MANAGER* cm,
+        Signer* extraCAList, byte authKeyIdSet, byte* authKeyIdHash,
+        byte* issuerNameHash, const Signer* skip, byte side)
 {
     Signer* signer = NULL;
 #ifndef NO_SKID
     Signer* exCaSigner;
+#else
+    (void)authKeyIdSet;
+    (void)authKeyIdHash;
+    (void)skip;
 #endif
 
 #ifndef NO_SKID
-    if (cert->authKeyIdSet) {
+    if (authKeyIdSet) {
     #ifdef WOLFSSL_SYS_CA_CERTS
-        signer = GetCASide(cm, cert->authKeyIdHash, side);
+        signer = GetCASide(cm, authKeyIdHash, side);
     #else
-        signer = GetCA(cm, cert->authKeyIdHash);
+        signer = GetCA(cm, authKeyIdHash);
     #endif
     #ifndef WOLFSSL_ALLOW_AKID_SKID_MATCH
         if (signer != NULL &&
-                XMEMCMP(signer->subjectNameHash, cert->issuerNameHash,
+                XMEMCMP(signer->subjectNameHash, issuerNameHash,
                         SIGNER_DIGEST_SIZE) != 0) {
             signer = NULL;
         }
@@ -26710,27 +26715,27 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
     else {
         /* A self-issued CA shares its issuer's name. */
     #ifdef WOLFSSL_SYS_CA_CERTS
-        signer = GetCAByNameSide(cm, cert->issuerNameHash, cert, side);
+        signer = GetCAByNameSide(cm, issuerNameHash, skip, side);
     #else
-        signer = GetCAByNameSkip(cm, cert->issuerNameHash, cert);
+        signer = GetCAByNameSkip(cm, issuerNameHash, skip);
     #endif
     }
 #elif defined(WOLFSSL_SYS_CA_CERTS)
-    signer = GetCASide(cm, cert->issuerNameHash, side);
+    signer = GetCASide(cm, issuerNameHash, side);
 #else
-    signer = GetCA(cm, cert->issuerNameHash);
+    signer = GetCA(cm, issuerNameHash);
 #endif
 
     if (signer == NULL && extraCAList != NULL) {
     #ifndef NO_SKID
-        if (cert->authKeyIdSet) {
+        if (authKeyIdSet) {
             for (exCaSigner = extraCAList; exCaSigner != NULL;
                     exCaSigner = exCaSigner->next) {
                 if (XMEMCMP(exCaSigner->subjectKeyIdHash,
-                            cert->authKeyIdHash,
+                            authKeyIdHash,
                             SIGNER_DIGEST_SIZE) == 0 &&
                         XMEMCMP(exCaSigner->subjectNameHash,
-                                cert->issuerNameHash,
+                                issuerNameHash,
                                 SIGNER_DIGEST_SIZE) == 0) {
                     signer = exCaSigner;
                     break;
@@ -26739,16 +26744,30 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
             /* AKID is authoritative; do not fall back to name. */
         }
         else {
-            signer = findSignerByName(extraCAList, cert->issuerNameHash);
+            signer = findSignerByName(extraCAList, issuerNameHash);
         }
     #else
-        signer = findSignerByName(extraCAList, cert->issuerNameHash);
+        signer = findSignerByName(extraCAList, issuerNameHash);
     #endif
     }
 
     (void)side;
 
     return signer;
+}
+
+#ifndef IGNORE_NAME_CONSTRAINTS
+static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
+                                      Signer* extraCAList, Signer* cert,
+                                      byte side)
+{
+#ifndef NO_SKID
+    return FindSignerByAkidOrName_ex(cm, extraCAList, cert->authKeyIdSet,
+            cert->authKeyIdHash, cert->issuerNameHash, cert, side);
+#else
+    return FindSignerByAkidOrName_ex(cm, extraCAList, 0, NULL,
+            cert->issuerNameHash, cert, side);
+#endif
 }
 
 /* A CA cached from a peer's chain. Always 0 without a certificate
@@ -27118,9 +27137,9 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     Signer* ncParent = NULL;
     Signer* ncPrev = NULL;
 #endif
-#ifdef WOLFSSL_SYS_CA_CERTS
+    /* Side-limited trust is only enforced under WOLFSSL_SYS_CA_CERTS;
+     * otherwise 0, passed through to the shared signer lookup. */
     byte sysCaSide = 0;
-#endif
     (void)extraCAList;
 
     if (cert == NULL) {
@@ -27607,35 +27626,6 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                     cert->ca = NULL;
                 }
             }
-            if (cert->ca == NULL) {
-            #ifdef WOLFSSL_SYS_CA_CERTS
-                /* Another CA of the same name may be usable for this side. */
-                cert->ca = GetCAByNameSide(cm, cert->issuerHash, NULL,
-                    sysCaSide);
-            #else
-                cert->ca = GetCAByName(cm, cert->issuerHash);
-            #endif
-                /* If AKID is available then this CA doesn't have the public
-                 * key required */
-                if (cert->ca && cert->extAuthKeyIdSet) {
-                    WOLFSSL_MSG("CA SKID doesn't match AKID");
-                    cert->ca = NULL;
-                }
-            }
-
-            /* OCSP Only: alt lookup using subject and pub key w/o sig check */
-        #ifdef WOLFSSL_NO_TRUSTED_CERTS_VERIFY
-            if (cert->ca == NULL && verify == VERIFY_OCSP) {
-                cert->ca = GetCABySubjectAndPubKey(cert, cm);
-                if (cert->ca) {
-                    ret = 0; /* success */
-                    goto exit_pcr;
-                }
-            }
-        #endif /* WOLFSSL_NO_TRUSTED_CERTS_VERIFY */
-    #else
-            if (cert->ca == NULL)
-                cert->ca = GetCA(cm, cert->issuerHash);
     #endif /* !NO_SKID */
 
         #ifdef WOLFSSL_SYS_CA_CERTS
@@ -27646,30 +27636,38 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 cert->ca = NULL;
             }
         #endif
-            if (cert->ca == NULL && extraCAList != NULL) {
-        #ifndef NO_SKID
-                if (cert->extAuthKeyIdSet) {
-                    Signer* exCa;
+            if (cert->ca == NULL) {
+            #ifndef NO_SKID
+                /* cm was already probed with this cert's AKID above; skip
+                 * it here so WOLFSSL_ALLOW_AKID_SKID_MATCH can't readmit
+                 * a signer rejected there. */
+                cert->ca = FindSignerByAkidOrName_ex(
+                        cert->extAuthKeyIdSet ? NULL : cm, extraCAList,
+                        cert->extAuthKeyIdSet, cert->extAuthKeyId,
+                        cert->issuerHash, NULL, sysCaSide);
+            #else
+                /* No AKID probe runs above under NO_SKID; use cm
+                 * unmodified. */
+                cert->ca = FindSignerByAkidOrName_ex(cm, extraCAList,
+                        cert->extAuthKeyIdSet, cert->extAuthKeyId,
+                        cert->issuerHash, NULL, sysCaSide);
+            #endif
+            }
 
-                    for (exCa = extraCAList; exCa != NULL; exCa = exCa->next) {
-                        if (XMEMCMP(exCa->subjectKeyIdHash,
-                                    cert->extAuthKeyId,
-                                    SIGNER_DIGEST_SIZE) == 0 &&
-                            XMEMCMP(exCa->subjectNameHash, cert->issuerHash,
-                                    SIGNER_DIGEST_SIZE) == 0) {
-                            cert->ca = exCa;
-                            break;
-                        }
-                    }
-                    /* AKID is authoritative; do not fall back to name. */
-                }
-                else
-        #endif
-                {
-                    cert->ca = findSignerByName(extraCAList,
-                                                cert->issuerHash);
+            /* OCSP Only: alt lookup using subject and pub key w/o sig check.
+             * Last resort: runs only once the store and extraCAList have
+             * both missed. */
+    #ifndef NO_SKID
+        #ifdef WOLFSSL_NO_TRUSTED_CERTS_VERIFY
+            if (cert->ca == NULL && verify == VERIFY_OCSP) {
+                cert->ca = GetCABySubjectAndPubKey(cert, cm);
+                if (cert->ca) {
+                    ret = 0; /* success */
+                    goto exit_pcr;
                 }
             }
+        #endif /* WOLFSSL_NO_TRUSTED_CERTS_VERIFY */
+    #endif /* !NO_SKID */
 
         #ifdef WOLFSSL_SYS_CA_CERTS
             if ((cert->ca != NULL) &&
