@@ -3541,6 +3541,12 @@ void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
     }
 #endif
 
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    XFREE(ctx->sctList, ctx->heap, DYNAMIC_TYPE_TLSX);
+    ctx->sctList = NULL;
+    ctx->sctListSz = 0;
+#endif
+
 #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
     wolfSSL_CRYPTO_cleanup_ex_data(&ctx->ex_data);
 #endif
@@ -9028,6 +9034,9 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     ssl->options.partialWrite  = ctx->partialWrite;
     ssl->options.quietShutdown = ctx->quietShutdown;
     ssl->options.groupMessages = ctx->groupMessages;
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    ssl->options.sctRequest = ctx->sctRequest;
+#endif
 
 #ifndef NO_DH
     #if !defined(WOLFSSL_OLD_PRIME_CHECK) && !defined(HAVE_FIPS) && \
@@ -10047,10 +10056,9 @@ int InitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     ssl->sigSpecCfg = ctx->sigSpec;
     ssl->sigSpecCfgSz = ctx->sigSpecSz;
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
-#ifdef HAVE_OCSP
-#if defined(WOLFSSL_TLS13) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+#if defined(WOLFSSL_TLS13) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_SIGNED_CERT_TIMESTAMP))
     ssl->response_idx = 0;
-#endif
 #endif
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
     ssl->secLevel = ctx->secLevel;
@@ -10989,6 +10997,14 @@ static void FreeSSL_StaticMemory(WOLFSSL* ssl)
 /* In case holding SSL object in array and don't want to free actual ssl */
 void wolfSSL_ResourceFree(WOLFSSL* ssl)
 {
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    XFREE(ssl->peerSctList, ssl->heap, DYNAMIC_TYPE_TLSX);
+    ssl->peerSctList = NULL;
+    ssl->peerSctListSz = 0;
+    XFREE(ssl->sctList, ssl->heap, DYNAMIC_TYPE_TLSX);
+    ssl->sctList = NULL;
+    ssl->sctListSz = 0;
+#endif
     /* Note: any resources used during the handshake should be released in the
      * function FreeHandshakeResources(). Be careful with the special cases
      * like the RNG which may optionally be kept for the whole session. (For
@@ -11147,9 +11163,9 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     FreeCookieSecret(ssl, &ssl->buffers.tls13CookieSecretSecondary);
 #endif
 #if !defined(NO_CERTS) && defined(WOLFSSL_TLS13) && \
-    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(NO_WOLFSSL_SERVER)
+    defined(WOLFSSL_CERT_ENTRY_EXTS)
     {
-        /* Release the certificate status extensions of a Certificate message
+        /* Release the per-certificate extensions of a Certificate message
          * that was never sent in full. */
         int extIdx;
 
@@ -21338,7 +21354,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     WOLFSSL_MSG_EX("\tParsing %d bytes of cert extensions",
                         args->exts[args->totalCerts].length);
                     #if !defined(NO_TLS)
-                    #if defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+                    #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+                        defined(HAVE_SIGNED_CERT_TIMESTAMP)
                     ssl->response_idx = args->totalCerts;
                     #endif
                     ret = wolfssl_local_TLSX_Parse(ssl,
