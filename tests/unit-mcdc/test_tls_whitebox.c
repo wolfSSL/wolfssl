@@ -233,6 +233,48 @@ static void wb_sni_parse_rows(void)
 
 #endif /* HAVE_SNI && !NO_WOLFSSL_SERVER */
 
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+/* TLSX_SCTS_CheckList: (list == NULL) || (length < OPAQUE16_LEN). Every
+ * caller passes a buffer, so the NULL row is driven here.
+ * TLSX_SCTS_GetList: (ssl->ctx != NULL) && (ssl->ctx->sctListSz != 0). An
+ * object always has a context, so the NULL row uses a zeroed object. */
+static WOLFSSL     wb_sct_ssl;
+static WOLFSSL_CTX wb_sct_ctx;
+
+static void wb_sct_rows(void)
+{
+    static const byte ok[] = { 0x00, 0x04, 0x00, 0x02, 0x01, 0x02 };
+    word16 sz = 1;
+
+    if (TLSX_SCTS_CheckList(NULL, (word16)sizeof(ok)) !=
+            WC_NO_ERR_TRACE(BUFFER_ERROR))
+        wb_fail = 1;
+    if (TLSX_SCTS_CheckList(ok, 1) != WC_NO_ERR_TRACE(BUFFER_ERROR))
+        wb_fail = 1;
+    if (TLSX_SCTS_CheckList(ok, (word16)sizeof(ok)) != 0)
+        wb_fail = 1;
+
+    XMEMSET(&wb_sct_ssl, 0, sizeof(wb_sct_ssl));
+    XMEMSET(&wb_sct_ctx, 0, sizeof(wb_sct_ctx));
+    if ((TLSX_SCTS_GetList(&wb_sct_ssl, &sz) != NULL) || (sz != 0))
+        wb_fail = 1;
+    wb_sct_ssl.ctx = &wb_sct_ctx;
+    if ((TLSX_SCTS_GetList(&wb_sct_ssl, &sz) != NULL) || (sz != 0))
+        wb_fail = 1;
+    wb_sct_ctx.sctList = (byte*)ok;
+    wb_sct_ctx.sctListSz = (word16)sizeof(ok);
+    if ((TLSX_SCTS_GetList(&wb_sct_ssl, &sz) != ok) || (sz != sizeof(ok)))
+        wb_fail = 1;
+    wb_sct_ctx.sctList = NULL;
+    wb_sct_ssl.ctx = NULL;
+}
+#else
+static void wb_sct_rows(void)
+{
+    WB_NOTE("HAVE_SIGNED_CERT_TIMESTAMP off; SCT rows skipped");
+}
+#endif /* HAVE_SIGNED_CERT_TIMESTAMP */
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -245,6 +287,7 @@ int main(void)
     wb_use_alpn_null();
     wb_alpn_find_match_null_data();
     wb_sni_parse_rows();
+    wb_sct_rows();
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
     return 0;
 }
