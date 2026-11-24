@@ -6863,6 +6863,13 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->sigSpec = ssl->sigSpecCfg;
         ssl->sigSpecSz = ssl->sigSpecCfgSz;
     #endif
+    #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+        /* What the peer sent. This end's own list is kept. */
+        XFREE(ssl->peerSctList, ssl->heap, DYNAMIC_TYPE_TLSX);
+        ssl->peerSctList = NULL;
+        ssl->peerSctListSz = 0;
+        ssl->sctRequested = 0;
+    #endif
 
     #if defined(HAVE_TLS_EXTENSIONS) && !defined(NO_TLS)
         TLSX_FreeAll(ssl->extensions, ssl->heap);
@@ -7021,10 +7028,9 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
 #ifdef WOLFSSL_QUIC
         wolfSSL_quic_clear(ssl);
 #endif
-#ifdef HAVE_OCSP
-#if defined(WOLFSSL_TLS13) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+#if defined(WOLFSSL_TLS13) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_SIGNED_CERT_TIMESTAMP))
         ssl->response_idx = 0;
-#endif
 #endif
         return WOLFSSL_SUCCESS;
     }
@@ -10097,6 +10103,19 @@ WOLFSSL_CTX* wolfSSL_set_SSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     /* copy over application session context ID */
     ssl->sessionCtxSz = ctx->sessionCtxSz;
     XMEMCPY(ssl->sessionCtx, ctx->sessionCtx, ctx->sessionCtxSz);
+#endif
+
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+    /* The SCT list goes with the certificate: drop the object's own list and
+     * answer with the new context's, or not at all. Ask as it does. */
+    XFREE(ssl->sctList, ssl->heap, DYNAMIC_TYPE_TLSX);
+    ssl->sctList = NULL;
+    ssl->sctListSz = 0;
+    ssl->options.sctRequest = ctx->sctRequest;
+#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
+    if (TLSX_SCTS_SetResponse(ssl) != 0)
+        return NULL;
+#endif
 #endif
 
     return ssl->ctx;
