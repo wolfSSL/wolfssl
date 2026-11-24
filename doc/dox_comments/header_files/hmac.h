@@ -40,7 +40,8 @@ int wc_HmacInit(Hmac* hmac, void* heap, int devId);
     encryption type, key and HMAC length.
 
     \return 0 Returned on successfully initializing the Hmac object
-    \return BAD_FUNC_ARG Returned if the input type is invalid (see type param)
+    \return BAD_FUNC_ARG Returned if the input type is invalid (see type param),
+    or if the key is longer than 65535 bytes in a WOLF_CRYPTO_CB build
     \return MEMORY_E Returned if there is an error allocating memory for the
     structure to use for hashing
     \return HMAC_MIN_KEYLEN_E Returned when using a FIPS implementation
@@ -170,7 +171,8 @@ int wolfSSL_GetHmacMaxSize(void);
 
     \return 0 on success
     \return BAD_FUNC_ARG if out or outSz is NULL, in is NULL with a non-zero
-    inSz, key is NULL with a non-zero keySz, or type is invalid
+    inSz, key is NULL with a non-zero keySz, type is invalid, or the key is
+    longer than wc_HmacSetKey accepts (65535 bytes in a WOLF_CRYPTO_CB build)
     \return BUFFER_E if *outSz is smaller than the digest size of type
     \return MEMORY_E if allocating the HMAC context fails
     \return HMAC_MIN_KEYLEN_E may be returned in FIPS builds when the key is
@@ -227,6 +229,8 @@ int wc_HmacGenerate(int type, byte* out, word32* outSz,
     non-NULL key with a keySz of 0, or use wc_HmacGenerate.
 
     \return see wc_HmacGenerate; also BAD_FUNC_ARG if hmac is NULL
+    \return BAD_FUNC_ARG if no device took the one-shot call and the key is
+    longer than wc_HmacSetKey accepts (65535 bytes in a WOLF_CRYPTO_CB build)
     \return MISSING_KEY if key is NULL and no device computed the tag
     \return WC_PENDING_E if a crypto callback device returned pending; no tag
     was produced. The caller may call again, which starts a new operation.
@@ -325,6 +329,8 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
     never used as a key of zero length.
 
     \return see wc_HmacVerify; also BAD_FUNC_ARG if hmac is NULL
+    \return BAD_FUNC_ARG if no device took the one-shot call and the key is
+    longer than wc_HmacSetKey accepts (65535 bytes in a WOLF_CRYPTO_CB build)
     \return MISSING_KEY if key is NULL and no device computed the tag
     \return WC_PENDING_E if a crypto callback device returned pending; the
     tag was not checked. The caller may call again, which starts a new
@@ -371,7 +377,8 @@ int wc_HmacVerify_ex(Hmac* hmac, int type, const byte* check, word32 checkSz,
     sources directly HAVE_HKDF
 
     \return 0 Returned upon successfully generating a key with the given inputs
-    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type param)
+    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type
+    param), or if salt is longer than 65535 bytes in a WOLF_CRYPTO_CB build
     \return MEMORY_E Returned if there is an error allocating memory
     \return HMAC_MIN_KEYLEN_E May be returned when using a FIPS implementation
     and the key length specified is shorter than the minimum acceptable FIPS
@@ -425,7 +432,8 @@ int wc_HKDF(int type, const byte* inKey, word32 inKeySz,
     sources directly HAVE_HKDF
 
     \return 0 Returned upon successfully generating a key with the given inputs
-    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type param)
+    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type
+    param), or if salt is longer than 65535 bytes in a WOLF_CRYPTO_CB build
     \return MEMORY_E Returned if there is an error allocating memory
     \return HMAC_MIN_KEYLEN_E May be returned when using a FIPS implementation
     and the key length specified is shorter than the minimum acceptable FIPS
@@ -478,7 +486,9 @@ int wc_HKDF_Extract(
     sources directly HAVE_HKDF
 
     \return 0 Returned upon successfully generating a key with the given inputs
-    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type param)
+    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type
+    param), or if salt is longer than 65535 bytes in a WOLF_CRYPTO_CB build
+    and no device took the request
     \return MEMORY_E Returned if there is an error allocating memory
     \return HMAC_MIN_KEYLEN_E May be returned when using a FIPS implementation
     and the key length specified is shorter than the minimum acceptable FIPS
@@ -548,7 +558,8 @@ int wc_HKDF_Extract_ex(
     sources directly HAVE_HKDF
 
     \return 0 Returned upon successfully generating a key with the given inputs
-    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type param)
+    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type
+    param), or if inKey is longer than 65535 bytes in a WOLF_CRYPTO_CB build
     \return MEMORY_E Returned if there is an error allocating memory
     \return HMAC_MIN_KEYLEN_E May be returned when using a FIPS implementation
     and the key length specified is shorter than the minimum acceptable FIPS
@@ -603,7 +614,9 @@ int wc_HKDF_Expand(
     sources directly HAVE_HKDF
 
     \return 0 Returned upon successfully generating a key with the given inputs
-    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type param)
+    \return BAD_FUNC_ARG Returned if an invalid hash type is given (see type
+    param), or if inKey is longer than 65535 bytes in a WOLF_CRYPTO_CB build
+    and no device took the request
     \return MEMORY_E Returned if there is an error allocating memory
     \return HMAC_MIN_KEYLEN_E May be returned when using a FIPS implementation
     and the key length specified is shorter than the minimum acceptable FIPS
