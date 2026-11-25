@@ -31992,16 +31992,37 @@ static wc_test_ret_t rng_seed_verdict_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     }
 
+    /* The two SP 800-90B verdicts above painted the module's
+     * entropy-source hold, the first writer naming the episode
+     * (ENTROPY_RT_E, from the fourth case). */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    {
+        int held_cause = wolfCrypt_GetStatus_fips();
+        if (held_cause != WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(held_cause), out);
+        }
+    }
+#endif
+
+    /* Exercise the restored source with a fresh module-seeded
+     * instantiation: its completed gather-and-test clears the hold
+     * (gather sites raise only; health-test sites raise or clear),
+     * and it also proves the callback restore took.  Without this,
+     * the hold would stand until the next in-band recovery, and
+     * fail-fast instances and pool extraction downstream would
+     * refuse spuriously. */
+    ret = wc_InitRng(&rng);
+    if (ret != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    }
 #ifdef WC_RNG_HAVE_RESEED_NOW
     /* Verify permanent failure on reseed condemns DRBG even with runway
      * remaining (SP800-90B 4.3 req 2).  This is the only coverage of that
      * branch, so a failed instantiation fails the test rather than
      * skipping it - the seed callback is back to the default here, and
      * every test above already needs wc_InitRng() to work. */
-    ret = wc_InitRng(&rng);
-    if (ret != 0) {
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-    }
     {
         seed_cb_verdict = WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E);
         ret = wc_SetSeed_Cb(seed_cb_refuse);
@@ -32028,12 +32049,282 @@ static wc_test_ret_t rng_seed_verdict_test(void)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         }
     }
+    /* The permanent reseed verdict re-painted the hold; clear it with one
+     * more module-seeded gather-and-test, which also gives the common
+     * teardown below a live instance. */
+    ret = wc_InitRng(&rng);
+    if (ret != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    }
 #endif /* WC_RNG_HAVE_RESEED_NOW */
+    ret = wc_FreeRng(&rng);
+    if (ret != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    }
+
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    {
+        int held_cause = wolfCrypt_GetStatus_fips();
+        if (held_cause != 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(held_cause), out);
+        }
+    }
+#endif
 
 out:
     return ret;
 }
 #endif /* WC_RNG_SEED_CB && (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) */
+
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    defined(HAVE_FORCE_FIPS_FAILURE) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+/* Operational coverage for the entropy-source hold (GenRBG.5), driven by
+ * the wolfCrypt_SetStatus_fips() induction lever.  The lever inducts
+ * only, so every clear below is a genuine module gather-and-test:
+ *   - in-band recovery: a held generate on an ordinary module-seeded
+ *     instance reseeds in place, clears the hold, and emits;
+ *   - fail-fast refusal: a held fail-fast generate refuses without
+ *     reseeding, and clears nothing;
+ *   - user-stratum obliviousness (RBGC): a user-seeded instance emits
+ *     under the hold, and its success clears nothing;
+ *   - pool refusal: pre-generated output is refused while held, and is
+ *     extractable again after an exonerating generate. */
+static wc_test_ret_t rng_entropy_hold_test(void)
+{
+    WC_RNG rng;
+    byte out[32];
+    wc_test_ret_t ret;
+    int status;
+
+#ifdef WC_RNG_SEED_CB
+    /* Do not inherit whatever source a previous test left installed. */
+    ret = wc_SetSeed_Cb(WC_GENERATE_SEED_DEFAULT);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+#endif
+
+    /* In-band recovery at generate. */
+    ret = wc_InitRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_RT_E));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    status = wolfCrypt_GetStatus_fips();
+    if (status != WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+    }
+    ret = wc_RNG_GenerateBlock(&rng, out, sizeof(out));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    status = wolfCrypt_GetStatus_fips();
+    if (status != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+    }
+    ret = wc_FreeRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+    /* Fail-fast refusal: no in-line reseed, no clear. */
+    ret = wc_InitRng_ex2(&rng, HEAP_HINT, devId, WC_RNG_INIT_FLAG_FAIL_FAST);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_APT_E));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_RNG_GenerateBlock(&rng, out, sizeof(out));
+    if (ret != WC_NO_ERR_TRACE(NOT_READY_E)) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    }
+    status = wolfCrypt_GetStatus_fips();
+    if (status != WC_NO_ERR_TRACE(ENTROPY_APT_E)) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+    }
+    ret = wc_FreeRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    /* Exonerate: a fresh module-seeded instantiate clears. */
+    ret = wc_InitRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    status = wolfCrypt_GetStatus_fips();
+    if (status != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+    }
+    ret = wc_FreeRng(&rng);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+#ifdef WC_RNG_HAVE_RBGC
+    /* User-stratum obliviousness: emits under the hold, clears nothing. */
+    {
+        byte user_seed[128];
+        word32 i;
+        for (i = 0; i < (word32)sizeof(user_seed); i++)
+            user_seed[i] = (byte)(i * 7 + 1);
+        ret = wc_InitRngNonce_UserSeed(&rng, user_seed,
+                                       (word32)sizeof(user_seed),
+                                       NULL, 0, NULL, 0,
+                                       HEAP_HINT, devId, 0);
+        if (ret != USER_SEED_SVC_OK)
+            return WC_TEST_RET_ENC_EC(ret);
+        ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_RT_E));
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wc_RNG_GenerateBlock(&rng, out, sizeof(out));
+        if (ret != USER_SEED_SVC_OK)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        status = wolfCrypt_GetStatus_fips();
+        if (status != WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+        }
+        ret = wc_FreeRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        /* Exonerate. */
+        ret = wc_InitRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        status = wolfCrypt_GetStatus_fips();
+        if (status != 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+        }
+        ret = wc_FreeRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+    }
+#endif /* WC_RNG_HAVE_RBGC */
+
+#ifdef WC_RNG_HAVE_POOL
+    /* Pool refusal while held; extractable again after exoneration. */
+    {
+        word32 n;
+        ret = wc_InitRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        ret = wc_RNG_Pool_Alloc(&rng, 64);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wc_RNG_Pool_Collect(&rng, 64);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_RT_E));
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        n = (word32)sizeof(out);
+        ret = wc_RNG_Pool_Extract(&rng, out, &n);
+        if (ret != WC_NO_ERR_TRACE(NOT_READY_E)) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        }
+        ret = wc_RNG_GenerateBlock(&rng, out, sizeof(out));
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        status = wolfCrypt_GetStatus_fips();
+        if (status != 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(status), out);
+        }
+        n = (word32)sizeof(out);
+        ret = wc_RNG_Pool_Extract(&rng, out, &n);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        if (n == 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+        }
+        ret = wc_FreeRng(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+    }
+#endif /* WC_RNG_HAVE_POOL */
+
+#if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_HAVE_LOCK)
+    /* RBGC child under the hold: a chained credited reseed draws through
+     * the root's generate, so a fail-fast root refuses with the hold
+     * intact; after exoneration the same reseed succeeds.  A FIPS spawn
+     * parent must be lock-required, so the lease is held from init and
+     * the root freed with wc_FreeRng_PreLocked(); the shared exit label
+     * cannot free a held instance, so error paths clean up at site and
+     * return directly. */
+    {
+        WC_RNG child;
+        ret = wc_InitRng_ex2(&rng, HEAP_HINT, devId,
+                             WC_RNG_INIT_FLAG_FAIL_FAST |
+                             WC_RNG_INIT_FLAG_LOCK_REQUIRED |
+                             WC_RNG_INIT_FLAG_LOCK_INITIALLY);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+        ret = wc_InitRngRBGC(&child, &rng, 0);
+        if (ret != 0) {
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        ret = wolfCrypt_SetStatus_fips(WC_NO_ERR_TRACE(ENTROPY_RT_E));
+        if (ret != 0) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        ret = wc_RNG_DRBG_ReseedRBGC(&child, &rng, NULL, 0);
+        if (ret != WC_NO_ERR_TRACE(NOT_READY_E)) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        status = wolfCrypt_GetStatus_fips();
+        if (status != WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(status);
+        }
+        /* Exonerate with a fresh module-seeded instantiate. */
+        {
+            WC_RNG rng2;
+            ret = wc_InitRng(&rng2);
+            if (ret != 0) {
+                (void)wc_FreeRng(&child);
+                (void)wc_FreeRng_PreLocked(&rng);
+                return WC_TEST_RET_ENC_EC(ret);
+            }
+            ret = wc_FreeRng(&rng2);
+            if (ret != 0) {
+                (void)wc_FreeRng(&child);
+                (void)wc_FreeRng_PreLocked(&rng);
+                return WC_TEST_RET_ENC_EC(ret);
+            }
+        }
+        status = wolfCrypt_GetStatus_fips();
+        if (status != 0) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(status);
+        }
+        ret = wc_RNG_DRBG_ReseedRBGC(&child, &rng, NULL, 0);
+        if (ret != 0) {
+            (void)wc_FreeRng(&child);
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        ret = wc_FreeRng(&child);
+        if (ret != 0) {
+            (void)wc_FreeRng_PreLocked(&rng);
+            return WC_TEST_RET_ENC_EC(ret);
+        }
+        ret = wc_FreeRng_PreLocked(&rng);
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+    }
+#endif /* WC_RNG_HAVE_RBGC && WC_RNG_HAVE_LOCK */
+
+    return 0;
+
+out:
+    (void)wc_FreeRng(&rng);
+    return ret;
+}
+#endif /* HAVE_FIPS v7+ && WC_FIPS_HAVE_RNG_ESCALATION &&
+        * HAVE_FORCE_FIPS_FAILURE && !WOLFSSL_FIPS_DEV_NO_POST */
 
 /* The known answers below are SHA-256 Hash_DRBG output for the seed sizes
  * derived when ENTROPY_SCALE_FACTOR and SEED_BLOCK_SZ are at their defaults
@@ -33183,6 +33474,12 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
     /* Test the seed callback. */
 #if defined(WC_RNG_SEED_CB) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     if ((ret = rng_seed_verdict_test()) != 0)
+        return ret;
+#endif
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    defined(HAVE_FORCE_FIPS_FAILURE) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    if ((ret = rng_entropy_hold_test()) != 0)
         return ret;
 #endif
 #if defined(WC_RNG_SEED_CB) && defined(WC_TEST_RNG_SEED_KAT)
