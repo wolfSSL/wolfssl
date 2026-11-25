@@ -31042,6 +31042,18 @@ static wc_test_ret_t rng_drbg_flavor_flags_test(void)
 #define rng_drbg_flavor_flags_test() ((wc_test_ret_t)0)
 #endif /* !HAVE_SELFTEST && (!HAVE_FIPS || FIPS v7+) */
 
+/* Through the v7 service wrappers, successful wc_InitRngNonce_UserSeed()
+ * and every output-producing or seed-credit-mutating service on an
+ * instance left at the user-seed stratum carry the caller-seeded
+ * non-approval indicator (CallerSeedResult() / UserStratumResult()):
+ * the operative seed provenance is the caller's. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
+    #define USER_SEED_SVC_OK WC_FIPS_NOT_APPROVED
+#else
+    #define USER_SEED_SVC_OK 0
+#endif
+
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
     !defined(HAVE_INTEL_RDRAND)
 
@@ -31901,14 +31913,40 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
                                            (word32)WC_DRBG_SEED_BUF_SIZE,
                                            NULL, 0, NULL, 0, HEAP_HINT, devId,
                                            WC_RNG_INIT_FLAG_TEST_USER_SEED);
-            if (ret != 0) {
+            if (ret != USER_SEED_SVC_OK) {
                 lret = WC_TEST_RET_ENC_EC(ret);
                 break;
             }
             ret = wc_RNG_GenerateBlock(&u_seed, u_seed_buf,
                                        (word32)WC_DRBG_SEED_BUF_SIZE);
-            if (ret != 0)
+            if (ret != USER_SEED_SVC_OK)
                 lret = WC_TEST_RET_ENC_EC(ret);
+#if defined(HAVE_ECC) && defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    !defined(FIPS_NO_WRAPPERS)
+            /* Tripwire for the RngSourceAllowed() gate class: an
+             * SSP-producing consumer refuses the user-stratum
+             * instance outright. */
+            if (lret == 0) {
+                WC_DECLARE_VAR(eck, ecc_key, 1, HEAP_HINT);
+                WC_ALLOC_VAR(eck, ecc_key, 1, HEAP_HINT);
+                if (!WC_VAR_OK(eck)) {
+                    lret = WC_TEST_RET_ENC_EC(MEMORY_E);
+                }
+                else {
+                    ret = wc_ecc_init_ex(eck, HEAP_HINT, devId);
+                    if (ret != 0) {
+                        lret = WC_TEST_RET_ENC_EC(ret);
+                    }
+                    else {
+                        ret = wc_ecc_make_key(&u_seed, 32, eck);
+                        if (ret != WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E))
+                            lret = WC_TEST_RET_ENC_I(ret);
+                        (void)wc_ecc_free(eck);
+                    }
+                }
+                WC_FREE_VAR(eck, HEAP_HINT);
+            }
+#endif
             ret = wc_FreeRng(&u_seed);
             if ((ret != 0) && (lret == 0))
                 lret = WC_TEST_RET_ENC_EC(ret);
@@ -36624,7 +36662,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_rbgc_test(void)
                                            NULL, 0,
                                            NULL, 0, HEAP_HINT, RNG_DRBG_DEVID,
                                            WC_RNG_INIT_FLAG_NONE);
-        if (api_ret != 0)
+        if (api_ret != USER_SEED_SVC_OK)
             ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
         api_ret = wc_RNG_DRBG_GetRBGCStratum(&u_seed);
         if (api_ret != WC_RNG_RBGC_USER_SEED_STRATUM) {
@@ -36632,7 +36670,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_rbgc_test(void)
             ERROR_OUT(WC_TEST_RET_ENC_I(api_ret), out);
         }
         api_ret = wc_RNG_DRBG_Reseed(&u_seed, matter, 16);
-        if (api_ret != 0) {
+        if (api_ret != USER_SEED_SVC_OK) {
             (void)wc_FreeRng(&u_seed);
             ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
         }
@@ -36642,7 +36680,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_rbgc_test(void)
             ERROR_OUT(WC_TEST_RET_ENC_I(api_ret), out);
         }
         api_ret = wc_RNG_GenerateBlock(&u_seed, buf, (word32)sizeof(buf));
-        if (api_ret != 0) {
+        if (api_ret != USER_SEED_SVC_OK) {
             (void)wc_FreeRng(&u_seed);
             ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
         }
@@ -38508,8 +38546,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
                                            NULL, 0, NULL, 0, HEAP_HINT,
                                            RNG_DRBG_DEVID,
                                            WC_RNG_INIT_FLAG_NO_PRIMARY_SEED);
-        if (api_ret != 0)
+        if (api_ret != USER_SEED_SVC_OK)
             api_ret = WC_TEST_RET_ENC_EC(api_ret);
+        else
+            api_ret = 0;
         if (api_ret == 0) {
             u_inited = 1;
             if (wc_RNG_DRBG_GetRBGCStratum(&u) !=
@@ -38520,8 +38560,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
         }
         if (api_ret == 0) {
             api_ret = wc_RNG_GenerateBlock(&u, block, (word32)sizeof(block));
-            if (api_ret != 0)
+            if (api_ret != USER_SEED_SVC_OK)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
+            else
+                api_ret = 0;
         }
 #ifdef WC_RNG_HAVE_LOCK
         if (api_ret == 0) {
@@ -38540,14 +38582,22 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
                 fb = NULL;
 #endif
             if (fb != NULL) {
+                /* Under WC_RNG_RBGC_STRATUM_IMMUTABLE the discharge
+                 * leaves the user label (and the indicator) in place;
+                 * otherwise the relabel to a fallback child restores
+                 * module provenance and the indicator clears with it. */
+                int exp_strat = RBGC_RESEED_STRATUM(
+                    wc_RNG_DRBG_GetRBGCStratum(fb) + 1,
+                    WC_RNG_RBGC_USER_SEED_STRATUM);
                 api_ret = wc_RNG_GenerateBlock(&u, block,
                                                (word32)sizeof(block));
-                if (api_ret != 0)
+                if (api_ret != ((exp_strat == WC_RNG_RBGC_USER_SEED_STRATUM)
+                                ? USER_SEED_SVC_OK : 0))
                     api_ret = WC_TEST_RET_ENC_EC(api_ret);
+                else
+                    api_ret = 0;
                 if ((api_ret == 0) &&
-                    (wc_RNG_DRBG_GetRBGCStratum(&u) !=
-                     RBGC_RESEED_STRATUM(wc_RNG_DRBG_GetRBGCStratum(fb) + 1,
-                                         WC_RNG_RBGC_USER_SEED_STRATUM)))
+                    (wc_RNG_DRBG_GetRBGCStratum(&u) != exp_strat))
                 {
                     api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
                 }
@@ -38574,14 +38624,18 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
         if (api_ret == 0) {
             XMEMSET(user_seed, 0xa5, WC_DRBG_SEED_SZ);
             api_ret = wc_RNG_DRBG_Reseed(&u, user_seed, WC_DRBG_SEED_SZ);
-            if (api_ret != 0)
+            if (api_ret != USER_SEED_SVC_OK)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
+            else
+                api_ret = 0;
         }
         WC_FREE_VAR(user_seed, HEAP_HINT);
         if (api_ret == 0) {
             api_ret = wc_RNG_GenerateBlock(&u, block, (word32)sizeof(block));
-            if (api_ret != 0)
+            if (api_ret != USER_SEED_SVC_OK)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
+            else
+                api_ret = 0;
         }
         if (api_ret == 0) {
             api_ret = wc_RNG_entropy_needs_recovery(&u); /* discharged */
