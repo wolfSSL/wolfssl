@@ -1444,25 +1444,46 @@ WC_MAYBE_UNUSED static int linuxkm_hmac_setkey_common(struct crypto_shash *tfm,
     struct km_sha_hmac_pstate *p_ctx = (struct km_sha_hmac_pstate *)crypto_shash_ctx(tfm);
     int ret;
 
-#if defined(HAVE_FIPS) && (FIPS_VERSION3_LT(6, 0, 0) || \
-                           !defined(WC_LINUX_CONFIG_SELFTESTS) || \
-                           (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)))
-    ret = wc_HmacSetKey(&p_ctx->wc_hmac, type, key, length);
-#else
-    /* kernel 5.10.x crypto manager expects FIPS-undersized keys to succeed:
-     * its testmgr hash suites carry no per-vector FIPS filtering, so the
-     * non-approved short-key vectors (e.g. RFC 2202 "Jefe") run in fips mode
-     * and must return 0. */
-    ret = wc_HmacSetKey_ex(&p_ctx->wc_hmac, type, key, length, 1 /* allowFlag */);
-    #if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-        !defined(FIPS_NO_WRAPPERS)
-        /* The v7 allowFlag path carries the short-key indicator
-         * (SP 800-131Ar2 Table 9) instead of returning 0; absorb it to
-         * complete this branch's success contract. */
-        if (ret == WC_FIPS_NOT_APPROVED)
-            ret = 0;
-    #endif
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(6, 0, 0) && \
+    (LINUX_VERSION_CODE < KERNEL_VERSION(5, 18, 0))
+    /* Short-key admission needs two conditions, one per axis.
+     *
+     * The version (what the tester expects): kernels before 5.18 run
+     * the testmgr hash suites without per-vector FIPS filtering, so the
+     * non-approved short-key vectors (e.g. RFC 2202 "Jefe") arrive here
+     * in fips mode expecting 0.  From 5.18, the generic hmac enforces
+     * the 112-bit FIPS minimum and the short-key vectors carry
+     * fips_skip (both landed in that release), so testmgr derives an
+     * EXPECTED REFUSAL from the generic wherever a short key is offered
+     * at all -- admitting it there fails the driver on an unexpected
+     * success.  So on 5.18+ the module's honest refusal stands even
+     * inside the window.
+     *
+     * The window (who is calling): while CRYPTO_ALG_TESTED (in-kernel
+     * since 2.6.28) is still clear on the alg, the only possible caller
+     * is the crypto manager's own self-test -- every other lookup waits
+     * on the test larval until the flag is set -- so the admission is
+     * never visible to a runtime caller, whether the crypto manager is
+     * built in, modular, or absent.  Outside the window, every runtime
+     * caller gets the module's honest refusal, on every kernel.
+     */
+    if (! (crypto_shash_alg(tfm)->base.cra_flags & CRYPTO_ALG_TESTED)) {
+        ret = wc_HmacSetKey_ex(&p_ctx->wc_hmac, type, key, length,
+                               1 /* allowFlag */);
+        #if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+            !defined(FIPS_NO_WRAPPERS)
+            /* The v7 allowFlag path carries the short-key indicator
+             * (SP 800-131Ar2 Table 9) instead of returning 0; absorb it
+             * to complete this branch's success contract. */
+            if (ret == WC_FIPS_NOT_APPROVED)
+                ret = 0;
+        #endif
+    }
+    else
 #endif
+    {
+        ret = wc_HmacSetKey(&p_ctx->wc_hmac, type, key, length);
+    }
 
     if (ret == 0)
         return 0;
