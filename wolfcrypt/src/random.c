@@ -11425,11 +11425,12 @@ int wc_GenerateSeed(OS_Seed* os, byte* output, word32 sz)
     #endif
     #endif /* HAVE_INTEL_RDSEED || HAVE_AMD_RDSEED */
 
-    #ifdef LINUXKM_LKCAPI_REGISTER_HASH_DRBG_DEFAULT
+    #if defined(LINUXKM_LKCAPI_REGISTER_HASH_DRBG_DEFAULT) || \
+        defined(HAVE_FIPS)
         #if !defined(HAVE_ENTROPY_MEMUSE) && \
             !defined(HAVE_INTEL_RDSEED) && \
             !defined(HAVE_AMD_RDSEED)
-            #error LINUXKM_LKCAPI_REGISTER_HASH_DRBG_DEFAULT requires an intrinsic entropy source.
+            #error HAVE_FIPS and LINUXKM_LKCAPI_REGISTER_HASH_DRBG_DEFAULT require an intrinsic entropy source.
         #else
             return ret;
         #endif
