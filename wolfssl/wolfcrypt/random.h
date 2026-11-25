@@ -534,6 +534,12 @@ enum wc_RngHealthState {
 #define WC_RNG_FLAGS_CLEARABLE  (WC_RNG_FLAG_FAIL_FAST | \
                                  WC_RNG_FLAG_ONLY_PRIMARY_SEED)
 
+/* This random.[ch] enforces the FIPS entropy-source hold in band, at
+ * the DRBG generate path, with in-place recovery.  A FIPS boundary
+ * paired with an older random.[ch] that lacks this macro must enforce
+ * the hold at its own service wrappers instead. */
+#define WC_RNG_ENFORCES_ENTROPY_HOLD
+
 #ifndef WC_RNG_RBGC_USER_SEED_STRATUM
     #define WC_RNG_RBGC_USER_SEED_STRATUM 65536
 #endif
