@@ -387,6 +387,66 @@ wc_static_assert(DRBG_SUCCESS == 0);
     #define WC_RNG_ENTROPY_UP()            WC_DO_NOTHING
 #endif
 
+#if defined(WC_FIPS_HAVE_RNG_ESCALATION) && \
+    !defined(WOLFSSL_FIPS_DEV_NO_POST)
+/* The entropy-source hold tracks the outcome of the most recent
+ * module-gathered entropy generation (IG D.U GenRBG.5, SP 800-90C 3.1
+ * item 4).  Only an SP 800-90B source-health verdict raises it:
+ * ENTROPY_RT_E (repetition count test) and ENTROPY_APT_E (adaptive
+ * proportion test), the complete verdict vocabulary of
+ * wc_RNG_TestSeed() and of the source-side health tests whose codes
+ * percolate through the gather chain.  Every other failure is
+ * plumbing, not a judgment of the source, and leaves the hold
+ * unchanged.  The allowlist polarity is security-critical, not just
+ * taxonomy: much of what a gather chain can return is inducible on
+ * demand by an unprivileged caller (memory pressure, lock contention,
+ * signal delivery, descriptor exhaustion, a seed device that would
+ * block), and out-of-boundary conditioning components can percolate
+ * module gate refusals that judge the conditioner, not the source.  A
+ * code that is not a source-health verdict must never paint
+ * module-global entropy state, else it is an on-demand
+ * spurious-degradation lever against every RNG consumer -- and a
+ * denylist of such codes can only ever be complete until the next
+ * port.  Only a completed generation -- gathered and passed by
+ * wc_RNG_TestSeed() -- clears the hold: the gather sites raise only,
+ * the health-test sites raise or clear.
+ * User-supplied seed material neither raises nor clears (see
+ * _InitRng()), instances carrying the user-seed provenance marker
+ * (RBGCStratum >= WC_RNG_RBGC_USER_SEED_STRATUM) are oblivious to the
+ * hold at generate (see wc_local_RNG_GenerateBlock()), and RBGC-spawn
+ * seeding draws from the parent DRBG, not the source, so it is not
+ * tracked here. */
+/* Raise-only arm, for the gather sites: a verdict surfaced by a
+ * failed gather raises the hold, but a successful gather proves
+ * nothing until the material passes its health test, so success here
+ * clears nothing -- else a persistently failing source would open the
+ * hold for the length of each health test, and partial next-seed
+ * banks would clear it chunk by chunk. */
+static void RngEntropyRaise(int ret)
+{
+    if ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
+        (ret == WC_NO_ERR_TRACE(ENTROPY_APT_E)))
+    {
+        WC_RNG_ENTROPY_DOWN(ret);
+    }
+}
+
+/* Full-outcome arm, for the health-test sites only: a completed
+ * generation -- gathered and passed -- is what clears the hold. */
+static void RngEntropyOutcome(int ret)
+{
+    if (ret == 0)
+        WC_RNG_ENTROPY_UP();
+    else
+        RngEntropyRaise(ret);
+}
+    #define WC_RNG_ENTROPY_RAISE(ret)   RngEntropyRaise(ret)
+    #define WC_RNG_ENTROPY_OUTCOME(ret) RngEntropyOutcome(ret)
+#else
+    #define WC_RNG_ENTROPY_RAISE(ret)   (void)(ret)
+    #define WC_RNG_ENTROPY_OUTCOME(ret) (void)(ret)
+#endif
+
 #ifdef WC_RNG_HAVE_ENTROPY_EPOCH
     static struct wc_RNG_entropy_epoch_atomic global_entropy_epoch =
         WC_RNG_ENTROPY_EPOCH_ATOMIC_INITIALIZER;
@@ -4198,6 +4258,12 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
             }
             else {
                 ret = seedCb(&rng->seed, seed, seedSz);
+                /* The operative seed source (a registered callback
+                 * included -- it stands in for the module's source).
+                 * Raise-only: the health test below is what can clear.
+                 * The NULL-cb branch above is configuration absence,
+                 * not a source verdict, and does not paint. */
+                WC_RNG_ENTROPY_RAISE(ret);
 #ifdef WC_VERBOSE_RNG
                 if ((ret != 0) && !WC_RNG_ERR_IS_TRANSIENT(ret) &&
                     (ret != WC_NO_ERR_TRACE(DRBG_NEED_RESEED)))
@@ -4210,6 +4276,9 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
             }
 #else
             ret = wc_GenerateSeed(&rng->seed, seed, seedSz);
+            /* Module seed source; raise-only, as above.  The user-seed
+             * and RBGC-spawn arms never reach these hooks. */
+            WC_RNG_ENTROPY_RAISE(ret);
 #endif /* WC_RNG_SEED_CB */
             if (ret != 0) {
                 /* A verdict from the source survives here as it does on the
@@ -4253,15 +4322,8 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
             /* Module-gathered material only: a user-supplied seed,
              * even when tested at the user's request, neither raises
              * nor clears the module's entropy-source hold. */
-            if (userSeedSz == 0) {
-                if (ret == 0) {
-                    WC_RNG_ENTROPY_UP();
-                }
-                else if ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
-                         (ret == WC_NO_ERR_TRACE(ENTROPY_APT_E))) {
-                    WC_RNG_ENTROPY_DOWN(ret);
-                }
-            }
+            if (userSeedSz == 0)
+                WC_RNG_ENTROPY_OUTCOME(ret);
             #if defined(DEBUG_WOLFSSL)
             if (ret != 0) {
                 WOLFSSL_MSG_EX("wc_RNG_TestSeed failed... %d", ret);
@@ -4758,11 +4820,13 @@ static WC_MAYBE_UNUSED int RngGenerateFailure(WC_RNG* rng, int ret)
      * a useful heuristic. */
     rng->status = DRBG_FAILED;
 
-    /* Intermittent SP 800-90B failures preserve their specific error code. */
+    /* SP 800-90B RCT and APT failures keep their own code.  (The
+     * entropy-source hold is painted at the gather and health-test
+     * sites themselves -- WC_RNG_ENTROPY_OUTCOME() -- never in this
+     * funnel, which also receives non-entropy percolations.) */
     if ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
         (ret == WC_NO_ERR_TRACE(ENTROPY_APT_E)))
     {
-        WC_RNG_ENTROPY_DOWN(ret);
         return ret;
     }
 
@@ -6663,6 +6727,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
             }
             else {
                 ret = seedCb(&rng->seed, newSeed, SEED_SZ + SEED_BLOCK_SZ);
+                WC_RNG_ENTROPY_RAISE(ret);
                 if (ret != 0) {
     #ifdef WC_RNG_DEBUG_STATS
                     ++rng->_stats_seed_failures;
@@ -6685,6 +6750,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
         #else
             ret = wc_GenerateSeed(&rng->seed, newSeed,
                               SEED_SZ + SEED_BLOCK_SZ);
+            WC_RNG_ENTROPY_RAISE(ret);
             if (ret != 0) {
     #ifdef WC_RNG_DEBUG_STATS
                 ++rng->_stats_seed_failures;
@@ -6703,6 +6769,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
         }
         if (ret == DRBG_SUCCESS) {
             ret = wc_RNG_TestSeed(newSeed, SEED_SZ + SEED_BLOCK_SZ);
+            WC_RNG_ENTROPY_OUTCOME(ret);
     #ifdef WC_RNG_DEBUG_STATS
             if (ret != DRBG_SUCCESS)
                 ++rng->_stats_seed_failures;
@@ -7141,6 +7208,7 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedGenerate_local(
                 n = nextSeedSz - (word32)cur;
 
             ret = wc_GenerateSeed(&os, rng->nextSeed + cur, n);
+            WC_RNG_ENTROPY_RAISE(ret);
             if (ret != 0) {
                 /* Partial bank preserved -- retry on a later cycle.
                  * (If a purge landed meanwhile, the release discards
@@ -7192,6 +7260,7 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedGenerate_local(
         /* Bank complete: health-test now, in advance of consumption, so
          * that wc_RNG_DRBG_NextSeedNow() is pure computation. */
         ret = wc_RNG_TestSeed(rng->nextSeed, nextSeedSz);
+        WC_RNG_ENTROPY_OUTCOME(ret);
         if (ret == 0) {
             ret = NextSeedProducerRelease(&rng->nextSeedLen, rng->nextSeed,
                                           nextSeedSz, WC_DRBG_NEXT_SEED_READY);
@@ -7203,14 +7272,12 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedGenerate_local(
             #ifdef WC_RNG_DEBUG_STATS
             ++rng->_stats_nextseedsbanked;
             #endif
-            WC_RNG_ENTROPY_UP();
             return 0;
         }
         else if ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
                  (ret == WC_NO_ERR_TRACE(ENTROPY_APT_E)))
         {
             /* Use-once: a failed test consumes the material. */
-            WC_RNG_ENTROPY_DOWN(ret);
             #ifdef WC_RNG_DEBUG_STATS
             ++rng->_stats_seed_failures;
             #endif
