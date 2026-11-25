@@ -4715,6 +4715,23 @@ static int wc_linuxkm_drbg_generate(struct wc_rng_bank *ctx,
                      (ret == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
                      (ret == WC_NO_ERR_TRACE(ENTROPY_APT_E))))
         {
+            /* The health codes also percolate from an instance left
+             * healthy: the module's in-band entropy-hold recovery
+             * returns the probe gather's own verdict while the
+             * instance keeps its runway and its WC_DRBG_OK status.
+             * Reinitializing such an instance would spend blocking
+             * work on a good DRBG only to reseed it from the same
+             * failing source; the episode's exoneration -- any
+             * completed gather-and-test, the entropy daemon's
+             * included -- is what releases it.  Reinit is for
+             * condemned instances, so key on instance status, not
+             * on the code. */
+            if (wc_RNG_GetStatus(WC_RNG_BANK_INST_TO_RNG(drbg))
+                == WC_DRBG_OK)
+            {
+                break;
+            }
+
             if (slen > 0)
                 break;
 
@@ -4832,9 +4849,13 @@ static int wc_linuxkm_drbg_generate(struct wc_rng_bank *ctx,
          * (rng_invalidation_pre_check() turns most such callers away at
          * the door, but a latch set after the check, or an instance-level
          * reseed obligation, lands here).  The one transient that is
-         * logged as an error: BUSY_E outside the invalidation window,
-         * which means every instance was held at once -- an undersized
-         * bank, a sizing verdict rather than a "not now". */
+         * logged as an error: BUSY_E outside the invalidation window
+         * with no entropy-source hold standing, which means every
+         * instance was held at once -- an undersized bank, a sizing
+         * verdict rather than a "not now".  (Under a standing hold,
+         * BUSY_E is also the module's single-flight refusal
+         * serializing the recovery probe at the gather leaf: routine,
+         * not a sizing verdict.) */
         if (ret == WC_NO_ERR_TRACE(INTERRUPTED_E)) {
             ret = -EINTR;
         }
@@ -4846,7 +4867,20 @@ static int wc_linuxkm_drbg_generate(struct wc_rng_bank *ctx,
         }
         else {
             if (! (lock_state & WC_RNG_LOCK_ENTROPY_INVALIDATED)) {
-                if (ret == WC_NO_ERR_TRACE(BUSY_E)) {
+                if ((ret == WC_NO_ERR_TRACE(BUSY_E))
+#ifdef WC_FIPS_HAVE_RNG_ESCALATION
+                    /* The boundary is consulted through its status
+                     * service only (the hold cause is AS10.07
+                     * status-visible, and under the allowlist it can
+                     * only be one of the two 90B codes); glue never
+                     * calls boundary internals. */
+                    && (wolfCrypt_GetStatus_fips() !=
+                        WC_NO_ERR_TRACE(ENTROPY_RT_E))
+                    && (wolfCrypt_GetStatus_fips() !=
+                        WC_NO_ERR_TRACE(ENTROPY_APT_E))
+#endif
+                    )
+                {
                     pr_err_ratelimited("ERROR: wc_linuxkm_drbg_generate() "
                                        "failing on wolfCrypt code %d.\n", ret);
                 }
