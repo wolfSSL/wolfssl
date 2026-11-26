@@ -308,7 +308,20 @@ int wolfSSL_SHA_Transform(WOLFSSL_SHA_CTX* sha, const unsigned char* data)
     }
 #endif
     /* Transform block of data with wolfCrypt SHA object. */
-    return wc_ShaTransform((wc_Sha*)sha, data) == 0;
+    {
+        int ret = wc_ShaTransform((wc_Sha*)sha, data);
+
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+        /* A raw compression (one block, no padding) is not a FIPS 180-4
+         * digest: the module runs it and delivers the
+         * WC_FIPS_NOT_APPROVED indicator, which this compat API reports
+         * as plain success. */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+#endif
+        return ret == 0;
+    }
 }
 #endif
 
@@ -530,7 +543,17 @@ int wolfSSL_SHA256_Transform(WOLFSSL_SHA256_CTX* sha256,
     }
 #endif
     /* Transform block of data with wolfCrypt SHA-256 object. */
-    return wc_Sha256Transform((wc_Sha256*)sha256, data) == 0;
+    {
+        int ret = wc_Sha256Transform((wc_Sha256*)sha256, data);
+
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+        /* Raw-compression indicator: see wolfSSL_SHA_Transform(). */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+#endif
+        return ret == 0;
+    }
 }
 #endif
 #endif /* !NO_SHA256 */
@@ -680,7 +703,17 @@ int wolfSSL_SHA512_Transform(WOLFSSL_SHA512_CTX* sha512,
     WOLFSSL_ENTER("SHA512_Transform");
 
     /* Transform block of data with wolfCrypt SHA-512 object. */
-    return wc_Sha512Transform((wc_Sha512*)sha512, data) == 0;
+    {
+        int ret = wc_Sha512Transform((wc_Sha512*)sha512, data);
+
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+        /* Raw-compression indicator: see wolfSSL_SHA_Transform(). */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+#endif
+        return ret == 0;
+    }
 }
 #endif /* !defined(HAVE_FIPS) || (defined(HAVE_FIPS_VERSION) && \
           (HAVE_FIPS_VERSION > 2)) && !WOLFSSL_KCAPI_HASH */
@@ -762,7 +795,17 @@ int wolfSSL_SHA512_224_Transform(WOLFSSL_SHA512_CTX* sha512,
     WOLFSSL_ENTER("SHA512_224_Transform");
 
     /* Transform block of data with wolfCrypt SHA-512-224 object. */
-    return wc_Sha512_224Transform((wc_Sha512*)sha512, data) == 0;
+    {
+        int ret = wc_Sha512_224Transform((wc_Sha512*)sha512, data);
+
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+        /* Raw-compression indicator: see wolfSSL_SHA_Transform(). */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+#endif
+        return ret == 0;
+    }
 }
 #endif /* !defined(HAVE_FIPS) || (defined(HAVE_FIPS_VERSION) && \
           (HAVE_FIPS_VERSION > 2)) */
@@ -846,7 +889,17 @@ int wolfSSL_SHA512_256_Transform(WOLFSSL_SHA512_CTX* sha512,
     WOLFSSL_ENTER("SHA512_256_Transform");
 
     /* Transform block of data with wolfCrypt SHA-512-256 object. */
-    return wc_Sha512_256Transform((wc_Sha512*)sha512, data) == 0;
+    {
+        int ret = wc_Sha512_256Transform((wc_Sha512*)sha512, data);
+
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+        /* Raw-compression indicator: see wolfSSL_SHA_Transform(). */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+#endif
+        return ret == 0;
+    }
 }
 #endif /* !defined(HAVE_FIPS) || (defined(HAVE_FIPS_VERSION) && \
           (HAVE_FIPS_VERSION > 2)) */
