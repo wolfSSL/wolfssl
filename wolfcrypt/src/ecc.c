@@ -11837,6 +11837,12 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
 
     if (flags & WC_ECC_FLAG_COFACTOR) {
         err = ecc_check_privkey_gen_helper(key);
+        /* The helper's mismatch verdict; its operational errors (mp
+         * codes) propagate raw.  Mapped here because the sign/verify
+         * arm below can surface ECC_PRIV_KEY_E operationally, from the
+         * deterministic-k helper. */
+        if (err == WC_NO_ERR_TRACE(ECC_PRIV_KEY_E))
+            err = ECC_PCT_E;
     }
 
     if (!err && (flags & WC_ECC_FLAG_DEC_SIGN)) {
@@ -11874,7 +11880,7 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
             err = wc_ecc_verify_hash(sig, sigLen,
                     digest, WC_SHA256_DIGEST_SIZE, &res, key);
 
-        if (res == 0)
+        if ((err == 0) && (res == 0))
             err = ECC_PCT_E;
 
         if (dynRng) {
@@ -11885,9 +11891,11 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
     }
     (void)rng;
 
-    if (err != 0)
-        err = ECC_PCT_E;
-
+    /* Only the test's own verdicts map to ECC_PCT_E (the arms above): an
+     * operational failure inside the test -- an allocation, or a draw
+     * refused while the entropy source is held -- propagates raw.  It is
+     * not evidence against the key pair, and the FIPS wrapper's PCT
+     * latch keys on ECC_PCT_E. */
     return err;
 }
 #endif /* (FIPS v5 or later || WOLFSSL_VALIDATE_ECC_KEYGEN) && \
