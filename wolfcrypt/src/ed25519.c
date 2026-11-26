@@ -308,7 +308,7 @@ static int ed25519_check_pub_y(const byte pub[ED25519_PUB_KEY_SIZE])
  * @param [in] key  Ed25519 key to test.
  * @param [in] rng  Random number generator to use to create random digest.
  * @return  0 on success.
- * @return  ECC_PCT_E when signing or verification fail.
+ * @return  ECC_PCT_E when the signature does not verify.
  * @return  Other -ve when random number generation fails.
  */
 static int ed25519_pairwise_consistency_test(ed25519_key* key, WC_RNG* rng)
@@ -326,21 +326,18 @@ static int ed25519_pairwise_consistency_test(ed25519_key* key, WC_RNG* rng)
         /* Sign digest without context. */
         err = wc_ed25519_sign_msg_ex(digest, digestLen, sig, &sigLen, key,
             (byte)Ed25519, NULL, 0);
-        if (err != 0) {
-            /* Any sign failure means test failed. */
-            err = ECC_PCT_E;
-        }
     }
     if (err == 0) {
         /* Verify digest without context. */
         err = wc_ed25519_verify_msg_ex(sig, sigLen, digest, digestLen, &res,
             key, (byte)Ed25519, NULL, 0);
-        if (err != 0) {
-            /* Any verification operation failure means test failed. */
-            err = ECC_PCT_E;
-        }
-        /* Check whether the signature verified. */
-        else if (res == 0) {
+        /* Only the verify's verdicts map to ECC_PCT_E: a non-verifying
+         * signature reports SIG_VERIFY_E (the res == 0 arm is belt and
+         * braces).  An operational failure in the sign or the verify
+         * propagates raw: it is not evidence against the key pair, and
+         * the FIPS wrapper's PCT latch keys on ECC_PCT_E. */
+        if ((err == WC_NO_ERR_TRACE(SIG_VERIFY_E)) ||
+                ((err == 0) && (res == 0))) {
             /* Test failed. */
             err = ECC_PCT_E;
         }

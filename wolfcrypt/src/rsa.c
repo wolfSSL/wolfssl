@@ -753,11 +753,24 @@ static int _ifc_pairwise_consistency_test(RsaKey* key, WC_RNG* rng)
 
     if (ret > 0) {
         plainLen = (word32)ret;
-        ret = (msgLen != plainLen) || (XMEMCMP(plain, msg, msgLen) != 0);
+        /* The compare mismatch is the test's verdict (RSA_KEY_PAIR_E). */
+        if ((msgLen != plainLen) || (XMEMCMP(plain, msg, msgLen) != 0))
+            ret = RSA_KEY_PAIR_E;
+        else
+            ret = 0;
     }
-
-    if (ret != 0)
+    else if ((ret == WC_NO_ERR_TRACE(RSA_PAD_E)) ||
+             (ret == WC_NO_ERR_TRACE(RSA_OUT_OF_RANGE_E))) {
+        /* The verify's own verdicts on an inconsistent pair: a garbage
+         * decryption unpads to RSA_PAD_E, or the signature value fails
+         * the input range check (1 < s < n-1) before the public
+         * operation runs.  Mapped by name -- an operational failure in
+         * the sign or the verify (an allocation, a blinding draw
+         * refused under the entropy hold) propagates raw: it is not
+         * evidence against the key pair, and the FIPS wrapper's PCT
+         * latch keys on RSA_KEY_PAIR_E. */
         ret = RSA_KEY_PAIR_E;
+    }
 
     ForceZero(sig, sigLen);
 #ifndef WOLFSSL_NO_MALLOC
