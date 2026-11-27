@@ -40,7 +40,9 @@
   could not take ended the connection, also from a plaintext record anyone can
   send. `WOLFSSL_DTLS_RX_MAX_BYTES` now bounds the bytes it retains, metadata
   and payload, `MAX_HANDSHAKE_SZ` plus 16 KiB by default. A plaintext
-  fragment that does not fit, or reaches past its message, is dropped
+  fragment that does not fit evicts the plaintext messages that least
+  recently gained bytes, never the one the handshake waits for, until it
+  does. One that still does not fit, or reaches past its message, is dropped
   and not acknowledged, so its sender resends it; only running out of memory,
   or a peer whose records authenticate exceeding the budget, ends the
   connection.

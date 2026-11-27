@@ -61,8 +61,10 @@
  *     that large. The default is one such message plus 16 KiB for the rest.
  *     A message has at most WOLFSSL_DTLS_FRAG_POOL_SZ disjoint fragment
  *     ranges, since every store walks them: a fragment past that is dropped
- *     without an ACK. Past the byte bound a plaintext fragment is dropped
- *     without an ACK too. An authenticated record past it is refused
+ *     without an ACK. Past the byte bound a plaintext fragment evicts the
+ *     plaintext messages that least recently gained bytes, never the one the
+ *     handshake waits for, and is dropped without an ACK if it still does
+ *     not fit; an authenticated record past the byte bound evicts nothing
  *     and ends the connection.
  *     A fragment that contradicts the message held, with another type,
  *     another length or other bytes where they overlap, ends the connection
