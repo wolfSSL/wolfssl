@@ -1233,6 +1233,22 @@ int DoClientHelloStateless(WOLFSSL* ssl, const byte* input, word32 helloSz,
 
     return ret;
 }
+
+/* Tell the application that a ClientHello verified on a stateless server,
+ * which has turned stateful. Returns WOLFSSL_FATAL_ERROR, with the callback's
+ * result in ssl->error, when it stops the handshake. */
+int DtlsChGoodCb(WOLFSSL* ssl)
+{
+    if (ssl->chGoodCb != NULL) {
+        int cbret = ssl->chGoodCb(ssl, ssl->chGoodCtx);
+        if (cbret < 0) {
+            ssl->error = cbret;
+            WOLFSSL_MSG("ClientHello Good Cb don't continue error");
+            return WOLFSSL_FATAL_ERROR;
+        }
+    }
+    return 0;
+}
 #endif /* !defined(NO_WOLFSSL_SERVER) */
 
 #if defined(WOLFSSL_DTLS_CID)
