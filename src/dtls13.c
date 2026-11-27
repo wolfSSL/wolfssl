@@ -440,7 +440,9 @@ int Dtls13ProcessBufferedMessages(WOLFSSL* ssl)
          * auth runs a connect). The entry must not be found or freed there. */
         DtlsMsgRxListDetach(ssl, msg);
         ret = Dtls13ProcessBufferedMsg(ssl, msg, &processed);
-        if (processed) {
+        /* A server still stateless keeps nothing of a ClientHello */
+        if (processed || (ssl->options.side == WOLFSSL_SERVER_END &&
+                !ssl->options.dtlsStateful)) {
             DtlsMsgDelete(msg, ssl->heap);
             DtlsMsgListPurge(ssl);
         }
