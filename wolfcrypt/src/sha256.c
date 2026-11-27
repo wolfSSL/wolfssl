@@ -3668,6 +3668,15 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
          * buffer, W cache, hardware contexts). XMEMCPY overwrites dst. */
         wc_Sha224Free(dst);
         XMEMCPY(dst, src, sizeof(wc_Sha224));
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        /* The SE050 hash buffers the whole message: give the copy a buffer of
+         * its own instead of sharing the source's, which the first Final or Free
+         * of either object would release under the other. */
+        ret = se050_hash_copy(&src->se050Ctx, &dst->se050Ctx);
+        if (ret != 0) {
+            return ret;
+        }
+    #endif
 
     #ifdef WOLFSSL_SMALL_STACK_CACHE
         dst->W = (word32*)XMALLOC(WC_SHA256_TSCRATCH_SIZE,
@@ -3832,6 +3841,15 @@ int wc_Sha256Copy(wc_Sha256* src, wc_Sha256* dst)
      * buffer, W cache, hardware contexts). XMEMCPY overwrites dst. */
     wc_Sha256Free(dst);
     XMEMCPY(dst, src, sizeof(wc_Sha256));
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* The SE050 hash buffers the whole message: give the copy a buffer of
+     * its own instead of sharing the source's, which the first Final or Free
+     * of either object would release under the other. */
+    ret = se050_hash_copy(&src->se050Ctx, &dst->se050Ctx);
+    if (ret != 0) {
+        return ret;
+    }
+#endif
 
 #ifdef WOLFSSL_MAXQ10XX_CRYPTO
     wc_MAXQ10XX_Sha256Copy(src);

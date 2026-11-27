@@ -3493,6 +3493,15 @@ int wc_Sha512Copy(wc_Sha512* src, wc_Sha512* dst)
      * buffer, W cache, hardware contexts). XMEMCPY overwrites dst. */
     wc_Sha512Free(dst);
     XMEMCPY(dst, src, sizeof(wc_Sha512));
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* The SE050 hash buffers the whole message: give the copy a buffer of
+     * its own instead of sharing the source's, which the first Final or Free
+     * of either object would release under the other. */
+    ret = se050_hash_copy(&src->se050Ctx, &dst->se050Ctx);
+    if (ret != 0) {
+        return ret;
+    }
+#endif
 #ifdef WOLFSSL_SMALL_STACK_CACHE
     /* This allocation combines the customary W buffer used by
      * _Transform_Sha512() with additional buffer space used by
@@ -3947,6 +3956,15 @@ int wc_Sha384Copy(wc_Sha384* src, wc_Sha384* dst)
      * buffer, W cache, hardware contexts). XMEMCPY overwrites dst. */
     wc_Sha384Free(dst);
     XMEMCPY(dst, src, sizeof(wc_Sha384));
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* The SE050 hash buffers the whole message: give the copy a buffer of
+     * its own instead of sharing the source's, which the first Final or Free
+     * of either object would release under the other. */
+    ret = se050_hash_copy(&src->se050Ctx, &dst->se050Ctx);
+    if (ret != 0) {
+        return ret;
+    }
+#endif
 
 #ifdef WOLFSSL_SMALL_STACK_CACHE
     /* This allocation combines the customary W buffer used by

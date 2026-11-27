@@ -1187,7 +1187,10 @@ int se050_hash_copy(SE050_HASH_Context* src, SE050_HASH_Context* dst)
         dst->msg = (byte*)XMALLOC(src->used, dst->heap,
                                   DYNAMIC_TYPE_TMP_BUFFER);
         if (dst->msg == NULL) {
-            PRINTF("Tried to allocate %d bytes\n", dst->used);
+            WOLFSSL_MSG("se050_hash_copy: buffer allocation failed");
+            /* Leave dst empty rather than describing a buffer it lacks. */
+            dst->len = 0;
+            dst->used = 0;
             return MEMORY_E;
         }
         XMEMSET(dst->msg, 0, dst->used);
