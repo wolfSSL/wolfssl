@@ -45,7 +45,13 @@
   or a peer whose records authenticate exceeding the budget, ends the
   connection.
   The per-message cap on fragment buckets, `WOLFSSL_DTLS_FRAG_POOL_SZ`, is
-  checked before anything is allocated. A buffered DTLS 1.3 message older
+  checked before anything is allocated. A fragment that contradicts the
+  message held, with another type, another length or other bytes where they
+  overlap, was dropped or, for the bytes, merged in a way that depended on
+  the shape of the overlap. From a record that authenticates it now ends the
+  connection with `SEQUENCE_ERROR`. From a plaintext record the newest wins:
+  it replaces a message of another type or length, and its bytes go over the
+  ones held in every overlap. A buffered DTLS 1.3 message older
   than the next expected one is dropped instead of stalling the list, and a
   DTLS 1.3 endpoint drops the plaintext handshake fragments it holds once a
   record from the peer authenticates.

@@ -222,6 +222,10 @@ int test_wolfSSL_DTLS_msg_list_purge(void);
 int test_wolfSSL_DTLS_msg_list_order(void);
 int test_wolfSSL_DTLS_stale_partial_head(void);
 int test_wolfSSL_DTLS_plaintext_record_window(void);
+int test_wolfSSL_DTLS_rx_newest_bytes(void);
+int test_wolfSSL_DTLS_rx_contradiction(void);
+int test_wolfSSL_DTLS_rx_plaintext_replaced(void);
+int test_wolfSSL_DTLS_rx_auth_contradiction(void);
 int test_wolfSSL_DTLS_rx_dropped_handshake(void);
 int test_wolfSSL_dtls_stateless2(void);
 int test_wolfSSL_dtls_stateless_maxfrag(void);
@@ -242,6 +246,8 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
 struct test_memio_ctx;
 int test_dtls_take_flight(struct test_memio_ctx* test_ctx, char* flight,
     int flightSz, int* sizes);
+int test_dtls_frag_range(const byte* rec, int recSz, word32 fragOff,
+    word32 fragLen, word32 recSeqAdd, byte* out, int outSz);
 int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
     WOLFSSL* ssl_c, WOLFSSL* ssl_s);
 #endif
@@ -320,6 +326,10 @@ int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_msg_list_order),             \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_stale_partial_head),         \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_plaintext_record_window),    \
+        TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_newest_bytes),            \
+        TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_contradiction),           \
+        TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_plaintext_replaced),      \
+        TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_auth_contradiction),      \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_dropped_handshake),       \
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_stateless2),                 \
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_stateless_maxfrag),          \

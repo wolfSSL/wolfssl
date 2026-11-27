@@ -6188,6 +6188,14 @@ static void dfbr_free_list(WOLFSSL* ssl)
     ssl->dtls_rx_msg_list_bytes = 0;
 }
 
+/* Whether the records of a bare WOLFSSL count as authenticated */
+static void dfbr_set_auth(WOLFSSL* ssl, int on)
+{
+    ssl->keys.encryptionOn = (byte)on;
+    ssl->decrypt.setup = (byte)on;
+    ssl->keys.decryptedCur = (byte)on;
+}
+
 /* Check msg against the coverage bitmap and the source pattern. */
 static int dfbr_check(DtlsMsg* msg, const byte* pattern, const byte* covered,
         word32 len, word32 seq)
@@ -6516,15 +6524,22 @@ int test_wolfSSL_DTLS_fragment_buckets_random(void)
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 0);
 
     /* Fragments of an authenticated message must agree on the type */
-    ssl->keys.decryptedCur = 1;
+    dfbr_set_auth(ssl, 1);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern, 10, certificate, 0, 5, NULL),
             0);
-    ssl->keys.decryptedCur = 0;
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern + 5, 10, server_hello_done,
             5, 5, NULL), WC_NO_ERR_TRACE(SEQUENCE_ERROR));
     ExpectNotNull(msg = DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 1));
     ExpectIntEQ(msg->fragBucketListCount, 1);
     ExpectIntEQ(msg->type, certificate);
+    /* In the clear the fragment replaces the message held */
+    dfbr_set_auth(ssl, 0);
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern + 5, 10, server_hello_done,
+            5, 5, NULL), 0);
+    ExpectNotNull(msg = DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 1));
+    ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 1);
+    ExpectIntEQ(msg->type, server_hello_done);
+    ExpectIntEQ(msg->bytesReceived, 5);
     dfbr_free_list(ssl);
 
     /* A zero-length fragment is accepted but does not take a bucket */
@@ -6623,9 +6638,9 @@ int test_wolfSSL_DTLS_fragment_buckets_random(void)
         EXPECT_TEST(dfbr_alloc_fail_cases(ssl, pattern));
         /* Random passes with injected allocation failures */
         EXPECT_TEST(dfbr_random_pass(ssl, pattern, 1));
-        ssl->keys.decryptedCur = 1;
+        dfbr_set_auth(ssl, 1);
         EXPECT_TEST(dfbr_random_pass(ssl, pattern, 1));
-        ssl->keys.decryptedCur = 0;
+        dfbr_set_auth(ssl, 0);
     }
 
     dfbr_skip = 0;
@@ -6636,9 +6651,9 @@ int test_wolfSSL_DTLS_fragment_buckets_random(void)
 
     /* Random passes without failures, plaintext and authenticated */
     EXPECT_TEST(dfbr_random_pass(ssl, pattern, 0));
-    ssl->keys.decryptedCur = 1;
+    dfbr_set_auth(ssl, 1);
     EXPECT_TEST(dfbr_random_pass(ssl, pattern, 0));
-    ssl->keys.decryptedCur = 0;
+    dfbr_set_auth(ssl, 0);
     dfbr_free_list(ssl);
 
     return EXPECT_RESULT();
@@ -6815,6 +6830,372 @@ int test_wolfSSL_DTLS_stale_partial_head(void)
     return EXPECT_RESULT();
 }
 
+#ifdef WOLFSSL_DTLS
+#define RXN_LEN 40
+
+typedef struct rxn_shape {
+    byte held[3][2]; /* offset and size of the buckets held */
+    byte heldCnt;
+    byte off;        /* the new fragment */
+    byte sz;
+} rxn_shape;
+
+/* msg holds the covered bytes of message 1, with the model's values */
+static int rxn_check(const DtlsMsg* msg, const byte* model,
+        const byte* covered)
+{
+    EXPECT_DECLS;
+    const DtlsFragBucket* fb;
+    word32 covSum = 0;
+    word32 sum = 0;
+    word32 i;
+
+    for (i = 0; i < RXN_LEN; i++)
+        covSum += covered[i];
+    ExpectNotNull(msg);
+    if (msg == NULL)
+        return EXPECT_RESULT();
+    ExpectIntEQ(msg->sz, RXN_LEN);
+    ExpectIntEQ(msg->bytesReceived, covSum);
+    ExpectIntEQ(msg->ready, covSum == RXN_LEN);
+    if (msg->ready) {
+        ExpectBufEQ(msg->fullMsg, model, RXN_LEN);
+    }
+    else {
+        for (fb = msg->fragBucketList; EXPECT_SUCCESS() && fb != NULL;
+                fb = fb->m.m.next) {
+            ExpectIntLE(fb->m.m.offset + fb->m.m.sz, RXN_LEN);
+            ExpectBufEQ(fb->buf, model + fb->m.m.offset, fb->m.m.sz);
+            for (i = fb->m.m.offset; i < fb->m.m.offset + fb->m.m.sz; i++)
+                ExpectIntEQ(covered[i], 1);
+            sum += fb->m.m.sz;
+        }
+        ExpectIntEQ(sum, covSum);
+    }
+    return EXPECT_RESULT();
+}
+
+/* Store [off, off + sz) of src as a fragment of message 1. The model follows
+ * a fragment that is held. */
+static int rxn_store(WOLFSSL* ssl, const byte* src, word32 off, word32 sz,
+        byte* model, byte* covered)
+{
+    int ret = DtlsMsgStore(ssl, 0, 1, src + off, RXN_LEN, certificate, off,
+        sz, NULL);
+
+    if (ret == 0) {
+        XMEMCPY(model + off, src + off, sz);
+        XMEMSET(covered + off, 1, sz);
+    }
+    return ret;
+}
+
+/* One overlap shape, on a partial message and then on the complete one.
+ * mode 0: in the clear, the fragment has other bytes: they are held.
+ * mode 1: authenticated, the same bytes: harmless.
+ * mode 2: authenticated, other bytes: an error where they overlap. */
+static int rxn_shape_case(WOLFSSL* ssl, const rxn_shape* s, int mode)
+{
+    EXPECT_DECLS;
+    byte oldp[RXN_LEN];
+    byte newp[RXN_LEN];
+    byte model[RXN_LEN];
+    byte covered[RXN_LEN];
+    DtlsMsg* msg = NULL;
+    int overlaps = 0;
+    int ret;
+    word32 i;
+    word32 j;
+
+    for (i = 0; i < RXN_LEN; i++) {
+        oldp[i] = (byte)(i + 1);
+        newp[i] = (byte)(0x80 + i);
+    }
+    XMEMSET(model, 0, sizeof(model));
+    XMEMSET(covered, 0, sizeof(covered));
+    dfbr_set_auth(ssl, mode != 0);
+
+    for (i = 0; i < s->heldCnt; i++) {
+        ExpectIntEQ(rxn_store(ssl, oldp, s->held[i][0], s->held[i][1], model,
+            covered), 0);
+    }
+    ExpectNotNull(msg = DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 1));
+    if (msg != NULL)
+        ExpectIntEQ(msg->fragBucketListCount, s->heldCnt);
+    for (i = s->off; i < (word32)s->off + s->sz; i++)
+        overlaps |= covered[i];
+
+    ret = rxn_store(ssl, mode == 1 ? oldp : newp, s->off, s->sz, model,
+        covered);
+    if (mode == 2 && overlaps)
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    else
+        ExpectIntEQ(ret, 0);
+    ExpectIntEQ(rxn_check(msg, model, covered), TEST_SUCCESS);
+    ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
+        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+
+    /* The rest of the message: exactly the gaps */
+    for (i = 0; i < RXN_LEN; i = j) {
+        for (j = i + 1; j < RXN_LEN && covered[j] == covered[i]; j++)
+            ;
+        if (!covered[i])
+            ExpectIntEQ(rxn_store(ssl, oldp, i, j - i, model, covered), 0);
+    }
+    ExpectIntEQ(rxn_check(msg, model, covered), TEST_SUCCESS);
+    if (msg != NULL)
+        ExpectIntEQ(msg->ready, 1);
+
+    /* The complete message is numbered after the one expected */
+    for (i = 0; i < RXN_LEN; i++)
+        newp[i] = (byte)(0x40 + i);
+    ret = rxn_store(ssl, mode == 1 ? oldp : newp, s->off, s->sz, model,
+        covered);
+    if (mode == 2)
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    else
+        ExpectIntEQ(ret, 0);
+    ExpectIntEQ(rxn_check(msg, model, covered), TEST_SUCCESS);
+
+    dfbr_set_auth(ssl, 0);
+    dfbr_free_list(ssl);
+    return EXPECT_RESULT();
+}
+
+/* Random fragments with random bytes. In the clear the newest bytes are
+ * held. Authenticated, a fragment with other bytes than the ones held is an
+ * error and changes nothing. */
+static int rxn_random_pass(WOLFSSL* ssl, int auth)
+{
+    EXPECT_DECLS;
+    byte src[RXN_LEN];
+    byte model[RXN_LEN];
+    byte covered[RXN_LEN];
+    word32 iter;
+    word32 n;
+    word32 i;
+
+    dfbr_set_auth(ssl, auth);
+    for (iter = 0; EXPECT_SUCCESS() && iter < 500; iter++) {
+        XMEMSET(model, 0, sizeof(model));
+        XMEMSET(covered, 0, sizeof(covered));
+        for (n = 0; EXPECT_SUCCESS() && n < 48; n++) {
+            word32 off = dfbr_rand() % (RXN_LEN + 1);
+            word32 sz = dfbr_rand() % (RXN_LEN - off + 1);
+            int agree = (int)(dfbr_rand() & 1);
+            int conflict = 0;
+            int ret;
+
+            for (i = 0; i < RXN_LEN; i++) {
+                src[i] = (byte)dfbr_rand();
+                if (agree && covered[i])
+                    src[i] = model[i];
+            }
+            for (i = off; i < off + sz; i++)
+                conflict |= covered[i] && src[i] != model[i];
+            ret = rxn_store(ssl, src, off, sz, model, covered);
+            if (auth && conflict)
+                ExpectIntEQ(ret, WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+            else
+                ExpectTrue(ret == 0 || ret == DTLS_MSG_STORE_DROPPED);
+            ExpectIntEQ(rxn_check(DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 1),
+                model, covered), TEST_SUCCESS);
+            ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
+                DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+        }
+        if (EXPECT_FAIL())
+            printf("Failed at iteration %u fragment %u\n", iter, n);
+        dfbr_free_list(ssl);
+    }
+    dfbr_set_auth(ssl, 0);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A fragment's bytes go over the ones held, whatever the shape of the
+ * overlap. From an authenticated record they must be the same bytes. */
+int test_wolfSSL_DTLS_rx_newest_bytes(void)
+{
+    EXPECT_DECLS;
+#ifdef WOLFSSL_DTLS
+    static const rxn_shape shapes[] = {
+        /* One bucket, 10-20. The fragment starts before it. */
+        { { {10, 10} }, 1,  5,  3 }, /* ends before it */
+        { { {10, 10} }, 1,  5,  5 }, /* ends at its start */
+        { { {10, 10} }, 1,  5, 10 }, /* ends inside */
+        { { {10, 10} }, 1,  5, 15 }, /* ends at its end */
+        { { {10, 10} }, 1,  5, 20 }, /* ends past it */
+        /* Starts at its start */
+        { { {10, 10} }, 1, 10,  5 },
+        { { {10, 10} }, 1, 10, 10 },
+        { { {10, 10} }, 1, 10, 15 },
+        /* Starts inside */
+        { { {10, 10} }, 1, 12,  5 },
+        { { {10, 10} }, 1, 12,  8 },
+        { { {10, 10} }, 1, 12, 13 },
+        /* Starts at its end */
+        { { {10, 10} }, 1, 20,  5 },
+        /* Two buckets, 10-20 and 25-35 */
+        { { {10, 10}, {25, 10} }, 2, 20,  5 }, /* the gap */
+        { { {10, 10}, {25, 10} }, 2, 15, 15 }, /* inside both */
+        { { {10, 10}, {25, 10} }, 2, 15, 10 }, /* up to the second */
+        { { {10, 10}, {25, 10} }, 2,  5, 25 }, /* over the first */
+        { { {10, 10}, {25, 10} }, 2, 15, 23 }, /* over the second */
+        { { {10, 10}, {25, 10} }, 2,  5, 33 }, /* over both */
+        { { {10, 10}, {25, 10} }, 2, 10, 25 }, /* exactly both */
+        { { {10, 10}, {25, 10} }, 2, 22,  8 }, /* gap into the second */
+        { { {10, 10}, {25, 10} }, 2, 22, 13 }, /* gap over the second */
+        /* Three buckets, 5-10, 15-20 and 25-30 */
+        { { {5, 5}, {15, 5}, {25, 5} }, 3,  8, 19 }, /* over the middle */
+        { { {5, 5}, {15, 5}, {25, 5} }, 3,  5, 25 }, /* exactly all */
+        { { {5, 5}, {15, 5}, {25, 5} }, 3, 12, 20 }  /* over the last two */
+    };
+    WOLFSSL ssl[1];
+    word32 i;
+    int mode;
+
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    for (mode = 0; mode <= 2; mode++) {
+        for (i = 0; i < sizeof(shapes) / sizeof(shapes[0]); i++) {
+            EXPECT_TEST(rxn_shape_case(ssl, &shapes[i], mode));
+            if (EXPECT_FAIL()) {
+                printf("Failed at shape %u mode %d\n", i, mode);
+                break;
+            }
+        }
+    }
+
+    dfbr_rand_state = 0x2468ace1;
+    EXPECT_TEST(rxn_random_pass(ssl, 0));
+    EXPECT_TEST(rxn_random_pass(ssl, 1));
+    dfbr_free_list(ssl);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* What a fragment that contradicts the message held does: an error from an
+ * authenticated record, the newest wins in the clear. */
+int test_wolfSSL_DTLS_rx_contradiction(void)
+{
+    EXPECT_DECLS;
+#ifdef WOLFSSL_DTLS
+    WOLFSSL ssl[1];
+    byte a[30];
+    byte b[30];
+    byte t[30];
+    DtlsMsg* msg = NULL;
+    size_t bytes = 0;
+    word32 i;
+
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    for (i = 0; i < sizeof(a); i++) {
+        a[i] = (byte)(i + 1);
+        b[i] = (byte)(0x80 + i);
+    }
+
+    /* An authenticated contradiction ends the connection */
+    dfbr_set_auth(ssl, 1);
+    ExpectIntEQ(DtlsMsgStore(ssl, 1, 1, a, 30, certificate, 0, 10, NULL), 0);
+    ExpectNotNull(msg = DtlsMsgFind(ssl->dtls_rx_msg_list, 1, 1));
+    /* An exact duplicate and an overlap with the same bytes are harmless */
+    ExpectIntEQ(DtlsMsgStore(ssl, 1, 1, a, 30, certificate, 0, 10, NULL), 0);
+    ExpectIntEQ(DtlsMsgStore(ssl, 1, 1, a + 5, 30, certificate, 5, 10, NULL),
+        0);
+    ExpectIntEQ(msg->bytesReceived, 15);
+    /* Other bytes where the fragment overlaps what is held */
+    XMEMCPY(t, a, sizeof(t));
+    t[14] ^= 1;
+    ExpectIntEQ(DtlsMsgStore(ssl, 1, 1, t + 10, 30, certificate, 10, 10,
+        NULL), WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    ExpectIntEQ(msg->bytesReceived, 15);
+    /* Bytes not held yet contradict nothing */
+    t[14] ^= 1;
+    t[19] ^= 1;
+    ExpectIntEQ(DtlsMsgStore(ssl, 1, 1, t + 10, 30, certificate, 10, 10,
+        NULL), 0);
+    ExpectIntEQ(msg->bytesReceived, 20);
+    ExpectIntEQ(DtlsMsgStore(ssl, 1, 1, a + 15, 30, certificate, 15, 10,
+        NULL), WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    /* Another length, another type */
+    ExpectIntEQ(DtlsMsgStore(ssl, 1, 1, a + 20, 31, certificate, 20, 10,
+        NULL), WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    ExpectIntEQ(DtlsMsgStore(ssl, 1, 1, a + 20, 30, finished, 20, 10, NULL),
+        WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 1);
+    ExpectIntEQ(msg->sz, 30);
+    ExpectIntEQ(msg->type, certificate);
+    ExpectIntEQ(msg->bytesReceived, 20);
+    ExpectIntEQ(msg->fragBucketListCount, 1);
+    if (msg->fragBucketList != NULL)
+        ExpectBufEQ(msg->fragBucketList->buf, t, 20);
+    dfbr_set_auth(ssl, 0);
+    dfbr_free_list(ssl);
+
+    /* In the clear a fragment of another message replaces the one held. The
+     * list keeps its order and its counts. */
+    for (i = 1; i <= 3; i++) {
+        ExpectIntEQ(DtlsMsgStore(ssl, 0, i, a, 30, certificate, 0, 10, NULL),
+            0);
+    }
+    bytes = ssl->dtls_rx_msg_list_bytes;
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 2, b, 20, certificate, 5, 5, NULL), 0);
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 3, b, 30, finished, 0, 10, NULL), 0);
+    ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 3);
+    ExpectIntEQ(ssl->dtls_rx_msg_list_bytes, bytes - 5);
+    ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
+        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+    ExpectNotNull(msg = ssl->dtls_rx_msg_list);
+    ExpectIntEQ(msg->seq, 1);
+    ExpectIntEQ(msg->sz, 30);
+    ExpectNotNull(msg = msg->next);
+    ExpectIntEQ(msg->seq, 2);
+    ExpectIntEQ(msg->sz, 20);
+    ExpectIntEQ(msg->bytesReceived, 5);
+    ExpectIntEQ(msg->fragBucketListCount, 1);
+    if (msg != NULL && msg->fragBucketList != NULL) {
+        ExpectIntEQ(msg->fragBucketList->m.m.offset, 5);
+        ExpectBufEQ(msg->fragBucketList->buf, b, 5);
+    }
+    ExpectNotNull(msg = msg->next);
+    ExpectIntEQ(msg->seq, 3);
+    ExpectIntEQ(msg->type, finished);
+    ExpectIntEQ(msg->bytesReceived, 10);
+    ExpectNull(msg->next);
+
+    /* A complete message numbered after the one expected is replaced too */
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 4, a, 30, certificate, 0, 30, NULL), 0);
+    ExpectNotNull(msg = DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 4));
+    ExpectIntEQ(msg->ready, 1);
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 4, b, 20, certificate, 0, 5, NULL), 0);
+    ExpectNotNull(msg = DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 4));
+    ExpectIntEQ(msg->ready, 0);
+    ExpectIntEQ(msg->sz, 20);
+    ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 4);
+
+    /* The complete message the handshake is processing stays as it is */
+    ssl->keys.dtls_expected_peer_handshake_number = 5;
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, a, 30, certificate, 0, 30, NULL), 0);
+    ExpectNotNull(msg = DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 5));
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, b, 20, certificate, 0, 5, NULL),
+        DTLS_MSG_STORE_DROPPED);
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, a, 30, finished, 0, 5, NULL),
+        DTLS_MSG_STORE_DROPPED);
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, b, 30, certificate, 0, 5, NULL),
+        DTLS_MSG_STORE_DROPPED);
+    ExpectIntEQ(DtlsMsgStore(ssl, 0, 5, a, 30, certificate, 0, 5, NULL), 0);
+    ExpectPtrEq(DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 5), msg);
+    ExpectIntEQ(msg->ready, 1);
+    ExpectIntEQ(msg->sz, 30);
+    ExpectIntEQ(msg->type, certificate);
+    ExpectBufEQ(msg->fullMsg, a, 30);
+    ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 5);
+    ExpectIntEQ(ssl->dtls_rx_msg_list_bytes,
+        DtlsMsgListRetainedBytes(ssl->dtls_rx_msg_list));
+    dfbr_free_list(ssl);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
 /* Take the datagrams queued for the client. They are written back to back to
  * flight, their sizes to sizes[]. Returns how many, or -1. */
@@ -6834,6 +7215,40 @@ int test_dtls_take_flight(struct test_memio_ctx* test_ctx, char* flight,
     }
     test_memio_clear_buffer(test_ctx, 1);
     return count;
+}
+
+/* Write body bytes [fragOff, fragOff + fragLen) of the message in the
+ * plaintext record at rec as a record of its own, numbered recSeqAdd later.
+ * The record has to hold the whole message. Returns its size, or -1. */
+int test_dtls_frag_range(const byte* rec, int recSz, word32 fragOff,
+        word32 fragLen, word32 recSeqAdd, byte* out, int outSz)
+{
+    const int hdrSz = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    word32 msgLen;
+    word32 recSeq;
+    word16 recLen;
+
+    if (recSz < hdrSz)
+        return -1;
+    ato16(rec + DTLS_RECORD_HEADER_SZ - 2, &recLen);
+    ato24(rec + DTLS_RECORD_HEADER_SZ + 1, &msgLen);
+    if ((word32)recLen != DTLS_HANDSHAKE_HEADER_SZ + msgLen ||
+            recSz < DTLS_RECORD_HEADER_SZ + (int)recLen ||
+            fragOff > msgLen || fragLen > msgLen - fragOff ||
+            outSz < hdrSz + (int)fragLen)
+        return -1;
+
+    XMEMCPY(out, rec, hdrSz);
+    /* low 32 bits of the 48-bit record sequence number */
+    ato32(rec + DTLS_RECORD_HEADER_SZ - 6, &recSeq);
+    c32toa(recSeq + recSeqAdd, out + DTLS_RECORD_HEADER_SZ - 6);
+    c16toa((word16)(DTLS_HANDSHAKE_HEADER_SZ + fragLen),
+        out + DTLS_RECORD_HEADER_SZ - 2);
+    /* fragment_offset and fragment_length follow type(1) length(3) seq(2) */
+    c32to24(fragOff, out + DTLS_RECORD_HEADER_SZ + 6);
+    c32to24(fragLen, out + DTLS_RECORD_HEADER_SZ + 9);
+    XMEMCPY(out + hdrSz, rec + hdrSz + fragOff, fragLen);
+    return hdrSz + (int)fragLen;
 }
 
 /* Run both sides until the server has sent its first flight, after a cookie
@@ -6897,7 +7312,422 @@ static int test_dtls_rx_plant(struct test_memio_ctx* test_ctx, WOLFSSL* ssl_c,
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
     return EXPECT_RESULT();
 }
+
+/* A client holds a planted fragment of a ServerHello of another length. The
+ * genuine ServerHello comes in fragments: the first one replaces the planted
+ * message and the handshake completes. */
+static int test_dtls_rx_sh_replaced(method_provider method_c,
+        method_provider method_s)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static char flight[TEST_MEMIO_BUF_SZ];
+    static byte frag[TEST_MEMIO_BUF_SZ];
+    int sizes[TEST_MEMIO_MAX_MSGS];
+    byte data[4];
+    byte buf[8];
+    word32 shBody = 0;
+    word32 first = 0;
+    word16 shSeq = 0;
+    int whole = 0;
+    int shSz = 0;
+    int count = 0;
+    int off = 0;
+    int n = 0;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(sizes, 0, sizeof(sizes));
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    ExpectIntEQ(test_dtls_to_server_flight(&test_ctx, ssl_c, ssl_s),
+        TEST_SUCCESS);
+
+    /* The flight. Its first record starts the ServerHello. */
+    ExpectIntGT(count = test_dtls_take_flight(&test_ctx, flight,
+        (int)sizeof(flight), sizes), 0);
+    ExpectIntGT(sizes[0], DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ);
+    ExpectIntEQ((byte)flight[0], handshake);
+    ExpectIntEQ((byte)flight[DTLS_RECORD_HEADER_SZ], server_hello);
+    if (EXPECT_SUCCESS()) {
+        ato24((const byte*)flight + DTLS_RECORD_HEADER_SZ + 1, &shBody);
+        ato16((const byte*)flight + DTLS_RECORD_HEADER_SZ + 4, &shSeq);
+        ato24((const byte*)flight + DTLS_RECORD_HEADER_SZ + 9, &first);
+        shSz = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ + (int)first;
+    }
+    ExpectIntGT(shBody, 20);
+    /* A ServerHello the server sent whole is cut in two here */
+    whole = first == shBody;
+    if (whole)
+        first = shBody / 2;
+
+    /* Anyone can send the client the start of a longer ServerHello */
+    ExpectIntEQ(test_dtls_rx_plant(&test_ctx, ssl_c, (const byte*)flight,
+        shBody + 1, shSeq, 0, 10, 1000), TEST_SUCCESS);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(ssl_c->dtls_rx_msg_list);
+    if (ssl_c->dtls_rx_msg_list != NULL) {
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->sz, shBody + 1);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->bytesReceived, 10);
+    }
+
+    /* The first fragment of the genuine one replaces it */
+    if (EXPECT_SUCCESS() && whole) {
+        n = test_dtls_frag_range((const byte*)flight, sizes[0], 0, first, 0,
+            frag, (int)sizeof(frag));
+    }
+    else if (EXPECT_SUCCESS()) {
+        /* As the server fragmented it */
+        n = shSz;
+        XMEMCPY(frag, flight, (size_t)n);
+    }
+    ExpectIntGT(n, 0);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)frag, n),
+        0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(ssl_c->dtls_rx_msg_list);
+    if (ssl_c->dtls_rx_msg_list != NULL) {
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->sz, shBody);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->bytesReceived, first);
+    }
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes,
+        DtlsMsgListRetainedBytes(ssl_c->dtls_rx_msg_list));
+    ExpectIntEQ(ssl_c->msgsReceived.got_server_hello, 0);
+
+    /* The rest of the ServerHello and of the flight */
+    if (EXPECT_SUCCESS() && whole) {
+        ExpectIntGT(n = test_dtls_frag_range((const byte*)flight, sizes[0],
+            first, shBody - first, 1, frag, (int)sizeof(frag)), 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)frag,
+            n), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(ssl_c->msgsReceived.got_server_hello, 1);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes, 0);
+    }
+    if (EXPECT_SUCCESS() && sizes[0] > shSz) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight + shSz,
+            sizes[0] - shSz), 0);
+    }
+    off = sizes[0];
+    for (i = 1; EXPECT_SUCCESS() && i < count; i++) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight + off,
+            sizes[i]), 0);
+        off += sizes[i];
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(ssl_c->msgsReceived.got_server_hello, 1);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_s, data, (int)sizeof(data)),
+        (int)sizeof(data));
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+        (int)sizeof(data));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+
+/* On a connected object, whose records authenticate, DtlsMsgStore() is called
+ * as the handshake code calls it: a fragment that contradicts the message
+ * held is an error that ends the connection, one that agrees is harmless. */
+static int test_dtls_rx_store_auth(method_provider method_c,
+        method_provider method_s)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    DtlsMsg* msg = NULL;
+    byte a[32];
+    byte t[32];
+    word16 epoch = 0;
+    int ret = 0;
+    word32 i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    for (i = 0; i < sizeof(a); i++)
+        a[i] = (byte)(i + 1);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    /* Before the handshake nothing authenticates: the fragment that
+     * contradicts replaces the message held */
+    ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, a, 32, certificate, 0, 16,
+        ssl_s->heap), 0);
+    ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, a, 33, certificate, 0, 16,
+        ssl_s->heap), 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 1);
+    dfbr_free_list(ssl_s);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+        epoch = ssl_s->keys.curEpoch;
+#ifdef WOLFSSL_DTLS13
+        if (ssl_s->options.tls1_3)
+            epoch = (word16)w64GetLow32(ssl_s->keys.curEpoch64);
 #endif
+    }
+    /* The last record the server read is protected */
+    ExpectIntNE(epoch, 0);
+
+    ExpectIntEQ(DtlsMsgStore(ssl_s, epoch, 20, a, 32, certificate, 0, 16,
+        ssl_s->heap), 0);
+    ExpectNotNull(msg = DtlsMsgFind(ssl_s->dtls_rx_msg_list, epoch, 20));
+    /* An exact duplicate, an overlap with the same bytes */
+    ExpectIntEQ(DtlsMsgStore(ssl_s, epoch, 20, a, 32, certificate, 0, 16,
+        ssl_s->heap), 0);
+    ExpectIntEQ(DtlsMsgStore(ssl_s, epoch, 20, a + 8, 32, certificate, 8, 16,
+        ssl_s->heap), 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 1);
+    /* An overlap with another byte */
+    XMEMCPY(t, a, sizeof(t));
+    t[23] ^= 1;
+    ret = DtlsMsgStore(ssl_s, epoch, 20, t + 16, 32, certificate, 16, 16,
+        ssl_s->heap);
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    /* Another length, another type */
+    ret = DtlsMsgStore(ssl_s, epoch, 20, a + 24, 33, certificate, 24, 8,
+        ssl_s->heap);
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    ret = DtlsMsgStore(ssl_s, epoch, 20, a + 24, 32, certificate_verify, 24,
+        8, ssl_s->heap);
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    /* Nothing of the message held changed */
+    if (msg != NULL) {
+        ExpectIntEQ(msg->sz, 32);
+        ExpectIntEQ(msg->type, certificate);
+        ExpectIntEQ(msg->bytesReceived, 24);
+        ExpectIntEQ(msg->fragBucketListCount, 1);
+        if (msg->fragBucketList != NULL)
+            ExpectBufEQ(msg->fragBucketList->buf, a, 24);
+    }
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_DTLS_MTU) && (defined(WOLFSSL_DTLS13) || \
+    (!defined(WOLFSSL_NO_TLS12) && defined(HAVE_SECURE_RENEGOTIATION)))
+/* The client holds the first fragment of a protected message of the server's
+ * flight, and the server resends the flight: the fragment arrives again.
+ * kind 0: nothing else, the duplicate is harmless.
+ * kind 1: a byte the client holds differs.
+ * kind 2: the message the client holds has another length.
+ * kind 3: it has another type.
+ * scr: the flight of a DTLS 1.2 renegotiation, which is protected. */
+static int test_dtls_rx_auth_resend(method_provider method_c,
+        method_provider method_s, int scr, int kind)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static char flight[TEST_MEMIO_BUF_SZ];
+    int sizes[TEST_MEMIO_MAX_MSGS];
+    const word16 mtu = 1000; /* below the certificate message size */
+    DtlsMsg* held = NULL;
+    byte junk[8];
+    byte data[4];
+    byte buf[8];
+    int count = 0;
+    int off = 0;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(junk, 0x5a, sizeof(junk));
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    if (scr) {
+#ifdef HAVE_SECURE_RENEGOTIATION
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s, mtu), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_Rehandshake(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntGT(test_ctx.c_len, 0);
+#endif
+    }
+    else {
+        /* Fragment the server's certificate. The MTU also caps what the
+         * server reads, so the client gets it too: its default MTU is the
+         * record size in a WOLFSSL_SCTP build. The ClientHello then fits
+         * with room for a cookie. */
+        ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, mtu), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s, mtu), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntLE(test_ctx.s_len + 128, mtu);
+        ExpectIntEQ(test_dtls_to_server_flight(&test_ctx, ssl_c, ssl_s),
+            TEST_SUCCESS);
+    }
+
+    /* The client reads the flight up to the first protected fragment it has
+     * to hold */
+    ExpectIntGT(count = test_dtls_take_flight(&test_ctx, flight,
+        (int)sizeof(flight), sizes), 1);
+    for (i = 0; EXPECT_SUCCESS() && i < count && held == NULL; i++) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight + off,
+            sizes[i]), 0);
+        off += sizes[i];
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        held = ssl_c->dtls_rx_msg_list;
+        if (held != NULL && held->epoch == 0)
+            held = NULL;
+    }
+    ExpectNotNull(held);
+    if (held != NULL) {
+        ExpectIntNE(held->epoch, 0);
+        ExpectIntEQ(held->ready, 0);
+        ExpectIntGT(held->bytesReceived, 8);
+        ExpectNotNull(held->fragBucketList);
+        ExpectNull(held->next);
+    }
+
+    if (EXPECT_SUCCESS() && kind == 1) {
+        held->fragBucketList->buf[0] ^= 1;
+    }
+    else if (EXPECT_SUCCESS() && kind >= 2) {
+        /* Another message in its place, stored as the handshake code does */
+        word16 epoch = held->epoch;
+        word32 seq = held->seq;
+        word32 sz = held->sz;
+        byte type = held->type;
+
+        if (kind == 2)
+            sz++;
+        else
+            type = (byte)(type == certificate ? certificate_verify :
+                certificate);
+        DtlsMsgListDelete(ssl_c->dtls_rx_msg_list, ssl_c->heap);
+        ssl_c->dtls_rx_msg_list = NULL;
+        ssl_c->dtls_rx_msg_list_sz = 0;
+        ssl_c->dtls_rx_msg_list_bytes = 0;
+        ExpectIntEQ(DtlsMsgStore(ssl_c, epoch, seq, junk, sz, type, 0,
+            (word32)sizeof(junk), ssl_c->heap), 0);
+    }
+
+    /* Nothing of the client reaches the server, which resends its flight */
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+#ifdef WOLFSSL_DTLS13
+    if (wolfSSL_dtls13_use_quick_timeout(ssl_s))
+        ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_s), WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntGT(test_ctx.c_len, 0);
+
+    if (kind == 0) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes, 0);
+        ExpectIntEQ(wolfSSL_write(ssl_s, data, (int)sizeof(data)),
+            (int)sizeof(data));
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+            (int)sizeof(data));
+    }
+    else {
+#ifdef WOLFSSL_EXTRA_ALERTS
+        WOLFSSL_ALERT_HISTORY h;
+#endif
+
+        /* The handshake ends on the fragment that contradicts */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+            WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+#ifdef WOLFSSL_EXTRA_ALERTS
+        /* As for a peer that exceeds the receive budget */
+        XMEMSET(&h, 0, sizeof(h));
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_tx.level, alert_fatal);
+        ExpectIntEQ(h.last_tx.code, handshake_failure);
+#endif
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+            WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* In the clear the newest wins: a planted message of another length does not
+ * block the genuine one. */
+int test_wolfSSL_DTLS_rx_plaintext_replaced(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+#ifndef WOLFSSL_NO_TLS12
+    EXPECT_TEST(test_dtls_rx_sh_replaced(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method));
+#endif
+#ifdef WOLFSSL_DTLS13
+    EXPECT_TEST(test_dtls_rx_sh_replaced(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method));
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* An authenticated peer that contradicts what it sent before is broken: the
+ * handshake ends. What it repeats is harmless. */
+int test_wolfSSL_DTLS_rx_auth_contradiction(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+#if defined(WOLFSSL_DTLS_MTU)
+    int kind;
+#endif
+
+#ifndef WOLFSSL_NO_TLS12
+    EXPECT_TEST(test_dtls_rx_store_auth(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method));
+#endif
+#ifdef WOLFSSL_DTLS13
+    EXPECT_TEST(test_dtls_rx_store_auth(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method));
+#endif
+#if defined(WOLFSSL_DTLS_MTU)
+    for (kind = 0; kind <= 3; kind++) {
+#if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SECURE_RENEGOTIATION)
+        EXPECT_TEST(test_dtls_rx_auth_resend(wolfDTLSv1_2_client_method,
+            wolfDTLSv1_2_server_method, 1, kind));
+#endif
+#ifdef WOLFSSL_DTLS13
+        EXPECT_TEST(test_dtls_rx_auth_resend(wolfDTLSv1_3_client_method,
+            wolfDTLSv1_3_server_method, 0, kind));
+#endif
+        if (EXPECT_FAIL()) {
+            printf("Failed at kind %d\n", kind);
+            break;
+        }
+    }
+#endif
+#endif
+    return EXPECT_RESULT();
+}
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
 /* A client holds as many fragments of a planted plaintext message as a
