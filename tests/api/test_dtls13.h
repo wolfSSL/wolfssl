@@ -48,11 +48,24 @@ int test_dtls13_drop_numbered_ahead(void);
 int test_dtls13_drop_stays_fatal(void);
 int test_dtls13_frag_store_fatal(void);
 int test_dtls13_clear_frees_rx_list(void);
+int test_dtls13_ch_pool_threads(void);
+int test_dtls13_ch_pool_stress_threads(void);
 int test_dtls13_ctx_cookie_secret_handoff(void);
 int test_dtls13_ctx_cookie_secret_set_ssl_ctx(void);
 int test_dtls13_ctx_cookie_secret_threads(void);
 int test_dtls13_ctx_cookie_secret_no_splice(void);
 int test_dtls13_ctx_cookie_secret_after_random(void);
+int test_dtls13_ch_pool_unit(void);
+int test_dtls13_ch_pool_head_check(void);
+int test_dtls13_ch_pool_adopt_fails(void);
+int test_dtls13_ch_pool_budget(void);
+int test_dtls13_ch_pool_evict_behind_own(void);
+int test_dtls13_ch_pool_accounting(void);
+int test_dtls13_ch_pool_evict_own_oldest(void);
+int test_dtls13_ch_pool_bucket_cap(void);
+int test_dtls13_ch_pool_list(void);
+int test_dtls13_ch_pool_peer_key(void);
+int test_dtls13_ch_pool_ctx_init(void);
 int test_dtls_empty_keyshare_with_cookie(void);
 int test_dtls13_missing_finished_client(void);
 int test_dtls13_missing_finished_server(void);
@@ -97,6 +110,17 @@ int test_dtls13_update_keys_want_write(void);
     TEST_DECL_GROUP("dtls13", test_dtls_frag_ch),                              \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_ch1_no_cookie),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_no_cookie_handoff),                  \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_unit),                      \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_head_check),                \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_adopt_fails),               \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_budget),                    \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_evict_behind_own),          \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_accounting),               \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_evict_own_oldest),         \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_bucket_cap),               \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_list),                     \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_peer_key),                  \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_ctx_init),                  \
     TEST_DECL_GROUP("dtls13", test_dtls13_auth_drops_plaintext_frags),       \
     TEST_DECL_GROUP("dtls13", test_dtls13_sh_drops_plaintext),               \
     TEST_DECL_GROUP("dtls13", test_dtls13_downgrade_keeps_plaintext),        \
@@ -109,6 +133,8 @@ int test_dtls13_update_keys_want_write(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_stays_fatal),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_store_fatal),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_clear_frees_rx_list),              \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_threads),                    \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_pool_stress_threads),             \
     TEST_DECL_GROUP("dtls13", test_dtls13_ctx_cookie_secret_handoff),          \
     TEST_DECL_GROUP("dtls13", test_dtls13_ctx_cookie_secret_set_ssl_ctx),      \
     TEST_DECL_GROUP("dtls13", test_dtls13_ctx_cookie_secret_threads),          \

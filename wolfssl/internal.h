@@ -1247,9 +1247,16 @@ enum {
 #endif
 
 /* Bytes a WOLFSSL's DTLS receive list retains, metadata included. Room for a
- * maximum certificate message and other buffered messages. */
+ * maximum certificate message and other buffered messages. A build with
+ * WOLFSSL_DTLS_CH_FRAG asserts it has room for the largest ClientHello. */
 #ifndef WOLFSSL_DTLS_RX_MAX_BYTES
     #define WOLFSSL_DTLS_RX_MAX_BYTES (MAX_HANDSHAKE_SZ + 16UL * 1024UL)
+#endif
+/* The most a WOLFSSL_CTX holds for ClientHellos whose cookie has not verified,
+ * counted like the above: one budget for all its servers, one entry per
+ * peer. */
+#ifndef WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES
+    #define WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES (64UL * 1024UL)
 #endif
 
 /* set minimum DH key size allowed */
@@ -3120,6 +3127,21 @@ struct WOLFSSL_SOCKADDR {
     void*        sa; /* pointer to the sockaddr_in or sockaddr_in6 */
 };
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* ClientHellos a DTLS 1.3 server holds before their cookie verifies, owned by
+ * a WOLFSSL_CTX whose heap each call takes. See DtlsChPoolStore(). */
+typedef struct DtlsChPool {
+    struct DtlsMsg* head;     /* least recently progressed entry */
+    struct DtlsMsg* tail;     /* most recently progressed entry */
+    size_t          bytes;    /* retained by the entries */
+    size_t          maxBytes; /* the budget */
+#ifndef SINGLE_THREADED
+    wolfSSL_Mutex   lock;     /* guards the list, its entries and the counts */
+#endif
+    byte            ready;    /* initialized: not a client context's */
+} DtlsChPool;
+#endif
+
 #if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
     !defined(NO_WOLFSSL_SERVER)
 /* Each cookie type gets its own key, an HMAC of a label under the context's
@@ -4813,6 +4835,10 @@ struct WOLFSSL_CTX {
 #if defined(WOLFSSL_DTLS) && \
     (defined(WOLFSSL_SCTP) || defined(WOLFSSL_DTLS_MTU))
     word16      dtlsMtuSz;        /* DTLS MTU size */
+#endif
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool      dtlsChPool;      /* unverified ClientHellos of all
+                                      * servers */
 #endif
 #if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
     !defined(NO_WOLFSSL_SERVER)
@@ -6743,8 +6769,21 @@ typedef struct DtlsMsg {
     byte            encrypted:1;
     word32          stamp;     /* the receive list's counter when the message
                                 * last gained bytes */
+#ifdef WOLFSSL_DTLS_CH_FRAG
+    struct DtlsMsg* prev;      /* entry before this one in the pool's list,
+                                * NULL outside it */
+    WOLFSSL_SOCKADDR peer;     /* remote address a pooled ClientHello is
+                                * keyed on */
+#endif
 } DtlsMsg;
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* A server's receive list is empty until a ClientHello verifies. Then it
+ * has room for whatever the ClientHello pool hands it: the largest message
+ * with every bucket a message may have. */
+wc_static_assert(WOLFSSL_DTLS_RX_MAX_BYTES >= MAX_HANDSHAKE_SZ +
+    sizeof(DtlsMsg) + WOLFSSL_DTLS_FRAG_POOL_SZ * sizeof(DtlsFragBucket));
+#endif
 
 #ifdef HAVE_NETX
 
@@ -8306,6 +8345,10 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
         #define DtlsMsgFind wolfSSL_DtlsMsgFind
         #define DtlsMsgStore wolfSSL_DtlsMsgStore
         #define DtlsMsgListRetainedBytes wolfSSL_DtlsMsgListRetainedBytes
+        #define DtlsChPoolInit wolfSSL_DtlsChPoolInit
+        #define DtlsChPoolFree wolfSSL_DtlsChPoolFree
+        #define DtlsChPoolClear wolfSSL_DtlsChPoolClear
+        #define DtlsChPoolStore wolfSSL_DtlsChPoolStore
     #endif /* WOLFSSL_API_PREFIX_MAP */
     WOLFSSL_LOCAL DtlsMsg* DtlsMsgNew(word32 sz, byte tx, void* heap);
     WOLFSSL_LOCAL void DtlsMsgDelete(DtlsMsg* item, void* heap);
@@ -8334,6 +8377,15 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 #ifdef WOLFSSL_DTLS13
     WOLFSSL_LOCAL void DtlsMsgRxListDropPlaintext(WOLFSSL* ssl);
 #endif
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_TEST_VIS int  DtlsChPoolInit(DtlsChPool* pool);
+    WOLFSSL_TEST_VIS void DtlsChPoolFree(DtlsChPool* pool, void* heap);
+    WOLFSSL_TEST_VIS void DtlsChPoolClear(DtlsChPool* pool, void* heap);
+    WOLFSSL_TEST_VIS int  DtlsChPoolStore(DtlsChPool* pool, void* heap,
+            const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
+            word32 dataSz, word32 fragOffset, word32 fragSz, void* outHeap,
+            DtlsMsg** out, const WOLFSSL* ssl, byte* isTls13);
+#endif
     WOLFSSL_LOCAL DtlsMsg* DtlsMsgInsert(DtlsMsg* head, DtlsMsg* item);
 
     WOLFSSL_LOCAL int  DtlsMsgPoolSave(WOLFSSL* ssl, const byte* data,
@@ -8361,6 +8413,10 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
             const byte* input, word32 fragSz, word32 msgSz);
     WOLFSSL_LOCAL void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13);
     WOLFSSL_LOCAL int DtlsChGoodCb(WOLFSSL* ssl);
+#ifdef WOLFSSL_DTLS_CH_FRAG
+    WOLFSSL_LOCAL int DoClientHelloStatelessHead(const WOLFSSL* ssl,
+            const byte* head, word32 headSz, word32 msgSz, byte* isTls13);
+#endif
 #endif /* !defined(NO_WOLFSSL_SERVER) */
 #if !defined(WOLFCRYPT_ONLY) && !defined(WOLFSSL_NO_SOCK) && \
     (defined(USE_WOLFSSL_IO) || defined(WOLFSSL_USER_IO))

@@ -88,7 +88,10 @@
  *     plaintext messages that least recently gained bytes, never the one the
  *     handshake waits for, and is dropped without an ACK if it still does
  *     not fit; an authenticated record past the byte bound evicts nothing
- *     and ends the connection.
+ *     and ends the connection. With WOLFSSL_DTLS_CH_FRAG the bound must have
+ *     room for a message of MAX_HANDSHAKE_SZ bytes in
+ *     WOLFSSL_DTLS_FRAG_POOL_SZ ranges, the most the ClientHello pool hands
+ *     a server: a smaller one does not compile.
  *     A fragment that contradicts the message held, with another type,
  *     another length or other bytes where they overlap, ends the connection
  *     from an authenticated record. From a plaintext one the newest wins: it
@@ -1255,6 +1258,22 @@ int DoClientHelloStateless(WOLFSSL* ssl, const byte* input, word32 fragSz,
         ret = SendStatelessReply(ssl, &ch, isTls13);
     return ret;
 }
+
+#ifdef WOLFSSL_DTLS_CH_FRAG
+/* The verdict on the first headSz bytes of a msgSz byte ClientHello, headSz
+ * below msgSz. Nothing is sent, written to ssl or read from the pool, so it
+ * may run with the pool locked: it takes only the cookie secret's lock.
+ * On 0, isTls13 is what ClientHelloStatelessCommit() takes. */
+int DoClientHelloStatelessHead(const WOLFSSL* ssl, const byte* head,
+        word32 headSz, word32 msgSz, byte* isTls13)
+{
+    WolfSSL_CH ch;
+
+    if (headSz >= msgSz)
+        return BAD_FUNC_ARG;
+    return ClientHelloStatelessVerdict(ssl, head, headSz, 1, &ch, isTls13);
+}
+#endif
 #endif /* !defined(NO_WOLFSSL_SERVER) */
 
 #if defined(WOLFSSL_DTLS_CID)
