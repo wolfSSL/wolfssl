@@ -46,12 +46,22 @@
  *       disable the cookie exchange on resumption
  *     - Continue like with a normal connection
  * WOLFSSL_DTLS_CH_FRAG
- *     Allow a server to process a fragmented second/verified (one containing a
- *     valid cookie response) ClientHello message. The first/unverified (one
- *     without a cookie extension) ClientHello MUST be unfragmented so that the
- *     DTLS server can process it statelessly. This is only implemented for
- *     DTLS 1.3. The user MUST call wolfSSL_dtls13_allow_ch_frag() on the server
- *     to explicitly enable this during runtime.
+ *     DTLS 1.3 ClientHello fragmentation. Server: reassemble a fragmented
+ *     ClientHello, before its cookie is verified too (RFC 9147 Section 5.5: a
+ *     receiver must buffer or process a fragment). Unverified fragments are
+ *     held in a pool per WOLFSSL_CTX, keyed on the remote address and bounded
+ *     by WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES, so any
+ *     stateless server of the context can complete them. A server turns
+ *     stateful as soon as the bytes held from the start of a ClientHello
+ *     carry a cookie that verifies. A server without the peer's address
+ *     holds nothing before that: it checks the cookie on a first fragment as
+ *     it arrives. On by default:
+ *     wolfSSL_CTX_dtls13_reassemble_ch_before_cookie() turns the holding off
+ *     and empties the pool, wolfSSL_dtls13_allow_ch_frag() the reassembly.
+ *     Client: send an empty key share when the first ClientHello would not fit
+ *     one datagram, at the cost of a HelloRetryRequest round trip.
+ *     With the cookie exchange disabled the server is stateful from the first
+ *     datagram and reassembles any ClientHello.
  * WOLFSSL_COOKIE_MAX_AGE
  *     Both cookies, the DTLS 1.2 HelloVerifyRequest one and the DTLS 1.3
  *     HelloRetryRequest one, carry their issue time under the MAC and stop

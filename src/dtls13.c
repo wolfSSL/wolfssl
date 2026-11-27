@@ -472,6 +472,14 @@ static int Dtls13ChBeforeCookie(WOLFSSL* ssl, enum HandShakeType type)
         type == client_hello && !IsEncryptionOn(ssl, 0);
 }
 
+/* Whether this server pools such fragments: reassembly before the cookie is
+ * on and the peer has an address to key them on */
+static int Dtls13ChPooled(const WOLFSSL* ssl)
+{
+    return ssl->options.dtls13ReassembleChBeforeCookie &&
+        ssl->buffers.dtlsCtx.peer.sz > 0;
+}
+
 /* A fragment's cookie failed. Answered as a whole ClientHello's is, by
  * DoTls13HandShakeMsgType(). */
 static int Dtls13ChBadCookie(WOLFSSL* ssl)
@@ -1939,6 +1947,44 @@ int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type)
     return 0;
 }
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* Pool a fragment of a ClientHello whose cookie has not verified, see
+ * DtlsChPoolStore(). When the cookie verifies there, the server turns
+ * stateful and takes every fragment held to its receive list. A message the
+ * fragment completes is processed like any other. */
+static int Dtls13ChFragToPool(WOLFSSL* ssl, const byte* frag, word32 msgSz,
+        word32 fragOff, word32 fragSz)
+{
+    DtlsMsg* out = NULL;
+    byte isTls13 = 0;
+    int ret;
+
+    WOLFSSL_MSG("Buffering fragment of an unverified ClientHello");
+    ret = DtlsChPoolStore(&ssl->ctx->dtlsChPool, ssl->ctx->heap,
+        &ssl->buffers.dtlsCtx.peer, ssl->keys.dtls_peer_handshake_number,
+        frag, msgSz, fragOff, fragSz, ssl->heap, &out, ssl, &isTls13);
+    /* The entry is gone: nothing of this peer is held */
+    if (ret == WC_NO_ERR_TRACE(INVALID_PARAMETER))
+        return Dtls13ChBadCookie(ssl);
+    if (out != NULL && !out->ready) {
+        /* The head verified. Stateful before the entry moves, as on a whole
+         * message */
+        ClientHelloStatelessCommit(ssl, isTls13);
+        /* The receive list is empty until here: the entry fits */
+        DtlsMsgRxListInsert(ssl, out);
+        WOLFSSL_MSG("ClientHello verified from its pooled head");
+        ret = DtlsChGoodCb(ssl);
+        if (ret != 0)
+            return ret;
+    }
+    else if (out != NULL)
+        DtlsMsgRxListInsert(ssl, out);
+    if (Dtls13NextMessageComplete(ssl))
+        return Dtls13ProcessBufferedMessages(ssl);
+    return 0;
+}
+#endif /* WOLFSSL_DTLS_CH_FRAG && !NO_WOLFSSL_SERVER */
+
 /**
  * Dtls13HandshakeRecv() - process an handshake message. Deal with
  fragmentation if needed
@@ -2085,6 +2131,13 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
     /* A fragment of a ClientHello whose cookie has not verified */
     if (!isComplete &&
             Dtls13ChBeforeCookie(ssl, (enum HandShakeType)handshakeType)) {
+        if (Dtls13ChPooled(ssl)) {
+            *processedSize = idx + fragLength;
+            return Dtls13ChFragToPool(ssl, input + idx, messageLength,
+                fragOff, fragLength);
+        }
+        /* A server that pools nothing judges a first fragment as it arrives
+         * and holds nothing before one verifies */
         if (!isFirst) {
             *processedSize = idx + fragLength;
             return 0;
@@ -4026,10 +4079,27 @@ int Dtls13CheckAEADFailLimit(WOLFSSL* ssl)
 #ifdef WOLFSSL_DTLS_CH_FRAG
 int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled)
 {
-    if ((ssl == NULL) || (ssl->options.side == WOLFSSL_CLIENT_END)) {
+    if (ssl == NULL)
+        return BAD_FUNC_ARG;
+    if (ssl->options.side == WOLFSSL_CLIENT_END) {
         return WOLFSSL_FAILURE;
     }
     ssl->options.dtls13ChFrag = !!enabled;
+    return WOLFSSL_SUCCESS;
+}
+
+int wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(WOLFSSL_CTX* ctx,
+    int enabled)
+{
+    if (ctx == NULL)
+        return BAD_FUNC_ARG;
+    if (ctx->method->side == WOLFSSL_CLIENT_END)
+        return WOLFSSL_FAILURE;
+    ctx->dtls13ReassembleChBeforeCookie = !!enabled;
+#ifndef NO_WOLFSSL_SERVER
+    if (!enabled)
+        DtlsChPoolClear(&ctx->dtlsChPool, ctx->heap);
+#endif
     return WOLFSSL_SUCCESS;
 }
 #endif
@@ -4037,7 +4107,9 @@ int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled)
 #ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME
 int wolfSSL_dtls13_no_hrr_on_resume(WOLFSSL *ssl, int enabled)
 {
-    if ((ssl == NULL) || (ssl->options.side == WOLFSSL_CLIENT_END)) {
+    if (ssl == NULL)
+        return BAD_FUNC_ARG;
+    if (ssl->options.side == WOLFSSL_CLIENT_END) {
         return WOLFSSL_FAILURE;
     }
     ssl->options.dtls13NoHrrOnResume = !!enabled;

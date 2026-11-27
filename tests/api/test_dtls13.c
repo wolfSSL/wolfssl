@@ -358,11 +358,44 @@ static int test_dtls13_reply_is_server_hello(
 #endif
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
-    && defined(WOLFSSL_DTLS_CH_FRAG) && defined(WOLFSSL_DTLS_MTU) \
-    && defined(WOLFSSL_AES_256)
+    && defined(WOLFSSL_DTLS_CH_FRAG) && defined(WOLFSSL_SEND_HRR_COOKIE) \
+    && ((defined(WOLFSSL_DTLS_MTU) && defined(WOLFSSL_AES_256)) || \
+        (defined(HAVE_ECC) && !defined(NO_ECC256)))
+/* Run the server until it has consumed every datagram queued for it. Whether
+ * a reply was produced is for the caller to check in test_ctx->c_len.
+ * negotiate: read with wolfSSL_negotiate(). Unlike wolfSSL_accept() it does
+ * the scheduled work, ACKs included, before the ClientHello is done. It skips
+ * the generic accept path, which decides whether the server starts out
+ * stateful. */
+static int test_dtls13_server_read(struct test_memio_ctx* test_ctx,
+        WOLFSSL* ssl_s, int negotiate)
+{
+    EXPECT_DECLS;
+
+    while (test_ctx->s_len > 0 && EXPECT_SUCCESS()) {
+        int s_len = test_ctx->s_len;
+
+        ExpectIntEQ(negotiate ? wolfSSL_negotiate(ssl_s) :
+            wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        /* Fail if we didn't advance the buffer to avoid infinite loops */
+        ExpectIntLT(test_ctx->s_len, s_len);
+    }
+    /* Expect all fragments read */
+    ExpectIntEQ(test_ctx->s_len, 0);
+    return EXPECT_RESULT();
+}
+
+static int test_dtls13_server_read_all(struct test_memio_ctx* test_ctx,
+        WOLFSSL* ssl_s)
+{
+    return test_dtls13_server_read(test_ctx, ssl_s, 0);
+}
+
+#ifdef WOLFSSL_SEND_HRR_COOKIE
 /* Deliver test_dtls13_four_frag_ch to the server one record per datagram and
- * run the server until it has consumed every datagram. Whether a reply was
- * produced is for the caller to check in test_ctx->c_len. */
+ * run the server until it has consumed every datagram. */
 static int test_dtls13_inject_four_frag_ch(struct test_memio_ctx* test_ctx,
         WOLFSSL* ssl_s)
 {
@@ -387,21 +420,10 @@ static int test_dtls13_inject_four_frag_ch(struct test_memio_ctx* test_ctx,
     }
     ExpectIntEQ(records, 4);
     ExpectIntEQ(test_ctx->s_len, sizeof(test_dtls13_four_frag_ch));
-    /* wolfSSL_accept(), not wolfSSL_negotiate(): applications enter through
-     * the generic accept path and it decides whether the server starts out
-     * stateful. */
-    while (test_ctx->s_len > 0 && EXPECT_SUCCESS()) {
-        int s_len = test_ctx->s_len;
-        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
-        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
-            WOLFSSL_ERROR_WANT_READ);
-        /* Fail if we didn't advance the buffer to avoid infinite loops */
-        ExpectIntLT(test_ctx->s_len, s_len);
-    }
-    /* Expect all fragments read */
-    ExpectIntEQ(test_ctx->s_len, 0);
+    ExpectIntEQ(test_dtls13_server_read_all(test_ctx, ssl_s), TEST_SUCCESS);
     return EXPECT_RESULT();
 }
+#endif
 #endif
 
 /* The retained bytes a pool holds for unverified ClientHellos */
@@ -538,6 +560,43 @@ static DtlsMsg* test_dtls13_pool_unlink(DtlsChPool* pool,
 }
 #endif
 
+#ifdef TEST_DTLS13_CH_FRAG
+/* The context's pool */
+static DtlsChPool* test_dtls13_ch_pool(WOLFSSL* s)
+{
+    if (s == NULL || s->ctx == NULL)
+        return NULL;
+    return &s->ctx->dtlsChPool;
+}
+
+/* Nothing of an unverified ClientHello is held: not in the context's pool
+ * and not in the object's receive list */
+static int test_dtls13_nothing_held(WOLFSSL* s)
+{
+    const DtlsChPool* p = test_dtls13_ch_pool(s);
+
+    return p != NULL && test_dtls13_pool_count(p) == 0 &&
+        test_dtls13_pool_bytes(p) == 0 && p->tail == NULL &&
+        s->dtls_rx_msg_list == NULL;
+}
+
+/* A server of ctx_s that pools nothing, while the ones created before and
+ * after it do: an object takes the context's setting when it is created.
+ * Empties the pool. */
+static WOLFSSL* test_dtls13_server_no_pool(WOLFSSL_CTX* ctx_s)
+{
+    WOLFSSL* s = NULL;
+
+    if (wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 0) ==
+            WOLFSSL_SUCCESS) {
+        s = wolfSSL_new(ctx_s);
+        (void)wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 1);
+    }
+    return s;
+}
+
+#endif
+
 #ifdef TEST_DTLS13_COOKIE
 /* Point the server at the buffers and the peer identity of the next datagrams.
  * Memio has no address, so wolfSSL_dtls_set_peer() supplies one. */
@@ -547,6 +606,115 @@ static int test_dtls13_server_peer(WOLFSSL* ssl_s,
     wolfSSL_SetIOReadCtx(ssl_s, test_ctx);
     wolfSSL_SetIOWriteCtx(ssl_s, test_ctx);
     return wolfSSL_dtls_set_peer(ssl_s, &peerId, sizeof(peerId));
+}
+#endif
+
+#ifdef TEST_DTLS13_CH_FRAG
+/* Write fragment fragIdx of the message in rec, fragSz body bytes at most, as
+ * test_dtls_frag_range(). Returns the size, 0 past the end, or -1. */
+static int test_dtls13_frag_record(const byte* rec, int recSz, int fragSz,
+        int fragIdx, byte* out, int outSz)
+{
+    const int hdrSz = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    word32 msgLen, fragOff, fragLen;
+
+    if (recSz < hdrSz)
+        return -1;
+    ato24(rec + DTLS_RECORD_HEADER_SZ + 1, &msgLen);
+    if ((word32)recSz != (word32)hdrSz + msgLen)
+        return -1;
+    fragOff = (word32)fragIdx * (word32)fragSz;
+    if (fragOff >= msgLen)
+        return 0;
+    fragLen = msgLen - fragOff;
+    if (fragLen > (word32)fragSz)
+        fragLen = (word32)fragSz;
+    return test_dtls_frag_range(rec, recSz, fragOff, fragLen,
+        (word32)fragIdx, out, outSz);
+}
+
+/* Queue fragment fragIdx of the message in rec for the server. Returns 1 when
+ * queued, 0 when there is no such fragment, -1 on error. */
+static int test_dtls13_inject_frag(struct test_memio_ctx* test_ctx,
+        const byte* rec, int recSz, int fragSz, int fragIdx)
+{
+    byte frag[TEST_MEMIO_BUF_SZ];
+    int n = test_dtls13_frag_record(rec, recSz, fragSz, fragIdx, frag,
+        (int)sizeof(frag));
+    if (n <= 0)
+        return n;
+    if (test_memio_inject_message(test_ctx, 0, (const char*)frag, n) != 0)
+        return -1;
+    return 1;
+}
+
+/* Queue body bytes [off, off + len) of the message in rec for the server as
+ * a record of its own, numbered recSeqAdd later */
+static int test_dtls13_inject_range(struct test_memio_ctx* test_ctx,
+        const byte* rec, int recSz, word32 off, word32 len, word32 recSeqAdd)
+{
+    EXPECT_DECLS;
+    byte frag[TEST_MEMIO_BUF_SZ];
+    int fragSz = 0;
+
+    ExpectIntGT(fragSz = test_dtls_frag_range(rec, recSz, off, len, recSeqAdd,
+        frag, (int)sizeof(frag)), 0);
+    ExpectIntEQ(test_memio_inject_message(test_ctx, 0, (const char*)frag,
+        fragSz), 0);
+    return EXPECT_RESULT();
+}
+
+/* The same, and run server s until it has read it */
+static int test_dtls13_deliver_range(struct test_memio_ctx* test_ctx,
+        WOLFSSL* s, const byte* rec, int recSz, word32 off, word32 len,
+        word32 recSeqAdd)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(test_dtls13_inject_range(test_ctx, rec, recSz, off, len,
+        recSeqAdd), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_server_read_all(test_ctx, s), TEST_SUCCESS);
+    return EXPECT_RESULT();
+}
+
+/* Server s gets the first fragSz body bytes of the ClientHello in rec from
+ * peer first, then first + 1 and so on until its context's pool is full and
+ * evicts for one of them. Returns that peer, or -1. */
+static int test_dtls13_fill_pool(struct test_memio_ctx* test_ctx, WOLFSSL* s,
+        const byte* rec, int recSz, int fragSz, int first)
+{
+    const DtlsChPool* pool = test_dtls13_ch_pool(s);
+    /* An entry holds its fragSz bytes at least: this many do not all fit */
+    int last = first + (int)(TEST_DTLS_RX_UNVERIFIED_LIMIT / (size_t)fragSz);
+    int peer;
+
+    for (peer = first; peer <= last; peer++) {
+        int count = test_dtls13_pool_count(pool);
+
+        if (test_dtls13_server_peer(s, test_ctx, peer) != WOLFSSL_SUCCESS ||
+                test_dtls13_inject_frag(test_ctx, rec, recSz, fragSz, 0) != 1 ||
+                test_dtls13_server_read_all(test_ctx, s) != TEST_SUCCESS ||
+                test_ctx->c_len != 0)
+            return -1;
+        if (test_dtls13_pool_count(pool) <= count)
+            return peer;
+    }
+    return -1;
+}
+
+/* Queue every fragment of the message in rec for the server, one datagram
+ * each. Returns the number of fragments, or -1 on error. */
+static int test_dtls13_inject_fragmented(struct test_memio_ctx* test_ctx,
+        const byte* rec, int recSz, int fragSz)
+{
+    int i;
+    for (i = 0; ; i++) {
+        int ret = test_dtls13_inject_frag(test_ctx, rec, recSz, fragSz, i);
+        if (ret < 0)
+            return -1;
+        if (ret == 0)
+            return i;
+    }
 }
 #endif
 
@@ -563,6 +731,234 @@ static int test_dtls13_take_ch(struct test_memio_ctx* test_ctx,
     ExpectIntEQ(test_ctx->s_msg_count, 1);
     ExpectIntEQ(test_memio_copy_message(test_ctx, 0, (char*)ch, chSz, 0), 0);
     test_memio_clear_buffer(test_ctx, 0);
+    return EXPECT_RESULT();
+}
+#endif
+
+#ifdef TEST_DTLS13_CH_FRAG
+/* The low 32 bits of the number of the plaintext record rec */
+static word32 test_dtls13_record_seq(const byte* rec)
+{
+    word32 seq;
+
+    ato32(rec + DTLS_RECORD_HEADER_SZ - 6, &seq);
+    return seq;
+}
+
+/* The offset in the body of the ClientHello in the plaintext DTLS record ch
+ * just past its cookie extension, or 0 when it has none. */
+static int test_dtls13_ch_cookie_end(const byte* ch, int chSz)
+{
+    const byte* body = ch + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    int sz = chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ;
+    /* past legacy_version and random */
+    int idx = OPAQUE16_LEN + RAN_LEN;
+    int end;
+    word16 len;
+
+    /* legacy_session_id and the DTLS cookie field */
+    if (idx >= sz)
+        return 0;
+    idx += 1 + body[idx];
+    if (idx >= sz)
+        return 0;
+    idx += 1 + body[idx];
+    /* cipher_suites */
+    if (idx + OPAQUE16_LEN > sz)
+        return 0;
+    ato16(body + idx, &len);
+    idx += OPAQUE16_LEN + len;
+    /* legacy_compression_methods */
+    if (idx >= sz)
+        return 0;
+    idx += 1 + body[idx];
+    /* extensions */
+    if (idx + OPAQUE16_LEN > sz)
+        return 0;
+    ato16(body + idx, &len);
+    idx += OPAQUE16_LEN;
+    end = idx + len;
+    if (end > sz)
+        return 0;
+    while (idx + 2 * OPAQUE16_LEN <= end) {
+        word16 type;
+
+        ato16(body + idx, &type);
+        ato16(body + idx + OPAQUE16_LEN, &len);
+        idx += 2 * OPAQUE16_LEN + len;
+        if (idx > end)
+            return 0;
+        if (type == TLSX_COOKIE)
+            return idx;
+    }
+    return 0;
+}
+
+#ifndef WOLFSSL_NO_TLS12
+/* Offset of the extensions in the body of a DTLS 1.2 ClientHello, or 0 when
+ * the body ends before them */
+static word32 test_dtls12_ch_ext_offset(const byte* body, word32 bodySz)
+{
+    word32 off = OPAQUE16_LEN + RAN_LEN;
+    word16 suitesSz;
+
+    if (off >= bodySz)
+        return 0;
+    off += 1 + body[off];
+    if (off >= bodySz)
+        return 0;
+    off += 1 + body[off];
+    if (off + OPAQUE16_LEN > bodySz)
+        return 0;
+    ato16(body + off, &suitesSz);
+    off += OPAQUE16_LEN + suitesSz;
+    if (off >= bodySz)
+        return 0;
+    off += 1 + body[off];
+    return off < bodySz ? off : 0;
+}
+#endif
+
+/* A DTLS 1.2 client and a server that can downgrade */
+#define TEST_CH2_DTLS12    0x1
+/* The server sends more ACKs and reads with wolfSSL_negotiate() */
+#define TEST_CH2_MORE_ACKS 0x2
+
+/* A client and a server past its stateless reply to the first ClientHello,
+ * ch1. The second ClientHello, ch, is not delivered: one record numbered seq
+ * with a body of bodySz bytes. The cookie check needs the first cut of them. */
+typedef struct test_dtls13_ch2 {
+    WOLFSSL_CTX* ctx_c;
+    WOLFSSL_CTX* ctx_s;
+    WOLFSSL* ssl_c;
+    WOLFSSL* ssl_s;
+    struct test_memio_ctx test_ctx;
+    byte ch1[TEST_MEMIO_BUF_SZ];
+    byte ch[TEST_MEMIO_BUF_SZ];
+    int ch1Sz;
+    int chSz;
+    int bodySz;
+    int cut;
+    word32 seq;
+    /* Record number of the server's stateless reply */
+    word32 replySeq;
+    int flags;
+} test_dtls13_ch2;
+
+/* Run the server until it has read every datagram queued for it */
+static int test_dtls13_ch2_read(test_dtls13_ch2* t)
+{
+    return test_dtls13_server_read(&t->test_ctx, t->ssl_s,
+        t->flags & TEST_CH2_MORE_ACKS);
+}
+
+/* The client and the server, before the first ClientHello. peerId is the
+ * server's peer address, 0 for none. flags are TEST_CH2_*. */
+static int test_dtls13_ch2_new(test_dtls13_ch2* t, int peerId, int flags)
+{
+    EXPECT_DECLS;
+    int group = WOLFSSL_ECC_SECP256R1;
+
+    XMEMSET(t, 0, sizeof(*t));
+    t->flags = flags;
+    if (flags & TEST_CH2_DTLS12) {
+#ifndef WOLFSSL_NO_TLS12
+        ExpectIntEQ(test_memio_setup(&t->test_ctx, &t->ctx_c, &t->ctx_s,
+            &t->ssl_c, &t->ssl_s, wolfDTLSv1_2_client_method,
+            wolfDTLS_server_method), 0);
+#else
+        return TEST_FAIL;
+#endif
+    }
+    else {
+        ExpectIntEQ(test_memio_setup(&t->test_ctx, &t->ctx_c, &t->ctx_s,
+            &t->ssl_c, &t->ssl_s, wolfDTLSv1_3_client_method,
+            wolfDTLSv1_3_server_method), 0);
+        /* One classical group keeps a ClientHello small, in one record */
+        ExpectIntEQ(wolfSSL_set_groups(t->ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    }
+    if (peerId != 0) {
+        ExpectIntEQ(test_dtls13_server_peer(t->ssl_s, &t->test_ctx, peerId),
+            WOLFSSL_SUCCESS);
+    }
+    if (flags & TEST_CH2_MORE_ACKS)
+        wolfSSL_dtls13_set_send_more_acks(t->ssl_s, 1);
+    return EXPECT_RESULT();
+}
+
+/* The first ClientHello, the server's stateless reply to it and the second
+ * ClientHello */
+static int test_dtls13_ch2_take(test_dtls13_ch2* t)
+{
+    EXPECT_DECLS;
+    int isHrr = 0;
+
+    t->ch1Sz = (int)sizeof(t->ch1);
+    t->chSz = (int)sizeof(t->ch);
+    ExpectIntEQ(wolfSSL_connect(t->ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(t->ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_memio_copy_message(&t->test_ctx, 0, (char*)t->ch1,
+        &t->ch1Sz, 0), 0);
+    ExpectIntEQ(test_dtls13_ch2_read(t), TEST_SUCCESS);
+    ExpectIntGT(t->test_ctx.c_len, DTLS_RECORD_HEADER_SZ);
+    ExpectIntEQ(t->ssl_s->options.dtlsStateful, 0);
+    if (!(t->flags & TEST_CH2_DTLS12)) {
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&t->test_ctx, &isHrr),
+            1);
+        ExpectIntEQ(isHrr, 1);
+    }
+    if (EXPECT_SUCCESS())
+        t->replySeq = test_dtls13_record_seq(t->test_ctx.c_buff);
+
+    ExpectIntEQ(test_dtls13_take_ch(&t->test_ctx, t->ssl_c, t->ch, &t->chSz),
+        TEST_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        t->bodySz = t->chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ;
+        t->seq = test_dtls13_record_seq(t->ch);
+        if (!(t->flags & TEST_CH2_DTLS12))
+            t->cut = test_dtls13_ch_cookie_end(t->ch, t->chSz);
+#ifndef WOLFSSL_NO_TLS12
+        else {
+            t->cut = (int)test_dtls12_ch_ext_offset(t->ch +
+                DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ,
+                (word32)t->bodySz);
+        }
+#endif
+    }
+    ExpectIntGT(t->cut, 0);
+    /* Room for two fragments past the head */
+    ExpectIntGE(t->bodySz - t->cut, 2);
+    return EXPECT_RESULT();
+}
+
+static int test_dtls13_ch2_setup(test_dtls13_ch2* t, int peerId, int flags)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(test_dtls13_ch2_new(t, peerId, flags), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_ch2_take(t), TEST_SUCCESS);
+    return EXPECT_RESULT();
+}
+
+static void test_dtls13_ch2_free(test_dtls13_ch2* t)
+{
+    wolfSSL_free(t->ssl_c);
+    wolfSSL_free(t->ssl_s);
+    wolfSSL_CTX_free(t->ctx_c);
+    wolfSSL_CTX_free(t->ctx_s);
+}
+
+/* Deliver body bytes [off, off + len) of the second ClientHello to the
+ * server as a record of its own, numbered seq + add */
+static int test_dtls13_ch2_deliver(test_dtls13_ch2* t, int off, int len,
+        word32 add)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(test_dtls13_inject_range(&t->test_ctx, t->ch, t->chSz,
+        (word32)off, (word32)len, add), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_ch2_read(t), TEST_SUCCESS);
     return EXPECT_RESULT();
 }
 #endif
@@ -602,8 +998,14 @@ int test_dtls_frag_ch(void)
     static unsigned int DUMMY_MTU = 256;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
-    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, NULL,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    /* Hold nothing before the cookie verifies: a fragmented first ClientHello
+     * is dropped, a second one accepted from the fragment with the cookie. */
+    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s, NULL, &ssl_s, NULL,
+        wolfDTLSv1_3_server_method), 0);
 
     /* Fragment msgs */
     ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, DUMMY_MTU), WOLFSSL_SUCCESS);
@@ -636,6 +1038,8 @@ int test_dtls_frag_ch(void)
         TEST_SUCCESS);
     /* Expect quietly dropping fragmented first CH */
     ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
 
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
     /* Disable ECH as it pushes it over our MTU */
@@ -778,6 +1182,7 @@ int test_dtls13_frag_ch1_no_cookie(void)
             ExpectIntEQ(test_ctx.s_len, 0);
             if (records == 0) {
                 ExpectNotNull(ssl_s->dtls_rx_msg_list);
+                ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
                 ExpectIntEQ(test_ctx.c_len, 0);
                 ExpectIntEQ(ssl_s->keys.dtls_expected_peer_handshake_number, 0);
                 /* A retransmitted first fragment must not notify. */
@@ -878,6 +1283,1857 @@ int test_dtls13_no_cookie_handoff(void)
     return EXPECT_RESULT();
 }
 
+/* The context's setting, its argument checks and its default. An object takes
+ * it when it is created. */
+int test_dtls13_reassemble_ch_before_cookie_api(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
+    && defined(WOLFSSL_DTLS_CH_FRAG) && defined(WOLFSSL_SEND_HRR_COOKIE)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    WOLFSSL *off = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+
+    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(NULL, 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_c, 1),
+        WOLFSSL_FAILURE);
+
+    /* On by default. An object keeps what the context had when it was
+     * created. */
+    ExpectIntEQ(ssl_s->options.dtls13ReassembleChBeforeCookie, 1);
+    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(ssl_s->options.dtls13ReassembleChBeforeCookie, 1);
+    ExpectNotNull(off = wolfSSL_new(ctx_s));
+    ExpectIntEQ(off != NULL ? off->options.dtls13ReassembleChBeforeCookie : -1,
+        0);
+    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(off != NULL ? off->options.dtls13ReassembleChBeforeCookie : -1,
+        0);
+
+#if defined(HAVE_ECC) && !defined(NO_ECC256)
+    {
+        int group = WOLFSSL_ECC_SECP256R1;
+        byte ch[TEST_MEMIO_BUF_SZ];
+        int chSz = (int)sizeof(ch);
+        int piece;
+
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+            TEST_SUCCESS);
+        piece = (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 1) /
+            2;
+
+        ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, 2),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0), 1);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+
+        /* A server created with the setting off adds nothing: the entries
+         * belong to the context */
+        ExpectIntEQ(test_dtls13_server_peer(off, &test_ctx, 3),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0), 1);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, off),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+        ExpectNull(test_dtls13_held_for(&ctx_s->dtlsChPool, 3));
+        ExpectNull(off != NULL ? off->dtls_rx_msg_list : NULL);
+
+        /* Without a peer address nothing is held */
+        ExpectIntEQ(wolfSSL_dtls_set_peer(ssl_s, NULL, 0), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0), 1);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+        ExpectNull(ssl_s->dtls_rx_msg_list);
+
+        /* Turning the context off drops what its pool holds */
+        ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 0),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+        ExpectIntEQ(test_dtls13_pool_bytes(&ctx_s->dtlsChPool), 0);
+        ExpectNull(test_dtls13_pool_head(&ctx_s->dtlsChPool));
+        ExpectIntEQ(test_ctx.c_len, 0);
+    }
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(off);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fragmented first ClientHello is reassembled and answered with a HRR, the
+ * server still stateless after. Without a peer address it is dropped. */
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch1_reassemble_ex(int peerId)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    int chSz = (int)sizeof(ch);
+    int isHrr = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    if (peerId != 0) {
+        ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, peerId),
+            WOLFSSL_SUCCESS);
+    }
+
+    /* Canned four-fragment first ClientHello */
+    ExpectIntEQ(test_dtls13_inject_four_frag_ch(&test_ctx, ssl_s),
+        TEST_SUCCESS);
+    if (peerId != 0) {
+        ExpectIntGT(test_ctx.c_len, 0);
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+        ExpectIntEQ(isHrr, 1);
+    }
+    else {
+        ExpectIntEQ(test_ctx.c_len, 0);
+    }
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectTrue(test_dtls13_nothing_held(ssl_s));
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(ssl_s)));
+    test_memio_clear_buffer(&test_ctx, 1);
+
+    /* Real client. One classical group keeps its first ClientHello small and
+     * in one record, which the test then splits into three datagrams. */
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_fragmented(&test_ctx, ch, chSz,
+        (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) / 3), 3);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    if (peerId == 0) {
+        /* No address: dropped. The whole ClientHello is answered. */
+        ExpectIntEQ(test_ctx.c_len, 0);
+        ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+        ExpectTrue(test_dtls13_nothing_held(ssl_s));
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)ch,
+            chSz), 0);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+    }
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectTrue(test_dtls13_nothing_held(ssl_s));
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(ssl_s)));
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_ch1_reassemble(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch1_reassemble_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch1_reassemble_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The second ClientHello fragmented with the cookie past the first fragment,
+ * as every peer sends it. Completed before the cookie check, or dropped. */
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch2_cookie_not_first_ex(int peerId)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    WOLFSSL *off = NULL;
+    /* Shorter than legacy_version, random and the length bytes before the
+     * extensions, so the first fragment holds no extension at all. */
+    const int fragSz = 40;
+    int isHrr = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId, 0), TEST_SUCCESS);
+    ExpectNotNull(off = test_dtls13_server_no_pool(t.ctx_s));
+    wolfSSL_SetIOReadCtx(off, &t.test_ctx);
+    wolfSSL_SetIOWriteCtx(off, &t.test_ctx);
+    if (peerId != 0) {
+        ExpectIntEQ(test_dtls13_server_peer(off, &t.test_ctx, peerId),
+            WOLFSSL_SUCCESS);
+    }
+
+    /* A server that holds nothing before the cookie verifies drops every
+     * fragment */
+    ExpectIntGE(test_dtls13_inject_fragmented(&t.test_ctx, t.ch, t.chSz,
+        fragSz), 3);
+    ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, off), TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(off != NULL ? off->options.dtlsStateful : -1, 0);
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)), 0);
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(t.ssl_s)));
+    ExpectNull(off != NULL ? off->dtls_rx_msg_list : NULL);
+
+    /* Reassembled, cookie verified on the complete message, server flight */
+    ExpectIntGE(test_dtls13_inject_fragmented(&t.test_ctx, t.ch, t.chSz,
+        fragSz), 3);
+    ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+        TEST_SUCCESS);
+    if (peerId == 0) {
+        /* No address: dropped. The whole ClientHello is answered. */
+        ExpectIntEQ(t.test_ctx.c_len, 0);
+        ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+        ExpectTrue(test_dtls13_nothing_held(t.ssl_s));
+        ExpectIntEQ(test_memio_inject_message(&t.test_ctx, 0, (const char*)t.ch,
+            t.chSz), 0);
+        ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+            TEST_SUCCESS);
+    }
+    ExpectIntGT(t.test_ctx.c_len, 0);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectTrue(test_dtls13_nothing_held(t.ssl_s));
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(t.ssl_s)));
+
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(off);
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_ch2_cookie_not_first(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch2_cookie_not_first_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_cookie_not_first_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The second ClientHello fragmented with the cookie in the first fragment,
+ * which arrives last: the held rest completes it at once. Without a peer
+ * address the rest is not held and the client must resend it. */
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch2_cookie_frag_last_ex(int peerId)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    byte frag[TEST_MEMIO_BUF_SZ];
+    int fragSz = 0;
+    /* Three fragments: the first ends just past the cookie extension and the
+     * rest of the body is split in two. */
+    int off[3] = { 0, 0, 0 };
+    int len[3] = { 0, 0, 0 };
+    int i;
+    int isHrr = 1;
+    /* The later fragments are not there when the first verifies */
+    int late = peerId == 0;
+    DtlsChPool* pool = NULL;
+    DtlsMsg* held = NULL;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId, 0), TEST_SUCCESS);
+    len[0] = t.cut;
+    off[1] = len[0];
+    len[1] = (t.bodySz - len[0]) / 2;
+    off[2] = off[1] + len[1];
+    len[2] = t.bodySz - off[2];
+
+    /* The later fragments are held: no reply, still stateless. Without an
+     * address they are dropped. */
+    for (i = 1; i < 3 && EXPECT_SUCCESS(); i++) {
+        ExpectIntGT(fragSz = test_dtls_frag_range(t.ch, t.chSz,
+            (word32)off[i], (word32)len[i], (word32)i, frag, (int)sizeof(frag)),
+            0);
+        ExpectIntEQ(test_memio_inject_message(&t.test_ctx, 0,
+            (const char*)frag, fragSz), 0);
+    }
+    ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+    ExpectNotNull(pool = test_dtls13_ch_pool(t.ssl_s));
+    if (peerId != 0) {
+        ExpectIntEQ(test_dtls13_pool_count(pool), 1);
+        ExpectTrue(test_dtls13_pool_ok(pool));
+        ExpectNotNull(held = test_dtls13_pool_head(pool));
+        ExpectIntEQ(held != NULL ? (int)held->bytesReceived : -1,
+            len[1] + len[2]);
+        ExpectNull(t.ssl_s->dtls_rx_msg_list);
+    }
+    else {
+        ExpectTrue(test_dtls13_nothing_held(t.ssl_s));
+    }
+
+    /* The first fragment verifies the cookie and, with the rest held, completes
+     * the message at once. Otherwise the server waits for a resend. */
+    ExpectIntEQ(test_dtls13_inject_range(&t.test_ctx, t.ch, t.chSz,
+        (word32)off[0], (word32)len[0], 0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    if (late) {
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 0);
+        ExpectIntEQ(test_dtls13_pool_count(pool), 0);
+        ExpectTrue(test_dtls13_pool_ok(pool));
+        ExpectNotNull(t.ssl_s->dtls_rx_msg_list);
+        test_memio_clear_buffer(&t.test_ctx, 1);
+        for (i = 1; i < 3 && EXPECT_SUCCESS(); i++) {
+            ExpectIntEQ(test_dtls13_inject_range(&t.test_ctx, t.ch, t.chSz,
+                (word32)off[i], (word32)len[i], (word32)(i + 2)), TEST_SUCCESS);
+        }
+        ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+            TEST_SUCCESS);
+    }
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_ch2_cookie_frag_last(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch2_cookie_frag_last_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_cookie_frag_last_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A forged first fragment, right length but no cookie, is held and its head
+ * fails the check. The genuine one contradicts it, replaces it and verifies
+ * from the pool: nothing of the forged bytes reaches the connection. */
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch2_forged_first_frag_ex(int peerId)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    byte bad[TEST_MEMIO_BUF_SZ];
+    int piece = 0;
+    int isHrr = 1;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId, 0), TEST_SUCCESS);
+    /* The cookie fits the first fragment: the last byte goes on its own. */
+    piece = t.bodySz - 1;
+
+    /* Same framing, body past the version and random replaced */
+    XMEMCPY(bad, t.ch, (size_t)t.chSz);
+    XMEMSET(bad + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
+        OPAQUE16_LEN + RAN_LEN, 0xff, (size_t)(t.chSz - DTLS_RECORD_HEADER_SZ -
+        DTLS_HANDSHAKE_HEADER_SZ - OPAQUE16_LEN - RAN_LEN));
+    ExpectIntEQ(test_dtls13_inject_frag(&t.test_ctx, bad, t.chSz, piece, 0), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+    /* Without an address it is dropped */
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)),
+        peerId != 0 ? 1 : 0);
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(t.ssl_s)));
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+
+    ExpectIntEQ(test_dtls13_inject_fragmented(&t.test_ctx, t.ch, t.chSz, piece),
+        2);
+    ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    /* The genuine entry moved to the connection, the forged one is gone */
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)), 0);
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(t.ssl_s)));
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_ch2_forged_first_frag(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch2_forged_first_frag_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_forged_first_frag_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A pooled fragment reaching into the first fragment, which then arrives:
+ * the two complete the ClientHello in the pool and it is checked whole. */
+int test_dtls13_frag_ch2_overlap_handoff(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    test_dtls13_ch2 t;
+    int isHrr = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, 2, 0), TEST_SUCCESS);
+    ExpectIntGT(t.cut, 8);
+
+    /* The tail first, starting 8 bytes before the cookie ends: pooled */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut - 8, t.bodySz - (t.cut - 8),
+        1), TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&t.ctx_s->dtlsChPool), 1);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+
+    /* The first fragment, through the cookie, completes it */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.cut, 0), TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&t.ctx_s->dtlsChPool), 0);
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+
+    test_dtls13_ch2_free(&t);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Two peers fragment their first ClientHello at once on one server. Each is
+ * reassembled and answered on its own, leaving the other's fragments. */
+int test_dtls13_frag_ch1_interleaved_peers(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_c1 = NULL, *ctx_c2 = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c1 = NULL, *ssl_c2 = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx1, test_ctx2;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch1[TEST_MEMIO_BUF_SZ], ch2[TEST_MEMIO_BUF_SZ];
+    int ch1Sz = (int)sizeof(ch1), ch2Sz = (int)sizeof(ch2);
+    const int hdrSz = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    int fragSz1 = 0, fragSz2 = 0;
+    int i;
+    int isHrr = 0;
+
+    XMEMSET(&test_ctx1, 0, sizeof(test_ctx1));
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx1, &ctx_c1, &ctx_s, &ssl_c1, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c2, NULL, &ssl_c2, NULL,
+        wolfDTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c1, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c2, &group, 1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx1, ssl_c1, ch1, &ch1Sz),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx2, ssl_c2, ch2, &ch2Sz),
+        TEST_SUCCESS);
+    /* three fragments each */
+    fragSz1 = (ch1Sz - hdrSz + 2) / 3;
+    fragSz2 = (ch2Sz - hdrSz + 2) / 3;
+
+    /* Deliver the fragments turn by turn. Neither ClientHello is complete
+     * before its last fragment, so no reply until then. */
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx1, 1),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_inject_frag(&test_ctx1, ch1, ch1Sz, fragSz1, i),
+            1);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx1, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_ctx1.c_len, 0);
+        ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx2, 2),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_inject_frag(&test_ctx2, ch2, ch2Sz, fragSz2, i),
+            1);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx2, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_ctx2.c_len, 0);
+    }
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 2);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    /* Peer 1 completes: its HelloRetryRequest goes to peer 1 and peer 2's
+     * partial ClientHello stays. */
+    ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx1, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx1, ch1, ch1Sz, fragSz1, 2), 1);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx1, ch1, ch1Sz, fragSz1, 3), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx1, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx1, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(test_ctx2.c_len, 0);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    ExpectNotNull(test_dtls13_held_for(&ctx_s->dtlsChPool, 2));
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    /* Peer 2 completes */
+    ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx2, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx2, ch2, ch2Sz, fragSz2, 2), 1);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx2, ch2, ch2Sz, fragSz2, 3), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx2, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx2, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    /* One object serves one handshake: peer 1 goes on to complete it */
+    ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx1, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c1, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c1);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c1);
+    wolfSSL_CTX_free(ctx_c2);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Exhaust the unverified byte budget with equal-sized partial ClientHellos. A
+ * further peer evicts the oldest, while the newest peer is still served. */
+int test_dtls13_frag_ch1_evict_oldest(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    int chSz = (int)sizeof(ch);
+    int fragSz;
+    int newest = 0;
+    int capacity = 0;
+    int isHrr = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+        TEST_SUCCESS);
+    /* two fragments */
+    fragSz = (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 1) / 2;
+
+    /* The same ClientHello from one peer more than the byte budget holds */
+    ExpectIntGT(newest = test_dtls13_fill_pool(&test_ctx, ssl_s, ch, chSz,
+        fragSz, 1), 2);
+    capacity = newest - 1;
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), capacity);
+    ExpectNull(test_dtls13_held_for(&ctx_s->dtlsChPool, 1));
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    /* Peer 1 was evicted: its second fragment starts a new entry that does not
+     * complete, so no reply */
+    ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, fragSz, 1), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), capacity);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+
+    /* The newest peer is still held and completes */
+    ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, newest),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, fragSz, 1), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    /* Completion can require another eviction before the HRR frees it. */
+    ExpectIntLE(test_dtls13_pool_count(&ctx_s->dtlsChPool), capacity - 1);
+    ExpectNull(test_dtls13_held_for(&ctx_s->dtlsChPool, newest));
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The announced completed allocation includes message and bucket metadata. */
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch1_over_bound_ex(int peerId)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    int chSz = (int)sizeof(ch);
+    byte frag[TEST_MEMIO_BUF_SZ];
+    int fragSz = 0;
+    word32 maxPayload;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    if (peerId != 0) {
+        ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, peerId),
+            WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+        TEST_SUCCESS);
+
+    /* First fragment of a message claiming one byte over the bound */
+    ExpectIntGT(fragSz = test_dtls13_frag_record(ch, chSz, 100, 0, frag,
+        (int)sizeof(frag)), 0);
+    /* The pool takes a message its budget has room for with every bucket */
+    maxPayload = (word32)(TEST_DTLS_RX_UNVERIFIED_LIMIT -
+        TEST_DTLS_CH_POOL_FIXED(ssl_s->buffers.dtlsCtx.peer.sz));
+    /* A build whose protocol message limit is below the unverified budget
+     * rejects at that limit instead */
+    maxPayload = min(maxPayload, MAX_HANDSHAKE_SZ);
+    c32to24(maxPayload + 1,
+        frag + DTLS_RECORD_HEADER_SZ + 1);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+        fragSz), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(ssl_s)), 0);
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    /* At the bound it is held. No address: nothing held even within the
+     * budget. */
+    c32to24(maxPayload,
+        frag + DTLS_RECORD_HEADER_SZ + 1);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+        fragSz), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    /* Freed with the context */
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(ssl_s)),
+        peerId != 0 ? 1 : 0);
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(ssl_s)));
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_ch1_over_bound(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch1_over_bound_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch1_over_bound_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A plaintext fragment reaching past its message is dropped, cookie exchange
+ * on or off, and the genuine ClientHello is then answered. */
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_past_end_ex(int peerId)
+{
+    EXPECT_DECLS;
+    int cookie;
+
+    for (cookie = 0; cookie < 2 && EXPECT_SUCCESS(); cookie++) {
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        int group = WOLFSSL_ECC_SECP256R1;
+        byte ch[TEST_MEMIO_BUF_SZ];
+        int chSz = (int)sizeof(ch);
+        byte frag[TEST_MEMIO_BUF_SZ];
+        int fragSz = 0;
+        int piece = 0;
+        int isHrr = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+        if (peerId != 0) {
+            ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, peerId),
+                WOLFSSL_SUCCESS);
+        }
+        if (!cookie) {
+            ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+            TEST_SUCCESS);
+        piece = (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) /
+            3;
+
+        /* Last fragment, announcing a message that ends before it */
+        ExpectIntGT(fragSz = test_dtls13_frag_record(ch, chSz, piece, 2, frag,
+            (int)sizeof(frag)), 0);
+        c32to24(10, frag + DTLS_RECORD_HEADER_SZ + 1);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+            fragSz), 0);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_ctx.c_len, 0);
+        ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(ssl_s)), 0);
+        ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(ssl_s)));
+        ExpectNull(ssl_s->dtls_rx_msg_list);
+
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)ch,
+            chSz), 0);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+        ExpectIntEQ(isHrr, cookie);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_past_end(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_past_end_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_past_end_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fragment planted before the cookie verifies, announcing another length,
+ * is dropped when the cookie verifies: the stateful server must not fail. */
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch2_planted_fragment_ex(int peerId)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    byte frag[TEST_MEMIO_BUF_SZ];
+    int fragSz = 0;
+    int piece = 0;
+    word32 msgLen = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId, 0), TEST_SUCCESS);
+    /* The cookie fits the first fragment: the last byte goes on its own. */
+    piece = t.bodySz - 1;
+
+    ExpectIntGT(fragSz = test_dtls13_frag_record(t.ch, t.chSz, piece, 1, frag,
+        (int)sizeof(frag)), 0);
+    if (EXPECT_SUCCESS()) {
+        ato24(frag + DTLS_RECORD_HEADER_SZ + 1, &msgLen);
+        c32to24(msgLen + 1, frag + DTLS_RECORD_HEADER_SZ + 1);
+    }
+    ExpectIntEQ(test_memio_inject_message(&t.test_ctx, 0, (const char*)frag,
+        fragSz), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+        TEST_SUCCESS);
+    /* Without an address it is dropped */
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)),
+        peerId != 0 ? 1 : 0);
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(t.ssl_s)));
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+
+    ExpectIntEQ(test_dtls13_inject_fragmented(&t.test_ctx, t.ch, t.chSz, piece),
+        2);
+    ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)), 0);
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(t.ssl_s)));
+    ExpectIntGT(t.test_ctx.c_len, 0);
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_ch2_planted_fragment(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch2_planted_fragment_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_planted_fragment_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A stale fragment of the second ClientHello, then the whole message: the
+ * entry stays in the pool, out of the way of the server that verified. */
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_DTLS_MTU) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
+static int test_dtls13_frag_ch2_stale_fragment_ex(int peerId)
+{
+    EXPECT_DECLS;
+    int mode;
+
+    for (mode = 0; mode < 4 && EXPECT_SUCCESS(); mode++) {
+        test_dtls13_ch2 t;
+        int piece = 0;
+
+        ExpectIntEQ(test_dtls13_ch2_new(&t, peerId, 0), TEST_SUCCESS);
+        if (mode & 1) {
+            ExpectIntEQ(wolfSSL_use_certificate_file(t.ssl_c, cliCertFile,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_use_PrivateKey_file(t.ssl_c, cliKeyFile,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_load_verify_locations(t.ctx_s, cliCertFile,
+                NULL), WOLFSSL_SUCCESS);
+            wolfSSL_set_verify(t.ssl_s, WOLFSSL_VERIFY_PEER |
+                WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+        }
+        ExpectIntEQ(test_dtls13_ch2_take(&t), TEST_SUCCESS);
+        if (mode & 2) {
+            ExpectIntEQ(wolfSSL_dtls_set_mtu(t.ssl_c, 400), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_dtls_set_mtu(t.ssl_s, 400), WOLFSSL_SUCCESS);
+        }
+        piece = (t.bodySz + 2) / 3;
+
+        ExpectIntEQ(test_dtls13_inject_frag(&t.test_ctx, t.ch, t.chSz, piece,
+            2), 1);
+        ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+            TEST_SUCCESS);
+        /* Without an address it is dropped */
+        ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)),
+            peerId != 0 ? 1 : 0);
+        ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(t.ssl_s)));
+        ExpectNull(t.ssl_s->dtls_rx_msg_list);
+
+        ExpectIntEQ(test_memio_inject_message(&t.test_ctx, 0, (const char*)t.ch,
+            t.chSz), 0);
+        ExpectIntEQ(test_dtls13_server_read_all(&t.test_ctx, t.ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+        ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)),
+            peerId != 0 ? 1 : 0);
+        ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(t.ssl_s)));
+        ExpectNull(t.ssl_s->dtls_rx_msg_list);
+        ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 20, NULL), 0);
+        ExpectNull(t.ssl_s->dtls_rx_msg_list);
+        ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)),
+            peerId != 0 ? 1 : 0);
+
+        test_dtls13_ch2_free(&t);
+    }
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_ch2_stale_fragment(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_DTLS_MTU) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
+    ExpectIntEQ(test_dtls13_frag_ch2_stale_fragment_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_stale_fragment_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fragment whose length contradicts the held part of an unverified
+ * ClientHello replaces it: a forger cannot pin the entry or fail the server. */
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch1_length_mismatch_ex(int peerId)
+{
+    EXPECT_DECLS;
+    int forgedFirst;
+
+    for (forgedFirst = 0; forgedFirst < 2 && EXPECT_SUCCESS(); forgedFirst++) {
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        int group = WOLFSSL_ECC_SECP256R1;
+        byte ch[TEST_MEMIO_BUF_SZ];
+        int chSz = (int)sizeof(ch);
+        byte frag[TEST_MEMIO_BUF_SZ];
+        int fragSz = 0;
+        int piece = 0;
+        int isHrr = 0;
+        word32 msgLen = 0;
+        DtlsChPool* pool = NULL;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+        if (peerId != 0) {
+            ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, peerId),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectNotNull(pool = test_dtls13_ch_pool(ssl_s));
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+            TEST_SUCCESS);
+        piece = (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) /
+            3;
+
+        if (!forgedFirst) {
+            ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0),
+                1);
+            ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+                TEST_SUCCESS);
+            ExpectIntEQ(test_dtls13_pool_count(pool), peerId != 0 ? 1 : 0);
+            ExpectTrue(test_dtls13_pool_ok(pool));
+        }
+
+        /* Second fragment announcing a longer message */
+        ExpectIntGT(fragSz = test_dtls13_frag_record(ch, chSz, piece, 1, frag,
+            (int)sizeof(frag)), 0);
+        if (EXPECT_SUCCESS()) {
+            ato24(frag + DTLS_RECORD_HEADER_SZ + 1, &msgLen);
+            c32to24(msgLen + 1, frag + DTLS_RECORD_HEADER_SZ + 1);
+        }
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+            fragSz), 0);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_ctx.c_len, 0);
+        ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+        if (peerId != 0) {
+            /* Only the forged message is held */
+            ExpectIntEQ(test_dtls13_pool_count(pool), 1);
+            ExpectTrue(test_dtls13_pool_ok(pool));
+            ExpectIntEQ(test_dtls13_pool_head(pool) != NULL ?
+                test_dtls13_pool_head(pool)->sz : 0, msgLen + 1);
+            ExpectNull(ssl_s->dtls_rx_msg_list);
+        }
+        else {
+            ExpectTrue(test_dtls13_nothing_held(ssl_s));
+        }
+
+        /* The retransmitted ClientHello replaces it and completes */
+        ExpectIntEQ(test_dtls13_inject_fragmented(&test_ctx, ch, chSz, piece),
+            3);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+        if (peerId == 0) {
+            /* No address: dropped. The whole ClientHello is answered. */
+            ExpectIntEQ(test_ctx.c_len, 0);
+            ExpectTrue(test_dtls13_nothing_held(ssl_s));
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                (const char*)ch, chSz), 0);
+            ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+        ExpectIntEQ(isHrr, 1);
+        ExpectIntEQ(test_dtls13_pool_count(pool), 0);
+        ExpectTrue(test_dtls13_pool_ok(pool));
+        ExpectNull(ssl_s->dtls_rx_msg_list);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_ch1_length_mismatch(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch1_length_mismatch_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch1_length_mismatch_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A reassembled first ClientHello that fails to parse is released and the
+ * stateless server goes on: the genuine ClientHello gets its HRR. */
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch1_bad_reassembled_ex(int peerId)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    byte bad[TEST_MEMIO_BUF_SZ];
+    int chSz = (int)sizeof(ch);
+    int piece = 0;
+    int isHrr = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    if (peerId != 0) {
+        ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, peerId),
+            WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+        TEST_SUCCESS);
+    piece = (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) / 3;
+
+    /* Same framing, body past the version and random replaced */
+    XMEMCPY(bad, ch, (size_t)chSz);
+    XMEMSET(bad + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
+        OPAQUE16_LEN + RAN_LEN, 0xff, (size_t)(chSz - DTLS_RECORD_HEADER_SZ -
+        DTLS_HANDSHAKE_HEADER_SZ - OPAQUE16_LEN - RAN_LEN));
+    ExpectIntEQ(test_dtls13_inject_fragmented(&test_ctx, bad, chSz, piece), 3);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    /* At most a stateless alert goes back. Without an address nothing is
+     * reassembled, so nothing goes back. */
+    if (peerId == 0) {
+        ExpectIntEQ(test_ctx.c_len, 0);
+    }
+    else {
+        ExpectTrue(test_ctx.c_len == 0 || test_ctx.c_buff[0] == alert);
+    }
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(ssl_s)), 0);
+    ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(ssl_s)));
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    /* Fresh record numbers for the genuine message */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)ch,
+        chSz), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_frag_ch1_bad_reassembled(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch1_bad_reassembled_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch1_bad_reassembled_ex(7), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Peer 2's partial first ClientHello stays in the pool when peer 1's cookie
+ * verifies and the server turns stateful; another server completes it. */
+int test_dtls13_frag_ch2_verify_keeps_other_peers(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_c1 = NULL, *ctx_c2 = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c1 = NULL, *ssl_c2 = NULL, *ssl_s = NULL, *c2 = NULL;
+    struct test_memio_ctx test_ctx1, test_ctx2;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch1[TEST_MEMIO_BUF_SZ], ch2[TEST_MEMIO_BUF_SZ];
+    int ch1Sz = (int)sizeof(ch1), ch2Sz = (int)sizeof(ch2);
+    int piece1 = 0, piece2 = 0;
+    int isHrr = 0;
+
+    XMEMSET(&test_ctx1, 0, sizeof(test_ctx1));
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx1, &ctx_c1, &ctx_s, &ssl_c1, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c2, NULL, &ssl_c2, NULL,
+        wolfDTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c1, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c2, &group, 1), WOLFSSL_SUCCESS);
+
+    /* Peer 1: CH1 and HRR */
+    ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx1, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c1), -1);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx1, ssl_c1, ch1, &ch1Sz),
+        TEST_SUCCESS);
+    /* The cookie fits the first fragment */
+    piece1 = ch1Sz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ - 1;
+
+    /* Peer 2: part of its first ClientHello */
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx2, ssl_c2, ch2, &ch2Sz),
+        TEST_SUCCESS);
+    piece2 = (ch2Sz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) /
+        3;
+    ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx2, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx2, ch2, ch2Sz, piece2, 0), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx2, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    /* Peer 1's second ClientHello verifies from its first fragment */
+    ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx1, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx1, ch1, ch1Sz, piece1, 0), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx1, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    ExpectNotNull(test_dtls13_held_for(&ctx_s->dtlsChPool, 2));
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx1, ch1, ch1Sz, piece1, 1), 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c1, ssl_s, 10, NULL), 0);
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    ExpectIntEQ(test_ctx2.c_len, 0);
+
+    /* Another server of the context completes peer 2's ClientHello */
+    ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    ExpectIntEQ(test_dtls13_server_peer(c2, &test_ctx2, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx2, ch2, ch2Sz, piece2, 1), 1);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx2, ch2, ch2Sz, piece2, 2), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx2, c2), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx2, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectIntEQ(test_memio_do_handshake(ssl_c2, c2, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c1);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(c2);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c1);
+    wolfSSL_CTX_free(ctx_c2);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Listener c1 holds partial ClientHellos from A and B and turns stateful with
+ * A. B's stays with the context, and a second listener completes it. */
+int test_dtls13_frag_ch_ctx_two_listeners(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_cA = NULL, *ctx_cB = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_cA = NULL, *ssl_cB = NULL, *c1 = NULL, *c2 = NULL;
+    struct test_memio_ctx tA, tB;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte chA[TEST_MEMIO_BUF_SZ], chB[TEST_MEMIO_BUF_SZ];
+    int chASz = (int)sizeof(chA), chBSz = (int)sizeof(chB);
+    const int hdrSz = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    int pieceA = 0, pieceB = 0;
+    int isHrr = 0;
+    DtlsMsg* held = NULL;
+
+    XMEMSET(&tA, 0, sizeof(tA));
+    XMEMSET(&tB, 0, sizeof(tB));
+    ExpectIntEQ(test_memio_setup(&tA, &ctx_cA, &ctx_s, &ssl_cA, &c1,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&tB, &ctx_cB, NULL, &ssl_cB, NULL,
+        wolfDTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_cA, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_cB, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&tA, ssl_cA, chA, &chASz), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&tB, ssl_cB, chB, &chBSz), TEST_SUCCESS);
+    pieceA = (chASz - hdrSz + 2) / 3;
+    pieceB = (chBSz - hdrSz + 2) / 3;
+    /* The pool allocates as the context's objects do, so a completed
+     * ClientHello is handed over without a copy */
+    ExpectNotNull(ctx_s);
+    ExpectNotNull(c1);
+    if (EXPECT_SUCCESS())
+        ExpectPtrEq(ctx_s->heap, c1->heap);
+
+    /* A's first fragment and two of B's at c1 */
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tA, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tA, chA, chASz, pieceA, 0), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tA, c1), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, pieceB, 0), 1);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, pieceB, 1), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c1), TEST_SUCCESS);
+    ExpectIntEQ(tA.c_len, 0);
+    ExpectIntEQ(tB.c_len, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 2);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectNull(c1->dtls_rx_msg_list);
+
+    /* A completes and gets its HelloRetryRequest */
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tA, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tA, chA, chASz, pieceA, 1), 1);
+    ExpectIntEQ(test_dtls13_inject_frag(&tA, chA, chASz, pieceA, 2), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tA, c1), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&tA, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+
+    /* c1 serves A. B's partial stays with the context. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_cA, c1, 10, NULL), 0);
+    ExpectIntEQ(c1->options.dtlsStateful, 1);
+    ExpectIntEQ(tB.c_len, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    ExpectNotNull(held = test_dtls13_held_for(&ctx_s->dtlsChPool, 2));
+    ExpectIntEQ(held != NULL ? (int)held->bytesReceived : -1, 2 * pieceB);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+
+    /* A second listener completes B's ClientHello */
+    ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    ExpectIntEQ(test_dtls13_server_peer(c2, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, pieceB, 2), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c2), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&tB, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(c2->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectIntEQ(test_memio_do_handshake(ssl_cB, c2, 10, NULL), 0);
+
+    wolfSSL_free(c2);
+    wolfSSL_free(c1);
+    wolfSSL_free(ssl_cA);
+    wolfSSL_free(ssl_cB);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_cA);
+    wolfSSL_CTX_free(ctx_cB);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A partial ClientHello held by the context outlives the server that stored
+ * it, and a later server of the context completes it. */
+int test_dtls13_frag_ch_ctx_survives_listener_free(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_cB = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_cB = NULL, *c1 = NULL, *c2 = NULL;
+    struct test_memio_ctx tB;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte chB[TEST_MEMIO_BUF_SZ];
+    int chBSz = (int)sizeof(chB);
+    int pieceB = 0;
+    int isHrr = 0;
+
+    XMEMSET(&tB, 0, sizeof(tB));
+    ExpectIntEQ(test_memio_setup(&tB, &ctx_cB, &ctx_s, &ssl_cB, &c1,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_cB, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&tB, ssl_cB, chB, &chBSz), TEST_SUCCESS);
+    pieceB = (chBSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) /
+        3;
+
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, pieceB, 0), 1);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, pieceB, 1), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c1), TEST_SUCCESS);
+    ExpectIntEQ(tB.c_len, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+
+    wolfSSL_free(c1);
+    c1 = NULL;
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    ExpectNotNull(test_dtls13_held_for(&ctx_s->dtlsChPool, 2));
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+
+    ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    ExpectIntEQ(test_dtls13_server_peer(c2, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, pieceB, 2), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c2), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&tB, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(c2->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectIntEQ(test_memio_do_handshake(ssl_cB, c2, 10, NULL), 0);
+
+    wolfSSL_free(c2);
+    wolfSSL_free(ssl_cB);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_cB);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The application drops its context reference while a server holds it: the
+ * server still stores in the pool, freed with the context when it goes. */
+int test_dtls13_frag_ch_ctx_free_pending(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    int chSz = (int)sizeof(ch);
+    int piece = 0;
+    int peer;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+        TEST_SUCCESS);
+    piece = (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 1) / 2;
+
+    for (peer = 1; peer <= 3 && EXPECT_SUCCESS(); peer++) {
+        if (peer == 3) {
+            /* Only the server's reference is left */
+            wolfSSL_CTX_free(ctx_s);
+            ctx_s = NULL;
+        }
+        ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, peer),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0), 1);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_ctx.c_len, 0);
+        ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(ssl_s)), peer);
+        ExpectTrue(test_dtls13_pool_ok(test_dtls13_ch_pool(ssl_s)));
+    }
+
+    /* The last reference: the context and its entries go */
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The budget is shared by every server of the context: a store through one
+ * evicts an entry another stored, and either completes any entry. */
+int test_dtls13_frag_ch1_ctx_shared_budget(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *c1 = NULL, *c2 = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    int chSz = (int)sizeof(ch);
+    int fragSz;
+    int newest = 0;
+    int isHrr = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &c1,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+        TEST_SUCCESS);
+    /* two fragments */
+    fragSz = (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 1) / 2;
+
+    /* Peer 1 through c1, the others through c2 until the budget is full */
+    ExpectIntEQ(test_dtls13_server_peer(c1, &test_ctx, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, fragSz, 0), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, c1), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntGT(newest = test_dtls13_fill_pool(&test_ctx, c2, ch, chSz, fragSz,
+        2), 2);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), newest - 1);
+    /* Stored through c1, evicted by c2's store */
+    ExpectNull(test_dtls13_held_for(&ctx_s->dtlsChPool, 1));
+    ExpectNotNull(test_dtls13_held_for(&ctx_s->dtlsChPool, newest));
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectNull(c1->dtls_rx_msg_list);
+    ExpectNull(c2->dtls_rx_msg_list);
+
+    /* c1 completes what c2 started */
+    ExpectIntEQ(test_dtls13_server_peer(c1, &test_ctx, newest),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, fragSz, 1), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, c1), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectNull(test_dtls13_held_for(&ctx_s->dtlsChPool, newest));
+    ExpectIntLE(test_dtls13_pool_count(&ctx_s->dtlsChPool), newest - 2);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+
+    wolfSSL_free(c1);
+    wolfSSL_free(c2);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server without the peer's address holds nothing before the cookie
+ * verifies: it drops fragments silently and answers whole ClientHellos. */
+int test_dtls13_frag_ch_no_addr_dropped(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *c2 = NULL, *c3 = NULL;
+    struct test_memio_ctx test_ctx, t2;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch1[TEST_MEMIO_BUF_SZ], ch2[TEST_MEMIO_BUF_SZ];
+    int ch1Sz = (int)sizeof(ch1), ch2Sz = (int)sizeof(ch2);
+    int bodySz = 0;
+    int cookieEnd = 0;
+    int piece = 0;
+    int i;
+    int isHrr = 0;
+    DtlsChPool* pool = NULL;
+    DtlsMsg* head = NULL;
+    size_t bytes = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&t2, 0, sizeof(t2));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectNotNull(pool = test_dtls13_ch_pool(ssl_s));
+    /* Memio reports no address */
+    ExpectIntEQ(ssl_s->buffers.dtlsCtx.peer.sz, 0);
+
+    /* The first ClientHello in three pieces, then the canned one in four:
+     * every fragment is dropped */
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch1, &ch1Sz),
+        TEST_SUCCESS);
+    piece = (ch1Sz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) / 3;
+    ExpectIntEQ(test_dtls13_inject_fragmented(&test_ctx, ch1, ch1Sz, piece),
+        3);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(test_ctx.s_len, 0);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectTrue(test_dtls13_nothing_held(ssl_s));
+    ExpectIntEQ(test_dtls13_inject_four_frag_ch(&test_ctx, ssl_s),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(test_ctx.s_len, 0);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectTrue(test_dtls13_nothing_held(ssl_s));
+
+    /* The whole first ClientHello gets a HelloRetryRequest */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)ch1,
+        ch1Sz), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectTrue(test_dtls13_nothing_held(ssl_s));
+
+    /* The second ClientHello split just past its cookie */
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch2, &ch2Sz),
+        TEST_SUCCESS);
+    bodySz = ch2Sz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ;
+    ExpectIntGT(cookieEnd = test_dtls13_ch_cookie_end(ch2, ch2Sz), 0);
+    ExpectIntGT(bodySz - cookieEnd, 0);
+
+    /* The tail first: dropped */
+    ExpectIntEQ(test_dtls13_deliver_range(&test_ctx, ssl_s, ch2, ch2Sz,
+        (word32)cookieEnd, (word32)(bodySz - cookieEnd), 1), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectTrue(test_dtls13_nothing_held(ssl_s));
+
+    /* The first fragment verifies at once. The server holds it as a message
+     * of the connection, not in the pool. */
+    ExpectIntEQ(test_dtls13_deliver_range(&test_ctx, ssl_s, ch2, ch2Sz, 0,
+        (word32)cookieEnd, 0), TEST_SUCCESS);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+    ExpectNotNull(ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 0);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+
+    /* The tail again, in a new record, completes it */
+    ExpectIntEQ(test_dtls13_deliver_range(&test_ctx, ssl_s, ch2, ch2Sz,
+        (word32)cookieEnd, (word32)(bodySz - cookieEnd), 2), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectTrue(test_dtls13_nothing_held(ssl_s));
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* Another server of the context holds a fragment for peer 7. One without
+     * an address adds nothing next to it. */
+    ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    ExpectIntEQ(test_dtls13_server_peer(c2, &t2, 7), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&t2, ch1, ch1Sz, piece, 0), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&t2, c2), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 1);
+    ExpectNotNull(head = test_dtls13_pool_head(pool));
+    bytes = test_dtls13_pool_bytes(pool);
+
+    ExpectNotNull(c3 = wolfSSL_new(ctx_s));
+    wolfSSL_SetIOReadCtx(c3, &t2);
+    wolfSSL_SetIOWriteCtx(c3, &t2);
+    for (i = 0; i < 3 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_dtls13_inject_frag(&t2, ch1, ch1Sz, piece, i), 1);
+        ExpectIntEQ(test_dtls13_server_read_all(&t2, c3), TEST_SUCCESS);
+        ExpectIntEQ(t2.c_len, 0);
+        ExpectIntEQ(c3->options.dtlsStateful, 0);
+        ExpectNull(c3->dtls_rx_msg_list);
+        ExpectIntEQ(test_dtls13_pool_count(pool), 1);
+        ExpectPtrEq(test_dtls13_pool_head(pool), head);
+        ExpectIntEQ(test_dtls13_pool_bytes(pool), bytes);
+        ExpectTrue(test_dtls13_pool_ok(pool));
+    }
+
+    wolfSSL_free(c3);
+    wolfSSL_free(c2);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The budget bounds all that a context's servers hold. c1 stores odd peers,
+ * c2 even, c3 has no address: eviction crosses servers, never the growing
+ * entry, a replaced entry counts once, and c3 adds nothing. */
+int test_dtls13_frag_ch1_ctx_budget_two_objects(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *c1 = NULL, *c2 = NULL, *c3 = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    byte frag[TEST_MEMIO_BUF_SZ];
+    int chSz = (int)sizeof(ch);
+    int fragSz = 0;
+    int bodySz = 0;
+    /* Small first fragments: many entries, each smaller than the growth */
+    const int first = 16;
+    int grow = 0;
+    size_t entry = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, (size_t)first);
+    size_t bytes = 0;
+    int capacity = 0;
+    int evicted = 0;
+    int count = 0;
+    int peer;
+    word32 msgLen = 0;
+    DtlsChPool* pool = NULL;
+    DtlsMsg* head = NULL;
+    DtlsMsg* m = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &c1,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    ExpectNotNull(c3 = wolfSSL_new(ctx_s));
+    wolfSSL_SetIOReadCtx(c3, &test_ctx);
+    wolfSSL_SetIOWriteCtx(c3, &test_ctx);
+    ExpectNotNull(pool = test_dtls13_ch_pool(c1));
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+        TEST_SUCCESS);
+    bodySz = chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ;
+    /* All but the last byte: the entry grows but does not complete */
+    grow = bodySz - first - 1;
+    capacity = (int)(TEST_DTLS_RX_UNVERIFIED_LIMIT / entry);
+    ExpectIntGT(capacity, 4);
+    /* What is left of the budget once full is less than one entry, so the
+     * growth must evict */
+    ExpectIntGT(grow, (int)entry);
+
+    /* Fill the budget: odd peers through c1, even ones through c2 */
+    for (peer = 1; peer <= capacity && EXPECT_SUCCESS(); peer++) {
+        WOLFSSL* s = (peer % 2 == 1) ? c1 : c2;
+
+        ExpectIntEQ(test_dtls13_server_peer(s, &test_ctx, peer),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_deliver_range(&test_ctx, s, ch, chSz, 0,
+            (word32)first, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_ctx.c_len, 0);
+        ExpectIntEQ(test_dtls13_pool_count(pool), peer);
+        ExpectTrue(test_dtls13_pool_bytes(pool) == (size_t)peer * entry);
+        ExpectTrue(test_dtls13_pool_ok(pool));
+    }
+
+    /* c2's store evicts the oldest entry, which c1 stored */
+    ExpectIntEQ(test_dtls13_server_peer(c2, &test_ctx, capacity + 1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_deliver_range(&test_ctx, c2, ch, chSz, 0,
+        (word32)first, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_count(pool), capacity);
+    ExpectTrue(test_dtls13_pool_bytes(pool) == (size_t)capacity * entry);
+    ExpectNull(test_dtls13_held_for(pool, 1));
+    ExpectNotNull(test_dtls13_held_for(pool, capacity + 1));
+    ExpectTrue(test_dtls13_pool_ok(pool));
+
+    /* c1 grows the oldest entry, peer 2's from c2, without completing it. It
+     * evicts the oldest other entries, never itself, and goes to the tail.
+     * It evicts for the bytes its fragment adds and no more. */
+    evicted = (int)(((size_t)capacity * entry + (size_t)grow -
+        TEST_DTLS_RX_UNVERIFIED_LIMIT + entry - 1) / entry);
+    ExpectIntGE(evicted, 1);
+    ExpectIntLE(evicted, capacity - 2);
+    ExpectPtrEq(test_dtls13_pool_head(pool),
+        test_dtls13_held_for(pool, 2));
+    ExpectIntEQ(test_dtls13_server_peer(c1, &test_ctx, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_deliver_range(&test_ctx, c1, ch, chSz,
+        (word32)first, (word32)grow, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    count = capacity - evicted;
+    ExpectIntEQ(test_dtls13_pool_count(pool), count);
+    ExpectNotNull(m = test_dtls13_held_for(pool, 2));
+    ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1, first + grow);
+    ExpectIntEQ(m != NULL ? (int)m->fragBucketListCount : -1, 1);
+    ExpectNull(test_dtls13_pool_next(pool, m));
+    /* The oldest entries behind peer 2's own went, in order */
+    for (peer = 3, head = NULL; peer <= capacity + 1 && EXPECT_SUCCESS();
+            peer++) {
+        if (evicted > 0) {
+            ExpectNull(test_dtls13_held_for(pool, peer));
+            evicted--;
+        }
+        else {
+            ExpectNotNull(test_dtls13_held_for(pool, peer));
+            if (head == NULL)
+                head = test_dtls13_held_for(pool, peer);
+        }
+    }
+    ExpectPtrEq(test_dtls13_pool_head(pool), head);
+    ExpectTrue(pool != NULL &&
+        test_dtls13_pool_bytes(pool) == (size_t)count * entry +
+        (size_t)grow);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+
+    /* A fragment contradicting peer capacity + 1's entry, through c1,
+     * replaces it. The old entry goes first, so the new one, no larger,
+     * evicts nothing. */
+    bytes = test_dtls13_pool_bytes(pool);
+    ExpectIntGT(fragSz = test_dtls_frag_range(ch, chSz, 0, (word32)first, 0,
+        frag, (int)sizeof(frag)), 0);
+    if (EXPECT_SUCCESS()) {
+        ato24(frag + DTLS_RECORD_HEADER_SZ + 1, &msgLen);
+        c32to24(msgLen + 1, frag + DTLS_RECORD_HEADER_SZ + 1);
+    }
+    ExpectIntEQ(test_dtls13_server_peer(c1, &test_ctx, capacity + 1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+        fragSz), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, c1), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), count);
+    ExpectTrue(test_dtls13_pool_bytes(pool) == bytes);
+    ExpectNotNull(m = test_dtls13_held_for(pool, capacity + 1));
+    ExpectIntEQ(m != NULL ? (int)m->sz : -1, (int)msgLen + 1);
+    ExpectNull(test_dtls13_pool_next(pool, m));
+    ExpectTrue(test_dtls13_pool_ok(pool));
+
+    /* c3 has no address: even all of a ClientHello adds nothing */
+    head = test_dtls13_pool_head(pool);
+    ExpectIntEQ(test_dtls13_deliver_range(&test_ctx, c3, ch, chSz, 0,
+        (word32)first, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_deliver_range(&test_ctx, c3, ch, chSz,
+        (word32)first, (word32)(bodySz - first), 1), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(c3->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), count);
+    ExpectPtrEq(test_dtls13_pool_head(pool), head);
+    ExpectTrue(test_dtls13_pool_bytes(pool) == bytes);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+
+    /* Nothing unverified is held anywhere else */
+    ExpectNull(c1->dtls_rx_msg_list);
+    ExpectNull(c2->dtls_rx_msg_list);
+    ExpectNull(c3->dtls_rx_msg_list);
+
+    wolfSSL_free(c1);
+    wolfSSL_free(c2);
+    wolfSSL_free(c3);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLF_CRYPTO_CB) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_RSA) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA256) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA512) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ED25519) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_CURVE25519) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+#define TEST_DTLS13_CH_CB_DEVID 0x4443
+/* A device that does nothing: wolfCrypt falls back to software */
+static int test_dtls13_ch_unavailable_cb(int devId, wc_CryptoInfo* info,
+        void* ctx)
+{
+    (void)devId;
+    (void)info;
+    (void)ctx;
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* With a crypto device a whole ClientHello is stored before processing, but
+ * never through the pool: a full pool neither drops it nor loses an entry. */
+int test_dtls13_ch_whole_async_not_pooled(void)
+{
+    EXPECT_DECLS;
+/* The callback leaves every operation to software, which a callback-only
+ * build does not have. */
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLF_CRYPTO_CB) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_RSA) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA256) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA512) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ED25519) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_CURVE25519) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+    int addr;
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DTLS13_CH_CB_DEVID,
+        test_dtls13_ch_unavailable_cb, NULL), 0);
+    for (addr = 0; addr < 2 && EXPECT_SUCCESS(); addr++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *filler = NULL;
+        struct test_memio_ctx test_ctx, tf;
+        int group = WOLFSSL_ECC_SECP256R1;
+        byte ch[TEST_MEMIO_BUF_SZ];
+        int chSz = (int)sizeof(ch);
+        int fragSz = 0;
+        int capacity = 0;
+        int isHrr = 0;
+        DtlsChPool* pool = NULL;
+        DtlsMsg* head = NULL;
+        size_t bytes = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&tf, 0, sizeof(tf));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method),
+            0);
+        ExpectIntEQ(wolfSSL_SetDevId(ssl_s, TEST_DTLS13_CH_CB_DEVID),
+            WOLFSSL_SUCCESS);
+        if (addr) {
+            ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, 1000),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectNotNull(pool = test_dtls13_ch_pool(ssl_s));
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+            TEST_SUCCESS);
+
+        /* Another server fills the pool */
+        ExpectNotNull(filler = wolfSSL_new(ctx_s));
+        fragSz = (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ +
+            1) / 2;
+        ExpectIntGT(test_dtls13_fill_pool(&tf, filler, ch, chSz, fragSz, 1),
+            2);
+        ExpectIntGT(capacity = test_dtls13_pool_count(pool), 1);
+        head = test_dtls13_pool_head(pool);
+        bytes = test_dtls13_pool_bytes(pool);
+
+        /* The whole first ClientHello is answered */
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)ch,
+            chSz), 0);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+        ExpectIntEQ(isHrr, 1);
+        ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+        ExpectNull(ssl_s->dtls_rx_msg_list);
+        ExpectIntEQ(test_dtls13_pool_count(pool), capacity);
+        ExpectPtrEq(test_dtls13_pool_head(pool), head);
+        ExpectTrue(test_dtls13_pool_bytes(pool) == bytes);
+
+        /* and so is the second */
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(test_dtls13_pool_count(pool), capacity);
+        ExpectPtrEq(test_dtls13_pool_head(pool), head);
+        ExpectTrue(test_dtls13_pool_bytes(pool) == bytes);
+        ExpectTrue(test_dtls13_pool_ok(pool));
+
+        wolfSSL_free(filler);
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+    wc_CryptoCb_UnRegisterDevice(TEST_DTLS13_CH_CB_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* No peer address, asynchronous device: a whole ClientHello left pending
+ * after its cookie verifies resumes as a message of the connection. */
+int test_dtls13_ch_async_no_addr(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_ASYNC_CRYPT) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && !defined(WC_ECC_NONBLOCK) && \
+    !defined(WOLFSSL_SP_NONBLOCK)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    int devId = INVALID_DEVID;
+
+    ExpectIntGE(wolfAsync_DevOpen(&devId), 0);
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_s, devId), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(ssl_s->buffers.dtlsCtx.peer.sz, 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(ssl_s)), 0);
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfAsync_DevClose(&devId);
+#endif
+    return EXPECT_RESULT();
+}
+
 #ifdef TEST_DTLS13_COOKIE
 /* Whether a and b make the HelloRetryRequest cookie with the same secret */
 static int test_dtls13_cs_same(const WOLFSSL* a, const WOLFSSL* b)
@@ -964,6 +3220,568 @@ static int test_dtls13_cs_handoff(WOLFSSL_CTX* ctx_c, WOLFSSL_CTX* ctx_s,
     return EXPECT_RESULT();
 }
 #endif
+
+#ifdef TEST_DTLS13_CH_FRAG
+#define TEST_CS_DEFAULT      0 /* the secret the context generates */
+#define TEST_CS_OBJ          1 /* the same secret set on each listener */
+#define TEST_CS_CTX          2 /* a secret set on the context */
+#define TEST_CS_CTX_RANDOM   3 /* a random secret made by the context */
+#define TEST_CS_CTX_OVERRIDE 4 /* as CTX, but c2 has a secret of its own */
+#define TEST_CS_OBJ_ONE      5 /* only c1 has a secret of its own */
+
+/* B's second ClientHello split after its cookie: the later fragments reach
+ * c1 while it serves A, the first fragment a new listener c2. secretMode says
+ * how they get their secret; in mode 1 c2 is created with holding before the
+ * cookie off. */
+static int test_dtls13_frag_ch2_ctx_second(int secretMode, int mode)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_cA = NULL, *ctx_cB = NULL, *ctx_cD = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_cA = NULL, *ssl_cB = NULL, *ssl_cD = NULL;
+    WOLFSSL *c1 = NULL, *c2 = NULL;
+    struct test_memio_ctx tA, tB, tD;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte secret[32];
+    byte other[32];
+    byte hrrKey[CTX_COOKIE_KEY_SZ];
+    byte dtlsKey[CTX_COOKIE_KEY_SZ];
+    int ctxSecret = secretMode == TEST_CS_CTX ||
+        secretMode == TEST_CS_CTX_OVERRIDE;
+    int sharedSecret = secretMode == TEST_CS_DEFAULT ||
+        secretMode == TEST_CS_OBJ || secretMode == TEST_CS_CTX ||
+        secretMode == TEST_CS_CTX_RANDOM;
+    byte chB[TEST_MEMIO_BUF_SZ], chD[TEST_MEMIO_BUF_SZ];
+    int chBSz = (int)sizeof(chB), chDSz = (int)sizeof(chD);
+    byte frag[TEST_MEMIO_BUF_SZ];
+    int fragSz = 0;
+    int off[3] = { 0, 0, 0 };
+    int len[3] = { 0, 0, 0 };
+    int bodySz = 0;
+    int pieceD = 0;
+    int i;
+    int isHrr = 1;
+
+    XMEMSET(&tA, 0, sizeof(tA));
+    XMEMSET(&tB, 0, sizeof(tB));
+    XMEMSET(&tD, 0, sizeof(tD));
+    for (i = 0; i < (int)sizeof(secret); i++)
+        secret[i] = (byte)(i + 1);
+    XMEMSET(other, 0x77, sizeof(other));
+    ExpectIntEQ(test_dtls_ctx_cookie_key(secret, sizeof(secret),
+        CTX_COOKIE_HRR, hrrKey), 0);
+    ExpectIntEQ(test_dtls_ctx_cookie_key(secret, sizeof(secret),
+        CTX_COOKIE_DTLS12, dtlsKey), 0);
+    ExpectIntEQ(test_memio_setup(&tA, &ctx_cA, &ctx_s, &ssl_cA, &c1,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&tB, &ctx_cB, NULL, &ssl_cB, NULL,
+        wolfDTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_cA, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_cB, &group, 1), WOLFSSL_SUCCESS);
+    if (secretMode == TEST_CS_OBJ) {
+        ExpectIntEQ(wolfSSL_send_hrr_cookie(c1, secret, sizeof(secret)),
+            WOLFSSL_SUCCESS);
+    }
+    else if (secretMode == TEST_CS_OBJ_ONE) {
+        ExpectIntEQ(wolfSSL_send_hrr_cookie(c1, other, sizeof(other)),
+            WOLFSSL_SUCCESS);
+    }
+    else if (ctxSecret) {
+        /* c1 already exists: it uses the secret from now on */
+        ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s, secret,
+            sizeof(secret)), WOLFSSL_SUCCESS);
+        ExpectTrue(test_dtls_cs_resolves(c1, CTX_COOKIE_HRR, hrrKey,
+            sizeof(hrrKey), NULL, 0));
+    }
+    else if (secretMode == TEST_CS_CTX_RANDOM) {
+        ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s, NULL, 0),
+            WOLFSSL_SUCCESS);
+    }
+
+    /* B's first ClientHello at c1 gets a HelloRetryRequest */
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_cB), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_cB, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(c1), -1);
+    ExpectIntEQ(wolfSSL_get_error(c1, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&tB, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    if (ctxSecret) {
+        ExpectTrue(test_dtls_cs_resolves(c1, CTX_COOKIE_HRR, hrrKey,
+            sizeof(hrrKey), NULL, 0));
+    }
+    ExpectIntEQ(test_dtls13_take_ch(&tB, ssl_cB, chB, &chBSz), TEST_SUCCESS);
+
+    /* Three fragments: the first ends just past the cookie extension */
+    bodySz = chBSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ;
+    ExpectIntGT(len[0] = test_dtls13_ch_cookie_end(chB, chBSz), 0);
+    ExpectIntGE(bodySz - len[0], 2);
+    off[1] = len[0];
+    len[1] = (bodySz - len[0]) / 2;
+    off[2] = off[1] + len[1];
+    len[2] = bodySz - off[2];
+
+    /* A server differs from its siblings only by what the context had when
+     * it was created: c2 before anything is pooled, since turning the
+     * context off empties the pool */
+    if (mode == 1)
+        ExpectNotNull(c2 = test_dtls13_server_no_pool(ctx_s));
+
+    /* The later fragments are held by the context */
+    for (i = 1; i < 3 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_dtls13_inject_range(&tB, chB, chBSz, (word32)off[i],
+            (word32)len[i], (word32)i), TEST_SUCCESS);
+    }
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c1), TEST_SUCCESS);
+    ExpectIntEQ(tB.c_len, 0);
+    ExpectIntEQ(c1->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+
+    /* c1 serves A */
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tA, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_cA, c1, 10, NULL), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+
+    if (mode != 1)
+        ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    if (secretMode == TEST_CS_OBJ) {
+        ExpectIntEQ(wolfSSL_send_hrr_cookie(c2, secret, sizeof(secret)),
+            WOLFSSL_SUCCESS);
+    }
+    else if (ctxSecret) {
+        /* A new listener uses the context's secret at once */
+        ExpectTrue(test_dtls_cs_resolves(c2, CTX_COOKIE_HRR, hrrKey,
+            sizeof(hrrKey), NULL, 0));
+        ExpectTrue(test_dtls_cs_resolves(c2, CTX_COOKIE_DTLS12, dtlsKey,
+            sizeof(dtlsKey), NULL, 0));
+    }
+    else if (secretMode == TEST_CS_CTX_RANDOM ||
+            secretMode == TEST_CS_DEFAULT) {
+        ExpectTrue(test_dtls13_cs_same(c1, c2));
+    }
+    if (secretMode == TEST_CS_CTX_OVERRIDE) {
+        ExpectIntEQ(wolfSSL_send_hrr_cookie(c2, other, sizeof(other)),
+            WOLFSSL_SUCCESS);
+    }
+    if (mode == 1) {
+        /* An object with reassembly off adds nothing to the pool */
+        ExpectIntEQ(test_dtls13_server_peer(c2, &tB, 9), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_inject_range(&tB, chB, chBSz, (word32)off[1],
+            (word32)len[1], 1), TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_server_read_all(&tB, c2), TEST_SUCCESS);
+        ExpectIntEQ(tB.c_len, 0);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+        ExpectNull(test_dtls13_held_for(&ctx_s->dtlsChPool, 9));
+    }
+
+    /* B's first fragment reaches c2 */
+    ExpectIntEQ(test_dtls13_server_peer(c2, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntGT(fragSz = test_dtls_frag_range(chB, chBSz, (word32)off[0],
+        (word32)len[0], 0, frag, (int)sizeof(frag)), 0);
+    ExpectIntEQ(test_memio_inject_message(&tB, 0, (const char*)frag, fragSz),
+        0);
+    if (sharedSecret) {
+        /* The cookie verifies. Pooled, the fragment completes the held rest
+         * at once. */
+        ExpectIntEQ(test_dtls13_server_read_all(&tB, c2), TEST_SUCCESS);
+        ExpectIntEQ(c2->options.dtlsStateful, 1);
+        if (mode == 1) {
+            /* With reassembly off c2 checked the datagram and keeps only
+             * that fragment: the held rest stays in the pool, not read, and
+             * the client resends it */
+            ExpectIntEQ(test_dtls13_reply_is_server_hello(&tB, &isHrr), 0);
+            ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+            ExpectNotNull(c2->dtls_rx_msg_list);
+            for (i = 1; i < 3 && EXPECT_SUCCESS(); i++) {
+                ExpectIntEQ(test_dtls13_inject_range(&tB, chB, chBSz,
+                    (word32)off[i], (word32)len[i], (word32)(i + 2)),
+                    TEST_SUCCESS);
+            }
+            ExpectIntEQ(test_dtls13_server_read_all(&tB, c2), TEST_SUCCESS);
+        }
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&tB, &isHrr), 1);
+        ExpectIntEQ(isHrr, 0);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool),
+            mode == 1 ? 1 : 0);
+        ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+        ExpectNull(c2->dtls_rx_msg_list);
+        ExpectIntEQ(test_memio_do_handshake(ssl_cB, c2, 10, NULL), 0);
+    }
+    else {
+        /* c2 cannot verify c1's cookie: a fatal alert, and c2 stays a
+         * stateless server */
+        ExpectIntEQ(test_dtls13_server_read_all(&tB, c2), TEST_SUCCESS);
+        ExpectIntGT(tB.c_len, DTLS_RECORD_HEADER_SZ + 1);
+        ExpectIntEQ(tB.c_buff[0], alert);
+        ExpectIntEQ(tB.c_buff[DTLS_RECORD_HEADER_SZ], alert_fatal);
+        ExpectIntEQ(tB.c_buff[DTLS_RECORD_HEADER_SZ + 1], illegal_parameter);
+        ExpectIntEQ(c2->options.dtlsStateful, 0);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+        ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+        ExpectNull(c2->dtls_rx_msg_list);
+        test_memio_clear_buffer(&tB, 1);
+
+        /* It still serves: client D's fragmented first ClientHello */
+        ExpectIntEQ(test_memio_setup(&tD, &ctx_cD, NULL, &ssl_cD, NULL,
+            wolfDTLSv1_3_client_method, NULL), 0);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_cD, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_take_ch(&tD, ssl_cD, chD, &chDSz),
+            TEST_SUCCESS);
+        pieceD = (chDSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ +
+            2) / 3;
+        ExpectIntEQ(test_dtls13_server_peer(c2, &tD, 4), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_inject_fragmented(&tD, chD, chDSz, pieceD),
+            3);
+        ExpectIntEQ(test_dtls13_server_read_all(&tD, c2), TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&tD, &isHrr), 1);
+        ExpectIntEQ(isHrr, 1);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_cD, c2, 10, NULL), 0);
+    }
+
+    wolfSSL_free(c1);
+    wolfSSL_free(c2);
+    wolfSSL_free(ssl_cA);
+    wolfSSL_free(ssl_cB);
+    wolfSSL_free(ssl_cD);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_cA);
+    wolfSSL_CTX_free(ctx_cB);
+    wolfSSL_CTX_free(ctx_cD);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* The rest of a second ClientHello held by the context completes it at the
+ * server its first fragment reaches: the servers share the context's secret
+ * unless given their own. One with reassembly off reads nothing held. */
+int test_dtls13_frag_ch2_ctx_handoff(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch2_ctx_second(TEST_CS_DEFAULT, 0),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_ctx_second(TEST_CS_OBJ, 0),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_ctx_second(TEST_CS_OBJ, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_ctx_second(TEST_CS_CTX, 0),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_ctx_second(TEST_CS_CTX, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_ctx_second(TEST_CS_CTX_RANDOM, 0),
+        TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A second ClientHello completed by a server with a different cookie secret
+ * gets an illegal_parameter alert; the pool stays clean, the server goes on. */
+int test_dtls13_frag_ch2_ctx_cookie_mismatch(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch2_ctx_second(TEST_CS_OBJ_ONE, 0),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_ctx_second(TEST_CS_CTX_OVERRIDE, 0),
+        TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server moved to another context stores in the new context's pool. The
+ * old context's entries stay with it and go when it is freed. */
+int test_dtls13_frag_ch_ctx_set_ssl_ctx(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && (defined(OPENSSL_ALL) || \
+    defined(OPENSSL_EXTRA))
+    WOLFSSL_CTX *ctx_cB = NULL, *ctx_s = NULL, *ctx_s2 = NULL;
+    WOLFSSL *ssl_cB = NULL, *c1 = NULL;
+    struct test_memio_ctx tB;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte chB[TEST_MEMIO_BUF_SZ];
+    int chBSz = (int)sizeof(chB);
+    int pieceB = 0;
+    byte key[CTX_COOKIE_KEY_SZ];
+
+    XMEMSET(&tB, 0, sizeof(tB));
+    XMEMSET(key, 0, sizeof(key));
+    ExpectIntEQ(test_memio_setup(&tB, &ctx_cB, &ctx_s, &ssl_cB, &c1,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&tB, NULL, &ctx_s2, NULL, NULL,
+        NULL, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_cB, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&tB, ssl_cB, chB, &chBSz), TEST_SUCCESS);
+    pieceB = (chBSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) /
+        3;
+
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, pieceB, 0), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c1), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+
+    /* The object uses its context's secret: the new context's, generated by
+     * the move, after it */
+    ExpectNotNull(c1);
+    ExpectNull(c1->buffers.tls13CookieSecret.buffer);
+    ExpectIntEQ(ctx_s->cookieSecret.keySz[0], CTX_COOKIE_KEY_SZ);
+    ExpectIntEQ(ctx_s2->cookieSecret.keySz[0], 0);
+    if (EXPECT_SUCCESS())
+        XMEMCPY(key, ctx_s->cookieSecret.hrrKey[0], sizeof(key));
+    ExpectTrue(test_dtls_cs_resolves(c1, CTX_COOKIE_HRR, key, sizeof(key),
+        NULL, 0));
+    ExpectPtrEq(wolfSSL_set_SSL_CTX(c1, ctx_s2), ctx_s2);
+    ExpectIntEQ(ctx_s2->cookieSecret.keySz[0], CTX_COOKIE_KEY_SZ);
+    ExpectFalse(test_dtls_cs_resolves(c1, CTX_COOKIE_HRR, key, sizeof(key),
+        NULL, 0));
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, pieceB, 1), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c1), TEST_SUCCESS);
+    ExpectIntEQ(tB.c_len, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s2->dtlsChPool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s2->dtlsChPool));
+
+    /* The old context has no other user: its pool goes with it */
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tB, 3), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, pieceB, 0), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c1), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s2->dtlsChPool), 2);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s2->dtlsChPool));
+
+    wolfSSL_free(c1);
+    wolfSSL_free(ssl_cB);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_s2);
+    wolfSSL_CTX_free(ctx_cB);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* An abandoned partial ClientHello outlives its server. B starts over from the
+ * same address with one of the same size: the new first fragment replaces
+ * the old one. */
+int test_dtls13_frag_ch1_ctx_stale_partial(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_cA = NULL, *ctx_cB = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_cA = NULL, *ssl_cB = NULL, *c1 = NULL, *c2 = NULL;
+    struct test_memio_ctx tA, tB;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte chOld[TEST_MEMIO_BUF_SZ], chNew[TEST_MEMIO_BUF_SZ];
+    int chOldSz = (int)sizeof(chOld), chNewSz = (int)sizeof(chNew);
+    int piece = 0;
+    int isHrr = 0;
+    int i;
+
+    XMEMSET(&tA, 0, sizeof(tA));
+    XMEMSET(&tB, 0, sizeof(tB));
+    ExpectIntEQ(test_memio_setup(&tA, &ctx_cA, &ctx_s, &ssl_cA, &c1,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&tB, &ctx_cB, NULL, &ssl_cB, NULL,
+        wolfDTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_cB, &group, 1), WOLFSSL_SUCCESS);
+#ifdef HAVE_ECH
+    /* GREASE ECH has a random length */
+    wolfSSL_SetEchEnable(ssl_cB, 0);
+#endif
+    ExpectIntEQ(test_dtls13_take_ch(&tB, ssl_cB, chOld, &chOldSz),
+        TEST_SUCCESS);
+    piece = (chOldSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) /
+        3;
+
+    /* B's first fragment arrives, then B gives up */
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chOld, chOldSz, piece, 0), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c1), TEST_SUCCESS);
+    ExpectIntEQ(tB.c_len, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    wolfSSL_free(ssl_cB);
+    ssl_cB = NULL;
+
+    /* A's cookie verifies at c1, which then goes */
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tA, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_cA, c1, 10, NULL), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    wolfSSL_free(c1);
+    c1 = NULL;
+
+    /* B starts over from the same address */
+    test_memio_clear_buffer(&tB, 0);
+    test_memio_clear_buffer(&tB, 1);
+    ExpectIntEQ(test_memio_setup(&tB, &ctx_cB, NULL, &ssl_cB, NULL,
+        wolfDTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_cB, &group, 1), WOLFSSL_SUCCESS);
+#ifdef HAVE_ECH
+    wolfSSL_SetEchEnable(ssl_cB, 0);
+#endif
+    ExpectIntEQ(test_dtls13_take_ch(&tB, ssl_cB, chNew, &chNewSz),
+        TEST_SUCCESS);
+    ExpectIntEQ(chNewSz, chOldSz);
+    ExpectBufNE(chNew, chOld, chOldSz);
+
+    ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    ExpectIntEQ(test_dtls13_server_peer(c2, &tB, 2), WOLFSSL_SUCCESS);
+    /* Nothing is answered before the last fragment */
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(test_dtls13_inject_frag(&tB, chNew, chNewSz, piece, i),
+            1);
+        ExpectIntEQ(test_dtls13_server_read_all(&tB, c2), TEST_SUCCESS);
+        ExpectIntEQ(tB.c_len, 0);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+        ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    }
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chNew, chNewSz, piece, 2), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c2), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&tB, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectIntEQ(test_memio_do_handshake(ssl_cB, c2, 10, NULL), 0);
+
+    wolfSSL_free(c2);
+    wolfSSL_free(ssl_cA);
+    wolfSSL_free(ssl_cB);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_cA);
+    wolfSSL_CTX_free(ctx_cB);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_STATIC_MEMORY_LEAN) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+#define TEST_DTLS13_STATIC_MEMSZ 400000
+
+/* Hold B's partial ClientHello through one server of a static memory context
+ * and complete it through another. lateLoad: memory given after creation. */
+static int test_dtls13_frag_ch_ctx_static_memory_ex(int lateLoad, byte* mem,
+        word32 memSz)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_cB = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_cB = NULL, *c1 = NULL, *c2 = NULL;
+    struct test_memio_ctx tB;
+    WOLFSSL_MEM_STATS base, now;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte chB[TEST_MEMIO_BUF_SZ];
+    int chBSz = (int)sizeof(chB);
+    int piece = 0;
+    int isHrr = 0;
+
+    XMEMSET(&tB, 0, sizeof(tB));
+    XMEMSET(&base, 0, sizeof(base));
+    XMEMSET(&now, 0, sizeof(now));
+    if (lateLoad) {
+        ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfDTLSv1_3_server_method()));
+        ExpectIntEQ(wolfSSL_CTX_load_static_memory(&ctx_s, NULL, mem, memSz,
+            0, 0), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_CTX_load_static_memory(&ctx_s,
+            wolfDTLSv1_3_server_method_ex, mem, memSz, 0, 0),
+            WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    if (ctx_s != NULL) {
+        wolfSSL_SetIORecv(ctx_s, test_memio_read_cb);
+        wolfSSL_SetIOSend(ctx_s, test_memio_write_cb);
+    }
+    /* What the context allocates on first use stays out of the count */
+    ExpectNotNull(c1 = wolfSSL_new(ctx_s));
+    wolfSSL_free(c1);
+    c1 = NULL;
+    ExpectIntEQ(wolfSSL_CTX_is_static_memory(ctx_s, &base), 1);
+    /* The context secret is stored inline: setting it allocates nothing
+     * that outlives the call */
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s, NULL, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_rotate_cookie_secret(ctx_s, NULL, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret_secondary(ctx_s, NULL, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_is_static_memory(ctx_s, &now), 1);
+    ExpectIntEQ(now.curAlloc, base.curAlloc);
+
+    ExpectIntEQ(test_memio_setup(&tB, &ctx_cB, &ctx_s, &ssl_cB, &c1,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_cB, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&tB, ssl_cB, chB, &chBSz), TEST_SUCCESS);
+    piece = (chBSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) /
+        3;
+
+    /* Each object allocates with a hint of its own */
+    ExpectNotNull(c1);
+    if (EXPECT_SUCCESS())
+        ExpectPtrNE(ctx_s->heap, c1->heap);
+    ExpectIntEQ(test_dtls13_server_peer(c1, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, piece, 0), 1);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, piece, 1), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c1), TEST_SUCCESS);
+    ExpectIntEQ(tB.c_len, 0);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+    wolfSSL_free(c1);
+    c1 = NULL;
+    ExpectIntEQ(wolfSSL_CTX_is_static_memory(ctx_s, &now), 1);
+    ExpectIntGT(now.curAlloc, base.curAlloc);
+
+    /* Another server completes it, on its own hint */
+    ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    if (EXPECT_SUCCESS())
+        ExpectPtrNE(ctx_s->heap, c2->heap);
+    ExpectIntEQ(test_dtls13_server_peer(c2, &tB, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_inject_frag(&tB, chB, chBSz, piece, 2), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&tB, c2), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&tB, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+    ExpectTrue(test_dtls13_pool_ok(&ctx_s->dtlsChPool));
+    ExpectIntEQ(test_memio_do_handshake(ssl_cB, c2, 10, NULL), 0);
+
+    /* Every allocation went back where it came from */
+    wolfSSL_free(c2);
+    c2 = NULL;
+    ExpectIntEQ(wolfSSL_CTX_is_static_memory(ctx_s, &now), 1);
+    ExpectIntEQ(now.curAlloc, base.curAlloc);
+
+    /* Objects that copy the context secret free their copies */
+    ExpectIntEQ(test_dtls13_cs_handoff(ctx_cB, ctx_s, 0), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_is_static_memory(ctx_s, &now), 1);
+    ExpectIntEQ(now.curAlloc, base.curAlloc);
+
+    wolfSSL_free(ssl_cB);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_cB);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* The pool allocates with the heap of the context and rebuilds a ClientHello
+ * on the heap of the object that completes it. */
+int test_dtls13_frag_ch_ctx_static_memory(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_STATIC_MEMORY_LEAN) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+    static byte mem[TEST_DTLS13_STATIC_MEMSZ];
+    int lateLoad;
+
+    for (lateLoad = 0; lateLoad < 2 && EXPECT_SUCCESS(); lateLoad++) {
+        ExpectIntEQ(test_dtls13_frag_ch_ctx_static_memory_ex(lateLoad, mem,
+            (word32)sizeof(mem)), TEST_SUCCESS);
+    }
+#endif
+    return EXPECT_RESULT();
+}
 
 /* Once a record from the peer authenticates, the plaintext handshake fragments
  * the connection still holds are stale and dropped. Protected ones stay. */
@@ -1634,6 +4452,205 @@ int test_dtls13_ch_drops_plaintext(void)
     return EXPECT_RESULT();
 }
 
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch2_good_cb_ex(int peerId)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    int calls = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_new(&t, peerId, 0), TEST_SUCCESS);
+    ExpectIntEQ(wolfDTLS_SetChGoodCb(t.ssl_s, test_dtls_no_cookie_ch_good,
+        &calls), WOLFSSL_SUCCESS);
+    /* Not for the first ClientHello, which gets a HelloRetryRequest */
+    ExpectIntEQ(test_dtls13_ch2_take(&t), TEST_SUCCESS);
+    ExpectIntEQ(calls, 0);
+
+    /* All but the last byte of the second one: the cookie verifies */
+    ExpectIntEQ(test_dtls13_ch_part(&t.test_ctx, t.ssl_s, t.ch, t.chSz, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(calls, 1);
+    /* The rest */
+    ExpectIntEQ(test_dtls13_ch_part(&t.test_ctx, t.ssl_s, t.ch, t.chSz, 2),
+        TEST_SUCCESS);
+    ExpectIntEQ(calls, 1);
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+    ExpectIntEQ(calls, 1);
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* The ClientHello good callback runs once, when the first fragment of the
+ * second ClientHello verifies the cookie: from the pool and without it. */
+int test_dtls13_frag_ch2_good_cb(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    EXPECT_TEST(test_dtls13_frag_ch2_good_cb_ex(0));
+    EXPECT_TEST(test_dtls13_frag_ch2_good_cb_ex(7));
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_DTLS13_CH_FRAG
+/* The server holds all but the last byte of the second ClientHello, its
+ * cookie verified. Then the ClientHello arrives whole. */
+static int test_dtls13_whole_ch_over_verified_frag_ex(int peerId)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    static byte frag[TEST_MEMIO_BUF_SZ];
+    byte data[4];
+    byte buf[8];
+    int isHrr = 1;
+    int n = 0;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId, 0), TEST_SUCCESS);
+
+    /* The cookie verifies: the server holds the head */
+    ExpectIntEQ(test_dtls13_ch_part(&t.test_ctx, t.ssl_s, t.ch, t.chSz, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(t.ssl_s->msgsReceived.got_client_hello, 0);
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_sz, 1);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+
+    /* The ClientHello, whole, in a record of its own: processed, the
+     * fragment gone */
+    ExpectIntGT(n = test_dtls_frag_range(t.ch, t.chSz, 0, (word32)t.bodySz, 5,
+        frag, (int)sizeof(frag)), 0);
+    ExpectIntEQ(test_memio_inject_message(&t.test_ctx, 0, (const char*)frag, n),
+        0);
+    ExpectIntEQ(wolfSSL_accept(t.ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(t.ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(t.test_ctx.s_len, 0);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntEQ(t.ssl_s->msgsReceived.got_client_hello, 1);
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_sz, 0);
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_bytes, 0);
+
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_write(t.ssl_c, data, (int)sizeof(data)),
+        (int)sizeof(data));
+    ExpectIntEQ(wolfSSL_read(t.ssl_s, buf, (int)sizeof(buf)),
+        (int)sizeof(data));
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A server that turned stateful on the cookie in the first fragment of the
+ * second ClientHello holds that fragment. The ClientHello, whole, is processed
+ * from its record and the handshake completes. With and without the pool. */
+int test_dtls13_whole_ch_over_verified_frag(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    EXPECT_TEST(test_dtls13_whole_ch_over_verified_frag_ex(0));
+    EXPECT_TEST(test_dtls13_whole_ch_over_verified_frag_ex(7));
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_DTLS13_CH_FRAG
+/* The server holds the head of the second ClientHello, up to the end of the
+ * cookie extension, its cookie verified. A planted fragment of four bogus
+ * bytes starts where the head ends and is stored next to it. Then the real
+ * ClientHello arrives: whole, or its rest, which starts in the bucket that
+ * holds the planted bytes. */
+static int test_dtls13_ch_planted_after_verified_ex(int peerId, int whole)
+{
+    EXPECT_DECLS;
+    const int hdrSz = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    test_dtls13_ch2 t;
+    static byte frag[TEST_MEMIO_BUF_SZ];
+    const DtlsMsg* held = NULL;
+    byte data[4];
+    byte buf[8];
+    int isHrr = 1;
+    int n = 0;
+    int i;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId, 0), TEST_SUCCESS);
+    ExpectIntGT(t.bodySz - t.cut, 4);
+
+    /* The cookie verifies: the server holds the head */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.cut, 0), TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_sz, 1);
+
+    /* The planted bytes join the head */
+    ExpectIntGT(n = test_dtls_frag_range(t.ch, t.chSz, (word32)t.cut, 4, 1000,
+        frag, (int)sizeof(frag)), 0);
+    for (i = 0; EXPECT_SUCCESS() && i < 4; i++)
+        frag[hdrSz + i] ^= 0xff;
+    ExpectIntEQ(test_memio_inject_message(&t.test_ctx, 0, (const char*)frag,
+        n), 0);
+    ExpectIntEQ(test_dtls13_ch2_read(&t), TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(held = t.ssl_s->dtls_rx_msg_list);
+    if (held != NULL) {
+        ExpectIntEQ(held->ready, 0);
+        ExpectIntEQ(held->bytesReceived, t.cut + 4);
+        ExpectIntEQ(held->fragBucketListCount, 1);
+    }
+
+    /* The real ClientHello, in records of their own: processed */
+    if (whole) {
+        ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.bodySz, 6),
+            TEST_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut, t.bodySz - t.cut, 1),
+            TEST_SUCCESS);
+    }
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntEQ(t.ssl_s->msgsReceived.got_client_hello, 1);
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_sz, 0);
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_bytes, 0);
+
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+    ExpectTrue(test_dtls13_nothing_held(t.ssl_s));
+    ExpectIntEQ(wolfSSL_write(t.ssl_c, data, (int)sizeof(data)),
+        (int)sizeof(data));
+    ExpectIntEQ(wolfSSL_read(t.ssl_s, buf, (int)sizeof(buf)),
+        (int)sizeof(data));
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Bytes planted right after the verified head of the second ClientHello join
+ * it, but the newest plaintext bytes win in an overlap, whatever its shape:
+ * they do not survive the real ClientHello, whole or the fragment that covers
+ * them. With and without the pool. */
+int test_dtls13_ch_planted_after_verified(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    int whole;
+
+    for (whole = 0; whole <= 1; whole++) {
+        EXPECT_TEST(test_dtls13_ch_planted_after_verified_ex(0, whole));
+        EXPECT_TEST(test_dtls13_ch_planted_after_verified_ex(7, whole));
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A planted first fragment numbered as the ServerHello, of its length, does
  * not keep the real ServerHello, whole, from being processed. */
 int test_dtls13_whole_sh_over_planted_frag(void)
@@ -1719,6 +4736,83 @@ int test_dtls13_whole_sh_over_planted_frag(void)
             sizes[i]), 0);
         off += sizes[i];
     }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, data, (int)sizeof(data)),
+        (int)sizeof(data));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+        (int)sizeof(data));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Cookie exchange off: the server is stateful from the start. A planted first
+ * fragment numbered as the ClientHello, of its length, does not keep the real
+ * ClientHello, whole, from being processed. */
+int test_dtls13_whole_ch_over_planted_frag(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const int hdrSz = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    static byte ch[TEST_MEMIO_BUF_SZ];
+    static byte frag[TEST_MEMIO_BUF_SZ];
+    int chSz = (int)sizeof(ch);
+    byte data[4];
+    byte buf[8];
+    int group = WOLFSSL_ECC_SECP256R1;
+    int isHrr = 1;
+    int n = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+        TEST_SUCCESS);
+    ExpectIntGT(chSz, hdrSz + 8);
+
+    /* The planted fragment is held */
+    ExpectIntGT(n = test_dtls_frag_range(ch, chSz, 0, 8, 5, frag,
+        (int)sizeof(frag)), 0);
+    if (EXPECT_SUCCESS())
+        XMEMSET(frag + hdrSz, 0xa5, 8);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag, n),
+        0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(ssl_s->msgsReceived.got_client_hello, 0);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(ssl_s->dtls_rx_msg_list);
+    if (ssl_s->dtls_rx_msg_list != NULL) {
+        ExpectIntEQ(ssl_s->dtls_rx_msg_list->type, client_hello);
+        ExpectIntEQ(ssl_s->dtls_rx_msg_list->seq, 0);
+        ExpectIntEQ(ssl_s->dtls_rx_msg_list->ready, 0);
+    }
+
+    /* The real ClientHello, whole: processed, the fragment gone */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)ch,
+        chSz), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntEQ(ssl_s->msgsReceived.got_client_hello, 1);
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_bytes, 0);
+
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_write(ssl_c, data, (int)sizeof(data)),
         (int)sizeof(data));
@@ -2546,6 +5640,196 @@ int test_dtls13_clear_frees_rx_list(void)
     return EXPECT_RESULT();
 }
 
+/* A first fragment with a bad cookie, pooled and checked from its head: an
+ * illegal_parameter alert, its entry dropped since holding it would cost
+ * other peers' entries, the server still stateless. The genuine fragment
+ * then verifies from the pool and the rest completes it. */
+int test_dtls13_frag_ch2_bad_cookie_dropped(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    test_dtls13_ch2 t;
+    byte bad[TEST_MEMIO_BUF_SZ];
+    int isHrr = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, 2, 0), TEST_SUCCESS);
+
+    /* The first fragment with the last byte of the cookie changed */
+    XMEMCPY(bad, t.ch, (size_t)t.chSz);
+    bad[DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ + t.cut - 1] ^= 0x01;
+    ExpectIntEQ(test_dtls13_inject_range(&t.test_ctx, bad, t.chSz, 0,
+        (word32)t.cut, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_ch2_read(&t), TEST_SUCCESS);
+    ExpectIntGT(t.test_ctx.c_len, DTLS_RECORD_HEADER_SZ + 1);
+    ExpectIntEQ(t.test_ctx.c_buff[0], alert);
+    ExpectIntEQ(t.test_ctx.c_buff[DTLS_RECORD_HEADER_SZ], alert_fatal);
+    ExpectIntEQ(t.test_ctx.c_buff[DTLS_RECORD_HEADER_SZ + 1],
+        illegal_parameter);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+    ExpectTrue(test_dtls13_nothing_held(t.ssl_s));
+    test_memio_clear_buffer(&t.test_ctx, 1);
+
+    /* The genuine first fragment verifies and the rest completes it */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.cut, 1), TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut, t.bodySz - t.cut, 2),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+
+    test_dtls13_ch2_free(&t);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A DTLS 1.2 second ClientHello in two fragments at a DTLS 1.3 server: the
+ * first carries the cookie and verifies from the pool, the second completes
+ * it in the connection. */
+int test_dtls13_frag_ch2_dtls12_cookie(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && !defined(WOLFSSL_NO_TLS12)
+    test_dtls13_ch2 t;
+    int isHrr = 0;
+
+    /* The first ClientHello gets a HelloVerifyRequest. The second carries the
+     * cookie: cut after the compression methods, its first fragment holds
+     * everything the cookie check parses. */
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, 2, TEST_CH2_DTLS12), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.cut, 0), TEST_SUCCESS);
+    /* Verified: the server is stateful and holds the fragment */
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectNotNull(t.ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)), 0);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut, t.bodySz - t.cut, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+    ExpectIntEQ(t.ssl_s->version.minor, DTLSv1_2_MINOR);
+
+    test_dtls13_ch2_free(&t);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The cookie ends in the second of three fragments, delivered in order. The
+ * head is checked when the first arrives, a byte short, and again when the
+ * second brings that byte: the server turns stateful and the entry moves to
+ * its receive list. The third completes the message there. */
+int test_dtls13_frag_ch2_cookie_in_second(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    test_dtls13_ch2 t;
+    int first = 0;
+    int isHrr = 0;
+    DtlsChPool* pool = NULL;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, 3, 0), TEST_SUCCESS);
+    ExpectNotNull(pool = test_dtls13_ch_pool(t.ssl_s));
+    ExpectIntGT(t.cut, 1);
+    /* The second fragment is the last byte of the cookie */
+    first = t.cut - 1;
+
+    /* The first: held, its head checked and found short */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, first, 0), TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 1);
+    ExpectNotNull(test_dtls13_held_for(pool, 3));
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+
+    /* The second: the head reaches the cookie and verifies. The entry is the
+     * connection's now, nothing is answered before the message completes. */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, first, t.cut - first, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(t.ssl_s->dtls_rx_msg_list);
+    if (t.ssl_s->dtls_rx_msg_list != NULL) {
+        ExpectIntEQ(t.ssl_s->dtls_rx_msg_list->bytesReceived, t.cut);
+        ExpectIntEQ(t.ssl_s->dtls_rx_msg_list->peer.sz, 0);
+    }
+
+    /* The third completes it in the receive list */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut, t.bodySz - t.cut, 2),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectTrue(test_dtls13_nothing_held(t.ssl_s));
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+
+    test_dtls13_ch2_free(&t);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Four fragments, the cookie in the first: the second and third arrive
+ * first and are held without a head, then the first. One head check covers
+ * all three, the cookie verifies and the whole entry moves to the
+ * connection. The fourth completes it there. */
+int test_dtls13_frag_ch2_cookie_frag_out_of_order(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    test_dtls13_ch2 t;
+    int third = 0;
+    int isHrr = 0;
+    DtlsChPool* pool = NULL;
+    DtlsMsg* held = NULL;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, 4, 0), TEST_SUCCESS);
+    ExpectNotNull(pool = test_dtls13_ch_pool(t.ssl_s));
+    /* The bytes past the cookie in three: two go before the first fragment,
+     * the last after it */
+    ExpectIntGE(t.bodySz - t.cut, 3);
+    third = (t.bodySz - t.cut) / 3;
+
+    /* The second and third fragments: held, no head to check */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut + third, third, 2),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut, third, 1), TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 1);
+    ExpectNotNull(held = test_dtls13_held_for(pool, 4));
+    ExpectIntEQ(held != NULL ? (int)held->bytesReceived : -1, 2 * third);
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+
+    /* The first: the head spans all three and verifies */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.cut, 0), TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(t.ssl_s->dtls_rx_msg_list);
+    if (t.ssl_s->dtls_rx_msg_list != NULL) {
+        ExpectIntEQ(t.ssl_s->dtls_rx_msg_list->bytesReceived,
+            t.cut + 2 * third);
+        ExpectIntEQ(t.ssl_s->dtls_rx_msg_list->fragBucketListCount, 1);
+    }
+
+    /* The fourth completes it in the receive list */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut + 2 * third,
+        t.bodySz - t.cut - 2 * third, 3), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectTrue(test_dtls13_nothing_held(t.ssl_s));
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+
+    test_dtls13_ch2_free(&t);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(SINGLE_THREADED)
 #define TEST_CH_POOL_THREADS 2
@@ -2667,6 +5951,186 @@ int test_dtls13_ch_pool_threads(void)
     ExpectIntLE(test_dtls13_pool_count(&test_ch_pool_shared),
         TEST_CH_POOL_PEERS);
     DtlsChPoolFree(&test_ch_pool_shared, NULL);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DTLS13_CH_FRAG) && !defined(SINGLE_THREADED)
+#define TEST_CH_HS_THREADS 2
+#define TEST_CH_HS_ROUNDS  12
+
+/* The buffers of one handshake, too big for a thread's stack */
+typedef struct test_dtls13_ch_hs_bufs {
+    struct test_memio_ctx t;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    byte frag[TEST_MEMIO_BUF_SZ];
+} test_dtls13_ch_hs_bufs;
+
+static WOLFSSL_CTX* test_ch_hs_ctx_s;
+static WOLFSSL_CTX* test_ch_hs_ctx_c[TEST_CH_HS_THREADS];
+static int test_ch_hs_fail[TEST_CH_HS_THREADS];
+
+/* One handshake whose ClientHello the pool holds. mode 0: the first one in
+ * three pieces. 1: the second, cookie past the first. 2: the second, first
+ * piece last. */
+static int test_dtls13_ch_hs_one(WOLFSSL_CTX* ctx_c, WOLFSSL_CTX* ctx_s,
+        test_dtls13_ch_hs_bufs* b, int peerId, int mode)
+{
+    EXPECT_DECLS;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    const int hdrSz = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    const char hello[] = "hello pool";
+    char reply[sizeof(hello)];
+    int group = WOLFSSL_ECC_SECP256R1;
+    int chSz = (int)sizeof(b->ch);
+    int cookieEnd = 0;
+    int fragSz = 0;
+    int isHrr = 0;
+
+    XMEMSET(&b->t, 0, sizeof(b->t));
+    /* The contexts are shared: only objects are made and freed here */
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_SetIOReadCtx(ssl_c, &b->t);
+        wolfSSL_SetIOWriteCtx(ssl_c, &b->t);
+    }
+    ExpectIntEQ(test_dtls13_server_peer(ssl_s, &b->t, peerId),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+
+    if (mode == 0) {
+        ExpectIntEQ(test_dtls13_take_ch(&b->t, ssl_c, b->ch, &chSz),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_inject_fragmented(&b->t, b->ch, chSz,
+            (chSz - hdrSz + 2) / 3), 3);
+        ExpectIntEQ(test_dtls13_server_read_all(&b->t, ssl_s), TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&b->t, &isHrr), 1);
+        ExpectIntEQ(isHrr, 1);
+    }
+    else {
+        /* CH1, HRR with cookie, CH2 */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&b->t, &isHrr), 1);
+        ExpectIntEQ(isHrr, 1);
+        ExpectIntEQ(test_dtls13_take_ch(&b->t, ssl_c, b->ch, &chSz),
+            TEST_SUCCESS);
+        if (mode == 1) {
+            /* Pieces shorter than what precedes the extensions */
+            ExpectIntGE(test_dtls13_inject_fragmented(&b->t, b->ch, chSz, 40),
+                3);
+        }
+        else {
+            ExpectIntGT(cookieEnd = test_dtls13_ch_cookie_end(b->ch, chSz),
+                0);
+            ExpectIntLT(cookieEnd, chSz - hdrSz);
+            ExpectIntGT(fragSz = test_dtls_frag_range(b->ch, chSz,
+                (word32)cookieEnd, (word32)(chSz - hdrSz - cookieEnd), 1,
+                b->frag, (int)sizeof(b->frag)), 0);
+            ExpectIntEQ(test_memio_inject_message(&b->t, 0,
+                (const char*)b->frag, fragSz), 0);
+            ExpectIntGT(fragSz = test_dtls_frag_range(b->ch, chSz, 0,
+                (word32)cookieEnd, 0, b->frag, (int)sizeof(b->frag)), 0);
+            ExpectIntEQ(test_memio_inject_message(&b->t, 0,
+                (const char*)b->frag, fragSz), 0);
+        }
+        ExpectIntEQ(test_dtls13_server_read_all(&b->t, ssl_s), TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&b->t, &isHrr), 1);
+        ExpectIntEQ(isHrr, 0);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, hello, (int)sizeof(hello)),
+        (int)sizeof(hello));
+    ExpectIntEQ(wolfSSL_read(ssl_s, reply, (int)sizeof(reply)),
+        (int)sizeof(hello));
+    ExpectIntEQ(wolfSSL_write(ssl_s, reply, (int)sizeof(reply)),
+        (int)sizeof(reply));
+    ExpectIntEQ(wolfSSL_read(ssl_c, reply, (int)sizeof(reply)),
+        (int)sizeof(hello));
+    ExpectBufEQ(reply, hello, sizeof(hello));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+
+static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_hs_worker(void* args)
+{
+    int tno = ((func_args*)args)->argc;
+    test_dtls13_ch_hs_bufs* b;
+    int r;
+
+    b = (test_dtls13_ch_hs_bufs*)XMALLOC(sizeof(*b), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (b == NULL)
+        test_ch_hs_fail[tno]++;
+    for (r = 0; b != NULL && r < TEST_CH_HS_ROUNDS; r++) {
+        /* A new peer each round, so no round meets another's entry */
+        if (test_dtls13_ch_hs_one(test_ch_hs_ctx_c[tno], test_ch_hs_ctx_s, b,
+                (tno + 1) * 1000 + r, r % 3) != TEST_SUCCESS)
+            test_ch_hs_fail[tno]++;
+    }
+    XFREE(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+#endif
+
+/* Two threads run full handshakes through servers of one context, whose pool
+ * holds every ClientHello on the way, in each way it can */
+int test_dtls13_ch_pool_handshake_threads(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && !defined(SINGLE_THREADED)
+    THREAD_TYPE threads[TEST_CH_HS_THREADS];
+    func_args args[TEST_CH_HS_THREADS];
+    struct test_memio_ctx t;
+    test_dtls13_ch_hs_bufs* b = NULL;
+    int i;
+
+    XMEMSET(&t, 0, sizeof(t));
+    XMEMSET(args, 0, sizeof(args));
+    XMEMSET(test_ch_hs_fail, 0, sizeof(test_ch_hs_fail));
+    test_ch_hs_ctx_s = NULL;
+    for (i = 0; i < TEST_CH_HS_THREADS; i++) {
+        test_ch_hs_ctx_c[i] = NULL;
+        ExpectIntEQ(test_memio_setup(&t, &test_ch_hs_ctx_c[i],
+            &test_ch_hs_ctx_s, NULL, NULL, wolfDTLSv1_3_client_method,
+            wolfDTLSv1_3_server_method), 0);
+    }
+    /* One handshake first: wolfCrypt sets its CPU feature flags on first use
+     * without a lock */
+    ExpectNotNull(b = (test_dtls13_ch_hs_bufs*)XMALLOC(sizeof(*b), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_dtls13_ch_hs_one(test_ch_hs_ctx_c[0],
+            test_ch_hs_ctx_s, b, 1, 0), TEST_SUCCESS);
+    }
+    XFREE(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (EXPECT_SUCCESS()) {
+        for (i = 0; i < TEST_CH_HS_THREADS; i++) {
+            args[i].argc = i;
+            start_thread(test_dtls13_ch_hs_worker, &args[i], &threads[i]);
+        }
+        for (i = 0; i < TEST_CH_HS_THREADS; i++)
+            join_thread(threads[i]);
+    }
+    for (i = 0; i < TEST_CH_HS_THREADS; i++)
+        ExpectIntEQ(test_ch_hs_fail[i], 0);
+    ExpectNotNull(test_ch_hs_ctx_s);
+    if (test_ch_hs_ctx_s != NULL) {
+        ExpectIntEQ(test_dtls13_pool_count(&test_ch_hs_ctx_s->dtlsChPool), 0);
+        ExpectTrue(test_dtls13_pool_ok(&test_ch_hs_ctx_s->dtlsChPool));
+    }
+
+    for (i = 0; i < TEST_CH_HS_THREADS; i++) {
+        wolfSSL_CTX_free(test_ch_hs_ctx_c[i]);
+        test_ch_hs_ctx_c[i] = NULL;
+    }
+    wolfSSL_CTX_free(test_ch_hs_ctx_s);
+    test_ch_hs_ctx_s = NULL;
 #endif
     return EXPECT_RESULT();
 }
@@ -3398,6 +6862,122 @@ int test_dtls13_ctx_cookie_secret_no_splice(void)
     return EXPECT_RESULT();
 }
 
+#ifdef TEST_DTLS13_CH_FRAG
+/* plantedFirst: the planted fragment is held when the genuine ClientHello
+ * arrives. Otherwise it arrives after the first genuine fragment, which goes
+ * with the message it replaces and is sent again. */
+static int test_dtls13_frag_ch1_no_cookie_conflict_ex(int plantedFirst)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte ch[TEST_MEMIO_BUF_SZ];
+    int chSz = (int)sizeof(ch);
+    byte frag[TEST_MEMIO_BUF_SZ];
+    byte data[4];
+    byte buf[8];
+    int fragSz = 0;
+    int piece = 0;
+    int isHrr = 1;
+    word32 msgLen = 0;
+    word32 recSeq = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_take_ch(&test_ctx, ssl_c, ch, &chSz),
+        TEST_SUCCESS);
+    piece = (chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ + 2) / 3;
+
+    if (!plantedFirst) {
+        ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0), 1);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+        ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+        ExpectNotNull(ssl_s->dtls_rx_msg_list);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+    }
+
+    /* A fragment of a ClientHello one byte longer */
+    ExpectIntGT(fragSz = test_dtls13_frag_record(ch, chSz, piece, 1, frag,
+        (int)sizeof(frag)), 0);
+    if (EXPECT_SUCCESS()) {
+        ato24(frag + DTLS_RECORD_HEADER_SZ + 1, &msgLen);
+        c32to24(msgLen + 1, frag + DTLS_RECORD_HEADER_SZ + 1);
+        /* A record number of its own */
+        ato32(frag + DTLS_RECORD_HEADER_SZ - 6, &recSeq);
+        c32toa(recSeq + 10, frag + DTLS_RECORD_HEADER_SZ - 6);
+    }
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)frag,
+        fragSz), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    /* It is the message held now */
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(ssl_s->dtls_rx_msg_list);
+    if (ssl_s->dtls_rx_msg_list != NULL)
+        ExpectIntEQ(ssl_s->dtls_rx_msg_list->sz, msgLen + 1);
+
+    /* The genuine fragments replace it */
+    if (plantedFirst)
+        ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0), 1);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 1), 1);
+    ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 2), 1);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    if (!plantedFirst) {
+        /* The first fragment went with the message replaced: again */
+        ExpectIntEQ(test_ctx.c_len, 0);
+        ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 1);
+        ExpectNotNull(ssl_s->dtls_rx_msg_list);
+        if (ssl_s->dtls_rx_msg_list != NULL)
+            ExpectIntEQ(ssl_s->dtls_rx_msg_list->sz, msgLen);
+        ExpectIntEQ(ssl_s->dtls_rx_msg_list_bytes,
+            DtlsMsgListRetainedBytes(ssl_s->dtls_rx_msg_list));
+        ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0), 1);
+        ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s),
+            TEST_SUCCESS);
+    }
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_bytes, 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_bytes, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, data, (int)sizeof(data)),
+        (int)sizeof(data));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+        (int)sizeof(data));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Cookie exchange off: the server is stateful from the start and holds
+ * plaintext ClientHello fragments. A planted fragment of a ClientHello of
+ * another length does not block the genuine one: the newest wins. */
+int test_dtls13_frag_ch1_no_cookie_conflict(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    EXPECT_TEST(test_dtls13_frag_ch1_no_cookie_conflict_ex(1));
+    EXPECT_TEST(test_dtls13_frag_ch1_no_cookie_conflict_ex(0));
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Direct pool coverage avoids record parsing and cookie generation masking
  * admission, LRU, completion and ownership regressions. */
 int test_dtls13_ch_pool_unit(void)
@@ -3789,6 +7369,256 @@ int test_dtls13_ch_pool_head_check(void)
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_DTLS13_CH_FRAG
+/* A pool with another peer's entry, whose head check will not run */
+static int test_dtls13_head_pool_setup(DtlsChPool* pool, const byte* data,
+        word32 sz)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(DtlsChPoolInit(pool), 0);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 0x77, data, sz, 0, 8), 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 1);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A head the server's check verifies: the entry leaves the pool in that same
+ * store, not ready, unlinked and no longer counted, without its peer key and
+ * holding every fragment, the ones past the head included. On another heap
+ * it is rebuilt bucket by bucket. */
+int test_dtls13_ch_pool_head_verified(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    test_dtls13_ch2 t;
+    /* The body of the second ClientHello */
+    byte* ch2 = t.ch + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    DtlsChPool pool;
+    byte peerBuf[4];
+    WOLFSSL_SOCKADDR peer;
+    DtlsMsg* out = NULL;
+    DtlsMsg* cur = NULL;
+    void* outHeap = NULL;
+    byte isTls13 = 0;
+    word32 sz = 0;
+    word32 cut = 0;
+
+#if !defined(WOLFSSL_STATIC_MEMORY) && !defined(XMALLOC_USER) && \
+    !defined(WOLFSSL_HEAP_TEST)
+    /* Any other hint makes the store rebuild what it hands over */
+    outHeap = (void*)&pool;
+#endif
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, 2, 0), TEST_SUCCESS);
+    sz = (word32)t.bodySz;
+    cut = (word32)t.cut;
+    XMEMSET(peerBuf, 0x0a, sizeof(peerBuf));
+    peer.sa = peerBuf;
+    peer.sz = peer.bufSz = (unsigned int)sizeof(peerBuf);
+    ExpectIntEQ(test_dtls13_head_pool_setup(&pool, ch2, sz), TEST_SUCCESS);
+
+    /* The bytes past the cookie, short of it by one: held, no head */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2 + cut + 1, sz,
+        cut + 1, sz - cut - 1, outHeap, &out, t.ssl_s, &isTls13), 0);
+    ExpectNull(out);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectNotNull(cur = test_dtls13_pool_next(&pool,
+        test_dtls13_pool_head(&pool)));
+
+    /* The head up to the cookie verifies, the gap after it still open */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut,
+        outHeap, &out, t.ssl_s, &isTls13), 0);
+    ExpectNotNull(out);
+    ExpectIntEQ(isTls13, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool),
+        DtlsMsgListRetainedBytes(test_dtls13_pool_head(&pool)));
+    if (out != NULL) {
+        /* The entry itself on the pool's heap, a copy on another */
+        ExpectIntEQ(out == cur, outHeap == NULL);
+        ExpectIntEQ(out->ready, 0);
+        ExpectIntEQ(out->sz, sz);
+        ExpectIntEQ(out->type, client_hello);
+        ExpectIntEQ(out->seq, 1);
+        ExpectIntEQ(out->bytesReceived, sz - 1);
+        ExpectIntEQ(out->fragBucketListCount, 2);
+        ExpectNull(out->next);
+        ExpectNull(out->prev);
+        ExpectIntEQ(out->peer.sz, 0);
+        ExpectNull(out->peer.sa);
+        ExpectNotNull(out->fragBucketList);
+        if (out->fragBucketList != NULL) {
+            ExpectIntEQ(out->fragBucketList->m.m.sz, cut);
+            ExpectBufEQ(out->fragBucketList->buf, ch2, cut);
+            ExpectNotNull(out->fragBucketList->m.m.next);
+        }
+        if (out->fragBucketList != NULL &&
+                out->fragBucketList->m.m.next != NULL) {
+            ExpectIntEQ(out->fragBucketList->m.m.next->m.m.offset, cut + 1);
+            ExpectBufEQ(out->fragBucketList->m.m.next->buf, ch2 + cut + 1,
+                sz - cut - 1);
+        }
+    }
+    DtlsMsgListDelete(out, outHeap);
+    out = NULL;
+
+    /* The peer starts over in the pool and the same head verifies again */
+    isTls13 = 0;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut, NULL,
+        &out, t.ssl_s, &isTls13), 0);
+    ExpectNotNull(out);
+    ExpectIntEQ(isTls13, 1);
+    ExpectIntEQ(out != NULL ? out->ready : -1, 0);
+    ExpectIntEQ(out != NULL ? (int)out->bytesReceived : -1, (int)cut);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsMsgListDelete(out, NULL);
+    out = NULL;
+
+    DtlsChPoolFree(&pool, NULL);
+    test_dtls13_ch2_free(&t);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A head whose cookie fails the server's check: the entry is freed in that
+ * same store, which returns INVALID_PARAMETER, and the peer may start over */
+int test_dtls13_ch_pool_head_bad_cookie(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    test_dtls13_ch2 t;
+    /* The body of the second ClientHello */
+    byte* ch2 = t.ch + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    DtlsChPool pool;
+    byte peerBuf[4];
+    WOLFSSL_SOCKADDR peer;
+    DtlsMsg* out = NULL;
+    byte isTls13 = 0;
+    word32 sz = 0;
+    word32 cut = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, 2, 0), TEST_SUCCESS);
+    sz = (word32)t.bodySz;
+    cut = (word32)t.cut;
+    /* The last byte of the cookie changed */
+    if (cut > 0)
+        ch2[cut - 1] ^= 0x01;
+    XMEMSET(peerBuf, 0x0b, sizeof(peerBuf));
+    peer.sa = peerBuf;
+    peer.sz = peer.bufSz = (unsigned int)sizeof(peerBuf);
+    ExpectIntEQ(test_dtls13_head_pool_setup(&pool, ch2, sz), TEST_SUCCESS);
+
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2 + cut + 1, sz,
+        cut + 1, sz - cut - 1, NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut, NULL,
+        &out, t.ssl_s, &isTls13), WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectNull(out);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectNotNull(test_dtls13_held_for(&pool, 0x77));
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* The peer starts over */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut, NULL,
+        &out, t.ssl_s, &isTls13), WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectNull(out);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    DtlsChPoolFree(&pool, NULL);
+    test_dtls13_ch2_free(&t);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A head the server's check cannot judge, short of the cookie or with none:
+ * the entry stays. The fragment that completes the cookie verifies it. The
+ * completed message leaves ready, unchecked. */
+int test_dtls13_ch_pool_head_kept(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    test_dtls13_ch2 t;
+    /* The body of the second ClientHello */
+    byte* ch2 = t.ch + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    /* and of the first */
+    byte* ch1 = t.ch1 + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    DtlsChPool pool;
+    byte peerBuf[4];
+    WOLFSSL_SOCKADDR peer;
+    DtlsMsg* out = NULL;
+    DtlsMsg* cur = NULL;
+    byte isTls13 = 0;
+    word32 sz = 0;
+    word32 cut = 0;
+    word32 ch1Sz = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, 2, 0), TEST_SUCCESS);
+    sz = (word32)t.bodySz;
+    cut = (word32)t.cut;
+    ch1Sz = (word32)t.ch1Sz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ;
+    XMEMSET(peerBuf, 0x0c, sizeof(peerBuf));
+    peer.sa = peerBuf;
+    peer.sz = peer.bufSz = (unsigned int)sizeof(peerBuf);
+    ExpectIntEQ(test_dtls13_head_pool_setup(&pool, ch2, sz), TEST_SUCCESS);
+
+    /* One byte short of the cookie: checked and kept */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut - 1,
+        NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectNull(out);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectNotNull(cur = test_dtls13_held_for(&pool, 0x77));
+    ExpectNotNull(cur = test_dtls13_pool_next(&pool, cur));
+    ExpectIntEQ(cur != NULL ? (int)cur->bytesReceived : -1, (int)cut - 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* The last byte of the cookie: the entry verifies on that fragment */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2 + cut - 1, sz,
+        cut - 1, 1, NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectNotNull(out);
+    ExpectIntEQ(isTls13, 1);
+    ExpectIntEQ(out != NULL ? out->ready : -1, 0);
+    ExpectIntEQ(out != NULL ? (int)out->bytesReceived : -1, (int)cut);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsMsgListDelete(out, NULL);
+    out = NULL;
+
+    /* The fragment that completes a message: it leaves ready, with no
+     * check */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2 + cut, sz, cut,
+        sz - cut, NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectNull(out);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch2, sz, 0, cut, NULL,
+        &out, t.ssl_s, &isTls13), 0);
+    ExpectNotNull(out);
+    ExpectIntEQ(out != NULL ? out->ready : 0, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsMsgListDelete(out, NULL);
+    out = NULL;
+
+    /* The first ClientHello, with no cookie: all but its last byte is
+     * checked and kept */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, ch1, ch1Sz, 0,
+        ch1Sz - 1, NULL, &out, t.ssl_s, &isTls13), 0);
+    ExpectNull(out);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectNotNull(cur = test_dtls13_held_for(&pool, 0x77));
+    ExpectNotNull(cur = test_dtls13_pool_next(&pool, cur));
+    ExpectIntEQ(cur != NULL ? (int)cur->bytesReceived : -1,
+        (int)ch1Sz - 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    DtlsChPoolFree(&pool, NULL);
+    test_dtls13_ch2_free(&t);
 #endif
     return EXPECT_RESULT();
 }
