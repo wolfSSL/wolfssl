@@ -1408,6 +1408,21 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
     return ret;
 }
 
+/* Largest input sent in one CipherOneShot command. It is a multiple of the
+ * AES block size and, with the TLV and SCP03 overhead, fits the SE05x
+ * command and response buffers. */
+#ifndef SE050_AES_ONESHOT_MAX
+    #define SE050_AES_ONESHOT_MAX 448
+#endif
+#if (SE050_AES_ONESHOT_MAX < 16) || ((SE050_AES_ONESHOT_MAX % 16) != 0)
+    #error "SE050_AES_ONESHOT_MAX must be a non-zero multiple of 16"
+#endif
+
+/* Each call is a stateless CipherOneShot. A multi-step cipher context cannot
+ * be used here: the SE05x keeps one crypto object per cipher mode for the
+ * whole session, so every Aes using that mode would share its key, direction
+ * and chaining state. For CBC the chaining value is kept in aes->reg, as in
+ * the software implementation. */
 int se050_aes_crypt(Aes* aes, const byte* in, byte* out, word32 sz, int dir,
     sss_algorithm_t algorithm)
 {
@@ -1415,13 +1430,35 @@ int se050_aes_crypt(Aes* aes, const byte* in, byte* out, word32 sz, int dir,
     sss_status_t    status;
     sss_object_t    keyObject;
     sss_key_store_t host_keystore;
+    sss_symmetric_t ctx;
+    int             ctxInit = 0;
+    int             isCbc = (algorithm == kAlgorithm_SSS_AES_CBC);
+    byte            nextIv[WC_AES_BLOCK_SIZE];
 
+    if (aes == NULL ||
+            (dir != AES_ENCRYPTION && dir != AES_DECRYPTION) ||
+            (algorithm != kAlgorithm_SSS_AES_ECB && !isCbc)) {
+        return BAD_FUNC_ARG;
+    }
+
+    /* The SE05x NOPAD modes only take whole blocks. Like the software path,
+     * any trailing partial block is left unprocessed. */
+    sz -= sz % WC_AES_BLOCK_SIZE;
+    if (sz == 0) {
+        return 0;
+    }
+    if (in == NULL || out == NULL) {
+        return BAD_FUNC_ARG;
+    }
     if (cfg_se050_i2c_pi == NULL) {
         return WC_HW_E;
     }
     if (aes->keyIdSet == 0) {
         return BAD_FUNC_ARG;
     }
+
+    XMEMSET(&ctx, 0, sizeof(ctx));
+    XMEMSET(nextIv, 0, sizeof(nextIv));
 
     if (wc_se050_lock() != 0) {
         return BAD_MUTEX_E;
@@ -1437,34 +1474,52 @@ int se050_aes_crypt(Aes* aes, const byte* in, byte* out, word32 sz, int dir,
     if (status == kStatus_SSS_Success) {
         status = sss_key_object_get_handle(&keyObject, aes->keyId);
     }
-
-    /* The first call to this function needs an initialization call,
-        * subsequent calls just need to call update */
-    if (status == kStatus_SSS_Success && aes->ctxInitDone == 0) {
-        sss_mode_t      mode;
-
-        XMEMSET(&mode, 0, sizeof(mode));
-        if (dir == AES_DECRYPTION)
-            mode = kMode_SSS_Decrypt;
-        else if (dir == AES_ENCRYPTION)
-            mode = kMode_SSS_Encrypt;
-
-        if (status == kStatus_SSS_Success) {
-            status = sss_symmetric_context_init(&aes->aes_ctx,
-                cfg_se050_i2c_pi, &keyObject, algorithm, mode);
-        }
-        if (status == kStatus_SSS_Success) {
-            aes->ctxInitDone = 1;
-            status = sss_cipher_init(&aes->aes_ctx, (uint8_t*)aes->reg,
-                sizeof(aes->reg));
-        }
-    }
     if (status == kStatus_SSS_Success) {
-        size_t outSz = (size_t)sz;
-        status = sss_cipher_update(&aes->aes_ctx, in, sz, out, &outSz);
+        status = sss_symmetric_context_init(&ctx, cfg_se050_i2c_pi,
+            &keyObject, algorithm,
+            (dir == AES_DECRYPTION) ? kMode_SSS_Decrypt : kMode_SSS_Encrypt);
+        if (status == kStatus_SSS_Success) {
+            ctxInit = 1;
+        }
     }
 
-    ret = (status == kStatus_SSS_Success) ? 0 : WC_HW_E;
+    while (status == kStatus_SSS_Success && sz > 0) {
+        word32 chunk = (sz > SE050_AES_ONESHOT_MAX) ? SE050_AES_ONESHOT_MAX
+                                                    : sz;
+
+        if (isCbc && dir == AES_DECRYPTION) {
+            /* Save the next chaining value before an in-place decrypt
+             * overwrites it. */
+            XMEMCPY(nextIv, in + chunk - WC_AES_BLOCK_SIZE,
+                WC_AES_BLOCK_SIZE);
+        }
+
+        status = sss_cipher_one_go(&ctx,
+            isCbc ? (uint8_t*)aes->reg : NULL,
+            isCbc ? (size_t)WC_AES_BLOCK_SIZE : 0,
+            in, out, (size_t)chunk);
+
+        if (status == kStatus_SSS_Success && isCbc) {
+            if (dir == AES_DECRYPTION) {
+                XMEMCPY(aes->reg, nextIv, WC_AES_BLOCK_SIZE);
+            }
+            else {
+                XMEMCPY(aes->reg, out + chunk - WC_AES_BLOCK_SIZE,
+                    WC_AES_BLOCK_SIZE);
+            }
+        }
+
+        in += chunk;
+        out += chunk;
+        sz -= chunk;
+    }
+
+    if (ctxInit) {
+        sss_symmetric_context_free(&ctx);
+    }
+    if (status != kStatus_SSS_Success) {
+        ret = WC_HW_E;
+    }
 
     wc_se050_unlock();
 
@@ -1478,26 +1533,17 @@ void se050_aes_free(Aes* aes)
     }
 
     if (cfg_se050_i2c_pi == NULL) {
-        /* No session to release the SE050 objects through. */
-        aes->ctxInitDone = 0;
+        /* No session to release the SE050 object through. */
         aes->keyId = 0;
         aes->keyIdSet = 0;
         return;
     }
 
-    /* Freeing the cipher context and erasing the key both talk to the
-     * SE050. Without the lock neither can be done safely; wc_AesFree() wipes
-     * the Aes next either way. */
+    /* Erasing the key talks to the SE050 and cannot be done safely without
+     * the lock; wc_AesFree() wipes the Aes next either way. */
     if (wc_se050_lock() != 0) {
         WOLFSSL_MSG("SE050 lock failed, AES key object not erased");
         return;
-    }
-
-    if (aes->ctxInitDone) {
-        sss_symmetric_context_free(&aes->aes_ctx);
-
-        /* sets back to zero to indicate that a free has been called */
-        aes->ctxInitDone = 0;
     }
 
     /* Erase the transient key object se050_aes_set_key() created, otherwise

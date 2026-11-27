@@ -375,8 +375,6 @@ struct Aes {
 #ifdef HAVE_AESGCM
     Gcm gcm;
 #ifdef WOLFSSL_SE050
-    sss_symmetric_t aes_ctx; /* used as the function context */
-    int ctxInitDone;
     word32 keyId;
     byte   keyIdSet;
     byte   useSWCrypt; /* Use SW crypt instead of SE050, before SCP03 auth */
