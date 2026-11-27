@@ -1380,6 +1380,10 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
         status = sss_key_object_allocate_handle(&newKey, keyId,
             kSSS_KeyPart_Default, kSSS_CipherType_AES, keylen,
             kKeyObject_Mode_Transient);
+        if (status == kStatus_SSS_Success) {
+            /* From here on the object must be released on any failure. */
+            keyCreated = 1;
+        }
     }
     if (status == kStatus_SSS_Success) {
         status = sss_key_store_set_key(&host_keystore, &newKey, key, keylen,
@@ -1387,7 +1391,6 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
     }
 
     if (status == kStatus_SSS_Success) {
-        keyCreated = 1;
         aes->keyId = keyId;
         aes->keyIdSet = 1;
         ret = 0;
