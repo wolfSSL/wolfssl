@@ -5234,7 +5234,10 @@ int  wolfSSL_dtls_get_current_timeout(WOLFSSL* ssl);
     disruption in the communication, but it wants to wait for a little longer in
     case some messages from the other peers are still in flight. Is up to the
     application to fine tune the value of this timer, a good one may be
-    dtls_get_current_timeout() / 4.
+    dtls_get_current_timeout() / 4. A server needs it too: while it holds part
+    of a fragmented ClientHello whose cookie verified,
+    wolfSSL_dtls_got_timeout() on this timer sends the ACK that lets the
+    client resend only the missing fragments.
 
     \return true if the application code should setup a quicker timeout
 
@@ -16638,6 +16641,8 @@ int wolfSSL_disable_hrr_cookie(WOLFSSL* ssl);
     wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(). With the cookie
     exchange disabled (see wolfSSL_disable_hrr_cookie()) the server is
     stateful from the first datagram and any ClientHello is reassembled.
+    The fragments held of a ClientHello whose cookie verified are
+    acknowledged on the quick timeout, see wolfSSL_dtls13_use_quick_timeout().
     Requires WOLFSSL_DTLS_CH_FRAG (--enable-dtls-frag-ch, forced on with
     ML-KEM).
 

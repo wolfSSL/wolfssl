@@ -1001,10 +1001,27 @@ static void Dtls13SaveOrFlushClientHello(WOLFSSL* ssl)
     }
 }
 
+/* RFC 9147 Sec 7: an ACK is for a peer known to speak DTLS 1.3, which the
+ * ServerHello settles. Before it a client goes by a unified header: its
+ * ServerHello may be lost. A server goes by the cookie of a DTLS 1.3
+ * ClientHello having verified. */
+static int Dtls13PeerTakesAcks(const WOLFSSL* ssl)
+{
+    if (ssl->options.serverState >= SERVER_HELLO_COMPLETE)
+        return 1;
+    if (ssl->options.side == WOLFSSL_CLIENT_END)
+        return ssl->options.seenUnifiedHdr;
+    return ssl->options.dtls13ChVerified;
+}
+
 /* implicitAck is set when the flight we send already acks this record. */
 static int Dtls13RtxMsgRecvd(WOLFSSL* ssl, enum HandShakeType hs,
     word32 fragOffset, byte* implicitAck)
 {
+    /* A server schedules no ACK for a peer that may not speak DTLS 1.3 */
+    int mayAck = ssl->options.side == WOLFSSL_CLIENT_END ||
+        Dtls13PeerTakesAcks(ssl);
+
     WOLFSSL_ENTER("Dtls13RtxMsgRecvd");
 
     if (!ssl->options.handShakeDone &&
@@ -1040,7 +1057,7 @@ static int Dtls13RtxMsgRecvd(WOLFSSL* ssl, enum HandShakeType hs,
 
         /* the other peer may have retransmitted because an ACK for a flight
            that needs explicit ACK was lost.*/
-        if (ssl->dtls13Rtx.seenRecords != NULL)
+        if (ssl->dtls13Rtx.seenRecords != NULL && mayAck)
             ssl->dtls13Rtx.sendAcks = 1;
     }
 
@@ -1062,7 +1079,7 @@ static int Dtls13RtxMsgRecvd(WOLFSSL* ssl, enum HandShakeType hs,
         Dtls13RtxRemoveCurAck(ssl);
     }
 
-    if (ssl->options.dtls13SendMoreAcks &&
+    if (ssl->options.dtls13SendMoreAcks && mayAck &&
         Dtls13DetectDisruption(ssl, fragOffset)) {
         WOLFSSL_MSG("Disruption detected");
         ssl->dtls13Rtx.sendAcks = 1;
@@ -1976,6 +1993,8 @@ static int Dtls13ChFragToPool(WOLFSSL* ssl, const byte* frag, word32 msgSz,
         ClientHelloStatelessCommit(ssl, isTls13);
         /* The receive list is empty until here: the entry fits */
         DtlsMsgRxListInsert(ssl, out);
+        /* This record's fragment is part of the head */
+        Dtls13RtxAddAckForCurRecord(ssl);
         WOLFSSL_MSG("ClientHello verified from its pooled head");
         ret = DtlsChGoodCb(ssl);
         if (ret != 0)
@@ -3660,12 +3679,7 @@ int Dtls13RtxTimeout(WOLFSSL* ssl)
 {
     int ret = 0;
 
-    /* We don't want to send acks until we have done version
-     * negotiation in the SH or have received a unified header in the
-     * DTLS record. */
-    if (ssl->dtls13Rtx.seenRecords != NULL &&
-            (ssl->options.serverState >= SERVER_HELLO_COMPLETE ||
-                    ssl->options.seenUnifiedHdr)) {
+    if (ssl->dtls13Rtx.seenRecords != NULL && Dtls13PeerTakesAcks(ssl)) {
         ssl->dtls13Rtx.sendAcks = 0;
         ret = SendDtls13Ack(ssl);
         if (ret != 0)

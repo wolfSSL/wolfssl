@@ -6265,6 +6265,8 @@ struct Options {
 #ifdef WOLFSSL_DTLS13
     word16            dtls13SendMoreAcks:1;  /* Send more acks during the
                                               * handshake process */
+    word16            dtls13ChVerified:1;    /* Server: the cookie of a DTLS 1.3
+                                              * ClientHello verified */
 #ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME
     word16            dtls13NoHrrOnResume:1;
 #endif

@@ -5990,6 +5990,633 @@ int test_dtls13_frag_ch2_cookie_frag_out_of_order(void)
     return EXPECT_RESULT();
 }
 
+#ifdef TEST_DTLS13_CH_FRAG
+/* Whether the datagram rec is one plaintext ACK record (RFC 9147 Section 7)
+ * that lists exactly the n epoch 0 records seqs, in order. *ackSeq is the
+ * number of the ACK record itself. */
+static int test_dtls13_plain_ack_rec(const byte* rec, int recSz,
+        const word32* seqs, int n, word32* ackSeq)
+{
+    const int listOff = DTLS_RECORD_HEADER_SZ + OPAQUE16_LEN;
+    word16 len = 0;
+    word32 hi = 0;
+    word32 lo = 0;
+    int i;
+
+    if (recSz != listOff + n * DTLS13_RN_SIZE)
+        return 0;
+    /* type, legacy version, epoch 0 and the high bits of the number */
+    if (rec[0] != ack || rec[1] != DTLS_MAJOR || rec[2] != DTLSv1_2_MINOR ||
+            rec[3] != 0 || rec[4] != 0 || rec[5] != 0 || rec[6] != 0) {
+        return 0;
+    }
+    *ackSeq = test_dtls13_record_seq(rec);
+    ato16(rec + DTLS_RECORD_HEADER_SZ - OPAQUE16_LEN, &len);
+    if (len != OPAQUE16_LEN + n * DTLS13_RN_SIZE)
+        return 0;
+    ato16(rec + DTLS_RECORD_HEADER_SZ, &len);
+    if (len != n * DTLS13_RN_SIZE)
+        return 0;
+    for (i = 0; i < n; i++) {
+        const byte* rn = rec + listOff + i * DTLS13_RN_SIZE;
+
+        /* epoch */
+        ato32(rn, &hi);
+        ato32(rn + OPAQUE32_LEN, &lo);
+        if (hi != 0 || lo != 0)
+            return 0;
+        /* sequence number */
+        ato32(rn + OPAQUE64_LEN, &hi);
+        ato32(rn + OPAQUE64_LEN + OPAQUE32_LEN, &lo);
+        if (hi != 0 || lo != seqs[i])
+            return 0;
+    }
+    return 1;
+}
+
+/* Whether such an ACK is the only datagram queued for the client */
+static int test_dtls13_is_plain_ack(const struct test_memio_ctx* test_ctx,
+        const word32* seqs, int n, word32* ackSeq)
+{
+    const char* msg = NULL;
+    int msgSz = 0;
+
+    return test_ctx->c_msg_count == 1 &&
+        test_memio_get_message(test_ctx, 1, &msg, &msgSz, 0) == 0 &&
+        test_dtls13_plain_ack_rec((const byte*)msg, msgSz, seqs, n, ackSeq);
+}
+
+/* A datagram that starts like a DTLS 1.3 unified header, as anyone can send:
+ * the server notes it has seen one */
+static int test_dtls13_ch2_unified_hdr(test_dtls13_ch2* t)
+{
+    EXPECT_DECLS;
+    byte rec[32];
+
+    XMEMSET(rec, 0x5a, sizeof(rec));
+    rec[0] = 0x2f;
+    ExpectIntEQ(test_memio_inject_message(&t->test_ctx, 0, (const char*)rec,
+        (int)sizeof(rec)), 0);
+    ExpectIntEQ(test_dtls13_ch2_read(t), TEST_SUCCESS);
+    ExpectIntEQ(t->ssl_s->options.seenUnifiedHdr, 1);
+    ExpectIntEQ(t->test_ctx.c_len, 0);
+    return EXPECT_RESULT();
+}
+
+/* Whether no record queued for the client is an ACK. For records with the
+ * DTLS 1.2 header only. */
+static int test_dtls13_no_ack_queued(const struct test_memio_ctx* test_ctx)
+{
+    int i;
+
+    for (i = 0; i < test_ctx->c_msg_count; i++) {
+        const char* msg = NULL;
+        int msgSz = 0;
+        int off = 0;
+
+        if (test_memio_get_message(test_ctx, 1, &msg, &msgSz, i) != 0)
+            return 0;
+        while (off + DTLS_RECORD_HEADER_SZ <= msgSz) {
+            word16 len;
+
+            if ((byte)msg[off] == ack)
+                return 0;
+            ato16((const byte*)msg + off + DTLS_RECORD_HEADER_SZ -
+                OPAQUE16_LEN, &len);
+            off += DTLS_RECORD_HEADER_SZ + len;
+        }
+        if (off != msgSz)
+            return 0;
+    }
+    return 1;
+}
+
+/* order 0: CH2 in two fragments, the second withheld.
+ * order 1: in three, the middle one lost.
+ * order 2: in three, the last arrives before the first and the middle one is
+ * lost. No record number is kept before the cookie verifies, so the last is
+ * not acknowledged. */
+static int test_dtls13_frag_ch2_ack_ex(int peerId, int order)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    word32 seqs[2];
+    word32 ackSeq = 0;
+    int n = 0;
+    int mid = 0;
+    int held = 0;
+    int acceptState = 0;
+    int isHrr = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId, 0), TEST_SUCCESS);
+    mid = t.cut + (t.bodySz - t.cut) / 2;
+    seqs[n++] = t.seq;
+    held = t.cut;
+
+    if (order == 2) {
+        /* Before the cookie: pooled with a peer address, dropped without.
+         * Nothing is noted to acknowledge and no timeout is asked for. */
+        ExpectIntEQ(test_dtls13_ch2_deliver(&t, mid, t.bodySz - mid, 2),
+            TEST_SUCCESS);
+        ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+        ExpectNull(t.ssl_s->dtls13Rtx.seenRecords);
+        ExpectIntEQ(wolfSSL_dtls13_use_quick_timeout(t.ssl_s), 0);
+        if (peerId != 0)
+            held += t.bodySz - mid;
+    }
+    /* The first fragment verifies the cookie: stateful, nothing sent yet */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.cut, 0), TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(t.ssl_s->options.dtls13ChVerified, 1);
+    if (order == 1) {
+        ExpectIntEQ(test_dtls13_ch2_deliver(&t, mid, t.bodySz - mid, 2),
+            TEST_SUCCESS);
+        seqs[n++] = t.seq + 2;
+        held += t.bodySz - mid;
+    }
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(t.ssl_s->dtls_rx_msg_list);
+    if (t.ssl_s->dtls_rx_msg_list != NULL)
+        ExpectIntEQ(t.ssl_s->dtls_rx_msg_list->bytesReceived, held);
+    acceptState = t.ssl_s->options.acceptState;
+
+    /* The quick timeout: one ACK for the records of the fragments held */
+    ExpectIntEQ(wolfSSL_dtls13_use_quick_timeout(t.ssl_s), 1);
+    if (order == 0) {
+        /* A write that blocks keeps the ACK for the next call */
+        test_memio_simulate_want_write(&t.test_ctx, 0, 1);
+        ExpectIntEQ(wolfSSL_dtls_got_timeout(t.ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(t.ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_WRITE);
+        ExpectIntEQ(t.test_ctx.c_len, 0);
+        test_memio_simulate_want_write(&t.test_ctx, 0, 0);
+        ExpectIntEQ(wolfSSL_accept(t.ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(t.ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_dtls_got_timeout(t.ssl_s), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(test_dtls13_is_plain_ack(&t.test_ctx, seqs, n, &ackSeq), 1);
+    /* Its own record number is past the one of the HRR */
+    ExpectIntGT(ackSeq, t.replySeq);
+    test_memio_clear_buffer(&t.test_ctx, 1);
+
+    /* The server waits on as it was */
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(t.ssl_s->options.acceptState, acceptState);
+    ExpectIntLT(t.ssl_s->options.serverState, SERVER_HELLO_COMPLETE);
+    ExpectIntEQ(t.ssl_s->dtls_rx_msg_list_sz, 1);
+    if (t.ssl_s->dtls_rx_msg_list != NULL)
+        ExpectIntEQ(t.ssl_s->dtls_rx_msg_list->bytesReceived, held);
+    /* Acknowledged once: the next timeout sends nothing. A timeout that
+     * blocked is still the quick one. */
+    ExpectNull(t.ssl_s->dtls13Rtx.seenRecords);
+    ExpectIntEQ(wolfSSL_dtls13_use_quick_timeout(t.ssl_s), order == 0);
+    ExpectIntEQ(wolfSSL_dtls_got_timeout(t.ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+
+    /* The rest completes CH2. The ServerHello has a record number past the
+     * one of the ACK and the client takes it. */
+    if (order == 0) {
+        ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut, t.bodySz - t.cut, 1),
+            TEST_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut, mid - t.cut, 1),
+            TEST_SUCCESS);
+        /* The last again where it was dropped */
+        if (order == 2 && peerId == 0) {
+            ExpectIntEQ(test_dtls13_ch2_deliver(&t, mid, t.bodySz - mid, 3),
+                TEST_SUCCESS);
+        }
+    }
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntGT(test_dtls13_record_seq(t.test_ctx.c_buff), ackSeq);
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A server that holds part of a second ClientHello whose cookie verified
+ * acknowledges the records of the fragments it holds on the quick timeout
+ * (RFC 9147 Section 7). Without a peer address the first fragment is judged
+ * as it arrives; with one it verifies from the pool. */
+int test_dtls13_frag_ch2_ack(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    int order;
+
+    for (order = 0; order < 3; order++) {
+        ExpectIntEQ(test_dtls13_frag_ch2_ack_ex(0, order), TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_frag_ch2_ack_ex(7, order), TEST_SUCCESS);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_DTLS_MTU)
+static int test_dtls13_frag_ch2_ack_client_ex(int peerId)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte lost[TEST_MEMIO_BUF_SZ];
+    int lostSz = (int)sizeof(lost);
+    word32 seqs[TEST_MEMIO_MAX_MSGS];
+    word32 ackSeq = 0;
+    const char* msg = NULL;
+    int msgSz = 0;
+    int frags = 0;
+    int n = 0;
+    int isHrr = 0;
+    int i;
+    char buf[8];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    if (peerId != 0) {
+        ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, peerId),
+            WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+
+    /* CH1 and the HRR. The client then fragments CH2 itself: the cookie
+     * fits the first fragment. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 300), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGE(frags = test_ctx.s_msg_count, 2);
+    ExpectIntLE(frags, TEST_MEMIO_MAX_MSGS);
+
+    /* The second fragment is lost on the way */
+    for (i = 0; i < frags && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_memio_get_message(&test_ctx, 0, &msg, &msgSz, i), 0);
+        ExpectIntGT(msgSz, DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ);
+        if (i != 1 && EXPECT_SUCCESS())
+            seqs[n++] = test_dtls13_record_seq((const byte*)msg);
+    }
+    ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, (char*)lost, &lostSz, 1),
+        0);
+    ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, 1), 0);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(test_ctx.c_len, 0);
+
+    /* The server's quick timeout acknowledges the others */
+    ExpectIntEQ(wolfSSL_dtls13_use_quick_timeout(ssl_s), 1);
+    ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_is_plain_ack(&test_ctx, seqs, n, &ackSeq), 1);
+
+    /* The client takes the plaintext ACK and resends the lost fragment at
+     * once, and only that one, under a new record number */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_ctx.c_len, 0);
+    ExpectIntEQ(test_ctx.s_msg_count, 1);
+    ExpectIntEQ(test_memio_get_message(&test_ctx, 0, &msg, &msgSz, 0), 0);
+    ExpectIntEQ(msgSz, lostSz);
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(msg + DTLS_RECORD_HEADER_SZ, lost + DTLS_RECORD_HEADER_SZ,
+            lostSz - DTLS_RECORD_HEADER_SZ);
+        ExpectIntGT(test_dtls13_record_seq((const byte*)msg),
+            test_dtls13_record_seq(lost));
+    }
+
+    /* It completes CH2: ServerHello, handshake, application data */
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntGT(test_dtls13_record_seq(test_ctx.c_buff), ackSeq);
+    /* The client's read buffer follows its MTU: room for the server's
+     * flight */
+    ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, 1500), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "ping", 4), 4);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), 4);
+    ExpectBufEQ(buf, "ping", 4);
+    ExpectIntEQ(wolfSSL_write(ssl_s, "pong", 4), 4);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), 4);
+    ExpectBufEQ(buf, "pong", 4);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A client that fragments its second ClientHello and loses one fragment: on
+ * the server's ACK it resends that fragment alone, without waiting for its
+ * retransmission timer, and the handshake completes. */
+int test_dtls13_frag_ch2_ack_client(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && defined(WOLFSSL_DTLS_MTU)
+    ExpectIntEQ(test_dtls13_frag_ch2_ack_client_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_ack_client_ex(8), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch2_no_ack_stateless_ex(int peerId, int moreAcks)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    int half = 0;
+    int mid = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId,
+        moreAcks ? TEST_CH2_MORE_ACKS : 0), TEST_SUCCESS);
+    half = t.cut / 2;
+    mid = t.cut + (t.bodySz - t.cut) / 2;
+
+    /* The last bytes, then a head that ends before the cookie: pooled with
+     * a peer address, dropped without, the cookie not verified */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, mid, t.bodySz - mid, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, half, 0), TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+    ExpectIntEQ(t.ssl_s->options.dtls13ChVerified, 0);
+    ExpectIntEQ(test_dtls13_pool_count(test_dtls13_ch_pool(t.ssl_s)),
+        peerId != 0 ? 1 : 0);
+    ExpectNull(t.ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    /* Nor does a unified header make the sender a DTLS 1.3 peer */
+    ExpectIntEQ(test_dtls13_ch2_unified_hdr(&t), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, mid, t.bodySz - mid, 3),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+    /* Nothing to acknowledge, at once or on a timeout */
+    ExpectNull(t.ssl_s->dtls13Rtx.seenRecords);
+    ExpectIntEQ(t.ssl_s->dtls13Rtx.sendAcks, 0);
+    ExpectIntEQ(wolfSSL_dtls13_use_quick_timeout(t.ssl_s), 0);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(wolfSSL_dtls_got_timeout(t.ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+
+    /* A server that verified a cookie and is cleared starts over */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.cut, 2), TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(t.ssl_s->options.dtls13ChVerified, 1);
+    ExpectIntEQ(wolfSSL_clear(t.ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 0);
+    ExpectIntEQ(t.ssl_s->options.dtls13ChVerified, 0);
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A server whose cookie check has not passed acknowledges nothing: not the
+ * fragments it pools, not at once with more ACKs on, not on a timeout. */
+int test_dtls13_frag_ch2_no_ack_stateless(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    int moreAcks;
+
+    for (moreAcks = 0; moreAcks < 2; moreAcks++) {
+        ExpectIntEQ(test_dtls13_frag_ch2_no_ack_stateless_ex(0, moreAcks),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_frag_ch2_no_ack_stateless_ex(9, moreAcks),
+            TEST_SUCCESS);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DTLS13_CH_FRAG) && !defined(WOLFSSL_NO_TLS12)
+static int test_dtls13_frag_ch2_no_ack_dtls12_ex(int peerId, int moreAcks)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    int mid = 0;
+    int rounds = 0;
+    int done_c = 0;
+    int done_s = 0;
+    char buf[8];
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId, TEST_CH2_DTLS12 |
+        (moreAcks ? TEST_CH2_MORE_ACKS : 0)), TEST_SUCCESS);
+    mid = t.cut + (t.bodySz - t.cut) / 2;
+
+    /* The first fragment has the DTLS 1.2 cookie: the server is stateful and
+     * has not downgraded yet */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.cut, 0), TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(t.ssl_s->options.dtls13ChVerified, 0);
+    ExpectIntEQ(t.ssl_s->version.minor, DTLSv1_3_MINOR);
+    /* A unified header anyone can send, the last fragment out of order, a
+     * timeout, CH1 again under a later record number: no ACK for a peer that
+     * does not know them */
+    ExpectIntEQ(test_dtls13_ch2_unified_hdr(&t), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, mid, t.bodySz - mid, 2),
+        TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(wolfSSL_dtls_got_timeout(t.ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    if (EXPECT_SUCCESS())
+        c32toa(t.seq + 3, t.ch1 + DTLS_RECORD_HEADER_SZ - 6);
+    ExpectIntEQ(test_memio_inject_message(&t.test_ctx, 0, (const char*)t.ch1,
+        t.ch1Sz), 0);
+    ExpectIntEQ(test_dtls13_ch2_read(&t), TEST_SUCCESS);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    ExpectIntEQ(t.ssl_s->dtls13Rtx.sendAcks, 0);
+
+    /* The rest completes CH2. A DTLS 1.2 handshake, application data. */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut, mid - t.cut, 1),
+        TEST_SUCCESS);
+    ExpectIntGT(t.test_ctx.c_len, 0);
+    ExpectIntEQ(test_dtls13_no_ack_queued(&t.test_ctx), 1);
+    while ((!done_c || !done_s) && rounds++ < 10 && EXPECT_SUCCESS()) {
+        if (!done_c)
+            done_c = wolfSSL_connect(t.ssl_c) == WOLFSSL_SUCCESS;
+        if (!done_s)
+            done_s = wolfSSL_accept(t.ssl_s) == WOLFSSL_SUCCESS;
+        ExpectIntEQ(test_dtls13_no_ack_queued(&t.test_ctx), 1);
+    }
+    ExpectIntEQ(done_c, 1);
+    ExpectIntEQ(done_s, 1);
+    ExpectIntEQ(t.ssl_s->version.minor, DTLSv1_2_MINOR);
+    ExpectIntEQ(wolfSSL_write(t.ssl_c, "ping", 4), 4);
+    ExpectIntEQ(wolfSSL_read(t.ssl_s, buf, (int)sizeof(buf)), 4);
+    ExpectIntEQ(test_dtls13_no_ack_queued(&t.test_ctx), 1);
+    ExpectIntEQ(wolfSSL_write(t.ssl_s, "pong", 4), 4);
+    ExpectIntEQ(test_dtls13_no_ack_queued(&t.test_ctx), 1);
+    ExpectIntEQ(wolfSSL_read(t.ssl_c, buf, (int)sizeof(buf)), 4);
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A DTLS 1.2 client whose fragmented second ClientHello a downgrading server
+ * holds, stateful, is never sent an ACK: not on a timeout, not with more ACKs
+ * on, not later in the DTLS 1.2 connection. */
+int test_dtls13_frag_ch2_no_ack_dtls12(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && !defined(WOLFSSL_NO_TLS12)
+    int moreAcks;
+
+    for (moreAcks = 0; moreAcks < 2; moreAcks++) {
+        ExpectIntEQ(test_dtls13_frag_ch2_no_ack_dtls12_ex(0, moreAcks),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_dtls13_frag_ch2_no_ack_dtls12_ex(10, moreAcks),
+            TEST_SUCCESS);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_DTLS13_CH_FRAG
+static int test_dtls13_frag_ch2_ack_more_acks_ex(int peerId)
+{
+    EXPECT_DECLS;
+    test_dtls13_ch2 t;
+    word32 seqs[3];
+    word32 ackSeq = 0;
+    int mid = 0;
+    int isHrr = 0;
+
+    ExpectIntEQ(test_dtls13_ch2_setup(&t, peerId, TEST_CH2_MORE_ACKS),
+        TEST_SUCCESS);
+    mid = t.cut + (t.bodySz - t.cut) / 2;
+
+    /* In order: nothing to say */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, 0, t.cut, 0), TEST_SUCCESS);
+    ExpectIntEQ(t.ssl_s->options.dtlsStateful, 1);
+    ExpectIntEQ(wolfSSL_dtls13_use_quick_timeout(t.ssl_s), 0);
+    ExpectIntEQ(t.test_ctx.c_len, 0);
+    /* The last fragment before the middle one: acknowledged at once, with
+     * the first */
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, mid, t.bodySz - mid, 2),
+        TEST_SUCCESS);
+    seqs[0] = t.seq;
+    seqs[1] = t.seq + 2;
+    ExpectIntEQ(test_dtls13_is_plain_ack(&t.test_ctx, seqs, 2, &ackSeq), 1);
+    test_memio_clear_buffer(&t.test_ctx, 1);
+    /* CH1 again, under a later record number: a retransmission, also
+     * acknowledged at once */
+    if (EXPECT_SUCCESS())
+        c32toa(t.seq + 3, t.ch1 + DTLS_RECORD_HEADER_SZ - 6);
+    ExpectIntEQ(test_memio_inject_message(&t.test_ctx, 0, (const char*)t.ch1,
+        t.ch1Sz), 0);
+    ExpectIntEQ(test_dtls13_ch2_read(&t), TEST_SUCCESS);
+    seqs[0] = t.seq + 3;
+    ExpectIntEQ(test_dtls13_is_plain_ack(&t.test_ctx, seqs, 1, &ackSeq), 1);
+    test_memio_clear_buffer(&t.test_ctx, 1);
+
+    ExpectIntEQ(test_dtls13_ch2_deliver(&t, t.cut, mid - t.cut, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t.test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 0);
+    ExpectIntGT(test_dtls13_record_seq(t.test_ctx.c_buff), ackSeq);
+    ExpectIntEQ(test_memio_do_handshake(t.ssl_c, t.ssl_s, 10, NULL), 0);
+
+    test_dtls13_ch2_free(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* With more ACKs on, a server that holds part of a verified second
+ * ClientHello acknowledges a fragment that arrives out of order at once. */
+int test_dtls13_frag_ch2_ack_more_acks(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    ExpectIntEQ(test_dtls13_frag_ch2_ack_more_acks_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_frag_ch2_ack_more_acks_ex(11), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* What a client acknowledges before the ServerHello is left as it was: a
+ * HelloRetryRequest that arrives again is acknowledged at once and the second
+ * ClientHello is resent. */
+int test_dtls13_hrr_again_client_ack(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int group = WOLFSSL_ECC_SECP256R1;
+    byte hrr[TEST_MEMIO_BUF_SZ];
+    int hrrSz = (int)sizeof(hrr);
+    const char* msg = NULL;
+    int msgSz = 0;
+    word32 hrrSeq = 0;
+    word32 ackSeq = 0;
+    int isHrr = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+
+    /* CH1, the HRR, CH2, which is lost */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls13_server_read_all(&test_ctx, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(test_memio_copy_message(&test_ctx, 1, (char*)hrr, &hrrSz, 0),
+        0);
+    if (EXPECT_SUCCESS())
+        hrrSeq = test_dtls13_record_seq(hrr);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_ctx.s_msg_count, 1);
+    test_memio_clear_buffer(&test_ctx, 0);
+
+    /* The HRR again: an ACK for its record, then CH2 */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)hrr,
+        hrrSz), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_ctx.s_msg_count, 2);
+    ExpectIntEQ(test_memio_get_message(&test_ctx, 0, &msg, &msgSz, 0), 0);
+    ExpectIntEQ(test_dtls13_plain_ack_rec((const byte*)msg, msgSz, &hrrSeq, 1,
+        &ackSeq), 1);
+    ExpectIntEQ(test_memio_get_message(&test_ctx, 0, &msg, &msgSz, 1), 0);
+    ExpectIntGT(msgSz, DTLS_RECORD_HEADER_SZ);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ((byte)msg[0], handshake);
+        ExpectIntEQ((byte)msg[DTLS_RECORD_HEADER_SZ], client_hello);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(SINGLE_THREADED)
 #define TEST_CH_POOL_THREADS 2
