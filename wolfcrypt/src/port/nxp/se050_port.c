@@ -1477,6 +1477,22 @@ void se050_aes_free(Aes* aes)
         return;
     }
 
+    if (cfg_se050_i2c_pi == NULL) {
+        /* No session to release the SE050 objects through. */
+        aes->ctxInitDone = 0;
+        aes->keyId = 0;
+        aes->keyIdSet = 0;
+        return;
+    }
+
+    /* Freeing the cipher context and erasing the key both talk to the
+     * SE050. Without the lock neither can be done safely; wc_AesFree() wipes
+     * the Aes next either way. */
+    if (wc_se050_lock() != 0) {
+        WOLFSSL_MSG("SE050 lock failed, AES key object not erased");
+        return;
+    }
+
     if (aes->ctxInitDone) {
         sss_symmetric_context_free(&aes->aes_ctx);
 
@@ -1484,8 +1500,17 @@ void se050_aes_free(Aes* aes)
         aes->ctxInitDone = 0;
     }
 
-    aes->keyId = 0;
-    aes->keyIdSet = 0;
+    /* Erase the transient key object se050_aes_set_key() created, otherwise
+     * every set key / free cycle leaves an object behind on the SE050. */
+    if (aes->keyIdSet != 0U) {
+        if (se050_erase_object_locked(aes->keyId) != 0) {
+            WOLFSSL_MSG("Failed to erase SE050 AES key object");
+        }
+        aes->keyId = 0;
+        aes->keyIdSet = 0;
+    }
+
+    wc_se050_unlock();
 }
 
 #endif /* WOLFSSL_SE050_CRYPT && !NO_AES */
