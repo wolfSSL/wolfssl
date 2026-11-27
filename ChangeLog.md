@@ -48,9 +48,10 @@
   connection with `SEQUENCE_ERROR`. From a plaintext record the newest wins:
   it replaces a message of another type or length, and its bytes go over the
   ones held in every overlap. A buffered DTLS 1.3 message older
-  than the next expected one is dropped instead of stalling the list, and a
+  than the next expected one is dropped instead of stalling the list, a
   DTLS 1.3 endpoint drops the plaintext handshake fragments it holds once a
-  record from the peer authenticates.
+  record from the peer authenticates, and `wolfSSL_clear()` frees
+  the DTLS 1.3 receive list.
 
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`

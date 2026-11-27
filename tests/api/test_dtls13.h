@@ -39,6 +39,7 @@ int test_dtls13_no_cookie_handoff(void);
 int test_dtls13_auth_drops_plaintext_frags(void);
 int test_dtls13_whole_sh_over_planted_frag(void);
 int test_dtls13_frag_store_fatal(void);
+int test_dtls13_clear_frees_rx_list(void);
 int test_dtls_empty_keyshare_with_cookie(void);
 int test_dtls13_missing_finished_client(void);
 int test_dtls13_missing_finished_server(void);
@@ -86,6 +87,7 @@ int test_dtls13_update_keys_want_write(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_auth_drops_plaintext_frags),       \
     TEST_DECL_GROUP("dtls13", test_dtls13_whole_sh_over_planted_frag),       \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_store_fatal),                 \
+    TEST_DECL_GROUP("dtls13", test_dtls13_clear_frees_rx_list),              \
     TEST_DECL_GROUP("dtls13", test_dtls_empty_keyshare_with_cookie),           \
     TEST_DECL_GROUP("dtls13", test_dtls13_missing_finished_client),            \
     TEST_DECL_GROUP("dtls13", test_dtls13_missing_finished_server),            \

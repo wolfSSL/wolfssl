@@ -6634,6 +6634,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         #ifndef NO_ASN_TIME
         ssl->dtls_timer_len = 0;
         #endif
+        DtlsMsgRxListFree(ssl);
     #endif
     #ifdef WOLFSSL_ASYNC_CRYPT
         ssl->options.asyncState = TLS_ASYNC_BEGIN;
