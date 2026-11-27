@@ -91,7 +91,8 @@
   a random one. A secret given to `wolfSSL_send_hrr_cookie()` or
   `wolfSSL_DTLS_SetCookieSecret()` still overrides the context's for that
   object, and NULL to either now drops the object's own secret in favour of
-  the context's.
+  the context's. A DTLS 1.3 cookie is checked before the SNI callback, so a
+  `wolfSSL_set_SSL_CTX()` made there cannot change the secret the check uses.
 
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
