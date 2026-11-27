@@ -193,6 +193,8 @@ struct PKCS7State {
     word32 contentCap;  /* allocated size of reassembled content */
     word32 contentSz;
     word32 callerContentSz;
+    byte   hashCopy[WC_MAX_DIGEST_SIZE]; /* caller hash for this verify */
+    word32 hashCopySz;
     word32 currContIdx;   /* index of current content */
     word32 currContSz;    /* size of current content */
     word32 currContRmnSz; /* remaining size of current content */
@@ -216,6 +218,7 @@ struct PKCS7State {
     WC_BITFIELD indefEci:1;     /* EncryptedContentInfo is indefinite */
     WC_BITFIELD indefContent:1; /* encryptedContent is fragmented */
     WC_BITFIELD certSetOverflow:1; /* certs set exceeds MAX_PKCS7_CERTS */
+    WC_BITFIELD hashCopied:1; /* hashCopy holds this message's caller hash */
 };
 
 
@@ -309,6 +312,7 @@ static void wc_PKCS7_ResetStream(wc_PKCS7* pkcs7)
         pkcs7->stream->hasEContent  = 0;
         pkcs7->stream->indefLen     = 0;
         pkcs7->stream->certSetOverflow = 0;
+        pkcs7->stream->hashCopied   = 0;
         pkcs7->stream->cntIdfCnt    = 0;
         pkcs7->stream->currContIdx  = 0;
         pkcs7->stream->currContSz   = 0;
@@ -7752,6 +7756,9 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     int multiPart = 0, keepContent;
     int hasFooter, hashedFooter;
     int contentLen = 0;
+#ifdef NO_PKCS7_STREAM
+    byte hashCopy[WC_MAX_DIGEST_SIZE];
+#endif
 
     byte* pkiMsg    = in;
     word32 pkiMsgSz = inSz;
@@ -7789,14 +7796,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     hashedFooter = (hasFooter && hashBuf != NULL && hashSz > 0);
     idx = 0;
 
+    if (hashSz > WC_MAX_DIGEST_SIZE)
+        return BAD_FUNC_ARG;
+
 #ifdef ASN_BER_TO_DER
-    if (pkcs7->state == WC_PKCS7_START && pkcs7->der != NULL) {
-        if (wc_PKCS7_InBuf(in, pkcs7->der, pkcs7->derSz) ||
-                wc_PKCS7_InBuf(in2, pkcs7->der, pkcs7->derSz))
-            return BAD_FUNC_ARG;
-        wc_PKCS7_FreeDer(pkcs7, pkiMsg2 && pkiMsg2Sz > 0 && hashBuf &&
-            hashSz > 0);
-    }
+    if (pkcs7->state == WC_PKCS7_START && pkcs7->der != NULL &&
+            (wc_PKCS7_InBuf(in, pkcs7->der, pkcs7->derSz) ||
+             wc_PKCS7_InBuf(in2, pkcs7->der, pkcs7->derSz)))
+        return BAD_FUNC_ARG;
 #endif
 
 #ifndef NO_PKCS7_STREAM
@@ -7805,6 +7812,32 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             return ret;
         }
     }
+#endif
+
+    /* this verify frees buffers a caller hash may point into */
+#ifndef NO_PKCS7_STREAM
+    if (pkcs7->state == WC_PKCS7_START && !pkcs7->stream->hashCopied) {
+        pkcs7->stream->hashCopySz = 0;
+        if (hashSz > 0) {
+            XMEMCPY(pkcs7->stream->hashCopy, hashBuf, hashSz);
+            pkcs7->stream->hashCopySz = hashSz;
+        }
+        pkcs7->stream->hashCopied = 1;
+    }
+    if (hashSz > 0 && pkcs7->stream->hashCopySz > 0) {
+        hashBuf = pkcs7->stream->hashCopy;
+        hashSz  = pkcs7->stream->hashCopySz;
+    }
+#else
+    if (hashSz > 0) {
+        XMEMCPY(hashCopy, hashBuf, hashSz);
+        hashBuf = hashCopy;
+    }
+#endif
+
+#ifdef ASN_BER_TO_DER
+    if (pkcs7->state == WC_PKCS7_START && pkcs7->der != NULL)
+        wc_PKCS7_FreeDer(pkcs7, hashedFooter);
 #endif
 
     switch (pkcs7->state) {
