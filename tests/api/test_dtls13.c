@@ -804,6 +804,93 @@ int test_dtls13_sctp_cookie_policy(void)
     return EXPECT_RESULT();
 }
 
+#ifdef TEST_DTLS13_COOKIE
+/* Whether a and b make the HelloRetryRequest cookie with the same secret */
+static int test_dtls13_cs_same(const WOLFSSL* a, const WOLFSSL* b)
+{
+    CookieSecrets ca;
+    CookieSecrets cb;
+    int same = 0;
+
+    if (a == NULL || b == NULL)
+        return 0;
+    if (CookieSecretGet(a, CTX_COOKIE_HRR, &ca) != 0)
+        return 0;
+    if (CookieSecretGet(b, CTX_COOKIE_HRR, &cb) == 0) {
+        same = ca.priSz == cb.priSz && XMEMCMP(ca.pri, cb.pri, ca.priSz) == 0;
+        CookieSecretsClear(&cb);
+    }
+    CookieSecretsClear(&ca);
+    return same;
+}
+
+/* A client gets a HRR from listener c1 of ctx_s and sends its second
+ * ClientHello to new listener c2. mode 0: the context's generated secret. 1: a
+ * secret set on it once c1 exists. 2: c2 has a secret of its own and sends
+ * illegal_parameter. */
+static int test_dtls13_cs_handoff(WOLFSSL_CTX* ctx_c, WOLFSSL_CTX* ctx_s,
+        int mode)
+{
+    EXPECT_DECLS;
+    WOLFSSL *ssl_c = NULL, *c1 = NULL, *c2 = NULL;
+    struct test_memio_ctx t;
+    WOLFSSL_ALERT_HISTORY h;
+    int group = WOLFSSL_ECC_SECP256R1;
+    int isHrr = 0;
+    int ok = mode != 2;
+    byte own[32];
+
+    XMEMSET(&t, 0, sizeof(t));
+    XMEMSET(&h, 0, sizeof(h));
+    XMEMSET(own, 0x77, sizeof(own));
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    wolfSSL_SetIOReadCtx(ssl_c, &t);
+    wolfSSL_SetIOWriteCtx(ssl_c, &t);
+    ExpectNotNull(c1 = wolfSSL_new(ctx_s));
+    if (mode == 1) {
+        ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s, NULL, 0),
+            WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(test_dtls13_server_peer(c1, &t, 2), WOLFSSL_SUCCESS);
+
+    /* The first ClientHello gets a HelloRetryRequest from c1 */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(c1), -1);
+    ExpectIntEQ(wolfSSL_get_error(c1, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(&t, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+
+    /* The second goes to a new listener */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(c2 = wolfSSL_new(ctx_s));
+    ExpectIntEQ(test_dtls13_server_peer(c2, &t, 2), WOLFSSL_SUCCESS);
+    if (mode == 2) {
+        ExpectIntEQ(wolfSSL_send_hrr_cookie(c2, own, sizeof(own)),
+            WOLFSSL_SUCCESS);
+    }
+    if (ok) {
+        ExpectTrue(test_dtls13_cs_same(c1, c2));
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, c2, 10, NULL), 0);
+        ExpectIntEQ(c1->options.dtlsStateful, 0);
+    }
+    else {
+        ExpectFalse(test_dtls13_cs_same(c1, c2));
+        ExpectIntNE(test_memio_do_handshake(ssl_c, c2, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_rx.code, illegal_parameter);
+        ExpectIntEQ(h.last_rx.level, alert_fatal);
+    }
+
+    wolfSSL_free(c1);
+    wolfSSL_free(c2);
+    wolfSSL_free(ssl_c);
+    return EXPECT_RESULT();
+}
+#endif
+
 /* Once a record from the peer authenticates, the plaintext handshake fragments
  * the connection still holds are stale and dropped. Protected ones stay. */
 int test_dtls13_auth_drops_plaintext_frags(void)
@@ -2376,6 +2463,445 @@ int test_dtls13_clear_frees_rx_list(void)
     ExpectNull(ssl_s->dtls_rx_msg_list);
     ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
     ExpectIntEQ(ssl_s->dtls_rx_msg_list_bytes, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Listener c1 sends a HelloRetryRequest and the whole second ClientHello
+ * reaches a later listener c2, which completes it with the context's secret,
+ * generated or set, and not with one of its own. */
+int test_dtls13_ctx_cookie_secret_handoff(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_COOKIE
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    struct test_memio_ctx t;
+    int mode;
+
+    for (mode = 0; mode < 3 && EXPECT_SUCCESS(); mode++) {
+        XMEMSET(&t, 0, sizeof(t));
+        ExpectIntEQ(test_memio_setup(&t, &ctx_c, &ctx_s, NULL, NULL,
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+        ExpectIntEQ(test_dtls13_cs_handoff(ctx_c, ctx_s, mode), TEST_SUCCESS);
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_DTLS13_COOKIE) && !defined(SINGLE_THREADED)
+#define TEST_CS_THREADS 2
+#define TEST_CS_ROUNDS  20
+
+static WOLFSSL_CTX* test_cs_ctx_c;
+static WOLFSSL_CTX* test_cs_ctx_s;
+static struct test_memio_ctx test_cs_memio[TEST_CS_THREADS];
+static int test_cs_ok[TEST_CS_THREADS];
+static int test_cs_bad[TEST_CS_THREADS];
+static int test_cs_rot_bad;
+static int test_cs_rotations;
+static wolfSSL_Mutex test_cs_mutex;
+static int test_cs_started;
+static int test_cs_done;
+static byte test_cs_a[32];
+static byte test_cs_b[32];
+/* The keys A and B give: [A, B][cookie type] */
+static byte test_cs_key[2][2][CTX_COOKIE_KEY_SZ];
+
+static int test_cs_get(const int* flag)
+{
+    int v = 0;
+
+    if (wc_LockMutex(&test_cs_mutex) == 0) {
+        v = *flag;
+        wc_UnLockMutex(&test_cs_mutex);
+    }
+    return v;
+}
+
+static void test_cs_set(int* flag)
+{
+    if (wc_LockMutex(&test_cs_mutex) == 0) {
+        *flag = 1;
+        wc_UnLockMutex(&test_cs_mutex);
+    }
+}
+
+static THREAD_RETURN WOLFSSL_THREAD test_dtls13_cs_rotator(void* args)
+{
+    (void)args;
+    test_cs_set(&test_cs_started);
+    do {
+        if (wolfSSL_CTX_rotate_cookie_secret(test_cs_ctx_s, test_cs_a,
+                sizeof(test_cs_a)) != WOLFSSL_SUCCESS)
+            test_cs_rot_bad++;
+        if (wolfSSL_CTX_rotate_cookie_secret(test_cs_ctx_s, test_cs_b,
+                sizeof(test_cs_b)) != WOLFSSL_SUCCESS)
+            test_cs_rot_bad++;
+        test_cs_rotations += 2;
+    } while (!test_cs_get(&test_cs_done));
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+
+/* A long-lived listener c1 sends each client a HelloRetryRequest. The second
+ * ClientHello goes to a new listener c2. */
+static THREAD_RETURN WOLFSSL_THREAD test_dtls13_cs_worker(void* args)
+{
+    int tno = ((func_args*)args)->argc;
+    struct test_memio_ctx* t = &test_cs_memio[tno];
+    int group = WOLFSSL_ECC_SECP256R1;
+    WOLFSSL* c1 = wolfSSL_new(test_cs_ctx_s);
+    int round;
+
+    for (round = 0; round < TEST_CS_ROUNDS; round++) {
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* c2 = NULL;
+        int peer = tno * 100 + round;
+        int ok = 0;
+
+        XMEMSET(t, 0, sizeof(*t));
+        ssl_c = wolfSSL_new(test_cs_ctx_c);
+        if (c1 != NULL && ssl_c != NULL &&
+                wolfSSL_set_groups(ssl_c, &group, 1) == WOLFSSL_SUCCESS) {
+            wolfSSL_SetIOReadCtx(ssl_c, t);
+            wolfSSL_SetIOWriteCtx(ssl_c, t);
+            if (test_dtls13_server_peer(c1, t, peer) == WOLFSSL_SUCCESS &&
+                    wolfSSL_connect(ssl_c) == -1 &&
+                    wolfSSL_get_error(ssl_c, -1) == WOLFSSL_ERROR_WANT_READ &&
+                    wolfSSL_accept(c1) == -1 &&
+                    wolfSSL_get_error(c1, -1) == WOLFSSL_ERROR_WANT_READ &&
+                    !c1->options.dtlsStateful &&
+                    wolfSSL_connect(ssl_c) == -1 &&
+                    wolfSSL_get_error(ssl_c, -1) == WOLFSSL_ERROR_WANT_READ) {
+                c2 = wolfSSL_new(test_cs_ctx_s);
+            }
+        }
+        if (c2 != NULL &&
+                test_dtls13_server_peer(c2, t, peer) == WOLFSSL_SUCCESS) {
+            ok = test_memio_do_handshake(ssl_c, c2, 10, NULL) == 0;
+        }
+        if (ok)
+            test_cs_ok[tno]++;
+        else
+            test_cs_bad[tno]++;
+        wolfSSL_free(c2);
+        wolfSSL_free(ssl_c);
+    }
+    wolfSSL_free(c1);
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+#endif
+
+/* One thread rotates the secret between A and B while two hand clients from
+ * long-lived listeners to new ones. Every check sees A and B: all complete. */
+int test_dtls13_ctx_cookie_secret_threads(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_COOKIE) && !defined(SINGLE_THREADED)
+    THREAD_TYPE rotator;
+    THREAD_TYPE workers[TEST_CS_THREADS];
+    func_args rotArgs;
+    func_args args[TEST_CS_THREADS];
+    int i;
+
+    XMEMSET(&rotArgs, 0, sizeof(rotArgs));
+    XMEMSET(args, 0, sizeof(args));
+    XMEMSET(test_cs_ok, 0, sizeof(test_cs_ok));
+    XMEMSET(test_cs_bad, 0, sizeof(test_cs_bad));
+    XMEMSET(test_cs_a, 0xA1, sizeof(test_cs_a));
+    XMEMSET(test_cs_b, 0xB2, sizeof(test_cs_b));
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(test_dtls_ctx_cookie_key(test_cs_a, sizeof(test_cs_a), i,
+            test_cs_key[0][i]), 0);
+        ExpectIntEQ(test_dtls_ctx_cookie_key(test_cs_b, sizeof(test_cs_b), i,
+            test_cs_key[1][i]), 0);
+    }
+    test_cs_rot_bad = 0;
+    test_cs_rotations = 0;
+    test_cs_started = 0;
+    test_cs_done = 0;
+    test_cs_ctx_c = NULL;
+    test_cs_ctx_s = NULL;
+    ExpectIntEQ(test_memio_setup(&test_cs_memio[0], &test_cs_ctx_c,
+        &test_cs_ctx_s, NULL, NULL, wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_rotate_cookie_secret(test_cs_ctx_s,
+        test_cs_a, sizeof(test_cs_a)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_rotate_cookie_secret(test_cs_ctx_s,
+        test_cs_b, sizeof(test_cs_b)), WOLFSSL_SUCCESS);
+    /* One hand-off on this thread first: it sets up what the library makes
+     * lazily on first use, such as the default session ticket key */
+    ExpectIntEQ(test_dtls13_cs_handoff(test_cs_ctx_c, test_cs_ctx_s, 0),
+        TEST_SUCCESS);
+    ExpectIntEQ(wc_InitMutex(&test_cs_mutex), 0);
+    if (EXPECT_SUCCESS()) {
+        start_thread(test_dtls13_cs_rotator, &rotArgs, &rotator);
+        while (!test_cs_get(&test_cs_started))
+            XSLEEP_MS(1);
+        for (i = 0; i < TEST_CS_THREADS; i++) {
+            args[i].argc = i;
+            start_thread(test_dtls13_cs_worker, &args[i], &workers[i]);
+        }
+        for (i = 0; i < TEST_CS_THREADS; i++)
+            join_thread(workers[i]);
+        test_cs_set(&test_cs_done);
+        join_thread(rotator);
+        ExpectIntEQ(wc_FreeMutex(&test_cs_mutex), 0);
+
+        for (i = 0; i < TEST_CS_THREADS; i++) {
+            ExpectIntEQ(test_cs_bad[i], 0);
+            ExpectIntEQ(test_cs_ok[i], TEST_CS_ROUNDS);
+        }
+        ExpectIntEQ(test_cs_rot_bad, 0);
+        ExpectIntGE(test_cs_rotations, 2);
+        /* Each loop of the rotator ends with B as the primary */
+        ExpectIntEQ(test_cs_ctx_s->cookieSecret.keySz[0], CTX_COOKIE_KEY_SZ);
+        ExpectIntEQ(test_cs_ctx_s->cookieSecret.keySz[1], CTX_COOKIE_KEY_SZ);
+        ExpectBufEQ(test_cs_ctx_s->cookieSecret.hvrKey[0],
+            test_cs_key[1][CTX_COOKIE_DTLS12], CTX_COOKIE_KEY_SZ);
+        ExpectBufEQ(test_cs_ctx_s->cookieSecret.hrrKey[0],
+            test_cs_key[1][CTX_COOKIE_HRR], CTX_COOKIE_KEY_SZ);
+        ExpectBufEQ(test_cs_ctx_s->cookieSecret.hvrKey[1],
+            test_cs_key[0][CTX_COOKIE_DTLS12], CTX_COOKIE_KEY_SZ);
+        ExpectBufEQ(test_cs_ctx_s->cookieSecret.hrrKey[1],
+            test_cs_key[0][CTX_COOKIE_HRR], CTX_COOKIE_KEY_SZ);
+    }
+    wolfSSL_CTX_free(test_cs_ctx_c);
+    wolfSSL_CTX_free(test_cs_ctx_s);
+    test_cs_ctx_c = NULL;
+    test_cs_ctx_s = NULL;
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server given no secret issued its HelloRetryRequest under the one the
+ * context generated. An application secret set by rotation keeps that cookie
+ * valid; one set outright does not. */
+int test_dtls13_ctx_cookie_secret_after_random(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_COOKIE
+    int rotate;
+
+    for (rotate = 1; rotate >= 0 && EXPECT_SUCCESS(); rotate--) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx t;
+        WOLFSSL_ALERT_HISTORY h;
+        int group = WOLFSSL_ECC_SECP256R1;
+        int isHrr = 0;
+        byte p[32];
+
+        XMEMSET(&t, 0, sizeof(t));
+        XMEMSET(&h, 0, sizeof(h));
+        XMEMSET(p, 0x11, sizeof(p));
+        ExpectIntEQ(test_memio_setup(&t, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_send_hrr_cookie(ssl_s, NULL, 0), WOLFSSL_SUCCESS);
+        ExpectNull(ssl_s->buffers.tls13CookieSecret.buffer);
+        ExpectIntEQ(ctx_s->cookieSecret.keySz[0], CTX_COOKIE_KEY_SZ);
+        ExpectIntEQ(test_dtls13_server_peer(ssl_s, &t, 2), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+
+        /* The HelloRetryRequest cookie is made under the generated secret */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_dtls13_reply_is_server_hello(&t, &isHrr), 1);
+        ExpectIntEQ(isHrr, 1);
+
+        if (rotate) {
+            ExpectIntEQ(wolfSSL_CTX_rotate_cookie_secret(ctx_s, p, sizeof(p)),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s, p, sizeof(p)),
+                WOLFSSL_SUCCESS);
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(h.last_rx.code, illegal_parameter);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A HelloVerifyRequest cookie must not pass as a HelloRetryRequest cookie.
+ * Their MAC inputs can be lined up: an attacker's HVR cookie for a ClientHello
+ * ending in the victim's address replays as the victim's HRR cookie. */
+int test_dtls13_ctx_cookie_secret_no_splice(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_COOKIE) && !defined(NO_SHA256) && \
+    !defined(WOLFSSL_NO_TLS12)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx t;
+    int group = WOLFSSL_ECC_SECP256R1;
+    /* As cookie data: hash length 2, hash, TLS_AES_128_GCM_SHA256,
+     * secp256r1 */
+    byte a[28] = { 2, 0x5a, 0x5a, 0x13, 0x01, 0x00, 0x17 };
+    byte v[28];
+    byte rnd[RAN_LEN];
+    byte hvrCh[DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
+        OPAQUE16_LEN + RAN_LEN + 1 + 1 + OPAQUE16_LEN + 1 + sizeof(v)];
+    /* The issue time leads the HelloVerifyRequest cookie, and the MAC is cut
+     * to make room for it: the rest is left zero here */
+    byte ts[OPAQUE32_LEN];
+    byte mac[WC_SHA256_DIGEST_SIZE];
+    word32 macSz = sizeof(mac) - sizeof(ts);
+    byte ch[TEST_MEMIO_BUF_SZ];
+    byte* p;
+    word32 chSz = 0;
+    word32 idx = 0;
+    word32 len = 0;
+    word32 extSz;
+    word32 cookieSz;
+    word16 len16 = 0;
+
+    XMEMSET(&t, 0, sizeof(t));
+    XMEMSET(v, 0x56, sizeof(v));
+    XMEMSET(rnd, 0x52, sizeof(rnd));
+    XMEMSET(ts, 0, sizeof(ts));
+    XMEMSET(mac, 0, sizeof(mac));
+    ExpectIntEQ(test_memio_setup(&t, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s, NULL, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_send_hrr_cookie(ssl_s, NULL, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+
+    /* A ClientHello without supported_versions from a: empty session id and
+     * cipher suites, v as the compression list */
+    p = hvrCh;
+    *p++ = handshake;
+    *p++ = DTLS_MAJOR;
+    *p++ = DTLSv1_2_MINOR;
+    XMEMSET(p, 0, 8);
+    p += 8;
+    c16toa((word16)(sizeof(hvrCh) - DTLS_RECORD_HEADER_SZ), p);
+    p += OPAQUE16_LEN;
+    *p++ = client_hello;
+    c32to24((word32)(sizeof(hvrCh) - DTLS_RECORD_HEADER_SZ -
+        DTLS_HANDSHAKE_HEADER_SZ), p);
+    p += OPAQUE24_LEN;
+    XMEMSET(p, 0, OPAQUE16_LEN + OPAQUE24_LEN);
+    p += OPAQUE16_LEN + OPAQUE24_LEN;
+    c32to24((word32)(sizeof(hvrCh) - DTLS_RECORD_HEADER_SZ -
+        DTLS_HANDSHAKE_HEADER_SZ), p);
+    p += OPAQUE24_LEN;
+    *p++ = DTLS_MAJOR;
+    *p++ = DTLSv1_2_MINOR;
+    XMEMCPY(p, rnd, RAN_LEN);
+    p += RAN_LEN;
+    *p++ = 0;
+    *p++ = 0;
+    c16toa(0, p);
+    p += OPAQUE16_LEN;
+    *p++ = (byte)sizeof(v);
+    XMEMCPY(p, v, sizeof(v));
+
+    wolfSSL_SetIOReadCtx(ssl_s, &t);
+    wolfSSL_SetIOWriteCtx(ssl_s, &t);
+    ExpectIntEQ(wolfSSL_dtls_set_peer(ssl_s, a, sizeof(a)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_inject_message(&t, 0, (const char*)hvrCh,
+        sizeof(hvrCh)), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    idx = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ + OPAQUE16_LEN;
+    ExpectIntGE(t.c_len, idx + 1 + sizeof(ts) + macSz);
+    ExpectIntEQ(t.c_buff[0], handshake);
+    ExpectIntEQ(t.c_buff[DTLS_RECORD_HEADER_SZ], hello_verify_request);
+    ExpectIntEQ(t.c_buff[idx], sizeof(ts) + macSz);
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(ts, t.c_buff + idx + 1, sizeof(ts));
+        XMEMCPY(mac, t.c_buff + idx + 1 + sizeof(ts), macSz);
+    }
+    test_memio_clear_buffer(&t, 1);
+
+    /* A real first ClientHello, given the spliced cookie: the time first,
+     * as the HelloVerifyRequest MAC took it */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    cookieSz = sizeof(ts) + sizeof(a) + OPAQUE16_LEN + RAN_LEN + sizeof(mac);
+    extSz = HELLO_EXT_TYPE_SZ + OPAQUE16_LEN + OPAQUE16_LEN + cookieSz;
+    ExpectIntLE(t.s_len + extSz, sizeof(ch));
+    if (EXPECT_SUCCESS()) {
+        chSz = (word32)t.s_len;
+        XMEMCPY(ch, t.s_buff, chSz);
+        ato16(ch + DTLS_RECORD_HEADER_SZ - OPAQUE16_LEN, &len16);
+        ato24(ch + DTLS_RECORD_HEADER_SZ + 1, &len);
+    }
+    test_memio_clear_buffer(&t, 0);
+    /* One unfragmented message in one record */
+    ExpectIntEQ(len16, chSz - DTLS_RECORD_HEADER_SZ);
+    ExpectIntEQ(len, chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ);
+    if (EXPECT_SUCCESS()) {
+        idx = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
+            OPAQUE16_LEN + RAN_LEN;
+        idx += 1 + ch[idx];                              /* session id */
+        idx += 1 + ch[idx];                              /* cookie */
+        idx += OPAQUE16_LEN + ((word32)ch[idx] << 8 | ch[idx + 1]); /* suites */
+        idx += 1 + ch[idx];                              /* compression */
+    }
+    ExpectIntLE(idx + OPAQUE16_LEN, chSz);
+    if (EXPECT_SUCCESS()) {
+        /* Insert the cookie extension first */
+        ato16(ch + idx, &len16);
+        c16toa((word16)(len16 + extSz), ch + idx);
+        idx += OPAQUE16_LEN;
+        XMEMMOVE(ch + idx + extSz, ch + idx, chSz - idx);
+        p = ch + idx;
+        c16toa(TLSX_COOKIE, p);
+        p += HELLO_EXT_TYPE_SZ;
+        c16toa((word16)(OPAQUE16_LEN + cookieSz), p);
+        p += OPAQUE16_LEN;
+        c16toa((word16)cookieSz, p);
+        p += OPAQUE16_LEN;
+        XMEMCPY(p, ts, sizeof(ts));
+        p += sizeof(ts);
+        XMEMCPY(p, a, sizeof(a));
+        p += sizeof(a);
+        *p++ = DTLS_MAJOR;
+        *p++ = DTLSv1_2_MINOR;
+        XMEMCPY(p, rnd, RAN_LEN);
+        p += RAN_LEN;
+        XMEMCPY(p, mac, sizeof(mac));
+        chSz += extSz;
+        c16toa((word16)(chSz - DTLS_RECORD_HEADER_SZ),
+            ch + DTLS_RECORD_HEADER_SZ - OPAQUE16_LEN);
+        c32to24(chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ,
+            ch + DTLS_RECORD_HEADER_SZ + 1);
+        c32to24(chSz - DTLS_RECORD_HEADER_SZ - DTLS_HANDSHAKE_HEADER_SZ,
+            ch + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ -
+            OPAQUE24_LEN);
+    }
+
+    /* Sent as v: the server must not take it */
+    ExpectIntEQ(wolfSSL_dtls_set_peer(ssl_s, v, sizeof(v)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_inject_message(&t, 0, (const char*)ch, (int)chSz),
+        0);
+    ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 0);
+    ExpectFalse(t.c_len > DTLS_RECORD_HEADER_SZ && t.c_buff[0] == handshake &&
+        t.c_buff[DTLS_RECORD_HEADER_SZ] == server_hello);
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);

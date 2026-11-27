@@ -73,6 +73,26 @@
   ClientHello, ServerHello or HelloRetryRequest that its handler rejects.
   DTLS 1.2 and DTLS over SCTP are unchanged.
 
+* **Behavioral change (the servers of a context share a cookie secret)**:
+  cookie secrets were per `WOLFSSL`, so a server could not verify a cookie
+  another server of the same context issued, and a second ClientHello handed
+  to a new listener failed: a fatal alert in DTLS 1.3, a new
+  HelloVerifyRequest in DTLS 1.2. Every server context now holds a cookie
+  secret, kept as a key per cookie type so a HelloVerifyRequest cookie never
+  verifies as a HelloRetryRequest cookie, and a context without one gets a
+  random secret the first time one of its objects enables cookies, so the
+  servers of one context verify each other's cookies with no API call. TLS
+  1.3 HelloRetryRequest cookies use it as the DTLS ones do. The new
+  `wolfSSL_CTX_set_cookie_secret()`,
+  `wolfSSL_CTX_set_cookie_secret_secondary()` and
+  `wolfSSL_CTX_rotate_cookie_secret()` set it: rotate moves the primary to the
+  secondary, so cookies issued before it keep verifying, while set discards
+  the previous key. A secret may be of any non-zero size, and NULL generates
+  a random one. A secret given to `wolfSSL_send_hrr_cookie()` or
+  `wolfSSL_DTLS_SetCookieSecret()` still overrides the context's for that
+  object, and NULL to either now drops the object's own secret in favour of
+  the context's.
+
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
   or `HAVE_CRL_IO`, and without `NO_ASN_TIME`, `EmbedOcspLookup()` and

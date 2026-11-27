@@ -3432,7 +3432,8 @@ int  wolfDTLS_accept_stateless(WOLFSSL* ssl);
     DoS/amplification attacks. wolfDTLS_accept_stateless() cannot be used.
 
     Primary and secondary cookie secrets for the applicable protocols are
-    securely erased and freed.
+    securely erased and freed. Only this object's secrets are erased. The
+    context's secret is kept, and wolfSSL_enable_cookie() uses it again.
 
     Without cookies a DTLS 1.3 server can process a first ClientHello that
     arrives fragmented, but only when ClientHello fragment reassembly is
@@ -3466,8 +3467,10 @@ int wolfSSL_disable_cookie(WOLFSSL* ssl);
     \brief Enable server cookies for DTLS 1.2, DTLS 1.3 and TLS 1.3.
     Like wolfSSL_disable_cookie(), this does not change stateful processing.
     It can undo a disable before accept begins, including
-    wolfSSL_disable_hrr_cookie(). Missing primary cookie secrets are randomly
-    generated immediately; existing primary and secondary secrets are preserved.
+    wolfSSL_disable_hrr_cookie(). Secrets the application gave the object are
+    kept. A cookie type the object has no secret of its own for uses the
+    context's secret (wolfSSL_CTX_set_cookie_secret()), generated now if the
+    context has none.
 
     \param ssl DTLS or TLS 1.3 server session created with wolfSSL_new().
     A general-purpose session that has not chosen a side yet is accepted: the
@@ -3476,14 +3479,14 @@ int wolfSSL_disable_cookie(WOLFSSL* ssl);
     \return BAD_FUNC_ARG if ssl is NULL or uses an unsupported protocol (TLS 1.2).
     \return SIDE_ERROR if ssl is a client.
     \return BAD_STATE_E if the DTLS handshake already committed to stateful
-    processing, as for wolfSSL_disable_cookie(), or if a missing secret must
-    be generated and the session's RNG has been released (as happens when
-    its handshake resources are freed).
-    \return MEMORY_ERROR if secret allocation fails, or another negative error
-    if random secret generation fails. A failure is all or nothing: no secret
-    is installed and the cookie policy is left as it was found, even when the
-    session needs both a DTLS 1.2 and a DTLS 1.3 secret.
+    processing, as for wolfSSL_disable_cookie().
+    \return BAD_MUTEX_E if the context's cookie secret cannot be locked.
+    \return MEMORY_E, an RNG or an HMAC error if the context's secret cannot
+    be generated, as for wolfSSL_CTX_set_cookie_secret(). A failure is all or
+    nothing: no secret is installed and the cookie policy is left as it was
+    found.
     \sa wolfSSL_disable_cookie
+    \sa wolfSSL_CTX_set_cookie_secret
 */
 int wolfSSL_enable_cookie(WOLFSSL* ssl);
 
@@ -11102,23 +11105,26 @@ void wolfSSL_SetFuzzerCb(WOLFSSL* ssl, CallbackFuzzer cbf, void* fCtx);
 /*!
     \brief This function sets a new dtls cookie secret.
 
+    A secret given here is the object's own and wins over the context's
+    secret for the DTLS 1.2 HelloVerifyRequest cookie of this object. A NULL
+    secret drops the object's own: the object uses the context's secret
+    (wolfSSL_CTX_set_cookie_secret()), generated now if the context has none.
+
     \return 0 returned if the function executed without an error.
-    \return BAD_FUNC_ARG returned if there was an argument passed
-    to the function with an unacceptable value.
+    \return BAD_FUNC_ARG returned if ssl is NULL, or secret is not NULL and
+    secretSz is 0.
     \return MEMORY_ERROR returned if there was a problem allocating
     memory for a new cookie secret.
-    \return BAD_STATE_E returned if secret is NULL and the session's RNG has
-    been released, so no secret can be generated.
-    \return Another -ve value when a new secret could not be generated. The
-    rotation does not happen and the secret already in use is kept, so the
-    server carries on issuing and verifying cookies under it.
+    \return BAD_MUTEX_E returned if the context's secret cannot be locked.
+    \return Another -ve value when the context's secret could not be
+    generated. The secret already in use is kept, so the server carries on
+    issuing and verifying cookies under it.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
-    \param secret a constant byte pointer representing the secret buffer.
-    Passing NULL indicates to generate a new random secret.
-    \param secretSz the size of the buffer. Passing 0 with a NULL secret
-    generates a secret of the default size (COOKIE_SECRET_SZ); passing 0 with
-    a non-NULL secret returns BAD_FUNC_ARG.
+    \param secret a constant byte pointer representing the secret buffer, or
+    NULL to use the context's secret.
+    \param secretSz the size of the buffer. Ignored with a NULL secret.
+    Passing 0 with a non-NULL secret returns BAD_FUNC_ARG.
 
     _Example_
     \code
@@ -11134,8 +11140,8 @@ void wolfSSL_SetFuzzerCb(WOLFSSL* ssl, CallbackFuzzer cbf, void* fCtx);
     }
     \endcode
 
-    \sa ForceZero
-    \sa wc_RNG_GenerateBlock
+    \sa wolfSSL_DTLS_SetCookieSecretSecondary
+    \sa wolfSSL_CTX_set_cookie_secret
 */
 int   wolfSSL_DTLS_SetCookieSecret(WOLFSSL* ssl,
                                                const byte* secret,
@@ -11149,7 +11155,9 @@ int   wolfSSL_DTLS_SetCookieSecret(WOLFSSL* ssl,
     rejecting clients whose cookie was issued under the previous secret: install
     the new secret as the primary and the previous secret here for an overlap
     window.  The secondary secret is never used to issue cookies.  It is the
-    DTLS 1.2 counterpart of wolfSSL_set_hrr_cookie_secret_secondary().
+    DTLS 1.2 counterpart of wolfSSL_set_hrr_cookie_secret_secondary(). It
+    wins over the context's secondary
+    (wolfSSL_CTX_set_cookie_secret_secondary()) for this object.
 
     \return 0 returned if the function executed without an error.
     \return BAD_FUNC_ARG returned if ssl is NULL.
@@ -11177,6 +11185,7 @@ int   wolfSSL_DTLS_SetCookieSecret(WOLFSSL* ssl,
     \endcode
 
     \sa wolfSSL_DTLS_SetCookieSecret
+    \sa wolfSSL_CTX_set_cookie_secret_secondary
 */
 int   wolfSSL_DTLS_SetCookieSecretSecondary(WOLFSSL* ssl,
                                                const byte* secret,
@@ -16459,33 +16468,40 @@ int  wolfSSL_connect(WOLFSSL* ssl);
     exchange is enabled by default. The Cookie holds a hash of the current
     transcript so that another server process can handle the ClientHello in
     reply.  The secret is used when generating the integrity check on the Cookie
-    data. This replaces or regenerates the HRR secret, then delegates to
+    data. This replaces or drops the object's HRR secret, then delegates to
     wolfSSL_enable_cookie(). Changing
     cookie mode after handshake processing starts is unsupported; rotating a
     secret while cookies are already enabled remains supported. DTLS 1.2-only callers
     should use wolfSSL_enable_cookie() and wolfSSL_DTLS_SetCookieSecret().
 
+    A non-NULL secret is the object's own and wins over the context's secret
+    (wolfSSL_CTX_set_cookie_secret()) for the HelloRetryRequest cookie of
+    this object. NULL drops the object's own: the object uses the context's
+    secret, generated now if the context has none. A DTLS 1.3 server without
+    a DTLS 1.2 secret of its own (wolfSSL_DTLS_SetCookieSecret()) also uses
+    the context's for the HelloVerifyRequest cookie.
+
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
-    \param [in] secret a pointer to a buffer holding the secret.
-    Passing NULL indicates to generate a new random secret.
-    \param [in] secretSz Size of the secret in bytes.
-    Passing 0 indicates to use the default size: the digest size of the hash
-    the cookie MAC uses, WC_SHA256_DIGEST_SIZE, or when SHA-256 is not
-    available WC_SHA384_DIGEST_SIZE, WC_SHA512_DIGEST_SIZE (with
+    \param [in] secret a pointer to a buffer holding the secret, or NULL to
+    use the context's secret.
+    \param [in] secretSz Size of the secret in bytes. Ignored with a NULL
+    secret. Otherwise passing 0 indicates to use the default
+    size: the digest size of the hash the cookie MAC uses,
+    WC_SHA256_DIGEST_SIZE, or when SHA-256 is not available
+    WC_SHA384_DIGEST_SIZE, WC_SHA512_DIGEST_SIZE (with
     WOLFSSL_TLS13_SHA512) or WC_SM3_DIGEST_SIZE, in that order.
 
     \return BAD_FUNC_ARG if ssl is NULL or not using TLS v1.3.
     \return SIDE_ERROR if called with a client.
     \return BAD_STATE_E if the DTLS handshake already committed to stateful
-    processing, as for wolfSSL_enable_cookie(), or if a secret must be
-    generated (secret is NULL, or a DTLS 1.3 server is missing its DTLS 1.2
-    secret) and the session's RNG has been released. The installed secret is
-    left unchanged.
+    processing, as for wolfSSL_enable_cookie().
     \return WOLFSSL_SUCCESS if successful.
     \return MEMORY_ERROR if allocating dynamic memory for storing secret failed.
-    \return Another -ve value on internal error. Every failure is all or
-    nothing: the secret in use and the cookie policy are left exactly as they
-    were found, so the object stays usable.
+    \return BAD_MUTEX_E if the context's cookie secret cannot be locked.
+    \return Another -ve value on internal error, including when the
+    context's secret cannot be generated. Every failure is all or nothing:
+    the secret in use and the cookie policy are left exactly as they were
+    found, so the object stays usable.
 
     _Example_
     \code
@@ -16501,6 +16517,7 @@ int  wolfSSL_connect(WOLFSSL* ssl);
 
     \sa wolfSSL_new
     \sa wolfSSL_disable_hrr_cookie
+    \sa wolfSSL_CTX_set_cookie_secret
 */
 int  wolfSSL_send_hrr_cookie(WOLFSSL* ssl,
     const unsigned char* secret, unsigned int secretSz);
@@ -16517,6 +16534,8 @@ int  wolfSSL_send_hrr_cookie(WOLFSSL* ssl,
     secret here for an overlap window.  The secondary secret is never used to
     issue cookies.  This API is DTLS only; TLS 1.3 over a reliable transport
     does not verify cookies statelessly across the HelloRetryRequest exchange.
+    It wins over the context's secondary
+    (wolfSSL_CTX_set_cookie_secret_secondary()) for this object.
 
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using
     wolfSSL_new().
@@ -16549,6 +16568,7 @@ int  wolfSSL_send_hrr_cookie(WOLFSSL* ssl,
 
     \sa wolfSSL_send_hrr_cookie
     \sa wolfSSL_disable_hrr_cookie
+    \sa wolfSSL_CTX_set_cookie_secret_secondary
 */
 int  wolfSSL_set_hrr_cookie_secret_secondary(WOLFSSL* ssl,
     const unsigned char* secret, unsigned int secretSz);
@@ -16565,6 +16585,7 @@ int  wolfSSL_set_hrr_cookie_secret_secondary(WOLFSSL* ssl,
     This delegates to wolfSSL_disable_cookie(): on a DTLS object it also
     disables the DTLS 1.2 HelloVerifyRequest exchange, and it fails with
     BAD_STATE_E once the handshake has committed to stateful processing.
+    The context's secret is kept.
 
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
 

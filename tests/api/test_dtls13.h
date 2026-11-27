@@ -49,6 +49,10 @@ int test_dtls13_drop_numbered_ahead(void);
 int test_dtls13_drop_stays_fatal(void);
 int test_dtls13_frag_store_fatal(void);
 int test_dtls13_clear_frees_rx_list(void);
+int test_dtls13_ctx_cookie_secret_handoff(void);
+int test_dtls13_ctx_cookie_secret_threads(void);
+int test_dtls13_ctx_cookie_secret_no_splice(void);
+int test_dtls13_ctx_cookie_secret_after_random(void);
 int test_dtls_empty_keyshare_with_cookie(void);
 int test_dtls13_missing_finished_client(void);
 int test_dtls13_missing_finished_server(void);
@@ -111,6 +115,10 @@ int test_dtls13_hrr_future_minor(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_stays_fatal),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_store_fatal),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_clear_frees_rx_list),              \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ctx_cookie_secret_handoff),          \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ctx_cookie_secret_threads),          \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ctx_cookie_secret_no_splice),        \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ctx_cookie_secret_after_random),     \
     TEST_DECL_GROUP("dtls13", test_dtls_empty_keyshare_with_cookie),           \
     TEST_DECL_GROUP("dtls13", test_dtls13_missing_finished_client),            \
     TEST_DECL_GROUP("dtls13", test_dtls13_missing_finished_server),            \
