@@ -1784,6 +1784,30 @@ static int Dtls13AcceptFragmented(WOLFSSL *ssl, enum HandShakeType type)
     return 0;
 }
 
+/* RFC 9147 4.5.2: an invalid record is discarded without an alert. Whether
+ * that goes for the current record: one that did not authenticate. Not over
+ * SCTP, where records are hard to forge. A stateless server drops them on its
+ * own. */
+int Dtls13ShouldDropInvalidRecord(WOLFSSL* ssl)
+{
+    return IsAtLeastTLSv1_3(ssl->version) && IsDtlsNotSctpMode(ssl) &&
+        ssl->options.dtlsStateful && !IsEncryptionOn(ssl, 0);
+}
+
+/* The current record, of size bytes, is invalid. Consumes it and returns 0
+ * when it is to be dropped, else returns err. */
+static int Dtls13InvalidRecord(WOLFSSL* ssl, int err, word32 size,
+    word32* processedSize)
+{
+    if (Dtls13ShouldDropInvalidRecord(ssl)) {
+        WOLFSSL_MSG_EX("Dropping invalid plaintext record: %d", err);
+        *processedSize = size;
+        return 0;
+    }
+    WOLFSSL_ERROR(err);
+    return err;
+}
+
 int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type)
 {
     w64wrapper plainEpoch = w64From32(0x0, 0x0);
@@ -1874,7 +1898,8 @@ int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type)
                  * receipt must terminate the connection with an
                  * unexpected_message alert. */
                 WOLFSSL_MSG("EndOfEarlyData not valid in DTLS 1.3");
-                SendAlert(ssl, alert_fatal, unexpected_message);
+                if (!Dtls13ShouldDropInvalidRecord(ssl))
+                    SendAlert(ssl, alert_fatal, unexpected_message);
                 WOLFSSL_ERROR_VERBOSE(SANITY_MSG_E);
                 return SANITY_MSG_E;
             case message_hash:
@@ -1916,20 +1941,17 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
     ret = GetDtlsHandShakeHeader(ssl, input, &idx, &handshakeType,
         &messageLength, &fragOff, &fragLength, size);
     if (ret != 0)
-        return PARSE_ERROR;
+        return Dtls13InvalidRecord(ssl, PARSE_ERROR, size, processedSize);
 
     /* Need idx + fragLength as we don't advance the inputBuffer idx value */
     ret = EarlySanityCheckMsgReceived(ssl, handshakeType, idx + fragLength);
-    if (ret != 0) {
-        WOLFSSL_ERROR(ret);
-        return ret;
-    }
+    if (ret != 0)
+        return Dtls13InvalidRecord(ssl, ret, size, processedSize);
 
     ret = Dtls13CheckEpoch(ssl, (enum HandShakeType)handshakeType);
-    if (ret != 0) {
-        WOLFSSL_ERROR(ret);
-        return ret;
-    }
+    /* The type does not belong in this record's epoch */
+    if (ret != 0)
+        return Dtls13InvalidRecord(ssl, ret, size, processedSize);
 
     if (ssl->options.side == WOLFSSL_SERVER_END &&
             ssl->options.acceptState < TLS13_ACCEPT_FIRST_REPLY_DONE) {
@@ -1950,8 +1972,8 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
     }
 
     if (idx + fragLength > size) {
-        WOLFSSL_ERROR(INCOMPLETE_DATA);
-        return INCOMPLETE_DATA;
+        return Dtls13InvalidRecord(ssl, INCOMPLETE_DATA, size,
+            processedSize);
     }
 
     /* Cap the handshake message size before it can be buffered for reassembly,
@@ -1977,6 +1999,23 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
             WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
             return LENGTH_ERROR;
         }
+        *processedSize = idx + fragLength;
+        return 0;
+    }
+
+    /* A server opens with a ServerHello, or with a HelloVerifyRequest when
+     * DTLS 1.2 is an option. A client drops any other plaintext message
+     * numbered as that one. */
+    if (ssl->options.side == WOLFSSL_CLIENT_END &&
+            ssl->options.serverState < SERVER_HELLO_COMPLETE &&
+            ssl->keys.dtls_peer_handshake_number ==
+                ssl->keys.dtls_expected_peer_handshake_number &&
+            handshakeType != server_hello &&
+#ifndef WOLFSSL_NO_TLS12
+            handshakeType != hello_verify_request &&
+#endif
+            Dtls13ShouldDropInvalidRecord(ssl)) {
+        WOLFSSL_MSG("Dropping plaintext message: not a ServerHello");
         *processedSize = idx + fragLength;
         return 0;
     }

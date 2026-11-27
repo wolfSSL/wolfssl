@@ -54,6 +54,17 @@
   a DTLS 1.3 ServerHello or HelloRetryRequest, and `wolfSSL_clear()` frees
   the DTLS 1.3 receive list.
 
+* **Behavioral change (DTLS 1.3 discards plaintext handshake records that
+  cannot be genuine)**: a plaintext handshake record is not authenticated,
+  and some that anyone could send ended the handshake with a fatal alert. A
+  DTLS 1.3 client or stateful server now discards them without an alert, as
+  RFC 9147 section 4.5.2 recommends: a record with a bad handshake header, a
+  handshake type that is never sent in the clear, and, on a client that waits
+  for the ServerHello, any other message that takes its number. The same in
+  a record that authenticates still ends the connection, and so does a whole
+  ClientHello, ServerHello or HelloRetryRequest that its handler rejects.
+  DTLS 1.2 and DTLS over SCTP are unchanged.
+
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
   or `HAVE_CRL_IO`, and without `NO_ASN_TIME`, `EmbedOcspLookup()` and
