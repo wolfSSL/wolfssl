@@ -17508,6 +17508,14 @@ static WARN_UNUSED_RESULT int _AesEcbEncrypt(
         return MISSING_KEY;
     }
 
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_CRYPT)
+    /* The key is only on the SE050, so there is no software schedule. */
+    if (aes->useSWCrypt == 0) {
+        return se050_aes_crypt(aes, in, out, sz, AES_ENCRYPTION,
+                               kAlgorithm_SSS_AES_ECB);
+    }
+#endif
+
     VECTOR_REGISTERS_PUSH;
 
 #if defined(WOLFSSL_RISCV_ASM)
@@ -17626,6 +17634,14 @@ static WARN_UNUSED_RESULT int _AesEcbDecrypt(
         WOLFSSL_MSG("AES key not set");
         return MISSING_KEY;
     }
+
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_CRYPT)
+    /* The key is only on the SE050, so there is no software schedule. */
+    if (aes->useSWCrypt == 0) {
+        return se050_aes_crypt(aes, in, out, sz, AES_DECRYPTION,
+                               kAlgorithm_SSS_AES_ECB);
+    }
+#endif
 
     VECTOR_REGISTERS_PUSH;
 
