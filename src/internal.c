@@ -12560,6 +12560,23 @@ void DtlsChPoolClear(DtlsChPool* pool, void* heap)
     DtlsMsgListDelete(head, heap);
 }
 
+/* Set the budget and discard the least recently progressed entries down to
+ * it. */
+int DtlsChPoolSetMaxBytes(DtlsChPool* pool, void* heap, size_t maxBytes)
+{
+    DtlsMsg* gone = NULL;
+
+    if (pool == NULL || !pool->ready || maxBytes == 0)
+        return BAD_FUNC_ARG;
+    if (DtlsChPoolLock(pool) != 0)
+        return BAD_MUTEX_E;
+    pool->maxBytes = maxBytes;
+    (void)DtlsChPoolMakeRoom(pool, NULL, 0, &gone);
+    DtlsChPoolUnlock(pool);
+    DtlsMsgListDelete(gone, heap);
+    return 0;
+}
+
 /* Hand *msg, allocated with from, to an owner that frees it with to: rebuilt
  * only when the heaps differ, without its peer key. On failure it is freed
  * and *msg is NULL. */

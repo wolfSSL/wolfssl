@@ -8439,6 +8439,8 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
             const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
             word32 dataSz, word32 fragOffset, word32 fragSz, void* outHeap,
             DtlsMsg** out, const WOLFSSL* ssl, byte* isTls13);
+    WOLFSSL_LOCAL int DtlsChPoolSetMaxBytes(DtlsChPool* pool, void* heap,
+            size_t maxBytes);
 #endif
     WOLFSSL_LOCAL DtlsMsg* DtlsMsgInsert(DtlsMsg* head, DtlsMsg* item);
 

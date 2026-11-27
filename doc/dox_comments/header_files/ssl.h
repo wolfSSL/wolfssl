@@ -16681,7 +16681,8 @@ int wolfSSL_dtls13_allow_ch_frag(WOLFSSL* ssl, int enabled);
 
     The fragments are held before the cookie verifies, so any sender can make
     the server hold memory, within WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES
-    (default 64 KiB) for all servers of the
+    (default 64 KiB, set at runtime with
+    wolfSSL_CTX_dtls13_set_ch_pool_max_bytes()) for all servers of the
     context. The pool belongs to the WOLFSSL_CTX, so any of its stateless
     servers can complete a ClientHello another one started. Peers are told
     apart by the bytes of the address the I/O layer reports or of the one
@@ -16719,6 +16720,7 @@ int wolfSSL_dtls13_allow_ch_frag(WOLFSSL* ssl, int enabled);
     wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx, 0);
     \endcode
 
+    \sa wolfSSL_CTX_dtls13_set_ch_pool_max_bytes
     \sa wolfSSL_dtls13_allow_ch_frag
     \sa wolfSSL_send_hrr_cookie
     \sa wolfSSL_disable_hrr_cookie
@@ -16727,6 +16729,43 @@ int wolfSSL_dtls13_allow_ch_frag(WOLFSSL* ssl, int enabled);
 */
 int wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(WOLFSSL_CTX* ctx,
     int enabled);
+
+/*!
+    \ingroup Setup
+
+    \brief This function sets the most bytes the context's pool holds for
+    ClientHellos whose cookie has not verified yet, metadata included, for
+    all its servers: the budget
+    wolfSSL_CTX_dtls13_reassemble_ch_before_cookie() describes,
+    WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES (64 KiB) until set. A server facing
+    the internet sits at the budget, so size it for the memory the pool may
+    take instead of rebuilding. Lowering it evicts the least
+    recently progressed entries down to the new budget before returning.
+    Raising it takes effect at once. The cost of handling a fragment grows
+    with the number of entries the budget allows. Safe to call while servers
+    of the context are running. Requires WOLFSSL_DTLS_CH_FRAG.
+
+    \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created using
+    wolfSSL_CTX_new().
+    \param [in] maxBytes the budget in bytes, at least 1.
+
+    \return WOLFSSL_SUCCESS if successful
+    \return BAD_FUNC_ARG if ctx is NULL or maxBytes is 0
+    \return WOLFSSL_FAILURE if the context is for clients, or the build has
+    no server (NO_WOLFSSL_SERVER) and so no pool
+
+    _Example_
+    \code
+    WOLFSSL_CTX* ctx;
+    ...
+    // hold at most 1 MiB of unverified ClientHellos
+    wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx, 1024 * 1024);
+    \endcode
+
+    \sa wolfSSL_CTX_dtls13_reassemble_ch_before_cookie
+*/
+int wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(WOLFSSL_CTX* ctx,
+    size_t maxBytes);
 
 /*!
     \ingroup Setup
