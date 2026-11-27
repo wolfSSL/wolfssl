@@ -6659,8 +6659,9 @@ static int test_dtls_stale_partial_head(method_provider method_c,
     ExpectIntLE(test_ctx.s_len + 128, mtu);
 
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
-    /* Only the entry far ahead may remain */
-    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, highSeq ? 1 : 0);
+    /* The partial copy is purged, and the plaintext entry far ahead goes once
+     * a record of the server authenticates */
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
 
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_c);
@@ -6690,6 +6691,29 @@ int test_wolfSSL_DTLS_stale_partial_head(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+/* Run both sides until the server has sent its first flight, after a cookie
+ * exchange when there is one */
+int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
+        WOLFSSL* ssl_c, WOLFSSL* ssl_s)
+{
+    EXPECT_DECLS;
+    int i;
+
+    for (i = 0; i < 4 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        if (ssl_s->options.dtlsStateful && test_ctx->c_len > 0)
+            break;
+    }
+    ExpectIntEQ(ssl_s->options.dtlsStateful, 1);
+    ExpectIntGT(test_ctx->c_len, 0);
+    return EXPECT_RESULT();
+}
+#endif
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
 /* An unauthenticated record ahead of the server's first flight must not stall
