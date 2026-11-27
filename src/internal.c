@@ -45407,14 +45407,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                     ret = 0;
                 return ret;
             }
-            if (ssl->chGoodCb != NULL) {
-                int cbret = ssl->chGoodCb(ssl, ssl->chGoodCtx);
-                if (cbret < 0) {
-                    ssl->error = cbret;
-                    WOLFSSL_MSG("ClientHello Good Cb don't continue error");
-                    return WOLFSSL_FATAL_ERROR;
-                }
-            }
+            ret = DtlsChGoodCb(ssl);
+            if (ret != 0)
+                return ret;
         }
         ssl->options.dtlsStateful = 1;
 #endif /* WOLFSSL_DTLS */
