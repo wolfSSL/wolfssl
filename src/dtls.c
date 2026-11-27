@@ -1109,14 +1109,18 @@ static int ClientHelloSanityCheck(WolfSSL_CH* ch, byte isTls13)
     return 0;
 }
 
-int DoClientHelloStateless(WOLFSSL* ssl, const byte* input, word32 helloSz,
-        byte isFirstCHFrag, byte* tls13)
+/* The stateless verdict on the first helloSz bytes of a ClientHello, a
+ * prefix when isFirstCHFrag. Reads ssl only; ch holds what was parsed.
+ * 0: cookie verified. COOKIE_ERROR: no cookie, or a bad DTLS 1.2 one.
+ * INVALID_PARAMETER: a bad DTLS 1.3 cookie. BUFFER_ERROR: the prefix ends
+ * before a field checked. */
+static int ClientHelloStatelessVerdict(const WOLFSSL* ssl, const byte* input,
+        word32 helloSz, byte isFirstCHFrag, WolfSSL_CH* ch, byte* isTls13)
 {
     int ret;
-    WolfSSL_CH ch;
-    byte isTls13 = 0;
 
-    WOLFSSL_ENTER("DoClientHelloStateless");
+    WOLFSSL_ENTER("ClientHelloStatelessVerdict");
+    *isTls13 = 0;
     if (isFirstCHFrag) {
 #ifdef WOLFSSL_DTLS_CH_FRAG
         WOLFSSL_MSG("\tProcessing fragmented ClientHello");
@@ -1126,26 +1130,20 @@ int DoClientHelloStateless(WOLFSSL* ssl, const byte* input, word32 helloSz,
         return BAD_STATE_E;
 #endif
     }
-    if (tls13 != NULL)
-        *tls13 = 0;
+    XMEMSET(ch, 0, sizeof(*ch));
 
-    XMEMSET(&ch, 0, sizeof(ch));
-
-    ssl->options.dtlsStateful = 0;
-    ret = ParseClientHello(input, helloSz, &ch, isFirstCHFrag);
+    ret = ParseClientHello(input, helloSz, ch, isFirstCHFrag);
     if (ret != 0)
         return ret;
 
 #ifdef WOLFSSL_DTLS13
     if (IsAtLeastTLSv1_3(ssl->version)) {
-        ret = TlsCheckSupportedVersion(ssl, &ch, &isTls13);
+        ret = TlsCheckSupportedVersion(ssl, ch, isTls13);
         if (ret != 0)
             return ret;
-        if (tls13 != NULL)
-            *tls13 = isTls13;
-        if (isTls13) {
+        if (*isTls13) {
             int tlsxFound;
-            ret = FindExtByType(&ch.cookieExt, TLSX_COOKIE, ch.extension,
+            ret = FindExtByType(&ch->cookieExt, TLSX_COOKIE, ch->extension,
                                  &tlsxFound);
             if (ret != 0) {
                 if (isFirstCHFrag) {
@@ -1158,80 +1156,63 @@ int DoClientHelloStateless(WOLFSSL* ssl, const byte* input, word32 helloSz,
     }
 #endif
 
-    ret = ClientHelloSanityCheck(&ch, isTls13);
+    ret = ClientHelloSanityCheck(ch, *isTls13);
     if (ret != 0)
         return ret;
 
 #ifdef WOLFSSL_DTLS_NO_HVR_ON_RESUME
-    if (!isTls13 && !isFirstCHFrag) {
+    if (!*isTls13 && !isFirstCHFrag) {
         int resume = FALSE;
-        ret = TlsResumptionIsValid(ssl, &ch, &resume);
+        ret = TlsResumptionIsValid(ssl, ch, &resume);
         if (ret != 0)
             return ret;
-        if (resume) {
-            ssl->options.dtlsStateful = 1;
-            /* Update the window now that we enter the stateful parsing */
-            DtlsUpdateWindow(ssl);
-            /* Set record numbers before current record number as read */
-            XMEMSET(ssl->keys.peerSeq->window, 0xFF,
-                    sizeof(ssl->keys.peerSeq->window));
+        if (resume)
             return 0;
-        }
     }
 #endif
 
-    if (ch.cookie.size == 0 && ch.cookieExt.size == 0) {
-#ifdef WOLFSSL_DTLS_CH_FRAG
-        /* Don't send anything here when processing fragment */
-        if (isFirstCHFrag)
-            ret = COOKIE_ERROR;
-        else
-#endif
-            ret = SendStatelessReply(ssl, &ch, isTls13);
-    }
+    if (ch->cookie.size == 0 && ch->cookieExt.size == 0)
+        return COOKIE_ERROR;
     else {
         byte cookieGood;
-        ret = CheckDtlsCookie(ssl, &ch, isTls13, &cookieGood);
+        ret = CheckDtlsCookie(ssl, ch, *isTls13, &cookieGood);
         if (ret != 0)
             return ret;
         if (!cookieGood) {
 #ifdef WOLFSSL_DTLS13
             /* Invalid cookie for DTLS 1.3 results in an alert. Alert to be sent
              * in DoTls13ClientHello. */
-            if (isTls13)
-                ret = INVALID_PARAMETER;
-            else
+            if (*isTls13)
+                return INVALID_PARAMETER;
 #endif
-#ifdef WOLFSSL_DTLS_CH_FRAG
-            /* Don't send anything here when processing fragment */
-            if (isFirstCHFrag)
-                ret = COOKIE_ERROR;
-            else
-#endif
-                ret = SendStatelessReply(ssl, &ch, isTls13);
-        }
-        else {
-            ssl->options.dtlsStateful = 1;
-            /* Update the window now that we enter the stateful parsing */
-#ifdef WOLFSSL_DTLS13
-            if (isTls13) {
-                /* Set record numbers before current record number as read */
-                Dtls13Epoch* e;
-                ret = Dtls13UpdateWindowRecordRecvd(ssl);
-                e = Dtls13GetEpoch(ssl, ssl->keys.curEpoch64);
-                if (e != NULL)
-                    XMEMSET(e->window, 0xFF, sizeof(e->window));
-            }
-            else
-#endif
-                DtlsUpdateWindow(ssl);
-            /* Set record numbers before current record number as read */
-            XMEMSET(ssl->keys.peerSeq->window, 0xFF,
-                    sizeof(ssl->keys.peerSeq->window));
+            return COOKIE_ERROR;
         }
     }
 
-    return ret;
+    return 0;
+}
+
+/* Turn ssl stateful on a verified ClientHello. The record it came in, and
+ * every one before it, counts as read. */
+void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13)
+{
+    (void)isTls13;
+    ssl->options.dtlsStateful = 1;
+#ifdef WOLFSSL_DTLS13
+    if (isTls13) {
+        Dtls13Epoch* e;
+        /* Cannot fail: a ClientHello's record is in epoch 0, whose window
+         * is not updated */
+        (void)Dtls13UpdateWindowRecordRecvd(ssl);
+        e = Dtls13GetEpoch(ssl, ssl->keys.curEpoch64);
+        if (e != NULL)
+            XMEMSET(e->window, 0xFF, sizeof(e->window));
+    }
+    else
+#endif
+        DtlsUpdateWindow(ssl);
+    XMEMSET(ssl->keys.peerSeq->window, 0xFF,
+            sizeof(ssl->keys.peerSeq->window));
 }
 
 /* Tell the application that a ClientHello verified on a stateless server,
@@ -1248,6 +1229,31 @@ int DtlsChGoodCb(WOLFSSL* ssl)
         }
     }
     return 0;
+}
+
+/* input holds the first fragSz bytes of a msgSz byte ClientHello. They are
+ * equal when input is the whole message, which is answered when it has no
+ * cookie or a bad DTLS 1.2 one. A prefix is checked as far as it goes:
+ * BUFFER_ERROR or COOKIE_ERROR when it ends before the cookie, and the
+ * caller decides what becomes of the message it belongs to. */
+int DoClientHelloStateless(WOLFSSL* ssl, const byte* input, word32 fragSz,
+        word32 msgSz)
+{
+    byte isFrag = fragSz < msgSz;
+    byte isTls13 = 0;
+    WolfSSL_CH ch;
+    int ret;
+
+    if (fragSz > msgSz)
+        return BAD_FUNC_ARG;
+    ssl->options.dtlsStateful = 0;
+    ret = ClientHelloStatelessVerdict(ssl, input, fragSz, isFrag, &ch,
+        &isTls13);
+    if (ret == 0)
+        ClientHelloStatelessCommit(ssl, isTls13);
+    else if (ret == WC_NO_ERR_TRACE(COOKIE_ERROR) && !isFrag)
+        ret = SendStatelessReply(ssl, &ch, isTls13);
+    return ret;
 }
 #endif /* !defined(NO_WOLFSSL_SERVER) */
 

@@ -8358,7 +8358,8 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 
 #if !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_LOCAL int DoClientHelloStateless(WOLFSSL* ssl,
-            const byte* input, word32 helloSz, byte isFirstCHFrag, byte* tls13);
+            const byte* input, word32 fragSz, word32 msgSz);
+    WOLFSSL_LOCAL void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13);
     WOLFSSL_LOCAL int DtlsChGoodCb(WOLFSSL* ssl);
 #endif /* !defined(NO_WOLFSSL_SERVER) */
 #if !defined(WOLFCRYPT_ONLY) && !defined(WOLFSSL_NO_SOCK) && \
