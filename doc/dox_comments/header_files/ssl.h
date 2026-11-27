@@ -3438,10 +3438,10 @@ int  wolfDTLS_accept_stateless(WOLFSSL* ssl);
     Without cookies a DTLS 1.3 server can process a first ClientHello that
     arrives fragmented, but only when ClientHello fragment reassembly is
     available: wolfSSL must be built with WOLFSSL_DTLS_CH_FRAG
-    (--enable-dtls-frag-ch, turned on automatically with ML-KEM and DTLS 1.3)
-    and it must be enabled on the object with wolfSSL_dtls13_allow_ch_frag(),
-    which is done by default only in builds with ML-KEM. Otherwise the
-    fragments are dropped and the handshake does not progress.
+    (--enable-dtls-frag-ch, turned on automatically with ML-KEM and DTLS 1.3),
+    where it is on by default, and not turned off with
+    wolfSSL_dtls13_allow_ch_frag(). Otherwise the fragments are dropped and
+    the handshake does not progress.
 
     The DTLS cookie mode is fixed once the handshake commits to stateful
     processing, which the accept functions do before the first read and
@@ -16607,7 +16607,10 @@ int  wolfSSL_set_hrr_cookie_secret_secondary(WOLFSSL* ssl,
     This delegates to wolfSSL_disable_cookie(): on a DTLS object it also
     disables the DTLS 1.2 HelloVerifyRequest exchange, and it fails with
     BAD_STATE_E once the handshake has committed to stateful processing.
-    The context's secret is kept.
+    Without the cookie exchange a DTLS v1.3 server has nothing to verify before
+    it commits, so it processes the first ClientHello statefully and, when
+    built with WOLFSSL_DTLS_CH_FRAG, reassembles a fragmented one. The
+    context's secret is kept.
 
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
 
@@ -16619,8 +16622,144 @@ int  wolfSSL_set_hrr_cookie_secret_secondary(WOLFSSL* ssl,
 
     \sa wolfSSL_disable_cookie
     \sa wolfSSL_send_hrr_cookie
+    \sa wolfSSL_dtls13_allow_ch_frag
 */
 int wolfSSL_disable_hrr_cookie(WOLFSSL* ssl);
+
+/*!
+    \ingroup Setup
+
+    \brief This function is called on a DTLS v1.3 server to let it reassemble
+    a fragmented ClientHello once the cookie in it has been verified, that is
+    the second ClientHello a client sends after a HelloRetryRequest. A
+    post-quantum key share does not fit one datagram, so this is on by
+    default and the function is kept for compatibility. For reassembling a
+    ClientHello before its cookie is verified see
+    wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(). With the cookie
+    exchange disabled (see wolfSSL_disable_hrr_cookie()) the server is
+    stateful from the first datagram and any ClientHello is reassembled.
+    Requires WOLFSSL_DTLS_CH_FRAG (--enable-dtls-frag-ch, forced on with
+    ML-KEM).
+
+    \param [in,out] ssl a pointer to a WOLFSSL structure, created using
+    wolfSSL_new().
+    \param [in] enabled 1 to allow reassembly, 0 to drop fragments.
+
+    \return WOLFSSL_SUCCESS if successful
+    \return BAD_FUNC_ARG if ssl is NULL
+    \return WOLFSSL_FAILURE if invoked on a client
+
+    _Example_
+    \code
+    WOLFSSL* ssl;
+    ...
+    wolfSSL_dtls13_allow_ch_frag(ssl, 1);
+    \endcode
+
+    \sa wolfSSL_CTX_dtls13_reassemble_ch_before_cookie
+    \sa wolfSSL_send_hrr_cookie
+    \sa wolfSSL_disable_hrr_cookie
+*/
+int wolfSSL_dtls13_allow_ch_frag(WOLFSSL* ssl, int enabled);
+
+/*!
+    \ingroup Setup
+
+    \brief Lets the DTLS 1.3 servers of a context reassemble a fragmented
+    ClientHello from a peer whose cookie is not verified yet. The setting
+    applies to the WOLFSSL objects created from the context afterwards. The
+    context owns the pool the fragments are held in, and 0 also drops what
+    the pool holds. A server turns stateful, and takes what the pool holds
+    of the ClientHello, as soon as the bytes held from its start carry a
+    cookie that verifies. On by default with WOLFSSL_DTLS_CH_FRAG, and in
+    effect only while wolfSSL_dtls13_allow_ch_frag() is on. RFC 9147
+    Section 5.5 requires a
+    receiver to buffer or process a fragment: with this off the server holds
+    nothing before a cookie verifies, so it checks the cookie on a first
+    fragment as it arrives and drops every other fragment of a first
+    ClientHello, such as one carrying a post-quantum key share.
+
+    The fragments are held before the cookie verifies, so any sender can make
+    the server hold memory, within WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES
+    (default 64 KiB) for all servers of the
+    context. The pool belongs to the WOLFSSL_CTX, so any of its stateless
+    servers can complete a ClientHello another one started. Peers are told
+    apart by the bytes of the address the I/O layer reports or of the one
+    set with wolfSSL_dtls_set_peer(). Each peer holds one ClientHello, the
+    newest. The least recently progressed entry is evicted first. A server
+    that does not know the
+    peer's address, as on a connected socket or a custom transport without
+    wolfSSL_dtls_set_peer(), holds nothing either: it checks the cookie on a
+    first fragment as it arrives and drops every other fragment sent before
+    a cookie verifies. It still answers a whole ClientHello.
+    A server that completes another server's second ClientHello verifies the
+    cookie only when they share the cookie secret: both use the context's
+    (wolfSSL_CTX_set_cookie_secret(), the default) or each was given the
+    same secret; otherwise the client gets an illegal_parameter alert. Use
+    one context per local endpoint if clients may reuse a source port across
+    endpoints.
+    Allocator, logging, clock and crypto callbacks may run while the pool is
+    locked, the cookie check included, and must not call into wolfSSL.
+    Requires WOLFSSL_DTLS_CH_FRAG.
+
+    \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created using
+    wolfSSL_CTX_new().
+    \param [in] enabled 1 to reassemble before the cookie check, 0 to hold
+    nothing until a cookie has verified.
+
+    \return WOLFSSL_SUCCESS if successful
+    \return BAD_FUNC_ARG if ctx is NULL
+    \return WOLFSSL_FAILURE if the context is for clients
+
+    _Example_
+    \code
+    WOLFSSL_CTX* ctx;
+    ...
+    // hold nothing before the peer's address is proven
+    wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx, 0);
+    \endcode
+
+    \sa wolfSSL_dtls13_allow_ch_frag
+    \sa wolfSSL_send_hrr_cookie
+    \sa wolfSSL_disable_hrr_cookie
+    \sa wolfSSL_dtls_set_peer
+    \sa wolfSSL_CTX_set_cookie_secret
+*/
+int wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(WOLFSSL_CTX* ctx,
+    int enabled);
+
+/*!
+    \ingroup Setup
+
+    \brief This function is called on a DTLS v1.3 server to skip the cookie
+    exchange when a client resumes with a valid session ticket or PSK. The
+    resumption then costs one round trip less and the server can process
+    early data (0-RTT), which is otherwise dropped because the server does not
+    keep state until it has verified a cookie. The price is that a forged
+    ClientHello carrying a captured ticket or PSK identity consumes server
+    resources without a return-routability check. Requires
+    WOLFSSL_DTLS13_NO_HRR_ON_RESUME.
+
+    \param [in,out] ssl a pointer to a WOLFSSL structure, created using
+    wolfSSL_new().
+    \param [in] enabled 1 to skip the cookie exchange on resumption, 0 to
+    always do it.
+
+    \return WOLFSSL_SUCCESS if successful
+    \return BAD_FUNC_ARG if ssl is NULL
+    \return WOLFSSL_FAILURE if invoked on a client
+
+    _Example_
+    \code
+    WOLFSSL* ssl;
+    ...
+    wolfSSL_dtls13_no_hrr_on_resume(ssl, 1);
+    \endcode
+
+    \sa wolfSSL_send_hrr_cookie
+    \sa wolfSSL_disable_hrr_cookie
+*/
+int wolfSSL_dtls13_no_hrr_on_resume(WOLFSSL* ssl, int enabled);
 
 /*!
     \ingroup Setup

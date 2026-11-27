@@ -3349,6 +3349,11 @@ int InitSSL_Ctx(WOLFSSL_CTX* ctx, WOLFSSL_METHOD* method, void* heap)
     #elif defined(WOLFSSL_DTLS_MTU)
         ctx->dtlsMtuSz = MAX_MTU;
     #endif
+    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG)
+        /* Serve clients whose ClientHello does not fit one datagram. Bounded;
+         * see wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(). */
+        ctx->dtls13ReassembleChBeforeCookie = 1;
+    #endif
 #endif
 
 #ifndef NO_CERTS
@@ -9430,18 +9435,17 @@ int InitSSL_DtlsServer(WOLFSSL* ssl)
                 return ret;
             }
         }
-    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG) && \
-        defined(WOLFSSL_HAVE_MLKEM)
+    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG)
         if (IsAtLeastTLSv1_3(ssl->version)) {
-            /* Allow large PQC ClientHellos to fragment independently of the
-             * cookie policy, including the first CH when cookies are off. */
+            /* Reassemble a fragmented ClientHello whatever the cookie policy: a
+             * post-quantum key share or a small MTU fragments the first too. */
             ret = wolfSSL_dtls13_allow_ch_frag(ssl, 1);
             if (ret != WOLFSSL_SUCCESS) {
                 WOLFSSL_MSG("DTLS1.3 CH frag error");
                 return ret;
             }
         }
-    #endif /* WOLFSSL_DTLS13 && WOLFSSL_DTLS_CH_FRAG && WOLFSSL_HAVE_MLKEM */
+    #endif /* WOLFSSL_DTLS13 && WOLFSSL_DTLS_CH_FRAG */
     }
 
     return 0;
@@ -9606,6 +9610,10 @@ int InitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     #endif
     #if defined(WOLFSSL_SCTP) || defined(WOLFSSL_DTLS_MTU)
         ssl->dtlsMtuSz                  = ctx->dtlsMtuSz;
+    #endif
+    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG)
+        ssl->options.dtls13ReassembleChBeforeCookie =
+                                          ctx->dtls13ReassembleChBeforeCookie;
     #endif
     ssl->dtls_timeout_init              = DTLS_TIMEOUT_INIT;
     ssl->dtls_timeout_max               = DTLS_TIMEOUT_MAX;
