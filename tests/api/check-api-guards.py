@@ -160,7 +160,10 @@ def require_ref(base):
 def changed_lines(path, base):
     """Line numbers this branch added or changed in path."""
     import subprocess
-    out = subprocess.run(['git', 'diff', '-U0', f'{base}...HEAD', '--', path],
+    # --minimal: in a large diff the default heuristics report unchanged
+    # lines as changed.
+    out = subprocess.run(['git', 'diff', '--minimal', '-U0',
+                          f'{base}...HEAD', '--', path],
                          capture_output=True, text=True).stdout
     hit = set()
     for m in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', out, re.M):

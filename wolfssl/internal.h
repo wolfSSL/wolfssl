@@ -1639,7 +1639,6 @@ enum Misc {
     RAN_LEN      = 32,         /* random length           */
     SEED_LEN     = RAN_LEN * 2, /* tls prf seed length    */
     ID_LEN       = 32,         /* session id length       */
-    COOKIE_SECRET_SZ = 14,     /* dtls cookie secret size */
     MAX_COOKIE_LEN = WOLFSSL_COOKIE_LEN, /* max dtls cookie size */
     COOKIE_SZ    = 20,         /* use a 20 byte cookie    */
     SUITE_LEN    =  2,         /* cipher suite sz length  */
@@ -3144,9 +3143,26 @@ typedef struct CookieSecretCtx {
 #endif
 } CookieSecretCtx;
 
+/* The secrets a cookie of one type is made and checked with, resolved at use:
+ * the object's own, else copies of the context's keys in key. */
+typedef struct CookieSecrets {
+    const byte* pri;     /* NULL: none */
+    const byte* sec;     /* NULL: none */
+    word32      priSz;
+    word32      secSz;
+    byte        key[2][CTX_COOKIE_KEY_SZ];
+} CookieSecrets;
+
 WOLFSSL_LOCAL int  CookieSecretCtxInit(WOLFSSL_CTX* ctx);
 WOLFSSL_LOCAL void CookieSecretCtxFree(WOLFSSL_CTX* ctx);
 WOLFSSL_LOCAL int  CookieSecretCtxDefault(WOLFSSL_CTX* ctx);
+#ifdef WOLFSSL_API_PREFIX_MAP
+    #define CookieSecretGet wolfSSL_CookieSecretGet
+    #define CookieSecretsClear wolfSSL_CookieSecretsClear
+#endif
+WOLFSSL_TEST_VIS int  CookieSecretGet(const WOLFSSL* ssl, int type,
+                                      CookieSecrets* cs);
+WOLFSSL_TEST_VIS void CookieSecretsClear(CookieSecrets* cs);
 #endif
 
 #ifdef WOLFSSL_DTLS
@@ -4366,8 +4382,11 @@ typedef struct Cookie {
 
 WOLFSSL_LOCAL int TLSX_Cookie_Use(const WOLFSSL* ssl, const byte* data,
         word16 len, byte* mac, byte macSz, int resp, TLSX** exts);
-WOLFSSL_LOCAL int TlsCheckCookie(const WOLFSSL* ssl, const byte* cookie,
-                                 word16 cookieSz);
+#ifdef WOLFSSL_API_PREFIX_MAP
+    #define TlsCheckCookie wolfSSL_TlsCheckCookie
+#endif
+WOLFSSL_TEST_VIS int TlsCheckCookie(const WOLFSSL* ssl, const byte* cookie,
+                                    word16 cookieSz);
 
 
 /* Key Share - TLS v1.3 Specification */
@@ -8845,9 +8864,12 @@ WOLFSSL_LOCAL int FindPskSuite(const WOLFSSL* ssl, PreSharedKey* psk,
 WOLFSSL_LOCAL int wolfSSL_GetHmacType_ex(CipherSpecs* specs);
 
 #if defined(WOLFSSL_SEND_HRR_COOKIE) && !defined(NO_WOLFSSL_SERVER)
-WOLFSSL_LOCAL int CreateCookieExt(const WOLFSSL* ssl, byte* hash,
-                                  word16 hashSz, TLSX** exts,
-                                  byte cipherSuite0, byte cipherSuite);
+#ifdef WOLFSSL_API_PREFIX_MAP
+    #define CreateCookieExt wolfSSL_CreateCookieExt
+#endif
+WOLFSSL_TEST_VIS int CreateCookieExt(const WOLFSSL* ssl, byte* hash,
+                                     word16 hashSz, TLSX** exts,
+                                     byte cipherSuite0, byte cipherSuite);
 #endif
 
 WOLFSSL_LOCAL int TranslateErrorToAlert(int err);

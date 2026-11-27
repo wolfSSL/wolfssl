@@ -242,9 +242,6 @@ typedef struct WolfSSL_CH {
     WolfSSL_ConstVector cookieExt;
     const byte* raw;
     word32 length;
-    /* Store the DTLS 1.2 cookie since we can just compute it once in dtls.c */
-    byte dtls12cookie[DTLS_COOKIE_SZ];
-    byte dtls12cookieSet:1;
 } WolfSSL_CH;
 
 static word32 ReadVector8(const byte* input, WolfSSL_ConstVector* v)
@@ -337,33 +334,29 @@ static int CheckDtlsCookie(const WOLFSSL* ssl, WolfSSL_CH* ch,
     else
 #endif
     {
+        CookieSecrets cs;
+        byte cookie[DTLS_COOKIE_SZ];
+
         if (ch->cookie.size != DTLS_COOKIE_SZ)
             return 0;
-        if (!ch->dtls12cookieSet) {
-            ret = CreateDtls12Cookie(ssl, ch,
-                    ssl->buffers.dtlsCookieSecret.buffer,
-                    ssl->buffers.dtlsCookieSecret.length, ch->dtls12cookie);
-            if (ret != 0)
-                return ret;
-            ch->dtls12cookieSet = 1;
-        }
-        *cookieGood = ConstantCompare(ch->cookie.elements, ch->dtls12cookie,
-                                      DTLS_COOKIE_SZ) == 0;
-        /* If the primary secret didn't match, try the secondary (verify-only)
-         * secret.  This lets a stateless server keep accepting cookies issued
-         * under the secret it held before an application-driven rotation. */
-        if (!*cookieGood &&
-                ssl->buffers.dtlsCookieSecretSecondary.buffer != NULL &&
-                ssl->buffers.dtlsCookieSecretSecondary.length > 0) {
-            byte altCookie[DTLS_COOKIE_SZ];
-            ret = CreateDtls12Cookie(ssl, ch,
-                    ssl->buffers.dtlsCookieSecretSecondary.buffer,
-                    ssl->buffers.dtlsCookieSecretSecondary.length, altCookie);
-            if (ret != 0)
-                return ret;
-            *cookieGood = ConstantCompare(ch->cookie.elements, altCookie,
+        ret = CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs);
+        if (ret != 0)
+            return ret;
+        ret = CreateDtls12Cookie(ssl, ch, cs.pri, cs.priSz, cookie);
+        if (ret == 0) {
+            *cookieGood = ConstantCompare(ch->cookie.elements, cookie,
                                           DTLS_COOKIE_SZ) == 0;
         }
+        /* The secondary, verify only, keeps cookies issued before a rotation
+         * of the secret valid */
+        if (ret == 0 && !*cookieGood && cs.sec != NULL) {
+            ret = CreateDtls12Cookie(ssl, ch, cs.sec, cs.secSz, cookie);
+            if (ret == 0) {
+                *cookieGood = ConstantCompare(ch->cookie.elements, cookie,
+                                              DTLS_COOKIE_SZ) == 0;
+            }
+        }
+        CookieSecretsClear(&cs);
     }
     return ret;
 }
@@ -1017,16 +1010,17 @@ static int SendStatelessReply(const WOLFSSL* ssl, WolfSSL_CH* ch, byte isTls13)
 #endif
     {
 #if !defined(WOLFSSL_NO_TLS12)
-        if (!ch->dtls12cookieSet) {
-            ret = CreateDtls12Cookie(ssl, ch,
-                    ssl->buffers.dtlsCookieSecret.buffer,
-                    ssl->buffers.dtlsCookieSecret.length, ch->dtls12cookie);
-            if (ret != 0)
-                return ret;
-            ch->dtls12cookieSet = 1;
+        CookieSecrets cs;
+        byte cookie[DTLS_COOKIE_SZ];
+
+        ret = CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs);
+        if (ret == 0) {
+            ret = CreateDtls12Cookie(ssl, ch, cs.pri, cs.priSz, cookie);
+            CookieSecretsClear(&cs);
         }
-        ret = SendHelloVerifyRequest((WOLFSSL*)ssl, ch->dtls12cookie,
-                DTLS_COOKIE_SZ);
+        if (ret != 0)
+            return ret;
+        ret = SendHelloVerifyRequest((WOLFSSL*)ssl, cookie, DTLS_COOKIE_SZ);
 #else
         WOLFSSL_MSG("DTLS1.2 disabled with WOLFSSL_NO_TLS12");
         WOLFSSL_ERROR_VERBOSE(NOT_COMPILED_IN);

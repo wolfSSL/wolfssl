@@ -699,18 +699,16 @@ static void wb_cookie_rows(WOLFSSL* ssl)
     /* -- isTls13 = 0 :330 -- */
     ssl->buffers.dtlsCookieSecret.buffer = secret;
     ssl->buffers.dtlsCookieSecret.length = sizeof(secret);
-    /* good cookie: elements is a SEPARATE buffer from ch.dtls12cookie,
-     * precomputed with the same secret so the constant compare matches */
+    /* good cookie: made with the same secret, so the constant
+     * compare matches */
     ch.cookie.elements = cookie12;
     ch.cookie.size = DTLS_COOKIE_SZ;
-    ch.dtls12cookieSet = 0;
     ret = CreateDtls12Cookie(ssl, &ch, secret, sizeof(secret), cookie12);
     if (ret == 0) {
         WB_NOTE(CheckDtlsCookie(ssl, &ch, 0, &cookieGood));
     }
     /* bad cookie, no secondary: operand 1 false */
     XMEMSET(cookie12, 0, DTLS_COOKIE_SZ);
-    ch.dtls12cookieSet = 0;
     WB_NOTE(CheckDtlsCookie(ssl, &ch, 0, &cookieGood));
     /* bad cookie, secondary length > 0: operand 2 true */
     ssl->buffers.dtlsCookieSecretSecondary.buffer = secret2;

@@ -1726,30 +1726,21 @@ void FreeCookieSecret(WOLFSSL* ssl, buffer* secret)
  *
  * @param [in]  ssl       SSL/TLS object.
  * @param [out] out       New secret. Left empty on failure.
- * @param [in]  secret    Secret data to copy, or NULL to generate one.
+ * @param [in]  secret    Secret data to copy.
  * @param [in]  secretSz  Length of the secret in bytes.
  * @return  0 on success.
- * @return  BAD_FUNC_ARG when secretSz is 0.
+ * @return  BAD_FUNC_ARG when secret is NULL or secretSz is 0.
  * @return  MEMORY_ERROR on allocation failure.
- * @return  BAD_STATE_E when a secret must be generated without an RNG.
- * @return  A negative error code when the RNG fails.
  */
 static int NewCookieSecret(WOLFSSL* ssl, buffer* out, const byte* secret,
                            word32 secretSz)
 {
-    int ret;
-
     out->buffer = NULL;
     out->length = 0;
 
-    if (secretSz == 0) {
+    if (secret == NULL || secretSz == 0) {
         WOLFSSL_MSG("Cookie secret must not be empty");
         return BAD_FUNC_ARG;
-    }
-
-    if (secret == NULL && ssl->rng == NULL) {
-        WOLFSSL_MSG("Cookie secret generation requires an initialized RNG");
-        return BAD_STATE_E;
     }
 
     out->buffer = (byte*)XMALLOC(secretSz, ssl->heap, DYNAMIC_TYPE_COOKIE_PWD);
@@ -1758,17 +1749,7 @@ static int NewCookieSecret(WOLFSSL* ssl, buffer* out, const byte* secret,
         return MEMORY_ERROR;
     }
     out->length = secretSz;
-
-    /* If the supplied secret is NULL, randomly generate a new secret. */
-    if (secret != NULL)
-        XMEMCPY(out->buffer, secret, secretSz);
-    else {
-        ret = wc_RNG_GenerateBlock(ssl->rng, out->buffer, secretSz);
-        if (ret != 0) {
-            FreeCookieSecret(ssl, out);
-            return ret;
-        }
-    }
+    XMEMCPY(out->buffer, secret, secretSz);
     return 0;
 }
 
@@ -1803,13 +1784,12 @@ static void InstallCookieSecret(WOLFSSL* ssl, buffer* dst, buffer* src,
  *
  * @param [in]      ssl       SSL/TLS object.
  * @param [in, out] dst       Secret in the SSL object to replace.
- * @param [in]      secret    Secret data to copy, or NULL to generate one.
+ * @param [in]      secret    Secret data to copy. Never NULL.
  * @param [in]      secretSz  Length of the secret in bytes. Never 0.
  * @param [in]      name      Name of dst, for the memory-zero check.
  * @return  0 on success.
- * @return  MEMORY_ERROR on allocation failure.
- * @return  A negative error code when the RNG fails. The object is left as it
- *          was found.
+ * @return  MEMORY_ERROR on allocation failure. The object is left as it was
+ *          found.
  */
 int SetCookieSecret(WOLFSSL* ssl, buffer* dst, const byte* secret,
                     word32 secretSz, const char* name)
@@ -1904,6 +1884,82 @@ void CookieSecretCtxFree(WOLFSSL_CTX* ctx)
         wc_FreeRwLock(ctx->cookieSecret.lock);
         ctx->cookieSecret.lock = NULL;
     }
+#endif
+}
+
+/* The secrets a cookie of type uses. An own primary rules the context out for
+ * the type; an own secondary wins over the context's. Both of the context's
+ * are read under one lock. COOKIE_ERROR: no primary anywhere. */
+int CookieSecretGet(const WOLFSSL* ssl, int type, CookieSecrets* cs)
+{
+    const buffer* own = NULL;
+    const buffer* ownSec = NULL;
+    CookieSecretCtx* ctxCs;
+
+    XMEMSET(cs, 0, sizeof(*cs));
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    if (type == CTX_COOKIE_HRR) {
+        own = &ssl->buffers.tls13CookieSecret;
+        ownSec = &ssl->buffers.tls13CookieSecretSecondary;
+    }
+#endif
+#ifdef WOLFSSL_DTLS
+    if (type == CTX_COOKIE_DTLS12) {
+        own = &ssl->buffers.dtlsCookieSecret;
+        ownSec = &ssl->buffers.dtlsCookieSecretSecondary;
+    }
+#endif
+    if (own == NULL)
+        return BAD_FUNC_ARG;
+    if (ownSec->buffer != NULL) {
+        cs->sec = ownSec->buffer;
+        cs->secSz = ownSec->length;
+    }
+    if (own->buffer != NULL) {
+        cs->pri = own->buffer;
+        cs->priSz = own->length;
+        return 0;
+    }
+    if (ssl->ctx == NULL)
+        return COOKIE_ERROR;
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Add("cookie secret keys", cs->key, sizeof(cs->key));
+#endif
+    ctxCs = &ssl->ctx->cookieSecret;
+    if (CookieSecretLockRd(ctxCs) != 0) {
+        CookieSecretsClear(cs);
+        return BAD_MUTEX_E;
+    }
+    if (ctxCs->keySz[0] != 0) {
+        const byte* pri = (type == CTX_COOKIE_HRR) ? ctxCs->hrrKey[0] :
+                                                     ctxCs->hvrKey[0];
+        const byte* sec = (type == CTX_COOKIE_HRR) ? ctxCs->hrrKey[1] :
+                                                     ctxCs->hvrKey[1];
+
+        XMEMCPY(cs->key[0], pri, CTX_COOKIE_KEY_SZ);
+        cs->pri = cs->key[0];
+        cs->priSz = ctxCs->keySz[0];
+        if (cs->sec == NULL && ctxCs->keySz[1] != 0) {
+            XMEMCPY(cs->key[1], sec, CTX_COOKIE_KEY_SZ);
+            cs->sec = cs->key[1];
+            cs->secSz = ctxCs->keySz[1];
+        }
+    }
+    CookieSecretUnlock(ctxCs);
+    if (cs->pri == NULL) {
+        WOLFSSL_MSG("No cookie secret on the object or its context");
+        CookieSecretsClear(cs);
+        return COOKIE_ERROR;
+    }
+    return 0;
+}
+
+/* Erase the copies of the context's keys */
+void CookieSecretsClear(CookieSecrets* cs)
+{
+    ForceZero(cs->key, sizeof(cs->key));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(cs->key, sizeof(cs->key));
 #endif
 }
 
@@ -2108,17 +2164,18 @@ int wolfSSL_CTX_rotate_cookie_secret(WOLFSSL_CTX* ctx,
 
 /* Set the DTLS cookie secret used to generate HelloVerifyRequest cookies.
  *
- * When secret is NULL a new secret is randomly generated. The object's RNG
- * must be initialized. This is not an SSL function.
+ * A secret given here wins over the context's. NULL drops the object's own
+ * and uses the context's secret, made now if the context has none. This is
+ * not an SSL function.
  *
  * @param [in] ssl       SSL/TLS object.
- * @param [in] secret    Cookie secret data, or NULL to generate one.
- * @param [in] secretSz  Length of secret in bytes, 0 to use the default.
+ * @param [in] secret    Cookie secret data, or NULL to use the context's.
+ * @param [in] secretSz  Length of secret in bytes. Not used with NULL.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when ssl is NULL or secret is set with size 0.
- * @return  BAD_STATE_E when a secret must be generated and the RNG has been
- *          released. The secret in use is unchanged.
+ * @return  BAD_MUTEX_E when the context cannot be locked.
  * @return  MEMORY_ERROR on allocation failure. The secret in use is unchanged.
+ * @return  A negative error code when the context's secret cannot be made.
  */
 int wolfSSL_DTLS_SetCookieSecret(WOLFSSL* ssl,
                                  const byte* secret, word32 secretSz)
@@ -2132,14 +2189,18 @@ int wolfSSL_DTLS_SetCookieSecret(WOLFSSL* ssl,
         return BAD_FUNC_ARG;
     }
 
-    if (secret != NULL && secretSz == 0) {
+    if (secret == NULL) {
+        ret = CookieSecretCtxDefault(ssl->ctx);
+        if (ret == 0)
+            FreeCookieSecret(ssl, &ssl->buffers.dtlsCookieSecret);
+        WOLFSSL_LEAVE("wolfSSL_DTLS_SetCookieSecret", ret);
+        return ret;
+    }
+
+    if (secretSz == 0) {
         WOLFSSL_MSG("can't have a new secret without a size");
         return BAD_FUNC_ARG;
     }
-
-    /* If secretSz is 0, use the default size. */
-    if (secretSz == 0)
-        secretSz = COOKIE_SECRET_SZ;
 
     ret = SetCookieSecret(ssl, &ssl->buffers.dtlsCookieSecret, secret, secretSz,
                           "wolfSSL_DTLS_SetCookieSecret secret");
@@ -2307,7 +2368,8 @@ int DtlsNoCookieChGood(WOLFSSL* ssl)
 
 /* Set a secondary DTLS 1.2 cookie secret used only when verifying a received
  * HelloVerifyRequest cookie, and only if the primary secret (set by
- * wolfSSL_DTLS_SetCookieSecret()) fails to verify it.
+ * wolfSSL_DTLS_SetCookieSecret()) fails to verify it. On an object that uses
+ * its context's secret, the secret it holds becomes its own.
  *
  * This supports an application-driven cookie-secret rotation on a stateless
  * server: after rotating the primary secret, install the previous secret here
@@ -2449,66 +2511,74 @@ int wolfSSL_disable_cookie(WOLFSSL* ssl)
 /* Turn the cookie policy on, optionally replacing the HelloRetryRequest
  * cookie secret.
  *
- * Every secret the policy needs, including the DTLS 1.2 fallback secret of a
- * DTLS 1.3 server, is built before any is installed, so a failure leaves the
- * object as it was found. The handshake state is not checked here: the public
- * entry points check it, and InitSSL_DtlsServer() runs before it matters.
+ * A secret given is the object's own. A cookie type the object has no secret
+ * of its own for uses the context's, made now if the context has none. The
+ * handshake state is not checked here: the public entry points check it, and
+ * InitSSL_DtlsServer() runs before it matters.
  *
  * @param [in, out] ssl          SSL/TLS object.
- * @param [in]      hrrSecret    HRR cookie secret to install, or NULL to
- *                               generate one.
+ * @param [in]      hrrSecret    HRR cookie secret to install, or NULL to use
+ *                               the context's.
  * @param [in]      hrrSecretSz  Length of hrrSecret in bytes, 0 for the
  *                               default size.
  * @param [in]      replaceHrr   Replace an HRR secret that is already set.
- *                               When 0, only missing secrets are generated and
- *                               application-supplied secrets are kept.
+ *                               When 0, an application-supplied secret is kept.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  BAD_FUNC_ARG when ssl is NULL or the protocol has no cookie.
  * @return  SIDE_ERROR when called on a client.
- * @return  A negative error code when a secret cannot be generated. The
- *          object is left as it was found.
+ * @return  A negative error code when a secret cannot be stored or the
+ *          context's made. The object is left as it was found.
  */
 int CookiePolicySet(WOLFSSL* ssl, const byte* hrrSecret, word32 hrrSecretSz,
                     int replaceHrr)
 {
     int ret;
+    int needCtx = 0;
 #ifdef WOLFSSL_SEND_HRR_COOKIE
     buffer newTls13Secret;
-#endif
-#ifdef WOLFSSL_DTLS
-    buffer newDtlsSecret;
-#endif
+    int dropHrr = 0;
 
-#ifdef WOLFSSL_SEND_HRR_COOKIE
     XMEMSET(&newTls13Secret, 0, sizeof(newTls13Secret));
-#endif
-#ifdef WOLFSSL_DTLS
-    XMEMSET(&newDtlsSecret, 0, sizeof(newDtlsSecret));
 #endif
 
     ret = CheckCookieSide(ssl);
     if (ret != WOLFSSL_SUCCESS)
         return ret;
 
-    /* Prepare. Every step that can fail runs here. */
 #ifdef WOLFSSL_SEND_HRR_COOKIE
-    if (IsAtLeastTLSv1_3(ssl->version) &&
-            (replaceHrr || ssl->buffers.tls13CookieSecret.buffer == NULL)) {
-        ret = NewCookieSecret(ssl, &newTls13Secret, hrrSecret,
-                              (hrrSecretSz != 0) ? hrrSecretSz
-                                  : (word32)TLS13_COOKIE_SECRET_SZ);
-        if (ret != 0)
-            goto cleanup;
+    if (IsAtLeastTLSv1_3(ssl->version)) {
+        if (hrrSecret != NULL) {
+            if (replaceHrr || ssl->buffers.tls13CookieSecret.buffer == NULL) {
+                ret = NewCookieSecret(ssl, &newTls13Secret, hrrSecret,
+                                      (hrrSecretSz != 0) ? hrrSecretSz
+                                          : (word32)TLS13_COOKIE_SECRET_SZ);
+                if (ret != 0)
+                    return ret;
+            }
+        }
+        else if (replaceHrr) {
+            dropHrr = 1;
+            needCtx = 1;
+        }
+        else if (ssl->buffers.tls13CookieSecret.buffer == NULL) {
+            needCtx = 1;
+        }
     }
 #endif
 #ifdef WOLFSSL_DTLS
     /* DTLS 1.3 also needs this secret for DTLS 1.2 fallback. */
-    if (ssl->options.dtls && ssl->buffers.dtlsCookieSecret.buffer == NULL) {
-        ret = NewCookieSecret(ssl, &newDtlsSecret, NULL, COOKIE_SECRET_SZ);
-        if (ret != 0)
-            goto cleanup;
-    }
+    if (ssl->options.dtls && ssl->buffers.dtlsCookieSecret.buffer == NULL)
+        needCtx = 1;
 #endif
+    if (needCtx) {
+        ret = CookieSecretCtxDefault(ssl->ctx);
+        if (ret != 0) {
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+            FreeCookieSecret(ssl, &newTls13Secret);
+#endif
+            return ret;
+        }
+    }
 
     /* Install. Nothing below this point can fail. */
 #ifdef WOLFSSL_SEND_HRR_COOKIE
@@ -2516,11 +2586,8 @@ int CookiePolicySet(WOLFSSL* ssl, const byte* hrrSecret, word32 hrrSecretSz,
         InstallCookieSecret(ssl, &ssl->buffers.tls13CookieSecret,
                             &newTls13Secret, "tls13CookieSecret");
     }
-#endif
-#ifdef WOLFSSL_DTLS
-    if (newDtlsSecret.buffer != NULL) {
-        InstallCookieSecret(ssl, &ssl->buffers.dtlsCookieSecret,
-                            &newDtlsSecret, "dtlsCookieSecret");
+    else if (dropHrr) {
+        FreeCookieSecret(ssl, &ssl->buffers.tls13CookieSecret);
     }
 #endif
     ssl->options.sendCookie = 1;
@@ -2529,16 +2596,6 @@ int CookiePolicySet(WOLFSSL* ssl, const byte* hrrSecret, word32 hrrSecretSz,
     (void)hrrSecretSz;
     (void)replaceHrr;
     return WOLFSSL_SUCCESS;
-
-cleanup:
-    /* Only the secrets this call built are dropped. */
-#ifdef WOLFSSL_SEND_HRR_COOKIE
-    FreeCookieSecret(ssl, &newTls13Secret);
-#endif
-#ifdef WOLFSSL_DTLS
-    FreeCookieSecret(ssl, &newDtlsSecret);
-#endif
-    return ret;
 }
 
 /* Prepare missing secrets without replacing application-supplied secrets.
