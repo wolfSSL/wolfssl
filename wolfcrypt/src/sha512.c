@@ -339,13 +339,9 @@ wc_static_assert(sizeof(Sha512TScratch) == WC_SHA512_TSCRATCH_SIZE);
     int wc_Sha512Final(wc_Sha512* sha512, byte* hash)
     {
         int ret = 0;
-        int devId = INVALID_DEVID;
-        if (sha512 == NULL) {
+        if (sha512 == NULL || hash == NULL) {
             return BAD_FUNC_ARG;
         }
-    #ifdef WOLF_CRYPTO_CB
-        devId = sha512->devId;
-    #endif
         ret = se050_hash_final(&sha512->se050Ctx, hash, WC_SHA512_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA512);
         return ret;
@@ -353,19 +349,18 @@ wc_static_assert(sizeof(Sha512TScratch) == WC_SHA512_TSCRATCH_SIZE);
     int wc_Sha512FinalRaw(wc_Sha512* sha512, byte* hash)
     {
         int ret = 0;
-        int devId = INVALID_DEVID;
-        if (sha512 == NULL) {
+        if (sha512 == NULL || hash == NULL) {
             return BAD_FUNC_ARG;
         }
-    #ifdef WOLF_CRYPTO_CB
-        devId = sha512->devId;
-    #endif
         ret = se050_hash_final(&sha512->se050Ctx, hash, WC_SHA512_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA512);
         return ret;
     }
     void wc_Sha512Free(wc_Sha512* sha512)
     {
+        if (sha512 == NULL) {
+            return;
+        }
         se050_hash_free(&sha512->se050Ctx);
     }
 #elif defined(STM32_HASH_SHA512)
@@ -3008,6 +3003,9 @@ int wc_Sha512Transform(wc_Sha512* sha, const unsigned char* data)
     int wc_Sha384Final(wc_Sha384* sha384, byte* hash)
     {
         int ret = 0;
+        if (sha384 == NULL || hash == NULL) {
+            return BAD_FUNC_ARG;
+        }
         ret = se050_hash_final(&sha384->se050Ctx, hash, WC_SHA384_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA384);
         return ret;

@@ -1311,6 +1311,9 @@ int se050_hash_final(SE050_HASH_Context* se050Ctx, byte* hash, size_t digestLen,
 
 void se050_hash_free(SE050_HASH_Context* se050Ctx)
 {
+    if (se050Ctx == NULL) {
+        return;
+    }
     XFREE(se050Ctx->msg, se050Ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
     se050Ctx->msg = NULL;
     se050Ctx->len  = 0;
