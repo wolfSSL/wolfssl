@@ -237,6 +237,11 @@ extern const unsigned char
     test_dtls13_four_frag_ch[TEST_DTLS13_FOUR_FRAG_CH_SZ];
 int test_dtls_no_cookie_ch_good(WOLFSSL* ssl, void* ctx);
 int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+struct test_memio_ctx;
+int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
+    WOLFSSL* ssl_c, WOLFSSL* ssl_s);
+#endif
 
 #define TEST_DTLS_DECLS                                                        \
         TEST_DECL_GROUP("dtls", test_dtls12_basic_connection_id),              \

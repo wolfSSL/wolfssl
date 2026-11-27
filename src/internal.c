@@ -12149,6 +12149,23 @@ void DtlsMsgRxListFree(WOLFSSL* ssl)
     ssl->dtls_rx_msg_list_sz = 0;
 }
 
+#ifdef WOLFSSL_DTLS13
+/* Drop the plaintext messages of the receive list. What the peer sent in the
+ * clear is stale once a record of it authenticates. */
+void DtlsMsgRxListDropPlaintext(WOLFSSL* ssl)
+{
+    DtlsMsg* cur = ssl->dtls_rx_msg_list;
+
+    while (cur != NULL) {
+        DtlsMsg* next = cur->next;
+
+        if (cur->epoch == 0)
+            DtlsMsgListRemove(ssl, cur);
+        cur = next;
+    }
+}
+#endif
+
 /* Returns 0 when the fragment was stored, negative when it was dropped. */
 int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq, const byte* data,
         word32 dataSz, byte type, word32 fragOffset, word32 fragSz, void* heap)
@@ -28732,6 +28749,10 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 
                         continue;
                     }
+                    /* This record authenticated: fragments the peer sent in
+                     * the clear are stale */
+                    if (!w64IsZero(ssl->keys.curEpoch64))
+                        DtlsMsgRxListDropPlaintext(ssl);
 
                     /* Only update the window once we enter stateful parsing */
                     if (ssl->options.dtlsStateful) {
