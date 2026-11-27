@@ -11852,40 +11852,16 @@ static DtlsFragBucket* DtlsMsgCombineFragBuckets(DtlsMsg* msg,
         newBucket = *chosenBucket = tmp;
     }
 
+    /* Put what is held in place, next first since it is at the end. Use
+     * memmove since newBucket may be next or cur. */
     if (combineNext) {
-        /* Put next first since it will always be at the end. Use memmove since
-         * newBucket may be next. */
         XMEMMOVE(newBucket->buf + (next->m.m.offset - newOffset), next->buf,
                 next->m.m.sz);
-        /* memory after newOffsetEnd is already copied. Don't do extra work. */
-        newOffsetEnd = next->m.m.offset;
     }
-
-    if (newOffset == offset) {
-        /* data comes first */
-        if (newOffsetEnd <= offsetEnd) {
-            /* data encompasses cur. only copy data */
-            XMEMCPY(newBucket->buf, data,
-                    min(dataSz, newOffsetEnd - newOffset));
-        }
-        else {
-            /* data -> cur. memcpy as much possible as its faster. */
-            word32 skipInCur = offsetEnd - cur->m.m.offset;
-            XMEMMOVE(newBucket->buf + dataSz, cur->buf + skipInCur,
-                    cur->m.m.sz - skipInCur);
-            XMEMCPY(newBucket->buf, data, dataSz);
-        }
-    }
-    else {
-        /* cur -> data */
-        word32 curOffsetEnd = cur->m.m.offset + cur->m.m.sz;
-        if (newBucket != cur)
-            XMEMCPY(newBucket->buf, cur->buf, cur->m.m.sz);
-        XMEMCPY(newBucket->buf + cur->m.m.sz,
-                data + (curOffsetEnd - offset),
-                newOffsetEnd - curOffsetEnd);
-    }
-    /* FINALLY the newBucket is populated correctly */
+    XMEMMOVE(newBucket->buf + (cur->m.m.offset - newOffset), cur->buf,
+            cur->m.m.sz);
+    /* The fragment goes over whatever it covers */
+    XMEMCPY(newBucket->buf + (offset - newOffset), data, dataSz);
 
     /* All buckets up to and including next (if combining) have to be free'd */
     {
@@ -11983,8 +11959,11 @@ int DtlsMsgSet(DtlsMsg* msg, word32 seq, word16 epoch, const byte* data, byte ty
         return BAD_FUNC_ARG;
     }
 
-    if (msg->ready)
-        return 0; /* msg is already complete */
+    if (msg->ready) {
+        /* msg is already complete. The fragment goes over what it covers. */
+        XMEMCPY(msg->fullMsg + fragOffset, data, fragSz);
+        return 0;
+    }
 
     if (msg->type != no_shake) {
         /* msg is already populated with the correct seq, epoch, and type */
@@ -12028,7 +12007,8 @@ int DtlsMsgSet(DtlsMsg* msg, word32 seq, word16 epoch, const byte* data, byte ty
             word32 curEnd    = cur->m.m.offset + cur->m.m.sz;
 
             if (fragOffset >= curOffset && fragOffsetEnd <= curEnd) {
-                /* We already have this fragment */
+                /* We already have this range. The fragment goes over it. */
+                XMEMCPY(cur->buf + (fragOffset - curOffset), data, fragSz);
                 done = 1;
                 break;
             }
@@ -12176,9 +12156,30 @@ void DtlsMsgRxListDropPlaintext(WOLFSSL* ssl)
 }
 #endif
 
+/* Whether the fragment of fragSz bytes at offset agrees with every byte msg
+ * holds in its range. */
+static int DtlsMsgFragAgrees(const DtlsMsg* msg, word32 offset,
+                             const byte* data, word32 fragSz)
+{
+    const DtlsFragBucket* b;
+    word32 end = offset + fragSz;
+
+    if (msg->ready)
+        return XMEMCMP(msg->fullMsg + offset, data, fragSz) == 0;
+    for (b = msg->fragBucketList; b != NULL && b->m.m.offset < end;
+            b = b->m.m.next) {
+        word32 lo = max(offset, b->m.m.offset);
+        word32 hi = min(end, b->m.m.offset + b->m.m.sz);
+        if (lo < hi && XMEMCMP(b->buf + (lo - b->m.m.offset),
+                data + (lo - offset), hi - lo) != 0)
+            return 0;
+    }
+    return 1;
+}
+
 /* DtlsMsgStore() before its result is sorted into held, dropped or fatal.
- * DTLS_TOO_MANY_FRAGMENTS_E is returned only for a fragment from an
- * authenticated record. */
+ * SEQUENCE_ERROR and DTLS_TOO_MANY_FRAGMENTS_E are returned only for a
+ * fragment from an authenticated record. */
 static int DtlsMsgStoreFrag(WOLFSSL* ssl, word16 epoch, word32 seq,
         const byte* data, word32 dataSz, byte type, word32 fragOffset,
         word32 fragSz, void* heap)
@@ -12194,6 +12195,22 @@ static int DtlsMsgStoreFrag(WOLFSSL* ssl, word16 epoch, word32 seq,
         return BAD_FUNC_ARG;
 
     cur = DtlsMsgFind(ssl->dtls_rx_msg_list, epoch, seq);
+    if (cur != NULL && (cur->sz != dataSz || cur->type != type ||
+            !DtlsMsgFragAgrees(cur, fragOffset, data, fragSz))) {
+        /* An authenticated peer that contradicts itself is broken */
+        if (IsEncryptionOn(ssl, 0)) {
+            WOLFSSL_ERROR_VERBOSE(SEQUENCE_ERROR);
+            return SEQUENCE_ERROR;
+        }
+        /* The complete message the handshake is processing stays as it is */
+        if (cur->ready &&
+                cur->seq == ssl->keys.dtls_expected_peer_handshake_number)
+            return DTLS_MSG_STORE_DROPPED;
+        if (cur->sz != dataSz || cur->type != type) {
+            DtlsMsgListRemove(ssl, cur);
+            cur = NULL;
+        }
+    }
     isNew = cur == NULL;
 
     if (isNew)
@@ -12237,7 +12254,11 @@ static int DtlsMsgStoreFrag(WOLFSSL* ssl, word16 epoch, word32 seq,
  * held, and DTLS_MSG_STORE_DROPPED when it is not and the connection goes
  * on: the caller does not acknowledge the fragment, so its sender resends it.
  * A negative error ends the connection: out of memory, or a peer whose
- * records authenticate exceeding the list's budget.
+ * records authenticate exceeding the list's budget or contradicting itself.
+ * A fragment contradicts the message held with another type, another length
+ * or other bytes where they overlap. From an authenticated record that is
+ * SEQUENCE_ERROR. In the clear the newest wins: the fragment replaces a
+ * message of another type or length, and its bytes go over the ones held.
  * A fragment the list has no room for is DTLS_TOO_MANY_FRAGMENTS_E from an
  * authenticated record. In the clear it is dropped. */
 int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq, const byte* data,
@@ -12254,6 +12275,7 @@ int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq, const byte* data,
         case WC_NO_ERR_TRACE(MEMORY_E):
         case WC_NO_ERR_TRACE(MEMORY_ERROR):
         case WC_NO_ERR_TRACE(DTLS_TOO_MANY_FRAGMENTS_E):
+        case WC_NO_ERR_TRACE(SEQUENCE_ERROR):
             return ret;
         default:
             return DTLS_MSG_STORE_DROPPED;

@@ -64,6 +64,11 @@
  *     without an ACK. Past the byte bound a plaintext fragment is dropped
  *     without an ACK too. An authenticated record past it is refused
  *     and ends the connection.
+ *     A fragment that contradicts the message held, with another type,
+ *     another length or other bytes where they overlap, ends the connection
+ *     from an authenticated record. From a plaintext one the newest wins: it
+ *     replaces a message of another type or length, and its bytes go over
+ *     the ones held.
  */
 
 #ifndef WOLFCRYPT_ONLY

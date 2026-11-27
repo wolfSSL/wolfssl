@@ -759,6 +759,191 @@ int test_dtls13_auth_drops_plaintext_frags(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
+    && ((defined(HAVE_ECC) && !defined(NO_ECC256)) || \
+        !defined(WOLFSSL_NO_TLS12))
+/* Size of the plaintext record at rec, or -1 when sz bytes do not hold it */
+static int test_dtls13_plain_record_sz(const char* rec, int sz)
+{
+    word16 len;
+
+    if (sz < DTLS_RECORD_HEADER_SZ)
+        return -1;
+    ato16((const byte*)rec + DTLS_RECORD_HEADER_SZ - 2, &len);
+    if (DTLS_RECORD_HEADER_SZ + (int)len > sz)
+        return -1;
+    return DTLS_RECORD_HEADER_SZ + (int)len;
+}
+#endif
+
+/* A planted first fragment numbered as the ServerHello, of its length, does
+ * not keep the real ServerHello, whole, from being processed. */
+int test_dtls13_whole_sh_over_planted_frag(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
+    && defined(HAVE_ECC) && !defined(NO_ECC256)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const int hdrSz = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    static char flight[TEST_MEMIO_BUF_SZ];
+    static byte frag[TEST_MEMIO_BUF_SZ];
+    int sizes[TEST_MEMIO_MAX_MSGS];
+    byte data[4];
+    byte buf[8];
+    int group = WOLFSSL_ECC_SECP256R1;
+    int count = 0;
+    int shSz = 0;
+    int off = 0;
+    int n = 0;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(data, 0x5a, sizeof(data));
+    XMEMSET(sizes, 0, sizeof(sizes));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseKeyShare(ssl_c, (word16)group), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+#endif
+
+    /* The server's flight. Its first record is the ServerHello. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGT(count = test_dtls_take_flight(&test_ctx, flight,
+        (int)sizeof(flight), sizes), 0);
+    ExpectIntGT(shSz = test_dtls13_plain_record_sz(flight, sizes[0]),
+        hdrSz + 8);
+    ExpectIntEQ((byte)flight[0], handshake);
+    ExpectIntEQ((byte)flight[DTLS_RECORD_HEADER_SZ], server_hello);
+
+    /* The planted fragment is held */
+    ExpectIntGT(n = test_dtls_frag_range((const byte*)flight, shSz, 0, 8,
+        5, frag, (int)sizeof(frag)), 0);
+    if (EXPECT_SUCCESS())
+        XMEMSET(frag + hdrSz, 0xa5, 8);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)frag, n),
+        0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_c->msgsReceived.got_server_hello, 0);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(ssl_c->dtls_rx_msg_list);
+    if (ssl_c->dtls_rx_msg_list != NULL) {
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->type, server_hello);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->seq, 0);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->ready, 0);
+    }
+
+    /* The real ServerHello, whole: processed, the fragment gone */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight, shSz), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_c->options.serverState, SERVER_HELLO_COMPLETE);
+    ExpectNull(ssl_c->dtls_rx_msg_list);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes, 0);
+
+    /* The rest of the flight */
+    if (EXPECT_SUCCESS() && sizes[0] > shSz) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight + shSz,
+            sizes[0] - shSz), 0);
+    }
+    off = sizes[0];
+    for (i = 1; EXPECT_SUCCESS() && i < count; i++) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight + off,
+            sizes[i]), 0);
+        off += sizes[i];
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, data, (int)sizeof(data)),
+        (int)sizeof(data));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+        (int)sizeof(data));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Which results of DtlsMsgStore() end the connection: a peer whose records
+ * authenticate exceeding the receive budget or contradicting what is held.
+ * In the clear the same fragments are dropped or replace what is held. */
+int test_dtls13_frag_store_fatal(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
+    && defined(WOLFSSL_DTLS_CH_FRAG)
+    /* More than the receive list takes */
+    const word32 bigSz = (word32)WOLFSSL_DTLS_RX_MAX_BYTES;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte data[32];
+    byte* big = NULL;
+    word16 epoch = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(data, 0xAB, sizeof(data));
+    ExpectNotNull(big = (byte*)XMALLOC(bigSz, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    if (big != NULL)
+        XMEMSET(big, 0xCD, bigSz);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+
+    /* Plaintext could come from anyone: nothing ends the connection. A bad
+     * fragment and one with no room are dropped. */
+    ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, data, 32, no_shake, 0, 16,
+        ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+    ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, big, bigSz, certificate, 0, bigSz,
+        ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
+    /* One that gives the message held another size replaces it */
+    ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, data, 32, certificate, 0, 16,
+        ssl_s->heap), 0);
+    ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, data, 24, certificate, 16, 8,
+        ssl_s->heap), 0);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 1);
+
+    /* The records of a peer that finished the handshake authenticate */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntNE(ssl_s->keys.encryptionOn, 0);
+        ExpectIntEQ(w64IsZero(ssl_s->keys.curEpoch64), 0);
+        epoch = (word16)w64GetLow32(ssl_s->keys.curEpoch64);
+    }
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
+    /* A bad fragment is still dropped */
+    ExpectIntEQ(DtlsMsgStore(ssl_s, epoch, 20, data, 32, no_shake, 0, 16,
+        ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+    /* No room: the peer exceeds the budget */
+    ExpectIntEQ(DtlsMsgStore(ssl_s, epoch, 20, big, bigSz, certificate, 0,
+        bigSz, ssl_s->heap), WC_NO_ERR_TRACE(DTLS_TOO_MANY_FRAGMENTS_E));
+    /* A fragment that gives the message held another size: the peer
+     * contradicts itself */
+    ExpectIntEQ(DtlsMsgStore(ssl_s, epoch, 20, data, 32, certificate, 0, 16,
+        ssl_s->heap), 0);
+    ExpectIntEQ(DtlsMsgStore(ssl_s, epoch, 20, data, 24, certificate, 16, 8,
+        ssl_s->heap), WC_NO_ERR_TRACE(SEQUENCE_ERROR));
+
+    XFREE(big, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_dtls_empty_keyshare_with_cookie(void)
 {
     EXPECT_DECLS;
