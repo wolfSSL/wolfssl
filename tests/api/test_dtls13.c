@@ -7899,6 +7899,143 @@ int test_dtls13_ch_pool_ctx_init(void)
     return EXPECT_RESULT();
 }
 
+/* The budget setter checks its arguments and takes only a server context,
+ * whose pool starts at the default. Any budget but 0 is taken, and the pool
+ * stores under the largest. */
+int test_dtls13_ch_pool_max_bytes_api(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX* dtls = NULL;
+#ifndef NO_WOLFSSL_CLIENT
+    WOLFSSL_CTX* client = NULL;
+#endif
+    size_t most = ~(size_t)0;
+    byte data[8];
+    int i;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectNotNull(dtls = wolfSSL_CTX_new(wolfDTLSv1_3_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(NULL, 1024),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(dtls, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#ifndef NO_WOLFSSL_CLIENT
+    ExpectNotNull(client = wolfSSL_CTX_new(wolfDTLSv1_3_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(client, 1024),
+        WOLFSSL_FAILURE);
+    wolfSSL_CTX_free(client);
+#endif
+    if (EXPECT_SUCCESS()) {
+        ExpectTrue(dtls->dtlsChPool.maxBytes ==
+            TEST_DTLS_RX_UNVERIFIED_LIMIT);
+        ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(dtls, 1024),
+            WOLFSSL_SUCCESS);
+        ExpectTrue(dtls->dtlsChPool.maxBytes == 1024);
+        ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(dtls, most),
+            WOLFSSL_SUCCESS);
+        ExpectTrue(dtls->dtlsChPool.maxBytes == most);
+        for (i = 1; i <= 3; i++) {
+            ExpectIntEQ(test_dtls13_pool_put(&dtls->dtlsChPool, i, data, 8, 0,
+                4), 0);
+        }
+        ExpectIntEQ(test_dtls13_pool_put(&dtls->dtlsChPool, 1, data, 8, 6, 1),
+            0);
+        ExpectIntEQ(test_dtls13_pool_count(&dtls->dtlsChPool), 3);
+        ExpectTrue(test_dtls13_pool_ok(&dtls->dtlsChPool));
+    }
+    wolfSSL_CTX_free(dtls);
+#elif defined(WOLFSSL_DTLS_CH_FRAG) && defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    /* Without a server there is no pool to size */
+    WOLFSSL_CTX* client = NULL;
+
+    ExpectNotNull(client = wolfSSL_CTX_new(wolfDTLSv1_3_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(NULL, 1024),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(client, 1024),
+        WOLFSSL_FAILURE);
+    wolfSSL_CTX_free(client);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The budget set at runtime: with room for two entries a third store evicts
+ * the oldest; raised, more get in; lowered below what is held, the oldest go
+ * at once, down to it, and the next store evicts for its own again */
+int test_dtls13_ch_pool_max_bytes(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX* ctx = NULL;
+    DtlsChPool* pool = NULL;
+    byte data[TEST_DTLS_CH_POOL_HELD + 24];
+    const word32 msgSz = (word32)sizeof(data);
+    const word32 first = TEST_DTLS_CH_POOL_HELD;
+    size_t entry = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, first);
+    int i;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLSv1_3_server_method()));
+    if (EXPECT_FAIL())
+        return EXPECT_RESULT();
+    pool = &ctx->dtlsChPool;
+
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx, 2 * entry),
+        WOLFSSL_SUCCESS);
+    for (i = 1; i <= 3; i++)
+        ExpectIntEQ(test_dtls13_pool_put(pool, i, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 2);
+    ExpectNull(test_dtls13_held_for(pool, 1));
+    ExpectNotNull(test_dtls13_held_for(pool, 2));
+    ExpectNotNull(test_dtls13_held_for(pool, 3));
+    ExpectTrue(test_dtls13_pool_bytes(pool) == 2 * entry);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+
+    /* Raised: two more fit, then the oldest goes again */
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx, 4 * entry),
+        WOLFSSL_SUCCESS);
+    for (i = 4; i <= 5; i++)
+        ExpectIntEQ(test_dtls13_pool_put(pool, i, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 4);
+    ExpectNotNull(test_dtls13_held_for(pool, 2));
+    ExpectIntEQ(test_dtls13_pool_put(pool, 6, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 4);
+    ExpectNull(test_dtls13_held_for(pool, 2));
+    ExpectNotNull(test_dtls13_held_for(pool, 6));
+    ExpectTrue(test_dtls13_pool_bytes(pool) == 4 * entry);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+
+    /* Lowered: the oldest go at once, as many as the budget asks */
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx, 3 * entry),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 3);
+    ExpectNull(test_dtls13_held_for(pool, 3));
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx, 2 * entry),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 2);
+    ExpectNull(test_dtls13_held_for(pool, 4));
+    ExpectNotNull(test_dtls13_held_for(pool, 5));
+    ExpectNotNull(test_dtls13_held_for(pool, 6));
+    ExpectTrue(test_dtls13_pool_bytes(pool) == 2 * entry);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    /* The same budget again evicts nothing */
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx, 2 * entry),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 2);
+    /* The next store evicts the oldest for its own */
+    ExpectIntEQ(test_dtls13_pool_put(pool, 7, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_count(pool), 2);
+    ExpectNull(test_dtls13_held_for(pool, 5));
+    ExpectNotNull(test_dtls13_held_for(pool, 7));
+    ExpectTrue(test_dtls13_pool_ok(pool));
+
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* One budget for all peers. Eviction takes the least recently progressed
  * entry of the pool. A store makes room for what its fragment adds. */
 int test_dtls13_ch_pool_budget(void)
@@ -8438,6 +8575,243 @@ int test_dtls13_ch_pool_list(void)
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
     DtlsChPoolFree(&pool, NULL);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* What an entry keyed on an int retains holding the bytes that the low 8
+ * bits of set name: a bucket for each run of them, *runs in all */
+static size_t test_dtls13_set_retains(word32 set, int* runs)
+{
+    size_t held = 0;
+    int i;
+
+    *runs = 0;
+    for (i = 0; i < 8; i++) {
+        if (((set >> i) & 1) != 0) {
+            held++;
+            if (i == 0 || ((set >> (i - 1)) & 1) == 0)
+                (*runs)++;
+        }
+    }
+    return TEST_DTLS_MSG_RETAINS(sizeof(int), (size_t)*runs, held);
+}
+
+/* Store the bytes set names of an 8 byte ClientHello from peer id, a
+ * fragment for each run */
+static int test_dtls13_pool_put_set(DtlsChPool* pool, int id, const byte* data,
+        word32 set)
+{
+    word32 off;
+    word32 len;
+    int ret = 0;
+
+    for (off = 0; off < 8 && ret == 0; off += len + 1) {
+        len = 0;
+        while (off + len < 8 && ((set >> (off + len)) & 1) != 0)
+            len++;
+        if (len > 0)
+            ret = test_dtls13_pool_put(pool, id, data, 8, off, len);
+    }
+    return ret;
+}
+
+/* Peer 1 holds the bytes set names of an 8 byte ClientHello, behind peer 2's
+ * entry, the oldest, and stores bytes [off, off + len) of it. The budget is
+ * the most the pool retains with both entries, less shortBy. Returns whether
+ * peer 2's entry stayed if and only if shortBy is 0, the budget held and the
+ * pool counts what peer 1's entry is known to retain. */
+static int test_dtls13_exact_store(WOLFSSL_CTX* ctx, const byte* data,
+        word32 set, word32 off, word32 len, size_t shortBy)
+{
+    DtlsChPool* pool = &ctx->dtlsChPool;
+    word32 after = set | (((1U << len) - 1U) << off);
+    size_t other = TEST_DTLS_MSG_RETAINS(sizeof(int), 1,
+        TEST_DTLS_CH_POOL_HELD);
+    size_t before;
+    size_t grown;
+    int runs;
+    int kept;
+
+    before = test_dtls13_set_retains(set, &runs);
+    grown = test_dtls13_set_retains(after, &runs);
+    /* Not a case: the bucket cap refuses the fragment, or the budget would
+     * be below what is held */
+    if (runs > DTLS_FRAG_POOL_SZ || (shortBy > 0 && grown <= before))
+        return 1;
+
+    DtlsChPoolClear(pool, NULL);
+    if (wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx,
+            TEST_DTLS_RX_UNVERIFIED_LIMIT) != WOLFSSL_SUCCESS ||
+            test_dtls13_pool_put(pool, 2, data, TEST_DTLS_CH_POOL_HELD + 24, 0,
+                TEST_DTLS_CH_POOL_HELD) != 0 ||
+            test_dtls13_pool_put_set(pool, 1, data, set) != 0 ||
+            pool->bytes != other + before)
+        return 0;
+    if (wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx,
+            other + (grown > before ? grown : before) - shortBy) !=
+            WOLFSSL_SUCCESS ||
+            test_dtls13_pool_put(pool, 1, data, 8, off, len) != 0 ||
+            !test_dtls13_pool_ok(pool))
+        return 0;
+    kept = test_dtls13_held_for(pool, 2) != NULL;
+    /* A completed ClientHello left the pool */
+    if (after == 0xff)
+        grown = 0;
+    return kept == (shortBy == 0) && pool->bytes == (kept ? other : 0) + grown;
+}
+#endif
+
+/* A store makes room for what it adds to the pool, no more and no less:
+ * nothing for a duplicate or for a fragment that closes a gap, the new bytes
+ * for one that extends an entry, and a replaced entry goes before room is
+ * made for its successor. The budget can be met to the byte and is never
+ * passed. */
+int test_dtls13_ch_pool_exact_room(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX* ctx = NULL;
+    DtlsChPool* pool = NULL;
+    byte data[TEST_DTLS_CH_POOL_HELD + 24];
+    byte alt[TEST_DTLS_CH_POOL_HELD + 24];
+    const word32 msgSz = (word32)sizeof(data);
+    const word32 first = TEST_DTLS_CH_POOL_HELD;
+    size_t entry = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, first);
+    size_t bytes = 0;
+    DtlsMsg* m = NULL;
+    word32 set;
+    word32 off;
+    word32 len;
+    int i;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    XMEMSET(alt, 0xa5, sizeof(alt));
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLSv1_3_server_method()));
+    if (EXPECT_FAIL())
+        return EXPECT_RESULT();
+    pool = &ctx->dtlsChPool;
+
+    /* Four entries fill the budget to the byte */
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx, 4 * entry),
+        WOLFSSL_SUCCESS);
+    for (i = 1; i <= 4; i++) {
+        ExpectIntEQ(test_dtls13_pool_put(pool, i, data, msgSz, 0, first), 0);
+        ExpectTrue(test_dtls13_pool_ok(pool));
+    }
+    ExpectTrue(pool->bytes == pool->maxBytes);
+    ExpectTrue(test_dtls13_pool_order(pool, "1234"));
+
+    /* A fragment again, whole or in part, and an empty one in a gap: nothing
+     * is evicted, counted or moved */
+    ExpectIntEQ(test_dtls13_pool_put(pool, 1, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 3, data, msgSz, 2, 4), 0);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 4, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 2, data, msgSz, first + 12, 0),
+        0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectTrue(pool->bytes == pool->maxBytes);
+    ExpectTrue(test_dtls13_pool_order(pool, "1234"));
+
+    /* 16 bytes more for the newest: the oldest entry is more than that, so
+     * it goes alone */
+    ExpectIntEQ(test_dtls13_pool_put(pool, 4, data, msgSz, first, 16), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectTrue(test_dtls13_pool_order(pool, "234"));
+    ExpectTrue(pool->bytes == 3 * entry + 16);
+    /* With 4 bytes left, 4 bytes more evict nothing and fill the budget */
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx,
+        3 * entry + 20), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 3, data, msgSz, first, 4), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectTrue(test_dtls13_pool_order(pool, "243"));
+    ExpectTrue(pool->bytes == pool->maxBytes);
+    /* With 3 bytes left, 4 bytes more for the oldest evict the next oldest */
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx,
+        3 * entry + 23), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 2, data, msgSz, first, 4), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectTrue(test_dtls13_pool_order(pool, "32"));
+    ExpectTrue(pool->bytes == 2 * entry + 8);
+    DtlsChPoolClear(pool, NULL);
+
+    /* Two buckets 4 bytes apart and another peer's entry fill the budget.
+     * The fragment that closes the gap frees a bucket: nothing is evicted. */
+    ExpectIntEQ(test_dtls13_pool_put(pool, 1, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 1, data, msgSz, first + 4, 8), 0);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 2, data, msgSz, 0, first), 0);
+    bytes = test_dtls13_pool_bytes(pool);
+    ExpectTrue(bytes == entry +
+        TEST_DTLS_MSG_RETAINS(sizeof(int), 2, first + 8));
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx, bytes),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 1, data, msgSz, first, 4), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectTrue(test_dtls13_pool_order(pool, "21"));
+    ExpectNotNull(m = test_dtls13_held_for(pool, 1));
+    ExpectIntEQ(m != NULL ? (int)m->fragBucketListCount : -1, 1);
+    ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1, (int)first + 12);
+    ExpectTrue(pool->bytes == entry +
+        TEST_DTLS_MSG_RETAINS(sizeof(int), 1, first + 12));
+    DtlsChPoolClear(pool, NULL);
+
+    /* Three entries fill the budget. Another message from peer 2, its
+     * fragment no larger: peer 2's entry goes and no other. */
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx, 3 * entry),
+        WOLFSSL_SUCCESS);
+    for (i = 1; i <= 3; i++)
+        ExpectIntEQ(test_dtls13_pool_put(pool, i, data, msgSz, 0, first), 0);
+    ExpectTrue(pool->bytes == pool->maxBytes);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 2, data, msgSz + 1, 0, first), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectTrue(test_dtls13_pool_order(pool, "132"));
+    ExpectNotNull(m = test_dtls13_held_for(pool, 2));
+    ExpectIntEQ(m != NULL ? (int)m->sz : -1, (int)msgSz + 1);
+    ExpectTrue(pool->bytes == pool->maxBytes);
+    /* Bytes that contradict peer 3's entry: the same */
+    ExpectIntEQ(test_dtls13_pool_put(pool, 3, alt, msgSz, 0, first - 4), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectTrue(test_dtls13_pool_order(pool, "123"));
+    ExpectNotNull(m = test_dtls13_held_for(pool, 3));
+    ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1, (int)first - 4);
+    ExpectIntEQ(m != NULL && m->fragBucketList != NULL ?
+        m->fragBucketList->buf[0] : 0, 0xa5);
+    ExpectTrue(pool->bytes == 3 * entry - 4);
+    /* A successor 8 bytes larger, with 4 left, evicts the oldest for the
+     * rest */
+    ExpectIntEQ(test_dtls13_pool_put(pool, 2, data, msgSz, 0, first + 8), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectTrue(test_dtls13_pool_order(pool, "32"));
+    ExpectTrue(pool->bytes == 2 * entry + 4);
+    /* An empty first fragment starts an entry without a bucket: with room
+     * for just that, nothing is evicted */
+    bytes = test_dtls13_pool_bytes(pool);
+    ExpectIntEQ(wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx,
+        bytes + TEST_DTLS_MSG_RETAINS(sizeof(int), 0, 0)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dtls13_pool_put(pool, 4, data, msgSz, 0, 0), 0);
+    ExpectTrue(test_dtls13_pool_ok(pool));
+    ExpectTrue(test_dtls13_pool_order(pool, "324"));
+    ExpectTrue(pool->bytes == pool->maxBytes);
+
+    /* Every fragment of an 8 byte ClientHello onto every set of its bytes
+     * held. With the budget at what the pool then retains, the other entry
+     * stays: room is made for no more. With it a byte short, the other
+     * entry goes and the budget holds: for no less. */
+    for (set = 1; set < 0xff && EXPECT_SUCCESS(); set++) {
+        for (off = 0; off < 8 && EXPECT_SUCCESS(); off++) {
+            for (len = 0; off + len <= 8 && EXPECT_SUCCESS(); len++) {
+                if (len == 8)
+                    continue;
+                ExpectTrue(test_dtls13_exact_store(ctx, data, set, off, len,
+                    0));
+                ExpectTrue(test_dtls13_exact_store(ctx, data, set, off, len,
+                    1));
+            }
+        }
+    }
+
+    wolfSSL_CTX_free(ctx);
 #endif
     return EXPECT_RESULT();
 }

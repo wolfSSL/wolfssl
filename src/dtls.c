@@ -50,7 +50,8 @@
  *     ClientHello, before its cookie is verified too (RFC 9147 Section 5.5: a
  *     receiver must buffer or process a fragment). Unverified fragments are
  *     held in a pool per WOLFSSL_CTX, keyed on the remote address and bounded
- *     by WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES, so any
+ *     by WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES, or the budget
+ *     wolfSSL_CTX_dtls13_set_ch_pool_max_bytes() sets at runtime, so any
  *     stateless server of the context can complete them. A server turns
  *     stateful as soon as the bytes held from the start of a ClientHello
  *     carry a cookie that verifies. A server without the peer's address

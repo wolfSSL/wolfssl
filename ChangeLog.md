@@ -47,13 +47,14 @@
   5.9.4 note below that the fragments were still dropped; without
   `WOLFSSL_DTLS_CH_FRAG` they still are. The unverified bytes a context holds
   are bounded by `WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES`, 64 KiB by default,
-  metadata included: when the budget is short the least recently
+  or the budget `wolfSSL_CTX_dtls13_set_ch_pool_max_bytes()` sets at
+  runtime, metadata included: when the budget is short the least recently
   progressed entry is evicted. A server that holds nothing, with the
   reassembly off or without the peer's
   address, still checks the cookie on a first fragment as it arrives and
   keeps that fragment, a DTLS 1.2 ClientHello's included, where before it
   was ignored and the client had to resend the message. The example server
-  takes `--reassemble-before-cookie [n]`.
+  takes `--reassemble-before-cookie [n]` and `--ch-pool-max-bytes <n>`.
 
 * **Behavioral change (the DTLS receive list is bounded by bytes)**: the list
   of out-of-order and fragmented handshake messages was bounded by
