@@ -411,8 +411,10 @@
 
     int wc_ShaUpdate(wc_Sha* sha, const byte* data, word32 len)
     {
+        if (sha == NULL) {
+            return BAD_FUNC_ARG;
+        }
         return se050_hash_update(&sha->se050Ctx, data, len);
-
     }
 
     int wc_ShaFinal(wc_Sha* sha, byte* hash)
