@@ -34,6 +34,22 @@
   Requires `OPENSSL_EXTRA`. by @SparkiDev (PR 12259)
 
 ## Behavioral Changes
+* **Behavioral change (the DTLS receive list is bounded by bytes)**: the list
+  of out-of-order and fragmented handshake messages was bounded by
+  `DTLS_POOL_SZ` entries, 20, whatever their size, and a fragment the list
+  could not take ended the connection, also from a plaintext record anyone can
+  send. `WOLFSSL_DTLS_RX_MAX_BYTES` now bounds the bytes it retains, metadata
+  and payload, `MAX_HANDSHAKE_SZ` plus 16 KiB by default. A plaintext
+  fragment that does not fit, or reaches past its message, is dropped
+  and not acknowledged, so its sender resends it; only running out of memory,
+  or a peer whose records authenticate exceeding the budget, ends the
+  connection.
+  The per-message cap on fragment buckets, `WOLFSSL_DTLS_FRAG_POOL_SZ`, is
+  checked before anything is allocated. A buffered DTLS 1.3 message older
+  than the next expected one is dropped instead of stalling the list, and a
+  DTLS 1.3 endpoint drops the plaintext handshake fragments it holds once a
+  record from the peer authenticates.
+
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
   or `HAVE_CRL_IO`, and without `NO_ASN_TIME`, `EmbedOcspLookup()` and
