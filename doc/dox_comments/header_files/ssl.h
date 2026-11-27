@@ -11183,6 +11183,150 @@ int   wolfSSL_DTLS_SetCookieSecretSecondary(WOLFSSL* ssl,
                                                word32 secretSz);
 
 /*!
+    \ingroup Setup
+
+    \brief Sets the cookie secret of a server context. Its server objects use
+    it to make and check the TLS 1.3 and DTLS 1.3 HelloRetryRequest cookie and
+    the DTLS 1.2 HelloVerifyRequest cookie, for each cookie type an object has
+    no secret of its own (wolfSSL_send_hrr_cookie(),
+    wolfSSL_DTLS_SetCookieSecret()). A ClientHello whose cookie one object
+    issued then verifies at any other object of the context that sees the
+    same peer address (wolfSSL_dtls_set_peer()) and supports the same cipher
+    suite and group. Each cookie type uses its own key made from the secret,
+    so an object given the same bytes with wolfSSL_send_hrr_cookie() or
+    wolfSSL_DTLS_SetCookieSecret() does not accept these cookies.
+
+    Objects read the secret each time they make or check a cookie, so a
+    change applies at once to every object of the context. A
+    context without a secret gets a random one when cookies are enabled on
+    one of its objects: by wolfSSL_accept() or wolfDTLS_accept_stateless()
+    on a DTLS server, wolfSSL_enable_cookie(), or wolfSSL_send_hrr_cookie()
+    and wolfSSL_DTLS_SetCookieSecret() with a NULL secret. Call this to
+    share the secret between processes or to choose it.
+
+    Cookies made with the previous secret stop verifying unless it is the
+    secondary: a client that got its HelloRetryRequest or HelloVerifyRequest
+    before the change fails that handshake and retries. Use
+    wolfSSL_CTX_rotate_cookie_secret() to keep them verifying. Does not
+    change the secondary secret and does not turn cookies on or off. Safe to
+    call while other threads use objects of the context. A
+    cookie's MAC is computed on the object's device (wolfSSL_SetDevId()). A
+    device that leaves it pending (WC_PENDING_E) is not supported on a DTLS
+    server: until a cookie verifies the server keeps no state to resume
+    from, and the ClientHello is dropped without a reply.
+
+    \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created using
+    wolfSSL_CTX_new().
+    \param [in] secret the secret, or NULL to generate a random one as long
+    as the keys made from it (32 bytes with SHA-256).
+    \param [in] secretSz size of secret in bytes. Not used with a NULL
+    secret.
+
+    \return WOLFSSL_SUCCESS on success.
+    \return BAD_FUNC_ARG if ctx is NULL, or secret is not NULL and secretSz
+    is 0.
+    \return SIDE_ERROR if the context is for clients.
+    \return BAD_MUTEX_E, MEMORY_E, an RNG or an HMAC error. The RNG and the
+    HMAC use the context's device (wolfSSL_CTX_SetDevId()), so this can be a
+    device error such as NO_VALID_DEVID, or WC_PENDING_E when a crypto
+    callback pends: call again. A FIPS build gives HMAC_MIN_KEYLEN_E for a
+    secret shorter than 14 bytes. The secret in use is unchanged.
+
+    _Example_
+    \code
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_3_server_method());
+    // secret shared by every process that answers this endpoint
+    if (wolfSSL_CTX_set_cookie_secret(ctx, secret, secretSz) !=
+            WOLFSSL_SUCCESS) {
+        // error
+    }
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    \endcode
+
+    \sa wolfSSL_CTX_rotate_cookie_secret
+    \sa wolfSSL_CTX_set_cookie_secret_secondary
+    \sa wolfSSL_send_hrr_cookie
+    \sa wolfSSL_DTLS_SetCookieSecret
+    \sa wolfSSL_disable_cookie
+    \sa wolfSSL_dtls_set_peer
+*/
+int wolfSSL_CTX_set_cookie_secret(WOLFSSL_CTX* ctx,
+    const unsigned char* secret, unsigned int secretSz);
+
+/*!
+    \ingroup Setup
+
+    \brief Sets the secondary cookie secret of a server context. An object
+    that uses the context's secret for a cookie type, and has no secondary of
+    its own for it, checks a cookie against it only after the primary fails;
+    it never makes cookies. It is used only while the context has a primary
+    secret. NULL or a size of 0 clears it.
+    Safe to call while other threads use objects of the context.
+
+    To rotate in two calls, set the secondary to the current secret first,
+    then set the new primary. wolfSSL_CTX_rotate_cookie_secret() does both
+    in one step.
+
+    \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created using
+    wolfSSL_CTX_new().
+    \param [in] secret the secondary secret, or NULL to clear it.
+    \param [in] secretSz size of secret in bytes, or 0 to clear it.
+
+    \return WOLFSSL_SUCCESS on success.
+    \return BAD_FUNC_ARG if ctx is NULL.
+    \return SIDE_ERROR if the context is for clients.
+    \return BAD_MUTEX_E, MEMORY_E or an HMAC error, which can be a device
+    error such as NO_VALID_DEVID, or WC_PENDING_E when a crypto callback
+    pends: call again. The secondary in use is unchanged.
+
+    _Example_
+    \code
+    wolfSSL_CTX_set_cookie_secret_secondary(ctx, cur, curSz);
+    wolfSSL_CTX_set_cookie_secret(ctx, next, nextSz);
+    \endcode
+
+    \sa wolfSSL_CTX_set_cookie_secret
+    \sa wolfSSL_CTX_rotate_cookie_secret
+    \sa wolfSSL_set_hrr_cookie_secret_secondary
+    \sa wolfSSL_DTLS_SetCookieSecretSecondary
+*/
+int wolfSSL_CTX_set_cookie_secret_secondary(WOLFSSL_CTX* ctx,
+    const unsigned char* secret, unsigned int secretSz);
+
+/*!
+    \ingroup Setup
+
+    \brief Rotates the cookie secret of a server context in one step: the
+    primary secret becomes the secondary and secret becomes the primary.
+    Cookies made with the previous primary keep verifying until the next
+    rotation, so this is safe at any moment, with handshakes in flight. With
+    no primary yet, it sets the primary and clears the secondary. Rotate less
+    often than the longest time a client may take between the
+    HelloRetryRequest or HelloVerifyRequest and its second ClientHello. Safe
+    to call while other threads use objects of the context.
+
+    \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created using
+    wolfSSL_CTX_new().
+    \param [in] secret the new secret, or NULL to generate a random one.
+    \param [in] secretSz as for wolfSSL_CTX_set_cookie_secret().
+
+    \return as for wolfSSL_CTX_set_cookie_secret().
+
+    _Example_
+    \code
+    // from a timer
+    if (wolfSSL_CTX_rotate_cookie_secret(ctx, NULL, 0) != WOLFSSL_SUCCESS) {
+        // secret unchanged
+    }
+    \endcode
+
+    \sa wolfSSL_CTX_set_cookie_secret
+    \sa wolfSSL_CTX_set_cookie_secret_secondary
+*/
+int wolfSSL_CTX_rotate_cookie_secret(WOLFSSL_CTX* ctx,
+    const unsigned char* secret, unsigned int secretSz);
+
+/*!
     \brief This function retrieves the random number.
 
     \return rng upon success.
