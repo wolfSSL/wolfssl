@@ -2795,12 +2795,12 @@ int wolfSSL_Init(void)
         if (ret == WOLFSSL_SUCCESS) {
             int keyRet;
         #if defined(HAVE_GLOBAL_RNG) && defined(OPENSSL_EXTRA)
-            /* Seeded just above, so no second RNG is needed. The lock covers
-             * builds where the RNG does not lock itself. Without the lock,
-             * use a temporary RNG. */
-            if (wc_LockMutex(&globalRNGMutex) == 0) {
-                keyRet = HashObjectKeyInit(initGlobalRNG ? &globalRNG : NULL);
-                wc_UnLockMutex(&globalRNGMutex);
+            /* Seeded just above, so no second RNG is needed. Without the
+             * lock, use a temporary RNG. */
+            if (wolfssl_global_rng_lock() == 0) {
+                keyRet = HashObjectKeyInit(
+                    WOLFSSL_ATOMIC_LOAD(initGlobalRNG) ? &globalRNG : NULL);
+                wolfssl_global_rng_unlock();
             }
             else {
                 keyRet = HashObjectKeyInit(NULL);
