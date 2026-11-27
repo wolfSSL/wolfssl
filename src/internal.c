@@ -45553,8 +45553,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (IsDtlsNotSctpMode(ssl) && !IsSCR(ssl) &&
                 !ssl->options.dtlsStateful) {
             DtlsSetSeqNumForReply(ssl);
-            ret = DoClientHelloStateless(ssl, input + *inOutIdx, helloSz, 0,
-                    NULL);
+            ret = DoClientHelloStateless(ssl, input + *inOutIdx, helloSz,
+                    helloSz);
             if (ret != 0 || !ssl->options.dtlsStateful) {
                 int alertType = TranslateErrorToAlert(ret);
                 if (alertType != invalid_alert) {

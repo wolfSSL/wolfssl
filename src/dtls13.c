@@ -462,6 +462,32 @@ static int Dtls13NextMessageComplete(WOLFSSL* ssl)
     return DtlsMsgListNextReady(ssl) != NULL;
 }
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* Whether type is a plaintext ClientHello that a server which reassembles
+ * them receives before a cookie verifies */
+static int Dtls13ChBeforeCookie(WOLFSSL* ssl, enum HandShakeType type)
+{
+    return ssl->options.side == WOLFSSL_SERVER_END &&
+        ssl->options.dtls13ChFrag && !ssl->options.dtlsStateful &&
+        type == client_hello && !IsEncryptionOn(ssl, 0);
+}
+
+/* A fragment's cookie failed. Answered as a whole ClientHello's is, by
+ * DoTls13HandShakeMsgType(). */
+static int Dtls13ChBadCookie(WOLFSSL* ssl)
+{
+    if (ssl->alert_history.last_tx.level != alert_fatal) {
+        DtlsSetSeqNumForReply(ssl);
+        if (SendAlert(ssl, alert_fatal, illegal_parameter) ==
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E)) {
+            return SOCKET_ERROR_E;
+        }
+    }
+    DtlsResetState(ssl);
+    return 0;
+}
+#endif /* WOLFSSL_DTLS_CH_FRAG && !NO_WOLFSSL_SERVER */
+
 static WC_INLINE int FragIsInOutputBuffer(WOLFSSL* ssl, const byte* frag)
 {
     const byte* OutputBuffer = ssl->buffers.outputBuffer.buffer;
@@ -2057,35 +2083,41 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
     isFirst = fragOff == 0;
     isComplete = isFirst && fragLength == messageLength;
 
-    if (!isComplete && !Dtls13AcceptFragmented(ssl, (enum HandShakeType)handshakeType)) {
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
-        byte tls13 = 0;
-        /* check if the first CH fragment contains a valid cookie */
-        if (ssl->options.dtls13ChFrag && !ssl->options.dtlsStateful &&
-                isFirst && handshakeType == client_hello &&
-                DoClientHelloStateless(ssl, input + idx, fragLength, 1, &tls13)
-                    == 0 && tls13) {
-            /* We can save this message and continue as stateful. */
-            if (ssl->chGoodCb != NULL) {
-                int cbret = ssl->chGoodCb(ssl, ssl->chGoodCtx);
-                if (cbret < 0) {
-                    ssl->error = cbret;
-                    WOLFSSL_MSG("ClientHello Good Cb don't continue error");
-                    return WOLFSSL_FATAL_ERROR;
-                }
-            }
-            WOLFSSL_MSG("ClientHello fragment verified");
-        }
-        else
-#endif
-        {
-#ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("DTLS1.3 not accepting fragmented plaintext message");
-#endif /* WOLFSSL_DEBUG_TLS */
-            /* ignore the message */
+    /* A fragment of a ClientHello whose cookie has not verified */
+    if (!isComplete &&
+            Dtls13ChBeforeCookie(ssl, (enum HandShakeType)handshakeType)) {
+        if (!isFirst) {
             *processedSize = idx + fragLength;
             return 0;
         }
+        ret = DoClientHelloStateless(ssl, input + idx, fragLength,
+            messageLength);
+        if (ret != 0) {
+            /* A bad cookie, or none in this fragment */
+            *processedSize = idx + fragLength;
+            if (ret == WC_NO_ERR_TRACE(INVALID_PARAMETER))
+                return Dtls13ChBadCookie(ssl);
+            return 0;
+        }
+        /* Stateful from here on, a DTLS 1.2 ClientHello included: the
+         * fragment is stored below like any other. Not consumed when the
+         * callback stops the handshake here. */
+        ret = DtlsChGoodCb(ssl);
+        if (ret != 0)
+            return ret;
+        WOLFSSL_MSG("ClientHello fragment verified");
+    }
+    else
+#endif
+    if (!isComplete &&
+            !Dtls13AcceptFragmented(ssl, (enum HandShakeType)handshakeType)) {
+#ifdef WOLFSSL_DEBUG_TLS
+        WOLFSSL_MSG("DTLS1.3 not accepting fragmented plaintext message");
+#endif /* WOLFSSL_DEBUG_TLS */
+        /* ignore the message */
+        *processedSize = idx + fragLength;
+        return 0;
     }
 
     usingAsyncCrypto = ssl->devId != INVALID_DEVID;
