@@ -1168,6 +1168,9 @@ wc_static_assert(sizeof(Sha256TScratch) == WC_SHA256_TSCRATCH_SIZE);
     int wc_Sha256Final(wc_Sha256* sha256, byte* hash)
     {
         int ret = 0;
+        if (sha256 == NULL || hash == NULL) {
+            return BAD_FUNC_ARG;
+        }
         ret = se050_hash_final(&sha256->se050Ctx, hash, WC_SHA256_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA256);
         return ret;
@@ -2885,12 +2888,26 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
 
     int wc_Sha224Update(wc_Sha224* sha224, const byte* data, word32 len)
     {
+        if (sha224 == NULL) {
+            return BAD_FUNC_ARG;
+        }
+        if (data == NULL && len == 0) {
+            /* valid, but do nothing */
+            return 0;
+        }
+        if (data == NULL) {
+            return BAD_FUNC_ARG;
+        }
+
         return se050_hash_update(&sha224->se050Ctx, data, len);
     }
 
     int wc_Sha224Final(wc_Sha224* sha224, byte* hash)
     {
         int ret = 0;
+        if (sha224 == NULL || hash == NULL) {
+            return BAD_FUNC_ARG;
+        }
         ret = se050_hash_final(&sha224->se050Ctx, hash, WC_SHA224_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA224);
         (void)wc_InitSha224(sha224);

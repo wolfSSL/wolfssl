@@ -420,6 +420,9 @@
     int wc_ShaFinal(wc_Sha* sha, byte* hash)
     {
         int ret = 0;
+        if (sha == NULL || hash == NULL) {
+            return BAD_FUNC_ARG;
+        }
         ret = se050_hash_final(&sha->se050Ctx, hash, WC_SHA_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA1);
         return ret;
@@ -427,6 +430,9 @@
     int wc_ShaFinalRaw(wc_Sha* sha, byte* hash)
     {
         int ret = 0;
+        if (sha == NULL || hash == NULL) {
+            return BAD_FUNC_ARG;
+        }
         ret = se050_hash_final(&sha->se050Ctx, hash, WC_SHA_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA1);
         return ret;

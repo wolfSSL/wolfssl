@@ -1254,10 +1254,19 @@ int se050_hash_final(SE050_HASH_Context* se050Ctx, byte* hash, size_t digestLen,
     int          ret;
     sss_status_t status;
     sss_digest_t digest_ctx;
-    const byte*  data = se050Ctx->msg;
-    int          size = (se050Ctx->used) / SSS_BLOCK_SIZE;
-    int          leftover = (se050Ctx->used) % SSS_BLOCK_SIZE;
-    const byte*  blocks = data;
+    const byte*  data;
+    int          size;
+    int          leftover;
+    const byte*  blocks;
+
+    if (se050Ctx == NULL || hash == NULL) {
+        return BAD_FUNC_ARG;
+    }
+
+    data = se050Ctx->msg;
+    size = (int)(se050Ctx->used / SSS_BLOCK_SIZE);
+    leftover = (int)(se050Ctx->used % SSS_BLOCK_SIZE);
+    blocks = data;
 
     if (cfg_se050_i2c_pi == NULL) {
         return WC_HW_E;
