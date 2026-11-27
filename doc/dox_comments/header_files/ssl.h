@@ -11184,7 +11184,14 @@ int   wolfSSL_DTLS_SetCookieSecretSecondary(WOLFSSL* ssl,
     before the change fails that handshake and retries. Use
     wolfSSL_CTX_rotate_cookie_secret() to keep them verifying. Does not
     change the secondary secret and does not turn cookies on or off. Safe to
-    call while other threads use objects of the context. A
+    call while other threads use objects of the context. Every cookie
+    carries its issue time under the MAC and stops verifying
+    WOLFSSL_COOKIE_MAX_AGE seconds later (60 by default), so a captured
+    cookie cannot be replayed later and the secret need not be rotated for
+    that. The issue time is real time (wc_Time()), so servers that share a
+    secret need clocks that agree: a cookie from a clock that is more than
+    WOLFSSL_COOKIE_MAX_SKEW seconds ahead (5 by default, 0 allows none) is
+    rejected, one from a clock that is behind expires that much sooner. A
     cookie's MAC is computed on the object's device (wolfSSL_SetDevId()). A
     device that leaves it pending (WC_PENDING_E) is not supported on a DTLS
     server: until a cookie verifies the server keeps no state to resume
@@ -11278,7 +11285,10 @@ int wolfSSL_CTX_set_cookie_secret_secondary(WOLFSSL_CTX* ctx,
     no primary yet, it sets the primary and clears the secondary. Rotate less
     often than the longest time a client may take between the
     HelloRetryRequest or HelloVerifyRequest and its second ClientHello. Safe
-    to call while other threads use objects of the context.
+    to call while other threads use objects of the context. A cookie expires
+    WOLFSSL_COOKIE_MAX_AGE seconds (60 by default) after it was issued
+    whichever secret made it, so rotating is not needed against replay of a
+    captured cookie.
 
     \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created using
     wolfSSL_CTX_new().
@@ -16373,7 +16383,14 @@ int  wolfSSL_connect(WOLFSSL* ssl);
     exchange is enabled by default. The Cookie holds a hash of the current
     transcript so that another server process can handle the ClientHello in
     reply.  The secret is used when generating the integrity check on the Cookie
-    data. This replaces or drops the object's HRR secret, then delegates to
+    data. The cookie also carries its issue time and is rejected, as a bad
+    cookie is, WOLFSSL_COOKIE_MAX_AGE seconds (60 by default) after it was
+    issued, so a captured cookie cannot be replayed later. Without a clock
+    (NO_ASN_TIME) the time sent is 0 and the age is not checked. The issue
+    time is real time (wc_Time()), so servers that share the secret need
+    clocks that agree: an issue time more than WOLFSSL_COOKIE_MAX_SKEW
+    seconds (5 by default) ahead of the clock is rejected.
+    This replaces or drops the object's HRR secret, then delegates to
     wolfSSL_enable_cookie(). Changing
     cookie mode after handshake processing starts is unsupported; rotating a
     secret while cookies are already enabled remains supported. DTLS 1.2-only callers

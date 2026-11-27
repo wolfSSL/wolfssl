@@ -12954,6 +12954,42 @@ ProtocolVersion MakeDTLSv1_3(void)
      */
 #endif /* !NO_ASN_TIME */
 
+/* The time, in seconds, a cookie is issued at and its age is measured by.
+ * Real time where the build has it: LowResTimer() counts from boot on many
+ * ports, and servers that share a cookie secret must agree on the time.
+ * Without a clock (NO_ASN_TIME) the time is 0 and no cookie expires. */
+word32 CookieTime(void)
+{
+#ifdef NO_ASN_TIME
+    return 0;
+#elif !defined(NO_ASN) && !defined(HAVE_RTP_SYS)
+    return (word32)wc_Time(0);
+#else
+    /* No wc_Time(), or one that is always 0 */
+    return LowResTimer();
+#endif
+}
+
+/* Is a cookie issued at the given time, 4 byte big endian seconds, older
+ * than WOLFSSL_COOKIE_MAX_AGE? A time more than WOLFSSL_COOKIE_MAX_SKEW
+ * ahead of the clock is rejected too: the issuer may be another server,
+ * whose clock runs a little ahead. */
+int CookieExpired(const byte* issued)
+{
+#if WOLFSSL_COOKIE_MAX_AGE > 0 && !defined(NO_ASN_TIME)
+    word32 at;
+    word32 now = CookieTime();
+
+    ato32(issued, &at);
+    if (now < at)
+        return at - now > (word32)WOLFSSL_COOKIE_MAX_SKEW;
+    return now - at > (word32)WOLFSSL_COOKIE_MAX_AGE;
+#else
+    (void)issued;
+    return 0;
+#endif
+}
+
 
 #ifndef NO_TLS
 #if !defined(WOLFSSL_NO_CLIENT_AUTH) && \
