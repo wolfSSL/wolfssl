@@ -1239,6 +1239,9 @@ int se050_hash_update(SE050_HASH_Context* se050Ctx, const byte* data, word32 len
             }
             XMEMSET(tmp, 0, usedSz);
             XMEMCPY(tmp, se050Ctx->msg, se050Ctx->used);
+            /* The buffered input may be secret (HMAC feeds key-derived pad
+             * blocks through here), so wipe it before releasing it. */
+            ForceZero(se050Ctx->msg, se050Ctx->len);
             XFREE(se050Ctx->msg, se050Ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
             se050Ctx->msg = tmp;
         }
@@ -1301,7 +1304,7 @@ int se050_hash_final(SE050_HASH_Context* se050Ctx, byte* hash, size_t digestLen,
 
     if (status == kStatus_SSS_Success) {
         /* reset state */
-        XFREE(se050Ctx->msg, se050Ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        se050_hash_free(se050Ctx);
         ret = se050_hash_init(se050Ctx, se050Ctx->heap);
     } else {
         ret = WC_HW_E;
@@ -1317,7 +1320,11 @@ void se050_hash_free(SE050_HASH_Context* se050Ctx)
     if (se050Ctx == NULL) {
         return;
     }
-    XFREE(se050Ctx->msg, se050Ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    if (se050Ctx->msg != NULL) {
+        /* May hold secret input such as HMAC key-derived pad blocks. */
+        ForceZero(se050Ctx->msg, se050Ctx->len);
+        XFREE(se050Ctx->msg, se050Ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
     se050Ctx->msg = NULL;
     se050Ctx->len  = 0;
     se050Ctx->used = 0;

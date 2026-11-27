@@ -2908,9 +2908,11 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         if (sha224 == NULL || hash == NULL) {
             return BAD_FUNC_ARG;
         }
+        /* se050_hash_final() resets the context on success. On failure the
+         * buffered message stays for wc_Sha224Free() to wipe and release;
+         * re-initializing here would drop it without either. */
         ret = se050_hash_final(&sha224->se050Ctx, hash, WC_SHA224_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA224);
-        (void)wc_InitSha224(sha224);
         return ret;
     }
 
