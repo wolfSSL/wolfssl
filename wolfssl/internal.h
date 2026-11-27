@@ -3108,6 +3108,47 @@ struct WOLFSSL_SOCKADDR {
     void*        sa; /* pointer to the sockaddr_in or sockaddr_in6 */
 };
 
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+/* Each cookie type gets its own key, an HMAC of a label under the context's
+ * secret, so a cookie of one type never verifies as the other. */
+#ifndef NO_SHA256
+    #define CTX_COOKIE_KEY_TYPE WC_SHA256
+    #define CTX_COOKIE_KEY_SZ   WC_SHA256_DIGEST_SIZE
+#elif defined(WOLFSSL_SHA384)
+    #define CTX_COOKIE_KEY_TYPE WC_SHA384
+    #define CTX_COOKIE_KEY_SZ   WC_SHA384_DIGEST_SIZE
+#elif defined(WOLFSSL_TLS13_SHA512)
+    #define CTX_COOKIE_KEY_TYPE WC_SHA512
+    #define CTX_COOKIE_KEY_SZ   WC_SHA512_DIGEST_SIZE
+#elif defined(WOLFSSL_SM3)
+    #define CTX_COOKIE_KEY_TYPE WC_SM3
+    #define CTX_COOKIE_KEY_SZ   WC_SM3_DIGEST_SIZE
+#elif !defined(NO_SHA)
+    #define CTX_COOKIE_KEY_TYPE WC_SHA
+    #define CTX_COOKIE_KEY_SZ   WC_SHA_DIGEST_SIZE
+#else
+    #error "No digest available to make the cookie keys with."
+#endif
+#define CTX_COOKIE_DTLS12 0 /* HelloVerifyRequest cookie */
+#define CTX_COOKIE_HRR    1 /* HelloRetryRequest cookie */
+
+/* Cookie secret the servers of a context share, as the key of each type */
+typedef struct CookieSecretCtx {
+    /* The key of each cookie type, [primary, secondary] */
+    byte   hvrKey[2][CTX_COOKIE_KEY_SZ];
+    byte   hrrKey[2][CTX_COOKIE_KEY_SZ];
+    word32 keySz[2];      /* 0: not set */
+#ifndef SINGLE_THREADED
+    wolfSSL_RwLock* lock; /* NULL until the lock is ready */
+#endif
+} CookieSecretCtx;
+
+WOLFSSL_LOCAL int  CookieSecretCtxInit(WOLFSSL_CTX* ctx);
+WOLFSSL_LOCAL void CookieSecretCtxFree(WOLFSSL_CTX* ctx);
+WOLFSSL_LOCAL int  CookieSecretCtxDefault(WOLFSSL_CTX* ctx);
+#endif
+
 #ifdef WOLFSSL_DTLS
 typedef struct WOLFSSL_DTLS_CTX {
 #ifdef WOLFSSL_RW_THREADED
@@ -4740,6 +4781,13 @@ struct WOLFSSL_CTX {
 #if defined(WOLFSSL_DTLS) && \
     (defined(WOLFSSL_SCTP) || defined(WOLFSSL_DTLS_MTU))
     word16      dtlsMtuSz;        /* DTLS MTU size */
+#endif
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+    CookieSecretCtx cookieSecret;
+#ifndef SINGLE_THREADED
+    wolfSSL_RwLock  cookieSecretLock; /* see cookieSecret.lock */
+#endif
 #endif
 #ifndef NO_DH
     word16      minDhKeySz;       /* minimum DH key size */

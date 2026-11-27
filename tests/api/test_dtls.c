@@ -21782,3 +21782,148 @@ int test_dtls13_no_tls13_option(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* Context cookie secret tests. Servers here leave the peer unset: memio has
+ * no address, so every server sees the same empty one. */
+#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER) && \
+    (defined(NO_CERTS) || (!defined(NO_RSA) && !defined(NO_FILESYSTEM)))
+    #define TEST_DTLS_CS_API
+#endif
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+    #define TEST_DTLS_CS
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_WOLFSSL_CLIENT) && \
+    (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)) && \
+    (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EXTRA) || \
+     defined(WOLFSSL_WPAS_SMALL))
+    #define TEST_DTLS_CS_SIDE
+#endif
+
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+/* The key a context cookie secret gives cookie type type (CTX_COOKIE_DTLS12
+ * or CTX_COOKIE_HRR): an HMAC of its label. */
+int test_dtls_ctx_cookie_key(const unsigned char* secret,
+    unsigned int secretSz, int type, unsigned char* key)
+{
+    static const char* label[2] = {
+        "wolfSSL DTLS HelloVerifyRequest cookie",
+        "wolfSSL HelloRetryRequest cookie"
+    };
+    Hmac hmac;
+    int ret;
+
+    ret = wc_HmacInit(&hmac, NULL, INVALID_DEVID);
+    if (ret == 0) {
+        ret = wc_HmacSetKey(&hmac, CTX_COOKIE_KEY_TYPE, secret, secretSz);
+        if (ret == 0) {
+            ret = wc_HmacUpdate(&hmac, (const byte*)label[type],
+                (word32)XSTRLEN(label[type]));
+        }
+        if (ret == 0)
+            ret = wc_HmacFinal(&hmac, key);
+        wc_HmacFree(&hmac);
+    }
+    return ret;
+}
+#endif
+
+#if defined(TEST_DTLS_CS_API) || defined(TEST_DTLS_CS) || \
+    defined(TEST_DTLS_CS_SIDE)
+
+#if defined(TEST_DTLS_CS_API) || defined(TEST_DTLS_CS)
+/* Whether the context holds the keys of secrets p, pSz bytes, primary, and q,
+ * qSz bytes, secondary (NULL: none) */
+static int test_dtls_cs_ctx_holds(const WOLFSSL_CTX* ctx, const byte* p,
+        word32 pSz, const byte* q, word32 qSz)
+{
+    const byte* secret[2];
+    word32 sz[2];
+    byte key[CTX_COOKIE_KEY_SZ];
+    int slot;
+    int type;
+
+    if (ctx == NULL)
+        return 0;
+    secret[0] = p;
+    secret[1] = q;
+    sz[0] = pSz;
+    sz[1] = qSz;
+    for (slot = 0; slot < 2; slot++) {
+        if (secret[slot] == NULL) {
+            if (ctx->cookieSecret.keySz[slot] != 0)
+                return 0;
+            continue;
+        }
+        if (ctx->cookieSecret.keySz[slot] != CTX_COOKIE_KEY_SZ)
+            return 0;
+        for (type = 0; type < 2; type++) {
+            if (test_dtls_ctx_cookie_key(secret[slot], sz[slot], type,
+                    key) != 0 ||
+                    XMEMCMP(type == CTX_COOKIE_HRR ?
+                        ctx->cookieSecret.hrrKey[slot] :
+                        ctx->cookieSecret.hvrKey[slot], key,
+                        sizeof(key)) != 0)
+                return 0;
+        }
+    }
+    return 1;
+}
+#endif
+#endif
+
+#if defined(TEST_DTLS_CS_API) && defined(WOLF_CRYPTO_CB) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA256) && !defined(WOLF_CRYPTO_CB_ONLY_SHA)
+    #define TEST_DTLS_CS_DEVID 0x5C5
+
+/* Counts the requests of a device and leaves them to software */
+static int test_dtls_cs_devid_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+    (void)info;
+    (*(int*)ctx)++;
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* The keys of a context cookie secret are made on the context's device. A
+ * build that has only the device's hash cannot make them otherwise. */
+int test_dtls_ctx_cookie_secret_devid(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS_CS_DEVID
+    WOLFSSL_CTX* ctx = NULL;
+    byte p[32];
+    byte q[32];
+    int calls = 0;
+
+    XMEMSET(p, 0x11, sizeof(p));
+    XMEMSET(q, 0x22, sizeof(q));
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_DTLS_CS_DEVID,
+        test_dtls_cs_devid_cb, &calls), 0);
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLS_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_SetDevId(ctx, TEST_DTLS_CS_DEVID),
+        WOLFSSL_SUCCESS);
+
+    calls = 0;
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx, p, sizeof(p)),
+        WOLFSSL_SUCCESS);
+    ExpectIntGT(calls, 0);
+    ExpectTrue(test_dtls_cs_ctx_holds(ctx, p, sizeof(p), NULL, 0));
+    calls = 0;
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret_secondary(ctx, q,
+        sizeof(q)), WOLFSSL_SUCCESS);
+    ExpectIntGT(calls, 0);
+    ExpectTrue(test_dtls_cs_ctx_holds(ctx, p, sizeof(p), q, sizeof(q)));
+    calls = 0;
+    ExpectIntEQ(wolfSSL_CTX_rotate_cookie_secret(ctx, q, sizeof(q)),
+        WOLFSSL_SUCCESS);
+    ExpectIntGT(calls, 0);
+    ExpectTrue(test_dtls_cs_ctx_holds(ctx, q, sizeof(q), p, sizeof(p)));
+
+    wolfSSL_CTX_free(ctx);
+    wc_CryptoCb_UnRegisterDevice(TEST_DTLS_CS_DEVID);
+#endif
+    return EXPECT_RESULT();
+}

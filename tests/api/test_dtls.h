@@ -196,6 +196,7 @@ int test_dtls_set_rfd_wfd(void);
 int test_dtls13_no_tls13_option(void);
 int test_dtls_max_proto_after_clear(void);
 int test_dtls_min_tls13_without_dtls13(void);
+int test_dtls_ctx_cookie_secret_devid(void);
 int test_wolfSSL_dtls_export(void);
 int test_wolfSSL_dtls_import_dh_key_sz(void);
 int test_wolfSSL_dtls_export_peers(void);
@@ -252,6 +253,11 @@ int test_dtls_frag_range(const byte* rec, int recSz, word32 fragOff,
     word32 fragLen, word32 recSeqAdd, byte* out, int outSz);
 int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
     WOLFSSL* ssl_c, WOLFSSL* ssl_s);
+#endif
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+int test_dtls_ctx_cookie_key(const unsigned char* secret,
+    unsigned int secretSz, int type, unsigned char* key);
 #endif
 
 #define TEST_DTLS_DECLS                                                        \
@@ -468,5 +474,6 @@ int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
         TEST_DECL_GROUP("dtls", test_dtls13_cid_downgrade_not_negotiated),     \
         TEST_DECL_GROUP("dtls", test_dtls13_no_tls13_option),                  \
         TEST_DECL_GROUP("dtls", test_dtls_max_proto_after_clear),              \
-        TEST_DECL_GROUP("dtls", test_dtls_min_tls13_without_dtls13)
+        TEST_DECL_GROUP("dtls", test_dtls_min_tls13_without_dtls13),           \
+        TEST_DECL_GROUP("dtls", test_dtls_ctx_cookie_secret_devid)
 #endif /* TESTS_API_DTLS_H */
