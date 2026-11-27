@@ -10635,11 +10635,7 @@ void FreeSuites(WOLFSSL* ssl)
 static void FreeSSL_DtlsResources(WOLFSSL* ssl)
 {
     DtlsMsgPoolReset(ssl);
-    if (ssl->dtls_rx_msg_list != NULL) {
-        DtlsMsgListDelete(ssl->dtls_rx_msg_list, ssl->heap);
-        ssl->dtls_rx_msg_list = NULL;
-        ssl->dtls_rx_msg_list_sz = 0;
-    }
+    DtlsMsgRxListFree(ssl);
     XFREE(ssl->buffers.dtlsCtx.peer.sa, ssl->heap, DYNAMIC_TYPE_SOCKADDR);
     ssl->buffers.dtlsCtx.peer.sa = NULL;
 #ifdef WOLFSSL_RW_THREADED
@@ -11231,9 +11227,7 @@ void FreeHandshakeResources(WOLFSSL* ssl)
         /* DTLS_POOL (DTLSv1.3 flushes the queue autonomously) */
         if(!IsAtLeastTLSv1_3(ssl->version)) {
             DtlsMsgPoolReset(ssl);
-            DtlsMsgListDelete(ssl->dtls_rx_msg_list, ssl->heap);
-            ssl->dtls_rx_msg_list = NULL;
-            ssl->dtls_rx_msg_list_sz = 0;
+            DtlsMsgRxListFree(ssl);
         }
 #ifdef WOLFSSL_DTLS13
         if (ssl->dtls13ClientHello != NULL) {
@@ -11729,12 +11723,18 @@ DtlsMsg* DtlsMsgListNextReady(WOLFSSL* ssl)
     return cur;
 }
 
+/* Take item out of the rx list; the list's counters follow */
+DtlsMsg* DtlsMsgRxListDetach(WOLFSSL* ssl, DtlsMsg* item)
+{
+    ssl->dtls_rx_msg_list = DtlsMsgListUnlink(ssl->dtls_rx_msg_list, item);
+    ssl->dtls_rx_msg_list_sz--;
+    return item;
+}
+
 /* Take item out of the rx list and free it. */
 void DtlsMsgListRemove(WOLFSSL* ssl, DtlsMsg* item)
 {
-    ssl->dtls_rx_msg_list = DtlsMsgListUnlink(ssl->dtls_rx_msg_list, item);
-    DtlsMsgDelete(item, ssl->heap);
-    ssl->dtls_rx_msg_list_sz--;
+    DtlsMsgDelete(DtlsMsgRxListDetach(ssl, item), ssl->heap);
 }
 
 /* Drop stored messages the handshake already moved past. A retransmission
@@ -12135,6 +12135,12 @@ DtlsMsg* DtlsMsgFind(DtlsMsg* head, word16 epoch, word32 seq)
     return head;
 }
 
+void DtlsMsgRxListFree(WOLFSSL* ssl)
+{
+    DtlsMsgListDelete(ssl->dtls_rx_msg_list, ssl->heap);
+    ssl->dtls_rx_msg_list = NULL;
+    ssl->dtls_rx_msg_list_sz = 0;
+}
 
 /* Returns 0 when the fragment was stored, negative when it was dropped. */
 int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq, const byte* data,
