@@ -2020,6 +2020,19 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
         return 0;
     }
 
+    /* A client sends nothing in the clear numbered after the message its
+     * server waits for: a second ClientHello follows the HelloRetryRequest,
+     * and what follows the ServerHello is protected. A stateful server drops
+     * it. */
+    if (ssl->options.side == WOLFSSL_SERVER_END &&
+            ssl->options.dtlsStateful && !IsEncryptionOn(ssl, 0) &&
+            ssl->keys.dtls_peer_handshake_number >
+                ssl->keys.dtls_expected_peer_handshake_number) {
+        WOLFSSL_MSG("Dropping plaintext message: numbered ahead");
+        *processedSize = idx + fragLength;
+        return 0;
+    }
+
     ret = Dtls13RtxMsgRecvd(ssl, (enum HandShakeType)handshakeType, fragOff,
         &implicitAck);
     if (ret != 0)

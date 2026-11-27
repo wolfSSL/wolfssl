@@ -52,7 +52,9 @@
   DTLS 1.3 endpoint drops the plaintext handshake fragments it holds once a
   record from the peer authenticates, a client already once it has processed
   a DTLS 1.3 ServerHello or HelloRetryRequest, and `wolfSSL_clear()` frees
-  the DTLS 1.3 receive list.
+  the DTLS 1.3 receive list. A stateful DTLS 1.3 server no longer holds or
+  acknowledges a plaintext handshake message numbered after the one it waits
+  for, which no client sends: it is discarded as it arrives.
 
 * **Behavioral change (DTLS 1.3 discards plaintext handshake records that
   cannot be genuine)**: a plaintext handshake record is not authenticated,
