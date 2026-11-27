@@ -306,8 +306,7 @@ static int globalRNGMutex_valid = 0;
 #ifdef OPENSSL_EXTRA
 /* Serialise use of globalRNG. The mutex is not needed when the RNG locks
  * itself. A crypto callback found by WOLF_CRYPTO_CB_FIND runs outside the RNG
- * lock, so keep the mutex then. globalRNGMutex still guards init and free.
- * Only for the helpers below. */
+ * lock, so keep the mutex then. globalRNGMutex still guards init and free. */
 #if defined(WC_RNG_HAVE_AUTO_LOCK) && \
     !defined(WC_RNG_AUTO_LOCK_DEFAULT_OFF) && \
     !defined(WOLF_CRYPTO_CB_FIND) && !defined(WOLFSSL_NO_ATOMICS)
@@ -2738,12 +2737,12 @@ int wolfSSL_Init(void)
         if (ret == WOLFSSL_SUCCESS) {
             int keyRet;
         #if defined(HAVE_GLOBAL_RNG) && defined(OPENSSL_EXTRA)
-            /* Seeded just above, so no second RNG is needed. The lock covers
-             * builds where the RNG does not lock itself. Without the lock,
-             * use a temporary RNG. */
-            if (wc_LockMutex(&globalRNGMutex) == 0) {
-                keyRet = HashObjectKeyInit(initGlobalRNG ? &globalRNG : NULL);
-                wc_UnLockMutex(&globalRNGMutex);
+            /* Seeded just above, so no second RNG is needed. Without the
+             * lock, use a temporary RNG. */
+            if (wolfssl_global_rng_lock() == 0) {
+                keyRet = HashObjectKeyInit(
+                    WOLFSSL_ATOMIC_LOAD(initGlobalRNG) ? &globalRNG : NULL);
+                wolfssl_global_rng_unlock();
             }
             else {
                 keyRet = HashObjectKeyInit(NULL);
