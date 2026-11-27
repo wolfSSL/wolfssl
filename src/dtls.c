@@ -1213,6 +1213,8 @@ void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13)
     (void)isTls13;
     ssl->options.dtlsStateful = 1;
 #ifdef WOLFSSL_DTLS13
+    /* A DTLS 1.3 peer can be sent ACKs before the ServerHello */
+    ssl->options.dtls13ChVerified = !!isTls13;
     if (isTls13) {
         Dtls13Epoch* e;
         /* Cannot fail: a ClientHello's record is in epoch 0, whose window

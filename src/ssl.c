@@ -6796,6 +6796,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         Dtls13FreeFsmResources(ssl);
         ssl->dtls13Rtx.sendAcks = 0;
         ssl->dtls13Rtx.retransmit = 0;
+        ssl->options.dtls13ChVerified = 0;
     #endif
         /* The handshake arrays hold the master and pre-master secrets. Wipe
          * those in place rather than releasing the arrays, so that the

@@ -56,6 +56,20 @@
   was ignored and the client had to resend the message. The example server
   takes `--reassemble-before-cookie [n]` and `--ch-pool-max-bytes <n>`.
 
+* **Behavioral change (a DTLS 1.3 server acknowledges the fragments of a
+  verified ClientHello)**: a server holding part of a second ClientHello
+  whose cookie had verified sent no ACK before its ServerHello, so a client
+  that lost one fragment resent all of them on its retransmission timer. It
+  now acknowledges the records of the fragments it holds (RFC 9147 Section 7)
+  on the quick timeout (`wolfSSL_dtls13_use_quick_timeout()`,
+  `wolfSSL_dtls_got_timeout()`), and the client resends only the rest.
+  Before its ServerHello a server sends or schedules an ACK only once the
+  cookie of a DTLS 1.3 ClientHello has verified, no longer on a record with a
+  unified header, which anyone can send: with
+  `wolfSSL_dtls13_set_send_more_acks()` a stateless server could answer a
+  ClientHello fragment with an empty ACK, and a server that held a fragmented
+  DTLS 1.2 ClientHello could send an ACK into the DTLS 1.2 connection.
+
 * **Behavioral change (the DTLS receive list is bounded by bytes)**: the list
   of out-of-order and fragmented handshake messages was bounded by
   `DTLS_POOL_SZ` entries, 20, whatever their size, and a fragment the list
