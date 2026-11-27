@@ -1960,11 +1960,16 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
         return 0;
     }
 
-    /* Same error code as the DTLS 1.2 check so a stateless server drops it */
+    /* A fragment reaching past the end of its message: like the size cap,
+     * error out only on an authenticated record. */
     if (fragOff + fragLength > messageLength) {
         WOLFSSL_MSG("Fragment outside of the handshake message");
-        WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
-        return LENGTH_ERROR;
+        if (IsEncryptionOn(ssl, 0)) {
+            WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
+            return LENGTH_ERROR;
+        }
+        *processedSize = idx + fragLength;
+        return 0;
     }
 
     ret = Dtls13RtxMsgRecvd(ssl, (enum HandShakeType)handshakeType, fragOff,
@@ -2032,21 +2037,16 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
             ssl->keys.dtls_expected_peer_handshake_number ||
         usingAsyncCrypto) {
         DtlsMsgListPurge(ssl);
-        if (ssl->dtls_rx_msg_list_sz < DTLS_POOL_SZ) {
-            /* Only ack a fragment we really buffered. */
-            if (DtlsMsgStore(ssl, (word16)w64GetLow32(ssl->keys.curEpoch64),
-                    ssl->keys.dtls_peer_handshake_number,
-                    input + DTLS_HANDSHAKE_HEADER_SZ, messageLength,
-                    handshakeType, fragOff, fragLength, ssl->heap) == 0) {
-                Dtls13RtxAddAckForCurRecord(ssl);
-            }
-        }
-        else {
-            /* DTLS_POOL_SZ outstanding messages is way more than enough for any
-             * valid peer */
-            WOLFSSL_ERROR_VERBOSE(DTLS_TOO_MANY_FRAGMENTS_E);
-            return DTLS_TOO_MANY_FRAGMENTS_E;
-        }
+        ret = DtlsMsgStore(ssl, (word16)w64GetLow32(ssl->keys.curEpoch64),
+            ssl->keys.dtls_peer_handshake_number,
+            input + DTLS_HANDSHAKE_HEADER_SZ, messageLength, handshakeType,
+            fragOff, fragLength, ssl->heap);
+        if (ret < 0)
+            return ret;
+        /* Only ack a fragment we really buffered: the peer does not resend an
+         * acknowledged record. */
+        if (ret == 0)
+            Dtls13RtxAddAckForCurRecord(ssl);
 
         *processedSize = idx + fragLength;
         if (Dtls13NextMessageComplete(ssl))

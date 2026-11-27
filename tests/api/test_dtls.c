@@ -5868,7 +5868,8 @@ static int DFB_TEST(WOLFSSL* ssl, word32 seq, word32 len, word32 f_offset,
     ExpectIntLE(f_offset + f_len, sizeof(msg));
 
     if (EXPECT_SUCCESS())
-        DtlsMsgStore(ssl, 0, seq, msg + f_offset, len, certificate, f_offset, f_len, NULL);
+        ExpectIntEQ(DtlsMsgStore(ssl, 0, seq, msg + f_offset, len,
+            certificate, f_offset, f_len, NULL), 0);
 
     ExpectNotNull(ssl->dtls_rx_msg_list);
 
@@ -6009,6 +6010,7 @@ int test_wolfSSL_DTLS_fragment_buckets(void)
     DtlsMsgListDelete(ssl->dtls_rx_msg_list, ssl->heap);
     ssl->dtls_rx_msg_list = NULL;
     ssl->dtls_rx_msg_list_sz = 0;
+    ssl->dtls_rx_msg_list_bytes = 0;
     return EXPECT_RESULT();
 }
 
@@ -6065,6 +6067,7 @@ static void dfbr_free_list(WOLFSSL* ssl)
     DtlsMsgListDelete(ssl->dtls_rx_msg_list, ssl->heap);
     ssl->dtls_rx_msg_list = NULL;
     ssl->dtls_rx_msg_list_sz = 0;
+    ssl->dtls_rx_msg_list_bytes = 0;
 }
 
 /* Check msg against the coverage bitmap and the source pattern. */
@@ -6206,7 +6209,7 @@ static int dfbr_random_pass(WOLFSSL* ssl, const byte* pattern, int injectFail)
             if (failed) {
                 /* Either an allocation failed or none was needed */
                 ExpectTrue(ret == 0 || ret == WC_NO_ERR_TRACE(MEMORY_ERROR) ||
-                        ret == WC_NO_ERR_TRACE(DTLS_TOO_MANY_FRAGMENTS_E));
+                        ret == DTLS_MSG_STORE_DROPPED);
                 ExpectIntEQ(dfbr_fail,
                         ret == WC_NO_ERR_TRACE(MEMORY_ERROR) ? 0 : 1);
                 dfbr_fail = 0;
@@ -6214,8 +6217,7 @@ static int dfbr_random_pass(WOLFSSL* ssl, const byte* pattern, int injectFail)
             else
 #endif
             {
-                ExpectTrue(ret == 0 ||
-                        ret == WC_NO_ERR_TRACE(DTLS_TOO_MANY_FRAGMENTS_E));
+                ExpectTrue(ret == 0 || ret == DTLS_MSG_STORE_DROPPED);
             }
             if (ret == 0) {
                 for (i = off; i < off + fsz; i++)
@@ -6391,7 +6393,7 @@ int test_wolfSSL_DTLS_fragment_buckets_random(void)
 
     /* no_shake is the "unpopulated" marker, never a valid wire type */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern, 10, no_shake, 0, 5, NULL),
-            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            DTLS_MSG_STORE_DROPPED);
     ExpectNull(ssl->dtls_rx_msg_list);
     ExpectIntEQ(ssl->dtls_rx_msg_list_sz, 0);
 
@@ -6427,18 +6429,22 @@ int test_wolfSSL_DTLS_fragment_buckets_random(void)
     ExpectIntEQ(msg->sz, 0);
     dfbr_free_list(ssl);
 
-    /* Inconsistent bookkeeping at completion drops the buckets and fails */
+    /* Inconsistent bookkeeping at completion drops the buckets and the
+     * fragment */
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern, 30, certificate, 0, 10,
             NULL), 0);
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern + 20, 30, certificate, 20, 10,
             NULL), 0);
     ExpectNotNull(msg = DtlsMsgFind(ssl->dtls_rx_msg_list, 0, 1));
     ExpectIntEQ(msg->bytesReceived, 20);
-    /* Corrupt the count so the next fragment appears to complete the msg */
-    if (msg != NULL)
+    /* Corrupt the count so the next fragment appears to complete the msg.
+     * The list's byte count follows it. */
+    if (msg != NULL) {
         msg->bytesReceived = 25;
+        ssl->dtls_rx_msg_list_bytes += 5;
+    }
     ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern + 10, 30, certificate, 10, 5,
-            NULL), WC_NO_ERR_TRACE(BAD_STATE_E));
+            NULL), DTLS_MSG_STORE_DROPPED);
     ExpectNull(msg->fragBucketList);
     ExpectIntEQ(msg->fragBucketListCount, 0);
     ExpectIntEQ(msg->bytesReceived, 0);
@@ -6465,11 +6471,10 @@ int test_wolfSSL_DTLS_fragment_buckets_random(void)
         ExpectIntEQ(msg->bytesReceived, DTLS_FRAG_POOL_SZ);
         /* Disjoint after the last bucket */
         ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern + len - 1, len,
-                certificate, len - 1, 1, NULL),
-                WC_NO_ERR_TRACE(DTLS_TOO_MANY_FRAGMENTS_E));
+                certificate, len - 1, 1, NULL), DTLS_MSG_STORE_DROPPED);
         /* Disjoint before the first bucket */
         ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern, len, certificate, 0, 1,
-                NULL), WC_NO_ERR_TRACE(DTLS_TOO_MANY_FRAGMENTS_E));
+                NULL), DTLS_MSG_STORE_DROPPED);
         ExpectIntEQ(msg->fragBucketListCount, DTLS_FRAG_POOL_SZ);
         ExpectIntEQ(DtlsMsgStore(ssl, 0, 1, pattern, len, certificate, 0,
                 len - 2, NULL), 0);
@@ -6693,6 +6698,26 @@ int test_wolfSSL_DTLS_stale_partial_head(void)
 }
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+/* Take the datagrams queued for the client. They are written back to back to
+ * flight, their sizes to sizes[]. Returns how many, or -1. */
+int test_dtls_take_flight(struct test_memio_ctx* test_ctx, char* flight,
+        int flightSz, int* sizes)
+{
+    int count = test_ctx->c_msg_count;
+    int off = 0;
+    int i;
+
+    for (i = 0; i < count; i++) {
+        sizes[i] = flightSz - off;
+        if (test_memio_copy_message(test_ctx, 1, flight + off, &sizes[i],
+                i) != 0)
+            return -1;
+        off += sizes[i];
+    }
+    test_memio_clear_buffer(test_ctx, 1);
+    return count;
+}
+
 /* Run both sides until the server has sent its first flight, after a cookie
  * exchange when there is one */
 int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
@@ -6713,7 +6738,150 @@ int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
     ExpectIntGT(test_ctx->c_len, 0);
     return EXPECT_RESULT();
 }
+
+/* Give the client a plaintext record with body bytes [fragOff, fragOff +
+ * fragLen) of a planted ServerHello of msgLen bytes, numbered msgSeq. hdr is
+ * a plaintext record of the server: the planted one is numbered recSeqAdd
+ * later. */
+static int test_dtls_rx_plant(struct test_memio_ctx* test_ctx, WOLFSSL* ssl_c,
+        const byte* hdr, word32 msgLen, word16 msgSeq, word32 fragOff,
+        word32 fragLen, word32 recSeqAdd)
+{
+    EXPECT_DECLS;
+    static byte rec[TEST_MEMIO_BUF_SZ];
+    word32 recSeq = 0;
+    int idx = DTLS_RECORD_HEADER_SZ;
+
+    ExpectIntLE(DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ + fragLen,
+        sizeof(rec));
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(rec, hdr, DTLS_RECORD_HEADER_SZ);
+        /* low 32 bits of the 48-bit record sequence number */
+        ato32(hdr + DTLS_RECORD_HEADER_SZ - 6, &recSeq);
+        c32toa(recSeq + recSeqAdd, rec + DTLS_RECORD_HEADER_SZ - 6);
+        c16toa((word16)(DTLS_HANDSHAKE_HEADER_SZ + fragLen),
+            rec + DTLS_RECORD_HEADER_SZ - 2);
+        rec[idx++] = server_hello;
+        c32to24(msgLen, rec + idx);
+        idx += 3;
+        c16toa(msgSeq, rec + idx);
+        idx += 2;
+        c32to24(fragOff, rec + idx);
+        idx += 3;
+        c32to24(fragLen, rec + idx);
+        idx += 3;
+        XMEMSET(rec + idx, 0x5a, fragLen);
+        idx += (int)fragLen;
+    }
+    ExpectIntEQ(test_memio_inject_message(test_ctx, 1, (const char*)rec, idx),
+        0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    return EXPECT_RESULT();
+}
 #endif
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+/* A client holds as many fragments of a planted plaintext message as a
+ * message has buckets. DtlsMsgStore() drops one more: that ends nothing, the
+ * fragment is not held or acknowledged, and the handshake completes. */
+static int test_dtls_rx_dropped_hs(method_provider method_c,
+        method_provider method_s)
+{
+    EXPECT_DECLS;
+    const word32 msgLen = 4 * (word32)DTLS_FRAG_POOL_SZ + 4;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static char flight[TEST_MEMIO_BUF_SZ];
+    int sizes[TEST_MEMIO_MAX_MSGS];
+    const byte* sh = (const byte*)flight;
+    const DtlsMsg* msg = NULL;
+    size_t bytes = 0;
+    word16 seq = 0;
+    word32 k;
+    int count = 0;
+    int off = 0;
+    int i;
+#ifdef WOLFSSL_DTLS13
+    int acked = 0;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    ExpectIntEQ(test_dtls_to_server_flight(&test_ctx, ssl_c, ssl_s),
+        TEST_SUCCESS);
+    ExpectIntGT(count = test_dtls_take_flight(&test_ctx, flight,
+        (int)sizeof(flight), sizes), 0);
+    ExpectIntGT(sizes[0], DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ);
+    if (EXPECT_SUCCESS()) {
+        ato16(sh + DTLS_RECORD_HEADER_SZ + 4, &seq);
+        seq = (word16)(seq + 50);
+    }
+
+    for (k = 0; k < (word32)DTLS_FRAG_POOL_SZ && EXPECT_SUCCESS(); k++) {
+        ExpectIntEQ(test_dtls_rx_plant(&test_ctx, ssl_c, sh, msgLen, seq,
+            4 * k, 1, 1000 + k), TEST_SUCCESS);
+    }
+    ExpectNotNull(msg = DtlsMsgFind(ssl_c->dtls_rx_msg_list, 0, seq));
+    if (msg != NULL)
+        ExpectIntEQ(msg->fragBucketListCount, DTLS_FRAG_POOL_SZ);
+    if (EXPECT_SUCCESS()) {
+        bytes = ssl_c->dtls_rx_msg_list_bytes;
+#ifdef WOLFSSL_DTLS13
+        acked = ssl_c->dtls13Rtx.seenRecordsCount;
+#endif
+    }
+
+    /* One bucket more than a message has */
+    ExpectIntEQ(test_dtls_rx_plant(&test_ctx, ssl_c, sh, msgLen, seq,
+        4 * (word32)DTLS_FRAG_POOL_SZ + 2, 1, 2000), TEST_SUCCESS);
+    ExpectPtrEq(DtlsMsgFind(ssl_c->dtls_rx_msg_list, 0, seq), msg);
+    if (msg != NULL)
+        ExpectIntEQ(msg->fragBucketListCount, DTLS_FRAG_POOL_SZ);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes, bytes);
+    ExpectIntEQ(test_ctx.s_len, 0);
+#ifdef WOLFSSL_DTLS13
+    if (ssl_c != NULL && ssl_c->version.minor == DTLSv1_3_MINOR) {
+        /* Each fragment held is acknowledged, the dropped one is not */
+        ExpectIntGE(acked, DTLS_FRAG_POOL_SZ);
+        ExpectIntEQ(ssl_c->dtls13Rtx.seenRecordsCount, acked);
+    }
+#endif
+
+    /* The flight */
+    for (i = 0; EXPECT_SUCCESS() && i < count; i++) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight + off,
+            sizes[i]), 0);
+        off += sizes[i];
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A fragment DtlsMsgStore() drops ends no handshake. */
+int test_wolfSSL_DTLS_rx_dropped_handshake(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+#ifndef WOLFSSL_NO_TLS12
+    EXPECT_TEST(test_dtls_rx_dropped_hs(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method));
+#endif
+#ifdef WOLFSSL_DTLS13
+    EXPECT_TEST(test_dtls_rx_dropped_hs(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method));
+#endif
+#endif
+    return EXPECT_RESULT();
+}
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
 /* An unauthenticated record ahead of the server's first flight must not stall
