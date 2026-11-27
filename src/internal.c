@@ -12135,6 +12135,13 @@ DtlsMsg* DtlsMsgFind(DtlsMsg* head, word16 epoch, word32 seq)
     return head;
 }
 
+/* The receive list's counters follow every change to it */
+void DtlsMsgRxListInsert(WOLFSSL* ssl, DtlsMsg* msg)
+{
+    ssl->dtls_rx_msg_list = DtlsMsgInsert(ssl->dtls_rx_msg_list, msg);
+    ssl->dtls_rx_msg_list_sz++;
+}
+
 void DtlsMsgRxListFree(WOLFSSL* ssl)
 {
     DtlsMsgListDelete(ssl->dtls_rx_msg_list, ssl->heap);
