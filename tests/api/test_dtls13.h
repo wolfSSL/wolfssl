@@ -40,10 +40,12 @@ int test_dtls13_sctp_cookie_policy(void);
 int test_dtls13_auth_drops_plaintext_frags(void);
 int test_dtls13_sh_drops_plaintext(void);
 int test_dtls13_downgrade_keeps_plaintext(void);
+int test_dtls13_ch_drops_plaintext(void);
 int test_dtls13_whole_sh_over_planted_frag(void);
 int test_dtls13_drop_not_server_hello(void);
 int test_dtls13_drop_never_plaintext(void);
 int test_dtls13_drop_bad_header(void);
+int test_dtls13_drop_numbered_ahead(void);
 int test_dtls13_drop_stays_fatal(void);
 int test_dtls13_frag_store_fatal(void);
 int test_dtls13_clear_frees_rx_list(void);
@@ -100,10 +102,12 @@ int test_dtls13_hrr_future_minor(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_auth_drops_plaintext_frags),       \
     TEST_DECL_GROUP("dtls13", test_dtls13_sh_drops_plaintext),               \
     TEST_DECL_GROUP("dtls13", test_dtls13_downgrade_keeps_plaintext),        \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_drops_plaintext),               \
     TEST_DECL_GROUP("dtls13", test_dtls13_whole_sh_over_planted_frag),       \
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_not_server_hello),            \
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_never_plaintext),             \
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_bad_header),                  \
+    TEST_DECL_GROUP("dtls13", test_dtls13_drop_numbered_ahead),              \
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_stays_fatal),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_store_fatal),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_clear_frees_rx_list),              \
