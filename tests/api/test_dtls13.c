@@ -310,6 +310,10 @@ int test_dtls13_frag_ch_pq_no_cookie(void)
     !defined(NO_ECC256)
 #define TEST_DTLS13_COOKIE
 #endif
+/* and a server that takes a ClientHello in fragments */
+#if defined(TEST_DTLS13_COOKIE) && defined(WOLFSSL_DTLS_CH_FRAG)
+#define TEST_DTLS13_CH_FRAG
+#endif
 
 #if (defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
     && ((defined(WOLFSSL_DTLS_CH_FRAG) && defined(WOLFSSL_SEND_HRR_COOKIE)) \
@@ -397,6 +401,140 @@ static int test_dtls13_inject_four_frag_ch(struct test_memio_ctx* test_ctx,
     /* Expect all fragments read */
     ExpectIntEQ(test_ctx->s_len, 0);
     return EXPECT_RESULT();
+}
+#endif
+
+/* The retained bytes a pool holds for unverified ClientHellos */
+#define TEST_DTLS_RX_UNVERIFIED_LIMIT WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES
+
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* The most a pooled entry keyed on keySz bytes retains beside its message:
+ * every bucket allowed. A budget takes a ClientHello it has room for with
+ * that. */
+#define TEST_DTLS_CH_POOL_FIXED(keySz) \
+    TEST_DTLS_MSG_RETAINS(keySz, DTLS_FRAG_POOL_SZ, 0)
+/* Bytes an entry holds, more than its buckets may take, so that a budget of
+ * two such entries admits a message 24 bytes longer */
+#define TEST_DTLS_CH_POOL_HELD \
+    ((word32)(DTLS_FRAG_POOL_SZ * sizeof(DtlsFragBucket)) + 24)
+
+/* Entries in the pool */
+static int test_dtls13_pool_count(const DtlsChPool* p)
+{
+    const DtlsMsg* m;
+    int n = 0;
+
+    if (p == NULL)
+        return -1;
+    for (m = p->head; m != NULL; m = m->next)
+        n++;
+    return n;
+}
+
+/* Bytes the pool counts as retained */
+static size_t test_dtls13_pool_bytes(const DtlsChPool* p)
+{
+    return p != NULL ? p->bytes : 0;
+}
+
+/* The entry that progressed next after m, or the least recently progressed
+ * one of the pool when m is NULL */
+static DtlsMsg* test_dtls13_pool_next(const DtlsChPool* p, const DtlsMsg* m)
+{
+    if (p == NULL)
+        return NULL;
+    return m == NULL ? p->head : m->next;
+}
+
+/* The least recently progressed entry of the pool */
+static DtlsMsg* test_dtls13_pool_head(const DtlsChPool* p)
+{
+    return test_dtls13_pool_next(p, NULL);
+}
+
+/* The entry held for the peer test_dtls13_server_peer() set as id */
+static DtlsMsg* test_dtls13_held_for(const DtlsChPool* p, int id)
+{
+    DtlsMsg* m;
+
+    for (m = test_dtls13_pool_head(p); m != NULL;
+            m = test_dtls13_pool_next(p, m)) {
+        if (m->peer.sz == sizeof(int) &&
+                XMEMCMP(m->peer.sa, &id, sizeof(int)) == 0)
+            return m;
+    }
+    return NULL;
+}
+
+/* With no call in progress: the list is linked both ways from head to tail,
+ * the counter is what its entries retain, the budget holds, and no entry is
+ * complete. */
+static int test_dtls13_pool_ok(const DtlsChPool* p)
+{
+    const DtlsMsg* m;
+    const DtlsMsg* prev = NULL;
+
+    if (p == NULL)
+        return 0;
+    for (m = p->head; m != NULL; prev = m, m = m->next) {
+        if (m->ready || m->prev != prev)
+            return 0;
+    }
+    return p->tail == prev &&
+        p->bytes == DtlsMsgListRetainedBytes(p->head) &&
+        p->bytes <= p->maxBytes;
+}
+
+/* Store bytes [off, off + len) of an sz byte ClientHello from peer id */
+static int test_dtls13_pool_put(DtlsChPool* pool, int id, const byte* data,
+        word32 sz, word32 off, word32 len)
+{
+    WOLFSSL_SOCKADDR peer;
+    DtlsMsg* done = NULL;
+    int ret;
+
+    peer.sz = sizeof(id);
+    peer.bufSz = sizeof(id);
+    peer.sa = &id;
+    ret = DtlsChPoolStore(pool, NULL, &peer, 1, data, sz, off, len, NULL, &done,
+        NULL, NULL);
+    DtlsMsgListDelete(done, NULL);
+    return ret;
+}
+
+/* Unlink peer's entry from the pool and its counter. Returns it, still keyed
+ * on the peer, or NULL. */
+static DtlsMsg* test_dtls13_pool_unlink(DtlsChPool* pool,
+        const WOLFSSL_SOCKADDR* peer)
+{
+    DtlsMsg* m;
+
+#ifndef SINGLE_THREADED
+    if (wc_LockMutex(&pool->lock) != 0)
+        return NULL;
+#endif
+    for (m = pool->head; m != NULL; m = m->next) {
+        if (m->peer.sz == peer->sz &&
+                XMEMCMP(m->peer.sa, peer->sa, peer->sz) == 0)
+            break;
+    }
+    if (m != NULL) {
+        if (m->prev != NULL)
+            m->prev->next = m->next;
+        else
+            pool->head = m->next;
+        if (m->next != NULL)
+            m->next->prev = m->prev;
+        else
+            pool->tail = m->prev;
+        m->next = NULL;
+        m->prev = NULL;
+        pool->bytes -= DtlsMsgListRetainedBytes(m);
+    }
+#ifndef SINGLE_THREADED
+    wc_UnLockMutex(&pool->lock);
+#endif
+    return m;
 }
 #endif
 
@@ -2472,6 +2610,131 @@ int test_dtls13_clear_frees_rx_list(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(SINGLE_THREADED)
+#define TEST_CH_POOL_THREADS 2
+#define TEST_CH_POOL_OPS     5000
+/* A quarter held for every peer exceeds the budget, so stores evict */
+#define TEST_CH_POOL_PEERS   64
+#define TEST_CH_POOL_MSG_SZ  ((TEST_DTLS_RX_UNVERIFIED_LIMIT / 16) & ~3)
+
+static DtlsChPool test_ch_pool_shared;
+static int test_ch_pool_bad[TEST_CH_POOL_THREADS];
+static int test_ch_pool_out[TEST_CH_POOL_THREADS];
+static byte test_ch_pool_data[TEST_CH_POOL_THREADS][TEST_CH_POOL_MSG_SZ];
+
+/* Whether every byte msg holds is peer's: a message never mixes peers */
+static int test_ch_pool_msg_ok(const DtlsMsg* msg, byte peer, word32 sz)
+{
+    const DtlsFragBucket* b;
+    word32 i;
+
+    if (msg->sz != sz)
+        return 0;
+    if (msg->ready) {
+        for (i = 0; i < msg->sz; i++) {
+            if (msg->fullMsg[i] != (byte)(peer + 1))
+                return 0;
+        }
+        return 1;
+    }
+    for (b = msg->fragBucketList; b != NULL; b = b->m.m.next) {
+        for (i = 0; i < b->m.m.sz; i++) {
+            if (b->buf[i] != (byte)(peer + 1))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_pool_worker(void* args)
+{
+    int tno = ((func_args*)args)->argc;
+    word32 rnd = 0x9e3779b9U * (word32)(tno + 1);
+    byte peerId = 0;
+    byte* data = test_ch_pool_data[tno];
+    WOLFSSL_SOCKADDR peer;
+    int i;
+
+    peer.sz = 1;
+    peer.bufSz = 1;
+    peer.sa = &peerId;
+    for (i = 0; i < TEST_CH_POOL_OPS; i++) {
+        DtlsMsg* msg = NULL;
+        word32 op;
+        word32 quarter;
+
+        rnd = rnd * 1103515245U + 12345U;
+        peerId = (byte)((rnd >> 16) % TEST_CH_POOL_PEERS);
+        op = (rnd >> 8) % 256;
+        quarter = (rnd >> 24) % 4;
+        XMEMSET(data, peerId + 1, TEST_CH_POOL_MSG_SZ);
+        if (op == 0) {
+            DtlsChPoolClear(&test_ch_pool_shared, NULL);
+        }
+        else if (op < 16) {
+            /* Still keyed on its peer */
+            msg = test_dtls13_pool_unlink(&test_ch_pool_shared, &peer);
+            if (msg != NULL && msg->peer.sz != peer.sz)
+                test_ch_pool_bad[tno]++;
+        }
+        else {
+            /* No check: the bytes are no ClientHello */
+            (void)DtlsChPoolStore(&test_ch_pool_shared, NULL, &peer, 1, data,
+                TEST_CH_POOL_MSG_SZ, quarter * (TEST_CH_POOL_MSG_SZ / 4),
+                TEST_CH_POOL_MSG_SZ / 4, NULL, &msg, NULL, NULL);
+            /* Handed over complete and without its key */
+            if (msg != NULL && (!msg->ready || msg->peer.sz != 0))
+                test_ch_pool_bad[tno]++;
+        }
+        if (msg != NULL) {
+            if (!test_ch_pool_msg_ok(msg, peerId, TEST_CH_POOL_MSG_SZ))
+                test_ch_pool_bad[tno]++;
+            test_ch_pool_out[tno]++;
+            DtlsMsgListDelete(msg, NULL);
+        }
+    }
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+#endif
+
+/* Two threads store into, release from and clear one pool past its budget.
+ * Each message that leaves holds one peer's bytes, and the counters agree. */
+int test_dtls13_ch_pool_threads(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(SINGLE_THREADED)
+    THREAD_TYPE threads[TEST_CH_POOL_THREADS];
+    func_args args[TEST_CH_POOL_THREADS];
+    int i;
+
+    XMEMSET(args, 0, sizeof(args));
+    XMEMSET(test_ch_pool_bad, 0, sizeof(test_ch_pool_bad));
+    XMEMSET(test_ch_pool_out, 0, sizeof(test_ch_pool_out));
+    ExpectTrue(TEST_CH_POOL_PEERS * TEST_DTLS_MSG_RETAINS(1, 1,
+        TEST_CH_POOL_MSG_SZ / 4) > TEST_DTLS_RX_UNVERIFIED_LIMIT);
+    ExpectIntEQ(DtlsChPoolInit(&test_ch_pool_shared), 0);
+    if (EXPECT_FAIL())
+        return EXPECT_RESULT();
+    for (i = 0; i < TEST_CH_POOL_THREADS; i++) {
+        args[i].argc = i;
+        start_thread(test_dtls13_ch_pool_worker, &args[i], &threads[i]);
+    }
+    for (i = 0; i < TEST_CH_POOL_THREADS; i++)
+        join_thread(threads[i]);
+    for (i = 0; i < TEST_CH_POOL_THREADS; i++) {
+        ExpectIntEQ(test_ch_pool_bad[i], 0);
+        ExpectIntGT(test_ch_pool_out[i], 0);
+    }
+    ExpectTrue(test_dtls13_pool_ok(&test_ch_pool_shared));
+    ExpectIntLE(test_dtls13_pool_count(&test_ch_pool_shared),
+        TEST_CH_POOL_PEERS);
+    DtlsChPoolFree(&test_ch_pool_shared, NULL);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Listener c1 sends a HelloRetryRequest and the whole second ClientHello
  * reaches a later listener c2, which completes it with the context's secret,
  * generated or set, and not with one of its own. */
@@ -3195,6 +3458,1376 @@ int test_dtls13_ctx_cookie_secret_no_splice(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Direct pool coverage avoids record parsing and cookie generation masking
+ * admission, LRU, completion and ownership regressions. */
+int test_dtls13_ch_pool_unit(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool pool;
+    byte* data = NULL;
+    byte peerBuf[16];
+    byte alt[8];
+    WOLFSSL_SOCKADDR peer;
+    WOLFSSL_SOCKADDR none;
+    DtlsMsg* current = NULL;
+    DtlsMsg* other = NULL;
+    DtlsMsg* done = NULL;
+    DtlsMsg* h = NULL;
+    size_t base = TEST_DTLS_MSG_RETAINS(sizeof(peerBuf), 1, 0);
+    /* The largest ClientHello the pool takes */
+    word32 len = (word32)(TEST_DTLS_RX_UNVERIFIED_LIMIT -
+        TEST_DTLS_CH_POOL_FIXED(sizeof(peerBuf)));
+    size_t bytes;
+    int i;
+
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectNotNull(data = (byte*)XMALLOC(TEST_DTLS_RX_UNVERIFIED_LIMIT, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_FAIL()) {
+        DtlsChPoolFree(&pool, NULL);
+        return EXPECT_RESULT();
+    }
+    XMEMSET(data, 0x5a, TEST_DTLS_RX_UNVERIFIED_LIMIT);
+    XMEMSET(peerBuf, 0x01, sizeof(peerBuf));
+    peer.sz = sizeof(peerBuf);
+    peer.bufSz = sizeof(peerBuf);
+    peer.sa = peerBuf;
+    XMEMSET(&none, 0, sizeof(none));
+
+    ExpectIntEQ(DtlsChPoolStore(NULL, NULL, &peer, 0, data, len, 0, 1, NULL,
+        &done, NULL, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, NULL, 0, data, len, 0, 1, NULL,
+        &done, NULL, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, 4, 3, 2, NULL,
+        &done, NULL, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectNull(done);
+
+    /* The peer copy is counted */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectNull(done);
+    ExpectNotNull(current = test_dtls13_pool_head(&pool));
+    ExpectIntEQ(current != NULL ? (int)current->peer.bufSz : 0,
+        sizeof(peerBuf));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), base + 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    /* Capacity remains allocated even if the logical address gets shorter */
+    if (EXPECT_SUCCESS())
+        current->peer.sz = 1;
+    ExpectIntEQ(DtlsMsgListRetainedBytes(current), base + 1);
+    if (EXPECT_SUCCESS())
+        current->peer.sz = sizeof(peerBuf);
+    /* A second peer goes after the first */
+    peerBuf[0] = 2;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectNotNull(other = test_dtls13_pool_next(&pool, current));
+    bytes = 2 * (base + 1);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), bytes);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* An empty peer is no key, and a whole message is never held */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &none, 0, data, len, 0, 1, NULL,
+        &done, NULL, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, 4, 0, 4, NULL,
+        &done, NULL, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectNull(done);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), current);
+    ExpectPtrEq(test_dtls13_pool_next(&pool, current), other);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), bytes);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* An impossible completed CH must not evict the current entry or another
+     * one. */
+    peerBuf[0] = 3;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len + 1, 0, 1,
+        NULL, &done, NULL, NULL),
+        DTLS_MSG_STORE_DROPPED);
+    peerBuf[0] = 1;
+    ExpectNull(done);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), current);
+    ExpectPtrEq(test_dtls13_pool_next(&pool, current), other);
+    ExpectIntEQ(current != NULL ? (int)current->bytesReceived : 0, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), bytes);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* A duplicate does not refresh; new bytes do, partial overlaps too */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), current);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, 2, NULL,
+        &done, NULL, NULL), 0);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), other);
+    ExpectPtrEq(test_dtls13_pool_next(&pool, other), current);
+    ExpectNull(test_dtls13_pool_next(&pool, current));
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), bytes + 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    /* Refresh other, making current the oldest again */
+    peerBuf[0] = 2;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 1, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), current);
+    /* A third peer holds half of the largest */
+    peerBuf[0] = 3;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 0, len / 2,
+        NULL, &done, NULL, NULL), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 3);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* Completing the oldest, to the largest the pool holds, evicts both other
+     * entries, never the one extended. The completed message leaves without
+     * its peer. */
+    peerBuf[0] = 1;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, len, 2, len - 2,
+        NULL, &done, NULL, NULL), 0);
+    ExpectPtrEq(done, current);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
+    ExpectNull(test_dtls13_pool_head(&pool));
+    ExpectNotNull(done);
+    if (done != NULL) {
+        ExpectIntEQ(done->ready, 1);
+        ExpectIntEQ(done->peer.sz, 0);
+        ExpectNull(done->peer.sa);
+        ExpectNull(done->next);
+        ExpectNull(done->prev);
+        ExpectBufEQ(done->fullMsg, data, len);
+        ExpectIntEQ(DtlsMsgListRetainedBytes(done),
+            base - sizeof(peerBuf) + len);
+    }
+    DtlsMsgListDelete(done, NULL);
+    done = NULL;
+
+    /* One entry per peer, the newest: another message, or a fragment
+     * contradicting the one held, replaces it */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 0, data, 4, 0, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 0, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    h = test_dtls13_pool_head(&pool);
+    ExpectIntEQ(h != NULL ? (int)h->seq : -1, 1);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 5, 1, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    h = test_dtls13_pool_head(&pool);
+    ExpectIntEQ(h != NULL ? (int)h->sz : -1, 5);
+    h = test_dtls13_pool_head(&pool);
+    ExpectIntEQ(h != NULL ? (int)h->bytesReceived : -1, 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    ExpectNull(done);
+
+    /* A fragment whose bytes differ from those it overlaps replaces the
+     * entry too. Agreeing and disjoint fragments merge. */
+    XMEMSET(alt, 0xa5, sizeof(alt));
+    peerBuf[0] = 2;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 0, 1, NULL,
+        &done, NULL, NULL), 0);
+    peerBuf[0] = 1;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 0, 2, NULL,
+        &done, NULL, NULL), 0);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 1, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, alt, 8, 2, 2, NULL,
+        &done, NULL, NULL), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectNotNull(current = test_dtls13_pool_next(&pool,
+        test_dtls13_pool_head(&pool)));
+    ExpectIntEQ(current != NULL ? (int)current->bytesReceived : -1, 4);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 3, 2, NULL,
+        &done, NULL, NULL), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectNotNull(current = test_dtls13_pool_next(&pool,
+        test_dtls13_pool_head(&pool)));
+    ExpectIntEQ(current != NULL ? (int)current->bytesReceived : -1, 2);
+    ExpectIntEQ(current != NULL && current->fragBucketList != NULL ?
+        (int)current->fragBucketList->m.m.offset : -1, 3);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    /* Every bucket the fragment spans is compared: [4,7) agrees with [3,5)
+     * but not with [6,7), so it replaces the entry */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 8, 6, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1, 2);
+    XMEMSET(alt, 0x5a, 6);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, alt + 4, 8, 4, 3, NULL,
+        &done, NULL, NULL), 0);
+    ExpectNull(done);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectNotNull(current = test_dtls13_pool_next(&pool,
+        test_dtls13_pool_head(&pool)));
+    ExpectIntEQ(current != NULL ? (int)current->bytesReceived : -1, 3);
+    ExpectIntEQ(current != NULL && current->fragBucketList != NULL ?
+        (int)current->fragBucketList->m.m.offset : -1, 4);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    /* The message it completes is all its own */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, alt, 8, 0, 4, NULL,
+        &done, NULL, NULL), 0);
+    ExpectNull(done);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, alt + 7, 8, 7, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectNotNull(done);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    if (done != NULL) {
+        ExpectIntEQ(done->ready, 1);
+        ExpectBufEQ(done->fullMsg, alt, 8);
+    }
+    DtlsMsgListDelete(done, NULL);
+    done = NULL;
+    peerBuf[0] = 2;
+    ExpectNotNull(test_dtls13_pool_head(&pool));
+    h = test_dtls13_pool_head(&pool);
+    ExpectIntEQ(h != NULL ? (int)h->bytesReceived : -1, 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* A fragment opening one more gap than DTLS_FRAG_POOL_SZ is dropped, as
+     * in the receive list; one touching what is held is taken */
+    DtlsChPoolClear(&pool, NULL);
+    peerBuf[0] = 1;
+    for (i = 0; i < DTLS_FRAG_POOL_SZ && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+            2 * DTLS_FRAG_POOL_SZ + 2, 2 * i, 1, NULL, &done, NULL, NULL),
+            0);
+    }
+    ExpectNotNull(current = test_dtls13_pool_head(&pool));
+    ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1,
+        DTLS_FRAG_POOL_SZ);
+    bytes = test_dtls13_pool_bytes(&pool);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        2 * DTLS_FRAG_POOL_SZ + 2, 2 * DTLS_FRAG_POOL_SZ, 1, NULL, &done, NULL,
+        NULL),
+        DTLS_MSG_STORE_DROPPED);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), current);
+    ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1,
+        DTLS_FRAG_POOL_SZ);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), bytes);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        2 * DTLS_FRAG_POOL_SZ + 2, 2 * DTLS_FRAG_POOL_SZ - 1, 1, NULL, &done,
+        NULL, NULL), 0);
+    ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1,
+        DTLS_FRAG_POOL_SZ);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data,
+        2 * DTLS_FRAG_POOL_SZ + 2, 1, 1, NULL, &done, NULL, NULL), 0);
+    ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1,
+        DTLS_FRAG_POOL_SZ - 1);
+    ExpectNull(done);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* Clear */
+    DtlsChPoolClear(&pool, NULL);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
+    ExpectNull(test_dtls13_pool_head(&pool));
+
+#if !defined(WOLFSSL_STATIC_MEMORY) && !defined(XMALLOC_USER) && \
+    !defined(WOLFSSL_HEAP_TEST)
+    /* For a caller with another heap the completed message is rebuilt */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 0, 2,
+        (void*)&pool, &done, NULL, NULL), 0);
+    ExpectNull(done);
+    ExpectNotNull(current = test_dtls13_pool_head(&pool));
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 2, 2,
+        (void*)&pool, &done, NULL, NULL), 0);
+    ExpectNotNull(done);
+    ExpectPtrNE(done, current);
+    if (done != NULL) {
+        ExpectIntEQ(done->ready, 1);
+        ExpectIntEQ(done->type, client_hello);
+        ExpectIntEQ(done->seq, 1);
+        ExpectIntEQ(done->bytesReceived, 4);
+        ExpectIntEQ(done->peer.sz, 0);
+        ExpectBufEQ(done->fullMsg, data, 4);
+    }
+    DtlsMsgListDelete(done, (void*)&pool);
+    done = NULL;
+#endif
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+
+    /* Free leaves nothing, and the pool can be set up again */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 0, 1, NULL,
+        &done, NULL, NULL), 0);
+    DtlsChPoolFree(&pool, NULL);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, 4, 0, 1, NULL,
+        &done, NULL, NULL), 0);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsChPoolFree(&pool, NULL);
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The head check: the contiguous bytes from offset 0, checked in place
+ * whenever they grow. Bytes that are no ClientHello keep the entry, whatever
+ * the fragments. A completed message leaves ready. */
+int test_dtls13_ch_pool_head_check(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_CH_FRAG
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl = NULL;
+    struct test_memio_ctx test_ctx;
+    DtlsChPool pool;
+    byte peerBuf[4];
+    WOLFSSL_SOCKADDR peer;
+    byte data[256];
+    DtlsMsg* out = NULL;
+    DtlsMsg* cur = NULL;
+    byte isTls13 = 0;
+    word32 sz = (word32)sizeof(data);
+    word32 i;
+
+    for (i = 0; i < sz; i++)
+        data[i] = (byte)i;
+    XMEMSET(peerBuf, 0x09, sizeof(peerBuf));
+    peer.sa = peerBuf;
+    peer.sz = peer.bufSz = (unsigned int)sizeof(peerBuf);
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx, &ssl_c, &ssl,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+
+    /* A check needs somewhere to hand an entry and its version */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz, 0, 1, NULL,
+        NULL, ssl, &isTls13), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz, 0, 1, NULL,
+        &out, ssl, NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+
+    /* A fragment past the start leaves no head */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data + 8, sz, 8, 4, NULL,
+        &out, ssl, &isTls13), 0);
+    ExpectNull(out);
+    ExpectNotNull(cur = test_dtls13_pool_head(&pool));
+
+    /* The head from its first byte, a duplicate, and the fragment that
+     * closes the gap so the head takes in the bytes held past it */
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz, 0, 1, NULL,
+        &out, ssl, &isTls13), 0);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data + 1, sz, 1, 3, NULL,
+        &out, ssl, &isTls13), 0);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data, sz, 0, 3, NULL,
+        &out, ssl, &isTls13), 0);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data + 4, sz, 4, 4, NULL,
+        &out, ssl, &isTls13), 0);
+    ExpectNull(out);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), cur);
+    ExpectIntEQ(cur != NULL ? (int)cur->bytesReceived : -1, 12);
+    ExpectIntEQ(cur != NULL ? (int)cur->fragBucketListCount : -1, 1);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* The rest byte by byte: the entry stays, then the whole message leaves,
+     * ready and unchecked */
+    for (i = 12; i < sz && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data + i, sz, i, 1,
+            NULL, &out, ssl, &isTls13), 0);
+        ExpectIntEQ(test_dtls13_pool_count(&pool), i + 1 < sz ? 1 : 0);
+        ExpectIntEQ(out != NULL, i + 1 == sz);
+    }
+    ExpectNotNull(out);
+    ExpectIntEQ(out != NULL ? out->ready : 0, 1);
+    DtlsMsgListDelete(out, NULL);
+    out = NULL;
+
+    DtlsChPoolFree(&pool, NULL);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(XMALLOC_USER) && !defined(XMALLOC_OVERRIDE) && \
+    !defined(WOLFSSL_HEAP_TEST)
+#define TEST_DTLS13_ALLOC_FAIL
+
+/* Allocator that counts and fails allocation test_dtls13_alloc_fail_at,
+ * counted from 1. 0 fails none. */
+static int test_dtls13_allocs;
+static int test_dtls13_alloc_fail_at;
+
+static void* test_dtls13_malloc(size_t sz)
+{
+    if (++test_dtls13_allocs == test_dtls13_alloc_fail_at)
+        return NULL;
+    return malloc(sz);
+}
+
+static void test_dtls13_free(void* p)
+{
+    free(p);
+}
+
+static void* test_dtls13_realloc(void* p, size_t sz)
+{
+    if (++test_dtls13_allocs == test_dtls13_alloc_fail_at)
+        return NULL;
+    return realloc(p, sz);
+}
+
+/* Store the half at off of an 8 byte ClientHello for a caller whose heap is
+ * outHeap, failing allocation failAt of the store */
+static int test_dtls13_adopt_put(DtlsChPool* pool, const byte* data,
+        word32 off, void* outHeap, int failAt, DtlsMsg** out)
+{
+    WOLFSSL_SOCKADDR peer;
+    int id = 1;
+    int ret;
+
+    peer.sz = sizeof(id);
+    peer.bufSz = sizeof(id);
+    peer.sa = &id;
+    test_dtls13_allocs = 0;
+    test_dtls13_alloc_fail_at = failAt;
+    ret = DtlsChPoolStore(pool, NULL, &peer, 1, data + off, 8, off, 4,
+        outHeap, out, NULL, NULL);
+    test_dtls13_alloc_fail_at = 0;
+    return ret;
+}
+#endif
+
+/* An entry the store cannot rebuild for the caller's heap is freed and its
+ * fragment reported as not held. Nothing of it stays in the pool, and the
+ * resend is pooled again. */
+int test_dtls13_ch_pool_adopt_fails(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_ALLOC_FAIL) && defined(USE_WOLFSSL_MEMORY)
+    DtlsChPool pool;
+    wolfSSL_Malloc_cb mf = NULL;
+    wolfSSL_Free_cb ff = NULL;
+    wolfSSL_Realloc_cb rf = NULL;
+    /* Any hint but the pool's makes the store rebuild what it hands over */
+    void* outHeap = (void*)&pool;
+    byte data[8];
+    DtlsMsg* out = NULL;
+    void* p = NULL;
+    int own = 0;
+    int rebuild = 0;
+    int i;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(wolfSSL_GetAllocators(&mf, &ff, &rf), 0);
+    ExpectIntEQ(wolfSSL_SetAllocators(test_dtls13_malloc, test_dtls13_free,
+        test_dtls13_realloc), 0);
+    /* Some ports route XMALLOC past wolfSSL_Malloc */
+    test_dtls13_allocs = 0;
+    test_dtls13_alloc_fail_at = 1;
+    p = XMALLOC(1, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    test_dtls13_alloc_fail_at = 0;
+    if (p != NULL) {
+        XFREE(p, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    else {
+        /* What the completing store allocates, without and with a rebuild */
+        ExpectIntEQ(test_dtls13_adopt_put(&pool, data, 0, NULL, 0, &out),
+            0);
+        ExpectIntEQ(test_dtls13_adopt_put(&pool, data, 4, NULL, 0, &out),
+            0);
+        own = test_dtls13_allocs;
+        ExpectNotNull(out);
+        DtlsMsgListDelete(out, NULL);
+        ExpectIntEQ(test_dtls13_adopt_put(&pool, data, 0, outHeap, 0,
+            &out), 0);
+        ExpectIntEQ(test_dtls13_adopt_put(&pool, data, 4, outHeap, 0,
+            &out), 0);
+        rebuild = test_dtls13_allocs;
+        ExpectNotNull(out);
+        DtlsMsgListDelete(out, outHeap);
+        ExpectIntGT(rebuild, own);
+
+        /* Each allocation of the rebuild fails in turn */
+        for (i = own + 1; i <= rebuild && EXPECT_SUCCESS(); i++) {
+            ExpectIntEQ(test_dtls13_adopt_put(&pool, data, 0, outHeap, 0,
+                &out), 0);
+            ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+            ExpectIntEQ(test_dtls13_adopt_put(&pool, data, 4, outHeap, i,
+                &out), DTLS_MSG_STORE_DROPPED);
+            ExpectNull(out);
+            ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+            ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
+            ExpectTrue(test_dtls13_pool_ok(&pool));
+
+            /* The same fragments again complete the message */
+            ExpectIntEQ(test_dtls13_adopt_put(&pool, data, 0, outHeap, 0,
+                &out), 0);
+            ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+            ExpectIntEQ(test_dtls13_adopt_put(&pool, data, 4, outHeap, 0,
+                &out), 0);
+            ExpectNotNull(out);
+            ExpectIntEQ(out != NULL ? out->ready : -1, 1);
+            DtlsMsgListDelete(out, outHeap);
+            out = NULL;
+        }
+    }
+    wolfSSL_SetAllocators(mf, ff, rf);
+    DtlsChPoolFree(&pool, NULL);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A peer is its address bytes, whatever they look like: the same bytes are
+ * one peer, any differing byte is another, padding of a sockaddr included */
+int test_dtls13_ch_pool_peer_key(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool pool;
+    byte o1[16];
+    byte o2[16];
+    WOLFSSL_SOCKADDR pa;
+    WOLFSSL_SOCKADDR pb;
+    byte data[8];
+    DtlsMsg* done = NULL;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+
+    /* The same bytes from another buffer complete the ClientHello */
+    XMEMSET(o1, 0x01, sizeof(o1));
+    XMEMCPY(o2, o1, sizeof(o2));
+    pa.sa = o1;
+    pa.sz = pa.bufSz = (unsigned int)sizeof(o1);
+    pb.sa = o2;
+    pb.sz = pb.bufSz = (unsigned int)sizeof(o2);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pa, 0, data, 8, 0, 4, NULL, &done,
+        NULL, NULL), 0);
+    ExpectNull(done);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pb, 0, data, 8, 4, 4, NULL, &done,
+        NULL, NULL), 0);
+    ExpectNotNull(done);
+    DtlsMsgListDelete(done, NULL);
+    done = NULL;
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+
+    /* One byte off is another peer */
+    o2[sizeof(o2) - 1] = 0x02;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pa, 0, data, 8, 0, 4, NULL, &done,
+        NULL, NULL), 0);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pb, 0, data, 8, 4, 4, NULL, &done,
+        NULL, NULL), 0);
+    ExpectNull(done);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsChPoolClear(&pool, NULL);
+
+    /* A shorter address is another peer, even as a prefix */
+    pb.sa = o1;
+    pb.sz = pb.bufSz = (unsigned int)sizeof(o1) - 1;
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pa, 0, data, 8, 0, 4, NULL, &done,
+        NULL, NULL), 0);
+    ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pb, 0, data, 8, 4, 4, NULL, &done,
+        NULL, NULL), 0);
+    ExpectNull(done);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+#ifdef HAVE_SOCKADDR
+    /* A sockaddr_in differing only in sin_zero is another peer: the bytes
+     * are not interpreted, so a custom transport's 16-byte id that happens
+     * to read as AF_INET is keyed whole too */
+    {
+        SOCKADDR_IN a4;
+        SOCKADDR_IN b4;
+
+        DtlsChPoolClear(&pool, NULL);
+        XMEMSET(&a4, 0, sizeof(a4));
+        a4.sin_family = WOLFSSL_IP4;
+        a4.sin_port = 4433;
+        a4.sin_addr.s_addr = 0x0100007fU;
+        b4 = a4;
+        XMEMSET(b4.sin_zero, 0xee, sizeof(b4.sin_zero));
+        pa.sa = &a4;
+        pa.sz = pa.bufSz = (unsigned int)sizeof(a4);
+        pb.sa = &b4;
+        pb.sz = pb.bufSz = (unsigned int)sizeof(b4);
+        ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pa, 0, data, 8, 0, 4, NULL,
+            &done, NULL, NULL), 0);
+        ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &pb, 0, data, 8, 4, 4, NULL,
+            &done, NULL, NULL), 0);
+        ExpectNull(done);
+        ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+        ExpectTrue(test_dtls13_pool_ok(&pool));
+    }
+#endif
+
+    DtlsChPoolFree(&pool, NULL);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Every server context initializes the ClientHello pool and has a cookie
+ * secret lock. A client context's pool takes nothing. */
+int test_dtls13_ch_pool_ctx_init(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX* tls = NULL;
+    WOLFSSL_CTX* dtls = NULL;
+#ifndef NO_WOLFSSL_CLIENT
+    WOLFSSL_CTX* client = NULL;
+#endif
+    byte peerBuf[4];
+    WOLFSSL_SOCKADDR peer;
+    byte data[8];
+    DtlsMsg* done = NULL;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    XMEMSET(peerBuf, 0x07, sizeof(peerBuf));
+    peer.sa = peerBuf;
+    peer.sz = peer.bufSz = (unsigned int)sizeof(peerBuf);
+
+    ExpectNotNull(tls = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectNotNull(dtls = wolfSSL_CTX_new(wolfDTLSv1_3_server_method()));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(tls->dtlsChPool.ready, 1);
+        ExpectIntEQ(dtls->dtlsChPool.ready, 1);
+#ifndef SINGLE_THREADED
+        ExpectNotNull(tls->cookieSecret.lock);
+        ExpectNotNull(dtls->cookieSecret.lock);
+#endif
+        ExpectIntEQ(DtlsChPoolStore(&dtls->dtlsChPool, dtls->heap, &peer, 0,
+            data, 8, 0, 4, NULL, &done, NULL, NULL), 0);
+        ExpectIntEQ(test_dtls13_pool_count(&dtls->dtlsChPool), 1);
+    }
+#ifndef NO_WOLFSSL_CLIENT
+    ExpectNotNull(client = wolfSSL_CTX_new(wolfDTLSv1_3_client_method()));
+    if (client != NULL) {
+        ExpectIntEQ(client->dtlsChPool.ready, 0);
+        ExpectIntEQ(DtlsChPoolStore(&client->dtlsChPool, client->heap, &peer, 0,
+            data, 8, 0, 4, NULL, &done, NULL,
+            NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectNull(done);
+        DtlsChPoolClear(&client->dtlsChPool, client->heap);
+    }
+    wolfSSL_CTX_free(client);
+#endif
+    wolfSSL_CTX_free(tls);
+    wolfSSL_CTX_free(dtls);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* One budget for all peers. Eviction takes the least recently progressed
+ * entry of the pool. A store makes room for what its fragment adds. */
+int test_dtls13_ch_pool_budget(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool pool;
+    byte* data = NULL;
+    /* An entry is more than the largest ClientHello leaves of the budget */
+    const word32 first = TEST_DTLS_CH_POOL_HELD;
+    const word32 msgSz = 8 * first;
+    size_t entry = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, first);
+    size_t left;
+    size_t bytes = 0;
+    /* The largest ClientHello the pool takes */
+    word32 bigSz = (word32)(TEST_DTLS_RX_UNVERIFIED_LIMIT -
+        TEST_DTLS_CH_POOL_FIXED(sizeof(int)));
+    int capacity = (int)(TEST_DTLS_RX_UNVERIFIED_LIMIT / entry);
+    /* The four oldest peers, in order, and the newest */
+    const int a = 1, e = 2, b = 3, c = 4;
+    int d, w, x, y, z;
+    int i;
+    DtlsMsg* m = NULL;
+
+    left = TEST_DTLS_RX_UNVERIFIED_LIMIT - (size_t)capacity * entry;
+    ExpectIntGT(capacity, 4);
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectNotNull(data = (byte*)XMALLOC(TEST_DTLS_RX_UNVERIFIED_LIMIT, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_FAIL()) {
+        DtlsChPoolFree(&pool, NULL);
+        return EXPECT_RESULT();
+    }
+    XMEMSET(data, 0x5a, TEST_DTLS_RX_UNVERIFIED_LIMIT);
+
+    for (i = 1; i <= capacity && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_dtls13_pool_put(&pool, i, data, msgSz, 0, first), 0);
+        ExpectIntEQ(test_dtls13_pool_count(&pool), i);
+        ExpectTrue(test_dtls13_pool_bytes(&pool) == (size_t)i * entry);
+        ExpectTrue(test_dtls13_pool_ok(&pool));
+    }
+    d = capacity;
+
+    /* A duplicate of a at capacity adds nothing and evicts nothing. a stays
+     * the oldest. */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, a, data, msgSz, 0, first), 0);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), test_dtls13_held_for(&pool, a));
+    ExpectNotNull(test_dtls13_held_for(&pool, e));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), capacity);
+    ExpectTrue(test_dtls13_pool_bytes(&pool) == (size_t)capacity * entry);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    /* A new peer evicts a and nothing else. The next one evicts e. */
+    w = capacity + 1;
+    ExpectIntEQ(test_dtls13_pool_put(&pool, w, data, msgSz, 0, first), 0);
+    ExpectNull(test_dtls13_held_for(&pool, a));
+    ExpectPtrEq(test_dtls13_pool_head(&pool), test_dtls13_held_for(&pool, e));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), capacity);
+    x = w + 1;
+    ExpectIntEQ(test_dtls13_pool_put(&pool, x, data, msgSz, 0, first), 0);
+    ExpectNull(test_dtls13_held_for(&pool, e));
+    ExpectNotNull(test_dtls13_held_for(&pool, w));
+    ExpectNotNull(test_dtls13_held_for(&pool, x));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), capacity);
+    ExpectTrue(test_dtls13_pool_bytes(&pool) == (size_t)capacity * entry);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), test_dtls13_held_for(&pool, b));
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* With d gone its bytes are free. New bytes make b the newest. */
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL_SOCKADDR peer;
+
+        peer.sz = sizeof(d);
+        peer.bufSz = sizeof(d);
+        peer.sa = &d;
+        DtlsMsgListDelete(test_dtls13_pool_unlink(&pool, &peer), NULL);
+    }
+    ExpectIntEQ(test_dtls13_pool_count(&pool), capacity - 1);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, b, data, msgSz, first, 1), 0);
+    ExpectNotNull(m = test_dtls13_held_for(&pool, b));
+    ExpectPtrEq(pool.tail, m);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), test_dtls13_held_for(&pool, c));
+    ExpectTrue(test_dtls13_pool_bytes(&pool) ==
+        (size_t)(capacity - 1) * entry + 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* y needs just more than is left: it evicts c, the oldest, and not b */
+    y = x + 1;
+    ExpectIntEQ(test_dtls13_pool_put(&pool, y, data, msgSz, 0,
+        first + (word32)left), 0);
+    ExpectNull(test_dtls13_held_for(&pool, c));
+    ExpectNotNull(test_dtls13_held_for(&pool, b));
+    ExpectNotNull(test_dtls13_held_for(&pool, y));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), capacity - 1);
+    ExpectTrue(test_dtls13_pool_bytes(&pool) ==
+        (size_t)(capacity - 1) * entry + 1 + left);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* One more byte than the largest ClientHello the pool takes is dropped
+     * before anything is evicted */
+    z = y + 1;
+    bytes = test_dtls13_pool_bytes(&pool);
+    i = test_dtls13_pool_count(&pool);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, z, data, bigSz + 1, 0, 1),
+        DTLS_MSG_STORE_DROPPED);
+    ExpectTrue(test_dtls13_pool_bytes(&pool) == bytes);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), i);
+    /* z holds one byte of the largest. The rest but its last byte evicts
+     * every other entry, and the last byte completes it. */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, z, data, bigSz, 0, 1), 0);
+    ExpectNotNull(test_dtls13_held_for(&pool, z));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), i + 1);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, z, data, bigSz, 1, bigSz - 2),
+        0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_bytes(&pool) ==
+        TEST_DTLS_MSG_RETAINS(sizeof(int), 1, bigSz - 1));
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    ExpectIntEQ(test_dtls13_pool_put(&pool, z, data, bigSz, bigSz - 1, 1),
+        0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    DtlsChPoolFree(&pool, NULL);
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The storing peer's own entry is never evicted: when it is the oldest of
+ * the pool, the entry behind it goes. The list follows the head as it
+ * leaves. */
+int test_dtls13_ch_pool_evict_behind_own(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool pool;
+    byte* data = NULL;
+    const word32 msgSz = 1024;
+    const word32 first = 16;
+    size_t entry = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, first);
+    int capacity = (int)(TEST_DTLS_RX_UNVERIFIED_LIMIT / entry);
+    word32 left = (word32)(TEST_DTLS_RX_UNVERIFIED_LIMIT -
+        (size_t)capacity * entry);
+    DtlsMsg* m = NULL;
+    DtlsMsg* n = NULL;
+    /* In the order they are stored */
+    int p = 1, r = 2, q = 3;
+    int i;
+
+    ExpectIntGT(capacity, 3);
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectNotNull(data = (byte*)XMALLOC(TEST_DTLS_RX_UNVERIFIED_LIMIT, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_FAIL()) {
+        DtlsChPoolFree(&pool, NULL);
+        return EXPECT_RESULT();
+    }
+    XMEMSET(data, 0x5a, TEST_DTLS_RX_UNVERIFIED_LIMIT);
+
+    /* p is the oldest with r behind it, q and the rest younger, until full */
+    for (i = 1; i <= capacity && EXPECT_SUCCESS(); i++)
+        ExpectIntEQ(test_dtls13_pool_put(&pool, i, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), capacity);
+    ExpectPtrEq(test_dtls13_pool_head(&pool), test_dtls13_held_for(&pool, p));
+    ExpectPtrEq(test_dtls13_pool_next(&pool, test_dtls13_held_for(&pool, p)),
+        test_dtls13_held_for(&pool, r));
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    /* p grows past what is left: r goes, the oldest but p, not q */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, msgSz, first, left + 1),
+        0);
+    ExpectNull(test_dtls13_held_for(&pool, r));
+    ExpectNotNull(test_dtls13_held_for(&pool, q));
+    ExpectNotNull(m = test_dtls13_held_for(&pool, p));
+    ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1,
+        (int)(first + left + 1));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), capacity - 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsChPoolClear(&pool, NULL);
+
+    /* The head leaves, to the tail on new bytes, and is the only entry once
+     * the other completes */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, r, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, msgSz, first, 1), 0);
+    ExpectNotNull(m = test_dtls13_held_for(&pool, p));
+    ExpectNotNull(n = test_dtls13_held_for(&pool, r));
+    ExpectPtrEq(pool.head, n);
+    ExpectPtrEq(pool.tail, m);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    ExpectIntEQ(test_dtls13_pool_put(&pool, r, data, msgSz, first,
+        msgSz - first), 0);
+    ExpectPtrEq(pool.head, m);
+    ExpectPtrEq(pool.tail, m);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    DtlsChPoolFree(&pool, NULL);
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The pool counts what an entry really retains after each store: nothing
+ * more for a duplicate, its new bytes for a merge, a bucket more for a gap. */
+int test_dtls13_ch_pool_accounting(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool pool;
+    byte data[64];
+    size_t overhead = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, 0);
+    int p = 1;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, 64, 0, 8), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), overhead + 8);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, 64, 0, 8), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), overhead + 8);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, 64, 4, 8), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), overhead + 12);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, 64, 20, 4), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool),
+        TEST_DTLS_MSG_RETAINS(sizeof(int), 2, 16));
+    /* Closing the gap gives the bucket back */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, 64, 12, 8), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), overhead + 24);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsChPoolFree(&pool, NULL);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* When the storing peer's own entry is the oldest of the pool, the oldest of
+ * the others goes for it. With nothing but the peer's entry the largest
+ * ClientHello fits whatever the order of its fragments, and completes. */
+int test_dtls13_ch_pool_evict_own_oldest(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool pool;
+    byte* data = NULL;
+    size_t overhead = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, 0);
+    word32 third = (word32)(TEST_DTLS_RX_UNVERIFIED_LIMIT / 3 - overhead);
+    word32 half = (word32)(TEST_DTLS_RX_UNVERIFIED_LIMIT / 2 - overhead);
+    word32 bigSz = (word32)(TEST_DTLS_RX_UNVERIFIED_LIMIT -
+        TEST_DTLS_CH_POOL_FIXED(sizeof(int)));
+    /* What three thirds leave of the budget */
+    word32 left = (word32)(TEST_DTLS_RX_UNVERIFIED_LIMIT -
+        3 * (TEST_DTLS_RX_UNVERIFIED_LIMIT / 3));
+    /* What the largest ClientHello retains with every bucket allowed and one
+     * byte missing in each gap: the most of any entry */
+    size_t most = TEST_DTLS_CH_POOL_FIXED(sizeof(int)) + bigSz -
+        (DTLS_FRAG_POOL_SZ - 1);
+    word32 off = 2 * DTLS_FRAG_POOL_SZ - 1;
+    DtlsMsg* m = NULL;
+    /* In the order they are stored */
+    int p = 1, q = 2, r = 3;
+    int i;
+
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectNotNull(data = (byte*)XMALLOC(TEST_DTLS_RX_UNVERIFIED_LIMIT, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_FAIL()) {
+        DtlsChPoolFree(&pool, NULL);
+        return EXPECT_RESULT();
+    }
+    XMEMSET(data, 0x5a, TEST_DTLS_RX_UNVERIFIED_LIMIT);
+
+    /* p, q, r, a third of the budget each: one byte more for p than is left
+     * evicts q, the oldest but p, and not r */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, third + 4, 0, third), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, q, data, third + 4, 0, third), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, r, data, third + 4, 0, third), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 3);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, third + 4, third,
+        left + 1), 0);
+    ExpectNull(test_dtls13_held_for(&pool, q));
+    ExpectNotNull(test_dtls13_held_for(&pool, r));
+    ExpectNotNull(m = test_dtls13_held_for(&pool, p));
+    ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1,
+        (int)(third + left + 1));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsChPoolClear(&pool, NULL);
+
+    /* p and q, half each: p's growth evicts q, the only other entry */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, half + 2, 0, half), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, q, data, half + 2, 0, half), 0);
+    ExpectTrue(test_dtls13_pool_bytes(&pool) == TEST_DTLS_RX_UNVERIFIED_LIMIT);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, half + 2, half, 1), 0);
+    ExpectNull(test_dtls13_held_for(&pool, q));
+    ExpectNotNull(m = test_dtls13_held_for(&pool, p));
+    ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1, (int)half + 1);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsChPoolClear(&pool, NULL);
+
+    /* Nothing but p, holding two buckets of the largest ClientHello: the
+     * rest merges into the second and fits */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, bigSz, 0, 1), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, bigSz, 2, 1), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, bigSz, 3, bigSz - 3), 0);
+    ExpectNotNull(m = test_dtls13_held_for(&pool, p));
+    ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1, (int)bigSz - 1);
+    ExpectIntEQ(m != NULL ? (int)m->fragBucketListCount : -1, 2);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    DtlsChPoolClear(&pool, NULL);
+
+    /* Nothing but p, holding every bucket allowed, a byte each. The rest but
+     * a byte in each gap is held: no entry retains more. The bytes in the
+     * gaps complete the message. */
+    for (i = 0; i < DTLS_FRAG_POOL_SZ && EXPECT_SUCCESS(); i++)
+        ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, bigSz, 2 * i, 1), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, bigSz, off, bigSz - off),
+        0);
+    ExpectNotNull(m = test_dtls13_held_for(&pool, p));
+    ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1,
+        (int)bigSz - (DTLS_FRAG_POOL_SZ - 1));
+    ExpectIntEQ(m != NULL ? (int)m->fragBucketListCount : -1,
+        DTLS_FRAG_POOL_SZ);
+    ExpectTrue(test_dtls13_pool_bytes(&pool) == most);
+    ExpectTrue(most <= TEST_DTLS_RX_UNVERIFIED_LIMIT);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    for (i = 0; i < DTLS_FRAG_POOL_SZ - 1 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+        ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, bigSz, 2 * i + 1, 1),
+            0);
+    }
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
+
+    DtlsChPoolFree(&pool, NULL);
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fragment opening one gap too many is refused before room is made for it:
+ * at capacity no entry goes, and the counter is what the entries retain. */
+int test_dtls13_ch_pool_bucket_cap(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool pool;
+    byte* data = NULL;
+    const word32 msgSz = 512;
+    const word32 first = 16;
+    const word32 gapSz = 2 * DTLS_FRAG_POOL_SZ + first;
+    size_t entry = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, first);
+    size_t held = 0;
+    int capacity = 0;
+    DtlsMsg* m = NULL;
+    int p = 1;
+    int r = 2;
+    int id;
+    int i;
+
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectNotNull(data = (byte*)XMALLOC(msgSz, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_FAIL()) {
+        DtlsChPoolFree(&pool, NULL);
+        return EXPECT_RESULT();
+    }
+    XMEMSET(data, 0x5a, msgSz);
+    for (i = 0; i < DTLS_FRAG_POOL_SZ && EXPECT_SUCCESS(); i++)
+        ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, gapSz, 2 * i, 1), 0);
+    ExpectNotNull(m = test_dtls13_held_for(&pool, p));
+    ExpectIntEQ(m != NULL ? (int)m->fragBucketListCount : -1,
+        DTLS_FRAG_POOL_SZ);
+    held = test_dtls13_pool_bytes(&pool);
+
+    /* With room: refused, nothing changes */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, gapSz,
+        2 * DTLS_FRAG_POOL_SZ, first), DTLS_MSG_STORE_DROPPED);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), held);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    /* An empty fragment there opens no gap: taken, nothing changes */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, gapSz,
+        2 * DTLS_FRAG_POOL_SZ, 0), 0);
+    ExpectIntEQ(m != NULL ? (int)m->fragBucketListCount : -1,
+        DTLS_FRAG_POOL_SZ);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool), held);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* At capacity, r behind p and the rest younger: the fragment is refused
+     * and r stays */
+    capacity = (int)((TEST_DTLS_RX_UNVERIFIED_LIMIT - held) / entry);
+    ExpectIntGT(capacity, 1);
+    for (i = 0, id = r; i < capacity && EXPECT_SUCCESS(); i++, id++)
+        ExpectIntEQ(test_dtls13_pool_put(&pool, id, data, msgSz, 0, first), 0);
+    ExpectIntEQ(test_dtls13_pool_count(&pool), capacity + 1);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, gapSz,
+        2 * DTLS_FRAG_POOL_SZ, first), DTLS_MSG_STORE_DROPPED);
+    ExpectNotNull(test_dtls13_held_for(&pool, r));
+    ExpectIntEQ(test_dtls13_pool_count(&pool), capacity + 1);
+    ExpectIntEQ(m != NULL ? (int)m->fragBucketListCount : -1,
+        DTLS_FRAG_POOL_SZ);
+    ExpectIntEQ(test_dtls13_pool_bytes(&pool),
+        held + (size_t)capacity * entry);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    DtlsChPoolFree(&pool, NULL);
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* Whether the pool holds exactly the peers ids names, one digit each, in that
+ * order, read from the head forwards and from the tail backwards */
+static int test_dtls13_pool_order(const DtlsChPool* p, const char* ids)
+{
+    const DtlsMsg* m;
+    int n = (int)XSTRLEN(ids);
+    int id;
+    int i;
+
+    for (i = 0, m = p->head; m != NULL; i++, m = m->next) {
+        id = i < n ? ids[i] - '0' : 0;
+        if (m->peer.sz != sizeof(int) ||
+                XMEMCMP(m->peer.sa, &id, sizeof(int)) != 0)
+            return 0;
+    }
+    if (i != n)
+        return 0;
+    for (i = n - 1, m = p->tail; m != NULL; i--, m = m->prev) {
+        id = i >= 0 ? ids[i] - '0' : 0;
+        if (XMEMCMP(m->peer.sa, &id, sizeof(int)) != 0)
+            return 0;
+    }
+    return i == -1;
+}
+#endif
+
+/* The pool's list stays linked both ways, in the order the entries last
+ * gained bytes, whichever entry leaves and however: the only one, the head,
+ * one in the middle, the tail. An entry is found wherever it is. The counter
+ * follows the entries and is 0 when the pool empties. */
+int test_dtls13_ch_pool_list(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool pool;
+    byte data[32];
+    const word32 msgSz = (word32)sizeof(data);
+    const word32 piece = 4;
+    size_t entry = TEST_DTLS_MSG_RETAINS(sizeof(int), 1, piece);
+    static const char* const five[] = { "1", "12", "123", "1234", "12345" };
+    int i;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(DtlsChPoolInit(&pool), 0);
+    ExpectNull(pool.head);
+    ExpectNull(pool.tail);
+    ExpectIntEQ(pool.bytes, 0);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* The only entry is head and tail. Completed, the pool is empty. */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 1, data, msgSz, 0, piece), 0);
+    ExpectNotNull(pool.head);
+    ExpectPtrEq(pool.head, pool.tail);
+    ExpectTrue(pool.bytes == entry);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 1, data, msgSz, piece,
+        msgSz - piece), 0);
+    ExpectNull(pool.head);
+    ExpectNull(pool.tail);
+    ExpectIntEQ(pool.bytes, 0);
+
+    /* Five peers, in the order they stored */
+    for (i = 0; i < 5; i++) {
+        ExpectIntEQ(test_dtls13_pool_put(&pool, i + 1, data, msgSz, 0, piece),
+            0);
+        ExpectTrue(test_dtls13_pool_order(&pool, five[i]));
+        ExpectTrue(test_dtls13_pool_ok(&pool));
+    }
+    ExpectTrue(pool.bytes == 5 * entry);
+    /* An entry is found at the head, in the middle and at the tail: a
+     * duplicate adds no entry and moves none */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 1, data, msgSz, 0, piece), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 3, data, msgSz, 0, piece), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 5, data, msgSz, 0, piece), 0);
+    ExpectTrue(test_dtls13_pool_order(&pool, "12345"));
+    ExpectTrue(pool.bytes == 5 * entry);
+
+    /* One completes in the middle, then the head, then the tail */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 3, data, msgSz, piece,
+        msgSz - piece), 0);
+    ExpectTrue(test_dtls13_pool_order(&pool, "1245"));
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 1, data, msgSz, piece,
+        msgSz - piece), 0);
+    ExpectTrue(test_dtls13_pool_order(&pool, "245"));
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 5, data, msgSz, piece,
+        msgSz - piece), 0);
+    ExpectTrue(test_dtls13_pool_order(&pool, "24"));
+    ExpectTrue(pool.bytes == 2 * entry);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* New bytes move an entry to the tail: from the head, from the tail,
+     * where it stays, and from the middle */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 2, data, msgSz, piece, piece), 0);
+    ExpectTrue(test_dtls13_pool_order(&pool, "42"));
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 2, data, msgSz, 2 * piece, piece),
+        0);
+    ExpectTrue(test_dtls13_pool_order(&pool, "42"));
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 6, data, msgSz, 0, piece), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 7, data, msgSz, 0, piece), 0);
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 2, data, msgSz, 3 * piece, piece),
+        0);
+    ExpectTrue(test_dtls13_pool_order(&pool, "4672"));
+    ExpectTrue(pool.bytes == 4 * entry + 3 * piece);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* An entry between two that moved completes */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 6, data, msgSz, piece,
+        msgSz - piece), 0);
+    ExpectTrue(test_dtls13_pool_order(&pool, "472"));
+    ExpectTrue(pool.bytes == 3 * entry + 3 * piece);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+    /* A contradicted entry leaves from the head: its successor is the tail */
+    ExpectIntEQ(test_dtls13_pool_put(&pool, 4, data, msgSz + 1, 0, piece), 0);
+    ExpectTrue(test_dtls13_pool_order(&pool, "724"));
+    ExpectTrue(pool.bytes == 3 * entry + 3 * piece);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    /* A clear takes all */
+    DtlsChPoolClear(&pool, NULL);
+    ExpectNull(pool.head);
+    ExpectNull(pool.tail);
+    ExpectIntEQ(pool.bytes, 0);
+    ExpectTrue(test_dtls13_pool_ok(&pool));
+
+    DtlsChPoolFree(&pool, NULL);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(SINGLE_THREADED)
+#define TEST_CH_STRESS_THREADS 4
+#define TEST_CH_STRESS_OPS     4000
+/* Ids a thread stores for. The first TEST_CH_STRESS_OWN name peers of that
+ * thread alone, the rest peers all threads share. */
+#define TEST_CH_STRESS_PEERS   64
+#define TEST_CH_STRESS_OWN     16
+#define TEST_CH_STRESS_MSG_SZ  ((TEST_DTLS_RX_UNVERIFIED_LIMIT / 8) & ~3)
+
+static DtlsChPool test_ch_stress_pool;
+static int test_ch_stress_bad[TEST_CH_STRESS_THREADS + 1];
+static int test_ch_stress_out[TEST_CH_STRESS_THREADS];
+static int test_ch_stress_snaps;
+static int test_ch_stress_running;
+static wolfSSL_Mutex test_ch_stress_mutex;
+static byte test_ch_stress_data[TEST_CH_STRESS_THREADS][TEST_CH_STRESS_MSG_SZ];
+
+/* With the pool locked: the list is linked both ways, the counter is what
+ * its entries retain, and that is within the budget. */
+static int test_ch_stress_snapshot(DtlsChPool* p)
+{
+    int ok;
+
+    if (wc_LockMutex(&p->lock) != 0)
+        return 0;
+    ok = test_dtls13_pool_ok(p) &&
+        p->bytes <= TEST_DTLS_RX_UNVERIFIED_LIMIT;
+    wc_UnLockMutex(&p->lock);
+    return ok;
+}
+
+static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_stress_worker(void* args)
+{
+    int tno = ((func_args*)args)->argc;
+    word32 rnd = 0x85ebca6bU * (word32)(tno + 1);
+    byte addr[2];
+    byte* data = test_ch_stress_data[tno];
+    WOLFSSL_SOCKADDR peer;
+    int i;
+
+    peer.sz = sizeof(addr);
+    peer.bufSz = sizeof(addr);
+    peer.sa = addr;
+    for (i = 0; i < TEST_CH_STRESS_OPS; i++) {
+        DtlsMsg* msg = NULL;
+        word32 op;
+        word32 quarter;
+
+        rnd = rnd * 1103515245U + 12345U;
+        addr[0] = (byte)((rnd >> 16) % TEST_CH_STRESS_PEERS);
+        addr[1] = addr[0] < TEST_CH_STRESS_OWN ? (byte)tno : 0x42;
+        op = (rnd >> 8) % 256;
+        quarter = (rnd >> 24) % 4;
+        XMEMSET(data, addr[0] + 1, TEST_CH_STRESS_MSG_SZ);
+        if (op < 24) {
+            /* Still keyed on its peer */
+            msg = test_dtls13_pool_unlink(&test_ch_stress_pool, &peer);
+            if (msg != NULL && msg->peer.sz != peer.sz)
+                test_ch_stress_bad[tno]++;
+        }
+        else {
+            /* No check: the bytes are no ClientHello */
+            (void)DtlsChPoolStore(&test_ch_stress_pool, NULL, &peer, 1, data,
+                TEST_CH_STRESS_MSG_SZ, quarter * (TEST_CH_STRESS_MSG_SZ / 4),
+                TEST_CH_STRESS_MSG_SZ / 4, NULL, &msg, NULL, NULL);
+            /* Handed over complete and without its key */
+            if (msg != NULL && (!msg->ready || msg->peer.sz != 0))
+                test_ch_stress_bad[tno]++;
+        }
+        if (msg != NULL) {
+            if (!test_ch_pool_msg_ok(msg, addr[0], TEST_CH_STRESS_MSG_SZ))
+                test_ch_stress_bad[tno]++;
+            test_ch_stress_out[tno]++;
+            DtlsMsgListDelete(msg, NULL);
+        }
+    }
+    if (wc_LockMutex(&test_ch_stress_mutex) == 0) {
+        test_ch_stress_running--;
+        wc_UnLockMutex(&test_ch_stress_mutex);
+    }
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+
+/* Checks the pool while the workers run, until they are done. It sleeps
+ * between snapshots: a snapshot holds the pool lock, and mutexes are not
+ * fair, so without the sleep the workers starve on some schedulers. */
+static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_stress_monitor(void* args)
+{
+    int running = 1;
+
+    (void)args;
+    while (running > 0) {
+        if (!test_ch_stress_snapshot(&test_ch_stress_pool))
+            test_ch_stress_bad[TEST_CH_STRESS_THREADS]++;
+        test_ch_stress_snaps++;
+        XSLEEP_MS(1);
+        if (wc_LockMutex(&test_ch_stress_mutex) != 0)
+            break;
+        running = test_ch_stress_running;
+        wc_UnLockMutex(&test_ch_stress_mutex);
+    }
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+#endif
+
+/* Threads store, complete and release ClientHellos of many peers, shared and
+ * their own, in one pool, past its budget, while one checks the list and that
+ * the budget holds. */
+int test_dtls13_ch_pool_stress_threads(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(SINGLE_THREADED)
+    THREAD_TYPE threads[TEST_CH_STRESS_THREADS + 1];
+    func_args args[TEST_CH_STRESS_THREADS + 1];
+    int out = 0;
+    int i;
+
+    XMEMSET(args, 0, sizeof(args));
+    XMEMSET(test_ch_stress_bad, 0, sizeof(test_ch_stress_bad));
+    XMEMSET(test_ch_stress_out, 0, sizeof(test_ch_stress_out));
+    test_ch_stress_snaps = 0;
+    test_ch_stress_running = TEST_CH_STRESS_THREADS;
+    ExpectTrue(TEST_CH_STRESS_PEERS * TEST_DTLS_MSG_RETAINS(2, 1,
+        TEST_CH_STRESS_MSG_SZ / 4) > TEST_DTLS_RX_UNVERIFIED_LIMIT);
+    ExpectIntEQ(wc_InitMutex(&test_ch_stress_mutex), 0);
+    ExpectIntEQ(DtlsChPoolInit(&test_ch_stress_pool), 0);
+    if (EXPECT_FAIL())
+        return EXPECT_RESULT();
+    for (i = 0; i <= TEST_CH_STRESS_THREADS; i++) {
+        args[i].argc = i;
+        start_thread(i < TEST_CH_STRESS_THREADS ?
+            test_dtls13_ch_stress_worker : test_dtls13_ch_stress_monitor,
+            &args[i], &threads[i]);
+    }
+    for (i = 0; i <= TEST_CH_STRESS_THREADS; i++)
+        join_thread(threads[i]);
+    for (i = 0; i < TEST_CH_STRESS_THREADS; i++) {
+        ExpectIntEQ(test_ch_stress_bad[i], 0);
+        out += test_ch_stress_out[i];
+    }
+    ExpectIntEQ(test_ch_stress_bad[TEST_CH_STRESS_THREADS], 0);
+    ExpectIntGT(test_ch_stress_snaps, 0);
+    ExpectIntGT(out, 0);
+    ExpectTrue(test_dtls13_pool_ok(&test_ch_stress_pool));
+    ExpectIntLE(test_dtls13_pool_count(&test_ch_stress_pool),
+        TEST_CH_STRESS_PEERS +
+        (TEST_CH_STRESS_THREADS - 1) * TEST_CH_STRESS_OWN);
+    DtlsChPoolFree(&test_ch_stress_pool, NULL);
+    ExpectIntEQ(test_dtls13_pool_bytes(&test_ch_stress_pool), 0);
+    ExpectIntEQ(wc_FreeMutex(&test_ch_stress_mutex), 0);
 #endif
     return EXPECT_RESULT();
 }

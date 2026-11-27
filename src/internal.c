@@ -3194,6 +3194,14 @@ int InitSSL_Ctx(WOLFSSL_CTX* ctx, WOLFSSL_METHOD* method, void* heap)
     (void)ret;
 #endif
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    if (method->side != WOLFSSL_CLIENT_END &&
+            DtlsChPoolInit(&ctx->dtlsChPool) != 0) {
+        WOLFSSL_MSG("Bad mutex init");
+        WOLFSSL_ERROR_VERBOSE(BAD_MUTEX_E);
+        return BAD_MUTEX_E;
+    }
+#endif
 #if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
     !defined(NO_WOLFSSL_SERVER)
     if (method->side != WOLFSSL_CLIENT_END) {
@@ -3722,6 +3730,10 @@ void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
     wolfSSL_local_FreeEchConfigs(ctx->echConfigs, ctx->heap);
     ctx->echConfigs = NULL;
+#endif
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    /* No object holds a reference any more, so none reaches the pool */
+    DtlsChPoolFree(&ctx->dtlsChPool, ctx->heap);
 #endif
 #if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
     !defined(NO_WOLFSSL_SERVER)
@@ -11695,6 +11707,9 @@ void DtlsMsgDelete(DtlsMsg* item, void* heap)
             item->fragBucketList = next;
         }
         XFREE(item->raw, heap, DYNAMIC_TYPE_DTLS_FRAG);
+#ifdef WOLFSSL_DTLS_CH_FRAG
+        XFREE(item->peer.sa, heap, DYNAMIC_TYPE_SOCKADDR);
+#endif
         XFREE(item, heap, DYNAMIC_TYPE_DTLS_MSG);
     }
 }
@@ -11711,6 +11726,8 @@ void DtlsMsgListDelete(DtlsMsg* head, void* heap)
     }
 }
 
+/* The bytes msg retains: itself, its buckets with their payload and its peer
+ * key */
 static size_t DtlsMsgRetainedBytes(const DtlsMsg* msg)
 {
     /* Buckets never overlap, so their payload adds up to bytesReceived; a
@@ -11718,6 +11735,9 @@ static size_t DtlsMsgRetainedBytes(const DtlsMsg* msg)
     size_t bytes = sizeof(DtlsMsg) + msg->bytesReceived +
         ((size_t)msg->fragBucketListCount + (msg->raw != NULL ? 1 : 0)) *
             sizeof(DtlsFragBucket);
+#ifdef WOLFSSL_DTLS_CH_FRAG
+    bytes += msg->peer.bufSz;
+#endif
     return bytes;
 }
 
@@ -12382,6 +12402,362 @@ int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq, const byte* data,
     }
 }
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* Whether msg is keyed on peer's bytes */
+static int DtlsMsgPeerEqual(const DtlsMsg* msg, const WOLFSSL_SOCKADDR* peer)
+{
+    return msg->peer.sz == peer->sz &&
+        XMEMCMP(msg->peer.sa, peer->sa, peer->sz) == 0;
+}
+
+/* Key msg on a copy of peer's bytes */
+static int DtlsMsgSetPeer(DtlsMsg* msg, const WOLFSSL_SOCKADDR* peer,
+                          void* heap)
+{
+    if (wolfssl_local_SockAddrSet(&msg->peer, peer->sa, peer->sz, heap) !=
+            WOLFSSL_SUCCESS)
+        return MEMORY_E;
+    return 0;
+}
+
+static int DtlsChPoolLock(DtlsChPool* pool)
+{
+#ifndef SINGLE_THREADED
+    return wc_LockMutex(&pool->lock);
+#else
+    (void)pool;
+    return 0;
+#endif
+}
+
+static void DtlsChPoolUnlock(DtlsChPool* pool)
+{
+#ifndef SINGLE_THREADED
+    wc_UnLockMutex(&pool->lock);
+#else
+    (void)pool;
+#endif
+}
+
+/* Put msg at the tail, the most recently progressed end, and count it. */
+static void DtlsChPoolAppend(DtlsChPool* pool, DtlsMsg* msg)
+{
+    msg->next = NULL;
+    msg->prev = pool->tail;
+    if (pool->tail != NULL)
+        pool->tail->next = msg;
+    else
+        pool->head = msg;
+    pool->tail = msg;
+    pool->bytes += DtlsMsgRetainedBytes(msg);
+}
+
+/* Take msg out of the list and the count. It leaves with no links. */
+static void DtlsChPoolRemove(DtlsChPool* pool, DtlsMsg* msg)
+{
+    if (msg->prev != NULL)
+        msg->prev->next = msg->next;
+    else
+        pool->head = msg->next;
+    if (msg->next != NULL)
+        msg->next->prev = msg->prev;
+    else
+        pool->tail = msg->prev;
+    msg->next = NULL;
+    msg->prev = NULL;
+    pool->bytes -= DtlsMsgRetainedBytes(msg);
+}
+
+/* Move msg from the pool to *gone, which the caller frees once unlocked. */
+static void DtlsChPoolDiscard(DtlsChPool* pool, DtlsMsg* msg, DtlsMsg** gone)
+{
+    DtlsChPoolRemove(pool, msg);
+    msg->next = *gone;
+    *gone = msg;
+}
+
+/* Peer's entry, or NULL. A peer that just progressed is near the tail. */
+static DtlsMsg* DtlsChPoolFind(const DtlsChPool* pool,
+                               const WOLFSSL_SOCKADDR* peer)
+{
+    DtlsMsg* msg = pool->tail;
+
+    while (msg != NULL && !DtlsMsgPeerEqual(msg, peer))
+        msg = msg->prev;
+    return msg;
+}
+
+/* Discard the least recently progressed entries, never keep, until room more
+ * bytes fit the budget. Returns 0, or DTLS_MSG_STORE_DROPPED when they do
+ * not fit and nothing is left to discard. */
+static int DtlsChPoolMakeRoom(DtlsChPool* pool, const DtlsMsg* keep,
+                              size_t room, DtlsMsg** gone)
+{
+    while (pool->bytes > pool->maxBytes ||
+            room > pool->maxBytes - pool->bytes) {
+        DtlsMsg* victim = pool->head;
+
+        if (victim != NULL && victim == keep)
+            victim = victim->next;
+        if (victim == NULL)
+            return DTLS_MSG_STORE_DROPPED;
+        DtlsChPoolDiscard(pool, victim, gone);
+    }
+    return 0;
+}
+
+int DtlsChPoolInit(DtlsChPool* pool)
+{
+    if (pool == NULL)
+        return BAD_FUNC_ARG;
+    XMEMSET(pool, 0, sizeof(*pool));
+    pool->maxBytes = WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES;
+#ifndef SINGLE_THREADED
+    if (wc_InitMutex(&pool->lock) != 0)
+        return BAD_MUTEX_E;
+#endif
+    pool->ready = 1;
+    return 0;
+}
+
+/* Free every entry and the lock, without locking: nothing else may use the
+ * pool. */
+void DtlsChPoolFree(DtlsChPool* pool, void* heap)
+{
+    if (pool == NULL || !pool->ready)
+        return;
+    pool->ready = 0;
+    DtlsMsgListDelete(pool->head, heap);
+    pool->head = NULL;
+    pool->tail = NULL;
+    pool->bytes = 0;
+#ifndef SINGLE_THREADED
+    wc_FreeMutex(&pool->lock);
+#endif
+}
+
+void DtlsChPoolClear(DtlsChPool* pool, void* heap)
+{
+    DtlsMsg* head;
+
+    if (pool == NULL || !pool->ready)
+        return;
+    if (DtlsChPoolLock(pool) != 0)
+        return;
+    head = pool->head;
+    pool->head = NULL;
+    pool->tail = NULL;
+    pool->bytes = 0;
+    DtlsChPoolUnlock(pool);
+    DtlsMsgListDelete(head, heap);
+}
+
+/* Hand *msg, allocated with from, to an owner that frees it with to: rebuilt
+ * only when the heaps differ, without its peer key. On failure it is freed
+ * and *msg is NULL. */
+static int DtlsMsgAdopt(DtlsMsg** msg, void* from, void* to)
+{
+    DtlsMsg* m = *msg;
+    DtlsMsg* n;
+    int ret = 0;
+
+    XFREE(m->peer.sa, from, DYNAMIC_TYPE_SOCKADDR);
+    XMEMSET(&m->peer, 0, sizeof(m->peer));
+    if (from == to)
+        return 0;
+
+    n = DtlsMsgNew(m->sz, 0, to);
+    if (n == NULL)
+        ret = MEMORY_E;
+    else if (m->ready)
+        ret = DtlsMsgSet(n, m->seq, m->epoch, m->fullMsg, m->type, 0, m->sz,
+            to, m->sz, m->encrypted);
+    else {
+        const DtlsFragBucket* b;
+        for (b = m->fragBucketList; b != NULL && ret == 0; b = b->m.m.next)
+            ret = DtlsMsgSet(n, m->seq, m->epoch, b->buf, m->type,
+                b->m.m.offset, b->m.m.sz, to, m->sz, m->encrypted);
+    }
+    DtlsMsgDelete(m, from);
+    if (ret != 0) {
+        DtlsMsgDelete(n, to);
+        n = NULL;
+        ret = MEMORY_E;
+    }
+    *msg = n;
+    return ret;
+}
+
+/* The bytes msg holds from its start without a gap: its first bucket, since
+ * buckets that touch are merged */
+static word32 DtlsMsgHeadSz(const DtlsMsg* msg)
+{
+    const DtlsFragBucket* b = msg->fragBucketList;
+
+    return b != NULL && b->m.m.offset == 0 ? b->m.m.sz : 0;
+}
+
+/* Add a fragment to msg, an entry of the pool: a plaintext ClientHello */
+static int DtlsChPoolMsgSet(DtlsMsg* msg, word32 seq, const byte* data,
+        word32 dataSz, word32 fragOffset, word32 fragSz, void* heap)
+{
+    return DtlsMsgSet(msg, seq, 0, data, client_hello, fragOffset, fragSz,
+        heap, dataSz, 0);
+}
+
+/* DtlsChPoolStore() with the pool locked and the arguments checked. Entries
+ * that leave the pool to be freed go to *gone, the completed or verified one
+ * to *out. */
+static int DtlsChPoolStoreLocked(DtlsChPool* pool, void* heap,
+        const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
+        word32 dataSz, word32 fragOffset, word32 fragSz, DtlsMsg** gone,
+        DtlsMsg** out, const WOLFSSL* ssl, byte* isTls13)
+{
+    DtlsMsg* cur;
+    size_t fixed;
+    word32 headBefore = 0;
+    word32 headAfter;
+
+    /* An entry retains at most its metadata, the peer address, every bucket
+     * allowed and the message. A ClientHello the budget has no room for in
+     * that case is dropped before anything is discarded, so what a store
+     * adds always fits once the other entries are gone. */
+    fixed = sizeof(DtlsMsg) + DTLS_FRAG_POOL_SZ * sizeof(DtlsFragBucket);
+    if (fixed > pool->maxBytes || peer->sz > pool->maxBytes - fixed ||
+            (size_t)dataSz > pool->maxBytes - fixed - peer->sz)
+        return DTLS_MSG_STORE_DROPPED;
+
+    cur = DtlsChPoolFind(pool, peer);
+    /* An entry of another message, or one the fragment contradicts, is
+     * replaced */
+    if (cur != NULL && (cur->seq != seq || cur->sz != dataSz ||
+            !DtlsMsgFragAgrees(cur, fragOffset, data, fragSz))) {
+        DtlsChPoolDiscard(pool, cur, gone);
+        cur = NULL;
+    }
+
+    if (cur == NULL) {
+        cur = DtlsMsgNew(dataSz, 0, heap);
+        if (cur == NULL)
+            return DTLS_MSG_STORE_DROPPED;
+        /* Room for what the new entry retains */
+        if (DtlsMsgSetPeer(cur, peer, heap) != 0 ||
+                DtlsChPoolMsgSet(cur, seq, data, dataSz, fragOffset, fragSz,
+                    heap) != 0 ||
+                DtlsChPoolMakeRoom(pool, NULL, DtlsMsgRetainedBytes(cur),
+                    gone) != 0) {
+            DtlsMsgDelete(cur, heap);
+            return DTLS_MSG_STORE_DROPPED;
+        }
+        DtlsChPoolAppend(pool, cur);
+    }
+    else {
+        size_t before = DtlsMsgRetainedBytes(cur);
+        size_t after;
+        word32 received = cur->bytesReceived;
+        word32 buckets = 0;
+        int ret;
+
+        /* As for the receive list, one more gap than DTLS_FRAG_POOL_SZ
+         * buckets is refused, since every store walks them */
+        after = DtlsMsgProjectedBytes(cur, fragOffset, fragSz, &buckets);
+        if (buckets > DTLS_FRAG_POOL_SZ)
+            return DTLS_MSG_STORE_DROPPED;
+        /* Room for what the fragment adds to the entry, which is never
+         * discarded for it. A duplicate adds nothing. */
+        if (after > before &&
+                DtlsChPoolMakeRoom(pool, cur, after - before, gone) != 0)
+            return DTLS_MSG_STORE_DROPPED;
+        headBefore = DtlsMsgHeadSz(cur);
+        ret = DtlsChPoolMsgSet(cur, seq, data, dataSz, fragOffset, fragSz,
+            heap);
+        pool->bytes = pool->bytes - before + DtlsMsgRetainedBytes(cur);
+        if (ret != 0)
+            return DTLS_MSG_STORE_DROPPED;
+        /* New bytes refresh recency, duplicates do not */
+        if (cur->bytesReceived > received) {
+            DtlsChPoolRemove(pool, cur);
+            DtlsChPoolAppend(pool, cur);
+        }
+    }
+
+    /* A completed ClientHello leaves the pool, unchecked */
+    if (cur->ready) {
+        DtlsChPoolRemove(pool, cur);
+        *out = cur;
+        return 0;
+    }
+    /* The head grew. Checked with the lock held: another listener may
+     * change the entry once it is released. */
+    headAfter = DtlsMsgHeadSz(cur);
+    if (ssl != NULL && headAfter > headBefore) {
+        int verdict;
+
+        /* Lock order: the check runs under the pool lock and takes the
+         * context's cookie secret lock inside it, a leaf lock */
+        verdict = DoClientHelloStatelessHead(ssl, cur->fragBucketList->buf,
+            headAfter, cur->sz, isTls13);
+        if (verdict == 0) {
+            DtlsChPoolRemove(pool, cur);
+            *out = cur;
+        }
+        else if (verdict == WC_NO_ERR_TRACE(INVALID_PARAMETER)) {
+            DtlsChPoolDiscard(pool, cur, gone);
+            return INVALID_PARAMETER;
+        }
+    }
+    return 0;
+}
+
+/* Store a fragment of a plaintext ClientHello sent before its cookie
+ * verified. Returns 0 when held, DTLS_MSG_STORE_DROPPED when not, or
+ * BAD_FUNC_ARG.
+ * The pool is one list under one lock, the least recently progressed entry
+ * first. A peer has one entry, its newest ClientHello. The lock is taken
+ * once for all of a store. The entry the fragment replaces goes first. Then
+ * the least recently progressed entries of other peers are discarded until
+ * what the store adds fits the budget: a new entry, or what the fragment
+ * adds to the entry held. A fragment that adds nothing discards nothing.
+ * With ssl given, its cookie check runs on the entry's contiguous head, in
+ * place and with the pool locked, whenever the head grew. INVALID_PARAMETER
+ * frees the entry and is returned. Any other failed verdict keeps it pooled.
+ * An entry leaves the pool through *out, without its peer key and allocated
+ * with outHeap: ready when the fragment completed it, which is not checked,
+ * else its head verified and *isTls13 is what ClientHelloStatelessCommit()
+ * takes. One that cannot be handed over is freed and the fragment is not
+ * held. */
+int DtlsChPoolStore(DtlsChPool* pool, void* heap,
+        const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
+        word32 dataSz, word32 fragOffset, word32 fragSz, void* outHeap,
+        DtlsMsg** out, const WOLFSSL* ssl, byte* isTls13)
+{
+    DtlsMsg* gone = NULL;
+    int ret;
+
+    WOLFSSL_ENTER("DtlsChPoolStore");
+    if (out != NULL)
+        *out = NULL;
+    if (pool == NULL || !pool->ready || peer == NULL || out == NULL ||
+            data == NULL || fragOffset > dataSz ||
+            fragSz > dataSz - fragOffset || (ssl != NULL && isTls13 == NULL))
+        return BAD_FUNC_ARG;
+    /* No address is no key, and a whole message is processed at once */
+    if (peer->sz == 0 || (fragOffset == 0 && fragSz == dataSz))
+        return BAD_FUNC_ARG;
+
+    if (DtlsChPoolLock(pool) != 0)
+        return DTLS_MSG_STORE_DROPPED;
+    ret = DtlsChPoolStoreLocked(pool, heap, peer, seq, data, dataSz,
+        fragOffset, fragSz, &gone, out, ssl, isTls13);
+    DtlsChPoolUnlock(pool);
+    DtlsMsgListDelete(gone, heap);
+
+    if (*out != NULL && DtlsMsgAdopt(out, heap, outHeap) != 0)
+        return DTLS_MSG_STORE_DROPPED;
+    return ret;
+}
+
+#endif /* WOLFSSL_DTLS_CH_FRAG && !NO_WOLFSSL_SERVER */
 
 /* DtlsMsgInsert() is an in-order insert. */
 DtlsMsg* DtlsMsgInsert(DtlsMsg* head, DtlsMsg* item)
