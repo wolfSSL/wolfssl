@@ -43708,6 +43708,25 @@ static wc_test_ret_t rsa_oaep_padding_test(RsaKey* key, WC_RNG* rng)
     #endif /* NO_SHA */
 #endif
 
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_NO_RSA_SW) && \
+    !defined(WC_RSA_PSS)
+    /* Hardware only with no software padding layer: the SE050 offers OAEP
+     * with SHA-1, MGF1-SHA1 and an empty label only, so other parameters
+     * must be refused rather than replaced. */
+    #ifndef NO_SHA256
+    ret = wc_RsaPublicEncrypt_ex(in, inLen, out, outSz, key, rng,
+              WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, NULL, 0);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    #endif
+    #ifndef NO_SHA
+    ret = wc_RsaPublicEncrypt_ex(in, inLen, out, outSz, key, rng,
+              WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA, WC_MGF1SHA1, in, inLen);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    #endif
+    ret = 0;
+#else
     #ifndef NO_SHA256
     XMEMSET(plain, 0, plainSz);
     WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
@@ -43756,14 +43775,17 @@ static wc_test_ret_t rsa_oaep_padding_test(RsaKey* key, WC_RNG* rng)
     TEST_SLEEP();
 
 /* TODO: investigate why Cavium Nitrox doesn't detect decrypt error here */
-#if !defined(HAVE_CAVIUM) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
-    !defined(WOLFSSL_SE050)
-    /* Label is unused in SE050 so it won't detect decrypt error. */
+#if !defined(HAVE_CAVIUM) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
     idx = (word32)ret;
     WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
         wc_RsaPrivateDecrypt_ex(out, idx, plain, plainSz, key,
            WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, in, inLen));
-    if (ret > 0) { /* in this case decrypt should fail */
+    /* in this case decrypt should fail */
+#ifdef WOLFSSL_RSA_DECRYPT_TO_0_LEN
+    if (ret > 0) {
+#else
+    if (ret >= 0) {
+#endif
         ERROR_OUT(WC_TEST_RET_ENC_NC, exit_rsa);
     }
     ret = 0;
@@ -43804,14 +43826,18 @@ static wc_test_ret_t rsa_oaep_padding_test(RsaKey* key, WC_RNG* rng)
         TEST_SLEEP();
 
 /* TODO: investigate why Cavium Nitrox doesn't detect decrypt error here */
-#if !defined(HAVE_CAVIUM) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
-    !defined(WOLFSSL_SE050)
+#if !defined(HAVE_CAVIUM) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
         idx = (word32)ret;
         WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
             wc_RsaPrivateDecrypt_ex(out, idx, plain, plainSz, key,
                 WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256,
                 in, inLen));
-        if (ret > 0) { /* should fail */
+        /* should fail */
+    #ifdef WOLFSSL_RSA_DECRYPT_TO_0_LEN
+        if (ret > 0) {
+    #else
+        if (ret >= 0) {
+    #endif
             ERROR_OUT(WC_TEST_RET_ENC_NC, exit_rsa);
         }
         ret = 0;
@@ -43849,6 +43875,7 @@ static wc_test_ret_t rsa_oaep_padding_test(RsaKey* key, WC_RNG* rng)
 #endif /* WOLFSSL_RSA_PUBLIC_ONLY */
     }
 #endif /* WOLFSSL_SHA512 */
+#endif /* WOLFSSL_SE050 && WOLFSSL_NO_RSA_SW && !WC_RSA_PSS */
 
     /* check using pkcsv15 padding with _ex API */
     XMEMSET(plain, 0, plainSz);

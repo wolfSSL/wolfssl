@@ -3094,19 +3094,22 @@ static sss_algorithm_t se050_get_rsa_signature_type(int padType,
 }
 
 static sss_algorithm_t se050_get_rsa_encrypt_type(int padType,
-        enum wc_HashType hash)
+        enum wc_HashType hash, int mgf)
 {
     sss_algorithm_t alg = kAlgorithm_None;
-    (void)hash;
 
     switch (padType) {
         case WC_RSA_PKCSV15_PAD:
             alg = kAlgorithm_SSS_RSAES_PKCS1_V1_5;
             break;
         case WC_RSA_OAEP_PAD:
-            /* lower level Se05x API translation maps OAEP-SHA1 alg type to
-             * kSE05x_RSAEncryptionAlgo_PKCS1_OAEP (generic) */
-            alg = kAlgorithm_SSS_RSAES_PKCS1_OAEP_SHA1;
+            /* The SE05x applet implements OAEP with SHA-1 and MGF1-SHA1
+             * only (the SDK maps the other OAEP algorithms to "not
+             * available"). Refuse anything else rather than silently
+             * encrypting or decrypting with different parameters. */
+            if ((hash == WC_HASH_TYPE_SHA) && (mgf == WC_MGF1SHA1)) {
+                alg = kAlgorithm_SSS_RSAES_PKCS1_OAEP_SHA1;
+            }
             break;
         case WC_RSA_NO_PAD:
             alg = kAlgorithm_SSS_RSASSA_NO_PADDING;
@@ -3587,8 +3590,8 @@ int se050_rsa_verify(const byte* in, word32 inLen, byte* out, word32 outLen,
  *           WC_RSA_NO_PAD, WC_RSA_PSS_PAD
  * hash      type of hash algorithm, found in wolfssl/wolfcrypt/hash.h
  * mgf       type of mask generation function to use
- * label     optional label, not supported by SE050, must be NULL
- * labelSz   size of label, not supported by SE050, must be 0
+ * label     optional label, not supported by SE050 for OAEP
+ * labelSz   size of label, must be 0 for OAEP
  * keySz     size of RSA key, bytes
  *
  * Returns size of encrypted data on success, negative on error.
@@ -3611,10 +3614,9 @@ int se050_rsa_public_encrypt(const byte* in, word32 inLen, byte* out,
     byte* derBuf = NULL;
     int derSz = 0;
 
-    /* SE050 does not support optional label */
+    /* The SE050 OAEP implementation has no label input: only the empty
+     * label can be honored. */
     (void)label;
-    (void)labelSz;
-    (void)mgf;
 
 #ifdef SE050_DEBUG
     printf("se050_rsa_public_encrypt: key %p, in %p (%d), out %p (%d), "
@@ -3623,6 +3625,10 @@ int se050_rsa_public_encrypt(const byte* in, word32 inLen, byte* out,
 
     if (in == NULL || out == NULL || key == NULL ||
         rsa_type != RSA_PUBLIC_ENCRYPT || pad_value != RSA_BLOCK_TYPE_2) {
+        return BAD_FUNC_ARG;
+    }
+    if ((pad_type == WC_RSA_OAEP_PAD) && (labelSz != 0)) {
+        WOLFSSL_MSG("SE050 RSA-OAEP does not support a label");
         return BAD_FUNC_ARG;
     }
 
@@ -3642,7 +3648,7 @@ int se050_rsa_public_encrypt(const byte* in, word32 inLen, byte* out,
         return BAD_MUTEX_E;
     }
 
-    algorithm = se050_get_rsa_encrypt_type(pad_type, hash);
+    algorithm = se050_get_rsa_encrypt_type(pad_type, hash, mgf);
     if (algorithm == kAlgorithm_None) {
         WOLFSSL_MSG("Unsupported padding/hash/mgf combination for SE050");
         wc_se050_unlock();
@@ -3763,8 +3769,8 @@ int se050_rsa_public_encrypt(const byte* in, word32 inLen, byte* out,
  *           WC_RSA_NO_PAD, WC_RSA_PSS_PAD
  * hash      type of hash algorithm, found in wolfssl/wolfcrypt/hash.h
  * mgf       type of mask generation function to use
- * label     optional label, not supported by SE050, must be NULL
- * labelSz   size of label, not supported by SE050, must be 0
+ * label     optional label, not supported by SE050 for OAEP
+ * labelSz   size of label, must be 0 for OAEP
  *
  * Returns size of decrypted data on success, negative on error.
  */
@@ -3788,10 +3794,9 @@ int se050_rsa_private_decrypt(const byte* in, word32 inLen, byte* out,
     int derSz = 0;
     int derBufSz = 0;
 
-    /* SE050 does not support optional label */
+    /* The SE050 OAEP implementation has no label input: only the empty
+     * label can be honored. */
     (void)label;
-    (void)labelSz;
-    (void)mgf;
 
 #ifdef SE050_DEBUG
     printf("se050_rsa_public_decrypt: key %p, in %p (%d), out %p (%d), "
@@ -3800,6 +3805,10 @@ int se050_rsa_private_decrypt(const byte* in, word32 inLen, byte* out,
 
     if (in == NULL || out == NULL || key == NULL ||
         rsa_type != RSA_PRIVATE_DECRYPT || pad_value != RSA_BLOCK_TYPE_2) {
+        return BAD_FUNC_ARG;
+    }
+    if ((pad_type == WC_RSA_OAEP_PAD) && (labelSz != 0)) {
+        WOLFSSL_MSG("SE050 RSA-OAEP does not support a label");
         return BAD_FUNC_ARG;
     }
 
@@ -3819,7 +3828,7 @@ int se050_rsa_private_decrypt(const byte* in, word32 inLen, byte* out,
         return BAD_MUTEX_E;
     }
 
-    algorithm = se050_get_rsa_encrypt_type(pad_type, hash);
+    algorithm = se050_get_rsa_encrypt_type(pad_type, hash, mgf);
     if (algorithm == kAlgorithm_None) {
         WOLFSSL_MSG("Unsupported padding/hash/mgf combination for SE050");
         wc_se050_unlock();
