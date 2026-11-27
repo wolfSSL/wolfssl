@@ -776,6 +776,346 @@ static int test_dtls13_plain_record_sz(const char* rec, int sz)
 }
 #endif
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
+    && defined(HAVE_ECC) && !defined(NO_ECC256)
+/* How a forged handshake message is laid out in its record */
+enum {
+    TEST_DTLS13_FORGE_WHOLE = 0,    /* the whole message */
+    TEST_DTLS13_FORGE_FRAGMENT,     /* a fragment that is not the first */
+    TEST_DTLS13_FORGE_EMPTY,        /* nothing */
+    TEST_DTLS13_FORGE_SHORT,        /* too short for a handshake header */
+    TEST_DTLS13_FORGE_OVERRUN,      /* fragment length past the record */
+    TEST_DTLS13_FORGE_TRAILING      /* bytes after the message */
+};
+#define TEST_DTLS13_FORGE_BODY 32
+/* The largest of them */
+#define TEST_DTLS13_FORGE_MSG_SZ \
+    (DTLS_HANDSHAKE_HEADER_SZ + TEST_DTLS13_FORGE_BODY + 4)
+
+/* Write a handshake message of type numbered msgSeq, its bodySz body bytes
+ * zero, laid out as kind says. Returns the bytes to put in a record. */
+static int test_dtls13_forge_msg(int kind, byte type, word16 msgSeq,
+        word32 bodySz, byte* out)
+{
+    word32 msgLen = bodySz;
+    word32 fragOff = 0;
+    word32 fragLen = bodySz;
+    int sz = DTLS_HANDSHAKE_HEADER_SZ + (int)bodySz;
+
+    if (kind == TEST_DTLS13_FORGE_FRAGMENT) {
+        msgLen = 4 * bodySz;
+        fragOff = bodySz;
+    }
+    else if (kind == TEST_DTLS13_FORGE_OVERRUN) {
+        msgLen = fragLen = 2 * bodySz;
+    }
+    else if (kind == TEST_DTLS13_FORGE_TRAILING) {
+        sz += 4;
+    }
+
+    XMEMSET(out, 0, (size_t)sz);
+    out[0] = type;
+    c32to24(msgLen, out + 1);
+    c16toa(msgSeq, out + 4);
+    c32to24(fragOff, out + 6);
+    c32to24(fragLen, out + 9);
+    if (kind == TEST_DTLS13_FORGE_SHORT)
+        sz = DTLS_HANDSHAKE_HEADER_SZ / 2;
+    else if (kind == TEST_DTLS13_FORGE_EMPTY)
+        sz = 0;
+    return sz;
+}
+
+/* Write a plaintext handshake record that holds msg, far ahead in record
+ * sequence. Anyone who can send the peer a datagram can send this. Returns
+ * its size. */
+static int test_dtls13_plain_record(const byte* msg, int msgSz, byte* out)
+{
+    int idx = 0;
+
+    out[idx++] = handshake;
+    out[idx++] = DTLS_MAJOR;
+    out[idx++] = DTLSv1_2_MINOR;
+    /* epoch 0, record sequence 2^30 */
+    XMEMSET(out + idx, 0, 8);
+    out[idx + 4] = 0x40;
+    idx += 8;
+    c16toa((word16)msgSz, out + idx);
+    idx += 2;
+    XMEMCPY(out + idx, msg, (size_t)msgSz);
+    return idx + msgSz;
+}
+
+/* Write a plaintext record that holds a whole EncryptedExtensions with no
+ * extensions, numbered msgSeq. Returns its size. */
+static int test_dtls13_plain_ee_record(word16 msgSeq, byte* out)
+{
+    byte msg[TEST_DTLS13_FORGE_MSG_SZ];
+    int n = test_dtls13_forge_msg(TEST_DTLS13_FORGE_WHOLE,
+        encrypted_extensions, msgSeq, OPAQUE16_LEN, msg);
+
+    return test_dtls13_plain_record(msg, n, out);
+}
+
+/* hrr: a HelloRetryRequest comes first, 1 for a cookie, 2 for a key share.
+ * fragSh: the ServerHello comes in two fragments, the second one first, so it
+ * is processed from the receive list. */
+static int test_dtls13_sh_drops_plaintext_ex(int hrr, int fragSh)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static char flight[TEST_MEMIO_BUF_SZ];
+    static byte frag[TEST_MEMIO_BUF_SZ];
+    int sizes[TEST_MEMIO_MAX_MSGS];
+    byte planted[DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
+        OPAQUE16_LEN];
+    byte data[4];
+    byte buf[8];
+    int group = WOLFSSL_ECC_SECP256R1;
+    /* A HelloRetryRequest takes message_seq 0 */
+    word16 shSeq = (word16)(hrr ? 1 : 0);
+    word32 shBody = 0;
+    int count = 0;
+    int shSz = 0;
+    int off = 0;
+    int n = 0;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(sizes, 0, sizeof(sizes));
+    XMEMSET(data, 0x5a, sizeof(data));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+    if (hrr == 2)
+        ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    else
+        ExpectIntEQ(wolfSSL_UseKeyShare(ssl_c, (word16)group), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    if (hrr != 1)
+        ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+#endif
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* Before the ServerHello the client can not tell that the message after
+     * it has to be protected: it holds the planted one */
+    n = test_dtls13_plain_ee_record((word16)(shSeq + 1), planted);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)planted,
+        n), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 1);
+    ExpectNotNull(ssl_c->dtls_rx_msg_list);
+    if (ssl_c->dtls_rx_msg_list != NULL) {
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->epoch, 0);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->seq, shSeq + 1);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->type, encrypted_extensions);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list->ready, 1);
+    }
+    if (hrr) {
+        /* One numbered as the ServerHello itself is held too */
+        n = test_dtls13_plain_ee_record(shSeq, planted);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+            (const char*)planted, n), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 2);
+    }
+
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    if (hrr) {
+        /* The server sends nothing between the HelloRetryRequest and the
+         * next ClientHello: both planted messages are gone, unprocessed */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(ssl_c->options.serverState,
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE);
+        ExpectIntEQ(ssl_c->msgsReceived.got_encrypted_extensions, 0);
+        ExpectNull(ssl_c->dtls_rx_msg_list);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes, 0);
+        /* Planted again, ahead of the ServerHello */
+        n = test_dtls13_plain_ee_record((word16)(shSeq + 1), planted);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+            (const char*)planted, n), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 1);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    }
+    ExpectIntEQ(ssl_c->msgsReceived.got_hello_retry_request, hrr != 0);
+
+    /* The server's flight. Its first record is the ServerHello. */
+    ExpectIntGT(count = test_dtls_take_flight(&test_ctx, flight,
+        (int)sizeof(flight), sizes), 0);
+    ExpectIntGT(shSz = test_dtls13_plain_record_sz(flight, sizes[0]),
+        DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ);
+    ExpectIntEQ((byte)flight[0], handshake);
+    ExpectIntEQ((byte)flight[DTLS_RECORD_HEADER_SZ], server_hello);
+    if (EXPECT_SUCCESS()) {
+        shBody = (word32)(shSz - DTLS_RECORD_HEADER_SZ -
+            DTLS_HANDSHAKE_HEADER_SZ);
+    }
+
+    /* Only the ServerHello for now */
+    if (fragSh) {
+        ExpectIntGT(n = test_dtls_frag_range((const byte*)flight, shSz,
+            shBody / 2, shBody - shBody / 2, 1, frag, (int)sizeof(frag)), 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)frag,
+            n), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        /* The planted message and half a ServerHello */
+        ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 2);
+        ExpectIntEQ(ssl_c->msgsReceived.got_server_hello, 0);
+        ExpectIntGT(n = test_dtls_frag_range((const byte*)flight, shSz, 0,
+            shBody / 2, 0, frag, (int)sizeof(frag)), 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)frag,
+            n), 0);
+    }
+    else {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight, shSz), 0);
+    }
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    /* The ServerHello is done: the planted message is gone, unprocessed */
+    ExpectIntEQ(ssl_c->options.serverState, SERVER_HELLO_COMPLETE);
+    ExpectIntEQ(ssl_c->msgsReceived.got_encrypted_extensions, 0);
+    ExpectNull(ssl_c->dtls_rx_msg_list);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_bytes, 0);
+
+    /* The rest of the flight */
+    if (EXPECT_SUCCESS() && sizes[0] > shSz) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight + shSz,
+            sizes[0] - shSz), 0);
+    }
+    off = sizes[0];
+    for (i = 1; EXPECT_SUCCESS() && i < count; i++) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight + off,
+            sizes[i]), 0);
+        off += sizes[i];
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
+
+    ExpectIntEQ(wolfSSL_write(ssl_c, data, (int)sizeof(data)),
+        (int)sizeof(data));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+        (int)sizeof(data));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* After a DTLS 1.3 ServerHello the server sends nothing more in the clear. A
+ * plaintext message a client still holds then, numbered as the one after the
+ * ServerHello, is dropped and not processed. So is what it holds once a
+ * HelloRetryRequest is processed. */
+int test_dtls13_sh_drops_plaintext(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
+    && defined(HAVE_ECC) && !defined(NO_ECC256)
+    int fragSh;
+
+    for (fragSh = 0; fragSh <= 1; fragSh++) {
+        EXPECT_TEST(test_dtls13_sh_drops_plaintext_ex(0, fragSh));
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+        EXPECT_TEST(test_dtls13_sh_drops_plaintext_ex(1, fragSh));
+#endif
+        EXPECT_TEST(test_dtls13_sh_drops_plaintext_ex(2, fragSh));
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A ServerHello that takes a DTLS 1.3 capable client down to DTLS 1.2 drops
+ * nothing: the DTLS 1.2 flight goes on in the clear. Here the messages after
+ * the ServerHello arrive before it. */
+int test_dtls13_downgrade_keeps_plaintext(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
+    && !defined(WOLFSSL_NO_TLS12)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static char flight[TEST_MEMIO_BUF_SZ];
+    int sizes[TEST_MEMIO_MAX_MSGS];
+    int count = 0;
+    int total = 0;
+    int shSz = 0;
+    int held = 0;
+    int off;
+    int n = 0;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLS_client_method, wolfDTLSv1_2_server_method), 0);
+
+    /* Up to the server's flight, past a HelloVerifyRequest */
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntGT(test_ctx.c_len, DTLS_RECORD_HEADER_SZ);
+        if (test_ctx.c_buff[DTLS_RECORD_HEADER_SZ] == server_hello)
+            break;
+    }
+    ExpectIntGT(count = test_dtls_take_flight(&test_ctx, flight,
+        (int)sizeof(flight), sizes), 0);
+    for (i = 0; i < count; i++)
+        total += sizes[i];
+    ExpectIntGT(shSz = test_dtls13_plain_record_sz(flight, total), 0);
+    ExpectIntEQ((byte)flight[0], handshake);
+    ExpectIntEQ((byte)flight[DTLS_RECORD_HEADER_SZ], server_hello);
+
+    /* What follows the ServerHello first, a record per datagram */
+    for (off = shSz; EXPECT_SUCCESS() && off < total; off += n) {
+        ExpectIntGT(n = test_dtls13_plain_record_sz(flight + off,
+            total - off), 0);
+        ExpectIntEQ((byte)flight[off], handshake);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight + off, n),
+            0);
+        held++;
+    }
+    ExpectIntGT(held, 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, held);
+
+    /* The ServerHello: the messages held are processed after it */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, flight, shSz), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_c->version.minor, DTLSv1_2_MINOR);
+    ExpectIntEQ(ssl_c->options.serverState, SERVER_HELLODONE_COMPLETE);
+    ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A planted first fragment numbered as the ServerHello, of its length, does
  * not keep the real ServerHello, whole, from being processed. */
 int test_dtls13_whole_sh_over_planted_frag(void)

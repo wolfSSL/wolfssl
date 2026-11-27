@@ -6861,7 +6861,7 @@ static int test_dtls_stale_partial_head(method_provider method_c,
 
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     /* The partial copy is purged, and the plaintext entry far ahead goes once
-     * a record of the server authenticates */
+     * the ServerHello is processed */
     ExpectIntEQ(ssl_c->dtls_rx_msg_list_sz, 0);
 
     wolfSSL_free(ssl_c);
