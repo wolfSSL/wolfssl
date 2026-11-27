@@ -8592,17 +8592,13 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     }
 #endif
 
-#ifdef HAVE_SNI
-        if ((ret = SNI_Callback(ssl)) != 0)
-            goto exit_dch;
-        ssl->options.side = WOLFSSL_SERVER_END;
-#endif
-
     args->idx += totalExtSz;
     ssl->options.haveSessionId = 1;
     ssl->options.sendVerify = SEND_CERT;
 
 #if defined(WOLFSSL_SEND_HRR_COOKIE)
+    /* Before the SNI callback: it may move the object to a context with
+     * another cookie secret (wolfSSL_set_SSL_CTX()). */
     ssl->options.cookieGood = 0;
     if (ssl->options.sendCookie &&
             (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE
@@ -8638,6 +8634,12 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                 ERROR_OUT(HRR_COOKIE_ERROR, exit_dch);
         }
     }
+#endif
+
+#ifdef HAVE_SNI
+        if ((ret = SNI_Callback(ssl)) != 0)
+            goto exit_dch;
+        ssl->options.side = WOLFSSL_SERVER_END;
 #endif
 
 #ifdef HAVE_SUPPORTED_CURVES

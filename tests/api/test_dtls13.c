@@ -2433,6 +2433,294 @@ int test_dtls13_ctx_cookie_secret_handoff(void)
     return EXPECT_RESULT();
 }
 
+#if defined(TEST_DTLS13_COOKIE) && \
+    (defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA))
+/* Whether s makes cookies of type type with the key context secret secret,
+ * sz bytes, gives */
+static int test_dtls13_cs_pri_is(const WOLFSSL* s, int type,
+        const byte* secret, word32 sz)
+{
+    byte key[CTX_COOKIE_KEY_SZ];
+    CookieSecrets cs;
+    int ok;
+
+    if (s == NULL || test_dtls_ctx_cookie_key(secret, sz, type, key) != 0)
+        return 0;
+    if (CookieSecretGet(s, type, &cs) != 0)
+        return 0;
+    ok = cs.priSz == sizeof(key) && XMEMCMP(cs.pri, key, sizeof(key)) == 0;
+    CookieSecretsClear(&cs);
+    return ok;
+}
+
+/* A new client of ctx_c on memio t sends its first ClientHello to server s,
+ * which answers with a HelloRetryRequest, and then its second ClientHello. */
+static int test_dtls13_cs_to_ch2(WOLFSSL_CTX* ctx_c, WOLFSSL* s,
+        struct test_memio_ctx* t, WOLFSSL** ssl_c)
+{
+    EXPECT_DECLS;
+    int group = WOLFSSL_ECC_SECP256R1;
+    int isHrr = 0;
+
+    XMEMSET(t, 0, sizeof(*t));
+    ExpectNotNull(*ssl_c = wolfSSL_new(ctx_c));
+    ExpectIntEQ(wolfSSL_set_groups(*ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    wolfSSL_SetIOReadCtx(*ssl_c, t);
+    wolfSSL_SetIOWriteCtx(*ssl_c, t);
+    ExpectIntEQ(test_dtls13_server_peer(s, t, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(*ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(*ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(s), -1);
+    ExpectIntEQ(wolfSSL_get_error(s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_dtls13_reply_is_server_hello(t, &isHrr), 1);
+    ExpectIntEQ(isHrr, 1);
+    ExpectIntEQ(wolfSSL_connect(*ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(*ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    return EXPECT_RESULT();
+}
+
+/* Server s handles the second ClientHello of ssl_c on memio t. ok: the
+ * handshake completes, else a fatal illegal_parameter alert */
+static int test_dtls13_cs_ch2_at(WOLFSSL* ssl_c, WOLFSSL* s,
+        struct test_memio_ctx* t, int ok)
+{
+    EXPECT_DECLS;
+    WOLFSSL_ALERT_HISTORY h;
+
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(test_dtls13_server_peer(s, t, 2), WOLFSSL_SUCCESS);
+    if (ok) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, s, 10, NULL), 0);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_rx.code, illegal_parameter);
+    }
+    return EXPECT_RESULT();
+}
+#endif
+
+#if defined(TEST_DTLS13_COOKIE) && \
+    (defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)) && defined(HAVE_SNI)
+typedef struct test_dtls13_cs_sni_arg {
+    WOLFSSL_CTX* next;   /* the context the object moves to */
+    WOLFSSL_CTX* rotate; /* the context whose secret is changed */
+    const byte* secret;  /* mode 2: the new secret of rotate */
+    word32 secretSz;
+    int mode;
+    int calls;
+    int bad;
+} test_dtls13_cs_sni_arg;
+
+/* Runs after the cookie verified. mode 0: move to another context and rotate
+ * the old one's secret twice. 1: move and ask for the context's DTLS 1.2
+ * secret. 2: set a new secret on the context and ask for its 1.2 secret. */
+static int test_dtls13_cs_sni_cb(WOLFSSL* ssl, int* ad, void* arg)
+{
+    test_dtls13_cs_sni_arg* a = (test_dtls13_cs_sni_arg*)arg;
+
+    (void)ad;
+    if (a->calls++ != 0)
+        return 0;
+    if (a->mode != 2 && wolfSSL_set_SSL_CTX(ssl, a->next) != a->next)
+        a->bad++;
+    if (a->mode == 0) {
+        if (wolfSSL_CTX_rotate_cookie_secret(a->rotate, NULL, 0) !=
+                WOLFSSL_SUCCESS)
+            a->bad++;
+        if (wolfSSL_CTX_rotate_cookie_secret(a->rotate, NULL, 0) !=
+                WOLFSSL_SUCCESS)
+            a->bad++;
+    }
+    if (a->mode == 2 && wolfSSL_CTX_set_cookie_secret(a->rotate,
+            a->secret, a->secretSz) != WOLFSSL_SUCCESS)
+        a->bad++;
+    if (a->mode != 0 && wolfSSL_DTLS_SetCookieSecret(ssl, NULL, 0) != 0)
+        a->bad++;
+    return 0;
+}
+#endif
+
+/* wolfSSL_set_SSL_CTX(): an object uses the new context's secret from then
+ * on, and the move gives the context one when it has none. A move that cannot
+ * give it one fails and changes nothing. The SNI callback runs after the
+ * cookie check, so it may move the object and change secrets freely. */
+int test_dtls13_ctx_cookie_secret_set_ssl_ctx(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_COOKIE) && \
+    (defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA))
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s1 = NULL, *ctx_s2 = NULL, *ctx_s3 = NULL;
+    WOLFSSL_CTX *ctx_s4 = NULL;
+    WOLFSSL *ssl_c = NULL, *c1 = NULL, *x = NULL;
+    struct test_memio_ctx t;
+    byte p1[32];
+    byte p2[32];
+    int refOld = 0;
+    int refNew = 0;
+#ifdef HAVE_SNI
+    test_dtls13_cs_sni_arg arg;
+    int group = WOLFSSL_ECC_SECP256R1;
+    int mode;
+    const char* name = "www.wolfssl.com";
+    byte p3[32];
+#endif
+
+    XMEMSET(&t, 0, sizeof(t));
+    XMEMSET(p1, 0x11, sizeof(p1));
+    XMEMSET(p2, 0x22, sizeof(p2));
+#ifdef HAVE_SNI
+    XMEMSET(p3, 0x33, sizeof(p3));
+#endif
+    ExpectIntEQ(test_memio_setup(&t, &ctx_c, &ctx_s1, NULL, NULL,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&t, NULL, &ctx_s2, NULL, NULL, NULL,
+        wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&t, NULL, &ctx_s3, NULL, NULL, NULL,
+        wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s1, p1, sizeof(p1)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s2, p2, sizeof(p2)),
+        WOLFSSL_SUCCESS);
+
+    /* (a) The move changes the secret the object uses at once */
+    ExpectNotNull(c1 = wolfSSL_new(ctx_s1));
+    ExpectTrue(test_dtls13_cs_pri_is(c1, CTX_COOKIE_HRR, p1, sizeof(p1)));
+    ExpectPtrEq(wolfSSL_set_SSL_CTX(c1, ctx_s2), ctx_s2);
+    ExpectTrue(test_dtls13_cs_pri_is(c1, CTX_COOKIE_HRR, p2, sizeof(p2)));
+    ExpectIntEQ(test_dtls13_cs_to_ch2(ctx_c, c1, &t, &ssl_c), TEST_SUCCESS);
+    ExpectNotNull(x = wolfSSL_new(ctx_s2));
+    ExpectIntEQ(test_dtls13_cs_ch2_at(ssl_c, x, &t, 1), TEST_SUCCESS);
+    wolfSSL_free(x);
+    x = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    /* A server of the old context rejects its cookies */
+    ExpectIntEQ(test_dtls13_cs_to_ch2(ctx_c, c1, &t, &ssl_c), TEST_SUCCESS);
+    ExpectNotNull(x = wolfSSL_new(ctx_s1));
+    ExpectIntEQ(test_dtls13_cs_ch2_at(ssl_c, x, &t, 0), TEST_SUCCESS);
+    wolfSSL_free(x);
+    x = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(c1);
+    c1 = NULL;
+
+    /* (b) A context without a secret gets one when a server moves to it */
+    ExpectIntEQ(ctx_s3->cookieSecret.keySz[0], 0);
+    ExpectNotNull(c1 = wolfSSL_new(ctx_s1));
+    ExpectPtrEq(wolfSSL_set_SSL_CTX(c1, ctx_s3), ctx_s3);
+    ExpectIntEQ(ctx_s3->cookieSecret.keySz[0], CTX_COOKIE_KEY_SZ);
+    ExpectFalse(test_dtls13_cs_pri_is(c1, CTX_COOKIE_HRR, p1, sizeof(p1)));
+    ExpectIntEQ(test_dtls13_cs_to_ch2(ctx_c, c1, &t, &ssl_c), TEST_SUCCESS);
+    ExpectNotNull(x = wolfSSL_new(ctx_s3));
+    ExpectIntEQ(test_dtls13_cs_ch2_at(ssl_c, x, &t, 1), TEST_SUCCESS);
+    wolfSSL_free(x);
+    x = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    ExpectIntEQ(test_dtls13_cs_to_ch2(ctx_c, c1, &t, &ssl_c), TEST_SUCCESS);
+    ExpectNotNull(x = wolfSSL_new(ctx_s1));
+    ExpectIntEQ(test_dtls13_cs_ch2_at(ssl_c, x, &t, 0), TEST_SUCCESS);
+    wolfSSL_free(x);
+    x = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(c1);
+    c1 = NULL;
+
+#ifdef HAVE_SNI
+    /* (c) */
+    wolfSSL_CTX_set_servername_callback(ctx_s1, test_dtls13_cs_sni_cb);
+    ExpectIntEQ(wolfSSL_CTX_set_servername_arg(ctx_s1, &arg),
+        WOLFSSL_SUCCESS);
+    for (mode = 0; mode < 3 && EXPECT_SUCCESS(); mode++) {
+        XMEMSET(&arg, 0, sizeof(arg));
+        arg.next = ctx_s2;
+        arg.rotate = ctx_s1;
+        arg.secret = p3;
+        arg.secretSz = sizeof(p3);
+        arg.mode = mode;
+        ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s1, p1, sizeof(p1)),
+            WOLFSSL_SUCCESS);
+        XMEMSET(&t, 0, sizeof(t));
+        ExpectNotNull(c1 = wolfSSL_new(ctx_s1));
+        ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, name,
+            (word16)XSTRLEN(name)), WOLFSSL_SUCCESS);
+        wolfSSL_SetIOReadCtx(ssl_c, &t);
+        wolfSSL_SetIOWriteCtx(ssl_c, &t);
+        ExpectIntEQ(test_dtls13_server_peer(c1, &t, 2), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, c1, 10, NULL), 0);
+        ExpectIntGE(arg.calls, 1);
+        ExpectIntEQ(arg.bad, 0);
+        ExpectPtrEq(c1->ctx, (mode == 2) ? ctx_s1 : ctx_s2);
+        /* The secrets are the current context's */
+        ExpectTrue(test_dtls13_cs_pri_is(c1, CTX_COOKIE_HRR,
+            (mode == 2) ? p3 : p2, sizeof(p2)));
+        ExpectTrue(test_dtls13_cs_pri_is(c1, CTX_COOKIE_DTLS12,
+            (mode == 2) ? p3 : p2, sizeof(p2)));
+        ExpectNull(c1->buffers.dtlsCookieSecret.buffer);
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(c1);
+        c1 = NULL;
+    }
+#endif
+
+    /* (d) A client context cannot hold a secret: a server that needs one is
+     * not moved, and stays as it was */
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(ctx_s1, p1, sizeof(p1)),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(c1 = wolfSSL_new(ctx_s1));
+    if (EXPECT_SUCCESS()) {
+        refOld = wolfSSL_RefWithMutexCur(ctx_s1->ref);
+        refNew = wolfSSL_RefWithMutexCur(ctx_c->ref);
+    }
+    ExpectNull(wolfSSL_set_SSL_CTX(c1, ctx_c));
+    ExpectNotNull(c1);
+    ExpectPtrEq(c1->ctx, ctx_s1);
+    ExpectIntEQ(wolfSSL_RefWithMutexCur(ctx_s1->ref), refOld);
+    ExpectIntEQ(wolfSSL_RefWithMutexCur(ctx_c->ref), refNew);
+    ExpectTrue(test_dtls13_cs_pri_is(c1, CTX_COOKIE_HRR, p1, sizeof(p1)));
+    ExpectIntEQ(test_dtls13_cs_to_ch2(ctx_c, c1, &t, &ssl_c), TEST_SUCCESS);
+    ExpectNotNull(x = wolfSSL_new(ctx_s1));
+    ExpectIntEQ(test_dtls13_cs_ch2_at(ssl_c, x, &t, 1), TEST_SUCCESS);
+    wolfSSL_free(x);
+    x = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(c1);
+    c1 = NULL;
+
+    /* (e) A server with its own secrets does not need the context's: the
+     * move leaves a context without a secret without one */
+    ExpectIntEQ(test_memio_setup(&t, NULL, &ctx_s4, NULL, NULL, NULL,
+        wolfDTLSv1_3_server_method), 0);
+    ExpectNotNull(c1 = wolfSSL_new(ctx_s1));
+    ExpectIntEQ(wolfSSL_DTLS_SetCookieSecret(c1, p1, sizeof(p1)), 0);
+    ExpectIntEQ(wolfSSL_send_hrr_cookie(c1, p2, sizeof(p2)), WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_set_SSL_CTX(c1, ctx_s4), ctx_s4);
+    ExpectNotNull(ctx_s4);
+    ExpectIntEQ(ctx_s4->cookieSecret.keySz[0], 0);
+    ExpectTrue(test_dtls_cs_resolves(c1, CTX_COOKIE_DTLS12, p1, sizeof(p1),
+        NULL, 0));
+    ExpectTrue(test_dtls_cs_resolves(c1, CTX_COOKIE_HRR, p2, sizeof(p2),
+        NULL, 0));
+    wolfSSL_free(c1);
+    c1 = NULL;
+
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s1);
+    wolfSSL_CTX_free(ctx_s2);
+    wolfSSL_CTX_free(ctx_s3);
+    wolfSSL_CTX_free(ctx_s4);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(TEST_DTLS13_COOKIE) && !defined(SINGLE_THREADED)
 #define TEST_CS_THREADS 2
 #define TEST_CS_ROUNDS  20
