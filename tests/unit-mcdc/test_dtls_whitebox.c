@@ -111,9 +111,11 @@ static void wb_create_dtls12_cookie(WOLFSSL* ssl)
     wb_ch_init(&ch, &pv);
     ch.random = random;
 
-    WB_NOTE(CreateDtls12Cookie(ssl, &ch, NULL, sizeof(secret), cookie));
-    WB_NOTE(CreateDtls12Cookie(ssl, &ch, secret, 0, cookie));
-    WB_NOTE(CreateDtls12Cookie(ssl, &ch, secret, sizeof(secret), cookie));
+    WB_NOTE(CreateDtls12Cookie(ssl, &ch, NULL, sizeof(secret), CookieTime(),
+        cookie));
+    WB_NOTE(CreateDtls12Cookie(ssl, &ch, secret, 0, CookieTime(), cookie));
+    WB_NOTE(CreateDtls12Cookie(ssl, &ch, secret, sizeof(secret), CookieTime(),
+        cookie));
 }
 
 /* ------------------------------------------------- FindExtByType :402 */
@@ -644,8 +646,9 @@ static void wb_cookie_rows(WOLFSSL* ssl)
     byte secret2[32];
     byte hash[32];
     byte mac[32];
-    byte cookie[66];
+    byte cookie[70];
     byte cookie12[DTLS_COOKIE_SZ];
+    word16 dataSz;
     int ret;
 
     pv.major = DTLS_MAJOR;
@@ -671,24 +674,28 @@ static void wb_cookie_rows(WOLFSSL* ssl)
     ssl->buffers.tls13CookieSecret.length = sizeof(secret);
     WB_NOTE(CheckDtlsCookie(ssl, &ch, 1, &cookieGood));
 
-    /* primary secret set, valid cookie -> ret > 0 */
+    /* primary secret set, valid cookie -> ret > 0. The cookie data is the
+     * hash and the issue time; the MAC covers both. */
+    XMEMCPY(cookie + 2, hash, 32);
+    dataSz = 32;
+    c32toa(CookieTime(), cookie + 2 + dataSz);
+    dataSz += 4;
     ret = wc_HmacInit(&hmac, ssl->heap, INVALID_DEVID);
     if (ret == 0) {
         ret = wc_HmacSetKey(&hmac, WC_SHA256, secret, sizeof(secret));
     }
     if (ret == 0) {
-        ret = wc_HmacUpdate(&hmac, hash, sizeof(hash));
+        ret = wc_HmacUpdate(&hmac, cookie + 2, dataSz);
     }
     if (ret == 0) {
         ret = wc_HmacFinal(&hmac, mac);
     }
     wc_HmacFree(&hmac);
     if (ret == 0) {
-        XMEMCPY(cookie + 2, hash, 32);
-        XMEMCPY(cookie + 34, mac, 32);
+        XMEMCPY(cookie + 2 + dataSz, mac, 32);
         cookie[0] = 0;
-        cookie[1] = 64;
-        ch.cookieExt.size = 66;
+        cookie[1] = (byte)(dataSz + 32);
+        ch.cookieExt.size = (word16)(2 + dataSz + 32);
         WB_NOTE(CheckDtlsCookie(ssl, &ch, 1, &cookieGood));
         if (cookieGood == 0)
             g_fail++;
@@ -699,11 +706,12 @@ static void wb_cookie_rows(WOLFSSL* ssl)
     /* -- isTls13 = 0 :330 -- */
     ssl->buffers.dtlsCookieSecret.buffer = secret;
     ssl->buffers.dtlsCookieSecret.length = sizeof(secret);
-    /* good cookie: made with the same secret, so the constant
+    /* good cookie: made with the same secret and time, so the constant
      * compare matches */
     ch.cookie.elements = cookie12;
     ch.cookie.size = DTLS_COOKIE_SZ;
-    ret = CreateDtls12Cookie(ssl, &ch, secret, sizeof(secret), cookie12);
+    ret = CreateDtls12Cookie(ssl, &ch, secret, sizeof(secret), CookieTime(),
+        cookie12);
     if (ret == 0) {
         WB_NOTE(CheckDtlsCookie(ssl, &ch, 0, &cookieGood));
     }

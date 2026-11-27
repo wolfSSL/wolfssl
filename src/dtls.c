@@ -52,6 +52,29 @@
  *     DTLS server can process it statelessly. This is only implemented for
  *     DTLS 1.3. The user MUST call wolfSSL_dtls13_allow_ch_frag() on the server
  *     to explicitly enable this during runtime.
+ * WOLFSSL_COOKIE_MAX_AGE
+ *     Both cookies, the DTLS 1.2 HelloVerifyRequest one and the DTLS 1.3
+ *     HelloRetryRequest one, carry their issue time under the MAC and stop
+ *     verifying this many seconds later (RFC 9147 Section 5.1), so a captured
+ *     cookie cannot be replayed once the interval has passed. A stale cookie
+ *     is treated as a bad one: a new HelloVerifyRequest in DTLS 1.2, an
+ *     illegal_parameter alert in DTLS 1.3. Default 60; 0 disables the age
+ *     check. Without a clock (NO_ASN_TIME) the time sent is 0 and the age is
+ *     not checked. With SHA-256 the DTLS 1.2 cookie stays 32 bytes, the time
+ *     and a truncated HMAC, since clients accept no more than
+ *     WOLFSSL_COOKIE_LEN.
+ *     The time is real time, wc_Time(), so servers that share a cookie
+ *     secret can check each other's cookies. Their clocks must agree: a
+ *     cookie from a clock that is more than WOLFSSL_COOKIE_MAX_SKEW ahead is
+ *     rejected as from the future, one from a clock that is behind expires
+ *     that much sooner. A NO_ASN build has no wc_Time() and uses
+ *     LowResTimer().
+ * WOLFSSL_COOKIE_MAX_SKEW
+ *     Seconds the issue time of a cookie may be ahead of the clock of the
+ *     server that checks it: servers that share a cookie secret do not have
+ *     equal clocks. Such a cookie verifies that much longer. Not added to
+ *     WOLFSSL_COOKIE_MAX_AGE: raise that for a clock that is behind.
+ *     Default 5; 0 allows none. Not used when WOLFSSL_COOKIE_MAX_AGE is 0.
  * WOLFSSL_DTLS_RX_MAX_BYTES
  *     Bound on the bytes the receive list of one WOLFSSL retains for
  *     out-of-order and fragmented handshake messages, DTLS 1.2 and 1.3,
@@ -209,13 +232,25 @@ void DtlsSetSeqNumForReply(WOLFSSL* ssl)
 
 #if !defined(NO_SHA) && defined(NO_SHA256)
 #define DTLS_COOKIE_TYPE WC_SHA
-#define DTLS_COOKIE_SZ WC_SHA_DIGEST_SIZE
+#define DTLS_COOKIE_MAC_SZ WC_SHA_DIGEST_SIZE
 #endif /* !NO_SHA && NO_SHA256 */
 
 #ifndef NO_SHA256
 #define DTLS_COOKIE_TYPE WC_SHA256
-#define DTLS_COOKIE_SZ WC_SHA256_DIGEST_SIZE
+#define DTLS_COOKIE_MAC_SZ WC_SHA256_DIGEST_SIZE
 #endif /* !NO_SHA256 */
+
+/* DTLS 1.2 cookie = issue time (4 bytes, big endian seconds) | HMAC over the
+ * time, peer address, version, random, session ID, cipher suites and
+ * compression. CreateDtls12Cookie writes both parts. */
+#ifndef NO_SHA256
+/* Only the leftmost 28 bytes of HMAC-SHA256 go in the cookie (SP 800-107):
+ * clients cap the cookie at WOLFSSL_COOKIE_LEN, 32, and the time takes 4 */
+#define DTLS_COOKIE_MAC_USED_SZ 28
+#else
+#define DTLS_COOKIE_MAC_USED_SZ DTLS_COOKIE_MAC_SZ
+#endif
+#define DTLS_COOKIE_SZ (OPAQUE32_LEN + DTLS_COOKIE_MAC_USED_SZ)
 
 #if defined(WOLFSSL_DTLS13) && (defined(HAVE_SESSION_TICKET) || \
                                 !defined(NO_PSK))
@@ -260,10 +295,15 @@ static word32 ReadVector16(const byte* input, WolfSSL_ConstVector* v)
     return v->size + OPAQUE16_LEN;
 }
 
+/* Write a DTLS_COOKIE_SZ byte cookie: the issue time then the MAC over it and
+ * the ClientHello */
 static int CreateDtls12Cookie(const WOLFSSL* ssl, const WolfSSL_CH* ch,
-                              const byte* secret, word32 secretSz, byte* cookie)
+                              const byte* secret, word32 secretSz,
+                              word32 issued, byte* cookie)
 {
     int ret;
+    /* The whole MAC. The cookie has room for less. */
+    byte mac[DTLS_COOKIE_MAC_SZ];
     WC_DECLARE_VAR(cookieHmac, Hmac, 1, ssl->heap);
 
     if (secret == NULL || secretSz == 0) {
@@ -277,6 +317,10 @@ static int CreateDtls12Cookie(const WOLFSSL* ssl, const WolfSSL_CH* ch,
     ret = wc_HmacInit(cookieHmac, ssl->heap, ssl->devId);
     if (ret == 0) {
         ret = wc_HmacSetKey(cookieHmac, DTLS_COOKIE_TYPE, secret, secretSz);
+        if (ret == 0) {
+            c32toa(issued, cookie);
+            ret = wc_HmacUpdate(cookieHmac, cookie, OPAQUE32_LEN);
+        }
         if (ret == 0) {
             /* peerLock not necessary. Still in handshake phase. */
             ret = wc_HmacUpdate(cookieHmac,
@@ -300,8 +344,12 @@ static int CreateDtls12Cookie(const WOLFSSL* ssl, const WolfSSL_CH* ch,
                 ch->compression.size);
         }
         if (ret == 0)
-            ret = wc_HmacFinal(cookieHmac, cookie);
+            ret = wc_HmacFinal(cookieHmac, mac);
         wc_HmacFree(cookieHmac);
+    }
+    if (ret == 0) {
+        XMEMCPY(cookie + DTLS_COOKIE_SZ - DTLS_COOKIE_MAC_USED_SZ, mac,
+                DTLS_COOKIE_MAC_USED_SZ);
     }
 
     WC_FREE_VAR_EX(cookieHmac, ssl->heap, DYNAMIC_TYPE_HMAC);
@@ -336,13 +384,17 @@ static int CheckDtlsCookie(const WOLFSSL* ssl, WolfSSL_CH* ch,
     {
         CookieSecrets cs;
         byte cookie[DTLS_COOKIE_SZ];
+        word32 issued = 0;
 
         if (ch->cookie.size != DTLS_COOKIE_SZ)
             return 0;
         ret = CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs);
         if (ret != 0)
             return ret;
-        ret = CreateDtls12Cookie(ssl, ch, cs.pri, cs.priSz, cookie);
+        /* Rebuild with the issue time the peer echoes, its age is checked
+         * after */
+        ato32(ch->cookie.elements, &issued);
+        ret = CreateDtls12Cookie(ssl, ch, cs.pri, cs.priSz, issued, cookie);
         if (ret == 0) {
             *cookieGood = ConstantCompare(ch->cookie.elements, cookie,
                                           DTLS_COOKIE_SZ) == 0;
@@ -350,13 +402,18 @@ static int CheckDtlsCookie(const WOLFSSL* ssl, WolfSSL_CH* ch,
         /* The secondary, verify only, keeps cookies issued before a rotation
          * of the secret valid */
         if (ret == 0 && !*cookieGood && cs.sec != NULL) {
-            ret = CreateDtls12Cookie(ssl, ch, cs.sec, cs.secSz, cookie);
+            ret = CreateDtls12Cookie(ssl, ch, cs.sec, cs.secSz, issued,
+                                     cookie);
             if (ret == 0) {
                 *cookieGood = ConstantCompare(ch->cookie.elements, cookie,
                                               DTLS_COOKIE_SZ) == 0;
             }
         }
         CookieSecretsClear(&cs);
+        if (ret == 0 && *cookieGood && CookieExpired(ch->cookie.elements)) {
+            WOLFSSL_MSG("DTLS 1.2 cookie too old");
+            *cookieGood = 0;
+        }
     }
     return ret;
 }
@@ -1015,7 +1072,8 @@ static int SendStatelessReply(const WOLFSSL* ssl, WolfSSL_CH* ch, byte isTls13)
 
         ret = CookieSecretGet(ssl, CTX_COOKIE_DTLS12, &cs);
         if (ret == 0) {
-            ret = CreateDtls12Cookie(ssl, ch, cs.pri, cs.priSz, cookie);
+            ret = CreateDtls12Cookie(ssl, ch, cs.pri, cs.priSz, CookieTime(),
+                                     cookie);
             CookieSecretsClear(&cs);
         }
         if (ret != 0)

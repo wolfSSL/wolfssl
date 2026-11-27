@@ -93,6 +93,17 @@
   object, and NULL to either now drops the object's own secret in favour of
   the context's. A DTLS 1.3 cookie is checked before the SNI callback, so a
   `wolfSSL_set_SSL_CTX()` made there cannot change the secret the check uses.
+  Both cookies now carry their issue time under the MAC and are rejected
+  `WOLFSSL_COOKIE_MAX_AGE` seconds later (60 by default, 0 disables the age
+  check), so a captured cookie cannot be replayed once that has passed and
+  the secret need not be rotated for that. The DTLS 1.2 cookie stays 32
+  bytes on the wire: the time and the leftmost 28 bytes of the HMAC-SHA256, so
+  deployed clients, which accept no more than `WOLFSSL_COOKIE_LEN`, keep
+  working. Without a clock (`NO_ASN_TIME`) the time sent is 0 and the age is
+  not checked. The time is real time (`wc_Time()`), so servers that share a
+  secret need clocks that agree: a cookie from a clock that is more than
+  `WOLFSSL_COOKIE_MAX_SKEW` seconds ahead (5 by default, 0 allows none) is
+  rejected, one from a clock that is behind expires that much sooner.
 
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
