@@ -12177,6 +12177,35 @@ static int DtlsMsgFragAgrees(const DtlsMsg* msg, word32 offset,
     return 1;
 }
 
+/* Free the plaintext message that least recently gained bytes. Never keep,
+ * the message the handshake waits for, or one from an authenticated epoch.
+ * Returns whether one was freed. */
+static int DtlsMsgRxListEvict(WOLFSSL* ssl, const DtlsMsg* keep)
+{
+    DtlsMsg* cur;
+    DtlsMsg* victim = NULL;
+    word32 victimAge = 0;
+
+    for (cur = ssl->dtls_rx_msg_list; cur != NULL; cur = cur->next) {
+        word32 age;
+
+        if (cur == keep || cur->epoch != 0 ||
+                cur->seq == ssl->keys.dtls_expected_peer_handshake_number)
+            continue;
+        /* The counter may have wrapped since the stamp. The difference is
+         * still the age. */
+        age = ssl->dtls_rx_msg_list_stamp - cur->stamp;
+        if (victim == NULL || age > victimAge) {
+            victim = cur;
+            victimAge = age;
+        }
+    }
+    if (victim == NULL)
+        return 0;
+    DtlsMsgListRemove(ssl, victim);
+    return 1;
+}
+
 /* DtlsMsgStore() before its result is sorted into held, dropped or fatal.
  * SEQUENCE_ERROR and DTLS_TOO_MANY_FRAGMENTS_E are returned only for a
  * fragment from an authenticated record. */
@@ -12222,6 +12251,12 @@ static int DtlsMsgStoreFrag(WOLFSSL* ssl, word16 epoch, word32 seq,
     if (buckets > DTLS_FRAG_POOL_SZ)
         return DTLS_MSG_STORE_DROPPED;
     ret = DtlsMsgRxAdmit(ssl, cur, projected);
+    /* An authenticated peer stays within the budget. In the clear the least
+     * recently used plaintext messages make room. */
+    while (ret != 0 && !IsEncryptionOn(ssl, 0) &&
+            DtlsMsgRxListEvict(ssl, cur)) {
+        ret = DtlsMsgRxAdmit(ssl, cur, projected);
+    }
     /* In the clear, a fragment that still has no room is dropped */
     if (ret != 0)
         return IsEncryptionOn(ssl, 0) ? ret : DTLS_MSG_STORE_DROPPED;
@@ -12235,9 +12270,13 @@ static int DtlsMsgStoreFrag(WOLFSSL* ssl, word16 epoch, word32 seq,
     }
     if (ret == 0) {
         size_t before = isNew ? 0 : DtlsMsgRetainedBytes(cur);
+        word32 received = isNew ? 0 : cur->bytesReceived;
 
         ret = DtlsMsgSet(cur, seq, epoch, data, type, fragOffset, fragSz,
                          heap, dataSz, ssl->keys.decryptedCur == 1);
+        /* Gaining bytes makes a message the most recently used */
+        if (ret == 0 && (isNew || cur->bytesReceived > received))
+            cur->stamp = ++ssl->dtls_rx_msg_list_stamp;
         if (isNew) {
             if (ret == 0)
                 DtlsMsgRxListInsert(ssl, cur);
@@ -12260,7 +12299,9 @@ static int DtlsMsgStoreFrag(WOLFSSL* ssl, word16 epoch, word32 seq,
  * SEQUENCE_ERROR. In the clear the newest wins: the fragment replaces a
  * message of another type or length, and its bytes go over the ones held.
  * A fragment the list has no room for is DTLS_TOO_MANY_FRAGMENTS_E from an
- * authenticated record. In the clear it is dropped. */
+ * authenticated record. In the clear the least recently used plaintext
+ * messages are freed for it first, and it is dropped when that is not
+ * enough. */
 int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq, const byte* data,
         word32 dataSz, byte type, word32 fragOffset, word32 fragSz, void* heap)
 {

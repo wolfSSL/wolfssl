@@ -6661,6 +6661,8 @@ typedef struct DtlsMsg {
     word32          fragBucketListCount;
     byte            ready:1;
     byte            encrypted:1;
+    word32          stamp;     /* the receive list's counter when the message
+                                * last gained bytes */
 } DtlsMsg;
 
 
@@ -7327,6 +7329,7 @@ struct WOLFSSL {
     word32          dtls_tx_msg_list_sz;
     word32          dtls_rx_msg_list_sz;
     size_t          dtls_rx_msg_list_bytes; /* retained by the list */
+    word32          dtls_rx_msg_list_stamp; /* stores that added bytes */
     DtlsMsg*        dtls_tx_msg_list;
     DtlsMsg*        dtls_tx_msg;
     DtlsMsg*        dtls_rx_msg_list;

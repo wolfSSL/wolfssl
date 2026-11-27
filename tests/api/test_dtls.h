@@ -217,11 +217,14 @@ int test_wolfSSL_DTLS_msg_list_purge(void);
 int test_wolfSSL_DTLS_msg_list_order(void);
 int test_wolfSSL_DTLS_stale_partial_head(void);
 int test_wolfSSL_DTLS_plaintext_record_window(void);
+int test_wolfSSL_DTLS_rx_bytes(void);
 int test_wolfSSL_DTLS_rx_newest_bytes(void);
 int test_wolfSSL_DTLS_rx_contradiction(void);
 int test_wolfSSL_DTLS_rx_plaintext_replaced(void);
 int test_wolfSSL_DTLS_rx_auth_contradiction(void);
+int test_wolfSSL_DTLS_rx_evict(void);
 int test_wolfSSL_DTLS_rx_dropped_handshake(void);
+int test_wolfSSL_DTLS_rx_evict_handshake(void);
 int test_wolfSSL_dtls_stateless2(void);
 int test_wolfSSL_dtls_stateless_maxfrag(void);
 int test_wolfSSL_dtls_stateless_resume(void);
@@ -236,6 +239,11 @@ extern const unsigned char
     test_dtls13_four_frag_ch[TEST_DTLS13_FOUR_FRAG_CH_SZ];
 int test_dtls_no_cookie_ch_good(WOLFSSL* ssl, void* ctx);
 int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
+/* Bytes a receive list or a ClientHello pool counts for a message: a key of
+ * keySz bytes, if it has one, and held bytes in buckets fragments. The budget
+ * tests get their sizes here. */
+#define TEST_DTLS_MSG_RETAINS(keySz, buckets, held) \
+    (sizeof(DtlsMsg) + (keySz) + (buckets) * sizeof(DtlsFragBucket) + (held))
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
 struct test_memio_ctx;
 int test_dtls_take_flight(struct test_memio_ctx* test_ctx, char* flight,
@@ -312,6 +320,7 @@ int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_stateless),                  \
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_stateless_hrr_group),        \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DtlsUpdateWindow),                \
+        TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_bytes),                   \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_fragment_buckets),           \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_fragment_buckets_random),    \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_msg_list_purge),             \
@@ -322,7 +331,9 @@ int test_dtls_to_server_flight(struct test_memio_ctx* test_ctx,
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_contradiction),           \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_plaintext_replaced),      \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_auth_contradiction),      \
+        TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_evict),                   \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_dropped_handshake),       \
+        TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_rx_evict_handshake),         \
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_stateless2),                 \
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_stateless_maxfrag),          \
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_stateless_resume),           \
