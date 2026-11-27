@@ -358,10 +358,68 @@ static void Dtls13MsgWasProcessed(WOLFSSL* ssl, enum HandShakeType hs)
     }
 }
 
+/* Process one complete buffered handshake message. *processed is set when the
+ * message was consumed and its entry can be removed from the list. */
+static int Dtls13ProcessBufferedMsg(WOLFSSL* ssl, DtlsMsg* msg, int* processed)
+{
+    word32 idx = 0;
+    int downgraded = 0;
+    int ret;
+
+    *processed = 0;
+
+#ifndef WOLFSSL_DISABLE_EARLY_SANITY_CHECKS
+    ret = MsgCheckEncryption(ssl, msg->type, msg->encrypted);
+    if (ret != 0) {
+        SendAlert(ssl, alert_fatal, unexpected_message);
+        return ret;
+    }
+#endif
+
+    /* We may have DTLS <=1.2 msgs stored from before we knew which version
+     * we were going to use. Interpret correctly. */
+    if (IsAtLeastTLSv1_3(ssl->version)) {
+        ret = DoTls13HandShakeMsgType(ssl, msg->fullMsg, &idx, msg->type,
+                msg->sz, msg->sz);
+        if (!IsAtLeastTLSv1_3(ssl->version))
+            downgraded = 1;
+    }
+    else {
+#if !defined(WOLFSSL_NO_TLS12)
+        ret = DoHandShakeMsgType(ssl, msg->fullMsg, &idx, msg->type,
+                msg->sz, msg->sz);
+#else
+        WOLFSSL_MSG("DTLS1.2 disabled with WOLFSSL_NO_TLS12");
+        WOLFSSL_ERROR_VERBOSE(NOT_COMPILED_IN);
+        ret = NOT_COMPILED_IN;
+#endif
+    }
+
+    /* processing certificate_request triggers a connect. The error came
+     * from there, the message can be considered processed successfully.
+     * WANT_WRITE means that we are done with processing the msg and we are
+     * waiting to flush the output buffer. */
+    if ((ret == 0 || ret == WC_NO_ERR_TRACE(WANT_WRITE)) ||
+                    (msg->type == certificate_request &&
+                     ssl->options.handShakeDone &&
+                     ret == WC_NO_ERR_TRACE(WC_PENDING_E))) {
+        if (IsAtLeastTLSv1_3(ssl->version))
+            Dtls13MsgWasProcessed(ssl, (enum HandShakeType)msg->type);
+        else if (downgraded)
+            /* DoHandShakeMsgType normally handles the hs number but if
+             * DoTls13HandShakeMsgType processed 1.2 msgs then this wasn't
+             * incremented. */
+            ssl->keys.dtls_expected_peer_handshake_number++;
+        *processed = 1;
+    }
+
+    return ret;
+}
+
 int Dtls13ProcessBufferedMessages(WOLFSSL* ssl)
 {
     DtlsMsg* msg;
-    word32 idx = 0;
+    int processed;
     int ret = 0;
 
     WOLFSSL_ENTER("Dtls13ProcessBufferedMessages");
@@ -369,55 +427,16 @@ int Dtls13ProcessBufferedMessages(WOLFSSL* ssl)
     DtlsMsgListPurge(ssl);
 
     while ((msg = DtlsMsgListNextReady(ssl)) != NULL) {
-        int downgraded = 0;
-        idx = 0;
-
-#ifndef WOLFSSL_DISABLE_EARLY_SANITY_CHECKS
-        ret = MsgCheckEncryption(ssl, msg->type, msg->encrypted);
-        if (ret != 0) {
-            SendAlert(ssl, alert_fatal, unexpected_message);
-            break;
-        }
-#endif
-
-        /* We may have DTLS <=1.2 msgs stored from before we knew which version
-         * we were going to use. Interpret correctly. */
-        if (IsAtLeastTLSv1_3(ssl->version)) {
-            ret = DoTls13HandShakeMsgType(ssl, msg->fullMsg, &idx, msg->type,
-                    msg->sz, msg->sz);
-            if (!IsAtLeastTLSv1_3(ssl->version))
-                downgraded = 1;
-        }
-        else {
-#if !defined(WOLFSSL_NO_TLS12)
-            ret = DoHandShakeMsgType(ssl, msg->fullMsg, &idx, msg->type,
-                    msg->sz, msg->sz);
-#else
-            WOLFSSL_MSG("DTLS1.2 disabled with WOLFSSL_NO_TLS12");
-            WOLFSSL_ERROR_VERBOSE(NOT_COMPILED_IN);
-            ret = NOT_COMPILED_IN;
-#endif
-        }
-
-        /* processing certificate_request triggers a connect. The error came
-         * from there, the message can be considered processed successfully.
-         * WANT_WRITE means that we are done with processing the msg and we are
-         * waiting to flush the output buffer. */
-        if ((ret == 0 || ret == WC_NO_ERR_TRACE(WANT_WRITE)) ||
-                        (msg->type == certificate_request &&
-                         ssl->options.handShakeDone &&
-                         ret == WC_NO_ERR_TRACE(WC_PENDING_E))) {
-            if (IsAtLeastTLSv1_3(ssl->version))
-                Dtls13MsgWasProcessed(ssl, (enum HandShakeType)msg->type);
-            else if (downgraded)
-                /* DoHandShakeMsgType normally handles the hs number but if
-                 * DoTls13HandShakeMsgType processed 1.2 msgs then this wasn't
-                 * incremented. */
-                ssl->keys.dtls_expected_peer_handshake_number++;
-
-            DtlsMsgListRemove(ssl, msg);
+        /* A handler may read records and re-enter this loop (post-handshake
+         * auth runs a connect). The entry must not be found or freed there. */
+        DtlsMsgRxListDetach(ssl, msg);
+        ret = Dtls13ProcessBufferedMsg(ssl, msg, &processed);
+        if (processed) {
+            DtlsMsgDelete(msg, ssl->heap);
             DtlsMsgListPurge(ssl);
         }
+        else
+            DtlsMsgRxListInsert(ssl, msg);
 
         if (ret != 0)
             break;
