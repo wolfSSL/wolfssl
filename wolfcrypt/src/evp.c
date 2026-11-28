@@ -11120,7 +11120,7 @@ int wolfSSL_EVP_PKEY_assign_RSA(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_RSA* key)
         int ret = wc_RsaKeyToDer(rsa, NULL, 0);
         if (ret > 0) {
             word32 derSz = (word32)ret;
-            byte* derBuf = (byte*)XMALLOC((size_t)derSz, NULL,
+            byte* derBuf = (byte*)XMALLOC((size_t)derSz, pkey->heap,
                 DYNAMIC_TYPE_TMP_BUFFER);
             if (derBuf != NULL) {
                 ret = wc_RsaKeyToDer(rsa, derBuf, derSz);
@@ -11130,7 +11130,7 @@ int wolfSSL_EVP_PKEY_assign_RSA(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_RSA* key)
                 }
                 else { /* failure - okay to ignore */
                     ForceZero(derBuf, derSz);
-                    XFREE(derBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+                    XFREE(derBuf, pkey->heap, DYNAMIC_TYPE_TMP_BUFFER);
                     derBuf = NULL;
                 }
             }
