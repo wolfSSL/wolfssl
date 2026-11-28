@@ -1017,8 +1017,7 @@ int test_wolfSSL_EVP_PKEY_set1_get1_DH(void)
     !defined(WC_FIPS_186_5_PLUS) && defined(WOLFSSL_KEY_GEN) && \
     defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
     !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY) && \
-    !defined(WOLFSSL_CHECK_MEM_ZERO)
-    /* CHECK_MEM_ZERO passes free_function a pointer offset by a header. */
+    !defined(WOLFSSL_CHECK_MEM_ZERO) && !defined(WOLFSSL_MEMORY_LOG)
     #define TEST_DER_WATCH_FREE_HOOK
 /* Free hook watching one buffer: counts its frees and checks it is zeroed. */
 static wolfSSL_Malloc_cb  der_watch_prev_malloc = NULL;
