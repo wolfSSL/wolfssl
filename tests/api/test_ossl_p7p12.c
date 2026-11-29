@@ -789,6 +789,7 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     PKCS7* p7Dec = NULL;
     PKCS7* p7Other = NULL;
     WOLFSSL_STACK* signers = NULL;
+    WOLFSSL_STACK* extraCerts = NULL;
     byte* der = NULL;
     int derSz = 0;
     const byte* p = NULL;
@@ -803,10 +804,12 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     ExpectNotNull(store = X509_STORE_new());
     ExpectIntEQ(X509_STORE_add_cert(store, caCert), 1);
 
-    /* detached signature over 'content' */
+    /* detached signature, with the CA cert also bundled */
+    ExpectNotNull(extraCerts = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(extraCerts, caCert), 0);
     ExpectNotNull(signBio = BIO_new(BIO_s_mem()));
     ExpectIntGT(BIO_write(signBio, content, sizeof(content)), 0);
-    ExpectNotNull(p7 = PKCS7_sign(signCert, signKey, NULL, signBio,
+    ExpectNotNull(p7 = PKCS7_sign(signCert, signKey, extraCerts, signBio,
                                   PKCS7_BINARY | PKCS7_DETACHED));
     ExpectIntGT((derSz = i2d_PKCS7(p7, &der)), 0);
     ExpectNotNull(der);
@@ -819,9 +822,11 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     ExpectIntEQ(PKCS7_get_detached(p7Dec), 1);
     ExpectIntEQ(PKCS7_is_detached(p7Dec), 1);
 
-    /* the embedded signer certificate is available right after decoding */
+    /* the certificate the SignerInfo identifies is reported as the signer
+     * right after decoding, whatever its position in the bundle */
     ExpectNotNull(signers = PKCS7_get0_signers(p7Dec, NULL, 0));
     ExpectIntEQ(sk_X509_num(signers), 1);
+    ExpectIntEQ(X509_cmp(sk_X509_value(signers, 0), signCert), 0);
     sk_X509_pop_free(signers, X509_free);
     signers = NULL;
 
@@ -901,6 +906,7 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
 
     PKCS7_free(p7);
     XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    sk_X509_free(extraCerts);
     X509_STORE_free(store);
     X509_free(caCert);
     X509_free(signCert);
