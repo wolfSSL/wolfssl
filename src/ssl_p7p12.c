@@ -211,12 +211,14 @@ int wolfSSL_PKCS7_type_is_signed(PKCS7* pkcs7)
 }
 
 /* Returns 1 if the decoded SignedData carries no content (detached
- * signature), otherwise 0. */
+ * signature), otherwise 0. Returns 0 for anything but SignedData. */
 int wolfSSL_PKCS7_get_detached(PKCS7* pkcs7)
 {
     WOLFSSL_PKCS7* p7 = (WOLFSSL_PKCS7*)pkcs7;
 
     if (p7 == NULL)
+        return 0;
+    if (p7->type != SIGNED_DATA)
         return 0;
 
     return p7->pkcs7.detached != 0;
