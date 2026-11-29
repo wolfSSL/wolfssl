@@ -9242,7 +9242,11 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
              * verified yet, the caller verifies once the content is known. */
             if (ret == 0) {
                 pkcs7->detached = (detached != 0);
-                if (parseOnly && detached && content == NULL &&
+            #ifndef NO_PKCS7_STREAM
+                /* content stays NULL for supplied content of size 0 */
+                callerContent = pkcs7->stream->callerContent;
+            #endif
+                if (parseOnly && detached && callerContent == NULL &&
                         hashBuf == NULL) {
                     skipVerify = 1;
                 }

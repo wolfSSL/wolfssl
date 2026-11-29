@@ -10510,6 +10510,13 @@ int test_wc_PKCS7_DecodeSignedData(void)
     /* verifying without the content still fails */
     ExpectIntLT(wc_PKCS7_VerifySignedData(pkcs7, output, outputSz), 0);
 
+    /* empty content supplied to the decode is verified, not skipped */
+    if (pkcs7 != NULL) {
+        pkcs7->content = data;
+        pkcs7->contentSz = 0;
+    }
+    ExpectIntLT(wc_PKCS7_DecodeSignedData(pkcs7, output, outputSz), 0);
+
     /* verify once the content is supplied */
     if (pkcs7 != NULL) {
         pkcs7->content = data;
