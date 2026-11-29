@@ -989,6 +989,11 @@ int wolfSSL_PKCS7_verify(PKCS7* pkcs7, WOLFSSL_STACK* certs,
         p7->pkcs7.content = mem;
         p7->pkcs7.contentSz = (word32)memSz;
     }
+    else if (wolfSSL_PKCS7_get_detached(pkcs7)) {
+        /* a detached signature needs its content in indata */
+        WOLFSSL_MSG("PKCS7_verify: detached SignedData without indata");
+        return WOLFSSL_FAILURE;
+    }
     else {
         /* No detached content supplied: drop any leftover content pointer a
          * prior verify (e.g. the internal verify in d2i_PKCS7) set to the
