@@ -1,0 +1,46 @@
+# Known deviations of wolfCrypt from the Wycheproof expectations.
+#
+# Format: [<tag>] <vector file glob> <tcIds> <reason>
+# A line starting with [<tag>] only applies with "--tag <tag>", for
+# deviations that depend on the build; CI passes the build name (asm, no-asm).
+# wycheproof.py fails on any failure not listed here, and on any listed test
+# that passes, so remove an entry as soon as the behavior is fixed.
+# Generate the list of current failures with --write-failures.
+
+# wc_Chacha_Process wraps the 32-bit block counter instead of refusing
+# (ChaCha20) or carrying into the next word (XChaCha20).
+# https://github.com/wolfSSL/wolfssl/issues/12182, fix in PR #12194.
+chacha20_counter_test.json 12-14,40-42 counter wrap: issue #12182
+
+# ECDH refuses a valid shared secret whose x-coordinate is 0 (ECC_INF_E).
+# Only in the SP ECC code (WOLFSSL_HAVE_SP_ECC), which --disable-asm does
+# not use. P-224 has no such vector.
+# https://github.com/wolfSSL/wolfssl/issues/12183
+[asm] ecdh_secp256r1*_test.json 3 x-coordinate 0: issue #12183
+[asm] ecdh_secp384r1*_test.json 3 x-coordinate 0: issue #12183
+[asm] ecdh_secp521r1*_test.json 3 x-coordinate 0: issue #12183
+
+# X25519/X448 keys in PKCS#8 and SubjectPublicKeyInfo are read in reversed
+# byte order (RFC 8410 carries the RFC 7748 little-endian octets). The
+# tests not listed are invalid keys, which are rejected either way.
+# https://github.com/wolfSSL/wolfssl/issues/11673
+x25519_asn_test.json 1-31,33-68,70-116,118-518 RFC 8410 byte order: issue #11673
+x25519_pem_test.json 1-31,33-68,70-116,118-518 RFC 8410 byte order: issue #11673
+x448_asn_test.json 1-31,33-63,65-75,88-96,98-510 RFC 8410 byte order: issue #11673
+x448_pem_test.json 1-31,33-63,65-75,88-96,98-510 RFC 8410 byte order: issue #11673
+
+# RSA-OAEP and RSAES-PKCS1-v1_5 decryption returns an error for an empty
+# plaintext, unless built with WOLFSSL_RSA_DECRYPT_TO_0_LEN.
+rsa_oaep_[0-9]*_test.json 1 empty plaintext refused by default
+rsa_oaep_misc_test.json 1,4,7,10,13,16,19,22,25,28,31,34,37,40,43,46,49,52,55,58,61,64,67,70,73,76,79,82,85,88,91,94,97,100,103,106,109,112,115,118,121,124,127,130,133,136,139,142,145,148,151,154,157,160,163,166,169,172,175,178,181,184,187,190,193,196,199,202,205,208,211,214,217,220,223,226,229,232,235,238,241,244,247,250,253,256,259,262,265,268,271,274,277,280,283,286,289,292,295,298,301,304,307,310,313,316,319,322,325,328,331,334,337,340,343,346,349,352,355,358,361,364,367,370,373 empty plaintext refused by default
+rsa_pkcs1_[0-9]*_test.json 1 empty plaintext refused by default
+
+# RFC 6070 vector with 16777216 iterations: above the default PBKDF2
+# iteration limit, WC_PBKDF_DEFAULT_MAX_ITERATIONS (10000000).
+pbkdf2_hmacsha1_test.json 4 above WC_PBKDF_DEFAULT_MAX_ITERATIONS
+
+# wc_DsaVerify takes raw r||s, so the driver decodes the DER signature with
+# wc_ecc_sig_to_rs. That decoder accepts bytes appended inside the
+# SEQUENCE after s; the decoder used by wc_ecc_verify_hash rejects them
+# (the same ECDSA vectors pass).
+dsa_*_sha???_test.json 19 wc_ecc_sig_to_rs accepts trailing bytes inside the SEQUENCE

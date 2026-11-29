@@ -113,6 +113,7 @@ testsuite/*.pdb
 testsuite/*.idb
 tests/unit
 tests/unit.test
+tests/wycheproof/wycheproof_driver
 tests/bio_write_test.txt
 tests/test-log-dump-to-file.txt
 tests/cert_cache.tmp

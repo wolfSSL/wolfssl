@@ -1,0 +1,80 @@
+name: Wycheproof Tests
+
+# START OF COMMON SECTION
+on:
+  push:
+    branches: [ 'master', 'main', 'release/**' ]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ '*' ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+# END OF COMMON SECTION
+
+# Runs the Project Wycheproof test vectors (https://github.com/C2SP/wycheproof)
+# against wolfCrypt with tests/wycheproof/run.sh. Known deviations are listed,
+# with reasons, in tests/wycheproof/expected_failures.txt.
+#
+# The vectors are pinned to WYCHEPROOF_REF so that the job only changes when
+# that commit is bumped. A bump that adds failing vectors shows them in the
+# PR that moves the pin.
+
+env:
+  WYCHEPROOF_REF: 65ca494727a52944c204441c860b039e6786b99b
+  # Every algorithm Wycheproof has vectors for and wolfCrypt implements.
+  # WOLFSSL_PUBLIC_MP: the primality test calls mp_prime_is_prime_ex.
+  # --with-eccminsz=192: the 192-bit curves (the default minimum is 224).
+  # --with-max-rsa-bits=8192: the 8192-bit RSA vectors.
+  WYCHEPROOF_CONFIG: >-
+    --enable-all --enable-experimental --enable-ascon --enable-siphash
+    --enable-dsa --enable-camellia --enable-aessiv --enable-aeseax
+    --enable-xchacha --enable-hpke --enable-kmac --enable-sha3
+    --enable-shake128 --enable-shake256 --enable-curve448 --enable-ed448
+    --enable-mlkem --enable-mldsa --enable-aeskeywrap --enable-cmac
+    --enable-aesxts --enable-ecccustcurves=all --with-eccminsz=192
+    --with-max-rsa-bits=8192 --disable-examples --disable-crypttests
+
+jobs:
+  wycheproof:
+    name: wycheproof (${{ matrix.name }})
+    if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    runs-on: ubuntu-24.04
+    # The build takes about 4 minutes, the vectors about 1.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Default: x86-64 assembly where wolfCrypt has it.
+          - name: asm
+            config: ''
+          # The portable C code paths.
+          - name: no-asm
+            config: '--disable-asm'
+    steps:
+      - uses: actions/checkout@v5
+        name: Checkout wolfSSL
+
+      - name: Fetch Wycheproof vectors
+        run: |
+          git init -q wycheproof
+          git -C wycheproof remote add origin https://github.com/C2SP/wycheproof.git
+          git -C wycheproof fetch -q --depth 1 origin "$WYCHEPROOF_REF"
+          git -C wycheproof checkout -q FETCH_HEAD
+
+      - name: Build wolfSSL
+        run: |
+          ./autogen.sh
+          ./configure CFLAGS="-DWOLFSSL_PUBLIC_MP" \
+            $WYCHEPROOF_CONFIG ${{ matrix.config }}
+          make -j"$(nproc)"
+
+      - name: Run Wycheproof vectors
+        run: >-
+          tests/wycheproof/run.sh wycheproof/testvectors_v1 -j "$(nproc)"
+          --tag ${{ matrix.name }}
