@@ -15436,6 +15436,12 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
             }
         }
 
+        if (iv != NULL) {
+            /* The short-nonce check needs the length of this stream's IV,
+             * which nonceSz no longer gives when the IV is managed. */
+            aes->nonceShort = (ivSz < GCM_NONCE_MID_SZ);
+        }
+
         if ((iv != NULL) && (!aes->gcmKeySet)) {
             /* The IV stays cached until a GCM key is set. */
             aes->nonceSet = 0;
@@ -15579,7 +15585,7 @@ int wc_AesGcmEncryptUpdate(Aes* aes, byte* out, const byte* in, word32 sz,
     }
 
 #if defined(HAVE_FIPS) && defined(WC_FIPS_AESGCM_NO_SHORT_NONCES)
-    if ((ret == 0) && (aes->nonceSz != 0) && (aes->nonceSz < GCM_NONCE_MID_SZ))
+    if ((ret == 0) && aes->nonceShort)
         ret = FIPS_BAD_VALUE_E;
 #endif
 
@@ -15679,7 +15685,7 @@ int wc_AesGcmEncryptFinal(Aes* aes, byte* authTag, word32 authTagSz)
     }
 
 #if defined(HAVE_FIPS) && defined(WC_FIPS_AESGCM_NO_SHORT_NONCES)
-    if ((ret == 0) && (aes->nonceSz != 0) && (aes->nonceSz < GCM_NONCE_MID_SZ))
+    if ((ret == 0) && aes->nonceShort)
         ret = FIPS_BAD_VALUE_E;
 #endif
 
