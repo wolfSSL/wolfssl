@@ -1,0 +1,18 @@
+# vim:ft=automake
+# All paths should be given relative to the root
+#
+
+EXTRA_DIST += \
+         certs/mtc/gen-mtc-certs.py \
+         certs/mtc/mtc-trust-config.py \
+         certs/mtc/ca-cert.der \
+         certs/mtc/ca-cert.pem \
+         certs/mtc/server-cert.der \
+         certs/mtc/server-cert.pem \
+         certs/mtc/server-key.der \
+         certs/mtc/server-key.pem \
+         certs/mtc/server-landmark-cert.der \
+         certs/mtc/server-landmark-cert.pem \
+         certs/mtc/trusted-subtrees.txt \
+         certs/mtc/witness-pub.der \
+         certs/mtc/witness-pub.pem
