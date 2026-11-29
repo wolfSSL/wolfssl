@@ -822,7 +822,7 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     /* the embedded signer certificate is available right after decoding */
     ExpectNotNull(signers = PKCS7_get0_signers(p7Dec, NULL, 0));
     ExpectIntEQ(sk_X509_num(signers), 1);
-    sk_X509_pop_free(signers, NULL);
+    sk_X509_pop_free(signers, X509_free);
     signers = NULL;
 
     /* verify with the content supplied through the BIO */
