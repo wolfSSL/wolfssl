@@ -788,6 +788,8 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     PKCS7* p7 = NULL;
     PKCS7* p7Dec = NULL;
     PKCS7* p7Other = NULL;
+    PKCS7* p7List[2];
+    int    p7Idx = 0;
     WOLFSSL_STACK* signers = NULL;
     WOLFSSL_STACK* extraCerts = NULL;
     byte* der = NULL;
@@ -821,6 +823,12 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     ExpectIntEQ(PKCS7_type_is_signed(p7Dec), 1);
     ExpectIntEQ(PKCS7_get_detached(p7Dec), 1);
     ExpectIntEQ(PKCS7_is_detached(p7Dec), 1);
+
+    /* PKCS7_is_detached() evaluates its argument once */
+    p7List[0] = p7Dec;
+    p7List[1] = NULL;
+    ExpectIntEQ(PKCS7_is_detached(p7List[p7Idx++]), 1);
+    ExpectIntEQ(p7Idx, 1);
 
     /* the certificate the SignerInfo identifies is reported as the signer
      * right after decoding, whatever its position in the bundle */
@@ -881,6 +889,7 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
 
     /* PKCS7_get_detached() reports 0 for anything but SignedData */
     ExpectIntEQ(PKCS7_get_detached(NULL), 0);
+    ExpectIntEQ(PKCS7_is_detached(NULL), 0);
     ExpectNotNull(p7Other = PKCS7_new());
     if (p7Other != NULL) {
         ((WOLFSSL_PKCS7*)p7Other)->pkcs7.detached = 1;

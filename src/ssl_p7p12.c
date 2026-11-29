@@ -224,6 +224,13 @@ int wolfSSL_PKCS7_get_detached(PKCS7* pkcs7)
     return p7->pkcs7.detached != 0;
 }
 
+/* Returns 1 if the PKCS7 is a detached SignedData, otherwise 0. */
+int wolfSSL_PKCS7_is_detached(PKCS7* pkcs7)
+{
+    return wolfSSL_PKCS7_type_is_signed(pkcs7) &&
+           wolfSSL_PKCS7_get_detached(pkcs7);
+}
+
 
 /**
  * This API was added as a helper function for libest. It
