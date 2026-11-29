@@ -5641,6 +5641,97 @@ int test_wc_AesGcmStream_BadAuthTag(void)
     return EXPECT_RESULT();
 }
 
+/*
+ * Verify that streaming decryption does not replace the IV managed by
+ * wc_AesGcmSetExtIV() / wc_AesGcmSetIV() on the same Aes object.
+ *
+ *  1. A message received with the peer's IV, even one rejected for a bad tag,
+ *     does not make the next outgoing message reuse that IV.
+ *  2. A received IV longer than a block does not break the next outgoing
+ *     message.
+ */
+int test_wc_AesGcmStream_DecryptKeepsManagedIv(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && \
+    defined(WOLFSSL_AESGCM_STREAM) && defined(HAVE_AES_DECRYPT) && \
+    !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || \
+     (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION >= 2)))
+    Aes aes[1];
+    Aes aes2[1];
+    static const byte key[AES_128_KEY_SIZE] = {
+        0x60,0x61,0x62,0x63,0x64,0x65,0x66,0x67,
+        0x68,0x69,0x6a,0x6b,0x6c,0x6d,0x6e,0x6f
+    };
+    static const byte startIv[GCM_NONCE_MID_SZ] = {
+        0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01
+    };
+    static const byte peerIv[GCM_NONCE_MID_SZ] = {
+        0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa
+    };
+    static const byte longPeerIv[WC_AES_BLOCK_SIZE + 4] = { 0xbb };
+    static const byte msg[] = "AES-GCM managed IV";
+    byte expIv[GCM_NONCE_MID_SZ];
+    byte ivOut[GCM_NONCE_MID_SZ];
+    byte out[sizeof(msg)];
+    byte tag[WC_AES_BLOCK_SIZE];
+
+    XMEMSET(aes, 0, sizeof(aes));
+    XMEMSET(aes2, 0, sizeof(aes2));
+    XMEMSET(tag, 0, sizeof(tag));
+
+    ExpectIntEQ(wc_AesInit(aes, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesGcmSetKey(aes, key, sizeof(key)), 0);
+    ExpectIntEQ(wc_AesGcmSetExtIV(aes, startIv, sizeof(startIv)), 0);
+
+    /* The first message uses startIv. */
+    ExpectIntEQ(wc_AesGcmEncryptInit_ex(aes, NULL, 0, ivOut, sizeof(ivOut)),
+        0);
+    ExpectBufEQ(ivOut, startIv, sizeof(startIv));
+    ExpectIntEQ(wc_AesGcmEncryptUpdate(aes, out, msg, sizeof(msg), NULL, 0),
+        0);
+    ExpectIntEQ(wc_AesGcmEncryptFinal(aes, tag, sizeof(tag)), 0);
+
+    /* Receive a forged message with the peer's IV. */
+    XMEMSET(tag, 0, sizeof(tag));
+    ExpectIntEQ(wc_AesGcmDecryptInit(aes, NULL, 0, peerIv, sizeof(peerIv)),
+        0);
+    ExpectIntEQ(wc_AesGcmDecryptUpdate(aes, out, msg, sizeof(msg), NULL, 0),
+        0);
+    ExpectIntEQ(wc_AesGcmDecryptFinal(aes, tag, sizeof(tag)),
+        WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
+
+    /* The next message uses startIv + 1, not the peer's IV. */
+    XMEMCPY(expIv, startIv, sizeof(startIv));
+    expIv[GCM_NONCE_MID_SZ - 1]++;
+    ExpectIntEQ(wc_AesGcmEncryptInit_ex(aes, NULL, 0, ivOut, sizeof(ivOut)),
+        0);
+    ExpectBufEQ(ivOut, expIv, sizeof(expIv));
+    ExpectIntEQ(wc_AesGcmEncryptUpdate(aes, out, msg, sizeof(msg), NULL, 0),
+        0);
+    ExpectIntEQ(wc_AesGcmEncryptFinal(aes, tag, sizeof(tag)), 0);
+
+    /* A received IV longer than a block does not break the next message. */
+    ExpectIntEQ(wc_AesGcmDecryptInit(aes, NULL, 0, longPeerIv,
+        sizeof(longPeerIv)), 0);
+    expIv[GCM_NONCE_MID_SZ - 1]++;
+    ExpectIntEQ(wc_AesGcmEncryptInit_ex(aes, NULL, 0, ivOut, sizeof(ivOut)),
+        0);
+    ExpectBufEQ(ivOut, expIv, sizeof(expIv));
+
+    wc_AesFree(aes);
+
+    /* With a managed IV and no key, an IV passed in cannot be kept. */
+    ExpectIntEQ(wc_AesInit(aes2, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesGcmSetExtIV(aes2, startIv, sizeof(startIv)), 0);
+    ExpectIntEQ(wc_AesGcmDecryptInit(aes2, NULL, 0, peerIv, sizeof(peerIv)),
+        WC_NO_ERR_TRACE(MISSING_KEY));
+    wc_AesFree(aes2);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* One Aes object: an earlier AAD-only call, or a stream that was finished,
  * started twice or left open, must not change the tag of a later call. */
 int test_wc_AesGcm_NoStateCarryOver(void)
