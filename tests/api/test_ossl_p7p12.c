@@ -1808,6 +1808,7 @@ int test_wolfSSL_SMIME_read_PKCS7(void)
     ExpectIntEQ(wolfSSL_BIO_set_fp(bio, smimeTestFile, BIO_CLOSE), SSL_SUCCESS);
     pkcs7 = wolfSSL_SMIME_read_PKCS7(bio, &bcont);
     ExpectNotNull(pkcs7);
+    ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
     ExpectIntEQ(wolfSSL_PKCS7_verify(pkcs7, NULL, NULL, bcont, NULL,
         PKCS7_NOVERIFY), SSL_SUCCESS);
     if (smimeTestFile != XBADFILE) {
@@ -1825,6 +1826,7 @@ int test_wolfSSL_SMIME_read_PKCS7(void)
     ExpectIntEQ(wolfSSL_BIO_set_fp(bio, smimeTestFile, BIO_CLOSE), SSL_SUCCESS);
     pkcs7 = wolfSSL_SMIME_read_PKCS7(bio, &bcont);
     ExpectNotNull(pkcs7);
+    ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
     ExpectIntEQ(wolfSSL_PKCS7_verify(pkcs7, NULL, NULL, bcont, NULL,
         PKCS7_NOVERIFY), SSL_SUCCESS);
     if (smimeTestFile != XBADFILE) {
@@ -1843,6 +1845,7 @@ int test_wolfSSL_SMIME_read_PKCS7(void)
     ExpectIntEQ(wolfSSL_BIO_set_fp(bio, smimeTestFile, BIO_CLOSE), SSL_SUCCESS);
     pkcs7 = wolfSSL_SMIME_read_PKCS7(bio, &bcont);
     ExpectNotNull(pkcs7); /* can read in the unverified smime bundle */
+    ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
     ExpectIntEQ(wolfSSL_PKCS7_verify(pkcs7, NULL, NULL, bcont, NULL,
         PKCS7_NOVERIFY), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     if (smimeTestFile != XBADFILE) {

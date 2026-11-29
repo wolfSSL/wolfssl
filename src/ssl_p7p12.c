@@ -199,6 +199,22 @@ PKCS7* wolfSSL_d2i_PKCS7_ex(PKCS7** p7, const unsigned char** in, int len,
     return (PKCS7*)pkcs7;
 }
 
+#if defined(HAVE_SMIME) && !defined(NO_BIO)
+/* Returns 1 if the ContentInfo in der has the SignedData content type. */
+static int wolfssl_PKCS7_IsSignedData(const byte* der, word32 derSz)
+{
+    word32 idx = 0;
+    word32 oid = 0;
+    int len;
+
+    if (GetSequence(der, &idx, &len, derSz) < 0)
+        return 0;
+    if (GetObjectId(der, &idx, &oid, oidIgnoreType, derSz) < 0)
+        return 0;
+    return oid == SIGNED_DATA;
+}
+#endif
+
 /* Returns 1 if the PKCS7 is a SignedData structure, otherwise 0. */
 int wolfSSL_PKCS7_type_is_signed(PKCS7* pkcs7)
 {
@@ -1640,6 +1656,10 @@ PKCS7* wolfSSL_SMIME_read_PKCS7(WOLFSSL_BIO* in, WOLFSSL_BIO** bcont)
     }
     pkcs7 = wolfSSL_d2i_PKCS7_only(NULL, (const unsigned char**)&out,
         (int)outLen, bcontMem, (word32)bcontMemSz);
+    if (pkcs7 != NULL && wolfssl_PKCS7_IsSignedData(outHead, outLen)) {
+        /* not decoded here, only the content type is set */
+        ((WOLFSSL_PKCS7*)pkcs7)->type = SIGNED_DATA;
+    }
 
     wc_MIME_free_hdrs(allHdrs);
     XFREE(outHead, NULL, DYNAMIC_TYPE_PKCS7);
