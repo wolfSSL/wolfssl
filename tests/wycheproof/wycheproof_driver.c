@@ -85,6 +85,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* PEM keys need both decoders: wc_KeyPemToDer and wc_PubKeyPemToDer. */
+#if defined(WOLFSSL_PEM_TO_DER) && \
+    (defined(WOLFSSL_CERT_EXT) || defined(WOLFSSL_PUB_PEM_TO_DER))
+    #define DRIVER_PEM_KEYS
+#endif
+
 #define MAX_ARG_BYTES (1 << 20)
 #define MAX_ARGS      12
 
@@ -112,8 +118,13 @@ static word32 unhex(const char* s, byte* dst)
     word32 n = 0;
     if (strcmp(s, "-") == 0)
         return 0;
+    /* Every token goes through here, names included: stop at the first
+     * character that is not a hex digit. */
     while (s[0] != '\0' && s[1] != '\0' && n < MAX_ARG_BYTES) {
-        dst[n++] = (byte)((hexval(s[0]) << 4) | hexval(s[1]));
+        int hi = hexval(s[0]), lo = hexval(s[1]);
+        if (hi < 0 || lo < 0)
+            break;
+        dst[n++] = (byte)((hi << 4) | lo);
         s += 2;
     }
     return n;
@@ -165,6 +176,7 @@ static enum wc_HashType hash_type(const char* n)
     return WC_HASH_TYPE_NONE;
 }
 
+#ifndef NO_RSA
 static int mgf_type(const char* n)
 {
     switch (hash_type(n)) {
@@ -182,6 +194,7 @@ static int mgf_type(const char* n)
         default:                      return WC_MGF1NONE;
     }
 }
+#endif
 
 /* Message digest as used by the signature schemes: SHAKE128 gives 32 bytes
  * and SHAKE256 64 bytes (FIPS 186-5). Returns the digest size or < 0. */
@@ -237,7 +250,7 @@ static void op_aead(void)
 {
     const char* alg;
     int enc, ret = NOT_COMPILED_IN;
-    byte tag[AES_BLOCK_SIZE + 16];
+    byte tag[32];
     word32 tagSz;
     const byte *key, *iv, *aad, *in;
     word32 keySz, ivSz, aadSz, inSz;
@@ -452,6 +465,7 @@ static void op_cbc(void)
     word32 outSz = 0;
     NEED(6);
     enc = IS(tok[2], "E");
+    (void)enc;  /* unused when neither cipher is compiled in */
     if (IS(tok[1], "AES")) {
 #if defined(OPENSSL_EXTRA) && defined(HAVE_AES_CBC)
         /* The padded mode wolfSSL offers is the EVP layer. */
@@ -724,7 +738,7 @@ static int ecc_load_public(const char* fmt, int curveId, const byte* in,
     if (IS(fmt, "POINT"))
         return wc_ecc_import_x963_ex(in, inSz, key, curveId);
     if (IS(fmt, "PEM")) {
-    #if defined(WOLFSSL_PEM_TO_DER) || defined(WOLFSSL_DER_TO_PEM)
+    #ifdef DRIVER_PEM_KEYS
         ret = wc_PubKeyPemToDer(in, (int)inSz, out2, (int)sizeof(out2));
         if (ret < 0)
             return ret;
@@ -769,7 +783,7 @@ static void op_ecdh(void)
     wc_ecc_init(&priv);
     wc_ecc_init(&pub);
     if (IS(tok[1], "PEM")) {
-    #ifdef WOLFSSL_PEM_TO_DER
+    #ifdef DRIVER_PEM_KEYS
         static byte der[4096];
         word32 idx = 0;
         ret = wc_KeyPemToDer(arg[3], (int)argSz[3], der, sizeof(der), NULL);
@@ -879,7 +893,7 @@ static void op_xdh(void)
     priv = arg[3]; privSz = argSz[3];
     pub = arg[4]; pubSz = argSz[4];
     if (pem) {
-    #ifdef WOLFSSL_PEM_TO_DER
+    #ifdef DRIVER_PEM_KEYS
         static byte privDer[4096];
         int n = wc_KeyPemToDer(priv, (int)privSz, privDer, sizeof(privDer),
                                NULL);
@@ -1352,7 +1366,43 @@ static void op_mldsa(void)
  *          "<seq> <aad> <ct||tag>"
  *          -> pt for each message, in order; the context is reused and
  *             seq must be strictly increasing. */
-static void op_hpke(void)
+#define HPKE_SEQ_MAX      4096
+#define HPKE_SEQ_LINE_MAX (1 << 17)
+static char* hpkeSeqLine[HPKE_SEQ_MAX];
+static int   hpkeSeqCount;
+
+static void hpke_free_sequence(void)
+{
+    int i;
+    for (i = 0; i < hpkeSeqCount; i++) {
+        free(hpkeSeqLine[i]);
+        hpkeSeqLine[i] = NULL;
+    }
+    hpkeSeqCount = 0;
+}
+
+/* HPKESEQ is followed by n message lines. Read them all first, so that no
+ * exit path (unsupported suite, error, HPKE compiled out) leaves them to
+ * be parsed as requests. Lines past HPKE_SEQ_MAX are read and dropped. */
+static void hpke_read_sequence(void)
+{
+    static char buf[HPKE_SEQ_LINE_MAX];
+    int n = (ntok > 8) ? ARGN(8) : 0, i;
+    for (i = 0; i < n; i++) {
+        if (fgets(buf, sizeof(buf), stdin) == NULL)
+            break;
+        if (hpkeSeqCount < HPKE_SEQ_MAX) {
+            size_t len = strlen(buf) + 1;
+            char* p = (char*)malloc(len);
+            if (p == NULL)
+                break;
+            memcpy(p, buf, len);
+            hpkeSeqLine[hpkeSeqCount++] = p;
+        }
+    }
+}
+
+static void hpke_run(void)
 {
 #if defined(HAVE_HPKE) && defined(HAVE_CURVE25519)
     Hpke hpke;
@@ -1394,14 +1444,18 @@ static void op_hpke(void)
         ret = wc_HpkeInitOpenContext(&hpke, &ctx, &skR, arg[6],
                                      (word16)argSz[6], arg[7], argSz[7]);
         printf("OK");
+        if (n > hpkeSeqCount)
+            n = hpkeSeqCount;
         for (i = 0; i < n; i++) {
-            char seqTok[32], aadHex[1 << 12];
-            static char ctHex[1 << 16];
+            static char seqTok[32], aadHex[1 << 12], ctHex[1 << 16];
             static byte aad[1 << 11], ct[1 << 15];
             word32 aadSz, ctSz;
             int r;
-            if (scanf("%31s %4095s %65535s", seqTok, aadHex, ctHex) != 3)
-                break;
+            if (sscanf(hpkeSeqLine[i], "%31s %4095s %65535s", seqTok, aadHex,
+                       ctHex) != 3) {
+                printf(" ERR:%d", BAD_FUNC_ARG);
+                continue;
+            }
             aadSz = unhex(aadHex, aad);
             ctSz = unhex(ctHex, ct);
             if (ret != 0) {
@@ -1430,6 +1484,14 @@ static void op_hpke(void)
 #else
     reply_unsupported();
 #endif
+}
+
+static void op_hpke(void)
+{
+    if (IS(tok[0], "HPKESEQ"))
+        hpke_read_sequence();
+    hpke_run();
+    hpke_free_sequence();
 }
 
 /* -------------------------------------------------------------- main --- */

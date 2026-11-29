@@ -645,10 +645,15 @@ def run_file(driver_path, vectors, fname, expected):
                 except (KeyError, ValueError, IndexError, TypeError) as e:
                     got = "harness error: %r" % e
                 want = t["result"]
+                tc = t["tcId"]
                 if want == "acceptable":
                     if isinstance(got, str):
                         ok, why = False, got
                     else:
+                        # Either outcome passes, but a listed deviation that
+                        # no longer fails is still stale.
+                        if tc in exp:
+                            res.xpass.append(tc)
                         res.acceptable += 1
                         continue
                 elif want == "valid":
@@ -657,7 +662,6 @@ def run_file(driver_path, vectors, fname, expected):
                 else:
                     ok = got is False
                     why = got if isinstance(got, str) else "accepted"
-                tc = t["tcId"]
                 if ok:
                     if tc in exp:
                         res.xpass.append(tc)
