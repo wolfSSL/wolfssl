@@ -279,6 +279,7 @@
 #include <tests/api/test_x509.h>
 #include <tests/api/test_asn.h>
 #include <tests/api/test_tsp.h>
+#include <tests/api/test_mtc.h>
 #include <tests/api/test_lms_xmss.h>
 #include <tests/api/test_pkcs11.h>
 #include <tests/api/test_pkcs7.h>
@@ -48587,6 +48588,9 @@ TEST_CASE testCases[] = {
     /* Time-Stamp Protocol (RFC 3161) */
     TEST_TSP_DECLS,
 
+    /* Merkle Tree Certificates (draft-ietf-plants-merkle-tree-certs) */
+    TEST_MTC_DECLS,
+
     /* LMS, and RFC 9802 (HSS/LMS and XMSS/XMSS^MT in X.509) */
     TEST_LMS_XMSS_DECLS,
 
@@ -49250,6 +49254,10 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_TLSX_TCA_Find),
     TEST_DECL(test_TLSX_SNI_GetSize_overflow),
     TEST_DECL(test_TLSX_ECH_msg_type_validation),
+    TEST_DECL(test_wolfSSL_UseTrustAnchorId),
+    TEST_DECL(test_tls13_trust_anchors_client_hello),
+    TEST_DECL(test_TLSX_TrustAnchors_parse),
+    TEST_DECL(test_tls13_trust_anchors_reset),
     TEST_DECL(test_TLSX_CSR2_tls13_msg_type_validation),
     TEST_DECL(test_TLSX_SRTP_msg_type_validation),
     TEST_DECL(test_TLSX_TCA_tls13_msg_type_validation),

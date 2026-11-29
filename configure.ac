@@ -10302,6 +10302,41 @@ then
     fi
 fi
 
+# Merkle Tree Certificates (draft-ietf-plants-merkle-tree-certs) - relying
+# party verification only.
+AC_ARG_ENABLE([mtc],
+    [AS_HELP_STRING([--enable-mtc],[Enable Merkle Tree Certificates verification (relying party) (default: disabled)])],
+    [ ENABLED_MTC=$enableval ],
+    [ ENABLED_MTC=no ]
+    )
+
+# Dependencies are checked with the other build-type conflicts, once the ASN
+# and certificate settings are final.
+if test "x$ENABLED_MTC" = "xyes"
+then
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_MTC"
+fi
+
+# TLS Trust Anchor Identifiers (draft-ietf-tls-trust-anchor-ids) - the client
+# side of the TLS 1.3 trust_anchors extension. Servers use it to choose Merkle
+# Tree certificates, so it is on by default with --enable-mtc.
+AC_ARG_ENABLE([trust-anchor-ids],
+    [AS_HELP_STRING([--enable-trust-anchor-ids],[Enable the TLS 1.3 trust_anchors extension, client side (default: enabled with mtc)])],
+    [ ENABLED_TRUST_ANCHOR_IDS=$enableval ],
+    [ ENABLED_TRUST_ANCHOR_IDS=no ]
+    )
+
+if test "x$enable_trust_anchor_ids" = "x" && test "x$ENABLED_MTC" = "xyes" &&
+   test "x$ENABLED_TLS13" != "xno" && test "x$ENABLED_CRYPTONLY" != "xyes"
+then
+    ENABLED_TRUST_ANCHOR_IDS=yes
+fi
+
+if test "x$ENABLED_TRUST_ANCHOR_IDS" = "xyes"
+then
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_TRUST_ANCHOR_IDS"
+fi
+
 # wolfSSH Options
 AC_ARG_ENABLE([wolfssh],
     [AS_HELP_STRING([--enable-wolfssh],[Enable wolfSSH options (default: disabled)])],
@@ -13695,6 +13730,25 @@ AS_IF([test "x$ENABLED_SMIME" = "xyes" && \
        test "x$ENABLED_ASN" = "xno"],
        [AC_MSG_ERROR([please enable asn if enabling S/MIME.])])
 
+# Merkle Tree Certificates: name and certificate handling is only implemented
+# with the template parser, and issuance logs hash with SHA-256. ASN is off
+# here when no certificate signature algorithm is enabled or with leanpsk.
+AS_IF([test "x$ENABLED_MTC" = "xyes" && \
+       test "x$ENABLED_ASN" = "xno"],
+      [AC_MSG_ERROR([please enable asn and a certificate signature algorithm (e.g. rsa, ecc, ed25519 or mldsa) if enabling mtc.])])
+
+AS_IF([test "x$ENABLED_MTC" = "xyes" && \
+       test "$ASN_IMPL" = "original"],
+      [AC_MSG_ERROR([--enable-mtc is not supported with --enable-asn=original.])])
+
+AS_IF([test "x$ENABLED_MTC" = "xyes" && \
+       test "x$ENABLED_SHA256" = "xno"],
+      [AC_MSG_ERROR([please enable sha256 if enabling mtc.])])
+
+AS_IF([test "x$ENABLED_TRUST_ANCHOR_IDS" = "xyes" && \
+       (test "x$ENABLED_TLS13" = "xno" || test "x$ENABLED_CRYPTONLY" = "xyes")],
+      [AC_MSG_ERROR([please enable tls13 if enabling trust-anchor-ids.])])
+
 AS_IF([test "x$ENABLED_OCSP" = "xyes" && \
        test "x$ENABLED_RSA" = "xno" && \
        test "x$ENABLED_ECC" = "xno"],
@@ -14884,6 +14938,7 @@ AM_CONDITIONAL([BUILD_EXAMPLE_SERVERS],[test "x$ENABLED_EXAMPLES" = "xyes" && te
 AM_CONDITIONAL([BUILD_EXAMPLE_CLIENTS],[test "x$ENABLED_EXAMPLES" = "xyes"])
 AM_CONDITIONAL([BUILD_EXAMPLE_ASN1],[test "x$ENABLED_EXAMPLES" = "xyes" && test "x$ENABLED_ASN_PRINT" = "xyes" && test "$ENABLED_ASN" != "no"])
 AM_CONDITIONAL([BUILD_EXAMPLE_TSP],[test "x$ENABLED_EXAMPLES" = "xyes" && test "x$ENABLED_TSP" = "xyes"])
+AM_CONDITIONAL([BUILD_EXAMPLE_MTC],[test "x$ENABLED_EXAMPLES" = "xyes" && test "x$ENABLED_MTC" = "xyes"])
 AM_CONDITIONAL([BUILD_OCSP_RESPONDER],[test "x$ENABLED_EXAMPLES" = "xyes" && test "x$ENABLED_OCSP_RESPONDER" = "xyes"])
 AM_CONDITIONAL([BUILD_TESTS],[test "x$ENABLED_EXAMPLES" = "xyes"])
 AM_CONDITIONAL([BUILD_THREADED_EXAMPLES],[test "x$ENABLED_SINGLETHREADED" = "xno" && test "x$ENABLED_EXAMPLES" = "xyes" && test "x$ENABLED_LEANTLS" = "xno"])
@@ -14927,6 +14982,7 @@ AM_CONDITIONAL([BUILD_PKI],[test "x$ENABLED_PKI" = "xyes"])
 AM_CONDITIONAL([BUILD_DES3],[test "x$ENABLED_DES3" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_PKCS7],[test "x$ENABLED_PKCS7" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_TSP],[test "x$ENABLED_TSP" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
+AM_CONDITIONAL([BUILD_MTC],[test "x$ENABLED_MTC" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_SMIME],[test "x$ENABLED_SMIME" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_HASHFLAGS],[test "x$ENABLED_HASHFLAGS" = "xyes"])
 AM_CONDITIONAL([BUILD_LINUXKM],[test "$ENABLED_LINUXKM" = "yes"])
@@ -15512,6 +15568,8 @@ echo "   * All TLS Extensions:         $ENABLED_TLSX"
 echo "   * S/MIME:                     $ENABLED_SMIME"
 echo "   * PKCS#7:                     $ENABLED_PKCS7"
 echo "   * TSP:                        $ENABLED_TSP"
+echo "   * Merkle Tree Certificates:   $ENABLED_MTC"
+echo "   * Trust Anchor IDs:           $ENABLED_TRUST_ANCHOR_IDS"
 echo "   * PKCS#8:                     $ENABLED_PKCS8"
 echo "   * PKCS#11:                    $ENABLED_PKCS11"
 echo "   * PKCS#12:                    $ENABLED_PKCS12"

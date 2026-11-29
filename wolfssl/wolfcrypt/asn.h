@@ -2355,6 +2355,17 @@ struct DecodedCert {
     /* Appended to preserve the offsets of existing members. */
     word32  extExtKeyUsageOidCnt;    /* Number of EKU KeyPurposeIds seen,
                                       * recognized or not                */
+#ifdef WOLFSSL_MTC
+    /* Merkle Tree CA extension (id-pe-mtcCertificationAuthority-SHA256). */
+    const byte* mtcSubject;          /* Subject Name element inside source */
+    word32  mtcSubjectSz;
+    word32  mtcSigOID;               /* CA cosigner signature algorithm */
+    const byte* mtcSigParams;        /* sigAlg parameters inside source */
+    word32  mtcSigParamsSz;
+    word64  mtcMinSerial;
+    word64  mtcMaxSerial;
+    WC_BITFIELD extMtcCaSet:1;
+#endif /* WOLFSSL_MTC */
 #ifdef WC_ASN_NO_HEAP
     /* No-heap SAN pool; entries chain through altNames into the source DER.
      * Adds ~WC_ASN_MAX_ALTNAMES * sizeof(DNS_entry) of stack per parse. */
@@ -2365,6 +2376,11 @@ struct DecodedCert {
 
 /* Signer and CRL hashes come from CalcHashId*(). */
 #define SIGNER_DIGEST_SIZE KEYID_SIZE
+
+#ifdef WOLFSSL_MTC
+/* Merkle Tree CA relying party configuration - wolfssl/wolfcrypt/mtc.h */
+struct wc_MtcCa;
+#endif
 
 /* CA Signers */
 /* if change layout change PERSIST_CERT_CACHE functions too */
@@ -2445,6 +2461,13 @@ struct Signer {
     byte*   sapkiDer;
     int     sapkiLen;
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
+#ifdef WOLFSSL_MTC
+    /* Relying party configuration when the signer is a Merkle Tree CA. At
+     * most one Merkle Tree CA per CA ID is loaded. PERSIST_CERT_CACHE leaves
+     * Merkle Tree CAs out of a saved cache: restored as ordinary CAs, their
+     * cosigner keys would sign certificates directly. */
+    struct wc_MtcCa* mtc;
+#endif
     byte type;
 
     Signer* next;
@@ -2921,6 +2944,10 @@ WOLFSSL_LOCAL int StoreDSAParams(byte*, word32*, const mp_int*, const mp_int*,
 
 WOLFSSL_LOCAL void InitSignatureCtx(SignatureCtx* sigCtx, void* heap, int devId);
 WOLFSSL_LOCAL void FreeSignatureCtx(SignatureCtx* sigCtx);
+#ifdef WOLFSSL_MTC
+WOLFSSL_LOCAL int MtcDecodeCosignerKey(const byte* spki, word32 spkiSz,
+    word32 sigOID, void* heap, word32* keyOID, byte** key, word32* keySz);
+#endif
 
 #ifdef WC_ENABLE_ASYM_KEY_EXPORT
 WOLFSSL_LOCAL int SetAsymKeyDerPublic(const byte* pubKey, word32 pubKeyLen,

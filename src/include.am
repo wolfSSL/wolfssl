@@ -2469,6 +2469,10 @@ if BUILD_TSP
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/tsp.c
 endif
 
+if BUILD_MTC
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/mtc.c
+endif
+
 if BUILD_SRP
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/srp.c
 endif

@@ -283,6 +283,9 @@ ASN Options:
 
 #include <wolfssl/wolfcrypt/random.h>
 #include <wolfssl/wolfcrypt/hash.h>
+#ifdef WOLFSSL_MTC
+    #include <wolfssl/wolfcrypt/mtc.h>
+#endif
 
 #ifdef NO_INLINE
     #include <wolfssl/wolfcrypt/misc.h>
@@ -4966,6 +4969,10 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf, word32* inOutI
     /* RFC 9802 id-alg-xmssmt-hashsig: 1.3.6.1.5.5.7.6.35 */
     static const byte sigXmssMtOid[] = {43, 6, 1, 5, 5, 7, 6, 35};
 #endif /* WOLFSSL_HAVE_XMSS */
+#ifdef WOLFSSL_MTC
+    /* Merkle Tree Certificates id-alg-mtcProof: 1.3.6.1.5.5.7.6.67 */
+    static const byte sigMtcProofOid[] = {43, 6, 1, 5, 5, 7, 6, 67};
+#endif /* WOLFSSL_MTC */
 
 /* keyType */
 #ifndef NO_DSA
@@ -5464,6 +5471,10 @@ static const byte extCrlNumberOid[] = {85, 29, 20};
     static const byte extAltSigAlgOid[] = {85, 29, 73};
     static const byte extAltSigValOid[] = {85, 29, 74};
 #endif
+#ifdef WOLFSSL_MTC
+    /* id-pe-mtcCertificationAuthority-SHA256: 1.3.6.1.5.5.7.1.38 */
+    static const byte extMtcCaSha256Oid[] = {43, 6, 1, 5, 5, 7, 1, 38};
+#endif
 
 /* certAuthInfoType */
 static const byte extAuthInfoOcspOid[] = {43, 6, 1, 5, 5, 7, 48, 1};
@@ -5871,6 +5882,12 @@ static const byte fvrtDrk[] = PLT_ATTR_TYPE_OID_BASE(5);/* favourite drink*/
 static const byte dcOid[] = {9, 146, 38, 137, 147, 242, 44, 100, 1, 25}; /* domain component */
 #endif
 
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+/* id-rdna-trustAnchorID (1.3.6.1.5.5.7.25.3) - the attribute of a trust anchor
+ * ID used as a distinguished name, e.g. a Merkle Tree CA ID. */
+static const byte rdnaTrustAnchorIdOid[] = {43, 6, 1, 5, 5, 7, 25, 3};
+#endif
+
 
 /* Looks up the ID/type of an OID.
  *
@@ -6265,6 +6282,12 @@ const byte* OidFromId(word32 id, word32 type, word32* oidSz)
                     *oidSz = sizeof(sigXmssMtOid);
                     break;
             #endif /* WOLFSSL_HAVE_XMSS */
+            #ifdef WOLFSSL_MTC
+                case CTC_MTC_PROOF:
+                    oid = sigMtcProofOid;
+                    *oidSz = sizeof(sigMtcProofOid);
+                    break;
+            #endif /* WOLFSSL_MTC */
                 default:
                     break;
             }
@@ -6663,6 +6686,12 @@ const byte* OidFromId(word32 id, word32 type, word32* oidSz)
                 case ALT_SIG_VAL_OID:
                     oid = extAltSigValOid;
                     *oidSz = sizeof(extAltSigValOid);
+                    break;
+            #endif
+            #ifdef WOLFSSL_MTC
+                case MTC_CA_SHA256_OID:
+                    oid = extMtcCaSha256Oid;
+                    *oidSz = sizeof(extMtcCaSha256Oid);
                     break;
             #endif
                 default:
@@ -15445,10 +15474,15 @@ static const ASNItem avaASN[] = {
  * X.509: RFC 5280, 4.1.2.4 - DirectoryString
  * (IA5 String not listed in RFC but required for alternative types)
  * (BIT STRING only for x500UniqueIdentifier - OID 2.5.4.45)
+ * (RELATIVE-OID only for id-rdna-trustAnchorID - OID 1.3.6.1.5.5.7.25.3)
  */
 static const byte rdnChoice[] = {
     ASN_PRINTABLE_STRING, ASN_IA5_STRING, ASN_UTF8STRING, ASN_T61STRING,
-    ASN_UNIVERSALSTRING, ASN_BMPSTRING, ASN_BIT_STRING, 0
+    ASN_UNIVERSALSTRING, ASN_BMPSTRING, ASN_BIT_STRING,
+#ifdef WOLFSSL_MTC
+    ASN_RELATIVE_OID,
+#endif
+    0
 };
 #endif
 
@@ -16098,6 +16132,36 @@ static int GetRDN(DecodedCert* cert, char* full, word32* idx, int* nid,
         WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
         ret = ASN_PARSE_E;
     }
+#ifdef WOLFSSL_MTC
+    /* A trust anchor ID name, e.g. the issuer of a Merkle Tree Certificate,
+     * holds a RELATIVE-OID. No other attribute value may be one. */
+    if (ret == 0) {
+        int isTai = (oidSz == sizeof(rdnaTrustAnchorIdOid)) &&
+            (XMEMCMP(oid, rdnaTrustAnchorIdOid, oidSz) == 0);
+        int isRelOid = (dataASN[RDNASN_IDX_ATTR_VAL].tag == ASN_RELATIVE_OID);
+
+        if (isTai != isRelOid) {
+            WOLFSSL_MSG("RELATIVE-OID RDN value only valid for trustAnchorID");
+            WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
+            ret = ASN_PARSE_E;
+        }
+        else if (isTai) {
+            const byte* tai;
+            word32 taiSz;
+            word32 strSz = 0;
+
+            /* The value must be a valid trust anchor ID: at most 32 bytes of
+             * minimally encoded components. */
+            GetASN_GetRef(&dataASN[RDNASN_IDX_ATTR_VAL], &tai, &taiSz);
+            if ((taiSz > WC_MTC_MAX_TAI_SZ) ||
+                    (wc_MtcTaiToString(tai, taiSz, NULL, &strSz) != 0)) {
+                WOLFSSL_MSG("Invalid trust anchor ID in name");
+                WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
+                ret = ASN_PARSE_E;
+            }
+        }
+    }
+#endif /* WOLFSSL_MTC */
 
     if ((ret == 0) && (typeStr != NULL)) {
         /* OID type to store for subject name and add to full string. */
@@ -23787,6 +23851,125 @@ static int DecodeAltSigVal(const byte* input, int sz, DecodedCert* cert)
     else \
         return ASN_OBJECT_ID_E;
 
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+/* Decode a minSerial or maxSerial of an MTCCertificationAuthority:
+ * INTEGER (mtcMinSerial..mtcMaxSerial), i.e. [2^48, 2^64-1].
+ *
+ * @param [in]      input     Buffer holding the extension.
+ * @param [in, out] inOutIdx  On in, index of INTEGER. On out, after it.
+ * @param [in]      maxIdx    End of the data.
+ * @param [out]     serial    Value of the INTEGER.
+ * @return  0 on success.
+ * @return  ASN_PARSE_E when not a DER INTEGER in range.
+ */
+static int DecodeMtcSerialBound(const byte* input, word32* inOutIdx,
+    word32 maxIdx, word64* serial)
+{
+    word32 idx = *inOutIdx;
+    word64 v = 0;
+    int len = 0;
+    int i;
+
+    if (GetASNHeader(input, ASN_INTEGER, &idx, &len, maxIdx) < 0) {
+        return ASN_PARSE_E;
+    }
+    /* Positive and minimally encoded. */
+    if ((len < 1) || ((input[idx] & 0x80) != 0) || ((len > 1) &&
+            (input[idx] == 0) && ((input[idx + 1] & 0x80) == 0))) {
+        return ASN_PARSE_E;
+    }
+    if (input[idx] == 0) {
+        idx++;
+        len--;
+    }
+    if (len > 8) {
+        return ASN_PARSE_E;
+    }
+    for (i = 0; i < len; i++) {
+        v = (v << 8) | input[idx++];
+    }
+    if (v < WC_MTC_MIN_SERIAL) {
+        return ASN_PARSE_E;
+    }
+    *serial = v;
+    *inOutIdx = idx;
+    return 0;
+}
+
+/* Decode the Merkle Tree CA extension.
+ *
+ * draft-ietf-plants-merkle-tree-certs, 5.5:
+ *   MTCCertificationAuthority ::= SEQUENCE {
+ *       sigAlg    AlgorithmIdentifier{SIGNATURE-ALGORITHM, {...}},
+ *       minSerial INTEGER (mtcMinSerial..mtcMaxSerial),
+ *       maxSerial INTEGER (mtcMinSerial..mtcMaxSerial)
+ *   }
+ *
+ * @param [in]      input  Buffer holding the extension value.
+ * @param [in]      sz     Length of the extension value.
+ * @param [in, out] cert   Certificate object.
+ * @return  0 on success.
+ * @return  ASN_PARSE_E when the encoding is invalid.
+ */
+static int DecodeMtcCaExt(const byte* input, word32 sz, DecodedCert* cert)
+{
+    word32 idx = 0;
+    word32 algEnd;
+    word32 oid = 0;
+    int len = 0;
+
+    if (GetSequence(input, &idx, &len, sz) < 0) {
+        return ASN_PARSE_E;
+    }
+    if (idx + (word32)len != sz) {
+        return ASN_PARSE_E;
+    }
+    /* sigAlg */
+    if (GetSequence(input, &idx, &len, sz) < 0) {
+        return ASN_PARSE_E;
+    }
+    algEnd = idx + (word32)len;
+    if (GetObjectId(input, &idx, &oid, oidSigType, algEnd) < 0) {
+        return ASN_PARSE_E;
+    }
+    cert->mtcSigOID = oid;
+    cert->mtcSigParams = NULL;
+    cert->mtcSigParamsSz = 0;
+    if (idx < algEnd) {
+        if ((input[idx] == ASN_TAG_NULL) && (algEnd - idx == 2) &&
+                (input[idx + 1] == 0)) {
+            /* NULL parameters. */
+        }
+        else if (input[idx] == (ASN_SEQUENCE | ASN_CONSTRUCTED)) {
+            word32 pIdx = idx;
+
+            /* Parameters, e.g. RSASSA-PSS-params, used as is. */
+            if ((GetSequence(input, &pIdx, &len, algEnd) < 0) ||
+                    (pIdx + (word32)len != algEnd)) {
+                return ASN_PARSE_E;
+            }
+            cert->mtcSigParams = input + idx;
+            cert->mtcSigParamsSz = algEnd - idx;
+        }
+        else {
+            return ASN_PARSE_E;
+        }
+    }
+    idx = algEnd;
+    /* minSerial and maxSerial */
+    if (DecodeMtcSerialBound(input, &idx, sz, &cert->mtcMinSerial) != 0) {
+        return ASN_PARSE_E;
+    }
+    if (DecodeMtcSerialBound(input, &idx, sz, &cert->mtcMaxSerial) != 0) {
+        return ASN_PARSE_E;
+    }
+    if (idx != sz) {
+        return ASN_PARSE_E;
+    }
+    return 0;
+}
+#endif /* WOLFSSL_MTC && WOLFSSL_ASN_TEMPLATE */
+
 /* Parse extension type specific data based on OID sum.
  *
  * Supported extensions:
@@ -24109,6 +24292,18 @@ WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
             VERIFY_AND_SET_OID(cert->extAcmeIdentifierSet);
             cert->extAcmeIdentifierCrit = critical ? 1 : 0;
             if (DecodeAcmeId(&input[idx], length, cert) < 0)
+                return ASN_PARSE_E;
+            break;
+    #endif
+    #if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+        /* Merkle Tree CA - its key is a CA cosigner key. */
+        case MTC_CA_SHA256_OID:
+            VERIFY_AND_SET_OID(cert->extMtcCaSet);
+            if (!critical) {
+                WOLFSSL_MSG("Merkle Tree CA extension must be critical");
+                return ASN_PARSE_E;
+            }
+            if (DecodeMtcCaExt(&input[idx], length, cert) < 0)
                 return ASN_PARSE_E;
             break;
     #endif
@@ -24801,6 +24996,11 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             dataASN[X509CERTASN_IDX_TBS_SUBJECT_SEQ].offset;
         subjectSz = dataASN[X509CERTASN_IDX_TBS_SPUBKEYINFO_SEQ].offset -
             dataASN[X509CERTASN_IDX_TBS_SUBJECT_SEQ].offset;
+    #ifdef WOLFSSL_MTC
+        /* A Merkle Tree CA's ID is its subject name. */
+        cert->mtcSubject = subject;
+        cert->mtcSubjectSz = subjectSz;
+    #endif
     }
     if ((ret == 0) && stopAtPubKey) {
         /* Return any bad date error through badDateRet and return offset of
@@ -25731,6 +25931,9 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     const byte* akiData = NULL;
     word32 akiLen = 0;
 #endif
+#ifdef WOLFSSL_MTC
+    int mtcChecked = 0;
+#endif
 
     (void)req;
     (void)heap;
@@ -25877,19 +26080,52 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
             }
         }
 
-        if (ca != NULL) {
+        if (ca == NULL) {
+            /* No public key to verify with. */
+            ret = ASN_NO_SIGNER_E;
+        }
+    #ifdef WOLFSSL_MTC
+        else if (ca->mtc != NULL) {
+            /* A Merkle Tree CA's key is a cosigner key that must not sign
+             * TBSCertificates directly. Its certificates are verified as
+             * ConfirmMtcSignature() does (draft-ietf-plants-merkle-tree-certs
+             * 7.2). */
+            mtcChecked = 1;
+            if (req || (sigOID != CTC_MTC_PROOF)) {
+                WOLFSSL_MSG("MTC CA issued certificate not signed with "
+                            "mtcProof");
+                ret = ASN_SIG_OID_E;
+            }
+            else {
+                /* The BIT STRING contents, including the unused bits octet
+                 * that GetASN_Items() checked and stepped over, hold the
+                 * MTCProof. */
+                ret = wc_MtcCa_VerifyTbs(ca->mtc, tbs, tbsSz, sig - 1,
+                    sigSz + 1);
+                if (ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+                    ret = ASN_SIG_CONFIRM_E;
+                }
+            }
+            if ((ret == 0) && (caKey != NULL)) {
+                *caKey = ca->publicKey;
+                *caKeySz = ca->pubKeySize;
+            }
+        }
+    #endif
+        else {
             /* Extract public key information. */
             pubKey = ca->publicKey;
             pubKeySz = ca->pubKeySize;
             pubKeyOID = (int)ca->keyOID;
         }
-        else {
-            /* No public key to verify with. */
-            ret = ASN_NO_SIGNER_E;
-        }
     }
 
-    if (ret == 0) {
+#ifdef WOLFSSL_MTC
+    if ((ret == 0) && !mtcChecked)
+#else
+    if (ret == 0)
+#endif
+    {
         WC_ALLOC_VAR_EX(sigCtx, SignatureCtx, 1, heap, DYNAMIC_TYPE_SIGNATURE,
             ret=MEMORY_E);
         if (WC_VAR_OK(sigCtx))
@@ -26314,6 +26550,184 @@ static int CheckRpkVerifyMode(int type, int verify)
     return 0;
 }
 #endif /* HAVE_RPK */
+
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+/* Verify the signature of a certificate whose issuer is a Merkle Tree CA,
+ * draft-ietf-plants-merkle-tree-certs 7.2. Replaces the signature check of
+ * path validation - other checks still apply.
+ *
+ * A Merkle Tree CA's key is a cosigner key that must not sign TBSCertificates
+ * directly, so the signature must be id-alg-mtcProof.
+ *
+ * @param [in] cert  Certificate with cert->ca set.
+ * @return  0 when the signature is valid.
+ * @return  ASN_SIG_CONFIRM_E when verification fails.
+ * @return  ASN_SIG_OID_E when the signature algorithm is not id-alg-mtcProof.
+ * @return  ASN_PARSE_E when the certificate or MTCProof is invalid.
+ */
+static int ConfirmMtcSignature(DecodedCert* cert)
+{
+    word32 idx = cert->sigIndex;
+    int len = 0;
+    int ret;
+
+    if (cert->ca->mtc == NULL) {
+        WOLFSSL_MSG("id-alg-mtcProof signature but issuer not an MTC CA");
+        return ASN_SIG_CONFIRM_E;
+    }
+    if (cert->signatureOID != CTC_MTC_PROOF) {
+        WOLFSSL_MSG("MTC CA issued certificate not signed with mtcProof");
+        return ASN_SIG_OID_E;
+    }
+
+    /* Find the signatureValue BIT STRING after signatureAlgorithm. The
+     * contents, including the unused bits octet, hold the MTCProof. */
+    if (GetSequence(cert->source, &idx, &len, cert->maxIdx) < 0) {
+        return ASN_PARSE_E;
+    }
+    idx += (word32)len;
+    if (GetASNHeader(cert->source, ASN_BIT_STRING, &idx, &len,
+            cert->maxIdx) < 0) {
+        return ASN_PARSE_E;
+    }
+
+    ret = wc_MtcCa_VerifyTbs(cert->ca->mtc, cert->source + cert->certBegin,
+        cert->sigIndex - cert->certBegin, cert->source + idx, (word32)len);
+    if (ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+        ret = ASN_SIG_CONFIRM_E;
+    }
+    return ret;
+}
+
+/* Create the relying party configuration of a Merkle Tree CA from its CA
+ * certificate, draft-ietf-plants-merkle-tree-certs 5.5 and 7.1.
+ *
+ * @param [in, out] signer  Signer to hold the configuration.
+ * @param [in]      cert    Decoded CA certificate with the extension.
+ * @return  0 on success.
+ * @return  ASN_PARSE_E when the certificate is not a valid Merkle Tree CA.
+ * @return  ASN_SIG_KEY_E when sigAlg does not match the key.
+ * @return  MEMORY_E on dynamic memory allocation failure.
+ */
+static int FillSignerMtc(Signer* signer, DecodedCert* cert)
+{
+    byte caId[WC_MTC_MAX_TAI_SZ];
+    word32 caIdSz = (word32)sizeof(caId);
+    wc_MtcCa* mtc;
+    int ret;
+
+    /* Key usage with keyCertSign and basic constraints with cA TRUE are
+     * required. */
+    if ((!cert->isCA) || (!cert->extKeyUsageSet) ||
+            ((cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0)) {
+        WOLFSSL_MSG("Merkle Tree CA without cA or keyCertSign");
+        return ASN_PARSE_E;
+    }
+    if ((cert->publicKey == NULL) || (cert->pubKeySize == 0)) {
+        return ASN_PARSE_E;
+    }
+    /* The subject is the CA ID as a distinguished name. */
+    if (cert->mtcSubject == NULL) {
+        return ASN_PARSE_E;
+    }
+    ret = wc_MtcCaIdFromName(cert->mtcSubject, cert->mtcSubjectSz, caId,
+        &caIdSz);
+    if (ret != 0) {
+        WOLFSSL_MSG("Merkle Tree CA subject is not a trust anchor ID");
+        return ASN_PARSE_E;
+    }
+    /* sigAlg is the CA cosigner's signature algorithm for its key. */
+    if (!SigOidMatchesKeyOid(cert->mtcSigOID, cert->keyOID)) {
+        WOLFSSL_MSG("Merkle Tree CA sigAlg does not match key");
+        return ASN_SIG_KEY_E;
+    }
+
+    mtc = (wc_MtcCa*)XMALLOC(sizeof(wc_MtcCa), cert->heap,
+        DYNAMIC_TYPE_SIGNER);
+    if (mtc == NULL) {
+        return MEMORY_E;
+    }
+    /* id-pe-mtcCertificationAuthority-SHA256 - logs hash with SHA-256. */
+    ret = wc_MtcCa_Init(mtc, caId, caIdSz, WC_HASH_TYPE_SHA256, cert->heap);
+    if (ret == 0) {
+        ret = wc_MtcCa_SetSerialBounds(mtc, cert->mtcMinSerial,
+            cert->mtcMaxSerial);
+        /* The CA's cosigner ID is its CA ID. */
+        if (ret == 0) {
+            ret = wc_MtcCa_AddCosignerKey(mtc, caId, caIdSz, cert->keyOID,
+                cert->publicKey, cert->pubKeySize, cert->mtcSigOID,
+                cert->mtcSigParams, cert->mtcSigParamsSz);
+        }
+        if (ret != 0) {
+            wc_MtcCa_Free(mtc);
+        }
+    }
+    if (ret != 0) {
+        XFREE(mtc, cert->heap, DYNAMIC_TYPE_SIGNER);
+        return ret;
+    }
+    signer->mtc = mtc;
+    return 0;
+}
+
+/* Decode a cosigner's SubjectPublicKeyInfo into the key form used for
+ * signature verification.
+ *
+ * @param [in]  spki    DER encoded SubjectPublicKeyInfo.
+ * @param [in]  spkiSz  Length of spki.
+ * @param [in]  sigOID  Signature algorithm the key is used with.
+ * @param [in]  heap    Dynamic memory hint.
+ * @param [out] keyOID  Key type.
+ * @param [out] key     Allocated key data. Free with DYNAMIC_TYPE_PUBLIC_KEY.
+ * @param [out] keySz   Length of key data.
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when sigOID does not match the key type.
+ * @return  ASN_PARSE_E when the encoding is invalid.
+ * @return  MEMORY_E on dynamic memory allocation failure.
+ */
+int MtcDecodeCosignerKey(const byte* spki, word32 spkiSz, word32 sigOID,
+    void* heap, word32* keyOID, byte** key, word32* keySz)
+{
+    WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+    word32 idx = 0;
+    int ret = 0;
+
+    if ((spki == NULL) || (spkiSz == 0) || (keyOID == NULL) || (key == NULL) ||
+            (keySz == NULL)) {
+        return BAD_FUNC_ARG;
+    }
+    WC_ALLOC_VAR_EX(cert, DecodedCert, 1, heap, DYNAMIC_TYPE_DCERT,
+        return MEMORY_E);
+
+    InitDecodedCert(cert, spki, spkiSz, heap);
+    ret = GetCertKey(cert, spki, &idx, spkiSz);
+    if ((ret == 0) && (idx != spkiSz)) {
+        ret = ASN_PARSE_E;
+    }
+    if ((ret == 0) && ((cert->publicKey == NULL) || (cert->pubKeySize == 0))) {
+        ret = ASN_PARSE_E;
+    }
+    if ((ret == 0) && (!SigOidMatchesKeyOid(sigOID, cert->keyOID))) {
+        WOLFSSL_MSG("Cosigner signature algorithm does not match key");
+        ret = BAD_FUNC_ARG;
+    }
+    if (ret == 0) {
+        *key = (byte*)XMALLOC(cert->pubKeySize, heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        if (*key == NULL) {
+            ret = MEMORY_E;
+        }
+    }
+    if (ret == 0) {
+        XMEMCPY(*key, cert->publicKey, cert->pubKeySize);
+        *keySz = cert->pubKeySize;
+        *keyOID = cert->keyOID;
+    }
+
+    FreeDecodedCert(cert);
+    WC_FREE_VAR_EX(cert, heap, DYNAMIC_TYPE_DCERT);
+    return ret;
+}
+#endif /* WOLFSSL_MTC && WOLFSSL_ASN_TEMPLATE */
 
 /* Return 0 when the certificate's own key verifies its signature. Not inlined,
  * so its signature context is off ParseCertRelative()'s stack. */
@@ -26842,8 +27256,16 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             if (cert->ca == NULL) {
                 cert->ca = GetCAByName(cm, cert->issuerHash);
                 /* If AKID is available then this CA doesn't have the public
-                 * key required */
-                if (cert->ca && cert->extAuthKeyIdSet) {
+                 * key required. Not so for a Merkle Tree certificate: no key
+                 * signs it, and its issuer is the CA ID, which names the CA
+                 * and is checked when verifying it. Its CA certificate need
+                 * not have a SKID to match the AKID (Section 5.5). */
+                if (cert->ca && cert->extAuthKeyIdSet
+                #if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+                        && !((cert->signatureOID == CTC_MTC_PROOF) &&
+                             (cert->ca->mtc != NULL))
+                #endif
+                        ) {
                     WOLFSSL_MSG("CA SKID doesn't match AKID");
                     cert->ca = NULL;
                 }
@@ -27035,6 +27457,22 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
 #endif
 
     if (verify != NO_VERIFY && type != CA_TYPE && type != TRUSTED_PEER_TYPE) {
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+        /* Issued by a Merkle Tree CA, or claiming to be: the MTCProof is
+         * verified instead of a signature by the CA's key. */
+        if ((cert->ca != NULL) && ((cert->ca->mtc != NULL) ||
+                (cert->signatureOID == CTC_MTC_PROOF))) {
+            if (verify == VERIFY || verify == VERIFY_OCSP ||
+                verify == VERIFY_OCSP_CERT || verify == VERIFY_SKIP_DATE) {
+                if ((ret = ConfirmMtcSignature(cert)) != 0) {
+                    WOLFSSL_MSG("Confirm Merkle Tree Certificate failed");
+                    WOLFSSL_ERROR_VERBOSE(ret);
+                    return ret;
+                }
+            }
+        }
+        else
+#endif /* WOLFSSL_MTC && WOLFSSL_ASN_TEMPLATE */
         if (cert->ca) {
             /* VERIFY_OCSP_CERT is normally rewritten to VERIFY/VERIFY_OCSP
              * during the parse above, so it does not reach here. It still
@@ -27272,6 +27710,11 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
     }
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
 
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+    if (ret == 0 && signer != NULL && cert->extMtcCaSet) {
+        ret = FillSignerMtc(signer, cert);
+    }
+#endif
 #if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
     if (ret == 0 && signer != NULL)
         ret = CalcHashId(cert->serial, (word32)cert->serialSz,
@@ -27395,6 +27838,12 @@ void FreeSigner(Signer* signer, void* heap)
 #endif
 #ifdef WOLFSSL_SIGNER_DER_CERT
     FreeDer(&signer->derCert);
+#endif
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+    if (signer->mtc != NULL) {
+        wc_MtcCa_Free(signer->mtc);
+        XFREE(signer->mtc, heap, DYNAMIC_TYPE_SIGNER);
+    }
 #endif
     XFREE(signer, heap, DYNAMIC_TYPE_SIGNER);
 }
