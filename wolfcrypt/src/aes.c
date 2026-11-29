@@ -16089,6 +16089,11 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
             (!aes->gcmKeySet)) {
         ret = MISSING_KEY;
     }
+    /* A managed IV is kept in aes->reg, so an IV passed in cannot be cached
+     * for a later key. */
+    if ((ret == 0) && (iv != NULL) && aes->ctrSet && (!aes->gcmKeySet)) {
+        ret = MISSING_KEY;
+    }
 
 #if defined(WOLFSSL_ARM32_AES_DISPATCH) && defined(WOLFSSL_AESGCM_STREAM)
     /* Streaming AES-GCM drives the counter through the base AES_ECB_encrypt,
@@ -16115,7 +16120,9 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
 #endif
 
     if (ret == 0) {
-        if (iv != NULL) {
+        /* A managed IV stays in aes->reg; an IV passed in is used for this
+         * stream only. */
+        if ((iv != NULL) && (!aes->ctrSet)) {
             if (ivSz <= WC_AES_BLOCK_SIZE) {
                 /* Set the IV passed in if it is smaller than a block. */
                 XMEMMOVE((byte*)aes->reg, iv, ivSz);
@@ -16128,7 +16135,7 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
                 aes->nonceSz = 0;
             }
         }
-        else {
+        else if (iv == NULL) {
             /* No IV passed in, check for cached IV. */
             if (aes->nonceSz != 0) {
                 /* Use the cached copy. */
