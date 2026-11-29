@@ -9459,6 +9459,9 @@ int wc_PKCS7_DecodeSignedData(wc_PKCS7* pkcs7, byte* pkiMsg, word32 pkiMsgSz)
     if (pkcs7 == NULL)
         return BAD_FUNC_ARG;
 
+    /* no stale value on a failed decode */
+    pkcs7->detached = 0;
+
     return PKCS7_VerifySignedData(pkcs7, NULL, 0, pkiMsg, pkiMsgSz, NULL, 0, 1);
 }
 

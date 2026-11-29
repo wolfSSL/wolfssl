@@ -10559,6 +10559,18 @@ int test_wc_PKCS7_DecodeSignedData(void)
     wc_PKCS7_Free(pkcs7);
     pkcs7 = NULL;
 
+    /* a failed decode does not leave a stale detached flag */
+    output[0] ^= 0xFF;
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+    ExpectIntEQ(wc_PKCS7_SetDetached(pkcs7, 1), 0);
+    ExpectIntLT(wc_PKCS7_DecodeSignedData(pkcs7, output, outputSz), 0);
+    if (pkcs7 != NULL) {
+        ExpectIntEQ(pkcs7->detached, 0);
+    }
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
     ExpectIntEQ(wc_PKCS7_DecodeSignedData(NULL, output, outputSz),
                 WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif
