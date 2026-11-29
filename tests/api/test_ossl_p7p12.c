@@ -788,6 +788,7 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     PKCS7* p7 = NULL;
     PKCS7* p7Dec = NULL;
     PKCS7* p7Other = NULL;
+    WOLFSSL_BIO* derBio = NULL;
     PKCS7* p7List[2];
     int    p7Idx = 0;
     WOLFSSL_STACK* signers = NULL;
@@ -863,6 +864,21 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     BIO_free(inBio);
     inBio = NULL;
 
+    PKCS7_free(p7Dec);
+    p7Dec = NULL;
+
+    /* d2i_PKCS7_bio() decodes the detached bundle the same way */
+    ExpectNotNull(derBio = BIO_new_mem_buf(der, derSz));
+    ExpectNotNull(p7Dec = d2i_PKCS7_bio(derBio, NULL));
+    ExpectIntEQ(PKCS7_type_is_signed(p7Dec), 1);
+    ExpectIntEQ(PKCS7_is_detached(p7Dec), 1);
+    ExpectNotNull(inBio = BIO_new_mem_buf(content, sizeof(content)));
+    ExpectIntEQ(PKCS7_verify(p7Dec, NULL, store, inBio, NULL, PKCS7_BINARY),
+                1);
+    BIO_free(inBio);
+    inBio = NULL;
+    BIO_free(derBio);
+    derBio = NULL;
     PKCS7_free(p7Dec);
     p7Dec = NULL;
     PKCS7_free(p7);

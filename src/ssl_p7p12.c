@@ -433,12 +433,14 @@ PKCS7* wolfSSL_d2i_PKCS7_bio(WOLFSSL_BIO* bio, PKCS7** p7)
     /* pkcs7->len may change if using b64 for example */
     pkcs7->len = ret;
 
-    if (wc_PKCS7_VerifySignedData(&pkcs7->pkcs7, pkcs7->data, pkcs7->len)
+    /* same decode as wolfSSL_d2i_PKCS7_ex(), accepts detached SignedData */
+    if (wc_PKCS7_DecodeSignedData(&pkcs7->pkcs7, pkcs7->data, pkcs7->len)
                                                                          != 0) {
-        WOLFSSL_MSG("wc_PKCS7_VerifySignedData failed");
+        WOLFSSL_MSG("wc_PKCS7_DecodeSignedData failed");
         wolfSSL_PKCS7_free((PKCS7*)pkcs7);
         return NULL;
     }
+    pkcs7->type = SIGNED_DATA;
 
     if (p7 != NULL)
         *p7 = (PKCS7*)pkcs7;
