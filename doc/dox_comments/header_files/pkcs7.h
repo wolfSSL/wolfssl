@@ -453,7 +453,7 @@ int  wc_PKCS7_VerifySignedData(wc_PKCS7* pkcs7,
 
     _Example_
     \code
-    PKCS7 pkcs7;
+    wc_PKCS7 pkcs7;
     int ret;
     byte pkcs7Buff[] = {}; // the PKCS7 signature
     byte content[] = {};   // the detached content
