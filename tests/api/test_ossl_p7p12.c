@@ -825,7 +825,18 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     sk_X509_pop_free(signers, X509_free);
     signers = NULL;
 
-    /* verify with the content supplied through the BIO */
+    /* verify with the content supplied through the BIO (a copy that is freed
+     * with the BIO, so a retry cannot read it afterwards) */
+    ExpectNotNull(inBio = BIO_new(BIO_s_mem()));
+    ExpectIntGT(BIO_write(inBio, content, sizeof(content)), 0);
+    ExpectIntEQ(PKCS7_verify(p7Dec, NULL, store, inBio, NULL, PKCS7_BINARY),
+                1);
+    BIO_free(inBio);
+    inBio = NULL;
+
+    /* retrying without indata is rejected, and a retry with it still works */
+    ExpectIntEQ(PKCS7_verify(p7Dec, NULL, store, NULL, NULL, PKCS7_BINARY),
+                WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectNotNull(inBio = BIO_new_mem_buf(content, sizeof(content)));
     ExpectIntEQ(PKCS7_verify(p7Dec, NULL, store, inBio, NULL, PKCS7_BINARY),
                 1);
