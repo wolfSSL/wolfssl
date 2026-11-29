@@ -787,6 +787,7 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     X509_STORE* store = NULL;
     PKCS7* p7 = NULL;
     PKCS7* p7Dec = NULL;
+    PKCS7* p7Other = NULL;
     WOLFSSL_STACK* signers = NULL;
     byte* der = NULL;
     int derSz = 0;
@@ -857,9 +858,22 @@ int test_wolfSSL_PKCS7_d2i_detached(void)
     p = der;
     ExpectNotNull(p7Dec = d2i_PKCS7(NULL, &p, derSz));
     ExpectIntEQ(PKCS7_type_is_signed(p7Dec), 1);
+    ExpectIntEQ(PKCS7_get_detached(p7Dec), 0);
     ExpectIntEQ(PKCS7_is_detached(p7Dec), 0);
     PKCS7_free(p7Dec);
     p7Dec = NULL;
+
+    /* PKCS7_get_detached() reports 0 for anything but SignedData */
+    ExpectIntEQ(PKCS7_get_detached(NULL), 0);
+    ExpectNotNull(p7Other = PKCS7_new());
+    if (p7Other != NULL) {
+        ((WOLFSSL_PKCS7*)p7Other)->pkcs7.detached = 1;
+    }
+    ExpectIntEQ(PKCS7_type_is_signed(p7Other), 0);
+    ExpectIntEQ(PKCS7_get_detached(p7Other), 0);
+    ExpectIntEQ(PKCS7_is_detached(p7Other), 0);
+    PKCS7_free(p7Other);
+    p7Other = NULL;
 
     /* tampered attached content is rejected by d2i_PKCS7() */
     if (der != NULL) {
