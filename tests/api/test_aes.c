@@ -5647,19 +5647,24 @@ int test_wc_AesGcmStream_BadAuthTag(void)
  *
  *  1. A message received with the peer's IV, even one rejected for a bad tag,
  *     does not make the next outgoing message reuse that IV.
- *  2. A received IV longer than a block does not break the next outgoing
- *     message.
+ *  2. A message received with the peer's IV is decrypted with that IV, for an
+ *     IV of GCM_NONCE_MID_SZ and for one longer than a block, and the next
+ *     outgoing message still uses the next managed IV.
+ *  3. With a managed IV and no key, an IV passed in is rejected with
+ *     MISSING_KEY instead of being dropped or replacing the managed IV.
  */
 int test_wc_AesGcmStream_DecryptKeepsManagedIv(void)
 {
     EXPECT_DECLS;
 #if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && \
     defined(WOLFSSL_AESGCM_STREAM) && defined(HAVE_AES_DECRYPT) && \
-    !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_SELFTEST) && !defined(WC_NO_RNG) && \
     (!defined(HAVE_FIPS) || \
      (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION >= 2)))
-    Aes aes[1];
-    Aes aes2[1];
+    Aes  aes[1];
+    Aes  aes2[1];
+    Aes  peer[1];
+    int  ret;
     static const byte key[AES_128_KEY_SIZE] = {
         0x60,0x61,0x62,0x63,0x64,0x65,0x66,0x67,
         0x68,0x69,0x6a,0x6b,0x6c,0x6d,0x6e,0x6f
@@ -5676,12 +5681,37 @@ int test_wc_AesGcmStream_DecryptKeepsManagedIv(void)
     byte ivOut[GCM_NONCE_MID_SZ];
     byte out[sizeof(msg)];
     byte tag[WC_AES_BLOCK_SIZE];
+    byte peerCt[sizeof(msg)];
+    byte peerTag[WC_AES_BLOCK_SIZE];
+    byte longCt[sizeof(msg)];
+    byte longTag[WC_AES_BLOCK_SIZE];
 
     XMEMSET(aes, 0, sizeof(aes));
     XMEMSET(aes2, 0, sizeof(aes2));
+    XMEMSET(peer, 0, sizeof(peer));
     XMEMSET(tag, 0, sizeof(tag));
 
-    ExpectIntEQ(wc_AesInit(aes, NULL, INVALID_DEVID), 0);
+    /* Initialize every Aes object, even when an earlier check fails, so that
+     * each one can be freed. */
+    ret = wc_AesInit(aes, NULL, INVALID_DEVID);
+    ExpectIntEQ(ret, 0);
+    ret = wc_AesInit(aes2, NULL, INVALID_DEVID);
+    ExpectIntEQ(ret, 0);
+    ret = wc_AesInit(peer, NULL, INVALID_DEVID);
+    ExpectIntEQ(ret, 0);
+
+    /* The peer encrypts one message with peerIv and one with longPeerIv. */
+    ExpectIntEQ(wc_AesGcmInit(peer, key, sizeof(key), peerIv, sizeof(peerIv)),
+        0);
+    ExpectIntEQ(wc_AesGcmEncryptUpdate(peer, peerCt, msg, sizeof(msg), NULL,
+        0), 0);
+    ExpectIntEQ(wc_AesGcmEncryptFinal(peer, peerTag, sizeof(peerTag)), 0);
+    ExpectIntEQ(wc_AesGcmInit(peer, NULL, 0, longPeerIv, sizeof(longPeerIv)),
+        0);
+    ExpectIntEQ(wc_AesGcmEncryptUpdate(peer, longCt, msg, sizeof(msg), NULL,
+        0), 0);
+    ExpectIntEQ(wc_AesGcmEncryptFinal(peer, longTag, sizeof(longTag)), 0);
+
     ExpectIntEQ(wc_AesGcmSetKey(aes, key, sizeof(key)), 0);
     ExpectIntEQ(wc_AesGcmSetExtIV(aes, startIv, sizeof(startIv)), 0);
 
@@ -5702,6 +5732,15 @@ int test_wc_AesGcmStream_DecryptKeepsManagedIv(void)
     ExpectIntEQ(wc_AesGcmDecryptFinal(aes, tag, sizeof(tag)),
         WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
 
+    /* Receive the peer's message, decrypted with the peer's IV. */
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(wc_AesGcmDecryptInit(aes, NULL, 0, peerIv, sizeof(peerIv)),
+        0);
+    ExpectIntEQ(wc_AesGcmDecryptUpdate(aes, out, peerCt, sizeof(peerCt), NULL,
+        0), 0);
+    ExpectIntEQ(wc_AesGcmDecryptFinal(aes, peerTag, sizeof(peerTag)), 0);
+    ExpectBufEQ(out, msg, sizeof(msg));
+
     /* The next message uses startIv + 1, not the peer's IV. */
     XMEMCPY(expIv, startIv, sizeof(startIv));
     expIv[GCM_NONCE_MID_SZ - 1]++;
@@ -5712,22 +5751,110 @@ int test_wc_AesGcmStream_DecryptKeepsManagedIv(void)
         0);
     ExpectIntEQ(wc_AesGcmEncryptFinal(aes, tag, sizeof(tag)), 0);
 
-    /* A received IV longer than a block does not break the next message. */
+    /* Receive the peer's message with an IV longer than a block. */
+    XMEMSET(out, 0, sizeof(out));
     ExpectIntEQ(wc_AesGcmDecryptInit(aes, NULL, 0, longPeerIv,
         sizeof(longPeerIv)), 0);
+    ExpectIntEQ(wc_AesGcmDecryptUpdate(aes, out, longCt, sizeof(longCt), NULL,
+        0), 0);
+    ExpectIntEQ(wc_AesGcmDecryptFinal(aes, longTag, sizeof(longTag)), 0);
+    ExpectBufEQ(out, msg, sizeof(msg));
+
+    /* The next message uses startIv + 2. */
     expIv[GCM_NONCE_MID_SZ - 1]++;
     ExpectIntEQ(wc_AesGcmEncryptInit_ex(aes, NULL, 0, ivOut, sizeof(ivOut)),
         0);
     ExpectBufEQ(ivOut, expIv, sizeof(expIv));
 
-    wc_AesFree(aes);
-
     /* With a managed IV and no key, an IV passed in cannot be kept. */
-    ExpectIntEQ(wc_AesInit(aes2, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_AesGcmSetExtIV(aes2, startIv, sizeof(startIv)), 0);
     ExpectIntEQ(wc_AesGcmDecryptInit(aes2, NULL, 0, peerIv, sizeof(peerIv)),
         WC_NO_ERR_TRACE(MISSING_KEY));
+
+    wc_AesFree(peer);
     wc_AesFree(aes2);
+    wc_AesFree(aes);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * With HAVE_FIPS and WC_FIPS_AESGCM_NO_SHORT_NONCES, verify that the
+ * short-nonce check follows the IV of the current stream, not the length of
+ * the IV managed by wc_AesGcmSetExtIV().
+ *
+ *  1. Encryption with a short IV is rejected on an object with a managed IV.
+ *  2. Decryption with a short IV is not rejected by the short-nonce check.
+ *  3. Encryption with the managed IV still works afterwards.
+ *  4. Encryption with a short IV is rejected on an object without a managed
+ *     IV, as before.
+ */
+int test_wc_AesGcmStream_ManagedIvShortNonce(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && \
+    defined(WOLFSSL_AESGCM_STREAM) && defined(HAVE_AES_DECRYPT) && \
+    !defined(HAVE_SELFTEST) && !defined(WC_NO_RNG) && \
+    defined(HAVE_FIPS) && defined(WC_FIPS_AESGCM_NO_SHORT_NONCES)
+    Aes  aes[1];
+    Aes  aes2[1];
+    int  ret;
+    static const byte key[AES_128_KEY_SIZE] = {
+        0x60,0x61,0x62,0x63,0x64,0x65,0x66,0x67,
+        0x68,0x69,0x6a,0x6b,0x6c,0x6d,0x6e,0x6f
+    };
+    static const byte startIv[GCM_NONCE_MID_SZ] = {
+        0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01
+    };
+    static const byte shortIv[8] = {
+        0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc,0xcc
+    };
+    static const byte msg[] = "AES-GCM short nonce";
+    byte ivOut[GCM_NONCE_MID_SZ];
+    byte out[sizeof(msg)];
+    byte tag[WC_AES_BLOCK_SIZE];
+
+    XMEMSET(aes, 0, sizeof(aes));
+    XMEMSET(aes2, 0, sizeof(aes2));
+    XMEMSET(tag, 0, sizeof(tag));
+
+    ret = wc_AesInit(aes, NULL, INVALID_DEVID);
+    ExpectIntEQ(ret, 0);
+    ret = wc_AesInit(aes2, NULL, INVALID_DEVID);
+    ExpectIntEQ(ret, 0);
+
+    ExpectIntEQ(wc_AesGcmSetKey(aes, key, sizeof(key)), 0);
+    ExpectIntEQ(wc_AesGcmSetExtIV(aes, startIv, sizeof(startIv)), 0);
+
+    /* 1. Encryption with a short IV is rejected. */
+    ExpectIntEQ(wc_AesGcmInit(aes, NULL, 0, shortIv, sizeof(shortIv)), 0);
+    ExpectIntEQ(wc_AesGcmEncryptUpdate(aes, out, msg, sizeof(msg), NULL, 0),
+        WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E));
+
+    /* 2. Decryption with a short IV reaches the tag check. */
+    ExpectIntEQ(wc_AesGcmDecryptInit(aes, NULL, 0, shortIv, sizeof(shortIv)),
+        0);
+    ExpectIntEQ(wc_AesGcmDecryptUpdate(aes, out, msg, sizeof(msg), NULL, 0),
+        0);
+    ExpectIntEQ(wc_AesGcmDecryptFinal(aes, tag, sizeof(tag)),
+        WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
+
+    /* 3. Encryption with the managed IV still works. */
+    ExpectIntEQ(wc_AesGcmEncryptInit_ex(aes, NULL, 0, ivOut, sizeof(ivOut)),
+        0);
+    ExpectBufEQ(ivOut, startIv, sizeof(startIv));
+    ExpectIntEQ(wc_AesGcmEncryptUpdate(aes, out, msg, sizeof(msg), NULL, 0),
+        0);
+    ExpectIntEQ(wc_AesGcmEncryptFinal(aes, tag, sizeof(tag)), 0);
+
+    /* 4. Without a managed IV, encryption with a short IV is rejected. */
+    ExpectIntEQ(wc_AesGcmInit(aes2, key, sizeof(key), shortIv,
+        sizeof(shortIv)), 0);
+    ExpectIntEQ(wc_AesGcmEncryptUpdate(aes2, out, msg, sizeof(msg), NULL, 0),
+        WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E));
+
+    wc_AesFree(aes2);
+    wc_AesFree(aes);
 #endif
     return EXPECT_RESULT();
 }
