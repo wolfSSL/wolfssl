@@ -483,6 +483,8 @@ WOLFSSL_API int  wc_PKCS7_VerifySignedData_ex(wc_PKCS7* pkcs7, const byte* hashB
                                           word32 pkiMsgFootSz);
 WOLFSSL_API int  wc_PKCS7_DecodeSignedData(wc_PKCS7* pkcs7,
                                        byte* pkiMsg, word32 pkiMsgSz);
+WOLFSSL_LOCAL int wc_PKCS7_FindSignerCert(wc_PKCS7* pkcs7, byte** cert,
+                                          word32* certSz);
 
 WOLFSSL_API int  wc_PKCS7_GetSignerSID(wc_PKCS7* pkcs7, byte* out, word32* outSz);
 

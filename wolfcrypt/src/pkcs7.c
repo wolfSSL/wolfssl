@@ -9465,6 +9465,61 @@ int wc_PKCS7_DecodeSignedData(wc_PKCS7* pkcs7, byte* pkiMsg, word32 pkiMsgSz)
     return PKCS7_VerifySignedData(pkcs7, NULL, 0, pkiMsg, pkiMsgSz, NULL, 0, 1);
 }
 
+/* Find the certificate in the bundle that the SignerIdentifier of the parsed
+ * SignerInfo selects (RFC 5652 Section 5.3). Unlike verifyCert, a match does
+ * not mean the signature was verified.
+ *
+ * Returns 0 and sets cert/certSz on a match, ASN_NO_SIGNER_E when no
+ * certificate in the bundle matches, BAD_STATE_E when no SignerIdentifier was
+ * parsed (e.g. a degenerate bundle). */
+int wc_PKCS7_FindSignerCert(wc_PKCS7* pkcs7, byte** cert, word32* certSz)
+{
+#if !defined(NO_RSA) || defined(HAVE_ECC) || defined(WC_PKCS7_MLDSA_VERIFY) \
+    || defined(WC_PKCS7_SLHDSA_VERIFY)
+    int ret = WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
+    int i;
+    WC_DECLARE_VAR(dCert, DecodedCert, 1, 0);
+
+    if (pkcs7 == NULL || cert == NULL || certSz == NULL)
+        return BAD_FUNC_ARG;
+
+    if (pkcs7->signerInfo == NULL || pkcs7->signerInfo->sid == NULL ||
+            pkcs7->signerInfo->sidSz == 0) {
+        return BAD_STATE_E;
+    }
+
+    WC_ALLOC_VAR_EX(dCert, DecodedCert, 1, pkcs7->heap, DYNAMIC_TYPE_DCERT,
+        { return MEMORY_E; });
+
+    for (i = 0; i < MAX_PKCS7_CERTS; i++) {
+        int match;
+
+        if (pkcs7->cert[i] == NULL || pkcs7->certSz[i] == 0)
+            continue;
+
+        InitDecodedCert(dCert, pkcs7->cert[i], pkcs7->certSz[i], pkcs7->heap);
+        match = (ParseCert(dCert, CA_TYPE, NO_VERIFY, 0) == 0) &&
+                wc_PKCS7_CertMatchesSignerInfo(pkcs7, dCert);
+        FreeDecodedCert(dCert);
+
+        if (match) {
+            *cert   = pkcs7->cert[i];
+            *certSz = pkcs7->certSz[i];
+            ret = 0;
+            break;
+        }
+    }
+
+    WC_FREE_VAR_EX(dCert, pkcs7->heap, DYNAMIC_TYPE_DCERT);
+    return ret;
+#else
+    (void)pkcs7;
+    (void)cert;
+    (void)certSz;
+    return NOT_COMPILED_IN;
+#endif
+}
+
 
 /* Generate random content encryption key, store into pkcs7->cek and
  * pkcs7->cekSz.

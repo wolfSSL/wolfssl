@@ -360,8 +360,18 @@ WOLFSSL_STACK* wolfSSL_PKCS7_get0_signers(PKCS7* pkcs7, WOLFSSL_STACK* certs,
         signerCertSz = p7->pkcs7.verifyCertSz;
     }
     else {
-        signerCert   = p7->pkcs7.singleCert;
-        signerCertSz = p7->pkcs7.singleCertSz;
+        /* not verified yet: use the cert the SignerInfo identifies */
+        int ret = wc_PKCS7_FindSignerCert(&p7->pkcs7, &signerCert,
+                                          &signerCertSz);
+        if (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) {
+            /* no SignerInfo identifier (degenerate bundle) */
+            signerCert   = p7->pkcs7.singleCert;
+            signerCertSz = p7->pkcs7.singleCertSz;
+        }
+        else if (ret != 0) {
+            WOLFSSL_MSG("No certificate matches the SignerInfo");
+            return NULL;
+        }
     }
 
     signers = wolfSSL_sk_X509_new_null();
