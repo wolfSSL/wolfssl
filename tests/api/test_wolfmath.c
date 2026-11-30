@@ -1277,6 +1277,23 @@ int test_wc_SpIntConvDecisionCoverage(void)
         XMEMSET(&rem, 0, sizeof(rem));
         ExpectIntEQ(sp_init(&rem), 0);
         ExpectIntEQ(sp_div_2d(&a, 4096, &r, &rem), 0);
+    #if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+        ExpectTrue(sp_iszero(&r));
+        ExpectIntEQ(sp_cmp(&rem, &a), MP_EQ);
+        /* Quotient written over the dividend: rem still holds all of a. */
+        ExpectIntEQ(sp_copy(&a, &r), 0);
+        ExpectIntEQ(sp_div_2d(&r, 4096, &r, &rem), 0);
+        ExpectTrue(sp_iszero(&r));
+        ExpectIntEQ(sp_cmp(&rem, &a), MP_EQ);
+    #ifdef WOLFSSL_SP_INT_NEGATIVE
+        /* Negative dividend: rem is |a|, as when only some bits shift out. */
+        ExpectIntEQ(sp_copy(&a, &r), 0);
+        sp_setneg(&r);
+        ExpectIntEQ(sp_div_2d(&r, 4096, &r, &rem), 0);
+        ExpectFalse(sp_isneg(&rem));
+        ExpectIntEQ(sp_cmp(&rem, &a), MP_EQ);
+    #endif
+    #endif
         ExpectIntEQ(sp_div_2d(&a, 5, &r, &rem), 0); /* normal remBits > 0 */
         mp_clear(&rem);
     }
@@ -1692,6 +1709,24 @@ int test_mp_exptmod_neg_base(void)
         MP_RADIX_HEX), MP_OKAY);
     ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
     ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
+
+#ifndef WOLFSSL_RSA_PUBLIC_ONLY
+    /* Even modulus on the nct path, single and multi-digit. */
+    ExpectIntEQ(mp_read_radix(&g, "-2", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&x, "1", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&p, "4", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&want, "2", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
+
+    ExpectIntEQ(mp_read_radix(&g, "-FFFFFFFFFFFFFFFF", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&p, "1FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE",
+        MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&want, "1FFFFFFFFFFFFFFFEFFFFFFFFFFFFFFFF",
+        MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
+#endif
 
     /* A negative base is reduced into r, so r may not alias m. */
     ExpectIntEQ(mp_exptmod(&g, &x, &p, &p), WC_NO_ERR_TRACE(MP_VAL));

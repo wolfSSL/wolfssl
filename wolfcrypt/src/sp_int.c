@@ -13555,9 +13555,10 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
     #endif
 
         /* 2. t[0] = b mod m
-         * Ensure base is less than modulus - set fake working value to base.
+         * Ensure base is non-negative and less than modulus - set fake
+         * working value to base.
          */
-        if (_sp_cmp_abs(b, m) != MP_LT) {
+        if ((_sp_cmp_abs(b, m) != MP_LT) || sp_isneg(b)) {
             err = sp_mod(b, m, t[0]);
             /* Handle base == modulus. */
             if ((err == MP_OKAY) && sp_iszero(t[0])) {
@@ -13697,8 +13698,8 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
         _sp_init_size_ct(t[2], m->used * 2 + 1);
         _sp_init_size_ct(t[3], m->used * 2 + 1);
 
-        /* 1. Ensure base is less than modulus. */
-        if (_sp_cmp_abs(b, m) != MP_LT) {
+        /* 1. Ensure base is non-negative and less than modulus. */
+        if ((_sp_cmp_abs(b, m) != MP_LT) || sp_isneg(b)) {
             err = sp_mod(b, m, t[1]);
             /* Handle base == modulus. */
             if ((err == MP_OKAY) && sp_iszero(t[1])) {
@@ -15523,9 +15524,16 @@ int sp_div_2d(const sp_int* a, int e, sp_int* r, sp_int* rem)
 
         if (remBits <= 0) {
             /* Shifting down by more bits than in number. */
-            _sp_zero(r);
             if (rem != NULL) {
                 err = sp_copy(a, rem);
+            #ifdef WOLFSSL_SP_INT_NEGATIVE
+                if (err == MP_OKAY) {
+                    rem->sign = MP_ZPOS;
+                }
+            #endif
+            }
+            if (err == MP_OKAY) {
+                _sp_zero(r);
             }
         }
         else {
