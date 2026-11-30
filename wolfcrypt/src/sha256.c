@@ -3365,6 +3365,9 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
             sha224->msg = NULL;
         }
     #endif
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        se050_hash_free(&sha224->se050Ctx);
+    #endif
     #if defined(PSOC6_HASH_SHA2)
         wc_Psoc6_Sha_Free();
     #endif
