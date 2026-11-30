@@ -108,6 +108,9 @@ static int ed448_hash_reset(ed448_key* key)
 {
     int ret;
 
+    /* any reuse of key->sha ends an open streaming verify */
+    key->sha_stream_open = 0;
+
     if (key->sha_clean_flag)
         ret = 0;
     else {
@@ -1083,13 +1086,29 @@ static int ed448_verify_msg_final_with_sha(const byte* sig, word32 sigLen,
 int wc_ed448_verify_msg_init(const byte* sig, word32 sigLen, ed448_key* key,
                         byte type, const byte* context, byte contextLen)
 {
-    return ed448_verify_msg_init_with_sha(sig, sigLen, key, &key->sha, type,
+    int ret;
+
+    if (key == NULL)
+        return BAD_FUNC_ARG;
+    key->sha_stream_open = 0;
+    ret = ed448_verify_msg_init_with_sha(sig, sigLen, key, &key->sha, type,
                                       context, contextLen);
+    if (ret == 0) {
+#ifdef WOLFSSL_EDDSA_CHECK_STREAM_SIG
+        XMEMCPY(key->sha_stream_r, sig, ED448_SIG_SIZE/2);
+#endif
+        key->sha_stream_open = 1;
+    }
+    return ret;
 }
 
 int wc_ed448_verify_msg_update(const byte* msgSegment, word32 msgSegmentLen,
                              ed448_key* key)
 {
+    if (msgSegment == NULL || key == NULL)
+        return BAD_FUNC_ARG;
+    if (key->sha_stream_open == 0)
+        return BAD_STATE_E;
     return ed448_verify_msg_update_with_sha(msgSegment, msgSegmentLen, key,
                                         &key->sha);
 }
@@ -1097,6 +1116,20 @@ int wc_ed448_verify_msg_update(const byte* msgSegment, word32 msgSegmentLen,
 int wc_ed448_verify_msg_final(const byte* sig, word32 sigLen,
                               int* res, ed448_key* key)
 {
+    if (key == NULL)
+        return BAD_FUNC_ARG;
+    if (res != NULL)
+        *res = 0;
+    if (sig == NULL || res == NULL || sigLen != ED448_SIG_SIZE)
+        return BAD_FUNC_ARG;
+    if (key->sha_stream_open == 0)
+        return BAD_STATE_E;
+    key->sha_stream_open = 0;
+#ifdef WOLFSSL_EDDSA_CHECK_STREAM_SIG
+    /* the hash covers the R given to init, not this one */
+    if (ConstantCompare(sig, key->sha_stream_r, ED448_SIG_SIZE/2) != 0)
+        return BAD_STATE_E;
+#endif
     return ed448_verify_msg_final_with_sha(sig, sigLen, res, key, &key->sha);
 }
 #endif
