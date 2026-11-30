@@ -60,6 +60,8 @@ struct wolfio_http_test_ctx {
     int offset;
     int maxChunk;
     int finalRet;
+    int failAt;
+    int failRet;
 };
 
 static int wolfio_http_test_io_cb(char* buf, int sz, void* ctx)
@@ -70,6 +72,11 @@ static int wolfio_http_test_io_cb(char* buf, int sz, void* ctx)
     if (ioCtx == NULL)
         return WOLFSSL_FATAL_ERROR;
 
+    if (ioCtx->failRet != 0 && ioCtx->offset >= ioCtx->failAt) {
+        copySz = ioCtx->failRet;
+        ioCtx->failRet = 0;
+        return copySz;
+    }
     if (ioCtx->offset >= ioCtx->dataSz)
         return ioCtx->finalRet;
 
@@ -78,6 +85,8 @@ static int wolfio_http_test_io_cb(char* buf, int sz, void* ctx)
         copySz = sz;
     if (ioCtx->maxChunk > 0 && copySz > ioCtx->maxChunk)
         copySz = ioCtx->maxChunk;
+    if (ioCtx->failRet != 0 && copySz > ioCtx->failAt - ioCtx->offset)
+        copySz = ioCtx->failAt - ioCtx->offset;
     if (copySz <= 0)
         return WOLFSSL_FATAL_ERROR;
 
@@ -161,6 +170,21 @@ int test_ocsp_response_parsing(void)
     static const char headerEarlyEndResp[] =
         "HTTP/1.1 200 OK\r\n"
         "\r\n";
+    static const char chunkedResp[] =
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Transfer-Encoding: chunked\r\n"
+        "\r\n"
+        "3\r\nabc\r\n"
+        "4\r\nde" "fg\r\n"
+        "0\r\n\r\n";
+    /* Stall partway through the second chunk, after "de". */
+    const int chunkedStallAt = (int)XSTRLEN("HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Transfer-Encoding: chunked\r\n"
+        "\r\n"
+        "3\r\nabc\r\n"
+        "4\r\nde");
 
     conf.resp = (unsigned char*)resp;
     conf.respSz = sizeof(resp);
@@ -302,6 +326,63 @@ int test_ocsp_response_parsing(void)
     ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
         &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
         DYNAMIC_TYPE_OCSP, NULL), HTTP_TIMEOUT);
+
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.data = chunkedResp;
+    ioCtx.dataSz = (int)sizeof(chunkedResp) - 1;
+    ioCtx.maxChunk = 1;
+    ioCtx.finalRet = WOLFSSL_FATAL_ERROR;
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), 7);
+    ExpectNotNull(httpResp);
+    if (httpResp != NULL) {
+        ExpectBufEQ(httpResp, "abcdefg", 7);
+        XFREE(httpResp, NULL, DYNAMIC_TYPE_OCSP);
+        httpResp = NULL;
+    }
+
+    /* A chunk-body timeout is reported as such, not as the later EOF. */
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.data = chunkedResp;
+    ioCtx.dataSz = chunkedStallAt;
+    ioCtx.maxChunk = 1;
+    ioCtx.failAt = chunkedStallAt;
+    ioCtx.failRet = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT);
+    ioCtx.finalRet = 0;
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), HTTP_TIMEOUT);
+    ExpectNull(httpResp);
+
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.data = chunkedResp;
+    ioCtx.dataSz = (int)sizeof(chunkedResp) - 1;
+    ioCtx.maxChunk = 1;
+    ioCtx.failAt = chunkedStallAt;
+    ioCtx.failRet = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ);
+    ioCtx.finalRet = WOLFSSL_FATAL_ERROR;
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), OCSP_WANT_READ);
+    ExpectNull(httpResp);
+
+    /* Data after a chunk-body timeout must not turn it into a success. */
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.data = chunkedResp;
+    ioCtx.dataSz = (int)sizeof(chunkedResp) - 1;
+    ioCtx.maxChunk = 1;
+    ioCtx.failAt = chunkedStallAt;
+    ioCtx.failRet = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT);
+    ioCtx.finalRet = WOLFSSL_FATAL_ERROR;
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), HTTP_TIMEOUT);
+    ExpectNull(httpResp);
+    if (httpResp != NULL) {
+        XFREE(httpResp, NULL, DYNAMIC_TYPE_OCSP);
+        httpResp = NULL;
+    }
 
     XMEMSET(&ioCtx, 0, sizeof(ioCtx));
     ioCtx.data = headerEarlyEndResp;

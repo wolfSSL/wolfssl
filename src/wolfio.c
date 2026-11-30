@@ -2063,6 +2063,8 @@ static int wolfIO_HttpProcessResponseBuf(WolfSSLGenericIORecvCb ioCb,
             XFREE(newRecvBuf, heap, dynType);
             if (rxSz == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT))
                 return HTTP_TIMEOUT;
+            if (rxSz == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ))
+                return OCSP_WANT_READ;
             return WOLFSSL_FATAL_ERROR;
         }
     }
@@ -2098,8 +2100,14 @@ int wolfIO_HttpProcessResponseGenericIO(WolfSSLGenericIORecvCb ioCb,
             /* get chunk of data */
             result = wolfIO_HttpProcessResponseBuf(ioCb, ioCbCtx, respBuf,
                 &respBufSz, chunkSz, start, len, dynType, heap);
+            if (result != 0) {
+                XFREE(*respBuf, heap, dynType);
+                *respBuf = NULL;
+                WOLFSSL_ERROR(result);
+                return result;
+            }
 
-            state = (result != 0) ? phr_http_end : phr_get_chunk_len;
+            state = phr_get_chunk_len;
             end = NULL;
             len = 0;
         }
