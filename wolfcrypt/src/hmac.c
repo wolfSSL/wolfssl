@@ -693,9 +693,16 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
         return BAD_FUNC_ARG;
     }
 
-#if !defined(NO_MD5) && defined(HAVE_FIPS)
+#ifdef HAVE_FIPS
+#ifndef NO_MD5
     if (type == WC_MD5)
         return BAD_FUNC_ARG;
+#endif
+#ifdef WOLFSSL_SM3
+    /* SM3 is not an approved hash (FIPS 198-1 Section 3). */
+    if (type == WC_SM3)
+        return BAD_FUNC_ARG;
+#endif
 #endif
 
     /* Refuse a short key before the old key is freed, so the object stays as

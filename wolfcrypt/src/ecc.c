@@ -5012,14 +5012,43 @@ int wc_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key, byte* out,
        return BAD_FUNC_ARG;
    }
 
+#if FIPS_VERSION3_GE(7,0,0)
+   /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
+    * DH with len(n) < 224 is disallowed.  Checked ahead of any
+    * crypto-callback or hardware dispatch.  A private key referenced by id
+    * or label may have no curve yet, so the peer's curve is checked too: the
+    * two must match for the agreement to be valid. */
+   if (((private_key->dp != NULL) &&
+        (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) ||
+       ((public_key->dp != NULL) &&
+        (public_key->dp->size < WC_ECC_FIPS_GEN_MIN))) {
+       return ECC_CURVE_OID_E;
+   }
+#endif
+
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
     if (private_key->devId != INVALID_DEVID)
     #endif
     {
         err = wc_CryptoCb_Ecdh(private_key, public_key, out, outlen);
-        if (err != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+        if (err != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        #if FIPS_VERSION3_GE(7,0,0)
+            /* The callback may have set a curve on either key that was not
+             * known above.  Check again and do not release a secret computed
+             * on a too-small curve. */
+            if ((err == 0) &&
+                (((private_key->dp != NULL) &&
+                  (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) ||
+                 ((public_key->dp != NULL) &&
+                  (public_key->dp->size < WC_ECC_FIPS_GEN_MIN)))) {
+                ForceZero(out, *outlen);
+                *outlen = 0;
+                err = ECC_CURVE_OID_E;
+            }
+        #endif
             return err;
+        }
         /* fall-through when unavailable */
     }
 #endif
@@ -5536,6 +5565,15 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
                                                             outlen == NULL) {
         return BAD_FUNC_ARG;
     }
+
+#if FIPS_VERSION3_GE(7,0,0)
+    /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
+     * DH with len(n) < 224 is disallowed. */
+    if ((private_key->dp != NULL) &&
+        (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
+        return ECC_CURVE_OID_E;
+    }
+#endif
 
     /* type valid? */
     if (private_key->type != ECC_PRIVATEKEY &&

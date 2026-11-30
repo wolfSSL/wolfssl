@@ -4281,6 +4281,7 @@ static int wc_lms_verify(LmsState* state, const byte* pub, const byte* msg,
     const byte* sig_q = sig;
     byte tc[LMS_MAX_NODE_LEN];
     byte* kc = tc;
+    word32 q;
     /* Bytes read from sig: q || lmots_type || C || y[p] || lms_type ||
      * path[height]. Refuse a shorter sig here. */
     const word32 lms_sig_required =
@@ -4288,6 +4289,14 @@ static int wc_lms_verify(LmsState* state, const byte* pub, const byte* msg,
 
     if (sigSz < lms_sig_required) {
         return BUFFER_E;
+    }
+
+    /* Algorithm 6a. Step 2.a. */
+    ato32(sig_q, &q);
+    /* RFC 8554 Section 5.4.2, Algorithm 6a step 2.j: q must be a valid leaf
+     * index.  height is at most 25, so the shift cannot overflow. */
+    if (q >= ((word32)1 << params->height)) {
+        return SIG_VERIFY_E;
     }
 
     /* Algorithm 6. Step 3. */
@@ -4338,10 +4347,6 @@ static int wc_lms_verify(LmsState* state, const byte* pub, const byte* msg,
         /* Algorithm 6a. Step 2.j. */
         const byte* sig_path = sig + LMS_Q_LEN + LMS_TYPE_LEN +
             params->hash_len + params->p * params->hash_len + LMS_TYPE_LEN;
-        word32 q;
-
-        /* Algorithm 6a. Step 2.a. */
-        ato32(sig_q, &q);
 
         /* Algorithm 6a. Steps 4-5. */
         ret = wc_lms_compute_root(state, q, kc, sig_path, tc);
