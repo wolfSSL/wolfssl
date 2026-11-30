@@ -232,6 +232,7 @@ int fe_isnonzero(const fe a)
         "orr	%x[a], x1, x2\n\t"
         "orr	x3, x3, x4\n\t"
         "orr	%x[a], %x[a], x3\n\t"
+        "orr	%x[a], %x[a], %x[a], lsr 32\n\t"
         : [a] "+r" (a)
         :
         : "memory", "cc", "x1", "x2", "x3", "x4", "x5", "x6"

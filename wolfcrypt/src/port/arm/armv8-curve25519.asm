@@ -187,6 +187,7 @@ fe_isnonzero PROC
 	orr	x0, x1, x2
 	orr	x3, x3, x4
 	orr	x0, x0, x3
+	orr	x0, x0, x0, lsr 32
 	ret
 	ENDP
 	AREA	|.text|, CODE, READONLY

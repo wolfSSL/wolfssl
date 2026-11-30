@@ -728,6 +728,9 @@ _fe_isnonzero:
         orq	%rdx, %rax
         orq	%rcx, %rax
         orq	%r8, %rax
+        movq	%rax, %rdx
+        shrq	$32, %rdx
+        orq	%rdx, %rax
         repz retq
 #ifndef __APPLE__
 .size	fe_isnonzero,.-fe_isnonzero

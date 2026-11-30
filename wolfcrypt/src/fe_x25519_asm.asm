@@ -357,6 +357,9 @@ fe_isnonzero PROC
         or	rax, rdx
         or	rax, r8
         or	rax, r9
+        mov	rdx, rax
+        shr	rdx, 32
+        or	rax, rdx
         ret
 fe_isnonzero ENDP
 _TEXT ENDS

@@ -1324,6 +1324,21 @@ int test_wc_ed25519_check_key_edgecases(void)
     ed25519_key key;
     byte        pub[ED25519_PUB_KEY_SIZE];
     word32      pubSz = sizeof(pub);
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+    /* y in range but off the curve; v*x^2-u is nonzero only in the high
+     * 32 bits of each 64-bit limb. */
+    static const byte offCurve[][ED25519_PUB_KEY_SIZE] = {
+        { 0x9b, 0x2e, 0x66, 0x49, 0x3a, 0x31, 0xdf, 0x4c,
+          0x9d, 0x1d, 0x42, 0x45, 0xce, 0xb6, 0x1a, 0xf5,
+          0x9c, 0xa7, 0xe7, 0xb1, 0xca, 0x70, 0xcf, 0x65,
+          0x3f, 0x22, 0x40, 0x4f, 0xaa, 0xa0, 0x39, 0x4a },
+        { 0xaa, 0xdd, 0xec, 0xa0, 0x0c, 0x93, 0x8d, 0x04,
+          0x32, 0x2d, 0x5c, 0x2b, 0x33, 0x4b, 0xff, 0x44,
+          0xfb, 0x00, 0x87, 0x01, 0xf5, 0xc0, 0x51, 0xbd,
+          0xac, 0x35, 0x44, 0x5a, 0x94, 0x7f, 0xb7, 0x67 }
+    };
+    word32      i;
+#endif
 
     XMEMSET(&rng, 0, sizeof(WC_RNG));
 
@@ -1392,6 +1407,17 @@ int test_wc_ed25519_check_key_edgecases(void)
     ExpectTrue((wc_ed25519_check_key(&key) == 0) ||
         (wc_ed25519_check_key(&key) == WC_NO_ERR_TRACE(PUBLIC_KEY_E)));
     wc_ed25519_free(&key);
+
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+    for (i = 0; i < (word32)(sizeof(offCurve) / sizeof(offCurve[0])); i++) {
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_ed25519_init(&key), 0);
+        ExpectIntEQ(wc_ed25519_import_public(offCurve[i],
+            (word32)sizeof(offCurve[i]), &key),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        wc_ed25519_free(&key);
+    }
+#endif
 
     (void)pubSz;
 #endif
