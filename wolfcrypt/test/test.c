@@ -33506,7 +33506,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t se050_fork_test(void)
         else if (rc == WC_NO_ERR_TRACE(BAD_STATE_E))
             res = 0;
 #if defined(WOLFSSL_SE050_HASH) && !defined(NO_SHA256)
-        /* the DRBG's hash, which hung the RNG fork test */
+        /* a SHA-256 on the SE05x must be refused as well */
         if ((res == 0) && (wc_Sha256Hash((const byte*)"abc", 3, digest) == 0))
             res = 2;
 #endif

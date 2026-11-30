@@ -62,10 +62,10 @@
     #define WC_TEST_RNG_HOLD
 #endif
 /* The SE05x port refuses a fork() child the parent's session, so a child
- * whose DRBG hashes or seeds on the SE05x cannot reseed and draw.  The fork
- * tests below need a child that can. */
-#if defined(WOLFSSL_SE050) && \
-    (defined(WOLFSSL_SE050_HASH) || !defined(WOLFSSL_SE050_NO_TRNG))
+ * whose DRBG seeds on the SE05x cannot reseed and draw.  The fork tests below
+ * need a child that can.  (The DRBG hashes in software, also with
+ * WOLFSSL_SE050_HASH.) */
+#if defined(WOLFSSL_SE050) && !defined(WOLFSSL_SE050_NO_TRNG)
     #define WC_TEST_RNG_NO_FORK_CHILD
 #endif
 /* The fork test needs a real process model on top of the handlers. */

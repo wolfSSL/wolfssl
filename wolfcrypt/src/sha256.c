@@ -170,6 +170,18 @@ on the specific device platform.
 #endif
 #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
     #include <wolfssl/wolfcrypt/port/nxp/se050_port.h>
+
+    /* The software implementation stays compiled in: wc_Sha256Update() and
+     * wc_Sha256Final() send an object to the SE05x unless its useSWCrypt is
+     * set.  Each software wc_InitSha256_ex() below starts the object on the
+     * SE05x with this.  Call it AFTER the NULL check. */
+    #define SHA256_SE050_INIT(sha256, heap)                                  \
+        do {                                                                 \
+            (sha256)->useSWCrypt = 0;                                        \
+            (void)se050_hash_init(&(sha256)->se050Ctx, (heap));              \
+        } while (0)
+#else
+    #define SHA256_SE050_INIT(sha256, heap) WC_DO_NOTHING
 #endif
 
 #if FIPS_VERSION3_GE(6,0,0)
@@ -292,7 +304,7 @@ on the specific device platform.
      defined(NO_WOLFSSL_RENESAS_TSIP_CRYPT_HASH)) && \
     !defined(PSOC6_HASH_SHA2) && !defined(WOLFSSL_IMXRT_DCP) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
     !defined(WOLFSSL_NXP_HASHCRYPT_SHA) && \
-    !defined(WOLFSSL_KCAPI_HASH) && !defined(WOLFSSL_SE050_HASH) && \
+    !defined(WOLFSSL_KCAPI_HASH) && \
     ((!defined(WOLFSSL_RENESAS_SCEPROTECT) && \
       !defined(WOLFSSL_RENESAS_RSIP)) \
       || defined(NO_WOLFSSL_RENESAS_FSPSM_HASH)) && \
@@ -375,8 +387,17 @@ int wc_Sha256Reset(wc_Sha256* sha256) {
     {
         void* heap = sha256->heap;
         int devId = sha256->devId;
+        int ret;
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        /* Init_ex starts the object on the SE05x: keep where it hashes. */
+        byte useSWCrypt = sha256->useSWCrypt;
+    #endif
         wc_Sha256Free(sha256);
-        return wc_InitSha256_ex(sha256, heap, devId);
+        ret = wc_InitSha256_ex(sha256, heap, devId);
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        sha256->useSWCrypt = useSWCrypt;
+    #endif
+        return ret;
     }
 #endif
 #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_SHA256) && \
@@ -387,6 +408,10 @@ int wc_Sha256Reset(wc_Sha256* sha256) {
         if (ret != 0)
             return ret;
     }
+#endif
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* Drop the message an SE05x object buffered; useSWCrypt stays. */
+    se050_hash_free(&sha256->se050Ctx);
 #endif
     return InitSha256(sha256);
 }
@@ -928,6 +953,7 @@ wc_static_assert(sizeof(Sha256TScratch) == WC_SHA256_TSCRATCH_SIZE);
     #endif
 
         WC_SILABS_CLEAR_HASH_CTX(sha256);
+        SHA256_SE050_INIT(sha256, heap);
         sha256->heap = heap;
     #ifdef WOLF_CRYPTO_CB
         sha256->devId = devId;
@@ -1130,51 +1156,6 @@ wc_static_assert(sizeof(Sha256TScratch) == WC_SHA256_TSCRATCH_SIZE);
 #elif defined(WOLFSSL_IMX6_CAAM) && !defined(NO_IMX6_CAAM_HASH) && \
     !defined(WOLFSSL_QNX_CAAM)
     /* functions defined in wolfcrypt/src/port/caam/caam_sha256.c */
-
-#elif defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
-
-    int wc_InitSha256_ex(wc_Sha256* sha256, void* heap, int devId)
-    {
-        if (sha256 == NULL) {
-            return BAD_FUNC_ARG;
-        }
-    #ifdef WC_CTX_IS_ALIGNED
-        if (!WC_CTX_IS_ALIGNED(sha256, wc_Sha256)) {
-            return BAD_ALIGN_E;
-        }
-    #endif
-        WC_SILABS_CLEAR_HASH_CTX(sha256);
-        (void)devId;
-
-        return se050_hash_init(&sha256->se050Ctx, heap);
-    }
-
-    int wc_Sha256Update(wc_Sha256* sha256, const byte* data, word32 len)
-    {
-        if (sha256 == NULL) {
-            return BAD_FUNC_ARG;
-        }
-        if (data == NULL && len == 0) {
-            /* valid, but do nothing */
-            return 0;
-        }
-        if (data == NULL) {
-            return BAD_FUNC_ARG;
-        }
-
-        return se050_hash_update(&sha256->se050Ctx, data, len);
-    }
-
-    int wc_Sha256Final(wc_Sha256* sha256, byte* hash)
-    {
-        int ret = 0;
-        if (sha256 == NULL || hash == NULL) {
-            return BAD_FUNC_ARG;
-        }
-        ret = se050_hash_final(&sha256->se050Ctx, hash, WC_SHA256_DIGEST_SIZE,
-                               kAlgorithm_SSS_SHA256);
-        return ret;
-    }
 
 #elif defined(WOLFSSL_AFALG_HASH)
     /* implemented in wolfcrypt/src/port/af_alg/afalg_hash.c */
@@ -1390,6 +1371,7 @@ int wc_InitSha256_ex(wc_Sha256* sha256, void* heap, int devId)
     if (sha256 == NULL)
         return BAD_FUNC_ARG;
     WC_SILABS_CLEAR_HASH_CTX(sha256);
+    SHA256_SE050_INIT(sha256, heap);
     ret = InitSha256(sha256);
     if (ret != 0)
         return ret;
@@ -1555,6 +1537,7 @@ int wc_InitSha256_ex(wc_Sha256* sha256, void* heap, int devId)
     if (sha256 == NULL)
         return BAD_FUNC_ARG;
     WC_SILABS_CLEAR_HASH_CTX(sha256);
+    SHA256_SE050_INIT(sha256, heap);
     ret = InitSha256(sha256);
     if (ret != 0)
         return ret;
@@ -1707,6 +1690,7 @@ int wc_InitSha256_ex(wc_Sha256* sha256, void* heap, int devId)
     if (sha256 == NULL)
         return BAD_FUNC_ARG;
     WC_SILABS_CLEAR_HASH_CTX(sha256);
+    SHA256_SE050_INIT(sha256, heap);
     ret = InitSha256(sha256);
     if (ret != 0)
         return ret;
@@ -1773,6 +1757,7 @@ int wc_InitSha256_ex(wc_Sha256* sha256, void* heap, int devId)
     if (sha256 == NULL)
         return BAD_FUNC_ARG;
     WC_SILABS_CLEAR_HASH_CTX(sha256);
+    SHA256_SE050_INIT(sha256, heap);
     ret = InitSha256(sha256);
     if (ret != 0)
         return ret;
@@ -1852,6 +1837,7 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
             return BAD_ALIGN_E;
     #endif
         WC_SILABS_CLEAR_HASH_CTX(sha256);
+        SHA256_SE050_INIT(sha256, heap);
         ret = InitSha256(sha256);
         if (ret != 0)
             return ret;
@@ -2302,6 +2288,11 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
             return BAD_FUNC_ARG;
         }
 
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        if (!sha256->useSWCrypt) {
+            return se050_hash_update(&sha256->se050Ctx, data, len);
+        }
+    #endif
     #ifdef WOLF_CRYPTO_CB
         #ifndef WOLF_CRYPTO_CB_FIND
         if (sha256->devId != INVALID_DEVID)
@@ -2527,6 +2518,12 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         if (sha256 == NULL || hash == NULL) {
             return BAD_FUNC_ARG;
         }
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        /* The SE05x hash only buffers the message: no state to read out. */
+        if (!sha256->useSWCrypt) {
+            return NOT_COMPILED_IN;
+        }
+    #endif
     #if defined(WOLFSSL_CHECK_MEM_ZERO) && defined(LITTLE_ENDIAN_ORDER) && \
         !defined(WOLFSSL_WIDE_BYTE)
         wc_MemZero_Add("wc_Sha256FinalRaw digest", digest, sizeof(digest));
@@ -2561,6 +2558,15 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
             return BAD_FUNC_ARG;
         }
 
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        if (!sha256->useSWCrypt) {
+            /* Resets the context on success.  On failure the buffered
+             * message stays for wc_Sha256Free() to wipe and release. */
+            return se050_hash_final(&sha256->se050Ctx, hash,
+                                    WC_SHA256_DIGEST_SIZE,
+                                    kAlgorithm_SSS_SHA256);
+        }
+    #endif
     #ifdef WOLF_CRYPTO_CB
         #ifndef WOLF_CRYPTO_CB_FIND
         if (sha256->devId != INVALID_DEVID)
@@ -2613,6 +2619,12 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         if (sha256 == NULL || data == NULL) {
             return BAD_FUNC_ARG;
         }
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        /* The SE05x hash keeps no digest state to transform. */
+        if (!sha256->useSWCrypt) {
+            return NOT_COMPILED_IN;
+        }
+    #endif
 
     #if defined(WOLFSSL_ARMASM) || defined(WOLFSSL_RISCV_ASM) || \
         (defined(WOLFSSL_PPC64_ASM) && defined(LITTLE_ENDIAN_ORDER))

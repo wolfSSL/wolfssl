@@ -224,6 +224,10 @@ SHA2-384, SHA2-512) to the SE050. This is MUCH slower than using wolfCrypt
 software cryptography due to the I2C communication channel. This support is
 disabled by default unless this define explicitly enables it.
 
+The SHA-256 or SHA-512 inside wolfCrypt's Hash DRBG stays in software either
+way, so the DRBG state (V, C and seed material) never crosses the I2C bus and
+generating random data sends no commands to the SE050.
+
 **`WOLFSSL_SE050_CRYPT`**
 
 wolfSSL supports offloading symmetric crypto operations (AES-ECB/CBC) to the
@@ -595,10 +599,10 @@ On systems with `getpid()`, the port records which process configured the
 session and refuses the session in any other process. In a forked child,
 `wc_se050_lock()` and every wolfCrypt operation that the build routes to the
 SE05x fail with an error (for example `BAD_STATE_E`, `BAD_MUTEX_E` or
-`WC_HW_E`) and send nothing. The parent's session is not affected. With
-`WOLFSSL_SE050_HASH` this includes the SHA-256 that the DRBG uses, and without
-`WOLFSSL_SE050_NO_TRNG` it includes the seed, so a child cannot reseed or draw
-from a `WC_RNG` in those builds either.
+`WC_HW_E`) and send nothing. The parent's session is not affected. Without
+`WOLFSSL_SE050_NO_TRNG` this includes the seed, so a child cannot reseed or
+draw from a `WC_RNG` in those builds either. The DRBG's own hash runs in
+software, also with `WOLFSSL_SE050_HASH`, so it does not stop a child.
 
 A child that needs the SE05x must set up its own session, and only once the
 parent no longer uses its session (for example after the parent of a
