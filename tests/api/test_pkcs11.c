@@ -1881,6 +1881,7 @@ int test_wc_Pkcs11_StoreKeyPersistent(void)
 
     test_pkcs11_store_setup(&token, &func);
     XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(test_pkcs11_make_ecc(&key, &rng, id, (int)sizeof(id)), 0);
 
@@ -1961,6 +1962,7 @@ int test_wc_Pkcs11_PersistKey(void)
     XMEMSET(&key, 0, sizeof(key));
     XMEMSET(&noId, 0, sizeof(noId));
     XMEMSET(&ref, 0, sizeof(ref));
+    XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(test_pkcs11_make_ecc(&key, &rng, id, (int)sizeof(id)), 0);
     ExpectIntEQ(wc_ecc_init(&noId), 0);
@@ -1992,7 +1994,7 @@ int test_wc_Pkcs11_PersistKey(void)
         WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 2);
 
-    ExpectIntEQ(test_pkcs11_free_ecc(&token, &key), 0);
+    DoExpectIntEQ(test_pkcs11_free_ecc(&token, &key), 0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 2);
 
     test_pkcs11_reset();
@@ -2138,6 +2140,7 @@ int test_wc_Pkcs11_DeleteKey(void)
     test_pkcs11_store_setup(&token, &func);
     XMEMSET(&key, 0, sizeof(key));
     XMEMSET(&noId, 0, sizeof(noId));
+    XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(test_pkcs11_make_ecc(&key, &rng, id, (int)sizeof(id)), 0);
     ExpectIntEQ(wc_ecc_init(&noId), 0);
@@ -3270,6 +3273,7 @@ int test_wc_Pkcs11_PqcPersistDelete(void)
 #endif
 
     test_pkcs11_store_setup(&token, &func);
+    XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
 
 #ifdef TEST_PKCS11_MLDSA_44
@@ -3384,6 +3388,7 @@ int test_wc_Pkcs11_PqcKeyGen(void)
     test_pkcs11_store_setup(&token, &func);
     func.C_OpenSession = test_pkcs11_open_session;
     func.C_CloseSession = test_pkcs11_close_session;
+    XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_PKCS11_DEVID,
         wc_Pkcs11_CryptoDevCb, &token), 0);
@@ -3544,6 +3549,10 @@ int test_wc_Pkcs11_PersistPaths(void)
 
     test_pkcs11_store_setup(&token, &func);
     XMEMSET(&key, 0, sizeof(key));
+#ifdef TEST_PKCS11_RSA_KEYGEN
+    XMEMSET(&rsa, 0, sizeof(rsa));
+#endif
+    XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(test_pkcs11_make_ecc(&key, &rng, id, (int)sizeof(id)), 0);
 
@@ -3583,7 +3592,7 @@ int test_wc_Pkcs11_PersistPaths(void)
     ExpectIntEQ(test_pkcs11_token_keys_protected(), 1);
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_RSA, 0, &rsa, 1),
         WC_NO_ERR_TRACE(BAD_STATE_E));
-    ExpectIntEQ(wc_FreeRsaKey(&rsa), 0);
+    DoExpectIntEQ(wc_FreeRsaKey(&rsa), 0);
 #endif
 
 #if !defined(NO_AES) && defined(HAVE_AES_CBC) && !defined(NO_PKCS11_AES) && \
@@ -3974,6 +3983,10 @@ int test_wc_Pkcs11_KeyGenPersistent(void)
     test_pkcs11_store_setup(&token, &func);
     XMEMSET(&soft, 0, sizeof(soft));
     XMEMSET(&key, 0, sizeof(key));
+#ifdef TEST_PKCS11_RSA_KEYGEN
+    XMEMSET(&rsa, 0, sizeof(rsa));
+#endif
+    XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(test_pkcs11_make_ecc(&soft, &rng, id, (int)sizeof(id)), 0);
     test_pkcs11_ec_point[0] = ASN_OCTET_STRING;
@@ -4052,7 +4065,7 @@ int test_wc_Pkcs11_KeyGenPersistent(void)
         ExpectIntEQ(pub->idLen, sizeof(id));
     ExpectIntEQ(test_pkcs11_token_keys_protected(), 1);
     ExpectIntEQ(test_pkcs11_count(CK_FALSE), 0);
-    ExpectIntEQ(wc_FreeRsaKey(&rsa), 0);
+    DoExpectIntEQ(wc_FreeRsaKey(&rsa), 0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 2);
 
     /* A token key outlives a session that closes. */
@@ -4066,7 +4079,7 @@ int test_wc_Pkcs11_KeyGenPersistent(void)
     ExpectNull(rsa.devCtx);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 2);
     ExpectIntEQ(test_pkcs11_count(CK_FALSE), 0);
-    ExpectIntEQ(wc_FreeRsaKey(&rsa), 0);
+    DoExpectIntEQ(wc_FreeRsaKey(&rsa), 0);
     token.handle = 1;
 #endif
 
@@ -4166,6 +4179,7 @@ int test_wc_Pkcs11_KeyNames(void)
     test_pkcs11_store_setup(&token, &func);
     XMEMSET(&key, 0, sizeof(key));
     XMEMSET(&noName, 0, sizeof(noName));
+    XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(test_pkcs11_make_ecc(&key, &rng, id, (int)sizeof(id)), 0);
     ExpectIntEQ(wc_ecc_init(&noName), 0);
