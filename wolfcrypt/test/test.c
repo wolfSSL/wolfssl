@@ -100033,6 +100033,12 @@ static wc_test_ret_t mp_test_mul_sqr(mp_int* a, mp_int* b, mp_int* r1,
 {
     wc_test_ret_t ret;
     int i;
+#ifdef WOLFSSL_SP_MATH_ALL
+    mp_digit dlo;
+    mp_digit dhi;
+    int j;
+    int n;
+#endif
 
     for (i = 1; i < 16; i++) {
         ret = randNum(a, i, rng, NULL);
@@ -100125,6 +100131,46 @@ static wc_test_ret_t mp_test_mul_sqr(mp_int* a, mp_int* b, mp_int* r1,
     if (ret != MP_OKAY)
         return WC_TEST_RET_ENC_EC(ret);
     ret = mp_sqr(a, r2);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp(r1, r2) != MP_EQ)
+        return WC_TEST_RET_ENC_NC;
+
+    /* A worst-case operand whose middle-column products are all ones
+     * exercises the per-column carry handling in multiply and square. */
+    dlo = ((mp_digit)1 << (SP_WORD_SIZE / 2)) - 1;
+    dhi = ((mp_digit)1 << (SP_WORD_SIZE / 2)) + 1;
+    /* Leave a spare digit so mp_mod can reduce the full square. */
+    n = (SP_INT_DIGITS - 1) / 2;
+    mp_zero(a);
+    for (j = 0; j < n; j++) {
+        a->dp[j] = (j & 1) ? dhi : dlo;
+    }
+    a->used = n;
+    ret = mp_set(b, 251);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_mod(a, b, r2);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_mul(r2, r2, r1);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_mod(r1, b, r2);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_mul(a, a, r1);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_mod(r1, b, r1);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp(r1, r2) != MP_EQ)
+        return WC_TEST_RET_ENC_NC;
+    ret = mp_sqr(a, r1);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_mod(r1, b, r1);
     if (ret != MP_OKAY)
         return WC_TEST_RET_ENC_EC(ret);
     if (mp_cmp(r1, r2) != MP_EQ)
