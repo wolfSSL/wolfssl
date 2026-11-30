@@ -4114,6 +4114,10 @@ int test_wc_Pkcs11_KeyNames(void)
     static CK_OBJECT_CLASS privClass = CKO_PRIVATE_KEY;
     static CK_OBJECT_CLASS certClass = CKO_CERTIFICATE;
     static CK_KEY_TYPE     ecType = CKK_EC;
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    static CK_KEY_TYPE     rsaType = CKK_RSA;
+    static byte            rsaId[] = { 0x71 };
+#endif
     static CK_BBOOL        onToken = CK_TRUE;
     CK_ATTRIBUTE sess[] = {
         { CKA_CLASS,    &privClass, sizeof(privClass) },
@@ -4124,6 +4128,15 @@ int test_wc_Pkcs11_KeyNames(void)
         { CKA_TOKEN, &onToken,   sizeof(onToken)   },
         { CKA_ID,    certId,     sizeof(certId)    }
     };
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    CK_ATTRIBUTE rsa[] = {
+        { CKA_CLASS,    &privClass, sizeof(privClass) },
+        { CKA_KEY_TYPE, &rsaType,   sizeof(rsaType)   },
+        { CKA_TOKEN,    &onToken,   sizeof(onToken)   },
+        { CKA_ID,       rsaId,      sizeof(rsaId)     }
+    };
+    CK_OBJECT_HANDLE rsaObj = 0;
+#endif
     Pkcs11Token token;
     CK_FUNCTION_LIST func;
     CK_OBJECT_HANDLE sessObj = 0;
@@ -4141,7 +4154,7 @@ int test_wc_Pkcs11_KeyNames(void)
     ExpectIntEQ(wc_ecc_init(&noName), 0);
     ExpectIntEQ(wc_ecc_make_key(&rng, 32, &noName), 0);
 
-    /* A persistent import needs a name that no token key has. */
+    /* A persistent import needs a name that no key has. */
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &noName,
         1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &key, 1),
@@ -4160,6 +4173,23 @@ int test_wc_Pkcs11_KeyNames(void)
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &key, 1),
         WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 1);
+
+    /* A session key with the name makes a duplicate too. */
+    test_pkcs11_reset();
+    test_pkcs11_name_key(&key, 0x43, "sess");
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_EC, 0, &key), 0);
+    ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &key, 1),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(test_pkcs11_count(CK_TRUE), 0);
+
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    /* With lookups by id only, an RSA key's id blocks an ECC key. */
+    test_pkcs11_reset();
+    ExpectIntEQ(test_pkcs11_store_create(0, rsa, 4, &rsaObj), CKR_OK);
+    test_pkcs11_name_key(&key, 0x71, "");
+    ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &key, 1),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+#endif
 
     /* A certificate with the key's id does not block the key. */
     test_pkcs11_reset();

@@ -2527,7 +2527,7 @@ static int Pkcs11HmacTypes(int macType, int* mechType, int* keyType)
     !defined(NO_HMAC)
 static int Pkcs11CheckUserSession(Pkcs11Session* session);
 static int Pkcs11CheckNewTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
-    byte* id, int idLen, char* label, int labelLen);
+    byte* id, int idLen, char* label, int labelLen, int persist);
 #endif
 
 /**
@@ -2592,7 +2592,7 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                 if (ret == 0 && persistent) {
                     ret = Pkcs11CheckNewTokenKey(&session, CKK_AES,
                         (byte*)aes->id, aes->idLen, aes->label,
-                        aes->labelLen);
+                        aes->labelLen, 0);
                 }
                 if (ret == 0) {
                     ret = Pkcs11CreateSecretKey(&privKey, &session, CKK_AES,
@@ -2615,7 +2615,7 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                 if (ret == 0 && persistent) {
                     ret = Pkcs11CheckNewTokenKey(&session, CKK_AES,
                         (byte*)aes->id, aes->idLen, aes->label,
-                        aes->labelLen);
+                        aes->labelLen, 0);
                 }
                 if (ret == 0) {
                     ret = Pkcs11CreateSecretKey(&privKey, &session, CKK_AES,
@@ -2645,12 +2645,12 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                 if (ret == 0 && persistent) {
                     ret = Pkcs11CheckNewTokenKey(&session, (CK_KEY_TYPE)keyType,
                         (byte*)hmac->id, hmac->idLen, hmac->label,
-                        hmac->labelLen);
+                        hmac->labelLen, 0);
                 }
                 if (ret == 0 && persistent) {
                     ret = Pkcs11CheckNewTokenKey(&session, CKK_GENERIC_SECRET,
                         (byte*)hmac->id, hmac->idLen, hmac->label,
-                        hmac->labelLen);
+                        hmac->labelLen, 0);
                 }
                 if (ret == 0) {
                     ret = Pkcs11CreateSecretKey(&privKey, &session, keyType,
@@ -2680,7 +2680,7 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                 if (ret == 0 && persistent) {
                     ret = Pkcs11CheckNewTokenKey(&session, CKK_RSA,
                         (byte*)rsaKey->id, rsaKey->idLen, rsaKey->label,
-                        rsaKey->labelLen);
+                        rsaKey->labelLen, 0);
                 }
                 if (ret == 0)
                     ret = Pkcs11CreateRsaPrivateKey(&privKey, &session, rsaKey,
@@ -2712,7 +2712,7 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                 if (persistent) {
                     ret = Pkcs11CheckNewTokenKey(&session, CKK_EC,
                         (byte*)eccKey->id, eccKey->idLen, eccKey->label,
-                        eccKey->labelLen);
+                        eccKey->labelLen, 0);
                 }
                 if (ret == 0)
                     ret = Pkcs11EccKeyUsage(&session, eccKey, &usage);
@@ -2748,7 +2748,7 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                 if (ret == 0 && persistent) {
                     ret = Pkcs11CheckNewTokenKey(&session, CKK_ML_KEM,
                         (byte*)mlkemKey->id, mlkemKey->idLen, mlkemKey->label,
-                        mlkemKey->labelLen);
+                        mlkemKey->labelLen, 0);
                 }
                 if (ret == 0 && ((mlkemKey->flags & MLKEM_FLAG_PRIV_SET) != 0)) {
                     ret = Pkcs11CreateMlKemPrivateKey(&privKey, &session,
@@ -2783,7 +2783,7 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                 if (ret == 0 && persistent) {
                     ret = Pkcs11CheckNewTokenKey(&session, CKK_ML_DSA,
                         (byte*)mldsaKey->id, mldsaKey->idLen, mldsaKey->label,
-                        mldsaKey->labelLen);
+                        mldsaKey->labelLen, 0);
                 }
                 if (ret == 0 && mldsaKey->prvKeySet) {
                     ret = Pkcs11CreateMldsaPrivateKey(&privKey,
@@ -3049,8 +3049,9 @@ static int Pkcs11FindKeyById(CK_OBJECT_HANDLE* key, CK_OBJECT_CLASS keyClass,
  *
  * @param  [in]   session   Session object.
  * @param  [in]   keyClass  Key class to match. NULL matches any class.
- * @param  [in]   keyType   Key type to match.
- * @param  [in]   onToken   Match token objects or session objects.
+ * @param  [in]   keyType   Key type to match. NULL matches any type.
+ * @param  [in]   onToken   Match token objects or session objects. NULL
+ *                          matches both.
  * @param  [in]   id        Identifier of key.
  * @param  [in]   idLen     Length of identifier.
  * @param  [in]   label     Label of key.
@@ -3061,21 +3062,25 @@ static int Pkcs11FindKeyById(CK_OBJECT_HANDLE* key, CK_OBJECT_CLASS keyClass,
  * @return  0 on success.
  */
 static int Pkcs11FindKeyObject(Pkcs11Session* session,
-    CK_OBJECT_CLASS* keyClass, CK_KEY_TYPE keyType, CK_BBOOL onToken,
+    CK_OBJECT_CLASS* keyClass, CK_KEY_TYPE* keyType, CK_BBOOL* onToken,
     byte* id, int idLen, char* label, int labelLen, CK_OBJECT_HANDLE* handle,
     CK_ULONG* count)
 {
     CK_ATTRIBUTE tmpl[5];
     CK_ULONG     tmplCnt = 0;
 
-    tmpl[tmplCnt].type       = CKA_KEY_TYPE;
-    tmpl[tmplCnt].pValue     = &keyType;
-    tmpl[tmplCnt].ulValueLen = sizeof(keyType);
-    tmplCnt++;
-    tmpl[tmplCnt].type       = CKA_TOKEN;
-    tmpl[tmplCnt].pValue     = &onToken;
-    tmpl[tmplCnt].ulValueLen = sizeof(onToken);
-    tmplCnt++;
+    if (keyType != NULL) {
+        tmpl[tmplCnt].type       = CKA_KEY_TYPE;
+        tmpl[tmplCnt].pValue     = keyType;
+        tmpl[tmplCnt].ulValueLen = sizeof(*keyType);
+        tmplCnt++;
+    }
+    if (onToken != NULL) {
+        tmpl[tmplCnt].type       = CKA_TOKEN;
+        tmpl[tmplCnt].pValue     = onToken;
+        tmpl[tmplCnt].ulValueLen = sizeof(*onToken);
+        tmplCnt++;
+    }
     if (idLen > 0) {
         tmpl[tmplCnt].type       = CKA_ID;
         tmpl[tmplCnt].pValue     = id;
@@ -3105,7 +3110,7 @@ static int Pkcs11FindKeyObject(Pkcs11Session* session,
     !defined(NO_HMAC)
 /**
  * Check a key can be created as a new token object.
- * Lookups go by label or by id, so neither may be in use by a token key.
+ * Lookups by label or id also find session objects, so those are searched too.
  * The user must be logged in so the search sees private token objects.
  *
  * @param  [in]  session   Session object.
@@ -3114,29 +3119,49 @@ static int Pkcs11FindKeyObject(Pkcs11Session* session,
  * @param  [in]  idLen     Length of identifier.
  * @param  [in]  label     Label of key.
  * @param  [in]  labelLen  Length of label.
+ * @param  [in]  persist   Whether the key is copied from its session objects,
+ *                         so only token objects are searched.
  * @return  BAD_FUNC_ARG when the key has neither id nor label.
- * @return  BAD_STATE_E when the user is not logged in or a token key of the
- *          type has the id or label.
+ * @return  BAD_STATE_E when the user is not logged in or a key of the type
+ *          has the id or label. With WC_PKCS11_FIND_WITH_ID_ONLY, a key of
+ *          any type with the id blocks it.
  * @return  WC_HW_E when a PKCS#11 library call fails.
  * @return  0 on success.
  */
 static int Pkcs11CheckNewTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
-    byte* id, int idLen, char* label, int labelLen)
+    byte* id, int idLen, char* label, int labelLen, int persist)
 {
     int              ret = 0;
     CK_ULONG         count = 0;
     CK_OBJECT_HANDLE handle;
+    CK_BBOOL*        onToken = NULL;
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    CK_OBJECT_CLASS  idClass[] = { CKO_PRIVATE_KEY, CKO_PUBLIC_KEY,
+                                   CKO_SECRET_KEY };
+    int              i;
+#endif
 
+    if (persist)
+        onToken = &ckTrue;
     if (idLen <= 0 && labelLen <= 0)
         ret = BAD_FUNC_ARG;
     if (ret == 0)
         ret = Pkcs11CheckUserSession(session);
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    /* Lookups by id do not match the key type. */
+    for (i = 0; ret == 0 && idLen > 0 && count == 0 &&
+            i < (int)(sizeof(idClass) / sizeof(*idClass)); i++) {
+        ret = Pkcs11FindKeyObject(session, &idClass[i], NULL, onToken, id,
+                                  idLen, NULL, 0, &handle, &count);
+    }
+#else
     if (ret == 0 && idLen > 0) {
-        ret = Pkcs11FindKeyObject(session, NULL, keyType, CK_TRUE, id, idLen,
+        ret = Pkcs11FindKeyObject(session, NULL, &keyType, onToken, id, idLen,
                                   NULL, 0, &handle, &count);
     }
+#endif
     if (ret == 0 && count == 0 && labelLen > 0) {
-        ret = Pkcs11FindKeyObject(session, NULL, keyType, CK_TRUE, NULL, 0,
+        ret = Pkcs11FindKeyObject(session, NULL, &keyType, onToken, NULL, 0,
                                   label, labelLen, &handle, &count);
     }
     if (ret == 0 && count != 0)
@@ -3915,7 +3940,7 @@ static int Pkcs11RsaKeyGen(Pkcs11Session* session, wc_CryptoInfo* info)
         ret = Pkcs11KeyGenSessionCheck(session, key->idLen, key->labelLen);
     if (ret == 0 && session->tokenObjects) {
         ret = Pkcs11CheckNewTokenKey(session, CKK_RSA, key->id, key->idLen,
-                                     key->label, key->labelLen);
+                                     key->label, key->labelLen, 0);
     }
     if (ret == 0) {
         WOLFSSL_MSG("PKCS#11: RSA Key Generation Operation");
@@ -4296,7 +4321,7 @@ static int Pkcs11EcKeyGen(Pkcs11Session* session, wc_CryptoInfo* info)
     }
     if (ret == 0 && session->tokenObjects) {
         ret = Pkcs11CheckNewTokenKey(session, CKK_EC, key->id, key->idLen,
-                                     key->label, key->labelLen);
+                                     key->label, key->labelLen, 0);
     }
     if (ret == 0) {
         ret = Pkcs11EccKeyUsage(session, key, &usage);
@@ -5390,7 +5415,7 @@ static int Pkcs11MlKemKeyGen(Pkcs11Session* session, MlKemKey* key)
         ret = Pkcs11KeyGenSessionCheck(session, key->idLen, key->labelLen);
     if (ret == 0 && session->tokenObjects) {
         ret = Pkcs11CheckNewTokenKey(session, CKK_ML_KEM, key->id, key->idLen,
-                                     key->label, key->labelLen);
+                                     key->label, key->labelLen, 0);
     }
     if (ret == 0) {
         switch (key->type) {
@@ -6037,7 +6062,7 @@ static int Pkcs11MldsaKeyGen(Pkcs11Session* session, wc_MlDsaKey* key)
     }
     if (ret == 0 && session->tokenObjects) {
         ret = Pkcs11CheckNewTokenKey(session, CKK_ML_DSA, key->id, key->idLen,
-                                     key->label, key->labelLen);
+                                     key->label, key->labelLen, 0);
     }
     if (ret == 0) {
         WOLFSSL_MSG("PKCS#11: ML-DSA Key Generation Operation");
@@ -8179,7 +8204,8 @@ static int Pkcs11PersistPrivKey(Pkcs11Session* session,
     CK_ATTRIBUTE     tmpl[PKCS11_TOKEN_KEY_ATTRS + 2];
     CK_ULONG         tmplCnt = PKCS11_TOKEN_KEY_ATTRS;
 
-    ret = Pkcs11CheckNewTokenKey(session, keyType, id, idLen, label, labelLen);
+    ret = Pkcs11CheckNewTokenKey(session, keyType, id, idLen, label, labelLen,
+                                 1);
     if (ret == 0 && devCtx != NULL) {
         *sessKey = (CK_OBJECT_HANDLE)(wc_ptr_t)devCtx;
         ret = Pkcs11KeyOnToken(session, *sessKey, &onToken);
@@ -8187,7 +8213,7 @@ static int Pkcs11PersistPrivKey(Pkcs11Session* session,
             ret = BAD_STATE_E;
     }
     else if (ret == 0) {
-        ret = Pkcs11FindKeyObject(session, keyClass, keyType, CK_FALSE, id,
+        ret = Pkcs11FindKeyObject(session, keyClass, &keyType, &ckFalse, id,
                                   idLen, label, labelLen, sessKey, &count);
         if (ret == 0 && count == 0)
             ret = WC_HW_E;
@@ -8242,7 +8268,7 @@ static int Pkcs11PersistPubKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
     CK_ULONG         count = 0;
     CK_OBJECT_HANDLE sessKey = NULL_PTR;
 
-    ret = Pkcs11FindKeyObject(session, &pubKeyClass, keyType, CK_FALSE, id,
+    ret = Pkcs11FindKeyObject(session, &pubKeyClass, &keyType, &ckFalse, id,
                               idLen, label, labelLen, &sessKey, &count);
     if (ret == 0 && count != 0) {
         rv = session->func->C_CopyObject(session->handle, sessKey,
@@ -8284,7 +8310,7 @@ static int Pkcs11DestroyKeyObjects(Pkcs11Session* session,
     CK_OBJECT_HANDLE handle;
 
     while (ret == 0 && count != 0) {
-        ret = Pkcs11FindKeyObject(session, keyClass, keyType, onToken, id,
+        ret = Pkcs11FindKeyObject(session, keyClass, &keyType, &onToken, id,
                                   idLen, label, labelLen, &handle, &count);
         if (ret == 0 && count != 0) {
             rv = session->func->C_DestroyObject(session->handle, handle);
@@ -8349,6 +8375,7 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key)
                 int         mechType;
                 int         keyType;
                 CK_KEY_TYPE otherType = CKK_GENERIC_SECRET;
+                CK_KEY_TYPE macKeyType;
                 CK_ULONG    count = 0;
 
                 if (hmac->macType == WC_HASH_TYPE_NONE)
@@ -8356,8 +8383,9 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key)
                 else
                     ret = Pkcs11HmacTypes(hmac->macType, &mechType, &keyType);
                 if (ret == 0) {
+                    macKeyType = (CK_KEY_TYPE)keyType;
                     ret = Pkcs11FindKeyObject(&session, &secretKeyClass,
-                        (CK_KEY_TYPE)keyType, CK_FALSE, (byte*)hmac->id,
+                        &macKeyType, &ckFalse, (byte*)hmac->id,
                         hmac->idLen, hmac->label, hmac->labelLen, &sessKey,
                         &count);
                 }
@@ -8369,7 +8397,7 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key)
                 if (ret == 0) {
                     ret = Pkcs11CheckNewTokenKey(&session, otherType,
                         (byte*)hmac->id, hmac->idLen, hmac->label,
-                        hmac->labelLen);
+                        hmac->labelLen, 1);
                 }
                 if (ret == 0) {
                     ret = Pkcs11PersistPrivKey(&session, &secretKeyClass,

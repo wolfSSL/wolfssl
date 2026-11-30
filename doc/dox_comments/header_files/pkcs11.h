@@ -113,10 +113,10 @@ void wc_Pkcs11Token_Close(Pkcs11Token* token);
     Use it for tokens that cannot make a session key persistent later with
     wc_Pkcs11PersistKey. The public key is kept as a token object too. Key
     generation fails with BAD_STATE_E when the user is not logged in or a
-    token key of the type already has the id or label, even if only one of
-    them matches. A key without a name, such as a TLS ephemeral key, stays a
-    session object, or is generated in software when no session from
-    wc_Pkcs11Token_Open is open.
+    key of the type has the id or label, as for wc_Pkcs11StoreKey_ex. A key
+    without a name, such as a TLS ephemeral key, stays a session object, or
+    is generated in software when no session from wc_Pkcs11Token_Open is
+    open.
 
     The private key gets CKA_PRIVATE, so the session must be logged in, and
     a session from wc_Pkcs11Token_Open must be read/write. Without such a
@@ -174,17 +174,18 @@ int wc_Pkcs11StoreKey(Pkcs11Token* token, int type, int clear,
     a logged in token, even for a public key only, but not
     wc_Pkcs11Token_Open. A persistent private or secret key also gets
     CKA_PRIVATE and CKA_SENSITIVE set and CKA_EXTRACTABLE cleared. A
-    persistent key needs an id or label that no token key of the type has,
-    or the call fails with BAD_FUNC_ARG or BAD_STATE_E. A token key with
+    persistent key needs an id or label that no token or session key of the
+    type has, or the call fails with BAD_FUNC_ARG or BAD_STATE_E. A key with
     only the same id or only the same label, such as one another
-    application made, blocks the key too.
+    application made, blocks the key too. With WC_PKCS11_FIND_WITH_ID_ONLY,
+    a key of any type with the same id blocks it.
 
     \return 0 on success.
     \return BAD_FUNC_ARG when token or key is NULL, or a persistent key has
     neither id nor label.
     \return BAD_STATE_E when persistent is 0 and no session was opened with
     wc_Pkcs11Token_Open, or for a persistent key the user is not logged in
-    or a token key of the type already has its id or label.
+    or a key of the type already has its id or label.
     \return MEMORY_E when a memory allocation fails.
     \return NOT_COMPILED_IN when the key type or mechanism is not available.
     \return WC_HW_E when a PKCS#11 call fails.
@@ -214,11 +215,11 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear,
     ECC key holds is stored only when the token has ECDSA, and is left out
     when it cannot be created for a key that cannot sign. The session public
     key is destroyed either way, so the token then keeps the private key
-    only. No token key of the type may have the id or the label, even if
-    only one of them matches. RSA, ECC, ML-DSA and ML-KEM keys refer to the
-    new private object through devCtx. Freeing the key does not remove
-    token objects. The token session must be read/write and logged in, and
-    stay open from key generation until this call.
+    only. The id and label are checked as for wc_Pkcs11StoreKey_ex, except
+    that session keys may have them. RSA, ECC, ML-DSA and ML-KEM keys refer
+    to the new private object through devCtx. Freeing the key does not
+    remove token objects. The token session must be read/write and logged
+    in, and stay open from key generation until this call.
 
     \return 0 on success.
     \return BAD_FUNC_ARG when token or key is NULL, the key has neither an
