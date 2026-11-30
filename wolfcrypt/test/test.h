@@ -476,6 +476,11 @@ extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t memory_test(void);
      defined(USE_FAST_MATH))
 extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t mp_test(void);
 #endif
+#if defined(WOLFSSL_PUBLIC_MP) && \
+    ((defined(WOLFSSL_SP_MATH_ALL) && !defined(WOLFSSL_RSA_VERIFY_ONLY)) || \
+     defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH))
+extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t mp_sub_zero_test(void);
+#endif
 #if defined(WOLFSSL_PUBLIC_MP) && defined(WOLFSSL_KEY_GEN)
 extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t prime_test(void);
 #endif

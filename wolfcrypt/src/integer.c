@@ -1896,8 +1896,8 @@ int s_mp_sub (mp_int * a, mp_int * b, mp_int * c)
   max_a = a->used;
 
   /* init result */
-  if (c->alloc < max_a) {
-    if ((res = mp_grow (c, max_a)) != MP_OKAY) {
+  if (c->dp == NULL || c->alloc < max_a) {
+    if ((res = mp_grow (c, (max_a > 0) ? max_a : 1)) != MP_OKAY) {
       return res;
     }
   }

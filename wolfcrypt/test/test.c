@@ -1256,6 +1256,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t memory_test(void);
      defined(USE_FAST_MATH))
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t mp_test(void);
 #endif
+#if defined(WOLFSSL_PUBLIC_MP) && \
+    ((defined(WOLFSSL_SP_MATH_ALL) && !defined(WOLFSSL_RSA_VERIFY_ONLY)) || \
+     defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH))
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t mp_sub_zero_test(void);
+#endif
 #if defined(WOLFSSL_PUBLIC_MP) && defined(WOLFSSL_KEY_GEN) && \
     (!defined(NO_DH) || !defined(NO_DSA)) && !defined(WC_NO_RNG)
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t prime_test(void);
@@ -3882,6 +3887,15 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_FAIL("mp       test failed!\n", ret);
     else
         TEST_PASS("mp       test passed!\n");
+#endif
+
+#if defined(WOLFSSL_PUBLIC_MP) && \
+    ((defined(WOLFSSL_SP_MATH_ALL) && !defined(WOLFSSL_RSA_VERIFY_ONLY)) || \
+     defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH))
+    if ( (ret = mp_sub_zero_test()) != 0)
+        TEST_FAIL("mp sub   test failed!\n", ret);
+    else
+        TEST_PASS("mp sub   test passed!\n");
 #endif
 
 #if defined(WOLFSSL_PUBLIC_MP) && defined(WOLFSSL_KEY_GEN) && \
@@ -96942,6 +96956,55 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tsp_test(void)
 }
 
 #endif /* WOLFSSL_TSP */
+
+#if defined(WOLFSSL_PUBLIC_MP) && \
+    ((defined(WOLFSSL_SP_MATH_ALL) && !defined(WOLFSSL_RSA_VERIFY_ONLY)) || \
+     defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH))
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t mp_sub_zero_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int mret;
+    WC_DECLARE_VAR(z, mp_int, 4, HEAP_HINT);
+
+    WC_ALLOC_VAR_EX(z, mp_int, 4, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
+        return WC_TEST_RET_ENC_EC(MEMORY_E));
+    mret  = mp_init(&z[0]);
+    mret |= mp_init(&z[1]);
+    mret |= mp_init(&z[2]);
+    mret |= mp_init(&z[3]);
+    if (mret != MP_OKAY) {
+        WC_FREE_VAR_EX(z, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        return WC_TEST_RET_ENC_EC(mret);
+    }
+
+    /* Zero minus zero into a freshly initialized result is zero. */
+    mret = mp_sub(&z[0], &z[1], &z[2]);
+    if (mret != MP_OKAY)
+        ret = WC_TEST_RET_ENC_EC(mret);
+    else if (!mp_iszero(&z[2]))
+        ret = WC_TEST_RET_ENC_NC;
+    if (ret == 0) {
+        mret = mp_set(&z[3], 7);
+        if (mret != MP_OKAY)
+            ret = WC_TEST_RET_ENC_EC(mret);
+    }
+    if (ret == 0) {
+        mret = mp_submod(&z[0], &z[1], &z[3], &z[2]);
+        if (mret != MP_OKAY)
+            ret = WC_TEST_RET_ENC_EC(mret);
+        else if (!mp_iszero(&z[2]))
+            ret = WC_TEST_RET_ENC_NC;
+    }
+
+    mp_clear(&z[0]);
+    mp_clear(&z[1]);
+    mp_clear(&z[2]);
+    mp_clear(&z[3]);
+    WC_FREE_VAR_EX(z, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return ret;
+}
+#endif
 
 #if defined(WOLFSSL_PUBLIC_MP) && \
     ((defined(WOLFSSL_SP_MATH_ALL) && !defined(WOLFSSL_RSA_VERIFY_ONLY)) || \
