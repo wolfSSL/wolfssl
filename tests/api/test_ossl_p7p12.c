@@ -2451,7 +2451,13 @@ int test_wolfSSL_PKCS12_create_mac(void)
     !defined(NO_SHA) && defined(HAVE_PKCS12) && defined(WOLFSSL_AES_256) && \
     defined(HAVE_PBKDF2) && \
     defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
-    !defined(WOLFSSL_STATIC_MEMORY)
+    !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_AFALG) && !defined(WOLFSSL_AFALG_HASH)
+/* Not with AF_ALG: every parse repeats the PBKDF2 key derivations, and with
+ * each hash a round trip to the kernel, failing each allocation in turn took
+ * 46s against 0.1s without, too long for the afalg CI job. What is tested,
+ * the handling of allocation failures in wolfSSL_PKCS12_parse(), does not
+ * depend on the crypto backend, and every other build runs it. */
 #define TEST_PKCS12_PARSE_OOM
 
 static int pkcs12_fail_alloc_at = -1;
