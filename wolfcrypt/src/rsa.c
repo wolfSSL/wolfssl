@@ -3820,6 +3820,11 @@ static int Se050RsaOaepEncrypt(const byte* in, word32 inLen, byte* out,
 {
     int ret;
 
+    /* As for decryption: the OAEP encoding works in RSA_MAX_SIZE buffers. */
+    if (sz > RSA_MAX_SIZE / 8) {
+        return WC_KEY_SIZE_E;
+    }
+
     ret = wc_RsaPad_ex(in, inLen, out, (word32)sz, RSA_BLOCK_TYPE_2, rng,
                        WC_RSA_OAEP_PAD, hash, mgf, label, labelSz, 0,
                        RsaModulusBits(key), key->heap);
@@ -3858,6 +3863,11 @@ static int Se050RsaOaepDecrypt(const byte* in, word32 inLen, byte* out,
     sz = wc_RsaEncryptSize(key);
     if (sz <= 0) {
         return BAD_FUNC_ARG;
+    }
+    /* The SE050 can hold a key larger than this build's software limit, and
+     * the OAEP decoding below works in buffers sized for RSA_MAX_SIZE. */
+    if (sz > RSA_MAX_SIZE / 8) {
+        return WC_KEY_SIZE_E;
     }
     emSz = (word32)sz;
 
