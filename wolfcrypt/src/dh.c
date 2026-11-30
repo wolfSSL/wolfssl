@@ -1323,7 +1323,9 @@ static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
     }
     else
 #ifndef WOLFSSL_NO_DH186
-    if (mp_iszero(&key->q) == MP_NO) {
+    /* An untrusted safe-prime group, q = (p-1)/2, keeps the short exponent. */
+    if ((mp_iszero(&key->q) == MP_NO) && (key->trustedGroup ||
+            (mp_count_bits(&key->q) < mp_count_bits(&key->p) - 1))) {
 
         /* q param available, use NIST SP 800-56Ar3, "5.6.1.1.3 Key Pair
          * Generation Using Extra Random Bits" */

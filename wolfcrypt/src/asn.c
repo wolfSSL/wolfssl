@@ -12591,9 +12591,16 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
         mp_clear(&key->g);
         GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIME], &key->p);
         GetASN_MP(&dataASN[DHPARAMASN_IDX_BASE], &key->g);
+        /* The third INTEGER is PKCS #3 privateValueLength or X9.42 q. */
+        GetASN_MP_Inited(&dataASN[DHPARAMASN_IDX_PRIVLEN], &key->q);
         /* Try simple PKCS #3 template. */
         ret = GetASN_Items(dhParamASN, dataASN, dhParamASN_Length, 1, input,
                            inOutIdx, inSz);
+        /* Keep it as q only when subgroup order sized, not a bit count. */
+        if ((ret == 0) && (dataASN[DHPARAMASN_IDX_PRIVLEN].length <=
+                (word32)sizeof(word32))) {
+            mp_zero(&key->q);
+        }
 #ifdef WOLFSSL_DH_EXTRA
         if (ret != 0) {
             mp_free(&key->p);
