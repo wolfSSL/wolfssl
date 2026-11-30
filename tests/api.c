@@ -7368,7 +7368,7 @@ static int test_wolfSSL_CTX_set_max_proto_version_suites(void)
     ExpectIntEQ(wolfSSL_CTX_set_max_proto_version(ctx_s, TLS1_2_VERSION),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
-        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_set_max_proto_version(ctx_c, TLS1_3_VERSION),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_set_max_proto_version(ctx_s, TLS1_3_VERSION),
