@@ -649,14 +649,15 @@ static int eccSignRawDigestCb(PKCS7* pkcs7, byte* digest, word32 digestSz,
 
 #if defined(HAVE_PKCS7) && defined(ASN_BER_TO_DER)
 typedef struct encodeSignedDataStream {
-    byte out[FOURK_BUF*3];
+    byte out[FOURK_BUF*5];
+    byte* in;
     int  idx;
     word32 outIdx;
     word32 chunkSz; /* max amount of data to be returned */
 } encodeSignedDataStream;
 
 
-/* content is 8k of partially created bundle */
+/* hands out strm->in in pieces of at most chunkSz bytes */
 static int GetContentCB(PKCS7* pkcs7, byte** content, void* ctx)
 {
     int ret = 0;
@@ -665,7 +666,7 @@ static int GetContentCB(PKCS7* pkcs7, byte** content, void* ctx)
     if (strm->outIdx  < pkcs7->contentSz) {
         ret = (pkcs7->contentSz > strm->outIdx + strm->chunkSz)?
                 strm->chunkSz : pkcs7->contentSz - strm->outIdx;
-        *content = strm->out + strm->outIdx;
+        *content = strm->in + strm->outIdx;
         strm->outIdx += ret;
     }
 
@@ -816,8 +817,10 @@ int test_wc_PKCS7_EncodeSignedData(void)
     {
         int signedSz = 0, i;
         encodeSignedDataStream strm;
-        static const int numberOfChunkSizes = 4;
-        static const word32 chunkSizes[] = { 4080, 4096, 5000, 9999 };
+        byte* content = NULL;
+        const word32 contentSz = FOURK_BUF * 4;
+        static const int numberOfChunkSizes = 5;
+        static const word32 chunkSizes[] = { 4080, 4096, 5000, 6500, 9999 };
         /* chunkSizes were chosen to test around the default 4096 octet string
          * size used in pkcs7.c */
 
@@ -859,9 +862,17 @@ int test_wc_PKCS7_EncodeSignedData(void)
         ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, output,
             (word32)signedSz), 0);
         wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
 
         /* now try with using callbacks for IO */
-        for (i = 0; i < numberOfChunkSizes; i++) {
+        ExpectNotNull(content = (byte*)XMALLOC(contentSz, HEAP_HINT,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        for (i = 0; content != NULL && i < (int)contentSz; i++) {
+            content[i] = (byte)(i % 251);
+        }
+        strm.in = content;
+
+        for (i = 0; EXPECT_SUCCESS() && i < numberOfChunkSizes; i++) {
             strm.idx    = 0;
             strm.outIdx = 0;
             strm.chunkSz = chunkSizes[i];
@@ -872,7 +883,7 @@ int test_wc_PKCS7_EncodeSignedData(void)
             ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, cert, certSz), 0);
 
             if (pkcs7 != NULL) {
-                pkcs7->contentSz  = 10000;
+                pkcs7->contentSz  = contentSz;
                 pkcs7->privateKey = key;
                 pkcs7->privateKeySz = (word32)sizeof(key);
                 pkcs7->encryptOID = encryptOid;
@@ -897,9 +908,14 @@ int test_wc_PKCS7_EncodeSignedData(void)
             /* use exact signed buffer size since BER encoded */
             ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, strm.out,
                 (word32)signedSz), 0);
+            if (pkcs7 != NULL) {
+                ExpectIntEQ(pkcs7->contentSz, contentSz);
+                ExpectBufEQ(pkcs7->content, content, contentSz);
+            }
             wc_PKCS7_Free(pkcs7);
             pkcs7 = NULL;
         }
+        XFREE(content, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     }
 #endif
 #ifndef NO_PKCS7_STREAM
@@ -5376,6 +5392,7 @@ int test_wc_PKCS7_EncodeDecodeEnvelopedData(void)
 
         if (i == 0) {
             XMEMSET(&strm, 0, sizeof(strm));
+            strm.in = (byte*)(testVectors + i)->content;
             strm.chunkSz = FOURK_BUF;
             ExpectIntEQ(wc_PKCS7_SetStreamMode(pkcs7, 1, GetContentCB,
                 StreamOutputCB, (void*)&strm), 0);
