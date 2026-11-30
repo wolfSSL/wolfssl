@@ -15523,9 +15523,16 @@ int sp_div_2d(const sp_int* a, int e, sp_int* r, sp_int* rem)
 
         if (remBits <= 0) {
             /* Shifting down by more bits than in number. */
-            _sp_zero(r);
             if (rem != NULL) {
                 err = sp_copy(a, rem);
+            #ifdef WOLFSSL_SP_INT_NEGATIVE
+                if (err == MP_OKAY) {
+                    rem->sign = MP_ZPOS;
+                }
+            #endif
+            }
+            if (err == MP_OKAY) {
+                _sp_zero(r);
             }
         }
         else {

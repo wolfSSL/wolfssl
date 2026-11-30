@@ -1277,6 +1277,23 @@ int test_wc_SpIntConvDecisionCoverage(void)
         XMEMSET(&rem, 0, sizeof(rem));
         ExpectIntEQ(sp_init(&rem), 0);
         ExpectIntEQ(sp_div_2d(&a, 4096, &r, &rem), 0);
+    #if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+        ExpectTrue(sp_iszero(&r));
+        ExpectIntEQ(sp_cmp(&rem, &a), MP_EQ);
+        /* Quotient written over the dividend: rem still holds all of a. */
+        ExpectIntEQ(sp_copy(&a, &r), 0);
+        ExpectIntEQ(sp_div_2d(&r, 4096, &r, &rem), 0);
+        ExpectTrue(sp_iszero(&r));
+        ExpectIntEQ(sp_cmp(&rem, &a), MP_EQ);
+    #ifdef WOLFSSL_SP_INT_NEGATIVE
+        /* Negative dividend: rem is |a|, as when only some bits shift out. */
+        ExpectIntEQ(sp_copy(&a, &r), 0);
+        sp_setneg(&r);
+        ExpectIntEQ(sp_div_2d(&r, 4096, &r, &rem), 0);
+        ExpectFalse(sp_isneg(&rem));
+        ExpectIntEQ(sp_cmp(&rem, &a), MP_EQ);
+    #endif
+    #endif
         ExpectIntEQ(sp_div_2d(&a, 5, &r, &rem), 0); /* normal remBits > 0 */
         mp_clear(&rem);
     }
