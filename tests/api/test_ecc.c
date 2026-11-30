@@ -793,7 +793,7 @@ int test_wc_ecc_shared_secret(void)
     /* v7 refuses EC DH on a curve below 224 bits.  Key generation there is
      * refused too, so import P-192 keys (d = 1, Q = G). */
     wc_ecc_free(&pubKey);
-    ExpectIntEQ(wc_ecc_init(&pubKey), 0);
+    DoExpectIntEQ(wc_ecc_init(&pubKey), 0);
     ExpectIntEQ(wc_ecc_import_raw_ex(&pubKey,
         "188DA80EB03090F67CBF20EB43A18800F4FF0AFD82FF1012",
         "07192B95FFC8DA78631011ED6B24CDD573F977A11E794811",
@@ -806,7 +806,7 @@ int test_wc_ecc_shared_secret(void)
         WC_NO_ERR_TRACE(ECC_CURVE_OID_E));
 #endif
     wc_ecc_free(&key);
-    ExpectIntEQ(wc_ecc_init(&key), 0);
+    DoExpectIntEQ(wc_ecc_init(&key), 0);
     ExpectIntEQ(wc_ecc_import_raw_ex(&key,
         "188DA80EB03090F67CBF20EB43A18800F4FF0AFD82FF1012",
         "07192B95FFC8DA78631011ED6B24CDD573F977A11E794811",
@@ -817,7 +817,7 @@ int test_wc_ecc_shared_secret(void)
         WC_NO_ERR_TRACE(ECC_CURVE_OID_E));
 #if !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
     !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_KCAPI_ECC) && \
-    !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW)
     outlen = (word32)sizeof(out);
     ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &pubKey.pubkey, out, &outlen),
         WC_NO_ERR_TRACE(ECC_CURVE_OID_E));
