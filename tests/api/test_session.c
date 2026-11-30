@@ -2637,16 +2637,127 @@ int test_wolfSSL_session_expiry_wrap(void)
     return EXPECT_RESULT();
 }
 
+/* Resumes sess on a new connection and reports whether it was reused. */
+#if !defined(NO_SESSION_CACHE) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_ASN_TIME) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+static int test_flush_resume(WOLFSSL_CTX** ctx_c, WOLFSSL_CTX** ctx_s,
+    WOLFSSL_SESSION* sess, int* reused)
+{
+    EXPECT_DECLS;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, ctx_c, ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    *reused = wolfSSL_session_reused(ssl_c);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Flushing at a time keeps sessions born after it, and a failed clock read
+ * makes every session expired. */
+int test_wolfSSL_flush_sessions_time(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_SESSION_CACHE) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_ASN_TIME) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    int reused = -1;
+
+    ExpectIntEQ(ElapsedSec(10, 4), 6);
+    ExpectIntEQ(ElapsedSec(4, 0xFFFFFFFEU), 6);
+    ExpectIntEQ(ElapsedSec(0xFFFFFFFFU, 0xFFFFFFFFU), 0xFFFFFFFFU);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+#ifdef HAVE_SESSION_TICKET
+    /* Resume from the server's cache. */
+    ExpectIntEQ(wolfSSL_CTX_NoTicketTLSv12(ctx_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_NoTicketTLSv12(ssl_c), WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+
+    wolfSSL_CTX_flush_sessions(ctx_s, (long)(word32)wc_Time(0) - 100);
+    ExpectIntEQ(test_flush_resume(&ctx_c, &ctx_s, sess, &reused),
+        TEST_SUCCESS);
+    ExpectIntEQ(reused, 1);
+
+    wolfSSL_CTX_flush_sessions(ctx_s, -1);
+    ExpectIntEQ(test_flush_resume(&ctx_c, &ctx_s, sess, &reused),
+        TEST_SUCCESS);
+    ExpectIntEQ(reused, 0);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
     defined(WOLFSSL_TLS13) && !defined(NO_ASN_TIME) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
-static WC_TIME_T test_ticket_clock;
-static WC_TIME_T test_ticket_clock_cb(WC_TIME_T* t)
+#define TEST_TICKET_XOR 0xA5
+/* XOR "encryption" so a test can edit the ticket. */
+static int test_ticket_xor_cb(WOLFSSL* ssl,
+    byte key_name[WOLFSSL_TICKET_NAME_SZ], byte iv[WOLFSSL_TICKET_IV_SZ],
+    byte mac[WOLFSSL_TICKET_MAC_SZ], int enc, byte* ticket, int inLen,
+    int* outLen, void* userCtx)
 {
-    if (t != NULL)
-        *t = test_ticket_clock;
-    return test_ticket_clock;
+    int i;
+
+    (void)ssl;
+    (void)userCtx;
+    if (enc) {
+        XMEMSET(key_name, 0x2A, WOLFSSL_TICKET_NAME_SZ);
+        XMEMSET(iv, 0x2A, WOLFSSL_TICKET_IV_SZ);
+        XMEMSET(mac, 0x2A, WOLFSSL_TICKET_MAC_SZ);
+    }
+    for (i = 0; i < inLen; i++)
+        ticket[i] ^= TEST_TICKET_XOR;
+    *outLen = inLen;
+    return WOLFSSL_TICKET_RET_OK;
+}
+
+/* The ticket's timestamp field, still XORed. */
+static byte* test_ticket_seen(WOLFSSL_SESSION* sess)
+{
+    return ((InternalTicket*)
+        ((ExternalTicket*)sess->ticket)->enc_ticket)->timestamp;
+}
+
+/* Sets the ticket's timestamp to orig plus ms. */
+static void test_ticket_set_seen(WOLFSSL_SESSION* sess,
+    const byte* orig, word32 ms)
+{
+    byte* seen = test_ticket_seen(sess);
+    int i;
+
+    for (i = TIMESTAMP_LEN - 1; i >= 0; i--) {
+        ms += (byte)(orig[i] ^ TEST_TICKET_XOR);
+        seen[i] = (byte)(ms ^ TEST_TICKET_XOR);
+        ms >>= 8;
+    }
 }
 
 /* Full TLS 1.3 handshake, creating the contexts on first use; returns the
@@ -2726,9 +2837,7 @@ int test_wolfSSL_ticket_key_expiry_wrap(void)
     return EXPECT_RESULT();
 }
 
-/* Tickets age by the application clock when one is set, and a ticket younger
- * than zero (the clock went back) is not accepted whatever age the client
- * claims. */
+/* A ticket dated after the server's clock is accepted only within a second. */
 int test_wolfSSL_ticket_age_negative(void)
 {
     EXPECT_DECLS;
@@ -2739,36 +2848,32 @@ int test_wolfSSL_ticket_age_negative(void)
     WOLFSSL_CTX* ctx_c = NULL;
     WOLFSSL_CTX* ctx_s = NULL;
     WOLFSSL_SESSION* sess = NULL;
-    /* Well away from the system clock. */
-    WC_TIME_T start = wc_Time(0) + 10 * 86400;
+    byte seen[TIMESTAMP_LEN];
     int reused = -1;
 
-    ExpectIntEQ(wc_SetTimeCb(test_ticket_clock_cb), 0);
-
-    /* Creates the ticket key at start. */
-    test_ticket_clock = start;
     ExpectIntEQ(test_ticket_wrap_connect(&ctx_c, &ctx_s, NULL, NULL, NULL),
         TEST_SUCCESS);
-    /* Ticket issued at start + 100. */
-    test_ticket_clock = start + 100;
+    ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, test_ticket_xor_cb),
+        WOLFSSL_SUCCESS);
     ExpectIntEQ(test_ticket_wrap_connect(&ctx_c, &ctx_s, NULL, NULL, &sess),
         TEST_SUCCESS);
-    /* Resumed when the clock reads 50 seconds earlier. The client keeps the
-     * session; its ticket age, like the server's, comes out negative. */
-    if (sess != NULL)
-        sess->bornOn = (word32)(start + 40);
-    test_ticket_clock = start + 50;
+    ExpectNotNull(sess);
+    ExpectNotNull(sess->ticket);
+    if (EXPECT_SUCCESS())
+        XMEMCPY(seen, test_ticket_seen(sess), TIMESTAMP_LEN);
+
+    if (EXPECT_SUCCESS())
+        test_ticket_set_seen(sess, seen, 5000);
     ExpectIntEQ(test_ticket_wrap_connect(&ctx_c, &ctx_s, sess, &reused, NULL),
         TEST_SUCCESS);
     ExpectIntEQ(reused, 0);
 
-    /* Control: resumed later on the same clock. */
-    test_ticket_clock = start + 150;
+    if (EXPECT_SUCCESS())
+        test_ticket_set_seen(sess, seen, 500);
     ExpectIntEQ(test_ticket_wrap_connect(&ctx_c, &ctx_s, sess, &reused, NULL),
         TEST_SUCCESS);
     ExpectIntEQ(reused, 1);
 
-    ExpectIntEQ(wc_SetTimeCb(NULL), 0);
     wolfSSL_SESSION_free(sess);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);

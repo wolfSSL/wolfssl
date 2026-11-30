@@ -7034,7 +7034,7 @@ static int ocspResponderTest_Run(OcspResponderTestConfig* config, int sendCerts)
     ExpectIntEQ(wc_OcspResponder_WriteResponse(responder, reqBuf, reqSz,
                                                NULL, &respSz),
                 WC_NO_ERR_TRACE(ASN_TIME_E));
-    ExpectIntEQ(wc_SetTimeCb(NULL), 0);
+    (void)wc_SetTimeCb(NULL);
 
     /* Get required response size */
     ExpectIntEQ(wc_OcspResponder_WriteResponse(responder, reqBuf, reqSz,

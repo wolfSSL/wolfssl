@@ -88733,7 +88733,7 @@ typedef struct {
     word32       secretKeySz;    /* size of secretKey, bytes */
     const byte*  secretKeyId;    /* key identifier */
     word32       secretKeyIdSz;  /* size of key identifier, bytes */
-    void*        timePtr;        /* time_t pointer */
+    void*        timePtr;        /* WC_TIME_T pointer */
     byte*        otherAttrOID;   /* OPTIONAL, other attribute OID */
     word32       otherAttrOIDSz; /* size of otherAttrOID, bytes */
     byte*        otherAttr;      /* OPTIONAL, other attribute, ASN.1 encoded */
@@ -89577,7 +89577,7 @@ typedef struct {
     word32       secretKeySz;    /* size of secretKey, bytes */
     byte*        secretKeyId;    /* key identifier */
     word32       secretKeyIdSz;  /* size of key identifier, bytes */
-    void*        timePtr;        /* time_t pointer */
+    void*        timePtr;        /* WC_TIME_T pointer */
     byte*        otherAttrOID;   /* OPTIONAL, other attribute OID */
     word32       otherAttrOIDSz; /* size of otherAttrOID, bytes */
     byte*        otherAttr;      /* OPTIONAL, other attribute, ASN.1 encoded */

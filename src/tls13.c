@@ -2402,9 +2402,8 @@ end:
     {
         struct timeval now;
 
-    #if !defined(NO_ASN)
-        /* Follow an application clock, or one gettimeofday() can't report. */
-        if (TimeCbIsSet() || gettimeofday(&now, 0) < 0) {
+    #if !defined(NO_ASN) && !defined(NO_ASN_TIME)
+        if (gettimeofday(&now, 0) < 0) {
             WC_TIME_T t = wc_Time(0);
             return (t > 0) ? (word32)t * 1000 : 0;
         }
@@ -2720,9 +2719,8 @@ end:
     {
         struct timeval now;
 
-    #if !defined(NO_ASN)
-        /* Follow an application clock, or one gettimeofday() can't report. */
-        if (TimeCbIsSet() || gettimeofday(&now, 0) < 0) {
+    #if !defined(NO_ASN) && !defined(NO_ASN_TIME)
+        if (gettimeofday(&now, 0) < 0) {
             WC_TIME_T t = wc_Time(0);
             return (t > 0) ? (sword64)t * 1000 : 0;
         }

@@ -1992,6 +1992,9 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
         /* reentrant version */
         #define XGMTIME(c, t)   gmtime_s((c), (t))
         #define NEED_TMP_TIME
+    #elif defined(WOLFSSL_GMTIME)
+        #define XGMTIME(c, t)   wc_gmtime_r((c), (t))
+        #define NEED_TMP_TIME
     #elif defined(HAVE_GMTIME_R)
         #define XGMTIME(c, t)   gmtime_r((c), (t))
         #define NEED_TMP_TIME
@@ -2036,7 +2039,10 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
 
     /* forward declarations */
 #if defined(USER_TIME)
-    struct tm* gmtime(const WC_TIME_T* timer);
+    struct tm* wc_gmtime_r(const WC_TIME_T* timer, struct tm *ret);
+    #ifdef WC_TIME_T_IS_TIME_T
+    struct tm* gmtime(const time_t* timer);
+    #endif
     extern WC_TIME_T XTIME(WC_TIME_T * timer);
 
     #ifdef STACK_TRAP
@@ -2050,8 +2056,11 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
     extern WC_TIME_T XTIME(WC_TIME_T * timer);
     extern struct tm* XGMTIME(const WC_TIME_T* timer, struct tm* tmp);
 #elif defined(WOLFSSL_GMTIME)
-    struct tm* gmtime(const WC_TIME_T* timer);
-    struct tm* gmtime_r(const WC_TIME_T* timer, struct tm *ret);
+    struct tm* wc_gmtime_r(const WC_TIME_T* timer, struct tm *ret);
+    #ifdef WC_TIME_T_IS_TIME_T
+    struct tm* gmtime(const time_t* timer);
+    struct tm* gmtime_r(const time_t* timer, struct tm *ret);
+    #endif
 #endif
 #endif /* !NO_ASN_TIME */
 

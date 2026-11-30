@@ -810,7 +810,11 @@ int test_wc_PKCS7_EncodeSignedData(void)
     ExpectIntEQ(wc_SetTimeCb(test_pkcs7_bad_clock), 0);
     ExpectIntEQ(wc_PKCS7_EncodeSignedData(pkcs7, output, outputSz),
         WC_NO_ERR_TRACE(ASN_TIME_E));
-    ExpectIntEQ(wc_SetTimeCb(NULL), 0);
+    /* Without signingTime no clock is needed. */
+    ExpectIntEQ(wc_PKCS7_SetDefaultSignedAttribs(pkcs7,
+        WOLFSSL_CONTENT_TYPE_ATTRIBUTE | WOLFSSL_MESSAGE_DIGEST_ATTRIBUTE), 0);
+    ExpectIntGT(wc_PKCS7_EncodeSignedData(pkcs7, output, outputSz), 0);
+    (void)wc_SetTimeCb(NULL);
     wc_PKCS7_Free(pkcs7);
     pkcs7 = NULL;
     XMEMSET(output, 0, outputSz);

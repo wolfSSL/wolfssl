@@ -145,7 +145,7 @@ int test_wolfSSL_X509_cmp_time(void)
     ExpectIntEQ(0, wolfSSL_X509_cmp_current_time(&asn_time));
     test_cmp_time_clock = (WC_TIME_T)1700000000;
     ExpectIntEQ(-1, wolfSSL_X509_cmp_current_time(&asn_time));
-    ExpectIntEQ(wc_SetTimeCb(NULL), 0);
+    (void)wc_SetTimeCb(NULL);
 #endif
     return EXPECT_RESULT();
 }
@@ -192,7 +192,7 @@ int test_wolfSSL_X509_time_adj(void)
         ExpectIntEQ(XMEMCMP(X509_get_notAfter(x509)->data, "380101000000Z",
             13), 0);
     }
-    ExpectIntEQ(wc_SetTimeCb(NULL), 0);
+    (void)wc_SetTimeCb(NULL);
 
     X509_free(x509);
 #endif

@@ -947,7 +947,8 @@ void wolfSSL_CTX_flush_sessions(WOLFSSL_CTX* ctx, long tm)
                 s != NULL &&
 #endif
                 s->sessionIDSz > 0 &&
-                ELAPSED_SEC(tm, s->bornOn) > s->timeout
+                (word32)tm > s->bornOn &&
+                (word32)tm - s->bornOn > s->timeout
                 )
             {
                 EvictSessionFromCache(s);

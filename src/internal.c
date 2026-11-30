@@ -46913,8 +46913,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             return GETTIME_ERROR;
         /* Difference between now and time ticket constructed
          * (from decrypted ticket). The clock may wrap. */
-        diff = (word32)(now - ticketSeen);
-        if (diff > timeout * 1000 ||
+        diff = (sword32)(now - ticketSeen);
+        if (diff < -1000 || diff > timeout * 1000 ||
             diff > (sword64)TLS13_MAX_TICKET_AGE * 1000)
             return WOLFSSL_FATAL_ERROR;
 #else
@@ -46932,8 +46932,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         /* Difference between now and time ticket constructed
          * (from decrypted ticket). */
         diff -= ticketSeen;
-        /* A ticket from the future means the clock went back. */
-        if (diff < 0 || diff > timeout * 1000 ||
+        if (diff < -1000 || diff > timeout * 1000 ||
             diff > (sword64)TLS13_MAX_TICKET_AGE * 1000)
             return WOLFSSL_FATAL_ERROR;
 #endif

@@ -5645,12 +5645,14 @@ static void RemoveStaleSessions(void)
     SnifferSession* session;
     WC_TIME_T now = wc_Time(NULL);
 
+    if (now <= 0)
+        return;
+
     for (i = 0; i < HASH_SIZE; i++) {
         session = SessionTable[i];
         while (session) {
             SnifferSession* next = session->next;
-            if ((now <= 0) ||
-                    (now - session->lastUsed >= WOLFSSL_SNIFFER_TIMEOUT)) {
+            if (now - session->lastUsed >= WOLFSSL_SNIFFER_TIMEOUT) {
                 TraceStaleSession();
                 RemoveSession(session, NULL, NULL, i);
             }

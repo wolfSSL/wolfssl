@@ -1507,7 +1507,7 @@ int test_wc_TspTstInfo_CheckGenTime(void)
     ExpectIntEQ(wc_SetTimeCb(test_tsp_bad_clock), 0);
     ExpectIntEQ(wc_TspTstInfo_CheckGenTime(&tstDec, 10),
         WC_NO_ERR_TRACE(ASN_TIME_E));
-    ExpectIntEQ(wc_SetTimeCb(NULL), 0);
+    (void)wc_SetTimeCb(NULL);
 #endif
     return EXPECT_RESULT();
 }

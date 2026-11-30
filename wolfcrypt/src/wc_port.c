@@ -4877,14 +4877,14 @@ WC_TIME_T windows_time(WC_TIME_T* timer)
     intTime.QuadPart /= 10000000;
 
     if (timer != NULL)
-        *timer = (time_t)intTime.QuadPart;
+        *timer = (WC_TIME_T)intTime.QuadPart;
 
     return (WC_TIME_T)intTime.QuadPart;
 }
 #endif /*  _WIN32_WCE */
 
 #if defined(WOLFSSL_GMTIME)
-struct tm* gmtime_r(const WC_TIME_T* timer, struct tm *ret)
+struct tm* wc_gmtime_r(const WC_TIME_T* timer, struct tm *ret)
 {
     #define YEAR0          1900
     #define EPOCH_YEAR     1970
@@ -4902,13 +4902,13 @@ struct tm* gmtime_r(const WC_TIME_T* timer, struct tm *ret)
     unsigned long dayclock, dayno;
     int year = EPOCH_YEAR;
 
-    /* Only 1970 to 9999. */
+    /* Only 1970 to 9999. SECS_DAY is 128 * 675, so divide in 32 bits. */
     if (((secs < (WC_TIME_T)1) && (secs != 0)) ||
-            (secs / SECS_DAY > 2932896L)) {
+            ((secs >> 7) > (WC_TIME_T)1979705474L)) {
         return NULL;
     }
-    dayclock = (unsigned long)(secs % SECS_DAY);
-    dayno    = (unsigned long)(secs / SECS_DAY);
+    dayno    = (unsigned long)((word32)(secs >> 7) / 675U);
+    dayclock = (unsigned long)(secs - (WC_TIME_T)dayno * SECS_DAY);
 
     ret->tm_sec  = (int) dayclock % 60;
     ret->tm_min  = (int)(dayclock % 3600) / 60;
@@ -4937,10 +4937,18 @@ struct tm* gmtime_r(const WC_TIME_T* timer, struct tm *ret)
     return ret;
 }
 
-struct tm* gmtime(const WC_TIME_T* timer) {
-    static struct tm st_time;
-    return gmtime_r(timer, &st_time);
+#ifdef WC_TIME_T_IS_TIME_T
+/* The libc names, for ports that map XGMTIME to them. */
+struct tm* gmtime_r(const time_t* timer, struct tm *ret)
+{
+    return wc_gmtime_r(timer, ret);
 }
+
+struct tm* gmtime(const time_t* timer) {
+    static struct tm st_time;
+    return wc_gmtime_r(timer, &st_time);
+}
+#endif
 
 #endif /* WOLFSSL_GMTIME */
 
@@ -4991,7 +4999,7 @@ WC_TIME_T pic32_time(WC_TIME_T* timer)
 #endif
 
     if (timer != NULL)
-        *timer = (time_t)sec;
+        *timer = (WC_TIME_T)sec;
 
     return (WC_TIME_T)sec;
 }
@@ -5101,7 +5109,7 @@ WC_TIME_T mqx_time(WC_TIME_T* timer)
     _time_get(&time_s);
 
     if (timer != NULL)
-        *timer = (time_t)time_s.SECONDS;
+        *timer = (WC_TIME_T)time_s.SECONDS;
 
     return (WC_TIME_T)time_s.SECONDS;
 }

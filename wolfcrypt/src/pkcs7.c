@@ -2718,7 +2718,7 @@ static int wc_PKCS7_BuildSignedAttributes(wc_PKCS7* pkcs7, ESD* esd,
     PKCS7Attrib cannedAttribs[2];
 #else
     WC_TIME_T tm;
-    int timeSz;
+    int timeSz = 0;
     PKCS7Attrib cannedAttribs[3];
 #endif
     word32 idx    = 0;
@@ -2739,12 +2739,15 @@ static int wc_PKCS7_BuildSignedAttributes(wc_PKCS7* pkcs7, ESD* esd,
         if (signingTime == NULL || signingTimeSz == 0)
             return BAD_FUNC_ARG;
 
-        tm = wc_Time(0);
-        if (tm <= 0)
-            return ASN_TIME_E;
-        timeSz = GetAsnTimeString(&tm, signingTime, signingTimeSz);
-        if (timeSz < 0)
-            return timeSz;
+        if ((pkcs7->defaultSignedAttribs & WOLFSSL_SIGNING_TIME_ATTRIBUTE) ||
+            pkcs7->defaultSignedAttribs == 0) {
+            tm = wc_Time(0);
+            if (tm <= 0)
+                return ASN_TIME_E;
+            timeSz = GetAsnTimeString(&tm, signingTime, signingTimeSz);
+            if (timeSz < 0)
+                return timeSz;
+        }
     #endif
 
         XMEMSET(&cannedAttribs[idx], 0, sizeof(cannedAttribs[idx]));
@@ -12145,7 +12148,7 @@ int wc_PKCS7_SetPassword(wc_PKCS7* pkcs7, byte* passwd, word32 pLen)
  * kekSz      - size of kek, bytes
  * keyID      - key-encryption key identifier, pre-distributed to endpoints
  * keyIDSz    - size of keyID, bytes
- * timePtr    - pointer to "time_t", which is typically "long" (OPTIONAL)
+ * timePtr    - pointer to "WC_TIME_T", which is "time_t" by default (OPTIONAL)
  * otherOID   - ASN.1 encoded OID of other attribute (OPTIONAL)
  * otherOIDSz - size of otherOID, bytes (OPTIONAL)
  * other      - other attribute (OPTIONAL)
