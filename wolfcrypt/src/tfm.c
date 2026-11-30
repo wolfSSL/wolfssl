@@ -6396,6 +6396,11 @@ static int fp_read_radix_16(fp_int *a, const char *str)
   int     ch;
   /* Skip whitespace at end of line */
   int     eol_done = 0;
+#if defined(ALT_ECC_SIZE) || defined(HAVE_WOLF_BIGINT)
+  const int maxDigits = a->size;
+#else
+  const int maxDigits = FP_SIZE;
+#endif
 
   /* if the leading digit is a
    * minus set the sign to negative.
@@ -6420,7 +6425,7 @@ static int fp_read_radix_16(fp_int *a, const char *str)
 
       k += j == DIGIT_BIT;
       j &= DIGIT_BIT - 1;
-      if (k >= FP_SIZE)
+      if (k >= maxDigits)
           return FP_VAL;
 
       a->dp[k] |= ((fp_digit)ch) << j;
