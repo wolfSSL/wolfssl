@@ -1864,7 +1864,7 @@ int test_wolfSSL_tmp_dh_allocations(void)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx io;
-    int nth;
+    int nth, restoreRet;
 
     if (MAX_DHKEY_SZ < 2048 / 8)
         return EXPECT_RESULT();
@@ -1898,7 +1898,8 @@ int test_wolfSSL_tmp_dh_allocations(void)
             dhOomCountdown = 0;
             /* Replacing the live DH parameters frees buffers owned by the
              * original allocator, which may be tracking their allocations. */
-            ExpectIntEQ(wolfSSL_SetAllocators(prevM, prevF, prevR), 0);
+            restoreRet = wolfSSL_SetAllocators(prevM, prevF, prevR);
+            ExpectIntEQ(restoreRet, 0);
             ExpectIntEQ(wolfSSL_SetTmpDH(ssl_s, p, pSz, g, gSz),
                 WOLFSSL_SUCCESS);
             ExpectIntEQ(wolfSSL_CTX_SetTmpDH(ctx_s, p, pSz, g, gSz),
