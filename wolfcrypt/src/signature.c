@@ -97,8 +97,8 @@ static int wc_SignatureCheckDigestInfo(enum wc_HashType hash_type,
     const byte* hash_data, word32 hash_len, int digest_len)
 {
     int hash_oid;
-    word32 oidSz = 0;
-    word32 encLen;
+    word32 oid_sz = 0;
+    word32 enc_len;
     byte enc[MAX_DER_DIGEST_SZ];
 
     /* wc_HashGetOID() maps MD5_SHA to the MD5 OID. */
@@ -107,15 +107,15 @@ static int wc_SignatureCheckDigestInfo(enum wc_HashType hash_type,
     hash_oid = wc_HashGetOID(hash_type);
     if (hash_oid < 0)
         return hash_oid;
-    if (OidFromId((word32)hash_oid, oidHashType, &oidSz) == NULL)
+    if (OidFromId((word32)hash_oid, oidHashType, &oid_sz) == NULL)
         return HASH_TYPE_E;
     if (hash_len < (word32)digest_len)
         return ASN_PARSE_E;
-    encLen = wc_EncodeSignature(enc, hash_data + hash_len - digest_len,
+    enc_len = wc_EncodeSignature(enc, hash_data + hash_len - digest_len,
         (word32)digest_len, hash_oid);
-    if (encLen == 0)
+    if (enc_len == 0)
         return MEMORY_E;
-    if (encLen != hash_len || XMEMCMP(enc, hash_data, encLen) != 0)
+    if (enc_len != hash_len || XMEMCMP(enc, hash_data, enc_len) != 0)
         return ASN_PARSE_E;
 
     return 0;

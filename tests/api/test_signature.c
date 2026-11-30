@@ -811,6 +811,12 @@ int test_wc_SignatureFeatureCoverage(void)
             WC_SIGNATURE_TYPE_RSA, data, data_len, sig, sig_len, &rsa_key,
             key_len), 0);
 
+        /* Plain RSA hash length that does not match hash_type */
+        sig_len = (word32)sizeof(sig);
+        ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA256,
+            WC_SIGNATURE_TYPE_RSA, data, data_len - 1, sig, &sig_len,
+            &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(BAD_LENGTH_E));
+
 #ifndef NO_ASN
         /* RSA_W_ENC round trip: true branch of
          * "hash_enc_len += MAX_DER_DIGEST_ASN_SZ", wc_SignatureDerEncode()'s
@@ -929,6 +935,10 @@ int test_wc_SignatureFeatureCoverage(void)
             ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_MD5_SHA,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sigData, sigDataLen,
                 &rsa_key, key_len), WC_NO_ERR_TRACE(HASH_TYPE_E));
+            sig_len = (word32)sizeof(sig);
+            ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_MD5_SHA,
+                WC_SIGNATURE_TYPE_RSA_W_ENC, data, data_len, sig, &sig_len,
+                &rsa_key, key_len, &rng), WC_NO_ERR_TRACE(HASH_TYPE_E));
         #endif
 
         #ifdef WOLFSSL_SM3

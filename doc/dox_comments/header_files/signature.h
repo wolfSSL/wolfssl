@@ -182,8 +182,8 @@ int wc_SignatureGenerate(
     \return ASN_PARSE_E RSA_W_ENC hash data is not the DigestInfo for
     hash_type
     \return BAD_LENGTH_E ECC or RSA hash length does not match hash_type
-    \return HASH_TYPE_E Hash type not available or its DigestInfo OID is
-    not supported
+    \return HASH_TYPE_E Hash type not available or, for RSA_W_ENC, without
+    a DigestInfo OID
     \return MEMORY_E Memory allocation failed
 
     \param hash_type A hash type from enum wc_HashType
@@ -241,8 +241,8 @@ int wc_SignatureVerifyHash(enum wc_HashType hash_type,
     \return ASN_PARSE_E RSA_W_ENC hash data is not the DigestInfo for
     hash_type
     \return BAD_LENGTH_E ECC or RSA hash length does not match hash_type
-    \return HASH_TYPE_E Hash type not available or its DigestInfo OID is
-    not supported
+    \return HASH_TYPE_E Hash type not available or, for RSA_W_ENC, without
+    a DigestInfo OID
     \return MEMORY_E Memory allocation failed
 
     \param hash_type A hash type from enum wc_HashType
@@ -302,8 +302,8 @@ int wc_SignatureGenerateHash(enum wc_HashType hash_type,
     \return ASN_PARSE_E RSA_W_ENC hash data is not the DigestInfo for
     hash_type
     \return BAD_LENGTH_E ECC or RSA hash length does not match hash_type
-    \return HASH_TYPE_E Hash type not available or its DigestInfo OID is
-    not supported
+    \return HASH_TYPE_E Hash type not available or, for RSA_W_ENC, without
+    a DigestInfo OID
     \return MEMORY_E Memory allocation failed
 
     \param hash_type A hash type from enum wc_HashType
