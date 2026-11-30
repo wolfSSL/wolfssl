@@ -1482,6 +1482,36 @@ typedef struct WolfIoHttpFetchCtx {
 } WolfIoHttpFetchCtx;
 
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
+/* Default LowResTimer() is the POSIX wall clock, which can step mid fetch.
+ * Only libcs that ship clock_gettime() in libc get the monotonic clock, and an
+ * application clock (USER_TICKS, USER_TIME, TIME_OVERRIDES) is kept. */
+#if !defined(USER_TICKS) && !defined(USER_TIME) && !defined(TIME_OVERRIDES) && \
+    defined(CLOCK_MONOTONIC) && (defined(__APPLE__) || (defined(__linux__) && \
+    (!defined(__GLIBC__) || (__GLIBC__ > 2) || \
+     (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 17))))
+    #define WOLFIO_HTTP_FETCH_MONOTONIC
+#endif
+
+static word32 wolfIO_HttpFetchNow(void)
+{
+#ifdef WOLFIO_HTTP_FETCH_MONOTONIC
+    struct timespec ts;
+
+    XMEMSET(&ts, 0, sizeof(ts));
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return LowResTimer();
+    return (word32)ts.tv_sec;
+#else
+    return LowResTimer();
+#endif
+}
+
+static void wolfIO_HttpFetchStart(WolfIoHttpFetchCtx* fetch)
+{
+    fetch->startTime = wolfIO_HttpFetchNow();
+    fetch->lastIoTime = fetch->startTime;
+}
+
 static int wolfIO_HttpFetchSetTimeout(WolfIoHttpFetchCtx* fetch,
     int option)
 {
@@ -1503,7 +1533,7 @@ static int wolfIO_HttpFetchSetTimeout(WolfIoHttpFetchCtx* fetch,
     maxSec = (word32)fetch->timeoutSec;
     if (maxSec < (word32)WOLFSSL_HTTP_FETCH_MAX_SEC)
         maxSec = (word32)WOLFSSL_HTTP_FETCH_MAX_SEC;
-    now = LowResTimer();
+    now = wolfIO_HttpFetchNow();
     idle = now - fetch->lastIoTime;
     total = now - fetch->startTime;
     if (idle >= (word32)fetch->timeoutSec || total >= maxSec)
@@ -1547,7 +1577,7 @@ static int wolfIO_HttpFetchSend(WolfIoHttpFetchCtx* fetch, char* buf, int sz)
             return WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL);
         sent += ret;
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
-        fetch->lastIoTime = LowResTimer();
+        fetch->lastIoTime = wolfIO_HttpFetchNow();
 #endif
     }
     return sent;
@@ -1567,7 +1597,7 @@ static int wolfIO_HttpFetchRecv(char* buf, int sz, void* ctx)
         ret = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT);
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
     if (ret > 0)
-        fetch->lastIoTime = LowResTimer();
+        fetch->lastIoTime = wolfIO_HttpFetchNow();
 #endif
     return ret;
 }
@@ -2690,6 +2720,13 @@ int EmbedOcspLookup(void* ctx, const char* url, int urlSz,
     }
 #endif
 
+    XMEMSET(&fetch, 0, sizeof(fetch));
+    fetch.timeoutSec = io_timeout_sec;
+#ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
+    /* Started before name resolution so it counts against the total cap. */
+    wolfIO_HttpFetchStart(&fetch);
+#endif
+
     if (ocspReqBuf == NULL || ocspReqSz == 0) {
         WOLFSSL_MSG("OCSP request is required for lookup");
     }
@@ -2714,12 +2751,6 @@ int EmbedOcspLookup(void* ctx, const char* url, int urlSz,
         byte* httpBuf   = (byte*)XMALLOC((size_t)httpBufSz, ctx, DYNAMIC_TYPE_OCSP);
 
         *ocspRespBuf = NULL;
-        XMEMSET(&fetch, 0, sizeof(fetch));
-        fetch.timeoutSec = io_timeout_sec;
-#ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
-        fetch.startTime = LowResTimer();
-        fetch.lastIoTime = fetch.startTime;
-#endif
         if (httpBuf == NULL) {
             WOLFSSL_MSG("Unable to create OCSP response buffer");
         }
@@ -2736,6 +2767,9 @@ int EmbedOcspLookup(void* ctx, const char* url, int urlSz,
             }
             else {
                 fetch.sfd = sfd;
+#ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
+                fetch.lastIoTime = wolfIO_HttpFetchNow();
+#endif
                 ret = wolfIO_HttpFetchSend(&fetch, (char*)httpBuf, httpBufSz);
                 if (ret != httpBufSz) {
                     WOLFSSL_MSG("OCSP http request failed");
@@ -2841,6 +2875,12 @@ int EmbedCrlLookup(WOLFSSL_CRL* crl, const char* url, int urlSz)
     }
 #endif
 
+    XMEMSET(&fetch, 0, sizeof(fetch));
+    fetch.timeoutSec = io_timeout_sec;
+#ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
+    wolfIO_HttpFetchStart(&fetch);
+#endif
+
     if (wolfIO_DecodeUrl(url, urlSz, domainName, NULL, &port) < 0) {
         WOLFSSL_MSG("Unable to decode CRL URL");
     }
@@ -2848,12 +2888,6 @@ int EmbedCrlLookup(WOLFSSL_CRL* crl, const char* url, int urlSz)
         int   httpBufSz = HTTP_SCRATCH_BUFFER_SIZE;
         byte* httpBuf   = (byte*)XMALLOC((size_t)httpBufSz, crl->heap,
                                                               DYNAMIC_TYPE_CRL);
-        XMEMSET(&fetch, 0, sizeof(fetch));
-        fetch.timeoutSec = io_timeout_sec;
-#ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
-        fetch.startTime = LowResTimer();
-        fetch.lastIoTime = fetch.startTime;
-#endif
         if (httpBuf == NULL) {
             WOLFSSL_MSG("Unable to create CRL response buffer");
         }
@@ -2870,6 +2904,9 @@ int EmbedCrlLookup(WOLFSSL_CRL* crl, const char* url, int urlSz)
             }
             else {
                 fetch.sfd = sfd;
+#ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
+                fetch.lastIoTime = wolfIO_HttpFetchNow();
+#endif
                 ret = wolfIO_HttpFetchSend(&fetch, (char*)httpBuf, httpBufSz);
                 if (ret != httpBufSz) {
                     WOLFSSL_MSG("CRL http get failed");
