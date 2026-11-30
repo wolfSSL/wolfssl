@@ -17935,7 +17935,7 @@ int test_dtls13_hrr_lost(void)
 }
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-    defined(WOLFSSL_DTLS13) && defined(OPENSSL_EXTRA)
+    defined(WOLFSSL_DTLS13)
 static int test_dtls13_has_tls13_suite(WOLFSSL* ssl)
 {
     const Suites* suites = WOLFSSL_SUITES(ssl);
@@ -18044,7 +18044,10 @@ static int test_dtls13_mask_case(int onServer, int onCtx, long opts,
     wolfSSL_CTX_free(ctx_s);
     return EXPECT_RESULT();
 }
+#endif
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(OPENSSL_EXTRA)
 #ifndef WOLFSSL_NO_TLS12
 /* A DTLS server whose mask drops DTLS 1.2 refuses a DTLS 1.2-only client. */
 static int test_dtls13_mask_server_walk(void)
@@ -19754,9 +19757,14 @@ int test_dtls13_no_tls13_option(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-    defined(WOLFSSL_DTLS13) && defined(OPENSSL_EXTRA)
+    defined(WOLFSSL_DTLS13)
+#ifdef OPENSSL_EXTRA
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
+    int lastCtx = 1;
+#else
+    int lastCtx = 0;
+#endif
     int onServer;
     int onCtx;
 #ifndef NO_OLD_TLS
@@ -19771,7 +19779,7 @@ int test_dtls13_no_tls13_option(void)
 #endif
 
     for (onServer = 0; onServer <= 1; onServer++) {
-        for (onCtx = 0; onCtx <= 1; onCtx++) {
+        for (onCtx = 0; onCtx <= lastCtx; onCtx++) {
             ExpectIntEQ(test_dtls13_mask_case(onServer, onCtx,
                 WOLFSSL_OP_NO_TLSv1_3, 0, 0, 0, dtls12), TEST_SUCCESS);
             ExpectIntEQ(test_dtls13_mask_case(onServer, onCtx,
@@ -19793,6 +19801,7 @@ int test_dtls13_no_tls13_option(void)
         ExpectIntEQ(test_dtls13_mask_case(onServer, 0, WOLFSSL_OP_NO_TLSv1_3,
             0, 0, WOLFSSL_DTLSV1_3, 0), TEST_SUCCESS);
     }
+#ifdef OPENSSL_EXTRA
     ExpectIntEQ(test_dtls13_mask_case(0, 1, WOLFSSL_OP_NO_TLSv1_3, 0, 0,
         WOLFSSL_DTLSV1_3, 0), TEST_SUCCESS);
 #ifndef OPENSSL_COEXIST
@@ -20066,6 +20075,7 @@ int test_dtls13_no_tls13_option(void)
     ExpectIntEQ(wolfSSL_version(ssl), DTLS1_3_VERSION);
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+#endif
 #endif
 #endif
     return EXPECT_RESULT();

@@ -8341,13 +8341,7 @@ byte DtlsMaskAllowedMinor(unsigned long mask, byte maxMinor, byte minDowngrade)
 /* DtlsMaskAllowedMinor() with the SSL's own version mask. */
 byte DtlsAllowedMinor(const WOLFSSL* ssl, byte maxMinor, byte minDowngrade)
 {
-#if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
-    defined(WOLFSSL_WPAS_SMALL)
     return DtlsMaskAllowedMinor(ssl->options.mask, maxMinor, minDowngrade);
-#else
-    (void)ssl;
-    return DtlsMaskAllowedMinor(0, maxMinor, minDowngrade);
-#endif
 }
 #endif
 
