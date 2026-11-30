@@ -5123,6 +5123,7 @@ static int test_dtls13_forgeries_dropped(int at, const test_dtls13_forgery* f,
             /* Let the client settle in that state */
             connectState = ssl_c->options.connectState;
             ssl_c->options.serverState = SERVER_HELLO_COMPLETE;
+            ssl_c->options.tls1_3 = 1;
             ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
             ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
         }
@@ -5174,6 +5175,7 @@ static int test_dtls13_forgeries_dropped(int at, const test_dtls13_forgery* f,
     /* The genuine messages */
     if (at == TEST_DTLS13_AT_C_NEGOTIATED && ssl_c != NULL) {
         ssl_c->options.serverState = NULL_STATE;
+        ssl_c->options.tls1_3 = 0;
         ssl_c->options.connectState = (byte)connectState;
     }
     if (isServer) {
@@ -5999,34 +6001,6 @@ static int test_dtls13_ch2_unified_hdr(test_dtls13_ch2* t)
     return EXPECT_RESULT();
 }
 
-/* Whether no record queued for the client is an ACK. For records with the
- * DTLS 1.2 header only. */
-static int test_dtls13_no_ack_queued(const struct test_memio_ctx* test_ctx)
-{
-    int i;
-
-    for (i = 0; i < test_ctx->c_msg_count; i++) {
-        const char* msg = NULL;
-        int msgSz = 0;
-        int off = 0;
-
-        if (test_memio_get_message(test_ctx, 1, &msg, &msgSz, i) != 0)
-            return 0;
-        while (off + DTLS_RECORD_HEADER_SZ <= msgSz) {
-            word16 len;
-
-            if ((byte)msg[off] == ack)
-                return 0;
-            ato16((const byte*)msg + off + DTLS_RECORD_HEADER_SZ -
-                OPAQUE16_LEN, &len);
-            off += DTLS_RECORD_HEADER_SZ + len;
-        }
-        if (off != msgSz)
-            return 0;
-    }
-    return 1;
-}
-
 /* order 0: CH2 in two fragments, the second withheld.
  * order 1: in three, the middle one lost.
  * order 2: in three, the last arrives before the first and the middle one is
@@ -6341,6 +6315,34 @@ int test_dtls13_frag_ch2_no_ack_stateless(void)
 }
 
 #if defined(TEST_DTLS13_CH_FRAG) && !defined(WOLFSSL_NO_TLS12)
+/* Whether no record queued for the client is an ACK. For records with the
+ * DTLS 1.2 header only. */
+static int test_dtls13_no_ack_queued(const struct test_memio_ctx* test_ctx)
+{
+    int i;
+
+    for (i = 0; i < test_ctx->c_msg_count; i++) {
+        const char* msg = NULL;
+        int msgSz = 0;
+        int off = 0;
+
+        if (test_memio_get_message(test_ctx, 1, &msg, &msgSz, i) != 0)
+            return 0;
+        while (off + DTLS_RECORD_HEADER_SZ <= msgSz) {
+            word16 len;
+
+            if ((byte)msg[off] == ack)
+                return 0;
+            ato16((const byte*)msg + off + DTLS_RECORD_HEADER_SZ -
+                OPAQUE16_LEN, &len);
+            off += DTLS_RECORD_HEADER_SZ + len;
+        }
+        if (off != msgSz)
+            return 0;
+    }
+    return 1;
+}
+
 static int test_dtls13_frag_ch2_no_ack_dtls12_ex(int peerId, int moreAcks)
 {
     EXPECT_DECLS;
