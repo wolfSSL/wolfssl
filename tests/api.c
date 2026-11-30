@@ -23160,7 +23160,7 @@ static int test_wolfSSL_ERR_print_errors_cb(void)
          "wolfSSL error occurred, error = 275 line:100 file:asn.c",
          buf + 53, 55), 0);
     ExpectIntEQ(BIO_gets(bio, buf, sizeof(buf)), 0);
-    /* queue and its read cursor were reset, nothing left to pull */
+    /* queue was emptied, nothing left to pull */
     ExpectIntEQ(ERR_get_error_line(NULL, NULL), 0);
     ExpectIntEQ(ERR_get_error(), 0);
 
@@ -23196,7 +23196,7 @@ static int test_wc_ERR_remove_state(void)
 
 #if !defined(NO_ERROR_QUEUE) && defined(OPENSSL_EXTRA) && \
     defined(DEBUG_WOLFSSL)
-    /* the read cursor must be reset with the nodes it points into */
+    /* removing the state empties the queue */
     ERR_clear_error();
     ERR_put_error(0, SYS_F_ACCEPT, -173, "ssl.c", 0);
     ERR_put_error(0, SYS_F_BIND, -275, "asn.c", 100);
@@ -23286,9 +23286,8 @@ static int test_wolfSSL_GetLoggingCb(void)
 #endif /* !NO_BIO */
 
 /*
- * Emptying the error queue must also reset the read cursor, otherwise the
- * next pull dereferences a freed node. Each emptying call runs with the
- * cursor on a live node, so the entry must really be queued first.
+ * Each way of emptying the error queue must leave nothing to pull. An entry
+ * is queued first, so each emptying call has something to remove.
  */
 #if defined(OPENSSL_EXTRA) && defined(WOLFSSL_HAVE_ERROR_QUEUE) && \
     !defined(_WIN32) && !defined(NO_ERROR_QUEUE) && \
@@ -23301,7 +23300,7 @@ static int test_wc_ERR_empty_cb(const char *str, size_t len, void *u)
     return 0;
 }
 #endif
-static int test_wc_ERR_empty_resets_cursor(void)
+static int test_wc_ERR_empty_leaves_nothing(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA) && defined(WOLFSSL_HAVE_ERROR_QUEUE) && \
@@ -49440,7 +49439,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wc_ERR_remove_state),
     TEST_DECL(test_wc_ERR_print_errors_fp),
 #endif
-    TEST_DECL(test_wc_ERR_empty_resets_cursor),
+    TEST_DECL(test_wc_ERR_empty_leaves_nothing),
     TEST_DECL(test_wolfSSL_configure_args),
     TEST_DECL(test_wolfSSL_sk_SSL_CIPHER),
     TEST_DECL(test_wolfSSL_SSL_CIPHER_find),
