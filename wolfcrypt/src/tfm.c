@@ -825,6 +825,7 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
 {
   int     n, t, i, norm, neg;
   int     ret;
+  int     bUsed;
 #ifndef WOLFSSL_SMALL_STACK
   fp_int  q[1], x[1], y[1], t1[1], t2[1];
 #else
@@ -875,6 +876,7 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
 
   fp_init(y);
   fp_copy(b, y); /* copy (src = b) to (dst = y) */
+  bUsed = b->used;
 
   /* fix the sign */
   neg = (a->sign == b->sign) ? FP_ZPOS : FP_NEG;
@@ -1022,7 +1024,7 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     fp_div_2d (x, norm, x, NULL);
 
     /* zero any excess digits on the destination that we didn't write to */
-    for (i = b->used; i < x->used; i++) {
+    for (i = bUsed; i < x->used; i++) {
         x->dp[i] = 0;
     }
     fp_clamp(x);
@@ -6394,6 +6396,11 @@ static int fp_read_radix_16(fp_int *a, const char *str)
   int     ch;
   /* Skip whitespace at end of line */
   int     eol_done = 0;
+#if defined(ALT_ECC_SIZE) || defined(HAVE_WOLF_BIGINT)
+  const int maxDigits = a->size;
+#else
+  const int maxDigits = FP_SIZE;
+#endif
 
   /* if the leading digit is a
    * minus set the sign to negative.
@@ -6418,7 +6425,7 @@ static int fp_read_radix_16(fp_int *a, const char *str)
 
       k += j == DIGIT_BIT;
       j &= DIGIT_BIT - 1;
-      if (k >= FP_SIZE)
+      if (k >= maxDigits)
           return FP_VAL;
 
       a->dp[k] |= ((fp_digit)ch) << j;

@@ -97887,6 +97887,35 @@ static wc_test_ret_t mp_test_div(mp_int* a, mp_int* d, mp_int* r, mp_int* rem,
     if (mp_cmp(rem, d) != MP_EQ)
         return WC_TEST_RET_ENC_NC;
 
+    /* Quotient written over the divisor, with a remainder that has more
+     * digits than the quotient: a = 5 * d + r, where
+     * d = 2^(2 * DIGIT_BIT) + 1 and r = 0x7f * 2^DIGIT_BIT + 7. */
+    ret = mp_set(d, 1);
+    if (ret == MP_OKAY)
+        ret = mp_lshd(d, 2);
+    if (ret == MP_OKAY)
+        ret = mp_add_d(d, 1, d);
+    if (ret == MP_OKAY)
+        ret = mp_set(r, 0x7f);
+    if (ret == MP_OKAY)
+        ret = mp_lshd(r, 1);
+    if (ret == MP_OKAY)
+        ret = mp_add_d(r, 7, r);
+    if (ret == MP_OKAY)
+        ret = mp_set(a, 5);
+    if (ret == MP_OKAY)
+        ret = mp_mul(a, d, a);
+    if (ret == MP_OKAY)
+        ret = mp_add(a, r, a);
+    if (ret == MP_OKAY)
+        ret = mp_div(a, d, d, rem);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp_d(d, 5) != MP_EQ)
+        return WC_TEST_RET_ENC_NC;
+    if (mp_cmp(rem, r) != MP_EQ)
+        return WC_TEST_RET_ENC_NC;
+
     return 0;
 }
 #endif
