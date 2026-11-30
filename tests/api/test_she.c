@@ -696,6 +696,143 @@ int test_wc_SHE_CryptoCb(void)
     return EXPECT_RESULT();
 }
 
+/* Fault injection for wc_SHE_GenerateM1M2M3: SHE requests fall back to the
+ * software path, and the selected AES or CMAC step fails. */
+typedef struct SheFailCtx {
+    int failAesCbc;     /* fail AES-CBC encryption (M2) */
+    int failCmacUpdate; /* fail CMAC update (M3) */
+    int failCmacFinal;  /* fail CMAC final (M3) */
+    int cmacFrees;      /* number of wc_CmacFree() calls seen */
+} SheFailCtx;
+
+static int test_she_fail_cb(int devIdArg, wc_CryptoInfo* info, void* ctx)
+{
+    SheFailCtx* failCtx = (SheFailCtx*)ctx;
+
+    (void)devIdArg;
+
+    if ((info == NULL) || (failCtx == NULL)) {
+        return BAD_FUNC_ARG;
+    }
+
+#ifdef WOLF_CRYPTO_CB_FREE
+    if (info->algo_type == WC_ALGO_TYPE_FREE) {
+        if (info->free.algo == WC_ALGO_TYPE_CMAC) {
+            failCtx->cmacFrees++;
+        }
+        return CRYPTOCB_UNAVAILABLE;
+    }
+#endif
+    if (failCtx->failAesCbc && (info->algo_type == WC_ALGO_TYPE_CIPHER) &&
+            (info->cipher.type == WC_CIPHER_AES_CBC) && info->cipher.enc) {
+        return WC_HW_E;
+    }
+    /* An update passes input but no key and no output. */
+    if (failCtx->failCmacUpdate && (info->algo_type == WC_ALGO_TYPE_CMAC) &&
+            (info->cmac.key == NULL) && (info->cmac.in != NULL) &&
+            (info->cmac.out == NULL)) {
+        return WC_HW_E;
+    }
+    /* A final passes output but no key and no input. */
+    if (failCtx->failCmacFinal && (info->algo_type == WC_ALGO_TYPE_CMAC) &&
+            (info->cmac.key == NULL) && (info->cmac.in == NULL) &&
+            (info->cmac.out != NULL)) {
+        return WC_HW_E;
+    }
+    return CRYPTOCB_UNAVAILABLE;
+}
+
+/* When encrypting M2 fails, the caller's m2 must not hold the cleartext
+ * M2 header and new key. */
+int test_wc_SHE_GenerateM1M2M3_AesFail(void)
+{
+    EXPECT_DECLS;
+    wc_SHE     she;
+    SheFailCtx failCtx;
+    int        sheTestDevId = 54322;
+    int        ret;
+    word32     i;
+    byte       m1[WC_SHE_M1_SZ];
+    byte       m2[WC_SHE_M2_SZ];
+    byte       m3[WC_SHE_M3_SZ];
+
+    XMEMSET(&she, 0, sizeof(she));
+    XMEMSET(&failCtx, 0, sizeof(failCtx));
+    XMEMSET(m2, 0xAA, sizeof(m2));
+    failCtx.failAesCbc = 1;
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(sheTestDevId, test_she_fail_cb,
+        &failCtx), 0);
+    ret = wc_SHE_Init(&she, NULL, sheTestDevId);
+    ExpectIntEQ(ret, 0);
+
+    ExpectIntEQ(wc_SHE_GenerateM1M2M3(&she,
+                    sheTestUid, sizeof(sheTestUid),
+                    WC_SHE_MASTER_ECU_KEY_ID, sheTestAuthKey,
+                    sizeof(sheTestAuthKey),
+                    4, sheTestNewKey, sizeof(sheTestNewKey), 1, 0,
+                    m1, WC_SHE_M1_SZ, m2, WC_SHE_M2_SZ, m3, WC_SHE_M3_SZ),
+                WC_NO_ERR_TRACE(WC_HW_E));
+    /* m2 is cleared, so no part of the cleartext is left in it. */
+    for (i = 0; i < WC_SHE_M2_SZ; i++) {
+        ExpectIntEQ(m2[i], 0);
+    }
+
+    if (ret == 0) {
+        wc_SHE_Free(&she);
+    }
+    wc_CryptoCb_UnRegisterDevice(sheTestDevId);
+    return EXPECT_RESULT();
+}
+
+/* When a CMAC step for M3 fails, the Cmac is freed exactly once: an update
+ * failure skips wc_CmacFinal(), and a final failure already frees it. */
+int test_wc_SHE_GenerateM1M2M3_CmacFail(void)
+{
+    EXPECT_DECLS;
+#ifdef WOLF_CRYPTO_CB_FREE
+    wc_SHE     she;
+    SheFailCtx failCtx;
+    int        sheTestDevId = 54323;
+    int        ret;
+    int        i;
+    byte       m1[WC_SHE_M1_SZ];
+    byte       m2[WC_SHE_M2_SZ];
+    byte       m3[WC_SHE_M3_SZ];
+
+    XMEMSET(&she, 0, sizeof(she));
+    XMEMSET(&failCtx, 0, sizeof(failCtx));
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(sheTestDevId, test_she_fail_cb,
+        &failCtx), 0);
+    ret = wc_SHE_Init(&she, NULL, sheTestDevId);
+    ExpectIntEQ(ret, 0);
+
+    for (i = 0; i < 2; i++) {
+        /* i == 0: update fails, i == 1: final fails */
+        failCtx.failCmacUpdate = (i == 0);
+        failCtx.failCmacFinal = (i == 1);
+        failCtx.cmacFrees = 0;
+
+        ExpectIntEQ(wc_SHE_GenerateM1M2M3(&she,
+                        sheTestUid, sizeof(sheTestUid),
+                        WC_SHE_MASTER_ECU_KEY_ID, sheTestAuthKey,
+                        sizeof(sheTestAuthKey),
+                        4, sheTestNewKey, sizeof(sheTestNewKey), 1, 0,
+                        m1, WC_SHE_M1_SZ, m2, WC_SHE_M2_SZ,
+                        m3, WC_SHE_M3_SZ),
+                    WC_NO_ERR_TRACE(WC_HW_E));
+        ExpectIntEQ(failCtx.cmacFrees, 1);
+    }
+
+    if (ret == 0) {
+        wc_SHE_Free(&she);
+    }
+    wc_CryptoCb_UnRegisterDevice(sheTestDevId);
+#endif
+    return EXPECT_RESULT();
+}
+
 #ifndef NO_WC_SHE_LOADKEY
 
 int test_wc_SHE_LoadKey(void)
