@@ -85,6 +85,14 @@
 #define TEST_CKR_GENERAL_ERROR  ((CK_RV)0x00000005UL)
 #define TEST_CKR_DATA_LEN_RANGE ((CK_RV)0x00000021UL)
 
+#if defined(TEST_PKCS11_ECDSA) || \
+    (defined(TEST_PKCS11_RD_ECSIGN) && defined(WOLF_PRIVATE_KEY_ID))
+/* DER encoded OID of SECP256R1. */
+static const byte test_pkcs11_p256[] = {
+    0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
+};
+#endif
+
 #ifdef TEST_PKCS11_ECDSA
 static int         test_pkcs11_verify_init_calls = 0;
 static int         test_pkcs11_verify_calls = 0;
@@ -228,18 +236,15 @@ static CK_RV test_pkcs11_find_objects_final(CK_SESSION_HANDLE session)
 static CK_RV test_pkcs11_get_attribute_value(CK_SESSION_HANDLE session,
     CK_OBJECT_HANDLE object, CK_ATTRIBUTE_PTR template, CK_ULONG count)
 {
-    /* DER encoded OID of SECP256R1. */
-    static const byte p256Params[] = {
-        0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
-    };
     CK_ULONG i;
 
     (void)session;
 
     for (i = 0; i < count; i++) {
         if (template[i].type == CKA_EC_PARAMS &&
-                template[i].ulValueLen >= sizeof(p256Params)) {
-            XMEMCPY(template[i].pValue, p256Params, sizeof(p256Params));
+                template[i].ulValueLen >= sizeof(test_pkcs11_p256)) {
+            XMEMCPY(template[i].pValue, test_pkcs11_p256,
+                sizeof(test_pkcs11_p256));
             ((byte*)template[i].pValue)[0] = test_pkcs11_params_tag;
             ((byte*)template[i].pValue)[1] = test_pkcs11_params_oid_len;
             template[i].ulValueLen = test_pkcs11_params_sz;
@@ -433,12 +438,6 @@ static CK_RV test_pkcs11_rd_decaps(CK_SESSION_HANDLE session,
 static CK_RV test_pkcs11_rd_get_attr(CK_SESSION_HANDLE session,
     CK_OBJECT_HANDLE object, CK_ATTRIBUTE_PTR template, CK_ULONG count)
 {
-#if defined(TEST_PKCS11_RD_ECSIGN) && defined(WOLF_PRIVATE_KEY_ID)
-    /* DER encoded OID of SECP256R1. */
-    static const byte p256Params[] = {
-        0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
-    };
-#endif
     CK_RV rv = CKR_OK;
     CK_ULONG i;
 
@@ -478,9 +477,10 @@ static CK_RV test_pkcs11_rd_get_attr(CK_SESSION_HANDLE session,
         }
     #if defined(TEST_PKCS11_RD_ECSIGN) && defined(WOLF_PRIVATE_KEY_ID)
         else if (template[i].type == CKA_EC_PARAMS &&
-                template[i].ulValueLen >= sizeof(p256Params)) {
-            XMEMCPY(template[i].pValue, p256Params, sizeof(p256Params));
-            template[i].ulValueLen = sizeof(p256Params);
+                template[i].ulValueLen >= sizeof(test_pkcs11_p256)) {
+            XMEMCPY(template[i].pValue, test_pkcs11_p256,
+                sizeof(test_pkcs11_p256));
+            template[i].ulValueLen = sizeof(test_pkcs11_p256);
         }
     #endif
     #ifdef WOLFSSL_HAVE_MLKEM
@@ -1512,6 +1512,10 @@ static CK_RV test_pkcs11_store_get_attr(CK_SESSION_HANDLE session,
             if (!test_pkcs11_session_no_point || obj->onToken)
                 len = sizeof(test_pkcs11_ec_point);
         }
+        else if (tmpl[i].type == CKA_EC_PARAMS && obj->keyType == CKK_EC) {
+            val = test_pkcs11_p256;
+            len = sizeof(test_pkcs11_p256);
+        }
         else if (tmpl[i].type == CKA_VALUE && obj->cls == CKO_PUBLIC_KEY) {
             val = test_pkcs11_pq_pub;
             len = test_pkcs11_pq_pub_len;
@@ -1785,6 +1789,29 @@ static int test_pkcs11_free_ecc(Pkcs11Token* token, ecc_key* key)
     info.free.obj = key;
     return wc_Pkcs11_CryptoDevCb(1, &info, token);
 }
+
+#ifdef HAVE_ECC_SIGN
+static int test_pkcs11_sign_ecc(Pkcs11Token* token, ecc_key* key,
+    WC_RNG* rng)
+{
+    wc_CryptoInfo info;
+    byte hash[32];
+    byte sig[ECC_MAX_SIG_SIZE];
+    word32 sigLen = sizeof(sig);
+
+    XMEMSET(hash, 0x11, sizeof(hash));
+    XMEMSET(&info, 0, sizeof(info));
+    info.algo_type = WC_ALGO_TYPE_PK;
+    info.pk.type = WC_PK_TYPE_ECDSA_SIGN;
+    info.pk.eccsign.in = hash;
+    info.pk.eccsign.inlen = sizeof(hash);
+    info.pk.eccsign.out = sig;
+    info.pk.eccsign.outlen = &sigLen;
+    info.pk.eccsign.rng = rng;
+    info.pk.eccsign.key = key;
+    return wc_Pkcs11_CryptoDevCb(1, &info, token);
+}
+#endif
 #endif
 
 int test_wc_Pkcs11_FreeKeepsTokenKey(void)
@@ -1987,6 +2014,11 @@ int test_wc_Pkcs11_PersistKey(void)
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 2);
     ExpectIntNE(test_pkcs11_find_obj(CKO_PUBLIC_KEY, CK_TRUE), 0);
     ExpectIntEQ(test_pkcs11_token_keys_protected(), 1);
+#ifdef HAVE_ECC_SIGN
+    /* The persisted reference signs and gets the curve of the token key. */
+    ExpectIntEQ(test_pkcs11_sign_ecc(&token, &ref, &rng), 0);
+    ExpectNotNull(ref.dp);
+#endif
     wc_ecc_free(&ref);
 
     /* Session object in devCtx, as left by keygen; the public key fails. */
@@ -2640,26 +2672,11 @@ static CK_RV test_pkcs11_close_all(CK_SLOT_ID slotId)
 static int test_pkcs11_sign_login(Pkcs11Token* token, ecc_key* key,
     WC_RNG* rng, CK_RV loginRv)
 {
-    wc_CryptoInfo info;
-    byte hash[32];
-    byte sig[ECC_MAX_SIG_SIZE];
-    word32 sigLen = sizeof(sig);
-
     test_pkcs11_reset();
     test_pkcs11_login_rv = loginRv;
     test_pkcs11_logouts = 0;
     test_pkcs11_closes = 0;
-    XMEMSET(hash, 0x11, sizeof(hash));
-    XMEMSET(&info, 0, sizeof(info));
-    info.algo_type = WC_ALGO_TYPE_PK;
-    info.pk.type = WC_PK_TYPE_ECDSA_SIGN;
-    info.pk.eccsign.in = hash;
-    info.pk.eccsign.inlen = sizeof(hash);
-    info.pk.eccsign.out = sig;
-    info.pk.eccsign.outlen = &sigLen;
-    info.pk.eccsign.rng = rng;
-    info.pk.eccsign.key = key;
-    return wc_Pkcs11_CryptoDevCb(1, &info, token);
+    return test_pkcs11_sign_ecc(token, key, rng);
 }
 #endif
 

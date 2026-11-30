@@ -4794,6 +4794,10 @@ static int Pkcs11ECDSA_Sign(Pkcs11Session* session, wc_CryptoInfo* info)
         if (info->pk.eccsign.key->devCtx != NULL) {
             privateKey = (CK_OBJECT_HANDLE)(wc_ptr_t)
                          info->pk.eccsign.key->devCtx;
+            if (info->pk.eccsign.key->dp == NULL) {
+                ret = Pkcs11GetEccParams(session, privateKey,
+                                                          info->pk.eccsign.key);
+            }
         }
         else if ((sessionKey = PKCS11_ECC_HAS_PRIV(info->pk.eccsign.key)))
             ret = Pkcs11CreateEccPrivateKey(&privateKey, session,
