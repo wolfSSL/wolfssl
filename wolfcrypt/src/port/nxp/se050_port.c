@@ -1363,6 +1363,15 @@ static sss_status_t se050_aes_key_object(sss_object_t* keyObject,
     return status;
 }
 
+/* How many IDs se050_aes_set_key() tries before it gives up when objects
+ * already on the SE050 hold the IDs the allocator returns. */
+#ifndef SE050_AES_KEYID_TRIES
+    #define SE050_AES_KEYID_TRIES 8
+#endif
+#if SE050_AES_KEYID_TRIES < 1
+    #error "SE050_AES_KEYID_TRIES must be at least 1"
+#endif
+
 /* Delete an AES key object se050_aes_set_key() created: one
  * DeleteSecureObject APDU. Call with the SE050 lock held. */
 static int se050_aes_erase_key_locked(word32 keyId)
@@ -1384,11 +1393,12 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
                                         const byte* iv, int dir)
 {
     int ret = 0;
-    sss_status_t status;
+    sss_status_t status = kStatus_SSS_Fail;
     sss_object_t newKey;
     sss_key_store_t host_keystore;
-    word32 keyId;
+    word32 keyId = 0;
     int keyCreated = 0;
+    int tries;
 
     if (cfg_se050_i2c_pi == NULL) {
         return WC_HW_E;
@@ -1414,8 +1424,20 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
         aes->keyIdSet = 0;
     }
 
-    keyId = se050_allocate_key(SE050_AES_KEY);
-    status = se050_aes_key_object(&newKey, &host_keystore, keyId);
+    /* The ID allocator starts again in every process, so an object left by
+     * an earlier run or another session can already hold the ID it returns.
+     * Writing the key there would replace that object's key and the failure
+     * path below would delete it, so skip IDs that are in use. */
+    for (tries = 0; tries < SE050_AES_KEYID_TRIES; tries++) {
+        keyId = se050_allocate_key(SE050_AES_KEY);
+        status = se050_require_new_object(keyId);
+        if (status == kStatus_SSS_Success) {
+            break;
+        }
+    }
+    if (status == kStatus_SSS_Success) {
+        status = se050_aes_key_object(&newKey, &host_keystore, keyId);
+    }
     if (status == kStatus_SSS_Success) {
         /* From here on the object must be released on any failure. */
         keyCreated = 1;
