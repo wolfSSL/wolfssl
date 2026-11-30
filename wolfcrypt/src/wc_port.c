@@ -85,6 +85,10 @@ Threading/Mutex options:
  * USE_WOLF_STRCASECMP: Use wolfSSL strcasecmp implementation   default: off
  * USE_WOLF_STRNCASECMP:Use wolfSSL strncasecmp implementation  default: off
  * USE_WOLF_STRDUP:     Use wolfSSL strdup implementation       default: off
+ * USE_WOLF_MEMSET:     Use wolfSSL word-store memset for       default: off
+ *                      XMEMSET
+ * USE_WOLF_MEMCPY:     Use wolfSSL word-copy memcpy for        default: off
+ *                      XMEMCPY
  *
  * Atomic operation options:
  * WOLFSSL_ATOMIC_OPS:  Enable atomic operations for thread     default: off
@@ -2076,6 +2080,220 @@ char* wc_strsep(char **stringp, const char *delim)
     return s;
 }
 #endif /* USE_WOLF_STRSEP */
+
+#if defined(USE_WOLF_MEMSET) || defined(USE_WOLF_MEMCPY)
+/* Stops the compiler from turning the loops below back into libc calls. */
+#if defined(__clang__) && defined(__has_attribute)
+    #if __has_attribute(no_builtin)
+        #define WC_MEM_FN __attribute__((no_builtin))
+    #endif
+#elif defined(__GNUC__) && !defined(__CC_ARM) && !defined(__INTEL_COMPILER)
+    #define WC_MEM_FN \
+        __attribute__((optimize("no-tree-loop-distribute-patterns")))
+#endif
+#ifndef WC_MEM_FN
+    #define WC_MEM_FN
+#endif
+#ifdef __GNUC__
+    #define WC_MEM_ALIAS __attribute__((may_alias))
+#else
+    #define WC_MEM_ALIAS
+#endif
+#if defined(__ARM_FEATURE_UNALIGNED) && !defined(__aarch64__) && \
+    defined(__GNUC__) && defined(WORD64_AVAILABLE)
+    #define WC_MEM_UNALIGNED
+    typedef word32 WC_MEM_ALIAS wc_mem_w32;
+    typedef word64 WC_MEM_ALIAS wc_mem_w64;
+    typedef word32 WC_MEM_ALIAS MAYBE_UNALIGNED wc_mem_uw32;
+#else
+    typedef wolfssl_word WC_MEM_ALIAS wc_mem_word;
+#endif
+#endif /* USE_WOLF_MEMSET || USE_WOLF_MEMCPY */
+
+#ifdef USE_WOLF_MEMSET
+#ifdef WC_MEM_UNALIGNED
+WC_MEM_FN void* wc_memset(void* dst, int c, size_t len)
+{
+    byte* d = (byte*)dst;
+    byte* e = d + len;
+    word32 v = (byte)c * 0x01010101U;
+    word64 v64;
+    wc_mem_w64* q;
+    size_t n;
+
+    if (len < 4) {
+        while (len != 0) {
+            d[--len] = (byte)c;
+        }
+    }
+    else if (len <= 16) {
+        *(wc_mem_uw32*)d = v;
+        *(wc_mem_uw32*)(e - 4) = v;
+        if (len > 8) {
+            *(wc_mem_uw32*)(d + 4) = v;
+            *(wc_mem_uw32*)(e - 8) = v;
+        }
+    }
+    else {
+        v64 = ((word64)v << 32) | v;
+        *(wc_mem_uw32*)d = v;
+        *(wc_mem_uw32*)(d + 4) = v;
+        q = (wc_mem_w64*)(((wc_ptr_t)d + 8) & ~(wc_ptr_t)7);
+        n = (size_t)(e - (byte*)q);
+        while (n >= 32) {
+            q[0] = v64;
+            q[1] = v64;
+            q[2] = v64;
+            q[3] = v64;
+            q += 4;
+            n -= 32;
+        }
+        while (n >= 8) {
+            *q++ = v64;
+            n -= 8;
+        }
+        *(wc_mem_uw32*)(e - 8) = v;
+        *(wc_mem_uw32*)(e - 4) = v;
+    }
+    return dst;
+}
+#else
+WC_MEM_FN void* wc_memset(void* dst, int c, size_t len)
+{
+    byte* d = (byte*)dst;
+    wc_mem_word v;
+    wc_mem_word* w;
+
+    if (len >= 4 * WOLFSSL_WORD_SIZE) {
+        v = (wc_mem_word)(byte)c * ((wc_mem_word)-1 / (byte)-1);
+        while (((wc_ptr_t)d & (WOLFSSL_WORD_SIZE - 1)) != 0) {
+            *d++ = (byte)c;
+            len--;
+        }
+        w = (wc_mem_word*)d;
+        while (len >= 4 * WOLFSSL_WORD_SIZE) {
+            w[0] = v;
+            w[1] = v;
+            w[2] = v;
+            w[3] = v;
+            w += 4;
+            len -= 4 * WOLFSSL_WORD_SIZE;
+        }
+        while (len >= WOLFSSL_WORD_SIZE) {
+            *w++ = v;
+            len -= WOLFSSL_WORD_SIZE;
+        }
+        d = (byte*)w;
+    }
+    while (len != 0) {
+        *d++ = (byte)c;
+        len--;
+    }
+    return dst;
+}
+#endif /* WC_MEM_UNALIGNED */
+#endif /* USE_WOLF_MEMSET */
+
+#ifdef USE_WOLF_MEMCPY
+#ifdef WC_MEM_UNALIGNED
+WC_MEM_FN void* wc_memcpy(void* dst, const void* src, size_t len)
+{
+    byte* d = (byte*)dst;
+    const byte* s = (const byte*)src;
+    word32 a;
+    word32 b;
+    word32 b2;
+    word32 c2;
+    word32 d2;
+    size_t off;
+    wc_mem_w32* w;
+    const wc_mem_uw32* r;
+
+    if (len < 4) {
+        while (len != 0) {
+            len--;
+            d[len] = s[len];
+        }
+    }
+    else if (len <= 16) {
+        a = *(const wc_mem_uw32*)s;
+        b = *(const wc_mem_uw32*)(s + len - 4);
+        if (len > 8) {
+            *(wc_mem_uw32*)(d + 4) = *(const wc_mem_uw32*)(s + 4);
+            *(wc_mem_uw32*)(d + len - 8) = *(const wc_mem_uw32*)(s + len - 8);
+        }
+        *(wc_mem_uw32*)d = a;
+        *(wc_mem_uw32*)(d + len - 4) = b;
+    }
+    else {
+        b = *(const wc_mem_uw32*)(s + len - 4);
+        *(wc_mem_uw32*)d = *(const wc_mem_uw32*)s;
+        *(wc_mem_uw32*)(d + 4) = *(const wc_mem_uw32*)(s + 4);
+        off = 8U - ((wc_ptr_t)d & 7U);
+        w = (wc_mem_w32*)(d + off);
+        r = (const wc_mem_uw32*)(s + off);
+        len -= off;
+        while (len >= 16) {
+            a = r[0];
+            b2 = r[1];
+            c2 = r[2];
+            d2 = r[3];
+            w[0] = a;
+            w[1] = b2;
+            w[2] = c2;
+            w[3] = d2;
+            w += 4;
+            r += 4;
+            len -= 16;
+        }
+        while (len >= 4) {
+            *w++ = *r++;
+            len -= 4;
+        }
+        *(wc_mem_uw32*)((byte*)w + len - 4) = b;
+    }
+    return dst;
+}
+#else
+WC_MEM_FN void* wc_memcpy(void* dst, const void* src, size_t len)
+{
+    byte* d = (byte*)dst;
+    const byte* s = (const byte*)src;
+    wc_mem_word* w;
+    const wc_mem_word* r;
+
+    if ((len >= 4 * WOLFSSL_WORD_SIZE) &&
+            ((((wc_ptr_t)d ^ (wc_ptr_t)s) & (WOLFSSL_WORD_SIZE - 1)) == 0)) {
+        while (((wc_ptr_t)d & (WOLFSSL_WORD_SIZE - 1)) != 0) {
+            *d++ = *s++;
+            len--;
+        }
+        w = (wc_mem_word*)d;
+        r = (const wc_mem_word*)s;
+        while (len >= 4 * WOLFSSL_WORD_SIZE) {
+            w[0] = r[0];
+            w[1] = r[1];
+            w[2] = r[2];
+            w[3] = r[3];
+            w += 4;
+            r += 4;
+            len -= 4 * WOLFSSL_WORD_SIZE;
+        }
+        while (len >= WOLFSSL_WORD_SIZE) {
+            *w++ = *r++;
+            len -= WOLFSSL_WORD_SIZE;
+        }
+        d = (byte*)w;
+        s = (const byte*)r;
+    }
+    while (len != 0) {
+        *d++ = *s++;
+        len--;
+    }
+    return dst;
+}
+#endif /* WC_MEM_UNALIGNED */
+#endif /* USE_WOLF_MEMCPY */
 
 #ifdef USE_WOLF_STRLCPY
 size_t wc_strlcpy(char *dst, const char *src, size_t dstSize)
