@@ -53,6 +53,8 @@ int wc_SignatureGetSize(enum wc_SignatureType sig_type,
     \return SIG_TYPE_E -231, signature type not enabled/ available
     \return BAD_FUNC_ARG -173, bad function argument provided
     \return BUFFER_E -132, output buffer too small or input too large.
+    \return HASH_TYPE_E -232, hash type not available or, for RSA_W_ENC,
+    without a DigestInfo OID
 
     \param hash_type A hash type from the "enum  wc_HashType" such as
     "WC_HASH_TYPE_SHA256".
@@ -106,6 +108,8 @@ int wc_SignatureVerify(
     \return SIG_TYPE_E -231, signature type not enabled/ available
     \return BAD_FUNC_ARG -173, bad function argument provided
     \return BUFFER_E -132, output buffer too small or input too large.
+    \return HASH_TYPE_E -232, hash type not available or, for RSA_W_ENC,
+    without a DigestInfo OID
 
     \param hash_type A hash type from the "enum  wc_HashType"
     such as "WC_HASH_TYPE_SHA256".
@@ -175,11 +179,9 @@ int wc_SignatureGenerate(
     \return SIG_TYPE_E Signature type not enabled/available
     \return BAD_FUNC_ARG Bad function argument provided
     \return BUFFER_E Output buffer too small or input too large
-    \return ASN_PARSE_E RSA_W_ENC hash data is not a DigestInfo or its OID
-    is invalid
-    \return BAD_LENGTH_E Hash, digest or DigestInfo length does not match
+    \return ASN_PARSE_E RSA_W_ENC hash data is not the DigestInfo for
     hash_type
-    \return ASN_SIG_OID_E DigestInfo OID does not match hash_type
+    \return BAD_LENGTH_E ECC or RSA hash length does not match hash_type
     \return HASH_TYPE_E Hash type not available or its DigestInfo OID is
     not supported
     \return MEMORY_E Memory allocation failed
@@ -236,11 +238,9 @@ int wc_SignatureVerifyHash(enum wc_HashType hash_type,
     \return SIG_TYPE_E Signature type not enabled/available
     \return BAD_FUNC_ARG Bad function argument provided
     \return BUFFER_E Output buffer too small or input too large
-    \return ASN_PARSE_E RSA_W_ENC hash data is not a DigestInfo or its OID
-    is invalid
-    \return BAD_LENGTH_E Hash, digest or DigestInfo length does not match
+    \return ASN_PARSE_E RSA_W_ENC hash data is not the DigestInfo for
     hash_type
-    \return ASN_SIG_OID_E DigestInfo OID does not match hash_type
+    \return BAD_LENGTH_E ECC or RSA hash length does not match hash_type
     \return HASH_TYPE_E Hash type not available or its DigestInfo OID is
     not supported
     \return MEMORY_E Memory allocation failed
@@ -299,11 +299,9 @@ int wc_SignatureGenerateHash(enum wc_HashType hash_type,
     \return SIG_TYPE_E Signature type not enabled/available
     \return BAD_FUNC_ARG Bad function argument provided
     \return BUFFER_E Output buffer too small or input too large
-    \return ASN_PARSE_E RSA_W_ENC hash data is not a DigestInfo or its OID
-    is invalid
-    \return BAD_LENGTH_E Hash, digest or DigestInfo length does not match
+    \return ASN_PARSE_E RSA_W_ENC hash data is not the DigestInfo for
     hash_type
-    \return ASN_SIG_OID_E DigestInfo OID does not match hash_type
+    \return BAD_LENGTH_E ECC or RSA hash length does not match hash_type
     \return HASH_TYPE_E Hash type not available or its DigestInfo OID is
     not supported
     \return MEMORY_E Memory allocation failed
@@ -361,6 +359,8 @@ int wc_SignatureGenerateHash_ex(enum wc_HashType hash_type,
     \return SIG_TYPE_E Signature type not enabled/available
     \return BAD_FUNC_ARG Bad function argument provided
     \return BUFFER_E Output buffer too small or input too large
+    \return HASH_TYPE_E Hash type not available or, for RSA_W_ENC, without
+    a DigestInfo OID
 
     \param hash_type A hash type from enum wc_HashType
     \param sig_type A signature type such as WC_SIGNATURE_TYPE_ECC or

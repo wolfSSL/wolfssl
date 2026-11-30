@@ -93,18 +93,13 @@ static int wc_SignatureDerEncode(enum wc_HashType hash_type, byte* hash_data,
     return ret;
 }
 
-/* hash_data must be exactly one DigestInfo for hash_type. */
 static int wc_SignatureCheckDigestInfo(enum wc_HashType hash_type,
     const byte* hash_data, word32 hash_len, int digest_len)
 {
-    int len;
     int hash_oid;
-    word32 idx = 0;
-    word32 algoEnd;
-    word32 oidIdx;
-    word32 oidSz;
-    word32 expOidSz = 0;
-    const byte* expOid;
+    word32 oidSz = 0;
+    word32 encLen;
+    byte enc[MAX_DER_DIGEST_SZ];
 
     /* wc_HashGetOID() maps MD5_SHA to the MD5 OID. */
     if (hash_type == WC_HASH_TYPE_MD5_SHA)
@@ -112,32 +107,16 @@ static int wc_SignatureCheckDigestInfo(enum wc_HashType hash_type,
     hash_oid = wc_HashGetOID(hash_type);
     if (hash_oid < 0)
         return hash_oid;
-    expOid = OidFromId((word32)hash_oid, oidHashType, &expOidSz);
-    if (expOid == NULL)
+    if (OidFromId((word32)hash_oid, oidHashType, &oidSz) == NULL)
         return HASH_TYPE_E;
-    if (GetSequence(hash_data, &idx, &len, hash_len) < 0)
+    if (hash_len < (word32)digest_len)
         return ASN_PARSE_E;
-    if (idx + (word32)len != hash_len)
-        return BAD_LENGTH_E;
-    if (GetSequence(hash_data, &idx, &len, hash_len) < 0)
+    encLen = wc_EncodeSignature(enc, hash_data + hash_len - digest_len,
+        (word32)digest_len, hash_oid);
+    if (encLen == 0)
+        return MEMORY_E;
+    if (encLen != hash_len || XMEMCMP(enc, hash_data, encLen) != 0)
         return ASN_PARSE_E;
-    algoEnd = idx + (word32)len;
-    if (GetASNObjectId(hash_data, &idx, &len, algoEnd) < 0)
-        return ASN_PARSE_E;
-    oidIdx = idx;
-    oidSz = (word32)len;
-    idx += oidSz;
-    if (idx != algoEnd && (idx + 2 != algoEnd ||
-            hash_data[idx] != ASN_TAG_NULL || hash_data[idx + 1] != 0))
-        return ASN_PARSE_E;
-    idx = algoEnd;
-    if (GetOctetString(hash_data, &idx, &len, hash_len) < 0)
-        return ASN_PARSE_E;
-    if (len != digest_len || idx + (word32)len != hash_len)
-        return BAD_LENGTH_E;
-    if (expOidSz != oidSz ||
-            XMEMCMP(hash_data + oidIdx, expOid, oidSz) != 0)
-        return ASN_SIG_OID_E;
 
     return 0;
 }

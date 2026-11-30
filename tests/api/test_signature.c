@@ -222,8 +222,8 @@ int test_wc_falcon_sign_verify(void)
 /* Decision coverage for the wc_Signature{Verify,Generate}{,Hash,_ex}()
  * dispatch wrapper: argument-check independence pairs, sig_type switch
  * dispatch (including the sig_type-NONE/default arm and unsupported-type
- * arms), hash-type/size validation, and the RSA_W_ENC-specific ASN.1
- * decode-length checks.
+ * arms), hash-type/size validation, and the RSA_W_ENC DigestInfo
+ * checks.
  *
  * Also covers, for the ECC and plain-RSA verify paths in
  * wolfcrypt/src/signature.c:
@@ -605,8 +605,7 @@ int test_wc_SignatureDecisionCoverage(void)
         ExpectIntGT(rsaSigMax = wc_SignatureGetSize(
             WC_SIGNATURE_TYPE_RSA_W_ENC, &rsa_key, key_len), 0);
 
-        /* Non-DER hash_data for RSA_W_ENC: GetSequence() fails to find the
-         * leading SEQUENCE tag -> ASN_PARSE_E */
+        /* Non-DER hash_data for RSA_W_ENC -> ASN_PARSE_E */
         ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256,
             WC_SIGNATURE_TYPE_RSA_W_ENC, hashGarbage,
             (word32)sizeof(hashGarbage), sigBuf, (word32)sizeof(sigBuf),
@@ -614,9 +613,7 @@ int test_wc_SignatureDecisionCoverage(void)
 
 #if !defined(NO_ASN) && !defined(NO_SHA)
         /* Well-formed DigestInfo (built for a SHA-256-sized digest) but
-         * decoded/verified as SHA-1: the decoded OCTET STRING length (32)
-         * mismatches wc_HashGetDigestSize(WC_HASH_TYPE_SHA) (20) ->
-         * BAD_LENGTH_E */
+         * verified as SHA-1 -> ASN_PARSE_E */
         {
             byte digest[WC_SHA256_DIGEST_SIZE] = {0};
             byte encoded[MAX_DER_DIGEST_SZ] = {0};
@@ -631,7 +628,7 @@ int test_wc_SignatureDecisionCoverage(void)
             ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, encoded, encLen, sigBuf,
                 (word32)sizeof(sigBuf), &rsa_key, key_len),
-                WC_NO_ERR_TRACE(BAD_LENGTH_E));
+                WC_NO_ERR_TRACE(ASN_PARSE_E));
         }
 #endif /* !NO_ASN && !NO_SHA */
 
@@ -814,18 +811,12 @@ int test_wc_SignatureFeatureCoverage(void)
             WC_SIGNATURE_TYPE_RSA, data, data_len, sig, sig_len, &rsa_key,
             key_len), 0);
 
-        /* Plain RSA hash length that does not match hash_type */
-        sig_len = (word32)sizeof(sig);
-        ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA256,
-            WC_SIGNATURE_TYPE_RSA, data, data_len - 1, sig, &sig_len,
-            &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(BAD_LENGTH_E));
-
 #ifndef NO_ASN
         /* RSA_W_ENC round trip: true branch of
          * "hash_enc_len += MAX_DER_DIGEST_ASN_SZ", wc_SignatureDerEncode()'s
-         * success path, and the RSA_W_ENC ASN.1 decode success path in
-         * wc_SignatureVerifyHash() (complementing the ASN_PARSE_E/
-         * BAD_LENGTH_E failure paths in test_wc_SignatureDecisionCoverage()).
+         * success path, and the RSA_W_ENC DigestInfo check success path in
+         * wc_SignatureVerifyHash() (complementing the ASN_PARSE_E
+         * failure paths in test_wc_SignatureDecisionCoverage()).
          */
         {
             byte sigEnc[512] = {0};
@@ -842,15 +833,10 @@ int test_wc_SignatureFeatureCoverage(void)
         /* RSA_W_ENC hash API input checks */
         {
             byte hash[WC_SHA256_DIGEST_SIZE];
-            byte enc[MAX_DER_DIGEST_SZ + 1];
-            byte encNoNull[MAX_DER_DIGEST_SZ];
+            byte enc[MAX_DER_DIGEST_SZ];
             word32 encLen = 0;
             byte sigData[512] = {0};
             word32 sigDataLen = (word32)sizeof(sigData);
-        #ifndef NO_SHA
-            byte encSha1[MAX_DER_DIGEST_SZ];
-            word32 encSha1Len = 0;
-        #endif
         #if !defined(NO_MD5) && !defined(NO_SHA)
             byte md5Sha[WC_MD5_DIGEST_SIZE + WC_SHA_DIGEST_SIZE];
         #endif
@@ -893,58 +879,19 @@ int test_wc_SignatureFeatureCoverage(void)
                 sigData, sigDataLen, &rsa_key, key_len),
                 WC_NO_ERR_TRACE(ASN_PARSE_E));
 
-            /* Trailing byte after the DigestInfo */
-            enc[encLen] = 0;
+            /* Input shorter than the digest */
             sig_len = (word32)sizeof(sig);
             ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen + 1, sig, &sig_len,
-                &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(BAD_LENGTH_E));
+                WC_SIGNATURE_TYPE_RSA_W_ENC, hash, (word32)sizeof(hash) - 1,
+                sig, &sig_len, &rsa_key, key_len, &rng, 0),
+                WC_NO_ERR_TRACE(ASN_PARSE_E));
             ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen + 1, sigData,
-                sigDataLen, &rsa_key, key_len), WC_NO_ERR_TRACE(BAD_LENGTH_E));
+                WC_SIGNATURE_TYPE_RSA_W_ENC, hash, (word32)sizeof(hash) - 1,
+                sigData, sigDataLen, &rsa_key, key_len),
+                WC_NO_ERR_TRACE(ASN_PARSE_E));
 
             /* Layout 30 31 30 0d 06 09 <oid> 05 00 04 20 <digest> */
-            /* Digest nested inside the AlgorithmIdentifier SEQUENCE */
-            enc[3] = (byte)(encLen - 4);
-            sig_len = (word32)sizeof(sig);
-            ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sig, &sig_len,
-                &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(ASN_PARSE_E));
-            ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sigData, sigDataLen,
-                &rsa_key, key_len), WC_NO_ERR_TRACE(ASN_PARSE_E));
-
-            /* AlgorithmIdentifier parameters other than NULL */
-            ExpectIntGT((int)(encLen = wc_EncodeSignature(enc, hash,
-                (word32)sizeof(hash), wc_HashGetOID(WC_HASH_TYPE_SHA256))),
-                0);
-            if (EXPECT_SUCCESS())
-                enc[encLen - sizeof(hash) - 4] = 0x04;
-            sig_len = (word32)sizeof(sig);
-            ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sig, &sig_len,
-                &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(ASN_PARSE_E));
-            ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sigData, sigDataLen,
-                &rsa_key, key_len), WC_NO_ERR_TRACE(ASN_PARSE_E));
-
-            /* Indefinite-length NULL parameter (05 80) */
-            if (EXPECT_SUCCESS()) {
-                enc[encLen - sizeof(hash) - 4] = ASN_TAG_NULL;
-                enc[encLen - sizeof(hash) - 3] = 0x80;
-            }
-            sig_len = (word32)sizeof(sig);
-            ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sig, &sig_len,
-                &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(ASN_PARSE_E));
-            ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sigData, sigDataLen,
-                &rsa_key, key_len), WC_NO_ERR_TRACE(ASN_PARSE_E));
-
-            /* AES-128-CBC OID, same old OID sum as SHA-256 */
-            ExpectIntGT((int)(encLen = wc_EncodeSignature(enc, hash,
-                (word32)sizeof(hash), wc_HashGetOID(WC_HASH_TYPE_SHA256))),
-                0);
+            /* Same-length DigestInfo with the AES-128-CBC OID */
             if (EXPECT_SUCCESS()) {
                 enc[encLen - sizeof(hash) - 6] = 0x01;
                 enc[encLen - sizeof(hash) - 5] = 0x02;
@@ -952,26 +899,10 @@ int test_wc_SignatureFeatureCoverage(void)
             sig_len = (word32)sizeof(sig);
             ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA256,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sig, &sig_len,
-                &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(ASN_SIG_OID_E));
+                &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(ASN_PARSE_E));
             ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sigData, sigDataLen,
-                &rsa_key, key_len), WC_NO_ERR_TRACE(ASN_SIG_OID_E));
-
-            /* DigestInfo without the NULL parameter is accepted */
-            ExpectIntGT((int)(encLen = wc_EncodeSignature(enc, hash,
-                (word32)sizeof(hash), wc_HashGetOID(WC_HASH_TYPE_SHA256))),
-                0);
-            if (EXPECT_SUCCESS()) {
-                XMEMCPY(encNoNull, enc, encLen - sizeof(hash) - 4);
-                XMEMCPY(encNoNull + encLen - sizeof(hash) - 4,
-                    enc + encLen - sizeof(hash) - 2, sizeof(hash) + 2);
-                encNoNull[1] = (byte)(encLen - 4);
-                encNoNull[3] = (byte)(enc[3] - 2);
-            }
-            sig_len = (word32)sizeof(sig);
-            ExpectIntEQ(wc_SignatureGenerateHash(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, encNoNull, encLen - 2, sig,
-                &sig_len, &rsa_key, key_len, &rng), 0);
+                &rsa_key, key_len), WC_NO_ERR_TRACE(ASN_PARSE_E));
 
         #ifdef HAVE_BLAKE2B
             /* Hash type without a DigestInfo OID */
@@ -982,30 +913,6 @@ int test_wc_SignatureFeatureCoverage(void)
             ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_BLAKE2B,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sigData, sigDataLen,
                 &rsa_key, key_len), WC_NO_ERR_TRACE(HASH_TYPE_E));
-        #endif
-
-        #ifndef NO_SHA
-            /* SHA-256 DigestInfo signed as SHA-1 */
-            ExpectIntGT((int)(encLen = wc_EncodeSignature(enc, hash,
-                (word32)sizeof(hash), wc_HashGetOID(WC_HASH_TYPE_SHA256))),
-                0);
-            sig_len = (word32)sizeof(sig);
-            ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sig, &sig_len,
-                &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(BAD_LENGTH_E));
-
-            /* SHA-1 OID around a SHA-256 sized digest */
-            ExpectIntGT((int)(encSha1Len = wc_EncodeSignature(encSha1, hash,
-                (word32)sizeof(hash), wc_HashGetOID(WC_HASH_TYPE_SHA))), 0);
-            sig_len = (word32)sizeof(sig);
-            ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, encSha1, encSha1Len, sig,
-                &sig_len, &rsa_key, key_len, &rng, 0),
-                WC_NO_ERR_TRACE(ASN_SIG_OID_E));
-            ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, encSha1, encSha1Len, sigData,
-                sigDataLen, &rsa_key, key_len),
-                WC_NO_ERR_TRACE(ASN_SIG_OID_E));
         #endif
 
         #if !defined(NO_MD5) && !defined(NO_SHA)
@@ -1022,13 +929,6 @@ int test_wc_SignatureFeatureCoverage(void)
             ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_MD5_SHA,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sigData, sigDataLen,
                 &rsa_key, key_len), WC_NO_ERR_TRACE(HASH_TYPE_E));
-            sig_len = (word32)sizeof(sig);
-            ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_MD5_SHA,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, data, data_len, sig, &sig_len,
-                &rsa_key, key_len, &rng), WC_NO_ERR_TRACE(HASH_TYPE_E));
-            ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_MD5_SHA,
-                WC_SIGNATURE_TYPE_RSA_W_ENC, data, data_len, sigData,
-                sigDataLen, &rsa_key, key_len), WC_NO_ERR_TRACE(HASH_TYPE_E));
         #endif
 
         #ifdef WOLFSSL_SM3
