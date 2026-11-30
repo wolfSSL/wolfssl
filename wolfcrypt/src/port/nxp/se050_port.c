@@ -1334,6 +1334,52 @@ void se050_hash_free(SE050_HASH_Context* se050Ctx)
 
 #if defined(WOLFSSL_SE050_CRYPT) && !defined(NO_AES)
 
+/* Set up a handle for the transient AES key object at keyId without sending
+ * any APDU. The port creates every AES key itself (se050_aes_set_key()), so
+ * it fills in the fields that sss_key_object_allocate_handle() would set
+ * (one CheckObjectExists APDU) or sss_key_object_get_handle() would read
+ * back (CheckObjectExists and ReadType, two APDUs). CipherOneShot and
+ * DeleteSecureObject only use the key ID, and the SE05x itself rejects an ID
+ * that does not exist or is not an AES key, so a bad ID still fails. */
+static sss_status_t se050_aes_key_object(sss_object_t* keyObject,
+    sss_key_store_t* keyStore, word32 keyId)
+{
+    sss_status_t status;
+
+    status = sss_key_store_context_init(keyStore, cfg_se050_i2c_pi);
+    if (status == kStatus_SSS_Success) {
+        status = sss_key_store_allocate(keyStore, SE050_KEYSTOREID_AES);
+    }
+    if (status == kStatus_SSS_Success) {
+        /* Zeroes the object: transient, no curve. */
+        status = sss_key_object_init(keyObject, keyStore);
+    }
+    if (status == kStatus_SSS_Success) {
+        keyObject->objectType = kSSS_KeyPart_Default;
+        keyObject->cipherType = kSSS_CipherType_AES;
+        keyObject->keyId      = keyId;
+    }
+
+    return status;
+}
+
+/* Delete an AES key object se050_aes_set_key() created: one
+ * DeleteSecureObject APDU. Call with the SE050 lock held. */
+static int se050_aes_erase_key_locked(word32 keyId)
+{
+    sss_status_t    status;
+    sss_object_t    keyObject;
+    sss_key_store_t host_keystore;
+
+    status = se050_aes_key_object(&keyObject, &host_keystore, keyId);
+    if (status == kStatus_SSS_Success) {
+        status = sss_key_store_erase_key(&host_keystore, &keyObject);
+        sss_key_object_free(&keyObject);
+    }
+
+    return (status == kStatus_SSS_Success) ? 0 : WC_HW_E;
+}
+
 int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
                                         const byte* iv, int dir)
 {
@@ -1359,7 +1405,7 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
 
     /* Free an existing key in the slot before storing a replacement. */
     if (aes->keyIdSet != 0U) {
-        ret = se050_erase_object_locked(aes->keyId);
+        ret = se050_aes_erase_key_locked(aes->keyId);
         if (ret != 0) {
             wc_se050_unlock();
             return ret;
@@ -1368,24 +1414,11 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
         aes->keyIdSet = 0;
     }
 
-    status = sss_key_store_context_init(&host_keystore, cfg_se050_i2c_pi);
+    keyId = se050_allocate_key(SE050_AES_KEY);
+    status = se050_aes_key_object(&newKey, &host_keystore, keyId);
     if (status == kStatus_SSS_Success) {
-        status = sss_key_store_allocate(&host_keystore, SE050_KEYSTOREID_AES);
-    }
-    if (status == kStatus_SSS_Success) {
-        status = sss_key_object_init(&newKey, &host_keystore);
-    }
-    if (status == kStatus_SSS_Success) {
-        keyId = se050_allocate_key(SE050_AES_KEY);
-        status = sss_key_object_allocate_handle(&newKey, keyId,
-            kSSS_KeyPart_Default, kSSS_CipherType_AES, keylen,
-            kKeyObject_Mode_Transient);
-        if (status == kStatus_SSS_Success) {
-            /* From here on the object must be released on any failure. */
-            keyCreated = 1;
-        }
-    }
-    if (status == kStatus_SSS_Success) {
+        /* From here on the object must be released on any failure. */
+        keyCreated = 1;
         status = sss_key_store_set_key(&host_keystore, &newKey, key, keylen,
                                     keylen * 8, NULL, 0);
     }
@@ -1464,16 +1497,8 @@ int se050_aes_crypt(Aes* aes, const byte* in, byte* out, word32 sz, int dir,
         return BAD_MUTEX_E;
     }
 
-    status = sss_key_store_context_init(&host_keystore, cfg_se050_i2c_pi);
-    if (status == kStatus_SSS_Success) {
-        status = sss_key_store_allocate(&host_keystore, SE050_KEYSTOREID_AES);
-    }
-    if (status == kStatus_SSS_Success) {
-        status = sss_key_object_init(&keyObject, &host_keystore);
-    }
-    if (status == kStatus_SSS_Success) {
-        status = sss_key_object_get_handle(&keyObject, aes->keyId);
-    }
+    /* No lookup APDUs: each chunk below is the only command sent. */
+    status = se050_aes_key_object(&keyObject, &host_keystore, aes->keyId);
     if (status == kStatus_SSS_Success) {
         status = sss_symmetric_context_init(&ctx, cfg_se050_i2c_pi,
             &keyObject, algorithm,
@@ -1549,7 +1574,7 @@ void se050_aes_free(Aes* aes)
     /* Erase the transient key object se050_aes_set_key() created, otherwise
      * every set key / free cycle leaves an object behind on the SE050. */
     if (aes->keyIdSet != 0U) {
-        if (se050_erase_object_locked(aes->keyId) != 0) {
+        if (se050_aes_erase_key_locked(aes->keyId) != 0) {
             WOLFSSL_MSG("Failed to erase SE050 AES key object");
         }
         aes->keyId = 0;
