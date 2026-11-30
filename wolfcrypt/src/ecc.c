@@ -375,6 +375,17 @@ WC_MAYBE_UNUSED static int ecc_rshb(mp_int* a, int x)
     #define HAVE_ECC_CHECK_PUBKEY_ORDER
 #endif
 
+/* macro guard for the software privkey * G == pubkey check */
+#if (!defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+     !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+     !defined(WOLFSSL_MICROCHIP_TA100) && \
+     !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+     !defined(WOLFSSL_SE050) && !defined(WOLFSSL_STM32_PKA)) || \
+     defined(WOLFSSL_IMXRT1170_CAAM) || defined(WOLFSSL_QNX_CAAM)
+    #undef  HAVE_ECC_CHECK_PRIVKEY_GEN
+    #define HAVE_ECC_CHECK_PRIVKEY_GEN
+#endif
+
 /* MAX_ECC_BITS is the largest curve compiled in unless the user raised it, and
  * ecc.h rejects a smaller one.  MAX_ECC_BITS_EXTRA is the bit ECC_KEY_MAX_BITS
  * adds below, so the working values need room for it too. */
@@ -11605,11 +11616,12 @@ int wc_ecc_is_point(ecc_point* ecp, mp_int* a, mp_int* b, mp_int* prime)
     return err;
 }
 
-#ifdef HAVE_ECC_CHECK_PUBKEY_ORDER
-
-#if (FIPS_VERSION_GE(5,0) || defined(WOLFSSL_VALIDATE_ECC_KEYGEN) || \
-    (defined(WOLFSSL_VALIDATE_ECC_IMPORT) && !defined(WOLFSSL_SP_MATH))) && \
-    !defined(WOLFSSL_KCAPI_ECC) || defined(WOLFSSL_CAAM)
+#if defined(HAVE_ECC_CHECK_PRIVKEY_GEN) && \
+    (((FIPS_VERSION_GE(5,0) || defined(WOLFSSL_VALIDATE_ECC_KEYGEN)) && \
+      !defined(WOLFSSL_KCAPI_ECC)) || \
+     (defined(HAVE_ECC_CHECK_PUBKEY_ORDER) && \
+      ((defined(WOLFSSL_VALIDATE_ECC_IMPORT) && !defined(WOLFSSL_SP_MATH) && \
+        !defined(WOLFSSL_KCAPI_ECC)) || defined(WOLFSSL_CAAM))))
 /* validate privkey * generator == pubkey, 0 on success */
 static int ecc_check_privkey_gen(ecc_key* key, mp_int* a, mp_int* prime)
 {
@@ -11749,14 +11761,13 @@ static int ecc_check_privkey_gen(ecc_key* key, mp_int* a, mp_int* prime)
         * (!WOLFSSL_SP_MATH && WOLFSSL_VALIDATE_ECC_IMPORT) */
 
 #if (FIPS_VERSION_GE(5,0) || defined(WOLFSSL_VALIDATE_ECC_KEYGEN)) && \
-    !defined(WOLFSSL_KCAPI_ECC) && defined(HAVE_ECC_DHE)
+    !defined(WOLFSSL_KCAPI_ECC)
 
 /* check privkey generator helper, creates prime needed */
 static int ecc_check_privkey_gen_helper(ecc_key* key)
 {
     int    err;
-#if !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
-    !defined(WOLFSSL_MICROCHIP_TA100)
+#if defined(HAVE_ECC_CHECK_PRIVKEY_GEN) && !defined(WOLFSSL_KCAPI_ECC)
     DECLARE_CURVE_SPECS(2);
 #endif
 
@@ -11770,7 +11781,7 @@ static int ecc_check_privkey_gen_helper(ecc_key* key)
 #elif defined(WOLFSSL_SILABS_SE_ACCEL)
     /* Hardware based private key, so this operation is not supported */
     err = MP_OKAY; /* just report success */
-#elif defined(WOLFSSL_KCAPI_ECC)
+#elif defined(WOLFSSL_KCAPI_ECC) || !defined(HAVE_ECC_CHECK_PRIVKEY_GEN)
     /* Hardware based private key, so this operation is not supported */
     err = MP_OKAY; /* just report success */
 #else
@@ -11859,7 +11870,9 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
     return err;
 }
 #endif /* (FIPS v5 or later || WOLFSSL_VALIDATE_ECC_KEYGEN) && \
-          !WOLFSSL_KCAPI_ECC && HAVE_ECC_DHE */
+          !WOLFSSL_KCAPI_ECC */
+
+#ifdef HAVE_ECC_CHECK_PUBKEY_ORDER
 
 #ifndef WOLFSSL_SP_MATH
 /* validate order * pubkey = point at infinity, 0 on success */
