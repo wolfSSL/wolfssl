@@ -2892,8 +2892,15 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
             return BAD_ALIGN_E;
         }
     #endif
-        WC_SILABS_CLEAR_HASH_CTX(sha224);
+        /* Only se050Ctx hashes, but Free and Copy read the other fields,
+         * such as the W scratch pointer. */
+        XMEMSET(sha224, 0, sizeof(*sha224));
+        sha224->heap = heap;
+    #ifdef WOLF_CRYPTO_CB
+        sha224->devId = devId;
+    #else
         (void)devId;
+    #endif
 
         return se050_hash_init(&sha224->se050Ctx, heap);
     }

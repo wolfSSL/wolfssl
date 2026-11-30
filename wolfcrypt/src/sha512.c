@@ -2692,10 +2692,9 @@ static int Sha512FinalRaw(wc_Sha512* sha512, byte* hash, word32 digestSz)
 int wc_Sha512FinalRaw(wc_Sha512* sha512, byte* hash)
 {
 #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
-    /* An SE05x object has no raw state: unchanged, it finishes the hash. */
+    /* The SE05x hash only buffers the message: no state to read out. */
     if ((sha512 != NULL) && (hash != NULL) && !sha512->useSWCrypt) {
-        return se050_hash_final(&sha512->se050Ctx, hash, WC_SHA512_DIGEST_SIZE,
-                                kAlgorithm_SSS_SHA512);
+        return NOT_COMPILED_IN;
     }
 #endif
     return Sha512FinalRaw(sha512, hash, WC_SHA512_DIGEST_SIZE);
@@ -2952,7 +2951,15 @@ int wc_Sha512Transform(wc_Sha512* sha, const unsigned char* data)
         if (sha384 == NULL) {
             return BAD_FUNC_ARG;
         }
+        /* Only se050Ctx hashes, but Free and Copy read the other fields,
+         * such as the W scratch pointer. */
+        XMEMSET(sha384, 0, sizeof(*sha384));
+        sha384->heap = heap;
+    #ifdef WOLF_CRYPTO_CB
+        sha384->devId = devId;
+    #else
         (void)devId;
+    #endif
         return se050_hash_init(&sha384->se050Ctx, heap);
     }
     int wc_Sha384Update(wc_Sha384* sha384, const byte* data, word32 len)

@@ -228,6 +228,12 @@ The SHA-256 or SHA-512 inside wolfCrypt's Hash DRBG stays in software either
 way, so the DRBG state (V, C and seed material) never crosses the I2C bus and
 generating random data sends no commands to the SE050.
 
+The SE050 keeps no intermediate digest, so the raw hash accessors
+(`wc_ShaFinalRaw()`, `wc_Sha512FinalRaw()`, `wc_Sha256FinalRaw()` and the
+`wc_Sha*Transform()` functions) return `NOT_COMPILED_IN` for a hash on the
+SE050. This define therefore also defines `WOLFSSL_NO_HASH_RAW`, so TLS, LMS
+and XMSS use the full hash calls.
+
 **`WOLFSSL_SE050_CRYPT`**
 
 wolfSSL supports offloading symmetric crypto operations (AES-ECB/CBC) to the
