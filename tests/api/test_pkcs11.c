@@ -3592,6 +3592,15 @@ int test_wc_Pkcs11_PersistPaths(void)
     ExpectIntEQ(test_pkcs11_token_keys_protected(), 1);
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_RSA, 0, &rsa, 1),
         WC_NO_ERR_TRACE(BAD_STATE_E));
+
+    /* A persisted import with the private key kept uses the token copy. */
+    test_pkcs11_reset();
+    ExpectIntEQ(wc_Pkcs11StoreKey(&token, PKCS11_KEY_TYPE_RSA, 0, &rsa), 0);
+    ExpectIntEQ(wc_Pkcs11PersistKey(&token, PKCS11_KEY_TYPE_RSA, &rsa), 0);
+    test_pkcs11_destroy_calls = 0;
+    ExpectIntEQ(test_pkcs11_rsa_decrypt(&token, &rsa), 0);
+    ExpectIntEQ(test_pkcs11_destroy_calls, 0);
+    ExpectIntEQ(test_pkcs11_count(CK_TRUE), 2);
     DoExpectIntEQ(wc_FreeRsaKey(&rsa), 0);
 #endif
 

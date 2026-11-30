@@ -3831,7 +3831,7 @@ static int Pkcs11Rsa(Pkcs11Session* session, wc_CryptoInfo* info)
             ret = Pkcs11RsaPublicKey(session, rsaKey, sessionKey, &key);
         }
         else {
-            sessionKey = !mp_iszero(&rsaKey->d);
+            sessionKey = (rsaKey->devCtx == NULL) && !mp_iszero(&rsaKey->d);
 
             /* Make a handle to a private key. */
             ret = Pkcs11RsaPrivateKey(session, rsaKey, sessionKey, &key);
