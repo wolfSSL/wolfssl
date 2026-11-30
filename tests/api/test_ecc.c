@@ -6393,11 +6393,38 @@ int test_wc_EccDecisionCoverage3(void)
     {
         byte   r[KEY32], s[KEY32], sig[ECC_MAX_SIG_SIZE];
         word32 sigLen = sizeof(sig);
+        byte   rBig[66], sBig[66], sigBig[140];
+        word32 sigBigLen;
 
         XMEMSET(r, 0x11, sizeof(r));
         XMEMSET(s, 0x22, sizeof(s));
         ExpectIntEQ(wc_ecc_rs_raw_to_sig(r, sizeof(r), s, sizeof(s), sig,
             &sigLen), 0);
+
+        /* P-521 sized r and s: SEQUENCE content of 128 bytes or more takes
+         * a 3 byte header. Top bit of r set: 30 81 89 02 43 00 .. 02 42 .. */
+        XMEMSET(rBig, 0x11, sizeof(rBig));
+        XMEMSET(sBig, 0x22, sizeof(sBig));
+        rBig[0] = 0x80;
+        sBig[0] = 0x01;
+        sigBigLen = 139;
+        ExpectIntEQ(wc_ecc_rs_raw_to_sig(rBig, sizeof(rBig), sBig,
+            sizeof(sBig), sigBig, &sigBigLen), WC_NO_ERR_TRACE(BUFFER_E));
+        sigBigLen = 140;
+        ExpectIntEQ(wc_ecc_rs_raw_to_sig(rBig, sizeof(rBig), sBig,
+            sizeof(sBig), sigBig, &sigBigLen), 0);
+        ExpectIntEQ(sigBigLen, 140);
+        ExpectIntEQ(sigBig[1], 0x81);
+        ExpectIntEQ(sigBig[2], 0x89);
+        /* No top bit set: 30 81 88 02 42 .. 02 42 .. */
+        rBig[0] = 0x01;
+        sigBigLen = 138;
+        ExpectIntEQ(wc_ecc_rs_raw_to_sig(rBig, sizeof(rBig), sBig,
+            sizeof(sBig), sigBig, &sigBigLen), WC_NO_ERR_TRACE(BUFFER_E));
+        sigBigLen = 139;
+        ExpectIntEQ(wc_ecc_rs_raw_to_sig(rBig, sizeof(rBig), sBig,
+            sizeof(sBig), sigBig, &sigBigLen), 0);
+        ExpectIntEQ(sigBigLen, 139);
         ExpectIntEQ(wc_ecc_rs_raw_to_sig(NULL, sizeof(r), s, sizeof(s), sig,
             &sigLen), WC_NO_ERR_TRACE(ECC_BAD_ARG_E));
         ExpectIntEQ(wc_ecc_rs_raw_to_sig(r, sizeof(r), NULL, sizeof(s), sig,
