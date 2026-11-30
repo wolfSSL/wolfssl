@@ -1710,6 +1710,24 @@ int test_mp_exptmod_neg_base(void)
     ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
     ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
 
+#ifndef WOLFSSL_RSA_PUBLIC_ONLY
+    /* Even modulus on the nct path, single and multi-digit. */
+    ExpectIntEQ(mp_read_radix(&g, "-2", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&x, "1", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&p, "4", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&want, "2", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
+
+    ExpectIntEQ(mp_read_radix(&g, "-FFFFFFFFFFFFFFFF", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&p, "1FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE",
+        MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&want, "1FFFFFFFFFFFFFFFEFFFFFFFFFFFFFFFF",
+        MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
+#endif
+
     /* A negative base is reduced into r, so r may not alias m. */
     ExpectIntEQ(mp_exptmod(&g, &x, &p, &p), WC_NO_ERR_TRACE(MP_VAL));
 #endif
