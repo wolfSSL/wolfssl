@@ -393,18 +393,18 @@ int test_wolfSSL_CertManager_CA_min_key_size(void)
     } cases[] = {
 #ifndef NO_RSA
         { "./certs/ca-cert.der", wolfSSL_CTX_SetMinRsaKey_Sz, 4096, 2048,
-            RSA_KEY_SIZE_E },
+            WC_NO_ERR_TRACE(RSA_KEY_SIZE_E) },
 #endif
 #ifdef HAVE_ECC
         { "./certs/ca-ecc-cert.der", wolfSSL_CTX_SetMinEccKey_Sz, 1024, 256,
-            ECC_KEY_SIZE_E },
+            WC_NO_ERR_TRACE(ECC_KEY_SIZE_E) },
 #ifdef HAVE_ED25519
         { "./certs/ed25519/ca-ed25519.der", wolfSSL_CTX_SetMinEccKey_Sz, 264,
-            256, ECC_KEY_SIZE_E },
+            256, WC_NO_ERR_TRACE(ECC_KEY_SIZE_E) },
 #endif
 #ifdef HAVE_ED448
         { "./certs/ed448/root-ed448.der", wolfSSL_CTX_SetMinEccKey_Sz, 464,
-            456, ECC_KEY_SIZE_E },
+            456, WC_NO_ERR_TRACE(ECC_KEY_SIZE_E) },
 #endif
 #endif
     };

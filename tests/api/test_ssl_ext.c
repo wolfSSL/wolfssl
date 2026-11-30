@@ -923,9 +923,9 @@ int test_wolfSSL_UseTrustedCA_inval_ext(void)
     {
         static const byte name[] = {0x30, 0x00};
         ExpectIntEQ(wolfSSL_UseTrustedCA(ssl, WOLFSSL_TRUSTED_CA_X509_NAME,
-            NULL, sizeof(name)), BAD_FUNC_ARG);
+            NULL, sizeof(name)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wolfSSL_UseTrustedCA(ssl, WOLFSSL_TRUSTED_CA_X509_NAME,
-            name, 0), BAD_FUNC_ARG);
+            name, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wolfSSL_UseTrustedCA(ssl, WOLFSSL_TRUSTED_CA_X509_NAME,
             name, sizeof(name)), WOLFSSL_SUCCESS);
     }
@@ -933,7 +933,7 @@ int test_wolfSSL_UseTrustedCA_inval_ext(void)
     {
         static const byte digest[WC_SHA_DIGEST_SIZE] = {0};
         ExpectIntEQ(wolfSSL_UseTrustedCA(ssl, WOLFSSL_TRUSTED_CA_KEY_SHA1,
-            NULL, sizeof(digest)), BAD_FUNC_ARG);
+            NULL, sizeof(digest)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wolfSSL_UseTrustedCA(ssl, WOLFSSL_TRUSTED_CA_KEY_SHA1,
             digest, sizeof(digest)), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_UseTrustedCA(ssl, WOLFSSL_TRUSTED_CA_CERT_SHA1,
@@ -1115,9 +1115,11 @@ int test_wolfSSL_SessionTicket_inval_ext(void)
     /* Store a short ticket (static-buffer path). */
     ExpectIntEQ(wolfSSL_set_SessionTicket(ssl, tick, (word32)sizeof(tick)),
         WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_get_SessionTicket(ssl, out, NULL), BAD_FUNC_ARG);
+    ExpectIntEQ(wolfSSL_get_SessionTicket(ssl, out, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     outSz = 0;
-    ExpectIntEQ(wolfSSL_get_SessionTicket(ssl, NULL, &outSz), LENGTH_ONLY_E);
+    ExpectIntEQ(wolfSSL_get_SessionTicket(ssl, NULL, &outSz),
+        WC_NO_ERR_TRACE(LENGTH_ONLY_E));
     ExpectIntEQ(outSz, sizeof(tick));
     outSz = 0;
     ExpectIntEQ(wolfSSL_get_SessionTicket(ssl, out, &outSz), WOLFSSL_SUCCESS);
@@ -3174,13 +3176,13 @@ int test_ssl_api_ext_guards_decision_coverage(void)
         second.dnSz = 3;
         ssl->ws_peer_ca_names = &first;
         ExpectIntEQ(wolfSSL_GetPeerCertificateAuthority(NULL, 0, NULL, 0),
-            BAD_FUNC_ARG);
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wolfSSL_GetPeerCertificateAuthority(ssl, -1, NULL, 0),
-            BAD_FUNC_ARG);
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wolfSSL_GetPeerCertificateAuthority(ssl, 0, NULL, 0), 2);
         ExpectIntEQ(wolfSSL_GetPeerCertificateAuthority(ssl, 1, NULL, 0), 3);
         ExpectIntEQ(wolfSSL_GetPeerCertificateAuthority(ssl, 2, NULL, 0),
-            BAD_FUNC_ARG);
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ssl->ws_peer_ca_names = savedNames;
     }
 

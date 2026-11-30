@@ -10002,16 +10002,20 @@ int test_dtls_stateless_accept_io(void)
     XMEMSET(&io, 0, sizeof(io));
     ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
-    ExpectIntEQ(wolfDTLS_accept_stateless(ssl_s), WOLFSSL_FAILURE);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FAILURE), WOLFSSL_ERROR_NONE);
-    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
-    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+    ExpectIntEQ(wolfDTLS_accept_stateless(ssl_s),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FAILURE)),
+        WOLFSSL_ERROR_NONE);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WOLFSSL_ERROR_WANT_READ);
 
     /* Block the server's cookie reply, then resume the same exchange. */
     test_memio_simulate_want_write(&io, 0, 1);
-    ExpectIntEQ(wolfDTLS_accept_stateless(ssl_s), WOLFSSL_FAILURE);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FAILURE), WOLFSSL_ERROR_NONE);
+    ExpectIntEQ(wolfDTLS_accept_stateless(ssl_s),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FAILURE)),
+        WOLFSSL_ERROR_NONE);
     ExpectIntEQ(io.c_len, 0);
     test_memio_simulate_want_write(&io, 0, 0);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 12, NULL), 0);
@@ -10030,12 +10034,16 @@ int test_dtls_stateless_accept_io(void)
         wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
 
     /* The DTLS cookie requirement does not apply to a stream object. */
-    ExpectIntEQ(wolfDTLS_accept_stateless(ssl_s), WOLFSSL_FAILURE);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FAILURE), WOLFSSL_ERROR_NONE);
+    ExpectIntEQ(wolfDTLS_accept_stateless(ssl_s),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FAILURE)),
+        WOLFSSL_ERROR_NONE);
     if (EXPECT_SUCCESS())
         wolfSSL_SSLSetIORecv(ssl_s, test_dtls_stateless_read_error);
-    ExpectIntEQ(wolfDTLS_accept_stateless(ssl_s), WOLFSSL_FATAL_ERROR);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR), SOCKET_ERROR_E);
+    ExpectIntEQ(wolfDTLS_accept_stateless(ssl_s),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(SOCKET_ERROR_E));
 
     wolfSSL_free(ssl_s);
     wolfSSL_free(ssl_c);
@@ -13718,8 +13726,9 @@ int test_wolfSSL_dtls_scheduled_work(void)
         prevLen = test_ctx.c_len;
         test_memio_simulate_want_write(&test_ctx, 0, 1);
         ExpectIntEQ(wolfSSL_write(ssl_s, data, sizeof(data)),
-            WOLFSSL_FATAL_ERROR);
-        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl_s,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
             WOLFSSL_ERROR_WANT_WRITE);
         if (EXPECT_SUCCESS())
             ExpectIntGT(ssl_s->buffers.outputBuffer.length, 0);

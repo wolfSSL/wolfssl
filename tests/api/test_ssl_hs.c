@@ -356,18 +356,19 @@ int test_wolfSSL_tmp_dh_files(void)
     ExpectIntEQ(test_memio_setup(&testCtx, &clientCtx, &ctx, &client, &ssl,
         wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
     ExpectIntEQ(wolfSSL_CTX_SetTmpDH_buffer(NULL, emptyDer, sizeof(emptyDer),
-        WOLFSSL_FILETYPE_ASN1), BAD_FUNC_ARG);
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wolfSSL_SetTmpDH_buffer(ssl, NULL, 0, WOLFSSL_FILETYPE_ASN1),
-        BAD_FUNC_ARG);
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wolfSSL_CTX_SetTmpDH_buffer(ctx, emptyDer, sizeof(emptyDer),
-        WOLFSSL_FILETYPE_ASN1), WOLFSSL_BAD_FILETYPE);
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(WOLFSSL_BAD_FILETYPE));
     ExpectIntEQ(wolfSSL_CTX_SetTmpDH_file(NULL, der, WOLFSSL_FILETYPE_ASN1),
-        BAD_FUNC_ARG);
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wolfSSL_SetTmpDH_file(ssl, NULL, WOLFSSL_FILETYPE_ASN1),
-        BAD_FUNC_ARG);
-    ExpectIntEQ(wolfSSL_CTX_SetTmpDH_file(ctx, der, -1), WOLFSSL_BAD_FILETYPE);
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_SetTmpDH_file(ctx, der, -1),
+        WC_NO_ERR_TRACE(WOLFSSL_BAD_FILETYPE));
     ExpectIntEQ(wolfSSL_SetTmpDH_file(ssl, "./certs/no-such-dh-file.der",
-        WOLFSSL_FILETYPE_ASN1), WOLFSSL_BAD_FILE);
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE));
 
     if (MAX_DHKEY_SZ >= 2048 / 8) {
         ExpectIntEQ(wolfSSL_CTX_SetTmpDH_file(ctx, der, WOLFSSL_FILETYPE_ASN1),
@@ -381,20 +382,20 @@ int test_wolfSSL_tmp_dh_files(void)
             WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
 #endif
         ExpectIntEQ(wolfSSL_SetTmpDH_file(client, der, WOLFSSL_FILETYPE_ASN1),
-            SIDE_ERROR);
+            WC_NO_ERR_TRACE(SIDE_ERROR));
         ExpectIntEQ(wolfSSL_CTX_SetMaxDhKey_Sz(ctx, 2040), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_CTX_SetTmpDH_file(ctx, der, WOLFSSL_FILETYPE_ASN1),
-            DH_KEY_SIZE_E);
+            WC_NO_ERR_TRACE(DH_KEY_SIZE_E));
         ExpectIntEQ(wolfSSL_CTX_SetMaxDhKey_Sz(ctx, 2048), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_CTX_SetTmpDH_file(ctx, der, WOLFSSL_FILETYPE_ASN1),
             WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_SetMaxDhKey_Sz(ssl, 2040), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_SetTmpDH_file(ssl, der, WOLFSSL_FILETYPE_ASN1),
-            DH_KEY_SIZE_E);
+            WC_NO_ERR_TRACE(DH_KEY_SIZE_E));
         ExpectIntEQ(wolfSSL_SetMaxDhKey_Sz(ssl, 2048), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_SetMinDhKey_Sz(ssl, 2056), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_SetTmpDH_file(ssl, der, WOLFSSL_FILETYPE_ASN1),
-            DH_KEY_SIZE_E);
+            WC_NO_ERR_TRACE(DH_KEY_SIZE_E));
     }
 
     wolfSSL_free(client);
@@ -424,17 +425,21 @@ int test_wolfSSL_dtls_peer_buffers(void)
     ExpectNotNull(current = wolfSSL_dtls_create_peer(11111, (char*)"127.0.0.1"));
     ExpectNotNull(other = wolfSSL_dtls_create_peer(22222, (char*)"127.0.0.1"));
 
-    ExpectIntEQ(wolfSSL_dtls_get_peer(ssl, out, &size), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_dtls_get_peer(ssl, out, &size),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_dtls_set_pending_peer(ssl, other, sizeof(out)),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_dtls_set_peer(ssl, current, sizeof(out)),
         WOLFSSL_SUCCESS);
 
     /* Hold each of the other get-peer operands true. */
-    ExpectIntEQ(wolfSSL_dtls_get_peer(ssl, NULL, &size), WOLFSSL_FAILURE);
-    ExpectIntEQ(wolfSSL_dtls_get_peer(ssl, out, NULL), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_dtls_get_peer(ssl, NULL, &size),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_dtls_get_peer(ssl, out, NULL),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     size--;
-    ExpectIntEQ(wolfSSL_dtls_get_peer(ssl, out, &size), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_dtls_get_peer(ssl, out, &size),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     size = sizeof(out);
     ExpectIntEQ(wolfSSL_dtls_get_peer(ssl, out, &size), WOLFSSL_SUCCESS);
     ExpectIntEQ(size, sizeof(out));
@@ -471,7 +476,8 @@ int test_wolfSSL_dtls13_scheduled_work_readiness(void)
     ExpectNotNull(dtls = wolfSSL_new(dtlsCtx));
 
     ExpectIntEQ(wolfSSL_dtls13_pending_work(tls), 0);
-    ExpectIntEQ(wolfSSL_dtls13_do_scheduled_work(tls), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_dtls13_do_scheduled_work(tls),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
     ExpectIntEQ(wolfSSL_dtls13_pending_work(dtls), 0);
     ExpectIntEQ(wolfSSL_dtls13_do_scheduled_work(dtls), WOLFSSL_SUCCESS);
 
@@ -500,21 +506,22 @@ int test_wolfSSL_dtls_ech_policy(void)
 
     /* An idle DTLS listener works with ECH enabled and no configs. */
     wolfSSL_SetEchEnable(ssl_s, 1);
-    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WOLFSSL_ERROR_WANT_READ);
 
     ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, "ech.example.com",
         0, 0, 0), WOLFSSL_SUCCESS);
     wolfSSL_SetEchEnable(ssl_s, 0);
-    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WOLFSSL_ERROR_WANT_READ);
 
     /* The same config is rejected when ECH is enabled on this object. */
     wolfSSL_SetEchEnable(ssl_s, 1);
-    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR), BAD_STATE_E);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectIntEQ(io.c_len, 0);
 
     wolfSSL_free(ssl_s);
@@ -1881,19 +1888,21 @@ int test_wolfSSL_tmp_dh_allocations(void)
             for (nth = 1; nth <= 2; nth++) {
                 dhOomCountdown = nth;
                 ExpectIntEQ(wolfSSL_SetTmpDH(ssl_s, p, pSz, g, gSz),
-                    MEMORY_E);
+                    WC_NO_ERR_TRACE(MEMORY_E));
                 dhOomCountdown = nth;
                 ExpectIntEQ(wolfSSL_CTX_SetTmpDH(ctx_s, p, pSz, g, gSz),
-                    MEMORY_E);
+                    WC_NO_ERR_TRACE(MEMORY_E));
                 ExpectTrue(ctx_s->serverDH_P.buffer == p);
                 ExpectTrue(ctx_s->serverDH_G.buffer == g);
             }
             dhOomCountdown = 0;
+            /* Replacing the live DH parameters frees buffers owned by the
+             * original allocator, which may be tracking their allocations. */
+            ExpectIntEQ(wolfSSL_SetAllocators(prevM, prevF, prevR), 0);
             ExpectIntEQ(wolfSSL_SetTmpDH(ssl_s, p, pSz, g, gSz),
                 WOLFSSL_SUCCESS);
             ExpectIntEQ(wolfSSL_CTX_SetTmpDH(ctx_s, p, pSz, g, gSz),
                 WOLFSSL_SUCCESS);
-            (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
         }
     }
 
@@ -2135,8 +2144,8 @@ int test_wolfSSL_accept_bad_args(void)
         ExpectIntEQ(wolfSSL_accept(ssl), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
         ExpectIntEQ(wolfSSL_get_error(ssl, 0), WC_NO_ERR_TRACE(NO_PRIVATE_KEY));
         ssl->buffers.certificate = &emptyCert;
-        ExpectIntEQ(wolfSSL_accept(ssl), WOLFSSL_FATAL_ERROR);
-        ExpectIntEQ(wolfSSL_get_error(ssl, 0), NO_PRIVATE_KEY);
+        ExpectIntEQ(wolfSSL_accept(ssl), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl, 0), WC_NO_ERR_TRACE(NO_PRIVATE_KEY));
         ssl->buffers.certificate = savedCert;
     }
     wolfSSL_free(ssl);
@@ -2167,8 +2176,8 @@ int test_wolfSSL_accept_bad_args(void)
         ExpectIntEQ(wolfSSL_accept(ssl), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
         ExpectIntEQ(wolfSSL_get_error(ssl, 0), WC_NO_ERR_TRACE(NO_PRIVATE_KEY));
         ssl->buffers.key = &emptyKey;
-        ExpectIntEQ(wolfSSL_accept(ssl), WOLFSSL_FATAL_ERROR);
-        ExpectIntEQ(wolfSSL_get_error(ssl, 0), NO_PRIVATE_KEY);
+        ExpectIntEQ(wolfSSL_accept(ssl), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl, 0), WC_NO_ERR_TRACE(NO_PRIVATE_KEY));
         /* Put both back so the object disposes of it as it would have. */
         ssl->buffers.key = savedKey;
         ssl->devId = savedDevId;

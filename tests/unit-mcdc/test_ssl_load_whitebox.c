@@ -40,13 +40,16 @@ static int test_process_buffer(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
     int failed = 0;
 
     if (ProcessBuffer(NULL, cert, size, WOLFSSL_FILETYPE_ASN1, CA_TYPE,
-            ssl, NULL, 0, VERIFY, "test certificate") != BAD_FUNC_ARG)
+            ssl, NULL, 0, VERIFY, "test certificate") !=
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (ProcessBuffer(NULL, cert, size, -1, CA_TYPE,
-            ssl, NULL, 0, VERIFY, "test certificate") != WOLFSSL_BAD_FILETYPE)
+            ssl, NULL, 0, VERIFY, "test certificate") !=
+                WC_NO_ERR_TRACE(WOLFSSL_BAD_FILETYPE))
         failed = 1;
     if (ProcessBuffer(ctx, cert, size, WOLFSSL_FILETYPE_ASN1, CHAIN_CERT_TYPE,
-            NULL, NULL, 0, VERIFY, "test certificate") != BAD_FUNC_ARG)
+            NULL, NULL, 0, VERIFY, "test certificate") !=
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (ProcessBuffer(ctx, cert, size, WOLFSSL_FILETYPE_ASN1, CERT_TYPE,
             NULL, NULL, 0, VERIFY, "test certificate") != WOLFSSL_SUCCESS)
@@ -71,13 +74,13 @@ static int test_decode_key(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
         return 1;
     XMEMCPY(der->buffer, client_key_der_2048, sizeof_client_key_der_2048);
     if (ProcessBufferTryDecode(ctx, NULL, NULL, &keyFormat, NULL,
-            PRIVATEKEY_TYPE) != BAD_FUNC_ARG)
+            PRIVATEKEY_TYPE) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (ProcessBufferTryDecode(ctx, NULL, der, NULL, NULL,
-            PRIVATEKEY_TYPE) != BAD_FUNC_ARG)
+            PRIVATEKEY_TYPE) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (ProcessBufferTryDecode(NULL, NULL, der, &keyFormat, NULL,
-            PRIVATEKEY_TYPE) != BAD_FUNC_ARG)
+            PRIVATEKEY_TYPE) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (ProcessBufferTryDecode(ctx, NULL, der, &keyFormat, NULL,
             PRIVATEKEY_TYPE) != 0 || keyFormat != RSAk)
@@ -101,7 +104,7 @@ static int test_copy_chain_entry(WOLFSSL_CTX* ctx)
             CERT_TYPE, ctx->heap) != 0)
         return 1;
     if (ProcessUserCert(ctx->cm, &der, CERT_TYPE, VERIFY, output, &index,
-            sizeof(output) - 1) != BUFFER_E || index != 0)
+            sizeof(output) - 1) != WC_NO_ERR_TRACE(BUFFER_E) || index != 0)
         failed = 1;
     if (ProcessUserCert(ctx->cm, &der, CERT_TYPE, VERIFY, output, &index,
             sizeof(output)) != 0 || index != sizeof(output) ||
@@ -122,16 +125,19 @@ static int test_detect_certificate_file(WOLFSSL_CTX* ctx)
             DETECT_CERT_TYPE, NULL, 0, NULL, VERIFY) != WOLFSSL_SUCCESS)
         failed = 1;
     if (ProcessFile(ctx, "./certs/server-key.pem", WOLFSSL_FILETYPE_PEM,
-            DETECT_CERT_TYPE, NULL, 0, NULL, VERIFY) != WOLFSSL_BAD_CERTTYPE)
+            DETECT_CERT_TYPE, NULL, 0, NULL, VERIFY) !=
+                WC_NO_ERR_TRACE(WOLFSSL_BAD_CERTTYPE))
         failed = 1;
     if (ProcessFile(ctx, "./certs/ca-cert.der", WOLFSSL_FILETYPE_ASN1,
-            DETECT_CERT_TYPE, NULL, 0, NULL, VERIFY) != WOLFSSL_BAD_CERTTYPE)
+            DETECT_CERT_TYPE, NULL, 0, NULL, VERIFY) !=
+                WC_NO_ERR_TRACE(WOLFSSL_BAD_CERTTYPE))
         failed = 1;
     if (ProcessFile(ctx, "./certs/ca-cert.der", WOLFSSL_FILETYPE_ASN1,
             CA_TYPE, NULL, 0, NULL, VERIFY) != WOLFSSL_SUCCESS)
         failed = 1;
     if (ProcessFile(ctx, "./certs/does-not-exist", WOLFSSL_FILETYPE_PEM,
-            DETECT_CERT_TYPE, NULL, 0, NULL, VERIFY) != WOLFSSL_BAD_FILE)
+            DETECT_CERT_TYPE, NULL, 0, NULL, VERIFY) !=
+                WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
         failed = 1;
 #ifdef HAVE_CRL
     if (wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECK) != WOLFSSL_SUCCESS)
@@ -166,9 +172,11 @@ static int test_system_ca_search(WOLFSSL_CTX* ctx)
     size_t i;
     int failed = 0;
 
-    if (LoadSystemCaCertsNix(NULL, &loaded) != WOLFSSL_FAILURE ||
-        LoadSystemCaCertsNix(ctx, NULL) != WOLFSSL_FAILURE ||
-        wolfSSL_CTX_load_system_CA_certs(NULL) != WOLFSSL_FAILURE)
+    if (LoadSystemCaCertsNix(NULL, &loaded) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
+        LoadSystemCaCertsNix(ctx, NULL) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
+        wolfSSL_CTX_load_system_CA_certs(NULL) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
 
     /* Give every entry a file path so the exhaustive search is independent
@@ -177,7 +185,8 @@ static int test_system_ca_search(WOLFSSL_CTX* ctx)
         saved[i] = systemCaDirs[i];
         systemCaDirs[i] = "./certs/ca-cert.der";
     }
-    if (wolfSSL_CTX_load_system_CA_certs(ctx) != WOLFSSL_BAD_PATH)
+    if (wolfSSL_CTX_load_system_CA_certs(ctx) !=
+        WC_NO_ERR_TRACE(WOLFSSL_BAD_PATH))
         failed = 1;
 
     systemCaDirs[0] = "./certs/external";
@@ -212,7 +221,8 @@ static int test_cert_public_key(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
     ProcessBufferCertSetHave(NULL, NULL, cert);
     ProcessBufferCertSetHave(ctx, NULL, cert);
     ProcessBufferCertSetHave(NULL, ssl, cert);
-    if (ProcessBufferCertPublicKey(NULL, NULL, cert, 1) != BAD_FUNC_ARG ||
+    if (ProcessBufferCertPublicKey(NULL, NULL, cert, 1) !=
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
         ProcessBufferCertPublicKey(ctx, NULL, cert, 1) != 0 ||
         ProcessBufferCertPublicKey(NULL, ssl, cert, 1) != 0 ||
         !ctx->haveRSA || !ssl->options.haveRSA)
@@ -236,15 +246,16 @@ static int test_tmp_dh_helper(WOLFSSL_CTX* ctx)
 
     /* Public adapters have already checked pointers before this helper. */
     if (wolfssl_ctx_set_tmp_dh(NULL, p, sizeof(p), g, sizeof(g)) !=
-            BAD_FUNC_ARG ||
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
         wolfssl_ctx_set_tmp_dh(ctx, NULL, sizeof(p), g, sizeof(g)) !=
-            BAD_FUNC_ARG ||
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
         wolfssl_ctx_set_tmp_dh(ctx, p, sizeof(p), NULL, sizeof(g)) !=
-            BAD_FUNC_ARG)
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     /* The minimum is checked before the helper can retain either pointer. */
     ctx->minDhKeySz = 1;
-    if (wolfssl_ctx_set_tmp_dh(ctx, p, 0, g, sizeof(g)) != DH_KEY_SIZE_E)
+    if (wolfssl_ctx_set_tmp_dh(ctx, p, 0, g, sizeof(g)) !=
+        WC_NO_ERR_TRACE(DH_KEY_SIZE_E))
         failed = 1;
     ctx->minDhKeySz = min;
     return failed;

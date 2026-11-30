@@ -129,11 +129,11 @@ static int wb_session_copy_guards(void)
         failed = 1;
         goto done;
     }
-    if (wolfSSL_DupSession(NULL, output, 0) != WOLFSSL_FAILURE)
+    if (wolfSSL_DupSession(NULL, output, 0) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
-    if (wolfSSL_DupSession(input, NULL, 0) != WOLFSSL_FAILURE)
+    if (wolfSSL_DupSession(input, NULL, 0) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
-    if (wolfSSL_DupSession(input, input, 0) != WOLFSSL_FAILURE)
+    if (wolfSSL_DupSession(input, input, 0) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
     if (wolfSSL_DupSession(input, output, 0) != WOLFSSL_SUCCESS)
         failed = 1;
@@ -178,11 +178,13 @@ static int wb_session_ticket_copy(void)
         }
     }
 
-    if (wolfSSL_DupSession(input, output, 1) != WOLFSSL_FAILURE)
+    if (wolfSSL_DupSession(input, output, 1) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
     if (SetSessionTicket(output, ticket, length - 1) != 0)
         failed = 1;
-    if (wolfSSL_DupSession(input, output, 1) != WOLFSSL_FAILURE)
+    if (wolfSSL_DupSession(input, output, 1) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
 
     if (wolfSSL_DupSession(input, output, 0) != WOLFSSL_SUCCESS ||
@@ -248,11 +250,11 @@ static int wb_session_nonce_copy(void)
     capacity = sizeof(prealloc);
     used = 0;
     if (wolfSSL_DupSessionEx(input, output, 1, 0, NULL, &capacity, &used) !=
-            WOLFSSL_FAILURE || used)
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE) || used)
         failed = 1;
     capacity = sizeof(prealloc) - 1;
     if (wolfSSL_DupSessionEx(input, output, 1, 0, prealloc, &capacity, &used)
-            != WOLFSSL_FAILURE || used)
+            != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) || used)
         failed = 1;
     capacity = sizeof(prealloc);
     if (wolfSSL_DupSessionEx(input, output, 1, 0, prealloc, &capacity, &used)
@@ -264,7 +266,7 @@ static int wb_session_nonce_copy(void)
     mcdc_fa_arm_only(1);
     ret = wolfSSL_DupSession(input, output, 0);
     mcdc_fa_restore();
-    if (ret != WOLFSSL_FAILURE)
+    if (ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
     if (wolfSSL_DupSession(input, output, 0) != WOLFSSL_SUCCESS ||
             output->ticketNonce.data == NULL ||
@@ -326,13 +328,15 @@ static int wb_external_cache_lookup(WOLFSSL_CTX* ctx)
             CheckSessionMatch(ssl, NULL) ||
             !CheckSessionMatch(ssl, cache.session))
         goto done;
-    if (GetSessionFromCache(ssl, output, 0) != WOLFSSL_FAILURE ||
+    if (GetSessionFromCache(ssl, output, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
             cache.lookups != 0)
         goto done;
 
     ssl->options.haveSessionId = 1;
-    if (GetSessionFromCache(ssl, NULL, 0) != WOLFSSL_FAILURE ||
-            GetSessionFromCache(ssl, output, 1) != WOLFSSL_FAILURE ||
+    if (GetSessionFromCache(ssl, NULL, 0) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
+            GetSessionFromCache(ssl, output, 1) !=
+                WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
             cache.lookups != 0)
         goto done;
     if (GetSessionFromCache(ssl, output, 0) != WOLFSSL_SUCCESS ||
@@ -340,7 +344,8 @@ static int wb_external_cache_lookup(WOLFSSL_CTX* ctx)
         goto done;
 
     cache.session->version = MakeTLSv1_3();
-    if (GetSessionFromCache(ssl, output, 0) != WOLFSSL_FAILURE ||
+    if (GetSessionFromCache(ssl, output, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
             cache.lookups != 2)
         goto done;
     ssl->version = MakeTLSv1_3();
@@ -354,7 +359,8 @@ static int wb_external_cache_lookup(WOLFSSL_CTX* ctx)
     if (GetSessionFromCache(ssl, ssl->session, 0) != WOLFSSL_SUCCESS ||
             cache.lookups != 4 || cache.session != NULL)
         goto done;
-    if (GetSessionFromCache(ssl, output, 0) != WOLFSSL_FAILURE ||
+    if (GetSessionFromCache(ssl, output, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
             cache.lookups != 5)
         goto done;
     failed = 0;
@@ -459,10 +465,12 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
     /* A server with tickets uses its ticket lookup path instead. */
     ssl->options.side = WOLFSSL_SERVER_END;
     ssl->options.useTicket = 1;
-    if (GetSessionFromCache(ssl, ssl->session, 0) != WOLFSSL_FAILURE)
+    if (GetSessionFromCache(ssl, ssl->session, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         goto done;
     ssl->options.useTicket = 0;
-    if (GetSessionFromCache(ssl, ssl->session, 0) != WOLFSSL_FAILURE)
+    if (GetSessionFromCache(ssl, ssl->session, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         goto done;
     ssl->options.side = WOLFSSL_CLIENT_END;
     ssl->options.useTicket = 1;
@@ -483,14 +491,14 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
         wb_fail_read_lock = 1;
         ret = GetSessionFromCache(ssl, destination, 0);
         wb_fail_read_lock = 0;
-        if (ret != WOLFSSL_FAILURE)
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
             goto done;
     }
 #endif
 
     cached = wolfSSL_GetSessionClient(ssl, serverId, sizeof(serverId));
     if (cached != locked ||
-        wolfSSL_SESSION_up_ref(cached) != WOLFSSL_FAILURE ||
+        wolfSSL_SESSION_up_ref(cached) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
         wolfSSL_GetSession(ssl, NULL, 0) != ssl->session ||
         wolfSSL_GetSession(ssl, secret, 0) != ssl->session ||
         XMEMCMP(secret, source->masterSecret, sizeof(secret)) != 0)
@@ -516,7 +524,7 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
         SetupSession(ssl);
     }
     ssl->options.side = WOLFSSL_SERVER_END;
-    if (wolfSSL_SetSession(ssl, cached) != WOLFSSL_FAILURE)
+    if (wolfSSL_SetSession(ssl, cached) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         goto done;
     ssl->options.side = WOLFSSL_NEITHER_END;
     if (wolfSSL_SetSession(ssl, cached) != WOLFSSL_SUCCESS ||
@@ -564,11 +572,12 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
         wb_fail_write_lock = 1;
         ret = GetSessionFromCache(ssl, ssl->session, 0);
         wb_fail_write_lock = 0;
-        if (ret != WOLFSSL_FAILURE)
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
             goto done;
     }
 #endif
-    if (GetSessionFromCache(ssl, ssl->session, 0) != WOLFSSL_FAILURE)
+    if (GetSessionFromCache(ssl, ssl->session, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         goto done;
     locked = NULL;
     if (TlsSessionCacheGetAndRdLock(id, &locked, &row,
@@ -583,7 +592,8 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
             WOLFSSL_CLIENT_END, 0, NULL) != 0)
         goto done;
     wolfSSL_CTX_flush_sessions(ctx, (long)source->bornOn + 1);
-    if (GetSessionFromCache(ssl, ssl->session, 0) != WOLFSSL_FAILURE ||
+    if (GetSessionFromCache(ssl, ssl->session, 0) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
         wolfSSL_GetSessionClient(ssl, serverId, sizeof(serverId)) != NULL)
         goto done;
 
@@ -694,7 +704,7 @@ static int wb_session_ems_policy(WOLFSSL_CTX* ctx)
     session->side = WOLFSSL_CLIENT_END;
     session->haveEMS = 1;
     if (wolfSSL_DisableExtendedMasterSecret(ssl) != WOLFSSL_SUCCESS ||
-        wolfSSL_SetSession(ssl, session) != WOLFSSL_FAILURE ||
+        wolfSSL_SetSession(ssl, session) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
         ssl->options.resuming)
         goto done;
 

@@ -63,13 +63,13 @@ int test_wolfSSL_certificate_buffer_options(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
     ExpectIntEQ(wolfSSL_CTX_use_certificate_buffer(NULL, cert, certSz,
-        WOLFSSL_FILETYPE_ASN1), BAD_FUNC_ARG);
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wolfSSL_CTX_use_certificate_buffer(ctx, cert, certSz, -1),
-        WOLFSSL_BAD_FILETYPE);
+        WC_NO_ERR_TRACE(WOLFSSL_BAD_FILETYPE));
     ExpectIntEQ(wolfSSL_CTX_use_certificate_buffer(ctx, cert, -1,
-        WOLFSSL_FILETYPE_ASN1), BAD_FUNC_ARG);
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wolfSSL_use_certificate_buffer(NULL, cert, certSz,
-        WOLFSSL_FILETYPE_ASN1), BAD_FUNC_ARG);
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, NULL);
     ExpectIntEQ(wolfSSL_CTX_use_certificate_buffer(ctx, cert, certSz,
@@ -123,7 +123,8 @@ int test_wolfSSL_certificate_chain_buffer_reload(void)
         WOLFSSL_SUCCESS);
     ExpectIntEQ(ssl->buffers.certChainCnt, 2);
     ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_buffer(ctx,
-        (const byte*)trailer, sizeof(trailer) - 1), ASN_NO_PEM_HEADER);
+        (const byte*)trailer, sizeof(trailer) - 1),
+            WC_NO_ERR_TRACE(ASN_NO_PEM_HEADER));
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
@@ -191,17 +192,17 @@ int test_wolfSSL_load_device_credentials(void)
             test_cert_device_cb, NULL) == 0;
     ExpectIntEQ(registered, 1);
     ExpectIntEQ(wolfSSL_CTX_use_certificate_id(NULL, deviceCertId, idSz,
-        device), WOLFSSL_FAILURE);
+        device), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_certificate_id(ctx, NULL, idSz, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_certificate_id(ctx, deviceCertId, 0, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_certificate_label(NULL, deviceCertLabel,
-        device), WOLFSSL_FAILURE);
+        device), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_certificate_label(ctx, NULL, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_certificate_label(ctx, "unknown", device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_certificate_label(ctx, deviceCertLabel,
         device), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_use_certificate_id(ctx, deviceCertId, idSz,
@@ -209,15 +210,15 @@ int test_wolfSSL_load_device_credentials(void)
 
 #ifdef WOLF_PRIVATE_KEY_ID
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_Id(NULL, deviceCertId, idSz,
-        device), WOLFSSL_FAILURE);
+        device), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_Id(ctx, NULL, idSz, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_Id(ctx, deviceCertId, -1, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_Label(NULL, deviceCertLabel,
-        device), WOLFSSL_FAILURE);
+        device), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_Label(ctx, NULL, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_Label(ctx, deviceCertLabel,
         device), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_Id_ex(ctx, deviceCertId, idSz,
@@ -225,15 +226,15 @@ int test_wolfSSL_load_device_credentials(void)
 
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     ExpectIntEQ(wolfSSL_use_PrivateKey_Id(NULL, deviceCertId, idSz, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_use_PrivateKey_Id(ssl, NULL, idSz, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_use_PrivateKey_Id(ssl, deviceCertId, -1, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_use_PrivateKey_Label(NULL, deviceCertLabel, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_use_PrivateKey_Label(ssl, NULL, device),
-        WOLFSSL_FAILURE);
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_use_PrivateKey_Label(ssl, deviceCertLabel, device),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_use_PrivateKey_Id_ex(ssl, deviceCertId, idSz,
@@ -722,7 +723,7 @@ int test_wolfSSL_get_chain_cert_pem(void)
         chain->certs[0].length = 0;
         ExpectNull(wolfSSL_get_chain_cert(chain, 0));
         ExpectIntEQ(wolfSSL_get_chain_cert_pem(chain, 0, pem, sizeof(pem),
-            &pemSz), BAD_FUNC_ARG);
+            &pemSz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         chain->certs[0].length = savedLength;
     }
 
@@ -3317,20 +3318,24 @@ int test_wolfSSL_cert_api_arg_guards(void)
         ExpectIntEQ(wolfSSL_CTX_set_client_cert_type(ctx, rpk, sizeof(rpk)),
             WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_CTX_set_client_cert_type(ctx, unsupported,
-            sizeof(unsupported)), BAD_FUNC_ARG);
+            sizeof(unsupported)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wolfSSL_set_server_cert_type(ssl, rpk, sizeof(rpk)),
             WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_set_server_cert_type(ssl, duplicate,
-            sizeof(duplicate)), BAD_FUNC_ARG);
+            sizeof(duplicate)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wolfSSL_set_server_cert_type(ssl, certTypes,
             sizeof(certTypes)), WOLFSSL_SUCCESS);
     }
 
     /* A negative length is invalid even when no list is supplied. */
-    ExpectIntEQ(wolfSSL_CTX_set_client_cert_type(ctx, NULL, -1), BAD_FUNC_ARG);
-    ExpectIntEQ(wolfSSL_CTX_set_server_cert_type(ctx, NULL, -1), BAD_FUNC_ARG);
-    ExpectIntEQ(wolfSSL_set_client_cert_type(ssl, NULL, -1), BAD_FUNC_ARG);
-    ExpectIntEQ(wolfSSL_set_server_cert_type(ssl, NULL, -1), BAD_FUNC_ARG);
+    ExpectIntEQ(wolfSSL_CTX_set_client_cert_type(ctx, NULL, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_set_server_cert_type(ctx, NULL, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_set_client_cert_type(ssl, NULL, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_set_server_cert_type(ssl, NULL, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wolfSSL_set_server_cert_type(ssl, NULL, 0), WOLFSSL_SUCCESS);
 
     /* negotiated type read back before any handshake, and through NULL */

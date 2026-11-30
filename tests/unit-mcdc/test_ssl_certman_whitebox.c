@@ -114,14 +114,15 @@ static int wb_certman_mutex_errors(WOLFSSL_CERT_MANAGER* cm)
     wolfSSL_CertManagerFree(failedCm);
 
     wb_failed_lock = &cm->caLock;
-    if (wolfSSL_CertManagerUnloadCAs(cm) != BAD_MUTEX_E ||
-        wolfSSL_CertManagerUnloadTypeCerts(cm, WOLFSSL_USER_CA) != BAD_MUTEX_E)
+    if (wolfSSL_CertManagerUnloadCAs(cm) != WC_NO_ERR_TRACE(BAD_MUTEX_E) ||
+        wolfSSL_CertManagerUnloadTypeCerts(cm,
+            WOLFSSL_USER_CA) != WC_NO_ERR_TRACE(BAD_MUTEX_E))
         failed = 1;
     wb_failed_lock = NULL;
 
-    if (wolfSSL_CertManagerUnloadCAs(NULL) != BAD_FUNC_ARG ||
+    if (wolfSSL_CertManagerUnloadCAs(NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
         wolfSSL_CertManagerUnloadTypeCerts(NULL, WOLFSSL_USER_CA) !=
-            BAD_FUNC_ARG ||
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
         wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS ||
         wolfSSL_CertManagerUnloadTypeCerts(cm, WOLFSSL_USER_CA) !=
             WOLFSSL_SUCCESS)
@@ -160,9 +161,9 @@ static int wb_certman_alloc_errors(WOLFSSL_CERT_MANAGER* cm)
         WOLFSSL_FILETYPE_ASN1);
     mcdc_fa_restore();
 
-    if (ret != WOLFSSL_FATAL_ERROR ||
+    if (ret != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
         wolfSSL_CertManagerLoadCABuffer(NULL, cert, length,
-            WOLFSSL_FILETYPE_ASN1) != WOLFSSL_FATAL_ERROR ||
+            WOLFSSL_FILETYPE_ASN1) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
         wolfSSL_CertManagerLoadCABuffer(cm, cert, length,
             WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS ||
         wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS)
@@ -179,7 +180,7 @@ static int wb_crl_enable_failures(WOLFSSL_CERT_MANAGER* cm)
     int ret, failed = 0;
 
     if (wolfSSL_CertManagerLoadCRLBuffer(cm, NULL, sizeof(der),
-            WOLFSSL_FILETYPE_ASN1) != BAD_FUNC_ARG)
+            WOLFSSL_FILETYPE_ASN1) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
 
     /* Fail before any of the loaders opens a file or decodes a CRL. */
@@ -188,7 +189,7 @@ static int wb_crl_enable_failures(WOLFSSL_CERT_MANAGER* cm)
     ret = wolfSSL_CertManagerLoadCRLBuffer(cm, der, sizeof(der),
         WOLFSSL_FILETYPE_ASN1);
     mcdc_fa_restore();
-    if (ret != WOLFSSL_FATAL_ERROR || cm->crl != NULL)
+    if (ret != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) || cm->crl != NULL)
         failed = 1;
 
     /* With allocation restored the loader reaches decoding. An empty DER
@@ -204,9 +205,9 @@ static int wb_crl_enable_failures(WOLFSSL_CERT_MANAGER* cm)
         failed = 1;
 #ifndef NO_FILESYSTEM
     if (wolfSSL_CertManagerLoadCRL(cm, NULL, WOLFSSL_FILETYPE_PEM, 0) !=
-            BAD_FUNC_ARG ||
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
         wolfSSL_CertManagerLoadCRLFile(cm, NULL, WOLFSSL_FILETYPE_PEM) !=
-            BAD_FUNC_ARG)
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
 
     mcdc_fa_install();
@@ -214,7 +215,7 @@ static int wb_crl_enable_failures(WOLFSSL_CERT_MANAGER* cm)
     ret = wolfSSL_CertManagerLoadCRL(cm, "./certs/crl",
         WOLFSSL_FILETYPE_PEM, 0);
     mcdc_fa_restore();
-    if (ret != WOLFSSL_FATAL_ERROR || cm->crl != NULL)
+    if (ret != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) || cm->crl != NULL)
         failed = 1;
     (void)wolfSSL_CertManagerLoadCRL(cm, "./certs/crl",
         WOLFSSL_FILETYPE_PEM, 0);
@@ -232,14 +233,14 @@ static int wb_crl_enable_failures(WOLFSSL_CERT_MANAGER* cm)
     ret = wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.pem",
         WOLFSSL_FILETYPE_PEM);
     mcdc_fa_restore();
-    if (ret != WOLFSSL_FATAL_ERROR || cm->crl != NULL)
+    if (ret != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) || cm->crl != NULL)
         failed = 1;
     ret = wolfSSL_CertManagerLoadCRLFile(cm, "./certs/no-such-crl.pem",
         WOLFSSL_FILETYPE_PEM);
     if (ret >= 0 || cm->crl == NULL)
         failed = 1;
     if (wolfSSL_CertManagerLoadCRLFile(cm, "./certs/no-such-crl.pem",
-            WOLFSSL_FILETYPE_PEM) != WOLFSSL_BAD_FILE)
+            WOLFSSL_FILETYPE_PEM) != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
         failed = 1;
     if (wolfSSL_CertManagerFreeCRL(cm) != WOLFSSL_SUCCESS)
         failed = 1;

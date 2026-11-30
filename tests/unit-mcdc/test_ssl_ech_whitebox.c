@@ -80,7 +80,7 @@ static int wb_config_selection(WOLFSSL_CTX* ctx)
         return 1;
     c16toa((word16)length, wire);
     if (wolfSSL_local_SetEchConfigsEx(&parsed, ctx->heap, wire, length + 2) !=
-            UNSUPPORTED_SUITE || parsed != NULL)
+            WC_NO_ERR_TRACE(UNSUPPORTED_SUITE) || parsed != NULL)
         failed = 1;
     wolfSSL_local_FreeEchConfigs(parsed, ctx->heap);
     parsed = NULL;
@@ -88,7 +88,7 @@ static int wb_config_selection(WOLFSSL_CTX* ctx)
     /* RFC 8701 reserves 0x0a0a for exercising extensibility. */
     c16toa(0x0a0a, wire + 2);
     if (wolfSSL_local_SetEchConfigsEx(&parsed, ctx->heap, wire, length + 2) !=
-            UNSUPPORTED_PROTO_VERSION || parsed != NULL)
+            WC_NO_ERR_TRACE(UNSUPPORTED_PROTO_VERSION) || parsed != NULL)
         failed = 1;
     wolfSSL_local_FreeEchConfigs(parsed, ctx->heap);
     parsed = NULL;
@@ -100,7 +100,7 @@ static int wb_config_selection(WOLFSSL_CTX* ctx)
     mcdc_fa_install();
     mcdc_fa_arm_only(1);
     if (wolfSSL_local_SetEchConfigsEx(&parsed, ctx->heap, wire, length) !=
-            MEMORY_E || parsed != NULL)
+            WC_NO_ERR_TRACE(MEMORY_E) || parsed != NULL)
         failed = 1;
     mcdc_fa_restore();
     wolfSSL_local_FreeEchConfigs(parsed, ctx->heap);
@@ -126,24 +126,28 @@ static int wb_config_queries(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
     XMEMSET(tooLong, 'a', sizeof(tooLong) - 1);
     tooLong[sizeof(tooLong) - 1] = '\0';
 
-    if (wolfSSL_local_GetEchConfig(&config, NULL, &size) != BAD_FUNC_ARG)
+    if (wolfSSL_local_GetEchConfig(&config, NULL, &size) !=
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     config.publicName = tooLong;
-    if (wolfSSL_local_GetEchConfig(&config, NULL, &size) != BAD_FUNC_ARG)
+    if (wolfSSL_local_GetEchConfig(&config, NULL, &size) !=
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
 
     if (wolfSSL_CTX_GenerateEchConfig(ctx, "example.com",
             DHKEM_P256_HKDF_SHA256, HKDF_SHA256, HPKE_AES_128_GCM) !=
             WOLFSSL_SUCCESS)
         return 1;
-    if (wolfSSL_local_GetEchConfig(ctx->echConfigs, NULL, &size) != LENGTH_ONLY_E
+    if (wolfSSL_local_GetEchConfig(ctx->echConfigs, NULL,
+        &size) != WC_NO_ERR_TRACE(LENGTH_ONLY_E)
             || size == 0)
         failed = 1;
 
     /* Receiving a config is insufficient until the retry is authenticated. */
     ssl->echRetryConfigs = ctx->echConfigs;
     size = sizeof(retry);
-    if (wolfSSL_GetEchRetryConfigs(ssl, retry, &size) != WOLFSSL_FATAL_ERROR)
+    if (wolfSSL_GetEchRetryConfigs(ssl, retry, &size) !=
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
         failed = 1;
     ssl->options.echRetryConfigsAccepted = 1;
     if (wolfSSL_GetEchRetryConfigs(ssl, retry, &size) != WOLFSSL_SUCCESS)

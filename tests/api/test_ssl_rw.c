@@ -2040,15 +2040,17 @@ int test_wolfSSL_shutdown_transport_outcomes(void)
 
         if (EXPECT_SUCCESS() && failSend) {
             wolfSSL_SSLSetIOSend(ssl_c, test_ssl_rw_fail_transport);
-            ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_shutdown(ssl_c),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
             ExpectIntEQ(ssl_c->options.sentNotify, 0);
-            ExpectIntEQ(ssl_c->error, SOCKET_ERROR_E);
+            ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(SOCKET_ERROR_E));
         }
         else if (EXPECT_SUCCESS()) {
             /* WANT_WRITE marks the alert queued. Retrying the same shutdown
              * flushes it before the connection waits for the reply. */
             test_memio_simulate_want_write(&io, 1, 1);
-            ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_shutdown(ssl_c),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
             ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_WANT_WRITE);
             ExpectIntEQ(ssl_c->options.sentNotify, 1);
             test_memio_simulate_want_write(&io, 1, 0);
@@ -2185,11 +2187,13 @@ int test_wolfSSL_SendUserCanceled_retry_quiet(void)
         wolfSSL_SetIOWriteCtx(ssl_c, &transport);
         wolfSSL_SSLSetIOSend(ssl_c, test_ssl_rw_send_after_cancel);
 
-        ExpectIntEQ(wolfSSL_SendUserCanceled(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_SendUserCanceled(ssl_c),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
         ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_WANT_WRITE);
         ExpectIntEQ(ssl_c->options.quietShutdown, 0);
 
-        ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_shutdown(ssl_c),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
         ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_WANT_WRITE);
         ExpectIntEQ(ssl_c->options.quietShutdown, 0);
 

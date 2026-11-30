@@ -63,16 +63,16 @@ int main(void)
 
     if (file == NULL)
         return 1;
-    if (wolfssl_file_len(NULL, &size) != WOLFSSL_BAD_FILE)
+    if (wolfssl_file_len(NULL, &size) != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
         failed = 1;
     if (wolfssl_file_len(file, &size) != 0 || size <= 0 || ftell(file) != 0)
         failed = 1;
 
     failSeek = SEEK_END;
-    if (wolfssl_file_len(file, &size) != WOLFSSL_BAD_FILE)
+    if (wolfssl_file_len(file, &size) != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
         failed = 1;
     failSeek = SEEK_SET;
-    if (wolfssl_file_len(file, &size) != WOLFSSL_BAD_FILE)
+    if (wolfssl_file_len(file, &size) != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
         failed = 1;
     failSeek = -1;
     fclose(file);
@@ -83,10 +83,10 @@ int main(void)
     static_buffer_init(&content, buffer, (word32)sizeof(buffer));
 #endif
     if (wolfssl_read_file_static(NULL, &content, NULL, DYNAMIC_TYPE_FILE,
-            &size) != WOLFSSL_BAD_FILE)
+            &size) != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
         failed = 1;
     if (wolfssl_read_file_static("./certs/no-such-file.der", &content, NULL,
-            DYNAMIC_TYPE_FILE, &size) != WOLFSSL_BAD_FILE)
+            DYNAMIC_TYPE_FILE, &size) != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
         failed = 1;
     if (wolfssl_read_file_static(path, &content, NULL, DYNAMIC_TYPE_FILE,
             &size) != 0 || size <= 0)
@@ -100,7 +100,7 @@ int main(void)
 #endif
     shortRead = 1;
     if (wolfssl_read_file_static(path, &content, NULL, DYNAMIC_TYPE_FILE,
-            &size) != WOLFSSL_BAD_FILE)
+            &size) != WC_NO_ERR_TRACE(WOLFSSL_BAD_FILE))
         failed = 1;
     shortRead = 0;
     static_buffer_free(&content, NULL, DYNAMIC_TYPE_FILE);
