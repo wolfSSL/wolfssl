@@ -3336,7 +3336,7 @@ static int test_tls_session_no_version(void)
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
-    defined(HAVE_SESSION_TICKET)
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
 /* A TLS 1.3 session that the client's options, wolfSSL_SetVersion() maximum,
  * set before or after it, or CTX maximum rule out is not resumed. */
 static int test_tls_session_over_cap(int mode)
@@ -3596,10 +3596,11 @@ static int test_tls_rw_starts_masked(int onServer, int direct)
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
-    defined(HAVE_SESSION_TICKET)
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
 /* A fixed TLS 1.3 client that took a TLS 1.2 session still takes a TLS 1.3
- * one, and does a full TLS 1.3 handshake when its options disable TLS 1.2. */
-static int test_tls_session_fixed_after_lower(int masked)
+ * one, and does a full TLS 1.3 handshake when its options disable TLS 1.2 or
+ * its minimum is raised to TLS 1.3 afterwards. */
+static int test_tls_session_fixed_after_lower(int mode)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
@@ -3639,14 +3640,18 @@ static int test_tls_session_fixed_after_lower(int masked)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfSSLv23_server_method), 0);
-    if (masked)
+    if (mode == 1)
         (void)wolfSSL_set_options(ssl_c, WOLFSSL_OP_NO_TLSv1_2);
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess12), WOLFSSL_SUCCESS);
-    if (!masked)
+    if (mode == 0)
         ExpectIntEQ(wolfSSL_set_session(ssl_c, sess13), WOLFSSL_SUCCESS);
+    if (mode == 2) {
+        ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c, WOLFSSL_TLSV1_3),
+            WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_3_VERSION);
-    ExpectIntEQ(wolfSSL_session_reused(ssl_c), !masked);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), mode == 0);
 
     wolfSSL_SESSION_free(sess12);
     wolfSSL_SESSION_free(sess13);
@@ -3705,8 +3710,8 @@ static int test_tls_session_refused_keeps_ems(void)
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
     defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12)
 /* An SSL option does not lift an SSL past the CTX maximum it was created
- * with. */
-static int test_tls_lift_past_ctx_max(int onServer)
+ * with, also after the CTX maximum is raised. */
+static int test_tls_lift_past_ctx_max(int onServer, int raiseCtx)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
@@ -3720,6 +3725,10 @@ static int test_tls_lift_past_ctx_max(int onServer)
         TLS1_2_VERSION), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    if (raiseCtx) {
+        ExpectIntEQ(wolfSSL_CTX_set_max_proto_version(onServer ? ctx_s :
+            ctx_c, TLS1_3_VERSION), WOLFSSL_SUCCESS);
+    }
     (void)wolfSSL_clear_options(onServer ? ssl_s : ssl_c,
         WOLFSSL_OP_NO_TLSv1_3);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -3829,6 +3838,64 @@ static int test_tls_read_early_data_no_version(void)
 #endif
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12)
+/* A side whose options disable TLS 1.3 completes TLS 1.2 through repeated
+ * direct TLS 1.3 handshake calls when each flight first gets WANT_WRITE. */
+static int test_tls13_api_masked_want_write(int onServer)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL* ssl = NULL;
+    WOLFSSL* peer = NULL;
+    struct test_memio_ctx test_ctx;
+    int i;
+    int j;
+    int ret;
+    int err;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ssl = onServer ? ssl_s : ssl_c;
+    peer = onServer ? ssl_c : ssl_s;
+    (void)wolfSSL_set_options(ssl, WOLFSSL_OP_NO_TLSv1_3);
+    for (i = 0; EXPECT_SUCCESS() && i < 10 &&
+            (!wolfSSL_is_init_finished(ssl_c) ||
+             !wolfSSL_is_init_finished(ssl_s)); i++) {
+        err = WOLFSSL_ERROR_WANT_WRITE;
+        for (j = 0; EXPECT_SUCCESS() && j < 2 &&
+                err == WOLFSSL_ERROR_WANT_WRITE; j++) {
+            test_memio_simulate_want_write(&test_ctx, !onServer, j == 0);
+            ret = onServer ? wolfSSL_accept_TLSv13(ssl) :
+                wolfSSL_connect_TLSv13(ssl);
+            err = wolfSSL_get_error(ssl, ret);
+            ExpectTrue(ret == WOLFSSL_SUCCESS ||
+                err == WOLFSSL_ERROR_WANT_READ ||
+                (j == 0 && err == WOLFSSL_ERROR_WANT_WRITE));
+        }
+        if (EXPECT_SUCCESS() && !wolfSSL_is_init_finished(peer)) {
+            ret = onServer ? wolfSSL_connect(peer) : wolfSSL_accept(peer);
+            if (ret != WOLFSSL_SUCCESS) {
+                ExpectIntEQ(wolfSSL_get_error(peer, ret),
+                    WOLFSSL_ERROR_WANT_READ);
+            }
+        }
+    }
+    ExpectTrue(wolfSSL_is_init_finished(ssl_c));
+    ExpectTrue(wolfSSL_is_init_finished(ssl_s));
+    ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_2_VERSION);
+    ExpectIntEQ(wolfSSL_version(ssl_s), TLS1_2_VERSION);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(OLD_HELLO_ALLOWED) && defined(WOLFSSL_TLS13) && \
     !defined(WOLFSSL_NO_TLS12)
 /* A server whose options disable every version, or its fixed version, refuses
@@ -3879,8 +3946,10 @@ int test_tls_max_proto_fixed(void)
     ExpectIntEQ(test_tls_options_lift(1, 0), TEST_SUCCESS);
     ExpectIntEQ(test_tls_options_lift(0, 1), TEST_SUCCESS);
     ExpectIntEQ(test_tls_options_lift(1, 1), TEST_SUCCESS);
-    ExpectIntEQ(test_tls_lift_past_ctx_max(0), TEST_SUCCESS);
-    ExpectIntEQ(test_tls_lift_past_ctx_max(1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_lift_past_ctx_max(0, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_lift_past_ctx_max(1, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_lift_past_ctx_max(0, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_lift_past_ctx_max(1, 1), TEST_SUCCESS);
     ExpectIntEQ(test_tls_fixed_version_masked(), TEST_SUCCESS);
 #ifdef WOLFSSL_EARLY_DATA
     ExpectIntEQ(test_tls_read_early_data_lifted(wolfSSLv23_server_method),
@@ -3911,7 +3980,7 @@ int test_tls_max_proto_fixed(void)
 #ifndef NO_SESSION_CACHE
     ExpectIntEQ(test_tls_session_no_version(), TEST_SUCCESS);
 #endif
-#ifdef HAVE_SESSION_TICKET
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
     ExpectIntEQ(test_tls_session_over_cap(1), TEST_SUCCESS);
     ExpectIntEQ(test_tls_session_over_cap(0), TEST_SUCCESS);
     ExpectIntEQ(test_tls_session_over_cap(3), TEST_SUCCESS);
@@ -3923,9 +3992,10 @@ int test_tls_max_proto_fixed(void)
     ExpectIntEQ(test_tls_session_after_lift(), TEST_SUCCESS);
 #endif
 #endif
-#ifdef HAVE_SESSION_TICKET
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
     ExpectIntEQ(test_tls_session_fixed_after_lower(0), TEST_SUCCESS);
     ExpectIntEQ(test_tls_session_fixed_after_lower(1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_session_fixed_after_lower(2), TEST_SUCCESS);
 #endif
 #if !defined(NO_SESSION_CACHE) && defined(HAVE_EXTENDED_MASTER)
     ExpectIntEQ(test_tls_session_refused_keeps_ems(), TEST_SUCCESS);
@@ -3938,6 +4008,8 @@ int test_tls_max_proto_fixed(void)
     ExpectIntEQ(test_tls_rw_starts_masked(0, 0), TEST_SUCCESS);
     ExpectIntEQ(test_tls_rw_starts_masked(0, 1), TEST_SUCCESS);
     ExpectIntEQ(test_tls_rw_starts_masked(1, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_api_masked_want_write(0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_api_masked_want_write(1), TEST_SUCCESS);
 #endif
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(OLD_HELLO_ALLOWED) && defined(WOLFSSL_TLS13) && \

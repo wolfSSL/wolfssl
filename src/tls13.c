@@ -16994,9 +16994,6 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
 {
     int advanceState;
     int ret = 0;
-#if !defined(WOLFSSL_NO_TLS12) || !defined(NO_OLD_TLS)
-    byte prevMinor = 0;
-#endif
 
     WOLFSSL_ENTER("wolfSSL_connect_TLSv13");
 
@@ -17016,9 +17013,6 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
         return WOLFSSL_FATAL_ERROR;
     }
 
-#if !defined(WOLFSSL_NO_TLS12) || !defined(NO_OLD_TLS)
-    prevMinor = ssl->version.minor;
-#endif
     if (ssl->options.connectState == CONNECT_BEGIN &&
             (ret = SslReconcileVersion(ssl)) != 0) {
         ssl->error = ret;
@@ -17026,24 +17020,14 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
         return WOLFSSL_FATAL_ERROR;
     }
 #if !defined(WOLFSSL_NO_TLS12) || !defined(NO_OLD_TLS)
-    if (ssl->version.major != DTLS_MAJOR && ssl->version.minor != prevMinor &&
-            !IsAtLeastTLSv1_3(ssl->version)) {
+    if (!IsAtLeastTLSv1_3(ssl->version) && (ssl->options.downgrade ||
+            ssl->version.major == DTLS_MAJOR)) {
+        ssl->options.tls1_3 = 0;
     #ifdef WOLFSSL_EARLY_DATA
         ssl->earlyData = no_early_data;
     #endif
         return wolfSSL_connect(ssl);
     }
-#endif
-#ifdef WOLFSSL_DTLS
-    #if !defined(WOLFSSL_NO_TLS12) || !defined(NO_OLD_TLS)
-    if (ssl->version.major == DTLS_MAJOR && !IsAtLeastTLSv1_3(ssl->version)) {
-        ssl->options.tls1_3 = 0;
-        #ifdef WOLFSSL_EARLY_DATA
-        ssl->earlyData = no_early_data;
-        #endif
-        return wolfSSL_connect(ssl);
-    }
-    #endif
 #endif
 
     /* make sure this wolfSSL object has arrays and rng setup. Protects
@@ -18343,13 +18327,11 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
         WOLFSSL_ERROR(ssl->error);
         return WOLFSSL_FATAL_ERROR;
     }
-#ifdef WOLFSSL_DTLS
-    #if !defined(WOLFSSL_NO_TLS12) || !defined(NO_OLD_TLS)
-    if (ssl->version.major == DTLS_MAJOR && !IsAtLeastTLSv1_3(ssl->version)) {
+#if !defined(WOLFSSL_NO_TLS12) || !defined(NO_OLD_TLS)
+    if (!IsAtLeastTLSv1_3(ssl->version)) {
         ssl->options.tls1_3 = 0;
         return wolfSSL_accept(ssl);
     }
-    #endif
 #endif
 
     /* make sure this wolfSSL object has arrays and rng setup. Protects

@@ -6197,6 +6197,7 @@ struct Options {
     byte            minDowngrade;       /* minimum downgrade version */
     byte            maxVersionMinor;    /* maximum set by SetVersion. Version
                                          * negotiation does not change it. */
+    byte            methodMinor;        /* CTX method version at SSL setup */
     byte            connectState;       /* nonblocking resume */
     byte            acceptState;        /* nonblocking resume */
     byte            asyncState;         /* sub-state for enum asyncState */

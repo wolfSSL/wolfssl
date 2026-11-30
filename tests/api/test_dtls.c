@@ -18142,7 +18142,7 @@ static int test_dtls13_mask_server_sv(long clientOpts, long serverOpts)
     return EXPECT_RESULT();
 }
 
-#ifdef HAVE_SESSION_TICKET
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
 /* A session made with firstOpts and set before or after secondOpts, which
  * mask its version, is not resumed and expVersion is negotiated instead. */
 static int test_dtls13_mask_session_method(int sessionFirst, long firstOpts,
@@ -18220,7 +18220,8 @@ static int test_dtls13_mask_session(int sessionFirst, long firstOpts,
 }
 #endif
 
-#if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_EARLY_DATA)
+#if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_EARLY_DATA) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
 /* A DTLS 1.3 session set after the mask leaves the SSL at DTLS 1.2 when early
  * data starts the handshake, so it is refused and nothing is left pending. */
 static int test_dtls13_mask_early_data(void)
@@ -19592,7 +19593,7 @@ static int test_dtls13_mask_tls13_entry(int onCtx)
     return EXPECT_RESULT();
 }
 
-#ifdef HAVE_SESSION_TICKET
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
 /* Setting a DTLS 1.3 session and then a DTLS 1.2 one leaves tls1_3 set on a
  * DTLS 1.2 SSL; the hand-off between the entry points must not loop. */
 static int test_dtls13_stale_tls13_session(void)
@@ -19901,7 +19902,7 @@ int test_dtls13_no_tls13_option(void)
 #ifndef NO_OLD_TLS
     ExpectIntEQ(test_dtls13_ctx_max_dtls10(), TEST_SUCCESS);
 #endif
-#ifdef HAVE_SESSION_TICKET
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
     ExpectIntEQ(test_dtls13_stale_tls13_session(), TEST_SUCCESS);
 #endif
     ExpectIntEQ(test_dtls13_ctx_min_proto_zero(), TEST_SUCCESS);
@@ -19912,7 +19913,7 @@ int test_dtls13_no_tls13_option(void)
     ExpectIntEQ(test_dtls13_mask_max_in_client_hello(1), TEST_SUCCESS);
     ExpectIntEQ(test_dtls13_mask_max_in_client_hello(2), TEST_SUCCESS);
 #endif
-#ifdef HAVE_SESSION_TICKET
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
     ExpectIntEQ(test_dtls13_mask_session(0, 0, WOLFSSL_OP_NO_TLSv1_3,
         DTLS1_2_VERSION), TEST_SUCCESS);
     ExpectIntEQ(test_dtls13_mask_session(1, 0, WOLFSSL_OP_NO_TLSv1_3,
@@ -19928,7 +19929,8 @@ int test_dtls13_no_tls13_option(void)
     ExpectIntEQ(test_dtls13_mask_server_sv(WOLFSSL_OP_NO_TLSv1_1,
         WOLFSSL_OP_NO_TLSv1_2), TEST_SUCCESS);
 #endif
-#if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_EARLY_DATA)
+#if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_EARLY_DATA) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
     ExpectIntEQ(test_dtls13_mask_early_data(), TEST_SUCCESS);
 #endif
 #if defined(HAVE_SESSION_TICKET) && defined(HAVE_EXTENDED_MASTER) && \

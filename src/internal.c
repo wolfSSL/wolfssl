@@ -8165,11 +8165,11 @@ void InitSSL_CTX_Suites(const WOLFSSL_CTX* ctx, Suites* suites)
 ProtocolVersion SslNewestVersion(const WOLFSSL* ssl)
 {
     ProtocolVersion pv = ssl->version;
-    byte methodMinor = ssl->ctx->method->version.minor;
+    byte methodMinor = ssl->options.methodMinor;
 
     if (ssl->options.downgrade && (ssl->options.dtls ?
             methodMinor < pv.minor : methodMinor > pv.minor)) {
-        pv = ssl->ctx->method->version;
+        pv.minor = methodMinor;
     }
     return pv;
 }
@@ -8179,7 +8179,7 @@ ProtocolVersion SslNewestVersion(const WOLFSSL* ssl)
 byte SslMaxMinor(const WOLFSSL* ssl)
 {
     byte maxMinor = ssl->options.downgrade ? SslNewestVersion(ssl).minor :
-        ssl->ctx->method->version.minor;
+        ssl->options.methodMinor;
 
     if (ssl->options.versionSet && ssl->version.major != DTLS_MAJOR &&
             ssl->options.maxVersionMinor < maxMinor) {
@@ -8717,8 +8717,10 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     }
 #endif
     if (!ssl->msgsReceived.got_client_hello &&
-            !ssl->msgsReceived.got_server_hello)
+            !ssl->msgsReceived.got_server_hello) {
         ssl->version = ctx->method->version;
+        ssl->options.methodMinor = ctx->method->version.minor;
+    }
 #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
     ssl->options.mask = ctx->mask;
     ssl->options.minProto = ctx->minProto;
@@ -37517,8 +37519,10 @@ int DecodeAltPrivateKey(WOLFSSL *ssl, word32* sigLen)
         return 0;
     #else
         int ret = 0;
+        ProtocolVersion pv = ssl->ctx->method->version;
 
-        if (IsAtLeastTLSv1_3(ssl->ctx->method->version)) {
+        pv.minor = ssl->options.methodMinor;
+        if (IsAtLeastTLSv1_3(pv)) {
             ret = 1;
         }
 
@@ -38718,7 +38722,7 @@ static int IsTls13CipherSuite(byte first, byte second)
             else
     #endif /* WOLFSSL_TLS13 */
             if (ssl->ctx->method->version.major == SSLv3_MAJOR &&
-                ssl->ctx->method->version.minor == TLSv1_2_MINOR &&
+                ssl->options.methodMinor == TLSv1_2_MINOR &&
                 (wolfSSL_get_options(ssl) & WOLFSSL_OP_NO_TLSv1_2) == 0) {
                 /* TLS v1.2 capable client not allowed to downgrade when
                  * connecting to TLS v1.2 capable server.
@@ -42647,7 +42651,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             else
 #endif
             if (ssl->ctx->method->version.major == SSLv3_MAJOR &&
-                ssl->ctx->method->version.minor == TLSv1_2_MINOR &&
+                ssl->options.methodMinor == TLSv1_2_MINOR &&
                 (wolfSSL_get_options(ssl) & WOLFSSL_OP_NO_TLSv1_2) == 0 &&
                 !IsAtLeastTLSv1_2(ssl)) {
                 /* TLS v1.2 capable server downgraded. */

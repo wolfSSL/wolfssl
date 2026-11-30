@@ -5218,11 +5218,16 @@ int SslReconcileVersion(WOLFSSL* ssl)
         ssl->session->version.major != 0 &&
         ssl->options.side != WOLFSSL_SERVER_END;
     if (!ssl->options.downgrade) {
-        if (!SslFixedVersionMasked(ssl))
+        /* A session version the options rule out gives way to the SSL's own
+         * version. */
+        if (resuming && ssl->version.minor != maxMinor) {
+            if (SslAllowedMinor(ssl, ssl->version.minor) == ssl->version.minor)
+                minor = ssl->version.minor;
+            else if (SslAllowedMinor(ssl, maxMinor) == maxMinor)
+                minor = maxMinor;
+        }
+        else if (!SslFixedVersionMasked(ssl))
             minor = ssl->version.minor;
-        /* A masked session version gives way to the SSL's own version. */
-        else if (resuming && SslAllowedMinor(ssl, maxMinor) == maxMinor)
-            minor = maxMinor;
     }
     else {
         /* DTLS minors count down. */
