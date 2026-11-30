@@ -24,6 +24,24 @@
 #include <tests/api/api.h>
 #include <tests/api/test_pkcs11.h>
 
+/* The AES-CBC test needs wc_AesCbcEncrypt/Decrypt to dispatch through the
+ * crypto callback. These ports implement AES-CBC themselves and never ask the
+ * device, so the mock token would not be used. */
+#if defined(HAVE_PKCS11) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
+    defined(HAVE_AES_DECRYPT) && defined(WOLFSSL_AES_128) && \
+    !defined(NO_PKCS11_AES) && !defined(NO_PKCS11_AESCBC) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_AES) && !defined(WOLFSSL_AFALG) && \
+    !(defined(WOLFSSL_KCAPI_AES) && !defined(WOLFSSL_NO_KCAPI_AES_CBC)) && \
+    !defined(WOLFSSL_DEVCRYPTO_CBC) && \
+    !(defined(WOLFSSL_HAVE_PSA) && !defined(WOLFSSL_PSA_NO_AES)) && \
+    !(defined(WOLFSSL_IMX6_CAAM) && !defined(NO_IMX6_CAAM_AES) && \
+      !defined(WOLFSSL_QNX_CAAM)) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_NXP_HASHCRYPT_AES)
+    #define TEST_PKCS11_AES_CBC
+    #include <wolfssl/wolfcrypt/aes.h>
+    #include <wolfssl/wolfcrypt/wc_pkcs11.h>
+#endif
+
 #if defined(HAVE_PKCS11) && !defined(WC_NO_RNG)
 
 #include <wolfssl/wolfcrypt/ecc.h>
@@ -119,15 +137,6 @@ static CK_RV test_pkcs11_create_object(CK_SESSION_HANDLE session,
         return CKR_MECHANISM_INVALID;
 
     *object = 1;
-    return CKR_OK;
-}
-
-static CK_RV test_pkcs11_destroy_object(CK_SESSION_HANDLE session,
-    CK_OBJECT_HANDLE object)
-{
-    (void)session;
-    (void)object;
-
     return CKR_OK;
 }
 #endif
@@ -497,6 +506,18 @@ static CK_RV test_pkcs11_rd_get_attr(CK_SESSION_HANDLE session,
 }
 #endif /* TEST_PKCS11_VALUE_READ */
 #endif /* HAVE_PKCS11 && !WC_NO_RNG */
+
+#if defined(TEST_PKCS11_ECDSA) || defined(TEST_PKCS11_VALUE_READ) || \
+    defined(TEST_PKCS11_AES_CTR) || defined(TEST_PKCS11_AES_CBC)
+static CK_RV test_pkcs11_destroy_object(CK_SESSION_HANDLE session,
+    CK_OBJECT_HANDLE object)
+{
+    (void)session;
+    (void)object;
+
+    return CKR_OK;
+}
+#endif
 
 int test_wc_Pkcs11_ValueRead(void)
 {
@@ -3156,16 +3177,7 @@ int test_wc_Pkcs11_AesCtrStream(void)
     return EXPECT_RESULT();
 }
 
-#if defined(HAVE_PKCS11) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
-    defined(HAVE_AES_DECRYPT) && defined(WOLFSSL_AES_128) && \
-    !defined(NO_PKCS11_AES) && !defined(NO_PKCS11_AESCBC) && \
-    !defined(WOLF_CRYPTO_CB_ONLY_AES)
-    #define TEST_PKCS11_AES_CBC
-#endif
-
 #ifdef TEST_PKCS11_AES_CBC
-#include <wolfssl/wolfcrypt/aes.h>
-#include <wolfssl/wolfcrypt/wc_pkcs11.h>
 
 #define TEST_PKCS11_AES_DEVID 0x7033
 
@@ -3175,13 +3187,19 @@ int test_wc_Pkcs11_AesCtrStream(void)
 static byte   test_pkcs11_aes_key[AES_256_KEY_SIZE];
 static word32 test_pkcs11_aes_keySz = 0;
 static byte   test_pkcs11_aes_iv[WC_AES_BLOCK_SIZE];
+/* Error injection: C_Encrypt/C_Decrypt report one block less output. */
+static int    test_pkcs11_aes_short_out = 0;
+/* Error injection: C_Encrypt/C_Decrypt write the output then fail. */
+static int    test_pkcs11_aes_fail = 0;
+/* Token reports CKM_AES_CBC as unsupported: wolfCrypt uses software. */
+static int    test_pkcs11_aes_no_mech = 0;
 
 static CK_RV test_pkcs11_aes_mech_info(CK_SLOT_ID slotId,
     CK_MECHANISM_TYPE type, CK_MECHANISM_INFO_PTR info)
 {
     (void)slotId;
 
-    if (type != CKM_AES_CBC || info == NULL)
+    if (type != CKM_AES_CBC || info == NULL || test_pkcs11_aes_no_mech)
         return CKR_MECHANISM_INVALID;
 
     XMEMSET(info, 0, sizeof(*info));
@@ -3212,15 +3230,6 @@ static CK_RV test_pkcs11_aes_create_object(CK_SESSION_HANDLE session,
     }
 
     *object = 1;
-    return CKR_OK;
-}
-
-static CK_RV test_pkcs11_aes_destroy_object(CK_SESSION_HANDLE session,
-    CK_OBJECT_HANDLE object)
-{
-    (void)session;
-    (void)object;
-
     return CKR_OK;
 }
 
@@ -3269,15 +3278,29 @@ static CK_RV test_pkcs11_aes_op(int enc, CK_BYTE_PTR in, CK_ULONG inLen,
 static CK_RV test_pkcs11_aes_encrypt(CK_SESSION_HANDLE session,
     CK_BYTE_PTR in, CK_ULONG inLen, CK_BYTE_PTR out, CK_ULONG_PTR outLen)
 {
+    CK_RV rv;
+
     (void)session;
-    return test_pkcs11_aes_op(1, in, inLen, out, outLen);
+    rv = test_pkcs11_aes_op(1, in, inLen, out, outLen);
+    if (rv == CKR_OK && test_pkcs11_aes_short_out)
+        *outLen -= WC_AES_BLOCK_SIZE;
+    if (rv == CKR_OK && test_pkcs11_aes_fail)
+        rv = CKR_MECHANISM_INVALID;
+    return rv;
 }
 
 static CK_RV test_pkcs11_aes_decrypt(CK_SESSION_HANDLE session,
     CK_BYTE_PTR in, CK_ULONG inLen, CK_BYTE_PTR out, CK_ULONG_PTR outLen)
 {
+    CK_RV rv;
+
     (void)session;
-    return test_pkcs11_aes_op(0, in, inLen, out, outLen);
+    rv = test_pkcs11_aes_op(0, in, inLen, out, outLen);
+    if (rv == CKR_OK && test_pkcs11_aes_short_out)
+        *outLen -= WC_AES_BLOCK_SIZE;
+    if (rv == CKR_OK && test_pkcs11_aes_fail)
+        rv = CKR_MECHANISM_INVALID;
+    return rv;
 }
 #endif /* TEST_PKCS11_AES_CBC */
 
@@ -3301,6 +3324,7 @@ int test_wc_Pkcs11_AesCbcChain(void)
     byte refCt[sizeof(msg)];
     byte ct[sizeof(msg)];
     byte pt[sizeof(msg)];
+    byte zero[sizeof(msg)];
     const word32 half = sizeof(msg) / 2;
     Pkcs11Token token;
     CK_FUNCTION_LIST func;
@@ -3315,7 +3339,7 @@ int test_wc_Pkcs11_AesCbcChain(void)
     XMEMSET(&func, 0, sizeof(func));
     func.C_GetMechanismInfo = test_pkcs11_aes_mech_info;
     func.C_CreateObject = test_pkcs11_aes_create_object;
-    func.C_DestroyObject = test_pkcs11_aes_destroy_object;
+    func.C_DestroyObject = test_pkcs11_destroy_object;
     func.C_EncryptInit = test_pkcs11_aes_op_init;
     func.C_Encrypt = test_pkcs11_aes_encrypt;
     func.C_DecryptInit = test_pkcs11_aes_op_init;
@@ -3376,6 +3400,85 @@ int test_wc_Pkcs11_AesCbcChain(void)
     ExpectIntEQ(wc_AesCbcDecrypt(&hw, pt + half, pt + half, half), 0);
     ExpectBufEQ(pt, msg, half);
     ExpectBufEQ(pt + half, msg + half, half);
+    wc_AesFree(&hw);
+
+    /* Partial-block encrypt is rejected. */
+    XMEMSET(&hw, 0, sizeof(hw));
+    ExpectIntEQ(wc_AesInit(&hw, NULL, TEST_PKCS11_AES_DEVID), 0);
+    ExpectIntEQ(wc_AesSetKey(&hw, key, sizeof(key), iv, AES_ENCRYPTION), 0);
+    ExpectIntEQ(wc_AesCbcEncrypt(&hw, ct, msg, WC_AES_BLOCK_SIZE + 5),
+        WC_NO_ERR_TRACE(BAD_LENGTH_E));
+    wc_AesFree(&hw);
+
+    /* Token returning a short output length is a failure: the output is
+     * wiped and the IV is left unchanged. */
+    XMEMSET(zero, 0, sizeof(zero));
+    test_pkcs11_aes_short_out = 1;
+    XMEMSET(&hw, 0, sizeof(hw));
+    ExpectIntEQ(wc_AesInit(&hw, NULL, TEST_PKCS11_AES_DEVID), 0);
+    ExpectIntEQ(wc_AesSetKey(&hw, key, sizeof(key), iv, AES_ENCRYPTION), 0);
+    ExpectIntEQ(wc_AesCbcEncrypt(&hw, ct, msg, sizeof(msg)),
+        WC_NO_ERR_TRACE(WC_HW_E));
+    ExpectBufEQ(ct, zero, sizeof(ct));
+    ExpectBufEQ((byte*)hw.reg, iv, WC_AES_BLOCK_SIZE);
+    wc_AesFree(&hw);
+
+    XMEMSET(&hw, 0, sizeof(hw));
+    ExpectIntEQ(wc_AesInit(&hw, NULL, TEST_PKCS11_AES_DEVID), 0);
+    ExpectIntEQ(wc_AesSetKey(&hw, key, sizeof(key), iv, AES_DECRYPTION), 0);
+    ExpectIntEQ(wc_AesCbcDecrypt(&hw, pt, refCt, sizeof(refCt)),
+        WC_NO_ERR_TRACE(WC_HW_E));
+    ExpectBufEQ(pt, zero, sizeof(pt));
+    ExpectBufEQ((byte*)hw.reg, iv, WC_AES_BLOCK_SIZE);
+    wc_AesFree(&hw);
+    test_pkcs11_aes_short_out = 0;
+
+    /* Token failing after writing output: the output is wiped and the IV is
+     * left unchanged. */
+    test_pkcs11_aes_fail = 1;
+    XMEMSET(&hw, 0, sizeof(hw));
+    ExpectIntEQ(wc_AesInit(&hw, NULL, TEST_PKCS11_AES_DEVID), 0);
+    ExpectIntEQ(wc_AesSetKey(&hw, key, sizeof(key), iv, AES_ENCRYPTION), 0);
+    ExpectIntEQ(wc_AesCbcEncrypt(&hw, ct, msg, sizeof(msg)),
+        WC_NO_ERR_TRACE(WC_HW_E));
+    ExpectBufEQ(ct, zero, sizeof(ct));
+    ExpectBufEQ((byte*)hw.reg, iv, WC_AES_BLOCK_SIZE);
+    wc_AesFree(&hw);
+
+    XMEMSET(&hw, 0, sizeof(hw));
+    ExpectIntEQ(wc_AesInit(&hw, NULL, TEST_PKCS11_AES_DEVID), 0);
+    ExpectIntEQ(wc_AesSetKey(&hw, key, sizeof(key), iv, AES_DECRYPTION), 0);
+    ExpectIntEQ(wc_AesCbcDecrypt(&hw, pt, refCt, sizeof(refCt)),
+        WC_NO_ERR_TRACE(WC_HW_E));
+    ExpectBufEQ(pt, zero, sizeof(pt));
+    ExpectBufEQ((byte*)hw.reg, iv, WC_AES_BLOCK_SIZE);
+    wc_AesFree(&hw);
+    test_pkcs11_aes_fail = 0;
+
+    /* First half through the token, second half with the token reporting
+     * CKM_AES_CBC unsupported: software fallback continues the chain from
+     * the IV the token call left in aes->reg. */
+    XMEMSET(ct, 0, sizeof(ct));
+    XMEMSET(&hw, 0, sizeof(hw));
+    ExpectIntEQ(wc_AesInit(&hw, NULL, TEST_PKCS11_AES_DEVID), 0);
+    ExpectIntEQ(wc_AesSetKey(&hw, key, sizeof(key), iv, AES_ENCRYPTION), 0);
+    ExpectIntEQ(wc_AesCbcEncrypt(&hw, ct, msg, half), 0);
+    test_pkcs11_aes_no_mech = 1;
+    ExpectIntEQ(wc_AesCbcEncrypt(&hw, ct + half, msg + half, half), 0);
+    test_pkcs11_aes_no_mech = 0;
+    ExpectBufEQ(ct, refCt, sizeof(refCt));
+    wc_AesFree(&hw);
+
+    /* Same for decrypt, in place. */
+    XMEMCPY(pt, refCt, sizeof(pt));
+    XMEMSET(&hw, 0, sizeof(hw));
+    ExpectIntEQ(wc_AesInit(&hw, NULL, TEST_PKCS11_AES_DEVID), 0);
+    ExpectIntEQ(wc_AesSetKey(&hw, key, sizeof(key), iv, AES_DECRYPTION), 0);
+    ExpectIntEQ(wc_AesCbcDecrypt(&hw, pt, pt, half), 0);
+    test_pkcs11_aes_no_mech = 1;
+    ExpectIntEQ(wc_AesCbcDecrypt(&hw, pt + half, pt + half, half), 0);
+    test_pkcs11_aes_no_mech = 0;
+    ExpectBufEQ(pt, msg, sizeof(msg));
     wc_AesFree(&hw);
 
     wc_CryptoCb_UnRegisterDevice(TEST_PKCS11_AES_DEVID);

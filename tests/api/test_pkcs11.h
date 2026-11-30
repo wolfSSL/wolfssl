@@ -71,7 +71,7 @@ int test_wc_Pkcs11_KeyGenSessionClosed(void);
     TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_ValueRead),                    \
     TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_Lms),                          \
     TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_AesCtrStream),                 \
-    TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_AesCbcChain),                  \
+    TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_AesCbcChain)
 
 #endif
 
