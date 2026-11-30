@@ -5282,8 +5282,10 @@ static sss_status_t se050_ed25519_empty_msg(word32 keyId,
     tlvHeader_t hdr = {{kSE05x_CLA, kSE05x_INS_CRYPTO, kSE05x_P1_SIGNATURE,
         kSE05x_P2_SIGN}};
     pSe05xSession_t session = wc_se050_get_se05x_session();
-    /* TAG_1 key ID, TAG_2 algorithm, empty TAG_3, TAG_5 signature */
-    uint8_t  cmd[6 + 3 + 2 + 2 + ED25519_SIG_SIZE];
+    /* TAG_1 key ID, TAG_2 algorithm, empty TAG_3, TAG_5 signature, plus 16
+     * bytes because on an SCP03 session Plug&Trust pads the command data in
+     * place to a multiple of the 16-byte AES block before encrypting it. */
+    uint8_t  cmd[6 + 3 + 2 + 2 + ED25519_SIG_SIZE + 16];
     uint8_t* pCmd = cmd;
     size_t   cmdLen = 0;
     uint8_t  rsp[2 * ED25519_SIG_SIZE];
