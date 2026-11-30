@@ -562,6 +562,25 @@ int test_wolfSSL_X509_verify_privkey(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && defined(WOLFSSL_CERT_GEN)
+/* First entry of revs not revoking serial. The order of the entries depends on
+ * the build: CRL_STATIC_REVOKED_LIST sorts them. */
+static WOLFSSL_X509_REVOKED* test_crl_other_revoked(
+    WOLF_STACK_OF(WOLFSSL_X509_REVOKED)* revs, long serial)
+{
+    int i;
+
+    for (i = 0; i < sk_X509_REVOKED_num(revs); i++) {
+        WOLFSSL_X509_REVOKED* rev = sk_X509_REVOKED_value(revs, i);
+        if (rev != NULL && ASN1_INTEGER_get(
+                X509_REVOKED_get0_serialNumber(rev)) != serial) {
+            return rev;
+        }
+    }
+    return NULL;
+}
+#endif
+
 int test_wolfSSL_X509_CRL_get_REVOKED_serial(void)
 {
     EXPECT_DECLS;
@@ -635,7 +654,7 @@ int test_wolfSSL_X509_CRL_get_REVOKED_serial(void)
     ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &add), WOLFSSL_SUCCESS);
     ExpectNotNull(revs = X509_CRL_get_REVOKED(crl));
     ExpectIntEQ(sk_X509_REVOKED_num(revs), 3);
-    ExpectNotNull(rev = sk_X509_REVOKED_value(revs, 2));
+    ExpectNotNull(rev = test_crl_other_revoked(revs, 0x020105));
     ExpectIntEQ(i2d_ASN1_INTEGER(X509_REVOKED_get0_serialNumber(rev), &der),
         (int)sizeof(p128));
     ExpectBufEQ(der, p128, sizeof(p128));
@@ -658,7 +677,7 @@ int test_wolfSSL_X509_CRL_get_REVOKED_serial(void)
     ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &highRev), WOLFSSL_SUCCESS);
     ExpectNotNull(revs = X509_CRL_get_REVOKED(crl));
     ExpectIntEQ(sk_X509_REVOKED_num(revs), 2);
-    ExpectNotNull(rev = sk_X509_REVOKED_value(revs, 1));
+    ExpectNotNull(rev = test_crl_other_revoked(revs, 0x020105));
     ExpectIntEQ(i2d_ASN1_INTEGER(X509_REVOKED_get0_serialNumber(rev),
         &highOut), (int)sizeof(highDer));
     ExpectBufEQ(highOut, highDer, sizeof(highDer));
