@@ -178,7 +178,9 @@ int wc_Pkcs11StoreKey(Pkcs11Token* token, int type, int clear,
     type has, or the call fails with BAD_FUNC_ARG or BAD_STATE_E. A key with
     only the same id or only the same label, such as one another
     application made, blocks the key too. With WC_PKCS11_FIND_WITH_ID_ONLY,
-    a key of any type with the same id blocks it.
+    a key of any type with the same id blocks it. The check and the create
+    are separate PKCS#11 calls, so sessions storing keys with the same id
+    or label at the same time can both succeed.
 
     \return 0 on success.
     \return BAD_FUNC_ARG when token or key is NULL, or a persistent key has
