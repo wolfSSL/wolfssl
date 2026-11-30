@@ -61,8 +61,16 @@
     (defined(__unix__) || defined(__linux__) || defined(__APPLE__))
     #define WC_TEST_RNG_HOLD
 #endif
+/* The SE05x port refuses a fork() child the parent's session, so a child
+ * whose DRBG hashes or seeds on the SE05x cannot reseed and draw.  The fork
+ * tests below need a child that can. */
+#if defined(WOLFSSL_SE050) && \
+    (defined(WOLFSSL_SE050_HASH) || !defined(WOLFSSL_SE050_NO_TRNG))
+    #define WC_TEST_RNG_NO_FORK_CHILD
+#endif
 /* The fork test needs a real process model on top of the handlers. */
-#if defined(WC_TEST_RNG_HOLD) && defined(WC_RNG_LOCK_ATFORK)
+#if defined(WC_TEST_RNG_HOLD) && defined(WC_RNG_LOCK_ATFORK) && \
+    !defined(WC_TEST_RNG_NO_FORK_CHILD)
     #define WC_TEST_RNG_AUTOFORK
 #endif
 /* fork() across a held WC_RNG.lock word: needs the word, a pid to compare,
@@ -70,7 +78,7 @@
  * orphan. */
 #if defined(WC_RNG_HAVE_LOCK) && defined(HAVE_HASHDRBG) && \
     defined(HAVE_GETPID) && !defined(WOLFSSL_NO_GETPID) && \
-    !defined(__STRICT_ANSI__) && \
+    !defined(__STRICT_ANSI__) && !defined(WC_TEST_RNG_NO_FORK_CHILD) && \
     (defined(__unix__) || defined(__linux__) || defined(__APPLE__))
     #define WC_TEST_RNG_LOCKFORK
 #endif

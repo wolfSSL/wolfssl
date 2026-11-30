@@ -55,6 +55,12 @@
 
 #include <wolfssl/wolfcrypt/port/nxp/se050_port.h>
 
+#if defined(HAVE_GETPID) && !defined(WOLFSSL_NO_GETPID)
+    /* getpid(), to keep a fork() child off the parent's session */
+    #include <unistd.h>
+    #define SE050_FORK_CHECK
+#endif
+
 #ifdef WOLFSSL_SE050_INIT
     #ifndef SE050_DEFAULT_PORT
     #define SE050_DEFAULT_PORT "/dev/i2c-1"
@@ -124,6 +130,26 @@ static int se050MutexInit = 0;
 #endif
 #endif /* !SINGLE_THREADED */
 
+#ifdef SE050_FORK_CHECK
+/* The process that configured the session, 0 while none is configured.
+ * A fork() child inherits the session (transport fd, T=1 sequence state and
+ * any SCP03 MAC chain) along with se050Mutex, which may be locked by a
+ * parent thread that does not exist in the child. The child must touch
+ * neither: its APDUs would interleave with the parent's on the one session,
+ * and the inherited mutex might never be released. */
+static pid_t se050OwnerPid = 0;
+#endif
+
+/* Nonzero in a fork() child of the process that configured the session. */
+static int se050_in_fork_child(void)
+{
+#ifdef SE050_FORK_CHECK
+    return (se050OwnerPid != 0) && (se050OwnerPid != getpid());
+#else
+    return 0;
+#endif
+}
+
 static int se050_mutex_init(void)
 {
     int ret = 0;
@@ -138,6 +164,25 @@ static int se050_mutex_init(void)
     return ret;
 }
 
+#ifdef SE050_FORK_CHECK
+/* Give a fork() child a fresh port mutex. Its inherited copy may be locked
+ * by a thread that exists only in the parent, and nothing in the child can
+ * be holding it: wc_se050_lock() refuses the child until it has a session of
+ * its own. */
+static int se050_mutex_reset(void)
+{
+    int ret = 0;
+#ifndef SINGLE_THREADED
+    XMEMSET(&se050Mutex, 0, sizeof(se050Mutex));
+    ret = wc_InitMutex(&se050Mutex);
+#ifndef WOLFSSL_MUTEX_INITIALIZER
+    se050MutexInit = (ret == 0) ? 1 : 0;
+#endif
+#endif
+    return ret;
+}
+#endif /* SE050_FORK_CHECK */
+
 int wc_se050_set_config(sss_session_t *pSession, sss_key_store_t *pHostKeyStore,
     sss_key_store_t *pKeyStore)
 {
@@ -146,7 +191,16 @@ int wc_se050_set_config(sss_session_t *pSession, sss_key_store_t *pHostKeyStore,
     if ((pSession == NULL) || (pKeyStore == NULL)) {
         return BAD_FUNC_ARG;
     }
-    ret = se050_mutex_init();
+#ifdef SE050_FORK_CHECK
+    if (se050_in_fork_child()) {
+        /* A fork() child adopting a session of its own. */
+        ret = se050_mutex_reset();
+    }
+    else
+#endif
+    {
+        ret = se050_mutex_init();
+    }
     if (ret != 0) {
         return ret;
     }
@@ -156,6 +210,9 @@ int wc_se050_set_config(sss_session_t *pSession, sss_key_store_t *pHostKeyStore,
     cfg_se050_i2c_pi = pSession;
     gHostKeyStore = pHostKeyStore;
     gKeyStore = pKeyStore;
+#ifdef SE050_FORK_CHECK
+    se050OwnerPid = getpid();
+#endif
 
     return 0;
 }
@@ -198,16 +255,22 @@ pSe05xSession_t wc_se050_get_se05x_session(void)
 
 int wc_se050_lock(void)
 {
-#ifdef SINGLE_THREADED
-    return 0;
-#else
+    int ret = 0;
+
+    /* Before the mutex is touched: in a fork() child it may be held by a
+     * thread that does not exist there. */
+    if (se050_in_fork_child()) {
+        WOLFSSL_MSG("SE05x session belongs to the parent process");
+        return BAD_STATE_E;
+    }
+#ifndef SINGLE_THREADED
     /* Make sure the mutex has been initialized */
-    int ret = se050_mutex_init();
+    ret = se050_mutex_init();
     if (ret == 0) {
         ret = wc_LockMutex(&se050Mutex);
     }
-    return ret;
 #endif
+    return ret;
 }
 
 void wc_se050_unlock(void)
@@ -699,6 +762,9 @@ static int se050_close_internal(int preservePortName)
     cfg_se050_i2c_pi = NULL;
     gHostKeyStore = NULL;
     gKeyStore = NULL;
+#ifdef SE050_FORK_CHECK
+    se050OwnerPid = 0;
+#endif
     XMEMSET(&gBootCtx, 0, sizeof(gBootCtx));
     wc_se050_unlock();
 #if defined(SE050_RUNTIME_SCP03) && \
@@ -712,8 +778,37 @@ static int se050_close_internal(int preservePortName)
     return 0;
 }
 
+#ifdef SE050_FORK_CHECK
+/* wc_se050_close() in a fork() child: forget the session inherited from the
+ * parent without sending anything. ex_sss_session_close() would end the
+ * transport session the parent is still using. The child's copies of the
+ * transport fd and of the middleware's allocations are left as they are. */
+static int se050_drop_inherited_session(void)
+{
+    if (cfg_se050_i2c_pi != &gBootCtx.session) {
+        return WC_NO_ERR_TRACE(BAD_STATE_E);
+    }
+    cfg_se050_i2c_pi = NULL;
+    gHostKeyStore = NULL;
+    gKeyStore = NULL;
+    se050OwnerPid = 0;
+    /* May hold SCP03 session state. */
+    ForceZero(&gBootCtx, sizeof(gBootCtx));
+#if defined(SE050_RUNTIME_SCP03) && \
+    defined(WOLFSSL_SE050_SCP03_ROTATE)
+    se050_free_port_name();
+#endif
+    return se050_mutex_reset();
+}
+#endif /* SE050_FORK_CHECK */
+
 int wc_se050_close(void)
 {
+#ifdef SE050_FORK_CHECK
+    if (se050_in_fork_child()) {
+        return se050_drop_inherited_session();
+    }
+#endif
     return se050_close_internal(0);
 }
 #endif

@@ -582,6 +582,35 @@ build routes to the SE05x, while holding this lock; those acquire it
 internally. wolfCrypt operations on other hardware, such as an on-chip
 accelerator, do not take this lock and may be used while it is held.
 
+### SE05x Sessions and fork()
+
+A child created with `fork()` inherits the parent's SE05x session: the
+transport file descriptor, the T=1 protocol state and, with Platform SCP03,
+the secure channel state. If both processes sent commands on it, the commands
+would interleave and break the session for both. The child also inherits the
+SE05x mutex, possibly locked by a parent thread that does not exist in the
+child.
+
+On systems with `getpid()`, the port records which process configured the
+session and refuses the session in any other process. In a forked child,
+`wc_se050_lock()` and every wolfCrypt operation that the build routes to the
+SE05x fail with an error (for example `BAD_STATE_E`, `BAD_MUTEX_E` or
+`WC_HW_E`) and send nothing. The parent's session is not affected. With
+`WOLFSSL_SE050_HASH` this includes the SHA-256 that the DRBG uses, and without
+`WOLFSSL_SE050_NO_TRNG` it includes the seed, so a child cannot reseed or draw
+from a `WC_RNG` in those builds either.
+
+A child that needs the SE05x must set up its own session, and only once the
+parent no longer uses its session (for example after the parent of a
+daemonizing `fork()` has exited):
+
+- With `WOLFSSL_SE050_INIT`, call `wc_se050_close()` (or `wolfCrypt_Cleanup()`
+  for the last reference) in the child. In a child this discards the inherited
+  session without sending anything. Then call `wc_se050_init()` or
+  `wc_se050_init_ex()`, or `wolfCrypt_Init()`, to open a new one.
+- With an application session, open a new one through the middleware and pass
+  it to `wc_se050_set_config()` in the child.
+
 ### wolfSSL SE050 Key Generation
 
 wolfSSL includes APIs for key generation when `WOLFSSL_KEY_GEN` has been

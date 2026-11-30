@@ -199,6 +199,18 @@ static const byte const_byte_array[] = "A+Gd\0\0\0";
     #include <sys/wait.h>
     #include <signal.h>
 #endif
+/* fork() while another thread holds the SE05x port lock: needs threads, a
+ * process model and the port's pid check. */
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_PTHREADS) && \
+    !defined(SINGLE_THREADED) && defined(HAVE_GETPID) && \
+    !defined(WOLFSSL_NO_GETPID) && !defined(__STRICT_ANSI__) && \
+    (defined(__unix__) || defined(__linux__) || defined(__APPLE__))
+    #define WC_TEST_SE050_FORK
+    #include <unistd.h>
+    #include <sys/wait.h>
+    #include <signal.h>
+    #include <wolfssl/wolfcrypt/port/nxp/se050_port.h>
+#endif
 /* WOLF_CRYPTO_CB_SEED_ONLY_TEST: a NO_DEV_RANDOM crypto callback build
  * where the callback is the only seed source, so a missing devId fails. */
 #ifdef WOLF_CRYPTO_CB_SEED_ONLY_TEST
@@ -1038,6 +1050,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  srp_test(void);
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  random_test(void);
 #ifdef WC_TEST_RNG_AUTOLOCK
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  random_thread_test(void);
+#endif
+#ifdef WC_TEST_SE050_FORK
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  se050_fork_test(void);
 #endif
 #ifdef HAVE_WC_RNG_BANK
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  random_bank_test(void);
@@ -2929,6 +2944,12 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_FAIL("RNGTHRD  test failed!\n", ret);
     else
         TEST_PASS("RNGTHRD  test passed!\n");
+#endif
+#ifdef WC_TEST_SE050_FORK
+    if ((ret = se050_fork_test()) != 0)
+        TEST_FAIL("SE05XFRK test failed!\n", ret);
+    else
+        TEST_PASS("SE05XFRK test passed!\n");
 #endif
 #ifdef HAVE_WC_RNG_BANK
     if ((ret = random_bank_test()) != 0)
@@ -33400,6 +33421,156 @@ out_free:
 }
 
 #endif /* WC_TEST_RNG_AUTOLOCK */
+
+#ifdef WC_TEST_SE050_FORK
+struct se050_fork_holder_args {
+    int heldFd;   /* gets one byte once the lock is held */
+    int goFd;     /* the lock is let go at a byte or EOF here */
+    int ret;
+};
+
+/* Holds the SE05x port lock until told to let go, as a thread in the middle
+ * of an SE05x transaction would. */
+static THREAD_RETURN WOLFSSL_THREAD se050_fork_test_holder(void* arg)
+{
+    struct se050_fork_holder_args* a = (struct se050_fork_holder_args*)arg;
+    byte b = 1;
+
+    a->ret = wc_se050_lock();
+    if (a->ret == 0) {
+        if (write(a->heldFd, &b, 1) == 1) {
+            if (read(a->goFd, &b, 1) < 0)
+                a->ret = WC_TEST_RET_ENC_NC;
+        }
+        wc_se050_unlock();
+    }
+    close(a->heldFd);   /* EOF if the lock was never held */
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+
+/* fork() while another thread holds the SE05x port lock.  The child must be
+ * refused the parent's session at once: waiting for a lock whose holder does
+ * not exist in the child would never end, and using the session would
+ * interleave its APDUs with the parent's.  The parent's session must still
+ * work afterwards. */
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t se050_fork_test(void)
+{
+    struct se050_fork_holder_args h;
+    THREAD_TYPE holder = INVALID_THREAD_VAL;   /* joined only if started */
+    int started = 0;
+    int hfd[2] = { -1, -1 };
+    int gfd[2] = { -1, -1 };
+    int cfd[2] = { -1, -1 };
+    pid_t pid = -1;
+    int status = 0;
+    int rc;
+    byte b = 0;
+    wc_test_ret_t ret = 0;
+#if defined(WOLFSSL_SE050_HASH) && !defined(NO_SHA256)
+    static const byte abcHash[WC_SHA256_DIGEST_SIZE] = {
+        0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+        0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+        0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+        0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad
+    };
+    byte digest[WC_SHA256_DIGEST_SIZE];
+#endif
+
+    WOLFSSL_ENTER("se050_fork_test");
+
+    if (wc_se050_get_session() == NULL)
+        return 0;   /* no session for a child to inherit */
+
+    if ((pipe(hfd) != 0) || (pipe(gfd) != 0) || (pipe(cfd) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+
+    h.heldFd = hfd[1];
+    h.goFd = gfd[0];
+    h.ret = 0;
+    if (wolfSSL_NewThread(&holder, &se050_fork_test_holder, &h) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    started = 1;
+    hfd[1] = -1;   /* the holder closes it */
+    if (read(hfd[0], &b, 1) != 1)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+
+    pid = fork();
+    if (pid == 0) {
+        /* The lock's holder is not in this process.  The alarm turns a wait
+         * for it into a death, which the parent reads as EOF. */
+        byte res = 1;
+        (void)alarm(10);
+        rc = wc_se050_lock();
+        if (rc == 0)
+            wc_se050_unlock();
+        else if (rc == WC_NO_ERR_TRACE(BAD_STATE_E))
+            res = 0;
+#if defined(WOLFSSL_SE050_HASH) && !defined(NO_SHA256)
+        /* the DRBG's hash, which hung the RNG fork test */
+        if ((res == 0) && (wc_Sha256Hash((const byte*)"abc", 3, digest) == 0))
+            res = 2;
+#endif
+        if (write(cfd[1], &res, 1) != 1)
+            _exit(1);
+        _exit(0);
+    }
+    if (pid < 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    close(cfd[1]);
+    cfd[1] = -1;
+    if (read(cfd[0], &b, 1) != 1)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);   /* the child hung and died */
+    rc = (int)b;   /* 1: not refused, 2: the hash reached the SE05x */
+    if (rc != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_I(rc), done);
+    if (waitpid(pid, &status, 0) != pid)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    pid = -1;
+    if ((! WIFEXITED(status)) || (WEXITSTATUS(status) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+
+    /* let the holder go, then the parent's session must still serve */
+    close(gfd[1]);
+    gfd[1] = -1;
+    started = 0;
+    if (wolfSSL_JoinThread(holder) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    if (h.ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(h.ret), done);
+    rc = wc_se050_lock();
+    if (rc != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(rc), done);
+    wc_se050_unlock();
+#if defined(WOLFSSL_SE050_HASH) && !defined(NO_SHA256)
+    rc = wc_Sha256Hash((const byte*)"abc", 3, digest);
+    if (rc != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(rc), done);
+    if (XMEMCMP(digest, abcHash, sizeof(abcHash)) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+#endif
+
+done:
+    if (pid > 0) {
+        (void)kill(pid, SIGKILL);
+        (void)waitpid(pid, NULL, 0);
+    }
+    if (gfd[1] >= 0)
+        close(gfd[1]);   /* EOF lets the holder go */
+    if (started)
+        (void)wolfSSL_JoinThread(holder);
+    if (hfd[0] >= 0)
+        close(hfd[0]);
+    if (hfd[1] >= 0)
+        close(hfd[1]);
+    if (gfd[0] >= 0)
+        close(gfd[0]);
+    if (cfd[0] >= 0)
+        close(cfd[0]);
+    if (cfd[1] >= 0)
+        close(cfd[1]);
+    return ret;
+}
+#endif /* WC_TEST_SE050_FORK */
 
 #ifdef WC_RNG_HAVE_RBGC
 /* Post-init credited reseeds relabel RBGCStratum unless
