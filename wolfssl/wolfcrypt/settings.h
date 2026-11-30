@@ -4329,6 +4329,15 @@
     #endif
 
 #endif /* WOLFSSL_ASYNC_CRYPT */
+
+/* Cap on re-invoking a pending crypto callback in place, for operations
+ * whose caller cannot resume: TLS 1.3 records (alerts, asyncOkay = 0
+ * senders) and deriving an ECC public key. Bounds the otherwise unbounded
+ * spin. */
+#ifndef WOLFSSL_ASYNC_MAX_REINVOKE
+    #define WOLFSSL_ASYNC_MAX_REINVOKE 1000
+#endif
+
 #ifndef WC_ASYNC_DEV_SIZE
     #define WC_ASYNC_DEV_SIZE 0
 #endif
@@ -6619,6 +6628,19 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #undef HAVE_DH
 #elif !defined(HAVE_DH)
     #define HAVE_DH
+#endif
+
+/* wc_ecc_make_pub() can derive an ECC public key in software. Ports that keep
+ * keys in hardware, and builds without the software path, cannot. ecc.c's
+ * HAVE_ECC_MAKE_PUB and wc_ecc_derive_pub_if_needed() in wolfmath.c both
+ * follow this, so a port is excluded in one place. */
+#if defined(HAVE_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(NO_ECC_MAKE_PUB) && \
+    !defined(WOLFSSL_NO_ECC_SW)
+    #undef  WC_ECC_SW_MAKE_PUB
+    #define WC_ECC_SW_MAKE_PUB
 #endif
 
 #ifdef __cplusplus

@@ -1974,50 +1974,45 @@ int test_wolfSSL_EC_POINT_point2hex_oversized(void)
     return EXPECT_RESULT();
 }
 
-/* Test that d2i_ECPrivateKey derives the public point when the optional
- * publicKey [1] field is absent from the RFC 5915 DER encoding.
- *
- * Without the fix, wc_EccPrivateKeyDecode sets type = ECC_PRIVATEKEY_ONLY and
- * leaves pubkey uninitialised; every downstream operation (sign, ECDH, export)
- * then runs against uninitialised memory.
+#if defined(OPENSSL_EXTRA) && !defined(NO_ECC256) && !defined(NO_ECC_SECP) && \
+    defined(HAVE_ECC_KEY_IMPORT)
+    #define TEST_EC_PRIV_ONLY
+/* RFC 5915 ECPrivateKey DER with version + privateKey + parameters [0]
+ * but NO publicKey [1] field.
  *
  * Test vector produced by pyca/cryptography and cross-checked with OpenSSL:
  *   private scalar: 519b423d715f8b581f4fa8ee59f4771a5b44c8130b4e3eacca54a56dda72b464
  *   expected pub x: 1ccbe91c075fc7f4f033bfa248db8fccd3565de94bbfb12f3c59ff46c271bf83
  *   expected pub y: ce4014c68811f9a21a1fdb2c0e6113e06db7ca93b7404e78dc7ccd5ca89a4ca9
  */
-int test_d2i_ECPrivateKey_no_pubkey(void)
+static const byte kEcPrivOnlyDer[] = {
+    0x30, 0x31,                               /* SEQUENCE (49 bytes)    */
+    0x02, 0x01, 0x01,                         /* version = 1            */
+    0x04, 0x20,                               /* privateKey (32 bytes)  */
+    0x51, 0x9b, 0x42, 0x3d, 0x71, 0x5f, 0x8b, 0x58,
+    0x1f, 0x4f, 0xa8, 0xee, 0x59, 0xf4, 0x77, 0x1a,
+    0x5b, 0x44, 0xc8, 0x13, 0x0b, 0x4e, 0x3e, 0xac,
+    0xca, 0x54, 0xa5, 0x6d, 0xda, 0x72, 0xb4, 0x64,
+    0xa0, 0x0a,                               /* [0] parameters         */
+    0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
+};
+/* Expected uncompressed public key (04 || x || y), oracle: pyca/cryptography */
+static const byte kEcPrivOnlyExpectedPub[] = {
+    0x04,
+    0x1c, 0xcb, 0xe9, 0x1c, 0x07, 0x5f, 0xc7, 0xf4,
+    0xf0, 0x33, 0xbf, 0xa2, 0x48, 0xdb, 0x8f, 0xcc,
+    0xd3, 0x56, 0x5d, 0xe9, 0x4b, 0xbf, 0xb1, 0x2f,
+    0x3c, 0x59, 0xff, 0x46, 0xc2, 0x71, 0xbf, 0x83,
+    0xce, 0x40, 0x14, 0xc6, 0x88, 0x11, 0xf9, 0xa2,
+    0x1a, 0x1f, 0xdb, 0x2c, 0x0e, 0x61, 0x13, 0xe0,
+    0x6d, 0xb7, 0xca, 0x93, 0xb7, 0x40, 0x4e, 0x78,
+    0xdc, 0x7c, 0xcd, 0x5c, 0xa8, 0x9a, 0x4c, 0xa9
+};
+
+/* The key holds the expected public point and can sign and verify. */
+static int test_ec_priv_only_key_complete(EC_KEY* key)
 {
     EXPECT_DECLS;
-#if defined(OPENSSL_EXTRA) && !defined(NO_ECC256) && !defined(NO_ECC_SECP) && \
-    defined(HAVE_ECC_KEY_IMPORT) && defined(HAVE_ECC_MAKE_PUB)
-    /* RFC 5915 ECPrivateKey DER with version + privateKey + parameters [0]
-     * but NO publicKey [1] field. */
-    static const byte kPrivOnlyDer[] = {
-        0x30, 0x31,                               /* SEQUENCE (49 bytes)    */
-        0x02, 0x01, 0x01,                         /* version = 1            */
-        0x04, 0x20,                               /* privateKey (32 bytes)  */
-        0x51, 0x9b, 0x42, 0x3d, 0x71, 0x5f, 0x8b, 0x58,
-        0x1f, 0x4f, 0xa8, 0xee, 0x59, 0xf4, 0x77, 0x1a,
-        0x5b, 0x44, 0xc8, 0x13, 0x0b, 0x4e, 0x3e, 0xac,
-        0xca, 0x54, 0xa5, 0x6d, 0xda, 0x72, 0xb4, 0x64,
-        0xa0, 0x0a,                               /* [0] parameters         */
-        0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
-    };
-    /* Expected uncompressed public key (04 || x || y), oracle: pyca/cryptography */
-    static const byte kExpectedPub[] = {
-        0x04,
-        0x1c, 0xcb, 0xe9, 0x1c, 0x07, 0x5f, 0xc7, 0xf4,
-        0xf0, 0x33, 0xbf, 0xa2, 0x48, 0xdb, 0x8f, 0xcc,
-        0xd3, 0x56, 0x5d, 0xe9, 0x4b, 0xbf, 0xb1, 0x2f,
-        0x3c, 0x59, 0xff, 0x46, 0xc2, 0x71, 0xbf, 0x83,
-        0xce, 0x40, 0x14, 0xc6, 0x88, 0x11, 0xf9, 0xa2,
-        0x1a, 0x1f, 0xdb, 0x2c, 0x0e, 0x61, 0x13, 0xe0,
-        0x6d, 0xb7, 0xca, 0x93, 0xb7, 0x40, 0x4e, 0x78,
-        0xdc, 0x7c, 0xcd, 0x5c, 0xa8, 0x9a, 0x4c, 0xa9
-    };
-    const byte* der = kPrivOnlyDer;
-    EC_KEY* key = NULL;
     unsigned char* pub = NULL;
     unsigned char* p = NULL;
     byte hash[32];
@@ -2027,20 +2022,18 @@ int test_d2i_ECPrivateKey_no_pubkey(void)
 
     XMEMSET(hash, 0xab, sizeof(hash));
 
-    /* Import private-only DER -- must succeed and auto-derive the public key. */
-    ExpectNotNull(key = d2i_ECPrivateKey(NULL, &der, sizeof(kPrivOnlyDer)));
-
     /* Structural validity: public point on curve, priv/pub consistent. */
     ExpectIntEQ(EC_KEY_check_key(key), 1);
 
     /* Public key bytes must match the oracle-computed expected value. */
-    ExpectIntEQ((pubLen = i2o_ECPublicKey(key, NULL)), (int)sizeof(kExpectedPub));
+    ExpectIntEQ((pubLen = i2o_ECPublicKey(key, NULL)),
+        (int)sizeof(kEcPrivOnlyExpectedPub));
     if (EXPECT_SUCCESS()) {
         ExpectNotNull(pub = (unsigned char*)XMALLOC(pubLen, NULL,
             DYNAMIC_TYPE_TMP_BUFFER));
         p = pub;
         ExpectIntEQ(i2o_ECPublicKey(key, &p), pubLen);
-        ExpectIntEQ(XMEMCMP(pub, kExpectedPub, (word32)pubLen), 0);
+        ExpectIntEQ(XMEMCMP(pub, kEcPrivOnlyExpectedPub, (word32)pubLen), 0);
         XFREE(pub, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     }
 
@@ -2048,9 +2041,1153 @@ int test_d2i_ECPrivateKey_no_pubkey(void)
     ExpectIntEQ(ECDSA_sign(0, hash, sizeof(hash), sig, &sigSz, key), 1);
     ExpectIntEQ(ECDSA_verify(0, hash, sizeof(hash), sig, (int)sigSz, key), 1);
 
+    return EXPECT_RESULT();
+}
+
+/* The key stayed private-only, and its private key reached the EC_KEY. */
+static int test_ec_priv_only_key_kept(EC_KEY* key)
+{
+    EXPECT_DECLS;
+
+    ExpectNotNull(EC_KEY_get0_private_key(key));
+    ExpectFalse(BN_is_zero(EC_KEY_get0_private_key(key)));
+    if (key != NULL) {
+        ExpectIntEQ(((ecc_key*)key->internal)->type, ECC_PRIVATEKEY_ONLY);
+    }
+
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+    #define TEST_EC_PRIV_ONLY_NO_DERIVE
+    #include <wolfssl/wolfcrypt/cryptocb.h>
+
+#define TEST_EC_NO_DERIVE_DEVID 0x45434450 /* "ECDP" */
+
+static int ecNoDeriveCalls = 0;
+/* What the device returns for make-pub: no derivation, or a hard error. */
+static int ecNoDeriveErr = WC_NO_ERR_TRACE(NO_VALID_DEVID);
+/* When set, make-pub calls after the first get this instead: a device that
+ * declines, then leaves the next derivation to software. */
+static int ecNoDeriveErrAfter = 0;
+#ifdef HAVE_ECC_VERIFY
+/* When set, the device verifies with this key's point: the key it holds. */
+static ecc_key* ecNoDeriveVerifyKey = NULL;
+#endif
+
+/* A device with no derivation: declines every make-pub, verifies only when
+ * given a key to verify with, and leaves the rest to software. */
+static int test_ec_no_derive_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)ctx;
+
+    if ((devId == TEST_EC_NO_DERIVE_DEVID) &&
+            (info->algo_type == WC_ALGO_TYPE_PK) &&
+            (info->pk.type == WC_PK_TYPE_EC_MAKE_PUB)) {
+        ecNoDeriveCalls++;
+        if ((ecNoDeriveErrAfter != 0) && (ecNoDeriveCalls > 1)) {
+            return ecNoDeriveErrAfter;
+        }
+        return ecNoDeriveErr;
+    }
+#ifdef HAVE_ECC_VERIFY
+    if ((devId == TEST_EC_NO_DERIVE_DEVID) &&
+            (info->algo_type == WC_ALGO_TYPE_PK) &&
+            (info->pk.type == WC_PK_TYPE_ECDSA_VERIFY) &&
+            (ecNoDeriveVerifyKey != NULL)) {
+        return wc_ecc_verify_hash(info->pk.eccverify.sig,
+            info->pk.eccverify.siglen, info->pk.eccverify.hash,
+            info->pk.eccverify.hashlen, info->pk.eccverify.res,
+            ecNoDeriveVerifyKey);
+    }
+#endif
+    return CRYPTOCB_UNAVAILABLE;
+}
+
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM)
+    #define TEST_EC_PRIV_ONLY_PENDING
+
+#define TEST_EC_PENDING_DEVID 0x45435044 /* "ECPD" */
+
+static int ecPendingCalls = 0;
+/* Make-pubs left to answer pending; -1 never stops. */
+static int ecPendingLeft = 0;
+
+/* A device that answers make-pub pending, then declines it to software. */
+static int test_ec_pending_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)ctx;
+
+    if ((devId == TEST_EC_PENDING_DEVID) &&
+            (info->algo_type == WC_ALGO_TYPE_PK) &&
+            (info->pk.type == WC_PK_TYPE_EC_MAKE_PUB)) {
+        ecPendingCalls++;
+        if (ecPendingLeft != 0) {
+            if (ecPendingLeft > 0) {
+                ecPendingLeft--;
+            }
+            return WC_PENDING_E;
+        }
+    }
+    return CRYPTOCB_UNAVAILABLE;
+}
+#endif
+#endif
+#endif
+
+/* Test that every EC private key loader derives the public point when the
+ * optional publicKey [1] field is absent from the RFC 5915 DER encoding.
+ *
+ * Without the derivation, wc_EccPrivateKeyDecode sets
+ * type = ECC_PRIVATEKEY_ONLY and leaves pubkey uninitialised; every downstream
+ * operation (sign, ECDH, export) then runs against uninitialised memory.
+ */
+int test_d2i_ECPrivateKey_no_pubkey(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_PRIV_ONLY
+#if !defined(NO_BIO) && defined(WOLFSSL_PEM_TO_DER)
+    static const char kPrivOnlyPem[] =
+        "-----BEGIN EC PRIVATE KEY-----\n"
+        "MDECAQEEIFGbQj1xX4tYH0+o7ln0dxpbRMgTC04+rMpUpW3acrRkoAoGCCqGSM49AwEH\n"
+        "-----END EC PRIVATE KEY-----\n";
+    BIO* bio = NULL;
+#endif
+    const byte* der = kEcPrivOnlyDer;
+    EC_KEY* key = NULL;
+    int canDerive = test_ecc_can_derive_pub();
+
+    if (canDerive == 0) {
+        /* Without derivation every loader keeps the key private-only. */
+        ExpectNotNull(key = d2i_ECPrivateKey(NULL, &der,
+            sizeof(kEcPrivOnlyDer)));
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        EC_KEY_free(key);
+        key = NULL;
+
+        ExpectNotNull(key = EC_KEY_new());
+        ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, kEcPrivOnlyDer,
+            (int)sizeof(kEcPrivOnlyDer)), 1);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        EC_KEY_free(key);
+        key = NULL;
+
+    #if !defined(NO_BIO) && defined(WOLFSSL_PEM_TO_DER)
+        ExpectNotNull(bio = BIO_new_mem_buf(kPrivOnlyPem,
+            (int)XSTRLEN(kPrivOnlyPem)));
+        ExpectNotNull(key = PEM_read_bio_ECPrivateKey(bio, NULL, NULL, NULL));
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        EC_KEY_free(key);
+        BIO_free(bio);
+    #endif
+        return EXPECT_RESULT();
+    }
+    ExpectIntEQ(canDerive, 1);
+
+    /* d2i_ECPrivateKey() */
+    ExpectNotNull(key = d2i_ECPrivateKey(NULL, &der, sizeof(kEcPrivOnlyDer)));
+    ExpectIntEQ(test_ec_priv_only_key_complete(key), TEST_SUCCESS);
     EC_KEY_free(key);
-#endif /* OPENSSL_EXTRA && !NO_ECC256 && !NO_ECC_SECP && HAVE_ECC_KEY_IMPORT
-        * && HAVE_ECC_MAKE_PUB */
+    key = NULL;
+
+    /* EC_KEY_LoadDer(), behind the PEM readers */
+    ExpectNotNull(key = EC_KEY_new());
+    ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, kEcPrivOnlyDer,
+        (int)sizeof(kEcPrivOnlyDer)), 1);
+    ExpectIntEQ(test_ec_priv_only_key_complete(key), TEST_SUCCESS);
+    EC_KEY_free(key);
+    key = NULL;
+
+#if !defined(NO_BIO) && defined(WOLFSSL_PEM_TO_DER)
+    /* PEM_read_bio_ECPrivateKey() */
+    ExpectNotNull(bio = BIO_new_mem_buf(kPrivOnlyPem,
+        (int)XSTRLEN(kPrivOnlyPem)));
+    ExpectNotNull(key = PEM_read_bio_ECPrivateKey(bio, NULL, NULL, NULL));
+    ExpectIntEQ(test_ec_priv_only_key_complete(key), TEST_SUCCESS);
+    EC_KEY_free(key);
+    key = NULL;
+    BIO_free(bio);
+    bio = NULL;
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* On a device that cannot derive, the key stays private-only and
+ * the EC_KEY still gets the private key it was given.
+ */
+int test_d2i_ECPrivateKey_no_pubkey_device(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_PRIV_ONLY_NO_DERIVE
+    BIGNUM* expectPriv = NULL;
+    EC_KEY* key = NULL;
+#if !defined(NO_BIO) && defined(WOLFSSL_PEM_TO_DER) && \
+    defined(WOLFSSL_KEY_GEN) && defined(HAVE_ECC_KEY_EXPORT)
+    BIO* bio = NULL;
+#endif
+
+    if (test_ecc_can_derive_pub() != 1) {
+        /* test_d2i_ECPrivateKey_no_pubkey covers a build without
+         * derivation. */
+        return TEST_SKIPPED;
+    }
+
+    ecNoDeriveCalls = 0;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_EC_NO_DERIVE_DEVID,
+        test_ec_no_derive_cb, NULL), 0);
+    ExpectNotNull(key = wolfSSL_EC_KEY_new_ex(NULL,
+        TEST_EC_NO_DERIVE_DEVID));
+    ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, kEcPrivOnlyDer,
+        (int)sizeof(kEcPrivOnlyDer)), 1);
+    ExpectIntGE(ecNoDeriveCalls, 1);
+    ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+    /* The scalar is the 32 bytes after the version, at offset 7. */
+    ExpectNotNull(expectPriv = BN_bin2bn(kEcPrivOnlyDer + 7, 32, NULL));
+    ExpectIntEQ(BN_cmp(EC_KEY_get0_private_key(key), expectPriv), 0);
+#if !defined(NO_BIO) && defined(WOLFSSL_PEM_TO_DER) && \
+    defined(WOLFSSL_KEY_GEN) && defined(HAVE_ECC_KEY_EXPORT)
+    /* It writes as PEM without a point, and reads back. */
+    {
+        EC_KEY* keyR = NULL;
+
+        ExpectNotNull(bio = BIO_new(BIO_s_mem()));
+        ExpectIntEQ(PEM_write_bio_ECPrivateKey(bio, key, NULL, NULL, 0,
+            NULL, NULL), 1);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        ExpectNotNull(keyR = PEM_read_bio_ECPrivateKey(bio, NULL, NULL,
+            NULL));
+        ExpectIntEQ(BN_cmp(EC_KEY_get0_private_key(keyR), expectPriv), 0);
+        EC_KEY_free(keyR);
+        BIO_free(bio);
+        bio = NULL;
+    }
+#endif
+#ifdef HAVE_ECC_VERIFY
+    /* ECDSA verify leaves a key the device cannot derive for
+     * private-only, and only the device verifies with it: it may verify
+     * with the key it holds. Software verify would derive the point
+     * unblinded, so neither API falls back to it, and the key is left as
+     * it was. */
+    {
+        EC_KEY* keyG = NULL;
+        ECDSA_SIG* sig = NULL;
+        const byte* derP = kEcPrivOnlyDer;
+        byte dgst[WC_SHA256_DIGEST_SIZE];
+        byte derSig[ECC_MAX_SIG_SIZE];
+        unsigned int derSigSz = (unsigned int)sizeof(derSig);
+
+        XMEMSET(dgst, 0x3c, sizeof(dgst));
+        /* Signing needs only the scalar. */
+        ExpectNotNull(sig = ECDSA_do_sign(dgst, (int)sizeof(dgst), key));
+        ExpectIntEQ(wolfSSL_ECDSA_sign(0, dgst, (int)sizeof(dgst), derSig,
+            &derSigSz, key), 1);
+        /* The key the device holds: the same scalar, with its point. */
+        ExpectNotNull(keyG = d2i_ECPrivateKey(NULL, &derP,
+            sizeof(kEcPrivOnlyDer)));
+
+        if (keyG != NULL) {
+            ecNoDeriveVerifyKey = (ecc_key*)keyG->internal;
+        }
+        ExpectIntEQ(wolfSSL_ECDSA_verify(0, dgst, (int)sizeof(dgst),
+            derSig, (int)derSigSz, key), 1);
+        ExpectIntEQ(ECDSA_do_verify(dgst, (int)sizeof(dgst), sig, key), 1);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        ExpectIntEQ(BN_cmp(EC_KEY_get0_private_key(key), expectPriv), 0);
+
+        ecNoDeriveVerifyKey = NULL;
+        ExpectIntNE(ECDSA_do_verify(dgst, (int)sizeof(dgst), sig, key),
+            1);
+        ExpectIntEQ(wolfSSL_ECDSA_verify(0, dgst, (int)sizeof(dgst),
+            derSig, (int)derSigSz, key), 0);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        ExpectIntEQ(BN_cmp(EC_KEY_get0_private_key(key), expectPriv), 0);
+
+        /* The device declines to derive, then leaves the derivation inside
+         * verify to software, and does not verify. The signature is valid,
+         * so a software fallback would accept it after deriving the point
+         * without blinding: instead verify fails, the device is asked to
+         * derive only once, and the key stays private-only. */
+        ecNoDeriveErrAfter = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+        ecNoDeriveCalls = 0;
+        ExpectIntEQ(wolfSSL_ECDSA_verify(0, dgst, (int)sizeof(dgst),
+            derSig, (int)derSigSz, key), 0);
+        ExpectIntEQ(ecNoDeriveCalls, 1);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        ecNoDeriveCalls = 0;
+        ExpectIntNE(ECDSA_do_verify(dgst, (int)sizeof(dgst), sig, key), 1);
+        ExpectIntEQ(ecNoDeriveCalls, 1);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        /* The same sequence with a device that verifies still verifies. */
+        if (keyG != NULL) {
+            ecNoDeriveVerifyKey = (ecc_key*)keyG->internal;
+        }
+        ecNoDeriveCalls = 0;
+        ExpectIntEQ(wolfSSL_ECDSA_verify(0, dgst, (int)sizeof(dgst),
+            derSig, (int)derSigSz, key), 1);
+        ecNoDeriveCalls = 0;
+        ExpectIntEQ(ECDSA_do_verify(dgst, (int)sizeof(dgst), sig, key), 1);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        ecNoDeriveVerifyKey = NULL;
+        ecNoDeriveErrAfter = 0;
+
+        /* NULL digest or signature must be rejected before calling the device. */
+        ExpectIntEQ(wolfSSL_ECDSA_verify(0, NULL, (int)sizeof(dgst),
+            derSig, (int)derSigSz, key), 0);
+        ExpectIntEQ(wolfSSL_ECDSA_verify(0, dgst, (int)sizeof(dgst),
+            NULL, (int)derSigSz, key), 0);
+
+        ECDSA_SIG_free(sig);
+        EC_KEY_free(keyG);
+    }
+#endif
+    /* An EVP_PKEY needs the point, so set1 fails rather than encoding a
+     * key without it, and leaves the key private-only. */
+    {
+        EVP_PKEY* pkeyND = NULL;
+
+        ExpectNotNull(pkeyND = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyND, key), WOLFSSL_FAILURE);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        EVP_PKEY_free(pkeyND);
+    }
+#ifdef WOLFSSL_PUBLIC_MP
+    /* EVP_PKEY_cmp() needs both points, so a key on this device that
+     * became private-only after being set does not compare equal. */
+    {
+        EVP_PKEY* pkeyA = NULL;
+        EVP_PKEY* pkeyB = NULL;
+        EC_KEY* keyA = NULL;
+        EC_KEY* keyB = NULL;
+        ecc_key* internalB = NULL;
+        const byte* derP = NULL;
+    #ifdef WOLFSSL_ERROR_CODE_OPENSSL
+        const int match = 1;
+    #else
+        const int match = 0;
+    #endif
+
+        derP = kEcPrivOnlyDer;
+        ExpectNotNull(keyA = d2i_ECPrivateKey(NULL, &derP,
+            sizeof(kEcPrivOnlyDer)));
+        derP = kEcPrivOnlyDer;
+        ExpectNotNull(keyB = d2i_ECPrivateKey(NULL, &derP,
+            sizeof(kEcPrivOnlyDer)));
+        ExpectNotNull(pkeyA = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyA, keyA), 1);
+        ExpectNotNull(pkeyB = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyB, keyB), 1);
+        if (keyB != NULL) {
+            internalB = (ecc_key*)keyB->internal;
+        }
+        if (internalB != NULL) {
+            internalB->devId = TEST_EC_NO_DERIVE_DEVID;
+            internalB->type = ECC_PRIVATEKEY_ONLY;
+            mp_zero(internalB->pubkey.x);
+            mp_zero(internalB->pubkey.y);
+            mp_zero(internalB->pubkey.z);
+        }
+        ecNoDeriveCalls = 0;
+        ExpectIntNE(EVP_PKEY_cmp(pkeyA, pkeyB), match);
+        ExpectIntGE(ecNoDeriveCalls, 1);
+        if (internalB != NULL) {
+            ExpectIntEQ(internalB->type, ECC_PRIVATEKEY_ONLY);
+            internalB->devId = INVALID_DEVID;
+        }
+        EVP_PKEY_free(pkeyB);
+        EVP_PKEY_free(pkeyA);
+        EC_KEY_free(keyB);
+        EC_KEY_free(keyA);
+    }
+#endif
+    BN_free(expectPriv);
+    EC_KEY_free(key);
+    key = NULL;
+    wc_CryptoCb_UnRegisterDevice(TEST_EC_NO_DERIVE_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A derivation that fails hard on the device fails the call that needed
+ * the point.
+ */
+int test_d2i_ECPrivateKey_no_pubkey_dev_fail(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_PRIV_ONLY_NO_DERIVE
+    if (test_ecc_can_derive_pub() != 1) {
+        /* test_d2i_ECPrivateKey_no_pubkey covers a build without
+         * derivation. */
+        return TEST_SKIPPED;
+    }
+
+    ecNoDeriveCalls = 0;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_EC_NO_DERIVE_DEVID,
+        test_ec_no_derive_cb, NULL), 0);
+
+#if !defined(NO_BIO) && defined(WOLFSSL_PEM_TO_DER) && \
+    defined(WOLFSSL_KEY_GEN) && defined(HAVE_ECC_KEY_EXPORT)
+    /* Writing a key whose derivation fails hard fails, rather than writing it
+     * without its point. */
+    {
+        EC_KEY* key = NULL;
+        BIO* bio = NULL;
+
+        ExpectNotNull(key = wolfSSL_EC_KEY_new_ex(NULL,
+            TEST_EC_NO_DERIVE_DEVID));
+        ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, kEcPrivOnlyDer,
+            (int)sizeof(kEcPrivOnlyDer)), 1);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        ExpectNotNull(bio = BIO_new(BIO_s_mem()));
+        ecNoDeriveErr = WC_NO_ERR_TRACE(MEMORY_E);
+        ecNoDeriveCalls = 0;
+        ExpectIntEQ(PEM_write_bio_ECPrivateKey(bio, key, NULL, NULL, 0, NULL,
+            NULL), 0);
+        ExpectIntGE(ecNoDeriveCalls, 1);
+        ecNoDeriveErr = WC_NO_ERR_TRACE(NO_VALID_DEVID);
+        ExpectIntEQ(BIO_pending(bio), 0);
+        ExpectIntEQ(test_ec_priv_only_key_kept(key), TEST_SUCCESS);
+        BIO_free(bio);
+        EC_KEY_free(key);
+    }
+#endif
+#if defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_KEY_EXPORT)
+    /* A load whose derivation fails hard wipes the decoded key, so an API
+     * that does not resync, like wolfSSL_ECDSA_sign(), cannot use it, and
+     * one that does falls back to the key the EC_KEY held. */
+    {
+        EC_KEY* keyG = NULL;
+        EC_KEY* keyL = NULL;
+        const byte* derP = kEcPrivOnlyDer;
+        byte fullDer[256];
+        int fullDerSz = 0;
+        byte dgst[WC_SHA256_DIGEST_SIZE];
+        byte derSig[ECC_MAX_SIG_SIZE];
+        unsigned int derSigSz = (unsigned int)sizeof(derSig);
+
+        XMEMSET(dgst, 0x6b, sizeof(dgst));
+        /* The same key with its point, signed in software.
+         * i2d_ECPrivateKey() leaves the point out, so encode directly. */
+        ExpectNotNull(keyG = d2i_ECPrivateKey(NULL, &derP,
+            sizeof(kEcPrivOnlyDer)));
+        if (keyG != NULL) {
+            ExpectIntGT(fullDerSz = wc_EccKeyToDer(
+                (ecc_key*)keyG->internal, fullDer,
+                (word32)sizeof(fullDer)), 0);
+        }
+        ExpectIntEQ(wolfSSL_ECDSA_sign(0, dgst, (int)sizeof(dgst), derSig,
+            &derSigSz, keyG), 1);
+
+        ExpectNotNull(keyL = wolfSSL_EC_KEY_new_ex(NULL,
+            TEST_EC_NO_DERIVE_DEVID));
+        ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(keyL, fullDer, fullDerSz), 1);
+        if (keyL != NULL) {
+            ExpectIntEQ(((ecc_key*)keyL->internal)->type, ECC_PRIVATEKEY);
+        }
+        ecNoDeriveErr = WC_NO_ERR_TRACE(MEMORY_E);
+        ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(keyL, kEcPrivOnlyDer,
+            (int)sizeof(kEcPrivOnlyDer)), -1);
+        ecNoDeriveErr = WC_NO_ERR_TRACE(NO_VALID_DEVID);
+        if (keyL != NULL) {
+            ExpectIntEQ(keyL->inSet, 0);
+            ExpectIntEQ(((ecc_key*)keyL->internal)->type, 0);
+        }
+        {
+            byte sig2[ECC_MAX_SIG_SIZE];
+            unsigned int sig2Sz = (unsigned int)sizeof(sig2);
+
+            ExpectIntNE(wolfSSL_ECDSA_sign(0, dgst, (int)sizeof(dgst),
+                sig2, &sig2Sz, keyL), 1);
+        }
+        ExpectIntEQ(wolfSSL_ECDSA_verify(0, dgst, (int)sizeof(dgst),
+            derSig, (int)derSigSz, keyL), 1);
+        if (keyL != NULL) {
+            ExpectIntEQ(keyL->inSet, 1);
+        }
+
+        EC_KEY_free(keyL);
+        EC_KEY_free(keyG);
+    }
+#endif
+
+    wc_CryptoCb_UnRegisterDevice(TEST_EC_NO_DERIVE_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A pending callback is called again until it completes, and one that
+ * never does fails the load instead of hanging it.
+ */
+int test_d2i_ECPrivateKey_no_pubkey_pending(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_PRIV_ONLY_PENDING
+    EC_KEY* key = NULL;
+
+    if (test_ecc_can_derive_pub() != 1) {
+        /* test_d2i_ECPrivateKey_no_pubkey covers a build without
+         * derivation. */
+        return TEST_SKIPPED;
+    }
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_EC_PENDING_DEVID,
+        test_ec_pending_cb, NULL), 0);
+
+    ecPendingCalls = 0;
+    ecPendingLeft = 2;
+    ExpectNotNull(key = wolfSSL_EC_KEY_new_ex(NULL, TEST_EC_PENDING_DEVID));
+    ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, kEcPrivOnlyDer,
+        (int)sizeof(kEcPrivOnlyDer)), 1);
+    ExpectIntEQ(ecPendingCalls, 3);
+    ExpectIntEQ(test_ec_priv_only_key_complete(key), TEST_SUCCESS);
+    EC_KEY_free(key);
+    key = NULL;
+
+    ecPendingLeft = -1;
+    ExpectNotNull(key = wolfSSL_EC_KEY_new_ex(NULL, TEST_EC_PENDING_DEVID));
+    ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, kEcPrivOnlyDer,
+        (int)sizeof(kEcPrivOnlyDer)), -1);
+    EC_KEY_free(key);
+    key = NULL;
+
+    ecPendingLeft = 0;
+    wc_CryptoCb_UnRegisterDevice(TEST_EC_PENDING_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* An EVP_PKEY needs the point: a private-only key is completed
+ * when compared or set.
+ */
+int test_d2i_ECPrivateKey_no_pubkey_evp(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_PRIV_ONLY
+    if (test_ecc_can_derive_pub() != 1) {
+        /* test_d2i_ECPrivateKey_no_pubkey covers a build without
+         * derivation. */
+        return TEST_SKIPPED;
+    }
+
+#ifdef WOLFSSL_PUBLIC_MP
+    /* EVP_PKEY_cmp() completes a key still private-only, as one loaded by
+     * other means would be, and only after the curve check. */
+    {
+        const byte* der = NULL;
+        EC_KEY* key = NULL;
+        EVP_PKEY* pkeyA = NULL;
+        EVP_PKEY* pkeyB = NULL;
+        EC_KEY* keyB = NULL;
+        ecc_key* internalB = NULL;
+    #ifdef WOLFSSL_ERROR_CODE_OPENSSL
+        const int match = 1;
+    #else
+        const int match = 0;
+    #endif
+    #if defined(HAVE_ECC384) && (ECC_MIN_KEY_SZ <= 384)
+        EVP_PKEY* pkeyC = NULL;
+        EC_KEY* keyC = NULL;
+    #endif
+
+        der = kEcPrivOnlyDer;
+        ExpectNotNull(key = d2i_ECPrivateKey(NULL, &der,
+            sizeof(kEcPrivOnlyDer)));
+        der = kEcPrivOnlyDer;
+        ExpectNotNull(keyB = d2i_ECPrivateKey(NULL, &der,
+            sizeof(kEcPrivOnlyDer)));
+        ExpectNotNull(pkeyA = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyA, key), 1);
+        ExpectNotNull(pkeyB = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyB, keyB), 1);
+        if (keyB != NULL) {
+            internalB = (ecc_key*)keyB->internal;
+        }
+        if (internalB != NULL) {
+            internalB->type = ECC_PRIVATEKEY_ONLY;
+            mp_zero(internalB->pubkey.x);
+            mp_zero(internalB->pubkey.y);
+            mp_zero(internalB->pubkey.z);
+        }
+
+    #if defined(HAVE_ECC384) && (ECC_MIN_KEY_SZ <= 384)
+        ExpectNotNull(keyC = EC_KEY_new_by_curve_name(NID_secp384r1));
+        ExpectIntEQ(EC_KEY_generate_key(keyC), 1);
+        ExpectNotNull(pkeyC = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyC, keyC), 1);
+        ExpectIntNE(EVP_PKEY_cmp(pkeyB, pkeyC), match);
+        if (internalB != NULL) {
+            ExpectIntEQ(internalB->type, ECC_PRIVATEKEY_ONLY);
+        }
+        EVP_PKEY_free(pkeyC);
+        EC_KEY_free(keyC);
+    #endif
+
+        ExpectIntEQ(EVP_PKEY_cmp(pkeyA, pkeyB), match);
+        if (internalB != NULL) {
+            ExpectIntEQ(internalB->type, ECC_PRIVATEKEY);
+        }
+        EVP_PKEY_free(pkeyB);
+        EVP_PKEY_free(pkeyA);
+        EC_KEY_free(keyB);
+        EC_KEY_free(key);
+    }
+#endif /* WOLFSSL_PUBLIC_MP */
+
+    /* A key given only its private key is completed when it enters an
+     * EVP_PKEY, and the EC_KEY gets the point too, instead of two all-zero
+     * points comparing equal. */
+    {
+        EC_KEY*   keyA = NULL;
+        EC_KEY*   keyB = NULL;
+        EVP_PKEY* pkeyA = NULL;
+        EVP_PKEY* pkeyB = NULL;
+        BIGNUM*   priv = NULL;
+    #ifdef WOLFSSL_ERROR_CODE_OPENSSL
+        const int match = 1;
+    #else
+        const int match = 0;
+    #endif
+
+        ExpectNotNull(priv = BN_new());
+        ExpectNotNull(keyA = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+        ExpectNotNull(keyB = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+        ExpectIntEQ(BN_set_word(priv, 12345), 1);
+        ExpectIntEQ(EC_KEY_set_private_key(keyA, priv), 1);
+        ExpectIntEQ(BN_set_word(priv, 67890), 1);
+        ExpectIntEQ(EC_KEY_set_private_key(keyB, priv), 1);
+        if (keyA != NULL) {
+            ExpectIntEQ(((ecc_key*)keyA->internal)->type,
+                ECC_PRIVATEKEY_ONLY);
+        }
+        ExpectNotNull(pkeyA = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyA, keyA), 1);
+        ExpectNotNull(pkeyB = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyB, keyB), 1);
+        ExpectIntEQ(EC_POINT_is_at_infinity(EC_KEY_get0_group(keyA),
+            EC_KEY_get0_public_key(keyA)), 0);
+        ExpectIntEQ(EC_KEY_check_key(keyA), 1);
+
+        ExpectIntNE(EVP_PKEY_cmp(pkeyA, pkeyB), match);
+        ExpectIntEQ(EVP_PKEY_cmp(pkeyA, pkeyA), match);
+
+        EVP_PKEY_free(pkeyB);
+        EVP_PKEY_free(pkeyA);
+        EC_KEY_free(keyB);
+        EC_KEY_free(keyA);
+        BN_free(priv);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Re-keying an EC_KEY drops the point derived for its previous
+ * private key, and keeps a point the caller supplied.
+ */
+int test_d2i_ECPrivateKey_no_pubkey_rekey(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_PRIV_ONLY
+    if (test_ecc_can_derive_pub() != 1) {
+        /* test_d2i_ECPrivateKey_no_pubkey covers a build without
+         * derivation. */
+        return TEST_SKIPPED;
+    }
+
+    /* Re-keying an EC_KEY drops the point derived for its previous private
+     * key, so the next encoding pairs the new key with its own point. A point
+     * the caller set is kept. */
+    {
+        EC_KEY*   keyR = NULL;
+        EC_KEY*   keyX = NULL;
+        EVP_PKEY* pkey1 = NULL;
+        EVP_PKEY* pkey2 = NULL;
+        EVP_PKEY* pkeyD = NULL;
+        BIGNUM*   d1 = NULL;
+        BIGNUM*   d2 = NULL;
+        const EC_POINT* pubBefore = NULL;
+        unsigned char* derR = NULL;
+        const unsigned char* derP = NULL;
+        int derRSz = 0;
+
+        ExpectNotNull(d1 = BN_new());
+        ExpectNotNull(d2 = BN_new());
+        ExpectIntEQ(BN_set_word(d1, 12345), 1);
+        ExpectIntEQ(BN_set_word(d2, 67890), 1);
+        /* The point of d2, from a key given d2 alone. */
+        ExpectNotNull(keyX = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+        ExpectIntEQ(EC_KEY_set_private_key(keyX, d2), 1);
+        ExpectNotNull(pkeyD = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyD, keyX), 1);
+        EVP_PKEY_free(pkeyD);
+        pkeyD = NULL;
+
+        ExpectNotNull(keyR = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+        ExpectIntEQ(EC_KEY_set_private_key(keyR, d1), 1);
+        ExpectNotNull(pkey1 = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkey1, keyR), 1);
+        /* The derived point is reset in place: a pointer taken before stays
+         * the key's point. */
+        ExpectNotNull(pubBefore = EC_KEY_get0_public_key(keyR));
+        /* Setting the same private key again keeps its derived point, as
+         * OpenSSL does. */
+        ExpectIntEQ(EC_KEY_set_private_key(keyR, d1), 1);
+        if (keyR != NULL) {
+            ExpectIntEQ(((ecc_key*)keyR->internal)->type, ECC_PRIVATEKEY);
+        }
+        ExpectIntEQ(EC_POINT_is_at_infinity(EC_KEY_get0_group(keyR),
+            EC_KEY_get0_public_key(keyR)), 0);
+        ExpectIntEQ(EC_KEY_check_key(keyR), 1);
+        ExpectIntEQ(EC_KEY_set_private_key(keyR, d2), 1);
+        ExpectPtrEq(EC_KEY_get0_public_key(keyR), pubBefore);
+        if (keyR != NULL) {
+            ExpectIntEQ(((ecc_key*)keyR->internal)->type,
+                ECC_PRIVATEKEY_ONLY);
+        }
+        ExpectNotNull(pkey2 = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkey2, keyR), 1);
+        ExpectIntEQ(EC_POINT_cmp(EC_KEY_get0_group(keyR),
+            EC_KEY_get0_public_key(keyR), EC_KEY_get0_public_key(keyX),
+            NULL), 0);
+        /* The second encoding decodes to d2 and its own point. */
+        ExpectIntGT(derRSz = i2d_PrivateKey(pkey2, &derR), 0);
+        derP = derR;
+        ExpectNotNull(pkeyD = d2i_PrivateKey(EVP_PKEY_EC, NULL, &derP,
+            derRSz));
+        ExpectIntEQ(BN_cmp(EC_KEY_get0_private_key(
+            EVP_PKEY_get0_EC_KEY(pkeyD)), d2), 0);
+        ExpectIntEQ(EC_POINT_cmp(EC_KEY_get0_group(keyX),
+            EC_KEY_get0_public_key(EVP_PKEY_get0_EC_KEY(pkeyD)),
+            EC_KEY_get0_public_key(keyX), NULL), 0);
+        ExpectIntEQ(EC_KEY_check_key(EVP_PKEY_get0_EC_KEY(pkeyD)), 1);
+        EVP_PKEY_free(pkeyD);
+        pkeyD = NULL;
+        XFREE(derR, NULL, DYNAMIC_TYPE_OPENSSL);
+        derR = NULL;
+
+        /* A key decoded without its point, given the same private key again,
+         * keeps the derived point and still checks, as with OpenSSL. */
+        {
+            EC_KEY* keyD = NULL;
+            BIGNUM* dSame = NULL;
+            const unsigned char* derD = kEcPrivOnlyDer;
+
+            ExpectNotNull(keyD = d2i_ECPrivateKey(NULL, &derD,
+                sizeof(kEcPrivOnlyDer)));
+            ExpectNotNull(dSame = BN_dup(EC_KEY_get0_private_key(keyD)));
+            ExpectIntEQ(EC_KEY_set_private_key(keyD, dSame), 1);
+            ExpectIntEQ(EC_KEY_check_key(keyD), 1);
+            BN_free(dSame);
+            EC_KEY_free(keyD);
+        }
+
+        /* A private key differing only in a byte above the scalar - one an
+         * order can need, and one past any order - is a different key: the
+         * derived point is reset, not kept. */
+        {
+            static const int wideBit[2] = {
+                8 * MAX_ECC_BYTES, 8 * (MAX_ECC_BYTES + 1)
+            };
+            int w;
+
+            for (w = 0; w < 2; w++) {
+                EC_KEY* keyWide = NULL;
+                BIGNUM* dWide = NULL;
+                const unsigned char* derWide = kEcPrivOnlyDer;
+
+                ExpectNotNull(keyWide = d2i_ECPrivateKey(NULL, &derWide,
+                    sizeof(kEcPrivOnlyDer)));
+                ExpectNotNull(dWide = BN_new());
+                ExpectIntEQ(BN_set_bit(dWide, wideBit[w]), 1);
+                ExpectIntEQ(BN_add(dWide, dWide,
+                    EC_KEY_get0_private_key(keyWide)), 1);
+                ExpectIntEQ(EC_KEY_set_private_key(keyWide, dWide), 1);
+                ExpectIntEQ(EC_POINT_is_at_infinity(EC_KEY_get0_group(keyWide),
+                    EC_KEY_get0_public_key(keyWide)), 1);
+                if (keyWide != NULL) {
+                    ExpectIntEQ(keyWide->pubDerived, 0);
+                }
+                BN_free(dWide);
+                EC_KEY_free(keyWide);
+            }
+        }
+
+#if defined(OPENSSL_ALL) && !defined(NO_CERTS)
+        /* A copy keeps the derived mark: given a new private key, its point
+         * is reset and re-derives to the new key's. */
+        {
+            EC_KEY* keyS = NULL;
+            EC_KEY* keyC = NULL;
+            EVP_PKEY* pkeyC = NULL;
+            const unsigned char* derS = kEcPrivOnlyDer;
+
+            ExpectNotNull(keyS = d2i_ECPrivateKey(NULL, &derS,
+                sizeof(kEcPrivOnlyDer)));
+            ExpectNotNull(keyC = EC_KEY_dup(keyS));
+            ExpectIntEQ(EC_KEY_set_private_key(keyC, d2), 1);
+            if (keyC != NULL) {
+                ExpectIntEQ(((ecc_key*)keyC->internal)->type,
+                    ECC_PRIVATEKEY_ONLY);
+            }
+            ExpectIntEQ(EC_POINT_is_at_infinity(EC_KEY_get0_group(keyC),
+                EC_KEY_get0_public_key(keyC)), 1);
+            ExpectNotNull(pkeyC = EVP_PKEY_new());
+            ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyC, keyC), 1);
+            ExpectIntEQ(EC_POINT_cmp(EC_KEY_get0_group(keyC),
+                EC_KEY_get0_public_key(keyC), EC_KEY_get0_public_key(keyX),
+                NULL), 0);
+            EVP_PKEY_free(pkeyC);
+            EC_KEY_free(keyC);
+            EC_KEY_free(keyS);
+        }
+#endif
+
+        /* A point given with o2i_ECPublicKey() is the caller's: it stays when
+         * the private key changes, though the point it replaced was
+         * derived. */
+        {
+            EC_KEY* keyO = NULL;
+            unsigned char* oct = NULL;
+            const unsigned char* octP = NULL;
+            int octSz = 0;
+            const unsigned char* derO = kEcPrivOnlyDer;
+
+            ExpectIntGT(octSz = i2o_ECPublicKey(keyX, &oct), 0);
+            ExpectNotNull(keyO = d2i_ECPrivateKey(NULL, &derO,
+                sizeof(kEcPrivOnlyDer)));
+            octP = oct;
+            ExpectNotNull(o2i_ECPublicKey(&keyO, &octP, octSz));
+            ExpectIntEQ(EC_KEY_set_private_key(keyO, d1), 1);
+            ExpectIntEQ(EC_POINT_cmp(EC_KEY_get0_group(keyO),
+                EC_KEY_get0_public_key(keyO), EC_KEY_get0_public_key(keyX),
+                NULL), 0);
+            EC_KEY_free(keyO);
+            XFREE(oct, NULL, DYNAMIC_TYPE_OPENSSL);
+        }
+
+        /* So is a point loaded as a public key, here the x9.63 form
+         * wolfSSL_EC_KEY_LoadDer_ex() accepts after SubjectPublicKeyInfo. */
+        {
+            EC_KEY* keyP = NULL;
+            unsigned char* oct = NULL;
+            int octSz = 0;
+            const unsigned char* derL = kEcPrivOnlyDer;
+
+            ExpectIntGT(octSz = i2o_ECPublicKey(keyX, &oct), 0);
+            ExpectNotNull(keyP = d2i_ECPrivateKey(NULL, &derL,
+                sizeof(kEcPrivOnlyDer)));
+            ExpectIntEQ(wolfSSL_EC_KEY_LoadDer_ex(keyP, oct, octSz,
+                WOLFSSL_EC_KEY_LOAD_PUBLIC), 1);
+            ExpectIntEQ(EC_KEY_set_private_key(keyP, d1), 1);
+            ExpectIntEQ(EC_POINT_cmp(EC_KEY_get0_group(keyP),
+                EC_KEY_get0_public_key(keyP), EC_KEY_get0_public_key(keyX),
+                NULL), 0);
+            EC_KEY_free(keyP);
+            XFREE(oct, NULL, DYNAMIC_TYPE_OPENSSL);
+        }
+
+        /* And a point generated with its key: it is not derived. */
+        {
+            EC_KEY* keyG = NULL;
+            EC_POINT* pubG = NULL;
+            const unsigned char* derG = kEcPrivOnlyDer;
+
+            ExpectNotNull(keyG = d2i_ECPrivateKey(NULL, &derG,
+                sizeof(kEcPrivOnlyDer)));
+            ExpectIntEQ(EC_KEY_generate_key(keyG), 1);
+            ExpectNotNull(pubG = EC_POINT_dup(EC_KEY_get0_public_key(keyG),
+                EC_KEY_get0_group(keyG)));
+            ExpectIntEQ(EC_KEY_set_private_key(keyG, d1), 1);
+            ExpectIntEQ(EC_POINT_cmp(EC_KEY_get0_group(keyG),
+                EC_KEY_get0_public_key(keyG), pubG, NULL), 0);
+            EC_POINT_free(pubG);
+            EC_KEY_free(keyG);
+        }
+
+        /* A point the caller set stays when the private key changes. */
+        ExpectIntEQ(EC_KEY_set_public_key(keyR,
+            EC_KEY_get0_public_key(keyX)), 1);
+        ExpectIntEQ(EC_KEY_set_private_key(keyR, d1), 1);
+        ExpectIntEQ(EC_POINT_cmp(EC_KEY_get0_group(keyR),
+            EC_KEY_get0_public_key(keyR), EC_KEY_get0_public_key(keyX),
+            NULL), 0);
+
+        EVP_PKEY_free(pkey2);
+        EVP_PKEY_free(pkey1);
+        EC_KEY_free(keyR);
+        EC_KEY_free(keyX);
+        BN_free(d2);
+        BN_free(d1);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A key given only its private key writes as PEM with the derived
+ * point, and reads back.
+ */
+int test_d2i_ECPrivateKey_no_pubkey_pem_write(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_EC_PRIV_ONLY) && !defined(NO_BIO) && \
+    defined(WOLFSSL_PEM_TO_DER) && defined(WOLFSSL_KEY_GEN) && \
+    defined(HAVE_ECC_KEY_EXPORT)
+    if (test_ecc_can_derive_pub() != 1) {
+        /* test_d2i_ECPrivateKey_no_pubkey covers a build without
+         * derivation. */
+        return TEST_SKIPPED;
+    }
+
+    /* The same key written as PEM carries the derived point, and reads
+     * back. */
+    {
+        EC_KEY* key = NULL;
+        BIO* bio = NULL;
+        EC_KEY* keyW = NULL;
+        BIGNUM* priv = NULL;
+
+        ExpectNotNull(priv = BN_new());
+        ExpectNotNull(keyW = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+        ExpectIntEQ(BN_set_word(priv, 12345), 1);
+        ExpectIntEQ(EC_KEY_set_private_key(keyW, priv), 1);
+        ExpectNotNull(bio = BIO_new(BIO_s_mem()));
+        ExpectIntEQ(PEM_write_bio_ECPrivateKey(bio, keyW, NULL, NULL, 0, NULL,
+            NULL), 1);
+        ExpectIntEQ(EC_POINT_is_at_infinity(EC_KEY_get0_group(keyW),
+            EC_KEY_get0_public_key(keyW)), 0);
+        ExpectNotNull(key = PEM_read_bio_ECPrivateKey(bio, NULL, NULL, NULL));
+        ExpectIntEQ(EC_KEY_check_key(key), 1);
+        ExpectIntEQ(BN_cmp(EC_KEY_get0_private_key(key), priv), 0);
+        ExpectIntEQ(EC_POINT_cmp(EC_KEY_get0_group(key),
+            EC_KEY_get0_public_key(key), EC_KEY_get0_public_key(keyW), NULL),
+            0);
+
+        EC_KEY_free(key);
+        BIO_free(bio);
+        EC_KEY_free(keyW);
+        BN_free(priv);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Every curve the build has derives through the compatibility layer,
+ * which makes an RNG for the multiply's blinding.
+ */
+int test_d2i_ECPrivateKey_no_pubkey_all_curves(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_PRIV_ONLY
+    if (test_ecc_can_derive_pub() != 1) {
+        /* test_d2i_ECPrivateKey_no_pubkey covers a build without
+         * derivation. */
+        return TEST_SKIPPED;
+    }
+
+#if !defined(HAVE_FIPS) || (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION>2))
+    {
+        EC_builtin_curve* curves = NULL;
+        size_t crvLen = 0;
+        size_t i;
+        int derived = 0;
+
+        ExpectIntGT((crvLen = EC_get_builtin_curves(NULL, 0)), 0);
+        ExpectNotNull(curves = (EC_builtin_curve*)XMALLOC(
+            sizeof(EC_builtin_curve) * crvLen, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectIntEQ(EC_get_builtin_curves(curves, crvLen), crvLen);
+        for (i = 0; EXPECT_SUCCESS() && (i < crvLen); i++) {
+            EC_KEY* keyC = NULL;
+            EVP_PKEY* pkeyC = NULL;
+            BIGNUM* priv = NULL;
+
+            /* Not every listed curve is usable in every build. */
+            keyC = EC_KEY_new_by_curve_name(curves[i].nid);
+            if (keyC == NULL) {
+                continue;
+            }
+            ExpectNotNull(priv = BN_new());
+            ExpectIntEQ(BN_set_word(priv, 12345), 1);
+            ExpectIntEQ(EC_KEY_set_private_key(keyC, priv), 1);
+            ExpectNotNull(pkeyC = EVP_PKEY_new());
+            ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkeyC, keyC), 1);
+            ExpectIntEQ(EC_POINT_is_at_infinity(EC_KEY_get0_group(keyC),
+                EC_KEY_get0_public_key(keyC)), 0);
+            if (EXPECT_FAIL()) {
+                fprintf(stderr, "derive failed on curve nid %d\n",
+                    curves[i].nid);
+            }
+            derived++;
+            EVP_PKEY_free(pkeyC);
+            EC_KEY_free(keyC);
+            BN_free(priv);
+        }
+        ExpectIntGT(derived, 0);
+        XFREE(curves, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* ECDSA verify with a key that only had its private key set derives the
+ * point with an RNG first, and gives the EC_KEY the point too. P-256 takes
+ * the SP base-point multiply where built; secp256k1 the generic one.
+ */
+int test_d2i_ECPrivateKey_no_pubkey_verify(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_PRIV_ONLY
+    if (test_ecc_can_derive_pub() != 1) {
+        /* test_d2i_ECPrivateKey_no_pubkey covers a build without
+         * derivation. */
+        return TEST_SKIPPED;
+    }
+
+    {
+        static const int verifyNids[] = {
+            NID_X9_62_prime256v1,
+        #if defined(HAVE_ECC_KOBLITZ) && !defined(NO_ECC256)
+            NID_secp256k1,
+        #endif
+        };
+        byte dgst[WC_SHA256_DIGEST_SIZE];
+        size_t n;
+
+        XMEMSET(dgst, 0xa5, sizeof(dgst));
+        for (n = 0; n < sizeof(verifyNids) / sizeof(verifyNids[0]); n++) {
+            EC_KEY* keyS = NULL;
+            EC_KEY* keyV = NULL;
+            BIGNUM* priv = NULL;
+            ECDSA_SIG* sig = NULL;
+            byte derSig[ECC_MAX_SIG_SIZE];
+            unsigned int derSigSz = (unsigned int)sizeof(derSig);
+
+            ExpectNotNull(priv = BN_new());
+            ExpectIntEQ(BN_set_word(priv, 12345), 1);
+            ExpectNotNull(keyS = EC_KEY_new_by_curve_name(verifyNids[n]));
+            ExpectIntEQ(EC_KEY_set_private_key(keyS, priv), 1);
+            ExpectNotNull(sig = ECDSA_do_sign(dgst, (int)sizeof(dgst), keyS));
+            ExpectIntEQ(wolfSSL_ECDSA_sign(0, dgst, (int)sizeof(dgst), derSig,
+                &derSigSz, keyS), 1);
+
+            /* ECDSA_do_verify() on a fresh private-only key. */
+            ExpectNotNull(keyV = EC_KEY_new_by_curve_name(verifyNids[n]));
+            ExpectIntEQ(EC_KEY_set_private_key(keyV, priv), 1);
+            if (keyV != NULL) {
+                ExpectIntEQ(((ecc_key*)keyV->internal)->type,
+                    ECC_PRIVATEKEY_ONLY);
+            }
+            ExpectIntEQ(ECDSA_do_verify(dgst, (int)sizeof(dgst), sig, keyV),
+                1);
+            if (keyV != NULL) {
+                ExpectIntEQ(((ecc_key*)keyV->internal)->type, ECC_PRIVATEKEY);
+            }
+            ExpectIntEQ(EC_POINT_is_at_infinity(EC_KEY_get0_group(keyV),
+                EC_KEY_get0_public_key(keyV)), 0);
+            ExpectIntEQ(EC_KEY_check_key(keyV), 1);
+            EC_KEY_free(keyV);
+            keyV = NULL;
+
+            /* wolfSSL_ECDSA_verify() on a fresh private-only key. */
+            ExpectNotNull(keyV = EC_KEY_new_by_curve_name(verifyNids[n]));
+            ExpectIntEQ(EC_KEY_set_private_key(keyV, priv), 1);
+            ExpectIntEQ(wolfSSL_ECDSA_verify(0, dgst, (int)sizeof(dgst),
+                derSig, (int)derSigSz, keyV), 1);
+            ExpectIntEQ(EC_POINT_is_at_infinity(EC_KEY_get0_group(keyV),
+                EC_KEY_get0_public_key(keyV)), 0);
+            EC_KEY_free(keyV);
+
+            ECDSA_SIG_free(sig);
+            EC_KEY_free(keyS);
+            BN_free(priv);
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The decode range check rejects a scalar >= n. LoadDer marks the
+ * internal key unset, so the EC_KEY falls back to the key it held.
+ */
+int test_d2i_ECPrivateKey_no_pubkey_bad_scalar(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_PRIV_ONLY
+    const byte* der = NULL;
+    byte badDer[sizeof(kEcPrivOnlyDer)];
+    EC_KEY* key = NULL;
+
+    if (test_ecc_can_derive_pub() != 1) {
+        /* test_d2i_ECPrivateKey_no_pubkey covers a build without
+         * derivation. */
+        return TEST_SKIPPED;
+    }
+
+    XMEMCPY(badDer, kEcPrivOnlyDer, sizeof(badDer));
+    XMEMSET(badDer + 7, 0xff, 32);
+    der = badDer;
+    ExpectNull(d2i_ECPrivateKey(NULL, &der, sizeof(badDer)));
+    ExpectNotNull(key = EC_KEY_new());
+    ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, kEcPrivOnlyDer,
+        (int)sizeof(kEcPrivOnlyDer)), 1);
+    ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, badDer, (int)sizeof(badDer)), -1);
+    if (key != NULL) {
+        ExpectIntEQ(key->inSet, 0);
+    }
+    /* wolfSSL_ECDSA_verify() resyncs an unset internal key from the
+     * EC_KEY's values, the good key, before verifying. The rejected load
+     * kept the earlier point, so inSet is what shows the resync ran. */
+    {
+        EC_KEY* keyG = NULL;
+        byte dgst[WC_SHA256_DIGEST_SIZE];
+        byte derSig[ECC_MAX_SIG_SIZE];
+        unsigned int derSigSz = (unsigned int)sizeof(derSig);
+
+        XMEMSET(dgst, 0x5a, sizeof(dgst));
+        der = kEcPrivOnlyDer;
+        ExpectNotNull(keyG = d2i_ECPrivateKey(NULL, &der,
+            sizeof(kEcPrivOnlyDer)));
+        ExpectIntEQ(wolfSSL_ECDSA_sign(0, dgst, (int)sizeof(dgst), derSig,
+            &derSigSz, keyG), 1);
+        ExpectIntEQ(wolfSSL_ECDSA_verify(0, dgst, (int)sizeof(dgst), derSig,
+            (int)derSigSz, key), 1);
+        if (key != NULL) {
+            ExpectIntEQ(key->inSet, 1);
+        }
+        EC_KEY_free(keyG);
+    }
+#ifdef HAVE_PKCS8
+    /* Nor does a rejected PKCS#8 load leave its header size behind. */
+    {
+        static const byte kPkcs8Hdr[] = {
+            0x30, 0x4d,                               /* SEQUENCE           */
+            0x02, 0x01, 0x00,                         /* version = 0        */
+            0x30, 0x13,                               /* AlgorithmIdentifier */
+            0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+            0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07,
+            0x04, 0x33                                /* OCTET STRING       */
+        };
+        byte pkcs8[sizeof(kPkcs8Hdr) + sizeof(kEcPrivOnlyDer)];
+
+        XMEMCPY(pkcs8, kPkcs8Hdr, sizeof(kPkcs8Hdr));
+        XMEMCPY(pkcs8 + sizeof(kPkcs8Hdr), badDer, sizeof(badDer));
+        ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, pkcs8, (int)sizeof(pkcs8)),
+            -1);
+        if (key != NULL) {
+            ExpectIntEQ(key->pkcs8HeaderSz, 0);
+        }
+        XMEMCPY(pkcs8 + sizeof(kPkcs8Hdr), kEcPrivOnlyDer,
+            sizeof(kEcPrivOnlyDer));
+        ExpectIntEQ(wolfSSL_EC_KEY_LoadDer(key, pkcs8, (int)sizeof(pkcs8)), 1);
+        if (key != NULL) {
+            ExpectIntEQ(key->pkcs8HeaderSz, (int)sizeof(kPkcs8Hdr));
+        }
+    }
+#endif
+    ExpectIntEQ(test_ec_priv_only_key_complete(key), TEST_SUCCESS);
+    EC_KEY_free(key);
+#endif
     return EXPECT_RESULT();
 }
 

@@ -350,11 +350,9 @@ WC_MAYBE_UNUSED static int ecc_rshb(mp_int* a, int x)
     #define HAVE_ECC_VERIFY_HELPER
 #endif
 
-#if !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
-        !defined(WOLFSSL_MICROCHIP_TA100) && \
-    !defined(WOLFSSL_SILABS_SE_ACCEL) && \
-    !defined(WOLFSSL_KCAPI_ECC) && !defined(NO_ECC_MAKE_PUB) && \
-    !defined(WOLFSSL_NO_ECC_SW)
+/* The hardware ports without software make-pub are listed once, in
+ * settings.h, as wolfmath.c needs the same list. */
+#ifdef WC_ECC_SW_MAKE_PUB
     #undef  HAVE_ECC_MAKE_PUB
     #define HAVE_ECC_MAKE_PUB
 #endif
@@ -13012,8 +13010,12 @@ int wc_ecc_export_private_raw(ecc_key* key, byte* qx, word32* qxLen,
  * @return  0 when the scalar is in range.
  * @return  ECC_PRIV_KEY_E when it is zero, negative or >= the order.
  * @return  BAD_FUNC_ARG, MEMORY_E or a math error otherwise.
+ *
+ * wc_ecc_derive_pub_if_needed() in wolfmath.c calls this too. FIPS and
+ * self-test builds, whose ecc.c copies may predate it, use a copy there;
+ * update it with any change here.
  */
-static int ecc_check_privkey_range(ecc_key* key)
+int ecc_check_privkey_range(ecc_key* key)
 {
     int ret = 0;
     mp_int* k;

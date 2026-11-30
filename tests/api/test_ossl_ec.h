@@ -48,6 +48,15 @@ int test_ECDSA_size_sign(void);
 int test_ECDSA_do_verify_oversized_sig(void);
 int test_ECDH_compute_key(void);
 int test_d2i_ECPrivateKey_no_pubkey(void);
+int test_d2i_ECPrivateKey_no_pubkey_device(void);
+int test_d2i_ECPrivateKey_no_pubkey_dev_fail(void);
+int test_d2i_ECPrivateKey_no_pubkey_pending(void);
+int test_d2i_ECPrivateKey_no_pubkey_evp(void);
+int test_d2i_ECPrivateKey_no_pubkey_rekey(void);
+int test_d2i_ECPrivateKey_no_pubkey_pem_write(void);
+int test_d2i_ECPrivateKey_no_pubkey_all_curves(void);
+int test_d2i_ECPrivateKey_no_pubkey_verify(void);
+int test_d2i_ECPrivateKey_no_pubkey_bad_scalar(void);
 int test_wolfSSL_EC_POINT_point2hex_oversized(void);
 
 
@@ -74,6 +83,15 @@ int test_wolfSSL_EC_POINT_point2hex_oversized(void);
     TEST_DECL_GROUP("ossl_ec", test_ECDSA_do_verify_oversized_sig),         \
     TEST_DECL_GROUP("ossl_ec", test_ECDH_compute_key),                      \
     TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey),            \
+    TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey_device),     \
+    TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey_dev_fail),   \
+    TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey_pending),    \
+    TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey_evp),        \
+    TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey_rekey),      \
+    TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey_pem_write),  \
+    TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey_all_curves), \
+    TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey_verify),     \
+    TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey_bad_scalar), \
     TEST_DECL_GROUP("ossl_ec", test_wolfSSL_EC_POINT_point2hex_oversized)
 
 #endif

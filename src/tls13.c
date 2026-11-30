@@ -253,12 +253,6 @@ static int Tls13HelloAsyncPop(WOLFSSL* ssl, byte* state)
 }
 #endif /* WOLFSSL_ASYNC_CRYPT */
 
-/* Cap on re-invoking a callback for a record the caller cannot resume
- * (alerts, asyncOkay = 0 senders); bounds the otherwise unbounded spin. */
-#ifndef WOLFSSL_ASYNC_MAX_REINVOKE
-#define WOLFSSL_ASYNC_MAX_REINVOKE 1000
-#endif
-
 /* Size of the TLS v1.3 label use when deriving keys. */
 #define TLS13_PROTOCOL_LABEL_SZ    6
 /* The protocol label for TLS v1.3. */

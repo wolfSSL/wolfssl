@@ -47,6 +47,15 @@
      * define WOLFSSL_HAVE_ECC_KEY_GET_PRIV, so the block above was skipped. */
     #define ecc_get_k_raw(key)        (key)->k
 #endif
+#if defined(HAVE_FIPS) || defined(HAVE_SELFTEST)
+    /* FIPS and self-test copies of ecc.h predate ecc_forcezero_k(), and keep
+     * the scalar unblinded in k. wolfmath.c has the same split for
+     * wc_ecc_derive_pub_if_needed(). */
+    #define pk_ec_forcezero_k(key)    mp_forcezero(ecc_get_k_raw(key))
+#else
+    /* Wipe the stored scalar, its blind and any unblinded copy. */
+    #define pk_ec_forcezero_k(key)    ecc_forcezero_k(key)
+#endif
 
 #if !defined(WOLFSSL_PK_EC_INCLUDED)
     #ifndef WOLFSSL_IGNORE_FILE_WARN
@@ -1019,6 +1028,34 @@ static int ec_point_external_set(WOLFSSL_EC_POINT *p)
     }
 
     return ret;
+}
+
+
+/* Reset an EC point to the point at infinity in place: all ordinates zero,
+ * internal and external in step.
+ *
+ * @param [in, out] p  EC point object.
+ */
+static void ec_point_set_infinity(WOLFSSL_EC_POINT *p)
+{
+    if (p->internal != NULL) {
+        ecc_point* point = (ecc_point*)p->internal;
+
+        mp_zero(point->x);
+        mp_zero(point->y);
+        mp_zero(point->z);
+    }
+    if (p->X != NULL) {
+        wolfSSL_BN_zero(p->X);
+    }
+    if (p->Y != NULL) {
+        wolfSSL_BN_zero(p->Y);
+    }
+    if (p->Z != NULL) {
+        wolfSSL_BN_zero(p->Z);
+    }
+    p->inSet = 1;
+    p->exSet = 1;
 }
 
 /* Setup internals of EC point.
@@ -3359,6 +3396,7 @@ WOLFSSL_EC_KEY *wolfSSL_EC_KEY_dup(const WOLFSSL_EC_KEY *src)
     if (!err) {
         /* Set header size of private key in PKCS#8 format.*/
         newKey->pkcs8HeaderSz = src->pkcs8HeaderSz;
+        newKey->pubDerived = src->pubDerived;
 
         /* Copy private key. */
         if (wolfSSL_BN_copy(newKey->priv_key, src->priv_key) == NULL) {
@@ -3422,6 +3460,10 @@ WOLFSSL_EC_KEY *wolfSSL_o2i_ECPublicKey(WOLFSSL_EC_KEY **key,
             WOLFSSL_MSG("wolfSSL_EC_POINT_oct2point error");
             ret = NULL;
             err = 1;
+        }
+        else {
+            /* The point is the caller's. */
+            ret->pubDerived = 0;
         }
     }
     if (!err) {
@@ -3523,6 +3565,102 @@ int wolfSSL_i2o_ECPublicKey(const WOLFSSL_EC_KEY *key, unsigned char **out)
     return ret;
 }
 
+/* Derive the public point of a decoded private-only key, as OpenSSL does,
+ * so sign, ECDH and export have a full key. RFC 5915 makes the point
+ * optional. A build without derivation keeps the key private-only.
+ *
+ * key  internal key, just decoded or given only its private key
+ *
+ * returns 0 when the key is complete or kept private-only, or an error when
+ *         the derivation failed.
+ */
+static int wolfssl_ec_key_derive_pub(ecc_key* key)
+{
+    int ret;
+#ifdef WC_ECC_DERIVE_PUB_NEEDS_RNG
+    int initTmpRng = 0;
+    WC_RNG* rng = NULL;
+    WC_DECLARE_VAR(tmpRng, WC_RNG, 1, 0);
+#endif
+
+    if (key->type != ECC_PRIVATEKEY_ONLY) {
+        return 0;
+    }
+
+#ifdef WC_ECC_DERIVE_PUB_NEEDS_RNG
+    /* The multiply blinds with the RNG, and the derivation fails with
+     * MISSING_RNG_E without one rather than run unblinded. Use the key's RNG
+     * when set, as wolfSSL_ECDH_compute_key() does, and make one only when
+     * it is not. */
+    if (key->rng == NULL) {
+        int allocErr = 0;
+
+        /* On the key's heap, not wolfssl_make_rng()'s default one, so a key
+         * with its own pool does not allocate outside it. */
+        WC_ALLOC_VAR_EX(tmpRng, WC_RNG, 1, key->heap, DYNAMIC_TYPE_RNG,
+            allocErr = 1);
+        if ((allocErr == 0) &&
+                (wc_InitRng_ex(tmpRng, key->heap, INVALID_DEVID) == 0)) {
+            rng = tmpRng;
+            initTmpRng = 1;
+        }
+        if (rng == NULL) {
+            WOLFSSL_MSG("No RNG to blind the public key derivation");
+        }
+    }
+    ret = wc_ecc_derive_pub_if_needed(key, rng);
+    if (initTmpRng) {
+        wc_FreeRng(tmpRng);
+    }
+    WC_FREE_VAR_EX(tmpRng, key->heap, DYNAMIC_TYPE_RNG);
+#else
+    /* The derivation in this build takes no RNG, or there is none. */
+    ret = wc_ecc_derive_pub_if_needed(key, NULL);
+#endif
+    if (ret == WC_NO_ERR_TRACE(ECC_PRIVATEONLY_E)) {
+        ret = 0;
+    }
+
+    return ret;
+}
+
+/* Derive the public point of an EC_KEY whose internal key is private-only,
+ * and give the EC_KEY the point too, marked as derived so that a new private
+ * key drops it rather than pairing with it.
+ *
+ * A key the build or device cannot derive for is left private-only: callers
+ * that need the point check the type afterwards. A crypto callback device may
+ * still sign or verify with the key it holds.
+ *
+ * key  EC key with its internal key set
+ *
+ * returns 1 when the key is complete or was left private-only, 0 when the
+ *         derivation or setting the EC_KEY's point failed.
+ */
+int wolfssl_ec_key_complete_pub(WOLFSSL_EC_KEY* key)
+{
+    int ret = 1;
+    ecc_key* internal = (ecc_key*)key->internal;
+
+    if (internal->type == ECC_PRIVATEKEY_ONLY) {
+        if (wolfssl_ec_key_derive_pub(internal) != 0) {
+            WOLFSSL_MSG("error deriving public key");
+            ret = 0;
+        }
+        else if (internal->type != ECC_PRIVATEKEY_ONLY) {
+            /* Derived once the internal key holds it, so a later sync of a
+             * failed SetECKeyExternal() still treats it as derived. */
+            key->pubDerived = 1;
+            if (SetECKeyExternal(key) != 1) {
+                WOLFSSL_MSG("SetECKeyExternal failed");
+                ret = 0;
+            }
+        }
+    }
+
+    return ret;
+}
+
 #ifdef HAVE_ECC_KEY_IMPORT
 /* Create a EC key from the DER encoded private key.
  *
@@ -3538,6 +3676,7 @@ WOLFSSL_EC_KEY* wolfSSL_d2i_ECPrivateKey(WOLFSSL_EC_KEY** key,
     const unsigned char** in, long len)
 {
     int err = 0;
+    int derived = 0;
     word32 idx = 0;
     WOLFSSL_EC_KEY* ret = NULL;
 
@@ -3566,22 +3705,14 @@ WOLFSSL_EC_KEY* wolfSSL_d2i_ECPrivateKey(WOLFSSL_EC_KEY** key,
         /* Internal EC key setup. */
         ret->inSet = 1;
 
-        /* When the RFC 5915 DER encoding omits the optional publicKey field,
-         * wc_EccPrivateKeyDecode leaves type == ECC_PRIVATEKEY_ONLY with the
-         * public point uninitialised.  Derive the public point now so that
-         * all downstream operations (sign, ECDH, export) have a valid key,
-         * matching the behaviour of OpenSSL's d2i_ECPrivateKey.
-         * In builds without HAVE_ECC_MAKE_PUB (e.g. hardware/CB-only),
-         * keep the historical import behaviour and leave the key as
-         * private-only instead of failing import. */
-    #ifdef HAVE_ECC_MAKE_PUB
-        if (((ecc_key*)ret->internal)->type == ECC_PRIVATEKEY_ONLY) {
-            if (wc_ecc_make_pub((ecc_key*)ret->internal, NULL) != 0) {
-                WOLFSSL_MSG("wc_ecc_make_pub error deriving public key");
-                err = 1;
-            }
+        derived = (((ecc_key*)ret->internal)->type == ECC_PRIVATEKEY_ONLY);
+        if (wolfssl_ec_key_derive_pub((ecc_key*)ret->internal) != 0) {
+            WOLFSSL_MSG("error deriving public key");
+            err = 1;
         }
-    #endif
+        else if (((ecc_key*)ret->internal)->type == ECC_PRIVATEKEY_ONLY) {
+            derived = 0;
+        }
     }
 
     if (!err) {
@@ -3589,6 +3720,9 @@ WOLFSSL_EC_KEY* wolfSSL_d2i_ECPrivateKey(WOLFSSL_EC_KEY** key,
         if (SetECKeyExternal(ret) != 1) {
             WOLFSSL_MSG("SetECKeyExternal error");
             err = 1;
+        }
+        else {
+            ret->pubDerived = (byte)derived;
         }
     }
 
@@ -3728,8 +3862,10 @@ int wolfSSL_EC_KEY_LoadDer_ex(WOLFSSL_EC_KEY* key, const unsigned char* derBuf,
 {
     int res = 1;
     int ret;
+    int derived = 0;
     word32 idx = 0;
     word32 algId;
+    word16 pkcs8HeaderSz = 0;
 
     WOLFSSL_ENTER("wolfSSL_EC_KEY_LoadDer");
 
@@ -3745,16 +3881,13 @@ int wolfSSL_EC_KEY_LoadDer_ex(WOLFSSL_EC_KEY* key, const unsigned char* derBuf,
     }
 
     if (res == 1) {
-        /* Assume no PKCS#8 header. */
-        key->pkcs8HeaderSz = 0;
-
         /* Check if input buffer has PKCS8 header. In the case that it does not
          * have a PKCS8 header then do not error out.
          */
         if ((ret = ToTraditionalInline_ex((const byte*)derBuf, &idx,
                 (word32)derSz, &algId)) >= 0) {
             WOLFSSL_MSG("Found PKCS8 header");
-            key->pkcs8HeaderSz = (word16)idx;
+            pkcs8HeaderSz = (word16)idx;
             res = 1;
         }
         /* Error out on parsing error. */
@@ -3769,6 +3902,22 @@ int wolfSSL_EC_KEY_LoadDer_ex(WOLFSSL_EC_KEY* key, const unsigned char* derBuf,
         if (opt == WOLFSSL_EC_KEY_LOAD_PRIVATE) {
             ret = wc_EccPrivateKeyDecode(derBuf, &idx, (ecc_key*)key->internal,
                 (word32)derSz);
+            if (ret == 0) {
+                derived = (((ecc_key*)key->internal)->type ==
+                    ECC_PRIVATEKEY_ONLY);
+                ret = wolfssl_ec_key_derive_pub((ecc_key*)key->internal);
+                if ((ret == 0) && (((ecc_key*)key->internal)->type ==
+                        ECC_PRIVATEKEY_ONLY)) {
+                    derived = 0;
+                }
+                if (ret != 0) {
+                    /* Decoded but not completed. Wipe it, as a rejected
+                     * import is, so an API that does not check inSet cannot
+                     * use it in place of the key the EC_KEY held. */
+                    pk_ec_forcezero_k((ecc_key*)key->internal);
+                    ((ecc_key*)key->internal)->type = 0;
+                }
+            }
         }
         else {
             ret = wc_EccPublicKeyDecode(derBuf, &idx, (ecc_key*)key->internal,
@@ -3804,7 +3953,8 @@ int wolfSSL_EC_KEY_LoadDer_ex(WOLFSSL_EC_KEY* key, const unsigned char* derBuf,
         if (ret < 0) {
             /* Error returned from wolfSSL. */
             if (opt == WOLFSSL_EC_KEY_LOAD_PRIVATE) {
-                WOLFSSL_MSG("wc_EccPrivateKeyDecode failed");
+                WOLFSSL_MSG("EC private key decode or public key derivation "
+                            "failed");
             }
             else {
                 WOLFSSL_MSG("wc_EccPublicKeyDecode failed");
@@ -3814,6 +3964,13 @@ int wolfSSL_EC_KEY_LoadDer_ex(WOLFSSL_EC_KEY* key, const unsigned char* derBuf,
 
         /* Internal key updated - update whether it is a valid key. */
         key->inSet = (res == 1);
+        if (res == 1) {
+            key->pkcs8HeaderSz = pkcs8HeaderSz;
+            /* Set with the internal key, so a later sync after a failed
+             * SetECKeyExternal() keeps it. A point decoded with the key, or a
+             * public key, was supplied. */
+            key->pubDerived = (byte)derived;
+        }
     }
 
     /* Set the external EC key based on value in internal. */
@@ -4149,7 +4306,8 @@ int wolfSSL_PEM_write_bio_EC_PUBKEY(WOLFSSL_BIO* bio, WOLFSSL_EC_KEY* ec)
  * Return code compliant with OpenSSL.
  *
  * @param [in] bio       BIO to write PEM encoding to.
- * @param [in] ec        EC private key to encode.
+ * @param [in, out] ec   EC private key to encode. The public point of a
+ *                       private-only key is derived and cached in it.
  * @param [in] cipher    Cipher to use when PEM encrypted. May be NULL.
  * @param [in] passwd    Password string when PEM encrypted. May be NULL.
  * @param [in] passwdSz  Length of password string when PEM encrypted.
@@ -4198,7 +4356,8 @@ int wolfSSL_PEM_write_bio_ECPrivateKey(WOLFSSL_BIO* bio, WOLFSSL_EC_KEY* ec,
  * Return code compliant with OpenSSL.
  * Not an OpenSSL API.
  *
- * @param [in]  ec        EC private key to encode.
+ * @param [in, out] ec    EC private key to encode. The public point of a
+ *                        private-only key is derived and cached in it.
  * @param [in]  cipher    Cipher to use when PEM encrypted. May be NULL.
  * @param [in]  passwd    Password string when PEM encrypted. May be NULL.
  * @param [in]  passwdSz  Length of password string when PEM encrypted.
@@ -4236,6 +4395,12 @@ int wolfSSL_PEM_write_mem_ECPrivateKey(WOLFSSL_EC_KEY* ec,
         }
     }
 
+    /* A key given only its private key is private-only. Derive the point
+     * so the encoding carries it, as EVP_PKEY_set1_EC_KEY() does. */
+    if ((ret == 1) && (wolfssl_ec_key_complete_pub(ec) != 1)) {
+        ret = 0;
+    }
+
     if (ret == 1) {
         /* Calculate maximum size of DER encoding.
          * 4 > size of pub, priv + ASN.1 additional information */
@@ -4252,10 +4417,18 @@ int wolfSSL_PEM_write_mem_ECPrivateKey(WOLFSSL_EC_KEY* ec,
     }
 
     if (ret == 1) {
-        /* Encode EC private key as DER. */
-        derSz = wc_EccKeyToDer((ecc_key*)ec->internal, derBuf, der_max_len);
+        /* Encode EC private key as DER. Without derivation in the build or
+         * on the device the key stays private-only and has no point. */
+        if (((ecc_key*)ec->internal)->type == ECC_PRIVATEKEY_ONLY) {
+            derSz = wc_EccPrivateKeyToDer((ecc_key*)ec->internal, derBuf,
+                der_max_len);
+        }
+        else {
+            derSz = wc_EccKeyToDer((ecc_key*)ec->internal, derBuf,
+                der_max_len);
+        }
         if (derSz < 0) {
-            WOLFSSL_MSG("wc_EccKeyToDer failed");
+            WOLFSSL_MSG("EC private key DER encode failed");
             ForceZero(derBuf, der_max_len);
             XFREE(derBuf, NULL, DYNAMIC_TYPE_DER);
             ret = 0;
@@ -4287,7 +4460,8 @@ int wolfSSL_PEM_write_mem_ECPrivateKey(WOLFSSL_EC_KEY* ec,
  * Return code compliant with OpenSSL.
  *
  * @param [in] fp        File pointer to write PEM encoding to.
- * @param [in] ec        EC private key to encode.
+ * @param [in, out] ec   EC private key to encode. The public point of a
+ *                       private-only key is derived and cached in it.
  * @param [in] cipher    Cipher to use when PEM encrypted. May be NULL.
  * @param [in] passwd    Password string when PEM encrypted. May be NULL.
  * @param [in] passwdSz  Length of password string when PEM encrypted.
@@ -4495,7 +4669,8 @@ int SetECKeyExternal(WOLFSSL_EC_KEY* eckey)
         }
 
         /* set the external privkey */
-        if ((ret == 1) && (key->type == ECC_PRIVATEKEY) &&
+        if ((ret == 1) && ((key->type == ECC_PRIVATEKEY) ||
+                (key->type == ECC_PRIVATEKEY_ONLY)) &&
                 (wolfssl_bn_set_value(&eckey->priv_key,
                 wc_ecc_key_get_priv(key)) != 1)) {
             WOLFSSL_MSG("ec priv key error");
@@ -4563,6 +4738,10 @@ int SetECKeyInternal(WOLFSSL_EC_KEY* eckey)
             if (ret == 1) {
                 /* Set that the internal key is a public key */
                 key->type = ECC_PUBLICKEY;
+                /* EC_KEY_new() allocates pub_key, so a key that only had its
+                 * private key set holds the point at infinity. */
+                pubSet = !(mp_iszero(key->pubkey.x) &&
+                           mp_iszero(key->pubkey.y));
             }
         }
 
@@ -4711,6 +4890,42 @@ WOLFSSL_BIGNUM *wolfSSL_EC_KEY_get0_private_key(const WOLFSSL_EC_KEY *key)
     return priv_key;
 }
 
+/* Whether a new private key differs from the one an EC_KEY holds, compared
+ * in constant time: both are secret. Each is written to a buffer that holds
+ * the largest curve order, a byte longer than MAX_ECC_BYTES for some curves,
+ * so the time does not depend on either value. The constant-time encode keeps
+ * only the low bytes of a wider value, so one that does not fit, not a valid
+ * key, is checked for first and taken as changed.
+ *
+ * cur  private key the EC_KEY holds, may be NULL
+ * nxt  new private key
+ *
+ * returns 1 when the keys differ or cannot be compared, 0 when equal.
+ */
+static int ec_priv_key_changed(const WOLFSSL_BIGNUM* cur,
+    const WOLFSSL_BIGNUM* nxt)
+{
+    int changed = 1;
+    /* MAX_ECC_ORDER_BYTES, which FIPS copies of ecc.h may predate. */
+    byte a[MAX_ECC_BYTES + 1];
+    byte b[MAX_ECC_BYTES + 1];
+
+    if ((cur != NULL) && (cur->internal != NULL) &&
+            (nxt->internal != NULL) &&
+            (mp_unsigned_bin_size((mp_int*)cur->internal) <= (int)sizeof(a)) &&
+            (mp_unsigned_bin_size((mp_int*)nxt->internal) <= (int)sizeof(b)) &&
+            (mp_to_unsigned_bin_len_ct((mp_int*)cur->internal, a,
+                (int)sizeof(a)) == MP_OKAY) &&
+            (mp_to_unsigned_bin_len_ct((mp_int*)nxt->internal, b,
+                (int)sizeof(b)) == MP_OKAY)) {
+        changed = (ConstantCompare(a, b, (int)sizeof(a)) != 0);
+    }
+    ForceZero(a, (word32)sizeof(a));
+    ForceZero(b, (word32)sizeof(b));
+
+    return changed;
+}
+
 /* Sets the private key value into EC key.
  *
  * Return code compliant with OpenSSL.
@@ -4738,6 +4953,19 @@ int wolfSSL_EC_KEY_set_private_key(WOLFSSL_EC_KEY *key,
             wolfSSL_BN_is_one(priv_key)) {
         WOLFSSL_MSG("Invalid private key value");
         ret = 0;
+    }
+
+    /* A point this library derived belongs to the previous private key:
+     * when the key changes, reset it to the point at infinity, so the new key
+     * is private-only until its own point is derived. The same key keeps its
+     * point, as OpenSSL leaves pub_key alone. In place, so pointers from
+     * wolfSSL_EC_KEY_get0_public_key() stay valid, and before the private key
+     * changes, as it cannot fail. A point the caller set is left for the
+     * caller to keep in step. */
+    if ((ret == 1) && key->pubDerived && (key->pub_key != NULL) &&
+            ec_priv_key_changed(key->priv_key, priv_key)) {
+        ec_point_set_infinity(key->pub_key);
+        key->pubDerived = 0;
     }
 
     if (ret == 1) {
@@ -4858,6 +5086,11 @@ int wolfSSL_EC_KEY_set_public_key(WOLFSSL_EC_KEY *key,
         /* Dump out the point and the key's public key for debug. */
         wolfSSL_EC_POINT_dump("pub", pub);
         wolfSSL_EC_POINT_dump("key->pub_key", key->pub_key);
+    }
+
+    if (ret == 1) {
+        /* The point is the caller's. */
+        key->pubDerived = 0;
     }
 
     return ret;
@@ -5047,6 +5280,11 @@ int wolfSSL_EC_KEY_generate_key(WOLFSSL_EC_KEY *key)
     if ((res == 1) && (SetECKeyExternal(key) != 1)) {
         WOLFSSL_MSG("wolfSSL_EC_KEY_generate_key SetECKeyExternal failed");
         res = 0;
+    }
+
+    if (res == 1) {
+        /* The point was generated with the key, not derived afterwards. */
+        key->pubDerived = 0;
     }
 
     return res;
@@ -5491,6 +5729,52 @@ WOLFSSL_ECDSA_SIG *wolfSSL_ECDSA_do_sign(const unsigned char *dgst, int dLen,
     return sig;
 }
 
+#ifndef WOLF_CRYPTO_CB_ONLY_ECC
+/* Verify with a key wolfssl_ec_key_complete_pub() left private-only: the
+ * device could not derive its point. Only the device verifies it, as
+ * wolfCrypt's software verify would derive the point without blinding.
+ *
+ * sig       DER encoded signature
+ * sigSz     size of sig in bytes
+ * dgst      digest that was signed
+ * dgstSz    size of dgst in bytes
+ * verified  1 when the signature is valid, 0 otherwise
+ * key       private-only internal key
+ *
+ * returns 0 when the device verified, or ECC_PRIVATEONLY_E when no device
+ *         would.
+ */
+static int ec_verify_priv_only(const byte* sig, word32 sigSz,
+    const byte* dgst, word32 dgstSz, int* verified, ecc_key* key)
+{
+    int ret = WC_NO_ERR_TRACE(ECC_PRIVATEONLY_E);
+
+#ifdef WOLF_CRYPTO_CB
+    #ifndef WOLF_CRYPTO_CB_FIND
+    if (key->devId != INVALID_DEVID)
+    #endif
+    {
+        ret = wc_CryptoCb_EccVerify(sig, sigSz, dgst, dgstSz, verified, key);
+        if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+            ret = WC_NO_ERR_TRACE(ECC_PRIVATEONLY_E);
+        }
+    }
+#else
+    (void)sig;
+    (void)sigSz;
+    (void)dgst;
+    (void)dgstSz;
+    (void)verified;
+    (void)key;
+#endif
+    if (ret == WC_NO_ERR_TRACE(ECC_PRIVATEONLY_E)) {
+        WOLFSSL_MSG("No device to verify with a private-only key");
+    }
+
+    return ret;
+}
+#endif /* !WOLF_CRYPTO_CB_ONLY_ECC */
+
 /* Verify ECDSA signature in the object using digest and key.
  *
  * Return code compliant with OpenSSL.
@@ -5498,7 +5782,9 @@ WOLFSSL_ECDSA_SIG *wolfSSL_ECDSA_do_sign(const unsigned char *dgst, int dLen,
  * @param [in] dgst  Digest to verify.
  * @param [in] dLen  Length of the digest in bytes.
  * @param [in] sig   ECDSA signature object.
- * @param [in] key   EC key containing public key.
+ * @param [in, out] key  EC key containing public key. A private-only key has
+ *                       its public point derived and stored in the internal
+ *                       and external key.
  * @return  1 when signature is valid.
  * @return  0 when signature is invalid.
  * @return  -1 on error.
@@ -5508,11 +5794,10 @@ int wolfSSL_ECDSA_do_verify(const unsigned char *dgst, int dLen,
 {
     int ret = 1;
     int verified = 0;
-#ifdef WOLF_CRYPTO_CB_ONLY_ECC
+    int done = 0;
     byte signature[ECC_MAX_SIG_SIZE];
     int signatureLen;
     byte* p = signature;
-#endif
 
     WOLFSSL_ENTER("wolfSSL_ECDSA_do_verify");
 
@@ -5541,7 +5826,32 @@ int wolfSSL_ECDSA_do_verify(const unsigned char *dgst, int dLen,
         }
     }
 
-    if (ret == 1) {
+    /* Derive a private-only key's point with an RNG, rather than leave
+     * wc_ecc_verify_hash_ex() to derive it unblinded. A key left private-only
+     * goes on: a device may verify with it. */
+    if ((ret == 1) && (wolfssl_ec_key_complete_pub(key) != 1)) {
+        ret = WOLFSSL_FATAL_ERROR;
+    }
+
+#ifndef WOLF_CRYPTO_CB_ONLY_ECC
+    if ((ret == 1) &&
+            (((ecc_key*)key->internal)->type == ECC_PRIVATEKEY_ONLY)) {
+        signatureLen = wolfSSL_i2d_ECDSA_SIG(sig, NULL);
+        if ((signatureLen <= 0) || (signatureLen > (int)sizeof(signature)) ||
+                (wolfSSL_i2d_ECDSA_SIG(sig, &p) != signatureLen) ||
+                (ec_verify_priv_only(signature, (word32)signatureLen, dgst,
+                    (word32)dLen, &verified, (ecc_key*)key->internal) != 0)) {
+            ret = WOLFSSL_FATAL_ERROR;
+        }
+        else if (verified == 0) {
+            WOLFSSL_MSG("wc_ecc_verify_hash incorrect signature detected");
+            ret = 0;
+        }
+        done = 1;
+    }
+#endif
+
+    if ((ret == 1) && (!done)) {
 #ifndef WOLF_CRYPTO_CB_ONLY_ECC
         /* Verify hash using digest, r and s as MP ints and internal EC key. */
         if (wc_ecc_verify_hash_ex((mp_int*)sig->r->internal,
@@ -5643,7 +5953,9 @@ int wolfSSL_ECDSA_sign(int type, const unsigned char *digest, int digestSz,
  * @param [in] digestSz  Size of the digest in bytes.
  * @param [in] sig       Buffer holding signature.
  * @param [in] sigSz     Size of signature data in bytes.
- * @param [in] key       EC key containing public key.
+ * @param [in, out] key   EC key containing public key. A private-only key has
+ *                        its public point derived and stored in the internal
+ *                        and external key.
  * @return  1 when signature is valid.
  * @return  0 when signature is invalid or error.
  */
@@ -5659,7 +5971,8 @@ int wolfSSL_ECDSA_verify(int type, const unsigned char *digest, int digestSz,
     (void)type;
 
     /* Validate parameters. */
-    if (key == NULL) {
+    if ((digest == NULL) || (sig == NULL) || (sigSz <= 0) || (key == NULL) ||
+            (key->internal == NULL)) {
         ret = 0;
     }
 
@@ -5671,6 +5984,27 @@ int wolfSSL_ECDSA_verify(int type, const unsigned char *digest, int digestSz,
         ret = 0;
     }
 
+    /* Ensure internal EC key is set from external. */
+    if ((ret == 1) && (key->inSet == 0) && (SetECKeyInternal(key) != 1)) {
+        WOLFSSL_MSG("SetECKeyInternal failed");
+        ret = 0;
+    }
+    /* As in wolfSSL_ECDSA_do_verify(). */
+    if ((ret == 1) && (wolfssl_ec_key_complete_pub(key) != 1)) {
+        ret = 0;
+    }
+
+#ifndef WOLF_CRYPTO_CB_ONLY_ECC
+    if ((ret == 1) &&
+            (((ecc_key*)key->internal)->type == ECC_PRIVATEKEY_ONLY)) {
+        /* Only the device verifies, as in wolfSSL_ECDSA_do_verify(). */
+        if (ec_verify_priv_only(sig, (word32)sigSz, digest, (word32)digestSz,
+                &verify, (ecc_key*)key->internal) != 0) {
+            ret = 0;
+        }
+    }
+    else
+#endif
     /* Verify signature using digest and key. */
     if ((ret == 1) && (wc_ecc_verify_hash(sig, (word32)sigSz, digest,
             (word32)digestSz, &verify, (ecc_key*)key->internal) != 0)) {
