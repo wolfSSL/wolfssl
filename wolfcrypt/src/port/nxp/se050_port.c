@@ -66,6 +66,16 @@
     #define SE050_DEFAULT_PORT "/dev/i2c-1"
     #endif
 
+    /* With the wolfSSL host crypto, ex_sss_boot.h includes the middleware's
+     * fsl_sss_wolfssl_types.h, which includes <wolfssl/options.h>. This file
+     * is a library object configured through CFLAGS and settings.h has
+     * already run, so options.h would put back macros that settings.h
+     * removed, such as WOLFSSL_SMALL_STACK_CACHE without WOLFSSL_SMALL_STACK.
+     * Headers first read after that point (ecc.h) would then lay out their
+     * structs differently from the rest of the library. */
+    #ifndef WOLFSSL_NO_OPTIONS_H
+        #define WOLFSSL_NO_OPTIONS_H
+    #endif
     #include "ex_sss_boot.h"
     #if defined(SSS_HAVE_SE05X_AUTH_PLATFSCP03) && \
         SSS_HAVE_SE05X_AUTH_PLATFSCP03
