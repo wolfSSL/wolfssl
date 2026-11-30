@@ -3497,6 +3497,10 @@ int wc_Sha512Copy(wc_Sha512* src, wc_Sha512* dst)
     /* The SE050 hash buffers the whole message: give the copy a buffer of
      * its own instead of sharing the source's, which the first Final or Free
      * of either object would release under the other. */
+  #ifdef WOLFSSL_SMALL_STACK_CACHE
+    /* If the copy fails, dst must not keep the source's scratch buffer. */
+    dst->W = NULL;
+  #endif
     ret = se050_hash_copy(&src->se050Ctx, &dst->se050Ctx);
     if (ret != 0) {
         return ret;
@@ -3510,6 +3514,9 @@ int wc_Sha512Copy(wc_Sha512* src, wc_Sha512* dst)
     dst->W = (word64 *)XMALLOC(sizeof(Sha512TScratch) + WC_SHA512_BLOCK_SIZE,
                                dst->heap, DYNAMIC_TYPE_DIGEST);
     if (dst->W == NULL) {
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        se050_hash_free(&dst->se050Ctx);
+    #endif
         ForceZero(dst, sizeof(wc_Sha512));
         return MEMORY_E;
     }
@@ -3960,6 +3967,10 @@ int wc_Sha384Copy(wc_Sha384* src, wc_Sha384* dst)
     /* The SE050 hash buffers the whole message: give the copy a buffer of
      * its own instead of sharing the source's, which the first Final or Free
      * of either object would release under the other. */
+  #ifdef WOLFSSL_SMALL_STACK_CACHE
+    /* If the copy fails, dst must not keep the source's scratch buffer. */
+    dst->W = NULL;
+  #endif
     ret = se050_hash_copy(&src->se050Ctx, &dst->se050Ctx);
     if (ret != 0) {
         return ret;
@@ -3974,6 +3985,9 @@ int wc_Sha384Copy(wc_Sha384* src, wc_Sha384* dst)
     dst->W = (word64 *)XMALLOC(sizeof(Sha512TScratch) + WC_SHA384_BLOCK_SIZE,
                                dst->heap, DYNAMIC_TYPE_DIGEST);
     if (dst->W == NULL) {
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        se050_hash_free(&dst->se050Ctx);
+    #endif
         ForceZero(dst, sizeof(wc_Sha384));
         return MEMORY_E;
     }
