@@ -28,6 +28,24 @@
   `wolfcrypt/src/port/nxp/README_SE050.md` and `IDE/CRYPTOCELL/README.md`. by @SparkiDev
 
 ## Behavioral Changes
+* **Behavioral change (version, group and sigalgs setters leave the object
+  unchanged on failure)**: `wolfSSL_CTX_set_min_proto_version()`,
+  `wolfSSL_CTX_set_max_proto_version()`, `wolfSSL_set_min_proto_version()`,
+  `wolfSSL_set_max_proto_version()`, `wolfSSL_CTX_set_groups()`,
+  `wolfSSL_set_groups()` and `wolfSSL_CTX_set1_sigalgs_list()` no longer
+  change the object when they fail.  The min/max setters record the
+  `WOLFSSL_OP_NO_*` options they set and drop only those on a later call, so
+  a later call can lower the min or raise the max again.  A version disabled
+  with `wolfSSL_CTX_set_options()` stays disabled whatever min or max is set
+  later; unlike OpenSSL, options and min/max are not kept apart.  Calls that
+  now fail: any that leaves no version from the min up (counting the default
+  min and one set with `wolfSSL_CTX_SetMinVersion()`/`wolfSSL_SetMinVersion()`
+  or the crypto policy), a DTLS min on a TLS CTX, an SSL min or max of the
+  other major, and an SSL min or max above the CTX max.  A min above the max
+  makes the highest version left the max.  Raising the CTX max, or adding a
+  PSK callback or anonymous ciphers, rebuilds the CTX cipher suites and
+  signature algorithms unless the application set them.
+
 * **Behavioral change (DSA now uses the leftmost |q| bytes of the digest)**:
   `wc_DsaSign_ex()`/`wc_DsaVerify_ex()` read the whole digest, and the EVP DSA
   paths always read 20 bytes, so neither followed FIPS 186-4 4.2.  Both now use
