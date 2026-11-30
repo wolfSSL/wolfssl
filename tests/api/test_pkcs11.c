@@ -3114,6 +3114,8 @@ int test_wc_Pkcs11_RsaPersistDelete(void)
     WC_RNG rng;
 
     test_pkcs11_store_setup(&token, &func);
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_PKCS11_DEVID,
         wc_Pkcs11_CryptoDevCb, &token), 0);
@@ -3136,7 +3138,7 @@ int test_wc_Pkcs11_RsaPersistDelete(void)
     ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_RSA, &key), 0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 0);
     ExpectNull(key.devCtx);
-    ExpectIntEQ(wc_FreeRsaKey(&key), 0);
+    DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
 
     wc_CryptoCb_UnRegisterDevice(TEST_PKCS11_DEVID);
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
