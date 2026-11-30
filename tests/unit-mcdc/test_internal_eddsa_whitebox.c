@@ -169,13 +169,13 @@ static int wb_eddsa_update_bounds(void)
         failed = 1;
 
     ssl.options.cacheMessages = 1;
-    if (EdDSA_Update(&ssl, &data, -1) != BUFFER_ERROR)
+    if (EdDSA_Update(&ssl, &data, -1) != WC_NO_ERR_TRACE(BUFFER_ERROR))
         failed = 1;
     hashes.length = -1;
-    if (EdDSA_Update(&ssl, &data, 1) != BUFFER_ERROR)
+    if (EdDSA_Update(&ssl, &data, 1) != WC_NO_ERR_TRACE(BUFFER_ERROR))
         failed = 1;
     hashes.length = INT_MAX;
-    if (EdDSA_Update(&ssl, &data, 1) != BUFFER_ERROR)
+    if (EdDSA_Update(&ssl, &data, 1) != WC_NO_ERR_TRACE(BUFFER_ERROR))
         failed = 1;
     if (hashes.messages != NULL)
         failed = 1;
@@ -201,9 +201,11 @@ static int wb_transcript_copy(void)
     if (ssl->hsHashes == NULL && InitHandshakeHashes(ssl) != 0)
         goto done;
     if (InitHandshakeHashesAndCopy(NULL, ssl->hsHashes, &duplicate) !=
-            BAD_FUNC_ARG ||
-        InitHandshakeHashesAndCopy(ssl, NULL, &duplicate) != BAD_FUNC_ARG ||
-        InitHandshakeHashesAndCopy(ssl, ssl->hsHashes, NULL) != BAD_FUNC_ARG)
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        InitHandshakeHashesAndCopy(ssl, NULL, &duplicate) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        InitHandshakeHashesAndCopy(ssl, ssl->hsHashes, NULL) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         goto done;
 
     ssl->options.cacheMessages = 1;
@@ -225,14 +227,15 @@ static int wb_transcript_copy(void)
     wb_copy_failed = 1;
     ret = InitHandshakeHashesAndCopy(ssl, ssl->hsHashes, &duplicate);
     wb_copy_failed = 0;
-    if (ret != WC_HW_E || duplicate == NULL || duplicate->messages != NULL)
+    if (ret != WC_NO_ERR_TRACE(WC_HW_E) || duplicate == NULL ||
+        duplicate->messages != NULL)
         goto done;
 
     mcdc_fa_install();
     mcdc_fa_arm_only(1);
     ret = InitHandshakeHashesAndCopy(ssl, ssl->hsHashes, &duplicate);
     mcdc_fa_restore();
-    if (ret != MEMORY_E || duplicate != NULL)
+    if (ret != WC_NO_ERR_TRACE(MEMORY_E) || duplicate != NULL)
         goto done;
 
     failed = 0;

@@ -57,9 +57,13 @@ int test_tls_read_transport_errors(void)
         int readResult;
         int error;
     } cases[] = {
-        {WOLFSSL_CBIO_ERR_GENERAL, WOLFSSL_FATAL_ERROR, SOCKET_ERROR_E},
-        {WOLFSSL_CBIO_ERR_CONN_RST, 0, SOCKET_PEER_CLOSED_E},
-        {WOLFSSL_CBIO_ERR_CONN_CLOSE, 0, SOCKET_PEER_CLOSED_E},
+        {WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(SOCKET_ERROR_E)},
+        {WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_CONN_RST), 0,
+            WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E)},
+        {WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_CONN_CLOSE), 0,
+            WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E)},
     };
     size_t i;
 
@@ -8100,7 +8104,8 @@ int test_dhe_psk_max_premaster(void)
             WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), -1);
-        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        ExpectIntEQ(wolfSSL_get_error(ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
             WC_NO_ERR_TRACE(PSK_KEY_ERROR));
         wolfSSL_free(ssl_c);
         wolfSSL_free(ssl_s);

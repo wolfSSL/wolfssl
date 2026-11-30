@@ -565,9 +565,9 @@ static int wb_decode_peer_key(const char* path, int sizeError)
     mcdc_fa_install();
     mcdc_fa_arm_only(1);
     if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0)
-        ret = BAD_STATE_E;
+        ret = WC_NO_ERR_TRACE(BAD_STATE_E);
     mcdc_fa_restore();
-    if (ret != PEER_KEY_ERROR)
+    if (ret != WC_NO_ERR_TRACE(PEER_KEY_ERROR))
         goto done;
 #endif
 
@@ -576,9 +576,9 @@ static int wb_decode_peer_key(const char* path, int sizeError)
     cert->pubKeySize = 0;
     ret = 0;
     if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0)
-        ret = BAD_STATE_E;
+        ret = WC_NO_ERR_TRACE(BAD_STATE_E);
     cert->pubKeySize = pubKeySize;
-    if (ret != PEER_KEY_ERROR)
+    if (ret != WC_NO_ERR_TRACE(PEER_KEY_ERROR))
         goto done;
 
     ret = 0;
@@ -589,9 +589,9 @@ static int wb_decode_peer_key(const char* path, int sizeError)
     ssl->options.minEccKeySz = 128;
     if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0 || ret != sizeError)
         goto done;
-    ret = ASN_NO_SIGNER_E;
+    ret = WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
     if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0 ||
-        ret != ASN_NO_SIGNER_E)
+        ret != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))
         goto done;
     wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_NONE, NULL);
     ret = 0;
@@ -617,16 +617,19 @@ done:
 
 static int wb_peer_key_policy(void)
 {
-    int failed = wb_decode_peer_key("./certs/server-cert.der", RSA_KEY_SIZE_E);
+    int failed = wb_decode_peer_key("./certs/server-cert.der",
+        WC_NO_ERR_TRACE(RSA_KEY_SIZE_E));
 #ifdef HAVE_ECC
-    failed |= wb_decode_peer_key("./certs/server-ecc.der", ECC_KEY_SIZE_E);
+    failed |= wb_decode_peer_key("./certs/server-ecc.der",
+        WC_NO_ERR_TRACE(ECC_KEY_SIZE_E));
 #endif
 #if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_IMPORT)
     failed |= wb_decode_peer_key("./certs/ed25519/server-ed25519.der",
-        ECC_KEY_SIZE_E);
+        WC_NO_ERR_TRACE(ECC_KEY_SIZE_E));
 #endif
 #if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_IMPORT)
-    failed |= wb_decode_peer_key("./certs/ed448/server-ed448.der", ECC_KEY_SIZE_E);
+    failed |= wb_decode_peer_key("./certs/ed448/server-ed448.der",
+        WC_NO_ERR_TRACE(ECC_KEY_SIZE_E));
 #endif
     return failed;
 }

@@ -126,27 +126,29 @@ static int wb_protocol_classifiers(WbFix* f)
 static int wb_fatal_alert_errors(WbFix* f)
 {
     static const int retryErrors[] = {
-        0, WANT_READ, WANT_WRITE, WOLFSSL_ERROR_WANT_READ,
-        WOLFSSL_ERROR_WANT_WRITE, ZERO_RETURN
+        0, WC_NO_ERR_TRACE(WANT_READ), WC_NO_ERR_TRACE(WANT_WRITE),
+            WOLFSSL_ERROR_WANT_READ,
+        WOLFSSL_ERROR_WANT_WRITE, WC_NO_ERR_TRACE(ZERO_RETURN)
     };
     size_t i;
     int failed = 0;
 
     wb_reset(f);
-    f->ssl->error = WANT_READ;
-    if (HandshakeEndedByFatalAlert(f->ssl) != 0 || f->ssl->error != WANT_READ)
+    f->ssl->error = WC_NO_ERR_TRACE(WANT_READ);
+    if (HandshakeEndedByFatalAlert(f->ssl) != 0 ||
+        f->ssl->error != WC_NO_ERR_TRACE(WANT_READ))
         failed = 1;
 
     f->ssl->options.fatalAlert = 1;
     for (i = 0; i < XELEM_CNT(retryErrors); i++) {
         f->ssl->error = retryErrors[i];
         if (HandshakeEndedByFatalAlert(f->ssl) != 1 ||
-                f->ssl->error != SOCKET_PEER_CLOSED_E)
+                f->ssl->error != WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E))
             failed = 1;
     }
-    f->ssl->error = SOCKET_ERROR_E;
+    f->ssl->error = WC_NO_ERR_TRACE(SOCKET_ERROR_E);
     if (HandshakeEndedByFatalAlert(f->ssl) != 1 ||
-            f->ssl->error != SOCKET_ERROR_E)
+            f->ssl->error != WC_NO_ERR_TRACE(SOCKET_ERROR_E))
         failed = 1;
     wb_reset(f);
     return failed;
@@ -193,10 +195,12 @@ static int wb_rsa_pss_constraints(WbFix* f)
     } cases[] = {
         {0, 0, 0, 0},
         {WC_HASH_TYPE_SHA256, WC_MGF1SHA256, WC_SHA256_DIGEST_SIZE, 0},
-        {WC_HASH_TYPE_SHA384, WC_MGF1SHA256, 0, INVALID_PARAMETER},
-        {WC_HASH_TYPE_SHA256, WC_MGF1SHA384, 0, INVALID_PARAMETER},
+        {WC_HASH_TYPE_SHA384, WC_MGF1SHA256, 0,
+            WC_NO_ERR_TRACE(INVALID_PARAMETER)},
+        {WC_HASH_TYPE_SHA256, WC_MGF1SHA384, 0,
+            WC_NO_ERR_TRACE(INVALID_PARAMETER)},
         {WC_HASH_TYPE_SHA256, WC_MGF1SHA256, WC_SHA256_DIGEST_SIZE + 1,
-            INVALID_PARAMETER},
+            WC_NO_ERR_TRACE(INVALID_PARAMETER)},
     };
     size_t i;
     int failed = 0;
@@ -224,22 +228,25 @@ static int wb_handshake_hash_copy(WbFix* f)
     int failed = 0;
 
     wb_reset(f);
-    if (HashOutput(f->ssl, record, sizeof(record), 0) != BAD_FUNC_ARG)
+    if (HashOutput(f->ssl, record, sizeof(record), 0) !=
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (InitHandshakeHashes(f->ssl) != 0)
         return 1;
-    if (HashOutput(f->ssl, NULL, sizeof(record), 0) != BAD_FUNC_ARG)
+    if (HashOutput(f->ssl, NULL, sizeof(record), 0) !=
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (HashOutput(f->ssl, record, sizeof(record), 0) != 0)
         failed = 1;
 
     if (InitHandshakeHashesAndCopy(NULL, f->ssl->hsHashes, &copy) !=
-            BAD_FUNC_ARG)
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
-    if (InitHandshakeHashesAndCopy(f->ssl, NULL, &copy) != BAD_FUNC_ARG)
+    if (InitHandshakeHashesAndCopy(f->ssl, NULL, &copy) !=
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (InitHandshakeHashesAndCopy(f->ssl, f->ssl->hsHashes, NULL) !=
-            BAD_FUNC_ARG)
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (InitHandshakeHashesAndCopy(f->ssl, f->ssl->hsHashes, &copy) != 0 ||
             copy == NULL || copy == f->ssl->hsHashes)
@@ -347,9 +354,11 @@ static int wb_dh_key_exchange(WbFix* f)
         goto done;
     }
 
-    if (DhGenKeyPair(NULL, &key, priv, &privSz, pub, &pubSz) != BAD_FUNC_ARG)
+    if (DhGenKeyPair(NULL, &key, priv, &privSz, pub, &pubSz) !=
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
-    if (DhGenKeyPair(f->ssl, NULL, priv, &privSz, pub, &pubSz) != BAD_FUNC_ARG)
+    if (DhGenKeyPair(f->ssl, NULL, priv, &privSz, pub,
+        &pubSz) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (DhGenKeyPair(f->ssl, &key, priv, &privSz, pub, &pubSz) != 0) {
         failed = 1;
@@ -364,14 +373,14 @@ static int wb_dh_key_exchange(WbFix* f)
             prime, 0) != 0 || secretSz == 0)
         failed = 1;
     if (DhAgree(f->ssl, NULL, priv, privSz, pub, pubSz, secret, &secretSz,
-            prime, sizeof(prime)) != BAD_FUNC_ARG)
+            prime, sizeof(prime)) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     if (DhAgree(f->ssl, &key, priv, privSz, pub, pubSz, secret, NULL,
-            prime, sizeof(prime)) != BAD_FUNC_ARG)
+            prime, sizeof(prime)) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
     secretSz = 1;
     if (DhAgree(f->ssl, &key, priv, privSz, pub, pubSz, secret, &secretSz,
-            prime, sizeof(prime)) != BUFFER_E)
+            prime, sizeof(prime)) != WC_NO_ERR_TRACE(BUFFER_E))
         failed = 1;
 
 done:
@@ -410,9 +419,10 @@ static int wb_ecc_verify_digest_limits(WbFix* f)
         goto done;
     }
     if (EccVerify(f->ssl, sig, sigSz, digest, sizeof(digest), &key, NULL) !=
-            BAD_LENGTH_E)
+            WC_NO_ERR_TRACE(BAD_LENGTH_E))
         failed = 1;
-    if (EccVerify(f->ssl, sig, sigSz, digest, 0, &key, NULL) != BAD_LENGTH_E)
+    if (EccVerify(f->ssl, sig, sigSz, digest, 0, &key, NULL) !=
+        WC_NO_ERR_TRACE(BAD_LENGTH_E))
         failed = 1;
     if (EccVerify(f->ssl, sig, sigSz, digest, 32, &key, NULL) != 0)
         failed = 1;
@@ -514,17 +524,17 @@ static int wb_suite_credentials(WbFix* f)
     XMEMSET(&key, 0, sizeof(key));
     f->ssl->options.side = WOLFSSL_SERVER_END;
 
-    if (InitSSL_Suites(f->ssl) != NO_PRIVATE_KEY)
+    if (InitSSL_Suites(f->ssl) != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
         failed = 1;
     f->ssl->buffers.certificate = &cert;
-    if (InitSSL_Suites(f->ssl) != NO_PRIVATE_KEY)
+    if (InitSSL_Suites(f->ssl) != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
         failed = 1;
 
     cert.buffer = &fixture;
-    if (InitSSL_Suites(f->ssl) != NO_PRIVATE_KEY)
+    if (InitSSL_Suites(f->ssl) != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
         failed = 1;
     f->ssl->buffers.key = &key;
-    if (InitSSL_Suites(f->ssl) != NO_PRIVATE_KEY)
+    if (InitSSL_Suites(f->ssl) != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
         failed = 1;
 
     key.buffer = &fixture;
@@ -567,25 +577,25 @@ static int wb_context_credential_ownership(WbFix* f)
         failed = 1;
 
     f->ctx->certificate = NULL;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != BAD_STATE_E)
+    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != WC_NO_ERR_TRACE(BAD_STATE_E))
         failed = 1;
     f->ssl->buffers.weOwnCert = 1;
     if (CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
         failed = 1;
 
     f->ctx->certChain = NULL;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != BAD_STATE_E)
+    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != WC_NO_ERR_TRACE(BAD_STATE_E))
         failed = 1;
     f->ctx->certChain = &chain;
     f->ctx->certChainCnt = 2;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != BAD_STATE_E)
+    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != WC_NO_ERR_TRACE(BAD_STATE_E))
         failed = 1;
     f->ssl->buffers.weOwnCertChain = 1;
     if (CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
         failed = 1;
 
     f->ctx->privateKey = NULL;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != BAD_STATE_E)
+    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != WC_NO_ERR_TRACE(BAD_STATE_E))
         failed = 1;
     f->ssl->buffers.weOwnKey = 1;
     if (CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
@@ -633,14 +643,17 @@ static int wb_key_lifecycle(WbFix* f)
     int failed = 0;
 
     wb_reset(f);
-    if (AllocKey(NULL, DYNAMIC_TYPE_RSA, &key) != BAD_FUNC_ARG ||
-            AllocKey(f->ssl, DYNAMIC_TYPE_RSA, NULL) != BAD_FUNC_ARG)
+    if (AllocKey(NULL, DYNAMIC_TYPE_RSA, &key) !=
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+            AllocKey(f->ssl, DYNAMIC_TYPE_RSA, NULL) !=
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
 
     if (AllocKey(f->ssl, DYNAMIC_TYPE_RSA, &key) != 0 || key == NULL)
         return 1;
     original = key;
-    if (AllocKey(f->ssl, DYNAMIC_TYPE_RSA, &key) != BAD_STATE_E ||
+    if (AllocKey(f->ssl, DYNAMIC_TYPE_RSA, &key) !=
+        WC_NO_ERR_TRACE(BAD_STATE_E) ||
             key != original)
         failed = 1;
 
@@ -691,7 +704,7 @@ static int wb_copy_dh_params(WbFix* f)
         mcdc_fa_arm_only(nth);
         ret = CopySSL_CTX_DhParams(f->ssl, f->ctx);
         mcdc_fa_restore();
-        if (ret != MEMORY_E || !f->ssl->buffers.weOwnDH ||
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E) || !f->ssl->buffers.weOwnDH ||
                 f->ssl->buffers.serverDH_P.buffer != oldPrime ||
                 f->ssl->buffers.serverDH_G.buffer != oldGenerator ||
                 *oldPrime != 23 || *oldGenerator != 2) {
@@ -869,12 +882,12 @@ static int wb_send_certificate_status(WbFix* f)
 {
     int failed = 0;
 
-    if (SendCertificateStatus(NULL) != BAD_FUNC_ARG)
+    if (SendCertificateStatus(NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
 
     wb_reset(f);
     f->ctx->cm = NULL;
-    if (SendCertificateStatus(f->ssl) != BAD_FUNC_ARG)
+    if (SendCertificateStatus(f->ssl) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         failed = 1;
 
     f->ctx->cm = f->cm;
@@ -1204,7 +1217,7 @@ static int wb_missing_exchange_keys(WbFix* f)
         RsaKey* rsa = NULL;
 
         f->ssl->specs.kea = rsa_kea;
-        if (wb_send_key_exchange(f->ssl) != NO_PEER_KEY)
+        if (wb_send_key_exchange(f->ssl) != WC_NO_ERR_TRACE(NO_PEER_KEY))
             failed = 1;
 
         if (AllocKey(f->ssl, DYNAMIC_TYPE_RSA, (void**)&rsa) != 0) {
@@ -1214,7 +1227,7 @@ static int wb_missing_exchange_keys(WbFix* f)
             return 1;
         }
         f->ssl->peerRsaKey = rsa;
-        if (wb_send_key_exchange(f->ssl) != NO_PEER_KEY)
+        if (wb_send_key_exchange(f->ssl) != WC_NO_ERR_TRACE(NO_PEER_KEY))
             failed = 1;
 
         /* An allocation error after the guard is the positive partner. The
@@ -1224,7 +1237,7 @@ static int wb_missing_exchange_keys(WbFix* f)
         mcdc_fa_arm_only(1);
         ret = wb_send_key_exchange(f->ssl);
         mcdc_fa_restore();
-        if (ret != MEMORY_E)
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E))
             failed = 1;
         FreePeerCertKeys(f->ssl);
     }
@@ -1259,7 +1272,8 @@ static int wb_missing_exchange_keys(WbFix* f)
                 mcdc_fa_arm_only(1);
                 ret = wb_send_key_exchange(f->ssl);
                 mcdc_fa_restore();
-                if (ret != (omitted == 3 ? MEMORY_E : NO_PEER_KEY))
+                if (ret != (omitted == 3 ?
+                    WC_NO_ERR_TRACE(MEMORY_E) : WC_NO_ERR_TRACE(NO_PEER_KEY)))
                     failed = 1;
             }
         }

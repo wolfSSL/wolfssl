@@ -213,12 +213,13 @@ static int wb_transport_retry(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
         ssl->buffers.outputBuffer.length = 1;
         ssl->buffers.outputBuffer.bufferSize = 1;
 
-        if (SendBuffered(ssl) != (cases[i].succeeds ? 0 : WANT_WRITE) ||
+        if (SendBuffered(ssl) !=
+            (cases[i].succeeds ? 0 : WC_NO_ERR_TRACE(WANT_WRITE)) ||
             send.calls != cases[i].calls ||
             ssl->buffers.outputBuffer.length != (cases[i].succeeds ? 0 : 1))
             failed = 1;
         if (wolfSSLReceive(ssl, &result, 1) !=
-            (cases[i].succeeds ? 1 : WANT_READ) ||
+            (cases[i].succeeds ? 1 : WC_NO_ERR_TRACE(WANT_READ)) ||
             receive.calls != cases[i].calls ||
             result != (cases[i].succeeds ? 'T' : 0))
             failed = 1;
@@ -243,8 +244,8 @@ static int wb_input_buffer(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
     input->length = sizeof(data);
     input->idx = 1;
 
-    if (GrowInputBuffer(ssl, 1, -1) != BAD_FUNC_ARG ||
-        GrowInputBuffer(ssl, -1, 1) != BAD_FUNC_ARG ||
+    if (GrowInputBuffer(ssl, 1, -1) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        GrowInputBuffer(ssl, -1, 1) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
         GrowInputBuffer(ssl, STATIC_BUFFER_LEN, sizeof(data) - 1) != 0)
         goto done;
     if (!input->dynamicFlag || input->idx != 0 ||

@@ -269,7 +269,7 @@ static int wb_key_allocation_failures(void)
         ret = SetKeys(&enc, &dec, &keys, &specs, WOLFSSL_CLIENT_END,
                       NULL, INVALID_DEVID, NULL, 0);
         mcdc_fa_restore();
-        if (ret != MEMORY_E || dec.chacha != NULL ||
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E) || dec.chacha != NULL ||
                 (enc.chacha != NULL) != (nth == 2)) {
             failed = 1;
         }
@@ -285,7 +285,8 @@ static int wb_key_allocation_failures(void)
         mcdc_fa_arm_only(1);
         ret = SetAuthKeys(&auth, &keys, &specs, NULL, INVALID_DEVID);
         mcdc_fa_restore();
-        if (ret != MEMORY_E || auth.poly1305 != NULL || auth.setup)
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E) || auth.poly1305 != NULL ||
+            auth.setup)
             failed = 1;
         XFREE(auth.poly1305, NULL, DYNAMIC_TYPE_CIPHER);
     }
@@ -364,7 +365,7 @@ static int wb_master_secret_ems(void)
         int expected;
     } cases[] = {
         {0, 0, 0},
-        {1, 0, EXT_MASTER_SECRET_NEEDED_E},
+        {1, 0, WC_NO_ERR_TRACE(EXT_MASTER_SECRET_NEEDED_E)},
         {1, 1, 0},
     };
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());

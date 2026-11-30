@@ -420,7 +420,8 @@ static int wb_rsa_signature_policy(WOLFSSL* ssl)
     ssl->buffers.keySz = 256;
     ssl->useRsaPss = 1;
 
-    if (PickHashSigAlgo(ssl, NULL, 0, 0) != MATCH_SUITE_ERROR ||
+    if (PickHashSigAlgo(ssl, NULL, 0, 0) !=
+        WC_NO_ERR_TRACE(MATCH_SUITE_ERROR) ||
         PickHashSigAlgo(ssl, allowedPss, sizeof(allowedPss), 0) != 0 ||
         ssl->options.sigAlgo != rsa_pss_pss_algo)
         goto done;
@@ -457,16 +458,18 @@ static int wb_rsa_signature_policy(WOLFSSL* ssl)
     ssl->peerRsaPssSaltLen = WC_SHA256_DIGEST_SIZE;
     if (CheckPeerRsaSigAlgo(ssl, rsa_pss_pss_algo, sha256_mac) != 0 ||
         CheckPeerRsaSigAlgo(ssl, rsa_pss_sa_algo, sha256_mac) !=
-            INVALID_PARAMETER ||
+            WC_NO_ERR_TRACE(INVALID_PARAMETER) ||
         CheckPeerRsaSigAlgo(ssl, rsa_pss_pss_algo, sha384_mac) !=
-            INVALID_PARAMETER)
+            WC_NO_ERR_TRACE(INVALID_PARAMETER))
         goto done;
     ssl->peerRsaPssMgf = WC_MGF1SHA384;
-    if (CheckPeerRsaSigAlgo(ssl, rsa_pss_pss_algo, sha256_mac) != INVALID_PARAMETER)
+    if (CheckPeerRsaSigAlgo(ssl, rsa_pss_pss_algo,
+        sha256_mac) != WC_NO_ERR_TRACE(INVALID_PARAMETER))
         goto done;
     ssl->peerRsaPssMgf = WC_MGF1SHA256;
     ssl->peerRsaPssSaltLen++;
-    if (CheckPeerRsaSigAlgo(ssl, rsa_pss_pss_algo, sha256_mac) != INVALID_PARAMETER)
+    if (CheckPeerRsaSigAlgo(ssl, rsa_pss_pss_algo,
+        sha256_mac) != WC_NO_ERR_TRACE(INVALID_PARAMETER))
         goto done;
     failed = 0;
 
