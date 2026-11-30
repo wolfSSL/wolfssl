@@ -7546,8 +7546,17 @@ static int test_ssl_max_proto_version_raise(int seq)
             ExpectIntEQ(wolfSSL_set_max_proto_version(ssl_c, 0),
                 WOLFSSL_SUCCESS);
             break;
-        default:
+        case 2:
             ExpectIntEQ(wolfSSL_set_min_proto_version(ssl_c, TLS1_3_VERSION),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_set_max_proto_version(ssl_c, TLS1_3_VERSION),
+                WOLFSSL_SUCCESS);
+            break;
+        default:
+            /* SetVersion() keeps the range with a min set */
+            ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c, WOLFSSL_TLSV1_2),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_2),
                 WOLFSSL_SUCCESS);
             ExpectIntEQ(wolfSSL_set_max_proto_version(ssl_c, TLS1_3_VERSION),
                 WOLFSSL_SUCCESS);
@@ -7575,7 +7584,7 @@ static int test_wolfSSL_set_max_proto_version_raise(void)
     WOLFSSL* ssl = NULL;
     int seq;
 
-    for (seq = 0; seq < 3; seq++) {
+    for (seq = 0; seq < 4; seq++) {
         ExpectIntEQ(test_ssl_max_proto_version_raise(seq), TEST_SUCCESS);
     }
 

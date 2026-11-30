@@ -5222,6 +5222,8 @@ static int setSslProtoLimits(WOLFSSL* ssl, const ProtoLimits* lim)
     ssl->options.minDowngrade = lim->minDowngrade;
     if (minor != 0) {
         ssl->version.minor = minor;
+        /* the max of a SetVersion() call */
+        ssl->options.maxVersionMinor = minor;
         if (ssl->options.side != WOLFSSL_NEITHER_END) {
             word16 haveRSA = 1;
             word16 havePSK = 0;
