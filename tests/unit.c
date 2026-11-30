@@ -76,11 +76,19 @@ static void UnitTest_Usage(void)
     printf("                   Can be specified multiple times.\n");
     printf(" -~<string>        Functions with this substring are tested.\n");
     printf(" <filename>        Name of cipher suite testing file.\n");
+#ifdef WOLFSSL_FORCE_MALLOC_FAIL_TEST
+    printf(" <number>          Fail every <number>th allocation.\n");
+    printf("                   Must come before any <filename>.\n");
+#endif
 }
 
 int unit_test(int argc, char** argv)
 {
     int ret = 0;
+#ifdef WOLFSSL_FORCE_MALLOC_FAIL_TEST
+    char* memFailArg = NULL;
+    int i;
+#endif
 
     #ifdef WC_DH_HAVE_RUNTIME_ENABLEMENT
     int need_dh_disable = (wc_dh_enable() == 0);
@@ -90,8 +98,16 @@ int unit_test(int argc, char** argv)
     (void)argv;
 
 #ifdef WOLFSSL_FORCE_MALLOC_FAIL_TEST
-    if (argc > 1) {
-        int memFailCount = atoi(argv[1]);
+    /* The fail count is the first argument after the leading options. */
+    for (i = 1; i < argc && argv[i][0] == '-'; i++) {
+        if (XSTRCMP(argv[i], "--group") == 0) {
+            i++;
+        }
+    }
+    if (i < argc && argv[i][0] >= '0' && argv[i][0] <= '9') {
+        int memFailCount = atoi(argv[i]);
+
+        memFailArg = argv[i];
         fprintf(stderr, "\n--- SET RNG MALLOC FAIL AT %d---\n", memFailCount);
         wolfSSL_SetMemFailCount(memFailCount);
     }
@@ -189,6 +205,13 @@ int unit_test(int argc, char** argv)
 #endif
 
     while (argc > 1) {
+#ifdef WOLFSSL_FORCE_MALLOC_FAIL_TEST
+        if (argv[1] == memFailArg) {
+            argc--;
+            argv++;
+            continue;
+        }
+#endif
         if (argv[1][0] != '-') {
             break;
         }
