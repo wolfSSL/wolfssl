@@ -5204,6 +5204,103 @@ int se050_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key,
 
 #ifdef HAVE_ED25519
 
+/* The SE05x keeps each 32-byte half (R and S) of an Ed25519 signature in the
+ * reverse byte order of RFC 8032; Plug&Trust swaps them in
+ * sss_se05x_asymmetric_sign() and _verify(). */
+static void se050_ed25519_reverse_sig(byte* sig)
+{
+    word32 half;
+    word32 i;
+
+    for (half = 0; half < ED25519_SIG_SIZE; half += ED25519_SIG_SIZE / 2) {
+        for (i = 0; i < ED25519_SIG_SIZE / 4; i++) {
+            byte t = sig[half + i];
+            sig[half + i] = sig[half + (ED25519_SIG_SIZE / 2) - 1 - i];
+            sig[half + (ED25519_SIG_SIZE / 2) - 1 - i] = t;
+        }
+    }
+}
+
+/* EdDSASign / EdDSAVerify of an empty message with Ed25519 key object keyId.
+ * Plug&Trust's Se05x_API_EdDSASign() and Se05x_API_EdDSAVerify() leave the
+ * input TLV (TAG_3) out of the command when the input length is 0, and the
+ * applet rejects that with SW 0x6A80 (seen on an SE051, applet 7.2). With
+ * TAG_3 present at length 0 it signs and verifies the empty message, so
+ * build that command here. Verifies verifySig when it is not NULL, else
+ * writes the signature to signOut; both are ED25519_SIG_SIZE bytes in RFC
+ * 8032 order. Called only while the SE050 mutex is held. */
+static sss_status_t se050_ed25519_empty_msg(word32 keyId,
+    const byte* verifySig, byte* signOut)
+{
+    tlvHeader_t hdr = {{kSE05x_CLA, kSE05x_INS_CRYPTO, kSE05x_P1_SIGNATURE,
+        kSE05x_P2_SIGN}};
+    pSe05xSession_t session = wc_se050_get_se05x_session();
+    /* TAG_1 key ID, TAG_2 algorithm, empty TAG_3, TAG_5 signature */
+    uint8_t  cmd[6 + 3 + 2 + 2 + ED25519_SIG_SIZE];
+    uint8_t* pCmd = cmd;
+    size_t   cmdLen = 0;
+    uint8_t  rsp[2 * ED25519_SIG_SIZE];
+    size_t   rspLen = sizeof(rsp);
+    size_t   rspIdx = 0;
+    byte     seSig[ED25519_SIG_SIZE];
+    size_t   seSigLen = sizeof(seSig);
+    SE05x_Result_t result = kSE05x_Result_NA;
+    int      verify = (verifySig != NULL);
+    int      tlvRet;
+
+    if ((session == NULL) || (!verify && (signOut == NULL))) {
+        return kStatus_SSS_Fail;
+    }
+    if (verify) {
+        hdr.hdr[3] = kSE05x_P2_VERIFY;
+        XMEMCPY(seSig, verifySig, ED25519_SIG_SIZE);
+        se050_ed25519_reverse_sig(seSig);
+    }
+
+    tlvRet = tlvSet_U32(&pCmd, &cmdLen, kSE05x_TAG_1, keyId);
+    if (tlvRet == 0) {
+        tlvRet = tlvSet_U8(&pCmd, &cmdLen, kSE05x_TAG_2,
+            (uint8_t)kSE05x_EDSignatureAlgo_ED25519PURE_SHA_512);
+    }
+    if (tlvRet == 0) {
+        tlvRet = tlvSet_u8buf(&pCmd, &cmdLen, kSE05x_TAG_3, seSig, 0);
+    }
+    if ((tlvRet == 0) && verify) {
+        tlvRet = tlvSet_u8buf(&pCmd, &cmdLen, kSE05x_TAG_5, seSig,
+            ED25519_SIG_SIZE);
+    }
+    if ((tlvRet != 0) ||
+            (DoAPDUTxRx_s_Case4(session, &hdr, cmd, cmdLen, rsp, &rspLen) !=
+             SM_OK)) {
+        return kStatus_SSS_Fail;
+    }
+
+    if (verify) {
+        tlvRet = tlvGet_Result(rsp, &rspIdx, rspLen, kSE05x_TAG_1, &result);
+        if (result != kSE05x_Result_SUCCESS) {
+            tlvRet = 1;
+        }
+    }
+    else {
+        tlvRet = tlvGet_u8buf(rsp, &rspIdx, rspLen, kSE05x_TAG_1, seSig,
+            &seSigLen);
+        if (seSigLen != ED25519_SIG_SIZE) {
+            tlvRet = 1;
+        }
+    }
+    /* the response must end with SW 0x9000 right after the TLV */
+    if ((tlvRet != 0) || (rspIdx + 2 != rspLen) ||
+            ((((word32)rsp[rspIdx] << 8) | rsp[rspIdx + 1]) != SM_OK)) {
+        return kStatus_SSS_Fail;
+    }
+
+    if (!verify) {
+        se050_ed25519_reverse_sig(seSig);
+        XMEMCPY(signOut, seSig, ED25519_SIG_SIZE);
+    }
+    return kStatus_SSS_Success;
+}
+
 int se050_ed25519_create_key(ed25519_key* key)
 {
     int             ret = 0;
@@ -5333,9 +5430,6 @@ int se050_ed25519_sign_msg(const byte* in, word32 inLen, byte* out,
             "keyId %ld\n", key, in, inLen, out, *outLen, key->keyId);
 #endif
 
-    if (in == NULL)
-        in = (const byte *)"";
-
     if (cfg_se050_i2c_pi == NULL) {
         return WC_HW_E;
     }
@@ -5391,7 +5485,18 @@ int se050_ed25519_sign_msg(const byte* in, word32 inLen, byte* out,
             status = sss_key_object_get_handle(&newKey, keyId);
         }
     }
-    if (status == kStatus_SSS_Success) {
+    if ((status == kStatus_SSS_Success) && (inLen == 0)) {
+        if (*outLen < ED25519_SIG_SIZE) {
+            status = kStatus_SSS_Fail;
+        }
+        else {
+            status = se050_ed25519_empty_msg(keyId, NULL, out);
+            if (status == kStatus_SSS_Success) {
+                *outLen = ED25519_SIG_SIZE;
+            }
+        }
+    }
+    else if (status == kStatus_SSS_Success) {
         status = sss_asymmetric_context_init(&ctx_asymm, cfg_se050_i2c_pi,
                             &newKey, kAlgorithm_SSS_SHA512, kMode_SSS_Sign);
         if (status == kStatus_SSS_Success) {
@@ -5447,9 +5552,6 @@ int se050_ed25519_verify_msg(const byte* signature, word32 signatureLen,
     printf("se050_ed25519_verify_msg: key %p, sig %p (%d), msg %p (%d)\n",
         key, signature, signatureLen, msg, msgLen);
 #endif
-
-    if (msg == NULL)
-        msg = (const byte *)"";
 
     *res = 0;
 
@@ -5509,7 +5611,15 @@ int se050_ed25519_verify_msg(const byte* signature, word32 signatureLen,
         }
     }
 
-    if (status == kStatus_SSS_Success) {
+    if ((status == kStatus_SSS_Success) && (msgLen == 0)) {
+        if (signatureLen != ED25519_SIG_SIZE) {
+            status = kStatus_SSS_Fail;
+        }
+        else {
+            status = se050_ed25519_empty_msg(keyId, signature, NULL);
+        }
+    }
+    else if (status == kStatus_SSS_Success) {
         status = sss_asymmetric_context_init(&ctx_asymm, cfg_se050_i2c_pi,
                     &newKey, kAlgorithm_SSS_SHA512, kMode_SSS_Verify);
         if (status == kStatus_SSS_Success) {
