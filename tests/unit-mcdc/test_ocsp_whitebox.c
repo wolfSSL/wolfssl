@@ -44,9 +44,34 @@
 
 #include <wolfssl/options.h>
 
+#include <wolfssl/wolfcrypt/asn.h>
+#include "mcdc_fault_alloc.h"
+
+#if defined(HAVE_OCSP) && !defined(WOLFCRYPT_ONLY) && !defined(NO_CERTS) && \
+    !defined(MCDC_FA_UNAVAILABLE) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    #define WB_OCSP_BUFFER_FAULT
+
+static int wb_use_decoded_response;
+static int wb_decode_ocsp_response(OcspResponse* resp, WOLFSSL_CERT_MANAGER* cm,
+    void* heap, int noVerifyCert, int noVerifySignature)
+{
+    if (wb_use_decoded_response) {
+        resp->responseStatus = OCSP_SUCCESSFUL;
+        resp->single->status->status = CERT_GOOD;
+        return 0;
+    }
+    return OcspResponseDecode(resp, cm, heap, noVerifyCert, noVerifySignature);
+}
+
+    #define OcspResponseDecode wb_decode_ocsp_response
+#endif
+
 #include <src/ocsp.c>
 
-#include "mcdc_fault_alloc.h"
+#ifdef WB_OCSP_BUFFER_FAULT
+    #undef OcspResponseDecode
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -385,6 +410,47 @@ static int wb_check_response_allocations(WOLFSSL_OCSP* ocsp)
     }
     mcdc_fa_restore();
 
+    return failed;
+}
+#endif
+
+#ifdef WB_OCSP_BUFFER_FAULT
+static int wb_ocsp_response_buffer(WOLFSSL_OCSP* ocsp)
+{
+    byte response[] = { 0x30, 0x00 };
+    CertStatus status;
+    buffer result;
+    int failed = 0;
+    int fault;
+    int ret;
+
+    mcdc_fa_install();
+    wb_use_decoded_response = 1;
+    for (fault = 0; fault <= 1; fault++) {
+        XMEMSET(&status, 0, sizeof(status));
+        XMEMSET(&result, 0, sizeof(result));
+        if (fault) {
+        #ifdef WOLFSSL_SMALL_STACK
+            mcdc_fa_arm_only(4); /* after the three response objects */
+        #else
+            mcdc_fa_arm_only(1);
+        #endif
+        }
+        ret = CheckOcspResponse(ocsp, response, sizeof(response), &result,
+            &status, NULL, NULL, NULL, NULL);
+        mcdc_fa_disarm();
+
+        if (ret != 0 || (result.buffer == NULL) != fault ||
+            (status.rawOcspResponse == NULL) != fault) {
+            printf("ocsp white-box: unexpected response cache result (%d)\n",
+                   ret);
+            failed = 1;
+        }
+        XFREE(result.buffer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(status.rawOcspResponse, ocsp->cm->heap, DYNAMIC_TYPE_OCSP_STATUS);
+    }
+    wb_use_decoded_response = 0;
+    mcdc_fa_restore();
     return failed;
 }
 #endif
@@ -757,6 +823,10 @@ int main(void)
     !defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_FIPS) && \
     !defined(HAVE_SELFTEST)
     failed = wb_check_response_allocations(cm->ocsp);
+#endif
+#ifdef WB_OCSP_BUFFER_FAULT
+    if (wb_ocsp_response_buffer(cm->ocsp))
+        failed = 1;
 #endif
     wb_free_ocsp_entry(cm->ocsp);
     wb_check_request_ioctx(cm);

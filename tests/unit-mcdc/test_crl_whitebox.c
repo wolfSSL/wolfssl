@@ -631,6 +631,64 @@ static int wb_select_crl_signer(WOLFSSL_CERT_MANAGER* cm)
 }
 #endif
 
+#if !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_reject_unverified_crl(void)
+{
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    static const char* oldPath = "certs/crl/crl_reason.pem";
+    static const char* newPath = "certs/crl/crl.der";
+    byte der[1024];
+    long derSz;
+    int failed = 1;
+    XFILE file;
+
+    file = XFOPEN(newPath, "rb");
+    if (file == XBADFILE)
+        goto done;
+    derSz = (long)XFREAD(der, 1, sizeof(der), file);
+    XFCLOSE(file);
+    if (derSz <= 0 || (size_t)derSz == sizeof(der))
+        goto done;
+    cm = wolfSSL_CertManagerNew();
+    if (cm == NULL ||
+        wolfSSL_CertManagerLoadCA(cm, "certs/ca-cert.pem", NULL) !=
+            WOLFSSL_SUCCESS ||
+        wolfSSL_CertManagerLoadCRLFile(cm, oldPath, WOLFSSL_FILETYPE_PEM) !=
+            WOLFSSL_SUCCESS ||
+        wolfSSL_CertManagerLoadCRLFile(cm, oldPath, WOLFSSL_FILETYPE_PEM) !=
+            WC_NO_ERR_TRACE(DUPE_ENTRY_E) ||
+        wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS) {
+        goto done;
+    }
+
+    /* Both fixtures name the same issuer, and the incoming CRL has a higher
+     * number. Removing the signer prevents that CRL from being verified. */
+    if (BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1,
+            NO_VERIFY) != WC_NO_ERR_TRACE(DUPE_ENTRY_E)) {
+        goto done;
+    }
+
+    /* An unverified entry is eligible for normal duplicate handling. */
+    if (wolfSSL_CertManagerFreeCRL(cm) != WOLFSSL_SUCCESS ||
+        wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) != WOLFSSL_SUCCESS ||
+        BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1, NO_VERIFY) !=
+            WOLFSSL_SUCCESS ||
+        BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1, NO_VERIFY) !=
+            WC_NO_ERR_TRACE(DUPE_ENTRY_E)) {
+        goto done;
+    }
+    failed = 0;
+
+done:
+    if (cm != NULL)
+        wolfSSL_CertManagerFree(cm);
+    if (failed)
+        puts("crl white-box: unverified replacement check failed");
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------- main */
 
 int main(void)
@@ -670,6 +728,11 @@ int main(void)
 #endif
 #if !defined(NO_SKID) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_select_crl_signer(cm))
+        failed = 1;
+#endif
+#if !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_reject_unverified_crl())
         failed = 1;
 #endif
     wb_find_revoked();

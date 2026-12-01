@@ -2620,6 +2620,35 @@ int test_wolfSSL_CertManagerCRL(void)
         WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(DUPE_ENTRY_E));
     wolfSSL_CertManagerFreeCRL(cm);
 
+#if !defined(NO_WOLFSSL_DIR) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        char dir[16] = { 0 };
+        char crlPath[64] = { 0 };
+        XFILE file = XBADFILE;
+
+        ExpectNotNull(create_tmp_dir(dir, sizeof(dir) - 1));
+        ExpectIntGT(XSNPRINTF(crlPath, sizeof(crlPath), "%s/issuer.crl", dir),
+            0);
+        ExpectTrue((file = XFOPEN(crlPath, "wb")) != XBADFILE);
+        ExpectIntEQ((int)XFWRITE(crl_buff, 1, sizeof(crl_buff), file),
+            (int)sizeof(crl_buff));
+        if (file != XBADFILE)
+            XFCLOSE(file);
+
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRL(cm, dir, WOLFSSL_FILETYPE_ASN1,
+            0), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, crl_buff,
+            sizeof(crl_buff), WOLFSSL_FILETYPE_ASN1),
+            WC_NO_ERR_TRACE(DUPE_ENTRY_E));
+
+        if (crlPath[0] != '\0')
+            (void)rem_file(crlPath);
+        if (dir[0] != '\0')
+            (void)rem_dir(dir);
+        wolfSSL_CertManagerFreeCRL(cm);
+    }
+#endif
+
 #ifndef WOLFSSL_CRL_ALLOW_MISSING_CDP
     ExpectIntEQ(WOLFSSL_SUCCESS,
         wolfSSL_CertManagerLoadCRL(cm, crl1, WOLFSSL_FILETYPE_PEM, 0));

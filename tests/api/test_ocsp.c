@@ -150,7 +150,7 @@ int test_ocsp_response_parsing(void)
     char urlName[80];
     char urlPath[80];
     word16 urlPort = 0;
-    static unsigned char tryLater[] = { 0x30, 0x03, 0x0A, 0x01, 0x03 };
+    byte tryLater[sizeof(resp)];
     byte reqBuf[256];
     byte httpBuf[128];
     byte* httpResp = NULL;
@@ -184,7 +184,13 @@ int test_ocsp_response_parsing(void)
     ExpectIntEQ(test_ocsp_response_with_cm(&conf, WOLFSSL_SUCCESS),
         TEST_SUCCESS);
 
-    /* The responder supplied a status, but no validated response body. */
+    /* Change the outer response status while leaving the signed response
+     * body intact. The status has to be successful to use that body. */
+    XMEMCPY(tryLater, resp, sizeof(tryLater));
+    ExpectIntEQ(tryLater[4], ASN_ENUMERATED);
+    ExpectIntEQ(tryLater[5], 1);
+    ExpectIntEQ(tryLater[6], OCSP_SUCCESSFUL);
+    tryLater[6] = 3; /* tryLater (RFC 6960) */
     conf.resp = tryLater;
     conf.respSz = sizeof(tryLater);
     ExpectIntEQ(test_ocsp_response_with_cm(&conf,
