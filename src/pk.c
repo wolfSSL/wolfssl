@@ -133,9 +133,13 @@ static int pem_read_bio_key(WOLFSSL_BIO* bio, wc_pem_password_cb* cb,
     char* mem = NULL;
     int memSz;
     int alloced = 0;
+    word32 zeroSz = 0;
 
     ret = wolfssl_read_bio(bio, &mem, &memSz, &alloced);
     if (ret == 0) {
+        if (alloced && (keyType == PRIVATEKEY_TYPE)) {
+            zeroSz = (word32)memSz;
+        }
         ret = pem_mem_to_der(mem, memSz, cb, pass, keyType, keyFormat, der);
         /* Write left over data back to BIO if not a file BIO */
         if ((ret > 0) && ((memSz - ret) > 0) &&
@@ -154,6 +158,9 @@ static int pem_read_bio_key(WOLFSSL_BIO* bio, wc_pem_password_cb* cb,
                     res = wolfSSL_BIO_write(bio, mem_dup, memSz - ret);
                     mem = mem_dup;
                     alloced = 1;
+                    if (keyType == PRIVATEKEY_TYPE) {
+                        zeroSz = (word32)(memSz - ret);
+                    }
                 }
                 else
                     res = MEMORY_E;
@@ -171,6 +178,9 @@ static int pem_read_bio_key(WOLFSSL_BIO* bio, wc_pem_password_cb* cb,
             }
         }
         if (alloced) {
+            if (zeroSz > 0) {
+                ForceZero(mem, zeroSz);
+            }
             XFREE(mem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         }
     }
@@ -202,6 +212,9 @@ static int pem_read_file_key(XFILE fp, wc_pem_password_cb* cb, void* pass,
     ret = wolfssl_read_file(fp, &mem, &memSz);
     if (ret == 0) {
         ret = pem_mem_to_der(mem, memSz, cb, pass, keyType, keyFormat, der);
+        if (keyType == PRIVATEKEY_TYPE) {
+            ForceZero(mem, (word32)memSz);
+        }
         XFREE(mem, NULL, DYNAMIC_TYPE_OPENSSL);
     }
 
@@ -1057,7 +1070,7 @@ void wolfSSL_DSA_free(WOLFSSL_DSA* dsa)
             XFREE(dsa->internal, NULL, DYNAMIC_TYPE_DSA);
             dsa->internal = NULL;
         }
-        wolfSSL_BN_free(dsa->priv_key);
+        wolfSSL_BN_clear_free(dsa->priv_key);
         wolfSSL_BN_free(dsa->pub_key);
         wolfSSL_BN_free(dsa->g);
         wolfSSL_BN_free(dsa->q);
@@ -1387,7 +1400,7 @@ int wolfSSL_DSA_set0_key(WOLFSSL_DSA *d, WOLFSSL_BIGNUM *pub_key,
         d->pub_key = pub_key;
     }
     if (priv_key != NULL) {
-        wolfSSL_BN_free(d->priv_key);
+        wolfSSL_BN_clear_free(d->priv_key);
         d->priv_key = priv_key;
     }
 
@@ -2874,7 +2887,7 @@ void wolfSSL_DH_free(WOLFSSL_DH* dh)
         }
 
         /* Dispose of any allocated BNs. */
-        wolfSSL_BN_free(dh->priv_key);
+        wolfSSL_BN_clear_free(dh->priv_key);
         wolfSSL_BN_free(dh->pub_key);
         wolfSSL_BN_free(dh->g);
         wolfSSL_BN_free(dh->p);
@@ -4837,7 +4850,7 @@ int wolfSSL_DH_generate_key(WOLFSSL_DH* dh)
     if (ret == 1) {
         /* Dispose of old public and private keys. */
         wolfSSL_BN_free(dh->pub_key);
-        wolfSSL_BN_free(dh->priv_key);
+        wolfSSL_BN_clear_free(dh->priv_key);
 
         /* Allocate new public and private keys. */
         dh->pub_key = wolfSSL_BN_new();
