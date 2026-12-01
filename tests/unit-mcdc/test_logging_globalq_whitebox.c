@@ -308,6 +308,30 @@ static void wb_pull_frees_node(void)
 #endif
 }
 
+#if defined(WOLFSSL_HAVE_ERROR_QUEUE) && !defined(ERROR_QUEUE_PER_THREAD) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static void wb_error_queue_marks(void)
+{
+    wc_ClearErrorNodes();
+    WB_CHECK(wc_SetErrorNodeMark() == 0, "cannot mark an empty queue");
+    WB_CHECK(wc_PopErrorNodesToMark() == 0, "no mark in empty queue");
+    if (wc_AddErrorNode(WC_NO_ERR_TRACE(BAD_FUNC_ARG), 1, (char*)"mark",
+                        (char*)"synthetic.c") != 0 || wc_last_node == NULL) {
+        WB_CHECK(0, "cannot add an entry for marking");
+        wc_ClearErrorNodes();
+        return;
+    }
+
+    wc_last_node->marks = WOLFSSL_MAX_32BIT;
+    WB_CHECK(wc_SetErrorNodeMark() == 0, "cannot add a mark at saturation");
+    WB_CHECK(wc_last_node->marks == WOLFSSL_MAX_32BIT, "mark did not wrap");
+    wc_last_node->marks = 0;
+    WB_CHECK(wc_SetErrorNodeMark() == 1, "mark a populated queue");
+    WB_CHECK(wc_PopErrorNodesToMark() == 1, "pop the existing mark");
+    wc_ClearErrorNodes();
+}
+#endif
+
 int main(void)
 {
     printf("logging.c global error-queue white-box supplement\n");
@@ -323,6 +347,10 @@ int main(void)
     wb_peek_line_data_ignore_err();
     wb_remove_error_node();
     wb_pull_frees_node();
+#if defined(WOLFSSL_HAVE_ERROR_QUEUE) && !defined(ERROR_QUEUE_PER_THREAD) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    wb_error_queue_marks();
+#endif
 
 #if defined(WOLFSSL_HAVE_ERROR_QUEUE) && !defined(ERROR_QUEUE_PER_THREAD)
     (void)wc_LoggingCleanup();

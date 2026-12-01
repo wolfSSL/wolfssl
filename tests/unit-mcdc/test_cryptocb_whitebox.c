@@ -519,6 +519,14 @@ int main(void)
             wc_CryptoCb_Ed25519MakePub(&e1, edPub, sizeof(edPub)));
 
         WB_DRIVE3(e1.devId, wc_CryptoCb_Ed25519CheckKey(&e1));
+#if defined(ED25519_MAX_ID_LEN) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+        e1.devId = WB_DEVID;
+        e1.idLen = 1;
+        (void)wc_CryptoCb_Ed25519CheckKey(&e1);
+        e1.idLen = 0;
+        e1.labelLen = 1;
+        (void)wc_CryptoCb_Ed25519CheckKey(&e1);
+#endif
 
         WB_NOTE("Ed25519: Gen/Sign/Verify/MakePub/CheckKey dev&&dev->cb "
                 "driven");
@@ -543,6 +551,9 @@ int main(void)
 #ifdef HAVE_ED448
     {
         ed448_key e4;
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+        byte edPub[ED448_PUB_KEY_SIZE];
+#endif
         XMEMSET(&e4, 0, sizeof(e4));
         (void)wc_ed448_init_ex(&e4, NULL, 0);
 
@@ -553,11 +564,54 @@ int main(void)
         WB_DRIVE3(e4.devId, wc_CryptoCb_Ed448Verify(out, sizeof(out), in,
             sizeof(in), &res, &e4, 0, NULL, 0));
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+        XMEMSET(edPub, 0, sizeof(edPub));
+        WB_DRIVE3(e4.devId, wc_CryptoCb_Ed448Gen(NULL, ED448_KEY_SIZE, &e4));
+        WB_DRIVE3(e4.devId,
+            wc_CryptoCb_Ed448MakePub(&e4, edPub, sizeof(edPub)));
+        WB_DRIVE3(e4.devId, wc_CryptoCb_Ed448CheckKey(&e4));
+
+        e4.devId = WB_DEVID;
+        (void)wc_CryptoCb_Ed448MakePub(NULL, edPub, sizeof(edPub));
+        (void)wc_CryptoCb_Ed448MakePub(&e4, NULL, sizeof(edPub));
+        (void)wc_CryptoCb_Ed448MakePub(&e4, edPub, sizeof(edPub) - 1);
+    #ifdef ED448_MAX_ID_LEN
+        e4.idLen = 1;
+        (void)wc_CryptoCb_Ed448CheckKey(&e4);
+        e4.idLen = 0;
+        e4.labelLen = 1;
+        (void)wc_CryptoCb_Ed448CheckKey(&e4);
+    #endif
+#endif
+        wc_ed448_free(&e4);
+
         WB_NOTE("Ed448: Ed448Sign/Ed448Verify dev&&dev->cb driven");
     }
 #else
     WB_NOTE("HAVE_ED448 not defined; Ed448 dispatch skipped");
 #endif /* HAVE_ED448 */
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    #ifndef NO_DH
+    {
+        DhKey dh;
+        XMEMSET(&dh, 0, sizeof(dh));
+        outLen = sizeof(out);
+        WB_DRIVE3(dh.devId, wc_CryptoCb_Dh(&dh, in, sizeof(in), in,
+            sizeof(in), out, &outLen));
+    }
+    #endif
+    #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
+    WB_DRIVE3(devId, wc_CryptoCb_Chacha20Poly1305Encrypt(devId, in, nonce,
+        NULL, 0, in, sizeof(in), out, tag));
+    WB_DRIVE3(devId, wc_CryptoCb_Chacha20Poly1305Decrypt(devId, in, nonce,
+        NULL, 0, in, sizeof(in), tag, out));
+    #endif
+    #if defined(HAVE_PBKDF2) && !defined(NO_HMAC) && !defined(NO_PWDBASED)
+    WB_DRIVE3(devId, wc_CryptoCb_Pbkdf2(out, in, sizeof(in), nonce,
+        sizeof(nonce), 1, sizeof(out), WC_HASH_TYPE_SHA256, devId));
+    #endif
+#endif
 
     /* ---- AES ---- */
 #ifndef NO_AES

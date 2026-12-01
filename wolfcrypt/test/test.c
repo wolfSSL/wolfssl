@@ -4649,6 +4649,35 @@ static wc_test_ret_t safe_sub_sword64_test(void) {
 }
 #endif /* WORD64_AVAILABLE */
 
+#if defined(WOLFSSL_W64_WRAPPER) && defined(WORD64_AVAILABLE) && \
+    !defined(WOLFSSL_W64_WRAPPER_TEST) && !defined(NO_INLINE) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static wc_test_ret_t w64_wrap_test(void)
+{
+    w64wrapper zero = w64From32(0, 0);
+    w64wrapper one = w64From32(0, 1);
+    w64wrapper max = w64From32(WOLFSSL_MAX_32BIT, WOLFSSL_MAX_32BIT);
+    byte wrap = 0;
+
+    if (!w64Equal(w64Add32(zero, 1, &wrap), one) || wrap != 0)
+        return WC_TEST_RET_ENC_NC;
+    if (!w64Equal(w64Add32(max, 1, NULL), zero))
+        return WC_TEST_RET_ENC_NC;
+    if (!w64Equal(w64Add32(max, 1, &wrap), zero) || wrap != 1)
+        return WC_TEST_RET_ENC_NC;
+
+    wrap = 0;
+    if (!w64Equal(w64Sub32(one, 1, &wrap), zero) || wrap != 0)
+        return WC_TEST_RET_ENC_NC;
+    if (!w64Equal(w64Sub32(zero, 1, NULL), max))
+        return WC_TEST_RET_ENC_NC;
+    if (!w64Equal(w64Sub32(zero, 1, &wrap), max) || wrap != 1)
+        return WC_TEST_RET_ENC_NC;
+
+    return 0;
+}
+#endif
+
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t macro_test(void)
 {
     wc_test_ret_t ret;
@@ -4660,6 +4689,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t macro_test(void)
         ret = safe_sum_sword32_test();
     if (ret == 0)
         ret = safe_sub_sword32_test();
+
+#if defined(WOLFSSL_W64_WRAPPER) && defined(WORD64_AVAILABLE) && \
+    !defined(WOLFSSL_W64_WRAPPER_TEST) && !defined(NO_INLINE) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (ret == 0)
+        ret = w64_wrap_test();
+#endif
 
 #ifdef WORD64_AVAILABLE
     if (ret == 0)

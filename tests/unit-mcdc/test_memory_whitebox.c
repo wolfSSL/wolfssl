@@ -175,6 +175,30 @@ static byte s_bufIOPool[45000];
 static byte s_bufIOFixed[45000];
 static byte s_bufScratchLoad[512]; /* used only for the NULL-arg vectors */
 
+#if defined(USE_WOLFSSL_MEMORY) && defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static void wb_heap_hint_refcount(void)
+{
+    WOLFSSL_HEAP_HINT hint;
+    WOLFSSL_HEAP heap;
+
+    XMEMSET(&hint, 0, sizeof(hint));
+    hint.memory = &heap;
+    WB_CHECK(!wc_HeapHint_IsRefCounted(&hint), "application-owned hint");
+    hint.sslOwned = 1;
+    WB_CHECK(wc_HeapHint_IsRefCounted(&hint), "SSL-owned hint with a pool");
+    hint.memory = NULL;
+    WB_CHECK(!wc_HeapHint_IsRefCounted(&hint), "SSL-owned hint without a pool");
+
+    hint.refCount = 2;
+    WB_CHECK(wc_HeapHint_Drop(NULL) == NULL, "drop no hint");
+    WB_CHECK(wc_HeapHint_Drop(&hint) == NULL, "drop a nonfinal reference");
+    WB_CHECK(hint.refCount == 1, "one reference left");
+    WB_CHECK(wc_HeapHint_Drop(&hint) == &hint, "drop the last reference");
+    WB_CHECK(hint.refCount == 0, "no references left");
+}
+#endif
+
 int main(void)
 {
     printf("memory.c white-box supplement\n");
@@ -184,6 +208,10 @@ int main(void)
     WOLFSSL_HEAP_HINT* hintIOFixed = NULL;
     int ret;
     void* p;
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    wb_heap_hint_refcount();
+#endif
 
     XMEMSET(s_scratch, 0, sizeof(s_scratch));
     XMEMSET(s_bufGeneral, 0, sizeof(s_bufGeneral));
