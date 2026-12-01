@@ -16883,7 +16883,8 @@ static void BuildPeerCert(WOLFSSL* ssl)
         /* CopyDecodedToX509() adds the name entries to the X509 directly. */
         dCert->noX509Name = 1;
     #endif
-        ret = ParseCertRelative(dCert, CERT_TYPE, NO_VERIFY, NULL, NULL);
+        ret = ParseCertRelative(dCert, CERT_TYPE, NO_VERIFY, SSL_CM(ssl),
+            NULL);
         if (ret == 0) {
             x509 = wolfSSL_X509_new_ex(ssl->heap);
             if (x509 == NULL) {
@@ -17973,13 +17974,6 @@ static int DoVerifyCallbackIssuer(WOLFSSL* ssl, ProcPeerCertArgs* args,
         return MEMORY_E);
     InitDecodedCert(issuer, ca->derCert->buffer, ca->derCert->length,
         ssl->heap);
-#ifdef WC_ASN_UNKNOWN_EXT_CB
-    /* Parse it like AddCA() did. */
-    if (SSL_CM(ssl)->unknownExtCallback32 != NULL)
-        wc_SetUnknownExtCallback32(issuer, SSL_CM(ssl)->unknownExtCallback32);
-    if (SSL_CM(ssl)->unknownExtCallback != NULL)
-        wc_SetUnknownExtCallback(issuer, SSL_CM(ssl)->unknownExtCallback);
-#endif
     ret = ParseCert(issuer, CA_TYPE, NO_VERIFY, SSL_CM(ssl));
     if (ret == 0) {
         args->dCert = issuer;
@@ -18087,15 +18081,6 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     /* A signer doesn't keep the X509_NAMEs, don't build them. */
     dCertAdd->noX509Name = 1;
-#endif
-#ifdef WC_ASN_UNKNOWN_EXT_CB
-    /* Parse it like AddCA() did. */
-    if (SSL_CM(ssl)->unknownExtCallback32 != NULL) {
-        wc_SetUnknownExtCallback32(dCertAdd,
-            SSL_CM(ssl)->unknownExtCallback32);
-    }
-    if (SSL_CM(ssl)->unknownExtCallback != NULL)
-        wc_SetUnknownExtCallback(dCertAdd, SSL_CM(ssl)->unknownExtCallback);
 #endif
     /* The issuer can be in either pool, and only it carries the path length
      * this signer has to respect. */
@@ -19994,7 +19979,7 @@ static int CheckPeerCertsDecode(WOLFSSL* ssl, ProcPeerCertArgs* args)
     for (i = 0; i < args->totalCerts; i++) {
         InitDecodedCert(cert, args->certs[i].buffer, args->certs[i].length,
                         ssl->heap);
-        ret = ParseCert(cert, CERT_TYPE, NO_VERIFY, NULL);
+        ret = ParseCert(cert, CERT_TYPE, NO_VERIFY, SSL_CM(ssl));
         if (IsCertContentErr(ret))
             ret = 0;
     #ifdef HAVE_RPK

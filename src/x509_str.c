@@ -117,13 +117,7 @@ static int x509ParseCertCM(DecodedCert* cert, const byte* der, word32 derSz,
         WOLFSSL_CERT_MANAGER* cm)
 {
     InitDecodedCert(cert, der, derSz, cm->heap);
-#ifdef WC_ASN_UNKNOWN_EXT_CB
-    if (cm->unknownExtCallback32 != NULL)
-        wc_SetUnknownExtCallback32(cert, cm->unknownExtCallback32);
-    if (cm->unknownExtCallback != NULL)
-        wc_SetUnknownExtCallback(cert, cm->unknownExtCallback);
-#endif
-    return ParseCertRelative(cert, CERT_TYPE, 0, NULL, NULL);
+    return ParseCertRelative(cert, CERT_TYPE, 0, cm, NULL);
 }
 
 /**
@@ -2858,7 +2852,8 @@ WOLFSSL_STACK* wolfSSL_X509_STORE_GetCerts(WOLFSSL_X509_STORE_CTX* s)
         InitDecodedCert(dCert, cert->buffer, cert->length, NULL);
 
         /* Parse Certificate */
-        if (ParseCert(dCert, CERT_TYPE, NO_VERIFY, NULL)){
+        if (ParseCert(dCert, CERT_TYPE, NO_VERIFY,
+                (s->store != NULL) ? s->store->cm : NULL)) {
             goto error;
         }
         x509 = wolfSSL_X509_new();

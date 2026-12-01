@@ -851,6 +851,77 @@ int test_wolfSSL_X509_STORE_CTX_get0_untrusted(void)
 }
 
 #if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    defined(WC_ASN_UNKNOWN_EXT_CB)
+static int test_accept_unknown_ext_cb(const word16* oid, word32 oidSz,
+    int crit, const unsigned char* der, word32 derSz)
+{
+    (void)oid;
+    (void)oidSz;
+    (void)crit;
+    (void)der;
+    (void)derSz;
+    return 0;
+}
+
+/* Override any error but the unknown critical extension. */
+static int test_peer_ext_verify_cb(int preverify_ok, X509_STORE_CTX* ctx)
+{
+    (void)preverify_ok;
+    return X509_STORE_CTX_get_error(ctx) != WC_NO_ERR_TRACE(ASN_CRIT_EXT_E);
+}
+
+static int test_peer_ext_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    SSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, test_peer_ext_verify_cb);
+    return TEST_SUCCESS;
+}
+
+static int test_peer_ext_cb_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CertManagerSetUnknownExtCallback(wolfSSL_CTX_GetCertManager(ctx),
+        test_accept_unknown_ext_cb);
+    return test_peer_ext_ctx_ready(ctx);
+}
+#endif
+
+/* The handshake parses the peer cert with the cert manager's unknown extension
+ * callbacks. */
+int test_wolfSSL_peer_cert_unknown_ext_cb(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    defined(WC_ASN_UNKNOWN_EXT_CB)
+    test_ssl_cbf client_cbs;
+    test_ssl_cbf server_cbs;
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        XMEMSET(&client_cbs, 0, sizeof(client_cbs));
+        XMEMSET(&server_cbs, 0, sizeof(server_cbs));
+        /* Not the server's CA, so the verify callback is called. */
+        client_cbs.caPemFile = "./certs/client-cert.pem";
+        client_cbs.ctx_ready = (i == 0) ? test_peer_ext_ctx_ready :
+            test_peer_ext_cb_ctx_ready;
+        /* Leaf with an unknown critical extension. */
+        server_cbs.certPemFile = "./certs/test/ca-cert-unknown-crit-ext.pem";
+        server_cbs.keyPemFile = "./certs/ca-key.pem";
+        /* Fails only without a callback that accepts the extension. */
+        if (i == 0) {
+            ExpectIntNE(test_wolfSSL_client_server_nofail_memio(&client_cbs,
+                &server_cbs, NULL), TEST_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(test_wolfSSL_client_server_nofail_memio(&client_cbs,
+                &server_cbs, NULL), TEST_SUCCESS);
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
     !defined(NO_RSA) && !defined(NO_FILESYSTEM)
 static int test_untrusted_cb_calls;
 static int test_untrusted_cb_bad;

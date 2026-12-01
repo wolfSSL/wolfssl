@@ -10747,7 +10747,7 @@ static int IsSelfIssuedCert(WOLFSSL* ssl, const byte* der, word32 derSz,
         return MEMORY_E;
 
     InitDecodedCert(cert, der, derSz, ssl->heap);
-    if (ParseCertRelative(cert, CA_TYPE, NO_VERIFY, NULL, NULL) == 0)
+    if (ParseCertRelative(cert, CA_TYPE, NO_VERIFY, SSL_CM(ssl), NULL) == 0)
         *isSelfIssued = (cert->selfIssued != 0);
     else
         WOLFSSL_MSG("Cannot decode certificate, not treating as self issued");

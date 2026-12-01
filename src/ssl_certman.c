@@ -658,7 +658,7 @@ int wolfSSL_CertManagerLoadCABufferType(WOLFSSL_CERT_MANAGER* cm,
             if (ret == WOLFSSL_SUCCESS) {
                 wc_InitDecodedCert(dCert, buff,
                                 (word32)sz, cm->heap);
-                ret = wc_ParseCert(dCert, CERT_TYPE, NO_VERIFY, NULL);
+                ret = wc_ParseCert(dCert, CERT_TYPE, NO_VERIFY, cm);
                 if (ret) {
                     ret = WOLFSSL_FATAL_ERROR;
                 } else {
@@ -945,13 +945,6 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     if (ret == 0) {
         /* Create a decoded certificate with DER buffer. */
         InitDecodedCert(cert, buff, (word32)sz, cm->heap);
-
-#ifdef WC_ASN_UNKNOWN_EXT_CB
-        if (cm->unknownExtCallback32 != NULL)
-            wc_SetUnknownExtCallback32(cert, cm->unknownExtCallback32);
-        if (cm->unknownExtCallback != NULL)
-            wc_SetUnknownExtCallback(cert, cm->unknownExtCallback);
-#endif
 
         /* Parse DER into decoded certificate fields and verify signature
          * against a known CA. */
@@ -3124,14 +3117,6 @@ int AddTrustedPeer(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int verify)
     }
 
     InitDecodedCert(cert, der->buffer, der->length, cm->heap);
-#ifdef WC_ASN_UNKNOWN_EXT_CB
-    if (cm->unknownExtCallback32 != NULL) {
-        wc_SetUnknownExtCallback32(cert, cm->unknownExtCallback32);
-    }
-    if (cm->unknownExtCallback != NULL) {
-        wc_SetUnknownExtCallback(cert, cm->unknownExtCallback);
-    }
-#endif
     if ((ret = ParseCert(cert, TRUSTED_PEER_TYPE, verify, cm)) != 0) {
         FreeDecodedCert(cert);
         XFREE(cert, cm->heap, DYNAMIC_TYPE_DCERT);
@@ -3260,15 +3245,6 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     /* A signer doesn't keep the X509_NAMEs, don't build them. */
     cert->noX509Name = 1;
-#endif
-
-#ifdef WC_ASN_UNKNOWN_EXT_CB
-    if (cm->unknownExtCallback32 != NULL) {
-        wc_SetUnknownExtCallback32(cert, cm->unknownExtCallback32);
-    }
-    if (cm->unknownExtCallback != NULL) {
-        wc_SetUnknownExtCallback(cert, cm->unknownExtCallback);
-    }
 #endif
 
     WOLFSSL_MSG_CERT("\tParsing new CA");
