@@ -411,6 +411,13 @@ static void wb_set_asym_key_der_public(void)
     ret = SetAsymKeyDerPublic(pub, sizeof(pub), big, sizeof(big), ED25519k, 0);
     WB_CHECK(ret == (int)sizeof(pub),
             ":13433 both true (no-header, buffer big enough)");
+
+    /* A caller encoding a raw key directly in the destination can alias
+     * the output and input. Preserve the bytes in the skipped-copy case. */
+    ret = SetAsymKeyDerPublic(pub, sizeof(pub), pub, sizeof(pub), ED25519k, 0);
+    WB_CHECK(ret == (int)sizeof(pub) && XMEMCMP(pub, big, sizeof(pub)) == 0,
+            "in-place raw public key");
+
 }
 #else
 static void wb_set_asym_key_der_public(void) { WB_NOTE("WC_ENABLE_ASYM_KEY_EXPORT/template off; SetAsymKeyDerPublic skipped"); }
@@ -507,6 +514,29 @@ static void wb_generate_dns_rid_string(void)
     if (entry.ridStringStored) {
         XFREE(entry.ridString, NULL, DYNAMIC_TYPE_ALTNAME);
     }
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        static const byte largeArc[] = { 0x8F, 0xFF, 0xFF, 0xFF, 0x7F };
+        byte longRid[1 + 8 * sizeof(largeArc)];
+        size_t i;
+
+        /* Under the arc count limit, but the dotted decimal form exceeds
+         * the fixed formatting buffer. */
+        longRid[0] = 0x2A;
+        for (i = 1; i < sizeof(longRid); i += sizeof(largeArc))
+            XMEMCPY(longRid + i, largeArc, sizeof(largeArc));
+        XMEMSET(&entry, 0, sizeof(entry));
+        entry.type = ASN_RID_TYPE;
+        entry.name = (const char*)longRid;
+        entry.len = (int)sizeof(longRid);
+        ret = GenerateDNSEntryRIDString(&entry, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E) && entry.ridString == NULL,
+                "dotted registered ID exceeds output capacity");
+        if (entry.ridStringStored)
+            XFREE(entry.ridString, NULL, DYNAMIC_TYPE_ALTNAME);
+    }
+#endif
 }
 #else
 static void wb_generate_dns_rid_string(void) { WB_NOTE("WOLFSSL_RID_ALT_NAME/WC_ASN_NO_HEAP; GenerateDNSEntryRIDString skipped"); }
@@ -722,6 +752,42 @@ static void wb_get_rdn_get_cert_name(void)
      * 2.5.4.41 to 2.5.4.46 with WOLFSSL_CERT_NAME_ALL - so CertNameSubjectIdx()
      * decides on two range tests, and ValidCertNameSubject() then on the row's
      * strLen. Each of the three is driven both ways below. */
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* The RDN formatter can be used without a certificate to receive the
+     * parsed fields, or without a destination for the printable name. */
+    {
+        byte rdn[32];
+        char full[WC_ASN_NAME_MAX];
+        ASNGetData data[rdnASN_Length];
+        DecodedCert cert;
+        word32 rdnSz = wb_build_rdn(rdn, v1_cn, sizeof(v1_cn));
+        word32 index = 0;
+        word32 written = 0;
+        int nid = 0;
+
+        XMEMSET(data, 0, sizeof(data));
+        GetASN_Choice(&data[RDNASN_IDX_ATTR_VAL], rdnChoice);
+        GetASN_OID(&data[RDNASN_IDX_ATTR_TYPE], oidIgnoreType);
+        ret = GetASN_Items(rdnASN, data, rdnASN_Length, 1, rdn, &index, rdnSz);
+        WB_CHECK(ret == 0, "common-name RDN fixture");
+        if (ret == 0) {
+            InitDecodedCert(&cert, rdn, rdnSz, NULL);
+            WB_CHECK(GetRDN(NULL, full, &written, &nid, 1, data) == 0 &&
+                     written == 5 && XMEMCMP(full, "/CN=v", 5) == 0,
+                     "format a subject RDN without certificate storage");
+            written = 0;
+            WB_CHECK(GetRDN(NULL, full, &written, &nid, 0, data) == 0 &&
+                     written == 5 && XMEMCMP(full, "/CN=v", 5) == 0,
+                     "format an issuer RDN without certificate storage");
+            WB_CHECK(GetRDN(&cert, NULL, NULL, &nid, 1, data) == 0 &&
+                     cert.subjectCNLen == 1 && cert.subjectCN[0] == 'v',
+                     "save a subject RDN without formatting");
+            FreeDecodedCert(&cert);
+        }
+    }
+
+#endif
 
     /* First run -> 1st range test true; goes through SetSubject()'s
      * id == ASN_COMMON_NAME arm rather than the table-offset one. */
@@ -1138,6 +1204,20 @@ static void wb_get_asn_time_string(void)
 
     ret = GetAsnTimeString(&now, buf, sizeof(buf));
     WB_CHECK(ret > 0, "buf!=NULL, len!=0 (both false)");
+
+    #if defined(WOLFSSL_ASN_TIME_STRING) && !defined(HAVE_FIPS) && \
+        !defined(HAVE_SELFTEST)
+    {
+        byte date[] = "240101000000Z";
+        char text[32];
+
+        WB_CHECK(GetTimeString(date, ASN_UTC_TIME, text, sizeof(text),
+                    sizeof(date) - 1) == 1, "format an ASN.1 time");
+        WB_CHECK(GetTimeString(date, ASN_UTC_TIME, text, 5,
+                    sizeof(date) - 1) == 0, "time output buffer too small");
+    }
+    #endif
+
 }
 #else
 static void wb_get_asn_time_string(void) { WB_NOTE("GetAsnTimeString() gating off; skipped"); }
@@ -1774,6 +1854,27 @@ static void wb_decode_dsa_asn1_sig(void)
     WB_CHECK(ret == 0 && sigCpy[0] == rVal && sigCpy[1] == sVal,
             "valid r/s -> mp_to_unsigned_bin_len() succeeds both times "
             "(:17294 false side)");
+
+#if !defined(HAVE_FIPS)
+    {
+        const byte wide[] = { 0x01, 0x00 };
+
+        contentSz = wb_tlv(content, ASN_INTEGER, wide, sizeof(wide));
+        contentSz += wb_tlv(content + contentSz, ASN_INTEGER, &sVal, 1);
+        sigSz = WB_SEQ(sig, content, contentSz);
+        ret = DecodeDsaAsn1Sig(sig, sigSz, sigCpy, 1, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E),
+                "r exceeds q size");
+
+        contentSz = wb_tlv(content, ASN_INTEGER, &rVal, 1);
+        contentSz += wb_tlv(content + contentSz, ASN_INTEGER, wide,
+                sizeof(wide));
+        sigSz = WB_SEQ(sig, content, contentSz);
+        ret = DecodeDsaAsn1Sig(sig, sigSz, sigCpy, 1, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E),
+                "s exceeds q size");
+    }
+#endif
 }
 #else
 static void wb_decode_dsa_asn1_sig(void) { WB_NOTE("NO_DSA/HAVE_SELFTEST; DecodeDsaAsn1Sig skipped"); }
@@ -2556,6 +2657,13 @@ static WbFix wbRootADupRsa;  /* same DN as wbRootA, different RSA key       */
 #ifdef HAVE_ECC
 static WbFix wbRootADupEcc;  /* same DN as wbRootA, ECC key (size differs)  */
 #endif
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static WbFix wbRolloverRsa;
+static WbFix wbOwnAkid[3];
+#ifdef HAVE_ECC
+static WbFix wbRolloverEcc;
+#endif
+#endif
 static WbFix wbInter;        /* CA under wbRootA, AKID -> wbRootA           */
 static WbFix wbInterNoKU;    /* CA under wbRootA with no keyUsage extension */
 static WbFix wbInterMismatch;/* CA whose AKID -> wbRootA but issuer DN does not */
@@ -2701,6 +2809,41 @@ static void wb_build_fixtures(void)
             _s.signKey = NULL; _s.signEcc = &wbKeyEcc;
             _s.isCA = 1; _s.withSkid = 1;
             _s.keyUsage = KEYUSE_KEY_CERT_SIGN);
+    }
+#endif
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* The original CA signs certificates with the same issuer and subject
+     * names and a replacement public key. */
+    WB_MK(wbRolloverRsa,
+        _s.cn = "MCDC Root A"; _s.subjectKey = &wbKeyInter;
+        _s.issuerFix = &wbRootA;
+        _s.isCA = 1; _s.withSkid = 1;
+        _s.akid = wbRootA.skid; _s.akidSz = wbRootA.skidSz;
+        _s.keyUsage = KEYUSE_KEY_CERT_SIGN);
+#ifdef HAVE_ECC
+    if (wbEccOk) {
+        WB_MK(wbRolloverEcc,
+            _s.cn = "MCDC Root A"; _s.subjectKey = NULL;
+            _s.issuerFix = &wbRootA;
+            _s.subjectEcc = &wbKeyEcc;
+            _s.isCA = 1; _s.withSkid = 1;
+            _s.akid = wbRootA.skid; _s.akidSz = wbRootA.skidSz;
+            _s.keyUsage = KEYUSE_KEY_CERT_SIGN);
+    }
+#endif
+    {
+        static const int usages[] = { -1, KEYUSE_KEY_CERT_SIGN,
+                                     KEYUSE_CRL_SIGN };
+        size_t i;
+
+        for (i = 0; i < sizeof(usages) / sizeof(usages[0]); i++) {
+            WB_MK(wbOwnAkid[i],
+                _s.cn = "MCDC Root A"; _s.subjectKey = &wbKeyRoot;
+                _s.isCA = 1; _s.withSkid = 1;
+                _s.akid = wbRootA.skid; _s.akidSz = wbRootA.skidSz;
+                _s.keyUsage = usages[i]);
+        }
     }
 #endif
 
@@ -3028,6 +3171,65 @@ static void wb_fixture_parse_matrix(void)
     }
 #endif
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        const WbFix* replacements[] = { &wbRolloverRsa,
+#ifdef HAVE_ECC
+                                       &wbRolloverEcc,
+#endif
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof(replacements) / sizeof(replacements[0]); i++) {
+            const WbFix* replacement = replacements[i];
+            DecodedCert cert;
+
+            if (replacement->sz <= 0)
+                continue;
+            InitDecodedCert(&cert, replacement->der,
+                (word32)replacement->sz, NULL);
+            WB_CHECK(ParseCertRelative(&cert, CHAIN_CERT_TYPE, VERIFY,
+                        cm, NULL) == 0 &&
+                     cert.selfIssued && !cert.selfSigned,
+                    "CA rollover is self-issued with a different signing key");
+            FreeDecodedCert(&cert);
+        }
+
+        for (i = 0; i < sizeof(wbOwnAkid) / sizeof(wbOwnAkid[0]); i++)
+            wb_parse_one(&wbOwnAkid[i], CA_TYPE, NO_VERIFY, NULL, NULL);
+    }
+#endif
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_NO_MALLOC)
+    {
+        DecodedCert cert;
+        int ret;
+
+        InitDecodedCert(&cert, wbLeafNoAkid.der,
+            (word32)wbLeafNoAkid.sz, NULL);
+        ret = ParseCertRelative(&cert, CERT_TYPE, NO_VERIFY, cm, NULL);
+        WB_CHECK(ret == 0 && cert.ca != NULL, "prepare OCSP verify resumption");
+        if (ret == 0 && cert.ca != NULL) {
+            /* Re-enter after signature preparation. The original OCSP
+             * verify mode must still select signature verification even
+             * though the initial parse that rewrites it is skipped. */
+            cert.sigCtx.digest = (byte*)XMALLOC(WC_MAX_DIGEST_SIZE,
+                cert.sigCtx.heap, DYNAMIC_TYPE_DIGEST);
+            WB_CHECK(cert.sigCtx.digest != NULL, "allocate resumed hash");
+            if (cert.sigCtx.digest != NULL) {
+                cert.sigCtx.keyOID = cert.ca->keyOID;
+                cert.sigCtx.state = SIG_STATE_HASH;
+                ret = ParseCertRelative(&cert, CERT_TYPE, VERIFY_OCSP_CERT,
+                        cm, NULL);
+                WB_CHECK(ret == 0 && cert.sigCtx.state == SIG_STATE_BEGIN,
+                         "resumed OCSP verification completed");
+            }
+        }
+        FreeDecodedCert(&cert);
+    }
+#endif
+
     /* ---- validity period: notBefore in the future, notAfter in the past,
      *      each against the verify modes that do and do not check dates. */
     for (v = 0; v < sizeof(verifyModes) / sizeof(verifyModes[0]); v++) {
@@ -3078,6 +3280,27 @@ static void wb_fixture_parse_matrix(void)
     wb_parse_one(&wbLeafByInter, CERT_TYPE, VERIFY, NULL, interSigner);
     /* Nothing in the extra list matches the AKID being resolved. */
     wb_parse_one(&wbLeafBadAkid, CERT_TYPE, VERIFY, NULL, rootSigner);
+
+#ifndef IGNORE_NAME_CONSTRAINTS
+    if (rootSigner != NULL) {
+        Signer signer = *rootSigner;
+
+        signer.selfSigned = 1;
+        signer.type = WOLFSSL_USER_CA;
+        WB_CHECK(SignerIsTrustAnchor(&signer) == 1, "application CA anchor");
+        signer.type = WOLFSSL_TEMP_CA;
+        WB_CHECK(SignerIsTrustAnchor(&signer) == 0, "temporary CA");
+    }
+#endif
+#ifndef NO_SKID
+    if (interSigner != NULL) {
+        /* Isolate the issuer-name condition in the initial extra-list scan.
+         * The fixture and its authority key ID stay the same. */
+        Signer mismatchedName = *interSigner;
+        mismatchedName.subjectNameHash[0] ^= 1;
+        wb_parse_one(&wbLeafByInter, CERT_TYPE, VERIFY, NULL, &mismatchedName);
+    }
+#endif
 
     if (rootSigner != NULL) {
         FreeSigner(rootSigner, NULL);

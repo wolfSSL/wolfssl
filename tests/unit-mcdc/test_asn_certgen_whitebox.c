@@ -1376,6 +1376,32 @@ static void wb_set_subject_issuer_raw(void)
                     ":32750 2nd operand false (subjectRawLen > sizeof(CertName))");
         }
     }
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        int useIssuer;
+
+        for (useIssuer = 0; useIssuer < 2; useIssuer++) {
+            byte* output = (byte*)(useIssuer ? cert.issRaw : cert.sbjRaw);
+
+            WB_CHECK(wc_InitCert(&cert) == 0, "init raw name fixture");
+            ret = wc_SetCert_LoadDer(&cert, client_cert_der_2048,
+                    (word32)sizeof_client_cert_der_2048, INVALID_DEVID);
+            WB_CHECK(ret >= 0, "load raw name fixture");
+            if (ret >= 0) {
+                ((DecodedCert*)cert.decodedCert)->subjectRaw = NULL;
+                output[0] = 0x7F;
+                ret = useIssuer ?
+                    wc_SetIssuerRaw(&cert, client_cert_der_2048,
+                        (int)sizeof_client_cert_der_2048) :
+                    wc_SetSubjectRaw(&cert, client_cert_der_2048,
+                        (int)sizeof_client_cert_der_2048);
+                WB_CHECK(ret >= 0 && output[0] == 0x7F,
+                        "absent raw name does not modify destination");
+            }
+            wc_SetCert_Free(&cert);
+        }
+    }
+#endif
 }
 #else
 static void wb_set_subject_issuer_raw(void)

@@ -4882,6 +4882,32 @@ int test_wolfSSL_CRL_unknown_ext_cb_32_preferred(void)
             break;
         }
     }
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* Entry extensions run the context-free callback first. If it rejects,
+     * the callback with context must not see the extension. */
+    for (reg32First = 0; reg32First < 2; reg32First++) {
+        WOLFSSL_CERT_MANAGER* cm = NULL;
+        CRLUnkExtCtx ctx = { 0, 0, 0 };
+
+        crl_unk_ext_noctx_calls = 0;
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+            "./certs/crl/extra-crls/claim-root.pem", NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECKALL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRLUnknownExtCallback32(cm,
+            reg32First ? crl_unk_ext_cb_noctx_reject32 :
+                         crl_unk_ext_cb_noctx_accept32), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRLUnknownExtCallback32Ex(cm,
+            crl_unk_ext_cb_accept32, &ctx), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm,
+            "./certs/crl/extra-crls/crl_critical_entry.pem", WOLFSSL_FILETYPE_PEM),
+            reg32First ? WC_NO_ERR_TRACE(ASN_PARSE_E) : WOLFSSL_SUCCESS);
+        ExpectIntEQ(crl_unk_ext_noctx_calls, 1);
+        ExpectIntEQ(ctx.calls, !reg32First);
+        wolfSSL_CertManagerFree(cm);
+    }
+#endif
 #endif
     return EXPECT_RESULT();
 }

@@ -742,6 +742,49 @@ static void wb_ocsp_check_cert(void)
     else {
         FreeDecodedCert(&cert);
     }
+#if !defined(NO_SKID) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        WOLFSSL_CERT_MANAGER* manager = wolfSSL_CertManagerNew();
+        Signer* issuer = NULL;
+        OcspEntry single;
+
+        WB_CHECK(manager != NULL, "OCSP signer fixture manager");
+        if (manager != NULL) {
+            ret = wolfSSL_CertManagerLoadCABuffer(manager, root_ca_cert_pem,
+                    sizeof(root_ca_cert_pem), WOLFSSL_FILETYPE_ASN1);
+            WB_CHECK(ret == WOLFSSL_SUCCESS, "load responder issuer");
+            InitDecodedCert(&cert, intermediate1_ca_cert_pem,
+                sizeof(intermediate1_ca_cert_pem), NULL);
+            ret = ParseCertRelative(&cert, CERT_TYPE, VERIFY, manager, NULL);
+            WB_CHECK(ret == 0 && cert.ca != NULL, "resolve responder issuer");
+            if (ret == 0)
+                issuer = cert.ca;
+            if (issuer != NULL) {
+                XMEMSET(&single, 0, sizeof(single));
+                XMEMCPY(single.issuerHash, cert.subjectHash,
+                        sizeof(single.issuerHash));
+                XMEMCPY(single.issuerKeyHash, cert.subjectKeyHash,
+                        sizeof(single.issuerKeyHash));
+                XMEMSET(&resp, 0, sizeof(resp));
+                resp.cert = intermediate1_ca_cert_pem;
+                resp.certSz = sizeof(intermediate1_ca_cert_pem);
+                resp.single = &single;
+                resp.responderIdType = OCSP_RESPONDER_ID_NAME;
+                XMEMCPY(resp.responderId.nameHash, cert.subjectHash, KEYID_SIZE);
+
+                ret = OcspCheckCert(&resp, 0, 1, manager, NULL);
+                WB_CHECK(ret == 0 && resp.pendingSigner == 0,
+                        "issuer outside pending signer list");
+                resp.pendingCAs = issuer;
+                ret = OcspCheckCert(&resp, 0, 1, manager, NULL);
+                WB_CHECK(ret == 0 && resp.pendingSigner == 1,
+                        "issuer in pending signer list");
+            }
+            FreeDecodedCert(&cert);
+            wolfSSL_CertManagerFree(manager);
+        }
+    }
+#endif
 }
 #else
 static void wb_ocsp_check_cert(void) { WB_NOTE("WOLFCRYPT_ONLY; OcspCheckCert skipped"); }
@@ -1225,6 +1268,34 @@ static int wb_entry_ext_cb_ex(const word16* oid, word32 oidSz, int crit,
     return wbEntryCbExRet;
 }
 
+#if defined(WC_ASN_UNKNOWN_EXT_CB)
+typedef struct {
+    int calls;
+    int result;
+} WbExt32;
+
+static WbExt32 wbExt32;
+
+static int wb_entry_ext32(const word32* oid, word32 oidSz, int critical,
+    const byte* der, word32 derSz, void* context)
+{
+    WbExt32* cb = (WbExt32*)context;
+
+    WB_CHECK(oidSz == 4 && oid[0] == 1 && oid[1] == 2 &&
+             oid[2] == 3 && oid[3] == 4, "decoded CRL entry OID");
+    WB_CHECK(critical == 1 && derSz == 2 && der[0] == 0xAA &&
+             der[1] == 0xBB, "decoded CRL entry value");
+    cb->calls++;
+    return cb->result;
+}
+
+static int wb_entry_ext32_noctx(const word32* oid, word32 oidSz,
+    int critical, const byte* der, word32 derSz)
+{
+    return wb_entry_ext32(oid, oidSz, critical, der, derSz, &wbExt32);
+}
+#endif
+
 /* Build one CRL-entry-extension SEQUENCE (reason code) or a generic one. */
 static word32 wb_build_reason_ext(byte* out, byte reasonVal)
 {
@@ -1532,6 +1603,45 @@ static void wb_parse_crl_entry_extensions(void)
     (void)ret;
 #endif /* WC_ASN_UNKNOWN_EXT_CB */
 
+#if defined(WC_ASN_UNKNOWN_EXT_CB)
+    {
+        static const byte oid[] = { 0x2A, 0x03, 0x04 };
+        static const byte value[] = { 0xAA, 0xBB };
+        byte longOid[MAX_OID_SZ + 4];
+        WbExt32 withContext = { 0, 0 };
+
+        sz = wb_ext(list, oid, sizeof(oid), 1, 1, value, sizeof(value));
+        dcrl.unknownExtCallback = NULL;
+        dcrl.unknownExtCallbackEx = NULL;
+        dcrl.unknownExtCallback32 = wb_entry_ext32_noctx;
+        dcrl.unknownExtCallback32Ex = NULL;
+        wbExt32.calls = 0;
+        wbExt32.result = 0;
+        ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, &dcrl);
+        WB_CHECK(ret == 0 && wbExt32.calls == 1, "word32 no-context");
+
+        dcrl.unknownExtCallback32 = NULL;
+        dcrl.unknownExtCallback32Ex = wb_entry_ext32;
+        dcrl.unknownExtCallback32ExCtx = &withContext;
+        ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, &dcrl);
+        WB_CHECK(ret == 0 && withContext.calls == 1, "word32 with context");
+
+        dcrl.unknownExtCallback32 = wb_entry_ext32_noctx;
+        wbExt32.result = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, &dcrl);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E) && wbExt32.calls == 2 &&
+                 withContext.calls == 1, "word32 no-context rejection");
+        wbExt32.result = 0;
+
+        /* Complete, valid sub-identifiers that outnumber the output slots. */
+        XMEMSET(longOid, 0x2A, sizeof(longOid));
+        sz = wb_ext(list, longOid, sizeof(longOid), 1, 1, value, sizeof(value));
+        ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, &dcrl);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E) && wbExt32.calls == 2 &&
+                 withContext.calls == 1, "word32 OID capacity");
+    }
+#endif
+
     FreeDecodedCRL(&dcrl);
 }
 #else
@@ -1702,6 +1812,33 @@ static void wb_parse_crl_extensions(void)
     WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
             ":37284/:37285 CRL_NUMBER_OID term both true (duplicate)");
     FreeDecodedCRL(&dcrl);
+
+#if defined(WC_ASN_UNKNOWN_EXT_CB)
+    {
+        static const byte oid[] = { 0x2A, 0x03, 0x04 };
+        static const byte value[] = { 0xAA, 0xBB };
+        byte longOid[MAX_OID_SZ + 4];
+
+        wbExt32.calls = 0;
+        wbExt32.result = 0;
+        InitDecodedCRL(&dcrl, NULL);
+        dcrl.unknownExtCallback32 = wb_entry_ext32_noctx;
+        sz = wb_ext(extList, oid, sizeof(oid), 1, 1, value, sizeof(value));
+        ret = ParseCRL_Extensions(&dcrl, extList, 0, sz);
+        WB_CHECK(ret == 0 && wbExt32.calls == 1, "word32 CRL extension");
+        FreeDecodedCRL(&dcrl);
+
+        InitDecodedCRL(&dcrl, NULL);
+        dcrl.unknownExtCallback32 = wb_entry_ext32_noctx;
+        XMEMSET(longOid, 0x2A, sizeof(longOid));
+        sz = wb_ext(extList, longOid, sizeof(longOid), 1, 1, value,
+                sizeof(value));
+        ret = ParseCRL_Extensions(&dcrl, extList, 0, sz);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E) && wbExt32.calls == 1,
+                "word32 CRL extension OID capacity");
+        FreeDecodedCRL(&dcrl);
+    }
+#endif
 
     /* Unknown, non-critical extension with no callback registered -> falls
      * through both the WC_ASN_UNKNOWN_EXT_CB block and the plain

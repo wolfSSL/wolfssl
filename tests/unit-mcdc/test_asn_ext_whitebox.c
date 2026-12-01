@@ -1017,6 +1017,14 @@ static void wb_confirm_name_constraints(void)
     WB_CHECK(CnMayBeHostName("John Doe", 8) == 0, "space");
     WB_CHECK(CnMayBeHostName("a@b.com", 7) == 0, "'@'");
     WB_CHECK(CnMayBeHostName("a/b", 3) == 0, "'/'");
+    WB_CHECK(CnMayBeHostName("z", 1) == 1, "last lowercase letter");
+    WB_CHECK(CnMayBeHostName("{", 1) == 0, "above lowercase range");
+    WB_CHECK(CnMayBeHostName("Z", 1) == 1, "last uppercase letter");
+    WB_CHECK(CnMayBeHostName("[", 1) == 0, "above uppercase range");
+    WB_CHECK(CnMayBeHostName("_", 1) == 1, "underscore");
+    WB_CHECK(CnMayBeHostName("^", 1) == 0, "adjacent punctuation");
+    WB_CHECK(CnMayBeHostName("\x80", 1) == 1, "first high byte");
+    WB_CHECK(CnMayBeHostName("\x7f", 1) == 0, "last ASCII byte");
 
     WB_NOTE("ConfirmNameConstraints(): URI-without-DNS-host rejection [:19366-:19368]");
     XMEMSET(&signer, 0, sizeof(signer));

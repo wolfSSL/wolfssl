@@ -2468,6 +2468,32 @@ int test_DecodeAltNames_dup_hw_module_name(void)
     }
     wc_FreeDecodedCert(&cert);
 
+#if defined(WOLFSSL_ASN_TEMPLATE) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    /* Retain only the serial from the previously parsed hardware name. */
+    wc_InitDecodedCert(&cert, oneHwName, (word32)sizeof(oneHwName), NULL);
+    ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
+        ALT_NAMES_OID, 0, &cert, &isUnknown), 0);
+    {
+        byte* hwTypeSaved = cert.hwType;
+        byte* hwSerialSaved = cert.hwSerialNum;
+
+        cert.hwType = NULL;
+        cert.extSubjAltNameSet = 0;
+        ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
+            ALT_NAMES_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectNull(cert.hwType);
+        ExpectTrue(cert.hwSerialNum == hwSerialSaved);
+        if (cert.hwSerialNum != hwSerialSaved)
+            XFREE(hwSerialSaved, cert.heap, DYNAMIC_TYPE_X509_EXT);
+        if (cert.hwType == NULL)
+            cert.hwType = hwTypeSaved;
+        else
+            XFREE(hwTypeSaved, cert.heap, DYNAMIC_TYPE_X509_EXT);
+    }
+    wc_FreeDecodedCert(&cert);
+#endif
+
     /* A second HardwareModuleName is rejected. */
     isUnknown = 0;
     wc_InitDecodedCert(&cert, twoHwNames, (word32)sizeof(twoHwNames), NULL);
@@ -2660,6 +2686,11 @@ int test_DecodeExtensions_der_boolean(void)
     /* BasicConstraints: SEQUENCE { cA BOOLEAN }. The three differ only in the
      * BOOLEAN content octet: DER TRUE, then two BER-only spellings of TRUE. */
     static const byte caDer[]  = { 0x30, 0x03, 0x01, 0x01, 0xFF };
+#if defined(WOLFSSL_ASN_TEMPLATE) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    static const byte caFalse[] = { 0x30, 0x03, 0x01, 0x01, 0x00 };
+    static const byte caWide[] = { 0x30, 0x04, 0x01, 0x02, 0xFF, 0xFF };
+#endif
     static const byte ca7f[]   = { 0x30, 0x03, 0x01, 0x01, 0x7F };
     static const byte ca01[]   = { 0x30, 0x03, 0x01, 0x01, 0x01 };
     DecodedCert cert;
@@ -2682,6 +2713,27 @@ int test_DecodeExtensions_der_boolean(void)
         0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
     ExpectIntEQ(cert.isCA, 0);
     wc_FreeDecodedCert(&cert);
+
+#if defined(WOLFSSL_ASN_TEMPLATE) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    /* Explicit FALSE passes BOOLEAN validation. BasicConstraints normally
+     * rejects the encoding of its default value. */
+    wc_InitDecodedCert(&cert, caFalse, (word32)sizeof(caFalse), NULL);
+    ExpectIntEQ(DecodeExtensionType(caFalse, (word32)sizeof(caFalse),
+        BASIC_CA_OID, 0, &cert, &isUnknown),
+    #if !defined(ASN_TEMPLATE_SKIP_ISCA_CHECK) && \
+        !defined(WOLFSSL_ALLOW_ENCODING_CA_FALSE)
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    #else
+        0);
+    #endif
+    wc_FreeDecodedCert(&cert);
+
+    wc_InitDecodedCert(&cert, caWide, (word32)sizeof(caWide), NULL);
+    ExpectIntEQ(DecodeExtensionType(caWide, (word32)sizeof(caWide),
+        BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDecodedCert(&cert);
+#endif
 #endif
     return EXPECT_RESULT();
 }
@@ -2703,6 +2755,12 @@ int test_ParseCRLEntryExtensions_der_boolean(void)
         0x30, 0x0d, 0x06, 0x03, 0x55, 0x1d, 0x15,
         0x01, 0x01, 0x7F, 0x04, 0x03, 0x0a, 0x01, 0x02
     };
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    static const byte extFalse[] = {
+        0x30, 0x0d, 0x06, 0x03, 0x55, 0x1d, 0x15,
+        0x01, 0x01, 0x00, 0x04, 0x03, 0x0a, 0x01, 0x02
+    };
+#endif
     int reasonCode = -1;
 
     ExpectIntEQ(wc_ParseCRLReasonFromExtensions(extDer, (word32)sizeof(extDer),
@@ -2714,6 +2772,51 @@ int test_ParseCRLEntryExtensions_der_boolean(void)
     ExpectIntEQ(wc_ParseCRLReasonFromExtensions(ext7f, (word32)sizeof(ext7f),
         &reasonCode), WC_NO_ERR_TRACE(ASN_PARSE_E));
     ExpectIntEQ(reasonCode, -1);
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    ExpectIntEQ(wc_ParseCRLReasonFromExtensions(extFalse,
+        (word32)sizeof(extFalse), &reasonCode), 0);
+    ExpectIntEQ(reasonCode, 2);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wc_PemToDer_trusted_cert(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PEM_TO_DER) && !defined(NO_CERTS) && !defined(NO_ASN) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    static const byte plain[] =
+        "-----BEGIN CERTIFICATE-----\nMAMCAQEwAA==\n"
+        "-----END CERTIFICATE-----\n";
+    static const byte trusted[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwAA==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    static const byte encoded[] = { 0x30, 0x03, 0x02, 0x01, 0x01, 0x30, 0x00 };
+    DerBuffer* der = NULL;
+
+    /* Only the trusted label in ordinary certificate mode strips the
+     * auxiliary SEQUENCE. The PEM conversion does not parse a certificate. */
+    ExpectIntEQ(wc_PemToDer(plain, sizeof(plain) - 1, CERT_TYPE,
+        &der, NULL, NULL, NULL), 0);
+    ExpectNotNull(der);
+    ExpectIntEQ(der->length, sizeof(encoded));
+    ExpectBufEQ(der->buffer, encoded, sizeof(encoded));
+    wc_FreeDer(&der);
+
+    ExpectIntEQ(wc_PemToDer(trusted, sizeof(trusted) - 1, TRUSTED_CERT_TYPE,
+        &der, NULL, NULL, NULL), 0);
+    ExpectNotNull(der);
+    ExpectIntEQ(der->length, sizeof(encoded));
+    ExpectBufEQ(der->buffer, encoded, sizeof(encoded));
+    wc_FreeDer(&der);
+
+    ExpectIntEQ(wc_PemToDer(trusted, sizeof(trusted) - 1, CERT_TYPE,
+        &der, NULL, NULL, NULL), 0);
+    ExpectNotNull(der);
+    ExpectIntEQ(der->length, 5);
+    ExpectBufEQ(der->buffer, encoded, 5);
+    wc_FreeDer(&der);
 #endif
     return EXPECT_RESULT();
 }
@@ -6012,6 +6115,13 @@ int test_wc_MakeCert_serial_encoding(void)
      * back end truncates through SetSerialNumber() instead of erroring. */
     ExpectIntEQ(test_cert_make_serial(&cert, &rng, &key, body,
         SIGN_CERT_SCRATCH_SZ, cases[0].serial, CTC_SERIAL_SIZE + 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
+
+#if defined(WOLFSSL_ASN_TEMPLATE) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    ExpectIntEQ(test_cert_make_serial(&cert, NULL, &key, body,
+        SIGN_CERT_SCRATCH_SZ, cases[0].serial, 0),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif
 

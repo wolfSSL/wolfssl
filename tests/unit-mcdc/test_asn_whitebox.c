@@ -608,10 +608,30 @@ static void wb_size_set_asn_items(void) { WB_NOTE("non-template SizeASN_Items/Se
 #ifdef WOLFSSL_ASN_TEMPLATE
 static void wb_get_asn_items_integer(void)
 {
+
     static const ASNItem intItemMP[] = { { 0, ASN_INTEGER, 0, 0, 0 } };
     mp_int mpVal;
     word32 idx;
     int ret;
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        /* The primitive skipped its content, so a descriptor cannot name a
+         * child under it. Reject the impossible depth even with bytes left. */
+        static const ASNItem invalidChild[] = {
+            { 0, ASN_OCTET_STRING, 0, 0, 0 },
+            { 1, ASN_INTEGER, 0, 0, 0 }
+        };
+        static const byte encoded[] = { 4, 1, 0xFF, 2, 1, 1 };
+        ASNGetData data[2];
+        word32 index = 0;
+
+        XMEMSET(data, 0, sizeof(data));
+        WB_CHECK(GetASN_Items(invalidChild, data, 2, 1, encoded, &index,
+                    sizeof(encoded)) == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                 "descriptor descends into a primitive");
+    }
+#endif
 
     WB_NOTE("GetASN_Integer(): leading-zero/negative-padding [:1337,:1347,:1355]");
 
