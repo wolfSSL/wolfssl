@@ -1642,12 +1642,11 @@ static int wolfIO_HttpFetchRecv(char* buf, int sz, void* ctx)
     int ret;
 
     do {
-        ret = 0;
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
         ret = wolfIO_HttpFetchSetTimeout(fetch, SO_RCVTIMEO);
-#endif
         if (ret != 0)
             return ret;
+#endif
         ret = wolfIO_Recv(fetch->sfd, buf, sz, 0);
     } while (wolfIO_HttpFetchRetry(fetch, ret));
     if (ret == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ))

@@ -550,7 +550,9 @@ static int test_http_drip_lookup(int interrupt)
         /* SA_RESTART does not restart a timed recv() or select()/poll(). */
         XMEMSET(&sa, 0, sizeof(sa));
         sa.sa_handler = test_http_signal_handler;
+    #ifdef SA_RESTART
         sa.sa_flags = SA_RESTART;
+    #endif
         ExpectIntEQ(sigemptyset(&sa.sa_mask), 0);
         ExpectIntEQ(sigaction(SIGALRM, &sa, &oldSa), 0);
         haveHandler = EXPECT_SUCCESS();
