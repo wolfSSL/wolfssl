@@ -79,6 +79,13 @@
 #define HAVE_CHACHA
 #define HAVE_POLY1305
 
+/* SRAM PUF: BCH parity shift register and HKDF key derivation octet I/O.
+ * WOLFSSL_PUF_TEST is test-only: it adds the synthetic SRAM injection hook
+ * that puf_test needs and must not be set in a production build. */
+#define HAVE_HKDF
+#define WOLFSSL_PUF
+#define WOLFSSL_PUF_TEST
+
 /* Curve25519/Ed25519 + Curve448/Ed448 (field serialization octet I/O).  448
  * uses the SMALL byte-array backend (no __uint128_t on this toolchain). */
 #define HAVE_CURVE25519

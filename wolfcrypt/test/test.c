@@ -28889,7 +28889,7 @@ static void puf_fill_sram(byte* sram, word32 sz)
 {
     word32 i;
     for (i = 0; i < sz; i++) {
-        sram[i] = (byte)((i * 167u + 13u) ^ (i << 3));
+        sram[i] = WC_OCTET((i * 167u + 13u) ^ (i << 3));
     }
 }
 
