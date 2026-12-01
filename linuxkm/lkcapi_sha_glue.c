@@ -4888,7 +4888,7 @@ static int wc_linuxkm_drbg_generate(struct wc_rng_bank *ctx,
         }
         else {
             if (! (lock_state & WC_RNG_LOCK_ENTROPY_INVALIDATED)) {
-                if ((ret == WC_NO_ERR_TRACE(BUSY_E))
+                if (ret == WC_NO_ERR_TRACE(BUSY_E)
 #ifdef WC_FIPS_HAVE_RNG_ESCALATION
                     /* The boundary is consulted through its status
                      * service only (the hold cause is AS10.07
