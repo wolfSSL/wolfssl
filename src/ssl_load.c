@@ -3097,6 +3097,10 @@ int ProcessFile(WOLFSSL_CTX* ctx, const char* fname, int format, int type,
         }
     }
 
+    /* The file may hold a private key, even when loaded for certificates. */
+    if (content.buffer != NULL) {
+        ForceZero(content.buffer, content.sz);
+    }
     /* Dispose of dynamically allocated data. */
     static_buffer_free(&content, heap, DYNAMIC_TYPE_FILE);
     return ret;
