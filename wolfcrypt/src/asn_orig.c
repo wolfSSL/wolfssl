@@ -7561,7 +7561,7 @@ int StoreECC_DSA_Sig_Bin(byte* out, word32* outLen, const byte* r, word32 rLen,
 {
     int ret;
     word32 idx;
-    word32 headerSz = 4;   /* 2*ASN_TAG + 2*LEN(ENUM) */
+    word32 seqSz;
     word32 rAddLeadZero, sAddLeadZero;
 
     if ((out == NULL) || (outLen == NULL) || (r == NULL) || (s == NULL))
@@ -7575,11 +7575,15 @@ int StoreECC_DSA_Sig_Bin(byte* out, word32* outLen, const byte* r, word32 rLen,
     rAddLeadZero = is_leading_bit_set(r, rLen);
     sAddLeadZero = is_leading_bit_set(s, sLen);
 
-    if (*outLen < (rLen + rAddLeadZero + sLen + sAddLeadZero +
-                   headerSz + 2))  /* SEQ_TAG + LEN(ENUM) */
+    /* Size the INTEGERs and SEQUENCE */
+    seqSz  = (word32)SetASNInt((int)rLen, (byte)(rAddLeadZero ? 0x80U : 0x00U),
+        NULL) + rLen;
+    seqSz += (word32)SetASNInt((int)sLen, (byte)(sAddLeadZero ? 0x80U : 0x00U),
+        NULL) + sLen;
+    if (*outLen < SetSequence(seqSz, NULL) + seqSz)
         return BUFFER_E;
 
-    idx = SetSequence(rLen+rAddLeadZero + sLen+sAddLeadZero + headerSz, out);
+    idx = SetSequence(seqSz, out);
 
     /* store r */
     ret = SetASNInt((int)rLen, (byte)(rAddLeadZero ? 0x80U : 0x00U), &out[idx]);
