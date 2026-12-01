@@ -44,6 +44,10 @@
     #if defined(WOLFSSL_FIPS_DEV_NO_POST) && !defined(WC_USE_PIE_FENCEPOSTS_FOR_FIPS)
         #define WC_USE_PIE_FENCEPOSTS_FOR_FIPS
     #endif
+    #if FIPS_VERSION3_GE(7,1,0) && !defined(WC_FIPS_NO_PARALLEL_INTEGRITY_RECHECK) && \
+        !defined(WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK)
+        #define WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK
+    #endif
 #endif
 #if !defined(NO_CRYPT_TEST) || defined(LINUXKM_LKCAPI_REGISTER)
     #include <wolfcrypt/test/test.h>
@@ -980,7 +984,7 @@ int wc_linuxkm_GenerateSeed_IntelRD(struct OS_Seed* os, byte* output, word32 sz)
     #error FIPS_OPTEST_COLD_RESET_KLUDGE requires CONFIG_KPROBES.
   #endif
     static wolfSSL_Atomic_Int *conTestFailure_ptr = NULL;
-  #if FIPS_VERSION3_GE(7,0,0)
+  #if FIPS_VERSION3_GE(7,1,0)
     static wolfSSL_Atomic_Int *fipsMode_ptr = NULL;
   #endif
     #ifdef HAVE_WC_FIPS_OPTEST_CONTESTFAILURE_EXPORT
@@ -1395,7 +1399,7 @@ static int wolfssl_init(void)
         svr_disallowed_snapshot = wc_svr_disallowed_count_current();
     #endif
 
-#if FIPS_VERSION3_GE(7,0,0)
+#if FIPS_VERSION3_GE(7,1,0)
         ret = wolfCrypt_IntegrityRetest_fips();
 #else
         ret = wolfCrypt_IntegrityTest_fips();
@@ -1628,7 +1632,7 @@ static int wolfssl_init(void)
     }
     #endif
 
-    #if FIPS_VERSION3_GE(7,0,0)
+    #if FIPS_VERSION3_GE(7,1,0)
     fipsMode_ptr = (wolfSSL_Atomic_Int *)my_kallsyms_lookup_name("fipsMode");
     if (fipsMode_ptr == NULL) {
         pr_err("ERROR: couldn't obtain fipsMode_ptr.\n");
@@ -1689,12 +1693,12 @@ static int wolfssl_init(void)
         for (i = 0; i < FIPS_CAST_COUNT; ++i)
             fipsCastStatus_put(i, FIPS_CAST_STATE_INIT);
     }
-    #if FIPS_VERSION3_GE(7,0,0)
+    #if FIPS_VERSION3_GE(7,1,0)
     /* As in FIPS_optest_trig_common(): fipsEntry()'s entry exchange
      * refuses any mode but UNENTERED, so the power-cycle equivalent must
      * reset the mode from outside the boundary first. */
     WOLFSSL_ATOMIC_STORE(*fipsMode_ptr, FIPS_MODE_UNENTERED);
-    #endif /* FIPS_VERSION3_GE(7,0,0) */
+    #endif /* FIPS_VERSION3_GE(7,1,0) */
     /* fipsEntry(), not wolfCrypt_IntegrityTest_fips() -- see the
      * corresponding comment in FIPS_optest_trig_common(). */
     if (WC_SIG_IGNORE_BEGIN() >= 0) {
@@ -2824,7 +2828,7 @@ static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_a
     pr_info("wolfCrypt: rerunning FIPS self-test on command.\n");
 
     if (WC_SIG_IGNORE_BEGIN() >= 0) {
-#if FIPS_VERSION3_GE(7,0,0)
+#if FIPS_VERSION3_GE(7,1,0)
         int cur_fipsMode = wolfCrypt_GetMode_fips();
         switch ((enum FipsModeId)cur_fipsMode) {
         case FIPS_MODE_INIT:
@@ -2863,7 +2867,7 @@ static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_a
         WOLFSSL_ATOMIC_STORE(in_fips_test, -1);
         if (ret == WC_NO_ERR_TRACE(NOT_READY_E))
             return -EAGAIN;
-#if FIPS_VERSION3_GE(7,0,0)
+#if FIPS_VERSION3_GE(7,1,0)
         else if (wolfCrypt_GetMode_fips() == FIPS_MODE_FAILED) {
             /* The module is latched FAILED, so key the errno on the
              * write-once cause cell, not this run's verdict code (on
@@ -3197,14 +3201,14 @@ out:
         for (i = 0; i < FIPS_CAST_COUNT; ++i)
             fipsCastStatus_put(i, FIPS_CAST_STATE_INIT);
     }
-    #if FIPS_VERSION3_GE(7,0,0)
+    #if FIPS_VERSION3_GE(7,1,0)
     /* The reload-only doctrine: fipsEntry()'s entry exchange refuses a
      * module latched FIPS_MODE_FAILED, so the power-cycle equivalent
      * must itself reset the mode -- from outside the boundary, like
      * conTestFailure.  fipsEntry() then restores the cause cells
      * (fipsTerminalCause, posTransient) as on a fresh insmod. */
     WOLFSSL_ATOMIC_STORE(*fipsMode_ptr, FIPS_MODE_UNENTERED);
-    #endif /* FIPS_VERSION3_GE(7,0,0) */
+    #endif /* FIPS_VERSION3_GE(7,1,0) */
     /* fipsEntry(), not wolfCrypt_IntegrityTest_fips(): the power-cycle
      * equivalent must re-enter from scratch, whereas the integrity
      * service is an operator retest with its own semantics -- the
