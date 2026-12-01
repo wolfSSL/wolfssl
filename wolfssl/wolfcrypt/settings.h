@@ -6230,6 +6230,28 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #error "WOLFSSH (WOLFSSL_WOLFSSH) requires HMAC"
 #endif
 
+/* API-capability markers consumed by the FIPS wrapper header.  fips.h
+ * is parsed at its first inclusion (hmac.h, or kdf.h's own top),
+ * before kdf.h declares these APIs, so a marker defined beside the
+ * declaration comes too late for fips.h's wrapper declarations and
+ * name remaps -- the markers live here, where every inclusion order
+ * sees them first. */
+/* A FIPS build takes kdf.[ch] from the boundary frozen for its version
+ * (fips-check.sh pins them per tag) while settings.h is always current,
+ * so each marker also needs the version floor of the first boundary
+ * that carries its API: without it, a v5/v6 build would set the marker
+ * against a frozen kdf.h that lacks the declaration. */
+#if defined(WOLFSSL_WOLFSSH) && !defined(NO_KDF) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* Set when wc_SSH_KDF_ex() is available (kdf.h). */
+    #define WOLFSSL_HAVE_SSH_KDF_EX
+#endif
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(NO_KDF) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* Set when wc_Tls13_HybridSharedSecret() is available (kdf.h). */
+    #define WOLFSSL_HAVE_TLS13_HYBRID_SECRET
+#endif
+
 /* Conflicting Feature Rules */
 #if defined(WOLFSSL_SP_MATH) && !defined(WOLFSSL_SP_MATH_ALL)
     #if defined(WOLFSSL_CUSTOM_CURVES)
