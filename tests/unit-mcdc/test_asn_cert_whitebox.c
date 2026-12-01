@@ -522,6 +522,37 @@ static void wb_set_dns_entry(void)
     DNS_entry* list;
     int ret;
 
+#if !defined(WC_ASN_NO_HEAP) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        static const struct {
+            const char* name;
+            int length;
+            int expected;
+        } rows[] = {
+            { "a", -1, WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+            { NULL, 1, WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+            { "a", 1, 0 },
+            { NULL, 0, 0 }
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            DNS_entry* entry = AltNameNewEx(rows[i].name, rows[i].length, NULL);
+
+            WB_CHECK((entry != NULL) == (rows[i].expected == 0),
+                     "allocate only for a valid name and length");
+            FreeAltNames(entry, NULL);
+            list = NULL;
+            ret = SetDNSEntry(NULL, NULL, NULL, rows[i].name, rows[i].length,
+                              ASN_DNS_TYPE, &list);
+            WB_CHECK(ret == rows[i].expected, "validate internal SAN input");
+            WB_CHECK((list != NULL) == (ret == 0),
+                     "link the SAN only on success");
+            FreeAltNames(list, NULL);
+        }
+    }
+#endif
+
     WB_NOTE("wc_SetDNSEntry(): str==NULL||entries==NULL||strLen<0 [:15028]");
 
     ret = wc_SetDNSEntry(NULL, NULL, 3, ASN_DNS_TYPE, &list);
@@ -3233,6 +3264,45 @@ static void wb_serial_and_der_helpers(void)
         FreeDer(&der);
     }
     WB_CHECK(der == NULL, "FreeDer clears the caller's handle");
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (AllocDer(&der, 1, CERT_TYPE, NULL) == 0) {
+        DerBuffer* shared = NULL;
+
+        der->buffer[0] = 0x2a;
+        WB_CHECK(ShareDer(NULL, der) == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+                 "ShareDer rejects a missing destination");
+        WB_CHECK(ShareDer(&shared, NULL) == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+                 "ShareDer rejects a missing source");
+        WB_CHECK(ShareDer(&shared, der) == 0, "ShareDer acquires the buffer");
+        FreeDer(&der);
+        WB_CHECK(shared != NULL && shared->length == 1 &&
+                 shared->buffer[0] == 0x2a,
+                 "shared data survives release of the original holder");
+        FreeDer(&shared);
+    }
+
+    #if !defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT)
+    {
+        static const byte name[] = { ASN_SET | ASN_CONSTRUCTED, 0 };
+        DecodedCert cert;
+        const byte* contents = NULL;
+        int length = 0;
+
+        InitDecodedCert(&cert, name, sizeof(name), NULL);
+        WB_CHECK(wc_GetDecodedCertSubjectRaw(&cert, &contents, &length) ==
+                 WC_NO_ERR_TRACE(ASN_PARSE_E), "reject an absent subject");
+        cert.subjectRaw = name;
+        WB_CHECK(wc_GetDecodedCertSubjectRaw(&cert, &contents, &length) ==
+                 WC_NO_ERR_TRACE(ASN_PARSE_E), "reject an empty subject");
+        cert.subjectRawLen = sizeof(name);
+        WB_CHECK(wc_GetDecodedCertSubjectRaw(&cert, &contents, &length) == 0 &&
+                 contents == name && length == sizeof(name),
+                 "return the nonempty subject contents");
+        FreeDecodedCert(&cert);
+    }
+    #endif
+#endif
 #endif /* !NO_CERTS */
 
 #if defined(WOLFSSL_PEM_TO_DER) && !defined(NO_CERTS)
