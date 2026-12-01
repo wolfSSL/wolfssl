@@ -4197,6 +4197,9 @@ int wolfSSL_RAND_pseudo_bytes(unsigned char* buf, int num)
     int hash;
     byte secret[DRBG_SEED_LEN]; /* secret length arbitrarily chosen */
 
+    if (buf == NULL || num < 0)
+        return WOLFSSL_FAILURE;
+
 #ifndef WOLFSSL_NO_OPENSSL_RAND_CB
     if (wolfSSL_RAND_InitMutex() == 0 && wc_LockMutex(&gRandMethodMutex) == 0) {
         if (gRandMethods && gRandMethods->pseudorand) {
