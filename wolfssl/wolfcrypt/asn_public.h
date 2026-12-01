@@ -1205,6 +1205,102 @@ WOLFSSL_API int wc_Asn1_PrintAll(Asn1* asn1, Asn1PrintOptions* opts,
 
 #endif /* WOLFSSL_ASN_PRINT */
 
+/* Which part of a certificate or CRL failed a check.
+ * Values are only added at the end, so existing numbers stay valid. */
+enum wc_CertEventField {
+    WC_CEV_FIELD_NONE            = 0,
+    WC_CEV_FIELD_ENCODING        = 1,   /* Not DER, or not parseable. */
+    WC_CEV_FIELD_VERSION         = 2,
+    WC_CEV_FIELD_SERIAL          = 3,
+    WC_CEV_FIELD_TBS_SIGALG      = 4,
+    WC_CEV_FIELD_ISSUER          = 5,
+    WC_CEV_FIELD_VALIDITY        = 6,
+    WC_CEV_FIELD_SUBJECT         = 7,
+    WC_CEV_FIELD_SPKI            = 8,
+    WC_CEV_FIELD_ISSUER_UID      = 9,
+    WC_CEV_FIELD_SUBJECT_UID     = 10,
+    WC_CEV_FIELD_EXTENSION       = 11,  /* See the extension OID. */
+    WC_CEV_FIELD_SIGALG          = 12,
+    WC_CEV_FIELD_SIGNATURE       = 13,
+    WC_CEV_FIELD_CHAIN           = 14,  /* Signer lookup, CA flag, or path. */
+    WC_CEV_FIELD_CRL_THIS_UPDATE = 15,
+    WC_CEV_FIELD_CRL_NEXT_UPDATE = 16,
+    WC_CEV_FIELD_CRL_REVOKED     = 17
+};
+
+/* Why the check failed. */
+enum wc_CertEventReason {
+    WC_CEV_REASON_NONE          = 0,
+    WC_CEV_REASON_MALFORMED     = 1,    /* Present, but badly encoded. */
+    WC_CEV_REASON_MISSING       = 2,    /* Required, but not present. */
+    WC_CEV_REASON_UNSUPPORTED   = 3,    /* Unknown OID, or not compiled in. */
+    WC_CEV_REASON_NOT_YET_VALID = 4,
+    WC_CEV_REASON_EXPIRED       = 5,
+    WC_CEV_REASON_SIGNATURE     = 6,    /* Signature does not verify. */
+    WC_CEV_REASON_NO_SIGNER     = 7,    /* Issuer not found, or not a CA. */
+    WC_CEV_REASON_REVOKED       = 8,
+    WC_CEV_REASON_POLICY        = 9,    /* A policy check failed. */
+    WC_CEV_REASON_CONSTRAINT    = 10    /* A constraint is broken. */
+};
+
+/* Which certificate in the chain failed, or that the object is a CRL. */
+enum wc_CertEventRole {
+    WC_CEV_ROLE_CANDIDATE    = 0,   /* End-entity or peer certificate. */
+    WC_CEV_ROLE_SIGNER       = 1,   /* CA that signed the candidate. */
+    WC_CEV_ROLE_TRUST_ANCHOR = 2,   /* CA loaded as trusted. */
+    WC_CEV_ROLE_CRL          = 3,
+    WC_CEV_ROLE_CRL_SIGNER   = 4
+};
+
+/* One stable value for each failed check. Numbers are not reused. */
+enum wc_CertEventCondition {
+    WC_CEV_COND_NONE                     = 0,
+    WC_CEV_COND_CERT_FORMAT              = 1,  /* Not decodable. See field. */
+    WC_CEV_COND_CERT_VERSION             = 2,
+    WC_CEV_COND_CERT_ISSUER              = 3,
+    WC_CEV_COND_CERT_SUBJECT             = 4,
+    WC_CEV_COND_CERT_EXT_UNKNOWN_CRITICAL = 5,
+    WC_CEV_COND_CERT_EXT_VALUE           = 6,
+    WC_CEV_COND_CERT_EXPIRED             = 7,
+    WC_CEV_COND_CERT_NOT_YET_VALID       = 8,
+    WC_CEV_COND_CERT_SIG_INVALID         = 9,
+    WC_CEV_COND_CERT_SIG_ALG_UNSUPPORTED = 10,
+    WC_CEV_COND_CERT_SIG_ALG_MISMATCH    = 11, /* Inner and outer differ. */
+    WC_CEV_COND_CERT_KEY_UNSUPPORTED     = 12,
+    WC_CEV_COND_CERT_KEY_TOO_SMALL       = 13,
+    WC_CEV_COND_CERT_NO_ISSUER           = 14,
+    WC_CEV_COND_CERT_UNTRUSTED_ROOT      = 15,
+    WC_CEV_COND_CERT_NOT_CA              = 16, /* Issuer the peer sent is
+                                                * not a CA. */
+    WC_CEV_COND_CERT_ISSUER_KU           = 17, /* CA without keyCertSign. */
+    WC_CEV_COND_CERT_PATH_LEN            = 18,
+    WC_CEV_COND_CERT_NAME_CONSTRAINTS    = 19,
+    WC_CEV_COND_CERT_KU_PURPOSE          = 20,
+    WC_CEV_COND_CERT_EKU_PURPOSE         = 21,
+    WC_CEV_COND_TLS_NO_PEER_CERT         = 22,
+    WC_CEV_COND_TLS_CHAIN_TOO_LONG       = 23,
+    WC_CEV_COND_CERT_REVOKED             = 24,
+    WC_CEV_COND_CRL_MISSING              = 25,
+    WC_CEV_COND_CRL_EXPIRED              = 26,
+    WC_CEV_COND_CRL_FORMAT               = 27,
+    WC_CEV_COND_CRL_SIG_INVALID          = 28,
+    WC_CEV_COND_CRL_NO_SIGNER            = 29,
+    WC_CEV_COND_CRL_SIGNER_KU            = 30, /* Issuer lacks cRLSign. */
+    WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL = 31,
+    /* keyCertSign is set and cA is not. A CA without keyCertSign stays
+     * WC_CEV_COND_CERT_ISSUER_KU. */
+    WC_CEV_COND_CERT_KU_CERTSIGN         = 32,
+    /* The signature algorithm does not fit the issuer key. Inner and outer
+     * algorithms that differ stay WC_CEV_COND_CERT_SIG_ALG_MISMATCH. */
+    WC_CEV_COND_CERT_SIG_ALG_KEY         = 33,
+    WC_CEV_COND_CERT_CURVE_UNSUPPORTED   = 34,
+    /* basicConstraints pathLenConstraint is negative. A value of 128 or
+     * more is ASN_PARSE_E from the 7-bit check. The default maximum path
+     * length is 127, so that size error is not reached. A chain longer
+     * than pathLenConstraint stays WC_CEV_COND_CERT_PATH_LEN. */
+    WC_CEV_COND_CERT_BC_PATHLEN          = 35
+};
+
 #ifdef __cplusplus
     } /* extern "C" */
 #endif

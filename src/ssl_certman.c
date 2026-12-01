@@ -841,9 +841,11 @@ static int cm_crl_merge(int ret, int crlRet)
 /* Certificate verdicts a verify callback may override, matching the errors the
  * TLS path also hands to it: validity dates, an untrusted or self-signed chain,
  * a failed signature, weak key sizes, name, path length, key usage, unhandled
- * critical extensions, and revocation. This is an allowlist, so any other error
- * such as a parse, algorithm, resource, or lock failure that left no verified
- * certificate fails closed and never reaches the callback. */
+ * critical extensions, and revocation. This is an allowlist. Any other error,
+ * such as a parse, algorithm, resource, or lock failure, fails closed. The
+ * callback still runs when the parser recorded which part failed, so the
+ * caller can read that detail. A non-zero return does not accept a closed
+ * failure. */
 static int cm_verify_err_overridable(int err)
 {
     switch (err) {
@@ -891,13 +893,39 @@ static int cm_verify_err_overridable(int err)
  * @param [in] extraCa   Signers to search besides the manager's. May be NULL.
  * @param [out] crlErr   CRL result, not merged into the return value. May be
  *                       NULL.
+ * @param [out] storeCtx Store that receives the failing field. May be NULL.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
  *          the wolfSSL build.
  */
+/* Copy the parser's failing field onto the caller's store before the
+ * decoded certificate is freed. */
+static void StoreCtxCopyCertFail(WOLFSSL_X509_STORE_CTX* ctx, DecodedCert* cert)
+{
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->error_field = WC_CEV_FIELD_NONE;
+    ctx->error_reason = WC_CEV_REASON_NONE;
+    ctx->error_condition = WC_CEV_COND_NONE;
+    ctx->error_role = WC_CEV_ROLE_CANDIDATE;
+    ctx->error_extOid = 0;
+    ctx->error_extOidData = NULL;
+    ctx->error_extOidSz = 0;
+    if ((cert != NULL) && cert->certFailSet) {
+        ctx->error_field = cert->certFailField;
+        ctx->error_reason = cert->certFailReason;
+        ctx->error_condition = cert->certFailCondition;
+        ctx->error_extOid = cert->certFailExtOid;
+        ctx->error_extOidData = cert->certFailExtOidData;
+        ctx->error_extOidSz = cert->certFailExtOidSz;
+    }
+}
+
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
-    Signer* extraCa, long sz, int format, int prev_err, int* crlErr)
+    Signer* extraCa, long sz, int format, int prev_err, int* crlErr,
+    WOLFSSL_X509_STORE_CTX* storeCtx)
 {
     int ret = 0;
     int crlRet = 0;
@@ -955,7 +983,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     if (cm->crlEnabled && ((ret == 0) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
             (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)))) {
-        crlRet = CheckCertCRLFromCm(cm, cm->crl, cert, extraCa);
+        crlRet = CheckCertCRLFromCm(cm, cm->crl, cert, extraCa, 1);
         if (crlRet != 0) {
             WOLFSSL_MSG("CheckCertCRL failed");
         }
@@ -986,8 +1014,11 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
             fatal = 1;
         }
     }
-    /* Use callback to perform verification too if available. */
-    if ((!fatal) && cm->verifyCallback) {
+    /* Use callback to perform verification too if available.
+     * A closed failure is shown once, then the original error is kept. */
+    if (cm->verifyCallback &&
+            ((!fatal) || (WC_VAR_OK(cert) && cert->certFailSet))) {
+        int savedRet = ret;
         WC_DECLARE_VAR(args, ProcPeerCertArgs, 1, 0);
         buffer certBuf;
 
@@ -999,7 +1030,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
             ret = MEMORY_E;
             fatal = 1;
         }
-        if (!fatal)
+        else
     #endif
         {
             XMEMSET(args, 0, sizeof(ProcPeerCertArgs));
@@ -1020,8 +1051,12 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
             }
             /* Use callback to verify certificate. */
             ret = DoVerifyCallback(cm, NULL, ret, args);
+            if (fatal) {
+                /* Returning non-zero does not accept a closed failure. */
+                ret = savedRet;
+            }
             /* Waiving the date error must not waive the CRL result. */
-            if ((ret == 0) && (crlRet != 0)) {
+            else if ((ret == 0) && (crlRet != 0)) {
                 ret = DoVerifyCallback(cm, NULL, crlRet, args);
                 crlRet = 0;
             }
@@ -1049,6 +1084,9 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     (void)crlRet;
 
     /* Dispose of allocated memory. */
+    if (storeCtx != NULL) {
+        StoreCtxCopyCertFail(storeCtx, WC_VAR_OK(cert) ? cert : NULL);
+    }
     FreeDecodedCert(cert);
     FreeDer(&der);
     WC_FREE_VAR_EX(cert, cm->heap, DYNAMIC_TYPE_DCERT);
@@ -1091,7 +1129,7 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL, NULL);
     }
 
     return ret;
@@ -2139,7 +2177,7 @@ int wolfSSL_CertManagerCheckCRL(WOLFSSL_CERT_MANAGER* cm,
                 /* A date error is returned only after the parse completed,
                  * so still answer the revocation question that was asked. */
                 ret = cm_crl_merge(ret,
-                    CheckCertCRLFromCm(cm, cm->crl, cert, NULL));
+                    CheckCertCRLFromCm(cm, cm->crl, cert, NULL, 1));
             }
 
             /* Dispose of dynamically allocated memory. */

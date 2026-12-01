@@ -603,7 +603,7 @@ static int X509StoreCheckCtxCrls(WOLFSSL_X509_STORE_CTX* ctx)
             /* Use the store's cm to verify the CRL. The caller-owned crl is
              * not modified. */
             ret = CheckCertCRLFromCm(ctx->store->cm, crl, cert,
-                    ctx->extraCa);
+                    ctx->extraCa, 0);
             if (ret == 0)
                 found = 1;
             else if (ret == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))
@@ -664,6 +664,51 @@ static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
     return ret;
 }
 
+/* Replace the store detail when err is a CRL result, a date result, or
+ * success. Other errors keep the detail copied from the parser. */
+static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
+{
+    if (err >= 0) {
+        ctx->error_field = WC_CEV_FIELD_NONE;
+        ctx->error_reason = WC_CEV_REASON_NONE;
+        ctx->error_condition = WC_CEV_COND_NONE;
+        ctx->error_extOid = 0;
+        ctx->error_extOidData = NULL;
+        ctx->error_extOidSz = 0;
+        return;
+    }
+#ifdef HAVE_CRL
+    if (err == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
+        ctx->error_field = WC_CEV_FIELD_CRL_REVOKED;
+        ctx->error_reason = WC_CEV_REASON_REVOKED;
+        ctx->error_condition = WC_CEV_COND_CERT_REVOKED;
+        return;
+    }
+    if (err == WC_NO_ERR_TRACE(CRL_MISSING)) {
+        ctx->error_field = WC_CEV_FIELD_CHAIN;
+        ctx->error_reason = WC_CEV_REASON_MISSING;
+        ctx->error_condition = WC_CEV_COND_CRL_MISSING;
+        return;
+    }
+    if (err == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
+        ctx->error_field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
+        ctx->error_reason = WC_CEV_REASON_EXPIRED;
+        ctx->error_condition = WC_CEV_COND_CRL_EXPIRED;
+        return;
+    }
+#endif
+    if (err == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
+        ctx->error_field = WC_CEV_FIELD_VALIDITY;
+        ctx->error_reason = WC_CEV_REASON_EXPIRED;
+        ctx->error_condition = WC_CEV_COND_CERT_EXPIRED;
+    }
+    else if (err == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
+        ctx->error_field = WC_CEV_FIELD_VALIDITY;
+        ctx->error_reason = WC_CEV_REASON_NOT_YET_VALID;
+        ctx->error_condition = WC_CEV_COND_CERT_NOT_YET_VALID;
+    }
+}
+
 /* Verify ctx->current_cert against the store.
  *
  * <cbRejected> is an out-parameter, never NULL. It is set to 1 when the
@@ -682,15 +727,37 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
     int crlRet = 0;
     int datesChecked = 0;
     int accepted = 0; /* callback accepted a cert that verified */
+    int savedField = WC_CEV_FIELD_NONE;
+    int savedReason = WC_CEV_REASON_NONE;
+    int savedCondition = WC_CEV_COND_NONE;
+    int savedRole = WC_CEV_ROLE_CANDIDATE;
+    word32 savedExtOid = 0;
+    const byte* savedExtData = NULL;
+    word32 savedExtSz = 0;
+    int hadCrl = 0;
     WOLFSSL_ENTER("X509StoreVerifyCert");
 
     *cbRejected = 0;
+    ctx->error_field = WC_CEV_FIELD_NONE;
+    ctx->error_reason = WC_CEV_REASON_NONE;
+    ctx->error_condition = WC_CEV_COND_NONE;
+    ctx->error_role = WC_CEV_ROLE_CANDIDATE;
+    ctx->error_extOid = 0;
+    ctx->error_extOidData = NULL;
+    ctx->error_extOidSz = 0;
 
     if (ctx->current_cert != NULL && ctx->current_cert->derCert != NULL) {
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet, ctx);
+        savedField = ctx->error_field;
+        savedReason = ctx->error_reason;
+        savedCondition = ctx->error_condition;
+        savedRole = ctx->error_role;
+        savedExtOid = ctx->error_extOid;
+        savedExtData = ctx->error_extOidData;
+        savedExtSz = ctx->error_extOidSz;
         datesChecked = (ret == WOLFSSL_SUCCESS) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
             (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
@@ -710,6 +777,8 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
         /* Revocation is reported before the dates, as OpenSSL does. */
         if (crlRet != 0) {
             SetupStoreCtxError(ctx, crlRet);
+            StoreCtxOverlayError(ctx, crlRet);
+            hadCrl = 1;
             if ((verifyCb == NULL) ||
                     (X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1)) {
                 return crlRet;
@@ -720,6 +789,16 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
         /* update return value with any date validation overrides */
         ret = X509StoreVerifyCertDate(ctx, ret);
     #endif
+        if (hadCrl) {
+            ctx->error_field = savedField;
+            ctx->error_reason = savedReason;
+            ctx->error_condition = savedCondition;
+            ctx->error_role = savedRole;
+            ctx->error_extOid = savedExtOid;
+            ctx->error_extOidData = savedExtData;
+            ctx->error_extOidSz = savedExtSz;
+        }
+        StoreCtxOverlayError(ctx, ret);
         SetupStoreCtxError(ctx, ret);
         if (verifyCb != NULL) {
             /* Snapshot the error so the rejection below can tell one the
@@ -1583,6 +1662,46 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
         if (ctx)
             return ctx->error_depth;
         return WOLFSSL_FATAL_ERROR;
+    }
+
+    int wolfSSL_X509_STORE_CTX_get_error_field(WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_field;
+        return 0;
+    }
+
+    int wolfSSL_X509_STORE_CTX_get_error_reason(WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_reason;
+        return 0;
+    }
+
+    int wolfSSL_X509_STORE_CTX_get_error_condition(WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_condition;
+        return 0;
+    }
+
+    int wolfSSL_X509_STORE_CTX_get_error_role(WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_role;
+        return 0;
+    }
+
+    const unsigned char* wolfSSL_X509_STORE_CTX_get_error_ext_oid(
+        WOLFSSL_X509_STORE_CTX* ctx, int* sz)
+    {
+        if (sz != NULL)
+            *sz = 0;
+        if ((ctx == NULL) || (ctx->error_extOidData == NULL))
+            return NULL;
+        if (sz != NULL)
+            *sz = (int)ctx->error_extOidSz;
+        return ctx->error_extOidData;
     }
 
 #ifdef OPENSSL_EXTRA

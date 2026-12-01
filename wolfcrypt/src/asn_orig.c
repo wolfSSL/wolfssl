@@ -3769,6 +3769,13 @@ int DecodeBasicCaConstraint(const byte* input, int sz, byte *isCa,
         return 0;
     }
 
+    /* A negative pathLen INTEGER. GetInteger16Bit returns that byte as a
+     * positive value, so read the sign here. A leading 0x00 is a positive
+     * value that may still fail the size check below. */
+    if ((idx + 2) < (word32)sz && input[idx] == ASN_INTEGER &&
+            input[idx + 1] > 0 && (input[idx + 2] & 0x80) != 0)
+        return ASN_EXPECT_0_E;
+
     ret = GetInteger16Bit(input, &idx, (word32)sz);
     if (ret < 0)
         return ret;
@@ -9615,6 +9622,7 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf,
     word32 idx;
     word32 ext_bound; /* boundary index for the sequence of extensions */
     word32 oid;
+    word32 oidStart;
     byte tag;
 
     WOLFSSL_ENTER("ParseCRL_Extensions");
@@ -9656,6 +9664,7 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf,
         }
 
         oid = 0;
+        oidStart = idx;
         if (GetObjectId(buf, &idx, &oid, oidCrlExtType, sz) < 0) {
             WOLFSSL_MSG("\tfail: OBJECT ID");
             return ASN_PARSE_E;
@@ -9754,6 +9763,13 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf,
         }
         else if (critical) {
             WOLFSSL_MSG("Unknown critical CRL extension");
+            if ((dcrl != NULL) && (idx > oidStart + 2) &&
+                    (buf[oidStart] == ASN_OBJECT_ID) &&
+                    ((buf[oidStart + 1] & 0x80) == 0)) {
+                dcrl->crlExtOid = oid;
+                dcrl->crlExtOidData = buf + oidStart + 2;
+                dcrl->crlExtOidSz = buf[oidStart + 1];
+            }
             return ASN_CRIT_EXT_E;
         }
 
@@ -9859,6 +9875,9 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     }
 
     WOLFSSL_MSG("Found CRL issuer CA");
+    /* A later ASN_CRL_NO_SIGNER_E is a missing cRLSign bit. */
+    dcrl->crlSignerFound = 1;
+    dcrl->crlSigChecked = 1;
     ret = VerifyCRL_Signature(&sigCtx, buff + dcrl->certBegin,
            dcrl->sigIndex - dcrl->certBegin, dcrl->signature, dcrl->sigLength,
            dcrl->signatureOID, sigParams, sigParamsSz, ca, dcrl->heap);
