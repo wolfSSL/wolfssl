@@ -874,6 +874,15 @@
         #define WOLFSSL_MAX_ERROR_SZ 200
     #endif
 
+    #ifndef ERROR_QUEUE_MAX
+        /* ESP-IDF builds usually use the global error queue, where each
+         * error holds two WOLFSSL_MAX_ERROR_SZ strings. Once full, new errors
+         * are dropped until the app reads errors with ERR_get_error*() or
+         * ERR_print_errors*(), or calls ERR_clear_error(). Checks of the
+         * newest error, such as PEM end-of-input, then see an old one. */
+        #define ERROR_QUEUE_MAX 16
+    #endif
+
     /* Debug message do not need an additional LF for ESP_LOG */
     #define WOLFSSL_DEBUG_LINE_ENDING ""
 

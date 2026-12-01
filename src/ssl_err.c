@@ -160,7 +160,9 @@ void wolfSSL_ERR_print_errors_cb (int (*cb)(const char *str, size_t len,
         }
 
         do {
-        ret = wc_PeekErrorNode(0, &file, &reason, &line);
+        /* Read and remove under one lock, so a pull by another thread in
+         * between can not make the remove take the next, unread error. */
+        ret = wc_PullErrorNode(&file, &reason, &line);
         if (ret >= 0) {
             const char* r = wolfSSL_ERR_reason_error_string(
                 (unsigned long)(0 - ret));
@@ -173,7 +175,6 @@ void wolfSSL_ERR_print_errors_cb (int (*cb)(const char *str, size_t len,
                 WOLFSSL_MSG("Buffer overrun formatting error message");
             }
             wolfSSL_BIO_write(bio, buf, (int)XSTRLEN(buf));
-            wc_RemoveErrorNode(0);
         }
         } while (ret >= 0);
         if (wolfSSL_BIO_write(bio, "", 1) != 1) {
