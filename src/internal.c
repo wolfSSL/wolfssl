@@ -21291,11 +21291,18 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                        * callback overrides. */
                     if (ret != 0) {
                         /* AddCA reports a CA with no keyCertSign after the
-                         * callback above has already run for the parse. */
+                         * parse callback has already run. Show that error.
+                         * A non-zero return does not accept the CA: this
+                         * rejection stood before the callback could see it. */
                         if ((ret == WC_NO_ERR_TRACE(NOT_CA_ERROR)) &&
                                 (preCbRet != WC_NO_ERR_TRACE(NOT_CA_ERROR)) &&
                                 (SSL_CM(ssl) != NULL)) {
-                            ret = DoVerifyCallback(SSL_CM(ssl), ssl, ret, args);
+                            word16 savedVerifyErr = args->verifyErr;
+
+                            (void)DoVerifyCallback(SSL_CM(ssl), ssl, ret,
+                                args);
+                            args->verifyErr = savedVerifyErr;
+                            ret = NOT_CA_ERROR;
                             ssl->error = ret;
                         }
                         if (ret != 0 && !ssl->options.verifyNone) {
