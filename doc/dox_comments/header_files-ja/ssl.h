@@ -9281,7 +9281,7 @@ int wolfSSL_CertManagerGetCRLInfo(WOLFSSL_CERT_MANAGER* cm, CrlInfo* info,
 
 /*!
     \ingroup CertManager
-    \brief この関数は、証明書マネージャに保存されているCRLを解放します。アプリケーションは、wolfSSL_CertManagerFreeCRLを呼び出してから新しいCRLを読み込むことで、CRLを更新できます。
+    \brief この関数は、証明書マネージャに保存されているCRLを解放します。アプリケーションは、wolfSSL_CertManagerFreeCRLを呼び出してから新しいCRLを読み込むことで、CRLを更新できます。CRLチェックは有効なままであるため、CRLが読み込まれるまでのCRLチェックはすべてCRLが見つからない場合として扱われます。wolfSSL_CertManagerSetCRL_Cb()およびwolfSSL_CertManagerSetCRL_ErrorCb()で設定したコールバックが呼び出され、エラーコールバックがエラーを上書きしない限り、チェックはCRL_MISSINGで失敗します。この場合、エラーコールバックに渡されるcrlはNULLです。CRLチェックを停止するには、wolfSSL_CertManagerDisableCRL()を使用してください。
 
     \return SSL_SUCCESS 関数とサブルーチンが正常に実行された場合に返されます。
     \return BAD_FUNC_ARG WOLFSSL_CERT_MANAGER構造体がNULLの場合に返されます。
@@ -9302,6 +9302,8 @@ int wolfSSL_CertManagerGetCRLInfo(WOLFSSL_CERT_MANAGER* cm, CrlInfo* info,
     \endcode
 
     \sa wolfSSL_CertManagerLoadCRL
+    \sa wolfSSL_CertManagerDisableCRL
+    \sa wolfSSL_CertManagerSetCRL_Cb
 */
 int wolfSSL_CertManagerFreeCRL(WOLFSSL_CERT_MANAGER* cm);
 

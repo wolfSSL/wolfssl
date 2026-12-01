@@ -91,10 +91,10 @@ static int mcdc_OcspNoUrlPolicy(WOLFSSL_CERT_MANAGER* cm)
 #endif
 
 #ifdef HAVE_CRL
-static int mcdc_CheckCertCRL(WOLFSSL_CRL* crl, DecodedCert* cert,
+static int mcdc_CheckCertCRL(WOLFSSL_CERT_MANAGER* cm, DecodedCert* cert,
         Signer* extraCa)
 {
-    (void)crl; (void)cert; (void)extraCa;
+    (void)cm; (void)cert; (void)extraCa;
     g_crlCalls++;
     return g_crlRet;
 }
@@ -102,11 +102,11 @@ static int mcdc_CheckCertCRL(WOLFSSL_CRL* crl, DecodedCert* cert,
  * chain it is handed. Faking it as well keeps the chain vectors from walking
  * a hand-built Signer, and makes the chain answer selectable like the leaf
  * answer. */
-static int mcdc_CheckCertCRL_ex(WOLFSSL_CRL* crl, byte* issuerHash,
+static int mcdc_CheckCertCRL_ex(WOLFSSL_CERT_MANAGER* cm, byte* issuerHash,
         byte* serial, int serialSz, byte* serialHash, const byte* extCrlInfo,
         int extCrlInfoSz, void* issuerName, Signer* extraCa)
 {
-    (void)crl; (void)issuerHash; (void)serial; (void)serialSz;
+    (void)cm; (void)issuerHash; (void)serial; (void)serialSz;
     (void)serialHash; (void)extCrlInfo; (void)extCrlInfoSz; (void)issuerName;
     (void)extraCa;
     g_crlCalls++;

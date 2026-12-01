@@ -2610,6 +2610,13 @@ int test_wolfSSL_CertManagerCRL(void)
     wolfSSL_CertManagerFreeCRL(cm);
 
 #ifndef WOLFSSL_CRL_ALLOW_MISSING_CDP
+    /* CRL checking is still enabled with no CRL object. */
+    ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+        sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(CRL_MISSING));
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, server_cert_der_2048,
+        sizeof_server_cert_der_2048, WOLFSSL_FILETYPE_ASN1),
+        WC_NO_ERR_TRACE(CRL_MISSING));
+
     ExpectIntEQ(WOLFSSL_SUCCESS,
         wolfSSL_CertManagerLoadCRL(cm, crl1, WOLFSSL_FILETYPE_PEM, 0));
     ExpectIntEQ(WOLFSSL_SUCCESS,
@@ -2637,6 +2644,93 @@ int test_wolfSSL_CertManagerCRL(void)
 #endif
 
     wolfSSL_CertManagerFree(cm);
+#endif
+
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+#ifdef WOLFSSL_PEM_TO_DER
+    #define TEST_FREE_CRL_FILE "./certs/crl/crl.pem"
+#else
+    #define TEST_FREE_CRL_FILE "./certs/crl/crl.der"
+#endif
+
+static int test_free_crl_missing_calls;
+static int test_free_crl_err_calls;
+static int test_free_crl_err_non_null;
+
+static void test_free_crl_missing_cb(const char* url)
+{
+    (void)url;
+    test_free_crl_missing_calls++;
+}
+
+static int test_free_crl_err_cb(int ret, WOLFSSL_CRL* crl,
+    WOLFSSL_CERT_MANAGER* cm, void* ctx)
+{
+    (void)cm;
+    (void)ctx;
+    test_free_crl_err_calls++;
+    if (crl != NULL)
+        test_free_crl_err_non_null++;
+    return ret == WC_NO_ERR_TRACE(CRL_MISSING);
+}
+#endif
+
+int test_wolfSSL_CertManagerFreeCRL_handshake(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    struct test_ssl_memio_ctx test_ctx;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    /* After FreeCRL the missing-CRL callback runs and the handshake fails. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_cb.crlPemFile = TEST_FREE_CRL_FILE;
+
+    ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+    wolfSSL_set_verify(test_ctx.c_ssl, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(test_ctx.c_ctx));
+    ExpectIntEQ(wolfSSL_CertManagerFreeCRL(cm), WOLFSSL_SUCCESS);
+    test_free_crl_missing_calls = 0;
+    ExpectIntEQ(wolfSSL_CertManagerSetCRL_Cb(cm, test_free_crl_missing_cb),
+        WOLFSSL_SUCCESS);
+    ExpectIntNE(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+        TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
+        WC_NO_ERR_TRACE(CRL_MISSING));
+    ExpectIntGT(test_free_crl_missing_calls, 0);
+
+    test_ssl_memio_cleanup(&test_ctx);
+
+    /* After FreeCRL the CRL error callback can accept the missing CRL. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_cb.crlPemFile = TEST_FREE_CRL_FILE;
+    cm = NULL;
+
+    ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+    wolfSSL_set_verify(test_ctx.c_ssl, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(test_ctx.c_ctx));
+    ExpectIntEQ(wolfSSL_CertManagerFreeCRL(cm), WOLFSSL_SUCCESS);
+    test_free_crl_err_calls = 0;
+    test_free_crl_err_non_null = 0;
+    ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, test_free_crl_err_cb,
+        NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+        TEST_SUCCESS);
+    ExpectIntGT(test_free_crl_err_calls, 0);
+#if !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_FILESYSTEM)
+    test_free_crl_err_calls = 0;
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, svrCertFile, CERT_FILETYPE),
+        WOLFSSL_SUCCESS);
+    ExpectIntGT(test_free_crl_err_calls, 0);
+#endif
+    ExpectIntEQ(test_free_crl_err_non_null, 0);
+
+    test_ssl_memio_cleanup(&test_ctx);
 #endif
 
     return EXPECT_RESULT();
