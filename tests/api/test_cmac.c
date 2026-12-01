@@ -894,12 +894,16 @@ static int cmac_tag_test_crypto_cb(int devIdArg, wc_CryptoInfo* info, void* ctx)
     int prevDevId;
 
     (void)devIdArg;
-    (void)ctx;
 
     if (info == NULL || info->algo_type != WC_ALGO_TYPE_CMAC ||
             info->cmac.cmac == NULL) {
         return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     }
+
+    /* The test can have the device consume a request without returning a
+     * tag. Keep the software callback behavior for the other cases. */
+    if (ctx != NULL && *(const int*)ctx != 0)
+        return 0;
 
     /* keeps the software call below from coming back through here */
     prevDevId = info->cmac.cmac->devId;
@@ -928,6 +932,7 @@ int test_wc_CryptoCb_CmacTagLen(void)
     !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     int    devId = 4461;
+    int    acceptWithoutOutput = 0;
     Cmac   cmac;
     byte   key[WC_AES_BLOCK_SIZE];
     byte   msg[WC_AES_BLOCK_SIZE];
@@ -938,7 +943,7 @@ int test_wc_CryptoCb_CmacTagLen(void)
     XMEMSET(msg, 0x5a, sizeof(msg));
 
     ExpectIntEQ(wc_CryptoCb_RegisterDevice(devId, cmac_tag_test_crypto_cb,
-        NULL), 0);
+        &acceptWithoutOutput), 0);
     ExpectIntEQ(wc_InitCmac_ex(&cmac, key, sizeof(key), WC_CMAC_AES, NULL,
         HEAP_HINT, devId), 0);
     if (EXPECT_SUCCESS()) {
@@ -1001,6 +1006,22 @@ int test_wc_CryptoCb_CmacTagLen(void)
         }
     #endif
     }
+#ifndef HAVE_FIPS
+    ExpectIntEQ(wc_InitCmac_ex(&cmac, key, sizeof(key), WC_CMAC_AES, NULL,
+        HEAP_HINT, devId), 0);
+    if (EXPECT_SUCCESS()) {
+        acceptWithoutOutput = 1;
+        ExpectIntEQ(wc_AesCmacGenerate_ex(&cmac, tag, NULL, msg,
+            sizeof(msg), NULL, 0, HEAP_HINT, devId), 0);
+        ExpectIntEQ(wc_AesCmacGenerate_ex(&cmac, tag, NULL, msg,
+            sizeof(msg), key, sizeof(key), HEAP_HINT, devId), 0);
+        tagSz = sizeof(tag);
+        ExpectIntEQ(wc_AesCmacGenerate_ex(&cmac, tag, &tagSz, NULL, 0,
+            NULL, 0, HEAP_HINT, devId), 0);
+        acceptWithoutOutput = 0;
+        DoExpectIntEQ(wc_CmacFree(&cmac), 0);
+    }
+#endif
     wc_CryptoCb_UnRegisterDevice(devId);
 #endif
     return EXPECT_RESULT();
