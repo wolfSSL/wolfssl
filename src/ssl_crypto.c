@@ -4212,14 +4212,15 @@ int wolfSSL_RAND_pseudo_bytes(unsigned char* buf, int num)
 #endif
 
 #ifdef WOLFSSL_HAVE_PRF
+    /* wc_PRF() takes a wc_MACAlgorithm */
     #ifndef NO_SHA256
-    hash = WC_SHA256;
+    hash = sha256_mac;
     #elif defined(WOLFSSL_SHA384)
-    hash = WC_SHA384;
+    hash = sha384_mac;
     #elif !defined(NO_SHA)
-    hash = WC_SHA;
+    hash = sha_mac;
     #elif !defined(NO_MD5)
-    hash = WC_MD5;
+    hash = md5_mac;
     #else
     #error "No PRF hash function available"
     #endif

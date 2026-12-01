@@ -296,6 +296,7 @@ int test_wolfSSL_RAND_pseudo_bytes(void)
     pid_t pid = 0;
     int status = 0;
     int ok = 0;
+    int reaped;
 #endif
 
     ExpectIntEQ(RAND_pseudo_bytes(NULL, 16), 0);
@@ -306,6 +307,10 @@ int test_wolfSSL_RAND_pseudo_bytes(void)
 
     ExpectIntEQ(RAND_pseudo_bytes(my_buf, size1), 1);
     ExpectIntEQ(RAND_pseudo_bytes(my_buf, size2), 1);
+#if !defined(HAVE_GETPID) || defined(__MINGW64__) || defined(__MINGW32__)
+    /* No fork() here, so check the negative length directly. */
+    ExpectIntEQ(RAND_pseudo_bytes(my_buf, -1), 0);
+#endif
 
     XFREE(my_buf, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 
@@ -332,8 +337,10 @@ int test_wolfSSL_RAND_pseudo_bytes(void)
         _exit(ok ? 0 : 1);
     }
     else if (pid > 0) {
-        ExpectIntEQ(waitpid(pid, &status, 0), pid);
-        ExpectIntEQ(WIFEXITED(status) && (WEXITSTATUS(status) == 0), 1);
+        /* reap first, whatever happened above; then judge it */
+        reaped = (waitpid(pid, &status, 0) == pid);
+        ExpectIntEQ(reaped && WIFEXITED(status) &&
+                    WEXITSTATUS(status) == 0, 1);
     }
 #endif /* HAVE_GETPID && !MINGW */
 #endif /* OPENSSL_EXTRA */
