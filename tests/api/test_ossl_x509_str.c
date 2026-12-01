@@ -932,6 +932,15 @@ static const char* const test_untrusted_files[] = {
     "./certs/intermediate/ca-int2-cert.pem",
     "./certs/intermediate/ca-int-cert.pem"
 };
+/* server-cert.pem holds the leaf and ca-cert.pem. Then a CA with an unknown
+ * critical extension, listed only when a callback accepts the extension. */
+static const char* const test_untrusted_crit_files[] = {
+    "./certs/server-cert.pem",
+    "./certs/ca-cert.pem",
+    "./certs/test/ca-cert-unknown-crit-ext.pem"
+};
+static const char* const* test_untrusted_expect = test_untrusted_files;
+static int test_untrusted_expect_num = 3;
 
 static int test_untrusted_verify_cb(int preverify_ok, X509_STORE_CTX* ctx)
 {
@@ -941,17 +950,35 @@ static int test_untrusted_verify_cb(int preverify_ok, X509_STORE_CTX* ctx)
 
     (void)preverify_ok;
     test_untrusted_cb_calls++;
+    /* No stack expected when a peer cert does not decode. */
+    if (test_untrusted_expect_num == 0) {
+        if (sk != NULL)
+            test_untrusted_cb_bad = 1;
+        return 1;
+    }
     if (sk == NULL || sk != X509_STORE_CTX_get0_untrusted(ctx) ||
-            sk_X509_num(sk) != 3) {
+            sk_X509_num(sk) != test_untrusted_expect_num) {
         test_untrusted_cb_bad = 1;
         return 1;
     }
-    for (i = 0; i < 3; i++) {
-        x509 = X509_load_certificate_file(test_untrusted_files[i],
-            SSL_FILETYPE_PEM);
-        if (x509 == NULL || X509_cmp(sk_X509_value(sk, i), x509) != 0)
+    for (i = 0; i < test_untrusted_expect_num; i++) {
+        byte* pem = NULL;
+        size_t pemSz = 0;
+        byte der[4096];
+        int derSz = -1;
+
+        /* Compare DER, as the cert may not decode with the X509 APIs. */
+        if (load_file(test_untrusted_expect[i], &pem, &pemSz) == 0) {
+            derSz = wc_CertPemToDer(pem, (int)pemSz, der, (int)sizeof(der),
+                CERT_TYPE);
+        }
+        x509 = sk_X509_value(sk, i);
+        if (derSz <= 0 || x509 == NULL || x509->derCert == NULL ||
+                (int)x509->derCert->length != derSz ||
+                XMEMCMP(x509->derCert->buffer, der, (size_t)derSz) != 0) {
             test_untrusted_cb_bad = 1;
-        X509_free(x509);
+        }
+        XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     }
     /* Override the missing CA error. */
     return 1;
@@ -961,6 +988,42 @@ static int test_untrusted_ctx_ready(WOLFSSL_CTX* ctx)
 {
     SSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, test_untrusted_verify_cb);
     return TEST_SUCCESS;
+}
+
+#ifdef WC_ASN_UNKNOWN_EXT_CB
+static int test_untrusted_ext_cb_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CertManagerSetUnknownExtCallback(wolfSSL_CTX_GetCertManager(ctx),
+        test_accept_unknown_ext_cb);
+    return test_untrusted_ctx_ready(ctx);
+}
+#endif
+
+/* Send server-cert.pem with the CA that has an unknown critical extension. */
+static int test_untrusted_crit_server_ready(WOLFSSL_CTX* ctx)
+{
+    byte* leaf = NULL;
+    byte* ca = NULL;
+    byte* chain = NULL;
+    size_t leafSz = 0;
+    size_t caSz = 0;
+    int ret = TEST_FAIL;
+
+    if (load_file(test_untrusted_crit_files[0], &leaf, &leafSz) == 0 &&
+            load_file(test_untrusted_crit_files[2], &ca, &caSz) == 0 &&
+            (chain = (byte*)XMALLOC(leafSz + caSz, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER)) != NULL) {
+        XMEMCPY(chain, leaf, leafSz);
+        XMEMCPY(chain + leafSz, ca, caSz);
+        if (wolfSSL_CTX_use_certificate_chain_buffer(ctx, chain,
+                (long)(leafSz + caSz)) == WOLFSSL_SUCCESS) {
+            ret = TEST_SUCCESS;
+        }
+    }
+    XFREE(chain, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ca, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
 }
 #endif
 
@@ -985,6 +1048,40 @@ int test_wolfSSL_X509_STORE_CTX_get0_untrusted_handshake(void)
         &server_cbs, NULL), TEST_SUCCESS);
     ExpectIntGT(test_untrusted_cb_calls, 0);
     ExpectIntEQ(test_untrusted_cb_bad, 0);
+
+    /* A peer cert with an unknown critical extension does not decode, so no
+     * stack is returned. */
+    XMEMSET(&client_cbs, 0, sizeof(client_cbs));
+    XMEMSET(&server_cbs, 0, sizeof(server_cbs));
+    client_cbs.caPemFile = "./certs/client-cert.pem";
+    client_cbs.ctx_ready = test_untrusted_ctx_ready;
+    server_cbs.ctx_ready = test_untrusted_crit_server_ready;
+    test_untrusted_expect = test_untrusted_crit_files;
+    test_untrusted_expect_num = 0;
+    test_untrusted_cb_calls = 0;
+    test_untrusted_cb_bad = 0;
+    (void)test_wolfSSL_client_server_nofail_memio(&client_cbs, &server_cbs,
+        NULL);
+    ExpectIntGT(test_untrusted_cb_calls, 0);
+    ExpectIntEQ(test_untrusted_cb_bad, 0);
+
+#ifdef WC_ASN_UNKNOWN_EXT_CB
+    /* A cert manager callback that accepts the extension keeps the cert. */
+    XMEMSET(&client_cbs, 0, sizeof(client_cbs));
+    XMEMSET(&server_cbs, 0, sizeof(server_cbs));
+    client_cbs.caPemFile = "./certs/client-cert.pem";
+    client_cbs.ctx_ready = test_untrusted_ext_cb_ctx_ready;
+    server_cbs.ctx_ready = test_untrusted_crit_server_ready;
+    test_untrusted_expect_num = 3;
+    test_untrusted_cb_calls = 0;
+    test_untrusted_cb_bad = 0;
+    ExpectIntEQ(test_wolfSSL_client_server_nofail_memio(&client_cbs,
+        &server_cbs, NULL), TEST_SUCCESS);
+    ExpectIntGT(test_untrusted_cb_calls, 0);
+    ExpectIntEQ(test_untrusted_cb_bad, 0);
+#endif
+    test_untrusted_expect = test_untrusted_files;
+    test_untrusted_expect_num = 3;
 #endif
     return EXPECT_RESULT();
 }

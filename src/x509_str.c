@@ -373,8 +373,10 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_X509_STORE_CTX_get0_untrusted(
 
     sk = wolfSSL_sk_X509_new_null();
     for (i = 0; sk != NULL && i < ctx->totalCerts; i++) {
-        WOLFSSL_X509* x509 = wolfSSL_X509_d2i_ex(NULL, ctx->certs[i].buffer,
-            (int)ctx->certs[i].length, ctx->heap);
+        /* Use the cert manager's unknown extension callbacks. */
+        WOLFSSL_X509* x509 = d2i_X509orX509REQ(NULL, ctx->certs[i].buffer,
+            (int)ctx->certs[i].length, 0, 0, ctx->heap,
+            (ctx->store != NULL) ? ctx->store->cm : NULL);
         if (x509 == NULL || wolfSSL_sk_X509_push(sk, x509) <= 0) {
             WOLFSSL_MSG("Unable to add peer cert to untrusted stack");
             wolfSSL_X509_free(x509);
