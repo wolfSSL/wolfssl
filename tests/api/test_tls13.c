@@ -7328,11 +7328,9 @@ static int test_tls13_0rtt_remove_id(WOLFSSL_CTX* ctx, const byte* id)
 static int test_tls13_0rtt_ex_data_marker;
 static int test_tls13_0rtt_ex_data_idx = -1;
 static int test_tls13_0rtt_ex_data_frees;
-#ifdef WOLFSSL_EARLY_DATA
-/* Only test_tls13_0rtt_ticket_ex_data_overlap reads these. */
+/* Second marker for the overlap tests (0-RTT and plain ticket). */
 static int test_tls13_0rtt_ex_data_marker2;
 static int test_tls13_0rtt_ex_data_frees2;
-#endif
 
 static void test_tls13_0rtt_ex_data_free_cb(void* parent, void* ptr,
         WOLFSSL_CRYPTO_EX_DATA* a, int idx, long argl, void* argp)
@@ -7345,11 +7343,27 @@ static void test_tls13_0rtt_ex_data_free_cb(void* parent, void* ptr,
         void* data = wolfSSL_CRYPTO_get_ex_data(a, idx);
         if (data == (void*)&test_tls13_0rtt_ex_data_marker)
             test_tls13_0rtt_ex_data_frees++;
-#ifdef WOLFSSL_EARLY_DATA
         else if (data == (void*)&test_tls13_0rtt_ex_data_marker2)
             test_tls13_0rtt_ex_data_frees2++;
-#endif
     }
+}
+
+/* Copy the ID the session is cached under, as wolfSSL_SESSION_get_id()
+ * returns it. That getter is only built with the OpenSSL compatibility layer,
+ * which HAVE_EX_DATA_CRYPTO does not imply. */
+static int test_tls13_session_cache_id(WOLFSSL* ssl, byte* id)
+{
+    WOLFSSL_SESSION* s = wolfSSL_get_session(ssl);
+
+    if (s == NULL)
+        return TEST_FAIL;
+    if (s->haveAltSessionID)
+        XMEMCPY(id, s->altSessionID, ID_LEN);
+    else if (s->sessionIDSz == ID_LEN)
+        XMEMCPY(id, s->sessionID, ID_LEN);
+    else
+        return TEST_FAIL;
+    return TEST_SUCCESS;
 }
 
 /* Allocate the shared index on first use. */
@@ -7380,8 +7394,6 @@ int test_tls13_0rtt_ticket_ex_data_owner(void)
     struct test_memio_ctx test_ctx;
     byte idA[ID_LEN];
     byte idB[ID_LEN];
-    const byte* id = NULL;
-    unsigned int idLen = 0;
     char buf[64];
 
     XMEMSET(idA, 0, sizeof(idA));
@@ -7389,7 +7401,8 @@ int test_tls13_0rtt_ticket_ex_data_owner(void)
     test_tls13_0rtt_ex_data_frees = 0;
     ExpectIntGE(test_tls13_session_ex_data_idx(), 0);
 
-    /* Full handshake. The ticket is 0-RTT capable, so it gets its own ID. */
+    /* Full handshake. With WOLFSSL_TICKET_HAVE_ID every cached ticket gets
+     * its own ID; this one is also 0-RTT capable. */
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
@@ -7402,13 +7415,7 @@ int test_tls13_0rtt_ticket_ex_data_owner(void)
     ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
         test_tls13_0rtt_ex_data_idx, &test_tls13_0rtt_ex_data_marker),
         WOLFSSL_SUCCESS);
-    ExpectNotNull(id = wolfSSL_SESSION_get_id(wolfSSL_get_session(ssl_s),
-        &idLen));
-    ExpectIntEQ(idLen, ID_LEN);
-    if (id != NULL)
-        XMEMCPY(idA, id, ID_LEN);
-    /* id points into ssl_s's session, freed below. */
-    id = NULL;
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s, idA), TEST_SUCCESS);
     wolfSSL_free(ssl_c); ssl_c = NULL;
     wolfSSL_free(ssl_s); ssl_s = NULL;
 
@@ -7420,11 +7427,7 @@ int test_tls13_0rtt_ticket_ex_data_owner(void)
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
-    ExpectNotNull(id = wolfSSL_SESSION_get_id(wolfSSL_get_session(ssl_s),
-        &idLen));
-    ExpectIntEQ(idLen, ID_LEN);
-    if (id != NULL)
-        XMEMCPY(idB, id, ID_LEN);
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s, idB), TEST_SUCCESS);
     ExpectIntNE(XMEMCMP(idA, idB, ID_LEN), 0);
     /* The live session still sees its ex_data. */
     ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
@@ -7464,8 +7467,6 @@ int test_tls13_0rtt_ticket_ex_data_overlap(void)
     byte idA[ID_LEN];
     byte idB[ID_LEN];
     byte idC[ID_LEN];
-    const byte* id = NULL;
-    unsigned int idLen = 0;
     char buf[64];
 
     XMEMSET(idA, 0, sizeof(idA));
@@ -7488,13 +7489,7 @@ int test_tls13_0rtt_ticket_ex_data_overlap(void)
     ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
         test_tls13_0rtt_ex_data_idx, &test_tls13_0rtt_ex_data_marker),
         WOLFSSL_SUCCESS);
-    ExpectNotNull(id = wolfSSL_SESSION_get_id(wolfSSL_get_session(ssl_s),
-        &idLen));
-    ExpectIntEQ(idLen, ID_LEN);
-    if (id != NULL)
-        XMEMCPY(idA, id, ID_LEN);
-    /* id points into ssl_s's session, freed below. */
-    id = NULL;
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s, idA), TEST_SUCCESS);
     wolfSSL_free(ssl_c); ssl_c = NULL;
     wolfSSL_free(ssl_s); ssl_s = NULL;
 
@@ -7528,16 +7523,8 @@ int test_tls13_0rtt_ticket_ex_data_overlap(void)
     ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
     ExpectIntEQ(wolfSSL_session_reused(ssl_s2), 1);
-    ExpectNotNull(id = wolfSSL_SESSION_get_id(wolfSSL_get_session(ssl_s),
-        &idLen));
-    ExpectIntEQ(idLen, ID_LEN);
-    if (id != NULL)
-        XMEMCPY(idB, id, ID_LEN);
-    ExpectNotNull(id = wolfSSL_SESSION_get_id(wolfSSL_get_session(ssl_s2),
-        &idLen));
-    ExpectIntEQ(idLen, ID_LEN);
-    if (id != NULL)
-        XMEMCPY(idC, id, ID_LEN);
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s, idB), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s2, idC), TEST_SUCCESS);
     ExpectIntNE(XMEMCMP(idA, idB, ID_LEN), 0);
     ExpectIntNE(XMEMCMP(idA, idC, ID_LEN), 0);
     ExpectIntNE(XMEMCMP(idB, idC, ID_LEN), 0);
@@ -7592,10 +7579,8 @@ static int test_session_exdata_dup_cb(WOLFSSL_CRYPTO_EX_DATA* out,
 
 /* After a handshake the server session's ex_data lives in the cache entry and
  * the connection handle keeps no copy. Duplicating that session must still
- * hand the stored pointer to the registered dup callback, not NULL, and must
- * not carry indexes the cache entry frees. Besides its own index (with a dup
- * callback) it uses the shared session ex_data index, which has only a free
- * callback. */
+ * hand the stored pointer to the registered dup callback, not NULL, and the
+ * copy must carry only what dup callbacks produce. */
 int test_tls13_session_ex_data_dup(void)
 {
     EXPECT_DECLS;
@@ -7607,6 +7592,9 @@ int test_tls13_session_ex_data_dup(void)
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     WOLFSSL_SESSION *dup = NULL;
     struct test_memio_ctx test_ctx;
+    CRYPTO_EX_cb_ctx* cb = NULL;
+    WOLFSSL_CRYPTO_EX_free* savedFree = NULL;
+    int idx;
 
     if (test_session_exdata_dup_idx < 0) {
         test_session_exdata_dup_idx = wolfSSL_SESSION_get_ex_new_index(0,
@@ -7656,11 +7644,42 @@ int test_tls13_session_ex_data_dup(void)
     ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
         test_tls13_0rtt_ex_data_idx), &test_tls13_0rtt_ex_data_marker);
 
-    /* The cache entry outlives this test and still holds the counted marker.
-     * Clear it so a later eviction does not bump the shared free counter in
-     * another test. */
+    /* An index with no callback is not shared either, so a set on the copy
+     * leaves the entry alone. The index budget is used up: borrow the shared
+     * index without its free callback. */
+    for (cb = crypto_ex_cb_ctx_session, idx = 0; cb != NULL;
+            cb = cb->next, idx++) {
+        if (idx == test_tls13_0rtt_ex_data_idx)
+            break;
+    }
+    ExpectNotNull(cb);
+    if (cb != NULL) {
+        savedFree = cb->free_func;
+        cb->free_func = NULL;
+    }
+    ExpectNotNull(dup = wolfSSL_SESSION_dup(wolfSSL_get_session(ssl_s)));
+    ExpectNull(wolfSSL_SESSION_get_ex_data(dup, test_tls13_0rtt_ex_data_idx));
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(dup, test_tls13_0rtt_ex_data_idx,
+        &test_session_exdata_dup_marker), WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
+        test_tls13_0rtt_ex_data_idx), &test_tls13_0rtt_ex_data_marker);
+    wolfSSL_SESSION_free(dup);
+    dup = NULL;
+    if (cb != NULL)
+        cb->free_func = savedFree;
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
+        test_tls13_0rtt_ex_data_idx), &test_tls13_0rtt_ex_data_marker);
+
+    /* The cache entry outlives this test and still holds both static markers.
+     * Clear them so a later eviction does not bump the shared free counter, or
+     * hand a static object to a free callback another test installs on the
+     * dup index. */
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
+        test_session_exdata_dup_idx, NULL), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
         test_tls13_0rtt_ex_data_idx, NULL), WOLFSSL_SUCCESS);
+    ExpectNull(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
+        test_session_exdata_dup_idx));
     ExpectNull(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
         test_tls13_0rtt_ex_data_idx));
     wolfSSL_free(ssl_c);
@@ -7741,6 +7760,7 @@ int test_tls13_session_ex_data_dup_fail(void)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     WOLFSSL_SESSION *dup = NULL;
+    WOLFSSL_SESSION *own = NULL;
     struct test_memio_ctx test_ctx;
     CRYPTO_EX_cb_ctx* cb;
     CRYPTO_EX_cb_ctx* cbLo = NULL;
@@ -7814,6 +7834,40 @@ int test_tls13_session_ex_data_dup_fail(void)
     /* The cached data was not freed through the failed dup. */
     ExpectIntEQ(test_session_exdata_undo_orig_freed, 0);
 
+    /* Same on the direct path: a session that owns its ex_data. */
+    ExpectNotNull(own = wolfSSL_SESSION_new());
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(own, lo,
+        &test_session_exdata_undo_orig_lo), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(own, hi,
+        &test_session_exdata_undo_orig_hi), WOLFSSL_SUCCESS);
+    test_session_exdata_undo_copies = 0;
+    test_session_exdata_undo_copies_freed = 0;
+    ExpectNull(dup = wolfSSL_SESSION_dup(own));
+    ExpectIntEQ(test_session_exdata_undo_copies, 1);
+    ExpectIntEQ(test_session_exdata_undo_copies_freed, 1);
+    ExpectIntEQ(test_session_exdata_undo_orig_freed, 0);
+
+    /* With no callback on hi the dup succeeds and shares it, as OpenSSL. */
+    if (cbHi != NULL) {
+        cbHi->dup_func = NULL;
+        cbHi->free_func = NULL;
+    }
+    ExpectNotNull(dup = wolfSSL_SESSION_dup(own));
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(dup, hi),
+        &test_session_exdata_undo_orig_hi);
+    ExpectNotNull(wolfSSL_SESSION_get_ex_data(dup, lo));
+    ExpectPtrNE(wolfSSL_SESSION_get_ex_data(dup, lo),
+        &test_session_exdata_undo_orig_lo);
+    test_session_exdata_undo_copies_freed = 0;
+    wolfSSL_SESSION_free(dup);
+    dup = NULL;
+    ExpectIntEQ(test_session_exdata_undo_copies_freed, 1);
+    ExpectIntEQ(test_session_exdata_undo_orig_freed, 0);
+    /* Clear the static markers so freeing own does not count them. */
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(own, lo, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(own, hi, NULL), WOLFSSL_SUCCESS);
+    wolfSSL_SESSION_free(own);
+
     if (cbLo != NULL && cbHi != NULL) {
         cbLo->dup_func = savedDupLo;
         cbLo->free_func = savedFreeLo;
@@ -7847,7 +7901,8 @@ int test_tls13_session_ex_data_dup_fail(void)
  * SessionTakeExData() moves ownership to the reissued session, so the entry
  * under the original ID gives it up and the data is freed exactly once when
  * both entries are dropped: not lost, and not shared and freed twice.
- * WOLFSSL_OP_NO_TICKET forces the reissue (new alt ID). */
+ * With WOLFSSL_TICKET_HAVE_ID every reissued ticket gets a new alt ID.
+ * WOLFSSL_OP_NO_TICKET makes it an ID-only ticket, so this covers that path. */
 int test_tls13_session_ex_data_reissue_survives(void)
 {
     EXPECT_DECLS;
@@ -7862,8 +7917,6 @@ int test_tls13_session_ex_data_reissue_survives(void)
     struct test_memio_ctx test_ctx;
     byte idA[ID_LEN];
     byte idB[ID_LEN];
-    const byte* id = NULL;
-    unsigned int idLen = 0;
     char buf[64];
     int idx;
 
@@ -7885,13 +7938,7 @@ int test_tls13_session_ex_data_reissue_survives(void)
     ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
     ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
         idx, &test_tls13_0rtt_ex_data_marker), WOLFSSL_SUCCESS);
-    ExpectNotNull(id = wolfSSL_SESSION_get_id(wolfSSL_get_session(ssl_s),
-        &idLen));
-    ExpectIntEQ(idLen, ID_LEN);
-    if (id != NULL)
-        XMEMCPY(idA, id, ID_LEN);
-    /* id points into ssl_s's session, freed below. */
-    id = NULL;
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s, idA), TEST_SUCCESS);
     /* Keep a handle on the original server session: it resolves its ex_data
      * through the cache entry under the original ID. */
     ExpectNotNull(origSess = wolfSSL_get1_session(ssl_s));
@@ -7909,12 +7956,7 @@ int test_tls13_session_ex_data_reissue_survives(void)
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
-    ExpectNotNull(id = wolfSSL_SESSION_get_id(wolfSSL_get_session(ssl_s),
-        &idLen));
-    ExpectIntEQ(idLen, ID_LEN);
-    if (id != NULL)
-        XMEMCPY(idB, id, ID_LEN);
-    id = NULL;
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s, idB), TEST_SUCCESS);
     ExpectIntNE(XMEMCMP(idA, idB, ID_LEN), 0);
     /* The data must still be reachable on the live resumed session. */
     ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s), idx),
@@ -7931,6 +7973,123 @@ int test_tls13_session_ex_data_reissue_survives(void)
     (void)test_tls13_0rtt_remove_id(ctx_s, idA);
     (void)test_tls13_0rtt_remove_id(ctx_s, idB);
     ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 1);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Plain (stateless, not 0-RTT capable) ticket version of
+ * test_tls13_0rtt_ticket_ex_data_overlap. Two resumptions of one ticket
+ * overlap: both pass the ClientHello before either finishes. As with 0-RTT
+ * tickets, only one of them may own the session ex_data: the other must start
+ * empty, or an app that replaces and frees the previous value (the OpenSSL
+ * contract) frees the same pointer from both connections. Each value is
+ * freed exactly once when all cache entries are dropped. */
+int test_tls13_ticket_ex_data_overlap(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE) && \
+    defined(HAVE_EX_DATA_CRYPTO) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+    byte idA[ID_LEN];
+    byte idB[ID_LEN];
+    byte idC[ID_LEN];
+    char buf[64];
+    int idx;
+
+    XMEMSET(idA, 0, sizeof(idA));
+    XMEMSET(idB, 0, sizeof(idB));
+    XMEMSET(idC, 0, sizeof(idC));
+    test_tls13_0rtt_ex_data_frees = 0;
+    test_tls13_0rtt_ex_data_frees2 = 0;
+    idx = test_tls13_session_ex_data_idx();
+    ExpectIntGE(idx, 0);
+
+    /* Full handshake with a plain ticket. The cache entry owns the
+     * ex_data. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+#ifdef WOLFSSL_EARLY_DATA
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 0), 0);
+#endif
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
+        idx, &test_tls13_0rtt_ex_data_marker), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s, idA), TEST_SUCCESS);
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+
+    /* Start two resumptions of the same ticket. Each server waits for the
+     * client Finished. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+#ifdef WOLFSSL_EARLY_DATA
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 0), 0);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s2, 0), 0);
+#endif
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_connect(ssl_c2), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c2, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s2), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s2, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* Finish the first. It keeps the ex_data. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s), idx),
+        &test_tls13_0rtt_ex_data_marker);
+    /* The second must not see the first's value: replacing it and freeing
+     * the previous one would free what the first still owns. */
+    ExpectNull(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s2), idx));
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s2),
+        idx, &test_tls13_0rtt_ex_data_marker2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s2), 1);
+
+    /* Each connection still holds its own value. */
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s), idx),
+        &test_tls13_0rtt_ex_data_marker);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s2), idx),
+        &test_tls13_0rtt_ex_data_marker2);
+
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s, idB), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_session_cache_id(ssl_s2, idC), TEST_SUCCESS);
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+    wolfSSL_free(ssl_c2); ssl_c2 = NULL;
+    wolfSSL_free(ssl_s2); ssl_s2 = NULL;
+
+    /* Nothing freed yet. Dropping every entry frees each value once. */
+    ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 0);
+    ExpectIntEQ(test_tls13_0rtt_ex_data_frees2, 0);
+    (void)test_tls13_0rtt_remove_id(ctx_s, idA);
+    (void)test_tls13_0rtt_remove_id(ctx_s, idB);
+    (void)test_tls13_0rtt_remove_id(ctx_s, idC);
+    ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 1);
+    ExpectIntEQ(test_tls13_0rtt_ex_data_frees2, 1);
 
     wolfSSL_SESSION_free(sess);
     wolfSSL_CTX_free(ctx_c);

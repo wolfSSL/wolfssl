@@ -805,9 +805,15 @@ static WC_MAYBE_UNUSED int test_wolfSSL_CTX_add_session_ext(
                     /* (D)TLSv1.3 creates a new ticket,
                      * updates both internal and external cache */
                     ExpectIntEQ(twcase_new_session_called, 1);
+                #if defined(WOLFSSL_TICKET_HAVE_ID) && defined(HAVE_EX_DATA)
+                    /* The reissued ticket is cached under a new ID, so the
+                     * flush removes the first and the reissued session. */
+                    ExpectIntEQ(twcase_remove_session_called, 2);
+                #else
                     /* Called on session added in
                      * twcase_server_sess_ctx_pre_shutdown and by wolfSSL */
                     ExpectIntEQ(twcase_remove_session_called, 1);
+                #endif
                 }
                 else {
                     /* non (D)TLSv1.3 case, session ID resumption */
@@ -867,7 +873,13 @@ static WC_MAYBE_UNUSED int test_wolfSSL_CTX_add_session_ext(
                 ExpectIntEQ(twcase_get_session_called, 0);
                 if (tls13) {
                     ExpectIntEQ(twcase_new_session_called, 1);
+                #if defined(WOLFSSL_TICKET_HAVE_ID) && defined(HAVE_EX_DATA)
+                    /* The reissued ticket is cached under a new ID, so the
+                     * flush removes the first and the reissued session. */
+                    ExpectIntEQ(twcase_remove_session_called, 2);
+                #else
                     ExpectIntEQ(twcase_remove_session_called, 1);
+                #endif
                 }
                 else {
                     /* The ticket is reused, no new session */
@@ -3724,6 +3736,7 @@ static int test_session_ex_data_dup_case(method_provider client_method,
 {
     EXPECT_DECLS;
     static int marker;
+    static int marker2;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     WOLFSSL_SESSION *dup = NULL;
@@ -3743,13 +3756,23 @@ static int test_session_ex_data_dup_case(method_provider client_method,
     ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
         TEST_SESSION_EXDATA_DUP_SLOT), &marker);
 
-    /* Nothing frees this slot (no callback API, no cleanup routine), so the
-     * duplicate shares the cache entry's pointer rather than getting the
-     * handle's empty array. */
+    /* The duplicate owns its ex_data: no dup callback, so no value. */
     ExpectNotNull(dup = wolfSSL_SESSION_dup(wolfSSL_get_session(ssl_s)));
+    if (dup != NULL)
+        ExpectIntEQ(dup->ownExData, 1);
+    ExpectNull(wolfSSL_SESSION_get_ex_data(dup,
+        TEST_SESSION_EXDATA_DUP_SLOT));
+    /* A set on the duplicate (hostap frees the old value first) must leave
+     * the entry's value alone. */
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(dup, TEST_SESSION_EXDATA_DUP_SLOT,
+        &marker2), WOLFSSL_SUCCESS);
     ExpectPtrEq(wolfSSL_SESSION_get_ex_data(dup,
+        TEST_SESSION_EXDATA_DUP_SLOT), &marker2);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
         TEST_SESSION_EXDATA_DUP_SLOT), &marker);
     wolfSSL_SESSION_free(dup);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
+        TEST_SESSION_EXDATA_DUP_SLOT), &marker);
 
     /* The cache entry outlives this test: do not leave the marker in it. */
     ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
@@ -3763,10 +3786,9 @@ static int test_session_ex_data_dup_case(method_provider client_method,
 }
 #endif
 
-/* A server session handle that does not own its ex_data (the cache entry
- * does) must hand the cached ex_data to wolfSSL_SESSION_dup() in builds
- * without the ex_data callback API. Builds with it are covered by
- * test_tls13_session_ex_data_dup. */
+/* A dup of a session handle whose ex_data the cache entry owns must not
+ * share the entry's pointers (builds without the ex_data callback API;
+ * test_tls13_session_ex_data_dup covers the rest). */
 int test_wolfSSL_SESSION_dup_ex_data_no_owner(void)
 {
     EXPECT_DECLS;
@@ -3783,6 +3805,51 @@ int test_wolfSSL_SESSION_dup_ex_data_no_owner(void)
     ExpectIntEQ(test_session_ex_data_dup_case(wolfTLSv1_3_client_method,
         wolfTLSv1_3_server_method), TEST_SUCCESS);
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+static int test_session_ex_data_cleanups;
+static void test_session_ex_data_cleanup_cb(void* data)
+{
+    (void)data;
+    test_session_ex_data_cleanups++;
+}
+#endif
+
+/* A dup must not inherit cleanup routines: the slot stays with the original
+ * and its routine runs once, when the original is freed. */
+int test_wolfSSL_SESSION_dup_ex_data_cleanup(void)
+{
+    EXPECT_DECLS;
+#ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+    static int marker;
+    WOLFSSL_SESSION* sess = NULL;
+    WOLFSSL_SESSION* dup = NULL;
+    int idx = 0;
+#ifdef HAVE_EX_DATA_CRYPTO
+    /* Use a slot without a dup callback. */
+    const CRYPTO_EX_cb_ctx* cb;
+    for (cb = crypto_ex_cb_ctx_session; cb != NULL && cb->dup_func != NULL;
+            cb = cb->next) {
+        idx++;
+    }
+#endif
+    ExpectIntLT(idx, MAX_EX_DATA);
+
+    ExpectNotNull(sess = wolfSSL_SESSION_new());
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data_with_cleanup(sess, idx, &marker,
+        test_session_ex_data_cleanup_cb), WOLFSSL_SUCCESS);
+    ExpectNotNull(dup = wolfSSL_SESSION_dup(sess));
+    ExpectNull(wolfSSL_SESSION_get_ex_data(dup, idx));
+
+    test_session_ex_data_cleanups = 0;
+    wolfSSL_SESSION_free(dup);
+    ExpectIntEQ(test_session_ex_data_cleanups, 0);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(sess, idx), &marker);
+    wolfSSL_SESSION_free(sess);
+    ExpectIntEQ(test_session_ex_data_cleanups, 1);
 #endif
     return EXPECT_RESULT();
 }
