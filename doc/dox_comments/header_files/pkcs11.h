@@ -108,7 +108,8 @@ void wc_Pkcs11Token_Close(Pkcs11Token* token);
     \ingroup PKCS11
 
     \brief Makes the crypto callback generate RSA, ECC, ML-DSA and ML-KEM
-    keys that have an id or label as token objects (CKA_TOKEN set).
+    keys that have an id or label as token objects (CKA_TOKEN set). LMS keys
+    with an id or label are always generated as token objects.
 
     Use it for tokens that cannot make a session key persistent later with
     wc_Pkcs11PersistKey. The public key is kept as a token object too. Key

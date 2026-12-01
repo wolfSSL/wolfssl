@@ -2524,7 +2524,7 @@ static int Pkcs11HmacTypes(int macType, int* mechType, int* keyType)
 #if (!defined(NO_RSA) && defined(WOLFSSL_KEY_GEN)) || defined(HAVE_ECC) || \
     defined(WOLFSSL_HAVE_MLDSA) || defined(WOLFSSL_HAVE_MLKEM) || \
     (!defined(NO_AES) && (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || \
-    !defined(NO_HMAC)
+    !defined(NO_HMAC) || defined(PKCS11_LMS_SIGN)
 static int Pkcs11CheckUserSession(Pkcs11Session* session);
 static int Pkcs11CheckNewTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
     byte* id, int idLen, char* label, int labelLen, int persist);
@@ -3108,7 +3108,7 @@ static int Pkcs11FindKeyObject(Pkcs11Session* session,
 #if (!defined(NO_RSA) && defined(WOLFSSL_KEY_GEN)) || defined(HAVE_ECC) || \
     defined(WOLFSSL_HAVE_MLDSA) || defined(WOLFSSL_HAVE_MLKEM) || \
     (!defined(NO_AES) && (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || \
-    !defined(NO_HMAC)
+    !defined(NO_HMAC) || defined(PKCS11_LMS_SIGN)
 /**
  * Check a key can be created as a new token object.
  * Lookups by label or id also find session objects, so those are searched too.
@@ -6795,62 +6795,13 @@ static int Pkcs11GetLmsPublicKey(LmsKey* key, Pkcs11Session* session,
 }
 
 /**
- * Check that no HSS object has the id or label of a new key.
- *
- * @param  [in]  session  Session object.
- * @param  [in]  key      LMS key.
- * @return  BAD_STATE_E when an HSS object has the id or label.
- * @return  WC_HW_E when a PKCS#11 library call fails.
- * @return  0 on success.
- */
-static int Pkcs11CheckNewLmsKey(Pkcs11Session* session, LmsKey* key)
-{
-    int              ret = 0;
-    CK_ULONG         count = 0;
-    CK_OBJECT_HANDLE handle;
-    CK_ATTRIBUTE     tmpl[] = {
-        { CKA_KEY_TYPE, &hssKeyType, sizeof(hssKeyType) },
-        { CKA_ID,       NULL,        0                  }
-    };
-    CK_ULONG         tmplCnt = sizeof(tmpl) / sizeof(*tmpl);
-
-    if (key->idLen > 0) {
-        tmpl[1].pValue     = key->id;
-        tmpl[1].ulValueLen = (CK_ULONG)key->idLen;
-    #ifdef WC_PKCS11_FIND_WITH_ID_ONLY
-        /* Lookups by id match any key type. */
-        ret = Pkcs11FindKeyOfClass(&handle, CKO_PRIVATE_KEY, session,
-                                   tmpl + 1, 1);
-        if (ret == 0 && handle == NULL_PTR) {
-            ret = Pkcs11FindKeyOfClass(&handle, CKO_PUBLIC_KEY, session,
-                                       tmpl + 1, 1);
-        }
-        if (ret == 0 && handle != NULL_PTR)
-            count = 1;
-    #else
-        ret = Pkcs11FindKeyByTemplate(&handle, session, tmpl, tmplCnt, &count);
-    #endif
-    }
-    if (ret == 0 && count == 0 && key->labelLen > 0) {
-        tmpl[1].type       = CKA_LABEL;
-        tmpl[1].pValue     = key->label;
-        tmpl[1].ulValueLen = (CK_ULONG)key->labelLen;
-        ret = Pkcs11FindKeyByTemplate(&handle, session, tmpl, tmplCnt, &count);
-    }
-    if (ret == 0 && count != 0)
-        ret = BAD_STATE_E;
-
-    return ret;
-}
-
-/**
  * Perform an LMS/HSS key generation operation.
  * The private key is a token object, as the token keeps its signing state.
  *
  * @param  [in]  session  Session object.
  * @param  [in]  info     Cryptographic operation data.
- * @return  BAD_STATE_E when the key has no parameters, or an HSS object
- *          already has its id or label.
+ * @return  BAD_STATE_E when the key has no parameters, or the login or name
+ *          check of Pkcs11CheckNewTokenKey fails.
  * @return  NOT_COMPILED_IN when the token does not generate HSS keys.
  * @return  WC_HW_E when a PKCS#11 library call fails.
  * @return  BUFFER_E or BAD_FUNC_ARG when the generated public key does not
@@ -6907,7 +6858,8 @@ static int Pkcs11LmsKeyGen(Pkcs11Session* session, wc_CryptoInfo* info)
     if (ret == 0 && (mechInfo.flags & CKF_GENERATE_KEY_PAIR) == 0)
         ret = NOT_COMPILED_IN;
     if (ret == 0)
-        ret = Pkcs11CheckNewLmsKey(session, key);
+        ret = Pkcs11CheckNewTokenKey(session, CKK_HSS, key->id, key->idLen,
+                                     key->label, key->labelLen, 0);
 
     if (ret == 0) {
         WOLFSSL_MSG("PKCS#11: HSS Key Generation Operation");

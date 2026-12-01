@@ -4661,6 +4661,7 @@ static int      test_pkcs11_lms_priv_named = 0;
 static int      test_pkcs11_lms_pub_id = 0;
 
 static int      test_pkcs11_lms_opens = 0;
+static CK_STATE test_pkcs11_lms_session_state = CKS_RW_USER_FUNCTIONS;
 
 static const byte test_pkcs11_lms_id[] = { 0x4c, 0x4d, 0x53 };
 static const char test_pkcs11_lms_label[] = "lms-label";
@@ -4979,6 +4980,16 @@ static CK_RV test_pkcs11_lms_destroy(CK_SESSION_HANDLE session,
     return CKR_OK;
 }
 
+static CK_RV test_pkcs11_lms_session_info(CK_SESSION_HANDLE session,
+    CK_SESSION_INFO_PTR info)
+{
+    (void)session;
+
+    XMEMSET(info, 0, sizeof(*info));
+    info->state = test_pkcs11_lms_session_state;
+    return CKR_OK;
+}
+
 static CK_RV test_pkcs11_lms_find_init(CK_SESSION_HANDLE session,
     CK_ATTRIBUTE_PTR tmpl, CK_ULONG cnt)
 {
@@ -5005,6 +5016,8 @@ static CK_RV test_pkcs11_lms_find_init(CK_SESSION_HANDLE session,
     else if (cls != NULL && type != NULL &&
             *(CK_KEY_TYPE*)type->pValue == CKK_HSS)
         test_pkcs11_lms_find_class = *(CK_OBJECT_CLASS*)cls->pValue;
+    else if (cls != NULL && type == NULL)
+        test_pkcs11_lms_find_dup = 1;
     return CKR_OK;
 }
 
@@ -5152,6 +5165,7 @@ int test_wc_Pkcs11_Lms(void)
     test_pkcs11_lms_find_rv = CKR_OK;
     test_pkcs11_lms_exists = 0;
     test_pkcs11_lms_remaining = 32;
+    test_pkcs11_lms_session_state = CKS_RW_USER_FUNCTIONS;
 
     func.C_GetMechanismInfo = test_pkcs11_lms_mech_info;
     func.C_GenerateKeyPair = test_pkcs11_lms_keygen;
@@ -5161,6 +5175,7 @@ int test_wc_Pkcs11_Lms(void)
     func.C_FindObjectsInit = test_pkcs11_lms_find_init;
     func.C_FindObjects = test_pkcs11_lms_find;
     func.C_FindObjectsFinal = test_pkcs11_lms_find_final;
+    func.C_GetSessionInfo = test_pkcs11_lms_session_info;
     func.C_SignInit = test_pkcs11_lms_sign_init;
     func.C_Sign = test_pkcs11_lms_sign;
     func.C_VerifyInit = test_pkcs11_lms_verify_init;
@@ -5225,6 +5240,17 @@ int test_wc_Pkcs11_Lms(void)
 #endif
     func.C_OpenSession = NULL;
     token.handle = 1;
+
+    /* Key generation without a login returns BAD_STATE_E. */
+    ExpectIntEQ(wc_LmsKey_InitId(&key, test_pkcs11_lms_id,
+        sizeof(test_pkcs11_lms_id), NULL, TEST_PKCS11_LMS_DEVID), 0);
+    ExpectIntEQ(wc_LmsKey_SetParameters(&key, 1, 5, 8), 0);
+    test_pkcs11_lms_session_state = CKS_RW_PUBLIC_SESSION;
+    ExpectIntEQ(wc_LmsKey_MakeKey(&key, &rng), WC_NO_ERR_TRACE(BAD_STATE_E));
+    test_pkcs11_lms_session_state = CKS_RW_USER_FUNCTIONS;
+    ExpectIntEQ(test_pkcs11_lms_keygens, 0);
+    wc_LmsKey_Free(&key);
+    XMEMSET(&key, 0, sizeof(key));
 
     /* Key generation makes a named token key pair. */
     ExpectIntEQ(wc_LmsKey_InitId(&key, test_pkcs11_lms_id,
