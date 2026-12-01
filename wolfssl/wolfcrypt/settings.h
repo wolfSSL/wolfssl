@@ -643,11 +643,10 @@
 /*------------------------------------------------------------*/
 #if (defined(WOLFSSL_FIPS_READY) || defined(WOLFSSL_FIPS_DEV)) && \
     !defined(HAVE_FIPS_VERSION)
-    #define HAVE_FIPS_VERSION_MAJOR 7 /* always one more than major version */
-                                      /* of most recent FIPS submission */
+    #define HAVE_FIPS_VERSION_MAJOR 7
     #define HAVE_FIPS_VERSION HAVE_FIPS_VERSION_MAJOR
-    #define HAVE_FIPS_VERSION_MINOR 0 /* always 0 */
-    #define HAVE_FIPS_VERSION_PATCH 0 /* always 0 */
+    #define HAVE_FIPS_VERSION_MINOR 1
+    #define HAVE_FIPS_VERSION_PATCH 0
 #endif
 
 #define WOLFSSL_MAKE_FIPS_VERSION3(major, minor, patch) \
