@@ -676,8 +676,9 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     return ret;
 }
 
-/* Detail the CRL error callback reads. The active copy is thread-local for
- * the duration of crlErrorCb, so two threads can check one CRL. */
+/* Detail the CRL error callback reads. With real thread-local storage the
+ * active copy is per thread, so two threads can check one CRL. Without it
+ * the detail lives on the CRL for the duration of crlErrorCb. */
 typedef struct CrlErrSnap {
     int field;
     int reason;
@@ -694,7 +695,9 @@ typedef struct CrlErrActive {
     int active;
 } CrlErrActive;
 
+#ifdef WC_THREAD_LS_T_IS_REAL
 static THREAD_LS_T CrlErrActive crlErrActive;
+#endif
 
 /* Record the CRL failure the CRL error callback reads. */
 static void CrlFailSet(CrlErrSnap* snap, int field, int reason, int condition)
@@ -711,39 +714,74 @@ static void CrlFailSet(CrlErrSnap* snap, int field, int reason, int condition)
     snap->extSz = 0;
 }
 
-/* Publish snap for this thread, call crlErrorCb, then store the detail.
+/* Copy snap onto the CRL. The callback reads these fields. */
+static void CrlPublish(WOLFSSL_CRL* crl, const CrlErrSnap* snap)
+{
+    if (crl == NULL) {
+        return;
+    }
+    crl->error_field = snap->field;
+    crl->error_reason = snap->reason;
+    crl->error_condition = snap->condition;
+    crl->error_role = snap->role;
+    crl->error_extOid = snap->extOid;
+    crl->error_extOidData = snap->extData;
+    crl->error_extOidSz = snap->extSz;
+}
+
+/* Publish snap, call crlErrorCb, then store the detail.
  * A nested call keeps the caller's detail. */
 static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
     const CrlErrSnap* snap)
 {
-    CrlErrActive saved;
     int cbRet;
+#ifdef WC_THREAD_LS_T_IS_REAL
+    CrlErrActive saved;
 
     saved = crlErrActive;
     crlErrActive.crl = crl;
     crlErrActive.snap = *snap;
     crlErrActive.active = 1;
+#else
+    CrlErrSnap savedSnap;
+    int nested = 0;
+
+    if (crl != NULL) {
+        nested = crl->error_cbDepth;
+        savedSnap.field = crl->error_field;
+        savedSnap.reason = crl->error_reason;
+        savedSnap.condition = crl->error_condition;
+        savedSnap.role = crl->error_role;
+        savedSnap.extOid = crl->error_extOid;
+        savedSnap.extData = crl->error_extOidData;
+        savedSnap.extSz = crl->error_extOidSz;
+        crl->error_cbDepth = nested + 1;
+    }
+    CrlPublish(crl, snap);
+#endif
 
     cbRet = cm->crlCb(ret, crl, cm, cm->crlCbCtx);
 
+#ifdef WC_THREAD_LS_T_IS_REAL
     crlErrActive = saved;
-
+    CrlPublish(crl, snap);
+#else
     if (crl != NULL) {
-        crl->error_field = snap->field;
-        crl->error_reason = snap->reason;
-        crl->error_condition = snap->condition;
-        crl->error_role = snap->role;
-        crl->error_extOid = snap->extOid;
-        crl->error_extOidData = snap->extData;
-        crl->error_extOidSz = snap->extSz;
+        crl->error_cbDepth = nested;
+        if (nested > 0) {
+            CrlPublish(crl, &savedSnap);
+        }
     }
+#endif
     return cbRet;
 }
 
+#ifdef WC_THREAD_LS_T_IS_REAL
 static int CrlSnapActive(WOLFSSL_CRL* crl)
 {
     return crlErrActive.active && (crlErrActive.crl == crl);
 }
+#endif
 
 /* Classify a CRL load error. signerFound selects a missing cRLSign bit. */
 static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
@@ -784,9 +822,19 @@ static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
         condition = WC_CEV_COND_CRL_EXPIRED;
     }
 
+    /* The original parser reports an unknown critical extension as
+     * ASN_PARSE_E. The saved OID still names that extension. */
+    if ((dcrl != NULL) && (dcrl->crlExtOidData != NULL) &&
+            ((error == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E)) ||
+             (error == WC_NO_ERR_TRACE(ASN_PARSE_E)))) {
+        field = WC_CEV_FIELD_EXTENSION;
+        reason = WC_CEV_REASON_UNSUPPORTED;
+        condition = WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL;
+    }
+
     CrlFailSet(snap, field, reason, condition);
-    if ((error == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E)) && (dcrl != NULL) &&
-            (dcrl->crlExtOidData != NULL)) {
+    if ((dcrl != NULL) && (dcrl->crlExtOidData != NULL) &&
+            (condition == WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL)) {
         snap->extOid = dcrl->crlExtOid;
         snap->extData = dcrl->crlExtOidData;
         snap->extSz = dcrl->crlExtOidSz;
@@ -1345,33 +1393,41 @@ int BufferLoadCRL(WOLFSSL_CRL* crl, const byte* buff, long sz, int type,
 
 int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl)
 {
+#ifdef WC_THREAD_LS_T_IS_REAL
     if (CrlSnapActive(crl)) {
         return crlErrActive.snap.field;
     }
+#endif
     return (crl != NULL) ? crl->error_field : 0;
 }
 
 int wolfSSL_CRL_get_error_reason(WOLFSSL_CRL* crl)
 {
+#ifdef WC_THREAD_LS_T_IS_REAL
     if (CrlSnapActive(crl)) {
         return crlErrActive.snap.reason;
     }
+#endif
     return (crl != NULL) ? crl->error_reason : 0;
 }
 
 int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl)
 {
+#ifdef WC_THREAD_LS_T_IS_REAL
     if (CrlSnapActive(crl)) {
         return crlErrActive.snap.condition;
     }
+#endif
     return (crl != NULL) ? crl->error_condition : 0;
 }
 
 int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl)
 {
+#ifdef WC_THREAD_LS_T_IS_REAL
     if (CrlSnapActive(crl)) {
         return crlErrActive.snap.role;
     }
+#endif
     return (crl != NULL) ? crl->error_role : 0;
 }
 
@@ -1380,11 +1436,14 @@ const unsigned char* wolfSSL_CRL_get_error_ext_oid(WOLFSSL_CRL* crl, int* sz)
     const byte* data;
     word32 dataSz;
 
+#ifdef WC_THREAD_LS_T_IS_REAL
     if (CrlSnapActive(crl)) {
         data = crlErrActive.snap.extData;
         dataSz = crlErrActive.snap.extSz;
     }
-    else if (crl != NULL) {
+    else
+#endif
+    if (crl != NULL) {
         data = crl->error_extOidData;
         dataSz = crl->error_extOidSz;
     }

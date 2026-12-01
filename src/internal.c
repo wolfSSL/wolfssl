@@ -17958,6 +17958,8 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                                                         ProcPeerCertArgs* args)
 {
     int verify_ok = 0, use_cb = 0, ret = cert_err;
+    /* 1 while every verify callback has returned its first argument. */
+    int echoedOk = 1;
     void *heap;
 
     if (cm == NULL) {
@@ -18022,8 +18024,13 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
     #ifndef NO_WOLFSSL_CM_VERIFY
         /* non-zero return code indicates failure override */
         if (cm->verifyCallback != NULL) {
+            int cbRet;
+
             store->userCtx = cm;
-            if (StoreCtxCallVerifyCb(cm->verifyCallback, verify_ok, store)) {
+            cbRet = StoreCtxCallVerifyCb(cm->verifyCallback, verify_ok, store);
+            if (cbRet != verify_ok)
+                echoedOk = 0;
+            if (cbRet) {
                 if (cert_err != 0) {
                     WOLFSSL_MSG("Verify CM callback overriding error!");
                     ret = 0;
@@ -18042,8 +18049,10 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                 /* Like in OpenSSL, the cert verify callback replaces the
                  * verification and its result is final. The verify callback
                  * is reached through X509_verify_cert(). Neither is called
-                 * when the client sent no cert. */
+                 * when the client sent no cert. Its return is not the
+                 * verify callback's first argument. */
                 callVerifyCb = 0;
+                echoedOk = 0;
                 if (args->totalCerts == 0 &&
                         ssl->options.side == WOLFSSL_SERVER_END) {
                     WOLFSSL_MSG("No client cert for cert verify callback");
@@ -18076,8 +18085,12 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
     #endif
             /* non-zero return code indicates failure override */
             if (callVerifyCb && ssl->verifyCallback) {
-                if (StoreCtxCallVerifyCb(ssl->verifyCallback, verify_ok,
-                        store)) {
+                int cbRet = StoreCtxCallVerifyCb(ssl->verifyCallback, verify_ok,
+                        store);
+
+                if (cbRet != verify_ok)
+                    echoedOk = 0;
+                if (cbRet) {
                     if (cert_err != 0) {
                         WOLFSSL_MSG("Verify callback overriding error!");
                         ret = 0;
@@ -18091,8 +18104,12 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
     (defined(OPENSSL_ALL) || defined(WOLFSSL_QT))
             if (callVerifyCb && SSL_STORE(ssl) != NULL &&
                     SSL_STORE(ssl)->verify_cb != NULL) {
-                if (StoreCtxCallVerifyCb(SSL_STORE(ssl)->verify_cb, verify_ok,
-                        store)) {
+                int cbRet = StoreCtxCallVerifyCb(SSL_STORE(ssl)->verify_cb,
+                        verify_ok, store);
+
+                if (cbRet != verify_ok)
+                    echoedOk = 0;
+                if (cbRet) {
                     if (cert_err != 0) {
                         WOLFSSL_MSG("Store Verify callback overriding error!");
                         ret = 0;
@@ -18124,6 +18141,18 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
 
     (void)heap;
 
+    /* This check runs only when every callback returned the value it was
+     * given. A different return is the existing accept or reject rule. */
+    if (echoedOk && (ret != cert_err)) {
+    #ifdef HAVE_WOLFSSL_MSG_EX
+        WOLFSSL_MSG_EX("Verify callback returned its argument and the "
+            "verify result changed from %d to %d", cert_err, ret);
+    #else
+        WOLFSSL_MSG("Verify callback returned its argument and the "
+            "verify result changed");
+    #endif
+    }
+
     return ret;
 }
 
@@ -18138,6 +18167,12 @@ static void VerifyCallbackObserve(WOLFSSL* ssl, ProcPeerCertArgs* args, int err)
 
 #ifndef NO_WOLFSSL_CM_VERIFY
     if ((SSL_CM(ssl) != NULL) && (SSL_CM(ssl)->verifyCallback != NULL)) {
+        haveCb = 1;
+    }
+#endif
+#if defined(WOLFSSL_LOCAL_X509_STORE) && \
+    (defined(OPENSSL_ALL) || defined(WOLFSSL_QT))
+    if ((SSL_STORE(ssl) != NULL) && (SSL_STORE(ssl)->verify_cb != NULL)) {
         haveCb = 1;
     }
 #endif
@@ -20627,22 +20662,17 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     WOLFSSL_MSG("No peer cert from Client");
                     ret = NO_PEER_CERT;
                     WOLFSSL_ERROR_VERBOSE(ret);
-                    /* Name the empty Certificate on the verify callback
-                     * before the alert. Returning non-zero accepts it. */
-                    if (SSL_CM(ssl) != NULL)
-                        ret = DoVerifyCallback(SSL_CM(ssl), ssl, ret, args);
-                    if (ret != 0)
-                        DoCertFatalAlert(ssl, ret);
+                    /* There is no certificate. Existing verify callbacks
+                     * read the current certificate, so this error stays a
+                     * fatal alert. */
+                    DoCertFatalAlert(ssl, ret);
                 }
                 else if ((ssl->options.side == WOLFSSL_CLIENT_END) &&
                          IsAtLeastTLSv1_2(ssl)) {
                     WOLFSSL_MSG("No peer cert from Server");
                     ret = NO_PEER_CERT;
                     WOLFSSL_ERROR_VERBOSE(ret);
-                    if (SSL_CM(ssl) != NULL)
-                        ret = DoVerifyCallback(SSL_CM(ssl), ssl, ret, args);
-                    if (ret != 0)
-                        SendAlert(ssl, alert_fatal, decode_error);
+                    SendAlert(ssl, alert_fatal, decode_error);
                 }
             }
 
@@ -21626,9 +21656,13 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             #endif /* HAVE_SECURE_RENEGOTIATION */
             } /* if (count > 0) */
 
-            /* The leaf callback already ran. A second call would report
-             * the same error again. */
+            /* A fatal error found while parsing the leaf. Skip it when
+             * the leaf callback already reported this error. The callback
+             * cannot accept the certificate. */
             if (args->fatal && ret != 0) {
+                if (ret != args->leafVerifyErr) {
+                    VerifyCallbackObserve(ssl, args, ret);
+                }
                 goto exit_ppc;
             }
 

@@ -13948,17 +13948,9 @@ int DoTls13Finished(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             (!ssl->options.havePeerCert || !ssl->options.havePeerVerify)) {
             ret = NO_PEER_CERT; /* NO_PEER_VERIFY */
             WOLFSSL_MSG("TLS v1.3 client did not present peer cert");
-            /* An empty Certificate has no decoded cert. A certificate
-             * without CertificateVerify stays this error with no condition. */
-        #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
-            if (!ssl->options.havePeerCert && (SSL_CM(ssl) != NULL)) {
-                ProcPeerCertArgs noCertArgs;
-                XMEMSET(&noCertArgs, 0, sizeof(noCertArgs));
-                ret = DoVerifyCallback(SSL_CM(ssl), ssl, ret, &noCertArgs);
-            }
-        #endif
-            if (ret != 0)
-                DoCertFatalAlert(ssl, ret);
+            /* No certificate to hand to the verify callback. The alert
+             * and this error stay as they were. */
+            DoCertFatalAlert(ssl, ret);
             goto cleanup;
         }
     }
@@ -13973,15 +13965,7 @@ int DoTls13Finished(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                 (!ssl->options.havePeerCert || !ssl->options.havePeerVerify)) {
             ret = NO_PEER_CERT;
             WOLFSSL_MSG("TLS v1.3 server did not present peer cert");
-        #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
-            if (!ssl->options.havePeerCert && (SSL_CM(ssl) != NULL)) {
-                ProcPeerCertArgs noCertArgs;
-                XMEMSET(&noCertArgs, 0, sizeof(noCertArgs));
-                ret = DoVerifyCallback(SSL_CM(ssl), ssl, ret, &noCertArgs);
-            }
-        #endif
-            if (ret != 0)
-                DoCertFatalAlert(ssl, ret);
+            DoCertFatalAlert(ssl, ret);
             goto cleanup;
         }
     }

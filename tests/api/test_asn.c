@@ -2691,7 +2691,7 @@ int test_DecodeExtensions_der_boolean(void)
         };
         /* Positive 128. The 7-bit limit rejects it. That is not condition 35. */
         static const byte bigPath[] = {
-            0x30, 0x08, 0x01, 0x01, 0xFF, 0x02, 0x02, 0x00, 0x80
+            0x30, 0x07, 0x01, 0x01, 0xFF, 0x02, 0x02, 0x00, 0x80
         };
 
         wc_InitDecodedCert(&cert, negPath, (word32)sizeof(negPath), NULL);

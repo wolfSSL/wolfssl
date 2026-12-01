@@ -709,6 +709,25 @@ static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
     }
 }
 
+/* Certificates already on the chain are below this one. Depth 0 is the
+ * end entity. A later certificate is a signer. */
+static int StoreCtxRole(WOLFSSL_X509_STORE_CTX* ctx)
+{
+    int depth = 0;
+
+    if (ctx == NULL) {
+        return WC_CEV_ROLE_CANDIDATE;
+    }
+    if (ctx->chain != NULL) {
+        depth = wolfSSL_sk_X509_num(ctx->chain);
+    }
+    depth += ctx->peerCertDepth;
+    if (depth > 0) {
+        return WC_CEV_ROLE_SIGNER;
+    }
+    return WC_CEV_ROLE_CANDIDATE;
+}
+
 /* Verify ctx->current_cert against the store.
  *
  * <cbRejected> is an out-parameter, never NULL. It is set to 1 when the
@@ -751,6 +770,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
                     WOLFSSL_FILETYPE_ASN1, 0, &crlRet, ctx);
+        ctx->error_role = StoreCtxRole(ctx);
         savedField = ctx->error_field;
         savedReason = ctx->error_reason;
         savedCondition = ctx->error_condition;
@@ -844,7 +864,9 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
         ret = X509StoreVerifyCertDate(ctx, ret);
         /* Like OpenSSL, report a cert that verified only once. */
         if (!accepted || ret != WOLFSSL_SUCCESS) {
+            StoreCtxOverlayError(ctx, ret);
             SetupStoreCtxError(ctx, ret);
+            ctx->error_role = StoreCtxRole(ctx);
             ret = ret == WOLFSSL_SUCCESS ? 1 : 0;
             if (verifyCb != NULL) {
                 if (X509StoreCallVerifyCb(ctx, verifyCb, ret) == 1) {

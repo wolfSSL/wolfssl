@@ -41029,6 +41029,8 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
 {
     DECL_ASNGETDATA(dataASN, crlASN_Length);
     int ret = 0;
+    /* A failed nextUpdate still decodes the rest of the CRL. */
+    int crlDateErr = 0;
     /* Default version - v1 = 0 */
     byte version = 0;
     word32 idx = 0;
@@ -41156,8 +41158,8 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
                  !XVALIDATE_DATE(dcrl->nextDate, dcrl->nextDateFormat, ASN_AFTER,
                             MAX_DATE_SIZE)) {
                 WOLFSSL_MSG("CRL after date is no longer valid");
-                ret = CRL_CERT_DATE_ERR;
-                WOLFSSL_ERROR_VERBOSE(ret);
+                crlDateErr = CRL_CERT_DATE_ERR;
+                WOLFSSL_ERROR_VERBOSE(crlDateErr);
             }
         }
     #endif /* !NO_ASN_TIME && !WOLFSSL_NO_CRL_DATE_CHECK */
@@ -41196,6 +41198,10 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     if (ret == 0) {
         /* Find signer and verify signature. */
         ret = PaseCRL_CheckSignature(dcrl, sigParams, sigParamsSz, buff, cm);
+    }
+    /* The date failed and the CRL decoded. A later parse error stands. */
+    if ((ret == 0) && (crlDateErr != 0)) {
+        ret = crlDateErr;
     }
 
     FREE_ASNGETDATA(dataASN, dcrl->heap);

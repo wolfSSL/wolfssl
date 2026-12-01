@@ -2908,6 +2908,9 @@ struct WOLFSSL_CRL {
 #endif
     void*                 heap;          /* heap hint for dynamic memory */
     /* Detail for crlErrorCb. Valid during that call. */
+#ifndef WC_THREAD_LS_T_IS_REAL
+    int                   error_cbDepth; /* Nested crlErrorCb calls on this CRL. */
+#endif
     int                   error_field;
     int                   error_reason;
     int                   error_condition;

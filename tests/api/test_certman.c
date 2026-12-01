@@ -6320,6 +6320,9 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
     EXPECT_DECLS;
 #if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CM_VERIFY)
+    /* Apple native validation uses the system trust store for this chain.
+     * These cases check wolfSSL's own verifier. */
+#ifndef WOLFSSL_APPLE_NATIVE_CERT_VALIDATION
     struct {
         const char* file;
         int minRsa;
@@ -6332,19 +6335,26 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
     } cases[] = {
         /* The peer sent the issuer. That certificate is not a CA. */
         { "./certs/test/cert-detail/chain-signer-not-ca.pem", 0, 0,
-          ASN_NO_SIGNER_E, WC_CEV_FIELD_CHAIN, WC_CEV_REASON_NO_SIGNER,
-          WC_CEV_COND_CERT_NOT_CA, WC_CEV_ROLE_CANDIDATE },
-        /* The issuer is a CA and its key usage omits keyCertSign. */
+          WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), WC_CEV_FIELD_CHAIN,
+          WC_CEV_REASON_NO_SIGNER, WC_CEV_COND_CERT_NOT_CA,
+          WC_CEV_ROLE_CANDIDATE },
+#ifndef ALLOW_INVALID_CERTSIGN
+        /* The issuer is a CA and its key usage omits keyCertSign.
+         * ALLOW_INVALID_CERTSIGN accepts this certificate. */
         { "./certs/test/cert-detail/chain-signer-no-certsign.pem", 0, 0,
-          NOT_CA_ERROR, WC_CEV_FIELD_CHAIN, WC_CEV_REASON_CONSTRAINT,
-          WC_CEV_COND_CERT_ISSUER_KU, WC_CEV_ROLE_SIGNER },
+          WC_NO_ERR_TRACE(NOT_CA_ERROR), WC_CEV_FIELD_CHAIN,
+          WC_CEV_REASON_CONSTRAINT, WC_CEV_COND_CERT_ISSUER_KU,
+          WC_CEV_ROLE_SIGNER },
+#endif
         /* Every key is 2048 bits. Ask for more. The CA is checked first. */
         { "./certs/test/cert-detail/chain-good.pem", 4096, 0,
-          RSA_KEY_SIZE_E, WC_CEV_FIELD_SPKI, WC_CEV_REASON_POLICY,
-          WC_CEV_COND_CERT_KEY_TOO_SMALL, WC_CEV_ROLE_SIGNER },
+          WC_NO_ERR_TRACE(RSA_KEY_SIZE_E), WC_CEV_FIELD_SPKI,
+          WC_CEV_REASON_POLICY, WC_CEV_COND_CERT_KEY_TOO_SMALL,
+          WC_CEV_ROLE_SIGNER },
     #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
         { "./certs/test/cert-detail/chain-good.pem", 0, 1,
-          MAX_CHAIN_ERROR, WC_CEV_FIELD_NONE, WC_CEV_REASON_NONE,
+          WC_NO_ERR_TRACE(MAX_CHAIN_ERROR), WC_CEV_FIELD_NONE,
+          WC_CEV_REASON_NONE,
           WC_CEV_COND_TLS_CHAIN_TOO_LONG, WC_CEV_ROLE_SIGNER },
     #endif
     };
@@ -6384,10 +6394,11 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
         ExpectIntEQ(verifyDetail.role, cases[i].role);
         if (test_ctx.c_ssl != NULL) {
             ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
-                WC_NO_ERR_TRACE(cases[i].error));
+                cases[i].error);
         }
         test_ssl_memio_cleanup(&test_ctx);
     }
+#endif
 
     /* A server that requires a client certificate and gets none. */
     {
@@ -6407,10 +6418,9 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
             ExpectIntNE(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
                 TEST_SUCCESS);
         }
-        ExpectIntGT(verifyDetail.calls, 0);
-        ExpectIntEQ(verifyDetail.ok, 0);
-        ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_TLS_NO_PEER_CERT);
-        ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_NONE);
+        /* An empty Certificate has no certificate for the callback.
+         * The error is still NO_PEER_CERT. */
+        ExpectIntEQ(verifyDetail.calls, 0);
         if (test_ctx.s_ssl != NULL) {
             ExpectIntEQ(wolfSSL_get_error(test_ctx.s_ssl, 0),
                 WC_NO_ERR_TRACE(NO_PEER_CERT));
