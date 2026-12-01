@@ -98834,13 +98834,15 @@ static wc_test_ret_t mp_test_mulmod_sqrmod(mp_int* a, mp_int* b, mp_int* m,
     if (ret == MP_OKAY)
         ret = mp_set(m, 0x65);
     if (ret == MP_OKAY)
-        ret = mp_sqrmod(a, m, r);              /* reference */
+        ret = mp_sqrmod(a, m, r);              /* reference: 7^2 mod 101 = 49 */
     if (ret == MP_OKAY)
         ret = mp_set(m, 0x65);
     if (ret == MP_OKAY)
         ret = mp_sqrmod(a, m, m);              /* result aliases modulus */
     if (ret != MP_OKAY)
         return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp_d(r, 49) != MP_EQ)
+        return WC_TEST_RET_ENC_NC;
     if (mp_cmp(m, r) != MP_EQ)
         return WC_TEST_RET_ENC_NC;
     /* Zero operand short-circuit in _sp_sqrmod. */
