@@ -47049,14 +47049,17 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef HAVE_EX_DATA
             /* Only the cache keeps a copy of the ex_data */
             if (sess->type == WOLFSSL_SESSION_TYPE_CACHE || !sess->ownExData) {
-                (void)wolfSSL_DupSessionEx(sess, ssl->session, 1, 0, NULL,
+                (void)wolfSSL_DupSession(sess, ssl->session, 1, 0, NULL,
                         NULL, NULL);
-                SessionDropExDataCopy(ssl->session);
+                XMEMSET(&ssl->session->ex_data, 0,
+                        sizeof(WOLFSSL_CRYPTO_EX_DATA));
+                ssl->session->ownExData = 0;
             }
             else
 #endif
             {
-                (void)wolfSSL_DupSession(sess, ssl->session, 1);
+                (void)wolfSSL_DupSession(sess, ssl->session, 1, 1,
+                                         NULL, NULL, NULL);
             }
             /* Restore the fake ID */
             XMEMCPY(ssl->session->sessionID, bogusID, ID_LEN);
