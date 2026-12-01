@@ -6306,7 +6306,8 @@ int test_wolfSSL_CertVerifyDetail(void)
 }
 
 #if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    !defined(NO_WOLFSSL_CM_VERIFY)
+    !defined(NO_WOLFSSL_CM_VERIFY) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
 static int verifyDetailDepth0(WOLFSSL_CTX* ctx)
 {
     wolfSSL_CTX_set_verify_depth(ctx, 0);

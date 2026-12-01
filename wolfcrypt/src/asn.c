@@ -41199,8 +41199,12 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         /* Find signer and verify signature. */
         ret = PaseCRL_CheckSignature(dcrl, sigParams, sigParamsSz, buff, cm);
     }
-    /* The date failed and the CRL decoded. A later parse error stands. */
-    if ((ret == 0) && (crlDateErr != 0)) {
+    /* The date failed and the CRL decoded. A missing signer or a bad
+     * signature does not replace that verdict. A parse error stands. */
+    if ((crlDateErr != 0) &&
+            ((ret == 0) ||
+             (ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) ||
+             (ret == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)))) {
         ret = crlDateErr;
     }
 
