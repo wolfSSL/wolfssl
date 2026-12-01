@@ -69,10 +69,6 @@
  *  27. wc_GetDecodedCertSubject/Issuer/Serial ... :23291,:23314,:23335
  *
  * RESIDUALS (documented inline near each, and summarized at EOF):
- *   - DecodeBasicCaConstraint() :20020 (pathLength > WOLFSSL_MAX_PATH_LEN)
- *     is unreachable once :20016 rejects pathLength >= 128: with
- *     WOLFSSL_MAX_PATH_LEN==127 every value that survives :20016 is <= 127,
- *     so the ">" can never be true in this configuration.
  *   - CheckDate() :22440 / DecodeCertInternal() :22609,:22621 "!
  *     AsnSkipDateCheck" operand: AsnSkipDateCheck is the compile-time
  *     `#define AsnSkipDateCheck 0` unless WC_ASN_RUNTIME_DATE_CHECK_CONTROL
@@ -1181,7 +1177,7 @@ static void wb_decode_general_name_uri(void) { WB_NOTE("WOLFSSL_NO_ASN_STRICT; s
  *   :20005  SEQ.length != 0 (non-empty BasicConstraints)
  *   :20010  CA.length!=0 && !innerIsCA   (encoded-false CA boolean rejected)
  *   :20016  *pathLength >= (1<<7)
- *   :20020  *pathLength > WOLFSSL_MAX_PATH_LEN -- RESIDUAL, see file header.
+ *   :20020  *pathLength > WOLFSSL_MAX_PATH_LEN in the limited-path variant.
  * ------------------------------------------------------------------------- */
 static void wb_decode_basic_ca_constraint(void)
 {
@@ -1209,8 +1205,7 @@ static void wb_decode_basic_ca_constraint(void)
      * MSB of 0x80 is set): triggers :20016 true. */
     static const byte bcPathLen128[] =
         { 0x30,0x07, 0x01,0x01,0xFF, 0x02,0x02,0x00,0x80 };
-    /* CA=TRUE + pathLen=127 (fits in 7 bits, valid, also the maximum
-     * WOLFSSL_MAX_PATH_LEN, so :20020 stays false here too). */
+    /* CA=TRUE + pathLen=127 fits in 7 bits and exceeds a lower limit. */
     static const byte bcPathLen127[] =
         { 0x30,0x06, 0x01,0x01,0xFF, 0x02,0x01,0x7F };
 
@@ -1244,8 +1239,13 @@ static void wb_decode_basic_ca_constraint(void)
     isCa = 0; pathLen = 0; pathLenSet = 0;
     ret = DecodeBasicCaConstraint(bcPathLen127, (int)sizeof(bcPathLen127),
             &isCa, &pathLen, &pathLenSet);
+#if WOLFSSL_MAX_PATH_LEN < 127
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E),
+            "pathLength==127 exceeds the configured upper bound");
+#else
     WB_CHECK(ret == 0 && pathLen == 127 && pathLenSet == 1,
-            "pathLength==127 (false, also :20020 false -- see residual note)");
+            "pathLength==127 fits the configured upper bound");
+#endif
 }
 
 /* ------------------------------------------------------------------------- *

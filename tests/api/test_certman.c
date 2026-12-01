@@ -5337,6 +5337,9 @@ int test_various_pathlen_chains(void)
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
 #if defined(NO_WOLFSSL_CLIENT) && defined(NO_WOLFSSL_SERVER)
     ExpectIntEQ(test_chainG(cm), -1);
+#elif WOLFSSL_MAX_PATH_LEN < 100
+    /* The first intermediate carries pathLenConstraint 100. */
+    ExpectIntEQ(test_chainG(cm), -2);
 #else
     ExpectIntEQ(test_chainG(cm), 0);
 #endif /* NO_WOLFSSL_CLIENT && NO_WOLFSSL_SERVER */
