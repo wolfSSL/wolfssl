@@ -497,13 +497,18 @@ install modules_install:
 # note, must supply $(MODULE_TOP) as the src value for clean so that Kbuild is included, else
 # the top Makefile (which is not for the kernel build) would be included here.
 clean:
-	+$(MAKE) $(QFLAG) $(NO_SILENT) -C $(KERNEL_ROOT) M=$(MODULE_TOP) src=$(MODULE_TOP) clean
+	-+test -z '$(KERNEL_ROOT)' || $(MAKE) $(QFLAG) $(NO_SILENT) -C $(KERNEL_ROOT) M=$(MODULE_TOP) src=$(MODULE_TOP) clean
 	$(RM) -rf '$(MODULE_TOP)/linuxkm'
 	$(RM) -rf '$(MODULE_TOP)/wolfcrypt'
 	$(RM) -rf '$(MODULE_TOP)/src'
 	$(RM) -rf '$(MODULE_TOP)/libwolfssl-user-build'
 	$(RM) -f '$(MODULE_TOP)/linuxkm-fips-hash'
-
+	# explicitly remove the artifacts normally removed by the Kbuild
+	# recursive clean, in case it couldn't execute:
+	$(RM) -f '$(MODULE_TOP)'/$(LIBWOLFSSL_NAME).{ko,ko.signed,o,mod,mod.c,mod.o} \
+	    '$(MODULE_TOP)'/modules.order '$(MODULE_TOP)'/Module.symvers \
+	    '$(MODULE_TOP)'/.*.cmd
+	$(RM) -rf '$(MODULE_TOP)/.tmp_versions'
 .PHONY: check
 check:
 
