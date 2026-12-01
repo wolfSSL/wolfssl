@@ -52,6 +52,8 @@ int test_wolfssl_EVP_aes_gcm_zeroLen(void);
 int test_wolfSSL_EVP_aes_256_ccm(void);
 int test_wolfSSL_EVP_aes_192_ccm(void);
 int test_wolfSSL_EVP_aes_128_ccm(void);
+int test_evp_cipher_aes_ccm_message_iv(void);
+int test_evp_cipher_aes_ccm_iv_lifecycle(void);
 int test_wolfssl_EVP_aes_ccm(void);
 int test_wolfssl_EVP_aes_ccm_zeroLen(void);
 int test_wolfssl_EVP_chacha20(void);
@@ -68,8 +70,10 @@ int test_wolfssl_EVP_sm4_cbc(void);
 int test_wolfssl_EVP_sm4_ctr(void);
 int test_wolfssl_EVP_sm4_iv(void);
 int test_wolfssl_EVP_sm4_aead_iv_gen(void);
+int test_evp_cipher_sm4_gcm_message_iv(void);
 int test_wolfssl_EVP_sm4_gcm_zeroLen(void);
 int test_wolfssl_EVP_sm4_gcm(void);
+int test_evp_cipher_sm4_ccm_message_iv(void);
 int test_wolfssl_EVP_sm4_ccm_zeroLen(void);
 int test_wolfssl_EVP_sm4_ccm(void);
 int test_wolfSSL_EVP_rc4(void);
@@ -113,6 +117,8 @@ int test_evp_cipher_cfb1_length_overflow(void);
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_aes_256_ccm),            \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_aes_192_ccm),            \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_aes_128_ccm),            \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aes_ccm_message_iv),      \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aes_ccm_iv_lifecycle),    \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aes_ccm),                \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aes_ccm_zeroLen),        \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_chacha20),               \
@@ -129,8 +135,10 @@ int test_evp_cipher_cfb1_length_overflow(void);
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_ctr),                \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_iv),                 \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_aead_iv_gen),        \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_sm4_gcm_message_iv),      \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_gcm_zeroLen),        \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_gcm),                \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_sm4_ccm_message_iv),      \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_ccm_zeroLen),        \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_ccm),                \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_rc4),                    \
