@@ -890,6 +890,11 @@ int test_wc_Pkcs11_ValueRead(void)
     test_pkcs11_rd_ret_len = sizeof(kemPub);
     test_pkcs11_rd_data = kemPub;
     ExpectIntEQ(wc_MlKemKey_MakeKey(&kem, &rng), 0);
+#ifdef TEST_PKCS11_RD_MLKEM_DEC
+    /* A token-held private key must not be decapsulated in software. */
+    ExpectIntEQ(wc_MlKemKey_Decapsulate(&kem, ss, ct, sizeof(ct)),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+#endif
     test_pkcs11_rd_data = NULL;
 #endif
     wc_MlKemKey_Free(&kem);

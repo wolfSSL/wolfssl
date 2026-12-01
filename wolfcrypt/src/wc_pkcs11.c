@@ -4973,8 +4973,8 @@ static int Pkcs11MlKemKeyGen(Pkcs11Session* session, MlKemKey* key)
         session->func->C_DestroyObject(session->handle, pubKey);
     }
     if (ret == 0 && privKey != NULL_PTR) {
+        /* Private key stays on the token; no local private material is set. */
         key->devCtx = (void*)(wc_ptr_t)privKey;
-        key->flags |= MLKEM_FLAG_PRIV_SET;
     }
     else if (ret != 0 && privKey != NULL_PTR) {
         session->func->C_DestroyObject(session->handle, privKey);
