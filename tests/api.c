@@ -28587,6 +28587,25 @@ static int test_wolfSSL_d2i_OCSP_CERTID(void)
         }
     }
 
+    /* A failed decode into a caller supplied cert ID must not leave a
+     * dangling status pointer, so freeing the cert ID afterwards is safe. */
+    {
+        WOLFSSL_OCSP_CERTID* certId = NULL;
+        const unsigned char* badPtr = &rawCertId[0];
+
+        rawCertIdPtr = &rawCertId[0];
+        ExpectNotNull(certId = wolfSSL_d2i_OCSP_CERTID(NULL, &rawCertIdPtr,
+                    sizeof(rawCertId)));
+        /* Truncated input, the outer SEQUENCE claims more bytes than given. */
+        ExpectNull(wolfSSL_d2i_OCSP_CERTID(&certId, &badPtr, 10));
+        ExpectNotNull(certId);
+        if (certId != NULL)
+            ExpectNull(certId->status);
+        /* Only free on success, otherwise this would be the double free. */
+        if (EXPECT_SUCCESS())
+            wolfSSL_OCSP_CERTID_free(certId);
+    }
+
     /* The below tests should fail when passed bad parameters. NULL should
      * always be returned. */
     {
