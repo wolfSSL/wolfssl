@@ -193,6 +193,29 @@ static DNS_entry* wb_mk_dns(const char* name, int len, int type)
 #ifndef IGNORE_NAME_CONSTRAINTS
 static void wb_match_base_name(void)
 {
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    WB_CHECK(wolfssl_local_MatchBaseName(ASN_DNS_TYPE, "a.com", 5,
+                "a.com", -1) == 0, "negative base length");
+    WB_CHECK(wolfssl_local_MatchDnsConstraintWildcard("*.a.com", 7,
+                "a.com", -1, 1) == 0, "wildcard with negative base length");
+    WB_CHECK(wolfssl_local_MatchBaseName(ASN_RFC822_TYPE, "u@b.a.com", 9,
+                ".a.com", 6) == 1, "mailbox on a constrained subdomain");
+    WB_CHECK(wolfssl_local_MatchBaseName(ASN_RFC822_TYPE, "u@a.com", 7,
+                ".a.com", 6) == 0, "mailbox at the excluded subtree apex");
+    WB_CHECK(Rfc822LocalPartOk("@", 1) == 0,
+             "one-byte local part cannot quote an at sign");
+    WB_CHECK(Rfc822LocalPartOk("\"a@b", 4) == 0,
+             "local part missing its closing quote");
+    WB_CHECK(Rfc822LocalPartOk("\"a@b\"", 5) == 1,
+             "local part with an at sign and balanced quotes");
+    WB_CHECK(CnMayBeHostName("B.example", 9) == 1, "uppercase host name");
+    WB_CHECK(CnMayBeHostName("1.example", 9) == 1, "numeric host label");
+    WB_CHECK(CnMayBeHostName("*", 1) == 1, "wildcard host name");
+    WB_CHECK(CnMayBeHostName("\xC3\xA9.example", 10) == 1,
+             "UTF-8 host label");
+    WB_CHECK(CnMayBeHostName("a b", 3) == 0, "space in common name");
+#endif
+
     WB_NOTE("MatchBaseName(): trailing-dot trim to empty [:18555]");
     /* A name starting with '.' is rejected before the base is looked at,
      * even when the base covers every DNS name. */
