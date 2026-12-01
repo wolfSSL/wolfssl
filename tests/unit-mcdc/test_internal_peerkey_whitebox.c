@@ -586,7 +586,9 @@ static int wb_decode_peer_key(const char* path, int sizeError)
         goto done;
 
     ssl->options.minRsaKeySz = 512;
+#if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448)
     ssl->options.minEccKeySz = 128;
+#endif
     if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0 || ret != sizeError)
         goto done;
     ret = WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
@@ -620,8 +622,10 @@ static int wb_peer_key_policy(void)
     int failed = wb_decode_peer_key("./certs/server-cert.der",
         WC_NO_ERR_TRACE(RSA_KEY_SIZE_E));
 #ifdef HAVE_ECC
-    failed |= wb_decode_peer_key("./certs/server-ecc.der",
-        WC_NO_ERR_TRACE(ECC_KEY_SIZE_E));
+    if (wc_ecc_get_curve_idx(ECC_SECP256R1) != ECC_CURVE_INVALID) {
+        failed |= wb_decode_peer_key("./certs/server-ecc.der",
+            WC_NO_ERR_TRACE(ECC_KEY_SIZE_E));
+    }
 #endif
 #if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_IMPORT)
     failed |= wb_decode_peer_key("./certs/ed25519/server-ed25519.der",

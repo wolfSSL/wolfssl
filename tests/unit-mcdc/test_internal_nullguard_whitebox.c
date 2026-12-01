@@ -394,7 +394,7 @@ done:
 #endif
 
 #if defined(HAVE_ECC) && defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
-    !defined(NO_ECC256) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
 static int wb_ecc_verify_digest_limits(WbFix* f)
 {
@@ -403,8 +403,18 @@ static int wb_ecc_verify_digest_limits(WbFix* f)
     byte digest[WC_MAX_DIGEST_SIZE + 1];
     byte sig[ECC_MAX_SIG_SIZE];
     word32 sigSz = sizeof(sig);
+    int curveId = ECC_SECP256R1;
+    int keySz;
     int failed = 0;
 
+    if (wc_ecc_get_curve_idx(curveId) == ECC_CURVE_INVALID)
+        curveId = wc_ecc_get_curve_id(0);
+    keySz = wc_ecc_get_curve_size_from_id(curveId);
+    if (keySz <= 0) {
+        puts("internal null-guard white-box: no built-in ECC curve; "
+             "digest limit check skipped");
+        return 0;
+    }
     wb_reset(f);
     if (wc_ecc_init(&key) != 0)
         return 1;
@@ -413,7 +423,7 @@ static int wb_ecc_verify_digest_limits(WbFix* f)
         return 1;
     }
     XMEMSET(digest, 0x24, sizeof(digest));
-    if (wc_ecc_make_key_ex(&rng, 32, &key, ECC_SECP256R1) != 0 ||
+    if (wc_ecc_make_key_ex(&rng, keySz, &key, curveId) != 0 ||
             wc_ecc_sign_hash(digest, 32, sig, &sigSz, &rng, &key) != 0) {
         failed = 1;
         goto done;
@@ -1402,7 +1412,7 @@ int main(void)
     }
 #endif
 #if defined(HAVE_ECC) && defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
-    !defined(NO_ECC256) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_ecc_verify_digest_limits(&f)) {
         puts("internal null-guard white-box: ECC digest limit check failed");
