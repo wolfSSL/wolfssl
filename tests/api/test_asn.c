@@ -6920,10 +6920,37 @@ int test_wc_AsnFeatureCoverage(void)
         word32 pubKeySz = sizeof(pubKey);
         char subject[256];
         word32 subjectSz = sizeof(subject);
+#if !defined(HAVE_SELFTEST)
+        const byte* subjectRaw = NULL;
+        int subjectRawSz = 0;
+#endif
 
         wc_InitDecodedCert(&cert, client_cert_der_2048,
             sizeof_client_cert_der_2048, NULL);
+#if !defined(HAVE_SELFTEST)
+        ExpectIntEQ(wc_GetDecodedCertSubjectRaw(NULL, &subjectRaw,
+            &subjectRawSz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_GetDecodedCertSubjectRaw(&cert, NULL, &subjectRawSz),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_GetDecodedCertSubjectRaw(&cert, &subjectRaw, NULL),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    #if !defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT)
+        ExpectIntEQ(wc_GetDecodedCertSubjectRaw(&cert, &subjectRaw,
+            &subjectRawSz), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    #else
+        ExpectIntEQ(wc_GetDecodedCertSubjectRaw(&cert, &subjectRaw,
+            &subjectRawSz), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    #endif
+#endif
         ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT))
+        ExpectIntEQ(wc_GetDecodedCertSubjectRaw(&cert, &subjectRaw,
+            &subjectRawSz), 0);
+        ExpectTrue(subjectRaw == cert.subjectRaw);
+        ExpectIntEQ(subjectRawSz, cert.subjectRawLen);
+        ExpectIntGT(subjectRawSz, 0);
+#endif
         ExpectIntEQ(wc_GetPubKeyDerFromCert(&cert, pubKey, &pubKeySz), 0);
         ExpectIntGT(pubKeySz, 0);
         ExpectIntEQ(wc_GetDecodedCertSubject(&cert, subject, &subjectSz), 0);
