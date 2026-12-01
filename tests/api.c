@@ -32973,16 +32973,16 @@ static int test_sk_X509_CRL_encode(void)
     !defined(NO_STDIO_FILESYSTEM) && defined(WOLFSSL_CERT_GEN) && \
     !defined(NO_ASN_TIME) && !defined(CRL_STATIC_REVOKED_LIST)
 #ifndef NO_RSA
-    static const char* crlRsaPemFile = "./certs/crl/crlRsaOut.pem";
-    static const char* crlRsaDerFile = "./certs/crl/crlRsaOut.der";
+    static const char* crlRsaPemFile = "./certs/crl/extra-crls/crlRsaOut.pem";
+    static const char* crlRsaDerFile = "./certs/crl/extra-crls/crlRsaOut.der";
     static const char* testRsaKeyFile  = "./certs/ca-key.pem";
     /* Use ca-cert.pem to match ca-key.pem for proper CRL verification */
     static const char* testRsaCertFile = "./certs/ca-cert.pem";
     static const char* revokeRsaCertFile = "./certs/server-cert.pem";
 #endif
 #ifdef HAVE_ECC
-    static const char* crlEccPemFile = "./certs/crl/crlEccOut.pem";
-    static const char* crlEccDerFile = "./certs/crl/crlEccOut.der";
+    static const char* crlEccPemFile = "./certs/crl/extra-crls/crlEccOut.pem";
+    static const char* crlEccDerFile = "./certs/crl/extra-crls/crlEccOut.der";
     static const char* testEccKeyFile  = "./certs/ca-ecc-key.pem";
     /* Use ca-ecc-cert.pem to match ca-ecc-key.pem for proper CRL
      * verification */

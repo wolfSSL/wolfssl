@@ -140,8 +140,8 @@ check_crl() {
     fi
 }
 
-crl_rsa="certs/crl/crlRsaOut.pem"
-crl_ecc="certs/crl/crlEccOut.pem"
+crl_rsa="certs/crl/extra-crls/crlRsaOut.pem"
+crl_ecc="certs/crl/extra-crls/crlEccOut.pem"
 
 if [ ! -f "$crl_rsa" ] && [ ! -f "$crl_ecc" ]; then
     echo "skipping crl-gen-openssl.test: CRL outputs not found"

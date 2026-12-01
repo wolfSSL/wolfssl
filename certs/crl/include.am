@@ -30,7 +30,10 @@ EXTRA_DIST += \
 		certs/crl/extra-crls/crlnum_64oct.pem \
 		certs/crl/extra-crls/claim-root.pem \
 		certs/crl/extra-crls/crl_critical_entry.pem \
-		certs/crl/extra-crls/akid_zero_octets.pem
+		certs/crl/extra-crls/akid_zero_octets.pem \
+		certs/crl/extra-crls/crl_nonum_new.pem \
+		certs/crl/extra-crls/crl_nonum_gt.pem \
+		certs/crl/extra-crls/crl_nonum_1999.pem
 
 # Intermediate cert CRL's
 EXTRA_DIST += \
