@@ -1332,7 +1332,7 @@ static const char* client_usage_msg[][81] = {
 #else
         "0\n",                                                      /* 2 */
 #endif
-#elif defined(USE_FAST_MATH)
+#elif defined(USE_FAST_MATH) || defined(WOLFSSL_SP_MATH_ALL)
 #else
         "INFINITE\n",                                               /* 2 */
 #endif
@@ -1596,7 +1596,7 @@ static const char* client_usage_msg[][81] = {
 #else
         "0\n",                                                           /* 2 */
 #endif
-#elif defined(USE_FAST_MATH)
+#elif defined(USE_FAST_MATH) || defined(WOLFSSL_SP_MATH_ALL)
 #else
         "無限\n",                                                        /* 2 */
 #endif
@@ -1909,6 +1909,8 @@ static void Usage(void)
     #else
     printf("%d\n", SP_INT_MAX_BITS/2);
     #endif
+#elif defined(WOLFSSL_SP_MATH_ALL)
+    printf("%d\n", SP_INT_BITS);
 #else
     /* normal math has unlimited max size */
     printf("%s", msg[++msgid]);
