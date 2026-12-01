@@ -917,9 +917,10 @@ static void StoreCtxCopyCertFail(WOLFSSL_X509_STORE_CTX* ctx, DecodedCert* cert)
         ctx->error_field = cert->certFailField;
         ctx->error_reason = cert->certFailReason;
         ctx->error_condition = cert->certFailCondition;
-        ctx->error_extOid = cert->certFailExtOid;
-        ctx->error_extOidData = cert->certFailExtOidData;
-        ctx->error_extOidSz = cert->certFailExtOidSz;
+        WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
+            ctx->error_extOidData, ctx->error_extOidSz,
+            cert->certFailExtOid, cert->certFailExtOidData,
+            cert->certFailExtOidSz);
     }
 }
 

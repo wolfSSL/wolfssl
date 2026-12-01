@@ -17874,9 +17874,10 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
         store->error_field = cert->certFailField;
         store->error_reason = cert->certFailReason;
         store->error_condition = cert->certFailCondition;
-        store->error_extOid = cert->certFailExtOid;
-        store->error_extOidData = cert->certFailExtOidData;
-        store->error_extOidSz = cert->certFailExtOidSz;
+        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, store->error_extOid,
+            store->error_extOidData, store->error_extOidSz,
+            cert->certFailExtOid, cert->certFailExtOidData,
+            cert->certFailExtOidSz);
     }
     else if (CertFailKeyTooSmall(cert_err)) {
         store->error_field = WC_CEV_FIELD_SPKI;
@@ -17900,17 +17901,17 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
         store->error_field = WC_CEV_FIELD_EXTENSION;
         store->error_reason = WC_CEV_REASON_CONSTRAINT;
         store->error_condition = WC_CEV_COND_CERT_KU_PURPOSE;
-        store->error_extOid = KEY_USAGE_OID;
-        store->error_extOidData = kuOid;
-        store->error_extOidSz = (word32)sizeof(kuOid);
+        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, store->error_extOid,
+            store->error_extOidData, store->error_extOidSz,
+            KEY_USAGE_OID, kuOid, sizeof(kuOid));
     }
     else if (cert_err == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)) {
         store->error_field = WC_CEV_FIELD_EXTENSION;
         store->error_reason = WC_CEV_REASON_CONSTRAINT;
         store->error_condition = WC_CEV_COND_CERT_EKU_PURPOSE;
-        store->error_extOid = EXT_KEY_USAGE_OID;
-        store->error_extOidData = ekuOid;
-        store->error_extOidSz = (word32)sizeof(ekuOid);
+        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, store->error_extOid,
+            store->error_extOidData, store->error_extOidSz,
+            EXT_KEY_USAGE_OID, ekuOid, sizeof(ekuOid));
     }
 #ifdef HAVE_CRL
     else if (cert_err == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {

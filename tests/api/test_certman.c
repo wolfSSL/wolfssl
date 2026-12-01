@@ -6307,7 +6307,8 @@ int test_wolfSSL_CertVerifyDetail(void)
 
 #if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && \
-    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
+    defined(WOLFSSL_PEM_TO_DER)
 static int verifyDetailDepth0(WOLFSSL_CTX* ctx)
 {
     wolfSSL_CTX_set_verify_depth(ctx, 0);
@@ -6320,7 +6321,7 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    !defined(NO_WOLFSSL_CM_VERIFY)
+    !defined(NO_WOLFSSL_CM_VERIFY) && defined(WOLFSSL_PEM_TO_DER)
     /* Apple native validation uses the system trust store for this chain.
      * These cases check wolfSSL's own verifier. */
 #ifndef WOLFSSL_APPLE_NATIVE_CERT_VALIDATION

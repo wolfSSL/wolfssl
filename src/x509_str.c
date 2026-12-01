@@ -751,7 +751,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
     int savedCondition = WC_CEV_COND_NONE;
     int savedRole = WC_CEV_ROLE_CANDIDATE;
     word32 savedExtOid = 0;
-    const byte* savedExtData = NULL;
+    byte savedExtBuf[WOLFSSL_ERROR_OID_SZ];
     word32 savedExtSz = 0;
     int hadCrl = 0;
     WOLFSSL_ENTER("X509StoreVerifyCert");
@@ -776,8 +776,12 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
         savedCondition = ctx->error_condition;
         savedRole = ctx->error_role;
         savedExtOid = ctx->error_extOid;
-        savedExtData = ctx->error_extOidData;
-        savedExtSz = ctx->error_extOidSz;
+        savedExtSz = 0;
+        if ((ctx->error_extOidData != NULL) && (ctx->error_extOidSz > 0) &&
+                (ctx->error_extOidSz <= sizeof(savedExtBuf))) {
+            XMEMCPY(savedExtBuf, ctx->error_extOidData, ctx->error_extOidSz);
+            savedExtSz = ctx->error_extOidSz;
+        }
         datesChecked = (ret == WOLFSSL_SUCCESS) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
             (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
@@ -814,9 +818,9 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
             ctx->error_reason = savedReason;
             ctx->error_condition = savedCondition;
             ctx->error_role = savedRole;
-            ctx->error_extOid = savedExtOid;
-            ctx->error_extOidData = savedExtData;
-            ctx->error_extOidSz = savedExtSz;
+            WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
+                ctx->error_extOidData, ctx->error_extOidSz, savedExtOid,
+                (savedExtSz > 0) ? savedExtBuf : NULL, savedExtSz);
         }
         StoreCtxOverlayError(ctx, ret);
         SetupStoreCtxError(ctx, ret);

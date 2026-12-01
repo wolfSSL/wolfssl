@@ -685,7 +685,7 @@ typedef struct CrlErrSnap {
     int condition;
     int role;
     word32 extOid;
-    const byte* extData;
+    byte extBuf[WOLFSSL_ERROR_OID_SZ];
     word32 extSz;
 } CrlErrSnap;
 
@@ -710,7 +710,6 @@ static void CrlFailSet(CrlErrSnap* snap, int field, int reason, int condition)
     snap->condition = condition;
     snap->role = WC_CEV_ROLE_CRL;
     snap->extOid = 0;
-    snap->extData = NULL;
     snap->extSz = 0;
 }
 
@@ -724,9 +723,9 @@ static void CrlPublish(WOLFSSL_CRL* crl, const CrlErrSnap* snap)
     crl->error_reason = snap->reason;
     crl->error_condition = snap->condition;
     crl->error_role = snap->role;
-    crl->error_extOid = snap->extOid;
-    crl->error_extOidData = snap->extData;
-    crl->error_extOidSz = snap->extSz;
+    WOLFSSL_KEEP_ERROR_OID(crl->error_extOidBuf, crl->error_extOid,
+        crl->error_extOidData, crl->error_extOidSz, snap->extOid,
+        (snap->extSz > 0) ? snap->extBuf : NULL, snap->extSz);
 }
 
 /* Publish snap, call crlErrorCb, then store the detail.
@@ -753,8 +752,13 @@ static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
         savedSnap.condition = crl->error_condition;
         savedSnap.role = crl->error_role;
         savedSnap.extOid = crl->error_extOid;
-        savedSnap.extData = crl->error_extOidData;
-        savedSnap.extSz = crl->error_extOidSz;
+        savedSnap.extSz = 0;
+        if ((crl->error_extOidData != NULL) && (crl->error_extOidSz > 0) &&
+                (crl->error_extOidSz <= sizeof(savedSnap.extBuf))) {
+            XMEMCPY(savedSnap.extBuf, crl->error_extOidData,
+                crl->error_extOidSz);
+            savedSnap.extSz = crl->error_extOidSz;
+        }
         crl->error_cbDepth = nested + 1;
     }
     CrlPublish(crl, snap);
@@ -836,8 +840,12 @@ static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
     if ((dcrl != NULL) && (dcrl->crlExtOidData != NULL) &&
             (condition == WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL)) {
         snap->extOid = dcrl->crlExtOid;
-        snap->extData = dcrl->crlExtOidData;
-        snap->extSz = dcrl->crlExtOidSz;
+        snap->extSz = 0;
+        if ((dcrl->crlExtOidSz > 0) &&
+                (dcrl->crlExtOidSz <= sizeof(snap->extBuf))) {
+            XMEMCPY(snap->extBuf, dcrl->crlExtOidData, dcrl->crlExtOidSz);
+            snap->extSz = dcrl->crlExtOidSz;
+        }
     }
 }
 
@@ -1438,7 +1446,8 @@ const unsigned char* wolfSSL_CRL_get_error_ext_oid(WOLFSSL_CRL* crl, int* sz)
 
 #ifdef WC_THREAD_LS_T_IS_REAL
     if (CrlSnapActive(crl)) {
-        data = crlErrActive.snap.extData;
+        data = (crlErrActive.snap.extSz > 0) ?
+            crlErrActive.snap.extBuf : NULL;
         dataSz = crlErrActive.snap.extSz;
     }
     else

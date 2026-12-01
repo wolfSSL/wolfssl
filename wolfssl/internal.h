@@ -2916,8 +2916,9 @@ struct WOLFSSL_CRL {
     int                   error_condition;
     int                   error_role;
     word32                error_extOid;
-    const byte*           error_extOidData;
+    const byte*           error_extOidData; /* Points at error_extOidBuf. */
     word32                error_extOidSz;
+    byte                  error_extOidBuf[WOLFSSL_ERROR_OID_SZ];
 };
 #endif
 
