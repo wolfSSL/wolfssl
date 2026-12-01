@@ -133501,8 +133501,10 @@ static WC_INLINE int sp_521_div_17(const sp_digit* a, const sp_digit* d,
     sp_521_lshift_34(t1, t1, 23);
 
     for (i = 16; i >= 0; i--) {
-        sp_digit hi = t1[17 + i] - (t1[17 + i] == div);
+        volatile sp_digit mask = (sp_digit)0 - (t1[17 + i] == div);
+        sp_digit hi = t1[17 + i] + mask;
         r1 = div_521_word_17(hi, t1[17 + i - 1], div);
+        r1 |= mask;
 
         sp_521_mul_d_17(t2, sd, r1);
         t1[17 + i] += sp_521_sub_in_place_17(&t1[i], t2);
