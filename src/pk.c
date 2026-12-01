@@ -2874,7 +2874,7 @@ void wolfSSL_DH_free(WOLFSSL_DH* dh)
         }
 
         /* Dispose of any allocated BNs. */
-        wolfSSL_BN_free(dh->priv_key);
+        wolfSSL_BN_clear_free(dh->priv_key);
         wolfSSL_BN_free(dh->pub_key);
         wolfSSL_BN_free(dh->g);
         wolfSSL_BN_free(dh->p);
@@ -4837,7 +4837,7 @@ int wolfSSL_DH_generate_key(WOLFSSL_DH* dh)
     if (ret == 1) {
         /* Dispose of old public and private keys. */
         wolfSSL_BN_free(dh->pub_key);
-        wolfSSL_BN_free(dh->priv_key);
+        wolfSSL_BN_clear_free(dh->priv_key);
 
         /* Allocate new public and private keys. */
         dh->pub_key = wolfSSL_BN_new();
