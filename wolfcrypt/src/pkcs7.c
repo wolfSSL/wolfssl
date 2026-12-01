@@ -3905,7 +3905,7 @@ static int wc_PKCS7_EncodeContentStream(wc_PKCS7* pkcs7, ESD* esd, void* aes,
                     }
                     contentDataRead -= sz;
 
-                    XMEMCPY(contentData + idx, buf, (word32)sz);
+                    XMEMCPY(contentData + idx, buf + amtWritten, (word32)sz);
                     ret = wc_PKCS7_EncodeContentStreamHelper(pkcs7, cipherType,
                         aes, encContentOut, contentData, BER_OCTET_LENGTH, out,
                         &outIdx, esd);
