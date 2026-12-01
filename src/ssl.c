@@ -8377,6 +8377,15 @@ void crypto_ex_cb_free_data(void *obj, CRYPTO_EX_cb_ctx* cb_ctx,
     }
 }
 
+/* Take the next index from cnt.
+ * Returns -1 when all MAX_EX_DATA indexes are used. */
+static int ex_data_next_idx(int* cnt)
+{
+    if (*cnt >= MAX_EX_DATA)
+        return WOLFSSL_FATAL_ERROR;
+    return (*cnt)++;
+}
+
 /**
  * wolfssl_local_get_ex_new_index is a helper function for the following
  * xx_get_ex_new_index functions:
@@ -8386,6 +8395,8 @@ void crypto_ex_cb_free_data(void *obj, CRYPTO_EX_cb_ctx* cb_ctx,
  * Issues a unique index number for the specified class-index.
  * Returns an index number greater or equal to zero on success,
  * -1 on failure.
+ * Not thread-safe. Only MAX_EX_DATA slots exist per class, so the
+ * application should get its indexes once at startup.
  */
 int wolfssl_local_get_ex_new_index(int class_index, long ctx_l, void* ctx_ptr,
         WOLFSSL_CRYPTO_EX_new* new_func, WOLFSSL_CRYPTO_EX_dup* dup_func,
@@ -8406,28 +8417,28 @@ int wolfssl_local_get_ex_new_index(int class_index, long ctx_l, void* ctx_ptr,
         case WOLF_CRYPTO_EX_INDEX_SSL:
             WOLFSSL_CRYPTO_EX_DATA_IGNORE_PARAMS(ctx_l, ctx_ptr, new_func,
                     dup_func, free_func);
-            idx = ssl_idx++;
+            idx = ex_data_next_idx(&ssl_idx);
             break;
         case WOLF_CRYPTO_EX_INDEX_SSL_CTX:
             WOLFSSL_CRYPTO_EX_DATA_IGNORE_PARAMS(ctx_l, ctx_ptr, new_func,
                     dup_func, free_func);
-            idx = ctx_idx++;
+            idx = ex_data_next_idx(&ctx_idx);
             break;
         case WOLF_CRYPTO_EX_INDEX_X509:
             WOLFSSL_CRYPTO_EX_DATA_IGNORE_PARAMS(ctx_l, ctx_ptr, new_func,
                     dup_func, free_func);
-            idx = x509_idx++;
+            idx = ex_data_next_idx(&x509_idx);
             break;
         case WOLF_CRYPTO_EX_INDEX_SSL_SESSION:
             if (crypto_ex_cb_new(&crypto_ex_cb_ctx_session, ctx_l, ctx_ptr,
                     new_func, dup_func, free_func) != 0)
                 return WOLFSSL_FATAL_ERROR;
-            idx = ssl_session_idx++;
+            idx = ex_data_next_idx(&ssl_session_idx);
             break;
         case WOLF_CRYPTO_EX_INDEX_X509_STORE_CTX:
             WOLFSSL_CRYPTO_EX_DATA_IGNORE_PARAMS(ctx_l, ctx_ptr, new_func,
                     dup_func, free_func);
-            idx = x509_store_ctx_idx++;
+            idx = ex_data_next_idx(&x509_store_ctx_idx);
             break;
         /* following class indexes are not supoprted */
         case WOLF_CRYPTO_EX_INDEX_X509_STORE:
@@ -8444,8 +8455,6 @@ int wolfssl_local_get_ex_new_index(int class_index, long ctx_l, void* ctx_ptr,
         default:
             break;
     }
-    if (idx >= MAX_EX_DATA)
-        return WOLFSSL_FATAL_ERROR;
     return idx;
 }
 #endif /* HAVE_EX_DATA_CRYPTO */
