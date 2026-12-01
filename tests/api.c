@@ -7671,6 +7671,87 @@ static int test_wolfSSL_CTX_set_psk_client_callback_suites(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_PSK) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_TLS) && \
+    defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && !defined(NO_RSA)
+static int test_ctx_has_psk_suite(WOLFSSL_CTX* ctx)
+{
+    word16 i;
+
+    if (ctx == NULL || ctx->suites == NULL)
+        return 0;
+    for (i = 0; i + 1 < ctx->suites->suiteSz; i += 2) {
+        if (ctx->suites->suites[i] == ECDHE_PSK_BYTE &&
+                ctx->suites->suites[i + 1] ==
+                    TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+/* The server and TLS 1.3 PSK callbacks set after the suites were derived add
+ * the PSK suites. */
+static int test_wolfSSL_CTX_set_psk_callbacks_suites(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_PSK) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_TLS) && \
+    defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    int i;
+#ifdef WOLFSSL_TLS13
+    const int cnt = 4;
+#else
+    const int cnt = 1;
+#endif
+
+    for (i = 0; i < cnt; i++) {
+        int server = (i == 0 || i == 3);
+
+        ExpectNotNull(ctx = wolfSSL_CTX_new(server ?
+            wolfSSLv23_server_method() : wolfSSLv23_client_method()));
+        if (server) {
+            ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx, svrCertFile,
+                CERT_FILETYPE) == WOLFSSL_SUCCESS);
+            ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx, svrKeyFile,
+                CERT_FILETYPE) == WOLFSSL_SUCCESS);
+        }
+        /* The first ssl derives the suites */
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        wolfSSL_free(ssl);
+        ssl = NULL;
+        ExpectNotNull(ctx->suites);
+        ExpectIntEQ(test_ctx_has_psk_suite(ctx), 0);
+        switch (i) {
+            case 0:
+                wolfSSL_CTX_set_psk_server_callback(ctx, NULL);
+                break;
+        #ifdef WOLFSSL_TLS13
+            case 1:
+                wolfSSL_CTX_set_psk_client_cs_callback(ctx, NULL);
+                break;
+            case 2:
+                wolfSSL_CTX_set_psk_client_tls13_callback(ctx, NULL);
+                break;
+            case 3:
+                wolfSSL_CTX_set_psk_server_tls13_callback(ctx, NULL);
+                break;
+        #endif
+            default:
+                break;
+        }
+        ExpectIntEQ(test_ctx_has_psk_suite(ctx), 1);
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Allowing anon ciphers after the suites were derived adds the anon suites. */
 static int test_wolfSSL_CTX_allow_anon_cipher_suites(void)
 {
@@ -49968,6 +50049,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfSSL_CTX_set_min_proto_version_above_max),
     TEST_DECL(test_wolfSSL_set_max_proto_version_raise),
     TEST_DECL(test_wolfSSL_CTX_set_psk_client_callback_suites),
+    TEST_DECL(test_wolfSSL_CTX_set_psk_callbacks_suites),
     TEST_DECL(test_wolfSSL_CTX_allow_anon_cipher_suites),
     TEST_DECL(test_wolfSSL_THREADID_hash),
 
