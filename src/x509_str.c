@@ -664,6 +664,14 @@ static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
     return ret;
 }
 
+/* The previous extension OID describes the error this overlay replaces. */
+static void StoreCtxClearExtOid(WOLFSSL_X509_STORE_CTX* ctx)
+{
+    ctx->error_extOid = 0;
+    ctx->error_extOidData = NULL;
+    ctx->error_extOidSz = 0;
+}
+
 /* Replace the store detail when err is a CRL result, a date result, or
  * success. Other errors keep the detail copied from the parser. */
 static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
@@ -672,9 +680,7 @@ static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
         ctx->error_field = WC_CEV_FIELD_NONE;
         ctx->error_reason = WC_CEV_REASON_NONE;
         ctx->error_condition = WC_CEV_COND_NONE;
-        ctx->error_extOid = 0;
-        ctx->error_extOidData = NULL;
-        ctx->error_extOidSz = 0;
+        StoreCtxClearExtOid(ctx);
         return;
     }
 #ifdef HAVE_CRL
@@ -682,18 +688,21 @@ static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
         ctx->error_field = WC_CEV_FIELD_CRL_REVOKED;
         ctx->error_reason = WC_CEV_REASON_REVOKED;
         ctx->error_condition = WC_CEV_COND_CERT_REVOKED;
+        StoreCtxClearExtOid(ctx);
         return;
     }
     if (err == WC_NO_ERR_TRACE(CRL_MISSING)) {
         ctx->error_field = WC_CEV_FIELD_CHAIN;
         ctx->error_reason = WC_CEV_REASON_MISSING;
         ctx->error_condition = WC_CEV_COND_CRL_MISSING;
+        StoreCtxClearExtOid(ctx);
         return;
     }
     if (err == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
         ctx->error_field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
         ctx->error_reason = WC_CEV_REASON_EXPIRED;
         ctx->error_condition = WC_CEV_COND_CRL_EXPIRED;
+        StoreCtxClearExtOid(ctx);
         return;
     }
 #endif
@@ -701,11 +710,13 @@ static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
         ctx->error_field = WC_CEV_FIELD_VALIDITY;
         ctx->error_reason = WC_CEV_REASON_EXPIRED;
         ctx->error_condition = WC_CEV_COND_CERT_EXPIRED;
+        StoreCtxClearExtOid(ctx);
     }
     else if (err == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
         ctx->error_field = WC_CEV_FIELD_VALIDITY;
         ctx->error_reason = WC_CEV_REASON_NOT_YET_VALID;
         ctx->error_condition = WC_CEV_COND_CERT_NOT_YET_VALID;
+        StoreCtxClearExtOid(ctx);
     }
 }
 

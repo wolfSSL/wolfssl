@@ -124,6 +124,18 @@ int InitCRL(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm)
 #if defined(OPENSSL_EXTRA)
     crl->revokedStack = NULL;
 #endif
+    /* Callers that do not zero the object still start at depth 0.
+     * A garbage depth would restore detail from a call that did not happen. */
+#ifndef WC_THREAD_LS_T_IS_REAL
+    crl->error_cbDepth = 0;
+#endif
+    crl->error_field = WC_CEV_FIELD_NONE;
+    crl->error_reason = WC_CEV_REASON_NONE;
+    crl->error_condition = WC_CEV_COND_NONE;
+    crl->error_role = WC_CEV_ROLE_CANDIDATE;
+    crl->error_extOid = 0;
+    crl->error_extOidData = NULL;
+    crl->error_extOidSz = 0;
 
     return 0;
 }

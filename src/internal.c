@@ -17746,6 +17746,16 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
                 store->current_cert = x509;
                 *x509Owned = x509;
             }
+            else if (args->dCertInit && (args->dCert != NULL) &&
+                    args->dCert->certFailSet &&
+                    ((args->dCert->certFailField == WC_CEV_FIELD_SUBJECT) ||
+                     (args->dCert->certFailField == WC_CEV_FIELD_ISSUER))) {
+                /* The name cannot be rebuilt. Keep the partial certificate
+                 * so the verify callback still reports that failure.
+                 * Any other copy failure is an allocation failure. */
+                store->current_cert = x509;
+                *x509Owned = x509;
+            }
             else {
                 goto mem_error;
             }

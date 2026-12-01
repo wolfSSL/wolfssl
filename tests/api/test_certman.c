@@ -6348,6 +6348,13 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
           WC_CEV_REASON_CONSTRAINT, WC_CEV_COND_CERT_ISSUER_KU,
           WC_CEV_ROLE_SIGNER },
 #endif
+#ifdef WOLFSSL_ASN_TEMPLATE
+        /* The issuer name does not decode. The callback still runs. */
+        { "./certs/test/cert-detail/chain-subject-malformed.pem", 0, 0,
+          WC_NO_ERR_TRACE(ASN_PARSE_E), WC_CEV_FIELD_SUBJECT,
+          WC_CEV_REASON_MALFORMED, WC_CEV_COND_CERT_SUBJECT,
+          WC_CEV_ROLE_SIGNER },
+#endif
         /* Every key is 2048 bits. Ask for more. The CA is checked first. */
         { "./certs/test/cert-detail/chain-good.pem", 4096, 0,
           WC_NO_ERR_TRACE(RSA_KEY_SIZE_E), WC_CEV_FIELD_SPKI,
