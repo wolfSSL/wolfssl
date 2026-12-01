@@ -948,9 +948,34 @@ int test_wc_CryptoCb_CmacTagLen(void)
         ExpectIntEQ(wc_AesCmacGenerate_ex(&cmac, NULL, &tagSz, msg,
             sizeof(msg), NULL, 0, HEAP_HINT, devId),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    #ifndef HAVE_FIPS
+        /* A continued operation validates the requested tag length before
+         * sending the request to the device. */
+        tagSz = WC_CMAC_TAG_MIN_SZ - 1;
+        ExpectIntEQ(wc_AesCmacGenerate_ex(&cmac, tag, &tagSz, msg,
+            sizeof(msg), NULL, 0, HEAP_HINT, devId),
+            WC_NO_ERR_TRACE(BUFFER_E));
+        tagSz = WC_CMAC_TAG_MAX_SZ + 1;
+        ExpectIntEQ(wc_AesCmacGenerate_ex(&cmac, tag, &tagSz, msg,
+            sizeof(msg), NULL, 0, HEAP_HINT, devId),
+            WC_NO_ERR_TRACE(BUFFER_E));
+        tagSz = sizeof(tag);
+        ExpectIntEQ(wc_AesCmacGenerate_ex(&cmac, tag, &tagSz, msg,
+            sizeof(msg), NULL, sizeof(key), HEAP_HINT, devId),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_AesCmacGenerate_ex(&cmac, tag, &tagSz, NULL,
+            sizeof(msg), NULL, 0, HEAP_HINT, devId),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    #endif
         /* start from the smallest length so the device call has to
          * change it */
         ExpectIntEQ(wc_CmacSetTagLen(&cmac, WC_CMAC_TAG_MIN_SZ), 0);
+    #ifndef HAVE_FIPS
+        XMEMSET(tag, 0, sizeof(tag));
+        ExpectIntEQ(wc_AesCmacVerify_ex(&cmac, tag, sizeof(tag), msg,
+            sizeof(msg), NULL, 0, HEAP_HINT, devId),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    #endif
         /* the device runs this one at the full length */
         tagSz = (word32)sizeof(tag);
         ExpectIntEQ(wc_AesCmacGenerate_ex(&cmac, tag, &tagSz, msg, sizeof(msg),
@@ -963,6 +988,18 @@ int test_wc_CryptoCb_CmacTagLen(void)
         tagSz = (word32)sizeof(tag);
         ExpectIntEQ(wc_CmacFinalNoFree(&cmac, tag, &tagSz), 0);
         wc_CmacFree(&cmac);
+    #ifndef HAVE_FIPS
+        /* Verify on an already keyed context with an acceptable tag size. */
+        tagSz = sizeof(tag);
+        ExpectIntEQ(wc_AesCmacGenerate(tag, &tagSz, msg, sizeof(msg),
+            key, sizeof(key)), 0);
+        ExpectIntEQ(wc_InitCmac_ex(&cmac, key, sizeof(key), WC_CMAC_AES,
+            NULL, HEAP_HINT, devId), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(wc_AesCmacVerify_ex(&cmac, tag, tagSz, msg,
+                sizeof(msg), NULL, 0, HEAP_HINT, devId), 0);
+        }
+    #endif
     }
     wc_CryptoCb_UnRegisterDevice(devId);
 #endif
