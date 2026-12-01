@@ -524,6 +524,65 @@ static void wb_store_crl(WOLFSSL_CERT_MANAGER* cm)
     (void)remove(out);
 }
 
+#if !defined(NO_SKID) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_select_crl_signer(WOLFSSL_CERT_MANAGER* cm)
+{
+    static const struct {
+        byte useTable;
+        byte useExtra;
+        byte issuer;
+        byte hasAkid;
+        byte akid;
+        int found;
+    } cases[] = {
+        { 1, 0, 1, 1, 0, 0 }, /* key ID matches but issuer name differs */
+        { 1, 0, 0, 1, 0, 1 }, /* both match */
+        { 1, 0, 0, 1, 1, 0 }, /* name alone cannot override a wrong AKID */
+        { 1, 1, 0, 0, 0, 1 }, /* a table match takes precedence */
+        { 0, 0, 0, 0, 0, 0 }, /* no extra signer */
+        { 0, 1, 1, 1, 1, 0 }, /* extra signer has a different name */
+        { 0, 1, 0, 0, 0, 1 }, /* no AKID required */
+        { 0, 1, 0, 1, 0, 1 }, /* matching extra signer */
+        { 0, 1, 0, 1, 1, 0 }  /* extra signer's key ID differs */
+    };
+    Signer tableSigner;
+    Signer extraSigner;
+    Signer* original = cm->caTable[0];
+    CRL_Entry entry;
+    int failed = 0;
+    size_t i;
+
+    XMEMSET(&tableSigner, 0, sizeof(tableSigner));
+    XMEMSET(&extraSigner, 0, sizeof(extraSigner));
+    tableSigner.keyUsage = KEYUSE_CRL_SIGN;
+    extraSigner.keyUsage = KEYUSE_CRL_SIGN;
+
+    /* An all-zero key ID hashes to bucket zero. Candidates are permitted to
+     * sign CRLs but the entry has no signature, so a selected candidate
+     * reaches ASN_CRL_CONFIRM_E. No selected candidate gives NO_SIGNER. */
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int expected = cases[i].found ? WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E) :
+                                       WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E);
+        int ret;
+
+        XMEMSET(&entry, 0, sizeof(entry));
+        entry.issuerHash[0] = cases[i].issuer;
+        entry.extAuthKeyIdSet = cases[i].hasAkid;
+        entry.extAuthKeyId[0] = cases[i].akid;
+        cm->caTable[0] = cases[i].useTable ? &tableSigner : NULL;
+        ret = VerifyCRLE(cm->crl, &entry, cm,
+            cases[i].useExtra ? &extraSigner : NULL, 0);
+        if (ret != expected) {
+            printf("crl white-box: signer case %u returned %d\n",
+                   (unsigned)i, ret);
+            failed = 1;
+        }
+    }
+    cm->caTable[0] = original;
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------- main */
 
 int main(void)
@@ -560,6 +619,10 @@ int main(void)
         puts("crl white-box: CRL number comparison failure cases failed");
         failed = 1;
     }
+#endif
+#if !defined(NO_SKID) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_select_crl_signer(cm))
+        failed = 1;
 #endif
     wb_find_revoked();
     wb_buffer_store(cm);
