@@ -312,6 +312,29 @@ int main(void)
             NULL) != 0)
         wb_fail = 1;
 
+#if defined(WC_CRYPTOCB_KEYGEN_ID_CHECK) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    {
+        CryptoCb* publishing = wc_CryptoCb_GetFreeDevice();
+
+        if (wc_CryptoCb_HasPkDevice(WB_DEVID) != 1 ||
+            wc_CryptoCb_HasPkDevice(WB_DEVID_NONE) != 0 ||
+            wc_CryptoCb_HasPkDevice(WB_DEVID_NOCB) != 0) {
+            wb_fail = 1;
+        }
+        /* Registration publishes the callback before publishing its ID. */
+        if (publishing == NULL) {
+            wb_fail = 1;
+        }
+        else {
+            publishing->cb = wb_cb;
+            if (wc_CryptoCb_HasPkDevice(INVALID_DEVID) != 0)
+                wb_fail = 1;
+            publishing->cb = NULL;
+        }
+    }
+#endif
+
     /* ---- RSA ---- */
 #ifndef NO_RSA
     {
@@ -423,6 +446,30 @@ int main(void)
             /* Residual: EccCheckPubKey's "key == NULL || key->dp == NULL". */
             (void)wc_CryptoCb_EccCheckPubKey(NULL, 0, 0);         /* key==NULL */
             (void)wc_CryptoCb_EccCheckPubKey(&eccKeyNoDp, 0, 0);  /* dp==NULL */
+    #if !defined(WOLFSSL_SP_MATH) && (!defined(WOLFSSL_SP_MATH_ALL) || \
+            defined(WOLFSSL_SP_INT_NEGATIVE)) && !defined(HAVE_FIPS) && \
+            !defined(HAVE_SELFTEST)
+            {
+                int type = eccKey.type;
+
+                eccKey.type = ECC_PUBLICKEY;
+                if (mp_read_radix(eccKey.pubkey.x, "-1", MP_RADIX_HEX) !=
+                        MP_OKAY ||
+                    wc_CryptoCb_EccCheckPubKey(&eccKey, 0, 0) !=
+                        WC_NO_ERR_TRACE(ECC_OUT_OF_RANGE_E)) {
+                    wb_fail = 1;
+                }
+                mp_zero(eccKey.pubkey.x);
+                if (mp_read_radix(eccKey.pubkey.y, "-1", MP_RADIX_HEX) !=
+                        MP_OKAY ||
+                    wc_CryptoCb_EccCheckPubKey(&eccKey, 0, 0) !=
+                        WC_NO_ERR_TRACE(ECC_OUT_OF_RANGE_E)) {
+                    wb_fail = 1;
+                }
+                mp_zero(eccKey.pubkey.y);
+                eccKey.type = type;
+            }
+    #endif
 #endif
             WB_NOTE("ECC: EccMakePub/EccCheckPubKey arg-validation guard "
                     "(key==NULL / pubOut==NULL / key->dp==NULL) driven");
