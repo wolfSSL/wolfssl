@@ -67,7 +67,6 @@ int test_dtls13_frag_ch2_ctx_cookie_mismatch(void);
 int test_dtls13_frag_ch_ctx_set_ssl_ctx(void);
 int test_dtls13_frag_ch1_ctx_stale_partial(void);
 int test_dtls13_frag_ch_ctx_static_memory(void);
-int test_dtls13_auth_drops_plaintext_frags(void);
 int test_dtls13_sh_drops_plaintext(void);
 int test_dtls13_downgrade_keeps_plaintext(void);
 int test_dtls13_ch_drops_plaintext(void);
@@ -79,7 +78,6 @@ int test_dtls13_whole_ch_over_planted_frag(void);
 int test_dtls13_drop_not_server_hello(void);
 int test_dtls13_drop_never_plaintext(void);
 int test_dtls13_drop_bad_header(void);
-int test_dtls13_drop_numbered_ahead(void);
 int test_dtls13_drop_stays_fatal(void);
 int test_dtls13_frag_store_fatal(void);
 int test_dtls13_clear_frees_rx_list(void);
@@ -215,7 +213,6 @@ int test_dtls13_hrr_future_minor(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_ch_ctx_set_ssl_ctx),            \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_ch1_ctx_stale_partial),        \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_ch_ctx_static_memory),          \
-    TEST_DECL_GROUP("dtls13", test_dtls13_auth_drops_plaintext_frags),       \
     TEST_DECL_GROUP("dtls13", test_dtls13_sh_drops_plaintext),               \
     TEST_DECL_GROUP("dtls13", test_dtls13_downgrade_keeps_plaintext),        \
     TEST_DECL_GROUP("dtls13", test_dtls13_ch_drops_plaintext),               \
@@ -227,7 +224,6 @@ int test_dtls13_hrr_future_minor(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_not_server_hello),            \
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_never_plaintext),             \
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_bad_header),                  \
-    TEST_DECL_GROUP("dtls13", test_dtls13_drop_numbered_ahead),              \
     TEST_DECL_GROUP("dtls13", test_dtls13_drop_stays_fatal),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_frag_store_fatal),                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_clear_frees_rx_list),              \

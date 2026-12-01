@@ -12217,9 +12217,7 @@ void DtlsMsgRxListFree(WOLFSSL* ssl)
 }
 
 #ifdef WOLFSSL_DTLS13
-/* Drop the plaintext messages of the receive list. What the peer sent in the
- * clear is stale once a record of it authenticates, for a client already once
- * a DTLS 1.3 ServerHello or HelloRetryRequest is processed. */
+/* Drop the plaintext messages of the receive list */
 void DtlsMsgRxListDropPlaintext(WOLFSSL* ssl)
 {
     DtlsMsg* cur = ssl->dtls_rx_msg_list;
@@ -29295,11 +29293,6 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 
                         continue;
                     }
-                    /* This record authenticated: fragments the peer sent in
-                     * the clear are stale */
-                    if (!w64IsZero(ssl->keys.curEpoch64))
-                        DtlsMsgRxListDropPlaintext(ssl);
-
                     /* Only update the window once we enter stateful parsing */
                     if (ssl->options.dtlsStateful) {
 #ifdef WOLFSSL_DTLS_CID

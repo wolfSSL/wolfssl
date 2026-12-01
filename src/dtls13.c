@@ -345,12 +345,11 @@ static void Dtls13MsgWasProcessed(WOLFSSL* ssl, enum HandShakeType hs)
     if (ssl->options.dtlsStateful)
         ssl->keys.dtls_expected_peer_handshake_number++;
 
-    /* After a DTLS 1.3 ServerHello the server sends nothing more in the
-     * clear, and after a HelloRetryRequest nothing before the next
-     * ClientHello: what a client holds in the clear is stale. Not so after
-     * a downgrade. */
-    if (hs == server_hello && ssl->options.side == WOLFSSL_CLIENT_END &&
-            IsAtLeastTLSv1_3(ssl->version)) {
+    /* The sender of a hello waits for the answer before it goes on: what is
+     * held in the clear when one is processed is stale. Not for a DTLS 1.2
+     * server, whose flight goes on in the clear. */
+    if (hs == client_hello ||
+            (hs == server_hello && IsAtLeastTLSv1_3(ssl->version))) {
         DtlsMsgRxListDropPlaintext(ssl);
     }
 
@@ -414,11 +413,14 @@ static int Dtls13ProcessBufferedMsg(WOLFSSL* ssl, DtlsMsg* msg, int* processed)
                      ret == WC_NO_ERR_TRACE(WC_PENDING_E))) {
         if (IsAtLeastTLSv1_3(ssl->version))
             Dtls13MsgWasProcessed(ssl, (enum HandShakeType)msg->type);
-        else if (downgraded)
+        else if (downgraded) {
             /* DoHandShakeMsgType normally handles the hs number but if
              * DoTls13HandShakeMsgType processed 1.2 msgs then this wasn't
              * incremented. */
             ssl->keys.dtls_expected_peer_handshake_number++;
+            if (msg->type == client_hello)
+                DtlsMsgRxListDropPlaintext(ssl);
+        }
         *processed = 1;
     }
 
@@ -1838,6 +1840,17 @@ static int Dtls13AcceptFragmented(WOLFSSL *ssl, enum HandShakeType type)
     return 0;
 }
 
+/* Whether the peer's hello that settles DTLS 1.3 is processed: the
+ * ServerHello, or a ClientHello no HelloRetryRequest answers */
+static int Dtls13HelloDone(const WOLFSSL* ssl)
+{
+    if (!IsAtLeastTLSv1_3(ssl->version))
+        return 0;
+    if (ssl->options.side == WOLFSSL_CLIENT_END)
+        return ssl->options.serverState >= SERVER_HELLO_COMPLETE;
+    return ssl->options.clientState >= CLIENT_HELLO_COMPLETE;
+}
+
 /* RFC 9147 4.5.2: an invalid record is discarded without an alert. Whether
  * that goes for the current record: one that did not authenticate. Not over
  * SCTP, where records are hard to forge. A stateless server drops them on its
@@ -2114,15 +2127,11 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
         return 0;
     }
 
-    /* A client sends nothing in the clear numbered after the message its
-     * server waits for: a second ClientHello follows the HelloRetryRequest,
-     * and what follows the ServerHello is protected. A stateful server drops
-     * it. */
-    if (ssl->options.side == WOLFSSL_SERVER_END &&
-            ssl->options.dtlsStateful && !IsEncryptionOn(ssl, 0) &&
-            ssl->keys.dtls_peer_handshake_number >
-                ssl->keys.dtls_expected_peer_handshake_number) {
-        WOLFSSL_MSG("Dropping plaintext message: numbered ahead");
+    /* The hello that settles DTLS 1.3 is the last message its sender has in
+     * the clear: the ServerHello, and the ClientHello it answers. Drop what
+     * follows it there. */
+    if (!IsEncryptionOn(ssl, 0) && Dtls13HelloDone(ssl)) {
+        WOLFSSL_MSG("Dropping plaintext message: after the hello");
         *processedSize = idx + fragLength;
         return 0;
     }
