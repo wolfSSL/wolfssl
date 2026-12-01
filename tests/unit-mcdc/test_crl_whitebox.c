@@ -467,6 +467,54 @@ static void wb_buffer_store(WOLFSSL_CERT_MANAGER* cm)
     FreeCRL(&crl, 0);
 }
 
+#if defined(WC_RSA_PSS) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_store_crl_params(WOLFSSL_CERT_MANAGER* cm)
+{
+    byte tbs[] = { 0x30, 0x00 };
+    byte sig[] = { 0x01 };
+    byte params[] = { 0x30, 0x00 }; /* RSA-PSS defaults */
+    static const int formats[] = {
+        WOLFSSL_FILETYPE_ASN1,
+#ifdef WOLFSSL_DER_TO_PEM
+        WOLFSSL_FILETYPE_PEM,
+#endif
+    };
+    WOLFSSL_CRL crl;
+    CRL_Entry entry;
+    byte out[256];
+    long outSz;
+    int failed = 0;
+    size_t i;
+    size_t j;
+
+    if (InitCRL(&crl, cm) != 0)
+        return 1;
+    XMEMSET(&entry, 0, sizeof(entry));
+    entry.toBeSigned = tbs;
+    entry.tbsSz = sizeof(tbs);
+    entry.signature = sig;
+    entry.signatureSz = sizeof(sig);
+    entry.signatureOID = CTC_RSASSAPSS;
+    crl.crlList = &entry;
+
+    /* Exercise pointer and length independently in each encoder. */
+    for (i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
+        for (j = 0; j < 3; j++) {
+            entry.sigParams = j == 0 ? NULL : params;
+            entry.sigParamsSz = j == 1 ? 0 : sizeof(params);
+            outSz = sizeof(out);
+            if (BufferStoreCRL(&crl, out, &outSz, formats[i]) !=
+                    WOLFSSL_SUCCESS || outSz <= 0) {
+                failed = 1;
+            }
+        }
+    }
+    crl.crlList = NULL;
+    FreeCRL(&crl, 0);
+    return failed;
+}
+#endif
+
 /* ----------------------------------------------------------------- LoadCRL */
 /* `if (crl == NULL || path == NULL)`, and inside the directory walk the
  * ".der"/".pem" suffix test and the per-file load result. The public entry
@@ -626,6 +674,12 @@ int main(void)
 #endif
     wb_find_revoked();
     wb_buffer_store(cm);
+#if defined(WC_RSA_PSS) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_store_crl_params(cm)) {
+        puts("crl white-box: CRL signature parameters could not be stored");
+        failed = 1;
+    }
+#endif
     wb_load_crl(cm);
     wb_store_crl(cm);
 

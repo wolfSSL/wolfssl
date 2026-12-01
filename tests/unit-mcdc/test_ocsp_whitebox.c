@@ -566,6 +566,75 @@ static void wb_get_ocsp_status(WOLFSSL_OCSP* ocsp)
     WB_NOTE(GetOcspStatus(ocsp, &req, &entry, &found, NULL, NULL));
 }
 
+#if !defined(NO_ASN_TIME)
+static time_t wb_ocsp_time(time_t* out)
+{
+    time_t now = (time_t)1767225600L; /* 2026-01-01 UTC */
+
+    if (out != NULL)
+        *out = now;
+    return now;
+}
+
+static int wb_ocsp_cached_dates(WOLFSSL_OCSP* ocsp)
+{
+    static const char currentSince[] = "20250101000000Z";
+    static const char currentUntil[] = "20270101000000Z";
+    static const struct {
+        const char* thisDate;
+        const char* nextDate;
+        int valid;
+    } cases[] = {
+        { currentSince, currentUntil, 1 },
+        { currentUntil, currentUntil, 0 },
+        { currentSince, NULL, 0 },
+        { currentSince, currentSince, 0 },
+    };
+    OcspRequest req;
+    OcspEntry entry;
+    CertStatus status;
+    CertStatus* found;
+    byte serial = 1;
+    int failed = 0;
+    size_t i;
+
+    XMEMSET(&req, 0, sizeof(req));
+    XMEMSET(&entry, 0, sizeof(entry));
+    XMEMSET(&status, 0, sizeof(status));
+    entry.status = &status;
+    status.status = CERT_GOOD;
+    status.thisDateFormat = ASN_GENERALIZED_TIME;
+    status.nextDateFormat = ASN_GENERALIZED_TIME;
+    status.serial[0] = serial;
+    status.serialSz = 1;
+    req.serial = &serial;
+    req.serialSz = 1;
+
+    if (wc_SetTimeCb(wb_ocsp_time) != 0)
+        return 1;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int expected = cases[i].valid ? 0 :
+            WC_NO_ERR_TRACE(OCSP_INVALID_STATUS);
+        int ret;
+
+        XMEMCPY(status.thisDate, cases[i].thisDate, sizeof(currentSince));
+        if (cases[i].nextDate != NULL)
+            XMEMCPY(status.nextDate, cases[i].nextDate, sizeof(currentUntil));
+        else
+            XMEMSET(status.nextDate, 0, sizeof(status.nextDate));
+        found = NULL;
+        ret = GetOcspStatus(ocsp, &req, &entry, &found, NULL, NULL);
+        if (ret != expected) {
+            printf("ocsp white-box: date case %u returned %d\n",
+                   (unsigned)i, ret);
+            failed = 1;
+        }
+    }
+    (void)wc_SetTimeCb(NULL);
+    return failed;
+}
+#endif
+
 /* --------------------------------- CheckOcspRequest: responder replies
 
  * The remaining guards read what the responder callback gave back:
@@ -586,31 +655,37 @@ static int wb_reply_io(void* ctx, const char* url, int urlSz,
                        unsigned char** response)
 {
     (void)ctx; (void)url; (void)urlSz; (void)request; (void)requestSz;
+    g_ioCalls++;
     if (response != NULL)
         *response = g_ioNullResponse ? NULL : g_replyBody;
     return g_ioResult;
 }
 
-static void wb_responder_replies(WOLFSSL_CERT_MANAGER* cm)
+static int wb_responder_replies(WOLFSSL_CERT_MANAGER* cm)
 {
     OcspRequest req;
     byte serial[8];
     byte url[] = "http://ocsp.example.com/";
     byte emptyUrl[] = "";
     size_t i;
+    int failed = 0;
 
     static const struct { int result; int nullResp; int io; int freeCb;
-                          int useUrl; const char* what; } rows[] = {
-        {  16, 0, 1, 1, 1, "a body, both hooks" },
-        {  16, 0, 1, 0, 1, "a body, no free hook" },
-        {  16, 1, 1, 1, 1, "positive length, NULL buffer" },
-        {   0, 0, 1, 1, 1, "zero-length reply" },
-        {  -1, 0, 1, 1, 1, "generic transport error" },
-        {  16, 0, 0, 1, 1, "no transport installed" },
-        {  16, 0, 1, 1, 2, "url present but empty" },
-        {  16, 0, 1, 1, 0, "no url at all" },
-        { WOLFSSL_CBIO_ERR_WANT_READ,  0, 1, 1, 1, "responder would block" },
-        { WOLFSSL_CBIO_ERR_TIMEOUT,    0, 1, 1, 1, "responder timed out" },
+                          int useUrl; const char* what; int invalidHash;
+    } rows[] = {
+        {  16, 0, 1, 1, 1, "a body, both hooks", 0 },
+        {  16, 0, 1, 0, 1, "a body, no free hook", 0 },
+        {  16, 1, 1, 1, 1, "positive length, NULL buffer", 0 },
+        {   0, 0, 1, 1, 1, "zero-length reply", 0 },
+        {  -1, 0, 1, 1, 1, "generic transport error", 0 },
+        {  16, 0, 0, 1, 1, "no transport installed", 0 },
+        {  16, 0, 1, 1, 1, "request cannot be encoded", 1 },
+        {  16, 0, 1, 1, 2, "url present but empty", 0 },
+        {  16, 0, 1, 1, 0, "no url at all", 0 },
+        { WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ),
+          0, 1, 1, 1, "responder would block", 0 },
+        { WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT),
+          0, 1, 1, 1, "responder timed out", 0 },
     };
 
     XMEMSET(g_replyBody, 0, sizeof(g_replyBody));
@@ -622,6 +697,8 @@ static void wb_responder_replies(WOLFSSL_CERT_MANAGER* cm)
         XMEMSET(serial, (byte)(0x40 + i), sizeof(serial));
         req.serial = serial;
         req.serialSz = (int)sizeof(serial);
+        if (!rows[i].invalidHash)
+            req.hashAlg = (word32)wc_HashGetOID(OCSP_DIGEST);
         /* a distinct issuer per row, so each row misses the cache and
          * actually reaches the transport */
         XMEMSET(req.issuerHash, (byte)(0x70 + i), OCSP_DIGEST_SIZE);
@@ -638,9 +715,17 @@ static void wb_responder_replies(WOLFSSL_CERT_MANAGER* cm)
                 rows[i].io ? wb_reply_io : NULL,
                 rows[i].freeCb ? wb_ocsp_respfree : NULL, NULL);
 
+        g_ioCalls = 0;
         WB_NOTE(CheckOcspRequest(cm->ocsp, &req, NULL, NULL));
+        if (g_ioCalls != (rows[i].io && rows[i].useUrl == 1 &&
+                !rows[i].invalidHash)) {
+            printf("ocsp white-box: unexpected callback count for %s\n",
+                   rows[i].what);
+            failed = 1;
+        }
     }
     (void)wolfSSL_CertManagerSetOCSP_Cb(cm, NULL, NULL, NULL);
+    return failed;
 }
 
 /* ---------------------------------------------------------- main */
@@ -676,7 +761,19 @@ int main(void)
     wb_free_ocsp_entry(cm->ocsp);
     wb_check_request_ioctx(cm);
     wb_get_ocsp_status(cm->ocsp);
-    wb_responder_replies(cm);
+#if !defined(NO_ASN_TIME)
+    if (wb_ocsp_cached_dates(cm->ocsp))
+        failed = 1;
+#endif
+    cm->ocspFailIfNotSupported = 1;
+    if (OcspNoUrlPolicy(cm) != WC_NO_ERR_TRACE(OCSP_NEED_URL) ||
+            OcspNoUrlPolicy(NULL) != 0) {
+        puts("ocsp white-box: wrong result for absent responder policy");
+        failed = 1;
+    }
+    cm->ocspFailIfNotSupported = 0;
+    if (wb_responder_replies(cm))
+        failed = 1;
 
     printf("ocsp white-box: %d vectors driven\n", g_checks);
 
