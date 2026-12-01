@@ -23910,7 +23910,8 @@ WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
                     CertFailSet(cert, ASN_PARSE_E, WC_CEV_FIELD_EXTENSION,
                         WC_CEV_REASON_MALFORMED, WC_CEV_COND_CERT_BC_PATHLEN);
                     if ((cert != NULL) && cert->certFailSet &&
-                            (cert->certFailError == ASN_PARSE_E)) {
+                            (cert->certFailError ==
+                                WC_NO_ERR_TRACE(ASN_PARSE_E))) {
                         cert->certFailExtOid = oid;
                         cert->certFailExtOidData = bcOid;
                         cert->certFailExtOidSz = (word32)sizeof(bcOid);
