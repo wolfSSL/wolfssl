@@ -362,9 +362,10 @@ int test_ocsp_response_parsing(void)
     ioCtx.failAt = chunkedStallAt;
     ioCtx.failRet = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ);
     ioCtx.finalRet = WOLFSSL_FATAL_ERROR;
+    /* The body parse cannot resume, so a mid-body WANT_READ is terminal. */
     ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
         &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
-        DYNAMIC_TYPE_OCSP, NULL), OCSP_WANT_READ);
+        DYNAMIC_TYPE_OCSP, NULL), WOLFSSL_FATAL_ERROR);
     ExpectNull(httpResp);
 
     /* Data after a chunk-body timeout must not turn it into a success. */
@@ -459,7 +460,24 @@ int test_http_connect_blocking_mode(void)
     defined(SO_RCVTIMEO) && defined(SO_SNDTIMEO) && \
     (defined(__unix__) || defined(__APPLE__)) && !defined(SINGLE_THREADED) && \
     !defined(WOLFSSL_OCSP_SCREEN_RESPONDER)
+#include <signal.h>
+#include <sys/time.h>
+
+#define TEST_HTTP_DRIP_SERVER
 #define TEST_HTTP_DRIP_BODY_SZ 4
+#ifdef MSG_NOSIGNAL
+    #define TEST_HTTP_DRIP_SEND_FLAGS MSG_NOSIGNAL
+#else
+    #define TEST_HTTP_DRIP_SEND_FLAGS 0
+#endif
+
+static volatile sig_atomic_t test_http_signal_count;
+
+static void test_http_signal_handler(int sig)
+{
+    (void)sig;
+    test_http_signal_count++;
+}
 
 static THREAD_RETURN WOLFSSL_THREAD test_http_drip_server(void* arg)
 {
@@ -470,14 +488,22 @@ static THREAD_RETURN WOLFSSL_THREAD test_http_drip_server(void* arg)
     SOCKET_T conn;
     char req[512];
     int i;
+    int ret;
+#ifdef SO_NOSIGPIPE
+    int on = 1;
+#endif
 
     conn = (SOCKET_T)accept(listener, NULL, NULL);
     if (conn != SOCKET_INVALID) {
+    #ifdef SO_NOSIGPIPE
+        (void)setsockopt(conn, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+    #endif
         (void)recv(conn, req, sizeof(req), 0);
-        (void)send(conn, hdr, sizeof(hdr) - 1, 0);
-        for (i = 0; i < TEST_HTTP_DRIP_BODY_SZ; i++) {
+        ret = (int)send(conn, hdr, sizeof(hdr) - 1, TEST_HTTP_DRIP_SEND_FLAGS);
+        /* Stop once the client has given up so a failed lookup is reported. */
+        for (i = 0; i < TEST_HTTP_DRIP_BODY_SZ && ret > 0; i++) {
             XSLEEP_MS(800);
-            (void)send(conn, "R", 1, 0);
+            ret = (int)send(conn, "R", 1, TEST_HTTP_DRIP_SEND_FLAGS);
         }
         CloseSocket(conn);
     }
@@ -485,22 +511,22 @@ static THREAD_RETURN WOLFSSL_THREAD test_http_drip_server(void* arg)
 }
 #endif
 
-/* A response that keeps arriving must outlive the per-stall timeout. */
-int test_http_fetch_slow_progress(void)
+#ifdef TEST_HTTP_DRIP_SERVER
+static int test_http_drip_lookup(int interrupt)
 {
-#if defined(HAVE_OCSP) && defined(HAVE_HTTP_CLIENT) && \
-    defined(HAVE_SOCKADDR) && !defined(NO_ASN_TIME) && \
-    !defined(WOLFSSL_LWIP) && !defined(WOLFSSL_NO_SOCK) && \
-    defined(SO_RCVTIMEO) && defined(SO_SNDTIMEO) && \
-    (defined(__unix__) || defined(__APPLE__)) && !defined(SINGLE_THREADED) && \
-    !defined(WOLFSSL_OCSP_SCREEN_RESPONDER)
     EXPECT_DECLS;
     SOCKET_T listener = SOCKET_INVALID;
     SOCKET_T unblock = SOCKET_INVALID;
     SOCKADDR_IN addr;
     XSOCKLENT addrSz = (XSOCKLENT)sizeof(addr);
     THREAD_TYPE tid;
+    struct sigaction sa;
+    struct sigaction oldSa;
+    struct itimerval timer;
+    sigset_t alrm;
+    sigset_t oldMask;
     int started = 0;
+    int haveHandler = 0;
     int lookupRet = 0;
     int joinRet;
     char url[64];
@@ -508,6 +534,7 @@ int test_http_fetch_slow_progress(void)
     byte* httpResp = NULL;
 
     XMEMSET(ocspReq, 0x30, sizeof(ocspReq));
+    XMEMSET(&timer, 0, sizeof(timer));
     listener = (SOCKET_T)socket(AF_INET, SOCK_STREAM, 0);
     ExpectTrue(listener != SOCKET_INVALID);
     XMEMSET(&addr, 0, sizeof(addr));
@@ -518,10 +545,31 @@ int test_http_fetch_slow_progress(void)
     ExpectIntEQ(getsockname(listener, (SOCKADDR*)&addr, &addrSz), 0);
     ExpectIntGT(XSNPRINTF(url, sizeof(url), "http://127.0.0.1:%d/",
         (int)ntohs(addr.sin_port)), 0);
+
+    if (interrupt && EXPECT_SUCCESS()) {
+        /* SA_RESTART does not restart a timed recv() or select()/poll(). */
+        XMEMSET(&sa, 0, sizeof(sa));
+        sa.sa_handler = test_http_signal_handler;
+        sa.sa_flags = SA_RESTART;
+        ExpectIntEQ(sigemptyset(&sa.sa_mask), 0);
+        ExpectIntEQ(sigaction(SIGALRM, &sa, &oldSa), 0);
+        haveHandler = EXPECT_SUCCESS();
+        test_http_signal_count = 0;
+        /* Only this thread takes the signal; the server inherits the mask. */
+        ExpectIntEQ(sigemptyset(&alrm), 0);
+        ExpectIntEQ(sigaddset(&alrm, SIGALRM), 0);
+        ExpectIntEQ(pthread_sigmask(SIG_BLOCK, &alrm, &oldMask), 0);
+    }
     if (EXPECT_SUCCESS()) {
         ExpectIntEQ(wolfSSL_NewThread(&tid, test_http_drip_server, &listener),
             0);
         started = EXPECT_SUCCESS();
+    }
+    if (interrupt && haveHandler) {
+        ExpectIntEQ(pthread_sigmask(SIG_SETMASK, &oldMask, NULL), 0);
+        timer.it_value.tv_usec = 50000;
+        timer.it_interval.tv_usec = 50000;
+        ExpectIntEQ(setitimer(ITIMER_REAL, &timer, NULL), 0);
     }
 
     /* Body arrives over ~3.2s with 0.8s gaps; the stall timeout is 2s. */
@@ -529,6 +577,14 @@ int test_http_fetch_slow_progress(void)
     if (started) {
         lookupRet = EmbedOcspLookup(NULL, url, (int)XSTRLEN(url), ocspReq,
             (int)sizeof(ocspReq), &httpResp);
+    }
+    if (interrupt && haveHandler) {
+        XMEMSET(&timer, 0, sizeof(timer));
+        ExpectIntEQ(setitimer(ITIMER_REAL, &timer, NULL), 0);
+        ExpectIntEQ(sigaction(SIGALRM, &oldSa, NULL), 0);
+        ExpectIntGT(test_http_signal_count, 0);
+    }
+    if (started) {
         ExpectIntEQ(lookupRet, TEST_HTTP_DRIP_BODY_SZ);
         /* A lookup that never connected leaves the server in accept(). */
         if (lookupRet != TEST_HTTP_DRIP_BODY_SZ &&
@@ -549,6 +605,24 @@ int test_http_fetch_slow_progress(void)
     if (listener != SOCKET_INVALID)
         CloseSocket(listener);
     return EXPECT_RESULT();
+}
+#endif /* TEST_HTTP_DRIP_SERVER */
+
+/* A response that keeps arriving must outlive the per-stall timeout. */
+int test_http_fetch_slow_progress(void)
+{
+#ifdef TEST_HTTP_DRIP_SERVER
+    return test_http_drip_lookup(0);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* Signals caught during a timed fetch must not fail the lookup. */
+int test_http_fetch_signal_interrupt(void)
+{
+#ifdef TEST_HTTP_DRIP_SERVER
+    return test_http_drip_lookup(1);
 #else
     return TEST_SKIPPED;
 #endif

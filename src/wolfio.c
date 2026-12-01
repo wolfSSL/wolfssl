@@ -1356,6 +1356,37 @@ int wolfIO_SendTo(SOCKET_T sd, WOLFSSL_BIO_ADDR *addr, char *buf, int sz, int wr
 #endif
 
 #if defined(HAVE_IO_TIMEOUT) || defined(WOLFSSL_HTTP_SOCKET_TIMEOUT)
+#if !defined(USE_WINDOWS_API) && !defined(NO_ASN_TIME) && \
+    (defined(__unix__) || defined(__APPLE__))
+    #define WOLFIO_SELECT_RETRY_EINTR
+#endif
+
+#if defined(WOLFSSL_HTTP_SOCKET_TIMEOUT) || defined(WOLFIO_SELECT_RETRY_EINTR)
+/* Default LowResTimer() is the POSIX wall clock, which can step mid fetch.
+ * Only libcs that ship clock_gettime() in libc get the monotonic clock, and an
+ * application clock (USER_TICKS, USER_TIME, TIME_OVERRIDES) is kept. */
+#if !defined(USER_TICKS) && !defined(USER_TIME) && !defined(TIME_OVERRIDES) && \
+    defined(CLOCK_MONOTONIC) && (defined(__APPLE__) || (defined(__linux__) && \
+    (!defined(__GLIBC__) || (__GLIBC__ > 2) || \
+     (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 17))))
+    #define WOLFIO_TIMEOUT_MONOTONIC
+#endif
+
+static word32 wolfIO_TimeoutNow(void)
+{
+#ifdef WOLFIO_TIMEOUT_MONOTONIC
+    struct timespec ts;
+
+    XMEMSET(&ts, 0, sizeof(ts));
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return LowResTimer();
+    return (word32)ts.tv_sec;
+#else
+    return LowResTimer();
+#endif
+}
+#endif
+
 #ifndef HAVE_IO_TIMEOUT
     static
 #endif
@@ -1388,10 +1419,7 @@ int wolfIO_SendTo(SOCKET_T sd, WOLFSSL_BIO_ADDR *addr, char *buf, int sz, int wr
         return ret;
     }
 
-#ifndef HAVE_IO_TIMEOUT
-    static
-#endif
-    int wolfIO_Select(SOCKET_T sockfd, int to_sec)
+    static int wolfIO_SelectWait(SOCKET_T sockfd, int to_sec)
     {
         fd_set wfds;
 #ifdef USE_WINDOWS_API
@@ -1421,10 +1449,14 @@ int wolfIO_SendTo(SOCKET_T sd, WOLFSSL_BIO_ADDR *addr, char *buf, int sz, int wr
             pfd.fd = sockfd;
             pfd.events = POLLOUT;
             pfd.revents = 0;
-            ret = poll(&pfd, 1,
+            ret = poll(&pfd, 1, (to_sec <= 0) ? 0 :
                 (to_sec > INT_MAX / 1000) ? INT_MAX : to_sec * 1000);
             if (ret == 0)
                 return HTTP_TIMEOUT;
+        #ifdef WOLFIO_SELECT_RETRY_EINTR
+            if (ret < 0 && errno == EINTR)
+                return WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR);
+        #endif
             if (ret > 0 && (pfd.revents & (POLLOUT | POLLERR | POLLHUP)) &&
                 XSOCKET_GETSOCKOPT(sockfd, SOL_SOCKET, SO_ERROR,
                     (char*)&soErr, &soErrSz) == 0 && soErr == 0)
@@ -1456,6 +1488,11 @@ int wolfIO_SendTo(SOCKET_T sd, WOLFSSL_BIO_ADDR *addr, char *buf, int sz, int wr
     #endif
             return HTTP_TIMEOUT;
         }
+    #ifdef WOLFIO_SELECT_RETRY_EINTR
+        else if (ret < 0 && errno == EINTR) {
+            return WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR);
+        }
+    #endif
     #ifdef USE_WINDOWS_API
         else if (ret > 0 && FD_ISSET(sockfd, &efds)) {
             WOLFSSL_MSG("Select connect failed");
@@ -1471,6 +1508,30 @@ int wolfIO_SendTo(SOCKET_T sd, WOLFSSL_BIO_ADDR *addr, char *buf, int sz, int wr
         WOLFSSL_MSG("Select error");
         return SOCKET_ERROR_E;
     }
+
+#ifndef HAVE_IO_TIMEOUT
+    static
+#endif
+    int wolfIO_Select(SOCKET_T sockfd, int to_sec)
+    {
+        int ret;
+        int waitSec = (to_sec > 0) ? to_sec : 0;
+    #ifdef WOLFIO_SELECT_RETRY_EINTR
+        word32 start = wolfIO_TimeoutNow();
+        word32 elapsed;
+    #endif
+
+        ret = wolfIO_SelectWait(sockfd, waitSec);
+    #ifdef WOLFIO_SELECT_RETRY_EINTR
+        /* select() and poll() are never restarted after a signal handler. */
+        while (ret == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR)) {
+            elapsed = wolfIO_TimeoutNow() - start;
+            ret = (elapsed >= (word32)waitSec) ? HTTP_TIMEOUT :
+                wolfIO_SelectWait(sockfd, waitSec - (int)elapsed);
+        }
+    #endif
+        return ret;
+    }
 #endif /* HAVE_IO_TIMEOUT || WOLFSSL_HTTP_SOCKET_TIMEOUT */
 
 #ifdef WOLFSSL_HTTP_REVOCATION_FETCH
@@ -1482,33 +1543,9 @@ typedef struct WolfIoHttpFetchCtx {
 } WolfIoHttpFetchCtx;
 
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
-/* Default LowResTimer() is the POSIX wall clock, which can step mid fetch.
- * Only libcs that ship clock_gettime() in libc get the monotonic clock, and an
- * application clock (USER_TICKS, USER_TIME, TIME_OVERRIDES) is kept. */
-#if !defined(USER_TICKS) && !defined(USER_TIME) && !defined(TIME_OVERRIDES) && \
-    defined(CLOCK_MONOTONIC) && (defined(__APPLE__) || (defined(__linux__) && \
-    (!defined(__GLIBC__) || (__GLIBC__ > 2) || \
-     (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 17))))
-    #define WOLFIO_HTTP_FETCH_MONOTONIC
-#endif
-
-static word32 wolfIO_HttpFetchNow(void)
-{
-#ifdef WOLFIO_HTTP_FETCH_MONOTONIC
-    struct timespec ts;
-
-    XMEMSET(&ts, 0, sizeof(ts));
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-        return LowResTimer();
-    return (word32)ts.tv_sec;
-#else
-    return LowResTimer();
-#endif
-}
-
 static void wolfIO_HttpFetchStart(WolfIoHttpFetchCtx* fetch)
 {
-    fetch->startTime = wolfIO_HttpFetchNow();
+    fetch->startTime = wolfIO_TimeoutNow();
     fetch->lastIoTime = fetch->startTime;
 }
 
@@ -1533,7 +1570,7 @@ static int wolfIO_HttpFetchSetTimeout(WolfIoHttpFetchCtx* fetch,
     maxSec = (word32)fetch->timeoutSec;
     if (maxSec < (word32)WOLFSSL_HTTP_FETCH_MAX_SEC)
         maxSec = (word32)WOLFSSL_HTTP_FETCH_MAX_SEC;
-    now = wolfIO_HttpFetchNow();
+    now = wolfIO_TimeoutNow();
     idle = now - fetch->lastIoTime;
     total = now - fetch->startTime;
     if (idle >= (word32)fetch->timeoutSec || total >= maxSec)
@@ -1557,6 +1594,20 @@ static int wolfIO_HttpFetchSetTimeout(WolfIoHttpFetchCtx* fetch,
 }
 #endif /* WOLFSSL_HTTP_SOCKET_TIMEOUT */
 
+/* A socket with a send/receive timeout set is not restarted after a signal
+ * handler, even under SA_RESTART; each retry re-checks the fetch deadlines. */
+static int wolfIO_HttpFetchRetry(const WolfIoHttpFetchCtx* fetch, int ret)
+{
+#ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
+    return (ret == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR)) &&
+        (fetch->timeoutSec > 0);
+#else
+    (void)fetch;
+    (void)ret;
+    return 0;
+#endif
+}
+
 static int wolfIO_HttpFetchSend(WolfIoHttpFetchCtx* fetch, char* buf, int sz)
 {
     int ret;
@@ -1569,6 +1620,8 @@ static int wolfIO_HttpFetchSend(WolfIoHttpFetchCtx* fetch, char* buf, int sz)
             return ret;
 #endif
         ret = wolfIO_Send(fetch->sfd, buf + sent, sz - sent, 0);
+        if (wolfIO_HttpFetchRetry(fetch, ret))
+            continue;
         if (ret == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE))
             return WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT);
         if (ret < 0)
@@ -1577,7 +1630,7 @@ static int wolfIO_HttpFetchSend(WolfIoHttpFetchCtx* fetch, char* buf, int sz)
             return WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL);
         sent += ret;
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
-        fetch->lastIoTime = wolfIO_HttpFetchNow();
+        fetch->lastIoTime = wolfIO_TimeoutNow();
 #endif
     }
     return sent;
@@ -1586,18 +1639,22 @@ static int wolfIO_HttpFetchSend(WolfIoHttpFetchCtx* fetch, char* buf, int sz)
 static int wolfIO_HttpFetchRecv(char* buf, int sz, void* ctx)
 {
     WolfIoHttpFetchCtx* fetch = (WolfIoHttpFetchCtx*)ctx;
-    int ret = 0;
+    int ret;
+
+    do {
+        ret = 0;
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
-    ret = wolfIO_HttpFetchSetTimeout(fetch, SO_RCVTIMEO);
+        ret = wolfIO_HttpFetchSetTimeout(fetch, SO_RCVTIMEO);
 #endif
-    if (ret != 0)
-        return ret;
-    ret = wolfIO_Recv(fetch->sfd, buf, sz, 0);
+        if (ret != 0)
+            return ret;
+        ret = wolfIO_Recv(fetch->sfd, buf, sz, 0);
+    } while (wolfIO_HttpFetchRetry(fetch, ret));
     if (ret == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ))
         ret = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT);
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
     if (ret > 0)
-        fetch->lastIoTime = wolfIO_HttpFetchNow();
+        fetch->lastIoTime = wolfIO_TimeoutNow();
 #endif
     return ret;
 }
@@ -2091,10 +2148,9 @@ static int wolfIO_HttpProcessResponseBuf(WolfSSLGenericIORecvCb ioCb,
         else {
             WOLFSSL_MSG("wolfIO_HttpProcessResponseBuf recv failed");
             XFREE(newRecvBuf, heap, dynType);
+            /* The body parse is not resumable, so WANT_READ is fatal here. */
             if (rxSz == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT))
                 return HTTP_TIMEOUT;
-            if (rxSz == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ))
-                return OCSP_WANT_READ;
             return WOLFSSL_FATAL_ERROR;
         }
     }
@@ -2768,7 +2824,7 @@ int EmbedOcspLookup(void* ctx, const char* url, int urlSz,
             else {
                 fetch.sfd = sfd;
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
-                fetch.lastIoTime = wolfIO_HttpFetchNow();
+                fetch.lastIoTime = wolfIO_TimeoutNow();
 #endif
                 ret = wolfIO_HttpFetchSend(&fetch, (char*)httpBuf, httpBufSz);
                 if (ret != httpBufSz) {
@@ -2905,7 +2961,7 @@ int EmbedCrlLookup(WOLFSSL_CRL* crl, const char* url, int urlSz)
             else {
                 fetch.sfd = sfd;
 #ifdef WOLFSSL_HTTP_SOCKET_TIMEOUT
-                fetch.lastIoTime = wolfIO_HttpFetchNow();
+                fetch.lastIoTime = wolfIO_TimeoutNow();
 #endif
                 ret = wolfIO_HttpFetchSend(&fetch, (char*)httpBuf, httpBufSz);
                 if (ret != httpBufSz) {
