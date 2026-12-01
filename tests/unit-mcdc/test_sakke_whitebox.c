@@ -126,7 +126,8 @@ int main(void)
     /* Invalid arguments stop before the key's temporary integers exist. */
     if (wc_MakeSakkeRsk(&key, id, sizeof(id), NULL) !=
             WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
-        wb_fail = 1;
+        puts("sakke.c: wc_MakeSakkeRsk did not reject NULL output");
+        return 1;
     }
 #endif
 

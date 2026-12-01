@@ -317,10 +317,11 @@ int main(void)
     {
         CryptoCb* publishing = wc_CryptoCb_GetFreeDevice();
 
-        if (wc_CryptoCb_HasPkDevice(WB_DEVID) != 1 ||
+        if (!wb_fail && (wc_CryptoCb_HasPkDevice(WB_DEVID) != 1 ||
             wc_CryptoCb_HasPkDevice(WB_DEVID_NONE) != 0 ||
-            wc_CryptoCb_HasPkDevice(WB_DEVID_NOCB) != 0) {
-            wb_fail = 1;
+            wc_CryptoCb_HasPkDevice(WB_DEVID_NOCB) != 0)) {
+            WB_NOTE("unexpected public-key device lookup result");
+            wb_bad = 1;
         }
         /* Registration publishes the callback before publishing its ID. */
         if (publishing == NULL) {
@@ -328,8 +329,10 @@ int main(void)
         }
         else {
             publishing->cb = wb_cb;
-            if (wc_CryptoCb_HasPkDevice(INVALID_DEVID) != 0)
-                wb_fail = 1;
+            if (wc_CryptoCb_HasPkDevice(INVALID_DEVID) != 0) {
+                WB_NOTE("unpublished public-key device found");
+                wb_bad = 1;
+            }
             publishing->cb = NULL;
         }
     }
@@ -457,14 +460,16 @@ int main(void)
                         MP_OKAY ||
                     wc_CryptoCb_EccCheckPubKey(&eccKey, 0, 0) !=
                         WC_NO_ERR_TRACE(ECC_OUT_OF_RANGE_E)) {
-                    wb_fail = 1;
+                    WB_NOTE("negative ECC x coordinate check failed");
+                    wb_bad = 1;
                 }
                 mp_zero(eccKey.pubkey.x);
                 if (mp_read_radix(eccKey.pubkey.y, "-1", MP_RADIX_HEX) !=
                         MP_OKAY ||
                     wc_CryptoCb_EccCheckPubKey(&eccKey, 0, 0) !=
                         WC_NO_ERR_TRACE(ECC_OUT_OF_RANGE_E)) {
-                    wb_fail = 1;
+                    WB_NOTE("negative ECC y coordinate check failed");
+                    wb_bad = 1;
                 }
                 mp_zero(eccKey.pubkey.y);
                 eccKey.type = type;
