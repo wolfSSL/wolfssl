@@ -132,6 +132,11 @@ int test_wc_DsaSignVerify(void)
     mp_free(&key.q);
     ExpectIntEQ(mp_init(&key.q), 0);
     ExpectIntEQ(wc_DsaSign(hash, signature, &key, &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#ifdef NO_DSA_PUBKEY_CHECK
+    /* With domain checks disabled, verify must still reject an empty q. */
+    ExpectIntEQ(wc_DsaVerify(hash, signature, &key, &answer),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
     mp_set(&key.q, 1);
     ExpectIntEQ(wc_DsaSign(hash, signature, &key, &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -647,6 +652,8 @@ int test_wc_DsaCheckPubKey(void)
     byte digest[WC_SHA_DIGEST_SIZE];
     /* signature is r || s, each q-sized (20 bytes for 160-bit q). */
     byte sig[2 * 20];
+    const byte oversizedQ[DSA_MAX_HALF_SIZE + 1] = { 1 };
+    byte oversizedSig[2 * sizeof(oversizedQ)] = { 0 };
 
     XMEMSET(&key, 0, sizeof(DsaKey));
     XMEMSET(digest, 0xAA, sizeof(digest));
@@ -742,6 +749,17 @@ int test_wc_DsaCheckPubKey(void)
     ExpectIntEQ(mp_read_radix(&key.p, p, MP_RADIX_HEX), 0);
     ExpectIntEQ(mp_set(&key.q, 1), 0);
     ExpectIntEQ(wc_DsaCheckPubKey(&key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* q = p-1 is even and g = y = p-1, so both exponentiation checks
+     * evaluate to 1. Verify independently enforces the signature's q limit. */
+    ExpectIntEQ(mp_read_unsigned_bin(&key.q, oversizedQ, sizeof(oversizedQ)),
+        MP_OKAY);
+    ExpectIntEQ(mp_add_d(&key.q, 1, &key.p), MP_OKAY);
+    ExpectIntEQ(mp_copy(&key.q, &key.g), MP_OKAY);
+    ExpectIntEQ(mp_copy(&key.q, &key.y), MP_OKAY);
+    ExpectIntEQ(wc_DsaCheckPubKey(&key), 0);
+    ExpectIntEQ(wc_DsaVerify(digest, oversizedSig, &key, &answer),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     wc_FreeDsaKey(&key);
 #endif

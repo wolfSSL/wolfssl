@@ -45872,6 +45872,12 @@ static wc_test_ret_t dh_test_check_pubvalue(void)
     #undef INIT_PUBVAL_FAIL
     #undef INIT_PUBVAL_PASS
 
+    /* An all-zero prime buffer is exhausted while stripping its padding. */
+    ret = wc_DhCheckPubValue(pubValZeroLong, sizeof(pubValZeroLong),
+        pubValTwo, sizeof(pubValTwo));
+    if (ret != WC_NO_ERR_TRACE(MP_VAL))
+        return WC_TEST_RET_ENC_EC(ret);
+
     for (j = 0; j < sizeof(dh_primes) / sizeof(*dh_primes); j++) {
         for (i = 0; i < sizeof(dh_pubval_fail) / sizeof(*dh_pubval_fail);
                 i++) {
