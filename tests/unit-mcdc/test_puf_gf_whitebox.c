@@ -57,9 +57,75 @@
 
 #include <wolfssl/wolfcrypt/settings.h>
 
+#if defined(WOLFSSL_PUF) && defined(WOLFSSL_PUF_TEST) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    #define WB_PUF_HASH_FAILURE
+    #include <wolfssl/wolfcrypt/error-crypt.h>
+    #include <wolfssl/wolfcrypt/hash.h>
+    #ifdef WC_PUF_SHA3
+        #include <wolfssl/wolfcrypt/sha3.h>
+    #endif
+
+static int wbHashFail;
+
+static int wb_puf_hash(const byte* data, word32 len, byte* hash)
+{
+    if (wbHashFail)
+        return WC_NO_ERR_TRACE(WC_HW_E);
+#ifdef WC_PUF_SHA3
+    return wc_Sha3_256Hash(data, len, hash);
+#else
+    return wc_Sha256Hash(data, len, hash);
+#endif
+}
+
+    #ifdef WC_PUF_SHA3
+        #define wc_Sha3_256Hash wb_puf_hash
+    #else
+        #define wc_Sha256Hash wb_puf_hash
+    #endif
+#endif
+
 #include <wolfcrypt/src/puf.c>
 
 #include <stdio.h>
+
+#ifdef WB_PUF_HASH_FAILURE
+static int wb_puf_hash_failure(void)
+{
+    static wc_PufCtx ctx;
+    static byte sram[WC_PUF_RAW_BYTES];
+    static byte helper[WC_PUF_HELPER_BYTES];
+    int failed = 0;
+    int hashFail;
+
+    XMEMSET(sram, 0xAA, sizeof(sram));
+    if (wc_PufInit(&ctx) != 0 ||
+            wc_PufSetTestData(&ctx, sram, sizeof(sram)) != 0 ||
+            wc_PufReadSram(&ctx, sram, sizeof(sram)) != 0 ||
+            wc_PufEnroll(&ctx) != 0 ||
+            wc_PufGetHelperData(&ctx, helper, sizeof(helper)) != 0 ||
+            wc_PufReconstruct(&ctx, helper, sizeof(helper)) != 0) {
+        failed = 1;
+    }
+
+    wc_PufTestForceHashFail(1);
+    for (hashFail = 0; hashFail <= 1 && !failed; hashFail++) {
+        /* Compare a failure from the test hook with a real hash error
+         * returned by the mocked primitive before that hook executes. */
+        wbHashFail = hashFail;
+        if (wc_PufEnroll(&ctx) != WC_NO_ERR_TRACE(PUF_ENROLL_E) ||
+                wc_PufReconstruct(&ctx, helper, sizeof(helper)) !=
+                    WC_NO_ERR_TRACE(PUF_RECONSTRUCT_E)) {
+            failed = 1;
+        }
+    }
+    wc_PufTestForceHashFail(0);
+    wbHashFail = 0;
+    (void)wc_PufZeroize(&ctx);
+    return failed;
+}
+#endif
 
 int main(void)
 {
@@ -88,6 +154,13 @@ int main(void)
     }
 #else
     printf("  WOLFSSL_PUF not compiled; nothing to exercise\n");
+#endif
+
+#ifdef WB_PUF_HASH_FAILURE
+    if (wb_puf_hash_failure()) {
+        printf("  [FAIL] PUF hash failure paths\n");
+        return 1;
+    }
 #endif
 
     /* Always 0: a nonzero exit discards this white-box row's coverage. */
