@@ -571,6 +571,8 @@ AS_CASE([$ENABLED_WOLFENGINE],
 #   v5-dev - Alias for dev.
 #   v6     - The SRTP-KDF-full-submission
 #   v6.1.0 - v6 with support for Linux kernel mode
+#   v7     - The PQC full submission
+#   v7.1.0 - v7 with kernel mode optimizations
 #
 # These options have been retired, but are listed here for historical reference:
 #   v5-RC8 - historical FIPS 140-3 (wolfCrypt WCv5.0-RC8).
@@ -583,10 +585,9 @@ AS_CASE([$ENABLED_WOLFENGINE],
 #             HAVE_FIPS_VERSION = 5, HAVE_FIPS_VERSION_MINOR = 2.
 #   v5-RC12 - historical FIPS 140-3, wolfCrypt/fips WCv5.0-RC12
 
-# FIPS dev/ready is always one major increment ahead of the latest tagged
-# version:
+# FIPS dev/ready is always ahead of the latest tagged version:
 FIPS_DEVREADY_MAJOR=7
-FIPS_DEVREADY_MINOR=0
+FIPS_DEVREADY_MINOR=1
 FIPS_DEVREADY_PATCH=0
 
 AS_CASE([$ENABLED_FIPS],
@@ -718,6 +719,16 @@ AS_CASE([$ENABLED_FIPS],
         HAVE_FIPS_VERSION=7
         HAVE_FIPS_VERSION_MAJOR=7
         HAVE_FIPS_VERSION_MINOR=0
+        HAVE_FIPS_VERSION_PATCH=0
+        ENABLED_FIPS="yes"
+        DEF_SP_MATH_ALL="yes"
+        DEF_FAST_MATH="no"
+    ],
+    [v7.1.0],[
+        FIPS_VERSION="v7"
+        HAVE_FIPS_VERSION=7
+        HAVE_FIPS_VERSION_MAJOR=7
+        HAVE_FIPS_VERSION_MINOR=1
         HAVE_FIPS_VERSION_PATCH=0
         ENABLED_FIPS="yes"
         DEF_SP_MATH_ALL="yes"
