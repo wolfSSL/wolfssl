@@ -276,10 +276,11 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key);
 
     \param token Token holding the key.
     \param type PKCS11_KEY_TYPE_RSA, PKCS11_KEY_TYPE_EC, PKCS11_KEY_TYPE_MLDSA,
-    PKCS11_KEY_TYPE_MLKEM, PKCS11_KEY_TYPE_AES_GCM, PKCS11_KEY_TYPE_AES_CBC
-    or PKCS11_KEY_TYPE_HMAC.
-    \param key RsaKey, ecc_key, wc_MlDsaKey, MlKemKey, Aes or Hmac with an id
-    or label. An Hmac needs its hash type (macType), as wc_HmacSetKey sets.
+    PKCS11_KEY_TYPE_MLKEM, PKCS11_KEY_TYPE_LMS, PKCS11_KEY_TYPE_AES_GCM,
+    PKCS11_KEY_TYPE_AES_CBC or PKCS11_KEY_TYPE_HMAC.
+    \param key RsaKey, ecc_key, wc_MlDsaKey, MlKemKey, LmsKey, Aes or Hmac
+    with an id or label. An Hmac needs its hash type (macType), as
+    wc_HmacSetKey sets.
 
     \sa wc_Pkcs11PersistKey
 */

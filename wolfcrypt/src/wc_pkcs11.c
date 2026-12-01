@@ -3043,7 +3043,8 @@ static int Pkcs11FindKeyById(CK_OBJECT_HANDLE* key, CK_OBJECT_CLASS keyClass,
 
 #if !defined(NO_RSA) || defined(HAVE_ECC) || defined(WOLFSSL_HAVE_MLDSA) || \
     defined(WOLFSSL_HAVE_MLKEM) || (!defined(NO_AES) && \
-    (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || !defined(NO_HMAC)
+    (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || !defined(NO_HMAC) || \
+    defined(WOLFSSL_HAVE_LMS)
 /**
  * Find key objects by id and label. An empty id or label is not matched.
  *
@@ -8289,7 +8290,8 @@ static int Pkcs11PersistPubKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
 
 #if !defined(NO_RSA) || defined(HAVE_ECC) || defined(WOLFSSL_HAVE_MLDSA) || \
     defined(WOLFSSL_HAVE_MLKEM) || (!defined(NO_AES) && \
-    (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || !defined(NO_HMAC)
+    (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || !defined(NO_HMAC) || \
+    defined(WOLFSSL_HAVE_LMS)
 /**
  * Destroy all key objects of a key type with a key's id and label.
  *
@@ -8557,7 +8559,8 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key)
 
 #if !defined(NO_RSA) || defined(HAVE_ECC) || defined(WOLFSSL_HAVE_MLDSA) || \
     defined(WOLFSSL_HAVE_MLKEM) || (!defined(NO_AES) && \
-    (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || !defined(NO_HMAC)
+    (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || !defined(NO_HMAC) || \
+    defined(WOLFSSL_HAVE_LMS)
 /**
  * Check that the user is logged in, so the session sees private objects.
  *
@@ -8648,8 +8651,8 @@ static void Pkcs11DeleteDevCtx(Pkcs11Session* session, void** devCtx,
  * Remove a key's token objects from the token.
  *
  * @param  [in]  token  Token holding the key.
- * @param  [in]  type   PKCS11_KEY_TYPE_RSA, _EC, _MLDSA, _MLKEM, _AES_GCM,
- *                      _AES_CBC or _HMAC.
+ * @param  [in]  type   PKCS11_KEY_TYPE_RSA, _EC, _MLDSA, _MLKEM, _LMS,
+ *                      _AES_GCM, _AES_CBC or _HMAC.
  * @param  [in]  key    Key with an id or label.
  * @return  BAD_FUNC_ARG when token or key is NULL, the key has neither id
  *          nor label, or an HMAC key has no hash type.
@@ -8746,6 +8749,16 @@ int wc_Pkcs11DeleteKey(Pkcs11Token* token, int type, void* key)
                                            mlkemKey->label,
                                            mlkemKey->labelLen);
                 Pkcs11DeleteDevCtx(&session, &mlkemKey->devCtx, ret);
+                break;
+            }
+    #endif
+    #ifdef WOLFSSL_HAVE_LMS
+            case PKCS11_KEY_TYPE_LMS: {
+                LmsKey* lmsKey = (LmsKey*)key;
+
+                ret = Pkcs11DeleteTokenKey(&session, CKK_HSS, lmsKey->id,
+                                           lmsKey->idLen, lmsKey->label,
+                                           lmsKey->labelLen);
                 break;
             }
     #endif

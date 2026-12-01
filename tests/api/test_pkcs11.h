@@ -52,6 +52,7 @@ int test_wc_Pkcs11_KeyGenSessionClosed(void);
 int test_wc_Pkcs11_SecretKeyPersist(void);
 int test_wc_Pkcs11_RsaPersistDelete(void);
 int test_wc_Pkcs11_PqcPersistDelete(void);
+int test_wc_Pkcs11_LmsDelete(void);
 int test_wc_Pkcs11_PersistPaths(void);
 int test_wc_Pkcs11_PqcKeyGen(void);
 
@@ -76,6 +77,7 @@ int test_wc_Pkcs11_PqcKeyGen(void);
     TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_SecretKeyPersist),             \
     TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_RsaPersistDelete),             \
     TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_PqcPersistDelete),             \
+    TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_LmsDelete),                    \
     TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_PersistPaths),                 \
     TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_PqcKeyGen),                    \
     TEST_DECL_GROUP("pkcs11", test_wc_Pkcs11_ValueRead),                    \

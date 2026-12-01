@@ -1246,6 +1246,9 @@ int test_wc_Pkcs11_EcdsaSigDecode(void)
 #if !defined(NO_HMAC) && !defined(NO_SHA256) && !defined(NO_PKCS11_HMAC)
     #define TEST_PKCS11_PERSIST_HMAC
 #endif
+#if defined(WOLFSSL_HAVE_LMS) && !defined(NO_PKCS11_LMS)
+    #define TEST_PKCS11_LMS_DELETE
+#endif
 
 #define TEST_PKCS11_MAX_OBJS    8
 #define TEST_PKCS11_MAX_ID_LEN  32
@@ -3522,6 +3525,70 @@ int test_wc_Pkcs11_PqcKeyGen(void)
 
     wc_CryptoCb_UnRegisterDevice(TEST_PKCS11_DEVID);
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wc_Pkcs11_LmsDelete(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_PKCS11_LMS_DELETE
+    static const unsigned char id[] = { 0x81 };
+    static const unsigned char otherId[] = { 0x82 };
+    static const char label[] = "lms";
+    static const char otherLabel[] = "lmx";
+    static CK_OBJECT_CLASS privClass = CKO_PRIVATE_KEY;
+    static CK_OBJECT_CLASS pubClass = CKO_PUBLIC_KEY;
+    static CK_KEY_TYPE     hssType = CKK_HSS;
+    static CK_KEY_TYPE     ecType = CKK_EC;
+    static CK_BBOOL        onToken = CK_TRUE;
+    CK_ATTRIBUTE tmpl[] = {
+        { CKA_CLASS,    &privClass, sizeof(privClass) },
+        { CKA_KEY_TYPE, &hssType,   sizeof(hssType)   },
+        { CKA_TOKEN,    &onToken,   sizeof(onToken)   },
+        { CKA_ID,       (void*)id,  sizeof(id)        },
+        { CKA_LABEL,    (void*)label, sizeof(label) - 1 }
+    };
+    Pkcs11Token token;
+    CK_FUNCTION_LIST func;
+    CK_OBJECT_HANDLE h = 0;
+    CK_OBJECT_HANDLE ecKey = 0;
+    CK_OBJECT_HANDLE labelKey = 0;
+    CK_OBJECT_HANDLE idKey = 0;
+    LmsKey key;
+
+    test_pkcs11_store_setup(&token, &func);
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_LmsKey_InitId(&key, id, (int)sizeof(id), NULL,
+        INVALID_DEVID), 0);
+    key.labelLen = (int)sizeof(label) - 1;
+    XMEMCPY(key.label, label, sizeof(label) - 1);
+
+    /* Deleting removes the HSS key pair with the id and label, and keeps an
+     * ECC key with both and HSS keys with only one of them. */
+    ExpectIntEQ(test_pkcs11_store_create(0, tmpl, 5, &h), CKR_OK);
+    tmpl[0].pValue = &pubClass;
+    ExpectIntEQ(test_pkcs11_store_create(0, tmpl, 5, &h), CKR_OK);
+    tmpl[0].pValue = &privClass;
+    tmpl[1].pValue = &ecType;
+    ExpectIntEQ(test_pkcs11_store_create(0, tmpl, 5, &ecKey), CKR_OK);
+    tmpl[1].pValue = &hssType;
+    tmpl[4].pValue = (void*)otherLabel;
+    ExpectIntEQ(test_pkcs11_store_create(0, tmpl, 5, &labelKey), CKR_OK);
+    tmpl[3].pValue = (void*)otherId;
+    tmpl[4].pValue = (void*)label;
+    ExpectIntEQ(test_pkcs11_store_create(0, tmpl, 5, &idKey), CKR_OK);
+    ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_LMS, &key), 0);
+    ExpectIntEQ(test_pkcs11_count(CK_TRUE), 3);
+    ExpectNotNull(test_pkcs11_obj(ecKey));
+    ExpectNotNull(test_pkcs11_obj(labelKey));
+    ExpectNotNull(test_pkcs11_obj(idKey));
+
+    /* Storing an LMS key returns NOT_COMPILED_IN. */
+    ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_LMS, 0, &key, 1),
+        WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+
+    wc_LmsKey_Free(&key);
 #endif
     return EXPECT_RESULT();
 }
