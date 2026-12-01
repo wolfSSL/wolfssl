@@ -2697,6 +2697,28 @@ int mlkem_decapsulate(const sword16* s, sword16* w, sword16* u,
     #define MLKEM_SMALL_MEM_C_PATHS
 #endif
 
+/* Whether the hashing may run on a Keccak state of its own. A crypto callback
+ * device has to see it, which then goes through the SHA-3 API on the key's
+ * objects and leaves the batched Keccak lanes unused. */
+#if !defined(WOLF_CRYPTO_CB)
+    #define MLKEM_PRF_SW_ONLY(prf)      1
+#elif defined(WOLF_CRYPTO_CB_FIND)
+    #define MLKEM_PRF_SW_ONLY(prf)      0
+#else
+    #define MLKEM_PRF_SW_ONLY(prf)      ((prf)->devId == INVALID_DEVID)
+#endif
+/* Absorb and squeeze reach the device only with SHAKE XOF dispatch. */
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    #define MLKEM_XOF_SW_ONLY(prf)      MLKEM_PRF_SW_ONLY(prf)
+#else
+    #define MLKEM_XOF_SW_ONLY(prf)      1
+#endif
+#if defined(WOLF_CRYPTO_CB) && \
+    (defined(USE_INTEL_SPEEDUP) || defined(MLKEM_ASM_BLOCKSX3))
+    /* Both the assembly and the API forms are built. */
+    #define MLKEM_HASH_CB_SWITCH
+#endif
+
 
 /******************************************************************************/
 
@@ -3783,7 +3805,8 @@ static int mlkem_gen_matrix_k4_arm(sword16* a, byte* seed, int transposed)
 #endif
 #endif /* USE_INTEL_SPEEDUP */
 
-#if !defined(MLKEM_ASM_BLOCKSX3) || defined(MLKEM_SMALL_MEM_C_PATHS)
+#if !defined(MLKEM_ASM_BLOCKSX3) || defined(MLKEM_SMALL_MEM_C_PATHS) || \
+    defined(MLKEM_HASH_CB_SWITCH)
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
@@ -3965,10 +3988,29 @@ void mlkem_prf_free(wc_Shake* prf)
     wc_Shake256_Free(prf);
 }
 
-#if !defined(MLKEM_ASM_BLOCKSX3) || defined(MLKEM_SMALL_MEM_C_PATHS)
+#if !defined(MLKEM_ASM_BLOCKSX3) || defined(MLKEM_SMALL_MEM_C_PATHS) || \
+    defined(MLKEM_HASH_CB_SWITCH)
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+#if !defined(USE_INTEL_SPEEDUP) || defined(MLKEM_HASH_CB_SWITCH)
+/* mlkem_prf() through the SHAKE-256 API. */
+static int mlkem_prf_api(wc_Shake* shake256, byte* out, unsigned int outLen,
+    const byte* key)
+{
+    int ret;
+
+    /* Process all data. */
+    ret = wc_Shake256_Update(shake256, key, WC_ML_KEM_SYM_SZ + 1);
+    if (ret == 0) {
+        /* Calculate Hash of data passed in and re-initialize. */
+        ret = wc_Shake256_Final(shake256, out, outLen);
+    }
+
+    return ret;
+}
+#endif
+
 /* Create pseudo-random data from the key using SHAKE-256.
  *
  * FIPS 203, Section 4.1, 4.3:
@@ -3987,6 +4029,10 @@ static int mlkem_prf(wc_Shake* shake256, byte* out, unsigned int outLen,
 #ifdef USE_INTEL_SPEEDUP
     word64 state[25];
 
+#ifdef MLKEM_HASH_CB_SWITCH
+    if (!MLKEM_PRF_SW_ONLY(shake256))
+        return mlkem_prf_api(shake256, out, outLen, key);
+#endif
     (void)shake256;
 
     /* Put first WC_ML_KEM_SYM_SZ bytes of key into blank state. */
@@ -4041,16 +4087,7 @@ static int mlkem_prf(wc_Shake* shake256, byte* out, unsigned int outLen,
 #endif
     return 0;
 #else
-    int ret;
-
-    /* Process all data. */
-    ret = wc_Shake256_Update(shake256, key, WC_ML_KEM_SYM_SZ + 1);
-    if (ret == 0) {
-        /* Calculate Hash of data passed in and re-initialize. */
-        ret = wc_Shake256_Final(shake256, out, outLen);
-    }
-
-    return ret;
+    return mlkem_prf_api(shake256, out, outLen, key);
 #endif
 }
 #endif /* !WOLFSSL_MLKEM_NO_MAKE_KEY || !WOLFSSL_MLKEM_NO_ENCAPSULATE ||
@@ -4146,17 +4183,6 @@ int mlkem_kdf(const byte* seed, int seedLen, byte* out, int outLen)
 
 #ifndef WOLFSSL_NO_ML_KEM
 #ifndef WOLFSSL_MLKEM_NO_DECAPSULATE
-#ifdef USE_INTEL_SPEEDUP
-/* The Intel path fills the sponge directly, so no callback may see the PRF. */
-#if !defined(WOLF_CRYPTO_CB)
-    #define MLKEM_PRF_SW_ONLY(prf)      1
-#elif defined(WOLF_CRYPTO_CB_FIND)
-    #define MLKEM_PRF_SW_ONLY(prf)      0
-#else
-    #define MLKEM_PRF_SW_ONLY(prf)      ((prf)->devId == INVALID_DEVID)
-#endif
-#endif
-
 /* Derive the secret from z and cipher text.
  *
  * @param [in, out]  prf   SHAKE-256 object.
@@ -4200,7 +4226,8 @@ int mlkem_derive_secret(wc_Shake* prf, const byte* z, const byte* ct,
 #endif /* !WOLFSSL_MLKEM_NO_DECAPSULATE */
 #endif
 
-#if !defined(WOLFSSL_ARMASM)
+#if !defined(WOLFSSL_ARMASM) || \
+    (defined(__aarch64__) && defined(MLKEM_HASH_CB_SWITCH))
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
@@ -4366,7 +4393,7 @@ static unsigned int mlkem_rej_uniform_c(sword16* p, unsigned int len,
 #if !defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) || \
     !defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM)
 
-#if !defined(MLKEM_ASM_BLOCKSX3)
+#if !defined(MLKEM_ASM_BLOCKSX3) || defined(MLKEM_HASH_CB_SWITCH)
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
@@ -4526,6 +4553,10 @@ int mlkem_gen_matrix(MLKEM_PRF_T* prf, sword16* a, int k, byte* seed,
 {
     int ret;
 
+#ifdef MLKEM_HASH_CB_SWITCH
+    if (!MLKEM_XOF_SW_ONLY(prf))
+        return mlkem_gen_matrix_c(prf, a, k, seed, transposed);
+#endif
 #if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
     if (k == WC_ML_KEM_512_K) {
 #if defined(MLKEM_ASM_BLOCKSX3)
@@ -5086,7 +5117,8 @@ static void mlkem_cbd_eta3(sword16* p, const byte* r)
         * !WOLFSSL_MLKEM_NO_DECAPSULATE */
 #endif
 
-#if !defined(MLKEM_ASM_BLOCKSX3) || defined(MLKEM_SMALL_MEM_C_PATHS)
+#if !defined(MLKEM_ASM_BLOCKSX3) || defined(MLKEM_SMALL_MEM_C_PATHS) || \
+    defined(MLKEM_HASH_CB_SWITCH)
 
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
@@ -6051,7 +6083,8 @@ static int mlkem_get_noise_k4_arm(sword16* vec1, sword16* vec2,
 #endif
 #endif /* __aarch64__ && WOLFSSL_ARMASM */
 
-#if !defined(MLKEM_ASM_BLOCKSX3) || defined(MLKEM_SMALL_MEM_C_PATHS)
+#if !defined(MLKEM_ASM_BLOCKSX3) || defined(MLKEM_SMALL_MEM_C_PATHS) || \
+    defined(MLKEM_HASH_CB_SWITCH)
 
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
@@ -6128,6 +6161,18 @@ int mlkem_get_noise(MLKEM_PRF_T* prf, int k, sword16* vec1, sword16* vec2,
 {
     int ret;
 
+#ifdef MLKEM_HASH_CB_SWITCH
+    if (!MLKEM_PRF_SW_ONLY(prf)) {
+        int eta1 = MLKEM_CBD_ETA2;
+
+    #if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
+        if (k == WC_ML_KEM_512_K)
+            eta1 = MLKEM_CBD_ETA3;
+    #endif
+        return mlkem_get_noise_c(prf, k, vec1, eta1, vec2,
+            (poly == NULL) ? eta1 : MLKEM_CBD_ETA2, poly, seed);
+    }
+#endif
 #if defined(MLKEM_ASM_BLOCKSX3) && defined(MLKEM_SMALL_MEM_C_PATHS)
     /* Small-memory key generation and encapsulation ask for vec1 alone and
      * make the rest a polynomial at a time. The batched lanes below fill every

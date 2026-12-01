@@ -1683,6 +1683,11 @@ static int swdev_shake(wc_CryptoInfo* info)
             info->hash.outSz / f->rate);
         break;
 
+    case WC_SHAKE_OP_RESET:
+        f->freeFn(&shadow);
+        ret = f->initFn(&shadow, NULL, INVALID_DEVID);
+        break;
+
     default:
         if (info->hash.in != NULL) {
             ret = f->updateFn(&shadow, info->hash.in, info->hash.inSz);

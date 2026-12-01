@@ -699,6 +699,31 @@ static WC_INLINE int mldsa_block_sha3(word64* state)
 #endif
 #endif /* MLDSA_SHAKE_DIRECT */
 
+/* Whether a SHAKE object may be driven on its state directly. A crypto
+ * callback device has to see the hashing, which then goes through the SHAKE
+ * API and leaves the batched Keccak lanes unused. */
+#if !defined(WOLF_CRYPTO_CB)
+    #define MLDSA_SHAKE_SW_ONLY(shake)  1
+#elif defined(WOLF_CRYPTO_CB_FIND)
+    #define MLDSA_SHAKE_SW_ONLY(shake)  0
+#else
+    #define MLDSA_SHAKE_SW_ONLY(shake)  ((shake)->devId == INVALID_DEVID)
+#endif
+/* Absorb and squeeze reach the device only with SHAKE XOF dispatch. */
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    #define MLDSA_XOF_SW_ONLY(shake)    MLDSA_SHAKE_SW_ONLY(shake)
+#else
+    #define MLDSA_XOF_SW_ONLY(shake)    1
+#endif
+#if defined(USE_INTEL_SPEEDUP) || defined(MLDSA_SHAKE_DIRECT)
+    #ifdef WOLF_CRYPTO_CB
+        /* Both the direct and the API forms are built. */
+        #define MLDSA_SHAKE_CB_SWITCH
+    #endif
+#else
+    #define MLDSA_SHAKE_API_ONLY
+#endif
+
 #if defined(MLDSA_ASM_BLOCKSX3)
 #define MLDSA_REJ_UNIFORM_ASM   mldsa_rej_uniform_neon
 #endif
@@ -1036,6 +1061,28 @@ static void mldsa_wipe_priv(wc_MlDsaKey* key)
  * Hash operations
  ******************************************************************************/
 
+#if defined(MLDSA_SHAKE_CB_SWITCH) || defined(MLDSA_SHAKE_API_ONLY)
+/* mldsa_shake256() through the SHAKE-256 API. */
+static int mldsa_shake256_api(wc_Shake* shake256, const byte* data,
+    word32 dataLen, byte* hash, word32 hashLen)
+{
+    int ret;
+
+    /* Initialize SHAKE-256 operation. */
+    ret = wc_Shake256_Reset(shake256);
+    if (ret == 0) {
+        /* Update with data. */
+        ret = wc_Shake256_Update(shake256, data, dataLen);
+    }
+    if (ret == 0) {
+        /* Compute hash of data. */
+        ret = wc_Shake256_Final(shake256, hash, hashLen);
+    }
+
+    return ret;
+}
+#endif
+
 /* 256-bit hash using SHAKE-256.
  *
  * FIPS 204 Section 3.7: H(v,d) := SHAKE256(v,d)
@@ -1056,6 +1103,10 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
     word64* state = shake256->s;
     word8 *state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_shake256_api(shake256, data, dataLen, hash, hashLen);
+#endif
     if (dataLen >= WC_SHA3_256_COUNT * 8) {
         XMEMCPY(state, data,  WC_SHA3_256_COUNT * 8);
         XMEMSET(state + WC_SHA3_256_COUNT, 0,
@@ -1145,6 +1196,10 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
     word64* state = shake256->s;
     word8 *state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_shake256_api(shake256, data, dataLen, hash, hashLen);
+#endif
     if (dataLen >= WC_SHA3_256_COUNT * 8) {
         XMEMCPY(state, data,  WC_SHA3_256_COUNT * 8);
         XMEMSET(state + WC_SHA3_256_COUNT, 0,
@@ -1185,16 +1240,7 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
     }
     ret = 0;
 #else
-    /* Initialize SHAKE-256 operation. */
-    ret = wc_Shake256_Reset(shake256);
-    if (ret == 0) {
-        /* Update with data. */
-        ret = wc_Shake256_Update(shake256, data, dataLen);
-    }
-    if (ret == 0) {
-        /* Compute hash of data. */
-        ret = wc_Shake256_Final(shake256, hash, hashLen);
-    }
+    ret = mldsa_shake256_api(shake256, data, dataLen, hash, hashLen);
 #endif
 
     return ret;
@@ -1205,6 +1251,33 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
     (!defined(WOLFSSL_MLDSA_NO_VERIFY) && \
      (!defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM) || \
       defined(WOLFSSL_MLDSA_NO_CTX)))
+#if defined(MLDSA_SHAKE_CB_SWITCH) || defined(MLDSA_SHAKE_API_ONLY)
+/* mldsa_hash256() through the SHAKE-256 API. */
+static int mldsa_hash256_api(wc_Shake* shake256, const byte* data1,
+    word32 data1Len, const byte* data2, word32 data2Len, byte* hash,
+    word32 hashLen)
+{
+    int ret;
+
+    /* Initialize SHAKE-256 operation. */
+    ret = wc_Shake256_Reset(shake256);
+    if (ret == 0) {
+        /* Update with first data. */
+        ret = wc_Shake256_Update(shake256, data1, data1Len);
+    }
+    if (ret == 0) {
+        /* Update with second data. */
+        ret = wc_Shake256_Update(shake256, data2, data2Len);
+    }
+    if (ret == 0) {
+        /* Compute hash of data. */
+        ret = wc_Shake256_Final(shake256, hash, hashLen);
+    }
+
+    return ret;
+}
+#endif
+
 /* 256-bit hash using SHAKE-256.
  *
  * This is the domain-separated version of the hash.
@@ -1232,6 +1305,11 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
     word64* state = shake256->s;
     word8 *state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_hash256_api(shake256, data1, data1Len, data2, data2Len,
+            hash, hashLen);
+#endif
     if (data2Len > (WOLFSSL_MAX_32BIT - data1Len)) {
         return BAD_FUNC_ARG;
     }
@@ -1328,6 +1406,11 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
     word64* state = shake256->s;
     word8 *state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_hash256_api(shake256, data1, data1Len, data2, data2Len,
+            hash, hashLen);
+#endif
     if (data2Len > (WOLFSSL_MAX_32BIT - data1Len)) {
         return BAD_FUNC_ARG;
     }
@@ -1375,20 +1458,8 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
     XMEMCPY(hash, shake256->s, hashLen);
     ret = 0;
 #else
-    /* Initialize SHAKE-256 operation. */
-    ret = wc_Shake256_Reset(shake256);
-    if (ret == 0) {
-        /* Update with first data. */
-        ret = wc_Shake256_Update(shake256, data1, data1Len);
-    }
-    if (ret == 0) {
-        /* Update with second data. */
-        ret = wc_Shake256_Update(shake256, data2, data2Len);
-    }
-    if (ret == 0) {
-        /* Compute hash of data. */
-        ret = wc_Shake256_Final(shake256, hash, hashLen);
-    }
+    ret = mldsa_hash256_api(shake256, data1, data1Len, data2, data2Len, hash,
+        hashLen);
 #endif
 
     return ret;
@@ -1674,6 +1745,28 @@ static int mldsa_squeeze128(wc_Shake* shake128, const byte* in,
 #if !defined(WOLFSSL_MLDSA_NO_SIGN) || !defined(WOLFSSL_MLDSA_NO_VERIFY) || \
     (!defined(WOLFSSL_MLDSA_SMALL) && \
      !defined(WOLFSSL_MLDSA_NO_MAKE_KEY))
+#if defined(MLDSA_SHAKE_CB_SWITCH) || defined(MLDSA_SHAKE_API_ONLY)
+/* mldsa_squeeze256() through the SHAKE-256 API. */
+WC_MAYBE_UNUSED static int mldsa_squeeze256_api(wc_Shake* shake256,
+    const byte* in, word32 inLen, byte* out, word32 outBlocks)
+{
+    int ret;
+
+    /* Initialize SHAKE-256 operation. */
+    ret = wc_Shake256_Reset(shake256);
+    if (ret == 0) {
+        /* Absorb data - update plus final. */
+        ret = wc_Shake256_Absorb(shake256, in, inLen);
+    }
+    if (ret == 0) {
+        /* Squeeze out hash data. */
+        ret = wc_Shake256_SqueezeBlocks(shake256, out, outBlocks);
+    }
+
+    return ret;
+}
+#endif
+
 /* 256-bit hash using SHAKE-256.
  *
  * FIPS 204 Section 3.7: H(v,d) := SHAKE256(v,d)
@@ -1695,6 +1788,10 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
     word64* state = shake256->s;
     word8* state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_squeeze256_api(shake256, in, inLen, out, outBlocks);
+#endif
     XMEMCPY(state, in, inLen);
     state8[inLen] = 0x1f;
     XMEMSET(state8 + inLen + 1, 0, sizeof(shake256->s) - (inLen + 1));
@@ -1725,6 +1822,10 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
     word64* state = shake256->s;
     word8* state8 = (word8*)state;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256))
+        return mldsa_squeeze256_api(shake256, in, inLen, out, outBlocks);
+#endif
     XMEMCPY(state, in, inLen);
     state8[inLen] = 0x1f;
     XMEMSET(state8 + inLen + 1, 0, sizeof(shake256->s) - (inLen + 1));
@@ -1739,16 +1840,7 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
     }
     ret = 0;
 #else
-    /* Initialize SHAKE-256 operation. */
-    ret = wc_Shake256_Reset(shake256);
-    if (ret == 0) {
-        /* Absorb data - update plus final. */
-        ret = wc_Shake256_Absorb(shake256, in, inLen);
-    }
-    if (ret == 0) {
-        /* Squeeze out hash data. */
-        ret = wc_Shake256_SqueezeBlocks(shake256, out, outBlocks);
-    }
+    ret = mldsa_squeeze256_api(shake256, in, inLen, out, outBlocks);
 #endif
 
     return ret;
@@ -4859,6 +4951,12 @@ static int mldsa_expand_a(wc_Shake* shake128, const byte* pub_seed,
     byte seed[MLDSA_GEN_A_SEED_SZ];
 #endif
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_XOF_SW_ONLY(shake128)) {
+        ret = mldsa_expand_a_c(shake128, pub_seed, k, l, a, heap);
+    }
+    else
+#endif
 #if defined(MLDSA_ASM_BLOCKSX3)
 #ifndef WOLFSSL_NO_ML_DSA_44
     if ((k == 4) && (l == 4)) {
@@ -6341,6 +6439,13 @@ static int mldsa_expand_s(wc_Shake* shake256, byte* priv_seed, byte eta,
 
     (void)heap;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_XOF_SW_ONLY(shake256)) {
+        ret = mldsa_expand_s_c(shake256, priv_seed, eta, s1, s1Len, s2,
+            s2Len);
+    }
+    else
+#endif
 #if defined(MLDSA_ASM_BLOCKSX3)
     #ifndef WOLFSSL_NO_ML_DSA_44
     if (s1Len == 4) {
@@ -7172,6 +7277,13 @@ static int mldsa_vec_expand_mask(wc_Shake* shake256, byte* seed,
 
     (void)heap;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_XOF_SW_ONLY(shake256)) {
+        ret = mldsa_vec_expand_mask_c(shake256, seed, kappa, gamma1_bits, y,
+            l);
+    }
+    else
+#endif
 #if defined(MLDSA_ASM_BLOCKSX3)
     #ifndef WOLFSSL_NO_ML_DSA_44
     if (l == 4) {
@@ -7262,6 +7374,75 @@ static int mldsa_vec_expand_mask(wc_Shake* shake256, byte* seed,
 #endif
 
 #if !defined(WOLFSSL_MLDSA_NO_SIGN) || !defined(WOLFSSL_MLDSA_NO_VERIFY)
+#if defined(MLDSA_SHAKE_CB_SWITCH) || defined(MLDSA_SHAKE_API_ONLY)
+/* mldsa_sample_in_ball_ex() through the SHAKE-256 API. */
+static int mldsa_sample_in_ball_api(int level, wc_Shake* shake256,
+   const byte* seed, word32 seedLen, byte tau, sword32* c, byte* block)
+{
+    int ret = 0;
+    byte signs[MLDSA_SIGN_BYTES];
+    unsigned int i;
+    /* Step 1: Initialize sign bit index. */
+    unsigned int s = 0;
+    /* Step 2: First 8 bytes are used for sign. */
+    unsigned int k = MLDSA_SIGN_BYTES;
+
+    /* Set polynomial to all zeros. */
+    XMEMSET(c, 0, MLDSA_POLY_SIZE);
+
+    /* Absorb once and squeeze, so a refill below continues the same
+     * SHAKE256 context: FIPS 204 Algorithm 29 steps 2-4, 7 and 9. */
+#ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
+    if (level >= WC_ML_DSA_DRAFT) {
+        ret = mldsa_squeeze256(shake256, seed, MLDSA_SEED_SZ, block, 1);
+    }
+    else
+#endif
+    {
+        (void)level;
+        ret = mldsa_squeeze256(shake256, seed, seedLen, block, 1);
+    }
+    if (ret == 0) {
+        /* Copy first 8 bytes of first hash block as random sign bits. */
+        XMEMCPY(signs, block, MLDSA_SIGN_BYTES);
+    }
+
+    /* Step 3: Put in TAU +/- 1s. */
+    for (i = (unsigned int)MLDSA_N - tau; (ret == 0) && (i < MLDSA_N); i++) {
+        unsigned int j;
+        do {
+            /* Check whether block is exhausted. */
+            if (k == MLDSA_GEN_C_BLOCK_BYTES) {
+                /* Generate a new block. */
+                ret = wc_Shake256_SqueezeBlocks(shake256, block, 1);
+
+                /* Restart hash block index. */
+                k = 0;
+            }
+            /* Step 7: Get random byte from block as index.
+             * Step 5 and 10: Increment hash block index.
+             */
+            j = block[k++];
+        }
+        /* Step 4: Get another random if random index is a future swap index. */
+        while ((ret == 0) && (j > i));
+
+        /* Step 8: Move value from random index to current index. */
+        c[i] = c[j];
+        /* Step 9: Set value at random index to +/- 1.
+         * Cast to sword32 before the subtract: where a byte is as wide as int,
+         * signs[] promotes to unsigned and -1 would widen as 0x0000ffff.
+         * Matches the USE_INTEL_SPEEDUP path. */
+        c[j] = (sword32)1 -
+               (sword32)((((signs[s >> 3]) >> (s & 0x7)) & 0x1) << 1);
+        /* Next sign bit index. */
+        s++;
+    }
+
+    return ret;
+}
+#endif
+
 /* Expand commit to a polynomial.
  *
  * FIPS 204 Section 7.3, Algorithm 29 SampleInBall(rho)
@@ -7300,6 +7481,12 @@ static int mldsa_sample_in_ball_ex(int level, wc_Shake* shake256,
     /* Step 2: First 8 bytes are used for sign. */
     unsigned int k = MLDSA_SIGN_BYTES;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256)) {
+        return mldsa_sample_in_ball_api(level, shake256, seed, seedLen, tau,
+            c, block);
+    }
+#endif
     block = (byte*)state;
 
     /* Set polynomial to all zeros. */
@@ -7378,6 +7565,12 @@ static int mldsa_sample_in_ball_ex(int level, wc_Shake* shake256,
     /* Step 2: First 8 bytes are used for sign. */
     unsigned int k = MLDSA_SIGN_BYTES;
 
+#ifdef MLDSA_SHAKE_CB_SWITCH
+    if (!MLDSA_SHAKE_SW_ONLY(shake256)) {
+        return mldsa_sample_in_ball_api(level, shake256, seed, seedLen, tau,
+            c, block);
+    }
+#endif
     block = (byte*)state;
 
     /* Set polynomial to all zeros. */
@@ -7435,67 +7628,8 @@ static int mldsa_sample_in_ball_ex(int level, wc_Shake* shake256,
 
     return ret;
 #else
-    int ret = 0;
-    byte signs[MLDSA_SIGN_BYTES];
-    unsigned int i;
-    /* Step 1: Initialize sign bit index. */
-    unsigned int s = 0;
-    /* Step 2: First 8 bytes are used for sign. */
-    unsigned int k = MLDSA_SIGN_BYTES;
-
-    /* Set polynomial to all zeros. */
-    XMEMSET(c, 0, MLDSA_POLY_SIZE);
-
-    /* Absorb once and squeeze, so a refill below continues the same
-     * SHAKE256 context: FIPS 204 Algorithm 29 steps 2-4, 7 and 9. */
-#ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
-    if (level >= WC_ML_DSA_DRAFT) {
-        ret = mldsa_squeeze256(shake256, seed, MLDSA_SEED_SZ, block, 1);
-    }
-    else
-#endif
-    {
-        (void)level;
-        ret = mldsa_squeeze256(shake256, seed, seedLen, block, 1);
-    }
-    if (ret == 0) {
-        /* Copy first 8 bytes of first hash block as random sign bits. */
-        XMEMCPY(signs, block, MLDSA_SIGN_BYTES);
-    }
-
-    /* Step 3: Put in TAU +/- 1s. */
-    for (i = (unsigned int)MLDSA_N - tau; (ret == 0) && (i < MLDSA_N); i++) {
-        unsigned int j;
-        do {
-            /* Check whether block is exhausted. */
-            if (k == MLDSA_GEN_C_BLOCK_BYTES) {
-                /* Generate a new block. */
-                ret = wc_Shake256_SqueezeBlocks(shake256, block, 1);
-
-                /* Restart hash block index. */
-                k = 0;
-            }
-            /* Step 7: Get random byte from block as index.
-             * Step 5 and 10: Increment hash block index.
-             */
-            j = block[k++];
-        }
-        /* Step 4: Get another random if random index is a future swap index. */
-        while ((ret == 0) && (j > i));
-
-        /* Step 8: Move value from random index to current index. */
-        c[i] = c[j];
-        /* Step 9: Set value at random index to +/- 1.
-         * Cast to sword32 before the subtract: where a byte is as wide as int,
-         * signs[] promotes to unsigned and -1 would widen as 0x0000ffff.
-         * Matches the USE_INTEL_SPEEDUP path. */
-        c[j] = (sword32)1 -
-               (sword32)((((signs[s >> 3]) >> (s & 0x7)) & 0x1) << 1);
-        /* Next sign bit index. */
-        s++;
-    }
-
-    return ret;
+    return mldsa_sample_in_ball_api(level, shake256, seed, seedLen, tau, c,
+        block);
 #endif
 }
 
@@ -11853,6 +11987,15 @@ static void mldsa_shake_wipe(wc_Shake* shake)
     ForceZero(shake->s, sizeof(shake->s));
     ForceZero(shake->t, sizeof(shake->t));
     shake->i = 0;
+    #ifdef WOLF_CRYPTO_CB
+    /* A device holding the stream has to drop it too. */
+    if (!MLDSA_SHAKE_SW_ONLY(shake)) {
+        /* The free callback sees the type the object was created with. */
+        shake->hashType = WC_HASH_TYPE_SHAKE256;
+        if (wc_Shake256_Reset(shake) != 0)
+            WOLFSSL_MSG("ML-DSA SHAKE wipe failed");
+    }
+    #endif
 #else
     if (wc_Shake256_Reset(shake) != 0)
         WOLFSSL_MSG("ML-DSA SHAKE wipe failed");
