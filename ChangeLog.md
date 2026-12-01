@@ -90,13 +90,12 @@
   connection with `SEQUENCE_ERROR`. From a plaintext record the newest wins:
   it replaces a message of another type or length, and its bytes go over the
   ones held in every overlap. A buffered DTLS 1.3 message older
-  than the next expected one is dropped instead of stalling the list, a
-  DTLS 1.3 endpoint drops the plaintext handshake fragments it holds once a
-  record from the peer authenticates, a client already once it has processed
-  a DTLS 1.3 ServerHello or HelloRetryRequest, and `wolfSSL_clear()` frees
-  the DTLS 1.3 receive list. A stateful DTLS 1.3 server no longer holds or
-  acknowledges a plaintext handshake message numbered after the one it waits
-  for, which no client sends: it is discarded as it arrives.
+  than the next expected one is dropped instead of stalling the list, and
+  `wolfSSL_clear()` frees the DTLS 1.3 receive list. A DTLS 1.3 endpoint
+  drops the plaintext handshake messages it holds once it has processed its
+  peer's hello: a client after a DTLS 1.3 ServerHello or HelloRetryRequest, a
+  server after a ClientHello. After the hello that settles DTLS 1.3 it takes
+  no more handshake messages in the clear.
 
 * **Behavioral change (DTLS 1.3 discards plaintext handshake records that
   cannot be genuine)**: a plaintext handshake record is not authenticated,
