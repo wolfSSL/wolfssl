@@ -54,6 +54,11 @@
  * as a passing entry in smoke-expected.txt while testing nothing at all. */
 #include <wolfssl/options.h>
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    #include "mcdc_fault_mpint.h"
+    #include "mcdc_fault_alloc.h"
+#endif
+
 #include <src/crl.c>
 
 #include <stdio.h>
@@ -329,6 +334,47 @@ static void wb_compare_crlnumber(void)
     }
 }
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_compare_crlnumber_failures(void)
+{
+    CRL_Entry prev;
+    CRL_Entry curr;
+    int failed = 0;
+    int allocation;
+    int ret;
+
+    XMEMSET(&prev, 0, sizeof(prev));
+    XMEMSET(&curr, 0, sizeof(curr));
+    XMEMCPY(prev.crlNumber, "01", 3);
+    XMEMCPY(curr.crlNumber, "02", 3);
+    if (CompareCRLnumber(&prev, &curr) != MP_LT)
+        failed = 1;
+
+    if (mcdc_fmi_init_available()) {
+        for (allocation = 1; allocation <= 2; allocation++) {
+            mcdc_fmi_arm_init_only(allocation);
+            ret = CompareCRLnumber(&prev, &curr);
+            mcdc_fmi_disarm();
+            if (ret != WC_NO_ERR_TRACE(MP_INIT_E))
+                failed = 1;
+        }
+    }
+#if defined(WOLFSSL_SMALL_STACK) && defined(WOLFSSL_SP_MATH_ALL) && \
+    !defined(MCDC_FA_UNAVAILABLE)
+    mcdc_fa_install();
+    for (allocation = 1; allocation <= 2; allocation++) {
+        mcdc_fa_arm_only(allocation);
+        ret = CompareCRLnumber(&prev, &curr);
+        mcdc_fa_disarm();
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E))
+            failed = 1;
+    }
+    mcdc_fa_restore();
+#endif
+    return failed;
+}
+#endif
+
 /* ------------------------------------------------------- FindRevokedSerial */
 /* `if (rc->serialSz == serialSz && XMEMCMP(rc->serial, serial, serialSz) == 0)`
  * -- both operands need a pair, and the second is only reachable when the
@@ -483,6 +529,7 @@ static void wb_store_crl(WOLFSSL_CERT_MANAGER* cm)
 int main(void)
 {
     WOLFSSL_CERT_MANAGER* cm = NULL;
+    int failed = 0;
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("crl white-box: wolfSSL_Init failed\n");
@@ -508,6 +555,12 @@ int main(void)
     wb_buffer_load_store(cm);
 
     wb_compare_crlnumber();
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_compare_crlnumber_failures()) {
+        puts("crl white-box: CRL number comparison failure cases failed");
+        failed = 1;
+    }
+#endif
     wb_find_revoked();
     wb_buffer_store(cm);
     wb_load_crl(cm);
@@ -519,7 +572,7 @@ done:
     if (cm != NULL)
         wolfSSL_CertManagerFree(cm);
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return failed;
 }
 
 #else /* not (HAVE_CRL && certs && !WOLFCRYPT_ONLY) */
