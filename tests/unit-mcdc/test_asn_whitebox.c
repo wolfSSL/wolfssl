@@ -1213,6 +1213,24 @@ static void wb_asn1_print_all(void)
 static void wb_asn1_print_all(void) { WB_NOTE("WOLFSSL_ASN_PRINT off; skipped"); }
 #endif
 
+#if defined(HAVE_OID_ENCODING) && !defined(NO_ASN) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static void wb_encode_oid16_second_arc(void)
+{
+    static const word16 invalid[] = { 1, 40 };
+    static const word16 valid[] = { 2, 40 };
+    byte out[2];
+    word32 length = sizeof(out);
+
+    WB_CHECK(EncodeObjectId(invalid, 2, out, &length) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "reject second arc 40 under arc 1");
+    length = sizeof(out);
+    WB_CHECK(EncodeObjectId(valid, 2, out, &length) == 0 &&
+             length == 1 && out[0] == 120,
+             "encode second arc 40 under arc 2");
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1234,6 +1252,10 @@ int main(void)
     wb_get_oid_check();
     wb_ber_to_der_nested_indef();
     wb_asn1_print_all();
+#if defined(HAVE_OID_ENCODING) && !defined(NO_ASN) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    wb_encode_oid16_second_arc();
+#endif
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
     /* Always return 0: a nonzero exit discards this variant's coverage
