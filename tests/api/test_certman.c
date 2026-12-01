@@ -4888,6 +4888,8 @@ int test_wolfSSL_CRL_unknown_ext_cb_32_preferred(void)
     for (reg32First = 0; reg32First < 2; reg32First++) {
         WOLFSSL_CERT_MANAGER* cm = NULL;
         CRLUnkExtCtx ctx = { 0, 0, 0 };
+        const int expected = reg32First ? (int)WC_NO_ERR_TRACE(ASN_PARSE_E) :
+            (int)WOLFSSL_SUCCESS;
 
         crl_unk_ext_noctx_calls = 0;
         ExpectNotNull(cm = wolfSSL_CertManagerNew());
@@ -4902,7 +4904,7 @@ int test_wolfSSL_CRL_unknown_ext_cb_32_preferred(void)
             crl_unk_ext_cb_accept32, &ctx), WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm,
             "./certs/crl/extra-crls/crl_critical_entry.pem", WOLFSSL_FILETYPE_PEM),
-            reg32First ? WC_NO_ERR_TRACE(ASN_PARSE_E) : WOLFSSL_SUCCESS);
+            expected);
         ExpectIntEQ(crl_unk_ext_noctx_calls, 1);
         ExpectIntEQ(ctx.calls, !reg32First);
         wolfSSL_CertManagerFree(cm);
