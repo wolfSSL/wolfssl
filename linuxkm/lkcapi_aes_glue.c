@@ -1502,7 +1502,7 @@ static int km_AesGcmSetAuthsize_Rfc4106(struct crypto_aead *tfm, unsigned int au
  * inlining and tail calls eliminate wrapper cost.)
  */
 #if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
-    FIPS_VERSION3_LT(7,0,0) && !defined(LINUXKM_LKCAPI_KEEP_FIPS_WRAPPERS)
+    FIPS_VERSION3_LT(7,1,0) && !defined(LINUXKM_LKCAPI_KEEP_FIPS_WRAPPERS)
     #undef wc_AesGcmDecryptUpdate
     #undef wc_AesGcmEncryptUpdate
     typeof(wc_AesGcmDecryptUpdate_fips) wc_AesGcmDecryptUpdate;
@@ -2845,7 +2845,7 @@ static int km_AesXtsSetKey(struct crypto_skcipher *tfm, const u8 *in_key,
  * inlining and tail calls eliminate wrapper cost.)
  */
 #if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
-    FIPS_VERSION3_LT(7,0,0) && !defined(LINUXKM_LKCAPI_KEEP_FIPS_WRAPPERS)
+    FIPS_VERSION3_LT(7,1,0) && !defined(LINUXKM_LKCAPI_KEEP_FIPS_WRAPPERS)
     #undef wc_AesXtsDecryptUpdate
     #undef wc_AesXtsEncryptUpdate
     typeof(wc_AesXtsDecryptUpdate_fips) wc_AesXtsDecryptUpdate;
