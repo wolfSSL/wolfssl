@@ -2690,6 +2690,12 @@ int test_DecodeExtensions_der_boolean(void)
     !defined(HAVE_SELFTEST)
     static const byte caFalse[] = { 0x30, 0x03, 0x01, 0x01, 0x00 };
     static const byte caWide[] = { 0x30, 0x04, 0x01, 0x02, 0xFF, 0xFF };
+    #if !defined(ASN_TEMPLATE_SKIP_ISCA_CHECK) && \
+        !defined(WOLFSSL_ALLOW_ENCODING_CA_FALSE)
+    const int caFalseExpected = WC_NO_ERR_TRACE(ASN_PARSE_E);
+    #else
+    const int caFalseExpected = 0;
+    #endif
 #endif
     static const byte ca7f[]   = { 0x30, 0x03, 0x01, 0x01, 0x7F };
     static const byte ca01[]   = { 0x30, 0x03, 0x01, 0x01, 0x01 };
@@ -2720,13 +2726,7 @@ int test_DecodeExtensions_der_boolean(void)
      * rejects the encoding of its default value. */
     wc_InitDecodedCert(&cert, caFalse, (word32)sizeof(caFalse), NULL);
     ExpectIntEQ(DecodeExtensionType(caFalse, (word32)sizeof(caFalse),
-        BASIC_CA_OID, 0, &cert, &isUnknown),
-    #if !defined(ASN_TEMPLATE_SKIP_ISCA_CHECK) && \
-        !defined(WOLFSSL_ALLOW_ENCODING_CA_FALSE)
-        WC_NO_ERR_TRACE(ASN_PARSE_E));
-    #else
-        0);
-    #endif
+        BASIC_CA_OID, 0, &cert, &isUnknown), caFalseExpected);
     wc_FreeDecodedCert(&cert);
 
     wc_InitDecodedCert(&cert, caWide, (word32)sizeof(caWide), NULL);

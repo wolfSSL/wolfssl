@@ -1834,7 +1834,7 @@ static void wb_parse_crl_extensions(void)
         sz = wb_ext(extList, longOid, sizeof(longOid), 1, 1, value,
                 sizeof(value));
         ret = ParseCRL_Extensions(&dcrl, extList, 0, sz);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E) && wbExt32.calls == 1,
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E) && wbExt32.calls == 1,
                 "word32 CRL extension OID capacity");
         FreeDecodedCRL(&dcrl);
     }
