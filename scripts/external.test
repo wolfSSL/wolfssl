@@ -48,6 +48,14 @@ if echo "$BUILD_FLAGS" | fgrep -v -q -e ' -DHAVE_ECC '; then
     exit 77
 fi
 
+# The certificate chain of $server uses 4096-bit RSA keys.
+size="$(./examples/client/client '-?' | grep "Max RSA key")"
+size="${size//[^0-9]/}"
+if [ -n "$size" ] && [ "$size" -lt 4096 ]; then
+    echo "skipping external.test because max RSA key size is $size."
+    exit 77
+fi
+
 echo "WOLFSSL_EXTERNAL_TEST set, running test..."
 
 # The CDN in front of $server answers a request without SNI using its own
