@@ -464,7 +464,7 @@ int test_wolfSSL_dtls13_scheduled_work_readiness(void)
 {
     EXPECT_DECLS;
 #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_TLS13) && \
-    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && !defined(WOLFSSL_LEANPSK)
     WOLFSSL_CTX* tlsCtx = NULL;
     WOLFSSL_CTX* dtlsCtx = NULL;
     WOLFSSL* tls = NULL;
