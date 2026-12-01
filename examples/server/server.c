@@ -1692,7 +1692,7 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
     int hrrCookie = 0;
 #endif
 #ifdef WOLFSSL_DTLS_CH_FRAG
-    int reassembleBeforeCookie = -1; /* -1 keeps the library default */
+    int reassembleBeforeCookie = 1;
     int chPoolMaxBytes = 0; /* 0 keeps the library default */
 #endif
     byte mcastID = 0;
@@ -2894,11 +2894,6 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
 #endif
 
 #ifdef WOLFSSL_DTLS_CH_FRAG
-    if (doDTLS && reassembleBeforeCookie != -1 &&
-            wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx,
-                reassembleBeforeCookie) != WOLFSSL_SUCCESS) {
-        err_sys("unable to set ClientHello reassembly before the cookie");
-    }
     if (doDTLS && chPoolMaxBytes != 0 &&
             wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx,
                 (size_t)chPoolMaxBytes) != WOLFSSL_SUCCESS) {
@@ -3660,7 +3655,7 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
 
 #ifdef WOLFSSL_DTLS_CH_FRAG
     if (doDTLS)
-        wolfSSL_dtls13_allow_ch_frag(ssl, 1);
+        wolfSSL_dtls13_allow_ch_frag(ssl, reassembleBeforeCookie);
 #endif
 
 #ifndef WOLFSSL_CALLBACKS

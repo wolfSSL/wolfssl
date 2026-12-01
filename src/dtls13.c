@@ -465,12 +465,12 @@ static int Dtls13NextMessageComplete(WOLFSSL* ssl)
 }
 
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
-/* Whether type is a plaintext ClientHello that a server which reassembles
- * them receives before a cookie verifies */
+/* Whether type is a plaintext ClientHello that a server receives before a
+ * cookie verifies */
 static int Dtls13ChBeforeCookie(WOLFSSL* ssl, enum HandShakeType type)
 {
     return ssl->options.side == WOLFSSL_SERVER_END &&
-        ssl->options.dtls13ChFrag && !ssl->options.dtlsStateful &&
+        !ssl->options.dtlsStateful &&
         type == client_hello && !IsEncryptionOn(ssl, 0);
 }
 
@@ -478,8 +478,7 @@ static int Dtls13ChBeforeCookie(WOLFSSL* ssl, enum HandShakeType type)
  * on and the peer has an address to key them on */
 static int Dtls13ChPooled(const WOLFSSL* ssl)
 {
-    return ssl->options.dtls13ReassembleChBeforeCookie &&
-        ssl->buffers.dtlsCtx.peer.sz > 0;
+    return ssl->options.dtls13ChFrag && ssl->buffers.dtlsCtx.peer.sz > 0;
 }
 
 /* A fragment's cookie failed. Answered as a whole ClientHello's is, by
@@ -1833,7 +1832,7 @@ static int Dtls13AcceptFragmented(WOLFSSL *ssl, enum HandShakeType type)
         return 1;
 #ifdef WOLFSSL_DTLS_CH_FRAG
     if (ssl->options.side == WOLFSSL_SERVER_END && type == client_hello &&
-            ssl->options.dtls13ChFrag && ssl->options.dtlsStateful)
+            ssl->options.dtlsStateful)
         return 1;
 #endif
     return 0;
@@ -4123,21 +4122,6 @@ int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled)
         return WOLFSSL_FAILURE;
     }
     ssl->options.dtls13ChFrag = !!enabled;
-    return WOLFSSL_SUCCESS;
-}
-
-int wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(WOLFSSL_CTX* ctx,
-    int enabled)
-{
-    if (ctx == NULL)
-        return BAD_FUNC_ARG;
-    if (ctx->method->side == WOLFSSL_CLIENT_END)
-        return WOLFSSL_FAILURE;
-    ctx->dtls13ReassembleChBeforeCookie = !!enabled;
-#ifndef NO_WOLFSSL_SERVER
-    if (!enabled)
-        DtlsChPoolClear(&ctx->dtlsChPool, ctx->heap);
-#endif
     return WOLFSSL_SUCCESS;
 }
 

@@ -4831,10 +4831,6 @@ struct WOLFSSL_CTX {
 #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_SCTP)
     byte        dtlsSctp:1;         /* DTLS-over-SCTP mode */
 #endif
-#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG)
-    byte        dtls13ReassembleChBeforeCookie:1; /* Server reassembles a CH
-                                                   * before the cookie check */
-#endif
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
     byte        disableECH:1;
     byte        enableEchTrialDecrypt:1;  /* Trial decryption of the
@@ -6272,7 +6268,6 @@ struct Options {
 #endif
 #ifdef WOLFSSL_DTLS_CH_FRAG
     word16            dtls13ChFrag:1;
-    word16            dtls13ReassembleChBeforeCookie:1;
 #endif
 #endif
 #ifdef WOLFSSL_TLS13
@@ -8403,7 +8398,6 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
         #define DtlsMsgListRetainedBytes wolfSSL_DtlsMsgListRetainedBytes
         #define DtlsChPoolInit wolfSSL_DtlsChPoolInit
         #define DtlsChPoolFree wolfSSL_DtlsChPoolFree
-        #define DtlsChPoolClear wolfSSL_DtlsChPoolClear
         #define DtlsChPoolStore wolfSSL_DtlsChPoolStore
     #endif /* WOLFSSL_API_PREFIX_MAP */
     WOLFSSL_LOCAL DtlsMsg* DtlsMsgNew(word32 sz, byte tx, void* heap);
@@ -8436,7 +8430,6 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_TEST_VIS int  DtlsChPoolInit(DtlsChPool* pool);
     WOLFSSL_TEST_VIS void DtlsChPoolFree(DtlsChPool* pool, void* heap);
-    WOLFSSL_TEST_VIS void DtlsChPoolClear(DtlsChPool* pool, void* heap);
     WOLFSSL_TEST_VIS int  DtlsChPoolStore(DtlsChPool* pool, void* heap,
             const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
             word32 dataSz, word32 fragOffset, word32 fragSz, void* outHeap,

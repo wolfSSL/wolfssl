@@ -44,13 +44,13 @@
   verifies, and a server turns stateful as soon as the bytes held from the
   start of a ClientHello carry a cookie that verifies. Any stateless server
   made from the context can complete a ClientHello another one started. This
-  is on by default: the new
-  `wolfSSL_CTX_dtls13_reassemble_ch_before_cookie()` turns it off for the
-  servers created from the context afterwards and frees what is held.
-  Fragmented ClientHello support, `wolfSSL_dtls13_allow_ch_frag()`, is now
-  on for every
-  DTLS 1.3 server of such a build, not only with ML-KEM, which supersedes the
-  5.9.4 note below that the fragments were still dropped; without
+  is what `wolfSSL_dtls13_allow_ch_frag()` now switches, and it is on for
+  every DTLS 1.3 server of such a build, not only with ML-KEM: off, a server
+  holds nothing before a cookie verifies, where before it dropped every
+  ClientHello fragment. A stateful server, one whose cookie verified or with
+  the cookie exchange disabled, reassembles any ClientHello whatever the
+  setting. This supersedes the 5.9.4 note below that the fragments were
+  still dropped; without
   `WOLFSSL_DTLS_CH_FRAG` they still are. The unverified bytes a context holds
   are bounded by `WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES`, 64 KiB by default,
   or the budget `wolfSSL_CTX_dtls13_set_ch_pool_max_bytes()` sets at

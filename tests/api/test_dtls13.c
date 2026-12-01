@@ -558,6 +558,25 @@ static DtlsMsg* test_dtls13_pool_unlink(DtlsChPool* pool,
 #endif
     return m;
 }
+
+/* Drop every entry of the pool */
+static void test_dtls13_pool_clear(DtlsChPool* pool, void* heap)
+{
+    DtlsMsg* head;
+
+#ifndef SINGLE_THREADED
+    if (wc_LockMutex(&pool->lock) != 0)
+        return;
+#endif
+    head = pool->head;
+    pool->head = NULL;
+    pool->tail = NULL;
+    pool->bytes = 0;
+#ifndef SINGLE_THREADED
+    wc_UnLockMutex(&pool->lock);
+#endif
+    DtlsMsgListDelete(head, heap);
+}
 #endif
 
 #ifdef TEST_DTLS13_CH_FRAG
@@ -580,17 +599,14 @@ static int test_dtls13_nothing_held(WOLFSSL* s)
         s->dtls_rx_msg_list == NULL;
 }
 
-/* A server of ctx_s that pools nothing, while the ones created before and
- * after it do: an object takes the context's setting when it is created.
- * Empties the pool. */
+/* A server of ctx_s that pools nothing */
 static WOLFSSL* test_dtls13_server_no_pool(WOLFSSL_CTX* ctx_s)
 {
-    WOLFSSL* s = NULL;
+    WOLFSSL* s = wolfSSL_new(ctx_s);
 
-    if (wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 0) ==
-            WOLFSSL_SUCCESS) {
-        s = wolfSSL_new(ctx_s);
-        (void)wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 1);
+    if (s != NULL && wolfSSL_dtls13_allow_ch_frag(s, 0) != WOLFSSL_SUCCESS) {
+        wolfSSL_free(s);
+        s = NULL;
     }
     return s;
 }
@@ -998,14 +1014,8 @@ int test_dtls_frag_ch(void)
     static unsigned int DUMMY_MTU = 256;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
-    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, NULL,
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
-    /* Hold nothing before the cookie verifies: a fragmented first ClientHello
-     * is dropped, a second one accepted from the fragment with the cookie. */
-    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 0),
-        WOLFSSL_SUCCESS);
-    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s, NULL, &ssl_s, NULL,
-        wolfDTLSv1_3_server_method), 0);
 
     /* Fragment msgs */
     ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_c, DUMMY_MTU), WOLFSSL_SUCCESS);
@@ -1031,7 +1041,9 @@ int test_dtls_frag_ch(void)
             WOLFSSL_SUCCESS);
 #endif
 
-    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+    /* Hold nothing before the cookie verifies: a fragmented first ClientHello
+     * is dropped, a second one accepted from the fragment with the cookie. */
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_s, 0), WOLFSSL_SUCCESS);
 
     /* Reject fragmented first CH */
     ExpectIntEQ(test_dtls13_inject_four_frag_ch(&test_ctx, ssl_s),
@@ -1347,9 +1359,9 @@ int test_dtls13_sctp_cookie_policy(void)
     return EXPECT_RESULT();
 }
 
-/* The context's setting, its argument checks and its default. An object takes
- * it when it is created. */
-int test_dtls13_reassemble_ch_before_cookie_api(void)
+/* The setting, its argument checks and its default. Turning an object off
+ * leaves the pool of its context alone. */
+int test_dtls13_allow_ch_frag_api(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
@@ -1365,24 +1377,15 @@ int test_dtls13_reassemble_ch_before_cookie_api(void)
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
 
-    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(NULL, 1),
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(NULL, 1),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_c, 1),
-        WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_c, 1), WOLFSSL_FAILURE);
 
-    /* On by default. An object keeps what the context had when it was
-     * created. */
-    ExpectIntEQ(ssl_s->options.dtls13ReassembleChBeforeCookie, 1);
-    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 0),
-        WOLFSSL_SUCCESS);
-    ExpectIntEQ(ssl_s->options.dtls13ReassembleChBeforeCookie, 1);
-    ExpectNotNull(off = wolfSSL_new(ctx_s));
-    ExpectIntEQ(off != NULL ? off->options.dtls13ReassembleChBeforeCookie : -1,
-        0);
-    ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 1),
-        WOLFSSL_SUCCESS);
-    ExpectIntEQ(off != NULL ? off->options.dtls13ReassembleChBeforeCookie : -1,
-        0);
+    /* On by default */
+    ExpectIntEQ(ssl_s->options.dtls13ChFrag, 1);
+    ExpectNotNull(off = test_dtls13_server_no_pool(ctx_s));
+    ExpectIntEQ(off != NULL ? off->options.dtls13ChFrag : -1, 0);
+    ExpectIntEQ(ssl_s->options.dtls13ChFrag, 1);
 
 #if defined(HAVE_ECC) && !defined(NO_ECC256)
     {
@@ -1404,8 +1407,7 @@ int test_dtls13_reassemble_ch_before_cookie_api(void)
             TEST_SUCCESS);
         ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
 
-        /* A server created with the setting off adds nothing: the entries
-         * belong to the context */
+        /* A server with the setting off adds nothing */
         ExpectIntEQ(test_dtls13_server_peer(off, &test_ctx, 3),
             WOLFSSL_SUCCESS);
         ExpectIntEQ(test_dtls13_inject_frag(&test_ctx, ch, chSz, piece, 0), 1);
@@ -1423,12 +1425,10 @@ int test_dtls13_reassemble_ch_before_cookie_api(void)
         ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
         ExpectNull(ssl_s->dtls_rx_msg_list);
 
-        /* Turning the context off drops what its pool holds */
-        ExpectIntEQ(wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(ctx_s, 0),
-            WOLFSSL_SUCCESS);
-        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
-        ExpectIntEQ(test_dtls13_pool_bytes(&ctx_s->dtlsChPool), 0);
-        ExpectNull(test_dtls13_pool_head(&ctx_s->dtlsChPool));
+        /* Turning the object off keeps what the context holds */
+        ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_s, 0), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 1);
+        ExpectNotNull(test_dtls13_held_for(&ctx_s->dtlsChPool, 2));
         ExpectIntEQ(test_ctx.c_len, 0);
     }
 #endif
@@ -3480,9 +3480,6 @@ static int test_dtls13_frag_ch2_ctx_second(int secretMode, int mode)
     off[2] = off[1] + len[1];
     len[2] = bodySz - off[2];
 
-    /* A server differs from its siblings only by what the context had when
-     * it was created: c2 before anything is pooled, since turning the
-     * context off empties the pool */
     if (mode == 1)
         ExpectNotNull(c2 = test_dtls13_server_no_pool(ctx_s));
 
@@ -6679,7 +6676,7 @@ static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_pool_worker(void* args)
         quarter = (rnd >> 24) % 4;
         XMEMSET(data, peerId + 1, TEST_CH_POOL_MSG_SZ);
         if (op == 0) {
-            DtlsChPoolClear(&test_ch_pool_shared, NULL);
+            test_dtls13_pool_clear(&test_ch_pool_shared, NULL);
         }
         else if (op < 16) {
             /* Still keyed on its peer */
@@ -8000,7 +7997,7 @@ int test_dtls13_ch_pool_unit(void)
 
     /* A fragment opening one more gap than DTLS_FRAG_POOL_SZ is dropped, as
      * in the receive list; one touching what is held is taken */
-    DtlsChPoolClear(&pool, NULL);
+    test_dtls13_pool_clear(&pool, NULL);
     peerBuf[0] = 1;
     for (i = 0; i < DTLS_FRAG_POOL_SZ && EXPECT_SUCCESS(); i++) {
         ExpectIntEQ(DtlsChPoolStore(&pool, NULL, &peer, 1, data,
@@ -8033,7 +8030,7 @@ int test_dtls13_ch_pool_unit(void)
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
     /* Clear */
-    DtlsChPoolClear(&pool, NULL);
+    test_dtls13_pool_clear(&pool, NULL);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
     ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
     ExpectNull(test_dtls13_pool_head(&pool));
@@ -8589,7 +8586,7 @@ int test_dtls13_ch_pool_peer_key(void)
     ExpectNull(done);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectTrue(test_dtls13_pool_ok(&pool));
-    DtlsChPoolClear(&pool, NULL);
+    test_dtls13_pool_clear(&pool, NULL);
 
     /* A shorter address is another peer, even as a prefix */
     pb.sa = o1;
@@ -8610,7 +8607,7 @@ int test_dtls13_ch_pool_peer_key(void)
         SOCKADDR_IN a4;
         SOCKADDR_IN b4;
 
-        DtlsChPoolClear(&pool, NULL);
+        test_dtls13_pool_clear(&pool, NULL);
         XMEMSET(&a4, 0, sizeof(a4));
         a4.sin_family = WOLFSSL_IP4;
         a4.sin_port = 4433;
@@ -8678,7 +8675,7 @@ int test_dtls13_ch_pool_ctx_init(void)
             data, 8, 0, 4, NULL, &done, NULL,
             NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectNull(done);
-        DtlsChPoolClear(&client->dtlsChPool, client->heap);
+        test_dtls13_pool_clear(&client->dtlsChPool, client->heap);
     }
     wolfSSL_CTX_free(client);
 #endif
@@ -9003,7 +9000,7 @@ int test_dtls13_ch_pool_evict_behind_own(void)
         (int)(first + left + 1));
     ExpectIntEQ(test_dtls13_pool_count(&pool), capacity - 1);
     ExpectTrue(test_dtls13_pool_ok(&pool));
-    DtlsChPoolClear(&pool, NULL);
+    test_dtls13_pool_clear(&pool, NULL);
 
     /* The head leaves, to the tail on new bytes, and is the only entry once
      * the other completes */
@@ -9110,7 +9107,7 @@ int test_dtls13_ch_pool_evict_own_oldest(void)
         (int)(third + left + 1));
     ExpectIntEQ(test_dtls13_pool_count(&pool), 2);
     ExpectTrue(test_dtls13_pool_ok(&pool));
-    DtlsChPoolClear(&pool, NULL);
+    test_dtls13_pool_clear(&pool, NULL);
 
     /* p and q, half each: p's growth evicts q, the only other entry */
     ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, half + 2, 0, half), 0);
@@ -9122,7 +9119,7 @@ int test_dtls13_ch_pool_evict_own_oldest(void)
     ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1, (int)half + 1);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     ExpectTrue(test_dtls13_pool_ok(&pool));
-    DtlsChPoolClear(&pool, NULL);
+    test_dtls13_pool_clear(&pool, NULL);
 
     /* Nothing but p, holding two buckets of the largest ClientHello: the
      * rest merges into the second and fits */
@@ -9134,7 +9131,7 @@ int test_dtls13_ch_pool_evict_own_oldest(void)
     ExpectIntEQ(m != NULL ? (int)m->fragBucketListCount : -1, 2);
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     ExpectTrue(test_dtls13_pool_ok(&pool));
-    DtlsChPoolClear(&pool, NULL);
+    test_dtls13_pool_clear(&pool, NULL);
 
     /* Nothing but p, holding every bucket allowed, a byte each. The rest but
      * a byte in each gap is held: no entry retains more. The bytes in the
@@ -9357,7 +9354,7 @@ int test_dtls13_ch_pool_list(void)
     ExpectTrue(test_dtls13_pool_ok(&pool));
 
     /* A clear takes all */
-    DtlsChPoolClear(&pool, NULL);
+    test_dtls13_pool_clear(&pool, NULL);
     ExpectNull(pool.head);
     ExpectNull(pool.tail);
     ExpectIntEQ(pool.bytes, 0);
@@ -9430,7 +9427,7 @@ static int test_dtls13_exact_store(WOLFSSL_CTX* ctx, const byte* data,
     if (runs > DTLS_FRAG_POOL_SZ || (shortBy > 0 && grown <= before))
         return 1;
 
-    DtlsChPoolClear(pool, NULL);
+    test_dtls13_pool_clear(pool, NULL);
     if (wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(ctx,
             TEST_DTLS_RX_UNVERIFIED_LIMIT) != WOLFSSL_SUCCESS ||
             test_dtls13_pool_put(pool, 2, data, TEST_DTLS_CH_POOL_HELD + 24, 0,
@@ -9523,7 +9520,7 @@ int test_dtls13_ch_pool_exact_room(void)
     ExpectTrue(test_dtls13_pool_ok(pool));
     ExpectTrue(test_dtls13_pool_order(pool, "32"));
     ExpectTrue(pool->bytes == 2 * entry + 8);
-    DtlsChPoolClear(pool, NULL);
+    test_dtls13_pool_clear(pool, NULL);
 
     /* Two buckets 4 bytes apart and another peer's entry fill the budget.
      * The fragment that closes the gap frees a bucket: nothing is evicted. */
@@ -9543,7 +9540,7 @@ int test_dtls13_ch_pool_exact_room(void)
     ExpectIntEQ(m != NULL ? (int)m->bytesReceived : -1, (int)first + 12);
     ExpectTrue(pool->bytes == entry +
         TEST_DTLS_MSG_RETAINS(sizeof(int), 1, first + 12));
-    DtlsChPoolClear(pool, NULL);
+    test_dtls13_pool_clear(pool, NULL);
 
     /* Three entries fill the budget. Another message from peer 2, its
      * fragment no larger: peer 2's entry goes and no other. */

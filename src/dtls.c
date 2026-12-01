@@ -56,9 +56,8 @@
  *     stateful as soon as the bytes held from the start of a ClientHello
  *     carry a cookie that verifies. A server without the peer's address
  *     holds nothing before that: it checks the cookie on a first fragment as
- *     it arrives. On by default:
- *     wolfSSL_CTX_dtls13_reassemble_ch_before_cookie() turns the holding off
- *     and empties the pool, wolfSSL_dtls13_allow_ch_frag() the reassembly.
+ *     it arrives. On by default: wolfSSL_dtls13_allow_ch_frag() turns the
+ *     holding off for a server.
  *     Client: send an empty key share when the first ClientHello would not fit
  *     one datagram, at the cost of a HelloRetryRequest round trip.
  *     With the cookie exchange disabled the server is stateful from the first
