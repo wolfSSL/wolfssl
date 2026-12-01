@@ -37,7 +37,6 @@
  *   - options.h FIRST, before any other wolfSSL header, or the smoke build
  *     compiles this with the feature macros undefined and it silently becomes
  *     a no-op that still exits 0.
- *   - main() ALWAYS returns 0; a non-zero exit discards the whole variant.
  *   - Every rejecting vector has its accepting partner in THIS binary.
  *   - Bail paths print, so "covered nothing" is distinguishable from
  *     "had nothing to say".
@@ -46,6 +45,8 @@
 #include <wolfssl/options.h>
 
 #include <src/ocsp.c>
+
+#include "mcdc_fault_alloc.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -358,6 +359,36 @@ static void wb_check_response(WOLFSSL_CERT_MANAGER* cm)
 }
 
 
+#if defined(WOLFSSL_SMALL_STACK) && !defined(MCDC_FA_UNAVAILABLE) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+static int wb_check_response_allocations(WOLFSSL_OCSP* ocsp)
+{
+    byte response[] = { 0x30, 0x00 };
+    int failed = 0;
+    int allocation;
+    int ret;
+
+    mcdc_fa_install();
+    /* The three allocations precede parsing. Fail each one independently;
+     * wb_check_response() supplies the unarmed cases in the same binary. */
+    for (allocation = 1; allocation <= 3; allocation++) {
+        mcdc_fa_arm_only(allocation);
+        ret = CheckOcspResponse(ocsp, response, sizeof(response), NULL, NULL,
+                                NULL, NULL, NULL, NULL);
+        mcdc_fa_disarm();
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E)) {
+            printf("ocsp white-box: allocation %d returned %d\n",
+                   allocation, ret);
+            failed = 1;
+        }
+    }
+    mcdc_fa_restore();
+
+    return failed;
+}
+#endif
+
 /* --------------------------------------------------------- FreeOcspEntry
 
  * `if (entry == NULL || !entry->ownStatus)` -- the teardown path only ever
@@ -617,6 +648,7 @@ static void wb_responder_replies(WOLFSSL_CERT_MANAGER* cm)
 int main(void)
 {
     WOLFSSL_CERT_MANAGER* cm = NULL;
+    int failed = 0;
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("ocsp white-box: wolfSSL_Init failed\n");
@@ -636,6 +668,11 @@ int main(void)
     wb_check_responder();
     wb_check_request(cm);
     wb_check_response(cm);
+#if defined(WOLFSSL_SMALL_STACK) && !defined(MCDC_FA_UNAVAILABLE) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    failed = wb_check_response_allocations(cm->ocsp);
+#endif
     wb_free_ocsp_entry(cm->ocsp);
     wb_check_request_ioctx(cm);
     wb_get_ocsp_status(cm->ocsp);
@@ -647,7 +684,7 @@ done:
     if (cm != NULL)
         wolfSSL_CertManagerFree(cm);
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return failed;
 }
 
 #else /* not (HAVE_OCSP && certs && !WOLFCRYPT_ONLY) */
