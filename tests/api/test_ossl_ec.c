@@ -1513,6 +1513,46 @@ int test_wolfSSL_EC_KEY_private_key(void)
     return EXPECT_RESULT();
 }
 
+/* Syncing an EC_KEY's private key between its external and internal forms
+ * reads the scalar with wc_ecc_key_get_priv(). With WOLFSSL_ECC_BLIND_K that
+ * unblinds it into ku, which must be wiped afterwards. */
+int test_wolfSSL_EC_KEY_priv_unblinded_wiped(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_ECC_BLIND_K) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(NO_ECC256) && !defined(NO_ECC_SECP)
+    WOLFSSL_EC_KEY* key = NULL;
+    WOLFSSL_BIGNUM* priv = NULL;
+    ecc_key* internal = NULL;
+
+    ExpectNotNull(key = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+    if (key != NULL) {
+        internal = (ecc_key*)key->internal;
+    }
+
+    /* Generate: SetECKeyExternal() copies the scalar out. */
+    ExpectIntEQ(wolfSSL_EC_KEY_generate_key(key), 1);
+    ExpectNotNull(wolfSSL_EC_KEY_get0_private_key(key));
+    if (internal != NULL) {
+        ExpectIntEQ(mp_iszero(internal->ku), MP_YES);
+    }
+
+    /* Set: SetECKeyInternal() reads the scalar back to set the key type. */
+    ExpectNotNull(priv = wolfSSL_BN_new());
+    ExpectIntNE(BN_set_word(priv, 2), 0);
+    ExpectIntEQ(wolfSSL_EC_KEY_set_private_key(key, priv), 1);
+    if (internal != NULL) {
+        ExpectIntEQ(internal->type, ECC_PRIVATEKEY);
+        ExpectIntEQ(mp_iszero(internal->ku), MP_YES);
+    }
+
+    wolfSSL_BN_free(priv);
+    wolfSSL_EC_KEY_free(key);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A private scalar wider than the curve, which EC_KEY_set_private_key() does
  * not range check, must fail to export rather than lose its high bytes.
  * FIPS and selftest builds use a frozen ecc.c without this check. */

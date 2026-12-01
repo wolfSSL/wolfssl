@@ -40,12 +40,24 @@
     #define wc_ecc_key_get_priv(key)  (&((key)->k))
     #define ecc_get_k_raw(key)        (&((key)->k))
     #define ecc_blind_k_rng(key, rng) 0
+    #define pk_ec_put_k(key)          WC_DO_NOTHING
     #define WOLFSSL_HAVE_ECC_KEY_GET_PRIV
 #endif
 #ifndef ecc_get_k_raw
     /* FIPS replacement of ecc.h predates ecc_get_k_raw but is new enough to
      * define WOLFSSL_HAVE_ECC_KEY_GET_PRIV, so the block above was skipped. */
     #define ecc_get_k_raw(key)        (key)->k
+#endif
+#ifndef pk_ec_put_k
+    /* Wipe the unblinded copy wc_ecc_key_get_priv() made. */
+    #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+        #define pk_ec_put_k(key)      ecc_put_k(key)
+    #elif defined(WOLFSSL_ECC_BLIND_K)
+        /* FIPS ecc.h predates ecc_put_k() but unblinds into ku. */
+        #define pk_ec_put_k(key)      mp_forcezero((key)->ku)
+    #else
+        #define pk_ec_put_k(key)      WC_DO_NOTHING
+    #endif
 #endif
 
 #if !defined(WOLFSSL_PK_EC_INCLUDED)
@@ -4495,11 +4507,13 @@ int SetECKeyExternal(WOLFSSL_EC_KEY* eckey)
         }
 
         /* set the external privkey */
-        if ((ret == 1) && (key->type == ECC_PRIVATEKEY) &&
-                (wolfssl_bn_set_value(&eckey->priv_key,
-                wc_ecc_key_get_priv(key)) != 1)) {
-            WOLFSSL_MSG("ec priv key error");
-            ret = WOLFSSL_FATAL_ERROR;
+        if ((ret == 1) && (key->type == ECC_PRIVATEKEY)) {
+            if (wolfssl_bn_set_value(&eckey->priv_key,
+                    wc_ecc_key_get_priv(key)) != 1) {
+                WOLFSSL_MSG("ec priv key error");
+                ret = WOLFSSL_FATAL_ERROR;
+            }
+            pk_ec_put_k(key);
         }
 
         /* External values set when operations succeeded. */
@@ -4580,11 +4594,14 @@ int SetECKeyInternal(WOLFSSL_EC_KEY* eckey)
                 ret = WOLFSSL_FATAL_ERROR;
             }
             /* private key */
-            if ((ret == 1) && (!mp_iszero(wc_ecc_key_get_priv(key)))) {
-                if (pubSet) {
+            if (ret == 1) {
+                int privSet = !mp_iszero(wc_ecc_key_get_priv(key));
+
+                pk_ec_put_k(key);
+                if (privSet && pubSet) {
                     key->type = ECC_PRIVATEKEY;
                 }
-                else {
+                else if (privSet) {
                     key->type = ECC_PRIVATEKEY_ONLY;
                 }
             }
