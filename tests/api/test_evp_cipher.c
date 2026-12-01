@@ -1864,6 +1864,37 @@ int test_evp_cipher_aes_ccm_iv_gen(void)
         EVP_CIPHER_CTX_free(encCtx);
         encCtx = NULL;
     }
+
+    /* A failed seal consumes its generated IV (m == 0 Update/Final, m == 1
+     * EVP_Cipher); CCM rejects an odd tag length when sealing. */
+    for (m = 0; m < 2; m++) {
+        ExpectNotNull(encCtx = EVP_CIPHER_CTX_new());
+        ExpectIntEQ(EVP_CipherInit(encCtx, EVP_aes_128_ccm(), key, NULL, 1),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_CIPHER_CTX_ctrl(encCtx, EVP_CTRL_AEAD_SET_TAG, 5,
+            tag), WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_CIPHER_CTX_ctrl(encCtx, EVP_CTRL_GCM_SET_IV_FIXED, -1,
+            (void*)iv), WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_CIPHER_CTX_ctrl(encCtx, EVP_CTRL_GCM_IV_GEN, -1,
+            ivs[0]), WOLFSSL_SUCCESS);
+        ExpectBufEQ(ivs[0], iv, NONCE_SZ);
+        if (m == 0) {
+            ExpectIntEQ(EVP_CipherUpdate(encCtx, cipherText, &outl, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+            ExpectIntEQ(EVP_CipherFinal(encCtx, cipherText, &outl),
+                WOLFSSL_FAILURE);
+        }
+        else {
+            ExpectIntLT(EVP_Cipher(encCtx, cipherText, (byte*)plainText,
+                sizeof(plainText)), 0);
+        }
+        ExpectIntEQ(EVP_CIPHER_CTX_ctrl(encCtx, EVP_CTRL_GCM_IV_GEN, -1,
+            ivs[1]), WOLFSSL_SUCCESS);
+        ExpectBufEQ(ivs[1], iv, NONCE_SZ - 1);
+        ExpectIntEQ(ivs[1][NONCE_SZ - 1], iv[NONCE_SZ - 1] + 1);
+        EVP_CIPHER_CTX_free(encCtx);
+        encCtx = NULL;
+    }
 #endif
     return EXPECT_RESULT();
 }

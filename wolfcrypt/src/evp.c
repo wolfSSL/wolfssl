@@ -1492,14 +1492,16 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ctx->authBuffer = NULL;
                 ctx->authBufferLen = 0;
 
-                if ((ret == WOLFSSL_SUCCESS) && ctx->authIncIv) {
+                /* Only a failed open keeps its IV; a failed seal may have
+                 * exposed ciphertext. */
+                if (((ret == WOLFSSL_SUCCESS) || ctx->enc) && ctx->authIncIv) {
                     IncCtr((byte*)ctx->cipher.aes.reg, ctx->cipher.aes.nonceSz);
                 }
             }
             else {
                 *outl = 0;
             }
-            if (ret == WOLFSSL_SUCCESS) {
+            if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
                 if (ctx->authIncIv) {
                     ctx->authIncIv = 0;
                 }
@@ -1559,7 +1561,8 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ctx->authBuffer = NULL;
                 ctx->authBufferLen = 0;
 
-                if ((ret == WOLFSSL_SUCCESS) && ctx->authIncIv) {
+                /* Only a failed open keeps its IV. */
+                if (((ret == WOLFSSL_SUCCESS) || ctx->enc) && ctx->authIncIv) {
                     IncCtr((byte*)ctx->cipher.aria.nonce,
                            ctx->cipher.aria.nonceSz);
                 }
@@ -1567,7 +1570,7 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
             else {
                 *outl = 0;
             }
-            if (ret == WOLFSSL_SUCCESS) {
+            if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
                 if (ctx->authIncIv) {
                     /* The advanced nonce has not sealed a record yet. */
                     ctx->authIncIv = 0;
@@ -1643,15 +1646,16 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ctx->authBuffer = NULL;
                 ctx->authBufferLen = 0;
 
-                /* SM4 AEAD nonce lives only in ctx->iv. */
-                if ((ret == WOLFSSL_SUCCESS) && ctx->authIncIv) {
+                /* SM4 AEAD nonce lives only in ctx->iv; only a failed open
+                 * keeps it. */
+                if (((ret == WOLFSSL_SUCCESS) || ctx->enc) && ctx->authIncIv) {
                     IncCtr(ctx->iv, (word32)ctx->ivSz);
                 }
             }
             else {
                 *outl = 0;
             }
-            if (ret == WOLFSSL_SUCCESS) {
+            if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
                 if (ctx->authIncIv) {
                     ctx->authIncIv = 0;
                 }
@@ -1698,15 +1702,16 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ctx->authBuffer = NULL;
                 ctx->authBufferLen = 0;
 
-                /* SM4 AEAD nonce lives only in ctx->iv. */
-                if ((ret == WOLFSSL_SUCCESS) && ctx->authIncIv) {
+                /* SM4 AEAD nonce lives only in ctx->iv; only a failed open
+                 * keeps it. */
+                if (((ret == WOLFSSL_SUCCESS) || ctx->enc) && ctx->authIncIv) {
                     IncCtr(ctx->iv, (word32)ctx->ivSz);
                 }
             }
             else {
                 *outl = 0;
             }
-            if (ret == WOLFSSL_SUCCESS) {
+            if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
                 if (ctx->authIncIv) {
                     ctx->authIncIv = 0;
                 }
@@ -7709,14 +7714,20 @@ void wolfSSL_EVP_init(void)
                         (word32)ctx->authTagSz, ctx->authIn,
                         (word32)ctx->authInSz);
             }
-            if ((ret == 0) && ctx->authIncIv) {
+            /* Only a failed open keeps its IV; a failed seal may have
+             * exposed ciphertext. */
+            if (((ret == 0) || ctx->enc) && ctx->authIncIv) {
                 IncCtr((byte*)ctx->cipher.aes.reg,
                        ctx->cipher.aes.nonceSz);
                 ctx->authIncIv = 0;
             }
-            else if ((ret == 0) && ctx->enc) {
+            else if (ctx->enc) {
                 /* IV_GEN must not reissue this sealed nonce. */
                 ctx->authIvUsed = 1;
+            }
+            if ((ret != 0) && ctx->enc &&
+                    (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS)) {
+                WOLFSSL_MSG("wolfSSL_StoreExternalIV failed");
             }
             /* A CCM record is complete; keep its AAD only for a retry. */
             if (ret == 0) {
@@ -9418,8 +9429,8 @@ void wolfSSL_EVP_init(void)
                                          ctx->iv, ctx->ivSz, ctx->authIn,
                                          (word32)ctx->authInSz,
                                          ctx->authTag, ctx->authTagSz);
-                    if (ret == 0)
-                        ctx->authIvUsed = 1;
+                    /* A failed seal may have exposed ciphertext too. */
+                    ctx->authIvUsed = 1;
                 }
                 else {
                     ret = wc_AriaDecrypt(&ctx->cipher.aria, dst, src, len,
@@ -9427,12 +9438,16 @@ void wolfSSL_EVP_init(void)
                                          (word32)ctx->authInSz,
                                          ctx->authTag, ctx->authTagSz);
                 }
-                if ((ret == 0) && ctx->authIncIv) {
+                if (((ret == 0) || ctx->enc) && ctx->authIncIv) {
                     IncCtr((byte*)ctx->cipher.aria.nonce,
                            ctx->cipher.aria.nonceSz);
                     ctx->authIncIv = 0;
                     /* The advanced nonce has not sealed a record yet. */
                     ctx->authIvUsed = 0;
+                    if ((ret != 0) &&
+                            (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS)) {
+                        WOLFSSL_MSG("wolfSSL_StoreExternalIV failed");
+                    }
                 }
                 /* AAD belongs to this record only; keep it for a retry. */
                 if (ret == 0) {
@@ -9547,11 +9562,12 @@ void wolfSSL_EVP_init(void)
                                 ctx->authTagSz, ctx->authIn,
                                 ctx->authInSz);
                     }
-                    if ((ret == 0) && ctx->authIncIv) {
+                    /* Only a failed open keeps its IV. */
+                    if (((ret == 0) || ctx->enc) && ctx->authIncIv) {
                         IncCtr(ctx->iv, (word32)ctx->ivSz);
                         ctx->authIncIv = 0;
                     }
-                    else if ((ret == 0) && ctx->enc) {
+                    else if (ctx->enc) {
                         /* IV_GEN must not reissue this sealed nonce. */
                         ctx->authIvUsed = 1;
                     }
@@ -9588,11 +9604,12 @@ void wolfSSL_EVP_init(void)
                                 ctx->authTagSz, ctx->authIn,
                                 ctx->authInSz);
                     }
-                    if ((ret == 0) && ctx->authIncIv) {
+                    /* Only a failed open keeps its IV. */
+                    if (((ret == 0) || ctx->enc) && ctx->authIncIv) {
                         IncCtr(ctx->iv, (word32)ctx->ivSz);
                         ctx->authIncIv = 0;
                     }
-                    else if ((ret == 0) && ctx->enc) {
+                    else if (ctx->enc) {
                         /* IV_GEN must not reissue this sealed nonce. */
                         ctx->authIvUsed = 1;
                     }
