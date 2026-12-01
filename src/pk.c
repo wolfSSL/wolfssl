@@ -133,9 +133,13 @@ static int pem_read_bio_key(WOLFSSL_BIO* bio, wc_pem_password_cb* cb,
     char* mem = NULL;
     int memSz;
     int alloced = 0;
+    word32 zeroSz = 0;
 
     ret = wolfssl_read_bio(bio, &mem, &memSz, &alloced);
     if (ret == 0) {
+        if (alloced && (keyType == PRIVATEKEY_TYPE)) {
+            zeroSz = (word32)memSz;
+        }
         ret = pem_mem_to_der(mem, memSz, cb, pass, keyType, keyFormat, der);
         /* Write left over data back to BIO if not a file BIO */
         if ((ret > 0) && ((memSz - ret) > 0) &&
@@ -154,6 +158,9 @@ static int pem_read_bio_key(WOLFSSL_BIO* bio, wc_pem_password_cb* cb,
                     res = wolfSSL_BIO_write(bio, mem_dup, memSz - ret);
                     mem = mem_dup;
                     alloced = 1;
+                    if (keyType == PRIVATEKEY_TYPE) {
+                        zeroSz = (word32)(memSz - ret);
+                    }
                 }
                 else
                     res = MEMORY_E;
@@ -171,6 +178,9 @@ static int pem_read_bio_key(WOLFSSL_BIO* bio, wc_pem_password_cb* cb,
             }
         }
         if (alloced) {
+            if (zeroSz > 0) {
+                ForceZero(mem, zeroSz);
+            }
             XFREE(mem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         }
     }
@@ -202,6 +212,9 @@ static int pem_read_file_key(XFILE fp, wc_pem_password_cb* cb, void* pass,
     ret = wolfssl_read_file(fp, &mem, &memSz);
     if (ret == 0) {
         ret = pem_mem_to_der(mem, memSz, cb, pass, keyType, keyFormat, der);
+        if (keyType == PRIVATEKEY_TYPE) {
+            ForceZero(mem, (word32)memSz);
+        }
         XFREE(mem, NULL, DYNAMIC_TYPE_OPENSSL);
     }
 
