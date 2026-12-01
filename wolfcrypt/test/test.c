@@ -39423,6 +39423,7 @@ static int simple_mem_test(size_t sz)
     return ret;
 }
 
+#ifdef XREALLOC_SCRUBBED
 static wc_test_ret_t realloc_scrubbed_test(void)
 {
     wc_test_ret_t ret = 0;
@@ -39532,6 +39533,7 @@ static wc_test_ret_t realloc_scrubbed_test(void)
 
 #if defined(WOLFSSL_CHECK_MEM_ZERO) && defined(USE_WOLFSSL_MEMORY) && \
     !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_NO_MALLOC)
+#define TEST_REALLOC_SCRUB_ZERO
 #define REALLOC_SCRUB_PATTERN 0xA5
 /* XREALLOC_SCRUBBED() must zero the old block before releasing it, but the
  * old block is gone once it returns.  Register it with wc_MemZero_Add()
@@ -39576,6 +39578,7 @@ static wc_test_ret_t realloc_scrubbed_zero_test(void)
     return 0;
 }
 #endif /* WOLFSSL_CHECK_MEM_ZERO && USE_WOLFSSL_MEMORY && ... */
+#endif /* XREALLOC_SCRUBBED */
 #endif
 
 /* If successful, returns the first letter of the byte array `in`.
@@ -39732,17 +39735,17 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t memory_test(void)
     if (ret != 0)
         return ret;
 
-    /* XREALLOC_SCRUBBED */
+#ifdef XREALLOC_SCRUBBED
     ret = realloc_scrubbed_test();
     if (ret != 0)
         return ret;
 
-#if defined(WOLFSSL_CHECK_MEM_ZERO) && defined(USE_WOLFSSL_MEMORY) && \
-    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_NO_MALLOC)
+#ifdef TEST_REALLOC_SCRUB_ZERO
     /* XREALLOC_SCRUBBED zeroes the old block before freeing it */
     ret = realloc_scrubbed_zero_test();
     if (ret != 0)
         return ret;
+#endif
 #endif
 #endif
 

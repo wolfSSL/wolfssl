@@ -110,11 +110,13 @@ Threading/Mutex options:
 #include <wolfssl/wolfcrypt/libwolfssl_sources.h>
 
 /* ForceZero() for the scrubbing reallocator below */
+#if defined(USE_INTEGER_HEAP_MATH) || defined(OPENSSL_EXTRA)
 #ifdef NO_INLINE
     #include <wolfssl/wolfcrypt/misc.h>
 #else
     #define WOLFSSL_MISC_INCLUDED
     #include <wolfcrypt/src/misc.c>
+#endif
 #endif
 
 #ifdef __APPLE__
@@ -816,6 +818,7 @@ WC_NO_INLINE void wc_BarrierDataSink(void* p)
 }
 #endif /* WC_BARRIER_DATA_USES_SINK */
 
+#if defined(USE_INTEGER_HEAP_MATH) || defined(OPENSSL_EXTRA)
 /* Make sure we zero memory even when we do not have ForceZero. */
 static void wc_ReallocScrub(void* mem, size_t len)
 {
@@ -863,6 +866,7 @@ void *wc_ReallocScrubbed(void *ptr, size_t oldSz, size_t size,
     XFREE(ptr, heap, type);
     return newPtr;
 }
+#endif /* USE_INTEGER_HEAP_MATH || OPENSSL_EXTRA */
 
 /* Used to initialize state for wolfcrypt
    return 0 on success

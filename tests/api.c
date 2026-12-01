@@ -592,6 +592,7 @@ static int test_wc_LoadStaticMemory_ex(void)
     !defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_HAVE_FRODOKEM)
     #define TEST_LSM_FIXED_IO
 
+#ifdef XREALLOC_SCRUBBED
 /* Returns 1 when len bytes at p all equal val. */
 static int test_lsm_bytes_eq(const byte* p, word32 len, byte val)
 {
@@ -603,6 +604,7 @@ static int test_lsm_bytes_eq(const byte* p, word32 len, byte val)
     }
     return 1;
 }
+#endif
 
 /* A fixed IO buffer can't grow: a request larger than it must fail rather
  * than hand back a buffer that is too small.  XREALLOC_SCRUBBED() of a fixed
@@ -618,6 +620,7 @@ static int test_lsm_fixed_io_malloc(WOLFSSL* ssl)
     ExpectNull(XMALLOC(WOLFMEM_IO_SZ + 1, heap, tag));
     ExpectNotNull(ioBuf = (byte*)XMALLOC(WOLFMEM_IO_SZ, heap, tag));
 
+#ifdef XREALLOC_SCRUBBED
     if (ioBuf != NULL) {
         /* shrink: kept bytes stay in place, the tail is zeroed */
         XMEMSET(ioBuf, 0xA5, 128);
@@ -636,6 +639,7 @@ static int test_lsm_fixed_io_malloc(WOLFSSL* ssl)
             tag));
         ExpectIntEQ(test_lsm_bytes_eq(ioBuf, 64, 0x5A), 1);
     }
+#endif
     XFREE(ioBuf, heap, tag);
 
     return EXPECT_RESULT();
