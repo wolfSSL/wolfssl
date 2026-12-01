@@ -2214,7 +2214,8 @@ static int linuxkm_affinity_unlock(void *arg) {
  * is not an error, so it never earns an ERROR line.  The SP 800-90B seed
  * health-test codes are the exception among them: still transient (the next
  * draw is tested afresh), but each one is a verdict on the entropy source,
- * and worth a WARNING. */
+ * and worth a WARNING.
+ * Excludes permanent failure codes so they log as ERROR rather than WARNING. */
 #define WC_LKM_RNG_ERR_IS_HEALTH(e) \
     (((e) == WC_NO_ERR_TRACE(ENTROPY_RT_E)) || \
      ((e) == WC_NO_ERR_TRACE(ENTROPY_APT_E)))

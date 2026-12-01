@@ -3425,17 +3425,18 @@ int wc_RNG_TestSeed(const byte* seed, word32 seedSz)
 #endif /* HAVE_HASHDRBG */
 /* End NIST DRBG Code */
 
-/* A seed-source verdict at instantiation: the transient codes survive
- * verbatim, so a caller that can wait (rng_bank.c's init loop, keyed on the
- * same WC_RNG_ERR_IS_TRANSIENT() set) retries rather than giving up on an
- * instance the source will serve a moment later; everything else is the
- * DRBG's failure, reported as RNG_FAILURE_E.  Gated as the caller is:
- * DRBG_FAILURE is a Hash_DRBG internal and does not exist without it. */
+/* Preserve transient codes (for caller retry loops) and permanent SP800-90B
+ * codes (4.3 req 2; avoids flattening latched failure into RNG_FAILURE_E).
+ * Other errors map to DRBG_FAILURE (Hash_DRBG only). */
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
 static int ReseedSourceFailure(int ret)
 {
-    if (WC_RNG_ERR_IS_TRANSIENT(ret))
+    if (WC_RNG_ERR_IS_TRANSIENT(ret) ||
+        (ret == WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)) ||
+        (ret == WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)))
+    {
         return ret;
+    }
     return DRBG_FAILURE;
 }
 #endif
@@ -4687,6 +4688,15 @@ static WC_MAYBE_UNUSED int RngGenerateFailure(WC_RNG* rng, int ret)
     if ((ret == WC_NO_ERR_TRACE(BUSY_E)) || (ret == WC_NO_ERR_TRACE(MEMORY_E)))
         return ret;
 
+    /* Permanent entropy failure (SP800-90B 4.3 req 2) condemns RNG immediately,
+     * regardless of remaining reseed runway. */
+    if ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)) ||
+        (ret == WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)))
+    {
+        rng->status = DRBG_FAILED;
+        return ret;
+    }
+
 #ifdef HAVE_HASHDRBG
     /* Other failures with reseed runway remaining are returned without
      * additional action.  Internal protocol codes are mapped to NOT_READY_E.
@@ -4707,7 +4717,7 @@ static WC_MAYBE_UNUSED int RngGenerateFailure(WC_RNG* rng, int ret)
      * a useful heuristic. */
     rng->status = DRBG_FAILED;
 
-    /* SP 800-90B RCT and APT failures keep their own code. */
+    /* Intermittent SP 800-90B failures preserve their specific error code. */
     if ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
         (ret == WC_NO_ERR_TRACE(ENTROPY_APT_E)))
     {
@@ -6746,7 +6756,9 @@ out:
  * the same reseed derivation as (uncredited) additional input, with the
  * semantics of wc_RNG_DRBG_Stir(), in a single state transition.  On failure
  * the reseed counter is not reset and rng->status is unchanged, unless the DRBG
- * is out of reseed runway, or DRBG_CONT_FAILED occurred.
+ * is out of reseed runway, DRBG_CONT_FAILED occurred, or a permanent
+ * SP 800-90B failure (ENTROPY_RT_PERMANENT_E / ENTROPY_APT_PERMANENT_E)
+ * occurred, which condemns the instance regardless of remaining runway.
  *
  * The caller must hold exclusive access to rng, as for all WC_RNG operations.
  */
@@ -8019,7 +8031,9 @@ int wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz)
          * Hash_DRBG_Generate() stays self-consistent and can fail for
          * retryable causes such as an allocation, so it is not condemned. */
         if ((ret != WC_NO_ERR_TRACE(ENTROPY_RT_E)) &&
-            (ret != WC_NO_ERR_TRACE(ENTROPY_APT_E))) {
+            (ret != WC_NO_ERR_TRACE(ENTROPY_APT_E)) &&
+            (ret != WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)) &&
+            (ret != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E))) {
             ret = RNG_FAILURE_E;
         }
     }

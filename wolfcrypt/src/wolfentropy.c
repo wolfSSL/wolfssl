@@ -61,6 +61,10 @@ data, use this implementation to seed and re-seed the DRBG.
  * Only do this when high resolution timer not otherwise available.
  */
 
+/* Persistent-failure tracking configuration (SP800-90B 4.3 req 2).
+ * ENTROPY_FAIL_WINDOW and ENTROPY_FAIL_CUTOFF defaults are defined in
+ * wolfentropy.h. */
+
 /* Number of bytes that will hold the maximum entropy bits. */
 #define MAX_ENTROPY_BYTES    (MAX_ENTROPY_BITS / 8)
 /* Number of bits stored for one sample. */
@@ -759,6 +763,100 @@ static word16 prop_cnt[1 << ENTROPY_BITS_USED] = { 0 };
 /* Circular queue of samples. */
 static word16 prop_samples[PROP_WINDOW_SIZE];
 
+#ifdef ENTROPY_PERMANENT_FAIL_LATCH
+
+/* Circular bit-window of attempt verdicts: 1 for failure, 0 for pass.
+ * Persists across Entropy_HealthTest_Reset(); cleared only by
+ * Entropy_Final(). */
+static word32 fail_window[ENTROPY_FAIL_WINDOW / 32] = { 0 };
+/* Next attempt slot index in circular window. */
+static word32 fail_next = 0;
+/* Total failures currently in window. */
+static word16 fail_cnt = 0;
+/* Latched permanent failure code (0, ENTROPY_RT_PERMANENT_E, or
+ * ENTROPY_APT_PERMANENT_E) identifying the test that reached the cutoff. */
+static int entropy_failed = 0;
+
+/* Check attempt verdict at slot index i (1: failure, 0: pass/unwritten). */
+static int Entropy_FailWindow_Get(word32 i)
+{
+    return (int)((fail_window[i / 32] >> (i % 32)) & 1);
+}
+
+/* Set attempt verdict bit at slot index i (failed != 0 sets bit, 0 clears). */
+static void Entropy_FailWindow_Set(word32 i, int failed)
+{
+    word32 mask = (word32)1 << (i % 32);
+
+    if (failed) {
+        fail_window[i / 32] |= mask;
+    }
+    else {
+        fail_window[i / 32] &= ~mask;
+    }
+}
+
+/* Record health-testing attempt in sliding window (SP800-90B 4.3 req 2).
+ * Non-verdict errors occupy no slot. Must hold entropy_mutex.
+ *
+ * @param [in] result  Attempt result.
+ * @return  result, promoted to ENTROPY_*_PERMANENT_E if the cutoff was
+ *          reached or a latch already stands.
+ */
+static int Entropy_RecordVerdict(int result)
+{
+    int failed;
+
+    /* Once latched, window state freezes. */
+    if (entropy_failed != 0) {
+        return entropy_failed;
+    }
+
+    if (result == 0) {
+        failed = 0;
+    }
+    else if ((result == WC_NO_ERR_TRACE(ENTROPY_RT_E)) ||
+             (result == WC_NO_ERR_TRACE(ENTROPY_APT_E))) {
+        failed = 1;
+    }
+    else {
+        /* Not a verdict on the noise source: occupies no slot. */
+        return result;
+    }
+
+    /* Evict oldest attempt, record new verdict, and advance circular index. */
+    if (Entropy_FailWindow_Get(fail_next)) {
+        fail_cnt--;
+    }
+    if (failed) {
+        fail_cnt++;
+    }
+    Entropy_FailWindow_Set(fail_next, failed);
+    fail_next = (fail_next + 1) % ENTROPY_FAIL_WINDOW;
+
+    if (fail_cnt >= ENTROPY_FAIL_CUTOFF) {
+        /* Latch persistent failure (SP800-90B 4.3 req 2), naming the test
+         * that reached the cutoff. */
+        if (result == WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+            entropy_failed = ENTROPY_RT_PERMANENT_E;
+        }
+        else {
+            entropy_failed = ENTROPY_APT_PERMANENT_E;
+        }
+        result = entropy_failed;
+    }
+
+    return result;
+}
+
+#define ENTROPY_RECORD_VERDICT(ret)     ((ret) = Entropy_RecordVerdict(ret))
+
+#else
+
+#define ENTROPY_RECORD_VERDICT(ret)     WC_DO_NOTHING
+
+#endif /* ENTROPY_PERMANENT_FAIL_LATCH */
+
 /* Resets the data for the Adaptive Proportion Test.
  */
 static void Entropy_HealthTest_Proportion_Reset(void)
@@ -855,7 +953,10 @@ static int Entropy_HealthTest_Proportion(byte noise)
 static int Entropy_HealthTest_Startup(void)
 {
     int ret = 0;
-    byte initial[ENTROPY_INITIAL_COUNT];
+    /* Static, not automatic: ENTROPY_INITIAL_COUNT bytes is a large slice of a
+     * kernel stack, and every caller already holds entropy_mutex - the same
+     * reason wc_Entropy_Get()'s noise buffer is static. */
+    static byte initial[ENTROPY_INITIAL_COUNT];
     int i;
 
 #ifdef WOLFSSL_DEBUG_ENTROPY_MEMUSE
@@ -946,9 +1047,17 @@ static int Entropy_Condition(byte* output, word32 len, byte* noise,
  *
  * @param [in]  bits     Number of entropy bits. 256 is max value.
  * @param [out] entropy  Buffer to hold entropy.
- * @param [in]  len      Length of data to put into buffer in bytes.
+ * @param [in]  len      Length of data to put into buffer in bytes.  When 0,
+ *                       entropy may be NULL: nothing is written, but setup
+ *                       and the startup health test still run, so the call
+ *                       primes the source and reports its standing state.
  * @return  0 on success.
- * @return  ENTROPY_RT_E or ENTROPY_APT_E on failure.
+ * @return  BAD_FUNC_ARG when bits is out of range, or entropy is NULL and
+ *          len is non-zero.
+ * @return  ENTROPY_RT_E, ENTROPY_APT_E on intermittent health test failure
+ *          (retryable).
+ * @return  ENTROPY_RT_PERMANENT_E, ENTROPY_APT_PERMANENT_E on persistent
+ *          failure latch (SP800-90B 4.3 req 2; out of service).
  * @return  BAD_MUTEX_E when unable to lock mutex.
  * @return  Negative on other failure.
  */
@@ -958,6 +1067,12 @@ int wc_Entropy_Get(int bits, unsigned char* entropy, word32 len)
     int locked = 0;
     int noise_len;
     static byte noise[MAX_NOISE_CNT];
+#ifdef ENTROPY_PERMANENT_FAIL_LATCH
+    /* Track whether this call health-tests the source; zero-length polls
+     * that run no test must not occupy window slots or flush prior failures
+     * (SP800-90B 4.3 req 2). */
+    int attempted = (len > 0);
+#endif
 
     if (bits <= 0 || bits > MAX_ENTROPY_BITS || (entropy == NULL && len > 0)) {
         return BAD_FUNC_ARG;
@@ -979,6 +1094,13 @@ int wc_Entropy_Get(int bits, unsigned char* entropy, word32 len)
      */
     ret = Entropy_SetupAndLock(&locked);
 
+#ifdef ENTROPY_PERMANENT_FAIL_LATCH
+    /* SP800-90B 4.3 req 2: do not produce output if failure is latched. */
+    if ((ret == 0) && (entropy_failed != 0)) {
+        ret = entropy_failed;
+    }
+#endif
+
 #ifdef ENTROPY_MEMUSE_THREADED
     if (ret == 0) {
         /* Start the counter thread as a proxy for time counter. */
@@ -990,6 +1112,10 @@ int wc_Entropy_Get(int bits, unsigned char* entropy, word32 len)
     if ((ret == 0) && (!Entropy_HealthTest_Passed())) {
         /* Try again as check failed. */
         ret = Entropy_HealthTest_Startup();
+    #ifdef ENTROPY_PERMANENT_FAIL_LATCH
+        /* A test ran, so this call is an attempt even when len is 0. */
+        attempted = 1;
+    #endif
     }
 
     /* Keep putting data into buffer until full. */
@@ -1034,6 +1160,13 @@ int wc_Entropy_Get(int bits, unsigned char* entropy, word32 len)
         /* Stop the counter thread to avoid thrashing the system. */
         Entropy_StopThread();
     #endif
+    #ifdef ENTROPY_PERMANENT_FAIL_LATCH
+        /* Record the attempt in the failure window - only reachable with the
+         * mutex held, so the window state needs no separate serialization. */
+        if (attempted) {
+            ENTROPY_RECORD_VERDICT(ret);
+        }
+    #endif
         /* Unlock mutex now we are done. */
         wc_UnLockMutex(&entropy_mutex);
     }
@@ -1041,14 +1174,16 @@ int wc_Entropy_Get(int bits, unsigned char* entropy, word32 len)
     return ret;
 }
 
-/* Performs on-demand testing.
- *
- * In threaded environment, locks out other threads from getting entropy.
+/* Performs on-demand testing (SP800-90B 4.3 req 5).
+ * Does not update persistent failure window or alter standing latch status.
  *
  * @return  0 on success.
- * @return  ENTROPY_RT_E or ENTROPY_APT_E on failure.
+ * @return  ENTROPY_RT_E or ENTROPY_APT_E on health test failure.
  * @return  BAD_MUTEX_E when unable to lock mutex.
- * @return  Negative on other failure.
+ * @return  MEMORY_E (or pthread errno) if counter thread creation fails.
+ * @return  Negative on other failure: SHA-3 setup from
+ *          Entropy_SetupAndLock(), or a SHA-3 update/final error raised
+ *          during noise collection.
  */
 int wc_Entropy_OnDemandTest(void)
 {
@@ -1080,6 +1215,61 @@ int wc_Entropy_OnDemandTest(void)
     return ret;
 }
 
+/* Get standing state of MemUse Entropy (SP800-90B 4.3 req 2).
+ * Reports only: samples nothing, runs no test, and leaves the failure
+ * window untouched.  A latch clears only when the source is recreated via
+ * Entropy_Final()/Entropy_Init().
+ *
+ * @return  0 when a startup health test has passed and nothing is latched.
+ * @return  WC_INIT_E when the source is uninitialized, or initialized but
+ *          no startup health test has passed yet.
+ * @return  ENTROPY_RT_PERMANENT_E or ENTROPY_APT_PERMANENT_E when latched.
+ * @return  BAD_MUTEX_E when unable to lock mutex.
+ */
+int wc_Entropy_Status(void)
+{
+    int ret;
+
+#if !defined(SINGLE_THREADED) && !defined(WOLFSSL_MUTEX_INITIALIZER)
+    /* Check mutex init flag rather than entropy_memuse_initialized (which
+     * requires the lock); status queries never lazily create the mutex. */
+    if (WOLFSSL_ATOMIC_LOAD(entropy_mutex_init) != WC_MUTEX_READY_ONCE) {
+        return WC_INIT_E;
+    }
+#endif
+
+    if (wc_LockMutex(&entropy_mutex) != 0) {
+        return BAD_MUTEX_E;
+    }
+
+    /* Read under the lock, per the invariant on entropy_memuse_initialized. */
+    if (!entropy_memuse_initialized) {
+        wc_UnLockMutex(&entropy_mutex);
+        return WC_INIT_E;
+    }
+
+#ifdef ENTROPY_PERMANENT_FAIL_LATCH
+    /* Check latch before Entropy_HealthTest_Passed(): prior rejections reset
+     * continuous tests and would otherwise report WC_INIT_E. */
+    if (entropy_failed != 0) {
+        ret = entropy_failed;
+    }
+    else
+#endif
+    /* Require a passing startup test (wc_Entropy_GetRawEntropy() initializes
+     * SHA-3 without testing, and rejections reset test state). */
+    if (!Entropy_HealthTest_Passed()) {
+        ret = WC_INIT_E;
+    }
+    else {
+        ret = 0;
+    }
+
+    wc_UnLockMutex(&entropy_mutex);
+
+    return ret;
+}
+
 /* Initialize global state for MemUse Entropy and do startup health test.
  *
  * Reruns the startup health test on each call until one passes.
@@ -1108,6 +1298,8 @@ int Entropy_Init(void)
         /* Stop the counter thread to avoid thrashing the system. */
         Entropy_StopThread();
     #endif
+        /* The startup test is an attempt: record it in the window. */
+        ENTROPY_RECORD_VERDICT(ret);
     }
 
     if (locked) {
@@ -1127,6 +1319,14 @@ void Entropy_Final(void)
         wc_Sha3_256_Free(&entropyHash);
         /* Clear health test data. */
         Entropy_HealthTest_Reset();
+    #ifdef ENTROPY_PERMANENT_FAIL_LATCH
+        /* Clear latch and window on teardown (SP800-90B 4.3 req 2 allows
+         * recreation). */
+        entropy_failed = 0;
+        XMEMSET(fail_window, 0, sizeof(fail_window));
+        fail_next = 0;
+        fail_cnt = 0;
+    #endif
         /* No longer initialized. */
         entropy_memuse_initialized = 0;
     }
@@ -1145,8 +1345,8 @@ void Entropy_Final(void)
 #endif
 }
 
-/* Reset the data associated with the MemUse Entropy health tests.
- */
+/* Reset continuous health tests (SP800-90B 4.4.1/4.4.2).
+ * Preserves persistent-failure window (cleared only by Entropy_Final()). */
 static void Entropy_HealthTest_Reset(void)
 {
     Entropy_HealthTest_Repetition_Reset();

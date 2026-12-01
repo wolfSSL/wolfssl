@@ -64,10 +64,13 @@
     DRBG_CONT_FAILURE
     \return ENTROPY_RT_E or ENTROPY_APT_E wc_InitRng: the SP 800-90B seed
     health test rejected the entropy gathered to instantiate
+    \return ENTROPY_RT_PERMANENT_E or ENTROPY_APT_PERMANENT_E wc_InitRng:
+    seed source latched a persistent SP 800-90B failure (4.3 req 2); excluded
+    from WC_RNG_ERR_IS_TRANSIENT() so retry loops terminate.
     \return RAN_BLOCK_E, NOT_READY_E, or BUSY_E wc_InitRng: the seed source
-    had nothing to give yet; retryable, like the two above (see
-    WC_RNG_ERR_IS_TRANSIENT()).  Any other seed source failure is reported
-    as RNG_FAILURE_E.
+    had nothing to give yet; retryable, like ENTROPY_RT_E/ENTROPY_APT_E
+    (see WC_RNG_ERR_IS_TRANSIENT()).  All other seed failures return
+    RNG_FAILURE_E.
     \return RNG_FAILURE_E wc_RNG_GenerateBlock: Default error.  rng’s
     status originally not ok, or set to DRBG_FAILED
     \return BAD_MUTEX_E the lock that lets threads share this rng could not
@@ -114,6 +117,9 @@ int  wc_InitRng(WC_RNG* rng);
     \return DRBG_CONT_FIPS_E Hash_gen returned DRBG_CONT_FAILURE
     \return ENTROPY_RT_E or ENTROPY_APT_E the SP 800-90B seed health test
     rejected the entropy gathered for a reseed
+    \return ENTROPY_RT_PERMANENT_E or ENTROPY_APT_PERMANENT_E seed source
+    latched permanent SP 800-90B failure (4.3 req 2); condemns RNG regardless
+    of remaining reseed runway
     \return NOT_READY_E a recovery reseed failed retryably with reseed
     runway remaining; the instance is not condemned and the call may be
     retried
@@ -1451,6 +1457,9 @@ int wc_RNG_DRBG_ScheduleReseed(WC_RNG* rng);
     \return ENTROPY_RT_E or ENTROPY_APT_E The SP 800-90B seed health test
     rejected the gathered seed; the reseed did not happen and the instance
     remains usable until its reseed interval is reached.
+    \return ENTROPY_RT_PERMANENT_E or ENTROPY_APT_PERMANENT_E Seed source
+    latched a persistent SP 800-90B failure (4.3 req 2); condemns the
+    instance regardless of remaining reseed runway.
 
     \param rng The RNG object to reseed.
     \param addIn Optional additional input.
