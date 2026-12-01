@@ -3363,11 +3363,6 @@ int InitSSL_Ctx(WOLFSSL_CTX* ctx, WOLFSSL_METHOD* method, void* heap)
     #elif defined(WOLFSSL_DTLS_MTU)
         ctx->dtlsMtuSz = MAX_MTU;
     #endif
-    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG)
-        /* Serve clients whose ClientHello does not fit one datagram. Bounded;
-         * see wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(). */
-        ctx->dtls13ReassembleChBeforeCookie = 1;
-    #endif
 #endif
 
 #ifndef NO_CERTS
@@ -9615,10 +9610,6 @@ int InitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     #if defined(WOLFSSL_SCTP) || defined(WOLFSSL_DTLS_MTU)
         ssl->dtlsMtuSz                  = ctx->dtlsMtuSz;
     #endif
-    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG)
-        ssl->options.dtls13ReassembleChBeforeCookie =
-                                          ctx->dtls13ReassembleChBeforeCookie;
-    #endif
     ssl->dtls_timeout_init              = DTLS_TIMEOUT_INIT;
     ssl->dtls_timeout_max               = DTLS_TIMEOUT_MAX;
     ssl->dtls_timeout                   = ssl->dtls_timeout_init;
@@ -12497,22 +12488,6 @@ void DtlsChPoolFree(DtlsChPool* pool, void* heap)
 #ifndef SINGLE_THREADED
     wc_FreeMutex(&pool->lock);
 #endif
-}
-
-void DtlsChPoolClear(DtlsChPool* pool, void* heap)
-{
-    DtlsMsg* head;
-
-    if (pool == NULL || !pool->ready)
-        return;
-    if (DtlsChPoolLock(pool) != 0)
-        return;
-    head = pool->head;
-    pool->head = NULL;
-    pool->tail = NULL;
-    pool->bytes = 0;
-    DtlsChPoolUnlock(pool);
-    DtlsMsgListDelete(head, heap);
 }
 
 /* Set the budget and discard the least recently progressed entries down to

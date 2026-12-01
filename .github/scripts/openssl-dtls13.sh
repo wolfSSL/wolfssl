@@ -28,7 +28,7 @@ CASE_TIMEOUT=20
 # fragmented (a post-quantum key share, or a small MTU on the client).
 #   cookie     the cookie exchange is on: the stateless server reassembles the
 #              ClientHello within a bounded budget before the cookie is
-#              verified (wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(), on
+#              verified (wolfSSL_dtls13_allow_ch_frag(), on
 #              by default), then runs the cookie check on the complete message.
 #   no-cookie  the cookie exchange is disabled (-J n): the server is stateful
 #              from the first datagram and reassembles the ClientHello.

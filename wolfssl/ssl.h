@@ -6756,8 +6756,6 @@ WOLFSSL_API const unsigned char* wolfSSL_dtls_cid_parse(const unsigned char* msg
 
 #ifdef WOLFSSL_DTLS_CH_FRAG
     WOLFSSL_API int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled);
-    WOLFSSL_API int wolfSSL_CTX_dtls13_reassemble_ch_before_cookie(
-        WOLFSSL_CTX* ctx, int enabled);
     WOLFSSL_API int wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(WOLFSSL_CTX* ctx,
         size_t maxBytes);
 #endif
