@@ -805,6 +805,27 @@ done:
     WB_NOTE("big-integer fault sweeps done");
 }
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_check_ssk_order(EccsiKey* key)
+{
+    int ret;
+    int retFault;
+
+    /* With a readable order, the order itself is an out-of-range SSK.
+     * Hold that input fixed when forcing the order read to fail. */
+    ret = eccsi_check_ssk(key, &key->params.order);
+    mcdc_fm_arm(1);
+    retFault = eccsi_check_ssk(key, &key->params.order);
+    mcdc_fm_disarm();
+
+    if (ret != WC_NO_ERR_TRACE(ECC_PRIV_KEY_E) || retFault != MCDC_FM_ERR) {
+        printf("  [wb] SSK order check returned %d and %d\n", ret, retFault);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 int main(int argc, char** argv)
 {
     int      do_sweep   = !(argc > 1 && strcmp(argv[1], "baseline") == 0);
@@ -818,6 +839,7 @@ int main(int argc, char** argv)
     mp_digit mp = 0;
     int      ret;
     int      n_idx;
+    int      sskFailed = 0;
     const int K = 60; /* over-sweep past the mulmod/point-add allocation sites */
 
     /* Unbuffered: if an armed call ever crashes, the notes printed so far
@@ -872,6 +894,11 @@ int main(int argc, char** argv)
         wb_fail = 1;
         goto cleanup;
     }
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (do_sweep)
+        sskFailed = wb_check_ssk_order(&key);
+#endif
 
     /* ---- baseline: one unarmed success of each targeted helper (err==0
      *      TRUE side of the map guard, both map polarities). ---- */
@@ -965,7 +992,7 @@ cleanup:
     printf("done (%s)\n", wb_error ? "with failures" :
                           (wb_fail ? "with skips" : "ok"));
     (void)wb_fail;
-    return 0;
+    return sskFailed;
 }
 
 #endif /* WOLFCRYPT_HAVE_ECCSI && WOLFCRYPT_ECCSI_CLIENT */
