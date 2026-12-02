@@ -864,6 +864,7 @@ static int test_accept_unknown_ext_cb(const word16* oid, word32 oidSz,
     return 0;
 }
 
+#ifndef WOLFSSL_DUAL_ALG_CERTS
 /* Override any error but the unknown critical extension. */
 static int test_peer_ext_verify_cb(int preverify_ok, X509_STORE_CTX* ctx)
 {
@@ -883,6 +884,7 @@ static int test_peer_ext_cb_ctx_ready(WOLFSSL_CTX* ctx)
         test_accept_unknown_ext_cb);
     return test_peer_ext_ctx_ready(ctx);
 }
+#endif /* !WOLFSSL_DUAL_ALG_CERTS */
 #endif
 
 /* The handshake parses the peer cert with the cert manager's unknown extension
@@ -890,9 +892,11 @@ static int test_peer_ext_cb_ctx_ready(WOLFSSL_CTX* ctx)
 int test_wolfSSL_peer_cert_unknown_ext_cb(void)
 {
     EXPECT_DECLS;
+/* Dual alg builds decode all extensions when loading the server's own cert,
+ * so the server can't load a cert with an unknown critical extension. */
 #if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
     !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
-    defined(WC_ASN_UNKNOWN_EXT_CB)
+    defined(WC_ASN_UNKNOWN_EXT_CB) && !defined(WOLFSSL_DUAL_ALG_CERTS)
     test_ssl_cbf client_cbs;
     test_ssl_cbf server_cbs;
     int i;
