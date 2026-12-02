@@ -23,8 +23,8 @@
 #include <src/ssl.c>
 #include "mcdc_fault_alloc.h"
 
-#if defined(HAVE_ECH) && !defined(NO_TLS) && !defined(NO_WOLFSSL_SERVER) && \
-    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#if defined(HAVE_ECH) && defined(WOLFSSL_TLS13) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
 
 /* Status is a query with no ownership transfer. Keep the extension and its
  * data scoped to the query and restore the connection list before teardown. */
