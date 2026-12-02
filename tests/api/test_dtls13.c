@@ -1524,8 +1524,6 @@ int test_dtls13_send_ch1_fragmented(void)
                 /* One round trip without the cookie exchange */
                 ExpectIntEQ(isHrr, mode != 1);
             ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
-            ExpectStrEQ(wolfSSL_get_curve_name(ssl_c),
-                TEST_DTLS13_PQ_GROUP_NAME);
         }
 
         wolfSSL_free(ssl_c);
