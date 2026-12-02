@@ -1662,8 +1662,12 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
     EVP_PKEY* pkey = NULL;
     EVP_PKEY* dsaPkey = NULL;
     DSA* dsa = NULL;
+    DSA* dsaAssign = NULL;
     RSA* rsa = NULL;
     RSA* rsaEmpty = NULL;
+#ifndef NO_DH
+    DH* dhAssign = NULL;
+#endif
     XFILE f = XBADFILE;
     byte dsaDer[TWOK_BUF];
     byte rsaDer[TWOK_BUF];
@@ -1762,6 +1766,51 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
     DER_WATCH_END();
     ExpectIntEQ(pkey == NULL ? 0 : pkey->pkey_sz, dsaPkeySz);
 
+    /* Private RSA -> EVP_PKEY_assign(DSA): RSA private DER must not remain. */
+    p = rsaDer;
+    ExpectNotNull(rsa = d2i_RSAPrivateKey(NULL, &p, rsaDerSz));
+    ExpectIntEQ(EVP_PKEY_assign_RSA(pkey, rsa), WOLFSSL_SUCCESS);
+    if (EXPECT_FAIL()) {
+        RSA_free(rsa);
+    }
+    rsa = NULL;
+    ExpectIntEQ(pkey == NULL ? 0 : pkey->pkey_sz, (int)rsaDerSz);
+    ExpectNotNull(dsaAssign = DSA_new());
+    DER_WATCH_BEGIN(pkey);
+    ExpectIntEQ(EVP_PKEY_assign(pkey, EVP_PKEY_DSA, dsaAssign),
+        WOLFSSL_SUCCESS);
+    if (EXPECT_FAIL()) {
+        DSA_free(dsaAssign);
+    }
+    dsaAssign = NULL;
+    DER_WATCH_END();
+    ExpectNull(pkey == NULL ? (char*)1 : pkey->pkey.ptr);
+    ExpectIntEQ(pkey == NULL ? -1 : pkey->pkey_sz, 0);
+    ExpectIntEQ(pkey == NULL ? -1 : pkey->pkcs8HeaderSz, 0);
+
+#ifndef NO_DH
+    /* Private RSA -> EVP_PKEY_assign(DH): RSA private DER must not remain. */
+    p = rsaDer;
+    ExpectNotNull(rsa = d2i_RSAPrivateKey(NULL, &p, rsaDerSz));
+    ExpectIntEQ(EVP_PKEY_assign_RSA(pkey, rsa), WOLFSSL_SUCCESS);
+    if (EXPECT_FAIL()) {
+        RSA_free(rsa);
+    }
+    rsa = NULL;
+    ExpectIntEQ(pkey == NULL ? 0 : pkey->pkey_sz, (int)rsaDerSz);
+    ExpectNotNull(dhAssign = DH_new());
+    DER_WATCH_BEGIN(pkey);
+    ExpectIntEQ(EVP_PKEY_assign(pkey, EVP_PKEY_DH, dhAssign), WOLFSSL_SUCCESS);
+    if (EXPECT_FAIL()) {
+        DH_free(dhAssign);
+    }
+    dhAssign = NULL;
+    DER_WATCH_END();
+    ExpectNull(pkey == NULL ? (char*)1 : pkey->pkey.ptr);
+    ExpectIntEQ(pkey == NULL ? -1 : pkey->pkey_sz, 0);
+    ExpectIntEQ(pkey == NULL ? -1 : pkey->pkcs8HeaderSz, 0);
+#endif
+
     DER_WATCH_UNINSTALL();
     EVP_PKEY_free(pkey);
 #if !defined(NO_DH) && defined(WOLFSSL_DH_EXTRA) && \
@@ -1769,8 +1818,12 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
     (HAVE_FIPS_VERSION > 2)))
     DH_free(dh);
 #endif
+#ifndef NO_DH
+    DH_free(dhAssign);
+#endif
     RSA_free(rsaEmpty);
     RSA_free(rsa);
+    DSA_free(dsaAssign);
     DSA_free(dsa);
     EVP_PKEY_free(dsaPkey);
 #endif
