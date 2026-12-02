@@ -2408,7 +2408,7 @@ byte* wolfSSL_get_chain_cert(WOLFSSL_X509_CHAIN* chain, int idx)
 
 
 /* Decode DER certificate data into a WOLFSSL_X509 object. Defined in
- * src/ssl.c. */
+ * src/ssl_api_cert.c. */
 static int DecodeToX509(WOLFSSL_X509* x509, const byte* in, int len,
     WOLFSSL_CERT_MANAGER* cm);
 

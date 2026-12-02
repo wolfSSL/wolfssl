@@ -8588,7 +8588,7 @@ int wolfssl_local_get_ex_new_index(int class_index, long ctx_l, void* ctx_ptr,
                     dup_func, free_func);
             idx = ex_data_next_idx(&x509_store_ctx_idx);
             break;
-        /* following class indexes are not supoprted */
+        /* following class indexes are not supported */
         case WOLF_CRYPTO_EX_INDEX_X509_STORE:
         case WOLF_CRYPTO_EX_INDEX_DH:
         case WOLF_CRYPTO_EX_INDEX_DSA:
