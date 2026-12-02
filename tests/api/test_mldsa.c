@@ -34179,12 +34179,29 @@ static int mldsa_test_expand_a(const byte* rho, byte k, byte l, sword32* a)
 }
 #endif
 
-int test_wc_MlDsaKey_SetPrecompA(void)
-{
-    EXPECT_DECLS;
 #if defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_MLDSA_VERIFY_PRECOMP_A) && \
     !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
     !defined(WOLFSSL_MLDSA_NO_VERIFY)
+#ifdef WC_MLDSA_NONBLOCK
+/* Drive a non-blocking verify to completion, with a bound on the yields. */
+static int mldsa_precomp_a_verify_nb(wc_MlDsaKey* key, const byte* sig,
+    word32 sigLen, const byte* msg, word32 msgLen, int* res, int* yields)
+{
+    int ret;
+
+    *yields = 0;
+    do {
+        ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg, msgLen,
+            res);
+    } while ((ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK)) && (++(*yields) < 10000));
+
+    return ret;
+}
+#endif
+
+static int mldsa_precomp_a_level(byte level, byte k, byte l)
+{
+    EXPECT_DECLS;
     wc_MlDsaKey key;
     WC_RNG rng;
     sword32* a = NULL;
@@ -34199,17 +34216,11 @@ int test_wc_MlDsaKey_SetPrecompA(void)
     int sigLenI = 0;
     const byte msg[] = "precomputed matrix A";
     int res = 0;
-    byte level;
-    byte k;
-    byte l;
-
-#ifndef WOLFSSL_NO_ML_DSA_44
-    level = WC_ML_DSA_44; k = 4; l = 4;
-#elif !defined(WOLFSSL_NO_ML_DSA_65)
-    level = WC_ML_DSA_65; k = 6; l = 5;
-#else
-    level = WC_ML_DSA_87; k = 8; l = 7;
+#ifdef WC_MLDSA_NONBLOCK
+    wc_MlDsaNonBlock nb;
+    int yields = 0;
 #endif
+
     aLen = (word32)k * (word32)l * MLDSA_N;
 
     XMEMSET(&key, 0, sizeof(key));
@@ -34319,6 +34330,25 @@ int test_wc_MlDsaKey_SetPrecompA(void)
         sig[0] ^= 0x01;
     }
 
+#ifdef WC_MLDSA_NONBLOCK
+    /* The non-blocking verify reads the attached matrix across its yields. */
+    ExpectIntEQ(wc_MlDsaKey_set_nonblock(&key, &nb), 0);
+    res = 0;
+    ExpectIntEQ(mldsa_precomp_a_verify_nb(&key, sig, sigLen, msg,
+        (word32)sizeof(msg), &res, &yields), 0);
+    ExpectIntEQ(res, 1);
+    ExpectIntGT(yields, 0);
+    if (a != NULL) {
+        a[0] ^= 0x01;
+        res = 1;
+        ExpectIntEQ(mldsa_precomp_a_verify_nb(&key, sig, sigLen, msg,
+            (word32)sizeof(msg), &res, &yields), 0);
+        ExpectIntEQ(res, 0);
+        a[0] ^= 0x01;
+    }
+    ExpectIntEQ(wc_MlDsaKey_set_nonblock(&key, NULL), 0);
+#endif
+
     /* Same-level re-import: the matrix bound to the first key must not be
      * applied to the second.  If it were, this verify would fail. */
     ExpectIntEQ(wc_MlDsaKey_ImportPubRaw(&key, pub2, pubLen), 0);
@@ -34351,6 +34381,25 @@ int test_wc_MlDsaKey_SetPrecompA(void)
     XFREE(pub2, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(sig2, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(a, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_wc_MlDsaKey_SetPrecompA(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_MLDSA_VERIFY_PRECOMP_A) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY)
+#ifndef WOLFSSL_NO_ML_DSA_44
+    ExpectIntEQ(mldsa_precomp_a_level(WC_ML_DSA_44, 4, 4), TEST_SUCCESS);
+#endif
+#ifndef WOLFSSL_NO_ML_DSA_65
+    ExpectIntEQ(mldsa_precomp_a_level(WC_ML_DSA_65, 6, 5), TEST_SUCCESS);
+#endif
+#ifndef WOLFSSL_NO_ML_DSA_87
+    ExpectIntEQ(mldsa_precomp_a_level(WC_ML_DSA_87, 8, 7), TEST_SUCCESS);
+#endif
 #endif
     return EXPECT_RESULT();
 }
