@@ -1,4 +1,4 @@
-name: CMSIS-RTOS thread types compile regression
+name: RTOS thread types compile regression
 
 # START OF COMMON SECTION
 on:
@@ -16,14 +16,15 @@ permissions:
   contents: read
 # END OF COMMON SECTION
 
-# Regression test for GCC CMSIS-RTOS v1/v2 builds without WOLFSSL_MDK_ARM,
-# where wolfssl/wolfcrypt/types.h used to define WOLFSSL_THREAD as the
-# MSVC-only __stdcall. Host-only: clean-room cmsis_os.h / cmsis_os2.h stubs
-# under tests/cmsis-rtos-thread-types-repro/ stand in for the RTOS.
+# Regression test for GCC builds of RTOS ports (CMSIS-RTOS v1/v2 without
+# WOLFSSL_MDK_ARM, uITRON4, uT-Kernel, VxWorks) where wolfssl/wolfcrypt/types.h
+# used to define WOLFSSL_THREAD as the MSVC-only __stdcall. Host-only:
+# clean-room RTOS header stubs under tests/rtos-thread-types-repro/ stand in
+# for them.
 
 jobs:
-  cmsis_rtos_thread_types:
-    name: CMSIS-RTOS v1/v2 GCC thread types compile
+  rtos_thread_types:
+    name: RTOS GCC thread types compile
     if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -31,5 +32,5 @@ jobs:
       - name: Checkout wolfSSL
         uses: actions/checkout@v5
 
-      - name: Run CMSIS-RTOS thread types reproducer
-        run: sh tests/cmsis-rtos-thread-types-repro/run.sh
+      - name: Run RTOS thread types reproducer
+        run: sh tests/rtos-thread-types-repro/run.sh
