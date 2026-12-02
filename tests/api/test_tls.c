@@ -9224,6 +9224,24 @@ int test_tls_hmac_inner_cid_decision_coverage(void)
     return EXPECT_RESULT();
 } /* END test_tls_hmac_inner_cid_decision_coverage */
 
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    defined(USE_WOLFSSL_IO) && (defined(__unix__) || defined(__APPLE__)) && \
+    !defined(WOLFSSL_LEANPSK) && !defined(HAVE_VALGRIND) && !defined(NO_PSK)
+/* Never called: the connect fails on I/O first. */
+static unsigned int test_unset_fd_psk_client_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int id_max_len,
+    unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    (void)hint;
+    (void)identity;
+    (void)id_max_len;
+    (void)key;
+    (void)key_max_len;
+    return 0;
+}
+#endif
+
 int test_tls_unset_fd_no_stdin_io(void)
 {
     EXPECT_DECLS;
@@ -9248,6 +9266,10 @@ int test_tls_unset_fd_no_stdin_io(void)
     ExpectIntGE(savedStdin = dup(0), 0);
     ExpectIntEQ(dup2(sv[0], 0), 0);
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+#ifndef NO_PSK
+    /* PSK only builds offer no suite without a PSK callback */
+    wolfSSL_CTX_set_psk_client_callback(ctx, test_unset_fd_psk_client_cb);
+#endif
 
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     ExpectPtrEq(wolfSSL_GetIOReadCtx(ssl), &ssl->rfd);
