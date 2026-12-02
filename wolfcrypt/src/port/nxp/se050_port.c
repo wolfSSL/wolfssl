@@ -1598,6 +1598,7 @@ int wc_se050_get_binary_object(word32 keyId, byte* out, word32* outSz)
     sss_object_t    object;
     sss_key_store_t host_keystore;
     sss_status_t    status = kStatus_SSS_Success;
+    size_t outLen = 0;
     size_t outBitSz = 0;
 
     /* If out is NULL, outSz set to required size and LENGTH_ONLY_E returned */
@@ -1639,9 +1640,15 @@ int wc_se050_get_binary_object(word32 keyId, byte* out, word32* outSz)
         status = sss_key_object_get_handle(&object, keyId);
     }
     if (status == kStatus_SSS_Success) {
-        outBitSz = (*outSz) * 8;
+        /* The SDK takes the length as a size_t, which is wider than word32
+         * on LP64 targets, so it cannot be given a pointer to outSz */
+        outLen = (size_t)(*outSz);
+        outBitSz = outLen * 8;
         status = sss_key_store_get_key(&host_keystore, &object, out,
-                                       (size_t*)outSz, &outBitSz);
+                                       &outLen, &outBitSz);
+        if (status == kStatus_SSS_Success) {
+            *outSz = (word32)outLen;
+        }
     }
     wc_se050_unlock();
 
