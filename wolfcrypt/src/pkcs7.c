@@ -7801,6 +7801,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
 #endif
     byte* callerContent = NULL;
     byte  restoreContent = 1;
+    byte  userContent = 0; /* user supplied content or hash */
     byte* pkiMsg2 = in2;
     word32 pkiMsg2Sz = in2Sz;
     (void)keepContent;
@@ -9114,6 +9115,17 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                         NO_USER_CHECK) < 0)
                 ret = ASN_PARSE_E;
 
+            /* If the signerInfos is an empty BER then reject it. */
+            if (ret == 0 && length == 0 && idx > 0 &&
+                    pkiMsg2[idx - 1] == ASN_INDEF_LENGTH) {
+                if (!((idx + 1) < maxIdx && pkiMsg2[idx] == 0 &&
+                            pkiMsg2[idx + 1] == 0)) {
+                    WOLFSSL_MSG("PKCS#7 indefinite-length signerInfos SET with "
+                                "content is not supported");
+                    ret = BER_INDEF_E;
+                }
+            }
+
         #ifndef NO_PKCS7_STREAM
             /* claimed signerInfos content must fit in what can still
              * arrive, or stage 7 stalls on WANT_READ_E forever */
@@ -9151,7 +9163,21 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             }
 
             /* RFC 5652 5.2: a SignedData without signers must omit eContent */
-            if (ret == 0 && degenerate == 1 && hasEContent == 1) {
+        #ifndef NO_PKCS7_STREAM
+            if ((pkcs7->stream->callerContent != NULL &&
+                        pkcs7->stream->callerContentSz > 0) ||
+                    pkcs7->stream->hashCopySz > 0) {
+                userContent = 1;
+            }
+        #else
+            if ((callerContent != NULL && callerContentSz > 0) ||
+                    (hashBuf != NULL && hashSz > 0)) {
+                userContent = 1;
+            }
+        #endif
+
+            if (ret == 0 && degenerate == 1 &&
+                    (hasEContent == 1 || userContent == 1)) {
                 WOLFSSL_MSG("PKCS#7 SignedData has content but no signer");
                 ret = PKCS7_NO_SIGNER_E;
             }
