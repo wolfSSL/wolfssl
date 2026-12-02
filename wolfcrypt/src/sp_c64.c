@@ -40535,10 +40535,10 @@ static void sp_521_mont_reduce_9(sp_digit* a, const sp_digit* m, sp_digit mp)
     (void)mp;
 
     for (i = 0; i < 8; i++) {
-        a[i] += (sp_digit)(((a[8 + i] >> 57) + ((sp_uint64)a[8 + i + 1] << 1)) & 0x3ffffffffffffffL);
+        a[i] += (a[8 + i] >> 57) + (sp_digit)(((sp_uint64)a[8 + i + 1] << 1) & 0x3ffffffffffffffL);
     }
     a[8] &= 0x1ffffffffffffff;
-    a[8] += (sp_digit)(((a[16] >> 57) + ((sp_uint64)a[17] << 1)) & 0x3ffffffffffffffL);
+    a[8] += (a[16] >> 57) + (sp_digit)(((sp_uint64)a[17] << 1) & 0x3ffffffffffffffL);
 
     sp_521_norm_9(a);
 
