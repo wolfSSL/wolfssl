@@ -9,6 +9,9 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DWOLFSSL_USER_SETTINGS")
 if (idf_target STREQUAL "esp8266" OR IDF_TARGET STREQUAL "esp8266" OR IDF_VERSION_MAJOR VERSION_LESS "5.0")
     # `driver` component not available for ESP8266
     SET(THIS_PRIV_REQUIRES_DRIVER "")
+elseif(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    # ESP-IDF 6 no longer provides driver/uart.h through `driver`
+    SET(THIS_PRIV_REQUIRES_DRIVER "esp_driver_uart")
 else()
     SET(THIS_PRIV_REQUIRES_DRIVER "driver")
 endif()
