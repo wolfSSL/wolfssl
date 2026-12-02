@@ -2074,10 +2074,10 @@ static WC_INLINE int wc_lmots_q_expand(byte* q, word8 n, word8 w, word8 ls,
                 /* Move to next coefficients. */
                 qe += 8;
             }
-            /* Put coefficients of checksum on the end. */
-#ifdef WOLFSSL_LMS_SHA256_192
+            /* Put coefficients of checksum on the end.
+             * n = 32 has ls = 7 and nine checksum digits; n = 24 (SHA-256/192
+             * and SHAKE256/192) has ls = 8 and eight. */
             if (ls == 7)
-#endif
             {
                 qe[0] = (word8)((sum >>  8)  );
                 qe++;
@@ -2095,8 +2095,6 @@ static WC_INLINE int wc_lmots_q_expand(byte* q, word8 n, word8 w, word8 ls,
             ret = BAD_FUNC_ARG;
             break;
     }
-
-    (void)ls;
 #else
     int j;
 
