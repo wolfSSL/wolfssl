@@ -741,7 +741,6 @@ struct WOLFSSL_X509_STORE_CTX {
     /* Which part failed. Read with the get_error_* accessors. Zero when
      * this call has no failure. */
     int   error_field;           /* enum wc_CertEventField */
-    int   error_reason;          /* enum wc_CertEventReason */
     int   error_condition;       /* enum wc_CertEventCondition */
     int   error_role;            /* enum wc_CertEventRole */
     word32 error_extOid;         /* Extension OID sum, 0 when none. */
@@ -2122,9 +2121,6 @@ WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_depth(WOLFSSL_X509_STORE_CTX*
 /* Part of the certificate that failed this check. enum wc_CertEventField.
  * 0 when ctx is NULL or the check did not fail. */
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_field(
-    WOLFSSL_X509_STORE_CTX* ctx);
-/* Why the check failed. enum wc_CertEventReason. */
-WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_reason(
     WOLFSSL_X509_STORE_CTX* ctx);
 /* Stable condition number. enum wc_CertEventCondition. */
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_condition(
@@ -4845,7 +4841,6 @@ WOLFSSL_API void wolfSSL_CTX_SetPerformTlsRecordProcessingCb(WOLFSSL_CTX* ctx,
 #ifdef HAVE_CRL
     /* Detail of the CRL failure, valid during crlErrorCb. */
     WOLFSSL_API int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl);
-    WOLFSSL_API int wolfSSL_CRL_get_error_reason(WOLFSSL_CRL* crl);
     WOLFSSL_API int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl);
     WOLFSSL_API int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl);
     WOLFSSL_API const unsigned char* wolfSSL_CRL_get_error_ext_oid(

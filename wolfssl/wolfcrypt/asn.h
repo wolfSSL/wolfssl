@@ -2369,7 +2369,6 @@ struct DecodedCert {
      * Appended so earlier member offsets stay the same. */
     int         certFailError;
     int         certFailField;
-    int         certFailReason;
     int         certFailCondition;
     word32      certFailExtOid;
     const byte* certFailExtOidData;

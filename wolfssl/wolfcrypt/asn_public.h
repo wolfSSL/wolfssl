@@ -1228,21 +1228,6 @@ enum wc_CertEventField {
     WC_CEV_FIELD_CRL_REVOKED     = 17
 };
 
-/* Why the check failed. */
-enum wc_CertEventReason {
-    WC_CEV_REASON_NONE          = 0,
-    WC_CEV_REASON_MALFORMED     = 1,    /* Present, but badly encoded. */
-    WC_CEV_REASON_MISSING       = 2,    /* Required, but not present. */
-    WC_CEV_REASON_UNSUPPORTED   = 3,    /* Unknown OID, or not compiled in. */
-    WC_CEV_REASON_NOT_YET_VALID = 4,
-    WC_CEV_REASON_EXPIRED       = 5,
-    WC_CEV_REASON_SIGNATURE     = 6,    /* Signature does not verify. */
-    WC_CEV_REASON_NO_SIGNER     = 7,    /* Issuer not found, or not a CA. */
-    WC_CEV_REASON_REVOKED       = 8,
-    WC_CEV_REASON_POLICY        = 9,    /* A policy check failed. */
-    WC_CEV_REASON_CONSTRAINT    = 10    /* A constraint is broken. */
-};
-
 /* Which certificate in the chain failed, or that the object is a CRL. */
 enum wc_CertEventRole {
     WC_CEV_ROLE_CANDIDATE    = 0,   /* End-entity or peer certificate. */
@@ -1298,7 +1283,10 @@ enum wc_CertEventCondition {
      * more is ASN_PARSE_E from the 7-bit check. The default maximum path
      * length is 127, so that size error is not reached. A chain longer
      * than pathLenConstraint stays WC_CEV_COND_CERT_PATH_LEN. */
-    WC_CEV_COND_CERT_BC_PATHLEN          = 35
+    WC_CEV_COND_CERT_BC_PATHLEN          = 35,
+    /* A required field is absent. The field value names that field.
+     * A present field with a bad encoding keeps its own condition. */
+    WC_CEV_COND_CERT_FIELD_MISSING       = 36
 };
 
 #ifdef __cplusplus

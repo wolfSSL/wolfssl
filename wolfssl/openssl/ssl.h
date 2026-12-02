@@ -803,7 +803,6 @@ typedef WOLFSSL_X509_NAME_ENTRY X509_NAME_ENTRY;
 #define X509_STORE_CTX_get_error        wolfSSL_X509_STORE_CTX_get_error
 #define X509_STORE_CTX_get_error_depth  wolfSSL_X509_STORE_CTX_get_error_depth
 #define X509_STORE_CTX_get_error_field  wolfSSL_X509_STORE_CTX_get_error_field
-#define X509_STORE_CTX_get_error_reason wolfSSL_X509_STORE_CTX_get_error_reason
 #define X509_STORE_CTX_get_error_condition \
                                         wolfSSL_X509_STORE_CTX_get_error_condition
 #define X509_STORE_CTX_get_error_role   wolfSSL_X509_STORE_CTX_get_error_role

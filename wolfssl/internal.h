@@ -2912,7 +2912,6 @@ struct WOLFSSL_CRL {
     int                   error_cbDepth; /* Nested crlErrorCb calls on this CRL. */
 #endif
     int                   error_field;
-    int                   error_reason;
     int                   error_condition;
     int                   error_role;
     word32                error_extOid;

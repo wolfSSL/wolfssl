@@ -130,7 +130,6 @@ int InitCRL(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm)
     crl->error_cbDepth = 0;
 #endif
     crl->error_field = WC_CEV_FIELD_NONE;
-    crl->error_reason = WC_CEV_REASON_NONE;
     crl->error_condition = WC_CEV_COND_NONE;
     crl->error_role = WC_CEV_ROLE_CANDIDATE;
     crl->error_extOid = 0;
@@ -693,7 +692,6 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
  * the detail lives on the CRL for the duration of crlErrorCb. */
 typedef struct CrlErrSnap {
     int field;
-    int reason;
     int condition;
     int role;
     word32 extOid;
@@ -712,13 +710,12 @@ static THREAD_LS_T CrlErrActive crlErrActive;
 #endif
 
 /* Record the CRL failure the CRL error callback reads. */
-static void CrlFailSet(CrlErrSnap* snap, int field, int reason, int condition)
+static void CrlFailSet(CrlErrSnap* snap, int field, int condition)
 {
     if (snap == NULL) {
         return;
     }
     snap->field = field;
-    snap->reason = reason;
     snap->condition = condition;
     snap->role = WC_CEV_ROLE_CRL;
     snap->extOid = 0;
@@ -732,7 +729,6 @@ static void CrlPublish(WOLFSSL_CRL* crl, const CrlErrSnap* snap)
         return;
     }
     crl->error_field = snap->field;
-    crl->error_reason = snap->reason;
     crl->error_condition = snap->condition;
     crl->error_role = snap->role;
     WOLFSSL_KEEP_ERROR_OID(crl->error_extOidBuf, crl->error_extOid,
@@ -760,7 +756,6 @@ static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
     if (crl != NULL) {
         nested = crl->error_cbDepth;
         savedSnap.field = crl->error_field;
-        savedSnap.reason = crl->error_reason;
         savedSnap.condition = crl->error_condition;
         savedSnap.role = crl->error_role;
         savedSnap.extOid = crl->error_extOid;
@@ -804,7 +799,6 @@ static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
     DecodedCRL* dcrl)
 {
     int field = WC_CEV_FIELD_ENCODING;
-    int reason = WC_CEV_REASON_MALFORMED;
     int condition = WC_CEV_COND_CRL_FORMAT;
 
     if (error == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
@@ -813,28 +807,23 @@ static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
     }
     else if (error == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) {
         field = WC_CEV_FIELD_SIGNATURE;
-        reason = WC_CEV_REASON_SIGNATURE;
         condition = WC_CEV_COND_CRL_SIG_INVALID;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) {
         field = WC_CEV_FIELD_CHAIN;
         if (signerFound) {
-            reason = WC_CEV_REASON_CONSTRAINT;
             condition = WC_CEV_COND_CRL_SIGNER_KU;
         }
         else {
-            reason = WC_CEV_REASON_NO_SIGNER;
             condition = WC_CEV_COND_CRL_NO_SIGNER;
         }
     }
     else if (error == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E)) {
         field = WC_CEV_FIELD_EXTENSION;
-        reason = WC_CEV_REASON_UNSUPPORTED;
         condition = WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL;
     }
     else if (error == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
         field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
-        reason = WC_CEV_REASON_EXPIRED;
         condition = WC_CEV_COND_CRL_EXPIRED;
     }
 
@@ -844,11 +833,10 @@ static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
             ((error == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E)) ||
              (error == WC_NO_ERR_TRACE(ASN_PARSE_E)))) {
         field = WC_CEV_FIELD_EXTENSION;
-        reason = WC_CEV_REASON_UNSUPPORTED;
         condition = WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL;
     }
 
-    CrlFailSet(snap, field, reason, condition);
+    CrlFailSet(snap, field, condition);
     if ((dcrl != NULL) && (dcrl->crlExtOidData != NULL) &&
             (condition == WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL)) {
         snap->extOid = dcrl->crlExtOid;
@@ -877,29 +865,23 @@ static void CrlFailFromCheck(CrlErrSnap* snap, int ret, int listRet,
     }
 
     if (error == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
-        CrlFailSet(snap, WC_CEV_FIELD_CRL_REVOKED, WC_CEV_REASON_REVOKED,
-            WC_CEV_COND_CERT_REVOKED);
+        CrlFailSet(snap, WC_CEV_FIELD_CRL_REVOKED, WC_CEV_COND_CERT_REVOKED);
     }
     else if (error == WC_NO_ERR_TRACE(CRL_MISSING)) {
-        CrlFailSet(snap, WC_CEV_FIELD_CHAIN, WC_CEV_REASON_MISSING,
-            WC_CEV_COND_CRL_MISSING);
+        CrlFailSet(snap, WC_CEV_FIELD_CHAIN, WC_CEV_COND_CRL_MISSING);
     }
     else if (error == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
-        CrlFailSet(snap, WC_CEV_FIELD_CRL_NEXT_UPDATE, WC_CEV_REASON_EXPIRED,
-            WC_CEV_COND_CRL_EXPIRED);
+        CrlFailSet(snap, WC_CEV_FIELD_CRL_NEXT_UPDATE, WC_CEV_COND_CRL_EXPIRED);
     }
     else if (error == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) {
-        CrlFailSet(snap, WC_CEV_FIELD_SIGNATURE, WC_CEV_REASON_SIGNATURE,
-            WC_CEV_COND_CRL_SIG_INVALID);
+        CrlFailSet(snap, WC_CEV_FIELD_SIGNATURE, WC_CEV_COND_CRL_SIG_INVALID);
     }
     else if (error == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) {
         if (signerKu) {
-            CrlFailSet(snap, WC_CEV_FIELD_CHAIN, WC_CEV_REASON_CONSTRAINT,
-                WC_CEV_COND_CRL_SIGNER_KU);
+            CrlFailSet(snap, WC_CEV_FIELD_CHAIN, WC_CEV_COND_CRL_SIGNER_KU);
         }
         else {
-            CrlFailSet(snap, WC_CEV_FIELD_CHAIN, WC_CEV_REASON_NO_SIGNER,
-                WC_CEV_COND_CRL_NO_SIGNER);
+            CrlFailSet(snap, WC_CEV_FIELD_CHAIN, WC_CEV_COND_CRL_NO_SIGNER);
         }
     }
 }
@@ -1419,16 +1401,6 @@ int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl)
     }
 #endif
     return (crl != NULL) ? crl->error_field : 0;
-}
-
-int wolfSSL_CRL_get_error_reason(WOLFSSL_CRL* crl)
-{
-#ifdef WC_THREAD_LS_T_IS_REAL
-    if (CrlSnapActive(crl)) {
-        return crlErrActive.snap.reason;
-    }
-#endif
-    return (crl != NULL) ? crl->error_reason : 0;
 }
 
 int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl)

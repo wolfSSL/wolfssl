@@ -6988,25 +6988,6 @@ unsigned int wolfSSL_X509_VERIFY_PARAM_get_hostflags(
 /*!
     \ingroup CertsKeys
 
-    \brief Why the certificate check failed. enum wc_CertEventReason.
-    Returns 0 when ctx is NULL or the check did not fail.
-
-    \return reason enum wc_CertEventReason
-
-    \param ctx certificate store context from the verify callback.
-
-    _Example_
-    \code
-    int reason = wolfSSL_X509_STORE_CTX_get_error_reason(ctx);
-    \endcode
-
-    \sa wolfSSL_X509_STORE_CTX_get_error_field
-*/
-int wolfSSL_X509_STORE_CTX_get_error_reason(WOLFSSL_X509_STORE_CTX* ctx);
-
-/*!
-    \ingroup CertsKeys
-
     \brief Checks if a certificate has an iPAddress subject alternative name
     matching a binary IP address. The subject common name is not checked.
 
@@ -7113,25 +7094,6 @@ const unsigned char* wolfSSL_X509_STORE_CTX_get_error_ext_oid(
     \sa wolfSSL_CertManagerSetCRL_ErrorCb
 */
 int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl);
-
-/*!
-    \ingroup CertsKeys
-
-    \brief Why the CRL check failed. Valid during crlErrorCb.
-    enum wc_CertEventReason. Returns 0 when crl is NULL.
-
-    \return reason enum wc_CertEventReason
-
-    \param crl CRL passed to crlErrorCb.
-
-    _Example_
-    \code
-    int reason = wolfSSL_CRL_get_error_reason(crl);
-    \endcode
-
-    \sa wolfSSL_CRL_get_error_field
-*/
-int wolfSSL_CRL_get_error_reason(WOLFSSL_CRL* crl);
 
 /*!
     \ingroup CertsKeys

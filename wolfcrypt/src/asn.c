@@ -23877,8 +23877,7 @@ static int DecodeAltSigVal(const byte* input, int sz, DecodedCert* cert)
  * @return  MEMORY_E on dynamic memory allocation failure.
  * @return  Other negative values on error.
  */
-static void CertFailSet(DecodedCert* cert, int error, int field, int reason,
-    int condition);
+static void CertFailSet(DecodedCert* cert, int error, int field, int condition);
 
 WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
                                          word32 oid, byte critical,
@@ -23908,7 +23907,7 @@ WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
                     static const byte bcOid[] = { 0x55, 0x1d, 0x13 };
 
                     CertFailSet(cert, ASN_PARSE_E, WC_CEV_FIELD_EXTENSION,
-                        WC_CEV_REASON_MALFORMED, WC_CEV_COND_CERT_BC_PATHLEN);
+                        WC_CEV_COND_CERT_BC_PATHLEN);
                     if ((cert != NULL) && cert->certFailSet &&
                             (cert->certFailError ==
                                 WC_NO_ERR_TRACE(ASN_PARSE_E))) {
@@ -24299,8 +24298,7 @@ int wc_SetUnknownExtCallback32Ex(DecodedCert* cert,
 
 /* Record the certificate part that failed. The first record for one error
  * code is kept. A later, different error replaces it. */
-static void CertFailSet(DecodedCert* cert, int error, int field, int reason,
-    int condition)
+static void CertFailSet(DecodedCert* cert, int error, int field, int condition)
 {
     if (cert == NULL || error >= 0) {
         return;
@@ -24317,7 +24315,6 @@ static void CertFailSet(DecodedCert* cert, int error, int field, int reason,
 
     cert->certFailError = error;
     cert->certFailField = field;
-    cert->certFailReason = reason;
     cert->certFailCondition = condition;
     cert->certFailExtOid = 0;
     cert->certFailExtOidData = NULL;
@@ -24328,9 +24325,9 @@ static void CertFailSet(DecodedCert* cert, int error, int field, int reason,
 #ifdef WOLFSSL_ASN_TEMPLATE
 /* Record a failed extension, including its OID content octets. */
 static void CertFailSetOid(DecodedCert* cert, int error, int field,
-    int reason, int condition, word32 extOid, const byte* oid, word32 oidSz)
+    int condition, word32 extOid, const byte* oid, word32 oidSz)
 {
-    CertFailSet(cert, error, field, reason, condition);
+    CertFailSet(cert, error, field, condition);
     if (cert != NULL && cert->certFailSet && (cert->certFailError == error)) {
         cert->certFailExtOid = extOid;
         cert->certFailExtOidData = oid;
@@ -24343,7 +24340,6 @@ static void CertFailSetOid(DecodedCert* cert, int error, int field,
 static void CertFailNote(DecodedCert* cert, int error)
 {
     int field = WC_CEV_FIELD_NONE;
-    int reason = WC_CEV_REASON_NONE;
     int condition = WC_CEV_COND_NONE;
 
     if (cert == NULL || error >= 0) {
@@ -24357,59 +24353,48 @@ static void CertFailNote(DecodedCert* cert, int error)
      * algorithm mismatch is recorded at decode as field SIGALG. */
     if (error == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
         field = WC_CEV_FIELD_SIGNATURE;
-        reason = WC_CEV_REASON_UNSUPPORTED;
         condition = WC_CEV_COND_CERT_SIG_ALG_KEY;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) {
         field = WC_CEV_FIELD_SIGNATURE;
-        reason = WC_CEV_REASON_SIGNATURE;
         condition = WC_CEV_COND_CERT_SIG_INVALID;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) {
         field = WC_CEV_FIELD_CHAIN;
-        reason = WC_CEV_REASON_NO_SIGNER;
         condition = cert->selfIssued ? WC_CEV_COND_CERT_UNTRUSTED_ROOT
                                      : WC_CEV_COND_CERT_NO_ISSUER;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
         field = WC_CEV_FIELD_CHAIN;
-        reason = WC_CEV_REASON_NO_SIGNER;
         condition = WC_CEV_COND_CERT_UNTRUSTED_ROOT;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E) ||
              error == WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E)) {
         field = WC_CEV_FIELD_CHAIN;
-        reason = WC_CEV_REASON_CONSTRAINT;
         condition = WC_CEV_COND_CERT_PATH_LEN;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_NAME_INVALID_E)) {
         field = WC_CEV_FIELD_CHAIN;
-        reason = WC_CEV_REASON_CONSTRAINT;
         condition = WC_CEV_COND_CERT_NAME_CONSTRAINTS;
     }
     else if (error == WC_NO_ERR_TRACE(KEYUSAGE_E)) {
         field = WC_CEV_FIELD_EXTENSION;
-        reason = WC_CEV_REASON_CONSTRAINT;
         condition = WC_CEV_COND_CERT_KU_CERTSIGN;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
         field = WC_CEV_FIELD_VALIDITY;
-        reason = WC_CEV_REASON_EXPIRED;
         condition = WC_CEV_COND_CERT_EXPIRED;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
         field = WC_CEV_FIELD_VALIDITY;
-        reason = WC_CEV_REASON_NOT_YET_VALID;
         condition = WC_CEV_COND_CERT_NOT_YET_VALID;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E)) {
         field = WC_CEV_FIELD_EXTENSION;
-        reason = WC_CEV_REASON_UNSUPPORTED;
         condition = WC_CEV_COND_CERT_EXT_UNKNOWN_CRITICAL;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_PARSE_E)) {
         field = WC_CEV_FIELD_ENCODING;
-        reason = WC_CEV_REASON_MALFORMED;
         condition = WC_CEV_COND_CERT_FORMAT;
     }
     else if (error == WC_NO_ERR_TRACE(NOT_COMPILED_IN) ||
@@ -24417,21 +24402,18 @@ static void CertFailNote(DecodedCert* cert, int error)
              error == WC_NO_ERR_TRACE(ASN_SIG_HASH_E) ||
              error == WC_NO_ERR_TRACE(ASN_SIG_KEY_E)) {
         field = WC_CEV_FIELD_SIGALG;
-        reason = WC_CEV_REASON_UNSUPPORTED;
         condition = WC_CEV_COND_CERT_SIG_ALG_UNSUPPORTED;
     }
     else if (error == WC_NO_ERR_TRACE(ECC_CURVE_OID_E)) {
         field = WC_CEV_FIELD_SPKI;
-        reason = WC_CEV_REASON_UNSUPPORTED;
         condition = WC_CEV_COND_CERT_CURVE_UNSUPPORTED;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E)) {
         field = WC_CEV_FIELD_SPKI;
-        reason = WC_CEV_REASON_UNSUPPORTED;
         condition = WC_CEV_COND_CERT_KEY_UNSUPPORTED;
     }
 
-    CertFailSet(cert, error, field, reason, condition);
+    CertFailSet(cert, error, field, condition);
     if (error == WC_NO_ERR_TRACE(KEYUSAGE_E) && cert->certFailSet) {
         static const byte keyUsageOid[] = { 0x55, 0x1d, 0x0f };
         cert->certFailExtOid = KEY_USAGE_OID;
@@ -24589,8 +24571,6 @@ static int DecodeCertExtensions(DecodedCert* cert)
                 int unknownCrit = (ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E));
 
                 CertFailSetOid(cert, ret, WC_CEV_FIELD_EXTENSION,
-                    unknownCrit ? WC_CEV_REASON_UNSUPPORTED
-                                : WC_CEV_REASON_MALFORMED,
                     unknownCrit ? WC_CEV_COND_CERT_EXT_UNKNOWN_CRITICAL
                                 : WC_CEV_COND_CERT_EXT_VALUE,
                     oid,
@@ -24891,14 +24871,15 @@ static int CertFailTemplateField(const ASNGetData* dataASN)
 
 /* A required item whose tag was not consumed.
  *
- * Missing when the bytes at its offset are a later field, or the encoding
+ * Absent when the bytes at its offset are a later field, or the encoding
  * ended. A different tag that is not a later field is a bad encoding.
  *
  * @param [in] cert     Decoded certificate.
  * @param [in] dataASN  Template data from a failed GetASN_Items() call.
- * @return  WC_CEV_REASON_MISSING or WC_CEV_REASON_MALFORMED.
+ * @return  1 when the required field is absent.
+ * @return  0 when the field is present and badly encoded.
  */
-static int CertFailTemplateReason(const DecodedCert* cert,
+static int CertFailTemplateAbsent(const DecodedCert* cert,
     const ASNGetData* dataASN)
 {
     int i;
@@ -24912,11 +24893,11 @@ static int CertFailTemplateReason(const DecodedCert* cert,
         }
     }
     if ((i <= 0) || (dataASN[i].tag != 0) || (x509CertASN[i].optional != 0)) {
-        return WC_CEV_REASON_MALFORMED;
+        return 0;
     }
     off = dataASN[i].offset;
     if ((cert->source == NULL) || (off >= cert->maxIdx)) {
-        return WC_CEV_REASON_MISSING;
+        return 1;
     }
     found = (byte)(cert->source[off] & ~ASN_CONSTRUCTED);
     for (j = i + 1; j < (int)x509CertASN_Length; j++) {
@@ -24927,10 +24908,10 @@ static int CertFailTemplateReason(const DecodedCert* cert,
         if (((x509CertASN[j].depth == x509CertASN[i].depth) ||
                 (x509CertASN[j].depth + 1 == x509CertASN[i].depth)) &&
                 (found == x509CertASN[j].tag)) {
-            return WC_CEV_REASON_MISSING;
+            return 1;
         }
     }
-    return WC_CEV_REASON_MALFORMED;
+    return 0;
 }
 
 /* Condition for a template parse failure. A signature OID error is the
@@ -25085,9 +25066,15 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
 #endif
         if (ret < 0) {
             int field = CertFailTemplateField(dataASN);
+            int condition = CertFailTemplateCondition(ret, field);
 
-            CertFailSet(cert, ret, field, CertFailTemplateReason(cert, dataASN),
-                CertFailTemplateCondition(ret, field));
+            /* An absent required field is its own condition. The field
+             * value still names the slot. A bad encoding keeps condition. */
+            if ((condition != WC_CEV_COND_CERT_SIG_ALG_MISMATCH) &&
+                    CertFailTemplateAbsent(cert, dataASN)) {
+                condition = WC_CEV_COND_CERT_FIELD_MISSING;
+            }
+            CertFailSet(cert, ret, field, condition);
         }
     }
 #ifndef WOLFSSL_NO_ASN_STRICT
@@ -25108,7 +25095,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         WOLFSSL_MSG("Unexpected certificate version");
         WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
         ret = ASN_PARSE_E;
-        CertFailSet(cert, ret, WC_CEV_FIELD_VERSION, WC_CEV_REASON_MALFORMED,
+        CertFailSet(cert, ret, WC_CEV_FIELD_VERSION,
             WC_CEV_COND_CERT_VERSION);
     }
     if (ret == 0) {
@@ -25124,7 +25111,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             WOLFSSL_MSG("Error: certificate serial number is empty "
                         "(zero-length serial is invalid per RFC 5280)");
             ret = ASN_PARSE_E;
-            CertFailSet(cert, ret, WC_CEV_FIELD_SERIAL, WC_CEV_REASON_MALFORMED,
+            CertFailSet(cert, ret, WC_CEV_FIELD_SERIAL,
                 WC_CEV_COND_CERT_FORMAT);
         }
 
@@ -25189,7 +25176,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
                 != cert->signatureOID) {
             WOLFSSL_ERROR_VERBOSE(ASN_SIG_OID_E);
             ret = ASN_SIG_OID_E;
-            CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG, WC_CEV_REASON_MALFORMED,
+            CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
                 WC_CEV_COND_CERT_SIG_ALG_MISMATCH);
         }
         /* Parameters not allowed after ECDSA or EdDSA algorithm OID. */
@@ -25299,7 +25286,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         ret = GetCertName(cert, cert->issuer, cert->issuerHash, ASN_ISSUER, issuer,
             &idx, issuerSz);
         if (ret < 0) {
-            CertFailSet(cert, ret, WC_CEV_FIELD_ISSUER, WC_CEV_REASON_MALFORMED,
+            CertFailSet(cert, ret, WC_CEV_FIELD_ISSUER,
                 WC_CEV_COND_CERT_ISSUER);
         }
     }
@@ -25309,7 +25296,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         ret = GetCertName(cert, cert->subject, cert->subjectHash, ASN_SUBJECT,
             subject, &idx, subjectSz);
         if (ret < 0) {
-            CertFailSet(cert, ret, WC_CEV_FIELD_SUBJECT, WC_CEV_REASON_MALFORMED,
+            CertFailSet(cert, ret, WC_CEV_FIELD_SUBJECT,
                 WC_CEV_COND_CERT_SUBJECT);
         }
     }
@@ -25335,19 +25322,16 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         idx = pubKeyOffset;
         ret = GetCertKey(cert, cert->source, &idx, pubKeyEnd);
         if (ret < 0) {
-            int reason = WC_CEV_REASON_MALFORMED;
             int condition = WC_CEV_COND_CERT_FORMAT;
 
             /* A known encoding of an algorithm this build omits. */
             if (ret == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E)) {
-                reason = WC_CEV_REASON_UNSUPPORTED;
                 condition = WC_CEV_COND_CERT_KEY_UNSUPPORTED;
             }
             else if (ret == WC_NO_ERR_TRACE(ECC_CURVE_OID_E)) {
-                reason = WC_CEV_REASON_UNSUPPORTED;
                 condition = WC_CEV_COND_CERT_CURVE_UNSUPPORTED;
             }
-            CertFailSet(cert, ret, WC_CEV_FIELD_SPKI, reason, condition);
+            CertFailSet(cert, ret, WC_CEV_FIELD_SPKI, condition);
         }
     }
     if ((ret == 0) && (!stopAtPubKey) && (!stopAfterPubKey) &&
@@ -25392,7 +25376,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         ) {
             WOLFSSL_MSG("Error serial number of 0 for non-root certificate");
             ret = ASN_PARSE_E;
-            CertFailSet(cert, ret, WC_CEV_FIELD_SERIAL, WC_CEV_REASON_MALFORMED,
+            CertFailSet(cert, ret, WC_CEV_FIELD_SERIAL,
                 WC_CEV_COND_CERT_FORMAT);
         }
     }
@@ -27111,7 +27095,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 ) {
             WOLFSSL_ERROR_VERBOSE(ASN_SIG_OID_E);
             CertFailSet(cert, ASN_SIG_OID_E, WC_CEV_FIELD_SIGALG,
-                WC_CEV_REASON_MALFORMED, WC_CEV_COND_CERT_SIG_ALG_MISMATCH);
+                WC_CEV_COND_CERT_SIG_ALG_MISMATCH);
             return ASN_SIG_OID_E;
         }
 
@@ -27214,7 +27198,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 WOLFSSL_MSG("Error serial number of 0 for non-root certificate");
                 ret = ASN_PARSE_E;
                 CertFailSet(cert, ret, WC_CEV_FIELD_SERIAL,
-                    WC_CEV_REASON_MALFORMED, WC_CEV_COND_CERT_FORMAT);
+                    WC_CEV_COND_CERT_FORMAT);
                 return ret;
             }
         }

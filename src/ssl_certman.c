@@ -907,7 +907,6 @@ static void StoreCtxCopyCertFail(WOLFSSL_X509_STORE_CTX* ctx, DecodedCert* cert)
         return;
     }
     ctx->error_field = WC_CEV_FIELD_NONE;
-    ctx->error_reason = WC_CEV_REASON_NONE;
     ctx->error_condition = WC_CEV_COND_NONE;
     ctx->error_role = WC_CEV_ROLE_CANDIDATE;
     ctx->error_extOid = 0;
@@ -915,7 +914,6 @@ static void StoreCtxCopyCertFail(WOLFSSL_X509_STORE_CTX* ctx, DecodedCert* cert)
     ctx->error_extOidSz = 0;
     if ((cert != NULL) && cert->certFailSet) {
         ctx->error_field = cert->certFailField;
-        ctx->error_reason = cert->certFailReason;
         ctx->error_condition = cert->certFailCondition;
         WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
             ctx->error_extOidData, ctx->error_extOidSz,

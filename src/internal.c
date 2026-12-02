@@ -17869,7 +17869,6 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
     static const byte ekuOid[] = { 0x55, 0x1d, 0x25 };
 
     store->error_field = WC_CEV_FIELD_NONE;
-    store->error_reason = WC_CEV_REASON_NONE;
     store->error_condition = WC_CEV_COND_NONE;
     store->error_role = role;
     store->error_extOid = 0;
@@ -17882,7 +17881,6 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
     if ((cert != NULL) && cert->certFailSet &&
             (cert->certFailError == cert_err)) {
         store->error_field = cert->certFailField;
-        store->error_reason = cert->certFailReason;
         store->error_condition = cert->certFailCondition;
         WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, store->error_extOid,
             store->error_extOidData, store->error_extOidSz,
@@ -17891,13 +17889,11 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
     }
     else if (CertFailKeyTooSmall(cert_err)) {
         store->error_field = WC_CEV_FIELD_SPKI;
-        store->error_reason = WC_CEV_REASON_POLICY;
         store->error_condition = WC_CEV_COND_CERT_KEY_TOO_SMALL;
     }
     else if (cert_err == WC_NO_ERR_TRACE(NOT_CA_ERROR)) {
         /* A CA whose key usage omits keyCertSign. */
         store->error_field = WC_CEV_FIELD_CHAIN;
-        store->error_reason = WC_CEV_REASON_CONSTRAINT;
         store->error_condition = WC_CEV_COND_CERT_ISSUER_KU;
     }
     else if (cert_err == WC_NO_ERR_TRACE(NO_PEER_CERT)) {
@@ -17909,7 +17905,6 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
     else if ((cert_err == WC_NO_ERR_TRACE(KEYUSE_ENCIPHER_E)) ||
             (cert_err == WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E))) {
         store->error_field = WC_CEV_FIELD_EXTENSION;
-        store->error_reason = WC_CEV_REASON_CONSTRAINT;
         store->error_condition = WC_CEV_COND_CERT_KU_PURPOSE;
         WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, store->error_extOid,
             store->error_extOidData, store->error_extOidSz,
@@ -17917,7 +17912,6 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
     }
     else if (cert_err == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)) {
         store->error_field = WC_CEV_FIELD_EXTENSION;
-        store->error_reason = WC_CEV_REASON_CONSTRAINT;
         store->error_condition = WC_CEV_COND_CERT_EKU_PURPOSE;
         WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, store->error_extOid,
             store->error_extOidData, store->error_extOidSz,
@@ -17926,28 +17920,23 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
 #ifdef HAVE_CRL
     else if (cert_err == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
         store->error_field = WC_CEV_FIELD_CRL_REVOKED;
-        store->error_reason = WC_CEV_REASON_REVOKED;
         store->error_condition = WC_CEV_COND_CERT_REVOKED;
     }
     else if (cert_err == WC_NO_ERR_TRACE(CRL_MISSING)) {
         store->error_field = WC_CEV_FIELD_CHAIN;
-        store->error_reason = WC_CEV_REASON_MISSING;
         store->error_condition = WC_CEV_COND_CRL_MISSING;
     }
     else if (cert_err == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
         store->error_field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
-        store->error_reason = WC_CEV_REASON_EXPIRED;
         store->error_condition = WC_CEV_COND_CRL_EXPIRED;
     }
 #endif
     else if (cert_err == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
         store->error_field = WC_CEV_FIELD_VALIDITY;
-        store->error_reason = WC_CEV_REASON_EXPIRED;
         store->error_condition = WC_CEV_COND_CERT_EXPIRED;
     }
     else if (cert_err == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
         store->error_field = WC_CEV_FIELD_VALIDITY;
-        store->error_reason = WC_CEV_REASON_NOT_YET_VALID;
         store->error_condition = WC_CEV_COND_CERT_NOT_YET_VALID;
     }
 
@@ -17957,7 +17946,6 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
             (cert_err == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) &&
             (XMEMCMP(cert->issuerHash, args->notCaHash, KEYID_SIZE) == 0)) {
         store->error_field = WC_CEV_FIELD_CHAIN;
-        store->error_reason = WC_CEV_REASON_NO_SIGNER;
         store->error_condition = WC_CEV_COND_CERT_NOT_CA;
         store->error_extOid = 0;
         store->error_extOidData = NULL;

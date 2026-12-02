@@ -678,7 +678,6 @@ static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
 {
     if (err >= 0) {
         ctx->error_field = WC_CEV_FIELD_NONE;
-        ctx->error_reason = WC_CEV_REASON_NONE;
         ctx->error_condition = WC_CEV_COND_NONE;
         StoreCtxClearExtOid(ctx);
         return;
@@ -686,21 +685,18 @@ static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
 #ifdef HAVE_CRL
     if (err == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
         ctx->error_field = WC_CEV_FIELD_CRL_REVOKED;
-        ctx->error_reason = WC_CEV_REASON_REVOKED;
         ctx->error_condition = WC_CEV_COND_CERT_REVOKED;
         StoreCtxClearExtOid(ctx);
         return;
     }
     if (err == WC_NO_ERR_TRACE(CRL_MISSING)) {
         ctx->error_field = WC_CEV_FIELD_CHAIN;
-        ctx->error_reason = WC_CEV_REASON_MISSING;
         ctx->error_condition = WC_CEV_COND_CRL_MISSING;
         StoreCtxClearExtOid(ctx);
         return;
     }
     if (err == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
         ctx->error_field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
-        ctx->error_reason = WC_CEV_REASON_EXPIRED;
         ctx->error_condition = WC_CEV_COND_CRL_EXPIRED;
         StoreCtxClearExtOid(ctx);
         return;
@@ -708,13 +704,11 @@ static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
 #endif
     if (err == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
         ctx->error_field = WC_CEV_FIELD_VALIDITY;
-        ctx->error_reason = WC_CEV_REASON_EXPIRED;
         ctx->error_condition = WC_CEV_COND_CERT_EXPIRED;
         StoreCtxClearExtOid(ctx);
     }
     else if (err == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
         ctx->error_field = WC_CEV_FIELD_VALIDITY;
-        ctx->error_reason = WC_CEV_REASON_NOT_YET_VALID;
         ctx->error_condition = WC_CEV_COND_CERT_NOT_YET_VALID;
         StoreCtxClearExtOid(ctx);
     }
@@ -758,7 +752,6 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
     int datesChecked = 0;
     int accepted = 0; /* callback accepted a cert that verified */
     int savedField = WC_CEV_FIELD_NONE;
-    int savedReason = WC_CEV_REASON_NONE;
     int savedCondition = WC_CEV_COND_NONE;
     int savedRole = WC_CEV_ROLE_CANDIDATE;
     word32 savedExtOid = 0;
@@ -769,7 +762,6 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
 
     *cbRejected = 0;
     ctx->error_field = WC_CEV_FIELD_NONE;
-    ctx->error_reason = WC_CEV_REASON_NONE;
     ctx->error_condition = WC_CEV_COND_NONE;
     ctx->error_role = WC_CEV_ROLE_CANDIDATE;
     ctx->error_extOid = 0;
@@ -783,7 +775,6 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
                     WOLFSSL_FILETYPE_ASN1, 0, &crlRet, ctx);
         ctx->error_role = StoreCtxRole(ctx);
         savedField = ctx->error_field;
-        savedReason = ctx->error_reason;
         savedCondition = ctx->error_condition;
         savedRole = ctx->error_role;
         savedExtOid = ctx->error_extOid;
@@ -826,7 +817,6 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
     #endif
         if (hadCrl) {
             ctx->error_field = savedField;
-            ctx->error_reason = savedReason;
             ctx->error_condition = savedCondition;
             ctx->error_role = savedRole;
             WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
@@ -1705,13 +1695,6 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
     {
         if (ctx != NULL)
             return ctx->error_field;
-        return 0;
-    }
-
-    int wolfSSL_X509_STORE_CTX_get_error_reason(WOLFSSL_X509_STORE_CTX* ctx)
-    {
-        if (ctx != NULL)
-            return ctx->error_reason;
         return 0;
     }
 

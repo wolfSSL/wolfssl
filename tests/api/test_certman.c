@@ -6171,7 +6171,6 @@ static struct {
     int calls;
     int ok;
     int field;
-    int reason;
     int condition;
     int role;
     int accept;
@@ -6182,7 +6181,6 @@ static int verifyDetailCb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
     verifyDetail.calls++;
     verifyDetail.ok = ok;
     verifyDetail.field = wolfSSL_X509_STORE_CTX_get_error_field(ctx);
-    verifyDetail.reason = wolfSSL_X509_STORE_CTX_get_error_reason(ctx);
     verifyDetail.condition = wolfSSL_X509_STORE_CTX_get_error_condition(ctx);
     verifyDetail.role = wolfSSL_X509_STORE_CTX_get_error_role(ctx);
     if (verifyDetail.accept)
@@ -6283,7 +6281,6 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.calls, 1);
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_VALIDITY);
-        ExpectIntEQ(verifyDetail.reason, WC_CEV_REASON_EXPIRED);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_EXPIRED);
         ExpectIntEQ(verifyDetail.role, WC_CEV_ROLE_CANDIDATE);
 
@@ -6331,39 +6328,37 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
         int depth0;
         int error;
         int field;
-        int reason;
         int condition;
         int role;
     } cases[] = {
         /* The peer sent the issuer. That certificate is not a CA. */
         { "./certs/test/cert-detail/chain-signer-not-ca.pem", 0, 0,
           WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), WC_CEV_FIELD_CHAIN,
-          WC_CEV_REASON_NO_SIGNER, WC_CEV_COND_CERT_NOT_CA,
+          WC_CEV_COND_CERT_NOT_CA,
           WC_CEV_ROLE_CANDIDATE },
 #ifndef ALLOW_INVALID_CERTSIGN
         /* The issuer is a CA and its key usage omits keyCertSign.
          * ALLOW_INVALID_CERTSIGN accepts this certificate. */
         { "./certs/test/cert-detail/chain-signer-no-certsign.pem", 0, 0,
           WC_NO_ERR_TRACE(NOT_CA_ERROR), WC_CEV_FIELD_CHAIN,
-          WC_CEV_REASON_CONSTRAINT, WC_CEV_COND_CERT_ISSUER_KU,
+          WC_CEV_COND_CERT_ISSUER_KU,
           WC_CEV_ROLE_SIGNER },
 #endif
 #ifdef WOLFSSL_ASN_TEMPLATE
         /* The issuer name does not decode. The callback still runs. */
         { "./certs/test/cert-detail/chain-subject-malformed.pem", 0, 0,
           WC_NO_ERR_TRACE(ASN_PARSE_E), WC_CEV_FIELD_SUBJECT,
-          WC_CEV_REASON_MALFORMED, WC_CEV_COND_CERT_SUBJECT,
+          WC_CEV_COND_CERT_SUBJECT,
           WC_CEV_ROLE_SIGNER },
 #endif
         /* Every key is 2048 bits. Ask for more. The CA is checked first. */
         { "./certs/test/cert-detail/chain-good.pem", 4096, 0,
           WC_NO_ERR_TRACE(RSA_KEY_SIZE_E), WC_CEV_FIELD_SPKI,
-          WC_CEV_REASON_POLICY, WC_CEV_COND_CERT_KEY_TOO_SMALL,
+          WC_CEV_COND_CERT_KEY_TOO_SMALL,
           WC_CEV_ROLE_SIGNER },
     #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
         { "./certs/test/cert-detail/chain-good.pem", 0, 1,
           WC_NO_ERR_TRACE(MAX_CHAIN_ERROR), WC_CEV_FIELD_NONE,
-          WC_CEV_REASON_NONE,
           WC_CEV_COND_TLS_CHAIN_TOO_LONG, WC_CEV_ROLE_SIGNER },
     #endif
     };
@@ -6398,7 +6393,6 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
         ExpectIntGT(verifyDetail.calls, 0);
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, cases[i].field);
-        ExpectIntEQ(verifyDetail.reason, cases[i].reason);
         ExpectIntEQ(verifyDetail.condition, cases[i].condition);
         ExpectIntEQ(verifyDetail.role, cases[i].role);
         if (test_ctx.c_ssl != NULL) {
@@ -6446,7 +6440,6 @@ static struct {
     int calls;
     int err;
     int field;
-    int reason;
     int condition;
     int role;
 } crlDetail;
@@ -6459,7 +6452,6 @@ static int crlDetailCb(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm,
     crlDetail.calls++;
     crlDetail.err = ret;
     crlDetail.field = wolfSSL_CRL_get_error_field(crl);
-    crlDetail.reason = wolfSSL_CRL_get_error_reason(crl);
     crlDetail.condition = wolfSSL_CRL_get_error_condition(crl);
     crlDetail.role = wolfSSL_CRL_get_error_role(crl);
     return 0;
@@ -6490,7 +6482,6 @@ int test_wolfSSL_CrlVerifyDetail(void)
         ExpectIntEQ(crlDetail.calls, 1);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_PARSE_E));
         ExpectIntEQ(crlDetail.field, WC_CEV_FIELD_ENCODING);
-        ExpectIntEQ(crlDetail.reason, WC_CEV_REASON_MALFORMED);
         ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_FORMAT);
         ExpectIntEQ(crlDetail.role, WC_CEV_ROLE_CRL);
     }
@@ -6518,7 +6509,6 @@ int test_wolfSSL_CrlVerifyDetail(void)
         ExpectIntEQ(crlDetail.calls, 1);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
         ExpectIntEQ(crlDetail.field, WC_CEV_FIELD_CHAIN);
-        ExpectIntEQ(crlDetail.reason, WC_CEV_REASON_CONSTRAINT);
         ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_SIGNER_KU);
         ExpectIntEQ(crlDetail.role, WC_CEV_ROLE_CRL);
     }

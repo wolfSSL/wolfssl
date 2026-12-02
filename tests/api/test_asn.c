@@ -2700,7 +2700,6 @@ int test_DecodeExtensions_der_boolean(void)
         ExpectIntEQ(cert.certFailSet, 1);
         ExpectIntEQ(cert.certFailError, WC_NO_ERR_TRACE(ASN_PARSE_E));
         ExpectIntEQ(cert.certFailField, WC_CEV_FIELD_EXTENSION);
-        ExpectIntEQ(cert.certFailReason, WC_CEV_REASON_MALFORMED);
         ExpectIntEQ(cert.certFailCondition, WC_CEV_COND_CERT_BC_PATHLEN);
         wc_FreeDecodedCert(&cert);
 
