@@ -2652,6 +2652,11 @@
         #error "WOLFSSL_TICKET_NONCE_MALLOC disables the HKDF expand callbacks."
     #endif
 
+    #if defined(WOLFSSL_MAXQ108X) && defined(WOLF_CRYPTO_CB) && \
+        defined(WOLFSSL_HMAC_COPY_HASH) && !defined(NO_SHA256)
+        #error "WOLFSSL_HMAC_COPY_HASH holds a device hash for each HMAC key."
+    #endif
+
 #endif /* WOLFSSL_MAXQ1065 || WOLFSSL_MAXQ108X */
 
 /* Combined STSAFE macro - enables when either A100 or A120 is defined */

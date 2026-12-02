@@ -664,11 +664,9 @@ int _HmacInitIOHashes(Hmac* hmac)
 int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
                      int allowFlag)
 {
-#ifndef WOLFSSL_MAXQ108X
     byte*  ip;
     byte*  op;
     word32 hmac_block_size = 0;
-#endif
     int    ret = 0;
     void*  heap = NULL;
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_SETKEY)
@@ -793,11 +791,6 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
     hmac->keyRaw = key; /* use buffer directly */
     hmac->keyLen = (word16)length;
 #endif
-
-#ifdef WOLFSSL_MAXQ108X
-    /* For MAXQ108x, nothing left to do. */
-    return 0;
-#else
 
 #if defined(STM32_HASH) && defined(STM32_HMAC)
     {
@@ -1179,7 +1172,6 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
 #endif
 
     return ret;
-#endif /* WOLFSSL_MAXQ108X */
 }
 
 int wc_HmacSetKey(Hmac* hmac, int type, const byte* key, word32 length)
