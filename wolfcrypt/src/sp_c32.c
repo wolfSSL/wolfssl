@@ -39597,10 +39597,10 @@ static void sp_521_mont_reduce_21(sp_digit* a, const sp_digit* m, sp_digit mp)
     (void)mp;
 
     for (i = 0; i < 20; i++) {
-        a[i] += (sp_digit)(((a[20 + i] >> 21) + ((sp_uint32)a[20 + i + 1] << 4)) & 0x1ffffff);
+        a[i] += (a[20 + i] >> 21) + (sp_digit)(((sp_uint32)a[20 + i + 1] << 4) & 0x1ffffff);
     }
     a[20] &= 0x1fffff;
-    a[20] += (sp_digit)(((a[40] >> 21) + ((sp_uint32)a[41] << 4)) & 0x1ffffff);
+    a[20] += (a[40] >> 21) + (sp_digit)(((sp_uint32)a[41] << 4) & 0x1ffffff);
 
     sp_521_norm_21(a);
 
