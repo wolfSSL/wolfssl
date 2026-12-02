@@ -1308,6 +1308,56 @@ static void slhdsakey_hash_free_sha2(SlhDsaKey* key)
     return;
 }
 
+/* Start a SHA-256 H_msg/MGF1 hash on sha256_2 from a fresh state.
+ *
+ * The object is shared by several hash operations and an earlier one that
+ * failed part way through leaves its data behind, so it is never resumed.
+ *
+ * @param [in, out] key  SLH-DSA key.
+ * @return  0 on success.
+ */
+static int slhdsakey_sha256_2_restart(SlhDsaKey* key)
+{
+    int ret;
+
+    if (key->hash.sha2.sha256_2_inited) {
+        wc_Sha256Free(&key->hash.sha2.sha256_2);
+        key->hash.sha2.sha256_2_inited = 0;
+    }
+    ret = wc_InitSha256(&key->hash.sha2.sha256_2);
+    if (ret == 0) {
+        key->hash.sha2.sha256_2_inited = 1;
+    }
+
+    return ret;
+}
+
+#ifdef WC_SLHDSA_NEED_SHA512
+/* Start a SHA-512 H_msg/MGF1 hash on sha512_2 from a fresh state.
+ *
+ * The object is shared by several hash operations and an earlier one that
+ * failed part way through leaves its data behind, so it is never resumed.
+ *
+ * @param [in, out] key  SLH-DSA key.
+ * @return  0 on success.
+ */
+static int slhdsakey_sha512_2_restart(SlhDsaKey* key)
+{
+    int ret;
+
+    if (key->hash.sha2.sha512_2_inited) {
+        wc_Sha512Free(&key->hash.sha2.sha512_2);
+        key->hash.sha2.sha512_2_inited = 0;
+    }
+    ret = wc_InitSha512(&key->hash.sha2.sha512_2);
+    if (ret == 0) {
+        key->hash.sha2.sha512_2_inited = 1;
+    }
+
+    return ret;
+}
+#endif
+
 /* Local MGF1 implementation for H_msg.
  *
  * FIPS 205. Section 11.2.
@@ -1341,11 +1391,7 @@ static int slhdsakey_mgf1_sha2(SlhDsaKey* key, const byte* seed,
             word32 cpLen = (left < WC_SHA256_DIGEST_SIZE) ?
                 left : WC_SHA256_DIGEST_SIZE;
 
-            if (! key->hash.sha2.sha256_2_inited) {
-                ret = wc_InitSha256(&key->hash.sha2.sha256_2);
-                if (ret == 0)
-                    key->hash.sha2.sha256_2_inited = 1;
-            }
+            ret = slhdsakey_sha256_2_restart(key);
             if (ret == 0) {
                 ret = wc_Sha256Update(&key->hash.sha2.sha256_2, seed, seedLen);
             }
@@ -1367,11 +1413,7 @@ static int slhdsakey_mgf1_sha2(SlhDsaKey* key, const byte* seed,
             word32 cpLen = (left < WC_SHA512_DIGEST_SIZE) ?
                 left : WC_SHA512_DIGEST_SIZE;
 
-            if (! key->hash.sha2.sha512_2_inited) {
-                ret = wc_InitSha512(&key->hash.sha2.sha512_2);
-                if (ret == 0)
-                    key->hash.sha2.sha512_2_inited = 1;
-            }
+            ret = slhdsakey_sha512_2_restart(key);
             if (ret == 0) {
                 ret = wc_Sha512Update(&key->hash.sha2.sha512_2, seed, seedLen);
             }
@@ -1503,11 +1545,7 @@ static int slhdsakey_h_msg_sha2(SlhDsaKey* key, const byte* r,
         byte mgfSeed[32 + 16 + WC_SHA256_DIGEST_SIZE];
 
         /* Step 1: innerHash = SHA-256(R || PK.seed || PK.root || M). */
-        if (! key->hash.sha2.sha256_2_inited) {
-            ret = wc_InitSha256(&key->hash.sha2.sha256_2);
-            if (ret == 0)
-                key->hash.sha2.sha256_2_inited = 1;
-        }
+        ret = slhdsakey_sha256_2_restart(key);
         if (ret == 0) {
             ret = wc_Sha256Update(&key->hash.sha2.sha256_2, r, n);
         }
@@ -1547,11 +1585,7 @@ static int slhdsakey_h_msg_sha2(SlhDsaKey* key, const byte* r,
         byte mgfSeed[32 + 32 + WC_SHA512_DIGEST_SIZE];
 
         /* Step 1: innerHash = SHA-512(R || PK.seed || PK.root || M). */
-        if (! key->hash.sha2.sha512_2_inited) {
-            ret = wc_InitSha512(&key->hash.sha2.sha512_2);
-            if (ret == 0)
-                key->hash.sha2.sha512_2_inited = 1;
-        }
+        ret = slhdsakey_sha512_2_restart(key);
         if (ret == 0) {
             ret = wc_Sha512Update(&key->hash.sha2.sha512_2, r, n);
         }
@@ -4969,6 +5003,9 @@ static int slhdsakey_wots_sign_chain_x4_16(SlhDsaKey* key, const byte* msg,
                     }
                 }
             }
+            if (ret != 0) {
+                break;
+            }
         }
     }
 
@@ -5058,6 +5095,9 @@ static int slhdsakey_wots_sign_chain_x4_24(SlhDsaKey* key, const byte* msg,
                     }
                 }
             }
+            if (ret != 0) {
+                break;
+            }
         }
     }
 
@@ -5146,6 +5186,9 @@ static int slhdsakey_wots_sign_chain_x4_32(SlhDsaKey* key, const byte* msg,
                         ii = 0;
                     }
                 }
+            }
+            if (ret != 0) {
+                break;
             }
         }
     }
@@ -5693,6 +5736,9 @@ static int slhdsakey_wots_pk_from_sig_x4(SlhDsaKey* key, const byte* sig,
                     }
                 }
             }
+            if (ret != 0) {
+                break;
+            }
         }
 
         if (ret == 0) {
@@ -5723,6 +5769,9 @@ static int slhdsakey_wots_pk_from_sig_x4(SlhDsaKey* key, const byte* sig,
                     }
                 }
             }
+            if (ret != 0) {
+                break;
+            }
         }
 
         if (ret == 0) {
@@ -5752,6 +5801,9 @@ static int slhdsakey_wots_pk_from_sig_x4(SlhDsaKey* key, const byte* sig,
                         ii = 0;
                     }
                 }
+            }
+            if (ret != 0) {
+                break;
             }
         }
 
@@ -7636,6 +7688,9 @@ static int slhdsakey_fors_node_c(SlhDsaKey* key, const byte* sk_seed, word32 i,
                 else {
                     break;
                 }
+            }
+            if (ret != 0) {
+                break;
             }
         }
         if (ret == 0) {
