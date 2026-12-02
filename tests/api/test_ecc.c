@@ -2060,6 +2060,7 @@ int test_wc_ecc_import_x963_off_curve(void)
     };
     /* DivNN: x^2/x^3 hits a top word equal to the divisor in the P-521
      * division with NN-bit words; ValidNN is on the curve */
+#if !defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_521)
     static const byte p521Div64Valid[] = {
         0x04,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -2081,6 +2082,7 @@ int test_wc_ecc_import_x963_off_curve(void)
         0xB7, 0xC9, 0x2C, 0x66, 0x58, 0x65, 0x20, 0x59,
         0x36, 0x65
     };
+#endif
     static const byte p521Div64Off[] = {
         0x04,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
@@ -2102,6 +2104,7 @@ int test_wc_ecc_import_x963_off_curve(void)
         0xEC, 0x3B, 0x12, 0x11, 0xEC, 0x29, 0x2E, 0xD5,
         0x94, 0xB8
     };
+#if !defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_521)
     static const byte p521Div32Valid[] = {
         0x04,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -2123,6 +2126,7 @@ int test_wc_ecc_import_x963_off_curve(void)
         0xBB, 0x9F, 0x5E, 0x94, 0xBA, 0x39, 0x9D, 0xE2,
         0x52, 0x1E
     };
+#endif
     static const byte p521Div32Off[] = {
         0x04,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -2189,7 +2193,9 @@ int test_wc_ecc_import_x963_off_curve(void)
         wc_ecc_free(&pubKey);
     }
 
-#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 521
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 521 && \
+    (!defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_521))
     XMEMSET(&pubKey, 0, sizeof(ecc_key));
     ExpectIntEQ(wc_ecc_init(&pubKey), 0);
     ExpectIntEQ(wc_ecc_import_x963_ex(p521Div64Valid,
