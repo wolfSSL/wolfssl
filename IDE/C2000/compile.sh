@@ -43,7 +43,7 @@ CFLAGS="-v28 --abi=eabi --float_support=fpu32 --tmu_support=tmu1 -O2 \
 # (wc_MlDsaKey_VerifyCtxHash) calls for the digest size and OID.
 SRCS="error wc_port memory logging misc coding hash \
   sha sha256 sha512 sha3 wc_mldsa random rng_noisesrc ecc sp_int sp_c32 \
-  aes cmac chacha poly1305 cryptocb \
+  aes cmac chacha poly1305 cryptocb hmac puf \
   curve25519 ed25519 fe_operations ge_operations \
   curve448 ed448 fe_448 ge_448"
 

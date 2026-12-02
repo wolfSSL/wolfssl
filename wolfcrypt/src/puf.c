@@ -136,16 +136,16 @@ static WC_INLINE byte gf_inv(byte a)
 /* ---- Bit helpers (MSB-first bit ordering within a byte array) ---- */
 
 /* Get a single bit from byte array (MSB-first bit ordering) */
-static WC_INLINE byte getBit(const byte* data, int bitPos)
+static WC_INLINE byte getBit(const byte* data, word32 bitPos)
 {
     return (data[bitPos / 8] >> (7 - (bitPos % 8))) & 1;
 }
 
 /* Set a single bit in byte array (MSB-first bit ordering) */
-static WC_INLINE void setBit(byte* data, int bitPos, byte val)
+static WC_INLINE void setBit(byte* data, word32 bitPos, byte val)
 {
-    int byteIdx = bitPos / 8;
-    int bitIdx  = 7 - (bitPos % 8);
+    word32 byteIdx = bitPos / 8;
+    int    bitIdx  = 7 - (int)(bitPos % 8);
     if (val)
         data[byteIdx] |= (byte)(1 << bitIdx);
     else
@@ -165,7 +165,7 @@ static void copyBits(byte* dst, const byte* src, int nbits)
     if ((nbits & 7) != 0) {
         dst[full] = 0;
         for (i = full * 8; i < nbits; i++)
-            setBit(dst, i, getBit(src, i));
+            setBit(dst, (word32)i, getBit(src, (word32)i));
     }
 }
 
@@ -382,18 +382,18 @@ static void bch_encode(const byte* msg, byte* codeword)
 
     /* Process each of the k message bits (MSB-first) */
     for (i = 0; i < WC_PUF_BCH_K; i++) {
-        byte msgBit = getBit(msg, i);
+        byte msgBit = getBit(msg, (word32)i);
 
         /* feedback = msgBit XOR MSB of shift register (bit deg-1) */
         byte fb = msgBit ^ regGetBit(shift_reg, WC_PUF_BCH_DEG - 1);
 
         /* shift register left by 1 (big-endian, byte 0 most significant) */
         for (j = 0; j < WC_PUF_PARITY_BYTES - 1; j++) {
-            shift_reg[j] = (byte)((shift_reg[j] << 1) |
-                                  (shift_reg[j + 1] >> 7));
+            shift_reg[j] = WC_OCTET((shift_reg[j] << 1) |
+                                    (shift_reg[j + 1] >> 7));
         }
         shift_reg[WC_PUF_PARITY_BYTES - 1] =
-            (byte)(shift_reg[WC_PUF_PARITY_BYTES - 1] << 1);
+            WC_OCTET(shift_reg[WC_PUF_PARITY_BYTES - 1] << 1);
         /* keep the register at exactly WC_PUF_BCH_DEG bits */
         shift_reg[0] &= BCH_REG_MSB_MASK;
 
@@ -410,12 +410,12 @@ static void bch_encode(const byte* msg, byte* codeword)
     /* Build codeword: [msg(k bits) | parity(deg bits)] = 127 bits */
     XMEMSET(codeword, 0, WC_PUF_CW_BYTES);
     for (i = 0; i < WC_PUF_BCH_K; i++) {
-        setBit(codeword, i, getBit(msg, i));
+        setBit(codeword, (word32)i, getBit(msg, (word32)i));
     }
 
     /* parity: register MSB (bit deg-1) first, into codeword positions k..n-1 */
     for (i = 0; i < WC_PUF_BCH_DEG; i++) {
-        setBit(codeword, WC_PUF_BCH_K + i,
+        setBit(codeword, (word32)(WC_PUF_BCH_K + i),
                regGetBit(shift_reg, WC_PUF_BCH_DEG - 1 - i));
     }
 }
@@ -488,12 +488,12 @@ static int bch_decode(byte* codeword, byte* msg)
 /* ========================================================================== */
 
 /* Extract 127 bits from raw SRAM starting at given bit offset */
-static void extractCodeword(const byte* sram, int bitOffset, byte* cw)
+static void extractCodeword(const byte* sram, word32 bitOffset, byte* cw)
 {
     int i;
     XMEMSET(cw, 0, WC_PUF_CW_BYTES);
     for (i = 0; i < WC_PUF_BCH_N; i++) {
-        setBit(cw, i, getBit(sram, bitOffset + i));
+        setBit(cw, (word32)i, getBit(sram, bitOffset + (word32)i));
     }
 }
 
@@ -501,11 +501,12 @@ static void extractCodeword(const byte* sram, int bitOffset, byte* cw)
  * given bit offset. With WC_PUF_HELPER_COMPACT only the (n-k) parity bits are
  * kept (the leading k bits are identically zero); otherwise the full n bits
  * are stored, matching the layout shipped in 5.9.2. */
-static void storeCodeword(byte* helper, int bitOffset, const byte* cw)
+static void storeCodeword(byte* helper, word32 bitOffset, const byte* cw)
 {
     int i;
     for (i = 0; i < WC_PUF_HELPER_LEN; i++) {
-        setBit(helper, bitOffset + i, getBit(cw, WC_PUF_HELPER_OFF + i));
+        setBit(helper, bitOffset + (word32)i,
+               getBit(cw, (word32)(WC_PUF_HELPER_OFF + i)));
     }
 }
 
@@ -729,16 +730,17 @@ int wc_PufEnroll(wc_PufCtx* ctx)
     for (i = 0; i < WC_PUF_NUM_CODEWORDS; i++) {
         /* extract k message bits from raw SRAM */
         /* one codeword per raw stride; see WC_PUF_RAW_STRIDE_BITS in puf.h */
-        int bitOff = i * WC_PUF_RAW_STRIDE_BITS;
+        word32 bitOff = (word32)i * WC_PUF_RAW_STRIDE_BITS;
         int j;
         XMEMSET(msg, 0, sizeof(msg));
         for (j = 0; j < WC_PUF_BCH_K; j++) {
-            setBit(msg, j, getBit(ctx->rawSram, bitOff + j));
+            setBit(msg, (word32)j, getBit(ctx->rawSram, bitOff + (word32)j));
         }
 
         /* save stable bits: k bits per codeword, bit-packed */
         for (j = 0; j < WC_PUF_BCH_K; j++) {
-            setBit(ctx->stableBits, i * WC_PUF_BCH_K + j, getBit(msg, j));
+            setBit(ctx->stableBits, (word32)i * WC_PUF_BCH_K + (word32)j,
+                   getBit(msg, (word32)j));
         }
 
         /* encode message into BCH codeword */
@@ -750,7 +752,8 @@ int wc_PufEnroll(wc_PufCtx* ctx)
         for (j = 0; j < WC_PUF_CW_BYTES; j++) {
             helperCw[j] = rawCw[j] ^ cw[j];
         }
-        storeCodeword(ctx->helperData, i * WC_PUF_HELPER_LEN, helperCw);
+        storeCodeword(ctx->helperData, (word32)i * WC_PUF_HELPER_LEN,
+                      helperCw);
     }
 
     /* compute identity = hash(stableBits) */
@@ -830,7 +833,7 @@ int wc_PufReconstructEx(wc_PufCtx* ctx, const byte* helperData,
     XMEMSET(ctx->stableBits, 0, WC_PUF_STABLE_BYTES);
 
     for (i = 0; i < WC_PUF_NUM_CODEWORDS; i++) {
-        int bitOff = i * WC_PUF_RAW_STRIDE_BITS;
+        word32 bitOff = (word32)i * WC_PUF_RAW_STRIDE_BITS;
         int j;
 
         /* get raw SRAM bits for this codeword */
@@ -839,8 +842,9 @@ int wc_PufReconstructEx(wc_PufCtx* ctx, const byte* helperData,
         /* get helper data for this codeword */
         XMEMSET(helperCw, 0, WC_PUF_CW_BYTES);
         for (j = 0; j < WC_PUF_HELPER_LEN; j++) {
-            setBit(helperCw, WC_PUF_HELPER_OFF + j,
-                   getBit(helperData, i * WC_PUF_HELPER_LEN + j));
+            setBit(helperCw, (word32)(WC_PUF_HELPER_OFF + j),
+                   getBit(helperData,
+                          (word32)i * WC_PUF_HELPER_LEN + (word32)j));
         }
 
         /* noisy codeword = raw XOR helper */
@@ -869,7 +873,8 @@ int wc_PufReconstructEx(wc_PufCtx* ctx, const byte* helperData,
 
         /* store k stable bits per codeword, bit-packed */
         for (j = 0; j < WC_PUF_BCH_K; j++) {
-            setBit(ctx->stableBits, i * WC_PUF_BCH_K + j, getBit(msg, j));
+            setBit(ctx->stableBits, (word32)i * WC_PUF_BCH_K + (word32)j,
+                   getBit(msg, (word32)j));
         }
     }
 

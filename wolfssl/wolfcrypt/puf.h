@@ -175,7 +175,8 @@
 /* Raw SRAM readout: 128-bit stride per codeword (n=127 fits in 128 bits) */
 #define WC_PUF_RAW_STRIDE_BITS   128
 #define WC_PUF_RAW_STRIDE_BYTES  (WC_PUF_RAW_STRIDE_BITS / 8)
-#define WC_PUF_RAW_BITS    (WC_PUF_NUM_CODEWORDS * WC_PUF_RAW_STRIDE_BITS)
+/* 1L: a bit count can exceed INT_MAX where int is 16 bits. */
+#define WC_PUF_RAW_BITS    (1L * WC_PUF_NUM_CODEWORDS * WC_PUF_RAW_STRIDE_BITS)
 #define WC_PUF_RAW_BYTES   (WC_PUF_RAW_BITS / 8)
 
 /* One codeword per stride, so the readout health test can walk the buffer in
@@ -196,7 +197,7 @@
 #endif
 
 /* Reconstructed stable bits: k message bits per codeword, bit-packed */
-#define WC_PUF_STABLE_BITS  (WC_PUF_NUM_CODEWORDS * WC_PUF_BCH_K)
+#define WC_PUF_STABLE_BITS  (1L * WC_PUF_NUM_CODEWORDS * WC_PUF_BCH_K)
 #define WC_PUF_STABLE_BYTES ((WC_PUF_STABLE_BITS + 7) / 8)
 
 /* Helper data, bit-packed. Only the (n - k) parity bits per codeword carry
@@ -217,7 +218,7 @@
     #define WC_PUF_HELPER_LEN  WC_PUF_BCH_N
     #define WC_PUF_HELPER_ID   0
 #endif
-#define WC_PUF_HELPER_BITS  (WC_PUF_NUM_CODEWORDS * WC_PUF_HELPER_LEN)
+#define WC_PUF_HELPER_BITS  (1L * WC_PUF_NUM_CODEWORDS * WC_PUF_HELPER_LEN)
 #define WC_PUF_HELPER_BYTES ((WC_PUF_HELPER_BITS + 7) / 8)
 
 /* Recommended/default derived key size (HKDF output length is selectable) */

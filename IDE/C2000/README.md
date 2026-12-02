@@ -19,6 +19,9 @@ etc.). On normal 8-bit-byte targets none of this code changes behavior.
 - AES-128/192/256 CBC/CTR/CFB/OFB/GCM/XTS; AES-CMAC, AES-CCM, AES-GMAC,
   AES-SIV, AES-EAX
 - HMAC + HKDF; ChaCha20-Poly1305; Poly1305
+- SRAM PUF fuzzy extractor (BCH t=7/10/13/15 + HKDF) on a synthetic SRAM
+  image. The boot ROM zeroes all RAM at power-on, so the part has no physical
+  SRAM PUF source.
 - X25519 + Ed25519; X448 + Ed448 (CURVE448_SMALL/ED448_SMALL byte backend)
 - ECDSA + ECDH (SECP256R1, SP math)
 - RSA-2048 PKCS#1 v1.5 sign and verify; DH FFDHE-2048 (SP math)
