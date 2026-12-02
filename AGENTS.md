@@ -1,4 +1,4 @@
-# wolfSSL Integration Guide for Agents
+# wolfSSL Guide for Coding Agents
 
 wolfSSL is a lightweight ANSI C (C90) TLS/DTLS library (up to TLS 1.3 and DTLS 1.3)
 built on the wolfCrypt cryptography engine. It targets everything from bare-metal
@@ -6,10 +6,32 @@ microcontrollers and RTOSes to desktop/server systems. Dual licensed: GPLv3
 (GPLv2 may be elected only for specific exception projects) or a commercial
 license from wolfSSL Inc. (see `LICENSING`).
 
-This file is for agents helping users *integrate wolfSSL into their own projects*.
+This file is for agents contributing to wolfSSL or helping users integrate it
+into their own projects.
 If `AGENTS.local.md` or `CLAUDE.local.md` exists in the repository root, read
 it before starting work. Those files are gitignored, carry maintainer- and
 machine-specific instructions, and take precedence over this file.
+
+## MC/DC coverage for library changes
+
+When adding a feature or function, or adding or changing a condition in
+wolfSSL or wolfCrypt, include the tests in the same change. Before committing:
+
+1. Cover each reachable outcome of the new or changed code. For a compound
+   decision, add cases that show each condition can independently change the
+   decision's result. Run both cases of each independence pair in the same
+   test binary and build configuration.
+2. Start with public API tests in `tests/api/` or the wolfCrypt tests in
+   `wolfcrypt/test/`. Use the [white-box drivers](tests/unit-mcdc/README.md)
+   for conditions that public APIs cannot exercise. Follow the existing
+   feature guards and test the configurations that compile the changed paths.
+3. Inspect the changed decisions and check that the tests cover the paths
+   identified in the code. Run the relevant tests. If Clang coverage
+   instrumentation is available, use it to check the affected modules.
+4. Check the surrounding logic for dead branches and redundant conditions.
+   Remove them where you can show that the result is unchanged across
+   supported configurations. Keep defensive checks that can still fire
+   through a supported caller, error path, or build configuration.
 
 ## Choose an integration path
 
