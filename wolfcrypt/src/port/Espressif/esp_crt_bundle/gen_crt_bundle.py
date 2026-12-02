@@ -333,6 +333,11 @@ class CertificateBundle:
             # Skip header
             next(csv_reader)
             for row in csv_reader:
+                if not row:
+                    continue
+                if len(row) < 2:
+                    raise InputError('Malformed row in %s: %s' %
+                                     (filter_path, row))
                 filter_set.add(row[1])
 
         status('Parsing certificates from %s' % crts_path)

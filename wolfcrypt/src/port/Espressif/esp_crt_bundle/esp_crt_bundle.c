@@ -717,8 +717,10 @@ static int wolfssl_bundle_check_cert(int preverify,
 #ifndef WOLFSSL_ALT_CERT_CHAINS
     /* The cert may be a cross-signed copy of a bundle root. Try that also
      * when its issuer is in the bundle but no longer verifies it, such as
-     * GTS Root R4 issued by GlobalSign Root CA after both expire. */
-    if (preverify != WOLFSSL_SUCCESS) {
+     * GTS Root R4 issued by GlobalSign Root CA after both expire. Not for
+     * the peer cert (depth 0): a cross-sign only stands in for the root
+     * when the cert below it is verified. */
+    if ((preverify != WOLFSSL_SUCCESS) && (last > 0)) {
         preverify = wolfssl_bundle_cross_sign(preverify, store, cert, dcert);
         *cross_signed = (preverify == WOLFSSL_SUCCESS);
     }

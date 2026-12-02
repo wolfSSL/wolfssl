@@ -70,7 +70,8 @@ files:
 When a server's chain ends in a cross-sign whose issuer is not in the bundle,
 the verify callback accepts it if a bundle root has the same subject, public
 key and subject key ID, the root is self-issued with no path length, name or
-policy constraints, and the cross-signed cert is a CA. With
+policy constraints, and the cross-signed cert is a CA with another cert below
+it in the chain. With
 `WOLFSSL_ALT_CERT_CHAINS` this check is not used: the callback looks for the
 issuer of each cert in the chain instead. For example, Google's `GTS Root R4` cross-signed by the retired
 `GlobalSign Root CA`, or `USERTrust ECC Certification Authority` cross-signed

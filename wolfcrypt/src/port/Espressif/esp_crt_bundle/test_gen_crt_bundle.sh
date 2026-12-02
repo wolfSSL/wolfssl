@@ -126,7 +126,8 @@ run_mode "FULL+DEPRECATED (warnings as errors)" \
 PYENV=
 
 # reject <name> [--expect <message>] <gen_crt_bundle.py args...>: generation
-# must fail rather than drop roots, and print <message> when given.
+# must fail rather than drop roots, with an InputError (exit 2) rather than a
+# traceback, and print <message> when given.
 reject() {
     NAME=$1
     shift
@@ -135,8 +136,13 @@ reject() {
         EXPECT_MSG=$2
         shift 2
     fi
-    if OUT=$(cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@" 2>&1); then
+    OUT=$(cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@" 2>&1)
+    RC=$?
+    if [ "$RC" -eq 0 ]; then
         echo "FAIL $NAME was accepted"
+        FAILED=1
+    elif [ "$RC" -ne 2 ]; then
+        echo "FAIL $NAME: exit $RC, expected an InputError (2): $OUT"
         FAILED=1
     elif [ -n "$EXPECT_MSG" ] &&
             ! printf '%s\n' "$OUT" | grep -qF -- "$EXPECT_MSG"; then
@@ -150,6 +156,12 @@ reject() {
 # One name that matches nothing, next to all the real ones.
 { cat "$CSV"; printf 'nobody,No Such Root CA\n'; } > "$WORK/bad.csv"
 reject "unmatched filter name" --input "$ALL" --filter "$WORK/bad.csv"
+{ cat "$CSV"; printf 'nobody\n'; } > "$WORK/short.csv"
+reject "one-column filter row" --input "$ALL" --filter "$WORK/short.csv"
+# Blank lines in the filter file are skipped.
+{ cat "$CSV"; printf '\n'; } > "$WORK/blank.csv"
+run_mode "CMN, filter with a blank line" $(( N_CMN + N_LOCAL )) \
+    --input "$ALL" "$LOCAL" --filter "$WORK/blank.csv"
 : > "$WORK/empty.pem"
 reject "PEM input with no certificate" --input "$ALL" "$WORK/empty.pem"
 # Only an empty cacrt_local.pem is allowed, not one with an unreadable cert.
