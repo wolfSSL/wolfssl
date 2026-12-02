@@ -528,6 +528,20 @@ static int wb_unexpected_chain_callback(WOLFSSL* ssl,
 }
 #endif
 
+static int wb_decode_again(WOLFSSL* ssl, ProcPeerCertArgs* args, int* ret)
+{
+#if defined(HAVE_PK_CALLBACKS) && !defined(HAVE_SECURE_RENEGOTIATION) && \
+    !defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+    /* The fixture reuses the connection for independent decodes. */
+    if (ssl->buffers.peerRsaKey.buffer != NULL) {
+        XFREE(ssl->buffers.peerRsaKey.buffer, ssl->heap, DYNAMIC_TYPE_RSA);
+        ssl->buffers.peerRsaKey.buffer = NULL;
+        ssl->buffers.peerRsaKey.length = 0;
+    }
+#endif
+    return ProcessPeerCertDecodeKey(ssl, args, ret);
+}
+
 static int wb_decode_peer_key(const char* path, int sizeError)
 {
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
@@ -560,11 +574,17 @@ static int wb_decode_peer_key(const char* path, int sizeError)
     args.dCert = cert;
     wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER, NULL);
 
+    /* Accept the committed fixtures even under a stricter build default. */
+    ssl->options.minRsaKeySz = 256;
+#if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448)
+    ssl->options.minEccKeySz = 32;
+#endif
+
 #ifndef MCDC_FA_UNAVAILABLE
     ret = 0;
     mcdc_fa_install();
     mcdc_fa_arm_only(1);
-    if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0)
+    if (wb_decode_again(ssl, &args, &ret) != 0)
         ret = WC_NO_ERR_TRACE(BAD_STATE_E);
     mcdc_fa_restore();
     if (ret != WC_NO_ERR_TRACE(PEER_KEY_ERROR))
@@ -575,34 +595,34 @@ static int wb_decode_peer_key(const char* path, int sizeError)
     pubKeySize = cert->pubKeySize;
     cert->pubKeySize = 0;
     ret = 0;
-    if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0)
+    if (wb_decode_again(ssl, &args, &ret) != 0)
         ret = WC_NO_ERR_TRACE(BAD_STATE_E);
     cert->pubKeySize = pubKeySize;
     if (ret != WC_NO_ERR_TRACE(PEER_KEY_ERROR))
         goto done;
 
     ret = 0;
-    if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0 || ret != 0)
+    if (wb_decode_again(ssl, &args, &ret) != 0 || ret != 0)
         goto done;
 
     ssl->options.minRsaKeySz = 512;
 #if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448)
     ssl->options.minEccKeySz = 128;
 #endif
-    if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0 || ret != sizeError)
+    if (wb_decode_again(ssl, &args, &ret) != 0 || ret != sizeError)
         goto done;
     ret = WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
-    if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0 ||
+    if (wb_decode_again(ssl, &args, &ret) != 0 ||
         ret != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))
         goto done;
     wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_NONE, NULL);
     ret = 0;
-    if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0 || ret != 0)
+    if (wb_decode_again(ssl, &args, &ret) != 0 || ret != 0)
         goto done;
 #ifdef WOLFSSL_CHAIN_VERIFY_CB
     /* Delegating chain checks keeps the library's peer key policy active. */
     ssl->chainVerifyCb = wb_unexpected_chain_callback;
-    if (ProcessPeerCertDecodeKey(ssl, &args, &ret) != 0 || ret != sizeError)
+    if (wb_decode_again(ssl, &args, &ret) != 0 || ret != sizeError)
         goto done;
 #endif
     failed = 0;

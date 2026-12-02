@@ -102,11 +102,15 @@ static int wb_domain_policy(void)
                 WOLFSSL_NO_PARTIAL_WILDCARDS))
         failed = 1;
 
-    /* In leftmost-only mode, single label names compare byte-for-byte. */
+    /* A rejected single-label hostname falls back to a byte comparison. */
     if (!MatchDomainName("localhost", 9, "localhost", 9, WB_LEFTMOST_FLAG))
         failed = 1;
     if (WB_LEFTMOST_FLAG != 0 &&
+#ifdef WOLFSSL_ALLOW_SINGLE_LABEL_HOSTNAME
+            !MatchDomainName("localhost", 9, "LOCALHOST", 9, WB_LEFTMOST_FLAG))
+#else
             MatchDomainName("localhost", 9, "LOCALHOST", 9, WB_LEFTMOST_FLAG))
+#endif
         failed = 1;
     return failed;
 }

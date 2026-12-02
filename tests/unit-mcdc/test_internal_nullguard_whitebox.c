@@ -424,7 +424,8 @@ static int wb_ecc_verify_digest_limits(WbFix* f)
     }
     XMEMSET(digest, 0x24, sizeof(digest));
     if (wc_ecc_make_key_ex(&rng, keySz, &key, curveId) != 0 ||
-            wc_ecc_sign_hash(digest, 32, sig, &sigSz, &rng, &key) != 0) {
+            wc_ecc_sign_hash(digest, WC_MAX_DIGEST_SIZE, sig, &sigSz, &rng,
+                &key) != 0) {
         failed = 1;
         goto done;
     }
@@ -434,7 +435,8 @@ static int wb_ecc_verify_digest_limits(WbFix* f)
     if (EccVerify(f->ssl, sig, sigSz, digest, 0, &key, NULL) !=
         WC_NO_ERR_TRACE(BAD_LENGTH_E))
         failed = 1;
-    if (EccVerify(f->ssl, sig, sigSz, digest, 32, &key, NULL) != 0)
+    if (EccVerify(f->ssl, sig, sigSz, digest, WC_MAX_DIGEST_SIZE, &key,
+            NULL) != 0)
         failed = 1;
 
 done:
@@ -1063,12 +1065,14 @@ static void wb_parse_cipher_list(WbFix* f)
  * through to its epilogue and returns 0. */
 static void wb_send_handshake_msg(WbFix* f)
 {
-    byte input[64];
+    byte input[RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + 64];
+    const word32 payloadSz = (word32)sizeof(input) - RECORD_HEADER_SZ -
+        HANDSHAKE_HEADER_SZ;
 
     XMEMSET(input, 0, sizeof(input));
 
     /* operand 0 */
-    (void)SendHandshakeMsg(NULL, input, (word32)sizeof(input), client_hello,
+    (void)SendHandshakeMsg(NULL, input, payloadSz, client_hello,
                            "white-box");
     g_calls++;
 
@@ -1080,8 +1084,8 @@ static void wb_send_handshake_msg(WbFix* f)
     /* the false partner: valid ssl, valid input, nothing left to fragment */
     wb_reset(f);
     f->ssl->options.buildingMsg = 1;
-    f->ssl->fragOffset = (word32)sizeof(input);
-    (void)SendHandshakeMsg(f->ssl, input, (word32)sizeof(input), client_hello,
+    f->ssl->fragOffset = payloadSz + HANDSHAKE_HEADER_SZ;
+    (void)SendHandshakeMsg(f->ssl, input, payloadSz, client_hello,
                            "white-box");
     g_calls++;
 }
