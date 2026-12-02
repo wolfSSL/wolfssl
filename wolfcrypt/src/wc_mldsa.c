@@ -117,7 +117,7 @@
  *   needed.
  *
  * WOLFSSL_MLDSA_NO_ASN1                                  Default: OFF
- *   Disables any ASN.1 encoding or decoding code.
+ *   Disables any ASN.1 encoding or decoding code. Defined when NO_ASN is.
  * WOLFSSL_MLDSA_REVERSE_HASH_OID                         Default: OFF
  *   Reverse the DER encoded hash oid when signing and verifying a pre-hashed
  *   message.

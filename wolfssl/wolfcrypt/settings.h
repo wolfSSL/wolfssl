@@ -3980,6 +3980,11 @@
     #define WOLFSSL_MLKEM_NO_ASN1
 #endif
 
+/* wc_mldsa.c tests this before it includes any ML-DSA header. */
+#if defined(NO_ASN) && !defined(WOLFSSL_MLDSA_NO_ASN1)
+    #define WOLFSSL_MLDSA_NO_ASN1
+#endif
+
 /* RFC 5958 (Asymmetric Key Packages) */
 #if !defined(WC_ENABLE_ASYM_KEY_EXPORT) && \
     ((defined(HAVE_ED25519)    && defined(HAVE_ED25519_KEY_EXPORT)) || \
