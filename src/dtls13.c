@@ -1005,14 +1005,15 @@ static void Dtls13SaveOrFlushClientHello(WOLFSSL* ssl)
 /* RFC 9147 Sec 7: an ACK is for a peer known to speak DTLS 1.3, which the
  * ServerHello settles. Before it a client goes by a unified header: its
  * ServerHello may be lost. A server goes by the cookie of a DTLS 1.3
- * ClientHello having verified. */
+ * ClientHello having verified, or by its HelloRetryRequest. */
 static int Dtls13PeerTakesAcks(const WOLFSSL* ssl)
 {
     if (ssl->options.serverState >= SERVER_HELLO_COMPLETE)
         return 1;
     if (ssl->options.side == WOLFSSL_CLIENT_END)
         return ssl->options.seenUnifiedHdr;
-    return ssl->options.dtls13ChVerified;
+    return ssl->options.dtls13ChVerified ||
+        ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE;
 }
 
 /* implicitAck is set when the flight we send already acks this record. */
