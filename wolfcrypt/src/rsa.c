@@ -3839,8 +3839,17 @@ static int wc_RsaFunction_ex(const byte* in, word32 inLen, byte* out,
         return ret;
     }
     /* Every operation needs a modulus of at least 2048 bits (FIPS 186-5
-     * sec 5.1, SP 800-131A Rev2 Tables 2 and 5). */
-    if (mp_count_bits(&key->n) < 2048) {
+     * sec 5.1, SP 800-131A Rev2 Tables 2 and 5), except signature
+     * verification, which SP 800-131A Rev2 sec 3 allows with a 1024 to
+     * 2047-bit modulus for legacy use.  FIPS v7.0.x refuses legacy
+     * verify. */
+#if FIPS_VERSION3_GE(7,1,0)
+    if (mp_count_bits(&key->n) <
+        ((type == RSA_PUBLIC_DECRYPT) ? 1024 : 2048))
+#else
+    if (mp_count_bits(&key->n) < 2048)
+#endif
+    {
         return WC_KEY_SIZE_E;
     }
 #endif
