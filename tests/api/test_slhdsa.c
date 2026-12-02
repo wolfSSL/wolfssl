@@ -3844,6 +3844,178 @@ int test_wc_slhdsa_make_key_id_dev(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_HAVE_SLHDSA) && defined(WOLF_CRYPTO_CB) && \
+    defined(WOLF_CRYPTO_CB_FIND) && defined(TEST_SLHDSA_DEFAULT_PARAM) && \
+    !defined(WOLFSSL_SLHDSA_NO_SHAKE) && defined(WOLFSSL_SHAKE256) && \
+    !defined(WOLFSSL_SLHDSA_VERIFY_ONLY) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SLHDSA)
+    #define TEST_SLHDSA_FIND_CB_HASH
+    #define TEST_SLHDSA_FIND_CB_HASH_DEVID  0x534C4846
+    #define TEST_SLHDSA_FIND_CB_HASH_SLOTS  4
+    #define TEST_SLHDSA_FIND_CB_HASH_MAX    4096
+#endif
+
+#ifdef TEST_SLHDSA_FIND_CB_HASH
+#ifdef WOLFSSL_SWDEV
+    #include <tests/swdev/swdev_loader.h>
+#endif
+
+/* A message held by the device for one SHAKE-256 object. */
+typedef struct {
+    const void* obj;
+    word32 len;
+    byte msg[TEST_SLHDSA_FIND_CB_HASH_MAX];
+} SlhDsaFindCbHashMsg;
+
+static SlhDsaFindCbHashMsg
+    test_slhdsa_find_cb_hash_msgs[TEST_SLHDSA_FIND_CB_HASH_SLOTS];
+/* Set while the device hashes, so its own hashing stays in software. */
+static int test_slhdsa_find_cb_hash_busy = 0;
+
+static int test_slhdsa_find_cb_hash_find(int currentId, int algoType)
+{
+    if ((currentId == INVALID_DEVID) && (algoType == WC_ALGO_TYPE_HASH) &&
+            !test_slhdsa_find_cb_hash_busy) {
+        return TEST_SLHDSA_FIND_CB_HASH_DEVID;
+    }
+    return currentId;
+}
+
+/* Stands in for a device that keeps the message itself: it is given data only
+ * by update calls and hashes what it holds on the final call. */
+static int test_slhdsa_find_cb_hash_cb(int devIdArg, wc_CryptoInfo* info,
+    void* ctx)
+{
+    int ret = 0;
+    int i;
+    SlhDsaFindCbHashMsg* m = NULL;
+    wc_Shake shake;
+
+    (void)devIdArg;
+    (void)ctx;
+
+    if ((info == NULL) || (info->algo_type != WC_ALGO_TYPE_HASH) ||
+            (info->hash.type != WC_HASH_TYPE_SHAKE256)) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+
+    for (i = 0; i < TEST_SLHDSA_FIND_CB_HASH_SLOTS; i++) {
+        if (test_slhdsa_find_cb_hash_msgs[i].obj == info->hash.sha3) {
+            m = &test_slhdsa_find_cb_hash_msgs[i];
+        }
+    }
+    for (i = 0; (m == NULL) && (i < TEST_SLHDSA_FIND_CB_HASH_SLOTS); i++) {
+        if (test_slhdsa_find_cb_hash_msgs[i].obj == NULL) {
+            m = &test_slhdsa_find_cb_hash_msgs[i];
+            m->obj = info->hash.sha3;
+            m->len = 0;
+        }
+    }
+    if (m == NULL) {
+        return WC_NO_ERR_TRACE(WC_HW_E);
+    }
+
+    if (info->hash.in != NULL) {
+        if (info->hash.inSz > (word32)sizeof(m->msg) - m->len) {
+            ret = WC_NO_ERR_TRACE(BUFFER_E);
+        }
+        else {
+            XMEMCPY(m->msg + m->len, info->hash.in, info->hash.inSz);
+            m->len += info->hash.inSz;
+        }
+    }
+    if ((ret == 0) && (info->hash.digest != NULL)) {
+        test_slhdsa_find_cb_hash_busy = 1;
+        ret = wc_InitShake256(&shake, NULL, INVALID_DEVID);
+        if (ret == 0) {
+            ret = wc_Shake256_Update(&shake, m->msg, m->len);
+            if (ret == 0) {
+                ret = wc_Shake256_Final(&shake, info->hash.digest,
+                    info->hash.outSz);
+            }
+            wc_Shake256_Free(&shake);
+        }
+        test_slhdsa_find_cb_hash_busy = 0;
+        m->obj = NULL;
+    }
+
+    return ret;
+}
+#endif /* TEST_SLHDSA_FIND_CB_HASH */
+
+/* A device that a finder gives the key's hashing to must see every byte of
+ * each message. The key it makes is then the key software makes, and it
+ * accepts only a real signature. */
+int test_wc_slhdsa_find_cb_hash(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_SLHDSA_FIND_CB_HASH
+    SlhDsaKey key;
+    byte seeds[3][TEST_SLHDSA_DEFAULT_SEED_LEN];
+    byte pubSw[TEST_SLHDSA_DEFAULT_PUB_LEN];
+    byte pubDev[TEST_SLHDSA_DEFAULT_PUB_LEN];
+    byte msg[] = "SLH-DSA find callback hashing";
+    byte* sig = NULL;
+    word32 pubSwLen = (word32)sizeof(pubSw);
+    word32 pubDevLen = (word32)sizeof(pubDev);
+    word32 n = TEST_SLHDSA_DEFAULT_SEED_LEN;
+    word32 sigLen = TEST_SLHDSA_DEFAULT_SIG_LEN;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(seeds[0], 0x01, n);
+    XMEMSET(seeds[1], 0x02, n);
+    XMEMSET(seeds[2], 0x03, n);
+    XMEMSET(test_slhdsa_find_cb_hash_msgs, 0,
+        sizeof(test_slhdsa_find_cb_hash_msgs));
+
+    ExpectNotNull(sig = (byte*)XMALLOC(TEST_SLHDSA_DEFAULT_SIG_LEN, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+    wc_CryptoCb_SetDeviceFindCb(NULL);
+    ExpectIntEQ(wc_SlhDsaKey_Init(&key, TEST_SLHDSA_DEFAULT_PARAM, NULL,
+        INVALID_DEVID), 0);
+    ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, seeds[0], n, seeds[1], n,
+        seeds[2], n), SEED_OK);
+    ExpectIntEQ(wc_SlhDsaKey_ExportPublic(&key, pubSw, &pubSwLen), 0);
+    wc_SlhDsaKey_Free(&key);
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_SLHDSA_FIND_CB_HASH_DEVID,
+        test_slhdsa_find_cb_hash_cb, NULL), 0);
+    wc_CryptoCb_SetDeviceFindCb(test_slhdsa_find_cb_hash_find);
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_SlhDsaKey_Init(&key, TEST_SLHDSA_DEFAULT_PARAM, NULL,
+        INVALID_DEVID), 0);
+    ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, seeds[0], n, seeds[1], n,
+        seeds[2], n), SEED_OK);
+    ExpectIntEQ(wc_SlhDsaKey_ExportPublic(&key, pubDev, &pubDevLen), 0);
+    ExpectIntEQ(pubDevLen, pubSwLen);
+    ExpectBufEQ(pubDev, pubSw, pubSwLen);
+
+    if (sig != NULL) {
+        ExpectIntEQ(wc_SlhDsaKey_SignDeterministic(&key, NULL, 0, msg,
+            (word32)sizeof(msg), sig, &sigLen), 0);
+        ExpectIntEQ(wc_SlhDsaKey_Verify(&key, NULL, 0, msg,
+            (word32)sizeof(msg), sig, sigLen), 0);
+        XMEMSET(sig, 0, TEST_SLHDSA_DEFAULT_SIG_LEN);
+        ExpectIntEQ(wc_SlhDsaKey_Verify(&key, NULL, 0, msg,
+            (word32)sizeof(msg), sig, sigLen),
+            WC_NO_ERR_TRACE(SIG_VERIFY_E));
+    }
+    wc_SlhDsaKey_Free(&key);
+
+    /* Put back the finder the test harness uses. */
+#ifdef WOLFSSL_SWDEV
+    wc_CryptoCb_SetDeviceFindCb(wc_SwDev_FindCb);
+#else
+    wc_CryptoCb_SetDeviceFindCb(NULL);
+#endif
+    wc_CryptoCb_UnRegisterDevice(TEST_SLHDSA_FIND_CB_HASH_DEVID);
+    XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 #ifdef TEST_SLHDSA_DEFAULT_PARAM
     #undef TEST_SLHDSA_DEFAULT_PARAM
     #undef TEST_SLHDSA_DEFAULT_SIG_LEN

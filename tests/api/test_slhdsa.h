@@ -55,6 +55,7 @@ int test_slhdsa_tls13_certverify_bad_signature(void);
 int test_slhdsa_cb_free(void);
 int test_wc_slhdsa_sign_refused_save_clears_sig(void);
 int test_wc_slhdsa_make_key_id_dev(void);
+int test_wc_slhdsa_find_cb_hash(void);
 
 #define TEST_SLHDSA_DECLS                                                      \
     TEST_DECL_GROUP("slhdsa", test_wc_slhdsa),                                 \
@@ -87,6 +88,7 @@ int test_wc_slhdsa_make_key_id_dev(void);
     TEST_DECL_GROUP("slhdsa", test_slhdsa_tls13_certverify_bad_signature),     \
     TEST_DECL_GROUP("slhdsa", test_slhdsa_cb_free),                        \
     TEST_DECL_GROUP("slhdsa", test_wc_slhdsa_sign_refused_save_clears_sig),    \
-    TEST_DECL_GROUP("slhdsa", test_wc_slhdsa_make_key_id_dev)
+    TEST_DECL_GROUP("slhdsa", test_wc_slhdsa_make_key_id_dev),                 \
+    TEST_DECL_GROUP("slhdsa", test_wc_slhdsa_find_cb_hash)
 
 #endif /* WOLFCRYPT_TEST_SLHDSA_H */
