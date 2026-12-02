@@ -50737,6 +50737,11 @@ static void sp_1024_mont_reduce_42(sp_digit* a, const sp_digit* m, sp_digit mp)
             mu = (sp_digit)(((sp_uint32)a[i] * (sp_uint32)mp) & 0x1ffffff);
             sp_1024_mul_add_42(a+i, m, mu);
             a[i+1] += a[i] >> 25;
+#ifndef WOLFSSL_SP_SMALL
+            if ((i & 15) == 15) {
+                sp_1024_norm_42(a + i + 1);
+            }
+#endif /* !WOLFSSL_SP_SMALL */
         }
         mu = (sp_digit)(((sp_uint32)a[i] * (sp_uint32)mp) & 0xffffffL);
         sp_1024_mul_add_42(a+i, m, mu);
@@ -50748,6 +50753,11 @@ static void sp_1024_mont_reduce_42(sp_digit* a, const sp_digit* m, sp_digit mp)
             mu = (sp_digit)(a[i] & 0x1ffffff);
             sp_1024_mul_add_42(a+i, m, mu);
             a[i+1] += a[i] >> 25;
+#ifndef WOLFSSL_SP_SMALL
+            if ((i & 15) == 15) {
+                sp_1024_norm_42(a + i + 1);
+            }
+#endif /* !WOLFSSL_SP_SMALL */
         }
         mu = (sp_digit)(a[i] & 0xffffffL);
         sp_1024_mul_add_42(a+i, m, mu);
