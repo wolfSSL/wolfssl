@@ -882,18 +882,10 @@ static int wc_curve25519_shared_secret_nb(curve25519_key* privKey,
         }
         case 2:
         #ifndef WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK
-            {
-                int i;
-                byte t = 0;
-
-                for (i = 0; i < CURVE25519_KEYSIZE; i++) {
-                    t |= out[i];
-                }
-                if (t == 0) {
-                    ForceZero(out, CURVE25519_KEYSIZE);
-                    ret = ECC_OUT_OF_RANGE_E;
-                    break;
-                }
+            if (ConstantIsZero(out, CURVE25519_KEYSIZE)) {
+                ForceZero(out, CURVE25519_KEYSIZE);
+                ret = ECC_OUT_OF_RANGE_E;
+                break;
             }
         #endif /* !WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK */
             if (endian == EC25519_BIG_ENDIAN) {
@@ -958,15 +950,8 @@ int wc_curve25519_shared_secret_ex(curve25519_key* private_key,
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
 #ifndef WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK
             /* RFC 7748: reject an all-zero secret from the callback too */
-            if (ret == 0) {
-                int j;
-                byte t = 0;
-                for (j = 0; j < CURVE25519_PUB_KEY_SIZE; j++) {
-                    t |= out[j];
-                }
-                if (t == 0) {
-                    ret = ECC_OUT_OF_RANGE_E;
-                }
+            if ((ret == 0) && ConstantIsZero(out, CURVE25519_PUB_KEY_SIZE)) {
+                ret = ECC_OUT_OF_RANGE_E;
             }
 #endif
             return ret;
@@ -1059,15 +1044,8 @@ int wc_curve25519_shared_secret_ex(curve25519_key* private_key,
         wc_MemZero_Add("wc_curve25519_shared_secret_ex o", &o, sizeof(o));
 #endif
 #ifndef WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK
-        if (ret == 0) {
-            int i;
-            byte t = 0;
-            for (i = 0; i < CURVE25519_KEYSIZE; i++) {
-                t |= o.point[i];
-            }
-            if (t == 0) {
-                ret = ECC_OUT_OF_RANGE_E;
-            }
+        if ((ret == 0) && ConstantIsZero(o.point, CURVE25519_KEYSIZE)) {
+            ret = ECC_OUT_OF_RANGE_E;
         }
 #endif /* !WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK */
         if (ret == 0) {

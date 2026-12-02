@@ -79,6 +79,9 @@ WOLFSSL_LOCAL
 void ForceZero(void* mem, size_t len);
 
 WOLFSSL_LOCAL
+int ConstantIsZero(const byte* a, word32 length);
+
+WOLFSSL_LOCAL
 int ConstantCompare(const byte* a, const byte* b, int length);
 
 WOLFSSL_LOCAL

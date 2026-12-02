@@ -5477,15 +5477,9 @@ int wc_ecc_shared_secret_gen_sync(ecc_key* private_key, ecc_point* point,
         /* The single precision implementations above serialize the point at
          * infinity as an all-zero x-coordinate and report success, so the
          * identity has to be recognized from the output. SP 800-56Ar3 5.7.1.2
-         * requires an error and stop in that case. Accumulate over the whole
-         * buffer so the scan does not branch on the secret. */
-        word32 i;
-        byte   acc = 0;
-
-        for (i = 0; i < *outlen; i++) {
-            acc |= out[i];
-        }
-        if (acc == 0) {
+         * requires an error and stop in that case. ConstantIsZero scans the
+         * whole buffer so the check does not branch on the secret. */
+        if (ConstantIsZero(out, *outlen)) {
             err = ECC_INF_E;
         }
     }
@@ -7716,11 +7710,6 @@ static int deterministic_sign_helper(const byte* in, word32 inlen, ecc_key* key)
 int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
                      ecc_key* key, mp_int *r, mp_int *s)
 {
-#ifndef WC_ALLOW_ECC_ZERO_HASH
-    byte hashIsZero = 0;
-    word32 zIdx;
-#endif
-
     if (in == NULL || r == NULL || s == NULL || key == NULL || rng == NULL) {
         return ECC_BAD_ARG_E;
     }
@@ -7729,9 +7718,7 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
     }
 #ifndef WC_ALLOW_ECC_ZERO_HASH
     /* reject all 0's hash */
-    for (zIdx = 0; zIdx < inlen; zIdx++)
-        hashIsZero |= in[zIdx];
-    if (hashIsZero == 0)
+    if (ConstantIsZero(in, inlen))
         return ECC_BAD_ARG_E;
 #endif
 
@@ -8147,10 +8134,6 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
                      ecc_key* key, mp_int *r, mp_int *s)
 {
    int    err = 0;
-#ifndef WC_ALLOW_ECC_ZERO_HASH
-   byte hashIsZero = 0;
-   word32 zIdx;
-#endif
 #if !defined(WOLFSSL_SP_MATH)
    mp_int* e;
 #if !defined(WOLFSSL_ASYNC_CRYPT) || !defined(HAVE_CAVIUM_V)
@@ -8182,9 +8165,7 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
 
 #ifndef WC_ALLOW_ECC_ZERO_HASH
    /* reject all 0's hash */
-   for (zIdx = 0; zIdx < inlen; zIdx++)
-       hashIsZero |= in[zIdx];
-   if (hashIsZero == 0)
+   if (ConstantIsZero(in, inlen))
        return ECC_BAD_ARG_E;
 #endif
 
@@ -10632,11 +10613,6 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
      * Mirror the non-FIPS
      * input-validation from the SW body below (length range, all-zero
      * digest rejection) so HW + SW share the same input contract. */
-#ifndef WC_ALLOW_ECC_ZERO_HASH
-    byte hashIsZero = 0;
-    word32 zIdx;
-#endif
-
     if (r == NULL || s == NULL || hash == NULL || res == NULL || key == NULL) {
         return ECC_BAD_ARG_E;
     }
@@ -10646,9 +10622,7 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
     }
 #ifndef WC_ALLOW_ECC_ZERO_HASH
     /* reject all 0's hash */
-    for (zIdx = 0; zIdx < hashlen; zIdx++)
-        hashIsZero |= hash[zIdx];
-    if (hashIsZero == 0)
+    if (ConstantIsZero(hash, hashlen))
         return ECC_BAD_ARG_E;
 #endif
 
@@ -10660,10 +10634,6 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
 #else
    int           err;
    word32        keySz = 0;
-#ifndef WC_ALLOW_ECC_ZERO_HASH
-   byte hashIsZero = 0;
-   word32 zIdx;
-#endif
 #if defined(WOLFSSL_ATECC508A) || defined(WOLFSSL_ATECC608A)
    byte sigRS[ATECC_KEY_SIZE*2];
 #elif defined(WOLFSSL_MICROCHIP_TA100)
@@ -10695,9 +10665,7 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
 
 #ifndef WC_ALLOW_ECC_ZERO_HASH
     /* reject all 0's hash */
-    for (zIdx = 0; zIdx < hashlen; zIdx++)
-        hashIsZero |= hash[zIdx];
-    if (hashIsZero == 0)
+    if (ConstantIsZero(hash, hashlen))
         return ECC_BAD_ARG_E;
 #endif
 
