@@ -61,6 +61,13 @@
   keeps that fragment, a DTLS 1.2 ClientHello's included, where before it
   was ignored and the client had to resend the message. The example server
   takes `--reassemble-before-cookie [n]` and `--ch-pool-max-bytes <n>`.
+  A client still sends a first ClientHello that does not fit one datagram
+  with an empty key share. The new
+  `wolfSSL_dtls13_allow_send_ch1_fragmented()` makes it keep the key share
+  and send the ClientHello in fragments, which saves a round trip with a
+  server that does no cookie exchange. It is off by default: a server that
+  holds nothing before a cookie verifies, such as an earlier wolfSSL, does
+  not answer such a ClientHello.
 
 * **Behavioral change (a DTLS 1.3 server acknowledges the fragments of a
   verified ClientHello)**: a server holding part of a second ClientHello

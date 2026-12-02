@@ -4134,6 +4134,16 @@ int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled)
     return WOLFSSL_SUCCESS;
 }
 
+int wolfSSL_dtls13_allow_send_ch1_fragmented(WOLFSSL* ssl, int enabled)
+{
+    if (ssl == NULL)
+        return BAD_FUNC_ARG;
+    if (ssl->options.side == WOLFSSL_SERVER_END)
+        return WOLFSSL_FAILURE;
+    ssl->options.dtls13SendCh1Frag = !!enabled;
+    return WOLFSSL_SUCCESS;
+}
+
 int wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(WOLFSSL_CTX* ctx,
     size_t maxBytes)
 {

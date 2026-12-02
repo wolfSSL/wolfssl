@@ -60,6 +60,7 @@
  *     holding off for a server.
  *     Client: send an empty key share when the first ClientHello would not fit
  *     one datagram, at the cost of a HelloRetryRequest round trip.
+ *     wolfSSL_dtls13_allow_send_ch1_fragmented() sends it fragmented instead.
  *     With the cookie exchange disabled the server is stateful from the first
  *     datagram and reassembles any ClientHello.
  * WOLFSSL_COOKIE_MAX_AGE

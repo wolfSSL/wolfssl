@@ -6268,6 +6268,7 @@ struct Options {
 #endif
 #ifdef WOLFSSL_DTLS_CH_FRAG
     word16            dtls13ChFrag:1;
+    word16            dtls13SendCh1Frag:1;
 #endif
 #endif
 #ifdef WOLFSSL_TLS13

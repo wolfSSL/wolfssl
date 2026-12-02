@@ -1516,6 +1516,91 @@ static int test_dtls13_frag_ch1_reassemble_ex(int peerId)
 }
 #endif
 
+/* A client's first ClientHello that does not fit one datagram. By default it
+ * goes out with an empty key share. With
+ * wolfSSL_dtls13_allow_send_ch1_fragmented() it keeps the key share and is
+ * fragmented.
+ * mode 0: off, no cookie exchange. mode 1: on, no cookie exchange.
+ * mode 2: on, cookies, the server knows the peer's address.
+ * mode 3: on, cookies, no peer address: the server holds nothing. */
+int test_dtls13_send_ch1_fragmented(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS13_CH_FRAG) && defined(TEST_DTLS13_PQ_GROUP)
+    int group = TEST_DTLS13_PQ_GROUP;
+    /* Whether a ClientHello with this key share is too big */
+    int tooBig = 0;
+    int mode;
+
+    for (mode = 0; mode < 4 && EXPECT_SUCCESS(); mode++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        int isHrr = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseKeyShare(ssl_c, (word16)group),
+            WOLFSSL_SUCCESS);
+        if (mode == 0) {
+            ExpectIntEQ(wolfSSL_dtls13_allow_send_ch1_fragmented(NULL, 1),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            ExpectIntEQ(wolfSSL_dtls13_allow_send_ch1_fragmented(ssl_s, 1),
+                WOLFSSL_FAILURE);
+            /* Off by default */
+            ExpectIntEQ(ssl_c->options.dtls13SendCh1Frag, 0);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_dtls13_allow_send_ch1_fragmented(ssl_c, 1),
+                WOLFSSL_SUCCESS);
+        }
+        if (mode < 2)
+            ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+        if (mode == 2) {
+            ExpectIntEQ(test_dtls13_server_peer(ssl_s, &test_ctx, 7),
+                WOLFSSL_SUCCESS);
+        }
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        if (mode == 0)
+            ExpectIntEQ(test_ctx.s_msg_count, 1);
+        else
+            ExpectIntEQ(test_ctx.s_msg_count > 1, tooBig);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+        if (mode == 3 && tooBig) {
+            /* No answer */
+            ExpectIntEQ(test_ctx.c_len, 0);
+            ExpectNull(ssl_s->dtls_rx_msg_list);
+            ExpectIntEQ(test_dtls13_pool_count(&ctx_s->dtlsChPool), 0);
+        }
+        else {
+            ExpectIntEQ(test_dtls13_reply_is_server_hello(&test_ctx, &isHrr),
+                1);
+            if (mode == 0)
+                /* The HelloRetryRequest asks for the key share */
+                tooBig = isHrr;
+            else
+                /* One round trip without the cookie exchange */
+                ExpectIntEQ(isHrr, mode != 1);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectStrEQ(wolfSSL_get_curve_name(ssl_c),
+                TEST_DTLS13_PQ_GROUP_NAME);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_dtls13_frag_ch1_reassemble(void)
 {
     EXPECT_DECLS;
