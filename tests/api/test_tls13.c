@@ -19741,6 +19741,56 @@ int test_tls13_falcon_scheme_level_binding(void)
     return EXPECT_RESULT();
 }
 
+/* The default signature_algorithms list offers each ML-DSA scheme only when
+ * its parameter set is compiled in. */
+int test_tls13_mldsa_sigalgs_compiled_levels(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_HAVE_MLDSA) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    const Suites* suites = NULL;
+    int have44 = 0, have65 = 0, have87 = 0;
+    word16 i;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (ssl != NULL)
+        suites = WOLFSSL_SUITES(ssl);
+    ExpectNotNull(suites);
+    for (i = 0; (suites != NULL) && (i + 1 < suites->hashSigAlgoSz); i += 2) {
+        if (suites->hashSigAlgo[i] != MLDSA_SA_MAJOR)
+            continue;
+        if (suites->hashSigAlgo[i + 1] == MLDSA_44_SA_MINOR)
+            have44 = 1;
+        else if (suites->hashSigAlgo[i + 1] == MLDSA_65_SA_MINOR)
+            have65 = 1;
+        else if (suites->hashSigAlgo[i + 1] == MLDSA_87_SA_MINOR)
+            have87 = 1;
+    }
+#ifndef WOLFSSL_NO_ML_DSA_44
+    ExpectIntEQ(have44, 1);
+#else
+    ExpectIntEQ(have44, 0);
+#endif
+#ifndef WOLFSSL_NO_ML_DSA_65
+    ExpectIntEQ(have65, 1);
+#else
+    ExpectIntEQ(have65, 0);
+#endif
+#ifndef WOLFSSL_NO_ML_DSA_87
+    ExpectIntEQ(have87, 1);
+#else
+    ExpectIntEQ(have87, 0);
+#endif
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A refused KeyUpdate send is reported and sent by the next write. */
 int test_tls13_update_keys_want_write(void)
 {

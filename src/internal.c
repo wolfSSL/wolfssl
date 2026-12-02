@@ -4262,12 +4262,18 @@ void InitSuitesHashSigAlgo(byte* hashSigAlgo, int haveSig, int tls1_2,
 #endif /* HAVE_FALCON */
 #ifdef WOLFSSL_HAVE_MLDSA
     if (haveSig & SIG_MLDSA) {
+    #ifndef WOLFSSL_NO_ML_DSA_44
         AddSuiteHashSigAlgo(hashSigAlgo, no_mac, mldsa_44_sa_algo,
             keySz, &idx);
+    #endif
+    #ifndef WOLFSSL_NO_ML_DSA_65
         AddSuiteHashSigAlgo(hashSigAlgo, no_mac, mldsa_65_sa_algo,
             keySz, &idx);
+    #endif
+    #ifndef WOLFSSL_NO_ML_DSA_87
         AddSuiteHashSigAlgo(hashSigAlgo, no_mac, mldsa_87_sa_algo,
             keySz, &idx);
+    #endif
     }
 #endif /* WOLFSSL_HAVE_MLDSA */
 #ifdef WOLFSSL_HAVE_SLHDSA
