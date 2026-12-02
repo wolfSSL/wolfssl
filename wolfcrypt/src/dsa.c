@@ -369,7 +369,6 @@ int wc_MakeDsaParameters(WC_RNG *rng, int modulus_size, DsaKey *dsa)
     unsigned char buf[(3072/WOLFSSL_BIT_SIZE)-32];
 #endif
     int     err, msize, qsize,
-            loop_check_prime = 0,
             check_prime = MP_NO;
 
 
@@ -480,7 +479,10 @@ int wc_MakeDsaParameters(WC_RNG *rng, int modulus_size, DsaKey *dsa)
                 err = mp_add(tmp, &dsa->p, &dsa->p);
                 if (err != MP_OKAY)
                     break;
-                loop_check_prime++;
+                /* tmp2 += 2, to keep p = (q * tmp2) + 1 */
+                err = mp_add_d(tmp2, 2, tmp2);
+                if (err != MP_OKAY)
+                    break;
             }
 
             err = WC_CHECK_FOR_INTR_SIGNALS();
@@ -488,14 +490,6 @@ int wc_MakeDsaParameters(WC_RNG *rng, int modulus_size, DsaKey *dsa)
                 break;
             WC_RELAX_LONG_LOOP();
         }
-    }
-
-    /* tmp2 += (2*loop_check_prime)
-     * to have p = (q * tmp2) + 1 prime
-     */
-    if (err == MP_OKAY) {
-        if (loop_check_prime)
-            err = mp_add_d(tmp2, 2 * (mp_digit)loop_check_prime, tmp2);
     }
 
     /* find a value g for which g^tmp2 != 1 */

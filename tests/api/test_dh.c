@@ -1060,6 +1060,7 @@ int test_wc_DhGenerateParams_and_ExportRaw(void)
     byte pOut[TEST_DH_BUF_SIZE], qOut[TEST_DH_BUF_SIZE];
     byte gOut[TEST_DH_BUF_SIZE];
     word32 pSz, qSz, gSz;
+    int i;
 
     XMEMSET(&dh, 0, sizeof(dh));
 
@@ -1071,6 +1072,15 @@ int test_wc_DhGenerateParams_and_ExportRaw(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_DhGenerateParams(&rng, 1024, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* Generated domain parameters must give a g of order q. */
+    for (i = 0; i < 4; i++) {
+        ExpectIntEQ(wc_DhGenerateParams(&rng, 1024, &dh), 0);
+        pSz = sizeof(pOut); qSz = sizeof(qOut); gSz = sizeof(gOut);
+        ExpectIntEQ(wc_DhExportParamsRaw(&dh, pOut, &pSz, qOut, &qSz, gOut,
+            &gSz), 0);
+        ExpectIntEQ(wc_DhCheckPubKey_ex(&dh, gOut, gSz, qOut, qSz), 0);
+    }
 
     ExpectIntEQ(wc_DhGenerateParams(&rng, 1024, &dh), 0);
     /* Generate again into the same key; the first values must be released,

@@ -219,12 +219,24 @@ int test_wc_MakeDsaKey(void)
 #if !defined(NO_DSA) && defined(WOLFSSL_KEY_GEN)
     DsaKey genKey;
     WC_RNG rng;
+#ifndef NO_DSA_PUBKEY_CHECK
+    int i;
+#endif
 
     XMEMSET(&genKey, 0, sizeof(genKey));
     XMEMSET(&rng, 0, sizeof(rng));
 
     ExpectIntEQ(wc_InitDsaKey(&genKey), 0);
     ExpectIntEQ(wc_InitRng(&rng), 0);
+
+#ifndef NO_DSA_PUBKEY_CHECK
+    /* Generated domain parameters must give a g of order q. */
+    for (i = 0; i < 4; i++) {
+        ExpectIntEQ(wc_MakeDsaParameters(&rng, ONEK_BUF, &genKey), 0);
+        ExpectIntEQ(wc_MakeDsaKey(&rng, &genKey), 0);
+        ExpectIntEQ(wc_DsaCheckPubKey(&genKey), 0);
+    }
+#endif
 
     ExpectIntEQ(wc_MakeDsaParameters(&rng, ONEK_BUF, &genKey), 0);
     /* Generate again into the same key; the first values must be released,
