@@ -203,6 +203,7 @@ int test_tls13_ticket_psk_modes_uses_policy(void);
 int test_tls13_ecdsa_scheme_curve_binding(void);
 int test_tls13_mldsa_scheme_level_binding(void);
 int test_tls13_falcon_scheme_level_binding(void);
+int test_tls13_mldsa_sigalgs_compiled_levels(void);
 int test_tls13_new_session_ticket_max_fragment(void);
 int test_tls13_psk_cb_no_cipher_name(void);
 int test_tls13_send_session_ticket_psk_modes(void);
@@ -433,6 +434,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_ecdsa_scheme_curve_binding), \
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_scheme_level_binding), \
     TEST_DECL_GROUP("tls13", test_tls13_falcon_scheme_level_binding), \
+    TEST_DECL_GROUP("tls13", test_tls13_mldsa_sigalgs_compiled_levels), \
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_max_fragment), \
     TEST_DECL_GROUP("tls13", test_tls13_psk_cb_no_cipher_name), \
     TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_offered), \
