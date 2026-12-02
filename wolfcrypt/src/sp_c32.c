@@ -32214,6 +32214,23 @@ static void sp_384_norm_15(sp_digit* a)
 #endif /* WOLFSSL_SP_SMALL */
 }
 
+#ifndef WOLFSSL_SP_SMALL
+/* Move the bits above 26 in each word into the next word, once.
+ *
+ * @param [in, out] a  Array of sp_digit to carry.
+ */
+static void sp_384_norm_carry_15(sp_digit* a)
+{
+    int i;
+
+    a[14] += a[13] >> 26;
+    for (i = 13; i > 0; i--) {
+        a[i] = (a[i] & 0x3ffffff) + (a[i-1] >> 26);
+    }
+    a[0] &= 0x3ffffff;
+}
+#endif /* !WOLFSSL_SP_SMALL */
+
 /* Shift the result in the high 384 bits down to the bottom.
  *
  * @param [out] r  A single precision number.
@@ -32273,6 +32290,11 @@ static void sp_384_mont_reduce_order_15(sp_digit* a, const sp_digit* m, sp_digit
         mu = (sp_digit)(((sp_uint32)a[i] * (sp_uint32)mp) & 0x3ffffff);
         sp_384_mul_add_15(a+i, m, mu);
         a[i+1] += a[i] >> 26;
+#ifndef WOLFSSL_SP_SMALL
+        if ((i & 7) == 7) {
+            sp_384_norm_carry_15(a + i + 1);
+        }
+#endif /* !WOLFSSL_SP_SMALL */
     }
     mu = (sp_digit)(((sp_uint32)a[i] * (sp_uint32)mp) & 0xfffffL);
     sp_384_mul_add_15(a+i, m, mu);
@@ -39755,6 +39777,23 @@ SP_NOINLINE static void sp_521_mul_add_21(sp_digit* r, const sp_digit* a,
 #endif /* WOLFSSL_SP_SMALL */
 }
 
+#ifndef WOLFSSL_SP_SMALL
+/* Move the bits above 25 in each word into the next word, once.
+ *
+ * @param [in, out] a  Array of sp_digit to carry.
+ */
+static void sp_521_norm_carry_21(sp_digit* a)
+{
+    int i;
+
+    a[20] += a[19] >> 25;
+    for (i = 19; i > 0; i--) {
+        a[i] = (a[i] & 0x1ffffff) + (a[i-1] >> 25);
+    }
+    a[0] &= 0x1ffffff;
+}
+#endif /* !WOLFSSL_SP_SMALL */
+
 /* Shift the result in the high 521 bits down to the bottom.
  *
  * @param [out] r  A single precision number.
@@ -39833,6 +39872,11 @@ static void sp_521_mont_reduce_order_21(sp_digit* a, const sp_digit* m, sp_digit
         mu = (sp_digit)(((sp_uint32)a[i] * (sp_uint32)mp) & 0x1ffffff);
         sp_521_mul_add_21(a+i, m, mu);
         a[i+1] += a[i] >> 25;
+#ifndef WOLFSSL_SP_SMALL
+        if ((i & 15) == 15) {
+            sp_521_norm_carry_21(a + i + 1);
+        }
+#endif /* !WOLFSSL_SP_SMALL */
     }
     mu = (sp_digit)(((sp_uint32)a[i] * (sp_uint32)mp) & 0x1fffffL);
     sp_521_mul_add_21(a+i, m, mu);
@@ -48496,6 +48540,23 @@ static void sp_1024_norm_42(sp_digit* a)
 #endif /* WOLFSSL_SP_SMALL */
 }
 
+#ifndef WOLFSSL_SP_SMALL
+/* Move the bits above 25 in each word into the next word, once.
+ *
+ * @param [in, out] a  Array of sp_digit to carry.
+ */
+static void sp_1024_norm_carry_42(sp_digit* a)
+{
+    int i;
+
+    a[41] += a[40] >> 25;
+    for (i = 40; i > 0; i--) {
+        a[i] = (a[i] & 0x1ffffff) + (a[i-1] >> 25);
+    }
+    a[0] &= 0x1ffffff;
+}
+#endif /* !WOLFSSL_SP_SMALL */
+
 /* Shift the result in the high 1024 bits down to the bottom.
  *
  * @param [out] r  A single precision number.
@@ -48556,6 +48617,11 @@ static void sp_1024_mont_reduce_42(sp_digit* a, const sp_digit* m, sp_digit mp)
             mu = (sp_digit)(((sp_uint32)a[i] * (sp_uint32)mp) & 0x1ffffff);
             sp_1024_mul_add_42(a+i, m, mu);
             a[i+1] += a[i] >> 25;
+#ifndef WOLFSSL_SP_SMALL
+            if ((i & 15) == 15) {
+                sp_1024_norm_carry_42(a + i + 1);
+            }
+#endif /* !WOLFSSL_SP_SMALL */
         }
         mu = (sp_digit)(((sp_uint32)a[i] * (sp_uint32)mp) & 0xffffffL);
         sp_1024_mul_add_42(a+i, m, mu);
@@ -48567,6 +48633,11 @@ static void sp_1024_mont_reduce_42(sp_digit* a, const sp_digit* m, sp_digit mp)
             mu = (sp_digit)(a[i] & 0x1ffffff);
             sp_1024_mul_add_42(a+i, m, mu);
             a[i+1] += a[i] >> 25;
+#ifndef WOLFSSL_SP_SMALL
+            if ((i & 15) == 15) {
+                sp_1024_norm_carry_42(a + i + 1);
+            }
+#endif /* !WOLFSSL_SP_SMALL */
         }
         mu = (sp_digit)(a[i] & 0xffffffL);
         sp_1024_mul_add_42(a+i, m, mu);
