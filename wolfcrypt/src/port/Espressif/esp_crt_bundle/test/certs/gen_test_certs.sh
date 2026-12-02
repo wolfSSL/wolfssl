@@ -25,7 +25,8 @@
 #
 # test_roots.pem goes into the test bundle. Each x_*.pem is a chain as a
 # server sends it: an intermediate, then a cross-signed top cert whose issuer
-# ("Untrusted Root") is not in the bundle.
+# ("Untrusted Root") is not in the bundle. x_cross_only.pem is the
+# cross-signed top cert alone, sent as the peer cert.
 
 set -e
 OUT=$(cd "$(dirname "$0")" && pwd)
@@ -107,6 +108,8 @@ chain() {
 }
 
 chain ok "/O=wolfSSL Test/CN=Test Root" root
+# The cross-sign alone, as the peer cert: nothing below it to verify.
+cp ok_cross.pem "$OUT/x_cross_only.pem"
 # Keeps Test Root's subject key ID, so only the key differs.
 chain other_key "/O=wolfSSL Test/CN=Test Root" other \
     "subjectKeyIdentifier=$(skid root.pem)"
