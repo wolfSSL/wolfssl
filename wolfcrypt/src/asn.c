@@ -26465,6 +26465,18 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         cert->isCSR = 1;
 #endif
 
+#if defined(WC_ASN_UNKNOWN_EXT_CB) && !defined(WOLFCRYPT_ONLY)
+    /* Use the cert manager's unknown extension callbacks when the cert has
+     * none of its own. */
+    if (cm != NULL && cert->unknownExtCallback == NULL &&
+            cert->unknownExtCallback32 == NULL &&
+            cert->unknownExtCallbackEx == NULL &&
+            cert->unknownExtCallback32Ex == NULL) {
+        cert->unknownExtCallback = cm->unknownExtCallback;
+        cert->unknownExtCallback32 = cm->unknownExtCallback32;
+    }
+#endif
+
     if (cert->sigCtx.state == SIG_STATE_BEGIN) {
 #ifndef WOLFSSL_ASN_TEMPLATE
 #ifndef WOLFSSL_NO_ASN_STRICT

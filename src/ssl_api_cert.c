@@ -2409,7 +2409,8 @@ byte* wolfSSL_get_chain_cert(WOLFSSL_X509_CHAIN* chain, int idx)
 
 /* Decode DER certificate data into a WOLFSSL_X509 object. Defined in
  * src/ssl.c. */
-static int DecodeToX509(WOLFSSL_X509* x509, const byte* in, int len);
+static int DecodeToX509(WOLFSSL_X509* x509, const byte* in, int len,
+    WOLFSSL_CERT_MANAGER* cm);
 
 /* Get the certificate at an index in a chain as a new X509 object.
  *
@@ -2438,7 +2439,7 @@ WOLFSSL_X509* wolfSSL_get_chain_X509(WOLFSSL_X509_CHAIN* chain, int idx)
              * InitX509 (and we still own the buffer for X509_free). */
             InitX509(x509, 1, NULL);
             if (DecodeToX509(x509, chain->certs[idx].buffer,
-                             chain->certs[idx].length) != 0) {
+                             chain->certs[idx].length, NULL) != 0) {
                 WOLFSSL_MSG("Failed to decode cert");
                 wolfSSL_X509_free(x509);
                 x509 = NULL;
@@ -3004,12 +3005,15 @@ int CertSetupCbWrapper(WOLFSSL* ssl)
  * @param [in, out] x509  WOLFSSL_X509 object to decode into.
  * @param [in]      in    X509 DER data.
  * @param [in]      len   Length of the X509 DER data.
+ * @param [in]      cm    Cert manager for the unknown extension callbacks.
+ *                        May be NULL.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when x509 or in is NULL, or len is not positive.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  Other negative value when the certificate cannot be parsed.
  */
-static int DecodeToX509(WOLFSSL_X509* x509, const byte* in, int len)
+static int DecodeToX509(WOLFSSL_X509* x509, const byte* in, int len,
+    WOLFSSL_CERT_MANAGER* cm)
 {
     int ret = 0;
     WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
@@ -3028,7 +3032,7 @@ static int DecodeToX509(WOLFSSL_X509* x509, const byte* in, int len)
         /* Create a DecodedCert object and copy fields into WOLFSSL_X509
          * object. */
         InitDecodedCert(cert, (byte*)in, (word32)len, NULL);
-        ret = ParseCertRelative(cert, CERT_TYPE, 0, NULL, NULL);
+        ret = ParseCertRelative(cert, CERT_TYPE, 0, cm, NULL);
         if (ret == 0) {
         /* Check if x509 was not previously initialized by wolfSSL_X509_new() */
             if (x509->dynamicMemory != TRUE) {
@@ -3072,7 +3076,7 @@ static WOLFSSL_X509* LoadPeerCert(WOLFSSL* ssl)
         WOLFSSL_X509* x509 = wolfSSL_X509_new_ex(ssl->heap);
         if ((x509 != NULL) && (DecodeToX509(x509,
                 ssl->session->chain.certs[0].buffer,
-                ssl->session->chain.certs[0].length) == 0)) {
+                ssl->session->chain.certs[0].length, SSL_CM(ssl)) == 0)) {
             FreePeerCert(ssl);
             ssl->peerCert = x509;
             peer = x509;
@@ -3083,7 +3087,7 @@ static WOLFSSL_X509* LoadPeerCert(WOLFSSL* ssl)
         }
         #else
         if (DecodeToX509(peer, ssl->session->chain.certs[0].buffer,
-                ssl->session->chain.certs[0].length) != 0) {
+                ssl->session->chain.certs[0].length, SSL_CM(ssl)) != 0) {
             peer = NULL;
         }
         #endif
@@ -3261,7 +3265,7 @@ static int PushPeerCertToChain(WOLFSSL* ssl, int idx, WOLFSSL_STACK* sk,
         }
         else {
             ret = DecodeToX509(x509, ssl->session->chain.certs[idx].buffer,
-                ssl->session->chain.certs[idx].length);
+                ssl->session->chain.certs[idx].length, SSL_CM(ssl));
         }
     }
 
