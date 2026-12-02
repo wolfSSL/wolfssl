@@ -1304,15 +1304,68 @@ static int checkPad(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *buff)
 }
 
 #if (defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || \
-     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)) && \
+     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM) || \
+     defined(HAVE_ARIA)) && \
     ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || FIPS_VERSION_GE(2,0))
+/* Advance only the 64-bit invocation field so a wrap never alters the fixed
+ * field, as OpenSSL does for EVP_CTRL_GCM_IV_GEN. */
 static WC_INLINE void IncCtr(byte* ctr, word32 ctrSz)
 {
     int i;
-    for (i = (int)ctrSz-1; i >= 0; i--) {
+    int end = (ctrSz > 8) ? (int)ctrSz - 8 : 0;
+    for (i = (int)ctrSz-1; i >= end; i--) {
         if (++ctr[i])
             break;
     }
+}
+#endif
+
+#if defined(HAVE_AESGCM) && defined(WOLFSSL_AESGCM_STREAM) && \
+    ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || FIPS_VERSION_GE(2,0))
+/* wc_AesGcmEncryptFinal advances the whole nonce; keep the fixed field as
+ * IncCtr does. A failed final still advances (Update may have exposed
+ * ciphertext); any nonce value skipped that way is intended, never reused. */
+static int EvpAesGcmEncryptFinal(WOLFSSL_EVP_CIPHER_CTX* ctx)
+{
+    int ret;
+    byte fixed[WC_AES_BLOCK_SIZE];
+    word32 fixedSz = 0;
+
+    if (ctx->cipher.aes.nonceSz > 8) {
+        fixedSz = ctx->cipher.aes.nonceSz - 8;
+    }
+    if (fixedSz > sizeof(fixed)) {
+        return BAD_FUNC_ARG;
+    }
+    XMEMCPY(fixed, ctx->cipher.aes.reg, fixedSz);
+    ret = wc_AesGcmEncryptFinal(&ctx->cipher.aes, ctx->authTag,
+        (word32)ctx->authTagSz);
+    if (ret == 0) {
+        XMEMCPY(ctx->cipher.aes.reg, fixed, fixedSz);
+    }
+    else {
+        IncCtr((byte*)ctx->cipher.aes.reg, ctx->cipher.aes.nonceSz);
+    }
+    return ret;
+}
+#endif
+
+#if (defined(HAVE_AESCCM) && ((!defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)) || FIPS_VERSION_GE(2,0))) || \
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
+/* Drops a message rejected for a consumed IV so none of it carries over. */
+static void EvpAeadDiscardMessage(WOLFSSL_EVP_CIPHER_CTX* ctx)
+{
+    if (ctx->authBuffer != NULL) {
+        ForceZero(ctx->authBuffer, (word32)ctx->authBufferLen);
+    }
+    XFREE(ctx->authBuffer, NULL, DYNAMIC_TYPE_OPENSSL);
+    ctx->authBuffer = NULL;
+    ctx->authBufferLen = 0;
+    XFREE(ctx->authIn, NULL, DYNAMIC_TYPE_OPENSSL);
+    ctx->authIn = NULL;
+    ctx->authInSz = 0;
+    ctx->authIncIv = 0;
 }
 #endif
 
@@ -1362,9 +1415,15 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ctx->authBuffer = NULL;
                 ctx->authBufferLen = 0;
 
-                if (ctx->authIncIv) {
+                /* Only a failed open keeps its IV; a failed seal may have
+                 * exposed ciphertext. */
+                if (((ret == WOLFSSL_SUCCESS) || ctx->enc) && ctx->authIncIv) {
                     IncCtr((byte*)ctx->cipher.aes.reg, ctx->cipher.aes.nonceSz);
                     ctx->authIncIv = 0;
+                }
+                else if (ctx->enc) {
+                    /* IV_GEN must not reissue this sealed nonce. */
+                    ctx->authIvUsed = 1;
                 }
             }
             else {
@@ -1374,13 +1433,12 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
             /* No data to return - all handled in Update. */
             *outl = 0;
             if (ctx->enc) {
-                ret = wc_AesGcmEncryptFinal(&ctx->cipher.aes, ctx->authTag,
-                    (word32)ctx->authTagSz);
+                ret = EvpAesGcmEncryptFinal(ctx);
             }
             else {
                 ret = wc_AesGcmDecryptFinal(&ctx->cipher.aes, ctx->authTag,
                     (word32)ctx->authTagSz);
-                if (ctx->authIncIv) {
+                if ((ret == 0) && ctx->authIncIv) {
                     IncCtr((byte*)ctx->cipher.aes.reg, ctx->cipher.aes.nonceSz);
                 }
             }
@@ -1399,7 +1457,7 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ret = WOLFSSL_FAILURE;
             }
 #endif /* WOLFSSL_AESGCM_STREAM */
-            if (ret == WOLFSSL_SUCCESS) {
+            if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
                 if (ctx->authIncIv) {
                     ctx->authIncIv = 0;
                 }
@@ -1419,6 +1477,12 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
         case WC_AES_128_CCM_TYPE:
         case WC_AES_192_CCM_TYPE:
         case WC_AES_256_CCM_TYPE:
+            if (ctx->enc && ctx->authIvUsed) {
+                EvpAeadDiscardMessage(ctx);
+                *outl = 0;
+                ret = WOLFSSL_FAILURE;
+                break;
+            }
             if ((ctx->authBuffer && ctx->authBufferLen > 0)
              || (ctx->authBufferLen == 0)) {
                 if (ctx->authBufferLen > 0 && out == NULL) {
@@ -1453,23 +1517,24 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ctx->authBuffer = NULL;
                 ctx->authBufferLen = 0;
 
+                /* Only a failed open keeps its IV; a failed seal may have
+                 * exposed ciphertext. */
                 if (ctx->authIncIv) {
-                    IncCtr((byte*)ctx->cipher.aes.reg, ctx->cipher.aes.nonceSz);
-                    ctx->authIncIv = 0;
+                    if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
+                        IncCtr(ctx->iv, (word32)ctx->ivSz);
+                    }
+                }
+                else {
+                    ctx->authIvUsed = 1;
                 }
             }
             else {
                 *outl = 0;
             }
-            if (ret == WOLFSSL_SUCCESS) {
-                if (ctx->authIncIv) {
-                    ctx->authIncIv = 0;
-                }
-                else {
-                    /* Clear IV, since IV reuse is not recommended
-                     * for AES CCM. */
-                    XMEMSET(ctx->iv, 0, WC_AES_BLOCK_SIZE);
-                }
+            if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
+                /* ctx->iv stays for a NULL-IV decrypt reinit; authIvUsed
+                 * blocks encrypting under it again. */
+                ctx->authIncIv = 0;
                 if (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS) {
                     ret = WOLFSSL_FAILURE;
                 }
@@ -1517,18 +1582,20 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ctx->authBuffer = NULL;
                 ctx->authBufferLen = 0;
 
-                if (ctx->authIncIv) {
+                /* Only a failed open keeps its IV. */
+                if (((ret == WOLFSSL_SUCCESS) || ctx->enc) && ctx->authIncIv) {
                     IncCtr((byte*)ctx->cipher.aria.nonce,
                            ctx->cipher.aria.nonceSz);
-                    ctx->authIncIv = 0;
                 }
             }
             else {
                 *outl = 0;
             }
-            if (ret == WOLFSSL_SUCCESS) {
+            if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
                 if (ctx->authIncIv) {
+                    /* The advanced nonce has not sealed a record yet. */
                     ctx->authIncIv = 0;
+                    ctx->authIvUsed = 0;
                 }
                 else {
                     /* Clear IV since ARIA GCM must not reuse an IV. */
@@ -1574,6 +1641,12 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
 #endif
 #ifdef WOLFSSL_SM4_GCM
         case WC_SM4_GCM_TYPE:
+            if (ctx->enc && ctx->authIvUsed) {
+                EvpAeadDiscardMessage(ctx);
+                *outl = 0;
+                ret = WOLFSSL_FAILURE;
+                break;
+            }
             if ((ctx->authBuffer && ctx->authBufferLen > 0) ||
                      (ctx->authBufferLen == 0)) {
                 if (ctx->enc)
@@ -1600,21 +1673,27 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ctx->authBuffer = NULL;
                 ctx->authBufferLen = 0;
 
+                /* SM4 AEAD nonce lives only in ctx->iv; only a failed open
+                 * keeps it. */
                 if (ctx->authIncIv) {
-                    IncCtr((byte*)ctx->cipher.sm4.iv, ctx->cipher.sm4.nonceSz);
-                    ctx->authIncIv = 0;
+                    if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
+                        IncCtr(ctx->iv, (word32)ctx->ivSz);
+                    }
+                }
+                else {
+                    ctx->authIvUsed = 1;
                 }
             }
             else {
                 *outl = 0;
             }
-            if (ret == WOLFSSL_SUCCESS) {
+            if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
                 if (ctx->authIncIv) {
                     ctx->authIncIv = 0;
                 }
                 else {
-                    /* Clear IV, since IV reuse is not recommended for SM4 GCM.
-                     */
+                    /* Clear IV, since IV reuse is not recommended
+                     * for SM4 GCM. */
                     XMEMSET(ctx->iv, 0, SM4_BLOCK_SIZE);
                 }
                 if (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS) {
@@ -1625,6 +1704,12 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
 #endif
 #ifdef WOLFSSL_SM4_CCM
         case WC_SM4_CCM_TYPE:
+            if (ctx->enc && ctx->authIvUsed) {
+                EvpAeadDiscardMessage(ctx);
+                *outl = 0;
+                ret = WOLFSSL_FAILURE;
+                break;
+            }
             if ((ctx->authBuffer && ctx->authBufferLen > 0) ||
                     (ctx->authBufferLen == 0)) {
                 if (ctx->enc)
@@ -1651,15 +1736,21 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                 ctx->authBuffer = NULL;
                 ctx->authBufferLen = 0;
 
+                /* SM4 AEAD nonce lives only in ctx->iv; only a failed open
+                 * keeps it. */
                 if (ctx->authIncIv) {
-                    IncCtr((byte*)ctx->cipher.sm4.iv, ctx->cipher.sm4.nonceSz);
-                    ctx->authIncIv = 0;
+                    if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
+                        IncCtr(ctx->iv, (word32)ctx->ivSz);
+                    }
+                }
+                else {
+                    ctx->authIvUsed = 1;
                 }
             }
             else {
                 *outl = 0;
             }
-            if (ret == WOLFSSL_SUCCESS) {
+            if ((ret == WOLFSSL_SUCCESS) || ctx->enc) {
                 if (ctx->authIncIv) {
                     ctx->authIncIv = 0;
                 }
@@ -1744,10 +1835,12 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
 
     if (ret == WOLFSSL_SUCCESS) {
 #if (defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || \
-     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)) && \
+     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM) || \
+     defined(HAVE_ARIA)) && \
         ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) \
             || FIPS_VERSION_GE(2,0))
         byte tmp = 0;
+        int tagSz = ctx->authTagSz;
 
         /*
          * This flag needs to retain its value between wolfSSL_EVP_CipherFinal
@@ -1771,6 +1864,11 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
         #ifdef WOLFSSL_SM4_CCM
             || ctx->cipherType == WC_SM4_CCM_TYPE
         #endif
+        #ifdef HAVE_ARIA
+            || ctx->cipherType == WC_ARIA_128_GCM_TYPE ||
+            ctx->cipherType == WC_ARIA_192_GCM_TYPE ||
+            ctx->cipherType == WC_ARIA_256_GCM_TYPE
+        #endif
             ) {
             tmp = ctx->authIvGenEnable;
         }
@@ -1780,7 +1878,8 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
         ret = wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, -1);
 
 #if (defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || \
-     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)) && \
+     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM) || \
+     defined(HAVE_ARIA)) && \
     ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || FIPS_VERSION_GE(2,0))
         if (FALSE
         #ifdef HAVE_AESGCM
@@ -1799,8 +1898,15 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
         #ifdef WOLFSSL_SM4_CCM
             || ctx->cipherType == WC_SM4_CCM_TYPE
         #endif
+        #ifdef HAVE_ARIA
+            || ctx->cipherType == WC_ARIA_128_GCM_TYPE ||
+            ctx->cipherType == WC_ARIA_192_GCM_TYPE ||
+            ctx->cipherType == WC_ARIA_256_GCM_TYPE
+        #endif
             ) {
             ctx->authIvGenEnable = (tmp == 1);
+            /* The re-init above also resets a caller-selected tag length. */
+            ctx->authTagSz = tagSz;
         }
 #endif
     }
@@ -6741,7 +6847,10 @@ void wolfSSL_EVP_init(void)
                                     int arg, void *ptr)
     {
         int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
-#if defined(HAVE_AESGCM) || (defined(HAVE_CHACHA) && defined(HAVE_POLY1305))
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM) || \
+    (defined(HAVE_CHACHA) && defined(HAVE_POLY1305))
+        int authTagSz;
 #ifndef WC_NO_RNG
         WC_RNG rng;
 #endif
@@ -6800,11 +6909,15 @@ void wolfSSL_EVP_init(void)
                 ret = wolfSSL_EVP_CIPHER_CTX_set_iv_length(ctx, arg);
                 break;
 
-#if defined(HAVE_AESGCM) || defined(WOLFSSL_SM4_GCM) || \
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM) || \
     (defined(HAVE_CHACHA) && defined(HAVE_POLY1305))
             case WOLFSSL_EVP_CTRL_AEAD_SET_IV_FIXED:
-                if ((ctx->flags & WOLFSSL_EVP_CIPH_FLAG_AEAD_CIPHER) == 0)
+                if (((ctx->flags & WOLFSSL_EVP_CIPH_FLAG_AEAD_CIPHER) == 0) ||
+                        (ptr == NULL))
                     break;
+                /* Re-initializing the cipher IV resets the tag length. */
+                authTagSz = ctx->authTagSz;
                 if (arg == -1) {
                     /* arg == -1 copies ctx->ivSz from ptr */
                     ret = wolfSSL_EVP_CIPHER_CTX_set_iv(ctx, (byte*)ptr, ctx->ivSz);
@@ -6827,6 +6940,12 @@ void wolfSSL_EVP_init(void)
                     }
                     if (wc_RNG_GenerateBlock(&rng, ctx->iv + arg,
                             (word32)(ctx->ivSz - arg)) == 0) {
+                    #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || \
+                        defined(HAVE_ARIA) || defined(WOLFSSL_SM4_GCM) || \
+                        defined(WOLFSSL_SM4_CCM)
+                        ctx->authIvUsed = 0;
+                        ctx->authIncIv = 0;
+                    #endif
                         ret = WOLFSSL_SUCCESS;
                     } else {
                         /* rng is freed immediately after if block so no need
@@ -6839,8 +6958,19 @@ void wolfSSL_EVP_init(void)
                         ret = WOLFSSL_FAILURE;
                         break;
                     }
+                    if (ret == WOLFSSL_SUCCESS) {
+                        ret = wolfSSL_EVP_CipherInit(ctx, NULL, NULL, ctx->iv,
+                                                     -1);
+                    }
                 }
-            #if defined(HAVE_AESGCM) || defined(WOLFSSL_SM4_GCM)
+#endif /* !WC_NO_RNG */
+                if (ret == WOLFSSL_SUCCESS) {
+                    ctx->authTagSz = authTagSz;
+                }
+#ifndef WC_NO_RNG
+            #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || \
+                defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM) || \
+                defined(HAVE_ARIA)
                 if (ret == WOLFSSL_SUCCESS) {
                     /*
                      * OpenSSL requires that a EVP_CTRL_AEAD_SET_IV_FIXED
@@ -6848,13 +6978,19 @@ void wolfSSL_EVP_init(void)
                      * This flag is used to enforce that.
                      */
                     ctx->authIvGenEnable = 1;
+                    /* A new IV supersedes any generated one not yet used. */
+                    ctx->authIncIv = 0;
+                    ctx->authIvUsed = 0;
                 }
             #endif
 #endif /* !WC_NO_RNG */
                 break;
-#endif /* HAVE_AESGCM || WOLFSSL_SM4_GCM || (HAVE_CHACHA && HAVE_POLY1305) */
-#if (defined(HAVE_AESGCM) || defined(WOLFSSL_SM4_GCM)) && !defined(_WIN32) && \
-    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(2,0))
+#endif /* HAVE_AESGCM || HAVE_AESCCM || WOLFSSL_SM4_GCM || WOLFSSL_SM4_CCM ||
+        * (HAVE_CHACHA && HAVE_POLY1305) */
+#if (defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
+     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)) && \
+    !defined(_WIN32) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GE(2,0))
             /*
              * Using EVP_CTRL_GCM_IV_GEN is a way to do AES-GCM encrypt/decrypt
              * multiple times with EVP_Cipher without having to call
@@ -6864,17 +7000,64 @@ void wolfSSL_EVP_init(void)
             case WOLFSSL_EVP_CTRL_GCM_IV_GEN:
                 if ((ctx->flags & WOLFSSL_EVP_CIPH_FLAG_AEAD_CIPHER) == 0)
                     break;
+            #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
+                if (ctx->cipherType == WC_CHACHA20_POLY1305_TYPE) {
+                    WOLFSSL_MSG("IV generation not supported for "
+                                "ChaCha20-Poly1305");
+                    break;
+                }
+            #endif
                 if (!ctx->authIvGenEnable) {
                     WOLFSSL_MSG("Must use EVP_CTRL_AEAD_SET_IV_FIXED before "
                                 "EVP_CTRL_GCM_IV_GEN");
                     break;
                 }
+            #if defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
+                if ((ctx->cipherType == WC_SM4_GCM_TYPE) ||
+                        (ctx->cipherType == WC_SM4_CCM_TYPE)) {
+                    if (!ctx->cipher.sm4.keySet || ctx->ivSz == 0) {
+                        WOLFSSL_MSG("Key or IV not set");
+                        break;
+                    }
+                }
+                else
+            #endif
+            #ifdef HAVE_ARIA
+                if ((ctx->cipherType == WC_ARIA_128_GCM_TYPE) ||
+                        (ctx->cipherType == WC_ARIA_192_GCM_TYPE) ||
+                        (ctx->cipherType == WC_ARIA_256_GCM_TYPE)) {
+                    if (ctx->cipher.aria.hKey == NULL || ctx->ivSz == 0) {
+                        WOLFSSL_MSG("Key or IV not set");
+                        break;
+                    }
+                }
+                else
+            #endif
+            #ifndef NO_AES
                 if (ctx->cipher.aes.keylen == 0 || ctx->ivSz == 0) {
                     WOLFSSL_MSG("Key or IV not set");
                     break;
                 }
+            #else
+                {
+                    WOLFSSL_MSG("IV generation not supported for this cipher");
+                    break;
+                }
+            #endif
                 if (ptr == NULL) {
                     WOLFSSL_MSG("Destination buffer for IV bytes NULL.");
+                    break;
+                }
+                if (ctx->authIvUsed) {
+                    WOLFSSL_MSG("IV already used to seal a record");
+                    break;
+                }
+                if (ctx->authIncIv) {
+                    /* OpenSSL advances the counter on every IV_GEN; we instead
+                     * refuse a second IV_GEN before the generated IV is used so
+                     * a caller cannot silently skip and waste a nonce. */
+                    WOLFSSL_MSG("EVP_CTRL_GCM_IV_GEN called twice without a "
+                                "cipher operation");
                     break;
                 }
                 if (arg <= 0 || arg > ctx->ivSz) {
@@ -6895,8 +7078,8 @@ void wolfSSL_EVP_init(void)
                 ctx->authIncIv = 1;
                 ret = WOLFSSL_SUCCESS;
                 break;
-#endif /* (HAVE_AESGCM || WOLFSSL_SM4_GCM) && !_WIN32 && !HAVE_SELFTEST &&
-        * !HAVE_FIPS || FIPS_VERSION >= 2)*/
+#endif /* (HAVE_AESGCM || HAVE_AESCCM || WOLFSSL_SM4_GCM || WOLFSSL_SM4_CCM) &&
+        * !_WIN32 && !HAVE_SELFTEST && (!HAVE_FIPS || FIPS_VERSION >= 2) */
             case WOLFSSL_EVP_CTRL_AEAD_SET_TAG:
                 if ((ctx->flags & WOLFSSL_EVP_CIPH_FLAG_AEAD_CIPHER) == 0)
                     break;
@@ -7135,6 +7318,7 @@ void wolfSSL_EVP_init(void)
             ctx->authInSz = 0;
             ctx->authIvGenEnable = 0;
             ctx->authIncIv = 0;
+            ctx->authIvUsed = 1;
 #endif
         }
 
@@ -7365,10 +7549,20 @@ void wolfSSL_EVP_init(void)
                         ctx->authTagSz, ctx->authIn,
                         ctx->authInSz);
             }
-            if (ctx->authIncIv) {
+            /* Only a failed open keeps its IV; a failed seal may have
+             * exposed ciphertext. */
+            if (((ret == 0) || ctx->enc) && ctx->authIncIv) {
                 IncCtr((byte*)ctx->cipher.aes.reg,
                        ctx->cipher.aes.nonceSz);
                 ctx->authIncIv = 0;
+            }
+            else if (ctx->enc) {
+                /* IV_GEN must not reissue this sealed nonce. */
+                ctx->authIvUsed = 1;
+            }
+            if ((ret != 0) && ctx->enc &&
+                    (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS)) {
+                WOLFSSL_MSG("wolfSSL_StoreExternalIV failed");
             }
         }
     #else
@@ -7406,8 +7600,7 @@ void wolfSSL_EVP_init(void)
         else {
             if (ctx->enc) {
                 /* Calculate authentication tag. */
-                ret = wc_AesGcmEncryptFinal(&ctx->cipher.aes,
-                    ctx->authTag, (word32)ctx->authTagSz);
+                ret = EvpAesGcmEncryptFinal(ctx);
                 /*
                  * wc_AesGcmEncryptFinal increments the IV in
                  * ctx->cipher.aes.reg, so we don't call IncCtr here.
@@ -7417,7 +7610,7 @@ void wolfSSL_EVP_init(void)
                 /* Calculate authentication tag and compare. */
                 ret = wc_AesGcmDecryptFinal(&ctx->cipher.aes,
                     ctx->authTag, (word32)ctx->authTagSz);
-                if (ctx->authIncIv) {
+                if ((ret == 0) && ctx->authIncIv) {
                     IncCtr((byte*)ctx->cipher.aes.reg,
                            ctx->cipher.aes.nonceSz);
                 }
@@ -7429,7 +7622,14 @@ void wolfSSL_EVP_init(void)
                 WOLFSSL_MSG("wc_AesGcmInit failed");
                 return WOLFSSL_FAILURE;
             }
-            ctx->authIncIv = 0;
+            /* Only a failed open keeps its generated IV for a retry. */
+            if ((ret == 0) || ctx->enc) {
+                ctx->authIncIv = 0;
+            }
+            if ((ret != 0) && ctx->enc &&
+                    (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS)) {
+                WOLFSSL_MSG("wolfSSL_StoreExternalIV failed");
+            }
         }
     #endif /* WOLFSSL_AESGCM_STREAM */
         if (src == NULL) {
@@ -7521,7 +7721,9 @@ void wolfSSL_EVP_init(void)
             WOLFSSL_MSG("wc_AesCcmSetNonce() failed");
             ret = WOLFSSL_FAILURE;
         }
-
+        if (ret == WOLFSSL_SUCCESS && iv && iv != ctx->iv) {
+            XMEMCPY(ctx->iv, iv, (size_t)ctx->ivSz);
+        }
         /*
          * OpenSSL clears this flag, which permits subsequent use of
          * EVP_CTRL_CCM_IV_GEN, when EVP_CipherInit is called with no key.
@@ -7545,6 +7747,10 @@ void wolfSSL_EVP_init(void)
         }
         else if (src != NULL && dst != NULL) {
             if (ctx->enc) {
+                if (ctx->authIvUsed) {
+                    EvpAeadDiscardMessage(ctx);
+                    return WC_NO_ERR_TRACE(BAD_STATE_E);
+                }
                 ret = wc_AesCcmEncrypt(&ctx->cipher.aes, dst, src,
                         len, ctx->iv, (word32)ctx->ivSz, ctx->authTag,
                         (word32)ctx->authTagSz, ctx->authIn,
@@ -7556,10 +7762,19 @@ void wolfSSL_EVP_init(void)
                         (word32)ctx->authTagSz, ctx->authIn,
                         (word32)ctx->authInSz);
             }
+            /* Only a failed open keeps its IV and AAD; a failed seal may
+             * have exposed ciphertext. */
             if (ctx->authIncIv) {
-                IncCtr((byte*)ctx->cipher.aes.reg,
-                       ctx->cipher.aes.nonceSz);
-                ctx->authIncIv = 0;
+                if ((ret == 0) || ctx->enc) {
+                    IncCtr(ctx->iv, (word32)ctx->ivSz);
+                    ctx->authIncIv = 0;
+                }
+            }
+            else {
+                ctx->authIvUsed = 1;
+            }
+            if ((ret == 0) || ctx->enc) {
+                EvpAeadDiscardMessage(ctx);
             }
         }
         if (src == NULL) {
@@ -7625,24 +7840,32 @@ void wolfSSL_EVP_init(void)
             ctx->enc = enc ? 1 : 0;
         }
 
-        switch(ctx->cipherType) {
-            case WC_ARIA_128_GCM_TYPE:
-                ret = wc_AriaInitCrypt(&ctx->cipher.aria, MC_ALGID_ARIA_128BITKEY);
-                break;
-            case WC_ARIA_192_GCM_TYPE:
-                ret = wc_AriaInitCrypt(&ctx->cipher.aria, MC_ALGID_ARIA_192BITKEY);
-                break;
-            case WC_ARIA_256_GCM_TYPE:
-                ret = wc_AriaInitCrypt(&ctx->cipher.aria, MC_ALGID_ARIA_256BITKEY);
-                break;
-            default:
-                WOLFSSL_MSG("Unimplemented cipherType");
-                return WOLFSSL_NOT_IMPLEMENTED; /* This should never happen */
-        }
-        if (ret != 0) {
-            WOLFSSL_MSG(MC_GetErrorString(ret));
-            WOLFSSL_MSG(MC_GetError(ctx->cipher.aria.hSession));
-            return WOLFSSL_FAILURE;
+        /* Re-opening the session destroys the key and nonce, so only a new
+         * cipher selection opens one; wc_AriaSetKey replaces the key. */
+        if ((type != NULL) || (ctx->cipher.aria.hSession == NULL)) {
+            switch(ctx->cipherType) {
+                case WC_ARIA_128_GCM_TYPE:
+                    ret = wc_AriaInitCrypt(&ctx->cipher.aria,
+                                           MC_ALGID_ARIA_128BITKEY);
+                    break;
+                case WC_ARIA_192_GCM_TYPE:
+                    ret = wc_AriaInitCrypt(&ctx->cipher.aria,
+                                           MC_ALGID_ARIA_192BITKEY);
+                    break;
+                case WC_ARIA_256_GCM_TYPE:
+                    ret = wc_AriaInitCrypt(&ctx->cipher.aria,
+                                           MC_ALGID_ARIA_256BITKEY);
+                    break;
+                default:
+                    /* This should never happen */
+                    WOLFSSL_MSG("Unimplemented cipherType");
+                    return WOLFSSL_NOT_IMPLEMENTED;
+            }
+            if (ret != 0) {
+                WOLFSSL_MSG(MC_GetErrorString(ret));
+                WOLFSSL_MSG(MC_GetError(ctx->cipher.aria.hSession));
+                return WOLFSSL_FAILURE;
+            }
         }
 
         if (key && wc_AriaSetKey(&ctx->cipher.aria, (byte *)key)) {
@@ -7652,6 +7875,10 @@ void wolfSSL_EVP_init(void)
         if (iv && wc_AriaGcmSetExtIV(&ctx->cipher.aria, iv, ctx->ivSz)) {
             WOLFSSL_MSG("wc_AriaGcmSetIV() failed");
             return WOLFSSL_FAILURE;
+        }
+        /* As for AES: a keyless init disarms EVP_CTRL_GCM_IV_GEN. */
+        if (key == NULL) {
+            ctx->authIvGenEnable = 0;
         }
 
         return WOLFSSL_SUCCESS;
@@ -7665,7 +7892,8 @@ void wolfSSL_EVP_init(void)
                                const byte* iv, int enc)
     {
         int ret = 0;
-#ifdef HAVE_ARIA
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
         int ivProvided = (iv != NULL);
 #endif
         (void)key;
@@ -7840,6 +8068,12 @@ void wolfSSL_EVP_init(void)
                 != WOLFSSL_SUCCESS) {
                 return WOLFSSL_FAILURE;
             }
+            if (ivProvided) {
+                ctx->authIvUsed = 0;
+                ctx->authIncIv = 0;
+            }
+            else if (type != NULL)
+                ctx->authIvUsed = 1;
         }
     #endif /* HAVE_AESCCM && ((!HAVE_FIPS && !HAVE_SELFTEST) ||
             * HAVE_FIPS_VERSION >= 2 */
@@ -8661,9 +8895,19 @@ void wolfSSL_EVP_init(void)
                     return WOLFSSL_FAILURE;
                 }
             }
-            if (iv != NULL) {
+            if ((iv != NULL) && (iv != ctx->iv)) {
                 XMEMCPY(ctx->iv, iv, (size_t)ctx->ivSz);
             }
+            /* As for AES: a keyless init disarms EVP_CTRL_GCM_IV_GEN. */
+            if (key == NULL) {
+                ctx->authIvGenEnable = 0;
+            }
+            if (ivProvided) {
+                ctx->authIvUsed = 0;
+                ctx->authIncIv = 0;
+            }
+            else if (type != NULL)
+                ctx->authIvUsed = 1;
         }
 #endif
 #ifdef WOLFSSL_SM4_CCM
@@ -8691,9 +8935,19 @@ void wolfSSL_EVP_init(void)
                     return WOLFSSL_FAILURE;
                 }
             }
-            if (iv != NULL) {
+            if ((iv != NULL) && (iv != ctx->iv)) {
                 XMEMCPY(ctx->iv, iv, (size_t)ctx->ivSz);
             }
+            /* As for AES: a keyless init disarms EVP_CTRL_GCM_IV_GEN. */
+            if (key == NULL) {
+                ctx->authIvGenEnable = 0;
+            }
+            if (ivProvided) {
+                ctx->authIvUsed = 0;
+                ctx->authIncIv = 0;
+            }
+            else if (type != NULL)
+                ctx->authIvUsed = 1;
         }
 #endif
 #ifndef NO_DES3
@@ -8808,6 +9062,14 @@ void wolfSSL_EVP_init(void)
             if (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS) {
                 return WOLFSSL_FAILURE;
             }
+        }
+#endif
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
+        if (ivProvided) {
+            /* A caller-supplied IV replaces any pending or sealed one. */
+            ctx->authIncIv = 0;
+            ctx->authIvUsed = 0;
         }
 #endif
         (void)ret; /* remove warning. If execution reaches this point, ret=0 */
@@ -8980,7 +9242,8 @@ void wolfSSL_EVP_init(void)
     }
 #endif
 
-#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || \
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM) || \
     (defined(HAVE_CHACHA) && defined(HAVE_POLY1305))
     /* returns WOLFSSL_SUCCESS on success, otherwise returns WOLFSSL_FAILURE */
     int wolfSSL_EVP_CIPHER_CTX_set_iv(WOLFSSL_EVP_CIPHER_CTX* ctx, byte* iv,
@@ -9058,7 +9321,7 @@ void wolfSSL_EVP_init(void)
 
         WOLFSSL_ENTER("wolfSSL_EVP_Cipher");
 
-        if (ctx == NULL) {
+        if (ctx == NULL || len > (word32)INT_MAX) {
             WOLFSSL_MSG("Bad argument.");
             return WOLFSSL_FATAL_ERROR;
         }
@@ -9221,15 +9484,35 @@ void wolfSSL_EVP_init(void)
                     if (ctx->cipher.aria.nonceSz == 0 || ctx->authIvUsed)
                         return WC_NO_ERR_TRACE(BAD_STATE_E);
                     ret = wc_AriaEncrypt(&ctx->cipher.aria, dst, src, len,
-                                         ctx->iv, ctx->ivSz, NULL, 0,
+                                         ctx->iv, ctx->ivSz, ctx->authIn,
+                                         (word32)ctx->authInSz,
                                          ctx->authTag, ctx->authTagSz);
-                    if (ret == 0)
-                        ctx->authIvUsed = 1;
+                    /* A failed seal may have exposed ciphertext too. */
+                    ctx->authIvUsed = 1;
                 }
                 else {
                     ret = wc_AriaDecrypt(&ctx->cipher.aria, dst, src, len,
-                                         ctx->iv, ctx->ivSz, NULL, 0,
+                                         ctx->iv, ctx->ivSz, ctx->authIn,
+                                         (word32)ctx->authInSz,
                                          ctx->authTag, ctx->authTagSz);
+                }
+                if (((ret == 0) || ctx->enc) && ctx->authIncIv) {
+                    IncCtr((byte*)ctx->cipher.aria.nonce,
+                           ctx->cipher.aria.nonceSz);
+                    ctx->authIncIv = 0;
+                    /* The advanced nonce has not sealed a record yet. */
+                    ctx->authIvUsed = 0;
+                    if ((ret != 0) &&
+                            (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS)) {
+                        WOLFSSL_MSG("wolfSSL_StoreExternalIV failed");
+                    }
+                }
+                /* AAD belongs to this record only; keep it for a retry. */
+                if (ret == 0) {
+                    if (ctx->authIn != NULL) {
+                        XMEMSET(ctx->authIn, 0, (size_t)ctx->authInSz);
+                    }
+                    ctx->authInSz = 0;
                 }
                 break;
 #endif /* HAVE_ARIA&& ((!HAVE_FIPS && !HAVE_SELFTEST) ||
@@ -9326,6 +9609,10 @@ void wolfSSL_EVP_init(void)
                 }
                 else if (src != NULL && dst != NULL) {
                     if (ctx->enc) {
+                        if (ctx->authIvUsed) {
+                            EvpAeadDiscardMessage(ctx);
+                            return WC_NO_ERR_TRACE(BAD_STATE_E);
+                        }
                         ret = wc_Sm4GcmEncrypt(&ctx->cipher.sm4, dst, src,
                                 len, ctx->iv, ctx->ivSz, ctx->authTag,
                                 ctx->authTagSz, ctx->authIn,
@@ -9337,11 +9624,29 @@ void wolfSSL_EVP_init(void)
                                 ctx->authTagSz, ctx->authIn,
                                 ctx->authInSz);
                     }
+                    /* Only a failed open keeps its IV and AAD. */
                     if (ctx->authIncIv) {
-                        IncCtr((byte*)ctx->cipher.sm4.iv,
-                               ctx->cipher.sm4.nonceSz);
-                        ctx->authIncIv = 0;
+                        if ((ret == 0) || ctx->enc) {
+                            IncCtr(ctx->iv, (word32)ctx->ivSz);
+                            ctx->authIncIv = 0;
+                        }
                     }
+                    else {
+                        ctx->authIvUsed = 1;
+                    }
+                    if ((ret == 0) || ctx->enc) {
+                        EvpAeadDiscardMessage(ctx);
+                    }
+                }
+                if (src == NULL) {
+                    /* Final call: drop the completed record's AAD. */
+                    if (ctx->authIn != NULL) {
+                        XMEMSET(ctx->authIn, 0, (size_t)ctx->authInSz);
+                    }
+                    ctx->authInSz = 0;
+                }
+                if ((ret == 0) && (src != NULL)) {
+                    ret = (int)len;
                 }
                 break;
 #endif
@@ -9354,6 +9659,10 @@ void wolfSSL_EVP_init(void)
                 }
                 else if (src != NULL && dst != NULL) {
                     if (ctx->enc) {
+                        if (ctx->authIvUsed) {
+                            EvpAeadDiscardMessage(ctx);
+                            return WC_NO_ERR_TRACE(BAD_STATE_E);
+                        }
                         ret = wc_Sm4CcmEncrypt(&ctx->cipher.sm4, dst, src,
                                 len, ctx->iv, ctx->ivSz, ctx->authTag,
                                 ctx->authTagSz, ctx->authIn,
@@ -9365,10 +9674,18 @@ void wolfSSL_EVP_init(void)
                                 ctx->authTagSz, ctx->authIn,
                                 ctx->authInSz);
                     }
+                    /* Only a failed open keeps its IV and AAD. */
                     if (ctx->authIncIv) {
-                        IncCtr((byte*)ctx->cipher.sm4.iv,
-                               ctx->cipher.sm4.nonceSz);
-                        ctx->authIncIv = 0;
+                        if ((ret == 0) || ctx->enc) {
+                            IncCtr(ctx->iv, (word32)ctx->ivSz);
+                            ctx->authIncIv = 0;
+                        }
+                    }
+                    else {
+                        ctx->authIvUsed = 1;
+                    }
+                    if ((ret == 0) || ctx->enc) {
+                        EvpAeadDiscardMessage(ctx);
                     }
                 }
                 if (src == NULL) {
@@ -9381,7 +9698,7 @@ void wolfSSL_EVP_init(void)
                     }
                     ctx->authInSz = 0;
                 }
-                if (ret == 0) {
+                if ((ret == 0) && (src != NULL)) {
                     ret = (int)len;
                 }
                 break;
