@@ -3155,6 +3155,18 @@ int test_wc_Pkcs11_SecretKeyPersist(void)
 #if defined(TEST_PKCS11_PERSIST_AES) || defined(TEST_PKCS11_PERSIST_HMAC)
     static unsigned char id[] = { 0x71 };
     static const byte secret[16] = { 0x01 };
+#if defined(TEST_PKCS11_PERSIST_AES) && defined(WC_PKCS11_FIND_WITH_ID_ONLY)
+    static CK_OBJECT_CLASS privClass = CKO_PRIVATE_KEY;
+    static CK_KEY_TYPE     ecType = CKK_EC;
+    static CK_BBOOL        onToken = CK_TRUE;
+    CK_ATTRIBUTE ecc[] = {
+        { CKA_CLASS,    &privClass, sizeof(privClass) },
+        { CKA_KEY_TYPE, &ecType,    sizeof(ecType)    },
+        { CKA_TOKEN,    &onToken,   sizeof(onToken)   },
+        { CKA_ID,       id,         sizeof(id)        }
+    };
+    CK_OBJECT_HANDLE eccObj = 0;
+#endif
     Pkcs11Token token;
     CK_FUNCTION_LIST func;
 #ifdef TEST_PKCS11_PERSIST_AES
@@ -3192,6 +3204,15 @@ int test_wc_Pkcs11_SecretKeyPersist(void)
     ExpectIntEQ(test_pkcs11_token_keys_protected(), 1);
     ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_AES_GCM, &aes), 0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 0);
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    /* An ECC key with the id neither blocks nor is deleted with the AES key. */
+    ExpectIntEQ(test_pkcs11_store_create(0, ecc, 4, &eccObj), CKR_OK);
+    ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_AES_GCM, 0, &aes,
+        1), 0);
+    ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_AES_GCM, &aes), 0);
+    ExpectNotNull(test_pkcs11_obj(eccObj));
+    ExpectIntEQ(test_pkcs11_count(CK_TRUE), 1);
+#endif
     wc_AesFree(&aes);
 #endif
 
@@ -3229,6 +3250,19 @@ int test_wc_Pkcs11_SecretKeyPersist(void)
         ExpectIntEQ(secObj->keyType, CKK_GENERIC_SECRET);
     ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_HMAC, &hmac), 0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 0);
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    /* A generic secret with a label as well as the id is deleted too. */
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(hmac.label, "mac", 3);
+        hmac.labelLen = 3;
+    }
+    ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_HMAC, 0, &hmac,
+        1), 0);
+    ExpectIntEQ(test_pkcs11_count(CK_TRUE), 1);
+    ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_HMAC, &hmac), 0);
+    ExpectIntEQ(test_pkcs11_count(CK_TRUE), 0);
+    hmac.labelLen = 0;
+#endif
     test_pkcs11_no_hmac_type = 0;
 
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_HMAC, 0, &hmac,
@@ -4224,6 +4258,9 @@ int test_wc_Pkcs11_KeyNames(void)
     static CK_KEY_TYPE     ecType = CKK_EC;
 #ifdef WC_PKCS11_FIND_WITH_ID_ONLY
     static CK_KEY_TYPE     rsaType = CKK_RSA;
+    static CK_KEY_TYPE     aesType = CKK_AES;
+    static CK_OBJECT_CLASS secClass = CKO_SECRET_KEY;
+    static CK_OBJECT_CLASS pubClass = CKO_PUBLIC_KEY;
     static byte            rsaId[] = { 0x71 };
 #endif
     static CK_BBOOL        onToken = CK_TRUE;
@@ -4243,7 +4280,22 @@ int test_wc_Pkcs11_KeyNames(void)
         { CKA_TOKEN,    &onToken,   sizeof(onToken)   },
         { CKA_ID,       rsaId,      sizeof(rsaId)     }
     };
+    CK_ATTRIBUTE rsaPub[] = {
+        { CKA_CLASS,    &pubClass,  sizeof(pubClass)  },
+        { CKA_KEY_TYPE, &rsaType,   sizeof(rsaType)   },
+        { CKA_TOKEN,    &onToken,   sizeof(onToken)   },
+        { CKA_ID,       rsaId,      sizeof(rsaId)     }
+    };
+    CK_ATTRIBUTE aes[] = {
+        { CKA_CLASS,    &secClass,  sizeof(secClass)  },
+        { CKA_KEY_TYPE, &aesType,   sizeof(aesType)   },
+        { CKA_TOKEN,    &onToken,   sizeof(onToken)   },
+        { CKA_ID,       rsaId,      sizeof(rsaId)     }
+    };
     CK_OBJECT_HANDLE rsaObj = 0;
+    CK_OBJECT_HANDLE rsaPubObj = 0;
+    CK_OBJECT_HANDLE aesObj = 0;
+    int ecObj = 0;
 #endif
     Pkcs11Token token;
     CK_FUNCTION_LIST func;
@@ -4295,12 +4347,30 @@ int test_wc_Pkcs11_KeyNames(void)
     /* With lookups by id only, an RSA key's id blocks an ECC key. */
     test_pkcs11_reset();
     ExpectIntEQ(test_pkcs11_store_create(0, rsa, 4, &rsaObj), CKR_OK);
+    ExpectIntEQ(test_pkcs11_store_create(0, rsaPub, 4, &rsaPubObj), CKR_OK);
+    ExpectIntEQ(test_pkcs11_store_create(0, aes, 4, &aesObj), CKR_OK);
     test_pkcs11_name_key(&key, 0x71, "");
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &key, 1),
         WC_NO_ERR_TRACE(BAD_STATE_E));
-    /* Deleting the id-only ECC key removes the RSA key its lookups find. */
+    /* Deleting the id-only ECC key removes both RSA keys and keeps the AES
+     * key with its id, which then does not block the ECC key. */
     ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_EC, &key), 0);
     ExpectNull(test_pkcs11_obj(rsaObj));
+    ExpectNull(test_pkcs11_obj(rsaPubObj));
+    ExpectNotNull(test_pkcs11_obj(aesObj));
+    ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &key, 1),
+        0);
+
+    /* An RSA key with the id that fails to be destroyed fails the delete
+     * after the ECC key is removed. */
+    test_pkcs11_reset();
+    ExpectIntEQ(test_pkcs11_store_create(0, rsa, 4, &rsaObj), CKR_OK);
+    ExpectIntNE(ecObj = test_pkcs11_add_token_key("", 0x71), 0);
+    test_pkcs11_fail_destroy_at = 2;
+    ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_EC, &key),
+        WC_NO_ERR_TRACE(WC_HW_E));
+    ExpectNull(test_pkcs11_obj((CK_OBJECT_HANDLE)ecObj));
+    ExpectNotNull(test_pkcs11_obj(rsaObj));
 #endif
 
     /* A certificate with the key's id does not block the key. */
@@ -4310,11 +4380,6 @@ int test_wc_Pkcs11_KeyNames(void)
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &key, 1),
         0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 3);
-#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
-    /* Deleting the id-only key keeps the certificate with its id. */
-    ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_EC, &key), 0);
-    ExpectNotNull(test_pkcs11_obj(certObj));
-#endif
 
     /* A delete only removes keys with both the id and the label. */
     test_pkcs11_reset();

@@ -179,9 +179,10 @@ int wc_Pkcs11StoreKey(Pkcs11Token* token, int type, int clear,
     type has, or the call fails with BAD_FUNC_ARG or BAD_STATE_E. A key with
     only the same id or only the same label, such as one another
     application made, blocks the key too. With WC_PKCS11_FIND_WITH_ID_ONLY,
-    a key of any type with the same id blocks it. The check and the create
-    are separate PKCS#11 calls, so sessions storing keys with the same id
-    or label at the same time can both succeed.
+    a key of another type with the same id blocks it if id lookups for the
+    key type search its class, as wc_Pkcs11DeleteKey describes. The check
+    and the create are separate PKCS#11 calls, so sessions storing keys
+    with the same id or label at the same time can both succeed.
 
     \return 0 on success.
     \return BAD_FUNC_ARG when token or key is NULL, or a persistent key has
@@ -267,8 +268,9 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key);
     from using that id or label. A key with only a label, or only an id,
     removes every token key of the type with that label or id, including
     keys other applications made. With WC_PKCS11_FIND_WITH_ID_ONLY, a key
-    with only an id removes token keys of any type with that id, as lookups
-    by id do not match the key type.
+    with only an id removes token keys of any type with that id, in the
+    classes id lookups search for the key type: private and public keys for
+    asymmetric keys, secret keys for AES and HMAC keys.
 
     \return 0 on success.
     \return BAD_FUNC_ARG when token or key is NULL, the key has neither an

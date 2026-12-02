@@ -175,11 +175,32 @@ static CK_OBJECT_CLASS secretKeyClass  = CKO_SECRET_KEY;
     defined(WOLFSSL_HAVE_MLKEM) || (!defined(NO_AES) && \
     (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || !defined(NO_HMAC) || \
     defined(WOLFSSL_HAVE_LMS))
-/* Key classes searched when looking up a key by id of any key type. */
+/* Pkcs11IdKeyClasses relies on this order. */
 static CK_OBJECT_CLASS pkcs11KeyClass[] = { CKO_PRIVATE_KEY, CKO_PUBLIC_KEY,
                                             CKO_SECRET_KEY };
-#define PKCS11_KEY_CLASS_CNT \
-    (int)(sizeof(pkcs11KeyClass) / sizeof(*pkcs11KeyClass))
+
+/**
+ * Get the key classes that lookups by id search for a key type.
+ *
+ * @param  [in]   keyType  Key type.
+ * @param  [out]  cnt      Number of key classes.
+ * @return  First key class.
+ */
+static CK_OBJECT_CLASS* Pkcs11IdKeyClasses(CK_KEY_TYPE keyType, int* cnt)
+{
+    CK_OBJECT_CLASS* keyClass = pkcs11KeyClass;
+
+    if (keyType == CKK_RSA || keyType == CKK_EC || keyType == CKK_HSS ||
+            keyType == CKK_ML_KEM || keyType == CKK_ML_DSA) {
+        *cnt = 2;
+    }
+    else {
+        keyClass += 2;
+        *cnt = 1;
+    }
+
+    return keyClass;
+}
 #endif
 
 #if (!defined(NO_AES) && (defined(WOLFSSL_AES_COUNTER)))
@@ -3134,9 +3155,8 @@ static int Pkcs11FindKeyObject(Pkcs11Session* session,
  * @param  [in]  persist   Whether the key is copied from its session objects,
  *                         so only token objects are searched.
  * @return  BAD_FUNC_ARG when the key has neither id nor label.
- * @return  BAD_STATE_E when the user is not logged in or a key of the type
- *          has the id or label. With WC_PKCS11_FIND_WITH_ID_ONLY, a key of
- *          any type with the id blocks it.
+ * @return  BAD_STATE_E when the user is not logged in or a key with the id
+ *          or label is found.
  * @return  WC_HW_E when a PKCS#11 library call fails.
  * @return  0 on success.
  */
@@ -3148,6 +3168,8 @@ static int Pkcs11CheckNewTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
     CK_OBJECT_HANDLE handle;
     CK_BBOOL*        onToken = NULL;
 #ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    CK_OBJECT_CLASS* keyClass;
+    int              classCnt;
     int              i;
 #endif
 
@@ -3159,10 +3181,10 @@ static int Pkcs11CheckNewTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
         ret = Pkcs11CheckUserSession(session);
 #ifdef WC_PKCS11_FIND_WITH_ID_ONLY
     /* Lookups by id do not match the key type. */
-    for (i = 0; ret == 0 && idLen > 0 && count == 0 &&
-            i < PKCS11_KEY_CLASS_CNT; i++) {
-        ret = Pkcs11FindKeyObject(session, &pkcs11KeyClass[i], NULL, onToken,
-                                  id, idLen, NULL, 0, &handle, &count);
+    keyClass = Pkcs11IdKeyClasses(keyType, &classCnt);
+    for (i = 0; ret == 0 && idLen > 0 && count == 0 && i < classCnt; i++) {
+        ret = Pkcs11FindKeyObject(session, &keyClass[i], NULL, onToken, id,
+                                  idLen, NULL, 0, &handle, &count);
     }
 #else
     if (ret == 0 && idLen > 0) {
@@ -8254,7 +8276,7 @@ static int Pkcs11PersistPubKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
     (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || !defined(NO_HMAC) || \
     defined(WOLFSSL_HAVE_LMS)
 /**
- * Destroy all key objects of a key type with a key's id and label.
+ * Destroy all key objects matching a class, key type, id and label.
  *
  * @param  [in]  session   Session object.
  * @param  [in]  keyClass  Key class to match. NULL matches any class.
@@ -8548,7 +8570,9 @@ static int Pkcs11CheckUserSession(Pkcs11Session* session)
 }
 
 /**
- * Destroy all token objects of a key type with the key's id and label.
+ * Destroy the token objects of a key type with the key's id and label. With
+ * WC_PKCS11_FIND_WITH_ID_ONLY, an id-only key also removes keys of any type
+ * in the classes id lookups search.
  *
  * @param  [in]  session   Session object.
  * @param  [in]  keyType   Key type.
@@ -8564,25 +8588,28 @@ static int Pkcs11CheckUserSession(Pkcs11Session* session)
 static int Pkcs11DeleteTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
     byte* id, int idLen, char* label, int labelLen)
 {
-    int ret = 0;
+    int              ret = 0;
 #ifdef WC_PKCS11_FIND_WITH_ID_ONLY
-    int i;
+    CK_OBJECT_CLASS* keyClass;
+    int              classCnt;
+    int              i;
 #endif
 
     if (idLen <= 0 && labelLen <= 0)
         ret = BAD_FUNC_ARG;
     if (ret == 0)
         ret = Pkcs11CheckUserSession(session);
-#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
-    for (i = 0; ret == 0 && labelLen <= 0 && i < PKCS11_KEY_CLASS_CNT; i++) {
-        ret = Pkcs11DestroyKeyObjects(session, &pkcs11KeyClass[i], NULL,
-                                      CK_TRUE, id, idLen, NULL, 0);
-    }
-#endif
     if (ret == 0) {
         ret = Pkcs11DestroyKeyObjects(session, NULL, &keyType, CK_TRUE, id,
                                       idLen, label, labelLen);
     }
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    keyClass = Pkcs11IdKeyClasses(keyType, &classCnt);
+    for (i = 0; ret == 0 && labelLen <= 0 && i < classCnt; i++) {
+        ret = Pkcs11DestroyKeyObjects(session, &keyClass[i], NULL, CK_TRUE,
+                                      id, idLen, NULL, 0);
+    }
+#endif
 
     return ret;
 }
@@ -8658,6 +8685,7 @@ int wc_Pkcs11DeleteKey(Pkcs11Token* token, int type, void* key)
                 Hmac* hmac = (Hmac*)key;
                 int   mechType;
                 int   keyType;
+                int   generic = 1;
 
                 if (hmac->macType == WC_HASH_TYPE_NONE)
                     ret = BAD_FUNC_ARG;
@@ -8668,7 +8696,10 @@ int wc_Pkcs11DeleteKey(Pkcs11Token* token, int type, void* key)
                                                (byte*)hmac->id, hmac->idLen,
                                                hmac->label, hmac->labelLen);
                 }
-                if (ret == 0) {
+            #ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+                generic = (hmac->labelLen > 0);
+            #endif
+                if (ret == 0 && generic) {
                     ret = Pkcs11DeleteTokenKey(&session, CKK_GENERIC_SECRET,
                                                (byte*)hmac->id, hmac->idLen,
                                                hmac->label, hmac->labelLen);
