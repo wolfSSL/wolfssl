@@ -16589,12 +16589,51 @@ int wolfSSL_disable_hrr_cookie(WOLFSSL* ssl);
     \endcode
 
     \sa wolfSSL_CTX_dtls13_set_ch_pool_max_bytes
+    \sa wolfSSL_dtls13_allow_send_ch1_fragmented
     \sa wolfSSL_send_hrr_cookie
     \sa wolfSSL_disable_hrr_cookie
     \sa wolfSSL_dtls_set_peer
     \sa wolfSSL_CTX_set_cookie_secret
 */
 int wolfSSL_dtls13_allow_ch_frag(WOLFSSL* ssl, int enabled);
+
+/*!
+    \ingroup Setup
+
+    \brief This function is called on a DTLS v1.3 client to choose what it
+    does with a first ClientHello that does not fit one datagram, as with a
+    post-quantum key share. Off, the default, the client sends it with an
+    empty key share, and the server asks for the key share with a
+    HelloRetryRequest. On, the client keeps the key share and sends the
+    ClientHello in fragments, which saves that round trip with a server that
+    does no cookie exchange. A server that holds nothing before a cookie
+    verifies drops the fragments and the handshake gets no answer: a wolfSSL
+    server before this function was added, one with
+    wolfSSL_dtls13_allow_ch_frag() off, and one that does not know its
+    peer's address. The second ClientHello is fragmented whatever this
+    setting. Requires WOLFSSL_DTLS_CH_FRAG (--enable-dtls-frag-ch, forced on
+    with ML-KEM).
+
+    \param [in,out] ssl a pointer to a WOLFSSL structure, created using
+    wolfSSL_new().
+    \param [in] enabled 1 to send the first ClientHello fragmented, 0 to
+    send it with an empty key share.
+
+    \return WOLFSSL_SUCCESS if successful
+    \return BAD_FUNC_ARG if ssl is NULL
+    \return WOLFSSL_FAILURE if invoked on a server
+
+    _Example_
+    \code
+    WOLFSSL* ssl;
+    ...
+    wolfSSL_dtls13_allow_send_ch1_fragmented(ssl, 1);
+    \endcode
+
+    \sa wolfSSL_dtls13_allow_ch_frag
+    \sa wolfSSL_UseKeyShare
+*/
+int wolfSSL_dtls13_allow_send_ch1_fragmented(WOLFSSL* ssl, int enabled);
 
 /*!
     \ingroup Setup

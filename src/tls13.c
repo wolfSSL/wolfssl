@@ -5378,9 +5378,10 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #endif /* WOLFSSL_DTLS13 */
 
 #ifdef WOLFSSL_DTLS_CH_FRAG
-        /* Only empty the key share on the first CH; this avoids first CH
-         * fragmentation (wolfSSL refuses them) */
+        /* A first CH that may not be fragmented goes out with an empty key
+         * share instead */
         if (ssl->options.dtls && args->sendSz > maxFrag &&
+                !ssl->options.dtls13SendCh1Frag &&
                 ssl->options.serverState !=
                     SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
             /* Try again with an empty key share if we would be fragmenting */
