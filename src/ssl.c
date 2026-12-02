@@ -6650,6 +6650,9 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         XFREE(ssl->certHashSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
         ssl->certHashSigAlgo = NULL;
         ssl->certHashSigAlgoSz = 0;
+    #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
+        ssl->options.peerSha1CertOk = 0;
+    #endif
     #endif
     #if defined(WOLFSSL_TLS13) || defined(HAVE_FFDHE)
         /* The group the previous connection negotiated. Nothing else clears
