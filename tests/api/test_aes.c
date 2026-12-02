@@ -5659,8 +5659,7 @@ int test_wc_AesGcmStream_DecryptKeepsManagedIv(void)
 #if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && \
     defined(WOLFSSL_AESGCM_STREAM) && defined(HAVE_AES_DECRYPT) && \
     !defined(HAVE_SELFTEST) && !defined(WC_NO_RNG) && \
-    (!defined(HAVE_FIPS) || \
-     (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION >= 2)))
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7,0))
     Aes  aes[1];
     Aes  aes2[1];
     Aes  peer[1];
@@ -5795,7 +5794,8 @@ int test_wc_AesGcmStream_ManagedIvShortNonce(void)
 #if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && \
     defined(WOLFSSL_AESGCM_STREAM) && defined(HAVE_AES_DECRYPT) && \
     !defined(HAVE_SELFTEST) && !defined(WC_NO_RNG) && \
-    defined(HAVE_FIPS) && defined(WC_FIPS_AESGCM_NO_SHORT_NONCES)
+    defined(HAVE_FIPS) && FIPS_VERSION_GE(7,0) && \
+    defined(WC_FIPS_AESGCM_NO_SHORT_NONCES)
     Aes  aes[1];
     Aes  aes2[1];
     int  ret;
