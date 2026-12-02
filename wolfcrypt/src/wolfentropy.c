@@ -1284,6 +1284,12 @@ int Entropy_Init(void)
 
     ret = Entropy_SetupAndLock(&locked);
 
+#ifdef ENTROPY_PERMANENT_FAIL_LATCH
+    if ((ret == 0) && (entropy_failed != 0)) {
+        ret = entropy_failed;
+    }
+#endif
+
     /* Run the startup health test unless one has already passed. */
     if ((ret == 0) && (!Entropy_HealthTest_Passed())) {
     #ifdef ENTROPY_MEMUSE_THREADED
