@@ -9227,18 +9227,18 @@ int test_tls_hmac_inner_cid_decision_coverage(void)
 #if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
     defined(USE_WOLFSSL_IO) && (defined(__unix__) || defined(__APPLE__)) && \
     !defined(WOLFSSL_LEANPSK) && !defined(HAVE_VALGRIND) && !defined(NO_PSK)
-/* Never called: the connect fails on I/O first. */
+/* TLS 1.3 calls this to build the ClientHello. */
 static unsigned int test_unset_fd_psk_client_cb(WOLFSSL* ssl,
     const char* hint, char* identity, unsigned int id_max_len,
     unsigned char* key, unsigned int key_max_len)
 {
     (void)ssl;
     (void)hint;
-    (void)identity;
-    (void)id_max_len;
-    (void)key;
-    (void)key_max_len;
-    return 0;
+    if ((id_max_len == 0) || (key_max_len < 16))
+        return 0;
+    XSTRNCPY(identity, "Client_identity", id_max_len);
+    XMEMSET(key, 0x11, 16);
+    return 16;
 }
 #endif
 
