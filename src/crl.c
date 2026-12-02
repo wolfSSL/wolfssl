@@ -686,11 +686,13 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     }
 #endif
 
-    ret = CheckCertCRLList(crl, issuerHash, serial, serialSz, serialHash,
-            &foundEntry, cm, extraCa);
+    if (crl != NULL) {
+        ret = CheckCertCRLList(crl, issuerHash, serial, serialSz, serialHash,
+                &foundEntry, cm, extraCa);
+    }
 
 #ifdef HAVE_CRL_IO
-    if (foundEntry == 0) {
+    if (foundEntry == 0 && crl != NULL) {
         /* perform embedded lookup */
         if (crl->crlIOCb) {
             int cbRet = crl->crlIOCb(crl, (const char*)extCrlInfo,
@@ -714,7 +716,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     /* and try again checking Cert in the CRL list.                         */
     /* When not set the folder or not use hash_dir, do nothing.             */
     if ((foundEntry == 0) && (ret != WC_NO_ERR_TRACE(OCSP_WANT_READ))) {
-        if (cm != NULL && cm->x509_store_p != NULL) {
+        if (crl != NULL && cm != NULL && cm->x509_store_p != NULL) {
             int loadRet = LoadCertByIssuer(cm->x509_store_p,
                           (WOLFSSL_X509_NAME*)issuerName, X509_LU_CRL);
             if (loadRet == WOLFSSL_SUCCESS) {
@@ -765,12 +767,13 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     return ret;
 }
 
-int CheckCertCRL_ex(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
+int CheckCertCRL_ex(WOLFSSL_CERT_MANAGER* cm, byte* issuerHash, byte* serial,
         int serialSz, byte* serialHash, const byte* extCrlInfo,
         int extCrlInfoSz, void* issuerName, Signer* extraCa)
 {
-    return CheckCertCRLCm(crl, issuerHash, serial, serialSz, serialHash,
-            extCrlInfo, extCrlInfoSz, issuerName, crl->cm, 1, extraCa);
+    return CheckCertCRLCm((cm != NULL) ? cm->crl : NULL, issuerHash, serial,
+            serialSz, serialHash, extCrlInfo, extCrlInfoSz, issuerName, cm, 1,
+            extraCa);
 }
 
 /* Get the issuer X509_NAME of cert to pass to CheckCertCRLCm(). */
@@ -799,10 +802,11 @@ static int CheckDecodedCertCRL(WOLFSSL_CRL* crl, DecodedCert* cert,
             canRetry, extraCa);
 }
 
-/* Is the cert ok with CRL, return 0 on success */
-int CheckCertCRL(WOLFSSL_CRL* crl, DecodedCert* cert, Signer* extraCa)
+/* Is the cert ok with cm's CRL, return 0 on success */
+int CheckCertCRL(WOLFSSL_CERT_MANAGER* cm, DecodedCert* cert, Signer* extraCa)
 {
-    return CheckDecodedCertCRL(crl, cert, crl->cm, 1, extraCa);
+    return CheckDecodedCertCRL((cm != NULL) ? cm->crl : NULL, cert, cm, 1,
+            extraCa);
 }
 
 /* Check cert against crl using cm for CRL signature verification. Does not

@@ -18967,7 +18967,7 @@ static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
      * found a self signed cert (ca == prev) */
     for (; ret == 0 && ca != NULL && ca != prev;
             prev = ca, ca = GetCAByName(cm, ca->issuerNameHash)) {
-        ret = CheckCertCRL_ex(cm->crl, ca->issuerNameHash, NULL, 0,
+        ret = CheckCertCRL_ex(cm, ca->issuerNameHash, NULL, 0,
                 ca->serialHash, NULL, 0, NULL, ssl->waivedCAs);
     #ifdef WOLFSSL_NONBLOCK_OCSP
         if (ret == WC_NO_ERR_TRACE(OCSP_WANT_READ))
@@ -19282,7 +19282,7 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
         int crlRet;
 
         WOLFSSL_MSG("Taking deferred Leaf CRL check");
-        crlRet = CheckCertCRL(SSL_CM(ssl)->crl, args->dCert, ssl->waivedCAs);
+        crlRet = CheckCertCRL(SSL_CM(ssl), args->dCert, ssl->waivedCAs);
     #ifdef WOLFSSL_NONBLOCK_OCSP
         if (crlRet == WC_NO_ERR_TRACE(OCSP_WANT_READ)) {
             *pRet = crlRet;
@@ -19338,7 +19338,7 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
     if ((ret == 0 || ret == WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN))
             && doLookup && SSL_CM(ssl)->crlEnabled) {
         WOLFSSL_MSG("Doing Leaf CRL check");
-        ret = CheckCertCRL(SSL_CM(ssl)->crl, args->dCert, ssl->waivedCAs);
+        ret = CheckCertCRL(SSL_CM(ssl), args->dCert, ssl->waivedCAs);
     #ifdef WOLFSSL_NONBLOCK_OCSP
         /* The CRL lookup I/O callback is using the
          * same WOULD_BLOCK error code as OCSP's I/O
@@ -20714,7 +20714,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
                             if (doCrlLookup) {
                                 WOLFSSL_MSG("Doing Non Leaf CRL check");
-                                ret = CheckCertCRL(SSL_CM(ssl)->crl,
+                                ret = CheckCertCRL(SSL_CM(ssl),
                                         args->dCert, ssl->waivedCAs);
                             #ifdef WOLFSSL_NONBLOCK_OCSP
                                 /* The CRL lookup I/O callback is using the

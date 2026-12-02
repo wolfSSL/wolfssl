@@ -12831,7 +12831,13 @@ int wolfSSL_CertManagerGetCRLInfo(WOLFSSL_CERT_MANAGER* cm, CrlInfo* info,
     \ingroup CertManager
     \brief This function frees the CRL stored in the Cert Manager. An
     application can update the CRL by calling wolfSSL_CertManagerFreeCRL
-    and then loading the new CRL.
+    and then loading the new CRL. CRL checking stays enabled, so until a CRL
+    is loaded every CRL check is treated as a missing CRL: the callbacks set
+    with wolfSSL_CertManagerSetCRL_Cb() and
+    wolfSSL_CertManagerSetCRL_ErrorCb() are called, and the check fails with
+    CRL_MISSING unless the error callback overrides it. The error callback
+    receives a NULL crl in this case. Call wolfSSL_CertManagerDisableCRL() to
+    stop CRL checking.
 
     \return SSL_SUCCESS returned upon successful execution of the function and
     subroutines.
@@ -12854,6 +12860,8 @@ int wolfSSL_CertManagerGetCRLInfo(WOLFSSL_CERT_MANAGER* cm, CrlInfo* info,
     \endcode
 
     \sa wolfSSL_CertManagerLoadCRL
+    \sa wolfSSL_CertManagerDisableCRL
+    \sa wolfSSL_CertManagerSetCRL_Cb
 */
 int wolfSSL_CertManagerFreeCRL(WOLFSSL_CERT_MANAGER* cm);
 
