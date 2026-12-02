@@ -2433,15 +2433,14 @@ int wc_MXC_MAA_expmod(mp_int* base, mp_int* exp, mp_int* mod,
 
 int wc_MXC_MAA_sqrmod(mp_int* multiplier, mp_int* mod, mp_int* result)
 {
-    mp_int multiplicand;
     if (multiplier == NULL || mod == NULL || result == NULL) {
         return BAD_FUNC_ARG;
     }
-    XMEMSET(&multiplicand, 0, sizeof(mp_int));
-    multiplicand.dp[0] = 0x01;
-    multiplicand.used = mod->used;
     MAX3266X_MSG("Preparing sqrmod MAA HW Call");
-    return wc_MXC_MAA_math(multiplier, &multiplicand, NULL, mod, result,
+    /* MAX32665/MAX32666 MAA SQ (CLC = 001) squares MAA_B (multiplicand),
+     * not MAA_A (multiplier). Passing multiplier for both populates MAA_A
+     * and MAA_B without allocating a dummy mp_int on the stack. */
+    return wc_MXC_MAA_math(multiplier, multiplier, NULL, mod, result,
                             MXC_TPU_MAA_SQ);
 }
 
@@ -2614,6 +2613,9 @@ int hw_sqrmod(mp_int* base, mp_int* mod, mp_int* result)
         }
         mp_zero(result);
         return 0;
+    }
+    if (wc_MXC_MAA_Fallback(2, base->used, mod->used) != 0) {
+        return mxc_sqrmod(base, mod, result);
     }
     return wc_MXC_MAA_sqrmod(base, mod, result);
 }
