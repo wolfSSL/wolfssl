@@ -1,4 +1,4 @@
-# wolfSSL Integration Guide for Agents
+# wolfSSL Guide for Coding Agents
 
 wolfSSL is a lightweight ANSI C (C90) TLS/DTLS library (up to TLS 1.3 and DTLS 1.3)
 built on the wolfCrypt cryptography engine. It targets everything from bare-metal
@@ -6,10 +6,62 @@ microcontrollers and RTOSes to desktop/server systems. Dual licensed: GPLv3
 (GPLv2 may be elected only for specific exception projects) or a commercial
 license from wolfSSL Inc. (see `LICENSING`).
 
-This file is for agents helping users *integrate wolfSSL into their own projects*.
+This file is for agents contributing to wolfSSL or helping users integrate it
+into their own projects.
 If `AGENTS.local.md` or `CLAUDE.local.md` exists in the repository root, read
 it before starting work. Those files are gitignored, carry maintainer- and
 machine-specific instructions, and take precedence over this file.
+
+## MC/DC coverage for library changes
+
+The MC/DC CI job measures coverage per library source file and fails when a
+file has more uncovered conditions than its baseline. Only decisions with two
+or more conditions (`&&`, `||`) count. A condition is covered when one test
+program runs two cases that differ only in that condition and give different
+results.
+
+When you change files in `src/` or `wolfcrypt/src/`:
+
+1. Add the tests in the same change, in `tests/api/test_<module>.c`,
+   registered with `TEST_DECL_GROUP`. For each file CI runs only the
+   `unit.test` groups that test its module, and `testwolfcrypt`, so a test in
+   an unrelated group does not count. `./tests/unit.test --groups` lists the
+   groups.
+2. Measure the files you changed on your branch and on the commit it starts
+   from, with the same options:
+
+       base=$(git merge-base HEAD origin/master)
+       t="tests/unit.test --group aes"
+       tests/unit-mcdc/mcdc-measure.sh -t "$t" -r $base wolfcrypt/src/aes.c
+       tests/unit-mcdc/mcdc-measure.sh -t "$t" -d $base wolfcrypt/src/aes.c
+
+   The number of conditions not covered must not grow. Do not set up
+   coverage builds or run llvm-cov yourself. The first run of a configuration
+   builds it and takes a few minutes; later runs rebuild only what changed.
+3. Choose the configuration and the tests. `-c` takes configure arguments
+   (default `--enable-all`). Use one that compiles the code you changed:
+   code that is not compiled is not measured. `-t` takes a test program and
+   its arguments and can be repeated. Add `-t wolfcrypt/test/testwolfcrypt`
+   for `wolfcrypt/src` files.
+4. `-d` lists the conditions not covered on lines changed since that commit,
+   numbered from the left of each decision. Add a case that differs from an
+   existing one only in that condition and gives the other result. If the
+   count grew but nothing is listed, coverage was lost on lines you did not
+   change, usually because a test was removed or now takes another path.
+5. Conditions the public API cannot reach (static helpers, checks that every
+   caller already makes, internal failures) need a white-box driver in
+   `tests/unit-mcdc/` (see its README). Measure it with `-w`. If a pair cannot
+   be reached at all, explain why in the PR. Do not change library code only
+   to reach a pair.
+6. TLS code (`src/internal.c`, `src/tls13.c`, ...) can differ by a condition
+   or two between identical runs. Re-run before acting on such a difference.
+
+The script needs clang 18 or newer with its profile runtime, `llvm-profdata`,
+`llvm-cov` and Python 3 (Debian/Ubuntu: `apt install clang llvm
+libclang-rt-dev python3`). clang 18 skips decisions with more than six
+conditions; CI uses a newer clang. If the script cannot run, say in the PR
+that the check did not run. CI also measures other configurations, so a clean
+local run does not guarantee a clean CI run.
 
 ## Choose an integration path
 
