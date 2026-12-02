@@ -1435,7 +1435,8 @@ int test_wc_Tls13_HKDF_Extract_ZeroLenIkm(void)
     #ifdef WOLFSSL_TLS13_SHA512
         WC_SHA512,
     #endif
-    #ifdef WOLFSSL_SM3
+    /* FIPS builds refuse HMAC-SM3; that is checked after the loop. */
+    #if defined(WOLFSSL_SM3) && !defined(HAVE_FIPS)
         WC_SM3,
     #endif
     };
@@ -1486,6 +1487,12 @@ int test_wc_Tls13_HKDF_Extract_ZeroLenIkm(void)
             digests[i]), 0);
         ExpectBufEQ(prkNull, prkOther, (word32)len);
     }
+
+#if defined(WOLFSSL_SM3) && defined(HAVE_FIPS)
+    /* SM3 is not an approved hash, so HMAC-SM3 is refused under FIPS. */
+    ExpectIntEQ(wc_Tls13_HKDF_Extract(prkNull, NULL, 0, zeros,
+        WC_SM3_DIGEST_SIZE, WC_SM3), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
     /* ASan tripwire: a revert overruns this and may abort the binary under a
      * stack protector. The sentinel above is what fails cleanly. */

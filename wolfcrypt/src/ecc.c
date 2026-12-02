@@ -5012,6 +5012,18 @@ int wc_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key, byte* out,
        return BAD_FUNC_ARG;
    }
 
+#if FIPS_VERSION3_GE(7,0,0)
+   /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
+    * DH with len(n) < 224 is disallowed.  Both curves are checked, since
+    * they must match for the agreement to be valid. */
+   if (((private_key->dp != NULL) &&
+        (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) ||
+       ((public_key->dp != NULL) &&
+        (public_key->dp->size < WC_ECC_FIPS_GEN_MIN))) {
+       return ECC_CURVE_OID_E;
+   }
+#endif
+
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
     if (private_key->devId != INVALID_DEVID)
@@ -5536,6 +5548,15 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
                                                             outlen == NULL) {
         return BAD_FUNC_ARG;
     }
+
+#if FIPS_VERSION3_GE(7,0,0)
+    /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
+     * DH with len(n) < 224 is disallowed. */
+    if ((private_key->dp != NULL) &&
+        (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
+        return ECC_CURVE_OID_E;
+    }
+#endif
 
     /* type valid? */
     if (private_key->type != ECC_PRIVATEKEY &&
