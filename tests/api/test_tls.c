@@ -6898,6 +6898,21 @@ int test_tls_clear_resets_state(void)
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12)
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_EXPORT) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+    #define TEST_SCR_FRESH_ECDHE
+#endif
+#if !defined(NO_DH) && !defined(NO_FILESYSTEM) && \
+    defined(BUILD_TLS_DHE_RSA_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_DHE_RSA_WITH_AES_256_GCM_SHA384)
+    #define TEST_SCR_FRESH_DHE
+#endif
+#endif
+
+#if defined(TEST_SCR_FRESH_ECDHE) || defined(TEST_SCR_FRESH_DHE)
 /* The server's ephemeral public key, once its flight is out. */
 static int test_scr_server_pub(WOLFSSL* ssl, byte* pub, word32* pubSz)
 {
@@ -7032,13 +7047,7 @@ static int test_tls12_scr_fresh_state_ex(const char* first, const char* second,
 int test_tls12_scr_fresh_state(void)
 {
     EXPECT_DECLS;
-#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-    defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12)
-#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_EXPORT) && \
-    defined(HAVE_SUPPORTED_CURVES) && \
-    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
-    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) && \
-    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+#ifdef TEST_SCR_FRESH_ECDHE
     ExpectIntEQ(test_tls12_scr_fresh_state_ex(
         "ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384",
         "ECDHE-RSA-AES256-GCM-SHA384", 0), TEST_SUCCESS);
@@ -7046,13 +7055,10 @@ int test_tls12_scr_fresh_state(void)
         "ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384",
         "ECDHE-RSA-AES256-GCM-SHA384", 1), TEST_SUCCESS);
 #endif
-#if !defined(NO_DH) && !defined(NO_FILESYSTEM) && \
-    defined(BUILD_TLS_DHE_RSA_WITH_AES_128_GCM_SHA256) && \
-    defined(BUILD_TLS_DHE_RSA_WITH_AES_256_GCM_SHA384)
+#ifdef TEST_SCR_FRESH_DHE
     ExpectIntEQ(test_tls12_scr_fresh_state_ex(
         "DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384",
         "DHE-RSA-AES256-GCM-SHA384", 0), TEST_SUCCESS);
-#endif
 #endif
     return EXPECT_RESULT();
 }
