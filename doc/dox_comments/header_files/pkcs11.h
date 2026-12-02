@@ -266,7 +266,9 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key);
     the same id or only the same label is kept, and still keeps a new key
     from using that id or label. A key with only a label, or only an id,
     removes every token key of the type with that label or id, including
-    keys other applications made.
+    keys other applications made. With WC_PKCS11_FIND_WITH_ID_ONLY, a key
+    with only an id removes token keys of any type with that id, as lookups
+    by id do not match the key type.
 
     \return 0 on success.
     \return BAD_FUNC_ARG when token or key is NULL, the key has neither an

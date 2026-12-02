@@ -4298,6 +4298,9 @@ int test_wc_Pkcs11_KeyNames(void)
     test_pkcs11_name_key(&key, 0x71, "");
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &key, 1),
         WC_NO_ERR_TRACE(BAD_STATE_E));
+    /* Deleting the id-only ECC key removes the RSA key its lookups find. */
+    ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_EC, &key), 0);
+    ExpectNull(test_pkcs11_obj(rsaObj));
 #endif
 
     /* A certificate with the key's id does not block the key. */
@@ -4307,6 +4310,11 @@ int test_wc_Pkcs11_KeyNames(void)
     ExpectIntEQ(wc_Pkcs11StoreKey_ex(&token, PKCS11_KEY_TYPE_EC, 0, &key, 1),
         0);
     ExpectIntEQ(test_pkcs11_count(CK_TRUE), 3);
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    /* Deleting the id-only key keeps the certificate with its id. */
+    ExpectIntEQ(wc_Pkcs11DeleteKey(&token, PKCS11_KEY_TYPE_EC, &key), 0);
+    ExpectNotNull(test_pkcs11_obj(certObj));
+#endif
 
     /* A delete only removes keys with both the id and the label. */
     test_pkcs11_reset();

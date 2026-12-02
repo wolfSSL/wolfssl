@@ -170,6 +170,17 @@ static CK_OBJECT_CLASS privKeyClass    = CKO_PRIVATE_KEY;
 /* Pointer to secret key class required for templates. */
 static CK_OBJECT_CLASS secretKeyClass  = CKO_SECRET_KEY;
 #endif
+#if defined(WC_PKCS11_FIND_WITH_ID_ONLY) && (!defined(NO_RSA) || \
+    defined(HAVE_ECC) || defined(WOLFSSL_HAVE_MLDSA) || \
+    defined(WOLFSSL_HAVE_MLKEM) || (!defined(NO_AES) && \
+    (defined(HAVE_AESGCM) || defined(HAVE_AES_CBC))) || !defined(NO_HMAC) || \
+    defined(WOLFSSL_HAVE_LMS))
+/* Key classes searched when looking up a key by id of any key type. */
+static CK_OBJECT_CLASS pkcs11KeyClass[] = { CKO_PRIVATE_KEY, CKO_PUBLIC_KEY,
+                                            CKO_SECRET_KEY };
+#define PKCS11_KEY_CLASS_CNT \
+    (int)(sizeof(pkcs11KeyClass) / sizeof(*pkcs11KeyClass))
+#endif
 
 #if (!defined(NO_AES) && (defined(WOLFSSL_AES_COUNTER)))
 /* AES CTR parameter structure for PKCS#11. */
@@ -3137,8 +3148,6 @@ static int Pkcs11CheckNewTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
     CK_OBJECT_HANDLE handle;
     CK_BBOOL*        onToken = NULL;
 #ifdef WC_PKCS11_FIND_WITH_ID_ONLY
-    CK_OBJECT_CLASS  idClass[] = { CKO_PRIVATE_KEY, CKO_PUBLIC_KEY,
-                                   CKO_SECRET_KEY };
     int              i;
 #endif
 
@@ -3151,9 +3160,9 @@ static int Pkcs11CheckNewTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
 #ifdef WC_PKCS11_FIND_WITH_ID_ONLY
     /* Lookups by id do not match the key type. */
     for (i = 0; ret == 0 && idLen > 0 && count == 0 &&
-            i < (int)(sizeof(idClass) / sizeof(*idClass)); i++) {
-        ret = Pkcs11FindKeyObject(session, &idClass[i], NULL, onToken, id,
-                                  idLen, NULL, 0, &handle, &count);
+            i < PKCS11_KEY_CLASS_CNT; i++) {
+        ret = Pkcs11FindKeyObject(session, &pkcs11KeyClass[i], NULL, onToken,
+                                  id, idLen, NULL, 0, &handle, &count);
     }
 #else
     if (ret == 0 && idLen > 0) {
@@ -8249,7 +8258,7 @@ static int Pkcs11PersistPubKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
  *
  * @param  [in]  session   Session object.
  * @param  [in]  keyClass  Key class to match. NULL matches any class.
- * @param  [in]  keyType   Key type.
+ * @param  [in]  keyType   Key type to match. NULL matches any type.
  * @param  [in]  onToken   Destroy token objects or session objects.
  * @param  [in]  id        Identifier of key.
  * @param  [in]  idLen     Length of identifier.
@@ -8259,7 +8268,7 @@ static int Pkcs11PersistPubKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
  * @return  0 on success.
  */
 static int Pkcs11DestroyKeyObjects(Pkcs11Session* session,
-    CK_OBJECT_CLASS* keyClass, CK_KEY_TYPE keyType, CK_BBOOL onToken,
+    CK_OBJECT_CLASS* keyClass, CK_KEY_TYPE* keyType, CK_BBOOL onToken,
     byte* id, int idLen, char* label, int labelLen)
 {
     int              ret = 0;
@@ -8268,7 +8277,7 @@ static int Pkcs11DestroyKeyObjects(Pkcs11Session* session,
     CK_OBJECT_HANDLE handle;
 
     while (ret == 0 && count != 0) {
-        ret = Pkcs11FindKeyObject(session, keyClass, &keyType, &onToken, id,
+        ret = Pkcs11FindKeyObject(session, keyClass, keyType, &onToken, id,
                                   idLen, label, labelLen, &handle, &count);
         if (ret == 0 && count != 0) {
             rv = session->func->C_DestroyObject(session->handle, handle);
@@ -8418,7 +8427,7 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key)
                 if (ret == 0) {
                     eccKey->devCtx = (void*)(wc_ptr_t)privKey;
                     (void)Pkcs11DestroyKeyObjects(&session, &pubKeyClass,
-                        CKK_EC, CK_FALSE, eccKey->id, eccKey->idLen,
+                        &ecKeyType, CK_FALSE, eccKey->id, eccKey->idLen,
                         eccKey->label, eccKey->labelLen);
                 }
                 break;
@@ -8449,8 +8458,8 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key)
                 if (ret == 0) {
                     mldsaKey->devCtx = (void*)(wc_ptr_t)privKey;
                     (void)Pkcs11DestroyKeyObjects(&session, &pubKeyClass,
-                        CKK_ML_DSA, CK_FALSE, mldsaKey->id, mldsaKey->idLen,
-                        mldsaKey->label, mldsaKey->labelLen);
+                        &mldsaKeyType, CK_FALSE, mldsaKey->id,
+                        mldsaKey->idLen, mldsaKey->label, mldsaKey->labelLen);
                 }
                 break;
             }
@@ -8480,8 +8489,8 @@ int wc_Pkcs11PersistKey(Pkcs11Token* token, int type, void* key)
                 if (ret == 0) {
                     mlkemKey->devCtx = (void*)(wc_ptr_t)privKey;
                     (void)Pkcs11DestroyKeyObjects(&session, &pubKeyClass,
-                        CKK_ML_KEM, CK_FALSE, mlkemKey->id, mlkemKey->idLen,
-                        mlkemKey->label, mlkemKey->labelLen);
+                        &mlkemKeyType, CK_FALSE, mlkemKey->id,
+                        mlkemKey->idLen, mlkemKey->label, mlkemKey->labelLen);
                 }
                 break;
             }
@@ -8556,13 +8565,22 @@ static int Pkcs11DeleteTokenKey(Pkcs11Session* session, CK_KEY_TYPE keyType,
     byte* id, int idLen, char* label, int labelLen)
 {
     int ret = 0;
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    int i;
+#endif
 
     if (idLen <= 0 && labelLen <= 0)
         ret = BAD_FUNC_ARG;
     if (ret == 0)
         ret = Pkcs11CheckUserSession(session);
+#ifdef WC_PKCS11_FIND_WITH_ID_ONLY
+    for (i = 0; ret == 0 && labelLen <= 0 && i < PKCS11_KEY_CLASS_CNT; i++) {
+        ret = Pkcs11DestroyKeyObjects(session, &pkcs11KeyClass[i], NULL,
+                                      CK_TRUE, id, idLen, NULL, 0);
+    }
+#endif
     if (ret == 0) {
-        ret = Pkcs11DestroyKeyObjects(session, NULL, keyType, CK_TRUE, id,
+        ret = Pkcs11DestroyKeyObjects(session, NULL, &keyType, CK_TRUE, id,
                                       idLen, label, labelLen);
     }
 
