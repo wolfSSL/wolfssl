@@ -1862,7 +1862,7 @@ int wc_PKCS7_SetKey(wc_PKCS7* pkcs7, byte* key, word32 keySz);
     \param kekSz KEK size
     \param keyID Key identifier
     \param keyIdSz Key ID size
-    \param timePtr Time pointer
+    \param timePtr Pointer to a WC_TIME_T (time_t by default), or NULL
     \param otherOID Other OID
     \param otherOIDSz Other OID size
     \param other Other data

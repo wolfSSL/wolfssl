@@ -51,6 +51,11 @@ int test_wolfSSL_get_session_default_ref(void);
 int test_wolfSSL_SetServerID_resume(void);
 int test_wolfSSL_client_cache_is_setup(void);
 int test_wolfSSL_client_cache_max_early_data(void);
+int test_wolfSSL_SESSION_time_ex(void);
+int test_wolfSSL_session_expiry_wrap(void);
+int test_wolfSSL_flush_sessions_time(void);
+int test_wolfSSL_ticket_key_expiry_wrap(void);
+int test_wolfSSL_ticket_age_negative(void);
 
 #define TEST_SESSION_DECLS                                                     \
     TEST_DECL_GROUP("session", test_wolfSSL_CTX_add_session),                  \
@@ -65,6 +70,7 @@ int test_wolfSSL_client_cache_max_early_data(void);
     TEST_DECL_GROUP("session", test_wolfSSL_SESSION_expire_downgrade),         \
     TEST_DECL_GROUP("session", test_wolfSSL_CTX_sess_set_remove_cb),           \
     TEST_DECL_GROUP("session", test_wolfSSL_ticket_keys),                      \
+    TEST_DECL_GROUP("session", test_wolfSSL_flush_sessions_time),              \
     TEST_DECL_GROUP("session", test_wolfSSL_ticket_keys_threaded),             \
     TEST_DECL_GROUP("session", test_wolfSSL_SESSION_get_ex_new_index),         \
     TEST_DECL_GROUP("session", test_wolfSSL_SESSION_dup_peer_fail),            \
@@ -79,6 +85,10 @@ int test_wolfSSL_client_cache_max_early_data(void);
     TEST_DECL_GROUP("session", test_wolfSSL_SetServerID_resume),               \
     TEST_DECL_GROUP("session", test_wolfSSL_client_cache_is_setup),            \
     TEST_DECL_GROUP("session", test_wolfSSL_client_cache_max_early_data),      \
-    TEST_DECL_GROUP("session", test_session_decision_coverage)
+    TEST_DECL_GROUP("session", test_session_decision_coverage),                \
+    TEST_DECL_GROUP("session", test_wolfSSL_SESSION_time_ex),                  \
+    TEST_DECL_GROUP("session", test_wolfSSL_session_expiry_wrap),              \
+    TEST_DECL_GROUP("session", test_wolfSSL_ticket_key_expiry_wrap),           \
+    TEST_DECL_GROUP("session", test_wolfSSL_ticket_age_negative)
 
 #endif /* WOLFCRYPT_TEST_SESSION_H */
