@@ -5185,7 +5185,8 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #endif /* WOLFSSL_DTLS13 */
 
     /* Version | Random | Cipher Suites | Compression */
-    args->length = VERSION_SZ + RAN_LEN + suites->suiteSz +
+    args->length = VERSION_SZ + RAN_LEN +
+            ClientHelloSuites(ssl, suites, 0, NULL) +
             SUITE_LEN + COMP_LEN + ENUM_LEN;
 #ifdef WOLFSSL_QUIC
     if (WOLFSSL_IS_QUIC(ssl)) {
@@ -5456,11 +5457,9 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #endif /* WOLFSSL_DTLS13 */
 
     /* Cipher suites */
-    c16toa(suites->suiteSz, args->output + args->idx);
+    c16toa(ClientHelloSuites(ssl, suites, 0, NULL), args->output + args->idx);
     args->idx += OPAQUE16_LEN;
-    XMEMCPY(args->output + args->idx, &suites->suites,
-        suites->suiteSz);
-    args->idx += suites->suiteSz;
+    args->idx += ClientHelloSuites(ssl, suites, 0, args->output + args->idx);
 #ifdef WOLFSSL_DEBUG_TLS
     {
         int ii;
@@ -18050,6 +18049,8 @@ void wolfSSL_CTX_set_psk_client_cs_callback(WOLFSSL_CTX* ctx,
 
     ctx->havePSK = 1;
     ctx->client_psk_cs_cb = cb;
+    /* add PSK to the suites derived before */
+    RefreshCtxSuites(ctx);
 }
 
 /* Set the PSK callback, that is passed the cipher suite, for a client to use
@@ -18102,6 +18103,8 @@ void wolfSSL_CTX_set_psk_client_tls13_callback(WOLFSSL_CTX* ctx,
 
     ctx->havePSK = 1;
     ctx->client_psk_tls13_cb = cb;
+    /* add PSK to the suites derived before */
+    RefreshCtxSuites(ctx);
 }
 
 /* Set the PSK callback that returns the cipher suite for a client to use
@@ -18152,6 +18155,8 @@ void wolfSSL_CTX_set_psk_server_tls13_callback(WOLFSSL_CTX* ctx,
         return;
     ctx->havePSK = 1;
     ctx->server_psk_tls13_cb = cb;
+    /* add PSK to the suites derived before */
+    RefreshCtxSuites(ctx);
 }
 
 /* Set the PSK callback that returns the cipher suite for a server to use
