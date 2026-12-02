@@ -1386,8 +1386,11 @@ int wolfSSL_PEM_write_bio_RSAPrivateKey(WOLFSSL_BIO* bio, WOLFSSL_RSA* rsa,
         ret = 0;
     }
 
-    /* Dispose of any allocated PEM buffer. */
-    XFREE(pem, NULL, DYNAMIC_TYPE_KEY);
+    /* Dispose of any allocated PEM buffer - may hold unencrypted key. */
+    if (pem != NULL) {
+        ForceZero(pem, (word32)pLen);
+        XFREE(pem, NULL, DYNAMIC_TYPE_KEY);
+    }
     return ret;
 }
 #endif /* !NO_BIO */
@@ -1441,8 +1444,11 @@ int wolfSSL_PEM_write_RSAPrivateKey(XFILE fp, WOLFSSL_RSA *rsa,
         ret = 0;
     }
 
-    /* Dispose of any allocated PEM buffer. */
-    XFREE(pem, NULL, DYNAMIC_TYPE_KEY);
+    /* Dispose of any allocated PEM buffer - may hold unencrypted key. */
+    if (pem != NULL) {
+        ForceZero(pem, (word32)pLen);
+        XFREE(pem, NULL, DYNAMIC_TYPE_KEY);
+    }
     return ret;
 }
 #endif /* NO_FILESYSTEM */
