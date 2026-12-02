@@ -6908,7 +6908,11 @@ static int Pkcs11AesGcmDecrypt(Pkcs11Session* session, wc_CryptoInfo* info)
  *
  * @param  [in]  session  Session object.
  * @param  [in]  info     Cryptographic operation data.
- * @return  WC_HW_E when a PKCS#11 library call fails.
+ * @return  NOT_COMPILED_IN when the mechanism is not available.
+ * @return  BAD_LENGTH_E when the input size is zero or not a multiple of the
+ *          block size.
+ * @return  WC_HW_E when a PKCS#11 library call fails or returns an output
+ *          length other than the input size.
  * @return  MEMORY_E when a memory allocation fails.
  * @return  0 on success.
  */
@@ -6926,6 +6930,12 @@ static int Pkcs11AesCbcEncrypt(Pkcs11Session* session, wc_CryptoInfo* info)
     ret = Pkcs11MechAvail(session, CKM_AES_CBC, &mechInfo);
     if (ret == 0 && (mechInfo.flags & CKF_ENCRYPT) == 0) {
         ret = NOT_COMPILED_IN;
+    }
+    /* CBC input must be a non-zero multiple of the block size. Checked after
+     * the mechanism so an unsupported token still falls back to software. */
+    if (ret == 0 && (info->cipher.aescbc.sz == 0 ||
+            (info->cipher.aescbc.sz & (WC_AES_BLOCK_SIZE - 1)) != 0)) {
+        ret = BAD_LENGTH_E;
     }
     if (ret == 0) {
         WOLFSSL_MSG("PKCS#11: AES-CBC Encryption Operation");
@@ -6966,8 +6976,15 @@ static int Pkcs11AesCbcEncrypt(Pkcs11Session* session, wc_CryptoInfo* info)
                                       info->cipher.aescbc.out,
                                       &outLen);
         PKCS11_RV("C_Encrypt", rv);
-        if (rv != CKR_OK) {
+        if (rv != CKR_OK || outLen != info->cipher.aescbc.sz) {
+            /* Don't hand back partial output with an error. */
+            ForceZero(info->cipher.aescbc.out, info->cipher.aescbc.sz);
             ret = WC_HW_E;
+        }
+        else {
+            /* Last ciphertext block is the IV for the next call. */
+            XMEMCPY(info->cipher.aescbc.aes->reg, info->cipher.aescbc.out +
+                    outLen - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
         }
     }
 
@@ -6982,7 +6999,11 @@ static int Pkcs11AesCbcEncrypt(Pkcs11Session* session, wc_CryptoInfo* info)
  *
  * @param  [in]  session  Session object.
  * @param  [in]  info     Cryptographic operation data.
- * @return  WC_HW_E when a PKCS#11 library call fails.
+ * @return  NOT_COMPILED_IN when the mechanism is not available.
+ * @return  BAD_LENGTH_E when the input size is zero or not a multiple of the
+ *          block size.
+ * @return  WC_HW_E when a PKCS#11 library call fails or returns an output
+ *          length other than the input size.
  * @return  MEMORY_E when a memory allocation fails.
  * @return  0 on success.
  */
@@ -7000,6 +7021,12 @@ static int Pkcs11AesCbcDecrypt(Pkcs11Session* session, wc_CryptoInfo* info)
     ret = Pkcs11MechAvail(session, CKM_AES_CBC, &mechInfo);
     if (ret == 0 && (mechInfo.flags & CKF_DECRYPT) == 0) {
         ret = NOT_COMPILED_IN;
+    }
+    /* CBC input must be a non-zero multiple of the block size. Checked after
+     * the mechanism so an unsupported token still falls back to software. */
+    if (ret == 0 && (info->cipher.aescbc.sz == 0 ||
+            (info->cipher.aescbc.sz & (WC_AES_BLOCK_SIZE - 1)) != 0)) {
+        ret = BAD_LENGTH_E;
     }
     if (ret == 0) {
         WOLFSSL_MSG("PKCS#11: AES-CBC Decryption Operation");
@@ -7033,15 +7060,25 @@ static int Pkcs11AesCbcDecrypt(Pkcs11Session* session, wc_CryptoInfo* info)
         }
     }
     if (ret == 0) {
+        /* Save the last ciphertext block before an in-place decrypt
+         * overwrites it - it is the IV for the next call. */
+        word32 nextIv[WC_AES_BLOCK_SIZE / sizeof(word32)];
         outLen = info->cipher.aescbc.sz;
+        XMEMCPY(nextIv, info->cipher.aescbc.in +
+                info->cipher.aescbc.sz - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
         rv = session->func->C_Decrypt(session->handle,
                                         (CK_BYTE_PTR)info->cipher.aescbc.in,
                                         info->cipher.aescbc.sz,
                                         info->cipher.aescbc.out,
                                         &outLen);
         PKCS11_RV("C_Decrypt", rv);
-        if (rv != CKR_OK) {
+        if (rv != CKR_OK || outLen != info->cipher.aescbc.sz) {
+            /* Don't hand back partial plaintext with an error. */
+            ForceZero(info->cipher.aescbc.out, info->cipher.aescbc.sz);
             ret = WC_HW_E;
+        }
+        else {
+            XMEMCPY(info->cipher.aescbc.aes->reg, nextIv, WC_AES_BLOCK_SIZE);
         }
     }
 
