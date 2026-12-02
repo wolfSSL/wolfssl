@@ -8,6 +8,18 @@ These are **not** part of the wolfSSL build and are **not** registered in
 `tests/api`. They exist for the external ISO 26262 per-module coverage suite
 in `iso26262/mcdc-per-module/`. Nothing here changes library behaviour.
 
+## Local check
+
+`mcdc-measure.sh` measures MC/DC locally the way the CI job does, for one
+configuration and the tests you name:
+
+    tests/unit-mcdc/mcdc-measure.sh -t "tests/unit.test --group aes" \
+        -w tests/unit-mcdc/test_aes_whitebox.c wolfcrypt/src/aes.c
+
+It builds the working tree with clang coverage instrumentation (cached per
+configuration in `~/.cache/wolfssl-mcdc`), runs the tests and white-boxes and
+prints the conditions not covered per file. `-h` lists the options.
+
 ## Why a separate module
 
 The `tests/api` suite drives each source file through its *public* API. A handful
