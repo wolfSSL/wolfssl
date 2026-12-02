@@ -289,7 +289,9 @@ int test_wc_RsaPublicKeyDecodeRaw(void)
             (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
         DoExpectIntEQ(wc_FreeRsaKey(&small), 0);
 
-        /* 1024 bits: encrypt and verify are both refused. */
+        /* 1024 bits: encrypt is refused.  v7.0.x also refuses verify;
+         * v7.1.0+ allows the size for legacy use (SP 800-131A Rev2 sec 3),
+         * and the e range check then refuses this key's e = 3. */
         ExpectIntEQ(wc_InitRsaKey(&small, HEAP_HINT), 0);
         ExpectIntEQ(wc_RsaPublicKeyDecodeRaw(bigN, sizeof(bigN), e3,
             sizeof(e3), &small), 0);
@@ -298,8 +300,12 @@ int test_wc_RsaPublicKeyDecodeRaw(void)
         ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
             (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
         ret = wc_RsaSSL_Verify(sig, sizeof(sig), out, sizeof(out), &small);
+    #if FIPS_VERSION3_GE(7,1,0)
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(MP_EXPTMOD_E));
+    #else
         ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
             (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
+    #endif
         DoExpectIntEQ(wc_FreeRsaKey(&small), 0);
         DoExpectIntEQ(wc_FreeRng(&rng), 0);
     }
