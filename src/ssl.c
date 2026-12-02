@@ -4227,10 +4227,6 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
         if (hint == 0)
             ctx->server_hint[0] = '\0';
         else {
-            /* Qt does not call CTX_set_*_psk_callbacks where havePSK is set */
-            #ifdef WOLFSSL_QT
-            ctx->havePSK=1;
-            #endif
             XSTRNCPY(ctx->server_hint, hint, MAX_PSK_ID_LEN);
             ctx->server_hint[MAX_PSK_ID_LEN] = '\0'; /* null term */
         }

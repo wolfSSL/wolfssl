@@ -5178,7 +5178,8 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #endif /* WOLFSSL_DTLS13 */
 
     /* Version | Random | Cipher Suites | Compression */
-    args->length = VERSION_SZ + RAN_LEN + suites->suiteSz +
+    args->length = VERSION_SZ + RAN_LEN +
+            ClientHelloSuites(ssl, suites, 0, NULL) +
             SUITE_LEN + COMP_LEN + ENUM_LEN;
 #ifdef WOLFSSL_QUIC
     if (WOLFSSL_IS_QUIC(ssl)) {
@@ -5446,11 +5447,9 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #endif /* WOLFSSL_DTLS13 */
 
     /* Cipher suites */
-    c16toa(suites->suiteSz, args->output + args->idx);
+    c16toa(ClientHelloSuites(ssl, suites, 0, NULL), args->output + args->idx);
     args->idx += OPAQUE16_LEN;
-    XMEMCPY(args->output + args->idx, &suites->suites,
-        suites->suiteSz);
-    args->idx += suites->suiteSz;
+    args->idx += ClientHelloSuites(ssl, suites, 0, args->output + args->idx);
 #ifdef WOLFSSL_DEBUG_TLS
     {
         int ii;

@@ -46,6 +46,15 @@
   PSK callback or anonymous ciphers, rebuilds the CTX cipher suites and
   signature algorithms unless the application set them.
 
+* **Behavioral change (PSK suites follow OpenSSL)**: with the OpenSSL
+  compatibility layer the default cipher list includes the PSK suites
+  without a PSK callback, as OpenSSL does, so `SSL_get_ciphers()` and the
+  cipher list strings report them.  A client offers PSK suites in its
+  ClientHello only with a PSK callback, in every build, and a server picks
+  them only with PSK, as before.  A client whose cipher list holds only PSK
+  suites and that has no PSK callback now fails before sending a ClientHello.
+  Qt builds no longer turn PSK on for every `WOLFSSL_CTX`.
+
 * **Behavioral change (DSA now uses the leftmost |q| bytes of the digest)**:
   `wc_DsaSign_ex()`/`wc_DsaVerify_ex()` read the whole digest, and the EVP DSA
   paths always read 20 bytes, so neither followed FIPS 186-4 4.2.  Both now use

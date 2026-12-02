@@ -3430,14 +3430,6 @@ int InitSSL_Ctx(WOLFSSL_CTX* ctx, WOLFSSL_METHOD* method, void* heap)
 #endif
 #endif
 
-#if defined(WOLFSSL_QT) && !defined(NO_PSK)
-    /* Qt retrieves supported cipher list at initialization
-     * from get_cipher_compat().
-     * Qt doesn't allow to use a cipher if it is not in the supported list.
-     * Therefore, we need to enable PSK cipher at the beginning.
-     */
-    ctx->havePSK = 1;
-#endif
     ctx->heap = heap; /* wolfSSL_CTX_load_static_memory sets */
 
 #ifdef HAVE_WOLF_EVENT
@@ -4590,6 +4582,12 @@ void InitSuites(Suites* suites, ProtocolVersion pv, int keySz, word16 haveRSA,
 
     if (suites->setSuites)
         return;      /* trust user settings, don't override */
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_PSK)
+    /* List the PSK suites without a PSK callback, as OpenSSL does. A client
+     * offers them and a server picks them only with PSK. */
+    havePSK = 1;
+#endif
 
 #ifdef WOLFSSL_TLS13
     idx = InitSuites_Tls13(suites, idx, tls1_3, haveAES128, haveNull);
@@ -8171,10 +8169,12 @@ int InitSSL_Suites(WOLFSSL* ssl)
                 ssl->options.useAnon, ssl->options.side);
     }
 
-#if !defined(NO_CERTS) && !defined(WOLFSSL_SESSION_EXPORT)
+#if !defined(NO_CERTS) && !defined(WOLFSSL_SESSION_EXPORT) && \
+    !defined(OPENSSL_EXTRA)
     /* make sure server has cert and key unless using PSK, Anon,
      * Multicast or cert setup callback. This should be true even if just
-     * switching ssl ctx */
+     * switching ssl ctx. The compat layer leaves this to accept, as OpenSSL
+     * does, so PSK callbacks set on the SSL count. */
     if (ssl->options.side == WOLFSSL_SERVER_END &&
             !havePSK && !haveAnon && !haveMcast && !haveCertSetupCb) {
 
@@ -37226,6 +37226,41 @@ static int IsTls13CipherSuite(byte first, byte second)
         return 1;
     }
 
+    /* Copies the suites a ClientHello offers to out, when not NULL, and
+     * returns their size. PSK suites need PSK, as in OpenSSL. noTls13 leaves
+     * out the suites only TLS 1.3 can use. */
+    word16 ClientHelloSuites(const WOLFSSL* ssl, const Suites* suites,
+                             int noTls13, byte* out)
+    {
+        word16 i;
+        word16 sz = 0;
+
+        (void)ssl;
+        (void)noTls13;
+
+        for (i = 0; i + SUITE_LEN <= suites->suiteSz; i += SUITE_LEN) {
+            byte first  = suites->suites[i];
+            byte second = suites->suites[i + 1];
+
+        #ifndef NO_PSK
+            if (!ssl->options.havePSK &&
+                    CipherRequires(first, second, REQUIRES_PSK))
+                continue;
+        #endif
+        #if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12)
+            if (noTls13 && IsTls13CipherSuite(first, second))
+                continue;
+        #endif
+            if (out != NULL) {
+                out[sz]     = first;
+                out[sz + 1] = second;
+            }
+            sz += SUITE_LEN;
+        }
+
+        return sz;
+    }
+
 #ifndef WOLFSSL_NO_TLS12
 
     /* handle generation of client_hello (1) */
@@ -37239,9 +37274,6 @@ static int IsTls13CipherSuite(byte first, byte second)
         word32             extSz = 0;
         const Suites*      suites;
         word16             suiteSz;
-#ifdef WOLFSSL_TLS13
-        word16             i;
-#endif
 
         if (ssl == NULL) {
             return BAD_FUNC_ARG;
@@ -37289,23 +37321,13 @@ static int IsTls13CipherSuite(byte first, byte second)
         else
 #endif
         {
-#ifdef WOLFSSL_TLS13
             /* Reached only below TLS 1.3, where a TLS 1.3 suite the server
              * picked from the list could not be used to derive keys. */
-            suiteSz = 0;
-            for (i = 0; i + SUITE_LEN <= suites->suiteSz; i += SUITE_LEN) {
-                if (!IsTls13CipherSuite(suites->suites[i],
-                                        suites->suites[i + 1])) {
-                    suiteSz += SUITE_LEN;
-                }
-            }
+            suiteSz = ClientHelloSuites(ssl, suites, 1, NULL);
             if (suiteSz == 0) {
                 WOLFSSL_MSG("No cipher suite valid for version in ClientHello");
                 return SUITES_ERROR;
             }
-#else
-            suiteSz = suites->suiteSz;
-#endif
         }
 
 #ifdef HAVE_SESSION_TICKET
@@ -37468,19 +37490,7 @@ static int IsTls13CipherSuite(byte first, byte second)
             /* then cipher suites */
             c16toa(suiteSz, output + idx);
             idx += OPAQUE16_LEN;
-#ifdef WOLFSSL_TLS13
-            for (i = 0; i + SUITE_LEN <= suites->suiteSz; i += SUITE_LEN) {
-                if (IsTls13CipherSuite(suites->suites[i],
-                                       suites->suites[i + 1])) {
-                    continue;
-                }
-                output[idx++] = suites->suites[i];
-                output[idx++] = suites->suites[i + 1];
-            }
-#else
-            XMEMCPY(output + idx, &suites->suites, suiteSz);
-            idx += suiteSz;
-#endif
+            idx += ClientHelloSuites(ssl, suites, 1, output + idx);
         }
 
         /* last, compression.  RFC 5246 7.4.1.2 requires the list to always

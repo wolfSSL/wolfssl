@@ -7692,7 +7692,7 @@ static int test_ctx_has_psk_suite(WOLFSSL_CTX* ctx)
 #endif
 
 /* The server and TLS 1.3 PSK callbacks set after the suites were derived add
- * the PSK suites. */
+ * the PSK suites. The compat layer lists them from the start. */
 static int test_wolfSSL_CTX_set_psk_callbacks_suites(void)
 {
     EXPECT_DECLS;
@@ -7707,6 +7707,11 @@ static int test_wolfSSL_CTX_set_psk_callbacks_suites(void)
     const int cnt = 4;
 #else
     const int cnt = 1;
+#endif
+#ifdef OPENSSL_EXTRA
+    const int listed = 1;
+#else
+    const int listed = 0;
 #endif
 
     for (i = 0; i < cnt; i++) {
@@ -7725,7 +7730,7 @@ static int test_wolfSSL_CTX_set_psk_callbacks_suites(void)
         wolfSSL_free(ssl);
         ssl = NULL;
         ExpectNotNull(ctx->suites);
-        ExpectIntEQ(test_ctx_has_psk_suite(ctx), 0);
+        ExpectIntEQ(test_ctx_has_psk_suite(ctx), listed);
         switch (i) {
             case 0:
                 wolfSSL_CTX_set_psk_server_callback(ctx, NULL);
@@ -7747,6 +7752,149 @@ static int test_wolfSSL_CTX_set_psk_callbacks_suites(void)
         ExpectIntEQ(test_ctx_has_psk_suite(ctx), 1);
         wolfSSL_CTX_free(ctx);
         ctx = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A client offers PSK suites only with a PSK callback, as OpenSSL does. */
+static int test_wolfSSL_psk_suites_need_client_cb(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    const char* list =
+        "ECDHE-PSK-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256";
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        int withCb = (i == 1);
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_c, list),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_s, list),
+            WOLFSSL_SUCCESS);
+        wolfSSL_CTX_set_psk_server_callback(ctx_s, test_suites_psk_server_cb);
+        if (withCb) {
+            wolfSSL_CTX_set_psk_client_callback(ctx_c,
+                test_suites_psk_client_cb);
+        }
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectStrEQ(wolfSSL_get_cipher_name(ssl_c), withCb ?
+            "ECDHE-PSK-AES128-GCM-SHA256" : "ECDHE-RSA-AES128-GCM-SHA256");
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The compat layer lists the PSK suites without a PSK callback, as OpenSSL
+ * does. A handshake without PSK on either side does not use them. */
+static int test_wolfSSL_psk_suites_listed_without_cb(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLF_STACK_OF(WOLFSSL_CIPHER)* sk = NULL;
+    int i;
+    int found = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectNotNull(sk = wolfSSL_get_ciphers_compat(ssl_c));
+    for (i = 0; i < wolfSSL_sk_SSL_CIPHER_num(sk); i++) {
+        const char* name = wolfSSL_CIPHER_get_name(
+            wolfSSL_sk_SSL_CIPHER_value(sk, i));
+        if (name != NULL && XSTRSTR(name, "PSK") != NULL)
+            found = 1;
+    }
+    ExpectIntEQ(found, 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS())
+        ExpectNull(XSTRSTR(wolfSSL_get_cipher_name(ssl_c), "PSK"));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The compat layer lets a server without a certificate use PSK callbacks set
+ * on the SSL after wolfSSL_new(), as OpenSSL does. */
+static int test_wolfSSL_psk_server_ssl_cb_no_cert(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        int withCb = (i == 0);
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        /* No certificate on the server */
+        ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_2_server_method()));
+        wolfSSL_SetIORecv(ctx_s, test_memio_read_cb);
+        wolfSSL_SetIOSend(ctx_s, test_memio_write_cb);
+        ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_s,
+            "ECDHE-PSK-AES128-GCM-SHA256"), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        wolfSSL_CTX_set_psk_client_callback(ctx_c, test_suites_psk_client_cb);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        if (withCb) {
+            wolfSSL_set_psk_server_callback(ssl_s, test_suites_psk_server_cb);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        else {
+            /* Neither a certificate nor PSK */
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
     }
 #endif
     return EXPECT_RESULT();
@@ -43941,17 +44089,20 @@ static int test_extra_alerts_skip_hs(void)
 #if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)\
     && defined(WOLFSSL_EXTRA_ALERTS) && !defined(NO_PSK) && !defined(NO_DH)
 
-static unsigned int test_server_psk_cb(WOLFSSL* ssl, const char* id,
-    unsigned char* key, unsigned int key_max_len)
+static unsigned int test_client_psk_cb(WOLFSSL* ssl, const char* hint,
+    char* identity, unsigned int id_max_len, unsigned char* key,
+    unsigned int key_max_len)
 {
     (void)ssl;
-    (void)id;
+    (void)hint;
     (void)key_max_len;
-    /* zero means error */
+    XSTRNCPY(identity, "Client_identity", id_max_len);
     key[0] = 0x10;
     return 1;
 }
 
+/* A server without PSK can't pick the only suite, a PSK one, the client
+ * offers. */
 static int test_extra_alerts_bad_psk(void)
 {
     EXPECT_DECLS;
@@ -43972,22 +44123,25 @@ static int test_extra_alerts_bad_psk(void)
     ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, "DHE-PSK-AES128-GCM-SHA256"),
         WOLFSSL_SUCCESS);
 
-    wolfSSL_set_psk_server_callback(ssl_s, test_server_psk_cb);
+    wolfSSL_set_psk_client_callback(ssl_c, test_client_psk_cb);
 
     ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WOLFSSL_ERROR_WANT_READ);
 
     ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+    ExpectIntNE(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.code, handshake_failure);
+    ExpectIntEQ(h.last_tx.level, alert_fatal);
 
     ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
     ExpectIntNE(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WOLFSSL_ERROR_WANT_READ);
     ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
-    ExpectIntEQ(h.last_tx.code, handshake_failure);
-    ExpectIntEQ(h.last_tx.level, alert_fatal);
+    ExpectIntEQ(h.last_rx.code, handshake_failure);
+    ExpectIntEQ(h.last_rx.level, alert_fatal);
 
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_c);
@@ -50050,6 +50204,9 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfSSL_set_max_proto_version_raise),
     TEST_DECL(test_wolfSSL_CTX_set_psk_client_callback_suites),
     TEST_DECL(test_wolfSSL_CTX_set_psk_callbacks_suites),
+    TEST_DECL(test_wolfSSL_psk_suites_need_client_cb),
+    TEST_DECL(test_wolfSSL_psk_suites_listed_without_cb),
+    TEST_DECL(test_wolfSSL_psk_server_ssl_cb_no_cert),
     TEST_DECL(test_wolfSSL_CTX_allow_anon_cipher_suites),
     TEST_DECL(test_wolfSSL_THREADID_hash),
 
