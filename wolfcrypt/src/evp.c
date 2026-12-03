@@ -9741,14 +9741,20 @@ int wolfSSL_EVP_PKEY_set1_DSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DSA *key)
     int derSz  = 0;
     DsaKey* dsa  = NULL;
     byte* derBuf = NULL;
+    byte ownDsa  = 0;
 
     WOLFSSL_ENTER("wolfSSL_EVP_PKEY_set1_DSA");
 
     if((pkey == NULL) || (key == NULL))return WOLFSSL_FAILURE;
+    /* Don't free key if pkey already holds it. */
+    if (pkey->dsa == key) {
+        ownDsa = (byte)pkey->ownDsa;
+        pkey->ownDsa = 0;
+    }
     clearEVPPkeyKeys(pkey);
     clearEVPPkeyDer(pkey);
     pkey->dsa    = key;
-    pkey->ownDsa = 0; /* pkey does not own DSA */
+    pkey->ownDsa = ownDsa; /* pkey does not own a DSA it did not hold */
     pkey->type   = WC_EVP_PKEY_DSA;
     if (key->inSet == 0) {
         if (SetDsaInternal(key) != WOLFSSL_SUCCESS) {
@@ -9939,13 +9945,14 @@ int wolfSSL_EVP_PKEY_set1_DH(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DH *key)
     if (pkey == NULL || key == NULL)
         return WOLFSSL_FAILURE;
 
-    clearEVPPkeyKeys(pkey);
-    clearEVPPkeyDer(pkey);
-
+    /* Up-ref before clearing in case pkey already holds key. */
     if (wolfSSL_DH_up_ref(key) != WOLFSSL_SUCCESS) {
         WOLFSSL_MSG("Failed to increase dh key ref count");
         return WOLFSSL_FAILURE;
     }
+
+    clearEVPPkeyKeys(pkey);
+    clearEVPPkeyDer(pkey);
 
     pkey->dh    = key;
     pkey->ownDh = 1; /* pkey does not own DH but needs to call free on it */
@@ -10267,11 +10274,12 @@ int wolfSSL_EVP_PKEY_set1_EC_KEY(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_EC_KEY *key)
     WOLFSSL_ENTER("wolfSSL_EVP_PKEY_set1_EC_KEY");
     if (pkey == NULL || key == NULL)
         return WOLFSSL_FAILURE;
-    clearEVPPkeyKeys(pkey);
+    /* Up-ref before clearing in case pkey already holds key. */
     if (wolfSSL_EC_KEY_up_ref(key) != WOLFSSL_SUCCESS) {
         WOLFSSL_MSG("wolfSSL_EC_KEY_up_ref failed");
         return WOLFSSL_FAILURE;
     }
+    clearEVPPkeyKeys(pkey);
     pkey->ecc    = key;
     pkey->ownEcc = 1; /* pkey needs to call free on key */
     pkey->type   = WC_EVP_PKEY_EC;
