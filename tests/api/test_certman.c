@@ -5668,6 +5668,362 @@ int test_wolfSSL_CertManagerNameConstraint_valid_chain(void)
     return EXPECT_RESULT();
 }
 
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_SHA256) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+#ifndef IGNORE_NAME_CONSTRAINTS
+static int test_cert_cache_names_eq(Base_entry* a, Base_entry* b)
+{
+    for (; (a != NULL) && (b != NULL); a = a->next, b = b->next) {
+        if ((a->type != b->type) || (a->nameSz != b->nameSz) ||
+                (a->name == NULL) || (b->name == NULL) ||
+                (XMEMCMP(a->name, b->name, (size_t)a->nameSz + 1) != 0)) {
+            return 0;
+        }
+    }
+    return (a == NULL) && (b == NULL);
+}
+#endif
+
+/* Every field that outlives loading the CA. */
+static int test_cert_cache_signer_eq(Signer* a, Signer* b)
+{
+    if ((a->type != b->type) || (a->keyOID != b->keyOID) ||
+            (a->keyUsage != b->keyUsage) ||
+            (a->extKeyUsage != b->extKeyUsage) ||
+            (a->maxPathLen != b->maxPathLen) ||
+            (a->selfSigned != b->selfSigned)) {
+        return 0;
+    }
+    if ((a->pubKeySize != b->pubKeySize) || (a->nameLen != b->nameLen) ||
+            ((a->publicKey == NULL) != (b->publicKey == NULL)) ||
+            ((a->name == NULL) != (b->name == NULL))) {
+        return 0;
+    }
+    if ((a->publicKey != NULL) &&
+            (XMEMCMP(a->publicKey, b->publicKey, a->pubKeySize) != 0)) {
+        return 0;
+    }
+    if ((a->name != NULL) &&
+            (XMEMCMP(a->name, b->name, (size_t)a->nameLen + 1) != 0)) {
+        return 0;
+    }
+    if (XMEMCMP(a->subjectNameHash, b->subjectNameHash,
+            SIGNER_DIGEST_SIZE) != 0) {
+        return 0;
+    }
+#ifndef IGNORE_NAME_CONSTRAINTS
+    if ((a->extNameConstraintCrit != b->extNameConstraintCrit) ||
+            (a->extNameConstraintHasUnsupported !=
+             b->extNameConstraintHasUnsupported) ||
+            (!test_cert_cache_names_eq(a->permittedNames,
+                                       b->permittedNames)) ||
+            (!test_cert_cache_names_eq(a->excludedNames, b->excludedNames))) {
+        return 0;
+    }
+#endif
+#if defined(HAVE_OCSP) || defined(HAVE_CRL) || defined(WOLFSSL_AKID_NAME) || \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    if (XMEMCMP(a->issuerNameHash, b->issuerNameHash,
+            SIGNER_DIGEST_SIZE) != 0) {
+        return 0;
+    }
+#endif
+#ifndef NO_SKID
+    if (XMEMCMP(a->subjectKeyIdHash, b->subjectKeyIdHash,
+            SIGNER_DIGEST_SIZE) != 0) {
+        return 0;
+    }
+#ifndef IGNORE_NAME_CONSTRAINTS
+    if ((a->authKeyIdSet != b->authKeyIdSet) ||
+            (XMEMCMP(a->authKeyIdHash, b->authKeyIdHash,
+                SIGNER_DIGEST_SIZE) != 0)) {
+        return 0;
+    }
+#endif
+#endif
+#ifdef HAVE_OCSP
+    if ((XMEMCMP(a->subjectKeyHash, b->subjectKeyHash, KEYID_SIZE) != 0) ||
+            (XMEMCMP(a->issuerKeyHash, b->issuerKeyHash, KEYID_SIZE) != 0)) {
+        return 0;
+    }
+#endif
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+    if (XMEMCMP(a->serialHash, b->serialHash, SIGNER_DIGEST_SIZE) != 0) {
+        return 0;
+    }
+#endif
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    if ((a->derCert == NULL) || (b->derCert == NULL) ||
+            (a->derCert->length != b->derCert->length) ||
+            (XMEMCMP(a->derCert->buffer, b->derCert->buffer,
+                a->derCert->length) != 0)) {
+        return 0;
+    }
+#endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    if ((a->sapkiOID != b->sapkiOID) || (a->sapkiLen != b->sapkiLen) ||
+            ((a->sapkiDer == NULL) != (b->sapkiDer == NULL)) ||
+            ((a->sapkiDer != NULL) && (XMEMCMP(a->sapkiDer, b->sapkiDer,
+                (size_t)a->sapkiLen) != 0))) {
+        return 0;
+    }
+#endif
+    return 1;
+}
+
+/* Check both CA tables hold the same signers in the same rows. */
+static int test_cert_cache_tables_eq(WOLFSSL_CERT_MANAGER* a,
+    WOLFSSL_CERT_MANAGER* b)
+{
+    int i;
+
+    if ((a == NULL) || (b == NULL)) {
+        return 0;
+    }
+    for (i = 0; i < CA_TABLE_SIZE; i++) {
+        Signer* sa;
+        Signer* sb;
+        int cntA = 0;
+        int cntB = 0;
+
+        for (sb = b->caTable[i]; sb != NULL; sb = sb->next) {
+            cntB++;
+        }
+        for (sa = a->caTable[i]; sa != NULL; sa = sa->next) {
+            cntA++;
+            for (sb = b->caTable[i]; sb != NULL; sb = sb->next) {
+                if (test_cert_cache_signer_eq(sa, sb)) {
+                    break;
+                }
+            }
+            if (sb == NULL) {
+                return 0;
+            }
+        }
+        if (cntA != cntB) {
+            return 0;
+        }
+    }
+    return 1;
+}
+#endif
+
+/* CAs restored from a saved cache behave as when first loaded. */
+int test_wolfSSL_CTX_cert_cache_restore_signers(void)
+{
+    EXPECT_DECLS;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_SHA256) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CTX* restored = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    Signer* signer;
+    byte* cache = NULL;
+    int emptySz = 0;
+    int cacheSz = 0;
+    int used = 0;
+    int hdrSz = (int)((5 + CA_TABLE_SIZE) * sizeof(int));
+    int* hdr;
+    int i;
+
+    (void)cm;
+    (void)signer;
+    (void)hdrSz;
+    (void)hdr;
+    (void)i;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntGT(emptySz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+#ifndef NO_RSA
+    /* A restored root still issues: intermediates and CRLs load under it. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), emptySz);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+        WOLFSSL_SUCCESS);
+
+    ExpectNotNull(restored = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache, used),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_get_cert_cache_memsize(restored), used);
+    ExpectIntEQ(test_cert_cache_tables_eq(wolfSSL_CTX_GetCertManager(ctx),
+        wolfSSL_CTX_GetCertManager(restored)), 1);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(restored,
+        "./certs/intermediate/ca-int-cert.pem", NULL), WOLFSSL_SUCCESS);
+#ifdef HAVE_CRL
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(restored, WOLFSSL_CRL_CHECK),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(restored, "./certs/crl/crl.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(wolfSSL_CTX_GetCertManager(restored),
+        svrCertFile, WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
+
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    cache = NULL;
+    wolfSSL_CTX_free(restored);
+    restored = NULL;
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+#ifndef IGNORE_NAME_CONSTRAINTS
+    /* Permitted and excluded names, and an empty excluded name. */
+    for (i = 0; i < 2; i++) {
+        const char* ncCa[] = {
+            "./certs/test/cert-ext-ncmulti.pem",
+            "./certs/test/cert-ext-nc-empty-dns.pem"
+        };
+
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, ncCa[i], NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx),
+            emptySz);
+        ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+            WOLFSSL_SUCCESS);
+
+        ExpectNotNull(restored = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache, used),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_cert_cache_tables_eq(wolfSSL_CTX_GetCertManager(ctx),
+            wolfSSL_CTX_GetCertManager(restored)), 1);
+
+        XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        cache = NULL;
+        wolfSSL_CTX_free(restored);
+        restored = NULL;
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+#endif
+#endif /* !NO_RSA */
+
+#if defined(HAVE_ECC) && !defined(IGNORE_NAME_CONSTRAINTS) && \
+    defined(WOLFSSL_ALT_NAMES)
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/test/nc-ancestor/00-root-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/test/nc-ancestor/01-uri-permit-ca-cert.pem", NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/test/nc-ancestor/02-benign-sub-ca-cert.pem", NULL),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), emptySz);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+        WOLFSSL_SUCCESS);
+
+    ExpectNotNull(restored = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache, used),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_get_cert_cache_memsize(restored), used);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(restored));
+    ExpectIntEQ(test_cert_cache_tables_eq(wolfSSL_CTX_GetCertManager(ctx), cm),
+        1);
+
+    /* Grandparent's name constraints still apply. */
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/test/nc-ancestor/03-valid-leaf-cert.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/test/nc-ancestor/03-leaf-chain.pem",
+        WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+    /* A bad cache is rejected and the CA table is left alone. */
+    if (EXPECT_SUCCESS()) {
+        cache[hdrSz] = WOLFSSL_USER_INTER + 1;
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache, used),
+            WC_NO_ERR_TRACE(PARSE_ERROR));
+        cache[hdrSz] = WOLFSSL_USER_CA;
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache,
+            used - 1), WC_NO_ERR_TRACE(BUFFER_E));
+        /* Signers stored the other way: as DER or as fields. */
+        hdr = (int*)cache;
+        hdr[3 + CA_TABLE_SIZE] ^= 0x03;
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache, used),
+            WC_NO_ERR_TRACE(CACHE_MATCH_ERROR));
+        hdr[3 + CA_TABLE_SIZE] ^= 0x03;
+        /* Signer fields stored don't match this build. */
+        hdr[4 + CA_TABLE_SIZE] ^= 0x40;
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache, used),
+            WC_NO_ERR_TRACE(CACHE_MATCH_ERROR));
+        hdr[4 + CA_TABLE_SIZE] ^= 0x40;
+    #ifdef WOLFSSL_SIGNER_DER_CERT
+        cache[hdrSz + 1 + (int)sizeof(word32)] ^= 0xff;
+        ExpectIntLT(wolfSSL_CTX_memrestore_cert_cache(restored, cache, used),
+            0);
+        cache[hdrSz + 1 + (int)sizeof(word32)] ^= 0xff;
+    #else
+        /* A signer in the wrong row. */
+        i = 0;
+        while ((i < CA_TABLE_SIZE) && (hdr[2 + i] == 0)) {
+            i++;
+        }
+        if (i < CA_TABLE_SIZE) {
+            hdr[2 + i]--;
+            hdr[2 + ((i + 1) % CA_TABLE_SIZE)]++;
+            ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache,
+                used), WC_NO_ERR_TRACE(PARSE_ERROR));
+            hdr[2 + i]++;
+            hdr[2 + ((i + 1) % CA_TABLE_SIZE)]--;
+        }
+    #endif
+    }
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/test/nc-ancestor/03-valid-leaf-cert.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/test/nc-ancestor/03-leaf-chain.pem",
+        WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+    /* Temporary CAs are saved with their type and can be unloaded after. */
+    cm = wolfSSL_CTX_GetCertManager(ctx);
+    for (i = 0; (cm != NULL) && (i < CA_TABLE_SIZE); i++) {
+        for (signer = cm->caTable[i]; signer != NULL; signer = signer->next) {
+            signer->type = WOLFSSL_TEMP_CA;
+        }
+    }
+    ExpectIntEQ(wolfSSL_CTX_get_cert_cache_memsize(ctx), cacheSz);
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache, used),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_get_cert_cache_memsize(restored), used);
+    cm = wolfSSL_CTX_GetCertManager(restored);
+    ExpectIntEQ(test_cert_cache_tables_eq(wolfSSL_CTX_GetCertManager(ctx), cm),
+        1);
+    for (i = 0; (cm != NULL) && (i < CA_TABLE_SIZE); i++) {
+        for (signer = cm->caTable[i]; signer != NULL; signer = signer->next) {
+            ExpectIntEQ(signer->type, WOLFSSL_TEMP_CA);
+        }
+    }
+    ExpectIntEQ(wolfSSL_CertManagerUnloadTypeCerts(cm, WOLFSSL_TEMP_CA),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_get_cert_cache_memsize(restored), emptySz);
+
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_CTX_free(restored);
+    wolfSSL_CTX_free(ctx);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Same-DN sibling without NCs is loaded alongside the strict CA. The
  * walk must use AKID->SKID, not a name-only lookup, to find the real
  * signer. */
