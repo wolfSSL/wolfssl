@@ -60,6 +60,8 @@ struct wolfio_http_test_ctx {
     int offset;
     int maxChunk;
     int finalRet;
+    int failAt;
+    int failRet;
 };
 
 static int wolfio_http_test_io_cb(char* buf, int sz, void* ctx)
@@ -70,6 +72,11 @@ static int wolfio_http_test_io_cb(char* buf, int sz, void* ctx)
     if (ioCtx == NULL)
         return WOLFSSL_FATAL_ERROR;
 
+    if (ioCtx->failRet != 0 && ioCtx->offset >= ioCtx->failAt) {
+        copySz = ioCtx->failRet;
+        ioCtx->failRet = 0;
+        return copySz;
+    }
     if (ioCtx->offset >= ioCtx->dataSz)
         return ioCtx->finalRet;
 
@@ -78,6 +85,8 @@ static int wolfio_http_test_io_cb(char* buf, int sz, void* ctx)
         copySz = sz;
     if (ioCtx->maxChunk > 0 && copySz > ioCtx->maxChunk)
         copySz = ioCtx->maxChunk;
+    if (ioCtx->failRet != 0 && copySz > ioCtx->failAt - ioCtx->offset)
+        copySz = ioCtx->failAt - ioCtx->offset;
     if (copySz <= 0)
         return WOLFSSL_FATAL_ERROR;
 
@@ -168,6 +177,21 @@ int test_ocsp_response_parsing(void)
     static const char headerEarlyEndResp[] =
         "HTTP/1.1 200 OK\r\n"
         "\r\n";
+    static const char chunkedResp[] =
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Transfer-Encoding: chunked\r\n"
+        "\r\n"
+        "3\r\nabc\r\n"
+        "4\r\nde" "fg\r\n"
+        "0\r\n\r\n";
+    /* Stall partway through the second chunk, after "de". */
+    const int chunkedStallAt = (int)XSTRLEN("HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Transfer-Encoding: chunked\r\n"
+        "\r\n"
+        "3\r\nabc\r\n"
+        "4\r\nde");
 
     conf.resp = (unsigned char*)resp;
     conf.respSz = sizeof(resp);
@@ -313,6 +337,78 @@ int test_ocsp_response_parsing(void)
         DYNAMIC_TYPE_OCSP, NULL), OCSP_WANT_READ);
 
     XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.finalRet = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT);
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), HTTP_TIMEOUT);
+
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.data = validHttpResp;
+    ioCtx.dataSz = (int)sizeof(validHttpResp) - 3;
+    ioCtx.finalRet = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT);
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), HTTP_TIMEOUT);
+
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.data = chunkedResp;
+    ioCtx.dataSz = (int)sizeof(chunkedResp) - 1;
+    ioCtx.maxChunk = 1;
+    ioCtx.finalRet = WOLFSSL_FATAL_ERROR;
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), 7);
+    ExpectNotNull(httpResp);
+    if (httpResp != NULL) {
+        ExpectBufEQ(httpResp, "abcdefg", 7);
+        XFREE(httpResp, NULL, DYNAMIC_TYPE_OCSP);
+        httpResp = NULL;
+    }
+
+    /* A chunk-body timeout is reported as such, not as the later EOF. */
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.data = chunkedResp;
+    ioCtx.dataSz = chunkedStallAt;
+    ioCtx.maxChunk = 1;
+    ioCtx.failAt = chunkedStallAt;
+    ioCtx.failRet = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT);
+    ioCtx.finalRet = 0;
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), HTTP_TIMEOUT);
+    ExpectNull(httpResp);
+
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.data = chunkedResp;
+    ioCtx.dataSz = (int)sizeof(chunkedResp) - 1;
+    ioCtx.maxChunk = 1;
+    ioCtx.failAt = chunkedStallAt;
+    ioCtx.failRet = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ);
+    ioCtx.finalRet = WOLFSSL_FATAL_ERROR;
+    /* The body parse cannot resume, so a mid-body WANT_READ is terminal. */
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), WOLFSSL_FATAL_ERROR);
+    ExpectNull(httpResp);
+
+    /* Data after a chunk-body timeout must not turn it into a success. */
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+    ioCtx.data = chunkedResp;
+    ioCtx.dataSz = (int)sizeof(chunkedResp) - 1;
+    ioCtx.maxChunk = 1;
+    ioCtx.failAt = chunkedStallAt;
+    ioCtx.failRet = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT);
+    ioCtx.finalRet = WOLFSSL_FATAL_ERROR;
+    ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+        &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+        DYNAMIC_TYPE_OCSP, NULL), HTTP_TIMEOUT);
+    ExpectNull(httpResp);
+    if (httpResp != NULL) {
+        XFREE(httpResp, NULL, DYNAMIC_TYPE_OCSP);
+        httpResp = NULL;
+    }
+
+    XMEMSET(&ioCtx, 0, sizeof(ioCtx));
     ioCtx.data = headerEarlyEndResp;
     ioCtx.dataSz = (int)sizeof(headerEarlyEndResp) - 1;
     ioCtx.maxChunk = 9;
@@ -328,6 +424,234 @@ int test_ocsp_response_parsing(void)
     return TEST_SKIPPED;
 }
 #endif /* HAVE_OCSP && !NO_SHA */
+
+int test_http_connect_blocking_mode(void)
+{
+#if (defined(HAVE_OCSP) || (defined(HAVE_CRL) && defined(HAVE_CRL_IO))) && \
+    defined(HAVE_HTTP_CLIENT) && defined(HAVE_SOCKADDR) && \
+    !defined(NO_ASN_TIME) && !defined(WOLFSSL_LWIP) && \
+    !defined(WOLFSSL_NO_SOCK) && defined(SO_RCVTIMEO) && \
+    defined(SO_SNDTIMEO) && (defined(__unix__) || defined(__APPLE__))
+    EXPECT_DECLS;
+    SOCKET_T listener = SOCKET_INVALID;
+    SOCKET_T client = SOCKET_INVALID;
+    SOCKADDR_IN addr;
+    XSOCKLENT addrSz = (XSOCKLENT)sizeof(addr);
+    int ret;
+    int flags;
+
+    listener = (SOCKET_T)socket(AF_INET, SOCK_STREAM, 0);
+    ExpectTrue(listener != SOCKET_INVALID);
+    if (listener != SOCKET_INVALID) {
+        XMEMSET(&addr, 0, sizeof(addr));
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        ret = XSOCKET_BIND(listener, (SOCKADDR*)&addr, sizeof(addr));
+        ExpectIntEQ(ret, 0);
+        if (ret == 0) {
+            ret = XSOCKET_LISTEN(listener, 1);
+            ExpectIntEQ(ret, 0);
+        }
+        if (ret == 0) {
+            ret = getsockname(listener, (SOCKADDR*)&addr, &addrSz);
+            ExpectIntEQ(ret, 0);
+        }
+        if (ret == 0) {
+            ExpectIntEQ(wolfIO_TcpConnect(&client, "127.0.0.1",
+                ntohs(addr.sin_port), 1), 0);
+            if (client != SOCKET_INVALID) {
+                flags = fcntl(client, F_GETFL, 0);
+                ExpectTrue(flags >= 0);
+                if (flags >= 0)
+                    ExpectIntEQ(flags & O_NONBLOCK, 0);
+            }
+        }
+    }
+    if (client != SOCKET_INVALID)
+        CloseSocket(client);
+    if (listener != SOCKET_INVALID)
+        CloseSocket(listener);
+    return EXPECT_SUCCESS();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+#if defined(HAVE_OCSP) && defined(HAVE_HTTP_CLIENT) && \
+    defined(HAVE_SOCKADDR) && !defined(NO_ASN_TIME) && \
+    !defined(WOLFSSL_LWIP) && !defined(WOLFSSL_NO_SOCK) && \
+    defined(SO_RCVTIMEO) && defined(SO_SNDTIMEO) && \
+    (defined(__unix__) || defined(__APPLE__)) && !defined(SINGLE_THREADED) && \
+    !defined(WOLFSSL_OCSP_SCREEN_RESPONDER)
+#include <signal.h>
+#include <sys/time.h>
+
+#define TEST_HTTP_DRIP_SERVER
+#define TEST_HTTP_DRIP_BODY_SZ 4
+#ifdef MSG_NOSIGNAL
+    #define TEST_HTTP_DRIP_SEND_FLAGS MSG_NOSIGNAL
+#else
+    #define TEST_HTTP_DRIP_SEND_FLAGS 0
+#endif
+
+static volatile sig_atomic_t test_http_signal_count;
+
+static void test_http_signal_handler(int sig)
+{
+    (void)sig;
+    test_http_signal_count++;
+}
+
+static THREAD_RETURN WOLFSSL_THREAD test_http_drip_server(void* arg)
+{
+    static const char hdr[] = "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Content-Length: 4\r\n\r\n";
+    SOCKET_T listener = *(SOCKET_T*)arg;
+    SOCKET_T conn;
+    char req[512];
+    int i;
+    int ret;
+#ifdef SO_NOSIGPIPE
+    int on = 1;
+#endif
+
+    conn = (SOCKET_T)accept(listener, NULL, NULL);
+    if (conn != SOCKET_INVALID) {
+    #ifdef SO_NOSIGPIPE
+        (void)setsockopt(conn, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+    #endif
+        (void)recv(conn, req, sizeof(req), 0);
+        ret = (int)send(conn, hdr, sizeof(hdr) - 1, TEST_HTTP_DRIP_SEND_FLAGS);
+        /* Stop once the client has given up so a failed lookup is reported. */
+        for (i = 0; i < TEST_HTTP_DRIP_BODY_SZ && ret > 0; i++) {
+            XSLEEP_MS(800);
+            ret = (int)send(conn, "R", 1, TEST_HTTP_DRIP_SEND_FLAGS);
+        }
+        CloseSocket(conn);
+    }
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+#endif
+
+#ifdef TEST_HTTP_DRIP_SERVER
+static int test_http_drip_lookup(int interrupt)
+{
+    EXPECT_DECLS;
+    SOCKET_T listener = SOCKET_INVALID;
+    SOCKET_T unblock = SOCKET_INVALID;
+    SOCKADDR_IN addr;
+    XSOCKLENT addrSz = (XSOCKLENT)sizeof(addr);
+    THREAD_TYPE tid;
+    struct sigaction sa;
+    struct sigaction oldSa;
+    struct itimerval timer;
+    sigset_t alrm;
+    sigset_t oldMask;
+    int started = 0;
+    int haveHandler = 0;
+    int lookupRet = 0;
+    int joinRet;
+    char url[64];
+    byte ocspReq[16];
+    byte* httpResp = NULL;
+
+    XMEMSET(ocspReq, 0x30, sizeof(ocspReq));
+    XMEMSET(&timer, 0, sizeof(timer));
+    listener = (SOCKET_T)socket(AF_INET, SOCK_STREAM, 0);
+    ExpectTrue(listener != SOCKET_INVALID);
+    XMEMSET(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ExpectIntEQ(XSOCKET_BIND(listener, (SOCKADDR*)&addr, sizeof(addr)), 0);
+    ExpectIntEQ(XSOCKET_LISTEN(listener, 1), 0);
+    ExpectIntEQ(getsockname(listener, (SOCKADDR*)&addr, &addrSz), 0);
+    ExpectIntGT(XSNPRINTF(url, sizeof(url), "http://127.0.0.1:%d/",
+        (int)ntohs(addr.sin_port)), 0);
+
+    if (interrupt && EXPECT_SUCCESS()) {
+        /* SA_RESTART does not restart a timed recv() or select()/poll(). */
+        XMEMSET(&sa, 0, sizeof(sa));
+        sa.sa_handler = test_http_signal_handler;
+    #ifdef SA_RESTART
+        sa.sa_flags = SA_RESTART;
+    #endif
+        ExpectIntEQ(sigemptyset(&sa.sa_mask), 0);
+        ExpectIntEQ(sigaction(SIGALRM, &sa, &oldSa), 0);
+        haveHandler = EXPECT_SUCCESS();
+        test_http_signal_count = 0;
+        /* Only this thread takes the signal; the server inherits the mask. */
+        ExpectIntEQ(sigemptyset(&alrm), 0);
+        ExpectIntEQ(sigaddset(&alrm, SIGALRM), 0);
+        ExpectIntEQ(pthread_sigmask(SIG_BLOCK, &alrm, &oldMask), 0);
+    }
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_NewThread(&tid, test_http_drip_server, &listener),
+            0);
+        started = EXPECT_SUCCESS();
+    }
+    if (interrupt && haveHandler) {
+        ExpectIntEQ(pthread_sigmask(SIG_SETMASK, &oldMask, NULL), 0);
+        timer.it_value.tv_usec = 50000;
+        timer.it_interval.tv_usec = 50000;
+        ExpectIntEQ(setitimer(ITIMER_REAL, &timer, NULL), 0);
+    }
+
+    /* Body arrives over ~3.2s with 0.8s gaps; the stall timeout is 2s. */
+    wolfIO_SetTimeout(2);
+    if (started) {
+        lookupRet = EmbedOcspLookup(NULL, url, (int)XSTRLEN(url), ocspReq,
+            (int)sizeof(ocspReq), &httpResp);
+    }
+    if (interrupt && haveHandler) {
+        XMEMSET(&timer, 0, sizeof(timer));
+        ExpectIntEQ(setitimer(ITIMER_REAL, &timer, NULL), 0);
+        ExpectIntEQ(sigaction(SIGALRM, &oldSa, NULL), 0);
+        ExpectIntGT(test_http_signal_count, 0);
+    }
+    if (started) {
+        ExpectIntEQ(lookupRet, TEST_HTTP_DRIP_BODY_SZ);
+        /* A lookup that never connected leaves the server in accept(). */
+        if (lookupRet != TEST_HTTP_DRIP_BODY_SZ &&
+                wolfIO_TcpConnect(&unblock, "127.0.0.1",
+                    ntohs(addr.sin_port), 1) == 0) {
+            (void)send(unblock, "x", 1, 0);
+        }
+        joinRet = wolfSSL_JoinThread(tid);
+        ExpectIntEQ(joinRet, 0);
+    }
+    wolfIO_SetTimeout(10);
+
+    if (unblock != SOCKET_INVALID)
+        CloseSocket(unblock);
+
+    if (httpResp != NULL)
+        XFREE(httpResp, NULL, DYNAMIC_TYPE_OCSP);
+    if (listener != SOCKET_INVALID)
+        CloseSocket(listener);
+    return EXPECT_RESULT();
+}
+#endif /* TEST_HTTP_DRIP_SERVER */
+
+/* A response that keeps arriving must outlive the per-stall timeout. */
+int test_http_fetch_slow_progress(void)
+{
+#ifdef TEST_HTTP_DRIP_SERVER
+    return test_http_drip_lookup(0);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* Signals caught during a timed fetch must not fail the lookup. */
+int test_http_fetch_signal_interrupt(void)
+{
+#ifdef TEST_HTTP_DRIP_SERVER
+    return test_http_drip_lookup(1);
+#else
+    return TEST_SKIPPED;
+#endif
+}
 
 #if defined(HAVE_OCSP) && !defined(NO_SHA) && !defined(NO_RSA) && \
     !defined(WOLFSSL_NO_OCSP_ISSUER_CHECK)
@@ -6906,6 +7230,135 @@ int test_ocsp_ctx_request_cache_cert_change(void)
     return TEST_SKIPPED;
 }
 int test_ocsp_ctx_request_cache_drop_in_use(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
+
+#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_TLS13) && defined(WOLFSSL_TLS_OCSP_MULTI) &&      \
+    defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_SHA)
+
+static int test_ocsp_chain_stapling_timeout_calls;
+static byte test_ocsp_chain_stapling_leaf_response[4096];
+static int test_ocsp_chain_stapling_leaf_response_sz;
+
+static int test_ocsp_chain_stapling_timeout_cb(void* ioCtx, const char* url,
+    int urlSz, unsigned char* req, int reqSz, unsigned char** respBuf)
+{
+    (void)ioCtx;
+    (void)url;
+    (void)urlSz;
+    (void)req;
+    (void)reqSz;
+    if (test_ocsp_chain_stapling_timeout_calls++ == 0) {
+        *respBuf = test_ocsp_chain_stapling_leaf_response;
+        return test_ocsp_chain_stapling_leaf_response_sz;
+    }
+    return WOLFSSL_CBIO_ERR_TIMEOUT;
+}
+
+static int test_ocsp_chain_stapling_timeout_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/ocsp/root-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/ocsp/intermediate1-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_SetOCSP_OverrideURL(ctx, "http://dummy.test"),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx,
+        WOLFSSL_OCSP_NO_NONCE | WOLFSSL_OCSP_URL_OVERRIDE),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_SetOCSP_Cb(ctx,
+        test_ocsp_chain_stapling_timeout_cb, NULL, NULL), WOLFSSL_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+
+static int test_ocsp_chain_stapling_timeout_client_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/ocsp/intermediate1-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+
+int test_ocsp_chain_stapling_timeout(void)
+{
+    EXPECT_DECLS;
+    struct test_ssl_memio_ctx test_ctx;
+    XFILE f = XBADFILE;
+    int mode;
+    int modes = 1;
+
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
+    !defined(WOLFSSL_NO_TLS12)
+    modes = 2;
+#endif
+
+    ExpectTrue((f = XFOPEN("./certs/ocsp/test-leaf-response.der", "rb")) !=
+        XBADFILE);
+    if (f != XBADFILE) {
+        test_ocsp_chain_stapling_leaf_response_sz = (int)XFREAD(
+            test_ocsp_chain_stapling_leaf_response, 1,
+            sizeof(test_ocsp_chain_stapling_leaf_response), f);
+        XFCLOSE(f);
+    }
+    ExpectIntGT(test_ocsp_chain_stapling_leaf_response_sz, 0);
+
+    /* The leaf has a valid response. The intermediate's responder times out. */
+    for (mode = 0; mode < modes && EXPECT_SUCCESS(); mode++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_ocsp_chain_stapling_timeout_calls = 0;
+        test_ctx.c_cb.method = wolfTLSv1_3_client_method;
+        test_ctx.s_cb.method = wolfTLSv1_3_server_method;
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
+    !defined(WOLFSSL_NO_TLS12)
+        if (mode == 1) {
+            test_ctx.c_cb.method = wolfTLSv1_2_client_method;
+            test_ctx.s_cb.method = wolfTLSv1_2_server_method;
+        }
+#endif
+        test_ctx.c_cb.caPemFile = "./certs/ocsp/root-ca-cert.pem";
+        test_ctx.c_cb.ctx_ready =
+            test_ocsp_chain_stapling_timeout_client_ctx_ready;
+        test_ctx.s_cb.certPemFile = "./certs/ocsp/server1-chain-noroot.pem";
+        test_ctx.s_cb.keyPemFile = "./certs/ocsp/server1-key.pem";
+        test_ctx.s_cb.ctx_ready = test_ocsp_chain_stapling_timeout_ctx_ready;
+
+        ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+        /* OCSP is enabled for stapling, but the server need not check the
+         * client's certificate against its responder in this test. */
+        wolfSSL_set_verify(test_ctx.s_ssl, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(test_ctx.c_ctx),
+            WOLFSSL_SUCCESS);
+        if (mode == 0) {
+            ExpectIntEQ(wolfSSL_UseOCSPStapling(test_ctx.c_ssl,
+                WOLFSSL_CSR_OCSP, 0), WOLFSSL_SUCCESS);
+        }
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
+    !defined(WOLFSSL_NO_TLS12)
+        else {
+            ExpectIntEQ(wolfSSL_UseOCSPStaplingV2(test_ctx.c_ssl,
+                WOLFSSL_CSR2_OCSP_MULTI, 0), WOLFSSL_SUCCESS);
+        }
+#endif
+        ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+            TEST_SUCCESS);
+        ExpectIntGT(test_ocsp_chain_stapling_timeout_calls, 1);
+        test_ssl_memio_cleanup(&test_ctx);
+    }
+
+    return EXPECT_RESULT();
+}
+#else
+int test_ocsp_chain_stapling_timeout(void)
 {
     return TEST_SKIPPED;
 }

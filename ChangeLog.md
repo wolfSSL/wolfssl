@@ -28,6 +28,24 @@
   `wolfcrypt/src/port/nxp/README_SE050.md` and `IDE/CRYPTOCELL/README.md`. by @SparkiDev
 
 ## Behavioral Changes
+* **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
+  in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
+  or `HAVE_CRL_IO`, and without `NO_ASN_TIME`, `EmbedOcspLookup()` and
+  `EmbedCrlLookup()` no longer block forever on a responder that stops
+  answering.  The connect, request and response are bounded by a stall
+  timeout, `DEFAULT_TIMEOUT_SEC`, which now defaults to 10 seconds in these
+  builds, and by a total cap, `WOLFSSL_HTTP_FETCH_MAX_SEC`, which defaults to
+  120 seconds and is never shorter than the stall timeout.  A response that
+  keeps arriving is not cut off by the stall timeout.  The total cap counts
+  time spent resolving the responder name, but a blocking resolver call is not
+  itself interrupted.  A fetch that hits either limit fails with
+  `WOLFSSL_CBIO_ERR_TIMEOUT`, and a stapling server treats that like an
+  unreachable responder and sends no staple.  Set the stall timeout at run time
+  with `wolfIO_SetTimeout()`, now exported in these builds, or at build time
+  with `DEFAULT_TIMEOUT_SEC`; 0 disables both limits and restores the previous
+  blocking fetch.  Applications that install their own OCSP or CRL I/O
+  callbacks are unaffected.
+
 * **Behavioral change (DSA now uses the leftmost |q| bytes of the digest)**:
   `wc_DsaSign_ex()`/`wc_DsaVerify_ex()` read the whole digest, and the EVP DSA
   paths always read 20 bytes, so neither followed FIPS 186-4 4.2.  Both now use
