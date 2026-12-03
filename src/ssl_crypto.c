@@ -1155,7 +1155,7 @@ unsigned char* wolfSSL_SHA1(const unsigned char* data, size_t len,
 
     /* Allocate dynamic memory for a wolfSSL SHA object. */
     WC_ALLOC_VAR_EX(sha, wc_Sha, 1, NULL, DYNAMIC_TYPE_DIGEST,
-        ret=MEMORY_E);
+        { ret = MEMORY_E; hash = NULL; });
 
     if (ret == 0) {
         /* Initialize wolfCrypt SHA object. */
@@ -1228,7 +1228,7 @@ unsigned char* wolfSSL_SHA224(const unsigned char* data, size_t len,
 
     /* Allocate dynamic memory for a wolfSSL SHA-224 object. */
     WC_ALLOC_VAR_EX(sha224, wc_Sha224, 1, NULL, DYNAMIC_TYPE_DIGEST,
-        ret=MEMORY_E);
+        { ret = MEMORY_E; hash = NULL; });
 
     if (ret == 0) {
         /* Initialize wolfCrypt SHA224 object. */
@@ -1301,7 +1301,7 @@ unsigned char* wolfSSL_SHA256(const unsigned char* data, size_t len,
 
     /* Allocate dynamic memory for a wolfSSL SHA-256 object. */
     WC_ALLOC_VAR_EX(sha256, wc_Sha256, 1, NULL, DYNAMIC_TYPE_DIGEST,
-        ret=MEMORY_E);
+        { ret = MEMORY_E; hash = NULL; });
 
     if (ret == 0) {
         /* Initialize wolfCrypt SHA256 object. */
@@ -1374,7 +1374,7 @@ unsigned char* wolfSSL_SHA384(const unsigned char* data, size_t len,
 
     /* Allocate dynamic memory for a wolfSSL SHA-384 object. */
     WC_ALLOC_VAR_EX(sha384, wc_Sha384, 1, NULL, DYNAMIC_TYPE_DIGEST,
-        ret=MEMORY_E);
+        { ret = MEMORY_E; hash = NULL; });
 
     if (ret == 0) {
         /* Initialize wolfCrypt SHA384 object. */
@@ -1447,7 +1447,7 @@ unsigned char* wolfSSL_SHA512(const unsigned char* data, size_t len,
 
     /* Allocate dynamic memory for a wolfSSL SHA-512 object. */
     WC_ALLOC_VAR_EX(sha512, wc_Sha512, 1, NULL, DYNAMIC_TYPE_DIGEST,
-        ret=MEMORY_E);
+        { ret = MEMORY_E; hash = NULL; });
 
     if (ret == 0) {
         /* Initialize wolfCrypt SHA512 object. */
