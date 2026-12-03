@@ -52,6 +52,7 @@ int test_wc_RsaSSL_SignVerify(void);
 int test_wc_RsaFlattenPublicKey(void);
 int test_wc_RsaDecrypt_BoundsCheck(void);
 int test_wc_RsaFunctionCheckIn_OversizedModulus(void);
+int test_wc_RsaFunction_AfalgXilinxWideExponent(void);
 int test_wc_RsaKeyToDer_SizeOverflow(void);
 int test_wc_RsaDecisionCoverage(void);
 int test_wc_RsaFeatureCoverage(void);
@@ -90,6 +91,7 @@ int test_wc_FreeRsaKey_CryptoCb(void);
     TEST_DECL_GROUP("rsa", test_wc_RsaFlattenPublicKey),        \
     TEST_DECL_GROUP("rsa", test_wc_RsaDecrypt_BoundsCheck),             \
     TEST_DECL_GROUP("rsa", test_wc_RsaFunctionCheckIn_OversizedModulus), \
+    TEST_DECL_GROUP("rsa", test_wc_RsaFunction_AfalgXilinxWideExponent), \
     TEST_DECL_GROUP("rsa", test_wc_RsaKeyToDer_SizeOverflow),           \
     TEST_DECL_GROUP("rsa", test_wc_RsaDecisionCoverage),        \
     TEST_DECL_GROUP("rsa", test_wc_RsaFeatureCoverage),        \
