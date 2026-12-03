@@ -1650,6 +1650,13 @@ static void der_watch_uninstall(void)
 #define DER_WATCH_END()         WC_DO_NOTHING
 #endif
 
+/* P-256 is available. */
+#if defined(HAVE_ECC) && !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 256
+    #define TEST_EVP_PKEY_P256
+#endif
+
 /* Reassigning a key must wipe and free the previous DER cache. */
 int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
 {
@@ -1667,7 +1674,7 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
 #ifndef NO_DH
     DH* dhAssign = NULL;
 #endif
-#ifdef HAVE_ECC
+#ifdef TEST_EVP_PKEY_P256
     EC_KEY* ecNoKey = NULL;
 #endif
     XFILE f = XBADFILE;
@@ -1777,7 +1784,7 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
     ExpectIntEQ(EVP_PKEY_set1_DSA(pkey, dsa), WOLFSSL_SUCCESS);
     ExpectIntEQ(pkey == NULL ? 0 : pkey->pkey_sz, dsaPkeySz);
 
-#ifdef HAVE_ECC
+#ifdef TEST_EVP_PKEY_P256
     /* Failed set1_EC_KEY (no key set): old DSA DER must not remain. */
     ExpectNotNull(ecNoKey = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
     DER_WATCH_BEGIN(pkey);
@@ -1844,7 +1851,7 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
 #ifndef NO_DH
     DH_free(dhAssign);
 #endif
-#ifdef HAVE_ECC
+#ifdef TEST_EVP_PKEY_P256
     EC_KEY_free(ecNoKey);
 #endif
     RSA_free(rsaEmpty);
@@ -1917,7 +1924,7 @@ int test_wolfSSL_EVP_PKEY_set1_same_key(void)
     }
 #endif
 
-#if defined(HAVE_ECC) && !defined(NO_ECC256) && !defined(NO_ECC_SECP)
+#ifdef TEST_EVP_PKEY_P256
     {
         EC_KEY* ec = NULL;
 
