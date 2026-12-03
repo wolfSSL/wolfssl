@@ -2909,6 +2909,9 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
     ecc_key* eccKey = NULL;
     WC_RNG rng;
     int rngInit = 0;
+#ifndef NO_RSA
+    int rsaLocked = 0;
+#endif
 
     WOLFSSL_ENTER("wolfSSL_X509_CRL_sign");
 
@@ -3120,6 +3123,14 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
     /* Sign and complete CRL. Note that the output buffer is the same as the
      * input buffer. The signature is added to the end of the buffer.
      */
+#ifndef NO_RSA
+    if ((ret == WOLFSSL_SUCCESS) && (rsaKey != NULL)) {
+        rsaLocked = wolfssl_local_rsa_lock(pkey->rsa);
+        if (!rsaLocked) {
+            ret = BAD_MUTEX_E;
+        }
+    }
+#endif
     if (ret == WOLFSSL_SUCCESS) {
         totalSz = wc_SignCRL_ex(buf, tbsSz, sigType, buf, bufSz,
                                 rsaKey, eccKey, &rng);
@@ -3128,6 +3139,11 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
             ret = totalSz;
         }
     }
+#ifndef NO_RSA
+    if (rsaLocked) {
+        wolfssl_local_rsa_unlock(pkey->rsa);
+    }
+#endif
 
     /* Update CRL entry with new toBeSigned and signature. Build the new
      * buffers first and only commit to entry on full success. */
