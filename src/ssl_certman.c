@@ -897,7 +897,8 @@ static int cm_verify_err_overridable(int err)
  *          the wolfSSL build.
  */
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
-    Signer* extraCa, long sz, int format, int prev_err, int* crlErr)
+    Signer* extraCa, long sz, int format, int prev_err, int* crlErr,
+    int isChainCert)
 {
     int ret = 0;
     int crlRet = 0;
@@ -945,6 +946,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     if (ret == 0) {
         /* Create a decoded certificate with DER buffer. */
         InitDecodedCert(cert, buff, (word32)sz, cm->heap);
+        cert->isChainCert = (isChainCert != 0);
 
         /* Parse DER into decoded certificate fields and verify signature
          * against a known CA. */
@@ -1091,7 +1093,7 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL, 0);
     }
 
     return ret;

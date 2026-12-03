@@ -1928,11 +1928,219 @@ int test_wolfSSL_CertManagerNameConstraint_DNS_CN(void)
     ExpectNotNull((der = (byte*)wolfSSL_X509_get_der(x509, &derSz)));
     ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der, derSz,
                 WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    wolfSSL_X509_free(x509);
+    x509 = NULL;
+
+    /* Negative case: the certificate being verified has no SAN, an
+     * out-of-scope CN and CA:TRUE. Its own CA flag does not exempt the CN. */
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(server_cert,
+                WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(name = wolfSSL_X509_get_subject_name(ca));
+    ExpectIntEQ(wolfSSL_X509_set_issuer_name(x509, name), WOLFSSL_SUCCESS);
+    name = NULL;
+    ExpectNotNull(name = X509_NAME_new());
+    ExpectIntEQ(X509_NAME_add_entry_by_txt(name, "countryName", MBSTRING_UTF8,
+                                       (byte*)"US", 2, -1, 0), SSL_SUCCESS);
+    ExpectIntEQ(X509_NAME_add_entry_by_txt(name, "commonName", MBSTRING_UTF8,
+                             (byte*)"evil.attacker.com", 17, -1, 0),
+                SSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_set_subject_name(x509, name), WOLFSSL_SUCCESS);
+    X509_NAME_free(name);
+    name = NULL;
+    if (x509 != NULL) {
+        x509->isCa = 1;
+        x509->basicConstSet = 1;
+    }
+    ExpectIntGT(wolfSSL_X509_sign(x509, priv, EVP_sha256()), 0);
+    ExpectNotNull((der = (byte*)wolfSSL_X509_get_der(x509, &derSz)));
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der, derSz,
+                WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    wolfSSL_X509_free(x509);
+    x509 = NULL;
+
+    /* Positive case: the same certificate with an in-scope CN. */
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(server_cert,
+                WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(name = wolfSSL_X509_get_subject_name(ca));
+    ExpectIntEQ(wolfSSL_X509_set_issuer_name(x509, name), WOLFSSL_SUCCESS);
+    name = NULL;
+    ExpectNotNull(name = X509_NAME_new());
+    ExpectIntEQ(X509_NAME_add_entry_by_txt(name, "countryName", MBSTRING_UTF8,
+                                       (byte*)"US", 2, -1, 0), SSL_SUCCESS);
+    ExpectIntEQ(X509_NAME_add_entry_by_txt(name, "commonName", MBSTRING_UTF8,
+                             (byte*)"wolfssl.com", 11, -1, 0),
+                SSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_set_subject_name(x509, name), WOLFSSL_SUCCESS);
+    X509_NAME_free(name);
+    name = NULL;
+    if (x509 != NULL) {
+        x509->isCa = 1;
+        x509->basicConstSet = 1;
+    }
+    ExpectIntGT(wolfSSL_X509_sign(x509, priv, EVP_sha256()), 0);
+    ExpectNotNull((der = (byte*)wolfSSL_X509_get_der(x509, &derSz)));
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der, derSz,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
 
     wolfSSL_CertManagerFree(cm);
     wolfSSL_X509_free(x509);
     wolfSSL_X509_free(ca);
     wolfSSL_EVP_PKEY_free(priv);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA) && \
+    defined(OPENSSL_EXTRA) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_ALT_NAMES) && \
+    !defined(NO_SHA256) && !defined(IGNORE_NAME_CONSTRAINTS)
+/* Certificate issued by <issuer>, decoded back from its signed encoding. */
+static WOLFSSL_X509* test_nc_issue_cert(WOLFSSL_X509* issuer,
+    WOLFSSL_EVP_PKEY* issuerKey, WOLFSSL_EVP_PKEY* subjectKey, const char* cn,
+    const char* dnsSan, int isCa)
+{
+    EXPECT_DECLS;
+    WOLFSSL_X509* tmpl = NULL;
+    WOLFSSL_X509* x509 = NULL;
+    WOLFSSL_X509_NAME* name = NULL;
+    const byte* der = NULL;
+    int derSz = 0;
+
+    ExpectNotNull(tmpl = wolfSSL_X509_load_certificate_file(
+                "./certs/test/server-goodcn.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(wolfSSL_X509_set_issuer_name(tmpl,
+                wolfSSL_X509_get_subject_name(issuer)), WOLFSSL_SUCCESS);
+    ExpectNotNull(name = X509_NAME_new());
+    ExpectIntEQ(X509_NAME_add_entry_by_txt(name, "countryName", MBSTRING_UTF8,
+                (byte*)"US", 2, -1, 0), SSL_SUCCESS);
+    ExpectIntEQ(X509_NAME_add_entry_by_txt(name, "commonName", MBSTRING_UTF8,
+                (const byte*)cn, (int)XSTRLEN(cn), -1, 0), SSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_set_subject_name(tmpl, name), WOLFSSL_SUCCESS);
+    X509_NAME_free(name);
+    ExpectIntEQ(wolfSSL_X509_set_pubkey(tmpl, subjectKey), WOLFSSL_SUCCESS);
+    if (dnsSan != NULL) {
+        ExpectIntEQ(wolfSSL_X509_add_altname(tmpl, dnsSan, ASN_DNS_TYPE),
+                    WOLFSSL_SUCCESS);
+    }
+    if (tmpl != NULL) {
+        /* The template's key identifier is not this certificate's. */
+        tmpl->subjKeyIdSz = 0;
+        tmpl->subjKeyIdSet = 0;
+        if (isCa) {
+            tmpl->isCa = 1;
+            tmpl->basicConstSet = 1;
+        }
+    }
+    ExpectIntGT(wolfSSL_X509_sign(tmpl, issuerKey, EVP_sha256()), 0);
+    ExpectNotNull(der = wolfSSL_X509_get_der(tmpl, &derSz));
+    ExpectNotNull(x509 = wolfSSL_X509_d2i(NULL, der, derSz));
+    wolfSSL_X509_free(tmpl);
+    return x509;
+}
+#endif
+
+/* The CN host name check follows the cert's place in the chain, not its CA
+ * flag: it applies to the cert being verified and not to its issuers. */
+int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA) && \
+    defined(OPENSSL_EXTRA) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_ALT_NAMES) && \
+    !defined(NO_SHA256) && !defined(IGNORE_NAME_CONSTRAINTS)
+    /* The CA permits DNS:wolfssl.com and DNS:example.com and sets no path
+     * length, so it can issue an intermediate CA. */
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE_CTX* storeCtx = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
+    WOLFSSL_EVP_PKEY* caKey = NULL;
+    WOLFSSL_EVP_PKEY* subCaKey = NULL;
+    WOLFSSL_X509* ca = NULL;
+    WOLFSSL_X509* subCa = NULL;
+    WOLFSSL_X509* leaf = NULL;
+    WOLFSSL_X509* target = NULL;
+    const unsigned char* pt;
+    int pushed = 0;
+
+    pt = server_key_der_2048;
+    ExpectNotNull(caKey = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL, &pt,
+                sizeof_server_key_der_2048));
+    pt = client_key_der_2048;
+    ExpectNotNull(subCaKey = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL, &pt,
+                sizeof_client_key_der_2048));
+    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(
+                "./certs/test/cert-ext-ncdns-chain.der",
+                WOLFSSL_FILETYPE_ASN1));
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, ca), WOLFSSL_SUCCESS);
+
+    /* An intermediate CA with an out-of-scope CN issues an in-scope leaf. */
+    ExpectNotNull(subCa = test_nc_issue_cert(ca, caKey, subCaKey,
+                "Intermediate-CA", NULL, 1));
+    ExpectNotNull(leaf = test_nc_issue_cert(subCa, subCaKey, caKey,
+                "wolfssl.com", "wolfssl.com", 0));
+    ExpectNotNull(untrusted = sk_X509_new_null());
+    ExpectIntGT(pushed = sk_X509_push(untrusted, subCa), 0);
+    ExpectNotNull(storeCtx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, leaf, untrusted),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    X509_STORE_CTX_free(storeCtx);
+    storeCtx = NULL;
+
+    /* A CA-flagged cert with an out-of-scope CN is itself being verified. */
+    ExpectNotNull(target = test_nc_issue_cert(ca, caKey, subCaKey,
+                "evil.attacker.com", NULL, 1));
+    ExpectNotNull(storeCtx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, target, NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntNE(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    X509_STORE_CTX_free(storeCtx);
+    storeCtx = NULL;
+    wolfSSL_X509_free(target);
+    target = NULL;
+
+    /* The same cert with an in-scope CN. */
+    ExpectNotNull(target = test_nc_issue_cert(ca, caKey, subCaKey,
+                "wolfssl.com", NULL, 1));
+    ExpectNotNull(storeCtx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, target, NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    X509_STORE_CTX_free(storeCtx);
+    storeCtx = NULL;
+
+    /* The intermediate is the end entity when verified on its own. */
+    ExpectNotNull(storeCtx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, subCa, NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntNE(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    X509_STORE_CTX_free(storeCtx);
+    storeCtx = NULL;
+
+    /* It is not when a handshake shows it to a callback from above the
+     * peer's own certificate. */
+    ExpectNotNull(storeCtx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, subCa, NULL),
+                WOLFSSL_SUCCESS);
+    if (storeCtx != NULL) {
+        storeCtx->peerCertDepth = 1;
+    }
+    ExpectIntEQ(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+
+    X509_STORE_CTX_free(storeCtx);
+    wolfSSL_X509_free(target);
+    wolfSSL_X509_free(leaf);
+    if (pushed <= 0) {
+        wolfSSL_X509_free(subCa);
+    }
+    sk_X509_pop_free(untrusted, NULL);
+    X509_STORE_free(store);
+    wolfSSL_X509_free(ca);
+    wolfSSL_EVP_PKEY_free(subCaKey);
+    wolfSSL_EVP_PKEY_free(caKey);
 #endif
     return EXPECT_RESULT();
 }

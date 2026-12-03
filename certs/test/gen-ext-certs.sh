@@ -109,6 +109,36 @@ EOF
 gen_cert
 rm -f ./certs/test/cert-ext-ncdns.cfg
 
+# Same constraints with no pathlen, so it can sit above an intermediate CA.
+OUT=certs/test/cert-ext-ncdns-chain
+KEYFILE=certs/test/cert-ext-ncdns-chain-key.der
+CONFIG=certs/test/cert-ext-ncdns-chain.cfg
+tee >$CONFIG <<EOF
+[ req ]
+distinguished_name = req_distinguished_name
+prompt             = no
+x509_extensions    = v3_ca
+
+[ req_distinguished_name ]
+C             = AU
+ST            = Queensland
+L             = Brisbane
+O             = wolfSSL Inc
+OU            = Engineering
+CN            = www.wolfssl.com
+
+[ v3_ca ]
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always,issuer
+basicConstraints = critical, CA:true
+keyUsage = critical, digitalSignature, cRLSign, keyCertSign
+nameConstraints = critical,permitted;DNS:wolfssl.com, permitted;DNS:example.com
+nsComment       = "Testing name constraints"
+
+EOF
+gen_cert
+rm -f ./certs/test/cert-ext-ncdns-chain.cfg
+
 # excluded;DNS: with a zero-length base, the CA/Browser Forum encoding for a
 # CA that may not issue DNS names. The OpenSSL config syntax cannot express an
 # empty dNSName, so the extension is given as DER.

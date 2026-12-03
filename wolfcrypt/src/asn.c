@@ -21320,9 +21320,10 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
                  * hostname-in-CN fallback only when the cert presents no
                  * dNSName SAN (RFC 6125 6.4.4). A SAN of another type
                  * (iPAddress/registeredID/otherName/...) must NOT suppress
-                 * this check. Skip for CA certs and for a CN that is not a
-                 * host name. */
-                if (cert->subjectCN != NULL && !cert->isCA &&
+                 * this check. Skip for a CA cert that is not the end entity
+                 * of its chain and for a CN that is not a host name. */
+                if (cert->subjectCN != NULL &&
+                        (!cert->isCA || !cert->isChainCert) &&
                         CnMayBeHostName(cert->subjectCN, cert->subjectCNLen)) {
                     for (dnsSan = cert->altNames; dnsSan != NULL;
                             dnsSan = dnsSan->next) {
@@ -27466,6 +27467,9 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     }
 
 #ifndef IGNORE_NAME_CONSTRAINTS
+    if (type != CERT_TYPE) {
+        cert->isChainCert = 1;
+    }
     /* Apply each ancestor CA's name constraints to this cert.
      * Signer pointers between lookups are not lock-protected
      * (see wolfssl_cm_get_certs_der). */
