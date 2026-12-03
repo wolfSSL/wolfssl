@@ -1635,6 +1635,34 @@ int test_wolfSSL_X509V3_EXT_add_nconf(void)
     p = der;
     ExpectNotNull(decoded = d2i_X509(NULL, &p, derSz));
     ExpectIntEQ(X509_get_extended_key_usage(decoded), XKU_ANYEKU);
+    /* Reconfiguring basicConstraints without pathlen removes the existing
+     * path-length constraint. */
+    ExpectIntEQ(X509V3_EXT_add_nconf(conf, NULL, "bc_ca_pathlen", anyCert),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_get_isSet_pathLength(anyCert), 1);
+    ExpectIntEQ(wolfSSL_X509_get_pathLength(anyCert), 1);
+    ExpectIntEQ(X509V3_EXT_add_nconf(conf, NULL, "bc_ca", anyCert),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_get_isSet_pathLength(anyCert), 0);
+    ExpectIntEQ(wolfSSL_X509_get_pathLength(anyCert), 0);
+    ExpectIntGT(X509_sign(anyCert, caKey, EVP_sha256()), 0);
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
+    der = NULL;
+    X509_free(decoded);
+    decoded = NULL;
+    ExpectIntGT(derSz = i2d_X509(anyCert, &der), 0);
+    p = der;
+    ExpectNotNull(decoded = d2i_X509(NULL, &p, derSz));
+    ExpectIntEQ(wolfSSL_X509_get_isCA(decoded), 1);
+    ExpectIntEQ(wolfSSL_X509_get_isSet_pathLength(decoded), 0);
+    ExpectNotNull(bc = (BASIC_CONSTRAINTS*)X509_get_ext_d2i(decoded,
+        NID_basic_constraints, NULL, NULL));
+    if (bc != NULL) {
+        ExpectIntEQ(bc->ca, 1);
+        ExpectNull(bc->pathlen);
+    }
+    BASIC_CONSTRAINTS_free(bc);
+    bc = NULL;
     X509_free(anyCert);
     /* subjectKeyIdentifier = hash for each way a public key is held. */
     ExpectIntEQ(test_X509V3_EXT_add_nconf_skid_hash(conf,
