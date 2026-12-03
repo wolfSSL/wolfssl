@@ -7006,13 +7006,22 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
     {
         int ret = 0;
         CRYP_HandleTypeDef hcryp;
-        word32 blocks = (sz / WC_AES_BLOCK_SIZE);
+        word32 blocks;
+    #if defined(STM32_HAL_V2)
+        word32 iv[WC_AES_BLOCK_SIZE / sizeof(word32)];
+    #endif
 
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 #ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
         if (sz % WC_AES_BLOCK_SIZE) {
             return BAD_LENGTH_E;
         }
 #endif
+        /* As in software, only whole blocks are encrypted and a trailing
+         * partial block is ignored. */
+        blocks = sz / WC_AES_BLOCK_SIZE;
         if (blocks == 0)
             return 0;
 
@@ -7039,13 +7048,17 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
     #if defined(STM32_HAL_V2)
         hcryp.Init.Algorithm  = CRYP_AES_CBC;
-        ByteReverseWords(aes->reg, aes->reg, WC_AES_BLOCK_SIZE);
-    #elif defined(STM32_CRYPTO_AES_ONLY)
+        /* byte reverse into a copy, so aes->reg keeps the IV on failure */
+        ByteReverseWords(iv, aes->reg, WC_AES_BLOCK_SIZE);
+        hcryp.Init.pInitVect = (STM_CRYPT_TYPE*)iv;
+    #else
+        #if defined(STM32_CRYPTO_AES_ONLY)
         hcryp.Init.OperatingMode = CRYP_ALGOMODE_ENCRYPT;
         hcryp.Init.ChainingMode  = CRYP_CHAINMODE_AES_CBC;
         hcryp.Init.KeyWriteFlag  = CRYP_KEY_WRITE_ENABLE;
-    #endif
+        #endif
         hcryp.Init.pInitVect = (STM_CRYPT_TYPE*)aes->reg;
+    #endif
         ret = HAL_CRYP_Init(&hcryp);
 
         if (ret == HAL_OK) {
@@ -7061,12 +7074,14 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
                                         out, STM32_HAL_TIMEOUT);
         #endif
         }
-        if (ret != HAL_OK) {
+        if (ret == HAL_OK) {
+            /* store iv for next call: the last whole ciphertext block */
+            XMEMCPY(aes->reg, out + (blocks - 1) * WC_AES_BLOCK_SIZE,
+                WC_AES_BLOCK_SIZE);
+        }
+        else {
             ret = WC_TIMEOUT_E;
         }
-
-        /* store iv for next call */
-        XMEMCPY(aes->reg, out + sz - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
 
         HAL_CRYP_DeInit(&hcryp);
 
@@ -7080,15 +7095,26 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
     {
         int ret = 0;
         CRYP_HandleTypeDef hcryp;
-        word32 blocks = (sz / WC_AES_BLOCK_SIZE);
+        word32 blocks;
+    #if defined(STM32_HAL_V2)
+        word32 iv[WC_AES_BLOCK_SIZE / sizeof(word32)];
+    #endif
 
-#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
-        if (sz % WC_AES_BLOCK_SIZE) {
-            return BAD_LENGTH_E;
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
         }
-#endif
-        if (blocks == 0)
+        if (sz == 0) {
             return 0;
+        }
+        /* As in software, a partial block is rejected */
+        if (sz % WC_AES_BLOCK_SIZE) {
+#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
+            return BAD_LENGTH_E;
+#else
+            return BAD_FUNC_ARG;
+#endif
+        }
+        blocks = sz / WC_AES_BLOCK_SIZE;
 
     #ifdef WOLF_CRYPTO_CB
         #ifndef WOLF_CRYPTO_CB_FIND
@@ -7116,14 +7142,17 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
     #if defined(STM32_HAL_V2)
         hcryp.Init.Algorithm  = CRYP_AES_CBC;
-        ByteReverseWords(aes->reg, aes->reg, WC_AES_BLOCK_SIZE);
-    #elif defined(STM32_CRYPTO_AES_ONLY)
+        /* byte reverse into a copy, so aes->reg keeps the IV on failure */
+        ByteReverseWords(iv, aes->reg, WC_AES_BLOCK_SIZE);
+        hcryp.Init.pInitVect = (STM_CRYPT_TYPE*)iv;
+    #else
+        #if defined(STM32_CRYPTO_AES_ONLY)
         hcryp.Init.OperatingMode = CRYP_ALGOMODE_KEYDERIVATION_DECRYPT;
         hcryp.Init.ChainingMode  = CRYP_CHAINMODE_AES_CBC;
         hcryp.Init.KeyWriteFlag  = CRYP_KEY_WRITE_ENABLE;
-    #endif
-
+        #endif
         hcryp.Init.pInitVect = (STM_CRYPT_TYPE*)aes->reg;
+    #endif
         ret = HAL_CRYP_Init(&hcryp);
 
         if (ret == HAL_OK) {
@@ -7139,12 +7168,13 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
                 out, STM32_HAL_TIMEOUT);
         #endif
         }
-        if (ret != HAL_OK) {
+        if (ret == HAL_OK) {
+            /* store iv for next call */
+            XMEMCPY(aes->reg, aes->tmp, WC_AES_BLOCK_SIZE);
+        }
+        else {
             ret = WC_TIMEOUT_E;
         }
-
-        /* store iv for next call */
-        XMEMCPY(aes->reg, aes->tmp, WC_AES_BLOCK_SIZE);
 
         HAL_CRYP_DeInit(&hcryp);
         wolfSSL_CryptHwMutexUnLock();
@@ -7158,17 +7188,22 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
     int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
     {
         int ret;
-        word32 *iv;
         CRYP_InitTypeDef cryptInit;
         CRYP_KeyInitTypeDef keyInit;
         CRYP_IVInitTypeDef ivInit;
-        word32 blocks = (sz / WC_AES_BLOCK_SIZE);
+        word32 blocks;
 
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 #ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
         if (sz % WC_AES_BLOCK_SIZE) {
             return BAD_LENGTH_E;
         }
 #endif
+        /* As in software, only whole blocks are encrypted and a trailing
+         * partial block is ignored. */
+        blocks = sz / WC_AES_BLOCK_SIZE;
         if (blocks == 0)
             return 0;
 
@@ -7187,14 +7222,12 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         /* set key */
         CRYP_KeyInit(&keyInit);
 
-        /* set iv */
-        iv = aes->reg;
+        /* set iv, leaving aes->reg untouched */
         CRYP_IVStructInit(&ivInit);
-        ByteReverseWords(iv, iv, WC_AES_BLOCK_SIZE);
-        ivInit.CRYP_IV0Left  = iv[0];
-        ivInit.CRYP_IV0Right = iv[1];
-        ivInit.CRYP_IV1Left  = iv[2];
-        ivInit.CRYP_IV1Right = iv[3];
+        ivInit.CRYP_IV0Left  = ByteReverseWord32(aes->reg[0]);
+        ivInit.CRYP_IV0Right = ByteReverseWord32(aes->reg[1]);
+        ivInit.CRYP_IV1Left  = ByteReverseWord32(aes->reg[2]);
+        ivInit.CRYP_IV1Right = ByteReverseWord32(aes->reg[3]);
         CRYP_IVInit(&ivInit);
 
         /* set direction and mode */
@@ -7211,13 +7244,12 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
             wc_Stm32_CrypAesBlock(in, out);
 
-            /* store iv for next call */
-            XMEMCPY(aes->reg, out + sz - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
-
-            sz  -= WC_AES_BLOCK_SIZE;
             in  += WC_AES_BLOCK_SIZE;
             out += WC_AES_BLOCK_SIZE;
         }
+
+        /* store iv for next call: the last whole ciphertext block */
+        XMEMCPY(aes->reg, out - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
 
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
@@ -7231,19 +7263,26 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
     int wc_AesCbcDecrypt(Aes* aes, byte* out, const byte* in, word32 sz)
     {
         int ret;
-        word32 *iv;
         CRYP_InitTypeDef cryptInit;
         CRYP_KeyInitTypeDef keyInit;
         CRYP_IVInitTypeDef ivInit;
-        word32 blocks = (sz / WC_AES_BLOCK_SIZE);
+        word32 blocks;
 
-#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
-        if (sz % WC_AES_BLOCK_SIZE) {
-            return BAD_LENGTH_E;
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
         }
-#endif
-        if (blocks == 0)
+        if (sz == 0) {
             return 0;
+        }
+        /* As in software, a partial block is rejected */
+        if (sz % WC_AES_BLOCK_SIZE) {
+#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
+            return BAD_LENGTH_E;
+#else
+            return BAD_FUNC_ARG;
+#endif
+        }
+        blocks = sz / WC_AES_BLOCK_SIZE;
 
         ret = wc_Stm32_Aes_Init(aes, &cryptInit, &keyInit);
         if (ret != 0)
@@ -7277,14 +7316,12 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         cryptInit.CRYP_AlgoMode = CRYP_AlgoMode_AES_CBC;
         CRYP_Init(&cryptInit);
 
-        /* set iv */
-        iv = aes->reg;
+        /* set iv, leaving aes->reg untouched */
         CRYP_IVStructInit(&ivInit);
-        ByteReverseWords(iv, iv, WC_AES_BLOCK_SIZE);
-        ivInit.CRYP_IV0Left  = iv[0];
-        ivInit.CRYP_IV0Right = iv[1];
-        ivInit.CRYP_IV1Left  = iv[2];
-        ivInit.CRYP_IV1Right = iv[3];
+        ivInit.CRYP_IV0Left  = ByteReverseWord32(aes->reg[0]);
+        ivInit.CRYP_IV0Right = ByteReverseWord32(aes->reg[1]);
+        ivInit.CRYP_IV1Left  = ByteReverseWord32(aes->reg[2]);
+        ivInit.CRYP_IV1Right = ByteReverseWord32(aes->reg[3]);
         CRYP_IVInit(&ivInit);
 
         /* enable crypto processor */
@@ -7296,12 +7333,12 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
             wc_Stm32_CrypAesBlock(in, out);
 
-            /* store iv for next call */
-            XMEMCPY(aes->reg, aes->tmp, WC_AES_BLOCK_SIZE);
-
             in  += WC_AES_BLOCK_SIZE;
             out += WC_AES_BLOCK_SIZE;
         }
+
+        /* store iv for next call */
+        XMEMCPY(aes->reg, aes->tmp, WC_AES_BLOCK_SIZE);
 
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
@@ -12241,6 +12278,8 @@ int wc_AesGcmEncrypt(Aes* aes, byte* out, const byte* in, word32 sz,
  * SA0076), and casts the header pointer to uint32_t*, so the buffer it is
  * handed must be both zero padded up to a word and word aligned -- even
  * where STM_CRYPT_HEADER_WIDTH is 1 and the header size is in bytes.
+ * The Standard Peripheral Library transfers it a whole block at a time, so
+ * there STM_CRYPT_HEADER_PAD_WIDTH pads it up to a block.
  * authPadSz is the length reported to the HAL and is deliberately not
  * changed here, so the GHASH length block, and with it the hardware tag,
  * is unaffected.
@@ -12294,6 +12333,54 @@ static WARN_UNUSED_RESULT int wc_AesGcmAuthPad_STM32(Aes* aes,
     }
     return 0;
 }
+
+#ifndef WOLFSSL_STM32_CUBEMX
+/* The Standard Peripheral Library CRYP_AES_GCM moves the payload through the
+ * CRYP FIFO a whole block at a time, so for a trailing partial block it would
+ * read and write a full block, past the end of in and out. Only the whole
+ * blocks of in and out are passed to it. A partial block is run on its own,
+ * through a zero padded copy, with the counter moved on past the whole
+ * blocks. The tag of that second run is discarded: a partial block always
+ * takes the software GHASH path (CRYP_HEADERWIDTHUNIT_BYTE is a Cube HAL
+ * define), so the caller does not use the hardware tag then either. */
+static int wc_Stm32_AesGcmStdPeriph(uint8_t mode, const word32* ctr,
+    word32* key, word32 keySize, const byte* in, word32 sz,
+    const byte* authIn, word32 authInSz, byte* out, byte* tag)
+{
+    int status = SUCCESS;
+    word32 blocks = sz / WC_AES_BLOCK_SIZE;
+    word32 partial = sz % WC_AES_BLOCK_SIZE;
+    word32 ctrPartial[WC_AES_BLOCK_SIZE / sizeof(word32)];
+    word32 block[WC_AES_BLOCK_SIZE / sizeof(word32)];
+    word32 blockTag[WC_AES_BLOCK_SIZE / sizeof(word32)];
+    word32 i;
+
+    if (blocks > 0 || partial == 0) {
+        status = CRYP_AES_GCM(mode, (uint8_t*)ctr,
+                             (uint8_t*)key,    keySize * 8,
+                             (uint8_t*)in,     blocks * WC_AES_BLOCK_SIZE,
+                             (uint8_t*)authIn, authInSz,
+                             (uint8_t*)out,    (uint8_t*)tag);
+    }
+    if (status == SUCCESS && partial != 0) {
+        XMEMCPY(ctrPartial, ctr, sizeof(ctrPartial));
+        for (i = 0; i < blocks; i++) {
+            IncrementGcmCounter((byte*)ctrPartial);
+        }
+        XMEMSET(block, 0, sizeof(block));
+        XMEMCPY(block, in + (blocks * WC_AES_BLOCK_SIZE), partial);
+        status = CRYP_AES_GCM(mode, (uint8_t*)ctrPartial,
+                             (uint8_t*)key,   keySize * 8,
+                             (uint8_t*)block, WC_AES_BLOCK_SIZE,
+                             NULL,            0,
+                             (uint8_t*)block, (uint8_t*)blockTag);
+        XMEMCPY(out + (blocks * WC_AES_BLOCK_SIZE), block, partial);
+        ForceZero(block, sizeof(block));
+    }
+
+    return status;
+}
+#endif /* !WOLFSSL_STM32_CUBEMX */
 
 /* this function supports inline encrypt */
 /* Not static: the CubeMX crypto-callback device (port/st/stm32.c) calls this to
@@ -12511,11 +12598,8 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
 
 #else /* Standard Peripheral Library */
     ByteReverseWords(keyCopy, (word32*)aes->key, keySize);
-    status = CRYP_AES_GCM(MODE_ENCRYPT, (uint8_t*)ctr,
-                         (uint8_t*)keyCopy,      keySize * 8,
-                         (uint8_t*)in,           sz,
-                         (uint8_t*)authInPadded, authInSz,
-                         (uint8_t*)out,          (uint8_t*)tag);
+    status = wc_Stm32_AesGcmStdPeriph(MODE_ENCRYPT, ctr, keyCopy, keySize,
+        in, sz, authInPadded, authInSz, out, (byte*)tag);
     if (status != SUCCESS)
         ret = AES_GCM_AUTH_E;
 #endif /* WOLFSSL_STM32_CUBEMX */
@@ -13395,15 +13479,11 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
 #else /* Standard Peripheral Library */
     ByteReverseWords(keyCopy, (word32*)aes->key, aes->keylen);
 
-    /* Input size and auth size need to be the actual sizes, even though
-     * they are not block aligned, because this length (in bits) is used
-     * in the final GHASH. */
+    /* The auth size has to be the actual size, even though it is not block
+     * aligned, because this length (in bits) is used in the final GHASH. */
     XMEMSET(partialBlock, 0, sizeof(partialBlock)); /* use this to get tag */
-    status = CRYP_AES_GCM(MODE_DECRYPT, (uint8_t*)ctr,
-                         (uint8_t*)keyCopy,      keySize * 8,
-                         (uint8_t*)in,           sz,
-                         (uint8_t*)authInPadded, authInSz,
-                         (uint8_t*)out,          (uint8_t*)partialBlock);
+    status = wc_Stm32_AesGcmStdPeriph(MODE_DECRYPT, ctr, keyCopy, keySize,
+        in, sz, authInPadded, authInSz, out, (byte*)partialBlock);
     if (status != SUCCESS)
         ret = AES_GCM_AUTH_E;
     if (tagComputed == 0)
@@ -13426,6 +13506,10 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
     if (ret == 0 &&
             ConstantCompare((const byte*)tagExpected, (byte*)tag, authTagSz) != 0) {
         ret = AES_GCM_AUTH_E;
+    }
+    if (ret != 0) {
+        /* do not hand back unauthenticated plaintext */
+        ForceZero(out, sz);
     }
 
     /* Free memory */
