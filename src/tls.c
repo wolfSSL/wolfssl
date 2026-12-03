@@ -3817,6 +3817,7 @@ int ProcessChainOCSPRequest(WOLFSSL* ssl)
             if (pos > chain->length)
                 break;
             request = &csr->request.ocsp[i];
+            FreeOcspRequest(request);
             if (ret == 0) {
                 ret = CreateOcspRequest(ssl, request, cert,
                         der.buffer, der.length);
