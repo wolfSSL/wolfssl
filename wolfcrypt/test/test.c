@@ -5690,6 +5690,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t base64_test(void)
     static const byte trailingCodesTest2[] = "YWFhYW";
     static const byte trailingCodesTest3[] = "YWFhYWF";
     static const byte trailingJunkTest[] = "YWFhYQ==X";
+    static const byte trailingNullsTest[] = "YWFhYQ==\0\0";
+    static const byte dataAfterNullTest[] = "YWFh\0YQ";
+    static const byte dataAfterPadNullTest[] = "YWFhYQ==\0X";
     static const byte byteTestOutput[] = "aaaa";
     int        i;
     WOLFSSL_ENTER("base64_test");
@@ -5828,6 +5831,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t base64_test(void)
     N_BYTE_TRAILING_TEST(Base64_Decode, 4, trailingCodesTest2, WC_NO_ERR_TRACE(ASN_INPUT_E));
     N_BYTE_TRAILING_TEST(Base64_Decode, 4, trailingCodesTest3, WC_NO_ERR_TRACE(ASN_INPUT_E));
     N_BYTE_TRAILING_TEST(Base64_Decode, 4, trailingJunkTest, WC_NO_ERR_TRACE(ASN_INPUT_E));
+    N_BYTE_TRAILING_TEST(Base64_Decode, 4, trailingNullsTest, 0);
+    N_BYTE_TRAILING_TEST(Base64_Decode, 4, dataAfterNullTest, WC_NO_ERR_TRACE(ASN_INPUT_E));
+    N_BYTE_TRAILING_TEST(Base64_Decode, 4, dataAfterPadNullTest, WC_NO_ERR_TRACE(ASN_INPUT_E));
 
     /* Same tests again, using Base64_Decode_nonCT() */
 
@@ -5915,6 +5921,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t base64_test(void)
     N_BYTE_TRAILING_TEST(Base64_Decode_nonCT, 4, trailingCodesTest2, WC_NO_ERR_TRACE(ASN_INPUT_E));
     N_BYTE_TRAILING_TEST(Base64_Decode_nonCT, 4, trailingCodesTest3, WC_NO_ERR_TRACE(ASN_INPUT_E));
     N_BYTE_TRAILING_TEST(Base64_Decode_nonCT, 4, trailingJunkTest, WC_NO_ERR_TRACE(ASN_INPUT_E));
+    N_BYTE_TRAILING_TEST(Base64_Decode_nonCT, 4, trailingNullsTest, 0);
+    N_BYTE_TRAILING_TEST(Base64_Decode_nonCT, 4, dataAfterNullTest, WC_NO_ERR_TRACE(ASN_INPUT_E));
+    N_BYTE_TRAILING_TEST(Base64_Decode_nonCT, 4, dataAfterPadNullTest, WC_NO_ERR_TRACE(ASN_INPUT_E));
 
 #ifdef WOLFSSL_BASE64_ENCODE
     /* Decode and encode all symbols - non-alphanumeric. */
