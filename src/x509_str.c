@@ -745,8 +745,8 @@ static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
  * into a retry with another issuer, and must not be cleared by the
  * partial-chain fallback in wolfSSL_X509_verify_cert(). */
 static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
-        WOLFSSL_X509* issuer, int issuerChecked, int* cbRejected,
-        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
+        WOLFSSL_X509* target, WOLFSSL_X509* issuer, int issuerChecked,
+        int* cbRejected, WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
 {
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
     int crlRet = 0;
@@ -762,11 +762,11 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                     ctx->current_cert->derCert->length,
                     WOLFSSL_FILETYPE_ASN1, 0, &crlRet,
                 #ifdef WOLFSSL_SYS_CA_CERTS
-                    ctx->sysCaSide
+                    ctx->sysCaSide,
                 #else
-                    0
+                    0,
                 #endif
-                    );
+                    (ctx->peerCertDepth > 0) || (ctx->current_cert != target));
         /* Unless the CertManager found no signer, check that the issuer the
          * path continues with signed the cert, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one
@@ -1477,7 +1477,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
         #endif
             /* With a trusted stack, issuer was only picked if it signed the
              * cert, so no issuer check is needed here. */
-            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, verifyCb);
+            ret = X509StoreVerifyCert(ctx, orig, issuer, 1, &cbRejected,
+                verifyCb);
         #ifdef WOLFSSL_SYS_CA_CERTS
             if (pathSigner != NULL) {
                 if (ctx->extraCa == pathSigner) {
@@ -1566,8 +1567,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
              * the verify callback sees it and can veto it. */
             issuerChecked = X509StoreCertPartialChainEnabled(ctx) &&
                 X509StoreCertIsTrusted(ctx, ctx->current_cert, origTrustedSk);
-            ret = X509StoreVerifyCert(ctx, issuer, issuerChecked, &cbRejected,
-                verifyCb);
+            ret = X509StoreVerifyCert(ctx, orig, issuer, issuerChecked,
+                &cbRejected, verifyCb);
             if (cbRejected) {
                 /* An application veto is final.  The partial-chain fallback
                  * below must not accept the chain here and clear ctx->error:
@@ -1652,7 +1653,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     ret = WOLFSSL_FATAL_ERROR;
                     goto exit;
                 }
-                ret = X509StoreVerifyCert(ctx, NULL, 1, &cbRejected,
+                ret = X509StoreVerifyCert(ctx, orig, NULL, 1, &cbRejected,
                     verifyCb);
                 if (cbRejected) {
                     ret = WOLFSSL_FAILURE;

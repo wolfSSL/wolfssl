@@ -908,7 +908,7 @@ static int cm_verify_err_overridable(int err)
  */
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     Signer* extraCa, long sz, int format, int prev_err, int* crlErr,
-    byte caSide)
+    byte caSide, int isChainCert)
 {
     int ret = 0;
     int crlRet = 0;
@@ -961,6 +961,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     #else
         (void)caSide;
     #endif
+        cert->isChainCert = (isChainCert != 0);
 
         /* Parse DER into decoded certificate fields and verify signature
          * against a known CA. */
@@ -1107,7 +1108,7 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL, 0);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL, 0, 0);
     }
 
     return ret;
