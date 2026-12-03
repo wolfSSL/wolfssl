@@ -682,9 +682,18 @@ int test_mp_exptmod_even_2k(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_PUBLIC_MP) && defined(USE_INTEGER_HEAP_MATH) && \
+#if defined(WOLFSSL_PUBLIC_MP) && defined(WOLFSSL_SMALL_STACK) && \
+    (defined(USE_FAST_MATH) || (defined(WOLFSSL_SP_MATH_ALL) && \
+     !defined(WOLFSSL_SP_NO_MALLOC)))
+    /* Working buffers of the math operations are on the heap. */
+    #define TEST_MP_HEAP_TEMPS
+#endif
+
+#if defined(WOLFSSL_PUBLIC_MP) && \
+    (defined(USE_INTEGER_HEAP_MATH) || defined(TEST_MP_HEAP_TEMPS)) && \
     defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
     !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC)
+#define TEST_MP_TRACK_FREED
 /* Allocators that record each live buffer's size and, on free, count the
  * buffers that still hold non-zero bytes. Reallocation always moves the
  * buffer, as realloc() does when it cannot grow it in place, and checks the
@@ -881,6 +890,158 @@ int test_mp_grow_zeroize(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_grow_zeroize */
+
+#if defined(TEST_MP_HEAP_TEMPS) && defined(TEST_MP_TRACK_FREED) && \
+    defined(USE_WOLFSSL_MEMORY)
+static word32 mp_temps_hash;
+
+/* A buffer starts out as zeros so that only what is written to it is seen. */
+static void* mp_temps_malloc(size_t sz)
+{
+    void* p = mp_clear_malloc(sz);
+    if (p != NULL) {
+        XMEMSET(p, 0, sz);
+    }
+    return p;
+}
+
+/* Add what is left in the buffer being freed to the hash. */
+static void mp_temps_free(void* p)
+{
+    size_t sz = mp_clear_size(p);
+    size_t j;
+
+    for (j = 0; j < sz; j++) {
+        mp_temps_hash = (mp_temps_hash ^ ((byte*)p)[j]) * 16777619U;
+    }
+    mp_clear_free(p);
+}
+
+/* Divide and, with SP math, multiply and square values that are len bytes of
+ * byteA and of byteB and check the results. The hash is of all that the freed
+ * working buffers held. */
+static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
+{
+    EXPECT_DECLS;
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    mp_int a;
+    mp_int b;
+    mp_int d;
+    mp_int q;
+    mp_int r;
+    mp_int t;
+#ifdef WOLFSSL_SP_MATH_ALL
+    mp_int p;
+    mp_int s;
+    mp_int m;
+#endif
+    byte   valA[768];
+    byte   valB[768];
+
+    XMEMSET(valA, byteA, sizeof(valA));
+    XMEMSET(valB, byteB, sizeof(valB));
+    XMEMSET(&a, 0, sizeof(mp_int));
+    XMEMSET(&b, 0, sizeof(mp_int));
+    XMEMSET(&d, 0, sizeof(mp_int));
+    XMEMSET(&q, 0, sizeof(mp_int));
+    XMEMSET(&r, 0, sizeof(mp_int));
+    XMEMSET(&t, 0, sizeof(mp_int));
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
+    ExpectIntEQ(mp_init_multi(&a, &b, &d, &q, &r, &t), MP_OKAY);
+#ifdef WOLFSSL_SP_MATH_ALL
+    XMEMSET(&p, 0, sizeof(mp_int));
+    XMEMSET(&s, 0, sizeof(mp_int));
+    XMEMSET(&m, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init_multi(&p, &s, &m, NULL, NULL, NULL), MP_OKAY);
+#endif
+    ExpectIntEQ(mp_read_unsigned_bin(&a, valA, len), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&b, valB, len), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&d, valB, len / 2 + 3), MP_OKAY);
+
+    XMEMSET(mp_clear_ptr, 0, sizeof(mp_clear_ptr));
+    mp_temps_hash = 2166136261U;
+    ExpectIntEQ(wolfSSL_SetAllocators(mp_temps_malloc, mp_temps_free,
+        mp_clear_realloc), 0);
+
+    ExpectIntEQ(mp_div(&a, &d, &q, &r), MP_OKAY);
+#ifdef WOLFSSL_SP_MATH_ALL
+    ExpectIntEQ(mp_mul(&a, &d, &t), MP_OKAY);
+    ExpectIntEQ(mp_div(&t, &a, &s, NULL), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&s, &d), MP_EQ);
+    ExpectIntEQ(mp_mul(&a, &b, &p), MP_OKAY);
+    ExpectIntEQ(mp_sqr(&a, &s), MP_OKAY);
+    /* A result that is also the modulus has the product put in a
+     * temporary. */
+    ExpectIntEQ(mp_copy(&d, &m), MP_OKAY);
+    ExpectIntEQ(mp_mulmod(&a, &b, &m, &m), MP_OKAY);
+    ExpectIntEQ(mp_mod(&p, &d, &t), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&m, &t), MP_EQ);
+    ExpectIntEQ(mp_copy(&d, &m), MP_OKAY);
+    ExpectIntEQ(mp_sqrmod(&a, &m, &m), MP_OKAY);
+    ExpectIntEQ(mp_mod(&s, &d, &t), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&m, &t), MP_EQ);
+#endif
+
+    (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+    *hash = mp_temps_hash;
+
+#ifdef WOLFSSL_SP_MATH_ALL
+    /* (a * b) / b = a, a^2 / a = a */
+    ExpectIntEQ(mp_div(&p, &b, &t, NULL), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&t, &a), MP_EQ);
+    ExpectIntEQ(mp_div(&s, &a, &t, NULL), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&t, &a), MP_EQ);
+    mp_clear(&p);
+    mp_clear(&s);
+    mp_clear(&m);
+#endif
+    /* q * d + r = a */
+    ExpectIntEQ(mp_mul(&q, &d, &t), MP_OKAY);
+    ExpectIntEQ(mp_add(&t, &r, &t), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&t, &a), MP_EQ);
+
+    mp_clear(&a);
+    mp_clear(&b);
+    mp_clear(&d);
+    mp_clear(&q);
+    mp_clear(&r);
+    mp_clear(&t);
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * Testing that divide and SP multiply and square zeroize the buffers they free.
+ */
+int test_mp_temps_zeroize(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_MP_HEAP_TEMPS) && defined(TEST_MP_TRACK_FREED) && \
+    defined(USE_WOLFSSL_MEMORY)
+    /* Operand lengths in bytes that use different implementations. */
+    static const word32 len[] = { 8, 24, 32, 40, 48, 64, 96, 128, 192,
+        256, 384, 512, 768 };
+    word32 hashA = 0;
+    word32 hashB = 1;
+    word32 i;
+
+    for (i = 0; i < (word32)(sizeof(len) / sizeof(len[0])); i++) {
+        /* A product of two operands must fit. */
+        if ((len[i] * 2) > sizeof(((mp_int*)0)->dp)) {
+            break;
+        }
+        ExpectIntEQ(mp_temps_run(0xA5, 0x3C, len[i], &hashA), TEST_SUCCESS);
+        ExpectIntEQ(mp_temps_run(0x96, 0x2D, len[i], &hashB), TEST_SUCCESS);
+        ExpectIntEQ(hashA == hashB, 1);
+    }
+    /* At least one length was checked. */
+    ExpectIntGT(i, 0);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_temps_zeroize */
 
 /*
  * Testing TFM exponentiation with a modulus of FP_SIZE / 2 digits - the largest
