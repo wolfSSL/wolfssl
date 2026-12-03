@@ -9466,6 +9466,7 @@ static int ParseCRL_CertList(RevokedCert* rcert, DecodedCRL* dcrl,
 {
     word32 oid, dateIdx, idx, checkIdx;
     int length;
+    int dateErr = 0;
 #ifdef WOLFSSL_NO_CRL_NEXT_DATE
     int doNextDate = 1;
 #endif
@@ -9544,7 +9545,7 @@ static int ParseCRL_CertList(RevokedCert* rcert, DecodedCRL* dcrl,
                             MAX_DATE_SIZE)) {
             WOLFSSL_MSG("CRL after date is no longer valid");
             WOLFSSL_ERROR_VERBOSE(CRL_CERT_DATE_ERR);
-            return CRL_CERT_DATE_ERR;
+            dateErr = CRL_CERT_DATE_ERR;
         }
 #else
         (void)verify;
@@ -9571,7 +9572,7 @@ static int ParseCRL_CertList(RevokedCert* rcert, DecodedCRL* dcrl,
 
     *inOutIdx = idx;
 
-    return 0;
+    return dateErr;
 }
 
 #ifndef NO_SKID
@@ -9788,6 +9789,7 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     SignatureCtx sigCtx;
     int          ret = 0;
     int          len;
+    int          dateErr = 0;
     word32       idx = 0;
     const byte* sigParams = NULL;
     int sigParamsSz = 0;
@@ -9812,8 +9814,18 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         return ASN_PARSE_E;
     dcrl->sigIndex = len + idx;
 
-    if (ParseCRL_CertList(rcert, dcrl, buff, &idx, dcrl->sigIndex, verify) < 0)
-        return ASN_PARSE_E;
+    ret = ParseCRL_CertList(rcert, dcrl, buff, &idx, dcrl->sigIndex, verify);
+    if (ret < 0) {
+        /* Keep an expired nextUpdate and finish the decode. Any other
+         * failure from the certificate list stays a parse error. */
+        if (ret == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
+            dateErr = ret;
+            ret = 0;
+        }
+        else {
+            return ASN_PARSE_E;
+        }
+    }
 
     if (ParseCRL_Extensions(dcrl, buff, &idx, dcrl->sigIndex) < 0)
         return ASN_PARSE_E;
@@ -9883,6 +9895,14 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
            dcrl->signatureOID, sigParams, sigParamsSz, ca, dcrl->heap);
 
 end:
+    /* An expired nextUpdate stays the result when the rest of the CRL
+     * decoded. A parse error returned above stands. */
+    if ((dateErr != 0) &&
+            ((ret == 0) ||
+             (ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) ||
+             (ret == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)))) {
+        ret = dateErr;
+    }
     return ret;
 }
 

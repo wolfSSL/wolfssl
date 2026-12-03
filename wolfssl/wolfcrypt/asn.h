@@ -3380,6 +3380,9 @@ struct DecodedCRL {
                                           * ASN_CRL_NO_SIGNER_E is a missing
                                           * cRLSign bit. */
     WC_BITFIELD crlSigChecked:1;         /* VerifyCRL_Signature ran. */
+    WC_BITFIELD crlSigAlgMismatch:1;     /* Inner and outer signature
+                                          * algorithms differ. The returned
+                                          * error stays ASN_PARSE_E. */
 #ifdef WC_ASN_UNKNOWN_EXT_CB
     wc_UnknownExtCallback     unknownExtCallback;
     wc_UnknownExtCallback32   unknownExtCallback32;

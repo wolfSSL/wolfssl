@@ -6193,6 +6193,7 @@ static int verifyDetailCb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
  * time check has no date case, so this function stays out of those builds. */
 #if !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
     defined(WOLFSSL_PEM_TO_DER) && !defined(NO_ASN_TIME) && \
+    !defined(NO_ASN_TIME_CHECK) && \
     (!defined(NO_RSA) || defined(HAVE_ECC))
 static time_t verifyDetailAfterExpiry(time_t* t)
 {
@@ -6262,6 +6263,7 @@ int test_wolfSSL_CertVerifyDetail(void)
      * absent there. A build with no RSA uses the ECC certificate. */
 #if !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
     defined(WOLFSSL_PEM_TO_DER) && !defined(NO_ASN_TIME) && \
+    !defined(NO_ASN_TIME_CHECK) && \
     (!defined(NO_RSA) || defined(HAVE_ECC))
     if (cm != NULL) {
 #ifndef NO_RSA

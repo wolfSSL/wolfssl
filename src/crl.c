@@ -722,7 +722,9 @@ static void CrlFailSet(CrlErrSnap* snap, int field, int condition)
     snap->extSz = 0;
 }
 
-/* Copy snap onto the CRL. The callback reads these fields. */
+/* Copy snap onto the CRL. Used when thread-local storage is not real,
+ * so the callback reads these fields from the CRL. */
+#ifndef WC_THREAD_LS_T_IS_REAL
 static void CrlPublish(WOLFSSL_CRL* crl, const CrlErrSnap* snap)
 {
     if (crl == NULL) {
@@ -735,9 +737,11 @@ static void CrlPublish(WOLFSSL_CRL* crl, const CrlErrSnap* snap)
         crl->error_extOidData, crl->error_extOidSz, snap->extOid,
         (snap->extSz > 0) ? snap->extBuf : NULL, snap->extSz);
 }
+#endif
 
-/* Publish snap, call crlErrorCb, then store the detail.
- * A nested call keeps the caller's detail. */
+/* Call crlErrorCb with this detail. Real thread-local storage keeps the
+ * detail per thread for the call. Without it, the detail is on the CRL
+ * for the call, and a nested call restores the caller. */
 static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
     const CrlErrSnap* snap)
 {
@@ -775,7 +779,6 @@ static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
 
 #ifdef WC_THREAD_LS_T_IS_REAL
     crlErrActive = saved;
-    CrlPublish(crl, snap);
 #else
     if (crl != NULL) {
         crl->error_cbDepth = nested;
@@ -801,7 +804,11 @@ static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
     int field = WC_CEV_FIELD_ENCODING;
     int condition = WC_CEV_COND_CRL_FORMAT;
 
-    if (error == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
+    /* The template parser returns ASN_PARSE_E for an inner and outer
+     * algorithm mismatch and records that fact on the decoded CRL. */
+    if ((error == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) ||
+            ((error == WC_NO_ERR_TRACE(ASN_PARSE_E)) && (dcrl != NULL) &&
+             dcrl->crlSigAlgMismatch)) {
         field = WC_CEV_FIELD_SIGALG;
         condition = WC_CEV_COND_CERT_SIG_ALG_MISMATCH;
     }
@@ -830,6 +837,7 @@ static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
     /* The original parser reports an unknown critical extension as
      * ASN_PARSE_E. The saved OID still names that extension. */
     if ((dcrl != NULL) && (dcrl->crlExtOidData != NULL) &&
+            (condition != WC_CEV_COND_CERT_SIG_ALG_MISMATCH) &&
             ((error == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E)) ||
              (error == WC_NO_ERR_TRACE(ASN_PARSE_E)))) {
         field = WC_CEV_FIELD_EXTENSION;
