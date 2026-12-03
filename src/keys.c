@@ -2415,6 +2415,28 @@ static int SetPrefix(byte* sha_input, int idx)
 #endif
 
 
+#if defined(HAVE_AESCCM) && !defined(NO_PUBLIC_CCM_SET_NONCE) && \
+    ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || \
+    (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION >= 2)))
+/* A random explicit nonce, as for GCM, so a key set up again does not repeat
+ * nonces. Kept under 2^61 so no carry reaches the implicit part. */
+static int SetCcmWriteNonce(Aes* aes, const byte* implicitIV, WC_RNG* rng)
+{
+    int ret;
+    byte nonce[AEAD_NONCE_SZ];
+
+    XMEMCPY(nonce, implicitIV, AESCCM_IMP_IV_SZ);
+    ret = wc_RNG_GenerateBlock(rng, nonce + AESCCM_IMP_IV_SZ,
+        AEAD_NONCE_SZ - AESCCM_IMP_IV_SZ);
+    if (ret == 0) {
+        nonce[AESCCM_IMP_IV_SZ] &= 0x1F;
+        ret = wc_AesCcmSetNonce(aes, nonce, AEAD_NONCE_SZ);
+    }
+    ForceZero(nonce, sizeof(nonce));
+    return ret;
+}
+#endif
+
 int SetKeys(Ciphers* enc, Ciphers* dec, Keys* keys, CipherSpecs* specs,
                    int side, void* heap, int devId, WC_RNG* rng, int tls13)
 {
@@ -2861,8 +2883,8 @@ int SetKeys(Ciphers* enc, Ciphers* dec, Keys* keys, CipherSpecs* specs,
     ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || \
     (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION >= 2)))
                 if (!tls13) {
-                    CcmRet = wc_AesCcmSetNonce(enc->aes, keys->client_write_IV,
-                            AEAD_NONCE_SZ);
+                    CcmRet = SetCcmWriteNonce(enc->aes, keys->client_write_IV,
+                            rng);
                     if (CcmRet != 0) return CcmRet;
                 }
 #endif
@@ -2890,8 +2912,8 @@ int SetKeys(Ciphers* enc, Ciphers* dec, Keys* keys, CipherSpecs* specs,
     ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || \
     (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION >= 2)))
                 if (!tls13) {
-                    CcmRet = wc_AesCcmSetNonce(enc->aes, keys->server_write_IV,
-                            AEAD_NONCE_SZ);
+                    CcmRet = SetCcmWriteNonce(enc->aes, keys->server_write_IV,
+                            rng);
                     if (CcmRet != 0) return CcmRet;
                 }
 #endif
