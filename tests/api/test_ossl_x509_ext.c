@@ -1394,6 +1394,9 @@ int test_wolfSSL_X509V3_EXT_add_nconf(void)
     int crit = -1;
     WOLF_STACK_OF(WOLFSSL_ASN1_OBJECT)* eku = NULL;
     X509* anyCert = NULL;
+    X509* noSkidIssuer = NULL;
+    X509* akidSubj = NULL;
+    X509V3_CTX akidCtx;
 
     ExpectNotNull(conf = NCONF_new(NULL));
     ExpectIntEQ(NCONF_load(conf, confFile, &eline), 1);
@@ -1538,6 +1541,38 @@ int test_wolfSSL_X509V3_EXT_add_nconf(void)
         WOLFSSL_FAILURE);
     ExpectIntEQ(X509V3_EXT_add_nconf(conf, &ctx, "bad_akid", root),
         WOLFSSL_FAILURE);
+    /* Issuer name and serial number cannot be encoded. */
+    ExpectIntEQ(X509V3_EXT_add_nconf(conf, &ctx, "bad_akid_issuer", root),
+        WOLFSSL_FAILURE);
+    /* keyid,issuer: the key identifier is used when available. */
+    ExpectIntEQ(X509V3_EXT_add_nconf(conf, &ctx, "akid_keyid_issuer", root),
+        WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS() && root != NULL) {
+        ExpectIntEQ(root->authKeyIdSz, ASN1_STRING_length(expSkid));
+        ExpectBufEQ(root->authKeyId, ASN1_STRING_get0_data(expSkid),
+            ASN1_STRING_length(expSkid));
+    }
+    /* Issuer without a subject key identifier: keyid alone leaves out the
+     * extension, keyid,issuer fails as the issuer fallback is not
+     * supported. */
+    ExpectNotNull(noSkidIssuer = X509_new());
+    ExpectNotNull(pub = X509_get_pubkey(caCert));
+    ExpectIntEQ(X509_set_pubkey(noSkidIssuer, pub), WOLFSSL_SUCCESS);
+    EVP_PKEY_free(pub);
+    pub = NULL;
+    ExpectNotNull(akidSubj = X509_new());
+    XMEMSET(&akidCtx, 0, sizeof(akidCtx));
+    X509V3_set_ctx(&akidCtx, noSkidIssuer, akidSubj, NULL, NULL, 0);
+    ExpectIntEQ(X509V3_EXT_add_nconf(conf, &akidCtx, "akid_keyid", akidSubj),
+        WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS() && akidSubj != NULL) {
+        ExpectIntEQ(akidSubj->authKeyIdSet, 0);
+    }
+    ExpectIntEQ(X509V3_EXT_add_nconf(conf, &akidCtx, "akid_keyid_issuer",
+        akidSubj), WOLFSSL_FAILURE);
+    wolfSSL_X509_free(akidCtx.x509);
+    X509_free(akidSubj);
+    X509_free(noSkidIssuer);
     ExpectIntEQ(X509V3_EXT_add_nconf(conf, &ctx, "bad_san", root),
         WOLFSSL_FAILURE);
     ExpectIntEQ(X509V3_EXT_add_nconf(conf, &ctx, "bad_empty_token", root),

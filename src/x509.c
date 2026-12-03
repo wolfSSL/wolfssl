@@ -18886,6 +18886,7 @@ static int x509v3_conf_akid(WOLFSSL_X509V3_CTX* ctx, WOLFSSL_X509* cert,
     char* token;
     int keyid = 0;
     int keyidAlways = 0;
+    int issuerOpt = 0;
     int issuerAlways = 0;
     WOLFSSL_X509* issuer = (ctx != NULL) ? ctx->issuer_cert : NULL;
     byte hash[X509V3_KEYID_SZ];
@@ -18902,6 +18903,7 @@ static int x509v3_conf_akid(WOLFSSL_X509V3_CTX* ctx, WOLFSSL_X509* cert,
         }
         else if (XSTRCASECMP(token, "issuer") == 0) {
             /* Only used when the key identifier is not available. */
+            issuerOpt = 1;
         }
         else if (XSTRCASECMP(token, "issuer:always") == 0) {
             issuerAlways = 1;
@@ -18916,6 +18918,11 @@ static int x509v3_conf_akid(WOLFSSL_X509V3_CTX* ctx, WOLFSSL_X509* cert,
         return WOLFSSL_FAILURE;
     }
     if (!keyid) {
+        if (issuerOpt) {
+            /* Issuer name and serial number are not supported. */
+            WOLFSSL_MSG("authorityKeyIdentifier issuer not supported");
+            return WOLFSSL_FAILURE;
+        }
         return WOLFSSL_SUCCESS;
     }
     if (issuer == NULL) {
@@ -18938,7 +18945,8 @@ static int x509v3_conf_akid(WOLFSSL_X509V3_CTX* ctx, WOLFSSL_X509* cert,
     }
 
     if (id == NULL) {
-        if (keyidAlways) {
+        /* The issuer fallback cannot be encoded instead of a key id. */
+        if (keyidAlways || issuerOpt) {
             WOLFSSL_MSG("Unable to get issuer key identifier");
             return WOLFSSL_FAILURE;
         }
