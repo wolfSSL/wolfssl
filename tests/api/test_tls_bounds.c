@@ -2319,6 +2319,90 @@ int test_TLSX_WriteRequest_ems_bounds(void)
 }
 
 /* ---------------------------------------------------------------------- */
+/* TLSX_GetRequestSize() must either refuse an extension block that cannot
+ * fit the 16-bit length or report a size covering every extension byte. */
+#if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(HAVE_EXTENDED_MASTER) && \
+    defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_TLS_EXTENSIONS)
+static int test_request_size_with_ticket(WOLFSSL* ssl, byte* data, word32 sz,
+    word32* len)
+{
+    SessionTicket* ticket;
+    int ret;
+
+    ticket = TLSX_SessionTicket_Create(0, data, (word16)sz, ssl->heap);
+    if (ticket == NULL)
+        return MEMORY_E;
+    ret = TLSX_UseSessionTicket(&ssl->extensions, ticket, ssl->heap);
+    if (ret != WOLFSSL_SUCCESS) {
+        TLSX_SessionTicket_Free(ticket, ssl->heap);
+        return ret;
+    }
+    *len = 0;
+    return TLSX_GetRequestSize(ssl, client_hello, len);
+}
+#endif
+
+int test_TLSX_GetRequestSize_total_bounds(void)
+{
+#if defined(WOLFSSL_TEST_STATIC_BUILD) && defined(HAVE_EXTENDED_MASTER) && \
+    defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_TLS_EXTENSIONS)
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    byte* data = NULL;
+    word32 len = 0;
+    word32 maxLen = 0;
+    word32 edge = 0;
+    word32 sz;
+    int refused = 0;
+    int ret;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectNotNull(data = (byte*)XMALLOC(WOLFSSL_MAX_16BIT, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (data != NULL)
+        XMEMSET(data, 0, WOLFSSL_MAX_16BIT);
+    if (ssl != NULL)
+        ssl->options.haveEMS = 1;
+
+    /* The rest of the block is a fixed size, so find the largest ticket that
+     * fits and step a byte at a time across it. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_request_size_with_ticket(ssl, data, 32, &len), 0);
+        ExpectIntGT(len, 32);
+        edge = WOLFSSL_MAX_16BIT - (len - 32);
+    }
+    for (sz = edge - 16; EXPECT_SUCCESS() && sz <= edge + 16 &&
+            sz <= WOLFSSL_MAX_16BIT; sz++) {
+        ret = test_request_size_with_ticket(ssl, data, sz, &len);
+        if (ret == 0) {
+            ExpectIntGT(len, sz);
+            if (len > maxLen)
+                maxLen = len;
+        }
+        else {
+            ExpectIntEQ(ret, WC_NO_ERR_TRACE(BUFFER_E));
+            refused = 1;
+        }
+    }
+    /* The largest block that fits the 16-bit length is still accepted. */
+    ExpectIntEQ(maxLen, WOLFSSL_MAX_16BIT);
+    ExpectIntEQ(refused, 1);
+
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+
+    return EXPECT_RESULT();
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* ---------------------------------------------------------------------- */
 /* TLSX_WriteRequest()'s trailing length-prefix guard -
  * "offset > OPAQUE16_LEN || msgType != client_hello". */
 int test_TLSX_WriteRequest_length_prefix_bounds(void)
