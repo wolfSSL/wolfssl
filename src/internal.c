@@ -45248,6 +45248,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 }
                 *inOutIdx += helloSz;
                 DtlsResetState(ssl);
+                /* Only a HelloVerifyRequest restarts the transcript, so drop a
+                 * refused ClientHello from it here. */
+                if (ret != 0) {
+                    int hashRet = InitHandshakeHashes(ssl);
+                    if (hashRet != 0)
+                        return hashRet;
+                }
                 if (DtlsIgnoreError(ret))
                     ret = 0;
                 return ret;
