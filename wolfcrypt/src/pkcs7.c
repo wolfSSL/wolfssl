@@ -1119,8 +1119,10 @@ static void wc_PKCS7_FreeCertSet(wc_PKCS7* pkcs7)
 /* return 1 when p points into buf of bufSz bytes */
 static int wc_PKCS7_InBuf(const byte* p, const byte* buf, word32 bufSz)
 {
-    return p != NULL && buf != NULL &&
-        (wc_ptr_t)p - (wc_ptr_t)buf < (wc_ptr_t)bufSz;
+    wc_ptr_t pi = (wc_ptr_t)p;
+    wc_ptr_t bi = (wc_ptr_t)buf;
+
+    return p != NULL && buf != NULL && pi >= bi && pi < bi + bufSz;
 }
 
 #if !defined(NO_PKCS7_STREAM) || defined(ASN_BER_TO_DER)
