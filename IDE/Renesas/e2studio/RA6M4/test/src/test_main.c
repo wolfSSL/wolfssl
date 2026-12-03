@@ -52,6 +52,9 @@ void abort(void);
 #if defined(SCE_CRYPT_UNIT_TEST)
  int sce_crypt_test();
 #endif
+#if defined(WOLFSSL_RENESAS_FSPSM_TLS) && defined(WOLFSSL_RENESAS_FSPSM_ECC)
+ int sce_ecc_sig_der_to_raw_test(void);
+#endif
 
 
 #if defined(TLS_CLIENT)
@@ -374,6 +377,13 @@ void sce_test(void)
     (void)ret;
 
     wc_SetTimeCb(build_time_cb);
+
+  #if defined(WOLFSSL_RENESAS_FSPSM_TLS) && defined(WOLFSSL_RENESAS_FSPSM_ECC)
+    /* Runs before SetScetlsKey() as it changes the informed key type. */
+    printf(" sce_ecc_sig_der_to_raw_test()");
+    ret = sce_ecc_sig_der_to_raw_test();
+    printf("%s", (ret == 0) ? " passed \n" : " failed \n");
+  #endif
 
     printf("\n Start Client Example, ");
     printf("\n Connecting to %s\n\n", SERVER_IP);
