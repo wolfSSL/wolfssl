@@ -8482,6 +8482,10 @@ WOLFSSL_LOCAL int wolfssl_local_dsa_do_verify(const unsigned char* d, int dLen,
 #endif
 WOLFSSL_LOCAL int SetRsaExternal(WOLFSSL_RSA* rsa);
 WOLFSSL_LOCAL int SetRsaInternal(WOLFSSL_RSA* rsa);
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA)
+WOLFSSL_LOCAL int wolfssl_local_rsa_lock(WOLFSSL_RSA* rsa);
+WOLFSSL_LOCAL void wolfssl_local_rsa_unlock(WOLFSSL_RSA* rsa);
+#endif
 
 typedef enum elem_set {
     ELEMENT_P   = 0x01,

@@ -9996,6 +9996,8 @@ WOLFSSL_RSA* wolfSSL_EVP_PKEY_get1_RSA(WOLFSSL_EVP_PKEY* pkey)
  */
 int wolfSSL_EVP_PKEY_set1_RSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_RSA *key)
 {
+    int ret = WOLFSSL_SUCCESS;
+
     WOLFSSL_ENTER("wolfSSL_EVP_PKEY_set1_RSA");
     if (pkey == NULL || key == NULL)
         return WOLFSSL_FAILURE;
@@ -10010,29 +10012,40 @@ int wolfSSL_EVP_PKEY_set1_RSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_RSA *key)
     pkey->ownRsa = 1; /* pkey does not own RSA but needs to call free on it */
     pkey->type   = WC_EVP_PKEY_RSA;
     pkey->pkcs8HeaderSz = key->pkcs8HeaderSz;
+
+    /* Other threads may be using the key or wrapping it in a pkey as well. */
+    if (!wolfssl_local_rsa_lock(key)) {
+        return WOLFSSL_FAILURE;
+    }
+
     if (key->inSet == 0) {
         if (SetRsaInternal(key) != WOLFSSL_SUCCESS) {
             WOLFSSL_MSG("SetRsaInternal failed");
-            return WOLFSSL_FAILURE;
+            ret = WOLFSSL_FAILURE;
         }
     }
 
 #ifdef WOLFSSL_KEY_TO_DER
-    if (PopulateRSAEvpPkeyDer(pkey) != WOLFSSL_SUCCESS) {
-        WOLFSSL_MSG("PopulateRSAEvpPkeyDer failed");
-        return WOLFSSL_FAILURE;
+    if (ret == WOLFSSL_SUCCESS) {
+        if (PopulateRSAEvpPkeyDer(pkey) != WOLFSSL_SUCCESS) {
+            WOLFSSL_MSG("PopulateRSAEvpPkeyDer failed");
+            ret = WOLFSSL_FAILURE;
+        }
     }
 #endif
 
 #ifdef WC_RSA_BLINDING
-    if (key->ownRng == 0) {
+    if ((ret == WOLFSSL_SUCCESS) && (key->ownRng == 0)) {
         if (wc_RsaSetRNG((RsaKey*)pkey->rsa->internal, &pkey->rng) != 0) {
             WOLFSSL_MSG("Error setting RSA rng");
-            return WOLFSSL_FAILURE;
+            ret = WOLFSSL_FAILURE;
         }
     }
 #endif
-    return WOLFSSL_SUCCESS;
+
+    wolfssl_local_rsa_unlock(key);
+
+    return ret;
 }
 #endif /* !NO_RSA */
 

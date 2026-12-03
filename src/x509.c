@@ -14188,8 +14188,19 @@ cleanup:
         #endif
             return ret;
         }
+    #if defined(OPENSSL_EXTRA) && !defined(NO_RSA)
+        if ((type == RSA_TYPE) && !wolfssl_local_rsa_lock(pkey->rsa)) {
+            wc_FreeRng(&rng);
+            return WOLFSSL_FATAL_ERROR;
+        }
+    #endif
         ret = wc_SignCert_ex(certBodySz, sigType, der, (word32)derSz, type, key,
             &rng);
+    #if defined(OPENSSL_EXTRA) && !defined(NO_RSA)
+        if (type == RSA_TYPE) {
+            wolfssl_local_rsa_unlock(pkey->rsa);
+        }
+    #endif
         wc_FreeRng(&rng);
     #ifdef WOLFSSL_MLDSA_X509_SIGN
         if (mldsa != NULL) {
