@@ -4249,7 +4249,7 @@ void InitSuitesHashSigAlgo(byte* hashSigAlgo, int haveSig, int tls1_2,
     }
 #endif
 #ifdef HAVE_FALCON
-    if (haveSig & SIG_FALCON) {
+    if ((haveSig & SIG_FALCON) && tls1_3) {
     #ifndef WOLFSSL_NO_FALCON_LEVEL1
         AddSuiteHashSigAlgo(hashSigAlgo, no_mac, falcon_level1_sa_algo, keySz,
             &idx);
@@ -4261,7 +4261,7 @@ void InitSuitesHashSigAlgo(byte* hashSigAlgo, int haveSig, int tls1_2,
     }
 #endif /* HAVE_FALCON */
 #ifdef WOLFSSL_HAVE_MLDSA
-    if (haveSig & SIG_MLDSA) {
+    if ((haveSig & SIG_MLDSA) && tls1_3) {
     #ifndef WOLFSSL_NO_ML_DSA_44
         AddSuiteHashSigAlgo(hashSigAlgo, no_mac, mldsa_44_sa_algo,
             keySz, &idx);
@@ -35978,40 +35978,48 @@ static int MatchSigAlgo(WOLFSSL* ssl, int hashAlgo, int sigAlgo)
     if (ssl->pkCurveOID == CTC_FALCON_LEVEL1) {
         /* Certificate has Falcon level 1 key, only match with Falcon level 1
          * sig alg  */
-        return sigAlgo == falcon_level1_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == falcon_level1_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_FALCON_LEVEL5) {
         /* Certificate has Falcon level 5 key, only match with Falcon level 5
          * sig alg  */
-        return sigAlgo == falcon_level5_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == falcon_level5_sa_algo);
     }
 #endif /* HAVE_FALCON */
 #ifdef WOLFSSL_HAVE_MLDSA
     #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
     if (ssl->pkCurveOID == CTC_DILITHIUM_LEVEL2) {
         /* Certificate has Dilithium level 2 key, only match with it. */
-        return sigAlgo == mldsa_44_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_44_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_DILITHIUM_LEVEL3) {
         /* Certificate has Dilithium level 3 key, only match with it. */
-        return sigAlgo == mldsa_65_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_65_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_DILITHIUM_LEVEL5) {
         /* Certificate has Dilithium level 5 key, only match with it. */
-        return sigAlgo == mldsa_87_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_87_sa_algo);
     }
     #endif /* WOLFSSL_MLDSA_FIPS204_DRAFT */
     if (ssl->pkCurveOID == CTC_ML_DSA_44) {
         /* Certificate has ML-DSA level 2 key, only match with it. */
-        return sigAlgo == mldsa_44_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_44_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_ML_DSA_65) {
         /* Certificate has ML-DSA level 3 key, only match with it. */
-        return sigAlgo == mldsa_65_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_65_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_ML_DSA_87) {
         /* Certificate has ML-DSA level 5 key, only match with it. */
-        return sigAlgo == mldsa_87_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_87_sa_algo);
     }
 #endif /* WOLFSSL_HAVE_MLDSA */
 #if !defined(NO_RSA) && defined(WC_RSA_PSS)

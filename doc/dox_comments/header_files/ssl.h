@@ -16739,7 +16739,7 @@ int  wolfSSL_request_certificate(WOLFSSL* ssl);
     the rsa_pss_rsae_shaxxx and rsa_pss_pss_shaxxx schemes to be added.
     Brainpool ECDSA signature schemes (RFC 8734) cannot be selected through
     this string interface; they are negotiated automatically when
-    HAVE_ECC_BRAINPOOL is enabled.
+    HAVE_ECC_BRAINPOOL is enabled. ML-DSA schemes are used in TLS 1.3 only.
 
     \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created with
     wolfSSL_CTX_new().
