@@ -3381,6 +3381,26 @@ void Dtls13RtxRemoveRecord(WOLFSSL* ssl, w64wrapper epoch,
     return;
 }
 
+/* Drop every record sent in epoch, all of which the peer has shown it got. */
+void wolfssl_local_Dtls13RtxRemoveEpoch(WOLFSSL* ssl, w64wrapper epoch)
+{
+    Dtls13RtxRecord *r, **prevNext;
+
+    prevNext = &ssl->dtls13Rtx.rtxRecords;
+    r = ssl->dtls13Rtx.rtxRecords;
+    while (r != NULL) {
+        if (w64Equal(r->epoch, epoch)) {
+            Dtls13RtxRecordUnlink(ssl, prevNext, r);
+            Dtls13FreeRtxBufferRecord(ssl, r);
+            r = *prevNext;
+        }
+        else {
+            prevNext = &r->next;
+            r = r->next;
+        }
+    }
+}
+
 int Dtls13DoScheduledWork(WOLFSSL* ssl)
 {
     int ret;

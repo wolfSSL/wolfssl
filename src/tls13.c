@@ -16825,6 +16825,18 @@ int DoTls13HandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                        ProcessReplyEx() in that case, but we came here from
                        ProcessReplyEx() and it is not re-entrant safe (the input
                        buffer would still have the certificate_request message). */
+                #ifdef WOLFSSL_DTLS13
+                    /* The server sends this only once it has our final flight,
+                     * so it acknowledges that flight: retire it, and stop
+                     * waiting for its ACK rather than read again. */
+                    if (ssl->options.dtls &&
+                            (ssl->options.serverState !=
+                                SERVER_FINISHED_ACKED)) {
+                        wolfssl_local_Dtls13RtxRemoveEpoch(ssl,
+                            w64From32(0, DTLS13_EPOCH_HANDSHAKE));
+                        ssl->options.serverState = SERVER_FINISHED_ACKED;
+                    }
+                #endif
 
                     if (wolfSSL_connect_TLSv13(ssl) != WOLFSSL_SUCCESS) {
                         ret = ssl->error;
