@@ -291,8 +291,56 @@ int wolfSSL_BioReceive(WOLFSSL* ssl, char* buf, int sz, void* ctx)
     return SslBioReceive(ssl, buf, sz, ctx);
 }
 
-int BioReceiveInternal(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr, char* buf,
-                       int sz)
+#if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(WOLFSSL_DTLS) && \
+    defined(USE_WOLFSSL_IO)
+/* Datagrams a receive that does not wait drops before it gives WANT_READ back
+ * to the caller, so that a stream of them cannot hold the call. */
+#define BIO_DGRAM_MAX_DROPPED 10
+
+/* The BIO at the end of bio's chain, as wolfSSL_BIO_read() finds it. */
+static WOLFSSL_BIO* BioChainEnd(WOLFSSL_BIO* bio)
+{
+    while ((bio != NULL) && (bio->next != NULL) &&
+            (bio->type != WOLFSSL_BIO_SSL)) {
+        bio = bio->next;
+    }
+    return bio;
+}
+
+/* Count a datagram dropped by a receive through the datagram BIO biord ends in.
+ * Returns whether to read on: past the limit, only a socket that waits for data
+ * does, or one that cannot be asked whether it waits. */
+static int BioDgramDropped(WOLFSSL_BIO* biord, int* dropped)
+{
+    int ret = 1;
+#ifdef XFCNTL
+    WOLFSSL_BIO* end;
+    int flags;
+#endif
+
+    if (*dropped < BIO_DGRAM_MAX_DROPPED) {
+        (*dropped)++;
+    }
+#ifdef XFCNTL
+    else {
+        end = BioChainEnd(biord);
+        if (end == NULL) {
+            ret = 0;
+        }
+        else {
+            flags = XFCNTL(end->num.fd, F_GETFL, 0);
+            ret = (flags == -1) || ((flags & O_NONBLOCK) == 0);
+        }
+    }
+#else
+    (void)biord;
+#endif
+    return ret;
+}
+#endif
+
+static int BioReceiveDropping(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr,
+    char* buf, int sz, int* dropped)
 {
     int recvd = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL);
 
@@ -304,6 +352,19 @@ int BioReceiveInternal(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr, char* buf,
     }
 
     recvd = wolfSSL_BIO_read(biord, buf, sz);
+#if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(WOLFSSL_DTLS) && \
+    defined(USE_WOLFSSL_IO)
+    /* An empty datagram carries no record: read the next one, as
+     * EmbedReceiveFrom() does. */
+    while ((recvd == 0) && biord->readEmpty) {
+        WOLFSSL_MSG("Ignoring 0-length datagram");
+        if (!BioDgramDropped(biord, dropped))
+            return WOLFSSL_CBIO_ERR_WANT_READ;
+        recvd = wolfSSL_BIO_read(biord, buf, sz);
+    }
+#else
+    (void)dropped;
+#endif
     if (recvd <= 0) {
         if (biowr != NULL &&
             /* ssl->biowr->wrIdx is checked for Bind9 */
@@ -341,6 +402,14 @@ int BioReceiveInternal(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr, char* buf,
     }
 
     return recvd;
+}
+
+int BioReceiveInternal(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr, char* buf,
+                       int sz)
+{
+    int dropped = 0;
+
+    return BioReceiveDropping(biord, biowr, buf, sz, &dropped);
 }
 
 /* Use the WOLFSSL read BIO for receiving data. This is set by the function

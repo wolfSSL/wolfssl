@@ -3227,6 +3227,10 @@ struct WOLFSSL_BIO {
 #if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
     wolfSSL_Ref  ref;
 #endif
+#ifdef WOLFSSL_HAVE_BIO_ADDR
+    byte         readEmpty;     /* the last read through this BIO took an empty
+                                 * datagram off the socket */
+#endif
 };
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
 

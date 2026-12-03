@@ -286,6 +286,11 @@ int wolfSSL_BIO_read(WOLFSSL_BIO* bio, void* buf, int len)
         return WOLFSSL_BIO_ERROR;
     }
 
+#ifdef WOLFSSL_HAVE_BIO_ADDR
+    if (front != NULL)
+        front->readEmpty = 0;
+#endif
+
     /* info cb, abort if user returns <= 0*/
     if (front != NULL && front->infoCb != NULL) {
         ret = (int)front->infoCb(front, WOLFSSL_BIO_CB_READ, (const char*)buf,
@@ -308,6 +313,10 @@ int wolfSSL_BIO_read(WOLFSSL_BIO* bio, void* buf, int len)
         /* check for custom read */
         if (bio->method && bio->method->readCb) {
             ret = bio->method->readCb(bio, (char*)buf, len);
+        #ifdef WOLFSSL_HAVE_BIO_ADDR
+            /* The answer is the callback's own. */
+            front->readEmpty = 0;
+        #endif
         }
         else {
             switch (bio->type) {
@@ -389,6 +398,9 @@ int wolfSSL_BIO_read(WOLFSSL_BIO* bio, void* buf, int len)
                     ret = wolfIO_RecvFrom(bio->num.fd, &bio->peer_addr,
                                           (char*)buf, len, 0);
                 }
+                /* A read with no room gets 0 for any datagram. */
+                front->readEmpty = (byte)((ret == 0) && (len > 0) &&
+                    wolfIO_SockIsDGram((int)bio->num.fd));
                 if (ret == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ)) {
                     bio->flags |= WOLFSSL_BIO_FLAG_RETRY;
                 }
