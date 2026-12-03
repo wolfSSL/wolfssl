@@ -9068,10 +9068,7 @@ static int TLSX_KeyShare_GenDhKey(WOLFSSL *ssl, KeyShareEntry* kse)
     if (dhKey != NULL) {
     #if defined(WC_DH_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
         defined(WC_ASYNC_ENABLE_DH)
-        if (dhKey->nb != NULL) {
-            XFREE(dhKey->nb, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-            dhKey->nb = NULL;
-        }
+        WOLFSSL_FREE_NB_CTX(dhKey->nb, ssl->heap);
     #endif
         wc_FreeDhKey(dhKey);
     }
@@ -9213,9 +9210,7 @@ static int TLSX_KeyShare_GenX25519Key(WOLFSSL *ssl, KeyShareEntry* kse)
         kse->pubKey = NULL;
         if (key != NULL) {
         #if defined(WC_X25519_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW)
-            if (key->nb_ctx != NULL) {
-                XFREE(key->nb_ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-            }
+            WOLFSSL_FREE_NB_CTX(key->nb_ctx, ssl->heap);
         #endif
             wc_curve25519_free(key);
         }
@@ -9507,9 +9502,7 @@ static int TLSX_KeyShare_GenEccKey(WOLFSSL *ssl, KeyShareEntry* kse)
         if (eccKey != NULL) {
     #if defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
         defined(WC_ASYNC_ENABLE_ECC)
-            if (eccKey->nb_ctx != NULL) {
-                XFREE(eccKey->nb_ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-            }
+            WOLFSSL_FREE_NB_CTX(eccKey->nb_ctx, ssl->heap);
     #endif
             wc_ecc_free(eccKey);
         }
@@ -10048,11 +10041,8 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
 #ifndef NO_DH
         #if defined(WC_DH_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
             defined(WC_ASYNC_ENABLE_DH)
-            if (current->key != NULL &&
-                    ((DhKey*)current->key)->nb != NULL) {
-                XFREE(((DhKey*)current->key)->nb, heap,
-                    DYNAMIC_TYPE_TMP_BUFFER);
-                ((DhKey*)current->key)->nb = NULL;
+            if (current->key != NULL) {
+                WOLFSSL_FREE_NB_CTX(((DhKey*)current->key)->nb, heap);
             }
         #endif
             wc_FreeDhKey((DhKey*)current->key);
@@ -10064,10 +10054,9 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
         else if (current->group == WOLFSSL_ECC_X25519) {
 #ifdef HAVE_CURVE25519
         #if defined(WC_X25519_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW)
-            if (current->key != NULL &&
-                    ((curve25519_key*)current->key)->nb_ctx != NULL) {
-                XFREE(((curve25519_key*)current->key)->nb_ctx, heap,
-                    DYNAMIC_TYPE_TMP_BUFFER);
+            if (current->key != NULL) {
+                WOLFSSL_FREE_NB_CTX(((curve25519_key*)current->key)->nb_ctx,
+                    heap);
             }
         #endif
             wc_curve25519_free((curve25519_key*)current->key);
@@ -10107,10 +10096,9 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
             #ifdef HAVE_CURVE25519
                 #if defined(WC_X25519_NONBLOCK) && \
                     defined(WOLFSSL_ASYNC_CRYPT_SW)
-                if (current->key != NULL &&
-                        ((curve25519_key*)current->key)->nb_ctx != NULL) {
-                    XFREE(((curve25519_key*)current->key)->nb_ctx, heap,
-                        DYNAMIC_TYPE_TMP_BUFFER);
+                if (current->key != NULL) {
+                    WOLFSSL_FREE_NB_CTX(((curve25519_key*)current->key)->nb_ctx,
+                        heap);
                 }
                 #endif
                 wc_curve25519_free((curve25519_key*)current->key);
@@ -10126,10 +10114,8 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
                 #if defined(WC_ECC_NONBLOCK) && \
                     defined(WOLFSSL_ASYNC_CRYPT_SW) && \
                     defined(WC_ASYNC_ENABLE_ECC)
-                if (current->key != NULL &&
-                        ((ecc_key*)current->key)->nb_ctx != NULL) {
-                    XFREE(((ecc_key*)current->key)->nb_ctx, heap,
-                        DYNAMIC_TYPE_TMP_BUFFER);
+                if (current->key != NULL) {
+                    WOLFSSL_FREE_NB_CTX(((ecc_key*)current->key)->nb_ctx, heap);
                 }
                 #endif
                 wc_ecc_free((ecc_key*)current->key);
@@ -10141,10 +10127,8 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap)
 #ifdef HAVE_ECC
         #if defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
             defined(WC_ASYNC_ENABLE_ECC)
-            if (current->key != NULL &&
-                    ((ecc_key*)current->key)->nb_ctx != NULL) {
-                XFREE(((ecc_key*)current->key)->nb_ctx, heap,
-                    DYNAMIC_TYPE_TMP_BUFFER);
+            if (current->key != NULL) {
+                WOLFSSL_FREE_NB_CTX(((ecc_key*)current->key)->nb_ctx, heap);
             }
         #endif
             wc_ecc_free((ecc_key*)current->key);
@@ -10401,10 +10385,7 @@ static int TLSX_KeyShare_ProcessDh(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
     if (dhKey) {
     #if defined(WC_DH_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
         defined(WC_ASYNC_ENABLE_DH)
-        if (dhKey->nb != NULL) {
-            XFREE(dhKey->nb, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-            dhKey->nb = NULL;
-        }
+        WOLFSSL_FREE_NB_CTX(dhKey->nb, ssl->heap);
     #endif
         wc_FreeDhKey(dhKey);
     }
@@ -10563,10 +10544,8 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
     }
     if (keyShareEntry->key != NULL) {
     #if defined(WC_X25519_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW)
-        if (((curve25519_key*)keyShareEntry->key)->nb_ctx != NULL) {
-            XFREE(((curve25519_key*)keyShareEntry->key)->nb_ctx, ssl->heap,
-                DYNAMIC_TYPE_TMP_BUFFER);
-        }
+        WOLFSSL_FREE_NB_CTX(((curve25519_key*)keyShareEntry->key)->nb_ctx,
+            ssl->heap);
     #endif
         wc_curve25519_free((curve25519_key*)keyShareEntry->key);
         XFREE(keyShareEntry->key, ssl->heap, DYNAMIC_TYPE_PRIVATE_KEY);
@@ -10868,9 +10847,7 @@ static int TLSX_KeyShare_ProcessEcc_ex(WOLFSSL* ssl,
     if (eccKey != NULL) {
     #if defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
         defined(WC_ASYNC_ENABLE_ECC)
-        if (eccKey->nb_ctx != NULL) {
-            XFREE(eccKey->nb_ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-        }
+        WOLFSSL_FREE_NB_CTX(eccKey->nb_ctx, ssl->heap);
     #endif
         wc_ecc_free(eccKey);
         XFREE(keyShareEntry->key, ssl->heap, DYNAMIC_TYPE_ECC);

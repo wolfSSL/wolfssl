@@ -8506,6 +8506,18 @@ WOLFSSL_LOCAL int Tls13UpdateKeys(WOLFSSL* ssl);
 #endif
 
 WOLFSSL_LOCAL int AllocKey(WOLFSSL* ssl, int type, void** pKey);
+#ifdef WOLFSSL_ASYNC_CRYPT_SW
+/* Wipe and free a nonblocking crypto workspace. An abandoned operation leaves
+ * key material in it. */
+#define WOLFSSL_FREE_NB_CTX(nb, heap)                           \
+    do {                                                        \
+        if ((nb) != NULL) {                                     \
+            ForceZero((nb), sizeof(*(nb)));                     \
+            XFREE((nb), (heap), DYNAMIC_TYPE_TMP_BUFFER);       \
+            (nb) = NULL;                                        \
+        }                                                       \
+    } while (0)
+#endif
 WOLFSSL_LOCAL void FreeKey(WOLFSSL* ssl, int type, void** pKey);
 
 #ifdef WOLFSSL_ASYNC_CRYPT
