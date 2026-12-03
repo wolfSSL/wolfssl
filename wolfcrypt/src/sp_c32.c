@@ -24216,7 +24216,11 @@ int sp_DhExp_4096(const mp_int* base, const byte* exp, word32 expLen,
     defined(__ARM_ARCH_8M_BASE__) || defined(__ARM_ARCH_4T__) || \
     defined(__ARM_ARCH_5T__) || defined(__ARM_ARCH_5TE__) || \
     defined(__ARM_ARCH_5TEJ__) || \
-    (defined(__ARM_ARCH) && (__ARM_ARCH < 6))
+    (defined(__ARM_ARCH) && (__ARM_ARCH < 6)) || \
+    (defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M') && \
+     ((defined(__ARM_ARCH_ISA_THUMB) && (__ARM_ARCH_ISA_THUMB == 1)) || \
+      (defined(__ARM_ARCH) && (__ARM_ARCH == 7) && \
+       !defined(__ARM_FEATURE_DSP))))
     #error WOLFSSL_SP_TINY is not constant time on this core
 #endif
 
@@ -24277,14 +24281,16 @@ static const sp_uint32 p256_tiny_base[16] = {
 #define P256_TINY_D(r)     ((r) + 80)
 #define P256_TINY_QX(r)    ((r) + 88)
 #define P256_TINY_QY(r)    ((r) + 96)
+#define P256_TINY_V(r)     ((r) + 104)
 #define P256_TINY_K(r)     ((r) + 72)
 #define P256_TINY_H(r)     ((r) + 24)
 #define P256_TINY_S(r)     ((r) + 56)
 #define P256_TINY_U(r)     ((r) + 88)
-/* Registers needed to multiply, to sign and for everything. */
+/* Registers needed to multiply, to sign, to add and for everything. */
 #define P256_TINY_REGS_MUL   10
 #define P256_TINY_REGS_SIGN  11
-#define P256_TINY_REGS       13
+#define P256_TINY_REGS_ADD   13
+#define P256_TINY_REGS       14
 
 /* Programs in the formula table: first operation and count. */
 #define P256_TINY_PROG_DBL           0
@@ -24390,11 +24396,11 @@ static const sp_uint16 p256_tiny_prog[72] = {
     0x877a, /* s = s * d */
     0x9773, /* s = s + h */
     0x8767, /* s = t1 * s */
-    /* Verify: e = e / u, u = d / u mod order */
+    /* Verify: e = e / u, u = v / u mod order */
     0x85bf, /* t0 = u * R^2 */
     0xb655, /* t1 = 1 / t0 */
     0x8969, /* e = t1 * e */
-    0x8b6a  /* u = t1 * d */
+    0x8b6d  /* u = t1 * v */
 };
 
 /* Hide a select mask from the optimizer so that selects stay branch free. */
@@ -24497,7 +24503,7 @@ static void sp_256_tiny_reduce_8(sp_uint32* a, const sp_tiny_mod_256* m)
 }
 
 #if defined(__GNUC__) && defined(__ARM_FEATURE_DSP) && \
-    !defined(WOLFSSL_SP_NO_UMAAL)
+    !defined(WOLFSSL_SP_NO_UMAAL) && !defined(WOLFSSL_NO_ASM)
 /* Multiply a by the word b and add into r. (r[0..8] += a[0..7] * b)
  * Returns the carry. One UMAAL instruction a word.
  */
@@ -24751,33 +24757,44 @@ static void sp_256_ecc_mulmod_8(sp_uint32* r, const sp_uint32* k)
     ForceZero(kk, sizeof(kk));
 }
 
+/* Copy the Jacobian point at a over the one at r when f is one. */
+static void sp_256_tiny_cond_copy_point_8(sp_uint32* r, const sp_uint32* a,
+    sp_uint32 f)
+{
+    int i;
+
+    for (i = 0; i < 3 * 8; i += 8) {
+        sp_256_cond_copy_8(r + i, a + i, (sp_uint32)0 - f);
+    }
+}
+
 /* Add two plain affine points, (0, 0) for infinity. (rx, ry) += (qx, qy)
- * Not constant time; the points added are public.
+ * Constant time: the sum, the double and each point alone are all made and
+ * one is chosen. Only rx, ry and v keep a meaning.
  */
 static void sp_256_tiny_point_add_8(sp_uint32* r)
 {
-    sp_uint32 sameX;
-    sp_uint32 sameY;
+    sp_uint32* q = P256_TINY_PX(r);
+    sp_uint32 rInf;
+    sp_uint32 qInf;
+    sp_uint32 same;
 
-    if (sp_256_iszero_8(P256_TINY_RY(r)) != 0) {
-        XMEMCPY(P256_TINY_RX(r), P256_TINY_QX(r), 2 * 32);
-    }
-    else if (sp_256_iszero_8(P256_TINY_QY(r)) == 0) {
-        sameX = sp_256_tiny_eq_8(P256_TINY_RX(r), P256_TINY_QX(r));
-        sameY = sp_256_tiny_eq_8(P256_TINY_RY(r), P256_TINY_QY(r));
-        P256_TINY_RUN(r, MONT_XY_P);
-        sp_256_tiny_mont_one_8(P256_TINY_RZ(r));
-        if (sameX == 0) {
-            P256_TINY_RUN(r, ADD);
-        }
-        else if (sameY != 0) {
-            P256_TINY_RUN(r, DBL);
-        }
-        else {
-            XMEMSET(P256_TINY_RZ(r), 0, 32);
-        }
-        P256_TINY_RUN(r, AFF);
-    }
+    rInf = sp_256_iszero_8(P256_TINY_RY(r));
+    qInf = sp_256_iszero_8(P256_TINY_QY(r));
+    same = sp_256_tiny_eq_8(P256_TINY_RX(r), P256_TINY_QX(r)) &
+           sp_256_tiny_eq_8(P256_TINY_RY(r), P256_TINY_QY(r));
+    P256_TINY_RUN(r, MONT_XY_P);
+    sp_256_tiny_mont_one_8(P256_TINY_RZ(r));
+    XMEMCPY(P256_TINY_E(r), r, 3 * 32);
+    P256_TINY_RUN(r, ADD);
+    /* Adding infinity leaves the other point */
+    sp_256_tiny_cond_copy_point_8(r, P256_TINY_E(r), qInf);
+    sp_256_tiny_mont_one_8(P256_TINY_T0(r));
+    sp_256_tiny_cond_copy_point_8(r, q, rInf);
+    /* The double is of (px, py, t0), with the registers based at px */
+    P256_TINY_RUN(q, DBL);
+    sp_256_tiny_cond_copy_point_8(r, q, same);
+    P256_TINY_RUN(r, AFF);
 }
 
 #if defined(HAVE_ECC_SIGN) || defined(HAVE_ECC_VERIFY)
@@ -24993,7 +25010,7 @@ static void sp_256_tiny_set_base_8(sp_uint32* r)
 int sp_ecc_mulmod_256(const mp_int* km, const ecc_point* gm, ecc_point* r,
         int map, void* heap)
 {
-    sp_uint32 t[P256_TINY_REGS * 8];
+    sp_uint32 t[P256_TINY_REGS_ADD * 8];
     int err;
 
     (void)heap;
@@ -25019,7 +25036,7 @@ int sp_ecc_mulmod_256(const mp_int* km, const ecc_point* gm, ecc_point* r,
 static int sp_256_tiny_mulmod_add_8(const mp_int* km, const ecc_point* gm,
     const ecc_point* am, int inMont, ecc_point* r, int map)
 {
-    sp_uint32 t[P256_TINY_REGS * 8];
+    sp_uint32 t[P256_TINY_REGS_ADD * 8];
     int err;
 
     err = sp_256_tiny_from_mp(P256_TINY_E(t), km);
@@ -25307,7 +25324,7 @@ int sp_ecc_verify_256(const byte* hash, word32 hashLen, const mp_int* pX,
     int* res, void* heap)
 {
     sp_uint32 t[P256_TINY_REGS * 8];
-    sp_uint32* rr = P256_TINY_D(t);
+    sp_uint32* rr = P256_TINY_V(t);
     sp_uint32* s = P256_TINY_U(t);
     sp_uint32* rx = P256_TINY_RX(t);
     sp_uint32 ok;
@@ -25382,7 +25399,7 @@ int sp_ecc_is_point_256(const mp_int* pX, const mp_int* pY)
 int sp_ecc_check_key_256(const mp_int* pX, const mp_int* pY,
     const mp_int* privm, void* heap)
 {
-    sp_uint32 t[P256_TINY_REGS * 8];
+    sp_uint32 t[P256_TINY_REGS_ADD * 8];
     int err = MP_OKAY;
 
     (void)heap;
@@ -25435,7 +25452,7 @@ int sp_ecc_proj_add_point_256(mp_int* pX, mp_int* pY, mp_int* pZ,
                               mp_int* qX, mp_int* qY, mp_int* qZ,
                               mp_int* rX, mp_int* rY, mp_int* rZ)
 {
-    sp_uint32 t[P256_TINY_REGS * 8];
+    sp_uint32 t[P256_TINY_REGS_ADD * 8];
     int err;
 
     err = sp_256_tiny_load_point_8(t, pX, pY, pZ, 1);
@@ -25467,7 +25484,7 @@ int sp_ecc_proj_add_point_256(mp_int* pX, mp_int* pY, mp_int* pZ,
 int sp_ecc_proj_dbl_point_256(mp_int* pX, mp_int* pY, mp_int* pZ,
                               mp_int* rX, mp_int* rY, mp_int* rZ)
 {
-    sp_uint32 t[P256_TINY_REGS * 8];
+    sp_uint32 t[P256_TINY_REGS_ADD * 8];
     int err;
 
     err = sp_256_tiny_load_point_8(t, pX, pY, pZ, 1);

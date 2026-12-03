@@ -56886,6 +56886,21 @@ static wc_test_ret_t ecc_p256_edge_test(WC_RNG* rng)
     };
     static const byte zero[1] = { 0x00 };
     static const byte one[1] = { 0x01 };
+#if defined(HAVE_ECC_VERIFY) && !defined(NO_ASN)
+    /* r and s of a signature by d = n - 1 over a hash that is 0 modulo n */
+    static const byte zeroHashR[32] = {
+        0x6a, 0xfb, 0x36, 0x2f, 0x76, 0xf4, 0x9a, 0x0b,
+        0x83, 0xe4, 0x80, 0x85, 0x5f, 0x02, 0x24, 0xfb,
+        0x50, 0x8b, 0xc1, 0x4d, 0xf6, 0x9d, 0x14, 0x2e,
+        0xbf, 0x05, 0x45, 0x8b, 0xde, 0xe4, 0x43, 0xae
+    };
+    static const byte zeroHashS[32] = {
+        0xfe, 0xa0, 0xa6, 0x53, 0xf1, 0x5a, 0x4c, 0x33,
+        0x11, 0x5a, 0xc6, 0x76, 0xd8, 0x31, 0x54, 0x0a,
+        0xfa, 0x84, 0xe2, 0x7f, 0x52, 0xf0, 0x00, 0xd7,
+        0x85, 0x67, 0xc4, 0x97, 0xe4, 0xd2, 0x97, 0x71
+    };
+#endif
     const byte* rs[8];
     word32 rsSz[8];
     byte pt[1 + 2 * 32];
@@ -56899,6 +56914,11 @@ static wc_test_ret_t ecc_p256_edge_test(WC_RNG* rng)
     int inited0 = 0;
     int inited1 = 0;
     int i;
+
+    if (sizeof(hash) < WC_MIN_DIGEST_SIZE_FOR_SIGN ||
+        sizeof(hash) < WC_MIN_DIGEST_SIZE_FOR_VERIFY ||
+        sizeof(hash) > WC_MAX_DIGEST_SIZE)
+        return 0;
 
     if (wc_ecc_get_curve_idx(ECC_SECP256R1) == ECC_CURVE_INVALID)
         return 0;
@@ -56972,6 +56992,26 @@ static wc_test_ret_t ecc_p256_edge_test(WC_RNG* rng)
         if (verified != 0)
             ERROR_OUT(WC_TEST_RET_ENC_I(i), done);
     }
+
+    /* A hash of n is 0 modulo n: u1.G is infinity and u2.Q alone gives r */
+    sigSz = sizeof(sig);
+    ret = wc_ecc_rs_raw_to_sig(zeroHashR, sizeof(zeroHashR), zeroHashS,
+        sizeof(zeroHashS), sig, &sigSz);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    verified = 0;
+    ret = wc_ecc_verify_hash(sig, sigSz, order, sizeof(order), &verified,
+        &key[0]);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    if (verified != 1)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    /* and the same signature fails when the hash is not 0 modulo n */
+    verified = 1;
+    (void)wc_ecc_verify_hash(sig, sigSz, hash, sizeof(hash), &verified,
+        &key[0]);
+    if (verified != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
 #else
     (void)rs;
     (void)rsSz;
