@@ -5089,6 +5089,7 @@ int wc_Stm32_Ccb_EccSign(int curveId, const byte* iv, const byte* tag,
  * one order and derive in the other -- and would leave a 32-byte secret in
  * .bss between calls. */
 
+#ifdef HAVE_AESGCM
 /* GMAC tag using a key derived from the caller's seed via the silicon DHUK. */
 static int Stm32Dhuk_Gmac(const byte* seed, word32 seedSz,
     const byte* iv, word32 ivSz,
@@ -5223,7 +5224,6 @@ exit:
     return ret;
 }
 
-#ifdef HAVE_AESGCM
 /* GCM inc32: increment the rightmost 32 bits of the 128-bit counter block
  * (big-endian), per NIST SP 800-38D. Only the low 4 bytes change; wrap is
  * intentional. */
