@@ -882,8 +882,8 @@ static int wc_curve25519_shared_secret_nb(curve25519_key* privKey,
         }
         case 2:
         #ifndef WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK
-            if (ConstantIsZero(out, CURVE25519_KEYSIZE)) {
-                ForceZero(out, CURVE25519_KEYSIZE);
+            if (ConstantIsZero(out, CURVE25519_PUB_KEY_SIZE)) {
+                ForceZero(out, CURVE25519_PUB_KEY_SIZE);
                 ret = ECC_OUT_OF_RANGE_E;
                 break;
             }
