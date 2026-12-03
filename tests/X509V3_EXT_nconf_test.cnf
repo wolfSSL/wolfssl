@@ -30,6 +30,15 @@ keyUsage = notAKeyUsage
 [ bad_akid ]
 authorityKeyIdentifier = issuer:always
 
+[ bad_akid_issuer ]
+authorityKeyIdentifier = issuer
+
+[ akid_keyid_issuer ]
+authorityKeyIdentifier = keyid, issuer
+
+[ akid_keyid ]
+authorityKeyIdentifier = keyid
+
 [ bad_san ]
 subjectAltName = otherName:value
 
