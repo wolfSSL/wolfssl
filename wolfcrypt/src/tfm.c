@@ -2002,6 +2002,22 @@ static int fp_sqr_nc(fp_int *a, fp_int *r)
   #endif /* !FP_EXPTMOD_NB_CHECKTIME */
 #endif /* WC_RSA_NONBLOCK_TIME */
 
+/* Zero the ladder values and exponent bits left in the context and return it
+ * to the initial state. */
+static void fp_exptmod_nb_clear(exptModNb_t* nb)
+{
+  fp_forcezero(&nb->R[0]);
+  fp_forcezero(&nb->R[1]);
+#ifndef WC_NO_CACHE_RESISTANT
+  fp_forcezero(&nb->R[2]);
+#endif
+  ForceZero(&nb->buf, sizeof(nb->buf));
+  ForceZero(&nb->y, sizeof(nb->y));
+  nb->bitcnt = 0;
+  nb->digidx = 0;
+  nb->state = TFM_EXPTMOD_NB_INIT;
+}
+
 /* non-blocking version of timing resistant fp_exptmod function */
 /* supports cache resistance */
 int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
@@ -2019,18 +2035,18 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
 
   switch (nb->state) {
   case TFM_EXPTMOD_NB_INIT:
-    /* now setup montgomery  */
-    if ((err = fp_montgomery_setup(P, &nb->mp)) != FP_OKAY) {
-      nb->state = TFM_EXPTMOD_NB_INIT;
-      return err;
-    }
-
     /* init ints */
     fp_init(&nb->R[0]);
     fp_init(&nb->R[1]);
   #ifndef WC_NO_CACHE_RESISTANT
     fp_init(&nb->R[2]);
   #endif
+
+    /* now setup montgomery  */
+    if ((err = fp_montgomery_setup(P, &nb->mp)) != FP_OKAY) {
+      fp_exptmod_nb_clear(nb);
+      return err;
+    }
     nb->state = TFM_EXPTMOD_NB_MONT;
     break;
 
@@ -2038,7 +2054,7 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
     /* mod m -> R[0] */
     err = fp_montgomery_calc_normalization(&nb->R[0], P);
     if (err != FP_OKAY) {
-      nb->state = TFM_EXPTMOD_NB_INIT;
+      fp_exptmod_nb_clear(nb);
       return err;
     }
 
@@ -2051,7 +2067,7 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
        /* G > P so we reduce it first */
        err = fp_mod(G, P, &nb->R[1]);
        if (err != FP_OKAY) {
-         nb->state = TFM_EXPTMOD_NB_INIT;
+         fp_exptmod_nb_clear(nb);
          return err;
        }
     } else {
@@ -2065,7 +2081,7 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
     /* G (R[1]) * m (R[0]) */
     err = fp_mul(&nb->R[1], &nb->R[0], &nb->R[1]);
     if (err != FP_OKAY) {
-      nb->state = TFM_EXPTMOD_NB_INIT;
+      fp_exptmod_nb_clear(nb);
       return err;
     }
 
@@ -2076,7 +2092,7 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
     /* mod m */
     err = fp_div(&nb->R[1], P, NULL, &nb->R[1]);
     if (err != FP_OKAY) {
-      nb->state = TFM_EXPTMOD_NB_INIT;
+      fp_exptmod_nb_clear(nb);
       return err;
     }
 
@@ -2088,7 +2104,7 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
     if (nb->R[1].sign != P->sign) {
        err = fp_add(&nb->R[1], P, &nb->R[1]);
        if (err != FP_OKAY) {
-         nb->state = TFM_EXPTMOD_NB_INIT;
+         fp_exptmod_nb_clear(nb);
          return err;
        }
     }
@@ -2135,7 +2151,7 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
     err = FP_EXPTMOD_MUL(&nb->R[0], &nb->R[1], &nb->R[2]);
   #endif
     if (err != FP_OKAY) {
-      nb->state = TFM_EXPTMOD_NB_INIT;
+      fp_exptmod_nb_clear(nb);
       return err;
     }
     nb->state = TFM_EXPTMOD_NB_MUL_RED;
@@ -2148,7 +2164,7 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
     err = FP_EXPTMOD_RED(&nb->R[2], P, nb->mp);
   #endif
     if (err != FP_OKAY) {
-      nb->state = TFM_EXPTMOD_NB_INIT;
+      fp_exptmod_nb_clear(nb);
       return err;
     }
   #if !defined(WC_NO_CACHE_RESISTANT) && !defined(WC_FP_MODEXP_PTR_COPY)
@@ -2174,7 +2190,7 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
     err = FP_EXPTMOD_SQR(&nb->R[2], &nb->R[2]);
   #endif /* WC_NO_CACHE_RESISTANT */
     if (err != FP_OKAY) {
-      nb->state = TFM_EXPTMOD_NB_INIT;
+      fp_exptmod_nb_clear(nb);
       return err;
     }
 
@@ -2195,7 +2211,7 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
                         ((wc_ptr_t)&nb->R[1] & wc_off_on_addr[nb->y]) ) );
   #endif /* WC_NO_CACHE_RESISTANT */
     if (err != FP_OKAY) {
-      nb->state = TFM_EXPTMOD_NB_INIT;
+      fp_exptmod_nb_clear(nb);
       return err;
     }
 
@@ -2206,12 +2222,12 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
     /* final reduce */
     err = FP_EXPTMOD_RED_LAST(&nb->R[0], P, nb->mp);
     if (err != FP_OKAY) {
-      nb->state = TFM_EXPTMOD_NB_INIT;
+      fp_exptmod_nb_clear(nb);
       return err;
     }
     fp_copy(&nb->R[0], Y);
 
-    nb->state = TFM_EXPTMOD_NB_INIT;
+    fp_exptmod_nb_clear(nb);
     ret = FP_OKAY;
     break;
   } /* switch */
@@ -2228,6 +2244,13 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
 #endif /* WC_RSA_NONBLOCK */
 
 
+/* Ladder values may be derived from secrets - zero them before release. */
+#ifdef WC_NO_CACHE_RESISTANT
+    #define FP_EXPTMOD_CT_R_CNT     2
+#else
+    #define FP_EXPTMOD_CT_R_CNT     3
+#endif
+
 #ifndef WC_PROTECT_ENCRYPTED_MEM
 
 /* timing resistant montgomery ladder based exptmod
@@ -2237,15 +2260,8 @@ int fp_exptmod_nb(exptModNb_t* nb, fp_int* G, fp_int* X, fp_int* P, fp_int* Y)
 static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
                           fp_int * Y)
 {
-#ifndef WOLFSSL_SMALL_STACK
-#ifdef WC_NO_CACHE_RESISTANT
-  fp_int   R[2];
-#else
-  fp_int   R[3];   /* need a temp for cache resistance */
-#endif
-#else
-   fp_int  *R;
-#endif
+  /* R[2] is the temp for cache resistance */
+  WC_DECLARE_VAR(R, fp_int, FP_EXPTMOD_CT_R_CNT, 0);
   fp_digit buf, mp;
   int      err, bitcnt, digidx, y;
 
@@ -2254,15 +2270,8 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
      return err;
   }
 
-#ifdef WOLFSSL_SMALL_STACK
-#ifndef WC_NO_CACHE_RESISTANT
-   R = (fp_int*)XMALLOC(sizeof(fp_int) * 3, NULL, DYNAMIC_TYPE_BIGINT);
-#else
-   R = (fp_int*)XMALLOC(sizeof(fp_int) * 2, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
-   if (R == NULL)
-       return FP_MEM;
-#endif
+  WC_ALLOC_VAR_EX(R, fp_int, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT,
+      return FP_MEM);
   fp_init(&R[0]);
   fp_init(&R[1]);
 #ifndef WC_NO_CACHE_RESISTANT
@@ -2272,7 +2281,7 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
   /* now we need R mod m */
   err = fp_montgomery_calc_normalization (&R[0], P);
   if (err != FP_OKAY) {
-    WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+    WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
     return err;
   }
 
@@ -2281,7 +2290,7 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
      /* G > P so we reduce it first */
      err = fp_mod(G, P, &R[1]);
      if (err != FP_OKAY) {
-         WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+         WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
          return err;
      }
   } else {
@@ -2289,7 +2298,7 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
   }
   err = fp_mulmod (&R[1], &R[0], P, &R[1]);
   if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
   }
   /* Values are not secret - pad to modulus length so that all working values
@@ -2326,35 +2335,35 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
     /* do ops */
     err = FP_EXPTMOD_MUL(&R[0], &R[1], &R[y^1]);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
     err = FP_EXPTMOD_RED(&R[y^1], P, mp);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
 
     err = FP_EXPTMOD_SQR(&R[y], &R[y]);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
     err = FP_EXPTMOD_RED(&R[y], P, mp);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
 #else
     /* do ops */
     err = FP_EXPTMOD_MUL(&R[0], &R[1], &R[2]);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
     err = FP_EXPTMOD_RED(&R[2], P, mp);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
     /* instead of using R[y^1] for mul, which leaks key bit to cache monitor,
@@ -2384,12 +2393,12 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
 #endif
     err = FP_EXPTMOD_SQR(&R[2], &R[2]);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
     err = FP_EXPTMOD_RED(&R[2], P, mp);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
 #ifndef WC_FP_MODEXP_PTR_COPY
@@ -2405,7 +2414,7 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
 
    err = FP_EXPTMOD_RED_LAST(&R[0], P, mp);
    fp_copy(&R[0], Y);
-   WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+   WC_FREE_VAR_ZERO_EX(R, FP_EXPTMOD_CT_R_CNT, NULL, DYNAMIC_TYPE_BIGINT);
 
    return err;
 }
@@ -2470,7 +2479,7 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
   /* now we need R mod m */
   err = fp_montgomery_calc_normalization (&R[0], P);
   if (err != FP_OKAY) {
-    WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+    WC_FREE_VAR_ZERO_EX(R, 4, NULL, DYNAMIC_TYPE_BIGINT);
     return err;
   }
 
@@ -2479,7 +2488,7 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
      /* G > P so we reduce it first */
      err = fp_mod(G, P, &R[1]);
      if (err != FP_OKAY) {
-         WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+         WC_FREE_VAR_ZERO_EX(R, 4, NULL, DYNAMIC_TYPE_BIGINT);
          return err;
      }
   } else {
@@ -2487,7 +2496,7 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
   }
   err = fp_mulmod (&R[1], &R[0], P, &R[1]);
   if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, 4, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
   }
   /* Values are not secret - pad to modulus length so that all working values
@@ -2523,12 +2532,12 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
     /* do ops */
     err = FP_EXPTMOD_MUL(&R[0], &R[1], &R[2]);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, 4, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
     err = FP_EXPTMOD_RED(&R[2], P, mp);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, 4, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
 
@@ -2546,12 +2555,12 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
 #endif
     err = FP_EXPTMOD_SQR(&R[3], &R[3]);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, 4, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
     err = FP_EXPTMOD_RED(&R[3], P, mp);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+      WC_FREE_VAR_ZERO_EX(R, 4, NULL, DYNAMIC_TYPE_BIGINT);
       return err;
     }
     fp_copy_2_ct(&R[2], &R[3], &R[0], &R[1], y, P->used);
@@ -2559,13 +2568,25 @@ static int _fp_exptmod_ct(fp_int * G, fp_int * X, int digits, fp_int * P,
 
   err = FP_EXPTMOD_RED_LAST(&R[0], P, mp);
   fp_copy(&R[0], Y);
-  WC_FREE_VAR_EX(R, NULL, DYNAMIC_TYPE_BIGINT);
+  WC_FREE_VAR_ZERO_EX(R, 4, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
 
 #endif /* WC_PROTECT_ENCRYPTED_MEM */
 
 #endif /* TFM_TIMING_RESISTANT */
+
+/* Table values may be derived from a secret base - zero them before release. */
+#ifndef WOLFSSL_NO_MALLOC
+#define FP_EXPTMOD_FREE_M(M, n)                                     \
+    do {                                                            \
+        ForceZero(M, sizeof(fp_int) * (size_t)(n));                 \
+        XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);                        \
+    } while (0)
+#else
+#define FP_EXPTMOD_FREE_M(M, n)                                     \
+        ForceZero(M, sizeof(fp_int) * (size_t)(n))
+#endif
 
 /* y = g**x (mod b)
  * Some restrictions... x must be positive and < b
@@ -2627,9 +2648,7 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
   /* now we need R mod m */
   err = fp_montgomery_calc_normalization (res, P);
   if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-    XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+    FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
     return err;
   }
 
@@ -2638,9 +2657,7 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
      /* G > P so we reduce it first */
      err = fp_mod(G, P, &M[1]);
      if (err != FP_OKAY) {
-     #ifndef WOLFSSL_NO_MALLOC
-        XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-     #endif
+        FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
         return err;
      }
   } else {
@@ -2648,9 +2665,7 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
   }
   err = fp_mulmod (&M[1], res, P, &M[1]);
   if (err != FP_OKAY) {
-  #ifndef WOLFSSL_NO_MALLOC
-     XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-  #endif
+     FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
      return err;
   }
 
@@ -2661,16 +2676,12 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
     err = fp_sqr (&M[(word32)(1 << (winsize - 1))],
                   &M[(word32)(1 << (winsize - 1))]);
     if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-      XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+      FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
       return err;
     }
     err = fp_montgomery_reduce_ex(&M[(word32)(1 << (winsize - 1))], P, mp, 0);
     if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-      XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+      FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
       return err;
     }
   }
@@ -2679,16 +2690,12 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
   for (x = (1 << (winsize - 1)) + 1; x < (1 << winsize); x++) {
     err = fp_mul(&M[x - 1], &M[1], &M[x]);
     if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-      XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+      FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
       return err;
     }
     err = fp_montgomery_reduce_ex(&M[x], P, mp, 0);
     if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-      XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+      FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
       return err;
     }
   }
@@ -2730,16 +2737,12 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
     if (mode == 1 && y == 0) {
       err = fp_sqr(res, res);
       if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-        XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+        FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
         return err;
       }
       err = fp_montgomery_reduce_ex(res, P, mp, 0);
       if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-        XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+        FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
         return err;
       }
       continue;
@@ -2755,16 +2758,12 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
       for (x = 0; x < winsize; x++) {
         err = fp_sqr(res, res);
         if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-          XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+          FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
           return err;
         }
         err = fp_montgomery_reduce_ex(res, P, mp, 0);
         if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-          XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+          FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
           return err;
         }
       }
@@ -2772,16 +2771,12 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
       /* then multiply */
       err = fp_mul(res, &M[bitbuf], res);
       if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-        XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+        FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
         return err;
       }
       err = fp_montgomery_reduce_ex(res, P, mp, 0);
       if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-        XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+        FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
         return err;
       }
 
@@ -2798,16 +2793,12 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
     for (x = 0; x < bitcpy; x++) {
       err = fp_sqr(res, res);
       if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-        XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+        FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
         return err;
       }
       err = fp_montgomery_reduce_ex(res, P, mp, 0);
       if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-        XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+        FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
         return err;
       }
 
@@ -2817,16 +2808,12 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
         /* then multiply */
         err = fp_mul(res, &M[1], res);
         if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-          XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+          FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
           return err;
         }
         err = fp_montgomery_reduce_ex(res, P, mp, 0);
         if (err != FP_OKAY) {
-#ifndef WOLFSSL_NO_MALLOC
-          XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+          FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
           return err;
         }
       }
@@ -2844,9 +2831,7 @@ static int _fp_exptmod_nct(fp_int * G, fp_int * X, fp_int * P, fp_int * Y)
   /* swap res with Y */
   fp_copy (res, Y);
 
-#ifndef WOLFSSL_NO_MALLOC
-  XFREE(M, NULL, DYNAMIC_TYPE_BIGINT);
-#endif
+  FP_EXPTMOD_FREE_M(M, (1 << winsize) + 1);
   return err;
 }
 
@@ -4650,7 +4635,7 @@ int fp_to_unsigned_bin(const fp_int *a, unsigned char *b)
   x = fp_to_unsigned_bin_at_pos(0, t, b);
   mp_reverse (b, x);
 
-  WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
+  WC_FREE_VAR_ZERO_EX(t, 1, NULL, DYNAMIC_TYPE_BIGINT);
   return FP_OKAY;
 }
 
@@ -4760,6 +4745,7 @@ int fp_to_unsigned_bin_len(fp_int *a, unsigned char *b, int c)
   return FP_OKAY;
 #else
   int     x;
+  int     err;
    WC_DECLARE_VAR(t, fp_int, 1, 0);
 
   if (c < 0) {
@@ -4776,11 +4762,9 @@ int fp_to_unsigned_bin_len(fp_int *a, unsigned char *b, int c)
   }
   mp_reverse (b, x);
 
-  WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
-  if (!fp_iszero(t)) {
-      return FP_VAL;
-  }
-  return FP_OKAY;
+  err = (fp_iszero(t) == FP_YES) ? FP_OKAY : FP_VAL;
+  WC_FREE_VAR_ZERO_EX(t, 1, NULL, DYNAMIC_TYPE_BIGINT);
+  return err;
 #endif
 }
 

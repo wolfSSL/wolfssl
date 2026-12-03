@@ -1123,6 +1123,19 @@ enum {
         /* nothing to free, its stack */
 #endif
 
+/* Zeroize a WC_DECLARE_VAR() variable of VAR_SIZE elements, then free it
+ * (no-op on stack). sizeof(*(VAR_NAME)) is the element size for both the
+ * pointer and the array declaration. */
+#define WC_FREE_VAR_ZERO_EX(VAR_NAME, VAR_SIZE, HEAP, TYPE)                 \
+    do {                                                                    \
+        if (WC_VAR_OK(VAR_NAME)) {                                          \
+            ForceZero(VAR_NAME, sizeof(*(VAR_NAME)) * (size_t)(VAR_SIZE));  \
+        }                                                                   \
+        WC_FREE_VAR_EX(VAR_NAME, HEAP, TYPE);                               \
+    } while (0)
+#define WC_FREE_VAR_ZERO(VAR_NAME, VAR_SIZE, HEAP) \
+    WC_FREE_VAR_ZERO_EX(VAR_NAME, VAR_SIZE, HEAP, DYNAMIC_TYPE_WOLF_BIGINT)
+
 #if defined(HAVE_FIPS) || defined(HAVE_SELFTEST)
     /* These are here for the FIPS code that can't be changed.
      * New definitions don't need to be added here. */

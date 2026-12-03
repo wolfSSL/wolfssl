@@ -9916,6 +9916,7 @@ void FreeKey(WOLFSSL* ssl, int type, void** pKey)
             #if defined(WC_RSA_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
                 defined(WC_ASYNC_ENABLE_RSA)
                 if (((RsaKey*)*pKey)->nb != NULL) {
+                    ForceZero(((RsaKey*)*pKey)->nb, sizeof(RsaNb));
                     XFREE(((RsaKey*)*pKey)->nb, ssl->heap,
                           DYNAMIC_TYPE_TMP_BUFFER);
                     ((RsaKey*)*pKey)->nb = NULL;
