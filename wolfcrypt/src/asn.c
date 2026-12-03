@@ -18683,6 +18683,12 @@ int ConfirmSignature(SignatureCtx* sigCtx,
 #endif
 
 #ifndef NO_ASN_CRYPT
+#ifdef WOLFSSL_ASYNC_CRYPT
+    if (sigCtx->state != SIG_STATE_BEGIN && sigCtx->keyOID != keyOID) {
+        ERROR_OUT(BAD_STATE_E, exit_cs);
+    }
+#endif
+
     switch (sigCtx->state) {
         case SIG_STATE_BEGIN:
         {
@@ -26510,6 +26516,10 @@ static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
                 cert->altSigAlgOID, NULL, 0, NULL);
         XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
     }
+#ifdef WOLFSSL_ASYNC_CRYPT
+    /* On re-entry the native signature is already verified. */
+    cert->altSigPending = (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
+#endif
 
     if (ret != 0) {
         WOLFSSL_MSG("Confirm alternative signature failed");
@@ -27296,7 +27306,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             #endif
                 /* try to confirm/verify signature */
-                if ((ret = ConfirmSignature(&cert->sigCtx,
+                if (
+                #if defined(WOLFSSL_DUAL_ALG_CERTS) && \
+                    defined(WOLFSSL_ASYNC_CRYPT)
+                    !cert->altSigPending &&
+                #endif
+                    (ret = ConfirmSignature(&cert->sigCtx,
                         cert->source + cert->certBegin,
                         cert->sigIndex - cert->certBegin,
                         cert->ca->publicKey, cert->ca->pubKeySize,
@@ -27344,7 +27359,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
 #ifdef WOLFSSL_CERT_REQ
         else if (type == CERTREQ_TYPE) {
             /* try to confirm/verify signature */
-            if ((ret = ConfirmSignature(&cert->sigCtx,
+            if (
+            #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_ASYNC_CRYPT)
+                !cert->altSigPending &&
+            #endif
+                (ret = ConfirmSignature(&cert->sigCtx,
                     cert->source + cert->certBegin,
                     cert->sigIndex - cert->certBegin,
                     cert->publicKey, cert->pubKeySize,
