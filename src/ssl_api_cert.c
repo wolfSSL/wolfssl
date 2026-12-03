@@ -3163,10 +3163,10 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_get_peer_cert_chain(const WOLFSSL* ssl)
     WOLFSSL_ENTER("wolfSSL_get_peer_cert_chain");
 
     if (ssl != NULL) {
-        /* Try to populate when not present or empty, from a session this
-         * connection uses. */
-        if (((ssl->peerCertChain == NULL) ||
-                (wolfSSL_sk_X509_num(ssl->peerCertChain) == 0)) &&
+        /* Try to populate when not present, from a session this connection
+         * uses. An empty stack is a built one: the server keeps the leaf
+         * apart and a certificate too big to keep is left out. */
+        if ((ssl->peerCertChain == NULL) &&
                 (ssl->options.handShakeDone || ssl->options.resuming ||
                  ssl->msgsReceived.got_certificate)) {
             wolfSSL_set_peer_cert_chain((WOLFSSL*)ssl);
@@ -3385,12 +3385,15 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_set_peer_cert_chain(WOLFSSL* ssl)
 
     if (sk != NULL) {
         if (ssl->options.side == WOLFSSL_SERVER_END) {
-            /* Replace any peer kept from a previous call. */
-            if (ssl->session->peer != NULL) {
-                wolfSSL_X509_free(ssl->session->peer);
-            }
+            WOLFSSL_X509* leaf = wolfSSL_sk_X509_shift(sk);
 
-            ssl->session->peer = wolfSSL_sk_X509_shift(sk);
+            /* A peer already kept may be in a caller's hands: keep it. */
+            if (ssl->session->peer == NULL) {
+                ssl->session->peer = leaf;
+            }
+            else {
+                wolfSSL_X509_free(leaf);
+            }
             ssl->session->peerVerifyRet = ssl->peerVerifyRet;
         }
         if (ssl->peerCertChain != NULL) {

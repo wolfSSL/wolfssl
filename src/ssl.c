@@ -6507,8 +6507,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
 
     #if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && !defined(NO_CERTS)
         /* The getter only builds it for a connection in use. */
-        if (keepResults && ((ssl->peerCertChain == NULL) ||
-                (wolfSSL_sk_X509_num(ssl->peerCertChain) == 0))) {
+        if (keepResults && (ssl->peerCertChain == NULL)) {
             (void)wolfSSL_set_peer_cert_chain(ssl);
         }
     #endif
