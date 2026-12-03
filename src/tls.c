@@ -3543,6 +3543,21 @@ static int TLSX_CSR_LeafFallback(WOLFSSL* ssl, OcspRequest* request)
 
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
 
+#ifdef WOLFSSL_TLS13
+/* Frees the stapled responses, ours or the peer's. */
+void TLSX_CSR_FreeResponses(CertificateStatusRequest* csr, void* heap)
+{
+    int i;
+
+    for (i = 0; i < MAX_CERT_EXTENSIONS; i++) {
+        XFREE(csr->responses[i].buffer, heap, DYNAMIC_TYPE_TMP_BUFFER);
+        csr->responses[i].buffer = NULL;
+        csr->responses[i].length = 0;
+    }
+    (void)heap;
+}
+#endif
+
 static void TLSX_CSR_Free(CertificateStatusRequest* csr, void* heap)
 {
     int i;
@@ -3563,12 +3578,7 @@ static void TLSX_CSR_Free(CertificateStatusRequest* csr, void* heap)
         break;
     }
 #ifdef WOLFSSL_TLS13
-    for (i = 0; i < MAX_CERT_EXTENSIONS; i++) {
-        if (csr->responses[i].buffer != NULL) {
-            XFREE(csr->responses[i].buffer, heap,
-                DYNAMIC_TYPE_TMP_BUFFER);
-        }
-    }
+    TLSX_CSR_FreeResponses(csr, heap);
 #endif
     XFREE(csr, heap, DYNAMIC_TYPE_TLSX);
     (void)heap;
@@ -3944,10 +3954,15 @@ static int TLSX_CSR_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                 WOLFSSL_ERROR_VERBOSE(ret);
             }
             if (ret == 0) {
-                if (ssl->response_idx < (1 + MAX_CHAIN_DEPTH))
-                    csr->responses[ssl->response_idx].buffer =
-                    (byte*)XMALLOC(resp_length, ssl->heap,
+                if (ssl->response_idx < (1 + MAX_CHAIN_DEPTH)) {
+                    XFREE(csr->responses[ssl->response_idx].buffer, ssl->heap,
                         DYNAMIC_TYPE_TMP_BUFFER);
+                    /* Set to resp_length below, once the copy is made. */
+                    csr->responses[ssl->response_idx].length = 0;
+                    csr->responses[ssl->response_idx].buffer =
+                        (byte*)XMALLOC(resp_length, ssl->heap,
+                            DYNAMIC_TYPE_TMP_BUFFER);
+                }
                 else
                     ret = BAD_FUNC_ARG;
 

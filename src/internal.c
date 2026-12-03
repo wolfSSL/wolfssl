@@ -20269,9 +20269,21 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
         #ifdef WOLFSSL_TLS13
             if (ssl->options.tls1_3) {
+            #if !defined(NO_TLS) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+                TLSX* csrExt = TLSX_Find(ssl->extensions, TLSX_STATUS_REQUEST);
+            #endif
+
                 ret = DoCertReqCtx(ssl, args, input, totalSz);
                 if (ret != 0)
                     goto exit_ppc;
+            #if !defined(NO_TLS) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+                /* The slots may still hold what we stapled ourselves or the
+                 * staples of an earlier Certificate. */
+                if (csrExt != NULL && csrExt->data != NULL) {
+                    TLSX_CSR_FreeResponses(
+                        (CertificateStatusRequest*)csrExt->data, ssl->heap);
+                }
+            #endif
             }
         #endif
 

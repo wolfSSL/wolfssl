@@ -3866,6 +3866,10 @@ typedef struct {
 #endif
 } CertificateStatusRequest;
 
+#ifdef WOLFSSL_TLS13
+WOLFSSL_LOCAL void  TLSX_CSR_FreeResponses(CertificateStatusRequest* csr,
+           void* heap);
+#endif
 WOLFSSL_LOCAL int   TLSX_UseCertificateStatusRequest(TLSX** extensions,
            byte status_type, byte options, WOLFSSL* ssl, void* heap, int devId);
 #ifndef NO_CERTS
