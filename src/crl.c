@@ -1835,24 +1835,31 @@ static int SwapLists(WOLFSSL_CRL* crl)
         return WOLFSSL_FATAL_ERROR;
     }
 
+    /* LoadCRL() on crl replaces the paths under the write lock. */
+    if (wc_LockRwLock_Rd(&crl->crlLock) != 0) {
+        WOLFSSL_MSG("wc_LockRwLock_Rd failed");
+        FreeCRL(tmp, 0);
+        WC_FREE_VAR_EX(tmp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        return WOLFSSL_FATAL_ERROR;
+    }
+    ret = WOLFSSL_SUCCESS;
     if (crl->monitors[0].path) {
         ret = LoadCRL(tmp, crl->monitors[0].path, WOLFSSL_FILETYPE_PEM, 0);
         if (ret != WOLFSSL_SUCCESS) {
             WOLFSSL_MSG("PEM LoadCRL on dir change failed");
-            FreeCRL(tmp, 0);
-            WC_FREE_VAR_EX(tmp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-            return WOLFSSL_FATAL_ERROR;
         }
     }
-
-    if (crl->monitors[1].path) {
+    if (ret == WOLFSSL_SUCCESS && crl->monitors[1].path) {
         ret = LoadCRL(tmp, crl->monitors[1].path, WOLFSSL_FILETYPE_ASN1, 0);
         if (ret != WOLFSSL_SUCCESS) {
             WOLFSSL_MSG("DER LoadCRL on dir change failed");
-            FreeCRL(tmp, 0);
-            WC_FREE_VAR_EX(tmp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-            return WOLFSSL_FATAL_ERROR;
         }
+    }
+    wc_UnLockRwLock(&crl->crlLock);
+    if (ret != WOLFSSL_SUCCESS) {
+        FreeCRL(tmp, 0);
+        WC_FREE_VAR_EX(tmp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        return WOLFSSL_FATAL_ERROR;
     }
 
     if (wc_LockRwLock_Wr(&crl->crlLock) != 0) {
@@ -2356,21 +2363,28 @@ static int StartMonitorCRL(WOLFSSL_CRL* crl)
     if (crl == NULL)
         return BAD_FUNC_ARG;
 
+    /* Held over the check and the start so only one caller starts it. */
+    if (wolfSSL_CondStart(&crl->cond) != 0) {
+        WOLFSSL_MSG("wolfSSL_CondStart failed");
+        return BAD_MUTEX_E;
+    }
+
     if (crl->tid != INVALID_THREAD_VAL) {
         WOLFSSL_MSG("Monitor thread already running");
+        if (wolfSSL_CondEnd(&crl->cond) != 0) {
+            WOLFSSL_MSG("wolfSSL_CondEnd failed");
+            return BAD_MUTEX_E;
+        }
         return ret;  /* that's ok, someone already started */
     }
 
     if (wolfSSL_NewThread(&crl->tid, DoMonitor, crl) != 0) {
         WOLFSSL_MSG("Thread creation error");
+        (void)wolfSSL_CondEnd(&crl->cond);
         return THREAD_CREATE_E;
     }
 
     /* wait for setup to complete */
-    if (wolfSSL_CondStart(&crl->cond) != 0) {
-        WOLFSSL_MSG("wolfSSL_CondStart failed");
-        return BAD_MUTEX_E;
-    }
     while (crl->setup == 0) {
         int condRet;
         condRet = wolfSSL_CondWait(&crl->cond);
@@ -2467,25 +2481,23 @@ int LoadCRL(WOLFSSL_CRL* crl, const char* path, int type, int monitor)
         pathLen = (word32)XSTRLEN(path);
         pathBuf = (char*)XMALLOC(pathLen+1, crl->heap, DYNAMIC_TYPE_CRL_MONITOR);
         if (pathBuf) {
+            int idx = (type == WOLFSSL_FILETYPE_PEM) ? 0 : 1;
+
             XMEMCPY(pathBuf, path, pathLen+1);
 
-            if (type == WOLFSSL_FILETYPE_PEM) {
-                /* free old path before setting a new one */
-                if (crl->monitors[0].path) {
-                    XFREE(crl->monitors[0].path, crl->heap,
-                            DYNAMIC_TYPE_CRL_MONITOR);
-                }
-                crl->monitors[0].path = pathBuf;
-                crl->monitors[0].type = WOLFSSL_FILETYPE_PEM;
-            } else {
-                /* free old path before setting a new one */
-                if (crl->monitors[1].path) {
-                    XFREE(crl->monitors[1].path, crl->heap,
-                            DYNAMIC_TYPE_CRL_MONITOR);
-                }
-                crl->monitors[1].path = pathBuf;
-                crl->monitors[1].type = WOLFSSL_FILETYPE_ASN1;
+            /* The monitor thread reads the paths. */
+            if (wc_LockRwLock_Wr(&crl->crlLock) != 0) {
+                WOLFSSL_MSG("wc_LockRwLock_Wr failed");
+                XFREE(pathBuf, crl->heap, DYNAMIC_TYPE_CRL_MONITOR);
+                return BAD_MUTEX_E;
             }
+            /* free old path before setting a new one */
+            XFREE(crl->monitors[idx].path, crl->heap,
+                    DYNAMIC_TYPE_CRL_MONITOR);
+            crl->monitors[idx].path = pathBuf;
+            crl->monitors[idx].type = (idx == 0) ? WOLFSSL_FILETYPE_PEM :
+                                                   WOLFSSL_FILETYPE_ASN1;
+            wc_UnLockRwLock(&crl->crlLock);
 
             if (monitor & WOLFSSL_CRL_START_MON) {
                 WOLFSSL_MSG("start monitoring requested");
