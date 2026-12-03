@@ -4202,6 +4202,11 @@ typedef struct InternalTicket {
     byte            haveEMS:1;             /* have extended master secret */
     byte            peerAuthOk:1;          /* client cert was verified */
     byte            isPSK:1;               /* a PSK authenticated the client */
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    byte            hasVerifyRet:1;        /* clear in tickets made before
+                                            * peerVerifyRet was added */
+    byte            peerVerifyRet;         /* client cert verify error */
+#endif
 #ifdef WOLFSSL_TLS13
     byte            ageAdd[AGEADD_LEN];    /* Obfuscation of age */
     byte            namedGroup[NAMEDGROUP_LEN]; /* Named group used */

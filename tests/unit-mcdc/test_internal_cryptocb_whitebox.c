@@ -251,6 +251,9 @@ static int wb_session_tickets(void)
         XMEMSET(&nonceTicket, 0, sizeof(nonceTicket));
         nonceTicket.pv = issuer->version;
         nonceTicket.ticketNonceLen = INTERNAL_TICKET_NONCE_SZ;
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        nonceTicket.hasVerifyRet = 1;
+#endif
         if (DoClientTicketCheckVersion(peer, &nonceTicket) != 0)
             goto done;
         nonceTicket.ticketNonceLen++;
