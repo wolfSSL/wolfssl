@@ -31,6 +31,7 @@ int test_wc_Eccsi_KeyReuse(void);
 int test_wc_Eccsi_Curves(void);
 int test_wc_Eccsi_FreeZeroizesSsk(void);
 int test_wc_Eccsi_ValidatePair(void);
+int test_wc_Eccsi_VerifyHashPvt(void);
 
 #define TEST_ECCSI_DECLS                                          \
     TEST_DECL_GROUP("eccsi", test_wc_Eccsi_DecisionCoverage),     \
@@ -39,6 +40,7 @@ int test_wc_Eccsi_ValidatePair(void);
     TEST_DECL_GROUP("eccsi", test_wc_Eccsi_KeyReuse),             \
     TEST_DECL_GROUP("eccsi", test_wc_Eccsi_Curves),               \
     TEST_DECL_GROUP("eccsi", test_wc_Eccsi_FreeZeroizesSsk),      \
-    TEST_DECL_GROUP("eccsi", test_wc_Eccsi_ValidatePair)
+    TEST_DECL_GROUP("eccsi", test_wc_Eccsi_ValidatePair),         \
+    TEST_DECL_GROUP("eccsi", test_wc_Eccsi_VerifyHashPvt)
 
 #endif /* WOLFCRYPT_TEST_ECCSI_H */

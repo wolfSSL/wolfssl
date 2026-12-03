@@ -1367,3 +1367,107 @@ int test_wc_Eccsi_ValidatePair(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* The identity hash is only used to verify with the PVT it was calculated
+ * with on the verifying key. */
+int test_wc_Eccsi_VerifyHashPvt(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFCRYPT_HAVE_ECCSI) && defined(WOLFCRYPT_ECCSI_KMS) && \
+    defined(WOLFCRYPT_ECCSI_CLIENT)
+    EccsiKey kms;
+    EccsiKey ver;
+    WC_RNG rng;
+    mp_int sskA;
+    mp_int sskB;
+    ecc_point* pvtA = NULL;
+    ecc_point* pvtB = NULL;
+    char mailA[] = "a@wolfssl.com";
+    char mailB[] = "b@wolfssl.com";
+    byte pubKey[32 * 2];
+    word32 pubKeySz = (word32)sizeof(pubKey);
+    byte hashA[WC_MAX_DIGEST_SIZE];
+    byte hashB[WC_MAX_DIGEST_SIZE];
+    byte hashSz = 0;
+    byte sigA[32 * 4 + 1];
+    byte sigB[32 * 4 + 1];
+    word32 sigASz = (word32)sizeof(sigA);
+    word32 sigBSz = (word32)sizeof(sigB);
+    byte msg[4] = { 0x01, 0x02, 0x03, 0x04 };
+    int verified = 0;
+
+    XMEMSET(&kms, 0, sizeof(kms));
+    XMEMSET(&ver, 0, sizeof(ver));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(hashA, 0, sizeof(hashA));
+    XMEMSET(hashB, 0, sizeof(hashB));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(mp_init(&sskA), MP_OKAY);
+    ExpectIntEQ(mp_init(&sskB), MP_OKAY);
+    ExpectNotNull(pvtA = wc_ecc_new_point());
+    ExpectNotNull(pvtB = wc_ecc_new_point());
+    ExpectIntEQ(wc_InitEccsiKey(&kms, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_InitEccsiKey(&ver, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MakeEccsiKey(&kms, &rng), 0);
+    ExpectIntEQ(wc_ExportEccsiPublicKey(&kms, pubKey, &pubKeySz, 1), 0);
+    ExpectIntEQ(wc_ImportEccsiPublicKey(&ver, pubKey, pubKeySz, 1), 0);
+
+    ExpectIntEQ(wc_MakeEccsiPair(&kms, &rng, WC_HASH_TYPE_SHA256,
+        (byte*)mailA, (word32)XSTRLEN(mailA), &sskA, pvtA), 0);
+    ExpectIntEQ(wc_MakeEccsiPair(&kms, &rng, WC_HASH_TYPE_SHA256,
+        (byte*)mailB, (word32)XSTRLEN(mailB), &sskB, pvtB), 0);
+
+    ExpectIntEQ(wc_HashEccsiId(&kms, WC_HASH_TYPE_SHA256, (byte*)mailA,
+        (word32)XSTRLEN(mailA), pvtA, hashA, &hashSz), 0);
+    ExpectIntEQ(wc_SetEccsiPair(&kms, &sskA, pvtA), 0);
+    ExpectIntEQ(wc_SignEccsiHash(&kms, &rng, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, &sigASz), 0);
+    ExpectIntEQ(wc_HashEccsiId(&kms, WC_HASH_TYPE_SHA256, (byte*)mailB,
+        (word32)XSTRLEN(mailB), pvtB, hashB, &hashSz), 0);
+    ExpectIntEQ(wc_SetEccsiPair(&kms, &sskB, pvtB), 0);
+    ExpectIntEQ(wc_SignEccsiHash(&kms, &rng, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigB, &sigBSz), 0);
+
+    /* A hash that was only set has no PVT to check the signature against. */
+    ExpectIntEQ(wc_SetEccsiHash(&ver, hashA, hashSz), 0);
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verified, 0);
+
+    ExpectIntEQ(wc_HashEccsiId(&ver, WC_HASH_TYPE_SHA256, (byte*)mailA,
+        (word32)XSTRLEN(mailA), pvtA, hashA, &hashSz), 0);
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified), 0);
+    ExpectIntEQ(verified, 1);
+    /* Setting the hash that was calculated keeps its PVT. */
+    ExpectIntEQ(wc_SetEccsiHash(&ver, hashA, hashSz), 0);
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified), 0);
+    ExpectIntEQ(verified, 1);
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigB, sigBSz, &verified), 0);
+    ExpectIntEQ(verified, 0);
+
+    /* Setting another hash does not carry over the PVT of the first. */
+    ExpectIntEQ(wc_SetEccsiHash(&ver, hashB, hashSz), 0);
+    verified = 1;
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigB, sigBSz, &verified), 0);
+    ExpectIntEQ(verified, 0);
+    ExpectIntEQ(wc_SetEccsiHash(&ver, hashA, hashSz), 0);
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified), 0);
+    ExpectIntEQ(verified, 1);
+
+    wc_FreeEccsiKey(&ver);
+    wc_FreeEccsiKey(&kms);
+    wc_ecc_del_point(pvtB);
+    wc_ecc_del_point(pvtA);
+    mp_free(&sskB);
+    mp_free(&sskA);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
