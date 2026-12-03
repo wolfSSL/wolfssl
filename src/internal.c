@@ -32993,6 +32993,23 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
     }
 #endif
 
+#ifdef WOLFSSL_ASYNC_CRYPT
+    /* The retry must cover the records sent so far and the suspended one. */
+    if (ssl->buffers.asyncPlainSz != 0 && (word32)sz <
+            ssl->buffers.prevSent + ssl->buffers.asyncPlainSz) {
+        WOLFSSL_MSG("error: write() after WC_PENDING_E with short size");
+        return (ssl->error = BAD_FUNC_ARG);
+    }
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_DTLS_SIZE_CHECK)
+    /* A DTLS write is one datagram, so its retry cannot grow either. */
+    if (ssl->buffers.asyncPlainSz != 0 && ssl->options.dtls &&
+            (word32)sz - ssl->buffers.prevSent != ssl->buffers.asyncPlainSz) {
+        WOLFSSL_MSG("error: DTLS write() after WC_PENDING_E with new size");
+        return (ssl->error = BAD_FUNC_ARG);
+    }
+#endif
+#endif
+
     /* The record the last write queued has been sent, by this call's flush or
      * by another call such as wolfSSL_negotiate(). Taken only after the early
      * returns, so a WANT_WRITE from the KeyUpdate or alert keeps the credit. */
@@ -33136,6 +33153,11 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
             ssl->error = BAD_FUNC_ARG;
             return WOLFSSL_FATAL_ERROR;
         }
+#ifdef WOLFSSL_ASYNC_CRYPT
+        /* A suspended record resumes in place at the size it was built. */
+        if (ssl->buffers.asyncPlainSz != 0)
+            buffSz = (int)ssl->buffers.asyncPlainSz;
+#endif
 #if defined(WOLFSSL_DTLS)
         if (ssl->options.dtls) {
             int mtu;
@@ -33254,12 +33276,22 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 #endif
         }
         if (sendSz < 0) {
+        #if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_THREADED_CRYPT)
+            ssl->buffers.asyncPlainSz = 0;
+            if (sendSz == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                /* Earlier records were sent; this one is resumed on retry. */
+                ssl->buffers.prevSent = sent;
+                ssl->buffers.plainSz = 0;
+                ssl->buffers.asyncPlainSz = (word32)plainSz;
+            }
+        #endif
             /* Preserve the reason for wolfSSL_get_error(). */
             ssl->error = sendSz;
             return BUILD_MSG_ERROR;
         }
 
 #ifdef WOLFSSL_ASYNC_CRYPT
+        ssl->buffers.asyncPlainSz = 0;
         FreeAsyncCtx(ssl, 0);
 #endif
 #ifdef WOLFSSL_THREADED_CRYPT

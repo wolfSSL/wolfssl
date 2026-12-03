@@ -93,6 +93,7 @@ typedef struct TestHsm {
     int        submits;      /* offloaded (pended) op count */
     int        decSubmits;   /* offloaded decrypt op count */
     int        polls;
+    int        syncEnc;      /* encrypts left to run in software first */
 } TestHsm;
 
 /* Run the software cipher into the saved output, with routing disabled so the
@@ -189,6 +190,10 @@ static int test_hsm_cb(int devId, wc_CryptoInfo* info, void* ctx)
          * its own instead. */
         if (info->cipher.enc == 0 && !hsm->offloadDec)
             return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+        if (info->cipher.enc != 0 && hsm->syncEnc > 0) {
+            hsm->syncEnc--;
+            return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+        }
 
         XMEMSET(j, 0, sizeof(*j));
         j->dec = (info->cipher.enc == 0);
@@ -1033,6 +1038,255 @@ int test_wc_CryptoCb_AsyncPollTlsBothDirections(void)
         wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
     if (reg_s)
         wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID2);
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_ASYNC_TLS
+/* Pend a write of firstSz on its record encrypt after syncRecords records went
+ * out synchronously, optionally poll it to completion, refuse a retry of
+ * shortSz, then retry with fullSz until it completes and read it back. */
+static int test_async_tls_write_retry(method_provider method_c,
+    method_provider method_s, const char* ciphers, int syncRecords,
+    int firstSz, int shortSz, int fullSz, int pollFirst)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    TestHsm hsm;
+    int registered = 0;
+    byte* msg = NULL;
+    byte* buf = NULL;
+    int got = 0;
+    int ret = -1;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&hsm, 0, sizeof(hsm));
+    ExpectNotNull(msg = (byte*)XMALLOC((size_t)fullSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(buf = (byte*)XMALLOC((size_t)fullSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    for (i = 0; msg != NULL && i < fullSz; i++)
+        msg[i] = (byte)i;
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ASYNC_HSM_DEVID, test_hsm_cb,
+        &hsm), 0);
+    if (EXPECT_SUCCESS())
+        registered = 1;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, ciphers), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, TEST_ASYNC_HSM_DEVID), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    hsm.syncEnc = syncRecords;
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, firstSz),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(WC_PENDING_E));
+    ExpectIntEQ(hsm.job.active, 1);
+    if (pollFirst) {
+        for (i = 0; i < TEST_ASYNC_MAX_POLLS && hsm.job.active; i++)
+            (void)wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW);
+        ExpectIntEQ(hsm.job.active, 0);
+    }
+    if (shortSz > 0) {
+        ExpectIntEQ(wolfSSL_write(ssl_c, msg, shortSz),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    }
+
+    for (i = 0; EXPECT_SUCCESS() && i < 40; i++) {
+        ret = wolfSSL_write(ssl_c, msg, fullSz);
+        if (ret == fullSz)
+            break;
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        (void)wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW);
+    }
+    ExpectIntEQ(ret, fullSz);
+
+    for (i = 0; EXPECT_SUCCESS() && got < fullSz && i < 20; i++) {
+        ret = wolfSSL_read(ssl_s, buf + got, fullSz - got);
+        ExpectIntGT(ret, 0);
+        if (ret > 0)
+            got += ret;
+    }
+    ExpectIntEQ(got, fullSz);
+    if (EXPECT_SUCCESS())
+        ExpectBufEQ(buf, msg, (size_t)fullSz);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    if (registered)
+        wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
+    XFREE(msg, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+
+#define TEST_ASYNC_TLS13_GCM "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384"
+#define TEST_ASYNC_TLS12_GCM \
+    "ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384:" \
+    "DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384"
+
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_DTLS_SIZE_CHECK)
+/* Pend a DTLS write on its record encrypt: a retry of any other size is
+ * refused, and the original size completes as a single datagram. */
+static int test_async_dtls_write_retry(method_provider method_c,
+    method_provider method_s, const char* ciphers, int pollFirst)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    TestHsm hsm;
+    int registered = 0;
+    byte msg[600];
+    byte buf[600];
+    int ret = -1;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&hsm, 0, sizeof(hsm));
+    for (i = 0; i < (int)sizeof(msg); i++)
+        msg[i] = (byte)i;
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ASYNC_HSM_DEVID, test_hsm_cb,
+        &hsm), 0);
+    if (EXPECT_SUCCESS())
+        registered = 1;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, ciphers), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, TEST_ASYNC_HSM_DEVID), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, 300),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(WC_PENDING_E));
+    ExpectIntEQ(hsm.job.active, 1);
+    if (pollFirst) {
+        for (i = 0; i < TEST_ASYNC_MAX_POLLS && hsm.job.active; i++)
+            (void)wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW);
+        ExpectIntEQ(hsm.job.active, 0);
+    }
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, 600),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, 100),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    for (i = 0; EXPECT_SUCCESS() && i < 40; i++) {
+        ret = wolfSSL_write(ssl_c, msg, 300);
+        if (ret == 300)
+            break;
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        (void)wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW);
+    }
+    ExpectIntEQ(ret, 300);
+
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), 300);
+    ExpectBufEQ(buf, msg, 300);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WOLFSSL_ERROR_WANT_READ);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    if (registered)
+        wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
+    return EXPECT_RESULT();
+}
+#endif /* WOLFSSL_DTLS && !WOLFSSL_NO_DTLS_SIZE_CHECK */
+
+static int test_async_tls_write_retry_cases(method_provider method_c,
+    method_provider method_s, const char* ciphers, int dtls)
+{
+    EXPECT_DECLS;
+    const int rec = 16384; /* largest TLS record plaintext */
+    WOLFSSL_CTX* ctx = NULL;
+    int pollFirst;
+
+    /* Only an AES-GCM suite has its record cipher offloaded to the device. */
+    ctx = wolfSSL_CTX_new(method_c());
+    if (ctx == NULL ||
+            wolfSSL_CTX_set_cipher_list(ctx, ciphers) != WOLFSSL_SUCCESS) {
+        wolfSSL_CTX_free(ctx);
+        return TEST_SKIPPED;
+    }
+    wolfSSL_CTX_free(ctx);
+
+    for (pollFirst = 0; pollFirst <= 1; pollFirst++) {
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_DTLS_SIZE_CHECK)
+        if (dtls) {
+            ExpectIntEQ(test_async_dtls_write_retry(method_c, method_s,
+                ciphers, pollFirst), TEST_SUCCESS);
+            continue;
+        }
+#else
+        (void)dtls;
+#endif
+        /* The suspended record is the first one of the write. */
+        ExpectIntEQ(test_async_tls_write_retry(method_c, method_s, ciphers,
+            0, 300, 0, 600, pollFirst), TEST_SUCCESS);
+        ExpectIntEQ(test_async_tls_write_retry(method_c, method_s, ciphers,
+            0, 300, 100, 600, pollFirst), TEST_SUCCESS);
+        /* A full record went out before the suspended one. */
+        ExpectIntEQ(test_async_tls_write_retry(method_c, method_s, ciphers,
+            1, rec + 300, 0, rec + 600, pollFirst), TEST_SUCCESS);
+        ExpectIntEQ(test_async_tls_write_retry(method_c, method_s, ciphers,
+            1, rec + 300, 100, rec + 600, pollFirst), TEST_SUCCESS);
+        ExpectIntEQ(test_async_tls_write_retry(method_c, method_s, ciphers,
+            1, rec + 300, rec, rec + 600, pollFirst), TEST_SUCCESS);
+        ExpectIntEQ(test_async_tls_write_retry(method_c, method_s, ciphers,
+            1, rec + 300, rec + 100, rec + 600, pollFirst), TEST_SUCCESS);
+    }
+    return EXPECT_RESULT();
+}
+#endif /* TEST_ASYNC_TLS */
+
+/* A write suspended on a pending record encrypt resumes that record as built:
+ * a longer TLS retry sends the rest after it, while a short retry, or a DTLS
+ * retry of another size, is refused without losing data. */
+int test_wc_CryptoCb_AsyncPollTlsWriteRetryLonger(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ASYNC_TLS
+    ExpectIntNE(test_async_tls_write_retry_cases(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM, 0), TEST_FAIL);
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntNE(test_async_tls_write_retry_cases(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, TEST_ASYNC_TLS12_GCM, 0), TEST_FAIL);
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_DTLS_SIZE_CHECK) && \
+    defined(WOLFSSL_DTLS13)
+    ExpectIntNE(test_async_tls_write_retry_cases(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM, 1), TEST_FAIL);
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_DTLS_SIZE_CHECK) && \
+    !defined(WOLFSSL_NO_TLS12)
+    ExpectIntNE(test_async_tls_write_retry_cases(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method, TEST_ASYNC_TLS12_GCM, 1), TEST_FAIL);
+#endif
 #endif
     return EXPECT_RESULT();
 }

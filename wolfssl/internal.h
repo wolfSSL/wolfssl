@@ -5969,6 +5969,10 @@ typedef struct Buffers {
      * wolfSSL_ResourceFree(). */
     buffer          decompBuffer;
 #endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    word32          asyncPlainSz;          /* plain text bytes of a record
+                                              suspended by WC_PENDING_E  */
+#endif
 } Buffers;
 
 #ifndef NO_DH
