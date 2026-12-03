@@ -1525,10 +1525,10 @@ curve25519_base_x64 PROC
         mov	QWORD PTR [rsp+8], 0
         mov	QWORD PTR [rsp+16], 0
         mov	QWORD PTR [rsp+24], 0
-        mov	rcx, QWORD PTR [ptr_L_curve25519_base_x64_x2]
-        mov	r10, QWORD PTR [ptr_L_curve25519_base_x64_x2+8]
-        mov	r11, QWORD PTR [ptr_L_curve25519_base_x64_x2+16]
-        mov	r12, QWORD PTR [ptr_L_curve25519_base_x64_x2+24]
+        mov	rcx, QWORD PTR [L_curve25519_base_x64_x2]
+        mov	r10, QWORD PTR [L_curve25519_base_x64_x2+8]
+        mov	r11, QWORD PTR [L_curve25519_base_x64_x2+16]
+        mov	r12, QWORD PTR [L_curve25519_base_x64_x2+24]
         ; Set one
         mov	QWORD PTR [rsp+32], 1
         mov	QWORD PTR [rsp+40], 0
@@ -12094,10 +12094,10 @@ curve25519_base_avx2 PROC
         mov	QWORD PTR [rsp+8], 0
         mov	QWORD PTR [rsp+16], 0
         mov	QWORD PTR [rsp+24], 0
-        mov	r10, QWORD PTR [ptr_L_curve25519_base_avx2_x2]
-        mov	r11, QWORD PTR [ptr_L_curve25519_base_avx2_x2+8]
-        mov	r12, QWORD PTR [ptr_L_curve25519_base_avx2_x2+16]
-        mov	r13, QWORD PTR [ptr_L_curve25519_base_avx2_x2+24]
+        mov	r10, QWORD PTR [L_curve25519_base_avx2_x2]
+        mov	r11, QWORD PTR [L_curve25519_base_avx2_x2+8]
+        mov	r12, QWORD PTR [L_curve25519_base_avx2_x2+16]
+        mov	r13, QWORD PTR [L_curve25519_base_avx2_x2+24]
         ; Set one
         mov	QWORD PTR [rsp+32], 1
         mov	QWORD PTR [rsp+40], 0

@@ -1436,6 +1436,59 @@ add_option(WOLFSSL_FRODOKEM_SME
     "Enable FrodoKEM AArch64 SME acceleration (default: disabled)"
     "no" "yes;no")
 
+# HQC KEM (experimental: no NIST standard document yet)
+add_option(WOLFSSL_HQC
+    "Enable the wolfSSL HQC KEM implementation (requires WOLFSSL_EXPERIMENTAL) (default: disabled)"
+    "no" "yes;no")
+# HQC parameter sets (each default: enabled)
+add_option(WOLFSSL_HQC_1
+    "Enable the HQC-1 parameter set (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_3
+    "Enable the HQC-3 parameter set (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_5
+    "Enable the HQC-5 parameter set (default: enabled)"
+    "yes" "yes;no")
+# HQC operations (each default: enabled)
+add_option(WOLFSSL_HQC_MAKE_KEY
+    "Enable HQC key generation (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_ENCAPSULATE
+    "Enable HQC encapsulation (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_DECAPSULATE
+    "Enable HQC decapsulation (default: enabled)"
+    "yes" "yes;no")
+# HQC small memory key generation, encapsulation and decapsulation
+add_option(WOLFSSL_HQC_SMALL_MEM
+    "Enable HQC operations that use less dynamic memory (default: disabled)"
+    "no" "yes;no")
+# HQC code size: smallest code / smaller code that is not unrolled
+add_option(WOLFSSL_HQC_SMALL
+    "Enable smallest HQC code size (default: disabled)"
+    "no" "yes;no")
+add_option(WOLFSSL_HQC_NO_LARGE_CODE
+    "Enable smaller HQC code that is not unrolled (default: disabled)"
+    "no" "yes;no")
+# HQC: keep h generated from the public key in the key object
+add_option(WOLFSSL_HQC_CACHE_H
+    "Enable keeping HQC h in the key object (default: disabled)"
+    "no" "yes;no")
+# HQC: keep H(ek) in the key object, calculated when the key is made or
+# decoded, or on first use
+add_option(WOLFSSL_HQC_CACHE_HEK
+    "Enable keeping HQC H(ek) in the key object (default: enabled)"
+    "yes" "yes;no")
+add_option(WOLFSSL_HQC_LAZY_HEK
+    "Enable calculating the kept HQC H(ek) on first use (default: disabled)"
+    "no" "yes;no")
+# HQC: keep the support of y in the key object, or only seed_dk and sample y
+# in each decapsulation
+add_option(WOLFSSL_HQC_CACHE_Y
+    "Enable keeping the support of HQC y in the key object (default: enabled)"
+    "yes" "yes;no")
+
 message(STATUS "Looking for WOLFSSL_EXPERIMENTAL")
 if (WOLFSSL_EXPERIMENTAL)
     message(STATUS "Looking for WOLFSSL_EXPERIMENTAL - found")
@@ -1554,6 +1607,109 @@ if (WOLFSSL_EXPERIMENTAL)
         message(STATUS "Looking for WOLFSSL_FRODOKEM - not found")
     endif()
 
+    # Checking for experimental feature: HQC
+    message(STATUS "Looking for WOLFSSL_HQC")
+    if (WOLFSSL_HQC)
+        set(WOLFSSL_FOUND_EXPERIMENTAL_FEATURE 1)
+        message(STATUS "Looking for WOLFSSL_HQC - found")
+
+        # At least one parameter set must be enabled.
+        if (NOT WOLFSSL_HQC_1 AND NOT WOLFSSL_HQC_3 AND NOT WOLFSSL_HQC_5)
+            message(FATAL_ERROR
+                "WOLFSSL_HQC requires at least one of WOLFSSL_HQC_1, WOLFSSL_HQC_3 or WOLFSSL_HQC_5.")
+        endif()
+        # At least one operation must be enabled.
+        if (NOT WOLFSSL_HQC_MAKE_KEY AND NOT WOLFSSL_HQC_ENCAPSULATE
+            AND NOT WOLFSSL_HQC_DECAPSULATE)
+            message(FATAL_ERROR
+                "WOLFSSL_HQC requires at least one of WOLFSSL_HQC_MAKE_KEY, WOLFSSL_HQC_ENCAPSULATE or WOLFSSL_HQC_DECAPSULATE.")
+        endif()
+
+        list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HAVE_HQC")
+        list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_SHA3")
+        list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_SHAKE256")
+
+        set_wolfssl_definitions("WOLFSSL_HAVE_HQC" RESULT)
+        set_wolfssl_definitions("WOLFSSL_SHA3"     RESULT)
+        set_wolfssl_definitions("WOLFSSL_SHAKE256" RESULT)
+
+        # Excluded parameter sets.
+        if (NOT WOLFSSL_HQC_1)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_NO_HQC_1")
+            set_wolfssl_definitions("WOLFSSL_NO_HQC_1" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_3)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_NO_HQC_3")
+            set_wolfssl_definitions("WOLFSSL_NO_HQC_3" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_5)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_NO_HQC_5")
+            set_wolfssl_definitions("WOLFSSL_NO_HQC_5" RESULT)
+        endif()
+        # Excluded operations.
+        if (NOT WOLFSSL_HQC_MAKE_KEY)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_MAKE_KEY")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_MAKE_KEY" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_ENCAPSULATE)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_ENCAPSULATE")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_ENCAPSULATE" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_DECAPSULATE)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_DECAPSULATE")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_DECAPSULATE" RESULT)
+        endif()
+        # Small memory operations.
+        if (WOLFSSL_HQC_SMALL_MEM)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_MAKEKEY_SMALL_MEM")
+            list(APPEND WOLFSSL_DEFINITIONS
+                "-DWOLFSSL_HQC_ENCAPSULATE_SMALL_MEM")
+            set_wolfssl_definitions("WOLFSSL_HQC_MAKEKEY_SMALL_MEM" RESULT)
+            set_wolfssl_definitions("WOLFSSL_HQC_ENCAPSULATE_SMALL_MEM" RESULT)
+        endif()
+        # Code size.
+        if (WOLFSSL_HQC_SMALL)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_SMALL")
+            set_wolfssl_definitions("WOLFSSL_HQC_SMALL" RESULT)
+        endif()
+        if (WOLFSSL_HQC_NO_LARGE_CODE)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_LARGE_CODE")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_LARGE_CODE" RESULT)
+        endif()
+        # h is only kept for encapsulation and decapsulation that are not
+        # small memory: otherwise caching h has no effect (see wc_hqc.h).
+        if (WOLFSSL_HQC_CACHE_H AND (WOLFSSL_HQC_SMALL_MEM OR
+            (NOT WOLFSSL_HQC_ENCAPSULATE AND NOT WOLFSSL_HQC_DECAPSULATE)))
+            message(WARNING
+                "WOLFSSL_HQC_CACHE_H has no effect with WOLFSSL_HQC_SMALL_MEM or without encapsulation and decapsulation: disabled.")
+            override_cache(WOLFSSL_HQC_CACHE_H "no")
+        endif()
+        if (WOLFSSL_HQC_CACHE_H)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_CACHE_H")
+            set_wolfssl_definitions("WOLFSSL_HQC_CACHE_H" RESULT)
+        endif()
+        # H(ek) is only calculated on first use when it is kept in the key.
+        if (WOLFSSL_HQC_LAZY_HEK AND NOT WOLFSSL_HQC_CACHE_HEK)
+            message(WARNING
+                "WOLFSSL_HQC_LAZY_HEK has no effect without WOLFSSL_HQC_CACHE_HEK: disabled.")
+            override_cache(WOLFSSL_HQC_LAZY_HEK "no")
+        endif()
+        if (NOT WOLFSSL_HQC_CACHE_HEK)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_CACHE_HEK")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_CACHE_HEK" RESULT)
+        endif()
+        if (WOLFSSL_HQC_LAZY_HEK)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_LAZY_HEK")
+            set_wolfssl_definitions("WOLFSSL_HQC_LAZY_HEK" RESULT)
+        endif()
+        if (NOT WOLFSSL_HQC_CACHE_Y)
+            list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_HQC_NO_CACHE_Y")
+            set_wolfssl_definitions("WOLFSSL_HQC_NO_CACHE_Y" RESULT)
+        endif()
+    else()
+        message(STATUS "Looking for WOLFSSL_HQC - not found")
+    endif()
+
     # Other experimental feature detection can be added here...
 
     # Were any experimental features found? Display a message.
@@ -1571,6 +1727,9 @@ else()
     endif()
     if (WOLFSSL_FRODOKEM)
         message(FATAL_ERROR "Error: WOLFSSL_FRODOKEM requires WOLFSSL_EXPERIMENTAL at this time.")
+    endif()
+    if (WOLFSSL_HQC)
+        message(FATAL_ERROR "Error: WOLFSSL_HQC requires WOLFSSL_EXPERIMENTAL at this time.")
     endif()
 endif()
 
@@ -5447,6 +5606,7 @@ if(WOLFSSL_EXAMPLES)
         tests/api/test_curve448.c
         tests/api/test_ed448.c
         tests/api/test_frodokem.c
+        tests/api/test_hqc.c
         tests/api/test_mlkem.c
         tests/api/test_mldsa.c
         tests/api/test_mldsa_legacy.c

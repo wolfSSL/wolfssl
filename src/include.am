@@ -2025,6 +2025,17 @@ endif BUILD_ARM_THUMB
 endif BUILD_ARMASM
 endif
 
+# HQC (experimental)
+if BUILD_WC_HQC
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/wc_hqc.c
+# x86_64 only: not with the 32-bit x86 assembly.
+if !BUILD_X86_ASM
+if BUILD_INTELASM
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/wc_hqc_asm.S
+endif BUILD_INTELASM
+endif !BUILD_X86_ASM
+endif
+
 if BUILD_ERROR_STRINGS
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/error.c
 endif

@@ -30,6 +30,7 @@ test_frodokem_mat_fault_whitebox
 test_frodokem_mat_hash_fault_whitebox
 test_hpke_fault_whitebox
 test_hpke_whitebox
+test_hqc_fault_whitebox
 test_integer_fault_whitebox
 test_integer_whitebox
 test_internal_certerror_whitebox
@@ -103,6 +104,7 @@ test_tls_whitebox
 test_tsp_fault_whitebox
 test_tsp_whitebox
 test_wc_encrypt_whitebox
+test_wc_hqc_whitebox
 test_wc_lms_impl_whitebox
 test_wc_mlkem_poly_whitebox
 test_wc_port_whitebox
