@@ -1156,7 +1156,7 @@ static int CheckDhLN(word32 modLen, word32 divLen)
 static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
                                 word32* privSz)
 {
-    word32 qSz, pSz, cSz;
+    word32 pSz, cSz;
     int err;
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
     mp_int* tmpQ = NULL;
@@ -1183,17 +1183,6 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
     if (*privSz > DH_MAX_SIZE) {
         WOLFSSL_MSG("DH private key size exceeds DH_MAX_SIZE");
         return WC_KEY_SIZE_E;
-    }
-
-    qSz = (word32)mp_unsigned_bin_size(&key->q);
-    pSz = (word32)mp_unsigned_bin_size(&key->p);
-
-    /* verify (L,N) pair bit lengths */
-    /* Trusted primes don't need to be checked. */
-    if (!key->trustedGroup &&
-            CheckDhLN(pSz * WOLFSSL_BIT_SIZE, qSz * WOLFSSL_BIT_SIZE) != 0) {
-        WOLFSSL_MSG("DH param sizes do not match SP 800-56A requirements");
-        return BAD_FUNC_ARG;
     }
 
     /* generate extra 64 bits so that bias from mod function is negligible */
@@ -1302,6 +1291,26 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
 
     return err;
 }
+
+/* Untrusted q is used only with an SP 800-56A (L,N) pair. Others, such as a
+ * safe prime's q = (p-1)/2 or 4096-bit p, keep the short exponent. */
+static int DhKeyGenUsesQ(DhKey* key)
+{
+    int ret = 0;
+
+    if (mp_iszero(&key->q) == MP_NO) {
+        if (key->trustedGroup) {
+            ret = 1;
+        }
+        else if (CheckDhLN((word32)mp_unsigned_bin_size(&key->p) *
+                WOLFSSL_BIT_SIZE, (word32)mp_unsigned_bin_size(&key->q) *
+                WOLFSSL_BIT_SIZE) == 0) {
+            ret = 1;
+        }
+    }
+
+    return ret;
+}
 #endif /* WOLFSSL_NO_DH186 */
 #endif /* !WC_NO_RNG */
 
@@ -1323,9 +1332,7 @@ static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
     }
     else
 #ifndef WOLFSSL_NO_DH186
-    /* An untrusted safe-prime group, q = (p-1)/2, keeps the short exponent. */
-    if ((mp_iszero(&key->q) == MP_NO) && (key->trustedGroup ||
-            (mp_count_bits(&key->q) < mp_count_bits(&key->p) - 1))) {
+    if (DhKeyGenUsesQ(key)) {
 
         /* q param available, use NIST SP 800-56Ar3, "5.6.1.1.3 Key Pair
          * Generation Using Extra Random Bits" */
