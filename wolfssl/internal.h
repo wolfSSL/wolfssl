@@ -2479,6 +2479,7 @@ WOLFSSL_LOCAL int CheckCookieState(WOLFSSL* ssl);
       !(ssl)->options.verifyNone) || \
      ((ssl)->options.resuming && (ssl)->session->peerAuthOk))
 WOLFSSL_LOCAL int ClientAuthRequired(const WOLFSSL* ssl, int usingPsk);
+WOLFSSL_LOCAL void wolfssl_local_ResetCacheMessages(WOLFSSL* ssl);
 WOLFSSL_LOCAL int  DoClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                              word32 helloSz);
 #ifdef WOLFSSL_TLS13

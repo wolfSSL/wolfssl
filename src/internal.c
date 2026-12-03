@@ -8362,6 +8362,23 @@ byte SslMaxMinor(const WOLFSSL* ssl)
     return maxMinor;
 }
 
+/* Keep the handshake messages when this side signs or verifies them with
+ * EdDSA or SM2. A resumed handshake stops keeping them. */
+void wolfssl_local_ResetCacheMessages(WOLFSSL* ssl)
+{
+#if !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+               ((defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)) || \
+                (defined(HAVE_ED25519) && !defined(NO_ED25519_CLIENT_AUTH)) || \
+                (defined(HAVE_ED448) && !defined(NO_ED448_CLIENT_AUTH)))
+    ssl->options.cacheMessages = ssl->options.side == WOLFSSL_SERVER_END ||
+                                      ssl->buffers.keyType == ed25519_sa_algo ||
+                                      ssl->buffers.keyType == ed448_sa_algo ||
+                                      ssl->buffers.keyType == sm2_sa_algo;
+#else
+    (void)ssl;
+#endif
+}
+
 int InitSSL_Suites(WOLFSSL* ssl)
 {
     int keySz = 0;
@@ -8401,15 +8418,7 @@ int InitSSL_Suites(WOLFSSL* ssl)
     if (ssl->options.side == WOLFSSL_SERVER_END)
         ssl->options.maxEarlyDataSz = ssl->ctx->maxEarlyDataSz;
 #endif
-#if !defined(WOLFSSL_NO_CLIENT_AUTH) && \
-               ((defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)) || \
-                (defined(HAVE_ED25519) && !defined(NO_ED25519_CLIENT_AUTH)) || \
-                (defined(HAVE_ED448) && !defined(NO_ED448_CLIENT_AUTH)))
-    ssl->options.cacheMessages = ssl->options.side == WOLFSSL_SERVER_END ||
-                                      ssl->buffers.keyType == ed25519_sa_algo ||
-                                      ssl->buffers.keyType == ed448_sa_algo ||
-                                      ssl->buffers.keyType == sm2_sa_algo;
-#endif
+    wolfssl_local_ResetCacheMessages(ssl);
 
 #ifndef NO_CERTS
     keySz = ssl->buffers.keySz;
@@ -9033,15 +9042,7 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     if (certRet != 0)
         return certRet;
 #endif
-#if !defined(WOLFSSL_NO_CLIENT_AUTH) && \
-               ((defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)) || \
-                (defined(HAVE_ED25519) && !defined(NO_ED25519_CLIENT_AUTH)) || \
-                (defined(HAVE_ED448) && !defined(NO_ED448_CLIENT_AUTH)))
-    ssl->options.cacheMessages = ssl->options.side == WOLFSSL_SERVER_END ||
-                                      ssl->buffers.keyType == ed25519_sa_algo ||
-                                      ssl->buffers.keyType == ed448_sa_algo ||
-                                      ssl->buffers.keyType == sm2_sa_algo;
-#endif
+    wolfssl_local_ResetCacheMessages(ssl);
 
 
 #ifdef WOLFSSL_ASYNC_CRYPT
@@ -23888,6 +23889,7 @@ static int ResetHandshakeStateForReneg(WOLFSSL* ssl)
 {
     WOLFSSL_MSG("Reset handshake state");
     XMEMSET(&ssl->msgsReceived, 0, sizeof(MsgsReceived));
+    wolfssl_local_ResetCacheMessages(ssl);
     ssl->options.serverState = NULL_STATE;
     ssl->options.clientState = NULL_STATE;
     ssl->options.connectState = CONNECT_BEGIN;
