@@ -972,6 +972,18 @@ enum {
     #endif /* WOLFSSL_STATIC_MEMORY */
 #endif
 
+/* XREALLOC_SCRUBBED: realloc for key material.  The old block is zeroized
+ * before it is freed.  size 0 is rejected; on NULL return p is untouched.
+ * Library and test use only; a port may define its own in user_settings.h.
+ * Only built when a caller exists: mp_grow() (heap math) and
+ * der_to_enc_pem_alloc() (OPENSSL_EXTRA). */
+#if !defined(XREALLOC_SCRUBBED) && \
+    (defined(BUILDING_WOLFSSL) || defined(WOLFSSL_VIS_FOR_TESTS)) && \
+    (defined(USE_INTEGER_HEAP_MATH) || defined(OPENSSL_EXTRA))
+    #define XREALLOC_SCRUBBED(p, oldSz, size, h, t) \
+        wc_ReallocScrubbed(p, oldSz, size, h, t)
+#endif
+
 #if defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY) && \
     !defined(WC_NO_CONSTRUCTORS)
     #define WC_NO_CONSTRUCTORS

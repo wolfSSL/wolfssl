@@ -332,7 +332,8 @@ WOLFSSL_LOCAL void wc_MemFailCount_FreeMem(void);
 #ifdef WOLFSSL_CHECK_MEM_ZERO
 WOLFSSL_LOCAL void wc_MemZero_Init(void);
 WOLFSSL_LOCAL void wc_MemZero_Free(void);
-WOLFSSL_LOCAL void wc_MemZero_Add(const char* name, const void* addr,
+/* WOLFSSL_TEST_VIS: test.c registers buffers to check scrubbing. */
+WOLFSSL_TEST_VIS void wc_MemZero_Add(const char* name, const void* addr,
     size_t len);
 WOLFSSL_LOCAL void wc_MemZero_Check(void* addr, size_t len);
 #endif
@@ -349,6 +350,13 @@ WOLFSSL_LOCAL void wc_MemZero_Check(void* addr, size_t len);
         /* NOLINTNEXTLINE(readability-redundant-declaration) */
         WOLFSSL_API void wc_ForceZero(void *mem, size_t len);
     #endif
+#endif
+
+#if defined(USE_INTEGER_HEAP_MATH) || defined(OPENSSL_EXTRA)
+/* implementation behind the default XREALLOC_SCRUBBED() (types.h).
+ * Internal: WOLFSSL_TEST_VIS only so test.c and api.c can exercise it. */
+WOLFSSL_TEST_VIS void *wc_ReallocScrubbed(void *ptr, size_t oldSz,
+                                          size_t size, void *heap, int type);
 #endif
 
 #if !defined(WOLFSSL_NO_CONST_CMP) && !defined(WC_NO_CONST_CMP_API)
