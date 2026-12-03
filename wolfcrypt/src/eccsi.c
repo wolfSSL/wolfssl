@@ -1372,6 +1372,38 @@ static int eccsi_mulmod_base_add(EccsiKey* key, const mp_int* n,
 }
 
 /*
+ * Scalar multiply the base point of the curve by a secret scalar.
+ *
+ * The base point of the key is replaced with the result, in affine form.
+ *
+ * @param  [in]   key  ECCSI key.
+ * @param  [in]   n    MP integer representing scalar to multiply by.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Other -ve value when an internal operation fails.
+ */
+static int eccsi_mulmod_base_secret(EccsiKey* key, const mp_int* n)
+{
+    int err;
+    EccsiKeyParams* params = &key->params;
+
+    params->haveBase = 0;
+#if defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)
+    if ((key->ecc.idx != ECC_CUSTOM_IDX) &&
+            (ecc_sets[key->ecc.idx].id == ECC_SECP256R1)) {
+        err = sp_ecc_mulmod_base_256(n, params->base, 1, key->heap);
+    }
+    else
+#endif
+    {
+        err = wc_ecc_mulmod(n, params->base, params->base, &params->a,
+                &params->prime, 1);
+    }
+
+    return err;
+}
+
+/*
  * Scalar multiply a point on the curve.
  *
  * @param  [in]   key    ECCSI key.
@@ -1556,28 +1588,24 @@ int wc_ValidateEccsiPair(EccsiKey* key, enum wc_HashType hashType,
                 &hashSz);
     }
 
-    /* Step 3: Validate that KPAK = [SSK]G - [HS]PVT */
+    /* Step 3: Validate that [SSK]G = KPAK + [HS]PVT */
     if (err == 0) {
         err = mp_read_unsigned_bin(hs, key->data, hashSz);
     }
-    /* [HS]PVT */
+    /* [HS]PVT + KPAK */
     if (err == 0) {
-        err = eccsi_mulmod_point(key, hs, pvt, res, 0);
+        err = eccsi_mulmod_point_add(key, hs, pvt, &key->ecc.pubkey, res, mp,
+                1);
     }
-    /* -[HS]PVT */
+    /* [SSK]G - only the secret scalar is used in this multiplication. */
     if (err == 0) {
-        err = mp_sub(&params->prime, res->y, res->y);
-    }
-    /* [SSK]G + -[HS]PVT */
-    if (err == 0) {
-        err = eccsi_mulmod_base_add(key, ssk, res, res, mp, 1);
+        err = eccsi_mulmod_base_secret(key, ssk);
     }
     if (valid != NULL) {
         *valid = (err == 0);
         if (err == 0) {
-            ecc_point* kpak = &key->ecc.pubkey;
-            /* Compare KPAK and [SSK]G + -[HS]PVT */
-            *valid = (wc_ecc_cmp_point(res, kpak) == MP_EQ);
+            /* Compare [SSK]G and KPAK + [HS]PVT */
+            *valid = (wc_ecc_cmp_point(res, params->base) == MP_EQ);
         }
     }
 

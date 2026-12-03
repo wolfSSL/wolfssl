@@ -1280,3 +1280,90 @@ int test_wc_Eccsi_FreeZeroizesSsk(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* A pair is valid only with its own SSK, PVT and identity, and the key is
+ * usable after validating. */
+int test_wc_Eccsi_ValidatePair(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFCRYPT_HAVE_ECCSI) && defined(WOLFCRYPT_ECCSI_KMS) && \
+    defined(WOLFCRYPT_ECCSI_CLIENT)
+    EccsiKey kms;
+    EccsiKey client;
+    WC_RNG rng;
+    mp_int ssk;
+    mp_int sskOther;
+    ecc_point* pvt = NULL;
+    ecc_point* pvtOther = NULL;
+    char mail[] = "a@wolfssl.com";
+    char mailOther[] = "b@wolfssl.com";
+    byte pubKey[32 * 2];
+    word32 pubKeySz = (word32)sizeof(pubKey);
+    byte hash[WC_MAX_DIGEST_SIZE];
+    byte hashSz = 0;
+    byte sig[32 * 4 + 1];
+    word32 sigSz = (word32)sizeof(sig);
+    byte msg[4] = { 0x01, 0x02, 0x03, 0x04 };
+    int valid = 0;
+    int verified = 0;
+    int i;
+
+    XMEMSET(&kms, 0, sizeof(kms));
+    XMEMSET(&client, 0, sizeof(client));
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(mp_init(&ssk), MP_OKAY);
+    ExpectIntEQ(mp_init(&sskOther), MP_OKAY);
+    ExpectNotNull(pvt = wc_ecc_new_point());
+    ExpectNotNull(pvtOther = wc_ecc_new_point());
+    ExpectIntEQ(wc_InitEccsiKey(&kms, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_InitEccsiKey(&client, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MakeEccsiKey(&kms, &rng), 0);
+    ExpectIntEQ(wc_ExportEccsiPublicKey(&kms, pubKey, &pubKeySz, 1), 0);
+    ExpectIntEQ(wc_ImportEccsiPublicKey(&client, pubKey, pubKeySz, 1), 0);
+    ExpectIntEQ(wc_MakeEccsiPair(&kms, &rng, WC_HASH_TYPE_SHA256,
+        (byte*)mail, (word32)XSTRLEN(mail), &ssk, pvt), 0);
+    ExpectIntEQ(wc_MakeEccsiPair(&kms, &rng, WC_HASH_TYPE_SHA256,
+        (byte*)mailOther, (word32)XSTRLEN(mailOther), &sskOther, pvtOther),
+        0);
+
+    /* Validating repeatedly gives the same answer. */
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(wc_ValidateEccsiPair(&client, WC_HASH_TYPE_SHA256,
+            (byte*)mail, (word32)XSTRLEN(mail), &ssk, pvt, &valid), 0);
+        ExpectIntEQ(valid, 1);
+        ExpectIntEQ(wc_ValidateEccsiPair(&client, WC_HASH_TYPE_SHA256,
+            (byte*)mail, (word32)XSTRLEN(mail), &sskOther, pvt, &valid), 0);
+        ExpectIntEQ(valid, 0);
+        ExpectIntEQ(wc_ValidateEccsiPair(&client, WC_HASH_TYPE_SHA256,
+            (byte*)mail, (word32)XSTRLEN(mail), &ssk, pvtOther, &valid), 0);
+        ExpectIntEQ(valid, 0);
+        ExpectIntEQ(wc_ValidateEccsiPair(&client, WC_HASH_TYPE_SHA256,
+            (byte*)mailOther, (word32)XSTRLEN(mailOther), &ssk, pvt, &valid),
+            0);
+        ExpectIntEQ(valid, 0);
+    }
+    ExpectIntEQ(wc_ValidateEccsiPair(&kms, WC_HASH_TYPE_SHA256,
+        (byte*)mail, (word32)XSTRLEN(mail), &ssk, pvt, &valid), 0);
+    ExpectIntEQ(valid, 1);
+
+    ExpectIntEQ(wc_HashEccsiId(&client, WC_HASH_TYPE_SHA256, (byte*)mail,
+        (word32)XSTRLEN(mail), pvt, hash, &hashSz), 0);
+    ExpectIntEQ(wc_SetEccsiPair(&client, &ssk, pvt), 0);
+    ExpectIntEQ(wc_SignEccsiHash(&client, &rng, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sig, &sigSz), 0);
+    ExpectIntEQ(wc_VerifyEccsiHash(&client, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sig, sigSz, &verified), 0);
+    ExpectIntEQ(verified, 1);
+
+    wc_FreeEccsiKey(&client);
+    wc_FreeEccsiKey(&kms);
+    wc_ecc_del_point(pvtOther);
+    wc_ecc_del_point(pvt);
+    mp_free(&sskOther);
+    mp_free(&ssk);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
