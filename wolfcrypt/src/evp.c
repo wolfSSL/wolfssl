@@ -8880,6 +8880,9 @@ void wolfSSL_EVP_init(void)
                 }
                 XMEMCPY(ctx->key, key, (size_t)ctx->keyLen);
             }
+            if (iv != NULL && iv != ctx->iv) {
+                XMEMCPY(ctx->iv, iv, (size_t)ctx->ivSz);
+            }
             if ((ctx->key != NULL && iv != NULL) && wc_ChaCha20Poly1305_Init(
                     &ctx->cipher.chachaPoly, ctx->key, iv, ctx->enc) != 0) {
                 WOLFSSL_MSG("wc_ChaCha20Poly1305_Init() failed");
@@ -8904,13 +8907,19 @@ void wolfSSL_EVP_init(void)
                 WOLFSSL_MSG("wc_Chacha_SetKey() failed");
                 return WOLFSSL_FAILURE;
             }
-            if (iv != NULL) {
+            /* ctx->iv cannot hold this IV when no 16 byte block cipher is
+             * built in; the cipher state then keeps the IV it was given. */
+            if (iv != NULL &&
+                    (iv != ctx->iv || sizeof(ctx->iv) >= (size_t)ctx->ivSz)) {
                 /* a bit silly. chacha takes an iv+counter and internally
                  * combines them to a new iv. EVP is given exactly *one* iv,
                  * so to pass it into chacha, we have to revert that first.
                  * The counter comes first in little-endian */
                 word32 counter = (word32)iv[0] | ((word32)iv[1] << 8) |
                     ((word32)iv[2] << 16) | ((word32)iv[3] << 24);
+                if (iv != ctx->iv && sizeof(ctx->iv) >= (size_t)ctx->ivSz) {
+                    XMEMCPY(ctx->iv, iv, (size_t)ctx->ivSz);
+                }
                 if (wc_Chacha_SetIV(&ctx->cipher.chacha,
                                     iv + sizeof(counter), counter) != 0) {
 
