@@ -2844,6 +2844,10 @@ static int wc_RsaFunctionSync(const byte* in, word32 inLen, byte* out,
         case RSA_PUBLIC_ENCRYPT: {
             word32 exp = 0;
             word32 eSz = mp_unsigned_bin_size(&(key->e));
+            if (eSz > sizeof(word32)) {
+                WOLFSSL_MSG("RSA public exponent larger than supported");
+                ERROR_OUT(BAD_FUNC_ARG);
+            }
             if ((mp_to_unsigned_bin(&(key->e), (byte*)&exp +
                             (sizeof(word32) - eSz))) != MP_OKAY) {
                 ERROR_OUT(MP_TO_E);
