@@ -123,6 +123,11 @@ int test_wc_ed25519_init_id(void)
     ExpectIntEQ(wc_ed25519_init_id(&key, NULL, 0, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(key.idLen, 0);
     wc_ed25519_free(&key);
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    ExpectIntEQ(wc_ed25519_init_id(&key, id, 0, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(key.idLen, 0);
+    wc_ed25519_free(&key);
+#endif
     ExpectIntEQ(wc_ed25519_init_id(&key, id, ED25519_MAX_ID_LEN, NULL,
         INVALID_DEVID), 0);
     ExpectIntEQ(key.idLen, ED25519_MAX_ID_LEN);
@@ -1240,6 +1245,17 @@ int test_wc_ed25519_verify_streaming(void)
             ctx, sizeof(ctx)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
 #endif
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* Context-bearing variants reach the shared argument check. */
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key,
+        (byte)Ed25519ctx, NULL, 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key,
+        (byte)Ed25519ph, NULL, 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key,
+        (byte)Ed25519ctx, msg, 1), 0);
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key,
+        (byte)Ed25519ph, msg, 1), 0);
+#endif
     /* the rejected inits happen ahead of any hash-state work, so a fresh
      * pure roundtrip on the same key must still verify. */
     ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
@@ -1558,6 +1574,26 @@ int test_wc_ed25519_make_public_argchecks(void)
     WC_RNG        rng;
     ed25519_key   key;
     unsigned char pubKey[ED25519_PUB_KEY_SIZE];
+
+#if defined(ED25519_MAX_ID_LEN) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    {
+        static const byte id[] = { 1 };
+
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_ed25519_init_id(&key, id, sizeof(id), NULL,
+            INVALID_DEVID), 0);
+        ExpectIntEQ(wc_ed25519_make_public(&key, pubKey, sizeof(pubKey)),
+            WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+        wc_ed25519_free(&key);
+
+        ExpectIntEQ(wc_ed25519_init_label(&key, "device-key", NULL,
+            INVALID_DEVID), 0);
+        ExpectIntEQ(wc_ed25519_make_public(&key, pubKey, sizeof(pubKey)),
+            WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+        wc_ed25519_free(&key);
+    }
+#endif
 
     XMEMSET(&rng, 0, sizeof(WC_RNG));
     ExpectIntEQ(wc_ed25519_init(&key), 0);
