@@ -48,7 +48,10 @@
  * WOLFSSL_MLDSA_VERIFY_SMALL_MEM                         Default: OFF
  *   Compiles verification implementation that uses smaller amounts of memory.
  *   Holds c as the positions and signs of its non-zero coefficients and
- *   rebuilds NTT(c) for each row, unless WC_MLDSA_CACHE_PUB_VECTORS is set.
+ *   rebuilds NTT(c) for each row, unless WC_MLDSA_CACHE_PUB_VECTORS or
+ *   WOLFSSL_MLDSA_VERIFY_PRECOMP_A is set. The dense c costs one polynomial
+ *   of memory in the smallest and the WOLFSSL_MLDSA_SMALL_MEM_POLY64
+ *   verifiers.
  *   Matrix A is sampled straight into the multiply, unless
  *   WOLFSSL_MLDSA_SMALL_MEM_POLY64 is set, and w1 is hashed a row at a time.
  * WOLFSSL_MLDSA_VERIFY_SMALLEST_MEM                      Default: OFF

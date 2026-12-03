@@ -623,9 +623,12 @@ typedef struct wc_MlDsaParams {
 typedef struct wc_MlDsaParams MlDsaParams;
 #endif
 
-/* Small memory verify keeps c sparse unless NTT(t1) is cached. */
+/* Small memory verify keeps c sparse unless NTT(t1) is cached or A is
+ * precomputed: without the SHAKE128 sampling of A, rebuilding NTT(c) for every
+ * row is a large share of the verify time. */
 #if defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM) && \
-    !defined(WC_MLDSA_CACHE_PUB_VECTORS)
+    !defined(WC_MLDSA_CACHE_PUB_VECTORS) && \
+    !defined(WOLFSSL_MLDSA_VERIFY_PRECOMP_A)
     #define MLDSA_VERIFY_SPARSE_C
 #endif
 /* POLY64 applies to the small memory verify but not the smallest. */
