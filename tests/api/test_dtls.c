@@ -11307,6 +11307,8 @@ static int test_dtls13_hrr_cookie_age_ex(time_t skew, int stale)
     }
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
+    /* Restore the clock even when a check failed */
+    (void)wc_SetTimeCb(NULL);
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_free(ssl_s);
@@ -11369,6 +11371,8 @@ static int test_dtls12_cookie_age_ex(time_t skew, int stale)
     }
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
+    /* Restore the clock even when a check failed */
+    (void)wc_SetTimeCb(NULL);
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_free(ssl_s);
@@ -11438,6 +11442,8 @@ static int test_tls13_hrr_cookie_age_ex(time_t skew, int stale)
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     }
 
+    /* Restore the clock even when a check failed */
+    (void)wc_SetTimeCb(NULL);
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_free(ssl_s);
