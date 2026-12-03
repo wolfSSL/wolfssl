@@ -42,6 +42,7 @@ int test_dtls13_new_connection_id_not_negotiated(void);
 int test_dtls13_request_connection_id(void);
 int test_dtls13_cid_msg_malformed(void);
 int test_dtls_cid_negotiate_oversize(void);
+int test_dtls13_ch_legacy_version(void);
 int test_dtls13_cid_oversized_tx(void);
 int test_dtls13_cid_oversized_tx_post_hs(void);
 int test_dtls_version_checking(void);
@@ -254,6 +255,7 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
         TEST_DECL_GROUP("dtls", test_dtls13_request_connection_id),            \
         TEST_DECL_GROUP("dtls", test_dtls13_cid_msg_malformed),                \
         TEST_DECL_GROUP("dtls", test_dtls_cid_negotiate_oversize),             \
+        TEST_DECL_GROUP("dtls", test_dtls13_ch_legacy_version),                \
         TEST_DECL_GROUP("dtls", test_dtls13_cid_oversized_tx),                 \
         TEST_DECL_GROUP("dtls", test_dtls13_cid_oversized_tx_post_hs),         \
         TEST_DECL_GROUP("dtls", test_dtls_sctp_app_data_size),                 \

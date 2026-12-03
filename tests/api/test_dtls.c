@@ -1536,14 +1536,93 @@ int test_dtls_cid_negotiate_oversize(void)
 #endif
     }
 #if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_NO_TLS12)
-    /* Absent supported_versions with an invalid legacy 1.3 value: version can
-     * remain at its initial 1.3 value. Also repeat after a stateful HRR, so the
+    /* Absent supported_versions with an invalid legacy 1.3 value: the Hello is
+     * refused for its version. Also repeat after a stateful HRR, so the
      * previous Hello really did negotiate 1.3 and install the same TX CID. */
     ExpectIntEQ(test_dtls_cid_wire(client_hello, 0, 0, DTLS_CID_MAX_SIZE + 1,
-            DTLSv1_3_MINOR, 0, WC_NO_ERR_TRACE(DTLS_CID_ERROR)), TEST_SUCCESS);
+            DTLSv1_3_MINOR, 0, WC_NO_ERR_TRACE(VERSION_ERROR)), TEST_SUCCESS);
     ExpectIntEQ(test_dtls_cid_wire(client_hello, 0, 0, DTLS_CID_MAX_SIZE + 1,
-            DTLSv1_3_MINOR, 1, WC_NO_ERR_TRACE(DTLS_CID_ERROR)), TEST_SUCCESS);
+            DTLSv1_3_MINOR, 1, WC_NO_ERR_TRACE(VERSION_ERROR)), TEST_SUCCESS);
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A DTLS ClientHello whose legacy_version is newer than DTLS 1.2, or is not
+ * a DTLS version, is refused rather than negotiated. */
+int test_dtls13_ch_legacy_version(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    static const byte badVersions[][2] = {
+        { DTLS_MAJOR, DTLSv1_3_MINOR },
+        { SSLv3_MAJOR, DTLSv1_2_MINOR }
+    };
+    const int verOff = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    size_t i;
+#ifndef WOLFSSL_NO_TLS12
+    method_provider clientMethod = wolfDTLSv1_2_client_method;
+#else
+    method_provider clientMethod = wolfDTLSv1_3_client_method;
+#endif
+
+#ifndef WOLFSSL_NO_TLS12
+    /* A DTLS 1.2 legacy_version still negotiates DTLS 1.2. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLS_server_method), 0);
+    ExpectIntEQ(wolfSSL_disable_cookie(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_s), DTLS1_2_VERSION);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+#endif
+
+    for (i = 0; EXPECT_SUCCESS() &&
+            i < sizeof(badVersions) / sizeof(badVersions[0]); i++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, clientMethod, wolfDTLS_server_method), 0);
+        ExpectIntEQ(wolfSSL_disable_cookie(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        ExpectIntGT(test_ctx.s_len, verOff + 1);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_ctx.s_buff[verOff], DTLS_MAJOR);
+            ExpectIntEQ(test_ctx.s_buff[verOff + 1], DTLSv1_2_MINOR);
+            test_ctx.s_buff[verOff] = badVersions[i][0];
+            test_ctx.s_buff[verOff + 1] = badVersions[i][1];
+        }
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(VERSION_ERROR));
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }
