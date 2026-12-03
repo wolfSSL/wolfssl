@@ -6768,6 +6768,127 @@ int test_tls13_early_data(void)
     return EXPECT_RESULT();
 }
 
+/* A server may write before the client's Finished only when it did not ask
+ * for a client certificate. Once it has asked, nothing is sent until the
+ * client's CertificateVerify authenticates it. */
+int test_tls13_half_rtt_data_client_auth(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH)
+    const char msg[] = "server data";
+    char buf[64];
+    char certVerify[1024];
+    char finished[256];
+    int certVerifySz;
+    int finishedSz;
+    int msgCount;
+    int requestCert;
+#ifndef NO_RSA
+    const int lastMode = 2;
+#else
+    const int lastMode = 1;
+#endif
+
+    for (requestCert = 0; requestCert <= lastMode && !EXPECT_FAIL();
+            requestCert++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        if (requestCert) {
+            wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+                WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+        }
+        else {
+            wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+        }
+        if (requestCert == 2) {
+            ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile,
+                NULL), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            /* One write per message, so that some can be held back. */
+            ExpectIntEQ(wolfSSL_clear_group_messages(ssl_c), WOLFSSL_SUCCESS);
+        }
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+        if (!requestCert) {
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+                (int)sizeof(msg));
+        }
+        else if (requestCert == 1) {
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            /* The client answers with no certificate: the server fails the
+             * handshake, and the client never gets the data. */
+            ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WC_NO_ERR_TRACE(NO_PEER_CERT));
+            ExpectIntLE(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), 0);
+        }
+        else {
+            /* Hold back the client's CertificateVerify and Finished. */
+            ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+            msgCount = test_ctx.s_msg_count;
+            ExpectIntGE(msgCount, 3);
+            certVerifySz = (int)sizeof(certVerify);
+            finishedSz = (int)sizeof(finished);
+            ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, certVerify,
+                &certVerifySz, msgCount - 2), 0);
+            ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, finished,
+                &finishedSz, msgCount - 1), 0);
+            ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, msgCount - 1),
+                0);
+            ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, msgCount - 2),
+                0);
+
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WOLFSSL_ERROR_WANT_READ);
+
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, certVerify,
+                certVerifySz), 0);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, finished,
+                finishedSz), 0);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+                (int)sizeof(msg));
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Early data grouped with the ClientHello blocks. The retry sends the queued
  * record once, and the next write sends all of its data. */
 int test_tls13_early_data_group_write_retry(void)
