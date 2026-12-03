@@ -4634,6 +4634,9 @@ struct WOLFSSL_CTX {
     byte        internalCacheOff:1;
     byte        internalCacheLookupOff:1;
 #endif
+#if defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA)
+    byte        remSessCbSet:1;   /* remove callback was set at least once */
+#endif
     byte        sendVerify:2;     /* for client side (can not be single bit) */
     byte        haveRSA:1;        /* RSA available */
     byte        haveECC:1;        /* ECC available */
@@ -5466,6 +5469,7 @@ struct WOLFSSL_SESSION {
 #endif /* HAVE_EX_DATA */
 #if defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA)
     Rem_Sess_Cb        rem_sess_cb;
+    WOLFSSL_CTX*       rem_sess_ctx;      /* CTX that set rem_sess_cb */
 #endif /* HAVE_EXT_CACHE || HAVE_EX_DATA */
     void*              heap;
     /* WARNING The above fields (up to and including the heap) are not copied
@@ -5599,6 +5603,10 @@ WOLFSSL_LOCAL int TlsSessionCacheGetAndRdLock(const byte *id,
 WOLFSSL_LOCAL int TlsSessionCacheGetAndWrLock(const byte *id,
     WOLFSSL_SESSION **sess, word32 *lockedRow, byte side);
 WOLFSSL_LOCAL void EvictSessionFromCache(WOLFSSL_SESSION* session);
+#if !defined(NO_SESSION_CACHE) && \
+    (defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA))
+WOLFSSL_LOCAL void wolfssl_local_EvictCtxSessions(WOLFSSL_CTX* ctx);
+#endif
 WOLFSSL_TEST_VIS int wolfSSL_GetSessionFromCache(WOLFSSL* ssl, WOLFSSL_SESSION* output);
 WOLFSSL_LOCAL int wolfSSL_GetSessionFromInternalCache(WOLFSSL* ssl,
     WOLFSSL_SESSION* output);

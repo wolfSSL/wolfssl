@@ -3757,6 +3757,11 @@ void FreeSSL_Ctx(WOLFSSL_CTX* ctx)
 
     if (isZero) {
         WOLFSSL_MSG("CTX ref count down to 0, doing full free");
+#if !defined(NO_SESSION_CACHE) && \
+    (defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA))
+        if (ctx->remSessCbSet)
+            wolfssl_local_EvictCtxSessions(ctx);
+#endif
 #if defined(OPENSSL_EXTRA) && defined(WOLFCRYPT_HAVE_SRP) && \
     !defined(NO_SHA256) && !defined(WC_NO_RNG)
         if (ctx->srp != NULL) {
