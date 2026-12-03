@@ -82,6 +82,7 @@ PKCS7_SIGNED* wolfSSL_PKCS7_SIGNED_new(void)
             return NULL;
         }
     }
+    ((WOLFSSL_PKCS7*)pkcs7)->type = SIGNED_DATA;
     return pkcs7;
 }
 
