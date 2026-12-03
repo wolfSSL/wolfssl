@@ -20277,6 +20277,98 @@ int test_tls13_mldsa_sigalgs_compiled_levels(void)
     return EXPECT_RESULT();
 }
 
+/* A TLS 1.2 client offers neither ML-DSA nor Falcon signature schemes. */
+int test_tls13_pq_sigalgs_not_offered_in_tls12(void)
+{
+    EXPECT_DECLS;
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT) && \
+    (defined(WOLFSSL_HAVE_MLDSA) || defined(HAVE_FALCON))
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    const Suites* suites = NULL;
+    int found = 0;
+    word16 i;
+    byte major;
+    byte minor;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (ssl != NULL)
+        suites = WOLFSSL_SUITES(ssl);
+    ExpectNotNull(suites);
+    for (i = 0; (suites != NULL) && (i + 1 < suites->hashSigAlgoSz); i += 2) {
+        major = suites->hashSigAlgo[i];
+        minor = suites->hashSigAlgo[i + 1];
+        if (((major == MLDSA_SA_MAJOR) &&
+                ((minor == MLDSA_44_SA_MINOR) ||
+                 (minor == MLDSA_65_SA_MINOR) ||
+                 (minor == MLDSA_87_SA_MINOR))) ||
+            ((major == FALCON_SA_MAJOR) &&
+                ((minor == FALCON_LEVEL1_SA_MINOR) ||
+                 (minor == FALCON_LEVEL5_SA_MINOR)))) {
+            found = 1;
+        }
+    }
+    ExpectIntEQ(found, 0);
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A TLS 1.2 ML-DSA client given a CertificateRequest listing mldsa_44 first
+ * finds no usable scheme and fails with INVALID_PARAMETER. */
+int test_tls13_mldsa_tls12_client_cert_rejected(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_NO_ML_DSA_44) && \
+    !defined(WOLFSSL_MLDSA_FIPS204_DRAFT) && \
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_MLDSA_NO_ASN1) && !defined(NO_RSA) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    Suites* suites = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfSSLv23_server_method), 0);
+    if (ssl_s != NULL)
+        suites = (Suites*)WOLFSSL_SUITES(ssl_s);
+    ExpectNotNull(suites);
+    ExpectIntLE(suites->hashSigAlgoSz + 2, WOLFSSL_MAX_SIGALGO);
+    if (EXPECT_SUCCESS()) {
+        XMEMMOVE(suites->hashSigAlgo + 2, suites->hashSigAlgo,
+            suites->hashSigAlgoSz);
+        suites->hashSigAlgo[0] = MLDSA_SA_MAJOR;
+        suites->hashSigAlgo[1] = MLDSA_44_SA_MINOR;
+        suites->hashSigAlgoSz += 2;
+        suites->setSuites = 1;
+    }
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c,
+        "./certs/mldsa/mldsa44-cert.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c,
+        "./certs/mldsa/mldsa44-key.der", WOLFSSL_FILETYPE_ASN1),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(INVALID_PARAMETER));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A refused KeyUpdate send is reported and sent by the next write. */
 int test_tls13_update_keys_want_write(void)
 {

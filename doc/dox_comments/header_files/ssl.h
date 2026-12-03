@@ -16825,7 +16825,7 @@ int  wolfSSL_request_certificate(WOLFSSL* ssl);
     "ECDSA-BRAINPOOL+SHAxxx" adds the RFC 8734 scheme for brainpoolP256r1,
     brainpoolP384r1 or brainpoolP512r1 with SHA256, SHA384 or SHA512
     respectively; with any other digest, such as "ECDSA-BRAINPOOL+SHA1", the
-    call fails.
+    call fails. ML-DSA schemes are used in TLS 1.3 only.
 
     \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created with
     wolfSSL_CTX_new().
