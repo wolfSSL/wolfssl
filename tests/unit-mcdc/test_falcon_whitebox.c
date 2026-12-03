@@ -179,7 +179,12 @@ static int wb_keygen_draw_limits(WC_RNG* rng)
             int found = 0;
             int ret;
 
-            for (attempt = 0; attempt < 8 && !found; attempt++) {
+            /* Whether a random key leaves room for a +-16 coefficient under
+             * the norm and orthogonalized-norm bounds is luck: about 40% of
+             * keys need a retry, and each further retry fails with about the
+             * same odds. 8 attempts failed about 1 run in 100 (4 searches per
+             * run); 64 makes that negligible, and on average costs 1.7. */
+            for (attempt = 0; attempt < 64 && !found; attempt++) {
                 sword8* target = poly == 0 ? seedF : seedG;
                 sword8 limit = (sword8)(negative ? -16 : 16);
 

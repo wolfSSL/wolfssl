@@ -7034,6 +7034,7 @@ void bench_aesofb(int useDeviceID)
 
 
 #ifdef WOLFSSL_AES_XTS
+#if defined(WOLFSSL_AES_128) || defined(WOLFSSL_AES_256)
 #ifdef WOLFSSL_AESXTS_STREAM
 static void bench_aesxts_key(const byte* key, word32 keySz, const char* encLbl,
     const char* decLbl, const char* streamEncLbl, const char* streamDecLbl)
@@ -7243,7 +7244,12 @@ static void bench_aesxts_key(const byte* key, word32 keySz, const char* encLbl,
 #endif
     }
 #endif /* WOLFSSL_AESXTS_STREAM */
+#else
+    (void)decLbl;
+#ifdef WOLFSSL_AESXTS_STREAM
+    (void)streamDecLbl;
 #endif
+#endif /* HAVE_AES_DECRYPT */
 
 exit:
 
@@ -7252,6 +7258,7 @@ exit:
     WC_FREE_XTS(aes, HEAP_HINT);
 #endif
 }
+#endif /* WOLFSSL_AES_128 || WOLFSSL_AES_256 */
 
 void bench_aesxts(void)
 {
