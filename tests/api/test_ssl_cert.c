@@ -7093,3 +7093,56 @@ int test_ssl_cert_decision_coverage(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* Replacing a software key on a CTX with a key ID or label must not leave the
+ * old key's blinding mask behind. */
+int test_wolfSSL_CTX_use_PrivateKey_Id_after_key(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLF_PRIVATE_KEY_ID) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    static const unsigned char id[] = { 0x01, 0x02, 0x03, 0x04 };
+    static const char label[] = "key";
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_Id(ctx, id, (long)sizeof(id), 7),
+        WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_BLIND_PRIVATE_KEY
+    if (ctx != NULL) {
+        ExpectNull(ctx->privateKeyMask);
+    }
+#endif
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (ssl != NULL) {
+        ExpectNotNull(ssl->buffers.key);
+    }
+    if ((ssl != NULL) && (ssl->buffers.key != NULL)) {
+        ExpectIntEQ(ssl->buffers.key->length, sizeof(id));
+    }
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_Label(ctx, label, 7),
+        WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_BLIND_PRIVATE_KEY
+    if (ctx != NULL) {
+        ExpectNull(ctx->privateKeyMask);
+    }
+#endif
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if ((ssl != NULL) && (ssl->buffers.key != NULL)) {
+        ExpectIntEQ(ssl->buffers.key->length, sizeof(label));
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}

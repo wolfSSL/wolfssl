@@ -24,6 +24,7 @@
 
 int test_wolfSSL_cert_api_arg_guards(void);
 int test_ssl_cert_decision_coverage(void);
+int test_wolfSSL_CTX_use_PrivateKey_Id_after_key(void);
 int test_wolfSSL_crl_ocsp_api_arg_guards(void);
 int test_wolfSSL_ocsp_stapling_accessors(void);
 int test_wolfSSL_crl_io_mock(void);
@@ -165,6 +166,8 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_load_from_fifo),              \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_dtls_api_more_guards),              \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_alloc_failure_sweep), \
-        TEST_DECL_GROUP("ssl_cert", test_ssl_cert_decision_coverage)
+        TEST_DECL_GROUP("ssl_cert", test_ssl_cert_decision_coverage),          \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_CTX_use_PrivateKey_Id_after_key)
 
 #endif /* TESTS_API_SSL_CERT_H */
