@@ -704,3 +704,34 @@ int test_ssl_crl_ocsp_decision_coverage(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* Replaces a monitored CRL path while the monitor thread reloads from it. The
+ * thread must not use the freed path. Needs a sanitizer to catch that. */
+int test_wolfSSL_CTX_LoadCRL_monitor_path_replace(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CRL) && defined(HAVE_CRL_MONITOR) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR) && \
+    !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    const char* path = "./certs/crl";
+    const char* file = "./certs/crl/crl.pem";
+    int i;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, path, WOLFSSL_FILETYPE_PEM,
+        WOLFSSL_CRL_MONITOR | WOLFSSL_CRL_START_MON), WOLFSSL_SUCCESS);
+    for (i = 0; i < 50 && !EXPECT_FAIL(); i++) {
+        /* Closing a file opened for writing wakes the monitor. Nothing is
+         * written. */
+        XFILE f = XFOPEN(file, "ab");
+
+        if (f != XBADFILE)
+            XFCLOSE(f);
+        ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, path, WOLFSSL_FILETYPE_PEM,
+            WOLFSSL_CRL_MONITOR), WOLFSSL_SUCCESS);
+    }
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
