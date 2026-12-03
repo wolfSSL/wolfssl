@@ -39,6 +39,9 @@ basicConstraints = CA:TRUE,,pathlen:1
 [ bad_pathlen ]
 basicConstraints = CA:TRUE, pathlen:128
 
+[ bad_pathlen_noca ]
+basicConstraints = CA:FALSE, pathlen:1
+
 [ bad_skid ]
 subjectKeyIdentifier = 01 02
 
