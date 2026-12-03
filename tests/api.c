@@ -2264,6 +2264,67 @@ static int test_dual_alg_support(void)
 
     return EXPECT_RESULT();
 }
+
+static int dual_alg_parse(byte* der, int derSz, int verify,
+                          WOLFSSL_CERT_MANAGER* cm)
+{
+    DecodedCert cert;
+    int ret;
+
+    wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+    ret = wc_ParseCert(&cert, CERT_TYPE, verify, cm);
+    wc_FreeDecodedCert(&cert);
+    return ret;
+}
+
+/* VERIFY_NAME means the native signature was checked by the caller; the
+ * alternative signature must still be checked. */
+static int test_dual_alg_verify_name(void)
+{
+    EXPECT_DECLS;
+    char keyFile[] = "./certs/ca-key.der";
+    char sapkiFile[] = "./certs/ecc-keyPub.der";
+    char altPrivFile[] = "./certs/ecc-key.der";
+    char wrongPrivFile[] = "./certs/ecc-client-key.der";
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte *root = NULL;
+    int rootSz = 0;
+    byte *good = NULL;
+    int goodSz = 0;
+    byte *bad = NULL;
+    int badSz = 0;
+
+    rootSz = do_dual_alg_root_certgen(&root, keyFile, sapkiFile, altPrivFile);
+    ExpectIntGT(rootSz, 0);
+    if (EXPECT_SUCCESS()) {
+        goodSz = do_dual_alg_server_certgen(&good, keyFile, sapkiFile,
+            altPrivFile, keyFile, root, rootSz);
+    }
+    ExpectIntGT(goodSz, 0);
+    if (EXPECT_SUCCESS()) {
+        badSz = do_dual_alg_server_certgen(&bad, keyFile, sapkiFile,
+            wrongPrivFile, keyFile, root, rootSz);
+    }
+    ExpectIntGT(badSz, 0);
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY, cm), 0);
+    ExpectIntEQ(dual_alg_parse(good, goodSz, VERIFY_NAME, cm), 0);
+    ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(dual_alg_parse(bad, badSz, VERIFY_NAME, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+
+    wolfSSL_CertManagerFree(cm);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return EXPECT_RESULT();
+}
 #else
 static int test_dual_alg_support(void)
 {
@@ -2271,6 +2332,11 @@ static int test_dual_alg_support(void)
 }
 
 static int test_dual_alg_crit_ext_support(void)
+{
+    return TEST_SKIPPED;
+}
+
+static int test_dual_alg_verify_name(void)
 {
     return TEST_SKIPPED;
 }
@@ -49731,6 +49797,7 @@ TEST_CASE testCases[] = {
 
     TEST_DECL(test_dual_alg_support),
     TEST_DECL(test_dual_alg_crit_ext_support),
+    TEST_DECL(test_dual_alg_verify_name),
     TEST_DECL(test_dual_alg_ctx_alt_key),
 
     TEST_DECL(test_dual_alg_ecdsa_mldsa),

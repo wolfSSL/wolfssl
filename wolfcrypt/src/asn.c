@@ -26492,6 +26492,34 @@ static int GeneratePreTBSBuffer(DecodedCert* cert, byte** derOut)
     *derOut = der;
     return ret;
 }
+
+static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
+                               word32 keySz, word32 keyOID)
+{
+    int   ret;
+    byte* der;
+
+    if (!cert->extAltSigAlgSet || !cert->extAltSigValSet) {
+        return 0;
+    }
+
+    ret = GeneratePreTBSBuffer(cert, &der);
+    if (ret > 0) {
+        ret = ConfirmSignature(&cert->sigCtx, der, (word32)ret, key, keySz,
+                keyOID, cert->altSigValDer, cert->altSigValLen,
+                cert->altSigAlgOID, NULL, 0, NULL);
+        XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
+    }
+
+    if (ret != 0) {
+        WOLFSSL_MSG("Confirm alternative signature failed");
+        WOLFSSL_ERROR_VERBOSE(ret);
+    }
+    else {
+        WOLFSSL_MSG("Alt signature has been verified!");
+    }
+    return ret;
+}
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
 
 #if defined(HAVE_RPK)
@@ -27291,33 +27319,27 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 sigKeySz = cert->ca->pubKeySize;
 
             #ifdef WOLFSSL_DUAL_ALG_CERTS
-                if ((ret == 0) && cert->extAltSigAlgSet &&
-                    cert->extAltSigValSet) {
-                    word32 derSz;
-                    byte*  der;
-
-                    ret = GeneratePreTBSBuffer(cert, &der);
-                    if (ret > 0) {
-                        derSz = (word32)ret;
-                        ret = ConfirmSignature(&cert->sigCtx, der, derSz,
-                                cert->ca->sapkiDer, cert->ca->sapkiLen,
-                                cert->ca->sapkiOID, cert->altSigValDer,
-                                cert->altSigValLen, cert->altSigAlgOID,
-                                NULL, 0, NULL);
-                        XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
-                    }
-
+                if (ret == 0) {
+                    ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
+                            cert->ca->sapkiLen, cert->ca->sapkiOID);
                     if (ret != 0) {
-                        WOLFSSL_MSG("Confirm alternative signature failed");
-                        WOLFSSL_ERROR_VERBOSE(ret);
                         return ret;
-                    }
-                    else {
-                        WOLFSSL_MSG("Alt signature has been verified!");
                     }
                 }
             #endif /* WOLFSSL_DUAL_ALG_CERTS */
             }
+        #ifdef WOLFSSL_DUAL_ALG_CERTS
+            /* The caller checked the native signature only. */
+            else if (verify == VERIFY_NAME) {
+                if (ret == 0) {
+                    ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
+                            cert->ca->sapkiLen, cert->ca->sapkiOID);
+                    if (ret != 0) {
+                        return ret;
+                    }
+                }
+            }
+        #endif /* WOLFSSL_DUAL_ALG_CERTS */
         } /* cert->ca */
 #ifdef WOLFSSL_CERT_REQ
         else if (type == CERTREQ_TYPE) {
@@ -27344,29 +27366,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             sigKeySz = cert->pubKeySize;
 
         #ifdef WOLFSSL_DUAL_ALG_CERTS
-            if ((ret == 0) && cert->extAltSigAlgSet &&
-                cert->extAltSigValSet) {
-                word32 derSz;
-                byte*  der;
-
-                ret = GeneratePreTBSBuffer(cert, &der);
-                if (ret > 0) {
-                    derSz = (word32)ret;
-                    ret = ConfirmSignature(&cert->sigCtx, der, derSz,
-                            cert->sapkiDer, cert->sapkiLen,
-                            cert->sapkiOID, cert->altSigValDer,
-                            cert->altSigValLen, cert->altSigAlgOID,
-                            NULL, 0, NULL);
-                    XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
-                }
-
+            if (ret == 0) {
+                ret = ConfirmAltSignature(cert, cert->sapkiDer, cert->sapkiLen,
+                        cert->sapkiOID);
                 if (ret != 0) {
-                    WOLFSSL_MSG("Confirm alternative signature failed");
-                    WOLFSSL_ERROR_VERBOSE(ret);
                     return ret;
-                }
-                else {
-                    WOLFSSL_MSG("Alt signature has been verified!");
                 }
             }
         #endif /* WOLFSSL_DUAL_ALG_CERTS */
