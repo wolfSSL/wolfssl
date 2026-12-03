@@ -1571,6 +1571,35 @@ int test_wc_RsaFunctionCheckIn_OversizedModulus(void)
     return EXPECT_RESULT();
 } /* END test_wc_RsaFunctionCheckIn_OversizedModulus */
 
+/* The Xilinx AF_ALG backend takes a 32-bit public exponent and rejects a wider
+ * one. */
+int test_wc_RsaFunction_AfalgXilinxWideExponent(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_RSA) && defined(WOLFSSL_AFALG_XILINX_RSA) && \
+    !defined(HAVE_FIPS)
+    RsaKey key;
+    byte n[256];
+    byte in[256];
+    byte out[256];
+    word32 outSz = (word32)sizeof(out);
+    const byte e[] = { 0x01, 0x00, 0x00, 0x00, 0x01 };
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(n, 0xC3, sizeof(n));
+    XMEMSET(in, 0, sizeof(in));
+    in[sizeof(in) - 1] = 2;
+
+    ExpectIntEQ(wc_InitRsaKey(&key, HEAP_HINT), 0);
+    ExpectIntEQ(wc_RsaPublicKeyDecodeRaw(n, (word32)sizeof(n), e,
+        (word32)sizeof(e), &key), 0);
+    ExpectIntEQ(wc_RsaFunction(in, (word32)sizeof(in), out, &outSz,
+        RSA_PUBLIC_ENCRYPT, &key, NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Test wc_RsaKeyToDer with an mp_int large enough to wrap size calculations.
  */
