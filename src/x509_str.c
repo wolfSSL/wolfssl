@@ -109,7 +109,8 @@ void wolfSSL_X509_STORE_CTX_free(WOLFSSL_X509_STORE_CTX* ctx)
 
 #ifdef OPENSSL_EXTRA
 
-#if defined(SESSION_CERTS) || defined(WOLFSSL_SIGNER_DER_CERT)
+#if (defined(SESSION_CERTS) && defined(KEEP_PEER_CERT)) || \
+    defined(WOLFSSL_SIGNER_DER_CERT)
 
 /* Decode a cert like the CertManager does, with its unknown extension
  * callback. */
@@ -215,7 +216,7 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
 
     return ret;
 }
-#endif /* SESSION_CERTS || WOLFSSL_SIGNER_DER_CERT */
+#endif /* (SESSION_CERTS && KEEP_PEER_CERT) || WOLFSSL_SIGNER_DER_CERT */
 
 WOLFSSL_X509_STORE_CTX* wolfSSL_X509_STORE_CTX_new(void)
 {
@@ -1198,7 +1199,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                                      ctx->current_cert, ctx->chain);
         if (ret == WOLFSSL_SUCCESS) {
             if (ctx->current_cert == issuer) {
-                X509StoreChainPush(ctx->chain, ctx->current_cert);
+                ret = X509StoreChainPush(ctx->chain, ctx->current_cert);
+                if (ret != WOLFSSL_SUCCESS)
+                    goto exit;
                 break;
             }
 
@@ -1265,7 +1268,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 continue;
             }
             /* Add it to the current chain and look at the issuer cert next */
-            X509StoreChainPush(ctx->chain, ctx->current_cert);
+            ret = X509StoreChainPush(ctx->chain, ctx->current_cert);
+            if (ret != WOLFSSL_SUCCESS)
+                goto exit;
             ctx->current_cert = issuer;
         }
         else if (ret == WC_NO_ERR_TRACE(WOLFSSL_FAILURE)) {
@@ -1334,7 +1339,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 if (X509StoreCertPartialChainEnabled(ctx) &&
                     X509StoreCertIsTrusted(ctx->store, ctx->current_cert,
                         origTrustedSk)) {
-                    X509StoreChainPush(ctx->chain, ctx->current_cert);
+                    ret = X509StoreChainPush(ctx->chain, ctx->current_cert);
+                    if (ret != WOLFSSL_SUCCESS)
+                        goto exit;
                     /* Clear error set by the failed X509StoreVerifyCert
                      * attempt; the partial-chain fallback accepted the
                      * chain at a caller-trusted certificate. */
@@ -1355,10 +1362,12 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             }
 
             /* Cert verified, finish building the chain */
-            X509StoreChainPush(ctx->chain, ctx->current_cert);
-            if (issuer != NULL) {
-                X509StoreChainPush(ctx->chain, issuer);
+            ret = X509StoreChainPush(ctx->chain, ctx->current_cert);
+            if ((ret == WOLFSSL_SUCCESS) && (issuer != NULL)) {
+                ret = X509StoreChainPush(ctx->chain, issuer);
             }
+            if (ret != WOLFSSL_SUCCESS)
+                goto exit;
 
             done = 1;
         }

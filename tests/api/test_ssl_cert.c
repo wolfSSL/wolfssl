@@ -1692,10 +1692,166 @@ int test_wolfSSL_get0_verified_chain(void)
         ExpectPtrEq(ssl_c->verifiedChain, chain);
     }
 
+    /* A call that fails verification keeps the chain of the earlier call. */
+    ExpectIntEQ(wolfSSL_CTX_UnloadCAs(ctx_c), WOLFSSL_SUCCESS);
+    ExpectNull(wolfSSL_get0_verified_chain(ssl_c));
+    if (ssl_c != NULL) {
+        ExpectPtrEq(ssl_c->verifiedChain, chain);
+    }
+    ExpectIntGT(wolfSSL_sk_X509_num(chain), 0);
+
     wolfSSL_free(ssl_s);
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_s);
     wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(SESSION_CERTS) && \
+    defined(OPENSSL_EXTRA) && defined(KEEP_PEER_CERT) && \
+    defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_TLS)
+/* One path for wolfSSL_get0_verified_chain() to report. Lists end at NULL. */
+typedef struct test_verified_chain_case {
+    const char* desc;
+    const char* serverKey;
+    const char* serverCerts[3]; /* sent by the server, its own first */
+    const char* trustCerts[3];  /* trusted by the client besides caCertFile */
+    const char* expected[5];    /* the verified chain, leaf first */
+    int trustUnverified;        /* load trustCerts with verification off */
+} test_verified_chain_case;
+
+/* Run one handshake and compare the verified chain with the expected one. */
+static int test_verified_chain_case_run(const test_verified_chain_case* tc)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLF_STACK_OF(WOLFSSL_X509)* chain = NULL;
+    WOLFSSL_X509* x509 = NULL;
+    const int chainMax = (int)XELEM_CNT(tc->serverCerts) * MAX_X509_SIZE;
+    byte* chainDer = NULL;
+    int chainSz = 0;
+    const byte* der = NULL;
+    int derSz = 0;
+    int sent;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+    /* The server's certificates as one DER chain, its own first. */
+    ExpectNotNull(chainDer = (byte*)XMALLOC((size_t)chainMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    for (i = 0; tc->serverCerts[i] != NULL; i++) {
+        ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+            tc->serverCerts[i], WOLFSSL_FILETYPE_PEM));
+        ExpectNotNull(der = wolfSSL_X509_get_der(x509, &derSz));
+        ExpectIntLE(chainSz + derSz, chainMax);
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(chainDer + chainSz, der, (size_t)derSz);
+            chainSz += derSz;
+        }
+        wolfSSL_X509_free(x509);
+        x509 = NULL;
+    }
+    sent = i;
+    ExpectIntEQ(wolfSSL_use_certificate_chain_buffer_format(ssl_s, chainDer,
+        chainSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, tc->serverKey,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+
+    /* A CA whose issuer is not trusted only loads with verification off. */
+    if (tc->trustUnverified) {
+        wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_NONE, NULL);
+    }
+    for (i = 0; tc->trustCerts[i] != NULL; i++) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, tc->trustCerts[i],
+            NULL), WOLFSSL_SUCCESS);
+    }
+    wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_PEER, NULL);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_chain_count(wolfSSL_get_peer_chain(ssl_c)), sent);
+
+    ExpectNotNull(chain = wolfSSL_get0_verified_chain(ssl_c));
+    for (i = 0; (tc->expected[i] != NULL) && EXPECT_SUCCESS(); i++) {
+        ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+            tc->expected[i], WOLFSSL_FILETYPE_PEM));
+        ExpectIntEQ(wolfSSL_X509_cmp(wolfSSL_sk_X509_value(chain, i), x509), 0);
+        wolfSSL_X509_free(x509);
+        x509 = NULL;
+    }
+    ExpectIntEQ(wolfSSL_sk_X509_num(chain), i);
+
+    XFREE(chainDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Test that the verified chain is the path verification built.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_get0_verified_chain_path(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(SESSION_CERTS) && \
+    defined(OPENSSL_EXTRA) && defined(KEEP_PEER_CERT) && \
+    defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_TLS)
+    static const test_verified_chain_case cases[] = {
+    #ifdef HAVE_ECC
+        { "unrelated CA sent, trusted", "./certs/server-key.pem",
+          { "./certs/server-cert.pem", "./certs/ca-ecc-cert.pem", NULL },
+          { "./certs/ca-ecc-cert.pem", NULL },
+          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0 },
+    #ifdef WOLFSSL_ALT_CERT_CHAINS
+        /* The handshake skips the CA it cannot verify. */
+        { "unrelated CA sent, untrusted", "./certs/server-key.pem",
+          { "./certs/server-cert.pem", "./certs/ca-ecc-cert.pem", NULL },
+          { NULL },
+          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0 },
+    #endif
+    #endif
+        { "path ends at a trusted intermediate", "./certs/server-key.pem",
+          { "./certs/intermediate/server-int-cert.pem", NULL },
+          { "./certs/intermediate/ca-int-cert.pem",
+            "./certs/intermediate/ca-int2-cert.pem", NULL },
+          { "./certs/intermediate/server-int-cert.pem",
+            "./certs/intermediate/ca-int2-cert.pem",
+            "./certs/intermediate/ca-int-cert.pem",
+            "./certs/ca-cert.pem", NULL }, 0 },
+    #ifdef HAVE_ECC
+        /* ca-ecc-same-dn has the name of ca-int-ecc's issuer, another key. */
+        { "root with the issuer's name but another key",
+          "./certs/ecc-key.pem",
+          { "./certs/intermediate/server-int-ecc-cert.pem",
+            "./certs/intermediate/ca-int2-ecc-cert.pem", NULL },
+          { "./certs/intermediate/ca-int-ecc-cert.pem",
+            "./certs/intermediate/ca-ecc-same-dn-cert.pem", NULL },
+          { "./certs/intermediate/server-int-ecc-cert.pem",
+            "./certs/intermediate/ca-int2-ecc-cert.pem",
+            "./certs/intermediate/ca-int-ecc-cert.pem", NULL }, 1 },
+    #endif
+    };
+    size_t i;
+
+    for (i = 0; (i < XELEM_CNT(cases)) && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_verified_chain_case_run(&cases[i]), TEST_SUCCESS);
+        if (!EXPECT_SUCCESS()) {
+            fprintf(stderr, "\nverified chain case failed: %s\n",
+                cases[i].desc);
+        }
+    }
 #endif
     return EXPECT_RESULT();
 }
