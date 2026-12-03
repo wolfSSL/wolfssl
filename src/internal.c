@@ -9928,11 +9928,7 @@ void FreeKey(WOLFSSL* ssl, int type, void** pKey)
             case DYNAMIC_TYPE_RSA:
             #if defined(WC_RSA_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
                 defined(WC_ASYNC_ENABLE_RSA)
-                if (((RsaKey*)*pKey)->nb != NULL) {
-                    XFREE(((RsaKey*)*pKey)->nb, ssl->heap,
-                          DYNAMIC_TYPE_TMP_BUFFER);
-                    ((RsaKey*)*pKey)->nb = NULL;
-                }
+                WOLFSSL_FREE_NB_CTX(((RsaKey*)*pKey)->nb, ssl->heap);
             #endif /* WC_RSA_NONBLOCK && WOLFSSL_ASYNC_CRYPT_SW &&
                       WC_ASYNC_ENABLE_RSA */
                 wc_FreeRsaKey((RsaKey*)*pKey);
@@ -9942,10 +9938,8 @@ void FreeKey(WOLFSSL* ssl, int type, void** pKey)
             case DYNAMIC_TYPE_ECC:
             #if defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
                 defined(WC_ASYNC_ENABLE_ECC)
-                if (((ecc_key*)*pKey)->nb_ctx != NULL) {
-                    XFREE(((ecc_key*)*pKey)->nb_ctx, ((ecc_key*)*pKey)->heap,
-                          DYNAMIC_TYPE_TMP_BUFFER);
-                }
+                WOLFSSL_FREE_NB_CTX(((ecc_key*)*pKey)->nb_ctx,
+                    ((ecc_key*)*pKey)->heap);
             #endif /* WC_ECC_NONBLOCK && WOLFSSL_ASYNC_CRYPT_SW &&
                       WC_ASYNC_ENABLE_ECC */
                 wc_ecc_free((ecc_key*)*pKey);
@@ -9960,10 +9954,8 @@ void FreeKey(WOLFSSL* ssl, int type, void** pKey)
             case DYNAMIC_TYPE_CURVE25519:
             #if defined(WC_X25519_NONBLOCK) && \
                 defined(WOLFSSL_ASYNC_CRYPT_SW)
-                if (((curve25519_key*)*pKey)->nb_ctx != NULL) {
-                    XFREE(((curve25519_key*)*pKey)->nb_ctx, ssl->heap,
-                          DYNAMIC_TYPE_TMP_BUFFER);
-                }
+                WOLFSSL_FREE_NB_CTX(((curve25519_key*)*pKey)->nb_ctx,
+                    ssl->heap);
             #endif
                 wc_curve25519_free((curve25519_key*)*pKey);
                 break;
@@ -9997,11 +9989,7 @@ void FreeKey(WOLFSSL* ssl, int type, void** pKey)
             case DYNAMIC_TYPE_DH:
             #if defined(WC_DH_NONBLOCK) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
                 defined(WC_ASYNC_ENABLE_DH)
-                if (((DhKey*)*pKey)->nb != NULL) {
-                    XFREE(((DhKey*)*pKey)->nb, ssl->heap,
-                          DYNAMIC_TYPE_TMP_BUFFER);
-                    ((DhKey*)*pKey)->nb = NULL;
-                }
+                WOLFSSL_FREE_NB_CTX(((DhKey*)*pKey)->nb, ssl->heap);
             #endif /* WC_DH_NONBLOCK && WOLFSSL_ASYNC_CRYPT_SW &&
                       WC_ASYNC_ENABLE_DH */
                 wc_FreeDhKey((DhKey*)*pKey);
@@ -10351,7 +10339,7 @@ static int ReuseKey(WOLFSSL* ssl, int type, void* pKey)
                     ret = wc_RsaSetNonBlock((RsaKey*)pKey, rsaNb);
                 }
                 if (ret != 0) {
-                    XFREE(rsaNb, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    WOLFSSL_FREE_NB_CTX(rsaNb, ssl->heap);
                 }
             }
         #endif
@@ -10374,7 +10362,7 @@ static int ReuseKey(WOLFSSL* ssl, int type, void* pKey)
                     ret = wc_ecc_set_nonblock((ecc_key*)pKey, eccNbCtx);
                 }
                 if (ret != 0) {
-                    XFREE(eccNbCtx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    WOLFSSL_FREE_NB_CTX(eccNbCtx, ssl->heap);
                 }
             }
         #endif
@@ -10404,7 +10392,7 @@ static int ReuseKey(WOLFSSL* ssl, int type, void* pKey)
                         x25519NbCtx);
                 }
                 if (ret != 0) {
-                    XFREE(x25519NbCtx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    WOLFSSL_FREE_NB_CTX(x25519NbCtx, ssl->heap);
                 }
             }
         #endif
