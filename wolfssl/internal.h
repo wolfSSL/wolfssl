@@ -5249,6 +5249,12 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                                                     const byte* derCert,
                                                     int derLen);
 #endif /* WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION */
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(__APPLE__) && \
+    defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+WOLFSSL_TEST_VIS int wolfSSL_local_MacTrustSettingsIsRoot(
+    const void* const* settings, int cnt, int side);
+#endif
 
 /* All cipher suite related info
  * Keep as a constant size (no ifdefs) for session export */

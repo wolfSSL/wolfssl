@@ -47,6 +47,12 @@
 #if defined(__APPLE__)
 #if defined(HAVE_SECURITY_SECTRUSTSETTINGS_H)
 #include <Security/SecTrustSettings.h>
+#include <Security/SecPolicy.h>
+#include <AvailabilityMacros.h>
+/* The use of a policy can be read from OS X 10.7. */
+#if MAC_OS_X_VERSION_MIN_REQUIRED >= 1070
+    #define WOLFSSL_MAC_POLICY_PROPERTIES
+#endif
 #endif /* HAVE_SECURITY_SECTRUSTSETTINGS_H */
 #ifdef WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION
 #include <CoreFoundation/CoreFoundation.h>
@@ -3723,6 +3729,302 @@ static int LoadSystemCaCertsWindows(WOLFSSL_CTX* ctx, byte* loaded)
 
 #if defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) \
   && !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+
+/* No trust setting of a domain applies to using a certificate for TLS. */
+#define MAC_TRUST_NONE  0
+/* A trust setting of a domain makes the certificate a root for TLS. */
+#define MAC_TRUST_ROOT  1
+/* A trust setting of a domain denies the certificate. */
+#define MAC_TRUST_DENY  2
+
+/* Read a number of a trust setting.
+ *
+ * @param [in]      setting  Usage constraints dictionary of a trust setting.
+ * @param [in]      key      Key of the number.
+ * @param [in, out] val      Value of the number. Unchanged when not present.
+ * @return  1 when not present or read.
+ * @return  0 when the value is not a number.
+ */
+static int MacTrustSettingNum(CFDictionaryRef setting, CFStringRef key,
+    SInt64* val)
+{
+    int ret = 1;
+    CFTypeRef num = CFDictionaryGetValue(setting, key);
+
+    if (num != NULL) {
+        ret = (CFGetTypeID(num) == CFNumberGetTypeID()) &&
+            CFNumberGetValue((CFNumberRef)num, kCFNumberSInt64Type, val);
+    }
+
+    return ret;
+}
+
+/* The use of a policy, when not to verify the TLS peers of one side. */
+#define MAC_POLICY_NOT_TLS  (-1)
+#define MAC_POLICY_UNKNOWN  (-2)
+
+/* Identifiers of the TLS policy of one side, known from macOS 15.4. */
+#define MAC_POLICY_OID_SSL_SERVER  CFSTR("1.2.840.113635.100.1.3.1")
+#define MAC_POLICY_OID_SSL_CLIENT  CFSTR("1.2.840.113635.100.1.3.2")
+
+/* Get the side of a connection that verifies its peer with a policy.
+ *
+ * @param [in] policy  Policy of a trust setting.
+ * @return  WOLFSSL_CLIENT_END or WOLFSSL_SERVER_END for a TLS policy.
+ * @return  MAC_POLICY_NOT_TLS for a policy that is for another use.
+ * @return  MAC_POLICY_UNKNOWN when the use of the policy can't be read.
+ */
+static int MacPolicyVerifier(CFTypeRef policy)
+{
+    int ret = MAC_POLICY_UNKNOWN;
+#ifdef WOLFSSL_MAC_POLICY_PROPERTIES
+    CFDictionaryRef props = NULL;
+    CFTypeRef oid = NULL;
+
+    if (CFGetTypeID(policy) == SecPolicyGetTypeID()) {
+        props = SecPolicyCopyProperties((SecPolicyRef)policy);
+    }
+    if (props != NULL) {
+        oid = CFDictionaryGetValue(props, kSecPolicyOid);
+    }
+    if (oid != NULL) {
+        ret = MAC_POLICY_NOT_TLS;
+        /* Server and client policies can have the one identifier. */
+        if (CFEqual(oid, kSecPolicyAppleSSL)) {
+            /* A policy for client certificates is the server's to use. */
+            ret = (CFDictionaryGetValue(props, kSecPolicyClient) ==
+                kCFBooleanTrue) ? WOLFSSL_SERVER_END : WOLFSSL_CLIENT_END;
+        }
+        else if (CFEqual(oid, MAC_POLICY_OID_SSL_SERVER)) {
+            ret = WOLFSSL_CLIENT_END;
+        }
+        else if (CFEqual(oid, MAC_POLICY_OID_SSL_CLIENT)) {
+            ret = WOLFSSL_SERVER_END;
+        }
+    }
+    if (props != NULL) {
+        CFRelease(props);
+    }
+#else
+    (void)policy;
+#endif
+
+    return ret;
+}
+
+/* Get the trust that one trust setting gives a certificate for TLS.
+ *
+ * @param [in] setting  Usage constraints dictionary of a trust setting.
+ * @param [in] side     Side of the connection that verifies the peer.
+ * @return  MAC_TRUST_ROOT when it applies and makes the certificate a root.
+ * @return  MAC_TRUST_DENY when it applies and denies, or it can't be read.
+ * @return  MAC_TRUST_NONE otherwise.
+ */
+static int MacTrustSettingTrust(CFTypeRef setting, int side)
+{
+    int ret = MAC_TRUST_NONE;
+    int applies = 1;
+    int verifier;
+    /* A setting without a result is a root, and without a key use is for
+     * any use. */
+    SInt64 result = kSecTrustSettingsResultTrustRoot;
+    SInt64 keyUse = kSecTrustSettingsKeyUseAny;
+    CFTypeRef policy = NULL;
+
+    if ((CFGetTypeID(setting) != CFDictionaryGetTypeID()) ||
+            !MacTrustSettingNum((CFDictionaryRef)setting,
+                kSecTrustSettingsResult, &result) ||
+            !MacTrustSettingNum((CFDictionaryRef)setting,
+                kSecTrustSettingsKeyUsage, &keyUse)) {
+        ret = MAC_TRUST_DENY;
+    }
+    else {
+        /* One host name or application can only be matched per connection. */
+        if (CFDictionaryContainsKey((CFDictionaryRef)setting,
+                kSecTrustSettingsPolicyString) ||
+                CFDictionaryContainsKey((CFDictionaryRef)setting,
+                kSecTrustSettingsApplication) ||
+                ((keyUse & kSecTrustSettingsKeyUseSignCert) == 0)) {
+            applies = 0;
+        }
+        policy = CFDictionaryGetValue((CFDictionaryRef)setting,
+            kSecTrustSettingsPolicy);
+    }
+
+    if (policy != NULL) {
+        verifier = MacPolicyVerifier(policy);
+        if (verifier == MAC_POLICY_UNKNOWN) {
+            /* It may be for this use, so the certificate is not trusted. */
+            ret = MAC_TRUST_DENY;
+        }
+        else if (verifier != side) {
+            applies = 0;
+        }
+    }
+
+    if ((ret != MAC_TRUST_DENY) && applies) {
+        if (result == kSecTrustSettingsResultDeny) {
+            ret = MAC_TRUST_DENY;
+        }
+        else if ((result == kSecTrustSettingsResultTrustRoot) ||
+                 (result == kSecTrustSettingsResultTrustAsRoot)) {
+            ret = MAC_TRUST_ROOT;
+        }
+    }
+
+    return ret;
+}
+
+/* Get the trust the settings of one domain give a certificate for TLS.
+ *
+ * The settings that apply are combined: any that denies wins, and otherwise
+ * any that makes the certificate a root does.
+ *
+ * @param [in] settings  Trust settings of a certificate in one domain.
+ * @param [in] side      Side of the connection that verifies the peer.
+ * @return  MAC_TRUST_ROOT when trusted as a root for any TLS peer.
+ * @return  MAC_TRUST_DENY when denied or a setting can't be read.
+ * @return  MAC_TRUST_NONE otherwise.
+ */
+static int MacTrustSettingsTrust(CFTypeRef settings, int side)
+{
+    int ret = MAC_TRUST_NONE;
+    int trust;
+    CFIndex cnt = 0;
+    CFIndex i;
+
+    if (CFGetTypeID(settings) != CFArrayGetTypeID()) {
+        ret = MAC_TRUST_DENY;
+    }
+    else {
+        cnt = CFArrayGetCount((CFArrayRef)settings);
+        if (cnt == 0) {
+            /* No usage constraints means a root for every use. */
+            ret = MAC_TRUST_ROOT;
+        }
+    }
+
+    for (i = 0; (ret != MAC_TRUST_DENY) && (i < cnt); i++) {
+        trust = MacTrustSettingTrust(
+            CFArrayGetValueAtIndex((CFArrayRef)settings, i), side);
+        if (trust != MAC_TRUST_NONE) {
+            ret = trust;
+        }
+    }
+
+    return ret;
+}
+
+/* Check whether trust settings make a certificate a root for one side.
+ *
+ * @param [in] settings  Trust settings of each domain, or NULL for none.
+ * @param [in] cnt       Number of domains.
+ * @param [in] side      Side of the connection that verifies the peer.
+ * @return  1 when trusted.
+ * @return  0 otherwise.
+ */
+static int MacTrustSettingsSideIsRoot(const void* const* settings, int cnt,
+    int side)
+{
+    int trust = MAC_TRUST_NONE;
+    int i;
+
+    /* The first domain with a setting that applies overrides the rest. */
+    for (i = 0; (trust == MAC_TRUST_NONE) && (i < cnt); i++) {
+        if (settings[i] != NULL) {
+            trust = MacTrustSettingsTrust((CFTypeRef)settings[i], side);
+        }
+    }
+
+    return trust == MAC_TRUST_ROOT;
+}
+
+/* Check whether trust settings make a certificate a root for the TLS peers
+ * that a context verifies.
+ *
+ * @param [in] settings  Trust settings of each domain, most specific domain
+ *                       first: a CFArrayRef, or NULL when the domain has none
+ *                       for the certificate.
+ * @param [in] cnt       Number of domains.
+ * @param [in] side      Side of the connection the context is for.
+ * @return  1 when trusted.
+ * @return  0 otherwise.
+ */
+int wolfSSL_local_MacTrustSettingsIsRoot(const void* const* settings, int cnt,
+    int side)
+{
+    int ret = 0;
+
+    if ((settings != NULL) && (cnt > 0)) {
+        if (side == WOLFSSL_NEITHER_END) {
+            /* The anchors are shared by the connections of both sides. */
+            ret = MacTrustSettingsSideIsRoot(settings, cnt,
+                      WOLFSSL_CLIENT_END) &&
+                  MacTrustSettingsSideIsRoot(settings, cnt,
+                      WOLFSSL_SERVER_END);
+        }
+        else {
+            ret = MacTrustSettingsSideIsRoot(settings, cnt, side);
+        }
+    }
+
+    return ret;
+}
+
+#define MAC_TRUST_DOMAINS  3
+
+/* Check whether the trust settings of a certificate make it a root for the
+ * TLS peers that a context verifies.
+ *
+ * @param [in] cert  Certificate with trust settings.
+ * @param [in] side  Side of the connection the context is for.
+ * @return  1 when trusted.
+ * @return  0 when not trusted or the settings can't be read.
+ */
+static int MacCertIsTrusted(SecCertificateRef cert, int side)
+{
+    int ret = 1;
+    int i;
+    OSStatus stat;
+    CFArrayRef domainSettings;
+    const void* settings[MAC_TRUST_DOMAINS];
+    /* User settings override admin settings, which override the system's. */
+    const SecTrustSettingsDomain trustDomains[MAC_TRUST_DOMAINS] = {
+        kSecTrustSettingsDomainUser,
+        kSecTrustSettingsDomainAdmin,
+        kSecTrustSettingsDomainSystem
+    };
+
+    for (i = 0; i < MAC_TRUST_DOMAINS; i++) {
+        settings[i] = NULL;
+        domainSettings = NULL;
+        stat = SecTrustSettingsCopyTrustSettings(cert, trustDomains[i],
+            &domainSettings);
+        if ((stat == errSecSuccess) && (domainSettings != NULL)) {
+            settings[i] = domainSettings;
+        }
+        /* Neither the certificate nor the domain having no settings is an
+         * error. */
+        else if ((stat != errSecItemNotFound) &&
+                 (stat != errSecNoTrustSettings)) {
+            ret = 0;
+        }
+    }
+
+    if (ret == 1) {
+        ret = wolfSSL_local_MacTrustSettingsIsRoot(settings,
+            MAC_TRUST_DOMAINS, side);
+    }
+
+    for (i = 0; i < MAC_TRUST_DOMAINS; i++) {
+        if (settings[i] != NULL) {
+            CFRelease((CFTypeRef)settings[i]);
+        }
+    }
+
+    return ret;
+}
+
 /* Manually obtains certificates from the system trust store and loads them
  * directly into wolfSSL "the old way".
  *
@@ -3753,6 +4055,7 @@ static int LoadSystemCaCertsMac(WOLFSSL_CTX* ctx, byte* loaded)
     CFIndex numCerts;
     CFDataRef der;
     CFIndex j;
+    SecCertificateRef cert;
 
     if ((ctx == NULL) || (loaded == NULL)) {
         ret = 0;
@@ -3765,8 +4068,10 @@ static int LoadSystemCaCertsMac(WOLFSSL_CTX* ctx, byte* loaded)
         if (stat == errSecSuccess) {
             numCerts = CFArrayGetCount(certs);
             for (j = 0; j < numCerts; ++j) {
-                der = SecCertificateCopyData((SecCertificateRef)
-                          CFArrayGetValueAtIndex(certs, j));
+                cert = (SecCertificateRef)CFArrayGetValueAtIndex(certs, j);
+                /* The list has every certificate with a trust setting. */
+                der = MacCertIsTrusted(cert, ctx->method->side) ?
+                    SecCertificateCopyData(cert) : NULL;
                 if (der != NULL) {
                     if (ProcessBuffer(ctx, CFDataGetBytePtr(der),
                           CFDataGetLength(der), WOLFSSL_FILETYPE_ASN1,

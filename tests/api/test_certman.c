@@ -36,6 +36,18 @@
 #include <tests/utils.h>
 #include <testsuite/utils.h>
 
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(__APPLE__) && \
+    defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    #include <Security/SecTrustSettings.h>
+    #include <Security/SecPolicy.h>
+    #include <AvailabilityMacros.h>
+    /* The use of a policy can be read from OS X 10.7. */
+    #if MAC_OS_X_VERSION_MIN_REQUIRED >= 1070
+        #define TEST_MAC_TRUST_SETTINGS
+    #endif
+#endif
+
 int test_wolfSSL_CertManagerAPI(void)
 {
     EXPECT_DECLS;
@@ -6247,6 +6259,315 @@ int test_certman_decision_coverage(void)
     (void)SetCAType(cm, hash, 0);
 
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_MAC_TRUST_SETTINGS
+/* Policy of a trust setting: none, for TLS server certificates, for TLS
+ * client certificates, for another use, and a value that is not a policy. */
+#define TEST_MAC_ANY        0
+#define TEST_MAC_SRV        1
+#define TEST_MAC_CLI        2
+#define TEST_MAC_OTHER      3
+#define TEST_MAC_BAD        4
+#define TEST_MAC_SRV_ID     5
+#define TEST_MAC_CLI_ID     6
+/* Result of a trust setting, when not one of the system's values. */
+#define TEST_MAC_NO_RESULT  (-1)
+#define TEST_MAC_BAD_RESULT (-2)
+#define TEST_MAC_ROOT       ((int)kSecTrustSettingsResultTrustRoot)
+#define TEST_MAC_AS_ROOT    ((int)kSecTrustSettingsResultTrustAsRoot)
+#define TEST_MAC_DENY       ((int)kSecTrustSettingsResultDeny)
+#define TEST_MAC_UNSPEC     ((int)kSecTrustSettingsResultUnspecified)
+/* Other usage constraints of a trust setting. */
+#define TEST_MAC_HOST       0x01
+#define TEST_MAC_APP        0x02
+#define TEST_MAC_NO_SIGN    0x04
+#define TEST_MAC_BAD_USE    0x08
+
+typedef struct TestMacSetting {
+    int policy;
+    int result;
+    int extra;
+} TestMacSetting;
+
+static void test_mac_setting_num(CFMutableDictionaryRef dict, CFStringRef key,
+    SInt32 val)
+{
+    CFNumberRef num = CFNumberCreate(NULL, kCFNumberSInt32Type, &val);
+
+    if (num != NULL) {
+        CFDictionarySetValue(dict, key, num);
+        CFRelease(num);
+    }
+}
+
+/* Add the usage constraints dictionary of a trust setting to an array. */
+static void test_mac_setting_add(CFMutableArrayRef settings,
+    const TestMacSetting* setting)
+{
+    SecPolicyRef policy = NULL;
+    CFMutableDictionaryRef dict = CFDictionaryCreateMutable(NULL, 0,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+
+    if (dict != NULL) {
+        if (setting->policy == TEST_MAC_SRV) {
+            policy = SecPolicyCreateSSL(true, NULL);
+        }
+        else if (setting->policy == TEST_MAC_CLI) {
+            policy = SecPolicyCreateSSL(false, NULL);
+        }
+        else if (setting->policy == TEST_MAC_SRV_ID) {
+            policy = SecPolicyCreateWithProperties(
+                CFSTR("1.2.840.113635.100.1.3.1"), NULL);
+            /* The identifier of a side is not known before macOS 15.4. */
+            if (policy == NULL) {
+                policy = SecPolicyCreateSSL(true, NULL);
+            }
+        }
+        else if (setting->policy == TEST_MAC_CLI_ID) {
+            policy = SecPolicyCreateWithProperties(
+                CFSTR("1.2.840.113635.100.1.3.2"), NULL);
+            if (policy == NULL) {
+                policy = SecPolicyCreateSSL(false, NULL);
+            }
+        }
+        else if (setting->policy == TEST_MAC_OTHER) {
+            policy = SecPolicyCreateBasicX509();
+        }
+        else if (setting->policy == TEST_MAC_BAD) {
+            CFDictionarySetValue(dict, kSecTrustSettingsPolicy, CFSTR("ssl"));
+        }
+        if (policy != NULL) {
+            CFDictionarySetValue(dict, kSecTrustSettingsPolicy, policy);
+            CFRelease(policy);
+        }
+
+        if (setting->result == TEST_MAC_BAD_RESULT) {
+            CFDictionarySetValue(dict, kSecTrustSettingsResult, CFSTR("1"));
+        }
+        else if (setting->result != TEST_MAC_NO_RESULT) {
+            test_mac_setting_num(dict, kSecTrustSettingsResult,
+                (SInt32)setting->result);
+        }
+
+        if (setting->extra & TEST_MAC_HOST) {
+            CFDictionarySetValue(dict, kSecTrustSettingsPolicyString,
+                CFSTR("www.example.com"));
+        }
+        if (setting->extra & TEST_MAC_APP) {
+            CFDictionarySetValue(dict, kSecTrustSettingsApplication,
+                CFSTR("application"));
+        }
+        if (setting->extra & TEST_MAC_NO_SIGN) {
+            test_mac_setting_num(dict, kSecTrustSettingsKeyUsage,
+                (SInt32)kSecTrustSettingsKeyUseSignature);
+        }
+        if (setting->extra & TEST_MAC_BAD_USE) {
+            CFDictionarySetValue(dict, kSecTrustSettingsKeyUsage, CFSTR("8"));
+        }
+
+        CFArrayAppendValue(settings, dict);
+        CFRelease(dict);
+    }
+}
+#endif
+
+/* The trust settings of the user, admin and system domains decide whether a
+ * certificate is loaded as a root for the peers that a context verifies. */
+int test_wolfSSL_mac_trust_settings(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_MAC_TRUST_SETTINGS) && defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(__APPLE__) && defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    static const struct {
+        /* Settings in each domain, or -1 for a domain that has none. */
+        int cnt[3];
+        TestMacSetting setting[3][2];
+        /* Whether a root for a client, a server and an either side context. */
+        int client;
+        int server;
+        int either;
+    } cases[] = {
+        /* No usage constraints is a root for every use. */
+        { {  0, -1, -1 }, { { { 0, 0, 0 } } }, 1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_NO_RESULT, 0 } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_AS_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_UNSPEC, 0 } } },
+          0, 0, 0 },
+        /* A client verifies server certificates and a server verifies client
+         * certificates. Either side contexts verify both. */
+        { {  1, -1, -1 }, { { { TEST_MAC_SRV, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        { {  1, -1, -1 }, { { { TEST_MAC_CLI, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_SRV, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_CLI, TEST_MAC_AS_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  2, -1, -1 }, { { { TEST_MAC_SRV, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_CLI, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        /* A policy made from the identifier of a side is for that side. */
+        { {  1, -1, -1 }, { { { TEST_MAC_SRV_ID, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        { {  1, -1, -1 }, { { { TEST_MAC_CLI_ID, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_SRV_ID, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_CLI_ID, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        { {  1,  1,  0 }, { { { TEST_MAC_SRV_ID, TEST_MAC_DENY, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  1,  1,  0 }, { { { TEST_MAC_CLI_ID, TEST_MAC_DENY, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        /* Settings combine in any order: a denial wins, then a root. */
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_UNSPEC, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_UNSPEC, 0 } } },
+          1, 1, 1 },
+        /* Settings for other uses neither trust nor deny. */
+        { {  1, -1, -1 }, { { { TEST_MAC_OTHER, TEST_MAC_ROOT, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_OTHER, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_SRV, TEST_MAC_ROOT,
+                                TEST_MAC_HOST } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_DENY, TEST_MAC_HOST },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT,
+                                TEST_MAC_APP } } },
+          0, 0, 0 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT,
+                                TEST_MAC_NO_SIGN } } },
+          0, 0, 0 },
+        /* A setting that can't be read denies. */
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_BAD, TEST_MAC_ROOT, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_BAD, TEST_MAC_ROOT,
+                                TEST_MAC_HOST } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_OTHER, TEST_MAC_BAD_RESULT, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_OTHER, TEST_MAC_ROOT,
+                                TEST_MAC_BAD_USE } } },
+          0, 0, 0 },
+        /* The first domain with a setting that applies overrides the rest. */
+        { { -1, -1, -1 }, { { { 0, 0, 0 } } }, 0, 0, 0 },
+        { { -1, -1,  0 }, { { { 0, 0, 0 } } }, 1, 1, 1 },
+        { {  1, -1,  0 }, { { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 },
+        { { -1,  1,  0 }, { { { 0, 0, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 },
+        { {  1,  1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          1, 1, 1 },
+        { {  1, -1,  0 }, { { { TEST_MAC_OTHER, TEST_MAC_DENY, 0 } } },
+          1, 1, 1 },
+        { {  1, -1,  0 }, { { { TEST_MAC_ANY, TEST_MAC_UNSPEC, 0 } } },
+          1, 1, 1 },
+        { {  1,  1,  0 }, { { { TEST_MAC_SRV, TEST_MAC_ROOT, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          1, 0, 0 },
+        { {  1,  1,  0 }, { { { TEST_MAC_SRV, TEST_MAC_DENY, 0 } },
+                            { { TEST_MAC_CLI, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 }
+    };
+    const void* settings[3];
+    CFMutableArrayRef domain;
+    CFMutableArrayRef notSettings = NULL;
+    size_t i;
+    int d;
+    int j;
+
+    for (i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        for (d = 0; d < 3; d++) {
+            domain = NULL;
+            if (cases[i].cnt[d] >= 0) {
+                ExpectNotNull(domain = CFArrayCreateMutable(NULL, 0,
+                    &kCFTypeArrayCallBacks));
+            }
+            for (j = 0; (domain != NULL) && (j < cases[i].cnt[d]); j++) {
+                test_mac_setting_add(domain, &cases[i].setting[d][j]);
+            }
+            if (domain != NULL) {
+                ExpectIntEQ((int)CFArrayGetCount(domain), cases[i].cnt[d]);
+            }
+            settings[d] = domain;
+        }
+
+        ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+            WOLFSSL_CLIENT_END), cases[i].client);
+        ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+            WOLFSSL_SERVER_END), cases[i].server);
+        ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+            WOLFSSL_NEITHER_END), cases[i].either);
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "trust settings case %d failed\n", (int)i);
+            i = sizeof(cases) / sizeof(*cases);
+        }
+
+        for (d = 0; d < 3; d++) {
+            if (settings[d] != NULL) {
+                CFRelease((CFTypeRef)settings[d]);
+            }
+        }
+    }
+
+    /* No settings, and things that are not settings, are not trust. */
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(NULL, 3,
+        WOLFSSL_CLIENT_END), 0);
+    ExpectNotNull(notSettings = CFArrayCreateMutable(NULL, 0,
+        &kCFTypeArrayCallBacks));
+    settings[0] = notSettings;
+    settings[1] = NULL;
+    settings[2] = NULL;
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 0,
+        WOLFSSL_CLIENT_END), 0);
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+        WOLFSSL_CLIENT_END), 1);
+    if (notSettings != NULL) {
+        CFArrayAppendValue(notSettings, CFSTR("setting"));
+    }
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+        WOLFSSL_CLIENT_END), 0);
+    settings[0] = CFSTR("settings");
+    settings[2] = notSettings;
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+        WOLFSSL_CLIENT_END), 0);
+    if (notSettings != NULL) {
+        CFRelease(notSettings);
+    }
 #endif
     return EXPECT_RESULT();
 }
