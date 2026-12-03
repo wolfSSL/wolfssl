@@ -54,6 +54,11 @@
  * as a passing entry in smoke-expected.txt while testing nothing at all. */
 #include <wolfssl/options.h>
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    #include "mcdc_fault_mpint.h"
+    #include "mcdc_fault_alloc.h"
+#endif
+
 #include <src/crl.c>
 
 #include <stdio.h>
@@ -329,6 +334,47 @@ static void wb_compare_crlnumber(void)
     }
 }
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_compare_crlnumber_failures(void)
+{
+    CRL_Entry prev;
+    CRL_Entry curr;
+    int failed = 0;
+    int allocation;
+    int ret;
+
+    XMEMSET(&prev, 0, sizeof(prev));
+    XMEMSET(&curr, 0, sizeof(curr));
+    XMEMCPY(prev.crlNumber, "01", 3);
+    XMEMCPY(curr.crlNumber, "02", 3);
+    if (CompareCRLnumber(&prev, &curr) != MP_LT)
+        failed = 1;
+
+    if (mcdc_fmi_init_available()) {
+        for (allocation = 1; allocation <= 2; allocation++) {
+            mcdc_fmi_arm_init_only(allocation);
+            ret = CompareCRLnumber(&prev, &curr);
+            mcdc_fmi_disarm();
+            if (ret != WC_NO_ERR_TRACE(MP_INIT_E))
+                failed = 1;
+        }
+    }
+#if defined(WOLFSSL_SMALL_STACK) && defined(WOLFSSL_SP_MATH_ALL) && \
+    !defined(MCDC_FA_UNAVAILABLE)
+    mcdc_fa_install();
+    for (allocation = 1; allocation <= 2; allocation++) {
+        mcdc_fa_arm_only(allocation);
+        ret = CompareCRLnumber(&prev, &curr);
+        mcdc_fa_disarm();
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E))
+            failed = 1;
+    }
+    mcdc_fa_restore();
+#endif
+    return failed;
+}
+#endif
+
 /* ------------------------------------------------------- FindRevokedSerial */
 /* `if (rc->serialSz == serialSz && XMEMCMP(rc->serial, serial, serialSz) == 0)`
  * -- both operands need a pair, and the second is only reachable when the
@@ -421,6 +467,54 @@ static void wb_buffer_store(WOLFSSL_CERT_MANAGER* cm)
     FreeCRL(&crl, 0);
 }
 
+#if defined(WC_RSA_PSS) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_store_crl_params(WOLFSSL_CERT_MANAGER* cm)
+{
+    byte tbs[] = { 0x30, 0x00 };
+    byte sig[] = { 0x01 };
+    byte params[] = { 0x30, 0x00 }; /* RSA-PSS defaults */
+    static const int formats[] = {
+        WOLFSSL_FILETYPE_ASN1,
+#ifdef WOLFSSL_DER_TO_PEM
+        WOLFSSL_FILETYPE_PEM,
+#endif
+    };
+    WOLFSSL_CRL crl;
+    CRL_Entry entry;
+    byte out[256];
+    long outSz;
+    int failed = 0;
+    size_t i;
+    size_t j;
+
+    if (InitCRL(&crl, cm) != 0)
+        return 1;
+    XMEMSET(&entry, 0, sizeof(entry));
+    entry.toBeSigned = tbs;
+    entry.tbsSz = sizeof(tbs);
+    entry.signature = sig;
+    entry.signatureSz = sizeof(sig);
+    entry.signatureOID = CTC_RSASSAPSS;
+    crl.crlList = &entry;
+
+    /* Exercise pointer and length independently in each encoder. */
+    for (i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
+        for (j = 0; j < 3; j++) {
+            entry.sigParams = j == 0 ? NULL : params;
+            entry.sigParamsSz = j == 1 ? 0 : sizeof(params);
+            outSz = sizeof(out);
+            if (BufferStoreCRL(&crl, out, &outSz, formats[i]) !=
+                    WOLFSSL_SUCCESS || outSz <= 0) {
+                failed = 1;
+            }
+        }
+    }
+    crl.crlList = NULL;
+    FreeCRL(&crl, 0);
+    return failed;
+}
+#endif
+
 /* ----------------------------------------------------------------- LoadCRL */
 /* `if (crl == NULL || path == NULL)`, and inside the directory walk the
  * ".der"/".pem" suffix test and the per-file load result. The public entry
@@ -478,11 +572,134 @@ static void wb_store_crl(WOLFSSL_CERT_MANAGER* cm)
     (void)remove(out);
 }
 
+#if !defined(NO_SKID) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_select_crl_signer(WOLFSSL_CERT_MANAGER* cm)
+{
+    static const struct {
+        byte useTable;
+        byte useExtra;
+        byte issuer;
+        byte hasAkid;
+        byte akid;
+        int found;
+    } cases[] = {
+        { 1, 0, 1, 1, 0, 0 }, /* key ID matches but issuer name differs */
+        { 1, 0, 0, 1, 0, 1 }, /* both match */
+        { 1, 0, 0, 1, 1, 0 }, /* name alone cannot override a wrong AKID */
+        { 1, 1, 0, 0, 0, 1 }, /* a table match takes precedence */
+        { 0, 0, 0, 0, 0, 0 }, /* no extra signer */
+        { 0, 1, 1, 1, 1, 0 }, /* extra signer has a different name */
+        { 0, 1, 0, 0, 0, 1 }, /* no AKID required */
+        { 0, 1, 0, 1, 0, 1 }, /* matching extra signer */
+        { 0, 1, 0, 1, 1, 0 }  /* extra signer's key ID differs */
+    };
+    Signer tableSigner;
+    Signer extraSigner;
+    Signer* original = cm->caTable[0];
+    CRL_Entry entry;
+    int failed = 0;
+    size_t i;
+
+    XMEMSET(&tableSigner, 0, sizeof(tableSigner));
+    XMEMSET(&extraSigner, 0, sizeof(extraSigner));
+    tableSigner.keyUsage = KEYUSE_CRL_SIGN;
+    extraSigner.keyUsage = KEYUSE_CRL_SIGN;
+
+    /* An all-zero key ID hashes to bucket zero. Candidates are permitted to
+     * sign CRLs but the entry has no signature, so a selected candidate
+     * reaches ASN_CRL_CONFIRM_E. No selected candidate gives NO_SIGNER. */
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int expected = cases[i].found ? WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E) :
+                                       WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E);
+        int ret;
+
+        XMEMSET(&entry, 0, sizeof(entry));
+        entry.issuerHash[0] = cases[i].issuer;
+        entry.extAuthKeyIdSet = cases[i].hasAkid;
+        entry.extAuthKeyId[0] = cases[i].akid;
+        cm->caTable[0] = cases[i].useTable ? &tableSigner : NULL;
+        ret = VerifyCRLE(cm->crl, &entry, cm,
+            cases[i].useExtra ? &extraSigner : NULL, 0);
+        if (ret != expected) {
+            printf("crl white-box: signer case %u returned %d\n",
+                   (unsigned)i, ret);
+            failed = 1;
+        }
+    }
+    cm->caTable[0] = original;
+    return failed;
+}
+#endif
+
+#if !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_reject_unverified_crl(void)
+{
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    static const char* oldPath = "certs/crl/crl_reason.pem";
+    static const char* newPath = "certs/crl/crl.der";
+    byte der[1024];
+    long derSz;
+    int failed = 1;
+    XFILE file;
+
+    file = XFOPEN(newPath, "rb");
+    if (file == XBADFILE)
+        goto done;
+    derSz = (long)XFREAD(der, 1, sizeof(der), file);
+    XFCLOSE(file);
+    if (derSz <= 0 || (size_t)derSz == sizeof(der))
+        goto done;
+    cm = wolfSSL_CertManagerNew();
+    if (cm == NULL ||
+        wolfSSL_CertManagerLoadCA(cm, "certs/ca-cert.pem", NULL) !=
+            WOLFSSL_SUCCESS ||
+        wolfSSL_CertManagerLoadCRLFile(cm, oldPath, WOLFSSL_FILETYPE_PEM) !=
+            WOLFSSL_SUCCESS ||
+        wolfSSL_CertManagerLoadCRLFile(cm, oldPath, WOLFSSL_FILETYPE_PEM) !=
+            WC_NO_ERR_TRACE(DUPE_ENTRY_E) ||
+        wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS) {
+        goto done;
+    }
+
+    /* Both fixtures name the same issuer, and the incoming CRL has a higher
+     * number. Removing the signer prevents that CRL from being verified. */
+    if (BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1,
+            NO_VERIFY) != WC_NO_ERR_TRACE(DUPE_ENTRY_E)) {
+        goto done;
+    }
+
+    /* A higher-numbered unverified CRL can replace an unverified entry. */
+    if (wolfSSL_CertManagerFreeCRL(cm) != WOLFSSL_SUCCESS ||
+        wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) != WOLFSSL_SUCCESS ||
+        ProcessFile(NULL, oldPath, WOLFSSL_FILETYPE_PEM, CRL_TYPE, NULL, 0,
+            cm->crl, NO_VERIFY) != WOLFSSL_SUCCESS ||
+        cm->crl->crlList == NULL || cm->crl->crlList->verified != 0 ||
+        BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1, NO_VERIFY) !=
+            WOLFSSL_SUCCESS ||
+        cm->crl->crlList == NULL || cm->crl->crlList->verified != 0 ||
+        cm->crl->crlList->next != NULL ||
+        BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1, NO_VERIFY) !=
+            WC_NO_ERR_TRACE(DUPE_ENTRY_E)) {
+        goto done;
+    }
+    failed = 0;
+
+done:
+    if (cm != NULL)
+        wolfSSL_CertManagerFree(cm);
+    if (failed)
+        puts("crl white-box: unverified replacement check failed");
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------- main */
 
 int main(void)
 {
     WOLFSSL_CERT_MANAGER* cm = NULL;
+    int failed = 0;
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("crl white-box: wolfSSL_Init failed\n");
@@ -508,18 +725,41 @@ int main(void)
     wb_buffer_load_store(cm);
 
     wb_compare_crlnumber();
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_compare_crlnumber_failures()) {
+        puts("crl white-box: CRL number comparison failure cases failed");
+        failed = 1;
+    }
+#endif
+#if !defined(NO_SKID) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_select_crl_signer(cm))
+        failed = 1;
+#endif
+#if !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_reject_unverified_crl())
+        failed = 1;
+#endif
     wb_find_revoked();
     wb_buffer_store(cm);
+#if defined(WC_RSA_PSS) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_store_crl_params(cm)) {
+        puts("crl white-box: CRL signature parameters could not be stored");
+        failed = 1;
+    }
+#endif
     wb_load_crl(cm);
     wb_store_crl(cm);
 
     printf("crl white-box: %d vectors driven\n", g_checks);
+    /* Smoke checks the marker. The MC/DC runner keeps the profile. */
+    printf("done (%s)\n", failed ? "with failures" : "ok");
 
 done:
     if (cm != NULL)
         wolfSSL_CertManagerFree(cm);
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return 0;
 }
 
 #else /* not (HAVE_CRL && certs && !WOLFCRYPT_ONLY) */

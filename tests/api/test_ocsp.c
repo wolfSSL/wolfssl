@@ -99,7 +99,8 @@ static int ocsp_cb(void* ctx, const char* url, int urlSz, unsigned char* req,
     return cb_ctx->responseSz;
 }
 
-static int test_ocsp_response_with_cm(struct test_conf* c, int expectedRet)
+static int test_ocsp_response_with_cm_url(struct test_conf* c,
+    int expectedRet, const char* url)
 {
     EXPECT_DECLS;
     WOLFSSL_CERT_MANAGER* cm = NULL;
@@ -109,7 +110,7 @@ static int test_ocsp_response_with_cm(struct test_conf* c, int expectedRet)
     ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(cm,
                     WOLFSSL_OCSP_URL_OVERRIDE | WOLFSSL_OCSP_NO_NONCE),
         WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CertManagerSetOCSPOverrideURL(cm, "http://foo.com"),
+    ExpectIntEQ(wolfSSL_CertManagerSetOCSPOverrideURL(cm, url),
         WOLFSSL_SUCCESS);
     cb_ctx.response = (byte*)c->resp;
     cb_ctx.responseSz = c->respSz;
@@ -136,6 +137,11 @@ static int test_ocsp_response_with_cm(struct test_conf* c, int expectedRet)
     return EXPECT_RESULT();
 }
 
+static int test_ocsp_response_with_cm(struct test_conf* c, int expectedRet)
+{
+    return test_ocsp_response_with_cm_url(c, expectedRet, "http://foo.com");
+}
+
 int test_ocsp_response_parsing(void)
 {
     EXPECT_DECLS;
@@ -144,6 +150,7 @@ int test_ocsp_response_parsing(void)
     char urlName[80];
     char urlPath[80];
     word16 urlPort = 0;
+    byte tryLater[sizeof(resp)];
     byte reqBuf[256];
     byte httpBuf[128];
     byte* httpResp = NULL;
@@ -170,8 +177,24 @@ int test_ocsp_response_parsing(void)
     conf.ca1Sz = 0;
     conf.targetCert = intermediate1_ca_cert_pem;
     conf.targetCertSz = sizeof(intermediate1_ca_cert_pem);
+    ExpectIntEQ(test_ocsp_response_with_cm_url(&conf,
+        WC_NO_ERR_TRACE(OCSP_NEED_URL), NULL), TEST_SUCCESS);
+    ExpectIntEQ(test_ocsp_response_with_cm_url(&conf,
+        WC_NO_ERR_TRACE(OCSP_NEED_URL), ""), TEST_SUCCESS);
     ExpectIntEQ(test_ocsp_response_with_cm(&conf, WOLFSSL_SUCCESS),
         TEST_SUCCESS);
+
+    /* Change the outer response status while leaving the signed response
+     * body intact. The status has to be successful to use that body. */
+    XMEMCPY(tryLater, resp, sizeof(tryLater));
+    ExpectIntEQ(tryLater[4], ASN_ENUMERATED);
+    ExpectIntEQ(tryLater[5], 1);
+    ExpectIntEQ(tryLater[6], OCSP_SUCCESSFUL);
+    tryLater[6] = 3; /* tryLater (RFC 6960) */
+    conf.resp = tryLater;
+    conf.respSz = sizeof(tryLater);
+    ExpectIntEQ(test_ocsp_response_with_cm(&conf,
+        WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL)), TEST_SUCCESS);
 
     conf.resp = (unsigned char*)resp_multi;
     conf.respSz = sizeof(resp_multi);
