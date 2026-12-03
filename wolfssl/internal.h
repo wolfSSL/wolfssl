@@ -7073,18 +7073,18 @@ enum Tls13KdfSendStep {
 #if !defined(NO_CERTS) && !defined(IGNORE_KEY_EXTENSIONS)
 /* One CA whose Extended Key Usage error this handshake accepted. The issuer
  * walk matches the subject name, the subject key id and the public key, so
- * a different certificate that reuses the key is not waived. When the signer
- * still holds the certificate, the DER hash is matched too.
+ * a different certificate that reuses the key is not waived. The certificate
+ * fingerprint is kept for every build. It is compared when the signer still
+ * holds the certificate. A build that does not keep that encoding cannot
+ * tell two such certificates apart.
  * SIGNER_DIGEST_SIZE and KEYID_SIZE come from the certificate ASN code, so a
  * build with no certificates does not have this struct. */
 struct EkuWaivedCa {
     byte hash[SIGNER_DIGEST_SIZE];
     byte nameHash[SIGNER_DIGEST_SIZE];
     byte keyHash[KEYID_SIZE];
-#ifdef WOLFSSL_SIGNER_DER_CERT
     byte certHash[KEYID_SIZE];
     byte haveCertHash;
-#endif
     struct EkuWaivedCa* next;
 };
 #endif

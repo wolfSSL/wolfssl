@@ -4233,10 +4233,12 @@ static int test_eku_gen_ca(byte* out, int outMax, RsaKey* subjKey,
     return ret;
 }
 
-#ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(IGNORE_NAME_CONSTRAINTS)
 /* Build a CA signed by issuerKey. The issuer name comes from nameDer and the
  * authority key id comes from akidDer. Those two certificates differ, so the
- * issuer name does not name the key that signed this certificate. */
+ * issuer name does not name the key that signed this certificate. With
+ * IGNORE_NAME_CONSTRAINTS the issuer walk checks only the direct issuer, so
+ * this certificate is not used. */
 static int test_eku_gen_ca_split_issuer(byte* out, int outMax, RsaKey* subjKey,
     const byte* nameDer, int nameDerSz, const byte* akidDer, int akidDerSz,
     RsaKey* issuerKey, WC_RNG* rng, const char* extKeyUsage, const char* cn)
@@ -4272,7 +4274,45 @@ static int test_eku_gen_ca_split_issuer(byte* out, int outMax, RsaKey* subjKey,
 #endif
     return ret;
 }
-#endif /* WOLFSSL_ALLOW_AKID_SKID_MATCH */
+#endif /* WOLFSSL_ALLOW_AKID_SKID_MATCH && !IGNORE_NAME_CONSTRAINTS */
+
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+/* Self-signed CA whose authority key id equals its subject key id.
+ * CA_TYPE parsing skips the signature check for that shape, so the signer
+ * is not marked self-signed. Returns the DER length, or < 0 on failure. */
+static int test_eku_gen_self_akid_ca(byte* out, int outMax, RsaKey* key,
+    WC_RNG* rng, const char* extKeyUsage, const char* cn)
+{
+    Cert cert;
+    int  ret = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 1;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, key, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetAuthKeyIdFromPublicKey(&cert, key, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert, "keyCertSign,cRLSign") != 0)
+        ret = -1;
+    if (ret == 0 && extKeyUsage != NULL &&
+            wc_SetExtKeyUsage(&cert, extKeyUsage) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, key, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            key, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+#endif /* !NO_SKID && !IGNORE_NAME_CONSTRAINTS */
 
 /* Build a TLS leaf signed by the given CA. The leaf carries both serverAuth
  * and clientAuth so only the issuing CA's purpose is tested. */
@@ -4803,10 +4843,94 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
         ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
     }
 
-#ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    /* A trusted root whose authority key id equals its subject key id is not
+     * marked self-signed. It is still the trust anchor, so its Extended Key
+     * Usage does not reject the chain. The peer sends the leaf and the
+     * intermediate. The root stays in the certificate manager. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case akidRoot;
+        int rootGenSz = 0;
+        int caSz = 0;
+        int leafSz = 0;
+        int chainSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&akidRoot, 0, sizeof(akidRoot));
+        ExpectIntGT((rootGenSz = test_eku_gen_self_akid_ca(fixture.midDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.caKey, fixture.rng, "codeSigning",
+            "EKU AKID Root")), 0);
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, fixture.midDer, rootGenSz,
+            fixture.caKey, fixture.rng, "serverAuth", "EKU Intermediate", 0,
+            NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            chainSz = leafSz;
+            XMEMCPY(fixture.chainDer + chainSz, fixture.interDer, (size_t)caSz);
+            chainSz += caSz;
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, chainSz,
+                fixture.midDer, rootGenSz, NULL, 0, NULL, 0, &akidRoot,
+                &hsRet, &verifyRet), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, 0);
+    }
+#endif
+
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    /* A purpose error accepted for one certificate must not waive a different
+     * certificate that has the same subject, the same key and the same
+     * subject key id. The two differ by serial. The signer keeps the DER, so
+     * the fingerprint separates them. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case same;
+        int caSz = 0;
+        int decoySz = 0;
+        int leafSz = 0;
+        int chainSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&same, 0, sizeof(same));
+        same.overrideCb = 3;
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Same", 0, NULL)), 0);
+        ExpectIntGT((decoySz = test_eku_gen_ca(fixture.midDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Same", 0, NULL)), 0);
+        if (caSz == decoySz) {
+            ExpectIntNE(XMEMCMP(fixture.interDer, fixture.midDer,
+                (size_t)caSz), 0);
+        }
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            chainSz = leafSz;
+            XMEMCPY(fixture.chainDer + chainSz, fixture.midDer,
+                (size_t)decoySz);
+            chainSz += decoySz;
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, chainSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &same, &hsRet, &verifyRet),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif
+
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(IGNORE_NAME_CONSTRAINTS)
     /* The middle CA names the root as its issuer and carries the parent's
      * subject key id. The parent is codeSigning. The walk must follow that
-     * key id and reject the parent. */
+     * key id and reject the parent. IGNORE_NAME_CONSTRAINTS checks only the
+     * direct issuer, which allows both TLS purposes, so this case does not
+     * run in that build. */
     if (EXPECT_SUCCESS()) {
         test_eku_case akid;
         int parentSz = 0;

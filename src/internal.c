@@ -19240,7 +19240,9 @@ static int CheckChainCAExtKeyUsage(const WOLFSSL* ssl, const DecodedCert* cert)
 /* Record the CA whose Extended Key Usage error the verify callback accepted.
  * The later issuer walk matches the subject name, the subject key id and the
  * public key. A different certificate that reuses the key, including one
- * with a different subject, is not waived. Returns 0, or MEMORY_E. */
+ * with a different subject, is not waived. The certificate fingerprint is
+ * recorded too, and is required when the signer still holds the certificate.
+ * Returns 0, or MEMORY_E. */
 static int RememberWaivedCaEku(WOLFSSL* ssl, const DecodedCert* cert)
 {
     struct EkuWaivedCa* entry;
@@ -19265,9 +19267,9 @@ static int RememberWaivedCaEku(WOLFSSL* ssl, const DecodedCert* cert)
         XFREE(entry, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
         return ret;
     }
-#ifdef WOLFSSL_SIGNER_DER_CERT
-    /* The decoded source is the certificate DER. A signer that kept that
-     * encoding can be matched on it, which separates two certificates that
+    /* The decoded source is the certificate DER. The fingerprint is recorded
+     * whether or not the signer keeps that encoding. A signer that kept it
+     * is matched on the fingerprint, which separates two certificates that
      * share a subject and a key. */
     if (cert->source != NULL && cert->maxIdx > 0) {
         ret = CalcHashId(cert->source, cert->maxIdx, entry->certHash);
@@ -19277,7 +19279,6 @@ static int RememberWaivedCaEku(WOLFSSL* ssl, const DecodedCert* cert)
         }
         entry->haveCertHash = 1;
     }
-#endif
     entry->next = ssl->ekuWaived;
     ssl->ekuWaived = entry;
     return 0;
@@ -19309,10 +19310,15 @@ static int EkuCaWasWaived(const WOLFSSL* ssl, const Signer* ca)
             continue;
 #endif
 #ifdef WOLFSSL_SIGNER_DER_CERT
-        if (entry->haveCertHash && ca->derCert != NULL &&
-                ca->derCert->buffer != NULL && ca->derCert->length > 0) {
+        /* The signer kept the certificate, so the fingerprint decides.
+         * Subject, key and subject key id are not enough: a different
+         * certificate can share all three. */
+        if (entry->haveCertHash) {
             byte certHash[KEYID_SIZE];
 
+            if (ca->derCert == NULL || ca->derCert->buffer == NULL ||
+                    ca->derCert->length == 0)
+                continue;
             if (CalcHashId(ca->derCert->buffer, ca->derCert->length,
                     certHash) != 0)
                 continue;
@@ -19325,11 +19331,23 @@ static int EkuCaWasWaived(const WOLFSSL* ssl, const Signer* ca)
     return 0;
 }
 
-/* A self-signed CA the application loaded is the trust anchor. RFC 5280 6.1
- * keeps that certificate outside the certification path. */
+/* A CA the application loaded is the trust anchor when it is self-signed, or
+ * when its authority key id names its own subject key id. CA_TYPE parsing
+ * skips the signature check for that second shape, so selfSigned stays clear.
+ * RFC 5280 6.1 keeps the trust anchor outside the certification path. */
 static int SignerIsTrustAnchor(const Signer* ca)
 {
-    return ca != NULL && ca->type == WOLFSSL_USER_CA && ca->selfSigned;
+    if (ca == NULL || ca->type != WOLFSSL_USER_CA)
+        return 0;
+    if (ca->selfSigned)
+        return 1;
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    if (ca->authKeyIdSet &&
+            XMEMCMP(ca->authKeyIdHash, ca->subjectKeyIdHash,
+                    SIGNER_DIGEST_SIZE) == 0)
+        return 1;
+#endif
+    return 0;
 }
 
 /* EXTKEYUSE_AUTH_E when ca's Extended Key Usage excludes the TLS purpose.
