@@ -2251,6 +2251,12 @@ static int wc_DhAgree_Sync(DhKey* key, byte* agree, word32* agreeSz,
             if (nb_ret != WC_NO_ERR_TRACE(MP_WOULDBLOCK)) {
                 key->nb->pubKeyValidated = 0;
             }
+            /* make sure agree is > 1 (SP800-56A, 5.7.1.1) */
+            if ((nb_ret == 0) &&
+                ((*agreeSz == 0) || ((*agreeSz == 1) && (agree[0] == 1)))) {
+                ForceZero(agree, *agreeSz);
+                nb_ret = MP_VAL;
+            }
             return nb_ret;
         }
         /* size not nb-supported - the blocking path below completes in

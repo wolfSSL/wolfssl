@@ -574,18 +574,18 @@ static void wb_rsa_function_nonblock(void)
     /* key==NULL -> idx0 true */
     outLen = sizeof(out);
     (void)wc_RsaFunctionNonBlock(in, sizeof(in), out, &outLen,
-        RSA_PUBLIC_ENCRYPT, NULL);
+        RSA_PUBLIC_ENCRYPT, NULL, NULL);
 
     /* key!=NULL but key->nb==NULL (never attached) -> idx1 true */
     outLen = sizeof(out);
     (void)wc_RsaFunctionNonBlock(in, sizeof(in), out, &outLen,
-        RSA_PUBLIC_ENCRYPT, &key);
+        RSA_PUBLIC_ENCRYPT, &key, NULL);
 
     /* all-false: nb attached, guard passes into the state machine */
     if (wc_RsaSetNonBlock(&key, &nb) == 0) {
         outLen = sizeof(out);
         (void)wc_RsaFunctionNonBlock(in, sizeof(in), out, &outLen,
-            RSA_PUBLIC_ENCRYPT, &key);
+            RSA_PUBLIC_ENCRYPT, &key, NULL);
     }
 
     /* rsa.c:3377 - wc_RsaDirect()'s "skip cleanup while still pending" guard.

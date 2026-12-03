@@ -695,6 +695,7 @@ int test_wc_DhAgree_nonblock(void)
     byte alicePriv[TEST_DH_BUF_SIZE], alicePub[TEST_DH_BUF_SIZE];
     byte bobPriv[TEST_DH_BUF_SIZE], bobPub[TEST_DH_BUF_SIZE];
     byte agree[TEST_DH_BUF_SIZE];
+    const byte zeroPriv[1] = { 0x00 };
     word32 alicePrivSz = sizeof(alicePriv), alicePubSz = sizeof(alicePub);
     word32 bobPrivSz = sizeof(bobPriv), bobPubSz = sizeof(bobPub);
     word32 agreeSz;
@@ -741,6 +742,20 @@ int test_wc_DhAgree_nonblock(void)
             bobPub, bobPubSz);
     }
     ExpectIntEQ(ret, 0);
+
+    /* a zero private value makes the agreement 1, which must be rejected */
+    ret = WC_NO_ERR_TRACE(MP_WOULDBLOCK);
+    for (rounds = 0; ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK) && rounds < 200000;
+            rounds++) {
+        agreeSz = sizeof(agree);
+        ret = wc_DhAgree(&aliceKey, agree, &agreeSz, zeroPriv,
+            (word32)sizeof(zeroPriv), bobPub, bobPubSz);
+    }
+#ifdef WOLFSSL_VALIDATE_FFC_IMPORT
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(DH_CHECK_PRIV_E));
+#else
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(MP_VAL));
+#endif
 
     /* disable non-blocking mode (nb == NULL) */
     ExpectIntEQ(wc_DhSetNonBlock(&aliceKey, NULL), 0);

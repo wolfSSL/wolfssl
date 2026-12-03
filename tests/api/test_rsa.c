@@ -3693,3 +3693,94 @@ int test_wc_RsaUnPad_OaepBlockLen(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/*
+ * Non-blocking RSA private operations are refused without an RNG and match the
+ * blocking result with one. The fastmath backend leaves no ladder values or
+ * blinding inverse in the RsaNb context once complete.
+ */
+int test_wc_RsaNonBlock_Blinding(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_RSA) && defined(WC_RSA_NONBLOCK) && defined(WC_RSA_BLINDING) && \
+    !defined(WC_NO_RNG) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(HAVE_FIPS) && \
+    defined(USE_CERT_BUFFERS_2048) && \
+    (defined(USE_FAST_MATH) || (defined(WOLFSSL_SP_NONBLOCK) && \
+     (defined(RSA_LOW_MEM) || defined(SP_RSA_PRIVATE_EXP_D))))
+    RsaKey key;
+    RsaNb nb;
+    WC_RNG rng;
+    const byte in[] = TEST_STRING;
+    const word32 inLen = (word32)TEST_STRING_SZ;
+    byte sigRef[256];
+    byte sigNb[256];
+    byte plain[256];
+    word32 idx = 0;
+    int ret;
+#if defined(USE_FAST_MATH) && !defined(WOLFSSL_SP_NONBLOCK)
+    fp_digit acc = 0;
+    int blindYield = 0;
+    int i;
+    int j;
+#endif
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    ExpectIntEQ(wc_InitRsaKey(&key, HEAP_HINT), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, &key,
+        (word32)sizeof_client_key_der_2048), 0);
+
+    /* PKCS#1 v1.5 signatures are deterministic: blocking reference. */
+    ExpectIntEQ(wc_RsaSSL_Sign(in, inLen, sigRef, sizeof(sigRef), &key, &rng),
+        (int)sizeof(sigRef));
+
+    ExpectIntEQ(wc_RsaSetNonBlock(&key, &nb), 0);
+    ExpectIntEQ(wc_RsaSSL_Sign(in, inLen, sigNb, sizeof(sigNb), &key, NULL),
+        WC_NO_ERR_TRACE(MISSING_RNG_E));
+
+    do {
+        ret = wc_RsaSSL_Sign(in, inLen, sigNb, sizeof(sigNb), &key, &rng);
+    #if defined(USE_FAST_MATH) && !defined(WOLFSSL_SP_NONBLOCK)
+        /* r is only held while r^e is computed. */
+        if ((ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK)) && (nb.rnd.used != 0) &&
+                (nb.exptmod.state != TFM_EXPTMOD_NB_INIT)) {
+            blindYield = 1;
+        }
+    #endif
+    } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ExpectIntEQ(ret, (int)sizeof(sigNb));
+    ExpectBufEQ(sigNb, sigRef, sizeof(sigRef));
+
+#if defined(USE_FAST_MATH) && !defined(WOLFSSL_SP_NONBLOCK)
+    ExpectIntEQ(blindYield, 1);
+    for (i = 0; i < (int)(sizeof(nb.exptmod.R) / sizeof(nb.exptmod.R[0]));
+            i++) {
+        acc |= (fp_digit)nb.exptmod.R[i].used;
+        for (j = 0; j < FP_SIZE; j++) {
+            acc |= nb.exptmod.R[i].dp[j];
+        }
+    }
+    for (j = 0; j < FP_SIZE; j++) {
+        acc |= nb.tmp.dp[j] | nb.rnd.dp[j] | nb.rndi.dp[j];
+    }
+    acc |= nb.exptmod.buf;
+    ExpectIntEQ(acc == 0, 1);
+    ExpectIntEQ(nb.exptmod.state, TFM_EXPTMOD_NB_INIT);
+#endif
+
+    do {
+        ret = wc_RsaSSL_Verify(sigNb, sizeof(sigNb), plain, sizeof(plain),
+            &key);
+    } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ExpectIntEQ(ret, (int)inLen);
+    ExpectBufEQ(plain, in, inLen);
+
+    ExpectIntEQ(wc_RsaSetNonBlock(&key, NULL), 0);
+    DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+    return EXPECT_RESULT();
+}
