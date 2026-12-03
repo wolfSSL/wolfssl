@@ -627,6 +627,53 @@ static int test_wc_LoadStaticMemory_CTX(void)
 }
 
 
+/* With a 64-bit size_t, a request of 2^32 + n must not be served from the
+ * bucket that fits n: the size must not be truncated to 32 bits. */
+static int test_wc_StaticMemory_LargeSize(void)
+{
+    EXPECT_DECLS;
+#ifdef WOLFSSL_STATIC_MEMORY
+    byte staticMemory[TEST_LSM_STATIC_SIZE];
+    word32 sizeList[TEST_LSM_DEF_BUCKETS] = { TEST_LSM_BUCKETS };
+    word32 distList[TEST_LSM_DEF_BUCKETS] = { TEST_LSM_DIST };
+    WOLFSSL_HEAP_HINT* heap = NULL;
+#ifndef WOLFSSL_NO_REALLOC
+    byte* p = NULL;
+#endif
+    void* q = NULL;
+
+    if (sizeof(size_t) > sizeof(word32)) {
+        /* Wraps to 16 when size_t is 32 bits, but this branch is not taken
+         * in that case. */
+        size_t bigSz = (size_t)WOLFSSL_MAX_32BIT + 1 + 16;
+
+        ExpectIntEQ(wc_LoadStaticMemory_ex(&heap,
+                    WOLFMEM_DEF_BUCKETS, sizeList, distList,
+                    staticMemory, (word32)sizeof(staticMemory),
+                    0, 1),
+                0);
+
+        ExpectNull(q = XMALLOC(bigSz, heap, DYNAMIC_TYPE_TMP_BUFFER));
+        XFREE(q, heap, DYNAMIC_TYPE_TMP_BUFFER);
+        q = NULL;
+
+    #ifndef WOLFSSL_NO_REALLOC
+        /* XREALLOC is undefined when WOLFSSL_NO_REALLOC is set. */
+        ExpectNotNull(p = (byte*)XMALLOC(16, heap, DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNull(q = XREALLOC(p, bigSz, heap, DYNAMIC_TYPE_TMP_BUFFER));
+        if (q != NULL) {
+            p = (byte*)q;
+        }
+        XFREE(p, heap, DYNAMIC_TYPE_TMP_BUFFER);
+    #endif
+
+        wc_UnloadStaticMemory(heap);
+    }
+#endif /* WOLFSSL_STATIC_MEMORY */
+    return EXPECT_RESULT();
+}
+
+
 /* An ECIES context allocated from a heap hint must be returned to that same
  * heap, so the hint has to survive the reset that sets the context defaults. */
 static int test_wc_ecc_ctx_new_ex_heap(void)
@@ -49223,6 +49270,7 @@ TEST_CASE testCases[] = {
 
     TEST_DECL(test_wc_LoadStaticMemory_ex),
     TEST_DECL(test_wc_LoadStaticMemory_CTX),
+    TEST_DECL(test_wc_StaticMemory_LargeSize),
     TEST_DECL(test_wc_ecc_ctx_new_ex_heap),
     TEST_DECL(test_wc_ecc_gen_k_heap),
 
