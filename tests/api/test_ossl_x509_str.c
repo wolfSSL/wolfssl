@@ -1884,6 +1884,12 @@ int test_wolfSSL_X509_verify_cert_pathlen(void)
     ExpectIntNE(X509_verify_cert(ctx), 1);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
         X509_V_ERR_PATH_LENGTH_EXCEEDED);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_field(ctx),
+        WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_condition(ctx),
+        WC_CEV_COND_CERT_PATH_LEN);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_role(ctx),
+        WC_CEV_ROLE_SIGNER);
 
     X509_STORE_CTX_free(ctx);
     X509_STORE_free(store);
@@ -1958,8 +1964,15 @@ static int pathlen_override_seen = 0;
 static int pathlen_override_cb(int ok, X509_STORE_CTX *ctx)
 {
     (void)ok;
-    if (X509_STORE_CTX_get_error(ctx) == X509_V_ERR_PATH_LENGTH_EXCEEDED)
+    if (X509_STORE_CTX_get_error(ctx) == X509_V_ERR_PATH_LENGTH_EXCEEDED) {
         pathlen_override_seen = 1;
+        if ((wolfSSL_X509_STORE_CTX_get_error_field(ctx) !=
+                    WC_CEV_FIELD_CHAIN) ||
+                (wolfSSL_X509_STORE_CTX_get_error_condition(ctx) !=
+                    WC_CEV_COND_CERT_PATH_LEN)) {
+            pathlen_override_seen = 0;
+        }
+    }
     return 1; /* override: accept despite the error */
 }
 
@@ -2338,6 +2351,12 @@ int test_wolfSSL_X509_verify_cert_pathlen_anchor(void)
     ExpectIntNE(X509_verify_cert(ctx), 1);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
         X509_V_ERR_PATH_LENGTH_EXCEEDED);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_field(ctx),
+        WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_condition(ctx),
+        WC_CEV_COND_CERT_PATH_LEN);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_role(ctx),
+        WC_CEV_ROLE_SIGNER);
 
     X509_STORE_CTX_free(ctx);
     X509_STORE_free(store);

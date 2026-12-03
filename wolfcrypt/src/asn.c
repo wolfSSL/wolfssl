@@ -40238,9 +40238,6 @@ static const byte crlReasonOid[] = { 0x55, 0x1d, 0x15 };
 static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                                     int* reasonCode, DecodedCRL* dcrl)
 {
-#ifndef WC_ASN_UNKNOWN_EXT_CB
-    (void)dcrl;
-#endif
     while (idx < maxIdx) {
         int len;
         int oidLen;
@@ -40396,8 +40393,13 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
 #endif
             if (!handled && critical) {
                 /* RFC 5280 Section 5.3: reject CRL with unknown critical
-                 * entry extension. */
+                 * entry extension. Keep the OID for the CRL error callback. */
                 WOLFSSL_MSG("Unknown critical CRL entry extension");
+                if (dcrl != NULL) {
+                    dcrl->crlExtOid = wc_oid_sum(buff + oidContent, oidLen);
+                    dcrl->crlExtOidData = buff + oidContent;
+                    dcrl->crlExtOidSz = (word32)oidLen;
+                }
                 return ASN_CRIT_EXT_E;
             }
         }

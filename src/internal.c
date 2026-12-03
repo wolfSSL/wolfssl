@@ -17891,6 +17891,18 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
         store->error_field = WC_CEV_FIELD_SPKI;
         store->error_condition = WC_CEV_COND_CERT_KEY_TOO_SMALL;
     }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) {
+        /* The small-certificate build checks the signature before the
+         * parser runs, so the parser has no signature detail. */
+        store->error_field = WC_CEV_FIELD_SIGNATURE;
+        store->error_condition = WC_CEV_COND_CERT_SIG_INVALID;
+    }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
+        /* The signature algorithm does not fit the issuer key. An inner
+         * and outer mismatch is recorded by the parser as field SIGALG. */
+        store->error_field = WC_CEV_FIELD_SIGNATURE;
+        store->error_condition = WC_CEV_COND_CERT_SIG_ALG_KEY;
+    }
     else if (cert_err == WC_NO_ERR_TRACE(NOT_CA_ERROR)) {
         /* A CA whose key usage omits keyCertSign. */
         store->error_field = WC_CEV_FIELD_CHAIN;
