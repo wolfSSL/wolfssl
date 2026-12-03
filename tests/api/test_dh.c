@@ -102,7 +102,7 @@ int test_wc_DhPublicKeyDecode(void)
 int test_wc_DhKeyDecode_x942_q(void)
 {
     EXPECT_DECLS;
-#if !defined(NO_DH)
+#if !defined(NO_DH) && !defined(NO_ASN)
     DhKey  key;
     word32 idx;
     /* X9.42 DomainParameters: SEQUENCE { p, g, q }, q smaller than p. */
@@ -235,7 +235,7 @@ int test_wc_DhKeyDecode_x942_q(void)
 int test_wc_DhKeyDecode_x942_safe_prime_keygen(void)
 {
     EXPECT_DECLS;
-#if !defined(NO_DH) && \
+#if !defined(NO_DH) && !defined(NO_ASN) && \
     defined(HAVE_PUBLIC_FFDHE) && defined(HAVE_FFDHE_2048) && \
     !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     DhKey  key;
