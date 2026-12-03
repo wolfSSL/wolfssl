@@ -9574,6 +9574,22 @@ int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void)
     static const byte indefEmpty[] = { 0x31, 0x80, 0x00, 0x00 };
     static const byte indefFull[]  = { 0x31, 0x80, 0x30, 0x03, 0x02, 0x01,
                                        0x01, 0x00, 0x00 };
+    static const byte crlIndefEmpty[] = {
+        0xA1, 0x28,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x31, 0x80, 0x00, 0x00
+    };
+    static const byte crlIndefFull[] = {
+        0xA1, 0x28,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x31, 0x80, 0x30, 0x03, 0x02, 0x01, 0x01, 0x00, 0x00
+    };
     byte*  der = NULL;
     word32 derSz;
     PKCS7* pkcs7 = NULL;
@@ -9584,6 +9600,10 @@ int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void)
         int         noContentRet;
         int         contentRet;
     } cases[] = {
+        { crlIndefEmpty, (word32)sizeof(crlIndefEmpty),
+            0, WC_NO_ERR_TRACE(PKCS7_NO_SIGNER_E) },
+        { crlIndefFull,  (word32)sizeof(crlIndefFull),
+            WC_NO_ERR_TRACE(BER_INDEF_E), WC_NO_ERR_TRACE(BER_INDEF_E) },
         { emptySet,   (word32)sizeof(emptySet),
             0, WC_NO_ERR_TRACE(PKCS7_NO_SIGNER_E) },
         { indefEmpty, (word32)sizeof(indefEmpty),
@@ -9607,6 +9627,12 @@ int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void)
         wc_PKCS7_Free(pkcs7);
         pkcs7 = NULL;
 
+    #ifndef NO_PKCS7_STREAM
+        /* same result however the input is split up */
+        EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_once(der, derSz,
+                1, cases[i].noContentRet, 0));
+    #endif
+
         ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
         ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
         if (pkcs7 != NULL) {
@@ -9622,7 +9648,7 @@ int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void)
         ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
         ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
         ExpectIntEQ(wc_PKCS7_VerifySignedData_ex(pkcs7, hash,
-                    WC_SHA256_DIGEST_SIZE, der, derSz, NULL, 0),
+                    (word32)sizeof(hash), der, derSz, NULL, 0),
                 cases[i].contentRet);
         wc_PKCS7_Free(pkcs7);
         pkcs7 = NULL;
