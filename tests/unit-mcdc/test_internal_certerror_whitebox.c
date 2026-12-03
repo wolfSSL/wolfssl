@@ -183,14 +183,15 @@ static int wb_chain_signers(WOLFSSL_CTX* ctx)
     noncert.buffer = (byte*)client_key_der_2048;
     noncert.length = sizeof_client_key_der_2048;
 
-    if (ProcessPeerCertAddWaivedCA(ssl, &noncert) >= 0 ||
-        ProcessPeerCertAddWaivedCA(ssl, &leaf) != 0 || ssl->waivedCAs != NULL ||
-        ProcessPeerCertAddWaivedCA(ssl, &ca) != 0)
+    if (ProcessPeerCertAddHeldCA(ssl, &noncert, WOLFSSL_TEMP_CA) >= 0 ||
+        ProcessPeerCertAddHeldCA(ssl, &leaf, WOLFSSL_TEMP_CA) != 0 ||
+        ssl->waivedCAs != NULL ||
+        ProcessPeerCertAddHeldCA(ssl, &ca, WOLFSSL_TEMP_CA) != 0)
         goto done;
     retained = ssl->waivedCAs;
     if (retained == NULL || retained->publicKey == NULL ||
         retained->pubKeySize < 2 || retained->next != NULL ||
-        ProcessPeerCertAddWaivedCA(ssl, &ca) != 0 ||
+        ProcessPeerCertAddHeldCA(ssl, &ca, WOLFSSL_TEMP_CA) != 0 ||
         ssl->waivedCAs != retained || retained->next != NULL)
         goto done;
 
@@ -424,6 +425,54 @@ done:
 }
 #endif
 
+#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_CLIENT)
+static int wb_staple_waive_cb(WOLFSSL* ssl, int err, byte* staple,
+    word32 stapleSz, word32 idx, void* arg)
+{
+    (void)ssl;
+    (void)err;
+    (void)staple;
+    (void)stapleSz;
+    (void)idx;
+    (void)arg;
+    return 0;
+}
+
+/* Waiving the staple error of a chain CA keeps none of the chain's CAs,
+ * including those below it that it signed. */
+static int wb_staple_waive_keeps_no_ca(void)
+{
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    size_t i;
+    int failed = 1;
+
+    ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    if (ctx == NULL)
+        goto done;
+    wolfSSL_CTX_set_ocsp_status_verify_cb(ctx, wb_staple_waive_cb, NULL);
+    ssl = wolfSSL_new(ctx);
+    if (ssl == NULL)
+        goto done;
+
+    ssl->stapledCAs[0] = (byte)((1 << 1) | (1 << 2));
+    g_checks++;
+    if (CsrDoStatusVerifyCb(ssl, NULL, 0, 2,
+            WC_NO_ERR_TRACE(OCSP_CERT_REVOKED)) != 0)
+        goto done;
+    failed = 0;
+    for (i = 0; i < sizeof(ssl->stapledCAs); i++) {
+        if (ssl->stapledCAs[i] != 0)
+            failed = 1;
+    }
+done:
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------------- main */
 
 int main(void)
@@ -466,6 +515,13 @@ int main(void)
 #if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
     if (wb_retained_certificate()) {
         puts("internal certerror white-box: unexpected retained X509");
+        failed = 1;
+    }
+#endif
+#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_CLIENT)
+    if (wb_staple_waive_keeps_no_ca()) {
+        puts("internal certerror white-box: waived staple kept a chain CA");
         failed = 1;
     }
 #endif
