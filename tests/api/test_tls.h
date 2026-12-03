@@ -45,6 +45,8 @@ int test_tls_unknown_record_type_alert(void);
 int test_tls12_curve_intersection(void);
 int test_tls12_dhe_rsa_pss_sigalg(void);
 int test_tls12_dhe_renegotiate_larger_prime(void);
+int test_tls12_scr_cipher_suite_change(void);
+int test_tls12_etm_write_block_cipher_only(void);
 int test_tls12_dhe_reuse_prime_check(void);
 int test_tls12_ske_sig_param_binding(void);
 int test_tls12_bad_cv_sig_content(void);
@@ -184,6 +186,8 @@ int test_tls12_record_size_limit_renegotiation(void);
         TEST_DECL_GROUP("tls", test_tls12_curve_intersection),                 \
         TEST_DECL_GROUP("tls", test_tls12_dhe_rsa_pss_sigalg),                 \
         TEST_DECL_GROUP("tls", test_tls12_dhe_renegotiate_larger_prime),       \
+        TEST_DECL_GROUP("tls", test_tls12_scr_cipher_suite_change),            \
+        TEST_DECL_GROUP("tls", test_tls12_etm_write_block_cipher_only),        \
         TEST_DECL_GROUP("tls", test_tls12_dhe_reuse_prime_check),              \
         TEST_DECL_GROUP("tls", test_tls12_ske_sig_param_binding),              \
         TEST_DECL_GROUP("tls", test_tls12_bad_cv_sig_content),                 \
