@@ -1592,6 +1592,8 @@ int test_wolfSSL_X509V3_EXT_add_nconf(void)
         WOLFSSL_FAILURE);
     ExpectIntEQ(X509V3_EXT_add_nconf(conf, &ctx, "bad_pathlen", root),
         WOLFSSL_FAILURE);
+    ExpectIntEQ(X509V3_EXT_add_nconf(conf, &ctx, "bad_pathlen_noca", root),
+        WOLFSSL_FAILURE);
     ExpectIntEQ(X509V3_EXT_add_nconf(conf, &ctx, "bad_skid", root),
         WOLFSSL_FAILURE);
     ExpectIntEQ(X509V3_EXT_add_nconf(conf, &ctx, "bad_ip", root),
