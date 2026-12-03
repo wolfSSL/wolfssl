@@ -4508,22 +4508,20 @@ static int EchCalcAcceptance(WOLFSSL* ssl, byte* label, word16 labelSz,
 
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(NO_WOLFSSL_SERVER))
-/* Record whether the peer's advertised algorithms permit SHA-1 signed
- * certificates, and release the peer's signature_algorithms_cert list.
- *
- * RFC 8446 Section 4.2.3 has signature_algorithms cover certificate signatures
- * when signature_algorithms_cert is absent.
+/* Record which SHA-1 signature schemes the peer accepts for certificates.
+ * signature_algorithms_cert applies when sent, else signature_algorithms
+ * (RFC 8446 Section 4.2.3).
  *
  * ssl         The SSL/TLS object.
  * peerSuites  The peer's signature_algorithms list.
  */
-static void SetPeerSha1CertOk(WOLFSSL* ssl, const Suites* peerSuites)
+static void SetPeerSha1CertSigs(WOLFSSL* ssl, const Suites* peerSuites)
 {
     const byte* list = NULL;
     word16      listSz = 0;
     word16      i;
 
-    ssl->options.peerSha1CertOk = 0;
+    ssl->options.peerSha1CertSigs = 0;
 
     if (ssl->certHashSigAlgoSz > 0) {
         list = ssl->certHashSigAlgo;
@@ -4534,16 +4532,30 @@ static void SetPeerSha1CertOk(WOLFSSL* ssl, const Suites* peerSuites)
         listSz = peerSuites->hashSigAlgoSz;
     }
 
-    for (i = 0; (list != NULL) && (i + 2 <= listSz); i += 2) {
-        /* Only rsa_pkcs1_sha1, dsa_sha1 and ecdsa_sha1 carry sha_mac as the
-         * first byte of the signature scheme. */
-        if (list[i] == sha_mac) {
-            ssl->options.peerSha1CertOk = 1;
-            break;
+    for (i = 0; (list != NULL) && (i + OPAQUE16_LEN <= listSz);
+            i += OPAQUE16_LEN) {
+        byte peerHash = no_mac;
+        byte peerSig = invalid_sa_algo;
+
+        DecodeSigAlg(&list[i], &peerHash, &peerSig);
+        if (peerHash != sha_mac)
+            continue;
+        switch (peerSig) {
+            case rsa_sa_algo:
+                ssl->options.peerSha1CertSigs |= WOLFSSL_SHA1_CERT_RSA;
+                break;
+            case dsa_sa_algo:
+                ssl->options.peerSha1CertSigs |= WOLFSSL_SHA1_CERT_DSA;
+                break;
+            case ecc_dsa_sa_algo:
+                ssl->options.peerSha1CertSigs |= WOLFSSL_SHA1_CERT_ECDSA;
+                break;
+            default:
+                break;
         }
     }
 
-    /* Post-handshake auth parses its own list. */
+    /* Only the SHA-1 bits are needed from here on. */
     XFREE(ssl->certHashSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
     ssl->certHashSigAlgo = NULL;
     ssl->certHashSigAlgoSz = 0;
@@ -6805,7 +6817,7 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
 #endif
 
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-    SetPeerSha1CertOk(ssl, &peerSuites);
+    SetPeerSha1CertSigs(ssl, &peerSuites);
 #endif
 
 #ifdef WOLFSSL_CERT_SETUP_CB
@@ -8581,7 +8593,7 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     }
 
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-    SetPeerSha1CertOk(ssl, ssl->clSuites);
+    SetPeerSha1CertSigs(ssl, ssl->clSuites);
 #endif
 
 #if (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
@@ -9500,6 +9512,15 @@ static int SendTls13CertificateRequest(WOLFSSL* ssl, byte* reqCtx,
                     ssl->heap);
     if (ret != 0)
         return ret;
+#if defined(WOLFSSL_HAVE_OUR_CERT_SIGALGO) && !defined(WOLFSSL_NO_SIGALG)
+    /* Current list, which may have been set after the handshake. */
+    if (GetOurCertSigAlgoSz(ssl) > 0) {
+        ret = TLSX_Push(&ssl->extensions, TLSX_SIGNATURE_ALGORITHMS_CERT, ssl,
+                        ssl->heap);
+        if (ret != 0)
+            return ret;
+    }
+#endif
 
     i = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
 #ifdef WOLFSSL_DTLS13
@@ -10655,20 +10676,20 @@ static int SetupOcspResp(WOLFSSL* ssl)
 #endif
 
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-/* Certificate is signed with the deprecated SHA-1 hash. An unrecognized or
- * unparsable algorithm is not SHA-1; the peer still verifies the chain.
+/* Get the SHA-1 signature scheme a certificate is signed with.
  *
  * der    Buffer holding the DER encoded certificate.
  * derSz  Length of the DER encoded certificate.
- * returns 1 when SHA-1 signed, 0 otherwise.
+ * returns a WOLFSSL_SHA1_CERT_* bit when SHA-1 signed, otherwise 0. A
+ * certificate that does not parse is not SHA-1; the peer still verifies it.
  */
-static int IsSha1SignedCert(const byte* der, word32 derSz)
+static byte GetCertSha1SigBit(const byte* der, word32 derSz)
 {
     word32 idx = 0;
     word32 oid = 0;
     word32 algoIdEnd = 0;
     int    len = 0;
-    int    isSha1 = 0;
+    byte   bit = 0;
     int    ret;
 #if defined(WC_RSA_PSS) && !defined(NO_RSA)
     enum wc_HashType hash = WC_HASH_TYPE_NONE;
@@ -10694,25 +10715,51 @@ static int IsSha1SignedCert(const byte* der, word32 derSz)
         ret = GetObjectId(der, &idx, &oid, oidSigType, algoIdEnd);
     }
     if (ret >= 0) {
-        if ((oid == CTC_SHAwRSA) || (oid == CTC_SHAwECDSA) ||
-                (oid == CTC_SHAwDSA)) {
-            isSha1 = 1;
+        switch (oid) {
+            case CTC_SHAwRSA:
+                bit = WOLFSSL_SHA1_CERT_RSA;
+                break;
+            case CTC_SHAwDSA:
+                bit = WOLFSSL_SHA1_CERT_DSA;
+                break;
+            case CTC_SHAwECDSA:
+                bit = WOLFSSL_SHA1_CERT_ECDSA;
+                break;
+        #if defined(WC_RSA_PSS) && !defined(NO_RSA)
+            case RSAPSSk:
+                /* The digest is in the parameters. Absent parameters are
+                 * passed as a zero length buffer: RFC 4055 makes them all
+                 * defaults, which is SHA-1. */
+                if ((idx <= algoIdEnd) &&
+                        (wc_DecodeRsaPssParams(der + idx, algoIdEnd - idx,
+                                               &hash, &mgf, &saltLen) == 0) &&
+                        (hash == WC_HASH_TYPE_SHA)) {
+                    bit = WOLFSSL_SHA1_CERT_PSS;
+                }
+                break;
+        #endif
+            default:
+                break;
         }
-    #if defined(WC_RSA_PSS) && !defined(NO_RSA)
-        /* RSASSA-PSS uses one signature OID for every digest and names the
-         * digest in the algorithm parameters instead. Absent parameters are
-         * passed through as a zero length buffer rather than skipped: RFC 4055
-         * makes them mean all defaults, which is SHA-1, and
-         * wc_DecodeRsaPssParams() reports that. */
-        else if ((oid == RSAPSSk) && (idx <= algoIdEnd) &&
-                (wc_DecodeRsaPssParams(der + idx, algoIdEnd - idx, &hash, &mgf,
-                                       &saltLen) == 0)) {
-            isSha1 = (hash == WC_HASH_TYPE_SHA);
-        }
-    #endif
     }
 
-    return isSha1;
+    return bit;
+}
+
+/* Will the peer refuse a certificate about to be sent for being SHA-1 signed
+ * with a scheme it did not advertise? (RFC 8446 Section 4.4.2.2)
+ *
+ * ssl    The SSL/TLS object.
+ * der    Buffer holding the DER encoded certificate.
+ * derSz  Length of the DER encoded certificate.
+ * returns 1 when refused, 0 otherwise.
+ */
+static int CertSigAlgoRejected(const WOLFSSL* ssl, const byte* der,
+                               word32 derSz)
+{
+    byte bit = GetCertSha1SigBit(der, derSz);
+
+    return (bit != 0) && ((ssl->options.peerSha1CertSigs & bit) == 0);
 }
 
 /* Certificate is self issued. RFC 8446 Section 4.4.2.2: "Certificates that are
@@ -10786,16 +10833,13 @@ static int CheckCertChainSigAlgo(WOLFSSL* ssl)
     int    selfIssued = 0;
     int    ret = 0;
 
-    if (ssl->options.peerSha1CertOk)
-        return 0;
-
     if (ssl->buffers.certificate == NULL ||
             ssl->buffers.certificate->buffer == NULL) {
         return 0;
     }
 
-    if (IsSha1SignedCert(ssl->buffers.certificate->buffer,
-                         ssl->buffers.certificate->length)) {
+    if (CertSigAlgoRejected(ssl, ssl->buffers.certificate->buffer,
+                            ssl->buffers.certificate->length)) {
         ret = IsSelfIssuedCert(ssl, ssl->buffers.certificate->buffer,
                                ssl->buffers.certificate->length, &selfIssued);
         if (ret != 0)
@@ -10823,7 +10867,7 @@ static int CheckCertChainSigAlgo(WOLFSSL* ssl)
             cur += CERT_HEADER_SZ;
             len -= CERT_HEADER_SZ;
 
-            if (IsSha1SignedCert(cur, len)) {
+            if (CertSigAlgoRejected(ssl, cur, len)) {
                 ret = IsSelfIssuedCert(ssl, cur, len, &selfIssued);
                 if (ret != 0)
                     return ret;
@@ -10833,8 +10877,9 @@ static int CheckCertChainSigAlgo(WOLFSSL* ssl)
         }
     }
 
-    if (ret == WC_NO_ERR_TRACE(MATCH_SUITE_ERROR))
-        WOLFSSL_MSG("Chain is SHA-1 signed but peer did not advertise SHA-1");
+    if (ret == WC_NO_ERR_TRACE(MATCH_SUITE_ERROR)) {
+        WOLFSSL_MSG("Chain is SHA-1 signed but peer did not advertise it");
+    }
 
     return ret;
 }
@@ -16754,8 +16799,8 @@ int DoTls13HandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
                         /* The request just parsed decides whether the chain
                          * about to be sent may be SHA-1 signed. */
-                        ssl->dupWrite->postHandshakeSha1CertOk =
-                            (byte)ssl->options.peerSha1CertOk;
+                        ssl->dupWrite->postHandshakeSha1CertSigs =
+                            (byte)ssl->options.peerSha1CertSigs;
                     #endif
                         ssl->dupWrite->postHandshakeAuthPending = 1;
                     }

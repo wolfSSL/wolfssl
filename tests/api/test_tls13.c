@@ -10780,6 +10780,390 @@ int test_tls13_hrr_recognized_ext_downgrade(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_CERTS) && !defined(NO_RSA) && defined(HAVE_ECC) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(OPENSSL_EXTRA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_SIGALG) && !defined(NO_SHA) && !defined(NO_SHA256)
+#define TEST_SIGALGS_CERT
+/* Certificate list naming ecdsa_sha1: a peer that records exactly the ECDSA
+ * SHA-1 bit got it from signature_algorithms_cert. */
+static const char test_sac_sha1List[] = "RSA+SHA256:ECDSA+SHA256:ECDSA+SHA1";
+
+/* Handshake with the server requesting a client certificate. */
+static int test_sac_mutual_handshake(WOLFSSL_CTX* ctx_s, WOLFSSL* ssl_c,
+    WOLFSSL* ssl_s)
+{
+    EXPECT_DECLS;
+
+    wolfSSL_set_verify(ssl_s,
+        WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    return EXPECT_RESULT();
+}
+
+#ifndef NO_PSK
+static unsigned int test_sac_psk_client_cb(WOLFSSL* ssl, const char* hint,
+    char* identity, unsigned int id_max_len, unsigned char* key,
+    unsigned int key_max_len)
+{
+    (void)ssl; (void)hint; (void)identity; (void)id_max_len; (void)key;
+    (void)key_max_len;
+    return 0;
+}
+#endif
+#endif
+
+/* Test the signature_algorithms_cert extension wolfSSL sends (RFC 8446
+ * Section 4.2.3). "RSA+SHA256:ECDSA+SHA256" encodes as 0x0401, 0x0403. */
+int test_tls13_sigalgs_cert_offered(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_SIGALGS_CERT) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL, *ctx_s2 = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char list[] = "RSA+SHA256:ECDSA+SHA256";
+    static const byte expected[] = { 0x04, 0x01, 0x04, 0x03 };
+    static const byte sha1Expected[] = { 0x02, 0x01, 0x02, 0x03 };
+
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(NULL, list),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_set1_sigalgs_cert_list(NULL, list),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c, NULL),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c, "NOSUCHALG+SHA256"),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    if (ctx_c != NULL) {
+        ExpectNull(ctx_c->ourCertSigAlgo);
+        ExpectIntEQ(ctx_c->ourCertSigAlgoSz, 0);
+    }
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c, list),
+        WOLFSSL_SUCCESS);
+    if ((ctx_c != NULL) && (ctx_c->ourCertSigAlgo != NULL)) {
+        ExpectIntEQ(ctx_c->ourCertSigAlgoSz, sizeof(expected));
+        ExpectBufEQ(ctx_c->ourCertSigAlgo, expected, sizeof(expected));
+    }
+    /* A failure after a good entry keeps the earlier list. */
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c,
+        "ECDSA+SHA384:NOSUCHALG+SHA256"), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    if ((ctx_c != NULL) && (ctx_c->ourCertSigAlgo != NULL)) {
+        ExpectIntEQ(ctx_c->ourCertSigAlgoSz, sizeof(expected));
+        ExpectBufEQ(ctx_c->ourCertSigAlgo, expected, sizeof(expected));
+    }
+    /* SHA1 is accepted in a certificate list whenever SHA-1 is built in. */
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c,
+        "RSA+SHA1:ECDSA+SHA1"), WOLFSSL_SUCCESS);
+    if ((ctx_c != NULL) && (ctx_c->ourCertSigAlgo != NULL)) {
+        ExpectIntEQ(ctx_c->ourCertSigAlgoSz, sizeof(sha1Expected));
+        ExpectBufEQ(ctx_c->ourCertSigAlgo, sha1Expected,
+            sizeof(sha1Expected));
+    }
+#ifdef WC_RSA_PSS
+    /* RSA-PSS has code points for SHA-256/384/512 only. */
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c, "RSA-PSS+SHA1"),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+#ifdef WOLFSSL_SHA224
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c, "RSA-PSS+SHA224"),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_list(ctx_c, "RSA-PSS+SHA224"),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+#endif
+    if (ctx_c != NULL)
+        ExpectIntEQ(ctx_c->ourCertSigAlgoSz, sizeof(sha1Expected));
+#endif
+#ifdef HAVE_ECC_BRAINPOOL
+    /* No code point for Brainpool with SHA-1. */
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c,
+        "ECDSA-BRAINPOOL+SHA1"), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    if (ctx_c != NULL)
+        ExpectIntEQ(ctx_c->ourCertSigAlgoSz, sizeof(sha1Expected));
+#endif
+#if defined(NO_OLD_TLS) && !defined(WOLFSSL_ALLOW_TLS_SHA1)
+    /* The handshake list keeps its own rule. */
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_list(ctx_c, "RSA+SHA1"),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+#endif
+    /* An empty string clears the list. */
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c, ""),
+        WOLFSSL_SUCCESS);
+    if (ctx_c != NULL) {
+        ExpectNull(ctx_c->ourCertSigAlgo);
+        ExpectIntEQ(ctx_c->ourCertSigAlgoSz, 0);
+    }
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* Unset: not offered. A failed wolfSSL_set1_sigalgs_list() keeps the
+     * default signature_algorithms. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set1_sigalgs_list(ssl_c,
+        "RSA+SHA256:NOSUCHALG+SHA256"), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    if ((ssl_c != NULL) && (ssl_c->suites != NULL))
+        ExpectIntGT(ssl_c->suites->hashSigAlgoSz, 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->certHashSigAlgoSz, 0);
+    #if defined(NO_OLD_TLS) && !defined(WOLFSSL_ALLOW_TLS_SHA1)
+        ExpectIntEQ(ssl_s->options.peerSha1CertSigs, 0);
+    #endif
+    }
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* The handshake list set on a context with no suites yet, failing and
+     * succeeding: wolfSSL_new() still derives the cipher suites. */
+    {
+        static const char* const fresh[] = {
+            "NOSUCHALG+SHA256", "RSA-PSS+SHA256:ECDSA+SHA256"
+        };
+        int f;
+    #ifdef WC_RSA_PSS
+        const int freshCnt = 2;
+    #else
+        const int freshCnt = 1;
+    #endif
+
+        for (f = 0; f < freshCnt; f++) {
+            int want = (f == 0) ? WC_NO_ERR_TRACE(WOLFSSL_FAILURE)
+                                : WOLFSSL_SUCCESS;
+
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+            ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_list(ctx_c, fresh[f]), want);
+            ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caCertFile,
+                0), WOLFSSL_SUCCESS);
+            if (ctx_c != NULL) {
+                wolfSSL_SetIORecv(ctx_c, test_memio_read_cb);
+                wolfSSL_SetIOSend(ctx_c, test_memio_write_cb);
+            }
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method),
+                0);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            wolfSSL_free(ssl_c);     ssl_c = NULL;
+            wolfSSL_free(ssl_s);     ssl_s = NULL;
+            wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+            wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+        }
+    }
+
+#ifndef NO_PSK
+    /* The cipher suites come from the context's state at wolfSSL_new(), so a
+     * PSK callback set after the signature algorithms list still counts. */
+    {
+        WOLFSSL_CTX* ctx_ref = NULL;
+        WOLFSSL*     ssl_ref = NULL;
+
+        ExpectNotNull(ctx_ref = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+        ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+        ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_list(ctx_c, "ECDSA+SHA256"),
+            WOLFSSL_SUCCESS);
+        wolfSSL_CTX_set_psk_client_callback(ctx_ref, test_sac_psk_client_cb);
+        wolfSSL_CTX_set_psk_client_callback(ctx_c, test_sac_psk_client_cb);
+        ExpectNotNull(ssl_ref = wolfSSL_new(ctx_ref));
+        ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+        if ((ssl_ref != NULL) && (ssl_c != NULL)) {
+            ExpectIntGT(WOLFSSL_SUITES(ssl_c)->suiteSz, 0);
+            ExpectIntEQ(WOLFSSL_SUITES(ssl_c)->suiteSz,
+                WOLFSSL_SUITES(ssl_ref)->suiteSz);
+            ExpectBufEQ(WOLFSSL_SUITES(ssl_c)->suites,
+                WOLFSSL_SUITES(ssl_ref)->suites,
+                WOLFSSL_SUITES(ssl_ref)->suiteSz);
+            ExpectIntEQ(WOLFSSL_SUITES(ssl_c)->hashSigAlgoSz, 2);
+        }
+        wolfSSL_free(ssl_ref);
+        wolfSSL_free(ssl_c);       ssl_c = NULL;
+        wolfSSL_CTX_free(ctx_ref);
+        wolfSSL_CTX_free(ctx_c);   ctx_c = NULL;
+    }
+#endif
+
+    /* Client offers it in the ClientHello. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set1_sigalgs_cert_list(ssl_c, test_sac_sha1List),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->options.peerSha1CertSigs, WOLFSSL_SHA1_CERT_ECDSA);
+        ExpectIntEQ(ssl_s->certHashSigAlgoSz, 0);
+    }
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* A context list set after wolfSSL_new() is used. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_c, test_sac_sha1List),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->options.peerSha1CertSigs, WOLFSSL_SHA1_CERT_ECDSA);
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    /* An empty object list overrides the context's. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set1_sigalgs_cert_list(ssl_c, ""), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->certHashSigAlgoSz, 0);
+    #if defined(NO_OLD_TLS) && !defined(WOLFSSL_ALLOW_TLS_SHA1)
+        ExpectIntEQ(ssl_s->options.peerSha1CertSigs, 0);
+    #endif
+    }
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* Server offers it in the CertificateRequest. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set1_sigalgs_cert_list(ssl_s, test_sac_sha1List),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_sac_mutual_handshake(ctx_s, ssl_c, ssl_s),
+        TEST_SUCCESS);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->options.peerSha1CertSigs, WOLFSSL_SHA1_CERT_ECDSA);
+        ExpectIntEQ(ssl_c->certHashSigAlgoSz, 0);
+    }
+    wolfSSL_free(ssl_c);     ssl_c = NULL;
+    wolfSSL_free(ssl_s);     ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* After an SNI style context switch the server uses the new context's
+     * list. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectNotNull(ctx_s2 = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s2, svrCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s2, svrKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set1_sigalgs_cert_list(ctx_s2, test_sac_sha1List),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(wolfSSL_set_SSL_CTX(ssl_s, ctx_s2));
+    ExpectIntEQ(test_sac_mutual_handshake(ctx_s2, ssl_c, ssl_s),
+        TEST_SUCCESS);
+    if (ssl_c != NULL)
+        ExpectIntEQ(ssl_c->options.peerSha1CertSigs, WOLFSSL_SHA1_CERT_ECDSA);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_s2);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* signature_algorithms_cert in a post-handshake CertificateRequest, and the
+ * SHA-1 bits handed to the write side of a write-dup pair. */
+int test_tls13_sigalgs_cert_pha(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_SIGALGS_CERT) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL, *ssl_w = NULL;
+    struct test_memio_ctx test_ctx;
+    char buf[16];
+    const char msg[] = "pha";
+    int dup;
+
+    for (dup = 0; dup < 2; dup++) {
+    #ifndef HAVE_WRITE_DUP
+        if (dup)
+            break;
+    #endif
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, 0),
+            WOLFSSL_SUCCESS);
+        /* On the context too: a write duplicate takes its certificate from
+         * there. */
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (ssl_c != NULL)
+            ExpectIntEQ(ssl_c->options.peerSha1CertSigs, 0);
+    #ifdef HAVE_WRITE_DUP
+        if (dup)
+            ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_c));
+    #endif
+
+        /* Set after the handshake: the CertificateRequest still carries it. */
+        ExpectIntEQ(wolfSSL_set1_sigalgs_cert_list(ssl_s, test_sac_sha1List),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        if (ssl_c != NULL)
+            ExpectIntEQ(ssl_c->options.peerSha1CertSigs,
+                WOLFSSL_SHA1_CERT_ECDSA);
+        if (ssl_w != NULL) {
+            /* The write side sends the response with the bits handed over. */
+            ExpectIntEQ(wolfSSL_write(ssl_w, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+            ExpectIntEQ(ssl_w->options.peerSha1CertSigs,
+                WOLFSSL_SHA1_CERT_ECDSA);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+        }
+        /* The PHA response is processed ahead of the data. */
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+
+        wolfSSL_free(ssl_w);     ssl_w = NULL;
+        wolfSSL_free(ssl_c);     ssl_c = NULL;
+        wolfSSL_free(ssl_s);     ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test that wolfSSL_set1_sigalgs_list() is honored in TLS 1.3
  */
 int test_tls13_cert_req_sigalgs(void)
@@ -11029,12 +11413,9 @@ int test_tls13_sha1_cert_chain(void)
     wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
 #endif /* WC_RSA_PSS */
 
-    /* signature_algorithms_cert covers the chain on its own: this client
-     * offers no SHA-1 for handshake signatures but does allow a SHA-1 signed
-     * certificate, so the SHA-1 leaf may be sent. What is under test is the
-     * chain the server sends, so verification is off: a platform validator
-     * such as Apple's Security framework refuses a SHA-1 signature outright
-     * and would fail the handshake for an unrelated reason. */
+#ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
+    /* rsa_pkcs1_sha1 in signature_algorithms_cert alone lets the SHA-1 leaf
+     * be sent. Verification is off: some platform validators refuse SHA-1. */
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
@@ -11042,30 +11423,84 @@ int test_tls13_sha1_cert_chain(void)
         wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
     ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, sha1CertFile),
         WOLFSSL_SUCCESS);
-    if (EXPECT_SUCCESS()) {
-        ssl_c->certHashSigAlgo = (byte*)XMALLOC(2, ssl_c->heap,
-                                                DYNAMIC_TYPE_TLSX);
-    }
-    ExpectNotNull(ssl_c->certHashSigAlgo);
-    if (EXPECT_SUCCESS()) {
-        ssl_c->certHashSigAlgo[0] = sha_mac;
-        ssl_c->certHashSigAlgo[1] = rsa_sa_algo;
-        ssl_c->certHashSigAlgoSz = 2;
-    }
+    ExpectIntEQ(wolfSSL_set1_sigalgs_cert_list(ssl_c, "RSA+SHA1"),
+        WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
-    ExpectIntEQ(ssl_s->options.peerSha1CertOk, 1);
-    ExpectNull(ssl_s->certHashSigAlgo);
-    ExpectIntEQ(ssl_s->certHashSigAlgoSz, 0);
+    /* Reduced to SHA-1 bits and the received list freed. */
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->certHashSigAlgoSz, 0);
+        ExpectNull(ssl_s->certHashSigAlgo);
+        ExpectIntEQ(ssl_s->options.peerSha1CertSigs, WOLFSSL_SHA1_CERT_RSA);
+    }
 
     wolfSSL_free(ssl_c);    ssl_c = NULL;
     wolfSSL_free(ssl_s);    ssl_s = NULL;
     wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
     wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+#endif /* WOLFSSL_HAVE_OUR_CERT_SIGALGO */
 
 #if defined(OPENSSL_EXTRA) && defined(WC_RSA_PSS)
-    /* When both extensions are present the certificate list is the one that
-     * counts, so SHA-1 offered only in signature_algorithms does not let the
-     * SHA-1 leaf through. */
+    /* Every SHA-1 scheme in signature_algorithms, no certificate list: all
+     * three bits are recorded, with or without DSA support, and the RSA SHA-1
+     * leaf goes out. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    if (EXPECT_SUCCESS())
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, sha1CertFile),
+        WOLFSSL_SUCCESS);
+    /* Appended directly: the handshake list parser may not accept SHA1. */
+    ExpectIntEQ(wolfSSL_set1_sigalgs_list(ssl_c, "RSA-PSS+SHA256"),
+        WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS() &&
+            (ssl_c->suites->hashSigAlgoSz + 6 <= WOLFSSL_MAX_SIGALGO)) {
+        word16 i = ssl_c->suites->hashSigAlgoSz;
+
+        ssl_c->suites->hashSigAlgo[i++] = sha_mac;
+        ssl_c->suites->hashSigAlgo[i++] = rsa_sa_algo;
+        ssl_c->suites->hashSigAlgo[i++] = sha_mac;
+        ssl_c->suites->hashSigAlgo[i++] = dsa_sa_algo;
+        ssl_c->suites->hashSigAlgo[i++] = sha_mac;
+        ssl_c->suites->hashSigAlgo[i++] = ecc_dsa_sa_algo;
+        ssl_c->suites->hashSigAlgoSz = i;
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->certHashSigAlgoSz, 0);
+        ExpectIntEQ(ssl_s->options.peerSha1CertSigs, WOLFSSL_SHA1_CERT_ALL);
+    }
+
+    wolfSSL_free(ssl_c);    ssl_c = NULL;
+    wolfSSL_free(ssl_s);    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+#endif /* OPENSSL_EXTRA && WC_RSA_PSS */
+
+#if defined(WOLFSSL_HAVE_OUR_CERT_SIGALGO) && defined(HAVE_ECC)
+    /* SHA-1 acceptance is per scheme: ecdsa_sha1 does not allow an RSA SHA-1
+     * leaf. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    if (EXPECT_SUCCESS())
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, sha1CertFile),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set1_sigalgs_cert_list(ssl_c, "ECDSA+SHA1"),
+        WOLFSSL_SUCCESS);
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR));
+
+    wolfSSL_free(ssl_c);    ssl_c = NULL;
+    wolfSSL_free(ssl_s);    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+#endif /* WOLFSSL_HAVE_OUR_CERT_SIGALGO && HAVE_ECC */
+
+#if defined(OPENSSL_EXTRA) && defined(WC_RSA_PSS) && !defined(NO_SHA256)
+    /* With both extensions the certificate list governs: SHA-1 only in
+     * signature_algorithms does not let the SHA-1 leaf through. */
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
@@ -11077,15 +11512,9 @@ int test_tls13_sha1_cert_chain(void)
         ssl_c->suites->hashSigAlgo[ssl_c->suites->hashSigAlgoSz++] = sha_mac;
         ssl_c->suites->hashSigAlgo[ssl_c->suites->hashSigAlgoSz++] =
             rsa_sa_algo;
-        ssl_c->certHashSigAlgo = (byte*)XMALLOC(2, ssl_c->heap,
-                                                DYNAMIC_TYPE_TLSX);
     }
-    ExpectNotNull(ssl_c->certHashSigAlgo);
-    if (EXPECT_SUCCESS()) {
-        ssl_c->certHashSigAlgo[0] = sha256_mac;
-        ssl_c->certHashSigAlgo[1] = rsa_sa_algo;
-        ssl_c->certHashSigAlgoSz = 2;
-    }
+    ExpectIntEQ(wolfSSL_set1_sigalgs_cert_list(ssl_c, "RSA+SHA256"),
+        WOLFSSL_SUCCESS);
     ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR));
 
@@ -11093,7 +11522,64 @@ int test_tls13_sha1_cert_chain(void)
     wolfSSL_free(ssl_s);    ssl_s = NULL;
     wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
     wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
-#endif /* OPENSSL_EXTRA && WC_RSA_PSS */
+#endif /* OPENSSL_EXTRA && WC_RSA_PSS && !NO_SHA256 */
+
+#if defined(OPENSSL_EXTRA) && defined(WC_RSA_PSS) && defined(HAVE_ECC) && \
+    !defined(NO_SHA256)
+    /* No signature_algorithms_cert: signature_algorithms applies, per scheme.
+     * ecdsa_sha1 does not allow the RSA SHA-1 leaf. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    if (EXPECT_SUCCESS())
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, sha1CertFile),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set1_sigalgs_list(ssl_c, "RSA-PSS+SHA256"),
+        WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ssl_c->suites->hashSigAlgo[ssl_c->suites->hashSigAlgoSz++] = sha_mac;
+        ssl_c->suites->hashSigAlgo[ssl_c->suites->hashSigAlgoSz++] =
+            ecc_dsa_sa_algo;
+    }
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR));
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->certHashSigAlgoSz, 0);
+        ExpectIntEQ(ssl_s->options.peerSha1CertSigs, WOLFSSL_SHA1_CERT_ECDSA);
+    }
+
+    wolfSSL_free(ssl_c);    ssl_c = NULL;
+    wolfSSL_free(ssl_s);    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    /* rsa_pkcs1_sha1 in place of ecdsa_sha1 does allow it. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    if (EXPECT_SUCCESS())
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, sha1CertFile),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set1_sigalgs_list(ssl_c, "RSA-PSS+SHA256"),
+        WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ssl_c->suites->hashSigAlgo[ssl_c->suites->hashSigAlgoSz++] = sha_mac;
+        ssl_c->suites->hashSigAlgo[ssl_c->suites->hashSigAlgoSz++] =
+            rsa_sa_algo;
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->certHashSigAlgoSz, 0);
+        ExpectIntEQ(ssl_s->options.peerSha1CertSigs, WOLFSSL_SHA1_CERT_RSA);
+    }
+
+    wolfSSL_free(ssl_c);    ssl_c = NULL;
+    wolfSSL_free(ssl_s);    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+#endif /* OPENSSL_EXTRA && WC_RSA_PSS && HAVE_ECC && !NO_SHA256 */
 
     /* A client whose own chain is SHA-1 signed sends an empty
      * certificate_list instead of failing (RFC 8446 Section 4.4.2). The

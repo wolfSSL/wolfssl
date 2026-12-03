@@ -27,6 +27,12 @@
   Both macros are documented in
   `wolfcrypt/src/port/nxp/README_SE050.md` and `IDE/CRYPTOCELL/README.md`. by @SparkiDev
 
+* Added `wolfSSL_CTX_set1_sigalgs_cert_list()` and
+  `wolfSSL_set1_sigalgs_cert_list()` (`SSL_CTX_set1_sigalgs_cert_list()` and
+  `SSL_set1_sigalgs_cert_list()`) to send the TLS 1.3
+  signature_algorithms_cert extension. An empty string clears the list.
+  Requires `OPENSSL_EXTRA`. by @SparkiDev (PR 12259)
+
 ## Behavioral Changes
 * **Behavioral change (DSA now uses the leftmost |q| bytes of the digest)**:
   `wc_DsaSign_ex()`/`wc_DsaVerify_ex()` read the whole digest, and the EVP DSA
@@ -125,6 +131,19 @@
   because callers fold the result into constant-time masks that read a
   negative value as a match.
 
+* **Behavioral change (SHA-1 certificate chains are checked per signature
+  scheme)**: a TLS 1.3 end sends a SHA-1 signed certificate only if the peer
+  advertised that scheme (rsa_pkcs1_sha1, ecdsa_sha1 or dsa_sha1), not just
+  any SHA-1 scheme, and never sends an RSA-PSS certificate with SHA-1. A
+  server holding such a chain ends the handshake with handshake_failure.
+  by @SparkiDev (PR 12259)
+* **Behavioral change (`set1_sigalgs_list()` parsing)**: a list that fails to
+  parse leaves the earlier list, or the default, in place. RSA-PSS is
+  accepted with SHA-256, SHA-384 and SHA-512 only (SHA-224 was encoded as
+  Ed448's 0x0808), and an entry with no code point, such as
+  `ECDSA-BRAINPOOL+SHA1`, fails the call instead of being dropped.
+  by @SparkiDev (PR 12259)
+
 ## Post-Quantum Cryptography (PQC)
 
 * Added opt-in per-key Falcon signing caches (`--enable-falcon=cache-key`, `cache-basis`), roughly doubling signing speed with the default integer fpr backend. by @Frauschi
@@ -184,6 +203,10 @@
   and Keil's AC5 armcc under `__KEIL__`, `__asm__`, which neither accepts.
   Both now get `__asm`, which IAR keeps under `--strict` and both Keil
   compilers accept.
+
+* Fixed `wolfSSL_CTX_set1_sigalgs_list()` on a context whose cipher suites
+  had not been built yet: `wolfSSL_new()` left them empty and the handshake
+  failed. by @SparkiDev (PR 12259)
 
 ## Fixes
 
