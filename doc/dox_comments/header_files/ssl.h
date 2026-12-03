@@ -7988,6 +7988,9 @@ long wolfSSL_set_tlsext_status_type(WOLFSSL *s, int type);
 
     \return X509_V_OK On successful verification.
     \return SSL_FAILURE If an NULL ssl passed in.
+    \return X509_V_ERR_APPLICATION_VERIFICATION On a TLS 1.3 server while a
+    client certificate sent after the handshake waits for its Finished to be
+    verified.
 
     \param ssl WOLFSSL structure to get verification results from.
 
@@ -8515,6 +8518,8 @@ int  wolfSSL_state(WOLFSSL* ssl);
     OpenSSL does; otherwise it is a copy. Either way the caller must free it
     with wolfSSL_X509_free(), and it stays valid after wolfSSL_free().
     \return NULL if there is no peer certificate or memory allocation fails.
+    \return NULL on a TLS 1.3 server while a client certificate sent after the
+    handshake waits for its Finished to be verified.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
 
