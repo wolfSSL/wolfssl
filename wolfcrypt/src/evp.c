@@ -128,6 +128,26 @@ static const struct s_ent {
 };
 #endif /* OPENSSL_EXTRA || HAVE_CURL */
 
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+/* Wipe and free the DER cached in pkey->pkey.ptr. It may hold the private key,
+ * so it is zeroized before being freed. Used when an EVP_PKEY is freed or is
+ * given a new key, so that no key material of the old key is left behind.
+ * Defined here, under the same guard as wolfSSL_EVP_PKEY_free(), so that it is
+ * available to every user in this file. */
+static void clearEVPPkeyDer(WOLFSSL_EVP_PKEY *pkey)
+{
+    if (pkey->pkey.ptr != NULL) {
+        if (pkey->pkey_sz > 0) {
+            ForceZero(pkey->pkey.ptr, (word32)pkey->pkey_sz);
+        }
+        XFREE(pkey->pkey.ptr, pkey->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        pkey->pkey.ptr = NULL;
+    }
+    pkey->pkey_sz = 0;
+    pkey->pkcs8HeaderSz = 0;
+}
+#endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
+
 #if defined(OPENSSL_EXTRA)
 
 #ifndef NO_AES
@@ -4172,8 +4192,7 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
                                 (word32)edDerSz) == edDerSz &&
                                 ToTraditionalInline_ex(edDer, &hdrIdx,
                                     (word32)edDerSz, &hdrAlg) >= 0) {
-                            XFREE(pkey->pkey.ptr, pkey->heap,
-                                DYNAMIC_TYPE_PUBLIC_KEY);
+                            clearEVPPkeyDer(pkey);
                             pkey->pkey.ptr = (char*)edDer;
                             pkey->pkey_sz = edDerSz;
                             pkey->pkcs8HeaderSz = (word16)hdrIdx;
@@ -4195,15 +4214,7 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
              * caller-supplied EVP_PKEY, where the key object itself must
              * survive because we did not allocate it. */
             if (ret != WOLFSSL_SUCCESS) {
-                if (pkey->pkey.ptr != NULL) {
-                    if (pkey->pkey_sz > 0) {
-                        ForceZero(pkey->pkey.ptr, (word32)pkey->pkey_sz);
-                    }
-                    XFREE(pkey->pkey.ptr, pkey->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-                    pkey->pkey.ptr = NULL;
-                }
-                pkey->pkey_sz = 0;
-                pkey->pkcs8HeaderSz = 0;
+                clearEVPPkeyDer(pkey);
                 if (newEd25519) {
                     wolfSSL_ED25519_free(pkey->ed25519);
                     pkey->ed25519 = NULL;
@@ -9866,24 +9877,6 @@ static void clearEVPPkeyKeys(WOLFSSL_EVP_PKEY *pkey)
 #endif
 }
 
-#if (!defined(NO_RSA) && defined(WOLFSSL_KEY_TO_DER)) || !defined(NO_DSA) || \
-    !defined(NO_DH)
-/* Wipe and free the DER cached for the previous key so that a reassigned
- * EVP_PKEY does not keep (possibly private) key material of the old key. */
-static void clearEVPPkeyDer(WOLFSSL_EVP_PKEY *pkey)
-{
-    if (pkey->pkey.ptr != NULL) {
-        if (pkey->pkey_sz > 0) {
-            ForceZero(pkey->pkey.ptr, (word32)pkey->pkey_sz);
-        }
-        XFREE(pkey->pkey.ptr, pkey->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-        pkey->pkey.ptr = NULL;
-    }
-    pkey->pkey_sz = 0;
-    pkey->pkcs8HeaderSz = 0;
-}
-#endif
-
 #ifndef NO_RSA
 #ifdef WOLFSSL_KEY_TO_DER
 static int PopulateRSAEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey)
@@ -13093,14 +13086,8 @@ void wolfSSL_EVP_PKEY_free(WOLFSSL_EVP_PKEY* key)
         if (doFree) {
             wc_FreeRng(&key->rng);
 
-            if (key->pkey.ptr != NULL) {
-                /* Holds the private key DER for a private pkey. */
-                if (key->pkey_sz > 0)
-                    ForceZero(key->pkey.ptr, (word32)key->pkey_sz);
-                XFREE(key->pkey.ptr, key->heap, DYNAMIC_TYPE_PUBLIC_KEY);
-                key->pkey.ptr = NULL;
-                key->pkey_sz = 0;
-            }
+            /* Holds the private key DER for a private pkey. */
+            clearEVPPkeyDer(key);
             switch(key->type)
             {
                 #ifndef NO_RSA
