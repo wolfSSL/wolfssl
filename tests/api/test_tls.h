@@ -116,6 +116,7 @@ int test_tls12_client_hello_no_tls13_suites(void);
 int test_tls_set_session_min_downgrade(void);
 int test_tls12_session_id_resumption_sni_mismatch(void);
 int test_tls12_session_id_sni_mismatch_peer_cert(void);
+int test_tls12_declined_resumption_fresh_session(void);
 int test_tls12_declined_ticket_auth_not_reminted(void);
 int test_tls_resumed_verify_result(void);
 int test_tls12_resumption_refused_or_declined(void);
@@ -265,6 +266,7 @@ int test_tls12_record_size_limit_renegotiation(void);
         TEST_DECL_GROUP("tls", test_tls_set_session_min_downgrade),            \
         TEST_DECL_GROUP("tls", test_tls12_session_id_resumption_sni_mismatch), \
         TEST_DECL_GROUP("tls", test_tls12_session_id_sni_mismatch_peer_cert),  \
+        TEST_DECL_GROUP("tls", test_tls12_declined_resumption_fresh_session),  \
         TEST_DECL_GROUP("tls", test_tls12_declined_ticket_auth_not_reminted),  \
         TEST_DECL_GROUP("tls", test_tls_resumed_verify_result),                \
         TEST_DECL_GROUP("tls", test_tls12_resumption_refused_or_declined),     \
