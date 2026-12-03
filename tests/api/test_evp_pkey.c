@@ -1830,6 +1830,96 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
     return EXPECT_RESULT();
 }
 
+/* set1 with the key the EVP_PKEY already owns must not free that key. */
+int test_wolfSSL_EVP_PKEY_set1_same_key(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_ALL) && !defined(NO_FILESYSTEM)
+    EVP_PKEY* pkey = NULL;
+    XFILE f = XBADFILE;
+    byte der[TWOK_BUF];
+    const unsigned char* p = NULL;
+    long derSz = 0;
+    int pkeySz = 0;
+
+#if !defined(NO_DSA) && !defined(HAVE_SELFTEST) && defined(WOLFSSL_KEY_GEN)
+    /* pkey owns the DSA decoded from DER. */
+    ExpectTrue((f = XFOPEN("./certs/dsa2048.der", "rb")) != XBADFILE);
+    ExpectIntGT(derSz = (long)XFREAD(der, 1, sizeof(der), f), 0);
+    if (f != XBADFILE) {
+        XFCLOSE(f);
+        f = XBADFILE;
+    }
+    p = der;
+    ExpectNotNull(d2i_PrivateKey(EVP_PKEY_DSA, &pkey, &p, derSz));
+    ExpectIntEQ(pkey == NULL ? 0 : pkey->ownDsa, 1);
+    ExpectIntGT(pkeySz = (pkey == NULL ? 0 : pkey->pkey_sz), 0);
+    ExpectIntEQ(EVP_PKEY_set1_DSA(pkey, pkey == NULL ? NULL : pkey->dsa),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(pkey == NULL ? 0 : pkey->ownDsa, 1);
+    ExpectIntEQ(pkey == NULL ? 0 : pkey->pkey_sz, pkeySz);
+    EVP_PKEY_free(pkey);
+    pkey = NULL;
+#endif
+
+#if !defined(NO_DH) && defined(WOLFSSL_DH_EXTRA) && \
+    (!defined(HAVE_FIPS) || (defined(HAVE_FIPS_VERSION) && \
+    (HAVE_FIPS_VERSION > 2)))
+    {
+        DH* dh = NULL;
+
+        /* pkey holds the only reference to the DH. */
+        ExpectTrue((f = XFOPEN("./certs/dh2048.der", "rb")) != XBADFILE);
+        ExpectIntGT(derSz = (long)XFREAD(der, 1, sizeof(der), f), 0);
+        if (f != XBADFILE) {
+            XFCLOSE(f);
+            f = XBADFILE;
+        }
+        p = der;
+        ExpectNotNull(dh = wolfSSL_d2i_DHparams(NULL, &p, derSz));
+        ExpectNotNull(pkey = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_assign_DH(pkey, dh), WOLFSSL_SUCCESS);
+        if (EXPECT_FAIL()) {
+            DH_free(dh);
+        }
+        ExpectIntEQ(EVP_PKEY_set1_DH(pkey, EVP_PKEY_get0_DH(pkey)),
+            WOLFSSL_SUCCESS);
+        ExpectPtrEq(EVP_PKEY_get0_DH(pkey), dh);
+        ExpectIntGT(pkey == NULL ? 0 : pkey->pkey_sz, 0);
+        EVP_PKEY_free(pkey);
+        pkey = NULL;
+    }
+#endif
+
+#if defined(HAVE_ECC) && !defined(NO_ECC256) && !defined(NO_ECC_SECP)
+    {
+        EC_KEY* ec = NULL;
+
+        /* pkey holds the only reference to the EC_KEY. */
+        ExpectNotNull(ec = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+        ExpectIntEQ(EC_KEY_generate_key(ec), 1);
+        ExpectNotNull(pkey = EVP_PKEY_new());
+        ExpectIntEQ(EVP_PKEY_assign_EC_KEY(pkey, ec), WOLFSSL_SUCCESS);
+        if (EXPECT_FAIL()) {
+            EC_KEY_free(ec);
+        }
+        ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkey, EVP_PKEY_get0_EC_KEY(pkey)),
+            WOLFSSL_SUCCESS);
+        ExpectPtrEq(EVP_PKEY_get0_EC_KEY(pkey), ec);
+        ExpectIntEQ(EC_KEY_check_key(EVP_PKEY_get0_EC_KEY(pkey)), 1);
+        EVP_PKEY_free(pkey);
+        pkey = NULL;
+    }
+#endif
+    (void)p;
+    (void)derSz;
+    (void)pkeySz;
+    (void)f;
+    (void)der;
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_EVP_PKEY_assign(void)
 {
     EXPECT_DECLS;
