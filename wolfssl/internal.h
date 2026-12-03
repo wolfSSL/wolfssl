@@ -3072,6 +3072,18 @@ WOLFSSL_LOCAL void SslWaivedCAsSplit(Signer* tail);
 WOLFSSL_LOCAL void SslWaivedCAsFree(WOLFSSL* ssl);
 
 #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
+#ifdef HAVE_CRL
+/* A chain cert the peer sent, and how its revocation was judged. */
+typedef struct PeerChainCA {
+    byte id[SIGNER_DIGEST_SIZE];          /* name and key */
+    byte crlId[2 * SIGNER_DIGEST_SIZE];   /* issuer name and serial hashes */
+    byte flags;
+} PeerChainCA;
+/* Judged under CRL check-all, by a CRL or an OCSP answer. A CRL walk that
+ * reaches it stops there unless PEER_CA_WALK_ABOVE is set too. */
+#define PEER_CA_JUDGED     0x01
+#define PEER_CA_WALK_ABOVE 0x02 /* the CAs above it are checked too */
+#endif
 typedef struct ProcPeerCertArgs {
     buffer*      certs;
 #ifdef WOLFSSL_TLS13
@@ -3079,6 +3091,9 @@ typedef struct ProcPeerCertArgs {
 #endif
 #ifndef NO_ASN
     DecodedCert* dCert;
+#endif
+#ifdef HAVE_CRL
+    PeerChainCA* chainCAs; /* by certIdx, kept after certs */
 #endif
     word32 idx;
     word32 begin;
@@ -3120,6 +3135,9 @@ typedef struct ProcPeerCertArgs {
 #endif
 #ifdef OPENSSL_ALL
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
+#endif
+#ifdef HAVE_CRL
+    word16 chainUnlinked:1; /* a chain cert was not issued by the one above */
 #endif
 } ProcPeerCertArgs;
 WOLFSSL_LOCAL int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,

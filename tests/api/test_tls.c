@@ -908,6 +908,752 @@ int test_tls_param_flags_crl_check(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+/* Serves chain to a client that checks every CRL and holds ca-int, which its
+ * issuer revoked, as a signer. The client must find ca-int revoked. */
+static int test_crl_checkall_revoked_issuer(const byte* chain, size_t chainSz,
+    const char* key, const char* leafCrl, VerifyCallback verifyCb)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_buffer(ssl_s, chain,
+        (long)chainSz), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, key, WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, verifyCb);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+        "./certs/intermediate/ca-int-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx_c, WOLFSSL_CRL_CHECKALL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c,
+        "./certs/crl/extra-crls/ca-int-cert-revoked.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c, "./certs/crl/ca-int.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    if (leafCrl != NULL) {
+        /* The CRL loads only with its issuer known. */
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+            "./certs/intermediate/ca-int2-cert.pem", NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c, leafCrl,
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    }
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Under CRL check-all the leaf's issuers held by the cert manager are checked
+ * whatever the peer sends with it, so an unrelated extra cert in place of a
+ * revoked intermediate does not skip the check. */
+int test_tls_crl_checkall_unsent_issuer(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    /* The revoked CA is ca-int, which the peer never sends. */
+    static const struct {
+        const char* certs[3];
+        const char* key;
+        const char* leafCrl; /* NULL when the leaf is ca-int2 */
+    } chains[] = {
+        { { "./certs/intermediate/ca-int2-cert.pem", NULL, NULL },
+          "./certs/intermediate/ca-int2-key.pem", NULL },
+        { { "./certs/intermediate/ca-int2-cert.pem", "./certs/ca-cert.pem",
+            NULL },
+          "./certs/intermediate/ca-int2-key.pem", NULL },
+        /* The leaf's issuer is sent, then a cert off the leaf's path. */
+        { { "./certs/intermediate/server-int-cert.pem",
+            "./certs/intermediate/ca-int2-cert.pem", "./certs/ca-cert.pem" },
+          "./certs/server-key.pem", "./certs/crl/ca-int2.pem" },
+    };
+    size_t i;
+    size_t j;
+
+    for (i = 0; i < XELEM_CNT(chains) && !EXPECT_FAIL(); i++) {
+        byte* chain = NULL;
+        byte* grown = NULL;
+        size_t chainSz = 0;
+        byte* der = NULL;
+        size_t derSz = 0;
+
+        for (j = 0; j < XELEM_CNT(chains[i].certs) &&
+                chains[i].certs[j] != NULL && !EXPECT_FAIL(); j++) {
+            ExpectIntEQ(load_file(chains[i].certs[j], &der, &derSz), 0);
+            ExpectNotNull(grown = (byte*)XREALLOC(chain, chainSz + derSz, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+            if (grown != NULL && der != NULL) {
+                chain = grown;
+                XMEMCPY(chain + chainSz, der, derSz);
+                chainSz += derSz;
+            }
+            XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            der = NULL;
+        }
+
+        ExpectIntEQ(test_crl_checkall_revoked_issuer(chain, chainSz,
+            chains[i].key, chains[i].leafCrl, NULL), TEST_SUCCESS);
+        if (EXPECT_FAIL())
+            fprintf(stderr, "chain %d\n", (int)i);
+        XFREE(chain, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && !defined(NO_SHA256) && !defined(WC_NO_RNG)
+/* Waives a missing signer only, so a revocation still fails. */
+static int test_crl_checkall_no_signer_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    if (store->error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
+    defined(HAVE_WEBSERVER)
+            || store->error ==
+                WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+#endif
+            ) {
+        return 1;
+    }
+    return preverify;
+}
+#endif
+
+/* A CA that shares the revoked issuer's name but has its own key, as a CA does
+ * after a key change, does not stand in for the issuer and skip its check. Nor
+ * does a copy with its key, whether no known CA issued it or it issued it. */
+int test_tls_crl_checkall_same_name_issuer(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && !defined(NO_SHA256) && !defined(WC_NO_RNG)
+    Cert cert;
+    RsaKey rootKey;
+    RsaKey key;
+    RsaKey caIntKey;
+    int rootKeyInit = 0;
+    int keyInit = 0;
+    int caIntKeyInit = 0;
+    WC_RNG rng;
+    int rngInit = 0;
+    byte* caInt = NULL;
+    size_t caIntSz = 0;
+    byte* root = NULL;
+    size_t rootSz = 0;
+    byte* keyDer = NULL;
+    size_t keyDerSz = 0;
+    byte* chain = NULL;
+    size_t chainSz = 0;
+    byte* leaf = NULL;
+    size_t leafSz = 0;
+    byte* der = NULL;
+    word32 derMax = 4096;
+    word32 chainMax = 0;
+    word32 idx;
+    int sz = 0;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS())
+        rngInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&rootKey, NULL), 0);
+    if (EXPECT_SUCCESS())
+        rootKeyInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&key, NULL), 0);
+    if (EXPECT_SUCCESS())
+        keyInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&caIntKey, NULL), 0);
+    if (EXPECT_SUCCESS())
+        caIntKeyInit = 1;
+    ExpectIntEQ(load_file("./certs/ca-key.der", &keyDer, &keyDerSz), 0);
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(keyDer, &idx, &rootKey,
+        (word32)keyDerSz), 0);
+    XFREE(keyDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    keyDer = NULL;
+    ExpectIntEQ(load_file("./certs/server-key.der", &keyDer, &keyDerSz), 0);
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(keyDer, &idx, &key, (word32)keyDerSz),
+        0);
+    XFREE(keyDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    keyDer = NULL;
+    ExpectIntEQ(load_file("./certs/intermediate/ca-int-key.der", &keyDer,
+        &keyDerSz), 0);
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(keyDer, &idx, &caIntKey,
+        (word32)keyDerSz), 0);
+    XFREE(keyDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectIntEQ(load_file("./certs/intermediate/ca-int-cert.der", &caInt,
+        &caIntSz), 0);
+    ExpectIntEQ(load_file("./certs/ca-cert.der", &root, &rootSz), 0);
+    ExpectIntEQ(load_file("./certs/intermediate/ca-int2-cert.pem", &leaf,
+        &leafSz), 0);
+
+    /* The leaf, ca-int2, is issued by ca-int; the CA sent with it is a sibling
+     * of ca-int under the root, named as ca-int is. */
+    chainMax = (word32)leafSz + 3 * derMax;
+    ExpectNotNull(chain = (byte*)XMALLOC(chainMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(der = (byte*)XMALLOC(derMax, NULL, DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(chain, leaf, leafSz);
+        chainSz = leafSz;
+    }
+    ExpectIntEQ(wc_InitCert(&cert), 0);
+    cert.sigType = CTC_SHA256wRSA;
+    cert.isCA = 1;
+    cert.selfSigned = 0;
+    ExpectIntEQ(wc_SetSubjectRaw(&cert, caInt, (int)caIntSz), 0);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    /* Drops the decode of caInt before another cert is set. */
+    wc_SetCert_Free(&cert);
+#endif
+    ExpectIntEQ(wc_SetIssuerRaw(&cert, root, (int)rootSz), 0);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    ExpectIntGT(wc_MakeCert(&cert, der, derMax, &key, NULL, &rng), 0);
+    ExpectIntGT(sz = wc_SignCert(cert.bodySz, cert.sigType, der, derMax,
+        &rootKey, NULL, &rng), 0);
+    ExpectIntGT(sz = wc_DerToPem(der, (word32)sz, chain + chainSz,
+        chainMax - (word32)chainSz, CERT_TYPE), 0);
+    if (EXPECT_SUCCESS())
+        chainSz += (size_t)sz;
+
+    ExpectIntEQ(test_crl_checkall_revoked_issuer(chain, chainSz,
+        "./certs/intermediate/ca-int2-key.pem", NULL, NULL), TEST_SUCCESS);
+
+    /* The copy of ca-int has its key, but an issuer no one knows. */
+    chainSz = leafSz;
+    ExpectIntEQ(wc_InitCert(&cert), 0);
+    cert.sigType = CTC_SHA256wRSA;
+    cert.isCA = 1;
+    cert.selfSigned = 0;
+    ExpectIntEQ(wc_SetSubjectRaw(&cert, caInt, (int)caIntSz), 0);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    XSTRNCPY(cert.issuer.commonName, "Unknown CA", CTC_NAME_SIZE - 1);
+    ExpectIntGT(wc_MakeCert(&cert, der, derMax, &caIntKey, NULL, &rng), 0);
+    ExpectIntGT(sz = wc_SignCert(cert.bodySz, cert.sigType, der, derMax,
+        &key, NULL, &rng), 0);
+    ExpectIntGT(sz = wc_DerToPem(der, (word32)sz, chain + chainSz,
+        chainMax - (word32)chainSz, CERT_TYPE), 0);
+    if (EXPECT_SUCCESS())
+        chainSz += (size_t)sz;
+    ExpectIntEQ(test_crl_checkall_revoked_issuer(chain, chainSz,
+        "./certs/intermediate/ca-int2-key.pem", NULL,
+        test_crl_checkall_no_signer_cb), TEST_SUCCESS);
+
+    /* A self-issued copy of ca-int, then a cert off its path. */
+    chainSz = leafSz;
+    ExpectIntEQ(wc_InitCert(&cert), 0);
+    cert.sigType = CTC_SHA256wRSA;
+    cert.isCA = 1;
+    cert.selfSigned = 0;
+    ExpectIntEQ(wc_SetSubjectRaw(&cert, caInt, (int)caIntSz), 0);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    ExpectIntEQ(wc_SetIssuerRaw(&cert, caInt, (int)caIntSz), 0);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    ExpectIntGT(wc_MakeCert(&cert, der, derMax, &caIntKey, NULL, &rng), 0);
+    ExpectIntGT(sz = wc_SignCert(cert.bodySz, cert.sigType, der, derMax,
+        &caIntKey, NULL, &rng), 0);
+    ExpectIntGT(sz = wc_DerToPem(der, (word32)sz, chain + chainSz,
+        chainMax - (word32)chainSz, CERT_TYPE), 0);
+    if (EXPECT_SUCCESS())
+        chainSz += (size_t)sz;
+    ExpectIntGT(sz = wc_DerToPem(root, (word32)rootSz, chain + chainSz,
+        chainMax - (word32)chainSz, CERT_TYPE), 0);
+    if (EXPECT_SUCCESS())
+        chainSz += (size_t)sz;
+    ExpectIntEQ(test_crl_checkall_revoked_issuer(chain, chainSz,
+        "./certs/intermediate/ca-int2-key.pem", NULL,
+        test_crl_checkall_no_signer_cb), TEST_SUCCESS);
+
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(chain, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(caInt, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (caIntKeyInit)
+        wc_FreeRsaKey(&caIntKey);
+    if (keyInit)
+        wc_FreeRsaKey(&key);
+    if (rootKeyInit)
+        wc_FreeRsaKey(&rootKey);
+    if (rngInit)
+        wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
+    defined(WOLFSSL_LOCAL_X509_STORE) && \
+    (defined(OPENSSL_ALL) || defined(WOLFSSL_QT))
+static int test_crl_walk_get_crl_calls;
+static int test_crl_walk_get_crl_other;
+static const char* test_crl_walk_get_crl_file;
+
+/* Hands out test_crl_walk_get_crl_file when asked about ca-int2. */
+static int test_crl_walk_get_crl_cb(WOLFSSL_X509_STORE_CTX* ctx,
+    WOLFSSL_X509_CRL** crl, WOLFSSL_X509* cert)
+{
+    XFILE fp;
+    char cn[64];
+
+    (void)ctx;
+    test_crl_walk_get_crl_calls++;
+    if (wolfSSL_X509_NAME_get_text_by_NID(wolfSSL_X509_get_subject_name(cert),
+            NID_commonName, cn, (int)sizeof(cn)) <= 0 ||
+            XSTRCMP(cn, "wolfSSL Intermediate2 CA") != 0) {
+        test_crl_walk_get_crl_other++;
+        return 0;
+    }
+    fp = XFOPEN(test_crl_walk_get_crl_file, "rb");
+    if (fp == XBADFILE)
+        return 0;
+    *crl = wolfSSL_PEM_read_X509_CRL(fp, NULL, NULL, NULL);
+    XFCLOSE(fp);
+    return *crl != NULL;
+}
+#endif
+
+/* Under CRL check-all, a get_crl callback is asked about a CA above the leaf
+ * whose CRL is missing, and only a CRL from that CA's issuer stands in. */
+int test_tls_crl_checkall_walk_get_crl_cb(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
+    defined(WOLFSSL_LOCAL_X509_STORE) && \
+    (defined(OPENSSL_ALL) || defined(WOLFSSL_QT))
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int pass;
+
+    /* The peer sends its leaf only. ca-int.pem, which covers ca-int2, is left
+     * out after the first pass, then handed out by the callback. The leaf's
+     * CRL, from ca-int2, is handed out on the last pass. */
+    for (pass = 0; pass < 3 && !EXPECT_FAIL(); pass++) {
+        test_crl_walk_get_crl_calls = 0;
+        test_crl_walk_get_crl_other = 0;
+        test_crl_walk_get_crl_file = (pass == 1) ? "./certs/crl/ca-int.pem" :
+            "./certs/crl/ca-int2.pem";
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s,
+            "./certs/intermediate/server-int-cert.pem", WOLFSSL_FILETYPE_PEM),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, "./certs/server-key.pem",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+            "./certs/intermediate/ca-int-cert.pem", NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+            "./certs/intermediate/ca-int2-cert.pem", NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx_c, WOLFSSL_CRL_CHECKALL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c, "./certs/crl/crl.pem",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c, "./certs/crl/ca-int2.pem",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        if (pass == 0) {
+            ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c,
+                "./certs/crl/ca-int.pem", WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+        }
+        wolfSSL_X509_STORE_set_get_crl(wolfSSL_CTX_get_cert_store(ctx_c),
+            test_crl_walk_get_crl_cb);
+
+        if (pass < 2) {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        else {
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WC_NO_ERR_TRACE(CRL_MISSING));
+        }
+        ExpectIntEQ(test_crl_walk_get_crl_calls, (pass == 0) ? 0 : 1);
+        ExpectIntEQ(test_crl_walk_get_crl_other, 0);
+        if (EXPECT_FAIL())
+            fprintf(stderr, "pass %d\n", pass);
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    defined(WOLFSSL_CERT_GEN) && \
+    defined(HAVE_ECC) && (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 256 && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_KEY_IMPORT) && defined(HAVE_ECC_KEY_EXPORT) && \
+    !defined(NO_SHA256) && !defined(WC_NO_RNG) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_ASN_TIME) && \
+    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT))
+/* Makes a cert for key, named subject and issued by issuer, signed by
+ * signer. */
+static int test_crl_name_loop_cert(const char* subject, const char* issuer,
+    int isCA, ecc_key* key, ecc_key* signer, WC_RNG* rng, byte* der,
+    word32 derMax, int* derSz)
+{
+    EXPECT_DECLS;
+    Cert cert;
+
+    ExpectIntEQ(wc_InitCert(&cert), 0);
+    cert.sigType = CTC_SHA256wECDSA;
+    cert.isCA = isCA;
+    cert.selfSigned = 0;
+    XSTRNCPY(cert.subject.commonName, subject, CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.issuer.commonName, issuer, CTC_NAME_SIZE - 1);
+    ExpectIntGT(wc_MakeCert(&cert, der, derMax, NULL, key, rng), 0);
+    ExpectIntGT(*derSz = wc_SignCert(cert.bodySz, cert.sigType, der,
+        derMax, NULL, signer, rng), 0);
+
+    return EXPECT_RESULT();
+}
+
+/* Writes the time offset seconds from now as a CRL date. Returns its format,
+ * UTCTime through 2049 and GeneralizedTime after, or 0 on error. */
+static byte test_crl_name_loop_date(byte* out, size_t outSz, long offset)
+{
+    time_t t = (time_t)XTIME(NULL) + (time_t)offset;
+    struct tm tmpTime;
+    struct tm* tm;
+    byte format = 0;
+
+    XMEMSET(&tmpTime, 0, sizeof(tmpTime));
+    tm = (struct tm*)XGMTIME(&t, &tmpTime);
+    if ((tm != NULL) && (tm->tm_year + 1900 < 2050)) {
+        (void)XSNPRINTF((char*)out, outSz, "%02u%02u%02u%02u%02u%02uZ",
+            (unsigned)tm->tm_year % 100U, (unsigned)(tm->tm_mon + 1) % 100U,
+            (unsigned)tm->tm_mday % 100U, (unsigned)tm->tm_hour % 100U,
+            (unsigned)tm->tm_min % 100U, (unsigned)tm->tm_sec % 100U);
+        format = ASN_UTC_TIME;
+    }
+    else if (tm != NULL) {
+        (void)XSNPRINTF((char*)out, outSz, "%04u%02u%02u%02u%02u%02uZ",
+            (unsigned)(tm->tm_year + 1900) % 10000U,
+            (unsigned)(tm->tm_mon + 1) % 100U, (unsigned)tm->tm_mday % 100U,
+            (unsigned)tm->tm_hour % 100U, (unsigned)tm->tm_min % 100U,
+            (unsigned)tm->tm_sec % 100U);
+        format = ASN_GENERALIZED_TIME;
+    }
+
+    return format;
+}
+
+/* Loads into ctx an empty CRL from the CA in der, signed with its key. */
+static int test_crl_name_loop_crl(WOLFSSL_CTX* ctx, const byte* der,
+    int derSz, ecc_key* key, WC_RNG* rng)
+{
+    EXPECT_DECLS;
+    byte thisUpdate[ASN_GENERALIZED_TIME_SIZE];
+    byte nextUpdate[ASN_GENERALIZED_TIME_SIZE];
+    byte thisFormat;
+    byte nextFormat;
+    const byte crlNum[] = { 0x01 };
+    DecodedCert dCert;
+    byte issuer[2 + 0x7f];
+    word32 issuerSz = 0;
+    byte tbs[512];
+    byte crl[512];
+    int tbsSz = 0;
+    int crlSz = 0;
+
+    thisFormat = test_crl_name_loop_date(thisUpdate, sizeof(thisUpdate),
+        -24L * 60 * 60);
+    nextFormat = test_crl_name_loop_date(nextUpdate, sizeof(nextUpdate),
+        30L * 24 * 60 * 60);
+    ExpectIntNE(thisFormat, 0);
+    ExpectIntNE(nextFormat, 0);
+    wc_InitDecodedCert(&dCert, der, (word32)derSz, NULL);
+    ExpectIntEQ(wc_ParseCert(&dCert, CERT_TYPE, NO_VERIFY, NULL), 0);
+    /* subjectRaw is the Name without its SEQUENCE header. */
+    ExpectIntLT(dCert.subjectRawLen, 0x80);
+    if (EXPECT_SUCCESS()) {
+        issuer[0] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+        issuer[1] = (byte)dCert.subjectRawLen;
+        XMEMCPY(issuer + 2, dCert.subjectRaw, (size_t)dCert.subjectRawLen);
+        issuerSz = (word32)dCert.subjectRawLen + 2;
+    }
+    ExpectIntGT(tbsSz = wc_MakeCRL_ex(issuer, issuerSz, thisUpdate,
+        thisFormat, nextUpdate, nextFormat, NULL, crlNum,
+        (word32)sizeof(crlNum), CTC_SHA256wECDSA, 2, tbs, sizeof(tbs)), 0);
+    ExpectIntGT(crlSz = wc_SignCRL_ex(tbs, tbsSz, CTC_SHA256wECDSA, crl,
+        sizeof(crl), NULL, key, rng), 0);
+    ExpectIntEQ(wolfSSL_CTX_LoadCRLBuffer(ctx, crl, crlSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    wc_FreeDecodedCert(&dCert);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Two CAs that each name the other as issuer must not keep the CRL walk over
+ * the leaf's CAs going forever. */
+int test_tls_crl_checkall_issuer_name_loop(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    defined(WOLFSSL_CERT_GEN) && \
+    defined(HAVE_ECC) && (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 256 && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_KEY_IMPORT) && defined(HAVE_ECC_KEY_EXPORT) && \
+    !defined(NO_SHA256) && !defined(WC_NO_RNG) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_ASN_TIME) && \
+    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT))
+    const char* keyFiles[] = {
+        "./certs/ca-ecc-key.der", "./certs/ecc-client-key.der",
+        "./certs/ecc-key.der"
+    };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    ecc_key keys[3];
+    int keyInit[3] = { 0, 0, 0 };
+    WC_RNG rng;
+    int rngInit = 0;
+    byte* keyBuf = NULL;
+    size_t keySz = 0;
+    word32 idx;
+    byte* caA = NULL;
+    byte* caB = NULL;
+    byte* leaf = NULL;
+    int caASz = 0;
+    int caBSz = 0;
+    int leafSz = 0;
+    word32 derMax = 2048;
+    int i;
+
+    XMEMSET(keys, 0, sizeof(keys));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS())
+        rngInit = 1;
+    for (i = 0; i < (int)XELEM_CNT(keyFiles); i++) {
+        ExpectIntEQ(wc_ecc_init(&keys[i]), 0);
+        if (EXPECT_SUCCESS())
+            keyInit[i] = 1;
+        keyBuf = NULL;
+        ExpectIntEQ(load_file(keyFiles[i], &keyBuf, &keySz), 0);
+        idx = 0;
+        ExpectIntEQ(wc_EccPrivateKeyDecode(keyBuf, &idx, &keys[i],
+            (word32)keySz), 0);
+        XFREE(keyBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    ExpectNotNull(caA = (byte*)XMALLOC(derMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(caB = (byte*)XMALLOC(derMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(leaf = (byte*)XMALLOC(derMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_crl_name_loop_cert("crl-loop-a", "crl-loop-b", 1,
+            &keys[0], &keys[1], &rng, caA, derMax, &caASz), TEST_SUCCESS);
+        ExpectIntEQ(test_crl_name_loop_cert("crl-loop-b", "crl-loop-a", 1,
+            &keys[1], &keys[0], &rng, caB, derMax, &caBSz), TEST_SUCCESS);
+        ExpectIntEQ(test_crl_name_loop_cert("crl-loop-leaf", "crl-loop-a", 0,
+            &keys[2], &keys[0], &rng, leaf, derMax, &leafSz), TEST_SUCCESS);
+    }
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_c, caA, caASz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_c, caB, caBSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx_c, WOLFSSL_CRL_CHECKALL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_crl_name_loop_crl(ctx_c, caA, caASz, &keys[0], &rng),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_crl_name_loop_crl(ctx_c, caB, caBSz, &keys[1], &rng),
+        TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_buffer(ctx_s, leaf, leafSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, keyFiles[2],
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(MAX_CHAIN_ERROR));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    XFREE(caA, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(caB, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    for (i = 0; i < (int)XELEM_CNT(keyFiles); i++) {
+        if (keyInit[i])
+            wc_ecc_free(&keys[i]);
+    }
+    if (rngInit)
+        wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A trusted path of more CAs than a peer may send still ends the CRL walk over
+ * the leaf's CAs. */
+int test_tls_crl_checkall_long_ca_path(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CRL) && \
+    defined(WOLFSSL_CERT_GEN) && \
+    defined(HAVE_ECC) && (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 256 && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_KEY_IMPORT) && defined(HAVE_ECC_KEY_EXPORT) && \
+    !defined(NO_SHA256) && !defined(WC_NO_RNG) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_ASN_TIME) && \
+    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(WOLFSSL_CERT_EXT)) && \
+    MAX_CHAIN_DEPTH < WOLFSSL_MAX_CHAIN_DEPTH
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    ecc_key keys[2];
+    int keyInit[2] = { 0, 0 };
+    ecc_key leafKey;
+    int leafKeyInit = 0;
+    WC_RNG rng;
+    int rngInit = 0;
+    byte* keyBuf = NULL;
+    size_t keySz = 0;
+    word32 idx;
+    byte* der = NULL;
+    byte* leaf = NULL;
+    int derSz = 0;
+    int leafSz = 0;
+    word32 derMax = 2048;
+    char subject[CTC_NAME_SIZE];
+    char issuer[CTC_NAME_SIZE];
+    ecc_key* signer;
+    int i;
+    int k;
+
+    XMEMSET(keys, 0, sizeof(keys));
+    XMEMSET(&leafKey, 0, sizeof(leafKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS())
+        rngInit = 1;
+    ExpectIntEQ(wc_ecc_init(&leafKey), 0);
+    if (EXPECT_SUCCESS())
+        leafKeyInit = 1;
+    ExpectIntEQ(load_file("./certs/ecc-key.der", &keyBuf, &keySz), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(keyBuf, &idx, &leafKey, (word32)keySz),
+        0);
+    XFREE(keyBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectNotNull(der = (byte*)XMALLOC(derMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(leaf = (byte*)XMALLOC(derMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx_c, WOLFSSL_CRL_CHECKALL),
+        WOLFSSL_SUCCESS);
+    /* Each CA is issued by the next one up, and the top one by itself. */
+    for (i = MAX_CHAIN_DEPTH; i >= 0 && EXPECT_SUCCESS(); i--) {
+        k = i % 2;
+        if (keyInit[k]) {
+            wc_ecc_free(&keys[k]);
+            keyInit[k] = 0;
+        }
+        ExpectIntEQ(wc_ecc_init(&keys[k]), 0);
+        if (EXPECT_SUCCESS())
+            keyInit[k] = 1;
+        ExpectIntEQ(wc_ecc_make_key(&rng, 32, &keys[k]), 0);
+        signer = (i == MAX_CHAIN_DEPTH) ? &keys[k] : &keys[1 - k];
+        (void)XSNPRINTF(subject, sizeof(subject), "crl-path-%d", i);
+        (void)XSNPRINTF(issuer, sizeof(issuer), "crl-path-%d",
+            (i == MAX_CHAIN_DEPTH) ? i : i + 1);
+        ExpectIntEQ(test_crl_name_loop_cert(subject, issuer, 1, &keys[k],
+            signer, &rng, der, derMax, &derSz), TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_c, der, derSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_crl_name_loop_crl(ctx_c, der, derSz, &keys[k], &rng),
+            TEST_SUCCESS);
+    }
+    ExpectIntEQ(test_crl_name_loop_cert("crl-path-leaf", "crl-path-0", 0,
+        &leafKey, &keys[0], &rng, leaf, derMax, &leafSz), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_buffer(ctx_s, leaf, leafSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, "./certs/ecc-key.der",
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    for (i = 0; i < 2; i++) {
+        if (keyInit[i])
+            wc_ecc_free(&keys[i]);
+    }
+    if (leafKeyInit)
+        wc_ecc_free(&leafKey);
+    if (rngInit)
+        wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     !defined(NO_SHA256) && defined(WOLFSSL_PEM_TO_DER)
 /* certs/test/server-garbage.pem is self-signed for the dNSName "garbage". */

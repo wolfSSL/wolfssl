@@ -50651,6 +50651,8 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ocsp", test_wolfIO_DecodeUrl_host_bounds),
     TEST_DECL_GROUP("ocsp", test_ocsp_stapled_ca_revoked_not_kept),
     TEST_DECL_GROUP("ocsp", test_ocsp_stapled_cas_kept),
+    TEST_DECL_GROUP("ocsp", test_ocsp_stapled_leaf_crl_unlinked_chain),
+    TEST_DECL_GROUP("ocsp", test_ocsp_stapled_ca_crl_extra_cert),
     TEST_TLS_DECLS,
     TEST_TLS_BOUNDS_DECLS,
     TEST_TLS_MSGTYPE_DECLS,

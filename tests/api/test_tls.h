@@ -148,6 +148,11 @@ int test_record_size_cache_invalidated_on_renegotiation(void);
 int test_wolfSSL_get_shared_ciphers(void);
 int test_tls12_aesgcm_record_nonce_unique(void);
 int test_tls_param_flags_crl_check(void);
+int test_tls_crl_checkall_unsent_issuer(void);
+int test_tls_crl_checkall_same_name_issuer(void);
+int test_tls_crl_checkall_walk_get_crl_cb(void);
+int test_tls_crl_checkall_issuer_name_loop(void);
+int test_tls_crl_checkall_long_ca_path(void);
 int test_tls_hmac_inner_cid_decision_coverage(void);
 int test_tls_unset_fd_no_stdin_io(void);
 
@@ -269,6 +274,11 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_wolfSSL_get_shared_ciphers),               \
         TEST_DECL_GROUP("tls", test_tls12_aesgcm_record_nonce_unique),         \
         TEST_DECL_GROUP("tls", test_tls_param_flags_crl_check),                \
+        TEST_DECL_GROUP("tls", test_tls_crl_checkall_unsent_issuer),           \
+        TEST_DECL_GROUP("tls", test_tls_crl_checkall_same_name_issuer),        \
+        TEST_DECL_GROUP("tls", test_tls_crl_checkall_walk_get_crl_cb),         \
+        TEST_DECL_GROUP("tls", test_tls_crl_checkall_issuer_name_loop),        \
+        TEST_DECL_GROUP("tls", test_tls_crl_checkall_long_ca_path),            \
         TEST_DECL_GROUP("tls", test_dhe_psk_max_premaster),                    \
         TEST_DECL_GROUP("tls", test_tls12_chain_verify_cb),                    \
         TEST_DECL_GROUP("tls", test_tls12_chain_verify_cb_server),             \

@@ -8280,3 +8280,187 @@ int test_ocsp_stapled_cas_kept(void)
     return TEST_SKIPPED;
 }
 #endif
+
+#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && !defined(NO_SHA) && \
+    !defined(NO_SHA256) && defined(HAVE_CRL) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+static byte* test_ocsp_unlinked_resp;
+static word32 test_ocsp_unlinked_resp_sz;
+
+static int test_ocsp_unlinked_status_cb(WOLFSSL* ssl, void* arg)
+{
+    (void)arg;
+    return test_ocsp_set_staple(ssl, test_ocsp_unlinked_resp,
+        (int)test_ocsp_unlinked_resp_sz, 0);
+}
+#endif
+
+/* With the leaf's status stapled, CRL check-all still checks the leaf's issuer
+ * the cert manager holds when the peer sends a cert off the leaf's path. */
+int test_ocsp_stapled_leaf_crl_unlinked_chain(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && !defined(NO_SHA) && \
+    !defined(NO_SHA256) && defined(HAVE_CRL) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte* chain = NULL;
+    byte* grown = NULL;
+    byte* der = NULL;
+    size_t chainSz = 0;
+    size_t derSz = 0;
+
+    /* ca-int2 is stapled good; ca-int, its issuer, is revoked by the root. */
+    ExpectIntEQ(test_ocsp_make_staple("./certs/ca",
+        "./certs/intermediate/ca-int", "./certs/intermediate/ca-int2",
+        CERT_GOOD, &test_ocsp_unlinked_resp, &test_ocsp_unlinked_resp_sz),
+        TEST_SUCCESS);
+    /* ca-cert, which did not issue ca-int2, is sent in place of ca-int. */
+    ExpectIntEQ(load_file("./certs/intermediate/ca-int2-cert.pem", &chain,
+        &chainSz), 0);
+    ExpectIntEQ(load_file("./certs/ca-cert.pem", &der, &derSz), 0);
+    ExpectNotNull(grown = (byte*)XREALLOC(chain, chainSz + derSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (grown != NULL && der != NULL) {
+        chain = grown;
+        XMEMCPY(chain + chainSz, der, derSz);
+        chainSz += derSz;
+    }
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_tlsext_status_cb(ctx_s,
+        test_ocsp_unlinked_status_cb), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+        "./certs/intermediate/ca-int-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx_c, WOLFSSL_OCSP_NO_NONCE),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx_c, WOLFSSL_CRL_CHECKALL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c,
+        "./certs/crl/extra-crls/ca-int-cert-revoked.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c, "./certs/crl/ca-int.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_buffer(ssl_s, chain,
+        (long)chainSz), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s,
+        "./certs/intermediate/ca-int2-key.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseOCSPStapling(ssl_c, WOLFSSL_CSR_OCSP, 0),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(chain, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(test_ocsp_unlinked_resp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    test_ocsp_unlinked_resp = NULL;
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A chain CA stapled as good keeps the handshake under CRL check-all when its
+ * CRL is missing, whether or not the peer sends a cert off the leaf's path. */
+int test_ocsp_stapled_ca_crl_extra_cert(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && !defined(NO_SHA) && \
+    !defined(NO_SHA256) && defined(HAVE_CRL) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte* chain = NULL;
+    byte* grown = NULL;
+    byte* der = NULL;
+    size_t chainSz = 0;
+    size_t derSz = 0;
+    int extra;
+
+    for (extra = 0; extra <= 1 && !EXPECT_FAIL(); extra++) {
+        ExpectIntEQ(load_file("./certs/ocsp/server1-chain-noroot.pem", &chain,
+            &chainSz), 0);
+        if (extra) {
+            ExpectIntEQ(load_file("./certs/ca-cert.pem", &der, &derSz), 0);
+            ExpectNotNull(grown = (byte*)XREALLOC(chain, chainSz + derSz,
+                NULL, DYNAMIC_TYPE_TMP_BUFFER));
+            if (grown != NULL && der != NULL) {
+                chain = grown;
+                XMEMCPY(chain + chainSz, der, derSz);
+                chainSz += derSz;
+            }
+        }
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_set_tlsext_status_cb(ctx_s,
+            test_ocsp_stapled_ca_status_cb), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+            "./certs/ocsp/root-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+            "./certs/ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx_c, WOLFSSL_OCSP_CHECKALL |
+            WOLFSSL_OCSP_NO_NONCE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx_c, WOLFSSL_CRL_CHECKALL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c, "./certs/crl/crl.pem",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_use_certificate_chain_buffer(ssl_s, chain,
+            (long)chainSz), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s,
+            "./certs/ocsp/server1-key.pem", WOLFSSL_FILETYPE_PEM),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseOCSPStapling(ssl_c, WOLFSSL_CSR_OCSP, 0),
+            WOLFSSL_SUCCESS);
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (EXPECT_FAIL())
+            fprintf(stderr, "extra cert %d\n", extra);
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+        XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        der = NULL;
+        XFREE(chain, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        chain = NULL;
+        chainSz = 0;
+    }
+#endif
+    return EXPECT_RESULT();
+}
