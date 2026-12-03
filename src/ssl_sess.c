@@ -530,6 +530,31 @@ static int SessionSanityPointerSet(int row)
     return ret;
 }
 
+/* Evict every cached session and clear the row data, keeping each row's lock
+ * and cacheGen. */
+static void WipeSessionCache(void)
+{
+    int    i, j;
+    word32 cacheGen;
+
+    for (i = 0; i < SESSION_ROWS; i++) {
+    #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
+        if (SESSION_ROW_WR_LOCK(&SessionCache[i]) != 0) {
+            WOLFSSL_MSG("Session row cache mutex lock failed");
+            continue;
+        }
+    #endif
+        for (j = 0; j < SESSIONS_PER_ROW; j++)
+            EvictSessionFromCache(&SessionCache[i].Sessions[j]);
+        cacheGen = SessionCache[i].cacheGen;
+        XMEMSET(&SessionCache[i], 0, SIZEOF_SESSION_ROW);
+        SessionCache[i].cacheGen = cacheGen;
+    #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
+        SESSION_ROW_UNLOCK(&SessionCache[i]);
+    #endif
+    }
+}
+
 /* Restore the persistent session cache from memory */
 int wolfSSL_memrestore_session_cache(const void* mem, int sz)
 {
@@ -591,14 +616,8 @@ int wolfSSL_memrestore_session_cache(const void* mem, int sz)
         SESSION_ROW_UNLOCK(&SessionCache[i]);
     #endif
         if (ret) {
-            /*  session data is corrupted
-             *  Wiping the rows must not restart the generation counters. */
-            int j;
-            for (j = 0; j < SESSION_ROWS; j++) {
-                cacheGen = SessionCache[j].cacheGen;
-                XMEMSET(&SessionCache[j], 0, sizeof(SessionCache[j]));
-                SessionCache[j].cacheGen = cacheGen;
-            }
+            /* session data is corrupted */
+            WipeSessionCache();
             break;
         }
     }
@@ -777,26 +796,17 @@ int wolfSSL_restore_session_cache(const char *fname)
             SessionCache[i].cacheGen = cacheGen;
         }
 
-        if (rc == WOLFSSL_SUCCESS) {
-            /* file read success. now sanitize the imported session row. */
-            ret = SessionSanityPointerSet(i);
-
-            if (ret) {
-                /* session data is corrupted */
-                rc = WOLFSSL_FAILURE;
-            }
+        /* Sanitize the imported row, a partly read one too, before unlocking. */
+        ret = SessionSanityPointerSet(i);
+        if (ret != 0 && rc == WOLFSSL_SUCCESS) {
+            /* session data is corrupted */
+            rc = WOLFSSL_FAILURE;
         }
     #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
         SESSION_ROW_UNLOCK(&SessionCache[i]);
     #endif
         if (rc != WOLFSSL_SUCCESS) {
-            int j;
-            /* Wiping the rows must not restart the generation counters. */
-            for (j = 0; j < SESSION_ROWS; j++) {
-                cacheGen = SessionCache[j].cacheGen;
-                XMEMSET(&SessionCache[j], 0, sizeof(SessionCache[j]));
-                SessionCache[j].cacheGen = cacheGen;
-            }
+            WipeSessionCache();
             break;
         }
     }

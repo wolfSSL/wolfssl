@@ -1689,6 +1689,155 @@ int test_wolfSSL_CTX_sess_set_remove_cb(void)
     return EXPECT_RESULT();
 }
 
+#ifndef NO_SESSION_CACHE
+#include <wolfssl/ssl_sess.h>
+#endif
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE) && \
+    (defined(HAVE_EXT_CACHE) || \
+     (defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA))) && \
+    defined(PERSIST_SESSION_CACHE) && !defined(SESSION_CACHE_DYNAMIC_MEM) && \
+    !defined(TITAN_SESSION_CACHE) && !defined(HUGE_SESSION_CACHE) && \
+    SESSION_ROWS > 1
+static int sessRestoreCalls = 0;
+static int sessRestoreBadCalls = 0;
+
+static void SessRestoreRemoveCb(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* sess)
+{
+    (void)ctx;
+    (void)sess;
+    sessRestoreCalls++;
+}
+
+/* Planted in a cache file; a restored session must never call it. */
+static void SessRestoreBadCb(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* sess)
+{
+    (void)ctx;
+    (void)sess;
+    sessRestoreBadCalls++;
+}
+
+/* One TLS 1.2 handshake that leaves the server's session in the cache. */
+static int SessRestoreHandshake(WOLFSSL_CTX** ctx_c, WOLFSSL_CTX** ctx_s)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, ctx_c, ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A failed session cache restore evicts the cached sessions, and the cache
+ * keeps working afterwards. */
+int test_wolfSSL_session_cache_restore_fail(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE) && \
+    (defined(HAVE_EXT_CACHE) || \
+     (defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA))) && \
+    defined(PERSIST_SESSION_CACHE) && !defined(SESSION_CACHE_DYNAMIC_MEM) && \
+    !defined(TITAN_SESSION_CACHE) && !defined(HUGE_SESSION_CACHE) && \
+    SESSION_ROWS > 1
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    byte* mem = NULL;
+    SessionRow* rows = NULL;
+    int memSz = wolfSSL_get_session_cache_memsize();
+    int live = 0;
+    int calls = 0;
+    int i, r, j;
+#ifndef NO_FILESYSTEM
+    const char* fname = "tmp_test_session_cache_fail.bin";
+    XFILE file = XBADFILE;
+    int fileSz = (int)(sizeof(cache_header_t) + SIZEOF_SESSION_ROW - 1);
+#endif
+
+    sessRestoreCalls = 0;
+    sessRestoreBadCalls = 0;
+
+    wolfSSL_CTX_flush_sessions(NULL, -1);
+    ExpectNotNull(mem = (byte*)XMALLOC((size_t)memSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (mem != NULL) {
+        XMEMSET(mem, 0, (size_t)memSz);
+        rows = (SessionRow*)(mem + sizeof(cache_header_t));
+    }
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_session_cache_mode(ctx_c,
+        WOLFSSL_SESS_CACHE_OFF), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_sess_set_remove_cb(ctx_s, SessRestoreRemoveCb);
+
+    /* Cache sessions until one sits after row 0, where the failed restore
+     * below stops. */
+    for (i = 0; i < SESSION_ROWS * SESSIONS_PER_ROW && live == 0 &&
+            EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(SessRestoreHandshake(&ctx_c, &ctx_s), TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_memsave_session_cache(mem, memSz),
+            WOLFSSL_SUCCESS);
+        for (r = 1; rows != NULL && r < SESSION_ROWS; r++) {
+            for (j = 0; j < SESSIONS_PER_ROW; j++) {
+                if (rows[r].Sessions[j].sessionIDSz > 0)
+                    live++;
+            }
+        }
+    }
+    ExpectIntGT(live, 0);
+
+    /* A corrupt row 0 fails the memory restore, which evicts the sessions
+     * in the later rows. */
+    if (rows != NULL)
+        rows[0].nextIdx = -1;
+    calls = sessRestoreCalls;
+    ExpectIntEQ(wolfSSL_memrestore_session_cache(mem, memSz),
+        WOLFSSL_FAILURE);
+    ExpectIntEQ(sessRestoreCalls, calls + live);
+    ExpectIntEQ(SessRestoreHandshake(&ctx_c, &ctx_s), TEST_SUCCESS);
+    wolfSSL_CTX_flush_sessions(NULL, -1);
+    ExpectIntEQ(sessRestoreCalls, calls + live + 1);
+
+#ifndef NO_FILESYSTEM
+    /* A file cut short inside the corrupt row 0, whose session holds a
+     * callback, as a cache saved by another process does. */
+    if (rows != NULL) {
+        rows[0].Sessions[0].rem_sess_cb = SessRestoreBadCb;
+    }
+    ExpectTrue((file = XFOPEN(fname, "wb")) != XBADFILE);
+    ExpectIntEQ((int)XFWRITE(mem, 1, (size_t)fileSz, file), fileSz);
+    if (file != XBADFILE)
+        XFCLOSE(file);
+    ExpectIntEQ(wolfSSL_restore_session_cache(fname),
+        WC_NO_ERR_TRACE(FREAD_ERROR));
+    ExpectIntEQ(remove(fname), 0);
+    calls = sessRestoreCalls;
+    ExpectIntEQ(SessRestoreHandshake(&ctx_c, &ctx_s), TEST_SUCCESS);
+    wolfSSL_CTX_flush_sessions(NULL, -1);
+    ExpectIntEQ(sessRestoreCalls, calls + 1);
+#endif
+
+    wolfSSL_CTX_flush_sessions(NULL, -1);
+    ExpectIntEQ(sessRestoreBadCalls, 0);
+
+    XFREE(mem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_ticket_keys(void)
 {
     EXPECT_DECLS;
