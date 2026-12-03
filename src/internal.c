@@ -45670,6 +45670,35 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         return ret;
     }
 
+#if !defined(WOLFSSL_NO_TLS12) || defined(OLD_HELLO_ALLOWED)
+    /* Start the full handshake that follows a declined resumption from an
+     * empty session, so nothing of the offered session is kept. */
+    static int DropDeclinedSession(WOLFSSL* ssl)
+    {
+        WOLFSSL_SESSION* session = wolfSSL_NewSession(ssl->heap);
+
+        if (session == NULL)
+            return MEMORY_E;
+    #ifdef HAVE_EX_DATA
+        /* Borrowed ex_data stays with the cache entry it was copied from. */
+        if (!ssl->session->ownExData &&
+                wolfSSL_RefCur(ssl->session->ref) == 1) {
+            XMEMSET(&ssl->session->ex_data, 0, sizeof(ssl->session->ex_data));
+        }
+    #endif
+        wolfSSL_FreeSession(ssl->ctx, ssl->session);
+        ssl->session = session;
+    #ifdef KEEP_PEER_CERT
+        FreePeerCert(ssl);
+    #endif
+    #ifdef OPENSSL_EXTRA
+        wolfSSL_sk_X509_pop_free(ssl->peerCertChain, NULL);
+        ssl->peerCertChain = NULL;
+    #endif
+        return 0;
+    }
+#endif /* !WOLFSSL_NO_TLS12 || OLD_HELLO_ALLOWED */
+
 #ifdef OLD_HELLO_ALLOWED
 
     /* process old style client hello, deprecate? */
@@ -45904,6 +45933,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
                 return ret;
             }
+            ret = DropDeclinedSession(ssl);
+            if (ret != 0)
+                return ret;
         }
 
         ret = MatchSuite(ssl, &clSuites);
@@ -46802,6 +46834,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                                 "to full handshake");
                     ssl->options.resuming = 0;
                     ssl->options.peerAuthGood = 0;
+                    if ((ret = DropDeclinedSession(ssl)) != 0)
+                        goto out;
                 }
     #endif
 
@@ -46914,6 +46948,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         WOLFSSL_MSG_EX("ssl->options.resuming %d", ssl->options.resuming);
         if (ssl->options.resuming) {
             ret = HandleTlsResumption(ssl, ssl->clSuites);
+            if (ret == 0 && !ssl->options.resuming)
+                ret = DropDeclinedSession(ssl);
             if (ret != 0)
                 goto out;
 

@@ -8909,6 +8909,124 @@ int test_tls12_resumption_refused_or_declined(void)
     return EXPECT_RESULT();
 }
 
+/* The full handshake after a declined session ID or ticket resumption must
+ * keep nothing of the offered session: no peer certificate, chain or session
+ * ID context. */
+int test_tls12_declined_resumption_fresh_session(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SNI) && \
+    defined(HAVE_SESSION_TICKET) && !defined(NO_SESSION_CACHE) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && defined(SESSION_CERTS) && \
+    defined(KEEP_PEER_CERT) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(NO_RSA)
+    const char* sniA = "private.example";
+    const char* sniB = "public.example";
+#ifdef WOLFSSL_SESSION_ID_CTX
+    const unsigned char sidCtx[] = "private";
+#endif
+    int variant;
+    int useTicket;
+
+    /* Session ID, ticket, then session ID with the application holding the
+     * server's session. */
+    for (variant = 0; variant <= 2 && !EXPECT_FAIL(); variant++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        WOLFSSL_SESSION *sess = NULL;
+        WOLFSSL_SESSION *held = NULL;
+        WOLFSSL_X509* peer = NULL;
+        WOLFSSL_X509_CHAIN* chain = NULL;
+        struct test_memio_ctx test_ctx;
+
+        useTicket = (variant == 1);
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        wolfSSL_CTX_set_servername_callback(ctx_s, accept_any_sni_cb);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile,
+            NULL), WOLFSSL_SUCCESS);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+            WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    #ifdef WOLFSSL_SESSION_ID_CTX
+        ExpectIntEQ(wolfSSL_set_session_id_context(ssl_s, sidCtx,
+            (unsigned int)XSTRLEN((const char*)sidCtx)), WOLFSSL_SUCCESS);
+    #endif
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        if (useTicket) {
+            ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_NoTicketTLSv12(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_NoTicketTLSv12(ssl_s), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, sniA,
+            (word16)XSTRLEN(sniA)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectNotNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+        wolfSSL_X509_free(peer);
+        peer = NULL;
+        ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+        wolfSSL_free(ssl_c); ssl_c = NULL;
+        wolfSSL_free(ssl_s); ssl_s = NULL;
+
+        /* Offer it under another name to a server that asks for no cert. */
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+        wolfSSL_SetIOReadCtx(ssl_c, &test_ctx);
+        wolfSSL_SetIOWriteCtx(ssl_c, &test_ctx);
+        ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+        wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
+        wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+        if (variant == 2) {
+            ExpectNotNull(held = wolfSSL_get1_session(ssl_s));
+        }
+        if (useTicket) {
+            ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_NoTicketTLSv12(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_NoTicketTLSv12(ssl_s), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, sniB,
+            (word16)XSTRLEN(sniB)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), 0);
+        if ((held != NULL) && (ssl_s != NULL)) {
+            ExpectPtrNE(ssl_s->session, held);
+        }
+        ExpectNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+        wolfSSL_X509_free(peer);
+        chain = wolfSSL_get_peer_chain(ssl_s);
+        if (chain != NULL) {
+            ExpectIntEQ(wolfSSL_get_chain_count(chain), 0);
+        }
+    #ifdef WOLFSSL_SESSION_ID_CTX
+        if (ssl_s != NULL) {
+            ExpectFalse((ssl_s->session->sessionCtxSz ==
+                    (byte)XSTRLEN((const char*)sidCtx)) &&
+                (XMEMCMP(ssl_s->session->sessionCtx, sidCtx,
+                    ssl_s->session->sessionCtxSz) == 0));
+        }
+    #endif
+
+        wolfSSL_SESSION_free(held);
+        wolfSSL_SESSION_free(sess);
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A TLS 1.2 ticket that decrypts is copied to the session before it can be
  * declined, and the server writes its next ticket before SetupSession()
  * resets that. The new ticket must record only what the full handshake
