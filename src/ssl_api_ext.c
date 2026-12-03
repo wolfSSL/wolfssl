@@ -1079,6 +1079,7 @@ static int wolfssl_rehandshake_prepare(WOLFSSL* ssl)
 
         XMEMSET(&ssl->msgsReceived, 0, sizeof(ssl->msgsReceived));
         wolfssl_local_ResetCacheMessages(ssl);
+        ssl->options.certReqSent = 0;
 
         ssl->secure_renegotiation->cache_status = SCR_CACHE_NEEDED;
         /* Freed at handshake end only when resources are not retained. */

@@ -6061,6 +6061,7 @@ struct Options {
     word16            verifyNone:1;
     word16            failNoCert:1;
     word16            failNoCertxPSK:1;   /* fail for no cert except with PSK */
+    word16            certReqSent:1;      /* server sent a CertificateRequest */
     word16            failNoPSK:1;        /* fail if no PSK is negotiated */
     word16            downgrade:1;        /* allow downgrade of versions */
     word16            versionSet:1;       /* max version set by SetVersion */

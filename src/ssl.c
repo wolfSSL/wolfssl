@@ -6993,6 +6993,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
             }
         }
         XMEMSET(&ssl->msgsReceived, 0, sizeof(ssl->msgsReceived));
+        ssl->options.certReqSent = 0;
 
         /* Discard any partial handshake-message reassembly on reuse. */
         XFREE(ssl->pendingMsg, ssl->heap, DYNAMIC_TYPE_ARRAYS);

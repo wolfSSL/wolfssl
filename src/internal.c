@@ -23411,6 +23411,12 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                     WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
                     return OUT_OF_ORDER_E;
                 }
+                /* RFC 5246 7.4.6: only sent after a CertificateRequest. */
+                if (!ssl->options.certReqSent) {
+                    WOLFSSL_MSG("Cert received but not requested");
+                    WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                    return OUT_OF_ORDER_E;
+                }
             }
 #endif
             break;
@@ -23890,6 +23896,7 @@ static int ResetHandshakeStateForReneg(WOLFSSL* ssl)
     WOLFSSL_MSG("Reset handshake state");
     XMEMSET(&ssl->msgsReceived, 0, sizeof(MsgsReceived));
     wolfssl_local_ResetCacheMessages(ssl);
+    ssl->options.certReqSent = 0;
     ssl->options.serverState = NULL_STATE;
     ssl->options.clientState = NULL_STATE;
     ssl->options.connectState = CONNECT_BEGIN;
@@ -32204,6 +32211,7 @@ int SendCertificateRequest(WOLFSSL* ssl)
     if (ssl->options.usingPSK_cipher || ssl->options.usingAnon_cipher)
         return 0;  /* not needed */
 
+    ssl->options.certReqSent = 1;
 #if !defined(WOLFSSL_NO_CA_NAMES) && defined(OPENSSL_EXTRA)
     /* Certificate Authorities */
     names = SSL_PRIORITY_CA_NAMES(ssl);

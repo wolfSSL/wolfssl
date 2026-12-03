@@ -9567,6 +9567,7 @@ static int SendTls13CertificateRequest(WOLFSSL* ssl, byte* reqCtx,
 
     if (ssl->options.side != WOLFSSL_SERVER_END)
         return SIDE_ERROR;
+    ssl->options.certReqSent = 1;
 
     /* The extension writes WOLFSSL_SUITES(ssl), honoring set1_sigalgs_list. */
     ret = TLSX_Push(&ssl->extensions, TLSX_SIGNATURE_ALGORITHMS, ssl,
@@ -15876,6 +15877,13 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
                 return SANITY_MSG_E;
             }
         #endif
+            /* RFC 8446 4.4.2: only sent in response to a CertificateRequest. */
+            if (ssl->options.side == WOLFSSL_SERVER_END &&
+                    !ssl->options.certReqSent) {
+                WOLFSSL_MSG("Certificate received but not requested - Server");
+                WOLFSSL_ERROR_VERBOSE(SANITY_MSG_E);
+                return SANITY_MSG_E;
+            }
     #endif
             /* Check previously seen. */
             if (ssl->msgsReceived.got_certificate) {
