@@ -37,6 +37,7 @@ int test_wolfSSL_SESSION(void);
 int test_wolfSSL_SESSION_expire_downgrade(void);
 int test_wolfSSL_CTX_sess_set_remove_cb(void);
 int test_wolfSSL_CTX_sess_remove_cb_ctx(void);
+int test_wolfSSL_session_cache_restore_fail(void);
 int test_wolfSSL_ticket_keys(void);
 int test_wolfSSL_ticket_keys_threaded(void);
 int test_wolfSSL_SESSION_get_ex_new_index(void);
@@ -66,6 +67,7 @@ int test_wolfSSL_client_cache_max_early_data(void);
     TEST_DECL_GROUP("session", test_wolfSSL_SESSION_expire_downgrade),         \
     TEST_DECL_GROUP("session", test_wolfSSL_CTX_sess_set_remove_cb),           \
     TEST_DECL_GROUP("session", test_wolfSSL_CTX_sess_remove_cb_ctx),           \
+    TEST_DECL_GROUP("session", test_wolfSSL_session_cache_restore_fail),       \
     TEST_DECL_GROUP("session", test_wolfSSL_ticket_keys),                      \
     TEST_DECL_GROUP("session", test_wolfSSL_ticket_keys_threaded),             \
     TEST_DECL_GROUP("session", test_wolfSSL_SESSION_get_ex_new_index),         \
