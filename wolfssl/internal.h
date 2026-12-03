@@ -5255,6 +5255,10 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 WOLFSSL_TEST_VIS int wolfSSL_local_MacTrustSettingsIsRoot(
     const void* const* settings, int cnt, int side);
 #endif
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API)
+WOLFSSL_TEST_VIS int wolfSSL_local_WinLoadStoreCerts(WOLFSSL_CTX* ctx,
+    void* roots, void* disallowed, byte* loaded);
+#endif
 
 /* All cipher suite related info
  * Keep as a constant size (no ifdefs) for session export */

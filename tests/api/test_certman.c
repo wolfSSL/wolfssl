@@ -47,6 +47,10 @@
         #define TEST_MAC_TRUST_SETTINGS
     #endif
 #endif
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API)
+    #include <windows.h>
+    #include <wincrypt.h>
+#endif
 
 int test_wolfSSL_CertManagerAPI(void)
 {
@@ -6568,6 +6572,136 @@ int test_wolfSSL_mac_trust_settings(void)
     if (notSettings != NULL) {
         CFRelease(notSettings);
     }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(HAVE_ECC)
+/* Certificates of a test store. */
+#define TEST_WIN_RSA    0x1
+#define TEST_WIN_ECC    0x2
+/* No test store. */
+#define TEST_WIN_NONE   (-1)
+
+/* Make a certificate store in memory that holds the certificates asked for. */
+static int test_win_store_new(HCERTSTORE* store, int certs, const byte* rsa,
+    size_t rsaSz, const byte* ecc, size_t eccSz)
+{
+    EXPECT_DECLS;
+
+    ExpectNotNull(*store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0,
+        NULL));
+    if ((certs & TEST_WIN_RSA) != 0) {
+        ExpectTrue(CertAddEncodedCertificateToStore(*store, X509_ASN_ENCODING,
+            rsa, (DWORD)rsaSz, CERT_STORE_ADD_ALWAYS, NULL));
+    }
+    if ((certs & TEST_WIN_ECC) != 0) {
+        ExpectTrue(CertAddEncodedCertificateToStore(*store, X509_ASN_ENCODING,
+            ecc, (DWORD)eccSz, CERT_STORE_ADD_ALWAYS, NULL));
+    }
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Only the certificates of a Windows trust anchor store that are not in the
+ * store of distrusted certificates are loaded. */
+int test_wolfSSL_win_store_certs(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(HAVE_ECC)
+    static const struct {
+        /* Certificates in the trust anchor store. */
+        int roots;
+        /* Certificates in the store of distrusted certificates. */
+        int disallowed;
+        /* Certificates expected to be loaded. */
+        int trusted;
+    } cases[] = {
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_NONE,
+          TEST_WIN_RSA | TEST_WIN_ECC },
+        { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_RSA | TEST_WIN_ECC },
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_ECC, TEST_WIN_RSA },
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_RSA, TEST_WIN_ECC },
+        { TEST_WIN_ECC, TEST_WIN_RSA, TEST_WIN_ECC },
+        { TEST_WIN_ECC, TEST_WIN_ECC, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_RSA | TEST_WIN_ECC, 0 },
+        { 0, TEST_WIN_NONE, 0 },
+    };
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    HCERTSTORE roots = NULL;
+    HCERTSTORE disallowed = NULL;
+    byte* rsa = NULL;
+    byte* ecc = NULL;
+    size_t rsaSz = 0;
+    size_t eccSz = 0;
+    byte loaded = 0;
+    int i;
+
+    ExpectIntEQ(load_file("./certs/ca-cert.der", &rsa, &rsaSz), 0);
+    ExpectIntEQ(load_file("./certs/ca-ecc-cert.der", &ecc, &eccSz), 0);
+
+    for (i = 0; EXPECT_SUCCESS() && (i < (int)XELEM_CNT(cases)); i++) {
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        ExpectIntEQ(test_win_store_new(&roots, cases[i].roots, rsa, rsaSz,
+            ecc, eccSz), TEST_SUCCESS);
+        if (cases[i].disallowed != TEST_WIN_NONE) {
+            ExpectIntEQ(test_win_store_new(&disallowed, cases[i].disallowed,
+                rsa, rsaSz, ecc, eccSz), TEST_SUCCESS);
+        }
+
+        loaded = 0;
+        ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(ctx, roots, disallowed,
+            &loaded), 1);
+        ExpectIntEQ(loaded, cases[i].trusted != 0);
+
+        ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-cert.der",
+            WOLFSSL_FILETYPE_ASN1),
+            ((cases[i].trusted & TEST_WIN_RSA) != 0) ? WOLFSSL_SUCCESS :
+            WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-ecc.der",
+            WOLFSSL_FILETYPE_ASN1),
+            ((cases[i].trusted & TEST_WIN_ECC) != 0) ? WOLFSSL_SUCCESS :
+            WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "Windows store case %d failed\n", i);
+        }
+
+        if (disallowed != NULL) {
+            ExpectTrue(CertCloseStore(disallowed, 0));
+            disallowed = NULL;
+        }
+        if (roots != NULL) {
+            ExpectTrue(CertCloseStore(roots, 0));
+            roots = NULL;
+        }
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+
+    /* Nothing is loaded without a context, a store or a result. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(test_win_store_new(&roots, TEST_WIN_RSA, rsa, rsaSz, ecc,
+        eccSz), TEST_SUCCESS);
+    loaded = 0;
+    ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(NULL, roots, NULL, &loaded),
+        0);
+    ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(ctx, NULL, NULL, &loaded), 0);
+    ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(ctx, roots, NULL, NULL), 0);
+    ExpectIntEQ(loaded, 0);
+    if (roots != NULL) {
+        ExpectTrue(CertCloseStore(roots, 0));
+    }
+    wolfSSL_CTX_free(ctx);
+
+    XFREE(rsa, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ecc, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }
