@@ -73,22 +73,41 @@ rev=$(git rev-parse --verify "$rev^{commit}")
 # make only rebuilds what changed.
 cache=${MCDC_CACHE:-$HOME/.cache/wolfssl-mcdc}
 tree=$cache/$(printf '%s\n' "$PWD" "$conf" | cksum | cut -d' ' -f1)
+mkdir -p "$cache"
+# One run per build tree at a time. The lock is held on fd 9 until exit.
+exec 9>"$tree.lock"
+python3 - "$tree" <<'EOF'
+import fcntl
+import sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    print("waiting for another run in " + sys.argv[1], flush=True)
+    fcntl.flock(9, fcntl.LOCK_EX)
+EOF
 if [ ! -e "$tree/.git" ]; then
     rm -rf "$tree"
-    mkdir -p "$cache"
     git worktree prune
     git worktree add -q --detach "$tree" "$rev"
 fi
+# Without a refresh, checkout rewrites files that configure regenerated.
+git -C "$tree" update-index -q --refresh
 git -C "$tree" checkout -q -f --detach "$rev"
 cd "$tree"
 for f in "$@"; do [ -f "$f" ] || die "$f: no such file in $rev"; done
 log=$tree/mcdc-build.log
-if [ ! -f Makefile ]; then
+# Configure again when the build system changed. Maintainer mode would do it
+# from make, but resets wolfssl/options.h to its empty template.
+inputs=$(git ls-files -s -- configure.ac '*.am' '*.in' 'm4/*' | cksum)
+if [ ! -f Makefile ] || [ "$inputs" != "$(cat mcdc-configured 2>/dev/null)" ]
+then
     echo "configuring $tree"
+    rm -f mcdc-configured
     { ./autogen.sh && eval "./configure $conf" CC=clang \
           EXTRA_CFLAGS=\"-O0 -g $flags\" EXTRA_LDFLAGS=\"$flags\" \
           --enable-static --disable-shared; } >"$log" 2>&1 ||
-        { tail -20 "$log"; rm -f Makefile; die "configure failed: $log"; }
+        { tail -20 "$log"; die "configure failed: $log"; }
+    echo "$inputs" >mcdc-configured
 fi
 bins=()
 for t in "${tests[@]}"; do bins+=("${t%% *}"); done
@@ -116,6 +135,7 @@ for b in "${bins[@]:1}"; do objs+=(-object "$b"); done
 mflags=$(sed -n 's/^AM_CFLAGS *= *//p' Makefile | tr ' ' '\n' |
              grep -E '^-m' | tr '\n' ' ' || true)
 libs=$(sed -n 's/^LIBS *= *//p' Makefile)
+ldflags=$(sed -n 's/^LDFLAGS *= *//p' Makefile)
 for wb in "${wbs[@]+"${wbs[@]}"}"; do
     n=$(basename "$wb" .c)
     src=$(grep -oE '#include *[<"](src|wolfcrypt/src)/[a-z0-9_]+\.c' "$wb" |
@@ -127,18 +147,23 @@ for wb in "${wbs[@]+"${wbs[@]}"}"; do
     echo "running $n"
     clang -O0 -g $flags $mflags -I. -Itests -DHAVE_CONFIG_H \
         -DWOLFSSL_USE_OPTIONS_H -DUSE_CERT_BUFFERS_2048 \
-        -DUSE_CERT_BUFFERS_256 -o "$out/$n" "$wb" "$out/$n.a" $libs -lm \
-        >"$tree/mcdc-test.log" 2>&1 &&
+        -DUSE_CERT_BUFFERS_256 -o "$out/$n" "$wb" "$out/$n.a" $ldflags \
+        $libs -lm >"$tree/mcdc-test.log" 2>&1 &&
     LLVM_PROFILE_FILE=$out/$n.profraw "$out/$n" >>"$tree/mcdc-test.log" \
         2>&1 || { tail -20 "$tree/mcdc-test.log"; echo "FAILED: $n"; rc=1;
                   continue; }
+    # Drivers report wrong results as text and exit 0 so CI keeps their
+    # coverage.
+    if grep -q "with failures" "$tree/mcdc-test.log"; then
+        tail -20 "$tree/mcdc-test.log"; echo "FAILED: $n"; rc=1
+    fi
     "$profdata" merge -sparse "$out/$n.profraw" -o "$out/$n.profdata"
     "$cov" export "$out/$n" -instr-profile="$out/$n.profdata" \
         --skip-expansions --skip-functions --skip-branches "$@" \
         >"$out/$n.json"
 done
 
-python3 - "$ref" "$rev" "$out" "$@" <<'EOF'
+python3 - "$ref" "$rev" "$out" "$@" <<'EOF' || rc=2
 import glob
 import json
 import re
@@ -147,21 +172,26 @@ import sys
 
 ref, rev, out, files = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 exports = [json.load(open(p)) for p in glob.glob(out + "/*.json")]
+status = 0
 for f in files:
     # Union of covered bits by decision position and condition index, as CI
     # aggregates them.
     cov = {}
+    seen = False
     for export in exports:
         for data in export["data"]:
             for rec in data["files"]:
                 if not rec["filename"].endswith("/" + f):
                     continue
+                seen = True
                 for r in rec["mcdc_records"]:
                     for i, c in enumerate(r[-1]):
                         key = (tuple(r[:4]), i + 1)
                         cov[key] = cov.get(key, False) or c
-    if not cov:
-        print(f"{f}: no MC/DC data (not built or not linked)")
+    if not seen:
+        print(f"{f}: not built in this configuration or not linked into "
+              "the tests")
+        status = 2
         continue
     print(f"{f}: {list(cov.values()).count(False)} of {len(cov)} "
           "conditions not covered")
@@ -185,5 +215,6 @@ for f in files:
                   f"{len(conds)} not covered")
             for s in text[line - 1:end]:
                 print("    " + s)
+sys.exit(status)
 EOF
 exit $rc
