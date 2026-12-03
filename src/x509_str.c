@@ -1558,12 +1558,12 @@ void* wolfSSL_X509_STORE_CTX_get_ex_data(WOLFSSL_X509_STORE_CTX* ctx, int idx)
 int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
                                             WOLFSSL_CRYPTO_EX_new* new_func,
                                             WOLFSSL_CRYPTO_EX_dup* dup_func,
-                                            WOLFSSL_CRYPTO_EX_free* free_func)
+                                            WOLFSSL_CRYPTO_EX_free* free_cb)
 {
     WOLFSSL_ENTER("wolfSSL_X509_STORE_CTX_get_ex_new_index");
 
     return wolfssl_local_get_ex_new_index(WOLF_CRYPTO_EX_INDEX_X509_STORE_CTX,
-        idx, arg, new_func, dup_func, free_func);
+        idx, arg, new_func, dup_func, free_cb);
 }
 #endif /* HAVE_EX_DATA_CRYPTO */
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
