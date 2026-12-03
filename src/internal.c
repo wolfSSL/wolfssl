@@ -45940,6 +45940,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                     if (extId == HELLO_EXT_SIG_ALGO) {
                         word16 hashSigAlgoSz;
 
+                        if (extSz < OPAQUE16_LEN) {
+                            ret = BUFFER_ERROR;
+                            goto out;
+                        }
+
                         ato16(&input[i], &hashSigAlgoSz);
                         i += OPAQUE16_LEN;
 
