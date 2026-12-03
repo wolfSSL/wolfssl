@@ -21295,7 +21295,8 @@ static int CnMayBeHostName(const char* cn, int cnLen)
 /* Check every emailAddress attribute of the subject name against the
  * rfc822Name subtrees: cert->subjectEmail only keeps the last one parsed.
  * Returns 1 when all of them are allowed, 0 otherwise. */
-static int ConfirmSubjectEmails(Signer* signer, DecodedCert* cert)
+static int ConfirmSubjectEmails(Base_entry* permitted, Base_entry* excluded,
+    DecodedCert* cert)
 {
     const byte* input = cert->subjectRaw;
     word32 maxIdx = (word32)cert->subjectRawLen;
@@ -21348,12 +21349,11 @@ static int ConfirmSubjectEmails(Signer* signer, DecodedCert* cert)
                     email.name++;
                     email.len--;
                 }
-                if (IsInExcludedList(&email, signer->excludedNames,
-                        ASN_RFC822_TYPE) != 0) {
+                if (IsInExcludedList(&email, excluded, ASN_RFC822_TYPE) != 0) {
                     WOLFSSL_MSG("Subject email excluded or not comparable");
                     ret = 0;
                 }
-                else if (PermittedListOk(&email, signer->permittedNames,
+                else if (PermittedListOk(&email, permitted,
                         ASN_RFC822_TYPE) != 1) {
                     WOLFSSL_MSG("Subject email not permitted or not "
                                 "comparable");
@@ -21367,7 +21367,8 @@ static int ConfirmSubjectEmails(Signer* signer, DecodedCert* cert)
     return ret;
 }
 
-static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
+static int ConfirmNameConstraintLists(Base_entry* permitted,
+    Base_entry* excluded, int crit, int unsupported, DecodedCert* cert)
 {
     const byte nameTypes[] = {ASN_RFC822_TYPE, ASN_DNS_TYPE, ASN_DIR_TYPE,
                               ASN_IP_TYPE, ASN_URI_TYPE, ASN_OTHER_TYPE,
@@ -21376,19 +21377,18 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
     int uriConstraintsApply;
     int emailConstraintsApply;
 
-    if (signer == NULL || cert == NULL)
+    if (cert == NULL)
         return 0;
 
-    if (signer->excludedNames == NULL && signer->permittedNames == NULL &&
-            !signer->extNameConstraintHasUnsupported)
+    if (excluded == NULL && permitted == NULL && !unsupported)
         return 1;
 
     uriConstraintsApply =
-        NameConstraintListHasType(signer->excludedNames, ASN_URI_TYPE) ||
-        NameConstraintListHasType(signer->permittedNames, ASN_URI_TYPE);
+        NameConstraintListHasType(excluded, ASN_URI_TYPE) ||
+        NameConstraintListHasType(permitted, ASN_URI_TYPE);
     emailConstraintsApply =
-        NameConstraintListHasType(signer->excludedNames, ASN_RFC822_TYPE) ||
-        NameConstraintListHasType(signer->permittedNames, ASN_RFC822_TYPE);
+        NameConstraintListHasType(excluded, ASN_RFC822_TYPE) ||
+        NameConstraintListHasType(permitted, ASN_RFC822_TYPE);
 
     for (i=0; i < (int)sizeof(nameTypes); i++) {
         byte nameType = nameTypes[i];
@@ -21438,7 +21438,7 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
                  * As before and as OpenSSL does, they are checked even with
                  * a subjectAltName. */
                 if (emailConstraintsApply && (cert->subjectRaw != NULL) &&
-                        !ConfirmSubjectEmails(signer, cert)) {
+                        !ConfirmSubjectEmails(permitted, excluded, cert)) {
                     return 0;
                 }
             #ifndef WOLFSSL_ASN_TEMPLATE
@@ -21501,8 +21501,7 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
                     return 0;
                 }
 
-                ncRet = IsInExcludedList(name, signer->excludedNames,
-                        nameType);
+                ncRet = IsInExcludedList(name, excluded, nameType);
                 if (ncRet == 1) {
                     WOLFSSL_MSG("Excluded name was found!");
                     return 0;
@@ -21517,8 +21516,7 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
                 }
 
                 /* Check against the permitted list */
-                ncRet = PermittedListOk(name, signer->permittedNames,
-                        nameType);
+                ncRet = PermittedListOk(name, permitted, nameType);
                 if (ncRet == 0) {
                     WOLFSSL_MSG("Permitted name was not found!");
                     return 0;
@@ -21538,8 +21536,7 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
             int ncRet;
 
             /* See above for the meaning of each return value. */
-            ncRet = IsInExcludedList(&subjectDnsName, signer->excludedNames,
-                        nameType);
+            ncRet = IsInExcludedList(&subjectDnsName, excluded, nameType);
             if (ncRet == 1) {
                 WOLFSSL_MSG("Excluded name was found!");
                 return 0;
@@ -21551,8 +21548,7 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
             }
 
             /* Check against the permitted list */
-            ncRet = PermittedListOk(&subjectDnsName, signer->permittedNames,
-                        nameType);
+            ncRet = PermittedListOk(&subjectDnsName, permitted, nameType);
             if (ncRet == 0) {
                 WOLFSSL_MSG("Permitted name was not found!");
                 return 0;
@@ -21571,14 +21567,40 @@ static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
      * certificate." otherName and registeredID are both processed by
      * byte-comparison above; any remaining unsupported forms
      * (x400Address, ediPartyName) trigger the fail-closed reject below. */
-    if (signer->extNameConstraintCrit &&
-            signer->extNameConstraintHasUnsupported) {
+    if (crit && unsupported) {
         WOLFSSL_MSG("Critical nameConstraints contains unsupported "
                     "GeneralName form; rejecting");
         return 0;
     }
 
     return 1;
+}
+
+static int ConfirmNameConstraints(Signer* signer, DecodedCert* cert)
+{
+    if (signer == NULL)
+        return 0;
+
+    return ConfirmNameConstraintLists(signer->permittedNames,
+        signer->excludedNames, signer->extNameConstraintCrit,
+        signer->extNameConstraintHasUnsupported, cert);
+}
+
+/* Applies the name constraints of ca, a CA cert parsed on its own, to cert.
+ * Returns 0 when cert meets them. */
+int wc_local_ConfirmNameConstraints(const DecodedCert* ca, DecodedCert* cert)
+{
+    if (ca == NULL || cert == NULL)
+        return BAD_FUNC_ARG;
+
+    if (!ConfirmNameConstraintLists(ca->permittedNames, ca->excludedNames,
+            ca->extNameConstraintCrit, ca->extNameConstraintHasUnsupported,
+            cert)) {
+        WOLFSSL_ERROR_VERBOSE(ASN_NAME_INVALID_E);
+        return ASN_NAME_INVALID_E;
+    }
+
+    return 0;
 }
 
 #endif /* IGNORE_NAME_CONSTRAINTS */
