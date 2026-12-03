@@ -2545,6 +2545,21 @@ static int set_up_wolfssl_linuxkm_pie_redirect_table(void) {
     wolfssl_linuxkm_pie_redirect_table.kasan_enable_current = kasan_enable_current;
 #endif
 
+#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && defined(wc_GenerateSeed)
+#define wc_GenerateSeed_HAS_WRAPPER
+#pragma push_macro("wc_GenerateSeed")
+#undef wc_GenerateSeed
+PRAGMA_DIAG_PUSH
+PRAGMA("GCC diagnostic ignored \"-Wnested-externs\"")
+    extern int wc_GenerateSeed(OS_Seed* os, byte* output, word32 sz);
+PRAGMA_DIAG_POP
+#endif
+    wolfssl_linuxkm_pie_redirect_table.wc_GenerateSeed = wc_GenerateSeed;
+#ifdef wc_GenerateSeed_HAS_WRAPPER
+#pragma pop_macro("wc_GenerateSeed")
+#undef wc_GenerateSeed_HAS_WRAPPER
+#endif
+
     /* runtime assert that the table has no null slots after initialization. */
     {
         unsigned long *i;
