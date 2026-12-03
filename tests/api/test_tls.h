@@ -122,6 +122,7 @@ int test_tls_set_curves_list_ecc_fallback(void);
 int test_tls12_corrupted_finished(void);
 int test_tls12_peerauth_failsafe(void);
 int test_tls12_ecdhe_ecdsa_rsa_client_cert(void);
+int test_tls12_ccm_nonce_after_import(void);
 int test_tls12_ecdhe_rsa_ecdsa_client_cert(void);
 int test_tls12_ed25519_dev_private_key(void);
 int test_tls12_ed448_dev_private_key(void);
@@ -256,6 +257,7 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_tls12_corrupted_finished),                 \
         TEST_DECL_GROUP("tls", test_tls12_peerauth_failsafe),                  \
         TEST_DECL_GROUP("tls", test_tls12_ecdhe_ecdsa_rsa_client_cert),        \
+        TEST_DECL_GROUP("tls", test_tls12_ccm_nonce_after_import),             \
         TEST_DECL_GROUP("tls", test_tls12_ecdhe_rsa_ecdsa_client_cert),        \
         TEST_DECL_GROUP("tls", test_tls12_ed25519_dev_private_key),            \
         TEST_DECL_GROUP("tls", test_tls12_ed448_dev_private_key),              \

@@ -9836,6 +9836,108 @@ int test_tls12_ecdhe_ecdsa_rsa_client_cert(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_SESSION_EXPORT) && \
+    defined(BUILD_TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+/* Writes one record from ssl and returns its explicit nonce. */
+static int test_tls12_ccm_write_nonce(WOLFSSL* ssl,
+        struct test_memio_ctx* test_ctx, byte* nonce)
+{
+    EXPECT_DECLS;
+    byte msg[32];
+    int off = test_ctx->s_len;
+
+    XMEMSET(msg, 0x5a, sizeof(msg));
+    ExpectIntEQ(wolfSSL_write(ssl, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    ExpectIntGE(test_ctx->s_len, off + RECORD_HEADER_SZ + AESGCM_EXP_IV_SZ);
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(nonce, test_ctx->s_buff + off + RECORD_HEADER_SZ,
+            AESGCM_EXP_IV_SZ);
+    }
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A TLS 1.2 AES-CCM write key set up again by a session import must not
+ * repeat the explicit nonces it already used. */
+int test_tls12_ccm_nonce_after_import(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_SESSION_EXPORT) && \
+    defined(BUILD_TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char* cipher = "ECDHE-ECDSA-AES128-CCM-8";
+    byte before[2][AESGCM_EXP_IV_SZ];
+    byte after[2][AESGCM_EXP_IV_SZ];
+    byte buf[64];
+    unsigned char* session = NULL;
+    unsigned int sessionSz = 0;
+    int i;
+    int j;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, eccCertFile,
+                    CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, eccKeyFile,
+                    CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, cipher), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caEccCertFile, NULL),
+                    WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, cipher), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectStrEQ(wolfSSL_get_cipher_name(ssl_c), cipher);
+
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(test_tls12_ccm_write_nonce(ssl_c, &test_ctx, before[i]),
+            TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), 32);
+    }
+
+    ExpectIntEQ(wolfSSL_tls_export(ssl_c, NULL, &sessionSz),
+                WC_NO_ERR_TRACE(LENGTH_ONLY_E));
+    ExpectNotNull(session = (unsigned char*)XMALLOC(sessionSz, NULL,
+                    DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntGT(wolfSSL_tls_export(ssl_c, session, &sessionSz), 0);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    ExpectIntEQ(wolfSSL_tls_import(ssl_c, session, sessionSz),
+                (int)sessionSz);
+    if (ssl_c != NULL) {
+        wolfSSL_SetIOWriteCtx(ssl_c, &test_ctx);
+        wolfSSL_SetIOReadCtx(ssl_c, &test_ctx);
+    }
+
+    /* The peer still reads what the imported session writes. */
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(test_tls12_ccm_write_nonce(ssl_c, &test_ctx, after[i]),
+            TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), 32);
+        ExpectIntEQ(buf[0], 0x5a);
+        for (j = 0; j < 2; j++) {
+            ExpectBufNE(after[i], before[j], AESGCM_EXP_IV_SZ);
+        }
+    }
+
+    if (session != NULL) {
+        ForceZero(session, sessionSz);
+        XFREE(session, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* TLS 1.2 mutual auth: an ECDHE-RSA server (RSA certificate) accepting an
  * ECDSA client certificate. */
 int test_tls12_ecdhe_rsa_ecdsa_client_cert(void)
