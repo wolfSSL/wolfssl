@@ -208,6 +208,7 @@ int test_tls13_pqc_hybrid_async_server_hrr(void);
 int test_tls13_pq_nonblock_async(void);
 int test_tls13_mlkem_encap_server(void);
 int test_tls13_nonblock_workspace_wiped(void);
+int test_tls13_async_pending_unlinked_on_free(void);
 int test_tls13_pha_status_request(void);
 int test_tls13_x25519_keyshare_masks_reserved_bit(void);
 int test_tls13_is_init_finished_want_write(void);
@@ -452,6 +453,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_pq_nonblock_async), \
     TEST_DECL_GROUP("tls13", test_tls13_mlkem_encap_server), \
     TEST_DECL_GROUP("tls13", test_tls13_nonblock_workspace_wiped), \
+    TEST_DECL_GROUP("tls13", test_tls13_async_pending_unlinked_on_free), \
     TEST_DECL_GROUP("tls13", test_tls13_x25519_keyshare_masks_reserved_bit), \
     TEST_DECL_GROUP("tls13", test_tls13_is_init_finished_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_cryptocb_async), \

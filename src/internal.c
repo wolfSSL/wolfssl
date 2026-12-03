@@ -10673,13 +10673,28 @@ void FreeKeyExchange(WOLFSSL* ssl)
 }
 
 #ifdef WOLFSSL_ASYNC_CRYPT
-/* Take the object's event off the CTX queue before its owner is freed. A
+/* Takes event off queue when it is linked there; the caller holds the lock. A
  * completed event can still be queued, and a removed one keeps stale links, so
  * look it up in the queue rather than trusting its state. */
+static int AsyncEventUnlink(WOLF_EVENT_QUEUE* queue, WOLF_EVENT* event)
+{
+    int unlinked = 0;
+    WOLF_EVENT* cur;
+
+    for (cur = queue->head; cur != NULL; cur = cur->next) {
+        if (cur == event) {
+            unlinked = (wolfEventQueue_Remove(queue, event) == 0);
+            break;
+        }
+    }
+
+    return unlinked;
+}
+
+/* Take the object's event off the CTX queue before its owner is freed. */
 int AsyncDetachEvent(WOLFSSL* ssl)
 {
     WOLF_EVENT* event;
-    WOLF_EVENT* cur;
 
     if (ssl->asyncDev == NULL)
         return 0;
@@ -10690,12 +10705,7 @@ int AsyncDetachEvent(WOLFSSL* ssl)
         if (wc_LockMutex(&queue->lock) != 0)
             return BAD_MUTEX_E;
     #endif
-        for (cur = queue->head; cur != NULL; cur = cur->next) {
-            if (cur == event) {
-                (void)wolfEventQueue_Remove(queue, event);
-                break;
-            }
-        }
+        (void)AsyncEventUnlink(queue, event);
     #ifndef SINGLE_THREADED
         wc_UnLockMutex(&queue->lock);
     #endif
@@ -10703,6 +10713,48 @@ int AsyncDetachEvent(WOLFSSL* ssl)
     XMEMSET(event, 0, sizeof(*event));
     ssl->asyncDev = NULL;
     return 0;
+}
+
+/* Move the pending operation's event to the queue of ctx, which ssl is about
+ * to use in place of ssl->ctx. */
+int wolfssl_local_AsyncMoveCtx(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
+{
+    int ret = 0;
+    WOLF_EVENT_QUEUE* from;
+    WOLF_EVENT_QUEUE* to;
+#ifndef SINGLE_THREADED
+    WOLF_EVENT_QUEUE* first;
+    WOLF_EVENT_QUEUE* second;
+#endif
+
+    /* Nothing is queued without a pending operation. */
+    if (ssl->asyncDev == NULL)
+        return 0;
+    from = &ssl->ctx->event_queue;
+    to = &ctx->event_queue;
+
+#ifndef SINGLE_THREADED
+    /* Both locks are held so a refused one changes nothing; address order keeps
+     * two opposite moves from deadlocking. */
+    first = ((wc_ptr_t)from < (wc_ptr_t)to) ? from : to;
+    second = (first == from) ? to : from;
+    ret = wc_LockMutex(&first->lock);
+    if (ret == 0) {
+        ret = wc_LockMutex(&second->lock);
+        if (ret != 0)
+            wc_UnLockMutex(&first->lock);
+    }
+#endif
+    if (ret == 0) {
+        if (AsyncEventUnlink(from, &ssl->asyncDev->event))
+            ret = wolfEventQueue_Add(to, &ssl->asyncDev->event);
+    #ifndef SINGLE_THREADED
+        wc_UnLockMutex(&second->lock);
+        wc_UnLockMutex(&first->lock);
+    #endif
+    }
+
+    return ret;
 }
 
 static void DetachPendingAsyncDev(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev)
@@ -11613,6 +11665,14 @@ void FreeHandshakeResources(WOLFSSL* ssl)
 void FreeSSL(WOLFSSL* ssl, void* heap)
 {
     WOLFSSL_CTX* ctx = ssl->ctx;
+#ifdef WOLFSSL_ASYNC_CRYPT
+    /* The queue belongs to the context and outlives this object. An event that
+     * cannot be taken off keeps the object, and so the context, allocated. */
+    if (AsyncDetachEvent(ssl) != 0) {
+        WOLFSSL_MSG("Pending async event still queued, SSL not freed");
+        return;
+    }
+#endif
     wolfSSL_ResourceFree(ssl);
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Check(ssl, sizeof(*ssl));
@@ -51060,6 +51120,10 @@ int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev)
     /* success means return WC_PENDING_E */
     if (ret == 0) {
         ret = WC_PENDING_E;
+    }
+    else {
+        /* Not queued, and the caller may free it on this error. */
+        ssl->asyncDev = NULL;
     }
 
     WOLFSSL_LEAVE("wolfSSL_AsyncPush", ret);
