@@ -19011,6 +19011,11 @@ static int x509v3_conf_basic_constraints(WOLFSSL_X509* cert, char* value,
         }
     }
 
+    /* The certificate encoder omits pathLenConstraint when cA is FALSE. */
+    if (pathLen >= 0 && !ca) {
+        WOLFSSL_MSG("pathlen requires CA:TRUE");
+        return WOLFSSL_FAILURE;
+    }
     cert->isCa = (byte)ca;
     cert->basicConstCrit = (byte)crit;
     cert->basicConstSet = 1;
