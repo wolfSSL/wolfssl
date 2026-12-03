@@ -12598,7 +12598,9 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
         mp_clear(&key->p);
         mp_clear(&key->g);
         mp_zero(&key->q);
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
         key->trustedGroup = 0;
+#endif
         GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIME], &key->p);
         GetASN_MP(&dataASN[DHPARAMASN_IDX_BASE], &key->g);
         GetASN_MP_Inited(&dataASN[DHPARAMASN_IDX_PRIVLEN], &key->q);
