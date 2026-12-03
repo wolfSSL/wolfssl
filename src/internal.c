@@ -18136,6 +18136,13 @@ void DoCrlCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
     void* heap = (ssl != NULL) ? ssl->heap : cm->heap;
     WOLFSSL_X509_STORE* cert_store = (ssl != NULL) ? SSL_STORE(ssl) : NULL;
 
+    /* The callback only stands in for a CRL we don't have. It can't clear a
+     * revocation. */
+    if (*outRet != WC_NO_ERR_TRACE(CRL_MISSING) &&
+            *outRet != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
+        return;
+    }
+
     if (cert_store != NULL && cert_store->get_crl_cb != NULL) {
         WOLFSSL_CRL* userCrl = NULL;
         WOLFSSL_X509_STORE_CTX* store = NULL;
@@ -18166,6 +18173,48 @@ void DoCrlCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
     (void)cm;
     (void)ssl;
     (void)args;
+    (void)outRet;
+#endif
+}
+#endif
+
+#ifdef HAVE_CRL
+/* Asks the get_crl callback about a CA above the peer's chain. The CA takes
+ * the place of the current cert for the call. */
+static void DoCrlCallbackCa(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
+        ProcPeerCertArgs* args, Signer* ca, int depth, int* outRet)
+{
+#if defined(WOLFSSL_LOCAL_X509_STORE) && \
+    (defined(OPENSSL_ALL) || defined(WOLFSSL_QT)) && \
+    defined(WOLFSSL_SIGNER_DER_CERT)
+    DecodedCert* dCert = args->dCert;
+    int certIdx = args->certIdx;
+    WC_DECLARE_VAR(caCert, DecodedCert, 1, 0);
+
+    if (SSL_STORE(ssl) == NULL || SSL_STORE(ssl)->get_crl_cb == NULL ||
+            ca->derCert == NULL) {
+        return;
+    }
+
+    WC_ALLOC_VAR_EX(caCert, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
+        return);
+    InitDecodedCert(caCert, ca->derCert->buffer, ca->derCert->length,
+        ssl->heap);
+    if (ParseCert(caCert, CA_TYPE, NO_VERIFY, cm) == 0) {
+        args->dCert = caCert;
+        args->certIdx = depth;
+        DoCrlCallback(cm, ssl, args, outRet);
+        args->dCert = dCert;
+        args->certIdx = certIdx;
+    }
+    FreeDecodedCert(caCert);
+    WC_FREE_VAR_EX(caCert, ssl->heap, DYNAMIC_TYPE_DCERT);
+#else
+    (void)cm;
+    (void)ssl;
+    (void)args;
+    (void)ca;
+    (void)depth;
     (void)outRet;
 #endif
 }
@@ -19064,10 +19113,11 @@ static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
     int ret = 0;
     WOLFSSL_CERT_MANAGER* cm = SSL_CM(ssl);
     Signer* ca = args->dCert->ca;
+    int depth = args->certIdx + 1;
     /* End loop if no more issuers found or if we have
      * found a self signed cert (ca == prev) */
     for (; ret == 0 && ca != NULL && ca != prev;
-            prev = ca, ca = GetCAByName(cm, ca->issuerNameHash)) {
+            prev = ca, ca = GetCAByName(cm, ca->issuerNameHash), depth++) {
         ret = CheckCertCRL_ex(cm, ca->issuerNameHash, NULL, 0,
                 ca->serialHash, NULL, 0, NULL, ssl->waivedCAs);
     #ifdef WOLFSSL_NONBLOCK_OCSP
@@ -19075,7 +19125,7 @@ static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
             break;
     #endif
         if (ret != 0)
-            DoCrlCallback(cm, ssl, args, &ret);
+            DoCrlCallbackCa(cm, ssl, args, ca, depth, &ret);
         if (ret != 0){
             WOLFSSL_ERROR_VERBOSE(ret);
             WOLFSSL_MSG("\tCRL check not ok");
