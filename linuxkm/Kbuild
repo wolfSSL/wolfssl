@@ -236,6 +236,8 @@ ifeq "$(ENABLED_LINUXKM_PIE)" "yes"
     $(WOLFCRYPT_PIE_FILES): ccflags-y += $(PIE_FLAGS)
     $(WOLFCRYPT_PIE_FILES): ccflags-remove-y += -pg \
 	$(call cc-option,-ftrivial-auto-var-init=zero)
+
+    $(obj)/wolfcrypt/src/fips.o: ccflags-y += -include $(src)/linuxkm/fips_pie_shims.h
 endif
 
 # An explicit FORCE_GLOBAL_OBJTOOL_OFF is refused outright with clang -- the
