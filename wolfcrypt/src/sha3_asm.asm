@@ -9916,6 +9916,9 @@ ENDIF
 IFDEF WOLFSSL_HAVE_XMSS
 wc_masm_cond_0 = 1
 ENDIF
+IFDEF WOLFSSL_HAVE_HQC
+wc_masm_cond_0 = 1
+ENDIF
 IF wc_masm_cond_0
 _TEXT SEGMENT READONLY PARA
 sha3_blocksx4_avx2 PROC
@@ -53417,6 +53420,9 @@ ENDIF
 IFDEF WOLFSSL_HAVE_SLHDSA
 wc_masm_cond_2 = 1
 ENDIF
+IFDEF WOLFSSL_HAVE_HQC
+wc_masm_cond_2 = 1
+ENDIF
 IF wc_masm_cond_2
 _DATA SEGMENT
 ALIGN 16
@@ -56490,6 +56496,9 @@ IFDEF WOLFSSL_HAVE_XMSS
 wc_masm_cond_3 = 1
 ENDIF
 IFDEF WOLFSSL_HAVE_SLHDSA
+wc_masm_cond_3 = 1
+ENDIF
+IFDEF WOLFSSL_HAVE_HQC
 wc_masm_cond_3 = 1
 ENDIF
 IF wc_masm_cond_3
