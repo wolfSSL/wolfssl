@@ -427,7 +427,7 @@ wc_static_assert(sizeof(Sha512TScratch) == WC_SHA512_TSCRATCH_SIZE);
             wolfSSL_CryptHwMutexUnLock();
         }
 
-        (void)wc_InitSha512(sha512); /* reset state */
+        (void)wc_InitSha512_ex(sha512, NULL, INVALID_DEVID); /* reset state */
 
         return ret;
     }

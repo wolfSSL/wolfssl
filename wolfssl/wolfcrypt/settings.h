@@ -2744,6 +2744,9 @@
     /* WOLFSSL_STM32_PKA is now supported under WOLFSSL_STM32_BARE via the
      * direct-register PKA driver in wolfcrypt/src/port/st/stm32.c. */
 
+    /* The device and driver headers are C only; assembler sources include
+     * this file too. */
+    #ifndef __ASSEMBLER__
     #ifdef WOLFSSL_STM32_BARE
         /* Direct register access; no HAL or StdPeriph driver. Pull in only the
          * CMSIS device header. Existing direct-register HASH path is reused;
@@ -2790,9 +2793,7 @@
         #elif defined(WOLFSSL_STM32N6)
             #include "stm32n6xx.h"
         #elif defined(WOLFSSL_STM32MP13)
-            #ifndef __ASSEMBLER__
-                #include "stm32mp13xx.h"
-            #endif
+            #include "stm32mp13xx.h"
         #elif defined(WOLFSSL_STM32WBA)
             #include "stm32wbaxx.h"
         #elif defined(WOLFSSL_STM32V8)
@@ -2843,11 +2844,8 @@
         #elif defined(WOLFSSL_STM32V8)
             #include "stm32v8xx_hal.h"
         #elif defined(WOLFSSL_STM32MP13)
-            /* HAL headers error on our ASM files */
-            #ifndef __ASSEMBLER__
-                #include "stm32mp13xx_hal.h"
-                #include "stm32mp13xx_hal_conf.h"
-            #endif
+            #include "stm32mp13xx_hal.h"
+            #include "stm32mp13xx_hal_conf.h"
         #elif defined(WOLFSSL_STM32WBA)
             #include "stm32wbaxx_hal.h"
         #endif
@@ -2910,6 +2908,7 @@
             #include "stm32f1xx.h"
         #endif
     #endif /* WOLFSSL_STM32_CUBEMX */
+    #endif /* !__ASSEMBLER__ */
 
     /* L4 sub-variants differ (AES on L48x/L4Ax, HASH on L4Ax only), so drop
      * what this device's CMSIS header says it lacks. */
