@@ -10059,6 +10059,13 @@ WOLFSSL_CTX* wolfSSL_set_SSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     (void)ret;
 #endif
 
+#ifdef WOLFSSL_ASYNC_CRYPT
+    /* A pending event is on the queue of the ctx being released. */
+    if (wolfssl_local_AsyncMoveCtx(ssl, ctx) != 0) {
+        wolfSSL_CTX_free(ctx);
+        return NULL;
+    }
+#endif
     if (ssl->ctx != NULL)
         wolfSSL_CTX_free(ssl->ctx);
     ssl->ctx = ctx;

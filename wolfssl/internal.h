@@ -8165,6 +8165,7 @@ WOLFSSL_LOCAL void StartConnection(WOLFSSL* ssl);
 WOLFSSL_LOCAL void SetDefaultHmac(WOLFSSL* ssl);
 #ifdef WOLFSSL_ASYNC_CRYPT
 WOLFSSL_LOCAL int AsyncDetachEvent(WOLFSSL* ssl);
+WOLFSSL_LOCAL int wolfssl_local_AsyncMoveCtx(WOLFSSL* ssl, WOLFSSL_CTX* ctx);
 #endif
 WOLFSSL_LOCAL void ShrinkInputBuffer(WOLFSSL* ssl, int forcedFree);
 WOLFSSL_LOCAL void ShrinkOutputBuffer(WOLFSSL* ssl);

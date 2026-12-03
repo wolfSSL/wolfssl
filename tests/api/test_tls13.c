@@ -12795,6 +12795,259 @@ int test_tls13_pqc_hybrid_async_server_hrr(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_ASYNC_CRYPT) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_ASYNC_ENABLE_AES) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_AESGCM) && \
+    (defined(BUILD_TLS_AES_128_GCM_SHA256) || \
+     defined(BUILD_TLS_AES_256_GCM_SHA384)) && \
+    !defined(WC_ECC_NONBLOCK) && !defined(WOLFSSL_SP_NONBLOCK) && \
+    defined(WOLFSSL_PTHREADS) && !defined(SINGLE_THREADED)
+/* Holds the queue's lock so that a further lock by this thread is refused. */
+static int test_async_queue_hold(WOLF_EVENT_QUEUE* queue)
+{
+    int ret;
+    pthread_mutexattr_t attr;
+
+    ret = pthread_mutexattr_init(&attr);
+    if (ret == 0) {
+        ret = pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_ERRORCHECK);
+        if (ret == 0)
+            ret = pthread_mutex_destroy(&queue->lock);
+        if (ret == 0) {
+            ret = pthread_mutex_init(&queue->lock, &attr);
+            /* The queue is used again after a failure: never leave its lock
+             * destroyed. */
+            if (ret != 0 && pthread_mutex_init(&queue->lock, NULL) != 0)
+                abort();
+        }
+        (void)pthread_mutexattr_destroy(&attr);
+    }
+    if (ret == 0)
+        ret = pthread_mutex_lock(&queue->lock);
+
+    return ret;
+}
+
+/* Returns queue when this thread now holds its lock, otherwise NULL. */
+static WOLF_EVENT_QUEUE* test_async_queue_take(WOLF_EVENT_QUEUE* queue)
+{
+    return (test_async_queue_hold(queue) == 0) ? queue : NULL;
+}
+
+/* Run outside the Expect macros, which skip their arguments after a failure. */
+static int test_async_queue_release(WOLF_EVENT_QUEUE** held)
+{
+    int ret = 0;
+
+    if (*held != NULL) {
+        ret = pthread_mutex_unlock(&(*held)->lock);
+        *held = NULL;
+    }
+
+    return ret;
+}
+#endif
+
+/* A pending operation's event sits on the context's queue, which outlives the
+ * connection, so freeing or clearing the connection must take it off. */
+int test_tls13_async_pending_unlinked_on_free(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_ASYNC_CRYPT) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_ASYNC_ENABLE_AES) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_AESGCM) && \
+    (defined(BUILD_TLS_AES_128_GCM_SHA256) || \
+     defined(BUILD_TLS_AES_256_GCM_SHA384)) && \
+    !defined(WC_ECC_NONBLOCK) && !defined(WOLFSSL_SP_NONBLOCK)
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL, *ctx_s2 = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLF_EVENT* events[1];
+    int eventCount = 0;
+    int devId = INVALID_DEVID;
+    int round;
+    int pushRefused;
+    byte msg[256];
+#if defined(WOLFSSL_PTHREADS) && !defined(SINGLE_THREADED)
+    WOLF_EVENT_QUEUE* held = NULL;
+    int unlockRet;
+#endif
+
+    ExpectIntEQ(wolfAsync_DevOpen(&devId), 0);
+    XMEMSET(msg, 0x5a, sizeof(msg));
+
+    /* Rounds: key share pending then free, clear, a switch to another context,
+     * a record decrypt pending then free, an event a capped context poll left
+     * done on the queue, then a queue lock refused on the push, on clear and
+     * free, and on either side of a switch. */
+    for (round = 0; round < 9; round++) {
+        pushRefused = 0;
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_SetDevId(ssl_s, devId), WOLFSSL_SUCCESS);
+        if (round != 3) {
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        #if defined(WOLFSSL_PTHREADS) && !defined(SINGLE_THREADED)
+            if (round == 5 && ctx_s != NULL && ssl_s != NULL) {
+                held = test_async_queue_take(&ctx_s->event_queue);
+                ExpectNotNull(held);
+                pushRefused = 1;
+            }
+        #endif
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+            ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+            ExpectIntEQ(wolfSSL_read(ssl_s, msg, (int)sizeof(msg)), -1);
+        }
+        if (pushRefused) {
+            /* The error path may free the key, so the connection must not
+             * name its operation. */
+            ExpectIntNE(wolfSSL_get_error(ssl_s, -1),
+                WC_NO_ERR_TRACE(WC_PENDING_E));
+            ExpectNull(ssl_s->asyncDev);
+            ExpectIntEQ(ctx_s->event_queue.count, 0);
+        #if defined(WOLFSSL_PTHREADS) && !defined(SINGLE_THREADED)
+            unlockRet = test_async_queue_release(&held);
+            ExpectIntEQ(unlockRet, 0);
+        #endif
+        }
+        else {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WC_NO_ERR_TRACE(WC_PENDING_E));
+            if (ctx_s != NULL)
+                ExpectIntEQ(ctx_s->event_queue.count, 1);
+        }
+
+        if (round == 4) {
+            XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+            ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c, &ctx_s, &ssl_c2,
+                &ssl_s2, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method),
+                0);
+            ExpectIntEQ(wolfSSL_SetDevId(ssl_s2, devId), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_connect(ssl_c2), -1);
+            ExpectIntEQ(wolfSSL_accept(ssl_s2), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s2, -1),
+                WC_NO_ERR_TRACE(WC_PENDING_E));
+            /* Both complete, but only the first is taken off the queue. */
+            ExpectIntEQ(wolfSSL_CTX_AsyncPoll(ctx_s, events, 1,
+                WOLF_POLL_FLAG_CHECK_HW, &eventCount), 0);
+            ExpectIntEQ(eventCount, 1);
+            if (ctx_s != NULL)
+                ExpectIntEQ(ctx_s->event_queue.count, 1);
+            wolfSSL_free(ssl_s2);
+            ssl_s2 = NULL;
+            if (ctx_s != NULL) {
+                ExpectIntEQ(ctx_s->event_queue.count, 0);
+                ExpectNull(ctx_s->event_queue.head);
+            }
+        }
+        if (round == 1) {
+            ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+            if (ctx_s != NULL)
+                ExpectIntEQ(ctx_s->event_queue.count, 0);
+        }
+    #if defined(OPENSSL_EXTRA) || defined(HAVE_STUNNEL) || \
+        defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY) || \
+        defined(HAVE_LIGHTY)
+        if (round == 2) {
+            /* The event goes with the connection to its new context. */
+            ExpectNotNull(ctx_s2 = wolfSSL_CTX_new(
+                wolfTLSv1_3_server_method()));
+            ExpectPtrEq(wolfSSL_set_SSL_CTX(ssl_s, ctx_s2), ctx_s2);
+            if (ctx_s != NULL)
+                ExpectIntEQ(ctx_s->event_queue.count, 0);
+            if (ctx_s2 != NULL)
+                ExpectIntEQ(ctx_s2->event_queue.count, 1);
+        }
+    #endif
+    #if defined(WOLFSSL_PTHREADS) && !defined(SINGLE_THREADED)
+        if (round == 6 && ctx_s != NULL && ssl_s != NULL) {
+            /* Refused the lock, clearing fails and freeing keeps the object,
+             * so the queued event is never left pointing at freed memory. */
+            held = test_async_queue_take(&ctx_s->event_queue);
+            ExpectNotNull(held);
+            ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_FAILURE);
+            ExpectNotNull(ssl_s->asyncDev);
+            if (EXPECT_SUCCESS())
+                wolfSSL_free(ssl_s);
+            ExpectIntEQ(ctx_s->event_queue.count, 1);
+            ExpectNotNull(ssl_s->asyncDev);
+            unlockRet = test_async_queue_release(&held);
+            ExpectIntEQ(unlockRet, 0);
+        }
+    #if defined(OPENSSL_EXTRA) || defined(HAVE_STUNNEL) || \
+        defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY) || \
+        defined(HAVE_LIGHTY)
+        if (round >= 7 && ctx_s != NULL && ssl_s != NULL) {
+            /* A refused lock on either queue leaves the event where it was. */
+            ExpectNotNull(ctx_s2 = wolfSSL_CTX_new(
+                wolfTLSv1_3_server_method()));
+            if (ctx_s2 != NULL) {
+                held = test_async_queue_take((round == 7) ?
+                    &ctx_s2->event_queue : &ctx_s->event_queue);
+            }
+            ExpectNotNull(held);
+            ExpectNull(wolfSSL_set_SSL_CTX(ssl_s, ctx_s2));
+            ExpectPtrEq(ssl_s->ctx, ctx_s);
+            ExpectNotNull(ssl_s->asyncDev);
+            ExpectIntEQ(ctx_s->event_queue.count, 1);
+            if (ssl_s->asyncDev != NULL) {
+                ExpectPtrEq(ctx_s->event_queue.head,
+                    &ssl_s->asyncDev->event);
+            }
+            unlockRet = test_async_queue_release(&held);
+            ExpectIntEQ(unlockRet, 0);
+            ExpectPtrEq(wolfSSL_set_SSL_CTX(ssl_s, ctx_s2), ctx_s2);
+            ExpectIntEQ(ctx_s->event_queue.count, 0);
+            if (ctx_s2 != NULL)
+                ExpectIntEQ(ctx_s2->event_queue.count, 1);
+        }
+    #endif
+    #endif
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        if (ctx_s != NULL) {
+            ExpectIntEQ(ctx_s->event_queue.count, 0);
+            ExpectNull(ctx_s->event_queue.head);
+        }
+        if (ctx_s2 != NULL) {
+            ExpectIntEQ(ctx_s2->event_queue.count, 0);
+            ExpectNull(ctx_s2->event_queue.head);
+        }
+    #if defined(WOLFSSL_PTHREADS) && !defined(SINGLE_THREADED)
+        unlockRet = test_async_queue_release(&held);
+        ExpectIntEQ(unlockRet, 0);
+    #endif
+        wolfSSL_CTX_free(ctx_s2);
+        ctx_s2 = NULL;
+
+        wolfSSL_free(ssl_s2);
+        ssl_s2 = NULL;
+        wolfSSL_free(ssl_c2);
+        ssl_c2 = NULL;
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+    wolfAsync_DevClose(&devId);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test that a TLS 1.3 NewSessionTicket with a ticket shorter than ID_LEN
  * (32 bytes) does not cause an unsigned integer underflow / OOB read in
  * SetTicket. Uses a full memio handshake, then injects a crafted
