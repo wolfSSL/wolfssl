@@ -903,14 +903,35 @@ int wc_RsaPublicKeyDecode_ex(const byte* input, word32* inOutIdx, word32 inSz,
 
 #endif
 #ifndef NO_DH
+static int DhGetOptionalQ(DhKey* key, const byte* input, word32* inOutIdx,
+    word32 maxIdx)
+{
+    int ret = 0;
+    word32 idx = *inOutIdx;
+    byte tag = 0;
+
+    if ((idx < maxIdx) && (GetASNTag(input, &idx, &tag, maxIdx) == 0) &&
+            (tag == ASN_INTEGER)) {
+        if (GetInt(&key->q, input, inOutIdx, maxIdx) < 0) {
+            ret = ASN_DH_KEY_E;
+        }
+        else {
+            DhDropPrivLenQ(key);
+        }
+    }
+
+    return ret;
+}
+
 int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
 {
     int ret = 0;
     int length;
+    word32 seqEnd;
 #ifdef WOLFSSL_DH_EXTRA
     #if !defined(HAVE_FIPS) || \
         (defined(HAVE_FIPS_VERSION) && (HAVE_FIPS_VERSION > 2))
-    word32 oid = 0, temp = 0;
+    word32 oid = 0, temp = 0, paramsEnd;
     #endif
 #endif
 
@@ -924,6 +945,7 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
 
     if (GetSequence(input, inOutIdx, &length, inSz) < 0)
         return ASN_PARSE_E;
+    seqEnd = *inOutIdx + (word32)length;
 
 #ifdef WOLFSSL_DH_EXTRA
     #if !defined(HAVE_FIPS) || \
@@ -935,6 +957,8 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
      * them again. */
     mp_clear(&key->p);
     mp_clear(&key->g);
+    mp_clear(&key->q);
+    key->trustedGroup = 0;
     /* Assume input started after 1.2.840.113549.1.3.1 dhKeyAgreement */
     if (GetInt(&key->p, input, inOutIdx, inSz) < 0) {
         ret = ASN_DH_KEY_E;
@@ -942,6 +966,9 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
     if (ret == 0 && GetInt(&key->g, input, inOutIdx, inSz) < 0) {
         mp_clear(&key->p);
         ret = ASN_DH_KEY_E;
+    }
+    if (ret == 0) {
+        ret = DhGetOptionalQ(key, input, inOutIdx, seqEnd);
     }
 
 #ifdef WOLFSSL_DH_EXTRA
@@ -967,6 +994,7 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
 
         if (GetSequence(input, inOutIdx, &length, inSz) < 0)
             return ASN_PARSE_E;
+        paramsEnd = *inOutIdx + (word32)length;
 
         if (GetInt(&key->p, input, inOutIdx, inSz) < 0) {
             return ASN_DH_KEY_E;
@@ -975,6 +1003,11 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
             mp_clear(&key->p);
             return ASN_DH_KEY_E;
         }
+        if (DhGetOptionalQ(key, input, inOutIdx, paramsEnd) != 0) {
+            return ASN_DH_KEY_E;
+        }
+        /* Skip the optional X9.42 j and validationParms. */
+        *inOutIdx = paramsEnd;
     }
 
     temp = *inOutIdx;
