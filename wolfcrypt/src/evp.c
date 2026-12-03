@@ -9732,31 +9732,18 @@ int wolfSSL_EVP_PKEY_set1_RSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_RSA *key)
 #endif /* !NO_RSA */
 
 #if !defined (NO_DSA) && !defined(HAVE_SELFTEST) && defined(WOLFSSL_KEY_GEN)
-/* with set1 functions the pkey struct does not own the DSA structure
+/* Encode pkey->dsa into the DER cache. pkey.ptr must already be cleared.
  *
  * returns WOLFSSL_SUCCESS on success and WOLFSSL_FAILURE on failure
  */
-int wolfSSL_EVP_PKEY_set1_DSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DSA *key)
+static int PopulateDSAEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey)
 {
     int derMax = 0;
     int derSz  = 0;
     DsaKey* dsa  = NULL;
     byte* derBuf = NULL;
-    byte ownDsa  = 0;
+    WOLFSSL_DSA* key = pkey->dsa;
 
-    WOLFSSL_ENTER("wolfSSL_EVP_PKEY_set1_DSA");
-
-    if((pkey == NULL) || (key == NULL))return WOLFSSL_FAILURE;
-    /* Don't free key if pkey already holds it. */
-    if (pkey->dsa == key) {
-        ownDsa = (byte)pkey->ownDsa;
-        pkey->ownDsa = 0;
-    }
-    clearEVPPkeyKeys(pkey);
-    clearEVPPkeyDer(pkey);
-    pkey->dsa    = key;
-    pkey->ownDsa = ownDsa; /* pkey does not own a DSA it did not hold */
-    pkey->type   = WC_EVP_PKEY_DSA;
     if (key->inSet == 0) {
         if (SetDsaInternal(key) != WOLFSSL_SUCCESS) {
             WOLFSSL_MSG("SetDsaInternal failed");
@@ -9810,6 +9797,31 @@ int wolfSSL_EVP_PKEY_set1_DSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DSA *key)
     XFREE(derBuf, pkey->heap, DYNAMIC_TYPE_TMP_BUFFER);
 
     return WOLFSSL_SUCCESS;
+}
+
+/* with set1 functions the pkey struct does not own the DSA structure
+ *
+ * returns WOLFSSL_SUCCESS on success and WOLFSSL_FAILURE on failure
+ */
+int wolfSSL_EVP_PKEY_set1_DSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DSA *key)
+{
+    byte ownDsa = 0;
+
+    WOLFSSL_ENTER("wolfSSL_EVP_PKEY_set1_DSA");
+
+    if((pkey == NULL) || (key == NULL))return WOLFSSL_FAILURE;
+    /* Don't free key if pkey already holds it. */
+    if (pkey->dsa == key) {
+        ownDsa = (byte)pkey->ownDsa;
+        pkey->ownDsa = 0;
+    }
+    clearEVPPkeyKeys(pkey);
+    clearEVPPkeyDer(pkey);
+    pkey->dsa    = key;
+    pkey->ownDsa = ownDsa; /* pkey does not own a DSA it did not hold */
+    pkey->type   = WC_EVP_PKEY_DSA;
+
+    return PopulateDSAEvpPkeyDer(pkey);
 }
 
 WOLFSSL_DSA* wolfSSL_EVP_PKEY_get0_DSA(struct WOLFSSL_EVP_PKEY *pkey)
@@ -9932,7 +9944,11 @@ WOLFSSL_EC_KEY* wolfSSL_EVP_PKEY_get1_EC_KEY(WOLFSSL_EVP_PKEY* key)
  *
  * returns WOLFSSL_SUCCESS on success and WOLFSSL_FAILURE on failure
  */
-int wolfSSL_EVP_PKEY_set1_DH(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DH *key)
+/* Encode pkey->dh into the DER cache. pkey.ptr must already be cleared.
+ *
+ * returns WOLFSSL_SUCCESS on success and WOLFSSL_FAILURE on failure
+ */
+static int PopulateDHEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey)
 {
     byte havePublic = 0, havePrivate = 0;
     int ret;
@@ -9940,24 +9956,8 @@ int wolfSSL_EVP_PKEY_set1_DH(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DH *key)
     word32 derAllocSz = 0;
     byte* derBuf = NULL;
     DhKey* dhkey = NULL;
+    WOLFSSL_DH* key = pkey->dh;
 
-    WOLFSSL_ENTER("wolfSSL_EVP_PKEY_set1_DH");
-
-    if (pkey == NULL || key == NULL)
-        return WOLFSSL_FAILURE;
-
-    /* Up-ref before clearing in case pkey already holds key. */
-    if (wolfSSL_DH_up_ref(key) != WOLFSSL_SUCCESS) {
-        WOLFSSL_MSG("Failed to increase dh key ref count");
-        return WOLFSSL_FAILURE;
-    }
-
-    clearEVPPkeyKeys(pkey);
-    clearEVPPkeyDer(pkey);
-
-    pkey->dh    = key;
-    pkey->ownDh = 1; /* pkey does not own DH but needs to call free on it */
-    pkey->type  = WC_EVP_PKEY_DH;
     if (key->inSet == 0) {
         if (SetDhInternal(key) != WOLFSSL_SUCCESS) {
             WOLFSSL_MSG("SetDhInternal failed");
@@ -10012,6 +10012,29 @@ int wolfSSL_EVP_PKEY_set1_DH(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DH *key)
     pkey->pkey_sz = (int)derSz;
 
     return WOLFSSL_SUCCESS;
+}
+
+int wolfSSL_EVP_PKEY_set1_DH(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DH *key)
+{
+    WOLFSSL_ENTER("wolfSSL_EVP_PKEY_set1_DH");
+
+    if (pkey == NULL || key == NULL)
+        return WOLFSSL_FAILURE;
+
+    /* Up-ref before clearing in case pkey already holds key. */
+    if (wolfSSL_DH_up_ref(key) != WOLFSSL_SUCCESS) {
+        WOLFSSL_MSG("Failed to increase dh key ref count");
+        return WOLFSSL_FAILURE;
+    }
+
+    clearEVPPkeyKeys(pkey);
+    clearEVPPkeyDer(pkey);
+
+    pkey->dh    = key;
+    pkey->ownDh = 1; /* pkey does not own DH but needs to call free on it */
+    pkey->type  = WC_EVP_PKEY_DH;
+
+    return PopulateDHEvpPkeyDer(pkey);
 }
 
 WOLFSSL_DH* wolfSSL_EVP_PKEY_get0_DH(WOLFSSL_EVP_PKEY* key)
@@ -11146,6 +11169,12 @@ int wolfSSL_EVP_PKEY_assign_DSA(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_DSA* key)
     pkey->type = WC_EVP_PKEY_DSA;
     pkey->dsa = key;
     pkey->ownDsa = 1;
+#if !defined(HAVE_SELFTEST) && defined(WOLFSSL_KEY_GEN)
+    /* Rebuild the DER cache; a key that cannot be encoded is still assigned. */
+    if (PopulateDSAEvpPkeyDer(pkey) != WOLFSSL_SUCCESS) {
+        WOLFSSL_MSG("PopulateDSAEvpPkeyDer failed - okay to ignore");
+    }
+#endif
 
     return WOLFSSL_SUCCESS;
 }
@@ -11162,6 +11191,14 @@ int wolfSSL_EVP_PKEY_assign_DH(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_DH* key)
     pkey->type = WC_EVP_PKEY_DH;
     pkey->dh = key;
     pkey->ownDh = 1;
+#if (defined(OPENSSL_ALL) || defined(WOLFSSL_QT) || \
+     defined(WOLFSSL_OPENSSH)) && defined(WOLFSSL_DH_EXTRA) && \
+    !defined(NO_FILESYSTEM)
+    /* Rebuild the DER cache; a key that cannot be encoded is still assigned. */
+    if (PopulateDHEvpPkeyDer(pkey) != WOLFSSL_SUCCESS) {
+        WOLFSSL_MSG("PopulateDHEvpPkeyDer failed - okay to ignore");
+    }
+#endif
 
     return WOLFSSL_SUCCESS;
 }
