@@ -9093,7 +9093,6 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 }
                 if (ret == 0) {
                     idx += (word32)pkcs7->stream->cntIdfCnt * ASN_INDEF_END_SZ;
-                    pkcs7->stream->cntIdfCnt = 0;
                 }
             }
         #endif /* !NO_PKCS7_STREAM */
@@ -9120,13 +9119,46 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             /* If the signerInfos is an empty BER then reject it. */
             if (ret == 0 && length == 0 && idx > 0 &&
                     pkiMsg2[idx - 1] == ASN_INDEF_LENGTH) {
-                if (!((idx + 1) < maxIdx && pkiMsg2[idx] == 0 &&
+            #ifndef NO_PKCS7_STREAM
+                /* End of contents octets might be outside the current stored
+                 * buffer, get more data if needed for the SET. */
+                if (idx + ASN_INDEF_END_SZ > pkiMsg2Sz) {
+                    word32 need, left;
+
+                    need = (idx + ASN_INDEF_END_SZ) - stateIdx;
+                    left = pkcs7->stream->length;
+                    if (pkcs7->stream->totalRd < pkcs7->stream->maxLen) {
+                        left += pkcs7->stream->maxLen - pkcs7->stream->totalRd;
+                    }
+                    if (!pkcs7->stream->indefLen && need > left) {
+                        /* In this case octets can never arrive. */
+                        ret = BER_INDEF_E;
+                    }
+                    else {
+                        /* Get either WC_PKCS7_WANT_READ_E and rerun or get more
+                         * buffer input and continue parsing on it. */
+                        pkcs7->stream->expected = need;
+                        localIdx = 0;
+                        ret = wc_PKCS7_AddDataToStream(pkcs7, src, srcSz, need,
+                                &pkiMsg2, &localIdx);
+                        if (ret == 0) {
+                            pkiMsg2Sz = pkcs7->stream->length;
+                        }
+                    }
+                }
+            #endif
+                if (ret == 0 && !((idx + 1) < pkiMsg2Sz && pkiMsg2[idx] == 0 &&
                             pkiMsg2[idx + 1] == 0)) {
                     WOLFSSL_MSG("PKCS#7 indefinite-length signerInfos SET with "
                                 "content is not supported");
                     ret = BER_INDEF_E;
                 }
             }
+        #ifndef NO_PKCS7_STREAM
+            if (ret == 0) {
+                pkcs7->stream->cntIdfCnt = 0;
+            }
+        #endif
 
         #ifndef NO_PKCS7_STREAM
             /* claimed signerInfos content must fit in what can still
