@@ -962,11 +962,14 @@ static int wolfssl_shutdown_send_close_notify(WOLFSSL* ssl, int* ret)
 /* Wait for the peer's close_notify alert to complete a bidirectional shutdown.
  *
  * Called when this side has sent its close_notify but has not seen the
- * peer's, i.e. wolfSSL_shutdown() called again.
+ * peer's, i.e. wolfSSL_shutdown() called again. Application data still
+ * unread is wiped and dropped first.
  *
  * @param [in, out] ssl  SSL/TLS object.
  * @return  WOLFSSL_SUCCESS when the shutdown is complete.
  * @return  WOLFSSL_SHUTDOWN_NOT_DONE when the peer's alert has not arrived.
+ *          A record of application data read here is left in
+ *          wolfSSL_pending(), and dropped by the next call unless read.
  * @return  WOLFSSL_FATAL_ERROR on error. Call wolfSSL_get_error() for the
  *          reason.
  */
@@ -974,40 +977,44 @@ static int wolfssl_shutdown_recv_close_notify(WOLFSSL* ssl)
 {
     int ret;
 
-    /* If there is still buffered application data waiting to be read, do not
-     * process incoming records here. clearOutputBuffer.buffer points into
-     * inputBuffer, and ProcessReply() may call GrowInputBuffer(), which frees
-     * and reallocates inputBuffer. Require the pending data to be drained
-     * first. */
+    /* Data the caller left unread is wiped and dropped so the peer's
+     * close_notify can be read, as OpenSSL drops it. clearOutputBuffer points
+     * into inputBuffer, which ProcessReply() may reallocate. */
     if (ssl->buffers.clearOutputBuffer.length > 0) {
-        WOLFSSL_MSG("Pending application data, read it before shutdown");
+        WOLFSSL_MSG("Dropping unread application data at shutdown");
+        ForceZero(ssl->buffers.clearOutputBuffer.buffer,
+            ssl->buffers.clearOutputBuffer.length);
+        ssl->buffers.clearOutputBuffer.length = 0;
+        if (ssl->buffers.inputBuffer.dynamicFlag)
+            ShrinkInputBuffer(ssl, NO_FORCED_FREE);
+    }
+    /* A WANT_READ is left from an earlier call, or a read or peek, that ran
+     * out of input. */
+    if ((ssl->error == WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E)) ||
+            (ssl->error == WC_NO_ERR_TRACE(WANT_READ)) ||
+            (ssl->error == WOLFSSL_ERROR_WANT_READ))
+        ssl->error = WOLFSSL_ERROR_NONE;
+    ret = ProcessReply(ssl);
+    if ((ret == WC_NO_ERR_TRACE(ZERO_RETURN)) ||
+            (ret == WC_NO_ERR_TRACE(SOCKET_ERROR_E))) {
+        /* simulate OpenSSL behavior */
+        ssl->options.shutdownDone = 1;
+        /* Clear error */
+        ssl->error = WOLFSSL_ERROR_NONE;
+        ret = WOLFSSL_SUCCESS;
+    }
+    else if ((ret < 0) && (ret != WC_NO_ERR_TRACE(APP_DATA_READY))) {
+        /* Retry would process the same bad record again, error out. */
+        ssl->error = ret;
+        WOLFSSL_ERROR(ret);
+        ret = WOLFSSL_FATAL_ERROR;
+    }
+    else if (ssl->error == WOLFSSL_ERROR_NONE) {
         ret = WOLFSSL_SHUTDOWN_NOT_DONE;
     }
     else {
-        if (ssl->error == WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E))
-            ssl->error = WOLFSSL_ERROR_NONE;
-        ret = ProcessReply(ssl);
-        if ((ret == WC_NO_ERR_TRACE(ZERO_RETURN)) ||
-                (ret == WC_NO_ERR_TRACE(SOCKET_ERROR_E))) {
-            /* simulate OpenSSL behavior */
-            ssl->options.shutdownDone = 1;
-            /* Clear error */
-            ssl->error = WOLFSSL_ERROR_NONE;
-            ret = WOLFSSL_SUCCESS;
-        }
-        else if ((ret < 0) && (ret != WC_NO_ERR_TRACE(APP_DATA_READY))) {
-            /* Retry would process the same bad record again, error out. */
-            ssl->error = ret;
-            WOLFSSL_ERROR(ret);
-            ret = WOLFSSL_FATAL_ERROR;
-        }
-        else if (ssl->error == WOLFSSL_ERROR_NONE) {
-            ret = WOLFSSL_SHUTDOWN_NOT_DONE;
-        }
-        else {
-            WOLFSSL_ERROR(ssl->error);
-            ret = WOLFSSL_FATAL_ERROR;
-        }
+        WOLFSSL_ERROR(ssl->error);
+        ret = WOLFSSL_FATAL_ERROR;
     }
 
     return ret;
@@ -1016,7 +1023,8 @@ static int wolfssl_shutdown_recv_close_notify(WOLFSSL* ssl)
 /* Shut the connection down by exchanging close_notify alerts with the peer.
  *
  * Call repeatedly while WOLFSSL_SHUTDOWN_NOT_DONE is returned to complete a
- * bidirectional shutdown.
+ * bidirectional shutdown. Once our close_notify is sent, a call made before
+ * the peer's arrives drops application data from the peer that is unread.
  *
  * @param [in, out] ssl  SSL/TLS object.
  * @return  WOLFSSL_SUCCESS when the shutdown is complete.
