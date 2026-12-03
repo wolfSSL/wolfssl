@@ -27258,10 +27258,30 @@ static WC_INLINE int VerifyMac(WOLFSSL* ssl, const byte* input, word32 msgSz,
 #if !defined(NO_CERTS) && defined(HAVE_PK_CALLBACKS)
             ret = PROTOCOLCB_UNAVAILABLE;
             if(ssl->ctx->VerifyMacCb) {
-                void* ctx = wolfSSL_GetVerifyMacCtx(ssl);
+                void*  ctx = wolfSSL_GetVerifyMacCtx(ssl);
+                word32 cbPad = pad;
+                int    badPad;
+
+                /* The callback only checks the MAC. Check the padding here
+                 * and keep the length it is given inside the record. */
+            #ifdef WOLFSSL_OLD_TIMINGPADVERIFY
+                badPad = (digestSz + pad + 1) > msgSz;
+                if (!badPad) {
+                    badPad = PadCheck(input + msgSz - (pad + 1), (byte)pad,
+                                      (int)pad + 1);
+                }
+            #else
+                badPad = MaskPadding(input, (int)msgSz, (int)digestSz);
+            #endif
+                cbPad &= (word32)ctMaskIntGTE((int)(msgSz - digestSz - 1),
+                                              (int)pad);
                 ret = ssl->ctx->VerifyMacCb(ssl, input,
-                                            msgSz - digestSz - pad - 1,
+                                            msgSz - digestSz - cbPad - 1,
                                             digestSz, (word32)content, ctx);
+                if (ret == 0 && badPad != 0) {
+                    WOLFSSL_ERROR_VERBOSE(VERIFY_MAC_ERROR);
+                    ret = VERIFY_MAC_ERROR;
+                }
                 if (ret != 0 &&
                     ret != WC_NO_ERR_TRACE(PROTOCOLCB_UNAVAILABLE)) {
                     return ret;
