@@ -21589,6 +21589,15 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     }
                 }
+            #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+                /* A verify callback may clear ret; keep the rejection. */
+                if ((ret == WC_NO_ERR_TRACE(KEYUSE_ENCIPHER_E) ||
+                        ret == WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E) ||
+                        ret == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)) &&
+                        ssl->peerVerifyRet == 0) {
+                    ssl->peerVerifyRet = WOLFSSL_X509_V_ERR_INVALID_PURPOSE;
+                }
+            #endif
             #endif /* IGNORE_KEY_EXTENSIONS */
 
                 if (args->fatal) {
