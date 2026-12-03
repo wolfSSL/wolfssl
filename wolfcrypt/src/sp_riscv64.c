@@ -58461,8 +58461,10 @@ static WC_INLINE int sp_521_div_9(const sp_digit* a, const sp_digit* d,
     sp_521_lshift_18(t1, t1, 55);
 
     for (i = 8; i >= 0; i--) {
-        sp_digit hi = t1[9 + i] - (t1[9 + i] == div);
+        volatile sp_digit mask = (sp_digit)0 - (t1[9 + i] == div);
+        sp_digit hi = t1[9 + i] + mask;
         r1 = div_521_word_9(hi, t1[9 + i - 1], div);
+        r1 |= mask;
 
         sp_521_mul_d_9(t2, sd, r1);
         t1[9 + i] += sp_521_sub_in_place_9(&t1[i], t2);

@@ -90135,8 +90135,10 @@ static WC_INLINE int sp_521_div_9(const sp_digit* a, const sp_digit* d, sp_digit
     sp_521_lshift_18(t1, t1, 55);
 
     for (i = 8; i >= 0; i--) {
-        sp_digit hi = t1[9 + i] - (t1[9 + i] == div);
+        sp_digit mask = (sp_digit)0 - (t1[9 + i] == div);
+        sp_digit hi = t1[9 + i] + mask;
         r1 = div_521_word_9(hi, t1[9 + i - 1], div);
+        r1 |= mask;
 
 #ifdef HAVE_INTEL_AVX2
         if (IS_INTEL_BMI2(cpuid_flags) && IS_INTEL_ADX(cpuid_flags))
