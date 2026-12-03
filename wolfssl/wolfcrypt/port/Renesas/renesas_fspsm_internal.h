@@ -254,6 +254,8 @@ WOLFSSL_LOCAL int wc_fspsm_generateMasterSecret(
 WOLFSSL_LOCAL int wc_fspsm_RsaVerifyTLS(struct WOLFSSL* ssl, byte* sig,
                         uint32_t sigSz, uint8_t** out,
                         const byte* key, uint32_t keySz, void* ctx);
+WOLFSSL_LOCAL int fspsm_EccSigDerToRaw(const byte* sig, word32 sigSz,
+                        byte* out);
 WOLFSSL_LOCAL int wc_fspsm_EccVerifyTLS(struct WOLFSSL* ssl,
                         const uint8_t* sig, uint32_t sigSz,
                         const uint8_t* hash, uint32_t hashSz,

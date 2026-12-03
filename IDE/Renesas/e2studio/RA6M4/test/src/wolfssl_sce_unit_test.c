@@ -1397,3 +1397,201 @@ int sce_crypt_Sha_AesCbcGcm_multitest(int devId)
     return ret;
 }
 #endif /* WOLFSSL_RENESAS_SCEPROTECT_CRYPTONLY */
+
+#if defined(WOLFSSL_RENESAS_FSPSM_TLS) && defined(WOLFSSL_RENESAS_FSPSM_ECC)
+
+#include <wolfssl/ssl.h>
+#include <wolfssl/internal.h>
+#include <wolfssl/wolfcrypt/error-crypt.h>
+#include <wolfssl/wolfcrypt/port/Renesas/renesas_fspsm_internal.h>
+
+#define SCE_RS_SZ   (HW_SCE_ECDSA_DATA_BYTE_SIZE / 2)
+#define SCE_DER_MAX (2 + 2 * (2 + SCE_RS_SZ + 1))
+
+/* Write an INTEGER body: optional 0x00 sign pad, then valSz value bytes. */
+static word32 sce_fill_int(byte* buf, byte* val, word32 valSz, int pad,
+                           byte seed)
+{
+    word32 i;
+    word32 idx = 0;
+
+    for (i = 0; i < valSz; i++) {
+        val[i] = (byte)(seed + i);
+    }
+    val[0] = pad ? (byte)(0x80 | seed) : (byte)(seed & 0x7F);
+    if (pad) {
+        buf[idx++] = 0x00;
+    }
+    XMEMCPY(&buf[idx], val, valSz);
+    return idx + valSz;
+}
+
+/* Build DER SEQUENCE { INTEGER r, INTEGER s } */
+static word32 sce_build_der_sig(byte* out, const byte* r, word32 rSz,
+                                const byte* s, word32 sSz)
+{
+    word32 idx = 0;
+
+    out[idx++] = 0x30;
+    out[idx++] = (byte)(2 + rSz + 2 + sSz);
+    out[idx++] = 0x02;
+    out[idx++] = (byte)rSz;
+    XMEMCPY(&out[idx], r, rSz);
+    idx += rSz;
+    out[idx++] = 0x02;
+    out[idx++] = (byte)sSz;
+    XMEMCPY(&out[idx], s, sSz);
+    idx += sSz;
+    return idx;
+}
+
+/* A signature the converter refuses must come back from both verify entry
+ * points with the converter's error, before the SCE is used. */
+static int sce_ecc_sig_entry_reject(WOLFSSL* ssl, const byte* sig,
+                                    word32 sigSz)
+{
+    byte raw[HW_SCE_ECDSA_DATA_BYTE_SIZE];
+    byte hash[WC_SHA256_DIGEST_SIZE];
+    byte cert[16];
+    byte encKeyIdx[16];
+    int  expected;
+    int  ret;
+    int  result = 1;
+
+    XMEMSET(hash, 0, sizeof(hash));
+    XMEMSET(cert, 0, sizeof(cert));
+
+    expected = fspsm_EccSigDerToRaw(sig, sigSz, raw);
+    if (expected >= 0) {
+        return -(int)__LINE__;
+    }
+
+    /* ctx NULL: the SCE is not reached even if the conversion were skipped */
+    ret = wc_fspsm_EccVerifyTLS(ssl, sig, sigSz, hash, sizeof(hash), NULL, 0,
+                                &result, NULL);
+    if (ret != expected || result != 0) {
+        return -(int)__LINE__;
+    }
+
+    /* SCE errors are positive FSP codes, so a match proves the early exit */
+    ret = wc_fspsm_tls_CertVerify(cert, sizeof(cert), sig, sigSz, 0, 0, 0, 0,
+                                  encKeyIdx);
+    if (ret != expected) {
+        return -(int)__LINE__;
+    }
+
+    return 0;
+}
+
+int sce_ecc_sig_der_to_raw_test(void)
+{
+    /* r value size, r sign pad, s value size, s sign pad */
+    static const struct {
+        word32 rSz; int rPad; word32 sSz; int sPad;
+    } ok[] = {
+        { SCE_RS_SZ,     0, SCE_RS_SZ,     0 },
+        { SCE_RS_SZ,     1, SCE_RS_SZ,     1 },
+        { SCE_RS_SZ - 1, 0, SCE_RS_SZ - 1, 0 },
+        { SCE_RS_SZ - 1, 1, SCE_RS_SZ - 1, 1 },
+        { SCE_RS_SZ - 1, 0, SCE_RS_SZ,     1 },
+        { SCE_RS_SZ,     1, SCE_RS_SZ - 1, 0 },
+    };
+    byte   der[SCE_DER_MAX];
+    byte   rBuf[SCE_RS_SZ + 1];
+    byte   sBuf[SCE_RS_SZ + 1];
+    byte   rVal[SCE_RS_SZ + 1];
+    byte   sVal[SCE_RS_SZ + 1];
+    byte   raw[HW_SCE_ECDSA_DATA_BYTE_SIZE];
+    byte   expect[HW_SCE_ECDSA_DATA_BYTE_SIZE];
+    byte   encKeyIdx[16];
+    word32 rLen;
+    word32 sLen;
+    word32 derSz = 0;
+    word32 i;
+    WOLFSSL* ssl = NULL;
+    int    ret = 0;
+
+    /* valid inputs: exact raw r || s output */
+    for (i = 0; ret == 0 && i < sizeof(ok) / sizeof(ok[0]); i++) {
+        rLen = sce_fill_int(rBuf, rVal, ok[i].rSz, ok[i].rPad, 0x11);
+        sLen = sce_fill_int(sBuf, sVal, ok[i].sSz, ok[i].sPad, 0x22);
+        derSz = sce_build_der_sig(der, rBuf, rLen, sBuf, sLen);
+
+        XMEMSET(expect, 0, sizeof(expect));
+        XMEMCPY(&expect[SCE_RS_SZ - ok[i].rSz], rVal, ok[i].rSz);
+        XMEMCPY(&expect[sizeof(expect) - ok[i].sSz], sVal, ok[i].sSz);
+
+        XMEMSET(raw, 0xA5, sizeof(raw));
+        if (fspsm_EccSigDerToRaw(der, derSz, raw) != 0 ||
+            XMEMCMP(raw, expect, sizeof(raw)) != 0) {
+            printf("(case %u) ", (unsigned)i);
+            ret = -(int)__LINE__;
+        }
+    }
+
+    if (ret == 0) {
+        if (fspsm_EccSigDerToRaw(NULL, derSz, raw)
+                != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+            fspsm_EccSigDerToRaw(der, derSz, NULL)
+                != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+            ret = -(int)__LINE__;
+        }
+    }
+
+    /* fixture that passes wc_fspsm_usable() for a TLS 1.2 ECDSA suite */
+    if (ret == 0) {
+        ssl = (WOLFSSL*)XMALLOC(sizeof(WOLFSSL), NULL,
+                                DYNAMIC_TYPE_TMP_BUFFER);
+        if (ssl == NULL) {
+            ret = MEMORY_E;
+        }
+    }
+    if (ret == 0) {
+        XMEMSET(ssl, 0, sizeof(WOLFSSL));
+        XMEMSET(encKeyIdx, 0, sizeof(encKeyIdx));
+        ssl->options.side         = WOLFSSL_CLIENT_END;
+        ssl->options.cipherSuite0 = ECC_BYTE;
+        ssl->options.cipherSuite  = TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256;
+        ssl->peerSceTsipEncRsaKeyIndex = encKeyIdx;
+
+        /* route wc_fspsm_tls_CertVerify() to its ECDSA P-256 path */
+        FSPSM_INFORM_FUNC(NULL, NULL, NULL,
+                          SCE_TLS_PUBLIC_KEY_TYPE_ECDSA_P256);
+    }
+
+    /* every prefix of a valid signature is refused */
+    if (ret == 0) {
+        rLen = sce_fill_int(rBuf, rVal, SCE_RS_SZ, 0, 0x11);
+        sLen = sce_fill_int(sBuf, sVal, SCE_RS_SZ, 0, 0x22);
+        derSz = sce_build_der_sig(der, rBuf, rLen, sBuf, sLen);
+        for (i = 0; ret == 0 && i < derSz; i++) {
+            ret = sce_ecc_sig_entry_reject(ssl, der, i);
+            if (ret != 0) {
+                printf("(len %u) ", (unsigned)i);
+            }
+        }
+    }
+
+    /* r one byte wider than the raw half, with no sign pad to drop */
+    if (ret == 0) {
+        rLen = sce_fill_int(rBuf, rVal, SCE_RS_SZ + 1, 0, 0x01);
+        sLen = sce_fill_int(sBuf, sVal, SCE_RS_SZ, 0, 0x22);
+        derSz = sce_build_der_sig(der, rBuf, rLen, sBuf, sLen);
+        ret = sce_ecc_sig_entry_reject(ssl, der, derSz);
+    }
+
+    /* s one byte wider than the raw half, with no sign pad to drop */
+    if (ret == 0) {
+        rLen = sce_fill_int(rBuf, rVal, SCE_RS_SZ, 0, 0x11);
+        sLen = sce_fill_int(sBuf, sVal, SCE_RS_SZ + 1, 0, 0x01);
+        derSz = sce_build_der_sig(der, rBuf, rLen, sBuf, sLen);
+        ret = sce_ecc_sig_entry_reject(ssl, der, derSz);
+    }
+
+    if (ssl != NULL) {
+        FSPSM_INFORM_FUNC(NULL, NULL, NULL, 0);
+        XFREE(ssl, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    return ret;
+}
+#endif /* WOLFSSL_RENESAS_FSPSM_TLS && WOLFSSL_RENESAS_FSPSM_ECC */
