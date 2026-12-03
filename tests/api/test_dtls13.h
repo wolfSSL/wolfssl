@@ -57,6 +57,7 @@ int test_dtls13_frag_ch2_with_ch1_rtx(void);
 int test_dtls_srtp(void);
 int test_dtls13_min_rtx_interval(void);
 int test_dtls13_no_session_id_echo(void);
+int test_dtls13_resume_empty_session_id(void);
 int test_dtls13_5_9_0_compat(void);
 int test_dtls13_5_9_0_compat_bad_echo(void);
 int test_dtls13_5_9_0_compat_empty_echo(void);
@@ -100,6 +101,7 @@ int test_dtls13_update_keys_want_write(void);
     TEST_DECL_GROUP("dtls13", test_dtls_srtp),                                 \
     TEST_DECL_GROUP("dtls13", test_dtls13_min_rtx_interval),                   \
     TEST_DECL_GROUP("dtls13", test_dtls13_no_session_id_echo),                 \
+    TEST_DECL_GROUP("dtls13", test_dtls13_resume_empty_session_id),            \
     TEST_DECL_GROUP("dtls13", test_dtls13_5_9_0_compat),                       \
     TEST_DECL_GROUP("dtls13", test_dtls13_5_9_0_compat_bad_echo),              \
     TEST_DECL_GROUP("dtls13", test_dtls13_5_9_0_compat_empty_echo),            \

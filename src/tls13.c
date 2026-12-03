@@ -4987,10 +4987,19 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx)
 #endif
 
 /* Length of the session's ID to send as legacy_session_id. Only the ID of a
- * session being resumed is sent. */
+ * session being resumed is sent. In DTLS 1.3 only the ID of a pre-DTLS 1.3
+ * session: RFC 9147 Section 5.3 allows one "set by a pre-DTLS 1.3 server" and
+ * otherwise requires an empty field. A DTLS 1.3 session's ID is the client's
+ * own, taken from its ticket by SetTicket(), and no server set it. */
 static byte Tls13ClientSessionIdSz(const WOLFSSL* ssl)
 {
-    return ssl->options.resuming ? ssl->session->sessionIDSz : 0;
+    if (!ssl->options.resuming)
+        return 0;
+#ifdef WOLFSSL_DTLS13
+    if (ssl->options.dtls && IsAtLeastTLSv1_3(ssl->session->version))
+        return 0;
+#endif
+    return ssl->session->sessionIDSz;
 }
 
 static void GetTls13SessionId(WOLFSSL* ssl, byte* output, word32* idx)
