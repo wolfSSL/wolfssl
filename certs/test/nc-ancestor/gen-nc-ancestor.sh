@@ -61,6 +61,20 @@ authorityKeyIdentifier = keyid
 nameConstraints = critical, permitted;URI:.example.com
 EOF
 
+cat > "$WORK/uri-permit-ca-critext.cnf" <<'EOF'
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+[v3_uri_permit_critext]
+basicConstraints = critical, CA:TRUE
+keyUsage = critical, digitalSignature, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+1.2.3.4.5.6.7.8 = critical, DER:05:00
+nameConstraints = critical, permitted;URI:.example.com
+EOF
+
 cat > "$WORK/sub-ca-nonc.cnf" <<'EOF'
 [req]
 distinguished_name = dn
@@ -143,6 +157,21 @@ authorityKeyIdentifier = keyid
 subjectAltName = critical, URI:https://attacker.com/leaf
 EOF
 
+cat > "$WORK/leaf-critext.cnf" <<'EOF'
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+[v3_leaf_critext]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+1.2.3.4.5.6.7.8 = critical, DER:05:00
+subjectAltName = critical, URI:https://attacker.com/leaf
+EOF
+
 cat > "$WORK/leaf-valid.cnf" <<'EOF'
 [req]
 distinguished_name = dn
@@ -173,6 +202,13 @@ issuer_key="$DIR/00-root-key.pem"
 mkchild "$DIR/01-uri-permit-ca-key.pem" "URI Permit CA" \
     "$DIR/01-uri-permit-ca-cert.pem" "$WORK/uri-permit-ca.cnf" \
     v3_uri_permit 0x11
+
+# ---- 01 uri-permit-ca-critext: uri-permit-ca with an unknown critical
+# extension ahead of its name constraints, issued by root ----
+
+mkchild "$DIR/01-uri-permit-ca-key.pem" "URI Permit CA" \
+    "$DIR/01-uri-permit-ca-critext-cert.pem" \
+    "$WORK/uri-permit-ca-critext.cnf" v3_uri_permit_critext 0x16
 
 # ---- 00 uri-permit-ca-permissive (same-DN distractor, self-signed) ----
 
@@ -296,6 +332,36 @@ mkchild "$DIR/03-valid-leaf-key.pem" "NC Test Valid Leaf" \
     "$DIR/03-akid-skid-valid-leaf-cert.pem" "$WORK/leaf-valid.cnf" \
     v3_leaf_valid 0x39
 
+# ---- 03 critext-leaf: attacker leaf with an unknown critical extension ahead
+# of its subjectAltName, which must still be decoded ----
+
+issuer_cert="$DIR/02-benign-sub-ca-cert.pem"
+issuer_key="$DIR/02-benign-sub-ca-key.pem"
+mkchild "$DIR/03-leaf-attacker-key.pem" "NC Test Crit Ext Leaf" \
+    "$DIR/03-critext-leaf-cert.pem" "$WORK/leaf-critext.cnf" \
+    v3_leaf_critext 0x3A
+
+# ---- 02 nested-nc-ca: a second CA permitting URI:.example.com, issued by
+# uri-permit-ca, above an unconstrained CA and an attacker leaf ----
+
+issuer_cert="$DIR/01-uri-permit-ca-cert.pem"
+issuer_key="$DIR/01-uri-permit-ca-key.pem"
+mkchild "$DIR/03-valid-leaf-key.pem" "Nested NC CA" \
+    "$DIR/02-nested-nc-ca-cert.pem" "$WORK/uri-permit-ca.cnf" \
+    v3_uri_permit 0x23
+
+issuer_cert="$DIR/02-nested-nc-ca-cert.pem"
+issuer_key="$DIR/03-valid-leaf-key.pem"
+mkchild "$DIR/01-uri-permit-ca-selfloop-key.pem" "Nested Sub CA" \
+    "$DIR/03-nested-sub-ca-cert.pem" "$WORK/sub-ca-nonc.cnf" \
+    v3_sub_ca 0x24
+
+issuer_cert="$DIR/03-nested-sub-ca-cert.pem"
+issuer_key="$DIR/01-uri-permit-ca-selfloop-key.pem"
+mkchild "$DIR/03-leaf-attacker-key.pem" "NC Test Attacker Leaf" \
+    "$DIR/04-nested-leaf-cert.pem" "$WORK/leaf-attacker.cnf" \
+    v3_leaf_attacker 0x3B
+
 # ---- Concatenated bundle: attacker leaf + benign-sub-ca + uri-permit-ca ----
 
 cat "$WORK/03-leaf-cert.pem" \
@@ -303,6 +369,20 @@ cat "$WORK/03-leaf-cert.pem" \
     "$DIR/01-uri-permit-ca-cert.pem" \
     > "$DIR/03-leaf-chain.pem"
 check_result $? "03-leaf-chain.pem"
+
+# ---- Bundles under uri-permit-ca-critext: a leaf + benign-sub-ca +
+# uri-permit-ca-critext ----
+
+cat "$WORK/03-leaf-cert.pem" \
+    "$DIR/02-benign-sub-ca-cert.pem" \
+    "$DIR/01-uri-permit-ca-critext-cert.pem" \
+    > "$DIR/03-leaf-chain-critext-ca.pem"
+check_result $? "03-leaf-chain-critext-ca.pem"
+cat "$DIR/03-valid-leaf-cert.pem" \
+    "$DIR/02-benign-sub-ca-cert.pem" \
+    "$DIR/01-uri-permit-ca-critext-cert.pem" \
+    > "$DIR/03-valid-leaf-chain-critext-ca.pem"
+check_result $? "03-valid-leaf-chain-critext-ca.pem"
 
 echo "Generated chain in $DIR/"
 ls -la "$DIR/"
