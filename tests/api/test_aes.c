@@ -7082,7 +7082,9 @@ int test_wc_AesXtsStream(void)
     byte expEnc[sizeof(vector)];          /* expected ciphertext (non-aligned) */
     byte expEnc3[WC_AES_BLOCK_SIZE * 3];  /* expected ciphertext (3 blocks) */
     byte enc[WC_AES_BLOCK_SIZE * 3];
+#ifdef HAVE_AES_DECRYPT
     byte dec[WC_AES_BLOCK_SIZE * 3];
+#endif
 
     XMEMSET(&aes, 0, sizeof(aes));
     XMEMSET(plain3, 0xa5, sizeof(plain3));
@@ -7756,7 +7758,9 @@ int test_wc_AesXtsEncryptDecryptSector(void)
     XtsAes aes;
     byte plain[TOTAL_SZ];
     byte enc[TOTAL_SZ];
+#ifdef HAVE_AES_DECRYPT
     byte dec[TOTAL_SZ];
+#endif
     byte encRef[TOTAL_SZ];   /* sector-by-sector reference */
     byte zeroTweak[WC_AES_BLOCK_SIZE];
     byte encZeroTweak[SECTOR_SZ];
@@ -7857,7 +7861,9 @@ int test_wc_AesXtsEncryptDecryptSector(void)
         #define REMAINDER_SZ  (TOTAL_SZ + WC_AES_BLOCK_SIZE)
         byte plainR[REMAINDER_SZ];
         byte encR[REMAINDER_SZ];
+#ifdef HAVE_AES_DECRYPT
         byte decR[REMAINDER_SZ];
+#endif
         byte encRref[REMAINDER_SZ];
 
         for (i = 0; i < (int)sizeof(plainR); i++)
