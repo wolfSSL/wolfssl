@@ -29,6 +29,9 @@
 #elif (defined(__CYGWIN__) || defined(__MSYS__)) && !defined(_GNU_SOURCE)
     /* dladdr and Dl_info, for the RNG fork handler pin, hide behind it */
     #define _GNU_SOURCE 1
+#elif defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+    /* issetugid() is not declared in a strict POSIX namespace without it */
+    #define _DARWIN_C_SOURCE 1
 #endif
 
 /*
@@ -2182,6 +2185,49 @@ char* wc_strdup_ex(const char *src, int memType) {
     return ret;
 }
 #endif
+
+#ifdef HAVE_WC_SECURE_GETENV
+#include <unistd.h>
+#if defined(WC_SECURE_EXEC_AUXV)
+    #include <sys/auxv.h>
+    /* Set by the kernel for an exec that gave the process privileges. */
+    #define WC_SECURE_EXEC() (getauxval(AT_SECURE) != 0)
+#elif defined(WC_SECURE_EXEC_ISSETUGID)
+    #if !defined(__APPLE__) && \
+        (defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE))
+        /* unistd.h does not declare it in a strict POSIX namespace. */
+        extern int issetugid(void);
+    #endif
+    /* Set by an exec that changed IDs, even once they are equal again. */
+    #define WC_SECURE_EXEC() (issetugid() != 0)
+#else
+    /* An exec that gave privileges can't be told from one that did not. */
+    #define WC_SECURE_EXEC() 1
+#endif
+
+static int secureGetenvRestricted = 0;
+
+/* Make wc_secure_getenv() behave as in a privileged process, for testing. */
+void wc_SecureGetenvSetRestricted(int on)
+{
+    secureGetenvRestricted = (on != 0);
+}
+
+/* getenv() for a variable that names a file to trust. Gives NULL in a process
+ * with more privileges than the user that set its environment. */
+char* wc_secure_getenv(const char* name)
+{
+    char* val = NULL;
+
+    if ((!secureGetenvRestricted) && (getuid() == geteuid()) &&
+            (getgid() == getegid()) && (!WC_SECURE_EXEC())) {
+        /* // NOLINTNEXTLINE(concurrency-mt-unsafe) */
+        val = getenv(name);
+    }
+
+    return val;
+}
+#endif /* HAVE_WC_SECURE_GETENV */
 
 #ifdef WOLFSSL_WIDE_BYTE
 

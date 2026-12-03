@@ -2888,8 +2888,10 @@ int wolfSSL_X509_STORE_set_default_paths(WOLFSSL_X509_STORE *str)
 
     WOLFSSL_ENTER("wolfSSL_X509_STORE_set_default_paths");
 
-    certFile = wc_strdup_ex(XGETENV("SSL_CERT_FILE"), DYNAMIC_TYPE_TMP_BUFFER);
-    certDir = wc_strdup_ex(XGETENV("SSL_CERT_DIR"), DYNAMIC_TYPE_TMP_BUFFER);
+    certFile = wc_strdup_ex(XSECURE_GETENV("SSL_CERT_FILE"),
+        DYNAMIC_TYPE_TMP_BUFFER);
+    certDir = wc_strdup_ex(XSECURE_GETENV("SSL_CERT_DIR"),
+        DYNAMIC_TYPE_TMP_BUFFER);
 
     ret = wolfSSL_X509_STORE_load_locations(str, certFile, certDir);
 
