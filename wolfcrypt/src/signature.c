@@ -311,7 +311,9 @@ int wc_SignatureVerifyHash(
                 ret = wc_ecc_verify_hash(sig, sig_len, hash_data, hash_len,
                     &is_valid_sig, (ecc_key*)key);
             } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
-            if (ret != 0 || is_valid_sig != 1) {
+            /* MP_WOULDBLOCK: non-blocking key, the caller calls again */
+            if (ret != WC_NO_ERR_TRACE(MP_WOULDBLOCK) &&
+                    (ret != 0 || is_valid_sig != 1)) {
                 ret = SIG_VERIFY_E;
             }
 #else
