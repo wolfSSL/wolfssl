@@ -99839,6 +99839,37 @@ static wc_test_ret_t mp_test_div(mp_int* a, mp_int* d, mp_int* r, mp_int* rem,
     if (mp_cmp(rem, r) != MP_EQ)
         return WC_TEST_RET_ENC_NC;
 
+    /* Top digit cleared by the first subtraction, then a trial quotient digit
+     * one too big: a = 2^DIGIT_BIT * d + 2^(2 * DIGIT_BIT - 1) + 1, where
+     * d = 2^(2 * DIGIT_BIT - 1) + 2. */
+    mp_zero(d);
+    ret = mp_set_bit(d, DIGIT_BIT * 2 - 1);
+    if (ret == MP_OKAY)
+        ret = mp_add_d(d, 2, d);
+    if (ret == MP_OKAY) {
+        mp_zero(a);
+        ret = mp_set_bit(a, DIGIT_BIT * 3 - 1);
+    }
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(a, DIGIT_BIT * 2 - 1);
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(a, DIGIT_BIT + 1);
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(a, 0);
+    if (ret == MP_OKAY)
+        ret = mp_div(a, d, r, rem);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp(rem, d) != MP_LT)
+        return WC_TEST_RET_ENC_NC;
+    ret = mp_mul(r, d, r);
+    if (ret == MP_OKAY)
+        ret = mp_add(r, rem, r);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp(r, a) != MP_EQ)
+        return WC_TEST_RET_ENC_NC;
+
     return 0;
 }
 #endif
