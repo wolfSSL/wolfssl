@@ -47389,8 +47389,9 @@ static int test_wolfSSL_SSLDisableRead(void)
  * wolfSSL_shutdown(), the bidirectional-shutdown ProcessReply() could reach
  * GrowInputBuffer() and free/realloc the input buffer, leaving
  * clearOutputBuffer dangling. The next wolfSSL_read() then copied from freed
- * heap memory. This drives exactly that sequence and confirms shutdown no
- * longer grows the input buffer while application data is pending. */
+ * heap memory. This drives exactly that sequence and confirms shutdown drops
+ * the pending data before ProcessReply() can grow the input buffer, so
+ * nothing is left pointing into the freed buffer. */
 static int test_wolfSSL_shutdown_pending_data_uaf(void)
 {
     EXPECT_DECLS;
@@ -47439,19 +47440,245 @@ static int test_wolfSSL_shutdown_pending_data_uaf(void)
     ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
     /* Second shutdown previously called ProcessReply()->GrowInputBuffer(),
      * freeing input buffer A and leaving clearOutputBuffer dangling. With the
-     * fix it detects the pending application data and returns without growing
-     * the input buffer (so it does not reach ProcessReply() and WANT_READ). */
-    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+     * fix it drops the unread data first, then waits on the partial record. */
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_pending(ssl_c), 0);
 
-    /* Draining the buffered application data must not read freed memory; it
-     * returns the remaining bytes from the still-valid input buffer A. */
+    /* Nothing is left that points into the freed input buffer A. */
     ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, (int)sizeof(readBuf)),
-            (int)sizeof(appData) - 1);
+            WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A bidirectional shutdown loop that stops only on a result other than
+ * WOLFSSL_SHUTDOWN_NOT_DONE must complete when the peer sent application data
+ * that was not read, and keep all of it when it is read between calls. */
+static int test_wolfSSL_shutdown_pending_data_loop(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct {
+        method_provider client_meth;
+        method_provider server_meth;
+        int readAhead;
+    } params[] = {
+#ifndef WOLFSSL_NO_TLS12
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method, 0 },
+#endif
+#ifdef WOLFSSL_TLS13
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0 },
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+        { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method, 0 },
+#endif
+#ifdef WOLFSSL_DTLS13
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 0 },
+#endif
+    /* Records read ahead stay buffered behind the data that is dropped. */
+#ifdef WOLFSSL_TLS_READ_AHEAD
+    #ifndef WOLFSSL_NO_TLS12
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method, 1 },
+    #endif
+    #ifdef WOLFSSL_TLS13
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 1 },
+    #endif
+#endif
+    };
+    size_t i;
+
+    /* Each method three times: without waiting, then waiting on the peer
+     * first as a non-blocking caller does, then reading between calls. */
+    for (i = 0; i < 3 * XELEM_CNT(params) && !EXPECT_FAIL(); i++) {
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        byte appData[64];
+        byte readData[sizeof(appData)];
+        int ret = WC_NO_ERR_TRACE(WOLFSSL_SHUTDOWN_NOT_DONE);
+        int calls = 0;
+        int readSz = 0;
+        int n = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(appData, 'A', sizeof(appData));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, params[i / 3].client_meth, params[i / 3].server_meth), 0);
+    #ifdef WOLFSSL_TLS_READ_AHEAD
+        if (params[i / 3].readAhead)
+            ExpectIntEQ(wolfSSL_set_read_ahead(ssl_c, 1), WOLFSSL_SUCCESS);
+    #endif
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+        if (i % 3 == 1) {
+            /* Past any session ticket, nothing has come from the peer. */
+            do {
+                ret = wolfSSL_shutdown(ssl_c);
+                calls++;
+            } while ((ret == WC_NO_ERR_TRACE(WOLFSSL_SHUTDOWN_NOT_DONE)) &&
+                     (calls < 10));
+            ExpectIntEQ(ret, WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
+                WOLFSSL_ERROR_WANT_READ);
+            ret = WC_NO_ERR_TRACE(WOLFSSL_SHUTDOWN_NOT_DONE);
+            calls = 0;
+        }
+        ExpectIntEQ(wolfSSL_write(ssl_s, appData, (int)sizeof(appData)),
+            (int)sizeof(appData));
+        ExpectIntEQ(wolfSSL_write(ssl_s, appData, (int)sizeof(appData)),
+            (int)sizeof(appData));
+        ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SHUTDOWN_NOT_DONE);
+
+        /* Each call that takes a record from the peer is progress. */
+        while (EXPECT_SUCCESS() &&
+                ret == WC_NO_ERR_TRACE(WOLFSSL_SHUTDOWN_NOT_DONE) &&
+                calls < 10) {
+            ret = wolfSSL_shutdown(ssl_c);
+            calls++;
+            while (EXPECT_SUCCESS() && i % 3 == 2 &&
+                    ret == WC_NO_ERR_TRACE(WOLFSSL_SHUTDOWN_NOT_DONE) &&
+                    wolfSSL_pending(ssl_c) > 0) {
+                ExpectIntGT(n = wolfSSL_read(ssl_c, readData,
+                    (int)sizeof(readData)), 0);
+                ExpectBufEQ(readData, appData, n);
+                readSz += n;
+            }
+        }
+        ExpectIntEQ(ret, WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_pending(ssl_c), 0);
+        ExpectIntEQ(readSz, (i % 3 == 2) ? 2 * (int)sizeof(appData) : 0);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A peek that handles a post-handshake message between wolfSSL_shutdown() calls
+ * does not stop the next call from reading the peer's close_notify. */
+static int test_wolfSSL_shutdown_after_peek(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte buf[8];
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_SHUTDOWN_NOT_DONE);
+    int calls = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* Past any session ticket, nothing has come from the peer. */
+    while (EXPECT_SUCCESS() &&
+            ret == WC_NO_ERR_TRACE(WOLFSSL_SHUTDOWN_NOT_DONE) &&
+            calls < 10) {
+        ret = wolfSSL_shutdown(ssl_c);
+        calls++;
+    }
+    ExpectIntEQ(ret, WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, ret), WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntLE(ret = wolfSSL_peek(ssl_c, buf, (int)sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, ret), WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The first wolfSSL_BIO_ssl_shutdown() sends close_notify but keeps application
+ * data the caller has not read; a later one drops it, as wolfSSL_shutdown()
+ * does. */
+static int test_wolfSSL_BIO_ssl_shutdown_pending(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_BIO) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    WOLFSSL_BIO* bio = NULL;
+    struct test_memio_ctx test_ctx;
+    byte appData[200];
+    byte readBuf[256];
+    int pending;
+
+    XMEMSET(appData, 'A', sizeof(appData));
+    /* 0: no data, 1: data read before the second call, 2: data left unread */
+    for (pending = 0; pending <= 2 && !EXPECT_FAIL(); pending++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectNotNull(bio = wolfSSL_BIO_new(wolfSSL_BIO_f_ssl()));
+        ExpectIntEQ(wolfSSL_BIO_set_ssl(bio, ssl_c, BIO_NOCLOSE), 1);
+        if (pending) {
+            ExpectIntEQ(wolfSSL_write(ssl_s, appData, (int)sizeof(appData)),
+                (int)sizeof(appData));
+            ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, 1), 1);
+        }
+
+        wolfSSL_BIO_ssl_shutdown(bio);
+        ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, 0), WOLFSSL_ERROR_ZERO_RETURN);
+        if (!pending) {
+            /* Nothing was unread, so it waited on the peer's close notify. */
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_pending(ssl_c), (int)sizeof(appData) - 1);
+            if (pending == 1) {
+                ExpectIntEQ(wolfSSL_read(ssl_c, readBuf,
+                    (int)sizeof(readBuf)), (int)sizeof(appData) - 1);
+            }
+            /* close_notify went out, so this one waits for the peer's. */
+            wolfSSL_BIO_ssl_shutdown(bio);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(wolfSSL_pending(ssl_c), 0);
+        }
+
+        wolfSSL_BIO_free(bio);
+        bio = NULL;
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -50582,6 +50809,9 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfSSL_SendUserCanceled),
     TEST_DECL(test_wolfSSL_SSLDisableRead),
     TEST_DECL(test_wolfSSL_shutdown_pending_data_uaf),
+    TEST_DECL(test_wolfSSL_shutdown_pending_data_loop),
+    TEST_DECL(test_wolfSSL_shutdown_after_peek),
+    TEST_DECL(test_wolfSSL_BIO_ssl_shutdown_pending),
     TEST_DECL(test_wolfSSL_read_ahead),
     TEST_DECL(test_wolfSSL_read_ahead_coalesced),
     TEST_DECL(test_wolfSSL_read_ahead_buffer_len),

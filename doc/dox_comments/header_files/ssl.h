@@ -3555,6 +3555,11 @@ void wolfSSL_free(WOLFSSL* ssl);
     wolfSSL_get_error() will yield either SSL_ERROR_WANT_READ or
     SSL_ERROR_WANT_WRITE.  The calling process must then repeat the call
     to wolfSSL_shutdown() when the underlying I/O is ready.
+    While waiting for the peer's close notify, wolfSSL_shutdown() discards
+    any application data from the peer that has not been read. This includes
+    data that an earlier call returning SSL_SHUTDOWN_NOT_DONE left in
+    wolfSSL_pending(). To keep that data, call wolfSSL_read() until
+    wolfSSL_pending() returns 0 before calling wolfSSL_shutdown() again.
 
     \return SSL_SUCCESS will be returned upon success.
     \return SSL_SHUTDOWN_NOT_DONE will be returned when shutdown has not
