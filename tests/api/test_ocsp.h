@@ -95,4 +95,6 @@ int test_wolfIO_DecodeUrl_crlf_reject(void);
 int test_wolfIO_DecodeUrl_host_bounds(void);
 int test_ocsp_stapled_ca_revoked_not_kept(void);
 int test_ocsp_stapled_cas_kept(void);
+int test_ocsp_stapled_leaf_crl_unlinked_chain(void);
+int test_ocsp_stapled_ca_crl_extra_cert(void);
 #endif /* WOLFSSL_TEST_OCSP_H */
