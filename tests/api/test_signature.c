@@ -1217,3 +1217,77 @@ int test_wc_SignatureRsaNonBlock(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* Non-blocking ECC through the signature wrapper: MP_WOULDBLOCK is returned
+ * to the caller, which calls again until the verify completes. */
+int test_wc_SignatureEccNonBlock(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_SIG_WRAPPER) && defined(HAVE_ECC) && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_HAVE_SP_ECC) && \
+    defined(WOLFSSL_SP_NONBLOCK) && !defined(NO_ECC256) && \
+    !defined(NO_SHA256) && !defined(WC_NO_RNG)
+    ecc_key key;
+    ecc_nb_ctx_t nb;
+    WC_RNG rng;
+    word32 keyLen = (word32)sizeof(ecc_key);
+    byte data[32];
+    byte sig[ECC_MAX_SIG_SIZE];
+    word32 sigLen = (word32)sizeof(sig);
+    int count = 0;
+    int ret;
+    const char* qx =
+        "fa2737fb93488d19caef11ae7faf6b7f4bcd67b286e3fc54e8a65c2b74aeccb0";
+    const char* qy =
+        "d4ccd6dae698208aa8c3a6f39e45510d03be09b2f124bfc067856c324f9b4d09";
+    const char* d =
+        "be34baa8d040a3b991f9075b56ba292f755b90e4b6dc10dad36715c33cfdac25";
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(data, 0x5a, sizeof(data));
+
+    /* INVALID_DEVID: drive the non-blocking state machine directly. */
+    ExpectIntEQ(wc_ecc_init_ex(&key, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_import_raw(&key, qx, qy, d, "SECP256R1"), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_SHA256,
+        WC_SIGNATURE_TYPE_ECC, data, (word32)sizeof(data), sig, &sigLen, &key,
+        keyLen, &rng), 0);
+
+    ExpectIntEQ(wc_ecc_set_nonblock(&key, &nb), 0);
+
+    do {
+        ret = wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
+            data, (word32)sizeof(data), sig, sigLen, &key, keyLen);
+        count++;
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+    ExpectIntGT(count, 1);
+
+    data[0] ^= 0x01;
+    do {
+        ret = wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
+            data, (word32)sizeof(data), sig, sigLen, &key, keyLen);
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(SIG_VERIFY_E));
+    data[0] ^= 0x01;
+
+    /* Generate, including the self-check verify, with the non-blocking key */
+    sigLen = (word32)sizeof(sig);
+    do {
+        ret = wc_SignatureGenerate(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
+            data, (word32)sizeof(data), sig, &sigLen, &key, keyLen, &rng);
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+
+    ExpectIntEQ(wc_ecc_set_nonblock(&key, NULL), 0);
+    ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
+        data, (word32)sizeof(data), sig, sigLen, &key, keyLen), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    DoExpectIntEQ(wc_ecc_free(&key), 0);
+#endif
+    return EXPECT_RESULT();
+}
