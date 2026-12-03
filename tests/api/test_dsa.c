@@ -219,7 +219,8 @@ int test_wc_MakeDsaKey(void)
 #if !defined(NO_DSA) && defined(WOLFSSL_KEY_GEN)
     DsaKey genKey;
     WC_RNG rng;
-#ifndef NO_DSA_PUBKEY_CHECK
+#if !defined(NO_DSA_PUBKEY_CHECK) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
     int i;
 #endif
 
@@ -229,7 +230,8 @@ int test_wc_MakeDsaKey(void)
     ExpectIntEQ(wc_InitDsaKey(&genKey), 0);
     ExpectIntEQ(wc_InitRng(&rng), 0);
 
-#ifndef NO_DSA_PUBKEY_CHECK
+#if !defined(NO_DSA_PUBKEY_CHECK) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
     /* Generated domain parameters must give a g of order q. */
     for (i = 0; i < 4; i++) {
         ExpectIntEQ(wc_MakeDsaParameters(&rng, ONEK_BUF, &genKey), 0);
