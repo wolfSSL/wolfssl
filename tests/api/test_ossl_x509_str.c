@@ -5150,6 +5150,115 @@ int test_wolfSSL_X509_STORE_set_get_crl(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_LOCAL_X509_STORE) && \
+    (defined(OPENSSL_ALL) || defined(WOLFSSL_QT)) && defined(HAVE_CRL) && \
+    defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM)
+#define TEST_GET_CRL_ANCESTOR
+
+static int test_get_crl_ancestor_ca_calls;
+
+/* Returns the CRL issued by the issuer of cert. */
+static int test_get_crl_ancestor_provider(X509_STORE_CTX* ctx,
+        X509_CRL** crl_out, X509* cert)
+{
+    static const char* files[] = {
+        "./certs/crl/ca-int2.pem",
+        "./certs/crl/ca-int.pem",
+        /* From the root: revokes the first intermediate. */
+        "./certs/crl/extra-crls/ca-int-cert-revoked.pem"
+    };
+    size_t i;
+
+    (void)ctx;
+    if (X509_check_ca(cert))
+        test_get_crl_ancestor_ca_calls++;
+    for (i = 0; i < XELEM_CNT(files); i++) {
+        X509_CRL* crl = NULL;
+        XFILE fp = XFOPEN(files[i], "rb");
+
+        if (fp == XBADFILE)
+            continue;
+        crl = (X509_CRL*)PEM_read_X509_CRL(fp, (X509_CRL**)NULL, NULL, NULL);
+        XFCLOSE(fp);
+        if (crl != NULL && X509_NAME_cmp(X509_CRL_get_issuer(crl),
+                X509_get_issuer_name(cert)) == 0) {
+            *crl_out = crl;
+            return 1;
+        }
+        X509_CRL_free(crl);
+    }
+    return 0;
+}
+#endif
+
+/* With CRL check all, the get_crl callback is asked about each CA above the
+ * peer's chain and cannot clear a revocation found in a loaded CRL. */
+int test_wolfSSL_X509_STORE_get_crl_ancestor(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_GET_CRL_ANCESTOR
+    int loadCrls;
+
+    for (loadCrls = 0; loadCrls < 2 && !EXPECT_FAIL(); loadCrls++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_get_crl_ancestor_ca_calls = 0;
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+            wolfTLS_client_method, wolfTLS_server_method), 0);
+        /* The server sends only its leaf. */
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s,
+            "./certs/intermediate/server-int-cert.pem", WOLFSSL_FILETYPE_PEM),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s,
+            "./certs/server-key.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+            "./certs/intermediate/ca-int-cert.pem", NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+            "./certs/intermediate/ca-int2-cert.pem", NULL), WOLFSSL_SUCCESS);
+        wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_PEER, NULL);
+        ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx_c, WOLFSSL_CRL_CHECKALL),
+            WOLFSSL_SUCCESS);
+        if (loadCrls) {
+            ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c,
+                "./certs/crl/ca-int2.pem", WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c,
+                "./certs/crl/ca-int.pem", WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx_c,
+                "./certs/crl/extra-crls/ca-int-cert-revoked.pem",
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        }
+        X509_STORE_set_get_crl(SSL_CTX_get_cert_store(ctx_c),
+            test_get_crl_ancestor_provider);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLS_client_method, wolfTLS_server_method), 0);
+
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (ssl_c != NULL)
+            ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+        /* Loaded CRLs answer for the CAs. Without them the callback does. */
+        if (loadCrls)
+            ExpectIntEQ(test_get_crl_ancestor_ca_calls, 0);
+        else
+            ExpectIntEQ(test_get_crl_ancestor_ca_calls, 2);
+        if (EXPECT_FAIL())
+            fprintf(stderr, "loadCrls %d\n", loadCrls);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
 /* Load a CRL from a PEM file and push it onto sk. */
