@@ -44,10 +44,6 @@
     #if defined(WOLFSSL_FIPS_DEV_NO_POST) && !defined(WC_USE_PIE_FENCEPOSTS_FOR_FIPS)
         #define WC_USE_PIE_FENCEPOSTS_FOR_FIPS
     #endif
-    #if FIPS_VERSION3_GE(7,1,0) && !defined(WC_FIPS_NO_PARALLEL_INTEGRITY_RECHECK) && \
-        !defined(WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK)
-        #define WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK
-    #endif
 #endif
 #if !defined(NO_CRYPT_TEST) || defined(LINUXKM_LKCAPI_REGISTER)
     #include <wolfcrypt/test/test.h>

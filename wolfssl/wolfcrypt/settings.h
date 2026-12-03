@@ -6778,6 +6778,24 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #define HAVE_DH
 #endif
 
+#if FIPS_VERSION3_GE(7,1,0) && !defined(WC_FIPS_NO_PARALLEL_PRE_OP_CHECKS) && \
+    defined(WOLFSSL_KERNEL_MODE_DEFAULTS) && \
+    !defined(WC_FIPS_ALLOW_PARALLEL_PRE_OP_CHECKS)
+    #define WC_FIPS_ALLOW_PARALLEL_PRE_OP_CHECKS
+#elif defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0) && \
+    defined(WC_FIPS_ALLOW_PARALLEL_PRE_OP_CHECKS)
+    #error WC_FIPS_ALLOW_PARALLEL_PRE_OP_CHECKS is not supported in FIPS <v7.1.
+#endif
+
+#if FIPS_VERSION3_GE(7,1,0) && !defined(WC_FIPS_NO_PARALLEL_INTEGRITY_RECHECK) && \
+    defined(WOLFSSL_KERNEL_MODE_DEFAULTS) && \
+    !defined(WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK)
+    #define WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK
+#elif defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0) && \
+    defined(WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK)
+    #error WC_FIPS_ALLOW_PARALLEL_INTEGRITY_RECHECK is not supported in FIPS <v7.1.
+#endif
+
 /* AES-GCM GHASH implementation. Decided here, not in aes.h, because the PPC,
  * RISC-V and Arm assembly include only settings.h and select their GHASH code
  * on these macros too.
