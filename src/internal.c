@@ -30792,6 +30792,13 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
 #endif
 
             args->size = (word16)(args->sz - args->headerSz);    /* include mac and digest */
+        #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
+            /* Encrypt-then-MAC is negotiated for block ciphers only. */
+            if (ssl->options.startedETMWrite &&
+                    ssl->specs.cipher_type != block) {
+                ERROR_OUT(BAD_STATE_E, exit_buildmsg);
+            }
+        #endif
 
 #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_CID)
             if (ssl->options.dtls && DtlsGetCidTxSize(ssl) > 0)
@@ -32761,7 +32768,7 @@ int DtlsCheckOrder(WOLFSSL* ssl, int order)
 
 /* If secure renegotiation is disabled, this will always return false.
  * Otherwise it checks to see if we are currently renegotiating. */
-int IsSCR(WOLFSSL* ssl)
+int IsSCR(const WOLFSSL* ssl)
 {
 #ifndef HAVE_SECURE_RENEGOTIATION
     (void)ssl;
@@ -45538,6 +45545,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                              Suites* peerSuites, word16 i, word16 j,
                              CipherSuite* cs, TLSX* extensions)
     {
+    #if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_FORCE_SCR_SAME_SUITE)
+        /* The specs would change now, but the keys only at ChangeCipherSpec. */
+        if (IsSCR(ssl) && (suites->suites[i] != ssl->options.cipherSuite0 ||
+                suites->suites[i+1] != ssl->options.cipherSuite)) {
+            return MATCH_SUITE_ERROR;
+        }
+    #endif
         if (suites->suites[i]   == peerSuites->suites[j] &&
             suites->suites[i+1] == peerSuites->suites[j+1] ) {
 
