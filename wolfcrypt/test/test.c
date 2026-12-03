@@ -19783,6 +19783,96 @@ out:
 #endif
     return ret;
 }
+
+#if defined(STM32_CRYPTO) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+/* STM32 hardware CBC with a length that is not a block multiple. With
+ * WOLFSSL_AES_CBC_LENGTH_CHECKS it is rejected. Otherwise encrypt processes
+ * the whole blocks only, leaves the trailing output alone and chains the IV
+ * from the last whole ciphertext block. */
+static wc_test_ret_t aes_cbc_stm32_ragged_test(Aes* enc, Aes* dec)
+{
+    WOLFSSL_SMALL_STACK_STATIC const byte key[] = {
+        0x2b, 0x7e, 0x15, 0x16, 0x28, 0xae, 0xd2, 0xa6,
+        0xab, 0xf7, 0x15, 0x88, 0x09, 0xcf, 0x4f, 0x3c
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte iv[] = {
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f
+    };
+    byte msg[2 * WC_AES_BLOCK_SIZE];
+    byte one[2 * WC_AES_BLOCK_SIZE];
+    byte two[2 * WC_AES_BLOCK_SIZE];
+    word32 i;
+    wc_test_ret_t ret;
+
+    for (i = 0; i < (word32)sizeof(msg); i++)
+        msg[i] = (byte)(0x80 + i);
+
+    ret = wc_AesSetKey(enc, key, sizeof(key), iv, AES_ENCRYPTION);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
+    ret = wc_AesCbcEncrypt(enc, two, msg, WC_AES_BLOCK_SIZE + 1);
+    if (ret != WC_NO_ERR_TRACE(BAD_LENGTH_E))
+        return WC_TEST_RET_ENC_EC(ret);
+#ifdef HAVE_AES_DECRYPT
+    ret = wc_AesSetKey(dec, key, sizeof(key), iv, AES_DECRYPTION);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_AesCbcDecrypt(dec, two, msg, WC_AES_BLOCK_SIZE + 1);
+    if (ret != WC_NO_ERR_TRACE(BAD_LENGTH_E))
+        return WC_TEST_RET_ENC_EC(ret);
+#else
+    (void)dec;
+#endif
+#else
+    /* reference: both blocks in one call */
+    ret = wc_AesCbcEncrypt(enc, one, msg, sizeof(msg));
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+    /* 17 bytes, then the next 16 bytes */
+    ret = wc_AesSetKey(enc, key, sizeof(key), iv, AES_ENCRYPTION);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    XMEMSET(two, 0xA5, sizeof(two));
+    ret = wc_AesCbcEncrypt(enc, two, msg, WC_AES_BLOCK_SIZE + 1);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    /* the trailing partial byte is ignored, its output left untouched */
+    if (two[WC_AES_BLOCK_SIZE] != 0xA5)
+        return WC_TEST_RET_ENC_NC;
+    ret = wc_AesCbcEncrypt(enc, two + WC_AES_BLOCK_SIZE,
+                           msg + WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (XMEMCMP(one, two, sizeof(one)))
+        return WC_TEST_RET_ENC_NC;
+
+#ifdef HAVE_AES_DECRYPT
+    ret = wc_AesSetKey(dec, key, sizeof(key), iv, AES_DECRYPTION);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+#ifndef WOLFSSL_STM32_BARE
+    /* CubeMX and StdPeriph reject a ragged decrypt and keep the IV */
+    ret = wc_AesCbcDecrypt(dec, two, one, WC_AES_BLOCK_SIZE + 1);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+#endif
+    ret = wc_AesCbcDecrypt(dec, two, one, sizeof(one));
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (XMEMCMP(two, msg, sizeof(msg)))
+        return WC_TEST_RET_ENC_NC;
+#else
+    (void)dec;
+#endif /* HAVE_AES_DECRYPT */
+#endif /* WOLFSSL_AES_CBC_LENGTH_CHECKS */
+
+    return 0;
+}
+#endif /* STM32_CRYPTO && !HAVE_FIPS && !HAVE_SELFTEST */
 #endif /* WOLFSSL_AES_128 && !HAVE_RENESAS_SYNC */
 
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aes_cbc_test(void)
@@ -19852,6 +19942,12 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aes_cbc_test(void)
     ret = aes_cbc_split_test(enc, WC_TEST_AES_DEC(dec));
     if (ret != 0)
         goto out;
+
+#if defined(STM32_CRYPTO) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    ret = aes_cbc_stm32_ragged_test(enc, WC_TEST_AES_DEC(dec));
+    if (ret != 0)
+        goto out;
+#endif
 
     ret = aes_cbc_oneshot_test();
     if (ret != 0)
@@ -23552,8 +23648,7 @@ static wc_test_ret_t aesgcm_setiv_test(Aes* enc, Aes* dec)
         if (ret != WC_NO_ERR_TRACE(AES_GCM_AUTH_E))
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
     #if !defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_RISCV_ASM) && \
-        !defined(WOLFSSL_PPC64_ASM) && \
-        !defined(WOLFSSL_PPC32_ASM) && !defined(STM32_CRYPTO_AES_GCM) && \
+        !defined(WOLFSSL_PPC64_ASM) && !defined(WOLFSSL_PPC32_ASM) && \
         !defined(WOLFSSL_AFALG_XILINX_AES) && !defined(WOLFSSL_XILINX_CRYPT) && \
         !defined(WOLFSSL_KCAPI_AES) && !defined(WOLFSSL_DEVCRYPTO_AES) && \
         !defined(WOLFSSL_ESP32_CRYPT) && !defined(WOLFSSL_IMXRT_DCP) && \
@@ -23593,6 +23688,115 @@ static wc_test_ret_t aesgcm_setiv_test(Aes* enc, Aes* dec)
     (void)dec;
     return ret;
 }
+
+#if defined(WOLFSSL_AES_128) && defined(HAVE_AES_DECRYPT) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_RISCV_ASM) && \
+    !defined(WOLFSSL_PPC64_ASM) && !defined(WOLFSSL_PPC32_ASM) && \
+    !defined(WOLFSSL_AFALG) && !defined(WOLFSSL_AFALG_XILINX_AES) && \
+    !defined(WOLFSSL_XILINX_CRYPT) && !defined(WOLFSSL_KCAPI_AES) && \
+    !defined(WOLFSSL_DEVCRYPTO_AES) && !defined(WOLFSSL_ESP32_CRYPT) && \
+    !defined(WOLFSSL_IMXRT_DCP) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_PSOC6_CRYPTO) && !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(FREESCALE_LTC_AES_GCM) && !defined(WOLFSSL_TI_CRYPT) && \
+    !defined(ACVP_VECTOR_TESTING) && !defined(WC_AES_GCM_DEC_AUTH_EARLY) && \
+    !defined(WOLFSSL_ASYNC_CRYPT)
+#define AESGCM_AUTH_FAIL_WIPE_TEST
+/* A failed tag check must not hand back unauthenticated plaintext: the output
+ * is zeroed for whole and partial block payloads, decrypting into a separate
+ * buffer or in place, and nothing past the payload is written. */
+static wc_test_ret_t aesgcm_auth_fail_wipe_test(Aes* enc, Aes* dec)
+{
+    WOLFSSL_SMALL_STACK_STATIC const byte key[] = {
+        0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+        0x38, 0x39, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte iv[] = {
+        0xca, 0xfe, 0xba, 0xbe, 0xfa, 0xce, 0xdb, 0xad,
+        0xde, 0xca, 0xf8, 0x88
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte aad[] = {
+        0xfe, 0xed, 0xfa, 0xce, 0xde, 0xad, 0xbe, 0xef,
+        0xab, 0xad, 0xda, 0xd2, 0x01
+    };
+    /* aligned, partial last block, single byte */
+    WOLFSSL_SMALL_STACK_STATIC const word32 lens[] = {
+        2 * WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE + 5, 1
+    };
+    byte msg[2 * WC_AES_BLOCK_SIZE];
+    byte ct[2 * WC_AES_BLOCK_SIZE];
+    byte buf[3 * WC_AES_BLOCK_SIZE];
+    byte tag[WC_AES_BLOCK_SIZE];
+    word32 i, j, sz;
+    int inPlace;
+    wc_test_ret_t ret;
+
+#ifdef WOLF_CRYPTO_CB
+    /* An offloaded (devId) backend runs the decrypt on the far side and is
+     * not required to zero the caller's output buffer. */
+    if (dec->devId != INVALID_DEVID)
+        return 0;
+#endif
+
+    for (i = 0; i < (word32)sizeof(msg); i++)
+        msg[i] = (byte)(0x40 + i);
+
+    ret = wc_AesGcmSetKey(enc, key, sizeof(key));
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_AesGcmSetKey(dec, key, sizeof(key));
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+    for (i = 0; i < (word32)(sizeof(lens) / sizeof(lens[0])); i++) {
+        sz = lens[i];
+        ret = wc_AesGcmEncrypt(enc, ct, msg, sz, iv, sizeof(iv), tag,
+                               sizeof(tag), aad, sizeof(aad));
+        if (ret != 0)
+            return WC_TEST_RET_ENC_EC(ret);
+
+        for (inPlace = 0; inPlace <= 1; inPlace++) {
+            /* bad tag: AES_GCM_AUTH_E and the payload output zeroed */
+            XMEMSET(buf, 0x5A, sizeof(buf));
+            if (inPlace)
+                XMEMCPY(buf, ct, sz);
+            tag[0] ^= 0x01;
+            ret = wc_AesGcmDecrypt(dec, buf, inPlace ? buf : ct, sz, iv,
+                                   sizeof(iv), tag, sizeof(tag), aad,
+                                   sizeof(aad));
+            tag[0] ^= 0x01;
+            if (ret != WC_NO_ERR_TRACE(AES_GCM_AUTH_E))
+                return WC_TEST_RET_ENC_EC(ret);
+            for (j = 0; j < sz; j++) {
+                if (buf[j] != 0)
+                    return WC_TEST_RET_ENC_I(j);
+            }
+            for (; j < (word32)sizeof(buf); j++) {
+                if (buf[j] != 0x5A)
+                    return WC_TEST_RET_ENC_I(j);
+            }
+
+            /* control: the good tag recovers the plaintext */
+            XMEMSET(buf, 0x5A, sizeof(buf));
+            if (inPlace)
+                XMEMCPY(buf, ct, sz);
+            ret = wc_AesGcmDecrypt(dec, buf, inPlace ? buf : ct, sz, iv,
+                                   sizeof(iv), tag, sizeof(tag), aad,
+                                   sizeof(aad));
+            if (ret != 0)
+                return WC_TEST_RET_ENC_EC(ret);
+            if (XMEMCMP(buf, msg, sz))
+                return WC_TEST_RET_ENC_NC;
+            for (j = sz; j < (word32)sizeof(buf); j++) {
+                if (buf[j] != 0x5A)
+                    return WC_TEST_RET_ENC_I(j);
+            }
+        }
+    }
+
+    return 0;
+}
+#endif
 
 static wc_test_ret_t aesgcm_stream_test(Aes* enc)
 {
@@ -25211,6 +25415,12 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aesgcm_test(void)
     ret = aesgcm_setiv_test(enc, dec);
     if (ret != 0)
         ERROR_OUT(ret, out);
+
+#ifdef AESGCM_AUTH_FAIL_WIPE_TEST
+    ret = aesgcm_auth_fail_wipe_test(enc, dec);
+    if (ret != 0)
+        ERROR_OUT(ret, out);
+#endif
 
     ret = aesgcm_stream_test(enc);
     if (ret != 0)
