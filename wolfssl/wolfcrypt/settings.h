@@ -699,19 +699,19 @@
 #define FIPS_VERSION3_NE(major,minor,patch) \
     (WOLFSSL_FIPS_VERSION_CODE != WOLFSSL_MAKE_FIPS_VERSION3(major,minor,patch))
 
-/* FIPS bundle builds (v5/v6 and selftest) overlay the frozen module
+/* FIPS bundle builds (v5/v6/v7.0 and selftest) overlay the frozen module
  * files: their aes.h predates the aligned Aes allocator, so the
  * WC_ALLOC_AES/WC_FREE_AES/WC_ALLOC_XTS/WC_FREE_XTS macros from the
  * non-frozen aes.h are missing there, and likewise the frozen cmac.h has no
  * WC_ALLOC_CMAC/WC_FREE_CMAC. Provide the plain-allocator
- * fallback for those builds only; the v7 boundary matches master and
+ * fallback for those builds only; the v7.1 boundary matches master and
  * non-FIPS builds take the real definitions from aes.h, so there is no
  * redefinition. The WC_ALIGNED_ALLOC marker is deliberately not defined:
  * it means the aligned allocator exists, which is false here, so cmac.h
  * takes its plain fallback. Macro bodies resolve Aes/XtsAes/XMALLOC/
  * DYNAMIC_TYPE_AES/Cmac/DYNAMIC_TYPE_CMAC at expansion time, so no forward declarations are
  * needed here. */
-#if (defined(HAVE_FIPS) || defined(HAVE_SELFTEST)) && !FIPS_VERSION3_GE(7,0,0)
+#if (defined(HAVE_FIPS) || defined(HAVE_SELFTEST)) && !FIPS_VERSION3_GE(7,1,0)
 #define WC_ALLOC_AES(heap) \
     ((Aes*)XMALLOC(sizeof(Aes), (heap), DYNAMIC_TYPE_AES))
 #define WC_FREE_AES(aes, heap) \
@@ -724,12 +724,26 @@
     ((Cmac*)XMALLOC(sizeof(Cmac), (heap), DYNAMIC_TYPE_CMAC))
 #define WC_FREE_CMAC(cmac, heap) \
     do {XFREE((cmac), (heap), DYNAMIC_TYPE_CMAC);} while (0)
+#endif
 
 /* dh.c is in-boundary except in the FIPS v7.0.0 module. */
 #if defined(_WC_BUILDING_DH_C) && defined(HAVE_FIPS) && \
     (FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(7,1,0)) && \
     !defined(FIPS_NO_WRAPPERS)
     #define FIPS_NO_WRAPPERS
+#endif
+
+/* FIPS <v7.1 excludes RNG extras. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0) && \
+    (defined(WC_RNG_EXTRAS) || \
+     defined(WC_RNG_WANT_LOCK) ||  \
+     defined(WC_RNG_WANT_RBGC) || \
+     defined(WC_RNG_WANT_NEXT_SEED) || \
+     defined(WC_RNG_WANT_POOL) || \
+     defined(WC_RNG_WANT_FREE_HOOK) || \
+     defined(WC_RNG_WANT_BANKREF_SUPPORT) || \
+     defined(WC_RNG_WANT_DEBUG_STATS))
+    #error FIPS v7.0 excludes RNG extras.
 #endif
 
 #if (defined(HAVE_FIPS) || defined(HAVE_SELFTEST)) &&   \
@@ -4267,11 +4281,6 @@
     #define WC_HASH_CHECK_VARIANT
 #endif
 
-/* FIPS v7 user space has no RNG bank. */
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && !defined(WOLFSSL_LINUXKM)
-    #undef HAVE_WC_RNG_BANK
-#endif
-
 /* Default AES minimum auth tag sz, allow user to override */
 #ifndef WOLFSSL_MIN_AUTH_TAG_SZ
     #define WOLFSSL_MIN_AUTH_TAG_SZ 12
@@ -4977,7 +4986,9 @@
         #define WC_VERBOSE_RNG_BANK
     #endif
 
-    #if defined(WOLFSSL_KERNEL_VERBOSE_DEBUG) && \
+    #if (defined(WC_VERBOSE_RNG) || defined(WOLFSSL_KERNEL_VERBOSE_DEBUG)) && \
+        (defined(WC_RNG_EXTRAS) || defined(WC_RNG_WANT_LOCK)) && \
+        !defined(WC_RNG_NO_LOCK) && \
         !defined(WC_RNG_NO_DEBUG_STATS) && !defined(WC_RNG_WANT_DEBUG_STATS)
         #define WC_RNG_WANT_DEBUG_STATS
     #endif
@@ -6736,9 +6747,9 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #endif
 
 #if defined(WC_C_DYNAMIC_FALLBACK) && defined(HAVE_FIPS) && \
-    FIPS_VERSION3_GE(7,0,0) && !defined(WOLFSSL_FIPS_DEV) && \
-    !defined(WOLFSSL_FIPS_DEV_NO_POST)
-    #error WC_C_DYNAMIC_FALLBACK needs --enable-fips=dev or dev-no-post
+    FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
+    !defined(WOLFSSL_FIPS_DEV) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    #error WC_C_DYNAMIC_FALLBACK is not supported in FIPS v7.0.
 #endif
 
 /* SP 800-38A sec 5.2: CBC input must be a whole number of blocks. */

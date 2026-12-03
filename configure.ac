@@ -1875,7 +1875,6 @@ then
     test "$enable_base16" = "" && enable_base16=yes
     test "$enable_ssh" = "" && test "$enable_hmac" != "no" && enable_ssh=yes
     test "$enable_rng_bank" = "" && enable_rng_bank=yes
-    test "$enable_rng_extras" = "" && enable_rng_extras=yes
     test "$enable_dh" = "" && enable_dh=yes
     test "$enable_defaultdhparams" = "" && enable_defaultdhparams=yes
 
@@ -1893,6 +1892,12 @@ then
     if test "$ENABLED_FIPS" = "no" || test "$HAVE_FIPS_VERSION" -ge 2
     then
         test "$enable_rsapss" = "" && enable_rsapss=yes
+    fi
+
+    if test "$ENABLED_FIPS" = "no" || test "$HAVE_FIPS_VERSION" -gt 7 || \
+       (test "$HAVE_FIPS_VERSION" -eq 7 && test "$HAVE_FIPS_VERSION_MINOR" -ge 1)
+    then
+        test "$enable_rng_extras" = "" && enable_rng_extras=yes
     fi
 
     if test "$enable_dh" = "yes"
@@ -2091,7 +2096,7 @@ fi
 # kernel-appropriate settings, also in enable-all-crypto above:
 if test "$KERNEL_MODE_DEFAULTS" = "yes" && test "$ENABLED_ALL_CRYPT" != "yes"
 then
-    # note several of these are currently on by default, including aesgcm, sha512
+    # note several of these are currently on by default, including aesgcm and sha512
     if test "$enable_aes" != "no"
     then
         test "$enable_aesgcm" = "" && enable_aesgcm=yes
@@ -2111,7 +2116,11 @@ then
         test "$enable_supportedcurves" = "" && enable_supportedcurves=yes
     fi
     test "$enable_rng" != "no" && test "$enable_rng_bank" = "" && enable_rng_bank=yes
-    test "$enable_rng" != "no" && test "$enable_rng_extras" = "" && enable_rng_extras=yes
+    if test "$ENABLED_FIPS" = "no" || test "$HAVE_FIPS_VERSION" -gt 7 || \
+       (test "$HAVE_FIPS_VERSION" -eq 7 && test "$HAVE_FIPS_VERSION_MINOR" -ge 1)
+    then
+        test "$enable_rng_extras" = "" && enable_rng_extras=yes
+    fi
 
     if test "$ENABLED_FIPS" = "no" || test "$HAVE_FIPS_VERSION" -ge 6
     then
@@ -3081,7 +3090,7 @@ fi
 AC_ARG_ENABLE([rng-extras],
     [AS_HELP_STRING([--enable-rng-extras],[Enable RNG locks, pools, RBGC, and daemon support (default: disabled)])],
     [ ENABLED_RNG_EXTRAS=$enableval ],
-    [ ENABLED_RNG_EXTRAS=$KERNEL_MODE_DEFAULTS ]
+    [ ENABLED_RNG_EXTRAS=no ]
     )
 
 if test "$ENABLED_RNG_EXTRAS" = "yes"
@@ -7996,6 +8005,12 @@ AS_CASE([$FIPS_VERSION],
             -DHAVE_ECC384 \
             -DHAVE_ECC521 \
             -DWOLFSSL_VALIDATE_FFC_IMPORT"
+
+        # Enable SP-800-90C and related extras on FIPS >= 7.1.0
+        if test "$HAVE_FIPS_VERSION_MINOR" -ge 1
+        then
+            AM_CFLAGS="$AM_CFLAGS -DWC_RNG_EXTRAS"
+        fi
 
         # KCAPI API does not support custom k for sign, don't force enable ECC key sizes and don't use seed callback
         AS_IF([test "x$ENABLED_KCAPI_ECC" = "xno"],
