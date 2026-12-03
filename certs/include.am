@@ -161,6 +161,11 @@ EXTRA_DIST += \
               certs/ca-ecc384-key.der \
               certs/ca-ecc384-key.pem
 
+# ECC client SECP384R1
+EXTRA_DIST += \
+              certs/client-ecc384-cert.der \
+              certs/client-ecc384-key.der
+
 dist_doc_DATA+= certs/taoCert.txt
 
 include certs/1024/include.am

@@ -20269,6 +20269,99 @@ int test_tls13_new_session_ticket_max_fragment(void)
     return EXPECT_RESULT();
 }
 
+/* A certificate chain split across records at every negotiated maximum
+ * fragment length, and inside the leaf's empty extension, must arrive intact
+ * and verify. */
+int test_tls13_cert_chain_max_fragment(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_MAX_FRAGMENT) && !defined(NO_RSA) && \
+    defined(HAVE_ECC) && defined(HAVE_ECC_SIGN) && \
+    defined(HAVE_ECC_VERIFY) && !defined(NO_ECC_SECP) && \
+    (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 384 && defined(WOLFSSL_SHA384) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER)
+    static const byte mfl[] = { WOLFSSL_MFL_2_8, WOLFSSL_MFL_2_9,
+        WOLFSSL_MFL_2_10, WOLFSSL_MFL_2_11, WOLFSSL_MFL_2_12,
+    #ifdef OPENSSL_EXTRA
+        WOLFSSL_MFL_DISABLED /* splits the empty extension instead */
+    #endif
+    };
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    byte* leaf = NULL;
+    byte* ca = NULL;
+    byte* chain = NULL;
+    size_t leafSz = 0;
+    size_t caSz = 0;
+    size_t i;
+
+    ExpectIntEQ(load_file("./certs/client-ecc384-cert.der", &leaf, &leafSz),
+        0);
+    ExpectIntEQ(load_file("./certs/ca-ecc384-cert.der", &ca, &caSz), 0);
+    ExpectNotNull(chain = (byte*)XMALLOC(leafSz + caSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(chain, leaf, leafSz);
+        XMEMCPY(chain + leafSz, ca, caSz);
+    }
+
+    for (i = 0; EXPECT_SUCCESS() && i < sizeof(mfl); i++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        if (mfl[i] != WOLFSSL_MFL_DISABLED) {
+            ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, mfl[i]),
+                WOLFSSL_SUCCESS);
+        }
+    #ifdef OPENSSL_EXTRA
+        else {
+            /* End the first record one byte into the leaf's extension. */
+            ExpectIntEQ(wolfSSL_set_max_send_fragment(ssl_c,
+                (long)(HANDSHAKE_HEADER_SZ + OPAQUE8_LEN + 2 * CERT_HEADER_SZ +
+                leafSz + 1)), WOLFSSL_SUCCESS);
+        }
+    #endif
+        ExpectIntEQ(wolfSSL_use_certificate_chain_buffer_format(ssl_c, chain,
+            (long)(leafSz + caSz), WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c,
+            "./certs/client-ecc384-key.der", WOLFSSL_FILETYPE_ASN1),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s,
+            "./certs/ca-ecc384-cert.pem", NULL), WOLFSSL_SUCCESS);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+            WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    #ifdef SESSION_CERTS
+        ExpectIntEQ(wolfSSL_get_chain_count(wolfSSL_get_peer_chain(ssl_s)),
+            2);
+    #endif
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    XFREE(chain, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ca, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_TLS13) && !defined(NO_PSK) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && !defined(NO_SHA256) && \
