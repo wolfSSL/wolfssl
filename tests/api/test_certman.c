@@ -6756,11 +6756,14 @@ int test_wolfSSL_StoreVerifyDetail(void)
         wolfSSL_X509_STORE_CTX_set_verify_cb(ctx, storeDetailCb);
     }
     /* The callback accepts the date failure. The issuer success callback
-     * must not still describe that date failure. */
+     * must not still describe that date failure. With NO_ASN_TIME the
+     * date check is absent, so only the reuse checks below remain. */
     ExpectIntEQ(wolfSSL_X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+#ifndef NO_ASN_TIME
     ExpectIntEQ(storeDetail.failField, WC_CEV_FIELD_VALIDITY);
     ExpectIntEQ(storeDetail.failCondition, WC_CEV_COND_CERT_NOT_YET_VALID);
     ExpectIntEQ(storeDetail.okWithDetail, 0);
+#endif
 
     /* Reuse the context for the trusted self-signed CA. Init clears the
      * date detail, including when verification does not enter the per-cert
