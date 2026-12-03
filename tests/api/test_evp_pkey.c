@@ -1667,6 +1667,9 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
 #ifndef NO_DH
     DH* dhAssign = NULL;
 #endif
+#ifdef HAVE_ECC
+    EC_KEY* ecNoKey = NULL;
+#endif
     XFILE f = XBADFILE;
     byte dsaDer[TWOK_BUF];
     byte rsaDer[TWOK_BUF];
@@ -1765,6 +1768,27 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
     DER_WATCH_END();
     ExpectIntEQ(pkey == NULL ? 0 : pkey->pkey_sz, dsaPkeySz);
 
+    /* set1_RSA: old DSA DER is wiped and freed before the RSA DER is made. */
+    ExpectNotNull(rsaEmpty = RSA_new());
+    DER_WATCH_BEGIN(pkey);
+    ExpectIntEQ(EVP_PKEY_set1_RSA(pkey, rsaEmpty), WOLFSSL_SUCCESS);
+    DER_WATCH_END();
+    ExpectIntNE(pkey == NULL ? dsaPkeySz : pkey->pkey_sz, dsaPkeySz);
+    ExpectIntEQ(EVP_PKEY_set1_DSA(pkey, dsa), WOLFSSL_SUCCESS);
+    ExpectIntEQ(pkey == NULL ? 0 : pkey->pkey_sz, dsaPkeySz);
+
+#ifdef HAVE_ECC
+    /* Failed set1_EC_KEY (no key set): old DSA DER must not remain. */
+    ExpectNotNull(ecNoKey = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+    DER_WATCH_BEGIN(pkey);
+    ExpectIntEQ(EVP_PKEY_set1_EC_KEY(pkey, ecNoKey), WOLFSSL_FAILURE);
+    DER_WATCH_END();
+    ExpectNull(pkey == NULL ? (char*)1 : pkey->pkey.ptr);
+    ExpectIntEQ(pkey == NULL ? -1 : pkey->pkey_sz, 0);
+    ExpectIntEQ(EVP_PKEY_set1_DSA(pkey, dsa), WOLFSSL_SUCCESS);
+    ExpectIntEQ(pkey == NULL ? 0 : pkey->pkey_sz, dsaPkeySz);
+#endif
+
     /* Private RSA -> EVP_PKEY_assign(DSA): RSA private DER must not remain. */
     p = rsaDer;
     ExpectNotNull(rsa = d2i_RSAPrivateKey(NULL, &p, rsaDerSz));
@@ -1819,6 +1843,9 @@ int test_wolfSSL_EVP_PKEY_reassign_der_cache(void)
 #endif
 #ifndef NO_DH
     DH_free(dhAssign);
+#endif
+#ifdef HAVE_ECC
+    EC_KEY_free(ecNoKey);
 #endif
     RSA_free(rsaEmpty);
     RSA_free(rsa);

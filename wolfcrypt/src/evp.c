@@ -10065,6 +10065,7 @@ int wolfSSL_EVP_PKEY_set1_RSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_RSA *key)
     }
 
     clearEVPPkeyKeys(pkey);
+    clearEVPPkeyDer(pkey);
     pkey->rsa    = key;
     pkey->ownRsa = 1; /* pkey does not own RSA but needs to call free on it */
     pkey->type   = WC_EVP_PKEY_RSA;
@@ -10656,6 +10657,7 @@ int wolfSSL_EVP_PKEY_set1_EC_KEY(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_EC_KEY *key)
         return WOLFSSL_FAILURE;
     }
     clearEVPPkeyKeys(pkey);
+    clearEVPPkeyDer(pkey);
     pkey->ecc    = key;
     pkey->ownEcc = 1; /* pkey needs to call free on key */
     pkey->type   = WC_EVP_PKEY_EC;
