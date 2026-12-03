@@ -372,8 +372,13 @@ enum wolfCrypt_ErrorCodes {
     HWPUF_GET_KEY_E     = -1041, /* HWPUF get key failed */
     HWPUF_ZEROIZE_E     = -1042, /* HWPUF zeroize failed */
 
-    WC_SPAN2_LAST_E     = -1042, /* Update to indicate last used error code */
-    WC_LAST_E           = -1042, /* the last code used either here or in
+    ENTROPY_RT_PERMANENT_E  = -1043, /* Permanent Repetition Test failure
+                                      * (SP800-90B 4.3 req 2) */
+    ENTROPY_APT_PERMANENT_E = -1044, /* Permanent Adaptive Proportion Test
+                                      * failure (SP800-90B 4.3 req 2) */
+
+    WC_SPAN2_LAST_E     = -1044, /* Update to indicate last used error code */
+    WC_LAST_E           = -1044, /* the last code used either here or in
                                   * error-ssl.h */
 
     WC_SPAN2_MIN_CODE_E = -1999, /* Last usable code in span 2 */

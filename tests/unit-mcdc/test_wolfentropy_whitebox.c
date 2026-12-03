@@ -155,7 +155,11 @@ static int wb_InitSha3_256(wc_Sha3* sha3, void* heap, int devId)
 #include <stdio.h>
 
 static int wb_fail = 0;
+/* A vector this build or host cannot set up is a skip, not a failure: the
+ * smoke gate must be able to tell them apart from the printed verdict. */
+static int wb_skip = 0;
 #define WB_NOTE(msg) do { printf("  [wb] %s\n", (msg)); } while (0)
+#define WB_SKIP(msg) do { WB_NOTE(msg); wb_skip = 1; } while (0)
 
 #ifdef HAVE_ENTROPY_MEMUSE
 
@@ -245,17 +249,17 @@ static void wb_collect_path(void)
 
     ret = Entropy_Init();
     if (ret != 0) {
-        WB_NOTE("Entropy_Init failed; skipping collection-path exercise");
+        WB_SKIP("Entropy_Init failed; skipping collection-path exercise");
         return;
     }
 
     if (wc_Entropy_OnDemandTest() != 0) {
-        WB_NOTE("wc_Entropy_OnDemandTest returned nonzero (skip, not fail)");
+        WB_SKIP("wc_Entropy_OnDemandTest returned nonzero (skip, not fail)");
     }
 
     XMEMSET(out, 0, sizeof(out));
     if (wc_Entropy_Get(MAX_ENTROPY_BITS, out, (word32)sizeof(out)) != 0) {
-        WB_NOTE("wc_Entropy_Get returned nonzero (skip, not fail)");
+        WB_SKIP("wc_Entropy_Get returned nonzero (skip, not fail)");
     }
 
     Entropy_Final();
@@ -278,7 +282,7 @@ static void wb_startup_retrigger(void)
 
     ret = Entropy_Init();
     if (ret != 0) {
-        WB_NOTE("Entropy_Init failed; skipping startup-retrigger exercise");
+        WB_SKIP("Entropy_Init failed; skipping startup-retrigger exercise");
         return;
     }
 
@@ -325,10 +329,11 @@ static void wb_get_loop_early_exit(void)
     int ret;
     byte out[64];
     int v;
+    int expected;
 
     ret = Entropy_Init();
     if (ret != 0) {
-        WB_NOTE("Entropy_Init failed; skipping loop-early-exit exercise");
+        WB_SKIP("Entropy_Init failed; skipping loop-early-exit exercise");
         return;
     }
 
@@ -346,9 +351,17 @@ static void wb_get_loop_early_exit(void)
         prop_cnt[v] = PROP_CUTOFF - 1;
     }
 
+    /* Cutoff 1 promotes the first failure when ENTROPY_PERMANENT_FAIL_LATCH
+     * is enabled. */
+#if defined(ENTROPY_PERMANENT_FAIL_LATCH) && (ENTROPY_FAIL_CUTOFF == 1)
+    expected = WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E);
+#else
+    expected = WC_NO_ERR_TRACE(ENTROPY_APT_E);
+#endif
+
     XMEMSET(out, 0, sizeof(out));
     ret = wc_Entropy_Get(MAX_ENTROPY_BITS, out, (word32)sizeof(out));
-    if (ret != WC_NO_ERR_TRACE(ENTROPY_APT_E)) {
+    if (ret != expected) {
         WB_NOTE("rigged proportion cutoff did not short-circuit "
                  "wc_Entropy_Get's collection loops");
         wb_fail = 1;
@@ -377,7 +390,7 @@ static void wb_startup_noise_fail(void)
     int ret;
 
     if (Entropy_Init() != 0) {
-        WB_NOTE("Entropy_Init failed; skipping startup noise-failure vector");
+        WB_SKIP("Entropy_Init failed; skipping startup noise-failure vector");
         return;
     }
 
@@ -394,7 +407,7 @@ static void wb_startup_noise_fail(void)
     /* Unarmed partner in the same binary, which also leaves the health-test
      * globals primed for whatever runs next. */
     if (Entropy_HealthTest_Startup() != 0) {
-        WB_NOTE("healthy startup health test failed (skip, not fail)");
+        WB_SKIP("healthy startup health test failed (skip, not fail)");
     }
 
     Entropy_Final();
@@ -403,7 +416,7 @@ static void wb_startup_noise_fail(void)
 }
 #else
 static void wb_startup_noise_fail(void)
-{ WB_NOTE("WOLFSSL_SHA3 off; startup noise-failure vector skipped"); }
+{ WB_SKIP("WOLFSSL_SHA3 off; startup noise-failure vector skipped"); }
 #endif /* WOLFSSL_SHA3 */
 
 /* Entropy_Init() skips the startup test once one has passed. A rerun would
@@ -413,7 +426,7 @@ static void wb_init_skips_after_pass(void)
     word16 saved;
 
     if (Entropy_Init() != 0) {
-        WB_NOTE("Entropy_Init failed; skipping init-skip vector");
+        WB_SKIP("Entropy_Init failed; skipping init-skip vector");
         return;
     }
     saved = prop_samples[0];
@@ -449,27 +462,354 @@ static void wb_sha3_init_fail_retries(void)
 }
 #else
 static void wb_sha3_init_fail_retries(void)
-{ WB_NOTE("WOLFSSL_SHA3 off; SHA-3 init failure vector skipped"); }
+{ WB_SKIP("WOLFSSL_SHA3 off; SHA-3 init failure vector skipped"); }
 #endif /* WOLFSSL_SHA3 */
+/* Whitebox tests for SP800-90B 4.3 req 2 persistent-failure latch:
+ * exercises sliding window eviction, cutoff latching, code promotion,
+ * teardown recovery, and unrecorded on-demand tests. */
+#ifdef ENTROPY_PERMANENT_FAIL_LATCH
+/* Reset sliding window and latch state to establish a clean baseline. */
+static void wb_window_reset(void)
+{
+    entropy_failed = 0;
+    XMEMSET(fail_window, 0, sizeof(fail_window));
+    fail_next = 0;
+    fail_cnt = 0;
+}
+
+static void wb_persist_latch(void)
+{
+    int ret;
+    int i;
+    int cnt_before;
+    byte out[32];
+
+    if (Entropy_Init() != 0) {
+        WB_SKIP("Entropy_Init failed; skipping persistent-latch exercise");
+        return;
+    }
+    /* Ensure clean window baseline after Entropy_Init(). */
+    wb_window_reset();
+
+#if ENTROPY_FAIL_CUTOFF > 1
+    /* Rig single APT failure to verify intermittent recovery. */
+    Entropy_HealthTest_Reset();
+    Entropy_HealthTest_Repetition(0xab);
+    prop_total = PROP_CUTOFF;
+    for (i = 0; i < (1 << ENTROPY_BITS_USED); i++) {
+        prop_cnt[i] = PROP_CUTOFF - 1;
+    }
+
+    XMEMSET(out, 0, sizeof(out));
+    ret = wc_Entropy_Get(MAX_ENTROPY_BITS, out, (word32)sizeof(out));
+    if (ret != WC_NO_ERR_TRACE(ENTROPY_APT_E)) {
+        WB_NOTE("rigged proportion cutoff did not fail wc_Entropy_Get");
+        wb_fail = 1;
+    }
+    /* Check latch directly: rejection resets continuous tests, so status
+     * reports WC_INIT_E until re-tested. */
+    if (entropy_failed != 0) {
+        WB_NOTE("a single health-test failure latched the entropy source");
+        wb_fail = 1;
+    }
+    if (wc_Entropy_Status() != WC_NO_ERR_TRACE(WC_INIT_E)) {
+        WB_NOTE("status after a rejection did not report the source "
+                "untested");
+        wb_fail = 1;
+    }
+    /* Verify failure was recorded in window. */
+    if (fail_cnt != 1) {
+        WB_NOTE("wc_Entropy_Get failure did not reach the recorder");
+        wb_fail = 1;
+    }
+    /* Verify recovery re-runs startup health test and restores operational
+     * status (0). */
+    XMEMSET(out, 0, sizeof(out));
+    if (wc_Entropy_Get(MAX_ENTROPY_BITS, out, (word32)sizeof(out)) != 0) {
+        WB_SKIP("recovery after one failure failed (skip, not fail)");
+    }
+    else if (wc_Entropy_Status() != 0) {
+        WB_NOTE("status did not recover after a passing attempt");
+        wb_fail = 1;
+    }
+    /* Reset window and record single failure for unit-level eviction checks. */
+    wb_window_reset();
+    Entropy_RecordVerdict(ENTROPY_RT_E);
+
+    /* Verify a failure ages out after ENTROPY_FAIL_WINDOW clean attempts. */
+    for (i = 0; i < ENTROPY_FAIL_WINDOW; i++) {
+        Entropy_RecordVerdict(0);
+    }
+    if (fail_cnt != 0) {
+        WB_NOTE("a full window of clean attempts did not clear the count");
+        wb_fail = 1;
+    }
+
+    /* Verify exact eviction boundary at ENTROPY_FAIL_WINDOW. */
+    Entropy_RecordVerdict(ENTROPY_RT_E);
+    for (i = 0; i < ENTROPY_FAIL_WINDOW - 1; i++) {
+        Entropy_RecordVerdict(0);
+    }
+    if (fail_cnt != 1) {
+        WB_NOTE("a failure left the window an attempt early");
+        wb_fail = 1;
+    }
+    Entropy_RecordVerdict(0);
+    if (fail_cnt != 0) {
+        WB_NOTE("a failure outstayed the window");
+        wb_fail = 1;
+    }
+
+    /* Verify cleared slot bits stay zeroed when re-evaluated across a full
+     * window. */
+    for (i = 0; i < ENTROPY_FAIL_WINDOW; i++) {
+        Entropy_RecordVerdict(0);
+    }
+    if (fail_cnt != 0) {
+        WB_NOTE("a cleared slot still read as a failure when reused");
+        wb_fail = 1;
+    }
+    if (entropy_failed != 0) {
+        WB_NOTE("a second clean window latched the entropy source");
+        wb_fail = 1;
+    }
+#endif /* ENTROPY_FAIL_CUTOFF > 1 */
+
+    /* Read entropy_failed directly: continuous tests may still be reset if
+     * the recovery draw above skipped under load. */
+    /* Verify source remains unlatched at ENTROPY_FAIL_CUTOFF - 1 failures. */
+    wb_window_reset();
+    for (i = 0; i < ENTROPY_FAIL_CUTOFF - 1; i++) {
+        Entropy_RecordVerdict(ENTROPY_RT_E);
+    }
+    if (entropy_failed != 0) {
+        WB_NOTE("latched before reaching ENTROPY_FAIL_CUTOFF");
+        wb_fail = 1;
+    }
+
+    /* Passing attempts occupy slots but do not clear failures already in
+     * the window. */
+    Entropy_RecordVerdict(0);
+    if (fail_cnt != ENTROPY_FAIL_CUTOFF - 1) {
+        WB_NOTE("a clean attempt discounted failures still in the window");
+        wb_fail = 1;
+    }
+    if (entropy_failed != 0) {
+        WB_NOTE("a clean attempt latched the source");
+        wb_fail = 1;
+    }
+
+    /* Non-verdict errors occupy no window slots. */
+    Entropy_RecordVerdict(BAD_MUTEX_E);
+    for (i = 0; i < ENTROPY_FAIL_WINDOW; i++) {
+        Entropy_RecordVerdict(BAD_MUTEX_E);
+    }
+    if (fail_cnt != ENTROPY_FAIL_CUTOFF - 1) {
+        WB_NOTE("non-verdict errors aged failures out of the window");
+        wb_fail = 1;
+    }
+    if (entropy_failed != 0) {
+        WB_NOTE("a non-verdict error latched the source");
+        wb_fail = 1;
+    }
+
+    /* Zero-length queries do not occupy window slots. */
+    if (wc_Entropy_Get(MAX_ENTROPY_BITS, NULL, 0) != 0) {
+        WB_NOTE("zero-length wc_Entropy_Get did not succeed");
+        wb_fail = 1;
+    }
+    if (fail_cnt != ENTROPY_FAIL_CUTOFF - 1) {
+        WB_NOTE("zero-length wc_Entropy_Get moved the failure window");
+        wb_fail = 1;
+    }
+
+    /* Reset window to test cutoff transition directly. */
+    wb_window_reset();
+    for (i = 0; i < ENTROPY_FAIL_CUTOFF - 1; i++) {
+        Entropy_RecordVerdict(ENTROPY_RT_E);
+    }
+
+    /* Cutoff failure promotes in-band to permanent failure code. */
+    ret = Entropy_RecordVerdict(ENTROPY_APT_E);
+    if (ret != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+        WB_NOTE("the latching attempt did not report the permanent code");
+        wb_fail = 1;
+    }
+    if (wc_Entropy_Status() != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+        WB_NOTE("ENTROPY_FAIL_CUTOFF failures in the window did not latch");
+        wb_fail = 1;
+    }
+    /* Once latched, recorder returns standing code without modifying window. */
+    ret = Entropy_RecordVerdict(ENTROPY_APT_E);
+    if (ret != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+        WB_NOTE("a verdict after the latch did not report permanent");
+        wb_fail = 1;
+    }
+    if (wc_Entropy_Status() != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+        WB_NOTE("latch did not hold across a further failure");
+        wb_fail = 1;
+    }
+    /* Subsequent failures cannot alter latched error code. */
+    if (Entropy_RecordVerdict(ENTROPY_RT_E) !=
+            WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+        WB_NOTE("a later repetition failure renamed the latched diagnosis");
+        wb_fail = 1;
+    }
+    if (wc_Entropy_Status() != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+        WB_NOTE("latched code did not hold its diagnosis");
+        wb_fail = 1;
+    }
+
+    /* SP800-90B 4.3 req 2: no output while the failure stands. */
+    XMEMSET(out, 0, sizeof(out));
+    ret = wc_Entropy_Get(MAX_ENTROPY_BITS, out, (word32)sizeof(out));
+    if (ret != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+        WB_NOTE("latched entropy source still produced output");
+        wb_fail = 1;
+    }
+    /* Returning permanent failure from wc_Entropy_Get() does not advance
+     * the window. */
+    if (fail_cnt != ENTROPY_FAIL_CUTOFF) {
+        WB_NOTE("a gated attempt disturbed the failure window");
+        wb_fail = 1;
+    }
+    /* Zero-length request reports latched failure rather than success. */
+    if (wc_Entropy_Get(MAX_ENTROPY_BITS, NULL, 0) !=
+            WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+        WB_NOTE("zero-length wc_Entropy_Get hid the latched failure");
+        wb_fail = 1;
+    }
+
+    /* On-demand test (SP800-90B 4.3 req 5) occupies no window slot and does
+     * not clear the latch. */
+    cnt_before = (int)fail_cnt;
+    ret = wc_Entropy_OnDemandTest();
+    if ((int)fail_cnt != cnt_before) {
+        WB_NOTE("an on-demand test moved the failure window");
+        wb_fail = 1;
+    }
+    /* On-demand test reports its own fresh verdict, not the latched
+     * permanent code. */
+    if ((ret == WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)) ||
+        (ret == WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E))) {
+        WB_NOTE("on-demand test reported the standing code, not its own");
+        wb_fail = 1;
+    }
+    if (wc_Entropy_Status() != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+        WB_NOTE("an on-demand test disturbed the latched verdict");
+        wb_fail = 1;
+    }
+
+    /* Teardown clears latch; uninitialized source reports WC_INIT_E. */
+    Entropy_Final();
+    if (wc_Entropy_Status() != WC_NO_ERR_TRACE(WC_INIT_E)) {
+        WB_NOTE("finalized source did not report itself uninitialized");
+        wb_fail = 1;
+    }
+    if (Entropy_Init() != 0) {
+        WB_SKIP("re-initialization failed (skip, not fail)");
+    }
+    else {
+        if (wc_Entropy_Status() != 0) {
+            WB_NOTE("re-initialization did not clear the latch");
+            wb_fail = 1;
+        }
+        XMEMSET(out, 0, sizeof(out));
+        if (wc_Entropy_Get(MAX_ENTROPY_BITS, out, (word32)sizeof(out)) != 0) {
+            WB_SKIP("no output after re-initialization (skip, not fail)");
+        }
+
+        /* Reset window before testing repetition test latching. */
+        wb_window_reset();
+
+        /* Repetition test failures latch as ENTROPY_RT_PERMANENT_E. */
+        Entropy_RecordVerdict(0);
+        for (i = 0; i < ENTROPY_FAIL_CUTOFF - 1; i++) {
+            if (Entropy_RecordVerdict(ENTROPY_RT_E) !=
+                    WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+                WB_NOTE("a sub-cutoff verdict was promoted to permanent");
+                wb_fail = 1;
+            }
+        }
+        if (Entropy_RecordVerdict(ENTROPY_RT_E) !=
+                WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)) {
+            WB_NOTE("repetition latch did not report ENTROPY_RT_PERMANENT_E");
+            wb_fail = 1;
+        }
+        if (wc_Entropy_Status() != WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)) {
+            WB_NOTE("repetition latch did not name the repetition test");
+            wb_fail = 1;
+        }
+        XMEMSET(out, 0, sizeof(out));
+        if (wc_Entropy_Get(MAX_ENTROPY_BITS, out, (word32)sizeof(out)) !=
+                WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)) {
+            WB_NOTE("gate did not report the repetition latch");
+            wb_fail = 1;
+        }
+
+        /* Failures pool across both tests; the cutoff latches the permanent
+         * code of whichever test reached it. */
+    #if ENTROPY_FAIL_CUTOFF > 1
+        Entropy_Final();
+        if (Entropy_Init() != 0) {
+            WB_SKIP("re-init before mixed-run check failed (skip, not fail)");
+        }
+        else {
+            Entropy_RecordVerdict(0);
+            for (i = 0; i < ENTROPY_FAIL_CUTOFF - 1; i++) {
+                if (Entropy_RecordVerdict(ENTROPY_RT_E) !=
+                        WC_NO_ERR_TRACE(ENTROPY_RT_E)) {
+                    WB_NOTE("a sub-cutoff verdict in a mixed run was "
+                            "promoted to permanent");
+                    wb_fail = 1;
+                }
+            }
+            /* Cutoff-th attempt, rejected by the other test. */
+            if (Entropy_RecordVerdict(ENTROPY_APT_E) !=
+                    WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+                WB_NOTE("a mixed run did not latch on the cutoff-th attempt");
+                wb_fail = 1;
+            }
+            if (wc_Entropy_Status() !=
+                    WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+                WB_NOTE("mixed run did not name the test that reached the "
+                        "cutoff");
+                wb_fail = 1;
+            }
+        }
+    #endif /* ENTROPY_FAIL_CUTOFF > 1 */
+    }
+
+    Entropy_Final();
+
+    WB_NOTE("persistent-failure latch counting and gate exercised");
+}
+#else
+static void wb_persist_latch(void)
+{ WB_SKIP("ENTROPY_PERMANENT_FAIL_LATCH off; persistent-latch exercise "
+          "skipped"); }
+#endif /* ENTROPY_PERMANENT_FAIL_LATCH */
 
 #else /* !HAVE_ENTROPY_MEMUSE */
 
 static void wb_repetition(void)
-{ WB_NOTE("HAVE_ENTROPY_MEMUSE not compiled in; skipped repetition test"); }
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE not compiled in; skipped repetition test"); }
 static void wb_proportion(void)
-{ WB_NOTE("HAVE_ENTROPY_MEMUSE not compiled in; skipped proportion test"); }
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE not compiled in; skipped proportion test"); }
 static void wb_collect_path(void)
-{ WB_NOTE("HAVE_ENTROPY_MEMUSE not compiled in; skipped collection path"); }
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE not compiled in; skipped collection path"); }
 static void wb_startup_retrigger(void)
-{ WB_NOTE("HAVE_ENTROPY_MEMUSE not compiled in; skipped startup retrigger"); }
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE not compiled in; skipped startup retrigger"); }
 static void wb_get_loop_early_exit(void)
-{ WB_NOTE("HAVE_ENTROPY_MEMUSE not compiled in; skipped loop early exit"); }
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE not compiled in; skipped loop early exit"); }
 static void wb_startup_noise_fail(void)
-{ WB_NOTE("HAVE_ENTROPY_MEMUSE not compiled in; skipped startup noise fail"); }
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE not compiled in; skipped startup noise fail"); }
 static void wb_init_skips_after_pass(void)
-{ WB_NOTE("HAVE_ENTROPY_MEMUSE not compiled in; skipped init skip"); }
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE not compiled in; skipped init skip"); }
 static void wb_sha3_init_fail_retries(void)
-{ WB_NOTE("HAVE_ENTROPY_MEMUSE not compiled in; skipped SHA-3 init fail"); }
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE not compiled in; skipped SHA-3 init fail"); }
+static void wb_persist_latch(void)
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE not compiled in; skipped persistent latch"); }
 
 #endif /* HAVE_ENTROPY_MEMUSE */
 
@@ -536,7 +876,7 @@ static void wb_entropy_get_mutex(void)
 }
 #else
 static void wb_entropy_get_mutex(void)
-{ WB_NOTE("HAVE_ENTROPY_MEMUSE off or mutex injector unavailable; "
+{ WB_SKIP("HAVE_ENTROPY_MEMUSE off or mutex injector unavailable; "
           "wc_Entropy_Get mutex vectors skipped"); }
 #endif
 
@@ -554,10 +894,14 @@ int main(void)
     wb_startup_retrigger();
     wb_get_loop_early_exit();
     wb_startup_noise_fail();
+    wb_persist_latch();
     wb_entropy_get_mutex();
     wb_init_skips_after_pass();
     wb_sha3_init_fail_retries();
-    printf("done (%s)\n", wb_fail ? "with skips" : "ok");
+    /* Distinct verdicts: run-whitebox-smoke.sh gates on "with failures",
+     * so a real assertion failure must not print as a skip. */
+    printf("done (%s)\n",
+           wb_fail ? "with failures" : (wb_skip ? "with skips" : "ok"));
     /* Setup issues are surfaced as skips; a nonzero exit would make the
      * suite discard this variant's coverage. */
     return 0;

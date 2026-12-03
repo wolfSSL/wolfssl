@@ -77,7 +77,8 @@
 #define WC_RNG_BANK_FLAG_AUTO_UPGRADE_FROM_NEXT_SEED (1U << 16)
 
 #ifndef WC_RNG_ERR_IS_TRANSIENT
-    /* mirrors random.h, for legacy boundaries that predate it */
+    /* mirrors random.h, for legacy boundaries that predate it; permanent
+     * entropy failure codes are excluded (SP800-90B 4.3 req 2) */
     #define WC_RNG_ERR_IS_TRANSIENT(e)                                  \
         (((e) == WC_NO_ERR_TRACE(BUSY_E)) ||                             \
          ((e) == WC_NO_ERR_TRACE(NOT_READY_E)) ||                        \

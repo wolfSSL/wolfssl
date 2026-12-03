@@ -14,6 +14,9 @@ name: White-box Smoke
 # Scope note: the TUs that need a narrower configuration are reported as skips
 # rather than run here, so a green result means "nothing that worked before is
 # broken", not "every white-box passed".
+#
+# test_wolfentropy_whitebox.c latch vectors skip under --enable-all (wolfEntropy
+# off); wolfentropy-latch below builds thread,nofallback and requires them to run.
 
 on:
   push:
@@ -58,20 +61,67 @@ jobs:
           make -j"$(nproc)"
 
       - name: Check API availability guards
-        # tests/api is one binary built in every CI configuration, so a test
-        # that calls an API the build did not compile is a link error that
-        # takes the whole binary down -- and it is invisible to anything that
-        # only reads headers, because plenty of API is declared unconditionally
-        # and implemented under a narrower condition. This checks the call
-        # sites this branch changed against the conditions the implementations
-        # actually carry. It costs a second and needs no build, so it runs
-        # before the smoke build rather than after it.
+        # Verify changed tests/api call sites match implementation #ifdef guards
+        # before building (headers declare some APIs unconditionally).
         run: python3 tests/api/check-api-guards.py origin/${{ github.base_ref || 'master' }}
 
       - name: Run white-box smoke
-        # smoke-expected.txt is generated with gcc; six TUs build under clang
-        # and not gcc, so the compiler has to match or the run reports false
-        # regressions.
+        # Match gcc used for smoke-expected.txt (clang builds six extra TUs).
         env:
           CC: gcc
         run: ./tests/unit-mcdc/run-whitebox-smoke.sh .
+
+  wolfentropy-latch:
+    name: wolfEntropy latch white-box
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: autoconf automake libtool
+          ghcr-debs-tag: ubuntu-24.04-minimal
+
+      - name: Configure and build with the persistent-failure latch
+        # nofallback enables ENTROPY_PERMANENT_FAIL_LATCH; static lib needed to
+        # swap out wolfentropy.o.
+        run: |
+          ./autogen.sh
+          ./configure --enable-wolfEntropy=thread,nofallback \
+                      --enable-static --disable-shared \
+                      CPPFLAGS=-DWOLFSSL_TEST_STATIC_BUILD
+          make -j"$(nproc)"
+
+      - name: Confirm the latch reached the build
+        # Fail fast if latch macro is absent (TU would otherwise build, skip, and exit 0).
+        run: grep -q '^#define ENTROPY_MEMUSE_FORCE_FAILURE' wolfssl/options.h
+
+      - name: Build and run the wolfEntropy white-box
+        # Compile TU directly instead of run-whitebox-smoke.sh, whose
+        # smoke-expected.txt assumes --enable-all.
+        env:
+          CC: gcc
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          cp src/.libs/libwolfssl.a "$work/t.a"
+          mem=$(ar t "$work/t.a" | grep -E '_la-wolfentropy\.o$' | head -1)
+          test -n "$mem"
+          ar d "$work/t.a" "$mem"
+          $CC -O0 -g -I. -Itests \
+              -DWOLFSSL_TEST_STATIC_BUILD -DHAVE_CONFIG_H \
+              -DWOLFSSL_USE_OPTIONS_H \
+              -DUSE_CERT_BUFFERS_2048 -DUSE_CERT_BUFFERS_256 \
+              -o "$work/wb" tests/unit-mcdc/test_wolfentropy_whitebox.c \
+              "$work/t.a" -lm -lpthread
+          "$work/wb" | tee "$work/wb.log"
+          # Gate on stdout since TU exits 0 on failure; require latch vectors to run.
+          if grep -q "with failures" "$work/wb.log"; then
+            echo "white-box reported failing rows"; exit 1
+          fi
+          if ! grep -q "persistent-failure latch counting and gate exercised" \
+                   "$work/wb.log"; then
+            echo "latch vectors did not run - configuration regressed"; exit 1
+          fi

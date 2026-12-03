@@ -30,6 +30,7 @@
 
 #include <wolfssl/wolfcrypt/error-crypt.h>
 #include <wolfssl/wolfcrypt/types.h>
+#include <wolfssl/wolfcrypt/random.h>
 #ifdef HAVE_ENTROPY_MEMUSE
     #include <wolfssl/wolfcrypt/wolfentropy.h>
     #include <wolfssl/wolfcrypt/sha3.h>
@@ -39,13 +40,14 @@
 
 /* Public MC/DC coverage for wolfcrypt/src/wolfentropy.c (SP800-90B MemUse
  * jitter entropy source). Only the exported surface is reachable from
- * tests/api: wc_Entropy_GetRawEntropy(), wc_Entropy_Get() and
- * wc_Entropy_OnDemandTest(). The file-static SP800-90B health tests
- * (Repetition/Proportion/Startup) and the MemUse index math are driven in the
- * tests/unit-mcdc white-box (test_wolfentropy_whitebox.c). The module is
- * gated by HAVE_ENTROPY_MEMUSE so every body auto-skips when it is compiled
- * out. wolfCrypt_Init() (unit.test setup) already ran Entropy_Init(), so the
- * SHA3 conditioner and mutex are ready before these calls. */
+ * tests/api: wc_Entropy_GetRawEntropy(), wc_Entropy_Get(),
+ * wc_Entropy_OnDemandTest() and wc_Entropy_Status(). The file-static
+ * SP800-90B health tests (Repetition/Proportion/Startup) and the MemUse
+ * index math are driven in the tests/unit-mcdc white-box
+ * (test_wolfentropy_whitebox.c). The module is gated by HAVE_ENTROPY_MEMUSE
+ * so every body auto-skips when it is compiled out. wolfCrypt_Init()
+ * (unit.test setup) already ran Entropy_Init(), so the SHA3 conditioner and
+ * mutex are ready before these calls. */
 
 /* Raw-entropy assessment API: argument checks plus a valid collection. */
 int test_wc_Entropy_GetRawEntropy(void)
@@ -108,13 +110,67 @@ int test_wc_EntropyDecisionCoverage(void)
     ExpectIntEQ(wc_Entropy_Get(MAX_ENTROPY_BITS, NULL, sizeof(entropy)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
-    /* entropy == NULL but len == 0 -> 3rd operand false (independence for the
-     * "len > 0" sub-operand): accepted, the generate loop never runs. */
+    /* entropy == NULL with len == 0: no sampling, but setup and the startup
+     * health test still run, and the standing state is reported. */
     ExpectIntEQ(wc_Entropy_Get(MAX_ENTROPY_BITS, NULL, 0), 0);
 
     /* All operands false: a real collection. */
     ExpectIntEQ(wc_Entropy_Get(MAX_ENTROPY_BITS, entropy, sizeof(entropy)), 0);
 #endif /* HAVE_ENTROPY_MEMUSE */
+    return EXPECT_RESULT();
+}
+
+/* Verify wc_Entropy_Status() operational path and error code distinctness
+ * (SP800-90B 4.3 req 2). Whitebox covers artificial latching.
+ *
+ * @return 0 on test success, non-zero on test assertion failure. */
+int test_wc_Entropy_Status(void)
+{
+    EXPECT_DECLS;
+/* FIPS v6 user-space links wolfEntropy from tagged random.c, which predates
+ * wc_Entropy_Status(). */
+#if defined(HAVE_ENTROPY_MEMUSE) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    byte out[32];
+
+    /* Operational and initialized source reports 0. */
+    ExpectIntEQ(wc_Entropy_Status(), 0);
+
+    /* Producing output leaves nothing latched. */
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(wc_Entropy_Get(MAX_ENTROPY_BITS, out, sizeof(out)), 0);
+    ExpectIntEQ(wc_Entropy_Status(), 0);
+
+    /* An on-demand test passes and leaves nothing latched. */
+    ExpectIntEQ(wc_Entropy_OnDemandTest(), 0);
+    ExpectIntEQ(wc_Entropy_Status(), 0);
+
+    /* Permanent codes must stay distinct from the transient codes and from
+     * each other, or a caller cannot tell retryable from out-of-service. */
+    ExpectIntNE(WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
+                WC_NO_ERR_TRACE(ENTROPY_RT_E));
+    ExpectIntNE(WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E),
+                WC_NO_ERR_TRACE(ENTROPY_APT_E));
+    ExpectIntNE(WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
+                WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E));
+
+#ifdef WC_RNG_ERR_IS_TRANSIENT
+    /* Permanent failures must not classify as transient (prevents infinite
+     * rng_bank.c retries). Macro is absent in WC_NO_RNG / legacy FIPS. */
+    ExpectTrue(WC_RNG_ERR_IS_TRANSIENT(WC_NO_ERR_TRACE(ENTROPY_RT_E)));
+    ExpectFalse(WC_RNG_ERR_IS_TRANSIENT(
+                    WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)));
+    ExpectFalse(WC_RNG_ERR_IS_TRANSIENT(
+                    WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)));
+#endif /* WC_RNG_ERR_IS_TRANSIENT */
+
+#ifndef NO_ERROR_STRINGS
+    ExpectStrNE(wc_GetErrorString(WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)),
+                "unknown error number");
+    ExpectStrNE(wc_GetErrorString(WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)),
+                "unknown error number");
+#endif
+#endif /* HAVE_ENTROPY_MEMUSE && (!HAVE_FIPS || FIPS v7+) */
     return EXPECT_RESULT();
 }
 

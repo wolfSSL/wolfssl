@@ -792,7 +792,9 @@ WOLFSSL_API int  wc_InitRngNonce(WC_RNG* rng, const byte* nonce, word32 nonceSz)
  * "not ever": a caller that can wait may retry the instantiation, reseed or
  * recovery that returned one.  wc_InitRng*() passes these through from the
  * source rather than folding them into RNG_FAILURE_E, and rng_bank.c keys
- * its retry loops on the same set. */
+ * its retry loops on the same set.
+ * Excludes permanent failures (SP800-90B 4.3 req 2), so a retry loop keyed
+ * on this macro stops rather than spinning on an out-of-service source. */
 #define WC_RNG_ERR_IS_TRANSIENT(e)                  \
     (((e) == WC_NO_ERR_TRACE(BUSY_E)) ||            \
      ((e) == WC_NO_ERR_TRACE(NOT_READY_E)) ||       \

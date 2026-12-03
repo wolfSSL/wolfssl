@@ -22,6 +22,7 @@
     \endcode
 
     \sa wc_Entropy_Get
+    \sa wc_Entropy_Status
     \sa wc_Entropy_GetVersion
 */
 int wc_Entropy_GetRawEntropy(unsigned char* raw, int cnt);
@@ -30,22 +31,30 @@ int wc_Entropy_GetRawEntropy(unsigned char* raw, int cnt);
     \ingroup wolfEntropy
     \brief Gets processed entropy with specified bits.
 
-    Creates the mutex and SHA-3 object on first use.  Runs the startup
-    health test once per call while none has passed since the last reset,
-    and returns its error on failure rather than retrying.
+    Creates mutex and SHA-3 state on first use; runs the startup health test
+    if none has passed since the last reset (returns failure directly without
+    retrying).
+
+    If len is 0, writes nothing and samples no noise (entropy may be NULL),
+    but still performs setup/startup testing and reports standing state.
+    Calls that run no test occupy no failure-window slot.
 
     \return 0 On success
-    \return BAD_FUNC_ARG If bits is not 1 to MAX_ENTROPY_BITS (256), or
-    entropy is NULL and len is not 0
-    \return ENTROPY_RT_E or ENTROPY_APT_E Health test failed
-    \return BAD_MUTEX_E Unable to lock mutex
-    \return Negative Other failure
+    \return BAD_FUNC_ARG If bits <= 0 or > MAX_ENTROPY_BITS, or entropy is
+    NULL with len > 0
+    \return BAD_MUTEX_E When unable to lock mutex
+    \return ENTROPY_RT_E, ENTROPY_APT_E Intermittent health test failure
+    (retryable)
+    \return ENTROPY_RT_PERMANENT_E, ENTROPY_APT_PERMANENT_E Persistent failure
+    latched (SP800-90B 4.3 req 2; out of service).  Only in builds that
+    define ENTROPY_PERMANENT_FAIL_LATCH - see wc_Entropy_Status()
+    \return Negative Other failure: SHA-3 setup, update or final error,
+    INTERRUPTED_E from a caught signal, or counter-thread creation failure
 
-    \param bits Entropy bits required
-    \param entropy Buffer for entropy
-    \param len Buffer size.  When 0, entropy may be NULL: nothing is
-    written, but setup and the startup health test still run, so the call
-    can prime the source and check its health.
+    \param bits Entropy bits required (1 to MAX_ENTROPY_BITS)
+    \param entropy Buffer for entropy (may be NULL if len is 0)
+    \param len Buffer size in bytes; if 0, primes the source and reports
+    its state without sampling
 
     _Example_
     \code
@@ -54,6 +63,7 @@ int wc_Entropy_GetRawEntropy(unsigned char* raw, int cnt);
     \endcode
 
     \sa wc_Entropy_GetRawEntropy
+    \sa wc_Entropy_Status
     \sa wc_Entropy_GetVersion
 
     \par Supplying your own counter
@@ -97,10 +107,19 @@ int wc_Entropy_Get(int bits, unsigned char* entropy, word32 len);
 
     Creates the mutex and SHA-3 object on first use.
 
-    \return 0 On success
-    \return ENTROPY_RT_E or ENTROPY_APT_E Test failed
-    \return BAD_MUTEX_E Unable to lock mutex
-    \return Negative Other failure
+    Runs startup health test (SP800-90B 4.3 req 5). On ENTROPY_MEMUSE_THREADED
+    builds, starts counter thread for the test duration. Does not update the
+    persistent failure window or clear latched state.
+
+    \return  0 on success - this does not clear a latched failure.
+    \return  ENTROPY_RT_E or ENTROPY_APT_E on health test failure.
+    \return  BAD_MUTEX_E when unable to lock mutex.
+    \return  MEMORY_E when the counter thread could not be created, or when
+    the SHA-3 object cannot be allocated; the pthread ports may instead
+    report pthread_detach()'s positive errno, which
+    wolfSSL_NewThreadNoJoin() passes through.
+    \return  Negative Other failure: SHA-3 setup or health-test internal
+    error.
 
     _Example_
     \code
@@ -108,9 +127,52 @@ int wc_Entropy_Get(int bits, unsigned char* entropy, word32 len);
     \endcode
 
     \sa wc_Entropy_Get
+    \sa wc_Entropy_Status
     \sa wc_Entropy_GetVersion
 */
 int wc_Entropy_OnDemandTest(void);
+
+/*!
+    \ingroup wolfEntropy
+    \brief Reports whether the entropy source has latched a permanent
+    health-test failure.
+
+    SP800-90B 4.3 req 2 persistent-failure latch: triggers when
+    ENTROPY_FAIL_CUTOFF attempts fail within a sliding window of
+    ENTROPY_FAIL_WINDOW attempts. Once latched, wc_Entropy_Get() produces no
+    output until the source is reconstructed (full wolfCrypt_Cleanup() and
+    wolfCrypt_Init()).
+
+    Requires ENTROPY_PERMANENT_FAIL_LATCH (auto-enabled by
+    ENTROPY_MEMUSE_FORCE_FAILURE unless ENTROPY_NO_PERMANENT_FAIL_LATCH is
+    defined); otherwise no window is kept and permanent codes are never
+    returned.
+
+    Read-only: samples nothing, runs no health test, and leaves the failure
+    window untouched.  Reports WC_INIT_E if uninitialized or if no startup
+    health test has passed (e.g., after wc_Entropy_GetRawEntropy() only or a
+    health-test reset).
+
+    \return 0 A startup health test has passed and nothing is latched
+    \return WC_INIT_E The source is not initialized, or is initialized but
+    no startup health test has passed yet
+    \return ENTROPY_RT_PERMANENT_E Repetition test triggered cutoff latch
+    \return ENTROPY_APT_PERMANENT_E Adaptive proportion test triggered the
+    cutoff latch
+    \return BAD_MUTEX_E When unable to lock mutex
+
+    _Example_
+    \code
+    int ret = wc_Entropy_Status();
+    if ((ret == ENTROPY_RT_PERMANENT_E) || (ret == ENTROPY_APT_PERMANENT_E)) {
+        /* Source out of service: log fault and re-init */
+    }
+    \endcode
+
+    \sa wc_Entropy_OnDemandTest
+    \sa wc_Entropy_Get
+*/
+int wc_Entropy_Status(void);
 
 /*!
     \ingroup wolfEntropy
@@ -129,5 +191,6 @@ int wc_Entropy_OnDemandTest(void);
     \sa wc_Entropy_Get
     \sa wc_Entropy_GetRawEntropy
     \sa wc_Entropy_OnDemandTest
+    \sa wc_Entropy_Status
 */
 const char* wc_Entropy_GetVersion(void);

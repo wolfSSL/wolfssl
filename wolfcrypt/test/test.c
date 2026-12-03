@@ -30760,7 +30760,9 @@ static wc_test_ret_t rng_seed_verdict_test(void)
     /* A source verdict at instantiation: the transient codes come back
      * verbatim (a caller that can wait retries; see
      * WC_RNG_ERR_IS_TRANSIENT()), and any other failure is the DRBG's,
-     * RNG_FAILURE_E.  A refused instantiation leaves nothing to free. */
+     * RNG_FAILURE_E.  A refused instantiation leaves nothing to free.
+     * The permanent codes come back verbatim too - the source is out of
+     * service, not momentarily busy. */
     static const struct {
         int verdict;
         int expected;
@@ -30769,7 +30771,13 @@ static wc_test_ret_t rng_seed_verdict_test(void)
         { WC_NO_ERR_TRACE(NOT_READY_E), WC_NO_ERR_TRACE(NOT_READY_E) },
         { WC_NO_ERR_TRACE(BUSY_E), WC_NO_ERR_TRACE(BUSY_E) },
         { WC_NO_ERR_TRACE(ENTROPY_RT_E), WC_NO_ERR_TRACE(ENTROPY_RT_E) },
-        { WC_NO_ERR_TRACE(ENTROPY_APT_E), WC_NO_ERR_TRACE(ENTROPY_APT_E) }
+        { WC_NO_ERR_TRACE(ENTROPY_APT_E), WC_NO_ERR_TRACE(ENTROPY_APT_E) },
+        { WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
+          WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E) },
+        { WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E),
+          WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E) },
+        /* Non-seed errors map to RNG_FAILURE_E. */
+        { WC_NO_ERR_TRACE(BAD_FUNC_ARG), WC_NO_ERR_TRACE(RNG_FAILURE_E) }
     };
     WC_RNG rng;
     wc_test_ret_t ret;
@@ -30793,6 +30801,44 @@ static wc_test_ret_t rng_seed_verdict_test(void)
     if (ret != 0) {
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     }
+
+#ifdef WC_RNG_HAVE_RESEED_NOW
+    /* Verify permanent failure on reseed condemns DRBG even with runway
+     * remaining (SP800-90B 4.3 req 2).  This is the only coverage of that
+     * branch, so a failed instantiation fails the test rather than
+     * skipping it - the seed callback is back to the default here, and
+     * every test above already needs wc_InitRng() to work. */
+    ret = wc_InitRng(&rng);
+    if (ret != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    }
+    {
+        seed_cb_verdict = WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E);
+        ret = wc_SetSeed_Cb(seed_cb_refuse);
+        if (ret != 0) {
+            (void)wc_FreeRng(&rng);
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        }
+        ret = wc_RNG_DRBG_Reseed_Now(&rng, NULL, 0);
+        if (ret != WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)) {
+            (void)wc_FreeRng(&rng);
+            (void)wc_SetSeed_Cb(WC_GENERATE_SEED_DEFAULT);
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+        }
+        /* DRBG must reject subsequent requests once condemned. */
+        ret = wc_RNG_Status(&rng);
+        if (ret != WC_NO_ERR_TRACE(RNG_FAILURE_E)) {
+            (void)wc_FreeRng(&rng);
+            (void)wc_SetSeed_Cb(WC_GENERATE_SEED_DEFAULT);
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+        }
+        (void)wc_FreeRng(&rng);
+        ret = wc_SetSeed_Cb(WC_GENERATE_SEED_DEFAULT);
+        if (ret != 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        }
+    }
+#endif /* WC_RNG_HAVE_RESEED_NOW */
 
 out:
     return ret;
