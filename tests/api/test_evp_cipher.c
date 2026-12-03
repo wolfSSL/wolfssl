@@ -2008,7 +2008,12 @@ int test_wolfssl_EVP_aes_gcm(void)
     byte *key = (byte*)"01234567890123456789012345678901";
     /* A 128 bit IV */
     byte *iv = (byte*)"0123456789012345";
+#ifdef WOLFSSL_AFALG
+    /* AF_ALG gcm(aes) only takes a 12-byte IV. */
+    int ivSz = GCM_NONCE_MID_SZ;
+#else
     int ivSz = AES_BLOCK_SIZE;
+#endif
     /* Message to be encrypted */
     byte *plaintxt = (byte*)"for things to change you have to change";
     /* Additional non-confidential data */

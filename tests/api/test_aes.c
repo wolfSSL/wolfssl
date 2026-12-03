@@ -4257,6 +4257,45 @@ int test_wc_AesGcmEncryptDecrypt_NonStdIv(void)
     return EXPECT_RESULT();
 } /* END test_wc_AesGcmEncryptDecrypt_NonStdIv */
 
+/* AF_ALG gcm(aes) only takes a 12-byte IV. Other sizes must be rejected. */
+int test_wc_AesGcmEncryptDecrypt_AfalgIvSz(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && \
+    defined(WOLFSSL_AFALG) && !defined(WOLFSSL_AFALG_XILINX_AES)
+    static const word32 badIvSzs[] = { 8, 13, 16 };
+    Aes aes;
+    byte key[AES_128_KEY_SIZE];
+    byte iv[16];
+    byte in[16];
+    byte out[sizeof(in)];
+    byte tag[WC_AES_BLOCK_SIZE];
+    word32 i;
+
+    XMEMSET(key, 0x11, sizeof(key));
+    XMEMSET(iv, 0x22, sizeof(iv));
+    XMEMSET(in, 0x33, sizeof(in));
+    XMEMSET(tag, 0, sizeof(tag));
+
+    ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
+    for (i = 0; i < XELEM_CNT(badIvSzs); i++) {
+        ExpectIntEQ(wc_AesGcmEncrypt(&aes, out, in, sizeof(in), iv,
+            badIvSzs[i], tag, sizeof(tag), NULL, 0),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    #if defined(HAVE_AES_DECRYPT) || defined(HAVE_AESGCM_DECRYPT)
+        ExpectIntEQ(wc_AesGcmDecrypt(&aes, out, in, sizeof(in), iv,
+            badIvSzs[i], tag, sizeof(tag), NULL, 0),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    #endif
+    }
+    ExpectIntEQ(wc_AesGcmEncrypt(&aes, out, in, sizeof(in), iv,
+        GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0), 0);
+    wc_AesFree(&aes);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_AesGcmEncryptDecrypt_AfalgIvSz */
+
 /*******************************************************************************
  * AES-GCM non-standard nonce lengths
  ******************************************************************************/
@@ -15607,10 +15646,10 @@ int test_wc_AesReworkDecisionCoverage(void)
     ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_AesGcmSetKey(&aes, key16, sizeof(key16)), 0);
     ExpectIntEQ(wc_AesGcmEncrypt(&aes, out, in, sizeof(in), iv,
-        sizeof(iv), tag, sizeof(tag), NULL, 0), 0);
+        GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0), 0);
     tag[0] ^= 0x01;
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, out, out, sizeof(in), iv,
-        sizeof(iv), tag, sizeof(tag), NULL, 0),
+        GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0),
         WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
     wc_AesFree(&aes);
 #endif
