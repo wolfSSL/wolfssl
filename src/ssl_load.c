@@ -3669,6 +3669,70 @@ int wolfSSL_CTX_use_certificate_chain_file_format(WOLFSSL_CTX* ctx,
 
 #ifdef USE_WINDOWS_API
 
+/* Load the CA certificates of a Windows store that are not distrusted.
+ *
+ * Assumes loaded is 0.
+ *
+ * @param [in, out] ctx         SSL context object.
+ * @param [in]      roots       Certificate store that holds trust anchors.
+ * @param [in]      disallowed  Certificate store that holds distrusted
+ *                              certificates. NULL when there is none.
+ * @param [out]     loaded      Whether CA certificates were loaded.
+ * @return  1 on success.
+ * @return  0 on failure.
+ */
+int wolfSSL_local_WinLoadStoreCerts(WOLFSSL_CTX* ctx, void* roots,
+    void* disallowed, byte* loaded)
+{
+    int ret = 1;
+    DWORD err;
+    PCCERT_CONTEXT certCtx = NULL;
+    PCCERT_CONTEXT distrusted = NULL;
+
+    if ((ctx == NULL) || (roots == NULL) || (loaded == NULL)) {
+        ret = 0;
+    }
+
+    while ((ret == 1) &&
+           ((certCtx = CertEnumCertificatesInStore((HCERTSTORE)roots,
+                certCtx)) != NULL)) {
+        distrusted = NULL;
+        if (disallowed != NULL) {
+            distrusted = CertFindCertificateInStore((HCERTSTORE)disallowed,
+                X509_ASN_ENCODING, 0, CERT_FIND_EXISTING, certCtx, NULL);
+            if (distrusted == NULL) {
+                err = GetLastError();
+                /* Any other error does not tell whether it is distrusted. */
+                if ((err != (DWORD)CRYPT_E_NOT_FOUND) &&
+                        (err != ERROR_NO_MORE_FILES)) {
+                    WOLFSSL_MSG("Failed to search cert store Disallowed.");
+                    ret = 0;
+                }
+            }
+        }
+
+        if (distrusted != NULL) {
+            WOLFSSL_MSG("Skipping distrusted cert in store ROOT.");
+            (void)CertFreeCertificateContext(distrusted);
+        }
+        else if ((ret == 1) &&
+                 (certCtx->dwCertEncodingType == X509_ASN_ENCODING) &&
+                 (ProcessBuffer(ctx, certCtx->pbCertEncoded,
+                      certCtx->cbCertEncoded, WOLFSSL_FILETYPE_ASN1, CA_TYPE,
+                      NULL, NULL, 0, GET_VERIFY_SETTING_CTX(ctx),
+                      "ROOT") == 1)) {
+            /* Set "loaded" as long as we've loaded one CA cert. */
+            *loaded = 1;
+        }
+    }
+    /* Only held when the enumeration stopped early. */
+    if (certCtx != NULL) {
+        (void)CertFreeCertificateContext(certCtx);
+    }
+
+    return ret;
+}
+
 /* Load CA certificate from Windows store.
  *
  * Assumes loaded is 0.
@@ -3681,45 +3745,43 @@ int wolfSSL_CTX_use_certificate_chain_file_format(WOLFSSL_CTX* ctx,
 static int LoadSystemCaCertsWindows(WOLFSSL_CTX* ctx, byte* loaded)
 {
     int ret = 1;
-    word32 i;
-    HANDLE handle = NULL;
-    PCCERT_CONTEXT certCtx = NULL;
-    LPCSTR storeNames[2] = {"ROOT", "CA"};
+    HCERTSTORE roots = NULL;
+    HCERTSTORE disallowed = NULL;
     HCRYPTPROV_LEGACY hProv = (HCRYPTPROV_LEGACY)NULL;
 
     if ((ctx == NULL) || (loaded == NULL)) {
         ret = 0;
     }
 
-    for (i = 0; (ret == 1) && (i < sizeof(storeNames)/sizeof(*storeNames));
-         ++i) {
-        handle = CertOpenSystemStoreA(hProv, storeNames[i]);
-        if (handle != NULL) {
-            while ((certCtx = CertEnumCertificatesInStore(handle, certCtx))
-                   != NULL) {
-                if (certCtx->dwCertEncodingType == X509_ASN_ENCODING) {
-                    if (ProcessBuffer(ctx, certCtx->pbCertEncoded,
-                          certCtx->cbCertEncoded, WOLFSSL_FILETYPE_ASN1,
-                          CA_TYPE, NULL, NULL, 0,
-                          GET_VERIFY_SETTING_CTX(ctx),
-                          storeNames[i]) == 1) {
-                        /*
-                         * Set "loaded" as long as we've loaded one CA
-                         * cert.
-                         */
-                        *loaded = 1;
-                    }
-                }
-            }
+    if (ret == 1) {
+        /* Only the root store holds trust anchors. */
+        roots = CertOpenSystemStoreA(hProv, "ROOT");
+        if (roots == NULL) {
+            WOLFSSL_MSG("Failed to open cert store ROOT.");
         }
-        else {
-            WOLFSSL_MSG_EX("Failed to open cert store %s.", storeNames[i]);
-        }
-
-        if (handle != NULL && !CertCloseStore(handle, 0)) {
-            WOLFSSL_MSG_EX("Failed to close cert store %s.", storeNames[i]);
+    }
+    if (roots != NULL) {
+        /* CertOpenSystemStoreA() would create a store that does not exist. */
+        disallowed = CertOpenStore(CERT_STORE_PROV_SYSTEM_A, 0, hProv,
+            CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG |
+            CERT_STORE_READONLY_FLAG, "Disallowed");
+        if ((disallowed == NULL) && (GetLastError() != ERROR_FILE_NOT_FOUND)) {
+            WOLFSSL_MSG("Failed to open cert store Disallowed.");
             ret = 0;
         }
+    }
+
+    if ((ret == 1) && (roots != NULL)) {
+        ret = wolfSSL_local_WinLoadStoreCerts(ctx, roots, disallowed, loaded);
+    }
+
+    if ((disallowed != NULL) && !CertCloseStore(disallowed, 0)) {
+        WOLFSSL_MSG("Failed to close cert store Disallowed.");
+        ret = 0;
+    }
+    if ((roots != NULL) && !CertCloseStore(roots, 0)) {
+        WOLFSSL_MSG("Failed to close cert store ROOT.");
+        ret = 0;
     }
 
     return ret;
