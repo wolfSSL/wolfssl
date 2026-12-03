@@ -179,7 +179,9 @@ static int wb_keygen_draw_limits(WC_RNG* rng)
             int found = 0;
             int ret;
 
-            for (attempt = 0; attempt < 8 && !found; attempt++) {
+            /* About 40% of random keys have no slot that stays in the norm
+             * bound, so allow enough keygens that a miss is negligible. */
+            for (attempt = 0; attempt < 64 && !found; attempt++) {
                 sword8* target = poly == 0 ? seedF : seedG;
                 sword8 limit = (sword8)(negative ? -16 : 16);
 
@@ -198,8 +200,10 @@ static int wb_keygen_draw_limits(WC_RNG* rng)
                         target[i] = old;
                 }
             }
-            if (!found)
+            if (!found) {
+                WB_FAIL("keygen draw test found no trim-limit candidate key");
                 goto out;
+            }
 
             for (i = 0; i < WB_FALCON_N; i++) {
                 int x = seedF[i], y = seedG[i];
