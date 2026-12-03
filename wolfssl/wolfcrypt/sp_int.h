@@ -576,9 +576,11 @@ typedef struct sp_dh_ctx {
 #if SP_WORD_SIZE < 32
     /* Maximum number of digits in a number to mul or sqr. */
     #define SP_MUL_SQR_DIGITS       (SP_INT_MAX_BITS / 2 / SP_WORD_SIZE)
-    /* Maximum value of partial in mul/sqr. */
+    /* Maximum value of partial in mul/sqr. A column sums up to
+     * SP_MUL_SQR_DIGITS products plus the carry in from the previous column,
+     * which is up to two digits. */
     #define SP_MUL_SQR_MAX_PARTIAL  \
-                                 (SP_MUL_SQR_DIGITS * ((1 << SP_WORD_SIZE) - 1))
+                           ((SP_MUL_SQR_DIGITS + 2) * ((1 << SP_WORD_SIZE) - 1))
     /* Maximum value in an sp_int_word. */
     #define SP_INT_WORD_MAX         ((1 << (SP_WORD_SIZE * 2)) - 1)
 
