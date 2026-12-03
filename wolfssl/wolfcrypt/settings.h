@@ -5355,19 +5355,21 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 /* Each SSL object keeps the certificate(s) of its SSL CTX as they were when it
  * was created, even if the CTX replaces or frees them later, as OpenSSL does.
  * The SSL holds a reference to the CTX's buffer, or a copy of it where DER
- * buffers cannot be reference counted (see WOLFSSL_DER_REFCOUNT). If this is
- * not defined then each SSL object shares a pointer to the original
- * certificate buffer owned by the SSL CTX, which must then not be replaced
- * while SSL objects made from it exist. */
-#if defined(OPENSSL_ALL) && !defined(WOLFSSL_NO_COPY_CERT)
+ * buffers cannot be reference counted (see WOLFSSL_DER_REFCOUNT). Define
+ * WOLFSSL_NO_COPY_CERT to opt out: each SSL object then shares a pointer to
+ * the original certificate buffer owned by the SSL CTX, which must not be
+ * replaced while SSL objects made from it exist. */
+#if !defined(WOLFSSL_NO_COPY_CERT) && !defined(NO_CERTS) && \
+    !defined(WOLFCRYPT_ONLY)
     #undef WOLFSSL_COPY_CERT
     #define WOLFSSL_COPY_CERT
 #endif
 
-/* As WOLFSSL_COPY_CERT, for the private key. With WOLFSSL_BLIND_PRIVATE_KEY
- * each SSL object always gets its own copy of the key, blinded with its own
- * mask. */
-#if defined(OPENSSL_ALL) && !defined(WOLFSSL_NO_COPY_KEY)
+/* As WOLFSSL_COPY_CERT, for the private keys. Define WOLFSSL_NO_COPY_KEY to
+ * opt out. With WOLFSSL_BLIND_PRIVATE_KEY each SSL object always gets its own
+ * copy of the key, blinded with its own mask. */
+#if !defined(WOLFSSL_NO_COPY_KEY) && !defined(NO_CERTS) && \
+    !defined(WOLFCRYPT_ONLY)
     #undef WOLFSSL_COPY_KEY
     #define WOLFSSL_COPY_KEY
 #endif

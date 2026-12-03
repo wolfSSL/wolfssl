@@ -4782,7 +4782,8 @@ int test_tls12_clear_keeps_borrowed_session(void)
     !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_SESSION_CACHE) && \
     defined(WOLFSSL_PEM_TO_DER) && \
     (!defined(WOLFSSL_BLIND_PRIVATE_KEY) || defined(OPENSSL_EXTRA) || \
-     defined(WOLFSSL_WPAS_SMALL))
+     defined(WOLFSSL_WPAS_SMALL) || defined(WOLFSSL_COPY_CERT) || \
+     defined(WOLFSSL_COPY_KEY))
     /* Loads PEM credentials, and needs wolfSSL_get_session() and a server
      * whose key outlives the handshake: FreeHandshakeResources() unloads a
      * key the object owns, which with blinding is its own copy, and
@@ -7545,6 +7546,10 @@ static int test_ssl_keeps_ctx_certs_one(method_provider client,
     word32 certSz = 0;
     word32 chainSz = 0;
     word32 keySz = 0;
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    byte* altKey = NULL;
+    word32 altKeySz = 0;
+#endif
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
@@ -7554,6 +7559,11 @@ static int test_ssl_keeps_ctx_certs_one(method_provider client,
         "./certs/server-cert.pem"), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s,
         "./certs/server-key.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    /* Not used by the handshake. Only kept. */
+    ExpectIntEQ(wolfSSL_CTX_use_AltPrivateKey_file(ctx_s,
+        "./certs/client-key.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         client, server), 0);
     ExpectNotNull(ssl_s);
@@ -7565,6 +7575,9 @@ static int test_ssl_keeps_ctx_certs_one(method_provider client,
         ExpectTrue(ssl_s->buffers.certChain == ctx_s->certChain);
         #ifndef WOLFSSL_BLIND_PRIVATE_KEY
         ExpectTrue(ssl_s->buffers.key == ctx_s->privateKey);
+        #ifdef WOLFSSL_DUAL_ALG_CERTS
+        ExpectTrue(ssl_s->buffers.altKey == ctx_s->altPrivateKey);
+        #endif
         #endif
     #endif
         ExpectIntEQ(test_ssl_keeps_ctx_certs_save(ssl_s->buffers.certificate,
@@ -7573,6 +7586,11 @@ static int test_ssl_keeps_ctx_certs_one(method_provider client,
             &chain, &chainSz), TEST_SUCCESS);
         ExpectIntEQ(test_ssl_keeps_ctx_certs_save(ssl_s->buffers.key,
             &key, &keySz), TEST_SUCCESS);
+    #ifdef WOLFSSL_DUAL_ALG_CERTS
+        ExpectIntNE(ssl_s->buffers.weOwnAltKey, 0);
+        ExpectIntEQ(test_ssl_keeps_ctx_certs_save(ssl_s->buffers.altKey,
+            &altKey, &altKeySz), TEST_SUCCESS);
+    #endif
     }
     /* Another SSL on the same CTX comes and goes. Letting go of what it held
      * must leave the buffers it shared with ssl_s alone. */
@@ -7585,6 +7603,10 @@ static int test_ssl_keeps_ctx_certs_one(method_provider client,
         "./certs/intermediate/server-chain-ecc.pem"), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, "./certs/ecc-key.pem",
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    ExpectIntEQ(wolfSSL_CTX_use_AltPrivateKey_file(ctx_s,
+        "./certs/ca-key.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
     wolfSSL_CTX_free(ctx_s);
     ctx_s = NULL;
 
@@ -7596,16 +7618,37 @@ static int test_ssl_keeps_ctx_certs_one(method_provider client,
             chain, chainSz), TEST_SUCCESS);
         ExpectIntEQ(test_ssl_keeps_ctx_certs_check(ssl_s->buffers.key, key,
             keySz), TEST_SUCCESS);
+    #ifdef WOLFSSL_DUAL_ALG_CERTS
+        ExpectIntEQ(test_ssl_keeps_ctx_certs_check(ssl_s->buffers.altKey,
+            altKey, altKeySz), TEST_SUCCESS);
+    #endif
     }
 
     /* And it is what the handshake runs on: the client only trusts the RSA
      * CA, and the server has to sign with the RSA key. */
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
+    /* The SSL holds on to them after the handshake, until told to unload. */
+    if (ssl_s != NULL) {
+        ExpectNotNull(ssl_s->buffers.certificate);
+        ExpectNotNull(ssl_s->buffers.certChain);
+        ExpectNotNull(ssl_s->buffers.key);
+        ExpectIntEQ(wolfSSL_UnloadCertsKeys(ssl_s), WOLFSSL_SUCCESS);
+        ExpectNull(ssl_s->buffers.certificate);
+        ExpectNull(ssl_s->buffers.certChain);
+        ExpectNull(ssl_s->buffers.key);
+    #ifdef WOLFSSL_DUAL_ALG_CERTS
+        ExpectNull(ssl_s->buffers.altKey);
+    #endif
+    }
+
     /* Freed here, as the checks above are skipped once one fails. */
     XFREE(cert, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(chain, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    XFREE(altKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);

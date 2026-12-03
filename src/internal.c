@@ -8528,7 +8528,23 @@ int SetSSL_CTX_CertsAndKeys(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     ssl->buffers.keyDevId = ctx->privateKeyDevId;
 #ifdef WOLFSSL_DUAL_ALG_CERTS
 #ifndef WOLFSSL_BLIND_PRIVATE_KEY
+#ifdef WOLFSSL_COPY_KEY
+    if (ctx->altPrivateKey != NULL) {
+        if (ssl->buffers.weOwnAltKey) {
+            FreeKeyDer(&ssl->buffers.altKey);
+        }
+        ret = ShareDer(&ssl->buffers.altKey, ctx->altPrivateKey);
+        if (ret != 0) {
+            return ret;
+        }
+        ssl->buffers.weOwnAltKey = 1;
+    }
+    else {
+        ssl->buffers.altKey   = NULL;
+    }
+#else
     ssl->buffers.altKey   = ctx->altPrivateKey;
+#endif
 #else
     if (ctx->altPrivateKey != NULL) {
         ret = AllocCopyDer(&ssl->buffers.altKey, ctx->altPrivateKey->buffer,
@@ -11278,7 +11294,10 @@ void FreeHandshakeResources(WOLFSSL* ssl)
 #endif /* !NO_DH */
 
 #if !defined(NO_CERTS) && !defined(OPENSSL_EXTRA) && \
-    !defined(WOLFSSL_WPAS_SMALL)
+    !defined(WOLFSSL_WPAS_SMALL) && !defined(WOLFSSL_COPY_CERT) && \
+    !defined(WOLFSSL_COPY_KEY)
+    /* The SSL only owns what was loaded into it. An SSL that holds references
+     * to what its CTX gave it keeps them, so wolfSSL_clear() can reuse it. */
     if (ssl->options.side != WOLFSSL_CLIENT_END) {
         wolfSSL_UnloadCertsKeys(ssl);
     }
@@ -30612,13 +30631,20 @@ fail:
     return NULL;
 }
 
+/* The request cache on the CTX is for the certificate the CTX holds now. The
+ * SSL can hold that same buffer, an older one or one of its own. */
+static int SslHasCtxCert(const WOLFSSL* ssl)
+{
+    return ssl->buffers.certificate == ssl->ctx->certificate;
+}
+
 /* Creates OCSP response and places it in variable "response". Memory
  * management for "buffer* response" is up to the caller.
  *
  * Also creates an OcspRequest in the case that ocspRequest is null or that
- * ssl->buffers.weOwnCert is set, and returns it in "*ocspRequest" for the
- * caller to free. A request created from the CTX certificate is also cached on
- * the CTX, as a copy that only GetCtxOcspRequest() reads (see
+ * the SSL does not hold the CTX certificate, and returns it in "*ocspRequest"
+ * for the caller to free. A request created from the CTX certificate is also
+ * cached on the CTX, as a copy that only GetCtxOcspRequest() reads (see
  * CopyCtxOcspRequest()). "*ocspRequest" is only written on success.
  *
  * Returns 0 on success
@@ -30648,7 +30674,7 @@ int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
         goto exit_cor;
     }
 
-    if (request == NULL || ssl->buffers.weOwnCert) {
+    if (request == NULL || !SslHasCtxCert(ssl)) {
         DerBuffer* der = ssl->buffers.certificate;
             WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
 
@@ -30676,7 +30702,7 @@ int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
          * Not being able to cache is not an error: all that is lost is the
          * reuse by later connections on this CTX. Failing the handshake over a
          * missed optimization would be the worse outcome. */
-        if (ret == 0 && !ssl->buffers.weOwnCert) {
+        if (ret == 0 && SslHasCtxCert(ssl)) {
             wolfSSL_Mutex* ocspLock = GetCtxOcspLock(ssl->ctx);
             OcspRequest*   cached = NULL;
 
@@ -31565,7 +31591,7 @@ static OcspRequest* GetCtxOcspRequest(WOLFSSL* ssl)
     wolfSSL_Mutex* ocspLock = GetCtxOcspLock(ssl->ctx);
     OcspRequest*   request  = NULL;
 
-    if (ssl->buffers.weOwnCert) {
+    if (!SslHasCtxCert(ssl)) {
         /* Not the certificate the cache was built from. */
     }
     else if (ocspLock == NULL) {
