@@ -18814,11 +18814,10 @@ static int x509v3_conf_basic_constraints(WOLFSSL_X509* cert, char* value,
     cert->isCa = (byte)ca;
     cert->basicConstCrit = (byte)crit;
     cert->basicConstSet = 1;
-    if (pathLen >= 0) {
-        cert->pathLength = (word32)pathLen;
-        cert->pathLengthSet = 1;
-        cert->basicConstPlSet = 1;
-    }
+    /* Replace any existing constraint: no pathlen means no limit. */
+    cert->pathLength = (pathLen >= 0) ? (word32)pathLen : 0;
+    cert->pathLengthSet = (pathLen >= 0) ? 1 : 0;
+    cert->basicConstPlSet = (pathLen >= 0) ? 1 : 0;
     return WOLFSSL_SUCCESS;
 }
 
