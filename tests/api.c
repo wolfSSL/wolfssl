@@ -24409,7 +24409,7 @@ static int test_wolfSSL_d2i_SSL_SESSION_bounds_check(void)
 /* Verify wc_MlDsaKey auto-detects expectedLevel from a SPKI/PKCS#8 DER
  * buffer. If presetLevel is non-zero, set it on the key first to also
  * exercise the match/mismatch check. Returns 0 on match. */
-static int check_mldsa_der_level(const byte* der, word32 derSz,
+static WC_MAYBE_UNUSED int check_mldsa_der_level(const byte* der, word32 derSz,
     byte expectedLevel, int isPrivate, byte presetLevel)
 {
     wc_MlDsaKey key;
@@ -24447,7 +24447,11 @@ static int check_mldsa_der_level(const byte* der, word32 derSz,
     else
 #endif
     {
+    #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
         rc = wc_MlDsaKey_PublicKeyDecode(&key, der, derSz, &idx);
+    #else
+        rc = NOT_COMPILED_IN;
+    #endif
     }
 
     if (rc == 0) {
@@ -25137,6 +25141,7 @@ static int test_wolfSSL_d2i_PrivateKeys_bio(void)
     BIO_free(bio);
     bio = NULL;
 
+#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
     /* ML-DSA-44 PrivateKey test (LAMPS PKCS#8 seed-priv DER) */
     ExpectNotNull(bio = BIO_new(BIO_s_mem()));
     ExpectIntGT(BIO_write(bio, mldsa44_seed_priv,
@@ -25148,7 +25153,6 @@ static int test_wolfSSL_d2i_PrivateKeys_bio(void)
     BIO_free(bio);
     bio = NULL;
 
-#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
     /* ML-DSA-44 PrivateKey test (LAMPS PKCS#8 seed-only DER) --
      * requires wc_dilithium_make_key_from_seed to expand the seed. */
     ExpectNotNull(bio = BIO_new(BIO_s_mem()));
@@ -25212,6 +25216,7 @@ static int test_wolfSSL_d2i_PrivateKeys_bio(void)
     BIO_free(bio);
     bio = NULL;
 
+#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
     /* ML-DSA-65 PrivateKey test (LAMPS PKCS#8 seed-priv DER) */
     ExpectNotNull(bio = BIO_new(BIO_s_mem()));
     ExpectIntGT(BIO_write(bio, mldsa65_seed_priv,
@@ -25223,7 +25228,6 @@ static int test_wolfSSL_d2i_PrivateKeys_bio(void)
     BIO_free(bio);
     bio = NULL;
 
-#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
     /* ML-DSA-65 PrivateKey test (LAMPS PKCS#8 seed-only DER) --
      * requires wc_dilithium_make_key_from_seed to expand the seed. */
     ExpectNotNull(bio = BIO_new(BIO_s_mem()));
@@ -25287,6 +25291,7 @@ static int test_wolfSSL_d2i_PrivateKeys_bio(void)
     BIO_free(bio);
     bio = NULL;
 
+#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
     /* ML-DSA-87 PrivateKey test (LAMPS PKCS#8 seed-priv DER) */
     ExpectNotNull(bio = BIO_new(BIO_s_mem()));
     ExpectIntGT(BIO_write(bio, mldsa87_seed_priv,
@@ -25298,7 +25303,6 @@ static int test_wolfSSL_d2i_PrivateKeys_bio(void)
     BIO_free(bio);
     bio = NULL;
 
-#ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
     /* ML-DSA-87 PrivateKey test (LAMPS PKCS#8 seed-only DER) --
      * requires wc_dilithium_make_key_from_seed to expand the seed. */
     ExpectNotNull(bio = BIO_new(BIO_s_mem()));

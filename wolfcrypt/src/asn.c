@@ -31303,11 +31303,15 @@ static int EncodePublicKey(int keyType, byte* output, int outLen,
         case ML_DSA_44_KEY:
         case ML_DSA_65_KEY:
         case ML_DSA_87_KEY:
+        #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
             ret = wc_MlDsaKey_PublicKeyToDer(mldsaKey, output,
                                               (word32)outLen, 1);
             if (ret <= 0) {
                 ret = PUBLIC_KEY_E;
             }
+        #else
+            ret = NOT_COMPILED_IN;
+        #endif
             break;
     #endif /* WOLFSSL_HAVE_MLDSA */
     #if defined(WOLFSSL_HAVE_FRODOKEM) && !defined(WOLFSSL_FRODOKEM_NO_ASN1)
@@ -34406,7 +34410,8 @@ static int SetKeyIdFromPublicKey(Cert *cert, RsaKey *rsakey, ecc_key *eckey,
                                             0);
     }
 #endif
-#if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_ASN1)
+#if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
+    defined(WOLFSSL_MLDSA_PUBLIC_KEY)
     if (mldsaKey != NULL) {
         bufferSz = wc_MlDsaKey_PublicKeyToDer(mldsaKey, buf,
                                                MAX_PUBLIC_KEY_SZ, 0);

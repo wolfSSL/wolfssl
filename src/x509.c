@@ -13779,7 +13779,7 @@ static int CertFromX509(Cert* cert, WOLFSSL_X509* x509)
             key = (void*)falcon;
         }
     #endif
-    #if defined(WOLFSSL_HAVE_MLDSA)
+    #if defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
         if ((x509->pubKeyOID == ML_DSA_44k) ||
             (x509->pubKeyOID == ML_DSA_65k) ||
             (x509->pubKeyOID == ML_DSA_87k)

@@ -1281,7 +1281,11 @@ static int d2iTryMlDsaKey(WOLFSSL_EVP_PKEY** out, const unsigned char* mem,
         else
     #endif
         {
+        #if defined(WOLFSSL_MLDSA_PUBLIC_KEY)
             rc = wc_MlDsaKey_ImportPubRaw(mldsa, mem, inSz);
+        #else
+            rc = NOT_COMPILED_IN;
+        #endif
         }
         if (rc == 0) {
             isMlDsa = 1;
@@ -1308,7 +1312,11 @@ static int d2iTryMlDsaKey(WOLFSSL_EVP_PKEY** out, const unsigned char* mem,
         else
     #endif
         {
+        #if defined(WOLFSSL_MLDSA_PUBLIC_KEY)
             rc = wc_MlDsaKey_PublicKeyDecode(mldsa, mem, inSz, &keyIdx);
+        #else
+            rc = NOT_COMPILED_IN;
+        #endif
         }
         if (rc == 0) {
             isMlDsa = 1;
