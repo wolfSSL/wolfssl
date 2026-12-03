@@ -669,11 +669,16 @@ static int wb_reject_unverified_crl(void)
         goto done;
     }
 
-    /* An unverified entry is eligible for normal duplicate handling. */
+    /* A higher-numbered unverified CRL can replace an unverified entry. */
     if (wolfSSL_CertManagerFreeCRL(cm) != WOLFSSL_SUCCESS ||
         wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) != WOLFSSL_SUCCESS ||
+        ProcessFile(NULL, oldPath, WOLFSSL_FILETYPE_PEM, CRL_TYPE, NULL, 0,
+            cm->crl, NO_VERIFY) != WOLFSSL_SUCCESS ||
+        cm->crl->crlList == NULL || cm->crl->crlList->verified != 0 ||
         BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1, NO_VERIFY) !=
             WOLFSSL_SUCCESS ||
+        cm->crl->crlList == NULL || cm->crl->crlList->verified != 0 ||
+        cm->crl->crlList->next != NULL ||
         BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1, NO_VERIFY) !=
             WC_NO_ERR_TRACE(DUPE_ENTRY_E)) {
         goto done;
