@@ -6654,10 +6654,10 @@ int test_dtls12_nonblock_ocsp(void)
 }
 #endif
 
-/* WOLFSSL_COPY_CERT (implied by OPENSSL_ALL) gives every WOLFSSL its own
- * reference to, or copy of, the CTX certificate, which sets
- * ssl->buffers.weOwnCert and takes the CTX request cache out of play entirely -
- * there is nothing to test in that configuration. */
+/* The CTX request cache is only used by a WOLFSSL that holds the certificate
+ * buffer of the CTX. With WOLFSSL_COPY_CERT that needs WOLFSSL_DER_REFCOUNT:
+ * otherwise every WOLFSSL has its own copy, which takes the cache out of play
+ * entirely - there is nothing to test in that configuration. */
 #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_SERVER) && \
@@ -6776,7 +6776,8 @@ int test_ocsp_status_verify_cb_would_block(void)
 #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_TLS_EXTENSIONS) && !defined(NO_WOLFSSL_SERVER) &&    \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) &&                  \
-    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_COPY_CERT) &&      \
+    !defined(WOLFSSL_NO_TLS12) &&                                     \
+    (!defined(WOLFSSL_COPY_CERT) || defined(WOLFSSL_DER_REFCOUNT)) && \
     !defined(NO_FILESYSTEM) && !defined(NO_CERTS) &&                  \
     !defined(NO_RSA) && !defined(NO_SHA) && \
     !defined(NO_ASN_TIME)

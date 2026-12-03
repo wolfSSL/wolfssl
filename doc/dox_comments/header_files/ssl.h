@@ -1953,6 +1953,11 @@ int wolfSSL_is_static_memory(WOLFSSL* ssl,
     SSL_FILETYPE_ASN1 or SSL_FILETYPE_PEM.  Please see the examples
     for proper usage.
 
+    WOLFSSL objects already created from this context keep the certificate
+    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_CERT
+    they point at the certificate of the context instead, which must then not
+    be replaced while they exist.
+
     \return SSL_SUCCESS upon success.
     \return SSL_FAILURE If the function call fails, possible causes might
     include the file is in the wrong format, or the wrong format has been
@@ -2002,6 +2007,11 @@ int wolfSSL_CTX_use_certificate_file(WOLFSSL_CTX* ctx, const char* file,
     or WOLF_CRYPTO_CB and register a crypto callback using
     wc_CryptoCb_RegisterDevice and set the associated devId using
     wolfSSL_CTX_SetDevId.
+
+    WOLFSSL objects already created from this context keep the private key
+    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_KEY
+    they point at the private key of the context instead, which must then not
+    be replaced while they exist.
 
     \return SSL_SUCCESS upon success.
     \return SSL_FAILURE The file is in the wrong format, or the wrong format
@@ -2300,6 +2310,11 @@ int wolfSSL_CTX_trust_peer_cert(WOLFSSL_CTX* ctx, const char* file, int type);
     is provided by the file argument, and must contain PEM-formatted
     certificates. This function will process up to MAX_CHAIN_DEPTH
     (default = 9, defined in internal.h) certificates, plus the subject cert.
+
+    WOLFSSL objects already created from this context keep the certificate
+    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_CERT
+    they point at the certificate of the context instead, which must then not
+    be replaced while they exist.
 
     \return SSL_SUCCESS upon success
     \return SSL_FAILURE If the function call fails, possible causes might
@@ -10674,6 +10689,11 @@ int wolfSSL_CTX_load_verify_chain_buffer_format(WOLFSSL_CTX* ctx,
     type of the buffer; SSL_FILETYPE_ASN1 or SSL_FILETYPE_PEM.  Please
     see the examples for proper usage.
 
+    WOLFSSL objects already created from this context keep the certificate
+    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_CERT
+    they point at the certificate of the context instead, which must then not
+    be replaced while they exist.
+
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
     \return SSL_BAD_FILE will be returned if the file doesn’t exist,
@@ -10721,6 +10741,11 @@ int wolfSSL_CTX_use_certificate_buffer(WOLFSSL_CTX* ctx,
     provided by the in argument of size sz.  format specifies the format type
     of the buffer; SSL_FILETYPE_ASN1or SSL_FILETYPE_PEM.  Please see the
     examples for proper usage.
+
+    WOLFSSL objects already created from this context keep the private key
+    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_KEY
+    they point at the private key of the context instead, which must then not
+    be replaced while they exist.
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -10771,6 +10796,11 @@ int wolfSSL_CTX_use_PrivateKey_buffer(WOLFSSL_CTX* ctx,
     The buffer is provided by the in argument of size sz.  The buffer must
     be in PEM format and start with the subject’s certificate, ending with
     the root certificate. Please see the examples for proper usage.
+
+    WOLFSSL objects already created from this context keep the certificate
+    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_CERT
+    they point at the certificate of the context instead, which must then not
+    be replaced while they exist.
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -10956,6 +10986,8 @@ int wolfSSL_use_certificate_chain_buffer(WOLFSSL* ssl,
     \ingroup CertsKeys
 
     \brief This function unloads any certificates or keys that SSL owns.
+    That includes the ones it took from its context when it was created,
+    unless wolfSSL was built with WOLFSSL_NO_COPY_CERT and WOLFSSL_NO_COPY_KEY.
 
     \return SSL_SUCCESS - returned if the function executed successfully.
     \return BAD_FUNC_ARG - returned if the WOLFSSL object is NULL.
