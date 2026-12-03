@@ -4211,6 +4211,10 @@ int wolfSSL_RAND_pseudo_bytes(unsigned char* buf, int num)
     }
 #endif
 
+    /* wc_PRF() rejects a zero length; OpenSSL returns success */
+    if (num == 0)
+        return WOLFSSL_SUCCESS;
+
 #ifdef WOLFSSL_HAVE_PRF
     /* wc_PRF() takes a wc_MACAlgorithm */
     #ifndef NO_SHA256

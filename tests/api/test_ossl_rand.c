@@ -287,8 +287,9 @@ int test_wolfSSL_RAND_pseudo_bytes(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA)
-    const int size1 = RNG_MAX_BLOCK_LEN;        /* in bytes */
-    const int size2 = RNG_MAX_BLOCK_LEN * 2;    /* in bytes */
+    /* use small sizes: wc_PRF() rehashes the whole seed for each output block */
+    const int size1 = 32;    /* in bytes */
+    const int size2 = 64;    /* in bytes */
     byte *my_buf = NULL;
 #if defined(HAVE_GETPID) && !defined(__MINGW64__) && !defined(__MINGW32__)
     const byte canary = 0x5A;
@@ -305,6 +306,7 @@ int test_wolfSSL_RAND_pseudo_bytes(void)
         DYNAMIC_TYPE_TMP_BUFFER));
     ExpectNotNull(XMEMSET(my_buf, 0, size2));
 
+    ExpectIntEQ(RAND_pseudo_bytes(my_buf, 0), 1);
     ExpectIntEQ(RAND_pseudo_bytes(my_buf, size1), 1);
     ExpectIntEQ(RAND_pseudo_bytes(my_buf, size2), 1);
 #if !defined(HAVE_GETPID) || defined(__MINGW64__) || defined(__MINGW32__)
