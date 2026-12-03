@@ -368,7 +368,7 @@ int wolfssl_priv_der_blind(WC_RNG* rng, DerBuffer* key, DerBuffer** mask)
 
 void wolfssl_priv_der_blind_toggle(DerBuffer* key, const DerBuffer* mask)
 {
-    if ((key != NULL) && (mask != NULL)) {
+    if ((key != NULL) && (mask != NULL) && (mask->length == key->length)) {
         xorbuf(key->buffer, mask->buffer, mask->length);
     }
 }
