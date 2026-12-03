@@ -1588,6 +1588,10 @@ int test_wolfSSL_PKCS7_SIGNED_new(void)
 
     ExpectNotNull(pkcs7 = PKCS7_SIGNED_new());
     ExpectIntEQ(pkcs7->contentOID, SIGNED_DATA);
+    ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
+    /* Nothing decoded yet, so not a detached signature. */
+    ExpectIntEQ(PKCS7_get_detached(pkcs7), 0);
+    ExpectIntEQ(PKCS7_is_detached(pkcs7), 0);
 
     PKCS7_SIGNED_free(pkcs7);
 #endif
