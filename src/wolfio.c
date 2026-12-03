@@ -688,6 +688,7 @@ int EmbedReceiveFrom(WOLFSSL *ssl, char *buf, int sz, void *ctx)
     XSOCKLENT peerSz = 0;
 #ifndef NO_ASN_TIME
     word32 start = 0;
+    byte timeoutArmed = (byte)(dtls_timeout > 0);
 #elif !defined(DTLS_RECEIVEFROM_NO_TIMEOUT_ON_INVALID_PEER)
     word32 invalidPeerPackets = 0;
 #endif
@@ -770,7 +771,10 @@ int EmbedReceiveFrom(WOLFSSL *ssl, char *buf, int sz, void *ctx)
             else {
                 dtls_timeout -= (int) (LowResTimer() - start);
                 start = LowResTimer();
-                if (dtls_timeout < 0 || dtls_timeout > DTLS_TIMEOUT_MAX)
+                /* An armed timeout that ran out exactly would otherwise become
+                 * a zero SO_RCVTIMEO, which waits with no timeout at all. */
+                if (dtls_timeout < 0 || dtls_timeout > DTLS_TIMEOUT_MAX ||
+                        (dtls_timeout == 0 && timeoutArmed))
                     return WOLFSSL_CBIO_ERR_TIMEOUT;
             }
 #endif

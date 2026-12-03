@@ -3670,6 +3670,124 @@ int test_dtls_memio_wolfio_stateless(void)
     return EXPECT_RESULT();
 }
 
+/* LowResTimer() reads wc_Time() only on the hosted POSIX timer path. */
+#if defined(WOLFSSL_DTLS) && defined(USE_WOLFSSL_IO) && !defined(NO_ASN) && \
+    !defined(NO_ASN_TIME) && !defined(USE_WINDOWS_API) && \
+    !defined(USER_TICKS) && !defined(WOLFSSL_OPTEE) && \
+    !defined(WOLFSSL_ZEPHYR) && !defined(WOLFSSL_LINUXKM) && \
+    (defined(__unix__) || defined(__APPLE__)) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+#define TEST_DTLS_RECVFROM_TIMEOUT
+static time_t test_dtls_rf_now;
+static int test_dtls_rf_calls;
+static int test_dtls_rf_untimed;
+static int test_dtls_rf_peerOnCall;
+
+static time_t test_dtls_rf_time_cb(time_t* t)
+{
+    if (t != NULL)
+        *t = test_dtls_rf_now;
+    return test_dtls_rf_now;
+}
+
+/* Answer a read with a datagram from a stranger once the whole receive timeout
+ * armed on the socket has passed, or from the peer on call peerOnCall. */
+static ssize_t test_dtls_rf_recvfrom(int sockfd, void* buf, size_t len,
+    int flags, void* src_addr, void* addrlen)
+{
+    struct timeval tv;
+    socklen_t tvLen = (socklen_t)sizeof(tv);
+    SOCKADDR_IN* from = (SOCKADDR_IN*)src_addr;
+
+    (void)flags;
+    test_dtls_rf_calls++;
+    XMEMSET(&tv, 0, sizeof(tv));
+    if ((getsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &tv, &tvLen) != 0) ||
+            (test_dtls_rf_calls > 8) || (len == 0) || (from == NULL) ||
+            (addrlen == NULL)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if ((tv.tv_sec == 0) && (tv.tv_usec == 0)) {
+        /* A real socket would now wait forever. */
+        test_dtls_rf_untimed = 1;
+        if (test_dtls_rf_peerOnCall == 0) {
+            errno = EAGAIN;
+            return -1;
+        }
+    }
+    test_dtls_rf_now += tv.tv_sec;
+    XMEMSET(from, 0, sizeof(*from));
+    from->sin_family = AF_INET;
+    from->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    from->sin_port = htons(
+        (test_dtls_rf_calls == test_dtls_rf_peerOnCall) ? 2 : 1);
+    *(socklen_t*)addrlen = (socklen_t)sizeof(*from);
+    ((byte*)buf)[0] = 0;
+    return 1;
+}
+#endif /* TEST_DTLS_RECVFROM_TIMEOUT */
+
+/* A blocking DTLS read whose receive timeout runs out exactly while datagrams
+ * from other peers are dropped reports the timeout instead of waiting on the
+ * socket with no timeout. A timeout configured as zero still waits. */
+int test_dtls_recvfrom_timeout_expired(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS_RECVFROM_TIMEOUT) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    SOCKET_T fd = SOCKET_INVALID;
+    SOCKADDR_IN peer;
+    char buf[64];
+
+    test_dtls_rf_now = 1000;
+    test_dtls_rf_calls = 0;
+    test_dtls_rf_untimed = 0;
+    test_dtls_rf_peerOnCall = 0;
+    XMEMSET(&peer, 0, sizeof(peer));
+    peer.sin_family = AF_INET;
+    peer.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    peer.sin_port = htons(2);
+
+    fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    ExpectIntNE(fd, SOCKET_INVALID);
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_fd(ssl, fd), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls_set_peer(ssl, &peer, (unsigned int)sizeof(peer)),
+        WOLFSSL_SUCCESS);
+    if (ssl != NULL)
+        wolfSSL_SetRecvFrom(ssl, test_dtls_rf_recvfrom);
+    ExpectIntEQ(wc_SetTimeCb(test_dtls_rf_time_cb), 0);
+
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(EmbedReceiveFrom(ssl, buf, (int)sizeof(buf),
+            wolfSSL_GetIOReadCtx(ssl)), WOLFSSL_CBIO_ERR_TIMEOUT);
+    }
+    ExpectIntEQ(test_dtls_rf_untimed, 0);
+    ExpectIntEQ(test_dtls_rf_calls, 1);
+
+    test_dtls_rf_calls = 0;
+    test_dtls_rf_peerOnCall = 2;
+    ExpectIntEQ(wolfSSL_dtls_set_timeout_init(ssl, 0), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(EmbedReceiveFrom(ssl, buf, (int)sizeof(buf),
+            wolfSSL_GetIOReadCtx(ssl)), 1);
+    }
+    ExpectIntEQ(test_dtls_rf_calls, 2);
+    ExpectIntEQ(test_dtls_rf_untimed, 1);
+
+    wc_SetTimeCb(NULL);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    if (fd != SOCKET_INVALID)
+        CloseSocket(fd);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A datagram from an address other than the learned peer is dropped and the
  * session stays usable. */
 int test_dtls_memio_wolfio_invalid_peer(void)
