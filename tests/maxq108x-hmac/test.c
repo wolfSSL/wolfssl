@@ -42,11 +42,18 @@ typedef struct TestVector {
     int         type;
 } TestVector;
 
-/* Set when the device takes the HMAC update and final calls. */
+/* Set when the device takes SHA-256 calls. */
 static int devActive = 0;
+/* Set when the device takes the HMAC update and final calls. */
+static int devHmac = 0;
+/* Set when the device computes the digest of each SHA-256 it finalizes. */
+static int devDigest = 0;
+/* Device SHA-256 starts left before it reports busy, -1 for no limit. */
+static int devStartsLeft = -1;
 /* Device hashes started and not yet finalized or freed. */
 static int devHashOpen = 0;
 static int devHmacCalls = 0;
+static wc_Sha256 devSha256;
 
 void wc_MAXQ10XX_Sha256Copy(wc_Sha256* sha256)
 {
@@ -66,31 +73,49 @@ void wc_MAXQ10XX_Sha256Free(wc_Sha256* sha256)
 }
 
 /* Like the device, keeps a SHA-256 open from its first update until it is
- * finalized or freed, and leaves the digest to software. */
-static int test_dev_sha256(wc_Sha256* sha256, const byte* in,
-    const byte* digest)
+ * finalized or freed. A busy device moves the hash to software for good. */
+static int test_dev_sha256(wc_Sha256* sha256, const byte* in, word32 inSz,
+    byte* digest)
 {
+    int ret = 0;
+    int done = 0;
+
     if (!sha256->maxq_ctx.soft_hash) {
         if ((in != NULL) && !sha256->maxq_ctx.hash_running) {
-            if (devHashOpen > 0) {
+            if ((devHashOpen > 0) || (devStartsLeft == 0)) {
                 sha256->maxq_ctx.soft_hash = 1;
             }
             else {
                 sha256->maxq_ctx.hash_running = 1;
                 devHashOpen++;
+                if (devStartsLeft > 0) {
+                    devStartsLeft--;
+                }
+                ret = wc_InitSha256(&devSha256);
             }
         }
-        else if ((digest != NULL) && sha256->maxq_ctx.hash_running) {
+        if ((ret == 0) && (in != NULL) && sha256->maxq_ctx.hash_running) {
+            ret = wc_Sha256Update(&devSha256, in, inSz);
+        }
+        else if ((ret == 0) && (digest != NULL) &&
+                sha256->maxq_ctx.hash_running) {
             sha256->maxq_ctx.hash_running = 0;
             devHashOpen--;
+            if (devDigest) {
+                ret = wc_Sha256Final(&devSha256, digest);
+                done = 1;
+            }
         }
     }
-    return CRYPTOCB_UNAVAILABLE;
+    if ((ret == 0) && !done) {
+        ret = CRYPTOCB_UNAVAILABLE;
+    }
+    return ret;
 }
 
 static int test_dev_cb(int devId, wc_CryptoInfo* info, void* ctx)
 {
-    int ret = CRYPTOCB_UNAVAILABLE;
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     int tagSz;
 
     (void)devId;
@@ -102,9 +127,9 @@ static int test_dev_cb(int devId, wc_CryptoInfo* info, void* ctx)
     else if ((info->algo_type == WC_ALGO_TYPE_HASH) &&
             (info->hash.type == WC_HASH_TYPE_SHA256)) {
         ret = test_dev_sha256(info->hash.sha256, info->hash.in,
-            info->hash.digest);
+            info->hash.inSz, info->hash.digest);
     }
-    else if ((info->algo_type == WC_ALGO_TYPE_HMAC) &&
+    else if (devHmac && (info->algo_type == WC_ALGO_TYPE_HMAC) &&
             !WC_CRYPTOCB_HMAC_IS_ONESHOT(info)) {
         devHmacCalls++;
         tagSz = wc_HmacSizeByType(info->hmac.macType);
@@ -151,7 +176,7 @@ static int test_wrong_key(const TestVector* v)
     XMEMCPY(key, v->key, v->keySz);
     key[0] ^= 0x01;
     ret = test_tag(INVALID_DEVID, v, key);
-    if (ret == MAC_CMP_FAILED_E) {
+    if (ret == WC_NO_ERR_TRACE(MAC_CMP_FAILED_E)) {
         ret = 0;
     }
     else if (ret == 0) {
@@ -187,6 +212,37 @@ static int test_dev_hmac(const TestVector* v)
         }
         wc_HmacFree(&hmac);
     }
+
+    return ret;
+}
+
+/* Returns 0 when two HMACs with one key give the vector's tag while the device
+ * finalizes its first starts SHA-256 hashes and then is busy. */
+static int test_dev_fallback(const TestVector* v, int starts)
+{
+    Hmac hmac;
+    byte tag[WC_MAX_DIGEST_SIZE];
+    int  ret;
+    int  i;
+
+    devDigest = 1;
+    devStartsLeft = starts;
+    ret = wc_HmacInit(&hmac, NULL, MAXQ_DEVICE_ID);
+    if (ret == 0) {
+        ret = wc_HmacSetKey(&hmac, v->type, v->key, v->keySz);
+        for (i = 0; (ret == 0) && (i < 2); i++) {
+            ret = wc_HmacUpdate(&hmac, v->msg, v->msgSz);
+            if (ret == 0) {
+                ret = wc_HmacFinal(&hmac, tag);
+            }
+            if ((ret == 0) && (XMEMCMP(tag, v->tag, v->tagSz) != 0)) {
+                ret = MAC_CMP_FAILED_E;
+            }
+        }
+        wc_HmacFree(&hmac);
+    }
+    devDigest = 0;
+    devStartsLeft = -1;
 
     return ret;
 }
@@ -239,6 +295,7 @@ int main(void)
     };
     int ret = 0;
     int i;
+    int starts;
 
     XMEMSET(longKey, 0xaa, sizeof(longKey));
     /* wc_port.c is not built, so this stands in for wolfCrypt_Init(). */
@@ -260,8 +317,16 @@ int main(void)
         ret = test_tag(MAXQ_DEVICE_ID, &vectors[i], vectors[i].key);
     }
 
-    /* A device that takes the HMAC. */
+    /* A device that hashes, then is busy and leaves the rest to software. */
     devActive = 1;
+    for (starts = 0; (ret == 0) && (starts <= 4); starts++) {
+        for (i = 0; (ret == 0) && (i < TEST_VECTOR_CNT); i++) {
+            ret = test_dev_fallback(&vectors[i], starts);
+        }
+    }
+
+    /* A device that takes the HMAC. */
+    devHmac = 1;
     for (i = 0; (ret == 0) && (i < TEST_VECTOR_CNT); i++) {
         ret = test_dev_hmac(&vectors[i]);
     }

@@ -2564,6 +2564,11 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         #endif
         {
             ret = wc_CryptoCb_Sha256Hash(sha256, NULL, 0, hash);
+        #ifdef WOLFSSL_MAXQ10XX_CRYPTO
+            /* The MAXQ port also feeds updates to software, so reset that. */
+            if (ret == 0)
+                ret = InitSha256(sha256);
+        #endif
             if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
                 return ret;
             /* fall-through when unavailable */
