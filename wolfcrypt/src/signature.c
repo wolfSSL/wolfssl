@@ -31,6 +31,12 @@
 #ifndef NO_RSA
 #include <wolfssl/wolfcrypt/rsa.h>
 #endif
+#ifdef NO_INLINE
+    #include <wolfssl/wolfcrypt/misc.h>
+#else
+    #define WOLFSSL_MISC_INCLUDED
+    #include <wolfcrypt/src/misc.c>
+#endif
 
 /* Signature wrapper disabled check (NO_SIG_WRAPPER set by signature.h) */
 #ifndef NO_SIG_WRAPPER
@@ -46,20 +52,59 @@
     #endif
 #endif
 
+/* Nominal digest size in bytes, used to rate hash strength whether or not
+ * the hash is compiled in. MD5||SHA-1 is no stronger than SHA-1. */
+static int wc_SignatureHashNominalSize(enum wc_HashType hash_type)
+{
+    switch (hash_type) {
+        case WC_HASH_TYPE_MD2:
+        case WC_HASH_TYPE_MD4:
+        case WC_HASH_TYPE_MD5:
+            return 16;
+        case WC_HASH_TYPE_SHA:
+        case WC_HASH_TYPE_MD5_SHA:
+            return 20;
+        case WC_HASH_TYPE_SHA224:
+        case WC_HASH_TYPE_SHA512_224:
+        case WC_HASH_TYPE_SHA3_224:
+            return 28;
+        case WC_HASH_TYPE_SHA256:
+        case WC_HASH_TYPE_SHA512_256:
+        case WC_HASH_TYPE_SHA3_256:
+        case WC_HASH_TYPE_SM3:
+        case WC_HASH_TYPE_BLAKE2S:
+        case WC_HASH_TYPE_SHAKE128:
+            return 32;
+        case WC_HASH_TYPE_SHA384:
+        case WC_HASH_TYPE_SHA3_384:
+            return 48;
+        case WC_HASH_TYPE_SHA512:
+        case WC_HASH_TYPE_SHA3_512:
+        case WC_HASH_TYPE_BLAKE2B:
+        case WC_HASH_TYPE_SHAKE256:
+            return 64;
+        case WC_HASH_TYPE_NONE:
+        default:
+            return 0;
+    }
+}
+
 static int wc_SignatureCheckHashStrength(enum wc_HashType hash_type)
 {
-    int min_sz, this_sz;
+    int ret;
+    int min_sz;
 
-    min_sz = wc_HashGetDigestSize(WC_SIG_MIN_HASH_TYPE);
-    if (min_sz < 0) {
-        /* configured floor not compiled in - skip enforcement */
-        return 0;
+    /* The requested hash must be compiled in */
+    ret = wc_HashGetDigestSize(hash_type);
+    if (ret < 0) {
+        return ret;
     }
-    this_sz = wc_HashGetDigestSize(hash_type);
-    if (this_sz < 0) {
-        return this_sz;
+    min_sz = wc_SignatureHashNominalSize(WC_SIG_MIN_HASH_TYPE);
+    if (min_sz == 0) {
+        WOLFSSL_MSG("wc_Signature*: invalid WC_SIG_MIN_HASH_TYPE");
+        return BAD_FUNC_ARG;
     }
-    if (this_sz < min_sz) {
+    if (wc_SignatureHashNominalSize(hash_type) < min_sz) {
         WOLFSSL_MSG("wc_Signature*: hash weaker than WC_SIG_MIN_HASH_TYPE");
         return BAD_FUNC_ARG;
     }
@@ -130,6 +175,10 @@ int wc_SignatureGetSize(enum wc_SignatureType sig_type,
     /* Suppress possible unused args if all signature types are disabled */
     (void)key;
     (void)key_len;
+
+    if (key == NULL) {
+        return BAD_FUNC_ARG;
+    }
 
     switch(sig_type) {
         case WC_SIGNATURE_TYPE_ECC:
@@ -210,9 +259,16 @@ int wc_SignatureVerifyHash(
     }
 
     /* Validate signature len (1 to max is okay) */
-    if ((int)sig_len > wc_SignatureGetSize(sig_type, key, key_len)) {
+    ret = wc_SignatureGetSize(sig_type, key, key_len);
+    if (ret < 0 || sig_len > (word32)ret) {
         WOLFSSL_MSG("wc_SignatureVerify: Invalid sig type/len");
         return BAD_FUNC_ARG;
+    }
+
+    /* Reject hashes weaker than WC_SIG_MIN_HASH_TYPE (default SHA-256) */
+    ret = wc_SignatureCheckHashStrength(hash_type);
+    if (ret != 0) {
+        return ret;
     }
 
     /* Validate hash size */
@@ -295,9 +351,26 @@ int wc_SignatureVerifyHash(
                     ret = wc_AsyncWait(ret, &((RsaKey*)key)->asyncDev,
                         WC_ASYNC_FLAG_CALL_AGAIN);
                 #endif
-                if (ret >= 0)
+                if (ret >= 0) {
+                #if defined(WC_RSA_NONBLOCK) && !defined(WOLFSSL_NO_MALLOC) && \
+                    !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+                    !defined(WOLFSSL_RSA_VERIFY_INLINE)
+                    /* A non-blocking operation resumes across calls, so the
+                     * key must own its working buffer rather than this
+                     * function's temporary one. */
+                    if (((RsaKey*)key)->nb != NULL) {
+                        ret = wc_RsaSSL_Verify(sig, sig_len, plain_data,
+                            plain_len, (RsaKey*)key);
+                        if (ret >= 0)
+                            plain_ptr = plain_data;
+                    }
+                    else
+                #endif
+                    {
                         ret = wc_RsaSSL_VerifyInline(plain_data, sig_len,
                             &plain_ptr, (RsaKey*)key);
+                    }
+                }
                 } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
                 if (ret >= 0 && plain_ptr) {
                     if ((word32)ret == hash_len &&
@@ -315,7 +388,7 @@ int wc_SignatureVerifyHash(
             else {
                 ret = MEMORY_E;
             }
-            if (ret != 0) {
+            if (ret != 0 && ret != WC_NO_ERR_TRACE(MP_WOULDBLOCK)) {
                 WOLFSSL_MSG("RSA Signature Verify failed!");
             }
 #else
@@ -355,7 +428,8 @@ int wc_SignatureVerify(
     }
 
     /* Validate signature len (1 to max is okay) */
-    if ((int)sig_len > wc_SignatureGetSize(sig_type, key, key_len)) {
+    ret = wc_SignatureGetSize(sig_type, key, key_len);
+    if (ret < 0 || sig_len > (word32)ret) {
         WOLFSSL_MSG("wc_SignatureVerify: Invalid sig type/len");
         return BAD_FUNC_ARG;
     }
@@ -446,9 +520,20 @@ int wc_SignatureGenerateHash_ex(
     }
 
     /* Validate signature len (needs to be at least max) */
-    if ((int)*sig_len < wc_SignatureGetSize(sig_type, key, key_len)) {
+    ret = wc_SignatureGetSize(sig_type, key, key_len);
+    if (ret < 0) {
+        WOLFSSL_MSG("wc_SignatureGenerate: Invalid sig type");
+        return ret;
+    }
+    if (*sig_len < (word32)ret) {
         WOLFSSL_MSG("wc_SignatureGenerate: Invalid sig type/len");
         return BAD_FUNC_ARG;
+    }
+
+    /* Reject hashes weaker than WC_SIG_MIN_HASH_TYPE (default SHA-256) */
+    ret = wc_SignatureCheckHashStrength(hash_type);
+    if (ret != 0) {
+        return ret;
     }
 
     /* Validate hash size */
@@ -521,8 +606,16 @@ int wc_SignatureGenerateHash_ex(
     }
 
     if (ret == 0 && verify) {
-        ret = wc_SignatureVerifyHash(hash_type, sig_type, hash_data, hash_len,
-            sig, *sig_len, key, key_len);
+        /* Complete the check here: a pending return would make the next call
+         * start a new signature. */
+        do {
+            ret = wc_SignatureVerifyHash(hash_type, sig_type, hash_data,
+                hash_len, sig, *sig_len, key, key_len);
+        } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+        if (ret != 0) {
+            ForceZero(sig, *sig_len);
+            *sig_len = 0;
+        }
     }
 
     return ret;
@@ -560,7 +653,12 @@ int wc_SignatureGenerate_ex(
     }
 
     /* Validate signature len (needs to be at least max) */
-    if ((int)*sig_len < wc_SignatureGetSize(sig_type, key, key_len)) {
+    ret = wc_SignatureGetSize(sig_type, key, key_len);
+    if (ret < 0) {
+        WOLFSSL_MSG("wc_SignatureGenerate: Invalid sig type");
+        return ret;
+    }
+    if (*sig_len < (word32)ret) {
         WOLFSSL_MSG("wc_SignatureGenerate: Invalid sig type/len");
         return BAD_FUNC_ARG;
     }
