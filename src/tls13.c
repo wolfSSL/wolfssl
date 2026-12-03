@@ -14204,6 +14204,9 @@ int DoTls13Finished(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         ssl->options.clientState = CLIENT_FINISHED_COMPLETE;
         ssl->options.handShakeState = HANDSHAKE_DONE;
         ssl->options.handShakeDone  = 1;
+    #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+        ssl->options.phaCertUnproven = 0;
+    #endif
     }
 #endif
 
@@ -15856,6 +15859,12 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
                 return DUPLICATE_MSG_E;
             }
             ssl->msgsReceived.got_certificate = 1;
+        #if defined(WOLFSSL_POST_HANDSHAKE_AUTH) && !defined(NO_WOLFSSL_SERVER)
+            if (ssl->options.side == WOLFSSL_SERVER_END &&
+                    ssl->options.handShakeDone) {
+                ssl->options.phaCertUnproven = 1;
+            }
+        #endif
 
             break;
 
@@ -18455,6 +18464,24 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
         ssl->error = SIDE_ERROR;
         WOLFSSL_ERROR(ssl->error);
         return WOLFSSL_FATAL_ERROR;
+    }
+
+    /* The client is not authenticated until the round's Finished. A suspended
+     * Certificate, which clears got_certificate, is resumed by wolfSSL_read()
+     * only. */
+    while (TLS13_PHA_CERT_UNPROVEN(ssl) && ssl->msgsReceived.got_certificate) {
+        if ((ssl->error = ProcessReply(ssl)) < 0) {
+            WOLFSSL_ERROR(ssl->error);
+            return WOLFSSL_FATAL_ERROR;
+        }
+#ifdef WOLFSSL_DTLS13
+        if (ssl->options.dtls) {
+            if ((ssl->error = wolfssl_local_Dtls13DoScheduledWork(ssl)) < 0) {
+                WOLFSSL_ERROR(ssl->error);
+                return WOLFSSL_FATAL_ERROR;
+            }
+        }
+#endif /* WOLFSSL_DTLS13 */
     }
 
     if (ssl->options.acceptState == TLS13_ACCEPT_BEGIN &&
