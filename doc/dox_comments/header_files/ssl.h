@@ -12786,6 +12786,15 @@ void* wolfSSL_GetRsaDecCtx(WOLFSSL* ssl);
     certificate.  It is not told when a system root is trusted by the
     operating system for only one side of a connection, and loading such a
     certificate again as a trusted CA trusts it for both sides.
+    When wolfSSL is the client and requests OCSP stapling, the CA
+    certificates a TLS 1.3 server sends are added, and passed to this
+    callback, only after the chain's staples have been checked. A CA the
+    server staples no response for is checked as WOLFSSL_OCSP_CHECKALL and CRL
+    check-all ask, and is added unchecked when neither is set. If the OCSP
+    status verify callback waives an error in any staple of the chain, none of
+    the chain's CAs is added; they are used for that connection only. CAs
+    merged after status_request_v2 staples verify are added without invoking
+    this callback.
 
     \return none No return.
 
