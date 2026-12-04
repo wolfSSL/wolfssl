@@ -6283,6 +6283,15 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
            " (WOLF_CRYPTO_CB_COPY/WOLF_CRYPTO_CB_FREE)" \
            " require WOLF_CRYPTO_CB"
 #endif
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_NO_SHA512_FALLBACK) && \
+    !defined(NO_SHA2_CRYPTO_CB) && !defined(WOLFSSL_SHA512_HASHTYPE) && \
+    !(defined(WOLFSSL_IMX6_CAAM) && !defined(WOLFSSL_QNX_CAAM)) && \
+    !(defined(WOLFSSL_RENESAS_RSIP) && \
+      !defined(NO_WOLFSSL_RENESAS_FSPSM_HASH)) && \
+    !defined(PSOC6_HASH_SHA2) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7,0))
+    #define WOLFSSL_SHA512_HASHTYPE
+#endif
 /*
  * WOLF_CRYPTO_CB_ONLY_* assumes no hardware crypto port is compiled in for
  * the selected algorithm. Crypto Callback is expected to be the only provider.

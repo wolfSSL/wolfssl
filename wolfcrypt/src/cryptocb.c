@@ -56,11 +56,13 @@ Crypto Callback Build Options:
  *                      Do not fall back to the generic SHA-512
  *                      callback for SHA-384, SHA-512/224 and
  *                      SHA-512/256 when no variant-specific
- *                      callback is registered. Required for
- *                      backends whose hash context has no
- *                      digest[] state field or that keep the
- *                      hash state on the device (auto-enabled
- *                      for Renesas FSPSM).
+ *                      callback is registered. Automatically
+ *                      enables WOLFSSL_SHA512_HASHTYPE so
+ *                      variant updates also dispatch under the
+ *                      variant hash type. Required for backends
+ *                      whose hash context has no digest[] state
+ *                      field or that keep the hash state on the
+ *                      device (auto-enabled for Renesas FSPSM).
  * WOLF_CRYPTO_CB_ONLY_ECC: Use only callbacks for ECC          default: off
  * WOLF_CRYPTO_CB_ONLY_RSA: Use only callbacks for RSA          default: off
  * WOLF_CRYPTO_CB_ONLY_SHA256: Use only callbacks for SHA-256   default: off
@@ -3896,6 +3898,19 @@ int wc_CryptoCb_Sha512Hash(wc_Sha512* sha512, const byte* in,
         }
 #endif
         cryptoInfo.hash.type = WC_HASH_TYPE_SHA512;
+    #if defined(WOLF_CRYPTO_CB_NO_SHA512_FALLBACK) && \
+        defined(WOLFSSL_SHA512_HASHTYPE) && !defined(NO_SHA2_CRYPTO_CB)
+        if (digest == NULL && sha512 != NULL) {
+        #if !defined(WOLFSSL_NOSHA512_224)
+            if (sha512->hashType == WC_HASH_TYPE_SHA512_224)
+                cryptoInfo.hash.type = WC_HASH_TYPE_SHA512_224;
+        #endif
+        #if !defined(WOLFSSL_NOSHA512_256)
+            if (sha512->hashType == WC_HASH_TYPE_SHA512_256)
+                cryptoInfo.hash.type = WC_HASH_TYPE_SHA512_256;
+        #endif
+        }
+    #endif
     #ifndef WOLF_CRYPTO_CB_NO_SHA512_FALLBACK
         /* use local buffer if not full size */
         if (digest != NULL && digestSz != WC_SHA512_DIGEST_SIZE)

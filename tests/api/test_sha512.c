@@ -929,10 +929,28 @@ int test_wc_Sha384_Flags(void)
     #define TEST_WC_SHA512_256_FALLBACK
 #endif
 
+/* Native SHA-512 backends that implement their own Update/Final and bypass
+ * wc_CryptoCb_Sha512Hash(). Keep in sync with the #elif chain in sha512.c. */
+#if (defined(WOLFSSL_IMX6_CAAM) && !defined(NO_IMX6_CAAM_HASH) && \
+        !defined(WOLFSSL_QNX_CAAM)) || \
+    defined(WOLFSSL_SILABS_SHA512) || \
+    defined(WOLFSSL_KCAPI_HASH) || \
+    (defined(WOLFSSL_RENESAS_RSIP) && \
+        !defined(NO_WOLFSSL_RENESAS_FSPSM_HASH)) || \
+    defined(MAX3266X_SHA) || \
+    (defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)) || \
+    defined(STM32_HASH_SHA512) || defined(STM32_HASH_SHA512_224) || \
+    defined(STM32_HASH_SHA512_256) || defined(STM32_HASH_SHA384) || \
+    defined(PSOC6_HASH_SHA2)
+    #define TEST_WC_SHA512_NATIVE_HW
+#endif
+
 #if defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_SHA512) && \
     !defined(NO_SHA2_CRYPTO_CB) && \
-    (defined(WOLFSSL_SHA384) || defined(TEST_WC_SHA512_224_FALLBACK) || \
-     defined(TEST_WC_SHA512_256_FALLBACK) || \
+    (((!defined(WOLF_CRYPTO_CB_NO_SHA512_FALLBACK) || \
+       !defined(TEST_WC_SHA512_NATIVE_HW)) && \
+      (defined(WOLFSSL_SHA384) || defined(TEST_WC_SHA512_224_FALLBACK) || \
+       defined(TEST_WC_SHA512_256_FALLBACK))) || \
      defined(WOLF_CRYPTO_CB_ONLY_SHA512))
 
 #include <wolfssl/wolfcrypt/cryptocb.h>
@@ -1115,6 +1133,7 @@ int test_wc_sha512_cryptocb_no_fallback(void)
     !defined(NO_SHA2_CRYPTO_CB) && \
     defined(WOLF_CRYPTO_CB_NO_SHA512_FALLBACK) && \
     !defined(WOLF_CRYPTO_CB_ONLY_SHA512) && \
+    !defined(TEST_WC_SHA512_NATIVE_HW) && \
     (defined(WOLFSSL_SHA384) || defined(TEST_WC_SHA512_224_FALLBACK) || \
      defined(TEST_WC_SHA512_256_FALLBACK)) && \
     !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
