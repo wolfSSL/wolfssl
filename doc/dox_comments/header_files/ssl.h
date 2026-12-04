@@ -4926,6 +4926,11 @@ int  wolfSSL_CTX_memsave_cert_cache(WOLFSSL_CTX* ctx, void* mem, int sz, int* us
 
     \brief This function restores the certificate cache from memory.
 
+    Restore parses each CA again. Set the certificate manager's
+    unknown-extension callback before calling this function. A CA that was
+    accepted only through that callback fails the restore when the callback
+    is not set yet.
+
     \return SSL_SUCCESS returned if the function and subroutines
     executed without an error.
     \return BAD_FUNC_ARG returned if the ctx or mem parameters are
