@@ -2318,17 +2318,18 @@ WOLFSSL_API word32 CheckRunTimeSettings(void);
     #undef THREAD_TYPE
     typedef uintptr_t     THREAD_TYPE;
     #define WOLFSSL_THREAD __stdcall
-#elif defined(WOLFSSL_CMSIS_RTOS) || defined(WOLFSSL_CMSIS_RTOSv2)
-    /* Same types as the generic branch below, but without __stdcall, which
-     * only MSVC-style compilers accept (e.g. a GCC build without
-     * WOLFSSL_MDK_ARM). */
-    typedef unsigned int  THREAD_RETURN;
-    typedef size_t        THREAD_TYPE;
-    #define WOLFSSL_THREAD
 #else
     typedef unsigned int  THREAD_RETURN;
     typedef size_t        THREAD_TYPE;
-    #define WOLFSSL_THREAD __stdcall
+    /* __stdcall is only accepted by Windows compilers. RTOS ports without a
+     * branch above (e.g. CMSIS-RTOS, uITRON4, uT-Kernel, VxWorks) built with
+     * a non-Windows compiler (e.g. GCC, Clang, IAR) get no calling
+     * convention. */
+    #ifdef _WIN32
+        #define WOLFSSL_THREAD __stdcall
+    #else
+        #define WOLFSSL_THREAD
+    #endif
 #endif
 
 #ifndef SINGLE_THREADED
