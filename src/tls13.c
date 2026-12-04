@@ -15305,37 +15305,15 @@ static int SendTls13NewSessionTicket(WOLFSSL* ssl)
 
     /* Generate a new ID for the new ticket so that we don't overwrite any old
      * ones. Only an ID ticket is cached without WOLFSSL_TICKET_HAVE_ID. */
-#if defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE)
-    /* Every cached ticket gets a cache entry of its own. A 0-RTT capable one
-     * needs it to back the single-use bound of RFC 8446 Sect. 8. For all of
-     * them SessionNewAltId() moves the session ex_data from the old entry to
-     * the new one, so it survives a resumption while only one entry owns it
-     * and holds it */
-    #ifdef HAVE_EX_DATA
-        genAltSessionID = 1;
-    #else
-        genAltSessionID = (ssl->options.mask & WOLFSSL_OP_NO_TICKET) != 0;
-        #ifdef WOLFSSL_EARLY_DATA
-        if (ssl->options.maxEarlyDataSz > 0)
-            genAltSessionID = 1;
-        #endif
-    #endif
-#ifdef HAVE_EXT_CACHE
-    /* With the internal store off the reissued session gets no entry of its
-     * own, so a new ID cannot give the ex_data a new owner. It would only
-     * detach the session from the entry the app added for the original ID
-     * (stunnel adds new sessions itself with SSL_CTX_add_session()). Keep
-     * the ID unless the ticket needs its own: 0-RTT or an ID-only ticket. */
-    if (ssl->options.internalCacheOff &&
-    #ifdef WOLFSSL_EARLY_DATA
-            ssl->options.maxEarlyDataSz == 0 &&
-    #endif
-            (ssl->options.mask & WOLFSSL_OP_NO_TICKET) == 0) {
-        genAltSessionID = 0;
-    }
-#endif
-#else
     genAltSessionID = (ssl->options.mask & WOLFSSL_OP_NO_TICKET) != 0;
+#if defined(WOLFSSL_TICKET_HAVE_ID) && defined(WOLFSSL_EARLY_DATA) && \
+    !defined(NO_SESSION_CACHE)
+    /* A 0-RTT capable ticket needs a cache entry of its own to back the
+     * single-use bound of RFC 8446 Sect. 8. Sessions that cannot send early
+     * data keep one ID, so state bound to the cache entry (ex_data) survives
+     * a resumption: the re-add overwrites the entry, which stays the owner. */
+    if (ssl->options.maxEarlyDataSz > 0)
+        genAltSessionID = 1;
 #endif
 #ifdef WOLFSSL_ASYNC_CRYPT
     /* CreateTicket() already copied the ID into the ticket being encrypted,
