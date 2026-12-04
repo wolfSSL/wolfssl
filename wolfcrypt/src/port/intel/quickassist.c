@@ -3600,7 +3600,7 @@ int IntelQaSymSha3(WC_ASYNC_DEV* dev, byte* out, const byte* in, word32 sz)
     }
 
     int IntelQaHmac(struct WC_ASYNC_DEV* dev,
-        int macType, byte* keyRaw, word16 keyLen,
+        int macType, byte* keyRaw, word32 keyLen,
         byte* out, const byte* in, word32 sz)
     {
         int ret;

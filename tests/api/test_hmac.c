@@ -250,7 +250,10 @@ int test_wc_Sha256HmacSetKey(void)
         ExpectIntEQ(hmac.keyLen, bigLen);
         ExpectIntEQ(wc_HmacSetKey_ex(&hmac, WC_SHA256, bigKey, bigLen, 1), 0);
         ExpectIntEQ(hmac.keyLen, bigLen);
+        /* hmac.keyRaw points at bigKey: free the Hmac before the key. */
+        wc_HmacFree(&hmac);
         XFREE(bigKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        ExpectIntEQ(wc_HmacInit(&hmac, NULL, INVALID_DEVID), 0);
     }
 #endif
 
