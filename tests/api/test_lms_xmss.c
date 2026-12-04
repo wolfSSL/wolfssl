@@ -359,6 +359,83 @@ int test_wc_LmsKey_reload_cache(void)
     return EXPECT_RESULT();
 }
 
+/* Signatures made after reloading an HSS key just before a middle-level tree
+ * boundary must all verify. L3-H5-W4 crosses its first one at index 1024. */
+int test_wc_LmsKey_reload_subtree_boundary(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LMS_SW_AVAILABLE) && !defined(WOLF_CRYPTO_CB_ONLY_LMS) && \
+    !defined(WOLFSSL_LMS_VERIFY_ONLY) && !defined(WOLFSSL_WC_LMS_SMALL) && \
+    !defined(WOLFSSL_LMS_NO_SIGN_SMOOTHING) && \
+    !defined(WOLFSSL_WC_LMS_SERIALIZE_STATE) && \
+    (!defined(WOLFSSL_LMS_MAX_LEVELS) || (WOLFSSL_LMS_MAX_LEVELS >= 3)) && \
+    (!defined(WOLFSSL_NO_LMS_SHA256_256) || \
+     defined(WOLFSSL_LMS_SHA256_192)) && \
+    (!defined(WOLFSSL_LMS_MAX_HEIGHT) || (WOLFSSL_LMS_MAX_HEIGHT >= 5))
+    LmsKey  key;
+    LmsKey  vkey;
+    WC_RNG  rng;
+    byte    msg[] = "lms subtree boundary message";
+    byte    sig[8192];
+    word32  sigSz;
+    byte    pub[64];
+    word32  pubSz = sizeof(pub);
+    int     i;
+    /* First middle-level boundary of an L3-H5 key. */
+    const int boundary = 1024;
+    const int reloadAt = boundary - 24;  /* inside the last 2^5 signatures */
+    const int endAt    = boundary + 40;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&vkey, 0, sizeof(vkey));
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    (void)remove(LMS_TEST_PRIV_KEY_FILE);
+
+    ExpectIntEQ(wc_LmsKey_Init(&key, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_LmsKey_SetParameters(&key, 3, 5, 4), 0);
+    ExpectIntEQ(wc_LmsKey_SetWriteCb(&key, test_lms_write_key), 0);
+    ExpectIntEQ(wc_LmsKey_SetReadCb(&key, test_lms_read_key), 0);
+    ExpectIntEQ(wc_LmsKey_SetContext(&key, (void*)LMS_TEST_PRIV_KEY_FILE), 0);
+    ExpectIntEQ(wc_LmsKey_MakeKey(&key, &rng), 0);
+
+    ExpectIntEQ(wc_LmsKey_ExportPubRaw(&key, pub, &pubSz), 0);
+
+    /* Advance to just inside the danger window before the boundary. */
+    for (i = 0; (i < reloadAt) && (EXPECT_SUCCESS()); i++) {
+        sigSz = sizeof(sig);
+        ExpectIntEQ(wc_LmsKey_Sign(&key, sig, &sigSz, msg, sizeof(msg)), 0);
+    }
+
+    /* Reload as a fresh process would, then rebuild the next subtrees. */
+    wc_LmsKey_Free(&key);
+    ExpectIntEQ(wc_LmsKey_Init(&key, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_LmsKey_SetParameters(&key, 3, 5, 4), 0);
+    ExpectIntEQ(wc_LmsKey_SetWriteCb(&key, test_lms_write_key), 0);
+    ExpectIntEQ(wc_LmsKey_SetReadCb(&key, test_lms_read_key), 0);
+    ExpectIntEQ(wc_LmsKey_SetContext(&key, (void*)LMS_TEST_PRIV_KEY_FILE), 0);
+    ExpectIntEQ(wc_LmsKey_Reload(&key), 0);
+
+    ExpectIntEQ(wc_LmsKey_Init(&vkey, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_LmsKey_SetParameters(&vkey, 3, 5, 4), 0);
+    ExpectIntEQ(wc_LmsKey_ImportPubRaw(&vkey, pub, pubSz), 0);
+
+    /* Every signature across the boundary must verify. */
+    for (i = reloadAt; (i < endAt) && (EXPECT_SUCCESS()); i++) {
+        sigSz = sizeof(sig);
+        ExpectIntEQ(wc_LmsKey_Sign(&key, sig, &sigSz, msg, sizeof(msg)), 0);
+        ExpectIntEQ(wc_LmsKey_Verify(&vkey, sig, sigSz, msg, sizeof(msg)), 0);
+    }
+
+    wc_LmsKey_Free(&vkey);
+    wc_LmsKey_Free(&key);
+    wc_FreeRng(&rng);
+    (void)remove(LMS_TEST_PRIV_KEY_FILE);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*----------------------------------------------------------------------------*/
 /* Crypto callback devId reload tests                                         */
 /*----------------------------------------------------------------------------*/

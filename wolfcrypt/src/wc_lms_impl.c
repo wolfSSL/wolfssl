@@ -4735,7 +4735,16 @@ static int wc_hss_next_subtrees_init(LmsState* state, HssPrivKey* priv_key)
     const LmsParams* params = state->params;
     byte* curr = priv_key->priv;
     byte* priv = priv_key->next_priv;
+    byte boundary_priv[LMS_PRIV_LEN(LMS_MAX_NODE_LEN)];
+    word32 qMax = (((word32)1U) << params->height) - (word32)1U;
+    word32 parentQ;
     int i;
+
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    XMEMSET(boundary_priv, 0xff, sizeof(boundary_priv));
+    wc_MemZero_Add("wc_hss_next_subtrees_init boundary_priv", boundary_priv,
+        sizeof(boundary_priv));
+#endif
 
     XMEMCPY(priv, curr, LMS_PRIV_LEN(params->hash_len));
     wc_lms_idx_inc(priv, LMS_Q_LEN);
@@ -4744,13 +4753,29 @@ static int wc_hss_next_subtrees_init(LmsState* state, HssPrivKey* priv_key)
         word32 q;
 
         ato32(curr + LMS_PRIV_LEN(params->hash_len), &q);
-        ret = wc_lms_next_subtree_init(state, &priv_key->next_state[i - 1],
-            curr, priv, q);
+        ato32(curr, &parentQ);
+        /* On the parent's last leaf the next subtree belongs to the parent's
+         * next tree at leaf 0, not the exhausted current tree. */
+        if (parentQ == qMax) {
+            XMEMCPY(boundary_priv + LMS_Q_LEN, priv + LMS_Q_LEN,
+                params->hash_len + LMS_I_LEN);
+            c32toa(qMax, boundary_priv);
+            ret = wc_lms_next_subtree_init(state, &priv_key->next_state[i - 1],
+                boundary_priv, priv, q);
+        }
+        else {
+            ret = wc_lms_next_subtree_init(state, &priv_key->next_state[i - 1],
+                curr, priv, q);
+        }
 
         curr += LMS_PRIV_LEN(params->hash_len);
         priv += LMS_PRIV_LEN(params->hash_len);
     }
 
+    ForceZero(boundary_priv, sizeof(boundary_priv));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(boundary_priv, sizeof(boundary_priv));
+#endif
     return ret;
 }
 #endif
