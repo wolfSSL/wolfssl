@@ -24,6 +24,10 @@
 #ifndef LINUXKM_WC_PORT_H
 #define LINUXKM_WC_PORT_H
 
+    #ifndef __has_include
+        #define __has_include(x) 0
+    #endif
+
     #if defined(WOLFSSL_KERNEL_VERBOSE_DEBUG) && !defined(WOLFSSL_LINUXKM_VERBOSE_DEBUG)
         #define WOLFSSL_LINUXKM_VERBOSE_DEBUG
     #endif
@@ -811,10 +815,14 @@
             #endif
             #include <crypto/internal/skcipher.h>
             #include <crypto/internal/akcipher.h>
-            #include <crypto/internal/kpp.h>
-            #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
+            #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)) || \
+                __has_include(<crypto/internal/kpp.h>)
+                #include <crypto/internal/kpp.h>
+            #endif
+            #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)) || \
+                __has_include(<crypto/internal/sig.h>)
                 #include <crypto/internal/sig.h>
-            #endif /* linux ver >= 6.13 */
+            #endif
 
             static inline int wc_lkm_refcount_to_int_atomic_t(atomic_t *refcount) {
                 _Pragma("GCC diagnostic push");

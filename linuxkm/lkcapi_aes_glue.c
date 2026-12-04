@@ -284,6 +284,79 @@
     #error LINUXKM_LKCAPI_REGISTER for AES-CMAC is supported only on Linux kernel versions >= 5.6.0.
 #endif
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
+    /* the skcipher_walk interface (commit b286d8b1a690) debuted in 4.10. */
+    #define WC_LINUXKM_HAVE_SKCIPHER_WALK
+#endif
+
+#ifndef WC_LINUXKM_HAVE_SKCIPHER_WALK
+    /* Pre-4.10 kernels lack the skcipher_walk interface, and pre-4.8 kernels
+     * additionally lack struct skcipher_alg and crypto_register_skcipher()
+     * (commit 4e6c3df4d729).  On these kernels, AES-CBC and AES-XTS are
+     * registered via the legacy synchronous blkcipher interface (itself
+     * removed in 5.5), to which the kernel's crypto_skcipher consumer API
+     * (4.3+) binds transparently.  CBC traverses with blkcipher_walk; XTS
+     * (see WC_LINUXKM_AESXTS_BLKCIPHER_SHIM below, which also covers 4.10)
+     * and AES-GCM use one-shot paths, which need no walk.  Other AES modes
+     * are not currently implemented for these kernels.
+     */
+    #ifdef LINUXKM_LKCAPI_REGISTER_AESCBC
+        /* struct skcipher_alg and crypto_register_skcipher() exist on 4.8 and
+         * 4.9, but skcipher_walk still doesn't, so CBC stays on the blkcipher
+         * interface.  The shim's registration functions carry a wc_blkcipher
+         * class token precisely so they can't collide with the native 4.8+
+         * skcipher symbols.
+         */
+        #define WC_LINUXKM_AESCBC_BLKCIPHER_SHIM
+    #endif
+    #if defined(LINUXKM_LKCAPI_REGISTER_AESCFB) || \
+        defined(LINUXKM_LKCAPI_REGISTER_AESCTR) || \
+        defined(LINUXKM_LKCAPI_REGISTER_AESOFB) || \
+        defined(LINUXKM_LKCAPI_REGISTER_AESECB) || \
+        defined(LINUXKM_LKCAPI_REGISTER_AESCCM) || \
+        defined(LINUXKM_LKCAPI_REGISTER_AESCCM_RFC4309)
+        #error LINUXKM_LKCAPI_REGISTER on pre-4.10 kernels supports only AES-CBC, AES-GCM[-RFC4106], and AES-XTS.
+    #endif
+#endif /* !WC_LINUXKM_HAVE_SKCIPHER_WALK */
+
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 11, 0)) && \
+    defined(LINUXKM_LKCAPI_REGISTER_AESXTS)
+    /* Same blkcipher strategy as CBC, but the pivot is 4.11, not 4.10: the
+     * modern XTS glue sets skcipher_alg.walksize, which debuted in 4.11, so
+     * 4.10 rides the shim too.  Data traversal is a one-shot bounce buffer
+     * (see km_AesXtsCrypt_blk()) -- one request is one tweak unit, so no
+     * walk or stream state is needed.
+     */
+    #define WC_LINUXKM_AESXTS_BLKCIPHER_SHIM
+#endif
+
+#if defined(WC_LINUXKM_AESCBC_BLKCIPHER_SHIM) || \
+    defined(WC_LINUXKM_AESXTS_BLKCIPHER_SHIM)
+    #include <crypto/algapi.h>
+    #include <crypto/scatterwalk.h>
+
+    /* lkcapi_glue.c's REGISTER_ALG()/UNREGISTER_ALG() access (alg).base.cra_*
+     * and call (crypto_register_ ## alg_class)(&(alg)) -- note the
+     * parenthesized callee inhibits function-like macro expansion, so these
+     * shims must be real functions, and the alg object needs a .base member.
+     * The CBC and XTS call sites in lkcapi_glue.c pass alg_class =
+     * wc_blkcipher when the corresponding shim is in effect.
+     */
+    struct wc_linuxkm_blkcipher_alg {
+        struct crypto_alg base;
+    };
+    static inline int crypto_register_wc_blkcipher(
+        struct wc_linuxkm_blkcipher_alg *alg)
+    {
+        return crypto_register_alg(&alg->base);
+    }
+    static inline void crypto_unregister_wc_blkcipher(
+        struct wc_linuxkm_blkcipher_alg *alg)
+    {
+        crypto_unregister_alg(&alg->base);
+    }
+#endif /* WC_LINUXKM_AESCBC_BLKCIPHER_SHIM || WC_LINUXKM_AESXTS_BLKCIPHER_SHIM */
+
 #ifdef LINUXKM_LKCAPI_REGISTER_AESCMAC
     #include <wolfssl/wolfcrypt/cmac.h>
 #endif
@@ -650,17 +723,188 @@ static int km_AesSetKeyCommon(struct km_AesCtx * ctx, const u8 *in_key,
     return 0;
 }
 
+#ifdef WC_LINUXKM_AESCBC_BLKCIPHER_SHIM
+static void km_AesExit_blk(struct crypto_tfm *tfm)
+{
+    struct km_AesCtx * ctx = crypto_tfm_ctx(tfm);
+    km_AesExitCommon(ctx);
+}
+#else
 static void km_AesExit(struct crypto_skcipher *tfm)
 {
     struct km_AesCtx * ctx = crypto_skcipher_ctx(tfm);
     km_AesExitCommon(ctx);
 }
+#endif
 
 #endif /* LINUXKM_LKCAPI_NEED_AES_SKCIPHER_COMMON_FUNCS */
 
 #endif /* LINUXKM_LKCAPI_NEED_AES_COMMON_FUNCS */
 
 #ifdef LINUXKM_LKCAPI_REGISTER_AESCBC
+
+#ifdef WC_LINUXKM_AESCBC_BLKCIPHER_SHIM
+
+/* Legacy synchronous blkcipher implementation of cbc(aes), for pre-4.10
+ * kernels.  The kernel's crypto_skcipher consumer interface binds to
+ * blkcipher algs transparently (crypto_init_skcipher_ops_blkcipher()), so
+ * linuxkm_test_aescbc() and other skcipher-API consumers work unchanged.
+ */
+
+static int km_AesCbcInit_blk(struct crypto_tfm *tfm)
+{
+    struct km_AesCtx * ctx = crypto_tfm_ctx(tfm);
+    return km_AesInitCommon(ctx, WOLFKM_AESCBC_DRIVER, 1);
+}
+
+static int km_AesCbcSetKey_blk(struct crypto_tfm *tfm, const u8 *in_key,
+                               unsigned int key_len)
+{
+    struct km_AesCtx * ctx = crypto_tfm_ctx(tfm);
+    return km_AesSetKeyCommon(ctx, in_key, key_len, WOLFKM_AESCBC_DRIVER);
+}
+
+static int km_AesCbcCrypt_blk(struct blkcipher_desc *desc,
+                              struct scatterlist *dst,
+                              struct scatterlist *src,
+                              unsigned int nbytes,
+                              int decrypt_p)
+{
+    struct km_AesCtx *    ctx = crypto_blkcipher_ctx(desc->tfm);
+    struct blkcipher_walk walk;
+    unsigned int          cur_nbytes;
+    int                   err;
+    int                   crypt_err;
+    Aes                   *aes_copy = NULL;
+
+    /* The allocation must precede blkcipher_walk_virt(): the walk returns
+     * with its first segment mapped via scatterwalk_map(), an unconditional
+     * kmap_atomic() on era kernels, so from that point until the final
+     * blkcipher_walk_done() we are atomic and must neither allocate nor
+     * abandon the walk.
+     */
+    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, &aes_copy);
+    if (unlikely(err))
+        return err;
+
+    /* cra_alignmask is 0, so the walk never bounces the IV: walk.iv is
+     * desc->info itself.  Set the IV before starting the walk so that no
+     * failure path has to abandon a mapped segment.
+     */
+    crypt_err = wc_AesSetIV(aes_copy, desc->info);
+    if (unlikely(crypt_err))
+        pr_err("%s: wc_AesSetIV failed: %d\n",
+               crypto_tfm_alg_driver_name(crypto_blkcipher_tfm(desc->tfm)),
+               crypt_err);
+
+    blkcipher_walk_init(&walk, dst, src, nbytes);
+    err = blkcipher_walk_virt(desc, &walk);
+    if (unlikely(err))
+        goto out;
+
+    /* On wolfCrypt failure, latch the error and keep draining: passing a
+     * negative err to blkcipher_walk_done() skips blkcipher_done_fast(),
+     * stranding the current segment's atomic mapping, and on
+     * pre-0868def3e410 kernels additionally sends scatterwalk_done()
+     * through a bogus-page flush_dcache_page() on flush-dcache
+     * architectures.  Draining with err >= 0 is the only clean unwind.
+     */
+    while ((cur_nbytes = walk.nbytes) != 0) {
+        if (likely(! crypt_err)) {
+            if (decrypt_p)
+                crypt_err = wc_AesCbcDecrypt(
+                    aes_copy, walk.dst.virt.addr, walk.src.virt.addr,
+                    cur_nbytes & (~(WC_AES_BLOCK_SIZE - 1)));
+            else
+                crypt_err = wc_AesCbcEncrypt(
+                    aes_copy, walk.dst.virt.addr, walk.src.virt.addr,
+                    cur_nbytes & (~(WC_AES_BLOCK_SIZE - 1)));
+
+            if (unlikely(crypt_err))
+                pr_err("%s: wc_AesCbc%scrypt failed for %u bytes: %d\n",
+                       crypto_tfm_alg_driver_name(
+                           crypto_blkcipher_tfm(desc->tfm)),
+                       decrypt_p ? "De" : "En", cur_nbytes, crypt_err);
+        }
+
+        if (unlikely(crypt_err)) {
+            /* Zero the destination segment -- in the walk's slow arm,
+             * blkcipher_walk_done() copies this (otherwise uninitialized)
+             * bounce segment out to the caller's buffer.
+             */
+            XMEMSET(walk.dst.virt.addr, 0,
+                   cur_nbytes & (~(WC_AES_BLOCK_SIZE - 1)));
+        }
+
+        err = blkcipher_walk_done(desc, &walk,
+                                  cur_nbytes & (WC_AES_BLOCK_SIZE - 1));
+        if (unlikely(err < 0))
+            break;
+    }
+
+    if (unlikely(crypt_err))
+        err = -EINVAL;
+    else if (likely(! err)) {
+        /* Copy the chained IV from wolfCrypt back to the caller.  This must
+         * target desc->info, not walk.iv -- the final blkcipher_walk_done()
+         * has already performed its own walk.iv -> desc->info copyback and
+         * freed any walk-owned IV bounce buffer.
+         */
+        XMEMCPY(desc->info, aes_copy->reg, WC_AES_BLOCK_SIZE);
+    }
+
+out:
+
+    km_AesFree(&aes_copy);
+
+    #ifdef WOLFKM_DEBUG_AES
+    pr_info("info: exiting km_AesCbcCrypt_blk: err %d, nbytes %u\n", err,
+            nbytes);
+    #endif /* WOLFKM_DEBUG_AES */
+
+    return err;
+}
+
+static int km_AesCbcEncrypt_blk(struct blkcipher_desc *desc,
+                                struct scatterlist *dst,
+                                struct scatterlist *src,
+                                unsigned int nbytes)
+{
+    return km_AesCbcCrypt_blk(desc, dst, src, nbytes, 0 /* decrypt_p */);
+}
+
+static int km_AesCbcDecrypt_blk(struct blkcipher_desc *desc,
+                                struct scatterlist *dst,
+                                struct scatterlist *src,
+                                unsigned int nbytes)
+{
+    return km_AesCbcCrypt_blk(desc, dst, src, nbytes, 1 /* decrypt_p */);
+}
+
+static struct wc_linuxkm_blkcipher_alg cbcAesAlg = {
+    .base = {
+        .cra_name        = WOLFKM_AESCBC_NAME,
+        .cra_driver_name = WOLFKM_AESCBC_DRIVER,
+        .cra_priority    = WOLFSSL_LINUXKM_LKCAPI_PRIORITY,
+        .cra_flags       = CRYPTO_ALG_TYPE_BLKCIPHER,
+        .cra_blocksize   = WC_AES_BLOCK_SIZE,
+        .cra_ctxsize     = sizeof(struct km_AesCtx),
+        .cra_type        = &crypto_blkcipher_type,
+        .cra_module      = THIS_MODULE,
+        .cra_init        = km_AesCbcInit_blk,
+        .cra_exit        = km_AesExit_blk,
+        .cra_u.blkcipher = {
+            .min_keysize = AES_128_KEY_SIZE,
+            .max_keysize = AES_256_KEY_SIZE,
+            .ivsize      = WC_AES_BLOCK_SIZE,
+            .setkey      = km_AesCbcSetKey_blk,
+            .encrypt     = km_AesCbcEncrypt_blk,
+            .decrypt     = km_AesCbcDecrypt_blk
+        }
+    }
+};
+
+#else /* !WC_LINUXKM_AESCBC_BLKCIPHER_SHIM */
 
 static int km_AesCbcInit(struct crypto_skcipher *tfm)
 {
@@ -821,6 +1065,9 @@ static struct skcipher_alg cbcAesAlg = {
     .encrypt              = km_AesCbcEncrypt,
     .decrypt              = km_AesCbcDecrypt,
 };
+
+#endif /* !WC_LINUXKM_AESCBC_BLKCIPHER_SHIM */
+
 static int cbcAesAlg_loaded = 0;
 
 #endif /* LINUXKM_LKCAPI_REGISTER_AESCBC */
@@ -1167,7 +1414,7 @@ static int km_AesGcmSetAuthsize_Rfc4106(struct crypto_aead *tfm, unsigned int au
  *     req->dst: aad||plaintext, return 0 or -EBADMSG
  */
 
-#ifdef WOLFSSL_AESGCM_STREAM
+#if defined(WOLFSSL_AESGCM_STREAM) && defined(WC_LINUXKM_HAVE_SKCIPHER_WALK)
 
 /* Don't incur the FIPS check overhead inside the loop -- the Final() call will
  * check and error if the module entered degraded state during the loop.
@@ -1446,7 +1693,7 @@ out:
     #define wc_AesGcmEncryptUpdate wc_AesGcmEncryptUpdate_fips
 #endif
 
-#else /* !WOLFSSL_AESGCM_STREAM */
+#else /* !WOLFSSL_AESGCM_STREAM || !WC_LINUXKM_HAVE_SKCIPHER_WALK */
 
 static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
 {
@@ -1666,7 +1913,7 @@ out:
     return err;
 }
 
-#endif /* !WOLFSSL_AESGCM_STREAM */
+#endif /* !WOLFSSL_AESGCM_STREAM || !WC_LINUXKM_HAVE_SKCIPHER_WALK */
 
 #ifdef LINUXKM_LKCAPI_REGISTER_AESGCM
 
@@ -1693,7 +1940,10 @@ static struct aead_alg gcmAesAead = {
     .decrypt              = km_AesGcmDecrypt,
     .ivsize               = GCM_NONCE_MID_SZ,
     .maxauthsize          = WC_AES_BLOCK_SIZE,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+    /* no aead_alg chunksize member before 4.8 */
     .chunksize            = WC_AES_BLOCK_SIZE,
+#endif
 };
 static int gcmAesAead_loaded = 0;
 
@@ -1724,7 +1974,10 @@ static struct aead_alg gcmAesAead_rfc4106 = {
     .decrypt              = km_AesGcmDecrypt_Rfc4106,
     .ivsize               = 8,
     .maxauthsize          = WC_AES_BLOCK_SIZE,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+    /* no aead_alg chunksize member before 4.8 */
     .chunksize            = WC_AES_BLOCK_SIZE,
+#endif
 };
 static int gcmAesAead_rfc4106_loaded = 0;
 
@@ -2262,6 +2515,163 @@ static int km_AesXtsInitCommon(struct km_AesXtsCtx * ctx, const char * name)
     return 0;
 }
 
+#ifdef WC_LINUXKM_AESXTS_BLKCIPHER_SHIM
+
+/* Legacy synchronous blkcipher implementation of xts(aes), for pre-4.11
+ * kernels (see WC_LINUXKM_AESCBC_BLKCIPHER_SHIM).  Data traversal is a
+ * one-shot bounce buffer: era consumers (dm-crypt, fscrypt) issue
+ * sector/block-sized requests, and one request is one tweak unit, which
+ * maps directly onto wc_AesXts{En,De}crypt().
+ */
+
+static int km_AesXtsInit_blk(struct crypto_tfm *tfm)
+{
+    struct km_AesXtsCtx * ctx = crypto_tfm_ctx(tfm);
+    return km_AesXtsInitCommon(ctx, WOLFKM_AESXTS_DRIVER);
+}
+
+static void km_AesXtsExit_blk(struct crypto_tfm *tfm)
+{
+    struct km_AesXtsCtx * ctx = crypto_tfm_ctx(tfm);
+    wc_AesXtsFree(ctx->aesXts);
+    free(ctx->aesXts);
+    ctx->aesXts = NULL;
+}
+
+static int km_AesXtsSetKey_blk(struct crypto_tfm *tfm, const u8 *in_key,
+                               unsigned int key_len)
+{
+    int err;
+    struct km_AesXtsCtx * ctx = crypto_tfm_ctx(tfm);
+
+#ifdef WC_LINUXKM_XTS_NO_AESNI
+    /* Set before the key schedule is built so the C schedule is the one made. */
+    ctx->aesXts->aes.use_aesni = WC_FLAG_DONT_USE_VECTOR_OPS;
+    ctx->aesXts->tweak.use_aesni = WC_FLAG_DONT_USE_VECTOR_OPS;
+#ifdef WC_AES_XTS_SUPPORT_SIMULTANEOUS_ENC_AND_DEC_KEYS
+    ctx->aesXts->aes_decrypt.use_aesni = WC_FLAG_DONT_USE_VECTOR_OPS;
+#endif
+#endif
+
+    err = wc_AesXtsSetKeyNoInit(ctx->aesXts, in_key, key_len,
+                                AES_ENCRYPTION_AND_DECRYPTION);
+
+    if (unlikely(err)) {
+        if ((! disable_setkey_warnings) &&
+            ((key_len == 32) || (key_len == 48) || (key_len == 64)))
+        {
+            pr_err("%s: wc_AesXtsSetKeyNoInit failed: %d\n",
+                   crypto_tfm_alg_driver_name(tfm), err);
+        }
+        return -EINVAL;
+    }
+
+    #ifdef WOLFKM_DEBUG_AES
+    pr_info("info: exiting km_AesXtsSetKey_blk: %d\n", key_len);
+    #endif /* WOLFKM_DEBUG_AES */
+
+    return 0;
+}
+
+static int km_AesXtsCrypt_blk(struct blkcipher_desc *desc,
+                              struct scatterlist *dst,
+                              struct scatterlist *src,
+                              unsigned int nbytes,
+                              int decrypt_p)
+{
+    struct km_AesXtsCtx * ctx = crypto_blkcipher_ctx(desc->tfm);
+    u8 *                  bounce;
+    int                   err;
+
+    /* wolfCrypt's one-shot XTS handles ciphertext stealing natively, so
+     * nbytes need only be >= one block.  (In-kernel xts(aes) didn't gain
+     * stealing support until 5.4, so era consumers only send multiples of
+     * WC_AES_BLOCK_SIZE anyway.)
+     */
+    if (nbytes < WC_AES_BLOCK_SIZE)
+        return -EINVAL;
+
+    /* Explicit flags rather than malloc(): under kcryptd this is the
+     * encrypted device's own I/O path, where GFP_KERNEL reclaim can recurse
+     * into writeback to that same device.  GFP_NOIO is the canonical
+     * block-path allocation class.
+     */
+    bounce = (u8 *)kmalloc(nbytes, (desc->flags & CRYPTO_TFM_REQ_MAY_SLEEP) ?
+                                   GFP_NOIO : GFP_ATOMIC);
+    if (unlikely(! bounce))
+        return -ENOMEM;
+
+    scatterwalk_map_and_copy(bounce, src, 0, nbytes, 0);
+
+    if (decrypt_p)
+        err = wc_AesXtsDecrypt(ctx->aesXts, bounce, bounce, nbytes,
+                               (u8 *)desc->info, WC_AES_BLOCK_SIZE);
+    else
+        err = wc_AesXtsEncrypt(ctx->aesXts, bounce, bounce, nbytes,
+                               (u8 *)desc->info, WC_AES_BLOCK_SIZE);
+
+    if (unlikely(err)) {
+        pr_err("%s: wc_AesXts%scrypt failed: %d\n",
+               crypto_tfm_alg_driver_name(crypto_blkcipher_tfm(desc->tfm)),
+               decrypt_p ? "De" : "En", err);
+        err = -EINVAL;
+    }
+    else {
+        scatterwalk_map_and_copy(bounce, dst, 0, nbytes, 1);
+    }
+
+    ForceZero(bounce, nbytes);
+    kfree(bounce);
+
+    #ifdef WOLFKM_DEBUG_AES
+    pr_info("info: exiting km_AesXtsCrypt_blk: err %d, nbytes %u\n", err,
+            nbytes);
+    #endif /* WOLFKM_DEBUG_AES */
+
+    return err;
+}
+
+static int km_AesXtsEncrypt_blk(struct blkcipher_desc *desc,
+                                struct scatterlist *dst,
+                                struct scatterlist *src,
+                                unsigned int nbytes)
+{
+    return km_AesXtsCrypt_blk(desc, dst, src, nbytes, 0 /* decrypt_p */);
+}
+
+static int km_AesXtsDecrypt_blk(struct blkcipher_desc *desc,
+                                struct scatterlist *dst,
+                                struct scatterlist *src,
+                                unsigned int nbytes)
+{
+    return km_AesXtsCrypt_blk(desc, dst, src, nbytes, 1 /* decrypt_p */);
+}
+
+static struct wc_linuxkm_blkcipher_alg xtsAesAlg = {
+    .base = {
+        .cra_name        = WOLFKM_AESXTS_NAME,
+        .cra_driver_name = WOLFKM_AESXTS_DRIVER,
+        .cra_priority    = WOLFSSL_LINUXKM_LKCAPI_PRIORITY,
+        .cra_flags       = CRYPTO_ALG_TYPE_BLKCIPHER,
+        .cra_blocksize   = WC_AES_BLOCK_SIZE,
+        .cra_ctxsize     = sizeof(struct km_AesXtsCtx),
+        .cra_type        = &crypto_blkcipher_type,
+        .cra_module      = THIS_MODULE,
+        .cra_init        = km_AesXtsInit_blk,
+        .cra_exit        = km_AesXtsExit_blk,
+        .cra_u.blkcipher = {
+            .min_keysize = 2 * AES_128_KEY_SIZE,
+            .max_keysize = 2 * AES_256_KEY_SIZE,
+            .ivsize      = WC_AES_BLOCK_SIZE,
+            .setkey      = km_AesXtsSetKey_blk,
+            .encrypt     = km_AesXtsEncrypt_blk,
+            .decrypt     = km_AesXtsDecrypt_blk
+        }
+    }
+};
+
+#else /* !WC_LINUXKM_AESXTS_BLKCIPHER_SHIM */
+
 static int km_AesXtsInit(struct crypto_skcipher *tfm)
 {
     struct km_AesXtsCtx * ctx = crypto_skcipher_ctx(tfm);
@@ -2751,6 +3161,9 @@ static struct skcipher_alg xtsAesAlg = {
     .encrypt                = km_AesXtsEncrypt,
     .decrypt                = km_AesXtsDecrypt
 };
+
+#endif /* !WC_LINUXKM_AESXTS_BLKCIPHER_SHIM */
+
 static int xtsAesAlg_loaded = 0;
 
 #endif /* LINUXKM_LKCAPI_REGISTER_AESXTS */
