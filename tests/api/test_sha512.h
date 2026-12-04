@@ -67,6 +67,7 @@ int test_wc_Sha384Copy(void);
 int test_wc_Sha384GetHash(void);
 int test_wc_Sha384_Flags(void);
 int test_wc_sha512_cryptocb_fallback(void);
+int test_wc_sha512_cryptocb_no_fallback(void);
 int test_wc_sha512_variants_default_devid(void);
 int test_wc_sha512_cryptocb_free(void);
 
@@ -82,6 +83,7 @@ int test_wc_sha512_cryptocb_free(void);
     TEST_DECL_GROUP("sha512", test_wc_Sha512Transform), \
     TEST_DECL_GROUP("sha512", test_wc_Sha512_Flags),    \
     TEST_DECL_GROUP("sha512", test_wc_sha512_cryptocb_fallback),       \
+    TEST_DECL_GROUP("sha512", test_wc_sha512_cryptocb_no_fallback),    \
     TEST_DECL_GROUP("sha512", test_wc_sha512_variants_default_devid),  \
     TEST_DECL_GROUP("sha512", test_wc_sha512_cryptocb_free)
 

@@ -931,9 +931,8 @@ int test_wc_Sha384_Flags(void)
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_SHA512) && \
     !defined(NO_SHA2_CRYPTO_CB) && \
-    ((!defined(WOLF_CRYPTO_CB_NO_SHA512_FALLBACK) && \
-      (defined(WOLFSSL_SHA384) || defined(TEST_WC_SHA512_224_FALLBACK) || \
-       defined(TEST_WC_SHA512_256_FALLBACK))) || \
+    (defined(WOLFSSL_SHA384) || defined(TEST_WC_SHA512_224_FALLBACK) || \
+     defined(TEST_WC_SHA512_256_FALLBACK) || \
      defined(WOLF_CRYPTO_CB_ONLY_SHA512))
 
 #include <wolfssl/wolfcrypt/cryptocb.h>
@@ -1097,6 +1096,92 @@ int test_wc_sha512_cryptocb_fallback(void)
 
         wc_Sha512Free(&sha);
         wc_Sha512Free(&refSha);
+        wc_CryptoCb_UnRegisterDevice(TEST_CRYPTOCB_SHA512_DEVID);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Regression test for WOLF_CRYPTO_CB_NO_SHA512_FALLBACK with a SHA-512-only
+ * crypto callback device: updates and finals for SHA-512/224, SHA-512/256,
+ * and SHA-384 must be dispatched under their variant hash type (not generic
+ * WC_HASH_TYPE_SHA512). Otherwise the SHA-512-only device absorbs updates
+ * while declining final, leaving the software fallback to finalize an empty
+ * state and return the empty-message digest for every input. */
+int test_wc_sha512_cryptocb_no_fallback(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_SHA512) && \
+    !defined(NO_SHA2_CRYPTO_CB) && \
+    defined(WOLF_CRYPTO_CB_NO_SHA512_FALLBACK) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA512) && \
+    (defined(WOLFSSL_SHA384) || defined(TEST_WC_SHA512_224_FALLBACK) || \
+     defined(TEST_WC_SHA512_256_FALLBACK)) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    typedef struct {
+        const char* name;
+        int (*initFn)(wc_Sha512* sha, void* heap, int devId);
+        int (*updateFn)(wc_Sha512* sha, const byte* data, word32 len);
+        int (*finalFn)(wc_Sha512* sha, byte* hash);
+        void (*freeFn)(wc_Sha512* sha);
+        word32 digestSz;
+    } Sha512NoFallbackCase;
+    static const Sha512NoFallbackCase cases[] = {
+#ifdef WOLFSSL_SHA384
+        { "SHA-384", wc_InitSha384_ex, wc_Sha384Update, wc_Sha384Final,
+          wc_Sha384Free, WC_SHA384_DIGEST_SIZE },
+#endif
+#ifdef TEST_WC_SHA512_224_FALLBACK
+        { "SHA-512/224", wc_InitSha512_224_ex, wc_Sha512_224Update,
+          wc_Sha512_224Final, wc_Sha512_224Free, WC_SHA512_224_DIGEST_SIZE },
+#endif
+#ifdef TEST_WC_SHA512_256_FALLBACK
+        { "SHA-512/256", wc_InitSha512_256_ex, wc_Sha512_256Update,
+          wc_Sha512_256Final, wc_Sha512_256Free, WC_SHA512_256_DIGEST_SIZE },
+#endif
+    };
+    static const byte msg[] = "abc";
+    wc_Sha512 sha;
+    wc_Sha512 refSha;
+    Sha512DevCbCtx cbCtx;
+    byte hash[WC_SHA512_DIGEST_SIZE];
+    byte expected[WC_SHA512_DIGEST_SIZE];
+    const Sha512NoFallbackCase* tc;
+    size_t c;
+
+    for (c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        tc = &cases[c];
+
+        XMEMSET(&sha, 0, sizeof(sha));
+        sha.devId = INVALID_DEVID;
+        XMEMSET(&refSha, 0, sizeof(refSha));
+        refSha.devId = INVALID_DEVID;
+        XMEMSET(&cbCtx, 0, sizeof(cbCtx));
+        XMEMSET(hash, 0, sizeof(hash));
+        XMEMSET(expected, 0, sizeof(expected));
+
+        /* Compute reference digest purely in software (INVALID_DEVID). */
+        ExpectIntEQ(tc->initFn(&refSha, HEAP_HINT, INVALID_DEVID), 0);
+        ExpectIntEQ(tc->updateFn(&refSha, msg, (word32)(sizeof(msg) - 1)), 0);
+        ExpectIntEQ(tc->finalFn(&refSha, expected), 0);
+        tc->freeFn(&refSha);
+
+        ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_CRYPTOCB_SHA512_DEVID,
+            sha512_dev_cb, &cbCtx), 0);
+
+        ExpectIntEQ(tc->initFn(&sha, HEAP_HINT,
+            TEST_CRYPTOCB_SHA512_DEVID), 0);
+        ExpectIntEQ(tc->updateFn(&sha, msg, (word32)(sizeof(msg) - 1)), 0);
+        ExpectIntEQ(tc->finalFn(&sha, hash), 0);
+
+        /* Under WOLF_CRYPTO_CB_NO_SHA512_FALLBACK, neither update nor final
+         * may fall back to generic WC_HASH_TYPE_SHA512; both must be offered
+         * under the variant type, declined, and computed in software. */
+        ExpectBufEQ(hash, expected, tc->digestSz);
+        ExpectIntEQ(cbCtx.sha512Seen, 0);
+        ExpectIntEQ(cbCtx.variantSeen, 2);
+
+        tc->freeFn(&sha);
         wc_CryptoCb_UnRegisterDevice(TEST_CRYPTOCB_SHA512_DEVID);
     }
 #endif
