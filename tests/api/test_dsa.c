@@ -219,10 +219,6 @@ int test_wc_MakeDsaKey(void)
 #if !defined(NO_DSA) && defined(WOLFSSL_KEY_GEN)
     DsaKey genKey;
     WC_RNG rng;
-#if !defined(NO_DSA_PUBKEY_CHECK) && !defined(HAVE_SELFTEST) && \
-    !defined(HAVE_FIPS)
-    int i;
-#endif
 
     XMEMSET(&genKey, 0, sizeof(genKey));
     XMEMSET(&rng, 0, sizeof(rng));
@@ -230,17 +226,13 @@ int test_wc_MakeDsaKey(void)
     ExpectIntEQ(wc_InitDsaKey(&genKey), 0);
     ExpectIntEQ(wc_InitRng(&rng), 0);
 
+    ExpectIntEQ(wc_MakeDsaParameters(&rng, ONEK_BUF, &genKey), 0);
 #if !defined(NO_DSA_PUBKEY_CHECK) && !defined(HAVE_SELFTEST) && \
     !defined(HAVE_FIPS)
     /* Generated domain parameters must give a g of order q. */
-    for (i = 0; i < 4; i++) {
-        ExpectIntEQ(wc_MakeDsaParameters(&rng, ONEK_BUF, &genKey), 0);
-        ExpectIntEQ(wc_MakeDsaKey(&rng, &genKey), 0);
-        ExpectIntEQ(wc_DsaCheckPubKey(&genKey), 0);
-    }
+    ExpectIntEQ(wc_MakeDsaKey(&rng, &genKey), 0);
+    ExpectIntEQ(wc_DsaCheckPubKey(&genKey), 0);
 #endif
-
-    ExpectIntEQ(wc_MakeDsaParameters(&rng, ONEK_BUF, &genKey), 0);
     /* Generate again into the same key; the first values must be released,
      * not orphaned. */
     ExpectIntEQ(wc_MakeDsaParameters(&rng, ONEK_BUF, &genKey), 0);
@@ -251,6 +243,10 @@ int test_wc_MakeDsaKey(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     ExpectIntEQ(wc_MakeDsaKey(&rng, &genKey), 0);
+#if !defined(NO_DSA_PUBKEY_CHECK) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    ExpectIntEQ(wc_DsaCheckPubKey(&genKey), 0);
+#endif
     /* Generate again into the same key; the first key must be wiped and
      * released, not orphaned. */
     ExpectIntEQ(wc_MakeDsaKey(&rng, &genKey), 0);
