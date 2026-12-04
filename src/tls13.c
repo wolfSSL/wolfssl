@@ -13280,7 +13280,7 @@ static int DoTls13CertificateVerify(WOLFSSL* ssl, byte* input,
                                    FALCON_LEVEL5_KEY_SIZE;
             }
         #endif
-        #ifdef WOLFSSL_HAVE_MLDSA
+        #if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_VERIFY)
             if (ssl->options.peerSigAlgo == mldsa_44_sa_algo) {
                 WOLFSSL_MSG("Peer sent ML-DSA Level 2 sig");
                 validSigAlgo = (ssl->peerMlDsaKey != NULL) &&

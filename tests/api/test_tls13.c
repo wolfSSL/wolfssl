@@ -19905,8 +19905,16 @@ int test_tls13_psk_cb_no_cipher_name(void)
     defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
     !defined(WOLFSSL_MLDSA_NO_VERIFY) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
     defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(WOLFSSL_NO_ML_DSA_44) && !defined(WOLFSSL_NO_ML_DSA_87) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
-    !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA256) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_RSA) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA512) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ED25519) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_CURVE25519) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
 #define TEST_TLS13_MLDSA_LEVEL
 #define TEST_TLS13_MLDSA_LEVEL_DEVID 0x4d4c4453
 
@@ -19948,6 +19956,7 @@ static int test_tls13_mldsa_level_round(const char* serverKey, int devId,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, cert44, NULL),
         WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
     ExpectIntEQ(wolfSSL_SetDevId(ssl_s, devId), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, cert44,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
