@@ -53,6 +53,8 @@ int test_X509_STORE_InvalidCa_NoCallback(void);
 int test_wolfSSL_X509_STORE_CTX_trusted_stack_cleanup(void);
 int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void);
 int test_wolfSSL_X509_STORE_CTX_trusted_stack_handshake(void);
+int test_wolfSSL_X509_STORE_CTX_trusted_stack_policy_error(void);
+int test_wolfSSL_X509_STORE_CTX_trusted_stack_revoked(void);
 int test_wolfSSL_X509_STORE_CTX_trusted_stack_reinit(void);
 int test_wolfSSL_X509_STORE_CTX_get_issuer(void);
 int test_wolfSSL_X509_STORE_set_flags(void);
@@ -128,6 +130,10 @@ int test_wolfSSL_CTX_set_cert_store(void);
                     test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store), \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                          test_wolfSSL_X509_STORE_CTX_trusted_stack_handshake), \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                      test_wolfSSL_X509_STORE_CTX_trusted_stack_policy_error), \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                           test_wolfSSL_X509_STORE_CTX_trusted_stack_revoked), \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                             test_wolfSSL_X509_STORE_CTX_trusted_stack_reinit), \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
