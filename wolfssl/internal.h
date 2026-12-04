@@ -7911,6 +7911,18 @@ struct WOLFSSL {
 #endif
 };
 
+/* A record whose async encrypt is pending still lives, uncommitted, in the
+ * output buffer, so nothing may build over, move or free that buffer. */
+static WC_INLINE int AsyncRecordSuspended(const WOLFSSL* ssl)
+{
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_THREADED_CRYPT)
+    return ssl->buffers.asyncPlainSz != 0;
+#else
+    (void)ssl;
+    return 0;
+#endif
+}
+
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
 #define WOLFSSL_SECLEVEL_STR "@SECLEVEL="
 struct SystemCryptoPolicy {

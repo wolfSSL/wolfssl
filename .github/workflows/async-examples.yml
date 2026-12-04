@@ -198,7 +198,17 @@ jobs:
     if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    name: Crypto-cb async poll completion
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - extra: ''
+            cppflags: ''
+          - extra: '--enable-dtls --enable-dtls13'
+            cppflags: ''
+          - extra: '--enable-dtls --enable-dtls13'
+            cppflags: '-DWOLFSSL_RW_THREADED'
+    name: Crypto-cb async poll completion ${{ matrix.extra }} ${{ matrix.cppflags }}
     steps:
       - uses: actions/checkout@v5
         name: Checkout wolfSSL
@@ -207,8 +217,8 @@ jobs:
         run: |
           ./autogen.sh
           ./configure --enable-asynccrypt --enable-cryptocb --enable-tls13 \
-            --enable-des3 --enable-aesccm --enable-aesctr \
-            CPPFLAGS=-DWOLF_CRYPTO_CB_ASYNC_POLL
+            --enable-des3 --enable-aesccm --enable-aesctr ${{ matrix.extra }} \
+            CPPFLAGS="-DWOLF_CRYPTO_CB_ASYNC_POLL ${{ matrix.cppflags }}"
           make
 
       - name: Run async unit tests
