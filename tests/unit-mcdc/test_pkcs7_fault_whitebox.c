@@ -571,18 +571,14 @@ static void wb_ktri_recipinfos(void)
 
     XMEMSET(&pkcs7, 0, sizeof(pkcs7));
 
-    WB_NOTE("wc_PKCS7_KtriFakeCEK(): 3-operand OR guard baseline+pairs");
+    WB_NOTE("wc_PKCS7_KtriFakeCEK(): 2-operand OR guard baseline+pairs");
     {
-        byte encKey[32];
-        byte out[32];
-        XMEMSET(encKey, 0xAB, sizeof(encKey));
-        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, encKey, sizeof(encKey), out);
-        WB_CHECK(ret == 0, "baseline (all false): real fake-CEK derivation");
-        ret = wc_PKCS7_KtriFakeCEK(NULL, encKey, sizeof(encKey), out);
+        byte out[MAX_CONTENT_KEY_LEN];
+        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, out);
+        WB_CHECK(ret == 0, "baseline (all false): random fake-CEK generation");
+        ret = wc_PKCS7_KtriFakeCEK(NULL, out);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "pkcs7==NULL true");
-        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, NULL, sizeof(encKey), out);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "encryptedKey==NULL true");
-        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, encKey, sizeof(encKey), NULL);
+        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, NULL);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "out==NULL true");
     }
 
