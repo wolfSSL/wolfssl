@@ -137,6 +137,7 @@ int fp_sqr_comba9(fp_int *A, fp_int *B)
    XMEMCPY(B->dp, b, 18 * sizeof(fp_digit));
    fp_clamp(B);
 
+   ForceZero(b, sizeof(fp_digit) * 18);
 #ifdef WOLFSSL_SMALL_STACK
    XFREE(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif

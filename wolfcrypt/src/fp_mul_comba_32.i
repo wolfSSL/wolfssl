@@ -313,6 +313,7 @@ int fp_mul_comba32(fp_int *A, fp_int *B, fp_int *C)
    fp_clamp(C);
    COMBA_FINI;
 
+   ForceZero(at, sizeof(fp_digit) * 64);
 #ifdef WOLFSSL_SMALL_STACK
    XFREE(at, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif

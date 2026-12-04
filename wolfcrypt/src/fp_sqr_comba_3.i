@@ -65,6 +65,7 @@ int fp_sqr_comba3(fp_int *A, fp_int *B)
    B->sign = FP_ZPOS;
    XMEMCPY(B->dp, b, 6 * sizeof(fp_digit));
    fp_clamp(B);
+   ForceZero(b, sizeof(fp_digit) * 6);
 
    return FP_OKAY;
 }

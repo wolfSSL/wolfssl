@@ -247,6 +247,7 @@ int fp_sqr_comba20(fp_int *A, fp_int *B)
    XMEMCPY(B->dp, b, 40 * sizeof(fp_digit));
    fp_clamp(B);
 
+   ForceZero(b, sizeof(fp_digit) * 40);
 #ifdef WOLFSSL_SMALL_STACK
    XFREE(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
