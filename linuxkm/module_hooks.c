@@ -2400,7 +2400,11 @@ static int set_up_wolfssl_linuxkm_pie_redirect_table(void) {
 
 #if !defined(WOLFCRYPT_ONLY) && !defined(NO_CERTS)
     wolfssl_linuxkm_pie_redirect_table.GetCA = GetCA;
+    wolfssl_linuxkm_pie_redirect_table.wolfssl_local_GetCAForSigHash =
+        wolfssl_local_GetCAForSigHash;
 #ifndef NO_SKID
+    wolfssl_linuxkm_pie_redirect_table.wolfssl_local_GetCAByKeyId =
+        wolfssl_local_GetCAByKeyId;
     wolfssl_linuxkm_pie_redirect_table.GetCAByName = GetCAByName;
     wolfssl_linuxkm_pie_redirect_table.GetCAByNameSkip = GetCAByNameSkip;
 #ifdef HAVE_OCSP

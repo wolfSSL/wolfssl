@@ -2450,6 +2450,9 @@ struct Signer {
     int     sapkiLen;
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
     byte type;
+    byte selfOnly;                   /* verifies only its own certificate */
+    byte selfOnlySigHash[SIGNER_DIGEST_SIZE];
+                                     /* hash of that certificate's signature */
 
     Signer* next;
 };
