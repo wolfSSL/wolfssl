@@ -473,7 +473,7 @@ int wc_HmacCopy(Hmac* src, Hmac* dst) {
     int ret;
     int hashes_copied = 0;
 
-    if ((src == NULL) || (dst == NULL))
+    if ((src == NULL) || (dst == NULL) || (src == dst))
         return BAD_FUNC_ARG;
 #ifdef WC_CTX_IS_ALIGNED
     if (!WC_CTX_IS_ALIGNED(dst, Hmac))

@@ -31,6 +31,7 @@ int test_wc_Sha512FinalRaw(void);
 int test_wc_Sha512_KATs(void);
 int test_wc_Sha512_other(void);
 int test_wc_Sha512Copy(void);
+int test_wc_Sha512Copy_AllocFail(void);
 int test_wc_Sha512GetHash(void);
 int test_wc_Sha512Transform(void);
 int test_wc_Sha512_Flags(void);
@@ -64,6 +65,7 @@ int test_wc_Sha384FinalRaw(void);
 int test_wc_Sha384_KATs(void);
 int test_wc_Sha384_other(void);
 int test_wc_Sha384Copy(void);
+int test_wc_Sha384Copy_AllocFail(void);
 int test_wc_Sha384GetHash(void);
 int test_wc_Sha384_Flags(void);
 int test_wc_sha512_cryptocb_fallback(void);
@@ -78,6 +80,7 @@ int test_wc_sha512_cryptocb_free(void);
     TEST_DECL_GROUP("sha512", test_wc_Sha512_KATs),     \
     TEST_DECL_GROUP("sha512", test_wc_Sha512_other),    \
     TEST_DECL_GROUP("sha512", test_wc_Sha512Copy),      \
+    TEST_DECL_GROUP("sha512", test_wc_Sha512Copy_AllocFail), \
     TEST_DECL_GROUP("sha512", test_wc_Sha512GetHash),   \
     TEST_DECL_GROUP("sha512", test_wc_Sha512Transform), \
     TEST_DECL_GROUP("sha512", test_wc_Sha512_Flags),    \
@@ -117,6 +120,7 @@ int test_wc_sha512_cryptocb_free(void);
     TEST_DECL_GROUP("sha384", test_wc_Sha384_KATs),     \
     TEST_DECL_GROUP("sha384", test_wc_Sha384_other),    \
     TEST_DECL_GROUP("sha384", test_wc_Sha384Copy),      \
+    TEST_DECL_GROUP("sha384", test_wc_Sha384Copy_AllocFail), \
     TEST_DECL_GROUP("sha384", test_wc_Sha384GetHash),   \
     TEST_DECL_GROUP("sha384", test_wc_Sha384_Flags)
 

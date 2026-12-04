@@ -607,7 +607,7 @@ int wc_Sha512Copy(wc_Sha512* src, wc_Sha512* dst)
 {
     int ret = 0;
 
-    if (src == NULL || dst == NULL)
+    if (src == NULL || dst == NULL || src == dst)
         return BAD_FUNC_ARG;
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_COPY)
@@ -929,7 +929,7 @@ int wc_Sha384Copy(wc_Sha384* src, wc_Sha384* dst)
 {
     int ret = 0;
 
-    if (src == NULL || dst == NULL)
+    if (src == NULL || dst == NULL || src == dst)
         return BAD_FUNC_ARG;
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_COPY)
@@ -3472,7 +3472,7 @@ int wc_Sha512Copy(wc_Sha512* src, wc_Sha512* dst)
 {
     int ret = 0;
 
-    if (src == NULL || dst == NULL) {
+    if (src == NULL || dst == NULL || src == dst) {
         return BAD_FUNC_ARG;
     }
 
@@ -3553,8 +3553,13 @@ int wc_Sha512Copy(wc_Sha512* src, wc_Sha512* dst)
 #if defined(WOLFSSL_HASH_KEEP)
     if (src->msg != NULL) {
         dst->msg = (byte*)XMALLOC(src->len, dst->heap, DYNAMIC_TYPE_TMP_BUFFER);
-        if (dst->msg == NULL)
+        if (dst->msg == NULL) {
+        #ifdef WOLFSSL_SMALL_STACK_CACHE
+            XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
+        #endif
+            ForceZero(dst, sizeof(wc_Sha512));
             return MEMORY_E;
+        }
         XMEMCPY(dst->msg, src->msg, src->len);
     }
 #endif
@@ -3926,7 +3931,7 @@ int wc_Sha384Copy(wc_Sha384* src, wc_Sha384* dst)
 {
     int ret = 0;
 
-    if (src == NULL || dst == NULL) {
+    if (src == NULL || dst == NULL || src == dst) {
         return BAD_FUNC_ARG;
     }
 
@@ -3994,6 +3999,10 @@ int wc_Sha384Copy(wc_Sha384* src, wc_Sha384* dst)
 #ifdef HAVE_ARIA
     dst->hSession = NULL;
     if((src->hSession != NULL) && (MC_CopySession(src->hSession, &(dst->hSession)) != MC_OK)) {
+    #ifdef WOLFSSL_SMALL_STACK_CACHE
+        XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
+    #endif
+        ForceZero(dst, sizeof(wc_Sha384));
         return MEMORY_E;
     }
 #endif
@@ -4005,8 +4014,17 @@ int wc_Sha384Copy(wc_Sha384* src, wc_Sha384* dst)
 #if defined(WOLFSSL_HASH_KEEP)
     if (src->msg != NULL) {
         dst->msg = (byte*)XMALLOC(src->len, dst->heap, DYNAMIC_TYPE_TMP_BUFFER);
-        if (dst->msg == NULL)
+        if (dst->msg == NULL) {
+        #ifdef WOLFSSL_SMALL_STACK_CACHE
+            XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
+        #endif
+        #ifdef HAVE_ARIA
+            if (dst->hSession != NULL)
+                MC_CloseSession(dst->hSession);
+        #endif
+            ForceZero(dst, sizeof(wc_Sha384));
             return MEMORY_E;
+        }
         XMEMCPY(dst->msg, src->msg, src->len);
     }
 #endif

@@ -3692,8 +3692,13 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
         if (src->msg != NULL) {
             dst->msg = (byte*)XMALLOC(src->len, dst->heap,
                                       DYNAMIC_TYPE_TMP_BUFFER);
-            if (dst->msg == NULL)
+            if (dst->msg == NULL) {
+            #ifdef WOLFSSL_SMALL_STACK_CACHE
+                XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
+            #endif
+                ForceZero(dst, sizeof(wc_Sha224));
                 return MEMORY_E;
+            }
             XMEMCPY(dst->msg, src->msg, src->len);
         }
     #endif
@@ -3857,6 +3862,10 @@ int wc_Sha256Copy(wc_Sha256* src, wc_Sha256* dst)
 #ifdef HAVE_ARIA
     dst->hSession = NULL;
     if((src->hSession != NULL) && (MC_CopySession(src->hSession, &(dst->hSession)) != MC_OK)) {
+    #ifdef WOLFSSL_SMALL_STACK_CACHE
+        XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
+    #endif
+        ForceZero(dst, sizeof(wc_Sha256));
         return MEMORY_E;
     }
 #endif
@@ -3890,8 +3899,17 @@ int wc_Sha256Copy(wc_Sha256* src, wc_Sha256* dst)
     defined(WOLFSSL_RENESAS_RX64_HASH)
     if (src->msg != NULL) {
         dst->msg = (byte*)XMALLOC(src->len, dst->heap, DYNAMIC_TYPE_TMP_BUFFER);
-        if (dst->msg == NULL)
+        if (dst->msg == NULL) {
+        #ifdef WOLFSSL_SMALL_STACK_CACHE
+            XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
+        #endif
+        #ifdef HAVE_ARIA
+            if (dst->hSession != NULL)
+                MC_CloseSession(dst->hSession);
+        #endif
+            ForceZero(dst, sizeof(wc_Sha256));
             return MEMORY_E;
+        }
         XMEMCPY(dst->msg, src->msg, src->len);
     }
 #endif
