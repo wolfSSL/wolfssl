@@ -3373,7 +3373,8 @@ static int cm_name_list_same(const Base_entry* a, const Base_entry* b)
 /* 1 when storing cert's dates would not change what the cached CA allows. */
 static int cm_chain_ca_auth_same(const Signer* signer, const DecodedCert* cert)
 {
-    word16 keyUsage = cert->extKeyUsageSet ? cert->extKeyUsage : 0;
+    /* FillSigner() stores 0xFFFF when the certificate has no Key Usage. */
+    word16 keyUsage = cert->extKeyUsageSet ? cert->extKeyUsage : 0xFFFF;
 
     if (signer->keyUsage != keyUsage ||
             signer->extKeyUsage != cert->extExtKeyUsage ||
