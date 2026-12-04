@@ -1680,11 +1680,13 @@ enum Misc {
     DTLS_EXPORT_PRO          = 165,/* wolfSSL protocol for serialized session */
     DTLS_EXPORT_STATE_PRO    = 166,/* wolfSSL protocol for serialized state */
     TLS_EXPORT_PRO           = 167,/* wolfSSL protocol for serialized TLS */
-    DTLS_EXPORT_OPT_SZ       = 67, /* number of bytes used from Options */
+    DTLS_EXPORT_OPT_SZ       = 73, /* number of bytes used from Options */
+    DTLS_EXPORT_OPT_SZ_7     = 67, /* number of bytes used from Options */
     DTLS_EXPORT_OPT_SZ_6     = 66, /* number of bytes used from Options */
     DTLS_EXPORT_OPT_SZ_5     = 62, /* number of bytes used from Options */
     DTLS_EXPORT_OPT_SZ_4     = 61, /* number of bytes used from Options */
-    TLS_EXPORT_OPT_SZ        = 67, /* number of bytes used from Options */
+    TLS_EXPORT_OPT_SZ        = 73, /* number of bytes used from Options */
+    TLS_EXPORT_OPT_SZ_7      = 67, /* number of bytes used from Options */
     TLS_EXPORT_OPT_SZ_6      = 66, /* number of bytes used from Options */
     TLS_EXPORT_OPT_SZ_5      = 66, /* number of bytes used from Options */
     TLS_EXPORT_OPT_SZ_4      = 65, /* number of bytes used from Options */
@@ -1697,9 +1699,10 @@ enum Misc {
     WOLFSSL_EXPORT_SPC_SZ    = 16, /* number of bytes used from CipherSpecs */
 #endif
     WOLFSSL_EXPORT_LEN       = 2,  /* 2 bytes for length and protocol */
-    WOLFSSL_EXPORT_VERSION   = 7,  /* wolfSSL version for serialized session */
+    WOLFSSL_EXPORT_VERSION   = 8,  /* wolfSSL version for serialized session */
 
     /* older export versions supported */
+    WOLFSSL_EXPORT_VERSION_7 = 7,  /* version before record_size_limit */
     WOLFSSL_EXPORT_VERSION_6 = 6,  /* version before DTLS 1.3 state */
     WOLFSSL_EXPORT_VERSION_5 = 5,  /* version before DTLS Encrypt-Then-MAC */
     WOLFSSL_EXPORT_VERSION_4 = 4,  /* 5.6.4 release and before */
@@ -3395,6 +3398,15 @@ typedef struct Keys {
 typedef struct Options Options;
 
 
+#ifdef HAVE_RECORD_SIZE_LIMIT
+/* Largest value on the wire at TLS 1.3: 2^14 plus the content type byte. */
+#define WOLFSSL_RECORD_SIZE_LIMIT_MAX_13  (MAX_RECORD_SIZE + 1)
+#endif
+
+#if defined(HAVE_RECORD_SIZE_LIMIT) && !defined(HAVE_TLS_EXTENSIONS)
+#error "HAVE_RECORD_SIZE_LIMIT requires HAVE_TLS_EXTENSIONS"
+#endif
+
 /** TLS Extensions - RFC 6066 */
 #ifdef HAVE_TLS_EXTENSIONS
 
@@ -3413,6 +3425,7 @@ typedef struct Options Options;
 #define TLSXT_SERVER_CERTIFICATE         0x0014 /* RFC8446 */
 #define TLSXT_ENCRYPT_THEN_MAC           0x0016 /* RFC 7366 */
 #define TLSXT_EXTENDED_MASTER_SECRET     0x0017 /* HELLO_EXT_EXTMS */
+#define TLSXT_RECORD_SIZE_LIMIT          0x001c /* RFC 8449 */
 #define TLSXT_CERT_WITH_EXTERN_PSK       0x0021 /* RFC 9973 */
 #define TLSXT_SESSION_TICKET             0x0023
 #define TLSXT_PRE_SHARED_KEY             0x0029
@@ -3460,6 +3473,9 @@ typedef enum {
     TLSX_ENCRYPT_THEN_MAC           = TLSXT_ENCRYPT_THEN_MAC,
 #endif
     TLSX_EXTENDED_MASTER_SECRET     = TLSXT_EXTENDED_MASTER_SECRET,
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    TLSX_RECORD_SIZE_LIMIT          = TLSXT_RECORD_SIZE_LIMIT,
+#endif
     TLSX_SESSION_TICKET             = TLSXT_SESSION_TICKET,
 #ifdef WOLFSSL_TLS13
     #ifdef WOLFSSL_EARLY_DATA
@@ -4611,6 +4627,9 @@ struct WOLFSSL_CTX {
 #endif
     WOLFSSL_CERT_MANAGER* cm;      /* our cert manager, ctx owns SSL will use */
 #endif
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    word16      recordSizeLimit;     /* limit to advertise, 0 for none */
+#endif
 #ifdef KEEP_OUR_CERT
     WOLFSSL_X509*    ourCert;     /* keep alive a X509 struct of cert */
     int              ownOurCert;  /* Dispose of certificate if we own */
@@ -4658,6 +4677,9 @@ struct WOLFSSL_CTX {
                                    * abort if EMS is not negotiated */
 #endif
     byte        useClientOrder:1; /* Use client's cipher preference order */
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    byte        recordSizeLimitSet:1; /* limit set by the user, not default */
+#endif
 #if defined(HAVE_SESSION_TICKET)
     byte        noTicketTls12:1;  /* TLS 1.2 server won't send ticket */
 #endif
@@ -6051,6 +6073,9 @@ struct Options {
 #endif
     word16            keepResources:1;    /* Keep resources after handshake */
     word16            useClientOrder:1;   /* Use client's cipher order */
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    word16            recordSizeLimitSet:1; /* limit set by the user */
+#endif
     word16            mutualAuth:1;       /* Mutual authentication is required */
     word16            peerAuthGood:1;     /* Any required peer auth done */
 #if defined(WOLFSSL_TLS13) && (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
@@ -7251,6 +7276,12 @@ struct WOLFSSL {
     word16          certHashSigAlgoSz;  /* SigAlgoCert ext length in bytes */
     byte*           certHashSigAlgo;    /* peer's cert sig/algo list */
 #endif
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    /* RFC 8449. 0 when not exchanged. */
+    word16          recordSizeLimit;     /* ours: enforced on receive */
+    word16          peerRecordSizeLimit; /* peer's: caps what we send */
+    word16          recordSizeLimitSent; /* value on the wire, 0 until sent */
+#endif
 #if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448)
     int             eccVerifyRes;
 #endif
@@ -8182,6 +8213,12 @@ WOLFSSL_LOCAL void DoCertFatalAlert(WOLFSSL* ssl, int ret);
 #endif
 
 WOLFSSL_LOCAL int cipherExtraData(WOLFSSL* ssl);
+WOLFSSL_LOCAL int SendHandshakeMsg(WOLFSSL* ssl, byte* input, word32 inputSz,
+                                   enum HandShakeType type,
+                                   const char* packetName);
+WOLFSSL_LOCAL int SendHandshakeMsgSplit(WOLFSSL* ssl, const byte* msg,
+                                        word32 msgSz, enum HandShakeType type,
+                                        const char* name);
 WOLFSSL_LOCAL word32 MacSize(const WOLFSSL* ssl);
 
 #ifndef NO_WOLFSSL_CLIENT
@@ -8649,6 +8686,7 @@ WOLFSSL_LOCAL int Dtls13ReconstructSeqNumber(WOLFSSL* ssl,
 WOLFSSL_TEST_VIS int Dtls13WriteAckMessage(WOLFSSL* ssl,
     Dtls13RecordNumber* recordNumberList, word16 recordsCount, word32* length);
 WOLFSSL_LOCAL int SendDtls13Ack(WOLFSSL* ssl);
+WOLFSSL_LOCAL int Dtls13SendPendingAcks(WOLFSSL* ssl);
 WOLFSSL_TEST_VIS int Dtls13RtxAddAck(WOLFSSL* ssl, w64wrapper epoch, w64wrapper seq);
 WOLFSSL_LOCAL int Dtls13RtxProcessingCertificate(WOLFSSL* ssl, byte* input,
     word32 inputSize);

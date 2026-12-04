@@ -8606,6 +8606,124 @@ static int TLSX_CA_Names_Parse(WOLFSSL *ssl, const byte* input,
 
 #endif
 
+/******************************************************************************/
+/* Record Size Limit - RFC 8449                                               */
+/******************************************************************************/
+
+#ifdef HAVE_RECORD_SIZE_LIMIT
+
+/* Returns the size of the record_size_limit extension's data: one uint16. */
+static word16 TLSX_RecordSizeLimit_GetSize(void)
+{
+    return OPAQUE16_LEN;
+}
+
+/* Writes the record_size_limit extension into the buffer.
+ *
+ * data    The WOLFSSL object, passed as the extension's opaque data.
+ * output  The buffer to write the extension into.
+ * returns the length of data that was written.
+ */
+static word16 TLSX_RecordSizeLimit_Write(void* data, byte* output)
+{
+    WOLFSSL* ssl = (WOLFSSL*)data;
+    word16 limit = ssl->recordSizeLimit;
+
+    /* Internally payload; on the wire TLS 1.3 adds the content type byte. */
+    if (IsAtLeastTLSv1_3(ssl->version))
+        limit++;
+
+    c16toa(limit, output);
+    /* A client writes this before the version is known. */
+    ssl->recordSizeLimitSent = limit;
+
+    return OPAQUE16_LEN;
+}
+
+/* Parses the record_size_limit extension: the peer's limit on what we send.
+ *
+ * ssl      The SSL/TLS object.
+ * input    The extension data.
+ * length   Length of the extension data in bytes.
+ * msgType  Message the extension arrived in.
+ * returns 0 on success, otherwise failure.
+ */
+static int TLSX_RecordSizeLimit_Parse(WOLFSSL* ssl, const byte* input,
+                                      word16 length, byte msgType)
+{
+    word16 limit;
+    int    isResponse = (msgType == encrypted_extensions) ||
+                        (msgType == server_hello);
+
+    if (length != OPAQUE16_LEN)
+        return BUFFER_ERROR;
+
+    /* RFC 9846 Sect. 4.2: abort on a response to an extension not offered.
+     * The legacy leniency is for TLS 1.2 and earlier only. */
+#ifdef WOLFSSL_OLD_UNSUPPORTED_EXTENSION
+    if (isResponse && IsAtLeastTLSv1_3(ssl->version) &&
+#else
+    if (isResponse &&
+#endif
+            TLSX_Find(ssl->extensions, TLSX_RECORD_SIZE_LIMIT) == NULL) {
+        return TLSX_HandleUnsupportedExtension(ssl);
+    }
+
+    ato16(input, &limit);
+
+    /* RFC 8449 Sect. 4: below 64 is illegal_parameter. */
+    if (limit < WOLFSSL_RECORD_SIZE_LIMIT_MIN) {
+        WOLFSSL_MSG("Record size limit below the minimum of 64");
+        SendAlert(ssl, alert_fatal, illegal_parameter);
+        WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+        return INVALID_PARAMETER;
+    }
+
+    /* Only a client may enforce the upper bound. */
+    if (isResponse && limit > (IsAtLeastTLSv1_3(ssl->version) ?
+            WOLFSSL_RECORD_SIZE_LIMIT_MAX_13 : MAX_RECORD_SIZE)) {
+        WOLFSSL_MSG("Record size limit above the maximum for this version");
+        SendAlert(ssl, alert_fatal, illegal_parameter);
+        WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+        return INVALID_PARAMETER;
+    }
+
+    /* Never send more than the protocol allows, whatever the peer says. */
+    if (limit > WOLFSSL_RECORD_SIZE_LIMIT_MAX_13)
+        limit = WOLFSSL_RECORD_SIZE_LIMIT_MAX_13;
+
+    /* Back to payload. */
+    if (IsAtLeastTLSv1_3(ssl->version))
+        limit--;
+
+#ifndef NO_WOLFSSL_SERVER
+    if (msgType == client_hello) {
+        int ret;
+
+        /* Negotiated only when both ends send it: a server without a limit
+         * neither answers nor honours the client's. */
+        if (ssl->recordSizeLimit == 0)
+            return 0;
+
+        ret = TLSX_Push(&ssl->extensions, TLSX_RECORD_SIZE_LIMIT,
+                        (void*)ssl, ssl->heap);
+        if (ret != 0)
+            return ret;
+        TLSX_SetResponse(ssl, TLSX_RECORD_SIZE_LIMIT);
+    }
+#endif
+
+    ssl->peerRecordSizeLimit = limit;
+
+    return 0;
+}
+
+#define RSL_GET_SIZE  TLSX_RecordSizeLimit_GetSize
+#define RSL_WRITE     TLSX_RecordSizeLimit_Write
+#define RSL_PARSE     TLSX_RecordSizeLimit_Parse
+
+#endif /* HAVE_RECORD_SIZE_LIMIT */
+
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
 /******************************************************************************/
 /* Signature Algorithms                                                       */
@@ -15985,6 +16103,11 @@ void TLSX_FreeAll(TLSX* list, void* heap)
                 WOLFSSL_MSG("Signature Algorithms extension free");
                 break;
 #endif
+#ifdef HAVE_RECORD_SIZE_LIMIT
+            case TLSX_RECORD_SIZE_LIMIT:
+                /* The limit lives on the SSL object. */
+                break;
+#endif
 #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
             case TLSX_ENCRYPT_THEN_MAC:
                 WOLFSSL_MSG("Encrypt-Then-Mac extension free");
@@ -16232,6 +16355,11 @@ static int TLSX_GetSize(TLSX* list, byte* semaphore, byte msgType,
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
             case TLSX_SIGNATURE_ALGORITHMS:
                 length += SA_GET_SIZE(extension->data);
+                break;
+#endif
+#ifdef HAVE_RECORD_SIZE_LIMIT
+            case TLSX_RECORD_SIZE_LIMIT:
+                length += RSL_GET_SIZE();
                 break;
 #endif
 #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
@@ -16516,6 +16644,12 @@ static int TLSX_Write(TLSX* list, byte* output, byte* semaphore,
             case TLSX_SIGNATURE_ALGORITHMS:
                 WOLFSSL_MSG("Signature Algorithms extension to write");
                 offset += SA_WRITE(extension->data, output + offset);
+                break;
+#endif
+#ifdef HAVE_RECORD_SIZE_LIMIT
+            case TLSX_RECORD_SIZE_LIMIT:
+                WOLFSSL_MSG("Record Size Limit extension to write");
+                offset += RSL_WRITE(extension->data, output + offset);
                 break;
 #endif
 #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
@@ -16950,6 +17084,30 @@ int TLSX_PopulateExtensions(WOLFSSL* ssl, byte isServer)
 #else
     ret = 0;
 #endif
+    /* Not in the TLS 1.3 block: RFC 8449 covers TLS 1.2 too. */
+    #ifdef HAVE_RECORD_SIZE_LIMIT
+        /* The default limit stands aside for a max_fragment_length the user
+         * asked for, on the object or the context (RFC 8449 Sect. 5). A limit
+         * the user set is sent anyway. Pushed once: a second ClientHello
+         * keeps the first one's extension order (RFC 8446 Sect. 4.1.2). */
+        if (!isServer && ssl->recordSizeLimit != 0 &&
+                TLSX_Find(ssl->extensions, TLSX_RECORD_SIZE_LIMIT) == NULL
+        #ifdef HAVE_MAX_FRAGMENT
+                && (ssl->options.recordSizeLimitSet ||
+                    (TLSX_Find(ssl->extensions,
+                               TLSX_MAX_FRAGMENT_LENGTH) == NULL &&
+                     (ssl->ctx == NULL ||
+                      TLSX_Find(ssl->ctx->extensions,
+                                TLSX_MAX_FRAGMENT_LENGTH) == NULL)))
+        #endif
+                ) {
+            WOLFSSL_MSG("Adding record size limit extension");
+            if ((ret = TLSX_Push(&ssl->extensions, TLSX_RECORD_SIZE_LIMIT,
+                                 (void*)ssl, ssl->heap)) != 0) {
+                return ret;
+            }
+        }
+    #endif
 #ifdef WOLFSSL_TLS13
     #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_CA_NAMES)
         if (IsAtLeastTLSv1_3(ssl->version) && HasAnyCANames(ssl)) {
@@ -17651,6 +17809,9 @@ static int TLSX_CustomExt_IsKnown(word16 ext_type)
         case TLSXT_SERVER_CERTIFICATE:
         case TLSXT_ENCRYPT_THEN_MAC:
         case TLSXT_EXTENDED_MASTER_SECRET:
+    #ifdef HAVE_RECORD_SIZE_LIMIT
+        case TLSXT_RECORD_SIZE_LIMIT:
+    #endif
         case TLSXT_CERT_WITH_EXTERN_PSK:
         case TLSXT_SESSION_TICKET:
         case TLSXT_PRE_SHARED_KEY:
@@ -19395,6 +19556,29 @@ WOLFSSL_TEST_VIS int TLSX_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                 break;
 #endif /* HAVE_ENCRYPT_THEN_MAC */
 
+#ifdef HAVE_RECORD_SIZE_LIMIT
+            case TLSX_RECORD_SIZE_LIMIT:
+                WOLFSSL_MSG("Record Size Limit extension received");
+            #ifdef WOLFSSL_DEBUG_TLS
+                WOLFSSL_BUFFER(input + offset, size);
+            #endif
+                /* CH and EE at TLS 1.3, CH and SH at TLS 1.2. */
+                if (IsAtLeastTLSv1_3(ssl->version)) {
+                    if (msgType != client_hello &&
+                            msgType != encrypted_extensions) {
+                        WOLFSSL_ERROR_VERBOSE(EXT_NOT_ALLOWED);
+                        return EXT_NOT_ALLOWED;
+                    }
+                }
+                else if (msgType != client_hello &&
+                        msgType != server_hello) {
+                    WOLFSSL_ERROR_VERBOSE(EXT_NOT_ALLOWED);
+                    return EXT_NOT_ALLOWED;
+                }
+                ret = RSL_PARSE(ssl, input + offset, size, msgType);
+                break;
+#endif
+
 #ifdef WOLFSSL_TLS13
             case TLSX_SUPPORTED_VERSIONS:
             #ifdef WOLFSSL_DEBUG_TLS
@@ -19887,6 +20071,13 @@ WOLFSSL_TEST_VIS int TLSX_Parse(WOLFSSL* ssl, const byte* input, word16 length,
 
         if (ech != NULL) {
             if (ech->state == ECH_WRITE_NONE && ech->innerClientHello != NULL) {
+            #ifdef HAVE_RECORD_SIZE_LIMIT
+                /* Only the inner hello's offer counts: it is parsed next, on
+                 * this object, and answers the extension again if it has it. */
+                TLSX_Remove(&ssl->extensions, TLSX_RECORD_SIZE_LIMIT,
+                            ssl->heap);
+                ssl->peerRecordSizeLimit = 0;
+            #endif
                 /* ECH accepted: use private extensions
                  * return early, inner hello needs to be parsed before VERIFY */
                 return TLSX_EchReplaceExtensions(ssl, ssl->options.echAccepted);
@@ -19910,6 +20101,32 @@ WOLFSSL_TEST_VIS int TLSX_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                 }
             }
         }
+    }
+#endif
+
+#ifdef HAVE_RECORD_SIZE_LIMIT
+#ifdef HAVE_MAX_FRAGMENT
+    /* RFC 8449 Sect. 5: a server answering record_size_limit ignores
+     * max_fragment_length. Here, as the two may come in either order. */
+    if (ret == 0 && msgType == client_hello &&
+            TLSX_Find(ssl->extensions, TLSX_RECORD_SIZE_LIMIT) != NULL) {
+        ssl->max_fragment = MAX_RECORD_SIZE;
+        if (ssl->session != NULL)
+            ssl->session->mfl = 0;
+        TLSX_Remove(&ssl->extensions, TLSX_MAX_FRAGMENT_LENGTH, ssl->heap);
+    }
+#endif /* HAVE_MAX_FRAGMENT */
+
+    /* RFC 8449 Sect. 5: a client aborts when the server sends both. Not
+     * under HAVE_MAX_FRAGMENT: this holds whether or not we offer it. */
+    if (ret == 0 && (msgType == encrypted_extensions ||
+                     msgType == server_hello) &&
+            !IS_OFF(seenType, TLSX_ToSemaphore(TLSX_RECORD_SIZE_LIMIT)) &&
+            !IS_OFF(seenType, TLSX_ToSemaphore(TLSX_MAX_FRAGMENT_LENGTH))) {
+        WOLFSSL_MSG("Server sent both max_fragment_length and size limit");
+        SendAlert(ssl, alert_fatal, illegal_parameter);
+        WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+        ret = INVALID_PARAMETER;
     }
 #endif
 

@@ -183,6 +183,13 @@ int test_dtls13_hrr_cookie_secret_secondary_args(void);
 int test_dtls13_hrr_cookie_secret_secondary_disabled(void);
 int test_dtls12_frag_ch_no_cookie(void);
 int test_dtls_cookie_policy(void);
+int test_dtls13_record_size_limit_overflow(void);
+int test_dtls13_record_size_limit_ack(void);
+int test_dtls13_record_size_limit_ack_want_write(void);
+int test_dtls13_hs_info_packet_names(void);
+int test_dtls12_cid_record_size_limit_overflow(void);
+int test_dtls12_record_size_limit_renegotiation(void);
+int test_dtls12_record_size_limit_export_cb(void);
 int test_dtls_no_cookie_ch_stall(void);
 int test_dtls_no_cookie_ch_reject(void);
 int test_dtls_cookie_flip_in_cb(void);
@@ -438,5 +445,12 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
         TEST_DECL_GROUP("dtls", test_dtls13_cid_downgrade_not_negotiated),     \
         TEST_DECL_GROUP("dtls", test_dtls13_no_tls13_option),                  \
         TEST_DECL_GROUP("dtls", test_dtls_max_proto_after_clear),              \
-        TEST_DECL_GROUP("dtls", test_dtls_min_tls13_without_dtls13)
+        TEST_DECL_GROUP("dtls", test_dtls_min_tls13_without_dtls13),           \
+        TEST_DECL_GROUP("dtls", test_dtls13_record_size_limit_overflow),       \
+        TEST_DECL_GROUP("dtls", test_dtls13_record_size_limit_ack),            \
+        TEST_DECL_GROUP("dtls", test_dtls13_record_size_limit_ack_want_write), \
+        TEST_DECL_GROUP("dtls", test_dtls13_hs_info_packet_names),             \
+        TEST_DECL_GROUP("dtls", test_dtls12_cid_record_size_limit_overflow),   \
+        TEST_DECL_GROUP("dtls", test_dtls12_record_size_limit_renegotiation),  \
+        TEST_DECL_GROUP("dtls", test_dtls12_record_size_limit_export_cb)
 #endif /* TESTS_API_DTLS_H */

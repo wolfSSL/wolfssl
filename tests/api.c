@@ -20981,6 +20981,107 @@ static int test_wolfSSL_Tls13_ECH_tamper_client(void)
 #endif /* WOLFSSL_TLS13 && HAVE_ECH && WOLFSSL_TEST_ECH &&
         * HAVE_SSL_MEMIO_TESTS_DEPENDENCIES && !WOLFSSL_NO_TLS12 */
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH) && \
+    defined(WOLFSSL_TEST_ECH) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_RECORD_SIZE_LIMIT)
+/* Hide record_size_limit in the inner hello: the outer one still has it. The
+ * inner hello has it itself, or refers to the outer one's in
+ * ech_outer_extensions. */
+static int ech_drop_record_size_limit(byte* innerCh, word32 innerChLen)
+{
+    word16 idx = 0;
+    word16 extLen;
+    word16 len;
+    word16 type;
+    word32 pos;
+    byte   listLen;
+    int    seekRet;
+    int    i;
+
+    if (ech_find_extension(innerCh, &idx, TLSXT_RECORD_SIZE_LIMIT) == 0) {
+        innerCh[idx] = 0xFA;
+        innerCh[idx + 1] = 0xFA;
+        return 0;
+    }
+
+    idx = 0;
+    if (ech_find_extension(innerCh, &idx, TLSXT_ECH_OUTER_EXTENSIONS) != 0)
+        return BAD_FUNC_ARG;
+    ato16(innerCh + idx + OPAQUE16_LEN, &len);
+    listLen = innerCh[idx + 2 * OPAQUE16_LEN];
+    for (i = 0; i < listLen; i += OPAQUE16_LEN) {
+        ato16(innerCh + idx + 2 * OPAQUE16_LEN + 1 + i, &type);
+        if (type == TLSXT_RECORD_SIZE_LIMIT)
+            break;
+    }
+    if (i >= listLen || len < OPAQUE16_LEN + 1)
+        return BAD_FUNC_ARG;
+
+    /* Take the entry out: what follows moves up into the padding. */
+    pos = (word32)idx + 2 * OPAQUE16_LEN + 1 + (word32)i;
+    XMEMMOVE(innerCh + pos, innerCh + pos + OPAQUE16_LEN,
+        innerChLen - pos - OPAQUE16_LEN);
+    XMEMSET(innerCh + innerChLen - OPAQUE16_LEN, 0, OPAQUE16_LEN);
+    c16toa((word16)(len - OPAQUE16_LEN), innerCh + idx + OPAQUE16_LEN);
+    innerCh[idx + 2 * OPAQUE16_LEN] = (byte)(listLen - OPAQUE16_LEN);
+    seekRet = ech_seek_extensions(innerCh, &extLen);
+    if (seekRet < OPAQUE16_LEN)
+        return BAD_FUNC_ARG;
+    c16toa((word16)(extLen - OPAQUE16_LEN), innerCh + seekRet - OPAQUE16_LEN);
+
+    return 0;
+}
+
+static int test_ech_rsl_client_ssl_ready(WOLFSSL* ssl)
+{
+    if (wolfSSL_UseRecordSizeLimit(ssl, 512) != WOLFSSL_SUCCESS)
+        return TEST_FAIL;
+    ssl->echInnerHelloCb = ech_drop_record_size_limit;
+    return test_ech_client_ssl_ready(ssl);
+}
+
+static int test_ech_rsl_server_ssl_ready(WOLFSSL* ssl)
+{
+    if (wolfSSL_UseRecordSizeLimit(ssl, 512) != WOLFSSL_SUCCESS)
+        return TEST_FAIL;
+    return test_ech_server_ssl_ready(ssl);
+}
+
+/* Once ECH is accepted only the inner hello counts. An outer hello offering
+ * record_size_limit must not leave the server answering an inner hello that
+ * did not. Changing the inner hello breaks the ECH confirmation, so the
+ * handshake cannot finish: the server is checked once it has answered. */
+static int test_wolfSSL_Tls13_ECH_record_size_limit_outer(void)
+{
+    EXPECT_DECLS;
+    struct test_ssl_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.s_cb.method = wolfTLSv1_3_server_method;
+    test_ctx.c_cb.method = wolfTLSv1_3_client_method;
+    test_ctx.s_cb.ctx_ready = test_ech_server_ctx_ready;
+    test_ctx.s_cb.ssl_ready = test_ech_rsl_server_ssl_ready;
+    test_ctx.c_cb.ssl_ready = test_ech_rsl_client_ssl_ready;
+
+    ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(test_ctx.c_ssl), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(test_ctx.s_ssl), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(test_ctx.s_ssl, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    if (test_ctx.s_ssl != NULL) {
+        ExpectIntEQ(test_ctx.s_ssl->options.echAccepted, 1);
+        ExpectIntEQ(test_ctx.s_ssl->peerRecordSizeLimit, 0);
+        ExpectNull(TLSX_Find(test_ctx.s_ssl->extensions,
+            TLSX_RECORD_SIZE_LIMIT));
+    }
+
+    test_ssl_memio_cleanup(&test_ctx);
+    return EXPECT_RESULT();
+}
+#endif
+
 #endif /* HAVE_ECH && WOLFSSL_TLS13 */
 
 #if defined(HAVE_IO_TESTS_DEPENDENCIES) && \
@@ -50332,6 +50433,10 @@ TEST_CASE testCases[] = {
 #if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TEST_ECH) && \
     !defined(WOLFSSL_NO_TLS12)
     TEST_DECL(test_wolfSSL_Tls13_ECH_tamper_client),
+#endif
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TEST_ECH) && \
+    defined(HAVE_RECORD_SIZE_LIMIT)
+    TEST_DECL(test_wolfSSL_Tls13_ECH_record_size_limit_outer),
 #endif
     TEST_DECL(test_wolfSSL_Tls13_ECH_enable_disable),
 #endif /* WOLFSSL_TLS13 && HAVE_ECH */
