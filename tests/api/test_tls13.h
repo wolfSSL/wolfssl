@@ -186,6 +186,7 @@ int test_tls13_no_key_update_after_close_notify(void);
 int test_tls13_no_key_update_response_after_close_notify(void);
 int test_tls13_no_pha_response_after_close_notify(void);
 int test_tls13_write_dup_no_response_after_close_notify(void);
+int test_tls13_write_dup_send_session_ticket(void);
 int test_tls12_no_renegotiation_after_close_notify(void);
 int test_tls13_refused_write_after_peek(void);
 int test_tls_sni_callback_alerts(void);
@@ -390,6 +391,7 @@ int test_tls13_exporter_suite_decision_coverage(void);
     TEST_DECL_GROUP("tls13", test_tls13_no_key_update_response_after_close_notify), \
     TEST_DECL_GROUP("tls13", test_tls13_no_pha_response_after_close_notify), \
     TEST_DECL_GROUP("tls13", test_tls13_write_dup_no_response_after_close_notify), \
+    TEST_DECL_GROUP("tls13", test_tls13_write_dup_send_session_ticket), \
     TEST_DECL_GROUP("tls13", test_tls12_no_renegotiation_after_close_notify), \
     TEST_DECL_GROUP("tls13", test_tls13_refused_write_after_peek), \
     TEST_DECL_GROUP("tls13", test_tls_sni_callback_alerts), \

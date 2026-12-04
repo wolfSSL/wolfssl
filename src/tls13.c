@@ -18848,6 +18848,9 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
  * returns BAD_FUNC_ARG when ssl is NULL, or not using TLS v1.3,
  *         SIDE_ERROR when not a server,
  *         NOT_READY_ERROR when handshake not complete,
+ *         WRITE_DUP_WRITE_E on the read side of a write duplicate,
+ *         BAD_STATE_E on the write side of a write duplicate, which has no
+ *         session to issue a ticket for,
  *         MISSING_HANDSHAKE_DATA when the ClientHello had no
  *         psk_key_exchange_modes extension and
  *         WOLFSSL_TLS13_TICKET_CHECK_PSK_MODES is defined,
@@ -18866,6 +18869,18 @@ int wolfSSL_send_SessionTicket(WOLFSSL* ssl)
         return SIDE_ERROR;
     if (ssl->options.handShakeState != HANDSHAKE_DONE)
         return NOT_READY_ERROR;
+#ifdef HAVE_WRITE_DUP
+    if (ssl->dupWrite != NULL) {
+        /* The read side handed its encryption state to the write side, and
+         * the write side was set up without a session. */
+        if (ssl->dupSide == READ_DUP_SIDE) {
+            WOLFSSL_MSG("Read dup side cannot write");
+            return WRITE_DUP_WRITE_E;
+        }
+        WOLFSSL_MSG("Write dup side has no session for a ticket");
+        return BAD_STATE_E;
+    }
+#endif
     ret = CheckTls13TicketPskModes(ssl);
     if (ret != 0) {
         WOLFSSL_ERROR_VERBOSE(ret);
