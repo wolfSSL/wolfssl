@@ -1,0 +1,34 @@
+name: MAXQ108x HMAC host test
+
+# START OF COMMON SECTION
+on:
+  push:
+    branches: [ 'release/**' ]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ '*' ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+# END OF COMMON SECTION
+
+# HMAC known answers and device hash state for a WOLFSSL_MAXQ108X build, and
+# the WOLFSSL_HMAC_COPY_HASH build check for one. Host-only:
+# tests/maxq108x-hmac/test.c stands in for the port and the vendor SDK.
+
+jobs:
+  maxq108x_hmac:
+    name: MAXQ108x HMAC host test
+    if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout wolfSSL
+        uses: actions/checkout@v5
+
+      - name: Run MAXQ108x HMAC host test
+        run: sh tests/maxq108x-hmac/run.sh
