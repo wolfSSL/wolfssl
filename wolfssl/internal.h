@@ -5431,10 +5431,21 @@ typedef struct RecordNumberCiphers {
 typedef struct OneTimeAuth {
 #ifdef HAVE_POLY1305
     Poly1305* poly1305;
+#ifdef WOLFSSL_RW_THREADED
+    Poly1305* poly1305Dec; /* the reading thread's own */
+#endif
 #endif
     byte    setup;      /* flag for if a cipher has been set */
 
 } OneTimeAuth;
+
+#ifdef HAVE_POLY1305
+#ifdef WOLFSSL_RW_THREADED
+    #define SSL_POLY1305_DEC(ssl) ((ssl)->auth.poly1305Dec)
+#else
+    #define SSL_POLY1305_DEC(ssl) ((ssl)->auth.poly1305)
+#endif
+#endif
 #endif
 
 

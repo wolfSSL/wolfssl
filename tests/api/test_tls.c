@@ -9718,6 +9718,79 @@ int test_wolfSSL_get_shared_ciphers(void)
     return EXPECT_RESULT();
 }
 
+/* With WOLFSSL_RW_THREADED one thread reads while another writes, so a record
+ * decrypt must leave the Poly1305 state of a record encrypt alone. */
+int test_tls_rw_threaded_poly1305_split(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_RW_THREADED) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_CHACHA) && \
+    defined(HAVE_POLY1305) && !defined(NO_CHAPOL_AEAD) && \
+    defined(HAVE_ONE_TIME_AUTH) && \
+    ((!defined(WOLFSSL_NO_TLS12) && \
+      defined(BUILD_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256)) || \
+     (defined(WOLFSSL_TLS13) && defined(BUILD_TLS_CHACHA20_POLY1305_SHA256)))
+    static const struct {
+        method_provider client;
+        method_provider server;
+        const char* suite;
+    } params[] = {
+    #if !defined(WOLFSSL_NO_TLS12) && \
+        defined(BUILD_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256)
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+          "ECDHE-RSA-CHACHA20-POLY1305" },
+    #endif
+    #if defined(WOLFSSL_TLS13) && defined(BUILD_TLS_CHACHA20_POLY1305_SHA256)
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+          "TLS13-CHACHA20-POLY1305-SHA256" },
+    #endif
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(params) && !EXPECT_FAIL(); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        Poly1305 sentinel;
+        byte msg[64];
+
+        XMEMSET(msg, 0x5a, sizeof(msg));
+        XMEMSET(&sentinel, 0xa5, sizeof(sentinel));
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, params[i].client, params[i].server), 0);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, params[i].suite),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        if (ssl_s != NULL) {
+            ExpectNotNull(ssl_s->auth.poly1305);
+            ExpectNotNull(ssl_s->auth.poly1305Dec);
+            ExpectPtrNE(ssl_s->auth.poly1305Dec, ssl_s->auth.poly1305);
+        }
+        /* The read must not touch the write side's state. */
+        if (EXPECT_SUCCESS() && ssl_s != NULL)
+            XMEMCPY(ssl_s->auth.poly1305, &sentinel, sizeof(sentinel));
+        ExpectIntEQ(wolfSSL_read(ssl_s, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        if (EXPECT_SUCCESS() && ssl_s != NULL) {
+            ExpectIntEQ(XMEMCMP(&sentinel, ssl_s->auth.poly1305,
+                sizeof(sentinel)), 0);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test the TLS 1.2 peerAuthGood fail-safe checks directly on both sides.
  * The client branch sets NO_PEER_VERIFY; the server branch returns a generic
  * fatal error from TICKET_SENT before sending its Finished. */

@@ -3830,6 +3830,9 @@ void InitCiphers(WOLFSSL* ssl)
 #endif
 #if defined(HAVE_POLY1305) && defined(HAVE_ONE_TIME_AUTH)
     ssl->auth.poly1305 = NULL;
+#ifdef WOLFSSL_RW_THREADED
+    ssl->auth.poly1305Dec = NULL;
+#endif
 #endif
     ssl->encrypt.setup = 0;
     ssl->decrypt.setup = 0;
@@ -3916,6 +3919,12 @@ void FreeCiphers(WOLFSSL* ssl)
         ForceZero(ssl->auth.poly1305, sizeof(Poly1305));
     XFREE(ssl->auth.poly1305, ssl->heap, DYNAMIC_TYPE_CIPHER);
     ssl->auth.poly1305 = NULL;
+#ifdef WOLFSSL_RW_THREADED
+    if (ssl->auth.poly1305Dec)
+        ForceZero(ssl->auth.poly1305Dec, sizeof(Poly1305));
+    XFREE(ssl->auth.poly1305Dec, ssl->heap, DYNAMIC_TYPE_CIPHER);
+    ssl->auth.poly1305Dec = NULL;
+#endif
 #endif
 
 #ifdef WOLFSSL_DTLS13
@@ -25225,8 +25234,8 @@ static WC_INLINE void AeadIncrementExpIV(WOLFSSL* ssl)
 
 #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305) && !defined(NO_CHAPOL_AEAD)
 /* Used for the older version of creating AEAD tags with Poly1305 */
-static int Poly1305TagOld(WOLFSSL* ssl, byte* additional, int additionalSz,
-        const byte* out, byte* cipher, word16 sz, byte* tag)
+static int Poly1305TagOld(WOLFSSL* ssl, Poly1305* mac, byte* additional,
+        int additionalSz, const byte* out, byte* cipher, word16 sz, byte* tag)
 {
     int ret       = 0;
     int msglen    = (sz - ssl->specs.aead_mac_size);
@@ -25240,24 +25249,24 @@ static int Poly1305TagOld(WOLFSSL* ssl, byte* additional, int additionalSz,
     if (msglen < 0)
         return INPUT_CASE_ERROR;
 
-    if ((ret = wc_Poly1305SetKey(ssl->auth.poly1305, cipher, keySz)) != 0)
+    if ((ret = wc_Poly1305SetKey(mac, cipher, keySz)) != 0)
         return ret;
 
-    if ((ret = wc_Poly1305Update(ssl->auth.poly1305, additional,
+    if ((ret = wc_Poly1305Update(mac, additional,
             additionalSz)) != 0)
         return ret;
 
     /* length of additional input plus padding */
     XMEMSET(padding, 0, sizeof(padding));
     padding[0] = (byte)additionalSz;
-    if ((ret = wc_Poly1305Update(ssl->auth.poly1305, padding,
+    if ((ret = wc_Poly1305Update(mac, padding,
                     sizeof(padding))) != 0)
         return ret;
 
 
     /* add cipher info and then its length */
     XMEMSET(padding, 0, sizeof(padding));
-    if ((ret = wc_Poly1305Update(ssl->auth.poly1305, out, (word32)msglen)) != 0)
+    if ((ret = wc_Poly1305Update(mac, out, (word32)msglen)) != 0)
         return ret;
 
     /* 32 bit size of cipher to 64 bit endian */
@@ -25265,12 +25274,12 @@ static int Poly1305TagOld(WOLFSSL* ssl, byte* additional, int additionalSz,
     padding[1] = (msglen >>  8) & 0xff;
     padding[2] = ((word32)msglen >> 16) & 0xff;
     padding[3] = ((word32)msglen >> 24) & 0xff;
-    if ((ret = wc_Poly1305Update(ssl->auth.poly1305, padding, sizeof(padding)))
+    if ((ret = wc_Poly1305Update(mac, padding, sizeof(padding)))
         != 0)
         return ret;
 
     /* generate tag */
-    if ((ret = wc_Poly1305Final(ssl->auth.poly1305, tag)) != 0)
+    if ((ret = wc_Poly1305Final(mac, tag)) != 0)
         return ret;
 
     return ret;
@@ -25421,8 +25430,8 @@ int ChachaAEADEncrypt(WOLFSSL* ssl, byte* out, const byte* input,
         }
 
         /* get the poly1305 tag using the old padding scheme */
-        if ((ret = Poly1305TagOld(ssl, add, addSz, (const byte* )out,
-                                                         poly, sz, tag)) != 0) {
+        if ((ret = Poly1305TagOld(ssl, ssl->auth.poly1305, add, addSz,
+                (const byte* )out, poly, sz, tag)) != 0) {
             ForceZero(poly, sizeof(poly));
         #ifdef WOLFSSL_CHECK_MEM_ZERO
             wc_MemZero_Check(poly, CHACHA20_256_KEY_SIZE);
@@ -25602,7 +25611,8 @@ int ChachaAEADDecrypt(WOLFSSL* ssl, byte* plain, const byte* input,
     #endif
 
         /* get the tag using the old padding scheme */
-        if ((ret = Poly1305TagOld(ssl, add, addSz, input, poly, sz, tag))
+        if ((ret = Poly1305TagOld(ssl, SSL_POLY1305_DEC(ssl), add, addSz,
+                input, poly, sz, tag))
                 != 0) {
             ForceZero(poly, sizeof(poly));
         #ifdef WOLFSSL_CHECK_MEM_ZERO
@@ -25632,7 +25642,7 @@ int ChachaAEADDecrypt(WOLFSSL* ssl, byte* plain, const byte* input,
     }
     else {
         ret = wc_ChaCha20Poly1305_Decrypt_ex(ssl->decrypt.chacha,
-            ssl->auth.poly1305, plain, input, (word32)msgLen, nonce,
+            SSL_POLY1305_DEC(ssl), plain, input, (word32)msgLen, nonce,
             input + msgLen, add, (word32)addSz);
         ForceZero(nonce, CHACHA20_NONCE_SZ); /* done with nonce, clear it */
     #ifdef WOLFSSL_CHECK_MEM_ZERO

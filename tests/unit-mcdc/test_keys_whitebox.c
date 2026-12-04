@@ -239,6 +239,10 @@ static void wb_set_auth_keys(void)
 #ifdef HAVE_POLY1305
     XFREE(auth.poly1305, NULL, DYNAMIC_TYPE_CIPHER);
     auth.poly1305 = NULL;
+#ifdef WOLFSSL_RW_THREADED
+    XFREE(auth.poly1305Dec, NULL, DYNAMIC_TYPE_CIPHER);
+    auth.poly1305Dec = NULL;
+#endif
 #endif
 #endif
 }
@@ -289,6 +293,19 @@ static int wb_key_allocation_failures(void)
             auth.setup)
             failed = 1;
         XFREE(auth.poly1305, NULL, DYNAMIC_TYPE_CIPHER);
+    #ifdef WOLFSSL_RW_THREADED
+        /* The read side's context is the second allocation. */
+        XMEMSET(&auth, 0, sizeof(auth));
+        mcdc_fa_install();
+        mcdc_fa_arm_only(2);
+        ret = SetAuthKeys(&auth, &keys, &specs, NULL, INVALID_DEVID);
+        mcdc_fa_restore();
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E) || auth.poly1305 == NULL ||
+            auth.poly1305Dec != NULL || auth.setup)
+            failed = 1;
+        XFREE(auth.poly1305, NULL, DYNAMIC_TYPE_CIPHER);
+        XFREE(auth.poly1305Dec, NULL, DYNAMIC_TYPE_CIPHER);
+    #endif
     }
 #endif
 

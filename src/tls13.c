@@ -3302,7 +3302,7 @@ static int ChaCha20Poly1305_Decrypt(WOLFSSL* ssl, byte* output,
      * aad+ciphertext and decrypts in one pass (the IFMA decrypt stitch for
      * large records, else two-pass); it zeroes output on tag mismatch. */
     ret = wc_ChaCha20Poly1305_Decrypt_ex(ssl->decrypt.chacha,
-        ssl->auth.poly1305, output, input, sz, nonce, tagIn, aad, aadSz);
+        SSL_POLY1305_DEC(ssl), output, input, sz, nonce, tagIn, aad, aadSz);
     if (ret == WC_NO_ERR_TRACE(MAC_CMP_FAILED_E)) {
         WOLFSSL_MSG("MAC did not match");
         ret = VERIFY_MAC_ERROR;
