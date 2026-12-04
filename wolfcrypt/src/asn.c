@@ -13599,6 +13599,10 @@ void FreeDecodedCert(DecodedCert* cert)
     XFREE(cert->sce_tsip_encRsaKeyIdx, cert->heap, DYNAMIC_TYPE_RSA);
 #endif
     FreeSignatureCtx(&cert->sigCtx);
+#if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_ASYNC_CRYPT)
+    XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);
+    cert->altPreTbs = NULL;
+#endif
 }
 
 void wc_FreeDecodedCert(DecodedCert* cert)
@@ -26398,24 +26402,48 @@ static int GeneratePreTBSBuffer(DecodedCert* cert, byte** derOut)
 static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
                                word32 keySz, word32 keyOID)
 {
-    int   ret;
-    byte* der;
+    int    ret = 0;
+    byte*  der = NULL;
+    word32 derSz = 0;
 
     if (!cert->extAltSigAlgSet || !cert->extAltSigValSet) {
         return 0;
     }
 
-    ret = GeneratePreTBSBuffer(cert, &der);
-    if (ret > 0) {
-        ret = ConfirmSignature(&cert->sigCtx, der, (word32)ret, key, keySz,
+#ifdef WOLFSSL_ASYNC_CRYPT
+    if (cert->altPreTbs != NULL) {
+        der = cert->altPreTbs;
+        derSz = cert->altPreTbsSz;
+    }
+    else
+#endif
+    {
+        ret = GeneratePreTBSBuffer(cert, &der);
+        if (ret > 0) {
+            derSz = (word32)ret;
+            ret = 0;
+        }
+    }
+    if (ret == 0) {
+        ret = ConfirmSignature(&cert->sigCtx, der, derSz, key, keySz,
                 keyOID, cert->altSigValDer, cert->altSigValLen,
                 cert->altSigAlgOID, NULL, 0, NULL);
-        XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        /* Kept for the operation in flight. On re-entry it also means the
+         * native signature is already verified. */
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            cert->altPreTbs = der;
+            cert->altPreTbsSz = derSz;
+        }
+        else
+    #endif
+        {
+            XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
+        #ifdef WOLFSSL_ASYNC_CRYPT
+            cert->altPreTbs = NULL;
+        #endif
+        }
     }
-#ifdef WOLFSSL_ASYNC_CRYPT
-    /* On re-entry the native signature is already verified. */
-    cert->altSigPending = (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
-#endif
 
     if (ret != 0) {
         WOLFSSL_MSG("Confirm alternative signature failed");
@@ -27205,7 +27233,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 if (
                 #if defined(WOLFSSL_DUAL_ALG_CERTS) && \
                     defined(WOLFSSL_ASYNC_CRYPT)
-                    !cert->altSigPending &&
+                    cert->altPreTbs == NULL &&
                 #endif
                     (ret = ConfirmSignature(&cert->sigCtx,
                         cert->source + cert->certBegin,
@@ -27240,13 +27268,27 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             #endif /* WOLFSSL_DUAL_ALG_CERTS */
             }
         #ifdef WOLFSSL_DUAL_ALG_CERTS
-            /* The caller checked the native signature only. */
+            /* The caller checked the native signature only, and does not
+             * resume this check, so it is not offloaded. */
             else if (verify == VERIFY_NAME) {
-                if (ret == 0) {
-                    ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
+                if ((ret == 0) || (ret == cert->badDate)) {
+                    int altRet;
+                    int devId = cert->sigCtx.devId;
+
+                    cert->sigCtx.devId = INVALID_DEVID;
+                    altRet = ConfirmAltSignature(cert, cert->ca->sapkiDer,
                             cert->ca->sapkiLen, cert->ca->sapkiOID);
-                    if (ret != 0) {
-                        return ret;
+                    cert->sigCtx.devId = devId;
+                #ifdef WOLFSSL_ASYNC_CRYPT
+                    if (altRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                        FreeSignatureCtx(&cert->sigCtx);
+                        XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);
+                        cert->altPreTbs = NULL;
+                        altRet = ASN_SIG_CONFIRM_E;
+                    }
+                #endif
+                    if (altRet != 0) {
+                        return altRet;
                     }
                 }
             }
@@ -27257,7 +27299,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             /* try to confirm/verify signature */
             if (
             #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_ASYNC_CRYPT)
-                !cert->altSigPending &&
+                cert->altPreTbs == NULL &&
             #endif
                 (ret = ConfirmSignature(&cert->sigCtx,
                     cert->source + cert->certBegin,
