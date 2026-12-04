@@ -4811,6 +4811,103 @@ int test_wc_ecc_verify_hash_ex(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_verify_hash_ex */
 
+/* A non-blocking verify judges the r it was started with: resuming with an r
+ * chosen to match the point computed for a decoy must not be accepted. */
+int test_wc_ecc_verify_hash_ex_nonblock_resume_r(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && defined(WC_ECC_NONBLOCK) && \
+    defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256) && \
+    defined(WOLFSSL_PUBLIC_MP) && defined(HAVE_ECC_KEY_EXPORT) && \
+    !defined(WC_NO_RNG)
+    ecc_key      key;
+    WC_RNG       rng;
+    ecc_nb_ctx_t nbCtx;
+    ecc_point*   p = NULL;
+    mp_int       one;
+    mp_int       rStar;
+    mp_int       k;
+    mp_int       order;
+    mp_int       prime;
+    mp_int       a;
+    byte         priv[32];
+    word32       privSz = (word32)sizeof(priv);
+    int          ret = 0;
+    int          res = 0;
+    static const byte hash[32] = {
+        0x8d, 0x28, 0xa3, 0x8b, 0x0b, 0xa9, 0xfe, 0xd4, 0x0e, 0x54, 0xc4, 0x17,
+        0x3d, 0x54, 0x66, 0x34, 0xbf, 0x5d, 0x6f, 0x46, 0xc2, 0x20, 0xcb, 0xc3,
+        0x22, 0xe9, 0xb0, 0xdf, 0xe7, 0x64, 0x3f, 0xd9
+    };
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&nbCtx, 0, sizeof(nbCtx));
+
+    ExpectIntEQ(mp_init_multi(&one, &rStar, &k, &order, &prime, &a), MP_OKAY);
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, KEY32, &key, ECC_SECP256R1), 0);
+    ExpectNotNull(p = wc_ecc_new_point());
+
+    /* With r = s = 1 the verify computes e.G + Q = (e + d).G. Its x mod n is
+     * the r that would pass if r were taken from the resumed call. */
+    ExpectIntEQ(mp_set(&one, 1), MP_OKAY);
+    ExpectIntEQ(wc_ecc_export_private_only(&key, priv, &privSz), 0);
+    ExpectIntEQ(mp_read_unsigned_bin(&k, priv, privSz), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&rStar, hash, sizeof(hash)), MP_OKAY);
+    ExpectNotNull(key.dp);
+    if (key.dp != NULL) {
+        ExpectIntEQ(mp_read_radix(&order, key.dp->order, MP_RADIX_HEX),
+            MP_OKAY);
+        ExpectIntEQ(mp_read_radix(&prime, key.dp->prime, MP_RADIX_HEX),
+            MP_OKAY);
+        ExpectIntEQ(mp_read_radix(&a, key.dp->Af, MP_RADIX_HEX), MP_OKAY);
+    }
+    if ((key.dp != NULL) && (p != NULL)) {
+        ExpectIntEQ(mp_read_radix(p->x, key.dp->Gx, MP_RADIX_HEX), MP_OKAY);
+        ExpectIntEQ(mp_read_radix(p->y, key.dp->Gy, MP_RADIX_HEX), MP_OKAY);
+        ExpectIntEQ(mp_set(p->z, 1), MP_OKAY);
+    }
+    ExpectIntEQ(mp_addmod(&k, &rStar, &order, &k), MP_OKAY);
+    ExpectIntEQ(wc_ecc_mulmod(&k, p, p, &a, &prime, 1), MP_OKAY);
+    ExpectIntEQ(mp_mod(p->x, &order, &rStar), MP_OKAY);
+
+    ExpectIntEQ(wc_ecc_set_nonblock(&key, &nbCtx), 0);
+
+    /* Start with the decoy, then resume with r*. */
+    ret = wc_ecc_verify_hash_ex(&one, &one, hash, sizeof(hash), &res, &key);
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    do {
+        ret = wc_ecc_verify_hash_ex(&rStar, &one, hash, sizeof(hash), &res,
+            &key);
+    } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+    ExpectIntEQ(res, 0);
+
+    /* Verified on its own from the start, r* with s = 1 is also invalid. */
+    res = 1;
+    do {
+        ret = wc_ecc_verify_hash_ex(&rStar, &one, hash, sizeof(hash), &res,
+            &key);
+    } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+    ExpectIntEQ(res, 0);
+
+    wc_ecc_del_point(p);
+    mp_free(&a);
+    mp_free(&prime);
+    mp_free(&order);
+    mp_free(&k);
+    mp_free(&rStar);
+    mp_free(&one);
+    ForceZero(priv, sizeof(priv));
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    wc_ecc_free(&key);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Testing wc_ecc_mulmod()
  */

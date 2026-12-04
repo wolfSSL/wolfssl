@@ -46516,6 +46516,7 @@ typedef struct sp_ecc_verify_256_ctx {
     sp_digit u1[2*8];
     sp_digit u2[2*8];
     sp_digit s[2*8];
+    sp_digit r[8];
     sp_digit tmp[2*8 * 6];
     sp_point_256 p1;
     sp_point_256 p2;
@@ -46564,7 +46565,8 @@ int sp_ecc_verify_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash,
         }
 
         sp_256_from_bin(ctx->u1, 8, hash, (int)hashLen);
-        sp_256_from_mp(ctx->u2, 8, rm);
+        sp_256_from_mp(ctx->r, 8, rm);
+        XMEMCPY(ctx->u2, ctx->r, sizeof(ctx->r));
         sp_256_from_mp(ctx->s, 8, sm);
         sp_256_from_mp(ctx->p2.x, 8, pX);
         sp_256_from_mp(ctx->p2.y, 8, pY);
@@ -46623,7 +46625,7 @@ int sp_ecc_verify_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash,
     case 9: /* MONT */
         /* (r + n*order).z'.z' mod prime == (u1.G + u2.Q)->x' */
         /* Reload r and convert to Montgomery form. */
-        sp_256_from_mp(ctx->u2, 8, rm);
+        XMEMCPY(ctx->u2, ctx->r, sizeof(ctx->r));
         err = sp_256_mod_mul_norm_8(ctx->u2, ctx->u2, p256_mod);
         if (err == MP_OKAY)
             ctx->state = 10;
@@ -46646,7 +46648,7 @@ int sp_ecc_verify_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash,
             sp_digit carry;
 
             /* Reload r and add order. */
-            sp_256_from_mp(ctx->u2, 8, rm);
+            XMEMCPY(ctx->u2, ctx->r, sizeof(ctx->r));
             carry = sp_256_add_8(ctx->u2, ctx->u2, p256_order);
             /* Carry means result is greater than mod and is not valid. */
             if (carry == 0) {
@@ -57660,6 +57662,7 @@ typedef struct sp_ecc_verify_384_ctx {
     sp_digit u1[2*12];
     sp_digit u2[2*12];
     sp_digit s[2*12];
+    sp_digit r[12];
     sp_digit tmp[2*12 * 6];
     sp_point_384 p1;
     sp_point_384 p2;
@@ -57708,7 +57711,8 @@ int sp_ecc_verify_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash,
         }
 
         sp_384_from_bin(ctx->u1, 12, hash, (int)hashLen);
-        sp_384_from_mp(ctx->u2, 12, rm);
+        sp_384_from_mp(ctx->r, 12, rm);
+        XMEMCPY(ctx->u2, ctx->r, sizeof(ctx->r));
         sp_384_from_mp(ctx->s, 12, sm);
         sp_384_from_mp(ctx->p2.x, 12, pX);
         sp_384_from_mp(ctx->p2.y, 12, pY);
@@ -57767,7 +57771,7 @@ int sp_ecc_verify_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash,
     case 9: /* MONT */
         /* (r + n*order).z'.z' mod prime == (u1.G + u2.Q)->x' */
         /* Reload r and convert to Montgomery form. */
-        sp_384_from_mp(ctx->u2, 12, rm);
+        XMEMCPY(ctx->u2, ctx->r, sizeof(ctx->r));
         err = sp_384_mod_mul_norm_12(ctx->u2, ctx->u2, p384_mod);
         if (err == MP_OKAY)
             ctx->state = 10;
@@ -57790,7 +57794,7 @@ int sp_ecc_verify_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash,
             sp_digit carry;
 
             /* Reload r and add order. */
-            sp_384_from_mp(ctx->u2, 12, rm);
+            XMEMCPY(ctx->u2, ctx->r, sizeof(ctx->r));
             carry = sp_384_add_12(ctx->u2, ctx->u2, p384_order);
             /* Carry means result is greater than mod and is not valid. */
             if (carry == 0) {
@@ -72207,6 +72211,7 @@ typedef struct sp_ecc_verify_521_ctx {
     sp_digit u1[2*17];
     sp_digit u2[2*17];
     sp_digit s[2*17];
+    sp_digit r[17];
     sp_digit tmp[2*17 * 6];
     sp_point_521 p1;
     sp_point_521 p2;
@@ -72255,7 +72260,8 @@ int sp_ecc_verify_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash,
         }
 
         sp_521_from_bin(ctx->u1, 17, hash, (int)hashLen);
-        sp_521_from_mp(ctx->u2, 17, rm);
+        sp_521_from_mp(ctx->r, 17, rm);
+        XMEMCPY(ctx->u2, ctx->r, sizeof(ctx->r));
         sp_521_from_mp(ctx->s, 17, sm);
         sp_521_from_mp(ctx->p2.x, 17, pX);
         sp_521_from_mp(ctx->p2.y, 17, pY);
@@ -72317,7 +72323,7 @@ int sp_ecc_verify_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash,
     case 9: /* MONT */
         /* (r + n*order).z'.z' mod prime == (u1.G + u2.Q)->x' */
         /* Reload r and convert to Montgomery form. */
-        sp_521_from_mp(ctx->u2, 17, rm);
+        XMEMCPY(ctx->u2, ctx->r, sizeof(ctx->r));
         err = sp_521_mod_mul_norm_17(ctx->u2, ctx->u2, p521_mod);
         if (err == MP_OKAY)
             ctx->state = 10;
@@ -72340,7 +72346,7 @@ int sp_ecc_verify_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash,
             sp_digit carry;
 
             /* Reload r and add order. */
-            sp_521_from_mp(ctx->u2, 17, rm);
+            XMEMCPY(ctx->u2, ctx->r, sizeof(ctx->r));
             carry = sp_521_add_17(ctx->u2, ctx->u2, p521_order);
             /* Carry means result is greater than mod and is not valid. */
             if (carry == 0) {
