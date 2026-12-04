@@ -190,3 +190,4 @@ include certs/acert/include.am
 include certs/mldsa/include.am
 include certs/mlkem/include.am
 include certs/frodokem/include.am
+include certs/mtc/include.am

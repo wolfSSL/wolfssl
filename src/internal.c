@@ -11135,6 +11135,11 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
 #ifdef WOLFSSL_DUAL_ALG_CERTS
     XFREE(ssl->peerSigSpec, ssl->heap, DYNAMIC_TYPE_TLSX);
 #endif
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+    XFREE(ssl->availTrustAnchors, ssl->heap, DYNAMIC_TYPE_TLSX);
+    ssl->availTrustAnchors = NULL;
+    ssl->availTrustAnchorsSz = 0;
+#endif
 #ifdef WOLFSSL_STATIC_MEMORY
     /* last, as everything above may still free through ssl->heap */
     FreeSSL_StaticMemory(ssl);
@@ -20428,6 +20433,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     #if !defined(NO_TLS)
                     #if defined(HAVE_CERTIFICATE_STATUS_REQUEST)
                     ssl->response_idx = args->totalCerts;
+                    #endif
+                    #ifdef WOLFSSL_TRUST_ANCHOR_IDS
+                    /* trust_anchors may only be in the first entry. */
+                    ssl->options.certEntryFirst = (args->totalCerts == 0);
                     #endif
                     ret = TLSX_Parse(ssl, args->exts[args->totalCerts].buffer,
                         (word16)args->exts[args->totalCerts].length,
