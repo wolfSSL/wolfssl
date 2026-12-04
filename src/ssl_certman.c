@@ -1307,7 +1307,8 @@ static WC_INLINE int cm_get_signer_memory(Signer* signer)
     int sz = sizeof(signer->pubKeySize) + sizeof(signer->keyOID)
            + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash)
            + 1    /* Side limit. */
-           + sizeof(signer->selfOnly)   + sizeof(signer->selfOnlySigHash);
+           + sizeof(signer->selfOnly)   + sizeof(signer->selfOnlySigHash)
+           + sizeof(signer->extKeyUsage) + 1;
 
 #if !defined(NO_SKID)
         sz += (int)sizeof(signer->subjectKeyIdHash);
@@ -1437,7 +1438,8 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
                 minSz += (int)sizeof(signer->subjectKeyIdHash);
         #endif
                 minSz += (int)(sizeof(signer->selfOnly) +
-                               sizeof(signer->selfOnlySigHash));
+                               sizeof(signer->selfOnlySigHash) +
+                               sizeof(signer->extKeyUsage) + 1);
 
         /* Check minimal size of bytes available. */
         if (start + minSz > end) {
@@ -1536,6 +1538,12 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             XMEMCPY(signer->selfOnlySigHash, current + idx, SIGNER_DIGEST_SIZE);
             idx += SIGNER_DIGEST_SIZE;
 
+            /* Copy in its extendedKeyUsage and whether it has one. */
+            signer->extKeyUsage = current[idx];
+            idx += (int)sizeof(signer->extKeyUsage);
+            signer->extExtKeyUsageSet = (current[idx] != 0);
+            idx++;
+
             /* Make next Signer the head of the row. */
             signer->next = cm->caTable[row];
             /* Add Signer to start of row. */
@@ -1617,6 +1625,12 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
         added += (int)sizeof(list->selfOnly);
         XMEMCPY(current + added, list->selfOnlySigHash, SIGNER_DIGEST_SIZE);
         added += SIGNER_DIGEST_SIZE;
+
+        /* Its extendedKeyUsage and whether it has one. */
+        current[added] = list->extKeyUsage;
+        added += (int)sizeof(list->extKeyUsage);
+        current[added] = (byte)list->extExtKeyUsageSet;
+        added++;
 
         /* Next certificate in row. */
         list = list->next;
