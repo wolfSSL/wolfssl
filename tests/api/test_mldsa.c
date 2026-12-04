@@ -32551,10 +32551,12 @@ WOLFSSL_MLDSA_API_CHECK_INLINE void wc_mldsa_canonical_api_check(void)
         #ifdef WOLFSSL_MLDSA_PRIVATE_KEY
         (void)wc_MlDsaKey_PrivateKeyDecode(&k, buf, sz, &sz);
         (void)wc_MlDsaKey_PrivateKeyToDer(&k, NULL, sz);
-        (void)wc_MlDsaKey_KeyToDer(&k, NULL, sz);
         #endif
         #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
         (void)wc_MlDsaKey_PublicKeyDecode(&k, buf, sz, &sz);
+            #ifdef WOLFSSL_MLDSA_PRIVATE_KEY
+        (void)wc_MlDsaKey_KeyToDer(&k, NULL, sz);
+            #endif
         #endif
         #if defined(WOLFSSL_MLDSA_PUBLIC_KEY) && \
             defined(WC_ENABLE_ASYM_KEY_EXPORT)

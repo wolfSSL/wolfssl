@@ -1007,11 +1007,11 @@ WOLFSSL_API int wc_MlDsaKey_PublicKeyDecode(wc_MlDsaKey* key, const byte* input,
 #endif
 
 #ifndef WOLFSSL_MLDSA_NO_ASN1
-#ifdef WC_ENABLE_ASYM_KEY_EXPORT
+#if defined(WOLFSSL_MLDSA_PUBLIC_KEY) && defined(WC_ENABLE_ASYM_KEY_EXPORT)
 WOLFSSL_API int wc_MlDsaKey_PublicKeyToDer(wc_MlDsaKey* key, byte* output,
     word32 inLen, int withAlg);
 #endif
-#if defined(WOLFSSL_MLDSA_PRIVATE_KEY)
+#if defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
 WOLFSSL_API int wc_MlDsaKey_KeyToDer(wc_MlDsaKey* key, byte* output,
     word32 inLen);
 #endif

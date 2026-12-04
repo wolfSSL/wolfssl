@@ -6222,9 +6222,13 @@ static int EncodeCert(Cert* cert, DerCert* der, RsaKey* rsaKey, ecc_key* eccKey,
         if (mldsaKey == NULL)
             return PUBLIC_KEY_E;
 
+    #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
         der->publicKeySz =
             wc_MlDsaKey_PublicKeyToDer(mldsaKey, der->publicKey,
                                      (word32)sizeof(der->publicKey), 1);
+    #else
+        return NOT_COMPILED_IN;
+    #endif
     }
 #endif /* WOLFSSL_HAVE_MLDSA */
 #if defined(WOLFSSL_HAVE_SLHDSA)
@@ -7093,8 +7097,12 @@ static int EncodeCertReq(Cert* cert, DerCert* der, RsaKey* rsaKey,
         ) {
         if (mldsaKey == NULL)
             return PUBLIC_KEY_E;
+    #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
         der->publicKeySz = wc_MlDsaKey_PublicKeyToDer(mldsaKey,
             der->publicKey, (word32)sizeof(der->publicKey), 1);
+    #else
+        return NOT_COMPILED_IN;
+    #endif
     }
 #endif
 #if defined(WOLFSSL_HAVE_SLHDSA)
