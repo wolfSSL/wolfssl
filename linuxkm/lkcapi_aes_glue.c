@@ -2395,7 +2395,7 @@ static int km_AesXtsEncrypt(struct skcipher_request *req)
         if (tail > 0) {
             int blocks = DIV_ROUND_UP(req->cryptlen, WC_AES_BLOCK_SIZE) - 2;
 
-            skcipher_walk_abort(&walk);
+            (void)skcipher_walk_done(&walk, -ECANCELED);
 
             skcipher_request_set_tfm(&subreq, tfm);
             skcipher_request_set_callback(&subreq,
@@ -2588,7 +2588,7 @@ static int km_AesXtsDecrypt(struct skcipher_request *req)
         if (unlikely(tail > 0)) {
             int blocks = DIV_ROUND_UP(req->cryptlen, WC_AES_BLOCK_SIZE) - 2;
 
-            skcipher_walk_abort(&walk);
+            (void)skcipher_walk_done(&walk, -ECANCELED);
 
             skcipher_request_set_tfm(&subreq, tfm);
             skcipher_request_set_callback(
