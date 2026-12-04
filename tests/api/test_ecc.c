@@ -500,22 +500,35 @@ int test_wc_ecc_sp_pubkey_range(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_ECC_SP_PUBKEY_RANGE
-    static const int curveIds[] = {
+    /* Each curve, with an optional valid point that has a coordinate needing
+     * a second carry fold when converted to Montgomery form. */
+    static const struct {
+        int curveId;
+        const char* carryX;
+        const char* carryY;
+    } curves[] = {
     #ifndef WOLFSSL_SP_NO_256
-        ECC_SECP256R1,
+        { ECC_SECP256R1,
+          "9cbcc8cac371c3e2deba7994e443d69d4b8d33fde8291f7e02bf2b0bc5560bd6",
+          "00000000fffffffd00000002fffffffdffffffff00000001fffffffcffffffff" },
     #endif
     #ifdef WOLFSSL_SP_384
-        ECC_SECP384R1,
+        { ECC_SECP384R1,
+          "e16a97dbb9f5b373d99ef0a3dbc05e6dfccabd2a22de8005df42edc441c770f7"
+          "02e1ba073cb7d08af6d7c3424423c25d",
+          "94e4e74946f6c42760ae767069d05532e0346e0de92a0d2e6ed8cf73d983cf22"
+          "e03b21616d64531b386f9280c4e0247a" },
     #endif
     #ifdef WOLFSSL_SP_521
-        ECC_SECP521R1,
+        { ECC_SECP521R1, NULL, NULL },
     #endif
-        ECC_CURVE_INVALID
+        { ECC_CURVE_INVALID, NULL, NULL }
     };
     int i;
 
-    for (i = 0; EXPECT_SUCCESS() && curveIds[i] != ECC_CURVE_INVALID; i++) {
-        int curveId = curveIds[i];
+    for (i = 0; EXPECT_SUCCESS() && curves[i].curveId != ECC_CURVE_INVALID;
+            i++) {
+        int curveId = curves[i].curveId;
         int idx = wc_ecc_get_curve_idx(curveId);
         const ecc_set_type* curve;
 
@@ -525,6 +538,10 @@ int test_wc_ecc_sp_pubkey_range(void)
         ExpectNotNull(curve);
         if (EXPECT_SUCCESS()) {
             ExpectIntEQ(ecc_check_raw(curveId, curve->Gx, curve->Gy), 0);
+            if (curves[i].carryX != NULL) {
+                ExpectIntEQ(ecc_check_raw(curveId, curves[i].carryX,
+                    curves[i].carryY), 0);
+            }
             ExpectIntEQ(ecc_check_raw(curveId, curve->prime, curve->Gy),
                 WC_NO_ERR_TRACE(ECC_OUT_OF_RANGE_E));
             ExpectIntEQ(ecc_check_raw(curveId, curve->Gx, curve->prime),
@@ -1641,9 +1658,9 @@ int test_wc_ecc_import_x963(void)
      ((defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
       ECC_MIN_KEY_SZ <= 521))
 /* Import a compressed x ordinate that no point on the curve has through the
- * trusted importer and expect it to be refused, import an x whose right-hand
- * side sits on a reduction boundary of the SP Montgomery arithmetic and expect
- * it to be accepted, then round trip a generated key through the same importer
+ * trusted importer and expect it to be refused, import an x that hits a
+ * reduction boundary of the SP Montgomery arithmetic and expect it to be
+ * accepted, then round trip a generated key through the same importer
  * to show a valid compressed point still decompresses to the right y. */
 static int test_ecc_import_compressed_no_root(int curveId, const byte* noRoot,
     word32 noRootSz, const byte* boundary, word32 boundarySz)
@@ -1755,6 +1772,15 @@ int test_wc_ecc_import_compressed_sqrt(void)
     };
 #endif
 #if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 384
+    /* 02 || x with x * 2^384 mod p between 2^384 - p and 2 * (2^384 - p), so
+     * converting x to Montgomery form needs a second carry fold. */
+    static const byte p384Boundary[] = {
+        0x02, 0xe1, 0x6a, 0x97, 0xdb, 0xb9, 0xf5, 0xb3, 0x73, 0xd9, 0x9e,
+        0xf0, 0xa3, 0xdb, 0xc0, 0x5e, 0x6d, 0xfc, 0xca, 0xbd, 0x2a, 0x22,
+        0xde, 0x80, 0x05, 0xdf, 0x42, 0xed, 0xc4, 0x41, 0xc7, 0x70, 0xf7,
+        0x02, 0xe1, 0xba, 0x07, 0x3c, 0xb7, 0xd0, 0x8a, 0xf6, 0xd7, 0xc3,
+        0x42, 0x44, 0x23, 0xc2, 0x5d
+    };
     /* 02 || x with x = 1. */
     static const byte p384NoRoot[] = {
         0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -1822,7 +1848,8 @@ int test_wc_ecc_import_compressed_sqrt(void)
 #endif
 #if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 384
     ExpectIntEQ(test_ecc_import_compressed_no_root(ECC_SECP384R1, p384NoRoot,
-        (word32)sizeof(p384NoRoot), NULL, 0), TEST_SUCCESS);
+        (word32)sizeof(p384NoRoot), p384Boundary, (word32)sizeof(p384Boundary)),
+        TEST_SUCCESS);
 #endif
 #if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 521
     ExpectIntEQ(test_ecc_import_compressed_no_root(ECC_SECP521R1, p521NoRoot,
