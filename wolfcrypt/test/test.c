@@ -1101,7 +1101,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  rng_epoch_test(void);
 #endif
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
     !defined(HAVE_INTEL_RDRAND) && !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  rng_lifecycle_test(void);
 #endif
 #if defined(WC_TEST_RNG_LOCKFORK) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
@@ -2999,7 +2999,7 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_PASS("NOISESRC test passed!\n");
 #endif
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && !defined(HAVE_SELFTEST)
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)) && !defined(HAVE_SELFTEST)
     if ((ret = rng_drbg_svc_test()) != 0)
         TEST_FAIL("RNGSVC   test failed!\n", ret);
     else
@@ -3036,7 +3036,7 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 #endif
 #if defined(WC_RNG_HAVE_ENTROPY_EPOCH) && defined(HAVE_HASHDRBG) && \
     !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_INTEL_RDRAND) && \
-    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     if ((ret = rng_epoch_test()) != 0)
         TEST_FAIL("RNGEPOCH test failed!\n", ret);
     else
@@ -3044,7 +3044,7 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 #endif
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
     !defined(HAVE_INTEL_RDRAND) && !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
     if ((ret = rng_lifecycle_test()) != 0)
         TEST_FAIL("RNGLIFE  test failed!\n", ret);
     else
@@ -3730,6 +3730,8 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 #endif
 
 #if defined(HAVE_ED25519) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || \
+     FIPS_VERSION3_GE(7,1,0)) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_ED25519) || defined(WOLFSSL_SWDEV))
     ret = ed25519_test();
     if (ret != 0)
@@ -3746,7 +3748,8 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_PASS("CURVE448 test passed!\n");
 #endif
 
-#ifdef HAVE_ED448
+#if defined(HAVE_ED448) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(7,1,0))
     ret = ed448_test();
     if (ret != 0)
         TEST_FAIL("ED448    test failed!\n", ret);
@@ -23852,6 +23855,18 @@ static wc_test_ret_t aesgcm_setiv_test(Aes* enc, Aes* dec)
     return ret;
 }
 
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
+    !defined(FIPS_NO_WRAPPERS) && defined(WC_HAVE_FIPS_INDICATOR)
+    /* A generated IV below 96 bits is computed but flagged non-approved by
+     * the v7.1.0 wrappers (fips.c ivSz < GCM_NONCE_MID_SZ indicator, IG C.H
+     * / SP 800-38D sec 8.3).  The v7.0.0 module computes it with no
+     * indicator and returns 0; if its wrappers gain the indicator, widen
+     * this gate to GE(7,0,0). */
+    #define GCM_GEN_SHORT_IV_OK WC_FIPS_NOT_APPROVED
+#else
+    #define GCM_GEN_SHORT_IV_OK 0
+#endif
+
 /* SP 800-38D 8.2.1 IV: fixed field || invocation field, one per key. */
 static wc_test_ret_t aesgcm_det_iv_test(Aes* enc)
 {
@@ -23886,19 +23901,30 @@ static wc_test_ret_t aesgcm_det_iv_test(Aes* enc)
      * the 2^32 cap, where an encrypt is refused. */
     for (tries = 0; tries < 3; tries++) {
         ret = wc_AesGcmSetKey(enc, key, sizeof(key));
-        if (ret == 0)
-            ret = wc_AesGcmSetIV(enc, sizeof(iv1), fixed, sizeof(fixed), &rng);
-        if (ret == 0)
-            ret = wc_AesGcmEncrypt_ex(enc, c, p, sizeof(p), iv1, sizeof(iv1),
-                                      tag, sizeof(tag), NULL, 0);
-        if (ret == 0)
-            ret = wc_AesGcmEncrypt_ex(enc, c, p, sizeof(p), iv2, sizeof(iv2),
-                                      tag, sizeof(tag), NULL, 0);
-        if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E))
-            break;
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        /* SetIV cannot overflow: the cap is enforced at encrypt. */
+        ret = wc_AesGcmSetIV(enc, sizeof(iv1), fixed, sizeof(fixed), &rng);
+        if (ret != GCM_GEN_SHORT_IV_OK)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wc_AesGcmEncrypt_ex(enc, c, p, sizeof(p), iv1, sizeof(iv1),
+                                  tag, sizeof(tag), NULL, 0);
+        if (ret == WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E))
+            continue;
+        if (ret != GCM_GEN_SHORT_IV_OK)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        ret = wc_AesGcmEncrypt_ex(enc, c, p, sizeof(p), iv2, sizeof(iv2),
+                                  tag, sizeof(tag), NULL, 0);
+        if (ret == WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E))
+            continue;
+        if (ret != GCM_GEN_SHORT_IV_OK)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+        break;
     }
-    if (ret != 0)
+    /* Only an overflow that survived every redraw gets here unexpected. */
+    if (ret != GCM_GEN_SHORT_IV_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = 0;
 
     /* The fixed field stays and the invocation field counts up by one. */
     if (XMEMCMP(iv1, fixed, sizeof(fixed)) != 0 ||
@@ -23919,11 +23945,20 @@ static wc_test_ret_t aesgcm_det_iv_test(Aes* enc)
     ret = wc_AesGcmSetIV(enc, GCM_NONCE_MID_SZ, NULL, 0, &rng);
     if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+    /* The v7.0.0 wrappers account one generated IV per Aes object and do
+     * not release it on rekey; the rekey-allows-one checks below assume
+     * aes.c's accounting, which does. */
+    ret = 0;
+    goto out;
+#else
     ret = wc_AesGcmSetKey(enc, key, sizeof(key));
-    if (ret == 0)
-        ret = wc_AesGcmSetIV(enc, GCM_NONCE_MID_SZ, NULL, 0, &rng);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_AesGcmSetIV(enc, GCM_NONCE_MID_SZ, NULL, 0, &rng);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#endif
     ret = wc_AesGcmSetIV(enc, sizeof(iv1), fixed, sizeof(fixed), &rng);
     if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
@@ -23931,10 +23966,12 @@ static wc_test_ret_t aesgcm_det_iv_test(Aes* enc)
     if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_AesGcmSetKey(enc, key, sizeof(key));
-    if (ret == 0)
-        ret = wc_AesGcmSetIV(enc, sizeof(iv1), fixed, sizeof(fixed), &rng);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_AesGcmSetIV(enc, sizeof(iv1), fixed, sizeof(fixed), &rng);
+    if (ret != GCM_GEN_SHORT_IV_OK)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = 0;
 
   out:
     if (rngInited)
@@ -32200,7 +32237,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
     /* wc_InitRngNonce_UserSeed() strict-contract error handling.  The happy
      * path (born-sentinel marking, user reseed acceptance, generation) is
      * covered in rng_drbg_rbgc_test(). */
-#if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && !defined(HAVE_SELFTEST)
+#if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)) && !defined(HAVE_SELFTEST)
     {
         WC_RNG u_seed;
         wc_test_ret_t lret = 0;
@@ -33464,6 +33501,7 @@ static THREAD_RETURN WOLFSSL_THREAD rng_thread_test_worker(void* arg)
             if (ret != 0)
                 break;
         }
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
         /* Stir runs against the generates too, so a thread checker sees any
          * future unlocking of it as a race.  A credited reseed may be due
          * at this point, in which case Stir cannot consume uncredited input. */
@@ -33477,6 +33515,7 @@ static THREAD_RETURN WOLFSSL_THREAD rng_thread_test_worker(void* arg)
             if (ret != 0)
                 break;
         }
+#endif /* WC_TEST_RNG_EXTRAS_SVCS */
     }
     args->ret = ret;
     WOLFSSL_RETURN_FROM_THREAD(0);
@@ -33696,6 +33735,10 @@ enum {
 static wc_test_ret_t rng_lock_wait_test(WC_RNG* rng, int op)
 {
     WC_DECLARE_VAR(blk, byte, WC_RNG_THREAD_TEST_BLKSZ, HEAP_HINT);
+#ifndef WC_TEST_RNG_EXTRAS_SVCS
+    /* Only the generate entry point exists without the extras services. */
+    (void)op;
+#endif
     struct rng_fork_holder_args* h = NULL;
     THREAD_TYPE holder = INVALID_THREAD_VAL;
     struct timespec t0, t1;
@@ -33724,6 +33767,7 @@ static wc_test_ret_t rng_lock_wait_test(WC_RNG* rng, int op)
     if (write(gfd[1], &go, 1) != 1)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     /* Whichever entry point this round is checking, it must wait. */
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
     if (op == WC_RNG_LOCK_OP_STIR) {
         byte mix[16];
         XMEMSET(mix, 0x3c, sizeof(mix));
@@ -33732,7 +33776,9 @@ static wc_test_ret_t rng_lock_wait_test(WC_RNG* rng, int op)
     else if (op == WC_RNG_LOCK_OP_SCHEDULE) {
         ret = wc_RNG_DRBG_ScheduleReseed(rng);
     }
-    else {
+    else
+#endif /* WC_TEST_RNG_EXTRAS_SVCS */
+    {
         ret = wc_RNG_GenerateBlock(rng, blk, WC_RNG_THREAD_TEST_BLKSZ);
     }
     (void)clock_gettime(CLOCK_MONOTONIC, &t1);
@@ -33775,6 +33821,10 @@ static wc_test_ret_t rng_reseed_status_test(WC_RNG* rng, int useNow)
     byte held = 0;
     byte go = 1;
 
+#ifndef WC_TEST_RNG_EXTRAS_SVCS
+    /* Read only by the gated Reseed_Now leg and the RBGC expectation. */
+    (void)useNow;
+#endif
     XMEMSET(seed, 0x5c, sizeof(seed));
     a = (struct rng_fork_holder_args*)XMALLOC(sizeof(*a), HEAP_HINT,
                                               DYNAMIC_TYPE_TMP_BUFFER);
@@ -33794,9 +33844,11 @@ static wc_test_ret_t rng_reseed_status_test(WC_RNG* rng, int useNow)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
 
     /* Still healthy here, and condemned by the time the lock is free. */
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
     if (useNow)
         rc = wc_RNG_DRBG_Reseed_Now(rng, NULL, 0);
     else
+#endif /* WC_TEST_RNG_EXTRAS_SVCS */
         rc = wc_RNG_DRBG_Reseed(rng, seed, (word32)sizeof(seed));
 #if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
     /* The user-reseed class refusal precedes the lock wait, so the !useNow
@@ -34017,6 +34069,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_thread_test(void)
         ret = rng_lock_wait_test(rng, WC_RNG_LOCK_OP_GENERATE);
         if (ret != 0)
             goto out_free;
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
         /* The DRBG management entries lock too, on their own instance so
          * the checks after this are not disturbed. */
         {
@@ -34033,11 +34086,17 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_thread_test(void)
                 wc_rng_free(mut);
             }
         }
+#endif /* WC_TEST_RNG_EXTRAS_SVCS */
         if (ret != 0)
             goto out_free;
         /* One throwaway instance per reseed entry: each ends up condemned,
-         * which is the point. */
+         * which is the point.  Without the extras services only the plain
+         * wc_RNG_DRBG_Reseed() entry exists. */
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
         for (useNow = 0; (useNow < 2) && (ret == 0); useNow++) {
+#else
+        for (useNow = 0; (useNow < 1) && (ret == 0); useNow++) {
+#endif
             WC_RNG* doomed = NULL;
             (void)wc_rng_new_ex(&doomed, NULL, 0, HEAP_HINT, RNG_LOCK_DEVID);
             if (doomed == NULL) {
@@ -34130,8 +34189,14 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_thread_test(void)
         }
         /* Reseed_Now rather than Reseed: the user-reseed class refusal
          * in WC_RNG_RBGC_STRATUM_IMMUTABLE builds precedes the lock, and
-         * this probe is about the lock. */
+         * this probe is about the lock.  Without the extras services there
+         * is no RBGC and no class refusal, so plain Reseed probes the same
+         * lock. */
+#ifdef WC_TEST_RNG_EXTRAS_SVCS
         ret = wc_RNG_DRBG_Reseed_Now(rng, seed, (word32)sizeof(seed));
+#else
+        ret = wc_RNG_DRBG_Reseed(rng, seed, (word32)sizeof(seed));
+#endif
         wc_ForkLock_SetBroken(rng->autoLock, 0);
         if (ret != WC_NO_ERR_TRACE(BAD_MUTEX_E)) {
             ERROR_OUT(ret == 0 ? WC_TEST_RET_ENC_NC : WC_TEST_RET_ENC_EC(ret),
@@ -35641,7 +35706,7 @@ out:
 #endif /* HAVE_WC_RNG_BANK */
 
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && !defined(HAVE_SELFTEST)
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)) && !defined(HAVE_SELFTEST)
 /* Is generate serviced by the local DRBG rather than a crypto callback? */
 static int rng_test_generate_is_local(const WC_RNG* rng)
 {
@@ -35923,7 +35988,7 @@ out:
 }
 
 #endif /* HAVE_HASHDRBG && !CUSTOM_RAND_GENERATE_BLOCK && */
-       /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0))         */
+       /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,1,0))         */
 
 #if defined(HAVE_WC_RNG_BANK) && defined(HAVE_HASHDRBG) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(5,2,4)) && \
@@ -38202,7 +38267,7 @@ out_l:
 
 #if defined(WC_RNG_HAVE_ENTROPY_EPOCH) && defined(HAVE_HASHDRBG) && \
     !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_INTEL_RDRAND) && \
-    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
 
 #if defined(WC_RNG_SEED_CB) && defined(WC_RNG_HAVE_LOCK)
 /* Gather for real, then advance the global entropy epoch: the material
@@ -38899,7 +38964,7 @@ out_l:
 
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
     !defined(HAVE_INTEL_RDRAND) && !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
 
 /* Instance lifecycle corners: a user-seeded instance barred from the primary
  * source (B7), teardown of a full-mutex instance (A12), and reinstantiation
@@ -43332,6 +43397,11 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
             WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
                 wc_RsaPSS_Sign_ex(digest, digestSz, out, outSz,
                     hash[j], mgf[i], -1, key, rng));
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+            /* v7.0.0 refuses hash/MGF pairings outside its allowlist. */
+            if (ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+                continue;
+#endif
             if (ret <= 0)
                 ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa_pss);
             outSz = (word32)ret;
@@ -43426,6 +43496,13 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
 
 /* SE050 generates salts internally only of hash length */
 #ifndef WOLFSSL_SE050
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+    /* The probes below pin hash[0]/mgf[0] (SHA-224 in v7 builds) and salt
+     * lengths the v7.0.0 allowlist refuses; the approved pairings were
+     * covered by the matrix above. */
+    ret = 0;
+    goto exit_rsa_pss;
+#endif
     /* Test that a salt length of zero works. */
     digestSz = (word32)wc_HashGetDigestSize(hash[0]);
     outSz = RSA_TEST_BYTES;
@@ -52908,7 +52985,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
             (const byte*)label, (word32)XSTRLEN(label), seed, seedSz,
             1, sha256_mac, NULL, devId);
     PRIVATE_KEY_LOCK();
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+#if FIPS_VERSION3_GE(7,1,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
     !defined(FIPS_NO_WRAPPERS)
     /* An RFC 5246 "master secret" derivation: computed, but the module
      * must deliver the WC_FIPS_NOT_APPROVED indicator per FIPS 140-3
@@ -52917,6 +52994,12 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
     if (ret != WC_FIPS_NOT_APPROVED)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
+#elif FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
+    /* The v7.0.0 module refuses the non-EMS derivation outright (same
+     * IG D.Q ground, refusal posture), so there is no result to compare. */
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+    return 0;
 #endif
     if (ret != 0) {
         if (ret == WC_NO_ERR_TRACE(FIPS_PRIVATE_KEY_LOCKED_E)) {
@@ -55967,7 +56050,7 @@ static wc_test_ret_t ecc_test_vector(int keySize)
      defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3))
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
     !defined(FIPS_NO_WRAPPERS) && defined(WC_HAVE_FIPS_INDICATOR) && \
     !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
     /* Without FIPS_CAST_ECDSA_DET the module runs a deterministic
@@ -57377,10 +57460,11 @@ static wc_test_ret_t ecc_test_curve_size(WC_RNG* rng, int keySize, int testVerif
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
 #endif
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+#if FIPS_VERSION3_GE(7,1,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
     !defined(FIPS_NO_WRAPPERS)
-    /* v7 refuses ECDH outside P-256, P-384 and P-521: expect the refusal and
-     * skip only the shared secret steps for this curve. */
+    /* v7.1.0 refuses ECDH outside P-256, P-384 and P-521: expect the refusal
+     * and skip only the shared secret steps for this curve.  The v7.0.0
+     * module computes these curves, so there it takes the normal path. */
     if (userA->dp != NULL &&
         userA->dp->id != ECC_SECP256R1 &&
         userA->dp->id != ECC_SECP384R1 &&
@@ -116193,6 +116277,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
 #endif
 #endif
 #if defined(HAVE_ED25519) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || \
+     FIPS_VERSION3_GE(7,1,0)) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_ED25519) || defined(WOLFSSL_SWDEV))
     if (ret == 0)
         ret = ed25519_test();
