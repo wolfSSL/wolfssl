@@ -762,9 +762,9 @@ static void wb_ocsp_check_cert(void)
             if (issuer != NULL) {
                 XMEMSET(&single, 0, sizeof(single));
                 XMEMCPY(single.issuerHash, cert.subjectHash,
-                        sizeof(single.issuerHash));
+                        sizeof(cert.subjectHash));
                 XMEMCPY(single.issuerKeyHash, cert.subjectKeyHash,
-                        sizeof(single.issuerKeyHash));
+                        sizeof(cert.subjectKeyHash));
                 XMEMSET(&resp, 0, sizeof(resp));
                 resp.cert = intermediate1_ca_cert_pem;
                 resp.certSz = sizeof(intermediate1_ca_cert_pem);
