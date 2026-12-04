@@ -917,9 +917,9 @@ static void mp_temps_free(void* p)
     mp_clear_free(p);
 }
 
-/* Divide and, with SP math, multiply and square values that are len bytes of
- * byteA and of byteB and check the results. The hash is of all that the freed
- * working buffers held. */
+/* Divide, multiply, square and reduce values that are len bytes of byteA and
+ * of byteB and check the results. The hash is of all that the freed working
+ * buffers held. */
 static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
 {
     EXPECT_DECLS;
@@ -932,11 +932,9 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
     mp_int q;
     mp_int r;
     mp_int t;
-#ifdef WOLFSSL_SP_MATH_ALL
     mp_int p;
     mp_int s;
     mp_int m;
-#endif
     byte   valA[768];
     byte   valB[768];
 
@@ -951,12 +949,10 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
 
     ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
     ExpectIntEQ(mp_init_multi(&a, &b, &d, &q, &r, &t), MP_OKAY);
-#ifdef WOLFSSL_SP_MATH_ALL
     XMEMSET(&p, 0, sizeof(mp_int));
     XMEMSET(&s, 0, sizeof(mp_int));
     XMEMSET(&m, 0, sizeof(mp_int));
     ExpectIntEQ(mp_init_multi(&p, &s, &m, NULL, NULL, NULL), MP_OKAY);
-#endif
     ExpectIntEQ(mp_read_unsigned_bin(&a, valA, len), MP_OKAY);
     ExpectIntEQ(mp_read_unsigned_bin(&b, valB, len), MP_OKAY);
     ExpectIntEQ(mp_read_unsigned_bin(&d, valB, len / 2 + 3), MP_OKAY);
@@ -967,28 +963,43 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
         mp_clear_realloc), 0);
 
     ExpectIntEQ(mp_div(&a, &d, &q, &r), MP_OKAY);
-#ifdef WOLFSSL_SP_MATH_ALL
     ExpectIntEQ(mp_mul(&a, &d, &t), MP_OKAY);
     ExpectIntEQ(mp_div(&t, &a, &s, NULL), MP_OKAY);
     ExpectIntEQ(mp_cmp(&s, &d), MP_EQ);
     ExpectIntEQ(mp_mul(&a, &b, &p), MP_OKAY);
     ExpectIntEQ(mp_sqr(&a, &s), MP_OKAY);
+    /* Squaring in place has the square put in a temporary. */
+    ExpectIntEQ(mp_copy(&a, &m), MP_OKAY);
+    ExpectIntEQ(mp_sqr(&m, &m), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&m, &s), MP_EQ);
     /* A result that is also the modulus has the product put in a
      * temporary. */
     ExpectIntEQ(mp_copy(&d, &m), MP_OKAY);
     ExpectIntEQ(mp_mulmod(&a, &b, &m, &m), MP_OKAY);
     ExpectIntEQ(mp_mod(&p, &d, &t), MP_OKAY);
     ExpectIntEQ(mp_cmp(&m, &t), MP_EQ);
+#if !defined(USE_FAST_MATH) || defined(HAVE_ECC) || defined(WOLFSSL_KEY_GEN)
     ExpectIntEQ(mp_copy(&d, &m), MP_OKAY);
     ExpectIntEQ(mp_sqrmod(&a, &m, &m), MP_OKAY);
     ExpectIntEQ(mp_mod(&s, &d, &t), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&m, &t), MP_EQ);
+#endif
+#ifdef USE_FAST_MATH
+    ExpectIntEQ(mp_copy(&d, &m), MP_OKAY);
+    ExpectIntEQ(mp_addmod(&a, &b, &m, &m), MP_OKAY);
+    ExpectIntEQ(mp_add(&a, &b, &t), MP_OKAY);
+    ExpectIntEQ(mp_mod(&t, &d, &t), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&m, &t), MP_EQ);
+    ExpectIntEQ(mp_copy(&d, &m), MP_OKAY);
+    ExpectIntEQ(mp_submod(&a, &d, &m, &m), MP_OKAY);
+    ExpectIntEQ(mp_sub(&a, &d, &t), MP_OKAY);
+    ExpectIntEQ(mp_mod(&t, &d, &t), MP_OKAY);
     ExpectIntEQ(mp_cmp(&m, &t), MP_EQ);
 #endif
 
     (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
     *hash = mp_temps_hash;
 
-#ifdef WOLFSSL_SP_MATH_ALL
     /* (a * b) / b = a, a^2 / a = a */
     ExpectIntEQ(mp_div(&p, &b, &t, NULL), MP_OKAY);
     ExpectIntEQ(mp_cmp(&t, &a), MP_EQ);
@@ -997,7 +1008,6 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
     mp_clear(&p);
     mp_clear(&s);
     mp_clear(&m);
-#endif
     /* q * d + r = a */
     ExpectIntEQ(mp_mul(&q, &d, &t), MP_OKAY);
     ExpectIntEQ(mp_add(&t, &r, &t), MP_OKAY);
@@ -1013,8 +1023,18 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
 }
 #endif
 
+#ifdef USE_FAST_MATH
+    /* Fast math does not take a product that fills every digit. */
+    #define TEST_MP_PRODUCT_FITS(len) \
+        (((len) * 2) < sizeof(((mp_int*)0)->dp))
+#else
+    #define TEST_MP_PRODUCT_FITS(len) \
+        (((len) * 2) <= sizeof(((mp_int*)0)->dp))
+#endif
+
 /*
- * Testing that divide and SP multiply and square zeroize the buffers they free.
+ * Testing that divide, multiply, square and modular reduction zeroize the
+ * buffers they free.
  */
 int test_mp_temps_zeroize(void)
 {
@@ -1030,7 +1050,7 @@ int test_mp_temps_zeroize(void)
 
     for (i = 0; i < (word32)(sizeof(len) / sizeof(len[0])); i++) {
         /* A product of two operands must fit. */
-        if ((len[i] * 2) > sizeof(((mp_int*)0)->dp)) {
+        if (!TEST_MP_PRODUCT_FITS(len[i])) {
             break;
         }
         ExpectIntEQ(mp_temps_run(0xA5, 0x3C, len[i], &hashA), TEST_SUCCESS);

@@ -1259,6 +1259,7 @@ int fp_mul_comba_small(fp_int *A, fp_int *B, fp_int *C)
       break;
    }
 
+   ForceZero(at, sizeof(fp_digit) * 32);
 #ifdef WOLFSSL_SMALL_STACK
    XFREE(at, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif

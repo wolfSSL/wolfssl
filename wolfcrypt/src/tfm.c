@@ -615,6 +615,7 @@ WC_INLINE static int fp_mul_comba_mulx(fp_int *A, fp_int *B, fp_int *C,
     fp_clamp(dst);
   }
   fp_copy(dst, C);
+  ForceZero(tmp->dp, sizeof(fp_digit) * (size_t)pa);
 
   WC_FREE_VAR_EX(tmp, NULL, DYNAMIC_TYPE_BIGINT);
 
@@ -698,6 +699,7 @@ static WC_INLINE int _fp_mul_comba(fp_int *A, fp_int *B, fp_int *C, int clamp)
     fp_clamp(dst);
   }
   fp_copy(dst, C);
+  ForceZero(tmp->dp, sizeof(fp_digit) * (size_t)pa);
 
   /* Variables used but not seen by cppcheck. */
   (void)c0; (void)c1; (void)c2;
@@ -1207,6 +1209,7 @@ int fp_mod(fp_int *a, fp_int *b, fp_int *c)
      }
   }
 
+  fp_forcezero(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
@@ -1702,6 +1705,7 @@ int fp_mulmod(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     }
   }
 
+  fp_forcezero(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
@@ -1728,6 +1732,7 @@ int fp_submod(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     }
   }
 
+  fp_forcezero(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
@@ -1754,6 +1759,7 @@ int fp_addmod(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     }
   }
 
+  fp_forcezero(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
@@ -3843,6 +3849,7 @@ static WC_INLINE int _fp_sqr_comba(fp_int *A, fp_int *B, int clamp)
   }
   if (dst != B) {
      fp_copy(dst, B);
+     ForceZero(tmp->dp, sizeof(fp_digit) * (size_t)pa);
   }
 
   /* Variables used but not seen by cppcheck. */
@@ -5540,6 +5547,7 @@ int fp_sqrmod(fp_int *a, fp_int *b, fp_int *c)
     }
   }
 
+  fp_forcezero(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
