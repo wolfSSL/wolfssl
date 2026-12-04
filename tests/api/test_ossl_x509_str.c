@@ -3202,7 +3202,11 @@ static int test_untrusted_inter_chain_excludes_rejected(X509* leaf, X509* inter,
  * verify it against the root, and moves it to failedCerts.  The leaf then
  * verifies directly against the CertManager copy of int-ca, and the terminal
  * X509StoreGetIssuerEx() finds the tampered cert again by name+AKID.  Without
- * the guard it would be pushed onto the reported chain. */
+ * the guard it would be pushed onto the reported chain.
+ *
+ * The trusted stack replaces the store's anchors, so the CertManager copy of
+ * int-ca may not anchor the leaf either: the verification fails, and the
+ * tampered cert must still not be on the chain. */
 static int test_untrusted_inter_terminal_anchor_rejected(X509* leaf,
     X509* inter, X509* tamperedInter, X509* root)
 {
@@ -3239,9 +3243,11 @@ static int test_untrusted_inter_terminal_anchor_rejected(X509* leaf,
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
     X509_STORE_CTX_trusted_stack(ctx, trusted);
 
-    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
 
-    ExpectNotNull(chain = X509_STORE_CTX_get0_chain(ctx));
+    chain = X509_STORE_CTX_get0_chain(ctx);
     for (i = 0; i < sk_X509_num(chain); i++) {
         X509* c = sk_X509_value(chain, i);
         if (c != NULL && X509_cmp(c, tamperedInter) == 0)
@@ -4252,6 +4258,233 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_cleanup(void)
     res = TEST_SUCCESS;
 #endif
     return res;
+}
+
+/* A trusted stack set with X509_STORE_CTX_trusted_stack() replaces the trust
+ * anchors of the store for that verification, as OpenSSL's
+ * X509_STORE_CTX_set0_trusted_stack() does. A CA that is only in the store
+ * must not anchor the chain. */
+int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && defined(HAVE_ECC) && \
+    !defined(NO_FILESYSTEM)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    X509* ca = NULL;
+    X509* eccCa = NULL;
+    X509* svr = NULL;
+    X509* eccSvr = NULL;
+    X509* eccInt = NULL;
+    X509* eccLookAlike = NULL;
+    X509_STORE* eccStore = NULL;
+    STACK_OF(X509)* trusted = NULL;
+    STACK_OF(X509)* empty = NULL;
+    STACK_OF(X509)* lookAlike = NULL;
+
+    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(caCertFile,
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(eccCa = wolfSSL_X509_load_certificate_file(caEccCertFile,
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(svr = wolfSSL_X509_load_certificate_file(svrCertFile,
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(eccSvr = wolfSSL_X509_load_certificate_file(eccCertFile,
+        SSL_FILETYPE_PEM));
+
+    /* The store trusts ca-cert, the stack only ca-ecc-cert. */
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, ca), 1);
+    ExpectNotNull(trusted = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(trusted, eccCa), 0);
+    ExpectNotNull(empty = sk_X509_new_null());
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+
+    /* Issued by the CA in the stack: accepted. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, eccSvr, NULL), 1);
+    X509_STORE_CTX_trusted_stack(ctx, trusted);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_OK);
+
+    /* Issued by a CA that is only in the store: refused. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, svr, NULL), 1);
+    X509_STORE_CTX_trusted_stack(ctx, trusted);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+
+    /* An empty stack trusts nothing. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, svr, NULL), 1);
+    X509_STORE_CTX_trusted_stack(ctx, empty);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+
+    /* Without a stack the store's CA is trusted again. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, svr, NULL), 1);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+
+    /* With partial chains a CA that is only in the store does not end the
+     * path either. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, ca, NULL), 1);
+    X509_STORE_CTX_trusted_stack(ctx, trusted);
+    X509_STORE_CTX_set_flags(ctx, X509_V_FLAG_PARTIAL_CHAIN);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT);
+    X509_STORE_CTX_free(ctx);
+    ctx = NULL;
+
+    /* The stack holds a CA with the same subject and key id as the CA that
+     * signed ca-int-ecc, but another key. The CertManager verifies the cert
+     * with the real CA from the store, which must not let the path end at
+     * the look-alike in the stack. */
+    ExpectNotNull(eccInt = wolfSSL_X509_load_certificate_file(
+        "./certs/intermediate/ca-int-ecc-cert.pem", SSL_FILETYPE_PEM));
+    ExpectNotNull(eccLookAlike = wolfSSL_X509_load_certificate_file(
+        "./certs/intermediate/ca-ecc-same-dn-akid-cert.pem",
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(eccStore = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(eccStore, eccCa), 1);
+    ExpectNotNull(lookAlike = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(lookAlike, eccLookAlike), 0);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
+    X509_STORE_CTX_trusted_stack(ctx, lookAlike);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntNE(X509_STORE_CTX_get_error(ctx), X509_V_OK);
+    /* With the real CA in the stack it verifies. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
+    X509_STORE_CTX_trusted_stack(ctx, trusted);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(eccStore);
+    X509_STORE_free(store);
+    sk_X509_free(lookAlike);
+    sk_X509_free(trusted);
+    sk_X509_free(empty);
+    X509_free(eccLookAlike);
+    X509_free(eccInt);
+    X509_free(eccSvr);
+    X509_free(svr);
+    X509_free(eccCa);
+    X509_free(ca);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_ALL) && \
+    !defined(NO_RSA) && defined(HAVE_ECC)
+static STACK_OF(X509)* test_tsk_trusted = NULL;
+static int test_tsk_depth = -1; /* depth set in the callback, -1 for none */
+static int test_tsk_error = -1; /* error of the first failed verify */
+static int test_tsk_calls = 0;  /* number of cert verify callbacks */
+
+/* Restricts the trust of one verification to test_tsk_trusted. */
+static int test_tsk_cert_verify_cb(X509_STORE_CTX* ctx, void* arg)
+{
+    int ret;
+
+    (void)arg;
+    test_tsk_calls++;
+    X509_STORE_CTX_trusted_stack(ctx, test_tsk_trusted);
+    if (test_tsk_depth >= 0)
+        X509_STORE_CTX_set_depth(ctx, test_tsk_depth);
+    ret = X509_verify_cert(ctx);
+    if (ret != 1 && test_tsk_error < 0)
+        test_tsk_error = X509_STORE_CTX_get_error(ctx);
+    return ret;
+}
+
+static int test_tsk_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    /* The store trusts ca-cert (the default CA) and ca-ecc-cert. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, caEccCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    SSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, NULL);
+    SSL_CTX_set_cert_verify_callback(ctx, test_tsk_cert_verify_cb, NULL);
+    return EXPECT_RESULT();
+}
+
+/* caFile is NULL for the default CA and "" for none. Returns the result of
+ * the handshake. test_tsk_calls is 0 when no handshake ran. */
+static int test_tsk_run(const char* caFile, const char* anchorFile,
+    const char* certFile, const char* keyFile, int depth)
+{
+    int ret = TEST_FAIL;
+    X509* anchor = NULL;
+    test_ssl_cbf client_cbs;
+    test_ssl_cbf server_cbs;
+
+    XMEMSET(&client_cbs, 0, sizeof(client_cbs));
+    XMEMSET(&server_cbs, 0, sizeof(server_cbs));
+    client_cbs.ctx_ready = test_tsk_ctx_ready;
+    client_cbs.caPemFile = caFile;
+    server_cbs.certPemFile = certFile;
+    server_cbs.keyPemFile = keyFile;
+
+    anchor = wolfSSL_X509_load_certificate_file(anchorFile,
+        WOLFSSL_FILETYPE_PEM);
+    test_tsk_trusted = sk_X509_new_null();
+    test_tsk_depth = depth;
+    test_tsk_error = -1;
+    test_tsk_calls = 0;
+    if (anchor != NULL && test_tsk_trusted != NULL &&
+            sk_X509_push(test_tsk_trusted, anchor) > 0) {
+        ret = test_wolfSSL_client_server_nofail_memio(&client_cbs,
+            &server_cbs, NULL);
+    }
+    sk_X509_free(test_tsk_trusted);
+    test_tsk_trusted = NULL;
+    test_tsk_depth = -1;
+    X509_free(anchor);
+    return ret;
+}
+#endif
+
+/* A trusted stack set from the cert verify callback restricts the trust of
+ * the handshake the same way, also for a peer that sends intermediates. */
+int test_wolfSSL_X509_STORE_CTX_trusted_stack_handshake(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_ALL) && \
+    !defined(NO_RSA) && defined(HAVE_ECC)
+    /* Peer cert issued by the CA in the stack. */
+    ExpectIntEQ(test_tsk_run(NULL, caEccCertFile, eccCertFile, eccKeyFile,
+        -1), TEST_SUCCESS);
+    /* Peer chain with intermediates up to the CA in the stack. */
+    ExpectIntEQ(test_tsk_run(NULL, caCertFile,
+        "./certs/intermediate/server-chain.pem", svrKeyFile, -1),
+        TEST_SUCCESS);
+    /* The same with the CA only in the stack, not in the store. */
+    ExpectIntEQ(test_tsk_run("", caCertFile,
+        "./certs/intermediate/server-chain.pem", svrKeyFile, -1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tsk_error, -1);
+    /* Peer cert or chain issued by a CA that is only in the store. */
+    ExpectIntNE(test_tsk_run(NULL, caCertFile, eccCertFile, eccKeyFile, -1),
+        TEST_SUCCESS);
+    ExpectIntGT(test_tsk_calls, 0);
+    ExpectIntEQ(test_tsk_error, X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+    ExpectIntNE(test_tsk_run(NULL, caEccCertFile,
+        "./certs/intermediate/server-chain.pem", svrKeyFile, -1),
+        TEST_SUCCESS);
+    ExpectIntGT(test_tsk_calls, 0);
+    ExpectIntEQ(test_tsk_error, X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+    /* The depth set in the callback limits the peer's intermediates. */
+    ExpectIntNE(test_tsk_run(NULL, caCertFile,
+        "./certs/intermediate/server-chain.pem", svrKeyFile, 0),
+        TEST_SUCCESS);
+    ExpectIntGT(test_tsk_calls, 0);
+    ExpectIntEQ(test_tsk_error, X509_V_ERR_CERT_CHAIN_TOO_LONG);
+    ExpectIntEQ(test_tsk_run(NULL, caCertFile,
+        "./certs/intermediate/server-chain.pem", svrKeyFile, 2),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tsk_error, -1);
+#endif
+    return EXPECT_RESULT();
 }
 
 /* The trusted stack set with X509_STORE_CTX_trusted_stack() is borrowed from

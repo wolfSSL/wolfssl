@@ -17743,7 +17743,10 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
 #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER)
         store->store = SSL_STORE(ssl);
 #if defined(OPENSSL_EXTRA)
-        store->depth = args->count;
+        /* Like OpenSSL, X509_verify_cert() from a verify callback is limited
+         * by the verify depth of the SSL, not by the number of certs the
+         * handshake has left to process. */
+        store->depth = ssl->options.verifyDepth;
         /* Overwrite with non-default param values in SSL */
         if (ssl->param) {
             if (ssl->param->check_time)
