@@ -664,7 +664,42 @@ static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
     return ret;
 }
 
+/* Check that <issuer> signed <cert>. Returns 0 when it did. With no issuer,
+ * returns ASN_SELF_SIGNED_E for a self-issued cert and ASN_NO_SIGNER_E
+ * otherwise. Else returns the error from the signature check. */
+static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
+{
+    int ret;
+
+    if (cert == NULL || cert->derCert == NULL) {
+        ret = BAD_FUNC_ARG;
+    }
+    else if (issuer == NULL) {
+        if (wolfSSL_X509_NAME_cmp(&cert->issuer, &cert->subject) == 0) {
+            ret = WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E);
+        }
+        else {
+            ret = WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
+        }
+    }
+    else if (issuer->pubKey.buffer == NULL) {
+        ret = WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
+    }
+    else {
+        ret = CheckCertSignaturePubKey(cert->derCert->buffer,
+            cert->derCert->length, cert->heap, issuer->pubKey.buffer,
+            issuer->pubKey.length, issuer->pubKeyOID);
+    }
+    return ret;
+}
+
 /* Verify ctx->current_cert against the store.
+ *
+ * When <checkIssuer> is set, the CertManager's verdict only counts if
+ * <issuer> is the certificate that signed ctx->current_cert. The CertManager
+ * picks the signer itself from every CA it holds, so with a trusted stack set
+ * a CA that is only in the store could otherwise anchor the path. The
+ * failure is reported as X509StoreCheckIssuerSig() returns it.
  *
  * <cbRejected> is an out-parameter, never NULL. It is set to 1 when the
  * application's per-context verify callback explicitly rejected a certificate
@@ -675,7 +710,8 @@ static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
  * A caller must stop chain building when it is set: a veto must not be turned
  * into a retry with another issuer, and must not be cleared by the
  * partial-chain fallback in wolfSSL_X509_verify_cert(). */
-static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
+static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
+        WOLFSSL_X509* issuer, int checkIssuer, int* cbRejected,
         WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
 {
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
@@ -691,6 +727,17 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
                     WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
+        /* The CertManager found a signer: check that it is the issuer the
+         * path continues with, not another CA of the store. */
+        if (checkIssuer && (ret == WOLFSSL_SUCCESS ||
+                ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E) ||
+                ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))) {
+            int sigRet = X509StoreCheckIssuerSig(ctx->current_cert, issuer);
+            if (sigRet != 0) {
+                ret = sigRet;
+                crlRet = 0;
+            }
+        }
         datesChecked = (ret == WOLFSSL_SUCCESS) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
             (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
@@ -842,6 +889,34 @@ exit:
     return ret;
 }
 
+/* In a handshake the peer's intermediates are known only to the CertManager.
+ * With a trusted stack set the CertManager may not anchor the path, so add
+ * the peer's certificates above the current one to <to> as untrusted
+ * candidates. Self-signed ones are skipped, as addAllButSelfSigned() does. */
+static int X509StoreAddPeerChain(WOLFSSL_X509_STORE_CTX* ctx,
+        WOLF_STACK_OF(WOLFSSL_X509)* to)
+{
+    int ret = WOLFSSL_SUCCESS;
+    int i;
+    WOLF_STACK_OF(WOLFSSL_X509)* peer = NULL;
+    WOLFSSL_X509* x = NULL;
+
+    peer = wolfSSL_X509_STORE_CTX_get0_untrusted(ctx);
+    if (peer == NULL) {
+        ret = WOLFSSL_FAILURE;
+    }
+    for (i = ctx->peerCertDepth + 1;
+            ret == WOLFSSL_SUCCESS && i < wolfSSL_sk_X509_num(peer); i++) {
+        x = wolfSSL_sk_X509_value(peer, i);
+        if (x != NULL && wolfSSL_X509_NAME_cmp(&x->issuer, &x->subject) != 0) {
+            if (wolfSSL_sk_X509_push(to, x) <= 0) {
+                ret = WOLFSSL_FAILURE;
+            }
+        }
+    }
+    return ret;
+}
+
 static int X509StoreMoveCert(WOLFSSL_STACK *certs_stack,
                              WOLFSSL_STACK *dest_stack,
                              WOLFSSL_X509 *cert) {
@@ -936,17 +1011,20 @@ static int X509DerEquals(WOLFSSL_X509* cur, WOLFSSL_X509* x509)
  * immutable snapshot of the caller's trusted set - store->certs or the
  * set0_trusted_stack override - captured before any intermediates were
  * injected for this verification call) or in store->trusted.  Returns 0
- * otherwise.  Used by the X509_V_FLAG_PARTIAL_CHAIN fallback to confirm that
- * a chain actually terminates at a caller-trusted certificate.
+ * otherwise.  store->trusted is not consulted when a trusted stack is set:
+ * the stack replaces the store's trust anchors.  Used by the
+ * X509_V_FLAG_PARTIAL_CHAIN fallback to confirm that a chain actually
+ * terminates at a caller-trusted certificate.
  * NOTE: origTrustedSk is a private snapshot, but store->trusted is read live
  * and unlocked here (as it is at the terminal issuer lookup); this mitigation
  * is deliberately asymmetric, so a single X509_STORE must not be shared across
  * threads verifying concurrently. */
-static int X509StoreCertIsTrusted(WOLFSSL_X509_STORE* store,
+static int X509StoreCertIsTrusted(WOLFSSL_X509_STORE_CTX* ctx,
         WOLFSSL_X509* x509, WOLF_STACK_OF(WOLFSSL_X509)* origTrustedSk)
 {
     int i;
     int n;
+    WOLFSSL_X509_STORE* store = ctx->store;
 
     if (x509 == NULL || x509->derCert == NULL)
         return 0;
@@ -959,7 +1037,8 @@ static int X509StoreCertIsTrusted(WOLFSSL_X509_STORE* store,
         }
     }
 
-    if (store != NULL && store->trusted != NULL) {
+    if (ctx->setTrustedSk == NULL && store != NULL &&
+            store->trusted != NULL) {
         n = wolfSSL_sk_X509_num(store->trusted);
         for (i = 0; i < n; i++) {
             if (X509DerEquals(wolfSSL_sk_X509_value(store->trusted, i), x509))
@@ -1096,6 +1175,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     int depth = 0;
     int origDepth = 0;
     int cbRejected = 0;
+    int checkIssuer = 0;
     WOLFSSL_X509 *issuer = NULL;
     WOLFSSL_X509 *orig = NULL;
     WOLF_STACK_OF(WOLFSSL_X509)* callerTrusted = NULL;
@@ -1155,6 +1235,15 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     ret = addAllButSelfSigned(certsToUse, ctx->ctxIntermediates, NULL);
     if (ret != WOLFSSL_SUCCESS) {
         goto exit;
+    }
+    /* From a handshake's verify callback, add the intermediates the peer
+     * sent, which a trusted stack keeps the CertManager from supplying. */
+    if (ctx->setTrustedSk != NULL && ctx->ctxIntermediates == NULL &&
+            ctx->certs != NULL && ctx->totalCerts > 0) {
+        ret = X509StoreAddPeerChain(ctx, certsToUse);
+        if (ret != WOLFSSL_SUCCESS) {
+            goto exit;
+        }
     }
 
     if (ctx->chain != NULL) {
@@ -1251,7 +1340,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     &depth, origDepth);
                 continue;
             }
-            ret = X509StoreVerifyCert(ctx, &cbRejected, verifyCb);
+            ret = X509StoreVerifyCert(ctx, issuer, ctx->setTrustedSk != NULL,
+                &cbRejected, verifyCb);
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
                  * looking for another issuer: the decision is the
@@ -1286,40 +1376,51 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 goto exit;
             }
             issuer = NULL;
-    #ifdef WOLFSSL_SIGNER_DER_CERT
-            if (x509GetIssuerFromCM(&issuer, ctx->store->cm,
-                    ctx->current_cert) ==
-                    WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) {
-                ret = WOLFSSL_FATAL_ERROR;
-                goto exit;
-            }
-            if (issuer != NULL && ctx->owned != NULL) {
-                wolfSSL_sk_X509_push(ctx->owned, issuer);
-            }
-    #else
             /* A candidate that already failed verification (moved to
              * failedCerts by the retry path) must not terminate the reported
              * chain.  setTrustedSk / store->trusted are searched by name+AKID,
              * not by signature, and setTrustedSk is no longer pruned during
              * chain building, so a same-subject cert that was tried and
              * rejected can match here.  Skip those entries and keep scanning so
-             * a genuine anchor further down the stack is still found. */
-            if (ctx->setTrustedSk == NULL) {
-                X509StoreGetIssuerSkip(&issuer,
-                    ctx->store->trusted, ctx->current_cert, failedCerts);
-            }
-            else {
+             * a genuine anchor further down the stack is still found.
+             * A trusted stack replaces the store's anchors, so only the stack
+             * may supply the issuer then, never the CertManager. */
+            if (ctx->setTrustedSk != NULL) {
                 X509StoreGetIssuerSkip(&issuer,
                     ctx->setTrustedSk, ctx->current_cert, failedCerts);
             }
+            else {
+    #ifdef WOLFSSL_SIGNER_DER_CERT
+                if (x509GetIssuerFromCM(&issuer, ctx->store->cm,
+                        ctx->current_cert) ==
+                        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) {
+                    ret = WOLFSSL_FATAL_ERROR;
+                    goto exit;
+                }
+                if (issuer != NULL && ctx->owned != NULL) {
+                    wolfSSL_sk_X509_push(ctx->owned, issuer);
+                }
+    #else
+                X509StoreGetIssuerSkip(&issuer,
+                    ctx->store->trusted, ctx->current_cert, failedCerts);
     #endif
+            }
             if (issuer != NULL &&
                     X509StoreVerifyIssuer(ctx, issuer, verifyCb) !=
                     WOLFSSL_SUCCESS) {
                 ret = WOLFSSL_FAILURE;
                 goto exit;
             }
-            ret = X509StoreVerifyCert(ctx, &cbRejected, verifyCb);
+            /* With a trusted stack, the CertManager may only verify against
+             * the stack's issuer.  The exception is a current_cert that is
+             * itself an accepted partial-chain anchor: it is verified only so
+             * the verify callback sees it and can veto it. */
+            checkIssuer = (ctx->setTrustedSk != NULL) &&
+                !(X509StoreCertPartialChainEnabled(ctx) &&
+                  X509StoreCertIsTrusted(ctx, ctx->current_cert,
+                      origTrustedSk));
+            ret = X509StoreVerifyCert(ctx, issuer, checkIssuer, &cbRejected,
+                verifyCb);
             if (cbRejected) {
                 /* An application veto is final.  The partial-chain fallback
                  * below must not accept the chain here and clear ctx->error:
@@ -1332,7 +1433,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                  * certificate the caller actually trusts, so verify that
                  * ctx->current_cert is itself in the original trust set. */
                 if (X509StoreCertPartialChainEnabled(ctx) &&
-                    X509StoreCertIsTrusted(ctx->store, ctx->current_cert,
+                    X509StoreCertIsTrusted(ctx, ctx->current_cert,
                         origTrustedSk)) {
                     X509StoreChainPush(ctx->chain, ctx->current_cert);
                     /* Clear error set by the failed X509StoreVerifyCert
@@ -1384,7 +1485,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
 
         /* A trusted anchor from certsToUse is not an intermediate, so accept
          * it here if it ends the path instead of counting it against depth. */
-        if (X509StoreCertIsTrusted(ctx->store, ctx->current_cert,
+        if (X509StoreCertIsTrusted(ctx, ctx->current_cert,
                 origTrustedSk)) {
             /* self-issued anchor: ends the path without a verify */
             if (wolfSSL_X509_check_issued(ctx->current_cert,
@@ -1399,7 +1500,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     ret = WOLFSSL_FATAL_ERROR;
                     goto exit;
                 }
-                ret = X509StoreVerifyCert(ctx, &cbRejected, verifyCb);
+                ret = X509StoreVerifyCert(ctx, NULL, 0, &cbRejected,
+                    verifyCb);
                 if (cbRejected) {
                     ret = WOLFSSL_FAILURE;
                     goto exit;
