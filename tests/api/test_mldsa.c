@@ -1761,6 +1761,16 @@ int test_mldsa_check_key(void)
         ExpectIntEQ(wc_MlDsaKey_CheckKey(checkKey), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
         pubCheckKey[48] ^= 0x80;
     }
+    /* Modify tr, which follows rho and K in the private key. t1 and rho still
+     * match, so only the tr check catches it. */
+    if ((privCheckKey != NULL) && EXPECT_SUCCESS()) {
+        privCheckKey[64] ^= 0x01;
+        ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey, privCheckKeyLen, pubCheckKey, pubCheckKeyLen), 0);
+        ExpectIntEQ(wc_MlDsaKey_CheckKey(checkKey), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        privCheckKey[64] ^= 0x01;
+        ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey, privCheckKeyLen, pubCheckKey, pubCheckKeyLen), 0);
+        ExpectIntEQ(wc_MlDsaKey_CheckKey(checkKey), 0);
+    }
 
     PRIVATE_KEY_LOCK();
 

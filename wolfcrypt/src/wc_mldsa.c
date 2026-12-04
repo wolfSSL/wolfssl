@@ -16195,8 +16195,9 @@ static int mldsa_verify_ctx_hash(wc_MlDsaKey* key, const byte* ctx,
 #endif /* WOLFSSL_MLDSA_NO_VERIFY */
 #endif /* !WOLF_CRYPTO_CB_ONLY_MLDSA */
 
-/* Used by wc_MlDsaKey_MakePublicKey() and, through mldsa_check_key_pair(),
- * by wc_MlDsaKey_ExportKey() and wc_MlDsaKey_KeyToDer(). */
+/* Used by wc_MlDsaKey_MakePublicKey(), wc_MlDsaKey_CheckKey() and, through
+ * mldsa_check_key_pair(), by wc_MlDsaKey_ExportKey() and
+ * wc_MlDsaKey_KeyToDer(). */
 #if !defined(WOLF_CRYPTO_CB_ONLY_MLDSA) && \
     defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
 /* Check the public key against the private key's tr, which is H(pk).
@@ -18464,6 +18465,13 @@ int wc_MlDsaKey_CheckKey(wc_MlDsaKey* key)
             }
         }
     }
+#if defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
+    /* Check tr in the private key is H(pk): signing binds messages with tr,
+     * so a wrong one gives signatures that the public key never verifies. */
+    if (ret == 0) {
+        ret = mldsa_check_pub_tr(key);
+    }
+#endif
 
     if (key != NULL) {
         /* s1, s2, t0 and t, which held t0; t1 and A are public. */
