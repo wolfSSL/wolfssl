@@ -155,6 +155,9 @@ static void FreeOcspEntry(OcspEntry* entry, void* heap)
         XFREE(status, heap, DYNAMIC_TYPE_OCSP_STATUS);
     }
 
+    entry->status = NULL;
+    entry->ownStatus = 0;
+
     (void)heap;
 }
 
