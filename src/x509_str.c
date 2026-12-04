@@ -675,17 +675,31 @@ static int X509StoreChainCaLink(WOLFSSL_X509* issuer, ChainCADate* link)
     word32 nBefore;
     word32 nAfter;
 
-    /* subjKeyId is the raw extension. The signer table files the CA under
-     * GetHashId() of that extension. An SM2/SM3 build keeps a larger key-id
-     * buffer and pads a shorter id, so the two lengths are not always equal. */
-    if (issuer == NULL || !issuer->subjKeyIdSet || issuer->subjKeyId == NULL ||
-            issuer->subjKeyIdSz == 0 ||
-            issuer->pubKey.buffer == NULL || issuer->pubKey.length <= 0)
+    /* The signer table files the CA under GetHashId() of the subject key
+     * id. With no subject key id, ParseCertRelative files it under
+     * CalcHashId() of the public key. SM2/SM3 hashes the last 65 bytes. */
+    if (issuer == NULL || issuer->pubKey.buffer == NULL ||
+            issuer->pubKey.length <= 0)
         return 0;
     XMEMSET(link, 0, sizeof(*link));
-    if (GetHashId(issuer->subjKeyId, (int)issuer->subjKeyIdSz, link->hash,
-            HashIdAlg((word32)issuer->sigOID)) != 0)
+    if (issuer->subjKeyIdSet && issuer->subjKeyId != NULL &&
+            issuer->subjKeyIdSz > 0) {
+        if (GetHashId(issuer->subjKeyId, (int)issuer->subjKeyIdSz, link->hash,
+                HashIdAlg((word32)issuer->sigOID)) != 0)
+            return 0;
+    }
+    else if (issuer->sigOID == CTC_SM3wSM2) {
+        if (issuer->pubKey.length < 65)
+            return 0;
+        if (CalcHashId_ex(issuer->pubKey.buffer + issuer->pubKey.length - 65,
+                65, link->hash, HashIdAlg((word32)issuer->sigOID)) != 0)
+            return 0;
+    }
+    else if (CalcHashId_ex(issuer->pubKey.buffer,
+            (word32)issuer->pubKey.length, link->hash,
+            HashIdAlg((word32)issuer->sigOID)) != 0) {
         return 0;
+    }
     if (CalcHashId(issuer->pubKey.buffer, (word32)issuer->pubKey.length,
             link->keyHash) != 0)
         return 0;
@@ -731,6 +745,8 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
     time_t atTime = 0;
     const struct ChainCADate* caDates = NULL;
     ChainCADate chainCaLink;
+    int cachedDateErrs[WOLFSSL_MAX_CHAIN_DEPTH];
+    int cachedDateCount = 0;
 #endif
     WOLFSSL_ENTER("X509StoreVerifyCert");
 
@@ -767,7 +783,8 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
                     ctx->current_cert->derCert->length,
                     WOLFSSL_FILETYPE_ASN1, 0, &crlRet
 #ifdef WOLFSSL_CHAIN_CA_DATES
-                    , dateCheck, atTime, caDates, &issuerDate
+                    , dateCheck, atTime, caDates, &issuerDate,
+                    cachedDateErrs, WOLFSSL_MAX_CHAIN_DEPTH, &cachedDateCount
 #endif
                     );
         datesChecked = (ret == WOLFSSL_SUCCESS) ||
@@ -824,13 +841,29 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
                 accepted = (ret >= 0);
                 ret = WOLFSSL_SUCCESS;
             #ifdef WOLFSSL_CHAIN_CA_DATES
-                /* The callback accepted this certificate. A date error on a
-                 * cached chain CA is a separate decision, as on the TLS and
-                 * CertManager paths. */
-                if (issuerDate != 0) {
-                    SetupStoreCtxError(ctx, issuerDate);
-                    if (X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1)
-                        ret = issuerDate;
+                {
+                    int caNext = 0;
+
+                    /* The callback accepted this certificate. A date error on
+                     * a cached chain CA is a separate decision, as on the TLS
+                     * and CertManager paths. Each cached CA is its own. */
+                    if (issuerDate != 0) {
+                        SetupStoreCtxError(ctx, issuerDate);
+                        if (X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1)
+                            ret = issuerDate;
+                        else
+                            caNext = 1;
+                    }
+                    else if (cachedDateCount > 0)
+                        caNext = 1;
+                    while (ret == WOLFSSL_SUCCESS && caNext < cachedDateCount) {
+                        SetupStoreCtxError(ctx, cachedDateErrs[caNext]);
+                        if (X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1) {
+                            ret = cachedDateErrs[caNext];
+                            break;
+                        }
+                        caNext++;
+                    }
                 }
             #endif
             }

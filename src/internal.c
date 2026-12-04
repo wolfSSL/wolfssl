@@ -19334,9 +19334,11 @@ static int AddChainCADate(WOLFSSL* ssl, const DecodedCert* cert, int waived,
     if (ret == 0 && !waived) {
         ret = wolfssl_local_IsChainCARenewal(SSL_CM(ssl), entry->hash,
             entry->keyHash, cert, &entry->validity);
-        if (ret == 1) {
+        if (ret == 1 || ret == 2) {
             WOLFSSL_MSG("Peer sent a renewed cached chain CA");
-            if (persist)
+            /* ret == 2: an authorization field differs, so the dates stay
+             * on this handshake and the cached signer is left unchanged. */
+            if (ret == 1 && persist)
                 entry->store = 1;
             ret = 0;
         }
@@ -19379,7 +19381,8 @@ static int ChainCADatesAwaitStatus(const WOLFSSL* ssl)
 
 /* Check the cached chain CAs on the path above the leaf, with the dates this
  * handshake decided. */
-static int CheckPeerChainCADates(WOLFSSL* ssl, Signer* ca)
+static int CheckPeerChainCADates(WOLFSSL* ssl, Signer* ca,
+    int* errs, int errCap, int* errCount)
 {
     Signer* pending = NULL;
 
@@ -19389,7 +19392,7 @@ static int CheckPeerChainCADates(WOLFSSL* ssl, Signer* ca)
 #endif
 
     return wolfssl_local_CheckChainCADates(SSL_CM(ssl), ca, pending,
-        ssl->chainCaDates);
+        ssl->chainCaDates, errs, errCap, errCount);
 }
 #endif /* WOLFSSL_CHAIN_CA_DATES */
 
@@ -21324,6 +21327,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         {
         #ifdef WOLFSSL_CHAIN_CA_DATES
             int caDateRet = 0;
+            int caDateErrs[WOLFSSL_MAX_CHAIN_DEPTH];
+            int caDateCount = 0;
         #endif
 
             /* peer's, may not have one if blank client cert sent by TLSv1.2 */
@@ -21406,7 +21411,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         && !args->haveTrustPeer
                     #endif
                         ) {
-                    caDateRet = CheckPeerChainCADates(ssl, args->dCert->ca);
+                    caDateRet = CheckPeerChainCADates(ssl, args->dCert->ca,
+                        caDateErrs, WOLFSSL_MAX_CHAIN_DEPTH, &caDateCount);
                     if (ret == 0) {
                         ret = caDateRet;
                         caDateRet = 0;
@@ -21595,9 +21601,24 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         args->leafVerifyErr = ret =
                                 DoVerifyCallback(SSL_CM(ssl), ssl, ret, args);
                     #ifdef WOLFSSL_CHAIN_CA_DATES
-                        if (ret == 0 && caDateRet != 0) {
-                            args->leafVerifyErr = ret = DoVerifyCallback(
-                                SSL_CM(ssl), ssl, caDateRet, args);
+                        {
+                            int caNext = 0;
+
+                            if (ret == 0 && caDateRet != 0) {
+                                args->leafVerifyErr = ret = DoVerifyCallback(
+                                    SSL_CM(ssl), ssl, caDateRet, args);
+                                caNext = 1;
+                            }
+                            else if (ret == 0 && caDateCount > 0) {
+                                /* ret is already the first cached date error. */
+                                caNext = 1;
+                            }
+                            /* Each remaining cached CA is a separate decision. */
+                            while (ret == 0 && caNext < caDateCount) {
+                                args->leafVerifyErr = ret = DoVerifyCallback(
+                                    SSL_CM(ssl), ssl, caDateErrs[caNext], args);
+                                caNext++;
+                            }
                         }
                     #endif
 

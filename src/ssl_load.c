@@ -2595,7 +2595,7 @@ static int ProcessBufferCertTypes(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
             ret = CM_VerifyBuffer_ex(ctx->cm, buff, NULL, sz, format, ret,
                 NULL
 #ifdef WOLFSSL_CHAIN_CA_DATES
-                , 0, 0, NULL, NULL
+                , 0, 0, NULL, NULL, NULL, 0, NULL
 #endif
                 );
             /* Convert error. */

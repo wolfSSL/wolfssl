@@ -3031,13 +3031,15 @@ struct ChainCADate;
 /* dateCheck: 0 uses the system clock, 1 skips cached chain-CA dates, 2 uses
  * atTime. caDateOut, when not NULL, receives a date error instead of that
  * error being folded into the return value. A non-date error from the walk
- * is always returned and is fatal. */
+ * is always returned and is fatal. dateErrs, when not NULL, receives every
+ * cached chain-CA date error. The return value is still the first one. */
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
                                      int prev_err, int* crlErr, int dateCheck,
                                      time_t atTime,
                                      const struct ChainCADate* caDates,
-                                     int* caDateOut);
+                                     int* caDateOut, int* dateErrs,
+                                     int dateErrCap, int* dateErrCount);
 #else
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
@@ -5142,7 +5144,8 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash);
 #ifdef WOLFSSL_CHAIN_CA_DATES
     WOLFSSL_LOCAL int wolfssl_local_CheckChainCADates(WOLFSSL_CERT_MANAGER* cm,
-        Signer* ca, Signer* pending, const ChainCADate* dates);
+        Signer* ca, Signer* pending, const ChainCADate* dates,
+        int* errOut, int errCap, int* errCount);
     WOLFSSL_LOCAL int wolfssl_local_SetChainCAValidity(
         WOLFSSL_CERT_MANAGER* cm, const byte* hash, const byte* keyHash,
         const SignerValidity* validity);
