@@ -186,6 +186,9 @@
 #ifdef WOLFSSL_HAVE_FRODOKEM
     #include <wolfssl/wolfcrypt/wc_frodokem.h>
 #endif
+#ifdef WOLFSSL_HAVE_HQC
+    #include <wolfssl/wolfcrypt/wc_hqc.h>
+#endif
 #if defined(WOLFSSL_HAVE_LMS)
     #include <wolfssl/wolfcrypt/wc_lms.h>
 #endif
@@ -964,6 +967,11 @@ static WC_INLINE void bench_append_memory_info(char* buffer, size_t size,
 #define BENCH_FRODOKEM                  (BENCH_FRODOKEM_640 | \
                                          BENCH_FRODOKEM_976 | \
                                          BENCH_FRODOKEM_1344)
+#define BENCH_HQC_1                     0x00000800
+#define BENCH_HQC_3                     0x00001000
+#define BENCH_HQC_5                     0x00002000
+#define BENCH_HQC                       (BENCH_HQC_1 | BENCH_HQC_3 | \
+                                         BENCH_HQC_5)
 #define BENCH_FALCON_LEVEL1_SIGN        0x00000001
 #define BENCH_FALCON_LEVEL5_SIGN        0x00000002
 #define BENCH_ML_DSA_44_SIGN            0x04000000
@@ -1474,7 +1482,8 @@ static const bench_pq_hash_sig_alg bench_pq_hash_sig_opt[] = {
 #if !defined(WOLFSSL_BENCHMARK_ALL) && !defined(MAIN_NO_ARGS) && \
     !defined(NO_MAIN_DRIVER)
 #if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_FRODOKEM) || \
-    defined(HAVE_FALCON) || defined(WOLFSSL_HAVE_MLDSA)
+    defined(WOLFSSL_HAVE_HQC) || defined(HAVE_FALCON) || \
+    defined(WOLFSSL_HAVE_MLDSA)
 /* The post-quantum-specific mapping of command line option to bit values and
  * OQS name. */
 typedef struct bench_pq_alg {
@@ -1503,6 +1512,12 @@ static const bench_pq_alg bench_pq_asym_opt[] = {
     { "-frodokem-640",      BENCH_FRODOKEM_640      },
     { "-frodokem-976",      BENCH_FRODOKEM_976      },
     { "-frodokem-1344",     BENCH_FRODOKEM_1344     },
+#endif
+#ifdef WOLFSSL_HAVE_HQC
+    { "-hqc",               BENCH_HQC               },
+    { "-hqc-1",             BENCH_HQC_1             },
+    { "-hqc-3",             BENCH_HQC_3             },
+    { "-hqc-5",             BENCH_HQC_5             },
 #endif
 #if defined(HAVE_FALCON)
 #ifndef WOLFSSL_NO_FALCON_LEVEL1
@@ -1642,8 +1657,9 @@ static const char* bench_result_words1[][5] = {
       defined(HAVE_ED25519) || defined(HAVE_CURVE448) || \
       defined(HAVE_CURVE448_SHARED_SECRET) || defined(HAVE_ED448) || \
       defined(WOLFSSL_HAVE_MLDSA) || defined(HAVE_FALCON) || \
-      defined(WOLFSSL_HAVE_FRODOKEM)) && !defined(WC_NO_RNG)) || \
-     defined(WOLFSSL_HAVE_MLKEM)
+      defined(WOLFSSL_HAVE_FRODOKEM)) && \
+      !defined(WC_NO_RNG)) || \
+     defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_HQC)
 
 static const char* bench_desc_words[][15] = {
     /* 0           1          2         3        4        5         6            7            8          9        10        11       12          13       14 */
@@ -2176,6 +2192,7 @@ static const char* bench_result_words3[][5] = {
         || defined(HAVE_CURVE448) || defined(HAVE_ED448) \
         || defined(WOLFSSL_HAVE_MLKEM) || defined(HAVE_FALCON) \
         || defined(WOLFSSL_HAVE_MLDSA) || defined(WOLFSSL_HAVE_FRODOKEM) \
+        || defined(WOLFSSL_HAVE_HQC) \
         || (defined(WOLFSSL_HAVE_SLHDSA) \
             && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)))
     #define HAVE_LOCAL_RNG
@@ -2192,6 +2209,7 @@ static const char* bench_result_words3[][5] = {
     defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA) || \
     (defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_LMS_VERIFY_ONLY)) || \
     defined(HAVE_FALCON) || defined(WOLFSSL_HAVE_FRODOKEM) || \
+    defined(WOLFSSL_HAVE_HQC) || \
     (defined(WOLFSSL_HAVE_SLHDSA) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)) || \
     (defined(WOLFSSL_HAVE_XMSS) && !defined(WOLFSSL_XMSS_VERIFY_ONLY)) || \
     defined(BENCH_PQ_HBS_VERIFY_ONLY) || defined(WC_SRTP_KDF) || \
@@ -2199,8 +2217,9 @@ static const char* bench_result_words3[][5] = {
     #define BENCH_ASYM
 #endif
 
-#if defined(WOLFSSL_HAVE_MLKEM) || defined(BENCH_PQ_HBS_VERIFY_ONLY) || \
-    defined(WC_SRTP_KDF) || defined(HAVE_SCRYPT) || defined(HAVE_ARGON2)
+#if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_HQC) || \
+    defined(BENCH_PQ_HBS_VERIFY_ONLY) || defined(WC_SRTP_KDF) || \
+    defined(HAVE_SCRYPT) || defined(HAVE_ARGON2)
     #define BENCH_ASYM_STATS_NO_RNG
 #endif
 
@@ -2611,6 +2630,10 @@ static THREAD_LS_T byte* bench_key2 = NULL;
         static byte gBenchMemory[WOLFSSL_STATIC_MEMORY_TEST_SZ];
     #elif defined(BENCH_EMBEDDED)
         static byte gBenchMemory[50000];
+    #elif defined(WOLFSSL_HAVE_HQC)
+        /* HQC's keys, ciphertexts and workspaces (up to ~43 KB) come from the
+         * large buckets: too few of them in a smaller pool. */
+        static byte gBenchMemory[1024*1024];
     #else
         static byte gBenchMemory[400000];
     #endif
@@ -3488,6 +3511,7 @@ static void bench_stats_ops_finish(const char* algo, int strength,
       defined(WOLFSSL_HAVE_MLDSA) || \
       (defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_LMS_VERIFY_ONLY)) || \
       defined(HAVE_FALCON) || defined(WOLFSSL_HAVE_FRODOKEM) || \
+      defined(WOLFSSL_HAVE_HQC) || \
       (defined(WOLFSSL_HAVE_SLHDSA) && \
        !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)) || \
       (defined(WOLFSSL_HAVE_XMSS) && \
@@ -4769,6 +4793,26 @@ static void* benchmarks_do(void* args)
     #ifdef WOLFSSL_WC_FRODOKEM_1344
         if (bench_all || (bench_pq_asym_algs & BENCH_FRODOKEM_1344)) {
             bench_frodokem(WC_FRODOKEM_1344);
+        }
+    #endif
+    }
+#endif
+
+#ifdef WOLFSSL_HAVE_HQC
+    if (bench_all || (bench_pq_asym_algs & BENCH_HQC)) {
+    #ifdef WOLFSSL_WC_HQC_1
+        if (bench_all || (bench_pq_asym_algs & BENCH_HQC_1)) {
+            bench_hqc(WC_HQC_1);
+        }
+    #endif
+    #ifdef WOLFSSL_WC_HQC_3
+        if (bench_all || (bench_pq_asym_algs & BENCH_HQC_3)) {
+            bench_hqc(WC_HQC_3);
+        }
+    #endif
+    #ifdef WOLFSSL_WC_HQC_5
+        if (bench_all || (bench_pq_asym_algs & BENCH_HQC_5)) {
+            bench_hqc(WC_HQC_5);
         }
     #endif
     }
@@ -13211,6 +13255,348 @@ void bench_frodokem(int type)
 }
 #endif
 
+#ifdef WOLFSSL_HAVE_HQC
+#if defined(WC_NO_RNG) || defined(WOLFSSL_HQC_BENCH_DETERMINISTIC)
+    /* No RNG, or a deterministic benchmark: all-zero seeds for key generation
+     * and encapsulation. */
+    #define BENCH_HQC_FIXED_RAND
+#endif
+
+#ifndef WOLFSSL_HQC_NO_MAKE_KEY
+/* Make an HQC key for the benchmark.
+ *
+ * With BENCH_HQC_FIXED_RAND, the KEM master seed is all zeros. Otherwise it
+ * is taken from the global RNG.
+ *
+ * @param [in, out] key  Initialized HQC key object.
+ *
+ * @return  0 on success.
+ * @return  Negative value on failure.
+ */
+static int bench_hqc_make_key(HqcKey* key)
+{
+#ifdef BENCH_HQC_FIXED_RAND
+    static const byte rand[WC_HQC_MAKEKEY_RAND_SZ] = { 0 };
+
+    return wc_HqcKey_MakeKeyWithRandom(key, rand, (int)sizeof(rand));
+#else
+    return wc_HqcKey_MakeKey(key, &gRng);
+#endif
+}
+#endif /* !WOLFSSL_HQC_NO_MAKE_KEY */
+
+#if !defined(WOLFSSL_HQC_NO_MAKE_KEY) && !defined(WOLFSSL_HQC_NO_ENCAPSULATE)
+/* Encapsulate to an HQC public key for the benchmark.
+ *
+ * With BENCH_HQC_FIXED_RAND, the message and salt are all zeros. Otherwise
+ * they are taken from the global RNG.
+ *
+ * @param [in, out] key   HQC key object with the public key set.
+ * @param [in]      type  HQC parameter set of the key.
+ * @param [out]     ct    Ciphertext.
+ * @param [out]     ss    Shared secret.
+ *
+ * @return  0 on success.
+ * @return  Negative value on failure.
+ */
+static int bench_hqc_encapsulate(HqcKey* key, int type, byte* ct, byte* ss)
+{
+#ifdef BENCH_HQC_FIXED_RAND
+    static const byte rand[WC_HQC_MAX_ENC_RAND_SZ] = { 0 };
+    int len = 0;
+
+    switch (type) {
+    #ifdef WOLFSSL_WC_HQC_1
+        case WC_HQC_1:
+            len = WC_HQC_1_ENC_RAND_SZ;
+            break;
+    #endif
+    #ifdef WOLFSSL_WC_HQC_3
+        case WC_HQC_3:
+            len = WC_HQC_3_ENC_RAND_SZ;
+            break;
+    #endif
+    #ifdef WOLFSSL_WC_HQC_5
+        case WC_HQC_5:
+            len = WC_HQC_5_ENC_RAND_SZ;
+            break;
+    #endif
+        default:
+            break;
+    }
+    return wc_HqcKey_EncapsulateWithRandom(key, ct, ss, rand, len);
+#else
+    (void)type;
+    return wc_HqcKey_Encapsulate(key, ct, ss, &gRng);
+#endif
+}
+#endif
+
+/* Benchmark HQC key generation.
+ *
+ * @param [in] type     HQC parameter set.
+ * @param [in] name     Name of the parameter set to display.
+ * @param [in] keySize  Security strength in bits to display.
+ * @param [in] key      HQC key object to use.
+ */
+static void bench_hqc_keygen(int type, const char* name, int keySize,
+    HqcKey* key)
+{
+#ifndef WOLFSSL_HQC_NO_MAKE_KEY
+    int ret = 0;
+    int times;
+    int count;
+    int pending = 0;
+    double start;
+    const char**desc = bench_desc_words[lng_index];
+    DECLARE_MULTI_VALUE_STATS_VARS()
+
+    bench_stats_prepare();
+
+    /* HQC Make Key */
+    bench_stats_start(&count, &start);
+    do {
+        /* while free pending slots in queue, submit ops */
+        for (times = 0; (times < agreeTimes) || (pending > 0);
+            times++) {
+            ret = wc_HqcKey_Init(key, type, HEAP_HINT, INVALID_DEVID);
+            if (ret != 0)
+                goto exit;
+            ret = bench_hqc_make_key(key);
+            wc_HqcKey_Free(key);
+            if (ret != 0)
+                goto exit;
+            RECORD_MULTI_VALUE_STATS();
+        } /* for times */
+        count += times;
+    } while (bench_stats_check(start)
+#ifdef MULTI_VALUE_STATISTICS
+       || (runs < minimum_runs)
+#endif
+       );
+
+exit:
+    bench_stats_asym_finish(name, keySize, desc[2], 0, count, start, ret);
+#ifdef MULTI_VALUE_STATISTICS
+    bench_multi_value_stats(max, min, sum, squareSum, runs);
+#endif
+#else
+    (void)type;
+    (void)name;
+    (void)keySize;
+    (void)key;
+#endif /* !WOLFSSL_HQC_NO_MAKE_KEY */
+}
+
+#if !defined(WOLFSSL_HQC_NO_MAKE_KEY) && \
+    (!defined(WOLFSSL_HQC_NO_ENCAPSULATE) || \
+     !defined(WOLFSSL_HQC_NO_DECAPSULATE))
+    /* Encapsulation and decapsulation benchmarks need a generated key. */
+    #define BENCH_HQC_ENCAP
+#endif
+
+#ifdef BENCH_HQC_ENCAP
+/* Benchmark HQC encapsulation and decapsulation.
+ *
+ * @param [in] type     HQC parameter set.
+ * @param [in] name     Name of the parameter set to display.
+ * @param [in] keySize  Security strength in bits to display.
+ * @param [in] key1     HQC key object to hold the private key.
+ * @param [in] key2     HQC key object to hold the public key.
+ */
+static void bench_hqc_encap(int type, const char* name, int keySize,
+    HqcKey* key1, HqcKey* key2)
+{
+    int ret = 0;
+    int times;
+    int count;
+    int pending = 0;
+    double start;
+    const char**desc = bench_desc_words[lng_index];
+    byte ss[WC_HQC_SS_SZ];
+    WC_DECLARE_VAR(ct, byte, WC_HQC_MAX_CIPHER_TEXT_SIZE, HEAP_HINT);
+    WC_DECLARE_VAR(pub, byte, WC_HQC_MAX_PUBLIC_KEY_SIZE, HEAP_HINT);
+    word32 pubLen;
+    word32 ctSz;
+    int key1Init = 0;
+    int key2Init = 0;
+    DECLARE_MULTI_VALUE_STATS_VARS()
+
+    bench_stats_prepare();
+
+    WC_ALLOC_VAR_EX(ct, byte, WC_HQC_MAX_CIPHER_TEXT_SIZE, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER, ret = MEMORY_E);
+    if (ret == 0) {
+        WC_ALLOC_VAR_EX(pub, byte, WC_HQC_MAX_PUBLIC_KEY_SIZE, HEAP_HINT,
+            DYNAMIC_TYPE_TMP_BUFFER, ret = MEMORY_E);
+    }
+    if (ret != 0)
+        goto exit;
+
+    ret = wc_HqcKey_Init(key1, type, HEAP_HINT, INVALID_DEVID);
+    if (ret != 0)
+        goto exit;
+    key1Init = 1;
+    ret = bench_hqc_make_key(key1);
+    if (ret != 0)
+        goto exit;
+    ret = wc_HqcKey_PublicKeySize(key1, &pubLen);
+    if (ret != 0)
+        goto exit;
+    ret = wc_HqcKey_EncodePublicKey(key1, pub, pubLen);
+    if (ret != 0)
+        goto exit;
+    ret = wc_HqcKey_Init(key2, type, HEAP_HINT, INVALID_DEVID);
+    if (ret != 0)
+        goto exit;
+    key2Init = 1;
+    ret = wc_HqcKey_DecodePublicKey(key2, pub, pubLen);
+    if (ret != 0)
+        goto exit;
+    ret = wc_HqcKey_CipherTextSize(key2, &ctSz);
+    if (ret != 0)
+        goto exit;
+
+#ifndef WOLFSSL_HQC_NO_ENCAPSULATE
+    /* HQC Encapsulate */
+    bench_stats_start(&count, &start);
+    do {
+        /* while free pending slots in queue, submit ops */
+        for (times = 0; (times < agreeTimes) || (pending > 0);
+            times++) {
+            ret = bench_hqc_encapsulate(key2, type, ct, ss);
+            if (ret != 0)
+                goto exit_encap;
+            RECORD_MULTI_VALUE_STATS();
+        } /* for times */
+        count += times;
+    } while (bench_stats_check(start)
+#ifdef MULTI_VALUE_STATISTICS
+       || (runs < minimum_runs)
+#endif
+       );
+
+exit_encap:
+    bench_stats_asym_finish(name, keySize, desc[9], 0, count, start, ret);
+#ifdef MULTI_VALUE_STATISTICS
+    bench_multi_value_stats(max, min, sum, squareSum, runs);
+#endif
+    /* Without a ciphertext there is nothing to decapsulate. */
+    if (ret != 0)
+        goto exit;
+#else
+    /* No encapsulation: decapsulate an all-zero ciphertext. */
+    XMEMSET(ct, 0, ctSz);
+#endif
+
+#ifndef WOLFSSL_HQC_NO_DECAPSULATE
+    RESET_MULTI_VALUE_STATS_VARS();
+
+    /* HQC Decapsulate */
+    PRIVATE_KEY_UNLOCK();
+    bench_stats_start(&count, &start);
+    do {
+        /* while free pending slots in queue, submit ops */
+        for (times = 0; (times < agreeTimes) || (pending > 0);
+            times++) {
+            ret = wc_HqcKey_Decapsulate(key1, ss, ct, ctSz);
+            if (ret != 0)
+                goto exit_decap;
+            RECORD_MULTI_VALUE_STATS();
+        } /* for times */
+        count += times;
+    } while (bench_stats_check(start)
+#ifdef MULTI_VALUE_STATISTICS
+       || (runs < minimum_runs)
+#endif
+       );
+
+exit_decap:
+    PRIVATE_KEY_LOCK();
+    bench_stats_asym_finish(name, keySize, desc[13], 0, count, start, ret);
+#ifdef MULTI_VALUE_STATISTICS
+    bench_multi_value_stats(max, min, sum, squareSum, runs);
+#endif
+#endif
+
+exit:
+    /* Only free initialized keys: the SHAKE object is set up by Init. */
+    if (key2Init)
+        wc_HqcKey_Free(key2);
+    if (key1Init)
+        wc_HqcKey_Free(key1);
+
+    WC_FREE_VAR_EX(ct, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    WC_FREE_VAR_EX(pub, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+
+    if (ret != 0)
+        printf("error: bench_hqc_encap() failed with code %d.\n", ret);
+}
+#endif /* BENCH_HQC_ENCAP */
+
+/* Benchmark an HQC parameter set.
+ *
+ * @param [in] type  HQC parameter set: WC_HQC_1, WC_HQC_3 or WC_HQC_5.
+ */
+void bench_hqc(int type)
+{
+    int ret = 0;
+    WC_DECLARE_VAR(key1, HqcKey, 1, HEAP_HINT);
+#ifdef BENCH_HQC_ENCAP
+    WC_DECLARE_VAR(key2, HqcKey, 1, HEAP_HINT);
+#endif
+    const char* name = NULL;
+    int keySize = 0;
+
+    switch (type) {
+#ifdef WOLFSSL_WC_HQC_1
+    case WC_HQC_1:
+        name = "HQC-1   ";
+        keySize = 128;
+        break;
+#endif
+#ifdef WOLFSSL_WC_HQC_3
+    case WC_HQC_3:
+        name = "HQC-3   ";
+        keySize = 192;
+        break;
+#endif
+#ifdef WOLFSSL_WC_HQC_5
+    case WC_HQC_5:
+        name = "HQC-5   ";
+        keySize = 256;
+        break;
+#endif
+    default:
+        return;
+    }
+
+    WC_ALLOC_VAR_EX(key1, HqcKey, 1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
+        ret = MEMORY_E);
+#ifdef BENCH_HQC_ENCAP
+    if (ret == 0) {
+        WC_ALLOC_VAR_EX(key2, HqcKey, 1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER,
+            ret = MEMORY_E);
+    }
+#endif
+
+    if (ret == 0) {
+        bench_hqc_keygen(type, name, keySize, key1);
+#ifdef BENCH_HQC_ENCAP
+        bench_hqc_encap(type, name, keySize, key1, key2);
+#endif
+    }
+    else {
+        printf("error: bench_hqc() failed with code %d.\n", ret);
+    }
+
+    WC_FREE_VAR_EX(key1, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#ifdef BENCH_HQC_ENCAP
+    WC_FREE_VAR_EX(key2, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+}
+#endif /* WOLFSSL_HAVE_HQC */
+
 #if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_LMS_VERIFY_ONLY)
 #ifndef WOLFSSL_WC_LMS_SERIALIZE_STATE
 #ifndef WOLFSSL_NO_LMS_SHA256_256
@@ -19592,7 +19978,8 @@ static void Usage(void)
     for (i=0; bench_other_opt[i].str != NULL; i++)
         print_alg(bench_other_opt[i].str, &line);
 #if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_FRODOKEM) || \
-    defined(HAVE_FALCON) || defined(WOLFSSL_HAVE_MLDSA)
+    defined(WOLFSSL_HAVE_HQC) || defined(HAVE_FALCON) || \
+    defined(WOLFSSL_HAVE_MLDSA)
     for (i=0; bench_pq_asym_opt[i].str != NULL; i++)
         print_alg(bench_pq_asym_opt[i].str, &line);
 #endif
@@ -19895,7 +20282,8 @@ int wolfcrypt_benchmark_main(int argc, char** argv)
                 }
             }
         #if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_FRODOKEM) || \
-            defined(HAVE_FALCON) || defined(WOLFSSL_HAVE_MLDSA)
+            defined(WOLFSSL_HAVE_HQC) || defined(HAVE_FALCON) || \
+            defined(WOLFSSL_HAVE_MLDSA)
             /* Known asymmetric post-quantum algorithms */
             for (i=0; !optMatched && bench_pq_asym_opt[i].str != NULL; i++) {
                 if (string_matches(argv[1], bench_pq_asym_opt[i].str)) {

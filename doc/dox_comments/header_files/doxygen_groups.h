@@ -74,6 +74,19 @@
     and/or FRODOKEM_EPHEMERAL) when the key is initialized via
     wc_FrodoKemKey_Init() or wc_FrodoKemKey_New().
 
+    \defgroup HQC_KEM Algorithms - HQC
+    HQC (Hamming Quasi-Cyclic) is a code-based key encapsulation
+    mechanism selected by NIST for standardization as a backup to ML-KEM.
+    There is no NIST standard document for HQC yet, so this
+    implementation is experimental: it follows the HQC specification v5.1
+    and is byte-for-byte compatible with the reference implementation
+    v5.1.0. Three parameter sets are provided - HQC-1 (NIST level 1),
+    HQC-3 (level 3) and HQC-5 (level 5). The variant is selected when the
+    key is initialized via wc_HqcKey_Init() or wc_HqcKey_New(). The API
+    mirrors the ML-KEM API. With --enable-intelasm on x86_64, assembly
+    using PCLMULQDQ, VPCLMULQDQ, AVX2, AVX-512 and GFNI is chosen at run
+    time from the CPU's features.
+
     \defgroup SLH_DSA Algorithms - SLH-DSA (FIPS 205)
     SLH-DSA (Stateless Hash-based Digital Signature Algorithm) is a
     quantum-resistant signature scheme standardized by NIST as
