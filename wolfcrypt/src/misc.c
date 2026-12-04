@@ -977,6 +977,32 @@ WC_MISC_STATIC WC_INLINE void ForceZero(void* mem, size_t len)
 #endif
 
 
+/* Check whether the first length bytes of a are all zero, in constant time.
+ * Every byte is read whatever its value, so the scan does not leak where a
+ * non-zero byte is. Only the result is left for the caller to branch on.
+ *
+ * a       [in]  Buffer to check.
+ * length  [in]  Number of bytes to check. Public.
+ * returns 1 when all bytes are zero (or length is 0), and 0 otherwise.
+ */
+WC_MISC_STATIC WC_INLINE int ConstantIsZero(const byte* a, word32 length)
+{
+    word32 i;
+    word32 acc = 0;
+    /* Volatile loads keep the compiler from turning this into an early-exit
+     * scan. */
+    const volatile byte* va = (const volatile byte*)a;
+
+    for (i = 0; i < length; i++) {
+        acc |= va[i];
+    }
+
+    /* acc | -acc has the top bit set exactly when acc is non-zero. This also
+     * holds for bytes wider than 8 bits (WOLFSSL_WIDE_BYTE). */
+    return (int)(1U ^ ((acc | ((word32)0 - acc)) >> 31));
+}
+
+
 #ifndef WOLFSSL_NO_CONST_CMP
 /* Compare length bytes of a and b in constant time.
  * Returns 0 if equal, positive if they differ, and 1 if length is negative. */

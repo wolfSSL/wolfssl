@@ -156,20 +156,6 @@ int wc_curve448_make_pub(int public_size, byte* pub, int private_size,
         INVALID_DEVID, 1);
 }
 
-/* Is every byte of the curve448 result zero? Only reached when the caller's
- * basepoint is of small order, which leaks the result to anyone watching. */
-#ifndef WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK
-static WC_INLINE int curve448_result_is_zero(const byte* out)
-{
-    int i;
-    byte t = 0;
-    for (i = 0; i < CURVE448_PUB_KEY_SIZE; i++) {
-        t |= out[i];
-    }
-    return (t == 0);
-}
-#endif
-
 /* Multiply a scalar (private key) against any basepoint over curve448.
  *
  * An all-zero result is rejected with ECC_OUT_OF_RANGE_E, matching
@@ -203,7 +189,7 @@ int wc_curve448_generic(int public_size, byte* pub,
     if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
     #ifndef WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK
         /* RFC 7748: reject an all-zero result from the callback too */
-        if ((ret == 0) && curve448_result_is_zero(pub)) {
+        if ((ret == 0) && ConstantIsZero(pub, CURVE448_PUB_KEY_SIZE)) {
             ret = ECC_OUT_OF_RANGE_E;
         }
     #endif
@@ -219,7 +205,7 @@ int wc_curve448_generic(int public_size, byte* pub,
 
     ret = curve448(pub, priv, basepoint);
 #ifndef WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK
-    if ((ret == 0) && curve448_result_is_zero(pub)) {
+    if ((ret == 0) && ConstantIsZero(pub, CURVE448_PUB_KEY_SIZE)) {
         ret = ECC_OUT_OF_RANGE_E;
     }
 #endif
@@ -364,15 +350,8 @@ int wc_curve448_shared_secret_ex(curve448_key* private_key,
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
 #ifndef WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK
             /* RFC 7748: reject an all-zero secret from the callback too */
-            if (ret == 0) {
-                int j;
-                byte t = 0;
-                for (j = 0; j < CURVE448_PUB_KEY_SIZE; j++) {
-                    t |= out[j];
-                }
-                if (t == 0) {
-                    ret = ECC_OUT_OF_RANGE_E;
-                }
+            if ((ret == 0) && ConstantIsZero(out, CURVE448_PUB_KEY_SIZE)) {
+                ret = ECC_OUT_OF_RANGE_E;
             }
 #endif
             return ret;
@@ -399,14 +378,8 @@ int wc_curve448_shared_secret_ex(curve448_key* private_key,
         ret = curve448(o, private_key->k, public_key->p);
     }
 #ifndef WOLFSSL_NO_ECDHX_SHARED_ZERO_CHECK
-    if (ret == 0) {
-        byte t = 0;
-        for (i = 0; i < CURVE448_PUB_KEY_SIZE; i++) {
-            t |= o[i];
-        }
-        if (t == 0) {
-            ret = ECC_OUT_OF_RANGE_E;
-        }
+    if ((ret == 0) && ConstantIsZero(o, CURVE448_PUB_KEY_SIZE)) {
+        ret = ECC_OUT_OF_RANGE_E;
     }
 #endif
     if (ret == 0) {
