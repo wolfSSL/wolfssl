@@ -29,6 +29,7 @@ int test_ocsp_resp_find_status_serial_prefix(void);
 int test_ocsp_resp_times(void);
 int test_ocsp_status_callback(void);
 int test_ocsp_status_request_scr(void);
+int test_ocsp_status_request_psk_suite(void);
 int test_ocsp_basic_verify(void);
 int test_ocsp_d2i_reuse_clears_refs(void);
 int test_ocsp_check_nonce(void);
