@@ -3488,6 +3488,17 @@ static int SetAuthKeys(OneTimeAuth* authentication, Keys* keys,
         wc_MemZero_Add("SSL auth keys poly1305", authentication->poly1305,
             sizeof(Poly1305));
     #endif
+    #ifdef WOLFSSL_RW_THREADED
+        if (authentication && authentication->poly1305Dec == NULL)
+            authentication->poly1305Dec =
+                (Poly1305*)XMALLOC(sizeof(Poly1305), heap, DYNAMIC_TYPE_CIPHER);
+        if (authentication && authentication->poly1305Dec == NULL)
+            return MEMORY_E;
+        #ifdef WOLFSSL_CHECK_MEM_ZERO
+        wc_MemZero_Add("SSL auth keys poly1305 decrypt",
+            authentication->poly1305Dec, sizeof(Poly1305));
+        #endif
+    #endif
         if (authentication)
             authentication->setup = 1;
 #endif
