@@ -3833,10 +3833,20 @@ static int wc_RsaFunction_ex(const byte* in, word32 inLen, byte* out,
 
 #if FIPS_VERSION3_GE(7,0,0)
     /* Every operation refuses a key that no FIPS 186-5 or SP 800-56B scheme
-     * allows, whatever path imported it. */
-    ret = RsaCheckPublicParams(key);
-    if (ret != 0) {
-        return ret;
+     * allows, whatever path imported it -- except signature verification in
+     * v7.1.0+: the e range and modulus parity rules (FIPS 186-5 sec 5.4,
+     * SP 800-56B Rev2 sec 6.2.1) govern key generation and key
+     * establishment, and legacy-use verification (SP 800-131A Rev2 sec 3)
+     * must accept historic small public exponents, as CAVP legacy sigVer
+     * vectors (e = 3 and e = 17 at 1024 bits) exercise. */
+#if FIPS_VERSION3_GE(7,1,0)
+    if (type != RSA_PUBLIC_DECRYPT)
+#endif
+    {
+        ret = RsaCheckPublicParams(key);
+        if (ret != 0) {
+            return ret;
+        }
     }
     /* Every operation needs a modulus of at least 2048 bits (FIPS 186-5
      * sec 5.1, SP 800-131A Rev2 Tables 2 and 5), except signature
