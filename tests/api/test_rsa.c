@@ -290,8 +290,9 @@ int test_wc_RsaPublicKeyDecodeRaw(void)
         DoExpectIntEQ(wc_FreeRsaKey(&small), 0);
 
         /* 1024 bits: encrypt is refused.  v7.0.x also refuses verify;
-         * v7.1.0+ allows the size for legacy use (SP 800-131A Rev2 sec 3),
-         * and the e range check then refuses this key's e = 3. */
+         * v7.1.0+ admits the size for legacy use (SP 800-131A Rev2 sec 3)
+         * and the verify runs: the garbage signature fails at unpadding,
+         * not at the size gate. */
         ExpectIntEQ(wc_InitRsaKey(&small, HEAP_HINT), 0);
         ExpectIntEQ(wc_RsaPublicKeyDecodeRaw(bigN, sizeof(bigN), e3,
             sizeof(e3), &small), 0);
@@ -301,7 +302,7 @@ int test_wc_RsaPublicKeyDecodeRaw(void)
             (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
         ret = wc_RsaSSL_Verify(sig, sizeof(sig), out, sizeof(out), &small);
     #if FIPS_VERSION3_GE(7,1,0)
-        ExpectIntEQ(ret, WC_NO_ERR_TRACE(MP_EXPTMOD_E));
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(RSA_PAD_E));
     #else
         ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
             (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
@@ -4024,8 +4025,18 @@ int test_wc_RsaPublicParams(void)
         sizeof(e65537), 0), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
     ExpectIntEQ(test_rsa_params_op(&rng, 384, 0x45, e65537,
         sizeof(e65537), 0), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
+#if FIPS_VERSION3_GE(7,1,0) && !defined(WOLFSSL_SP_MATH)
+    /* v7.1.0+ exempts verification from the generation-scoped params
+     * checks, matching non-FIPS behavior: generic math computes the
+     * odd-length modulus and the garbage signature fails at unpadding.
+     * SP-only math has no 2049-bit modexp, so it refuses there, as
+     * does the v7.0.x categorical refusal, both with WC_KEY_SIZE_E. */
+    ExpectIntEQ(test_rsa_params_op(&rng, 257, 0x01, e65537,
+        sizeof(e65537), 1), WC_NO_ERR_TRACE(RSA_PAD_E));
+#else
     ExpectIntEQ(test_rsa_params_op(&rng, 257, 0x01, e65537,
         sizeof(e65537), 1), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
+#endif
     ExpectIntEQ(test_rsa_params_op(&rng, 256, 0xc5, e3, sizeof(e3), 0),
         WC_NO_ERR_TRACE(MP_EXPTMOD_E));
     ExpectIntEQ(test_rsa_params_op(&rng, 256, 0xc5, e65536,
