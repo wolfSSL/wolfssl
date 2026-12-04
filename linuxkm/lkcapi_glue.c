@@ -1178,6 +1178,29 @@ static int linuxkm_lkcapi_unregister(void)
         }                                                                \
     } while (0)
 
+#ifdef WOLFSSL_LINUXKM_LKCAPI_HAVE_STDRNG
+  #ifdef LINUXKM_LKCAPI_REGISTER_HASH_DRBG
+    /* If the default stdrng instance is ours, it is a direct driver that
+     * doesn't pin any of our other low level crypto drivers, but its tfm
+     * context owns the default bank.  It needs to stay instantiated until the
+     * later wc_linuxkm_drbg_cleanup(), which properly uninstalls the notifiers
+     * and get_random_bytes handlers that depend on that bank.
+     */
+    if (! wc_linuxkm_drbg_default_instance_registered)
+  #endif
+    {
+        /* When the kernel's native DRBG is instantiated as the default stdrng,
+         * it is instantiated lazily atop the highest-priority HMAC-SHA-2,
+         * SHA-2, or AES driver, and crypto_put_default_rng() never frees it.
+         * If that driver is ours, the instance pins it, so release it before
+         * unregistering.  This is a no-op if no default stdrng is currently
+         * instantiated. */
+        ret = crypto_del_default_rng();
+        if (ret)
+            pr_err("ERROR: crypto_del_default_rng for alg cleanup returned %d\n", ret);
+    }
+#endif /* WOLFSSL_LINUXKM_LKCAPI_HAVE_STDRNG */
+
 #ifdef LINUXKM_LKCAPI_REGISTER_AESCBC
     UNREGISTER_ALG(cbcAesAlg, skcipher);
 #endif
@@ -1269,8 +1292,11 @@ static int linuxkm_lkcapi_unregister(void)
 #endif
 
 #ifdef LINUXKM_LKCAPI_REGISTER_HASH_DRBG
-    /* special deinstallation handler for wc_linuxkm_drbg, to deinstall it as
-     * the system-wide default rng.
+    /* Special deinstallation handler for wc_linuxkm_drbg, to deinstall it as
+     * the system-wide default rng.  Clean up is here, after SHA/HMAC
+     * unregistration, so that our stdrng remains registered with top priority
+     * until after our SHA/HMAC handlers are unregistered -- otherwise the
+     * kernel might instantiate an stdrng atop one of them.
      */
     if (wc_linuxkm_drbg_loaded) {
         ret = wc_linuxkm_drbg_cleanup();
