@@ -471,7 +471,6 @@ int main(void)
                     WB_NOTE("negative ECC y coordinate check failed");
                     wb_bad = 1;
                 }
-                mp_zero(eccKey.pubkey.y);
                 eccKey.type = type;
             }
     #endif
@@ -489,6 +488,7 @@ int main(void)
                     "ecc_point (not the zeroed pubOutPt used above) so the "
                     "subsequent mp_read_unsigned_bin calls are safe; left "
                     "out of scope for this pass rather than risk it");
+            (void)wc_ecc_free(&eccKeyNoDp);
         }
         else {
             WB_NOTE("ECC: wc_ecc_set_curve failed; EccMakePub/"
@@ -497,6 +497,8 @@ int main(void)
 
         WB_NOTE("ECC: MakeEccKey/Ecdh/EccSign/EccVerify/EccCheckPrivKey/"
                 "EccGetSize/EccGetSigSize dev&&dev->cb driven");
+        (void)wc_ecc_free(&eccKey2);
+        (void)wc_ecc_free(&eccKey);
     }
 #else
     WB_NOTE("HAVE_ECC not defined; ECC dispatch skipped");
