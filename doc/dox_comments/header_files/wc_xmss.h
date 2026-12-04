@@ -489,15 +489,17 @@ int wc_XmssKey_ExportPubRaw(const XmssKey* key, byte* out, word32* outLen);
     \ingroup XMSS
 
     \brief Imports a raw XMSS public key into key. The key must be in
-    state WC_XMSS_STATE_INITED and the parameter set must already be
-    selected (the raw encoding does NOT carry the parameter set, so
-    the caller must apply it via wc_XmssKey_SetParamStr() first). On
-    success the key transitions to state WC_XMSS_STATE_VERIFYONLY.
+    state WC_XMSS_STATE_PARMSET, with the parameter set applied via
+    wc_XmssKey_SetParamStr(), and the 4-byte OID prefix of the raw
+    encoding must match it. On success the key transitions to state
+    WC_XMSS_STATE_VERIFYONLY.
 
     \return 0 on success.
-    \return BAD_FUNC_ARG if any required pointer is NULL.
+    \return BAD_FUNC_ARG if any required pointer is NULL or the OID
+    prefix does not match the parameter set.
     \return BUFFER_E if inLen does not match the expected public key
     size.
+    \return BAD_STATE_E if key is not in state WC_XMSS_STATE_PARMSET.
 
     \param [in,out] key Pointer to an XmssKey with a parameter set.
     \param [in] in Raw public key bytes.

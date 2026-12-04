@@ -910,10 +910,11 @@ static void wb_export_pub_raw_guard(void)
 }
 
 /********************************************
- * 1860: wc_XmssKey_ImportPubRaw()'s "if ((key == NULL) || (in == NULL))"
- * 1864: same function's
+ * 2030: wc_XmssKey_ImportPubRaw()'s "if ((key == NULL) || (in == NULL))"
+ * 2034: same function's
  *   "if ((ret == 0) && (key->state != WC_XMSS_STATE_PARMSET))"
- * 1875: same function's "if ((ret == 0) && (inLen != pubLen))"
+ * 2045: same function's "if ((ret == 0) && (inLen != pubLen))"
+ * 2052: same function's "if (oid != key->oid)"
  * Struct copy only - no crypto.
  ********************************************/
 static void wb_import_pub_raw_guard(void)
@@ -950,7 +951,7 @@ static void wb_import_pub_raw_guard(void)
             wb_fail = 1;
         }
 
-        /* 1864 true: fresh (INITED, not PARMSET) key. */
+        /* 2034 true: fresh (INITED, not PARMSET) key. */
         XMEMSET(&freshKey, 0, sizeof(freshKey));
         ret = wc_XmssKey_Init(&freshKey, NULL, INVALID_DEVID);
         if (ret == 0) {
@@ -963,14 +964,23 @@ static void wb_import_pub_raw_guard(void)
         }
         wc_XmssKey_Free(&freshKey);
 
-        /* 1864 false (PARMSET) + 1875 true: wrong inLen. */
+        /* 2034 false (PARMSET) + 2045 true: wrong inLen. */
         ret = wc_XmssKey_ImportPubRaw(&dst, buf, outLen - 1U);
         if (ret != WC_NO_ERR_TRACE(BUFFER_E)) {
             WB_NOTE("ImportPubRaw wrong inLen did not report BUFFER_E");
             wb_fail = 1;
         }
 
-        /* 1864 false + 1875 false: baseline success. */
+        /* 2045 false + 2052 true: OID prefix differs from the set params. */
+        buf[0] ^= 0x80;
+        ret = wc_XmssKey_ImportPubRaw(&dst, buf, outLen);
+        buf[0] ^= 0x80;
+        if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+            WB_NOTE("ImportPubRaw wrong OID did not report BAD_FUNC_ARG");
+            wb_fail = 1;
+        }
+
+        /* 2034 false + 2045 false + 2052 false: baseline success. */
         ret = wc_XmssKey_ImportPubRaw(&dst, buf, outLen);
         if (ret != 0) {
             WB_NOTE("ImportPubRaw baseline row failed");

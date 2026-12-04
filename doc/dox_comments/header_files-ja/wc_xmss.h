@@ -374,11 +374,12 @@ int wc_XmssKey_ExportPubRaw(const XmssKey* key, byte* out, word32* outLen);
 /*!
     \ingroup XMSS
 
-    \brief 生のXMSS公開鍵をkeyにインポートします。鍵はWC_XMSS_STATE_INITED状態であり、かつパラメータセットが事前に選択されていなければなりません(生のエンコードにはパラメータセットが含まれないため、呼び出し側が先にwc_XmssKey_SetParamStr()で適用する必要があります)。成功時、鍵はWC_XMSS_STATE_VERIFYONLY状態に遷移します。
+    \brief 生のXMSS公開鍵をkeyにインポートします。鍵はwc_XmssKey_SetParamStr()でパラメータセットが適用されたWC_XMSS_STATE_PARMSET状態でなければならず、生のエンコードの先頭4バイトのOIDはそのパラメータセットと一致しなければなりません。成功時、鍵はWC_XMSS_STATE_VERIFYONLY状態に遷移します。
 
     \return 0 成功した場合に返されます。
-    \return BAD_FUNC_ARG 必要なポインタのいずれかがNULLの場合に返されます。
+    \return BAD_FUNC_ARG 必要なポインタのいずれかがNULLの場合、またはOIDがパラメータセットと一致しない場合に返されます。
     \return BUFFER_E inLenが期待される公開鍵サイズと一致しない場合に返されます。
+    \return BAD_STATE_E 鍵がWC_XMSS_STATE_PARMSET状態でない場合に返されます。
 
     \param [in,out] key パラメータセットが設定されたXmssKeyへのポインタ。
     \param [in] in 生の公開鍵バイト列。
