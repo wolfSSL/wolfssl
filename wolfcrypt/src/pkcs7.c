@@ -12442,7 +12442,6 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                                           DYNAMIC_TYPE_WOLF_BIGINT);
             if (encryptedKey == NULL)
                 return MEMORY_E;
-            XMEMSET(encryptedKey, 0, (word32)encryptedKeySz);
 
             if (*recipFound == 1)
                 XMEMCPY(encryptedKey, &pkiMsg[*idx], (word32)encryptedKeySz);
@@ -12530,6 +12529,7 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                             WOLFSSL_ERROR_VERBOSE(MEMORY_E);
                             return MEMORY_E;
                         }
+                        XMEMSET(outKey, 0, outKeySz);
 
                         keySz = wc_RsaPrivateDecrypt_ex(encryptedKey,
                                     (word32)encryptedKeySz, outKey, outKeySz,
@@ -12650,9 +12650,9 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                              * encryptedKey on success. On failure it may be
                              * NULL or stale, mask the offset to 0 without
                              * branching on padding validity. */
-                            startOff = (word32)((wc_ptr_t)outKey -
-                                                (wc_ptr_t)encryptedKey);
-                            startOff &= (word32)0 - (word32)(haveSrc & 1);
+                            startOff = ctMaskSelWord32(haveSrc,
+                                (word32)((wc_ptr_t)outKey -
+                                         (wc_ptr_t)encryptedKey), 0);
                         }
 
                         /* realPad[k] = src[startOff + k]. Indices outside
