@@ -9261,8 +9261,10 @@ static int wc_PKCS7_KeyWrap(const wc_PKCS7 * pkcs7, const byte * cek,
                 }
                 else {
                 #ifdef HAVE_AES_KEYWRAP
+                    PRIVATE_KEY_UNLOCK();
                     ret = wc_AesKeyUnWrap(kek, kekSz, cek, cekSz,
                                           out, outSz, NULL);
+                    PRIVATE_KEY_LOCK();
                 #else
                     ret = NOT_COMPILED_IN;
                 #endif

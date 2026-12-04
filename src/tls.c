@@ -10528,9 +10528,11 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
             defined(WOLFSSL_HAVE_TLS13_HYBRID_X25519)
             /* The module computes X25519 only joined with the ML-KEM secret;
              * ssOutput is the start of preMasterSecret here. */
+            PRIVATE_KEY_UNLOCK();
             ret = wc_Tls13_HybridSharedSecretX25519(group, kemFirst, key,
                         ssl->peerX25519Key, ssOutput, MAX_PREMASTER_SZ,
                         ssOutSz, kemSs, kemSsSz);
+            PRIVATE_KEY_LOCK();
         #else
             ret = wc_curve25519_shared_secret_ex(key, ssl->peerX25519Key,
                         ssOutput, ssOutSz, EC25519_LITTLE_ENDIAN);
@@ -11304,9 +11306,11 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
             keyShareEntry->key = ecc_kse->key;
             ecc_kse->key = NULL;
         } else {
+            PRIVATE_KEY_UNLOCK();
             ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
                     ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
                     &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
+            PRIVATE_KEY_LOCK();
         }
         if (ret != 0)
             ForceZero(ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ);
@@ -12106,9 +12110,11 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
                 ssl->arrays->preMasterSecret, &ssl->arrays->preMasterSz,
                 keyShareEntry->group, pqc_first, ssPqc, ssSzPqc);
     } else if (ret == 0) {
+        PRIVATE_KEY_UNLOCK();
         ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
                 ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
                 &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
+        PRIVATE_KEY_LOCK();
     }
 #endif
     ForceZero(ssPqc, sizeof(ssPqc));

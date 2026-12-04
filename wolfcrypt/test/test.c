@@ -27542,8 +27542,10 @@ static wc_test_ret_t aeskeywrap_caller_aes_test(const keywrapVector* v,
             ret = WC_TEST_RET_ENC_NC;
     }
     if (ret == 0) {
+        PRIVATE_KEY_UNLOCK();
         plainSz = wc_AesKeyUnWrap_ex(aes, output, (word32)wrapSz, plain,
                                      plainBufSz, NULL);
+        PRIVATE_KEY_LOCK();
         if ((plainSz < 0) || (plainSz != (int)v->dataLen) ||
             XMEMCMP(plain, v->data, v->dataLen) != 0) {
             ret = WC_TEST_RET_ENC_NC;
@@ -27731,9 +27733,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aeskeywrap_test(void)
         if (XMEMCMP(output, test_wrap[i].verify, test_wrap[i].verifyLen) != 0)
             return WC_TEST_RET_ENC_NC;
 
+        PRIVATE_KEY_UNLOCK();
         plainSz = wc_AesKeyUnWrap((byte*)test_wrap[i].kek, test_wrap[i].kekLen,
                                   output, (word32)wrapSz,
                                   plain, sizeof(plain), NULL);
+        PRIVATE_KEY_LOCK();
 
         if ( (plainSz < 0) || (plainSz != (int)test_wrap[i].dataLen) )
             return WC_TEST_RET_ENC_NC;
@@ -27754,9 +27758,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aeskeywrap_test(void)
         /* Corrupt one byte of the wrapped data. */
         output[0] ^= 0x01;
 
+        PRIVATE_KEY_UNLOCK();
         plainSz = wc_AesKeyUnWrap(test_wrap[0].kek, test_wrap[0].kekLen,
                                   output, (word32)wrapSz,
                                   plain, sizeof(plain), NULL);
+        PRIVATE_KEY_LOCK();
         if (plainSz != WC_NO_ERR_TRACE(BAD_KEYWRAP_IV_E))
             return WC_TEST_RET_ENC_EC(plainSz);
     }
@@ -27789,9 +27795,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t aeskeywrap_test(void)
         if (XMEMCMP(output, test_wrap[0].verify, test_wrap[0].verifyLen) != 0)
             return WC_TEST_RET_ENC_NC;
 
+        PRIVATE_KEY_UNLOCK();
         plainSz = wc_AesKeyUnWrap(test_wrap[0].kek, test_wrap[0].kekLen,
                                   output, (word32)wrapSz,
                                   output, sizeof(output), NULL);
+        PRIVATE_KEY_LOCK();
         if ( (plainSz < 0) || (plainSz != (int)test_wrap[0].dataLen) )
             return WC_TEST_RET_ENC_NC;
         if (XMEMCMP(output, test_wrap[0].data, test_wrap[0].dataLen) != 0)
@@ -63715,11 +63723,13 @@ static wc_test_ret_t curve25519_hybrid_only_test(WC_RNG* rng,
 #ifdef WOLFSSL_HAVE_TLS13_HYBRID_X25519
     /* X25519MLKEM768 puts the ML-KEM secret first (RFC 10024 sec 4.3). */
     XMEMSET(kemSs, 0x5a, sizeof(kemSs));
+    PRIVATE_KEY_UNLOCK();
     ret = wc_Tls13_HybridSharedSecretX25519(WC_X25519MLKEM768, 1, userA,
               userB, ssA, sizeof(ssA), &ssASz, kemSs, sizeof(kemSs));
     if (ret == 0)
         ret = wc_Tls13_HybridSharedSecretX25519(WC_X25519MLKEM768, 1, userB,
                   userA, ssB, sizeof(ssB), &ssBSz, kemSs, sizeof(kemSs));
+    PRIVATE_KEY_LOCK();
     if (ret != 0)
         return WC_TEST_RET_ENC_EC(ret);
     if ((ssASz != sizeof(ssA)) || (ssBSz != ssASz) ||
@@ -90771,8 +90781,10 @@ static int myCEKwrapFunc(wc_PKCS7* pkcs7, byte* cek, word32 cekSz, byte* keyId,
 
     switch (keyWrapAlgo) {
         case AES256_WRAP:
+            PRIVATE_KEY_UNLOCK();
             ret = wc_AesKeyUnWrap(p7DefKey, sizeof(p7DefKey), cek, cekSz,
                                       out, outSz, NULL);
+            PRIVATE_KEY_LOCK();
             if (ret <= 0)
                 return (int)ret;
             break;
