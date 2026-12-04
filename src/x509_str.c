@@ -36,7 +36,7 @@ static int X509StoreGetIssuerEx(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK *certs, WOLFSSL_X509 *x);
 static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK *certs, WOLFSSL_X509 *x,
-                            WOLF_STACK_OF(WOLFSSL_X509)* skip);
+                            WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig);
 static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
                                           WOLFSSL_X509* x509, int type);
 #endif
@@ -727,15 +727,19 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
                     WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
-        /* The CertManager found a signer: check that it is the issuer the
-         * path continues with, not another CA of the store. */
-        if (checkIssuer && (ret == WOLFSSL_SUCCESS ||
-                ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E) ||
-                ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))) {
+        /* Unless the CertManager found no signer, check that the issuer the
+         * path continues with signed the cert, not another CA of the store.
+         * Done for policy errors too, so that a verify callback waiving one
+         * does not also waive the trust restriction. A revocation found by
+         * the CertManager is kept and still reported. */
+        if (checkIssuer && ret != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) &&
+                ret != WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
             int sigRet = X509StoreCheckIssuerSig(ctx->current_cert, issuer);
             if (sigRet != 0) {
                 ret = sigRet;
-                crlRet = 0;
+                if (crlRet == WC_NO_ERR_TRACE(CRL_MISSING)) {
+                    crlRet = 0;
+                }
             }
         }
         datesChecked = (ret == WOLFSSL_SUCCESS) ||
@@ -1284,7 +1288,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
          * running until the depth budget is spent. current_cert is not on
          * ctx->chain yet, so a self-issued terminus is still found. */
         ret = X509StoreGetIssuerSkip(&issuer, certsToUse,
-                                     ctx->current_cert, ctx->chain);
+                                     ctx->current_cert, ctx->chain,
+                                     ctx->setTrustedSk != NULL);
         if (ret == WOLFSSL_SUCCESS) {
             if (ctx->current_cert == issuer) {
                 X509StoreChainPush(ctx->chain, ctx->current_cert);
@@ -1340,8 +1345,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     &depth, origDepth);
                 continue;
             }
-            ret = X509StoreVerifyCert(ctx, issuer, ctx->setTrustedSk != NULL,
-                &cbRejected, verifyCb);
+            /* With a trusted stack, issuer was only picked if it signed the
+             * cert, so no issuer check is needed here. */
+            ret = X509StoreVerifyCert(ctx, issuer, 0, &cbRejected, verifyCb);
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
                  * looking for another issuer: the decision is the
@@ -1387,7 +1393,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
              * may supply the issuer then, never the CertManager. */
             if (ctx->setTrustedSk != NULL) {
                 X509StoreGetIssuerSkip(&issuer,
-                    ctx->setTrustedSk, ctx->current_cert, failedCerts);
+                    ctx->setTrustedSk, ctx->current_cert, failedCerts, 1);
             }
             else {
     #ifdef WOLFSSL_SIGNER_DER_CERT
@@ -1402,7 +1408,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 }
     #else
                 X509StoreGetIssuerSkip(&issuer,
-                    ctx->store->trusted, ctx->current_cert, failedCerts);
+                    ctx->store->trusted, ctx->current_cert, failedCerts, 0);
     #endif
             }
             if (issuer != NULL &&
@@ -2120,10 +2126,12 @@ int wolfSSL_X509_STORE_CTX_get1_issuer(WOLFSSL_X509 **issuer,
 
 /* Like X509StoreGetIssuerEx, but candidates present in `skip` are passed over
  * and the scan continues, so a rejected same-subject cert does not hide a
- * genuine issuer further down the stack. */
+ * genuine issuer further down the stack. With `checkSig`, a candidate must
+ * also have signed x, so that a CA with the same name and key id but another
+ * key is passed over too. */
 static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK * certs, WOLFSSL_X509 *x,
-                            WOLF_STACK_OF(WOLFSSL_X509)* skip)
+                            WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig)
 {
     int i;
 
@@ -2136,7 +2144,8 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
 
             if (X509StoreCertInStack(skip, cand))
                 continue;
-            if (wolfSSL_X509_check_issued(cand, x) == WOLFSSL_X509_V_OK) {
+            if (wolfSSL_X509_check_issued(cand, x) == WOLFSSL_X509_V_OK &&
+                    (!checkSig || X509StoreCheckIssuerSig(x, cand) == 0)) {
                 *issuer = cand;
                 return WOLFSSL_SUCCESS;
             }
@@ -2149,7 +2158,7 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
 static int X509StoreGetIssuerEx(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK * certs, WOLFSSL_X509 *x)
 {
-    return X509StoreGetIssuerSkip(issuer, certs, x, NULL);
+    return X509StoreGetIssuerSkip(issuer, certs, x, NULL, 0);
 }
 
 #endif

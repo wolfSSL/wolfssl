@@ -4351,8 +4351,19 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void)
     ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
     X509_STORE_CTX_trusted_stack(ctx, lookAlike);
     ExpectIntEQ(X509_verify_cert(ctx), 0);
-    ExpectIntNE(X509_STORE_CTX_get_error(ctx), X509_V_OK);
-    /* With the real CA in the stack it verifies. */
+    /* No CA in the stack signed it. */
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+    /* With the real CA in the stack it verifies, before or after the
+     * look-alike. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
+    X509_STORE_CTX_trusted_stack(ctx, trusted);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntGT(sk_X509_push(lookAlike, eccCa), 0);
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
+    X509_STORE_CTX_trusted_stack(ctx, lookAlike);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntGT(sk_X509_push(trusted, eccLookAlike), 0);
     ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
     X509_STORE_CTX_trusted_stack(ctx, trusted);
     ExpectIntEQ(X509_verify_cert(ctx), 1);
@@ -4369,6 +4380,146 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void)
     X509_free(svr);
     X509_free(eccCa);
     X509_free(ca);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(WOLFSSL_ALT_NAMES) && !defined(NO_SHA256)
+/* Waives every error except a missing or untrusted issuer. */
+static int test_tsk_waive_policy_cb(int ok, X509_STORE_CTX* ctx)
+{
+    int err = X509_STORE_CTX_get_error(ctx);
+
+    if (!ok && err != X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY &&
+            err != X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT) {
+        return 1;
+    }
+    return ok;
+}
+#endif
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM)
+/* Waives only a missing issuer. */
+static int test_tsk_waive_issuer_cb(int ok, X509_STORE_CTX* ctx)
+{
+    if (!ok && X509_STORE_CTX_get_error(ctx) ==
+            X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY) {
+        return 1;
+    }
+    return ok;
+}
+#endif
+
+/* The CertManager's revocation verdict for a cert must still be reported
+ * when the cert's issuer is not in the trusted stack, so that a verify
+ * callback waiving the missing issuer does not accept a revoked cert. */
+int test_wolfSSL_X509_STORE_CTX_trusted_stack_revoked(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    X509* ca = NULL;
+    X509* revoked = NULL;
+    X509_CRL* crl = NULL;
+    XFILE fp = XBADFILE;
+    STACK_OF(X509)* empty = NULL;
+
+    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(caCertFile,
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(revoked = wolfSSL_X509_load_certificate_file(
+        "./certs/server-revoked-cert.pem", SSL_FILETYPE_PEM));
+    ExpectTrue((fp = XFOPEN("./certs/crl/crl.pem", "rb")) != XBADFILE);
+    ExpectNotNull(crl = (X509_CRL*)PEM_read_X509_CRL(fp, (X509_CRL**)NULL,
+        NULL, NULL));
+    if (fp != XBADFILE)
+        XFCLOSE(fp);
+
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, ca), 1);
+    ExpectIntEQ(X509_STORE_add_crl(store, crl), 1);
+    ExpectIntEQ(X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK), 1);
+    ExpectNotNull(empty = sk_X509_new_null());
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, revoked, NULL), 1);
+    X509_STORE_CTX_set_verify_cb(ctx, test_tsk_waive_issuer_cb);
+    X509_STORE_CTX_trusted_stack(ctx, empty);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_CERT_REVOKED);
+
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    sk_X509_free(empty);
+    X509_CRL_free(crl);
+    X509_free(revoked);
+    X509_free(ca);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A verify callback that waives a policy error of a cert, here a name
+ * constraint violation, must not also waive the trusted stack's restriction
+ * when the cert's issuer is only in the store. */
+int test_wolfSSL_X509_STORE_CTX_trusted_stack_policy_error(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(WOLFSSL_ALT_NAMES) && !defined(NO_SHA256)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    X509* ncCa = NULL;
+    X509* leaf = NULL;
+    X509_NAME* name = NULL;
+    EVP_PKEY* priv = NULL;
+    XFILE fp = XBADFILE;
+    STACK_OF(X509)* empty = NULL;
+
+    /* cert-ext-nc permits only .wolfssl.com email names and is signed with
+     * server-key. Issue a leaf from it with a name outside of that. */
+    ExpectNotNull(ncCa = wolfSSL_X509_load_certificate_file(
+        "./certs/test/cert-ext-nc.der", WOLFSSL_FILETYPE_ASN1));
+    ExpectTrue((fp = XFOPEN(svrKeyFile, "rb")) != XBADFILE);
+    ExpectNotNull(priv = PEM_read_PrivateKey(fp, NULL, NULL, NULL));
+    if (fp != XBADFILE)
+        XFCLOSE(fp);
+    ExpectNotNull(leaf = wolfSSL_X509_load_certificate_file(
+        "./certs/test/server-goodcn.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(name = wolfSSL_X509_get_subject_name(ncCa));
+    ExpectIntEQ(wolfSSL_X509_set_issuer_name(leaf, name), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_add_altname(leaf, "wolfssl@info.com",
+        ASN_RFC822_TYPE), WOLFSSL_SUCCESS);
+    ExpectIntGT(wolfSSL_X509_sign(leaf, priv, EVP_sha256()), 0);
+
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, ncCa), 1);
+    ExpectNotNull(empty = sk_X509_new_null());
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+
+    /* Without a trusted stack the callback waives the violation. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
+    X509_STORE_CTX_set_verify_cb(ctx, test_tsk_waive_policy_cb);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+
+    /* With a stack that does not hold the CA the issuer is still missing. */
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
+    X509_STORE_CTX_set_verify_cb(ctx, test_tsk_waive_policy_cb);
+    X509_STORE_CTX_trusted_stack(ctx, empty);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    sk_X509_free(empty);
+    EVP_PKEY_free(priv);
+    X509_free(leaf);
+    X509_free(ncCa);
 #endif
     return EXPECT_RESULT();
 }
