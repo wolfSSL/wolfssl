@@ -2338,6 +2338,10 @@ struct DecodedCert {
     /* Alternative Signature Value */
     byte *altSigValDer;
     int altSigValLen;
+#ifdef WOLFSSL_ASYNC_CRYPT
+    byte *altPreTbs; /* set while the alternative check is pending */
+    word32 altPreTbsSz;
+#endif
 
     WC_BITFIELD extSapkiSet:1;
     WC_BITFIELD extAltSigAlgSet:1;
@@ -2345,9 +2349,6 @@ struct DecodedCert {
     WC_BITFIELD extSapkiCrit:1;
     WC_BITFIELD extAltSigAlgCrit:1;
     WC_BITFIELD extAltSigValCrit:1;
-#ifdef WOLFSSL_ASYNC_CRYPT
-    WC_BITFIELD altSigPending:1;
-#endif
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
 #ifdef WOLFSSL_ACME_OID
     /* id-pe-acmeIdentifier (TLS-ALPN-01 challenge cert) */
