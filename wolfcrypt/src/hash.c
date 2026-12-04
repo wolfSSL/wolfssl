@@ -2510,11 +2510,16 @@ int _wc_Hash_Grow(byte** msg, word32* used, word32* len, const byte* in,
             *msg = (byte*)XMALLOC(usedSz, heap, DYNAMIC_TYPE_TMP_BUFFER);
         }
         else {
-            byte* pt = (byte*)XREALLOC(*msg, usedSz, heap,
-                    DYNAMIC_TYPE_TMP_BUFFER);
+            /* Allocate, copy, zero and free rather than XREALLOC so that
+             * retained message data in the old buffer is always wiped. On
+             * failure the original buffer is left intact. */
+            byte* pt = (byte*)XMALLOC(usedSz, heap, DYNAMIC_TYPE_TMP_BUFFER);
             if (pt == NULL) {
                 return MEMORY_E;
             }
+            XMEMCPY(pt, *msg, *used);
+            ForceZero(*msg, *len);
+            XFREE(*msg, heap, DYNAMIC_TYPE_TMP_BUFFER);
             *msg = pt;
         }
         if (*msg == NULL) {

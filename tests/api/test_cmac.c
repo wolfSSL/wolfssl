@@ -422,6 +422,7 @@ int test_wc_CMAC_Grow(void)
     };
     byte        in[] = { 0x01, 0x02, 0x03, 0x04 };
 
+    XMEMSET(&cmac, 0, sizeof(cmac));
     /* cmac == NULL. */
     ExpectIntEQ(wc_CMAC_Grow(NULL, in, sizeof(in)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -434,6 +435,15 @@ int test_wc_CMAC_Grow(void)
     ExpectIntEQ(wc_CMAC_Grow(&cmac, NULL, 0), 0);
     /* Baseline: every leaf false, a real grow. */
     ExpectIntEQ(wc_CMAC_Grow(&cmac, in, sizeof(in)), 0);
+    /* Grow an existing buffer: data must be retained across the move. */
+    ExpectIntEQ(wc_CMAC_Grow(&cmac, in, sizeof(in)), 0);
+    ExpectIntEQ(cmac.used, 2 * sizeof(in));
+    ExpectIntGE(cmac.len, 2 * sizeof(in));
+    ExpectNotNull(cmac.msg);
+    if (cmac.msg != NULL) {
+        ExpectBufEQ(cmac.msg, in, sizeof(in));
+        ExpectBufEQ(cmac.msg + sizeof(in), in, sizeof(in));
+    }
 
     wc_CmacFree(&cmac); /* frees cmac->msg under WOLFSSL_HASH_KEEP */
 #endif
