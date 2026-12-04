@@ -13013,8 +13013,6 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                     valid = 0;
                     ret = BAD_COND_E;
                 }
-            }
-            if (ret == 0) {
             #endif
                 if (ret == 0) {
                     ret = mldsa_vec_ntt_full(y_ntt, params->l);

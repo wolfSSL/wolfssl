@@ -1279,6 +1279,9 @@ int test_mldsa_sign_vfy(void)
     word32 sigLen;
     byte ctx[10];
     int res;
+#ifndef WOLFSSL_NO_ML_DSA_44
+    int i;
+#endif
 
     key = (wc_MlDsaKey*)XMALLOC(sizeof(*key), NULL, DYNAMIC_TYPE_TMP_BUFFER);
     ExpectNotNull(key);
@@ -1308,6 +1311,19 @@ int test_mldsa_sign_vfy(void)
     ExpectIntEQ(wc_MlDsaKey_SignCtxHash(key, ctx, sizeof(ctx), sig, &sigLen, msg, sizeof(msg), WC_HASH_TYPE_SHA3_512, &rng), 0);
     ExpectIntEQ(wc_MlDsaKey_VerifyCtxHash(key, sig, sigLen, ctx, sizeof(ctx), msg, sizeof(msg), WC_HASH_TYPE_SHA3_512, &res), 0);
     ExpectIntEQ(res, 1);
+
+    /* Every signature returned must verify, however many attempts it took. */
+    for (i = 0; i < 256; i++) {
+        msg[0] = (byte)i;
+        sigLen = MLDSA_MAX_SIG_SIZE;
+        ExpectIntEQ(wc_MlDsaKey_SignCtx(key, ctx, sizeof(ctx), sig, &sigLen,
+            msg, sizeof(msg), &rng), 0);
+        res = 0;
+        ExpectIntEQ(wc_MlDsaKey_VerifyCtx(key, sig, sigLen, ctx, sizeof(ctx),
+            msg, sizeof(msg), &res), 0);
+        ExpectIntEQ(res, 1);
+    }
+    msg[0] = 0xAA;
 
     wc_MlDsaKey_Free(key);
 #endif
