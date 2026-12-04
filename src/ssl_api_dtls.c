@@ -1503,7 +1503,9 @@ static int Dtls13ScheduledWorkObject(WOLFSSL* ssl)
  */
 static int Dtls13ScheduledWorkReady(WOLFSSL* ssl)
 {
-    return Dtls13ScheduledWorkObject(ssl) && ssl->options.handShakeDone;
+    /* Nor while a write record is suspended: wolfSSL_write() completes it. */
+    return Dtls13ScheduledWorkObject(ssl) && ssl->options.handShakeDone &&
+        !AsyncRecordSuspended(ssl);
 }
 
 /* Can a key update be sent right now?
