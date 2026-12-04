@@ -31,6 +31,7 @@ int test_wolfSSL_SHA(void);
 int test_wolfSSL_SHA_Transform(void);
 int test_wolfSSL_SHA224(void);
 int test_wolfSSL_SHA256(void);
+int test_wolfSSL_SHA_oneshot_malloc_fail(void);
 int test_wolfSSL_SHA256_Transform(void);
 int test_wolfSSL_SHA512_Transform(void);
 int test_wolfSSL_SHA512_224_Transform(void);
@@ -44,6 +45,7 @@ int test_wolfSSL_SHA512_256_Transform(void);
     TEST_DECL_GROUP("ossl_dgst", test_wolfSSL_SHA_Transform),        \
     TEST_DECL_GROUP("ossl_dgst", test_wolfSSL_SHA224),               \
     TEST_DECL_GROUP("ossl_dgst", test_wolfSSL_SHA256),               \
+    TEST_DECL_GROUP("ossl_dgst", test_wolfSSL_SHA_oneshot_malloc_fail), \
     TEST_DECL_GROUP("ossl_dgst", test_wolfSSL_SHA256_Transform),     \
     TEST_DECL_GROUP("ossl_dgst", test_wolfSSL_SHA512_Transform),     \
     TEST_DECL_GROUP("ossl_dgst", test_wolfSSL_SHA512_224_Transform), \

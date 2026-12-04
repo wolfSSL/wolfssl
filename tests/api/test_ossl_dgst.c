@@ -477,6 +477,113 @@ int test_wolfSSL_SHA256(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SMALL_STACK) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY) && \
+    !defined(XMALLOC_USER) && !defined(XMALLOC_OVERRIDE) && \
+    !defined(HAVE_IO_POOL) && !defined(WOLFSSL_TELIT_M2MB) && \
+    !defined(HAVE_SELFTEST)
+/* HAVE_IO_POOL and WOLFSSL_TELIT_M2MB route XMALLOC to their own
+ * allocators, bypassing the callback set with wolfSSL_SetAllocators().
+ * The full condition is spelled out here, at the allocator call sites, so
+ * tests/api/check-api-guards.py can see the USE_WOLFSSL_MEMORY guard. */
+#define TEST_SHA_ONESHOT_MALLOC_FAIL
+
+static int sha_oneshot_fail_malloc_calls = 0;
+
+static void* sha_oneshot_fail_malloc(size_t size)
+{
+    (void)size;
+    sha_oneshot_fail_malloc_calls++;
+    return NULL;
+}
+
+typedef unsigned char* (*sha_oneshot_fn)(const unsigned char* data,
+    size_t len, unsigned char* hash);
+
+/* Run one one-shot digest function with every heap allocation failing.
+ * With WOLFSSL_SMALL_STACK the first allocation made is the wolfCrypt hash
+ * object, so the function must report failure by returning NULL -- both when
+ * the caller supplies an output buffer and when the internal static buffer is
+ * used. The static buffer is primed with a successful digest first so that
+ * a stale non-NULL return is distinguishable from a fresh one. */
+static int test_sha_oneshot_malloc_fail(sha_oneshot_fn fn, word32 digestSz)
+{
+    EXPECT_DECLS;
+    const unsigned char in[] = "abc";
+    unsigned char out[WC_MAX_DIGEST_SIZE];
+    unsigned char outCopy[WC_MAX_DIGEST_SIZE];
+    unsigned char* p = NULL;
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int swapped = 0;
+
+    /* Prime the function's static output buffer. */
+    ExpectNotNull(p = fn(in, XSTRLEN((char*)in), NULL));
+
+    XMEMSET(out, 0xA5, sizeof(out));
+    XMEMCPY(outCopy, out, sizeof(out));
+    sha_oneshot_fail_malloc_calls = 0;
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_SetAllocators(sha_oneshot_fail_malloc, prevF,
+            prevR), 0);
+        swapped = EXPECT_SUCCESS();
+    }
+
+    /* Caller-supplied output buffer: must get NULL, buffer untouched. */
+    ExpectNull(fn(in, XSTRLEN((char*)in), out));
+    /* Static output buffer: must get NULL, not the stale previous digest. */
+    ExpectNull(fn(in, XSTRLEN((char*)in), NULL));
+
+    if (swapped) {
+        (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+    }
+
+    /* The failing allocator must actually have been reached. */
+    ExpectIntGT(sha_oneshot_fail_malloc_calls, 0);
+    ExpectIntEQ(XMEMCMP(out, outCopy, sizeof(out)), 0);
+
+    /* Works again once memory is available. */
+    ExpectNotNull(fn(in, XSTRLEN((char*)in), out));
+    ExpectIntNE(XMEMCMP(out, outCopy, digestSz), 0);
+
+    return EXPECT_RESULT();
+}
+#endif /* TEST_SHA_ONESHOT_MALLOC_FAIL */
+
+/* One-shot SHA-1/SHA-2 digest functions return NULL, not a stale or
+ * unmodified output buffer, when allocating the hash object fails. */
+int test_wolfSSL_SHA_oneshot_malloc_fail(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_SHA_ONESHOT_MALLOC_FAIL
+#ifndef NO_SHA
+    ExpectIntEQ(test_sha_oneshot_malloc_fail(wolfSSL_SHA1,
+        WC_SHA_DIGEST_SIZE), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_SHA224
+    ExpectIntEQ(test_sha_oneshot_malloc_fail(wolfSSL_SHA224,
+        WC_SHA224_DIGEST_SIZE), TEST_SUCCESS);
+#endif
+#ifndef NO_SHA256
+    ExpectIntEQ(test_sha_oneshot_malloc_fail(wolfSSL_SHA256,
+        WC_SHA256_DIGEST_SIZE), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_SHA384
+    ExpectIntEQ(test_sha_oneshot_malloc_fail(wolfSSL_SHA384,
+        WC_SHA384_DIGEST_SIZE), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_SHA512
+    ExpectIntEQ(test_sha_oneshot_malloc_fail(wolfSSL_SHA512,
+        WC_SHA512_DIGEST_SIZE), TEST_SUCCESS);
+#endif
+#endif /* TEST_SHA_ONESHOT_MALLOC_FAIL */
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_SHA256_Transform(void)
 {
     EXPECT_DECLS;
