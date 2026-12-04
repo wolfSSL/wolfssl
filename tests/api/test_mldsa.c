@@ -33482,7 +33482,8 @@ WOLFSSL_MLDSA_API_CHECK_INLINE void wc_mldsa_canonical_api_check(void)
         (void)wc_MlDsaKey_VerifyCtx(&k, buf, sz, NULL, 0, buf, sz, &res);
         (void)wc_MlDsaKey_VerifyCtxHash(&k, buf, sz, NULL, 0, buf, sz, 0, &res);
         (void)wc_MlDsaKey_VerifyMu(&k, buf, sz, buf, sz, &res);
-    #if !defined(WOLFSSL_MLDSA_NO_SIGN) || !defined(WOLFSSL_MLDSA_NO_VERIFY)
+    #if (!defined(WOLFSSL_MLDSA_NO_SIGN) || !defined(WOLFSSL_MLDSA_NO_VERIFY)) && \
+        (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0))
         (void)wc_MlDsaKey_GenMu(&k, NULL, 0, buf, sz, NULL, sz);
     #endif
 
