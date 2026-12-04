@@ -107,6 +107,8 @@ chain() {
 }
 
 chain ok "/O=wolfSSL Test/CN=Test Root" root
+# The cross-sign alone, as the peer cert: nothing below it to verify.
+cp ok_cross.pem "$OUT/x_cross_only.pem"
 # Keeps Test Root's subject key ID, so only the key differs.
 chain other_key "/O=wolfSSL Test/CN=Test Root" other \
     "subjectKeyIdentifier=$(skid root.pem)"

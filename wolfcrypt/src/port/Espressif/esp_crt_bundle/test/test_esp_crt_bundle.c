@@ -124,7 +124,7 @@ int test_log(char level, const char* tag, const char* fmt, ...)
     return n;
 }
 
-/* Read a whole file, NUL terminated. Returns the malloc'd buffer and sets
+/* Read a whole file, NUL terminated. Returns the XMALLOC'd buffer and sets
  * sz, or NULL on error. */
 static unsigned char* read_file(const char* path, long* sz)
 {
@@ -137,9 +137,10 @@ static unsigned char* read_file(const char* path, long* sz)
     }
     if ((fseek(f, 0, SEEK_END) == 0) && ((*sz = ftell(f)) > 0) &&
         (fseek(f, 0, SEEK_SET) == 0)) {
-        buf = (unsigned char*)malloc((size_t)*sz + 1);
+        buf = (unsigned char*)XMALLOC((size_t)*sz + 1, NULL,
+                                     DYNAMIC_TYPE_TMP_BUFFER);
         if ((buf != NULL) && (fread(buf, 1, (size_t)*sz, f) != (size_t)*sz)) {
-            free(buf);
+            XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
             buf = NULL;
         }
     }
@@ -161,6 +162,8 @@ static int load_bundle(const char* path, unsigned char** bundle)
     }
     if (esp_crt_bundle_set(*bundle, (size_t)sz) != ESP_OK) {
         fprintf(stderr, "%s: esp_crt_bundle_set() failed\n", path);
+        XFREE(*bundle, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        *bundle = NULL;
         return -1;
     }
     return 0;
@@ -196,7 +199,7 @@ static int check_unparsed(const char* path, DecodedCert* dcert)
             if (wc_ParseCert(dcert, CA_TYPE, NO_VERIFY, NULL) != 0) {
                 failed = 1;
             }
-            strncpy(name, dcert->subject, sizeof(name) - 1);
+            XSTRNCPY(name, dcert->subject, sizeof(name) - 1);
             name[sizeof(name) - 1] = '\0';
             wc_FreeDecodedCert(dcert);
             if ((failed != 0) ||
@@ -235,8 +238,10 @@ static int check_order(const char* path)
     if (load_bundle(path, &bundle) != 0) {
         return 1;
     }
-    dcert = (DecodedCert*)malloc(sizeof(DecodedCert));
+    dcert = (DecodedCert*)XMALLOC(sizeof(DecodedCert), NULL,
+                                  DYNAMIC_TYPE_DCERT);
     if (dcert == NULL) {
+        XFREE(bundle, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         return 1;
     }
     prev[0] = '\0';
@@ -254,7 +259,7 @@ static int check_order(const char* path)
             failed = 1;
         }
         else {
-            strncpy(prev, dcert->subject, sizeof(prev) - 1);
+            XSTRNCPY(prev, dcert->subject, sizeof(prev) - 1);
             prev[sizeof(prev) - 1] = '\0';
         }
         wc_FreeDecodedCert(dcert);
@@ -276,8 +281,8 @@ static int check_order(const char* path)
         printf("ok   order %s: %d certificates\n", path,
                s_crt_bundle.num_certs);
     }
-    free(dcert);
-    free(bundle);
+    XFREE(dcert, NULL, DYNAMIC_TYPE_DCERT);
+    XFREE(bundle, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     return failed;
 }
 
@@ -372,7 +377,7 @@ static int build_server_flight(const char* chain_path)
                                  list_len - 3, CERT_TYPE);
         if (der_sz <= 0) {
             fprintf(stderr, "%s: bad PEM certificate\n", chain_path);
-            free(pem);
+            XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
             return -1;
         }
         c32to24((word32)der_sz, srv_buf + 5 + list_at + list_len);
@@ -380,7 +385,7 @@ static int build_server_flight(const char* chain_path)
         top_sz = der_sz;
         list_len += 3 + der_sz;
     }
-    free(pem);
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     c32to24((word32)list_len + 3, msgs + msgs_len + 1);
     c32to24((word32)list_len, msgs + msgs_len + 4);
     msgs_len += 7 + list_len;
@@ -471,29 +476,32 @@ static int check_chain(const char* bundle_path, const char* chain_path,
 
     if ((load_bundle(bundle_path, &bundle) != 0) ||
         (build_server_flight(chain_path) != 0)) {
+        XFREE(bundle, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         return 1;
     }
 
     ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
-    if (ctx == NULL) {
-        return 1;
+    if (ctx != NULL) {
+        memset(&conf, 0, sizeof(conf));
+        conf.priv_ctx = ctx;
+        if (esp_crt_bundle_attach(&conf) != ESP_OK) {
+            fprintf(stderr, "esp_crt_bundle_attach() failed\n");
+        }
+        else if ((bundle_cb = ctx->verifyCallback) == NULL) {
+            fprintf(stderr, "no verify callback after "
+                            "esp_crt_bundle_attach()\n");
+        }
+        else {
+            wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, test_verify_cb);
+            wolfSSL_CTX_SetIORecv(ctx, test_recv);
+            wolfSSL_CTX_SetIOSend(ctx, test_send);
+            ssl = wolfSSL_new(ctx);
+        }
     }
-    memset(&conf, 0, sizeof(conf));
-    conf.priv_ctx = ctx;
-    if (esp_crt_bundle_attach(&conf) != ESP_OK) {
-        fprintf(stderr, "esp_crt_bundle_attach() failed\n");
-        return 1;
-    }
-    bundle_cb = ctx->verifyCallback;
-    if (bundle_cb == NULL) {
-        fprintf(stderr, "no verify callback after esp_crt_bundle_attach()\n");
-        return 1;
-    }
-    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, test_verify_cb);
-    wolfSSL_CTX_SetIORecv(ctx, test_recv);
-    wolfSSL_CTX_SetIOSend(ctx, test_send);
-    ssl = wolfSSL_new(ctx);
     if (ssl == NULL) {
+        wolfSSL_CTX_free(ctx);
+        wolfSSL_bundle_cleanup();
+        XFREE(bundle, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         return 1;
     }
 
@@ -529,7 +537,7 @@ static int check_chain(const char* bundle_path, const char* chain_path,
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
     wolfSSL_bundle_cleanup();
-    free(bundle);
+    XFREE(bundle, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     return failed;
 }
 

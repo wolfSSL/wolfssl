@@ -7,25 +7,11 @@ message(STATUS "Begin project ${CMAKE_PROJECT_NAME}")
 
 cmake_minimum_required(VERSION 3.16)
 
-# For the main project using ESP-IDF version 6 or greater.
-# Numerous "dangerous relocation: call8: call target out of range: memcpy" errors encountered
-# So we'll allow long calls with the `-mlongcalls` compiler option for all components.
-if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
-    if(IDF_TARGET STREQUAL "esp32" OR IDF_TARGET STREQUAL "esp32s2" OR IDF_TARGET STREQUAL "esp32s3")
-        message(STATUS "Adding mlongcalls")
-        add_compile_options(-mlongcalls)
-        add_link_options(-mlongcalls)
-        set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS} -mlongcalls")
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mlongcalls")
-    endif()
-endif()
+# Do not set CMAKE_C_FLAGS before project(): on ESP-IDF 6 that drops the
+# toolchain flags, including -specs=picolibc.specs.
 
 # Optional no watchdog typically used for test & benchmark
-if (idf_target STREQUAL "esp8266" OR IDF_TARGET STREQUAL "esp8266" OR IDF_VERSION_MAJOR VERSION_LESS "5.0")
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DWOLFSSL_ESP_NO_WATCHDOG=1")
-else()
-    add_compile_definitions(WOLFSSL_ESP_NO_WATCHDOG=1)
-endif()
+add_compile_definitions(WOLFSSL_ESP_NO_WATCHDOG=1)
 
 # The wolfSSL CMake file should be able to find the source code.
 # Otherwise, assign an environment variable or set it here:
@@ -43,7 +29,7 @@ endif()
 #
 if(WIN32)
     # Windows-specific configuration here
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DWOLFSSL_CMAKE_SYSTEM_NAME_WINDOWS")
+    add_compile_definitions(WOLFSSL_CMAKE_SYSTEM_NAME_WINDOWS)
     message(STATUS "Detected Windows")
 endif()
 if(CMAKE_HOST_UNIX)
@@ -54,17 +40,17 @@ if(APPLE)
 endif()
 if(CMAKE_HOST_UNIX AND (NOT APPLE) AND EXISTS "/proc/sys/fs/binfmt_misc/WSLInterop")
     # Windows-specific configuration here
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DWOLFSSL_CMAKE_SYSTEM_NAME_WSL")
+    add_compile_definitions(WOLFSSL_CMAKE_SYSTEM_NAME_WSL)
     message(STATUS "Detected WSL")
 endif()
 if(CMAKE_HOST_UNIX AND (NOT APPLE) AND (NOT WIN32))
     # Windows-specific configuration here
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DWOLFSSL_CMAKE_SYSTEM_NAME_LINUX")
+    add_compile_definitions(WOLFSSL_CMAKE_SYSTEM_NAME_LINUX)
     message(STATUS "Detected Linux")
 endif()
 if(APPLE)
     # Windows-specific configuration here
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DWOLFSSL_CMAKE_SYSTEM_NAME_APPLE")
+    add_compile_definitions(WOLFSSL_CMAKE_SYSTEM_NAME_APPLE)
     message(STATUS "Detected Apple")
 endif()
 # End optional WOLFSSL_CMAKE_SYSTEM_NAME
@@ -76,7 +62,7 @@ string(REPLACE "\\" "/" PROTOCOL_EXAMPLES_DIR "$ENV{IDF_PATH}/examples/common_co
 if (EXISTS "${PROTOCOL_EXAMPLES_DIR}")
     message(STATUS "Found PROTOCOL_EXAMPLES_DIR=${PROTOCOL_EXAMPLES_DIR}")
     set(EXTRA_COMPONENT_DIRS $ENV{IDF_PATH}/examples/common_components/protocol_examples_common)
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DFOUND_PROTOCOL_EXAMPLES_DIR")
+    add_compile_definitions(FOUND_PROTOCOL_EXAMPLES_DIR)
 else()
     message(STATUS "NOT FOUND: PROTOCOL_EXAMPLES_DIR=${PROTOCOL_EXAMPLES_DIR}")
 endif()
@@ -148,7 +134,7 @@ if(0)
     if (EXISTS "${PROTOCOL_EXAMPLES_DIR}")
         message(STATUS "Found PROTOCOL_EXAMPLES_DIR=${PROTOCOL_EXAMPLES_DIR}")
         set(EXTRA_COMPONENT_DIRS $ENV{IDF_PATH}/examples/common_components/protocol_examples_common)
-        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DFOUND_PROTOCOL_EXAMPLES_DIR")
+        add_compile_definitions(FOUND_PROTOCOL_EXAMPLES_DIR)
     else()
         message(STATUS "NOT FOUND: PROTOCOL_EXAMPLES_DIR=${PROTOCOL_EXAMPLES_DIR}")
     endif()
@@ -165,6 +151,10 @@ if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
         message(STATUS "mlongcalls for all components")
         idf_build_set_property(COMPILE_OPTIONS "-mlongcalls" APPEND)
     endif()
+
+    # ESP-IDF 6 treats all warnings as errors by default. Keep #warning
+    # notices, such as the Xtensa constant time one in settings.h, as warnings.
+    idf_build_set_property(COMPILE_OPTIONS "-Wno-error=cpp" APPEND)
 endif()
 
 project(wolfssl_client)

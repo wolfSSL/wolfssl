@@ -31,6 +31,7 @@ PY=${1:-python3}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 FAILED=0
+PYENV=
 
 # Number of certificates in the given PEM files.
 pem_count() {
@@ -43,7 +44,8 @@ run_mode() {
     EXPECT=$2
     shift 2
     rm -f "$WORK/x509_crt_bundle_wolfssl"
-    if ! (cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@"); then
+    # shellcheck disable=SC2086 # PYENV is empty or one VAR=value word
+    if ! (cd "$WORK" && env $PYENV "$PY" "$DIR/gen_crt_bundle.py" -q "$@"); then
         echo "FAIL $NAME: gen_crt_bundle.py exited non-zero"
         FAILED=1
         return
@@ -76,8 +78,9 @@ next(rows)
 print(len({row[1] for row in rows if row}))' "$CSV")
 
 # The roots excluded on purpose (see README.md) must not be in any input.
-# The old Firmaprofesional root shares its name with the current one; the
-# host test's order check catches a duplicate name instead.
+# The old Firmaprofesional root shares its name with the current one;
+# gen_crt_bundle.py fails on such a duplicate subject (tested below), and the
+# host test's order check is a second safeguard.
 for pem in "$ALL" "$LOCAL" "$DEPRECATED"; do
     openssl crl2pkcs7 -nocrl -certfile "$pem" |
         openssl pkcs7 -print_certs -noout
@@ -114,14 +117,36 @@ run_mode "CMN" $(( N_CMN + N_LOCAL )) \
 run_mode "CMN+DEPRECATED" $(( N_CMN + N_LOCAL + N_DEPRECATED )) \
     --input "$ALL" "$LOCAL" "$DEPRECATED" --filter "$CSV"
 
-# reject <name> <gen_crt_bundle.py args...>: generation must fail rather than
-# drop roots.
+# Bundles include roots with serial number 0, which cryptography warns about.
+# Generation must still work when warnings are errors.
+PYENV=PYTHONWARNINGS=error
+run_mode "FULL+DEPRECATED (warnings as errors)" \
+    $(( N_ALL + N_LOCAL + N_DEPRECATED )) \
+    --input "$ALL" "$LOCAL" "$DEPRECATED"
+PYENV=
+
+# reject <name> [--expect <message>] <gen_crt_bundle.py args...>: generation
+# must fail rather than drop roots, with an InputError (exit 2) rather than a
+# traceback, and print <message> when given.
 reject() {
     NAME=$1
     shift
-    if (cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@") \
-            > /dev/null 2>&1; then
+    EXPECT_MSG=
+    if [ "$1" = "--expect" ]; then
+        EXPECT_MSG=$2
+        shift 2
+    fi
+    OUT=$(cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@" 2>&1)
+    RC=$?
+    if [ "$RC" -eq 0 ]; then
         echo "FAIL $NAME was accepted"
+        FAILED=1
+    elif [ "$RC" -ne 2 ]; then
+        echo "FAIL $NAME: exit $RC, expected an InputError (2): $OUT"
+        FAILED=1
+    elif [ -n "$EXPECT_MSG" ] &&
+            ! printf '%s\n' "$OUT" | grep -qF -- "$EXPECT_MSG"; then
+        echo "FAIL $NAME failed without \"$EXPECT_MSG\": $OUT"
         FAILED=1
     else
         echo "ok   rejected: $NAME"
@@ -131,11 +156,30 @@ reject() {
 # One name that matches nothing, next to all the real ones.
 { cat "$CSV"; printf 'nobody,No Such Root CA\n'; } > "$WORK/bad.csv"
 reject "unmatched filter name" --input "$ALL" --filter "$WORK/bad.csv"
+{ cat "$CSV"; printf 'nobody\n'; } > "$WORK/short.csv"
+reject "one-column filter row" --input "$ALL" --filter "$WORK/short.csv"
+# Blank lines in the filter file are skipped.
+{ cat "$CSV"; printf '\n'; } > "$WORK/blank.csv"
+run_mode "CMN, filter with a blank line" $(( N_CMN + N_LOCAL )) \
+    --input "$ALL" "$LOCAL" --filter "$WORK/blank.csv"
 : > "$WORK/empty.pem"
 reject "PEM input with no certificate" --input "$ALL" "$WORK/empty.pem"
 # Only an empty cacrt_local.pem is allowed, not one with an unreadable cert.
 mkdir "$WORK/local"
 sed 's/^-----BEGIN CERTIFICATE-----$/& /' "$ALL" > "$WORK/local/cacrt_local.pem"
 reject "unreadable cacrt_local.pem" --input "$ALL" "$WORK/local/cacrt_local.pem"
+# The callback finds a root by its subject: a repeated cert is dropped, but
+# two different certs with one subject (here the self-signed test root and
+# its cross-sign) must fail.
+run_mode "FULL with a repeated input" $(( N_ALL + N_LOCAL )) \
+    --input "$ALL" "$LOCAL" "$ALL"
+awk '/BEGIN CERT/ {n++} n == 2' "$DIR/test/certs/x_ok.pem" > "$WORK/cross.pem"
+if [ "$(pem_count "$WORK/cross.pem")" -ne 1 ]; then
+    echo "FAIL cross.pem: expected the one cross-sign from x_ok.pem"
+    FAILED=1
+fi
+reject "two certificates with one subject" \
+    --expect "Duplicate certificate subject" \
+    --input "$DIR/test/certs/test_roots.pem" "$WORK/cross.pem"
 
 exit $FAILED

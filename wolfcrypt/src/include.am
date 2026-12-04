@@ -235,6 +235,7 @@ EXTRA_DIST += wolfcrypt/src/port/ti/ti-aes.c \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/emudhra_by_emsign_ecc_g3.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/emudhra_by_aaa.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_ok.pem \
+              wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_cross_only.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_other_key.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_other_skid.pem \
               wolfcrypt/src/port/Espressif/esp_crt_bundle/test/certs/x_pathlen.pem \

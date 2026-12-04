@@ -323,8 +323,7 @@ menu "wolfSSL"
                     wolfcrypt/src/port/Espressif/esp_crt_bundle/README.md. Keeping old
                     roots in the bundle may pose a security risk.
 
-                    - Deprecated cert list may grow based based on sync with upstream bundle
-                    - Deprecated certs would be be removed in ESP-IDF (next) major release
+                    The list is updated together with cacrt_all.pem.
 
             config WOLFSSL_CERTIFICATE_BUNDLE_MAX_CERTS
                 int "Maximum no of certificates allowed in certificate bundle"
