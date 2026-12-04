@@ -26,6 +26,7 @@
 
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/asn_public.h>
+#include <wolfssl/ocsp.h>
 #include <wolfssl/wolfcrypt/random.h>
 #include <wolfssl/wolfcrypt/rsa.h>
 
@@ -7920,6 +7921,199 @@ int test_wc_SignCert_hash_devId(void)
     if (rngInit)
         wc_FreeRng(&rng);
     wc_CryptoCb_UnRegisterDevice(TEST_SIGNCERT_HASH_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && defined(WOLFSSL_ASN_TEMPLATE)
+/* Return the index after the identifier and length octets at idx, setting
+ * *len to the content length. Returns 0 on error. */
+static word32 test_asn_hdr(const byte* der, word32 sz, word32 idx, word32* len)
+{
+    word32 n;
+
+    if (idx + 2 > sz)
+        return 0;
+    idx++;
+    if (der[idx] < 0x80) {
+        *len = der[idx];
+        return idx + 1;
+    }
+    n = der[idx++] & 0x7f;
+    if (n == 0 || n > 3 || idx + n > sz)
+        return 0;
+    *len = 0;
+    while (n-- > 0)
+        *len = (*len << 8) | der[idx++];
+    return idx;
+}
+
+/* Set the unused-bits octet of the signature BIT STRING, the third element of
+ * the outer SEQUENCE, to 1. The last signature bit is cleared so the value
+ * stays a well-formed BIT STRING. */
+static int test_asn_set_sig_unused_bits(byte* der, word32 sz)
+{
+    word32 idx;
+    word32 len = 0;
+    int i;
+
+    idx = test_asn_hdr(der, sz, 0, &len);
+    for (i = 0; idx != 0 && i < 2; i++) {
+        idx = test_asn_hdr(der, sz, idx, &len);
+        if (idx != 0)
+            idx += len;
+    }
+    if (idx == 0 || idx >= sz || der[idx] != ASN_BIT_STRING)
+        return -1;
+    idx = test_asn_hdr(der, sz, idx, &len);
+    if (idx == 0 || len < 2 || idx + len > sz || der[idx] != 0)
+        return -1;
+    der[idx] = 1;
+    der[idx + len - 1] &= 0xfe;
+    return 0;
+}
+#endif
+
+/* A signature BIT STRING must have no unused bits. */
+int test_asn_sig_unused_bits(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && defined(WOLFSSL_ASN_TEMPLATE)
+    static const char* files[] = {
+        "./certs/server-cert.der",
+    #ifdef WOLFSSL_CERT_REQ
+        "./certs/csr.signed.der",
+    #endif
+    };
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    DecodedCert decoded;
+    byte* der = NULL;
+    size_t derSz = 0;
+    size_t i;
+    int pass;
+    int type;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+        WOLFSSL_SUCCESS);
+
+    for (i = 0; i < sizeof(files) / sizeof(*files); i++) {
+        type = (i == 0) ? CERT_TYPE : CERTREQ_TYPE;
+        ExpectIntEQ(load_file(files[i], &der, &derSz), 0);
+        /* pass 0: unmodified, pass 1: unused bits set */
+        for (pass = 0; pass < 2; pass++) {
+            if (pass == 1) {
+                ExpectIntEQ(test_asn_set_sig_unused_bits(der, (word32)derSz),
+                    0);
+            }
+            wc_InitDecodedCert(&decoded, der, (word32)derSz, NULL);
+            ExpectIntEQ(wc_ParseCert(&decoded, type, NO_VERIFY, NULL),
+                pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : 0);
+            wc_FreeDecodedCert(&decoded);
+            if (type == CERT_TYPE) {
+            #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_SMALL_CERT_VERIFY)
+                ExpectIntEQ(wc_CheckCertSignature(der, (word32)derSz, NULL,
+                    cm), pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : 0);
+            #endif
+                ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der,
+                    (long)derSz, WOLFSSL_FILETYPE_ASN1),
+                    pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : WOLFSSL_SUCCESS);
+            }
+        }
+        XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        der = NULL;
+    }
+
+#ifdef HAVE_CRL
+    ExpectIntEQ(load_file("./certs/crl/crl.der", &der, &derSz), 0);
+    for (pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            ExpectIntEQ(test_asn_set_sig_unused_bits(der, (word32)derSz), 0);
+        }
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, der, (long)derSz,
+            WOLFSSL_FILETYPE_ASN1),
+            pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : WOLFSSL_SUCCESS);
+    }
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    der = NULL;
+#endif
+
+#if defined(HAVE_OCSP) && defined(OPENSSL_EXTRA)
+    {
+        OcspResponse* resp = NULL;
+        const unsigned char* p;
+        word32 off = 0;
+        word32 sigSz = 0;
+
+        ExpectIntEQ(load_file("./certs/ocsp/test-response.der", &der, &derSz),
+            0);
+        p = der;
+        ExpectNotNull(resp = wolfSSL_d2i_OCSP_RESPONSE(NULL, &p,
+            (int)derSz));
+        if (resp != NULL) {
+            sigSz = resp->sigSz;
+            off = (word32)(resp->sig - resp->source);
+        }
+        wolfSSL_OCSP_RESPONSE_free(resp);
+        resp = NULL;
+        ExpectIntGT(off, 0);
+        ExpectIntGT(sigSz, 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(der[off - 1], 0);
+            der[off - 1] = 1;
+            der[off + sigSz - 1] &= 0xfe;
+            p = der;
+            ExpectNull(resp = wolfSSL_d2i_OCSP_RESPONSE(NULL, &p,
+                (int)derSz));
+            wolfSSL_OCSP_RESPONSE_free(resp);
+        }
+        XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        der = NULL;
+    }
+#endif
+
+#ifdef WOLFSSL_ACERT
+    {
+        DerBuffer* acertDer = NULL;
+        DerBuffer* keyDer = NULL;
+        DecodedAcert acert;
+
+        ExpectIntEQ(load_file("./certs/acert/acert_ietf_pubkey.pem", &der,
+            &derSz), 0);
+        ExpectIntEQ(wc_PemToDer(der, (long)derSz, PUBLICKEY_TYPE, &keyDer,
+            NULL, NULL, NULL), 0);
+        XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        der = NULL;
+        ExpectIntEQ(load_file("./certs/acert/acert_ietf.pem", &der, &derSz),
+            0);
+        ExpectIntEQ(wc_PemToDer(der, (long)derSz, ACERT_TYPE, &acertDer, NULL,
+            NULL, NULL), 0);
+        for (pass = 0; acertDer != NULL && pass < 2; pass++) {
+            if (pass == 1) {
+                ExpectIntEQ(test_asn_set_sig_unused_bits(acertDer->buffer,
+                    acertDer->length), 0);
+            }
+            wc_InitDecodedAcert(&acert, acertDer->buffer, acertDer->length,
+                NULL);
+            ExpectIntEQ(wc_ParseX509Acert(&acert, VERIFY_SKIP_DATE),
+                pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : 0);
+            wc_FreeDecodedAcert(&acert);
+            if (keyDer != NULL) {
+                ExpectIntEQ(wc_VerifyX509Acert(acertDer->buffer,
+                    acertDer->length, keyDer->buffer, keyDer->length, RSAk,
+                    NULL), pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : 0);
+            }
+        }
+        wc_FreeDer(&acertDer);
+        wc_FreeDer(&keyDer);
+        XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        der = NULL;
+    }
+#endif
+
+    wolfSSL_CertManagerFree(cm);
 #endif
     return EXPECT_RESULT();
 }
