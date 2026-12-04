@@ -38,6 +38,7 @@ int test_wolfSSL_PEM_write_bio_encryptedKey(void);
 int test_wolfSSL_SMIME_read_PKCS7(void);
 int test_wolfSSL_SMIME_write_PKCS7(void);
 int test_wolfSSL_PKCS7_verify_nointern(void);
+int test_wolfSSL_PKCS7_verify_signer_usage(void);
 int test_wolfSSL_PKCS12(void);
 int test_wolfSSL_PKCS12_create_mac(void);
 int test_wolfSSL_PKCS12_parse_main_cert_oom(void);
@@ -51,6 +52,7 @@ int test_wolfSSL_PKCS12_parse_main_cert_oom(void);
     TEST_DECL_GROUP("ossl_p7", test_wolfSSL_PKCS7_verify_sid_binding),      \
     TEST_DECL_GROUP("ossl_p7", test_wolfSSL_PKCS7_verify_degenerate),       \
     TEST_DECL_GROUP("ossl_p7", test_wolfSSL_PKCS7_verify_detached_bio),     \
+    TEST_DECL_GROUP("ossl_p7", test_wolfSSL_PKCS7_verify_signer_usage),     \
     TEST_DECL_GROUP("ossl_p7", test_wolfSSL_PKCS7_SIGNED_new),              \
     TEST_DECL_GROUP("ossl_p7", test_wolfSSL_PEM_write_bio_PKCS7),           \
     TEST_DECL_GROUP("ossl_p7", test_wolfSSL_PEM_write_bio_encryptedKey),    \

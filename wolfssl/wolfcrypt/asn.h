@@ -2379,6 +2379,7 @@ struct Signer {
     byte    extKeyUsage;
     word16  maxPathLen;
     WC_BITFIELD selfSigned:1;        /* Own key verified the signature */
+    WC_BITFIELD extExtKeyUsageSet:1; /* extKeyUsage is from an extension */
 #ifndef IGNORE_NAME_CONSTRAINTS
     /*!
      * \brief Mirrors DecodedCert::extNameConstraintCrit and
