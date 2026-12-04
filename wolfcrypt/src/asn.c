@@ -26319,7 +26319,7 @@ static int SignerFromPeerChain(const Signer* signer)
  * it. One cached from a peer's chain is not a trust anchor. */
 static int SignerIsTrustAnchor(const Signer* signer)
 {
-    if (!signer->selfSigned) {
+    if (!signer->selfSigned && !signer->akidNamesSelf) {
         return 0;
     }
 #ifndef WOLFCRYPT_ONLY
@@ -27314,6 +27314,17 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         }
         cert->selfSigned = (sigRet == 0);
     }
+    /* CA_TYPE with AKID equal to SKID and keyCertSign skips the signature
+     * check above. The trust anchor is still this certificate. The bit does
+     * not claim the signature was verified. */
+    else if (cert->selfIssued && verify != VERIFY_NAME &&
+             type == CA_TYPE && cert->extAuthKeyIdSet &&
+             XMEMCMP(cert->extAuthKeyId, cert->extSubjKeyId,
+                     KEYID_SIZE) == 0 &&
+             !(cert->extKeyUsageSet &&
+               (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0)) {
+        cert->akidNamesSelf = 1;
+    }
 
 #ifndef IGNORE_NAME_CONSTRAINTS
     /* Apply each ancestor CA's name constraints to this cert.
@@ -27427,6 +27438,7 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
         signer->maxPathLen     = cert->maxPathLen;
         signer->selfSigned     = cert->selfSigned;
         signer->extExtKeyUsageSet = cert->extExtKeyUsageSet;
+        signer->akidNamesSelf  = cert->akidNamesSelf;
     #ifndef IGNORE_NAME_CONSTRAINTS
         signer->permittedNames = cert->permittedNames;
         signer->excludedNames  = cert->excludedNames;

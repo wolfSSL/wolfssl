@@ -2261,6 +2261,7 @@ struct DecodedCert {
     WC_BITFIELD extNetscapeCertTypeSet:1;  /* Netscape certificate type seen */
 #endif
     WC_BITFIELD selfSigned:1;          /* Own key verified the signature */
+    WC_BITFIELD akidNamesSelf:1;       /* CA whose AKID names its own SKID */
 #if defined(WOLFSSL_SEP) || defined(WOLFSSL_CERT_EXT)
     WC_BITFIELD extCertPolicySet:1;
 #endif
@@ -2380,6 +2381,8 @@ struct Signer {
     word16  maxPathLen;
     WC_BITFIELD selfSigned:1;        /* Own key verified the signature */
     WC_BITFIELD extExtKeyUsageSet:1; /* EKU extension present */
+    /* Same bitfield word as selfSigned, so sizeof(Signer) is unchanged. */
+    WC_BITFIELD akidNamesSelf:1;     /* AKID names this CA's own SKID */
 #ifndef IGNORE_NAME_CONSTRAINTS
     /*!
      * \brief Mirrors DecodedCert::extNameConstraintCrit and

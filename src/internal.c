@@ -19333,20 +19333,16 @@ static int EkuCaWasWaived(const WOLFSSL* ssl, const Signer* ca)
 
 /* A CA the application loaded is the trust anchor when it is self-signed, or
  * when its authority key id names its own subject key id. CA_TYPE parsing
- * skips the signature check for that second shape, so selfSigned stays clear.
+ * skips the signature check for that second shape, so selfSigned stays clear
+ * and akidNamesSelf records it. That bit does not depend on name constraints
+ * or on a stored key id, so the exemption holds in every build.
  * RFC 5280 6.1 keeps the trust anchor outside the certification path. */
 static int SignerIsTrustAnchor(const Signer* ca)
 {
     if (ca == NULL || ca->type != WOLFSSL_USER_CA)
         return 0;
-    if (ca->selfSigned)
+    if (ca->selfSigned || ca->akidNamesSelf)
         return 1;
-#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
-    if (ca->authKeyIdSet &&
-            XMEMCMP(ca->authKeyIdHash, ca->subjectKeyIdHash,
-                    SIGNER_DIGEST_SIZE) == 0)
-        return 1;
-#endif
     return 0;
 }
 
