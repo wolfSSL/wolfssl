@@ -42,6 +42,7 @@ int test_wc_CryptoCb_AsyncPollTlsFindRoutes(void);
 int test_wc_CryptoCb_AsyncNoPollTlsRecord(void);
 int test_wc_AsyncEventQueuePollMax(void);
 int test_wc_CryptoCb_AsyncPollTlsWriteRetryLonger(void);
+int test_wc_CryptoCb_AsyncPollTlsSuspendedRecord(void);
 
 #define TEST_ASYNC_DECLS                                                \
     TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollAesGcm),         \
@@ -63,6 +64,7 @@ int test_wc_CryptoCb_AsyncPollTlsWriteRetryLonger(void);
     TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollTlsFindRoutes), \
     TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncNoPollTlsRecord),    \
     TEST_DECL_GROUP("async", test_wc_AsyncEventQueuePollMax),           \
-    TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollTlsWriteRetryLonger)
+    TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollTlsWriteRetryLonger), \
+    TEST_DECL_GROUP("async", test_wc_CryptoCb_AsyncPollTlsSuspendedRecord)
 
 #endif /* WOLFCRYPT_TEST_ASYNC_H */
