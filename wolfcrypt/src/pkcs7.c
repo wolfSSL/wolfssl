@@ -12102,30 +12102,20 @@ int wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
 }
 
 #ifndef NO_RSA
-#if !defined(NO_HMAC) && !defined(NO_SHA256)
 /* Bleichenbacher padding-oracle mitigation for PKCS#7/CMS KTRI: produce a
- * WC_SHA256_DIGEST_SIZE-byte pseudo-random CEK derived from a fresh
- * random seed and the encrypted-key ciphertext. The output is random per
- * call (driven by the RNG seed); deriving via HMAC of the ciphertext
- * simply gives the same value within one call regardless of where it is
- * referenced. Called unconditionally so the work is in the timing path
- * regardless of RSA padding validity. */
-static int wc_PKCS7_KtriFakeCEK(wc_PKCS7* pkcs7, const byte* encryptedKey,
-                                word32 encryptedKeySz, byte* out)
+ * MAX_CONTENT_KEY_LEN-byte random CEK to substitute for the real one when
+ * the RSA unwrap fails. Called unconditionally so the work is in the timing
+ * path regardless of RSA padding validity. */
+static int wc_PKCS7_KtriFakeCEK(wc_PKCS7* pkcs7, byte* out)
 {
     int ret;
-    byte seed[WC_SHA256_DIGEST_SIZE];
     WC_RNG* rng = NULL;
     int ownRng = 0;
     WC_DECLARE_VAR(localRng, WC_RNG, 1, pkcs7->heap);
-    WC_DECLARE_VAR(hmac, Hmac, 1, pkcs7->heap);
 
-    if (pkcs7 == NULL || encryptedKey == NULL || out == NULL) {
+    if (pkcs7 == NULL || out == NULL) {
         return BAD_FUNC_ARG;
     }
-
-    WC_ALLOC_VAR_EX(hmac, Hmac, 1, pkcs7->heap, DYNAMIC_TYPE_HMAC,
-                    return MEMORY_E);
 
     /* Prefer a caller-provided RNG to avoid paying a DRBG init/reseed cost
      * on every decrypt (and to keep the timing envelope flatter on FIPS /
@@ -12136,58 +12126,25 @@ static int wc_PKCS7_KtriFakeCEK(wc_PKCS7* pkcs7, const byte* encryptedKey,
     }
     else {
         WC_ALLOC_VAR_EX(localRng, WC_RNG, 1, pkcs7->heap, DYNAMIC_TYPE_RNG,
-                        WC_FREE_VAR_EX(hmac, pkcs7->heap, DYNAMIC_TYPE_HMAC);
                         return MEMORY_E);
         ret = wc_InitRng_ex(localRng, pkcs7->heap, pkcs7->devId);
         if (ret != 0) {
             WC_FREE_VAR_EX(localRng, pkcs7->heap, DYNAMIC_TYPE_RNG);
-            WC_FREE_VAR_EX(hmac, pkcs7->heap, DYNAMIC_TYPE_HMAC);
             return ret;
         }
         rng = localRng;
         ownRng = 1;
     }
 
-    ret = wc_RNG_GenerateBlock(rng, seed, (word32)sizeof(seed));
-#ifdef WOLFSSL_CHECK_MEM_ZERO
-    /* seed will be used as an HMAC key to derive the fallback CEK. Register
-     * it immediately after generation; both exits below ForceZero+Check it. */
-    wc_MemZero_Add("wc_PKCS7_KtriFakeCEK seed", seed, sizeof(seed));
-#endif
+    ret = wc_RNG_GenerateBlock(rng, out, MAX_CONTENT_KEY_LEN);
 
     if (ownRng) {
         wc_FreeRng(localRng);
         WC_FREE_VAR_EX(localRng, pkcs7->heap, DYNAMIC_TYPE_RNG);
     }
 
-    if (ret != 0) {
-        ForceZero(seed, sizeof(seed));
-#ifdef WOLFSSL_CHECK_MEM_ZERO
-        wc_MemZero_Check(seed, sizeof(seed));
-#endif
-        WC_FREE_VAR_EX(hmac, pkcs7->heap, DYNAMIC_TYPE_HMAC);
-        return ret;
-    }
-
-    ret = wc_HmacInit(hmac, pkcs7->heap, pkcs7->devId);
-    if (ret == 0) {
-        ret = wc_HmacSetKey(hmac, WC_SHA256, seed, (word32)sizeof(seed));
-        if (ret == 0) {
-            ret = wc_HmacUpdate(hmac, encryptedKey, encryptedKeySz);
-        }
-        if (ret == 0) {
-            ret = wc_HmacFinal(hmac, out);
-        }
-        wc_HmacFree(hmac);
-    }
-    ForceZero(seed, sizeof(seed));
-#ifdef WOLFSSL_CHECK_MEM_ZERO
-    wc_MemZero_Check(seed, sizeof(seed));
-#endif
-    WC_FREE_VAR_EX(hmac, pkcs7->heap, DYNAMIC_TYPE_HMAC);
     return ret;
 }
-#endif /* !NO_HMAC && !NO_SHA256 */
 
 /* decode KeyTransRecipientInfo (ktri), return 0 on success, <0 on error */
 static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
@@ -12549,7 +12506,6 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             }
             wc_FreeRsaKey(privKey);
 
-        #if !defined(NO_HMAC) && !defined(NO_SHA256)
             {
                 /* Bleichenbacher padding-oracle mitigation: always compute
                  * a pseudo-random fallback CEK so timing and error
@@ -12557,7 +12513,7 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                  * unwrap failure we substitute the fallback and let
                  * content decryption fail indistinguishably from "unwrap
                  * succeeded but CEK is wrong". */
-                byte fakeKey[WC_SHA256_DIGEST_SIZE];
+                byte fakeKey[MAX_CONTENT_KEY_LEN];
                 int  fakeRet;
             #ifdef WOLFSSL_CHECK_MEM_ZERO
                 /* Register fakeKey from declaration (baseline-zeroed so it is
@@ -12567,12 +12523,10 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                 wc_MemZero_Add("wc_PKCS7_DecryptKtri fakeKey", fakeKey,
                                sizeof(fakeKey));
             #endif
-                fakeRet = wc_PKCS7_KtriFakeCEK(pkcs7, encryptedKey,
-                                               (word32)encryptedKeySz,
-                                               fakeKey);
+                fakeRet = wc_PKCS7_KtriFakeCEK(pkcs7, fakeKey);
 
                 if (fakeRet != 0) {
-                    /* Fallback generation failed (e.g. RNG/HMAC error).
+                    /* Fallback generation failed (e.g. RNG error).
                      * Return the fallback-generation status, which does
                      * not depend on RSA padding validity, rather than the
                      * RSA status which would re-open the oracle. */
@@ -12610,7 +12564,7 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                     word32 i;
                     byte   useFake;
                     int    realLen = keySz;
-                    byte   realPad[WC_SHA256_DIGEST_SIZE];
+                    byte   realPad[MAX_CONTENT_KEY_LEN];
 
                     XMEMSET(realPad, 0, sizeof(realPad));
                 #ifdef WOLFSSL_CHECK_MEM_ZERO
@@ -12694,35 +12648,6 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                  * plaintext CEK after the unwrap. Zero it before free. */
                 ForceZero(encryptedKey, (word32)encryptedKeySz);
             }
-        #else /* NO_HMAC || NO_SHA256: mitigation unavailable */
-            #if !defined(WOLFSSL_NO_KTRI_ORACLE_WARNING)
-                #warning "PKCS7 KTRI Bleichenbacher mitigation requires HMAC " \
-                    "and SHA256; build without them leaves the RSA unwrap " \
-                    "error path observable to callers. " \
-                    "Define WOLFSSL_NO_KTRI_ORACLE_WARNING to silence."
-            #endif
-
-            if (keySz <= 0 || outKey == NULL) {
-                ForceZero(encryptedKey, (word32)encryptedKeySz);
-                XFREE(encryptedKey, pkcs7->heap, DYNAMIC_TYPE_WOLF_BIGINT);
-                WC_FREE_VAR_EX(privKey, pkcs7->heap,
-                    DYNAMIC_TYPE_TMP_BUFFER);
-            #ifndef WC_NO_RSA_OAEP
-                if (encOID == RSAESOAEPk) {
-                    if (outKey) {
-                        ForceZero(outKey, outKeySz);
-                        XFREE(outKey, pkcs7->heap, DYNAMIC_TYPE_TMP_BUFFER);
-                    }
-                }
-            #endif
-                return keySz;
-            }
-            else {
-                *decryptedKeySz = (word32)keySz;
-                XMEMCPY(decryptedKey, outKey, (word32)keySz);
-                ForceZero(encryptedKey, (word32)encryptedKeySz);
-            }
-        #endif /* !NO_HMAC && !NO_SHA256 */
 
             XFREE(encryptedKey, pkcs7->heap, DYNAMIC_TYPE_WOLF_BIGINT);
             WC_FREE_VAR_EX(privKey, pkcs7->heap, DYNAMIC_TYPE_TMP_BUFFER);
