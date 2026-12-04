@@ -79,6 +79,7 @@ int test_wc_Pkcs8EncryptDecisionCoverage(void);
 int test_wc_AltNameNewEx(void);
 
 int test_wc_MakeCertReq_version(void);
+int test_asn_sig_unused_bits(void);
 
 #define TEST_ASN_DECLS                                              \
     TEST_DECL_GROUP("asn", test_SetAsymKeyDer),                     \
@@ -134,6 +135,7 @@ int test_wc_MakeCertReq_version(void);
     TEST_DECL_GROUP("asn", test_wc_AsnFeatureCoverage),             \
     TEST_DECL_GROUP("asn", test_wc_Pkcs8EncryptDecisionCoverage),   \
     TEST_DECL_GROUP("asn", test_wc_AltNameNewEx),                   \
-    TEST_DECL_GROUP("asn", test_wc_MakeCertReq_version)
+    TEST_DECL_GROUP("asn", test_wc_MakeCertReq_version),            \
+    TEST_DECL_GROUP("asn", test_asn_sig_unused_bits)
 
 #endif /* WOLFCRYPT_TEST_ASN_H */
