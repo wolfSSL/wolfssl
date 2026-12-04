@@ -234,6 +234,12 @@ On error, get details with `wolfSSL_get_error(ssl, ret)` and
   `wolfssl/openssl/*.h`; you cannot swap shared libraries under an
   OpenSSL-linked binary.
 
+## Commit messages
+
+Commit messages should be a short, descriptive single paragraph. Prefer a single
+sentence of 80 characters or less (imperative mood, e.g. "Fix session ticket
+freeing on early close").
+
 ## Further documentation
 
 - wolfSSL manual: https://www.wolfssl.com/documentation/manuals/wolfssl/
