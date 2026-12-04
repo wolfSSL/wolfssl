@@ -805,15 +805,9 @@ static WC_MAYBE_UNUSED int test_wolfSSL_CTX_add_session_ext(
                     /* (D)TLSv1.3 creates a new ticket,
                      * updates both internal and external cache */
                     ExpectIntEQ(twcase_new_session_called, 1);
-                #if defined(WOLFSSL_TICKET_HAVE_ID) && defined(HAVE_EX_DATA)
-                    /* The reissued ticket is cached under a new ID, so the
-                     * flush removes the first and the reissued session. */
-                    ExpectIntEQ(twcase_remove_session_called, 2);
-                #else
                     /* Called on session added in
                      * twcase_server_sess_ctx_pre_shutdown and by wolfSSL */
                     ExpectIntEQ(twcase_remove_session_called, 1);
-                #endif
                 }
                 else {
                     /* non (D)TLSv1.3 case, session ID resumption */
@@ -873,13 +867,7 @@ static WC_MAYBE_UNUSED int test_wolfSSL_CTX_add_session_ext(
                 ExpectIntEQ(twcase_get_session_called, 0);
                 if (tls13) {
                     ExpectIntEQ(twcase_new_session_called, 1);
-                #if defined(WOLFSSL_TICKET_HAVE_ID) && defined(HAVE_EX_DATA)
-                    /* The reissued ticket is cached under a new ID, so the
-                     * flush removes the first and the reissued session. */
-                    ExpectIntEQ(twcase_remove_session_called, 2);
-                #else
                     ExpectIntEQ(twcase_remove_session_called, 1);
-                #endif
                 }
                 else {
                     /* The ticket is reused, no new session */

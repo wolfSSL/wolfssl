@@ -5624,8 +5624,15 @@ WOLFSSL_LOCAL int wolfSSL_GetSessionFromInternalCache(WOLFSSL* ssl,
 WOLFSSL_LOCAL int wolfSSL_SetSession(WOLFSSL* ssl, WOLFSSL_SESSION* session);
 WOLFSSL_LOCAL void wolfSSL_FreeSession(WOLFSSL_CTX* ctx,
         WOLFSSL_SESSION* session);
+/* What wolfSSL_DupSession does with the output's ex_data */
+enum SessionDupExData {
+    SESSION_DUP_EX_DATA_KEEP = 0, /* output keeps its own ex_data */
+    SESSION_DUP_EX_DATA_TRANSFER, /* output gets the input's ex_data */
+    SESSION_DUP_EX_DATA_CLEAR     /* output ends with no ex_data and does not
+                                   * own any: the owner keeps it */
+};
 WOLFSSL_LOCAL int wolfSSL_DupSession(const WOLFSSL_SESSION* input,
-        WOLFSSL_SESSION* output, int avoidSysCalls, int transferExData,
+        WOLFSSL_SESSION* output, int avoidSysCalls, int exDataMode,
         byte* ticketNonceBuf, byte* ticketNonceLen, byte* preallocUsed);
 
 

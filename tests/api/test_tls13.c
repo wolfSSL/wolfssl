@@ -7401,8 +7401,7 @@ int test_tls13_0rtt_ticket_ex_data_owner(void)
     test_tls13_0rtt_ex_data_frees = 0;
     ExpectIntGE(test_tls13_session_ex_data_idx(), 0);
 
-    /* Full handshake. With WOLFSSL_TICKET_HAVE_ID every cached ticket gets
-     * its own ID; this one is also 0-RTT capable. */
+    /* Full handshake. The ticket is 0-RTT capable, so it gets its own ID. */
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
@@ -7639,6 +7638,7 @@ int test_tls13_session_ex_data_dup(void)
     /* Freeing the dup frees only what it owns: nothing of the entry's. */
     test_tls13_0rtt_ex_data_frees = 0;
     wolfSSL_SESSION_free(dup);
+    dup = NULL;
     ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 0);
     /* The entry still holds it. */
     ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
@@ -7901,8 +7901,7 @@ int test_tls13_session_ex_data_dup_fail(void)
  * SessionTakeExData() moves ownership to the reissued session, so the entry
  * under the original ID gives it up and the data is freed exactly once when
  * both entries are dropped: not lost, and not shared and freed twice.
- * With WOLFSSL_TICKET_HAVE_ID every reissued ticket gets a new alt ID.
- * WOLFSSL_OP_NO_TICKET makes it an ID-only ticket, so this covers that path. */
+ * WOLFSSL_OP_NO_TICKET forces the reissue (new alt ID). */
 int test_tls13_session_ex_data_reissue_survives(void)
 {
     EXPECT_DECLS;
@@ -7983,11 +7982,11 @@ int test_tls13_session_ex_data_reissue_survives(void)
 
 /* Plain (stateless, not 0-RTT capable) ticket version of
  * test_tls13_0rtt_ticket_ex_data_overlap. Two resumptions of one ticket
- * overlap: both pass the ClientHello before either finishes. As with 0-RTT
- * tickets, only one of them may own the session ex_data: the other must start
- * empty, or an app that replaces and frees the previous value (the OpenSSL
- * contract) frees the same pointer from both connections. Each value is
- * freed exactly once when all cache entries are dropped. */
+ * overlap: both pass the ClientHello before either finishes. A plain ticket
+ * keeps its ID across the reissue, so both re-add under the one cache entry,
+ * which stays the single owner of the session ex_data: both connections read
+ * and write the same slot, as two resumptions of one session ID do, and the
+ * value is freed exactly once when the entry is dropped. */
 int test_tls13_ticket_ex_data_overlap(void)
 {
     EXPECT_DECLS;
@@ -8056,39 +8055,45 @@ int test_tls13_ticket_ex_data_overlap(void)
     ExpectIntEQ(wolfSSL_accept(ssl_s2), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_s2, -1), WOLFSSL_ERROR_WANT_READ);
 
-    /* Finish the first. It keeps the ex_data. */
+    /* Finish the first. Its re-add overwrites the entry, which keeps the
+     * ex_data, and both connections resolve it there. */
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
     ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s), idx),
         &test_tls13_0rtt_ex_data_marker);
-    /* The second must not see the first's value: replacing it and freeing
-     * the previous one would free what the first still owns. */
-    ExpectNull(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s2), idx));
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s2), idx),
+        &test_tls13_0rtt_ex_data_marker);
+    /* A replace through one connection is what the other reads next: there
+     * is one slot, so the replaced value has one owner to free it. */
     ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s2),
         idx, &test_tls13_0rtt_ex_data_marker2), WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s), idx),
+        &test_tls13_0rtt_ex_data_marker2);
     ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_session_reused(ssl_s2), 1);
 
-    /* Each connection still holds its own value. */
+    /* The second re-add left the entry's ex_data in place too. */
     ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s), idx),
-        &test_tls13_0rtt_ex_data_marker);
+        &test_tls13_0rtt_ex_data_marker2);
     ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s2), idx),
         &test_tls13_0rtt_ex_data_marker2);
 
+    /* No new ID, so no new cache entry per ticket. */
     ExpectIntEQ(test_tls13_session_cache_id(ssl_s, idB), TEST_SUCCESS);
     ExpectIntEQ(test_tls13_session_cache_id(ssl_s2, idC), TEST_SUCCESS);
+    ExpectIntEQ(XMEMCMP(idA, idB, ID_LEN), 0);
+    ExpectIntEQ(XMEMCMP(idA, idC, ID_LEN), 0);
     wolfSSL_free(ssl_c); ssl_c = NULL;
     wolfSSL_free(ssl_s); ssl_s = NULL;
     wolfSSL_free(ssl_c2); ssl_c2 = NULL;
     wolfSSL_free(ssl_s2); ssl_s2 = NULL;
 
-    /* Nothing freed yet. Dropping every entry frees each value once. */
+    /* Nothing freed yet. Dropping the entry frees the value it holds once;
+     * the replaced one was the app's to free. */
     ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 0);
     ExpectIntEQ(test_tls13_0rtt_ex_data_frees2, 0);
     (void)test_tls13_0rtt_remove_id(ctx_s, idA);
-    (void)test_tls13_0rtt_remove_id(ctx_s, idB);
-    (void)test_tls13_0rtt_remove_id(ctx_s, idC);
-    ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 1);
+    ExpectIntEQ(test_tls13_0rtt_ex_data_frees, 0);
     ExpectIntEQ(test_tls13_0rtt_ex_data_frees2, 1);
 
     wolfSSL_SESSION_free(sess);
