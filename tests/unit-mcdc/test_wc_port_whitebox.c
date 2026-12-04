@@ -330,14 +330,51 @@ static void wb_cloexec_wrappers(void)
 { WB_NOTE("POSIX cloexec wrappers not compiled in this variant; skipped"); }
 #endif
 
+#if defined(WOLF_CRYPTO_CB) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_init_cleanup_abort(void)
+{
+    WC_DECLARE_INIT_STATE(state);
+    union wc_init_state_bitfields value;
+    int failed = 0;
+
+    value.u = 0;
+    value.c.state = WC_INIT_STATE_INITED;
+    value.c.count = 1;
+    WOLFSSL_ATOMIC_STORE(state, value.u);
+    if (wc_local_InitDownAbort(&state) != WC_NO_ERR_TRACE(BAD_STATE_E))
+        failed = 1;
+
+    value.c.state = WC_INIT_STATE_CLEANING_UP;
+    value.c.count = 2;
+    WOLFSSL_ATOMIC_STORE(state, value.u);
+    if (wc_local_InitDownAbort(&state) != WC_NO_ERR_TRACE(BAD_STATE_E))
+        failed = 1;
+
+    value.c.count = 1;
+    WOLFSSL_ATOMIC_STORE(state, value.u);
+    if (wc_local_InitDownAbort(&state) != 0)
+        failed = 1;
+    value.u = WOLFSSL_ATOMIC_LOAD(state);
+    if (value.c.state != WC_INIT_STATE_INITED || value.c.count != 1)
+        failed = 1;
+
+    if (failed)
+        puts("wc_port white-box: cleanup-abort state checks failed");
+    return failed;
+}
+#endif
+
 int main(void)
 {
+    int failed = 0;
+
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("wc_port white-box\n");
     wb_strnstr();
     wb_cloexec_wrappers();
+#if defined(WOLF_CRYPTO_CB) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    failed = wb_init_cleanup_abort();
+#endif
     printf("  [wb] failures: %d\n", wb_fail);
-    /* Always 0: a non-zero exit makes the test harness discard the
-     * whole variant rather than record its coverage. */
-    return 0;
+    return failed;
 }

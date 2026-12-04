@@ -122,6 +122,15 @@ int main(void)
     idBig[sizeof(idBig) - 1] = 0x5A;
     XMEMSET(&key, 0, sizeof(key));
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* Invalid arguments stop before the key's temporary integers exist. */
+    if (wc_MakeSakkeRsk(&key, id, sizeof(id), NULL) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+        puts("sakke.c: wc_MakeSakkeRsk did not reject NULL output");
+        return 1;
+    }
+#endif
+
     if (wc_InitRng(&rng) != 0) wb_fail = 1;
     if (wc_InitSakkeKey_ex(&key, 128, ECC_SAKKE_1, NULL, INVALID_DEVID) != 0)
         wb_fail = 1;

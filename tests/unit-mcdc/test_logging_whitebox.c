@@ -241,6 +241,11 @@ static void wb_error_queue(void)
 
     wc_ClearErrorNodes();
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wc_SetErrorNodeMark() != 0)
+        wb_fail = 1;
+#endif
+
     /* get_abs_idx() via wc_PeekErrorNode(): (count==0)=T -> short circuit,
      * decision TRUE regardless of relative_idx. */
     ret = wc_PeekErrorNode(0, &file, &reason, &line);
@@ -249,6 +254,25 @@ static void wb_error_queue(void)
     if (wc_AddErrorNode(BAD_FUNC_ARG, 111, (char*)"synthetic reason",
             (char*)"synthetic.c") != 0)
         wb_fail = 1;
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        struct wc_error_entry* entry = get_entry(-1);
+
+        if (entry == NULL) {
+            wb_fail = 1;
+        }
+        else {
+            entry->marks = WOLFSSL_MAX_32BIT;
+            if (wc_SetErrorNodeMark() != 0 ||
+                    entry->marks != WOLFSSL_MAX_32BIT)
+                wb_fail = 1;
+            entry->marks = 0;
+            if (wc_SetErrorNodeMark() != 1 || wc_PopErrorNodesToMark() != 1)
+                wb_fail = 1;
+        }
+    }
+#endif
 
     /* (count==0)=F, (relative_idx >= count)=T -> decision TRUE via 2nd
      * operand. */

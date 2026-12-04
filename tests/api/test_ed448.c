@@ -227,6 +227,11 @@ int test_wc_ed448_init_id(void)
     ExpectIntEQ(wc_ed448_init_id(&key, NULL, 0, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(key.idLen, 0);
     wc_ed448_free(&key);
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    ExpectIntEQ(wc_ed448_init_id(&key, id, 0, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(key.idLen, 0);
+    wc_ed448_free(&key);
+#endif
     ExpectIntEQ(wc_ed448_init_id(&key, id, ED448_MAX_ID_LEN, NULL,
         INVALID_DEVID), 0);
     ExpectIntEQ(key.idLen, ED448_MAX_ID_LEN);

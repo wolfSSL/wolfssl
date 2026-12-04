@@ -1254,6 +1254,22 @@ int test_wc_HmacId_NoDevice(void)
     XFREE(bigKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
 #ifdef WOLF_CRYPTO_CB
+    {
+        word32 macSz = sizeof(mac);
+
+        ExpectIntEQ(wc_HmacInit_Label(&hmac, "hmac-key", NULL,
+            INVALID_DEVID), 0);
+        ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, NULL, 0), 0);
+        ExpectIntEQ(wc_HmacUpdate(&hmac, msg, sizeof(msg)),
+            WC_NO_ERR_TRACE(MISSING_KEY));
+        ExpectIntEQ(wc_HmacFinal(&hmac, mac), WC_NO_ERR_TRACE(MISSING_KEY));
+        ExpectIntEQ(wc_HmacGenerate_ex(&hmac, WC_SHA256, mac, &macSz, msg,
+            sizeof(msg), NULL, 0, NULL, INVALID_DEVID),
+            WC_NO_ERR_TRACE(MISSING_KEY));
+        ExpectIntEQ(hmac.idLen, 0);
+        ExpectIntGT(hmac.labelLen, 0);
+        wc_HmacFree(&hmac);
+    }
     ExpectIntEQ(wc_HmacInit_Id(&hmac, id, (int)sizeof(id), NULL,
         INVALID_DEVID), 0);
     ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, NULL, 0), 0);
