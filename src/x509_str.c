@@ -282,6 +282,12 @@ int wolfSSL_X509_STORE_CTX_init(WOLFSSL_X509_STORE_CTX* ctx,
         ctx->verify_cb = NULL;
         ctx->error = 0;
         ctx->error_depth = 0;
+        ctx->error_field = WC_CEV_FIELD_NONE;
+        ctx->error_condition = WC_CEV_COND_NONE;
+        ctx->error_role = WC_CEV_ROLE_CANDIDATE;
+        ctx->error_extOid = 0;
+        ctx->error_extOidData = NULL;
+        ctx->error_extOidSz = 0;
         ctx->discardSessionCerts = 0;
 
         if (ctx->param == NULL) {
@@ -603,7 +609,7 @@ static int X509StoreCheckCtxCrls(WOLFSSL_X509_STORE_CTX* ctx)
             /* Use the store's cm to verify the CRL. The caller-owned crl is
              * not modified. */
             ret = CheckCertCRLFromCm(ctx->store->cm, crl, cert,
-                    ctx->extraCa);
+                    ctx->extraCa, 0);
             if (ret == 0)
                 found = 1;
             else if (ret == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))
@@ -664,6 +670,94 @@ static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
     return ret;
 }
 
+/* The previous extension OID describes the error this overlay replaces. */
+static void StoreCtxClearExtOid(WOLFSSL_X509_STORE_CTX* ctx)
+{
+    ctx->error_extOid = 0;
+    ctx->error_extOidData = NULL;
+    ctx->error_extOidSz = 0;
+}
+
+/* Drop a previous certificate's failure. A later success must not report it. */
+static void StoreCtxClearDetail(WOLFSSL_X509_STORE_CTX* ctx)
+{
+    ctx->error_field = WC_CEV_FIELD_NONE;
+    ctx->error_condition = WC_CEV_COND_NONE;
+    ctx->error_role = WC_CEV_ROLE_CANDIDATE;
+    StoreCtxClearExtOid(ctx);
+}
+
+/* Name a chain failure and drop any extension OID from an earlier check. */
+static void StoreCtxSetChainDetail(WOLFSSL_X509_STORE_CTX* ctx, int condition,
+    int role)
+{
+    ctx->error_field = WC_CEV_FIELD_CHAIN;
+    ctx->error_condition = condition;
+    ctx->error_role = role;
+    StoreCtxClearExtOid(ctx);
+}
+
+/* Replace the store detail when err is a CRL result, a date result, or
+ * success. Other errors keep the detail copied from the parser. */
+static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
+{
+    if (err >= 0) {
+        ctx->error_field = WC_CEV_FIELD_NONE;
+        ctx->error_condition = WC_CEV_COND_NONE;
+        StoreCtxClearExtOid(ctx);
+        return;
+    }
+#ifdef HAVE_CRL
+    if (err == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
+        ctx->error_field = WC_CEV_FIELD_CRL_REVOKED;
+        ctx->error_condition = WC_CEV_COND_CERT_REVOKED;
+        StoreCtxClearExtOid(ctx);
+        return;
+    }
+    if (err == WC_NO_ERR_TRACE(CRL_MISSING)) {
+        ctx->error_field = WC_CEV_FIELD_CHAIN;
+        ctx->error_condition = WC_CEV_COND_CRL_MISSING;
+        StoreCtxClearExtOid(ctx);
+        return;
+    }
+    if (err == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
+        ctx->error_field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
+        ctx->error_condition = WC_CEV_COND_CRL_EXPIRED;
+        StoreCtxClearExtOid(ctx);
+        return;
+    }
+#endif
+    if (err == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
+        ctx->error_field = WC_CEV_FIELD_VALIDITY;
+        ctx->error_condition = WC_CEV_COND_CERT_EXPIRED;
+        StoreCtxClearExtOid(ctx);
+    }
+    else if (err == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
+        ctx->error_field = WC_CEV_FIELD_VALIDITY;
+        ctx->error_condition = WC_CEV_COND_CERT_NOT_YET_VALID;
+        StoreCtxClearExtOid(ctx);
+    }
+}
+
+/* Certificates already on the chain are below this one. Depth 0 is the
+ * end entity. A later certificate is a signer. */
+static int StoreCtxRole(WOLFSSL_X509_STORE_CTX* ctx)
+{
+    int depth = 0;
+
+    if (ctx == NULL) {
+        return WC_CEV_ROLE_CANDIDATE;
+    }
+    if (ctx->chain != NULL) {
+        depth = wolfSSL_sk_X509_num(ctx->chain);
+    }
+    depth += ctx->peerCertDepth;
+    if (depth > 0) {
+        return WC_CEV_ROLE_SIGNER;
+    }
+    return WC_CEV_ROLE_CANDIDATE;
+}
+
 /* Verify ctx->current_cert against the store.
  *
  * <cbRejected> is an out-parameter, never NULL. It is set to 1 when the
@@ -682,15 +776,34 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
     int crlRet = 0;
     int datesChecked = 0;
     int accepted = 0; /* callback accepted a cert that verified */
+    int savedField = WC_CEV_FIELD_NONE;
+    int savedCondition = WC_CEV_COND_NONE;
+    int savedRole = WC_CEV_ROLE_CANDIDATE;
+    word32 savedExtOid = 0;
+    byte savedExtBuf[WOLFSSL_ERROR_OID_SZ];
+    word32 savedExtSz = 0;
+    int hadCrl = 0;
     WOLFSSL_ENTER("X509StoreVerifyCert");
 
     *cbRejected = 0;
+    StoreCtxClearDetail(ctx);
 
     if (ctx->current_cert != NULL && ctx->current_cert->derCert != NULL) {
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet, ctx);
+        ctx->error_role = StoreCtxRole(ctx);
+        savedField = ctx->error_field;
+        savedCondition = ctx->error_condition;
+        savedRole = ctx->error_role;
+        savedExtOid = ctx->error_extOid;
+        savedExtSz = 0;
+        if ((ctx->error_extOidData != NULL) && (ctx->error_extOidSz > 0) &&
+                (ctx->error_extOidSz <= sizeof(savedExtBuf))) {
+            XMEMCPY(savedExtBuf, ctx->error_extOidData, ctx->error_extOidSz);
+            savedExtSz = ctx->error_extOidSz;
+        }
         datesChecked = (ret == WOLFSSL_SUCCESS) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
             (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
@@ -710,6 +823,8 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
         /* Revocation is reported before the dates, as OpenSSL does. */
         if (crlRet != 0) {
             SetupStoreCtxError(ctx, crlRet);
+            StoreCtxOverlayError(ctx, crlRet);
+            hadCrl = 1;
             if ((verifyCb == NULL) ||
                     (X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1)) {
                 return crlRet;
@@ -720,6 +835,15 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
         /* update return value with any date validation overrides */
         ret = X509StoreVerifyCertDate(ctx, ret);
     #endif
+        if (hadCrl) {
+            ctx->error_field = savedField;
+            ctx->error_condition = savedCondition;
+            ctx->error_role = savedRole;
+            WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
+                ctx->error_extOidData, ctx->error_extOidSz, savedExtOid,
+                (savedExtSz > 0) ? savedExtBuf : NULL, savedExtSz);
+        }
+        StoreCtxOverlayError(ctx, ret);
         SetupStoreCtxError(ctx, ret);
         if (verifyCb != NULL) {
             /* Snapshot the error so the rejection below can tell one the
@@ -765,7 +889,9 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
         ret = X509StoreVerifyCertDate(ctx, ret);
         /* Like OpenSSL, report a cert that verified only once. */
         if (!accepted || ret != WOLFSSL_SUCCESS) {
+            StoreCtxOverlayError(ctx, ret);
             SetupStoreCtxError(ctx, ret);
+            ctx->error_role = StoreCtxRole(ctx);
             ret = ret == WOLFSSL_SUCCESS ? 1 : 0;
             if (verifyCb != NULL) {
                 if (X509StoreCallVerifyCb(ctx, verifyCb, ret) == 1) {
@@ -792,6 +918,12 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
     WOLFSSL_X509* cur = ctx->current_cert;
     int err = ctx->error;
     int errDepth = ctx->error_depth;
+    int savedField = ctx->error_field;
+    int savedCondition = ctx->error_condition;
+    int savedRole = ctx->error_role;
+    word32 savedExtOid = ctx->error_extOid;
+    byte savedExtBuf[WOLFSSL_ERROR_OID_SZ];
+    word32 savedExtSz = 0;
     /* The current cert is not on the chain yet. */
     int depth = ctx->peerCertDepth + wolfSSL_sk_X509_num(ctx->chain) + 1;
 
@@ -805,14 +937,37 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
                 issuer->derCert->length) == 0) {
         return WOLFSSL_SUCCESS;
     }
+    savedExtSz = 0;
+    if ((ctx->error_extOidData != NULL) && (ctx->error_extOidSz > 0) &&
+            (ctx->error_extOidSz <= sizeof(savedExtBuf))) {
+        XMEMCPY(savedExtBuf, ctx->error_extOidData, ctx->error_extOidSz);
+        savedExtSz = ctx->error_extOidSz;
+    }
     ctx->current_cert = issuer;
     ctx->error = WOLFSSL_X509_V_OK;
     ctx->error_depth = depth;
-    if (X509StoreCallVerifyCb(ctx, verifyCb, 1) != 1)
+    /* A success report for the issuer must not carry the previous
+     * certificate's failure. */
+    StoreCtxClearDetail(ctx);
+    ctx->error_role = WC_CEV_ROLE_TRUST_ANCHOR;
+    if (X509StoreCallVerifyCb(ctx, verifyCb, 1) != 1) {
+        ctx->error_field = savedField;
+        ctx->error_condition = savedCondition;
+        ctx->error_role = savedRole;
+        WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
+            ctx->error_extOidData, ctx->error_extOidSz, savedExtOid,
+            (savedExtSz > 0) ? savedExtBuf : NULL, savedExtSz);
         return WOLFSSL_FAILURE;
+    }
     ctx->current_cert = cur;
     ctx->error = err;
     ctx->error_depth = errDepth;
+    ctx->error_field = savedField;
+    ctx->error_condition = savedCondition;
+    ctx->error_role = savedRole;
+    WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
+        ctx->error_extOidData, ctx->error_extOidSz, savedExtOid,
+        (savedExtSz > 0) ? savedExtBuf : NULL, savedExtSz);
     return WOLFSSL_SUCCESS;
 }
 
@@ -1045,6 +1200,8 @@ static int X509StoreCheckPathLen(WOLFSSL_X509_STORE_CTX* ctx,
             if (maxPathLen == 0) {
                 SetupStoreCtxError_ex(ctx,
                     WOLFSSL_X509_V_ERR_PATH_LENGTH_EXCEEDED, i);
+                StoreCtxSetChainDetail(ctx, WC_CEV_COND_CERT_PATH_LEN,
+                    WC_CEV_ROLE_SIGNER);
                 /* Allow an application verify callback to override, matching
                  * the INVALID_CA handling in wolfSSL_X509_verify_cert(). */
                 if (verifyCb != NULL &&
@@ -1111,6 +1268,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     }
 
     verifyCb = X509StoreGetVerifyCb(ctx);
+    /* A trusted self-signed certificate can succeed without the per-cert
+     * helper that clears the detail. Drop a previous failure first. */
+    StoreCtxClearDetail(ctx);
 
     /* Chain building mutates the working stack: caller-supplied intermediates
      * are appended and X509VerifyCertSetupRetry moves failed certs out of it.
@@ -1178,6 +1338,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
      * not even a trusted leaf: reject before building one. */
     if (ctx->depth < 0) {
         SetupStoreCtxError_ex(ctx, WOLFSSL_X509_V_ERR_CERT_CHAIN_TOO_LONG, 0);
+        StoreCtxSetChainDetail(ctx, WC_CEV_COND_TLS_CHAIN_TOO_LONG,
+            WC_CEV_ROLE_CANDIDATE);
         ret = WOLFSSL_FAILURE;
         goto exit;
     }
@@ -1213,6 +1375,10 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 /* error depth is current depth + 1 */
                 SetupStoreCtxError_ex(ctx, WOLFSSL_X509_V_ERR_INVALID_CA,
                                 (ctx->chain) ? (int)(ctx->chain->num + 1) : 1);
+                /* The issuer the peer sent is not a CA. Name it before the
+                 * callback, so a rejection does not keep an earlier result. */
+                StoreCtxSetChainDetail(ctx, WC_CEV_COND_CERT_NOT_CA,
+                    WC_CEV_ROLE_SIGNER);
                 if (verifyCb != NULL) {
                     ret = X509StoreCallVerifyCb(ctx, verifyCb, 0);
                     if (ret != WOLFSSL_SUCCESS) {
@@ -1339,6 +1505,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                      * attempt; the partial-chain fallback accepted the
                      * chain at a caller-trusted certificate. */
                     ctx->error = 0;
+                    StoreCtxClearDetail(ctx);
                     ret = WOLFSSL_SUCCESS;
                     /* The caller-trusted certificate terminates the path:
                      * it is the anchor, so stop here rather than falling
@@ -1408,6 +1575,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     /* the partial chain is accepted at a caller-trusted
                      * cert; clear the error from the failed verify */
                     ctx->error = 0;
+                    StoreCtxClearDetail(ctx);
                 }
                 anchorEndsPath = 1;
             }
@@ -1419,6 +1587,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
         else {
             SetupStoreCtxError_ex(ctx, WOLFSSL_X509_V_ERR_CERT_CHAIN_TOO_LONG,
                 wolfSSL_sk_X509_num(ctx->chain));
+            StoreCtxSetChainDetail(ctx, WC_CEV_COND_TLS_CHAIN_TOO_LONG,
+                StoreCtxRole(ctx));
             ret = WOLFSSL_FAILURE;
         }
     }
@@ -1451,6 +1621,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 ctx->error = WOLFSSL_X509_V_ERR_HOSTNAME_MISMATCH;
                 ctx->error_depth = 0;
                 ctx->current_cert = orig;
+                /* A waived path length or date stays on the context until
+                 * this check. Clear it so the callback sees this mismatch. */
+                StoreCtxClearDetail(ctx);
                 if (verifyCb == NULL ||
                         X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1) {
                     ret = WOLFSSL_FAILURE;
@@ -1464,6 +1637,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 ctx->error = WOLFSSL_X509_V_ERR_IP_ADDRESS_MISMATCH;
                 ctx->error_depth = 0;
                 ctx->current_cert = orig;
+                StoreCtxClearDetail(ctx);
                 if (verifyCb == NULL ||
                         X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1) {
                     ret = WOLFSSL_FAILURE;
@@ -1583,6 +1757,39 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
         if (ctx)
             return ctx->error_depth;
         return WOLFSSL_FATAL_ERROR;
+    }
+
+    int wolfSSL_X509_STORE_CTX_get_error_field(WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_field;
+        return 0;
+    }
+
+    int wolfSSL_X509_STORE_CTX_get_error_condition(WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_condition;
+        return 0;
+    }
+
+    int wolfSSL_X509_STORE_CTX_get_error_role(WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_role;
+        return 0;
+    }
+
+    const unsigned char* wolfSSL_X509_STORE_CTX_get_error_ext_oid(
+        WOLFSSL_X509_STORE_CTX* ctx, int* sz)
+    {
+        if (sz != NULL)
+            *sz = 0;
+        if ((ctx == NULL) || (ctx->error_extOidData == NULL))
+            return NULL;
+        if (sz != NULL)
+            *sz = (int)ctx->error_extOidSz;
+        return ctx->error_extOidData;
     }
 
 #ifdef OPENSSL_EXTRA

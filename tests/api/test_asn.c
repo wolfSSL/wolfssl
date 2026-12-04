@@ -2682,6 +2682,33 @@ int test_DecodeExtensions_der_boolean(void)
         0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
     ExpectIntEQ(cert.isCA, 0);
     wc_FreeDecodedCert(&cert);
+
+    /* cA TRUE and a negative pathLen INTEGER. The error stays ASN_PARSE_E.
+     * The condition names the negative integer. */
+    {
+        static const byte negPath[] = {
+            0x30, 0x06, 0x01, 0x01, 0xFF, 0x02, 0x01, 0x80
+        };
+        /* Positive 128. The 7-bit limit rejects it. That is not condition 35. */
+        static const byte bigPath[] = {
+            0x30, 0x07, 0x01, 0x01, 0xFF, 0x02, 0x02, 0x00, 0x80
+        };
+
+        wc_InitDecodedCert(&cert, negPath, (word32)sizeof(negPath), NULL);
+        ExpectIntEQ(DecodeExtensionType(negPath, (word32)sizeof(negPath),
+            BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(cert.certFailSet, 1);
+        ExpectIntEQ(cert.certFailError, WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(cert.certFailField, WC_CEV_FIELD_EXTENSION);
+        ExpectIntEQ(cert.certFailCondition, WC_CEV_COND_CERT_BC_PATHLEN);
+        wc_FreeDecodedCert(&cert);
+
+        wc_InitDecodedCert(&cert, bigPath, (word32)sizeof(bigPath), NULL);
+        ExpectIntEQ(DecodeExtensionType(bigPath, (word32)sizeof(bigPath),
+            BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(cert.certFailSet, 0);
+        wc_FreeDecodedCert(&cert);
+    }
 #endif
     return EXPECT_RESULT();
 }

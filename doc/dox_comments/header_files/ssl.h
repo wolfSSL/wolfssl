@@ -4088,7 +4088,10 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     \brief This function sets the verification method for remote peers and
     also allows a verify callback to be registered with the SSL context.
     The verify callback will be called only when a verification failure has
-    occurred.  If no verify callback is desired, the NULL pointer can be used
+    occurred. A certificate that fails to parse is also reported. When that
+    failure is ASN_PARSE_E, BUFFER_E, or MEMORY_E, the callback return does
+    not accept the certificate. If no verify callback is desired, the NULL
+    pointer can be used
     for verify_callback. The verification mode of peer certificates is a
     logically OR’d list of flags.  The possible flag values include:
     SSL_VERIFY_NONE Client mode: the client will not verify the certificate
@@ -6946,6 +6949,26 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_X509_STORE_CTX_get0_untrusted(
 /*!
     \ingroup CertsKeys
 
+    \brief Part of the certificate that failed this check.
+    enum wc_CertEventField. Returns 0 when ctx is NULL or the check
+    did not fail.
+
+    \return field enum wc_CertEventField
+
+    \param ctx certificate store context from the verify callback.
+
+    _Example_
+    \code
+    int field = wolfSSL_X509_STORE_CTX_get_error_field(ctx);
+    \endcode
+
+    \sa wolfSSL_X509_STORE_CTX_get_error
+*/
+int wolfSSL_X509_STORE_CTX_get_error_field(WOLFSSL_X509_STORE_CTX* ctx);
+
+/*!
+    \ingroup CertsKeys
+
     \brief Gets the host name check flags of a verify parameter, as set with
     wolfSSL_X509_VERIFY_PARAM_set_hostflags().
 
@@ -6993,6 +7016,147 @@ unsigned int wolfSSL_X509_VERIFY_PARAM_get_hostflags(
 */
 int wolfSSL_X509_check_ip(WOLFSSL_X509 *x, const unsigned char *chk,
     size_t chklen, unsigned int flags);
+
+/*!
+    \ingroup CertsKeys
+
+    \brief Stable condition number for the certificate check.
+    enum wc_CertEventCondition. Returns 0 when ctx is NULL.
+
+    \return condition enum wc_CertEventCondition
+
+    \param ctx certificate store context from the verify callback.
+
+    _Example_
+    \code
+    int condition = wolfSSL_X509_STORE_CTX_get_error_condition(ctx);
+    \endcode
+
+    \sa wolfSSL_X509_STORE_CTX_get_error_field
+*/
+int wolfSSL_X509_STORE_CTX_get_error_condition(WOLFSSL_X509_STORE_CTX* ctx);
+
+/*!
+    \ingroup CertsKeys
+
+    \brief Which certificate failed. enum wc_CertEventRole.
+    Returns 0 when ctx is NULL.
+
+    \return role enum wc_CertEventRole
+
+    \param ctx certificate store context from the verify callback.
+
+    _Example_
+    \code
+    int role = wolfSSL_X509_STORE_CTX_get_error_role(ctx);
+    \endcode
+
+    \sa wolfSSL_X509_STORE_CTX_get_error_field
+*/
+int wolfSSL_X509_STORE_CTX_get_error_role(WOLFSSL_X509_STORE_CTX* ctx);
+
+/*!
+    \ingroup CertsKeys
+
+    \brief Extension OID content octets for this failure.
+    Returns NULL when the failure is not an extension. *sz receives
+    the length. sz may be NULL.
+
+    \return pointer to the OID content octets, or NULL
+
+    \param ctx certificate store context from the verify callback.
+    \param sz optional length out-parameter.
+
+    _Example_
+    \code
+    int sz = 0;
+    const unsigned char* oid =
+        wolfSSL_X509_STORE_CTX_get_error_ext_oid(ctx, &sz);
+    \endcode
+
+    \sa wolfSSL_X509_STORE_CTX_get_error_field
+*/
+const unsigned char* wolfSSL_X509_STORE_CTX_get_error_ext_oid(
+    WOLFSSL_X509_STORE_CTX* ctx, int* sz);
+
+/*!
+    \ingroup CertsKeys
+
+    \brief Part of the CRL that failed. Valid during crlErrorCb.
+    enum wc_CertEventField. Returns 0 when crl is NULL.
+
+    \return field enum wc_CertEventField
+
+    \param crl CRL passed to crlErrorCb.
+
+    _Example_
+    \code
+    int field = wolfSSL_CRL_get_error_field(crl);
+    \endcode
+
+    \sa wolfSSL_CertManagerSetCRL_ErrorCb
+*/
+int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl);
+
+/*!
+    \ingroup CertsKeys
+
+    \brief Stable condition number for the CRL check. Valid during
+    crlErrorCb. enum wc_CertEventCondition. Returns 0 when crl is NULL.
+
+    \return condition enum wc_CertEventCondition
+
+    \param crl CRL passed to crlErrorCb.
+
+    _Example_
+    \code
+    int condition = wolfSSL_CRL_get_error_condition(crl);
+    \endcode
+
+    \sa wolfSSL_CRL_get_error_field
+*/
+int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl);
+
+/*!
+    \ingroup CertsKeys
+
+    \brief Role of the CRL in the check. Valid during crlErrorCb.
+    enum wc_CertEventRole. Returns 0 when crl is NULL.
+
+    \return role enum wc_CertEventRole
+
+    \param crl CRL passed to crlErrorCb.
+
+    _Example_
+    \code
+    int role = wolfSSL_CRL_get_error_role(crl);
+    \endcode
+
+    \sa wolfSSL_CRL_get_error_field
+*/
+int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl);
+
+/*!
+    \ingroup CertsKeys
+
+    \brief Extension OID content octets for this CRL failure.
+    Valid during crlErrorCb. Returns NULL when the failure is not
+    an extension. *sz receives the length. sz may be NULL.
+
+    \return pointer to the OID content octets, or NULL
+
+    \param crl CRL passed to crlErrorCb.
+    \param sz optional length out-parameter.
+
+    _Example_
+    \code
+    int sz = 0;
+    const unsigned char* oid = wolfSSL_CRL_get_error_ext_oid(crl, &sz);
+    \endcode
+
+    \sa wolfSSL_CRL_get_error_field
+*/
+const unsigned char* wolfSSL_CRL_get_error_ext_oid(WOLFSSL_CRL* crl, int* sz);
 
 /*!
     \ingroup CertsKeys
@@ -12851,6 +13015,39 @@ int wolfSSL_CertManagerLoadCRLBuffer(WOLFSSL_CERT_MANAGER* cm,
 */
 int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
                                  CbMissingCRL cb);
+
+/*!
+    \ingroup CertManager
+    \brief This function sets the CRL error callback. The callback runs when
+    a certificate is checked against a CRL and the check fails. It also runs
+    when a CRL fails while it is loaded. A non-zero return then accepts a
+    failed signature, a missing signer, or a past nextUpdate. A bad encoding
+    stays a failure. During the callback, wolfSSL_CRL_get_error_field and
+    the related getters name the failure.
+
+    \return SSL_SUCCESS returned upon successful execution of the function.
+    \return BAD_FUNC_ARG returned if the WOLFSSL_CERT_MANAGER structure is NULL.
+
+    \param cm the certificate manager.
+    \param cb the CRL error callback. NULL clears it.
+    \param ctx pointer passed to the callback.
+
+    _Example_
+    \code
+    int crl_err(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, void* ctx)
+    {
+        (void)cm;
+        (void)ctx;
+        (void)wolfSSL_CRL_get_error_field(crl);
+        return 0;
+    }
+    wolfSSL_CertManagerSetCRL_ErrorCb(cm, crl_err, NULL);
+    \endcode
+
+    \sa wolfSSL_CRL_get_error_field
+*/
+int wolfSSL_CertManagerSetCRL_ErrorCb(WOLFSSL_CERT_MANAGER* cm,
+                                      crlErrorCb cb, void* ctx);
 
 /*!
     \ingroup CertManager
