@@ -25237,8 +25237,12 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
                         cert->source);
                 if ((tbsParamsSz != sigAlgParamsSz) ||
                         (XMEMCMP(tbsParams, sigAlgParams, tbsParamsSz) != 0)) {
+                    /* The RSA-PSS OIDs match and the parameters differ.
+                     * The error stays ASN_PARSE_E. */
                     WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
                     ret = ASN_PARSE_E;
+                    CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
+                        WC_CEV_COND_CERT_SIG_ALG_MISMATCH);
                 }
             }
             if (ret == 0) {
@@ -25277,6 +25281,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             WOLFSSL_MSG("\tv1 and v2 certs not allowed extensions");
             WOLFSSL_ERROR_VERBOSE(ASN_VERSION_E);
             ret = ASN_VERSION_E;
+            CertFailSet(cert, ret, WC_CEV_FIELD_VERSION,
+                WC_CEV_COND_CERT_VERSION);
         }
     #endif
         if (ret == 0) {
@@ -27066,6 +27072,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             if (cert->version < 2) {
                 WOLFSSL_MSG("\tv1 and v2 certs not allowed extensions");
                 WOLFSSL_ERROR_VERBOSE(ASN_VERSION_E);
+                CertFailSet(cert, ASN_VERSION_E, WC_CEV_FIELD_VERSION,
+                    WC_CEV_COND_CERT_VERSION);
                 return ASN_VERSION_E;
             }
         #endif
@@ -41129,7 +41137,10 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     #ifdef WC_RSA_PSS
         /* Sanity check on parameters found */
         if (tbsParamsSz != sigParamsSz) {
+            /* The RSA-PSS parameters differ in length. The error stays
+             * ASN_PARSE_E. The flag names the mismatch. */
             WOLFSSL_MSG("CRL TBS and signature parameter sizes mismatch");
+            dcrl->crlSigAlgMismatch = 1;
             ret = ASN_PARSE_E;
         }
         else if ((tbsParamsSz > 0) &&
@@ -41139,7 +41150,9 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         }
         else if ((tbsParamsSz > 0) &&
                  (XMEMCMP(tbsParams, sigParams, (word32)tbsParamsSz) != 0)) {
+            /* The parameter bytes differ. The error stays ASN_PARSE_E. */
             WOLFSSL_MSG("CRL TBS and signature parameter mismatch");
+            dcrl->crlSigAlgMismatch = 1;
             ret = ASN_PARSE_E;
         }
     #endif
