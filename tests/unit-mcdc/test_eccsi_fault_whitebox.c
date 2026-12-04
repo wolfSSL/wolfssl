@@ -149,6 +149,39 @@ MCDC_FM_MAYBE_UNUSED static int wb_ea_addmod(const mp_int* a, const mp_int* b,
 #undef  mp_addmod
 #define mp_addmod(a, b, c, d)   wb_ea_addmod((a), (b), (c), (d))
 
+/* Constant time signing (ECCSI_SIGN_CT: fastmath or sp-math-all) computes the
+ * same s' = HE + r * SSK with mp_addmod_ct() and tests it without an early
+ * exit. Same modes, same one-shot behaviour: `a` is HE there too. */
+#if defined(USE_FAST_MATH) || defined(WOLFSSL_SP_MATH_ALL)
+MCDC_FM_MAYBE_UNUSED static int wb_ea_addmod_ct(mp_int* a, mp_int* b,
+    mp_int* m, mp_int* r)
+{
+    int mode = wb_ea_mode;
+    int err;
+
+    if (mode != WB_EA_OFF) {
+        wb_ea_mode = WB_EA_OFF;   /* one-shot */
+    }
+    if (mode == WB_EA_FAIL) {
+        return MCDC_FM_ERR;
+    }
+
+    err = mp_addmod_ct(a, b, m, r);
+    if (err == 0) {
+        if (mode == WB_EA_ZERO) {
+            mp_zero(r);
+        }
+        else if (mode == WB_EA_EQ) {
+            err = mp_copy(a, r);
+        }
+    }
+    return err;
+}
+
+#undef  mp_addmod_ct
+#define mp_addmod_ct(a, b, c, d)    wb_ea_addmod_ct((a), (b), (c), (d))
+#endif
+
 /* --------------------------------------------------------------------------
  * Value-forcing wc_ecc_gen_k() interposer for wc_SignEccsiHash()'s blinding
  * factor loop:
@@ -201,7 +234,9 @@ MCDC_FM_MAYBE_UNUSED static int wb_gk_gen_k(WC_RNG* rng, int size, mp_int* k,
  *
  * Step 5 runs after the ephemeral private scalar j has been generated. The
  * inversion is either blinded (wc_ecc_gen_k, mp_mulmod, mp_invmod, mp_mulmod)
- * and ends with s * j or, with SP assembly, is sp_ModDiv_order_256(). A failure
+ * and ends with s * j, is blinded with constant time multiplications
+ * (wc_ecc_gen_k, then mp_invmod_mont_ct between Montgomery multiplications)
+ * or, with SP assembly, is sp_ModDiv_order_256(). A failure
  * at any of these must be returned and must leave the blind and j erased.
  *
  * wb_s5_arm(op, n) fails the n-th call of that operation only. Every call is
@@ -221,7 +256,8 @@ MCDC_FM_MAYBE_UNUSED static int wb_gk_gen_k(WC_RNG* rng, int size, mp_int* k,
 #define WB_S5_MULMOD    2
 #define WB_S5_INVMOD    3
 #define WB_S5_SP_INV    4
-#define WB_S5_OPS       5
+#define WB_S5_INV_CT    5
+#define WB_S5_OPS       6
 
 static int  wb_s5_op = WB_S5_OFF;
 static long wb_s5_at = 0;
@@ -268,6 +304,18 @@ MCDC_FM_MAYBE_UNUSED static int wb_s5_invmod(const mp_int* a, const mp_int* m,
         return MCDC_FM_ERR;
     return mp_invmod(a, m, r);
 }
+
+#if defined(USE_FAST_MATH) || defined(WOLFSSL_SP_MATH_ALL)
+MCDC_FM_MAYBE_UNUSED static int wb_s5_inv_ct(mp_int* a, mp_int* m, mp_int* r,
+    mp_digit mp)
+{
+    if (wb_s5_hit(WB_S5_INV_CT))
+        return MCDC_FM_ERR;
+    return mp_invmod_mont_ct(a, m, r, mp);
+}
+#undef  mp_invmod_mont_ct
+#define mp_invmod_mont_ct(a, m, r, mp)  wb_s5_inv_ct((a), (m), (r), (mp))
+#endif
 
 #undef  wc_ecc_gen_k
 #define wc_ecc_gen_k(g, sz, k, o)   wb_s5_gen_k((g), (sz), (k), (o))
@@ -444,10 +492,16 @@ static void wb_gen_sig_reject(WC_RNG* rng)
                     WC_SHA256_DIGEST_SIZE, sg, &z);
             wb_ea_mode = WB_EA_OFF;
             printf("  [wb] gen_sig reject mode %d -> %d\n", mode, e);
+            /* A rejected s' retries and signs; a failed add is returned. */
+            if ((mode == WB_EA_FAIL) ? (e == 0) : (e != 0)) {
+                WB_NOTE("gen_sig reject: unexpected result");
+                wb_fail = 1;
+            }
         }
 
         /* Blinding factor loop: one zero draw retries and signs; zero draws
-         * every time stop at the cap with RNG_FAILURE_E. */
+         * every time stop at the cap with RNG_FAILURE_E. Both the blinded and
+         * the constant time inversions draw a blinding factor. */
         for (mode = WB_GK_ZERO; mode <= WB_GK_ZERO_ALL; mode++) {
             byte   sg[257];
             word32 z = (word32)sizeof(sg);
@@ -573,6 +627,7 @@ static void wb_sign_step5_faults(WC_RNG* rng)
     long       nMulmod;
     long       nInvmod;
     long       nSpInv;
+    long       nInvCt;
     int        e;
 
     mcdc_fm_disarm();
@@ -608,12 +663,14 @@ static void wb_sign_step5_faults(WC_RNG* rng)
     nMulmod = wb_s5_cnt[WB_S5_MULMOD];
     nInvmod = wb_s5_cnt[WB_S5_INVMOD];
     nSpInv  = wb_s5_cnt[WB_S5_SP_INV];
+    nInvCt  = wb_s5_cnt[WB_S5_INV_CT];
     if (e != 0) {
         printf("  [wb] FAIL step 5 baseline sign -> %d\n", e);
         wb_error = 1;
         goto done;
     }
-    if (((nInvmod > 0) && !mp_iszero(&k.tmp)) || !wb_s5_j_erased(&k)) {
+    if ((((nInvmod > 0) || (nInvCt > 0)) && !mp_iszero(&k.tmp)) ||
+            !wb_s5_j_erased(&k)) {
         printf("  [wb] FAIL step 5 baseline: secrets not erased\n");
         wb_error = 1;
     }
@@ -637,9 +694,18 @@ static void wb_sign_step5_faults(WC_RNG* rng)
         WB_NOTE("step 5: SP constant time division");
         wb_s5_check(&k, rng, msg, msgSz, "divide", WB_S5_SP_INV, nSpInv, 0);
     }
+    else if ((nInvCt == 1) && (nInvmod == 0) && (nSpInv == 0) &&
+             (nGenK >= 1)) {
+        /* Blinded inversion between constant time Montgomery
+         * multiplications. The last wc_ecc_gen_k makes the blind. */
+        WB_NOTE("step 5: blinded constant time inversion");
+        wb_s5_check(&k, rng, msg, msgSz, "gen blind", WB_S5_GEN_K, nGenK, 1);
+        wb_s5_check(&k, rng, msg, msgSz, "invert", WB_S5_INV_CT, nInvCt, 1);
+    }
     else {
         printf("  [wb] FAIL step 5: unexpected calls gen_k=%ld mulmod=%ld "
-               "invmod=%ld sp_inv=%ld\n", nGenK, nMulmod, nInvmod, nSpInv);
+               "invmod=%ld sp_inv=%ld inv_ct=%ld\n", nGenK, nMulmod, nInvmod, nSpInv,
+               nInvCt);
         wb_error = 1;
     }
 

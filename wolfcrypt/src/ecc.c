@@ -11843,6 +11843,58 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
 #ifdef HAVE_ECC_CHECK_PUBKEY_ORDER
 
 #ifndef WOLFSSL_SP_MATH
+/* Multiply a point by a public scalar: R = k * G, mapped to affine.
+ *
+ * Not constant time - k and G must be public. Uses Shamir's trick with a zero
+ * second scalar when available, which is faster than the constant time
+ * scalar multiplication.
+ *
+ * @param [in]  k        Scalar. Public.
+ * @param [in]  G        Point to multiply. Public. Not in Montgomery form.
+ * @param [out] R        Result point.
+ * @param [in]  a        Curve parameter a.
+ * @param [in]  modulus  Modulus of the curve field.
+ * @param [in]  heap     Heap hint for dynamic memory allocation.
+ * @return  MP_OKAY on success.
+ */
+static int ecc_mulmod_public(mp_int* k, ecc_point* G, ecc_point* R, mp_int* a,
+    mp_int* modulus, void* heap)
+{
+#if defined(ECC_SHAMIR) && !defined(WOLFSSL_ATECC508A) && \
+    !defined(WOLFSSL_ATECC608A) && !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(WOLFSSL_NO_ECC_SW) && !defined(WOLFSSL_KCAPI_ECC) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+    int err = MP_OKAY;
+    DECL_MP_INT_SIZE_DYN(zero, mp_bitsused(modulus), MAX_ECC_BITS_USE);
+
+    NEW_MP_INT_SIZE(zero, mp_bitsused(modulus), heap, DYNAMIC_TYPE_ECC);
+#ifdef MP_INT_SIZE_CHECK_NULL
+    if (zero == NULL) {
+        err = MEMORY_E;
+    }
+#endif
+    if (err == MP_OKAY) {
+        err = INIT_MP_INT_SIZE(zero, mp_bitsused(modulus));
+    }
+    if (err == MP_OKAY) {
+        /* k * G + 0 * G */
+    #ifdef FP_ECC
+        /* Don't cache arbitrary points - fixed point tables also limit the
+         * scalar size. */
+        err = normal_ecc_mul2add(G, k, G, zero, R, a, modulus, heap);
+    #else
+        err = ecc_mul2add(G, k, G, zero, R, a, modulus, heap);
+    #endif
+        mp_clear(zero);
+    }
+    FREE_MP_INT_SIZE(zero, heap, DYNAMIC_TYPE_ECC);
+
+    return err;
+#else
+    return wc_ecc_mulmod_ex(k, G, R, a, modulus, 1, heap);
+#endif
+}
+
 /* validate order * pubkey = point at infinity, 0 on success */
 static int ecc_check_pubkey_order(ecc_key* key, ecc_point* pubkey, mp_int* a,
         mp_int* prime, mp_int* order)
@@ -11897,7 +11949,8 @@ static int ecc_check_pubkey_order(ecc_key* key, ecc_point* pubkey, mp_int* a,
 #endif
 #endif
 #if !defined(WOLFSSL_SP_MATH)
-            err = wc_ecc_mulmod_ex(order, pubkey, inf, a, prime, 1, key->heap);
+            /* Order and public key are public. */
+            err = ecc_mulmod_public(order, pubkey, inf, a, prime, key->heap);
         if (err == MP_OKAY && !wc_ecc_point_is_at_infinity(inf))
             err = ECC_INF_E;
 #else
@@ -15384,24 +15437,24 @@ static int accel_fp_mul2add(int idx1, int idx2,
 
           /* double if not first */
           if (!first) {
-             if ((err = ecc_projective_dbl_point_safe(R, R, a, modulus,
-                                                              mp)) != MP_OKAY) {
+             if ((err = _ecc_projective_dbl_point_safe(R, R, a, modulus,
+                                                           mp, 0)) != MP_OKAY) {
                 break;
              }
 
              /* add if not first, otherwise copy */
              if (zA) {
-                if ((err = ecc_projective_add_point_safe(R,
+                if ((err = _ecc_projective_add_point_safe(R,
                                              fp_cache[idx1].LUT[zA], R, a,
-                                             modulus, mp, &first)) != MP_OKAY) {
+                                          modulus, mp, &first, 0)) != MP_OKAY) {
                    break;
                 }
              }
 
              if (zB && first == 0) {
-                if ((err = ecc_projective_add_point_safe(R,
+                if ((err = _ecc_projective_add_point_safe(R,
                                              fp_cache[idx2].LUT[zB], R, a,
-                                             modulus, mp, &first)) != MP_OKAY) {
+                                          modulus, mp, &first, 0)) != MP_OKAY) {
                    break;
                 }
              }
@@ -15425,9 +15478,9 @@ static int accel_fp_mul2add(int idx1, int idx2,
                     first = 0;
              }
              if (zB && first == 0) {
-                if ((err = ecc_projective_add_point_safe(R,
+                if ((err = _ecc_projective_add_point_safe(R,
                                         fp_cache[idx2].LUT[zB], R, a,
-                                        modulus, mp, &first)) != MP_OKAY){
+                                        modulus, mp, &first, 0)) != MP_OKAY){
                    break;
                 }
              } else if (zB && first == 1) {
