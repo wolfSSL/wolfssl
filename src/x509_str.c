@@ -1375,6 +1375,10 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 /* error depth is current depth + 1 */
                 SetupStoreCtxError_ex(ctx, WOLFSSL_X509_V_ERR_INVALID_CA,
                                 (ctx->chain) ? (int)(ctx->chain->num + 1) : 1);
+                /* The issuer the peer sent is not a CA. Name it before the
+                 * callback, so a rejection does not keep an earlier result. */
+                StoreCtxSetChainDetail(ctx, WC_CEV_COND_CERT_NOT_CA,
+                    WC_CEV_ROLE_SIGNER);
                 if (verifyCb != NULL) {
                     ret = X509StoreCallVerifyCb(ctx, verifyCb, 0);
                     if (ret != WOLFSSL_SUCCESS) {

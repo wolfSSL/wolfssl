@@ -4083,6 +4083,9 @@ int test_X509_STORE_untrusted(void)
 
 static int last_errcode;
 static int last_errdepth;
+static int last_field;
+static int last_condition;
+static int last_role;
 
 static int X509Callback(int ok, X509_STORE_CTX *ctx)
 {
@@ -4090,6 +4093,9 @@ static int X509Callback(int ok, X509_STORE_CTX *ctx)
     if (!ok) {
         last_errcode  = X509_STORE_CTX_get_error(ctx);
         last_errdepth = X509_STORE_CTX_get_error_depth(ctx);
+        last_field = X509_STORE_CTX_get_error_field(ctx);
+        last_condition = X509_STORE_CTX_get_error_condition(ctx);
+        last_role = X509_STORE_CTX_get_error_role(ctx);
     }
     /* Always return OK to allow verification to continue.*/
     return 1;
@@ -4114,6 +4120,9 @@ int test_X509_STORE_InvalidCa(void)
 
     last_errcode = 0;
     last_errdepth = 0;
+    last_field = WC_CEV_FIELD_NONE;
+    last_condition = WC_CEV_COND_NONE;
+    last_role = WC_CEV_ROLE_CANDIDATE;
 
     ExpectTrue((fp = XFOPEN(srvfile, "rb"))
             != XBADFILE);
@@ -4141,6 +4150,10 @@ int test_X509_STORE_InvalidCa(void)
     ExpectIntEQ(X509_verify_cert(ctx), 1);
     ExpectIntEQ(last_errcode, X509_V_ERR_INVALID_CA);
     (void)last_errdepth;
+    /* The callback saw the issuer that is not a CA. */
+    ExpectIntEQ(last_field, WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(last_condition, WC_CEV_COND_CERT_NOT_CA);
+    ExpectIntEQ(last_role, WC_CEV_ROLE_SIGNER);
     /* Defense in depth: ctx->error must not be clobbered back to X509_V_OK
      * by the later successful verification of the intermediate against the
      * trusted root.  The worst-seen error must persist. */
@@ -4175,6 +4188,9 @@ int test_X509_STORE_InvalidCa_CtxCallback(void)
 
     last_errcode = 0;
     last_errdepth = 0;
+    last_field = WC_CEV_FIELD_NONE;
+    last_condition = WC_CEV_COND_NONE;
+    last_role = WC_CEV_ROLE_CANDIDATE;
 
     ExpectTrue((fp = XFOPEN(srvfile, "rb"))
             != XBADFILE);
@@ -4204,6 +4220,9 @@ int test_X509_STORE_InvalidCa_CtxCallback(void)
     /* ...and it must actually have been handed the INVALID_CA error. */
     ExpectIntEQ(last_errcode, X509_V_ERR_INVALID_CA);
     (void)last_errdepth;
+    ExpectIntEQ(last_field, WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(last_condition, WC_CEV_COND_CERT_NOT_CA);
+    ExpectIntEQ(last_role, WC_CEV_ROLE_SIGNER);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_INVALID_CA);
 
     X509_free(cert);
@@ -4252,6 +4271,10 @@ int test_X509_STORE_InvalidCa_NoCallback(void)
     /* No verify callback: verification must fail on CA:FALSE issuer. */
     ExpectIntNE(X509_verify_cert(ctx), 1);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_INVALID_CA);
+    ExpectIntEQ(X509_STORE_CTX_get_error_field(ctx), WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(X509_STORE_CTX_get_error_condition(ctx),
+        WC_CEV_COND_CERT_NOT_CA);
+    ExpectIntEQ(X509_STORE_CTX_get_error_role(ctx), WC_CEV_ROLE_SIGNER);
 
     X509_free(cert);
     X509_STORE_free(str);
