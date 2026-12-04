@@ -1221,13 +1221,12 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
                 return DUPE_ENTRY_E;
             }
 
+            ret = CompareCRLnumber(crle, curr);
             /* An unverified entry was stored so it can be checked again.
-             * Its CRL Number is not a reason to reject a later CRL. */
-            if (curr->verified <= 0) {
+             * A smaller number on that entry does not reject a later CRL.
+             * The same number is still a duplicate. */
+            if ((ret == MP_LT) && (curr->verified <= 0)) {
                 ret = MP_GT;
-            }
-            else {
-                ret = CompareCRLnumber(crle, curr);
             }
             /* Error out if the CRL we're attempting to add isn't more
              * authoritative than the existing entry */
