@@ -1676,6 +1676,131 @@ int test_ocsp_status_request_scr(void)
 }
 #endif
 
+#if defined(HAVE_OCSP) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) &&     \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(WOLFSSL_NO_TLS12) &&  \
+    !defined(NO_PSK) && defined(HAVE_ECC) && defined(HAVE_AES_CBC) &&          \
+    !defined(NO_AES) && defined(WOLFSSL_AES_128) && !defined(NO_SHA256) &&     \
+    !defined(NO_HMAC)
+static const byte test_ocsp_psk_key[] = {
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+    0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f
+};
+static const char test_ocsp_psk_id[] = "ocsp_psk_client";
+
+static unsigned int test_ocsp_psk_client_cb(WOLFSSL* ssl, const char* hint,
+    char* identity, unsigned int id_max_len, unsigned char* key,
+    unsigned int key_max_len)
+{
+    (void)ssl;
+    (void)hint;
+    if (id_max_len <= XSTRLEN(test_ocsp_psk_id) ||
+            key_max_len < sizeof(test_ocsp_psk_key))
+        return 0;
+    XSTRNCPY(identity, test_ocsp_psk_id, id_max_len);
+    XMEMCPY(key, test_ocsp_psk_key, sizeof(test_ocsp_psk_key));
+    return (unsigned int)sizeof(test_ocsp_psk_key);
+}
+
+static unsigned int test_ocsp_psk_server_cb(WOLFSSL* ssl, const char* id,
+    unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    if (id == NULL || key_max_len < sizeof(test_ocsp_psk_key) ||
+            XSTRCMP(id, test_ocsp_psk_id) != 0)
+        return 0;
+    XMEMCPY(key, test_ocsp_psk_key, sizeof(test_ocsp_psk_key));
+    return (unsigned int)sizeof(test_ocsp_psk_key);
+}
+
+#ifdef OPENSSL_ALL
+static int test_ocsp_psk_status_cb_calls;
+
+static int test_ocsp_psk_status_cb(WOLFSSL* ssl, void* arg)
+{
+    byte* buf;
+
+    (void)arg;
+    test_ocsp_psk_status_cb_calls++;
+    buf = (byte*)XMALLOC(sizeof(resp_rid_bykey), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (buf == NULL)
+        return SSL_TLSEXT_ERR_ALERT_FATAL;
+    XMEMCPY(buf, resp_rid_bykey, sizeof(resp_rid_bykey));
+    SSL_set_tlsext_status_ocsp_resp(ssl, buf, (long)sizeof(resp_rid_bykey));
+    return SSL_TLSEXT_ERR_OK;
+}
+#endif
+
+/* A server that negotiates a PSK suite sends no Certificate, so it must not
+ * send a CertificateStatus either, whether or not it has a certificate. */
+int test_ocsp_status_request_psk_suite(void)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    int loadCert;
+
+    for (loadCert = 0; loadCert <= 1; loadCert++) {
+#ifndef OPENSSL_ALL
+        if (loadCert)
+            break;
+#endif
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_ctx.c_ciphers = test_ctx.s_ciphers = "ECDHE-PSK-AES128-CBC-SHA256";
+        if (!loadCert) {
+            /* PSK-only server: no certificate or key loaded. */
+            ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_2_server_method()));
+            if (ctx_s != NULL) {
+                wolfSSL_SetIORecv(ctx_s, test_memio_read_cb);
+                wolfSSL_SetIOSend(ctx_s, test_memio_write_cb);
+            }
+            ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_s,
+                test_ctx.s_ciphers), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        wolfSSL_set_psk_client_callback(ssl_c, test_ocsp_psk_client_cb);
+        wolfSSL_set_psk_server_callback(ssl_s, test_ocsp_psk_server_cb);
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseOCSPStapling(ssl_c, WOLFSSL_CSR_OCSP, 0),
+            WOLFSSL_SUCCESS);
+#ifdef OPENSSL_ALL
+        test_ocsp_psk_status_cb_calls = 0;
+        if (loadCert) {
+            ExpectIntEQ(SSL_CTX_set_tlsext_status_cb(ctx_s,
+                test_ocsp_psk_status_cb), SSL_SUCCESS);
+        }
+#endif
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(ssl_s->options.usingPSK_cipher, 1);
+#ifdef OPENSSL_ALL
+        ExpectIntEQ(test_ocsp_psk_status_cb_calls, 0);
+#endif
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+
+    return EXPECT_RESULT();
+}
+#else
+int test_ocsp_status_request_psk_suite(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
+
 #if !defined(NO_SHA) && defined(OPENSSL_ALL) && defined(HAVE_OCSP) &&          \
     !defined(WOLFSSL_SM3) && !defined(WOLFSSL_SM2) && !defined(NO_RSA)
 int test_ocsp_certid_enc_dec(void)
