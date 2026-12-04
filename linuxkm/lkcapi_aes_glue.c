@@ -403,7 +403,8 @@
     defined(LINUXKM_LKCAPI_REGISTER_AESGCM) || \
     defined(LINUXKM_LKCAPI_REGISTER_AESGCM_RFC4106) || \
     defined(LINUXKM_LKCAPI_REGISTER_AESCCM) || \
-    defined(LINUXKM_LKCAPI_REGISTER_AESCCM_RFC4309)
+    defined(LINUXKM_LKCAPI_REGISTER_AESCCM_RFC4309) || \
+    defined(LINUXKM_LKCAPI_REGISTER_AESXTS)
     #define LINUXKM_LKCAPI_NEED_AES_COMMON_FUNCS
 #endif
 
@@ -447,7 +448,7 @@ struct km_AesCtx {
 
 static void km_AesExitCommon(struct km_AesCtx * ctx);
 
-static int km_AesInitCommon(
+static WC_MAYBE_UNUSED int km_AesInitCommon(
     struct km_AesCtx * ctx,
     const char * name,
     int need_decryption)
@@ -567,7 +568,7 @@ out:
 static inline void *wc_linuxkm_alloc_for_req(size_t size, u32 req_flags)
 {
     return kmalloc(WC_LINUXKM_ROUND_UP_P_OF_2(size),
-                   (req_flags & CRYPTO_TFM_REQ_MAY_SLEEP) ?
+                   ((req_flags & CRYPTO_TFM_REQ_MAY_SLEEP) && wc_linuxkm_can_block()) ?
                    GFP_NOIO : GFP_ATOMIC);
 }
 
@@ -606,7 +607,7 @@ static inline int wc_linuxkm_sg_span_is_mappable(struct scatterlist *sg,
     return 0;
 }
 
-static int km_AesGet(struct km_AesCtx *ctx, int decrypt_p, int copy_p,
+static WC_MAYBE_UNUSED int km_AesGet(struct km_AesCtx *ctx, int decrypt_p, int copy_p,
                      u32 req_flags, Aes **aes) {
     Aes *ret;
 
@@ -682,7 +683,7 @@ static void km_AesFree(Aes **aes) {
     *aes = NULL;
 }
 
-static void km_AesExitCommon(struct km_AesCtx * ctx)
+static WC_MAYBE_UNUSED void km_AesExitCommon(struct km_AesCtx * ctx)
 {
     if (ctx->aes_encrypt) {
         km_AesFree(&ctx->aes_encrypt);
