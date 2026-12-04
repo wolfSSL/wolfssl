@@ -95302,6 +95302,7 @@ typedef struct {
     const char* keyFile;         /* matching ML-DSA private key, PKCS#8 DER */
     int         hashOID;         /* message-digest algorithm for signed attrs */
     int         noSignedAttribs; /* 1: exercise the pure-eContent path */
+    int         expRet;          /* expected encode error, 0 for success */
 } pkcs7MlDsaVector;
 
 #if defined(WOLFSSL_SHA3) && \
@@ -95398,15 +95399,30 @@ static wc_test_ret_t pkcs7signed_mldsa_test(void)
      * paired with ML-DSA-44 (NIST level 2), where the message-digest strength
      * matches the signature; pairing it with the stronger levels would weaken
      * the content binding, so it is intentionally not used there. */
-    pkcs7MlDsaVector vectors[12];
+    pkcs7MlDsaVector vectors[16];
     testSz = 0;
     XMEMSET(vectors, 0, sizeof(vectors));
 
 #ifndef WOLFSSL_NO_ML_DSA_44
+    #if defined(WOLFSSL_SHA512) || !defined(NO_SHA256)
     vectors[testSz].certFile = MLDSA_CERT("44");
     vectors[testSz].keyFile  = MLDSA_KEY("44");
     vectors[testSz].hashOID  = MLDSA_TEST_HASH;
     testSz++;
+    #endif
+    #ifndef NO_SHA256
+    vectors[testSz].certFile = MLDSA_CERT("44");
+    vectors[testSz].keyFile  = MLDSA_KEY("44");
+    vectors[testSz].hashOID  = SHA256h;
+    testSz++;
+    #endif
+    #ifdef WOLFSSL_SHA224
+    vectors[testSz].certFile = MLDSA_CERT("44");
+    vectors[testSz].keyFile  = MLDSA_KEY("44");
+    vectors[testSz].hashOID  = SHA224h;
+    vectors[testSz].expRet   = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    testSz++;
+    #endif
     #if defined(WOLFSSL_SHA3) && defined(WOLFSSL_SHAKE256)
     vectors[testSz].certFile = MLDSA_CERT("44");
     vectors[testSz].keyFile  = MLDSA_KEY("44");
@@ -95421,10 +95437,25 @@ static wc_test_ret_t pkcs7signed_mldsa_test(void)
     #endif
 #endif
 #ifndef WOLFSSL_NO_ML_DSA_65
+    #ifdef WOLFSSL_SHA512
     vectors[testSz].certFile = MLDSA_CERT("65");
     vectors[testSz].keyFile  = MLDSA_KEY("65");
     vectors[testSz].hashOID  = MLDSA_TEST_HASH;
     testSz++;
+    #endif
+    #ifdef WOLFSSL_SHA384
+    vectors[testSz].certFile = MLDSA_CERT("65");
+    vectors[testSz].keyFile  = MLDSA_KEY("65");
+    vectors[testSz].hashOID  = SHA384h;
+    testSz++;
+    #endif
+    #ifndef NO_SHA256
+    vectors[testSz].certFile = MLDSA_CERT("65");
+    vectors[testSz].keyFile  = MLDSA_KEY("65");
+    vectors[testSz].hashOID  = SHA256h;
+    vectors[testSz].expRet   = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    testSz++;
+    #endif
     #if defined(WOLFSSL_SHA3) && defined(WOLFSSL_SHAKE256)
     vectors[testSz].certFile = MLDSA_CERT("65");
     vectors[testSz].keyFile  = MLDSA_KEY("65");
@@ -95433,10 +95464,32 @@ static wc_test_ret_t pkcs7signed_mldsa_test(void)
     #endif
 #endif
 #ifndef WOLFSSL_NO_ML_DSA_87
+    #ifdef WOLFSSL_SHA512
     vectors[testSz].certFile = MLDSA_CERT("87");
     vectors[testSz].keyFile  = MLDSA_KEY("87");
     vectors[testSz].hashOID  = MLDSA_TEST_HASH;
     testSz++;
+    #endif
+    #if defined(WOLFSSL_SHA3) && defined(WOLFSSL_SHAKE256)
+    vectors[testSz].certFile = MLDSA_CERT("87");
+    vectors[testSz].keyFile  = MLDSA_KEY("87");
+    vectors[testSz].hashOID  = SHAKE256h;
+    testSz++;
+    #endif
+    #ifdef WOLFSSL_SHA384
+    vectors[testSz].certFile = MLDSA_CERT("87");
+    vectors[testSz].keyFile  = MLDSA_KEY("87");
+    vectors[testSz].hashOID  = SHA384h;
+    vectors[testSz].expRet   = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    testSz++;
+    #endif
+    #ifndef NO_SHA
+    vectors[testSz].certFile = MLDSA_CERT("87");
+    vectors[testSz].keyFile  = MLDSA_KEY("87");
+    vectors[testSz].hashOID  = SHAh;
+    vectors[testSz].expRet   = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    testSz++;
+    #endif
 #endif
 
     /* Additionally exercise the no-signed-attributes (pure eContent) encode and
@@ -95523,6 +95576,13 @@ static wc_test_ret_t pkcs7signed_mldsa_test(void)
         }
 
         encodedSz = wc_PKCS7_EncodeSignedData(pkcs7, out, FOURK_BUF * 5);
+        if (vectors[i].expRet != 0) {
+            if (encodedSz != vectors[i].expRet)
+                ERROR_OUT(WC_TEST_RET_ENC_I(i), out_lbl);
+            wc_PKCS7_Free(pkcs7);
+            pkcs7 = NULL;
+            continue;
+        }
         if (encodedSz <= 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(encodedSz), out_lbl);
 
@@ -95689,6 +95749,47 @@ static wc_test_ret_t pkcs7signed_mldsa_test(void)
 
     wc_PKCS7_Free(pkcs7);
     pkcs7 = NULL;
+
+#if !defined(WOLFSSL_NO_ML_DSA_87) && defined(WOLFSSL_SHA512) && \
+    defined(WOLFSSL_SHA384)
+    /* OpenSSL SignedData (no certificates) over valid signed attributes: the
+     * SHA-512 one verifies, the SHA-384 one is too weak for ML-DSA-87. */
+    f = XFOPEN(MLDSA_CERT("87"), "rb");
+    if (f == NULL)
+        ERROR_OUT(WC_TEST_RET_ENC_ERRNO, out_lbl);
+    certSz = (word32)XFREAD(cert, 1, FOURK_BUF * 2, f);
+    XFCLOSE(f);
+    f = NULL;
+    if (certSz == 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out_lbl);
+
+    for (i = 0; i < 2; i++) {
+        f = XFOPEN((i == 0) ?
+            CERT_ROOT "mldsa" CERT_PATH_SEP "cms-mldsa87-sha512.der" :
+            CERT_ROOT "mldsa" CERT_PATH_SEP "cms-mldsa87-sha384.der", "rb");
+        if (f == NULL)
+            ERROR_OUT(WC_TEST_RET_ENC_ERRNO, out_lbl);
+        encodedSz = (int)XFREAD(out, 1, FOURK_BUF * 5, f);
+        XFCLOSE(f);
+        f = NULL;
+        if (encodedSz <= 0)
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out_lbl);
+
+        pkcs7 = wc_PKCS7_New(HEAP_HINT, devId);
+        if (pkcs7 == NULL)
+            ERROR_OUT(WC_TEST_RET_ENC_ERRNO, out_lbl);
+        ret = wc_PKCS7_InitWithCert(pkcs7, cert, certSz);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out_lbl);
+        ret = wc_PKCS7_VerifySignedData(pkcs7, out, (word32)encodedSz);
+        if (ret != ((i == 0) ? 0 : WC_NO_ERR_TRACE(SIG_VERIFY_E)))
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), out_lbl);
+        if (i == 0 && pkcs7->hashOID != SHA512h)
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out_lbl);
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+    }
+#endif
 
     ret = 0;
 
