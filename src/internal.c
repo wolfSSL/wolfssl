@@ -25459,6 +25459,8 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
                 ssl->encrypt.state = CIPHER_STATE_BEGIN;
                 WOLFSSL_ERROR_VERBOSE(ASYNC_OP_E);
                 return ASYNC_OP_E;
+            #elif defined(WOLFSSL_ASYNC_CIPHER_POLL)
+                return wolfSSL_AsyncCipherPollCheck(ssl, &ssl->encrypt.state);
             #else
                 return ret;
             #endif
@@ -25970,6 +25972,8 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input, word16 sz)
                 ssl->decrypt.state = CIPHER_STATE_BEGIN;
                 WOLFSSL_ERROR_VERBOSE(ASYNC_OP_E);
                 return ASYNC_OP_E;
+            #elif defined(WOLFSSL_ASYNC_CIPHER_POLL)
+                return wolfSSL_AsyncCipherPollCheck(ssl, &ssl->decrypt.state);
             #else
                 return ret;
             #endif
@@ -50053,6 +50057,46 @@ int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev)
 
     return ret;
 }
+
+#ifdef WOLFSSL_ASYNC_CIPHER_POLL
+/* Check that the record cipher op that just pended will be completed by the
+ * poll.
+ *
+ * The record layer resumes a pended record cipher at CIPHER_STATE_END and
+ * uses the output buffer as filled, so only wc_CryptoCb_Poll() can finish
+ * the op. That happens only when the object's async device was routed to
+ * poll completion (cryptocbDevId set in wolfAsync_DevCtxInit). An op that
+ * pends on an unrouted device (for example a device found by
+ * WOLF_CRYPTO_CB_FIND for an object initialized with INVALID_DEVID, or a
+ * PK record processing callback) is never completed: wolfSSL_AsyncPop()
+ * would drop its event and the record would be used without the cipher, or
+ * its tag check, ever running. Fail closed instead.
+ *
+ * ssl    The SSL object holding the pended op (ssl->asyncDev).
+ * state  The cipher state to rewind to CIPHER_STATE_BEGIN on failure.
+ * Returns WC_PENDING_E when the op will complete at poll time. Otherwise
+ * removes the pending event and returns ASYNC_OP_E.
+ */
+int wolfSSL_AsyncCipherPollCheck(WOLFSSL* ssl, byte* state)
+{
+    WC_ASYNC_DEV* asyncDev = ssl->asyncDev;
+
+    if (asyncDev != NULL && asyncDev->cryptocbDevId != INVALID_DEVID) {
+        return WC_PENDING_E;
+    }
+
+    WOLFSSL_MSG("Pended record cipher has no poll completion");
+    if (asyncDev != NULL) {
+        (void)wolfEventQueue_Remove(&ssl->ctx->event_queue,
+            &asyncDev->event);
+        XMEMSET(&asyncDev->event, 0, sizeof(WOLF_EVENT));
+        ssl->asyncDev = NULL;
+    }
+    *state = CIPHER_STATE_BEGIN;
+    WOLFSSL_ERROR_VERBOSE(ASYNC_OP_E);
+    return ASYNC_OP_E;
+}
+#endif /* WOLFSSL_ASYNC_CIPHER_POLL */
 
 #endif /* WOLFSSL_ASYNC_CRYPT */
 
