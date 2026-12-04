@@ -2331,6 +2331,18 @@ static int wb_fault_ext_cb_ex(const word16* oid, word32 oidSz, int crit,
     return 0;
 }
 
+static int wb_fault_ext_cb32(const word32* oid, word32 oidSz, int critical,
+    const byte* der, word32 derSz)
+{
+    (void)oid;
+    (void)oidSz;
+    (void)critical;
+    (void)der;
+    (void)derSz;
+    wbFaultExtCbCalls++;
+    return 0;
+}
+
 static void wb_decode_cert_extensions_unknown_cb(void)
 {
     /* [0] EXPLICIT SEQUENCE OF Extension, as DecodeCertExtensions expects. */
@@ -2440,6 +2452,22 @@ static void wb_decode_cert_extensions_unknown_cb(void)
         WB_CHECK(wbFaultExtCbExCalls == 0,
                 ":22279 1st operand false (OID too long to re-decode)");
         (void)ret;
+
+        XMEMSET(&cert, 0, sizeof(cert));
+        cert.extensions = unknownExts;
+        cert.extensionsSz = (int)sizeof(unknownExts);
+        cert.unknownExtCallback32 = wb_fault_ext_cb32;
+        wbFaultExtCbCalls = 0;
+        ret = DecodeCertExtensions(&cert);
+        WB_CHECK(ret == 0 && wbFaultExtCbCalls == 1, "word32 extension");
+
+        XMEMSET(&cert, 0, sizeof(cert));
+        cert.extensions = longOidExts;
+        cert.extensionsSz = (int)o;
+        cert.unknownExtCallback32 = wb_fault_ext_cb32;
+        ret = DecodeCertExtensions(&cert);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E) && wbFaultExtCbCalls == 1,
+                "word32 extension OID capacity");
     }
 
     /* (d) RECOGNISED OID with both callbacks registered -> 1st operand false,
@@ -2664,6 +2692,44 @@ static void wb_confirm_signature_dsa_sigsz(void)
         WB_CHECK(ret != 0, names[i]);
         FreeSignatureCtx(&sigCtx);
     }
+#if !defined(HAVE_FIPS)
+    if (wc_InitDsaKey(&key) == 0) {
+        byte overlong[DSA_MAX_HALF_SIZE + 1] = { 1 };
+
+        ret = mp_set(&key.p, 23);
+        if (ret == MP_OKAY)
+            ret = mp_set(&key.g, 2);
+        if (ret == MP_OKAY)
+            ret = mp_set(&key.y, 4);
+        WB_CHECK(ret == MP_OKAY, "DSA range-check fixture");
+        if (ret == MP_OKAY) {
+            for (i = 0; i < 2; i++) {
+                SignatureCtx sigCtx;
+
+                ret = i == 0 ? mp_set(&key.q, 11) :
+                    mp_read_unsigned_bin(&key.q, overlong, sizeof(overlong));
+                WB_CHECK(ret == MP_OKAY, "out-of-range DSA q");
+                if (ret == MP_OKAY) {
+                    pubSz = wc_DsaKeyToPublicDer(&key, pubDer, sizeof(pubDer));
+                    WB_CHECK(pubSz > 0, "encode DSA q range fixture");
+                    if (pubSz > 0) {
+                        InitSignatureCtx(&sigCtx, NULL, INVALID_DEVID);
+                        ret = ConfirmSignature(&sigCtx, tbs, sizeof(tbs),
+                            pubDer, (word32)pubSz, DSAk, sig, sizeof(sig),
+                            CTC_SHAwDSA, NULL, 0, NULL);
+                        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E),
+                                "DSA verification rejects an invalid q size");
+                        FreeSignatureCtx(&sigCtx);
+                    }
+                }
+            }
+        }
+        wc_FreeDsaKey(&key);
+    }
+    else {
+        WB_CHECK(0, "init DSA range-check fixture");
+    }
+#endif
     (void)der;
 }
 #else

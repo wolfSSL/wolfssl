@@ -608,10 +608,30 @@ static void wb_size_set_asn_items(void) { WB_NOTE("non-template SizeASN_Items/Se
 #ifdef WOLFSSL_ASN_TEMPLATE
 static void wb_get_asn_items_integer(void)
 {
+
     static const ASNItem intItemMP[] = { { 0, ASN_INTEGER, 0, 0, 0 } };
     mp_int mpVal;
     word32 idx;
     int ret;
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    {
+        /* The primitive skipped its content, so a descriptor cannot name a
+         * child under it. Reject the impossible depth even with bytes left. */
+        static const ASNItem invalidChild[] = {
+            { 0, ASN_OCTET_STRING, 0, 0, 0 },
+            { 1, ASN_INTEGER, 0, 0, 0 }
+        };
+        static const byte encoded[] = { 4, 1, 0xFF, 2, 1, 1 };
+        ASNGetData data[2];
+        word32 index = 0;
+
+        XMEMSET(data, 0, sizeof(data));
+        WB_CHECK(GetASN_Items(invalidChild, data, 2, 1, encoded, &index,
+                    sizeof(encoded)) == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                 "descriptor descends into a primitive");
+    }
+#endif
 
     WB_NOTE("GetASN_Integer(): leading-zero/negative-padding [:1337,:1347,:1355]");
 
@@ -1213,6 +1233,24 @@ static void wb_asn1_print_all(void)
 static void wb_asn1_print_all(void) { WB_NOTE("WOLFSSL_ASN_PRINT off; skipped"); }
 #endif
 
+#if defined(HAVE_OID_ENCODING) && !defined(NO_ASN) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static void wb_encode_oid16_second_arc(void)
+{
+    static const word16 invalid[] = { 1, 40 };
+    static const word16 valid[] = { 2, 40 };
+    byte out[2];
+    word32 length = sizeof(out);
+
+    WB_CHECK(EncodeObjectId(invalid, 2, out, &length) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "reject second arc 40 under arc 1");
+    length = sizeof(out);
+    WB_CHECK(EncodeObjectId(valid, 2, out, &length) == 0 &&
+             length == 1 && out[0] == 120,
+             "encode second arc 40 under arc 2");
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1234,6 +1272,10 @@ int main(void)
     wb_get_oid_check();
     wb_ber_to_der_nested_indef();
     wb_asn1_print_all();
+#if defined(HAVE_OID_ENCODING) && !defined(NO_ASN) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    wb_encode_oid16_second_arc();
+#endif
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
     /* Always return 0: a nonzero exit discards this variant's coverage

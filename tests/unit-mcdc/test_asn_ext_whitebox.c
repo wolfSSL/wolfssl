@@ -69,10 +69,6 @@
  *  27. wc_GetDecodedCertSubject/Issuer/Serial ... :23291,:23314,:23335
  *
  * RESIDUALS (documented inline near each, and summarized at EOF):
- *   - DecodeBasicCaConstraint() :20020 (pathLength > WOLFSSL_MAX_PATH_LEN)
- *     is unreachable once :20016 rejects pathLength >= 128: with
- *     WOLFSSL_MAX_PATH_LEN==127 every value that survives :20016 is <= 127,
- *     so the ">" can never be true in this configuration.
  *   - CheckDate() :22440 / DecodeCertInternal() :22609,:22621 "!
  *     AsnSkipDateCheck" operand: AsnSkipDateCheck is the compile-time
  *     `#define AsnSkipDateCheck 0` unless WC_ASN_RUNTIME_DATE_CHECK_CONTROL
@@ -193,6 +189,29 @@ static DNS_entry* wb_mk_dns(const char* name, int len, int type)
 #ifndef IGNORE_NAME_CONSTRAINTS
 static void wb_match_base_name(void)
 {
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    WB_CHECK(wolfssl_local_MatchBaseName(ASN_DNS_TYPE, "a.com", 5,
+                "a.com", -1) == 0, "negative base length");
+    WB_CHECK(wolfssl_local_MatchDnsConstraintWildcard("*.a.com", 7,
+                "a.com", -1, 1) == 0, "wildcard with negative base length");
+    WB_CHECK(wolfssl_local_MatchBaseName(ASN_RFC822_TYPE, "u@b.a.com", 9,
+                ".a.com", 6) == 1, "mailbox on a constrained subdomain");
+    WB_CHECK(wolfssl_local_MatchBaseName(ASN_RFC822_TYPE, "u@a.com", 7,
+                ".a.com", 6) == 0, "mailbox at the excluded subtree apex");
+    WB_CHECK(Rfc822LocalPartOk("@", 1) == 0,
+             "one-byte local part cannot quote an at sign");
+    WB_CHECK(Rfc822LocalPartOk("\"a@b", 4) == 0,
+             "local part missing its closing quote");
+    WB_CHECK(Rfc822LocalPartOk("\"a@b\"", 5) == 1,
+             "local part with an at sign and balanced quotes");
+    WB_CHECK(CnMayBeHostName("B.example", 9) == 1, "uppercase host name");
+    WB_CHECK(CnMayBeHostName("1.example", 9) == 1, "numeric host label");
+    WB_CHECK(CnMayBeHostName("*", 1) == 1, "wildcard host name");
+    WB_CHECK(CnMayBeHostName("\xC3\xA9.example", 10) == 1,
+             "UTF-8 host label");
+    WB_CHECK(CnMayBeHostName("a b", 3) == 0, "space in common name");
+#endif
+
     WB_NOTE("MatchBaseName(): trailing-dot trim to empty [:18555]");
     /* A name starting with '.' is rejected before the base is looked at,
      * even when the base covers every DNS name. */
@@ -998,6 +1017,14 @@ static void wb_confirm_name_constraints(void)
     WB_CHECK(CnMayBeHostName("John Doe", 8) == 0, "space");
     WB_CHECK(CnMayBeHostName("a@b.com", 7) == 0, "'@'");
     WB_CHECK(CnMayBeHostName("a/b", 3) == 0, "'/'");
+    WB_CHECK(CnMayBeHostName("z", 1) == 1, "last lowercase letter");
+    WB_CHECK(CnMayBeHostName("{", 1) == 0, "above lowercase range");
+    WB_CHECK(CnMayBeHostName("Z", 1) == 1, "last uppercase letter");
+    WB_CHECK(CnMayBeHostName("[", 1) == 0, "above uppercase range");
+    WB_CHECK(CnMayBeHostName("_", 1) == 1, "underscore");
+    WB_CHECK(CnMayBeHostName("^", 1) == 0, "adjacent punctuation");
+    WB_CHECK(CnMayBeHostName("\x80", 1) == 1, "first high byte");
+    WB_CHECK(CnMayBeHostName("\x7f", 1) == 0, "last ASCII byte");
 
     WB_NOTE("ConfirmNameConstraints(): URI-without-DNS-host rejection [:19366-:19368]");
     XMEMSET(&signer, 0, sizeof(signer));
@@ -1158,7 +1185,7 @@ static void wb_decode_general_name_uri(void) { WB_NOTE("WOLFSSL_NO_ASN_STRICT; s
  *   :20005  SEQ.length != 0 (non-empty BasicConstraints)
  *   :20010  CA.length!=0 && !innerIsCA   (encoded-false CA boolean rejected)
  *   :20016  *pathLength >= (1<<7)
- *   :20020  *pathLength > WOLFSSL_MAX_PATH_LEN -- RESIDUAL, see file header.
+ *   :20020  *pathLength > WOLFSSL_MAX_PATH_LEN in the limited-path variant.
  * ------------------------------------------------------------------------- */
 static void wb_decode_basic_ca_constraint(void)
 {
@@ -1186,8 +1213,7 @@ static void wb_decode_basic_ca_constraint(void)
      * MSB of 0x80 is set): triggers :20016 true. */
     static const byte bcPathLen128[] =
         { 0x30,0x07, 0x01,0x01,0xFF, 0x02,0x02,0x00,0x80 };
-    /* CA=TRUE + pathLen=127 (fits in 7 bits, valid, also the maximum
-     * WOLFSSL_MAX_PATH_LEN, so :20020 stays false here too). */
+    /* CA=TRUE + pathLen=127 fits in 7 bits and exceeds a lower limit. */
     static const byte bcPathLen127[] =
         { 0x30,0x06, 0x01,0x01,0xFF, 0x02,0x01,0x7F };
 
@@ -1221,8 +1247,13 @@ static void wb_decode_basic_ca_constraint(void)
     isCa = 0; pathLen = 0; pathLenSet = 0;
     ret = DecodeBasicCaConstraint(bcPathLen127, (int)sizeof(bcPathLen127),
             &isCa, &pathLen, &pathLenSet);
+#if WOLFSSL_MAX_PATH_LEN < 127
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E),
+            "pathLength==127 exceeds the configured upper bound");
+#else
     WB_CHECK(ret == 0 && pathLen == 127 && pathLenSet == 1,
-            "pathLength==127 (false, also :20020 false -- see residual note)");
+            "pathLength==127 fits the configured upper bound");
+#endif
 }
 
 /* ------------------------------------------------------------------------- *
