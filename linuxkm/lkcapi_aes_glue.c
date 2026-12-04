@@ -571,6 +571,41 @@ static inline void *wc_linuxkm_alloc_for_req(size_t size, u32 req_flags)
                    GFP_NOIO : GFP_ATOMIC);
 }
 
+/* A single scatterlist entry is one physically contiguous segment, but
+ * scatterwalk_map() maps only the page under the entry's offset.  The
+ * mapping covers a span when the span fits in that page's remainder, or when
+ * the pages under the span are lowmem (the mapped address is then in the
+ * linear map, contiguous across the segment) and single-page mappings aren't
+ * being forced.  The segment is physically contiguous, so lowmem first and
+ * last pages imply lowmem throughout.
+ */
+#ifndef nth_page
+    /* nth_page() was removed in kernel 6.18 (David Hildenbrand's
+     * remove-nth_page() series), which guarantees the memmap is contiguous
+     * within a physically contiguous range, making plain pointer arithmetic
+     * correct -- exactly the fallback.  It has always been a macro, so test
+     * its presence directly.
+     */
+    #define nth_page(page, n) ((page) + (n))
+#endif
+
+static inline int wc_linuxkm_sg_span_is_mappable(struct scatterlist *sg,
+                                                 unsigned int span)
+{
+    if (span == 0)
+        return 1;
+    if (offset_in_page(sg->offset) + span <= PAGE_SIZE)
+        return 1;
+    if ((! IS_ENABLED(CONFIG_DEBUG_KMAP_LOCAL_FORCE_MAP)) &&
+        (! PageHighMem(nth_page(sg_page(sg), sg->offset >> PAGE_SHIFT))) &&
+        (! PageHighMem(nth_page(sg_page(sg),
+                                (sg->offset + span - 1) >> PAGE_SHIFT))))
+    {
+        return 1;
+    }
+    return 0;
+}
+
 static int km_AesGet(struct km_AesCtx *ctx, int decrypt_p, int copy_p,
                      u32 req_flags, Aes **aes) {
     Aes *ret;
@@ -1778,7 +1813,11 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
 #endif /* LINUXKM_LKCAPI_REGISTER_AESGCM_RFC4106 */
 
     if ((req->src->length >= req->assoclen + req->cryptlen) &&
-        (req->dst->length >= req->assoclen + req->cryptlen))
+        (req->dst->length >= req->assoclen + req->cryptlen) &&
+        wc_linuxkm_sg_span_is_mappable(req->src,
+                                       req->assoclen + req->cryptlen) &&
+        wc_linuxkm_sg_span_is_mappable(req->dst,
+                                       req->assoclen + req->cryptlen))
     {
         scatterwalk_start(&in_walk, req->src);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
@@ -2289,7 +2328,11 @@ static int AesCcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4309_p)
     }
 
     if ((req->src->length >= req->assoclen + req->cryptlen) &&
-        (req->dst->length >= req->assoclen + req->cryptlen))
+        (req->dst->length >= req->assoclen + req->cryptlen) &&
+        wc_linuxkm_sg_span_is_mappable(req->src,
+                                       req->assoclen + req->cryptlen) &&
+        wc_linuxkm_sg_span_is_mappable(req->dst,
+                                       req->assoclen + req->cryptlen))
     {
         scatterwalk_start(&in_walk, req->src);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
