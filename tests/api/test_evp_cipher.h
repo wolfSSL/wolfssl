@@ -64,6 +64,7 @@ int test_evp_cipher_aria_gcm_message_iv(void);
 int test_wolfssl_EVP_aria_gcm_iv_gen(void);
 int test_wolfssl_EVP_aria_gcm_cipher_aad(void);
 int test_wolfssl_EVP_aria_gcm_used_iv(void);
+int test_evp_cipher_aria_gcm_exact_buffers(void);
 int test_evp_cipher_aead_iv_gen_state(void);
 int test_wolfssl_EVP_sm4_ecb(void);
 int test_wolfssl_EVP_sm4_cbc(void);
@@ -83,6 +84,9 @@ int test_wolfSSL_EVP_mdc2(void);
 int test_wolfSSL_EVP_des_ede3_ecb_no_key(void);
 int test_wolfSSL_EVP_Cipher_des_cbc_error(void);
 int test_evp_cipher_pkcs7_pad_zero(void);
+int test_evp_cipher_aead_cipher_final(void);
+int test_evp_cipher_aead_cipher_reuse(void);
+int test_evp_cipher_aead_empty_seal(void);
 int test_evp_cipher_aead_aad_overflow(void);
 int test_evp_cipher_update_chunked_bound(void);
 int test_evp_cipher_update_no_padding_buffered(void);
@@ -129,6 +133,7 @@ int test_evp_cipher_cfb1_length_overflow(void);
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aria_gcm_iv_gen),        \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aria_gcm_cipher_aad),    \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aria_gcm_used_iv),       \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aria_gcm_exact_buffers), \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_iv_gen_state),       \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_ecb),                \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_sm4_cbc),                \
@@ -148,6 +153,9 @@ int test_evp_cipher_cfb1_length_overflow(void);
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_des_ede3_ecb_no_key),    \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_Cipher_des_cbc_error),   \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_pkcs7_pad_zero),           \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_cipher_final),     \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_cipher_reuse),     \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_empty_seal),      \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_aad_overflow),      \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_update_chunked_bound),   \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_update_no_padding_buffered), \
