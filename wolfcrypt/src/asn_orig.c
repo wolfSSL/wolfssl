@@ -9896,11 +9896,11 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
 
 end:
     /* An expired nextUpdate stays the result when the rest of the CRL
-     * decoded. A parse error returned above stands. */
+     * decoded. A bad signature stays ASN_CRL_CONFIRM_E. A parse error
+     * returned above stands. */
     if ((dateErr != 0) &&
             ((ret == 0) ||
-             (ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) ||
-             (ret == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)))) {
+             (ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)))) {
         ret = dateErr;
     }
     return ret;

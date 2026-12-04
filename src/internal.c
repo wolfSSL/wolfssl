@@ -16307,6 +16307,10 @@ static int CopyDecodedX509Name(WOLFSSL_X509* x509, WOLFSSL_X509_NAME* name,
         }
         else {
             FreeX509Name(name);
+            /* FreeX509Name clears a dynamic buffer and leaves the pointer
+             * NULL. Put the name back to the empty static buffer so a later
+             * oneline call does not read a NULL pointer with a stale length. */
+            InitX509Name(name, 0, x509->heap);
             /* The name was checked when the certificate was parsed, so not
              * being able to build it now is a resource failure. */
             ret = MEMORY_E;
