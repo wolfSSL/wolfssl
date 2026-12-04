@@ -1222,15 +1222,22 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
             }
 
             ret = CompareCRLnumber(crle, curr);
-            /* A stored CRL that failed verification has a negative value.
-             * Its number does not reject a later CRL. A verified CRL also
-             * replaces an entry that is still waiting for verification.
-             * Two CRLs that are both waiting keep number order. The same
-             * number is still a duplicate. */
-            if ((ret == MP_LT) &&
-                    ((curr->verified < 0) ||
-                     ((crle->verified > 0) && (curr->verified <= 0)))) {
+            /* A stored CRL that already failed verification has a negative
+             * value. Its number does not reject a later CRL. A newer CRL
+             * that is still waiting is checked once a signer is available.
+             * It is replaced only when that check fails. Two CRLs that are
+             * both waiting keep number order. The same number is still a
+             * duplicate. */
+            if ((ret == MP_LT) && (curr->verified < 0)) {
                 ret = MP_GT;
+            }
+            else if ((ret == MP_LT) && (crle->verified > 0) &&
+                    (curr->verified == 0) && (crl->cm != NULL)) {
+                int verifyRet = VerifyCRLE(crl, curr, crl->cm, NULL, 1, NULL);
+
+                if (verifyRet != 0) {
+                    ret = MP_GT;
+                }
             }
             /* Error out if the CRL we're attempting to add isn't more
              * authoritative than the existing entry */

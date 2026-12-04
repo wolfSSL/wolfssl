@@ -17628,6 +17628,7 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
     char* domain = NULL;
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     WOLFSSL_X509* x509 = NULL;
+    int partialLeaf = 0;
 #endif
 
     *x509Owned = NULL;
@@ -17720,8 +17721,16 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
 #endif /* defined(OPENSSL_EXTRA) */
 #endif /* defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER)*/
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    /* A parse failure leaves a partial certificate. The callback can see
+     * it, and it is not stored as the peer certificate. */
+    partialLeaf = (args->dCertInit && (args->dCert != NULL) &&
+            args->dCert->certFailSet &&
+            (args->dCert->certFailError == cert_err) &&
+            ((cert_err == WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
+             (cert_err == WC_NO_ERR_TRACE(BUFFER_E)) ||
+             (cert_err == WC_NO_ERR_TRACE(MEMORY_E))));
     #ifdef KEEP_PEER_CERT
-        if (args->certIdx == 0) {
+        if ((args->certIdx == 0) && !partialLeaf) {
             /* Copy the leaf once, here or in ProcessPeerCerts(). When
              * ProcessPeerCerts() kept only its encoding, build the object
              * from the decoded leaf rather than decoding it again. */
@@ -17750,10 +17759,11 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
                 store->current_cert = x509;
                 *x509Owned = x509;
             }
-            else if (args->dCertInit && (args->dCert != NULL) &&
+            else if (partialLeaf ||
+                    (args->dCertInit && (args->dCert != NULL) &&
                     args->dCert->certFailSet &&
                     ((args->dCert->certFailField == WC_CEV_FIELD_SUBJECT) ||
-                     (args->dCert->certFailField == WC_CEV_FIELD_ISSUER))) {
+                     (args->dCert->certFailField == WC_CEV_FIELD_ISSUER)))) {
                 /* The name cannot be rebuilt. Keep the partial certificate
                  * so the verify callback still reports that failure.
                  * Any other copy failure is an allocation failure. */
@@ -17973,8 +17983,6 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                                                         ProcPeerCertArgs* args)
 {
     int verify_ok = 0, use_cb = 0, ret = cert_err;
-    /* 1 while every verify callback has returned its first argument. */
-    int echoedOk = 1;
     void *heap;
 
     if (cm == NULL) {
@@ -18043,8 +18051,6 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
 
             store->userCtx = cm;
             cbRet = StoreCtxCallVerifyCb(cm->verifyCallback, verify_ok, store);
-            if (cbRet != verify_ok)
-                echoedOk = 0;
             if (cbRet) {
                 if (cert_err != 0) {
                     WOLFSSL_MSG("Verify CM callback overriding error!");
@@ -18067,7 +18073,6 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                  * when the client sent no cert. Its return is not the
                  * verify callback's first argument. */
                 callVerifyCb = 0;
-                echoedOk = 0;
                 if (args->totalCerts == 0 &&
                         ssl->options.side == WOLFSSL_SERVER_END) {
                     WOLFSSL_MSG("No client cert for cert verify callback");
@@ -18103,8 +18108,6 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                 int cbRet = StoreCtxCallVerifyCb(ssl->verifyCallback, verify_ok,
                         store);
 
-                if (cbRet != verify_ok)
-                    echoedOk = 0;
                 if (cbRet) {
                     if (cert_err != 0) {
                         WOLFSSL_MSG("Verify callback overriding error!");
@@ -18122,8 +18125,6 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                 int cbRet = StoreCtxCallVerifyCb(SSL_STORE(ssl)->verify_cb,
                         verify_ok, store);
 
-                if (cbRet != verify_ok)
-                    echoedOk = 0;
                 if (cbRet) {
                     if (cert_err != 0) {
                         WOLFSSL_MSG("Store Verify callback overriding error!");
@@ -18156,23 +18157,9 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
 
     (void)heap;
 
-    /* This check runs only when every callback returned the value it was
-     * given. A different return is the existing accept or reject rule. */
-    if (echoedOk && (ret != cert_err)) {
-    #ifdef HAVE_WOLFSSL_MSG_EX
-        WOLFSSL_MSG_EX("Verify callback returned its argument and the "
-            "verify result changed from %d to %d", cert_err, ret);
-    #else
-        WOLFSSL_MSG("Verify callback returned its argument and the "
-            "verify result changed");
-    #endif
-    }
-
     return ret;
 }
 
-/* Run the verify callback on ret, then on a CRL error held for a staple, and
- * store its verdict there. Returns the verdict without the held error. */
 /* Show a closed failure to the verify callback, then keep wolfSSL's error.
  * Returning non-zero from the callback does not accept this failure. */
 static void VerifyCallbackObserve(WOLFSSL* ssl, ProcPeerCertArgs* args, int err)
@@ -18191,8 +18178,11 @@ static void VerifyCallbackObserve(WOLFSSL* ssl, ProcPeerCertArgs* args, int err)
         haveCb = 1;
     }
 #endif
+    /* A waived error leaves certFailSet. Report this failure only when it
+     * is the one that was recorded. */
     if ((!haveCb) || (!args->dCertInit) || (args->dCert == NULL) ||
-            (!args->dCert->certFailSet)) {
+            (!args->dCert->certFailSet) ||
+            (args->dCert->certFailError != err)) {
         return;
     }
 
@@ -18201,6 +18191,8 @@ static void VerifyCallbackObserve(WOLFSSL* ssl, ProcPeerCertArgs* args, int err)
     args->verifyErr = savedVerifyErr;
 }
 
+/* Run the verify callback on ret, then on a CRL error held for a staple, and
+ * store its verdict there. Returns the verdict without the held error. */
 static int DoVerifyCallbackHeldCrl(WOLFSSL* ssl, ProcPeerCertArgs* args,
     int ret, int* heldCrlRet)
 {

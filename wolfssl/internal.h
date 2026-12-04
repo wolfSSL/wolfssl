@@ -26,6 +26,24 @@
 
 #include <wolfssl/wolfcrypt/types.h>
 #include <wolfssl/ssl.h>
+
+/* Copy oid into buf and point extData at buf. extData is NULL when oid
+ * is absent or longer than the buffer. buf must be an array. */
+#define WOLFSSL_KEEP_ERROR_OID(buf, extOid, extData, extSz, sum, oid, oidSz) \
+    do { \
+        word32 _keepSz = (word32)(oidSz); \
+        const byte* _keepOid = (const byte*)(oid); \
+        (extOid) = (word32)(sum); \
+        (extData) = NULL; \
+        (extSz) = 0; \
+        if ((_keepOid != NULL) && (_keepSz > 0) && \
+                (_keepSz <= (word32)sizeof(buf))) { \
+            XMEMCPY((buf), _keepOid, _keepSz); \
+            (extData) = (buf); \
+            (extSz) = _keepSz; \
+        } \
+    } while (0)
+
 #include <wolfssl/wolfio.h>
 #ifdef HAVE_CRL
     #include <wolfssl/crl.h>

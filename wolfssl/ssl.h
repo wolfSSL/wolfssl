@@ -694,22 +694,6 @@ typedef int (*WOLFSSL_X509_STORE_CTX_verify_cb)(int, WOLFSSL_X509_STORE_CTX *);
 
 /* Owned copy of an extension OID. The getter returns this buffer. */
 #define WOLFSSL_ERROR_OID_SZ 32
-/* Copy oid into buf and point extData at buf. extData is NULL when oid
- * is absent or longer than the buffer. buf must be an array. */
-#define WOLFSSL_KEEP_ERROR_OID(buf, extOid, extData, extSz, sum, oid, oidSz) \
-    do { \
-        word32 _keepSz = (word32)(oidSz); \
-        const byte* _keepOid = (const byte*)(oid); \
-        (extOid) = (word32)(sum); \
-        (extData) = NULL; \
-        (extSz) = 0; \
-        if ((_keepOid != NULL) && (_keepSz > 0) && \
-                (_keepSz <= (word32)sizeof(buf))) { \
-            XMEMCPY((buf), _keepOid, _keepSz); \
-            (extData) = (buf); \
-            (extSz) = _keepSz; \
-        } \
-    } while (0)
 
 struct WOLFSSL_X509_STORE_CTX {
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
@@ -738,15 +722,6 @@ struct WOLFSSL_X509_STORE_CTX {
     void* userCtx;               /* user ctx */
     int   error;                 /* current error */
     int   error_depth;           /* index of cert depth for this error */
-    /* Which part failed. Read with the get_error_* accessors. Zero when
-     * this call has no failure. */
-    int   error_field;           /* enum wc_CertEventField */
-    int   error_condition;       /* enum wc_CertEventCondition */
-    int   error_role;            /* enum wc_CertEventRole */
-    word32 error_extOid;         /* Extension OID sum, 0 when none. */
-    const unsigned char* error_extOidData; /* Points at error_extOidBuf. */
-    word32 error_extOidSz;
-    unsigned char error_extOidBuf[WOLFSSL_ERROR_OID_SZ]; /* Owned OID copy. */
     int   discardSessionCerts;   /* so verify callback can flag for discard */
     int   totalCerts;            /* number of peer cert buffers */
     WOLFSSL_BUFFER_INFO* certs;  /* peer certs */
@@ -775,6 +750,16 @@ struct WOLFSSL_X509_STORE_CTX {
                                   * accepted, set by the handshake. Not owned
                                   * by this ctx. */
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
+    /* Which part failed. Appended so earlier members keep their offsets.
+     * Read with the get_error_* accessors. Zero when this call has no
+     * failure. */
+    int   error_field;           /* enum wc_CertEventField */
+    int   error_condition;       /* enum wc_CertEventCondition */
+    int   error_role;            /* enum wc_CertEventRole */
+    word32 error_extOid;         /* Extension OID sum, 0 when none. */
+    const unsigned char* error_extOidData; /* Points at error_extOidBuf. */
+    word32 error_extOidSz;
+    unsigned char error_extOidBuf[WOLFSSL_ERROR_OID_SZ]; /* Owned OID copy. */
 };
 
 

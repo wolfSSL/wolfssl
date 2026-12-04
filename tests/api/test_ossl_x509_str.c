@@ -4093,9 +4093,9 @@ static int X509Callback(int ok, X509_STORE_CTX *ctx)
     if (!ok) {
         last_errcode  = X509_STORE_CTX_get_error(ctx);
         last_errdepth = X509_STORE_CTX_get_error_depth(ctx);
-        last_field = X509_STORE_CTX_get_error_field(ctx);
-        last_condition = X509_STORE_CTX_get_error_condition(ctx);
-        last_role = X509_STORE_CTX_get_error_role(ctx);
+        last_field = wolfSSL_X509_STORE_CTX_get_error_field(ctx);
+        last_condition = wolfSSL_X509_STORE_CTX_get_error_condition(ctx);
+        last_role = wolfSSL_X509_STORE_CTX_get_error_role(ctx);
     }
     /* Always return OK to allow verification to continue.*/
     return 1;
@@ -4271,10 +4271,10 @@ int test_X509_STORE_InvalidCa_NoCallback(void)
     /* No verify callback: verification must fail on CA:FALSE issuer. */
     ExpectIntNE(X509_verify_cert(ctx), 1);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_INVALID_CA);
-    ExpectIntEQ(X509_STORE_CTX_get_error_field(ctx), WC_CEV_FIELD_CHAIN);
-    ExpectIntEQ(X509_STORE_CTX_get_error_condition(ctx),
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_field(ctx), WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_condition(ctx),
         WC_CEV_COND_CERT_NOT_CA);
-    ExpectIntEQ(X509_STORE_CTX_get_error_role(ctx), WC_CEV_ROLE_SIGNER);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_role(ctx), WC_CEV_ROLE_SIGNER);
 
     X509_free(cert);
     X509_STORE_free(str);
