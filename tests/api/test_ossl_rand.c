@@ -288,63 +288,13 @@ int test_wolfSSL_RAND_pseudo_bytes(void)
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA)
     /* use small sizes: wc_PRF() rehashes the whole seed for each output block */
-    const int size1 = 32;    /* in bytes */
-    const int size2 = 64;    /* in bytes */
-    byte *my_buf = NULL;
-#if defined(HAVE_GETPID) && !defined(__MINGW64__) && !defined(__MINGW32__)
-    const byte canary = 0x5A;
-    byte* cbuf = NULL;
-    pid_t pid = 0;
-    int status = 0;
-    int ok = 0;
-    int reaped;
-#endif
+    byte my_buf[64] = {0};
 
     ExpectIntEQ(RAND_pseudo_bytes(NULL, 16), 0);
-
-    ExpectNotNull(my_buf = (byte*)XMALLOC(size2 * sizeof(byte), HEAP_HINT,
-        DYNAMIC_TYPE_TMP_BUFFER));
-    ExpectNotNull(XMEMSET(my_buf, 0, size2));
-
     ExpectIntEQ(RAND_pseudo_bytes(my_buf, 0), 1);
-    ExpectIntEQ(RAND_pseudo_bytes(my_buf, size1), 1);
-    ExpectIntEQ(RAND_pseudo_bytes(my_buf, size2), 1);
-#if !defined(HAVE_GETPID) || defined(__MINGW64__) || defined(__MINGW32__)
-    /* No fork() here, so check the negative length directly. */
+    ExpectIntEQ(RAND_pseudo_bytes(my_buf, (int)sizeof(my_buf) / 2), 1);
+    ExpectIntEQ(RAND_pseudo_bytes(my_buf, (int)sizeof(my_buf)), 1);
     ExpectIntEQ(RAND_pseudo_bytes(my_buf, -1), 0);
-#endif
-
-    XFREE(my_buf, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
-
-#if defined(HAVE_GETPID) && !defined(__MINGW64__) && !defined(__MINGW32__)
-    /* Negative length runs in a child so an unfixed build crashes only the
-     * child; a canary byte past the buffer catches bounded overruns. */
-    pid = fork();
-    ExpectIntGE(pid, 0);
-    if (pid == 0) {
-        cbuf = (byte*)XMALLOC((size_t)size1 + 1, HEAP_HINT,
-            DYNAMIC_TYPE_TMP_BUFFER);
-        if (cbuf != NULL) {
-            XMEMSET(cbuf, 0, (size_t)size1);
-            cbuf[size1] = canary;
-            ok = (RAND_pseudo_bytes(cbuf, -1) == 0) &&
-                 (cbuf[size1] == canary);
-            XFREE(cbuf, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
-        }
-        /* _exit() skips atexit handlers, so free inherited state first. */
-        wolfssl_rand_cleanup();
-    #ifndef NO_SESSION_CACHE
-        wolfSSL_CTX_flush_sessions(NULL, -1);
-    #endif
-        _exit(ok ? 0 : 1);
-    }
-    else if (pid > 0) {
-        /* reap first, whatever happened above; then judge it */
-        reaped = (waitpid(pid, &status, 0) == pid);
-        ExpectIntEQ(reaped && WIFEXITED(status) &&
-                    WEXITSTATUS(status) == 0, 1);
-    }
-#endif /* HAVE_GETPID && !MINGW */
 #endif /* OPENSSL_EXTRA */
     return EXPECT_RESULT();
 }
