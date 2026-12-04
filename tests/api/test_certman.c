@@ -6072,6 +6072,73 @@ int test_wolfSSL_CertManagerNameConstraint_cert_cache(void)
     return EXPECT_RESULT();
 }
 
+/* A chain CA whose issuer is found only by AKID issuer and serial keeps that
+ * link after the cache is restored into an empty certificate manager. */
+int test_wolfSSL_CertManagerNameConstraint_akid_name_cache(void)
+{
+    EXPECT_DECLS;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && defined(HAVE_ECC) && \
+    !defined(IGNORE_NAME_CONSTRAINTS) && !defined(NO_SHA256) && \
+    !defined(NO_SKID) && defined(WOLFSSL_ALT_NAMES) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) && \
+    defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte* cache = NULL;
+    byte* chainBuf = NULL;
+    size_t chainSz = 0;
+    int cacheSz = 0;
+    int used = 0;
+    const char* chainCa =
+        "./certs/test/nc-ancestor/02-akid-name-ca-cert.pem";
+    const char* validLeaf =
+        "./certs/test/nc-ancestor/03-akid-name-valid-leaf-cert.pem";
+    const char* attackerLeaf =
+        "./certs/test/nc-ancestor/03-akid-name-leaf-cert.pem";
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+                "./certs/test/nc-ancestor/00-root-cert.pem", NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+                "./certs/test/nc-ancestor/01-uri-permit-ca-cert.pem", NULL),
+                WOLFSSL_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+    ExpectIntEQ(load_file(chainCa, &chainBuf, &chainSz), 0);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(cm, chainBuf,
+                (sword32)chainSz, WOLFSSL_FILETYPE_PEM, 0,
+                WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS, WOLFSSL_CHAIN_CA),
+                WOLFSSL_SUCCESS);
+
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+                WOLFSSL_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+    XFREE(chainBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    chainBuf = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache, used),
+                WOLFSSL_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, validLeaf, WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, attackerLeaf,
+                WOLFSSL_FILETYPE_PEM),
+                WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+    wolfSSL_CTX_free(ctx);
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(chainBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A cache header whose row counts add up past INT_MAX is rejected. Without the
  * bound the sum wraps below the real count, the array of saved path lengths
  * is undersized, and restoring the real entry writes past it. */
@@ -6080,7 +6147,8 @@ int test_wolfSSL_CertManager_cert_cache_bad_count(void)
     EXPECT_DECLS;
 #if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
     !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
-    !defined(NO_RSA) && (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+    !defined(NO_RSA) && (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) \
+    && (CA_TABLE_SIZE >= 4)
     WOLFSSL_CTX* ctx = NULL;
     byte* cache = NULL;
     int cacheSz = 0;
@@ -6104,8 +6172,8 @@ int test_wolfSSL_CertManager_cert_cache_bad_count(void)
     if (EXPECT_SUCCESS()) {
         /* The header is the version, the row count, then one count per row.
          * Entries are stored in row order, so moving the one real entry to
-         * row 0 restores it first. 1 + INT_MAX + INT_MAX + 1 wraps to 0. */
-        ExpectIntGE(CA_TABLE_SIZE, 4);
+         * row 0 restores it first. 1 + INT_MAX + INT_MAX + 1 wraps to 0.
+         * This body is compiled only when the table has those four rows. */
         columns = (int*)(cache + 2 * sizeof(int));
         for (row = 0; row < CA_TABLE_SIZE; row++) {
             columns[row] = 0;
