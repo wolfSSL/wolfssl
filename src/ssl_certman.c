@@ -600,6 +600,7 @@ int wolfSSL_CertManagerLoadCABufferType(WOLFSSL_CERT_MANAGER* cm,
     WOLFSSL_CTX* tmp = NULL;
     DecodedCert* dCert = NULL;
     DerBuffer* der = NULL;
+    byte sigHash[SIGNER_DIGEST_SIZE];
 
     WOLFSSL_ENTER("wolfSSL_CertManagerLoadCABufferType");
 
@@ -659,10 +660,14 @@ int wolfSSL_CertManagerLoadCABufferType(WOLFSSL_CERT_MANAGER* cm,
                 wc_InitDecodedCert(dCert, buff,
                                 (word32)sz, cm->heap);
                 ret = wc_ParseCert(dCert, CERT_TYPE, NO_VERIFY, cm);
+                if (ret == 0) {
+                    ret = CalcHashId_ex(dCert->signature, dCert->sigLength,
+                        sigHash, HashIdAlg(dCert->signatureOID));
+                }
                 if (ret) {
                     ret = WOLFSSL_FATAL_ERROR;
                 } else {
-                    ret = SetCAType(cm, dCert->extSubjKeyId, type);
+                    ret = SetCAType(cm, dCert->extSubjKeyId, sigHash, type);
                 }
             }
 
@@ -1250,7 +1255,7 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* file,
 #if defined(PERSIST_CERT_CACHE)
 
 /* Version of layout of cache of CA certificates. */
-#define WOLFSSL_CACHE_CERT_VERSION 1
+#define WOLFSSL_CACHE_CERT_VERSION 2
 
 /* CA certificates cache information. */
 typedef struct {
@@ -1284,7 +1289,8 @@ typedef struct {
 static WC_INLINE int cm_get_signer_memory(Signer* signer)
 {
     int sz = sizeof(signer->pubKeySize) + sizeof(signer->keyOID)
-           + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash);
+           + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash)
+           + sizeof(signer->selfOnly)   + sizeof(signer->selfOnlySigHash);
 
 #if !defined(NO_SKID)
         sz += (int)sizeof(signer->subjectKeyIdHash);
@@ -1412,6 +1418,8 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
         #ifndef NO_SKID
                 minSz += (int)sizeof(signer->subjectKeyIdHash);
         #endif
+                minSz += (int)(sizeof(signer->selfOnly) +
+                               sizeof(signer->selfOnlySigHash));
 
         /* Check minimal size of bytes available. */
         if (start + minSz > end) {
@@ -1490,6 +1498,12 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             idx += SIGNER_DIGEST_SIZE;
         #endif
 
+            /* Copy in whether it verifies only its own certificate. */
+            signer->selfOnly = current[idx];
+            idx += (int)sizeof(signer->selfOnly);
+            XMEMCPY(signer->selfOnlySigHash, current + idx, SIGNER_DIGEST_SIZE);
+            idx += SIGNER_DIGEST_SIZE;
+
             /* Make next Signer the head of the row. */
             signer->next = cm->caTable[row];
             /* Add Signer to start of row. */
@@ -1561,6 +1575,12 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
         XMEMCPY(current + added, list->subjectKeyIdHash,SIGNER_DIGEST_SIZE);
         added += SIGNER_DIGEST_SIZE;
     #endif
+
+        /* Whether it verifies only its own certificate. */
+        current[added] = list->selfOnly;
+        added += (int)sizeof(list->selfOnly);
+        XMEMCPY(current + added, list->selfOnlySigHash, SIGNER_DIGEST_SIZE);
+        added += SIGNER_DIGEST_SIZE;
 
         /* Next certificate in row. */
         list = list->next;
@@ -2842,7 +2862,11 @@ static WC_INLINE word32 HashSigner(const byte* hash)
 
 
 /* does CA already exist on signer list */
-int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash)
+/* Whether a signer for hash covers a new one: a CA covers any, and an anchor
+ * trusted as itself only covers just the certificate whose signature hashes to
+ * sigHash (NULL for a new CA). */
+static int SignerCovers(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+    const byte* sigHash)
 {
     Signer* signers;
     int     ret = 0;
@@ -2867,7 +2891,10 @@ int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash)
         subjectHash = signers->subjectNameHash;
     #endif
 
-        if (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) {
+        if ((XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) &&
+                (!signers->selfOnly || ((sigHash != NULL) &&
+                (XMEMCMP(sigHash, signers->selfOnlySigHash,
+                    SIGNER_DIGEST_SIZE) == 0)))) {
             ret = 1; /* success */
             break;
         }
@@ -2876,6 +2903,12 @@ int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash)
     wc_UnLockMutex(&cm->caLock);
 
     return ret;
+}
+
+/* An anchor trusted as itself only is not a CA. */
+int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash)
+{
+    return SignerCovers(cm, hash, NULL);
 }
 
 #ifdef WOLFSSL_TRUST_PEER_CERT
@@ -2951,7 +2984,107 @@ TrustedPeerCert* GetTrustedPeer(WOLFSSL_CERT_MANAGER* cm, DecodedCert* cert)
 }
 #endif /* WOLFSSL_TRUST_PEER_CERT */
 
-/* return CA if found, otherwise NULL */
+/* Whether s may stand in for ca, see wolfssl_local_GetCAForSigHash(). */
+static int SignerStandsIn(const Signer* s, const Signer* ca,
+    const byte* issuerHash, const byte* sigHash)
+{
+    int named = (XMEMCMP(s->subjectNameHash, issuerHash,
+        SIGNER_DIGEST_SIZE) == 0);
+    int ret;
+
+    if (s->selfOnly) {
+        ret = ((ca != NULL) || named) && (sigHash != NULL) &&
+            (XMEMCMP(s->selfOnlySigHash, sigHash, SIGNER_DIGEST_SIZE) == 0);
+    }
+    else {
+        ret = (ca != NULL) && named;
+    }
+#ifndef NO_SKID
+    if (ret && (ca != NULL)) {
+        ret = (XMEMCMP(s->subjectKeyIdHash, ca->subjectKeyIdHash,
+            SIGNER_DIGEST_SIZE) == 0);
+    }
+#endif
+    return ret;
+}
+
+/* Find a signer with ca's key identifier that may vouch for the certificate
+ * whose signature hashes to sigHash: the self-only anchor that is that
+ * certificate, or a CA named by issuerHash. With sigHash NULL, only a CA. With
+ * ca NULL, only that anchor, named by issuerHash and with any key. */
+Signer* wolfssl_local_GetCAForSigHash(WOLFSSL_CERT_MANAGER* cm,
+    const Signer* ca, const byte* issuerHash, const byte* sigHash)
+{
+    Signer* ret = NULL;
+    Signer* signers;
+    word32  row = 0;
+    word32  end = CA_TABLE_SIZE;
+
+    if (cm == NULL || issuerHash == NULL)
+        return NULL;
+
+    if (ca != NULL) {
+    #ifndef NO_SKID
+        row = HashSigner(ca->subjectKeyIdHash);
+    #else
+        row = HashSigner(ca->subjectNameHash);
+    #endif
+        end = row + 1;
+    }
+
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return NULL;
+
+    for (; (row < end) && (ret == NULL); row++) {
+        for (signers = cm->caTable[row]; signers != NULL;
+                signers = signers->next) {
+            if (SignerStandsIn(signers, ca, issuerHash, sigHash)) {
+                ret = signers;
+                break;
+            }
+        }
+    }
+    wc_UnLockMutex(&cm->caLock);
+
+    return ret;
+}
+
+#ifndef NO_SKID
+/* GetCA() for a key identifier, preferring the signer with the issuer's name:
+ * self-only anchors with different names may share a key. */
+Signer* wolfssl_local_GetCAByKeyId(WOLFSSL_CERT_MANAGER* cm,
+    const byte* keyId, const byte* nameHash)
+{
+    Signer* ret = NULL;
+    Signer* signers;
+
+    if (cm == NULL || keyId == NULL || nameHash == NULL)
+        return NULL;
+
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return NULL;
+
+    for (signers = cm->caTable[HashSigner(keyId)]; signers != NULL;
+            signers = signers->next) {
+        if (XMEMCMP(signers->subjectKeyIdHash, keyId,
+                SIGNER_DIGEST_SIZE) == 0) {
+            if (ret == NULL)
+                ret = signers;
+            if (XMEMCMP(signers->subjectNameHash, nameHash,
+                    SIGNER_DIGEST_SIZE) == 0) {
+                ret = signers;
+                break;
+            }
+        }
+    }
+    wc_UnLockMutex(&cm->caLock);
+
+    return ret;
+}
+#endif
+
+/* return CA if found, otherwise NULL. A CA wins over an anchor trusted as
+ * itself only that shares its hash, whatever their order. */
 Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
 {
     Signer* ret = NULL;
@@ -2975,8 +3108,12 @@ Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
             subjectHash = signers->subjectNameHash;
         #endif
         if (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) {
-            ret = signers;
-            break;
+            if (ret == NULL)
+                ret = signers;
+            if (!signers->selfOnly) {
+                ret = signers;
+                break;
+            }
         }
         signers = signers->next;
     }
@@ -3067,11 +3204,13 @@ Signer* GetCAByName(WOLFSSL_CERT_MANAGER* cm, byte* hash)
     return GetCAByNameSkip(cm, hash, NULL);
 }
 
-/* As GetCAByName() but never returns skip. */
+/* As GetCAByName() but never returns skip. Like GetCA(), a CA wins over an
+ * anchor trusted as itself only. */
 Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
     const Signer* skip)
 {
     Signer* ret = NULL;
+    Signer* selfOnly = NULL;
     Signer* signers;
     word32  row;
 
@@ -3086,14 +3225,17 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
         while (signers && ret == NULL) {
             if (signers != skip && XMEMCMP(hash, signers->subjectNameHash,
                         SIGNER_DIGEST_SIZE) == 0) {
-                ret = signers;
+                if (!signers->selfOnly)
+                    ret = signers;
+                else if (selfOnly == NULL)
+                    selfOnly = signers;
             }
             signers = signers->next;
         }
     }
     wc_UnLockMutex(&cm->caLock);
 
-    return ret;
+    return (ret != NULL) ? ret : selfOnly;
 }
 #endif
 
@@ -3214,6 +3356,20 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
     return 0;
 }
 
+/* A user anchor that says it is not a CA is trusted as itself only. */
+static int UserAnchorIsSelfOnly(const DecodedCert* cert)
+{
+    int selfOnly = (!cert->isCA && cert->extBasicConstSet);
+
+#if !defined(ALLOW_INVALID_CERTSIGN) && !defined(IGNORE_KEY_EXTENSIONS)
+    if (!cert->isCA && cert->extKeyUsageSet &&
+            (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0) {
+        selfOnly = 1;
+    }
+#endif
+    return selfOnly;
+}
+
 /* owns der, internal now uses too */
 /* type flag ids from user or from chain received during verify
    don't allow chain ones to be added w/o isCA extension */
@@ -3223,6 +3379,8 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     Signer*     signer = NULL;
     word32      row = 0;
     byte*       subjectHash = NULL;
+    int         selfOnly = 0;
+    byte        selfOnlySigHash[SIGNER_DIGEST_SIZE];
     WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
     DerBuffer*   der = *pDer;
 
@@ -3393,6 +3551,12 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
         }
     }
 
+    if (ret == 0 && type == WOLFSSL_USER_CA && UserAnchorIsSelfOnly(cert)) {
+        selfOnly = 1;
+        ret = CalcHashId_ex(cert->signature, cert->sigLength, selfOnlySigHash,
+            HashIdAlg(cert->signatureOID));
+    }
+
     if (ret == 0 && cert->isCA == 0 && type != WOLFSSL_USER_CA &&
         type != WOLFSSL_TEMP_CA) {
         WOLFSSL_MSG("\tCan't add as CA if not actually one");
@@ -3407,7 +3571,8 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
         ret = NOT_CA_ERROR;
     }
 #endif
-    else if (ret == 0 && AlreadySigner(cm, subjectHash)) {
+    else if (ret == 0 && SignerCovers(cm, subjectHash,
+            selfOnly ? selfOnlySigHash : NULL)) {
         WOLFSSL_MSG("\tAlready have this CA, not adding again");
         (void)ret;
     }
@@ -3419,6 +3584,12 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     }
     if (ret == 0 && signer != NULL) {
         ret = FillSigner(signer, cert, type, der);
+
+        if (ret == 0 && selfOnly) {
+            signer->selfOnly = 1;
+            XMEMCPY(signer->selfOnlySigHash, selfOnlySigHash,
+                SIGNER_DIGEST_SIZE);
+        }
 
         if (ret == 0){
         #ifndef NO_SKID
@@ -3527,17 +3698,19 @@ int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
     return ret;
 }
 
-/* Sets the CA with the passed in subject hash
-   to the provided type. */
-int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
+/* Sets the CA with the passed in subject hash to the provided type: the
+ * self-only anchor whose signature hashes to sigHash, else the CA. */
+int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, const byte* sigHash,
+    int type)
 {
     Signer* current;
+    Signer* found = NULL;
     int     ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
     word32  row;
 
     WOLFSSL_MSG_EX("Setting CA to type %d", type);
 
-    if (cm == NULL || hash == NULL ||
+    if (cm == NULL || hash == NULL || sigHash == NULL ||
         type < WOLFSSL_USER_CA || type > WOLFSSL_USER_INTER) {
         return ret;
     }
@@ -3558,11 +3731,21 @@ int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
     #endif
 
         if (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) {
-            current->type = (byte)type;
-            ret = WOLFSSL_SUCCESS;
-            break;
+            if (!current->selfOnly) {
+                if (found == NULL)
+                    found = current;
+            }
+            else if (XMEMCMP(sigHash, current->selfOnlySigHash,
+                    SIGNER_DIGEST_SIZE) == 0) {
+                found = current;
+                break;
+            }
         }
         current = current->next;
+    }
+    if (found != NULL) {
+        found->type = (byte)type;
+        ret = WOLFSSL_SUCCESS;
     }
     wc_UnLockMutex(&cm->caLock);
 

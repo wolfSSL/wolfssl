@@ -1173,7 +1173,13 @@
         struct WOLFSSL_CERT_MANAGER;
         struct Signer *GetCA(struct WOLFSSL_CERT_MANAGER *cm,
                              unsigned char *hash);
+        struct Signer *wolfssl_local_GetCAForSigHash(
+            struct WOLFSSL_CERT_MANAGER *cm, const struct Signer *ca,
+            const unsigned char *issuerHash, const unsigned char *sigHash);
         #ifndef NO_SKID
+            struct Signer *wolfssl_local_GetCAByKeyId(
+                struct WOLFSSL_CERT_MANAGER *cm, const unsigned char *keyId,
+                const unsigned char *nameHash);
             struct Signer *GetCAByName(struct WOLFSSL_CERT_MANAGER *cm,
                                        unsigned char *hash);
             struct Signer *GetCAByNameSkip(struct WOLFSSL_CERT_MANAGER *cm,
@@ -1556,7 +1562,9 @@
 
         #if !defined(WOLFCRYPT_ONLY) && !defined(NO_CERTS)
         typeof(GetCA) *GetCA;
+        typeof(wolfssl_local_GetCAForSigHash) *wolfssl_local_GetCAForSigHash;
         #ifndef NO_SKID
+        typeof(wolfssl_local_GetCAByKeyId) *wolfssl_local_GetCAByKeyId;
         typeof(GetCAByName) *GetCAByName;
         typeof(GetCAByNameSkip) *GetCAByNameSkip;
         #ifdef HAVE_OCSP
@@ -1854,7 +1862,11 @@
 
     #if !defined(WOLFCRYPT_ONLY) && !defined(NO_CERTS)
         #define GetCA WC_PIE_INDIRECT_SYM(GetCA)
+        #define wolfssl_local_GetCAForSigHash \
+            WC_PIE_INDIRECT_SYM(wolfssl_local_GetCAForSigHash)
         #ifndef NO_SKID
+            #define wolfssl_local_GetCAByKeyId \
+                WC_PIE_INDIRECT_SYM(wolfssl_local_GetCAByKeyId)
             #define GetCAByName WC_PIE_INDIRECT_SYM(GetCAByName)
             #define GetCAByNameSkip WC_PIE_INDIRECT_SYM(GetCAByNameSkip)
             #ifdef HAVE_OCSP

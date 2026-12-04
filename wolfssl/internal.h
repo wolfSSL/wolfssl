@@ -5112,7 +5112,8 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_LOCAL
     int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify);
     WOLFSSL_LOCAL int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
-    WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
+    WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+        const byte* sigHash, int type);
     WOLFSSL_LOCAL
     int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash);
 #ifdef WOLFSSL_TRUST_PEER_CERT
@@ -8171,6 +8172,15 @@ WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
 
     #ifndef GetCA
         WOLFSSL_LOCAL Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash);
+    #endif
+    #ifndef wolfssl_local_GetCAForSigHash
+        WOLFSSL_LOCAL Signer* wolfssl_local_GetCAForSigHash(
+            WOLFSSL_CERT_MANAGER* cm, const Signer* ca, const byte* issuerHash,
+            const byte* sigHash);
+    #endif
+    #if !defined(NO_SKID) && !defined(wolfssl_local_GetCAByKeyId)
+        WOLFSSL_LOCAL Signer* wolfssl_local_GetCAByKeyId(
+            WOLFSSL_CERT_MANAGER* cm, const byte* keyId, const byte* nameHash);
     #endif
     #if defined(WOLFSSL_AKID_NAME) && !defined(WC_SYM_RELOC_TABLES)
         /* note WOLFSSL_API_PREFIX_MAPping is in asn.h, and if

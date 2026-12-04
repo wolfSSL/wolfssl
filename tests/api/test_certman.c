@@ -814,6 +814,582 @@ int test_wolfSSL_CertManagerSetVerify(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_CERTS) && !defined(NO_TLS) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && defined(HAVE_ECC) && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(WC_NO_RNG) && \
+    !defined(NO_ASN_TIME) && (!defined(NO_ECC256) || \
+    defined(HAVE_ALL_CURVES)) && (ECC_MIN_KEY_SZ <= 256) && \
+    defined(USE_CERT_BUFFERS_256) && !defined(NO_SHA256) && \
+    !defined(NO_ECC_SECP) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH) || \
+     defined(OPENSSL_EXTRA))
+#define TEST_CM_NON_CA_ANCHOR
+
+/* Without keyCertSign, keyUsage alone limits an anchor unless key usage is
+ * waived. */
+#if defined(ALLOW_INVALID_CERTSIGN) || defined(IGNORE_KEY_EXTENSIONS)
+    #define TEST_CM_KU_ANCHOR_ISSUES 1
+#else
+    #define TEST_CM_KU_ANCHOR_ISSUES 0
+#endif
+
+/* Make a certificate for subjKey signed by signKey; issued by the certificate
+ * issuer, or self-issued when NULL. Has no key identifiers unless keyIds is
+ * set, and then a self-issued one has its own key as AKID. */
+static int test_cm_make_cert_ex(byte* der, word32 derSz, const char* cn,
+    int caFalse, const char* keyUsage, int keyIds, ecc_key* subjKey,
+    ecc_key* signKey, const byte* issuer, int issuerSz, WC_RNG* rng)
+{
+    Cert cert;
+    int ret = wc_InitCert(&cert);
+
+    if (ret == 0) {
+        cert.sigType = CTC_SHA256wECDSA;
+        XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+        XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+        cert.basicConstSet = (caFalse != 0);
+        if (keyUsage != NULL)
+            ret = wc_SetKeyUsage(&cert, keyUsage);
+    }
+    if ((ret == 0) && keyIds)
+        ret = wc_SetSubjectKeyIdFromPublicKey_ex(&cert, ECC_TYPE, subjKey);
+    if ((ret == 0) && (issuer != NULL)) {
+        ret = wc_SetIssuerBuffer(&cert, issuer, issuerSz);
+        if ((ret == 0) && keyIds)
+            ret = wc_SetAuthKeyIdFromCert(&cert, issuer, issuerSz);
+    }
+    else if ((ret == 0) && keyIds) {
+        ret = wc_SetAuthKeyIdFromPublicKey_ex(&cert, ECC_TYPE, subjKey);
+    }
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, der, derSz, NULL, subjKey, rng);
+    if (ret > 0) {
+        ret = wc_SignCert(cert.bodySz, cert.sigType, der, derSz, NULL,
+            signKey, rng);
+    }
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+
+static int test_cm_make_cert(byte* der, word32 derSz, const char* cn,
+    int caFalse, const char* keyUsage, ecc_key* subjKey, ecc_key* signKey,
+    const byte* issuer, int issuerSz, WC_RNG* rng)
+{
+    return test_cm_make_cert_ex(der, derSz, cn, caFalse, keyUsage, 1, subjKey,
+        signKey, issuer, issuerSz, rng);
+}
+
+/* Load a self-signed anchor with the given basicConstraints and keyUsage, then
+ * verify the anchor itself, a certificate issued by its key, and a second
+ * self-signed certificate with the anchor's name and key. */
+static int test_cm_non_ca_anchor_case(int caFalse, const char* keyUsage,
+    int anchorIssues)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte anchor[1024];
+    byte other[1024];
+    int anchorSz = 0;
+    int otherSz = 0;
+    int expect = anchorIssues ? (int)WOLFSSL_SUCCESS :
+        (int)WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
+#if defined(OPENSSL_ALL) || defined(WOLFSSL_QT)
+    int expectSelf = anchorIssues ? (int)WOLFSSL_SUCCESS :
+        (int)WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E);
+#else
+    int expectSelf = expect;
+#endif
+    ecc_key anchorKey;
+    ecc_key leafKey;
+    WC_RNG rng;
+    word32 idx;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    byte* cache = NULL;
+    int cacheSz = 0;
+    int used = 0;
+#endif
+
+    XMEMSET(&anchorKey, 0, sizeof(anchorKey));
+    XMEMSET(&leafKey, 0, sizeof(leafKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&anchorKey), 0);
+    ExpectIntEQ(wc_ecc_init(&leafKey), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ca_ecc_key_der_256, &idx, &anchorKey,
+        sizeof_ca_ecc_key_der_256), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_clikey_der_256, &idx, &leafKey,
+        sizeof_ecc_clikey_der_256), 0);
+
+    ExpectIntGT(anchorSz = test_cm_make_cert(anchor, sizeof(anchor),
+        "Pinned Anchor", caFalse, keyUsage, &anchorKey, &anchorKey, NULL, 0,
+        &rng), 0);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, anchor, anchorSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, anchor, anchorSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    ExpectIntGT(otherSz = test_cm_make_cert(other, sizeof(other),
+        "Other Host", 0, NULL, &leafKey, &anchorKey, anchor, anchorSz, &rng),
+        0);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, other, otherSz,
+        WOLFSSL_FILETYPE_ASN1), expect);
+#if defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA)
+    ExpectIntEQ(wc_CheckCertSignature(anchor, (word32)anchorSz, NULL, cm), 0);
+    ExpectIntEQ(wc_CheckCertSignature(other, (word32)otherSz, NULL, cm),
+        anchorIssues ? 0 : WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+#endif
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS)
+    /* The same holds for the anchor restored from a saved CA cache. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx, anchor, anchorSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+        WOLFSSL_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache, used),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        anchor, anchorSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        other, otherSz, WOLFSSL_FILETYPE_ASN1), expect);
+    wolfSSL_CTX_free(ctx);
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+
+    ExpectIntGT(otherSz = test_cm_make_cert(other, sizeof(other),
+        "Pinned Anchor", caFalse, keyUsage, &anchorKey, &anchorKey, NULL, 0,
+        &rng), 0);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, other, otherSz,
+        WOLFSSL_FILETYPE_ASN1), expectSelf);
+
+    wolfSSL_CertManagerFree(cm);
+    wc_ecc_free(&leafKey);
+    wc_ecc_free(&anchorKey);
+    wc_FreeRng(&rng);
+    return EXPECT_RESULT();
+}
+
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS)
+/* Load the certificates as anchors, save the CA cache and restore it into a
+ * new context, which is returned. */
+static WOLFSSL_CTX* test_cm_cache_round_trip(const byte* const* certs,
+    const int* sizes, int cnt)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    WOLFSSL_CTX* restored = NULL;
+    byte* cache = NULL;
+    int cacheSz = 0;
+    int used = 0;
+    int ok = (ctx != NULL);
+    int i;
+
+    for (i = 0; ok && (i < cnt); i++) {
+        ok = (wolfSSL_CTX_load_verify_buffer(ctx, certs[i], sizes[i],
+            WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS);
+    }
+    if (ok) {
+        cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx);
+        if (cacheSz > 0) {
+            cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER);
+        }
+        ok = (cache != NULL) && (wolfSSL_CTX_memsave_cert_cache(ctx, cache,
+            cacheSz, &used) == WOLFSSL_SUCCESS);
+    }
+    if (ok) {
+        restored = wolfSSL_CTX_new(wolfSSLv23_client_method());
+        if ((restored != NULL) && (wolfSSL_CTX_memrestore_cert_cache(restored,
+                cache, used) != WOLFSSL_SUCCESS)) {
+            wolfSSL_CTX_free(restored);
+            restored = NULL;
+        }
+    }
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_CTX_free(ctx);
+    return restored;
+}
+#endif
+
+/* Self-only anchors that share a key each vouch for themselves, whatever their
+ * subjects, and a CA anchor for that key issues whichever was loaded first. */
+static int test_cm_same_key_anchors(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte anchorA[1024];
+    byte anchorB[1024];
+    byte anchorC[1024];
+    byte ca[1024];
+    byte leaf[1024];
+    int aSz = 0;
+    int bSz = 0;
+    int cSz = 0;
+    int caSz = 0;
+    int leafSz = 0;
+    ecc_key anchorKey;
+    ecc_key leafKey;
+    WC_RNG rng;
+    word32 idx;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    const byte* certs[2];
+    int sizes[2];
+#endif
+
+    XMEMSET(&anchorKey, 0, sizeof(anchorKey));
+    XMEMSET(&leafKey, 0, sizeof(leafKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&anchorKey), 0);
+    ExpectIntEQ(wc_ecc_init(&leafKey), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ca_ecc_key_der_256, &idx, &anchorKey,
+        sizeof_ca_ecc_key_der_256), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_clikey_der_256, &idx, &leafKey,
+        sizeof_ecc_clikey_der_256), 0);
+
+    ExpectIntGT(aSz = test_cm_make_cert(anchorA, sizeof(anchorA),
+        "Pinned Anchor", 1, NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+    ExpectIntGT(bSz = test_cm_make_cert(anchorB, sizeof(anchorB),
+        "Pinned Anchor", 1, NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+    ExpectIntGT(cSz = test_cm_make_cert(anchorC, sizeof(anchorC),
+        "Renamed Anchor", 1, NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+    ExpectIntGT(caSz = test_cm_make_cert(ca, sizeof(ca), "Pinned Anchor", 0,
+        NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+    ExpectIntGT(leafSz = test_cm_make_cert(leaf, sizeof(leaf), "Other Host",
+        0, NULL, &leafKey, &anchorKey, anchorA, aSz, &rng), 0);
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, anchorA, aSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, anchorB, bSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, anchorA, aSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, anchorB, bSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leaf, leafSz,
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+
+    /* Loaded last, C heads the key's bucket that B's AKID looks up. */
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, anchorC, cSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, anchorC, cSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, anchorB, bSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+#if defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA)
+    ExpectIntEQ(wc_CheckCertSignature(anchorB, (word32)bSz, NULL, cm), 0);
+    ExpectIntEQ(wc_CheckCertSignature(anchorC, (word32)cSz, NULL, cm), 0);
+    ExpectIntEQ(wc_CheckCertSignature(leaf, (word32)leafSz, NULL, cm),
+        WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+#endif
+
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, ca, caSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leaf, leafSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, anchorB, bSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+#if defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA)
+    ExpectIntEQ(wc_CheckCertSignature(leaf, (word32)leafSz, NULL, cm), 0);
+    ExpectIntEQ(wc_CheckCertSignature(anchorB, (word32)bSz, NULL, cm), 0);
+#endif
+    wolfSSL_CertManagerFree(cm);
+
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS)
+    /* The same after a cache round trip, which reverses the order. */
+    certs[0] = anchorA;
+    sizes[0] = aSz;
+    certs[1] = anchorB;
+    sizes[1] = bSz;
+    ExpectNotNull(ctx = test_cm_cache_round_trip(certs, sizes, 2));
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        anchorA, aSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        anchorB, bSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        leaf, leafSz, WOLFSSL_FILETYPE_ASN1),
+        WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+    certs[1] = anchorC;
+    sizes[1] = cSz;
+    ExpectNotNull(ctx = test_cm_cache_round_trip(certs, sizes, 2));
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        anchorA, aSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        anchorC, cSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+#if defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA)
+    ExpectIntEQ(wc_CheckCertSignature(anchorA, (word32)aSz, NULL,
+        wolfSSL_CTX_GetCertManager(ctx)), 0);
+    ExpectIntEQ(wc_CheckCertSignature(anchorC, (word32)cSz, NULL,
+        wolfSSL_CTX_GetCertManager(ctx)), 0);
+#endif
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+    certs[1] = ca;
+    sizes[1] = caSz;
+    ExpectNotNull(ctx = test_cm_cache_round_trip(certs, sizes, 2));
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        leaf, leafSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        anchorA, aSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+#endif
+
+    wc_ecc_free(&leafKey);
+    wc_ecc_free(&anchorKey);
+    wc_FreeRng(&rng);
+    return EXPECT_RESULT();
+}
+
+#ifndef NO_SKID
+/* A pinned certificate without key identifiers verifies beside another pinned
+ * certificate and a CA that have its name but other keys, whatever their
+ * order, and the CA still issues. NO_SKID pins none beside such a CA. */
+static int test_cm_same_name_anchors(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte certs[3][1024];
+    byte leaf[1024];
+    int sizes[3] = { 0, 0, 0 };
+    int leafSz = 0;
+    ecc_key keys[3];
+    WC_RNG rng;
+    word32 idx;
+    int first;
+    int i;
+
+    XMEMSET(keys, 0, sizeof(keys));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    for (i = 0; i < 3; i++) {
+        ExpectIntEQ(wc_ecc_init(&keys[i]), 0);
+    }
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ca_ecc_key_der_256, &idx, &keys[0],
+        sizeof_ca_ecc_key_der_256), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_clikey_der_256, &idx, &keys[1],
+        sizeof_ecc_clikey_der_256), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_key_der_256, &idx, &keys[2],
+        sizeof_ecc_key_der_256), 0);
+
+    /* The last of the three is the CA. */
+    for (i = 0; i < 3; i++) {
+        ExpectIntGT(sizes[i] = test_cm_make_cert_ex(certs[i], sizeof(certs[i]),
+            "Pinned Anchor", (i < 2), NULL, 0, &keys[i], &keys[i], NULL, 0,
+            &rng), 0);
+    }
+    ExpectIntGT(leafSz = test_cm_make_cert_ex(leaf, sizeof(leaf), "Other Host",
+        0, NULL, 0, &keys[0], &keys[2], certs[2], sizes[2], &rng), 0);
+
+    for (first = 0; first < 3; first++) {
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        for (i = first; i < first + 3; i++) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, certs[i % 3],
+                sizes[i % 3], WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
+        for (i = 0; i < 2; i++) {
+            ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, certs[i], sizes[i],
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        #if defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA)
+            ExpectIntEQ(wc_CheckCertSignature(certs[i], (word32)sizes[i], NULL,
+                cm), 0);
+        #endif
+        }
+        ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leaf, leafSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    #if defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA)
+        ExpectIntEQ(wc_CheckCertSignature(leaf, (word32)leafSz, NULL, cm), 0);
+    #endif
+        wolfSSL_CertManagerFree(cm);
+        cm = NULL;
+    }
+
+    for (i = 0; i < 3; i++) {
+        wc_ecc_free(&keys[i]);
+    }
+    wc_FreeRng(&rng);
+    return EXPECT_RESULT();
+}
+
+/* Loading an anchor again with a type retags that anchor, not another one
+ * that shares its key. NO_SKID cannot type a loaded CA at all. */
+static int test_cm_same_key_anchor_type(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte anchorA[1024];
+    byte anchorB[1024];
+    int aSz = 0;
+    int bSz = 0;
+    ecc_key anchorKey;
+    WC_RNG rng;
+    word32 idx = 0;
+
+    XMEMSET(&anchorKey, 0, sizeof(anchorKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&anchorKey), 0);
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ca_ecc_key_der_256, &idx, &anchorKey,
+        sizeof_ca_ecc_key_der_256), 0);
+    ExpectIntGT(aSz = test_cm_make_cert(anchorA, sizeof(anchorA),
+        "Pinned Anchor", 1, NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+    ExpectIntGT(bSz = test_cm_make_cert(anchorB, sizeof(anchorB),
+        "Pinned Anchor", 1, NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, anchorA, aSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, anchorB, bSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(cm, anchorA, aSz,
+        WOLFSSL_FILETYPE_ASN1, 0, WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS,
+        WOLFSSL_TEMP_CA), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerUnloadTypeCerts(cm, WOLFSSL_TEMP_CA),
+        WOLFSSL_SUCCESS);
+    ExpectIntNE(wolfSSL_CertManagerVerifyBuffer(cm, anchorA, aSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, anchorB, bSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    wolfSSL_CertManagerFree(cm);
+    wc_ecc_free(&anchorKey);
+    wc_FreeRng(&rng);
+    return EXPECT_RESULT();
+}
+
+#endif /* !NO_SKID */
+
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS) && \
+    (defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA))
+/* A CA that shares a self-only anchor's key but not its name still issues,
+ * even with the anchor first in the key's bucket, and is the issuer found for
+ * a chain CA it issued when name constraints are checked up the chain. */
+static int test_cm_same_key_renamed_ca(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx = NULL;
+    byte anchor[1024];
+    byte ca[1024];
+    byte leaf[1024];
+    byte chainCa[1024];
+    byte chainLeaf[1024];
+    const byte* certs[2];
+    int sizes[2] = { 0, 0 };
+    int leafSz = 0;
+    int chainCaSz = 0;
+    int chainLeafSz = 0;
+    ecc_key anchorKey;
+    ecc_key leafKey;
+    ecc_key chainKey;
+    WC_RNG rng;
+    word32 idx;
+
+    XMEMSET(&anchorKey, 0, sizeof(anchorKey));
+    XMEMSET(&leafKey, 0, sizeof(leafKey));
+    XMEMSET(&chainKey, 0, sizeof(chainKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&anchorKey), 0);
+    ExpectIntEQ(wc_ecc_init(&leafKey), 0);
+    ExpectIntEQ(wc_ecc_init(&chainKey), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ca_ecc_key_der_256, &idx, &anchorKey,
+        sizeof_ca_ecc_key_der_256), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_clikey_der_256, &idx, &leafKey,
+        sizeof_ecc_clikey_der_256), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_key_der_256, &idx, &chainKey,
+        sizeof_ecc_key_der_256), 0);
+
+    ExpectIntGT(sizes[0] = test_cm_make_cert(anchor, sizeof(anchor),
+        "Pinned Anchor", 1, NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+    ExpectIntGT(sizes[1] = test_cm_make_cert(ca, sizeof(ca), "Renamed CA", 0,
+        NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+    ExpectIntGT(leafSz = test_cm_make_cert(leaf, sizeof(leaf), "Other Host",
+        0, NULL, &leafKey, &anchorKey, ca, sizes[1], &rng), 0);
+    ExpectIntGT(chainCaSz = test_cm_make_cert(chainCa, sizeof(chainCa),
+        "Chain CA", 0, NULL, &chainKey, &anchorKey, ca, sizes[1], &rng), 0);
+    ExpectIntGT(chainLeafSz = test_cm_make_cert(chainLeaf, sizeof(chainLeaf),
+        "Chain Host", 0, NULL, &leafKey, &chainKey, chainCa, chainCaSz, &rng),
+        0);
+    certs[0] = anchor;
+    certs[1] = ca;
+
+    /* The round trip puts the anchor ahead of the CA. */
+    ExpectNotNull(ctx = test_cm_cache_round_trip(certs, sizes, 2));
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        leaf, leafSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CheckCertSignature(leaf, (word32)leafSz, NULL,
+        wolfSSL_CTX_GetCertManager(ctx)), 0);
+    ExpectIntEQ(wc_CheckCertSignature(anchor, (word32)sizes[0], NULL,
+        wolfSSL_CTX_GetCertManager(ctx)), 0);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(
+        wolfSSL_CTX_GetCertManager(ctx), chainCa, chainCaSz,
+        WOLFSSL_FILETYPE_ASN1, 0, WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS,
+        WOLFSSL_CHAIN_CA), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(wolfSSL_CTX_GetCertManager(ctx),
+        chainLeaf, chainLeafSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+
+    wc_ecc_free(&chainKey);
+    wc_ecc_free(&leafKey);
+    wc_ecc_free(&anchorKey);
+    wc_FreeRng(&rng);
+    return EXPECT_RESULT();
+}
+#endif
+#endif /* TEST_CM_NON_CA_ANCHOR */
+
+/* A trust anchor that says it is not a CA vouches only for itself. One with no
+ * basicConstraints or keyUsage still acts as a CA, as it always has. */
+int test_wolfSSL_CertManager_non_ca_anchor(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CM_NON_CA_ANCHOR
+    ExpectIntEQ(test_cm_non_ca_anchor_case(1, NULL, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_cm_non_ca_anchor_case(0, "digitalSignature",
+        TEST_CM_KU_ANCHOR_ISSUES), TEST_SUCCESS);
+    ExpectIntEQ(test_cm_non_ca_anchor_case(0, NULL, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_cm_same_key_anchors(), TEST_SUCCESS);
+#ifndef NO_SKID
+    ExpectIntEQ(test_cm_same_name_anchors(), TEST_SUCCESS);
+    ExpectIntEQ(test_cm_same_key_anchor_type(), TEST_SUCCESS);
+#endif
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS) && \
+    (defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA))
+    ExpectIntEQ(test_cm_same_key_renamed_ca(), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_CertManagerNameConstraint(void)
 {
     EXPECT_DECLS;
@@ -6240,11 +6816,12 @@ int test_certman_decision_coverage(void)
     (void)RemoveCA(cm, NULL, WOLFSSL_USER_CA);
     (void)RemoveCA(cm, hash, WOLFSSL_USER_CA);
 
-    /* --- 3399:0/1/2 SetCAType: cm==NULL || hash==NULL || type range ------ */
-    (void)SetCAType(NULL, hash, WOLFSSL_USER_CA);
-    (void)SetCAType(cm, NULL, WOLFSSL_USER_CA);
-    (void)SetCAType(cm, hash, WOLFSSL_USER_CA);
-    (void)SetCAType(cm, hash, 0);
+    /* --- 3399:0/1/2 SetCAType: cm, hash or sigHash NULL || type range ---- */
+    (void)SetCAType(NULL, hash, hash, WOLFSSL_USER_CA);
+    (void)SetCAType(cm, NULL, hash, WOLFSSL_USER_CA);
+    (void)SetCAType(cm, hash, NULL, WOLFSSL_USER_CA);
+    (void)SetCAType(cm, hash, hash, WOLFSSL_USER_CA);
+    (void)SetCAType(cm, hash, hash, 0);
 
     wolfSSL_CTX_free(ctx);
 #endif

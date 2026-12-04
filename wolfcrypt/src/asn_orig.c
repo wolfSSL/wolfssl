@@ -4599,6 +4599,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
 #endif
     byte          hash[KEYID_SIZE];
     Signer*       ca = NULL;
+    int           byName = 0;
     word32        idx = 0;
     int           len;
     word32        tbsCertIdx = 0;
@@ -4862,6 +4863,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
                 HashIdAlg(signatureOID));
             if (ret == 0)
                 ca = GetCAByName(cm, hash);
+            byName = 1;
         }
     }
 #else
@@ -4870,6 +4872,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
             HashIdAlg(signatureOID));
         if (ret == 0)
             ca = GetCA(cm, hash);
+        byName = 1;
     }
 #endif /* !NO_SKID */
     if (ca == NULL && pubKey == NULL)
@@ -4915,6 +4918,14 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         /* signatureValue */
         if (CheckBitString(cert, &idx, &len, certSz, 1, NULL) < 0)
             ret = ASN_PARSE_E;
+    }
+    if ((ret == 0) && (pubKey == NULL) && (ca->selfOnly || byName)) {
+        /* The issuer's name picks the signer to stand in, if any. */
+        ret = CalcHashId_ex(cert + issuerIdx, issuerSz, hash,
+            HashIdAlg(signatureOID));
+        if (ret == 0)
+            ret = SignerMayVerify(cm, &ca, byName, hash, cert + idx,
+                (word32)len, signatureOID);
     }
 
     if (ret == 0) {
