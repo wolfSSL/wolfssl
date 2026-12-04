@@ -3477,8 +3477,12 @@
     #define CURVE448_SMALL
     #undef ED448_SMALL
     #define ED448_SMALL
-    #warning "Contact wolfSSL support for a fast implementation that is " \
-             "constant time"
+    /* Only these algorithms are affected. */
+    #if defined(HAVE_CURVE25519) || defined(HAVE_ED25519) || \
+        defined(HAVE_CURVE448) || defined(HAVE_ED448)
+        #warning "Contact wolfSSL support for a fast implementation that is " \
+                 "constant time"
+    #endif
 #endif
 
 #if defined(NO_WC_SSIZE_TYPE) || defined(ssize_t)
