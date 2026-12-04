@@ -4638,6 +4638,46 @@ void wolfSSL_CTX_sess_set_get_cb(WOLFSSL_CTX* ctx,
     WOLFSSL_SESSION*(*f)(WOLFSSL* ssl, const unsigned char*, int, int*));
 
 /*!
+    \ingroup Setup
+
+    \brief This function registers the callback wolfSSL calls when a session
+    is removed, so that an application managed (external) session cache can
+    drop its copy. Compatibility layer equivalent of
+    SSL_CTX_sess_set_remove_cb().
+
+    \return none No return.
+
+    \param ctx pointer to the SSL context, created with wolfSSL_CTX_new().
+    \param f the remove callback, or NULL to remove a previously registered
+    one. It is passed the WOLFSSL_CTX the callback was registered on and the
+    session being removed. A session in the internal cache keeps the callback
+    that was registered when it was added, so setting NULL does not stop calls
+    for sessions already cached. wolfSSL calls it when a cached session is
+    replaced, expires, is flushed or is removed with
+    wolfSSL_SSL_CTX_remove_session(), and for each cached session of ctx when
+    the last reference to ctx is freed. The callback may run with the session
+    cache lock held, so it must not free a WOLFSSL_CTX or call
+    wolfSSL_SSL_CTX_remove_session().
+
+    _Example_
+    \code
+    void myRemoveSession(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* session)
+    {
+        MyCache* cache = (MyCache*)wolfSSL_CTX_get_ex_data(ctx, myCacheIdx);
+        myCacheDelete(cache, session);
+    }
+    ...
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(method);
+    wolfSSL_CTX_sess_set_remove_cb(ctx, myRemoveSession);
+    \endcode
+
+    \sa wolfSSL_CTX_sess_set_get_cb
+    \sa wolfSSL_CTX_set_session_cache_mode
+*/
+void wolfSSL_CTX_sess_set_remove_cb(WOLFSSL_CTX* ctx,
+    void (*f)(WOLFSSL_CTX* ctx, WOLFSSL_SESSION*));
+
+/*!
     \brief This function sets the session secret callback function. The
     SessionSecretCb type has the signature: int (*SessionSecretCb)(WOLFSSL* ssl,
     void* secret, int* secretSz, void* ctx). The sessionSecretCb member of

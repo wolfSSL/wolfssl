@@ -1649,10 +1649,11 @@ int test_wolfSSL_CTX_sess_set_remove_cb(void)
     ExpectIntEQ(clientSessRemCountMalloc, 1);
     ExpectIntEQ(serverSessRemCountMalloc, 1);
 
-    /* This should not be called yet. Session wasn't evicted from cache yet. */
-    ExpectIntEQ(clientSessRemCountFree, 0);
 #if (defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET)) || \
         !defined(NO_SESSION_CACHE_REF)
+    /* This should not be called yet. The client CTX is still referenced, so
+     * its session wasn't evicted from cache yet. */
+    ExpectIntEQ(clientSessRemCountFree, 0);
     /* Force a cache lookup */
     ExpectNotNull(SSL_SESSION_get_ex_data(clientSess, serverSessRemIdx));
     /* Force a cache update */
@@ -1662,6 +1663,9 @@ int test_wolfSSL_CTX_sess_set_remove_cb(void)
      * present in the cache and removed). */
     ExpectIntEQ(SSL_CTX_remove_session(clientSessCtx, clientSess), 1);
     ExpectNull(SSL_SESSION_get_ex_data(clientSess, serverSessRemIdx));
+    ExpectIntEQ(clientSessRemCountFree, 1);
+#elif !defined(WOLFSSL_TLS13)
+    /* Freeing the client CTX evicted its cached session. */
     ExpectIntEQ(clientSessRemCountFree, 1);
 #endif
     /* Server session is in the cache so ex_data isn't free'd with the SSL
@@ -1685,6 +1689,293 @@ int test_wolfSSL_CTX_sess_set_remove_cb(void)
     SSL_CTX_free(clientSessCtx);
     SSL_SESSION_free(clientSess);
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE) && \
+    (defined(HAVE_EXT_CACHE) || \
+     (defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA)))
+#include <wolfssl/ssl_sess.h>
+
+static WOLFSSL_CTX* sessOwnerA = NULL;
+static WOLFSSL_CTX* sessOwnerB = NULL;
+static int sessOwnerCallsA = 0;
+static int sessOwnerCallsB = 0;
+static int sessOwnerBadCalls = 0;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA)
+static int sessOwnerMarkerA = 0;
+static int sessOwnerMarkerB = 0;
+#endif
+
+/* Counts calls per live owner; NULL or a freed context counts as bad. */
+static void SessOwnerRemoveCb(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* sess)
+{
+    void* marker = NULL;
+
+    (void)sess;
+    if (ctx != NULL && ctx == sessOwnerA) {
+        sessOwnerCallsA++;
+    #if defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA)
+        marker = &sessOwnerMarkerA;
+    #endif
+    }
+    else if (ctx != NULL && ctx == sessOwnerB) {
+        sessOwnerCallsB++;
+    #if defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA)
+        marker = &sessOwnerMarkerB;
+    #endif
+    }
+    else {
+        sessOwnerBadCalls++;
+    }
+#if defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA)
+    /* Reach the application's state through ctx, as an application would. */
+    if (marker != NULL && wolfSSL_CTX_get_ex_data(ctx, 0) != marker)
+        sessOwnerBadCalls++;
+#endif
+    (void)marker;
+}
+
+/* One TLS 1.2 handshake that leaves the server's session in the cache. */
+static int SessOwnerHandshake(WOLFSSL_CTX** ctx_c, WOLFSSL_CTX** ctx_s,
+    WOLFSSL_SESSION** sess)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, ctx_c, ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (sess != NULL)
+        ExpectNotNull(*sess = wolfSSL_get1_session(ssl_s));
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* The session remove callback gets the context that cached the session, and
+ * a context's cached sessions are evicted before the context is freed. */
+int test_wolfSSL_CTX_sess_remove_cb_ctx(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE) && \
+    (defined(HAVE_EXT_CACHE) || \
+     (defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA)))
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_a = NULL;
+    WOLFSSL_CTX* ctx_b = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    int addsA = 0;
+    int addsB = 0;
+    int calls = 0;
+#if SESSION_ROWS * SESSIONS_PER_ROW <= 33
+    int i;
+#endif
+
+    sessOwnerCallsA = 0;
+    sessOwnerCallsB = 0;
+    sessOwnerBadCalls = 0;
+
+    /* Two server contexts, as during a configuration reload. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_a, NULL, NULL,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_b, NULL, NULL,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_session_cache_mode(ctx_c,
+        WOLFSSL_SESS_CACHE_OFF), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_sess_set_remove_cb(ctx_a, SessOwnerRemoveCb);
+    wolfSSL_CTX_sess_set_remove_cb(ctx_b, SessOwnerRemoveCb);
+#if defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA)
+    ExpectIntEQ(wolfSSL_CTX_set_ex_data(ctx_a, 0, &sessOwnerMarkerA),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_ex_data(ctx_b, 0, &sessOwnerMarkerB),
+        WOLFSSL_SUCCESS);
+#endif
+    sessOwnerA = ctx_a;
+    sessOwnerB = ctx_b;
+
+#if SESSION_ROWS * SESSIONS_PER_ROW <= 33
+    /* Slot recycling: one more session than the cache holds wraps a row. */
+    for (i = 0; i <= SESSION_ROWS * SESSIONS_PER_ROW &&
+            sessOwnerCallsA == 0 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(SessOwnerHandshake(&ctx_c, &ctx_a, NULL), TEST_SUCCESS);
+        addsA++;
+    }
+    ExpectIntGT(sessOwnerCallsA, 0);
+#endif
+
+    /* Removal of a cached session, as on a fatal alert. */
+    ExpectIntEQ(SessOwnerHandshake(&ctx_c, &ctx_a, &sess), TEST_SUCCESS);
+    addsA++;
+    calls = sessOwnerCallsA;
+    ExpectIntEQ(wolfSSL_SSL_CTX_remove_session(ctx_a, sess), 1);
+    ExpectIntEQ(sessOwnerCallsA, calls + 1);
+    wolfSSL_SESSION_free(sess);
+    sess = NULL;
+
+    /* Freeing A while B keeps serving evicts the rest of A's sessions. */
+    ExpectIntEQ(SessOwnerHandshake(&ctx_c, &ctx_a, NULL), TEST_SUCCESS);
+    addsA++;
+    ExpectIntEQ(SessOwnerHandshake(&ctx_c, &ctx_b, NULL), TEST_SUCCESS);
+    addsB++;
+    wolfSSL_CTX_free(ctx_a);
+    ctx_a = NULL;
+    sessOwnerA = NULL;
+    ExpectIntEQ(sessOwnerCallsA, addsA);
+    ExpectIntEQ(sessOwnerCallsB, 0);
+
+    /* B's cached session keeps the callback it was added with. */
+    wolfSSL_CTX_sess_set_remove_cb(ctx_b, NULL);
+    wolfSSL_CTX_free(ctx_b);
+    ctx_b = NULL;
+    sessOwnerB = NULL;
+    ExpectIntEQ(sessOwnerCallsB, addsB);
+
+    /* No cached session is left that names A or B. */
+    wolfSSL_CTX_flush_sessions(NULL, -1);
+    ExpectIntEQ(sessOwnerCallsA, addsA);
+    ExpectIntEQ(sessOwnerCallsB, addsB);
+    ExpectIntEQ(sessOwnerBadCalls, 0);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_CTX_free(ctx_b);
+    wolfSSL_CTX_free(ctx_a);
+    wolfSSL_CTX_free(ctx_c);
+    sessOwnerA = NULL;
+    sessOwnerB = NULL;
+#endif
+    return EXPECT_RESULT();
+}
+
+/* After a failed session cache restore the cache keeps working, and a
+ * context's sessions are still evicted when the context is freed. */
+int test_wolfSSL_session_cache_restore_fail(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE) && \
+    (defined(HAVE_EXT_CACHE) || \
+     (defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA))) && \
+    defined(PERSIST_SESSION_CACHE) && !defined(SESSION_CACHE_DYNAMIC_MEM) && \
+    !defined(TITAN_SESSION_CACHE) && !defined(HUGE_SESSION_CACHE) && \
+    SESSION_ROWS > 1
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_a = NULL;
+    WOLFSSL_CTX* ctx_b = NULL;
+    byte* mem = NULL;
+    SessionRow* rows = NULL;
+    int memSz = wolfSSL_get_session_cache_memsize();
+    int live = 0;
+    int calls = 0;
+    int i, r, j;
+#ifndef NO_FILESYSTEM
+    const char* fname = "tmp_test_session_cache_fail.bin";
+    XFILE file = XBADFILE;
+    int fileSz = (int)(sizeof(cache_header_t) + SIZEOF_SESSION_ROW - 1);
+#endif
+
+    sessOwnerCallsA = 0;
+    sessOwnerCallsB = 0;
+    sessOwnerBadCalls = 0;
+
+    wolfSSL_CTX_flush_sessions(NULL, -1);
+    ExpectNotNull(mem = (byte*)XMALLOC((size_t)memSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (mem != NULL) {
+        XMEMSET(mem, 0, (size_t)memSz);
+        rows = (SessionRow*)(mem + sizeof(cache_header_t));
+    }
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_a, NULL, NULL,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_b, NULL, NULL,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_session_cache_mode(ctx_c,
+        WOLFSSL_SESS_CACHE_OFF), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_sess_set_remove_cb(ctx_a, SessOwnerRemoveCb);
+    wolfSSL_CTX_sess_set_remove_cb(ctx_b, SessOwnerRemoveCb);
+#if defined(OPENSSL_EXTRA) && defined(HAVE_EX_DATA)
+    ExpectIntEQ(wolfSSL_CTX_set_ex_data(ctx_a, 0, &sessOwnerMarkerA),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_ex_data(ctx_b, 0, &sessOwnerMarkerB),
+        WOLFSSL_SUCCESS);
+#endif
+    sessOwnerA = ctx_a;
+    sessOwnerB = ctx_b;
+
+    /* Cache sessions of A until one sits after row 0, where the failed
+     * restore below stops. */
+    for (i = 0; i < SESSION_ROWS * SESSIONS_PER_ROW && live == 0 &&
+            EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(SessOwnerHandshake(&ctx_c, &ctx_a, NULL), TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_memsave_session_cache(mem, memSz),
+            WOLFSSL_SUCCESS);
+        for (r = 1; rows != NULL && r < SESSION_ROWS; r++) {
+            for (j = 0; j < SESSIONS_PER_ROW; j++) {
+                if (rows[r].Sessions[j].sessionIDSz > 0)
+                    live++;
+            }
+        }
+    }
+    ExpectIntGT(live, 0);
+
+    /* A corrupt row 0 fails the memory restore, which evicts the sessions
+     * in the later rows. */
+    if (rows != NULL)
+        rows[0].nextIdx = -1;
+    calls = sessOwnerCallsA;
+    ExpectIntEQ(wolfSSL_memrestore_session_cache(mem, memSz),
+        WOLFSSL_FAILURE);
+    ExpectIntEQ(sessOwnerCallsA, calls + live);
+    ExpectIntEQ(SessOwnerHandshake(&ctx_c, &ctx_a, NULL), TEST_SUCCESS);
+    wolfSSL_CTX_free(ctx_a);
+    ctx_a = NULL;
+    sessOwnerA = NULL;
+    ExpectIntEQ(sessOwnerCallsA, calls + live + 1);
+
+#ifndef NO_FILESYSTEM
+    /* A file cut short inside a row whose session holds a callback, as a
+     * cache saved by another process does. */
+    if (rows != NULL) {
+        rows[0].nextIdx = 0;
+        rows[0].Sessions[0].rem_sess_cb = SessOwnerRemoveCb;
+        rows[0].Sessions[0].rem_sess_ctx = ctx_c;
+    }
+    ExpectTrue((file = XFOPEN(fname, "wb")) != XBADFILE);
+    ExpectIntEQ((int)XFWRITE(mem, 1, (size_t)fileSz, file), fileSz);
+    if (file != XBADFILE)
+        XFCLOSE(file);
+    ExpectIntEQ(wolfSSL_restore_session_cache(fname),
+        WC_NO_ERR_TRACE(FREAD_ERROR));
+    ExpectIntEQ(remove(fname), 0);
+    ExpectIntEQ(sessOwnerBadCalls, 0);
+    ExpectIntEQ(SessOwnerHandshake(&ctx_c, &ctx_b, NULL), TEST_SUCCESS);
+    wolfSSL_CTX_free(ctx_b);
+    ctx_b = NULL;
+    sessOwnerB = NULL;
+    ExpectIntEQ(sessOwnerCallsB, 1);
+#endif
+
+    wolfSSL_CTX_flush_sessions(NULL, -1);
+    ExpectIntEQ(sessOwnerBadCalls, 0);
+
+    XFREE(mem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_CTX_free(ctx_b);
+    wolfSSL_CTX_free(ctx_a);
+    wolfSSL_CTX_free(ctx_c);
+    sessOwnerA = NULL;
+    sessOwnerB = NULL;
 #endif
     return EXPECT_RESULT();
 }
@@ -2906,6 +3197,7 @@ static void test_set_sessions(sess_cache_t * cache_mem)
             #endif /* HAVE_SESSION_TICKET */
             #if defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA)
             s->rem_sess_cb = test_rem_sess_cb;
+            s->rem_sess_ctx = (WOLFSSL_CTX *)0x77;
             #endif /* HAVE_EXT_CACHE || HAVE_EX_DATA */
             s->heap = (void *)0x77;
             #if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA)
@@ -2998,6 +3290,7 @@ static int test_sanity_sessions(const sess_cache_t * cache_mem,
             #endif /* SESSION_CERTS && OPENSSL_EXTRA */
             #if defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA)
             field_null_or_fail(what, s, "rem_sess_cb", rem_sess_cb);
+            field_null_or_fail(what, s, "rem_sess_ctx", rem_sess_ctx);
             #endif /* HAVE_EXT_CACHE || HAVE_EX_DATA */
 
             #ifdef HAVE_EX_DATA

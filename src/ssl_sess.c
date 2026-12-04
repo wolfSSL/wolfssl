@@ -86,9 +86,10 @@
     #endif /* HAVE_EX_DATA */
     #if defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA)
         if (session->rem_sess_cb != NULL) {
-            session->rem_sess_cb(NULL, session);
+            session->rem_sess_cb(session->rem_sess_ctx, session);
             session->rem_sess_cb = NULL;
         }
+        session->rem_sess_ctx = NULL;
     #endif /* HAVE_EXT_CACHE || HAVE_EX_DATA */
         ForceZero(session->masterSecret, SECRET_LEN);
         XMEMSET(session->sessionID, 0, ID_LEN);
@@ -519,6 +520,7 @@ static int SessionSanityPointerSet(int row)
         #endif /* SESSION_CERTS && OPENSSL_EXTRA */
         #if defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA)
         s->rem_sess_cb = NULL;
+        s->rem_sess_ctx = NULL;
         #endif /* HAVE_EXT_CACHE || HAVE_EX_DATA */
         s->heap = NULL;
         #ifdef HAVE_EX_DATA
@@ -528,6 +530,31 @@ static int SessionSanityPointerSet(int row)
     }
 
     return ret;
+}
+
+/* Evict every cached session and clear the row data, keeping each row's lock
+ * and cacheGen. */
+static void WipeSessionCache(void)
+{
+    int    i, j;
+    word32 cacheGen;
+
+    for (i = 0; i < SESSION_ROWS; i++) {
+    #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
+        if (SESSION_ROW_WR_LOCK(&SessionCache[i]) != 0) {
+            WOLFSSL_MSG("Session row cache mutex lock failed");
+            continue;
+        }
+    #endif
+        for (j = 0; j < SESSIONS_PER_ROW; j++)
+            EvictSessionFromCache(&SessionCache[i].Sessions[j]);
+        cacheGen = SessionCache[i].cacheGen;
+        XMEMSET(&SessionCache[i], 0, SIZEOF_SESSION_ROW);
+        SessionCache[i].cacheGen = cacheGen;
+    #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
+        SESSION_ROW_UNLOCK(&SessionCache[i]);
+    #endif
+    }
 }
 
 /* Restore the persistent session cache from memory */
@@ -591,14 +618,8 @@ int wolfSSL_memrestore_session_cache(const void* mem, int sz)
         SESSION_ROW_UNLOCK(&SessionCache[i]);
     #endif
         if (ret) {
-            /*  session data is corrupted
-             *  Wiping the rows must not restart the generation counters. */
-            int j;
-            for (j = 0; j < SESSION_ROWS; j++) {
-                cacheGen = SessionCache[j].cacheGen;
-                XMEMSET(&SessionCache[j], 0, sizeof(SessionCache[j]));
-                SessionCache[j].cacheGen = cacheGen;
-            }
+            /* session data is corrupted */
+            WipeSessionCache();
             break;
         }
     }
@@ -777,26 +798,17 @@ int wolfSSL_restore_session_cache(const char *fname)
             SessionCache[i].cacheGen = cacheGen;
         }
 
-        if (rc == WOLFSSL_SUCCESS) {
-            /* file read success. now sanitize the imported session row. */
-            ret = SessionSanityPointerSet(i);
-
-            if (ret) {
-                /* session data is corrupted */
-                rc = WOLFSSL_FAILURE;
-            }
+        /* Sanitize the imported row, a partly read one too, before unlocking. */
+        ret = SessionSanityPointerSet(i);
+        if (ret != 0 && rc == WOLFSSL_SUCCESS) {
+            /* session data is corrupted */
+            rc = WOLFSSL_FAILURE;
         }
     #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
         SESSION_ROW_UNLOCK(&SessionCache[i]);
     #endif
         if (rc != WOLFSSL_SUCCESS) {
-            int j;
-            /* Wiping the rows must not restart the generation counters. */
-            for (j = 0; j < SESSION_ROWS; j++) {
-                cacheGen = SessionCache[j].cacheGen;
-                XMEMSET(&SessionCache[j], 0, sizeof(SessionCache[j]));
-                SessionCache[j].cacheGen = cacheGen;
-            }
+            WipeSessionCache();
             break;
         }
     }
@@ -960,6 +972,58 @@ void wolfSSL_CTX_flush_sessions(WOLFSSL_CTX* ctx, long tm)
         SESSION_ROW_UNLOCK(&SessionCache[i]);
     }
 }
+
+#if defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA)
+/* Evict the cached sessions whose remove callback names ctx. */
+void wolfssl_local_EvictCtxSessions(WOLFSSL_CTX* ctx)
+{
+    int i, j;
+
+    WOLFSSL_ENTER("wolfssl_local_EvictCtxSessions");
+#ifndef ENABLE_SESSION_CACHE_ROW_LOCK
+    /* wolfSSL_Cleanup() already evicted every session. */
+    if (session_lock_valid != 1)
+        return;
+#endif
+    for (i = 0; i < SESSION_ROWS; ++i) {
+#ifdef ENABLE_SESSION_CACHE_ROW_LOCK
+        if (SessionCache[i].lock_valid != 1)
+            continue;
+#endif
+        if (SESSION_ROW_WR_LOCK(&SessionCache[i]) != 0) {
+            WOLFSSL_MSG("Session cache mutex lock failed");
+            continue;
+        }
+        for (j = 0; j < SESSIONS_PER_ROW; j++) {
+#ifdef SESSION_CACHE_DYNAMIC_MEM
+            WOLFSSL_SESSION* s = SessionCache[i].Sessions[j];
+#else
+            WOLFSSL_SESSION* s = &SessionCache[i].Sessions[j];
+#endif
+            if (
+#ifdef SESSION_CACHE_DYNAMIC_MEM
+                s != NULL &&
+#endif
+                s->rem_sess_ctx == ctx
+                )
+            {
+                EvictSessionFromCache(s);
+#ifdef SESSION_CACHE_DYNAMIC_MEM
+            #ifdef HAVE_EX_DATA_CRYPTO
+                if (s->ownExData) {
+                    crypto_ex_cb_free_data(s, crypto_ex_cb_ctx_session,
+                                           &s->ex_data);
+                }
+            #endif
+                XFREE(s, s->heap, DYNAMIC_TYPE_SESSION);
+                SessionCache[i].Sessions[j] = NULL;
+#endif
+            }
+        }
+        SESSION_ROW_UNLOCK(&SessionCache[i]);
+    }
+}
+#endif /* HAVE_EXT_CACHE || HAVE_EX_DATA */
 
 
 /* set ssl session timeout in seconds */
@@ -2268,8 +2332,10 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
             cacheSession->sessionIDSz = ID_LEN;
         }
 #if defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA)
-        if (ctx->rem_sess_cb != NULL)
+        if (ctx->rem_sess_cb != NULL) {
             cacheSession->rem_sess_cb = ctx->rem_sess_cb;
+            cacheSession->rem_sess_ctx = ctx;
+        }
 #endif
 #ifdef HAVE_EX_DATA
         /* The session in cache now owns the ex_data */
@@ -2918,6 +2984,8 @@ void wolfSSL_CTX_sess_set_remove_cb(WOLFSSL_CTX* ctx, void (*f)(WOLFSSL_CTX*,
 
 #if defined(HAVE_EXT_CACHE) || defined(HAVE_EX_DATA)
     ctx->rem_sess_cb = f;
+    if (f != NULL)
+        ctx->remSessCbSet = 1;
 #else
     (void)f;
 #endif
