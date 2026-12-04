@@ -30651,7 +30651,7 @@ int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
             WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
 
         /* unable to fetch status. skip. */
-        if (der->buffer == NULL || der->length == 0)
+        if (der == NULL || der->buffer == NULL || der->length == 0)
             goto exit_cor;
 
         WC_ALLOC_VAR_EX(cert, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
@@ -31644,6 +31644,11 @@ int SendCertificateStatus(WOLFSSL* ssl)
     if (ssl == NULL || SSL_CM(ssl) == NULL) {
         WOLFSSL_MSG("SendCertificateStatus bad args");
         return BAD_FUNC_ARG;
+    }
+
+    if (ssl->options.usingPSK_cipher || ssl->options.usingAnon_cipher) {
+        WOLFSSL_MSG("Not sending certificate status, PSK or ANON cipher");
+        return 0;
     }
 
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
