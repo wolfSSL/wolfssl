@@ -1759,6 +1759,8 @@ int test_ocsp_status_request_psk_suite(void)
             }
             ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_s,
                 test_ctx.s_ciphers), WOLFSSL_SUCCESS);
+            wolfSSL_CTX_set_psk_server_callback(ctx_s,
+                test_ocsp_psk_server_cb);
         }
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
             wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
