@@ -514,16 +514,25 @@ int wc_XmssKey_ImportPubRaw(XmssKey* key, const byte* in, word32 inLen);
 /*!
     \ingroup XMSS
 
-    \brief Like wc_XmssKey_ImportPubRaw() but explicitly declares
-    whether the encoded key is single-tree XMSS or multi-tree XMSS^MT
-    (pass non-zero for XMSS^MT, zero for XMSS).
+    \brief Imports a raw XMSS or XMSS^MT public key into key. The key
+    may be in state WC_XMSS_STATE_INITED, WC_XMSS_STATE_PARMSET or
+    WC_XMSS_STATE_VERIFYONLY. In state INITED the parameter set is
+    derived from the 4-byte OID prefix, looked up in the XMSS or
+    XMSS^MT table as is_xmssmt selects. Otherwise the OID prefix and
+    is_xmssmt must match the parameter set already on the key. On
+    success the key transitions to state WC_XMSS_STATE_VERIFYONLY.
 
     \return 0 on success.
-    \return BAD_FUNC_ARG if any required pointer is NULL.
+    \return BAD_FUNC_ARG if any required pointer is NULL, or the OID
+    prefix or is_xmssmt does not match the parameter set on the key.
     \return BUFFER_E if inLen does not match the expected public key
     size.
+    \return BAD_STATE_E if key is in any other state, such as holding a
+    private key.
+    \return NOT_COMPILED_IN if key is in state WC_XMSS_STATE_INITED and
+    the OID prefix names no parameter set built into this library.
 
-    \param [in,out] key Pointer to an XmssKey with a parameter set.
+    \param [in,out] key Pointer to an XmssKey.
     \param [in] in Raw public key bytes.
     \param [in] inLen Length of in in bytes.
     \param [in] is_xmssmt Non-zero if the key is XMSS^MT, zero if
