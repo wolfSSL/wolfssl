@@ -8606,6 +8606,216 @@ static int TLSX_CA_Names_Parse(WOLFSSL *ssl, const byte* input,
 
 #endif
 
+/******************************************************************************/
+/* Signed Certificate Timestamp - RFC 6962                                    */
+/******************************************************************************/
+
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+
+/* Check the framing of a SignedCertificateTimestampList (RFC 6962 Sect. 3.3):
+ *
+ *     struct { SerializedSCT sct_list <1..2^16-1>; }
+ *         SignedCertificateTimestampList;
+ *     opaque SerializedSCT<1..2^16-1>;
+ *
+ * The timestamps themselves are not verified.
+ *
+ * list    The list: the outer length then the timestamps.
+ * length  Its length.
+ * returns 0 when well formed, BUFFER_ERROR otherwise.
+ */
+int TLSX_SCTS_CheckList(const byte* list, word16 length)
+{
+    word16 listSz;
+    word32 offset;
+
+    if ((list == NULL) || (length < OPAQUE16_LEN))
+        return BUFFER_ERROR;
+    ato16(list, &listSz);
+    if ((listSz == 0) || (length != (word32)OPAQUE16_LEN + listSz))
+        return BUFFER_ERROR;
+
+    offset = OPAQUE16_LEN;
+    while (offset < length) {
+        word16 sctSz;
+
+        if (offset + OPAQUE16_LEN > length)
+            return BUFFER_ERROR;
+        ato16(list + offset, &sctSz);
+        offset += OPAQUE16_LEN;
+        if ((sctSz == 0) || (offset + sctSz > length))
+            return BUFFER_ERROR;
+        offset += sctSz;
+    }
+
+    return 0;
+}
+
+/* Get the SCT list this end presents: its own, else the context's.
+ *
+ * ssl  SSL/TLS object.
+ * sz   Set to the length of the list, 0 when there is none.
+ * returns the list, or NULL when there is none.
+ */
+const byte* TLSX_SCTS_GetList(const WOLFSSL* ssl, word16* sz)
+{
+    if (ssl->sctListSz != 0) {
+        *sz = ssl->sctListSz;
+        return ssl->sctList;
+    }
+    if ((ssl->ctx != NULL) && (ssl->ctx->sctListSz != 0)) {
+        *sz = ssl->ctx->sctListSz;
+        return ssl->ctx->sctList;
+    }
+    *sz = 0;
+    return NULL;
+}
+
+/* Returns the size of the extension data: empty when asking, the list when
+ * answering. */
+static word16 TLSX_SCTS_GetSize(const WOLFSSL* ssl, byte isRequest)
+{
+    word16 sz = 0;
+
+    if (!isRequest)
+        (void)TLSX_SCTS_GetList(ssl, &sz);
+
+    return sz;
+}
+
+/* Writes the extension data: nothing when asking, the list when answering.
+ * returns the number of bytes written. */
+static word16 TLSX_SCTS_Write(const WOLFSSL* ssl, byte* output, byte isRequest)
+{
+    word16 sz = 0;
+    const byte* list;
+
+    if (!isRequest) {
+        list = TLSX_SCTS_GetList(ssl, &sz);
+        if (sz != 0)
+            XMEMCPY(output, list, sz);
+    }
+
+    return sz;
+}
+
+/* Parses the signed_certificate_timestamp extension.
+ *
+ * Asked for, empty, in a ClientHello and a TLS 1.3 CertificateRequest.
+ * Answered in a TLS 1.2 ServerHello and, at TLS 1.3, on the leaf's
+ * CertificateEntry - from the server, or from a client the server asked.
+ *
+ * ssl      The SSL/TLS object.
+ * input    The extension data.
+ * length   Length of the extension data in bytes.
+ * msgType  Message the extension arrived in.
+ * returns 0 on success, otherwise failure.
+ */
+static int TLSX_SCTS_Parse(WOLFSSL* ssl, const byte* input, word16 length,
+                          byte msgType)
+{
+    int ret;
+
+    if ((msgType == client_hello) || (msgType == certificate_request)) {
+        if (length != 0)
+            return BUFFER_ERROR;
+        ssl->sctRequested = 1;
+    #ifndef NO_WOLFSSL_SERVER
+        if (msgType == client_hello)
+            return TLSX_SCTS_SetResponse(ssl);
+    #endif
+        return 0;
+    }
+
+    /* An answer is only accepted when this end asked: a client in its
+     * ClientHello, a server in its TLS 1.3 CertificateRequest. */
+    if (ssl->options.side == WOLFSSL_SERVER_END) {
+        if ((msgType != certificate) || !ssl->options.sctRequest) {
+            WOLFSSL_MSG("Unrequested signed certificate timestamps");
+            SendAlert(ssl, alert_fatal, unsupported_extension);
+            WOLFSSL_ERROR_VERBOSE(UNSUPPORTED_EXTENSION);
+            return UNSUPPORTED_EXTENSION;
+        }
+    }
+    else if (TLSX_Find(ssl->extensions, TLSX_SIGNED_CERT_TIMESTAMP) == NULL) {
+        return TLSX_HandleUnsupportedExtension(ssl);
+    }
+
+    ret = TLSX_SCTS_CheckList(input, length);
+    if (ret != 0)
+        return ret;
+
+#ifdef WOLFSSL_TLS13
+    /* The timestamps attest the leaf: ignore a list on any other entry. */
+    if ((msgType == certificate) && (ssl->response_idx != 0)) {
+        WOLFSSL_MSG("Ignoring SCT list on a non-leaf certificate");
+        return 0;
+    }
+#endif
+
+    XFREE(ssl->peerSctList, ssl->heap, DYNAMIC_TYPE_TLSX);
+    ssl->peerSctListSz = 0;
+    ssl->peerSctList = (byte*)XMALLOC(length, ssl->heap, DYNAMIC_TYPE_TLSX);
+    if (ssl->peerSctList == NULL)
+        return MEMORY_E;
+    XMEMCPY(ssl->peerSctList, input, length);
+    ssl->peerSctListSz = length;
+
+    return 0;
+}
+
+#ifndef NO_WOLFSSL_SERVER
+/* Answer a client's request with the list this server presents, if any.
+ *
+ * Called when the ClientHello is parsed, and again when a callback sets a
+ * list or switches context afterwards. An empty answer is not a valid list,
+ * so with no list the response is removed.
+ *
+ * ssl  SSL/TLS object.
+ * returns 0 on success, otherwise failure.
+ */
+int TLSX_SCTS_SetResponse(WOLFSSL* ssl)
+{
+    int ret;
+    word16 sz;
+
+    if (ssl == NULL)
+        return BAD_FUNC_ARG;
+    if ((ssl->options.side != WOLFSSL_SERVER_END) || !ssl->sctRequested)
+        return 0;
+
+    (void)TLSX_SCTS_GetList(ssl, &sz);
+    if (sz == 0) {
+        TLSX_Remove(&ssl->extensions, TLSX_SIGNED_CERT_TIMESTAMP, ssl->heap);
+        return 0;
+    }
+
+    if (TLSX_Find(ssl->extensions, TLSX_SIGNED_CERT_TIMESTAMP) == NULL) {
+        ret = TLSX_Push(&ssl->extensions, TLSX_SIGNED_CERT_TIMESTAMP,
+                        (void*)ssl, ssl->heap);
+        if (ret != 0)
+            return ret;
+    }
+    TLSX_SetResponse(ssl, TLSX_SIGNED_CERT_TIMESTAMP);
+
+    return 0;
+}
+
+/* Whether a TLS 1.2 ServerHello leaves out the SCT list: a resumed session or
+ * a PSK or anonymous suite sends no Certificate for it to attest
+ * (RFC 6962 Sect. 3.3.1). */
+#define SCTS_NO_SERVER_CERT(ssl) \
+    ((ssl)->options.resuming || (ssl)->options.usingPSK_cipher || \
+     (ssl)->options.usingAnon_cipher)
+#endif /* !NO_WOLFSSL_SERVER */
+
+/* SCT_ is taken by ServerCertificateType. */
+#define SCTS_GET_SIZE  TLSX_SCTS_GetSize
+#define SCTS_WRITE     TLSX_SCTS_Write
+#define SCTS_PARSE     TLSX_SCTS_Parse
+
+#endif /* HAVE_SIGNED_CERT_TIMESTAMP */
+
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
 /******************************************************************************/
 /* Signature Algorithms                                                       */
@@ -15985,6 +16195,11 @@ void TLSX_FreeAll(TLSX* list, void* heap)
                 WOLFSSL_MSG("Signature Algorithms extension free");
                 break;
 #endif
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+            case TLSX_SIGNED_CERT_TIMESTAMP:
+                /* data is the SSL object. */
+                break;
+#endif
 #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
             case TLSX_ENCRYPT_THEN_MAC:
                 WOLFSSL_MSG("Encrypt-Then-Mac extension free");
@@ -16232,6 +16447,11 @@ static int TLSX_GetSize(TLSX* list, byte* semaphore, byte msgType,
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
             case TLSX_SIGNATURE_ALGORITHMS:
                 length += SA_GET_SIZE(extension->data);
+                break;
+#endif
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+            case TLSX_SIGNED_CERT_TIMESTAMP:
+                length += SCTS_GET_SIZE((WOLFSSL*)extension->data, isRequest);
                 break;
 #endif
 #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
@@ -16516,6 +16736,13 @@ static int TLSX_Write(TLSX* list, byte* output, byte* semaphore,
             case TLSX_SIGNATURE_ALGORITHMS:
                 WOLFSSL_MSG("Signature Algorithms extension to write");
                 offset += SA_WRITE(extension->data, output + offset);
+                break;
+#endif
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+            case TLSX_SIGNED_CERT_TIMESTAMP:
+                WOLFSSL_MSG("Signed Certificate Timestamp extension to write");
+                offset += SCTS_WRITE((WOLFSSL*)extension->data,
+                                    output + offset, isRequest);
                 break;
 #endif
 #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
@@ -16950,6 +17177,16 @@ int TLSX_PopulateExtensions(WOLFSSL* ssl, byte isServer)
 #else
     ret = 0;
 #endif
+    #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+        if (!isServer && ssl->options.sctRequest) {
+            WOLFSSL_MSG("Adding signed certificate timestamp extension");
+            if ((ret = TLSX_Push(&ssl->extensions, TLSX_SIGNED_CERT_TIMESTAMP,
+                                 (void*)ssl, ssl->heap)) != 0) {
+                return ret;
+            }
+        }
+    #endif
+
 #ifdef WOLFSSL_TLS13
     #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_CA_NAMES)
         if (IsAtLeastTLSv1_3(ssl->version) && HasAnyCANames(ssl)) {
@@ -17647,6 +17884,9 @@ static int TLSX_CustomExt_IsKnown(word16 ext_type)
         case TLSXT_USE_SRTP:
         case TLSXT_APPLICATION_LAYER_PROTOCOL:
         case TLSXT_STATUS_REQUEST_V2:
+    #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+        case TLSXT_SIGNED_CERT_TIMESTAMP:
+    #endif
         case TLSXT_CLIENT_CERTIFICATE:
         case TLSXT_SERVER_CERTIFICATE:
         case TLSXT_ENCRYPT_THEN_MAC:
@@ -18055,10 +18295,16 @@ int TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType, word32* pLength)
                     TLSX_ToSemaphore(TLSX_CERTIFICATE_AUTHORITIES));
         }
 #endif
-        /* TODO: TLSX_SIGNED_CERTIFICATE_TIMESTAMP, OID_FILTERS */
+        /* TODO: TLSX_OID_FILTERS */
         /* TLSX_STATUS_REQUEST is enabled: the server may request the client
          * to staple an OCSP response with its CertificateRequest. */
         TURN_OFF(semaphore, TLSX_ToSemaphore(TLSX_STATUS_REQUEST));
+    #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+        if (ssl->options.sctRequest) {
+            TURN_OFF(semaphore,
+                     TLSX_ToSemaphore(TLSX_SIGNED_CERT_TIMESTAMP));
+        }
+    #endif
     }
     #endif
 #if defined(HAVE_ECH)
@@ -18307,10 +18553,16 @@ int TLSX_WriteRequest(WOLFSSL* ssl, byte* output, byte msgType, word32* pOffset)
                     TLSX_ToSemaphore(TLSX_CERTIFICATE_AUTHORITIES));
         }
 #endif
-        /* TODO: TLSX_SIGNED_CERTIFICATE_TIMESTAMP, TLSX_OID_FILTERS */
+        /* TODO: TLSX_OID_FILTERS */
         /* TLSX_STATUS_REQUEST is enabled: the server may request the client
          * to staple an OCSP response with its CertificateRequest. */
         TURN_OFF(semaphore, TLSX_ToSemaphore(TLSX_STATUS_REQUEST));
+    #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+        if (ssl->options.sctRequest) {
+            TURN_OFF(semaphore,
+                     TLSX_ToSemaphore(TLSX_SIGNED_CERT_TIMESTAMP));
+        }
+    #endif
     }
 #endif
 #endif
@@ -18402,6 +18654,14 @@ int TLSX_GetResponseSize(WOLFSSL* ssl, byte msgType, word16* pLength)
 #ifndef NO_WOLFSSL_SERVER
         case server_hello:
             PF_VALIDATE_RESPONSE(ssl, semaphore);
+        #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+            /* Decided here: resumption is settled after the ClientHello
+             * extensions are parsed. */
+            if (SCTS_NO_SERVER_CERT(ssl)) {
+                TURN_ON(semaphore,
+                        TLSX_ToSemaphore(TLSX_SIGNED_CERT_TIMESTAMP));
+            }
+        #endif
         #ifdef WOLFSSL_TLS13
                 if (IsAtLeastTLSv1_3(ssl->version)) {
                     XMEMSET(semaphore, 0xff, SEMAPHORE_SIZE);
@@ -18484,6 +18744,11 @@ int TLSX_GetResponseSize(WOLFSSL* ssl, byte msgType, word16* pLength)
         #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
             TURN_ON(semaphore, TLSX_ToSemaphore(TLSX_STATUS_REQUEST));
         #endif
+        #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+            /* Sent on the Certificate message at TLS 1.3. */
+            TURN_ON(semaphore,
+                    TLSX_ToSemaphore(TLSX_SIGNED_CERT_TIMESTAMP));
+        #endif
         #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
             TURN_ON(semaphore, TLSX_ToSemaphore(TLSX_STATUS_REQUEST_V2));
         #endif
@@ -18512,9 +18777,7 @@ int TLSX_GetResponseSize(WOLFSSL* ssl, byte msgType, word16* pLength)
             /* Don't send out any extension except those that are turned off. */
             XMEMSET(semaphore, 0xff, SEMAPHORE_SIZE);
             TURN_OFF(semaphore, TLSX_ToSemaphore(TLSX_STATUS_REQUEST));
-            /* TODO: TLSX_SIGNED_CERTIFICATE_TIMESTAMP,
-             *       TLSX_SERVER_CERTIFICATE_TYPE
-             */
+            /* TODO: TLSX_SERVER_CERTIFICATE_TYPE */
             break;
     #endif
 #endif
@@ -18535,8 +18798,21 @@ int TLSX_GetResponseSize(WOLFSSL* ssl, byte msgType, word16* pLength)
 
     /* All the response data is set at the ssl object only, so no ctx here. */
 
-    if (length || msgType != server_hello)
+    if (length || msgType != server_hello) {
+        /* The block length must fit in 16 bits with its own two bytes. */
+        if (length > WOLFSSL_MAX_16BIT - OPAQUE16_LEN) {
+            WOLFSSL_MSG("TLSX_GetResponseSize extensions length exceeds "
+                        "word16");
+            return BUFFER_E;
+        }
         length += OPAQUE16_LEN; /* for total length storage. */
+    }
+
+    /* And so must the whole message. */
+    if ((word32)*pLength + length > WOLFSSL_MAX_16BIT) {
+        WOLFSSL_MSG("TLSX_GetResponseSize message length exceeds word16");
+        return BUFFER_E;
+    }
 
     *pLength += length;
 
@@ -18556,6 +18832,14 @@ int TLSX_WriteResponse(WOLFSSL *ssl, byte* output, byte msgType, word16* pOffset
 #ifndef NO_WOLFSSL_SERVER
             case server_hello:
                 PF_VALIDATE_RESPONSE(ssl, semaphore);
+        #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+            /* Decided here: resumption is settled after the ClientHello
+             * extensions are parsed. */
+            if (SCTS_NO_SERVER_CERT(ssl)) {
+                TURN_ON(semaphore,
+                        TLSX_ToSemaphore(TLSX_SIGNED_CERT_TIMESTAMP));
+            }
+        #endif
         #ifdef WOLFSSL_TLS13
                 if (IsAtLeastTLSv1_3(ssl->version)) {
                     XMEMSET(semaphore, 0xff, SEMAPHORE_SIZE);
@@ -18633,6 +18917,11 @@ int TLSX_WriteResponse(WOLFSSL *ssl, byte* output, byte msgType, word16* pOffset
         #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
                 TURN_ON(semaphore, TLSX_ToSemaphore(TLSX_STATUS_REQUEST));
         #endif
+        #ifdef HAVE_SIGNED_CERT_TIMESTAMP
+                /* Sent on the Certificate message at TLS 1.3. */
+                TURN_ON(semaphore,
+                        TLSX_ToSemaphore(TLSX_SIGNED_CERT_TIMESTAMP));
+        #endif
         #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
             TURN_ON(semaphore, TLSX_ToSemaphore(TLSX_STATUS_REQUEST_V2));
         #endif
@@ -18662,9 +18951,7 @@ int TLSX_WriteResponse(WOLFSSL *ssl, byte* output, byte msgType, word16* pOffset
                  * off. */
                 XMEMSET(semaphore, 0xff, SEMAPHORE_SIZE);
                 TURN_OFF(semaphore, TLSX_ToSemaphore(TLSX_STATUS_REQUEST));
-                /* TODO: TLSX_SIGNED_CERTIFICATE_TIMESTAMP,
-                 *       TLSX_SERVER_CERTIFICATE_TYPE
-                 */
+                /* TODO: TLSX_SERVER_CERTIFICATE_TYPE */
                 break;
         #endif
     #endif
@@ -19394,6 +19681,28 @@ WOLFSSL_TEST_VIS int TLSX_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                 ret = ETM_PARSE(ssl, input + offset, size, msgType);
                 break;
 #endif /* HAVE_ENCRYPT_THEN_MAC */
+
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+            case TLSX_SIGNED_CERT_TIMESTAMP:
+                WOLFSSL_MSG("Signed Certificate Timestamp extension received");
+            #ifdef WOLFSSL_DEBUG_TLS
+                WOLFSSL_BUFFER(input + offset, size);
+            #endif
+                /* TLS 1.3: CH, CR and CT. TLS 1.2: CH and SH. */
+                if (IsAtLeastTLSv1_3(ssl->version)) {
+                    if (msgType != client_hello && msgType != certificate &&
+                            msgType != certificate_request) {
+                        WOLFSSL_ERROR_VERBOSE(EXT_NOT_ALLOWED);
+                        return EXT_NOT_ALLOWED;
+                    }
+                }
+                else if (msgType != client_hello && msgType != server_hello) {
+                    WOLFSSL_ERROR_VERBOSE(EXT_NOT_ALLOWED);
+                    return EXT_NOT_ALLOWED;
+                }
+                ret = SCTS_PARSE(ssl, input + offset, size, msgType);
+                break;
+#endif
 
 #ifdef WOLFSSL_TLS13
             case TLSX_SUPPORTED_VERSIONS:
