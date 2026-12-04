@@ -1246,6 +1246,24 @@ int SuiteTest(int argc, char** argv)
         args.return_code = EXIT_FAILURE;
         goto exit;
     }
+    #if defined(TEST_HAVE_MLDSA_CERTS) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
+        !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+        !defined(WOLFSSL_NO_ML_DSA_44) && !defined(WOLFSSL_NO_ML_DSA_65) && \
+        !defined(WOLFSSL_NO_ML_DSA_87)
+    /* add TLSv13 ML-KEM key exchange with ML-DSA certificates tests. A
+     * certificate loads even when its ML-DSA level is not compiled in, so the
+     * harness can't skip by level and all of them are required. The private
+     * keys include the seed, which needs key generation to decode. */
+    XSTRLCPY(argv0[1], "tests/test-tls13-pq-mlkem-mldsa.conf",
+             sizeof(argv0[1]));
+    printf("starting TLSv13 ML-KEM and ML-DSA only tests\n");
+    test_harness(&args);
+    if (args.return_code != 0) {
+        printf("error from script %d\n", args.return_code);
+        args.return_code = EXIT_FAILURE;
+        goto exit;
+    }
+    #endif
     #endif /* !WOLFSSL_TLS_NO_MLKEM_STANDALONE */
     #ifdef WOLFSSL_PQC_HYBRIDS
     /* add TLSv13 pq hybrid tests */
