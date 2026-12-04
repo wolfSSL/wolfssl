@@ -3003,7 +3003,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                 goto next_pass;
             }
 
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             pr_info("wc_linuxkm_entropy_daemon: starting root recovery reseed (%d).\n", ret);
   #endif
 
@@ -3028,7 +3028,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
             wc_RNG_lock_put_unconditional(root_rng);
 
             if (inv_ret == 0) {
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 pr_info("wc_linuxkm_entropy_daemon: finished root recovery reseed.\n");
   #endif
                 progress = 1;
@@ -3187,7 +3187,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                 ForceZero(&uncredited_nonce,
                           (word32)sizeof uncredited_nonce);
                 if (ret == 0) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     pr_info("wc_linuxkm_entropy_daemon: root recovery "
                             "reseed (saturated counter).\n");
     #endif
@@ -3287,7 +3287,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
          * RBGC, since invalidation never saturates the reseed counter on
          * lock-facility builds, so no other pass would collect them. */
         {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             int n_rbgc_recovered = 0;
             int n_self_recovered = 0;
             int n_busy = 0;
@@ -3312,21 +3312,21 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                 WC_RNG_lock_arg_t rng_inst_lock_state;
 
                 if (wc_RNG_GetStatus(rng) != WC_DRBG_OK) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     ++n_unhealthy;
     #endif
                     continue;
                 }
 
                 if (wc_rng_bank_inst_lock_read(&bank->rngs[i], &rng_inst_lock_state) != 0) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     ++n_unhealthy;
     #endif
                     continue;
                 }
 
                 if (! (rng_inst_lock_state & WC_RNG_LOCK_ENTROPY_INVALIDATED)) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     ++n_self_recovered;
     #endif
                     continue;
@@ -3355,7 +3355,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                 }
     #endif /* !WC_RNG_HAVE_LOCK */
                 if (ret != WC_NO_ERR_TRACE(NEEDS_RECOVERY_E)) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     if (ret == 0)
                         ++n_self_recovered;
                     else
@@ -3387,13 +3387,13 @@ static int wc_linuxkm_entropy_daemon(void *arg)
   #endif /* !WC_RNG_HAVE_NEXT_SEED */
 
                 if (ret == 0) {
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     ++n_rbgc_recovered;
   #endif
                     congested_progress = 1;
                     progress = 1;
                 }
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 else if (ret == WC_NO_ERR_TRACE(ALREADY_E))
                     ++n_self_recovered;
                 else if (ret == WC_NO_ERR_TRACE(BUSY_E))
@@ -3402,7 +3402,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                     ++n_unhealthy;
   #endif
             }
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             if (n_rbgc_recovered > 0) {
                 pr_info("wc_linuxkm_entropy_daemon: recovery of %d/%d "
                         "insts, %d self-recovered, %d skipped (busy), "
@@ -3643,7 +3643,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                     if (ret == 0) {
                         progress = 1;
                     }
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     else if ((ret == WC_NO_ERR_TRACE(NOT_READY_E)) ||
                              (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) ||
                              (ret == WC_NO_ERR_TRACE(BUSY_E)) ||
@@ -5242,7 +5242,7 @@ static int wc_mix_pool_bytes(const void *buf, size_t len) {
 
     ret = wc_rng_bank_default_checkout(&ctx);
     if (ret) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         pr_err_ratelimited("ERROR: wc_rng_bank_default_checkout() in "
                            "wc_mix_pool_bytes() returned %d.\n", ret);
 #endif
@@ -5348,7 +5348,7 @@ static int wc_crng_reseed(void) {
     unsigned long uncredited_nonce;
 
     if (ret) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         pr_err_ratelimited("ERROR: wc_rng_bank_default_checkout() in "
                            "wc_crng_reseed() returned %d.\n", ret);
 #endif
