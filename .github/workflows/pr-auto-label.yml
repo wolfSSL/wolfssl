@@ -1,0 +1,39 @@
+name: PR auto label
+
+# pull_request_target gives GITHUB_TOKEN label rights on fork PRs; safe
+# here because no PR code is checked out and the body is never run.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    if: github.repository_owner == 'wolfssl'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const text = `${pr.title}\n${pr.body || ''}`;
+            const rules = [
+              { label: 'zd',
+                re: /\bzd\s*#?\s*\d{4,6}\b|zendesk\.com\/agent\/tickets\/\d+/i },
+              { label: 'fenrir', re: /\bF-\d{3,6}\b/ },
+            ];
+            const have = new Set(pr.labels.map(l => l.name));
+            const add = rules.filter(r => r.re.test(text) && !have.has(r.label))
+                             .map(r => r.label);
+            if (add.length > 0) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                labels: add,
+              });
+              core.info(`Added labels: ${add.join(', ')}`);
+            }
