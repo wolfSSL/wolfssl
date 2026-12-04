@@ -449,6 +449,9 @@
      defined(LINUXKM_LKCAPI_REGISTER_SHA3_256_HMAC) || \
      defined(LINUXKM_LKCAPI_REGISTER_SHA3_384_HMAC) || \
      defined(LINUXKM_LKCAPI_REGISTER_SHA3_512_HMAC))
+    /* Currently the SHA-3 and HMAC glue logic uses shash_alg.init_tfm/.exit_tfm, introduced in
+     * kernel 5.6.
+     */
     #error LINUXKM_LKCAPI_REGISTER for SHA-3 and HMACs is supported only on Linux kernel versions >= 5.6.0.
 #endif
 
@@ -464,6 +467,18 @@
         #error Config conflict: target kernel has CONFIG_CRYPTO_DRBG, but module is missing HAVE_HASHDRBG
     #endif
     #undef LINUXKM_LKCAPI_REGISTER_HASH_DRBG
+#endif
+
+#ifndef HASH_MAX_DESCSIZE
+    /* HASH_MAX_DESCSIZE debuted in 4.20 (Kees Cook's VLA-removal series) as a
+     * plain 360, and was corrected in 5.2 to sizeof(struct shash_desc) + 360,
+     * the descsize of the worst in-tree case, hmac(sha3-224-generic) (a nested
+     * shash_desc holding a struct sha3_state).  The 5.2 definition is used
+     * here.  Pre-4.20 the kernel's real registration ceiling is looser --
+     * shash_prepare_alg() checks descsize/statesize against PAGE_SIZE / 8 --
+     * so enforcing the modern bound is strictly safe.
+     */
+    #define HASH_MAX_DESCSIZE (sizeof(struct shash_desc) + 360)
 #endif
 
 /* HASH_MAX_STATESIZE added by 2b1a29ce33, kernel 6.16.  Before that it was
@@ -1324,7 +1339,7 @@ struct wc_swallow_the_semicolon
                              wc_Sha3_512_Free, sha3_test_once);
 #endif
 
-#ifndef NO_HMAC
+#if !defined(NO_HMAC) && (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
 
 struct km_sha_hmac_node {
     struct Hmac wc_hmac;
@@ -2031,8 +2046,6 @@ static int linuxkm_test_ ## name(void) {                                  \
                                                                           \
 struct wc_swallow_the_semicolon
 
-#endif /* !NO_HMAC */
-
 #ifdef LINUXKM_LKCAPI_REGISTER_SHA1_HMAC
     WC_LINUXKM_HMAC_IMPLEMENT(sha1_hmac, WC_SHA, WC_SHA_DIGEST_SIZE,
                               WC_SHA_BLOCK_SIZE, WOLFKM_SHA1_HMAC_NAME,
@@ -2086,6 +2099,8 @@ struct wc_swallow_the_semicolon
                               WC_SHA3_512_BLOCK_SIZE, WOLFKM_SHA3_512_HMAC_NAME,
                               WOLFKM_SHA3_512_HMAC_DRIVER, hmac_sha3_test_once);
 #endif
+
+#endif /* !NO_HMAC && (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)) */
 
 #ifdef LINUXKM_LKCAPI_REGISTER_HASH_DRBG
 
