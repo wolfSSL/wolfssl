@@ -1489,6 +1489,63 @@ int test_wolfSSL_EVP_PKEY_assign_after_set1(void)
     return EXPECT_RESULT();
 }
 
+/* Filling a DSA after assigning it empty must sign with the new key. */
+int test_wolfSSL_EVP_PKEY_assign_DSA_then_set0(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_ALL) && !defined(NO_FILESYSTEM) && !defined(NO_DSA) && \
+    !defined(HAVE_SELFTEST) && defined(WOLFSSL_KEY_GEN)
+    EVP_PKEY* refPkey = NULL;
+    EVP_PKEY* pkey = NULL;
+    DSA* refDsa = NULL;
+    DSA* dsa = NULL;
+    DSA_SIG* sig = NULL;
+    const BIGNUM* p = NULL;
+    const BIGNUM* q = NULL;
+    const BIGNUM* g = NULL;
+    const BIGNUM* pub = NULL;
+    const BIGNUM* priv = NULL;
+    XFILE f = XBADFILE;
+    byte der[TWOK_BUF];
+    const unsigned char* in = NULL;
+    long derSz = 0;
+    byte digest[WC_SHA_DIGEST_SIZE];
+
+    XMEMSET(digest, 0x5a, sizeof(digest));
+    ExpectTrue((f = XFOPEN("./certs/dsa2048.der", "rb")) != XBADFILE);
+    ExpectIntGT(derSz = (long)XFREAD(der, 1, sizeof(der), f), 0);
+    if (f != XBADFILE)
+        XFCLOSE(f);
+    in = der;
+    ExpectNotNull(d2i_PrivateKey(EVP_PKEY_DSA, &refPkey, &in, derSz));
+    ExpectNotNull(refDsa = (refPkey == NULL) ? NULL : refPkey->dsa);
+    DSA_get0_pqg(refDsa, &p, &q, &g);
+    DSA_get0_key(refDsa, &pub, &priv);
+    ExpectNotNull(p);
+    ExpectNotNull(priv);
+
+    /* Assign an empty DSA, then fill it in. */
+    ExpectNotNull(dsa = DSA_new());
+    ExpectNotNull(pkey = EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_assign_DSA(pkey, dsa), WOLFSSL_SUCCESS);
+    if (EXPECT_FAIL()) {
+        DSA_free(dsa);
+        dsa = NULL;
+    }
+    ExpectIntEQ(DSA_set0_pqg(dsa, BN_dup(p), BN_dup(q), BN_dup(g)), 1);
+    ExpectIntEQ(DSA_set0_key(dsa, BN_dup(pub), BN_dup(priv)), 1);
+
+    /* Signature must be made with the key set above. */
+    ExpectNotNull(sig = DSA_do_sign(digest, (int)sizeof(digest), dsa));
+    ExpectIntEQ(DSA_do_verify(digest, (int)sizeof(digest), sig, refDsa), 1);
+
+    DSA_SIG_free(sig);
+    EVP_PKEY_free(pkey);
+    EVP_PKEY_free(refPkey);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_EVP_PKEY_assign(void)
 {
     EXPECT_DECLS;

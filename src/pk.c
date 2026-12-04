@@ -1356,6 +1356,7 @@ int wolfSSL_DSA_set0_pqg(WOLFSSL_DSA *d, WOLFSSL_BIGNUM *p,
     d->p = p;
     d->q = q;
     d->g = g;
+    d->inSet = 0;
     return 1;
 }
 
@@ -1390,6 +1391,7 @@ int wolfSSL_DSA_set0_key(WOLFSSL_DSA *d, WOLFSSL_BIGNUM *pub_key,
         wolfSSL_BN_free(d->priv_key);
         d->priv_key = priv_key;
     }
+    d->inSet = 0;
 
     return 1;
 }
