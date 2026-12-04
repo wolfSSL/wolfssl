@@ -213,6 +213,105 @@
     #define DRBG_SHA512_SEED_LEN (888/8)  /* 111 bytes per SP 800-90A Table 2 */
 #endif
 
+/* CTR_DRBG (SP 800-90A 10.2.1) using AES, with the derivation function.
+ *
+ * WOLFSSL_DRBG_CTR:        compile in CTR_DRBG.  When compiled in, it is the
+ *                          default DRBG flavor for new WC_RNG instances.
+ * WOLFSSL_DRBG_CTR_AES128: use AES-128 (security strength 128).
+ * WOLFSSL_DRBG_CTR_AES256: use AES-256 (security strength 256).
+ *
+ * With neither key size selected, AES-256 is used: a security strength of
+ * 256 bits, as the SHA-256 and SHA-512 Hash_DRBGs give, so making CTR_DRBG
+ * the default DRBG does not lower the strength of any WC_RNG.  AES-128 is
+ * used only when AES-256 is not compiled in (NO_AES_256, or AES_MAX_KEY_SIZE
+ * below 256).  WOLFSSL_DRBG_CTR_AES128 opts in to AES-128 at 128-bit
+ * strength: it is the faster (10 rounds per block against 14, a shorter key
+ * schedule, a two-block rather than three-block seedlen): measured on
+ * x86_64, by up to about 40% with C or AVX AES, but only about 3% with AES-NI
+ * alone, which on bulk requests was faster with AES-256.
+ *
+ * The DRBG's secret Key and V go through AES on every generate, so where the
+ * C table AES is the implementation -- no WOLFSSL_ARMASM, or 32-bit Arm table
+ * asm (Thumb-2, or no crypto extensions), which then routes to the C core --
+ * and not bitsliced AES, settings.h turns on WOLFSSL_AES_TOUCH_LINES to resist
+ * cache timing.  That applies to all AES in the build and makes the table code
+ * much slower (about 25x measured on x86_64); AES-NI, ARMv8 Crypto Extensions
+ * and bitsliced AES are unaffected.  WOLFSSL_AES_NO_TOUCH_LINES opts out.
+ * Touch-lines hardens only the C table code.  These table-lookup assembly
+ * AES implementations are not hardened, so with them the Key and V are open
+ * to cache timing by code sharing the cache:
+ *   - WOLFSSL_RISCV_ASM without the AES extensions (Zkned:
+ *     WOLFSSL_RISCV_SCALAR_CRYPTO_ASM, or Zvkned:
+ *     WOLFSSL_RISCV_VECTOR_CRYPTO_ASM);
+ *   - WOLFSSL_PPC32_ASM; and the WOLFSSL_PPC64_ASM key schedule (its rounds
+ *     are hardened unless WOLFSSL_PPC64_ASM_AES_NO_HARDEN);
+ *   - on a core without the Arm Crypto Extensions, the table asm that
+ *     AArch64 WOLFSSL_ARMASM (unless WOLFSSL_ARMASM_NEON_NO_TABLE_LOOKUP or
+ *     WOLFSSL_ARMASM_NO_BASE_IMPL) and 32-bit WOLFSSL_ARM32_AES_DISPATCH
+ *     fall back to at run time.
+ * Prefer hardware AES or bitsliced AES (WC_AES_BITSLICED) there.
+ *
+ * Memory: the state holds a whole Aes, so every CTR_DRBG WC_RNG holds one --
+ * in the WC_RNG itself with WOLFSSL_NO_MALLOC, else in its one allocation,
+ * plus a second (the health-test scratch) with WOLFSSL_SMALL_STACK_CACHE.
+ * sizeof(Aes) is under 1 KB in a default x86_64 build, about 4.4 KB with
+ * GCM_TABLE and about 120 KB with WC_AES_BITSLICED.  The instantiate and
+ * reseed health tests take one more state: on the heap with
+ * WOLFSSL_SMALL_STACK, or with malloc and GCM_TABLE or WC_AES_BITSLICED;
+ * otherwise on the stack.
+ *
+ * WOLFSSL_DRBG_CTR_ASYNC: with WOLFSSL_ASYNC_CRYPT, let the DRBG's AES use the
+ * WC_RNG's async device, waiting on each operation (the DRBG API stays
+ * synchronous).  Off by default: an async build runs the CTR_DRBG's AES in
+ * software, synchronously, as the Hash_DRBGs run their hashes; and without
+ * it, as the context has no device, crypto callbacks do not see the DRBG's
+ * AES either.  Builds without WOLFSSL_ASYNC_CRYPT always pass the WC_RNG's
+ * devId (crypto callbacks) to the DRBG's AES. */
+#ifdef WOLFSSL_DRBG_CTR
+    #if defined(HAVE_FIPS) || defined(HAVE_SELFTEST)
+        #error "CTR_DRBG is not part of any FIPS or self-test module."
+    #endif
+    #ifdef NO_AES
+        #error "CTR_DRBG (WOLFSSL_DRBG_CTR) requires AES."
+    #endif
+    #if !defined(HAVE_AES_CBC) || defined(NO_AES_CBC)
+        #error "CTR_DRBG (WOLFSSL_DRBG_CTR) requires AES-CBC."
+    #endif
+    #if defined(WOLFSSL_DRBG_CTR_AES128) && defined(WOLFSSL_DRBG_CTR_AES256)
+        #error "Select one of WOLFSSL_DRBG_CTR_AES128 and AES256."
+    #endif
+    #if !defined(WOLFSSL_DRBG_CTR_AES128) && !defined(WOLFSSL_DRBG_CTR_AES256)
+        #if defined(WOLFSSL_AES_256)
+            #define WOLFSSL_DRBG_CTR_AES256
+        #elif defined(WOLFSSL_AES_128)
+            #define WOLFSSL_DRBG_CTR_AES128
+        #else
+            #error "CTR_DRBG requires AES-128 or AES-256."
+        #endif
+    #endif
+    #if defined(WOLFSSL_DRBG_CTR_AES128) && !defined(WOLFSSL_AES_128)
+        #error "WOLFSSL_DRBG_CTR_AES128 requires AES-128."
+    #endif
+    #if defined(WOLFSSL_DRBG_CTR_AES256) && !defined(WOLFSSL_AES_256)
+        #error "WOLFSSL_DRBG_CTR_AES256 requires AES-256."
+    #endif
+
+    /* AES block length (outlen) */
+    #define WC_DRBG_CTR_BLOCK_SZ     16
+    /* Largest key supported (AES-256) and the matching seedlen. */
+    #define WC_DRBG_CTR_MAX_KEY_SZ   32
+    #define WC_DRBG_CTR_MAX_SEED_LEN (WC_DRBG_CTR_MAX_KEY_SZ + \
+                                      WC_DRBG_CTR_BLOCK_SZ)
+    /* Key length used by WC_RNG instances. */
+    #ifdef WOLFSSL_DRBG_CTR_AES256
+        #define WC_DRBG_CTR_KEY_SZ   32
+    #else
+        #define WC_DRBG_CTR_KEY_SZ   16
+    #endif
+    /* seedlen = keylen + outlen (SP 800-90A Table 3) */
+    #define WC_DRBG_CTR_SEED_LEN     (WC_DRBG_CTR_KEY_SZ + WC_DRBG_CTR_BLOCK_SZ)
+#endif /* WOLFSSL_DRBG_CTR */
+
 
 #if !defined(CUSTOM_RAND_TYPE)
     /* To maintain compatibility the default is byte */
@@ -227,6 +326,14 @@
     #ifndef WC_RESEED_INTERVAL
         #define WC_RESEED_INTERVAL 1000000
     #endif
+#endif
+
+/* CTR_DRBG is built on the DRBG framework: refuse a build without one rather
+ * than leave WOLFSSL_DRBG_CTR set with no CTR_DRBG compiled in (configure and
+ * CMake refuse it too). */
+#if defined(WOLFSSL_DRBG_CTR) && !defined(HAVE_HASHDRBG) && !defined(WC_NO_RNG)
+    /* WC_NO_HASHDRBG and CUSTOM_RAND_GENERATE_BLOCK turn it off. */
+    #error "WOLFSSL_DRBG_CTR needs the DRBG framework (HAVE_HASHDRBG)."
 #endif
 
 
@@ -261,8 +368,8 @@
     #endif
 #elif defined(HAVE_HASHDRBG)
     #ifdef NO_SHA256
-        #ifndef WOLFSSL_DRBG_SHA512
-            #error "Hash DRBG requires SHA-256 or SHA-512."
+        #if !defined(WOLFSSL_DRBG_SHA512) && !defined(WOLFSSL_DRBG_CTR)
+            #error "DRBG requires SHA-256, SHA-512 or AES (CTR_DRBG)."
         #endif
     #endif /* NO_SHA256 */
     #ifndef NO_SHA256
@@ -450,6 +557,10 @@ struct OS_Seed {
 #ifdef WOLFSSL_DRBG_SHA512
     #define RNG_HEALTH_TEST_CHECK_SIZE_SHA512 (WC_SHA512_DIGEST_SIZE * 4)
 #endif
+#ifdef WOLFSSL_DRBG_CTR
+    /* CAVP CTR_DRBG vectors return 512 bits. */
+    #define RNG_HEALTH_TEST_CHECK_SIZE_CTR    (WC_DRBG_CTR_BLOCK_SZ * 4)
+#endif
 
 #define WC_DRBG_SEED_BUF_SIZE (WC_DRBG_SEED_SZ + WC_DRBG_SEED_BLOCK_SZ)
 #ifdef WC_RNG_HAVE_NEXT_SEED
@@ -498,13 +609,32 @@ struct DRBG_SHA512_internal {
 #endif
 };
 #endif /* WOLFSSL_DRBG_SHA512 */
+
+#ifdef WOLFSSL_DRBG_CTR
+/* The state holds its cipher context.  aes.h includes this header only after
+ * it has defined struct Aes, so whichever of the two is included first, Aes
+ * is complete here (and WC_RNG, which aes.h needs, is declared above). */
+#include <wolfssl/wolfcrypt/aes.h>
+struct DRBG_CTR_internal {
+    byte Key[WC_DRBG_CTR_MAX_KEY_SZ];
+    byte V[WC_DRBG_CTR_BLOCK_SZ];
+    word32 keySz;      /* 16 (AES-128) or 32 (AES-256); 0 when not set up */
+    byte aesKeyed;     /* aes holds the key schedule of Key */
+    Aes aes;           /* cipher context, kept with the state: at rest it
+                        * holds only Key's schedule (see random.c) */
+#ifdef WOLFSSL_SMALL_STACK_CACHE
+    byte newSeed_buf[WC_DRBG_SEED_BUF_SIZE];
+#endif
+};
+#endif /* WOLFSSL_DRBG_CTR */
 #endif /* HAVE_HASHDRBG */
 
 /* DRBG type enum */
 #ifdef HAVE_HASHDRBG
 enum wc_DrbgType {
     WC_DRBG_SHA256 = 0,
-    WC_DRBG_SHA512 = 1
+    WC_DRBG_SHA512 = 1,
+    WC_DRBG_CTR    = 2
 };
 #endif
 
@@ -650,7 +780,7 @@ struct WC_RNG {
 
 #ifdef HAVE_HASHDRBG
     /* Common members for DRBG cores, here for safe lock-free access. */
-    byte drbgType; /* WC_DRBG_SHA256 or WC_DRBG_SHA512 */
+    byte drbgType; /* WC_DRBG_SHA256, WC_DRBG_SHA512 or WC_DRBG_CTR */
     wc_drbg_reseed_ctr_t reseedCtr; /* SP 800-90A reseed budget */
 #ifdef WC_RNG_HAVE_NEXT_SEED
     byte *nextSeed;
@@ -711,6 +841,24 @@ struct WC_RNG {
         };
       #endif
     #endif /* HAVE_HASHDRBG && WOLFSSL_DRBG_SHA512 */
+
+    #if defined(HAVE_HASHDRBG) && defined(WOLFSSL_DRBG_CTR)
+      #ifdef HAVE_ANONYMOUS_INLINE_AGGREGATES
+        struct {
+      #endif
+            /* AES CTR_DRBG (SP 800-90A 10.2.1) */
+            struct DRBG_CTR* drbgctr;
+        #if defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY)
+            struct DRBG_CTR_internal drbgctr_data;
+        #endif
+        #ifdef WOLFSSL_SMALL_STACK_CACHE
+            /* health-test scratch -- preallocated by _InitRng(). */
+            struct DRBG_CTR_internal *drbgctr_scratch;
+        #endif
+      #ifdef HAVE_ANONYMOUS_INLINE_AGGREGATES
+        };
+      #endif
+    #endif /* HAVE_HASHDRBG && WOLFSSL_DRBG_CTR */
   #ifdef HAVE_ANONYMOUS_INLINE_AGGREGATES
     };
   #endif
@@ -787,6 +935,7 @@ WOLFSSL_API int  wc_InitRngNonce(WC_RNG* rng, const byte* nonce, word32 nonceSz)
 #define WC_RNG_INIT_FLAG_FAIL_FAST       (1U << 9)
 #define WC_RNG_INIT_FLAG_DRBG_SHA256     (1U << 10)
 #define WC_RNG_INIT_FLAG_DRBG_SHA512     (1U << 11)
+#define WC_RNG_INIT_FLAG_DRBG_CTR        (1U << 12)
 
 /* Codes from the seed source or the instance that mean "not now", not
  * "not ever": a caller that can wait may retry the instantiation, reseed or
@@ -1009,6 +1158,39 @@ WOLFSSL_API int wc_RNG_GetFlags(const WC_RNG* rng, word32 *flags);
                                         byte* output, word32 outputSz,
                                         void* heap, int devId);
 #endif /* WOLFSSL_DRBG_SHA512 && !HAVE_SELFTEST && FIPS v7+ */
+#if defined(WOLFSSL_DRBG_CTR) && !defined(HAVE_SELFTEST)
+    /* AES CTR_DRBG (with derivation function) health test per SP 800-90A.
+     * keySz selects AES-128 (16) or AES-256 (32), independent of the key size
+     * WC_RNG instances use.  Any output size up to RNG_MAX_BLOCK_LEN.
+     * predResistance=1: additionalA/B go to Reseed per SP 800-90A 9.3.1,
+     *                   Generate gets NULL additional input.
+     * predResistance=0: additionalReseed goes to Reseed, additionalA/B go
+     *                   to Generate calls 1 and 2 respectively.
+     * Public (WOLFSSL_API) by design, unlike the WC_FIPS_LOCAL_API Hash_DRBG
+     * health tests: those are FIPS module services, exported only for the
+     * module's own testing, while CTR_DRBG is never in a FIPS module and its
+     * KAT entry point is for applications (CAVP/ACVP harnesses) and for the
+     * known-answer tests every wolfcrypt test run carries. */
+    WOLFSSL_API int wc_RNG_HealthTest_CTR_ex(word32 keySz,
+                                        int predResistance,
+                                        const byte* nonce, word32 nonceSz,
+                                        const byte* persoString,
+                                            word32 persoStringSz,
+                                        const byte* entropyA,
+                                            word32 entropyASz,
+                                        const byte* entropyB,
+                                            word32 entropyBSz,
+                                        const byte* entropyC,
+                                            word32 entropyCsz,
+                                        const byte* additionalA,
+                                            word32 additionalASz,
+                                        const byte* additionalB,
+                                            word32 additionalBSz,
+                                        const byte* additionalReseed,
+                                            word32 additionalReseedSz,
+                                        byte* output, word32 outputSz,
+                                        void* heap, int devId);
+#endif /* WOLFSSL_DRBG_CTR && !HAVE_SELFTEST */
 
     /* Runtime DRBG disable/enable API */
     WOLFSSL_API int wc_Sha256Drbg_Disable(void);
@@ -1018,6 +1200,11 @@ WOLFSSL_API int wc_RNG_GetFlags(const WC_RNG* rng, word32 *flags);
     WOLFSSL_API int wc_Sha512Drbg_Disable(void);
     WOLFSSL_API int wc_Sha512Drbg_Enable(void);
     WOLFSSL_API int wc_Sha512Drbg_IsDisabled(void);
+#endif
+#ifdef WOLFSSL_DRBG_CTR
+    WOLFSSL_API int wc_CtrDrbg_Disable(void);
+    WOLFSSL_API int wc_CtrDrbg_Enable(void);
+    WOLFSSL_API int wc_CtrDrbg_IsDisabled(void);
 #endif
 
 #endif /* HAVE_HASHDRBG */

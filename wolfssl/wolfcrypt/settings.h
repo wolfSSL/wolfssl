@@ -3186,6 +3186,27 @@
     #define WOLFSSL_SP_NO_UMAAL
 #endif
 
+/* CTR_DRBG passes its secret Key and V through AES (key expansion included)
+ * on every generate, so where the C table core is the AES, default to the
+ * cache-line-touching lookups: otherwise a cache-timing observer could
+ * recover the DRBG state and predict its output.  That includes 32-bit Arm
+ * table asm (Thumb-2, or no crypto extensions), which aes.c routes to the C
+ * core under touch-lines (WC_AES_TOUCH_LINES_C_CORE).  The other Arm asm
+ * (AArch64, and 32-bit with crypto extensions) cannot honor touch-lines, and
+ * the hardware and bitsliced backends use no tables.
+ * WOLFSSL_AES_NO_TOUCH_LINES opts out.  Set here, ahead of the stride cap
+ * below. */
+#if defined(WOLFSSL_DRBG_CTR) && !defined(NO_AES) && \
+    (!defined(WOLFSSL_ARMASM) || \
+     (!defined(__aarch64__) && \
+      (defined(WOLFSSL_ARMASM_THUMB2) || \
+       defined(WOLFSSL_ARMASM_NO_HW_CRYPTO)))) && \
+    !defined(WC_AES_BITSLICED) && \
+    !defined(WC_NO_CACHE_RESISTANT) && \
+    !defined(WOLFSSL_AES_NO_TOUCH_LINES) && !defined(WOLFSSL_AES_TOUCH_LINES)
+    #define WOLFSSL_AES_TOUCH_LINES
+#endif
+
 /* Cortex-M flash reads as little as 8 bytes; cap the touch-lines stride to
  * match.  aes.c sets the non-M default; the #ifndef lets the user override. */
 #if defined(WOLFSSL_AES_TOUCH_LINES) && !defined(WC_CACHE_LINE_SZ) && \

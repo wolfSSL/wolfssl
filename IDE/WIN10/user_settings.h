@@ -126,6 +126,19 @@
     /* Enables blinding mode, to prevent timing attacks */
     #define WC_RSA_BLINDING
 
+    #if 0 /* AES CTR_DRBG (NIST SP 800-90A) in place of the Hash_DRBG */
+        /* Set for the library and the applications alike: it changes the
+         * layout of WC_RNG.  Not available with FIPS. */
+        #define WOLFSSL_DRBG_CTR
+        /* Counter mode lets the DRBG encrypt many blocks in one call.  It
+         * changes the layout of Aes, so it is set for the applications
+         * too.  No AES-NI: wolfssl-fips.vcxproj does not assemble
+         * aes_x86_64_asm.asm, which holds the AES-NI routines, so this
+         * build keeps the C AES, which CTR_DRBG makes touch every cache
+         * line: all AES becomes much slower. */
+        #define WOLFSSL_AES_COUNTER
+    #endif
+
     #if defined(WOLFSSL_LIB)
         /* The lib */
         #define OPENSSL_EXTRA

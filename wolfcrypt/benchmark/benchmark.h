@@ -149,6 +149,11 @@ void bench_rng_init(void);
 void bench_rng_sha512(int useDeviceID);
 void bench_rng_sha512_init(void);
 #endif
+#if defined(WOLFSSL_DRBG_CTR) && !defined(WC_NO_RNG) && \
+    !defined(HAVE_SELFTEST)
+void bench_rng_ctr(int useDeviceID);
+void bench_rng_ctr_init(void);
+#endif
 void bench_blake2b(void);
 void bench_blake2s(void);
 void bench_ascon_hash(void);

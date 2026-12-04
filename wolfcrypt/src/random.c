@@ -166,6 +166,9 @@ This library contains implementation for the random number generator.
 #ifdef WOLFSSL_DRBG_SHA512
     #include <wolfssl/wolfcrypt/sha512.h>
 #endif
+#ifdef WOLFSSL_DRBG_CTR
+    #include <wolfssl/wolfcrypt/aes.h>
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     #include <wolfssl/wolfcrypt/cryptocb.h>
@@ -607,6 +610,10 @@ int wc_RNG_DRBG_Present(const WC_RNG* rng)
     if ((rng->drbgType == WC_DRBG_SHA512) && (rng->drbg512 != NULL))
         return 1;
 #endif
+#if defined(HAVE_HASHDRBG) && defined(WOLFSSL_DRBG_CTR)
+    if ((rng->drbgType == WC_DRBG_CTR) && (rng->drbgctr != NULL))
+        return 1;
+#endif
     return 0;
 }
 
@@ -785,27 +792,108 @@ static WARN_UNUSED_RESULT int Hash512_DRBG_Instantiate(
 static int Hash512_DRBG_Uninstantiate(DRBG_SHA512_internal* drbg);
 #endif
 
-/* Runtime DRBG default flavor.  This facility provides control over which DRBG
- * type is used for new WC_RNG instances; it may be switched at runtime
- * (e.g. NSA Suite 2.0 threads disable SHA-256).  _InitRng's choice of DRBG is
- * determined by getDrbgFlavorFlag() unless overridden by the flags argument,
- */
-#if defined(WOLFSSL_DRBG_SHA512) && !defined(NO_SHA256) && !defined(WOLFSSL_NO_SHA256_DRBG)
-    static wolfSSL_Atomic_Uint DrbgType_mask =
-        WOLFSSL_ATOMIC_INITIALIZER((1U << WC_DRBG_SHA256) |
-                                   (1U << WC_DRBG_SHA512));
-#elif defined(WOLFSSL_DRBG_SHA512)
-    static wolfSSL_Atomic_Uint DrbgType_mask =
-        WOLFSSL_ATOMIC_INITIALIZER(1U << WC_DRBG_SHA512);
-#elif defined(NO_SHA256) || defined(WOLFSSL_NO_SHA256_DRBG)
-    #error WOLFSSL_NO_SHA256_DRBG requires WOLFSSL_DRBG_SHA512.
-#else
-    static wolfSSL_Atomic_Uint DrbgType_mask =
-        WOLFSSL_ATOMIC_INITIALIZER(1U << WC_DRBG_SHA256);
+#ifdef WOLFSSL_DRBG_CTR
+typedef struct DRBG_CTR_internal DRBG_CTR_internal;
+
+static WARN_UNUSED_RESULT int Ctr_DRBG_Reseed(DRBG_CTR_internal* drbg,
+                               wc_drbg_reseed_ctr_t *reseedCtr,
+                               const byte* seed, word32 seedSz,
+                               const byte* additional, word32 additionalSz);
+static WARN_UNUSED_RESULT int Ctr_DRBG_Generate(DRBG_CTR_internal* drbg,
+                                 wc_drbg_reseed_ctr_t *reseedCtr,
+                                 byte* out, word32 outSz,
+                                 const byte* additional, word32 additionalSz);
+static WARN_UNUSED_RESULT int Ctr_DRBG_Instantiate(DRBG_CTR_internal* drbg,
+                                    word32 keySz,
+                                    wc_drbg_reseed_ctr_t *reseedCtr,
+                                    const byte* seed, word32 seedSz,
+                                    const byte* nonce, word32 nonceSz,
+                                    const byte* perso, word32 persoSz,
+                                    void* heap, int devId);
+static int Ctr_DRBG_Uninstantiate(DRBG_CTR_internal* drbg);
+static WARN_UNUSED_RESULT int Ctr_DRBG_HealthTest_run(DRBG_CTR_internal* drbg,
+    int reuse, word32 keySz, int predResistance,
+    const byte* nonce, word32 nonceSz,
+    const byte* perso, word32 persoSz,
+    const byte* entropyA, word32 entropyASz,
+    const byte* entropyB, word32 entropyBSz,
+    const byte* entropyC, word32 entropyCSz,
+    const byte* additionalA, word32 additionalASz,
+    const byte* additionalB, word32 additionalBSz,
+    const byte* additionalReseed, word32 additionalReseedSz,
+    byte* output, word32 outputSz, void* heap, int devId);
 #endif
 
+/* Runtime DRBG default flavor.  This facility provides control over which DRBG
+ * type is used for new WC_RNG instances; it may be switched at runtime
+ * (e.g. NSA Suite 2.0 threads disable SHA-256 -- and, in a build with
+ * WOLFSSL_DRBG_CTR_AES128, CTR_DRBG too, which getDrbgFlavorFlag() prefers).
+ * _InitRng's choice of DRBG is determined by getDrbgFlavorFlag() unless
+ * overridden by the flags argument.
+ */
+#if !defined(NO_SHA256) && !defined(WOLFSSL_NO_SHA256_DRBG)
+    #define WC_DRBG_MASK_INIT_SHA256 (1U << WC_DRBG_SHA256)
+#else
+    #define WC_DRBG_MASK_INIT_SHA256 0U
+#endif
+#ifdef WOLFSSL_DRBG_SHA512
+    #define WC_DRBG_MASK_INIT_SHA512 (1U << WC_DRBG_SHA512)
+#else
+    #define WC_DRBG_MASK_INIT_SHA512 0U
+#endif
+#ifdef WOLFSSL_DRBG_CTR
+    #define WC_DRBG_MASK_INIT_CTR    (1U << WC_DRBG_CTR)
+#else
+    #define WC_DRBG_MASK_INIT_CTR    0U
+#endif
+#if (defined(NO_SHA256) || defined(WOLFSSL_NO_SHA256_DRBG)) && \
+    !defined(WOLFSSL_DRBG_SHA512) && !defined(WOLFSSL_DRBG_CTR)
+    #error WOLFSSL_NO_SHA256_DRBG requires WOLFSSL_DRBG_SHA512 or \
+           WOLFSSL_DRBG_CTR.
+#endif
+static wolfSSL_Atomic_Uint DrbgType_mask =
+    WOLFSSL_ATOMIC_INITIALIZER(WC_DRBG_MASK_INIT_SHA256 |
+                               WC_DRBG_MASK_INIT_SHA512 |
+                               WC_DRBG_MASK_INIT_CTR);
+
+/* Disable one DRBG flavor at runtime; refused (BAD_STATE_E) when it is the
+ * last one enabled, so that _InitRng() always has a flavor to choose. */
+static WC_MAYBE_UNUSED int DrbgFlavorDisable(word32 type)
+{
+    WC_ATOMIC_UINT_ARG cur_DrbgType_mask;
+    int ret;
+    WC_CAS_WITH_RETRY_BEGIN_INIT_CUR(&DrbgType_mask, cur_DrbgType_mask, ret) {
+        if (! (cur_DrbgType_mask & ~(1U << type)))
+            return BAD_STATE_E;
+        WC_CAS_WITH_RETRY_LOOP_FOREVER(
+            wolfSSL_Atomic_Uint_CompareExchange, &DrbgType_mask,
+            cur_DrbgType_mask, cur_DrbgType_mask & ~(1U << type), ret);
+    } WC_CAS_WITH_RETRY_END;
+    return ret;
+}
+
+static WC_MAYBE_UNUSED int DrbgFlavorEnable(word32 type)
+{
+    WC_ATOMIC_UINT_ARG cur_DrbgType_mask;
+    int ret;
+    WC_CAS_WITH_RETRY_BEGIN_INIT_CUR(&DrbgType_mask, cur_DrbgType_mask, ret) {
+        if (cur_DrbgType_mask & (1U << type))
+            return 0;
+        WC_CAS_WITH_RETRY_LOOP_FOREVER(
+            wolfSSL_Atomic_Uint_CompareExchange, &DrbgType_mask,
+            cur_DrbgType_mask, cur_DrbgType_mask | (1U << type), ret);
+    } WC_CAS_WITH_RETRY_END;
+    return ret;
+}
+
+/* Default flavor, in order of preference: CTR_DRBG (compiled in only when
+ * chosen as the build's DRBG), then SHA-512, then SHA-256. */
 static int getDrbgFlavorFlag(word32 *flags) {
     WC_ATOMIC_UINT_ARG cur_DrbgType_mask = WOLFSSL_ATOMIC_LOAD(DrbgType_mask);
+    if (cur_DrbgType_mask & (1U << WC_DRBG_CTR)) {
+        *flags = WC_RNG_INIT_FLAG_DRBG_CTR;
+        return 0;
+    }
     if (cur_DrbgType_mask & (1U << WC_DRBG_SHA512)) {
         *flags = WC_RNG_INIT_FLAG_DRBG_SHA512;
         return 0;
@@ -820,17 +908,8 @@ static int getDrbgFlavorFlag(word32 *flags) {
 #ifndef NO_SHA256
 int wc_Sha256Drbg_Disable(void)
 {
-#ifdef WOLFSSL_DRBG_SHA512
-    WC_ATOMIC_UINT_ARG cur_DrbgType_mask;
-    int ret;
-    WC_CAS_WITH_RETRY_BEGIN_INIT_CUR(&DrbgType_mask, cur_DrbgType_mask, ret) {
-        if (! (cur_DrbgType_mask & (1U << WC_DRBG_SHA512)))
-            return BAD_STATE_E;
-        WC_CAS_WITH_RETRY_LOOP_FOREVER(
-            wolfSSL_Atomic_Uint_CompareExchange, &DrbgType_mask, cur_DrbgType_mask,
-            cur_DrbgType_mask & ~(1U << WC_DRBG_SHA256), ret);
-    } WC_CAS_WITH_RETRY_END;
-    return ret;
+#if defined(WOLFSSL_DRBG_SHA512) || defined(WOLFSSL_DRBG_CTR)
+    return DrbgFlavorDisable(WC_DRBG_SHA256);
 #else
     return NOT_COMPILED_IN;
 #endif
@@ -838,16 +917,7 @@ int wc_Sha256Drbg_Disable(void)
 
 int wc_Sha256Drbg_Enable(void)
 {
-    WC_ATOMIC_UINT_ARG cur_DrbgType_mask;
-    int ret;
-    WC_CAS_WITH_RETRY_BEGIN_INIT_CUR(&DrbgType_mask, cur_DrbgType_mask, ret) {
-        if (cur_DrbgType_mask & (1U << WC_DRBG_SHA256))
-            return 0;
-        WC_CAS_WITH_RETRY_LOOP_FOREVER(
-            wolfSSL_Atomic_Uint_CompareExchange, &DrbgType_mask, cur_DrbgType_mask,
-            cur_DrbgType_mask | (1U << WC_DRBG_SHA256), ret);
-    } WC_CAS_WITH_RETRY_END;
-    return ret;
+    return DrbgFlavorEnable(WC_DRBG_SHA256);
 }
 
 int wc_Sha256Drbg_IsDisabled(void)
@@ -863,34 +933,16 @@ int wc_Sha256Drbg_IsDisabled(void) { return 1; } /* always disabled */
 #ifdef WOLFSSL_DRBG_SHA512
 int wc_Sha512Drbg_Disable(void)
 {
-#ifndef NO_SHA256
-    WC_ATOMIC_UINT_ARG cur_DrbgType_mask;
-    int ret;
-    WC_CAS_WITH_RETRY_BEGIN_INIT_CUR(&DrbgType_mask, cur_DrbgType_mask, ret) {
-        if (! (cur_DrbgType_mask & (1U << WC_DRBG_SHA256)))
-            return BAD_STATE_E;
-        WC_CAS_WITH_RETRY_LOOP_FOREVER(
-            wolfSSL_Atomic_Uint_CompareExchange, &DrbgType_mask, cur_DrbgType_mask,
-            cur_DrbgType_mask & ~(1U << WC_DRBG_SHA512), ret);
-    } WC_CAS_WITH_RETRY_END;
-    return ret;
+#if !defined(NO_SHA256) || defined(WOLFSSL_DRBG_CTR)
+    return DrbgFlavorDisable(WC_DRBG_SHA512);
 #else
-    return NOT_COMPILED_IN;  /* can't disable both */
+    return NOT_COMPILED_IN;  /* can't disable the only one */
 #endif
 }
 
 int wc_Sha512Drbg_Enable(void)
 {
-    WC_ATOMIC_UINT_ARG cur_DrbgType_mask;
-    int ret;
-    WC_CAS_WITH_RETRY_BEGIN_INIT_CUR(&DrbgType_mask, cur_DrbgType_mask, ret) {
-        if (cur_DrbgType_mask & (1U << WC_DRBG_SHA512))
-            return 0;
-        WC_CAS_WITH_RETRY_LOOP_FOREVER(
-            wolfSSL_Atomic_Uint_CompareExchange, &DrbgType_mask, cur_DrbgType_mask,
-            cur_DrbgType_mask | (1U << WC_DRBG_SHA512), ret);
-    } WC_CAS_WITH_RETRY_END;
-    return ret;
+    return DrbgFlavorEnable(WC_DRBG_SHA512);
 }
 
 int wc_Sha512Drbg_IsDisabled(void)
@@ -898,6 +950,27 @@ int wc_Sha512Drbg_IsDisabled(void)
     return !(WOLFSSL_ATOMIC_LOAD(DrbgType_mask) & (1U << WC_DRBG_SHA512));
 }
 #endif /* WOLFSSL_DRBG_SHA512 */
+
+#ifdef WOLFSSL_DRBG_CTR
+int wc_CtrDrbg_Disable(void)
+{
+#if !defined(NO_SHA256) || defined(WOLFSSL_DRBG_SHA512)
+    return DrbgFlavorDisable(WC_DRBG_CTR);
+#else
+    return NOT_COMPILED_IN;  /* can't disable the only one */
+#endif
+}
+
+int wc_CtrDrbg_Enable(void)
+{
+    return DrbgFlavorEnable(WC_DRBG_CTR);
+}
+
+int wc_CtrDrbg_IsDisabled(void)
+{
+    return !(WOLFSSL_ATOMIC_LOAD(DrbgType_mask) & (1U << WC_DRBG_CTR));
+}
+#endif /* WOLFSSL_DRBG_CTR */
 
 #ifdef WC_RNG_LOCK_ATFORK
 /* The lock and its fork handlers live in wc_port.c, outside the FIPS module
@@ -1559,6 +1632,33 @@ static WARN_UNUSED_RESULT int Hash_DRBG_Reseed(WC_RNG* rng, const byte* seed,
     }
 #endif
 
+#ifdef WOLFSSL_DRBG_CTR
+    if (rng->drbgType == WC_DRBG_CTR) {
+        DRBG_CTR_internal* drbgctr = (DRBG_CTR_internal *)rng->drbgctr;
+
+        if (drbgctr == NULL) {
+        #if defined(HAVE_INTEL_RDSEED) || defined(HAVE_INTEL_RDRAND)
+            if (IS_INTEL_RDRAND(intel_flags)) {
+                /* using RDRAND not DRBG, so return success */
+                ret = 0;
+                goto out;
+            }
+        #endif
+            ret = BAD_FUNC_ARG;
+            goto out;
+        }
+
+        ret = Ctr_DRBG_Reseed(drbgctr, &rng->reseedCtr, seed, seedSz,
+                              additional, additionalSz);
+#ifdef WC_RNG_DEBUG_STATS
+        if (ret == 0) {
+            ++rng->_stats_reseeds;
+        }
+#endif
+        goto out;
+    }
+#endif
+
     /* No DRBG type matched; if using RDRAND, that's OK */
     #if defined(HAVE_INTEL_RDSEED) || defined(HAVE_INTEL_RDRAND)
     if (IS_INTEL_RDRAND(intel_flags)) {
@@ -1822,7 +1922,8 @@ int wc_RNG_DRBG_GetReseedCtr(const WC_RNG* rng,
     if (rng->status != DRBG_OK)
         return BAD_STATE_E;
     if ((rng->drbgType == WC_DRBG_SHA256) ||
-        (rng->drbgType == WC_DRBG_SHA512))
+        (rng->drbgType == WC_DRBG_SHA512) ||
+        (rng->drbgType == WC_DRBG_CTR))
     {
         *reseedCtr = rng->reseedCtr;
         return 0;
@@ -2958,6 +3059,757 @@ static int Hash512_DRBG_Uninstantiate(DRBG_SHA512_internal* drbg)
 
 #endif /* WOLFSSL_DRBG_SHA512 */
 
+#ifdef WOLFSSL_DRBG_CTR
+/* ====================================================================== */
+/* AES CTR_DRBG core -- SP 800-90A Rev. 1 Section 10.2.1, using the       */
+/* derivation function Block_Cipher_df (Section 10.3.2).                 */
+/*                                                                        */
+/* The AES work goes through the bulk mode APIs -- CBC for BCC and the    */
+/* final df chain, CTR for Update and output generation -- so the        */
+/* fastest implementation compiled in (AES-NI/AVX/VAES, ARMv8 Crypto      */
+/* Extensions, RISC-V, PPC, crypto callbacks, ...) does the block work.   */
+/* ====================================================================== */
+
+/* BCC input is staged in, and encrypted from, a buffer of this size. */
+#define CTR_DRBG_BCC_BUF_SZ     (4 * WC_DRBG_CTR_BLOCK_SZ)
+
+/* Requests up to this size (a multiple of the block size) get their output
+ * and the final Update's keystream from one AES-CTR call: the Update's
+ * counter blocks follow straight on from the output's (SP 800-90A 10.2.1.5.2
+ * steps 4 and 6), so one call over both produces exactly the same bytes as
+ * two, with half the per-call cost. */
+#ifndef CTR_DRBG_FUSED_MAX
+    #define CTR_DRBG_FUSED_MAX  (8 * WC_DRBG_CTR_BLOCK_SZ)
+#endif
+
+/* SP 800-90A 10.3.2 step 8: K = leftmost keylen bits of 0x00010203...1F. */
+static const byte ctrDrbgDfKey[WC_DRBG_CTR_MAX_KEY_SZ] = {
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+    0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+    0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f
+};
+
+#if defined(WOLFSSL_AES_COUNTER) && defined(HAVE_AES_ECB)
+/* Zero input for raw keystream: a multiple of the block size. */
+#define CTR_DRBG_ZEROS_SZ       (16 * WC_DRBG_CTR_BLOCK_SZ)
+static const byte ctrDrbgZeros[CTR_DRBG_ZEROS_SZ] = { 0 };
+#endif
+
+/* Valid key sizes are the ones compiled in. */
+static int Ctr_DRBG_KeySzValid(word32 keySz)
+{
+#ifdef WOLFSSL_AES_128
+    if (keySz == 16)
+        return 1;
+#endif
+#ifdef WOLFSSL_AES_256
+    if (keySz == 32)
+        return 1;
+#endif
+    return 0;
+}
+
+/* V = (V + n) mod 2^128, V big-endian.  Every byte is visited so the timing
+ * does not depend on the carry chain. */
+static void Ctr_DRBG_AddV(byte* V, word32 n)
+{
+    int i;
+    word32 carry = n;
+
+    for (i = WC_DRBG_CTR_BLOCK_SZ - 1; i >= 0; i--) {
+        carry += (word32)WC_OCTET(V[i]);
+        V[i] = WC_OCTET(carry);
+        carry >>= 8;
+    }
+}
+
+/* With WOLFSSL_DRBG_CTR_ASYNC, the cipher context takes the RNG's async
+ * device, and each AES call is waited on to completion: the DRBG interface is
+ * synchronous.  Otherwise (the default) an async build gives the context no
+ * device, so the DRBG runs synchronously in software as the Hash_DRBGs do. */
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_DRBG_CTR_ASYNC)
+    #define CTR_DRBG_AES_WAIT(aes, ret) \
+        ((ret) = wc_AsyncWait((ret), &(aes)->asyncDev, WC_ASYNC_FLAG_NONE))
+#else
+    #define CTR_DRBG_AES_WAIT(aes, ret) WC_DO_NOTHING
+#endif
+
+/* Register a secret stack buffer for WOLFSSL_CHECK_MEM_ZERO, poisoned so a
+ * missed ForceZero on any path is caught by the check. */
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    #define CTR_DRBG_MEMZERO_ADD(name, p, sz) \
+        do { XMEMSET((p), 0xff, (sz)); wc_MemZero_Add((name), (p), (sz)); \
+        } while (0)
+    #define CTR_DRBG_MEMZERO_CHECK(p, sz)   wc_MemZero_Check((p), (sz))
+#else
+    #define CTR_DRBG_MEMZERO_ADD(name, p, sz) WC_DO_NOTHING
+    #define CTR_DRBG_MEMZERO_CHECK(p, sz)   WC_DO_NOTHING
+#endif
+
+/* A heap CTR_DRBG state, which holds an Aes: allocated with the Aes
+ * alignment (16 bytes for AES-NI and ARMASM), which XMALLOC need not give --
+ * 8 bytes on 32-bit Arm, for one -- as WC_ALLOC_AES does for a bare Aes. */
+#ifdef WC_ALIGNED_ALLOC
+    #define CTR_DRBG_STATE_ALLOC(heap, type) \
+        ((DRBG_CTR_internal*)wc_alloc_aligned((heap), \
+            sizeof(DRBG_CTR_internal), WC_ALIGNOF(DRBG_CTR_internal), (type)))
+    #define CTR_DRBG_STATE_FREE(p, heap, type) \
+        wc_free_aligned((p), (heap), (type))
+#else
+    #define CTR_DRBG_STATE_ALLOC(heap, type) \
+        ((DRBG_CTR_internal*)XMALLOC(sizeof(DRBG_CTR_internal), (heap), \
+                                     (type)))
+    #define CTR_DRBG_STATE_FREE(p, heap, type)  XFREE((p), (heap), (type))
+#endif
+
+/* The KAT state holds a whole Aes.  WOLFSSL_SMALL_STACK puts it on the heap;
+ * so does any build with malloc whose Aes is large -- about 4.4 KB with
+ * GCM_TABLE, about 120 KB with WC_AES_BITSLICED. */
+#if defined(WOLFSSL_SMALL_STACK) || \
+    ((!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+     (defined(WC_AES_BITSLICED) || defined(GCM_TABLE)))
+    #define CTR_DRBG_KAT_DECLARE(v)  DRBG_CTR_internal* v = NULL
+    #define CTR_DRBG_KAT_ALLOC(v, heap, type, onFail) \
+        do { \
+            (v) = CTR_DRBG_STATE_ALLOC((heap), (type)); \
+            if ((v) == NULL) { onFail; } \
+        } while (0)
+    #define CTR_DRBG_KAT_FREE(v, heap, type) \
+        CTR_DRBG_STATE_FREE((v), (heap), (type))
+#else
+    #define CTR_DRBG_KAT_DECLARE(v)  WC_DECLARE_VAR(v, DRBG_CTR_internal, 1, 0)
+    #define CTR_DRBG_KAT_ALLOC(v, heap, type, onFail) \
+        WC_ALLOC_VAR_EX(v, DRBG_CTR_internal, 1, heap, type, onFail)
+    #define CTR_DRBG_KAT_FREE(v, heap, type)  WC_FREE_VAR_EX(v, heap, type)
+#endif
+
+/* Set the AES encryption key schedule for key. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_SetKey(Aes* aes, const byte* key,
+                                              word32 keySz)
+{
+    return wc_AesSetKey(aes, key, keySz, NULL, AES_ENCRYPTION);
+}
+
+#ifndef WOLFSSL_AES_COUNTER
+/* out = E(K, in) for one block.  Only used when AES-CTR is not compiled in. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_EncryptBlock(Aes* aes, byte* out,
+                                                    const byte* in)
+{
+    int ret;
+#if defined(WOLFSSL_AES_DIRECT)
+    ret = wc_AesEncryptDirect(aes, out, in);
+#elif defined(HAVE_AES_ECB)
+    ret = wc_AesEcbEncrypt(aes, out, in, WC_DRBG_CTR_BLOCK_SZ);
+#else
+    /* CBC with a zero IV over one block is the block cipher. */
+    ret = wc_AesSetIV(aes, NULL);
+    if (ret == 0)
+        ret = wc_AesCbcEncrypt(aes, out, in, WC_DRBG_CTR_BLOCK_SZ);
+#endif
+    CTR_DRBG_AES_WAIT(aes, ret);
+    return ret;
+}
+#endif
+
+/* out = in XOR (E(K, V+1) || E(K, V+2) || ...), truncated to sz bytes, with
+ * in == NULL meaning zeros (keystream out).  V is advanced by the number of
+ * blocks used, so on return it is the last counter block encrypted -- as
+ * SP 800-90A 10.2.1.2 step 2 and 10.2.1.5.2 step 4 leave it.  The AES key
+ * schedule must be set on entry.  in may equal out. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_Keystream(Aes* aes, byte* V, byte* out,
+                                                 const byte* in, word32 sz)
+{
+    int ret = 0;
+    word32 blocks = (sz + WC_DRBG_CTR_BLOCK_SZ - 1) / WC_DRBG_CTR_BLOCK_SZ;
+    /* Aligned: the block fallback's cipher input (see Ctr_DRBG_Bcc). */
+    ALIGN16 byte ctr[WC_DRBG_CTR_BLOCK_SZ];
+#ifndef WOLFSSL_AES_COUNTER
+    byte blk[WC_DRBG_CTR_BLOCK_SZ];
+    word32 i;
+#endif
+#if !defined(WOLFSSL_AES_COUNTER) || defined(HAVE_AES_ECB)
+    word32 n;
+#endif
+
+    if (sz == 0)
+        return 0;
+
+#ifdef WOLFSSL_AES_COUNTER
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Keystream ctr", ctr, sizeof(ctr));
+    /* AES-CTR increments the whole 128-bit block, matching
+     * ctr_len == blocklen. */
+    XMEMCPY(ctr, V, WC_DRBG_CTR_BLOCK_SZ);
+    Ctr_DRBG_AddV(ctr, 1);
+    ret = wc_AesSetIV(aes, ctr);
+    if ((ret == 0) && (in != NULL)) {
+        ret = wc_AesCtrEncrypt(aes, out, in, sz);
+        CTR_DRBG_AES_WAIT(aes, ret);
+    }
+  #ifdef HAVE_AES_ECB
+    else if (ret == 0) {
+        /* The generic AES-CTR batches blocks through ECB only when in and
+         * out differ (bitsliced AES depends on it), so the zeros come
+         * from a constant.  Each chunk sets its own counter: the
+         * wc_AesCtrEncrypt() contract does not promise that a backend (a
+         * port or a crypto callback device) leaves the next counter in the
+         * context, and one that did not would repeat the first chunk.
+         * Every chunk but the last is whole blocks. */
+        for (;;) {
+            n = (sz < CTR_DRBG_ZEROS_SZ) ? sz : CTR_DRBG_ZEROS_SZ;
+            ret = wc_AesCtrEncrypt(aes, out, ctrDrbgZeros, n);
+            CTR_DRBG_AES_WAIT(aes, ret);
+            out += n;
+            sz -= n;
+            if ((ret != 0) || (sz == 0))
+                break;
+            Ctr_DRBG_AddV(ctr, CTR_DRBG_ZEROS_SZ / WC_DRBG_CTR_BLOCK_SZ);
+            ret = wc_AesSetIV(aes, ctr);
+            if (ret != 0)
+                break;
+        }
+    }
+  #else
+    else if (ret == 0) {
+        XMEMSET(out, 0, sz);
+        ret = wc_AesCtrEncrypt(aes, out, out, sz);
+        CTR_DRBG_AES_WAIT(aes, ret);
+    }
+  #endif
+    ForceZero(ctr, sizeof(ctr));
+    CTR_DRBG_MEMZERO_CHECK(ctr, sizeof(ctr));
+#else
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Keystream ctr", ctr, sizeof(ctr));
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Keystream blk", blk, sizeof(blk));
+    XMEMCPY(ctr, V, WC_DRBG_CTR_BLOCK_SZ);
+    for (i = 0; (ret == 0) && (i < blocks); i++) {
+        Ctr_DRBG_AddV(ctr, 1);
+        ret = Ctr_DRBG_EncryptBlock(aes, blk, ctr);
+        if (ret == 0) {
+            n = (sz < WC_DRBG_CTR_BLOCK_SZ) ? sz : WC_DRBG_CTR_BLOCK_SZ;
+            if (in != NULL) {
+                xorbufout(out, in, blk, n);
+                in += n;
+            }
+            else {
+                XMEMCPY(out, blk, n);
+            }
+            out += n;
+            sz -= n;
+        }
+    }
+    ForceZero(blk, sizeof(blk));
+    ForceZero(ctr, sizeof(ctr));
+    CTR_DRBG_MEMZERO_CHECK(blk, sizeof(blk));
+    CTR_DRBG_MEMZERO_CHECK(ctr, sizeof(ctr));
+#endif
+
+    if (ret == 0)
+        Ctr_DRBG_AddV(V, blocks);
+    return ret;
+}
+
+/* Streaming BCC (SP 800-90A 10.3.3) over a byte string built from several
+ * pieces: a CBC-MAC with a zero IV, computed with the CBC API so a whole
+ * buffer of blocks goes to the cipher at once. */
+typedef struct Ctr_DRBG_Bcc {
+    /* Staging, then ciphertext.  Aligned (and first) because it is the input
+     * of wc_AesCbcEncrypt(): AES-NI copies a misaligned input through a heap
+     * buffer, an allocation the reseed path must not make, and frees it
+     * unwiped. */
+    ALIGN16 byte buf[CTR_DRBG_BCC_BUF_SZ];
+    Aes* aes;
+    word32 len;                       /* bytes staged in buf */
+} Ctr_DRBG_Bcc;
+
+static WARN_UNUSED_RESULT int Ctr_DRBG_BccUpdate(Ctr_DRBG_Bcc* bcc,
+                                                 const byte* in, word32 inSz)
+{
+    int ret = 0;
+
+    while ((ret == 0) && (inSz > 0)) {
+        word32 n = CTR_DRBG_BCC_BUF_SZ - bcc->len;
+        if (n > inSz)
+            n = inSz;
+        XMEMCPY(bcc->buf + bcc->len, in, n);
+        bcc->len += n;
+        in += n;
+        inSz -= n;
+        if (bcc->len == CTR_DRBG_BCC_BUF_SZ) {
+            ret = wc_AesCbcEncrypt(bcc->aes, bcc->buf, bcc->buf,
+                                   CTR_DRBG_BCC_BUF_SZ);
+            CTR_DRBG_AES_WAIT(bcc->aes, ret);
+            bcc->len = 0;
+            /* Carry the chaining value to the next call explicitly: as with
+             * the counter in Ctr_DRBG_Keystream(), the wc_AesCbcEncrypt()
+             * contract does not promise that a backend (a port or a crypto
+             * callback device) leaves it in the context's IV. */
+            if (ret == 0) {
+                ret = wc_AesSetIV(bcc->aes, bcc->buf + CTR_DRBG_BCC_BUF_SZ -
+                                  WC_DRBG_CTR_BLOCK_SZ);
+            }
+        }
+    }
+    return ret;
+}
+
+/* Output the chaining value.  The staged length is a multiple of the block
+ * size, as the df pads S.  When nothing is staged, the last ciphertext block
+ * of the previous (full) buffer is still in place. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_BccFinal(Ctr_DRBG_Bcc* bcc, byte* out)
+{
+    int ret = 0;
+    word32 end = CTR_DRBG_BCC_BUF_SZ;
+
+    if ((bcc->len % WC_DRBG_CTR_BLOCK_SZ) != 0)
+        return BAD_STATE_E;
+    if (bcc->len > 0) {
+        ret = wc_AesCbcEncrypt(bcc->aes, bcc->buf, bcc->buf, bcc->len);
+        CTR_DRBG_AES_WAIT(bcc->aes, ret);
+        end = bcc->len;
+    }
+    if (ret == 0)
+        XMEMCPY(out, bcc->buf + end - WC_DRBG_CTR_BLOCK_SZ,
+                WC_DRBG_CTR_BLOCK_SZ);
+    return ret;
+}
+
+/* Block_Cipher_df (SP 800-90A 10.3.2) of inA || inB || inC, returning outSz
+ * bytes (a multiple of the block size, at most seedlen).  Leaves the AES key
+ * schedule set to the df's own key K; the caller rekeys. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_df(const DRBG_CTR_internal* drbg,
+                                          Aes* aes, byte* out, word32 outSz,
+                                          const byte* inA, word32 inASz,
+                                          const byte* inB, word32 inBSz,
+                                          const byte* inC, word32 inCSz)
+{
+    int ret;
+    word32 keySz = drbg->keySz;
+    word32 seedLen = keySz + WC_DRBG_CTR_BLOCK_SZ;
+    word32 L;
+    word32 i;
+    word32 padSz;
+    byte LN[8];
+    byte iv[WC_DRBG_CTR_BLOCK_SZ];
+    byte temp[WC_DRBG_CTR_MAX_SEED_LEN];
+    static const byte pad[WC_DRBG_CTR_BLOCK_SZ] = { 0x80 };
+    /* Small enough for the stack in every build: the df runs on the reseed
+     * path, which must not allocate under WOLFSSL_SMALL_STACK_CACHE. */
+    Ctr_DRBG_Bcc bcc[1];
+
+    if ((outSz == 0) || (outSz > seedLen) ||
+        ((outSz % WC_DRBG_CTR_BLOCK_SZ) != 0)) {
+        return BAD_FUNC_ARG;
+    }
+    if (((inA == NULL) && (inASz != 0)) || ((inB == NULL) && (inBSz != 0)) ||
+        ((inC == NULL) && (inCSz != 0))) {
+        return BAD_FUNC_ARG;
+    }
+    /* L is a 32-bit byte count (step 2). */
+    L = inASz + inBSz;
+    if (L < inASz)
+        return BAD_LENGTH_E;
+    L += inCSz;
+    if (L < inCSz)
+        return BAD_LENGTH_E;
+
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG df temp", temp, sizeof(temp));
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG df bcc", bcc, sizeof(bcc));
+
+    /* S = L || N || input_string || 0x80, zero padded to a block multiple
+     * (steps 2-4); the IV block prefixes S for each BCC (step 9.2). */
+    c32toa(L, LN);
+    c32toa(outSz, LN + 4);
+    padSz = WC_DRBG_CTR_BLOCK_SZ -
+            ((word32)(sizeof(LN) + (L % WC_DRBG_CTR_BLOCK_SZ)) %
+             WC_DRBG_CTR_BLOCK_SZ);
+    /* padSz counts the 0x80 octet too: 1..16 */
+
+    bcc->aes = aes;
+    ret = Ctr_DRBG_SetKey(aes, ctrDrbgDfKey, keySz);
+
+    /* Steps 9-10: temp = BCC(K, IV_0 || S) || BCC(K, IV_1 || S) || ... */
+    for (i = 0; (ret == 0) && (i * WC_DRBG_CTR_BLOCK_SZ < seedLen); i++) {
+        XMEMSET(iv, 0, sizeof(iv));
+        c32toa(i, iv);
+        bcc->len = 0;
+        ret = wc_AesSetIV(aes, NULL);
+        if (ret == 0)
+            ret = Ctr_DRBG_BccUpdate(bcc, iv, sizeof(iv));
+        if (ret == 0)
+            ret = Ctr_DRBG_BccUpdate(bcc, LN, sizeof(LN));
+        if (ret == 0)
+            ret = Ctr_DRBG_BccUpdate(bcc, inA, inASz);
+        if (ret == 0)
+            ret = Ctr_DRBG_BccUpdate(bcc, inB, inBSz);
+        if (ret == 0)
+            ret = Ctr_DRBG_BccUpdate(bcc, inC, inCSz);
+        if (ret == 0)
+            ret = Ctr_DRBG_BccUpdate(bcc, pad, padSz);
+        if (ret == 0)
+            ret = Ctr_DRBG_BccFinal(bcc, temp + i * WC_DRBG_CTR_BLOCK_SZ);
+    }
+
+    /* Steps 11-15: K = temp[0..keylen), X = next block;
+     * output X = E(K, X), repeatedly -- a CBC encryption of zeros with IV X. */
+    if (ret == 0)
+        ret = Ctr_DRBG_SetKey(aes, temp, keySz);
+    if (ret == 0)
+        ret = wc_AesSetIV(aes, temp + keySz);
+    if (ret == 0) {
+        XMEMSET(out, 0, outSz);
+        ret = wc_AesCbcEncrypt(aes, out, out, outSz);
+        CTR_DRBG_AES_WAIT(aes, ret);
+    }
+    if (ret != 0)
+        ForceZero(out, outSz);
+
+    ForceZero(temp, sizeof(temp));
+    ForceZero(bcc, sizeof(bcc));
+    CTR_DRBG_MEMZERO_CHECK(temp, sizeof(temp));
+    CTR_DRBG_MEMZERO_CHECK(bcc, sizeof(bcc));
+    return ret;
+}
+
+/* CTR_DRBG_Update (SP 800-90A 10.2.1.2) on the working copies Key and V,
+ * with provided == NULL meaning seedlen zero bytes.  The AES key schedule
+ * must be set to Key on entry; it is not updated to the new Key. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_Update(const DRBG_CTR_internal* drbg,
+                                              Aes* aes, const byte* provided,
+                                              byte* Key, byte* V)
+{
+    int ret;
+    word32 keySz = drbg->keySz;
+    byte temp[WC_DRBG_CTR_MAX_SEED_LEN];
+
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Update temp", temp, sizeof(temp));
+    ret = Ctr_DRBG_Keystream(aes, V, temp, provided,
+                             keySz + WC_DRBG_CTR_BLOCK_SZ);
+    if (ret == 0) {
+        XMEMCPY(Key, temp, keySz);
+        XMEMCPY(V, temp + keySz, WC_DRBG_CTR_BLOCK_SZ);
+    }
+    ForceZero(temp, sizeof(temp));
+    CTR_DRBG_MEMZERO_CHECK(temp, sizeof(temp));
+    return ret;
+}
+
+/* The cipher context, drbg->aes, lives with the state and must hold nothing
+ * at rest beyond what the state itself holds.  Left as an operation leaves it
+ * -- keyed with the Key just retired, its IV the counter just used -- it
+ * would let a later compromise of the state recompute the output just
+ * returned, defeating backtracking resistance (SP 800-90A 8.6.6).  So every
+ * operation ends with Ctr_DRBG_AesRest(), which installs the key schedule of
+ * the Key the state keeps and zeroes the IV; and no AES-CTR call ends part
+ * way into a block, so no keystream is left buffered in the context.  The
+ * schedule left is the one the next generate starts with, so the rest step
+ * costs nothing: it moves the generate's key expansion rather than adding
+ * one.  drbg->keySz is nonzero exactly while drbg->aes is initialized. */
+
+/* End an operation (see above): leave the context keyed with Key, the Key
+ * the state keeps after the operation, and with a zero IV. */
+static int Ctr_DRBG_AesRest(DRBG_CTR_internal* drbg, Aes* aes,
+                            const byte* Key)
+{
+    int ret;
+
+    drbg->aesKeyed = 0;
+    ret = Ctr_DRBG_SetKey(aes, Key, drbg->keySz);
+    if (wc_AesSetIV(aes, NULL) != 0)
+        ret = BAD_STATE_E;
+    if (ret == 0)
+        drbg->aesKeyed = 1;
+    return ret;
+}
+
+/* Seed the state from seed_material = df(inA || inB || inC): Instantiate
+ * (10.2.1.3.2, from the zero Key and V) when fromZero, else Reseed
+ * (10.2.1.4.2).  Returns: DRBG_SUCCESS or DRBG_FAILURE; no state mutation on
+ * failure. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_Seed(DRBG_CTR_internal* drbg,
+                                            wc_drbg_reseed_ctr_t *reseedCtr,
+                                            int fromZero,
+                                            const byte* inA, word32 inASz,
+                                            const byte* inB, word32 inBSz,
+                                            const byte* inC, word32 inCSz)
+{
+    int ret;
+    /* Aligned: the df encrypts in place in it (see Ctr_DRBG_Bcc). */
+    ALIGN16 byte seedMaterial[WC_DRBG_CTR_MAX_SEED_LEN];
+    byte Key[WC_DRBG_CTR_MAX_KEY_SZ];
+    byte V[WC_DRBG_CTR_BLOCK_SZ];
+    word32 keySz;
+    Aes* aes;
+
+    if ((drbg == NULL) || (reseedCtr == NULL))
+        return DRBG_FAILURE;
+    keySz = drbg->keySz;
+    if (keySz == 0)
+        return DRBG_FAILURE;  /* not set up */
+    aes = &drbg->aes;
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Seed seedMaterial", seedMaterial,
+                         sizeof(seedMaterial));
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Seed Key", Key, sizeof(Key));
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Seed V", V, sizeof(V));
+
+    if (fromZero) {
+        XMEMSET(Key, 0, sizeof(Key));
+        XMEMSET(V, 0, sizeof(V));
+    }
+    else {
+        XMEMCPY(Key, drbg->Key, sizeof(Key));
+        XMEMCPY(V, drbg->V, sizeof(V));
+    }
+
+    ret = Ctr_DRBG_df(drbg, aes, seedMaterial, keySz + WC_DRBG_CTR_BLOCK_SZ,
+                      inA, inASz, inB, inBSz, inC, inCSz);
+    if (ret == 0)
+        ret = Ctr_DRBG_SetKey(aes, Key, keySz);
+    if (ret == 0)
+        ret = Ctr_DRBG_Update(drbg, aes, seedMaterial, Key, V);
+    if (ret == 0)
+        ret = Ctr_DRBG_AesRest(drbg, aes, Key);
+    if (ret == 0) {
+        XMEMCPY(drbg->Key, Key, sizeof(Key));
+        XMEMCPY(drbg->V, V, sizeof(V));
+        *reseedCtr = 1;
+    }
+    else {
+        /* best effort: the state is unchanged */
+        (void)Ctr_DRBG_AesRest(drbg, aes, drbg->Key);
+    }
+
+    ForceZero(seedMaterial, sizeof(seedMaterial));
+    ForceZero(Key, sizeof(Key));
+    ForceZero(V, sizeof(V));
+    CTR_DRBG_MEMZERO_CHECK(seedMaterial, sizeof(seedMaterial));
+    CTR_DRBG_MEMZERO_CHECK(Key, sizeof(Key));
+    CTR_DRBG_MEMZERO_CHECK(V, sizeof(V));
+
+#ifdef WC_VERBOSE_RNG
+    if (ret != 0)
+        WOLFSSL_DEBUG_PRINTF("ERROR: %s failed with err = %d", __func__, ret);
+#endif
+    return (ret == 0) ? DRBG_SUCCESS : DRBG_FAILURE;
+}
+
+/* CTR_DRBG_Reseed_algorithm (10.2.1.4.2).
+ * Returns: DRBG_SUCCESS or DRBG_FAILURE.  No state mutation on failure. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_Reseed(DRBG_CTR_internal* drbg,
+                               wc_drbg_reseed_ctr_t *reseedCtr,
+                               const byte* seed, word32 seedSz,
+                               const byte* additional, word32 additionalSz)
+{
+    if (seed == NULL)
+        return DRBG_FAILURE;
+    return Ctr_DRBG_Seed(drbg, reseedCtr, 0, seed, seedSz,
+                         additional, additionalSz, NULL, 0);
+}
+
+/* CTR_DRBG_Generate_algorithm (10.2.1.5.2).  outSz may be 0, which runs the
+ * additional-input and final Update steps alone (a stir).
+ * Returns: DRBG_SUCCESS, DRBG_NEED_RESEED, or DRBG_FAILURE.  The state is
+ * unchanged on any failure, and the output is wiped. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_Generate(DRBG_CTR_internal* drbg,
+                                 wc_drbg_reseed_ctr_t *reseedCtr,
+                                 byte* out, word32 outSz,
+                                 const byte* additional, word32 additionalSz)
+{
+    int ret = 0;
+    int haveAdditional = ((additional != NULL) && (additionalSz > 0));
+    /* Aligned: the df encrypts in place in it (see Ctr_DRBG_Bcc). */
+    ALIGN16 byte addInput[WC_DRBG_CTR_MAX_SEED_LEN];
+    byte Key[WC_DRBG_CTR_MAX_KEY_SZ];
+    byte V[WC_DRBG_CTR_BLOCK_SZ];
+    /* the end of the output and the final Update's keystream */
+    byte ks[CTR_DRBG_FUSED_MAX + WC_DRBG_CTR_BLOCK_SZ +
+            WC_DRBG_CTR_MAX_SEED_LEN];
+    word32 keySz;
+    word32 seedLen;
+    word32 directSz;
+    word32 restSz;
+    word32 restBlkSz;
+    Aes* aes;
+
+    if ((drbg == NULL) || (reseedCtr == NULL) ||
+        ((out == NULL) && (outSz != 0))) {
+        return DRBG_FAILURE;
+    }
+    /* max_number_of_bits_per_request is 2^19 (Table 3). */
+    if (outSz > MAX_REQUEST_LEN)
+        return DRBG_FAILURE;
+    if (*reseedCtr >= WC_RESEED_INTERVAL)
+        return DRBG_NEED_RESEED;
+    keySz = drbg->keySz;
+    if (keySz == 0) {  /* not set up */
+        if (out != NULL)
+            ForceZero(out, outSz);
+        return DRBG_FAILURE;
+    }
+    seedLen = keySz + WC_DRBG_CTR_BLOCK_SZ;
+    aes = &drbg->aes;
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Generate addInput", addInput,
+                         sizeof(addInput));
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Generate Key", Key, sizeof(Key));
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Generate V", V, sizeof(V));
+    CTR_DRBG_MEMZERO_ADD("CTR_DRBG Generate ks", ks, sizeof(ks));
+
+    XMEMCPY(Key, drbg->Key, sizeof(Key));
+    XMEMCPY(V, drbg->V, sizeof(V));
+
+    if (haveAdditional) {
+        /* Step 2: additional_input = df(additional_input, seedlen);
+         * (Key, V) = Update(additional_input, Key, V). */
+        ret = Ctr_DRBG_df(drbg, aes, addInput, seedLen,
+                          additional, additionalSz, NULL, 0, NULL, 0);
+        if (ret == 0)
+            ret = Ctr_DRBG_SetKey(aes, Key, keySz);
+        if (ret == 0)
+            ret = Ctr_DRBG_Update(drbg, aes, addInput, Key, V);
+        if (ret == 0)
+            ret = Ctr_DRBG_SetKey(aes, Key, keySz);
+    }
+    else if (! drbg->aesKeyed) {
+        ret = Ctr_DRBG_SetKey(aes, Key, keySz);
+    }
+
+    /* Steps 4-6.  The output's whole blocks go straight to out, unless the
+     * request is small; the rest of the output and the final Update's
+     * keystream, whose counter blocks follow straight on from the output's,
+     * come from one more call through ks.  Every call covers whole blocks. */
+    directSz = (outSz > CTR_DRBG_FUSED_MAX) ?
+               (outSz & ~(word32)(WC_DRBG_CTR_BLOCK_SZ - 1)) : 0;
+    restSz = outSz - directSz;
+    restBlkSz = (restSz + WC_DRBG_CTR_BLOCK_SZ - 1) &
+                ~(word32)(WC_DRBG_CTR_BLOCK_SZ - 1);
+    if ((ret == 0) && (directSz > 0))
+        ret = Ctr_DRBG_Keystream(aes, V, out, NULL, directSz);
+    if (ret == 0)
+        ret = Ctr_DRBG_Keystream(aes, V, ks, NULL, restBlkSz + seedLen);
+    if (ret == 0) {
+        byte* temp = ks + restBlkSz;
+        if (restSz > 0)
+            XMEMCPY(out + directSz, ks, restSz);
+        if (haveAdditional)
+            xorbuf(temp, addInput, seedLen);
+        XMEMCPY(Key, temp, keySz);
+        XMEMCPY(V, temp + keySz, WC_DRBG_CTR_BLOCK_SZ);
+    }
+    ForceZero(ks, sizeof(ks));
+
+    if (ret == 0)
+        ret = Ctr_DRBG_AesRest(drbg, aes, Key);
+    if (ret == 0) {
+        XMEMCPY(drbg->Key, Key, sizeof(Key));
+        XMEMCPY(drbg->V, V, sizeof(V));
+        (*reseedCtr)++;
+    }
+    else {
+        /* best effort: the state is unchanged */
+        (void)Ctr_DRBG_AesRest(drbg, aes, drbg->Key);
+        /* wipe the stranded output, which would otherwise be repeated
+         * on a subsequent successful call. */
+        if (out != NULL)
+            ForceZero(out, outSz);
+    }
+
+    ForceZero(addInput, sizeof(addInput));
+    ForceZero(Key, sizeof(Key));
+    ForceZero(V, sizeof(V));
+    CTR_DRBG_MEMZERO_CHECK(ks, sizeof(ks));
+    CTR_DRBG_MEMZERO_CHECK(addInput, sizeof(addInput));
+    CTR_DRBG_MEMZERO_CHECK(V, sizeof(V));
+    CTR_DRBG_MEMZERO_CHECK(Key, sizeof(Key));
+
+#ifdef WC_VERBOSE_RNG
+    if (ret != 0)
+        WOLFSSL_DEBUG_PRINTF("ERROR: %s failed with err = %d", __func__, ret);
+#endif
+    return (ret == 0) ? DRBG_SUCCESS : DRBG_FAILURE;
+}
+
+/* Set up the state for keySz and, when seed is not NULL, instantiate it
+ * (10.2.1.3.2): seed_material = df(entropy || nonce || perso).
+ * Returns: DRBG_SUCCESS, DRBG_FAILURE, or a negative error code. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_Instantiate(DRBG_CTR_internal* drbg,
+                                    word32 keySz,
+                                    wc_drbg_reseed_ctr_t *reseedCtr,
+                                    const byte* seed, word32 seedSz,
+                                    const byte* nonce, word32 nonceSz,
+                                    const byte* perso, word32 persoSz,
+                                    void* heap, int devId)
+{
+    int ret = DRBG_SUCCESS;
+
+    if (drbg == NULL)
+        return BAD_FUNC_ARG;
+
+    XMEMSET(drbg, 0, sizeof(DRBG_CTR_internal));
+    if (! Ctr_DRBG_KeySzValid(keySz))
+        return BAD_FUNC_ARG;
+    /* The Aes keeps heap and devId; the CTR_DRBG itself never allocates. */
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_DRBG_CTR_ASYNC)
+    /* synchronous, in software: see CTR_DRBG_AES_WAIT */
+    (void)devId;
+    ret = wc_AesInit(&drbg->aes, heap, INVALID_DEVID);
+#else
+    ret = wc_AesInit(&drbg->aes, heap, devId);
+#endif
+    if (ret != 0)
+        return ret;
+    /* nonzero keySz marks the context initialized */
+    drbg->keySz = keySz;
+
+    if (seed != NULL) {
+        ret = Ctr_DRBG_Seed(drbg, reseedCtr, 1, seed, seedSz, nonce, nonceSz,
+                            perso, persoSz);
+    }
+    return ret;
+}
+
+/* Wipe a set-up state back to uninstantiated, for keySz, keeping its
+ * initialized cipher context: lets a preallocated state be
+ * instantiated again with no allocation or cipher set-up (see
+ * Ctr_DRBG_HealthTestLocal()). */
+static int Ctr_DRBG_Reset(DRBG_CTR_internal* drbg, word32 keySz)
+{
+    if ((drbg == NULL) || (! Ctr_DRBG_KeySzValid(keySz)))
+        return BAD_FUNC_ARG;
+    ForceZero(drbg->Key, sizeof(drbg->Key));
+    ForceZero(drbg->V, sizeof(drbg->V));
+    if (drbg->keySz == 0)
+        return BAD_STATE_E;  /* never set up: no context to keep */
+    drbg->keySz = keySz;
+    drbg->aesKeyed = 0;
+    (void)wc_AesSetIV(&drbg->aes, NULL);
+    return 0;
+}
+
+/* Returns: DRBG_SUCCESS or DRBG_FAILURE */
+static int Ctr_DRBG_Uninstantiate(DRBG_CTR_internal* drbg)
+{
+    word32 i;
+    int    compareSum = 0;
+    byte*  compareDrbg = (byte*)drbg;
+
+    if (drbg == NULL)
+        return DRBG_FAILURE;
+
+    if (drbg->keySz != 0)
+        wc_AesFree(&drbg->aes);
+
+    /* the cipher context included */
+    ForceZero(drbg, sizeof(DRBG_CTR_internal));
+
+    for (i = 0; i < sizeof(DRBG_CTR_internal); i++) {
+        compareSum |= compareDrbg[i] ^ 0;
+    }
+
+    return (compareSum == 0) ? DRBG_SUCCESS : DRBG_FAILURE;
+}
+
+#endif /* WOLFSSL_DRBG_CTR */
+
 /* Uncredited stirring, per SP 800-90A 10.1.1.4 generate with additional_input
  * (step 2: V += Hash(0x02 || V || additional_input)).  The generate is
  * zero-length: Hash_gen() and Hash512_gen() run one Hashgen iteration and
@@ -2999,6 +3851,13 @@ static WARN_UNUSED_RESULT int Hash_DRBG_StirGenerate(WC_RNG* rng,
     if ((rng->drbgType == WC_DRBG_SHA512) && (rng->drbg512 != NULL)) {
         ret = Hash512_DRBG_Generate((DRBG_SHA512_internal *)rng->drbg512,
                                     &rng->reseedCtr, NULL, 0, add, addSz);
+    }
+#endif
+#ifdef WOLFSSL_DRBG_CTR
+    /* CTR_DRBG generate with no output: steps 2 and 6 alone. */
+    if ((rng->drbgType == WC_DRBG_CTR) && (rng->drbgctr != NULL)) {
+        ret = Ctr_DRBG_Generate((DRBG_CTR_internal *)rng->drbgctr,
+                                &rng->reseedCtr, NULL, 0, add, addSz);
     }
 #endif
 #ifdef WC_RNG_DEBUG_STATS
@@ -3595,11 +4454,13 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
     if ((userSeedSz > 0) && (seedRng != NULL))
         return BAD_FUNC_ARG;
 
-    if ((flags & (WC_RNG_INIT_FLAG_DRBG_SHA256 |
-                  WC_RNG_INIT_FLAG_DRBG_SHA512)) ==
-        (WC_RNG_INIT_FLAG_DRBG_SHA256 | WC_RNG_INIT_FLAG_DRBG_SHA512))
     {
-        return BAD_FUNC_ARG;
+        /* At most one DRBG flavor may be requested. */
+        word32 flavors = flags & (WC_RNG_INIT_FLAG_DRBG_SHA256 |
+                                  WC_RNG_INIT_FLAG_DRBG_SHA512 |
+                                  WC_RNG_INIT_FLAG_DRBG_CTR);
+        if ((flavors & (flavors - 1U)) != 0)
+            return BAD_FUNC_ARG;
     }
 #ifdef NO_SHA256
     if (flags & WC_RNG_INIT_FLAG_DRBG_SHA256)
@@ -3609,10 +4470,15 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
     if (flags & WC_RNG_INIT_FLAG_DRBG_SHA512)
         return NOT_COMPILED_IN;
 #endif
+#ifndef WOLFSSL_DRBG_CTR
+    if (flags & WC_RNG_INIT_FLAG_DRBG_CTR)
+        return NOT_COMPILED_IN;
+#endif
 
 #ifdef HAVE_HASHDRBG
     if (! (flags & (WC_RNG_INIT_FLAG_DRBG_SHA256 |
-                    WC_RNG_INIT_FLAG_DRBG_SHA512)))
+                    WC_RNG_INIT_FLAG_DRBG_SHA512 |
+                    WC_RNG_INIT_FLAG_DRBG_CTR)))
     {
         word32 flavor_flag;
         ret = getDrbgFlavorFlag(&flavor_flag);
@@ -3622,7 +4488,8 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
     }
 #else
     if (flags & (WC_RNG_INIT_FLAG_DRBG_SHA256 |
-                 WC_RNG_INIT_FLAG_DRBG_SHA512))
+                 WC_RNG_INIT_FLAG_DRBG_SHA512 |
+                 WC_RNG_INIT_FLAG_DRBG_CTR))
     {
         return NOT_COMPILED_IN;
     }
@@ -3874,6 +4741,12 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
     rng->health_check_scratch_512 = NULL;
     #endif
 #endif /* WOLFSSL_DRBG_SHA512 */
+#ifdef WOLFSSL_DRBG_CTR
+    rng->drbgctr = NULL;
+    #ifdef WOLFSSL_SMALL_STACK_CACHE
+    rng->drbgctr_scratch = NULL;
+    #endif
+#endif /* WOLFSSL_DRBG_CTR */
 #ifdef WOLFSSL_SMALL_STACK_CACHE
     #ifndef NO_SHA256
     rng->health_check_scratch = NULL;
@@ -3881,7 +4754,15 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
 #endif /* WOLFSSL_SMALL_STACK_CACHE */
     rng->status = DRBG_NOT_INIT;
 
-    /* Select DRBG type: prefer SHA-512 unless disabled or not compiled. */
+    /* Select DRBG type: the flavor flag is always set by here (requested or
+     * from getDrbgFlavorFlag()); SHA-512 remains the fallback for a request
+     * that names none, as before. */
+    #ifdef WOLFSSL_DRBG_CTR
+    if (flags & WC_RNG_INIT_FLAG_DRBG_CTR) {
+        rng->drbgType = WC_DRBG_CTR;
+    }
+    else
+    #endif
     #ifdef WOLFSSL_DRBG_SHA512
     if ((flags & WC_RNG_INIT_FLAG_DRBG_SHA512) ||
         !(flags & WC_RNG_INIT_FLAG_DRBG_SHA256))
@@ -4078,6 +4959,47 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
     } /* WC_DRBG_SHA512 */
 #endif /* WOLFSSL_DRBG_SHA512 */
 
+#ifdef WOLFSSL_DRBG_CTR
+    if (rng->drbgType == WC_DRBG_CTR) {
+    #if !defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)
+        rng->drbgctr = (struct DRBG_CTR*)CTR_DRBG_STATE_ALLOC(rng->heap,
+                                                              DYNAMIC_TYPE_RNG);
+        if (rng->drbgctr == NULL) {
+        #if defined(DEBUG_WOLFSSL)
+            WOLFSSL_MSG_EX("_InitRng XMALLOC failed to allocate %d bytes",
+                           sizeof(DRBG_CTR_internal));
+        #endif
+            ret = MEMORY_E;
+            rng->status = DRBG_FAILED;
+        }
+    #else
+        rng->drbgctr = (struct DRBG_CTR*)&rng->drbgctr_data;
+    #endif
+
+    #ifdef WOLFSSL_SMALL_STACK_CACHE
+        /* Health-test scratch, set up (cipher context and all) now so that
+         * the reseed-time test allocates nothing. */
+        if (ret == 0) {
+            rng->drbgctr_scratch = CTR_DRBG_STATE_ALLOC(rng->heap,
+                                                        DYNAMIC_TYPE_RNG);
+            if (rng->drbgctr_scratch == NULL) {
+                ret = MEMORY_E;
+                rng->status = DRBG_FAILED;
+            }
+        }
+        if (ret == 0) {
+            /* Set before the call -- see the SHA-256 scratch arm. */
+            drbg_scratch_instantiated = 1;
+            ret = Ctr_DRBG_Instantiate(rng->drbgctr_scratch,
+                        WC_DRBG_CTR_KEY_SZ, NULL, NULL, 0, NULL, 0, NULL, 0,
+                        rng->heap, devId);
+            if (ret != 0)
+                rng->status = DRBG_FAILED;
+        }
+    #endif /* WOLFSSL_SMALL_STACK_CACHE */
+    } /* WC_DRBG_CTR */
+#endif /* WOLFSSL_DRBG_CTR */
+
 #ifdef WC_RNG_HAVE_NEXT_SEED
     if (ret == 0) {
     #if !defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)
@@ -4265,6 +5187,18 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
                 #endif
                     nonce, nonceSz, perso, persoSz, rng->heap, devId);
 #endif
+#ifdef WOLFSSL_DRBG_CTR
+            if (rng->drbgType == WC_DRBG_CTR)
+                ret = Ctr_DRBG_Instantiate(
+                    (DRBG_CTR_internal *)rng->drbgctr, WC_DRBG_CTR_KEY_SZ,
+                    &rng->reseedCtr,
+                #if defined(HAVE_FIPS) || !defined(WOLFSSL_RNG_USE_FULL_SEED)
+                    seed + SEED_BLOCK_SZ, seedSz - SEED_BLOCK_SZ,
+                #else
+                    seed, seedSz,
+                #endif
+                    nonce, nonceSz, perso, persoSz, rng->heap, devId);
+#endif
         }
     } /* ret == 0 */
 
@@ -4289,6 +5223,15 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
             struct DRBG_internal* drbg = (struct DRBG_internal*)rng->drbg;
             wc_MemZero_Add("DRBG V", &drbg->V, sizeof(drbg->V));
             wc_MemZero_Add("DRBG C", &drbg->C, sizeof(drbg->C));
+        }
+    #endif
+    #ifdef WOLFSSL_DRBG_CTR
+        if (rng->drbgType == WC_DRBG_CTR) {
+            struct DRBG_CTR_internal* drbgctr =
+                (struct DRBG_CTR_internal*)rng->drbgctr;
+            wc_MemZero_Add("CTR_DRBG Key", drbgctr->Key,
+                           sizeof(drbgctr->Key));
+            wc_MemZero_Add("CTR_DRBG V", drbgctr->V, sizeof(drbgctr->V));
         }
     #endif
 #endif
@@ -4393,6 +5336,32 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
             #endif /* WOLFSSL_SMALL_STACK_CACHE */
         }
     #endif /* WOLFSSL_DRBG_SHA512 */
+    #ifdef WOLFSSL_DRBG_CTR
+        if (rng->drbgType == WC_DRBG_CTR) {
+            /* Also after a failed instantiate: that releases the cipher
+             * context and wipes whatever state was left behind.  A failed
+             * wipe outranks the error that led here. */
+            if ((rng->drbgctr != NULL) && drbg_instantiated &&
+                (Ctr_DRBG_Uninstantiate(
+                     (DRBG_CTR_internal *)rng->drbgctr) != DRBG_SUCCESS)) {
+                ret = RNG_FAILURE_E;
+            }
+            #if !defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)
+            CTR_DRBG_STATE_FREE(rng->drbgctr, rng->heap, DYNAMIC_TYPE_RNG);
+            #endif
+            rng->drbgctr = NULL;
+            #ifdef WOLFSSL_SMALL_STACK_CACHE
+            if ((rng->drbgctr_scratch != NULL) && drbg_scratch_instantiated &&
+                (Ctr_DRBG_Uninstantiate(rng->drbgctr_scratch) !=
+                 DRBG_SUCCESS)) {
+                ret = RNG_FAILURE_E;
+            }
+            CTR_DRBG_STATE_FREE(rng->drbgctr_scratch, rng->heap,
+                                DYNAMIC_TYPE_RNG);
+            rng->drbgctr_scratch = NULL;
+            #endif
+        }
+    #endif /* WOLFSSL_DRBG_CTR */
     #ifdef WC_RNG_HAVE_NEXT_SEED
         #if !defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)
         XFREE(rng->nextSeed, rng->heap, DYNAMIC_TYPE_RNG);
@@ -6418,6 +7387,13 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_ReseedRBGC_local(
     }
 
 #ifdef WOLFSSL_SMALL_STACK_CACHE
+#ifdef WOLFSSL_DRBG_CTR
+    if (rng->drbgType == WC_DRBG_CTR) {
+        if (rng->drbgctr == NULL)
+            return BAD_FUNC_ARG;
+        seed = ((DRBG_CTR_internal*)rng->drbgctr)->newSeed_buf;
+    }
+#endif
 #ifdef WOLFSSL_DRBG_SHA512
     if (rng->drbgType == WC_DRBG_SHA512) {
         if (rng->drbg512 == NULL)
@@ -6583,6 +7559,17 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
     if (ret == 0) {
     #if defined(WOLFSSL_SMALL_STACK_CACHE)
         byte *newSeed = NULL;
+      #ifdef WOLFSSL_DRBG_CTR
+        if (rng->drbgType == WC_DRBG_CTR) {
+            if (rng->drbgctr == NULL)
+                ret = BAD_FUNC_ARG;
+            else {
+                newSeed = ((DRBG_CTR_internal*)rng->drbgctr)->newSeed_buf;
+                ret = DRBG_SUCCESS;
+            }
+        }
+        else
+      #endif
       #ifdef WOLFSSL_DRBG_SHA512
         if (rng->drbgType == WC_DRBG_SHA512) {
             if (rng->drbg512 == NULL)
@@ -6605,6 +7592,9 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
                 ret = DRBG_SUCCESS;
             }
         }
+      #else
+        if (newSeed == NULL)
+            ret = BAD_FUNC_ARG;
       #endif
     #elif defined(WOLFSSL_SMALL_STACK)
         byte* newSeed = (byte*)XMALLOC(SEED_SZ + SEED_BLOCK_SZ, rng->heap,
@@ -8004,6 +8994,27 @@ int wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz)
     }
     else
 #endif
+#ifdef WOLFSSL_DRBG_CTR
+    if (rng->drbgType == WC_DRBG_CTR) {
+        ret = Ctr_DRBG_Generate((DRBG_CTR_internal *)rng->drbgctr,
+                                &rng->reseedCtr, output, sz, NULL, 0);
+        if (ret == WC_NO_ERR_TRACE(DRBG_NEED_RESEED)) {
+            if (rng->flags & WC_RNG_FLAG_FAIL_FAST) {
+                RngAutoLockExit(rng);
+                return RngFailFastVerdict(rng); /* state untouched */
+            }
+            ret = PollAndReSeed(rng, NULL, 0);
+            if (ret != DRBG_SUCCESS) {
+                ret = RngGenerateFailure(rng, ret);
+            }
+            else {
+                ret = Ctr_DRBG_Generate((DRBG_CTR_internal *)rng->drbgctr,
+                                        &rng->reseedCtr, output, sz, NULL, 0);
+            }
+        }
+    }
+    else
+#endif
     {
         ret = DRBG_FAILURE;
         rng->status = DRBG_FAILED;
@@ -8290,8 +9301,12 @@ int wc_FreeRng(WC_RNG* rng)
     #endif
     }
     #if defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY)
-    /* A failed instantiate nulls rng->drbg with the state still in here. */
-    ForceZero(&rng->drbg_data, sizeof(rng->drbg_data));
+    /* A failed instantiate nulls rng->drbg with the state still in here.
+     * Only for this flavor: the flavors' inline states share a union, and
+     * wiping another flavor's live state would hide it from its own
+     * uninstantiate below (e.g. CTR_DRBG's wc_AesFree()). */
+    if (rng->drbgType == WC_DRBG_SHA256)
+        ForceZero(&rng->drbg_data, sizeof(rng->drbg_data));
     #endif
 
     #ifdef WOLFSSL_SMALL_STACK_CACHE
@@ -8343,7 +9358,9 @@ int wc_FreeRng(WC_RNG* rng)
     #endif
     }
     #if defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY)
-    ForceZero(&rng->drbg512_data, sizeof(rng->drbg512_data));
+    /* Same per-flavor rule as the SHA-256 wipe above. */
+    if (rng->drbgType == WC_DRBG_SHA512)
+        ForceZero(&rng->drbg512_data, sizeof(rng->drbg512_data));
     #endif
 
     #ifdef WOLFSSL_SMALL_STACK_CACHE
@@ -8370,6 +9387,57 @@ int wc_FreeRng(WC_RNG* rng)
     }
     #endif
 #endif /* WOLFSSL_DRBG_SHA512 */
+
+#ifdef WOLFSSL_DRBG_CTR
+    if ((rng->drbgType == WC_DRBG_CTR) && (rng->drbgctr != NULL)) {
+        int uninst_ret = Ctr_DRBG_Uninstantiate(
+            (DRBG_CTR_internal *)rng->drbgctr);
+    #if !defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)
+        struct DRBG_CTR* drbgctr_ptr;
+    #endif
+
+        if ((ret == 0) && (uninst_ret != 0)) {
+            if (uninst_ret < 0)
+                ret = uninst_ret;
+            else
+                ret = RNG_FAILURE_E;
+        }
+
+    #if !defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)
+        drbgctr_ptr = rng->drbgctr;
+        rng->drbgctr = NULL;
+        CTR_DRBG_STATE_FREE(drbgctr_ptr, rng->heap, DYNAMIC_TYPE_RNG);
+    #else
+      #ifdef WOLFSSL_CHECK_MEM_ZERO
+        wc_MemZero_Check(rng->drbgctr, sizeof(DRBG_CTR_internal));
+      #endif
+        rng->drbgctr = NULL;
+    #endif
+    }
+    #if defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY)
+    /* Same per-flavor rule as the SHA-256 wipe above. */
+    if (rng->drbgType == WC_DRBG_CTR)
+        ForceZero(&rng->drbgctr_data, sizeof(rng->drbgctr_data));
+    #endif
+
+    #ifdef WOLFSSL_SMALL_STACK_CACHE
+    /* Same independence rationale as the SHA-256 scratch above. */
+    if ((rng->drbgType == WC_DRBG_CTR) && (rng->drbgctr_scratch != NULL)) {
+        int uninst_ret = Ctr_DRBG_Uninstantiate(rng->drbgctr_scratch);
+        struct DRBG_CTR_internal* drbgctr_scratch_ptr;
+
+        if ((ret == 0) && (uninst_ret != 0)) {
+            if (uninst_ret < 0)
+                ret = uninst_ret;
+            else
+                ret = RNG_FAILURE_E;
+        }
+        drbgctr_scratch_ptr = rng->drbgctr_scratch;
+        rng->drbgctr_scratch = NULL;
+        CTR_DRBG_STATE_FREE(drbgctr_scratch_ptr, rng->heap, DYNAMIC_TYPE_RNG);
+    }
+    #endif
+#endif /* WOLFSSL_DRBG_CTR */
 
     rng->status = DRBG_NOT_INIT;
 #endif /* HAVE_HASHDRBG */
@@ -8768,10 +9836,176 @@ static const byte sha512_outputB_data[] = {
 #endif /* WOLFSSL_DRBG_SHA512 */
 
 
+#ifdef WOLFSSL_DRBG_CTR
+/* CTR_DRBG KAT vectors for the local health test, for the key size WC_RNG
+ * instances use.  Source: NIST CAVP CTR_DRBG.rsp (drbgvectors_pr_false and
+ * drbgvectors_no_reseed), PersonalizationStringLen = 0,
+ * AdditionalInputLen = 0, ReturnedBitsLen = 512. */
+#if WC_DRBG_CTR_KEY_SZ == 16
+/* [AES-128 use df], PredictionResistance = False, COUNT = 0 */
+static const byte ctr_entropyA_data[] = {
+    0x0f, 0x65, 0xda, 0x13, 0xdc, 0xa4, 0x07, 0x99,
+    0x9d, 0x47, 0x73, 0xc2, 0xb4, 0xa1, 0x1d, 0x85
+};
+static const byte ctr_nonceA_data[] = {
+    0x52, 0x09, 0xe5, 0xb4, 0xed, 0x82, 0xa2, 0x34
+};
+static const byte ctr_reseedA_data[] = {
+    0x1d, 0xea, 0x0a, 0x12, 0xc5, 0x2b, 0xf6, 0x43,
+    0x39, 0xdd, 0x29, 0x1c, 0x80, 0xd8, 0xca, 0x89
+};
+static const byte ctr_outputA_data[] = {
+    0x28, 0x59, 0xcc, 0x46, 0x8a, 0x76, 0xb0, 0x86,
+    0x61, 0xff, 0xd2, 0x3b, 0x28, 0x54, 0x7f, 0xfd,
+    0x09, 0x97, 0xad, 0x52, 0x6a, 0x0f, 0x51, 0x26,
+    0x1b, 0x99, 0xed, 0x3a, 0x37, 0xbd, 0x40, 0x7b,
+    0xf4, 0x18, 0xdb, 0xe6, 0xc6, 0xc3, 0xe2, 0x6e,
+    0xd0, 0xdd, 0xef, 0xcb, 0x74, 0x74, 0xd8, 0x99,
+    0xbd, 0x99, 0xf3, 0x65, 0x54, 0x27, 0x51, 0x9f,
+    0xc5, 0xb4, 0x05, 0x7b, 0xca, 0xf3, 0x06, 0xd4
+};
+/* no reseed: [AES-128 use df], COUNT = 0 */
+static const byte ctr_entropyB_data[] = {
+    0x89, 0x0e, 0xb0, 0x67, 0xac, 0xf7, 0x38, 0x2e,
+    0xff, 0x80, 0xb0, 0xc7, 0x3b, 0xc8, 0x72, 0xc6
+};
+static const byte ctr_nonceB_data[] = {
+    0xaa, 0xd4, 0x71, 0xef, 0x3e, 0xf1, 0xd2, 0x03
+};
+static const byte ctr_outputB_data[] = {
+    0xa5, 0x51, 0x4e, 0xd7, 0x09, 0x5f, 0x64, 0xf3,
+    0xd0, 0xd3, 0xa5, 0x76, 0x03, 0x94, 0xab, 0x42,
+    0x06, 0x2f, 0x37, 0x3a, 0x25, 0x07, 0x2a, 0x6e,
+    0xa6, 0xbc, 0xfd, 0x84, 0x89, 0xe9, 0x4a, 0xf6,
+    0xcf, 0x18, 0x65, 0x9f, 0xea, 0x22, 0xed, 0x1c,
+    0xa0, 0xa9, 0xe3, 0x3f, 0x71, 0x8b, 0x11, 0x5e,
+    0xe5, 0x36, 0xb1, 0x28, 0x09, 0xc3, 0x1b, 0x72,
+    0xb0, 0x8d, 0xdd, 0x8b, 0xe1, 0x91, 0x0f, 0xa3
+};
+#elif WC_DRBG_CTR_KEY_SZ == 32
+/* [AES-256 use df], PredictionResistance = False, COUNT = 0 */
+static const byte ctr_entropyA_data[] = {
+    0x2d, 0x4c, 0x9f, 0x46, 0xb9, 0x81, 0xc6, 0xa0,
+    0xb2, 0xb5, 0xd8, 0xc6, 0x93, 0x91, 0xe5, 0x69,
+    0xff, 0x13, 0x85, 0x14, 0x37, 0xeb, 0xc0, 0xfc,
+    0x00, 0xd6, 0x16, 0x34, 0x02, 0x52, 0xfe, 0xd5
+};
+static const byte ctr_nonceA_data[] = {
+    0x0b, 0xf8, 0x14, 0xb4, 0x11, 0xf6, 0x5e, 0xc4,
+    0x86, 0x6b, 0xe1, 0xab, 0xb5, 0x9d, 0x3c, 0x32
+};
+static const byte ctr_reseedA_data[] = {
+    0x93, 0x50, 0x0f, 0xae, 0x4f, 0xa3, 0x2b, 0x86,
+    0x03, 0x3b, 0x7a, 0x7b, 0xac, 0x9d, 0x37, 0xe7,
+    0x10, 0xdc, 0xc6, 0x7c, 0xa2, 0x66, 0xbc, 0x86,
+    0x07, 0xd6, 0x65, 0x93, 0x77, 0x66, 0xd2, 0x07
+};
+static const byte ctr_outputA_data[] = {
+    0x32, 0x2d, 0xd2, 0x86, 0x70, 0xe7, 0x5c, 0x0e,
+    0xa6, 0x38, 0xf3, 0xcb, 0x68, 0xd6, 0xa9, 0xd6,
+    0xe5, 0x0d, 0xdf, 0xd0, 0x52, 0xb7, 0x72, 0xa7,
+    0xb1, 0xd7, 0x82, 0x63, 0xa7, 0xb8, 0x97, 0x8b,
+    0x67, 0x40, 0xc2, 0xb6, 0x5a, 0x95, 0x50, 0xc3,
+    0xa7, 0x63, 0x25, 0x86, 0x6f, 0xa9, 0x7e, 0x16,
+    0xd7, 0x40, 0x06, 0xbc, 0x96, 0xf2, 0x62, 0x49,
+    0xb9, 0xf0, 0xa9, 0x0d, 0x07, 0x6f, 0x08, 0xe5
+};
+/* no reseed: [AES-256 use df], COUNT = 0 */
+static const byte ctr_entropyB_data[] = {
+    0x36, 0x40, 0x19, 0x40, 0xfa, 0x8b, 0x1f, 0xba,
+    0x91, 0xa1, 0x66, 0x1f, 0x21, 0x1d, 0x78, 0xa0,
+    0xb9, 0x38, 0x9a, 0x74, 0xe5, 0xbc, 0xcf, 0xec,
+    0xe8, 0xd7, 0x66, 0xaf, 0x1a, 0x6d, 0x3b, 0x14
+};
+static const byte ctr_nonceB_data[] = {
+    0x49, 0x6f, 0x25, 0xb0, 0xf1, 0x30, 0x1b, 0x4f,
+    0x50, 0x1b, 0xe3, 0x03, 0x80, 0xa1, 0x37, 0xeb
+};
+static const byte ctr_outputB_data[] = {
+    0x58, 0x62, 0xeb, 0x38, 0xbd, 0x55, 0x8d, 0xd9,
+    0x78, 0xa6, 0x96, 0xe6, 0xdf, 0x16, 0x47, 0x82,
+    0xdd, 0xd8, 0x87, 0xe7, 0xe9, 0xa6, 0xc9, 0xf3,
+    0xf1, 0xfb, 0xaf, 0xb7, 0x89, 0x41, 0xb5, 0x35,
+    0xa6, 0x49, 0x12, 0xdf, 0xd2, 0x24, 0xc6, 0xdc,
+    0x74, 0x54, 0xe5, 0x25, 0x0b, 0x3d, 0x97, 0x16,
+    0x5e, 0x16, 0x26, 0x0c, 0x2f, 0xaf, 0x1c, 0xc7,
+    0x73, 0x5c, 0xb7, 0x5f, 0xb4, 0xf0, 0x7e, 0x1d
+};
+#endif
+
+/* Local (instantiate and reseed time) KAT for the CTR_DRBG.  It runs on the
+ * reseed path, so under WOLFSSL_SMALL_STACK_CACHE it allocates nothing: it
+ * reuses the scratch state _InitRng() set up, cipher context included. */
+static int Ctr_DRBG_HealthTestLocal(WC_RNG* rng, int reseed, void* heap,
+                                    int devId)
+{
+    int ret;
+    int reuse;
+    byte check[RNG_HEALTH_TEST_CHECK_SIZE_CTR];
+#ifdef WOLFSSL_SMALL_STACK_CACHE
+    DRBG_CTR_internal* drbg = rng->drbgctr_scratch;
+
+    if (drbg == NULL)
+        return BAD_STATE_E;
+    reuse = 1;
+#else
+    CTR_DRBG_KAT_DECLARE(drbg);
+
+    (void)rng;
+    CTR_DRBG_KAT_ALLOC(drbg, heap, DYNAMIC_TYPE_TMP_BUFFER, return MEMORY_E);
+    reuse = 0;
+#endif
+
+    if (reseed) {
+        ret = Ctr_DRBG_HealthTest_run(drbg, reuse, WC_DRBG_CTR_KEY_SZ, 0,
+                    ctr_nonceA_data, sizeof(ctr_nonceA_data), NULL, 0,
+                    ctr_entropyA_data, sizeof(ctr_entropyA_data),
+                    ctr_reseedA_data, sizeof(ctr_reseedA_data), NULL, 0,
+                    NULL, 0, NULL, 0, NULL, 0,
+                    check, RNG_HEALTH_TEST_CHECK_SIZE_CTR, heap, devId);
+        if ((ret == 0) &&
+            (ConstantCompare(check, ctr_outputA_data,
+                             RNG_HEALTH_TEST_CHECK_SIZE_CTR) != 0))
+        {
+            ret = DRBG_CONT_FAILURE;
+        }
+    }
+    else {
+        ret = Ctr_DRBG_HealthTest_run(drbg, reuse, WC_DRBG_CTR_KEY_SZ, 0,
+                    ctr_nonceB_data, sizeof(ctr_nonceB_data), NULL, 0,
+                    ctr_entropyB_data, sizeof(ctr_entropyB_data),
+                    NULL, 0, NULL, 0,
+                    NULL, 0, NULL, 0, NULL, 0,
+                    check, RNG_HEALTH_TEST_CHECK_SIZE_CTR, heap, devId);
+        if ((ret == 0) &&
+            (ConstantCompare(check, ctr_outputB_data,
+                             RNG_HEALTH_TEST_CHECK_SIZE_CTR) != 0))
+        {
+            ret = DRBG_CONT_FAILURE;
+        }
+    }
+#if defined(DEBUG_WOLFSSL)
+    if (ret != 0)
+        WOLFSSL_MSG_EX("CTR_DRBG health test failed: err = %d", ret);
+#endif
+
+    ForceZero(check, sizeof(check));
+#ifndef WOLFSSL_SMALL_STACK_CACHE
+    CTR_DRBG_KAT_FREE(drbg, heap, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_DRBG_CTR */
+
 static int wc_RNG_HealthTestLocal(WC_RNG* rng, int reseed, void* heap,
                                   int devId)
 {
     int ret = 0;
+
+#ifdef WOLFSSL_DRBG_CTR
+    if (rng->drbgType == WC_DRBG_CTR)
+        return Ctr_DRBG_HealthTestLocal(rng, reseed, heap, devId);
+#endif
 
 #ifdef WOLFSSL_DRBG_SHA512
     /* SHA-512 DRBG health test path */
@@ -9409,6 +10643,166 @@ exit_sha512_ex2:
 }
 
 #endif /* WOLFSSL_DRBG_SHA512 */
+
+#ifdef WOLFSSL_DRBG_CTR
+/* Instantiate -> [Reseed] -> Generate x2 per the CAVP DRBGVS procedure (see
+ * wc_RNG_HealthTest_CTR_ex()), leaving the second output in output.  The
+ * state is uninstantiated on return.  With reuse, drbg is a set-up state
+ * (Ctr_DRBG_Instantiate() with no seed) that is instantiated in place and
+ * wiped, not freed, at the end: no allocation at all.
+ * Returns 0, a DRBG_* code, or a negative error code. */
+static WARN_UNUSED_RESULT int Ctr_DRBG_HealthTest_run(DRBG_CTR_internal* drbg,
+    int reuse, word32 keySz, int predResistance,
+    const byte* nonce, word32 nonceSz,
+    const byte* perso, word32 persoSz,
+    const byte* entropyA, word32 entropyASz,
+    const byte* entropyB, word32 entropyBSz,
+    const byte* entropyC, word32 entropyCSz,
+    const byte* additionalA, word32 additionalASz,
+    const byte* additionalB, word32 additionalBSz,
+    const byte* additionalReseed, word32 additionalReseedSz,
+    byte* output, word32 outputSz, void* heap, int devId)
+{
+    int ret;
+    int uninst_ret;
+    wc_drbg_reseed_ctr_t reseedCtr = 0;
+
+    if (reuse) {
+        ret = Ctr_DRBG_Reset(drbg, keySz);
+        if (ret == 0) {
+            ret = Ctr_DRBG_Seed(drbg, &reseedCtr, 1, entropyA, entropyASz,
+                                nonce, nonceSz, perso, persoSz);
+        }
+    }
+    else {
+        ret = Ctr_DRBG_Instantiate(drbg, keySz, &reseedCtr, entropyA,
+                                   entropyASz, nonce, nonceSz, perso, persoSz,
+                                   heap, devId);
+    }
+    if ((ret == 0) && predResistance) {
+        /* SP 800-90A 9.3.1: additional_input goes to the reseed and the
+         * generate gets none. */
+        if ((entropyB != NULL) && (entropyBSz > 0)) {
+            ret = Ctr_DRBG_Reseed(drbg, &reseedCtr, entropyB, entropyBSz,
+                                  additionalA, additionalASz);
+        }
+        if (ret == 0)
+            ret = Ctr_DRBG_Generate(drbg, &reseedCtr, output, outputSz,
+                                    NULL, 0);
+        if ((ret == 0) && (entropyC != NULL) && (entropyCSz > 0)) {
+            ret = Ctr_DRBG_Reseed(drbg, &reseedCtr, entropyC, entropyCSz,
+                                  additionalB, additionalBSz);
+        }
+        if (ret == 0)
+            ret = Ctr_DRBG_Generate(drbg, &reseedCtr, output, outputSz,
+                                    NULL, 0);
+    }
+    else if (ret == 0) {
+        if ((entropyB != NULL) && (entropyBSz > 0)) {
+            ret = Ctr_DRBG_Reseed(drbg, &reseedCtr, entropyB, entropyBSz,
+                                  additionalReseed, additionalReseedSz);
+        }
+        /* First generate: output discarded per NIST DRBGVS procedure */
+        if (ret == 0)
+            ret = Ctr_DRBG_Generate(drbg, &reseedCtr, output, outputSz,
+                                    additionalA, additionalASz);
+        /* Second generate: the test output */
+        if (ret == 0)
+            ret = Ctr_DRBG_Generate(drbg, &reseedCtr, output, outputSz,
+                                    additionalB, additionalBSz);
+    }
+
+    /* Safe after a failed instantiate: that zeroes the state first. */
+    if (reuse)
+        uninst_ret = Ctr_DRBG_Reset(drbg, keySz);
+    else
+        uninst_ret = Ctr_DRBG_Uninstantiate(drbg);
+    if ((ret == 0) && (uninst_ret != 0))
+        ret = uninst_ret;
+    return ret;
+}
+#endif /* WOLFSSL_DRBG_CTR */
+
+#if defined(WOLFSSL_DRBG_CTR) && !defined(HAVE_SELFTEST)
+/* AES CTR_DRBG (with derivation function) health test per SP 800-90A, the
+ * counterpart of wc_RNG_HealthTest_SHA512_ex2() with the AES key size, 16 or
+ * 32, as the first argument.
+ *
+ * predResistance=0: Instantiate(entropyA, nonce, perso) ->
+ *                   Reseed(entropyB, additionalReseed) ->
+ *                   Gen1(additionalA, discard) -> Gen2(additionalB, keep)
+ * predResistance=1: Instantiate(entropyA, nonce, perso) ->
+ *                   Reseed(entropyB, additionalA)+Gen1(NULL, discard) ->
+ *                   Reseed(entropyC, additionalB)+Gen2(NULL, keep)
+ * The reseeds are skipped when their entropy input is empty.  BAD_FUNC_ARG
+ * for any input that is NULL with a nonzero length, and for any nonempty input
+ * the procedure would not use: entropyC or additionalReseed of the other
+ * procedure, or additional input to a skipped reseed. */
+int wc_RNG_HealthTest_CTR_ex(word32 keySz, int predResistance,
+    const byte* nonce, word32 nonceSz,
+    const byte* persoString, word32 persoStringSz,
+    const byte* entropyA, word32 entropyASz,
+    const byte* entropyB, word32 entropyBSz,
+    const byte* entropyC, word32 entropyCsz,
+    const byte* additionalA, word32 additionalASz,
+    const byte* additionalB, word32 additionalBSz,
+    const byte* additionalReseed, word32 additionalReseedSz,
+    byte* output, word32 outputSz,
+    void* heap, int devId)
+{
+    int ret;
+    CTR_DRBG_KAT_DECLARE(drbg);
+
+    if ((entropyA == NULL) || (output == NULL) || (outputSz == 0) ||
+        (outputSz > RNG_MAX_BLOCK_LEN))
+    {
+        return BAD_FUNC_ARG;
+    }
+    /* A NULL input with a length would otherwise be dropped, running a
+     * different vector, or fail deep in the df as a generic failure. */
+    if (((nonce == NULL) && (nonceSz != 0)) ||
+        ((persoString == NULL) && (persoStringSz != 0)) ||
+        ((entropyB == NULL) && (entropyBSz != 0)) ||
+        ((entropyC == NULL) && (entropyCsz != 0)) ||
+        ((additionalA == NULL) && (additionalASz != 0)) ||
+        ((additionalB == NULL) && (additionalBSz != 0)) ||
+        ((additionalReseed == NULL) && (additionalReseedSz != 0)))
+    {
+        return BAD_FUNC_ARG;
+    }
+    /* So would an input the procedure has no step for: an additional input
+     * whose reseed is skipped, or a field of the other procedure. */
+    if (predResistance) {
+        if ((additionalReseedSz != 0) ||
+            ((entropyBSz == 0) && (additionalASz != 0)) ||
+            ((entropyCsz == 0) && (additionalBSz != 0)))
+        {
+            return BAD_FUNC_ARG;
+        }
+    }
+    else if ((entropyCsz != 0) ||
+             ((entropyBSz == 0) && (additionalReseedSz != 0)))
+    {
+        return BAD_FUNC_ARG;
+    }
+    if (! Ctr_DRBG_KeySzValid(keySz))
+        return BAD_FUNC_ARG;
+
+    CTR_DRBG_KAT_ALLOC(drbg, heap, DYNAMIC_TYPE_RNG, return MEMORY_E);
+
+    ret = Ctr_DRBG_HealthTest_run(drbg, 0, keySz, predResistance,
+                nonce, nonceSz, persoString, persoStringSz,
+                entropyA, entropyASz, entropyB, entropyBSz,
+                entropyC, entropyCsz, additionalA, additionalASz,
+                additionalB, additionalBSz,
+                additionalReseed, additionalReseedSz,
+                output, outputSz, heap, devId);
+
+    CTR_DRBG_KAT_FREE(drbg, heap, DYNAMIC_TYPE_RNG);
+
+    return (ret <= 0) ? ret : WC_FAILURE;
+}
+#endif /* WOLFSSL_DRBG_CTR && !HAVE_SELFTEST */
 
 #endif /* HAVE_HASHDRBG */
 

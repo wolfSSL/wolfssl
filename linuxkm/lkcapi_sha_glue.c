@@ -146,7 +146,11 @@
     #define WOLFKM_STDRNG_RDSEED ""
 #endif
 
-#ifdef WOLFSSL_DRBG_SHA512
+#if defined(WOLFSSL_DRBG_CTR) && defined(WOLFSSL_DRBG_CTR_AES256)
+    #define WOLFKM_STDRNG_DRIVER_BASE "ctr-aes256-drbg-nopr"
+#elif defined(WOLFSSL_DRBG_CTR)
+    #define WOLFKM_STDRNG_DRIVER_BASE "ctr-aes128-drbg-nopr"
+#elif defined(WOLFSSL_DRBG_SHA512)
     #define WOLFKM_STDRNG_DRIVER_BASE "sha2-512-drbg-nopr"
 #else
     #define WOLFKM_STDRNG_DRIVER_BASE "sha2-256-drbg-nopr"

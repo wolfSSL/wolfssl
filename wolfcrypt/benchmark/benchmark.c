@@ -1029,6 +1029,10 @@ static WC_INLINE void bench_append_memory_info(char* buffer, size_t size,
     #define BENCH_RNG_SHA512_INIT    0x00000010
 #endif
 #define BENCH_ARGON2             0x00000020
+#if defined(WOLFSSL_DRBG_CTR) && !defined(HAVE_SELFTEST)
+    #define BENCH_RNG_CTR            0x00000040
+    #define BENCH_RNG_CTR_INIT       0x00000080
+#endif
 
 #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || \
     (defined(HAVE_CHACHA) && defined(HAVE_POLY1305))
@@ -1392,6 +1396,10 @@ static const bench_alg bench_other_opt[] = {
 #if defined(WOLFSSL_DRBG_SHA512) && !defined(HAVE_SELFTEST) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     { "-rng-sha512-init",   BENCH_RNG_SHA512_INIT   },
+#endif
+#if defined(WOLFSSL_DRBG_CTR) && !defined(HAVE_SELFTEST)
+    { "-rng-ctr",            BENCH_RNG_CTR           },
+    { "-rng-ctr-init",       BENCH_RNG_CTR_INIT      },
 #endif
 #ifdef HAVE_SCRYPT
     { "-scrypt",             BENCH_SCRYPT            },
@@ -4138,6 +4146,17 @@ static void* benchmarks_do(void* args)
     bench_iv = (byte*)bench_iv_buf;
 #endif
 
+#if defined(WOLFSSL_DRBG_CTR) && !defined(WC_NO_RNG) && \
+    !defined(HAVE_SELFTEST)
+    if (bench_all || (bench_other_algs & BENCH_RNG_CTR)) {
+    #if !defined(NO_SW_BENCH) && defined(BENCH_HAVE_SW_SEED)
+        bench_rng_ctr(0);
+    #endif
+    #if defined(BENCH_DEVID)
+        bench_rng_ctr(1);
+    #endif
+    }
+#endif
 #ifndef WC_NO_RNG
     if (bench_all || (bench_other_algs & BENCH_RNG)) {
     #if !defined(NO_SW_BENCH) && defined(BENCH_HAVE_SW_SEED)
@@ -5090,6 +5109,10 @@ static void* benchmarks_do(void* args)
 #endif
 
 #ifndef WC_NO_RNG
+#if defined(WOLFSSL_DRBG_CTR) && !defined(HAVE_SELFTEST)
+    if (bench_all || (bench_other_algs & BENCH_RNG_CTR_INIT))
+        bench_rng_ctr_init();
+#endif
     if (bench_all || (bench_other_algs & BENCH_RNG_INIT))
         bench_rng_init();
 #if defined(WOLFSSL_DRBG_SHA512) && !defined(HAVE_SELFTEST) && \
@@ -5504,9 +5527,19 @@ void bench_rng(int useDeviceID)
   #endif
 #endif
 
+#if defined(WOLFSSL_DRBG_CTR) && defined(NO_SHA256)
+    printf("RNG SHA-256 DRBG (Skipped: not compiled in)\n");
+    (void)useDeviceID;
+    return;
+#endif
     bench_stats_prepare();
 
-#ifndef HAVE_FIPS
+#ifdef WOLFSSL_DRBG_CTR
+    /* CTR_DRBG is preferred whenever enabled: name the flavor, so the row
+     * measures what its label says (a CTR_DRBG build is never FIPS). */
+    ret = wc_InitRng_ex2(&myrng, HEAP_HINT,
+        useDeviceID ? devId : INVALID_DEVID, WC_RNG_INIT_FLAG_DRBG_SHA256);
+#elif !defined(HAVE_FIPS)
     ret = wc_InitRng_ex(&myrng, HEAP_HINT,
         useDeviceID ? devId : INVALID_DEVID);
 #else
@@ -5586,7 +5619,12 @@ void bench_rng_sha512(int useDeviceID)
 
     bench_stats_prepare();
 
-#ifndef HAVE_FIPS
+#ifdef WOLFSSL_DRBG_CTR
+    /* CTR_DRBG is preferred whenever enabled: name the flavor, so the row
+     * measures what its label says (a CTR_DRBG build is never FIPS). */
+    ret = wc_InitRng_ex2(&myrng, HEAP_HINT,
+        useDeviceID ? devId : INVALID_DEVID, WC_RNG_INIT_FLAG_DRBG_SHA512);
+#elif !defined(HAVE_FIPS)
     ret = wc_InitRng_ex(&myrng, HEAP_HINT,
         useDeviceID ? devId : INVALID_DEVID);
 #else
@@ -5664,10 +5702,18 @@ void bench_rng_init(void)
     return;
   #endif
 #endif
+#if defined(WOLFSSL_DRBG_CTR) && defined(NO_SHA256)
+    printf("RNG SHA-256 Init/Free (Skipped: not compiled in)\n");
+    return;
+#endif
 
     bench_stats_start(&count, &start);
     do {
-    #ifndef HAVE_FIPS
+    #ifdef WOLFSSL_DRBG_CTR
+        /* as in bench_rng(): name the flavor */
+        ret = wc_InitRng_ex2(&myrng, HEAP_HINT, devId,
+                             WC_RNG_INIT_FLAG_DRBG_SHA256);
+    #elif !defined(HAVE_FIPS)
         ret = wc_InitRng_ex(&myrng, HEAP_HINT, devId);
     #else
         ret = wc_InitRng(&myrng);
@@ -5717,7 +5763,11 @@ void bench_rng_sha512_init(void)
 
     bench_stats_start(&count, &start);
     do {
-    #ifndef HAVE_FIPS
+    #ifdef WOLFSSL_DRBG_CTR
+        /* as in bench_rng(): name the flavor */
+        ret = wc_InitRng_ex2(&myrng, HEAP_HINT, devId,
+                             WC_RNG_INIT_FLAG_DRBG_SHA512);
+    #elif !defined(HAVE_FIPS)
         ret = wc_InitRng_ex(&myrng, HEAP_HINT, devId);
     #else
         ret = wc_InitRng(&myrng);
@@ -5746,6 +5796,112 @@ exit_rng_sha512_init:
 #endif
 }
 #endif /* WOLFSSL_DRBG_SHA512 && !HAVE_SELFTEST && FIPS v7+ */
+
+#if defined(WOLFSSL_DRBG_CTR) && !defined(HAVE_SELFTEST)
+/* AES CTR_DRBG, selected per instance (CTR_DRBG is never in a FIPS build). */
+void bench_rng_ctr(int useDeviceID)
+{
+    int    ret, i, count;
+    double start;
+    long   pos, len, remain;
+    WC_RNG myrng;
+    DECLARE_MULTI_VALUE_STATS_VARS()
+
+    bench_stats_prepare();
+
+    ret = wc_InitRng_ex2(&myrng, HEAP_HINT,
+        useDeviceID ? devId : INVALID_DEVID, WC_RNG_INIT_FLAG_DRBG_CTR);
+    if (ret < 0) {
+        printf("InitRNG (CTR_DRBG) failed %d\n", ret);
+        return;
+    }
+#ifdef HAVE_INTEL_RDRAND
+    /* On a CPU with RDRAND, the WC_RNG is served by RDRAND and has no
+     * DRBG: don't report RDRAND's throughput as CTR_DRBG's. */
+    if (myrng.drbgctr == NULL) {
+        printf("RNG CTR-DRBG skipped: RDRAND serves the WC_RNG\n");
+        wc_FreeRng(&myrng);
+        return;
+    }
+#endif
+
+    bench_stats_start(&count, &start);
+    do {
+        for (i = 0; i < numBlocks; i++) {
+            /* Split request to handle large RNG request */
+            pos = 0;
+            remain = (int)bench_size;
+            while (remain > 0) {
+                len = remain;
+                if (len > RNG_MAX_BLOCK_LEN)
+                    len = RNG_MAX_BLOCK_LEN;
+                ret = wc_RNG_GenerateBlock(&myrng, &bench_plain[pos],
+                                           (word32)len);
+                if (ret < 0)
+                    goto exit_rng_ctr;
+
+                remain -= len;
+                pos += len;
+            }
+            RECORD_MULTI_VALUE_STATS();
+        }
+        count += i;
+    } while (bench_stats_check(start)
+#ifdef MULTI_VALUE_STATISTICS
+           || runs < minimum_runs
+#endif
+           );
+exit_rng_ctr:
+    bench_stats_sym_finish((WC_DRBG_CTR_KEY_SZ == 16) ?
+                           "RNG CTR-DRBG AES-128" : "RNG CTR-DRBG AES-256",
+                           useDeviceID, count, bench_size, start, ret);
+#ifdef MULTI_VALUE_STATISTICS
+    bench_multi_value_stats(max, min, sum, squareSum, runs);
+#endif
+
+    wc_FreeRng(&myrng);
+}
+
+void bench_rng_ctr_init(void)
+{
+    int    ret, count;
+    double start;
+    WC_RNG myrng;
+    DECLARE_MULTI_VALUE_STATS_VARS()
+
+    bench_stats_start(&count, &start);
+    do {
+        ret = wc_InitRng_ex2(&myrng, HEAP_HINT, devId,
+                             WC_RNG_INIT_FLAG_DRBG_CTR);
+        if (ret < 0) {
+            printf("InitRNG (CTR_DRBG init bench) failed %d\n", ret);
+            goto exit_rng_ctr_init;
+        }
+    #ifdef HAVE_INTEL_RDRAND
+        /* As in bench_rng_ctr(): with RDRAND no DRBG is instantiated. */
+        if (myrng.drbgctr == NULL) {
+            printf("RNG CTR-DRBG Init/Free skipped: RDRAND serves the "
+                   "WC_RNG\n");
+            wc_FreeRng(&myrng);
+            return;
+        }
+    #endif
+        wc_FreeRng(&myrng);
+        count++;
+        RECORD_MULTI_VALUE_STATS();
+    } while (bench_stats_check(start)
+#ifdef MULTI_VALUE_STATISTICS
+           || runs < minimum_runs
+#endif
+           );
+exit_rng_ctr_init:
+    bench_stats_ops_finish("RNG", WC_DRBG_CTR_KEY_SZ * 8, "CTR-DRBG Init/Free",
+                           count, start, ret);
+#ifdef MULTI_VALUE_STATISTICS
+    bench_multi_value_stats(max, min, sum, squareSum, runs);
+#endif
+}
+#endif /* WOLFSSL_DRBG_CTR && !HAVE_SELFTEST */
 #endif /* !WC_NO_RNG */
 
 /* ============================================================================
