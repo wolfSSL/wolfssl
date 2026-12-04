@@ -618,8 +618,10 @@ static int wb_select_crl_signer(WOLFSSL_CERT_MANAGER* cm)
         entry.extAuthKeyIdSet = cases[i].hasAkid;
         entry.extAuthKeyId[0] = cases[i].akid;
         cm->caTable[0] = cases[i].useTable ? &tableSigner : NULL;
+        /* The last argument reports a missing cRLSign bit. This case
+         * checks signer selection, so it passes NULL. */
         ret = VerifyCRLE(cm->crl, &entry, cm,
-            cases[i].useExtra ? &extraSigner : NULL, 0);
+            cases[i].useExtra ? &extraSigner : NULL, 0, NULL);
         if (ret != expected) {
             printf("crl white-box: signer case %u returned %d\n",
                    (unsigned)i, ret);
