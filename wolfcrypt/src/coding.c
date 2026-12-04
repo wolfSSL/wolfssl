@@ -166,6 +166,19 @@ int Base64_SkipNewline(const byte* in, word32 *inLen,
     return 0;
 }
 
+/* A NUL terminates the encoding; anything after it but more NULs is invalid. */
+static int Base64_CheckTrailingNulls(const byte* in, word32 inLen)
+{
+    word32 k;
+    byte acc = 0;
+
+    for (k = 0; k < inLen; k++) {
+        acc |= in[k];
+    }
+
+    return (acc == 0) ? 0 : ASN_INPUT_E;
+}
+
 #ifndef BASE64_NO_TABLE
 
 int Base64_Decode_nonCT(const byte* in, word32 inLen, byte* out, word32* outLen)
@@ -191,11 +204,11 @@ int Base64_Decode_nonCT(const byte* in, word32 inLen, byte* out, word32* outLen)
             }
             return ret;
         }
-        e1 = in[j++];
+        e1 = in[j];
         if (e1 == '\0') {
-            inLen = 0;
             break;
         }
+        j++;
         inLen--;
         if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
             return ret;
@@ -265,8 +278,14 @@ int Base64_Decode_nonCT(const byte* in, word32 inLen, byte* out, word32* outLen)
      */
     while (inLen > 0) {
         word32 cur_j = j;
-        if (in[j] == 0)
+        if (in[j] == 0) {
+            ret = Base64_CheckTrailingNulls(in + j, inLen);
+            if (ret != 0) {
+                WOLFSSL_MSG("Bad Base64 Decode data after null");
+                return ret;
+            }
             break;
+        }
         if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
             if (ret == WC_NO_ERR_TRACE(BUFFER_E)) {
                 /* Running out of buffer here is not an error */
@@ -312,11 +331,11 @@ int Base64_Decode(const byte* in, word32 inLen, byte* out, word32* outLen)
             }
             return ret;
         }
-        e1 = in[j++];
+        e1 = in[j];
         if (e1 == '\0') {
-            inLen = 0;
             break;
         }
+        j++;
         inLen--;
         if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
             return ret;
@@ -379,8 +398,14 @@ int Base64_Decode(const byte* in, word32 inLen, byte* out, word32* outLen)
      */
     while (inLen > 0) {
         word32 cur_j = j;
-        if (in[j] == 0)
+        if (in[j] == 0) {
+            ret = Base64_CheckTrailingNulls(in + j, inLen);
+            if (ret != 0) {
+                WOLFSSL_MSG("Bad Base64 Decode data after null");
+                return ret;
+            }
             break;
+        }
         if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
             if (ret == WC_NO_ERR_TRACE(BUFFER_E)) {
                 /* Running out of buffer here is not an error */
