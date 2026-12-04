@@ -11993,6 +11993,7 @@ static int wc_PKCS7_PwriKek_KeyUnWrap(wc_PKCS7* pkcs7, const byte* kek,
     fail |= ctMaskNotEq((int)(outTmp[3] ^ outTmp[6]), 0xFF);
     /* verify length */
     fail |= ctMaskGT(cekLen, (int)outSz);
+    fail |= ctMaskEq(cekLen, 0);
 
     if (fail) {
         ForceZero(outTmp, inSz);
@@ -14495,6 +14496,7 @@ static int wc_PKCS7_DecryptPwri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
 
             XMEMCPY(decryptedKey, cek, cekSz);
             *decryptedKeySz = cekSz;
+            pkcs7->pwriCekSz = cekSz;
 
             XFREE(salt, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
             ForceZero(kek, (word32)kekKeySz);
@@ -15651,6 +15653,7 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             wc_MemZero_Add("wc_PKCS7 decryptedKey", decryptedKey,
                             MAX_ENCRYPTED_KEY_SZ);
         #endif
+            pkcs7->pwriCekSz = 0;
             wc_PKCS7_ChangeState(pkcs7, WC_PKCS7_ENV_2);
             tmpIdx = idx;
             recipientSetSz = (word32)ret;
@@ -15829,6 +15832,11 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             blockKeySz = wc_PKCS7_GetOIDKeySize((int)encOID);
             if (ret == 0 && blockKeySz < 0) {
                 ret = blockKeySz;
+            }
+            /* The PWRI CEK length byte is not authenticated. */
+            if (ret == 0 && pkcs7->pwriCekSz != 0 &&
+                    pkcs7->pwriCekSz != (word32)blockKeySz) {
+                ret = BAD_FUNC_ARG;
             }
 
             expBlockSz = wc_PKCS7_GetOIDBlockSize((int)encOID);
@@ -17156,6 +17164,7 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             pkcs7->stream->key = decryptedKey;
         #endif
             XMEMSET(decryptedKey, 0, MAX_ENCRYPTED_KEY_SZ);
+            pkcs7->pwriCekSz = 0;
             FALL_THROUGH;
 
         case WC_PKCS7_DECRYPT_KTRI:
@@ -17305,6 +17314,11 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                 if (blockKeySz < 0) {
                     ret = blockKeySz;
                 }
+            }
+            /* The PWRI CEK length byte is not authenticated. */
+            if (ret == 0 && pkcs7->pwriCekSz != 0 &&
+                    pkcs7->pwriCekSz != (word32)blockKeySz) {
+                ret = BAD_FUNC_ARG;
             }
 
             if (ret == 0) {

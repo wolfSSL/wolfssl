@@ -430,6 +430,7 @@ struct wc_PKCS7 {
 #endif
     byte* verifyContent; /* pkcs7->content set by the last verify */
     word32 contentDynamicSz; /* allocated size of contentDynamic */
+    word32 pwriCekSz; /* CEK size from a PWRI unwrap, 0 if none */
 
     /* !! NEW DATA MEMBERS MUST BE ADDED AT END !! */
 };
