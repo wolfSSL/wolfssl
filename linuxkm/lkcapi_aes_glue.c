@@ -556,7 +556,23 @@ out:
     return err;
 }
 
-static int km_AesGet(struct km_AesCtx *ctx, int decrypt_p, int copy_p, Aes **aes) {
+/* Allocation honoring the crypto request's sleep permission: GFP_ATOMIC when
+ * the caller didn't set CRYPTO_TFM_REQ_MAY_SLEEP, else GFP_NOIO, not
+ * GFP_KERNEL -- under kcryptd these paths are the encrypted device's own I/O
+ * path, where GFP_KERNEL reclaim can recurse into writeback to that same
+ * device.  kmalloc, not kvmalloc: the result must stay freeable by free() in
+ * every build shape (kfree, kvfree, and wc_linuxkm_free all accept kmalloc'd
+ * pointers; kfree doesn't accept kvmalloc'd ones).
+ */
+static inline void *wc_linuxkm_alloc_for_req(size_t size, u32 req_flags)
+{
+    return kmalloc(WC_LINUXKM_ROUND_UP_P_OF_2(size),
+                   (req_flags & CRYPTO_TFM_REQ_MAY_SLEEP) ?
+                   GFP_NOIO : GFP_ATOMIC);
+}
+
+static int km_AesGet(struct km_AesCtx *ctx, int decrypt_p, int copy_p,
+                     u32 req_flags, Aes **aes) {
     Aes *ret;
 
 #ifdef WC_LINUXKM_C_FALLBACK_IN_SHIMS
@@ -593,7 +609,8 @@ static int km_AesGet(struct km_AesCtx *ctx, int decrypt_p, int copy_p, Aes **aes
 
     if (copy_p) {
         /* Copy the cipher state to mitigate races on Aes.reg, Aes.tmp, and dynamic Aes.use_aesni. */
-        Aes *aes_copy = (struct Aes *)malloc(sizeof(Aes));
+        Aes *aes_copy = (struct Aes *)wc_linuxkm_alloc_for_req(sizeof(Aes),
+                                                               req_flags);
         if (aes_copy == NULL)
             return -ENOMEM;
         XMEMCPY(aes_copy, ret, sizeof(Aes));
@@ -783,7 +800,7 @@ static int km_AesCbcCrypt_blk(struct blkcipher_desc *desc,
      * blkcipher_walk_done() we are atomic and must neither allocate nor
      * abandon the walk.
      */
-    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, desc->flags, &aes_copy);
     if (unlikely(err))
         return err;
 
@@ -936,7 +953,7 @@ static int km_AesCbcEncrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -1001,7 +1018,7 @@ static int km_AesCbcDecrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 1 /* decrypt_p */, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, 1 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -1106,7 +1123,7 @@ static int km_AesCfbEncrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -1177,7 +1194,7 @@ static int km_AesCfbDecrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 1 /* decrypt_p */, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, 1 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -1490,7 +1507,7 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
         return err;
     }
 
-    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -1740,7 +1757,7 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
      */
     crypt_iv = req->iv;
 
-    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -1799,7 +1816,8 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
         out_text = out_map + req->assoclen;
     }
     else {
-        sg_buf = malloc(req->assoclen + req->cryptlen);
+        sg_buf = wc_linuxkm_alloc_for_req(req->assoclen + req->cryptlen,
+                                          req->base.flags);
         if (unlikely(sg_buf == NULL)) {
             err = -ENOMEM;
             goto out;
@@ -2231,7 +2249,7 @@ static int AesCcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4309_p)
      * that map eagerly at walk init.  Use the request IV directly.
      */
 
-    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -2309,7 +2327,8 @@ static int AesCcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4309_p)
         out_text = out_map + req->assoclen;
     }
     else {
-        sg_buf = malloc(req->assoclen + req->cryptlen);
+        sg_buf = wc_linuxkm_alloc_for_req(req->assoclen + req->cryptlen,
+                                          req->base.flags);
         if (unlikely(sg_buf == NULL)) {
             err = -ENOMEM;
             goto out;
@@ -2591,13 +2610,7 @@ static int km_AesXtsCrypt_blk(struct blkcipher_desc *desc,
     if (nbytes < WC_AES_BLOCK_SIZE)
         return -EINVAL;
 
-    /* Explicit flags rather than malloc(): under kcryptd this is the
-     * encrypted device's own I/O path, where GFP_KERNEL reclaim can recurse
-     * into writeback to that same device.  GFP_NOIO is the canonical
-     * block-path allocation class.
-     */
-    bounce = (u8 *)kmalloc(nbytes, (desc->flags & CRYPTO_TFM_REQ_MAY_SLEEP) ?
-                                   GFP_NOIO : GFP_ATOMIC);
+    bounce = (u8 *)wc_linuxkm_alloc_for_req(nbytes, desc->flags);
     if (unlikely(! bounce))
         return -ENOMEM;
 
@@ -3202,7 +3215,7 @@ static int km_AesCtrEncrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -3274,7 +3287,7 @@ static int km_AesCtrDecrypt(struct skcipher_request *req)
     }
 
     /* CTR uses the same schedule for encrypt and decrypt. */
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -3382,7 +3395,7 @@ static int km_AesOfbEncrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -3454,7 +3467,7 @@ static int km_AesOfbDecrypt(struct skcipher_request *req)
     }
 
     /* OFB uses the same schedule for encrypt and decrypt. */
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, &aes_copy);
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
@@ -3560,7 +3573,8 @@ static int km_AesEcbEncrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 0 /* copy_p */, &aes);
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 0 /* copy_p */, req->base.flags,
+                    &aes);
     if (unlikely(err)) {
         goto out;
     }
@@ -3611,7 +3625,8 @@ static int km_AesEcbDecrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 1 /* decrypt_p */, 0 /* copy_p */, &aes);
+    err = km_AesGet(ctx, 1 /* decrypt_p */, 0 /* copy_p */, req->base.flags,
+                    &aes);
     if (unlikely(err)) {
         goto out;
     }
