@@ -395,8 +395,10 @@ int wolfSSL_BIO_read(WOLFSSL_BIO* bio, void* buf, int len)
                     ret = wolfIO_Recv(bio->num.fd, (char*)buf, len, 0);
                 else {
                     wolfSSL_BIO_ADDR_clear(&bio->peer_addr);
-                    ret = wolfIO_RecvFrom(bio->num.fd, &bio->peer_addr,
-                                          (char*)buf, len, 0);
+                    bio->peer_addr_sz = 0;
+                    ret = wolfssl_local_IORecvFrom(bio->num.fd,
+                        &bio->peer_addr, &bio->peer_addr_sz, (char*)buf, len,
+                        0);
                 }
                 /* A read with no room gets 0 for any datagram. */
                 front->readEmpty = (byte)((ret == 0) && (len > 0) &&
@@ -709,10 +711,13 @@ static int wolfSSL_BIO_MD_write(WOLFSSL_BIO* bio, const void* data, int len)
  * bio  structure to write to
  * data holds the data to be written
  * len  length of data buffer
+ * to   when not NULL, where a datagram BIO sends instead of its peer_addr
+ * toSz exact length of to, or 0 for the size of its family
  *
  * returns the amount written in bytes on success
  */
-int wolfSSL_BIO_write(WOLFSSL_BIO* bio, const void* data, int len)
+int wolfssl_local_BIO_write_to(WOLFSSL_BIO* bio, const void* data, int len,
+    union WOLFSSL_BIO_ADDR* to, word32 toSz)
 {
     int ret = 0;
 #ifdef WOLFSSL_BASE64_ENCODE
@@ -725,6 +730,8 @@ int wolfSSL_BIO_write(WOLFSSL_BIO* bio, const void* data, int len)
     word32 frmtSz = 0;
 
     WOLFSSL_ENTER("wolfSSL_BIO_write");
+    (void)to;
+    (void)toSz;
 
     if (len < 0) {
         return WOLFSSL_BIO_ERROR;
@@ -845,10 +852,14 @@ int wolfSSL_BIO_write(WOLFSSL_BIO* bio, const void* data, int len)
                 bio->flags &= ~WOLFSSL_BIO_FLAG_RETRY;
                 if (bio->connected)
                     ret = wolfIO_Send(bio->num.fd, (char*)data, len, 0);
+                else if (to != NULL)
+                    ret = wolfssl_local_IOSendTo(bio->num.fd, to, toSz,
+                        (char*)data, len, 0);
                 else if (bio->peer_addr.sa.sa_family == AF_UNSPEC)
                     ret = SOCKET_ERROR_E;
                 else
-                    ret = wolfIO_SendTo(bio->num.fd, &bio->peer_addr, (char*)data, len, 0);
+                    ret = wolfssl_local_IOSendTo(bio->num.fd, &bio->peer_addr,
+                        bio->peer_addr_sz, (char*)data, len, 0);
                 if (ret == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE)) {
                     bio->flags |= WOLFSSL_BIO_FLAG_RETRY;
                 }
@@ -897,6 +908,11 @@ exit_chain:
     else
 #endif
         return ret;
+}
+
+int wolfSSL_BIO_write(WOLFSSL_BIO* bio, const void* data, int len)
+{
+    return wolfssl_local_BIO_write_to(bio, data, len, NULL, 0);
 }
 
 
@@ -952,6 +968,7 @@ long wolfSSL_BIO_ctrl(WOLFSSL_BIO *bio, int cmd, long larg, void *parg)
                 break;
             }
             XMEMCPY(&bio->peer_addr, parg, addr_size);
+            bio->peer_addr_sz = 0;
             ret = WOLFSSL_SUCCESS;
             break;
         }
@@ -959,6 +976,7 @@ long wolfSSL_BIO_ctrl(WOLFSSL_BIO *bio, int cmd, long larg, void *parg)
         case WOLFSSL_BIO_CTRL_DGRAM_SET_CONNECTED:
             if (parg == NULL) {
                 wolfSSL_BIO_ADDR_clear(&bio->peer_addr);
+                bio->peer_addr_sz = 0;
                 bio->connected = 0;
             }
             else {
@@ -968,6 +986,7 @@ long wolfSSL_BIO_ctrl(WOLFSSL_BIO *bio, int cmd, long larg, void *parg)
                     break;
                 }
                 XMEMCPY(&bio->peer_addr, parg, addr_size);
+                bio->peer_addr_sz = 0;
                 bio->connected = 1;
             }
             ret = WOLFSSL_SUCCESS;
