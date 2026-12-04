@@ -27562,6 +27562,7 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
         signer->keyUsage = cert->extKeyUsageSet ? cert->extKeyUsage
                                                 : 0xFFFF;
         signer->extKeyUsage = cert->extExtKeyUsage;
+        signer->extExtKeyUsageSet = cert->extExtKeyUsageSet;
         signer->next    = NULL; /* If Key Usage not set, all uses valid. */
         cert->publicKey = 0;    /* in case lock fails don't free here.   */
         cert->pubKeyStored = 0;

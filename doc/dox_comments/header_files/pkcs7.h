@@ -1108,7 +1108,13 @@ PKCS7* wolfSSL_PKCS7_sign(WOLFSSL_X509* signer, WOLFSSL_EVP_PKEY* pkey,
 
 /*!
     \ingroup PKCS7
-    \brief Verifies signed PKCS7 message.
+    \brief Verifies signed PKCS7 message. Unless PKCS7_NOVERIFY is set, or
+    wolfSSL is built with IGNORE_KEY_EXTENSIONS, the signer's chain must also
+    suit S/MIME signing, as OpenSSL's smimesign purpose: every certificate with
+    an extendedKeyUsage, the trust anchor included, must list emailProtection,
+    and a signer keyUsage must allow digitalSignature or nonRepudiation. The
+    store's verify callback sees each failure as X509_V_ERR_INVALID_PURPOSE at
+    its depth and may accept it.
 
     \return 1 on success
     \return 0 or negative on error
