@@ -78,6 +78,12 @@
     #undef USE_INTEL_SPEEDUP
 #endif
 
+/* A device chosen by a find callback must see every update of a hash. */
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_FIND) && \
+    !defined(WOLFSSL_SLHDSA_FULL_HASH)
+    #define WOLFSSL_SLHDSA_FULL_HASH
+#endif
+
 #if defined(USE_INTEL_SPEEDUP)
 /* CPU features this implementation may use.  Filled in by wc_slhdsa_init(),
  * which wc_SlhDsaKey_Init() calls, so anything below can read it without
