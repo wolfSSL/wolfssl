@@ -10397,6 +10397,13 @@ int wolfSSL_writev(WOLFSSL* ssl, const struct iovec* iov,
     \brief This function unloads the CA signer list and frees
     the whole signer table.
 
+    \warning Signers are freed at once. A certificate verification that is in
+    progress on another thread, in a handshake of a WOLFSSL object created
+    from the context or through its certificate manager, may still be using
+    one. The caller must make sure none is running. WOLFSSL objects of the
+    context may exist: unlike wolfSSL_CTX_UnloadIntermediateCerts(), this
+    function does not refuse while they do.
+
     \return SSL_SUCCESS returned on successful execution of the function.
     \return BAD_FUNC_ARG returned if the WOLFSSL_CTX struct is NULL or there
     are otherwise unpermitted argument values passed in a subroutine.
@@ -12615,6 +12622,11 @@ int wolfSSL_CertManagerLoadCABuffer(WOLFSSL_CERT_MANAGER* cm,
 /*!
     \ingroup CertManager
     \brief This function unloads the CA signer list.
+
+    \warning Signers are freed at once. A certificate verification that is in
+    progress on another thread with this certificate manager, including a
+    handshake of a WOLFSSL object whose context uses it, may still be using
+    one. The caller must make sure none is running.
 
     \return SSL_SUCCESS returned on successful execution of the function.
     \return BAD_FUNC_ARG returned if the WOLFSSL_CERT_MANAGER is NULL.
