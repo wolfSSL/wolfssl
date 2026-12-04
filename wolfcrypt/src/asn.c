@@ -20559,6 +20559,10 @@ static int UriHostPercentDecode(const char** host, int* hostSz, char* buf)
     signed char lo;
     char c;
 
+    if (*hostSz > URI_HOST_MAX_SZ) {
+        return 0;
+    }
+
     for (i = 0; i < *hostSz; i++) {
         if (s[i] == '%') {
             break;
@@ -20585,9 +20589,6 @@ static int UriHostPercentDecode(const char** host, int* hostSz, char* buf)
                 return 0;
             }
             i += 2;
-        }
-        if (j >= URI_HOST_MAX_SZ) {
-            return 0;
         }
         buf[j++] = c;
     }
@@ -20643,7 +20644,7 @@ static int GetUriHost(const char* uri, int uriSz, const char** host,
     /* Early-out for short inputs; the uriEnd - p < 3 guard below bounds
      * the authority separator reads after the scheme colon. */
     if (uri == NULL || uriSz < 3 || host == NULL || hostSz == NULL ||
-            hostType == NULL) {
+            hostType == NULL || buf == NULL) {
         return 0;
     }
 

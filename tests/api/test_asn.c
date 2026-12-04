@@ -1942,8 +1942,8 @@ int test_wolfssl_local_MatchUriNameConstraint(void)
     EXPECT_DECLS;
 
 #if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(IGNORE_NAME_CONSTRAINTS)
-    /* "https://%61" + up to 249 'a' + ".com./" */
-    char longUri[11 + 249 + 7];
+    /* "https://%61" + up to 247 'a' + ".com./" */
+    char longUri[11 + 247 + 7];
 
     /*
      * Exact host match (no leading dot in the constraint).
@@ -2065,15 +2065,19 @@ int test_wolfssl_local_MatchUriNameConstraint(void)
     ExpectIntEQ(uriNC("https://www.ex_ample.com/",    ".ex_ample.com"), 1);
     ExpectIntEQ(uriNC("https://h~st.example.com/",    ".example.com"), 1);
     ExpectIntEQ(uriNC("https://h%7Est.example.com/",  ".example.com"), 1);
-    /* A decoded host is limited to URI_HOST_MAX_SZ. */
+    /* An encoded host is limited to URI_HOST_MAX_SZ. */
     XMEMCPY(longUri, "https://%61", 11);
-    XMEMSET(longUri + 11, 'a', 248);
-    XMEMCPY(longUri + 11 + 248, ".com/", 6);
+    XMEMSET(longUri + 11, 'a', 246);
+    XMEMCPY(longUri + 11 + 246, ".com./", 7);
     ExpectIntEQ(uriNC(longUri,                        ".com"), 1);
-    XMEMCPY(longUri + 11 + 248, ".com./", 7);
+    XMEMCPY(longUri + 11 + 246, "a.com./", 8);
+    ExpectIntEQ(uriNC(longUri,                        ".com"), 0);
+    /* The limit also applies to a host without escapes. */
+    XMEMCPY(longUri, "https://", 8);
+    XMEMSET(longUri + 8, 'a', 250);
+    XMEMCPY(longUri + 8 + 250, ".com/", 6);
     ExpectIntEQ(uriNC(longUri,                        ".com"), 1);
-    XMEMSET(longUri + 11, 'a', 249);
-    XMEMCPY(longUri + 11 + 249, ".com./", 7);
+    XMEMCPY(longUri + 8 + 250, "a.com/", 7);
     ExpectIntEQ(uriNC(longUri,                        ".com"), 0);
     /* An IDN host in ACE form is LDH. */
     ExpectIntEQ(uriNC("https://xn--caf-dma.example.com/", ".example.com"), 1);
