@@ -5427,6 +5427,116 @@ int test_evp_cipher_init_change_cipher(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
+    defined(HAVE_AESGCM) && \
+    ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || FIPS_VERSION_GE(2,0))
+    #define TEST_EVP_AEAD_REINIT_GCM
+#endif
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
+    defined(HAVE_AESCCM) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    #define TEST_EVP_AEAD_REINIT_CCM
+#endif
+
+#if defined(TEST_EVP_AEAD_REINIT_GCM) || defined(TEST_EVP_AEAD_REINIT_CCM)
+/* Encrypt and decrypt a message on contexts that were given part of an earlier
+ * message and check the results match a fresh context. */
+static int test_evp_aead_reinit_one(const EVP_CIPHER* cipher)
+{
+    EXPECT_DECLS;
+    EVP_CIPHER_CTX* ctx = NULL;
+    byte key[AES_128_KEY_SIZE];
+    byte iv1[GCM_NONCE_MID_SZ];
+    byte iv2[GCM_NONCE_MID_SZ];
+    byte first[48];
+    byte msg[16];
+    byte refCt[sizeof(first) + sizeof(msg)];
+    byte refTag[WC_AES_BLOCK_SIZE];
+    byte out[sizeof(first) + sizeof(msg)];
+    byte tag[WC_AES_BLOCK_SIZE];
+    int len = 0;
+    int total = 0;
+
+    XMEMSET(key, 0x11, sizeof(key));
+    XMEMSET(iv1, 0x22, sizeof(iv1));
+    XMEMSET(iv2, 0x33, sizeof(iv2));
+    XMEMSET(first, 0x44, sizeof(first));
+    XMEMSET(msg, 0x55, sizeof(msg));
+    XMEMSET(refCt, 0, sizeof(refCt));
+    XMEMSET(refTag, 0, sizeof(refTag));
+
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, cipher, NULL, key, iv2),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, refCt, &len, msg, (int)sizeof(msg)),
+        WOLFSSL_SUCCESS);
+    total = len;
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, refCt + total, &len),
+        WOLFSSL_SUCCESS);
+    total += len;
+    ExpectIntEQ(total, (int)sizeof(msg));
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG,
+        (int)sizeof(refTag), refTag), WOLFSSL_SUCCESS);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* An init with a new IV starts a new message, without the data given to
+     * Update for the unfinished one. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, cipher, NULL, key, iv1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &len, first, (int)sizeof(first)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, NULL, NULL, NULL, iv2),
+        WOLFSSL_SUCCESS);
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &len, msg, (int)sizeof(msg)),
+        WOLFSSL_SUCCESS);
+    total = len;
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, out + total, &len), WOLFSSL_SUCCESS);
+    total += len;
+    ExpectIntEQ(total, (int)sizeof(msg));
+    ExpectBufEQ(out, refCt, sizeof(msg));
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG,
+        (int)sizeof(tag), tag), WOLFSSL_SUCCESS);
+    ExpectBufEQ(tag, refTag, sizeof(tag));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_DecryptInit_ex(ctx, cipher, NULL, key, iv1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, out, &len, first, (int)sizeof(first)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptInit_ex(ctx, NULL, NULL, NULL, iv2),
+        WOLFSSL_SUCCESS);
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, out, &len, refCt, (int)sizeof(msg)),
+        WOLFSSL_SUCCESS);
+    total = len;
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG,
+        (int)sizeof(refTag), refTag), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptFinal_ex(ctx, out + total, &len), WOLFSSL_SUCCESS);
+    total += len;
+    ExpectIntEQ(total, (int)sizeof(msg));
+    ExpectBufEQ(out, msg, sizeof(msg));
+    EVP_CIPHER_CTX_free(ctx);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_evp_cipher_aead_reinit_new_message(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EVP_AEAD_REINIT_GCM
+    ExpectIntEQ(test_evp_aead_reinit_one(EVP_aes_128_gcm()), TEST_SUCCESS);
+#endif
+#ifdef TEST_EVP_AEAD_REINIT_CCM
+    ExpectIntEQ(test_evp_aead_reinit_one(EVP_aes_128_ccm()), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
     defined(WOLFSSL_AES_128)

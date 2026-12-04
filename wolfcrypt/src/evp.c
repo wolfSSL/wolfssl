@@ -7946,6 +7946,16 @@ void wolfSSL_EVP_init(void)
         /* always clear buffer state */
         ctx->bufUsed = 0;
         ctx->lastUsed = 0;
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
+        /* Init starts a new message: drop data of an unfinished one. */
+        if (ctx->authBuffer != NULL) {
+            ForceZero(ctx->authBuffer, (word32)ctx->authBufferLen);
+        }
+        XFREE(ctx->authBuffer, NULL, DYNAMIC_TYPE_OPENSSL);
+        ctx->authBuffer = NULL;
+        ctx->authBufferLen = 0;
+#endif
 
 #ifdef HAVE_WOLFSSL_EVP_CIPHER_CTX_IV
         if (!iv && ctx->ivSz) {
