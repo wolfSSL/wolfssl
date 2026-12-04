@@ -1452,7 +1452,7 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
 {
     struct crypto_aead * tfm = NULL;
     struct km_AesCtx *   ctx = NULL;
-    struct skcipher_walk sk_walk;
+    const u8 *           crypt_iv;
     struct scatter_walk  in_walk, out_walk;
     u8                   *in_map = NULL, *out_map = NULL;
     u8                   authTag[WC_AES_BLOCK_SIZE];
@@ -1483,19 +1483,15 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
         scatterwalk_map_and_copy(authTag, req->src,
                                  req->assoclen + req->cryptlen - tfm->authsize,
                                  tfm->authsize, 0);
-        err = skcipher_walk_aead_decrypt(&sk_walk, req, false);
-    }
-    else {
-        err = skcipher_walk_aead_encrypt(&sk_walk, req, false);
     }
 
-    if (unlikely(err)) {
-        pr_err("%s: %s failed: %d\n",
-               crypto_tfm_alg_driver_name(crypto_aead_tfm(tfm)),
-               decrypt_p ? "skcipher_walk_aead_decrypt" : "skcipher_walk_aead_encrypt",
-               err);
-        return err;
-    }
+    /* The aead alignmask is 0, so a skcipher_walk would hand back
+     * walk.iv == req->iv anyway -- and starting a walk that this one-shot
+     * path never finishes strands the first segment's atomic mapping on
+     * kernels that map eagerly at walk init.  Use the request IV directly,
+     * on every kernel.
+     */
+    crypt_iv = req->iv;
 
     err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, &aes_copy);
     if (unlikely(err)) {
@@ -1511,7 +1507,7 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
         assoclen -= 8;
 
         XMEMCPY(rfc4106_iv, ctx->rfc4106_nonce, 4);
-        XMEMCPY(rfc4106_iv + 4, sk_walk.iv, 8);
+        XMEMCPY(rfc4106_iv + 4, crypt_iv, 8);
     }
 #else
     (void)rfc4106_p;
@@ -1574,7 +1570,7 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
 #ifdef LINUXKM_LKCAPI_REGISTER_AESGCM_RFC4106
                                rfc4106_p ? rfc4106_iv :
 #endif
-                               sk_walk.iv, GCM_NONCE_MID_SZ,
+                               crypt_iv, GCM_NONCE_MID_SZ,
                                authTag, tfm->authsize,
                                assoc, assoclen);
 
@@ -1599,7 +1595,7 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
 #ifdef LINUXKM_LKCAPI_REGISTER_AESGCM_RFC4106
                                      rfc4106_p ? rfc4106_iv :
 #endif
-                                     sk_walk.iv, GCM_NONCE_MID_SZ);
+                                     crypt_iv, GCM_NONCE_MID_SZ);
         if (unlikely(err)) {
             pr_err("%s: wc_AesGcmSetExtIV() failed: %d\n",
                    crypto_tfm_alg_driver_name(crypto_aead_tfm(tfm)), err);
@@ -1942,7 +1938,6 @@ static int AesCcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4309_p)
 {
     struct crypto_aead * tfm = NULL;
     struct km_AesCtx *   ctx = NULL;
-    struct skcipher_walk sk_walk;
     struct scatter_walk  in_walk, out_walk;
     u8                   *in_map = NULL, *out_map = NULL;
     u8                   authTag[WC_AES_BLOCK_SIZE];
@@ -1975,19 +1970,13 @@ static int AesCcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4309_p)
         scatterwalk_map_and_copy(authTag, req->src,
                                  req->assoclen + req->cryptlen - tfm->authsize,
                                  tfm->authsize, 0);
-        err = skcipher_walk_aead_decrypt(&sk_walk, req, false);
-    }
-    else {
-        err = skcipher_walk_aead_encrypt(&sk_walk, req, false);
     }
 
-    if (unlikely(err)) {
-        pr_err("%s: %s failed: %d\n",
-               crypto_tfm_alg_driver_name(crypto_aead_tfm(tfm)),
-               decrypt_p ? "skcipher_walk_aead_decrypt" : "skcipher_walk_aead_encrypt",
-               err);
-        return -EINVAL;
-    }
+    /* The aead alignmask is 0, so a skcipher_walk would hand back
+     * walk.iv == req->iv anyway -- and starting a walk that this one-shot
+     * path never finishes strands the first segment's mapping on kernels
+     * that map eagerly at walk init.  Use the request IV directly.
+     */
 
     err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, &aes_copy);
     if (unlikely(err)) {
@@ -2003,7 +1992,7 @@ static int AesCcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4309_p)
         assoclen -= 8;
 
         XMEMCPY(rfc4309_iv, ctx->rfc4309_nonce, 3);
-        XMEMCPY(rfc4309_iv + 3, sk_walk.iv, 8);
+        XMEMCPY(rfc4309_iv + 3, req->iv, 8);
         nonce   = rfc4309_iv;
         nonceSz = 11;
     }
@@ -2017,7 +2006,7 @@ static int AesCcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4309_p)
          *   req->iv[1 .. 15-L]       = nonce N (length 15 - L = nonceSz)
          *   req->iv[16-L .. 15]      = scratch (we don't read it)
          */
-        unsigned int L_minus_1 = ((byte *)sk_walk.iv)[0];
+        unsigned int L_minus_1 = ((byte *)req->iv)[0];
         unsigned int L         = L_minus_1 + 1U;
 
         if (unlikely(L < 2U || L > 8U)) {
@@ -2025,7 +2014,7 @@ static int AesCcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4309_p)
             goto out;
         }
         nonceSz = 15U - L;
-        nonce   = &((byte *)sk_walk.iv)[1];
+        nonce   = &((byte *)req->iv)[1];
     }
 
     if ((req->src->length >= req->assoclen + req->cryptlen) &&
