@@ -19900,3 +19900,136 @@ int test_tls13_psk_cb_no_cipher_name(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
+    defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(WOLFSSL_NO_ML_DSA_44) && !defined(WOLFSSL_NO_ML_DSA_87) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA256) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_RSA) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA512) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ED25519) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_CURVE25519) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
+#define TEST_TLS13_MLDSA_LEVEL
+#define TEST_TLS13_MLDSA_LEVEL_DEVID 0x4d4c4453
+
+typedef struct TestMlDsaLevelCtx {
+    wc_MlDsaKey key;
+    int signs;
+} TestMlDsaLevelCtx;
+
+/* Signs with the key in ctx whatever key the caller holds. */
+static int test_tls13_mldsa_level_cb(int devId, wc_CryptoInfo* info,
+    void* ctx)
+{
+    TestMlDsaLevelCtx* dev = (TestMlDsaLevelCtx*)ctx;
+
+    (void)devId;
+    if (info->algo_type != WC_ALGO_TYPE_PK ||
+            info->pk.type != WC_PK_TYPE_PQC_SIG_SIGN ||
+            info->pk.pqc_sign.type != WC_PQC_SIG_TYPE_MLDSA) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    dev->signs++;
+    return wc_MlDsaKey_SignCtx(&dev->key, info->pk.pqc_sign.context,
+        info->pk.pqc_sign.contextLen, info->pk.pqc_sign.out,
+        info->pk.pqc_sign.outlen, info->pk.pqc_sign.in,
+        info->pk.pqc_sign.inlen, info->pk.pqc_sign.rng);
+}
+
+static int test_tls13_mldsa_level_round(const char* serverKey, int devId,
+    short minKeySz, int expErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char* cert44 = "./certs/mldsa/mldsa44-cert.pem";
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, cert44, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_s, devId), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, cert44,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, serverKey,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    if (ssl_c != NULL)
+        ssl_c->options.minMlDsaKeySz = minKeySz;
+
+    if (expErr == 0) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(ssl_c->options.peerSigAlgo, mldsa_44_sa_algo);
+        ExpectIntEQ(ssl_c->options.peerAuthGood, 1);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), expErr);
+        ExpectIntEQ(ssl_c->options.peerAuthGood, 0);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* The ML-DSA SignatureScheme names a parameter set, so it must match the
+ * level of the peer's certificate key, and a leaf key must meet the minimum
+ * ML-DSA key size. */
+int test_tls13_mldsa_scheme_level_binding(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_MLDSA_LEVEL
+    TestMlDsaLevelCtx dev;
+    byte* der = NULL;
+    size_t derSz = 0;
+    word32 idx = 0;
+    const char* key44 = "./certs/mldsa/mldsa44-key.pem";
+    const char* key87 = "./certs/mldsa/mldsa87-key.pem";
+
+    XMEMSET(&dev, 0, sizeof(dev));
+    ExpectIntEQ(wc_MlDsaKey_Init(&dev.key, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(&dev.key, WC_ML_DSA_44), 0);
+    ExpectIntEQ(load_file("./certs/mldsa/mldsa44-key.der", &der, &derSz), 0);
+    ExpectIntEQ(wc_MlDsaKey_PrivateKeyDecode(&dev.key, der, (word32)derSz,
+        &idx), 0);
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_MLDSA_LEVEL_DEVID,
+        test_tls13_mldsa_level_cb, &dev), 0);
+
+    /* Sanity: matching key, scheme and minimum. */
+    ExpectIntEQ(test_tls13_mldsa_level_round(key44, INVALID_DEVID,
+        WC_MLDSA_44_KEY_SIZE, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_mldsa_level_round(key44,
+        TEST_TLS13_MLDSA_LEVEL_DEVID, WC_MLDSA_44_KEY_SIZE, 0), TEST_SUCCESS);
+    ExpectIntEQ(dev.signs, 1);
+
+    /* ML-DSA-87 label on an ML-DSA-44 signature from the ML-DSA-44 cert. */
+    ExpectIntEQ(test_tls13_mldsa_level_round(key87,
+        TEST_TLS13_MLDSA_LEVEL_DEVID, WC_MLDSA_44_KEY_SIZE,
+        WC_NO_ERR_TRACE(SIG_VERIFY_E)), TEST_SUCCESS);
+    ExpectIntEQ(dev.signs, 2);
+
+    /* Leaf key below the minimum. */
+    ExpectIntEQ(test_tls13_mldsa_level_round(key44, INVALID_DEVID,
+        WC_MLDSA_65_KEY_SIZE, WC_NO_ERR_TRACE(MLDSA_KEY_SIZE_E)),
+        TEST_SUCCESS);
+
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS13_MLDSA_LEVEL_DEVID);
+    wc_MlDsaKey_Free(&dev.key);
+#endif
+    return EXPECT_RESULT();
+}

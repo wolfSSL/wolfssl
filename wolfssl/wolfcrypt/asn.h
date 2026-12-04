@@ -2338,6 +2338,10 @@ struct DecodedCert {
     /* Alternative Signature Value */
     byte *altSigValDer;
     int altSigValLen;
+#ifdef WOLFSSL_ASYNC_CRYPT
+    byte *altPreTbs; /* set while the alternative check is pending */
+    word32 altPreTbsSz;
+#endif
 
     WC_BITFIELD extSapkiSet:1;
     WC_BITFIELD extAltSigAlgSet:1;

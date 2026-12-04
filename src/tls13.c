@@ -13268,29 +13268,39 @@ static int DoTls13CertificateVerify(WOLFSSL* ssl, byte* input,
             if (ssl->options.peerSigAlgo == falcon_level1_sa_algo) {
                 WOLFSSL_MSG("Peer sent Falcon Level 1 sig");
                 validSigAlgo = (ssl->peerFalconKey != NULL) &&
-                               ssl->peerFalconKeyPresent;
+                               ssl->peerFalconKeyPresent &&
+                               wc_falcon_size(ssl->peerFalconKey) ==
+                                   FALCON_LEVEL1_KEY_SIZE;
             }
             if (ssl->options.peerSigAlgo == falcon_level5_sa_algo) {
                 WOLFSSL_MSG("Peer sent Falcon Level 5 sig");
                 validSigAlgo = (ssl->peerFalconKey != NULL) &&
-                               ssl->peerFalconKeyPresent;
+                               ssl->peerFalconKeyPresent &&
+                               wc_falcon_size(ssl->peerFalconKey) ==
+                                   FALCON_LEVEL5_KEY_SIZE;
             }
         #endif
-        #ifdef WOLFSSL_HAVE_MLDSA
+        #if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_VERIFY)
             if (ssl->options.peerSigAlgo == mldsa_44_sa_algo) {
                 WOLFSSL_MSG("Peer sent ML-DSA Level 2 sig");
                 validSigAlgo = (ssl->peerMlDsaKey != NULL) &&
-                               ssl->peerMlDsaKeyPresent;
+                               ssl->peerMlDsaKeyPresent &&
+                               wc_MlDsaKey_PubSize(ssl->peerMlDsaKey) ==
+                                   WC_MLDSA_44_PUB_KEY_SIZE;
             }
             if (ssl->options.peerSigAlgo == mldsa_65_sa_algo) {
                 WOLFSSL_MSG("Peer sent ML-DSA Level 3 sig");
                 validSigAlgo = (ssl->peerMlDsaKey != NULL) &&
-                               ssl->peerMlDsaKeyPresent;
+                               ssl->peerMlDsaKeyPresent &&
+                               wc_MlDsaKey_PubSize(ssl->peerMlDsaKey) ==
+                                   WC_MLDSA_65_PUB_KEY_SIZE;
             }
             if (ssl->options.peerSigAlgo == mldsa_87_sa_algo) {
                 WOLFSSL_MSG("Peer sent ML-DSA Level 5 sig");
                 validSigAlgo = (ssl->peerMlDsaKey != NULL) &&
-                               ssl->peerMlDsaKeyPresent;
+                               ssl->peerMlDsaKeyPresent &&
+                               wc_MlDsaKey_PubSize(ssl->peerMlDsaKey) ==
+                                   WC_MLDSA_87_PUB_KEY_SIZE;
             }
         #endif
         #ifdef WOLFSSL_HAVE_SLHDSA
