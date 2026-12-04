@@ -1250,7 +1250,7 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* file,
 #if defined(PERSIST_CERT_CACHE)
 
 /* Version of layout of cache of CA certificates. */
-#define WOLFSSL_CACHE_CERT_VERSION 3
+#define WOLFSSL_CACHE_CERT_VERSION 4
 
 /* CA certificates cache information. */
 typedef struct {
@@ -1272,16 +1272,16 @@ typedef struct {
         b) effective path length (word16)
         c) Signer type (byte)
         d) issuer key hash (KEYID_SIZE bytes, only when HAVE_OCSP is set)
-        e) DER encoding of CA certificate
+        e) authority key id flag (1 byte) and hash (SIGNER_DIGEST_SIZE bytes),
+           only when the subject key id and name constraints are enabled
+        f) DER encoding of CA certificate
 
-   The Signer is rebuilt from the DER on restore so that everything FillSigner
-   takes from the certificate (key usage, path length, name constraints, ...)
-   is restored, not only the public key and name hashes. The path length a CA
-   inherits from its issuer is not in the certificate. After every CA is
-   rebuilt, that limit is applied from the new table. The saved path length
-   is then applied as a ceiling, so a missing issuer cannot raise the limit.
-   When HAVE_OCSP is set, the issuer key hash is copied from the restored
-   issuer. If that issuer is not in the cache, the saved hash is kept.
+   The Signer is rebuilt from the DER on restore. FillSigner copies the
+   certificate fields, including key usage, path length, and name constraints.
+   ParseCert takes the issuer key hash and the authority key id from an issuer
+   in the live table. Restore writes the saved values over those fields. The
+   path length in the certificate does not include a limit inherited from the
+   issuer. Restore keeps the lower of that limit and the saved path length.
 
    update WOLFSSL_CACHE_CERT_VERSION if change layout for the following
    PERSIST_CERT_CACHE functions
@@ -1289,6 +1289,9 @@ typedef struct {
 
 static WC_INLINE word32 HashSigner(const byte* hash);
 
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    #define CM_CACHE_AKID
+#endif
 
 /* Bytes stored before the DER in one cache entry. */
 static WC_INLINE int cm_cache_entry_prefix(void)
@@ -1297,6 +1300,9 @@ static WC_INLINE int cm_cache_entry_prefix(void)
 
 #ifdef HAVE_OCSP
     sz += KEYID_SIZE;
+#endif
+#ifdef CM_CACHE_AKID
+    sz += 1 + SIGNER_DIGEST_SIZE;
 #endif
     return sz;
 }
@@ -1402,77 +1408,6 @@ static WC_INLINE void cm_set_cert_header_Columns(WOLFSSL_CERT_MANAGER* cm,
 }
 
 
-#if defined(WOLFSSL_AKID_NAME) && !defined(NO_SKID) && \
-    !defined(IGNORE_NAME_CONSTRAINTS)
-/* Issuer and serial from an AKID, kept until the private table is complete.
- * ParseCert cannot see that table, so a link that was resolved by issuer and
- * serial is applied after every CA is present. */
-typedef struct CmRestoreAkid {
-    struct CmRestoreAkid* next;
-    Signer* signer;
-    byte    issuerHash[SIGNER_DIGEST_SIZE];
-    byte    serialHash[SIGNER_DIGEST_SIZE];
-} CmRestoreAkid;
-
-static void cm_restore_free_akid(CmRestoreAkid* list, void* heap)
-{
-    while (list != NULL) {
-        CmRestoreAkid* next = list->next;
-
-        XFREE(list, heap, DYNAMIC_TYPE_TMP_BUFFER);
-        list = next;
-    }
-}
-
-/* Point authKeyIdHash at the issuer found by AKID issuer and serial when the
- * key identifier does not name a CA in table. */
-static void cm_restore_apply_akid(Signer** table, CmRestoreAkid* list)
-{
-    for (; list != NULL; list = list->next) {
-        Signer* signer = list->signer;
-        Signer* found = NULL;
-        int row;
-
-        if (signer->authKeyIdSet) {
-            int named = 0;
-
-            for (row = 0; row < CA_TABLE_SIZE && !named; row++) {
-                Signer* s;
-
-                for (s = table[row]; s != NULL; s = s->next) {
-                    if (XMEMCMP(s->subjectKeyIdHash, signer->authKeyIdHash,
-                            SIGNER_DIGEST_SIZE) == 0) {
-                        named = 1;
-                        break;
-                    }
-                }
-            }
-            /* The key identifier already selects a CA. Keep it. */
-            if (named)
-                continue;
-        }
-
-        for (row = 0; row < CA_TABLE_SIZE && found == NULL; row++) {
-            Signer* s;
-
-            for (s = table[row]; s != NULL; s = s->next) {
-                if (XMEMCMP(s->issuerNameHash, list->issuerHash,
-                            SIGNER_DIGEST_SIZE) == 0 &&
-                        XMEMCMP(s->serialHash, list->serialHash,
-                            SIGNER_DIGEST_SIZE) == 0) {
-                    found = s;
-                    break;
-                }
-            }
-        }
-        if (found != NULL && found != signer) {
-            XMEMCPY(signer->authKeyIdHash, found->subjectKeyIdHash,
-                SIGNER_DIGEST_SIZE);
-            signer->authKeyIdSet = 1;
-        }
-    }
-}
-#endif /* WOLFSSL_AKID_NAME && !NO_SKID && !IGNORE_NAME_CONSTRAINTS */
 
 /* Rebuild a Signer from the DER encoding of a CA certificate.
  *
@@ -1490,12 +1425,7 @@ static void cm_restore_apply_akid(Signer** table, CmRestoreAkid* list)
  * @return  Negative value on parse error.
  */
 static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte* derBuf,
-    word32 derSz, byte type, Signer** pSigner
-#if defined(WOLFSSL_AKID_NAME) && !defined(NO_SKID) && \
-    !defined(IGNORE_NAME_CONSTRAINTS)
-    , CmRestoreAkid** akids
-#endif
-    )
+    word32 derSz, byte type, Signer** pSigner)
 {
     int         ret;
     Signer*     signer = NULL;
@@ -1544,36 +1474,6 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte* derBuf,
             }
             ret = FillSigner(signer, cert, type, der);
         }
-    #if defined(WOLFSSL_AKID_NAME) && !defined(NO_SKID) && \
-        !defined(IGNORE_NAME_CONSTRAINTS)
-        if (ret == 0 && cert->extAuthKeyIdIssuer != NULL &&
-                cert->extAuthKeyIdIssuerSz > 0 &&
-                cert->extAuthKeyIdIssuerSN != NULL &&
-                cert->extAuthKeyIdIssuerSNSz > 0) {
-            CmRestoreAkid* akid = (CmRestoreAkid*)XMALLOC(sizeof(CmRestoreAkid),
-                cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
-
-            if (akid == NULL) {
-                ret = MEMORY_E;
-            }
-            else {
-                XMEMSET(akid, 0, sizeof(*akid));
-                akid->signer = signer;
-                if (CalcHashId(cert->extAuthKeyIdIssuer,
-                            cert->extAuthKeyIdIssuerSz, akid->issuerHash) != 0 ||
-                        CalcHashId(cert->extAuthKeyIdIssuerSN,
-                            cert->extAuthKeyIdIssuerSNSz,
-                            akid->serialHash) != 0) {
-                    XFREE(akid, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
-                    ret = MEMORY_E;
-                }
-                else {
-                    akid->next = *akids;
-                    *akids = akid;
-                }
-            }
-        }
-    #endif
         FreeDecodedCert(cert);
     }
 
@@ -1605,12 +1505,7 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte* derBuf,
  * @return  Negative value on error.
  */
 static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
-    const byte* current, int listSz, const byte* end, Signer** table
-#if defined(WOLFSSL_AKID_NAME) && !defined(NO_SKID) && \
-    !defined(IGNORE_NAME_CONSTRAINTS)
-    , CmRestoreAkid** akids
-#endif
-    )
+    const byte* current, int listSz, const byte* end, Signer** table)
 {
     int ret = 0;
     int idx = 0;
@@ -1629,6 +1524,10 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
         byte    type = 0;
     #ifdef HAVE_OCSP
         byte    issuerKeyHash[KEYID_SIZE];
+    #endif
+    #ifdef CM_CACHE_AKID
+        byte    authKeyIdSet = 0;
+        byte    authKeyIdHash[SIGNER_DIGEST_SIZE];
     #endif
 
         /* Check bytes available for the fields that precede the DER. */
@@ -1650,6 +1549,12 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             XMEMCPY(issuerKeyHash, current + idx, KEYID_SIZE);
             idx += KEYID_SIZE;
         #endif
+        #ifdef CM_CACHE_AKID
+            authKeyIdSet = current[idx];
+            idx += 1;
+            XMEMCPY(authKeyIdHash, current + idx, SIGNER_DIGEST_SIZE);
+            idx += SIGNER_DIGEST_SIZE;
+        #endif
 
             /* Check bytes available for DER. */
             if ((derSz == 0) || ((word32)(end - (current + idx)) < derSz)) {
@@ -1659,12 +1564,7 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
         }
         if (ret == 0) {
             /* Rebuild Signer from certificate. */
-            ret = cm_restore_signer(cm, current + idx, derSz, type, &signer
-            #if defined(WOLFSSL_AKID_NAME) && !defined(NO_SKID) && \
-                !defined(IGNORE_NAME_CONSTRAINTS)
-                , akids
-            #endif
-                );
+            ret = cm_restore_signer(cm, current + idx, derSz, type, &signer);
         }
         if (ret == 0) {
             idx += (int)derSz;
@@ -1677,8 +1577,11 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
                 signer->maxPathLen = pathLen;
             }
         #ifdef HAVE_OCSP
-            /* Keep the saved hash when the issuer is not restored. */
             XMEMCPY(signer->issuerKeyHash, issuerKeyHash, KEYID_SIZE);
+        #endif
+        #ifdef CM_CACHE_AKID
+            signer->authKeyIdSet = (authKeyIdSet != 0);
+            XMEMCPY(signer->authKeyIdHash, authKeyIdHash, SIGNER_DIGEST_SIZE);
         #endif
         }
         if (ret == 0) {
@@ -1750,6 +1653,12 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
         #ifdef HAVE_OCSP
             XMEMCPY(current + added, list->issuerKeyHash, KEYID_SIZE);
             added += KEYID_SIZE;
+        #endif
+        #ifdef CM_CACHE_AKID
+            current[added] = (byte)list->authKeyIdSet;
+            added += 1;
+            XMEMCPY(current + added, list->authKeyIdHash, SIGNER_DIGEST_SIZE);
+            added += SIGNER_DIGEST_SIZE;
         #endif
 
             /* DER encoding of certificate. */
@@ -1975,152 +1884,6 @@ int CM_MemSaveCertCache(WOLFSSL_CERT_MANAGER* cm, void* mem, int sz, int* used)
     return ret;
 }
 
-
-/* These helpers are used only to copy an issuer key hash when the authority
- * key id can be checked. Other builds keep the hash saved with the CA. */
-#if defined(HAVE_OCSP) && !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
-/* Issuer name hash is present on Signer when any of these are enabled.
- * The same condition gates issuerNameHash in wolfcrypt/asn.h. */
-#if defined(HAVE_OCSP) || defined(HAVE_CRL) || defined(WOLFSSL_AKID_NAME) || \
-    !defined(IGNORE_NAME_CONSTRAINTS)
-    #define CM_SIGNER_HAS_ISSUER_HASH
-#endif
-
-#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
-/* Find a signer in table by subject key identifier.
- *
- * Does not lock. table is private to the restore.
- *
- * @param [in] table  CA table to search.
- * @param [in] skid   Subject key identifier hash.
- * @return  Matching signer, or NULL.
- */
-static Signer* cm_table_find_skid(Signer** table, const byte* skid)
-{
-    Signer* s = table[HashSigner(skid)];
-
-    while (s != NULL) {
-        if (XMEMCMP(skid, s->subjectKeyIdHash, SIGNER_DIGEST_SIZE) == 0) {
-            return s;
-        }
-        s = s->next;
-    }
-
-    return NULL;
-}
-#endif /* !NO_SKID && !IGNORE_NAME_CONSTRAINTS */
-
-#ifdef CM_SIGNER_HAS_ISSUER_HASH
-/* Find a signer in table by subject name hash.
- *
- * The row is selected by the subject key identifier when SKID is enabled,
- * so the name hash can sit in any row.
- *
- * Does not lock. table is private to the restore.
- *
- * @param [in] table     CA table to search.
- * @param [in] nameHash  Subject name hash.
- * @return  Matching signer, or NULL.
- */
-static Signer* cm_table_find_name(Signer** table, const byte* nameHash)
-{
-    int row;
-
-    for (row = 0; row < CA_TABLE_SIZE; row++) {
-        Signer* s = table[row];
-
-        while (s != NULL) {
-            if (XMEMCMP(nameHash, s->subjectNameHash, SIGNER_DIGEST_SIZE) == 0) {
-                return s;
-            }
-            s = s->next;
-        }
-    }
-
-    return NULL;
-}
-#endif
-
-/* Find the issuer of s in table.
- *
- * Matches the CA_TYPE lookup in ParseCert: an authority key identifier is
- * authoritative, and the name is used only when that identifier is absent.
- * Does not lock.
- *
- * @param [in] table  CA table to search.
- * @param [in] s      Signer whose issuer is required.
- * @return  Issuer signer, or NULL.
- */
-static Signer* cm_table_find_issuer(Signer** table, Signer* s)
-{
-    Signer* issuer = NULL;
-
-#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
-    if (s->authKeyIdSet) {
-        issuer = cm_table_find_skid(table, s->authKeyIdHash);
-#ifdef CM_SIGNER_HAS_ISSUER_HASH
-        if ((issuer != NULL) &&
-                (XMEMCMP(issuer->subjectNameHash, s->issuerNameHash,
-                         SIGNER_DIGEST_SIZE) != 0)) {
-            issuer = NULL;
-        }
-#endif
-        /* AKID is authoritative. Do not fall back to the name. */
-        return issuer;
-    }
-#endif
-
-#ifdef CM_SIGNER_HAS_ISSUER_HASH
-    issuer = cm_table_find_name(table, s->issuerNameHash);
-#else
-    (void)table;
-    (void)s;
-#endif
-
-    return issuer;
-}
-#endif /* HAVE_OCSP && !NO_SKID && !IGNORE_NAME_CONSTRAINTS */
-
-#ifdef HAVE_OCSP
-/* A CA that is not self-signed takes its issuer key hash from the restored
- * issuer when the authority key id can be checked. The hash saved in the
- * cache stays when that issuer is not in the table, and when the authority
- * key id cannot be checked: a name match can select the previous root during
- * a rollover. */
-static void cm_restore_apply_issuer_key_hash(Signer** table)
-{
-#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
-    int row;
-
-    for (row = 0; row < CA_TABLE_SIZE; row++) {
-        Signer* s = table[row];
-
-        while (s != NULL) {
-            Signer* issuer;
-
-            /* A name-only match can be the previous root during a key
-             * rollover. Copy the issuer key hash only when the authority
-             * key id selected the issuer. */
-            if (!s->selfSigned && s->authKeyIdSet) {
-                issuer = cm_table_find_issuer(table, s);
-                if ((issuer != NULL) && (issuer != s)) {
-                    XMEMCPY(s->issuerKeyHash, issuer->subjectKeyHash,
-                        KEYID_SIZE);
-                }
-            }
-            s = s->next;
-        }
-    }
-#else
-    (void)table;
-#endif
-}
-#endif
-
-
-#undef CM_SIGNER_HAS_ISSUER_HASH
-
-
 /* Restore CA certificate table from memory,
  *
  * Locks CA table.
@@ -2142,10 +1905,6 @@ int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm, const void* mem, int sz)
     const byte*      end     = (const byte*)mem + sz;  /* don't go over */
     Signer**         table = NULL;
     int              signerCount = 0;
-#if defined(WOLFSSL_AKID_NAME) && !defined(NO_SKID) && \
-    !defined(IGNORE_NAME_CONSTRAINTS)
-    CmRestoreAkid*   akids = NULL;
-#endif
 
     WOLFSSL_ENTER("CM_MemRestoreCertCache");
 
@@ -2200,12 +1959,7 @@ int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm, const void* mem, int sz)
         for (i = 0; i < CA_TABLE_SIZE; ++i) {
             /* Restore a row from memory. */
             int added = cm_restore_cert_row(cm, current, hdr->columns[i], end,
-                table
-            #if defined(WOLFSSL_AKID_NAME) && !defined(NO_SKID) && \
-                !defined(IGNORE_NAME_CONSTRAINTS)
-                , &akids
-            #endif
-                );
+                table);
             /* Bail on error. */
             if (added < 0) {
                 WOLFSSL_MSG("cm_restore_cert_row error");
@@ -2216,18 +1970,6 @@ int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm, const void* mem, int sz)
             current += added;
         }
     }
-
-#if defined(WOLFSSL_AKID_NAME) && !defined(NO_SKID) && \
-    !defined(IGNORE_NAME_CONSTRAINTS)
-    if (ret == WOLFSSL_SUCCESS)
-        cm_restore_apply_akid(table, akids);
-    cm_restore_free_akid(akids, cm->heap);
-#endif
-#ifdef HAVE_OCSP
-    if (ret == WOLFSSL_SUCCESS) {
-        cm_restore_apply_issuer_key_hash(table);
-    }
-#endif
 
     /* Lock CA table. */
     if ((ret == WOLFSSL_SUCCESS) && (wc_LockMutex(&cm->caLock) != 0)) {

@@ -6198,6 +6198,145 @@ int test_wolfSSL_CertManager_cert_cache_bad_count(void)
 
 #if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
     !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_RSA) && defined(HAVE_ECC) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+static int test_cert_cache_load(WOLFSSL_CTX* ctx, const char* const* files,
+    int cnt)
+{
+    EXPECT_DECLS;
+    int i;
+
+    for (i = 0; i < cnt; i++) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, files[i], NULL),
+            WOLFSSL_SUCCESS);
+    }
+    return EXPECT_RESULT();
+}
+
+/* Restore the cache of ctx into a new context that already holds pre, then
+ * save again. The saved bytes match. */
+static int test_cert_cache_roundtrip(WOLFSSL_CTX* ctx, const char* const* pre,
+    int preCnt)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx2 = NULL;
+    byte* saved = NULL;
+    byte* again = NULL;
+    int sz = 0;
+    int used = 0;
+    int used2 = 0;
+
+    ExpectIntGT(sz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(saved = (byte*)XMALLOC((size_t)sz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(again = (byte*)XMALLOC((size_t)sz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, saved, sz, &used),
+        WOLFSSL_SUCCESS);
+
+    ExpectNotNull(ctx2 = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    if (ctx2 != NULL) {
+        wolfSSL_CTX_set_verify(ctx2, WOLFSSL_VERIFY_NONE, NULL);
+    }
+    if (preCnt > 0) {
+        ExpectIntEQ(test_cert_cache_load(ctx2, pre, preCnt), TEST_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx2, saved, used),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_get_cert_cache_memsize(ctx2), used);
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx2, again, sz, &used2),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(used2, used);
+    ExpectBufEQ(again, saved, used);
+
+    wolfSSL_CTX_free(ctx2);
+    XFREE(again, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(saved, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A restored cache saves to the bytes it was restored from. Issuers may be
+ * loaded before or after their CAs, into an empty manager or one that already
+ * holds certificates. */
+int test_wolfSSL_CertManager_cert_cache_roundtrip(void)
+{
+    EXPECT_DECLS;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_RSA) && defined(HAVE_ECC) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+    WOLFSSL_CTX* ctx = NULL;
+    const char* const issuersFirst[] = {
+        "./certs/ca-cert.pem",
+        "./certs/test-pathlen/chainJ-ICA4-pathlen2.pem",
+        "./certs/test-pathlen/chainJ-ICA3-no_pathlen.pem",
+        "./certs/test-pathlen/chainJ-ICA2-no_pathlen.pem",
+#ifndef IGNORE_NAME_CONSTRAINTS
+        "./certs/test/nc-ancestor/00-root-cert.pem",
+        "./certs/test/nc-ancestor/01-uri-permit-ca-cert.pem",
+#endif
+        "./certs/intermediate/ca-int-cert.pem",
+        "./certs/intermediate/ca-int2-cert.pem",
+        "./certs/ca-ecc-cert.pem",
+        "./certs/intermediate/ca-int-ecc-cert.pem",
+        "./certs/intermediate/ca-int2-ecc-cert.pem"
+    };
+    const char* const issuersLast[] = {
+        "./certs/intermediate/ca-int2-cert.pem",
+        "./certs/intermediate/ca-int-cert.pem",
+        "./certs/ca-cert.pem",
+        "./certs/test-pathlen/chainJ-ICA2-no_pathlen.pem",
+        "./certs/test-pathlen/chainJ-ICA3-no_pathlen.pem",
+        "./certs/test-pathlen/chainJ-ICA4-pathlen2.pem"
+    };
+    const char* const pre[] = {
+        "./certs/ca-cert.pem",
+        "./certs/test-pathlen/chainJ-ICA4-pathlen2.pem",
+        "./certs/ca-ecc-cert.pem",
+        "./certs/server-cert.pem"
+    };
+#if defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    byte* chainBuf = NULL;
+    size_t chainSz = 0;
+#endif
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(test_cert_cache_load(ctx, issuersFirst,
+        (int)XELEM_CNT(issuersFirst)), TEST_SUCCESS);
+#if defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    ExpectIntEQ(load_file("./certs/test/nc-ancestor/02-akid-name-ca-cert.pem",
+        &chainBuf, &chainSz), 0);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(
+        wolfSSL_CTX_GetCertManager(ctx), chainBuf, (sword32)chainSz,
+        WOLFSSL_FILETYPE_PEM, 0, WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS,
+        WOLFSSL_CHAIN_CA), WOLFSSL_SUCCESS);
+    XFREE(chainBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    ExpectIntEQ(test_cert_cache_roundtrip(ctx, NULL, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_cert_cache_roundtrip(ctx, pre, (int)XELEM_CNT(pre)),
+        TEST_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    if (ctx != NULL) {
+        wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_NONE, NULL);
+    }
+    ExpectIntEQ(test_cert_cache_load(ctx, issuersLast,
+        (int)XELEM_CNT(issuersLast)), TEST_SUCCESS);
+    ExpectIntEQ(test_cert_cache_roundtrip(ctx, NULL, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_cert_cache_roundtrip(ctx, pre, (int)XELEM_CNT(pre)),
+        TEST_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA) && \
     !defined(NO_SHA256) && \
     (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) && \
@@ -6353,12 +6492,11 @@ int test_wolfSSL_CertManagerPathLen_cert_cache(void)
         Signer* ica3 = test_cm_find_signer(cm, "chainJ-ICA3-no_pathlen");
         Signer* ica2 = test_cm_find_signer(cm, "chainJ-ICA2-no_pathlen");
 
-        /* ICA4 is absent, so ICA3 keeps the issuer key hash from the save. */
+        /* Both issuer key hashes are the ones in the save. */
         ExpectNotNull(ica3);
         if (ica3 != NULL) {
             ExpectIntEQ(XMEMCMP(ica3->issuerKeyHash, ica4Key, KEYID_SIZE), 0);
         }
-        /* ICA3 is present, so ICA2 takes that issuer's subject key hash. */
         ExpectNotNull(ica2);
         if (ica2 != NULL) {
             ExpectIntEQ(XMEMCMP(ica2->issuerKeyHash, ica3Key, KEYID_SIZE), 0);
