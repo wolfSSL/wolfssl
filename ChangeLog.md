@@ -99,6 +99,16 @@
   dimensions is rejected with `CACHE_MATCH_ERROR` instead of being copied in.
   A saved cache from an older release cannot be restored by this one.
 
+* **Behavioral change (SipHash on by default, keyed session cache hash)**:
+  SipHash is now enabled by default (off for FIPS, leanpsk, leantls and 16-bit
+  builds; `--disable-siphash` or `-DWOLFSSL_SIPHASH=no` turns it off).  With
+  it, `HashObject()` and the session cache hash with a random key made by
+  `wolfSSL_Init()`, which now fails if the key cannot be made.  The
+  `PERSIST_SESSION_CACHE` header stores that key and `WOLFSSL_CACHE_VERSION`
+  goes to 5, so images with an older version are rejected with
+  `CACHE_MATCH_ERROR`.  An image saved by a build that hashes with a key is
+  also rejected by a build that hashes without one, and the other way round.
+
 * **Behavioral change (CryptoCell RSA honours the padding scheme)**: the
   CryptoCell arms in `RsaPublicEncryptEx()`/`RsaPrivateDecryptEx()` chose the
   hardware on the operation direction and block type alone, so an OAEP, PSS or
