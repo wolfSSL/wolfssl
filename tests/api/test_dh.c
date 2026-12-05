@@ -1060,6 +1060,7 @@ int test_wc_DhGenerateParams_and_ExportRaw(void)
     byte pOut[TEST_DH_BUF_SIZE], qOut[TEST_DH_BUF_SIZE];
     byte gOut[TEST_DH_BUF_SIZE];
     word32 pSz, qSz, gSz;
+    int i;
 
     XMEMSET(&dh, 0, sizeof(dh));
 
@@ -1072,10 +1073,15 @@ int test_wc_DhGenerateParams_and_ExportRaw(void)
     ExpectIntEQ(wc_DhGenerateParams(&rng, 1024, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
-    ExpectIntEQ(wc_DhGenerateParams(&rng, 1024, &dh), 0);
-    /* Generate again into the same key; the first values must be released,
-     * not orphaned. */
-    ExpectIntEQ(wc_DhGenerateParams(&rng, 1024, &dh), 0);
+    /* Generate twice into the same key: g must have order q each time, and
+     * the first values must be released, not orphaned. */
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(wc_DhGenerateParams(&rng, 1024, &dh), 0);
+        pSz = sizeof(pOut); qSz = sizeof(qOut); gSz = sizeof(gOut);
+        ExpectIntEQ(wc_DhExportParamsRaw(&dh, pOut, &pSz, qOut, &qSz, gOut,
+            &gSz), 0);
+        ExpectIntEQ(wc_DhCheckPubKey_ex(&dh, gOut, gSz, qOut, qSz), 0);
+    }
 
     /* bad args */
     pSz = sizeof(pOut); qSz = sizeof(qOut); gSz = sizeof(gOut);

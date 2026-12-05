@@ -3309,8 +3309,7 @@ int wc_DhGenerateParams(WC_RNG *rng, int modSz, DhKey *dh)
 #else
     mp_int tmp[1], tmp2[2];
 #endif
-    word32  groupSz = 0, bufSz = 0,
-            primeCheckCount = 0;
+    word32  groupSz = 0, bufSz = 0;
     int     primeCheck = MP_NO,
             ret = 0;
 #ifdef WOLFSSL_NO_MALLOC
@@ -3465,8 +3464,9 @@ int wc_DhGenerateParams(WC_RNG *rng, int modSz, DhKey *dh)
                 /* p += 2q */
                 if (mp_add(tmp, &dh->p, &dh->p) != MP_OKAY)
                     ret = MP_ADD_E;
-                else
-                    primeCheckCount++;
+                /* tmp2 += 2, to keep p = (q * tmp2) + 1 */
+                else if (mp_add_d(tmp2, 2, tmp2) != MP_OKAY)
+                    ret = MP_ADD_E;
             }
 
             if (ret != 0 || primeCheck == MP_YES)
@@ -3477,14 +3477,6 @@ int wc_DhGenerateParams(WC_RNG *rng, int modSz, DhKey *dh)
                 break;
             WC_RELAX_LONG_LOOP();
         };
-    }
-
-    /* tmp2 += (2*loop_check_prime)
-     * to have p = (q * tmp2) + 1 prime
-     */
-    if ((ret == 0) && (primeCheckCount)) {
-        if (mp_add_d(tmp2, 2 * primeCheckCount, tmp2) != MP_OKAY)
-            ret = MP_ADD_E;
     }
 
     /* find a value g for which g^tmp2 != 1 */
