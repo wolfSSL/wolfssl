@@ -47335,11 +47335,18 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (sess != NULL) {
             byte bogusID[ID_LEN];
             byte bogusIDSz = ssl->session->sessionIDSz;
+            int exDataMode = SESSION_DUP_EX_DATA_TRANSFER;
             XMEMCPY(bogusID, ssl->session->sessionID, ID_LEN);
             /* Failure here should not interrupt the resumption. We already have
              * all the cipher material we need in `it` */
             WOLFSSL_MSG("Copying in session from passed in arg");
-            (void)wolfSSL_DupSession(sess, ssl->session, 1);
+#ifdef HAVE_EX_DATA
+            /* Only the cache keeps a copy of the ex_data */
+            if (sess->type == WOLFSSL_SESSION_TYPE_CACHE || !sess->ownExData)
+                exDataMode = SESSION_DUP_EX_DATA_CLEAR;
+#endif
+            (void)wolfSSL_DupSession(sess, ssl->session, 1, exDataMode,
+                                     NULL, NULL, NULL);
             /* Restore the fake ID */
             XMEMCPY(ssl->session->sessionID, bogusID, ID_LEN);
             ssl->session->sessionIDSz= bogusIDSz;

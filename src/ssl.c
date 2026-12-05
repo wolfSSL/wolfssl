@@ -9097,16 +9097,19 @@ void crypto_ex_cb_setup_new_data(void *new_obj, CRYPTO_EX_cb_ctx* cb_ctx,
     }
 }
 
+/* out must hold only its own data, never in's. Only slots with a dup callback
+ * are written, so on failure out still holds only what it owns. */
 int crypto_ex_cb_dup_data(const WOLFSSL_CRYPTO_EX_DATA *in,
         WOLFSSL_CRYPTO_EX_DATA *out, CRYPTO_EX_cb_ctx* cb_ctx)
 {
     int idx = 0;
-    for (; cb_ctx != NULL; idx++, cb_ctx = cb_ctx->next) {
+
+    for (; cb_ctx != NULL && idx < MAX_EX_DATA;
+            idx++, cb_ctx = cb_ctx->next) {
         if (cb_ctx->dup_func != NULL) {
             void* ptr = wolfSSL_CRYPTO_get_ex_data(in, idx);
-            if (!cb_ctx->dup_func(out, in,
-                    &ptr, idx,
-                    cb_ctx->ctx_l, cb_ctx->ctx_ptr)) {
+            if (!cb_ctx->dup_func(out, in, &ptr, idx, cb_ctx->ctx_l,
+                    cb_ctx->ctx_ptr)) {
                 return WOLFSSL_FAILURE;
             }
             wolfSSL_CRYPTO_set_ex_data(out, idx, ptr);
