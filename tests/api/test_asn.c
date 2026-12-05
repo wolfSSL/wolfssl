@@ -9033,7 +9033,7 @@ int test_asn_sig_unused_bits(void)
     int type;
 
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
-    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, caCertFile, NULL),
         WOLFSSL_SUCCESS);
 
     for (i = 0; i < sizeof(files) / sizeof(*files); i++) {
@@ -9054,9 +9054,13 @@ int test_asn_sig_unused_bits(void)
                 ExpectIntEQ(wc_CheckCertSignature(der, (word32)derSz, NULL,
                     cm), pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : 0);
             #endif
+            #if !defined(NO_WOLFSSL_CLIENT) || \
+                !defined(WOLFSSL_NO_CLIENT_AUTH) || defined(OPENSSL_EXTRA)
                 ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der,
                     (long)derSz, WOLFSSL_FILETYPE_ASN1),
-                    pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : WOLFSSL_SUCCESS);
+                    pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) :
+                    (int)WOLFSSL_SUCCESS);
+            #endif
             }
         }
         XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -9071,13 +9075,13 @@ int test_asn_sig_unused_bits(void)
         }
         ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, der, (long)derSz,
             WOLFSSL_FILETYPE_ASN1),
-            pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : WOLFSSL_SUCCESS);
+            pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : (int)WOLFSSL_SUCCESS);
     }
     XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     der = NULL;
 #endif
 
-#if defined(HAVE_OCSP) && defined(OPENSSL_EXTRA)
+#if defined(HAVE_OCSP) && defined(OPENSSL_EXTRA) && !defined(NO_SHA)
     {
         OcspResponse* resp = NULL;
         const unsigned char* p;
@@ -9111,7 +9115,7 @@ int test_asn_sig_unused_bits(void)
     }
 #endif
 
-#ifdef WOLFSSL_ACERT
+#if defined(WOLFSSL_ACERT) && defined(WOLFSSL_PEM_TO_DER)
     {
         DerBuffer* acertDer = NULL;
         DerBuffer* keyDer = NULL;

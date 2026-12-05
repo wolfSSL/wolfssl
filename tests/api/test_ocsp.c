@@ -1678,9 +1678,7 @@ int test_ocsp_status_request_scr(void)
 
 #if defined(HAVE_OCSP) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) &&     \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(WOLFSSL_NO_TLS12) &&  \
-    !defined(NO_PSK) && defined(HAVE_ECC) && defined(HAVE_AES_CBC) &&          \
-    !defined(NO_AES) && defined(WOLFSSL_AES_128) && !defined(NO_SHA256) &&     \
-    !defined(NO_HMAC)
+    defined(HAVE_ECC) && defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA256)
 static const byte test_ocsp_psk_key[] = {
     0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
     0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f
