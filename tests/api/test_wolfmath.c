@@ -1751,3 +1751,176 @@ int test_mp_exptmod_neg_base(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_exptmod_neg_base */
+
+#if defined(USE_FAST_MATH) && defined(WOLFSSL_PUBLIC_MP) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_SMALL_STACK)
+/* Only the exponentiation table spans more than one fp_int on the heap when
+ * small stack is off. Count those freed while still holding non-zero bytes. */
+#define FP_TABLE_TRACK_MAX 4
+static void*  fp_table_ptr[FP_TABLE_TRACK_MAX];
+static size_t fp_table_sz[FP_TABLE_TRACK_MAX];
+static int    fp_table_seen = 0;
+static int    fp_table_dirty = 0;
+
+static void* fp_table_malloc(size_t sz)
+{
+    int i;
+    void* p = malloc(sz);
+
+    if ((p != NULL) && (sz >= 2 * sizeof(fp_int))) {
+        for (i = 0; i < FP_TABLE_TRACK_MAX; i++) {
+            if (fp_table_ptr[i] == NULL) {
+                fp_table_ptr[i] = p;
+                fp_table_sz[i] = sz;
+                fp_table_seen++;
+                break;
+            }
+        }
+    }
+    return p;
+}
+
+static void fp_table_free(void* p)
+{
+    int i;
+    size_t j;
+
+    for (i = 0; i < FP_TABLE_TRACK_MAX; i++) {
+        if ((p != NULL) && (fp_table_ptr[i] == p)) {
+            for (j = 0; j < fp_table_sz[i]; j++) {
+                if (((byte*)p)[j] != 0) {
+                    fp_table_dirty++;
+                    break;
+                }
+            }
+            fp_table_ptr[i] = NULL;
+            break;
+        }
+    }
+    free(p);
+}
+
+static void* fp_table_realloc(void* p, size_t sz)
+{
+    return realloc(p, sz);
+}
+#endif
+
+/*
+ * Testing that the fastmath windowed exponentiation wipes its table of powers
+ * before freeing it.
+ */
+int test_mp_exptmod_nct_zeroize(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_FAST_MATH) && defined(WOLFSSL_PUBLIC_MP) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_SMALL_STACK)
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    mp_int g;
+    mp_int x;
+    mp_int p;
+    mp_int y;
+    byte   val[128];
+
+    XMEMSET(&g, 0, sizeof(mp_int));
+    XMEMSET(&x, 0, sizeof(mp_int));
+    XMEMSET(&p, 0, sizeof(mp_int));
+    XMEMSET(&y, 0, sizeof(mp_int));
+    XMEMSET(fp_table_ptr, 0, sizeof(fp_table_ptr));
+    fp_table_seen = 0;
+    fp_table_dirty = 0;
+
+    ExpectIntEQ(mp_init_multi(&g, &x, &p, &y, NULL, NULL), MP_OKAY);
+    XMEMSET(val, 0xFF, sizeof(val));
+    ExpectIntEQ(mp_read_unsigned_bin(&p, val, (word32)sizeof(val)), MP_OKAY);
+    XMEMSET(val, 0xC3, sizeof(val));
+    ExpectIntEQ(mp_read_unsigned_bin(&x, val, (word32)sizeof(val)), MP_OKAY);
+    XMEMSET(val, 0xA5, sizeof(val));
+    ExpectIntEQ(mp_read_unsigned_bin(&g, val, (word32)sizeof(val)), MP_OKAY);
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
+    ExpectIntEQ(wolfSSL_SetAllocators(fp_table_malloc, fp_table_free,
+        fp_table_realloc), 0);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &y), MP_OKAY);
+    (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+
+    ExpectIntGT(fp_table_seen, 0);
+    ExpectIntEQ(fp_table_dirty, 0);
+
+    mp_clear(&g);
+    mp_clear(&x);
+    mp_clear(&p);
+    mp_clear(&y);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * Testing that the constant time Montgomery reduction gives the same result
+ * as the variable time one.
+ */
+int test_mp_montgomery_reduce_ct(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_FAST_MATH) && defined(WOLFSSL_PUBLIC_MP) && !defined(WC_NO_RNG)
+    WC_RNG   rng;
+    mp_int   m;
+    mp_int   a;
+    mp_int   b;
+    mp_int   r;
+    mp_digit mp = 0;
+    byte     val[256];
+    word32   len;
+    int      i;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&m, 0, sizeof(mp_int));
+    XMEMSET(&a, 0, sizeof(mp_int));
+    XMEMSET(&b, 0, sizeof(mp_int));
+    XMEMSET(&r, 0, sizeof(mp_int));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(mp_init_multi(&m, &a, &b, &r, NULL, NULL), MP_OKAY);
+
+    for (i = 0; (i < 64) && EXPECT_SUCCESS(); i++) {
+        /* Odd modulus of a varying length, 2048 bits at most. */
+        len = (word32)sizeof(val) - (word32)(i % 4) * 32;
+        ExpectIntEQ(wc_RNG_GenerateBlock(&rng, val, sizeof(val)), 0);
+        val[0] |= 0x80;
+        val[len - 1] |= 0x01;
+        ExpectIntEQ(mp_read_unsigned_bin(&m, val, len), MP_OKAY);
+        ExpectIntEQ(mp_montgomery_setup(&m, &mp), MP_OKAY);
+
+        /* a = x * y with x and y less than m. */
+        ExpectIntEQ(wc_RNG_GenerateBlock(&rng, val, sizeof(val)), 0);
+        ExpectIntEQ(mp_read_unsigned_bin(&a, val, sizeof(val)), MP_OKAY);
+        ExpectIntEQ(mp_mod(&a, &m, &a), MP_OKAY);
+        ExpectIntEQ(wc_RNG_GenerateBlock(&rng, val, sizeof(val)), 0);
+        ExpectIntEQ(mp_read_unsigned_bin(&b, val, sizeof(val)), MP_OKAY);
+        ExpectIntEQ(mp_mod(&b, &m, &b), MP_OKAY);
+        if ((i % 8) == 0) {
+            /* Small values exercise the carry handling. */
+            mp_set(&b, (mp_digit)(i + 1));
+        }
+        ExpectIntEQ(mp_mul(&a, &b, &a), MP_OKAY);
+        ExpectIntEQ(mp_copy(&a, &r), MP_OKAY);
+
+        ExpectIntEQ(mp_montgomery_reduce_ex(&a, &m, mp, 0), MP_OKAY);
+        ExpectIntEQ(mp_montgomery_reduce_ct(&r, &m, mp), MP_OKAY);
+        ExpectIntEQ(mp_cmp(&a, &r), MP_EQ);
+    }
+
+    mp_clear(&m);
+    mp_clear(&a);
+    mp_clear(&b);
+    mp_clear(&r);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+    return EXPECT_RESULT();
+}
