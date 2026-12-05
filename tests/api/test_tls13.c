@@ -6217,6 +6217,127 @@ int test_tls13_mlkem_bad_key_share(void)
     return EXPECT_RESULT();
 }
 
+#if defined(TEST_TLS13_MLKEM_BAD_KEY_SHARE_ENABLED) && \
+    defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_FIND) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+#define TEST_TLS13_KEM_FAIL_ENABLED
+#define TEST_TLS13_KEM_FAIL_DEVID 0x4b454d44
+
+typedef struct TestTls13KemFail {
+    int type;
+    int calls;
+} TestTls13KemFail;
+
+static int test_tls13_kem_fail_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    TestTls13KemFail* fail = (TestTls13KemFail*)ctx;
+
+    (void)devId;
+
+    if ((info->algo_type == WC_ALGO_TYPE_PK) &&
+            (info->pk.type == fail->type)) {
+        fail->calls++;
+        return WC_HW_E;
+    }
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+
+/* Fail the KEM operation pkType on the client or server and check the peer
+ * receives a fatal internal_error. */
+static int test_tls13_mlkem_kem_failure_once(int group, int pkType,
+    int serverSide)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    WOLFSSL *ssl_tx = NULL;
+    WOLFSSL *ssl_rx = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    TestTls13KemFail fail;
+    int ret;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    fail.type = WC_PK_TYPE_NONE;
+    fail.calls = 0;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_KEM_FAIL_DEVID,
+        test_tls13_kem_fail_cb, &fail), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ssl_tx = serverSide ? ssl_s : ssl_c;
+    ssl_rx = serverSide ? ssl_c : ssl_s;
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_tx, TEST_TLS13_KEM_FAIL_DEVID),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+    do {
+        ret = wolfSSL_UseKeyShare(ssl_c, (word16)group);
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
+            wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW);
+    #endif
+    } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
+    ExpectIntEQ(ret, WOLFSSL_SUCCESS);
+    /* Armed after key generation, whose pairwise check may decapsulate. */
+    fail.type = pkType;
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(fail.calls, 1);
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_tx, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.code, internal_error);
+    ExpectIntEQ(h.last_tx.level, alert_fatal);
+    ExpectIntEQ(wolfSSL_negotiate(ssl_rx), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_rx, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_rx.code, internal_error);
+    ExpectIntEQ(h.last_rx.level, alert_fatal);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS13_KEM_FAIL_DEVID);
+    return EXPECT_RESULT();
+}
+
+static int test_tls13_mlkem_kem_failure_group(int group)
+{
+    EXPECT_DECLS;
+    ExpectIntEQ(test_tls13_mlkem_kem_failure_once(group,
+        WC_PK_TYPE_PQC_KEM_DECAPS, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_mlkem_kem_failure_once(group,
+        WC_PK_TYPE_PQC_KEM_ENCAPS, 1), TEST_SUCCESS);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_mlkem_kem_failure(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_KEM_FAIL_ENABLED
+#ifdef TEST_TLS13_BAD_KS_ML_KEM_768
+    ExpectIntEQ(test_tls13_mlkem_kem_failure_group(WOLFSSL_ML_KEM_768),
+        TEST_SUCCESS);
+#endif
+#if defined(TEST_TLS13_BAD_KS_X25519MLKEM768)
+    ExpectIntEQ(test_tls13_mlkem_kem_failure_group(WOLFSSL_X25519MLKEM768),
+        TEST_SUCCESS);
+#elif defined(TEST_TLS13_BAD_KS_SECP256R1MLKEM768)
+    ExpectIntEQ(test_tls13_mlkem_kem_failure_group(WOLFSSL_SECP256R1MLKEM768),
+        TEST_SUCCESS);
+#elif defined(TEST_TLS13_BAD_KS_SECP384R1MLKEM1024)
+    ExpectIntEQ(test_tls13_mlkem_kem_failure_group(WOLFSSL_SECP384R1MLKEM1024),
+        TEST_SUCCESS);
+#elif defined(TEST_TLS13_BAD_KS_X448MLKEM768)
+    ExpectIntEQ(test_tls13_mlkem_kem_failure_group(WOLFSSL_X448MLKEM768),
+        TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) &&                           \
     defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET)
 static int test_tls13_read_until_write_ok(WOLFSSL* ssl, void* buf, int bufLen)
