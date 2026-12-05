@@ -332,7 +332,7 @@ static int psa_ecc_sign_cb(WOLFSSL* ssl, const unsigned char* input,
 }
 
 static int psa_ecc_decode_public_key(const uint8_t *key, word32 key_length,
-                                     psa_key_id_t *key_id,
+                                     psa_key_id_t *key_id, size_t *key_size,
                                      psa_algorithm_t hash_algo)
 {
     uint8_t raw_key[(MAX_ECC_BYTES * 2) + 1];
@@ -377,6 +377,7 @@ static int psa_ecc_decode_public_key(const uint8_t *key, word32 key_length,
         goto exit;
     }
 
+    *key_size = ecc_curve_size;
     ret = 0;
 
 exit:
@@ -384,13 +385,21 @@ exit:
     return ret;
 }
 
+/* Moves the len bytes at the start of buf to its end, zero filling the rest */
+static void psa_ecc_zero_extend(uint8_t *buf, word32 len, size_t size)
+{
+    XMEMMOVE(buf + size - len, buf, len);
+    XMEMSET(buf, 0, size - len);
+}
+
 static int psa_ecc_verify_cb(WOLFSSL* ssl, const byte* sig, word32 sig_length,
                              const byte* hash, word32 hash_length,
                              const byte* key, word32 key_length,
                              int* result, void* ctx)
 {
-    uint8_t raw_signature[MAX_ECC_BYTES * 2], *s;
+    uint8_t raw_signature[MAX_ECC_BYTES * 2];
     psa_key_id_t tmp_key;
+    size_t key_size;
     word32 r_len, s_len;
     psa_status_t status;
     psa_algorithm_t hash_algo;
@@ -407,23 +416,24 @@ static int psa_ecc_verify_cb(WOLFSSL* ssl, const byte* sig, word32 sig_length,
     if (hash_algo == PSA_ALG_NONE)
         return BAD_FUNC_ARG;
 
-    ret = psa_ecc_decode_public_key(key, key_length, &tmp_key, hash_algo);
+    ret = psa_ecc_decode_public_key(key, key_length, &tmp_key, &key_size,
+                                    hash_algo);
     if (ret != 0)
         return ret;
 
-    r_len = s_len = MAX_ECC_BYTES;
-    s = raw_signature + r_len;
+    /* PSA takes r and s each zero extended to the key size */
+    r_len = s_len = (word32)key_size;
     ret = wc_ecc_sig_to_rs(sig, sig_length, raw_signature, &r_len,
-                           s, &s_len);
+                           raw_signature + key_size, &s_len);
     if (ret != 0)
         goto exit;
 
-    /* coalescence of r and s in the buffer */
-    XMEMMOVE(raw_signature + r_len, s, s_len);
+    psa_ecc_zero_extend(raw_signature, r_len, key_size);
+    psa_ecc_zero_extend(raw_signature + key_size, s_len, key_size);
 
     PSA_LOCK();
     status = psa_verify_hash(tmp_key, PSA_ALG_ECDSA(hash_algo), hash,
-                             hash_length, raw_signature, r_len + s_len);
+                             hash_length, raw_signature, key_size * 2);
     PSA_UNLOCK();
 
     if (status == PSA_SUCCESS) {
