@@ -224,6 +224,16 @@ SHA2-384, SHA2-512) to the SE050. This is MUCH slower than using wolfCrypt
 software cryptography due to the I2C communication channel. This support is
 disabled by default unless this define explicitly enables it.
 
+The SHA-256 or SHA-512 inside wolfCrypt's Hash DRBG stays in software either
+way, so the DRBG state (V, C and seed material) never crosses the I2C bus and
+generating random data sends no commands to the SE050.
+
+The SE050 keeps no intermediate digest, so the raw hash accessors
+(`wc_ShaFinalRaw()`, `wc_Sha512FinalRaw()`, `wc_Sha256FinalRaw()` and the
+`wc_Sha*Transform()` functions) return `NOT_COMPILED_IN` for a hash on the
+SE050. This define therefore also defines `WOLFSSL_NO_HASH_RAW`, so TLS, LMS
+and XMSS use the full hash calls.
+
 **`WOLFSSL_SE050_CRYPT`**
 
 wolfSSL supports offloading symmetric crypto operations (AES-ECB/CBC) to the
@@ -581,6 +591,35 @@ Do not call another `wc_se050_*` function, or a wolfCrypt operation that the
 build routes to the SE05x, while holding this lock; those acquire it
 internally. wolfCrypt operations on other hardware, such as an on-chip
 accelerator, do not take this lock and may be used while it is held.
+
+### SE05x Sessions and fork()
+
+A child created with `fork()` inherits the parent's SE05x session: the
+transport file descriptor, the T=1 protocol state and, with Platform SCP03,
+the secure channel state. If both processes sent commands on it, the commands
+would interleave and break the session for both. The child also inherits the
+SE05x mutex, possibly locked by a parent thread that does not exist in the
+child.
+
+On systems with `getpid()`, the port records which process configured the
+session and refuses the session in any other process. In a forked child,
+`wc_se050_lock()` and every wolfCrypt operation that the build routes to the
+SE05x fail with an error (for example `BAD_STATE_E`, `BAD_MUTEX_E` or
+`WC_HW_E`) and send nothing. The parent's session is not affected. Without
+`WOLFSSL_SE050_NO_TRNG` this includes the seed, so a child cannot reseed or
+draw from a `WC_RNG` in those builds either. The DRBG's own hash runs in
+software, also with `WOLFSSL_SE050_HASH`, so it does not stop a child.
+
+A child that needs the SE05x must set up its own session, and only once the
+parent no longer uses its session (for example after the parent of a
+daemonizing `fork()` has exited):
+
+- With `WOLFSSL_SE050_INIT`, call `wc_se050_close()` (or `wolfCrypt_Cleanup()`
+  for the last reference) in the child. In a child this discards the inherited
+  session without sending anything. Then call `wc_se050_init()` or
+  `wc_se050_init_ex()`, or `wolfCrypt_Init()`, to open a new one.
+- With an application session, open a new one through the middleware and pass
+  it to `wc_se050_set_config()` in the child.
 
 ### wolfSSL SE050 Key Generation
 

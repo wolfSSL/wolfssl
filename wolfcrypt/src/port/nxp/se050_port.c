@@ -55,11 +55,27 @@
 
 #include <wolfssl/wolfcrypt/port/nxp/se050_port.h>
 
+#if defined(HAVE_GETPID) && !defined(WOLFSSL_NO_GETPID)
+    /* getpid(), to keep a fork() child off the parent's session */
+    #include <unistd.h>
+    #define SE050_FORK_CHECK
+#endif
+
 #ifdef WOLFSSL_SE050_INIT
     #ifndef SE050_DEFAULT_PORT
     #define SE050_DEFAULT_PORT "/dev/i2c-1"
     #endif
 
+    /* With the wolfSSL host crypto, ex_sss_boot.h includes the middleware's
+     * fsl_sss_wolfssl_types.h, which includes <wolfssl/options.h>. This file
+     * is a library object configured through CFLAGS and settings.h has
+     * already run, so options.h would put back macros that settings.h
+     * removed, such as WOLFSSL_SMALL_STACK_CACHE without WOLFSSL_SMALL_STACK.
+     * Headers first read after that point (ecc.h) would then lay out their
+     * structs differently from the rest of the library. */
+    #ifndef WOLFSSL_NO_OPTIONS_H
+        #define WOLFSSL_NO_OPTIONS_H
+    #endif
     #include "ex_sss_boot.h"
     #if defined(SSS_HAVE_SE05X_AUTH_PLATFSCP03) && \
         SSS_HAVE_SE05X_AUTH_PLATFSCP03
@@ -124,6 +140,26 @@ static int se050MutexInit = 0;
 #endif
 #endif /* !SINGLE_THREADED */
 
+#ifdef SE050_FORK_CHECK
+/* The process that configured the session, 0 while none is configured.
+ * A fork() child inherits the session (transport fd, T=1 sequence state and
+ * any SCP03 MAC chain) along with se050Mutex, which may be locked by a
+ * parent thread that does not exist in the child. The child must touch
+ * neither: its APDUs would interleave with the parent's on the one session,
+ * and the inherited mutex might never be released. */
+static pid_t se050OwnerPid = 0;
+#endif
+
+/* Nonzero in a fork() child of the process that configured the session. */
+static int se050_in_fork_child(void)
+{
+#ifdef SE050_FORK_CHECK
+    return (se050OwnerPid != 0) && (se050OwnerPid != getpid());
+#else
+    return 0;
+#endif
+}
+
 static int se050_mutex_init(void)
 {
     int ret = 0;
@@ -138,6 +174,25 @@ static int se050_mutex_init(void)
     return ret;
 }
 
+#ifdef SE050_FORK_CHECK
+/* Give a fork() child a fresh port mutex. Its inherited copy may be locked
+ * by a thread that exists only in the parent, and nothing in the child can
+ * be holding it: wc_se050_lock() refuses the child until it has a session of
+ * its own. */
+static int se050_mutex_reset(void)
+{
+    int ret = 0;
+#ifndef SINGLE_THREADED
+    XMEMSET(&se050Mutex, 0, sizeof(se050Mutex));
+    ret = wc_InitMutex(&se050Mutex);
+#ifndef WOLFSSL_MUTEX_INITIALIZER
+    se050MutexInit = (ret == 0) ? 1 : 0;
+#endif
+#endif
+    return ret;
+}
+#endif /* SE050_FORK_CHECK */
+
 int wc_se050_set_config(sss_session_t *pSession, sss_key_store_t *pHostKeyStore,
     sss_key_store_t *pKeyStore)
 {
@@ -146,7 +201,16 @@ int wc_se050_set_config(sss_session_t *pSession, sss_key_store_t *pHostKeyStore,
     if ((pSession == NULL) || (pKeyStore == NULL)) {
         return BAD_FUNC_ARG;
     }
-    ret = se050_mutex_init();
+#ifdef SE050_FORK_CHECK
+    if (se050_in_fork_child()) {
+        /* A fork() child adopting a session of its own. */
+        ret = se050_mutex_reset();
+    }
+    else
+#endif
+    {
+        ret = se050_mutex_init();
+    }
     if (ret != 0) {
         return ret;
     }
@@ -156,6 +220,9 @@ int wc_se050_set_config(sss_session_t *pSession, sss_key_store_t *pHostKeyStore,
     cfg_se050_i2c_pi = pSession;
     gHostKeyStore = pHostKeyStore;
     gKeyStore = pKeyStore;
+#ifdef SE050_FORK_CHECK
+    se050OwnerPid = getpid();
+#endif
 
     return 0;
 }
@@ -198,16 +265,22 @@ pSe05xSession_t wc_se050_get_se05x_session(void)
 
 int wc_se050_lock(void)
 {
-#ifdef SINGLE_THREADED
-    return 0;
-#else
+    int ret = 0;
+
+    /* Before the mutex is touched: in a fork() child it may be held by a
+     * thread that does not exist there. */
+    if (se050_in_fork_child()) {
+        WOLFSSL_MSG("SE05x session belongs to the parent process");
+        return BAD_STATE_E;
+    }
+#ifndef SINGLE_THREADED
     /* Make sure the mutex has been initialized */
-    int ret = se050_mutex_init();
+    ret = se050_mutex_init();
     if (ret == 0) {
         ret = wc_LockMutex(&se050Mutex);
     }
-    return ret;
 #endif
+    return ret;
 }
 
 void wc_se050_unlock(void)
@@ -699,6 +772,9 @@ static int se050_close_internal(int preservePortName)
     cfg_se050_i2c_pi = NULL;
     gHostKeyStore = NULL;
     gKeyStore = NULL;
+#ifdef SE050_FORK_CHECK
+    se050OwnerPid = 0;
+#endif
     XMEMSET(&gBootCtx, 0, sizeof(gBootCtx));
     wc_se050_unlock();
 #if defined(SE050_RUNTIME_SCP03) && \
@@ -712,8 +788,37 @@ static int se050_close_internal(int preservePortName)
     return 0;
 }
 
+#ifdef SE050_FORK_CHECK
+/* wc_se050_close() in a fork() child: forget the session inherited from the
+ * parent without sending anything. ex_sss_session_close() would end the
+ * transport session the parent is still using. The child's copies of the
+ * transport fd and of the middleware's allocations are left as they are. */
+static int se050_drop_inherited_session(void)
+{
+    if (cfg_se050_i2c_pi != &gBootCtx.session) {
+        return WC_NO_ERR_TRACE(BAD_STATE_E);
+    }
+    cfg_se050_i2c_pi = NULL;
+    gHostKeyStore = NULL;
+    gKeyStore = NULL;
+    se050OwnerPid = 0;
+    /* May hold SCP03 session state. */
+    ForceZero(&gBootCtx, sizeof(gBootCtx));
+#if defined(SE050_RUNTIME_SCP03) && \
+    defined(WOLFSSL_SE050_SCP03_ROTATE)
+    se050_free_port_name();
+#endif
+    return se050_mutex_reset();
+}
+#endif /* SE050_FORK_CHECK */
+
 int wc_se050_close(void)
 {
+#ifdef SE050_FORK_CHECK
+    if (se050_in_fork_child()) {
+        return se050_drop_inherited_session();
+    }
+#endif
     return se050_close_internal(0);
 }
 #endif
@@ -1187,7 +1292,10 @@ int se050_hash_copy(SE050_HASH_Context* src, SE050_HASH_Context* dst)
         dst->msg = (byte*)XMALLOC(src->used, dst->heap,
                                   DYNAMIC_TYPE_TMP_BUFFER);
         if (dst->msg == NULL) {
-            PRINTF("Tried to allocate %d bytes\n", dst->used);
+            WOLFSSL_MSG("se050_hash_copy: buffer allocation failed");
+            /* Leave dst empty rather than describing a buffer it lacks. */
+            dst->len = 0;
+            dst->used = 0;
             return MEMORY_E;
         }
         XMEMSET(dst->msg, 0, dst->used);
@@ -1208,8 +1316,14 @@ int se050_hash_update(SE050_HASH_Context* se050Ctx, const byte* data, word32 len
     byte* tmp = NULL;
     word32 usedSz = 0;
 
-    if (se050Ctx == NULL || (len > 0 && data == NULL) || (len == 0) ||
-        !WC_SAFE_SUM_WORD32(se050Ctx->used, len, usedSz)) {
+    if (se050Ctx == NULL || (len > 0 && data == NULL)) {
+        return BAD_FUNC_ARG;
+    }
+    /* A zero-length update is a valid no-op, as for the software hashes. */
+    if (len == 0) {
+        return 0;
+    }
+    if (!WC_SAFE_SUM_WORD32(se050Ctx->used, len, usedSz)) {
         return BAD_FUNC_ARG;
     }
 
@@ -1230,6 +1344,9 @@ int se050_hash_update(SE050_HASH_Context* se050Ctx, const byte* data, word32 len
             }
             XMEMSET(tmp, 0, usedSz);
             XMEMCPY(tmp, se050Ctx->msg, se050Ctx->used);
+            /* The buffered input may be secret (HMAC feeds key-derived pad
+             * blocks through here), so wipe it before releasing it. */
+            ForceZero(se050Ctx->msg, se050Ctx->len);
             XFREE(se050Ctx->msg, se050Ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
             se050Ctx->msg = tmp;
         }
@@ -1248,10 +1365,19 @@ int se050_hash_final(SE050_HASH_Context* se050Ctx, byte* hash, size_t digestLen,
     int          ret;
     sss_status_t status;
     sss_digest_t digest_ctx;
-    const byte*  data = se050Ctx->msg;
-    int          size = (se050Ctx->used) / SSS_BLOCK_SIZE;
-    int          leftover = (se050Ctx->used) % SSS_BLOCK_SIZE;
-    const byte*  blocks = data;
+    const byte*  data;
+    int          size;
+    int          leftover;
+    const byte*  blocks;
+
+    if (se050Ctx == NULL || hash == NULL) {
+        return BAD_FUNC_ARG;
+    }
+
+    data = se050Ctx->msg;
+    size = (int)(se050Ctx->used / SSS_BLOCK_SIZE);
+    leftover = (int)(se050Ctx->used % SSS_BLOCK_SIZE);
+    blocks = data;
 
     if (cfg_se050_i2c_pi == NULL) {
         return WC_HW_E;
@@ -1283,7 +1409,7 @@ int se050_hash_final(SE050_HASH_Context* se050Ctx, byte* hash, size_t digestLen,
 
     if (status == kStatus_SSS_Success) {
         /* reset state */
-        XFREE(se050Ctx->msg, se050Ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        se050_hash_free(se050Ctx);
         ret = se050_hash_init(se050Ctx, se050Ctx->heap);
     } else {
         ret = WC_HW_E;
@@ -1296,7 +1422,14 @@ int se050_hash_final(SE050_HASH_Context* se050Ctx, byte* hash, size_t digestLen,
 
 void se050_hash_free(SE050_HASH_Context* se050Ctx)
 {
-    XFREE(se050Ctx->msg, se050Ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    if (se050Ctx == NULL) {
+        return;
+    }
+    if (se050Ctx->msg != NULL) {
+        /* May hold secret input such as HMAC key-derived pad blocks. */
+        ForceZero(se050Ctx->msg, se050Ctx->len);
+        XFREE(se050Ctx->msg, se050Ctx->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
     se050Ctx->msg = NULL;
     se050Ctx->len  = 0;
     se050Ctx->used = 0;
@@ -1306,15 +1439,71 @@ void se050_hash_free(SE050_HASH_Context* se050Ctx)
 
 #if defined(WOLFSSL_SE050_CRYPT) && !defined(NO_AES)
 
+/* Set up a handle for the transient AES key object at keyId without sending
+ * any APDU. The port creates every AES key itself (se050_aes_set_key()), so
+ * it fills in the fields that sss_key_object_allocate_handle() would set
+ * (one CheckObjectExists APDU) or sss_key_object_get_handle() would read
+ * back (CheckObjectExists and ReadType, two APDUs). CipherOneShot and
+ * DeleteSecureObject only use the key ID, and the SE05x itself rejects an ID
+ * that does not exist or is not an AES key, so a bad ID still fails. */
+static sss_status_t se050_aes_key_object(sss_object_t* keyObject,
+    sss_key_store_t* keyStore, word32 keyId)
+{
+    sss_status_t status;
+
+    status = sss_key_store_context_init(keyStore, cfg_se050_i2c_pi);
+    if (status == kStatus_SSS_Success) {
+        status = sss_key_store_allocate(keyStore, SE050_KEYSTOREID_AES);
+    }
+    if (status == kStatus_SSS_Success) {
+        /* Zeroes the object: transient, no curve. */
+        status = sss_key_object_init(keyObject, keyStore);
+    }
+    if (status == kStatus_SSS_Success) {
+        keyObject->objectType = kSSS_KeyPart_Default;
+        keyObject->cipherType = kSSS_CipherType_AES;
+        keyObject->keyId      = keyId;
+    }
+
+    return status;
+}
+
+/* How many IDs se050_aes_set_key() tries before it gives up when objects
+ * already on the SE050 hold the IDs the allocator returns. */
+#ifndef SE050_AES_KEYID_TRIES
+    #define SE050_AES_KEYID_TRIES 8
+#endif
+#if SE050_AES_KEYID_TRIES < 1
+    #error "SE050_AES_KEYID_TRIES must be at least 1"
+#endif
+
+/* Delete an AES key object se050_aes_set_key() created: one
+ * DeleteSecureObject APDU. Call with the SE050 lock held. */
+static int se050_aes_erase_key_locked(word32 keyId)
+{
+    sss_status_t    status;
+    sss_object_t    keyObject;
+    sss_key_store_t host_keystore;
+
+    status = se050_aes_key_object(&keyObject, &host_keystore, keyId);
+    if (status == kStatus_SSS_Success) {
+        status = sss_key_store_erase_key(&host_keystore, &keyObject);
+        sss_key_object_free(&keyObject);
+    }
+
+    return (status == kStatus_SSS_Success) ? 0 : WC_HW_E;
+}
+
 int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
                                         const byte* iv, int dir)
 {
     int ret = 0;
-    sss_status_t status;
+    sss_status_t status = kStatus_SSS_Fail;
     sss_object_t newKey;
     sss_key_store_t host_keystore;
-    word32 keyId;
+    word32 keyId = 0;
     int keyCreated = 0;
+    int tries;
 
     if (cfg_se050_i2c_pi == NULL) {
         return WC_HW_E;
@@ -1331,7 +1520,7 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
 
     /* Free an existing key in the slot before storing a replacement. */
     if (aes->keyIdSet != 0U) {
-        ret = se050_erase_object_locked(aes->keyId);
+        ret = se050_aes_erase_key_locked(aes->keyId);
         if (ret != 0) {
             wc_se050_unlock();
             return ret;
@@ -1340,26 +1529,28 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
         aes->keyIdSet = 0;
     }
 
-    status = sss_key_store_context_init(&host_keystore, cfg_se050_i2c_pi);
-    if (status == kStatus_SSS_Success) {
-        status = sss_key_store_allocate(&host_keystore, SE050_KEYSTOREID_AES);
-    }
-    if (status == kStatus_SSS_Success) {
-        status = sss_key_object_init(&newKey, &host_keystore);
-    }
-    if (status == kStatus_SSS_Success) {
+    /* The ID allocator starts again in every process, so an object left by
+     * an earlier run or another session can already hold the ID it returns.
+     * Writing the key there would replace that object's key and the failure
+     * path below would delete it, so skip IDs that are in use. */
+    for (tries = 0; tries < SE050_AES_KEYID_TRIES; tries++) {
         keyId = se050_allocate_key(SE050_AES_KEY);
-        status = sss_key_object_allocate_handle(&newKey, keyId,
-            kSSS_KeyPart_Default, kSSS_CipherType_AES, keylen,
-            kKeyObject_Mode_Transient);
+        status = se050_require_new_object(keyId);
+        if (status == kStatus_SSS_Success) {
+            break;
+        }
     }
     if (status == kStatus_SSS_Success) {
+        status = se050_aes_key_object(&newKey, &host_keystore, keyId);
+    }
+    if (status == kStatus_SSS_Success) {
+        /* From here on the object must be released on any failure. */
+        keyCreated = 1;
         status = sss_key_store_set_key(&host_keystore, &newKey, key, keylen,
                                     keylen * 8, NULL, 0);
     }
 
     if (status == kStatus_SSS_Success) {
-        keyCreated = 1;
         aes->keyId = keyId;
         aes->keyIdSet = 1;
         ret = 0;
@@ -1377,6 +1568,21 @@ int se050_aes_set_key(Aes* aes, const byte* key, word32 keylen,
     return ret;
 }
 
+/* Largest input sent in one CipherOneShot command. It is a multiple of the
+ * AES block size and, with the TLV and SCP03 overhead, fits the SE05x
+ * command and response buffers. */
+#ifndef SE050_AES_ONESHOT_MAX
+    #define SE050_AES_ONESHOT_MAX 448
+#endif
+#if (SE050_AES_ONESHOT_MAX < 16) || ((SE050_AES_ONESHOT_MAX % 16) != 0)
+    #error "SE050_AES_ONESHOT_MAX must be a non-zero multiple of 16"
+#endif
+
+/* Each call is a stateless CipherOneShot. A multi-step cipher context cannot
+ * be used here: the SE05x keeps one crypto object per cipher mode for the
+ * whole session, so every Aes using that mode would share its key, direction
+ * and chaining state. For CBC the chaining value is kept in aes->reg, as in
+ * the software implementation. */
 int se050_aes_crypt(Aes* aes, const byte* in, byte* out, word32 sz, int dir,
     sss_algorithm_t algorithm)
 {
@@ -1384,7 +1590,26 @@ int se050_aes_crypt(Aes* aes, const byte* in, byte* out, word32 sz, int dir,
     sss_status_t    status;
     sss_object_t    keyObject;
     sss_key_store_t host_keystore;
+    sss_symmetric_t ctx;
+    int             ctxInit = 0;
+    int             isCbc = (algorithm == kAlgorithm_SSS_AES_CBC);
+    byte            nextIv[WC_AES_BLOCK_SIZE];
 
+    if (aes == NULL ||
+            (dir != AES_ENCRYPTION && dir != AES_DECRYPTION) ||
+            (algorithm != kAlgorithm_SSS_AES_ECB && !isCbc)) {
+        return BAD_FUNC_ARG;
+    }
+
+    /* The SE05x NOPAD modes only take whole blocks. Like the software path,
+     * any trailing partial block is left unprocessed. */
+    sz -= sz % WC_AES_BLOCK_SIZE;
+    if (sz == 0) {
+        return 0;
+    }
+    if (in == NULL || out == NULL) {
+        return BAD_FUNC_ARG;
+    }
     if (cfg_se050_i2c_pi == NULL) {
         return WC_HW_E;
     }
@@ -1392,48 +1617,61 @@ int se050_aes_crypt(Aes* aes, const byte* in, byte* out, word32 sz, int dir,
         return BAD_FUNC_ARG;
     }
 
+    XMEMSET(&ctx, 0, sizeof(ctx));
+    XMEMSET(nextIv, 0, sizeof(nextIv));
+
     if (wc_se050_lock() != 0) {
         return BAD_MUTEX_E;
     }
 
-    status = sss_key_store_context_init(&host_keystore, cfg_se050_i2c_pi);
+    /* No lookup APDUs: each chunk below is the only command sent. */
+    status = se050_aes_key_object(&keyObject, &host_keystore, aes->keyId);
     if (status == kStatus_SSS_Success) {
-        status = sss_key_store_allocate(&host_keystore, SE050_KEYSTOREID_AES);
-    }
-    if (status == kStatus_SSS_Success) {
-        status = sss_key_object_init(&keyObject, &host_keystore);
-    }
-    if (status == kStatus_SSS_Success) {
-        status = sss_key_object_get_handle(&keyObject, aes->keyId);
-    }
-
-    /* The first call to this function needs an initialization call,
-        * subsequent calls just need to call update */
-    if (status == kStatus_SSS_Success && aes->ctxInitDone == 0) {
-        sss_mode_t      mode;
-
-        XMEMSET(&mode, 0, sizeof(mode));
-        if (dir == AES_DECRYPTION)
-            mode = kMode_SSS_Decrypt;
-        else if (dir == AES_ENCRYPTION)
-            mode = kMode_SSS_Encrypt;
-
+        status = sss_symmetric_context_init(&ctx, cfg_se050_i2c_pi,
+            &keyObject, algorithm,
+            (dir == AES_DECRYPTION) ? kMode_SSS_Decrypt : kMode_SSS_Encrypt);
         if (status == kStatus_SSS_Success) {
-            status = sss_symmetric_context_init(&aes->aes_ctx,
-                cfg_se050_i2c_pi, &keyObject, algorithm, mode);
-        }
-        if (status == kStatus_SSS_Success) {
-            aes->ctxInitDone = 1;
-            status = sss_cipher_init(&aes->aes_ctx, (uint8_t*)aes->reg,
-                sizeof(aes->reg));
+            ctxInit = 1;
         }
     }
-    if (status == kStatus_SSS_Success) {
-        size_t outSz = (size_t)sz;
-        status = sss_cipher_update(&aes->aes_ctx, in, sz, out, &outSz);
+
+    while (status == kStatus_SSS_Success && sz > 0) {
+        word32 chunk = (sz > SE050_AES_ONESHOT_MAX) ? SE050_AES_ONESHOT_MAX
+                                                    : sz;
+
+        if (isCbc && dir == AES_DECRYPTION) {
+            /* Save the next chaining value before an in-place decrypt
+             * overwrites it. */
+            XMEMCPY(nextIv, in + chunk - WC_AES_BLOCK_SIZE,
+                WC_AES_BLOCK_SIZE);
+        }
+
+        status = sss_cipher_one_go(&ctx,
+            isCbc ? (uint8_t*)aes->reg : NULL,
+            isCbc ? (size_t)WC_AES_BLOCK_SIZE : 0,
+            in, out, (size_t)chunk);
+
+        if (status == kStatus_SSS_Success && isCbc) {
+            if (dir == AES_DECRYPTION) {
+                XMEMCPY(aes->reg, nextIv, WC_AES_BLOCK_SIZE);
+            }
+            else {
+                XMEMCPY(aes->reg, out + chunk - WC_AES_BLOCK_SIZE,
+                    WC_AES_BLOCK_SIZE);
+            }
+        }
+
+        in += chunk;
+        out += chunk;
+        sz -= chunk;
     }
 
-    ret = (status == kStatus_SSS_Success) ? 0 : WC_HW_E;
+    if (ctxInit) {
+        sss_symmetric_context_free(&ctx);
+    }
+    if (status != kStatus_SSS_Success) {
+        ret = WC_HW_E;
+    }
 
     wc_se050_unlock();
 
@@ -1446,15 +1684,31 @@ void se050_aes_free(Aes* aes)
         return;
     }
 
-    if (aes->ctxInitDone) {
-        sss_symmetric_context_free(&aes->aes_ctx);
-
-        /* sets back to zero to indicate that a free has been called */
-        aes->ctxInitDone = 0;
+    if (cfg_se050_i2c_pi == NULL) {
+        /* No session to release the SE050 object through. */
+        aes->keyId = 0;
+        aes->keyIdSet = 0;
+        return;
     }
 
-    aes->keyId = 0;
-    aes->keyIdSet = 0;
+    /* Erasing the key talks to the SE050 and cannot be done safely without
+     * the lock; wc_AesFree() wipes the Aes next either way. */
+    if (wc_se050_lock() != 0) {
+        WOLFSSL_MSG("SE050 lock failed, AES key object not erased");
+        return;
+    }
+
+    /* Erase the transient key object se050_aes_set_key() created, otherwise
+     * every set key / free cycle leaves an object behind on the SE050. */
+    if (aes->keyIdSet != 0U) {
+        if (se050_aes_erase_key_locked(aes->keyId) != 0) {
+            WOLFSSL_MSG("Failed to erase SE050 AES key object");
+        }
+        aes->keyId = 0;
+        aes->keyIdSet = 0;
+    }
+
+    wc_se050_unlock();
 }
 
 #endif /* WOLFSSL_SE050_CRYPT && !NO_AES */
@@ -3045,19 +3299,22 @@ static sss_algorithm_t se050_get_rsa_signature_type(int padType,
 }
 
 static sss_algorithm_t se050_get_rsa_encrypt_type(int padType,
-        enum wc_HashType hash)
+        enum wc_HashType hash, int mgf)
 {
     sss_algorithm_t alg = kAlgorithm_None;
-    (void)hash;
 
     switch (padType) {
         case WC_RSA_PKCSV15_PAD:
             alg = kAlgorithm_SSS_RSAES_PKCS1_V1_5;
             break;
         case WC_RSA_OAEP_PAD:
-            /* lower level Se05x API translation maps OAEP-SHA1 alg type to
-             * kSE05x_RSAEncryptionAlgo_PKCS1_OAEP (generic) */
-            alg = kAlgorithm_SSS_RSAES_PKCS1_OAEP_SHA1;
+            /* The SE05x applet implements OAEP with SHA-1 and MGF1-SHA1
+             * only (the SDK maps the other OAEP algorithms to "not
+             * available"). Refuse anything else rather than silently
+             * encrypting or decrypting with different parameters. */
+            if ((hash == WC_HASH_TYPE_SHA) && (mgf == WC_MGF1SHA1)) {
+                alg = kAlgorithm_SSS_RSAES_PKCS1_OAEP_SHA1;
+            }
             break;
         case WC_RSA_NO_PAD:
             alg = kAlgorithm_SSS_RSASSA_NO_PADDING;
@@ -3538,8 +3795,8 @@ int se050_rsa_verify(const byte* in, word32 inLen, byte* out, word32 outLen,
  *           WC_RSA_NO_PAD, WC_RSA_PSS_PAD
  * hash      type of hash algorithm, found in wolfssl/wolfcrypt/hash.h
  * mgf       type of mask generation function to use
- * label     optional label, not supported by SE050, must be NULL
- * labelSz   size of label, not supported by SE050, must be 0
+ * label     optional label, not supported by SE050 for OAEP
+ * labelSz   size of label, must be 0 for OAEP
  * keySz     size of RSA key, bytes
  *
  * Returns size of encrypted data on success, negative on error.
@@ -3562,10 +3819,9 @@ int se050_rsa_public_encrypt(const byte* in, word32 inLen, byte* out,
     byte* derBuf = NULL;
     int derSz = 0;
 
-    /* SE050 does not support optional label */
+    /* The SE050 OAEP implementation has no label input: only the empty
+     * label can be honored. */
     (void)label;
-    (void)labelSz;
-    (void)mgf;
 
 #ifdef SE050_DEBUG
     printf("se050_rsa_public_encrypt: key %p, in %p (%d), out %p (%d), "
@@ -3574,6 +3830,10 @@ int se050_rsa_public_encrypt(const byte* in, word32 inLen, byte* out,
 
     if (in == NULL || out == NULL || key == NULL ||
         rsa_type != RSA_PUBLIC_ENCRYPT || pad_value != RSA_BLOCK_TYPE_2) {
+        return BAD_FUNC_ARG;
+    }
+    if ((pad_type == WC_RSA_OAEP_PAD) && (labelSz != 0)) {
+        WOLFSSL_MSG("SE050 RSA-OAEP does not support a label");
         return BAD_FUNC_ARG;
     }
 
@@ -3593,7 +3853,7 @@ int se050_rsa_public_encrypt(const byte* in, word32 inLen, byte* out,
         return BAD_MUTEX_E;
     }
 
-    algorithm = se050_get_rsa_encrypt_type(pad_type, hash);
+    algorithm = se050_get_rsa_encrypt_type(pad_type, hash, mgf);
     if (algorithm == kAlgorithm_None) {
         WOLFSSL_MSG("Unsupported padding/hash/mgf combination for SE050");
         wc_se050_unlock();
@@ -3714,8 +3974,8 @@ int se050_rsa_public_encrypt(const byte* in, word32 inLen, byte* out,
  *           WC_RSA_NO_PAD, WC_RSA_PSS_PAD
  * hash      type of hash algorithm, found in wolfssl/wolfcrypt/hash.h
  * mgf       type of mask generation function to use
- * label     optional label, not supported by SE050, must be NULL
- * labelSz   size of label, not supported by SE050, must be 0
+ * label     optional label, not supported by SE050 for OAEP
+ * labelSz   size of label, must be 0 for OAEP
  *
  * Returns size of decrypted data on success, negative on error.
  */
@@ -3739,10 +3999,9 @@ int se050_rsa_private_decrypt(const byte* in, word32 inLen, byte* out,
     int derSz = 0;
     int derBufSz = 0;
 
-    /* SE050 does not support optional label */
+    /* The SE050 OAEP implementation has no label input: only the empty
+     * label can be honored. */
     (void)label;
-    (void)labelSz;
-    (void)mgf;
 
 #ifdef SE050_DEBUG
     printf("se050_rsa_public_decrypt: key %p, in %p (%d), out %p (%d), "
@@ -3751,6 +4010,10 @@ int se050_rsa_private_decrypt(const byte* in, word32 inLen, byte* out,
 
     if (in == NULL || out == NULL || key == NULL ||
         rsa_type != RSA_PRIVATE_DECRYPT || pad_value != RSA_BLOCK_TYPE_2) {
+        return BAD_FUNC_ARG;
+    }
+    if ((pad_type == WC_RSA_OAEP_PAD) && (labelSz != 0)) {
+        WOLFSSL_MSG("SE050 RSA-OAEP does not support a label");
         return BAD_FUNC_ARG;
     }
 
@@ -3770,7 +4033,7 @@ int se050_rsa_private_decrypt(const byte* in, word32 inLen, byte* out,
         return BAD_MUTEX_E;
     }
 
-    algorithm = se050_get_rsa_encrypt_type(pad_type, hash);
+    algorithm = se050_get_rsa_encrypt_type(pad_type, hash, mgf);
     if (algorithm == kAlgorithm_None) {
         WOLFSSL_MSG("Unsupported padding/hash/mgf combination for SE050");
         wc_se050_unlock();
@@ -5100,6 +5363,105 @@ int se050_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key,
 
 #ifdef HAVE_ED25519
 
+/* The SE05x keeps each 32-byte half (R and S) of an Ed25519 signature in the
+ * reverse byte order of RFC 8032; Plug&Trust swaps them in
+ * sss_se05x_asymmetric_sign() and _verify(). */
+static void se050_ed25519_reverse_sig(byte* sig)
+{
+    word32 half;
+    word32 i;
+
+    for (half = 0; half < ED25519_SIG_SIZE; half += ED25519_SIG_SIZE / 2) {
+        for (i = 0; i < ED25519_SIG_SIZE / 4; i++) {
+            byte t = sig[half + i];
+            sig[half + i] = sig[half + (ED25519_SIG_SIZE / 2) - 1 - i];
+            sig[half + (ED25519_SIG_SIZE / 2) - 1 - i] = t;
+        }
+    }
+}
+
+/* EdDSASign / EdDSAVerify of an empty message with Ed25519 key object keyId.
+ * Plug&Trust's Se05x_API_EdDSASign() and Se05x_API_EdDSAVerify() leave the
+ * input TLV (TAG_3) out of the command when the input length is 0, and the
+ * applet rejects that with SW 0x6A80 (seen on an SE051, applet 7.2). With
+ * TAG_3 present at length 0 it signs and verifies the empty message, so
+ * build that command here. Verifies verifySig when it is not NULL, else
+ * writes the signature to signOut; both are ED25519_SIG_SIZE bytes in RFC
+ * 8032 order. Called only while the SE050 mutex is held. */
+static sss_status_t se050_ed25519_empty_msg(word32 keyId,
+    const byte* verifySig, byte* signOut)
+{
+    tlvHeader_t hdr = {{kSE05x_CLA, kSE05x_INS_CRYPTO, kSE05x_P1_SIGNATURE,
+        kSE05x_P2_SIGN}};
+    pSe05xSession_t session = wc_se050_get_se05x_session();
+    /* TAG_1 key ID, TAG_2 algorithm, empty TAG_3, TAG_5 signature, plus 16
+     * bytes because on an SCP03 session Plug&Trust pads the command data in
+     * place to a multiple of the 16-byte AES block before encrypting it. */
+    uint8_t  cmd[6 + 3 + 2 + 2 + ED25519_SIG_SIZE + 16];
+    uint8_t* pCmd = cmd;
+    size_t   cmdLen = 0;
+    uint8_t  rsp[2 * ED25519_SIG_SIZE];
+    size_t   rspLen = sizeof(rsp);
+    size_t   rspIdx = 0;
+    byte     seSig[ED25519_SIG_SIZE];
+    size_t   seSigLen = sizeof(seSig);
+    SE05x_Result_t result = kSE05x_Result_NA;
+    int      verify = (verifySig != NULL);
+    int      tlvRet;
+
+    if ((session == NULL) || (!verify && (signOut == NULL))) {
+        return kStatus_SSS_Fail;
+    }
+    if (verify) {
+        hdr.hdr[3] = kSE05x_P2_VERIFY;
+        XMEMCPY(seSig, verifySig, ED25519_SIG_SIZE);
+        se050_ed25519_reverse_sig(seSig);
+    }
+
+    tlvRet = tlvSet_U32(&pCmd, &cmdLen, kSE05x_TAG_1, keyId);
+    if (tlvRet == 0) {
+        tlvRet = tlvSet_U8(&pCmd, &cmdLen, kSE05x_TAG_2,
+            (uint8_t)kSE05x_EDSignatureAlgo_ED25519PURE_SHA_512);
+    }
+    if (tlvRet == 0) {
+        tlvRet = tlvSet_u8buf(&pCmd, &cmdLen, kSE05x_TAG_3, seSig, 0);
+    }
+    if ((tlvRet == 0) && verify) {
+        tlvRet = tlvSet_u8buf(&pCmd, &cmdLen, kSE05x_TAG_5, seSig,
+            ED25519_SIG_SIZE);
+    }
+    if ((tlvRet != 0) ||
+            (DoAPDUTxRx_s_Case4(session, &hdr, cmd, cmdLen, rsp, &rspLen) !=
+             SM_OK)) {
+        return kStatus_SSS_Fail;
+    }
+
+    if (verify) {
+        tlvRet = tlvGet_Result(rsp, &rspIdx, rspLen, kSE05x_TAG_1, &result);
+        if (result != kSE05x_Result_SUCCESS) {
+            tlvRet = 1;
+        }
+    }
+    else {
+        tlvRet = tlvGet_u8buf(rsp, &rspIdx, rspLen, kSE05x_TAG_1, seSig,
+            &seSigLen);
+        if (seSigLen != ED25519_SIG_SIZE) {
+            tlvRet = 1;
+        }
+    }
+    /* the response must end with SW 0x9000 right after the TLV */
+    if ((tlvRet != 0) || (rspIdx + 2 != rspLen) ||
+            ((((word32)rsp[rspIdx] << 8) | rsp[rspIdx + 1]) != SM_OK)) {
+        return kStatus_SSS_Fail;
+    }
+
+    if (!verify) {
+        se050_ed25519_reverse_sig(seSig);
+        XMEMCPY(signOut, seSig, ED25519_SIG_SIZE);
+    }
+    return kStatus_SSS_Success;
+}
+
 int se050_ed25519_create_key(ed25519_key* key)
 {
     int             ret = 0;
@@ -5229,9 +5591,6 @@ int se050_ed25519_sign_msg(const byte* in, word32 inLen, byte* out,
             "keyId %ld\n", key, in, inLen, out, *outLen, key->keyId);
 #endif
 
-    if (in == NULL)
-        in = (const byte *)"";
-
     if (cfg_se050_i2c_pi == NULL) {
         return WC_HW_E;
     }
@@ -5287,7 +5646,18 @@ int se050_ed25519_sign_msg(const byte* in, word32 inLen, byte* out,
             status = sss_key_object_get_handle(&newKey, keyId);
         }
     }
-    if (status == kStatus_SSS_Success) {
+    if ((status == kStatus_SSS_Success) && (inLen == 0)) {
+        if (*outLen < ED25519_SIG_SIZE) {
+            status = kStatus_SSS_Fail;
+        }
+        else {
+            status = se050_ed25519_empty_msg(keyId, NULL, out);
+            if (status == kStatus_SSS_Success) {
+                *outLen = ED25519_SIG_SIZE;
+            }
+        }
+    }
+    else if (status == kStatus_SSS_Success) {
         status = sss_asymmetric_context_init(&ctx_asymm, cfg_se050_i2c_pi,
                             &newKey, kAlgorithm_SSS_SHA512, kMode_SSS_Sign);
         if (status == kStatus_SSS_Success) {
@@ -5343,9 +5713,6 @@ int se050_ed25519_verify_msg(const byte* signature, word32 signatureLen,
     printf("se050_ed25519_verify_msg: key %p, sig %p (%d), msg %p (%d)\n",
         key, signature, signatureLen, msg, msgLen);
 #endif
-
-    if (msg == NULL)
-        msg = (const byte *)"";
 
     *res = 0;
 
@@ -5405,7 +5772,15 @@ int se050_ed25519_verify_msg(const byte* signature, word32 signatureLen,
         }
     }
 
-    if (status == kStatus_SSS_Success) {
+    if ((status == kStatus_SSS_Success) && (msgLen == 0)) {
+        if (signatureLen != ED25519_SIG_SIZE) {
+            status = kStatus_SSS_Fail;
+        }
+        else {
+            status = se050_ed25519_empty_msg(keyId, signature, NULL);
+        }
+    }
+    else if (status == kStatus_SSS_Success) {
         status = sss_asymmetric_context_init(&ctx_asymm, cfg_se050_i2c_pi,
                     &newKey, kAlgorithm_SSS_SHA512, kMode_SSS_Verify);
         if (status == kStatus_SSS_Success) {

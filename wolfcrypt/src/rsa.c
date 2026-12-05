@@ -3830,6 +3830,128 @@ static int RsaModulusBits(const RsaKey* key)
 }
 #endif
 
+#if defined(WOLFSSL_SE050) && !defined(WOLFSSL_SE050_NO_RSA) && \
+    !defined(WC_NO_RSA_OAEP) && !defined(WOLFSSL_NO_RSA_SW_PAD)
+/* The SE050 implements RSAES-OAEP with SHA-1, MGF1-SHA1 and an empty label
+ * only. True when the requested OAEP parameters are exactly those. */
+#define SE050_RSA_OAEP_NATIVE(hash, mgf, labelSz)                \
+    (((hash) == WC_HASH_TYPE_SHA) && ((mgf) == WC_MGF1SHA1) &&   \
+     ((labelSz) == 0))
+
+#ifndef WOLFSSL_RSA_VERIFY_ONLY
+/* RSAES-OAEP encryption with parameters the SE050 cannot apply itself: encode
+ * the message here and have the SE050 perform only the raw RSA public key
+ * operation, so the requested hash, MGF and label are used as asked. */
+static int Se050RsaOaepEncrypt(const byte* in, word32 inLen, byte* out,
+                               word32 outLen, RsaKey* key, int sz,
+                               enum wc_HashType hash, int mgf, byte* label,
+                               word32 labelSz, WC_RNG* rng)
+{
+    int ret;
+
+    /* As for decryption: the OAEP encoding works in RSA_MAX_SIZE buffers. */
+    if (sz > RSA_MAX_SIZE / 8) {
+        return WC_KEY_SIZE_E;
+    }
+
+    ret = wc_RsaPad_ex(in, inLen, out, (word32)sz, RSA_BLOCK_TYPE_2, rng,
+                       WC_RSA_OAEP_PAD, hash, mgf, label, labelSz, 0,
+                       RsaModulusBits(key), key->heap);
+    if (ret == 0) {
+        /* The whole encoded message goes to the SE050 before the ciphertext
+         * comes back, so out can carry both. */
+        ret = se050_rsa_public_encrypt(out, (word32)sz, out, outLen, key,
+                                       RSA_PUBLIC_ENCRYPT, RSA_BLOCK_TYPE_2,
+                                       WC_RSA_NO_PAD, WC_HASH_TYPE_NONE,
+                                       WC_MGF1NONE, NULL, 0, sz);
+    }
+    if (ret < 0) {
+        /* SP 800-56Br2 7.2.2.3: destroy EM on an error exit. */
+        ForceZero(out, (word32)sz);
+    }
+
+    return ret;
+}
+#endif /* !WOLFSSL_RSA_VERIFY_ONLY */
+
+#ifndef WOLFSSL_RSA_PUBLIC_ONLY
+/* RSAES-OAEP decryption with parameters the SE050 cannot apply itself: the
+ * SE050 performs only the raw RSA private key operation and the encoded
+ * message is checked and decoded here. */
+static int Se050RsaOaepDecrypt(const byte* in, word32 inLen, byte* out,
+                               word32 outLen, byte** outPtr, RsaKey* key,
+                               enum wc_HashType hash, int mgf, byte* label,
+                               word32 labelSz)
+{
+    int    ret;
+    int    sz;
+    word32 emSz;
+    byte*  em;
+    byte*  msg = NULL;
+
+    sz = wc_RsaEncryptSize(key);
+    if (sz <= 0) {
+        return BAD_FUNC_ARG;
+    }
+    /* The SE050 can hold a key larger than this build's software limit, and
+     * the OAEP decoding below works in buffers sized for RSA_MAX_SIZE. */
+    if (sz > RSA_MAX_SIZE / 8) {
+        return WC_KEY_SIZE_E;
+    }
+    emSz = (word32)sz;
+
+    em = (byte*)XMALLOC(emSz, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    if (em == NULL) {
+        return MEMORY_E;
+    }
+
+    ret = se050_rsa_private_decrypt(in, inLen, em, emSz, key,
+                                    RSA_PRIVATE_DECRYPT, RSA_BLOCK_TYPE_2,
+                                    WC_RSA_NO_PAD, WC_HASH_TYPE_NONE,
+                                    WC_MGF1NONE, NULL, 0);
+    if (ret > (int)emSz) {
+        ret = WC_HW_E;
+    }
+    else if (ret >= 0) {
+        /* The SE050 returns a raw RSA result at the full modulus length. If a
+         * shorter one ever came back, right-align it into the encoded message
+         * block; its length is already visible in the APDU response. */
+        if ((word32)ret < emSz) {
+            XMEMMOVE(em + (emSz - (word32)ret), em, (size_t)ret);
+            XMEMSET(em, 0, emSz - (word32)ret);
+        }
+        ret = wc_RsaUnPad_ex(em, emSz, &msg, RSA_BLOCK_TYPE_2,
+                             WC_RSA_OAEP_PAD, hash, mgf, label, labelSz, 0,
+                             RsaModulusBits(key), key->heap);
+        if (ret >= 0) {
+            /* As on the software path: OAEP decoding reports an invalid
+             * encoding as a zero-length message, so that is an error unless
+             * empty messages are allowed, and the message must fit in out. */
+            ret = ctMaskSelInt(ctMaskLTE(ret, (int)outLen), ret,
+                               WC_NO_ERR_TRACE(RSA_BUFFER_E));
+        #ifndef WOLFSSL_RSA_DECRYPT_TO_0_LEN
+            ret = ctMaskSelInt(ctMaskNotEq(ret, 0), ret,
+                               WC_NO_ERR_TRACE(RSA_BUFFER_E));
+        #endif
+        }
+    }
+    if (ret >= 0) {
+        if (ret > 0) {
+            XMEMCPY(out, msg, (size_t)ret);
+        }
+        if (outPtr != NULL) {
+            *outPtr = out;
+        }
+    }
+
+    ForceZero(em, emSz);
+    XFREE(em, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return ret;
+}
+#endif /* !WOLFSSL_RSA_PUBLIC_ONLY */
+#endif /* WOLFSSL_SE050 && !WC_NO_RSA_OAEP && !WOLFSSL_NO_RSA_SW_PAD */
+
 #ifndef WOLFSSL_RSA_VERIFY_ONLY
 /* Internal Wrappers */
 /* Gives the option of choosing padding type
@@ -3943,6 +4065,13 @@ static int RsaPublicEncryptEx(const byte* in, word32 inLen, byte* out,
     #endif
         {
         if (rsa_type == RSA_PUBLIC_ENCRYPT && pad_value == RSA_BLOCK_TYPE_2) {
+        #if !defined(WC_NO_RSA_OAEP) && !defined(WOLFSSL_NO_RSA_SW_PAD)
+            if ((pad_type == WC_RSA_OAEP_PAD) &&
+                    !SE050_RSA_OAEP_NATIVE(hash, mgf, labelSz)) {
+                return Se050RsaOaepEncrypt(in, inLen, out, outLen, key, sz,
+                                           hash, mgf, label, labelSz, rng);
+            }
+        #endif
             return se050_rsa_public_encrypt(in, inLen, out, outLen, key,
                                             rsa_type, pad_value, pad_type, hash,
                                             mgf, label, labelSz, sz);
@@ -4157,6 +4286,14 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
     #endif
         {
         if (rsa_type == RSA_PRIVATE_DECRYPT && pad_value == RSA_BLOCK_TYPE_2) {
+        #if !defined(WC_NO_RSA_OAEP) && !defined(WOLFSSL_NO_RSA_SW_PAD) && \
+            !defined(WOLFSSL_RSA_PUBLIC_ONLY)
+            if ((pad_type == WC_RSA_OAEP_PAD) &&
+                    !SE050_RSA_OAEP_NATIVE(hash, mgf, labelSz)) {
+                return Se050RsaOaepDecrypt(in, inLen, out, outLen, outPtr,
+                                           key, hash, mgf, label, labelSz);
+            }
+        #endif
             ret = se050_rsa_private_decrypt(in, inLen, out, outLen, key,
                                             rsa_type, pad_value, pad_type, hash,
                                             mgf, label, labelSz);

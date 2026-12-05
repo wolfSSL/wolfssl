@@ -135,7 +135,10 @@ impl CMAC {
     /// ```
     pub fn new_ex(key: &[u8], heap: Option<*mut core::ffi::c_void>, dev_id: Option<i32>) -> Result<Self, i32> {
         let key_size = crate::buffer_len_to_u32(key.len())?;
-        let mut ws_cmac: MaybeUninit<sys::Cmac> = MaybeUninit::uninit();
+        // Zeroed rather than uninitialized: in SE050 builds wc_InitCmac_ex()
+        // reads the useSWCrypt backend selection from the object before it
+        // resets it, and zero selects the default (the SE050).
+        let mut ws_cmac: MaybeUninit<sys::Cmac> = MaybeUninit::zeroed();
         let typ = sys::CmacType_WC_CMAC_AES as i32;
         let heap = match heap {
             Some(heap) => heap,
