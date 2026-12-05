@@ -3553,6 +3553,10 @@ void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
 
     XFREE(ctx->suites, ctx->heap, DYNAMIC_TYPE_SUITES);
     ctx->suites = NULL;
+#ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
+    XFREE(ctx->ourCertSigAlgo, ctx->heap, DYNAMIC_TYPE_TLSX);
+    ctx->ourCertSigAlgo = NULL;
+#endif
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL) || \
     defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY)
     wolfSSL_sk_CIPHER_free(ctx->suitesStack);
@@ -4407,7 +4411,9 @@ int InitCtxSuitesWithMutex(WOLFSSL_CTX* ctx)
         WOLFSSL_MSG("Failed to lock CTX mutex for suites init");
         return ret;
     }
-    if (ctx->suites == NULL) {
+    /* Suites holding only a signature algorithms list still need deriving. */
+    if ((ctx->suites == NULL) ||
+            ((ctx->suites->suiteSz == 0) && !ctx->suites->setSuites)) {
         ret = AllocateCtxSuites(ctx);
         if (ret == 0)
             InitSSL_CTX_Suites(ctx, ctx->suites);
@@ -10891,6 +10897,11 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     XFREE(ssl->certHashSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
     ssl->certHashSigAlgo = NULL;
     ssl->certHashSigAlgoSz = 0;
+#ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
+    XFREE(ssl->ourCertSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
+    ssl->ourCertSigAlgo = NULL;
+    ssl->ourCertSigAlgoSz = 0;
+#endif
 
 #if defined(HAVE_ECH)
     if (ssl->echConfigs != NULL) {
@@ -35718,8 +35729,12 @@ struct mac_algs {
 };
 #define MAC_NAMES_SZ    (int)(sizeof(mac_names)/sizeof(*mac_names))
 
-/* Convert the hash algorithm string to a TLS MAC algorithm num. */
-static byte GetMacAlgFromName(const char* name, int len)
+/* Convert the hash algorithm string to a TLS MAC algorithm num.
+ *
+ * allowSha1  Accept "SHA1" whenever SHA-1 is built in (certificate lists).
+ * returns no_mac when the name is not recognised.
+ */
+static byte GetMacAlgFromName(const char* name, int len, int allowSha1)
 {
     byte alg = no_mac;
     int i;
@@ -35731,6 +35746,13 @@ static byte GetMacAlgFromName(const char* name, int len)
             break;
         }
     }
+#ifndef NO_SHA
+    if ((alg == no_mac) && allowSha1 && (len == 4) &&
+            (XMEMCMP(name, "SHA1", 4) == 0)) {
+        alg = sha_mac;
+    }
+#endif
+    (void)allowSha1;
 
     return alg;
 }
@@ -35829,21 +35851,28 @@ static int SigAlgHasImpliedHash(byte sigAlg)
     return 0;
 }
 
-/* Set the hash/signature algorithms that are supported for certificate signing.
+/* Set a signature algorithms list from a text list.
+ * Output is only written when the whole list parses.
  *
- * suites  [in,out]  Cipher suites and signature algorithms.
- * list    [in]      String representing hash/signature algorithms to set.
- * returns  0 on failure.
- *          1 on success.
+ * hashSigAlgo    Buffer to encode the list into.
+ * maxSz          Size of hashSigAlgo in bytes.
+ * hashSigAlgoSz  Encoded length in bytes.
+ * list           Colon separated <public key>+<digest> algorithms.
+ * certList       Non-zero for a signature_algorithms_cert list.
+ * returns 1 on success, 0 on error.
  */
-int SetSuitesHashSigAlgo(Suites* suites, const char* list)
+int SetHashSigAlgoList(byte* hashSigAlgo, word16 maxSz, word16* hashSigAlgoSz,
+                       const char* list, int certList)
 {
     int ret = 1;
     word16 idx = 0;
     const char* s = list;
     byte sig_alg = 0;
     byte mac_alg = no_mac;
-    byte hashSigAlgo[WOLFSSL_MAX_SIGALGO];
+    byte tmp[WOLFSSL_MAX_SIGALGO];
+
+    if (maxSz > (word16)sizeof(tmp))
+        maxSz = (word16)sizeof(tmp);
 
     do {
         if (*list == '+') {
@@ -35874,7 +35903,7 @@ int SetSuitesHashSigAlgo(Suites* suites, const char* list)
                 }
             }
             else {
-                mac_alg = GetMacAlgFromName(s, (int)(list - s));
+                mac_alg = GetMacAlgFromName(s, (int)(list - s), certList);
                 if (mac_alg == 0) {
                     ret = 0;
                     break;
@@ -35883,7 +35912,8 @@ int SetSuitesHashSigAlgo(Suites* suites, const char* list)
                 /* No RSA-PSS scheme with any other hash. */
                 if ((sig_alg == rsa_pss_sa_algo ||
                         sig_alg == rsa_pss_pss_algo) &&
-                        (mac_alg < sha256_mac || mac_alg > sha512_mac)) {
+                        (mac_alg != sha256_mac) && (mac_alg != sha384_mac) &&
+                        (mac_alg != sha512_mac)) {
                     ret = 0;
                     break;
                 }
@@ -35895,12 +35925,21 @@ int SetSuitesHashSigAlgo(Suites* suites, const char* list)
                 if (sig_alg == rsa_pss_sa_algo)
                     needed = 4;
 #endif
-                if ((word32)idx + needed > WOLFSSL_MAX_SIGALGO) {
+                if ((word32)idx + needed > maxSz) {
                     ret = 0;
                     break;
                 }
             }
-            AddSuiteHashSigAlgo(hashSigAlgo, mac_alg, sig_alg, 0, &idx);
+            {
+                word16 before = idx;
+
+                AddSuiteHashSigAlgo(tmp, mac_alg, sig_alg, 0, &idx);
+                /* No code point for this pairing, e.g. Brainpool + SHA-1. */
+                if (idx == before) {
+                    ret = 0;
+                    break;
+                }
+            }
             sig_alg = 0;
             mac_alg = no_mac;
             s = list + 1;
@@ -35910,15 +35949,25 @@ int SetSuitesHashSigAlgo(Suites* suites, const char* list)
     }
     while (*(list-1) != '\0');
 
-    if (s != list && (sig_alg != 0 || mac_alg != 0)) {
+    if ((ret == 1) && (s != list) && (sig_alg != 0 || mac_alg != 0)) {
         ret = 0;
     }
     if (ret == 1) {
-        XMEMCPY(suites->hashSigAlgo, hashSigAlgo, idx);
-        suites->hashSigAlgoSz = idx;
+        XMEMCPY(hashSigAlgo, tmp, idx);
+        *hashSigAlgoSz = idx;
     }
 
     return ret;
+}
+
+/* Set the signature algorithms list on a cipher suite holder.
+ * returns 1 on success, 0 on error.
+ */
+int SetSuitesHashSigAlgo(Suites* suites, const char* list)
+{
+    return SetHashSigAlgoList(suites->hashSigAlgo,
+                              (word16)sizeof(suites->hashSigAlgo),
+                              &suites->hashSigAlgoSz, list, 0);
 }
 
 #endif /* OPENSSL_EXTRA */

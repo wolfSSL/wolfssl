@@ -2076,6 +2076,7 @@ int wolfSSL_CTX_set1_sigalgs_list(WOLFSSL_CTX* ctx, const char* list)
         WOLFSSL_MSG("Bad function arguments");
         ret = WOLFSSL_FAILURE;
     }
+    /* wolfSSL_new() derives the cipher suites, keeping this list. */
     else if (AllocateCtxSuites(ctx) != 0) {
         ret = WOLFSSL_FAILURE;
     }
@@ -2113,6 +2114,97 @@ int wolfSSL_set1_sigalgs_list(WOLFSSL* ssl, const char* list)
 
     return ret;
 }
+
+#ifdef WOLFSSL_TLS13
+/* Parse a certificate signature algorithms list into newly allocated memory
+ * and replace *dst with it. An empty string clears the list.
+ *
+ * returns WOLFSSL_SUCCESS on success, WOLFSSL_FAILURE on error.
+ */
+static int SetCertSigAlgoList(void* heap, byte** dst, word16* dstSz,
+                              const char* list)
+{
+    int ret = 1;
+    byte* buf = NULL;
+    word16 sz = 0;
+
+    if (*list != '\0') {
+        buf = (byte*)XMALLOC(WOLFSSL_MAX_SIGALGO, heap, DYNAMIC_TYPE_TLSX);
+        if (buf == NULL) {
+            ret = 0;
+        }
+        else {
+            ret = SetHashSigAlgoList(buf, WOLFSSL_MAX_SIGALGO, &sz, list, 1);
+        }
+    }
+    if (ret == 1) {
+        XFREE(*dst, heap, DYNAMIC_TYPE_TLSX);
+        *dst = buf;
+        *dstSz = sz;
+    }
+    else {
+        XFREE(buf, heap, DYNAMIC_TYPE_TLSX);
+    }
+    (void)heap;
+
+    return (ret == 1) ? WOLFSSL_SUCCESS : WOLFSSL_FAILURE;
+}
+
+/* Set the signature_algorithms_cert list on the context.
+ *
+ * @param [in] ctx   SSL/TLS context object.
+ * @param [in] list  Colon-separated list of <public key>+<digest> algorithms.
+ *                   An empty string clears the list.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE when ctx or list is NULL or on error.
+ */
+int wolfSSL_CTX_set1_sigalgs_cert_list(WOLFSSL_CTX* ctx, const char* list)
+{
+    int ret;
+
+    WOLFSSL_ENTER("wolfSSL_CTX_set1_sigalgs_cert_list");
+
+    if ((ctx == NULL) || (list == NULL)) {
+        WOLFSSL_MSG("Bad function arguments");
+        ret = WOLFSSL_FAILURE;
+    }
+    else {
+        ret = SetCertSigAlgoList(ctx->heap, &ctx->ourCertSigAlgo,
+                                 &ctx->ourCertSigAlgoSz, list);
+    }
+
+    return ret;
+}
+
+/* Set the signature_algorithms_cert list on the object, overriding the
+ * context's list.
+ *
+ * @param [in] ssl   SSL/TLS object.
+ * @param [in] list  Colon-separated list of <public key>+<digest> algorithms.
+ *                   An empty string clears the list.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE when ssl or list is NULL or on error.
+ */
+int wolfSSL_set1_sigalgs_cert_list(WOLFSSL* ssl, const char* list)
+{
+    int ret;
+
+    WOLFSSL_ENTER("wolfSSL_set1_sigalgs_cert_list");
+
+    if ((ssl == NULL) || (list == NULL)) {
+        WOLFSSL_MSG("Bad function arguments");
+        ret = WOLFSSL_FAILURE;
+    }
+    else {
+        ret = SetCertSigAlgoList(ssl->heap, &ssl->ourCertSigAlgo,
+                                 &ssl->ourCertSigAlgoSz, list);
+        if (ret == WOLFSSL_SUCCESS)
+            ssl->options.ownCertSigAlgo = 1;
+    }
+
+    return ret;
+}
+#endif /* WOLFSSL_TLS13 */
 
 /* Group names include the FFDHE groups, so this is not EC-only. */
 #if defined(HAVE_ECC) || defined(HAVE_CURVE25519) || defined(HAVE_CURVE448) || \

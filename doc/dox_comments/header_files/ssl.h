@@ -14216,6 +14216,67 @@ int wolfSSL_ALPN_GetPeerProtocol(WOLFSSL* ssl, char **list,
 int wolfSSL_UseMaxFragment(WOLFSSL* ssl, unsigned char mfl);
 
 /*!
+    \brief Sets the signature schemes accepted in a peer's certificate chain,
+    sent in the TLS 1.3 signature_algorithms_cert extension (RFC 8446
+    Section 4.2.3): by a client in the ClientHello and by a server in the
+    CertificateRequest. When not set, the extension is not sent and
+    signature_algorithms applies to certificates too.
+
+    The list format is that of wolfSSL_CTX_set1_sigalgs_list(), except that
+    "SHA1" is accepted whenever SHA-1 is built in. The list is only
+    advertised; the peer's chain is verified as without it.
+    An empty string clears the list. On failure, the earlier list is kept.
+
+    An SSL object uses the context's current list unless
+    wolfSSL_set1_sigalgs_cert_list() was called on it.
+
+    Requires OPENSSL_EXTRA and WOLFSSL_TLS13.
+
+    \return WOLFSSL_SUCCESS on success.
+    \return WOLFSSL_FAILURE when ctx or list is NULL, the list cannot be
+    parsed or memory allocation fails.
+
+    \param ctx pointer to a SSL context, created with wolfSSL_CTX_new().
+    \param list colon separated scheme names, or "" to clear.
+
+    _Example_
+    \code
+    wolfSSL_CTX_set1_sigalgs_cert_list(ctx, "RSA-PSS+SHA256:ECDSA+SHA256");
+    \endcode
+
+    \sa wolfSSL_set1_sigalgs_cert_list
+    \sa wolfSSL_CTX_set1_sigalgs_list
+*/
+int wolfSSL_CTX_set1_sigalgs_cert_list(WOLFSSL_CTX* ctx, const char* list);
+
+/*!
+    \brief Sets the signature schemes accepted in a peer's certificate chain
+    for an SSL object, overriding the context's list. An empty string clears
+    the list, so the extension is not sent even when the context has a list.
+    See wolfSSL_CTX_set1_sigalgs_cert_list().
+
+    Whether a ClientHello carries the extension is decided when the handshake
+    starts. A server's CertificateRequest, including a post-handshake one,
+    uses the list current when it is sent.
+
+    \return WOLFSSL_SUCCESS on success.
+    \return WOLFSSL_FAILURE when ssl or list is NULL, the list cannot be
+    parsed or memory allocation fails.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+    \param list colon separated scheme names, or "" to clear.
+
+    _Example_
+    \code
+    wolfSSL_set1_sigalgs_cert_list(ssl, "RSA-PSS+SHA256");
+    \endcode
+
+    \sa wolfSSL_CTX_set1_sigalgs_cert_list
+*/
+int wolfSSL_set1_sigalgs_cert_list(WOLFSSL* ssl, const char* list);
+
+
+/*!
     \brief This function is called on the client side to enable the use
     of Maximum Fragment Length for SSL objects created from the SSL context
     passed in the 'ctx' parameter. It means that the Maximum Fragment Length
@@ -16731,6 +16792,8 @@ int  wolfSSL_request_certificate(WOLFSSL* ssl);
     | RSA               | !NO_RSA                                            |
     | RSA-PSS  /  PSS   | !NO_RSA and WC_RSA_PSS                             |
     | ECDSA             | HAVE_ECC                                           |
+    | ECDSA-BRAINPOOL   | HAVE_ECC and HAVE_ECC_BRAINPOOL (SHA256, SHA384 or |
+    |                   | SHA512 only)                                       |
     | ED25519           | HAVE_ED25519 (no digest suffix)                    |
     | ED448             | HAVE_ED448   (no digest suffix)                    |
     | DSA               | !NO_DSA                                            |
@@ -16756,10 +16819,13 @@ int  wolfSSL_request_certificate(WOLFSSL* ssl);
     Notes for TLS 1.3: per RFC 8446, RSA PKCS#1 v1.5, DSA, SHA-1, and SHA-224
     cannot be used as handshake signatures and will be filtered out at
     negotiation time even if listed. Specifying "RSA-PSS+SHAxxx" causes both
-    the rsa_pss_rsae_shaxxx and rsa_pss_pss_shaxxx schemes to be added.
-    Brainpool ECDSA signature schemes (RFC 8734) cannot be selected through
-    this string interface; they are negotiated automatically when
-    HAVE_ECC_BRAINPOOL is enabled.
+    the rsa_pss_rsae_shaxxx and rsa_pss_pss_shaxxx schemes to be added. RSA-PSS
+    is accepted with SHA256, SHA384 and SHA512 only, the digests TLS assigns
+    RSA-PSS code points for; with any other the call fails.
+    "ECDSA-BRAINPOOL+SHAxxx" adds the RFC 8734 scheme for brainpoolP256r1,
+    brainpoolP384r1 or brainpoolP512r1 with SHA256, SHA384 or SHA512
+    respectively; with any other digest, such as "ECDSA-BRAINPOOL+SHA1", the
+    call fails.
 
     \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created with
     wolfSSL_CTX_new().
@@ -16771,6 +16837,7 @@ int  wolfSSL_request_certificate(WOLFSSL* ssl);
     \return WOLFSSL_FAILURE if a pointer parameter is NULL, allocation of the
     suites structure fails, or any token in the list is not recognized or not
     supported by the current build.
+    On failure the list set earlier, or the default, is left in place.
 
     _Example_
     \code
@@ -16796,8 +16863,8 @@ int  wolfSSL_CTX_set1_sigalgs_list(WOLFSSL_CTX* ctx, const char* list);
     wolfSSL session in order of preference. The list format and the set of
     recognized public-key and digest tokens are identical to those documented
     for wolfSSL_CTX_set1_sigalgs_list(); refer to that function for the full
-    token tables and TLS 1.3 caveats. The previous list stored in the session
-    is replaced.
+    token tables and TLS 1.3 caveats. On success the previous list stored in
+    the session is replaced.
 
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using
     wolfSSL_new().
@@ -16809,6 +16876,7 @@ int  wolfSSL_CTX_set1_sigalgs_list(WOLFSSL_CTX* ctx, const char* list);
     \return WOLFSSL_FAILURE if a pointer parameter is NULL, allocation of the
     suites structure fails, or any token in the list is not recognized or not
     supported by the current build.
+    On failure the list set earlier, or the default, is left in place.
 
     _Example_
     \code

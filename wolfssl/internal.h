@@ -2080,6 +2080,14 @@ WOLFSSL_LOCAL int NamedGroupIsPqcHybrid(int group);
 #endif
 #endif
 
+/* Our signature_algorithms_cert list: only the OPENSSL_EXTRA setters fill it. */
+#if defined(WOLFSSL_TLS13) && defined(OPENSSL_EXTRA)
+    #define WOLFSSL_HAVE_OUR_CERT_SIGALGO
+    #define WOLFSSL_OUR_CERT_SIGALGO_SZ(ssl)  GetOurCertSigAlgoSz(ssl)
+#else
+    #define WOLFSSL_OUR_CERT_SIGALGO_SZ(ssl)  0
+#endif
+
 
 /* set minimum ECC key size allowed */
 #ifndef WOLFSSL_MIN_ECC_BITS
@@ -2731,6 +2739,13 @@ WOLFSSL_LOCAL int  SetCipherList(const WOLFSSL_CTX* ctx, Suites* suites,
 WOLFSSL_LOCAL int  SetCipherListFromBytes(WOLFSSL_CTX* ctx, Suites* suites,
                                           const byte* list, const int listSz);
 WOLFSSL_LOCAL int  SetSuitesHashSigAlgo(Suites* suites, const char* list);
+WOLFSSL_LOCAL int  SetHashSigAlgoList(byte* hashSigAlgo, word16 maxSz,
+                                      word16* hashSigAlgoSz, const char* list,
+                                      int certList);
+#ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
+WOLFSSL_LOCAL const byte* GetOurCertSigAlgo(const WOLFSSL* ssl, word16* sz);
+WOLFSSL_LOCAL word16 GetOurCertSigAlgoSz(const WOLFSSL* ssl);
+#endif
 
 #ifndef PSK_TYPES_DEFINED
     typedef unsigned int (*wc_psk_client_callback)(WOLFSSL*, const char*, char*,
@@ -4832,6 +4847,10 @@ struct WOLFSSL_CTX {
     word16          group[WOLFSSL_MAX_GROUP_COUNT];
     byte            numGroups;
 #endif
+#ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
+    byte*           ourCertSigAlgo;     /* signature_algorithms_cert to send */
+    word16          ourCertSigAlgoSz;
+#endif
 #ifdef WOLFSSL_EARLY_DATA
     word32          maxEarlyDataSz;
 #if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && !defined(NO_TLS)
@@ -5897,6 +5916,16 @@ enum cipherState {
     CIPHER_STATE_END
 };
 
+#if defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
+/* SHA-1 signature schemes, one bit each, for Options.peerSha1CertSigs. */
+#define WOLFSSL_SHA1_CERT_RSA     0x01  /* rsa_pkcs1_sha1 */
+#define WOLFSSL_SHA1_CERT_DSA     0x02  /* dsa_sha1 */
+#define WOLFSSL_SHA1_CERT_ECDSA   0x04  /* ecdsa_sha1 */
+#define WOLFSSL_SHA1_CERT_ALL     0x07
+/* RSASSA-PSS with SHA-1 has no code point, so a peer can never set this. */
+#define WOLFSSL_SHA1_CERT_PSS     0x08
+#endif
+
 struct Options {
 #ifndef NO_PSK
     wc_psk_client_callback client_psk_cb;
@@ -6162,8 +6191,11 @@ struct Options {
     word16            clientInEarlyData:1; /* Client is in wolfSSL_read_early_data */
 #endif
 #if defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-    word16            peerSha1CertOk:1;   /* Peer advertised a SHA-1 signature
-                                           * scheme for certificates */
+    /* WOLFSSL_SHA1_CERT_* schemes the peer accepts for certificates */
+    word16            peerSha1CertSigs:3;
+#endif
+#ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
+    word16            ownCertSigAlgo:1;   /* ssl list overrides ctx list */
 #endif
 #ifdef WOLFSSL_DTLS
     byte              haveMcast;          /* using multicast ? */
@@ -6811,7 +6843,7 @@ typedef struct BuildMsgArgs {
         byte postHandshakeSigAlgo;       /* ssl->options.sigAlgo */
         byte postHandshakeHashAlgo;      /* ssl->options.hashAlgo */
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-        byte postHandshakeSha1CertOk;    /* ssl->options.peerSha1CertOk */
+        byte postHandshakeSha1CertSigs;  /* ssl->options.peerSha1CertSigs */
 #endif
         /* After the write side sends the PHA response, it stores its updated
          * transcript here so the read side can resume from it on the next
@@ -7250,6 +7282,10 @@ struct WOLFSSL {
 #ifdef WOLFSSL_TLS13
     word16          certHashSigAlgoSz;  /* SigAlgoCert ext length in bytes */
     byte*           certHashSigAlgo;    /* peer's cert sig/algo list */
+#endif
+#ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
+    byte*           ourCertSigAlgo;     /* own list, see ownCertSigAlgo */
+    word16          ourCertSigAlgoSz;
 #endif
 #if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448)
     int             eccVerifyRes;
