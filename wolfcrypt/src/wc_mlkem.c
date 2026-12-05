@@ -236,11 +236,29 @@ void print_data(const char* name, const byte* d, int len)
 /* Use SHA3-512 to generate 64-bytes of hash. */
 #define MLKEM_HASH_G            mlkem_hash512
 /* Use SHAKE-256 as a key derivation function (KDF). */
-#if defined(USE_INTEL_SPEEDUP) || \
-        (defined(WOLFSSL_ARMASM) && defined(__aarch64__))
-    #define MLKEM_KDF               mlkem_kdf
+#ifdef WOLF_CRYPTO_CB
+    #define MLKEM_KEY_DEVID(key)    ((key)->devId)
 #else
-    #define MLKEM_KDF               wc_Shake256Hash
+    #define MLKEM_KEY_DEVID(key)    INVALID_DEVID
+#endif
+#define MLKEM_KDF_API(key, in, inLen, out, outLen)                           \
+    wc_Shake256Hash_ex(in, inLen, out, outLen, (key)->heap,                  \
+        MLKEM_KEY_DEVID(key))
+#if !defined(USE_INTEL_SPEEDUP) && \
+        !(defined(WOLFSSL_ARMASM) && defined(__aarch64__))
+    #define MLKEM_KDF               MLKEM_KDF_API
+#elif !defined(WOLF_CRYPTO_CB)
+    #define MLKEM_KDF(key, in, inLen, out, outLen)                           \
+        mlkem_kdf(in, inLen, out, outLen)
+#elif defined(WOLF_CRYPTO_CB_FIND)
+    #define MLKEM_KDF               MLKEM_KDF_API
+#else
+    /* The assembly works on a Keccak state of its own, which a crypto
+     * callback device would not see. */
+    #define MLKEM_KDF(key, in, inLen, out, outLen)                           \
+        (((key)->devId == INVALID_DEVID) ?                                   \
+            mlkem_kdf(in, inLen, out, outLen) :                              \
+            MLKEM_KDF_API(key, in, inLen, out, outLen))
 #endif
 
 /* A key named by id, label or device context is held by a device. */
@@ -815,13 +833,31 @@ int wc_MlKemKey_set_nonblock(MlKemKey* key, wc_MlKemNonBlock* nb)
      !defined(WOLFSSL_MLKEM_NO_DECAPSULATE))
 /* Destroy operation intermediates without losing the reusable hash object
  * configuration (FIPS 203 section 3.3). */
-static void mlkemkey_hash_wipe(wc_Sha3* h)
+static void mlkemkey_hash_wipe(wc_Sha3* h, int isPrf)
 {
 #ifndef PSOC6_HASH_SHA3
     ForceZero(h->s, sizeof(h->s));
     ForceZero(h->t, sizeof(h->t));
     h->i = 0;
+    #ifdef WOLF_CRYPTO_CB
+    /* A device holding the operation has to drop it too. */
+    #ifndef WOLF_CRYPTO_CB_FIND
+    if (h->devId != INVALID_DEVID)
+    #endif
+    {
+        int ret;
+
+        /* The free callback sees the type the object was created with. */
+        h->hashType = isPrf ? WC_HASH_TYPE_SHAKE256 : WC_HASH_TYPE_SHA3_256;
+        ret = isPrf ? wc_Shake256_Reset(h) : wc_Sha3_256_Reset(h);
+
+        if (ret != 0)
+            WOLFSSL_MSG("ML-KEM hash wipe failed");
+    }
+    #endif
+    (void)isPrf;
 #else
+    (void)isPrf;
     if (wc_Sha3_256_Reset(h) != 0)
         WOLFSSL_MSG("ML-KEM hash wipe failed");
 #endif
@@ -1475,8 +1511,8 @@ key-pair test required by ISO/IEC 19790:2012 sec 7.10.3.3"
 #endif /* FIPS v7 or WOLFSSL_VALIDATE_MLKEM_KEYGEN */
 
     if ((key != NULL) && (k != 0)) {
-        mlkemkey_hash_wipe(&key->hash);
-        mlkemkey_hash_wipe(&key->prf);
+        mlkemkey_hash_wipe(&key->hash, 0);
+        mlkemkey_hash_wipe(&key->prf, 1);
     #ifdef WOLFSSL_CHECK_MEM_ZERO
         mlkemkey_hash_memzero_check(key);
     #endif
@@ -2375,7 +2411,8 @@ int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
         }
         if (ret == 0) {
             /* Derive the secret from the seed and hash of cipher text. */
-            ret = MLKEM_KDF(kr, 2 * WC_ML_KEM_SYM_SZ, ss, WC_ML_KEM_SS_SZ);
+            ret = MLKEM_KDF(key, kr, 2 * WC_ML_KEM_SYM_SZ, ss,
+                    WC_ML_KEM_SS_SZ);
         }
     }
 #endif
@@ -2406,8 +2443,8 @@ int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
     }
 #endif
     if (key != NULL) {
-        mlkemkey_hash_wipe(&key->hash);
-        mlkemkey_hash_wipe(&key->prf);
+        mlkemkey_hash_wipe(&key->hash, 0);
+        mlkemkey_hash_wipe(&key->prf, 1);
     #ifdef WOLFSSL_CHECK_MEM_ZERO
         mlkemkey_hash_memzero_check(key);
     #endif
@@ -2903,7 +2940,8 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
                 }
 
                 /* Derive the secret from the seed and hash of cipher text. */
-                ret = MLKEM_KDF(kr, 2 * WC_ML_KEM_SYM_SZ, ss, WC_ML_KEM_SS_SZ);
+                ret = MLKEM_KDF(key, kr, 2 * WC_ML_KEM_SYM_SZ, ss,
+                    WC_ML_KEM_SS_SZ);
             }
         }
 #endif
@@ -2958,8 +2996,8 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
     wc_MemZero_Check(&fail, sizeof(fail));
 #endif
     if (key != NULL) {
-        mlkemkey_hash_wipe(&key->hash);
-        mlkemkey_hash_wipe(&key->prf);
+        mlkemkey_hash_wipe(&key->hash, 0);
+        mlkemkey_hash_wipe(&key->prf, 1);
     #ifdef WOLFSSL_CHECK_MEM_ZERO
         mlkemkey_hash_memzero_check(key);
     #endif

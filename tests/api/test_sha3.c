@@ -1505,6 +1505,11 @@ static int test_CryptoCb_Shake_Cb(int devId, wc_CryptoInfo* info, void* ctx)
     shake = info->hash.sha3; /* wc_Shake is a wc_Sha3 */
     if (shake == NULL)
         return BAD_FUNC_ARG;
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    /* Update and final only. */
+    if (info->hash.shakeOp != WC_SHAKE_OP_NONE)
+        return CRYPTOCB_UNAVAILABLE;
+#endif
 
     /* run software, no recursion */
     shake->devId = INVALID_DEVID;

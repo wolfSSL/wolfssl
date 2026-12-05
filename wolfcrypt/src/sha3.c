@@ -30,6 +30,15 @@
  * SHA3_BY_SPEC:             Use specification Keccak-f order      default: off
  * WC_SHA3_NO_ASM:           Disable SHA-3 assembly optimizations  default: off
  * WC_SHA3_FAULT_HARDEN:     Harden SHA-3 against fault attacks    default: off
+ * WC_SHA3_USER_BLOCK:       Name of a user function that replaces the
+ *                           Keccak-f[1600] permutation, e.g. to drive a
+ *                           hardware core: void f(word64* s). s holds the 25
+ *                           lanes as native word64 values (lane i is the
+ *                           little-endian load of state bytes 8i..8i+7) and is
+ *                           permuted in place by all 24 rounds. Every SHA-3,
+ *                           SHAKE, ML-KEM, ML-DSA, SLH-DSA and FrodoKEM
+ *                           permutation goes through it; SHA-3 assembly is
+ *                           disabled.                             default: off
  * WC_SHA3_SPLIT64:          Run the Keccak permutation on 32-bit halves of each
  *                           64-bit lane so a compiler that lowers 64-bit bitwise
  *                           ops to out-of-line helper calls (e.g. cl2000 on TI
@@ -187,7 +196,18 @@
     #define SHA3_NEEDS_VREG_CLAIM
 #endif
 
-#if !defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_RISCV_ASM) && \
+#ifdef WC_SHA3_USER_BLOCK
+#ifndef WC_SHA3_SW_KECCAK
+    #error "WC_SHA3_USER_BLOCK requires the software SHA-3 implementation"
+#endif
+
+void WC_SHA3_USER_BLOCK(word64* s);
+
+void BlockSha3(word64* s)
+{
+    WC_SHA3_USER_BLOCK(s);
+}
+#elif !defined(WOLFSSL_ARMASM) && !defined(WOLFSSL_RISCV_ASM) && \
     !defined(WOLFSSL_PPC64_ASM) && !defined(WOLFSSL_PPC32_ASM)
 
 #ifdef WOLFSSL_SHA3_SMALL
@@ -932,6 +952,9 @@ static int InitSha3(wc_Sha3* sha3)
      * state is reset so reuse for a different SHA3 variant dispatches
      * correctly through the crypto callback. */
     sha3->hashType = WC_HASH_TYPE_NONE;
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    sha3->devStream = 0;
+#endif
 #endif
 
 #if defined(USE_INTEL_SPEEDUP)
@@ -1788,6 +1811,10 @@ static int wc_Sha3Copy(wc_Sha3* src, wc_Sha3* dst)
         /* Cast the source and destination to be void to keep the abstraction */
         ret = wc_CryptoCb_Copy(src->devId, WC_ALGO_TYPE_HASH,
                                src->hashType, (void*)src, (void*)dst);
+    #ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+        if (ret == 0)
+            dst->devStream = src->devStream;
+    #endif
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return ret;
         /* fall-through when unavailable */
@@ -2183,6 +2210,107 @@ int wc_Sha3_GetFlags(wc_Sha3* sha3, word32* flags)
 }
 #endif
 
+#if defined(WOLF_CRYPTO_CB) && !defined(PSOC6_HASH_SHA3) && \
+    (defined(WOLFSSL_SHAKE128) || defined(WOLFSSL_SHAKE256))
+#ifndef WOLF_CRYPTO_CB_SHAKE_XOF
+#define Sha3ShakeCb     wc_CryptoCb_Shake
+#else
+/* devStream: who has the SHAKE stream, and a dispatch in progress. */
+#define SHAKE_STREAM_DEV    0x01
+#define SHAKE_STREAM_SW     0x02
+#define SHAKE_STREAM_BUSY   0x04
+
+/* Dispatch a SHAKE operation to the device. A stream belongs to whichever of
+ * the device and software took its first operation: neither has the state to
+ * continue the other's, so a later decline from the device is an error and a
+ * stream software started is not offered to the device again. */
+static int Sha3ShakeCb(wc_Shake* shake, int type, const byte* in, word32 inSz,
+    byte* out, word32 outSz, int shakeOp)
+{
+    int ret;
+    int final = (out != NULL) && (shakeOp != WC_SHAKE_OP_SQUEEZE);
+    int change = (inSz > 0) || (shakeOp != WC_SHAKE_OP_NONE);
+
+    if ((shake->devStream & SHAKE_STREAM_BUSY) != 0) {
+        /* The callback is running the software code on this object. */
+        return wc_CryptoCb_Shake(shake, type, in, inSz, out, outSz, shakeOp);
+    }
+    if ((shake->devStream & SHAKE_STREAM_SW) != 0) {
+        /* Cleared by the software final's reset, not before it has run. */
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+
+    shake->devStream |= SHAKE_STREAM_BUSY;
+    ret = wc_CryptoCb_Shake(shake, type, in, inSz, out, outSz, shakeOp);
+    shake->devStream &= (byte)~SHAKE_STREAM_BUSY;
+
+    if (ret == 0) {
+        if (final)
+            shake->devStream = 0;
+        else if (change)
+            shake->devStream = SHAKE_STREAM_DEV;
+    }
+    else if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        if ((shake->devStream & SHAKE_STREAM_DEV) != 0)
+            ret = BAD_STATE_E;
+        else if (change && !final)
+            shake->devStream = SHAKE_STREAM_SW;
+    }
+
+    return ret;
+}
+
+/* Squeeze blocks of rate bytes from the device, in parts when the byte count
+ * does not fit in outSz. */
+static int Sha3ShakeCbSqueeze(wc_Shake* shake, int type, byte* out,
+    word32 blockCnt, word32 rate)
+{
+    int ret;
+    word32 cnt;
+
+    do {
+        cnt = min(blockCnt, WOLFSSL_MAX_32BIT / rate);
+        ret = Sha3ShakeCb(shake, type, NULL, 0, out, cnt * rate,
+            WC_SHAKE_OP_SQUEEZE);
+        if ((ret == 0) && (cnt > 0)) {
+            out += cnt * rate;
+            blockCnt -= cnt;
+        }
+    } while ((ret == 0) && (blockCnt > 0));
+
+    return ret;
+}
+
+/* Have the device discard its stream and restart the software state in place.
+ * Returns CRYPTOCB_UNAVAILABLE when the software reset is still to be done. */
+static int Sha3ShakeCbReset(wc_Shake* shake, int type)
+{
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+
+    #ifndef WOLF_CRYPTO_CB_FIND
+    if (shake->devId != INVALID_DEVID)
+    #endif
+    {
+        ret = wc_CryptoCb_Shake(shake, type, NULL, 0, NULL, 0,
+            WC_SHAKE_OP_RESET);
+    #if !defined(WOLFSSL_HASH_KEEP) && !defined(STM32_HASH_SHA3)
+        if (ret == 0) {
+            ret = InitSha3(shake);
+            if (ret == 0)
+                shake->hashType = type;
+        }
+    #else
+        /* The software reset also frees what these builds hold. */
+        if (ret == 0)
+            ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    #endif
+    }
+
+    return ret;
+}
+#endif /* WOLF_CRYPTO_CB_SHAKE_XOF */
+#endif
+
 #ifdef WOLFSSL_SHAKE128
 /* Initialize the state for a Shake128 hash operation.
  *
@@ -2326,7 +2454,7 @@ int wc_Shake128_Update(wc_Shake* shake, const byte* data, word32 len)
     if (shake->devId != INVALID_DEVID)
     #endif
     {
-        int ret = wc_CryptoCb_Shake(shake, WC_HASH_TYPE_SHAKE128, data, len,
+        int ret = Sha3ShakeCb(shake, WC_HASH_TYPE_SHAKE128, data, len,
             NULL, 0, WC_SHAKE_OP_NONE);
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return ret;
@@ -2358,7 +2486,7 @@ int wc_Shake128_Final(wc_Shake* shake, byte* hash, word32 hashLen)
     if (shake->devId != INVALID_DEVID)
     #endif
     {
-        ret = wc_CryptoCb_Shake(shake, WC_HASH_TYPE_SHAKE128, NULL, 0, hash,
+        ret = Sha3ShakeCb(shake, WC_HASH_TYPE_SHAKE128, NULL, 0, hash,
             hashLen, WC_SHAKE_OP_NONE);
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return ret;
@@ -2401,7 +2529,7 @@ int wc_Shake128_Absorb(wc_Shake* shake, const byte* data, word32 len)
     if (shake->devId != INVALID_DEVID)
     #endif
     {
-        int cbRet = wc_CryptoCb_Shake(shake, WC_HASH_TYPE_SHAKE128,
+        int cbRet = Sha3ShakeCb(shake, WC_HASH_TYPE_SHAKE128,
             data, len, NULL, 0, WC_SHAKE_OP_ABSORB);
         if (cbRet != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return cbRet;
@@ -2445,15 +2573,12 @@ int wc_Shake128_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     }
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_SHAKE_XOF)
-    /* Use software when the byte count does not fit in outSz. */
-    if (blockCnt <= WOLFSSL_MAX_32BIT / (WC_SHA3_128_COUNT * 8U)
     #ifndef WOLF_CRYPTO_CB_FIND
-        && shake->devId != INVALID_DEVID
+    if (shake->devId != INVALID_DEVID)
     #endif
-    ) {
-        int cbRet = wc_CryptoCb_Shake(shake, WC_HASH_TYPE_SHAKE128,
-            NULL, 0, out, blockCnt * (WC_SHA3_128_COUNT * 8U),
-            WC_SHAKE_OP_SQUEEZE);
+    {
+        int cbRet = Sha3ShakeCbSqueeze(shake, WC_HASH_TYPE_SHAKE128, out,
+            blockCnt, WC_SHA3_128_COUNT * 8U);
         if (cbRet != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return cbRet;
         /* fall-through when unavailable */
@@ -2515,7 +2640,17 @@ void wc_Shake128_Free(wc_Shake* shake)
 }
 
 int wc_Shake128_Reset(wc_Shake* shake) {
-    int ret = wc_Sha3Reset(shake);
+    int ret;
+
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_SHAKE_XOF) && \
+    !defined(PSOC6_HASH_SHA3)
+    if (shake != NULL) {
+        ret = Sha3ShakeCbReset(shake, WC_HASH_TYPE_SHAKE128);
+        if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+            return ret;
+    }
+#endif
+    ret = wc_Sha3Reset(shake);
 #if defined(WOLF_CRYPTO_CB) && !defined(PSOC6_HASH_SHA3)
     /* SHAKE never hits the SHA3 auto-detect, so restore the type here for
      * the Copy/Free callback dispatch. */
@@ -2674,7 +2809,7 @@ int wc_Shake256_Update(wc_Shake* shake, const byte* data, word32 len)
     if (shake->devId != INVALID_DEVID)
     #endif
     {
-        int ret = wc_CryptoCb_Shake(shake, WC_HASH_TYPE_SHAKE256, data, len,
+        int ret = Sha3ShakeCb(shake, WC_HASH_TYPE_SHAKE256, data, len,
             NULL, 0, WC_SHAKE_OP_NONE);
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return ret;
@@ -2706,7 +2841,7 @@ int wc_Shake256_Final(wc_Shake* shake, byte* hash, word32 hashLen)
     if (shake->devId != INVALID_DEVID)
     #endif
     {
-        ret = wc_CryptoCb_Shake(shake, WC_HASH_TYPE_SHAKE256, NULL, 0, hash,
+        ret = Sha3ShakeCb(shake, WC_HASH_TYPE_SHAKE256, NULL, 0, hash,
             hashLen, WC_SHAKE_OP_NONE);
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return ret;
@@ -2749,7 +2884,7 @@ int wc_Shake256_Absorb(wc_Shake* shake, const byte* data, word32 len)
     if (shake->devId != INVALID_DEVID)
     #endif
     {
-        int cbRet = wc_CryptoCb_Shake(shake, WC_HASH_TYPE_SHAKE256,
+        int cbRet = Sha3ShakeCb(shake, WC_HASH_TYPE_SHAKE256,
             data, len, NULL, 0, WC_SHAKE_OP_ABSORB);
         if (cbRet != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return cbRet;
@@ -2786,15 +2921,12 @@ int wc_Shake256_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     }
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_SHAKE_XOF)
-    /* Use software when the byte count does not fit in outSz. */
-    if (blockCnt <= WOLFSSL_MAX_32BIT / (WC_SHA3_256_COUNT * 8U)
     #ifndef WOLF_CRYPTO_CB_FIND
-        && shake->devId != INVALID_DEVID
+    if (shake->devId != INVALID_DEVID)
     #endif
-    ) {
-        int cbRet = wc_CryptoCb_Shake(shake, WC_HASH_TYPE_SHAKE256,
-            NULL, 0, out, blockCnt * (WC_SHA3_256_COUNT * 8U),
-            WC_SHAKE_OP_SQUEEZE);
+    {
+        int cbRet = Sha3ShakeCbSqueeze(shake, WC_HASH_TYPE_SHAKE256, out,
+            blockCnt, WC_SHA3_256_COUNT * 8U);
         if (cbRet != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return cbRet;
         /* fall-through when unavailable */
@@ -2855,7 +2987,17 @@ void wc_Shake256_Free(wc_Shake* shake)
 }
 
 int wc_Shake256_Reset(wc_Shake* shake) {
-    int ret = wc_Sha3Reset(shake);
+    int ret;
+
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_SHAKE_XOF) && \
+    !defined(PSOC6_HASH_SHA3)
+    if (shake != NULL) {
+        ret = Sha3ShakeCbReset(shake, WC_HASH_TYPE_SHAKE256);
+        if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+            return ret;
+    }
+#endif
+    ret = wc_Sha3Reset(shake);
 #if defined(WOLF_CRYPTO_CB) && !defined(PSOC6_HASH_SHA3)
     /* SHAKE never hits the SHA3 auto-detect, so restore the type here for
      * the Copy/Free callback dispatch. */

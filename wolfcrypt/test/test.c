@@ -104337,7 +104337,8 @@ typedef struct {
 #ifdef WOLF_CRYPTO_CB_SHAKE_XOF
     int shakeAbsorbCount;  /* SHAKE absorb callback invocations */
     int shakeSqueezeCount; /* SHAKE squeeze callback invocations */
-    int shakeXofDecline;   /* when set, decline SHAKE absorb and squeeze */
+    int shakeResetCount;   /* SHAKE reset callback invocations */
+    int shakeXofDecline;   /* when set, decline SHAKE absorb, squeeze, reset */
 #endif
 #ifdef WOLF_CRYPTO_CB_COPY
     int hashCopyType;     /* hash type seen by last hash copy dispatch */
@@ -108180,6 +108181,10 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                     info->hash.outSz / WC_SHA3_128_BLOCK_SIZE);
                 myCtx->shakeSqueezeCount++;
             }
+            else if (info->hash.shakeOp == WC_SHAKE_OP_RESET) {
+                ret = wc_Shake128_Reset(info->hash.sha3);
+                myCtx->shakeResetCount++;
+            }
             else
 #endif
             {
@@ -108227,6 +108232,10 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                     info->hash.digest,
                     info->hash.outSz / WC_SHA3_256_BLOCK_SIZE);
                 myCtx->shakeSqueezeCount++;
+            }
+            else if (info->hash.shakeOp == WC_SHAKE_OP_RESET) {
+                ret = wc_Shake256_Reset(info->hash.sha3);
+                myCtx->shakeResetCount++;
             }
             else
 #endif
@@ -109375,14 +109384,18 @@ static wc_test_ret_t shake_cb_xof_test(myCryptoDevCtx* myCtx, int decline,
     int (*updateFn)(wc_Shake*, const byte*, word32),
     int (*absorbFn)(wc_Shake*, const byte*, word32),
     int (*squeezeFn)(wc_Shake*, byte*, word32),
+    int (*resetFn)(wc_Shake*),
     void (*freeFn)(wc_Shake*))
 {
     wc_test_ret_t ret = 0;
     int i;
     const int expectCount = decline ? 0 : 1;
+    /* A device that declines from the first operation leaves the whole stream
+     * to software. One that has handled the update has to finish. */
+    const word32 updateLen = decline ? 0 : 16;
     byte shakeIn[32];
-    byte cbOut[SHAKE_CB_XOF_BLOCKS * WC_SHA3_128_BLOCK_SIZE];
-    byte swOut[SHAKE_CB_XOF_BLOCKS * WC_SHA3_128_BLOCK_SIZE];
+    byte cbOut[2 * SHAKE_CB_XOF_BLOCKS * WC_SHA3_128_BLOCK_SIZE];
+    byte swOut[2 * SHAKE_CB_XOF_BLOCKS * WC_SHA3_128_BLOCK_SIZE];
     WC_DECLARE_VAR(shake, wc_Shake, 1, HEAP_HINT);
 
     WC_ALLOC_VAR_EX(shake, wc_Shake, 1, HEAP_HINT,
@@ -109393,6 +109406,7 @@ static wc_test_ret_t shake_cb_xof_test(myCryptoDevCtx* myCtx, int decline,
     XMEMSET(swOut, 0, sizeof(swOut));
     myCtx->shakeAbsorbCount = 0;
     myCtx->shakeSqueezeCount = 0;
+    myCtx->shakeResetCount = 0;
     myCtx->shakeXofDecline = decline;
 
     /* First pass uses the callback, second pass uses software. */
@@ -109404,11 +109418,10 @@ static wc_test_ret_t shake_cb_xof_test(myCryptoDevCtx* myCtx, int decline,
             ret = WC_TEST_RET_ENC_EC(ret);
             break;
         }
-        /* Update first so a declined absorb continues from device state. */
-        ret = updateFn(shake, shakeIn, (word32)sizeof(shakeIn) / 2);
+        ret = updateFn(shake, shakeIn, updateLen);
         if (ret == 0) {
-            ret = absorbFn(shake, shakeIn + sizeof(shakeIn) / 2,
-                (word32)sizeof(shakeIn) / 2);
+            ret = absorbFn(shake, shakeIn + updateLen,
+                (word32)sizeof(shakeIn) - updateLen);
         }
         if (ret != 0)
             ret = WC_TEST_RET_ENC_EC(ret);
@@ -109417,15 +109430,94 @@ static wc_test_ret_t shake_cb_xof_test(myCryptoDevCtx* myCtx, int decline,
             if (ret != 0)
                 ret = WC_TEST_RET_ENC_EC(ret);
         }
+        /* A reset starts a new stream on the same object. */
+        if (ret == 0) {
+            ret = resetFn(shake);
+            if (ret == 0)
+                ret = absorbFn(shake, shakeIn, 1);
+            if (ret == 0) {
+                ret = squeezeFn(shake, out + sizeof(cbOut) / 2,
+                    SHAKE_CB_XOF_BLOCKS);
+            }
+            if (ret != 0)
+                ret = WC_TEST_RET_ENC_EC(ret);
+        }
         freeFn(shake);
     }
-    myCtx->shakeXofDecline = 0;
 
-    if (ret == 0 && (myCtx->shakeAbsorbCount != expectCount ||
-            myCtx->shakeSqueezeCount != expectCount))
+    if (ret == 0 && (myCtx->shakeAbsorbCount != 2 * expectCount ||
+            myCtx->shakeSqueezeCount != 2 * expectCount ||
+            myCtx->shakeResetCount != expectCount))
         ret = WC_TEST_RET_ENC_NC;
     if (ret == 0 && XMEMCMP(cbOut, swOut, sizeof(cbOut)) != 0)
         ret = WC_TEST_RET_ENC_NC;
+
+    /* The device handles the update and then declines: there is no software
+     * state to continue from, so the stream fails until it is reset. */
+    if (ret == 0 && decline) {
+        ret = initFn(shake, HEAP_HINT, devId);
+        if (ret != 0) {
+            ret = WC_TEST_RET_ENC_EC(ret);
+        }
+        else {
+            ret = updateFn(shake, shakeIn, (word32)sizeof(shakeIn));
+            if (ret != 0)
+                ret = WC_TEST_RET_ENC_EC(ret);
+            if (ret == 0) {
+                ret = absorbFn(shake, shakeIn, (word32)sizeof(shakeIn));
+                ret = (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) ? 0 :
+                    WC_TEST_RET_ENC_NC;
+            }
+            if (ret == 0) {
+                ret = squeezeFn(shake, cbOut, 1);
+                ret = (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) ? 0 :
+                    WC_TEST_RET_ENC_NC;
+            }
+            if (ret == 0) {
+                ret = resetFn(shake);
+                if (ret == 0)
+                    ret = absorbFn(shake, shakeIn, 1);
+                if (ret == 0)
+                    ret = squeezeFn(shake, cbOut, SHAKE_CB_XOF_BLOCKS);
+                if (ret != 0)
+                    ret = WC_TEST_RET_ENC_EC(ret);
+            }
+            if (ret == 0 && XMEMCMP(cbOut, swOut + sizeof(swOut) / 2,
+                    sizeof(cbOut) / 2) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            freeFn(shake);
+        }
+    }
+    /* The device declines the first absorb and would take the squeeze: the
+     * stream stays in software until it is reset. */
+    if (ret == 0 && decline) {
+        ret = initFn(shake, HEAP_HINT, devId);
+        if (ret != 0) {
+            ret = WC_TEST_RET_ENC_EC(ret);
+        }
+        else {
+            ret = absorbFn(shake, shakeIn, (word32)sizeof(shakeIn));
+            myCtx->shakeXofDecline = 0;
+            if (ret == 0)
+                ret = squeezeFn(shake, cbOut, SHAKE_CB_XOF_BLOCKS);
+            if (ret != 0)
+                ret = WC_TEST_RET_ENC_EC(ret);
+            if (ret == 0 && (myCtx->shakeSqueezeCount != 0 ||
+                    XMEMCMP(cbOut, swOut, sizeof(cbOut) / 2) != 0))
+                ret = WC_TEST_RET_ENC_NC;
+            if (ret == 0) {
+                ret = resetFn(shake);
+                if (ret == 0)
+                    ret = absorbFn(shake, shakeIn, 1);
+                if (ret != 0)
+                    ret = WC_TEST_RET_ENC_EC(ret);
+                else if (myCtx->shakeAbsorbCount != 1)
+                    ret = WC_TEST_RET_ENC_NC;
+            }
+            freeFn(shake);
+        }
+    }
+    myCtx->shakeXofDecline = 0;
 
     WC_FREE_VAR_EX(shake, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     return ret;
@@ -110108,7 +110200,7 @@ static wc_test_ret_t cryptocb_sha3_variant_test(void)
     !defined(WC_TEST_NO_CRYPTOCB_SW_TEST)
 #define PQC_SHAKE_CB_TEST
 #define PQC_SHAKE_CB_TEST_DEVID 0x5348414b /* 'SHAK' */
-#define PQC_HASH_DEV_SLOTS      2
+#define PQC_HASH_DEV_SLOTS      4
 
 /* Emulated hash device keeping its own state per object, as hardware does. */
 typedef struct PqcHashDev {
@@ -110116,6 +110208,11 @@ typedef struct PqcHashDev {
     const void* obj[PQC_HASH_DEV_SLOTS];
     int         type[PQC_HASH_DEV_SLOTS];
     int         done;
+    int         absorb128; /* SHAKE-128 absorbs: one for each matrix entry */
+    int         squeeze;
+    int         reset;
+    int         dirty;     /* calls that found the caller's state written */
+    int         decline;
 #ifdef WOLF_CRYPTO_CB_FREE
     const void* watch[2];
     int         watchFreeType[2];
@@ -110125,6 +110222,10 @@ typedef struct PqcHashDev {
 static int pqcHashDevInit(wc_Sha3* st, int type)
 {
     switch (type) {
+    #ifdef WOLFSSL_SHAKE128
+        case WC_HASH_TYPE_SHAKE128:
+            return wc_InitShake128(st, HEAP_HINT, INVALID_DEVID);
+    #endif
         case WC_HASH_TYPE_SHAKE256:
             return wc_InitShake256(st, HEAP_HINT, INVALID_DEVID);
     #ifndef WOLFSSL_NOSHA3_256
@@ -110144,6 +110245,10 @@ static int pqcHashDevUpdate(wc_Sha3* st, int type, const byte* in,
     word32 inSz)
 {
     switch (type) {
+    #ifdef WOLFSSL_SHAKE128
+        case WC_HASH_TYPE_SHAKE128:
+            return wc_Shake128_Update(st, in, inSz);
+    #endif
         case WC_HASH_TYPE_SHAKE256:
             return wc_Shake256_Update(st, in, inSz);
     #ifndef WOLFSSL_NOSHA3_256
@@ -110162,6 +110267,10 @@ static int pqcHashDevUpdate(wc_Sha3* st, int type, const byte* in,
 static int pqcHashDevFinal(wc_Sha3* st, int type, byte* out, word32 outSz)
 {
     switch (type) {
+    #ifdef WOLFSSL_SHAKE128
+        case WC_HASH_TYPE_SHAKE128:
+            return wc_Shake128_Final(st, out, outSz);
+    #endif
         case WC_HASH_TYPE_SHAKE256:
             return wc_Shake256_Final(st, out, outSz);
     #ifndef WOLFSSL_NOSHA3_256
@@ -110177,6 +110286,65 @@ static int pqcHashDevFinal(wc_Sha3* st, int type, byte* out, word32 outSz)
     }
 }
 
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+static int pqcHashDevAbsorb(wc_Sha3* st, int type, const byte* in,
+    word32 inSz)
+{
+    #ifdef WOLFSSL_SHAKE128
+    if (type == WC_HASH_TYPE_SHAKE128)
+        return wc_Shake128_Absorb(st, in, inSz);
+    #endif
+    if (type == WC_HASH_TYPE_SHAKE256)
+        return wc_Shake256_Absorb(st, in, inSz);
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+}
+
+static int pqcHashDevSqueeze(wc_Sha3* st, int type, byte* out, word32 outSz)
+{
+    #ifdef WOLFSSL_SHAKE128
+    if ((type == WC_HASH_TYPE_SHAKE128) &&
+            ((outSz % WC_SHA3_128_BLOCK_SIZE) == 0)) {
+        return wc_Shake128_SqueezeBlocks(st, out,
+            outSz / WC_SHA3_128_BLOCK_SIZE);
+    }
+    #endif
+    if ((type == WC_HASH_TYPE_SHAKE256) &&
+            ((outSz % WC_SHA3_256_BLOCK_SIZE) == 0)) {
+        return wc_Shake256_SqueezeBlocks(st, out,
+            outSz / WC_SHA3_256_BLOCK_SIZE);
+    }
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+}
+
+#ifndef PSOC6_HASH_SHA3
+/* The device takes every call, so nothing may write the caller's state: a
+ * value there is hashing that went around the device. */
+static int pqcHashDevDirty(const wc_Sha3* sha3)
+{
+    word64 acc = sha3->i;
+    word32 i;
+
+    for (i = 0; i < (word32)(sizeof(sha3->s) / sizeof(sha3->s[0])); i++)
+        acc |= sha3->s[i];
+    for (i = 0; i < (word32)sizeof(sha3->t); i++)
+        acc |= sha3->t[i];
+    return acc != 0;
+}
+#endif
+#endif /* WOLF_CRYPTO_CB_SHAKE_XOF */
+
+static void pqcHashDevRelease(PqcHashDev* dev, const void* obj)
+{
+    int i;
+
+    for (i = 0; i < PQC_HASH_DEV_SLOTS; i++) {
+        if ((obj != NULL) && (dev->obj[i] == obj)) {
+            wc_Shake256_Free(&dev->state[i]);
+            dev->obj[i] = NULL;
+        }
+    }
+}
+
 /* Runs one hash call on the device state held for the calling object. */
 static int pqcHashDevOp(PqcHashDev* dev, wc_CryptoInfo* info)
 {
@@ -110184,6 +110352,21 @@ static int pqcHashDevOp(PqcHashDev* dev, wc_CryptoInfo* info)
     int i;
     int slot = -1;
     int type = info->hash.type;
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    int op = info->hash.shakeOp;
+#else
+    int op = WC_SHAKE_OP_NONE;
+#endif
+
+#if defined(WOLF_CRYPTO_CB_SHAKE_XOF) && !defined(PSOC6_HASH_SHA3)
+    if (pqcHashDevDirty(info->hash.sha3))
+        dev->dirty++;
+#endif
+    if (op == WC_SHAKE_OP_RESET) {
+        pqcHashDevRelease(dev, info->hash.sha3);
+        dev->reset++;
+        return 0;
+    }
 
     for (i = 0; (i < PQC_HASH_DEV_SLOTS) && (slot < 0); i++) {
         if (dev->obj[i] == (const void*)info->hash.sha3)
@@ -110206,17 +110389,38 @@ static int pqcHashDevOp(PqcHashDev* dev, wc_CryptoInfo* info)
         ret = WC_NO_ERR_TRACE(BAD_STATE_E);
     }
 
-    if ((ret == 0) && (info->hash.in != NULL)) {
-        ret = pqcHashDevUpdate(&dev->state[slot], type, info->hash.in,
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    if ((ret == 0) && (op == WC_SHAKE_OP_ABSORB)) {
+        ret = pqcHashDevAbsorb(&dev->state[slot], type, info->hash.in,
             info->hash.inSz);
+        if ((ret == 0) && (type == WC_HASH_TYPE_SHAKE128))
+            dev->absorb128++;
     }
-    if ((ret == 0) && (info->hash.digest != NULL)) {
-        ret = pqcHashDevFinal(&dev->state[slot], type, info->hash.digest,
+    else if ((ret == 0) && (op == WC_SHAKE_OP_SQUEEZE)) {
+        ret = pqcHashDevSqueeze(&dev->state[slot], type, info->hash.digest,
             info->hash.outSz);
-        if (ret == 0)
+        if (ret == 0) {
+            dev->squeeze++;
             dev->done++;
+        }
     }
-    if ((ret != 0) || (info->hash.digest != NULL)) {
+    else
+#endif
+    {
+        if ((ret == 0) && (info->hash.in != NULL)) {
+            ret = pqcHashDevUpdate(&dev->state[slot], type, info->hash.in,
+                info->hash.inSz);
+        }
+        if ((ret == 0) && (info->hash.digest != NULL)) {
+            ret = pqcHashDevFinal(&dev->state[slot], type, info->hash.digest,
+                info->hash.outSz);
+            if (ret == 0)
+                dev->done++;
+        }
+    }
+    /* A squeeze leaves the stream open for more. */
+    if ((ret != 0) ||
+            ((op == WC_SHAKE_OP_NONE) && (info->hash.digest != NULL))) {
         wc_Shake256_Free(&dev->state[slot]);
         dev->obj[slot] = NULL;
     }
@@ -110229,8 +110433,13 @@ static int pqcHashDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
 
     (void)devIdArg;
 
+    if (dev->decline)
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     if (info->algo_type == WC_ALGO_TYPE_HASH) {
         if ((info->hash.type == WC_HASH_TYPE_SHAKE256) ||
+            #ifdef WOLFSSL_SHAKE128
+                (info->hash.type == WC_HASH_TYPE_SHAKE128) ||
+            #endif
                 (info->hash.type == WC_HASH_TYPE_SHA3_256) ||
                 (info->hash.type == WC_HASH_TYPE_SHA3_512)) {
             return pqcHashDevOp(dev, info);
@@ -110245,6 +110454,7 @@ static int pqcHashDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
             if ((dev->watch[i] != NULL) && (info->free.obj == dev->watch[i]))
                 dev->watchFreeType[i] = info->free.type;
         }
+        pqcHashDevRelease(dev, info->free.obj);
     }
 #endif
     return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
@@ -110337,6 +110547,10 @@ static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev)
 
     XMEMSET(rand, 0x3c, sizeof(rand));
     dev->done = 0;
+    dev->absorb128 = 0;
+    dev->squeeze = 0;
+    dev->reset = 0;
+    dev->dirty = 0;
 
     if (ret == 0) {
         ret = wc_MlKemKey_Init(sw, level, HEAP_HINT, INVALID_DEVID);
@@ -110372,6 +110586,14 @@ static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev)
     }
     if ((ret == 0) && (dev->done == 0))
         ret = WC_TEST_RET_ENC_NC;
+#if defined(WOLF_CRYPTO_CB_SHAKE_XOF) && defined(WOLFSSL_SHAKE128)
+    /* The matrix alone is k * k SHAKE-128 streams (k is 2, 3 or 4), and with
+     * the hashing all on the device nothing writes the key's own state. */
+    if ((ret == 0) && ((dev->absorb128 < (level + 2) * (level + 2)) ||
+            (dev->squeeze == 0) || (dev->reset == 0) || (dev->dirty != 0))) {
+        ret = WC_TEST_RET_ENC_NC;
+    }
+#endif
 
     if (hwInit) {
     #ifdef WOLF_CRYPTO_CB_FREE
@@ -110408,6 +110630,11 @@ static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev)
 #if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
     !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
     defined(WC_MLDSA_HAVE_NATIVE) && !defined(HAVE_FIPS)
+/* Rows times columns of matrix A for a parameter set. */
+#define PQC_MLDSA_MATRIX_SZ(level)                                          \
+    (((level) == WC_ML_DSA_44) ? (4 * 4) :                                  \
+     ((level) == WC_ML_DSA_65) ? (6 * 5) : (8 * 7))
+
 static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
 {
     wc_test_ret_t ret = 0;
@@ -110450,6 +110677,10 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
     XMEMSET(rnd, 0x29, sizeof(rnd));
     XMEMSET(msg, 0x5a, sizeof(msg));
     dev->done = 0;
+    dev->absorb128 = 0;
+    dev->squeeze = 0;
+    dev->reset = 0;
+    dev->dirty = 0;
 
     if (ret == 0) {
         ret = wc_MlDsaKey_Init(sw, HEAP_HINT, INVALID_DEVID);
@@ -110493,6 +110724,14 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
             (dev->done == 0))) {
         ret = WC_TEST_RET_ENC_NC;
     }
+#if defined(WOLF_CRYPTO_CB_SHAKE_XOF) && defined(WOLFSSL_SHAKE128)
+    /* Matrix A alone is k * l SHAKE-128 streams, and with the hashing all on
+     * the device nothing writes the key's own state. */
+    if ((ret == 0) && ((dev->absorb128 < PQC_MLDSA_MATRIX_SZ(level)) ||
+            (dev->squeeze == 0) || (dev->reset == 0) || (dev->dirty != 0))) {
+        ret = WC_TEST_RET_ENC_NC;
+    }
+#endif
 
     if (hwInit) {
     #ifdef WOLF_CRYPTO_CB_FREE
@@ -110522,6 +110761,57 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
 
 /* ML-KEM and ML-DSA must give the same results with their hashing on the
  * key's device as in software. */
+#if defined(WOLF_CRYPTO_CB_FIND) && defined(WOLF_CRYPTO_CB_SHAKE_XOF)
+static int pqcHashDevFindLeft = 0;
+
+static int pqcHashDevFind(int currentId, int algoType)
+{
+    (void)algoType;
+    if ((currentId == INVALID_DEVID) && (pqcHashDevFindLeft > 0)) {
+        pqcHashDevFindLeft--;
+        return PQC_SHAKE_CB_TEST_DEVID;
+    }
+    return currentId;
+}
+
+/* An object with no device id that the find callback routes to a device is
+ * held to the stream ownership rule too. */
+static wc_test_ret_t cryptocb_pqc_find_test(PqcHashDev* dev)
+{
+    wc_test_ret_t ret;
+    byte data[WC_SHA3_256_BLOCK_SIZE];
+    wc_Shake shake;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ret = wc_InitShake256(&shake, HEAP_HINT, INVALID_DEVID);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+    wc_CryptoCb_SetDeviceFindCb(pqcHashDevFind);
+    pqcHashDevFindLeft = 1;
+    ret = wc_Shake256_Absorb(&shake, data, 1);
+    if (ret != 0)
+        ret = WC_TEST_RET_ENC_EC(ret);
+    if (ret == 0) {
+        dev->decline = 1;
+        pqcHashDevFindLeft = 1;
+        ret = wc_Shake256_SqueezeBlocks(&shake, data, 1);
+        ret = (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) ? 0 : WC_TEST_RET_ENC_NC;
+        dev->decline = 0;
+    }
+    pqcHashDevFindLeft = 0;
+#ifdef WOLFSSL_SWDEV
+    wc_CryptoCb_SetDeviceFindCb(wc_SwDev_FindCb);
+#else
+    wc_CryptoCb_SetDeviceFindCb(myCryptoCbFind);
+#endif
+    pqcHashDevRelease(dev, &shake);
+    wc_Shake256_Free(&shake);
+
+    return ret;
+}
+#endif
+
 static wc_test_ret_t cryptocb_pqc_shake_test(void)
 {
     wc_test_ret_t ret;
@@ -110550,6 +110840,11 @@ static wc_test_ret_t cryptocb_pqc_shake_test(void)
     defined(WC_MLDSA_HAVE_NATIVE) && !defined(HAVE_FIPS)
     if (ret == 0)
         ret = cryptocb_pqc_mldsa_test(dev);
+#endif
+
+#if defined(WOLF_CRYPTO_CB_FIND) && defined(WOLF_CRYPTO_CB_SHAKE_XOF)
+    if (ret == 0)
+        ret = cryptocb_pqc_find_test(dev);
 #endif
 
     wc_CryptoCb_UnRegisterDevice(PQC_SHAKE_CB_TEST_DEVID);
@@ -113057,13 +113352,15 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
 #ifdef WOLFSSL_SHAKE128
             ret = shake_cb_xof_test(&myCtx, decline, wc_InitShake128,
                 wc_Shake128_Update, wc_Shake128_Absorb,
-                wc_Shake128_SqueezeBlocks, wc_Shake128_Free);
+                wc_Shake128_SqueezeBlocks, wc_Shake128_Reset,
+                wc_Shake128_Free);
 #endif
 #ifdef WOLFSSL_SHAKE256
             if (ret == 0)
                 ret = shake_cb_xof_test(&myCtx, decline, wc_InitShake256,
                     wc_Shake256_Update, wc_Shake256_Absorb,
-                    wc_Shake256_SqueezeBlocks, wc_Shake256_Free);
+                    wc_Shake256_SqueezeBlocks, wc_Shake256_Reset,
+                    wc_Shake256_Free);
 #endif
         }
     }

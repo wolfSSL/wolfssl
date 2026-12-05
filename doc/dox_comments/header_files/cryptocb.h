@@ -32,6 +32,29 @@
     must not poll or run TLS operations on the same WOLFSSL_CTX, or use
     the same WOLF_EVENT_QUEUE in any other way: that deadlocks.
 
+    SHAKE-128 and SHAKE-256 reach the callback as WC_ALGO_TYPE_HASH with
+    info->hash.type WC_HASH_TYPE_SHAKE128 or WC_HASH_TYPE_SHAKE256: an
+    update sets info->hash.in, a final sets info->hash.digest and
+    info->hash.outSz. With WOLF_CRYPTO_CB_SHAKE_XOF defined, which ML-DSA
+    and ML-KEM need for a device to see all of their hashing,
+    info->hash.shakeOp also selects WC_SHAKE_OP_ABSORB (absorb
+    info->hash.in and pad), WC_SHAKE_OP_SQUEEZE (write info->hash.outSz
+    bytes, a multiple of the rate, to info->hash.digest; repeated calls
+    continue the output) and WC_SHAKE_OP_RESET (discard the stream held
+    for the object; when declined the object is freed and initialized
+    again instead). A stream runs from init or reset to a final or the
+    next reset. A handler may decline the first operation of a stream:
+    the whole stream then runs in software and none of it is offered to
+    the handler again. Once it has handled an operation it must handle
+    the rest of that stream: wolfCrypt has no state to continue from, so
+    a later CRYPTOCB_UNAVAILABLE is returned to the caller as
+    BAD_STATE_E. A handler that keeps the stream itself instead of in the
+    wc_Shake object must also handle the copy (WOLF_CRYPTO_CB_COPY), as
+    wc_Shake128_Copy() and wc_Shake256_Copy() otherwise copy only the
+    object. Software ML-DSA and ML-KEM hash on the device of the key
+    they are given, including in assembly builds, which use their batched
+    Keccak only for a key without a device.
+
     \return CRYPTOCB_UNAVAILABLE to fallback to using software crypto
     \return 0 for success
     \return ALREADY_E if devId is already registered. A devId must be

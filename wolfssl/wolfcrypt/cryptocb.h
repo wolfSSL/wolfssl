@@ -30,7 +30,7 @@
 
 /* Defines the Crypto Callback interface version, for compatibility */
 /* Increment this when Crypto Callback interface changes are made */
-#define CRYPTO_CB_VER   5
+#define CRYPTO_CB_VER   6
 
 
 #ifdef WOLF_CRYPTO_CB
@@ -262,14 +262,21 @@ enum wc_KeyWrapFormat {
 #endif /* WOLF_CRYPTO_CB_KEYSTORE */
 
 /* SHAKE ops in hash.shakeOp. WC_SHAKE_OP_NONE is an update (hash.in set)
- * and/or final (hash.digest set). A device must keep the wc_Shake state
- * current, as software continues from it when the device returns
- * CRYPTOCB_UNAVAILABLE or a request is too large to dispatch. Without
- * software a decline is an error, so split large requests in the device. */
+ * and/or final (hash.digest set). WC_SHAKE_OP_RESET has no data and discards
+ * any stream on the object; when it is declined the object is freed and
+ * initialized again instead.
+ * A stream runs from init or reset to a final or the next reset. A device may
+ * decline the first operation of a stream: the whole stream then runs in
+ * software and none of it is offered to the device again. Once it has
+ * handled an operation it has to handle the rest of the stream, as
+ * software has no state to continue from: a later CRYPTOCB_UNAVAILABLE is
+ * returned to the caller as BAD_STATE_E. A squeeze of more bytes than outSz
+ * holds is dispatched in parts. */
 enum wc_ShakeOp {
     WC_SHAKE_OP_NONE    = 0,
     WC_SHAKE_OP_ABSORB  = 1,
-    WC_SHAKE_OP_SQUEEZE = 2
+    WC_SHAKE_OP_SQUEEZE = 2,
+    WC_SHAKE_OP_RESET   = 3
 };
 
 /* Crypto Information Structure for callbacks */

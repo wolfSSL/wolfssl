@@ -6122,6 +6122,19 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #if defined(HAVE_ED448) && !defined(WOLFSSL_SHA512)
     #error "ED448 (HAVE_ED448) requires SHA-512 (WOLFSSL_SHA512)"
 #endif
+#ifdef WC_SHA3_USER_BLOCK
+    #ifdef HAVE_FIPS
+        #error "WC_SHA3_USER_BLOCK is not supported with FIPS"
+    #endif
+    #if defined(__aarch64__) && defined(WOLFSSL_ARMASM)
+        #error "WC_SHA3_USER_BLOCK is not supported with AArch64 assembly"
+    #endif
+    #ifdef WOLFSSL_PPC32_ASM
+        #error "WC_SHA3_USER_BLOCK is not supported with PPC32 assembly"
+    #endif
+    #undef  WC_SHA3_NO_ASM
+    #define WC_SHA3_NO_ASM
+#endif
 #if defined(WOLFSSL_SHAKE128) && !defined(WOLFSSL_SHA3)
     #error "SHAKE128 (WOLFSSL_SHAKE128) requires SHA-3 (WOLFSSL_SHA3)"
 #endif
