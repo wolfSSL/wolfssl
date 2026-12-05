@@ -789,7 +789,7 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
 
 #ifdef WOLF_CRYPTO_CB
     hmac->keyRaw = key; /* use buffer directly */
-    hmac->keyLen = (word16)length;
+    hmac->keyLen = length;
 #endif
 
 #if defined(STM32_HASH) && defined(STM32_HMAC)
@@ -1130,7 +1130,7 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
             if (length > hmac_block_size)
                 length = hmac_block_size;
             /* update key length */
-            hmac->keyLen = (word16)length;
+            hmac->keyLen = length;
 
             return ret;
         }

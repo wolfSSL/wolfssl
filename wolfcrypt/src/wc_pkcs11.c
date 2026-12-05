@@ -2687,7 +2687,7 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                 if (ret == 0) {
                     ret = Pkcs11CreateSecretKey(&privKey, &session, keyType,
                                                 (unsigned char*)hmac->keyRaw,
-                                                hmac->keyLen,
+                                                (int)hmac->keyLen,
                                                 (unsigned char*)hmac->id,
                                                 hmac->idLen, hmac->label,
                                                 hmac->labelLen, CKA_SIGN);
@@ -2695,7 +2695,7 @@ int wc_Pkcs11StoreKey_ex(Pkcs11Token* token, int type, int clear, void* key,
                         ret = Pkcs11CreateSecretKey(&privKey, &session,
                                                    CKK_GENERIC_SECRET,
                                                    (unsigned char*)hmac->keyRaw,
-                                                   hmac->keyLen,
+                                                   (int)hmac->keyLen,
                                                    (unsigned char*)hmac->id,
                                                    hmac->idLen, hmac->label,
                                                    hmac->labelLen, CKA_SIGN);
@@ -7966,12 +7966,14 @@ static int Pkcs11Hmac(Pkcs11Session* session, wc_CryptoInfo* info)
         /* Create a private key object or find by id. */
         if (ret == 0 && hmac->idLen == 0 && hmac->labelLen == 0) {
             ret = Pkcs11CreateSecretKey(&key, session, keyType,
-                                    (unsigned char*)hmac->keyRaw, hmac->keyLen,
-                                    NULL, 0, NULL, 0, CKA_SIGN);
+                                    (unsigned char*)hmac->keyRaw,
+                                    (int)hmac->keyLen, NULL, 0, NULL, 0,
+                                    CKA_SIGN);
             if (ret == WC_NO_ERR_TRACE(WC_HW_E)) {
                 ret = Pkcs11CreateSecretKey(&key, session, CKK_GENERIC_SECRET,
-                                    (unsigned char*)hmac->keyRaw, hmac->keyLen,
-                                    NULL, 0, NULL, 0, CKA_SIGN);
+                                    (unsigned char*)hmac->keyRaw,
+                                    (int)hmac->keyLen, NULL, 0, NULL, 0,
+                                    CKA_SIGN);
             }
 
         }

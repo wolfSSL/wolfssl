@@ -233,6 +233,30 @@ int test_wc_Sha256HmacSetKey(void)
     ExpectIntEQ(ret, 0);
 #endif
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && defined(WOLF_CRYPTO_CB) \
+    && !defined(WOLFSSL_KCAPI_HMAC)
+    /* The key length given to crypto callback devices is not truncated to
+     * 16 bits. */
+    {
+        byte* bigKey = NULL;
+        const word32 bigLen = (word32)WOLFSSL_MAX_16BIT + 2;
+
+        ExpectNotNull(bigKey = (byte*)XMALLOC(bigLen, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        if (bigKey != NULL) {
+            XMEMSET(bigKey, 0xA5, bigLen);
+        }
+        ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, bigKey, bigLen), 0);
+        ExpectIntEQ(hmac.keyLen, bigLen);
+        ExpectIntEQ(wc_HmacSetKey_ex(&hmac, WC_SHA256, bigKey, bigLen, 1), 0);
+        ExpectIntEQ(hmac.keyLen, bigLen);
+        /* hmac.keyRaw points at bigKey: free the Hmac before the key. */
+        wc_HmacFree(&hmac);
+        XFREE(bigKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        ExpectIntEQ(wc_HmacInit(&hmac, NULL, INVALID_DEVID), 0);
+    }
+#endif
+
     wc_HmacFree(&hmac);
 #endif
     return EXPECT_RESULT();
