@@ -580,7 +580,8 @@ WC_RNG* wolfssl_make_rng(WC_RNG* rng, int* local)
  *
  * x509GetIssuerFromCM() is defined in src/x509_str.c, which also requires
  * NO_CERTS to be undefined. */
-#if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && !defined(NO_CERTS)
+#if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
+    defined(KEEP_PEER_CERT) && !defined(NO_CERTS)
 static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
         WOLFSSL_X509 *x);
 #endif

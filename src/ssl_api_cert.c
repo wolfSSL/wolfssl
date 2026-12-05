@@ -3174,6 +3174,7 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_get_peer_cert_chain(const WOLFSSL* ssl)
     return ret;
 }
 
+#ifdef KEEP_PEER_CERT
 /* Push the chain of issuing CAs onto the stack.
  *
  * Each certificate's issuer is looked up in turn, stopping when no further
@@ -3198,6 +3199,13 @@ static int PushCAx509Chain(WOLFSSL_CERT_MANAGER* cm,
         if (x509GetIssuerFromCM(&issuer, cm, x) != WOLFSSL_SUCCESS) {
             break;
         }
+        if ((issuer->pubKey.buffer == NULL) ||
+                (CheckCertSignaturePubKey(x->derCert->buffer,
+                    x->derCert->length, cm->heap, issuer->pubKey.buffer,
+                    issuer->pubKey.length, (int)issuer->pubKeyOID) != 0)) {
+            wolfSSL_X509_free(issuer);
+            break;
+        }
         if (wolfSSL_sk_X509_push(sk, issuer) <= 0) {
             /* Not stored on the stack - dispose of it here. */
             wolfSSL_X509_free(issuer);
@@ -3210,6 +3218,7 @@ static int PushCAx509Chain(WOLFSSL_CERT_MANAGER* cm,
 
     return ret;
 }
+#endif /* KEEP_PEER_CERT */
 
 
 /* Decode one certificate of the session chain onto the stack.
@@ -3222,20 +3231,15 @@ static int PushCAx509Chain(WOLFSSL_CERT_MANAGER* cm,
  *                          built from its encoding.
  * @param [in]      idx     Index of the certificate in the chain.
  * @param [in, out] sk      Stack to add the certificate to.
- * @param [out]     pushed  Certificate added to the stack, NULL when the slot
- *                          was empty. Owned by the stack.
  * @return  0 on success.
  * @return  MEMORY_E when the certificate object cannot be created.
  * @return  Other negative value when the certificate cannot be decoded or
  *          stored.
  */
-static int PushPeerCertToChain(WOLFSSL* ssl, int idx, WOLFSSL_STACK* sk,
-    WOLFSSL_X509** pushed)
+static int PushPeerCertToChain(WOLFSSL* ssl, int idx, WOLFSSL_STACK* sk)
 {
     int ret = 0;
     WOLFSSL_X509* x509 = NULL;
-
-    *pushed = NULL;
 
     if (ssl->session->chain.certs[idx].length == 0) {
     #ifdef KEEP_PEER_CERT
@@ -3276,7 +3280,6 @@ static int PushPeerCertToChain(WOLFSSL* ssl, int idx, WOLFSSL_STACK* sk,
         }
         else {
             /* The stack owns the certificate from here on. */
-            *pushed = x509;
             x509 = NULL;
         }
     }
@@ -3290,20 +3293,15 @@ static int PushPeerCertToChain(WOLFSSL* ssl, int idx, WOLFSSL_STACK* sk,
     return ret;
 }
 
-/* Build a stack of the peer's certificates from the session chain.
+/* Build a stack of the certificates the peer sent from the session chain.
  *
- * For a verified chain the CA certificates known for the last certificate are
- * placed at the bottom of the stack.
- *
- * @param [in, out] ssl           SSL/TLS object. The kept peer certificate
- *                                may be built from its encoding.
- * @param [in]      verifiedFlag  Whether to append the known CA chain.
+ * @param [in, out] ssl  SSL/TLS object. The kept peer certificate may be built
+ *                       from its encoding.
  * @return  Stack of the peer's certificates on success.
  * @return  NULL when ssl is NULL, the session holds no chain, or a certificate
  *          cannot be created, decoded or stored.
  */
-static WOLF_STACK_OF(WOLFSSL_X509)* CreatePeerCertChain(WOLFSSL* ssl,
-    int verifiedFlag)
+static WOLF_STACK_OF(WOLFSSL_X509)* CreatePeerCertChain(WOLFSSL* ssl)
 {
     WOLFSSL_STACK* sk = NULL;
     int err = 0;
@@ -3323,28 +3321,12 @@ static WOLF_STACK_OF(WOLFSSL_X509)* CreatePeerCertChain(WOLFSSL* ssl,
     }
 
     if (!err) {
-        WOLFSSL_X509* last = NULL;
         int i;
 
         for (i = 0; i < ssl->session->chain.count; i++) {
-            WOLFSSL_X509* pushed = NULL;
-
-            if (PushPeerCertToChain(ssl, i, sk, &pushed) != 0) {
+            if (PushPeerCertToChain(ssl, i, sk) != 0) {
                 err = 1;
                 break;
-            }
-            if (pushed != NULL) {
-                last = pushed;
-            }
-        }
-
-        /* Append the CA chain known for the last certificate of a verified
-         * chain. It is owned by the stack, so it is still there to look the
-         * issuers up with. */
-        if ((!err) && verifiedFlag && (last != NULL)) {
-            SSL_CM_WARNING(ssl);
-            if (PushCAx509Chain(SSL_CM(ssl), last, sk) != 0) {
-                err = 1;
             }
         }
     }
@@ -3377,7 +3359,7 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_set_peer_cert_chain(WOLFSSL* ssl)
 
     /* Validate parameters. */
     if ((ssl != NULL) && (ssl->session->chain.count > 0)) {
-        sk = CreatePeerCertChain(ssl, 0);
+        sk = CreatePeerCertChain(ssl);
     }
 
     if (sk != NULL) {
@@ -3403,6 +3385,9 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_set_peer_cert_chain(WOLFSSL* ssl)
 #ifdef KEEP_PEER_CERT
 /* Get the peer's certificate chain, verified against the store.
  *
+ * The chain is the path verification built from the peer's certificate to a
+ * trusted CA. Certificates the peer sent that are not on it are left out.
+ *
  * Implemented in a similar way to ngx_ssl_ocsp_validate() when
  * SSL_get0_verified_chain is not available. The chain is stored on the SSL/TLS
  * object and disposed of with it, so the caller must not free it.
@@ -3416,6 +3401,7 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_set_peer_cert_chain(WOLFSSL* ssl)
 WOLF_STACK_OF(WOLFSSL_X509) *wolfSSL_get0_verified_chain(const WOLFSSL *ssl)
 {
     WOLF_STACK_OF(WOLFSSL_X509)* chain = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
     WOLFSSL_X509_STORE_CTX* storeCtx = NULL;
     WOLFSSL_X509* peerCert = NULL;
     int err = 0;
@@ -3438,18 +3424,10 @@ WOLF_STACK_OF(WOLFSSL_X509) *wolfSSL_get0_verified_chain(const WOLFSSL *ssl)
     }
 
     if (!err) {
-        chain = CreatePeerCertChain((WOLFSSL*)ssl, 1);
-        if (chain == NULL) {
+        untrusted = CreatePeerCertChain((WOLFSSL*)ssl);
+        if (untrusted == NULL) {
             WOLFSSL_MSG("wolfSSL_get_peer_cert_chain error");
             err = 1;
-        }
-        else {
-            /* Replace any chain kept from a previous call. */
-            if (ssl->verifiedChain != NULL) {
-                wolfSSL_sk_X509_pop_free(ssl->verifiedChain, NULL);
-            }
-            /* This is Free'd when ssl is Free'd */
-            ((WOLFSSL*)ssl)->verifiedChain = chain;
         }
     }
 
@@ -3462,8 +3440,9 @@ WOLF_STACK_OF(WOLFSSL_X509) *wolfSSL_get0_verified_chain(const WOLFSSL *ssl)
     }
 
     if (!err) {
-        if (wolfSSL_X509_STORE_CTX_init(storeCtx, SSL_STORE(ssl), peerCert,
-                chain) != WOLFSSL_SUCCESS) {
+        if (wolfSSL_X509_STORE_CTX_init(storeCtx, SSL_STORE(ssl),
+                wolfSSL_sk_X509_value(untrusted, 0), untrusted) !=
+                WOLFSSL_SUCCESS) {
             WOLFSSL_MSG("wolfSSL_X509_STORE_CTX_init error");
             err = 1;
         }
@@ -3473,10 +3452,39 @@ WOLF_STACK_OF(WOLFSSL_X509) *wolfSSL_get0_verified_chain(const WOLFSSL *ssl)
         }
     }
 
+    if (!err) {
+        /* Take over the path that was verified. */
+        chain = storeCtx->chain;
+        storeCtx->chain = NULL;
+        if (wolfSSL_sk_X509_num(chain) <= 0) {
+            WOLFSSL_MSG("No verified chain");
+            err = 1;
+        }
+    }
+
+    if (!err) {
+        /* The path may end at a trusted intermediate. Append the CAs known
+         * above it so the chain runs up to the root. */
+        SSL_CM_WARNING(ssl);
+        if (PushCAx509Chain(SSL_CM(ssl), wolfSSL_sk_X509_value(chain,
+                wolfSSL_sk_X509_num(chain) - 1), chain) != 0) {
+            err = 1;
+        }
+    }
+
     wolfSSL_X509_STORE_CTX_free(storeCtx);
+    wolfSSL_sk_X509_pop_free(untrusted, NULL);
     if (err) {
-        /* The chain stays owned by the object; report failure only. */
+        wolfSSL_sk_X509_pop_free(chain, NULL);
         chain = NULL;
+    }
+    else {
+        /* Replace any chain kept from a previous call. */
+        if (ssl->verifiedChain != NULL) {
+            wolfSSL_sk_X509_pop_free(ssl->verifiedChain, NULL);
+        }
+        /* This is Free'd when ssl is Free'd */
+        ((WOLFSSL*)ssl)->verifiedChain = chain;
     }
 
     return chain;
