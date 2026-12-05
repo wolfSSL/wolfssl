@@ -31230,10 +31230,17 @@ static wc_test_ret_t rng_seed_verdict_test(void)
         { WC_NO_ERR_TRACE(BUSY_E), WC_NO_ERR_TRACE(BUSY_E) },
         { WC_NO_ERR_TRACE(ENTROPY_RT_E), WC_NO_ERR_TRACE(ENTROPY_RT_E) },
         { WC_NO_ERR_TRACE(ENTROPY_APT_E), WC_NO_ERR_TRACE(ENTROPY_APT_E) },
+#if FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+        { WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
+          WC_NO_ERR_TRACE(RNG_FAILURE_E) },
+        { WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E),
+          WC_NO_ERR_TRACE(RNG_FAILURE_E) },
+#else
         { WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
           WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E) },
         { WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E),
           WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E) },
+#endif
         /* Non-seed errors map to RNG_FAILURE_E. */
         { WC_NO_ERR_TRACE(BAD_FUNC_ARG), WC_NO_ERR_TRACE(RNG_FAILURE_E) }
     };
@@ -34569,7 +34576,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_bank_test(void)
 
     ret = wc_rng_bank_init(bank, WC_RNG_BANK_STATIC_SIZE,
 #if !defined(DEBUG_VECTOR_REGISTER_ACCESS_ALWAYS_ON) && defined(WC_SVR_HAVE_FLAGS) && \
-    (!defined(HAVE_FIPS) || defined(WOLFSSL_FIPS_DEV) || defined(WOLFSSL_EXPERIMENTAL_SETTINGS))
+    (!defined(HAVE_FIPS) || defined(WOLFSSL_FIPS_DEV) || defined(WOLFSSL_EXPERIMENTAL_SETTINGS)) && \
+    defined(WC_C_DYNAMIC_FALLBACK)
                            WC_RNG_BANK_FLAG_NO_VECTOR_OPS |
 #endif
                            WC_RNG_BANK_FLAG_QUIET |
@@ -36153,7 +36161,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_entropy_invalidate_test(void)
      * it: NEEDS_RECOVERY_E, with counter and flag untouched by
      * construction. */
     XMEMSET(block, 0x5a, sizeof(block));
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
     api_ret = wc_RNG_DRBG_Stir(WC_RNG_BANK_INST_TO_RNG(held),
                                             block, sizeof(block));
     if (api_ret != WC_NO_ERR_TRACE(NEEDS_RECOVERY_E))
