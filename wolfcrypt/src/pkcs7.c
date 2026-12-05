@@ -9328,8 +9328,16 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                      * streaming out the content */
                     if (pkcs7->streamOutCb && !pkcs7->stream->detached &&
                             !pkcs7->stream->noContent) {
-                        ret = wc_HashFinal(&pkcs7->stream->hashAlg,
-                            pkcs7->stream->hashType, streamHash);
+                        if (pkcs7->stream->hashType !=
+                                wc_OidGetHash(pkcs7->hashOID)) {
+                            WOLFSSL_MSG("SignerInfo digestAlgorithm does not "
+                                        "match streamed content hash");
+                            ret = SIG_VERIFY_E;
+                        }
+                        if (ret == 0) {
+                            ret = wc_HashFinal(&pkcs7->stream->hashAlg,
+                                pkcs7->stream->hashType, streamHash);
+                        }
                         hashBuf = streamHash;
                         length  = wc_HashGetDigestSize(pkcs7->stream->hashType);
                         if (length < 0) {

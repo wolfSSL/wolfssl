@@ -570,6 +570,14 @@ PKCS7* wolfSSL_PKCS7_sign(WOLFSSL_X509* signer, WOLFSSL_EVP_PKEY* pkey,
         p7->pkcs7.privateKeySz = (word32)pkey->pkey_sz;
         p7->pkcs7.contentOID = DATA;  /* inner content default is DATA */
         p7->pkcs7.hashOID = SHA256h;  /* default to SHA-256 hash type */
+    #if defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_SHA512)
+        /* RFC 9882: SHA-512 suits every ML-DSA parameter set */
+        if (p7->pkcs7.publicKeyOID == ML_DSA_44k ||
+                p7->pkcs7.publicKeyOID == ML_DSA_65k ||
+                p7->pkcs7.publicKeyOID == ML_DSA_87k) {
+            p7->pkcs7.hashOID = SHA512h;
+        }
+    #endif
         p7->type = SIGNED_DATA;       /* PKCS7_final switches on type */
     }
 

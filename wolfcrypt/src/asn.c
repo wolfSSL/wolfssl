@@ -26027,6 +26027,10 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         #endif
             GetASN_GetConstRef(&dataASN[CERTREQASN_IDX_INFO_SIGNATURE], &sig,
                     &sigSz);
+            if (GetASNItem_UnusedBits(dataASN[CERTREQASN_IDX_INFO_SIGNATURE])
+                    != 0) {
+                ret = ASN_EXPECT_0_E;
+            }
         }
 #endif
     }
