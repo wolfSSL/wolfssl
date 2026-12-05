@@ -6,8 +6,8 @@ name: White-box Smoke
 # builds or runs them: a change to a library source can break one and every
 # other job still passes.
 #
-# This builds --enable-all once and runs the subset that works against that
-# configuration (see tests/unit-mcdc/run-whitebox-smoke.sh). It is a smoke
+# This builds --enable-all plus XMSS and LMS once and runs the subset that
+# works with it (see tests/unit-mcdc/run-whitebox-smoke.sh). It is a smoke
 # gate, not a coverage measurement - no instrumentation, no llvm tooling, and
 # the cost does not depend on which files the pull request touches.
 #
@@ -56,7 +56,8 @@ jobs:
         # libwolfssl.a with the object it replaces removed.
         run: |
           ./autogen.sh
-          ./configure --enable-all --enable-static --disable-shared \
+          ./configure --enable-all --enable-xmss --enable-lms \
+                      --enable-static --disable-shared \
                       CPPFLAGS=-DWOLFSSL_TEST_STATIC_BUILD
           make -j"$(nproc)"
 
@@ -100,7 +101,7 @@ jobs:
 
       - name: Build and run the wolfEntropy white-box
         # Compile TU directly instead of run-whitebox-smoke.sh, whose
-        # smoke-expected.txt assumes --enable-all.
+        # smoke-expected.txt assumes the whitebox-smoke configuration.
         env:
           CC: gcc
         run: |

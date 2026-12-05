@@ -1644,6 +1644,10 @@ static void wb_bds_hardening(void) {}
 int main(void)
 {
     printf("wc_xmss_impl.c white-box supplement\n");
+#ifdef WOLFSSL_HAVE_XMSS
+    /* Read the CPU features, as wc_XmssKey_Init() would. */
+    wc_xmss_init();
+#endif
     wb_run();
     wb_hash_family_pairs();
     wb_wots_chain_loop();
