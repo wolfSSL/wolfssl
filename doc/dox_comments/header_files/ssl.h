@@ -16958,9 +16958,9 @@ int  wolfSSL_set1_sigalgs_list(WOLFSSL* ssl, const char* list);
     | ML_KEM_768  |
     | ML_KEM_1024 |
 
-    ML-KEM hybrid groups additionally require HAVE_ECC together with either
-    WOLFSSL_WC_MLKEM, and WOLFSSL_PQC_HYBRIDS (or
-    WOLFSSL_EXTRA_PQC_HYBRIDS for the "extra" set):
+    ML-KEM hybrid groups additionally require the build option of their curve
+    (HAVE_ECC, HAVE_CURVE25519 or HAVE_CURVE448) and WOLFSSL_PQC_HYBRIDS
+    (or WOLFSSL_EXTRA_PQC_HYBRIDS for the "extra" set):
 
     | Name                | Hybrid flag set            |
     | ------------------- | -------------------------- |
@@ -16974,7 +16974,7 @@ int  wolfSSL_set1_sigalgs_list(WOLFSSL* ssl, const char* list);
     | X448MLKEM768        | WOLFSSL_EXTRA_PQC_HYBRIDS  |
 
     Legacy Kyber groups (require WOLFSSL_MLKEM_KYBER; hybrids additionally
-    require HAVE_ECC together with WOLFSSL_WC_MLKEM):
+    require the build option of their curve):
 
     | Name                  |
     | --------------------- |
@@ -17177,9 +17177,9 @@ int  wolfSSL_preferred_group(WOLFSSL* ssl);
     | WOLFSSL_ML_KEM_768 |
     | WOLFSSL_ML_KEM_1024|
 
-    ML-KEM hybrid groups additionally require HAVE_ECC together with either
-    WOLFSSL_WC_MLKEM, and WOLFSSL_PQC_HYBRIDS (or
-    WOLFSSL_EXTRA_PQC_HYBRIDS for the "extra" set):
+    ML-KEM hybrid groups additionally require the build option of their curve
+    (HAVE_ECC, HAVE_CURVE25519 or HAVE_CURVE448) and WOLFSSL_PQC_HYBRIDS
+    (or WOLFSSL_EXTRA_PQC_HYBRIDS for the "extra" set):
 
     | Identifier                       | Hybrid flag set            |
     | -------------------------------- | -------------------------- |
@@ -17192,8 +17192,8 @@ int  wolfSSL_preferred_group(WOLFSSL* ssl);
     | WOLFSSL_X25519MLKEM512           | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | WOLFSSL_X448MLKEM768             | WOLFSSL_EXTRA_PQC_HYBRIDS  |
 
-    Legacy Kyber groups (require HAVE_PQC and WOLFSSL_MLKEM_KYBER; hybrids
-    additionally require HAVE_ECC together with WOLFSSL_WC_MLKEM):
+    Legacy Kyber groups (require WOLFSSL_MLKEM_KYBER; hybrids additionally
+    require the build option of their curve):
 
     | Identifier                  |
     | --------------------------- |

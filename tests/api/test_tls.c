@@ -1290,6 +1290,13 @@ int test_tls_get_negotiated_group(void)
     /* OpenSSL spells the standalone ML-KEM groups without underscores. */
     ExpectStrEQ(wolfSSL_group_to_name(NULL, WOLFSSL_ML_KEM_768), "MLKEM768");
 #endif
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    defined(WOLFSSL_EXTRA_PQC_HYBRIDS) && !defined(WOLFSSL_NO_ML_KEM_768) && \
+    defined(HAVE_CURVE448) && ECC_MIN_KEY_SZ <= 448
+    /* An extra hybrid is named from its code point, with or without ECC. */
+    ExpectStrEQ(wolfSSL_group_to_name(NULL, WOLFSSL_X448MLKEM768),
+        "X448MLKEM768");
+#endif
     ExpectNull(wolfSSL_group_to_name(NULL, 9999));
 
 /* wolfSSLv23_client_method() is built under !NO_TLS && !NO_WOLFSSL_CLIENT. */

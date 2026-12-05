@@ -1294,6 +1294,16 @@ int test_wolfSSL_EC_curve(void)
 
     ExpectIntEQ(EC_curve_nist2nid("INVALID"), 0);
     ExpectIntEQ(EC_curve_nist2nid(nid_name), nid);
+#if defined(HAVE_ECC) && defined(WOLFSSL_HAVE_MLKEM) && \
+    !defined(WOLFSSL_NO_ML_KEM) && defined(WOLFSSL_PQC_HYBRIDS) && \
+    !defined(WOLFSSL_NO_ML_KEM_768) && defined(HAVE_CURVE25519) && \
+    ECC_MIN_KEY_SZ <= 256 && !defined(NO_TLS) && \
+    defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_SUPPORTED_CURVES)
+    /* Hybrid names resolve with matching case only. */
+    ExpectIntEQ(EC_curve_nist2nid("X25519MLKEM768"), WOLFSSL_X25519MLKEM768);
+    ExpectIntEQ(EC_curve_nist2nid("x25519mlkem768"), 0);
+    ExpectStrEQ(EC_curve_nid2nist(WOLFSSL_X25519MLKEM768), "X25519MLKEM768");
+#endif
 #endif
     return EXPECT_RESULT();
 }
