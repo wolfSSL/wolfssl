@@ -784,6 +784,50 @@ WC_MISC_STATIC WC_INLINE void xorbuf(void* buf, const void* mask, word32 count)
 #endif /* !WOLFSSL_NO_XOR_OPS */
 
 #ifndef WOLFSSL_NO_FORCE_ZERO
+
+#if 1 || defined(WOLFSSL_KERNEL_MODE) || defined(WOLFSSL_KERNEL_MODE_DEFAULTS)
+
+/* This routine fills the first len bytes of the memory area pointed by mem
+   with zeros. It ensures compiler optimization doesn't skip it. */
+WC_MISC_STATIC WC_INLINE void ForceZero(void* mem, size_t len)
+{
+    byte *zb = (byte *)mem;
+    unsigned long *zl;
+
+    /* Make the compiler put the buffer's current contents at mem, so the
+     * wipe below hits the memory that holds them and not a copy. */
+    WC_BARRIER_DATA(mem);
+
+    /* No early return here: a short unaligned buffer must still reach the
+     * trailing barrier, or its wipe can be dropped as a dead store. */
+    while ((len != 0) &&
+            ((wc_ptr_t)zb & (wc_ptr_t)(sizeof(unsigned long) - 1U))) {
+        *zb++ = 0;
+        --len;
+    }
+
+    zl = (unsigned long *)zb;
+
+    while (len >= sizeof(unsigned long)) {
+        *zl++ = 0;
+        len -= sizeof(unsigned long);
+    }
+
+    zb = (byte *)zl;
+
+    while (len) {
+        *zb++ = 0;
+        --len;
+    }
+
+    /* The caller is done with the buffer, so the compiler may drop the
+     * stores above as dead. The barrier makes the buffer look read by
+     * opaque code. No CPU fence is needed for that. */
+    WC_BARRIER_DATA(mem);
+}
+
+#else /* !WOLFSSL_KERNEL_MODE && !WOLFSSL_KERNEL_MODE_DEFAULTS */
+
 /* GCC and Clang on x86 zero up to WC_FORCE_ZERO_INLINE_MAX bytes with
  * volatile stores, which the compiler must emit. They store from general
  * registers, as SSE stores are very slow after AVX code that leaves the upper
@@ -974,8 +1018,10 @@ WC_MISC_STATIC WC_INLINE void ForceZero(void* mem, size_t len)
      * opaque code. No CPU fence is needed for that. */
     WC_BARRIER_DATA(mem);
 }
-#endif
 
+#endif /* !WOLFSSL_KERNEL_MODE && !WOLFSSL_KERNEL_MODE_DEFAULTS */
+
+#endif /* !WOLFSSL_NO_FORCE_ZERO */
 
 /* Check whether the first length bytes of a are all zero, in constant time.
  * Every byte is read whatever its value, so the scan does not leak where a

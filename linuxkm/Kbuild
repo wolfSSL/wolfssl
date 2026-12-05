@@ -237,7 +237,11 @@ ifeq "$(ENABLED_LINUXKM_PIE)" "yes"
     $(WOLFCRYPT_PIE_FILES): ccflags-remove-y += -pg \
 	$(call cc-option,-ftrivial-auto-var-init=zero)
 
-    $(obj)/wolfcrypt/src/fips.o: ccflags-y += -include $(src)/linuxkm/fips_pie_shims.h
+    # FIPS v7.0.x compliance tooling expects a user mode build -- route around that.
+    ifeq "$(HAVE_FIPS_VERSION_MAJOR).$(HAVE_FIPS_VERSION_MINOR)" "7.0"
+        $(obj)/wolfcrypt/src/fips.o: ccflags-y += -include $(src)/linuxkm/compat/fips_7v0_kernel_shim.h
+        $(obj)/wolfcrypt/src/fips_test.o: ccflags-y += -include $(src)/linuxkm/compat/fips_test_7v0_kernel_shim.h
+    endif
 endif
 
 # An explicit FORCE_GLOBAL_OBJTOOL_OFF is refused outright with clang -- the
