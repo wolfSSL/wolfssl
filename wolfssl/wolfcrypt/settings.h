@@ -4918,11 +4918,11 @@
         #endif
     #endif
 
-    #if !defined(WC_NO_VERBOSE_RNG) && !defined(WC_VERBOSE_RNG)
-        #define WC_VERBOSE_RNG
+    #if !defined(WC_NO_VERBOSE_RNG_BANK) && !defined(WC_VERBOSE_RNG_BANK)
+        #define WC_VERBOSE_RNG_BANK
     #endif
 
-    #if defined(WC_VERBOSE_RNG) && defined(WOLFSSL_KERNEL_VERBOSE_DEBUG) && \
+    #if defined(WOLFSSL_KERNEL_VERBOSE_DEBUG) && \
         !defined(WC_RNG_NO_DEBUG_STATS) && !defined(WC_RNG_WANT_DEBUG_STATS)
         #define WC_RNG_WANT_DEBUG_STATS
     #endif

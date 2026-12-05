@@ -27,8 +27,8 @@
     #error lkcapi_glue.c included in non-LINUXKM_LKCAPI_REGISTER project.
 #endif
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0)
-    #error LINUXKM_LKCAPI_REGISTER is supported only on Linux kernel versions >= 5.4.0.
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 4, 0)
+    #error LINUXKM_LKCAPI_REGISTER is supported only on Linux kernel versions >= 4.4.0.
 #endif
 
 #ifdef WC_LINUX_CONFIG_SELFTESTS
@@ -247,18 +247,40 @@ static wolfSSL_Atomic_Int linuxkm_lkcapi_registering_now = WOLFSSL_ATOMIC_INITIA
                               * crypto_default_rng usable therein when
                               * LINUXKM_LKCAPI_REGISTER_HASH_DRBG_DEFAULT.
                               */
-#include "lkcapi_ecdsa_glue.c"
-#include "lkcapi_ed_glue.c"
-#include "lkcapi_mldsa_glue.c"
-#include "lkcapi_slhdsa_glue.c"
-#include "lkcapi_falcon_glue.c"
-#include "lkcapi_lms_glue.c"
-#include "lkcapi_xmss_glue.c"
-#include "lkcapi_mlkem_glue.c"
-#include "lkcapi_ecdh_glue.c"
-#include "lkcapi_rsa_glue.c"
-#include "lkcapi_dh_glue.c"
-#include "lkcapi_frodokem_glue.c"
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 2, 0)
+    /* crypto_register_kpp() added in kernel 4.8, and akcipher didn't have its
+     * modern verify request layout until 5.2.
+     */
+    #if defined(LINUXKM_LKCAPI_REGISTER_ALL) || \
+        defined(LINUXKM_LKCAPI_REGISTER_ECDSA) || \
+        defined(LINUXKM_LKCAPI_REGISTER_ECDH) || \
+        defined(LINUXKM_LKCAPI_REGISTER_RSA) || \
+        defined(LINUXKM_LKCAPI_REGISTER_DH) || \
+        defined(LINUXKM_LKCAPI_REGISTER_ED) || \
+        defined(LINUXKM_LKCAPI_REGISTER_FALCON) || \
+        defined(LINUXKM_LKCAPI_REGISTER_MLDSA) || \
+        defined(LINUXKM_LKCAPI_REGISTER_MLKEM) || \
+        defined(LINUXKM_LKCAPI_REGISTER_SLHDSA) || \
+        defined(LINUXKM_LKCAPI_REGISTER_LMS) || \
+        defined(LINUXKM_LKCAPI_REGISTER_XMSS) || \
+        defined(LINUXKM_LKCAPI_REGISTER_FRODOKEM)
+        #error LKCAPI PK registrations require kernel >= 5.2.
+    #endif
+#else /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 2, 0) */
+    #include "lkcapi_ecdsa_glue.c"
+    #include "lkcapi_ed_glue.c"
+    #include "lkcapi_mldsa_glue.c"
+    #include "lkcapi_slhdsa_glue.c"
+    #include "lkcapi_falcon_glue.c"
+    #include "lkcapi_lms_glue.c"
+    #include "lkcapi_xmss_glue.c"
+    #include "lkcapi_mlkem_glue.c"
+    #include "lkcapi_ecdh_glue.c"
+    #include "lkcapi_rsa_glue.c"
+    #include "lkcapi_dh_glue.c"
+    #include "lkcapi_frodokem_glue.c"
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 2, 0) */
 
 static int linuxkm_lkcapi_register(void);
 static int linuxkm_lkcapi_unregister(void);
@@ -556,7 +578,11 @@ static int linuxkm_lkcapi_register(void)
     REGISTER_ALG(cmacAesAlg, shash, linuxkm_test_aescmac);
 #endif
 #ifdef LINUXKM_LKCAPI_REGISTER_AESXTS
+    #ifdef WC_LINUXKM_AESXTS_BLKCIPHER_SHIM
+    REGISTER_ALG(xtsAesAlg, wc_blkcipher, linuxkm_test_aesxts);
+    #else
     REGISTER_ALG(xtsAesAlg, skcipher, linuxkm_test_aesxts);
+    #endif
 #endif
 #ifdef LINUXKM_LKCAPI_REGISTER_AESCFB
     REGISTER_ALG(cfbAesAlg, skcipher, linuxkm_test_aescfb);
@@ -565,7 +591,11 @@ static int linuxkm_lkcapi_register(void)
     REGISTER_ALG(ofbAesAlg, skcipher, linuxkm_test_aesofb);
 #endif
 #ifdef LINUXKM_LKCAPI_REGISTER_AESCBC
+    #ifdef WC_LINUXKM_AESCBC_BLKCIPHER_SHIM
+    REGISTER_ALG(cbcAesAlg, wc_blkcipher, linuxkm_test_aescbc);
+    #else
     REGISTER_ALG(cbcAesAlg, skcipher, linuxkm_test_aescbc);
+    #endif
 #endif
 #ifdef LINUXKM_LKCAPI_REGISTER_AESCTR
     REGISTER_ALG(ctrAesAlg, skcipher, linuxkm_test_aesctr);
@@ -1178,8 +1208,35 @@ static int linuxkm_lkcapi_unregister(void)
         }                                                                \
     } while (0)
 
+#ifdef WOLFSSL_LINUXKM_LKCAPI_HAVE_STDRNG
+  #ifdef LINUXKM_LKCAPI_REGISTER_HASH_DRBG
+    /* If the default stdrng instance is ours, it is a direct driver that
+     * doesn't pin any of our other low level crypto drivers, but its tfm
+     * context owns the default bank.  It needs to stay instantiated until the
+     * later wc_linuxkm_drbg_cleanup(), which properly uninstalls the notifiers
+     * and get_random_bytes handlers that depend on that bank.
+     */
+    if (! wc_linuxkm_drbg_default_instance_registered)
+  #endif
+    {
+        /* When the kernel's native DRBG is instantiated as the default stdrng,
+         * it is instantiated lazily atop the highest-priority HMAC-SHA-2,
+         * SHA-2, or AES driver, and crypto_put_default_rng() never frees it.
+         * If that driver is ours, the instance pins it, so release it before
+         * unregistering.  This is a no-op if no default stdrng is currently
+         * instantiated. */
+        ret = crypto_del_default_rng();
+        if (ret)
+            pr_err("ERROR: crypto_del_default_rng for alg cleanup returned %d\n", ret);
+    }
+#endif /* WOLFSSL_LINUXKM_LKCAPI_HAVE_STDRNG */
+
 #ifdef LINUXKM_LKCAPI_REGISTER_AESCBC
+    #ifdef WC_LINUXKM_AESCBC_BLKCIPHER_SHIM
+    UNREGISTER_ALG(cbcAesAlg, wc_blkcipher);
+    #else
     UNREGISTER_ALG(cbcAesAlg, skcipher);
+    #endif
 #endif
 #ifdef LINUXKM_LKCAPI_REGISTER_AESCFB
     UNREGISTER_ALG(cfbAesAlg, skcipher);
@@ -1200,7 +1257,11 @@ static int linuxkm_lkcapi_unregister(void)
     UNREGISTER_ALG(cmacAesAlg, shash);
 #endif
 #ifdef LINUXKM_LKCAPI_REGISTER_AESXTS
+    #ifdef WC_LINUXKM_AESXTS_BLKCIPHER_SHIM
+    UNREGISTER_ALG(xtsAesAlg, wc_blkcipher);
+    #else
     UNREGISTER_ALG(xtsAesAlg, skcipher);
+    #endif
 #endif
 #ifdef LINUXKM_LKCAPI_REGISTER_AESCTR
     UNREGISTER_ALG(ctrAesAlg, skcipher);
@@ -1269,8 +1330,11 @@ static int linuxkm_lkcapi_unregister(void)
 #endif
 
 #ifdef LINUXKM_LKCAPI_REGISTER_HASH_DRBG
-    /* special deinstallation handler for wc_linuxkm_drbg, to deinstall it as
-     * the system-wide default rng.
+    /* Special deinstallation handler for wc_linuxkm_drbg, to deinstall it as
+     * the system-wide default rng.  Clean up is here, after SHA/HMAC
+     * unregistration, so that our stdrng remains registered with top priority
+     * until after our SHA/HMAC handlers are unregistered -- otherwise the
+     * kernel might instantiate an stdrng atop one of them.
      */
     if (wc_linuxkm_drbg_loaded) {
         ret = wc_linuxkm_drbg_cleanup();

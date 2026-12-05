@@ -534,5 +534,3 @@ ifndef NO_EXPORTS
 		}' >> $@ || exit $$?
 	echo -e "#ifndef NO_CRYPT_TEST\n$(EXPORT_SYMBOL)(wolfcrypt_test, $${ns});\n#endif" >> $@
 endif
-
-clean-files := linuxkm src wolfcrypt
