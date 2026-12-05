@@ -283,6 +283,22 @@ int test_wolfSSL_RAND_bytes(void)
     return EXPECT_RESULT();
 }
 
+int test_wolfSSL_RAND_pseudo_bytes(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA)
+    /* use small sizes: wc_PRF() rehashes the whole seed for each output block */
+    byte my_buf[64] = {0};
+
+    ExpectIntEQ(RAND_pseudo_bytes(NULL, 16), 0);
+    ExpectIntEQ(RAND_pseudo_bytes(my_buf, 0), 1);
+    ExpectIntEQ(RAND_pseudo_bytes(my_buf, (int)sizeof(my_buf) / 2), 1);
+    ExpectIntEQ(RAND_pseudo_bytes(my_buf, (int)sizeof(my_buf)), 1);
+    ExpectIntEQ(RAND_pseudo_bytes(my_buf, -1), 0);
+#endif /* OPENSSL_EXTRA */
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_RAND_load_file(void)
 {
     EXPECT_DECLS;
