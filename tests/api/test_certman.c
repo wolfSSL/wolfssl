@@ -6092,6 +6092,516 @@ int test_wolfSSL_CertManagerNameConstraint_orphan_chain_ca(void)
     return EXPECT_RESULT();
 }
 
+/* CA certificates restored from a persisted cache keep their name
+ * constraints: the restored chain still rejects a leaf outside the permitted
+ * subtree of the intermediate's issuer. */
+int test_wolfSSL_CertManagerNameConstraint_cert_cache(void)
+{
+    EXPECT_DECLS;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && defined(HAVE_ECC) && \
+    !defined(IGNORE_NAME_CONSTRAINTS) && !defined(NO_SHA256) && \
+    defined(WOLFSSL_ALT_NAMES) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte* cache = NULL;
+    int cacheSz = 0;
+    int used = 0;
+    const char* root_cert =
+        "./certs/test/nc-ancestor/00-root-cert.pem";
+    const char* uri_permit_ca_cert =
+        "./certs/test/nc-ancestor/01-uri-permit-ca-cert.pem";
+    const char* benign_sub_ca_cert =
+        "./certs/test/nc-ancestor/02-benign-sub-ca-cert.pem";
+    const char* valid_leaf_cert =
+        "./certs/test/nc-ancestor/03-valid-leaf-cert.pem";
+    const char* attacker_leaf_chain =
+        "./certs/test/nc-ancestor/03-leaf-chain.pem";
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, root_cert, NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, uri_permit_ca_cert,
+                NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, benign_sub_ca_cert,
+                NULL), WOLFSSL_SUCCESS);
+
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(used, cacheSz);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Restore into a context that has never loaded the CAs. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache, used),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_get_cert_cache_memsize(ctx), used);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+
+    /* Positive: leaf satisfies the grandparent permit. */
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, valid_leaf_cert,
+                WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+
+    /* Negative: leaf violates the grandparent permit. */
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, attacker_leaf_chain,
+                WOLFSSL_FILETYPE_PEM),
+                WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+    wolfSSL_CTX_free(ctx);
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A chain CA whose issuer is found only by AKID issuer and serial keeps that
+ * link after the cache is restored into an empty certificate manager. */
+int test_wolfSSL_CertManagerNameConstraint_akid_name_cache(void)
+{
+    EXPECT_DECLS;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && defined(HAVE_ECC) && \
+    !defined(IGNORE_NAME_CONSTRAINTS) && !defined(NO_SHA256) && \
+    !defined(NO_SKID) && defined(WOLFSSL_ALT_NAMES) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) && \
+    defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte* cache = NULL;
+    byte* chainBuf = NULL;
+    size_t chainSz = 0;
+    int cacheSz = 0;
+    int used = 0;
+    const char* chainCa =
+        "./certs/test/nc-ancestor/02-akid-name-ca-cert.pem";
+    const char* validLeaf =
+        "./certs/test/nc-ancestor/03-akid-name-valid-leaf-cert.pem";
+    const char* attackerLeaf =
+        "./certs/test/nc-ancestor/03-akid-name-leaf-cert.pem";
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+                "./certs/test/nc-ancestor/00-root-cert.pem", NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+                "./certs/test/nc-ancestor/01-uri-permit-ca-cert.pem", NULL),
+                WOLFSSL_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+    ExpectIntEQ(load_file(chainCa, &chainBuf, &chainSz), 0);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(cm, chainBuf,
+                (sword32)chainSz, WOLFSSL_FILETYPE_PEM, 0,
+                WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS, WOLFSSL_CHAIN_CA),
+                WOLFSSL_SUCCESS);
+
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+                WOLFSSL_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+    XFREE(chainBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    chainBuf = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache, used),
+                WOLFSSL_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, validLeaf, WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, attackerLeaf,
+                WOLFSSL_FILETYPE_PEM),
+                WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+    wolfSSL_CTX_free(ctx);
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(chainBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A cache header whose row counts add up past INT_MAX is rejected. Without the
+ * bound the sum wraps below the real count, the array of saved path lengths
+ * is undersized, and restoring the real entry writes past it. */
+int test_wolfSSL_CertManager_cert_cache_bad_count(void)
+{
+    EXPECT_DECLS;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_RSA) && (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) \
+    && (CA_TABLE_SIZE >= 4)
+    WOLFSSL_CTX* ctx = NULL;
+    byte* cache = NULL;
+    int cacheSz = 0;
+    int used = 0;
+    int emptySz = 0;
+    int* columns;
+    int row;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntGT(emptySz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, "./certs/ca-cert.pem",
+                NULL), WOLFSSL_SUCCESS);
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+                WOLFSSL_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    if (EXPECT_SUCCESS()) {
+        /* The header is the version, the row count, then one count per row.
+         * Entries are stored in row order, so moving the one real entry to
+         * row 0 restores it first. 1 + INT_MAX + INT_MAX + 1 wraps to 0.
+         * This body is compiled only when the table has those four rows. */
+        columns = (int*)(cache + 2 * sizeof(int));
+        for (row = 0; row < CA_TABLE_SIZE; row++) {
+            columns[row] = 0;
+        }
+        columns[0] = 1;
+        columns[1] = INT_MAX;
+        columns[2] = INT_MAX;
+        columns[3] = 1;
+    }
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache, used),
+                WC_NO_ERR_TRACE(BUFFER_E));
+    /* Nothing was restored. */
+    ExpectIntEQ(wolfSSL_CTX_get_cert_cache_memsize(ctx), emptySz);
+
+    wolfSSL_CTX_free(ctx);
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_RSA) && defined(HAVE_ECC) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+static int test_cert_cache_load(WOLFSSL_CTX* ctx, const char* const* files,
+    int cnt)
+{
+    EXPECT_DECLS;
+    int i;
+
+    for (i = 0; i < cnt; i++) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, files[i], NULL),
+            WOLFSSL_SUCCESS);
+    }
+    return EXPECT_RESULT();
+}
+
+/* Restore the cache of ctx into a new context that already holds pre, then
+ * save again. The saved bytes match. */
+static int test_cert_cache_roundtrip(WOLFSSL_CTX* ctx, const char* const* pre,
+    int preCnt)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx2 = NULL;
+    byte* saved = NULL;
+    byte* again = NULL;
+    int sz = 0;
+    int used = 0;
+    int used2 = 0;
+
+    ExpectIntGT(sz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(saved = (byte*)XMALLOC((size_t)sz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(again = (byte*)XMALLOC((size_t)sz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, saved, sz, &used),
+        WOLFSSL_SUCCESS);
+
+    ExpectNotNull(ctx2 = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    if (ctx2 != NULL) {
+        wolfSSL_CTX_set_verify(ctx2, WOLFSSL_VERIFY_NONE, NULL);
+    }
+    if (preCnt > 0) {
+        ExpectIntEQ(test_cert_cache_load(ctx2, pre, preCnt), TEST_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx2, saved, used),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_get_cert_cache_memsize(ctx2), used);
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx2, again, sz, &used2),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(used2, used);
+    ExpectBufEQ(again, saved, used);
+
+    wolfSSL_CTX_free(ctx2);
+    XFREE(again, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(saved, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A restored cache saves to the bytes it was restored from. Issuers may be
+ * loaded before or after their CAs, into an empty manager or one that already
+ * holds certificates. */
+int test_wolfSSL_CertManager_cert_cache_roundtrip(void)
+{
+    EXPECT_DECLS;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_RSA) && defined(HAVE_ECC) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+    WOLFSSL_CTX* ctx = NULL;
+    const char* const issuersFirst[] = {
+        "./certs/ca-cert.pem",
+        "./certs/test-pathlen/chainJ-ICA4-pathlen2.pem",
+        "./certs/test-pathlen/chainJ-ICA3-no_pathlen.pem",
+        "./certs/test-pathlen/chainJ-ICA2-no_pathlen.pem",
+#ifndef IGNORE_NAME_CONSTRAINTS
+        "./certs/test/nc-ancestor/00-root-cert.pem",
+        "./certs/test/nc-ancestor/01-uri-permit-ca-cert.pem",
+#endif
+        "./certs/intermediate/ca-int-cert.pem",
+        "./certs/intermediate/ca-int2-cert.pem",
+        "./certs/ca-ecc-cert.pem",
+        "./certs/intermediate/ca-int-ecc-cert.pem",
+        "./certs/intermediate/ca-int2-ecc-cert.pem"
+    };
+    const char* const issuersLast[] = {
+        "./certs/intermediate/ca-int2-cert.pem",
+        "./certs/intermediate/ca-int-cert.pem",
+        "./certs/ca-cert.pem",
+        "./certs/test-pathlen/chainJ-ICA2-no_pathlen.pem",
+        "./certs/test-pathlen/chainJ-ICA3-no_pathlen.pem",
+        "./certs/test-pathlen/chainJ-ICA4-pathlen2.pem"
+    };
+    const char* const pre[] = {
+        "./certs/ca-cert.pem",
+        "./certs/test-pathlen/chainJ-ICA4-pathlen2.pem",
+        "./certs/ca-ecc-cert.pem",
+        "./certs/server-cert.pem"
+    };
+#if defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    byte* chainBuf = NULL;
+    size_t chainSz = 0;
+#endif
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(test_cert_cache_load(ctx, issuersFirst,
+        (int)XELEM_CNT(issuersFirst)), TEST_SUCCESS);
+#if defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    ExpectIntEQ(load_file("./certs/test/nc-ancestor/02-akid-name-ca-cert.pem",
+        &chainBuf, &chainSz), 0);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(
+        wolfSSL_CTX_GetCertManager(ctx), chainBuf, (sword32)chainSz,
+        WOLFSSL_FILETYPE_PEM, 0, WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS,
+        WOLFSSL_CHAIN_CA), WOLFSSL_SUCCESS);
+    XFREE(chainBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    ExpectIntEQ(test_cert_cache_roundtrip(ctx, NULL, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_cert_cache_roundtrip(ctx, pre, (int)XELEM_CNT(pre)),
+        TEST_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    if (ctx != NULL) {
+        wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_NONE, NULL);
+    }
+    ExpectIntEQ(test_cert_cache_load(ctx, issuersLast,
+        (int)XELEM_CNT(issuersLast)), TEST_SUCCESS);
+    ExpectIntEQ(test_cert_cache_roundtrip(ctx, NULL, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_cert_cache_roundtrip(ctx, pre, (int)XELEM_CNT(pre)),
+        TEST_SUCCESS);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) && \
+    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(HAVE_OCSP) || \
+     defined(HAVE_CRL) || defined(WOLFSSL_AKID_NAME))
+/* Find a loaded CA by its common name. */
+static Signer* test_cm_find_signer(WOLFSSL_CERT_MANAGER* cm, const char* cn)
+{
+    int row;
+    int cnLen = (int)XSTRLEN(cn);
+
+    if (cm == NULL) {
+        return NULL;
+    }
+    for (row = 0; row < CA_TABLE_SIZE; row++) {
+        Signer* s = cm->caTable[row];
+
+        while (s != NULL) {
+            if ((s->name != NULL) && (s->nameLen == cnLen) &&
+                    (XMEMCMP(s->name, cn, (size_t)cnLen) == 0)) {
+                return s;
+            }
+            s = s->next;
+        }
+    }
+    return NULL;
+}
+#endif
+
+/* A CA restored from the cache keeps the path length it inherited from its
+ * issuer. chainJ-ICA4 allows two CA certificates below it. ICA3 and ICA2
+ * have no path length of their own, so ICA2's effective limit becomes 0.
+ * A further CA (ICA1) is rejected before the save and after the restore.
+ * A second save drops ICA4. The limit already inherited by ICA2, and the
+ * OCSP issuer key hash of ICA3, must still be present after that restore. */
+int test_wolfSSL_CertManagerPathLen_cert_cache(void)
+{
+    EXPECT_DECLS;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) && \
+    (!defined(IGNORE_NAME_CONSTRAINTS) || defined(HAVE_OCSP) || \
+     defined(HAVE_CRL) || defined(WOLFSSL_AKID_NAME))
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte* cache = NULL;
+    byte* cache2 = NULL;
+    int cacheSz = 0;
+    int cacheSz2 = 0;
+    int used = 0;
+    int used2 = 0;
+#ifdef HAVE_OCSP
+    byte ica4Key[KEYID_SIZE];
+    byte ica3Key[KEYID_SIZE];
+#endif
+    const char* root_cert = "./certs/ca-cert.pem";
+    const char* ica4_cert =
+        "./certs/test-pathlen/chainJ-ICA4-pathlen2.pem";
+    const char* ica3_cert =
+        "./certs/test-pathlen/chainJ-ICA3-no_pathlen.pem";
+    const char* ica2_cert =
+        "./certs/test-pathlen/chainJ-ICA2-no_pathlen.pem";
+    const char* ica1_cert =
+        "./certs/test-pathlen/chainJ-ICA1-no_pathlen.pem";
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    /* A new context can have verification off. Path length is then stored
+     * and the load still succeeds. Turn verification on so a path length
+     * of 0 is rejected, as CertManagerLoadCA does. */
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_DEFAULT, NULL);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, root_cert, NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, ica4_cert, NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, ica3_cert, NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, ica2_cert, NULL),
+                WOLFSSL_SUCCESS);
+
+    /* ICA2 can sign only an end entity. Loading the next CA fails. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, ica1_cert, NULL),
+        WS_RETURN_CODE(WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E),
+                       WC_NO_ERR_TRACE(WOLFSSL_FAILURE)));
+
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz, &used),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(used, cacheSz);
+
+    /* Remove the CA that carries the path length extension. Descendants
+     * keep the limit they already inherited. That limit is what the cache
+     * must restore when the issuer itself is not stored. */
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+    if (cm != NULL) {
+        Signer* ica4 = test_cm_find_signer(cm, "chainJ-ICA4-pathlen2");
+        Signer* ica3 = test_cm_find_signer(cm, "chainJ-ICA3-no_pathlen");
+
+        ExpectNotNull(ica4);
+        ExpectNotNull(ica3);
+        if ((ica4 != NULL) && (ica3 != NULL)) {
+            ica4->type = WOLFSSL_CHAIN_CA;
+#ifdef HAVE_OCSP
+            XMEMCPY(ica4Key, ica4->subjectKeyHash, KEYID_SIZE);
+            XMEMCPY(ica3Key, ica3->subjectKeyHash, KEYID_SIZE);
+            ExpectIntEQ(XMEMCMP(ica3->issuerKeyHash, ica4Key, KEYID_SIZE), 0);
+#endif
+        }
+        ExpectIntEQ(wolfSSL_CertManagerUnloadIntermediateCerts(cm),
+                    WOLFSSL_SUCCESS);
+        ExpectNull(test_cm_find_signer(cm, "chainJ-ICA4-pathlen2"));
+    }
+    ExpectIntGT(cacheSz2 = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+    ExpectNotNull(cache2 = (byte*)XMALLOC((size_t)cacheSz2, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache2, cacheSz2, &used2),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(used2, cacheSz2);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Restore into a context that has never loaded the CAs. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_DEFAULT, NULL);
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache, used),
+                WOLFSSL_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+
+    /* Positive: ICA2 still chains to the restored issuer. */
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, ica2_cert, WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+
+    /* Negative: the inherited path length of 0 still rejects ICA1. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, ica1_cert, NULL),
+        WS_RETURN_CODE(WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E),
+                       WC_NO_ERR_TRACE(WOLFSSL_FAILURE)));
+
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Restore the cache that no longer contains ICA4. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_DEFAULT, NULL);
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache2, used2),
+                WOLFSSL_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+    ExpectNull(test_cm_find_signer(cm, "chainJ-ICA4-pathlen2"));
+#ifdef HAVE_OCSP
+    if (cm != NULL) {
+        Signer* ica3 = test_cm_find_signer(cm, "chainJ-ICA3-no_pathlen");
+        Signer* ica2 = test_cm_find_signer(cm, "chainJ-ICA2-no_pathlen");
+
+        /* Both issuer key hashes are the ones in the save. */
+        ExpectNotNull(ica3);
+        if (ica3 != NULL) {
+            ExpectIntEQ(XMEMCMP(ica3->issuerKeyHash, ica4Key, KEYID_SIZE), 0);
+        }
+        ExpectNotNull(ica2);
+        if (ica2 != NULL) {
+            ExpectIntEQ(XMEMCMP(ica2->issuerKeyHash, ica3Key, KEYID_SIZE), 0);
+        }
+    }
+#endif
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, ica1_cert, NULL),
+        WS_RETURN_CODE(WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E),
+                       WC_NO_ERR_TRACE(WOLFSSL_FAILURE)));
+
+    wolfSSL_CTX_free(ctx);
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(cache2, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_TRUST_PEER_CERT) && !defined(NO_ASN_TIME_CHECK) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
 /* Before the validity period of certs/test/expired/expired-cert.pem */
