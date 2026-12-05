@@ -846,6 +846,7 @@ int wc_SlhDsaKey_SigSizeFromParam(enum SlhDsaParam param);
     \return 0 成功した場合に返されます。
     \return BAD_FUNC_ARG input、inOutIdx、keyのいずれかがNULLの場合、またはinSzが0の場合に返されます。
     \return ASN_PARSE_E DERをSLH-DSA秘密鍵として解析できない場合に返されます(入力の形式不正、鍵サイズの誤り、末尾フィールド違反)。
+    \return PUBLIC_KEY_E publicKeyフィールドが秘密鍵に含まれる公開鍵と一致しない場合に返されます。
     \return NOT_COMPILED_IN OIDが、このライブラリに組み込まれていないSLH-DSAのバリアントを指している場合に返されます。
 
     \param [in] input DERエンコードされた鍵データ。
