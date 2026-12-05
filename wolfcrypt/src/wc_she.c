@@ -490,6 +490,8 @@ int wc_SHE_GenerateM1M2M3(wc_SHE* she,
     byte   k1[WC_SHE_KEY_SZ];
     byte   k2[WC_SHE_KEY_SZ];
     byte   kdfInput[WC_SHE_KEY_SZ * 2];
+    byte   m2p[WC_SHE_M2_SZ];
+    int    cmacNeedsFree = 0;
     byte   encC[] = WC_SHE_KEY_UPDATE_ENC_C;
     byte   macC[] = WC_SHE_KEY_UPDATE_MAC_C;
     word32 cmacSz = AES_BLOCK_SIZE;
@@ -582,8 +584,10 @@ int wc_SHE_GenerateM1M2M3(wc_SHE* she,
     XMEMSET(k1, 0xff, sizeof(k1));
     XMEMSET(k2, 0xff, sizeof(k2));
     XMEMSET(kdfInput, 0xff, sizeof(kdfInput));
+    XMEMSET(m2p, 0xff, sizeof(m2p));
     wc_MemZero_Add("wc_SHE_GenerateM1M2M3 kdfInput", kdfInput,
         sizeof(kdfInput));
+    wc_MemZero_Add("wc_SHE_GenerateM1M2M3 m2p", m2p, sizeof(m2p));
     wc_MemZero_Add("wc_SHE_GenerateM1M2M3 k1", k1, sizeof(k1));
     wc_MemZero_Add("wc_SHE_GenerateM1M2M3 k2", k2, sizeof(k2));
 #endif
@@ -604,13 +608,13 @@ int wc_SHE_GenerateM1M2M3(wc_SHE* she,
     /* ---- Build cleartext M2 and encrypt with K1 ---- */
     if (ret == 0) {
         /* M2P = m2pHeader(16B) | newKey(16B) */
-        XMEMCPY(m2, m2pHeader, WC_SHE_KEY_SZ);
-        XMEMCPY(m2 + WC_SHE_M2_KEY_OFFSET, newKey, WC_SHE_KEY_SZ);
+        XMEMCPY(m2p, m2pHeader, WC_SHE_KEY_SZ);
+        XMEMCPY(m2p + WC_SHE_M2_KEY_OFFSET, newKey, WC_SHE_KEY_SZ);
 
         /* Encrypt M2 in-place with AES-128-CBC, IV = 0 */
         ret = wc_AesSetKey(aes, k1, WC_SHE_KEY_SZ, NULL, AES_ENCRYPTION);
         if (ret == 0) {
-            ret = wc_AesCbcEncrypt(aes, m2, m2, WC_SHE_M2_SZ);
+            ret = wc_AesCbcEncrypt(aes, m2, m2p, WC_SHE_M2_SZ);
         }
     }
 
@@ -624,6 +628,9 @@ int wc_SHE_GenerateM1M2M3(wc_SHE* she,
     if (ret == 0) {
         ret = wc_InitCmac_ex(cmac, k2, WC_SHE_KEY_SZ, WC_CMAC_AES,
                               NULL, she->heap, she->devId);
+        if (ret == 0) {
+            cmacNeedsFree = 1;
+        }
     }
     if (ret == 0) {
         ret = wc_CmacUpdate(cmac, m1, WC_SHE_M1_SZ);
@@ -634,16 +641,28 @@ int wc_SHE_GenerateM1M2M3(wc_SHE* she,
     if (ret == 0) {
         cmacSz = AES_BLOCK_SIZE;
         ret = wc_CmacFinal(cmac, m3, &cmacSz);
+        /* wc_CmacFinal() frees the Cmac, whether it succeeds or not. */
+        cmacNeedsFree = 0;
+    }
+    if (cmacNeedsFree) {
+        /* An update failed: free what the Cmac holds and scrub k2 in it. */
+        (void)wc_CmacFree(cmac);
+    }
+    if (ret != 0) {
+        /* m2 may hold part of the ciphertext. */
+        ForceZero(m2, WC_SHE_M2_SZ);
     }
 
     /* Scrub temporary key material */
     ForceZero(k1, sizeof(k1));
     ForceZero(k2, sizeof(k2));
     ForceZero(kdfInput, sizeof(kdfInput));
+    ForceZero(m2p, sizeof(m2p));
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Check(k1, sizeof(k1));
     wc_MemZero_Check(k2, sizeof(k2));
     wc_MemZero_Check(kdfInput, sizeof(kdfInput));
+    wc_MemZero_Check(m2p, sizeof(m2p));
 #endif
 
     wc_AesFree(aes);
