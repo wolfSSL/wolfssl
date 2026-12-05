@@ -42,6 +42,24 @@
 #include <tests/api/test_signature.h>
 #include <tests/api/test_falcon.h>
 
+/* Nominal digest size the wrapper rates WC_SIG_MIN_HASH_TYPE at, whether or
+ * not that hash is compiled in. */
+#define TEST_SIG_FLOOR_SZ                                                   \
+    ((WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_MD2 ||                           \
+      WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_MD4 ||                           \
+      WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_MD5) ? 16 :                      \
+     (WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_SHA ||                           \
+      WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_MD5_SHA) ? 20 :                  \
+     (WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_SHA224 ||                        \
+      WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_SHA512_224 ||                    \
+      WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_SHA3_224) ? 28 :                 \
+     (WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_SHA384 ||                        \
+      WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_SHA3_384) ? 48 :                 \
+     (WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_SHA512 ||                        \
+      WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_SHA3_512 ||                      \
+      WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_BLAKE2B ||                       \
+      WC_SIG_MIN_HASH_TYPE == WC_HASH_TYPE_SHAKE256) ? 64 : 32)
+
 /* Testing wc_SignatureGetSize() for signature type ECC */
 int test_wc_SignatureGetSize_ecc(void)
 {
@@ -73,7 +91,8 @@ int test_wc_SignatureGetSize_ecc(void)
     ExpectIntEQ(wc_SignatureGetSize(sig_type, &ecc, key_len),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     sig_type = WC_SIGNATURE_TYPE_ECC;
-    ExpectIntEQ(wc_SignatureGetSize(sig_type, NULL, key_len), 0);
+    ExpectIntEQ(wc_SignatureGetSize(sig_type, NULL, key_len),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     key_len = (word32)0;
     ExpectIntEQ(wc_SignatureGetSize(sig_type, &ecc, key_len),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -353,8 +372,7 @@ int test_wc_SignatureDecisionCoverage(void)
             /* Hash weaker than WC_SIG_MIN_HASH_TYPE (default SHA-256)
              * rejected by wc_SignatureCheckHashStrength(). Only assert
              * when SHA-1 is below the effective floor of this build. */
-            if (wc_HashGetDigestSize(WC_SIG_MIN_HASH_TYPE) >
-                    wc_HashGetDigestSize(WC_HASH_TYPE_SHA)) {
+            if (TEST_SIG_FLOOR_SZ > WC_SHA_DIGEST_SIZE) {
                 ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_SHA, sig_type,
                     data, data_len, sig, sig_len, &ecc, key_len),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -541,8 +559,7 @@ int test_wc_SignatureDecisionCoverage(void)
             /* Weak hash rejected before any hashing/signing occurs. Only
              * assert when SHA-1 is below the effective floor of this
              * build. */
-            if (wc_HashGetDigestSize(WC_SIG_MIN_HASH_TYPE) >
-                    wc_HashGetDigestSize(WC_HASH_TYPE_SHA)) {
+            if (TEST_SIG_FLOOR_SZ > WC_SHA_DIGEST_SIZE) {
                 word32 lenCopy = (word32)eccSigMax;
                 ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_SHA, sig_type,
                     data, data_len, genSig, &lenCopy, &ecc, key_len, &rng),
@@ -613,12 +630,15 @@ int test_wc_SignatureDecisionCoverage(void)
 
 #if !defined(NO_ASN) && !defined(NO_SHA)
         /* Well-formed DigestInfo (built for a SHA-256-sized digest) but
-         * verified as SHA-1 -> ASN_PARSE_E */
+         * verified as SHA-1 -> ASN_PARSE_E, or BAD_FUNC_ARG when SHA-1 is
+         * below the hash-strength floor */
         {
             byte digest[WC_SHA256_DIGEST_SIZE] = {0};
             byte encoded[MAX_DER_DIGEST_SZ] = {0};
             int oid = 0;
             word32 encLen = 0;
+            int shaErr = (TEST_SIG_FLOOR_SZ > WC_SHA_DIGEST_SIZE) ?
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG) : WC_NO_ERR_TRACE(ASN_PARSE_E);
 
             XMEMSET(digest, 0x11, sizeof(digest));
             ExpectIntGE(oid = wc_HashGetOID(WC_HASH_TYPE_SHA256), 0);
@@ -627,8 +647,7 @@ int test_wc_SignatureDecisionCoverage(void)
 
             ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, encoded, encLen, sigBuf,
-                (word32)sizeof(sigBuf), &rsa_key, key_len),
-                WC_NO_ERR_TRACE(ASN_PARSE_E));
+                (word32)sizeof(sigBuf), &rsa_key, key_len), shaErr);
         }
 #endif /* !NO_ASN && !NO_SHA */
 
@@ -845,6 +864,9 @@ int test_wc_SignatureFeatureCoverage(void)
             word32 sigDataLen = (word32)sizeof(sigData);
         #if !defined(NO_MD5) && !defined(NO_SHA)
             byte md5Sha[WC_MD5_DIGEST_SIZE + WC_SHA_DIGEST_SIZE];
+            /* MD5||SHA-1 is rated as SHA-1 by the hash-strength floor */
+            int md5ShaErr = (TEST_SIG_FLOOR_SZ > WC_SHA_DIGEST_SIZE) ?
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG) : WC_NO_ERR_TRACE(HASH_TYPE_E);
         #endif
         #ifdef WOLFSSL_SM3
             byte encSm3[18 + WC_SM3_DIGEST_SIZE] = {
@@ -931,14 +953,14 @@ int test_wc_SignatureFeatureCoverage(void)
             sig_len = (word32)sizeof(sig);
             ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_MD5_SHA,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sig, &sig_len,
-                &rsa_key, key_len, &rng, 0), WC_NO_ERR_TRACE(HASH_TYPE_E));
+                &rsa_key, key_len, &rng, 0), md5ShaErr);
             ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_MD5_SHA,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, enc, encLen, sigData, sigDataLen,
-                &rsa_key, key_len), WC_NO_ERR_TRACE(HASH_TYPE_E));
+                &rsa_key, key_len), md5ShaErr);
             sig_len = (word32)sizeof(sig);
             ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_MD5_SHA,
                 WC_SIGNATURE_TYPE_RSA_W_ENC, data, data_len, sig, &sig_len,
-                &rsa_key, key_len, &rng), WC_NO_ERR_TRACE(HASH_TYPE_E));
+                &rsa_key, key_len, &rng), md5ShaErr);
         #endif
 
         #ifdef WOLFSSL_SM3
@@ -964,3 +986,308 @@ int test_wc_SignatureFeatureCoverage(void)
 #endif /* !NO_SIG_WRAPPER */
     return EXPECT_RESULT();
 } /* END test_wc_SignatureFeatureCoverage() */
+
+/* Hash-strength floor and signature length checks on all entry points */
+int test_wc_SignatureHashStrength(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_SIG_WRAPPER) && defined(HAVE_ECC) && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    !defined(NO_ECC256) && !defined(NO_SHA256) && !defined(WC_NO_RNG)
+    ecc_key ecc;
+    WC_RNG rng;
+    word32 key_len = (word32)sizeof(ecc_key);
+    byte data[32];
+    byte hash[WC_SHA256_DIGEST_SIZE];
+    byte sig[ECC_MAX_SIG_SIZE];
+    word32 sig_len = (word32)sizeof(sig);
+    int min_sz;
+#if !defined(NO_SHA)
+    byte sha1[WC_SHA_DIGEST_SIZE];
+    byte sig2[ECC_MAX_SIG_SIZE];
+    word32 sig2_len;
+#endif
+    const char* qx =
+        "fa2737fb93488d19caef11ae7faf6b7f4bcd67b286e3fc54e8a65c2b74aeccb0";
+    const char* qy =
+        "d4ccd6dae698208aa8c3a6f39e45510d03be09b2f124bfc067856c324f9b4d09";
+    const char* d =
+        "be34baa8d040a3b991f9075b56ba292f755b90e4b6dc10dad36715c33cfdac25";
+
+    XMEMSET(&ecc, 0, sizeof(ecc));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(data, 0x3c, sizeof(data));
+
+    ExpectIntEQ(wc_ecc_init(&ecc), 0);
+    ExpectIntEQ(wc_ecc_import_raw(&ecc, qx, qy, d, "SECP256R1"), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_Hash(WC_HASH_TYPE_SHA256, data, (word32)sizeof(data), hash,
+        (word32)sizeof(hash)), 0);
+
+    /* The floor applies by nominal size even when its hash is not
+     * compiled in. */
+    min_sz = TEST_SIG_FLOOR_SZ;
+    if (min_sz > WC_SHA256_DIGEST_SIZE) {
+        ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_SHA256,
+            WC_SIGNATURE_TYPE_ECC, data, (word32)sizeof(data), sig, &sig_len,
+            &ecc, key_len, &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        sig_len = (word32)sizeof(sig);
+        ExpectIntEQ(wc_SignatureGenerateHash(WC_HASH_TYPE_SHA256,
+            WC_SIGNATURE_TYPE_ECC, hash, (word32)sizeof(hash), sig, &sig_len,
+            &ecc, key_len, &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    }
+    else {
+        ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_SHA256,
+            WC_SIGNATURE_TYPE_ECC, data, (word32)sizeof(data), sig, &sig_len,
+            &ecc, key_len, &rng), 0);
+
+        /* sig_len past INT_MAX must not pass the maximum size check */
+        ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_SHA256,
+            WC_SIGNATURE_TYPE_ECC, data, (word32)sizeof(data), sig,
+            (word32)0x80000000UL, &ecc, key_len),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256,
+            WC_SIGNATURE_TYPE_ECC, hash, (word32)sizeof(hash), sig,
+            (word32)0xFFFFFFFFUL, &ecc, key_len),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    #if !defined(NO_SHA)
+        if (min_sz > WC_SHA_DIGEST_SIZE) {
+            /* Pre-computed hash APIs enforce the floor too */
+            ExpectIntEQ(wc_Hash(WC_HASH_TYPE_SHA, data, (word32)sizeof(data),
+                sha1, (word32)sizeof(sha1)), 0);
+            sig2_len = (word32)sizeof(sig2);
+            ExpectIntEQ(wc_SignatureGenerateHash(WC_HASH_TYPE_SHA,
+                WC_SIGNATURE_TYPE_ECC, sha1, (word32)sizeof(sha1), sig2,
+                &sig2_len, &ecc, key_len, &rng),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            sig2_len = (word32)sizeof(sig2);
+            ExpectIntEQ(wc_SignatureGenerateHash_ex(WC_HASH_TYPE_SHA,
+                WC_SIGNATURE_TYPE_ECC, sha1, (word32)sizeof(sha1), sig2,
+                &sig2_len, &ecc, key_len, &rng, 0),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            ExpectIntEQ(wc_SignatureVerifyHash(WC_HASH_TYPE_SHA,
+                WC_SIGNATURE_TYPE_ECC, sha1, (word32)sizeof(sha1), sig,
+                sig_len, &ecc, key_len), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+        #if !defined(NO_MD5)
+            /* MD5||SHA-1 is rated as SHA-1, not by its 36-byte size */
+            sig2_len = (word32)sizeof(sig2);
+            ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_MD5_SHA,
+                WC_SIGNATURE_TYPE_ECC, data, (word32)sizeof(data), sig2,
+                &sig2_len, &ecc, key_len, &rng),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_MD5_SHA,
+                WC_SIGNATURE_TYPE_ECC, data, (word32)sizeof(data), sig,
+                sig_len, &ecc, key_len), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        #endif
+        }
+    #endif
+    }
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    DoExpectIntEQ(wc_ecc_free(&ecc), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Non-blocking RSA through the signature wrapper: the caller re-calls on
+ * MP_WOULDBLOCK and the operation must not use a buffer freed between calls.
+ */
+int test_wc_SignatureRsaNonBlock(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_SIG_WRAPPER) && !defined(NO_RSA) && \
+    defined(WC_RSA_NONBLOCK) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(NO_SHA256) && \
+    !defined(WC_NO_RNG) && !defined(USE_CERT_BUFFERS_1024) && \
+    (defined(USE_CERT_BUFFERS_2048) || !defined(NO_FILESYSTEM))
+    RsaKey key;
+    RsaNb nb;
+    WC_RNG rng;
+    byte* der = NULL;
+    word32 derSz = 0;
+    word32 idx = 0;
+    word32 keyLen = (word32)sizeof(RsaKey);
+    byte data[32];
+    byte hash[WC_SHA256_DIGEST_SIZE];
+    byte sig[512];
+    word32 sigLen = (word32)sizeof(sig);
+    byte* other = NULL;
+    word32 i;
+    int ret;
+#if !defined(USE_CERT_BUFFERS_2048)
+    XFILE file = XBADFILE;
+#endif
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(data, 0x5a, sizeof(data));
+
+    /* Init first so the final wc_FreeRsaKey() is safe on any early failure.
+     * INVALID_DEVID: drive the non-blocking state machine directly. */
+    ExpectIntEQ(wc_InitRsaKey_ex(&key, HEAP_HINT, INVALID_DEVID), 0);
+
+#ifdef USE_CERT_BUFFERS_2048
+    der = (byte*)client_key_der_2048;
+    derSz = (word32)sizeof_client_key_der_2048;
+#else
+    ExpectNotNull(der = (byte*)XMALLOC(FOURK_BUF, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectTrue((file = XFOPEN(clientKey, "rb")) != XBADFILE);
+    if (der != NULL && file != XBADFILE) {
+        derSz = (word32)XFREAD(der, 1, FOURK_BUF, file);
+    }
+    if (file != XBADFILE) {
+        XFCLOSE(file);
+    }
+    ExpectIntGT(derSz, 0);
+#endif
+
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(der, &idx, &key, derSz), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_Hash(WC_HASH_TYPE_SHA256, data, (word32)sizeof(data), hash,
+        (word32)sizeof(hash)), 0);
+
+    ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_SHA256,
+        WC_SIGNATURE_TYPE_RSA, data, (word32)sizeof(data), sig, &sigLen, &key,
+        keyLen, &rng), 0);
+
+    ExpectIntEQ(wc_RsaSetNonBlock(&key, &nb), 0);
+
+    /* Valid signature. Between calls allocate a block the size of the
+     * wrapper's temporary buffer and check the resumed operation did not
+     * write into it. */
+    do {
+        ret = wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_RSA,
+            data, (word32)sizeof(data), sig, sigLen, &key, keyLen);
+        if (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK) && other == NULL) {
+            other = (byte*)XMALLOC(sigLen, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+            if (other != NULL) {
+                XMEMSET(other, 0xa5, sigLen);
+            }
+        }
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+    if (other != NULL) {
+        for (i = 0; i < sigLen; i++) {
+            if (other[i] != 0xa5) {
+                break;
+            }
+        }
+        ExpectIntEQ(i, sigLen);
+        XFREE(other, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        other = NULL;
+    }
+
+    do {
+        ret = wc_SignatureVerifyHash(WC_HASH_TYPE_SHA256,
+            WC_SIGNATURE_TYPE_RSA, hash, (word32)sizeof(hash), sig, sigLen,
+            &key, keyLen);
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+
+    /* Altered data */
+    data[0] ^= 0x01;
+    do {
+        ret = wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_RSA,
+            data, (word32)sizeof(data), sig, sigLen, &key, keyLen);
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(SIG_VERIFY_E));
+    data[0] ^= 0x01;
+
+    /* Generate, including the self-check verify, with the non-blocking key */
+    XMEMSET(sig, 0, sizeof(sig));
+    sigLen = (word32)sizeof(sig);
+    do {
+        ret = wc_SignatureGenerate(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_RSA,
+            data, (word32)sizeof(data), sig, &sigLen, &key, keyLen, &rng);
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+
+    ExpectIntEQ(wc_RsaSetNonBlock(&key, NULL), 0);
+    ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_RSA,
+        data, (word32)sizeof(data), sig, sigLen, &key, keyLen), 0);
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
+#ifndef USE_CERT_BUFFERS_2048
+    XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Non-blocking ECC through the signature wrapper: MP_WOULDBLOCK is returned
+ * to the caller, which calls again until the verify completes. */
+int test_wc_SignatureEccNonBlock(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_SIG_WRAPPER) && defined(HAVE_ECC) && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_HAVE_SP_ECC) && \
+    defined(WOLFSSL_SP_NONBLOCK) && !defined(NO_ECC256) && \
+    !defined(NO_SHA256) && !defined(WC_NO_RNG)
+    ecc_key key;
+    ecc_nb_ctx_t nb;
+    WC_RNG rng;
+    word32 keyLen = (word32)sizeof(ecc_key);
+    byte data[32];
+    byte sig[ECC_MAX_SIG_SIZE];
+    word32 sigLen = (word32)sizeof(sig);
+    int count = 0;
+    int ret;
+    const char* qx =
+        "fa2737fb93488d19caef11ae7faf6b7f4bcd67b286e3fc54e8a65c2b74aeccb0";
+    const char* qy =
+        "d4ccd6dae698208aa8c3a6f39e45510d03be09b2f124bfc067856c324f9b4d09";
+    const char* d =
+        "be34baa8d040a3b991f9075b56ba292f755b90e4b6dc10dad36715c33cfdac25";
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(data, 0x5a, sizeof(data));
+
+    /* INVALID_DEVID: drive the non-blocking state machine directly. */
+    ExpectIntEQ(wc_ecc_init_ex(&key, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_import_raw(&key, qx, qy, d, "SECP256R1"), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    ExpectIntEQ(wc_SignatureGenerate(WC_HASH_TYPE_SHA256,
+        WC_SIGNATURE_TYPE_ECC, data, (word32)sizeof(data), sig, &sigLen, &key,
+        keyLen, &rng), 0);
+
+    ExpectIntEQ(wc_ecc_set_nonblock(&key, &nb), 0);
+
+    do {
+        ret = wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
+            data, (word32)sizeof(data), sig, sigLen, &key, keyLen);
+        count++;
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+    ExpectIntGT(count, 1);
+
+    data[0] ^= 0x01;
+    do {
+        ret = wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
+            data, (word32)sizeof(data), sig, sigLen, &key, keyLen);
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(SIG_VERIFY_E));
+    data[0] ^= 0x01;
+
+    /* Generate, including the self-check verify, with the non-blocking key */
+    sigLen = (word32)sizeof(sig);
+    do {
+        ret = wc_SignatureGenerate(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
+            data, (word32)sizeof(data), sig, &sigLen, &key, keyLen, &rng);
+    } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+
+    ExpectIntEQ(wc_ecc_set_nonblock(&key, NULL), 0);
+    ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
+        data, (word32)sizeof(data), sig, sigLen, &key, keyLen), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    DoExpectIntEQ(wc_ecc_free(&key), 0);
+#endif
+    return EXPECT_RESULT();
+}
