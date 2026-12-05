@@ -345,6 +345,14 @@ static void Dtls13MsgWasProcessed(WOLFSSL* ssl, enum HandShakeType hs)
     if (ssl->options.dtlsStateful)
         ssl->keys.dtls_expected_peer_handshake_number++;
 
+    /* The sender of a hello waits for the answer before it goes on: what is
+     * held in the clear when one is processed is stale. Not for a DTLS 1.2
+     * server, whose flight goes on in the clear. */
+    if (hs == client_hello ||
+            (hs == server_hello && IsAtLeastTLSv1_3(ssl->version))) {
+        DtlsMsgRxListDropPlaintext(ssl);
+    }
+
 #ifdef WOLFSSL_RW_THREADED
     if (wc_LockMutex(&ssl->dtls13Rtx.mutex) == 0)
 #endif
@@ -358,10 +366,71 @@ static void Dtls13MsgWasProcessed(WOLFSSL* ssl, enum HandShakeType hs)
     }
 }
 
+/* Process one complete buffered handshake message. *processed is set when the
+ * message was consumed and its entry can be removed from the list. */
+static int Dtls13ProcessBufferedMsg(WOLFSSL* ssl, DtlsMsg* msg, int* processed)
+{
+    word32 idx = 0;
+    int downgraded = 0;
+    int ret;
+
+    *processed = 0;
+
+#ifndef WOLFSSL_DISABLE_EARLY_SANITY_CHECKS
+    ret = MsgCheckEncryption(ssl, msg->type, msg->encrypted);
+    if (ret != 0) {
+        SendAlert(ssl, alert_fatal, unexpected_message);
+        return ret;
+    }
+#endif
+
+    /* We may have DTLS <=1.2 msgs stored from before we knew which version
+     * we were going to use. Interpret correctly. */
+    if (IsAtLeastTLSv1_3(ssl->version)) {
+        ret = DoTls13HandShakeMsgType(ssl, msg->fullMsg, &idx, msg->type,
+                msg->sz, msg->sz);
+        if (!IsAtLeastTLSv1_3(ssl->version))
+            downgraded = 1;
+    }
+    else {
+#if !defined(WOLFSSL_NO_TLS12)
+        ret = DoHandShakeMsgType(ssl, msg->fullMsg, &idx, msg->type,
+                msg->sz, msg->sz);
+#else
+        WOLFSSL_MSG("DTLS1.2 disabled with WOLFSSL_NO_TLS12");
+        WOLFSSL_ERROR_VERBOSE(NOT_COMPILED_IN);
+        ret = NOT_COMPILED_IN;
+#endif
+    }
+
+    /* processing certificate_request triggers a connect. The error came
+     * from there, the message can be considered processed successfully.
+     * WANT_WRITE means that we are done with processing the msg and we are
+     * waiting to flush the output buffer. */
+    if ((ret == 0 || ret == WC_NO_ERR_TRACE(WANT_WRITE)) ||
+                    (msg->type == certificate_request &&
+                     ssl->options.handShakeDone &&
+                     ret == WC_NO_ERR_TRACE(WC_PENDING_E))) {
+        if (IsAtLeastTLSv1_3(ssl->version))
+            Dtls13MsgWasProcessed(ssl, (enum HandShakeType)msg->type);
+        else if (downgraded) {
+            /* DoHandShakeMsgType normally handles the hs number but if
+             * DoTls13HandShakeMsgType processed 1.2 msgs then this wasn't
+             * incremented. */
+            ssl->keys.dtls_expected_peer_handshake_number++;
+            if (msg->type == client_hello)
+                DtlsMsgRxListDropPlaintext(ssl);
+        }
+        *processed = 1;
+    }
+
+    return ret;
+}
+
 int Dtls13ProcessBufferedMessages(WOLFSSL* ssl)
 {
     DtlsMsg* msg;
-    word32 idx = 0;
+    int processed;
     int ret = 0;
 
     WOLFSSL_ENTER("Dtls13ProcessBufferedMessages");
@@ -369,55 +438,18 @@ int Dtls13ProcessBufferedMessages(WOLFSSL* ssl)
     DtlsMsgListPurge(ssl);
 
     while ((msg = DtlsMsgListNextReady(ssl)) != NULL) {
-        int downgraded = 0;
-        idx = 0;
-
-#ifndef WOLFSSL_DISABLE_EARLY_SANITY_CHECKS
-        ret = MsgCheckEncryption(ssl, msg->type, msg->encrypted);
-        if (ret != 0) {
-            SendAlert(ssl, alert_fatal, unexpected_message);
-            break;
-        }
-#endif
-
-        /* We may have DTLS <=1.2 msgs stored from before we knew which version
-         * we were going to use. Interpret correctly. */
-        if (IsAtLeastTLSv1_3(ssl->version)) {
-            ret = DoTls13HandShakeMsgType(ssl, msg->fullMsg, &idx, msg->type,
-                    msg->sz, msg->sz);
-            if (!IsAtLeastTLSv1_3(ssl->version))
-                downgraded = 1;
-        }
-        else {
-#if !defined(WOLFSSL_NO_TLS12)
-            ret = DoHandShakeMsgType(ssl, msg->fullMsg, &idx, msg->type,
-                    msg->sz, msg->sz);
-#else
-            WOLFSSL_MSG("DTLS1.2 disabled with WOLFSSL_NO_TLS12");
-            WOLFSSL_ERROR_VERBOSE(NOT_COMPILED_IN);
-            ret = NOT_COMPILED_IN;
-#endif
-        }
-
-        /* processing certificate_request triggers a connect. The error came
-         * from there, the message can be considered processed successfully.
-         * WANT_WRITE means that we are done with processing the msg and we are
-         * waiting to flush the output buffer. */
-        if ((ret == 0 || ret == WC_NO_ERR_TRACE(WANT_WRITE)) ||
-                        (msg->type == certificate_request &&
-                         ssl->options.handShakeDone &&
-                         ret == WC_NO_ERR_TRACE(WC_PENDING_E))) {
-            if (IsAtLeastTLSv1_3(ssl->version))
-                Dtls13MsgWasProcessed(ssl, (enum HandShakeType)msg->type);
-            else if (downgraded)
-                /* DoHandShakeMsgType normally handles the hs number but if
-                 * DoTls13HandShakeMsgType processed 1.2 msgs then this wasn't
-                 * incremented. */
-                ssl->keys.dtls_expected_peer_handshake_number++;
-
-            DtlsMsgListRemove(ssl, msg);
+        /* A handler may read records and re-enter this loop (post-handshake
+         * auth runs a connect). The entry must not be found or freed there. */
+        DtlsMsgRxListDetach(ssl, msg);
+        ret = Dtls13ProcessBufferedMsg(ssl, msg, &processed);
+        /* A server still stateless keeps nothing of a ClientHello */
+        if (processed || (ssl->options.side == WOLFSSL_SERVER_END &&
+                !ssl->options.dtlsStateful)) {
+            DtlsMsgDelete(msg, ssl->heap);
             DtlsMsgListPurge(ssl);
         }
+        else
+            DtlsMsgRxListInsert(ssl, msg);
 
         if (ret != 0)
             break;
@@ -433,6 +465,39 @@ static int Dtls13NextMessageComplete(WOLFSSL* ssl)
     DtlsMsgListPurge(ssl);
     return DtlsMsgListNextReady(ssl) != NULL;
 }
+
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* Whether type is a plaintext ClientHello that a server receives before a
+ * cookie verifies */
+static int Dtls13ChBeforeCookie(WOLFSSL* ssl, enum HandShakeType type)
+{
+    return ssl->options.side == WOLFSSL_SERVER_END &&
+        !ssl->options.dtlsStateful &&
+        type == client_hello && !IsEncryptionOn(ssl, 0);
+}
+
+/* Whether this server pools such fragments: reassembly before the cookie is
+ * on and the peer has an address to key them on */
+static int Dtls13ChPooled(const WOLFSSL* ssl)
+{
+    return ssl->options.dtls13ChFrag && ssl->buffers.dtlsCtx.peer.sz > 0;
+}
+
+/* A fragment's cookie failed. Answered as a whole ClientHello's is, by
+ * DoTls13HandShakeMsgType(). */
+static int Dtls13ChBadCookie(WOLFSSL* ssl)
+{
+    if (ssl->alert_history.last_tx.level != alert_fatal) {
+        DtlsSetSeqNumForReply(ssl);
+        if (SendAlert(ssl, alert_fatal, illegal_parameter) ==
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E)) {
+            return SOCKET_ERROR_E;
+        }
+    }
+    DtlsResetState(ssl);
+    return 0;
+}
+#endif /* WOLFSSL_DTLS_CH_FRAG && !NO_WOLFSSL_SERVER */
 
 static WC_INLINE int FragIsInOutputBuffer(WOLFSSL* ssl, const byte* frag)
 {
@@ -937,10 +1002,28 @@ static void Dtls13SaveOrFlushClientHello(WOLFSSL* ssl)
     }
 }
 
+/* RFC 9147 Sec 7: an ACK is for a peer known to speak DTLS 1.3, which the
+ * ServerHello settles. Before it a client goes by a unified header: its
+ * ServerHello may be lost. A server goes by the cookie of a DTLS 1.3
+ * ClientHello having verified, or by its HelloRetryRequest. */
+static int Dtls13PeerTakesAcks(const WOLFSSL* ssl)
+{
+    if (ssl->options.serverState >= SERVER_HELLO_COMPLETE)
+        return 1;
+    if (ssl->options.side == WOLFSSL_CLIENT_END)
+        return ssl->options.seenUnifiedHdr;
+    return ssl->options.dtls13ChVerified ||
+        ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE;
+}
+
 /* implicitAck is set when the flight we send already acks this record. */
 static int Dtls13RtxMsgRecvd(WOLFSSL* ssl, enum HandShakeType hs,
     word32 fragOffset, byte* implicitAck)
 {
+    /* A server schedules no ACK for a peer that may not speak DTLS 1.3 */
+    int mayAck = ssl->options.side == WOLFSSL_CLIENT_END ||
+        Dtls13PeerTakesAcks(ssl);
+
     WOLFSSL_ENTER("Dtls13RtxMsgRecvd");
 
     if (!ssl->options.handShakeDone &&
@@ -976,7 +1059,7 @@ static int Dtls13RtxMsgRecvd(WOLFSSL* ssl, enum HandShakeType hs,
 
         /* the other peer may have retransmitted because an ACK for a flight
            that needs explicit ACK was lost.*/
-        if (ssl->dtls13Rtx.seenRecords != NULL)
+        if (ssl->dtls13Rtx.seenRecords != NULL && mayAck)
             ssl->dtls13Rtx.sendAcks = 1;
     }
 
@@ -998,7 +1081,7 @@ static int Dtls13RtxMsgRecvd(WOLFSSL* ssl, enum HandShakeType hs,
         Dtls13RtxRemoveCurAck(ssl);
     }
 
-    if (ssl->options.dtls13SendMoreAcks &&
+    if (ssl->options.dtls13SendMoreAcks && mayAck &&
         Dtls13DetectDisruption(ssl, fragOffset)) {
         WOLFSSL_MSG("Disruption detected");
         ssl->dtls13Rtx.sendAcks = 1;
@@ -1750,10 +1833,45 @@ static int Dtls13AcceptFragmented(WOLFSSL *ssl, enum HandShakeType type)
         return 1;
 #ifdef WOLFSSL_DTLS_CH_FRAG
     if (ssl->options.side == WOLFSSL_SERVER_END && type == client_hello &&
-            ssl->options.dtls13ChFrag && ssl->options.dtlsStateful)
+            ssl->options.dtlsStateful)
         return 1;
 #endif
     return 0;
+}
+
+/* Whether the peer's hello that settles DTLS 1.3 is processed: the
+ * ServerHello, or a ClientHello no HelloRetryRequest answers */
+static int Dtls13HelloDone(const WOLFSSL* ssl)
+{
+    if (!IsAtLeastTLSv1_3(ssl->version))
+        return 0;
+    if (ssl->options.side == WOLFSSL_CLIENT_END)
+        return ssl->options.serverState >= SERVER_HELLO_COMPLETE;
+    return ssl->options.clientState >= CLIENT_HELLO_COMPLETE;
+}
+
+/* RFC 9147 4.5.2: an invalid record is discarded without an alert. Whether
+ * that goes for the current record: one that did not authenticate. Not over
+ * SCTP, where records are hard to forge. A stateless server drops them on its
+ * own. */
+int Dtls13ShouldDropInvalidRecord(WOLFSSL* ssl)
+{
+    return IsAtLeastTLSv1_3(ssl->version) && IsDtlsNotSctpMode(ssl) &&
+        ssl->options.dtlsStateful && !IsEncryptionOn(ssl, 0);
+}
+
+/* The current record, of size bytes, is invalid. Consumes it and returns 0
+ * when it is to be dropped, else returns err. */
+static int Dtls13InvalidRecord(WOLFSSL* ssl, int err, word32 size,
+    word32* processedSize)
+{
+    if (Dtls13ShouldDropInvalidRecord(ssl)) {
+        WOLFSSL_MSG_EX("Dropping invalid plaintext record: %d", err);
+        *processedSize = size;
+        return 0;
+    }
+    WOLFSSL_ERROR(err);
+    return err;
 }
 
 int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type)
@@ -1846,7 +1964,8 @@ int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type)
                  * receipt must terminate the connection with an
                  * unexpected_message alert. */
                 WOLFSSL_MSG("EndOfEarlyData not valid in DTLS 1.3");
-                SendAlert(ssl, alert_fatal, unexpected_message);
+                if (!Dtls13ShouldDropInvalidRecord(ssl))
+                    SendAlert(ssl, alert_fatal, unexpected_message);
                 WOLFSSL_ERROR_VERBOSE(SANITY_MSG_E);
                 return SANITY_MSG_E;
             case message_hash:
@@ -1859,6 +1978,46 @@ int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type)
     }
     return 0;
 }
+
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* Pool a fragment of a ClientHello whose cookie has not verified, see
+ * DtlsChPoolStore(). When the cookie verifies there, the server turns
+ * stateful and takes every fragment held to its receive list. A message the
+ * fragment completes is processed like any other. */
+static int Dtls13ChFragToPool(WOLFSSL* ssl, const byte* frag, word32 msgSz,
+        word32 fragOff, word32 fragSz)
+{
+    DtlsMsg* out = NULL;
+    byte isTls13 = 0;
+    int ret;
+
+    WOLFSSL_MSG("Buffering fragment of an unverified ClientHello");
+    ret = DtlsChPoolStore(&ssl->ctx->dtlsChPool, ssl->ctx->heap,
+        &ssl->buffers.dtlsCtx.peer, ssl->keys.dtls_peer_handshake_number,
+        frag, msgSz, fragOff, fragSz, ssl->heap, &out, ssl, &isTls13);
+    /* The entry is gone: nothing of this peer is held */
+    if (ret == WC_NO_ERR_TRACE(INVALID_PARAMETER))
+        return Dtls13ChBadCookie(ssl);
+    if (out != NULL && !out->ready) {
+        /* The head verified. Stateful before the entry moves, as on a whole
+         * message */
+        ClientHelloStatelessCommit(ssl, isTls13);
+        /* The receive list is empty until here: the entry fits */
+        DtlsMsgRxListInsert(ssl, out);
+        /* This record's fragment is part of the head */
+        Dtls13RtxAddAckForCurRecord(ssl);
+        WOLFSSL_MSG("ClientHello verified from its pooled head");
+        ret = DtlsChGoodCb(ssl);
+        if (ret != 0)
+            return ret;
+    }
+    else if (out != NULL)
+        DtlsMsgRxListInsert(ssl, out);
+    if (Dtls13NextMessageComplete(ssl))
+        return Dtls13ProcessBufferedMessages(ssl);
+    return 0;
+}
+#endif /* WOLFSSL_DTLS_CH_FRAG && !NO_WOLFSSL_SERVER */
 
 /**
  * Dtls13HandshakeRecv() - process an handshake message. Deal with
@@ -1888,20 +2047,17 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
     ret = GetDtlsHandShakeHeader(ssl, input, &idx, &handshakeType,
         &messageLength, &fragOff, &fragLength, size);
     if (ret != 0)
-        return PARSE_ERROR;
+        return Dtls13InvalidRecord(ssl, PARSE_ERROR, size, processedSize);
 
     /* Need idx + fragLength as we don't advance the inputBuffer idx value */
     ret = EarlySanityCheckMsgReceived(ssl, handshakeType, idx + fragLength);
-    if (ret != 0) {
-        WOLFSSL_ERROR(ret);
-        return ret;
-    }
+    if (ret != 0)
+        return Dtls13InvalidRecord(ssl, ret, size, processedSize);
 
     ret = Dtls13CheckEpoch(ssl, (enum HandShakeType)handshakeType);
-    if (ret != 0) {
-        WOLFSSL_ERROR(ret);
-        return ret;
-    }
+    /* The type does not belong in this record's epoch */
+    if (ret != 0)
+        return Dtls13InvalidRecord(ssl, ret, size, processedSize);
 
     if (ssl->options.side == WOLFSSL_SERVER_END &&
             ssl->options.acceptState < TLS13_ACCEPT_FIRST_REPLY_DONE) {
@@ -1922,8 +2078,8 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
     }
 
     if (idx + fragLength > size) {
-        WOLFSSL_ERROR(INCOMPLETE_DATA);
-        return INCOMPLETE_DATA;
+        return Dtls13InvalidRecord(ssl, INCOMPLETE_DATA, size,
+            processedSize);
     }
 
     /* Cap the handshake message size before it can be buffered for reassembly,
@@ -1941,11 +2097,42 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
         return 0;
     }
 
-    /* Same error code as the DTLS 1.2 check so a stateless server drops it */
+    /* A fragment reaching past the end of its message: like the size cap,
+     * error out only on an authenticated record. */
     if (fragOff + fragLength > messageLength) {
         WOLFSSL_MSG("Fragment outside of the handshake message");
-        WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
-        return LENGTH_ERROR;
+        if (IsEncryptionOn(ssl, 0)) {
+            WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
+            return LENGTH_ERROR;
+        }
+        *processedSize = idx + fragLength;
+        return 0;
+    }
+
+    /* A server opens with a ServerHello, or with a HelloVerifyRequest when
+     * DTLS 1.2 is an option. A client drops any other plaintext message
+     * numbered as that one. */
+    if (ssl->options.side == WOLFSSL_CLIENT_END &&
+            ssl->options.serverState < SERVER_HELLO_COMPLETE &&
+            ssl->keys.dtls_peer_handshake_number ==
+                ssl->keys.dtls_expected_peer_handshake_number &&
+            handshakeType != server_hello &&
+#ifndef WOLFSSL_NO_TLS12
+            handshakeType != hello_verify_request &&
+#endif
+            Dtls13ShouldDropInvalidRecord(ssl)) {
+        WOLFSSL_MSG("Dropping plaintext message: not a ServerHello");
+        *processedSize = idx + fragLength;
+        return 0;
+    }
+
+    /* The hello that settles DTLS 1.3 is the last message its sender has in
+     * the clear: the ServerHello, and the ClientHello it answers. Drop what
+     * follows it there. */
+    if (!IsEncryptionOn(ssl, 0) && Dtls13HelloDone(ssl)) {
+        WOLFSSL_MSG("Dropping plaintext message: after the hello");
+        *processedSize = idx + fragLength;
+        return 0;
     }
 
     ret = Dtls13RtxMsgRecvd(ssl, (enum HandShakeType)handshakeType, fragOff,
@@ -1970,35 +2157,48 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
     isFirst = fragOff == 0;
     isComplete = isFirst && fragLength == messageLength;
 
-    if (!isComplete && !Dtls13AcceptFragmented(ssl, (enum HandShakeType)handshakeType)) {
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
-        byte tls13 = 0;
-        /* check if the first CH fragment contains a valid cookie */
-        if (ssl->options.dtls13ChFrag && !ssl->options.dtlsStateful &&
-                isFirst && handshakeType == client_hello &&
-                DoClientHelloStateless(ssl, input + idx, fragLength, 1, &tls13)
-                    == 0 && tls13) {
-            /* We can save this message and continue as stateful. */
-            if (ssl->chGoodCb != NULL) {
-                int cbret = ssl->chGoodCb(ssl, ssl->chGoodCtx);
-                if (cbret < 0) {
-                    ssl->error = cbret;
-                    WOLFSSL_MSG("ClientHello Good Cb don't continue error");
-                    return WOLFSSL_FATAL_ERROR;
-                }
-            }
-            WOLFSSL_MSG("ClientHello fragment verified");
+    /* A fragment of a ClientHello whose cookie has not verified */
+    if (!isComplete &&
+            Dtls13ChBeforeCookie(ssl, (enum HandShakeType)handshakeType)) {
+        if (Dtls13ChPooled(ssl)) {
+            *processedSize = idx + fragLength;
+            return Dtls13ChFragToPool(ssl, input + idx, messageLength,
+                fragOff, fragLength);
         }
-        else
-#endif
-        {
-#ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("DTLS1.3 not accepting fragmented plaintext message");
-#endif /* WOLFSSL_DEBUG_TLS */
-            /* ignore the message */
+        /* A server that pools nothing judges a first fragment as it arrives
+         * and holds nothing before one verifies */
+        if (!isFirst) {
             *processedSize = idx + fragLength;
             return 0;
         }
+        ret = DoClientHelloStateless(ssl, input + idx, fragLength,
+            messageLength);
+        if (ret != 0) {
+            /* A bad cookie, or none in this fragment */
+            *processedSize = idx + fragLength;
+            if (ret == WC_NO_ERR_TRACE(INVALID_PARAMETER))
+                return Dtls13ChBadCookie(ssl);
+            return 0;
+        }
+        /* Stateful from here on, a DTLS 1.2 ClientHello included: the
+         * fragment is stored below like any other. Not consumed when the
+         * callback stops the handshake here. */
+        ret = DtlsChGoodCb(ssl);
+        if (ret != 0)
+            return ret;
+        WOLFSSL_MSG("ClientHello fragment verified");
+    }
+    else
+#endif
+    if (!isComplete &&
+            !Dtls13AcceptFragmented(ssl, (enum HandShakeType)handshakeType)) {
+#ifdef WOLFSSL_DEBUG_TLS
+        WOLFSSL_MSG("DTLS1.3 not accepting fragmented plaintext message");
+#endif /* WOLFSSL_DEBUG_TLS */
+        /* ignore the message */
+        *processedSize = idx + fragLength;
+        return 0;
     }
 
     usingAsyncCrypto = ssl->devId != INVALID_DEVID;
@@ -2013,21 +2213,16 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
             ssl->keys.dtls_expected_peer_handshake_number ||
         usingAsyncCrypto) {
         DtlsMsgListPurge(ssl);
-        if (ssl->dtls_rx_msg_list_sz < DTLS_POOL_SZ) {
-            /* Only ack a fragment we really buffered. */
-            if (DtlsMsgStore(ssl, (word16)w64GetLow32(ssl->keys.curEpoch64),
-                    ssl->keys.dtls_peer_handshake_number,
-                    input + DTLS_HANDSHAKE_HEADER_SZ, messageLength,
-                    handshakeType, fragOff, fragLength, ssl->heap) == 0) {
-                Dtls13RtxAddAckForCurRecord(ssl);
-            }
-        }
-        else {
-            /* DTLS_POOL_SZ outstanding messages is way more than enough for any
-             * valid peer */
-            WOLFSSL_ERROR_VERBOSE(DTLS_TOO_MANY_FRAGMENTS_E);
-            return DTLS_TOO_MANY_FRAGMENTS_E;
-        }
+        ret = DtlsMsgStore(ssl, (word16)w64GetLow32(ssl->keys.curEpoch64),
+            ssl->keys.dtls_peer_handshake_number,
+            input + DTLS_HANDSHAKE_HEADER_SZ, messageLength, handshakeType,
+            fragOff, fragLength, ssl->heap);
+        if (ret < 0)
+            return ret;
+        /* Only ack a fragment we really buffered: the peer does not resend an
+         * acknowledged record. */
+        if (ret == 0)
+            Dtls13RtxAddAckForCurRecord(ssl);
 
         *processedSize = idx + fragLength;
         if (Dtls13NextMessageComplete(ssl))
@@ -3471,12 +3666,7 @@ int Dtls13RtxTimeout(WOLFSSL* ssl)
 {
     int ret = 0;
 
-    /* We don't want to send acks until we have done version
-     * negotiation in the SH or have received a unified header in the
-     * DTLS record. */
-    if (ssl->dtls13Rtx.seenRecords != NULL &&
-            (ssl->options.serverState >= SERVER_HELLO_COMPLETE ||
-                    ssl->options.seenUnifiedHdr)) {
+    if (ssl->dtls13Rtx.seenRecords != NULL && Dtls13PeerTakesAcks(ssl)) {
         ssl->dtls13Rtx.sendAcks = 0;
         ret = SendDtls13Ack(ssl);
         if (ret != 0)
@@ -3914,18 +4104,50 @@ int Dtls13CheckAEADFailLimit(WOLFSSL* ssl)
 #ifdef WOLFSSL_DTLS_CH_FRAG
 int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled)
 {
-    if ((ssl == NULL) || (ssl->options.side == WOLFSSL_CLIENT_END)) {
+    if (ssl == NULL)
+        return BAD_FUNC_ARG;
+    if (ssl->options.side == WOLFSSL_CLIENT_END) {
         return WOLFSSL_FAILURE;
     }
     ssl->options.dtls13ChFrag = !!enabled;
     return WOLFSSL_SUCCESS;
+}
+
+int wolfSSL_dtls13_allow_send_ch1_fragmented(WOLFSSL* ssl, int enabled)
+{
+    if (ssl == NULL)
+        return BAD_FUNC_ARG;
+    if (ssl->options.side == WOLFSSL_SERVER_END)
+        return WOLFSSL_FAILURE;
+    ssl->options.dtls13SendCh1Frag = !!enabled;
+    return WOLFSSL_SUCCESS;
+}
+
+int wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(WOLFSSL_CTX* ctx,
+    size_t maxBytes)
+{
+    if (ctx == NULL)
+        return BAD_FUNC_ARG;
+    if (ctx->method->side == WOLFSSL_CLIENT_END)
+        return WOLFSSL_FAILURE;
+#ifndef NO_WOLFSSL_SERVER
+    if (DtlsChPoolSetMaxBytes(&ctx->dtlsChPool, ctx->heap, maxBytes) != 0)
+        return BAD_FUNC_ARG;
+    return WOLFSSL_SUCCESS;
+#else
+    /* No server, no pool to size */
+    (void)maxBytes;
+    return WOLFSSL_FAILURE;
+#endif
 }
 #endif
 
 #ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME
 int wolfSSL_dtls13_no_hrr_on_resume(WOLFSSL *ssl, int enabled)
 {
-    if ((ssl == NULL) || (ssl->options.side == WOLFSSL_CLIENT_END)) {
+    if (ssl == NULL)
+        return BAD_FUNC_ARG;
+    if (ssl->options.side == WOLFSSL_CLIENT_END) {
         return WOLFSSL_FAILURE;
     }
     ssl->options.dtls13NoHrrOnResume = !!enabled;

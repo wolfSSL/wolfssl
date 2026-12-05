@@ -1237,11 +1237,26 @@ enum {
     #define WOLFSSL_DTLS_MTU_ADDITIONAL_READ_BUFFER 500
 #endif /* WOLFSSL_DTLS_MTU_ADDITIONAL_READ_BUFFER */
 
+/* Disjoint fragment buckets a buffered handshake message may have. A fragment
+ * that would open one more gap is dropped, not acknowledged. */
 #ifndef WOLFSSL_DTLS_FRAG_POOL_SZ
     #define WOLFSSL_DTLS_FRAG_POOL_SZ 10
 #endif
 #if WOLFSSL_DTLS_FRAG_POOL_SZ > 255
     #error "WOLFSSL_DTLS_FRAG_POOL_SZ must be at most 255"
+#endif
+
+/* Bytes a WOLFSSL's DTLS receive list retains, metadata included. Room for a
+ * maximum certificate message and other buffered messages. A build with
+ * WOLFSSL_DTLS_CH_FRAG asserts it has room for the largest ClientHello. */
+#ifndef WOLFSSL_DTLS_RX_MAX_BYTES
+    #define WOLFSSL_DTLS_RX_MAX_BYTES (MAX_HANDSHAKE_SZ + 16UL * 1024UL)
+#endif
+/* The most a WOLFSSL_CTX holds for ClientHellos whose cookie has not verified,
+ * counted like the above: one budget for all its servers, one entry per
+ * peer. */
+#ifndef WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES
+    #define WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES (64UL * 1024UL)
 #endif
 
 /* set minimum DH key size allowed */
@@ -1492,6 +1507,19 @@ enum {
 #error "WOLFSSL_COOKIE_LEN must be <= 255 per RFC 6347 (opaque<0..2^8-1>)"
 #endif
 
+/* Seconds a HelloVerifyRequest or HelloRetryRequest cookie verifies after it
+ * was issued. 0 disables the age check; the issue time is still sent. */
+#ifndef WOLFSSL_COOKIE_MAX_AGE
+#define WOLFSSL_COOKIE_MAX_AGE 60
+#endif
+
+/* Seconds a cookie's issue time may be ahead of the clock: servers that
+ * share a cookie secret do not have equal clocks. 0 allows none. Not used
+ * with the age check disabled. */
+#ifndef WOLFSSL_COOKIE_MAX_SKEW
+#define WOLFSSL_COOKIE_MAX_SKEW 5
+#endif
+
 #if defined(WOLFSSL_TLS13) || !defined(NO_PSK)
 
 #define TLS13_TICKET_NONCE_MAX_SZ 255
@@ -1631,7 +1659,6 @@ enum Misc {
     RAN_LEN      = 32,         /* random length           */
     SEED_LEN     = RAN_LEN * 2, /* tls prf seed length    */
     ID_LEN       = 32,         /* session id length       */
-    COOKIE_SECRET_SZ = 14,     /* dtls cookie secret size */
     MAX_COOKIE_LEN = WOLFSSL_COOKIE_LEN, /* max dtls cookie size */
     COOKIE_SZ    = 20,         /* use a 20 byte cookie    */
     SUITE_LEN    =  2,         /* cipher suite sz length  */
@@ -1673,8 +1700,7 @@ enum Misc {
     DTLS_RECORD_EXTRA        = 8,  /* diff from normal */
     DTLS_HANDSHAKE_SEQ_SZ    = 2,  /* handshake header sequence number */
     DTLS_HANDSHAKE_FRAG_SZ   = 3,  /* fragment offset and length are 24 bit */
-    DTLS_POOL_SZ             = 20, /* allowed number of list items in TX and
-                                    * RX pool */
+    DTLS_POOL_SZ             = 20, /* allowed number of list items in TX pool */
     DTLS_FRAG_POOL_SZ        = WOLFSSL_DTLS_FRAG_POOL_SZ,
                                    /* allowed number of fragments per msg */
     DTLS_EXPORT_PRO          = 165,/* wolfSSL protocol for serialized session */
@@ -3116,6 +3142,79 @@ struct WOLFSSL_SOCKADDR {
     void*        sa; /* pointer to the sockaddr_in or sockaddr_in6 */
 };
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* ClientHellos a DTLS 1.3 server holds before their cookie verifies, owned by
+ * a WOLFSSL_CTX whose heap each call takes. See DtlsChPoolStore(). */
+typedef struct DtlsChPool {
+    struct DtlsMsg* head;     /* least recently progressed entry */
+    struct DtlsMsg* tail;     /* most recently progressed entry */
+    size_t          bytes;    /* retained by the entries */
+    size_t          maxBytes; /* the budget */
+#ifndef SINGLE_THREADED
+    wolfSSL_Mutex   lock;     /* guards the list, its entries and the counts */
+#endif
+    byte            ready;    /* initialized: not a client context's */
+} DtlsChPool;
+#endif
+
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+/* Each cookie type gets its own key, an HMAC of a label under the context's
+ * secret, so a cookie of one type never verifies as the other. */
+#ifndef NO_SHA256
+    #define CTX_COOKIE_KEY_TYPE WC_SHA256
+    #define CTX_COOKIE_KEY_SZ   WC_SHA256_DIGEST_SIZE
+#elif defined(WOLFSSL_SHA384)
+    #define CTX_COOKIE_KEY_TYPE WC_SHA384
+    #define CTX_COOKIE_KEY_SZ   WC_SHA384_DIGEST_SIZE
+#elif defined(WOLFSSL_TLS13_SHA512)
+    #define CTX_COOKIE_KEY_TYPE WC_SHA512
+    #define CTX_COOKIE_KEY_SZ   WC_SHA512_DIGEST_SIZE
+#elif defined(WOLFSSL_SM3)
+    #define CTX_COOKIE_KEY_TYPE WC_SM3
+    #define CTX_COOKIE_KEY_SZ   WC_SM3_DIGEST_SIZE
+#elif !defined(NO_SHA)
+    #define CTX_COOKIE_KEY_TYPE WC_SHA
+    #define CTX_COOKIE_KEY_SZ   WC_SHA_DIGEST_SIZE
+#else
+    #error "No digest available to make the cookie keys with."
+#endif
+#define CTX_COOKIE_DTLS12 0 /* HelloVerifyRequest cookie */
+#define CTX_COOKIE_HRR    1 /* HelloRetryRequest cookie */
+
+/* Cookie secret the servers of a context share, as the key of each type */
+typedef struct CookieSecretCtx {
+    /* The key of each cookie type, [primary, secondary] */
+    byte   hvrKey[2][CTX_COOKIE_KEY_SZ];
+    byte   hrrKey[2][CTX_COOKIE_KEY_SZ];
+    word32 keySz[2];      /* 0: not set */
+#ifndef SINGLE_THREADED
+    wolfSSL_RwLock* lock; /* NULL until the lock is ready */
+#endif
+} CookieSecretCtx;
+
+/* The secrets a cookie of one type is made and checked with, resolved at use:
+ * the object's own, else copies of the context's keys in key. */
+typedef struct CookieSecrets {
+    const byte* pri;     /* NULL: none */
+    const byte* sec;     /* NULL: none */
+    word32      priSz;
+    word32      secSz;
+    byte        key[2][CTX_COOKIE_KEY_SZ];
+} CookieSecrets;
+
+WOLFSSL_LOCAL int  CookieSecretCtxInit(WOLFSSL_CTX* ctx);
+WOLFSSL_LOCAL void CookieSecretCtxFree(WOLFSSL_CTX* ctx);
+WOLFSSL_LOCAL int  CookieSecretCtxDefault(WOLFSSL_CTX* ctx);
+#ifdef WOLFSSL_API_PREFIX_MAP
+    #define CookieSecretGet wolfSSL_CookieSecretGet
+    #define CookieSecretsClear wolfSSL_CookieSecretsClear
+#endif
+WOLFSSL_TEST_VIS int  CookieSecretGet(const WOLFSSL* ssl, int type,
+                                      CookieSecrets* cs);
+WOLFSSL_TEST_VIS void CookieSecretsClear(CookieSecrets* cs);
+#endif
+
 #ifdef WOLFSSL_DTLS
 typedef struct WOLFSSL_DTLS_CTX {
 #ifdef WOLFSSL_RW_THREADED
@@ -4246,11 +4345,12 @@ typedef struct TicketEncCbCtx {
     byte key[2][WOLFSSL_TICKET_KEY_SZ];
     /* Expirary date of keys. */
     word32 expirary[2];
-    /* Random number generator to use for generating name, keys and IV. */
+    /* Random number generator to use for generating name and keys. */
     WC_RNG rng;
 #ifndef SINGLE_THREADED
-    /* Mutex for access to changing keys. */
-    wolfSSL_Mutex mutex;
+    /* Read lock to use the name, keys and expirary. Write lock to change
+     * them; the RNG is only used while changing them. */
+    wolfSSL_RwLock lock;
 #endif
     /* Pointer back to SSL_CTX. */
     WOLFSSL_CTX* ctx;
@@ -4332,8 +4432,11 @@ typedef struct Cookie {
 
 WOLFSSL_LOCAL int TLSX_Cookie_Use(const WOLFSSL* ssl, const byte* data,
         word16 len, byte* mac, byte macSz, int resp, TLSX** exts);
-WOLFSSL_LOCAL int TlsCheckCookie(const WOLFSSL* ssl, const byte* cookie,
-                                 word16 cookieSz);
+#ifdef WOLFSSL_API_PREFIX_MAP
+    #define TlsCheckCookie wolfSSL_TlsCheckCookie
+#endif
+WOLFSSL_TEST_VIS int TlsCheckCookie(const WOLFSSL* ssl, const byte* cookie,
+                                    word16 cookieSz);
 
 
 /* Key Share - TLS v1.3 Specification */
@@ -4747,6 +4850,17 @@ struct WOLFSSL_CTX {
 #if defined(WOLFSSL_DTLS) && \
     (defined(WOLFSSL_SCTP) || defined(WOLFSSL_DTLS_MTU))
     word16      dtlsMtuSz;        /* DTLS MTU size */
+#endif
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    DtlsChPool      dtlsChPool;      /* unverified ClientHellos of all
+                                      * servers */
+#endif
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+    CookieSecretCtx cookieSecret;
+#ifndef SINGLE_THREADED
+    wolfSSL_RwLock  cookieSecretLock; /* see cookieSecret.lock */
+#endif
 #endif
 #ifndef NO_DH
     word16      minDhKeySz;       /* minimum DH key size */
@@ -6140,11 +6254,14 @@ struct Options {
 #ifdef WOLFSSL_DTLS13
     word16            dtls13SendMoreAcks:1;  /* Send more acks during the
                                               * handshake process */
+    word16            dtls13ChVerified:1;    /* Server: the cookie of a DTLS 1.3
+                                              * ClientHello verified */
 #ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME
     word16            dtls13NoHrrOnResume:1;
 #endif
 #ifdef WOLFSSL_DTLS_CH_FRAG
     word16            dtls13ChFrag:1;
+    word16            dtls13SendCh1Frag:1;
 #endif
 #endif
 #ifdef WOLFSSL_TLS13
@@ -6682,11 +6799,26 @@ typedef struct DtlsMsg {
     word32          seq;       /* Handshake sequence number    */
     word32          sz;        /* Length of whole message      */
     byte            type;
-    byte            fragBucketListCount;
+    word32          fragBucketListCount;
     byte            ready:1;
     byte            encrypted:1;
+    word32          stamp;     /* the receive list's counter when the message
+                                * last gained bytes */
+#ifdef WOLFSSL_DTLS_CH_FRAG
+    struct DtlsMsg* prev;      /* entry before this one in the pool's list,
+                                * NULL outside it */
+    WOLFSSL_SOCKADDR peer;     /* remote address a pooled ClientHello is
+                                * keyed on */
+#endif
 } DtlsMsg;
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* A server's receive list is empty until a ClientHello verifies. Then it
+ * has room for whatever the ClientHello pool hands it: the largest message
+ * with every bucket a message may have. */
+wc_static_assert(WOLFSSL_DTLS_RX_MAX_BYTES >= MAX_HANDSHAKE_SZ +
+    sizeof(DtlsMsg) + WOLFSSL_DTLS_FRAG_POOL_SZ * sizeof(DtlsFragBucket));
+#endif
 
 #ifdef HAVE_NETX
 
@@ -7354,6 +7486,8 @@ struct WOLFSSL {
 #endif /* !NO_ASN_TIME */
     word32          dtls_tx_msg_list_sz;
     word32          dtls_rx_msg_list_sz;
+    size_t          dtls_rx_msg_list_bytes; /* retained by the list */
+    word32          dtls_rx_msg_list_stamp; /* stores that added bytes */
     DtlsMsg*        dtls_tx_msg_list;
     DtlsMsg*        dtls_tx_msg;
     DtlsMsg*        dtls_rx_msg_list;
@@ -8249,6 +8383,10 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
         #define DtlsMsgListNextReady wolfSSL_DtlsMsgListNextReady
         #define DtlsMsgFind wolfSSL_DtlsMsgFind
         #define DtlsMsgStore wolfSSL_DtlsMsgStore
+        #define DtlsMsgListRetainedBytes wolfSSL_DtlsMsgListRetainedBytes
+        #define DtlsChPoolInit wolfSSL_DtlsChPoolInit
+        #define DtlsChPoolFree wolfSSL_DtlsChPoolFree
+        #define DtlsChPoolStore wolfSSL_DtlsChPoolStore
     #endif /* WOLFSSL_API_PREFIX_MAP */
     WOLFSSL_LOCAL DtlsMsg* DtlsMsgNew(word32 sz, byte tx, void* heap);
     WOLFSSL_LOCAL void DtlsMsgDelete(DtlsMsg* item, void* heap);
@@ -8263,10 +8401,30 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
                                   word32 totalLen, byte encrypted);
     WOLFSSL_TEST_VIS DtlsMsg* DtlsMsgFind(DtlsMsg* head, word16 epoch, word32 seq);
 
+    WOLFSSL_TEST_VIS size_t DtlsMsgListRetainedBytes(const DtlsMsg* head);
+    /* A store kept nothing and the connection goes on: the fragment must
+     * not be acknowledged. Positive: an error that ends it is not. */
+    #define DTLS_MSG_STORE_DROPPED 1
     WOLFSSL_TEST_VIS int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq,
                                     const byte* data, word32 dataSz, byte type,
                                     word32 fragOffset, word32 fragSz,
                                     void* heap);
+    WOLFSSL_LOCAL void DtlsMsgRxListInsert(WOLFSSL* ssl, DtlsMsg* msg);
+    WOLFSSL_LOCAL DtlsMsg* DtlsMsgRxListDetach(WOLFSSL* ssl, DtlsMsg* item);
+    WOLFSSL_LOCAL void DtlsMsgRxListFree(WOLFSSL* ssl);
+#ifdef WOLFSSL_DTLS13
+    WOLFSSL_LOCAL void DtlsMsgRxListDropPlaintext(WOLFSSL* ssl);
+#endif
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_TEST_VIS int  DtlsChPoolInit(DtlsChPool* pool);
+    WOLFSSL_TEST_VIS void DtlsChPoolFree(DtlsChPool* pool, void* heap);
+    WOLFSSL_TEST_VIS int  DtlsChPoolStore(DtlsChPool* pool, void* heap,
+            const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
+            word32 dataSz, word32 fragOffset, word32 fragSz, void* outHeap,
+            DtlsMsg** out, const WOLFSSL* ssl, byte* isTls13);
+    WOLFSSL_LOCAL int DtlsChPoolSetMaxBytes(DtlsChPool* pool, void* heap,
+            size_t maxBytes);
+#endif
     WOLFSSL_LOCAL DtlsMsg* DtlsMsgInsert(DtlsMsg* head, DtlsMsg* item);
 
     WOLFSSL_LOCAL int  DtlsMsgPoolSave(WOLFSSL* ssl, const byte* data,
@@ -8291,7 +8449,13 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 
 #if !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_LOCAL int DoClientHelloStateless(WOLFSSL* ssl,
-            const byte* input, word32 helloSz, byte isFirstCHFrag, byte* tls13);
+            const byte* input, word32 fragSz, word32 msgSz);
+    WOLFSSL_LOCAL void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13);
+    WOLFSSL_LOCAL int DtlsChGoodCb(WOLFSSL* ssl);
+#ifdef WOLFSSL_DTLS_CH_FRAG
+    WOLFSSL_LOCAL int DoClientHelloStatelessHead(const WOLFSSL* ssl,
+            const byte* head, word32 headSz, word32 msgSz, byte* isTls13);
+#endif
 #endif /* !defined(NO_WOLFSSL_SERVER) */
 #if !defined(WOLFCRYPT_ONLY) && !defined(WOLFSSL_NO_SOCK) && \
     (defined(USE_WOLFSSL_IO) || defined(WOLFSSL_USER_IO))
@@ -8327,6 +8491,8 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 
 #endif
 WOLFSSL_LOCAL word32  LowResTimer(void);
+WOLFSSL_LOCAL word32  CookieTime(void);
+WOLFSSL_LOCAL int     CookieExpired(const byte* issued);
 
 WOLFSSL_LOCAL int FindSuiteSSL(const WOLFSSL* ssl, byte* suite);
 WOLFSSL_LOCAL int FindSuite(const Suites* suites, byte first, byte second);
@@ -8662,6 +8828,7 @@ WOLFSSL_LOCAL int Dtls13HandshakeSend(WOLFSSL* ssl, byte* output,
     word16 output_size, word16 length, enum HandShakeType handshake_type,
     int hash_output);
 WOLFSSL_LOCAL int Dtls13RecordRecvd(WOLFSSL* ssl);
+WOLFSSL_LOCAL int Dtls13ShouldDropInvalidRecord(WOLFSSL* ssl);
 WOLFSSL_TEST_VIS int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type);
 WOLFSSL_TEST_VIS int Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input,
     word32* inOutIdx, word32 totalSz);
@@ -8809,9 +8976,12 @@ WOLFSSL_LOCAL int FindPskSuite(const WOLFSSL* ssl, PreSharedKey* psk,
 WOLFSSL_LOCAL int wolfSSL_GetHmacType_ex(CipherSpecs* specs);
 
 #if defined(WOLFSSL_SEND_HRR_COOKIE) && !defined(NO_WOLFSSL_SERVER)
-WOLFSSL_LOCAL int CreateCookieExt(const WOLFSSL* ssl, byte* hash,
-                                  word16 hashSz, TLSX** exts,
-                                  byte cipherSuite0, byte cipherSuite);
+#ifdef WOLFSSL_API_PREFIX_MAP
+    #define CreateCookieExt wolfSSL_CreateCookieExt
+#endif
+WOLFSSL_TEST_VIS int CreateCookieExt(const WOLFSSL* ssl, byte* hash,
+                                     word16 hashSz, TLSX** exts,
+                                     byte cipherSuite0, byte cipherSuite);
 #endif
 
 WOLFSSL_LOCAL int TranslateErrorToAlert(int err);

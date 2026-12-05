@@ -6634,6 +6634,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         #ifndef NO_ASN_TIME
         ssl->dtls_timer_len = 0;
         #endif
+        DtlsMsgRxListFree(ssl);
     #endif
     #ifdef WOLFSSL_ASYNC_CRYPT
         ssl->options.asyncState = TLS_ASYNC_BEGIN;
@@ -6795,6 +6796,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         Dtls13FreeFsmResources(ssl);
         ssl->dtls13Rtx.sendAcks = 0;
         ssl->dtls13Rtx.retransmit = 0;
+        ssl->options.dtls13ChVerified = 0;
     #endif
         /* The handshake arrays hold the master and pre-master secrets. Wipe
          * those in place rather than releasing the arrays, so that the
@@ -9804,6 +9806,10 @@ int wolfSSL_CIPHER_get_bits(const WOLFSSL_CIPHER *c, int *alg_bits)
 WOLFSSL_CTX* wolfSSL_set_SSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
     int ret;
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+    int needCookieSecret = 0;
+#endif
     /* This method requires some explanation. Its sibling is
      *   int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
      * which re-inits the WOLFSSL* with all settings in the new CTX.
@@ -9844,6 +9850,26 @@ WOLFSSL_CTX* wolfSSL_set_SSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
      * a failure here returns without having changed anything. */
     if (InitCtxSuitesWithMutex(ctx) != 0)
         return NULL;
+
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+    /* A server without a cookie secret of its own uses the new context's.
+     * Made before the move, so a failure leaves the object as it was. */
+    if (ssl->options.sendCookie && ssl->options.side != WOLFSSL_CLIENT_END) {
+    #ifdef WOLFSSL_SEND_HRR_COOKIE
+        if (ssl->buffers.tls13CookieSecret.buffer == NULL)
+            needCookieSecret = 1;
+    #endif
+    #ifdef WOLFSSL_DTLS
+        if (ssl->options.dtls && ssl->buffers.dtlsCookieSecret.buffer == NULL)
+            needCookieSecret = 1;
+    #endif
+    }
+    if (needCookieSecret && CookieSecretCtxDefault(ctx) != 0) {
+        WOLFSSL_MSG("Cannot make the cookie secret of the new CTX");
+        return NULL;
+    }
+#endif
 
     wolfSSL_RefWithMutexInc(&ctx->ref, &ret);
 #ifdef WOLFSSL_REFCNT_ERROR_RETURN
