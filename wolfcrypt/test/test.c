@@ -95351,6 +95351,20 @@ static int pkcs7_digest_oid_params_present(const byte* buf, word32 bufSz,
 }
 #endif
 
+#if !defined(WOLFSSL_NO_ML_DSA_87) && defined(WOLFSSL_SHA512) && \
+    defined(WOLFSSL_SHA384) && !defined(NO_PKCS7_STREAM) && \
+    defined(ASN_BER_TO_DER)
+static int pkcs7_mldsa_stream_out_cb(wc_PKCS7* pkcs7, const byte* output,
+    word32 outputSz, void* ctx)
+{
+    (void)pkcs7;
+    (void)output;
+    (void)outputSz;
+    (void)ctx;
+    return 0;
+}
+#endif
+
 /* Round-trip (encode then verify) test of CMS/PKCS#7 SignedData using ML-DSA
  * signatures, per RFC 9882. Exercises each enabled ML-DSA parameter set with
  * the strongest enabled non-SHAKE digest (SHA-512 when available) and, when
@@ -95789,6 +95803,43 @@ static wc_test_ret_t pkcs7signed_mldsa_test(void)
         wc_PKCS7_Free(pkcs7);
         pkcs7 = NULL;
     }
+
+#if !defined(NO_PKCS7_STREAM) && defined(ASN_BER_TO_DER)
+    /* The SHA-384 message with only the SignerInfo digestAlgorithm changed to
+     * SHA-512: the streamed content hash must not use the outer SHA-384. */
+    {
+        static const byte sha384Oid[] = {
+            0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02
+        };
+        int n = 0;
+
+        for (i = 0; i + (int)sizeof(sha384Oid) <= encodedSz; i++) {
+            if (XMEMCMP(out + i, sha384Oid, sizeof(sha384Oid)) == 0 &&
+                    ++n == 2) {
+                out[i + sizeof(sha384Oid) - 1] = 0x03;
+                break;
+            }
+        }
+        if (n != 2)
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out_lbl);
+
+        pkcs7 = wc_PKCS7_New(HEAP_HINT, devId);
+        if (pkcs7 == NULL)
+            ERROR_OUT(WC_TEST_RET_ENC_ERRNO, out_lbl);
+        ret = wc_PKCS7_InitWithCert(pkcs7, cert, certSz);
+        if (ret == 0) {
+            ret = wc_PKCS7_SetStreamMode(pkcs7, 1, NULL,
+                pkcs7_mldsa_stream_out_cb, NULL);
+        }
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out_lbl);
+        ret = wc_PKCS7_VerifySignedData(pkcs7, out, (word32)encodedSz);
+        if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E))
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out_lbl);
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+    }
+#endif
 #endif
 
     ret = 0;
