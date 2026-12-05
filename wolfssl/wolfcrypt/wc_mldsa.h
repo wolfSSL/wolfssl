@@ -1265,6 +1265,47 @@ WOLFSSL_LOCAL unsigned int mldsa_rej_uniform_neon(sword32* p, unsigned int len,
     const byte* r, unsigned int rLen);
 #endif
 
+/* AArch32 without NEON (Cortex-R, ARMv6 and older): general-purpose
+ * registers only. Same contracts as the NEON functions of the same name, and
+ * bit-for-bit the C reference results. */
+#if defined(WOLFSSL_ARMASM) && !defined(__aarch64__) && \
+    !defined(WOLFSSL_ARMASM_THUMB2) && defined(WOLFSSL_ARMASM_NO_NEON)
+WOLFSSL_LOCAL void mldsa_mul_arm32(sword32* r, sword32* a, sword32* b);
+/* Transforms in place, leaving coefficients in natural order. */
+WOLFSSL_LOCAL void mldsa_ntt_arm32(sword32* r);
+WOLFSSL_LOCAL void mldsa_invntt_arm32(sword32* r);
+WOLFSSL_LOCAL void mldsa_poly_add_arm32(sword32* r, const sword32* a);
+WOLFSSL_LOCAL void mldsa_poly_sub_arm32(sword32* r, const sword32* a);
+WOLFSSL_LOCAL void mldsa_poly_make_pos_arm32(sword32* a);
+WOLFSSL_LOCAL void mldsa_poly_red_arm32(sword32* a);
+WOLFSSL_LOCAL int mldsa_vec_check_low_arm32(const sword32* a, byte l,
+    sword32 hi);
+WOLFSSL_LOCAL void mldsa_mul_vec_4_arm32(sword32* r, const sword32* m,
+    const sword32* v);
+WOLFSSL_LOCAL void mldsa_mul_vec_5_arm32(sword32* r, const sword32* m,
+    const sword32* v);
+WOLFSSL_LOCAL void mldsa_mul_vec_7_arm32(sword32* r, const sword32* m,
+    const sword32* v);
+/* Rejection sample 23-bit values below q. r is 4-byte aligned and rLen a
+ * multiple of 24. Returns the number written, at most len. */
+WOLFSSL_LOCAL unsigned int mldsa_rej_uniform_arm32(sword32* p,
+    unsigned int len, const byte* r, unsigned int rLen);
+#if defined(WOLFSSL_ARM_ARCH) && (WOLFSSL_ARM_ARCH >= 6)
+/* Signing's c*s1 and c*s2 modulo 769 with ARMv6 DSP multiplies: exact,
+ * since no coefficient of the product exceeds tau * eta < 769 / 2.
+ * Polynomials in this transform's domain are 256 sword16. */
+/* r = NTT(a), a's coefficients at most 4 in size. r may alias a. */
+WOLFSSL_LOCAL void mldsa_small_ntt_arm32(sword16* r, const sword32* a);
+/* cp = c with each pair's odd coefficient premultiplied by its root. */
+WOLFSSL_LOCAL void mldsa_small_prep_arm32(sword16* cp, const sword16* c);
+WOLFSSL_LOCAL void mldsa_small_basemul_arm32(sword16* r, const sword16* a,
+    const sword16* c, const sword16* cp);
+/* r = the product as 256 sword32, from a, the base multiplication's 256
+ * sword16, which is used as workspace. */
+WOLFSSL_LOCAL void mldsa_small_invntt_arm32(sword32* r, sword16* a);
+#endif
+#endif
+
 #if defined(__aarch64__) && defined(WOLFSSL_ARMASM)
 #ifndef WC_SHA3_NO_ASM
 WOLFSSL_LOCAL unsigned int mldsa_rej_uniform_neon(sword32* p, unsigned int len,
