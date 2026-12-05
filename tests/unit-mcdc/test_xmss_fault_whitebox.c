@@ -45,7 +45,7 @@
  * fails immediately (MEMORY_E), so no real keygen ever runs.
  *
  * Sign's and Verify's write/read-callback and state-chain "guard passes"
- * rows are closed the same way but without needing the allocator at all:
+ * rows are closed the same way but without arming the allocator:
  * Sign's read_private_key callback is invoked (by the target itself)
  * BEFORE any signing math, so a callback stub that unconditionally returns
  * WC_XMSS_RC_READ_FAIL forces an immediate, deterministic IO_FAILED_E.
@@ -349,19 +349,20 @@ static void wb_get_priv_len_state_chain(void)
 }
 
 /********************************************
- * 1458: wc_XmssKey_Sign()'s
+ * 1581: wc_XmssKey_Sign()'s
  *   "if ((ret == 0) && (key->state == WC_XMSS_STATE_NOSIGS))"
- * 1462: same function's
+ * 1585: same function's
  *   "if ((ret == 0) && (key->state != WC_XMSS_STATE_OK))"
- * 1489-1490: same function's
+ * 1622-1623: same function's
  *   "if ((ret == 0) && ((key->write_private_key == NULL) ||
  *                       (key->read_private_key == NULL)))"
+ * 1627: same function's "if ((ret == 0) && (key->sk == NULL))"
  *
- * The state==OK "guard passes" row for 1462 is blocked immediately after by
- * an undersized sigLen (line 1469, already covered) - BUFFER_E before any
- * crypto. The write/read "guard passes" row for 1489-1490 is blocked
- * instead by wb_read_cb_fail(), invoked by wc_xmsskey_signupdate() before
- * any signing math - IO_FAILED_E.
+ * The state==OK "guard passes" row for 1585 is blocked immediately after by
+ * an undersized sigLen (line 1592, already covered) - BUFFER_E before any
+ * crypto. The "guard passes" row for 1627 is blocked instead by
+ * wb_read_cb_fail(), invoked by wc_xmsskey_signupdate() before any signing
+ * math - IO_FAILED_E.
  ********************************************/
 static void wb_sign_state_chain(void)
 {
@@ -371,7 +372,7 @@ static void wb_sign_state_chain(void)
     static const byte msg[] = "xmss fault whitebox sign message";
     int     ret;
 
-    /* 1458 cond0 false: the argument guard above already set ret. */
+    /* 1581 cond0 false: the argument guard above already set ret. */
     sigLen = 0;
     ret = wc_XmssKey_Sign(NULL, sigBuf, &sigLen, msg, (int)sizeof(msg));
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
@@ -379,7 +380,7 @@ static void wb_sign_state_chain(void)
         wb_fail = 1;
     }
 
-    /* 1458 true: signatures exhausted. */
+    /* 1581 true: signatures exhausted. */
     if (wb_make_parmset_key(&key) == 0) {
         key.state = WC_XMSS_STATE_NOSIGS;
         sigLen = 0;
@@ -391,7 +392,7 @@ static void wb_sign_state_chain(void)
         wc_XmssKey_Free(&key);
     }
 
-    /* 1458 false (PARMSET != NOSIGS) + 1462 true (PARMSET != OK). */
+    /* 1581 false (PARMSET != NOSIGS) + 1585 true (PARMSET != OK). */
     if (wb_make_parmset_key(&key) == 0) {
         sigLen = 0;
         ret = wc_XmssKey_Sign(&key, sigBuf, &sigLen, msg, (int)sizeof(msg));
@@ -402,7 +403,7 @@ static void wb_sign_state_chain(void)
         wc_XmssKey_Free(&key);
     }
 
-    /* 1458 false + 1462 false (state == OK): blocked by an undersized
+    /* 1581 false + 1585 false (state == OK): blocked by an undersized
      * sigLen before any crypto. */
     if (wb_make_parmset_key(&key) == 0) {
         key.state = WC_XMSS_STATE_OK;
@@ -415,7 +416,7 @@ static void wb_sign_state_chain(void)
         wc_XmssKey_Free(&key);
     }
 
-    /* 1489-1490 true (write NULL, read set): callbacks set BEFORE forcing
+    /* 1622-1623 true (write NULL, read set): callbacks set BEFORE forcing
      * state to OK (SetReadCb/SetWriteCb refuse an already-OK key). */
     if (wb_make_parmset_key(&key) == 0) {
         ret = wc_XmssKey_SetReadCb(&key, wb_read_cb_fail);
@@ -430,7 +431,7 @@ static void wb_sign_state_chain(void)
         wc_XmssKey_Free(&key);
     }
 
-    /* 1489-1490 true (write set, read NULL): the OR's other operand. */
+    /* 1622-1623 true (write set, read NULL): the OR's other operand. */
     if (wb_make_parmset_key(&key) == 0) {
         ret = wc_XmssKey_SetWriteCb(&key, wb_write_cb_dummy);
         if (ret != 0) { WB_NOTE("SetWriteCb failed"); wb_fail = 1; }
@@ -444,14 +445,41 @@ static void wb_sign_state_chain(void)
         wc_XmssKey_Free(&key);
     }
 
-    /* 1489-1490 false: both callbacks set. wb_read_cb_fail() bails the
-     * moment wc_xmsskey_signupdate() calls it, before any real WOTS+/
-     * tree-hash math. */
+    /* 1622-1623 false + 1627 true: both callbacks set, no sk buffer. */
     if (wb_make_parmset_key(&key) == 0) {
         ret = wc_XmssKey_SetWriteCb(&key, wb_write_cb_dummy);
         if (ret == 0) {
             ret = wc_XmssKey_SetReadCb(&key, wb_read_cb_fail);
         }
+        if (ret != 0) {
+            WB_NOTE("Sign cb setup failed; sk==NULL row skipped");
+            wb_fail = 1;
+        }
+        else {
+            key.state = WC_XMSS_STATE_OK;
+            sigLen = (word32)sizeof(sigBuf);
+            ret = wc_XmssKey_Sign(&key, sigBuf, &sigLen, msg,
+                (int)sizeof(msg));
+            if (ret != WC_NO_ERR_TRACE(BAD_STATE_E)) {
+                WB_NOTE("Sign sk==NULL row did not report BAD_STATE_E");
+                wb_fail = 1;
+            }
+        }
+        wc_XmssKey_Free(&key);
+    }
+
+    /* 1622-1623 false + 1627 false: wb_read_cb_fail() bails the moment
+     * wc_xmsskey_signupdate() calls it, before any WOTS+/tree-hash math. */
+    if (wb_make_parmset_key(&key) == 0) {
+        ret = wc_XmssKey_SetWriteCb(&key, wb_write_cb_dummy);
+        if (ret == 0) {
+            ret = wc_XmssKey_SetReadCb(&key, wb_read_cb_fail);
+        }
+#ifndef WOLF_CRYPTO_CB_ONLY_XMSS
+        if (ret == 0) {
+            ret = wc_xmsskey_alloc_sk(&key);
+        }
+#endif
         if (ret != 0) {
             WB_NOTE("Sign cb setup failed; both-cb-set row skipped");
             wb_fail = 1;
