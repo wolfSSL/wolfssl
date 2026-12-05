@@ -152,6 +152,13 @@
     #define SP_FREE_VAR_LARGE(NAME, HEAP, DT)                           \
         WC_DO_NOTHING
 #endif
+#define SP_ZEROFREE_VAR_LARGE(TYPE, NAME, CNT, HEAP, DT)                \
+    do {                                                                \
+        if ((NAME) != NULL) {                                           \
+            ForceZero(NAME, sizeof(TYPE) * (CNT));                      \
+        }                                                               \
+        SP_FREE_VAR_LARGE(NAME, HEAP, DT);                              \
+    } while (0)
 
 #ifdef WOLFSSL_SP_X86_64_ASM
 #define SP_PRINT_NUM(var, name, total, words, bits)         \
@@ -797,6 +804,9 @@ static WC_INLINE int sp_2048_div_16(const sp_digit* a, const sp_digit* d, sp_dig
 #endif
         sp_2048_cond_sub_16(r, t1, d, (sp_digit)0 - r1);
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -1021,7 +1031,7 @@ static int sp_2048_mod_exp_16(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_cond_sub_16(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (33 * 32) + 32, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -1251,7 +1261,7 @@ static int sp_2048_mod_exp_avx2_16(sp_digit* r, const sp_digit* a, const sp_digi
         sp_2048_cond_sub_avx2_16(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (33 * 32) + 32, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -1449,6 +1459,9 @@ static WC_INLINE int sp_2048_div_32_cond(const sp_digit* a, const sp_digit* d, s
         XMEMCPY(r, t1, sizeof(*t1) * 32);
     }
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -1571,6 +1584,9 @@ static WC_INLINE int sp_2048_div_32(const sp_digit* a, const sp_digit* d, sp_dig
     else
 #endif
         sp_2048_cond_sub_32(r, t1, d, (sp_digit)0 - r1);
+
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
 
     return MP_OKAY;
 }
@@ -1831,7 +1847,7 @@ static int sp_2048_mod_exp_32(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_cond_sub_32(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (65 * 64) + 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -2096,7 +2112,7 @@ static int sp_2048_mod_exp_avx2_32(sp_digit* r, const sp_digit* a, const sp_digi
         sp_2048_cond_sub_avx2_32(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (65 * 64) + 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -2392,7 +2408,7 @@ int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
     }
 
     /* only zeroing private "d" */
-    SP_ZEROFREE_VAR(sp_digit, d, 32, NULL, DYNAMIC_TYPE_RSA);
+    SP_ZEROFREE_VAR(sp_digit, d, 32 * 4, NULL, DYNAMIC_TYPE_RSA);
 
     return err;
 }
@@ -2706,7 +2722,7 @@ int sp_ModExp_2048(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     SP_FREE_VAR(m, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     SP_ZEROFREE_VAR(sp_digit, e, 32, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    SP_FREE_VAR(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, b, 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -2835,7 +2851,7 @@ static int sp_2048_mod_exp_2_avx2_32(sp_digit* r, const sp_digit* e, int bits,
         sp_2048_cond_sub_avx2_32(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, 33 + 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -2954,7 +2970,7 @@ static int sp_2048_mod_exp_2_32(sp_digit* r, const sp_digit* e, int bits,
         sp_2048_cond_sub_32(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, 33 + 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -3056,7 +3072,7 @@ int sp_DhExp_2048(const mp_int* base, const byte* exp, word32 expLen,
 
     SP_FREE_VAR(m, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     SP_ZEROFREE_VAR(sp_digit, e, 32, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    SP_FREE_VAR(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, b, 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -3129,7 +3145,7 @@ int sp_ModExp_1024(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     SP_FREE_VAR(m, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     SP_ZEROFREE_VAR(sp_digit, e, 16, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    SP_FREE_VAR(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, b, 32, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -3736,6 +3752,9 @@ static WC_INLINE int sp_3072_div_24(const sp_digit* a, const sp_digit* d, sp_dig
 #endif
         sp_3072_cond_sub_24(r, t1, d, (sp_digit)0 - r1);
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -3960,7 +3979,7 @@ static int sp_3072_mod_exp_24(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_cond_sub_24(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (33 * 48) + 48, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -4190,7 +4209,7 @@ static int sp_3072_mod_exp_avx2_24(sp_digit* r, const sp_digit* a, const sp_digi
         sp_3072_cond_sub_avx2_24(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (33 * 48) + 48, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -4388,6 +4407,9 @@ static WC_INLINE int sp_3072_div_48_cond(const sp_digit* a, const sp_digit* d, s
         XMEMCPY(r, t1, sizeof(*t1) * 48);
     }
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -4510,6 +4532,9 @@ static WC_INLINE int sp_3072_div_48(const sp_digit* a, const sp_digit* d, sp_dig
     else
 #endif
         sp_3072_cond_sub_48(r, t1, d, (sp_digit)0 - r1);
+
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
 
     return MP_OKAY;
 }
@@ -4718,7 +4743,7 @@ static int sp_3072_mod_exp_48(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_cond_sub_48(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (17 * 96) + 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -4931,7 +4956,7 @@ static int sp_3072_mod_exp_avx2_48(sp_digit* r, const sp_digit* a, const sp_digi
         sp_3072_cond_sub_avx2_48(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (17 * 96) + 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -5227,7 +5252,7 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
     }
 
     /* only zeroing private "d" */
-    SP_ZEROFREE_VAR(sp_digit, d, 48, NULL, DYNAMIC_TYPE_RSA);
+    SP_ZEROFREE_VAR(sp_digit, d, 48 * 4, NULL, DYNAMIC_TYPE_RSA);
 
     return err;
 }
@@ -5541,7 +5566,7 @@ int sp_ModExp_3072(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     SP_FREE_VAR(m, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     SP_ZEROFREE_VAR(sp_digit, e, 48, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    SP_FREE_VAR(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, b, 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -5670,7 +5695,7 @@ static int sp_3072_mod_exp_2_avx2_48(sp_digit* r, const sp_digit* e, int bits,
         sp_3072_cond_sub_avx2_48(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, 49 + 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -5789,7 +5814,7 @@ static int sp_3072_mod_exp_2_48(sp_digit* r, const sp_digit* e, int bits,
         sp_3072_cond_sub_48(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, 49 + 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -5891,7 +5916,7 @@ int sp_DhExp_3072(const mp_int* base, const byte* exp, word32 expLen,
 
     SP_FREE_VAR(m, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     SP_ZEROFREE_VAR(sp_digit, e, 48, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    SP_FREE_VAR(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, b, 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -5964,7 +5989,7 @@ int sp_ModExp_1536(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     SP_FREE_VAR(m, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     SP_ZEROFREE_VAR(sp_digit, e, 24, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    SP_FREE_VAR(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, b, 48, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -6450,6 +6475,9 @@ static WC_INLINE int sp_4096_div_64_cond(const sp_digit* a, const sp_digit* d, s
         XMEMCPY(r, t1, sizeof(*t1) * 64);
     }
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -6572,6 +6600,9 @@ static WC_INLINE int sp_4096_div_64(const sp_digit* a, const sp_digit* d, sp_dig
     else
 #endif
         sp_4096_cond_sub_64(r, t1, d, (sp_digit)0 - r1);
+
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
 
     return MP_OKAY;
 }
@@ -6780,7 +6811,7 @@ static int sp_4096_mod_exp_64(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_4096_cond_sub_64(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (17 * 128) + 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -6993,7 +7024,7 @@ static int sp_4096_mod_exp_avx2_64(sp_digit* r, const sp_digit* a, const sp_digi
         sp_4096_cond_sub_avx2_64(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, (17 * 128) + 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -7289,7 +7320,7 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
     }
 
     /* only zeroing private "d" */
-    SP_ZEROFREE_VAR(sp_digit, d, 64, NULL, DYNAMIC_TYPE_RSA);
+    SP_ZEROFREE_VAR(sp_digit, d, 64 * 4, NULL, DYNAMIC_TYPE_RSA);
 
     return err;
 }
@@ -7603,7 +7634,7 @@ int sp_ModExp_4096(const mp_int* base, const mp_int* exp, const mp_int* mod,
 
     SP_FREE_VAR(m, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     SP_ZEROFREE_VAR(sp_digit, e, 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    SP_FREE_VAR(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, b, 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -7732,7 +7763,7 @@ static int sp_4096_mod_exp_2_avx2_64(sp_digit* r, const sp_digit* e, int bits,
         sp_4096_cond_sub_avx2_64(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, 65 + 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -7851,7 +7882,7 @@ static int sp_4096_mod_exp_2_64(sp_digit* r, const sp_digit* e, int bits,
         sp_4096_cond_sub_64(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, 65 + 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -7953,7 +7984,7 @@ int sp_DhExp_4096(const mp_int* base, const byte* exp, word32 expLen,
 
     SP_FREE_VAR(m, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     SP_ZEROFREE_VAR(sp_digit, e, 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    SP_FREE_VAR(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, b, 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -24747,6 +24778,9 @@ static WC_INLINE int sp_256_div_4(const sp_digit* a, const sp_digit* d, sp_digit
     else
 #endif
         sp_256_cond_sub_4(r, t1, d, (sp_digit)0 - r1);
+
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
 
     return MP_OKAY;
 }
@@ -49530,6 +49564,9 @@ static WC_INLINE int sp_384_div_6(const sp_digit* a, const sp_digit* d, sp_digit
     else
 #endif
         sp_384_cond_sub_6(r, t1, d, (sp_digit)0 - r1);
+
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
 
     return MP_OKAY;
 }
@@ -90309,6 +90346,10 @@ static WC_INLINE int sp_521_div_9(const sp_digit* a, const sp_digit* d, sp_digit
         sp_521_cond_sub_9(r, t1, sd, (sp_digit)0 - r1);
     sp_521_rshift_9(r, r, 55);
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+    ForceZero(sd, sizeof(sd));
+
     return MP_OKAY;
 }
 
@@ -92542,6 +92583,9 @@ static WC_INLINE int sp_1024_div_16(const sp_digit* a, const sp_digit* d, sp_dig
     else
 #endif
         sp_1024_cond_sub_16(r, t1, d, (sp_digit)0 - r1);
+
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
 
     return MP_OKAY;
 }
