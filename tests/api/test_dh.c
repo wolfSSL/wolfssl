@@ -96,6 +96,193 @@ int test_wc_DhPublicKeyDecode(void)
 }
 
 /*
+ * wc_DhKeyDecode keeps the X9.42 subgroup order q (so wc_DhAgree runs the
+ * subgroup check) but drops a PKCS #3 privateValueLength in the same position.
+ */
+int test_wc_DhKeyDecode_x942_q(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_DH) && !defined(NO_ASN)
+    DhKey  key;
+    word32 idx;
+    /* X9.42 DomainParameters: SEQUENCE { p, g, q }, q smaller than p. */
+    static const byte x942Params[] = {
+        0x30, 0x1F,
+        0x02, 0x10, 0x5B, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                    0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x02, 0x01, 0x02,
+        0x02, 0x08, 0x4F, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07
+    };
+    /* PKCS #3 DHParameter: SEQUENCE { p, g, privateValueLength }. */
+    static const byte pkcs3Params[] = {
+        0x30, 0x19,
+        0x02, 0x10, 0x5B, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                    0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x02, 0x01, 0x02,
+        0x02, 0x02, 0x01, 0x00
+    };
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    word32 pSz = 0;
+    word32 qSz = 0;
+    word32 gSz = 0;
+    static const byte trustedQ[12] = {
+        0x4F, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B
+    };
+    /* PKCS #3 DHParameter: SEQUENCE { p, g }. */
+    static const byte pgParams[] = {
+        0x30, 0x15,
+        0x02, 0x10, 0x5B, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                    0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x02, 0x01, 0x02
+    };
+#endif
+#if defined(WOLFSSL_DH_EXTRA) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    /* SubjectPublicKeyInfo, dhKeyAgreement { p, g, privateValueLength 225 }. */
+    static const byte spkiPrivLen[] = {
+        0x30, 0x2E,
+        0x30, 0x26,
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x03, 0x01,
+        0x30, 0x19,
+        0x02, 0x10, 0x5B, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                    0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x02, 0x01, 0x02,
+        0x02, 0x02, 0x00, 0xE1,
+        0x03, 0x04, 0x00, 0x02, 0x01, 0x05
+    };
+    /* SubjectPublicKeyInfo, dhKeyAgreement { p, g, q }. */
+    static const byte spkiQ[] = {
+        0x30, 0x34,
+        0x30, 0x2C,
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x03, 0x01,
+        0x30, 0x1F,
+        0x02, 0x10, 0x5B, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                    0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x02, 0x01, 0x02,
+        0x02, 0x08, 0x4F, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x03, 0x04, 0x00, 0x02, 0x01, 0x05
+    };
+#endif
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    idx = 0;
+    ExpectIntEQ(wc_DhKeyDecode(x942Params, &idx, &key, sizeof(x942Params)), 0);
+    ExpectIntNE(key.p.used, 0);
+    ExpectIntNE(key.g.used, 0);
+    ExpectIntNE(key.q.used, 0);
+    wc_FreeDhKey(&key);
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    idx = 0;
+    ExpectIntEQ(wc_DhKeyDecode(pkcs3Params, &idx, &key, sizeof(pkcs3Params)),
+        0);
+    ExpectIntNE(key.p.used, 0);
+    ExpectIntNE(key.g.used, 0);
+    ExpectIntEQ(key.q.used, 0);
+    wc_FreeDhKey(&key);
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* Decoding over a trusted group drops its trust and its q. */
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    ExpectIntEQ(wc_DhSetCheckKey(&key, x942Params + 4, 16, x942Params + 22, 1,
+        trustedQ, sizeof(trustedQ), 1, NULL), 0);
+    ExpectIntNE(key.trustedGroup, 0);
+    idx = 0;
+    ExpectIntEQ(wc_DhKeyDecode(x942Params, &idx, &key, sizeof(x942Params)), 0);
+    ExpectIntEQ(key.trustedGroup, 0);
+    ExpectIntEQ(wc_DhExportParamsRaw(&key, NULL, &pSz, NULL, &qSz, NULL,
+        &gSz), WC_NO_ERR_TRACE(LENGTH_ONLY_E));
+    ExpectIntEQ(qSz, 8);
+    wc_FreeDhKey(&key);
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    ExpectIntEQ(wc_DhSetCheckKey(&key, x942Params + 4, 16, x942Params + 22, 1,
+        trustedQ, sizeof(trustedQ), 1, NULL), 0);
+    idx = 0;
+    ExpectIntEQ(wc_DhKeyDecode(pgParams, &idx, &key, sizeof(pgParams)), 0);
+    ExpectIntEQ(key.trustedGroup, 0);
+    ExpectIntEQ(key.q.used, 0);
+    wc_FreeDhKey(&key);
+#endif
+
+#if defined(WOLFSSL_DH_EXTRA) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    idx = 0;
+    ExpectIntEQ(wc_DhKeyDecode(spkiPrivLen, &idx, &key, sizeof(spkiPrivLen)),
+        0);
+    ExpectIntNE(key.pub.used, 0);
+    ExpectIntEQ(key.q.used, 0);
+    wc_FreeDhKey(&key);
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    idx = 0;
+    ExpectIntEQ(wc_DhKeyDecode(spkiQ, &idx, &key, sizeof(spkiQ)), 0);
+    ExpectIntNE(key.pub.used, 0);
+    ExpectIntNE(key.q.used, 0);
+    wc_FreeDhKey(&key);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wc_DhKeyDecode_x942_safe_prime_keygen(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_DH) && !defined(NO_ASN) && \
+    defined(HAVE_PUBLIC_FFDHE) && defined(HAVE_FFDHE_2048) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    DhKey  key;
+    WC_RNG rng;
+    const DhParams* params = NULL;
+    word32 idx;
+    word32 i;
+    word32 privSz;
+    word32 pubSz;
+    byte   der[528];
+    byte   priv[256];
+    byte   pub[256];
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(der, 0, sizeof(der));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectNotNull(params = wc_Dh_ffdhe2048_Get());
+    if ((params != NULL) && (params->p_len == 256) && (params->g_len == 1)) {
+        /* X9.42 SEQUENCE { p, g, q } with q = (p - 1) / 2. */
+        XMEMCPY(der, "\x30\x82\x02\x0C\x02\x82\x01\x01\x00", 9);
+        XMEMCPY(der + 9, params->p, 256);
+        der[265] = 0x02;
+        der[266] = 0x01;
+        der[267] = params->g[0];
+        XMEMCPY(der + 268, "\x02\x82\x01\x00", 4);
+        for (i = 0; i < 256; i++) {
+            der[272 + i] = (byte)(params->p[i] >> 1);
+            if (i > 0)
+                der[272 + i] |= (byte)(params->p[i - 1] << 7);
+        }
+    }
+
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    idx = 0;
+    ExpectIntEQ(wc_DhKeyDecode(der, &idx, &key, sizeof(der)), 0);
+    ExpectIntNE(key.q.used, 0);
+    privSz = sizeof(priv);
+    pubSz = sizeof(pub);
+    ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub, &pubSz),
+        0);
+    wc_FreeDhKey(&key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
  * Tests that wc_DhAgree rejects peer public keys that are not in the expected
  * subgroup when the group order q is known (SP 800-56Ar3 section 5.6.2.3.1).
  * This test not compatible with WOLFSSL_SP_MATH, because p vector is not 2048,
@@ -1172,13 +1359,13 @@ int test_wc_DhGenerateKeyPair_CheckDhLN(void)
         wc_FreeDhKey(&key);
 
         /* same prime, q whose bit length is neither 224 nor 256:
-         * CheckDhLN rejects (-1) -> BAD_FUNC_ARG (both operands false). */
+         * CheckDhLN rejects, so the short exponent is used instead. */
         ExpectIntEQ(wc_InitDhKey(&key), 0);
         ExpectIntEQ(wc_DhSetCheckKey(&key, params->p, params->p_len,
             params->g, params->g_len, qBad, sizeof(qBad), 0, &rng), 0);
         privSz = sizeof(priv); pubSz = sizeof(pub);
         ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub,
-            &pubSz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            &pubSz), 0);
         wc_FreeDhKey(&key);
     }
 

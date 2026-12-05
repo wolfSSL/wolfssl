@@ -12535,6 +12535,14 @@ enum {
 #endif
 #endif
 
+/* The third INTEGER is X9.42 q or PKCS #3 privateValueLength, a bit count. */
+static void DhDropPrivLenQ(DhKey* key)
+{
+    if (mp_unsigned_bin_size(&key->q) <= (int)sizeof(word32)) {
+        mp_zero(&key->q);
+    }
+}
+
 /* Decodes either PKCS#3 DH parameters or PKCS#8 DH key file (WOLFSSL_DH_EXTRA).
  *
  * See also wc_DhParamsLoad(). Loads directly into buffers rather than key
@@ -12589,11 +12597,19 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
          * inits them again. */
         mp_clear(&key->p);
         mp_clear(&key->g);
+        mp_zero(&key->q);
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
+        key->trustedGroup = 0;
+#endif
         GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIME], &key->p);
         GetASN_MP(&dataASN[DHPARAMASN_IDX_BASE], &key->g);
+        GetASN_MP_Inited(&dataASN[DHPARAMASN_IDX_PRIVLEN], &key->q);
         /* Try simple PKCS #3 template. */
         ret = GetASN_Items(dhParamASN, dataASN, dhParamASN_Length, 1, input,
                            inOutIdx, inSz);
+        if (ret == 0) {
+            DhDropPrivLenQ(key);
+        }
 #ifdef WOLFSSL_DH_EXTRA
         if (ret != 0) {
             mp_free(&key->p);
@@ -12616,6 +12632,7 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
             ret = GetASN_Items(dhKeyPkcs8ASN, dataASN, dhKeyPkcs8ASN_Length, 1,
                                input, inOutIdx, inSz);
             if (ret == 0) {
+                DhDropPrivLenQ(key);
                 /* VERSION only present in PKCS #8 private key structure */
                 if ((dataASN[DHKEYPKCS8ASN_IDX_PKEY_INT].length != 0) &&
                         (dataASN[DHKEYPKCS8ASN_IDX_VER].length == 0)) {

@@ -72,6 +72,14 @@ int wc_FreeDhKey(DhKey* key);
     \param pub pointer to a buffer in which to store the public key
     \param pubSz will store the size of the private key written to pub
 
+    \note The private key is reduced modulo q (SP 800-56Ar3 5.6.1.1.3) when
+    the key has a q and either the group is trusted or (L,N), the bit sizes
+    of p and q, is a pair listed in SP 800-56A: (1024,160), (2048,224),
+    (2048,256) or (3072,256). Otherwise, including a safe prime's
+    q = (p-1)/2 and pairs such as (4096,256), a short random exponent sized
+    to p is used. Earlier releases returned BAD_FUNC_ARG for an untrusted q
+    with an unlisted (L,N) pair.
+
     _Example_
     \code
     DhKey key;
@@ -171,6 +179,12 @@ int wc_DhAgree(DhKey* key, byte* agree, word32* agreeSz,
     \param key pointer to the DhKey structure to initialize with the input key
     \param inSz length of the input buffer. Gives the max length that may
     be read
+
+    \note An optional third INTEGER in the parameters is loaded as the X9.42
+    subgroup order q, so wc_DhAgree() checks peer public keys against it.
+    A value of 4 bytes or less is a PKCS #3 privateValueLength and is
+    ignored. Decoding replaces any q set before and marks the group
+    untrusted.
 
     _Example_
     \code
