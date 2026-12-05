@@ -271,6 +271,29 @@ static int wolfssl_write_dup_prepare(WOLFSSL* ssl)
 
     return ret;
 }
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT)
+/* Get the error the read side recorded for the write side.
+ *
+ * @param [in] ssl  SSL/TLS object of the write side.
+ * @return  0 when there is none.
+ * @return  BAD_MUTEX_E when the write duplicate could not be locked.
+ * @return  The read side's error otherwise.
+ */
+static int wolfssl_write_dup_get_error(WOLFSSL* ssl)
+{
+    int ret;
+
+    if (wc_LockMutex(&ssl->dupWrite->dupMutex) != 0) {
+        ret = BAD_MUTEX_E;
+    }
+    else {
+        ret = ssl->dupWrite->dupErr;
+        wc_UnLockMutex(&ssl->dupWrite->dupMutex);
+    }
+
+    return ret;
+}
+#endif
 #endif /* HAVE_WRITE_DUP */
 
 /* Write application data to the peer.
@@ -282,6 +305,8 @@ static int wolfssl_write_dup_prepare(WOLFSSL* ssl)
  * @param [in, out] ssl   SSL/TLS object.
  * @param [in]      data  Application data to write.
  * @param [in]      sz    Length of data in bytes.
+ * @param [in]      padSz -1, or the padding of a TLS 1.3 cover traffic record
+ *                        to send instead of data (sz is 0).
  * @return  Number of bytes written on success.
  * @return  BAD_FUNC_ARG when ssl or data is NULL.
  * @return  WRITE_DUP_WRITE_E when called on the read side of a write
@@ -291,7 +316,8 @@ static int wolfssl_write_dup_prepare(WOLFSSL* ssl)
  * @return  WOLFSSL_FATAL_ERROR when the handshake or write fails. Call
  *          wolfSSL_get_error() for the reason.
  */
-static int wolfSSL_write_internal(WOLFSSL* ssl, const void* data, size_t sz)
+static int wolfSSL_write_internal(WOLFSSL* ssl, const void* data, size_t sz,
+    int padSz)
 {
     int ret = 0;
 
@@ -316,9 +342,31 @@ static int wolfSSL_write_internal(WOLFSSL* ssl, const void* data, size_t sz)
         ret = WRITE_DUP_WRITE_E;
     }
     /* Only enter special dupWrite logic when error is cleared. This will help
-     * with handling async data and other edge case errors. */
-    if ((ret == 0) && (ssl->dupWrite != NULL) && (ssl->error == 0)) {
-        ret = wolfssl_write_dup_prepare(ssl);
+     * with handling async data and other edge case errors. For cover traffic,
+     * a recoverable error from an earlier call must not delay a delegated
+     * KeyUpdate response past the next record (RFC 8446 Section 4.6.3). */
+    if ((ret == 0) && (ssl->dupWrite != NULL)) {
+        if ((padSz >= 0) && (ssl->error != 0) &&
+                !IsWriteClosed(ssl) &&
+                (ssl->pendingAlert.level != alert_fatal) &&
+                (ssl->buffers.outputBuffer.length == 0) &&
+                (ssl->error != WC_NO_ERR_TRACE(WANT_WRITE)) &&
+                (ssl->error != WC_NO_ERR_TRACE(VERIFY_MAC_ERROR)) &&
+                (ssl->error != WC_NO_ERR_TRACE(DECRYPT_ERROR)) &&
+                (ssl->error != WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E))
+            #ifdef WOLFSSL_ASYNC_CRYPT
+                && (ssl->error != WC_NO_ERR_TRACE(WC_PENDING_E))
+                && !ssl->options.buildArgs13Set
+            #endif
+            #ifdef WOLFSSL_HAVE_HS_SUSPEND
+                && !IsHsSuspendErr(ssl->error)
+            #endif
+                ) {
+            ssl->error = 0;
+        }
+        if (ssl->error == 0) {
+            ret = wolfssl_write_dup_prepare(ssl);
+        }
     }
     #endif
 
@@ -333,7 +381,7 @@ static int wolfSSL_write_internal(WOLFSSL* ssl, const void* data, size_t sz)
             ssl->cbmode = WOLFSSL_CB_WRITE;
         }
         #endif
-        ret = SendData(ssl, data, sz);
+        ret = wolfssl_local_SendData_ex(ssl, data, sz, padSz);
 
         WOLFSSL_LEAVE("wolfSSL_write_internal", ret);
 
@@ -367,11 +415,207 @@ int wolfSSL_write(WOLFSSL* ssl, const void* data, int sz)
         ret = BAD_FUNC_ARG;
     }
     else {
-        ret = wolfSSL_write_internal(ssl, data, (size_t)sz);
+        ret = wolfSSL_write_internal(ssl, data, (size_t)sz, -1);
     }
 
     return ret;
 }
+
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT)
+/* Get the most padding a cover traffic record may carry.
+ *
+ * TLSInnerPlaintext may exceed the fragment size by the content type, except
+ * that a negotiated maximum fragment length bounds all of it, content type
+ * included (RFC 8446 Section 5.4).
+ *
+ * @param [in] ssl  SSL/TLS object.
+ * @return  The maximum number of padding bytes.
+ */
+static int wolfssl_cover_traffic_max_pad(WOLFSSL* ssl)
+{
+    int maxPad = wolfssl_local_GetMaxSendFragSize(ssl);
+
+#ifdef HAVE_MAX_FRAGMENT
+    if ((ssl->max_fragment != 0) && (ssl->max_fragment < MAX_RECORD_SIZE) &&
+            (maxPad >= (int)ssl->max_fragment)) {
+        maxPad = (int)ssl->max_fragment - 1;
+    }
+#endif
+
+    return maxPad;
+}
+#endif
+
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_THREADED_CRYPT)
+/* Send a cover traffic record as wolfSSL_write() sends data, and map the
+ * result to the codes wolfSSL_send_cover_traffic() returns.
+ *
+ * @param [in, out] ssl        SSL/TLS object, checked by the caller.
+ * @param [in]      paddingSz  Padding bytes, checked by the caller.
+ * @return  0 on success, otherwise an error code.
+ */
+static int wolfssl_cover_traffic_send(WOLFSSL* ssl, int paddingSz)
+{
+    static const byte none = 0;
+    int prevErr = ssl->error;
+    int ret;
+
+    ret = wolfSSL_write_internal(ssl, &none, 0, paddingSz);
+    if (ret >= 0) {
+        ret = 0;
+    }
+    /* A write side closed by this call, e.g. by a retried alert, is final,
+     * whatever earlier error is left for wolfSSL_shutdown(). */
+    else if (IsWriteClosed(ssl) && ((ssl->error == prevErr) ||
+             (ssl->error == WC_NO_ERR_TRACE(WANT_WRITE)))) {
+        ret = ssl->options.fatalAlert ? SOCKET_PEER_CLOSED_E :
+            SSL_SHUTDOWN_ALREADY_DONE_E;
+    }
+    else if ((ret == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) &&
+             (ssl->error != 0)) {
+        ret = ssl->error;
+        /* A post-handshake flight the read side delegated, blocked or
+         * pending before the record was built, is left for wolfSSL_write().
+         * The record itself is never built async. */
+        if (((ret == WC_NO_ERR_TRACE(WANT_WRITE)) &&
+                wolfssl_local_InHandshakeForSend(ssl))
+        #ifdef WOLFSSL_ASYNC_CRYPT
+                || (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
+        #endif
+                ) {
+            ret = BAD_STATE_E;
+        }
+    }
+
+    return ret;
+}
+#endif
+
+#ifdef WOLFSSL_TLS13
+/* Send a TLS 1.3 cover traffic record: application data with no content and
+ * paddingSz bytes of padding (RFC 8446 Section 5.4).
+ *
+ * Sent as wolfSSL_write() sends data, so an owed alert, KeyUpdate response or
+ * AEAD limit KeyUpdate goes first, and write duplicates are handled the same.
+ *
+ * @param [in, out] ssl        SSL/TLS object.
+ * @param [in]      paddingSz  Padding bytes, 0 to the maximum send fragment
+ *                             size.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_ERROR_WANT_WRITE when the transport would block. Call
+ *          again with the same paddingSz, as for wolfSSL_write(); a record
+ *          already queued is not sent twice.
+ * @return  NOT_COMPILED_IN with WOLFSSL_THREADED_CRYPT.
+ * @return  BAD_FUNC_ARG when ssl is NULL, paddingSz is out of range, or not
+ *          stream TLS 1.3.
+ * @return  WRITE_DUP_WRITE_E on the read side of a write duplicate.
+ * @return  BAD_STATE_E when application data cannot be sent now: handshake
+ *          not done, a post-handshake message suspended, a wolfSSL_write()
+ *          not yet retried after WANT_WRITE, or an async build suspended.
+ *          Final at the AEAD limit once the key update limit is reached.
+ * @return  SSL_SHUTDOWN_ALREADY_DONE_E after wolfSSL_shutdown() sent, or
+ *          failed to send, close_notify.
+ * @return  SOCKET_PEER_CLOSED_E after a fatal alert, or when the peer closed
+ *          the connection.
+ * @return  Other negative value on failure.
+ *
+ * Not for wolfSSL_get_error(). On success a ZERO_RETURN from wolfSSL_read()
+ * stays.
+ */
+int wolfSSL_send_cover_traffic(WOLFSSL* ssl, int paddingSz)
+{
+    int ret = 0;
+
+    WOLFSSL_ENTER("wolfSSL_send_cover_traffic");
+
+    #ifdef WOLFSSL_THREADED_CRYPT
+    /* The crypt threads own the output buffer. */
+    ret = NOT_COMPILED_IN;
+    (void)ssl;
+    (void)paddingSz;
+    #else
+    if ((ssl == NULL) || !IsAtLeastTLSv1_3(ssl->version) ||
+            ssl->options.dtls) {
+        ret = BAD_FUNC_ARG;
+    }
+    #ifdef WOLFSSL_QUIC
+    else if (WOLFSSL_IS_QUIC(ssl)) {
+        ret = BAD_FUNC_ARG;
+    }
+    #endif
+    #ifdef HAVE_WRITE_DUP
+    else if (ssl->dupSide == READ_DUP_SIDE) {
+        ret = WRITE_DUP_WRITE_E;
+    }
+    #endif
+    else if ((paddingSz < 0) ||
+             (paddingSz > wolfssl_cover_traffic_max_pad(ssl))) {
+        ret = BAD_FUNC_ARG;
+    }
+    /* A closed write side is final. ssl->error is left for
+     * wolfSSL_shutdown(). */
+    else if (IsWriteClosed(ssl)) {
+        ret = ssl->options.fatalAlert ? SOCKET_PEER_CLOSED_E :
+            SSL_SHUTDOWN_ALREADY_DONE_E;
+    }
+    /* As is a close_notify a failed wolfSSL_shutdown() left pending: it is
+     * left for wolfSSL_shutdown() to send. */
+    else if ((ssl->pendingAlert.level != alert_none) &&
+             (ssl->pendingAlert.code == close_notify)) {
+        ret = SSL_SHUTDOWN_ALREADY_DONE_E;
+    }
+    #ifdef HAVE_WRITE_DUP
+    /* An error from the read side is final. wolfSSL_write_internal() only
+     * checks it while no error is set. */
+    if ((ret == 0) && (ssl->dupWrite != NULL)) {
+        ret = wolfssl_write_dup_get_error(ssl);
+    }
+    #endif
+
+    if (ret == 0) {
+        /* A wolfSSL_write() pending on WANT_WRITE must be retried first. */
+        if ((ssl->buffers.plainSz > 0) || (ssl->buffers.prevSent > 0)) {
+            /* Unless that write already found the peer closed. */
+            ret = (ssl->error == WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E)) ?
+                SOCKET_PEER_CLOSED_E : BAD_STATE_E;
+        }
+        /* Unlike wolfSSL_write(), never drive the handshake. */
+        else if (!ssl->options.handShakeDone ||
+                 wolfssl_local_InHandshakeForSend(ssl)) {
+            ret = BAD_STATE_E;
+        }
+        #ifdef WOLFSSL_HAVE_HS_SUSPEND
+        /* A post-handshake message suspended part way (chain verify
+         * callback, non-blocking OCSP or async crypto) resumes from
+         * ssl->error, which sending would overwrite. */
+        else if (IsHsSuspendErr(ssl->error)) {
+            ret = BAD_STATE_E;
+        }
+        #endif
+        #ifdef WOLFSSL_ASYNC_CRYPT
+        /* Would overwrite a suspended record build. */
+        else if (ssl->options.buildArgs13Set) {
+            ret = BAD_STATE_E;
+        }
+        #endif
+        else {
+            ret = wolfssl_cover_traffic_send(ssl, paddingSz);
+        }
+    }
+    #endif /* !WOLFSSL_THREADED_CRYPT */
+
+    if (ret == WC_NO_ERR_TRACE(WANT_WRITE)) {
+        ret = WOLFSSL_ERROR_WANT_WRITE;
+    }
+    else if (ret == 0) {
+        ret = WOLFSSL_SUCCESS;
+    }
+
+    WOLFSSL_LEAVE("wolfSSL_send_cover_traffic", ret);
+
+    return ret;
+}
+#endif /* WOLFSSL_TLS13 */
 
 /* Inject data into the input buffer as if it was received from the peer.
  *
@@ -475,7 +719,7 @@ int wolfSSL_write_ex(WOLFSSL* ssl, const void* data, size_t sz, size_t* wr)
         ret = BAD_FUNC_ARG;
     }
     else {
-        ret = wolfSSL_write_internal(ssl, data, sz);
+        ret = wolfSSL_write_internal(ssl, data, sz, -1);
         if (ret >= 0) {
             if (wr != NULL) {
                 *wr = (size_t)ret;
@@ -1348,7 +1592,7 @@ int wolfSSL_writev(WOLFSSL* ssl, const struct iovec* iov, int iovcnt)
          * instead, which is where it lands when there is no inlining. */
         PRAGMA_GCC_DIAG_PUSH
         PRAGMA_GCC("GCC diagnostic ignored \"-Wmaybe-uninitialized\"")
-        ret = wolfSSL_write_internal(ssl, myBuffer, sending);
+        ret = wolfSSL_write_internal(ssl, myBuffer, sending, -1);
         PRAGMA_GCC_DIAG_POP
     }
 
