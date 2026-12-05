@@ -16063,6 +16063,11 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
             (!aes->gcmKeySet)) {
         ret = MISSING_KEY;
     }
+    /* A managed IV is kept in aes->reg, so an IV passed in cannot be cached
+     * for a later key. */
+    if ((ret == 0) && (iv != NULL) && aes->ctrSet && (!aes->gcmKeySet)) {
+        ret = MISSING_KEY;
+    }
 
 #if defined(WOLFSSL_ARM32_AES_DISPATCH) && defined(WOLFSSL_AESGCM_STREAM)
     /* Streaming AES-GCM drives the counter through the base AES_ECB_encrypt,
@@ -16089,7 +16094,9 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
 #endif
 
     if (ret == 0) {
-        if (iv != NULL) {
+        /* A managed IV stays in aes->reg; an IV passed in is used for this
+         * stream only. */
+        if ((iv != NULL) && (!aes->ctrSet)) {
             if (ivSz <= WC_AES_BLOCK_SIZE) {
                 /* Set the IV passed in if it is smaller than a block. */
                 XMEMMOVE((byte*)aes->reg, iv, ivSz);
@@ -16102,13 +16109,19 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
                 aes->nonceSz = 0;
             }
         }
-        else {
+        else if (iv == NULL) {
             /* No IV passed in, check for cached IV. */
             if (aes->nonceSz != 0) {
                 /* Use the cached copy. */
                 iv = (byte*)aes->reg;
                 ivSz = aes->nonceSz;
             }
+        }
+
+        if (iv != NULL) {
+            /* The short-nonce check needs the length of this stream's IV,
+             * which nonceSz no longer gives when the IV is managed. */
+            aes->nonceShort = (ivSz < GCM_NONCE_MID_SZ);
         }
 
         if ((iv != NULL) && (!aes->gcmKeySet)) {
@@ -16254,7 +16267,7 @@ int wc_AesGcmEncryptUpdate(Aes* aes, byte* out, const byte* in, word32 sz,
     }
 
 #if defined(HAVE_FIPS) && defined(WC_FIPS_AESGCM_NO_SHORT_NONCES)
-    if ((ret == 0) && (aes->nonceSz != 0) && (aes->nonceSz < GCM_NONCE_MID_SZ))
+    if ((ret == 0) && aes->nonceShort)
         ret = FIPS_BAD_VALUE_E;
 #endif
 
@@ -16354,7 +16367,7 @@ int wc_AesGcmEncryptFinal(Aes* aes, byte* authTag, word32 authTagSz)
     }
 
 #if defined(HAVE_FIPS) && defined(WC_FIPS_AESGCM_NO_SHORT_NONCES)
-    if ((ret == 0) && (aes->nonceSz != 0) && (aes->nonceSz < GCM_NONCE_MID_SZ))
+    if ((ret == 0) && aes->nonceShort)
         ret = FIPS_BAD_VALUE_E;
 #endif
 

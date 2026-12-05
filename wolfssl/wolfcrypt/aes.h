@@ -558,6 +558,8 @@ struct Aes {
     WC_BITFIELD  gcmKeySet:1;
     WC_BITFIELD  nonceSet:1;
     WC_BITFIELD  ctrSet:1;
+    WC_BITFIELD  nonceShort:1;  /* IV of the current stream is shorter than
+                                 * GCM_NONCE_MID_SZ */
 #endif
 #ifdef WC_DEBUG_CIPHER_LIFECYCLE
     void *CipherLifecycleTag; /* used for dummy allocation and initialization,
