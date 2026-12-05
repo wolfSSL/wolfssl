@@ -272,47 +272,70 @@ int test_wolfSSL_PKCS7_sign_mldsa(void)
     EXPECT_DECLS;
 #if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_BIO) && \
     !defined(NO_FILESYSTEM) && defined(WOLFSSL_HAVE_MLDSA) && \
-    !defined(WOLFSSL_NO_ML_DSA_87) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
-    !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
-    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && defined(WOLFSSL_SHA512)
-    PKCS7* p7 = NULL;
-    PKCS7* p7Ver = NULL;
-    byte* out = NULL;
-    int outLen = 0;
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)
+    static const struct {
+        const char* cert;
+        const char* key;
+        int hashOID;
+    } vec[] = {
+    #if !defined(WOLFSSL_NO_ML_DSA_44) && !defined(NO_SHA256)
+        { "./certs/mldsa/mldsa44-cert.pem", "./certs/mldsa/mldsa44-key.pem",
+          SHA256h },
+    #endif
+    #if !defined(WOLFSSL_NO_ML_DSA_65) && defined(WOLFSSL_SHA384)
+        { "./certs/mldsa/mldsa65-cert.pem", "./certs/mldsa/mldsa65-key.pem",
+          SHA384h },
+    #endif
+    #if !defined(WOLFSSL_NO_ML_DSA_87) && defined(WOLFSSL_SHA512)
+        { "./certs/mldsa/mldsa87-cert.pem", "./certs/mldsa/mldsa87-key.pem",
+          SHA512h },
+    #endif
+        { NULL, NULL, 0 }
+    };
     byte data[] = "Test data to encode.";
-    WOLFSSL_BIO* certBio = NULL;
-    WOLFSSL_BIO* keyBio = NULL;
-    WOLFSSL_BIO* inBio = NULL;
-    X509* signCert = NULL;
-    EVP_PKEY* signKey = NULL;
+    size_t i;
 
-    ExpectNotNull(certBio = BIO_new_file("./certs/mldsa/mldsa87-cert.pem",
-        "r"));
-    ExpectNotNull(keyBio = BIO_new_file("./certs/mldsa/mldsa87-key.pem", "r"));
-    ExpectNotNull(signCert = PEM_read_bio_X509(certBio, NULL, 0, NULL));
-    ExpectNotNull(signKey = PEM_read_bio_PrivateKey(keyBio, NULL, 0, NULL));
-    ExpectNotNull(inBio = BIO_new(BIO_s_mem()));
-    ExpectIntGT(BIO_write(inBio, data, sizeof(data)), 0);
+    for (i = 0; vec[i].cert != NULL; i++) {
+        PKCS7* p7 = NULL;
+        PKCS7* p7Ver = NULL;
+        byte* out = NULL;
+        int outLen = 0;
+        WOLFSSL_BIO* certBio = NULL;
+        WOLFSSL_BIO* keyBio = NULL;
+        WOLFSSL_BIO* inBio = NULL;
+        X509* signCert = NULL;
+        EVP_PKEY* signKey = NULL;
 
-    ExpectNotNull(p7 = PKCS7_sign(signCert, signKey, NULL, inBio,
-        PKCS7_BINARY));
-    ExpectIntGT((outLen = i2d_PKCS7(p7, &out)), 0);
+        ExpectNotNull(certBio = BIO_new_file(vec[i].cert, "r"));
+        ExpectNotNull(keyBio = BIO_new_file(vec[i].key, "r"));
+        ExpectNotNull(signCert = PEM_read_bio_X509(certBio, NULL, 0, NULL));
+        ExpectNotNull(signKey = PEM_read_bio_PrivateKey(keyBio, NULL, 0,
+            NULL));
+        ExpectNotNull(inBio = BIO_new(BIO_s_mem()));
+        ExpectIntGT(BIO_write(inBio, data, sizeof(data)), 0);
 
-    ExpectNotNull(p7Ver = wc_PKCS7_New(HEAP_HINT, testDevId));
-    ExpectIntEQ(wc_PKCS7_Init(p7Ver, HEAP_HINT, INVALID_DEVID), 0);
-    ExpectIntEQ(wc_PKCS7_VerifySignedData(p7Ver, out, (word32)outLen), 0);
-    if (p7Ver != NULL) {
-        ExpectIntEQ(p7Ver->hashOID, SHA512h);
+        ExpectNotNull(p7 = PKCS7_sign(signCert, signKey, NULL, inBio,
+            PKCS7_BINARY));
+        ExpectIntGT((outLen = i2d_PKCS7(p7, &out)), 0);
+
+        ExpectNotNull(p7Ver = wc_PKCS7_New(HEAP_HINT, testDevId));
+        ExpectIntEQ(wc_PKCS7_Init(p7Ver, HEAP_HINT, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_PKCS7_VerifySignedData(p7Ver, out, (word32)outLen),
+            0);
+        if (p7Ver != NULL) {
+            ExpectIntEQ(p7Ver->hashOID, vec[i].hashOID);
+        }
+
+        wc_PKCS7_Free(p7Ver);
+        XFREE(out, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        PKCS7_free(p7);
+        BIO_free(inBio);
+        EVP_PKEY_free(signKey);
+        X509_free(signCert);
+        BIO_free(keyBio);
+        BIO_free(certBio);
     }
-
-    wc_PKCS7_Free(p7Ver);
-    XFREE(out, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    PKCS7_free(p7);
-    BIO_free(inBio);
-    EVP_PKEY_free(signKey);
-    X509_free(signCert);
-    BIO_free(keyBio);
-    BIO_free(certBio);
 #endif
     return EXPECT_RESULT();
 }
