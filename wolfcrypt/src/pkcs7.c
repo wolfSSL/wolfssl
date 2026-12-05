@@ -3221,6 +3221,34 @@ static int wc_PKCS7_MlDsaLevelFromOID(word32 publicKeyOID, byte* level)
     }
 }
 #endif
+
+/* RFC 9882 Section 3.3: with signed attributes the digest must be at least
+ * 2 * lambda bits. Returns 0 or BAD_FUNC_ARG if too short. */
+static int wc_PKCS7_MlDsaCheckDigest(word32 publicKeyOID, int hashOID)
+{
+    int minSz;
+
+    switch (publicKeyOID) {
+        case ML_DSA_44k:
+            minSz = 32;
+            break;
+        case ML_DSA_65k:
+            minSz = 48;
+            break;
+        case ML_DSA_87k:
+            minSz = 64;
+            break;
+        default:
+            return BAD_FUNC_ARG;
+    }
+
+    if (wc_HashGetDigestSize(wc_OidGetHash(hashOID)) < minSz) {
+        WOLFSSL_MSG("ML-DSA digestAlgorithm too weak for parameter set");
+        return BAD_FUNC_ARG;
+    }
+
+    return 0;
+}
 #endif /* WC_PKCS7_HAVE_MLDSA */
 
 /* Build the exact octet string that a "pure" PQC signature is computed over,
@@ -4131,6 +4159,17 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
          pkcs7->publicKeyOID == ML_DSA_87k)) {
         WOLFSSL_MSG("Pre-calculated content hash not supported for ML-DSA");
         return BAD_FUNC_ARG;
+    }
+    if (pkcs7->sidType != DEGENERATE_SID &&
+        (pkcs7->publicKeyOID == ML_DSA_44k ||
+         pkcs7->publicKeyOID == ML_DSA_65k ||
+         pkcs7->publicKeyOID == ML_DSA_87k) &&
+        wc_PKCS7_GetDefaultSignedAttribCount(pkcs7) +
+            pkcs7->signedAttribsSz > 0) {
+        ret = wc_PKCS7_MlDsaCheckDigest(pkcs7->publicKeyOID, pkcs7->hashOID);
+        if (ret != 0) {
+            return ret;
+        }
     }
 #endif
 #ifdef WC_PKCS7_HAVE_SLHDSA
@@ -6904,6 +6943,16 @@ static int wc_PKCS7_SignedDataVerifySignature(wc_PKCS7* pkcs7, byte* sig,
                 ret = BAD_FUNC_ARG;
                 break;
             }
+            if (signedAttribSz > 0) {
+                ret = wc_PKCS7_MlDsaCheckDigest(pkcs7->publicKeyOID,
+                                                pkcs7->hashOID);
+                if (ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+                    ret = SIG_VERIFY_E;
+                }
+                if (ret != 0) {
+                    break;
+                }
+            }
 
             ret = wc_PKCS7_BuildPureSigMessage(pkcs7, signedAttrib,
                                                signedAttribSz, &msg, &msgSz,
@@ -9279,8 +9328,16 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                      * streaming out the content */
                     if (pkcs7->streamOutCb && !pkcs7->stream->detached &&
                             !pkcs7->stream->noContent) {
-                        ret = wc_HashFinal(&pkcs7->stream->hashAlg,
-                            pkcs7->stream->hashType, streamHash);
+                        if (pkcs7->stream->hashType !=
+                                wc_OidGetHash(pkcs7->hashOID)) {
+                            WOLFSSL_MSG("SignerInfo digestAlgorithm does not "
+                                        "match streamed content hash");
+                            ret = SIG_VERIFY_E;
+                        }
+                        if (ret == 0) {
+                            ret = wc_HashFinal(&pkcs7->stream->hashAlg,
+                                pkcs7->stream->hashType, streamHash);
+                        }
                         hashBuf = streamHash;
                         length  = wc_HashGetDigestSize(pkcs7->stream->hashType);
                         if (length < 0) {

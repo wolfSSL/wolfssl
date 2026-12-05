@@ -50496,6 +50496,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfSSL_inject_partial_record),
     TEST_DECL(test_ocsp_status_callback),
     TEST_DECL(test_ocsp_status_request_scr),
+    TEST_DECL_GROUP("ocsp", test_ocsp_status_request_psk_suite),
     TEST_DECL_GROUP("ocsp", test_ocsp_basic_verify),
     TEST_DECL_GROUP("ocsp", test_ocsp_d2i_reuse_clears_refs),
     TEST_DECL_GROUP("ocsp", test_ocsp_check_nonce),
