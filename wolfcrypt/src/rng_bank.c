@@ -53,7 +53,7 @@
         struct wc_rng_bank_inst *inst, int recovering, int ret);
 #endif
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,0,0)
+#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
     #ifndef WC_RNG_INIT_FLAG_NONE
         #define WC_RNG_INIT_FLAG_NONE 0
     #endif
@@ -76,7 +76,7 @@
     #define wc_RNG_Status(rng) (((rng) == NULL) ? BAD_FUNC_ARG : \
                                 ((rng)->status != WC_DRBG_OK) ? \
                                 RNG_FAILURE_E : WC_SUCCESS)
-#endif /* HAVE_FIPS && FIPS_VERSION3_LT(7,0,0) */
+#endif /* HAVE_FIPS && FIPS_VERSION3_LT(7,1,0) */
 
 /* DRBG status and reseed-counter access, and reseed forcing, are via the
  * wc_RNG_GetStatus() / wc_RNG_DRBG_*() services in wolfcrypt/src/random.c
@@ -1533,7 +1533,7 @@ int wc_rng_bank_reinit_rng(struct wc_rng_bank *bank,
             goto out;
     }
 
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
 #ifdef WC_RNG_HAVE_LOCK
     /* The lease taken at entry is held across the cycle.  Only where the
      * lock exists: _InitRng() refuses the flag with NOT_COMPILED_IN
@@ -1606,7 +1606,7 @@ WOLFSSL_API int wc_rng_bank_root_rng_init(struct wc_rng_bank *bank,
         return BAD_FUNC_ARG;
 #endif
 
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
     ret = wc_InitRngNonce_ex2(&bank->root_rng,
                               nonce, nonceSz,
                               perso, persoSz,
@@ -2428,7 +2428,7 @@ static int rng_bank_spawn(
     int ret;
     int checkin_ret;
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,0,0)
+#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
     (void)perso;
     (void)persoSz;
 #endif
@@ -3655,32 +3655,39 @@ WOLFSSL_TEST_VIS int wc_rng_bank_inst_reseed_rbgc(
 
 #endif
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,0,0)
+#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
 
 /* ---- Legacy FIPS boundary compatibility --------------------------------
  *
- * Pre-v7 FIPS boundaries do not export the DRBG accessor and reseed
- * scheduling services that wolfcrypt/src/random.c supplies as of FIPS v7
+ * Pre-v7.1 FIPS boundaries do not export the DRBG accessor and reseed
+ * scheduling services that wolfcrypt/src/random.c supplies as of FIPS v7.1
  * (wc_RNG_GetStatus(), wc_RNG_DRBG_Present(), wc_RNG_DRBG_GetReseedCtr(),
  * wc_RNG_DRBG_ScheduleReseed(), wc_RNG_DRBG_Stir(), and
  * wc_RNG_DRBG_Reseed_Now()).  Supply source-compatible static fallbacks
  * here, implemented via the public DRBG struct definitions in the legacy
  * random.h.  These fallbacks are the historic direct-access mechanism, now
- * confined to frozen pre-v7 boundaries, which cannot gain new services;
+ * confined to frozen pre-v7.1 boundaries, which cannot gain new services;
  * wherever the in-boundary services exist, they are used instead.
  */
 
 /* WC_DRBG_OK predates some old FIPS editions, but is 1 in all of them -- force
  * consistency. */
-#undef WC_DRBG_OK
-#define WC_DRBG_OK 1
+#ifdef WC_DRBG_OK
+    #if WC_DRBG_OK != 1
+        #error Unexpected value for WC_DRBG_OK.
+    #endif
+#else
+    #define WC_DRBG_OK 1
+#endif
 
-/* Helpers to access reseedCtr / null-check the active DRBG.  The shape of
- * struct WC_RNG and the DRBG_*_internal types varies by which DRBGs are
- * compiled in; random.h gates the SHA-256 side on !NO_SHA256 and the SHA-512
- * side on WOLFSSL_DRBG_SHA512, so all three live combinations are handled
- * separately here. */
-#if defined(WOLFSSL_DRBG_SHA512) && !defined(NO_SHA256)
+/* Helpers to access reseedCtr / null-check the active DRBG.  Pre-v7.0, the
+ * shape of struct WC_RNG and the DRBG_*_internal types varies by which DRBGs
+ * are compiled in; random.h gates the SHA-256 side on !NO_SHA256 and the
+ * SHA-512 side on WOLFSSL_DRBG_SHA512, so all four live combinations are
+ * handled separately here. */
+#if FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+    #define WC_RNG_BANK_SET_RESEED_CTR(rng_ptr, val) (rng_ptr)->reseedCtr = (val)
+#elif defined(WOLFSSL_DRBG_SHA512) && !defined(NO_SHA256)
     /* Both DRBGs compiled in: dispatch on the runtime drbgType. */
     #define WC_RNG_BANK_RESEED_CTR(rng_ptr) \
         (((rng_ptr)->drbgType == WC_DRBG_SHA512) \
@@ -3694,8 +3701,6 @@ WOLFSSL_TEST_VIS int wc_rng_bank_inst_reseed_rbgc(
             else \
                 ((struct DRBG_internal *)(rng_ptr)->drbg)->reseedCtr = (val); \
         } while (0)
-    #define WC_RNG_BANK_DRBG_NULL(rng_ptr) \
-        ((rng_ptr)->drbg == NULL && (rng_ptr)->drbg512 == NULL)
 #elif defined(WOLFSSL_DRBG_SHA512)
     /* SHA-512 DRBG only (NO_SHA256 defined); the SHA-256 struct and
      * rng->drbg field do not exist in this build. */
@@ -3706,8 +3711,6 @@ WOLFSSL_TEST_VIS int wc_rng_bank_inst_reseed_rbgc(
             ((struct DRBG_SHA512_internal *)(rng_ptr)->drbg512)->reseedCtr \
                 = (val); \
         } while (0)
-    #define WC_RNG_BANK_DRBG_NULL(rng_ptr) \
-        ((rng_ptr)->drbg512 == NULL)
 #else
     /* SHA-256 DRBG only (the historical default). */
     #define WC_RNG_BANK_RESEED_CTR(rng_ptr) \
@@ -3716,6 +3719,15 @@ WOLFSSL_TEST_VIS int wc_rng_bank_inst_reseed_rbgc(
         do { \
             ((struct DRBG_internal *)(rng_ptr)->drbg)->reseedCtr = (val); \
         } while (0)
+#endif
+
+#if defined(WOLFSSL_DRBG_SHA512) && !defined(NO_SHA256)
+    #define WC_RNG_BANK_DRBG_NULL(rng_ptr) \
+        ((rng_ptr)->drbg == NULL && (rng_ptr)->drbg512 == NULL)
+#elif defined(WOLFSSL_DRBG_SHA512)
+    #define WC_RNG_BANK_DRBG_NULL(rng_ptr) \
+        ((rng_ptr)->drbg512 == NULL)
+#else
     #define WC_RNG_BANK_DRBG_NULL(rng_ptr) \
         ((rng_ptr)->drbg == NULL)
 #endif
@@ -3795,7 +3807,7 @@ static int wc_RNG_DRBG_Reseed_AddIn(
     return wc_RNG_DRBG_Reseed(rng, seed, seedSz);
 }
 
-#if FIPS_VERSION3_NE(5,2,4)
+#if FIPS_VERSION3_NE(5,2,4) && FIPS_VERSION3_LT(7,0,0)
 WOLFSSL_TEST_VIS int wc_RNG_DRBG_GetReseedCtr(
     const WC_RNG* rng, wc_drbg_reseed_ctr_t* reseedCtr)
 {
@@ -3834,7 +3846,32 @@ WOLFSSL_TEST_VIS int wc_RNG_DRBG_Stir(
     return wc_RNG_DRBG_Reseed_Uncredited(rng, seed, seedSz);
 }
 
-#else /* FIPS_VERSION3_NE(5,2,4) */
+#elif FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
+
+static int wc_RNG_DRBG_Stir_AddIn(
+    WC_RNG* rng, const byte* seed, word32 seedSz, const byte *nonce, word32 nonceSz)
+{
+    (void)rng;
+    (void)seed;
+    (void)seedSz;
+    (void)nonce;
+    (void)nonceSz;
+    return 0;
+}
+
+WOLFSSL_TEST_VIS int wc_RNG_DRBG_Stir(
+    WC_RNG* rng, const byte* seed, word32 seedSz)
+{
+    return wc_RNG_DRBG_Stir_AddIn(rng, seed, seedSz, NULL, 0);
+}
+
+WOLFSSL_TEST_VIS int wc_RNG_DRBG_Reseed_Now(
+    WC_RNG* rng, const byte* nonce, word32 nonceSz)
+{
+    return wc_RNG_DRBG_Reseed(rng, nonce, nonceSz);
+}
+
+#else /* FIPS_VERSION3_NE(5,2,4) && !v7.0 */
 
 static int wc_RNG_DRBG_Stir_AddIn(
     WC_RNG* rng, const byte* seed, word32 seedSz, const byte *nonce, word32 nonceSz)
@@ -3912,8 +3949,8 @@ WOLFSSL_TEST_VIS int wc_RNG_DRBG_Reseed_Now(
 
     return ret;
 }
-#endif /* FIPS_VERSION3_NE(5,2,4) */
+#endif /* FIPS_VERSION3_NE(5,2,4) && !v7.0 */
 
-#endif /* HAVE_FIPS && FIPS_VERSION3_LT(7,0,0) */
+#endif /* HAVE_FIPS && FIPS_VERSION3_LT(7,1,0) */
 
 #endif /* HAVE_WC_RNG_BANK */

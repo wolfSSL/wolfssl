@@ -532,7 +532,7 @@ WOLFSSL_API int wc_rng_new_bankref(struct wc_rng_bank *bank, WC_RNG **rng);
     #endif /* HAVE_HASHDRBG */
 #endif /* !WC_RNG_HAVE_LOCK */
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,0,0)
+#if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0)
     #ifndef WC_DRBG_RESEED_CTR_TYPE_DEFINED
         #define WC_DRBG_RESEED_CTR_TYPE_DEFINED
         #if defined(WORD64_AVAILABLE) && FIPS_VERSION3_GE(5,2,4) && \
@@ -577,10 +577,12 @@ WOLFSSL_API int wc_rng_new_bankref(struct wc_rng_bank *bank, WC_RNG **rng);
     #if FIPS_VERSION3_NE(5,2,4)
     WOLFSSL_TEST_VIS int wc_RNG_DRBG_Reseed_Now(WC_RNG* rng, const byte* nonce,
                                                 word32 nonceSz);
+    #if FIPS_VERSION3_LT(7,0,0)
     WOLFSSL_TEST_VIS int wc_RNG_DRBG_GetReseedCtr(const WC_RNG* rng,
                                                   wc_drbg_reseed_ctr_t* reseedCtr);
     #endif
-#endif /* HAVE_FIPS && FIPS_VERSION3_LT(7,0,0) */
+    #endif
+#endif /* HAVE_FIPS && FIPS_VERSION3_LT(7,1,0) */
 
 #if defined(WC_RNG_BANK_HAVE_ROOT_RNG) && defined(HAVE_HASHDRBG)
 /* Threshold form of wc_rng_bank_root_rng_reseed_now(): under the same

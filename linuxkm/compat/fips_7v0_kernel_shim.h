@@ -1,4 +1,4 @@
-/* fips_pie_shims.h
+/* fips_7v0_kernel_shim.h
  *
  * Copyright (C) 2006-2026 wolfSSL Inc.
  *
@@ -21,15 +21,30 @@
 
 /* included by compiler -include in linuxkm/Kbuild */
 
+/* FIPS v7.0.x compliance tooling expects a user mode build -- fix the resulting
+ * residual GOT function pointer by remapping wc_GenerateSeed() to
+ * WC_PIE_INDIRECT_SYM(wc_GenerateSeed).
+ */
+
 /* Pull in the real declarations first, so the include guard makes
  * fips.c's own #include of random.h a no-op... */
+
 #define FIPS_NO_WRAPPERS
 #include <wolfssl/wolfcrypt/libwolfssl_sources.h>
-#if FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)
-    #include <wolfssl/wolfcrypt/random.h>
-    /* ...then route subsequent references through the redirect table.
-     * Object-like, so it rewrites both bare address uses (cb = wc_GenerateSeed)
-     * and calls (which become (table->wc_GenerateSeed)(os, ...)). */
-    #define wc_GenerateSeed WC_PIE_INDIRECT_SYM(wc_GenerateSeed)
-#endif /* FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) */
+
+/* Make sure the conversion is properly scoped. */
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(7,1,0) || \
+    (!defined(WOLFSSL_KERNEL_MODE) && !defined(WOLFSSL_KERNEL_MODE_DEFAULTS))
+    #error fips_test_7v0_kernel_shim.h is only for FIPS v7.0 in kernel mode.
+#endif
+
+#include <wolfssl/wolfcrypt/random.h>
+
+/* ...then route subsequent references through the redirect table.
+ * Object-like, so it rewrites both bare address uses (cb = wc_GenerateSeed)
+ * and calls (which become (table->wc_GenerateSeed)(os, ...)). */
+
+#define wc_GenerateSeed WC_PIE_INDIRECT_SYM(wc_GenerateSeed)
+
+/* fips.c itself defines FIPS_NO_WRAPPERS before its first inclusion. */
 #undef FIPS_NO_WRAPPERS
