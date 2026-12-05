@@ -421,6 +421,91 @@ int test_wc_Sha224Copy(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_SHA256) && defined(WOLFSSL_SMALL_STACK_CACHE) && \
+    defined(WOLFSSL_HASH_KEEP) && defined(USE_WOLFSSL_MEMORY) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(XMALLOC_USER) && \
+    !defined(XMALLOC_OVERRIDE) && !defined(HAVE_IO_POOL) && \
+    !defined(WOLFSSL_TELIT_M2MB) && defined(DIGEST_GENERIC_COPY) && \
+    !defined(WC_SHA2_NO_SMALL_STACK)
+#define TEST_SHA256_COPY_ALLOC_FAIL
+
+static wolfSSL_Malloc_cb sha256_copy_prev_malloc = NULL;
+static wolfSSL_Free_cb sha256_copy_prev_free = NULL;
+static int sha256_copy_mallocs = 0;
+static int sha256_copy_frees = 0;
+static int sha256_copy_fail_at = 0;
+
+static void* sha256_copy_malloc(size_t size)
+{
+    if (++sha256_copy_mallocs == sha256_copy_fail_at)
+        return NULL;
+    if (sha256_copy_prev_malloc != NULL)
+        return sha256_copy_prev_malloc(size);
+    return malloc(size);
+}
+
+static void sha256_copy_free(void* ptr)
+{
+    if (ptr != NULL)
+        sha256_copy_frees++;
+    if (sha256_copy_prev_free != NULL)
+        sha256_copy_prev_free(ptr);
+    else
+        free(ptr);
+}
+
+/* Copy allocates dst->W and then dst->msg. When the second allocation fails
+ * the first must be released, not leaked. */
+static int test_sha256_copy_alloc_fail(int (*initFn)(wc_Sha256*),
+    int (*growFn)(wc_Sha256*, const byte*, int),
+    int (*copyFn)(wc_Sha256*, wc_Sha256*), void (*freeFn)(wc_Sha256*))
+{
+    EXPECT_DECLS;
+    wc_Sha256 src;
+    wc_Sha256 dst;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int swapped = 0;
+
+    XMEMSET(&src, 0, sizeof(src));
+    XMEMSET(&dst, 0, sizeof(dst));
+    ExpectIntEQ(initFn(&src), 0);
+    ExpectIntEQ(growFn(&src, (const byte*)"abc", 3), 0);
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&sha256_copy_prev_malloc,
+        &sha256_copy_prev_free, &prevR), 0);
+    if (EXPECT_SUCCESS()) {
+        sha256_copy_mallocs = 0;
+        sha256_copy_frees = 0;
+        sha256_copy_fail_at = 2;
+        ExpectIntEQ(wolfSSL_SetAllocators(sha256_copy_malloc,
+            sha256_copy_free, prevR), 0);
+        swapped = EXPECT_SUCCESS();
+    }
+    ExpectIntEQ(copyFn(&src, &dst), WC_NO_ERR_TRACE(MEMORY_E));
+    if (swapped) {
+        (void)wolfSSL_SetAllocators(sha256_copy_prev_malloc,
+            sha256_copy_prev_free, prevR);
+    }
+    ExpectIntEQ(sha256_copy_mallocs, 2);
+    ExpectIntEQ(sha256_copy_frees, 1);
+
+    freeFn(&dst);
+    freeFn(&src);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_wc_Sha256Copy_AllocFail(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_SHA256_COPY_ALLOC_FAIL
+    ExpectIntEQ(test_sha256_copy_alloc_fail(wc_InitSha256, wc_Sha256_Grow,
+        wc_Sha256Copy, wc_Sha256Free), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wc_Sha224GetHash(void)
 {
     EXPECT_DECLS;

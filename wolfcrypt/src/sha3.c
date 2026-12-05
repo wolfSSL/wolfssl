@@ -1777,7 +1777,7 @@ static int wc_Sha3Copy(wc_Sha3* src, wc_Sha3* dst)
 {
     int ret = 0;
 
-    if (src == NULL || dst == NULL)
+    if (src == NULL || dst == NULL || src == dst)
         return BAD_FUNC_ARG;
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_COPY)

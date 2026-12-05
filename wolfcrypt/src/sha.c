@@ -1541,7 +1541,7 @@ int wc_ShaCopy(wc_Sha* src, wc_Sha* dst)
 {
     int ret = 0;
 
-    if (src == NULL || dst == NULL)
+    if (src == NULL || dst == NULL || src == dst)
         return BAD_FUNC_ARG;
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_COPY)

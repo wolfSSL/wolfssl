@@ -793,11 +793,12 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
                 return ret;
 #endif
 
-            if (wolfSSL_CryptHwMutexLock() == 0) {
-                LTC_AES_EncryptEcb(LTC_BASE, inBlock, outBlock, WC_AES_BLOCK_SIZE,
-                    key, keySize);
-                wolfSSL_CryptHwMutexUnLock();
-            }
+            ret = wolfSSL_CryptHwMutexLock();
+            if (ret != 0)
+                return ret;
+            LTC_AES_EncryptEcb(LTC_BASE, inBlock, outBlock, WC_AES_BLOCK_SIZE,
+                key, keySize);
+            wolfSSL_CryptHwMutexUnLock();
             return 0;
         }
         #ifdef HAVE_AES_DECRYPT
@@ -816,11 +817,12 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
                 return ret;
 #endif
 
-            if (wolfSSL_CryptHwMutexLock() == 0) {
-                LTC_AES_DecryptEcb(LTC_BASE, inBlock, outBlock, WC_AES_BLOCK_SIZE,
-                    key, keySize, kLTC_EncryptKey);
-                wolfSSL_CryptHwMutexUnLock();
-            }
+            ret = wolfSSL_CryptHwMutexLock();
+            if (ret != 0)
+                return ret;
+            LTC_AES_DecryptEcb(LTC_BASE, inBlock, outBlock, WC_AES_BLOCK_SIZE,
+                key, keySize, kLTC_EncryptKey);
+            wolfSSL_CryptHwMutexUnLock();
             return 0;
         }
         #endif
@@ -1788,15 +1790,17 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
         }
     #endif
 
-        if (wolfSSL_CryptHwMutexLock() == 0) {
-        #ifdef FREESCALE_MMCAU_CLASSIC
-            cau_aes_encrypt(inBlock, (byte*)aes->key, aes->rounds, outBlock);
-        #else
-            MMCAU_AES_EncryptEcb(inBlock, (byte*)aes->key, aes->rounds,
-                                 outBlock);
-        #endif
-            wolfSSL_CryptHwMutexUnLock();
+        {
+            int ret = wolfSSL_CryptHwMutexLock();
+            if (ret != 0)
+                return ret;
         }
+    #ifdef FREESCALE_MMCAU_CLASSIC
+        cau_aes_encrypt(inBlock, (byte*)aes->key, aes->rounds, outBlock);
+    #else
+        MMCAU_AES_EncryptEcb(inBlock, (byte*)aes->key, aes->rounds, outBlock);
+    #endif
+        wolfSSL_CryptHwMutexUnLock();
         return 0;
     }
     #ifdef HAVE_AES_DECRYPT
@@ -1817,15 +1821,17 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
         }
     #endif
 
-        if (wolfSSL_CryptHwMutexLock() == 0) {
-        #ifdef FREESCALE_MMCAU_CLASSIC
-            cau_aes_decrypt(inBlock, (byte*)aes->key, aes->rounds, outBlock);
-        #else
-            MMCAU_AES_DecryptEcb(inBlock, (byte*)aes->key, aes->rounds,
-                                 outBlock);
-        #endif
-            wolfSSL_CryptHwMutexUnLock();
+        {
+            int ret = wolfSSL_CryptHwMutexLock();
+            if (ret != 0)
+                return ret;
         }
+    #ifdef FREESCALE_MMCAU_CLASSIC
+        cau_aes_decrypt(inBlock, (byte*)aes->key, aes->rounds, outBlock);
+    #else
+        MMCAU_AES_DecryptEcb(inBlock, (byte*)aes->key, aes->rounds, outBlock);
+    #endif
+        wolfSSL_CryptHwMutexUnLock();
         return 0;
     }
     #endif /* HAVE_AES_DECRYPT */
@@ -5173,19 +5179,37 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
         if (AESBuffIn == NULL) {
         #if defined (HAVE_THREADX)
             int s1, s2, s3, s4, s5;
-            s5 = tx_byte_allocate(&mp_ncached,(void *)&secDesc,
+            void *pDesc = NULL, *pIn = NULL, *pOut = NULL, *pKey = NULL,
+                 *pReg = NULL;
+            s5 = tx_byte_allocate(&mp_ncached, &pDesc,
                                   sizeof(SECdescriptorType), TX_NO_WAIT);
-            s1 = tx_byte_allocate(&mp_ncached, (void *)&AESBuffIn,
+            s1 = tx_byte_allocate(&mp_ncached, &pIn,
                                   AES_BUFFER_SIZE, TX_NO_WAIT);
-            s2 = tx_byte_allocate(&mp_ncached, (void *)&AESBuffOut,
+            s2 = tx_byte_allocate(&mp_ncached, &pOut,
                                   AES_BUFFER_SIZE, TX_NO_WAIT);
-            s3 = tx_byte_allocate(&mp_ncached, (void *)&secKey,
+            s3 = tx_byte_allocate(&mp_ncached, &pKey,
                                   WC_AES_BLOCK_SIZE*2, TX_NO_WAIT);
-            s4 = tx_byte_allocate(&mp_ncached, (void *)&secReg,
+            s4 = tx_byte_allocate(&mp_ncached, &pReg,
                                   WC_AES_BLOCK_SIZE, TX_NO_WAIT);
 
-            if (s1 || s2 || s3 || s4 || s5)
-                return BAD_FUNC_ARG;
+            if (s1 || s2 || s3 || s4 || s5) {
+                if (s5 == TX_SUCCESS)
+                    tx_byte_release(pDesc);
+                if (s1 == TX_SUCCESS)
+                    tx_byte_release(pIn);
+                if (s2 == TX_SUCCESS)
+                    tx_byte_release(pOut);
+                if (s3 == TX_SUCCESS)
+                    tx_byte_release(pKey);
+                if (s4 == TX_SUCCESS)
+                    tx_byte_release(pReg);
+                return MEMORY_E;
+            }
+            secDesc = (volatile SECdescriptorType*)pDesc;
+            AESBuffOut = (unsigned char*)pOut;
+            secKey = (byte*)pKey;
+            secReg = (byte*)pReg;
+            AESBuffIn = (unsigned char*)pIn;
         #else
             #warning "Allocate non-Cache buffers"
         #endif
@@ -7333,7 +7357,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         }
 #endif
 
-        wc_LockMutex(&Mutex_AesSEC);
+        if (wc_LockMutex(&Mutex_AesSEC) != 0)
+            return BAD_MUTEX_E;
 
         /* Set descriptor for SEC */
         secDesc->length1 = 0x0;
@@ -7410,6 +7435,7 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
             po += size;
         }
 
+        ForceZero(secKey, secDesc->length3);
         wc_UnLockMutex(&Mutex_AesSEC);
         return 0;
     }
