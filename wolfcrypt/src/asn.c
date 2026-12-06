@@ -14495,6 +14495,7 @@ static int GetCertKey(DecodedCert* cert, const byte* source, word32* inOutIdx,
 #endif
     int ret = 0;
     int length;
+    byte absentParams = TRUE;
 
     /* Validate parameters. */
     if (source == NULL) {
@@ -14517,11 +14518,13 @@ static int GetCertKey(DecodedCert* cert, const byte* source, word32* inOutIdx,
     maxIdx = srcIdx + (word32)length;
 
     /* Decode the algorithm identifier for the key. */
-    if (GetAlgoId(source, &srcIdx, &cert->keyOID, oidKeyType, maxIdx) < 0) {
+    if (GetAlgoIdEx(source, &srcIdx, &cert->keyOID, oidKeyType, maxIdx,
+                    &absentParams) < 0) {
         return ASN_PARSE_E;
     }
 
     (void)length;
+    (void)absentParams;
 
     /* Parse each type of public key. */
     switch (cert->keyOID) {
@@ -14593,22 +14596,38 @@ static int GetCertKey(DecodedCert* cert, const byte* source, word32* inOutIdx,
     #ifdef HAVE_ED25519
         case ED25519k:
             cert->pkCurveOID = ED25519k;
+            /* RFC 8410: AlgorithmIdentifier parameters must be absent. */
+            if (!absentParams) {
+                return ASN_PARSE_E;
+            }
             ret = StoreKey(cert, source, &srcIdx, maxIdx);
             break;
     #endif /* HAVE_ED25519 */
     #ifdef HAVE_ED448
         case ED448k:
             cert->pkCurveOID = ED448k;
+            /* RFC 8410: AlgorithmIdentifier parameters must be absent. */
+            if (!absentParams) {
+                return ASN_PARSE_E;
+            }
             ret = StoreKey(cert, source, &srcIdx, maxIdx);
             break;
     #endif /* HAVE_ED448 */
     #ifdef HAVE_FALCON
         case FALCON_LEVEL1k:
             cert->pkCurveOID = FALCON_LEVEL1k;
+            /* Falcon: AlgorithmIdentifier parameters must be absent. */
+            if (!absentParams) {
+                return ASN_PARSE_E;
+            }
             ret = StoreKey(cert, source, &srcIdx, maxIdx);
             break;
         case FALCON_LEVEL5k:
             cert->pkCurveOID = FALCON_LEVEL5k;
+            /* Falcon: AlgorithmIdentifier parameters must be absent. */
+            if (!absentParams) {
+                return ASN_PARSE_E;
+            }
             ret = StoreKey(cert, source, &srcIdx, maxIdx);
             break;
     #endif /* HAVE_FALCON */
@@ -14622,6 +14641,10 @@ static int GetCertKey(DecodedCert* cert, const byte* source, word32* inOutIdx,
         case ML_DSA_65k:
         case ML_DSA_87k:
             cert->pkCurveOID = cert->keyOID;
+            /* RFC 9881: AlgorithmIdentifier parameters must be absent. */
+            if (!absentParams) {
+                return ASN_PARSE_E;
+            }
             ret = StoreKey(cert, source, &srcIdx, maxIdx);
             break;
     #endif /* WOLFSSL_HAVE_MLDSA */
@@ -14643,6 +14666,10 @@ static int GetCertKey(DecodedCert* cert, const byte* source, word32* inOutIdx,
         case ML_KEM_768k:
         case ML_KEM_1024k:
             cert->pkCurveOID = cert->keyOID;
+            /* RFC 9935: AlgorithmIdentifier parameters must be absent. */
+            if (!absentParams) {
+                return ASN_PARSE_E;
+            }
             ret = StoreKey(cert, source, &srcIdx, maxIdx);
             break;
     #endif /* WOLFSSL_HAVE_MLKEM && !WOLFSSL_MLKEM_NO_ASN1 */
@@ -14660,6 +14687,10 @@ static int GetCertKey(DecodedCert* cert, const byte* source, word32* inOutIdx,
         case SLH_DSA_SHA2_192Sk:
         case SLH_DSA_SHA2_256Sk:
             cert->pkCurveOID = cert->keyOID;
+            /* FIPS 205: AlgorithmIdentifier parameters must be absent. */
+            if (!absentParams) {
+                return ASN_PARSE_E;
+            }
             ret = StoreKey(cert, source, &srcIdx, maxIdx);
             break;
     #endif /* WOLFSSL_HAVE_SLHDSA */
