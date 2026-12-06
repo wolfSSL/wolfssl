@@ -207,7 +207,10 @@ jobs:
            "configure": ["--enable-lms", "--enable-xmss", "--enable-pkcs11", "CPPFLAGS=-DWOLF_CRYPTO_CB_KEYGEN_SW_FALLBACK"]},
           {"name": "setkey", "minutes": 4.0,
            "comment": "--enable-cryptocbutils enables all cryptocb utilities (COPY/FREE/SETKEY/EXPORT_KEY/KEYSTORE); WOLF_CRYPTO_CB_SETKEY is what lets test_wc_CryptoCb_TLS_CBC_HMAC run -- a TLS 1.2 CBC MtE handshake whose record HMAC is computed by a key-owning callback, the only config exercising the TLS_hmac update/final routing. No ONLY_* strip, so the device's software HMAC keeps its providers.",
-           "configure": ["--enable-cryptocbutils"]}
+           "configure": ["--enable-cryptocbutils"]},
+          {"name": "sha512-no-fallback", "minutes": 4.0,
+           "comment": "WOLF_CRYPTO_CB_NO_SHA512_FALLBACK without WOLF_CRYPTO_CB_ONLY_SHA512: variant updates and finals (SHA-384, SHA-512/224, SHA-512/256) must dispatch under their variant hash type rather than falling back to generic WC_HASH_TYPE_SHA512. Exercises test_wc_sha512_cryptocb_no_fallback with software fallback intact.",
+           "configure": ["CPPFLAGS=-DWOLF_CRYPTO_CB_NO_SHA512_FALLBACK"]}
           ]}
           EOF
           .github/scripts/parallel-make-check.py \
