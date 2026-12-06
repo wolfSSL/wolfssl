@@ -11329,6 +11329,8 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
         #ifndef WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ
             pqc_kse->privKey = NULL;
         #else
+            /* ProcessPqcClient_ex may have freed and cleared pqc_kse->key. */
+            keyShareEntry->privKey = (byte*)pqc_kse->key;
             pqc_kse->key = NULL;
         #endif
         }
