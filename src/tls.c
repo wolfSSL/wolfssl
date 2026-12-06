@@ -10969,10 +10969,10 @@ static int TLSX_KeyShare_ProcessPqcClient_ex(WOLFSSL* ssl,
         }
         if (ret == 0) {
             ret = mlkem_id2type(keyShareEntry->group, &type);
-        }
-        if (ret != 0) {
-            WOLFSSL_MSG("Invalid PQC algorithm specified.");
-            ret = BAD_FUNC_ARG;
+            if (ret != 0) {
+                WOLFSSL_MSG("Invalid PQC algorithm specified.");
+                ret = BAD_FUNC_ARG;
+            }
         }
         if (ret == 0) {
             ret = wc_MlKemKey_Init(kem, type, ssl->heap, ssl->devId);
@@ -11146,6 +11146,9 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
             if (pqc_kse->key == NULL) {
                 WOLFSSL_MSG("GenPqcKey memory error");
                 ret = MEMORY_E;
+            }
+            else {
+                XMEMSET(pqc_kse->key, 0, sizeof(MlKemKey));
             }
         }
         if (ret == 0) {
@@ -11770,12 +11773,15 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
             WOLFSSL_MSG("GenPqcKey memory error");
             ret = MEMORY_E;
         }
+        else {
+            XMEMSET(kemKey, 0, sizeof(MlKemKey));
+        }
         if (ret == 0) {
             ret = mlkem_id2type(keyShareEntry->group, &type);
-        }
-        if (ret != 0) {
-            WOLFSSL_MSG("Invalid PQC algorithm specified.");
-            ret = BAD_FUNC_ARG;
+            if (ret != 0) {
+                WOLFSSL_MSG("Invalid PQC algorithm specified.");
+                ret = BAD_FUNC_ARG;
+            }
         }
         if (ret == 0) {
             ret = wc_MlKemKey_Init(kemKey, type, ssl->heap, ssl->devId);
@@ -11932,12 +11938,15 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
             WOLFSSL_MSG("GenPqcKey memory error");
             ret = MEMORY_E;
         }
+        else {
+            XMEMSET(pqc_kse->key, 0, sizeof(MlKemKey));
+        }
         if (ret == 0) {
             ret = mlkem_id2type(pqc_kse->group, &type);
-        }
-        if (ret != 0) {
-            WOLFSSL_MSG("Invalid PQC algorithm specified.");
-            ret = BAD_FUNC_ARG;
+            if (ret != 0) {
+                WOLFSSL_MSG("Invalid PQC algorithm specified.");
+                ret = BAD_FUNC_ARG;
+            }
         }
         if (ret == 0) {
             ret = wc_MlKemKey_Init((MlKemKey*)pqc_kse->key, type,
