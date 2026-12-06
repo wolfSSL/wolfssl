@@ -93,8 +93,8 @@ jobs:
             SKIP_LTESTS: >-
               exit-status rekey multiplex forward-control channel-timeout
               connection-timeout
-          - git_ref: 'V_10_6_P1'
-            osp_ver: '10.6p1'
+          - git_ref: 'V_10_6_P2'
+            osp_ver: '10.6p2'
             SKIP_LTESTS: >-
               exit-status rekey multiplex forward-control channel-timeout
               connection-timeout
