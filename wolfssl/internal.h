@@ -2534,6 +2534,7 @@ WOLFSSL_TEST_VIS int  wolfssl_local_MatchDomainName(const char* pattern,
                                                     word32 strLen,
                                                     unsigned int flags);
 #if !defined(NO_CERTS) && !defined(NO_ASN)
+WOLFSSL_LOCAL int  GetCertKeySz(const DecodedCert* cert);
 WOLFSSL_LOCAL int  CheckForAltNames(DecodedCert* dCert, const char* domain,
                                     word32 domainLen, int* checkCN,
                                     unsigned int flags, byte isIP);

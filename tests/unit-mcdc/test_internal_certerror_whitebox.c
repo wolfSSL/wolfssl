@@ -108,7 +108,7 @@ static void wb_cert_fatal_alert(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 
 /* ----------------------------------------------- ProcessPeerCertCheckKey */
 
-static void wb_check_key_size(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
+static int wb_check_key_size(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
     /* One entry per key algorithm the switch names, so each arm is entered. */
     static const int kOids[] = {
@@ -132,10 +132,18 @@ static void wb_check_key_size(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     /* The size relative to the configured minimum, and the negative sentinel
      * that a working configuration never sets. */
     static const int kMins[] = { -1, 0, 1024, 4096 };
+    /* RSAPublicKey with a one-byte modulus, so the RSA arm reads a size. */
+    static const byte kRsaPub[] = {
+        0x30, 0x06, 0x02, 0x01, 0x7f, 0x02, 0x01, 0x03
+    };
     ProcPeerCertArgs args;
     DecodedCert dCert;
     size_t o, m;
     int verifyNone;
+#if !defined(NO_RSA) || defined(HAVE_ECC)
+    int ret;
+#endif
+    int failed = 0;
 
     for (verifyNone = 0; verifyNone < 2; verifyNone++) {
         for (o = 0; o < sizeof(kOids) / sizeof(kOids[0]); o++) {
@@ -150,13 +158,51 @@ static void wb_check_key_size(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
                 ssl->options.minRsaKeySz = kMins[m];
                 ssl->options.minEccKeySz = kMins[m];
                 dCert.keyOID = kOids[o];
-                dCert.pubKeySize = 2048;
+                dCert.publicKey = kRsaPub;
+                dCert.pubKeySize = (word32)sizeof(kRsaPub);
+            #ifdef HAVE_ECC
+                dCert.pkCurveOID = ECC_SECP256R1_OID;
+            #endif
                 args.dCert = &dCert;
                 (void)ProcessPeerCertCheckKey(ssl, &args);
                 g_checks++;
+            #ifndef NO_RSA
+                /* A key the RSA decoder rejects reports the decode error. */
+                dCert.pubKeySize = 1;
+                ret = ProcessPeerCertCheckKey(ssl, &args);
+                if (kOids[o] == RSAk && !verifyNone && (ret == 0 ||
+                        ret == WC_NO_ERR_TRACE(RSA_KEY_SIZE_E))) {
+                    failed = 1;
+                }
+                dCert.pubKeySize = (word32)sizeof(kRsaPub);
+                g_checks++;
+            #endif
+            #ifdef HAVE_ECC
+                /* A curve OID sum the build lacks skips the check. */
+                dCert.pkCurveOID = 1;
+                ret = ProcessPeerCertCheckKey(ssl, &args);
+                if (kOids[o] == ECDSAk && ret != 0) {
+                    failed = 1;
+                }
+                g_checks++;
+            #endif
+            #if defined(HAVE_ECC) && defined(WOLFSSL_CUSTOM_CURVES)
+                /* An explicit curve, sized and then unsized, which skips. */
+                dCert.pkCurveOID = 0;
+                dCert.pkCurveSize = 32;
+                (void)ProcessPeerCertCheckKey(ssl, &args);
+                g_checks++;
+                dCert.pkCurveSize = 0;
+                ret = ProcessPeerCertCheckKey(ssl, &args);
+                if (kOids[o] == ECDSAk && ret != 0) {
+                    failed = 1;
+                }
+                g_checks++;
+            #endif
             }
         }
     }
+    return failed;
 }
 
 #if !defined(NO_ASN) && !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
@@ -448,8 +494,11 @@ int main(void)
     }
 
     wb_cert_fatal_alert(ssl, ctx);
-    wb_check_key_size(ssl, ctx);
     failed = 0;
+    if (wb_check_key_size(ssl, ctx)) {
+        puts("internal certerror white-box: unexpected key size result");
+        failed = 1;
+    }
 #ifndef NO_WOLFSSL_CLIENT
     if (wb_verify_context(ctx)) {
         puts("internal certerror white-box: unexpected verify context");

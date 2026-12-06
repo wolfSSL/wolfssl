@@ -16492,6 +16492,61 @@ int wolfssl_local_MatchDomainName(const char* pattern, int patternLen,
 }
 
 
+/* Get the size in bytes of a certificate's RSA modulus or ECC curve.
+ *
+ * @param [in] cert  Decoded certificate.
+ * @return  Key size in bytes on success.
+ * @return  NOT_COMPILED_IN when the build has no size for the ECC curve.
+ * @return  Other negative when the key cannot be decoded or is not RSA or ECC.
+ */
+int GetCertKeySz(const DecodedCert* cert)
+{
+    int keySz = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#ifndef NO_RSA
+    word32 idx = 0;
+    word32 nSz = 0;
+#endif
+
+    switch (cert->keyOID) {
+#ifndef NO_RSA
+    #ifdef WC_RSA_PSS
+        case RSAPSSk:
+    #endif
+        case RSAk:
+            keySz = wc_RsaPublicKeyDecode_ex(cert->publicKey, &idx,
+                cert->pubKeySize, NULL, &nSz, NULL, NULL);
+            if (keySz == 0) {
+                keySz = (int)nSz;
+            }
+            break;
+#endif /* !NO_RSA */
+#ifdef HAVE_ECC
+        case ECDSAk:
+        #ifdef WOLFSSL_CUSTOM_CURVES
+            if ((cert->pkCurveOID == 0) && (cert->pkCurveSize != 0)) {
+                keySz = cert->pkCurveSize;
+                break;
+            }
+        #endif
+            if (cert->pkCurveOID == 0) {
+                /* The original ASN parser records no size for explicit
+                 * parameters. */
+                keySz = WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+                break;
+            }
+            keySz = wc_ecc_get_oid(cert->pkCurveOID, NULL, NULL);
+            if (keySz >= 0) {
+                keySz = wc_ecc_get_curve_size_from_id(keySz);
+            }
+            break;
+#endif /* HAVE_ECC */
+        default:
+            break;
+    }
+
+    return keySz;
+}
+
 /* Check that alternative names, if they exists, match the domain.
  * Fail if there are wild patterns and they didn't match.
  * Check the common name if no alternative names matched.
@@ -19486,6 +19541,9 @@ PRAGMA_GCC_DIAG_POP
 static int ProcessPeerCertCheckKey(WOLFSSL* ssl, ProcPeerCertArgs* args)
 {
     int ret = 0;
+#if !defined(NO_RSA) || defined(HAVE_ECC)
+    int keySz;
+#endif
 
     if (ssl->options.verifyNone) {
         return ret;
@@ -19497,9 +19555,13 @@ static int ProcessPeerCertCheckKey(WOLFSSL* ssl, ProcPeerCertArgs* args)
         case RSAPSSk:
         #endif
         case RSAk:
+            keySz = GetCertKeySz(args->dCert);
+            if (keySz < 0) {
+                ret = keySz;
+                break;
+            }
             if (ssl->options.minRsaKeySz < 0 ||
-                    args->dCert->pubKeySize <
-                     (word16)ssl->options.minRsaKeySz) {
+                    keySz < ssl->options.minRsaKeySz) {
                 WOLFSSL_MSG(
                     "RSA key size in cert chain error");
                 ret = RSA_KEY_SIZE_E;
@@ -19509,9 +19571,13 @@ static int ProcessPeerCertCheckKey(WOLFSSL* ssl, ProcPeerCertArgs* args)
     #endif /* !NO_RSA */
     #ifdef HAVE_ECC
         case ECDSAk:
+            keySz = GetCertKeySz(args->dCert);
+            if (keySz == WC_NO_ERR_TRACE(NOT_COMPILED_IN)) {
+                /* A curve the build cannot size is not checked. */
+                break;
+            }
             if (ssl->options.minEccKeySz < 0 ||
-                    args->dCert->pubKeySize <
-                     (word16)ssl->options.minEccKeySz) {
+                    keySz < ssl->options.minEccKeySz) {
                 WOLFSSL_MSG(
                     "ECC key size in cert chain error");
                 ret = ECC_KEY_SIZE_E;

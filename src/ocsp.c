@@ -878,6 +878,13 @@ WOLFSSL_OCSP_CERTID* wolfSSL_OCSP_cert_to_id(
 
     WC_ALLOC_VAR_EX(cert, DecodedCert, 1, cm->heap, DYNAMIC_TYPE_DCERT,
         goto out);
+    /* Only the issuer's name and key hash are used, so no key size policy. */
+#ifndef NO_RSA
+    cm->minRsaKeySz = 0;
+#endif
+#ifdef HAVE_ECC
+    cm->minEccKeySz = 0;
+#endif
 
     ret = AllocDer(&derCert, issuer->derCert->length,
         issuer->derCert->type, NULL);

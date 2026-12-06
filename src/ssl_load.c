@@ -1834,9 +1834,6 @@ static int ProcessBufferCertPublicKey(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
     int ret = 0;
     byte keyType = 0;
     int keySz = 0;
-#ifndef NO_RSA
-    word32 idx;
-#endif
     if (ctx == NULL && ssl == NULL) {
         return BAD_FUNC_ARG;
     }
@@ -1849,11 +1846,12 @@ static int ProcessBufferCertPublicKey(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
     #endif
         case RSAk:
             keyType = rsa_sa_algo;
-            /* Determine RSA key size by parsing public key */
-            idx = 0;
-            ret = wc_RsaPublicKeyDecode_ex(cert->publicKey, &idx,
-                cert->pubKeySize, NULL, (word32*)&keySz, NULL, NULL);
-            if ((ret == 0) && checkKeySz) {
+            keySz = GetCertKeySz(cert);
+            if (keySz < 0) {
+                ret = keySz;
+                keySz = 0;
+            }
+            else if (checkKeySz) {
                 ret = CHECK_KEY_SZ(ssl ? ssl->options.minRsaKeySz :
                     ctx->minRsaKeySz, RSA_MAX_SIZE / 8, keySz, RSA_KEY_SIZE_E);
             }
@@ -1876,17 +1874,7 @@ static int ProcessBufferCertPublicKey(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
     #ifdef HAVE_ECC
         case ECDSAk:
             keyType = ecc_dsa_sa_algo;
-            /* Determine ECC key size based on curve */
-        #ifdef WOLFSSL_CUSTOM_CURVES
-            if ((cert->pkCurveOID == 0) && (cert->pkCurveSize != 0)) {
-                keySz = cert->pkCurveSize;
-            }
-            else
-        #endif
-            {
-                keySz = wc_ecc_get_curve_size_from_id(wc_ecc_get_oid(
-                    cert->pkCurveOID, NULL, NULL));
-            }
+            keySz = GetCertKeySz(cert);
 
             if (checkKeySz) {
                 ret = CHECK_KEY_SZ(ssl ? ssl->options.minEccKeySz :
@@ -2076,7 +2064,7 @@ static int ProcessBufferCertPublicKey(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         ssl->buffers.keyType = keyType;
         ssl->buffers.keySz = keySz;
     }
-    else {
+    else if (ctx != NULL) {
         ctx->privateKeyType = keyType;
         ctx->privateKeySz = keySz;
     }

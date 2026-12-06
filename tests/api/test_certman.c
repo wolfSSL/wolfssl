@@ -392,12 +392,21 @@ int test_wolfSSL_CertManager_CA_min_key_size(void)
         int error;
     } cases[] = {
 #ifndef NO_RSA
-        { "./certs/ca-cert.der", wolfSSL_CTX_SetMinRsaKey_Sz, 4096, 2048,
+        { "./certs/ca-cert.der", wolfSSL_CTX_SetMinRsaKey_Sz, 2056, 2048,
             WC_NO_ERR_TRACE(RSA_KEY_SIZE_E) },
 #endif
 #ifdef HAVE_ECC
-        { "./certs/ca-ecc-cert.der", wolfSSL_CTX_SetMinEccKey_Sz, 1024, 256,
+#if !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+        { "./certs/ca-ecc-cert.der", wolfSSL_CTX_SetMinEccKey_Sz, 264, 256,
             WC_NO_ERR_TRACE(ECC_KEY_SIZE_E) },
+#endif
+#if !defined(HAVE_ECC384) && !defined(HAVE_ALL_CURVES) && \
+    defined(WOLFSSL_ASN_TEMPLATE)
+        /* P-384 is compiled out, so the CA has no size to check. */
+        { "./certs/ca-ecc384-cert.der", wolfSSL_CTX_SetMinEccKey_Sz, 392,
+            256, WOLFSSL_SUCCESS },
+#endif
 #ifdef HAVE_ED25519
         { "./certs/ed25519/ca-ed25519.der", wolfSSL_CTX_SetMinEccKey_Sz, 264,
             256, WC_NO_ERR_TRACE(ECC_KEY_SIZE_E) },
@@ -407,10 +416,12 @@ int test_wolfSSL_CertManager_CA_min_key_size(void)
             456, WC_NO_ERR_TRACE(ECC_KEY_SIZE_E) },
 #endif
 #endif
+        /* Ends the list, which a build may leave with no other row. */
+        { NULL, NULL, 0, 0, 0 }
     };
     size_t i;
 
-    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    for (i = 0; cases[i].path != NULL; i++) {
         WOLFSSL_CTX* ctx = NULL;
         byte* cert = NULL;
         size_t length = 0;
