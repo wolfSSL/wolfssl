@@ -4446,30 +4446,41 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
 #if !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_VERIFY_INLINE) && \
     !defined(WOLFSSL_NO_MALLOC)
                 if (rsa_type == RSA_PRIVATE_DECRYPT) {
-                    word32 i = 0;
                     word32 j;
-                    int start = (int)((size_t)pad - (size_t)key->data);
+                    word32 s;
+                    word32 step;
+                    word32 start = (word32)((size_t)pad -
+                                            (size_t)key->data);
                     /* Message can't exceed dataLen; keeps int math safe. */
                     word32 copyLen = (outLen < key->dataLen) ? outLen :
                                                                key->dataLen;
-                    /* Unpad returns 0 on failure: make the copy range empty
-                     * then. */
-                    int end = start + ctMaskSelInt(ctMaskGT(ret, 0),
-                                                   (int)copyLen, 0);
 
                     /* outLen is public: no capacity means no store at all. */
                     if (copyLen > 0) {
-                        for (j = 0; j < key->dataLen; j++) {
-                            byte inRange = ctMaskGTE((int)j, start);
+                        /* Move the message to the front one bit of start at
+                         * a time, so no index depends on where it starts. */
+                        for (s = 0, step = 1; step < key->dataLen;
+                             s++, step <<= 1) {
+                            byte move = (byte)ctHide32(0U -
+                                            (ctHide32(start >> s) & 1U));
+                            byte stay = (byte)~move;
 
-                            /* out[i] = key->data[j] when start <= j < end,
-                             * else unchanged. */
-                            out[i] = ctMaskSel(
-                                (byte)(inRange & ctMaskLT((int)j, end)),
-                                key->data[j], out[i]);
-                            /* Next output byte, stopping on the last one. */
-                            i += (word32)(inRange &
-                                          ctMaskLT((int)j, end - 1) & 1);
+                            for (j = 0; j + step < key->dataLen; j++) {
+                                key->data[j] = (byte)(
+                                    (key->data[j] & stay) |
+                                    (key->data[j + step] & move));
+                            }
+                        }
+                        for (j = 0; j < copyLen; j++) {
+                            /* Unpad returns 0 on failure: nothing taken. */
+                            byte take = ctMaskLT((int)j, ret);
+                            /* Hidden so compilers can't rewrite the select. */
+                            byte keep = (byte)ctHide32((word32)(byte)~take);
+
+                            /* out[j] = message byte j when j < ret, else
+                             * unchanged. */
+                            out[j] = (byte)((out[j] & keep) |
+                                            (key->data[j] & take));
                         }
                     }
                 }

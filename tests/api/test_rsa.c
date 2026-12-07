@@ -1082,18 +1082,30 @@ int test_wc_RsaPublicEncryptDecrypt(void)
     int          bits = TEST_RSA_BITS;
     const word32 cipherLen = TEST_RSA_BYTES;
     word32 cipherLenResult = cipherLen;
+    /* Message offsets in the decrypted block covering each bit of a shift. */
+    static const word32 msgStarts[] = { 11, 12, 15, 16, 31, 32, 63, 64,
+                                        127, 128, 255 };
+    word32 msgSz;
+    word32 i;
+    word32 j;
     WC_DECLARE_VAR(in, byte, TEST_STRING_SZ, NULL);
     WC_DECLARE_VAR(plain, byte, TEST_STRING_SZ, NULL);
     WC_DECLARE_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
+    WC_DECLARE_VAR(msg, byte, TEST_RSA_BYTES, NULL);
+    WC_DECLARE_VAR(out, byte, TEST_RSA_BYTES, NULL);
 
     WC_ALLOC_VAR(in, byte, TEST_STRING_SZ, NULL);
     WC_ALLOC_VAR(plain, byte, TEST_STRING_SZ, NULL);
     WC_ALLOC_VAR(cipher, byte, TEST_RSA_BYTES, NULL);
+    WC_ALLOC_VAR(msg, byte, TEST_RSA_BYTES, NULL);
+    WC_ALLOC_VAR(out, byte, TEST_RSA_BYTES, NULL);
 
 #ifdef WC_DECLARE_VAR_IS_HEAP_ALLOC
     ExpectNotNull(in);
     ExpectNotNull(plain);
     ExpectNotNull(cipher);
+    ExpectNotNull(msg);
+    ExpectNotNull(out);
 #endif
     ExpectNotNull(XMEMCPY(in, inStr, inLen));
 
@@ -1150,9 +1162,36 @@ int test_wc_RsaPublicEncryptDecrypt(void)
     }
 #endif /* !HAVE_SELFTEST && (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) */
 
+    /* Each length puts the message at the front of out. */
+    for (i = 0; i < (word32)(sizeof(msgStarts) / sizeof(msgStarts[0])); i++) {
+        if (EXPECT_FAIL() || msgStarts[i] >= cipherLen)
+            break;
+        msgSz = cipherLen - msgStarts[i];
+        for (j = 0; j < msgSz; j++) {
+            msg[j] = (byte)(0x3c + 7 * j);
+        }
+        for (j = 0; j < cipherLen; j++) {
+            out[j] = (byte)(0xa5 + j);
+        }
+        ExpectIntEQ(wc_RsaPublicEncrypt(msg, msgSz, cipher, cipherLen, &key,
+            &rng), (int)cipherLen);
+        ExpectIntEQ(wc_RsaPrivateDecrypt(cipher, cipherLen, out, cipherLen,
+            &key), (int)msgSz);
+        ExpectBufEQ(out, msg, msgSz);
+    #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+        !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_RSA_VERIFY_INLINE)
+        j = msgSz;
+        while (j < cipherLen && out[j] == (byte)(0xa5 + j))
+            j++;
+        ExpectIntEQ(j, cipherLen);
+    #endif
+    }
+
     WC_FREE_VAR(in, NULL);
     WC_FREE_VAR(plain, NULL);
     WC_FREE_VAR(cipher, NULL);
+    WC_FREE_VAR(msg, NULL);
+    WC_FREE_VAR(out, NULL);
     DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
 #endif
