@@ -2563,11 +2563,19 @@ static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
 
 /* Retain a certificate that AddCA() rejected as an issuer so that store
  * enumeration still returns it. It is not added to the CertManager, so it
- * cannot act as an issuer. store->nonCaCerts is guarded by cm->caLock, so this
- * is as safe to call concurrently as adding a CA. The same cert may also be,
- * or later become, a CertManager signer (AddCA() checks CA status before
- * looking for duplicates, and SSL_CTX_load_verify_locations() adds without
- * checking CA status); enumeration and X509_CA_num() then list it once. */
+ * cannot act as an issuer. That includes signing CRLs and OCSP responses:
+ * those signer lookups search only CertManager signers, so a dedicated CRL
+ * signer (cRLSign without keyCertSign) or a delegated OCSP responder held here
+ * is not used. OpenSSL does not take these signers from an X509_STORE either.
+ * An application that trusts such a signer directly must load it with
+ * wolfSSL_CTX_load_verify_locations() or wolfSSL_CertManagerLoadCA(), which
+ * trust it for every purpose, certificate issuing included.
+ *
+ * store->nonCaCerts is guarded by cm->caLock, so this is as safe to call
+ * concurrently as adding a CA. The same cert may also be, or later become, a
+ * CertManager signer (AddCA() checks CA status before looking for duplicates,
+ * and SSL_CTX_load_verify_locations() adds without checking CA status);
+ * enumeration and X509_CA_num() then list it once. */
 static int X509StoreKeepNonCa(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
 {
     int ret = WOLFSSL_SUCCESS;

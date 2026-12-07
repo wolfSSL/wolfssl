@@ -6867,7 +6867,19 @@ int wolfSSL_X509_get_signature(WOLFSSL_X509* x509, unsigned char* buf, int* bufS
 /*!
     \ingroup CertsKeys
 
-    \brief This function adds a certificate to the WOLFSSL_X509_STRE structure.
+    \brief This function adds a certificate to the WOLFSSL_X509_STORE structure.
+
+    A self-signed certificate (its own key verifies its signature) is added
+    as a trust anchor. Any other certificate can only act as an issuer if it
+    is a CA (basicConstraints CA:TRUE) and its keyUsage, if present, includes
+    keyCertSign. As in OpenSSL, a certificate that fails these checks is still
+    accepted and listed by the store enumeration functions, but it is not used
+    to verify anything. In particular it is not used to verify CRLs or OCSP
+    responses, so a dedicated CRL signing certificate or a delegated OCSP
+    responder certificate added here has no effect. Load such a certificate
+    with wolfSSL_CTX_load_verify_locations() or wolfSSL_CertManagerLoadCA()
+    instead, which trust it for every purpose, including issuing
+    certificates.
 
     \return SSL_SUCCESS If certificate is added successfully.
     \return SSL_FATAL_ERROR: If certificate is not added successfully.
