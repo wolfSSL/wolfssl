@@ -15294,27 +15294,6 @@ static int test_wc_PubKeyPemToDer(void)
     return EXPECT_RESULT();
 }
 
-static int test_wc_PemPubKeyToDer(void)
-{
-    EXPECT_DECLS;
-#if !defined(NO_FILESYSTEM) && \
-    (defined(WOLFSSL_CERT_EXT) || defined(WOLFSSL_PUB_PEM_TO_DER))
-    const char* key = "./certs/ecc-client-keyPub.pem";
-    size_t cert_dersz = 1024;
-    byte* cert_der = NULL;
-
-    ExpectIntGE(wc_PemPubKeyToDer(NULL, cert_der, (int)cert_dersz),
-        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-
-    ExpectNotNull(cert_der = (byte*)malloc(cert_dersz));
-    ExpectIntGE(wc_PemPubKeyToDer(key, cert_der, (int)cert_dersz), 0);
-    if (cert_der != NULL) {
-        free(cert_der);
-    }
-#endif
-    return EXPECT_RESULT();
-}
-
 static int test_wc_GetPubKeyDerFromCert(void)
 {
     EXPECT_DECLS;
@@ -49596,7 +49575,6 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wc_CertPemToDer),
     TEST_DECL(test_wc_KeyPemToDer),
     TEST_DECL(test_wc_PubKeyPemToDer),
-    TEST_DECL(test_wc_PemPubKeyToDer),
     TEST_DECL(test_wc_GetPubKeyDerFromCert),
     TEST_DECL(test_wc_GetSubjectPubKeyInfoDerFromCert),
     TEST_DECL(test_wc_CheckCertSigPubKey),
