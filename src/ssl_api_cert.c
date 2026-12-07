@@ -2187,7 +2187,9 @@ long wolfSSL_get_verify_result(const WOLFSSL *ssl)
          * successful verification (X509_V_OK is 0). */
         ret = WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION;
     }
-    else if (TLS13_PHA_CERT_UNPROVEN(ssl)) {
+    else if (TLS13_PHA_CERT_UNPROVEN(ssl) &&
+            ssl->peerVerifyRet == WOLFSSL_X509_V_OK) {
+        /* A failure already recorded for the certificate is reported as is. */
         ret = WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION;
     }
     else {

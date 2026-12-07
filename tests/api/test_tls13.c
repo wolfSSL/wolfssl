@@ -4454,6 +4454,61 @@ int test_tls13_pha_cert_only(void)
     return EXPECT_RESULT();
 }
 
+/* A post-handshake certificate the server rejects keeps its own verification
+ * result; only one still waiting for its Finished reports the generic one. */
+int test_tls13_pha_rejected_cert_result(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char buf[16];
+    long result;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    /* The server is given no CA for the client's certificate. */
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_POST_HANDSHAKE, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_verify_result(ssl_s), WOLFSSL_X509_V_OK);
+
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), -1);
+    ExpectIntNE(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    result = wolfSSL_get_verify_result(ssl_s);
+    ExpectIntNE(result, WOLFSSL_X509_V_OK);
+    ExpectIntNE(result, WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION);
+    if (ssl_s != NULL)
+        ExpectIntEQ(result, (long)ssl_s->peerVerifyRet);
+#ifdef KEEP_PEER_CERT
+    ExpectNull(wolfSSL_get_peer_certificate(ssl_s));
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A DTLS 1.3 server finishing a post-handshake round in wolfSSL_accept()
  * acknowledges the client's flight, so the client stops retransmitting it. */
 int test_dtls13_pha_accept_ack(void)
@@ -4495,7 +4550,9 @@ int test_dtls13_pha_accept_ack(void)
         test_ctx.s_msg_count = i + 1;
         ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), -1);
         ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        /* Reading the last visible datagram resets both. */
         test_ctx.s_msg_count = msgCount;
+        test_ctx.s_msg_pos = i + 1;
     }
     if (ssl_s != NULL)
         ExpectTrue(TLS13_PHA_CERT_UNPROVEN(ssl_s));
@@ -4513,6 +4570,94 @@ int test_dtls13_pha_accept_ack(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Datagrams are not ordered, so client data may reach a DTLS 1.3 server in
+ * the middle of a post-handshake round. It is read, by wolfSSL_read() alone
+ * or after wolfSSL_accept() reports it, and the round then completes. */
+int test_dtls13_pha_app_data_in_round(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    const char msg[] = "client data";
+    char buf[32];
+    int viaAccept;
+    int msgCount;
+    int i;
+
+    for (viaAccept = 0; viaAccept < 2 && EXPECT_SUCCESS(); viaAccept++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method),
+            0);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile,
+            NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+
+        /* The server reads the client's datagrams up to its Certificate. */
+        for (i = test_ctx.s_msg_pos; i < test_ctx.s_msg_count - 1 &&
+                ssl_s != NULL && !TLS13_PHA_CERT_UNPROVEN(ssl_s); i++) {
+            msgCount = test_ctx.s_msg_count;
+            test_ctx.s_msg_count = i + 1;
+            ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            test_ctx.s_msg_count = msgCount;
+            test_ctx.s_msg_pos = i + 1;
+        }
+        if (ssl_s != NULL)
+            ExpectTrue(TLS13_PHA_CERT_UNPROVEN(ssl_s));
+        /* The data overtakes the rest of the client's flight. */
+        ExpectIntLT(i, test_ctx.s_msg_count - 1);
+        ExpectIntEQ(test_memio_move_message(&test_ctx, 0,
+            test_ctx.s_msg_count - 1, i), 0);
+
+        if (viaAccept) {
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WC_NO_ERR_TRACE(APP_DATA_READY));
+        }
+        XMEMSET(buf, 0, sizeof(buf));
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectStrEQ(buf, msg);
+        if (ssl_s != NULL)
+            ExpectTrue(TLS13_PHA_CERT_UNPROVEN(ssl_s));
+
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        if (ssl_s != NULL)
+            ExpectFalse(TLS13_PHA_CERT_UNPROVEN(ssl_s));
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
 #endif
     return EXPECT_RESULT();
 }

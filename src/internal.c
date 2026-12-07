@@ -32788,7 +32788,19 @@ int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek)
                     return WOLFSSL_CBIO_ERR_WANT_READ;
                 }
             #endif
-                return err;
+            #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+                /* Data a datagram peer sent around its post-handshake flight
+                 * is read here; the round goes on with the next call. */
+                if (TLS13_PHA_CERT_UNPROVEN(ssl) &&
+                        ssl->error == WC_NO_ERR_TRACE(APP_DATA_READY) &&
+                        ssl->buffers.clearOutputBuffer.length > 0) {
+                    ssl->error = 0;
+                }
+                else
+            #endif
+                {
+                    return err;
+                }
             }
         }
     }

@@ -18347,6 +18347,14 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
         }
 #endif /* WOLFSSL_DTLS13 */
     }
+    /* Finish a key schedule the client's Finished left pending, whatever
+     * accept state its round left behind. */
+    if (ssl->options.handShakeDone && ssl->kdfMsgStep > 0) {
+        if ((ssl->error = DoTls13MsgDerives(ssl, ssl->kdfMsgType)) != 0) {
+            WOLFSSL_ERROR(ssl->error);
+            return WOLFSSL_FATAL_ERROR;
+        }
+    }
 
     if (ssl->options.acceptState == TLS13_ACCEPT_BEGIN &&
             (ret = SslReconcileVersion(ssl)) != 0) {
