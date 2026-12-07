@@ -10159,6 +10159,76 @@ static int test_wolfSSL_CTX_verifyDepth_ServerClient_3(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+static int test_wolfSSL_verifyDepth_SSL_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, myVerify);
+    myVerifyAction = VERIFY_USE_PREVERIFY;
+    wolfSSL_CTX_set_verify_depth(ctx, 0);
+    return TEST_SUCCESS;
+}
+
+static int test_wolfSSL_verifyDepth_SSL_ctx_ready_max(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, myVerify);
+    myVerifyAction = VERIFY_USE_PREVERIFY;
+    return TEST_SUCCESS;
+}
+
+static int test_wolfSSL_verifyDepth_SSL_ssl_ready_2(WOLFSSL* ssl)
+{
+    wolfSSL_set_verify_depth(ssl, 2);
+    return TEST_SUCCESS;
+}
+
+static int test_wolfSSL_verifyDepth_SSL_ssl_ready_0(WOLFSSL* ssl)
+{
+    wolfSSL_set_verify_depth(ssl, 0);
+    return TEST_SUCCESS;
+}
+#endif
+
+/* The handshake enforces the verify depth set on the SSL, not the one
+ * of the CTX it was created from. */
+static int test_wolfSSL_verifyDepth_SSL_ServerClient(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    test_ssl_cbf client_cbf;
+    test_ssl_cbf server_cbf;
+
+    /* CTX depth too small for the peer chain, SSL depth large enough. */
+    XMEMSET(&client_cbf, 0, sizeof(client_cbf));
+    XMEMSET(&server_cbf, 0, sizeof(server_cbf));
+#ifdef WOLFSSL_TLS13
+    client_cbf.method = wolfTLSv1_3_client_method;
+#endif
+    client_cbf.ctx_ready = test_wolfSSL_verifyDepth_SSL_ctx_ready;
+    client_cbf.ssl_ready = test_wolfSSL_verifyDepth_SSL_ssl_ready_2;
+    ExpectIntEQ(test_wolfSSL_client_server_nofail_memio(&client_cbf,
+        &server_cbf, NULL), TEST_SUCCESS);
+    ExpectIntEQ(client_cbf.return_code, TEST_SUCCESS);
+    ExpectIntEQ(server_cbf.return_code, TEST_SUCCESS);
+
+    /* CTX depth at the default, SSL depth too small for the peer chain. */
+    XMEMSET(&client_cbf, 0, sizeof(client_cbf));
+    XMEMSET(&server_cbf, 0, sizeof(server_cbf));
+#ifdef WOLFSSL_TLS13
+    client_cbf.method = wolfTLSv1_3_client_method;
+#endif
+    client_cbf.ctx_ready = test_wolfSSL_verifyDepth_SSL_ctx_ready_max;
+    client_cbf.ssl_ready = test_wolfSSL_verifyDepth_SSL_ssl_ready_0;
+    ExpectIntEQ(test_wolfSSL_client_server_nofail_memio(&client_cbf,
+        &server_cbf, NULL), -1001);
+    ExpectIntEQ(client_cbf.return_code, -1000);
+    ExpectIntEQ(server_cbf.return_code, -1000);
+    ExpectIntEQ(client_cbf.last_err, WC_NO_ERR_TRACE(MAX_CHAIN_ERROR));
+    ExpectIntEQ(server_cbf.last_err, WC_NO_ERR_TRACE(FATAL_ERROR));
+#endif /* OPENSSL_EXTRA && HAVE_SSL_MEMIO_TESTS_DEPENDENCIES */
+
+    return EXPECT_RESULT();
+}
+
 #if defined(OPENSSL_ALL) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_NO_TLS12) && \
     defined(HAVE_ECC) && !defined(NO_AES) && !defined(NO_SHA256)
@@ -50155,6 +50225,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_wolfSSL_CTX_verifyDepth_ServerClient_1),
     TEST_DECL(test_wolfSSL_CTX_verifyDepth_ServerClient_2),
     TEST_DECL(test_wolfSSL_CTX_verifyDepth_ServerClient_3),
+    TEST_DECL(test_wolfSSL_verifyDepth_SSL_ServerClient),
     TEST_DECL(test_wolfSSL_CTX_set_cipher_list),
     /* Can't memory test as server hangs. */
     /* Uses Assert in handshake callback. */

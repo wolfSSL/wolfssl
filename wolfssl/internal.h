@@ -6259,9 +6259,7 @@ struct Options {
 #if defined(WOLFSSL_HAVE_MLDSA)
     short           minMlDsaKeySz;    /* minimum ML-DSA key size */
 #endif
-#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     byte            verifyDepth;      /* maximum verification depth */
-#endif
 #ifdef WOLFSSL_EARLY_DATA
     word16          pskIdIndex;
     word32          maxEarlyDataSz;
@@ -7214,7 +7212,6 @@ struct WOLFSSL {
     word32          fragOffset;         /* fragment offset */
     word16          curSize;
     word32          curStartIdx;
-    byte            verifyDepth;
     RecordLayerHeader curRL;
     MsgsReceived    msgsReceived;       /* peer messages received */
     ProtocolVersion version;            /* negotiated version */
