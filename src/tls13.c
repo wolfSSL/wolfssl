@@ -18334,18 +18334,30 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
      * Certificate, which clears got_certificate, is resumed by wolfSSL_read()
      * only. */
     while (TLS13_PHA_CERT_UNPROVEN(ssl) && ssl->msgsReceived.got_certificate) {
+#if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_RW_THREADED)
+        /* An ACK a blocked send left queued goes out before waiting. */
+        if (ssl->options.dtls && ssl->buffers.outputBuffer.length > 0 &&
+                ssl->dtls13SendingAckOrRtx) {
+            if ((ssl->error = SendBuffered(ssl)) != 0) {
+                WOLFSSL_ERROR(ssl->error);
+                return WOLFSSL_FATAL_ERROR;
+            }
+            ssl->dtls13SendingAckOrRtx = 0;
+        }
+#endif
         if ((ssl->error = ProcessReply(ssl)) < 0) {
             WOLFSSL_ERROR(ssl->error);
             return WOLFSSL_FATAL_ERROR;
         }
-#ifdef WOLFSSL_DTLS13
+#if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_RW_THREADED)
+        /* As in ReceiveData(): threaded builds send from the write side. */
         if (ssl->options.dtls) {
             if ((ssl->error = Dtls13DoScheduledWork(ssl)) < 0) {
                 WOLFSSL_ERROR(ssl->error);
                 return WOLFSSL_FATAL_ERROR;
             }
         }
-#endif /* WOLFSSL_DTLS13 */
+#endif
     }
     /* Finish a key schedule the client's Finished left pending, whatever
      * accept state its round left behind. */
