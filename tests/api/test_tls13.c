@@ -17829,7 +17829,7 @@ static int test_tls13_cryptocb_pend_pha(int target, int dtls)
     const char msg[] = "hello after post-handshake auth";
     char buf[64];
     int groups[1];
-    int ret = WOLFSSL_FATAL_ERROR;
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
     int rounds = 0;
 
     XMEMSET(&srvCtx, 0, sizeof(srvCtx));
