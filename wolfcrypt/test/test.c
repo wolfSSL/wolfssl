@@ -38750,6 +38750,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
         WC_DECLARE_VAR(bank, struct wc_rng_bank, 1, HEAP_HINT);
         struct wc_rng_bank_inst *inst = NULL;
         WC_RNG *root = NULL;
+        WC_RNG *member;
         WC_RNG child;
         int bank_inited = 0;
         int child_inited = 0;
@@ -38869,11 +38870,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
         }
         /* intact: the members are still in service */
-        if ((api_ret == 0) &&
-            (wc_RNG_GetStatus(WC_RNG_BANK_OFFSET_TO_RNG(bank, 0)) !=
-             WC_DRBG_OK))
-        {
-            api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
+        if (api_ret == 0) {
+            member = WC_RNG_BANK_OFFSET_TO_RNG(bank, 0);
+            if (wc_RNG_GetStatus(member) != WC_DRBG_OK)
+                api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
         }
 
         /* the child's release unpins the root; teardown then converges. */
@@ -38904,6 +38904,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
      * rather than at timeout (or never). */
     {
         WC_DECLARE_VAR(bank, struct wc_rng_bank, 1, HEAP_HINT);
+        WC_RNG *member;
         int bank_inited = 0;
 
         WC_CALLOC_VAR_EX(bank, struct wc_rng_bank, 1, HEAP_HINT,
@@ -38917,11 +38918,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
             api_ret = WC_TEST_RET_ENC_EC(api_ret);
         if (api_ret == 0)
             bank_inited = 1;
-        if ((api_ret == 0) &&
-            (wc_RNG_DRBG_GetRBGCStratum(WC_RNG_BANK_OFFSET_TO_RNG(bank, 0))
-             != 0))
-        {
-            api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
+        if (api_ret == 0) {
+            member = WC_RNG_BANK_OFFSET_TO_RNG(bank, 0);
+            if (wc_RNG_DRBG_GetRBGCStratum(member) != 0)
+                api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
         }
         if (api_ret == 0) {
             time_t ts1 = XTIME(0);
@@ -39080,11 +39080,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
             }
         }
-        if ((api_ret == 0) &&
-            (wc_RNG_GetStatus(WC_RNG_BANK_OFFSET_TO_RNG(bank, 0)) !=
-             WC_DRBG_NOT_INIT))
-        {
-            api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
+        if (api_ret == 0) {
+            member = WC_RNG_BANK_OFFSET_TO_RNG(bank, 0);
+            if (wc_RNG_GetStatus(member) != WC_DRBG_NOT_INIT)
+                api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
         }
 
         /* root recovered (the gate is free), then the member */
