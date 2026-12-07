@@ -26915,9 +26915,13 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         }
     #endif /* !NO_SKID */
 
-        if (!cert->selfIssued || (verify != NO_VERIFY && type != CA_TYPE &&
-                                                   type != TRUSTED_PEER_TYPE)) {
+        /* Look up an issuer in the live table, the extra list, or both.
+         * Restore passes neither, so it does not touch a live signer. */
+        if ((cm != NULL || extraCAList != NULL) &&
+                (!cert->selfIssued || (verify != NO_VERIFY && type != CA_TYPE &&
+                                                   type != TRUSTED_PEER_TYPE))) {
             cert->ca = NULL;
+            if (cm != NULL) {
     #ifndef NO_SKID
             if (cert->ca == NULL && cert->extAuthKeyIdSet) {
                 cert->ca = GetCA(cm, cert->extAuthKeyId);
@@ -26976,6 +26980,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             if (cert->ca == NULL)
                 cert->ca = GetCA(cm, cert->issuerHash);
     #endif /* !NO_SKID */
+            }
 
             if (cert->ca == NULL && extraCAList != NULL) {
         #ifndef NO_SKID
@@ -27401,7 +27406,7 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
 #endif
     if (ret == 0 && signer != NULL) {
     #ifdef WOLFSSL_SIGNER_DER_CERT
-        ret = AllocDer(&signer->derCert, der->length, der->type, NULL);
+        ret = AllocDer(&signer->derCert, der->length, der->type, cert->heap);
     }
     if (ret == 0 && signer != NULL) {
         XMEMCPY(signer->derCert->buffer, der->buffer, der->length);
