@@ -1311,6 +1311,8 @@ int test_wc_Eccsi_ValidatePair(void)
     XMEMSET(&kms, 0, sizeof(kms));
     XMEMSET(&client, 0, sizeof(client));
     XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&ssk, 0, sizeof(ssk));
+    XMEMSET(&sskOther, 0, sizeof(sskOther));
 
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(mp_init(&ssk), MP_OKAY);
@@ -1380,8 +1382,20 @@ int test_wc_Eccsi_VerifyHashPvt(void)
     WC_RNG rng;
     mp_int sskA;
     mp_int sskB;
+    mp_int y;
+    mp_int t;
+    mp_int n;
+    mp_int hs;
+    mp_int a;
+    mp_int prime;
     ecc_point* pvtA = NULL;
     ecc_point* pvtB = NULL;
+    ecc_point* g = NULL;
+    ecc_point* pvtF = NULL;
+    byte ksak[32];
+    word32 ksakSz = (word32)sizeof(ksak);
+    byte sigF[32 * 4 + 1];
+    word32 sigFSz = (word32)sizeof(sigF);
     char mailA[] = "a@wolfssl.com";
     char mailB[] = "b@wolfssl.com";
     byte pubKey[32 * 2];
@@ -1401,10 +1415,19 @@ int test_wc_Eccsi_VerifyHashPvt(void)
     XMEMSET(&rng, 0, sizeof(rng));
     XMEMSET(hashA, 0, sizeof(hashA));
     XMEMSET(hashB, 0, sizeof(hashB));
+    XMEMSET(&sskA, 0, sizeof(sskA));
+    XMEMSET(&sskB, 0, sizeof(sskB));
+    XMEMSET(&y, 0, sizeof(y));
+    XMEMSET(&t, 0, sizeof(t));
+    XMEMSET(&n, 0, sizeof(n));
+    XMEMSET(&hs, 0, sizeof(hs));
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&prime, 0, sizeof(prime));
 
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(mp_init(&sskA), MP_OKAY);
     ExpectIntEQ(mp_init(&sskB), MP_OKAY);
+    ExpectIntEQ(mp_init_multi(&y, &t, &n, &hs, &a, &prime), MP_OKAY);
     ExpectNotNull(pvtA = wc_ecc_new_point());
     ExpectNotNull(pvtB = wc_ecc_new_point());
     ExpectIntEQ(wc_InitEccsiKey(&kms, HEAP_HINT, INVALID_DEVID), 0);
@@ -1461,10 +1484,50 @@ int test_wc_Eccsi_VerifyHashPvt(void)
         (word32)sizeof(msg), sigA, sigASz, &verified), 0);
     ExpectIntEQ(verified, 1);
 
+    /* A pair made up to hold with the hash of A, PVT' = [(y - KSAK) / HS]G
+     * and SSK' = y, signs over another PVT: that signature is not verified. */
+    ExpectNotNull(g = wc_ecc_new_point());
+    ExpectNotNull(pvtF = wc_ecc_new_point());
+    ExpectIntEQ(wc_ecc_export_private_only(&kms.ecc, ksak, &ksakSz), 0);
+    ExpectIntEQ(mp_read_unsigned_bin(&t, ksak, ksakSz), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&n, kms.ecc.dp->order, MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&a, kms.ecc.dp->Af, MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&prime, kms.ecc.dp->prime, MP_RADIX_HEX),
+        MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&hs, hashA, hashSz), MP_OKAY);
+    ExpectIntEQ(mp_set(&y, 0x1234), MP_OKAY);
+    ExpectIntEQ(mp_submod(&y, &t, &n, &t), MP_OKAY);
+    ExpectIntEQ(mp_invmod(&hs, &n, &hs), MP_OKAY);
+    ExpectIntEQ(mp_mulmod(&t, &hs, &n, &t), MP_OKAY);
+    if (g != NULL) {
+        ExpectIntEQ(mp_read_radix(g->x, kms.ecc.dp->Gx, MP_RADIX_HEX),
+            MP_OKAY);
+        ExpectIntEQ(mp_read_radix(g->y, kms.ecc.dp->Gy, MP_RADIX_HEX),
+            MP_OKAY);
+        ExpectIntEQ(mp_set(g->z, 1), MP_OKAY);
+    }
+    ExpectIntEQ(wc_ecc_mulmod(&t, g, pvtF, &a, &prime, 1), MP_OKAY);
+    ExpectIntEQ(wc_SetEccsiPair(&kms, &y, pvtF), 0);
+    ExpectIntEQ(wc_SetEccsiHash(&kms, hashA, hashSz), 0);
+    ExpectIntEQ(wc_SignEccsiHash(&kms, &rng, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigF, &sigFSz), 0);
+    verified = 1;
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigF, sigFSz, &verified), 0);
+    ExpectIntEQ(verified, 0);
+
     wc_FreeEccsiKey(&ver);
     wc_FreeEccsiKey(&kms);
+    wc_ecc_del_point(pvtF);
+    wc_ecc_del_point(g);
     wc_ecc_del_point(pvtB);
     wc_ecc_del_point(pvtA);
+    mp_free(&prime);
+    mp_free(&a);
+    mp_free(&hs);
+    mp_free(&n);
+    mp_free(&t);
+    mp_free(&y);
     mp_free(&sskB);
     mp_free(&sskA);
     wc_FreeRng(&rng);
