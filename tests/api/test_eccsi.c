@@ -1496,7 +1496,9 @@ int test_wc_Eccsi_VerifyHashPvt(void)
         MP_OKAY);
     ExpectIntEQ(mp_read_unsigned_bin(&hs, hashA, hashSz), MP_OKAY);
     ExpectIntEQ(mp_set(&y, 0x1234), MP_OKAY);
-    ExpectIntEQ(mp_submod(&y, &t, &n, &t), MP_OKAY);
+    /* y - KSAK mod n, as y + (n - KSAK): every math build has these. */
+    ExpectIntEQ(mp_sub(&n, &t, &t), MP_OKAY);
+    ExpectIntEQ(mp_addmod(&y, &t, &n, &t), MP_OKAY);
     ExpectIntEQ(mp_invmod(&hs, &n, &hs), MP_OKAY);
     ExpectIntEQ(mp_mulmod(&t, &hs, &n, &t), MP_OKAY);
     if (g != NULL) {
