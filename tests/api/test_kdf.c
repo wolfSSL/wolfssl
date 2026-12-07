@@ -1134,6 +1134,69 @@ int test_wc_SshKdfStringK(void)
     return EXPECT_RESULT();
 }
 
+/* RFC 4251 sec 5: K is hashed as an mpint, so the leading zero bytes of a
+ * fixed-width shared secret are dropped and one zero byte is put back only
+ * when the top bit of the first remaining byte is set. The expected key is
+ * HASH(mpint(K) || H || 'A' || session_id), built here by hand. */
+int test_wc_SshKdfMpintK(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_WOLFSSH) && !defined(NO_HMAC) && !defined(NO_SHA256) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    static const byte zero = 0;
+    const byte keyId = 'A';
+    byte k[32], h[32], sessionId[32];
+    byte key[WC_SHA256_DIGEST_SIZE], expected[WC_SHA256_DIGEST_SIZE];
+    byte lenFlat[4];
+    wc_Sha256 sha;
+    int pad;
+
+    XMEMSET(h, 0x39, sizeof(h));
+    XMEMSET(sessionId, 0x17, sizeof(sessionId));
+    for (pad = 0; pad <= 1; pad++) {
+        /* Three leading zero bytes, then a byte with the top bit clear or
+         * set. */
+        XMEMSET(k, 0xa5, sizeof(k));
+        XMEMSET(k, 0, 3);
+        k[3] = (pad == 0) ? 0x12 : 0x92;
+
+        c32toa((word32)(sizeof(k) - 3 + (word32)pad), lenFlat);
+        XMEMSET(&sha, 0, sizeof(sha));
+        ExpectIntEQ(wc_InitSha256(&sha), 0);
+        ExpectIntEQ(wc_Sha256Update(&sha, lenFlat, sizeof(lenFlat)), 0);
+        if (pad == 1) {
+            ExpectIntEQ(wc_Sha256Update(&sha, &zero, 1), 0);
+        }
+        ExpectIntEQ(wc_Sha256Update(&sha, k + 3, sizeof(k) - 3), 0);
+        ExpectIntEQ(wc_Sha256Update(&sha, h, sizeof(h)), 0);
+        ExpectIntEQ(wc_Sha256Update(&sha, &keyId, 1), 0);
+        ExpectIntEQ(wc_Sha256Update(&sha, sessionId, sizeof(sessionId)), 0);
+        ExpectIntEQ(wc_Sha256Final(&sha, expected), 0);
+        wc_Sha256Free(&sha);
+
+        /* Fixed-width K with leading zeros. */
+        XMEMSET(key, 0, sizeof(key));
+        ExpectIntEQ(wc_SSH_KDF(WC_SHA256, keyId, key, sizeof(key), k,
+            sizeof(k), h, sizeof(h), sessionId, sizeof(sessionId)), 0);
+        ExpectBufEQ(key, expected, sizeof(key));
+
+        /* Already-shortest K: no zeros, or the one pad byte. */
+        XMEMSET(key, 0, sizeof(key));
+        ExpectIntEQ(wc_SSH_KDF(WC_SHA256, keyId, key, sizeof(key),
+            k + 3 - pad, (word32)(sizeof(k) - 3 + (word32)pad), h, sizeof(h),
+            sessionId, sizeof(sessionId)), 0);
+        ExpectBufEQ(key, expected, sizeof(key));
+    }
+
+    /* K == 0 has no mpint bytes left to hash. */
+    XMEMSET(k, 0, sizeof(k));
+    ExpectIntEQ(wc_SSH_KDF(WC_SHA256, keyId, key, sizeof(key), k, sizeof(k),
+        h, sizeof(h), sessionId, sizeof(sessionId)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
+    return EXPECT_RESULT();
+}
+
 /* draft-ietf-tls-ecdhe-mlkem-03 sec 4.3: X25519MLKEM768 puts the ML-KEM secret
  * first, SecP256r1MLKEM768 and SecP384r1MLKEM1024 put the ECDH secret first. */
 int test_wc_Tls13_HybridSharedSecret(void)
