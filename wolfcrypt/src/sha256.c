@@ -2167,7 +2167,7 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
                         ESP_LOGI(TAG, "Sha256Update process hardware");
                     }
                     #endif
-                    esp_sha256_process(sha256, (const byte*)local);
+                    ret = esp_sha256_process(sha256, (const byte*)local);
                 }
             #else
                 /* Always SW */
@@ -2261,7 +2261,7 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
                 }
                 else {
                     ESP_LOGV(TAG, "Sha256Update process hardware");
-                    esp_sha256_process(sha256, (const byte*)local32);
+                    ret = esp_sha256_process(sha256, (const byte*)local32);
                 }
             #else
                 ret = XTRANSFORM(sha256, (const byte*)local32);

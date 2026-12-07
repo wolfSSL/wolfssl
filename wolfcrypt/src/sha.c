@@ -982,7 +982,7 @@ int wc_ShaUpdate(wc_Sha* sha, const byte* data, word32 len)
                     ESP_LOGI(TAG, "wc_ShaUpdate process hardware");
                 }
                 #endif
-                esp_sha_process(sha, (const byte*)local);
+                ret = esp_sha_process(sha, (const byte*)local);
             }
         #elif defined (WOLFSSL_USE_ESP32C3_CRYPT_HASH_HW)
             ESP_LOGI(TAG, "wc_ShaUpdate not implemented for ESP32C3");
@@ -1065,11 +1065,14 @@ int wc_ShaUpdate(wc_Sha* sha, const byte* data, word32 len)
             ret = XTRANSFORM(sha, (const byte*)local32);
         }
         else {
-            esp_sha_process(sha, (const byte*)local32);
+            ret = esp_sha_process(sha, (const byte*)local32);
         }
     #else
         ret = XTRANSFORM(sha, (const byte*)local32);
     #endif
+        if (ret != 0) {
+            return ret;
+        }
     }
 #endif /* XTRANSFORM_LEN */
 

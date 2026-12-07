@@ -176,6 +176,24 @@ enum {
 ** NO_WOLFSSL_ESP32_CRYPT_AES
 **   Used to disable only AES hardware algorithms. Software used instead.
 **
+** NO_WOLFSSL_ESP32_IDF_CRYPTO_LOCK
+**   With ESP-IDF v5.0 or later, wolfSSL takes the ESP-IDF crypto locks shared
+**   with mbedTLS and other ESP-IDF users for these engines:
+**
+**     AES:      ESP32-S2, S3, C3, C6
+**     SHA:      ESP32-C3, C6, and C2 with ESP-IDF v5.2 or later
+**     RSA math: ESP32-S2, S3, C3, C6, and ESP32 with ESP-IDF v5.2 or later
+**
+**   With the ESP-IDF lock, SHA takes the lock for each block and keeps the
+**   intermediate digest in RAM between blocks. All other engines and targets
+**   use wolfSSL's own mutex, which other ESP-IDF users do not see. In
+**   particular, hardware SHA on the ESP32, S2 and S3 is not synchronized with
+**   mbedTLS; define NO_WOLFSSL_ESP32_CRYPT_HASH when mbedTLS (including the
+**   Wi-Fi supplicant) also uses hardware SHA on those targets.
+**
+**   When NO_WOLFSSL_ESP32_IDF_CRYPTO_LOCK is defined, wolfSSL's own mutex is
+**   used for every engine.
+**
 *******************************************************************************
 ** Math library settings: TFM
 *******************************************************************************
@@ -660,6 +678,34 @@ enum {
 ** END wolfssl component Kconfig file settings
 ******************************************************************************
 */
+
+/* Use the ESP-IDF crypto locks shared with mbedTLS and other ESP-IDF users. */
+#if !defined(NO_WOLFSSL_ESP32_IDF_CRYPTO_LOCK) && !defined(NO_ESP32_CRYPT) && \
+    defined(ESP_IDF_VERSION_MAJOR) && (ESP_IDF_VERSION_MAJOR >= 5)
+    #include <soc/soc_caps.h>
+    #if !defined(NO_WOLFSSL_ESP32_CRYPT_AES) && \
+        (defined(SOC_AES_GDMA) || defined(SOC_AES_CRYPTO_DMA))
+        #define WOLFSSL_ESP32_IDF_AES_LOCK
+    #endif
+    #if !defined(NO_WOLFSSL_ESP32_CRYPT_RSA_PRI) && \
+        (!defined(CONFIG_IDF_TARGET_ESP32) || \
+         (ESP_IDF_VERSION_MAJOR > 5) || (ESP_IDF_VERSION_MINOR >= 2))
+        #define WOLFSSL_ESP32_IDF_MPI_LOCK
+    #endif
+    #if !defined(NO_WOLFSSL_ESP32_CRYPT_HASH) && \
+        (defined(CONFIG_IDF_TARGET_ESP32C3) || \
+         defined(CONFIG_IDF_TARGET_ESP32C6) || \
+         ((defined(CONFIG_IDF_TARGET_ESP32C2) || \
+           defined(CONFIG_IDF_TARGET_ESP8684)) && \
+          ((ESP_IDF_VERSION_MAJOR > 5) || (ESP_IDF_VERSION_MINOR >= 2))))
+        #define WOLFSSL_ESP32_IDF_SHA_LOCK
+    #endif
+    #if defined(WOLFSSL_ESP32_IDF_AES_LOCK) || \
+        defined(WOLFSSL_ESP32_IDF_MPI_LOCK) || \
+        defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+        #include <esp_crypto_lock.h>
+    #endif
+#endif
 
 #ifdef __cplusplus
 extern "C"

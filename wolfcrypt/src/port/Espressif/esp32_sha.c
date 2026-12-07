@@ -107,7 +107,9 @@ static const char* TAG = "wolf_hw_sha";
 #endif
 
 /* RTOS mutex or just InUse variable  */
-#if defined(SINGLE_THREADED)
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+    /* ESP-IDF crypto lock taken per block in esp_sha_idf_block() */
+#elif defined(SINGLE_THREADED)
     static int InUse = 0;
 #else
     static wolfSSL_Mutex sha_mutex = NULL;
@@ -461,10 +463,33 @@ int esp_sha_init_ctx(WC_ESP32SHA* ctx)
                     * We assume all issues handled, above. */
 } /* esp_sha_init_ctx */
 
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+/*
+** The copy keeps the intermediate digest in RAM and continues in HW mode.
+*/
+static int esp_sha_idf_ctx_copy(WC_ESP32SHA* dst)
+{
+    dst->initializer = (uintptr_t)dst;
+    #if defined(ESP_MONITOR_HW_TASK_LOCK) && !defined(SINGLE_THREADED)
+    {
+        dst->task_owner = 0;
+    }
+    #endif
+    return ESP_OK;
+}
+#endif
+
 #ifndef NO_SHA
 /*
 ** internal SHA ctx copy for ESP HW
 */
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+int esp_sha_ctx_copy(struct wc_Sha* src, struct wc_Sha* dst)
+{
+    (void)src;
+    return esp_sha_idf_ctx_copy(&dst->ctx);
+}
+#else
 int esp_sha_ctx_copy(struct wc_Sha* src, struct wc_Sha* dst)
 {
     int ret;
@@ -532,16 +557,33 @@ int esp_sha_ctx_copy(struct wc_Sha* src, struct wc_Sha* dst)
 
     return ret;
 } /* esp_sha_ctx_copy */
+#endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 #endif
 
 /*
-** Internal sha224 ctx copy (no ESP HW)
+** internal SHA-224 ctx copy for ESP HW
 */
 #ifndef NO_WOLFSSL_ESP32_CRYPT_HASH_SHA224
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
 int esp_sha224_ctx_copy(struct wc_Sha256* src, struct wc_Sha256* dst)
 {
-    /* There's no 224 hardware on ESP32.
-     * Initializer for dst is this ctx address for use as a breadcrumb. */
+    (void)src;
+    return esp_sha_idf_ctx_copy(&dst->ctx);
+}
+#else
+static int esp_sha224_read_state(WC_ESP32SHA* ctx, word32* state);
+
+int esp_sha224_ctx_copy(struct wc_Sha256* src, struct wc_Sha256* dst)
+{
+    int ret = ESP_OK;
+
+    /* A HW-mode copy continues in SW from the engine's chaining state. */
+    if (src->ctx.mode == ESP32_SHA_HW) {
+        ret = esp_sha224_read_state(&src->ctx, dst->digest);
+        dst->ctx.lockDepth = 0;
+    }
+
+    /* Initializer for dst is this ctx address for use as a breadcrumb. */
     dst->ctx.initializer = (uintptr_t)&dst->ctx;
     #if defined(ESP_MONITOR_HW_TASK_LOCK) && !defined(SINGLE_THREADED)
     {
@@ -551,14 +593,22 @@ int esp_sha224_ctx_copy(struct wc_Sha256* src, struct wc_Sha256* dst)
     #endif
 
     dst->ctx.mode = ESP32_SHA_SW;
-    return ESP_OK;
+    return ret;
 } /* esp_sha224_ctx_copy */
+#endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 #endif
 
 #ifndef NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256
 /*
 ** internal sha256 ctx copy for ESP HW
 */
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+int esp_sha256_ctx_copy(struct wc_Sha256* src, struct wc_Sha256* dst)
+{
+    (void)src;
+    return esp_sha_idf_ctx_copy(&dst->ctx);
+}
+#else
 int esp_sha256_ctx_copy(struct wc_Sha256* src, struct wc_Sha256* dst)
 {
     int ret;
@@ -618,6 +668,7 @@ int esp_sha256_ctx_copy(struct wc_Sha256* src, struct wc_Sha256* dst)
 
     return ret;
 } /* esp_sha256_ctx_copy */
+#endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 #endif
 
 #if !(defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA384) && \
@@ -882,9 +933,114 @@ static int wc_esp_wait_until_idle(void)
     if (loop_ct <= 0)
     {
         ESP_LOGW(TAG, "Too long to exit wc_esp_wait_until_idle");
+        ret = WC_HW_WAIT_E;
     }
     return ret;
 } /* wc_esp_wait_until_idle */
+
+#if !defined(WOLFSSL_ESP32_IDF_SHA_LOCK) && \
+    !defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA224)
+/*
+** Read the full 8-word SHA-224 chaining state in SW word order.
+*/
+static int esp_sha224_read_state(WC_ESP32SHA* ctx, word32* state)
+{
+    const word32 words = WC_SHA256_DIGEST_SIZE / sizeof(word32);
+    int ret;
+
+    if (ctx->isfirstblock) {
+        /* No block hashed yet: state still holds the initial values. */
+        return ESP_OK;
+    }
+
+    ret = wc_esp_wait_until_idle();
+    if (ret != ESP_OK) {
+        return ret;
+    }
+
+#if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3)
+    {
+        word32 i;
+        esp_dport_access_read_buffer((uint32_t*)state, SHA_H_BASE, words);
+        for (i = 0; i < words; i++) {
+            state[i] = __builtin_bswap32(state[i]);
+        }
+    }
+#elif defined(CONFIG_IDF_TARGET_ESP32C2) || \
+      defined(CONFIG_IDF_TARGET_ESP8684) || \
+      defined(CONFIG_IDF_TARGET_ESP32C3) || \
+      defined(CONFIG_IDF_TARGET_ESP32C6)
+    sha_ll_read_digest(ctx->sha_type, (void*)state, words);
+    ByteReverseWords(state, state, WC_SHA256_DIGEST_SIZE);
+#else
+    (void)state;
+    (void)words;
+    ret = ESP_FAIL;
+#endif
+    return ret;
+} /* esp_sha224_read_state */
+#endif
+
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+/*
+** Hash one block while holding the ESP-IDF SHA/AES lock. The intermediate
+** digest is restored from and saved to [digest] around the block.
+*/
+static int esp_sha_idf_block(WC_ESP32SHA* ctx, word32* digest,
+                             const word32* data, word32 len)
+{
+    int ret;
+    size_t stateWords;
+
+    switch (ctx->sha_type) {
+    #ifndef NO_SHA
+        case SHA1:
+            stateWords = WC_SHA_DIGEST_SIZE / sizeof(word32);
+            break;
+    #endif
+    #ifndef NO_SHA256
+        case SHA2_224:
+        case SHA2_256:
+            stateWords = WC_SHA256_DIGEST_SIZE / sizeof(word32);
+            break;
+    #endif
+        default:
+            ESP_LOGE(TAG, "Unexpected sha_type: %d", ctx->sha_type);
+            return ESP_FAIL;
+    }
+
+    esp_crypto_sha_aes_lock_acquire();
+    ets_sha_enable();
+    REG_WRITE(SHA_MODE_REG, ctx->sha_type);
+    if (!ctx->isfirstblock) {
+        sha_ll_write_digest(ctx->sha_type, digest, stateWords);
+    }
+    sha_hal_hash_block(ctx->sha_type, (const void*)data,
+                       len / sizeof(word32), ctx->isfirstblock);
+    ret = wc_esp_wait_until_idle();
+    if (ret == ESP_OK) {
+        sha_ll_read_digest(ctx->sha_type, digest, stateWords);
+        ctx->isfirstblock = 0;
+    }
+    ets_sha_disable();
+    esp_crypto_sha_aes_lock_release();
+
+#ifdef WOLFSSL_HW_METRICS
+    switch (ctx->sha_type) {
+        case SHA1:
+            esp_sha1_hw_hash_usage_ct++;
+            break;
+        case SHA2_224:
+            esp_sha2_224_hw_hash_usage_ct++;
+            break;
+        default:
+            esp_sha2_256_hw_hash_usage_ct++;
+            break;
+    }
+#endif
+    return ret;
+} /* esp_sha_idf_block */
+#endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 
 /*
 ** hack alert. there really should have been something implemented
@@ -1006,7 +1162,9 @@ uintptr_t esp_sha_set_stray(WC_ESP32SHA* ctx)
 int esp_sha_hw_in_use()
 {
     int ret;
-#ifdef SINGLE_THREADED
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+    ret = 0;
+#elif defined(SINGLE_THREADED)
     ret = InUse;
 #else
     ret = (mutex_ctx_owner != NULLPTR);
@@ -1022,6 +1180,13 @@ int esp_sha_hw_in_use()
 ** When WOLFSSL_DEBUG_MUTEX is defined, additional
 ** debugging capabilities are available.
 */
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+uintptr_t esp_sha_hw_islocked(WC_ESP32SHA* ctx)
+{
+    (void)ctx;
+    return 0;
+}
+#else
 uintptr_t esp_sha_hw_islocked(WC_ESP32SHA* ctx)
 {
     uintptr_t ret = 0;
@@ -1094,6 +1259,7 @@ uintptr_t esp_sha_hw_islocked(WC_ESP32SHA* ctx)
     CTX_STACK_CHECK(ctx);
     return ret;
 }
+#endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 
 /*
  * The HW is typically unlocked when the SHA hash wc_Sha[nn]Final() is called.
@@ -1193,6 +1359,18 @@ uintptr_t esp_sha_release_unfinished_lock(WC_ESP32SHA* ctx)
 ** lock HW engine.
 ** this should be called before using engine.
 */
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+int esp_sha_try_hw_lock(WC_ESP32SHA* ctx)
+{
+    if (ctx == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    if (ctx->mode == ESP32_SHA_INIT) {
+        ctx->mode = ESP32_SHA_HW;
+    }
+    return ESP_OK;
+}
+#else
 int esp_sha_try_hw_lock(WC_ESP32SHA* ctx)
 {
     int ret = 0;
@@ -1549,15 +1727,27 @@ int esp_sha_try_hw_lock(WC_ESP32SHA* ctx)
 
     return ret;
 } /* esp_sha_try_hw_lock */
+#endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 
 /*
 ** Release HW engine. when we don't have it locked, SHA module is DISABLED.
 ** Note this is not the semaphore tracking who has the HW.
 */
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+int esp_sha_hw_unlock(WC_ESP32SHA* ctx)
+{
+    if (ctx == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    ctx->lockDepth = 0;
+    return ESP_OK;
+}
+#else
 int esp_sha_hw_unlock(WC_ESP32SHA* ctx)
 {
     int ret = ESP_OK; /* assume success (zero) */
     CTX_STACK_CHECK(ctx);
+
 #ifdef WOLFSSL_ESP32_HW_LOCK_DEBUG
     ESP_LOGV(TAG, "enter esp_sha_hw_unlock");
 #endif
@@ -1650,6 +1840,7 @@ int esp_sha_hw_unlock(WC_ESP32SHA* ctx)
 
     return ret;
 } /* esp_sha_hw_unlock */
+#endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 
 /*
 * Start SHA process by using HW engine.
@@ -1847,6 +2038,7 @@ static int esp_sha_start_process(WC_ESP32SHA* sha)
 }
 #endif /* esp_sha_start_process !CONFIG_IDF_TARGET_ESP32C3/C6  */
 
+#if !defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
 /*
 ** process message block
 */
@@ -1948,6 +2140,8 @@ static int wc_esp_process_block(WC_ESP32SHA* ctx, /* see ctx->sha_type */
                 /* Unsupported SHA mode. */
                 ESP_LOGW(TAG, "Unexpected sha_type", ctx->sha_type);
         }
+#else
+        REG_WRITE(SHA_MODE_REG, ctx->sha_type);
 #endif
         #if defined(DEBUG_WOLFSSL)
         {
@@ -2024,6 +2218,7 @@ static int wc_esp_process_block(WC_ESP32SHA* ctx, /* see ctx->sha_type */
     ESP_LOGV(TAG, "  leave esp_process_block");
     return ret;
 } /* wc_esp_process_block */
+#endif /* !WOLFSSL_ESP32_IDF_SHA_LOCK */
 
 /*
 ** retrieve SHA digest from memory
@@ -2228,7 +2423,12 @@ int esp_sha_process(struct wc_Sha* sha, const byte* data)
 
     ESP_LOGV(TAG, "enter esp_sha_process");
 
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+    ret = esp_sha_idf_block(&sha->ctx, sha->digest, (const word32*)data,
+                            WC_SHA_BLOCK_SIZE);
+#else
     wc_esp_process_block(&sha->ctx, (const word32*)data, WC_SHA_BLOCK_SIZE);
+#endif
 
     ESP_LOGV(TAG, "leave esp_sha_process");
 
@@ -2238,6 +2438,17 @@ int esp_sha_process(struct wc_Sha* sha, const byte* data)
 /*
 ** retrieve sha1 digest
 */
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+int esp_sha_digest_process(struct wc_Sha* sha, byte blockprocess)
+{
+    int ret = 0;
+    if (blockprocess) {
+        ret = esp_sha_idf_block(&sha->ctx, sha->digest, sha->buffer,
+                                WC_SHA_BLOCK_SIZE);
+    }
+    return ret;
+}
+#else
 int esp_sha_digest_process(struct wc_Sha* sha, byte blockprocess)
 {
     int ret = 0;
@@ -2261,6 +2472,7 @@ int esp_sha_digest_process(struct wc_Sha* sha, byte blockprocess)
 
     return ret;
 } /* esp_sha_digest_process */
+#endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 #endif /* NO_SHA */
 
 #if !defined(NO_SHA256) && !defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256)
@@ -2269,6 +2481,13 @@ int esp_sha_digest_process(struct wc_Sha* sha, byte blockprocess)
 **
 ** repeatedly call this for [N] blocks of [WC_SHA256_BLOCK_SIZE] bytes of data
 */
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+int esp_sha256_process(struct wc_Sha256* sha, const byte* data)
+{
+    return esp_sha_idf_block(&sha->ctx, sha->digest, (const word32*)data,
+                             WC_SHA256_BLOCK_SIZE);
+}
+#else
 int esp_sha256_process(struct wc_Sha256* sha, const byte* data)
 {
     int ret = 0;
@@ -2305,6 +2524,7 @@ int esp_sha256_process(struct wc_Sha256* sha, const byte* data)
 
     return ret;
 } /* esp_sha256_process */
+#endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 
 /*
 ** retrieve sha256 digest
@@ -2318,7 +2538,13 @@ int esp_sha256_digest_process(struct wc_Sha256* sha, byte blockprocess)
 
     ESP_LOGV(TAG, "enter esp_sha256_digest_process");
 
-#ifndef NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+    /* The digest is already in sha->digest when not processing a block. */
+    if (blockprocess) {
+        ret = esp_sha_idf_block(&sha->ctx, sha->digest, sha->buffer,
+                                WC_SHA256_BLOCK_SIZE);
+    }
+#elif !defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256)
     if (blockprocess) {
         wc_esp_process_block(&sha->ctx, sha->buffer, WC_SHA256_BLOCK_SIZE);
     }
