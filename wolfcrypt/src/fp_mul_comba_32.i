@@ -201,7 +201,14 @@ int fp_mul_comba32(fp_int *A, fp_int *B, fp_int *C)
    COMBA_STORE(C->dp[38]);
 
    /* early out at 40 digits, 40*32==1280, or two 640 bit operands */
-   if (out_size <= 40) { COMBA_STORE2(C->dp[39]); C->used = 40; C->sign = A->sign ^ B->sign; fp_clamp(C); COMBA_FINI; return FP_OKAY; }
+   if (out_size <= 40) {
+      COMBA_STORE2(C->dp[39]); C->used = 40; C->sign = A->sign ^ B->sign; fp_clamp(C); COMBA_FINI;
+      ForceZero(at, sizeof(fp_digit) * 64);
+#ifdef WOLFSSL_SMALL_STACK
+      XFREE(at, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+      return FP_OKAY;
+   }
 
    /* 39 */
    COMBA_FORWARD;
@@ -237,7 +244,14 @@ int fp_mul_comba32(fp_int *A, fp_int *B, fp_int *C)
    COMBA_STORE(C->dp[46]);
 
    /* early out at 48 digits, 48*32==1536, or two 768 bit operands */
-   if (out_size <= 48) { COMBA_STORE2(C->dp[47]); C->used = 48; C->sign = A->sign ^ B->sign; fp_clamp(C); COMBA_FINI; return FP_OKAY; }
+   if (out_size <= 48) {
+      COMBA_STORE2(C->dp[47]); C->used = 48; C->sign = A->sign ^ B->sign; fp_clamp(C); COMBA_FINI;
+      ForceZero(at, sizeof(fp_digit) * 64);
+#ifdef WOLFSSL_SMALL_STACK
+      XFREE(at, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+      return FP_OKAY;
+   }
 
    /* 47 */
    COMBA_FORWARD;
@@ -273,7 +287,14 @@ int fp_mul_comba32(fp_int *A, fp_int *B, fp_int *C)
    COMBA_STORE(C->dp[54]);
 
    /* early out at 56 digits, 56*32==1792, or two 896 bit operands */
-   if (out_size <= 56) { COMBA_STORE2(C->dp[55]); C->used = 56; C->sign = A->sign ^ B->sign; fp_clamp(C); COMBA_FINI; return FP_OKAY; }
+   if (out_size <= 56) {
+      COMBA_STORE2(C->dp[55]); C->used = 56; C->sign = A->sign ^ B->sign; fp_clamp(C); COMBA_FINI;
+      ForceZero(at, sizeof(fp_digit) * 64);
+#ifdef WOLFSSL_SMALL_STACK
+      XFREE(at, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+      return FP_OKAY;
+   }
 
    /* 55 */
    COMBA_FORWARD;
