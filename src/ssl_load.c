@@ -3886,6 +3886,7 @@ static int MacTrustSettingTrust(CFTypeRef setting, int side)
 {
     int ret = MAC_TRUST_NONE;
     int applies = 1;
+    int scoped = 0;
     int verifier;
     /* A setting without a result is a root, and without a key use is for
      * any use. */
@@ -3901,12 +3902,16 @@ static int MacTrustSettingTrust(CFTypeRef setting, int side)
         ret = MAC_TRUST_DENY;
     }
     else {
-        /* One host name or application can only be matched per connection. */
+        /* A host name or application can't be matched for the anchors of a
+         * context: a denial for one is taken for all, a root for one for
+         * none. */
         if (CFDictionaryContainsKey((CFDictionaryRef)setting,
                 kSecTrustSettingsPolicyString) ||
                 CFDictionaryContainsKey((CFDictionaryRef)setting,
-                kSecTrustSettingsApplication) ||
-                ((keyUse & kSecTrustSettingsKeyUseSignCert) == 0)) {
+                kSecTrustSettingsApplication)) {
+            scoped = 1;
+        }
+        if ((keyUse & kSecTrustSettingsKeyUseSignCert) == 0) {
             applies = 0;
         }
         policy = CFDictionaryGetValue((CFDictionaryRef)setting,
@@ -3928,8 +3933,9 @@ static int MacTrustSettingTrust(CFTypeRef setting, int side)
         if (result == kSecTrustSettingsResultDeny) {
             ret = MAC_TRUST_DENY;
         }
-        else if ((result == kSecTrustSettingsResultTrustRoot) ||
-                 (result == kSecTrustSettingsResultTrustAsRoot)) {
+        else if (!scoped &&
+                 ((result == kSecTrustSettingsResultTrustRoot) ||
+                  (result == kSecTrustSettingsResultTrustAsRoot))) {
             ret = MAC_TRUST_ROOT;
         }
     }
