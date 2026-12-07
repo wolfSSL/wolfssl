@@ -1217,6 +1217,7 @@ int wolfSSL_EVP_CipherUpdate(WOLFSSL_EVP_CIPHER_CTX *ctx,
                     return WOLFSSL_FAILURE;
                 }
                 else {
+                    ctx->chachaIvUsed = 1;
                     *outl = inl;
                     return WOLFSSL_SUCCESS;
                 }
@@ -1228,6 +1229,7 @@ int wolfSSL_EVP_CipherUpdate(WOLFSSL_EVP_CIPHER_CTX *ctx,
                     return WOLFSSL_FAILURE;
                 }
                 else {
+                    ctx->chachaIvUsed = 1;
                     *outl = inl;
                     return WOLFSSL_SUCCESS;
                 }
@@ -1240,6 +1242,7 @@ int wolfSSL_EVP_CipherUpdate(WOLFSSL_EVP_CIPHER_CTX *ctx,
                 WOLFSSL_MSG("wc_ChaCha_Process failed");
                 return WOLFSSL_FAILURE;
             }
+            ctx->chachaIvUsed = 1;
             *outl = inl;
             return WOLFSSL_SUCCESS;
 #endif
@@ -1549,6 +1552,7 @@ static int EvpChaCha20Poly1305Final(WOLFSSL_EVP_CIPHER_CTX* ctx)
     byte computedTag[CHACHA20_POLY1305_AEAD_AUTHTAG_SIZE];
     byte empty = 0;
 
+    ctx->chachaIvUsed = 1;
     /* _Final() needs AAD or data first; an empty message has neither. */
     if (ctx->cipher.chachaPoly.state == CHACHA20_POLY1305_STATE_READY) {
         ret = wc_ChaCha20Poly1305_UpdateData(&ctx->cipher.chachaPoly, &empty,
@@ -7876,7 +7880,8 @@ void wolfSSL_EVP_init(void)
         unsigned long keepFlags = 0;
         int newType = 0;
 #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
-    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM) || \
+    defined(HAVE_CHACHA)
         int ivProvided = (iv != NULL);
 #endif
         (void)key;
@@ -8751,11 +8756,17 @@ void wolfSSL_EVP_init(void)
                 }
                 XMEMCPY(ctx->key, key, (size_t)ctx->keyLen);
             }
-            if (iv != NULL && iv != ctx->iv) {
-                XMEMCPY(ctx->iv, iv, (size_t)ctx->ivSz);
+            if (ivProvided) {
+                if (iv != ctx->iv) {
+                    XMEMCPY(ctx->iv, iv, (size_t)ctx->ivSz);
+                }
+                ctx->chachaIvUsed = 0;
             }
-            if ((ctx->key != NULL && iv != NULL) && wc_ChaCha20Poly1305_Init(
-                    &ctx->cipher.chachaPoly, ctx->key, iv, ctx->enc) != 0) {
+            /* A kept IV that data ran under is not encrypted with again. */
+            if ((ctx->key != NULL && iv != NULL) &&
+                    (ivProvided || !ctx->chachaIvUsed || !ctx->enc) &&
+                    wc_ChaCha20Poly1305_Init(&ctx->cipher.chachaPoly,
+                        ctx->key, iv, ctx->enc) != 0) {
                 WOLFSSL_MSG("wc_ChaCha20Poly1305_Init() failed");
                 return WOLFSSL_FAILURE;
             }
@@ -8777,10 +8788,15 @@ void wolfSSL_EVP_init(void)
                 WOLFSSL_MSG("wc_Chacha_SetKey() failed");
                 return WOLFSSL_FAILURE;
             }
+            if (ivProvided) {
+                ctx->chachaIvUsed = 0;
+            }
             /* ctx->iv cannot hold this IV when no 16 byte block cipher is
-             * built in; the cipher state then keeps the IV it was given. */
+             * built in; the cipher state then keeps the IV it was given. A
+             * kept IV is not started over once data ran under it. */
             if (iv != NULL &&
-                    (iv != ctx->iv || sizeof(ctx->iv) >= (size_t)ctx->ivSz)) {
+                    (iv != ctx->iv || sizeof(ctx->iv) >= (size_t)ctx->ivSz) &&
+                    (ivProvided || !ctx->chachaIvUsed)) {
                 /* a bit silly. chacha takes an iv+counter and internally
                  * combines them to a new iv. EVP is given exactly *one* iv,
                  * so to pass it into chacha, we have to revert that first.
