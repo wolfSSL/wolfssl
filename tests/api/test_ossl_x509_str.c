@@ -5039,7 +5039,13 @@ int test_wolfSSL_X509_STORE_load_locations(void)
     /* Test with env vars */
     ExpectIntEQ(setenv("SSL_CERT_FILE", client_pem_file, 1), 0);
     ExpectIntEQ(setenv("SSL_CERT_DIR", certs_path, 1), 0);
+#if defined(HAVE_WC_SECURE_GETENV) && !defined(WC_SECURE_EXEC_AUXV) && \
+    !defined(WC_SECURE_EXEC_ISSETUGID)
+    /* The variables are not read where a safe exec can't be told apart. */
+    ExpectIntNE(X509_STORE_set_default_paths(store), WOLFSSL_SUCCESS);
+#else
     ExpectIntEQ(X509_STORE_set_default_paths(store), WOLFSSL_SUCCESS);
+#endif
 #endif
 
 #if defined(OPENSSL_EXTRA) || defined(DEBUG_WOLFSSL_VERBOSE)
@@ -5052,7 +5058,12 @@ int test_wolfSSL_X509_STORE_load_locations(void)
     return EXPECT_RESULT();
 }
 
-#if defined(OPENSSL_EXTRA) && defined(HAVE_WC_SECURE_GETENV)
+#if defined(OPENSSL_EXTRA) && defined(HAVE_WC_SECURE_GETENV) && \
+    (defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && \
+     (_POSIX_C_SOURCE >= 200112L))) && \
+    !defined(NO_GETENV) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_DIR) && !defined(NO_RSA) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
 /* Copy the value of an environment variable that is set. */
 static char* test_env_dup(const char* name)
 {

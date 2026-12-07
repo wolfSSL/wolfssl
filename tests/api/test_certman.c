@@ -2097,6 +2097,7 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
     ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, target, NULL),
                 WOLFSSL_SUCCESS);
     ExpectIntNE(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    ExpectIntNE(X509_STORE_CTX_get_error(storeCtx), X509_V_OK);
     X509_STORE_CTX_free(storeCtx);
     storeCtx = NULL;
     wolfSSL_X509_free(target);
@@ -2117,6 +2118,7 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
     ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, subCa, NULL),
                 WOLFSSL_SUCCESS);
     ExpectIntNE(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    ExpectIntNE(X509_STORE_CTX_get_error(storeCtx), X509_V_OK);
     X509_STORE_CTX_free(storeCtx);
     storeCtx = NULL;
 
