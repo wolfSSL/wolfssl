@@ -833,6 +833,51 @@ int test_wc_SHE_GenerateM1M2M3_CmacFail(void)
     return EXPECT_RESULT();
 }
 
+/* wc_SHE_GenerateM4M5() computes M5 with wc_AesCmacGenerate_ex(). When a
+ * CMAC step fails, the Cmac is freed exactly once. */
+int test_wc_SHE_GenerateM4M5_CmacFail(void)
+{
+    EXPECT_DECLS;
+#ifdef WOLF_CRYPTO_CB_FREE
+    wc_SHE     she;
+    SheFailCtx failCtx;
+    int        sheTestDevId = 54324;
+    int        ret;
+    int        i;
+    byte       m4[WC_SHE_M4_SZ];
+    byte       m5[WC_SHE_M5_SZ];
+
+    XMEMSET(&she, 0, sizeof(she));
+    XMEMSET(&failCtx, 0, sizeof(failCtx));
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(sheTestDevId, test_she_fail_cb,
+        &failCtx), 0);
+    ret = wc_SHE_Init(&she, NULL, sheTestDevId);
+    ExpectIntEQ(ret, 0);
+
+    for (i = 0; i < 2; i++) {
+        /* i == 0: update fails, i == 1: final fails */
+        failCtx.failCmacUpdate = (i == 0);
+        failCtx.failCmacFinal = (i == 1);
+        failCtx.cmacFrees = 0;
+
+        ExpectIntEQ(wc_SHE_GenerateM4M5(&she,
+                        sheTestUid, sizeof(sheTestUid),
+                        WC_SHE_MASTER_ECU_KEY_ID, 4,
+                        sheTestNewKey, sizeof(sheTestNewKey), 1,
+                        m4, WC_SHE_M4_SZ, m5, WC_SHE_M5_SZ),
+                    WC_NO_ERR_TRACE(WC_HW_E));
+        ExpectIntEQ(failCtx.cmacFrees, 1);
+    }
+
+    if (ret == 0) {
+        wc_SHE_Free(&she);
+    }
+    wc_CryptoCb_UnRegisterDevice(sheTestDevId);
+#endif
+    return EXPECT_RESULT();
+}
+
 #ifndef NO_WC_SHE_LOADKEY
 
 int test_wc_SHE_LoadKey(void)

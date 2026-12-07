@@ -41,6 +41,7 @@ int test_wc_SHE_SetM2M4Header(void);
 int test_wc_SHE_CryptoCb(void);
 int test_wc_SHE_GenerateM1M2M3_AesFail(void);
 int test_wc_SHE_GenerateM1M2M3_CmacFail(void);
+int test_wc_SHE_GenerateM4M5_CmacFail(void);
 #ifndef NO_WC_SHE_LOADKEY
 int test_wc_SHE_LoadKey(void);
 int test_wc_SHE_LoadKey_Verify(void);
@@ -72,13 +73,15 @@ int test_wc_SHE_LoadKey_Verify(void);
     TEST_DECL_GROUP("she", test_wc_SHE_CryptoCb), \
     TEST_DECL_GROUP("she", test_wc_SHE_GenerateM1M2M3_AesFail), \
     TEST_DECL_GROUP("she", test_wc_SHE_GenerateM1M2M3_CmacFail), \
+    TEST_DECL_GROUP("she", test_wc_SHE_GenerateM4M5_CmacFail),    \
     TEST_DECL_GROUP("she", test_wc_SHE_LoadKey), \
     TEST_DECL_GROUP("she", test_wc_SHE_LoadKey_Verify)
 #else
 #define TEST_SHE_CB_DECLS \
     TEST_DECL_GROUP("she", test_wc_SHE_CryptoCb), \
     TEST_DECL_GROUP("she", test_wc_SHE_GenerateM1M2M3_AesFail), \
-    TEST_DECL_GROUP("she", test_wc_SHE_GenerateM1M2M3_CmacFail)
+    TEST_DECL_GROUP("she", test_wc_SHE_GenerateM1M2M3_CmacFail), \
+    TEST_DECL_GROUP("she", test_wc_SHE_GenerateM4M5_CmacFail)
 #endif
 #else
 #define TEST_SHE_CB_DECLS

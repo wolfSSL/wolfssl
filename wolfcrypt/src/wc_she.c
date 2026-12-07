@@ -611,7 +611,7 @@ int wc_SHE_GenerateM1M2M3(wc_SHE* she,
         XMEMCPY(m2p, m2pHeader, WC_SHE_KEY_SZ);
         XMEMCPY(m2p + WC_SHE_M2_KEY_OFFSET, newKey, WC_SHE_KEY_SZ);
 
-        /* Encrypt M2 in-place with AES-128-CBC, IV = 0 */
+        /* Encrypt M2P into m2 with AES-128-CBC, IV = 0 */
         ret = wc_AesSetKey(aes, k1, WC_SHE_KEY_SZ, NULL, AES_ENCRYPTION);
         if (ret == 0) {
             ret = wc_AesCbcEncrypt(aes, m2, m2p, WC_SHE_M2_SZ);
