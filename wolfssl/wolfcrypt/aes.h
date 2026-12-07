@@ -563,6 +563,9 @@ struct Aes {
      * Always present, so the opt-out cannot change the struct size. */
     word32 tagLen;
 #endif
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    byte fipsNotApproved; /* set by a non-approved service on this object */
+#endif
 };
 
 #ifndef WC_AES_TYPE_DEFINED

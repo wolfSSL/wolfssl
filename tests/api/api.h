@@ -49,6 +49,25 @@
 #endif
 #define SEED_OK  UNAPPROVED_OK
 
+/* Success on a key a non-approved service made or used: WC_FIPS_NOT_APPROVED
+ * when the module marks such keys, else 0. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_KEY_MARK) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define MARKED_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define MARKED_OK  0
+#endif
+
+/* Private export of a marked key: refused unless the module is built for CAVP
+ * testing, else as MARKED_OK. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_KEY_MARK) && \
+    !defined(FIPS_NO_WRAPPERS) && !defined(WOLFSSL_FIPS_CAVP_TESTING)
+    #define TEST_MARKED_EXPORT_REFUSED
+    #define MARKED_EXPORT_RET  WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)
+#else
+    #define MARKED_EXPORT_RET  MARKED_OK
+#endif
+
 /* Old FIPS headers don't allow comparisons with WC_MIN_DIGEST_SIZE_FOR_SIGN by
  * the preprocessor, so we catch those builds with one of the first two
  * clauses.

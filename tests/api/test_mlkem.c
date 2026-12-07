@@ -1457,11 +1457,15 @@ int test_wc_mlkem_make_key_kats(void)
     ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, seed_512, sizeof(seed_512)),
         SEED_OK);
     ExpectIntEQ(wc_MlKemKey_EncodePublicKey(key, pubKey,
-        WC_ML_KEM_512_PUBLIC_KEY_SIZE), 0);
+        WC_ML_KEM_512_PUBLIC_KEY_SIZE), MARKED_OK);
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(key, privKey,
-        WC_ML_KEM_512_PRIVATE_KEY_SIZE), 0);
+        WC_ML_KEM_512_PRIVATE_KEY_SIZE), MARKED_EXPORT_RET);
     ExpectIntEQ(XMEMCMP(pubKey, ek_512, WC_ML_KEM_512_PUBLIC_KEY_SIZE), 0);
+#ifndef TEST_MARKED_EXPORT_REFUSED
     ExpectIntEQ(XMEMCMP(privKey, dk_512, WC_ML_KEM_512_PRIVATE_KEY_SIZE), 0);
+#else
+    (void)dk_512;
+#endif
     wc_MlKemKey_Free(key);
 #endif
 #ifndef WOLFSSL_NO_ML_KEM_768
@@ -1469,11 +1473,15 @@ int test_wc_mlkem_make_key_kats(void)
     ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, seed_768, sizeof(seed_768)),
         SEED_OK);
     ExpectIntEQ(wc_MlKemKey_EncodePublicKey(key, pubKey,
-        WC_ML_KEM_768_PUBLIC_KEY_SIZE), 0);
+        WC_ML_KEM_768_PUBLIC_KEY_SIZE), MARKED_OK);
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(key, privKey,
-        WC_ML_KEM_768_PRIVATE_KEY_SIZE), 0);
+        WC_ML_KEM_768_PRIVATE_KEY_SIZE), MARKED_EXPORT_RET);
     ExpectIntEQ(XMEMCMP(pubKey, ek_768, WC_ML_KEM_768_PUBLIC_KEY_SIZE), 0);
+#ifndef TEST_MARKED_EXPORT_REFUSED
     ExpectIntEQ(XMEMCMP(privKey, dk_768, WC_ML_KEM_768_PRIVATE_KEY_SIZE), 0);
+#else
+    (void)dk_768;
+#endif
     wc_MlKemKey_Free(key);
 #endif
 #ifndef WOLFSSL_NO_ML_KEM_1024
@@ -1481,11 +1489,15 @@ int test_wc_mlkem_make_key_kats(void)
     ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, seed_1024,
         sizeof(seed_1024)), SEED_OK);
     ExpectIntEQ(wc_MlKemKey_EncodePublicKey(key, pubKey,
-        WC_ML_KEM_1024_PUBLIC_KEY_SIZE), 0);
+        WC_ML_KEM_1024_PUBLIC_KEY_SIZE), MARKED_OK);
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(key, privKey,
-        WC_ML_KEM_1024_PRIVATE_KEY_SIZE), 0);
+        WC_ML_KEM_1024_PRIVATE_KEY_SIZE), MARKED_EXPORT_RET);
     ExpectIntEQ(XMEMCMP(pubKey, ek_1024, WC_ML_KEM_1024_PUBLIC_KEY_SIZE), 0);
+#ifndef TEST_MARKED_EXPORT_REFUSED
     ExpectIntEQ(XMEMCMP(privKey, dk_1024, WC_ML_KEM_1024_PRIVATE_KEY_SIZE), 0);
+#else
+    (void)dk_1024;
+#endif
     wc_MlKemKey_Free(key);
 #endif
 
@@ -4647,18 +4659,22 @@ int test_wc_MlkemDecisionCoverage(void)
         sizeof(rndMk)), SEED_OK);
     ExpectIntEQ(wc_MlKemKey_PrivateKeySize(seedKey, &privLen), 0);
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(seedKey, expanded, privLen),
-        0);
+        MARKED_EXPORT_RET);
 
     adopt = (MlKemKey*)XMALLOC(sizeof(*adopt), NULL,
         DYNAMIC_TYPE_TMP_BUFFER);
     ExpectNotNull(adopt);
 
-    /* Valid RFC 9935 seed-only shape. */
+    /* Valid RFC 9935 seed-only shape. Where the seeded key's export is
+     * refused, the decoded key's expanded key builds the "both" shapes. */
     derSz = test_mlkem_der_seed_only(der, t, rndMk, sizeof(rndMk), 0);
     XMEMSET(adopt, 0, sizeof(*adopt));
     ExpectIntEQ(wc_MlKemKey_Init(adopt, t, NULL, INVALID_DEVID), 0);
     idx = 0;
     ExpectIntEQ(wc_MlKemKey_PrivateKeyDecode(adopt, der, derSz, &idx), 0);
+#ifdef TEST_MARKED_EXPORT_REFUSED
+    ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(adopt, expanded, privLen), 0);
+#endif
     wc_MlKemKey_Free(adopt);
 
     /* Seed-only shape with a trailing byte inside the privateKey OCTET
@@ -6035,7 +6051,7 @@ int test_wc_mlkem_operation_cleanup(void)
                 }
                 else if (op == 2) {
                     ExpectIntEQ(wc_MlKemKey_Decapsulate(key, recovered, ct,
-                        ctSz), 0);
+                        ctSz), MARKED_OK);
                     ExpectBufEQ(ss, recovered, sizeof(ss));
                 }
                 else if (op == 3) {
@@ -6045,7 +6061,7 @@ int test_wc_mlkem_operation_cleanup(void)
                 else {
                     ct[32] ^= 1;
                     ExpectIntEQ(wc_MlKemKey_Decapsulate(key, recovered, ct,
-                        ctSz), 0);
+                        ctSz), MARKED_OK);
                 }
                 for (h = 0; h < 2; h++) {
                     const wc_Sha3* hash = h == 0 ? &key->hash : &key->prf;

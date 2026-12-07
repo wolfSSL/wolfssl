@@ -1645,6 +1645,11 @@ static int SetEccPublicKey(byte* output, ecc_key* key, int outLen,
     byte bitString[1 + MAX_LENGTH_SZ + 1]; /* 6 */
     byte algo[MAX_ALGO_SZ];  /* 20 */
 
+    ret = EccPubKeyRefused(key, output);
+    if (ret != 0) {
+        return ret;
+    }
+
     /* public size */
     pubSz = key->dp ? (word32)key->dp->size : MAX_ECC_BYTES;
     if (comp)
@@ -1698,6 +1703,7 @@ static int SetEccPublicKey(byte* output, ecc_key* key, int outLen,
         PRIVATE_KEY_UNLOCK();
         ret = wc_ecc_export_x963_ex(key, output + idx, &pubSz, comp);
         PRIVATE_KEY_LOCK();
+        ret = EccPubExportResult(ret);
         if (ret != 0) {
             return ret;
         }

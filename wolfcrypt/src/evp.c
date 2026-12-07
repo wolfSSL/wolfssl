@@ -891,6 +891,7 @@ static int wolfSSL_EVP_CipherUpdate_GCM(WOLFSSL_EVP_CIPHER_CTX *ctx,
                     NULL, 0);
             }
         }
+        ret = wc_FipsAcceptUnapproved(ret, "AES-GCM short IV");
         *outl = (int)inl;
         if (ret == 0) {
             ret = WOLFSSL_SUCCESS;
@@ -1383,6 +1384,7 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                     IncCtr((byte*)ctx->cipher.aes.reg, ctx->cipher.aes.nonceSz);
                 }
             }
+            ret = wc_FipsAcceptUnapproved(ret, "AES-GCM short IV");
 
             if (ret == 0)
                 ret = WOLFSSL_SUCCESS;
@@ -7444,6 +7446,7 @@ void wolfSSL_EVP_init(void)
             }
             ctx->authIncIv = 0;
         }
+        ret = wc_FipsAcceptUnapproved(ret, "AES-GCM short IV");
     #endif /* WOLFSSL_AESGCM_STREAM */
         if (src == NULL) {
             /*

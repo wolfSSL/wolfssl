@@ -1388,6 +1388,25 @@ static wc_test_ret_t keyid_test(void);
 #endif
 #define SEED_OK  UNAPPROVED_OK
 
+/* Success on a key a non-approved service made or used (same definition as
+ * tests/api/api.h). */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_KEY_MARK) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define MARKED_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define MARKED_OK  0
+#endif
+
+/* Private export of a marked key: refused unless the module is built for CAVP
+ * testing, else as MARKED_OK. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_KEY_MARK) && \
+    !defined(FIPS_NO_WRAPPERS) && !defined(WOLFSSL_FIPS_CAVP_TESTING)
+    #define TEST_MARKED_EXPORT_REFUSED
+    #define MARKED_EXPORT_RET  WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)
+#else
+    #define MARKED_EXPORT_RET  MARKED_OK
+#endif
+
 void wc_test_render_error_message(const char* msg, wc_test_ret_t es)
 {
     (void)msg;
@@ -12507,10 +12526,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
 
         ret = wc_HmacUpdate(&hmac, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
-        if (ret != 0)
+        if (ret != ((i == 1) ? MARKED_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_HmacFinal(&hmac, hash);
-        if (ret != 0)
+        if (ret != ((i == 1) ? MARKED_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
         if (XMEMCMP(hash, test_hmac[i].output, WC_SHA_DIGEST_SIZE) != 0)
@@ -12530,10 +12549,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
         ret = wc_HmacUpdate(hmac_copy, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
-        if (ret != 0)
+        if (ret != ((i == 1) ? MARKED_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_HmacFinal(hmac_copy, hash);
-        if (ret != 0)
+        if (ret != ((i == 1) ? MARKED_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
         if (XMEMCMP(hash, test_hmac[i].output, WC_SHA_DIGEST_SIZE) != 0)
@@ -23039,6 +23058,29 @@ static wc_test_ret_t aesgcm_default_test_helper(byte* key, int keySz, byte* iv, 
 #endif
 
 #endif /* HAVE_AES_DECRYPT */
+
+#if defined(WOLFSSL_AESGCM_STREAM) && !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
+    !defined(WOLF_CRYPTO_CB_FIND) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* A plain AES key leaves no GCM hash key, so one-shot GCM is refused.
+     * Devices and pre-v7 modules keep their GCM key, so they skip this check. */
+    if (devId == INVALID_DEVID) {
+        ret = wc_AesSetKey(enc, key, (word32)keySz, NULL, AES_ENCRYPTION);
+        if (ret == 0)
+            ret = wc_AesGcmEncrypt(enc, resultC, plain, (word32)plainSz, iv,
+                (word32)ivSz, resultT, (word32)tagSz, aad, (word32)aadSz);
+        if (ret != WC_NO_ERR_TRACE(MISSING_KEY))
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    #ifdef HAVE_AES_DECRYPT
+        ret = wc_AesSetKey(dec, key, (word32)keySz, NULL, AES_ENCRYPTION);
+        if (ret == 0)
+            ret = wc_AesGcmDecrypt(dec, resultP, resultC, (word32)cipherSz,
+                iv, (word32)ivSz, resultT, (word32)tagSz, aad, (word32)aadSz);
+        if (ret != WC_NO_ERR_TRACE(MISSING_KEY))
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    #endif
+    }
+#endif
 
     ret = 0;
 
@@ -55560,6 +55602,13 @@ static wc_test_ret_t ecc_test_sign_vectors(WC_RNG* rng)
     int key_inited = 0;
     byte sig[72];
     word32 sigSz;
+#if defined(HAVE_ECC_KEY_EXPORT) && !defined(NO_ASN_CRYPT) && !defined(NO_ASN)
+    byte* der = NULL;
+    int derSz;
+#ifdef TEST_MARKED_EXPORT_REFUSED
+    int i;
+#endif
+#endif
     WOLFSSL_SMALL_STACK_STATIC const unsigned char hash[32] = "test wolfSSL deterministic sign";
     WOLFSSL_SMALL_STACK_STATIC const char* dIUT =   "7d7dc5f71eb29ddaf80d6214632eeae03d9058af1fb6d22ed80badb62bc1a534";
     WOLFSSL_SMALL_STACK_STATIC const char* QIUTx =  "ead218590119e8876b29146ff89ca61770c4edbbf97d38ce385ed281d8a6b230";
@@ -55649,14 +55698,43 @@ static wc_test_ret_t ecc_test_sign_vectors(WC_RNG* rng)
         if (ret == 0)
             ret = wc_ecc_sign_hash(hash, sizeof(hash), sig, &sigSz, rng, key);
     } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
-    /* The staged k was consumed by the first signature, so this second
-     * signature uses a fresh random k and must succeed without the
-     * WC_FIPS_NOT_APPROVED indicator. */
-    if (ret != 0)
+    /* The staged k was consumed, but set_k marked the key, so this signature
+     * with a fresh random k is still reported non-approved. */
+    if (ret != MARKED_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    ret = 0;
     TEST_SLEEP();
 
+#if defined(HAVE_ECC_KEY_EXPORT) && !defined(NO_ASN_CRYPT) && !defined(NO_ASN)
+    /* A marked key's public DER is refused; other builds return all of it. */
+    derSz = wc_EccPublicKeyDerSize(key, 1);
+    if (derSz <= 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(derSz), done);
+    der = (byte*)XMALLOC((word32)derSz, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    if (der == NULL)
+        ERROR_OUT(WC_TEST_RET_ENC_ERRNO, done);
+    XMEMSET(der, 0, (word32)derSz);
+    ret = wc_EccPublicKeyToDer(key, der, (word32)derSz, 1);
+#ifdef TEST_MARKED_EXPORT_REFUSED
+    if (ret != MARKED_EXPORT_RET)
+#else
+    if (ret != derSz)
+#endif
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    ret = 0;
+#ifdef TEST_MARKED_EXPORT_REFUSED
+    /* nothing of the refused DER was written */
+    for (i = 0; i < derSz; i++) {
+        if (der[i] != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    }
+#endif
+#endif
+
 done:
+#if defined(HAVE_ECC_KEY_EXPORT) && !defined(NO_ASN_CRYPT) && !defined(NO_ASN)
+    XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
     if (key_inited)
         wc_ecc_free(key);
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
@@ -72113,7 +72191,13 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
     byte seed[WC_ML_KEM_MAKEKEY_RAND_SZ];
     byte oid[] = { 0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x04,0x00 };
     word32 expandedSz = 0;
-    int i, j;
+#ifdef TEST_MARKED_EXPORT_REFUSED
+    byte* pub = NULL;
+    word32 pubSz = 0;
+#endif
+    int i, j, k;
+    /* seed-only first: a marked build takes the expanded key from it */
+    static const int cases[] = { 2, 0, 1, 3 };
     static const int levels[] = {
 #if defined(WOLFSSL_WC_ML_KEM_512) && !defined(WOLFSSL_NO_ML_KEM)
         WC_ML_KEM_512,
@@ -72162,14 +72246,33 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
             ret = WC_TEST_RET_ENC_ERRNO;
             goto out_seed;
         }
+    #ifdef TEST_MARKED_EXPORT_REFUSED
+        /* the public key still exports, so case 2 checks the decode with it */
+        ret = wc_MlKemKey_PublicKeySize(key, &pubSz);
+        if (ret == 0) {
+            pub = (byte*)XMALLOC(pubSz, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+            if (pub == NULL)
+                ret = MEMORY_E;
+        }
+        if (ret == 0)
+            ret = wc_MlKemKey_EncodePublicKey(key, pub, pubSz);
+        if (ret != MARKED_OK) {
+            wc_MlKemKey_Free(key);
+            ret = WC_TEST_RET_ENC_EC(ret);
+            goto out_seed;
+        }
+    #endif
         PRIVATE_KEY_UNLOCK();
         ret = wc_MlKemKey_EncodePrivateKey(key, expanded, expandedSz);
         PRIVATE_KEY_LOCK();
         wc_MlKemKey_Free(key);
-        if (ret != 0) {
+        if (ret != MARKED_EXPORT_RET) {
             ret = WC_TEST_RET_ENC_EC(ret);
             goto out_seed;
         }
+    #ifdef TEST_MARKED_EXPORT_REFUSED
+        ret = 0;
+    #endif
 
         oid[sizeof(oid) - 1] = (byte)(levels[i] == WC_ML_KEM_512 ? 1 :
                                      (levels[i] == WC_ML_KEM_768 ? 2 : 3));
@@ -72178,8 +72281,10 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
          * 1 - the same with one seed byte flipped, must not
          * 2 - the seed on its own, must decode to the same key
          * 3 - a seed of the wrong length, must not */
-        for (j = 0; j < 4; j++) {
+        for (k = 0; k < (int)XELEM_CNT(cases); k++) {
             word32 bothSz, pkeySz, algSz, bodySz, n, idx;
+
+            j = cases[k];
 
             /* both ::= SEQUENCE { OCTET STRING seed, OCTET STRING expanded } */
             bothSz = 2 + (word32)sizeof(seed) + 4 + expandedSz;
@@ -72270,8 +72375,20 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
                 PRIVATE_KEY_LOCK();
                 if (ret != 0)
                     ret = WC_TEST_RET_ENC_EC(ret);
+            #ifdef TEST_MARKED_EXPORT_REFUSED
+                /* the seeded key's export was refused, so keep this one */
+                if (ret == 0) {
+                    XMEMCPY(expanded, again, expandedSz);
+                    ret = wc_MlKemKey_EncodePublicKey(key, again, pubSz);
+                    if (ret != 0)
+                        ret = WC_TEST_RET_ENC_EC(ret);
+                }
+                if (ret == 0 && XMEMCMP(again, pub, pubSz) != 0)
+                    ret = WC_TEST_RET_ENC_NC;
+            #else
                 if (ret == 0 && XMEMCMP(again, expanded, expandedSz) != 0)
                     ret = WC_TEST_RET_ENC_NC;
+            #endif
                 XMEMSET(again, 0, expandedSz);
                 XFREE(again, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
                 if (ret != 0) {
@@ -72287,11 +72404,18 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
 
         XFREE(expanded, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
         expanded = NULL;
+    #ifdef TEST_MARKED_EXPORT_REFUSED
+        XFREE(pub, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        pub = NULL;
+    #endif
     }
 
 out_seed:
     XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(expanded, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#ifdef TEST_MARKED_EXPORT_REFUSED
+    XFREE(pub, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
     XFREE(key, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 
     return ret;
@@ -73047,18 +73171,18 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_EncodePublicKey(b, pub, pubSz);
-    if (ret != 0)
+    if (ret != MARKED_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_Encapsulate(b, ct, ss, &rng);
-    if (ret != 0)
+    if (ret != MARKED_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
-    if (ret != 0)
+    if (ret != MARKED_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlKemKey_Decapsulate(a, ssA, ct, ctSz);
     PRIVATE_KEY_LOCK();
-    if (ret != 0)
+    if (ret != MARKED_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (XMEMCMP(ss, ssA, sizeof(ss)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -73073,7 +73197,7 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
-    if (ret != 0)
+    if (ret != MARKED_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     /* a now holds only a decoded public key: decapsulation must be refused
@@ -78243,7 +78367,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #ifdef WOLFSSL_MLDSA_CHECK_KEY
     ret = wc_MlDsaKey_CheckKey(freshKey);
-    if (ret != 0)
+    if (ret != MARKED_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #endif
 #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
@@ -78254,7 +78378,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
             ERROR_OUT(WC_TEST_RET_ENC_EC(MEMORY_E), out);
         pubLen = MLDSA_MAX_PUB_KEY_SIZE;
         ret = wc_MlDsaKey_ExportPubRaw(freshKey, pub, &pubLen);
-        if (ret != 0)
+        if (ret != MARKED_OK)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_InitShake256(&shake, HEAP_HINT, INVALID_DEVID);
         if (ret != 0)
@@ -78313,7 +78437,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
 #ifndef WOLFSSL_MLDSA_NO_VERIFY
     ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, mldsa_kat_msg,
         (word32)sizeof(mldsa_kat_msg), &res);
-    if (ret != 0)
+    if (ret != MARKED_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
         ERROR_OUT(WC_TEST_RET_ENC_I(res), out);
@@ -78333,7 +78457,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     res = 0;
     ret = wc_MlDsaKey_VerifyCtx(key, freshSig, freshSigLen, NULL, 0,
         mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), &res);
-    if (ret != 0)
+    if (ret != MARKED_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
         ERROR_OUT(WC_TEST_RET_ENC_I(res), out);

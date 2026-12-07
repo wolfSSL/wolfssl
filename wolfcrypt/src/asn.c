@@ -13783,6 +13783,36 @@ enum {
 
 #if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_EXPORT)
 
+/* A marked key's public point export returns WC_FIPS_NOT_APPROVED: refuse its
+ * DER like the module's other ToDer exports, except in a CAVP test build. */
+static int EccPubExportResult(int ret)
+{
+#if defined(WC_HAVE_FIPS_KEY_MARK) && !defined(FIPS_NO_WRAPPERS)
+    if (ret == WC_FIPS_NOT_APPROVED) {
+    #ifdef WOLFSSL_FIPS_CAVP_TESTING
+        ret = 0;
+    #else
+        ret = WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+    #endif
+    }
+#endif
+    return ret;
+}
+
+/* A marked key's public DER is refused before any of it is written; a CAVP
+ * test build still exports it. */
+static int EccPubKeyRefused(const ecc_key* key, const byte* output)
+{
+#if defined(WC_HAVE_FIPS_KEY_MARK) && !defined(FIPS_NO_WRAPPERS) && \
+    !defined(WOLFSSL_FIPS_CAVP_TESTING)
+    if ((output != NULL) && (key->fipsNotApproved != 0))
+        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+#endif
+    (void)key;
+    (void)output;
+    return 0;
+}
+
 /* Encode public ECC key in DER format.
  *
  * RFC 5480, 2 - Subject Public Key Information Fields
@@ -13811,6 +13841,9 @@ static int SetEccPublicKey(byte* output, ecc_key* key, int outLen,
     /* Check key validity. */
     if ((key == NULL) || (key->dp == NULL)) {
         ret = BAD_FUNC_ARG;
+    }
+    if (ret == 0) {
+        ret = EccPubKeyRefused(key, output);
     }
 
     if (ret == 0) {
@@ -13901,6 +13934,7 @@ static int SetEccPublicKey(byte* output, ecc_key* key, int outLen,
         PRIVATE_KEY_UNLOCK();
         ret = wc_ecc_export_x963_ex(key, output, &pubSz, comp);
         PRIVATE_KEY_LOCK();
+        ret = EccPubExportResult(ret);
     }
     if (ret == 0) {
         /* Return the size of the encoding. */

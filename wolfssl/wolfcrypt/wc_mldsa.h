@@ -772,6 +772,9 @@ struct wc_MlDsaKey {
     byte h[MLDSA_REJ_NTT_POLY_H_SIZE];
 #endif /* WOLFSSL_MLDSA_VERIFY_NO_MALLOC &&
         * WOLFSSL_MLDSA_VERIFY_SMALL_MEM */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    byte fipsNotApproved; /* set by a non-approved service on this object */
+#endif
 };
 
 #ifndef WC_MLDSAKEY_TYPE_DEFINED

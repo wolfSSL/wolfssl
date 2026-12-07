@@ -176,6 +176,9 @@ struct Hmac {
     word32 stmDigestSize; /* cached digest size */
     word32 stmKeyLen;     /* key length (raw key stored in ipad) */
 #endif
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    byte fipsNotApproved; /* set by a non-approved service on this object */
+#endif
 };
 
 #ifndef WC_HMAC_TYPE_DEFINED
