@@ -26,6 +26,11 @@
 
 int test_wolfSSL_CertManagerAPI(void);
 int test_certman_decision_coverage(void);
+int test_wolfSSL_CertVerifyDetail(void);
+int test_wolfSSL_CertVerifyDetail_tls(void);
+int test_wolfSSL_CrlVerifyDetail(void);
+int test_wolfSSL_CrlLoadWaiver(void);
+int test_wolfSSL_StoreVerifyDetail(void);
 int test_wolfSSL_CertManagerLoadCABuffer(void);
 int test_wolfSSL_CertManager_CA_min_key_size(void);
 int test_wolfSSL_CertManagerLoadCABuffer_ex(void);
@@ -150,6 +155,11 @@ int test_wolfSSL_trust_peer_cert_dates(void);
         test_wolfSSL_CertManagerCheckCRL_would_block),                      \
     TEST_DECL_GROUP("certman",                                             \
         test_wolfSSL_CertManagerVerify_crl_date_callback),                      \
-    TEST_DECL_GROUP("certman", test_certman_decision_coverage)
+    TEST_DECL_GROUP("certman", test_certman_decision_coverage),          \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CertVerifyDetail),          \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CertVerifyDetail_tls),      \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CrlVerifyDetail),        \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CrlLoadWaiver),          \
+    TEST_DECL_GROUP("certman", test_wolfSSL_StoreVerifyDetail)
 
 #endif /* WOLFCRYPT_TEST_CERTMAN_H */

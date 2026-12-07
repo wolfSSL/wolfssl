@@ -14028,6 +14028,8 @@ int DoTls13Finished(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             (!ssl->options.havePeerCert || !ssl->options.havePeerVerify)) {
             ret = NO_PEER_CERT; /* NO_PEER_VERIFY */
             WOLFSSL_MSG("TLS v1.3 client did not present peer cert");
+            /* No certificate to hand to the verify callback. The alert
+             * and this error stay as they were. */
             DoCertFatalAlert(ssl, ret);
             goto cleanup;
         }

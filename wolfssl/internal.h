@@ -26,6 +26,24 @@
 
 #include <wolfssl/wolfcrypt/types.h>
 #include <wolfssl/ssl.h>
+
+/* Copy oid into buf and point extData at buf. extData is NULL when oid
+ * is absent or longer than the buffer. buf must be an array. */
+#define WOLFSSL_KEEP_ERROR_OID(buf, extOid, extData, extSz, sum, oid, oidSz) \
+    do { \
+        word32 _keepSz = (word32)(oidSz); \
+        const byte* _keepOid = (const byte*)(oid); \
+        (extOid) = (word32)(sum); \
+        (extData) = NULL; \
+        (extSz) = 0; \
+        if ((_keepOid != NULL) && (_keepSz > 0) && \
+                (_keepSz <= (word32)sizeof(buf))) { \
+            XMEMCPY((buf), _keepOid, _keepSz); \
+            (extData) = (buf); \
+            (extSz) = _keepSz; \
+        } \
+    } while (0)
+
 #include <wolfssl/wolfio.h>
 #ifdef HAVE_CRL
     #include <wolfssl/crl.h>
@@ -2858,6 +2876,7 @@ struct CRL_Entry {
     int     totalCerts;             /* number on list     */
     int     version;                /* version of certificate */
     int     verified;
+    byte    crlSignerKu;            /* Issuer was found and lacks cRLSign. */
     word32  tbsSz;
     word32  signatureSz;
 #ifdef WC_RSA_PSS
@@ -2924,6 +2943,17 @@ struct WOLFSSL_CRL {
     WOLFSSL_STACK*        revokedStack;  /* cached STACK_OF(X509_REVOKED) */
 #endif
     void*                 heap;          /* heap hint for dynamic memory */
+    /* Detail for crlErrorCb. Valid during that call. */
+#ifndef WC_THREAD_LS_T_IS_REAL
+    int                   error_cbDepth; /* Nested crlErrorCb calls on this CRL. */
+#endif
+    int                   error_field;
+    int                   error_condition;
+    int                   error_role;
+    word32                error_extOid;
+    const byte*           error_extOidData; /* Points at error_extOidBuf. */
+    word32                error_extOidSz;
+    byte                  error_extOidBuf[WOLFSSL_ERROR_OID_SZ];
 };
 #endif
 
@@ -3037,7 +3067,8 @@ WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr);
+                                     int prev_err, int* crlErr,
+                                     WOLFSSL_X509_STORE_CTX* storeCtx);
 
 
 #ifndef NO_CERTS
@@ -3095,6 +3126,10 @@ typedef struct ProcPeerCertArgs {
 #ifdef OPENSSL_ALL
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
 #endif
+    /* Subject of a certificate the peer sent that is not a CA. A later
+     * ASN_NO_SIGNER_E whose issuer matches this hash is that certificate. */
+    byte   notCaHash[KEYID_SIZE];
+    byte   notCaSet;
 } ProcPeerCertArgs;
 WOLFSSL_LOCAL int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
         int cert_err, ProcPeerCertArgs* args);
