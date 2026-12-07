@@ -688,8 +688,10 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
 }
 
 /* Detail the CRL error callback reads. With real thread-local storage the
- * active copy is per thread, so two threads can check one CRL. Without it
- * the detail lives on the CRL for the duration of crlErrorCb. */
+ * active copy is per thread, so two threads can check one CRL. With one
+ * thread, the detail lives on the CRL for the duration of crlErrorCb.
+ * A threaded build whose THREAD_LS_T is empty does not publish the detail.
+ * The callback still receives the error code, and the getters return 0. */
 typedef struct CrlErrSnap {
     int field;
     int condition;
@@ -722,9 +724,9 @@ static void CrlFailSet(CrlErrSnap* snap, int field, int condition)
     snap->extSz = 0;
 }
 
-/* Copy snap onto the CRL. Used when thread-local storage is not real,
- * so the callback reads these fields from the CRL. */
-#ifndef WC_THREAD_LS_T_IS_REAL
+/* Copy snap onto the CRL. One thread only, and only when thread-local
+ * storage is not real. A threaded build does not share this detail. */
+#if !defined(WC_THREAD_LS_T_IS_REAL) && defined(SINGLE_THREADED)
 static void CrlPublish(WOLFSSL_CRL* crl, const CrlErrSnap* snap)
 {
     if (crl == NULL) {
@@ -740,8 +742,9 @@ static void CrlPublish(WOLFSSL_CRL* crl, const CrlErrSnap* snap)
 #endif
 
 /* Call crlErrorCb with this detail. Real thread-local storage keeps the
- * detail per thread for the call. Without it, the detail is on the CRL
- * for the call, and a nested call restores the caller. */
+ * detail per thread for the call. One thread keeps it on the CRL, and a
+ * nested call restores the caller. Other threaded builds pass the error
+ * code only. */
 static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
     const CrlErrSnap* snap)
 {
@@ -753,7 +756,7 @@ static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
     crlErrActive.crl = crl;
     crlErrActive.snap = *snap;
     crlErrActive.active = 1;
-#else
+#elif defined(SINGLE_THREADED)
     CrlErrSnap savedSnap;
     int nested = 0;
 
@@ -773,13 +776,15 @@ static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
         crl->error_cbDepth = nested + 1;
     }
     CrlPublish(crl, snap);
+#else
+    (void)snap;
 #endif
 
     cbRet = cm->crlCb(ret, crl, cm, cm->crlCbCtx);
 
 #ifdef WC_THREAD_LS_T_IS_REAL
     crlErrActive = saved;
-#else
+#elif defined(SINGLE_THREADED)
     if (crl != NULL) {
         crl->error_cbDepth = nested;
         if (nested > 0) {
@@ -1424,8 +1429,14 @@ int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl)
     if (CrlSnapActive(crl)) {
         return crlErrActive.snap.field;
     }
+#elif defined(SINGLE_THREADED)
+    if (crl != NULL) {
+        return crl->error_field;
+    }
+#else
+    (void)crl;
 #endif
-    return (crl != NULL) ? crl->error_field : 0;
+    return 0;
 }
 
 int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl)
@@ -1434,8 +1445,14 @@ int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl)
     if (CrlSnapActive(crl)) {
         return crlErrActive.snap.condition;
     }
+#elif defined(SINGLE_THREADED)
+    if (crl != NULL) {
+        return crl->error_condition;
+    }
+#else
+    (void)crl;
 #endif
-    return (crl != NULL) ? crl->error_condition : 0;
+    return 0;
 }
 
 int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl)
@@ -1444,14 +1461,20 @@ int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl)
     if (CrlSnapActive(crl)) {
         return crlErrActive.snap.role;
     }
+#elif defined(SINGLE_THREADED)
+    if (crl != NULL) {
+        return crl->error_role;
+    }
+#else
+    (void)crl;
 #endif
-    return (crl != NULL) ? crl->error_role : 0;
+    return 0;
 }
 
 const unsigned char* wolfSSL_CRL_get_error_ext_oid(WOLFSSL_CRL* crl, int* sz)
 {
-    const byte* data;
-    word32 dataSz;
+    const byte* data = NULL;
+    word32 dataSz = 0;
 
 #ifdef WC_THREAD_LS_T_IS_REAL
     if (CrlSnapActive(crl)) {
@@ -1459,16 +1482,14 @@ const unsigned char* wolfSSL_CRL_get_error_ext_oid(WOLFSSL_CRL* crl, int* sz)
             crlErrActive.snap.extBuf : NULL;
         dataSz = crlErrActive.snap.extSz;
     }
-    else
-#endif
+#elif defined(SINGLE_THREADED)
     if (crl != NULL) {
         data = crl->error_extOidData;
         dataSz = crl->error_extOidSz;
     }
-    else {
-        data = NULL;
-        dataSz = 0;
-    }
+#else
+    (void)crl;
+#endif
     if (sz != NULL) {
         *sz = (data != NULL) ? (int)dataSz : 0;
     }
