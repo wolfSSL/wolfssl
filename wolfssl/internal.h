@@ -5193,6 +5193,8 @@ struct WOLFSSL_CTX {
 #endif
 #if defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS)
     byte doAppleNativeCertValidationFlag:1;
+    byte sysCaOneSide:1; /* System roots loaded are trusted for one side */
+    byte sysCaSide:1;    /* The side they are trusted for */
 #endif /* defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) */
 #ifdef WOLFSSL_DUAL_ALG_CERTS
     byte *sigSpec;

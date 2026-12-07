@@ -21827,6 +21827,17 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     ret = CheckTrustedPeerDates(args->dCert);
                 }
             #endif
+            #if defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS)
+                /* System roots trusted only for the other side are not
+                 * anchors for a connection that switched sides. */
+                if ((ret == 0) && !ssl->options.verifyNone &&
+                        ssl->ctx->sysCaOneSide &&
+                        (ssl->ctx->sysCaSide != ssl->options.side)) {
+                    WOLFSSL_MSG("System CAs were loaded for the other side");
+                    ret = SIDE_ERROR;
+                    WOLFSSL_ERROR_VERBOSE(ret);
+                }
+            #endif
             #ifdef WOLFSSL_ASYNC_CRYPT
                 if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
                     goto exit_ppc;

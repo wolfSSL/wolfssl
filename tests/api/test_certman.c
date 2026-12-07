@@ -6593,6 +6593,83 @@ int test_wolfSSL_mac_trust_settings(void)
     return EXPECT_RESULT();
 }
 
+/* System roots that a context loaded for one side are not used by a
+ * connection of that context that switched to the other side. */
+int test_wolfSSL_mac_sys_ca_side_switch(void)
+{
+    EXPECT_DECLS;
+#if defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx = NULL;
+    int side;
+
+    for (side = WOLFSSL_SERVER_END; side <= WOLFSSL_CLIENT_END; side++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile,
+            NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+            WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+        if (ctx_s != NULL) {
+            /* As if the system roots were loaded for this side. */
+            ctx_s->sysCaOneSide = 1;
+            ctx_s->sysCaSide = (byte)side;
+        }
+        if (side == WOLFSSL_SERVER_END) {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        else {
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+                WC_NO_ERR_TRACE(SIDE_ERROR));
+        }
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+        ssl_c = NULL;
+        ssl_s = NULL;
+        ctx_c = NULL;
+        ctx_s = NULL;
+    }
+
+#if defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    /* Roots loaded for a client context are for the client side only. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    if (wolfSSL_CTX_load_system_CA_certs(ctx) == WOLFSSL_SUCCESS) {
+        ExpectIntEQ(ctx->sysCaOneSide, 1);
+        ExpectIntEQ(ctx->sysCaSide, WOLFSSL_CLIENT_END);
+    }
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)
+    /* Roots loaded for both sides are for either. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_method()));
+    (void)wolfSSL_CTX_load_system_CA_certs(ctx);
+    if (ctx != NULL) {
+        ExpectIntEQ(ctx->sysCaOneSide, 0);
+    }
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
+#endif
+    (void)ctx;
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
     !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(HAVE_ECC)
