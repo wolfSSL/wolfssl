@@ -6651,7 +6651,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->certHashSigAlgo = NULL;
         ssl->certHashSigAlgoSz = 0;
     #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-        ssl->options.peerSha1CertOk = 0;
+        ssl->options.peerSha1CertSigs = 0;
     #endif
     #endif
     #if defined(WOLFSSL_TLS13) || defined(HAVE_FFDHE)
