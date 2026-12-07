@@ -2010,14 +2010,16 @@ int mp_reduce_is_2k_l(mp_int *a)
    } else if (a->used == 1) {
       return MP_YES;
    } else if (a->used > 1) {
-      /* if more than half of the digits are -1 we're sold */
-      for (iy = ix = 0; ix < a->used; ix++) {
-          if (a->dp[ix] == MP_MASK) {
-              ++iy;
+      /* a = 2**p - d with d at most half the length of a: every bit in the
+       * upper half must be set, else mp_reduce_2k_l takes about p passes */
+      iy = mp_count_bits(a);
+      for (ix = iy / 2; ix < iy; ix++) {
+          if ((a->dp[ix / DIGIT_BIT] &
+                  ((mp_digit)1 << (ix % DIGIT_BIT))) == 0) {
+              return MP_NO;
           }
       }
-      return (iy >= (a->used/2)) ? MP_YES : MP_NO;
-
+      return MP_YES;
    }
    return MP_NO;
 }

@@ -8606,6 +8606,42 @@ int test_wc_MakeCertReq_version(void)
     return EXPECT_RESULT();
 }
 
+/* An ECC private key must only be reported as matching the certificate
+ * whose public key it generates, not any certificate on the same curve. */
+int test_wc_CheckPrivateKey_ecc_mismatch(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && !defined(NO_ECC256) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_ASN_CRYPT) && !defined(NO_ECC_CHECK_PUBKEY_ORDER) && \
+    !defined(WOLFSSL_NO_ECC_SW) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_SE050) && \
+    !defined(WOLFSSL_STM32_PKA) && !defined(WOLFSSL_KCAPI_ECC) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,0)) && \
+    !defined(HAVE_SELFTEST) && \
+    !defined(NO_CERTS) && !defined(NO_CHECK_PRIVATE_KEY) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(NO_TLS) && defined(WOLFSSL_PEM_TO_DER)
+    WOLFSSL_CTX* ctx = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx,
+        "./certs/server-ecc.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx,
+        "./certs/ecc-key.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_check_private_key(ctx), WOLFSSL_SUCCESS);
+
+    /* a valid P-256 key that does not belong to the certificate */
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx,
+        "./certs/ecc-client-key.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntNE(wolfSSL_CTX_check_private_key(ctx), WOLFSSL_SUCCESS);
+
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(TEST_SIGN_CERT_BOUNDS_RSA) && defined(WOLFSSL_CERT_REQ) && \
     defined(WOLFSSL_CUSTOM_OID) && !defined(WOLFSSL_ASN_TEMPLATE) && \
     !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY)

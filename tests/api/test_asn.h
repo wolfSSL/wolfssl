@@ -91,6 +91,7 @@ int test_wc_Pkcs8EncryptDecisionCoverage(void);
 int test_wc_AltNameNewEx(void);
 
 int test_wc_MakeCertReq_version(void);
+int test_wc_CheckPrivateKey_ecc_mismatch(void);
 int test_wc_MakeCertReq_custom_oid_size(void);
 int test_wc_SignCert_hash_devId(void);
 int test_wc_ParseCert_CaSelfSigned(void);
@@ -162,6 +163,7 @@ int test_wc_ParseCert_CaSelfSigned(void);
     TEST_DECL_GROUP("asn", test_wc_Pkcs8EncryptDecisionCoverage),   \
     TEST_DECL_GROUP("asn", test_wc_AltNameNewEx),                   \
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_version),            \
+    TEST_DECL_GROUP("asn", test_wc_CheckPrivateKey_ecc_mismatch),   \
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_custom_oid_size),    \
     TEST_DECL_GROUP("asn", test_wc_SignCert_hash_devId),            \
     TEST_DECL_GROUP("asn", test_wc_ParseCert_CaSelfSigned)

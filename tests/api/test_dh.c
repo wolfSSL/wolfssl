@@ -326,6 +326,50 @@ int test_wc_DhSetKey(void)
 }
 
 /*
+ * _DhSetKey must not strip p or g to nothing and must reject a generator
+ * outside [2, p-1], on both the trusted and the untrusted path.
+ */
+int test_wc_DhSetKey_g_range(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_DH) && defined(HAVE_PUBLIC_FFDHE) && \
+    defined(HAVE_FFDHE_2048) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    DhKey key;
+    const DhParams* params = NULL;
+    byte zero[] = { 0x00 };
+    byte one[] = { 0x01 };
+    byte two[] = { 0x02 };
+    byte zeroTwo[] = { 0x00, 0x02 };
+
+    XMEMSET(&key, 0, sizeof(DhKey));
+    ExpectNotNull(params = wc_Dh_ffdhe2048_Get());
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    if (params != NULL) {
+        /* g = { 0x00 } is empty once the leading zero is stripped */
+        ExpectIntEQ(wc_DhSetKey(&key, params->p, params->p_len, zero,
+            sizeof(zero)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_DhSetKey_ex(&key, params->p, params->p_len, zero,
+            sizeof(zero), NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_DhSetKey(&key, params->p, params->p_len, one,
+            sizeof(one)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_DhSetKey_ex(&key, params->p, params->p_len, one,
+            sizeof(one), NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        /* g = p */
+        ExpectIntEQ(wc_DhSetKey(&key, params->p, params->p_len, params->p,
+            params->p_len), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        /* a leading zero on a valid g is still accepted */
+        ExpectIntEQ(wc_DhSetKey(&key, params->p, params->p_len, zeroTwo,
+            sizeof(zeroTwo)), 0);
+    }
+    /* p = { 0x00 } is empty once the leading zero is stripped */
+    ExpectIntEQ(wc_DhSetKey(&key, zero, sizeof(zero), two, sizeof(two)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    wc_FreeDhKey(&key);
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
  * wc_DhSetKey_ex validates untrusted parameters, so it must reject a composite
  * modulus even when that composite is a strong pseudoprime to the fixed
  * small-prime Miller-Rabin bases. n = 341550071728321 = 10670053 * 32010157 is

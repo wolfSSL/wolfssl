@@ -1862,6 +1862,8 @@ int test_wolfSSL_EVP_PKEY_param_check(void)
     DH       *setDh = NULL;
     EVP_PKEY *pkey  = NULL;
     EVP_PKEY_CTX*   ctx = NULL;
+    BIGNUM   *p     = NULL;
+    BIGNUM   *g     = NULL;
 
     FILE* f = NULL;
     unsigned char buf[512];
@@ -1894,11 +1896,51 @@ int test_wolfSSL_EVP_PKEY_param_check(void)
     ExpectIntEQ(EVP_PKEY_param_check(NULL), 0);
 
     EVP_PKEY_CTX_free(ctx);
+    ctx = NULL;
     EVP_PKEY_free(pkey);
+    pkey = NULL;
     DH_free(setDh);
     setDh = NULL;
+
+    /* odd composite p = 2^64 + 1 = 274177 * 67280421310721 */
+    ExpectNotNull(dh = DH_new());
+    ExpectNotNull(p = BN_new());
+    ExpectNotNull(g = BN_new());
+    ExpectIntGT(BN_hex2bn(&p, "010000000000000001"), 0);
+    ExpectIntEQ(BN_set_word(g, 2), 1);
+    ExpectIntEQ(DH_set0_pqg(dh, p, NULL, g), 1);
+    if (EXPECT_SUCCESS()) {
+        p = NULL;
+        g = NULL;
+    }
+    ExpectNotNull(pkey = wolfSSL_EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_set1_DH(pkey, dh), WOLFSSL_SUCCESS);
+    ExpectNotNull(ctx = EVP_PKEY_CTX_new(pkey, NULL));
+    ExpectIntEQ(EVP_PKEY_param_check(ctx), 0);
+
+    EVP_PKEY_CTX_free(ctx);
+    ctx = NULL;
+    EVP_PKEY_free(pkey);
+    pkey = NULL;
+    BN_free(p);
+    BN_free(g);
     DH_free(dh);
     dh = NULL;
+
+#if defined(HAVE_FFDHE_2048) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
+    /* a known named group */
+    ExpectNotNull(dh = DH_new_by_nid(NID_ffdhe2048));
+    ExpectNotNull(pkey = wolfSSL_EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_set1_DH(pkey, dh), WOLFSSL_SUCCESS);
+    ExpectNotNull(ctx = EVP_PKEY_CTX_new(pkey, NULL));
+    ExpectIntEQ(EVP_PKEY_param_check(ctx), 1);
+
+    EVP_PKEY_CTX_free(ctx);
+    EVP_PKEY_free(pkey);
+    DH_free(dh);
+    dh = NULL;
+#endif
 #endif
 #endif
     return EXPECT_RESULT();
