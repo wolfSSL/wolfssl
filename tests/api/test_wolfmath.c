@@ -1998,3 +1998,84 @@ int test_mp_div_neg_zero_sign(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_div_neg_zero_sign */
+
+/*
+ * Testing mp_exptmod_ex with more digits than the exponent uses, when the
+ * exponent's digits above used are not zero.
+ */
+int test_mp_exptmod_ex_stale_digits(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PUBLIC_MP) && \
+    (defined(HAVE_ECC) || !defined(NO_DSA) || defined(OPENSSL_EXTRA)) && \
+    (defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH) || \
+     (defined(WOLFSSL_SP_MATH_ALL) && !defined(WOLFSSL_RSA_VERIFY_ONLY))) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    static const char* p256 =
+        "FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF";
+    static const char* ones =
+        "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
+    /* Base and modulus per generic exponentiation back end:
+     * Montgomery, base 2 constant time, base 2 single digit modulus. */
+    static const char* g_hex[] = { "3", "2", "2" };
+    static const char* p_hex[] = { NULL, NULL, "65" };
+    mp_int g;
+    mp_int x;
+    mp_int p;
+    mp_int y;
+    mp_int want;
+    int i;
+
+    XMEMSET(&g, 0, sizeof(g));
+    XMEMSET(&x, 0, sizeof(x));
+    XMEMSET(&p, 0, sizeof(p));
+    XMEMSET(&y, 0, sizeof(y));
+    XMEMSET(&want, 0, sizeof(want));
+    ExpectIntEQ(mp_init_multi(&g, &x, &p, &y, &want, NULL), MP_OKAY);
+
+    for (i = 0; i < (int)(sizeof(g_hex) / sizeof(*g_hex)); i++) {
+        ExpectIntEQ(mp_read_radix(&g, g_hex[i], MP_RADIX_HEX), MP_OKAY);
+        ExpectIntEQ(mp_read_radix(&p, (p_hex[i] != NULL) ? p_hex[i] : p256,
+            MP_RADIX_HEX), MP_OKAY);
+        /* x = 3, with the digits above x.used left from the larger value. */
+        ExpectIntEQ(mp_read_radix(&x, ones, MP_RADIX_HEX), MP_OKAY);
+        ExpectIntEQ(mp_set(&x, 3), MP_OKAY);
+        ExpectIntEQ(mp_mulmod(&g, &g, &p, &want), MP_OKAY);
+        ExpectIntEQ(mp_mulmod(&want, &g, &p, &want), MP_OKAY);
+        ExpectIntEQ(mp_exptmod_ex(&g, &x, 4, &p, &y), MP_OKAY);
+        ExpectIntEQ(mp_cmp(&y, &want), MP_EQ);
+    }
+
+#ifdef WOLFSSL_SP_MATH_ALL
+#if !defined(WOLFSSL_RSA_PUBLIC_ONLY) || !defined(NO_DH)
+    /* Even modulus: generic implementation. */
+    ExpectIntEQ(mp_read_radix(&g, "3", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&p, p256, MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_sub_d(&p, 1, &p), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&x, ones, MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_set(&x, 3), MP_OKAY);
+    ExpectIntEQ(mp_mulmod(&g, &g, &p, &want), MP_OKAY);
+    ExpectIntEQ(mp_mulmod(&want, &g, &p, &want), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_ex(&g, &x, 4, &p, &y), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&y, &want), MP_EQ);
+
+    /* x.size is 1, less than the 4 digits passed to mp_exptmod_ex. */
+    ExpectIntEQ(mp_init_size(&x, 1), MP_OKAY);
+    ExpectIntEQ(mp_set(&x, 3), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_ex(&g, &x, 4, &p, &y), MP_VAL);
+    ExpectIntEQ(mp_exptmod_ex(&g, &x, 1, &p, &y), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&y, &want), MP_EQ);
+
+    /* Fewer digits than x.used. */
+    ExpectIntEQ(mp_exptmod_ex(&g, &x, 0, &p, &y), MP_VAL);
+#endif
+#endif
+
+    mp_clear(&g);
+    mp_clear(&x);
+    mp_clear(&p);
+    mp_clear(&y);
+    mp_clear(&want);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_exptmod_ex_stale_digits */

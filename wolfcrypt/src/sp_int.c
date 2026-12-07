@@ -13511,6 +13511,17 @@ int sp_mont_mul_ct(const sp_int* a, const sp_int* b, const sp_int* m,
     !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || !defined(NO_DH) || \
     defined(OPENSSL_ALL)
 
+/* Internal. Digit i of exponent e, zero at or above e->used or e->size.
+ * e->used may be secret, so it is masked, not branched on. */
+static WC_INLINE sp_int_digit _sp_exp_digit(const sp_int* e, unsigned int i)
+{
+    volatile sp_int_digit mask = (sp_int_digit)0 -
+        (sp_int_digit)(i < (unsigned int)e->used);
+    sp_int_digit d = (i < (unsigned int)e->size) ? e->dp[i] : 0;
+
+    return d & mask;
+}
+
 #ifndef WC_PROTECT_ENCRYPTED_MEM
 
 /* Internal. Exponentiates b to the power of e modulo m into r: r = b ^ e mod m
@@ -13601,7 +13612,8 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
             err = sp_sqrmod(t[s], m, t[s]);
             if (err == MP_OKAY) {
                 /* 4.2. y = e[i] */
-                int y = (e->dp[i >> SP_WORD_SHIFT] >> (i & SP_WORD_MASK)) & 1;
+                int y = (_sp_exp_digit(e, (unsigned int)i >> SP_WORD_SHIFT) >>
+                    (i & SP_WORD_MASK)) & 1;
                 /* 4.3. j = y & s */
                 int j = y & s;
                 /* 4.4  s = s | y */
@@ -13631,7 +13643,8 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
 
             if (err == MP_OKAY) {
                 /* 4.2. y = e[i] */
-                int y = (int)((e->dp[i >> SP_WORD_SHIFT] >>
+                int y = (int)((_sp_exp_digit(e,
+                               (unsigned int)i >> SP_WORD_SHIFT) >>
                                (i & (int)SP_WORD_MASK)) & 1);
                 /* 4.3. j = y & s */
                 int j = y & s;
@@ -13738,7 +13751,8 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
         /* 3. For i in (bits-1)...0 */
         for (i = bits - 1; (err == MP_OKAY) && (i >= 0); i--) {
             /* 3.1. y = e[i] */
-            int y = (e->dp[i >> SP_WORD_SHIFT] >> (i & SP_WORD_MASK)) & 1;
+            int y = (_sp_exp_digit(e, (unsigned int)i >> SP_WORD_SHIFT) >>
+                (i & SP_WORD_MASK)) & 1;
 
             /* 3.2. t[2] = t[0] * t[1] */
             err = sp_mulmod(t[0], t[1], m, t[2]);
@@ -13990,7 +14004,8 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
 
             if (err == MP_OKAY) {
                 /* 6.2. y = e[i] */
-                int y = (int)((e->dp[i >> SP_WORD_SHIFT] >>
+                int y = (int)((_sp_exp_digit(e,
+                               (unsigned int)i >> SP_WORD_SHIFT) >>
                                (i & (int)SP_WORD_MASK)) & 1);
                 /* 6.3  j = y & s */
                 int j = y & s;
@@ -14124,7 +14139,8 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         /* 4. For i in (bits-1)...0 */
         for (i = bits - 1; (err == MP_OKAY) && (i >= 0); i--) {
             /* 4.1. y = e[i] */
-            int y = (e->dp[i >> SP_WORD_SHIFT] >> (i & SP_WORD_MASK)) & 1;
+            int y = (_sp_exp_digit(e, (unsigned int)i >> SP_WORD_SHIFT) >>
+                (i & SP_WORD_MASK)) & 1;
 
             /* 4.2. t[2] = t[0] * t[1] */
             err = SP_EXPTMOD_MUL(t[0], t[1], t[2]);
@@ -14319,7 +14335,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         if (err == MP_OKAY) {
             /* 5. cb = w * (bits / w) */
             i = (bits - 1) >> SP_WORD_SHIFT;
-            n = e->dp[i--];
+            n = _sp_exp_digit(e, (unsigned int)i--);
             /* Find top bit index in last word. */
             c = bits & (SP_WORD_SIZE - 1);
             if (c == 0) {
@@ -14348,7 +14364,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
                 /* 7.1. y = e[(i-1)..(i-w)] */
                 if (c == 0) {
                     /* Bits up to end of digit */
-                    n = e->dp[i--];
+                    n = _sp_exp_digit(e, (unsigned int)i--);
                     y = (int)(n >> (SP_WORD_SIZE - winBits));
                     n <<= winBits;
                     c = SP_WORD_SIZE - winBits;
@@ -14356,7 +14372,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
                 else if (c < winBits) {
                     /* Bits to end of digit and part of next */
                     y = (int)(n >> (SP_WORD_SIZE - winBits));
-                    n = e->dp[i--];
+                    n = _sp_exp_digit(e, (unsigned int)i--);
                     c = winBits - c;
                     y |= (int)(n >> (SP_WORD_SIZE - c));
                     n <<= c;
@@ -14524,7 +14540,8 @@ static int _sp_exptmod_base_2_ct(const sp_int* e, int bits, const sp_int* m,
             /* 2.2. t = (2 * tr) mod m */
             _sp_dbl_mod_ct(tr, m, t);
             /* 2.3. y = e[i] */
-            mask = (sp_int_digit)0 - ((e->dp[i >> SP_WORD_SHIFT] >>
+            mask = (sp_int_digit)0 - ((_sp_exp_digit(e,
+                (unsigned int)i >> SP_WORD_SHIFT) >>
                 (i & (int)SP_WORD_MASK)) & 1);
             /* 2.4. if y == 1 then tr = t (constant time) */
             for (j = 0; j < m->used; j++) {
@@ -14656,7 +14673,7 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
     if (err == MP_OKAY) {
         /*  3. cb = w * ((digits * SP_WORD_SIZE) / w) */
         i = digits - 1;
-        n = e->dp[i--];
+        n = _sp_exp_digit(e, (unsigned int)i--);
         c = SP_WORD_SIZE;
     #if EXP2_WINSIZE != 1
         c -= (digits * SP_WORD_SIZE) % EXP2_WINSIZE;
@@ -14693,7 +14710,7 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
         /* 6.1. y = e[(i-1)..(i-w)] */
         if (c == 0) {
             /* Bits from next digit. */
-            n = e->dp[i--];
+            n = _sp_exp_digit(e, (unsigned int)i--);
             y = (int)(n >> (SP_WORD_SIZE - EXP2_WINSIZE));
             n <<= EXP2_WINSIZE;
             c = SP_WORD_SIZE - EXP2_WINSIZE;
@@ -14702,7 +14719,7 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
         else if (c < EXP2_WINSIZE) {
             /* Bits to end of digit and part of next */
             y = (int)(n >> (SP_WORD_SIZE - EXP2_WINSIZE));
-            n = e->dp[i--];
+            n = _sp_exp_digit(e, (unsigned int)i--);
             c = EXP2_WINSIZE - c;
             y |= (int)(n >> (SP_WORD_SIZE - c));
             n <<= c;
