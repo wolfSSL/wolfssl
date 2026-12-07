@@ -6599,7 +6599,7 @@ int test_wolfSSL_mac_sys_ca_side_switch(void)
 {
     EXPECT_DECLS;
 #if defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) && \
-    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
     !defined(WOLFSSL_NO_TLS12)
