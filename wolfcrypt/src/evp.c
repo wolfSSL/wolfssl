@@ -8913,6 +8913,11 @@ void wolfSSL_EVP_init(void)
             if (enc == 0 || enc == 1) {
                 ctx->enc    = (byte) enc;
             }
+            /* A new key starts the block in use over, so it needs a new IV. */
+            if (key != NULL && !ivProvided && ctx->chachaIvUsed && ctx->enc) {
+                WOLFSSL_MSG("ChaCha20 key set without a new IV after use");
+                return WOLFSSL_FAILURE;
+            }
             if (key != NULL && wc_Chacha_SetKey(&ctx->cipher.chacha, key,
                     (word32)ctx->keyLen) != 0) {
                 WOLFSSL_MSG("wc_Chacha_SetKey() failed");
