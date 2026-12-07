@@ -87,6 +87,8 @@ int test_evp_cipher_aead_aad_overflow(void);
 int test_evp_cipher_update_chunked_bound(void);
 int test_evp_cipher_update_no_padding_buffered(void);
 int test_evp_cipher_cfb1_length_overflow(void);
+int test_evp_cipher_init_change_cipher(void);
+int test_evp_cipher_aead_reinit_new_message(void);
 
 #define TEST_EVP_CIPHER_DECLS                                               \
     TEST_DECL_GROUP("evp_cipher", test_wolfSSL_EVP_CIPHER_CTX),             \
@@ -151,6 +153,8 @@ int test_evp_cipher_cfb1_length_overflow(void);
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_aad_overflow),      \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_update_chunked_bound),   \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_update_no_padding_buffered), \
-    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_cfb1_length_overflow)
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_cfb1_length_overflow),   \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_init_change_cipher),    \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_reinit_new_message)
 
 #endif /* WOLFCRYPT_TEST_EVP_CIPHER_H */

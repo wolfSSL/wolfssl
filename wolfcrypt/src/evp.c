@@ -7302,12 +7302,15 @@ void wolfSSL_EVP_init(void)
             ctx->cipherType = WOLFSSL_EVP_CIPH_TYPE_INIT;  /* not yet initialized  */
 #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
             if (ctx->key) {
-                ForceZero(ctx->key, (word32)ctx->keyLen);
+                ForceZero(ctx->key, CHACHA20_POLY1305_AEAD_KEYSIZE);
                 XFREE(ctx->key, NULL, DYNAMIC_TYPE_OPENSSL);
                 ctx->key = NULL;
             }
 #endif
             ctx->keyLen     = 0;
+#ifdef HAVE_WOLFSSL_EVP_CIPHER_CTX_IV
+            ctx->ivSz       = 0;
+#endif
 #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
             XFREE(ctx->authBuffer, NULL, DYNAMIC_TYPE_OPENSSL);
@@ -7892,6 +7895,7 @@ void wolfSSL_EVP_init(void)
                                const byte* iv, int enc)
     {
         int ret = 0;
+        unsigned long keepFlags = 0;
 #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
         int ivProvided = (iv != NULL);
@@ -7910,15 +7914,48 @@ void wolfSSL_EVP_init(void)
             WOLFSSL_MSG("no type set");
             return WOLFSSL_FAILURE;
         }
+        if (type != NULL) {
+            int newType = (int)cipherType(type);
+            if ((newType == 0) && EVP_CIPHER_TYPE_MATCHES(type, EVP_NULL))
+                newType = WC_NULL_CIPHER_TYPE;
+            /* Re-initializing a used context for a different cipher must
+             * discard the previous cipher's key, IV and state so that only the
+             * requested cipher's setup runs below. */
+            if ((newType != 0) &&
+                    (ctx->cipherType != WOLFSSL_EVP_CIPH_TYPE_INIT) &&
+                    ((int)ctx->cipherType != newType)) {
+                /* A change of cipher keeps the no-padding flag, as OpenSSL
+                 * does; a reset does not. */
+                keepFlags = ctx->flags & WOLFSSL_EVP_CIPH_NO_PADDING;
+                wolfSSL_EVP_CIPHER_CTX_cleanup(ctx);
+                if ((enc == 0) || (enc == 1))
+                    ctx->enc = (unsigned char)enc;
+            }
+        }
         if (ctx->cipherType == WOLFSSL_EVP_CIPH_TYPE_INIT){
             /* only first EVP_CipherInit invoke. ctx->cipherType is set below */
             XMEMSET(&ctx->cipher, 0, sizeof(ctx->cipher));
-            ctx->flags   = 0;
+            ctx->flags   = keepFlags;
+#ifdef HAVE_WOLFSSL_EVP_CIPHER_CTX_IV
+            /* Don't let a NULL-IV init reuse the previous cipher's IV. */
+            if (iv == NULL)
+                XMEMSET(ctx->iv, 0, sizeof(ctx->iv));
+#endif
         }
 
         /* always clear buffer state */
         ctx->bufUsed = 0;
         ctx->lastUsed = 0;
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
+    defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
+        /* Init starts a new message: drop data of an unfinished one. */
+        if (ctx->authBuffer != NULL) {
+            ForceZero(ctx->authBuffer, (word32)ctx->authBufferLen);
+        }
+        XFREE(ctx->authBuffer, NULL, DYNAMIC_TYPE_OPENSSL);
+        ctx->authBuffer = NULL;
+        ctx->authBufferLen = 0;
+#endif
 
 #ifdef HAVE_WOLFSSL_EVP_CIPHER_CTX_IV
         if (!iv && ctx->ivSz) {
