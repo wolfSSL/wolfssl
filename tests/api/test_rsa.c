@@ -2044,13 +2044,24 @@ int test_wc_RsaDecisionCoverage(void)
      * valid OAEP-SHA256 cipher, then decrypt requesting a NULL label with a
      * non-zero label length. */
     {
+        byte* outPtr = NULL;
         int oaepLen = wc_RsaPublicEncrypt_ex(in, inLen, cipher, cipherLen, &key,
             &rng, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, NULL, 0);
         ExpectIntGT(oaepLen, 0);
         if (oaepLen > 0) {
-            ExpectIntLT(wc_RsaPrivateDecrypt_ex(cipher, (word32)oaepLen, plain,
+            if (EXPECT_SUCCESS())
+                test_rsa_fill_pattern(plain, cipherLen);
+            ExpectIntEQ(wc_RsaPrivateDecrypt_ex(cipher, (word32)oaepLen, plain,
                 cipherLen, &key, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256,
-                WC_MGF1SHA256, NULL, 5), 0);
+                WC_MGF1SHA256, NULL, 5), WC_NO_ERR_TRACE(BUFFER_E));
+        #if !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_RSA_VERIFY_INLINE)
+            ExpectIntEQ(test_rsa_check_pattern(plain, cipherLen), 1);
+        #endif
+            /* Same unpad error through the inline API. */
+            ExpectIntEQ(wc_RsaPrivateDecryptInline_ex(cipher, (word32)oaepLen,
+                &outPtr, &key, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256,
+                WC_MGF1SHA256, NULL, 5), WC_NO_ERR_TRACE(BUFFER_E));
+            ExpectNull(outPtr);
         }
     }
 #endif
