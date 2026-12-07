@@ -17543,6 +17543,17 @@ void SslWaivedCAsFree(WOLFSSL* ssl)
         ssl->waivedCAs = waived->next;
         FreeSigner(waived, SSL_CM(ssl)->heap);
     }
+#ifndef IGNORE_KEY_EXTENSIONS
+    while (ssl->ekuWaived != NULL) {
+        struct EkuWaivedCa* waived = ssl->ekuWaived;
+
+        ssl->ekuWaived = waived->next;
+        XFREE(waived, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    ssl->ekuIssuerRet = 0;
+    ssl->ekuIssuerDepth = 0;
+    ssl->ekuIssuerCa = NULL;
+#endif
 }
 
 #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
@@ -17749,6 +17760,7 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
         }
         else
     #endif
+        if (args->dCert != NULL)
         {
             x509 = wolfSSL_X509_new_ex(heap);
             if (x509 == NULL)
@@ -19237,6 +19249,333 @@ static int CheckChainCAExtKeyUsage(const WOLFSSL* ssl, const DecodedCert* cert)
     }
 
     return 0;
+}
+
+/* Record the CA whose Extended Key Usage error the verify callback accepted.
+ * The later issuer walk matches the subject name, the subject key id and the
+ * public key. A different certificate that reuses the key, including one
+ * with a different subject, is not waived. The certificate fingerprint is
+ * recorded too, and is required when the signer still holds the certificate.
+ * Returns 0, or MEMORY_E. */
+static int RememberWaivedCaEku(WOLFSSL* ssl, const DecodedCert* cert)
+{
+    struct EkuWaivedCa* entry;
+    int ret;
+
+    if (cert == NULL || cert->publicKey == NULL)
+        return 0;
+
+    entry = (struct EkuWaivedCa*)XMALLOC(sizeof(struct EkuWaivedCa), ssl->heap,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (entry == NULL)
+        return MEMORY_E;
+    XMEMSET(entry, 0, sizeof(*entry));
+#ifndef NO_SKID
+    XMEMCPY(entry->hash, cert->extSubjKeyId, SIGNER_DIGEST_SIZE);
+#else
+    XMEMCPY(entry->hash, cert->subjectHash, SIGNER_DIGEST_SIZE);
+#endif
+    XMEMCPY(entry->nameHash, cert->subjectHash, SIGNER_DIGEST_SIZE);
+    ret = CalcHashId(cert->publicKey, cert->pubKeySize, entry->keyHash);
+    if (ret != 0) {
+        XFREE(entry, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        return ret;
+    }
+    /* The decoded source is the certificate DER. The fingerprint is recorded
+     * whether or not the signer keeps that encoding. A signer that kept it
+     * is matched on the fingerprint, which separates two certificates that
+     * share a subject and a key. */
+    if (cert->source != NULL && cert->maxIdx > 0) {
+        ret = CalcHashId(cert->source, cert->maxIdx, entry->certHash);
+        if (ret != 0) {
+            XFREE(entry, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            return ret;
+        }
+        entry->haveCertHash = 1;
+    }
+    entry->next = ssl->ekuWaived;
+    ssl->ekuWaived = entry;
+    return 0;
+}
+
+/* Same record as RememberWaivedCaEku(), taken from the signer the issuer
+ * walk rejected. The walk then continues at that signer's parent. */
+static int RememberWaivedSigner(WOLFSSL* ssl, const Signer* ca)
+{
+    struct EkuWaivedCa* entry;
+    int ret;
+
+    if (ca == NULL || ca->publicKey == NULL)
+        return 0;
+
+    entry = (struct EkuWaivedCa*)XMALLOC(sizeof(struct EkuWaivedCa), ssl->heap,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (entry == NULL)
+        return MEMORY_E;
+    XMEMSET(entry, 0, sizeof(*entry));
+#ifndef NO_SKID
+    XMEMCPY(entry->hash, ca->subjectKeyIdHash, SIGNER_DIGEST_SIZE);
+#else
+    XMEMCPY(entry->hash, ca->subjectNameHash, SIGNER_DIGEST_SIZE);
+#endif
+    XMEMCPY(entry->nameHash, ca->subjectNameHash, SIGNER_DIGEST_SIZE);
+    ret = CalcHashId(ca->publicKey, ca->pubKeySize, entry->keyHash);
+    if (ret != 0) {
+        XFREE(entry, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        return ret;
+    }
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    if (ca->derCert != NULL && ca->derCert->buffer != NULL &&
+            ca->derCert->length > 0) {
+        ret = CalcHashId(ca->derCert->buffer, ca->derCert->length,
+            entry->certHash);
+        if (ret != 0) {
+            XFREE(entry, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            return ret;
+        }
+        entry->haveCertHash = 1;
+    }
+#endif
+    entry->next = ssl->ekuWaived;
+    ssl->ekuWaived = entry;
+    return 0;
+}
+
+/* 1 when this handshake already accepted ca's purpose error. */
+static int EkuCaWasWaived(const WOLFSSL* ssl, const Signer* ca)
+{
+    const struct EkuWaivedCa* entry;
+    byte keyHash[KEYID_SIZE];
+
+    if (ssl == NULL || ssl->ekuWaived == NULL)
+        return 0;
+    if (ca == NULL || ca->publicKey == NULL)
+        return 0;
+    if (CalcHashId(ca->publicKey, ca->pubKeySize, keyHash) != 0)
+        return 0;
+    for (entry = ssl->ekuWaived; entry != NULL; entry = entry->next) {
+        if (XMEMCMP(entry->keyHash, keyHash, KEYID_SIZE) != 0)
+            continue;
+        if (XMEMCMP(entry->nameHash, ca->subjectNameHash,
+                    SIGNER_DIGEST_SIZE) != 0)
+            continue;
+#ifndef NO_SKID
+        if (XMEMCMP(entry->hash, ca->subjectKeyIdHash,
+                    SIGNER_DIGEST_SIZE) != 0)
+            continue;
+#else
+        if (XMEMCMP(entry->hash, ca->subjectNameHash,
+                    SIGNER_DIGEST_SIZE) != 0)
+            continue;
+#endif
+#ifdef WOLFSSL_SIGNER_DER_CERT
+        /* The signer kept the certificate, so the fingerprint decides.
+         * Subject, key and subject key id are not enough: a different
+         * certificate can share all three. */
+        if (entry->haveCertHash) {
+            byte certHash[KEYID_SIZE];
+
+            if (ca->derCert == NULL || ca->derCert->buffer == NULL ||
+                    ca->derCert->length == 0)
+                continue;
+            if (CalcHashId(ca->derCert->buffer, ca->derCert->length,
+                    certHash) != 0)
+                continue;
+            if (XMEMCMP(entry->certHash, certHash, KEYID_SIZE) != 0)
+                continue;
+        }
+#endif
+        return 1;
+    }
+    return 0;
+}
+
+/* A CA the application loaded is the trust anchor when it is self-signed, or
+ * when its authority key id names its own subject key id. CA_TYPE parsing
+ * skips the signature check for that second shape, so selfSigned stays clear
+ * and akidNamesSelf records it. That bit does not depend on name constraints
+ * or on a stored key id, so the exemption holds in every build.
+ * RFC 5280 6.1 keeps the trust anchor outside the certification path. */
+static int SignerIsTrustAnchor(const Signer* ca)
+{
+    if (ca == NULL || ca->type != WOLFSSL_USER_CA)
+        return 0;
+    if (ca->selfSigned || ca->akidNamesSelf)
+        return 1;
+    return 0;
+}
+
+/* EXTKEYUSE_AUTH_E when ca's Extended Key Usage excludes the TLS purpose.
+ * A waived CA and a trust anchor are allowed. */
+static int SignerPurposeRejects(const WOLFSSL* ssl, const Signer* ca,
+    int waived)
+{
+    byte purpose;
+
+    if (SignerIsTrustAnchor(ca) || waived || !ca->extExtKeyUsageSet)
+        return 0;
+    if (ssl->options.side == WOLFSSL_CLIENT_END)
+        purpose = EXTKEYUSE_SERVER_AUTH;
+    else
+        purpose = EXTKEYUSE_CLIENT_AUTH;
+    if ((ca->extKeyUsage & (EXTKEYUSE_ANY | purpose)) == 0) {
+        WOLFSSL_MSG("Issuer CA ExtKeyUse doesn't allow TLS peer auth");
+        return EXTKEYUSE_AUTH_E;
+    }
+    return 0;
+}
+
+/* ca is a peer-sent self-signed certificate, so it is not the trust anchor
+ * by itself. Another CertManager signer with the same public key may be.
+ * matched receives that signer when one is found. The caller reports and
+ * waives that signer, not the peer certificate.
+ * Returns 1 when that signer is a trust anchor, EXTKEYUSE_AUTH_E when it is
+ * a restricted CA, 0 when there is no such signer, and BAD_MUTEX_E when the
+ * CA lock cannot be taken. */
+static int SameKeySignerPurpose(const WOLFSSL* ssl, const Signer* ca,
+    Signer** matched)
+{
+    WOLFSSL_CERT_MANAGER* cm = SSL_CM(ssl);
+    Signer* found = NULL;
+    int row;
+    int reject = 0;
+    int anchor = 0;
+
+    if (matched != NULL)
+        *matched = NULL;
+    if (ca->publicKey == NULL)
+        return 0;
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return BAD_MUTEX_E;
+    for (row = 0; row < CA_TABLE_SIZE && !anchor; row++) {
+        Signer* s;
+
+        for (s = cm->caTable[row]; s != NULL; s = s->next) {
+            if (s == ca || s->publicKey == NULL ||
+                    s->pubKeySize != ca->pubKeySize ||
+                    XMEMCMP(s->publicKey, ca->publicKey, ca->pubKeySize) != 0)
+                continue;
+            if (SignerIsTrustAnchor(s)) {
+                anchor = 1;
+                reject = 0;
+                found = s;
+                break;
+            }
+            if (reject == 0) {
+                int one = SignerPurposeRejects(ssl, s,
+                    EkuCaWasWaived(ssl, s));
+
+                if (one != 0) {
+                    reject = one;
+                    found = s;
+                }
+            }
+        }
+    }
+    wc_UnLockMutex(&cm->caLock);
+    if (matched != NULL)
+        *matched = found;
+    if (anchor)
+        return 1;
+    return reject;
+}
+
+/* Check the Extended Key Usage of each CA from ca up to the trust anchor
+ * against the TLS purpose. A CA whose purpose error this handshake already
+ * accepted is skipped, and the walk continues. A peer-sent self-signed
+ * certificate is not treated as the trust anchor: the CertManager CA that
+ * holds the same key is checked instead. With IGNORE_NAME_CONSTRAINTS there
+ * is no issuer lookup, so only ca is checked. pending holds Certificate
+ * Status Request v2 signers and callback-accepted CAs that are not in the
+ * certificate manager yet.
+ * caDepth receives the chain depth of a rejecting CA. The leaf is depth 0
+ * and its issuer is depth 1. caOut receives that CA. Both may be NULL.
+ * Returns 0, EXTKEYUSE_AUTH_E, BAD_MUTEX_E or MAX_CHAIN_ERROR. */
+static int CheckSignerExtKeyUsage(const WOLFSSL* ssl, Signer* ca,
+    Signer* pending, int* caDepth, Signer** caOut)
+{
+    Signer* prev = NULL;
+    Signer* parent;
+    int depth = 0;
+
+    if (caDepth != NULL)
+        *caDepth = 0;
+    if (caOut != NULL)
+        *caOut = NULL;
+
+    while (ca != NULL) {
+        int rejected;
+
+        if (SignerIsTrustAnchor(ca))
+            break;
+        if (ca->selfSigned) {
+            Signer* matched = NULL;
+            int same = SameKeySignerPurpose(ssl, ca, &matched);
+
+            if (same == 1)
+                break;
+            if (same != 0) {
+                if (caDepth != NULL)
+                    *caDepth = depth + 1;
+                if (caOut != NULL)
+                    *caOut = (matched != NULL) ? matched : ca;
+                return same;
+            }
+            rejected = SignerPurposeRejects(ssl, ca, EkuCaWasWaived(ssl, ca));
+            if (rejected != 0) {
+                if (caDepth != NULL)
+                    *caDepth = depth + 1;
+                if (caOut != NULL)
+                    *caOut = ca;
+                return rejected;
+            }
+            /* This certificate allowed the purpose and is not the trust
+             * anchor. The issuer lookup below checks its parent. */
+        }
+        rejected = SignerPurposeRejects(ssl, ca, EkuCaWasWaived(ssl, ca));
+        if (rejected != 0) {
+            if (caDepth != NULL)
+                *caDepth = depth + 1;
+            if (caOut != NULL)
+                *caOut = ca;
+            return rejected;
+        }
+    #ifndef IGNORE_NAME_CONSTRAINTS
+        parent = wolfssl_local_FindSignerByAkidOrName(SSL_CM(ssl), pending, ca);
+    #else
+        (void)pending;
+        parent = NULL;
+    #endif
+        /* Stop on missing parent, self-loop, or A->B->A cycle. */
+        if (parent == NULL || parent == ca || parent == prev)
+            break;
+        if (++depth >= WOLFSSL_MAX_CHAIN_DEPTH)
+            return MAX_CHAIN_ERROR;
+        prev = ca;
+        ca = parent;
+    }
+
+    return 0;
+}
+
+/* Walk issuers of the leaf that the certificate manager already holds.
+ * The depth and the signer of a rejecting CA are stored on ssl. */
+static int CheckPeerIssuerEku(WOLFSSL* ssl, ProcPeerCertArgs* args)
+{
+    Signer* ekuPending = NULL;
+    Signer* ekuTail = NULL;
+    int ekuRet;
+
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_TLS)
+    if (TLSX_CSR2_IsMulti(ssl->extensions)) {
+        ekuPending = TLSX_CSR2_GetPendingSigners(ssl->extensions);
+    }
+#endif
+    ekuPending = SslWaivedCAsJoin(ssl, ekuPending, &ekuTail);
+    ekuRet = CheckSignerExtKeyUsage(ssl, args->dCert->ca, ekuPending,
+        &ssl->ekuIssuerDepth, &ssl->ekuIssuerCa);
+    SslWaivedCAsSplit(ekuTail);
+    return ekuRet;
 }
 #endif /* IGNORE_KEY_EXTENSIONS */
 
@@ -21004,6 +21343,21 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (ret == 0 && args->dCert->ca != NULL &&
                             ProcessPeerCertIsWaivedCA(ssl, args->dCert->ca))
                         caIsTemp = 1;
+                #ifndef IGNORE_KEY_EXTENSIONS
+                    /* The later issuer walk repeats this CA. Remember an
+                     * accepted purpose error so that walk does not reject
+                     * it again. Ancestors are still checked. The decoded
+                     * certificate is allocated before this loop. */
+                    if (ret == 0 &&
+                            preCbRet == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E) &&
+                            args->dCert->isCA) {
+                        ret = RememberWaivedCaEku(ssl, args->dCert);
+                        if (ret != 0) {
+                            WOLFSSL_ERROR_VERBOSE(ret);
+                            args->fatal = 1;
+                        }
+                    }
+                #endif
                     if (CrlErrWaived(ssl, ret))
                         ret = ssl->error = 0;
                 #if defined(HAVE_OCSP) && defined(HAVE_CRL) && \
@@ -21589,6 +21943,48 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     }
                 }
+
+                /* CAs the peer did not send were not covered by
+                 * CheckChainCAExtKeyUsage(). Chain CAs whose purpose error
+                 * this handshake already accepted are skipped. A leaf error
+                 * that is still pending does not skip this walk: the callback
+                 * is asked about each error on its own. */
+                if (!args->fatal && !ssl->options.verifyNone &&
+                    #ifdef WOLFSSL_TRUST_PEER_CERT
+                        !args->haveTrustPeer &&
+                    #endif
+                    #ifdef OPENSSL_ALL
+                        /* The cert verify callback owns the verdict. It
+                         * already accepted the leaf. Do not report a cached
+                         * CA to that callback at a later depth. */
+                        ssl->ctx->verifyCertCb == NULL &&
+                    #endif
+                        !UsingChainVerifyCb(ssl)) {
+                    int ekuRet;
+
+                    ekuRet = CheckPeerIssuerEku(ssl, args);
+                    if (ekuRet != 0) {
+                        WOLFSSL_ERROR_VERBOSE(ekuRet);
+                    #if defined(OPENSSL_EXTRA) || \
+                        defined(OPENSSL_EXTRA_X509_SMALL)
+                        /* Return first cert error here */
+                        if (ssl->peerVerifyRet == 0) {
+                            ssl->peerVerifyRet =
+                                (ekuRet == WC_NO_ERR_TRACE(MAX_CHAIN_ERROR)) ?
+                                WOLFSSL_X509_V_ERR_CERT_CHAIN_TOO_LONG :
+                                WOLFSSL_X509_V_ERR_INVALID_PURPOSE;
+                        }
+                    #endif
+                        /* Leave ret for the checks that still have to run
+                         * when it is 0: the minimum key size, and the
+                         * hostname and IP checks that replace ret. The
+                         * deferred callback reports this error after those,
+                         * and after any leaf error the application accepts.
+                         * Writing it into ret here would skip the key-size
+                         * check and let a later mismatch discard it. */
+                        ssl->ekuIssuerRet = ekuRet;
+                    }
+                }
             #endif /* IGNORE_KEY_EXTENSIONS */
 
                 if (args->fatal) {
@@ -21805,6 +22201,82 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 ret = DoVerifyCallback(SSL_CM(ssl), ssl, ret, args);
             #endif
             }
+
+#ifndef IGNORE_KEY_EXTENSIONS
+            /* The leaf already had an error. Accepting that error must not
+             * hide a restricted issuer the walk found. An accepted issuer
+             * is recorded and the walk continues at its parent. */
+            while (ret == 0 && ssl->ekuIssuerRet != 0) {
+                int ekuRet = ssl->ekuIssuerRet;
+                Signer* ca = ssl->ekuIssuerCa;
+                int savedIdx = args->certIdx;
+                DecodedCert* savedCert = args->dCert;
+                int savedInit = args->dCertInit;
+            #ifdef WOLFSSL_SIGNER_DER_CERT
+                DecodedCert* issuer = NULL;
+            #endif
+
+                ssl->ekuIssuerRet = 0;
+                /* Report the rejecting CA at its depth. The leaf stays out
+                 * of this callback unless this CA's encoding can be shown. */
+                args->certIdx = ssl->ekuIssuerDepth;
+                args->dCert = NULL;
+                args->dCertInit = 0;
+            #ifdef WOLFSSL_SIGNER_DER_CERT
+                if (ca != NULL && ca->derCert != NULL &&
+                        ca->derCert->buffer != NULL) {
+                    issuer = (DecodedCert*)XMALLOC(sizeof(DecodedCert),
+                        ssl->heap, DYNAMIC_TYPE_DCERT);
+                    if (issuer != NULL) {
+                        InitDecodedCert(issuer, ca->derCert->buffer,
+                            ca->derCert->length, ssl->heap);
+                        if (ParseCert(issuer, CA_TYPE, NO_VERIFY,
+                                SSL_CM(ssl)) == 0) {
+                            args->dCert = issuer;
+                            args->dCertInit = 1;
+                        }
+                        else {
+                            FreeDecodedCert(issuer);
+                            XFREE(issuer, ssl->heap, DYNAMIC_TYPE_DCERT);
+                            issuer = NULL;
+                        }
+                    }
+                }
+            #endif
+                ret = DoVerifyCallback(SSL_CM(ssl), ssl, ekuRet, args);
+                args->certIdx = savedIdx;
+                args->dCert = savedCert;
+                args->dCertInit = savedInit;
+            #ifdef WOLFSSL_SIGNER_DER_CERT
+                if (issuer != NULL) {
+                    FreeDecodedCert(issuer);
+                    XFREE(issuer, ssl->heap, DYNAMIC_TYPE_DCERT);
+                }
+            #endif
+                if (ret != 0 || ca == NULL)
+                    break;
+                /* This CA is accepted. Check the next ancestor. */
+                ret = RememberWaivedSigner(ssl, ca);
+                if (ret != 0)
+                    break;
+                ekuRet = CheckPeerIssuerEku(ssl, args);
+                if (ekuRet != 0) {
+                    WOLFSSL_ERROR_VERBOSE(ekuRet);
+                #if defined(OPENSSL_EXTRA) || \
+                    defined(OPENSSL_EXTRA_X509_SMALL)
+                    if (ssl->peerVerifyRet == 0) {
+                        ssl->peerVerifyRet =
+                            (ekuRet == WC_NO_ERR_TRACE(MAX_CHAIN_ERROR)) ?
+                            WOLFSSL_X509_V_ERR_CERT_CHAIN_TOO_LONG :
+                            WOLFSSL_X509_V_ERR_INVALID_PURPOSE;
+                    }
+                #endif
+                    ssl->ekuIssuerRet = ekuRet;
+                }
+            }
+            ssl->ekuIssuerDepth = 0;
+            ssl->ekuIssuerCa = NULL;
+#endif
 
             if (CrlErrWaived(ssl, ret))
                 ret = ssl->error = 0;

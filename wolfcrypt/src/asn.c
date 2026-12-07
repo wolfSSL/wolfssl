@@ -26242,8 +26242,8 @@ Signer* findSignerByName(Signer *list, byte *hash)
 /* Find a signer for cert in cm and extraCAList. Prefers AKID->SKID
  * with name-hash validation. Fall back to name-only when AKID is
  * absent. */
-static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
-                                      Signer* extraCAList, Signer* cert)
+Signer* wolfssl_local_FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
+                                             Signer* extraCAList, Signer* cert)
 {
     Signer* signer = NULL;
 #ifndef NO_SKID
@@ -26254,6 +26254,10 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
     if (cert->authKeyIdSet) {
         signer = GetCA(cm, cert->authKeyIdHash);
     #ifndef WOLFSSL_ALLOW_AKID_SKID_MATCH
+        /* A different issuer name drops the subject-key-id hit. With
+         * WOLFSSL_ALLOW_AKID_SKID_MATCH, ParseCertRelative keeps this CA,
+         * and the Extended Key Usage walk must keep it too. Otherwise the
+         * walk stops before a restricted parent. */
         if (signer != NULL &&
                 XMEMCMP(signer->subjectNameHash, cert->issuerNameHash,
                         SIGNER_DIGEST_SIZE) != 0) {
@@ -26315,7 +26319,7 @@ static int SignerFromPeerChain(const Signer* signer)
  * it. One cached from a peer's chain is not a trust anchor. */
 static int SignerIsTrustAnchor(const Signer* signer)
 {
-    if (!signer->selfSigned) {
+    if (!signer->selfSigned && !signer->akidNamesSelf) {
         return 0;
     }
 #ifndef WOLFCRYPT_ONLY
@@ -27310,6 +27314,17 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         }
         cert->selfSigned = (sigRet == 0);
     }
+    /* CA_TYPE with AKID equal to SKID and keyCertSign skips the signature
+     * check above. The trust anchor is still this certificate. The bit does
+     * not claim the signature was verified. */
+    else if (cert->selfIssued && verify != VERIFY_NAME &&
+             type == CA_TYPE && cert->extAuthKeyIdSet &&
+             XMEMCMP(cert->extAuthKeyId, cert->extSubjKeyId,
+                     KEYID_SIZE) == 0 &&
+             !(cert->extKeyUsageSet &&
+               (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0)) {
+        cert->akidNamesSelf = 1;
+    }
 
 #ifndef IGNORE_NAME_CONSTRAINTS
     /* Apply each ancestor CA's name constraints to this cert.
@@ -27328,7 +27343,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             /* Stop at trust anchor. */
             if (SignerIsTrustAnchor(ncSigner))
                 break;
-            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner);
+            ncParent = wolfssl_local_FindSignerByAkidOrName(cm, extraCAList,
+                ncSigner);
             /* Stop on missing parent, self-loop, or A->B->A cycle. */
             if (ncParent == NULL || ncParent == ncSigner ||
                     ncParent == ncPrev) {
@@ -27421,6 +27437,8 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
         }
         signer->maxPathLen     = cert->maxPathLen;
         signer->selfSigned     = cert->selfSigned;
+        signer->extExtKeyUsageSet = cert->extExtKeyUsageSet;
+        signer->akidNamesSelf  = cert->akidNamesSelf;
     #ifndef IGNORE_NAME_CONSTRAINTS
         signer->permittedNames = cert->permittedNames;
         signer->excludedNames  = cert->excludedNames;
