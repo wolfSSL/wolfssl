@@ -1250,7 +1250,17 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* file,
 #if defined(PERSIST_CERT_CACHE)
 
 /* Version of layout of cache of CA certificates. */
-#define WOLFSSL_CACHE_CERT_VERSION 4
+#define WOLFSSL_CACHE_CERT_VERSION 5
+
+/* How each signer is stored in the cache. */
+#define CM_CACHE_FORMAT_DER     1
+#define CM_CACHE_FORMAT_FIELDS  2
+
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    #define CM_CACHE_SIGNER_FORMAT  CM_CACHE_FORMAT_DER
+#else
+    #define CM_CACHE_SIGNER_FORMAT  CM_CACHE_FORMAT_FIELDS
+#endif
 
 /* CA certificates cache information. */
 typedef struct {
@@ -1262,26 +1272,25 @@ typedef struct {
     int columns[CA_TABLE_SIZE];
     /* Size of Signer object. */
     int signerSz;
+    /* How each signer is stored. One of CM_CACHE_FORMAT_*. */
+    int signerFormat;
+    /* Build options that select the fields stored for a signer. */
+    int signerOpts;
 } CertCacheHeader;
 
 /* current cert persistence layout is:
 
    1) CertCacheHeader
-   2) caTable, each Signer stored as:
-        a) DER length (word32)
-        b) effective path length (word16)
-        c) Signer type (byte)
-        d) issuer key hash (KEYID_SIZE bytes, only when HAVE_OCSP is set)
-        e) authority key id flag (1 byte) and hash (SIGNER_DIGEST_SIZE bytes),
-           only when the subject key id and name constraints are enabled
-        f) DER encoding of CA certificate
-
-   The Signer is rebuilt from the DER on restore. FillSigner copies the
-   certificate fields, including key usage, path length, and name constraints.
-   ParseCert takes the issuer key hash and the authority key id from an issuer
-   in the live table. Restore writes the saved values over those fields. The
-   path length in the certificate does not include a limit inherited from the
-   issuer. Restore keeps the lower of that limit and the saved path length.
+      signerFormat selects the row layout:
+      - CM_CACHE_FORMAT_DER (WOLFSSL_SIGNER_DER_CERT): each signer is the DER
+        length, the path length in use, the signer type, the issuer key hash
+        (HAVE_OCSP), the authority key id flag and hash (subject key id and
+        name constraints), and the DER. Restore parses that DER with no
+        certificate manager and writes the saved values back. The path length
+        in the certificate does not include a limit inherited from the issuer.
+        Restore keeps the lower of that limit and the saved path length.
+      - CM_CACHE_FORMAT_FIELDS (otherwise): every field of the signer. See
+        cm_store_signer(). No DER copy is kept.
 
    update WOLFSSL_CACHE_CERT_VERSION if change layout for the following
    PERSIST_CERT_CACHE functions
@@ -1292,6 +1301,31 @@ static WC_INLINE word32 HashSigner(const byte* hash);
 #if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
     #define CM_CACHE_AKID
 #endif
+
+#ifdef WOLFSSL_SIGNER_DER_CERT
+
+/* Build options that change the bytes stored before the DER. */
+#define CM_CACHE_SIGNER_OPT_OCSP    0x08
+#define CM_CACHE_SIGNER_OPT_AKID    0x01
+
+/* Get the build options that select the DER entry prefix.
+ *
+ * A cache is only restored by a build that stores the same prefix.
+ *
+ * @return  Bit mask of options.
+ */
+static int cm_cache_signer_opts(void)
+{
+    int opts = 0;
+
+#ifdef HAVE_OCSP
+    opts |= CM_CACHE_SIGNER_OPT_OCSP;
+#endif
+#ifdef CM_CACHE_AKID
+    opts |= CM_CACHE_SIGNER_OPT_AKID;
+#endif
+    return opts;
+}
 
 /* Bytes stored before the DER in one cache entry. */
 static WC_INLINE int cm_cache_entry_prefix(void)
@@ -1312,21 +1346,203 @@ static WC_INLINE int cm_cache_entry_prefix(void)
  *
  * Assumes we have locked CA table.
  *
- * @param [in] Signer  Signer entry in CA table.
+ * @param [in] signer  Signer entry in CA table.
  * @return  Number of bytes.
  */
 static WC_INLINE int cm_get_signer_memory(Signer* signer)
 {
     int sz = 0;
 
-    /* Signers without a DER copy can't be rebuilt and are not stored.
-     * FillSigner always keeps one when PERSIST_CERT_CACHE is defined. */
+    /* Signers without a DER copy can't be rebuilt and are not stored. */
     if ((signer->derCert != NULL) && (signer->derCert->buffer != NULL)) {
         sz = cm_cache_entry_prefix() + (int)signer->derCert->length;
     }
 
     return sz;
 }
+
+#else /* !WOLFSSL_SIGNER_DER_CERT */
+
+/* Append data to a signer being stored.
+ *
+ * @param [in] out   Buffer to write to. NULL to only count bytes.
+ * @param [in] idx   Offset into buffer to write at.
+ * @param [in] data  Data to append.
+ * @param [in] len   Length of data in bytes.
+ * @return  Offset after data.
+ */
+static int cm_cache_put(byte* out, int idx, const void* data, word32 len)
+{
+    if ((out != NULL) && (len > 0)) {
+        XMEMCPY(out + idx, data, len);
+    }
+    return idx + (int)len;
+}
+
+/* Flags of a signer as stored. */
+#define CM_CACHE_SIGNER_SELF_SIGNED     0x01
+#define CM_CACHE_SIGNER_NC_CRIT         0x02
+#define CM_CACHE_SIGNER_NC_UNSUPPORTED  0x04
+#define CM_CACHE_SIGNER_AKID_SET        0x08
+
+/* Get the build options that select the fields stored for a signer.
+ *
+ * A cache is only restored by a build that stores the same fields.
+ *
+ * @return  Bit mask of options.
+ */
+static int cm_cache_signer_opts(void)
+{
+    int opts = 0;
+
+#ifndef IGNORE_NAME_CONSTRAINTS
+    opts |= 0x01;
+#endif
+#if defined(HAVE_OCSP) || defined(HAVE_CRL) || defined(WOLFSSL_AKID_NAME) || \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    opts |= 0x02;
+#endif
+#ifndef NO_SKID
+    opts |= 0x04;
+#endif
+#ifdef HAVE_OCSP
+    opts |= 0x08;
+#endif
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+    opts |= 0x10;
+#endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    opts |= 0x20;
+#endif
+    return opts;
+}
+
+/* Append a length and data of that length to a signer being stored.
+ *
+ * @param [in] out   Buffer to write to. NULL to only count bytes.
+ * @param [in] idx   Offset into buffer to write at.
+ * @param [in] data  Data to append.
+ * @param [in] len   Length of data in bytes.
+ * @return  Offset after data.
+ */
+static int cm_cache_put_buf(byte* out, int idx, const void* data, word32 len)
+{
+    idx = cm_cache_put(out, idx, &len, sizeof(len));
+    return cm_cache_put(out, idx, data, len);
+}
+
+#ifndef IGNORE_NAME_CONSTRAINTS
+/* Append a list of name constraints to a signer being stored.
+ *
+ * @param [in] out    Buffer to write to. NULL to only count bytes.
+ * @param [in] idx    Offset into buffer to write at.
+ * @param [in] names  List of names.
+ * @return  Offset after list.
+ */
+static int cm_cache_put_names(byte* out, int idx, Base_entry* names)
+{
+    Base_entry* entry;
+    word32      count = 0;
+
+    for (entry = names; entry != NULL; entry = entry->next) {
+        count++;
+    }
+
+    idx = cm_cache_put(out, idx, &count, sizeof(count));
+    for (entry = names; entry != NULL; entry = entry->next) {
+        idx = cm_cache_put(out, idx, &entry->type, 1);
+        idx = cm_cache_put_buf(out, idx, entry->name, (word32)entry->nameSz);
+    }
+
+    return idx;
+}
+#endif
+
+/* Store a signer into memory.
+ *
+ * Assumes we have locked CA table.
+ * Keep in step with cm_restore_signer().
+ *
+ * @param [in] signer  Signer entry in CA table.
+ * @param [in] out     Buffer to write to. NULL to only count bytes.
+ * @return  Number of bytes to persist this signer.
+ */
+static int cm_store_signer(Signer* signer, byte* out)
+{
+    int  idx = 0;
+    byte flags = 0;
+
+    if (signer->selfSigned) {
+        flags |= CM_CACHE_SIGNER_SELF_SIGNED;
+    }
+#ifndef IGNORE_NAME_CONSTRAINTS
+    if (signer->extNameConstraintCrit) {
+        flags |= CM_CACHE_SIGNER_NC_CRIT;
+    }
+    if (signer->extNameConstraintHasUnsupported) {
+        flags |= CM_CACHE_SIGNER_NC_UNSUPPORTED;
+    }
+#ifndef NO_SKID
+    if (signer->authKeyIdSet) {
+        flags |= CM_CACHE_SIGNER_AKID_SET;
+    }
+#endif
+#endif
+
+    idx = cm_cache_put(out, idx, &signer->type, 1);
+    idx = cm_cache_put(out, idx, &flags, 1);
+    idx = cm_cache_put(out, idx, &signer->keyOID, sizeof(signer->keyOID));
+    idx = cm_cache_put(out, idx, &signer->keyUsage, sizeof(signer->keyUsage));
+    idx = cm_cache_put(out, idx, &signer->extKeyUsage,
+        sizeof(signer->extKeyUsage));
+    idx = cm_cache_put(out, idx, &signer->maxPathLen,
+        sizeof(signer->maxPathLen));
+    idx = cm_cache_put_buf(out, idx, signer->publicKey, signer->pubKeySize);
+    idx = cm_cache_put_buf(out, idx, signer->name, (word32)signer->nameLen);
+#ifndef IGNORE_NAME_CONSTRAINTS
+    idx = cm_cache_put_names(out, idx, signer->permittedNames);
+    idx = cm_cache_put_names(out, idx, signer->excludedNames);
+#endif
+    idx = cm_cache_put(out, idx, signer->subjectNameHash, SIGNER_DIGEST_SIZE);
+#if defined(HAVE_OCSP) || defined(HAVE_CRL) || defined(WOLFSSL_AKID_NAME) || \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    idx = cm_cache_put(out, idx, signer->issuerNameHash, SIGNER_DIGEST_SIZE);
+#endif
+#ifndef NO_SKID
+    idx = cm_cache_put(out, idx, signer->subjectKeyIdHash, SIGNER_DIGEST_SIZE);
+#ifndef IGNORE_NAME_CONSTRAINTS
+    idx = cm_cache_put(out, idx, signer->authKeyIdHash, SIGNER_DIGEST_SIZE);
+#endif
+#endif
+#ifdef HAVE_OCSP
+    idx = cm_cache_put(out, idx, signer->subjectKeyHash, KEYID_SIZE);
+    idx = cm_cache_put(out, idx, signer->issuerKeyHash, KEYID_SIZE);
+#endif
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+    idx = cm_cache_put(out, idx, signer->serialHash, SIGNER_DIGEST_SIZE);
+#endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    idx = cm_cache_put(out, idx, &signer->sapkiOID, sizeof(signer->sapkiOID));
+    idx = cm_cache_put_buf(out, idx, signer->sapkiDer,
+        (word32)signer->sapkiLen);
+#endif
+
+    return idx;
+}
+
+/* Return number of bytes of memory needed to persist this signer.
+ *
+ * Assumes we have locked CA table.
+ *
+ * @param [in] signer  Signer entry in CA table.
+ * @return  Number of bytes.
+ */
+static WC_INLINE int cm_get_signer_memory(Signer* signer)
+{
+    return cm_store_signer(signer, NULL);
+}
+
+#endif /* WOLFSSL_SIGNER_DER_CERT */
 
 
 /* Return number of bytes of memory needed to persist this row.
@@ -1408,6 +1624,8 @@ static WC_INLINE void cm_set_cert_header_Columns(WOLFSSL_CERT_MANAGER* cm,
 }
 
 
+
+#ifdef WOLFSSL_SIGNER_DER_CERT
 
 /* Rebuild a Signer from the DER encoding of a CA certificate.
  *
@@ -1608,6 +1826,10 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
                     tail[row] = &(*tail[row])->next;
                 tailSet[row] = 1;
             }
+        #if defined(WOLFSSL_RENESAS_TSIP_TLS) || \
+            defined(WOLFSSL_RENESAS_FSPSM_TLS)
+            signer->cm_idx = (word32)row;
+        #endif
             *tail[row] = signer;
             tail[row] = &signer->next;
             signer = NULL;
@@ -1627,6 +1849,329 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
     return ret;
 }
 
+#else /* !WOLFSSL_SIGNER_DER_CERT */
+
+/* Read data of a signer from memory.
+ *
+ * @param [in, out] current  Buffer position. Moved past data read.
+ * @param [in]      end      End of data in buffer.
+ * @param [out]     data     Data read.
+ * @param [in]      len      Length of data in bytes.
+ * @return  0 on success.
+ * @return  BUFFER_E when buffer is too small.
+ */
+static int cm_cache_get(const byte** current, const byte* end, void* data,
+    word32 len)
+{
+    int ret = 0;
+
+    if (len > (word32)(end - *current)) {
+        WOLFSSL_MSG("Would overread restore buffer");
+        ret = BUFFER_E;
+    }
+    else {
+        XMEMCPY(data, *current, len);
+        *current += len;
+    }
+
+    return ret;
+}
+
+/* Read a length and data of that length of a signer from memory.
+ *
+ * @param [in, out] current  Buffer position. Moved past data read.
+ * @param [in]      end      End of data in buffer.
+ * @param [in]      heap     Dynamic memory hint.
+ * @param [in]      memType  Type of dynamic memory to allocate.
+ * @param [in]      empty    Allocate when the length is zero.
+ * @param [out]     data     Allocated copy of data. NUL terminated.
+ * @param [out]     len      Length of data in bytes.
+ * @return  0 on success.
+ * @return  BUFFER_E when buffer is too small.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+static int cm_cache_get_buf(const byte** current, const byte* end, void* heap,
+    int memType, int empty, byte** data, word32* len)
+{
+    int ret;
+
+    ret = cm_cache_get(current, end, len, sizeof(*len));
+    if ((ret == 0) && (*len > (word32)(end - *current))) {
+        WOLFSSL_MSG("Would overread restore buffer");
+        ret = BUFFER_E;
+    }
+    if ((ret == 0) && ((*len > 0) || empty)) {
+        *data = (byte*)XMALLOC((size_t)*len + 1, heap, memType);
+        if (*data == NULL) {
+            ret = MEMORY_E;
+        }
+        else {
+            XMEMCPY(*data, *current, *len);
+            (*data)[*len] = '\0';
+            *current += *len;
+        }
+    }
+
+    (void)heap;
+    (void)memType;
+    return ret;
+}
+
+#ifndef IGNORE_NAME_CONSTRAINTS
+/* Read a list of name constraints of a signer from memory.
+ *
+ * @param [in, out] current  Buffer position. Moved past data read.
+ * @param [in]      end      End of data in buffer.
+ * @param [in]      heap     Dynamic memory hint.
+ * @param [out]     names    List of names. Holds those read on error.
+ * @return  0 on success.
+ * @return  BUFFER_E when buffer is too small.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+static int cm_cache_get_names(const byte** current, const byte* end, void* heap,
+    Base_entry** names)
+{
+    int    ret;
+    word32 count = 0;
+    word32 i;
+
+    ret = cm_cache_get(current, end, &count, sizeof(count));
+    for (i = 0; (ret == 0) && (i < count); i++) {
+        word32      nameSz = 0;
+        byte*       name = NULL;
+        Base_entry* entry = (Base_entry*)XMALLOC(sizeof(Base_entry), heap,
+            DYNAMIC_TYPE_ALTNAME);
+
+        if (entry == NULL) {
+            ret = MEMORY_E;
+            break;
+        }
+        XMEMSET(entry, 0, sizeof(Base_entry));
+        /* Caller disposes of the list. */
+        *names = entry;
+        names = &entry->next;
+
+        ret = cm_cache_get(current, end, &entry->type, 1);
+        if (ret == 0) {
+            ret = cm_cache_get_buf(current, end, heap, DYNAMIC_TYPE_ALTNAME, 1,
+                &name, &nameSz);
+        }
+        if (ret == 0) {
+            entry->name = (char*)name;
+            entry->nameSz = (int)nameSz;
+        }
+    }
+
+    return ret;
+}
+#endif
+
+/* Create a signer from memory.
+ *
+ * Keep in step with cm_store_signer().
+ *
+ * @param [in]      cm       Certificate manager.
+ * @param [in, out] current  Buffer position. Moved past signer.
+ * @param [in]      end      End of data in buffer.
+ * @param [out]     pSigner  New signer.
+ * @return  0 on success.
+ * @return  PARSE_ERROR when type of CA is not valid.
+ * @return  BUFFER_E when buffer is too small.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte** current,
+    const byte* end, Signer** pSigner)
+{
+    int     ret;
+    byte    flags = 0;
+    word32  len = 0;
+    byte*   data = NULL;
+    Signer* signer;
+
+    signer = MakeSigner(cm->heap);
+    if (signer == NULL) {
+        return MEMORY_E;
+    }
+
+    ret = cm_cache_get(current, end, &signer->type, 1);
+    if ((ret == 0) && ((signer->type < WOLFSSL_USER_CA) ||
+            (signer->type > WOLFSSL_USER_INTER))) {
+        WOLFSSL_MSG("Signer type corrupted");
+        ret = PARSE_ERROR;
+    }
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, &flags, 1);
+    }
+    if (ret == 0) {
+        signer->selfSigned = (flags & CM_CACHE_SIGNER_SELF_SIGNED) != 0;
+    #ifndef IGNORE_NAME_CONSTRAINTS
+        signer->extNameConstraintCrit =
+            (flags & CM_CACHE_SIGNER_NC_CRIT) != 0;
+        signer->extNameConstraintHasUnsupported =
+            (flags & CM_CACHE_SIGNER_NC_UNSUPPORTED) != 0;
+    #ifndef NO_SKID
+        signer->authKeyIdSet = (flags & CM_CACHE_SIGNER_AKID_SET) != 0;
+    #endif
+    #endif
+        ret = cm_cache_get(current, end, &signer->keyOID,
+            sizeof(signer->keyOID));
+    }
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, &signer->keyUsage,
+            sizeof(signer->keyUsage));
+    }
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, &signer->extKeyUsage,
+            sizeof(signer->extKeyUsage));
+    }
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, &signer->maxPathLen,
+            sizeof(signer->maxPathLen));
+    }
+    if (ret == 0) {
+        ret = cm_cache_get_buf(current, end, cm->heap, DYNAMIC_TYPE_PUBLIC_KEY,
+            0, &data, &signer->pubKeySize);
+    }
+    if (ret == 0) {
+        signer->publicKey = data;
+        data = NULL;
+        ret = cm_cache_get_buf(current, end, cm->heap, DYNAMIC_TYPE_SUBJECT_CN,
+            0, &data, &len);
+    }
+    if (ret == 0) {
+        signer->name = (char*)data;
+        signer->nameLen = (int)len;
+    }
+#ifndef IGNORE_NAME_CONSTRAINTS
+    if (ret == 0) {
+        ret = cm_cache_get_names(current, end, cm->heap,
+            &signer->permittedNames);
+    }
+    if (ret == 0) {
+        ret = cm_cache_get_names(current, end, cm->heap,
+            &signer->excludedNames);
+    }
+#endif
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, signer->subjectNameHash,
+            SIGNER_DIGEST_SIZE);
+    }
+#if defined(HAVE_OCSP) || defined(HAVE_CRL) || defined(WOLFSSL_AKID_NAME) || \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, signer->issuerNameHash,
+            SIGNER_DIGEST_SIZE);
+    }
+#endif
+#ifndef NO_SKID
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, signer->subjectKeyIdHash,
+            SIGNER_DIGEST_SIZE);
+    }
+#ifndef IGNORE_NAME_CONSTRAINTS
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, signer->authKeyIdHash,
+            SIGNER_DIGEST_SIZE);
+    }
+#endif
+#endif
+#ifdef HAVE_OCSP
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, signer->subjectKeyHash, KEYID_SIZE);
+    }
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, signer->issuerKeyHash, KEYID_SIZE);
+    }
+#endif
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, signer->serialHash,
+            SIGNER_DIGEST_SIZE);
+    }
+#endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    if (ret == 0) {
+        ret = cm_cache_get(current, end, &signer->sapkiOID,
+            sizeof(signer->sapkiOID));
+    }
+    if (ret == 0) {
+        ret = cm_cache_get_buf(current, end, cm->heap, DYNAMIC_TYPE_PUBLIC_KEY,
+            0, &signer->sapkiDer, &len);
+    }
+    if (ret == 0) {
+        signer->sapkiLen = (int)len;
+    }
+#endif
+
+    if (ret == 0) {
+        *pSigner = signer;
+    }
+    else {
+        FreeSigner(signer, cm->heap);
+    }
+    return ret;
+}
+
+/* Restore signers from memory into a new table.
+ *
+ * A signer whose hash does not select its stored row is rejected.
+ *
+ * @param [in]  cm       Certificate manager.
+ * @param [in]  hdr      Cache header.
+ * @param [in]  current  Buffer containing rows.
+ * @param [in]  end      End of data in buffer.
+ * @param [out] table    Table of signers. Empty on entry.
+ * @return  0 on success.
+ * @return  PARSE_ERROR when the cache is corrupted.
+ * @return  BUFFER_E when buffer is too small.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+static int cm_restore_field_rows(WOLFSSL_CERT_MANAGER* cm,
+    const CertCacheHeader* hdr, const byte* current, const byte* end,
+    Signer** table)
+{
+    int ret = 0;
+    int i;
+    int j;
+
+    for (i = 0; (ret == 0) && (i < CA_TABLE_SIZE); i++) {
+        Signer** tail = &table[i];
+
+        if (hdr->columns[i] < 0) {
+            WOLFSSL_MSG("Row header corrupted, negative value");
+            ret = PARSE_ERROR;
+        }
+        for (j = 0; (ret == 0) && (j < hdr->columns[i]); j++) {
+            Signer* signer = NULL;
+
+            ret = cm_restore_signer(cm, &current, end, &signer);
+            if (ret != 0) {
+                break;
+            }
+        #ifndef NO_SKID
+            if (HashSigner(signer->subjectKeyIdHash) != (word32)i)
+        #else
+            if (HashSigner(signer->subjectNameHash) != (word32)i)
+        #endif
+            {
+                WOLFSSL_MSG("Signer is in the wrong row");
+                FreeSigner(signer, cm->heap);
+                ret = PARSE_ERROR;
+                break;
+            }
+        #if defined(WOLFSSL_RENESAS_TSIP_TLS) || \
+            defined(WOLFSSL_RENESAS_FSPSM_TLS)
+            signer->cm_idx = (word32)i;
+        #endif
+            *tail = signer;
+            tail = &signer->next;
+        }
+    }
+
+    return ret;
+}
+
+#endif /* WOLFSSL_SIGNER_DER_CERT */
 
 /* Store whole CA certificate row into memory.
  *
@@ -1647,6 +2192,7 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
     list  = cm->caTable[row];
     /* Each certificate in row. */
     while (list != NULL) {
+    #ifdef WOLFSSL_SIGNER_DER_CERT
         if (cm_get_signer_memory(list) > 0) {
             word32 derSz = list->derCert->length;
             word16 pathLen = list->maxPathLen;
@@ -1678,6 +2224,9 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
             XMEMCPY(current + added, list->derCert->buffer, derSz);
             added += (int)derSz;
         }
+    #else
+        added += cm_store_signer(list, current + added);
+    #endif
 
         /* Next certificate in row. */
         list = list->next;
@@ -1721,6 +2270,8 @@ static WC_INLINE int cm_do_mem_save_cert_cache(WOLFSSL_CERT_MANAGER* cm,
         hdr.rows     = CA_TABLE_SIZE;
         cm_set_cert_header_Columns(cm, hdr.columns);
         hdr.signerSz = (int)sizeof(Signer);
+        hdr.signerFormat = CM_CACHE_SIGNER_FORMAT;
+        hdr.signerOpts = cm_cache_signer_opts();
 
         /* Copy header into memory. */
         XMEMCPY(mem, &hdr, sizeof(CertCacheHeader));
@@ -1931,14 +2482,16 @@ int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm, const void* mem, int sz)
     if ((ret == WOLFSSL_SUCCESS) &&
             ((hdr->version  != WOLFSSL_CACHE_CERT_VERSION) ||
              (hdr->rows     != CA_TABLE_SIZE) ||
-             (hdr->signerSz != (int)sizeof(Signer)))) {
+             (hdr->signerSz != (int)sizeof(Signer)) ||
+             (hdr->signerFormat != CM_CACHE_SIGNER_FORMAT) ||
+             (hdr->signerOpts != cm_cache_signer_opts()))) {
         WOLFSSL_MSG("Cert Cache Memory header mismatch");
         ret = CACHE_MATCH_ERROR;
     }
 
     if (ret == WOLFSSL_SUCCESS) {
-        /* Signers are rebuilt into a new table without the CA table locked as
-         * parsing a certificate may look up its issuer. */
+        /* Build the new table before taking the CA lock. The live table is
+         * replaced only after every signer is restored. */
         table = (Signer**)XMALLOC(sizeof(Signer*) * CA_TABLE_SIZE, cm->heap,
             DYNAMIC_TYPE_TMP_BUFFER);
         if (table == NULL) {
@@ -1949,9 +2502,14 @@ int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm, const void* mem, int sz)
         }
     }
     if (ret == WOLFSSL_SUCCESS) {
-        /* Each entry holds its prefix and at least one byte of DER, so the
-         * buffer bounds the count and the sum cannot overflow. */
-        int maxSigners = (int)(end - current) / (cm_cache_entry_prefix() + 1);
+        /* The smallest entry is at least one byte, so the buffer bounds the
+         * count and the sum cannot overflow. */
+    #ifdef WOLFSSL_SIGNER_DER_CERT
+        int minEntry = cm_cache_entry_prefix() + 1;
+    #else
+        int minEntry = 1;
+    #endif
+        int maxSigners = (end > current) ? (int)(end - current) / minEntry : 0;
 
         for (i = 0; i < CA_TABLE_SIZE; ++i) {
             if (hdr->columns[i] < 0) {
@@ -1968,6 +2526,7 @@ int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm, const void* mem, int sz)
         }
     }
     if (ret == WOLFSSL_SUCCESS) {
+    #ifdef WOLFSSL_SIGNER_DER_CERT
         /* Each row. */
         for (i = 0; i < CA_TABLE_SIZE; ++i) {
             /* Restore a row from memory. */
@@ -1982,6 +2541,16 @@ int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm, const void* mem, int sz)
             /* Update pointer to data of next row. */
             current += added;
         }
+    #else
+        {
+            int err = cm_restore_field_rows(cm, hdr, current, end, table);
+
+            if (err != 0) {
+                WOLFSSL_MSG("cm_restore_field_rows error");
+                ret = err;
+            }
+        }
+    #endif
     }
 
     /* Lock CA table. */

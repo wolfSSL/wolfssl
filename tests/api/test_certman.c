@@ -6287,25 +6287,133 @@ int test_wolfSSL_CertManager_cert_cache_bad_count(void)
 #if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
     !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
     !defined(NO_RSA) && (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
-/* Flip one byte in the second stored certificate. The length stays valid,
- * so restore parses the first CA and then rejects the second. */
+/* Bytes in the cache header: version, row count, one count per row, the
+ * signer size, the layout, and the build options. */
+#define TEST_CACHE_HDR_INTS  (2 + CA_TABLE_SIZE + 1 + 2)
+
+#ifndef WOLFSSL_SIGNER_DER_CERT
+/* Move past one field-layout signer. Keep in step with cm_store_signer(). */
+static int test_cache_skip_field_signer(byte** pp, const byte* end)
+{
+    byte* p = *pp;
+    word32 len;
+#ifndef IGNORE_NAME_CONSTRAINTS
+    word32 count;
+    word32 i;
+    int list;
+#endif
+
+    if ((end - p) < 2)
+        return -1;
+    p += 2;
+    if ((int)(end - p) < (int)(sizeof(word32) + sizeof(word16) + 1 +
+            sizeof(word16)))
+        return -1;
+    p += sizeof(word32) + sizeof(word16) + 1 + sizeof(word16);
+    if ((int)(end - p) < (int)sizeof(word32))
+        return -1;
+    XMEMCPY(&len, p, sizeof(len));
+    p += sizeof(len);
+    if ((word32)(end - p) < len)
+        return -1;
+    p += len;
+    if ((int)(end - p) < (int)sizeof(word32))
+        return -1;
+    XMEMCPY(&len, p, sizeof(len));
+    p += sizeof(len);
+    if ((word32)(end - p) < len)
+        return -1;
+    p += len;
+#ifndef IGNORE_NAME_CONSTRAINTS
+    for (list = 0; list < 2; list++) {
+        if ((int)(end - p) < (int)sizeof(word32))
+            return -1;
+        XMEMCPY(&count, p, sizeof(count));
+        p += sizeof(count);
+        for (i = 0; i < count; i++) {
+            if ((end - p) < 1)
+                return -1;
+            p += 1;
+            if ((int)(end - p) < (int)sizeof(word32))
+                return -1;
+            XMEMCPY(&len, p, sizeof(len));
+            p += sizeof(len);
+            if ((word32)(end - p) < len)
+                return -1;
+            p += len;
+        }
+    }
+#endif
+    if ((int)(end - p) < SIGNER_DIGEST_SIZE)
+        return -1;
+    p += SIGNER_DIGEST_SIZE;
+#if defined(HAVE_OCSP) || defined(HAVE_CRL) || defined(WOLFSSL_AKID_NAME) || \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    if ((int)(end - p) < SIGNER_DIGEST_SIZE)
+        return -1;
+    p += SIGNER_DIGEST_SIZE;
+#endif
+#ifndef NO_SKID
+    if ((int)(end - p) < SIGNER_DIGEST_SIZE)
+        return -1;
+    p += SIGNER_DIGEST_SIZE;
+#ifndef IGNORE_NAME_CONSTRAINTS
+    if ((int)(end - p) < SIGNER_DIGEST_SIZE)
+        return -1;
+    p += SIGNER_DIGEST_SIZE;
+#endif
+#endif
+#ifdef HAVE_OCSP
+    if ((int)(end - p) < KEYID_SIZE + KEYID_SIZE)
+        return -1;
+    p += KEYID_SIZE + KEYID_SIZE;
+#endif
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+    if ((int)(end - p) < SIGNER_DIGEST_SIZE)
+        return -1;
+    p += SIGNER_DIGEST_SIZE;
+#endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    if ((int)(end - p) < (int)sizeof(word32))
+        return -1;
+    p += sizeof(word32);
+    if ((int)(end - p) < (int)sizeof(word32))
+        return -1;
+    XMEMCPY(&len, p, sizeof(len));
+    p += sizeof(len);
+    if ((word32)(end - p) < len)
+        return -1;
+    p += len;
+#endif
+    *pp = p;
+    return 0;
+}
+#endif
+
+/* Damage the second stored CA. Restore parses or copies the first CA and
+ * then rejects the second. The length of the cache stays valid. */
 static int test_cache_break_second_der(byte* cache, int used)
 {
     int rows;
     int* columns;
-    int prefix;
     int row;
     int n;
     int seen = 0;
     byte* p;
     byte* end;
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    int prefix;
+#endif
 
-    if (cache == NULL || used < (int)((2 + CA_TABLE_SIZE + 1) * sizeof(int)))
+    if (cache == NULL || used < (int)(TEST_CACHE_HDR_INTS * sizeof(int)))
         return -1;
     rows = ((int*)cache)[1];
     if (rows != CA_TABLE_SIZE)
         return -1;
     columns = ((int*)cache) + 2;
+    p = cache + TEST_CACHE_HDR_INTS * (int)sizeof(int);
+    end = cache + used;
+#ifdef WOLFSSL_SIGNER_DER_CERT
     prefix = (int)sizeof(word32) + (int)sizeof(word16) + 1;
 #ifdef HAVE_OCSP
     prefix += KEYID_SIZE;
@@ -6313,25 +6421,40 @@ static int test_cache_break_second_der(byte* cache, int used)
 #if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
     prefix += 1 + SIGNER_DIGEST_SIZE;
 #endif
-    p = cache + (2 + CA_TABLE_SIZE + 1) * (int)sizeof(int);
-    end = cache + used;
+#endif
     for (row = 0; row < rows; row++) {
         if (columns[row] < 0)
             return -1;
         for (n = 0; n < columns[row]; n++) {
-            word32 derSz;
-
-            if ((int)(end - p) < prefix)
-                return -1;
-            XMEMCPY(&derSz, p, sizeof(derSz));
-            if (derSz == 0 || (word32)(end - (p + prefix)) < derSz)
-                return -1;
             seen++;
             if (seen == 2) {
+#ifdef WOLFSSL_SIGNER_DER_CERT
+                if ((int)(end - p) < prefix)
+                    return -1;
                 p[prefix] ^= 0xff;
+#else
+                /* Type 0 is not a CA type. */
+                if (p >= end)
+                    return -1;
+                *p = 0;
+#endif
                 return 0;
             }
-            p += prefix + (int)derSz;
+#ifdef WOLFSSL_SIGNER_DER_CERT
+            {
+                word32 derSz;
+
+                if ((int)(end - p) < prefix)
+                    return -1;
+                XMEMCPY(&derSz, p, sizeof(derSz));
+                if (derSz == 0 || (word32)(end - (p + prefix)) < derSz)
+                    return -1;
+                p += prefix + (int)derSz;
+            }
+#else
+            if (test_cache_skip_field_signer(&p, end) != 0)
+                return -1;
+#endif
         }
     }
     return -1;
