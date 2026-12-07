@@ -124,6 +124,17 @@ int InitCRL(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm)
 #if defined(OPENSSL_EXTRA)
     crl->revokedStack = NULL;
 #endif
+    /* Callers that do not zero the object still start at depth 0.
+     * A garbage depth would restore detail from a call that did not happen. */
+#ifndef WC_THREAD_LS_T_IS_REAL
+    crl->error_cbDepth = 0;
+#endif
+    crl->error_field = WC_CEV_FIELD_NONE;
+    crl->error_condition = WC_CEV_COND_NONE;
+    crl->error_role = WC_CEV_ROLE_CANDIDATE;
+    crl->error_extOid = 0;
+    crl->error_extOidData = NULL;
+    crl->error_extOidSz = 0;
 
     return 0;
 }
@@ -507,9 +518,11 @@ static int FindRevokedSerial(RevokedCert* rc, byte* serial, int serialSz,
 }
 
 /* cacheResult should only be set when cm is the owning cm of crl. A cached
- * result is not valid for other cms because they can trust different CAs. */
+ * result is not valid for other cms because they can trust different CAs.
+ * signerKu is set when the issuer was found and lacks cRLSign. */
 static int VerifyCRLE(const WOLFSSL_CRL* crl, CRL_Entry* crle,
-        WOLFSSL_CERT_MANAGER* cm, Signer* extraCa, int cacheResult)
+        WOLFSSL_CERT_MANAGER* cm, Signer* extraCa, int cacheResult,
+        int* signerKu)
 {
     Signer* ca = NULL;
     SignatureCtx sigCtx;
@@ -560,12 +573,19 @@ static int VerifyCRLE(const WOLFSSL_CRL* crl, CRL_Entry* crle,
         #endif
             ca, crl->heap);
 
+    /* The issuer was found. ASN_CRL_NO_SIGNER_E here is a missing cRLSign. */
+    if ((ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) && (signerKu != NULL)) {
+        *signerKu = 1;
+    }
+
     if (cacheResult) {
         if (ret == 0) {
             crle->verified = 1;
+            crle->crlSignerKu = 0;
         }
         else {
             crle->verified = ret;
+            crle->crlSignerKu = (byte)((signerKu != NULL) && (*signerKu != 0));
         }
     }
 
@@ -574,11 +594,15 @@ static int VerifyCRLE(const WOLFSSL_CRL* crl, CRL_Entry* crle,
 
 static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
         int serialSz, byte* serialHash, int *pFoundEntry,
-        WOLFSSL_CERT_MANAGER* cm, Signer* extraCa)
+        WOLFSSL_CERT_MANAGER* cm, Signer* extraCa, int* signerKu)
 {
     CRL_Entry* crle;
     int        foundEntry = 0;
     int        ret = 0;
+
+    if (signerKu != NULL) {
+        *signerKu = 0;
+    }
 
     if (wc_LockRwLock_Rd(&crl->crlLock) != 0) {
         WOLFSSL_MSG("wc_LockRwLock_Rd failed");
@@ -594,7 +618,7 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
             if (cm != crl->cm) {
                 /* cm is not the owning cm of crl. The cached result is only
                  * valid for the owning cm. Verify again without caching. */
-                ret = VerifyCRLE(crl, crle, cm, extraCa, 0);
+                ret = VerifyCRLE(crl, crle, cm, extraCa, 0, signerKu);
                 if (ret != 0) {
                     WOLFSSL_MSG("Cannot use CRL as it didn't verify");
                     break;
@@ -610,7 +634,7 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
                     /* A different thread may have verified the entry while we
                      * were waiting for the mutex. */
                     if (crle->verified == 0)
-                        ret = VerifyCRLE(crl, crle, cm, extraCa, 1);
+                        ret = VerifyCRLE(crl, crle, cm, extraCa, 1, signerKu);
 
                     wc_UnLockMutex(&crle->verifyMutex);
 
@@ -621,6 +645,10 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
                 if (crle->verified < 0) {
                     WOLFSSL_MSG("Cannot use CRL as it didn't verify");
                     ret = crle->verified;
+                    if ((signerKu != NULL) && crle->crlSignerKu &&
+                            (ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E))) {
+                        *signerKu = 1;
+                    }
                     break;
                 }
             }
@@ -659,16 +687,245 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     return ret;
 }
 
+/* Detail the CRL error callback reads. With real thread-local storage the
+ * active copy is per thread, so two threads can check one CRL. Without it
+ * the detail lives on the CRL for the duration of crlErrorCb. */
+typedef struct CrlErrSnap {
+    int field;
+    int condition;
+    int role;
+    word32 extOid;
+    byte extBuf[WOLFSSL_ERROR_OID_SZ];
+    word32 extSz;
+} CrlErrSnap;
+
+typedef struct CrlErrActive {
+    WOLFSSL_CRL* crl;
+    CrlErrSnap snap;
+    int active;
+} CrlErrActive;
+
+#ifdef WC_THREAD_LS_T_IS_REAL
+static THREAD_LS_T CrlErrActive crlErrActive;
+#endif
+
+/* Record the CRL failure the CRL error callback reads. */
+static void CrlFailSet(CrlErrSnap* snap, int field, int condition)
+{
+    if (snap == NULL) {
+        return;
+    }
+    snap->field = field;
+    snap->condition = condition;
+    snap->role = WC_CEV_ROLE_CRL;
+    snap->extOid = 0;
+    snap->extSz = 0;
+}
+
+/* Copy snap onto the CRL. Used when thread-local storage is not real,
+ * so the callback reads these fields from the CRL. */
+#ifndef WC_THREAD_LS_T_IS_REAL
+static void CrlPublish(WOLFSSL_CRL* crl, const CrlErrSnap* snap)
+{
+    if (crl == NULL) {
+        return;
+    }
+    crl->error_field = snap->field;
+    crl->error_condition = snap->condition;
+    crl->error_role = snap->role;
+    WOLFSSL_KEEP_ERROR_OID(crl->error_extOidBuf, crl->error_extOid,
+        crl->error_extOidData, crl->error_extOidSz, snap->extOid,
+        (snap->extSz > 0) ? snap->extBuf : NULL, snap->extSz);
+}
+#endif
+
+/* Call crlErrorCb with this detail. Real thread-local storage keeps the
+ * detail per thread for the call. Without it, the detail is on the CRL
+ * for the call, and a nested call restores the caller. */
+static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
+    const CrlErrSnap* snap)
+{
+    int cbRet;
+#ifdef WC_THREAD_LS_T_IS_REAL
+    CrlErrActive saved;
+
+    saved = crlErrActive;
+    crlErrActive.crl = crl;
+    crlErrActive.snap = *snap;
+    crlErrActive.active = 1;
+#else
+    CrlErrSnap savedSnap;
+    int nested = 0;
+
+    if (crl != NULL) {
+        nested = crl->error_cbDepth;
+        savedSnap.field = crl->error_field;
+        savedSnap.condition = crl->error_condition;
+        savedSnap.role = crl->error_role;
+        savedSnap.extOid = crl->error_extOid;
+        savedSnap.extSz = 0;
+        if ((crl->error_extOidData != NULL) && (crl->error_extOidSz > 0) &&
+                (crl->error_extOidSz <= sizeof(savedSnap.extBuf))) {
+            XMEMCPY(savedSnap.extBuf, crl->error_extOidData,
+                crl->error_extOidSz);
+            savedSnap.extSz = crl->error_extOidSz;
+        }
+        crl->error_cbDepth = nested + 1;
+    }
+    CrlPublish(crl, snap);
+#endif
+
+    cbRet = cm->crlCb(ret, crl, cm, cm->crlCbCtx);
+
+#ifdef WC_THREAD_LS_T_IS_REAL
+    crlErrActive = saved;
+#else
+    if (crl != NULL) {
+        crl->error_cbDepth = nested;
+        if (nested > 0) {
+            CrlPublish(crl, &savedSnap);
+        }
+    }
+#endif
+    return cbRet;
+}
+
+#ifdef WC_THREAD_LS_T_IS_REAL
+static int CrlSnapActive(WOLFSSL_CRL* crl)
+{
+    return crlErrActive.active && (crlErrActive.crl == crl);
+}
+#endif
+
+/* Classify a CRL load error. signerFound selects a missing cRLSign bit. */
+static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
+    DecodedCRL* dcrl)
+{
+    int field = WC_CEV_FIELD_ENCODING;
+    int condition = WC_CEV_COND_CRL_FORMAT;
+
+    /* The template parser returns ASN_PARSE_E for an inner and outer
+     * algorithm mismatch and records that fact on the decoded CRL. */
+    if ((error == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) ||
+            ((error == WC_NO_ERR_TRACE(ASN_PARSE_E)) && (dcrl != NULL) &&
+             dcrl->crlSigAlgMismatch)) {
+        field = WC_CEV_FIELD_SIGALG;
+        condition = WC_CEV_COND_CERT_SIG_ALG_MISMATCH;
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) {
+        field = WC_CEV_FIELD_SIGNATURE;
+        condition = WC_CEV_COND_CRL_SIG_INVALID;
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) {
+        field = WC_CEV_FIELD_CHAIN;
+        if (signerFound) {
+            condition = WC_CEV_COND_CRL_SIGNER_KU;
+        }
+        else {
+            condition = WC_CEV_COND_CRL_NO_SIGNER;
+        }
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E)) {
+        field = WC_CEV_FIELD_EXTENSION;
+        condition = WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL;
+    }
+    else if (error == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
+        field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
+        condition = WC_CEV_COND_CRL_EXPIRED;
+    }
+
+    /* The original parser reports an unknown critical extension as
+     * ASN_PARSE_E. The saved OID still names that extension. */
+    if ((dcrl != NULL) && (dcrl->crlExtOidData != NULL) &&
+            (condition != WC_CEV_COND_CERT_SIG_ALG_MISMATCH) &&
+            ((error == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E)) ||
+             (error == WC_NO_ERR_TRACE(ASN_PARSE_E)))) {
+        field = WC_CEV_FIELD_EXTENSION;
+        condition = WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL;
+    }
+
+    CrlFailSet(snap, field, condition);
+    if ((dcrl != NULL) && (dcrl->crlExtOidData != NULL) &&
+            (condition == WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL)) {
+        snap->extOid = dcrl->crlExtOid;
+        snap->extSz = 0;
+        if ((dcrl->crlExtOidSz > 0) &&
+                (dcrl->crlExtOidSz <= sizeof(snap->extBuf))) {
+            XMEMCPY(snap->extBuf, dcrl->crlExtOidData, dcrl->crlExtOidSz);
+            snap->extSz = dcrl->crlExtOidSz;
+        }
+    }
+}
+
+/* Classify the CRL check that is about to be passed to crlErrorCb.
+ * listRet is the lookup result before a failure is reported as CRL_MISSING.
+ * signerKu selects a missing cRLSign bit. */
+static void CrlFailFromCheck(CrlErrSnap* snap, int ret, int listRet,
+    int signerKu)
+{
+    int error = ret;
+
+    if ((ret == WC_NO_ERR_TRACE(CRL_MISSING)) &&
+            ((listRet == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) ||
+             (listRet == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) ||
+             (listRet == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)))) {
+        error = listRet;
+    }
+
+    if (error == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
+        CrlFailSet(snap, WC_CEV_FIELD_CRL_REVOKED, WC_CEV_COND_CERT_REVOKED);
+    }
+    else if (error == WC_NO_ERR_TRACE(CRL_MISSING)) {
+        CrlFailSet(snap, WC_CEV_FIELD_CHAIN, WC_CEV_COND_CRL_MISSING);
+    }
+    else if (error == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
+        CrlFailSet(snap, WC_CEV_FIELD_CRL_NEXT_UPDATE, WC_CEV_COND_CRL_EXPIRED);
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) {
+        CrlFailSet(snap, WC_CEV_FIELD_SIGNATURE, WC_CEV_COND_CRL_SIG_INVALID);
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) {
+        if (signerKu) {
+            CrlFailSet(snap, WC_CEV_FIELD_CHAIN, WC_CEV_COND_CRL_SIGNER_KU);
+        }
+        else {
+            CrlFailSet(snap, WC_CEV_FIELD_CHAIN, WC_CEV_COND_CRL_NO_SIGNER);
+        }
+    }
+}
+
+/* A load error the CRL callback should see. A missing issuer with
+ * NO_VERIFY is left for the first use of the CRL. */
+static int CrlLoadShouldReport(int ret, int verify)
+{
+    if (ret >= 0) {
+        return 0;
+    }
+    if ((ret == WC_NO_ERR_TRACE(MEMORY_E)) ||
+            (ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
+            (ret == WC_NO_ERR_TRACE(WC_PENDING_E))) {
+        return 0;
+    }
+    if ((ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) && (verify == NO_VERIFY)) {
+        return 0;
+    }
+    return 1;
+}
+
 /* cm is the CertManager to use for CRL signature verification and
  * callbacks. It can differ from crl->cm when checking CRLs the app supplied
- * with X509_STORE_CTX_set0_crls. The caller-owned crl is not modified. */
+ * with X509_STORE_CTX_set0_crls. The caller-owned crl is not modified.
+ * reportMissing is 0 while a stack of CRLs is scanned. A CRL for another
+ * issuer is then not reported as a missing CRL. */
 static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
         int serialSz, byte* serialHash, const byte* extCrlInfo,
         int extCrlInfoSz, void* issuerName, WOLFSSL_CERT_MANAGER* cm,
-        int canRetry, Signer* extraCa)
+        int canRetry, Signer* extraCa, int reportMissing)
 {
     int        foundEntry = 0;
     int        ret = 0;
+    int        listRet = 0;
+    int        signerKu = 0;
 
     WOLFSSL_ENTER("CheckCertCRL");
     (void)issuerName;
@@ -688,7 +945,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
 
     if (crl != NULL) {
         ret = CheckCertCRLList(crl, issuerHash, serial, serialSz, serialHash,
-                &foundEntry, cm, extraCa);
+                &foundEntry, cm, extraCa, &signerKu);
     }
 
 #ifdef HAVE_CRL_IO
@@ -703,7 +960,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
             else if (cbRet >= 0) {
                 /* try again */
                 ret = CheckCertCRLList(crl, issuerHash, serial, serialSz,
-                        serialHash, &foundEntry, cm, extraCa);
+                        serialHash, &foundEntry, cm, extraCa, &signerKu);
             }
         }
     }
@@ -722,7 +979,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
             if (loadRet == WOLFSSL_SUCCESS) {
                 /* try again */
                 ret = CheckCertCRLList(crl, issuerHash, serial, serialSz,
-                        serialHash, &foundEntry, cm, extraCa);
+                        serialHash, &foundEntry, cm, extraCa, &signerKu);
             }
         }
     }
@@ -734,6 +991,7 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     #endif
             ) {
         WOLFSSL_MSG("Couldn't find CRL for status check");
+        listRet = ret;
         if (ret != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
             ret = CRL_MISSING;
         }
@@ -756,11 +1014,23 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
             cm->cbMissingCRL(url);
         }
 
-        if (cm != NULL && cm->crlCb &&
-                cm->crlCb(ret, crl, cm, cm->crlCbCtx)) {
-            if (ret != 0)
-                WOLFSSL_MSG("Overriding CRL error");
-            ret = 0;
+        /* A CRL for another issuer is not a missing CRL. A bad signature,
+         * a missing issuer, a missing cRLSign bit, and nextUpdate still are. */
+        if (!((reportMissing == 0) &&
+                (ret == WC_NO_ERR_TRACE(CRL_MISSING)) &&
+                (listRet != WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) &&
+                (listRet != WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) &&
+                (listRet != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))) &&
+                (cm != NULL) && (cm->crlCb != NULL)) {
+            CrlErrSnap snap;
+
+            XMEMSET(&snap, 0, sizeof(snap));
+            CrlFailFromCheck(&snap, ret, listRet, signerKu);
+            if (CrlReport(crl, cm, ret, &snap)) {
+                if (ret != 0)
+                    WOLFSSL_MSG("Overriding CRL error");
+                ret = 0;
+            }
         }
     }
 
@@ -773,7 +1043,7 @@ int CheckCertCRL_ex(WOLFSSL_CERT_MANAGER* cm, byte* issuerHash, byte* serial,
 {
     return CheckCertCRLCm((cm != NULL) ? cm->crl : NULL, issuerHash, serial,
             serialSz, serialHash, extCrlInfo, extCrlInfoSz, issuerName, cm, 1,
-            extraCa);
+            extraCa, 1);
 }
 
 /* Get the issuer X509_NAME of cert to pass to CheckCertCRLCm(). */
@@ -793,29 +1063,30 @@ static void* CertCrlIssuerName(DecodedCert* cert)
 }
 
 static int CheckDecodedCertCRL(WOLFSSL_CRL* crl, DecodedCert* cert,
-        WOLFSSL_CERT_MANAGER* cm, int canRetry, Signer* extraCa)
+        WOLFSSL_CERT_MANAGER* cm, int canRetry, Signer* extraCa,
+        int reportMissing)
 {
     void* issuerName = CertCrlIssuerName(cert);
 
     return CheckCertCRLCm(crl, cert->issuerHash, cert->serial, cert->serialSz,
             NULL, cert->extCrlInfo, cert->extCrlInfoSz, issuerName, cm,
-            canRetry, extraCa);
+            canRetry, extraCa, reportMissing);
 }
 
 /* Is the cert ok with cm's CRL, return 0 on success */
 int CheckCertCRL(WOLFSSL_CERT_MANAGER* cm, DecodedCert* cert, Signer* extraCa)
 {
     return CheckDecodedCertCRL((cm != NULL) ? cm->crl : NULL, cert, cm, 1,
-            extraCa);
+            extraCa, 1);
 }
 
 /* Check cert against crl using cm for CRL signature verification. Does not
  * modify crl, so crl can be a caller-owned object shared between threads.
- * Return 0 on success. */
+ * Return 0 on success. reportMissing is 0 while a stack of CRLs is scanned. */
 int CheckCertCRLFromCm(WOLFSSL_CERT_MANAGER* cm, WOLFSSL_CRL* crl,
-        DecodedCert* cert, Signer* extraCa)
+        DecodedCert* cert, Signer* extraCa, int reportMissing)
 {
-    return CheckDecodedCertCRL(crl, cert, cm, 0, extraCa);
+    return CheckDecodedCertCRL(crl, cert, cm, 0, extraCa, reportMissing);
 }
 
 #ifdef HAVE_CRL_UPDATE_CB
@@ -951,6 +1222,23 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
             }
 
             ret = CompareCRLnumber(crle, curr);
+            /* A stored CRL that already failed verification has a negative
+             * value. Its number does not reject a later CRL. A newer CRL
+             * that is still waiting is checked once a signer is available.
+             * It is replaced only when that check fails. Two CRLs that are
+             * both waiting keep number order. The same number is still a
+             * duplicate. */
+            if ((ret == MP_LT) && (curr->verified < 0)) {
+                ret = MP_GT;
+            }
+            else if ((ret == MP_LT) && (crle->verified > 0) &&
+                    (curr->verified == 0) && (crl->cm != NULL)) {
+                int verifyRet = VerifyCRLE(crl, curr, crl->cm, NULL, 1, NULL);
+
+                if (verifyRet != 0) {
+                    ret = MP_GT;
+                }
+            }
             /* Error out if the CRL we're attempting to add isn't more
              * authoritative than the existing entry */
             if (ret == MP_LT || ret == MP_EQ) {
@@ -1005,6 +1293,17 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
 
     wc_UnLockRwLock(&crl->crlLock);
     return 0;
+}
+
+/* A non-zero CRL callback may keep this load failure. Encoding and an
+ * unknown critical extension stay failures: the signature was not checked. */
+static int CrlLoadCanWaive(int error, int sigChecked)
+{
+    if (error == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) {
+        return sigChecked;
+    }
+    return (error == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) ||
+           (error == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
 }
 
 
@@ -1071,20 +1370,43 @@ int BufferLoadCRL(WOLFSSL_CRL* crl, const byte* buff, long sz, int type,
     ret = ParseCRL(currentEntry->certs, dcrl, myBuffer, (word32)sz,
                    verify, crl->cm);
 
-    if (ret != 0 && !(ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)
-                      && verify == NO_VERIFY)) {
-        WOLFSSL_MSG_CERT_LOG("ParseCRL error");
-        WOLFSSL_MSG_CERT_EX("ParseCRL verify = %d, ret = %d", verify, ret);
-        CRL_Entry_free(currentEntry, crl->heap);
-    }
-    else {
-        ret = AddCRL(crl, dcrl, currentEntry, myBuffer,
-                     ret != WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
-        if (ret != 0) {
-            WOLFSSL_MSG_CERT_LOG("AddCRL error");
+    /* A CRL that fails while it is loaded. A non-zero return keeps a CRL
+     * whose signature, signer, or nextUpdate failed. A bad encoding, an
+     * algorithm mismatch, and an unknown critical extension stay failures.
+     * A kept failure is stored with verified == 0, so the signature is
+     * checked again at use. */
+    {
+        int loadErr = ret;
+
+        if (CrlLoadShouldReport(ret, verify) && (crl->cm != NULL) &&
+                (crl->cm->crlCb != NULL)) {
+            CrlErrSnap snap;
+
+            XMEMSET(&snap, 0, sizeof(snap));
+            CrlFailFromLoad(&snap, ret, dcrl->crlSignerFound, dcrl);
+            if (CrlReport(crl, crl->cm, ret, &snap) &&
+                    CrlLoadCanWaive(loadErr, dcrl->crlSigChecked)) {
+                WOLFSSL_MSG("Overriding CRL load error");
+                ret = 0;
+            }
+        }
+
+        if (ret != 0 && !(ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)
+                          && verify == NO_VERIFY)) {
+            WOLFSSL_MSG_CERT_LOG("ParseCRL error");
+            WOLFSSL_MSG_CERT_EX("ParseCRL verify = %d, ret = %d", verify, ret);
             CRL_Entry_free(currentEntry, crl->heap);
         }
-        /* Entry now is in the list, or has been freed due to error */
+        else {
+            /* verified is 1 only when ParseCRL returned 0. A waived
+             * signature stays unverified. */
+            ret = AddCRL(crl, dcrl, currentEntry, myBuffer, loadErr == 0);
+            if (ret != 0) {
+                WOLFSSL_MSG_CERT_LOG("AddCRL error");
+                CRL_Entry_free(currentEntry, crl->heap);
+            }
+            /* Entry now is in the list, or has been freed due to error */
+        }
     }
 
     FreeDecodedCRL(dcrl);
@@ -1094,6 +1416,63 @@ int BufferLoadCRL(WOLFSSL_CRL* crl, const byte* buff, long sz, int type,
     FreeDer(&der);
 
     return ret ? ret : WOLFSSL_SUCCESS; /* convert 0 to WOLFSSL_SUCCESS */
+}
+
+int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl)
+{
+#ifdef WC_THREAD_LS_T_IS_REAL
+    if (CrlSnapActive(crl)) {
+        return crlErrActive.snap.field;
+    }
+#endif
+    return (crl != NULL) ? crl->error_field : 0;
+}
+
+int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl)
+{
+#ifdef WC_THREAD_LS_T_IS_REAL
+    if (CrlSnapActive(crl)) {
+        return crlErrActive.snap.condition;
+    }
+#endif
+    return (crl != NULL) ? crl->error_condition : 0;
+}
+
+int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl)
+{
+#ifdef WC_THREAD_LS_T_IS_REAL
+    if (CrlSnapActive(crl)) {
+        return crlErrActive.snap.role;
+    }
+#endif
+    return (crl != NULL) ? crl->error_role : 0;
+}
+
+const unsigned char* wolfSSL_CRL_get_error_ext_oid(WOLFSSL_CRL* crl, int* sz)
+{
+    const byte* data;
+    word32 dataSz;
+
+#ifdef WC_THREAD_LS_T_IS_REAL
+    if (CrlSnapActive(crl)) {
+        data = (crlErrActive.snap.extSz > 0) ?
+            crlErrActive.snap.extBuf : NULL;
+        dataSz = crlErrActive.snap.extSz;
+    }
+    else
+#endif
+    if (crl != NULL) {
+        data = crl->error_extOidData;
+        dataSz = crl->error_extOidSz;
+    }
+    else {
+        data = NULL;
+        dataSz = 0;
+    }
+    if (sz != NULL) {
+        *sz = (data != NULL) ? (int)dataSz : 0;
+    }
+    return data;
 }
 
 /* Store CRL into a buffer in DER or PEM format.
