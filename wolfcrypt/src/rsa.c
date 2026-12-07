@@ -4440,7 +4440,12 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
         if (rsa_type == RSA_PUBLIC_DECRYPT && ret > (int)outLen) {
             ret = RSA_BUFFER_E;
         }
-        else if (ret >= 0 && pad != NULL) {
+        else if (
+#if !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_VERIFY_INLINE) && \
+    !defined(WOLFSSL_NO_MALLOC)
+                 (rsa_type == RSA_PRIVATE_DECRYPT && outPtr == NULL) ||
+#endif
+                 (ret >= 0 && pad != NULL)) {
             /* only copy output if not inline */
             if (outPtr == NULL) {
 #if !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_VERIFY_INLINE) && \
@@ -4472,13 +4477,11 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
                             }
                         }
                         for (j = 0; j < copyLen; j++) {
-                            /* Unpad returns 0 on failure: nothing taken. */
+                            /* Nothing is taken when unpad fails (ret <= 0). */
                             byte take = ctMaskLT((int)j, ret);
                             /* Hidden so compilers can't rewrite the select. */
                             byte keep = (byte)ctHide32((word32)(byte)~take);
 
-                            /* out[j] = message byte j when j < ret, else
-                             * unchanged. */
                             out[j] = (byte)((out[j] & keep) |
                                             (key->data[j] & take));
                         }
