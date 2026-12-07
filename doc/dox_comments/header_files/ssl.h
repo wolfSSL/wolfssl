@@ -6946,6 +6946,45 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_X509_STORE_CTX_get0_untrusted(
 /*!
     \ingroup CertsKeys
 
+    \brief Sets the trusted certificates for one verification with a store
+    context. Like OpenSSL, the stack replaces the trust anchors of the store:
+    wolfSSL_X509_verify_cert() then only accepts a chain that ends at a
+    certificate of the stack, and a CA that is only in the store does not
+    anchor the path. A CA of the stack must have signed the certificate it
+    issues, so a CA with the same name and key id but another key does not
+    match. The store still supplies the CRLs, flags and other settings.
+    Passing NULL restores the store's trust anchors.
+
+    The stack is not copied. The caller keeps ownership and has to keep it
+    valid as long as it is set. wolfSSL_X509_STORE_CTX_init() and
+    wolfSSL_X509_STORE_CTX_cleanup() clear it.
+
+    \return none No returns.
+
+    \param ctx certificate store context.
+    \param sk stack of trusted certificates, or NULL.
+
+    _Example_
+    \code
+    WOLFSSL_X509_STORE_CTX* ctx;
+    WOLF_STACK_OF(WOLFSSL_X509)* trusted;
+    // trusted holds the CAs to trust for this verification
+    wolfSSL_X509_STORE_CTX_init(ctx, store, cert, untrusted);
+    wolfSSL_X509_STORE_CTX_trusted_stack(ctx, trusted);
+    if (wolfSSL_X509_verify_cert(ctx) != WOLFSSL_SUCCESS) {
+        // cert does not chain to a CA in trusted
+    }
+    \endcode
+
+    \sa wolfSSL_X509_STORE_CTX_init
+    \sa wolfSSL_X509_verify_cert
+*/
+void wolfSSL_X509_STORE_CTX_trusted_stack(WOLFSSL_X509_STORE_CTX *ctx,
+    WOLF_STACK_OF(WOLFSSL_X509) *sk);
+
+/*!
+    \ingroup CertsKeys
+
     \brief Gets the host name check flags of a verify parameter, as set with
     wolfSSL_X509_VERIFY_PARAM_set_hostflags().
 

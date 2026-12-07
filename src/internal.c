@@ -17742,8 +17742,14 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
 #if defined(OPENSSL_EXTRA)
         /* Like OpenSSL, X509_verify_cert() from a verify callback is limited
          * by the verify depth of the SSL, not by the number of certs the
-         * handshake has left to process. */
-        store->depth = ssl->options.verifyDepth;
+         * handshake has left to process. The depth counts from the leaf, so
+         * take off the certs below current_cert. */
+        if (ssl->options.verifyDepth > store->peerCertDepth) {
+            store->depth = ssl->options.verifyDepth - store->peerCertDepth;
+        }
+        else {
+            store->depth = 0;
+        }
         /* Overwrite with non-default param values in SSL */
         if (ssl->param) {
             if (ssl->param->check_time)

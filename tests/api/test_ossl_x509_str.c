@@ -4384,6 +4384,51 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void)
     return EXPECT_RESULT();
 }
 
+/* Like OpenSSL without X509_V_FLAG_CHECK_SS_SIGNATURE, the self-signature of
+ * a root in the trusted stack is not checked. Its key still has to have
+ * signed the cert it issued. */
+int test_wolfSSL_X509_STORE_CTX_trusted_stack_self_sig(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    X509* root = NULL;
+    X509* svr = NULL;
+    STACK_OF(X509)* trusted = NULL;
+    XFILE fp = XBADFILE;
+    byte der[2048];
+    int derSz = 0;
+
+    /* ca-cert with a byte of its self-signature changed. */
+    ExpectTrue((fp = XFOPEN("./certs/ca-cert.der", "rb")) != XBADFILE);
+    ExpectIntGT(derSz = (int)XFREAD(der, 1, sizeof(der), fp), 0);
+    if (fp != XBADFILE)
+        XFCLOSE(fp);
+    if (derSz > 0)
+        der[derSz - 1] ^= 0x01;
+    ExpectNotNull(root = wolfSSL_X509_d2i(NULL, der, derSz));
+    ExpectNotNull(svr = wolfSSL_X509_load_certificate_file(svrCertFile,
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(trusted = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(trusted, root), 0);
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, svr, NULL), 1);
+    X509_STORE_CTX_trusted_stack(ctx, trusted);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_OK);
+
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    sk_X509_free(trusted);
+    X509_free(svr);
+    X509_free(root);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
     defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
     defined(WOLFSSL_ALT_NAMES) && !defined(NO_SHA256)
