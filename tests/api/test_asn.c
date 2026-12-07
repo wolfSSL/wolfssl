@@ -8013,12 +8013,15 @@ int test_asn_sig_unused_bits(void)
                 pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : 0);
             wc_FreeDecodedCert(&decoded);
             if (type == CERT_TYPE) {
-            #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_SMALL_CERT_VERIFY)
+            #if (defined(OPENSSL_EXTRA) || \
+                 defined(WOLFSSL_SMALL_CERT_VERIFY)) && \
+                !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
                 ExpectIntEQ(wc_CheckCertSignature(der, (word32)derSz, NULL,
                     cm), pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) : 0);
             #endif
-            #if !defined(NO_WOLFSSL_CLIENT) || \
-                !defined(WOLFSSL_NO_CLIENT_AUTH) || defined(OPENSSL_EXTRA)
+            #if (!defined(NO_WOLFSSL_CLIENT) || \
+                 !defined(WOLFSSL_NO_CLIENT_AUTH) || defined(OPENSSL_EXTRA)) && \
+                !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
                 ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der,
                     (long)derSz, WOLFSSL_FILETYPE_ASN1),
                     pass ? WC_NO_ERR_TRACE(ASN_EXPECT_0_E) :
@@ -8030,7 +8033,7 @@ int test_asn_sig_unused_bits(void)
         der = NULL;
     }
 
-#ifdef HAVE_CRL
+#if defined(HAVE_CRL) && !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
     ExpectIntEQ(load_file("./certs/crl/crl.der", &der, &derSz), 0);
     for (pass = 0; pass < 2; pass++) {
         if (pass == 1) {
