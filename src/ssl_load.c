@@ -4151,6 +4151,10 @@ static int LoadSystemCaCertsMac(WOLFSSL_CTX* ctx, byte* loaded)
                          * cert.
                          */
                         *loaded = 1;
+                        if (ctx->method->side != WOLFSSL_NEITHER_END) {
+                            ctx->sysCaOneSide = 1;
+                            ctx->sysCaSide = (byte)ctx->method->side;
+                        }
                     }
 
                     CFRelease(der);
