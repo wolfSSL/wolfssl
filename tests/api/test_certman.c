@@ -6570,6 +6570,18 @@ static int crlDetailCb(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm,
     }
     return crlDetail.accept ? 1 : 0;
 }
+
+/* The getters return this value when storage is per thread, or when one
+ * thread runs. A threaded build with an empty THREAD_LS_T returns 0. */
+static int CrlDetailValue(int published)
+{
+#if defined(WC_THREAD_LS_T_IS_REAL) || defined(SINGLE_THREADED)
+    return published;
+#else
+    (void)published;
+    return 0;
+#endif
+}
 #endif
 
 int test_wolfSSL_CrlVerifyDetail(void)
@@ -6595,9 +6607,10 @@ int test_wolfSSL_CrlVerifyDetail(void)
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
         ExpectIntEQ(crlDetail.calls, 1);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_PARSE_E));
-        ExpectIntEQ(crlDetail.field, WC_CEV_FIELD_ENCODING);
-        ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_FORMAT);
-        ExpectIntEQ(crlDetail.role, WC_CEV_ROLE_CRL);
+        ExpectIntEQ(crlDetail.field, CrlDetailValue(WC_CEV_FIELD_ENCODING));
+        ExpectIntEQ(crlDetail.condition,
+            CrlDetailValue(WC_CEV_COND_CRL_FORMAT));
+        ExpectIntEQ(crlDetail.role, CrlDetailValue(WC_CEV_ROLE_CRL));
     }
 
 #if !defined(IGNORE_KEY_EXTENSIONS) && !defined(NO_RSA)
@@ -6622,9 +6635,10 @@ int test_wolfSSL_CrlVerifyDetail(void)
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
         ExpectIntEQ(crlDetail.calls, 1);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
-        ExpectIntEQ(crlDetail.field, WC_CEV_FIELD_CHAIN);
-        ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_SIGNER_KU);
-        ExpectIntEQ(crlDetail.role, WC_CEV_ROLE_CRL);
+        ExpectIntEQ(crlDetail.field, CrlDetailValue(WC_CEV_FIELD_CHAIN));
+        ExpectIntEQ(crlDetail.condition,
+            CrlDetailValue(WC_CEV_COND_CRL_SIGNER_KU));
+        ExpectIntEQ(crlDetail.role, CrlDetailValue(WC_CEV_ROLE_CRL));
     }
 #endif
 
@@ -6664,8 +6678,9 @@ int test_wolfSSL_CrlLoadWaiver(void)
             WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
         ExpectIntEQ(crlDetail.calls, 1);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
-        ExpectIntEQ(crlDetail.field, WC_CEV_FIELD_CHAIN);
-        ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_NO_SIGNER);
+        ExpectIntEQ(crlDetail.field, CrlDetailValue(WC_CEV_FIELD_CHAIN));
+        ExpectIntEQ(crlDetail.condition,
+            CrlDetailValue(WC_CEV_COND_CRL_NO_SIGNER));
         ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
             WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
@@ -6699,15 +6714,17 @@ int test_wolfSSL_CrlLoadWaiver(void)
             WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
         ExpectIntEQ(crlDetail.calls, 1);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
-        ExpectIntEQ(crlDetail.field, WC_CEV_FIELD_SIGNATURE);
-        ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_SIG_INVALID);
+        ExpectIntEQ(crlDetail.field, CrlDetailValue(WC_CEV_FIELD_SIGNATURE));
+        ExpectIntEQ(crlDetail.condition,
+            CrlDetailValue(WC_CEV_COND_CRL_SIG_INVALID));
         ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
             sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
         /* The use-time check runs the signature again. Its return is
          * CRL_MISSING. The detail still names the bad signature. */
         ExpectIntEQ(crlDetail.calls, 2);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_MISSING));
-        ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_SIG_INVALID);
+        ExpectIntEQ(crlDetail.condition,
+            CrlDetailValue(WC_CEV_COND_CRL_SIG_INVALID));
     }
     wolfSSL_CertManagerFree(cm);
     cm = NULL;
@@ -6729,13 +6746,16 @@ int test_wolfSSL_CrlLoadWaiver(void)
             WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
         ExpectIntEQ(crlDetail.calls, 1);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
-        ExpectIntEQ(crlDetail.field, WC_CEV_FIELD_CRL_NEXT_UPDATE);
-        ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_EXPIRED);
+        ExpectIntEQ(crlDetail.field,
+            CrlDetailValue(WC_CEV_FIELD_CRL_NEXT_UPDATE));
+        ExpectIntEQ(crlDetail.condition,
+            CrlDetailValue(WC_CEV_COND_CRL_EXPIRED));
         (void)wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
             sizeof_server_cert_der_2048);
         ExpectIntEQ(crlDetail.calls, 2);
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
-        ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_EXPIRED);
+        ExpectIntEQ(crlDetail.condition,
+            CrlDetailValue(WC_CEV_COND_CRL_EXPIRED));
     }
     wolfSSL_CertManagerFree(cm);
     cm = NULL;
@@ -6756,7 +6776,8 @@ int test_wolfSSL_CrlLoadWaiver(void)
             "./certs/test/cert-detail/crl-malformed.der",
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
         ExpectIntEQ(crlDetail.calls, 1);
-        ExpectIntEQ(crlDetail.condition, WC_CEV_COND_CRL_FORMAT);
+        ExpectIntEQ(crlDetail.condition,
+            CrlDetailValue(WC_CEV_COND_CRL_FORMAT));
         /* The malformed CRL was not stored. A zero return keeps the miss. */
         crlDetail.accept = 0;
         ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
@@ -6781,18 +6802,21 @@ int test_wolfSSL_CrlLoadWaiver(void)
             "./certs/crl/extra-crls/crl_critical_entry.pem",
             WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
         ExpectIntEQ(crlDetail.calls, 1);
-        ExpectIntEQ(crlDetail.field, WC_CEV_FIELD_EXTENSION);
+        ExpectIntEQ(crlDetail.field, CrlDetailValue(WC_CEV_FIELD_EXTENSION));
         ExpectIntEQ(crlDetail.condition,
-            WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL);
+            CrlDetailValue(WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL));
 #ifdef WOLFSSL_ASN_TEMPLATE
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRIT_EXT_E));
 #else
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_PARSE_E));
 #endif
-        ExpectIntEQ(crlDetail.extSz, (int)sizeof(entryOid));
+        ExpectIntEQ(crlDetail.extSz,
+            CrlDetailValue((int)sizeof(entryOid)));
+#if defined(WC_THREAD_LS_T_IS_REAL) || defined(SINGLE_THREADED)
         if (crlDetail.extSz == (int)sizeof(entryOid)) {
             ExpectIntEQ(XMEMCMP(crlDetail.ext, entryOid, sizeof(entryOid)), 0);
         }
+#endif
     }
     wolfSSL_CertManagerFree(cm);
     wc_SetTimeCb(NULL);
