@@ -33,6 +33,7 @@ int test_mp_exptmod_wipe(void);
 int test_mp_addsubmod_ct_heap(void);
 int test_mp_rand(void);
 int test_mp_exptmod_even_2k(void);
+int test_mp_reduce_is_2k_l(void);
 int test_mp_clear_zeroize(void);
 int test_mp_grow_zeroize(void);
 int test_mp_exptmod_fp_size_boundary(void);
@@ -62,6 +63,7 @@ int test_mp_exptmod_nct_even_wide_base(void);
     TEST_DECL_GROUP("wolfmath", test_mp_addsubmod_ct_heap), \
     TEST_DECL_GROUP("wolfmath", test_mp_rand),          \
     TEST_DECL_GROUP("wolfmath", test_mp_exptmod_even_2k), \
+    TEST_DECL_GROUP("wolfmath", test_mp_reduce_is_2k_l),  \
     TEST_DECL_GROUP("wolfmath", test_mp_clear_zeroize), \
     TEST_DECL_GROUP("wolfmath", test_mp_grow_zeroize),  \
     TEST_DECL_GROUP("wolfmath", test_mp_exptmod_fp_size_boundary), \
