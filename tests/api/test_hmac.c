@@ -1215,8 +1215,10 @@ int test_wc_HmacId_NoDevice(void)
     byte msg[] = "hmac message";
     byte mac[WC_SHA256_DIGEST_SIZE];
     byte expMac[WC_SHA256_DIGEST_SIZE];
+#ifndef WOLF_CRYPTO_CB
     byte* bigKey = NULL;
     word32 bigKeySz = 0x10000;
+#endif
 
     ExpectIntEQ(wc_HmacInit(&hmac, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, key, sizeof(key)), 0);
@@ -1233,12 +1235,14 @@ int test_wc_HmacId_NoDevice(void)
     ExpectBufEQ(mac, expMac, sizeof(mac));
     wc_HmacFree(&hmac);
 
-    /* The stored key length keeps only 16 bits, so 64 KiB reads as 0. */
+#ifndef WOLF_CRYPTO_CB
     ExpectNotNull(bigKey = (byte*)XMALLOC(bigKeySz, NULL,
         DYNAMIC_TYPE_TMP_BUFFER));
     if (bigKey != NULL) {
         XMEMSET(bigKey, 0x5a, bigKeySz);
     }
+    /* Without crypto callbacks a 64 KiB key is accepted. With them it is
+     * rejected: see test_wc_HmacSetKey_KeyLenLimit. */
     ExpectIntEQ(wc_HmacInit(&hmac, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, bigKey, bigKeySz), 0);
     ExpectIntEQ(wc_HmacUpdate(&hmac, msg, sizeof(msg)), 0);
@@ -1252,6 +1256,7 @@ int test_wc_HmacId_NoDevice(void)
     ExpectBufEQ(mac, expMac, sizeof(mac));
     wc_HmacFree(&hmac);
     XFREE(bigKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     {
@@ -1281,6 +1286,77 @@ int test_wc_HmacId_NoDevice(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_HmacId_NoDevice */
+
+/* In a crypto callback build a device reads the stored key length, which is a
+ * word16. wc_HmacSetKey rejects a key that is too long for it, for every
+ * Hmac. */
+int test_wc_HmacSetKey_KeyLenLimit(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_HMAC) && !defined(NO_SHA256) && defined(WOLF_CRYPTO_CB) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SHA256) && !defined(WOLFSSL_KCAPI_HMAC) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    Hmac hmac;
+    byte key[] = "hmac key";
+    byte msg[] = "hmac message";
+    byte keyHash[WC_SHA256_DIGEST_SIZE];
+    byte mac[WC_SHA256_DIGEST_SIZE];
+    byte expMac[WC_SHA256_DIGEST_SIZE];
+    byte* bigKey = NULL;
+    word32 bigKeySz = (word32)WOLFSSL_MAX_16BIT + 1;
+    word32 macSz;
+
+    XMEMSET(&hmac, 0, sizeof(hmac));
+
+    ExpectNotNull(bigKey = (byte*)XMALLOC(bigKeySz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (bigKey != NULL) {
+        XMEMSET(bigKey, 0x5a, bigKeySz);
+    }
+
+    ExpectIntEQ(wc_HmacInit(&hmac, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, bigKey, bigKeySz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_HmacSetKey_ex(&hmac, WC_SHA256, bigKey, bigKeySz, 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* The longest key that fits is accepted. A key longer than the hash block
+     * is used as its hash, so expMac is the tag of the hash of the key. */
+    ExpectIntEQ(wc_Sha256Hash(bigKey, bigKeySz - 1, keyHash), 0);
+    macSz = sizeof(expMac);
+    ExpectIntEQ(wc_HmacGenerate(WC_SHA256, expMac, &macSz, msg, sizeof(msg),
+        keyHash, sizeof(keyHash)), 0);
+    ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, bigKey, bigKeySz - 1), 0);
+    ExpectIntEQ(hmac.keyLen, bigKeySz - 1);
+    ExpectIntEQ(wc_HmacUpdate(&hmac, msg, sizeof(msg)), 0);
+    ExpectIntEQ(wc_HmacFinal(&hmac, mac), 0);
+    ExpectBufEQ(mac, expMac, sizeof(mac));
+    wc_HmacFree(&hmac);
+
+    /* A key that is too long does not replace a key that is already set. */
+    macSz = sizeof(expMac);
+    ExpectIntEQ(wc_HmacGenerate(WC_SHA256, expMac, &macSz, msg, sizeof(msg),
+        key, sizeof(key)), 0);
+    ExpectIntEQ(wc_HmacInit(&hmac, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, key, sizeof(key)), 0);
+    ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, bigKey, bigKeySz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_HmacUpdate(&hmac, msg, sizeof(msg)), 0);
+    ExpectIntEQ(wc_HmacFinal(&hmac, mac), 0);
+    ExpectBufEQ(mac, expMac, sizeof(mac));
+    wc_HmacFree(&hmac);
+
+    /* The one-shot calls set the key, so they have the same limit. */
+    macSz = sizeof(mac);
+    ExpectIntEQ(wc_HmacGenerate(WC_SHA256, mac, &macSz, msg, sizeof(msg),
+        bigKey, bigKeySz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_HmacVerify(WC_SHA256, expMac, sizeof(expMac), msg,
+        sizeof(msg), bigKey, bigKeySz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    XFREE(bigKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_HmacSetKey_KeyLenLimit */
 
 #if !defined(NO_HMAC) && !defined(NO_SHA256) && defined(WOLF_CRYPTO_CB) && \
     defined(WOLF_CRYPTO_CB_SETKEY) && \
@@ -1833,6 +1909,8 @@ static int test_hmac_oneshot_dev_cb(int cbDevId, wc_CryptoInfo* info,
     const byte*     key;
     word32          keySz;
     word32          tagSz = WC_SHA256_DIGEST_SIZE;
+    byte            keyHash[WC_SHA256_DIGEST_SIZE];
+    int             ret;
 
     (void)cbDevId;
 
@@ -1880,6 +1958,17 @@ static int test_hmac_oneshot_dev_cb(int cbDevId, wc_CryptoInfo* info,
     if (key == NULL) {
         key   = test_hmac_oneshot_dev_key;
         keySz = (word32)sizeof(test_hmac_oneshot_dev_key);
+    }
+    /* The device has no limit on the key length. A key longer than
+     * wc_HmacSetKey accepts is used as its SHA-256 hash, which is the same
+     * key to HMAC-SHA256. */
+    if (keySz > WOLFSSL_MAX_16BIT) {
+        ret = wc_Sha256Hash(key, keySz, keyHash);
+        if (ret != 0) {
+            return ret;
+        }
+        key   = keyHash;
+        keySz = (word32)sizeof(keyHash);
     }
     return wc_HmacGenerate(info->hmac.macType, info->hmac.digest, &tagSz,
         info->hmac.in, info->hmac.inSz, key, keySz);
@@ -1940,6 +2029,9 @@ int test_wc_HmacGenerate_CryptoCb_OneShot(void)
     byte           ref[WC_SHA256_DIGEST_SIZE];
     byte           tag[WC_SHA256_DIGEST_SIZE + 8];
     word32         tagSz;
+    byte           keyHash[WC_SHA256_DIGEST_SIZE];
+    byte*          bigKey = NULL;
+    const word32   bigKeySz = (word32)WOLFSSL_MAX_16BIT + 1;
 #ifdef WOLF_PRIVATE_KEY_ID
     byte           id[] = { 0x01, 0x02, 0x03, 0x04 };
 #endif
@@ -2036,6 +2128,49 @@ int test_wc_HmacGenerate_CryptoCb_OneShot(void)
     ExpectIntEQ(dev.oneShots, 1);
     ExpectIntEQ(dev.updates, 1);
     ExpectIntEQ(dev.finals, 1);
+
+    /* A key longer than wc_HmacSetKey accepts. A device that takes the
+     * one-shot call gets the whole key. ref is the tag of the hash of the
+     * key, which is the same HMAC key. */
+    ExpectNotNull(bigKey = (byte*)XMALLOC(bigKeySz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (bigKey != NULL) {
+        XMEMSET(bigKey, 0x5a, bigKeySz);
+    }
+    ExpectIntEQ(wc_Sha256Hash(bigKey, bigKeySz, keyHash), 0);
+    tagSz = sizeof(ref);
+    ExpectIntEQ(wc_HmacGenerate(WC_SHA256, ref, &tagSz, msg, msgSz, keyHash,
+        sizeof(keyHash)), 0);
+    XMEMSET(&dev, 0, sizeof(dev));
+    dev.handle = 1;
+    XMEMSET(tag, 0, sizeof(tag));
+    tagSz = sizeof(tag);
+    ExpectIntEQ(wc_HmacGenerate_ex(&hmac, WC_SHA256, tag, &tagSz, msg, msgSz,
+        bigKey, bigKeySz, NULL, TEST_HMAC_ONESHOT_DEVID), 0);
+    ExpectBufEQ(tag, ref, sizeof(ref));
+    ExpectTrue(dev.key == bigKey);
+    ExpectIntEQ(dev.keySz, bigKeySz);
+    ExpectIntEQ(wc_HmacVerify_ex(&hmac, WC_SHA256, ref, sizeof(ref), msg,
+        msgSz, bigKey, bigKeySz, NULL, TEST_HMAC_ONESHOT_DEVID), 0);
+    ExpectIntEQ(dev.oneShots, 2);
+
+    /* When the device declines, the key is set in the context and is
+     * rejected. The device is not offered it again. */
+    dev.handle = 0;
+    tagSz = sizeof(tag);
+    ExpectIntEQ(wc_HmacGenerate_ex(&hmac, WC_SHA256, tag, &tagSz, msg, msgSz,
+        bigKey, bigKeySz, NULL, TEST_HMAC_ONESHOT_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_HmacVerify_ex(&hmac, WC_SHA256, ref, sizeof(ref), msg,
+        msgSz, bigKey, bigKeySz, NULL, TEST_HMAC_ONESHOT_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(dev.oneShots, 4);
+    ExpectIntEQ(wc_HmacInit(&hmac, NULL, TEST_HMAC_ONESHOT_DEVID), 0);
+    ExpectIntEQ(wc_HmacSetKey(&hmac, WC_SHA256, bigKey, bigKeySz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    wc_HmacFree(&hmac);
+    ExpectIntEQ(dev.setKeys + dev.updates + dev.finals, 0);
+    XFREE(bigKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
 #ifdef WOLF_PRIVATE_KEY_ID
     /* A key on the device: the context from the caller names it and no key

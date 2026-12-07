@@ -58,8 +58,9 @@ int wc_PBKDF1(byte* output, const byte* passwd, int pLen,
     WC_SHA3_384 or WC_SHA3_512
 
     \return 0 Returned on successfully deriving a key from the input password
-    \return BAD_FUNC_ARG Returned if there is an invalid hash type given or
-    iterations is less than 1
+    \return BAD_FUNC_ARG Returned if there is an invalid hash type given,
+    iterations is less than 1, or the password is longer than 65535 bytes in a
+    WOLF_CRYPTO_CB build
     \return MEMORY_E Returned if there is an allocating memory for
     the HMAC object
 
@@ -212,8 +213,9 @@ int wc_PBKDF1_ex(byte* key, int keyLen, byte* iv, int ivLen,
     \brief Extended version of PBKDF2 with heap hint and device ID.
 
     \return 0 on success
-    \return BAD_FUNC_ARG on invalid arguments or iterations is greater than
-    current_wc_pbkdf_max_iterations
+    \return BAD_FUNC_ARG on invalid arguments, iterations is greater than
+    current_wc_pbkdf_max_iterations, or the password is longer than 65535
+    bytes in a WOLF_CRYPTO_CB build and no device took the request
     \return MEMORY_E on memory allocation error
 
     \param output Output key buffer
