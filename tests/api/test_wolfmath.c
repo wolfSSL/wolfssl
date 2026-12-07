@@ -682,6 +682,61 @@ int test_mp_exptmod_even_2k(void)
     return EXPECT_RESULT();
 }
 
+/* mp_reduce_2k_l needs a = 2^p - d with a short d: all-ones digits in the low
+ * half of the modulus must not select it. */
+int test_mp_reduce_is_2k_l(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_INTEGER_HEAP_MATH) && defined(WOLFSSL_PUBLIC_MP) && \
+    defined(BN_MP_REDUCE_IS_2K_L_C)
+    mp_int a, g, x, y, r;
+
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&g, 0, sizeof(g));
+    XMEMSET(&x, 0, sizeof(x));
+    XMEMSET(&y, 0, sizeof(y));
+    XMEMSET(&r, 0, sizeof(r));
+    ExpectIntEQ(mp_init_multi(&a, &g, &x, &y, &r, NULL), MP_OKAY);
+
+    /* a = 2^(3*DIGIT_BIT) + 2^(2*DIGIT_BIT) - 1: two low digits all ones */
+    ExpectIntEQ(mp_set(&a, 1), MP_OKAY);
+    ExpectIntEQ(mp_mul_2d(&a, DIGIT_BIT, &a), MP_OKAY);
+    ExpectIntEQ(mp_add_d(&a, 1, &a), MP_OKAY);
+    ExpectIntEQ(mp_mul_2d(&a, 2 * DIGIT_BIT, &a), MP_OKAY);
+    ExpectIntEQ(mp_sub_d(&a, 1, &a), MP_OKAY);
+    ExpectIntEQ(a.used, 4);
+    ExpectIntEQ(mp_reduce_is_2k_l(&a), MP_NO);
+    /* (a - 1)^2 mod a = 1 */
+    ExpectIntEQ(mp_sub_d(&a, 1, &g), MP_OKAY);
+    ExpectIntEQ(mp_set(&x, 2), MP_OKAY);
+    ExpectIntEQ(mp_exptmod(&g, &x, &a, &y), MP_OKAY);
+    ExpectIntEQ(mp_cmp_d(&y, 1), MP_EQ);
+
+    /* a = 2^(4*DIGIT_BIT) - 3 has the form 2^p - d with a short d */
+    ExpectIntEQ(mp_set(&a, 1), MP_OKAY);
+    ExpectIntEQ(mp_mul_2d(&a, 4 * DIGIT_BIT, &a), MP_OKAY);
+    ExpectIntEQ(mp_sub_d(&a, 3, &a), MP_OKAY);
+    ExpectIntEQ(mp_reduce_is_2k_l(&a), MP_YES);
+    ExpectIntEQ(mp_sub_d(&a, 1, &g), MP_OKAY);
+    ExpectIntEQ(mp_exptmod(&g, &x, &a, &y), MP_OKAY);
+    ExpectIntEQ(mp_cmp_d(&y, 1), MP_EQ);
+
+    /* a = 2^(4*DIGIT_BIT) - 2^(2*DIGIT_BIT) - 1: upper half not all ones */
+    ExpectIntEQ(mp_set(&r, 1), MP_OKAY);
+    ExpectIntEQ(mp_mul_2d(&r, 2 * DIGIT_BIT, &r), MP_OKAY);
+    ExpectIntEQ(mp_add_d(&a, 2, &a), MP_OKAY);
+    ExpectIntEQ(mp_sub(&a, &r, &a), MP_OKAY);
+    ExpectIntEQ(mp_reduce_is_2k_l(&a), MP_NO);
+
+    mp_clear(&a);
+    mp_clear(&g);
+    mp_clear(&x);
+    mp_clear(&y);
+    mp_clear(&r);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_PUBLIC_MP) && defined(USE_INTEGER_HEAP_MATH) && \
     defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
     !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC)

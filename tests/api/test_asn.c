@@ -7923,3 +7923,34 @@ int test_wc_SignCert_hash_devId(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* An ECC private key must only be reported as matching the certificate
+ * whose public key it generates, not any certificate on the same curve. */
+int test_wc_CheckPrivateKey_ecc_mismatch(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && !defined(NO_ECC256) && !defined(NO_FILESYSTEM) && \
+    defined(HAVE_ECC_KEY_EXPORT) && !defined(NO_ASN_CRYPT) && \
+    !defined(NO_ECC_MAKE_PUB) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(NO_CERTS) && !defined(NO_CHECK_PRIVATE_KEY) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(NO_TLS) && defined(WOLFSSL_PEM_TO_DER)
+    WOLFSSL_CTX* ctx = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx,
+        "./certs/server-ecc.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx,
+        "./certs/ecc-key.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_check_private_key(ctx), WOLFSSL_SUCCESS);
+
+    /* a valid P-256 key that does not belong to the certificate */
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx,
+        "./certs/ecc-client-key.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntNE(wolfSSL_CTX_check_private_key(ctx), WOLFSSL_SUCCESS);
+
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}

@@ -4617,6 +4617,12 @@ static int DH_param_check(WOLFSSL_DH* dh_key)
     int ret = WOLFSSL_SUCCESS;
     WOLFSSL_BIGNUM *num1 = NULL;
     WOLFSSL_BIGNUM *num2 = NULL;
+#ifndef NO_DH
+#ifndef WC_NO_RNG
+    WC_RNG rng;
+#endif
+    int isPrime = MP_NO;
+#endif
 
     WOLFSSL_ENTER("DH_param_check");
 
@@ -4628,11 +4634,36 @@ static int DH_param_check(WOLFSSL_DH* dh_key)
     }
 
     /* prime check */
+#ifndef NO_DH
     if (ret == WOLFSSL_SUCCESS &&
-        wolfSSL_BN_is_odd(dh_key->p) == 0){
+        (dh_key->p == NULL || dh_key->p->internal == NULL)) {
+        ret = WOLFSSL_FAILURE;
+    }
+#ifndef WC_NO_RNG
+    if (ret == WOLFSSL_SUCCESS && wc_InitRng(&rng) != 0) {
+        ret = WOLFSSL_FAILURE;
+    }
+    if (ret == WOLFSSL_SUCCESS) {
+        if (mp_prime_is_prime_ex((mp_int*)dh_key->p->internal, 8, &isPrime,
+                &rng) != MP_OKAY) {
+            ret = WOLFSSL_FAILURE;
+        }
+        wc_FreeRng(&rng);
+    }
+#else
+    if (ret == WOLFSSL_SUCCESS &&
+        mp_prime_is_prime((mp_int*)dh_key->p->internal, 8, &isPrime) !=
+            MP_OKAY) {
+        ret = WOLFSSL_FAILURE;
+    }
+#endif
+    if (ret == WOLFSSL_SUCCESS && isPrime != MP_YES) {
         WOLFSSL_MSG("dh_key->p is not prime");
         ret = WOLFSSL_FAILURE;
     } /* TODO safe prime check. need BN_rshift1 */
+#else
+    ret = WOLFSSL_FAILURE;
+#endif
 
     /* generator check */
     if (ret == WOLFSSL_SUCCESS &&

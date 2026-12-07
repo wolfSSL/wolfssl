@@ -10010,6 +10010,10 @@ int wc_CheckPrivateKey(const byte* privKey, word32 privKeySz,
     #endif
         word32   privSz = MAX_ECC_BYTES;
         word32   keyIdx = 0;
+        /* X9.63 public key from the certificate, then the derived one */
+        WC_DECLARE_VAR(pubDer, byte, 2 * (1 + 2 * MAX_ECC_BYTES), heap);
+        word32   pubSz = 1 + 2 * MAX_ECC_BYTES;
+        word32   calcSz = 1 + 2 * MAX_ECC_BYTES;
 
     #ifdef WOLFSSL_SMALL_STACK
         key_pair = (ecc_key*)XMALLOC(sizeof(ecc_key), NULL, DYNAMIC_TYPE_ECC);
@@ -10047,16 +10051,53 @@ int wc_CheckPrivateKey(const byte* privKey, word32 privKeySz,
                                             pubKeySz, key_pair);
                 }
 
-                /* public and private extracted successfully now check if is
-                 * a pair and also do sanity checks on key. wc_ecc_check_key
-                 * checks that private * base generator equals pubkey */
+                /* public and private extracted successfully now do sanity
+                 * checks on key and check that private * base generator
+                 * equals pubkey */
                 if (ret == 0) {
-                    if ((ret = wc_ecc_check_key(key_pair)) == 0) {
-                        ret = 1;
+                    ret = wc_ecc_check_key(key_pair);
+                }
+                if (ret == 0) {
+                    WC_ALLOC_VAR_EX(pubDer, byte, 2 * (1 + 2 * MAX_ECC_BYTES),
+                        heap, DYNAMIC_TYPE_TMP_BUFFER, ret = MEMORY_E);
+                }
+                PRIVATE_KEY_UNLOCK();
+                if (ret == 0) {
+                    ret = wc_ecc_export_x963(key_pair, pubDer, &pubSz);
+                }
+                if (ret == 0) {
+                #ifdef WOLFSSL_CAAM
+                    /* black keys are encrypted, as in wc_ecc_check_key() */
+                    if (key_pair->blackKey > 0)
+                        ret = WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+                    else
+                #endif
+                    ret = wc_ecc_make_pub(key_pair, NULL);
+                    if (ret == 0) {
+                        ret = wc_ecc_export_x963(key_pair, pubDer + pubSz,
+                            &calcSz);
                     }
-                    else {
-                        WOLFSSL_ERROR_VERBOSE(ret);
+                    if (ret == 0) {
+                        if (pubSz != calcSz ||
+                                XMEMCMP(pubDer, pubDer + pubSz, pubSz) != 0)
+                            ret = MP_CMP_E;
                     }
+                    else if (ret == WC_NO_ERR_TRACE(NOT_COMPILED_IN)
+                #ifdef WOLF_CRYPTO_CB_ONLY_ECC
+                          || ret == WC_NO_ERR_TRACE(NO_VALID_DEVID)
+                #endif
+                    ) {
+                        /* no software point multiply in this build */
+                        ret = 0;
+                    }
+                }
+                PRIVATE_KEY_LOCK();
+                WC_FREE_VAR_EX(pubDer, heap, DYNAMIC_TYPE_TMP_BUFFER);
+                if (ret == 0) {
+                    ret = 1;
+                }
+                else {
+                    WOLFSSL_ERROR_VERBOSE(ret);
                 }
                 /* All of privDer, so the compiler knows the length fits. */
                 ForceZero(privDer, MAX_ECC_BYTES);
