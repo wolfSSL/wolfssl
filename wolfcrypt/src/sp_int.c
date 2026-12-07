@@ -13533,13 +13533,13 @@ static WC_INLINE sp_int_digit _sp_exp_digit(const sp_int* e, unsigned int i)
  *  b: base, e: exponent, m: modulus, r: result, bits: #bits to use
  *  1. s = 0
  *  2. t[0] = b mod m.
- *  3. t[1] = t[0]
+ *  3. t[1] = t[0], bm = t[0]
  *  4. For i in (bits-1)...0
  *   4.1. t[s] = t[s] ^ 2
  *   4.2. y = e[i]
  *   4.3  j = y & s
  *   4.4  s = s | y
- *   4.5. t[j] = t[j] * b
+ *   4.5. t[j] = t[j] * bm
  *  5. r = t[1]
  *
  * @param [in]  b     SP integer that is the base.
@@ -13560,25 +13560,30 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
     int done = 0;
     /* 1. s = 0 */
     int s = 0;
+    sp_int* bm = NULL;
 #ifdef WC_NO_CACHE_RESISTANT
-    DECL_SP_INT_ARRAY(t, 2 * m->used + 1, 2);
-#else
     DECL_SP_INT_ARRAY(t, 2 * m->used + 1, 3);
+#else
+    DECL_SP_INT_ARRAY(t, 2 * m->used + 1, 4);
 #endif
 
     /* Allocate temporaries. */
 #ifdef WC_NO_CACHE_RESISTANT
-    ALLOC_SP_INT_ARRAY(t, 2 * m->used + 1, 2, err, NULL);
+    ALLOC_SP_INT_ARRAY(t, 2 * m->used + 1, 3, err, NULL);
 #else
     /* Working SP int needed when cache resistant. */
-    ALLOC_SP_INT_ARRAY(t, 2U * m->used + 1U, 3, err, NULL);
+    ALLOC_SP_INT_ARRAY(t, 2U * m->used + 1U, 4, err, NULL);
 #endif
     if (err == MP_OKAY) {
         /* Initialize temporaries. */
         _sp_init_size_ct(t[0], (sp_size_t)(m->used * 2 + 1));
         _sp_init_size_ct(t[1], (sp_size_t)(m->used * 2 + 1));
-    #ifndef WC_NO_CACHE_RESISTANT
         _sp_init_size_ct(t[2], (sp_size_t)(m->used * 2 + 1));
+    #ifdef WC_NO_CACHE_RESISTANT
+        bm = t[2];
+    #else
+        _sp_init_size_ct(t[3], (sp_size_t)(m->used * 2 + 1));
+        bm = t[3];
     #endif
 
         /* 2. t[0] = b mod m
@@ -13600,10 +13605,11 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
     }
 
     if ((!done) && (err == MP_OKAY)) {
-        /* 3. t[1] = t[0]
-         *    Set real working value to base.
+        /* 3. t[1] = t[0], bm = t[0]
+         *    Set real working value and multiplier to base.
          */
         _sp_copy(t[0], t[1]);
+        _sp_copy(t[0], bm);
 
         /* 4. For i in (bits-1)...0 */
         for (i = bits - 1; (err == MP_OKAY) && (i >= 0); i--) {
@@ -13618,8 +13624,8 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
                 int j = y & s;
                 /* 4.4  s = s | y */
                 s |= y;
-                /* 4.5. t[j] = t[j] * b */
-                err = _sp_mulmod(t[j], b, m, t[j]);
+                /* 4.5. t[j] = t[j] * bm */
+                err = _sp_mulmod(t[j], bm, m, t[j]);
             }
 #else
             /* 4.1. t[s] = t[s] ^ 2 */
@@ -13650,7 +13656,7 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
                 int j = y & s;
                 /* 4.4  s = s | y */
                 s |= y;
-                /* 4.5. t[j] = t[j] * b */
+                /* 4.5. t[j] = t[j] * bm */
 #ifndef WOLFSSL_SP_INT_MODEXP_PTR_COPY
                 _sp_cond_copy(t[0], j^1, t[2], m->used);
                 _sp_cond_copy(t[1], j,   t[2], m->used);
@@ -13659,7 +13665,7 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
                                    ((size_t)t[1] & sp_off_on_addr[j  ])),
                          t[2]);
 #endif
-                err = _sp_mulmod(t[2], b, m, t[2]);
+                err = _sp_mulmod(t[2], bm, m, t[2]);
 #ifndef WOLFSSL_SP_INT_MODEXP_PTR_COPY
                 _sp_cond_copy(t[2], j^1, t[0], m->used);
                 _sp_cond_copy(t[2], j,   t[1], m->used);

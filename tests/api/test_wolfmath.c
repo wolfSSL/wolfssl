@@ -2079,3 +2079,67 @@ int test_mp_exptmod_ex_stale_digits(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_exptmod_ex_stale_digits */
+
+/*
+ * Testing mp_exptmod_nct with an even modulus and a base wider than the
+ * modulus.
+ */
+int test_mp_exptmod_nct_even_wide_base(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PUBLIC_MP) && defined(WOLFSSL_SP_MATH_ALL) && \
+    (defined(HAVE_ECC) || !defined(NO_DSA) || defined(OPENSSL_EXTRA)) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    mp_int g;
+    mp_int x;
+    mp_int p;
+    mp_int r;
+    mp_int want;
+
+    XMEMSET(&g, 0, sizeof(g));
+    XMEMSET(&x, 0, sizeof(x));
+    XMEMSET(&p, 0, sizeof(p));
+    XMEMSET(&r, 0, sizeof(r));
+    XMEMSET(&want, 0, sizeof(want));
+    ExpectIntEQ(mp_init_multi(&g, &x, &p, &r, &want, NULL), MP_OKAY);
+
+    /* 256-bit even modulus. */
+    ExpectIntEQ(mp_read_radix(&p,
+        "FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFE",
+        MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&x, "10001", MP_RADIX_HEX), MP_OKAY);
+
+    /* 384-bit base: more than one digit longer than the modulus. */
+    ExpectIntEQ(mp_read_radix(&g,
+        "C00000000000000000000000000000000000000000000000"
+        "000000000000000000000000000000000000000000000005",
+        MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_exptmod(&g, &x, &p, &want), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
+
+    /* Result written over the exponent. */
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &x), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&x, &want), MP_EQ);
+    ExpectIntEQ(mp_read_radix(&x, "10001", MP_RADIX_HEX), MP_OKAY);
+
+    /* Base less than the modulus. */
+    ExpectIntEQ(mp_read_radix(&g, "3", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_exptmod(&g, &x, &p, &want), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
+
+    /* Base equal to the modulus. */
+    ExpectIntEQ(mp_copy(&p, &g), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&r), MP_YES);
+
+    mp_clear(&g);
+    mp_clear(&x);
+    mp_clear(&p);
+    mp_clear(&r);
+    mp_clear(&want);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_exptmod_nct_even_wide_base */
