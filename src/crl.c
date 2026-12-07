@@ -1967,10 +1967,19 @@ static THREAD_RETURN WOLFSSL_THREAD DoMonitor(void* arg)
     fPEM = -1;
     fDER = -1;
 
+    /* LoadCRL() replaces the paths under the write lock. */
+    if (wc_LockRwLock_Rd(&crl->crlLock) != 0) {
+        WOLFSSL_MSG("wc_LockRwLock_Rd failed");
+        (void)close(crl->mfd);
+        SignalSetup(crl, MONITOR_SETUP_E);
+        return NULL;
+    }
+
     if (crl->monitors[0].path) {
         fPEM = wc_open_cloexec(crl->monitors[0].path, XEVENT_MODE);
         if (fPEM == -1) {
             WOLFSSL_MSG("PEM event dir open failed");
+            wc_UnLockRwLock(&crl->crlLock);
             SignalSetup(crl, MONITOR_SETUP_E);
             (void)close(crl->mfd);
             return NULL;
@@ -1981,6 +1990,7 @@ static THREAD_RETURN WOLFSSL_THREAD DoMonitor(void* arg)
         fDER = wc_open_cloexec(crl->monitors[1].path, XEVENT_MODE);
         if (fDER == -1) {
             WOLFSSL_MSG("DER event dir open failed");
+            wc_UnLockRwLock(&crl->crlLock);
             if (fPEM != -1)
                 (void)close(fPEM);
             (void)close(crl->mfd);
@@ -1988,6 +1998,7 @@ static THREAD_RETURN WOLFSSL_THREAD DoMonitor(void* arg)
             return NULL;
         }
     }
+    wc_UnLockRwLock(&crl->crlLock);
 
     if (fPEM != -1)
         EV_SET(&change, fPEM, EVFILT_VNODE, EV_ADD | EV_ENABLE | EV_CLEAR,
@@ -2114,11 +2125,21 @@ static THREAD_RETURN WOLFSSL_THREAD DoMonitor(void* arg)
         return NULL;
     }
 
+    /* LoadCRL() replaces the paths under the write lock. */
+    if (wc_LockRwLock_Rd(&crl->crlLock) != 0) {
+        WOLFSSL_MSG("wc_LockRwLock_Rd failed");
+        (void)close(crl->mfd);
+        (void)close(notifyFd);
+        SignalSetup(crl, MONITOR_SETUP_E);
+        return NULL;
+    }
+
     if (crl->monitors[0].path) {
         wd = inotify_add_watch(notifyFd, crl->monitors[0].path, IN_CLOSE_WRITE |
                                                                 IN_DELETE);
         if (wd < 0) {
             WOLFSSL_MSG("PEM notify add watch failed");
+            wc_UnLockRwLock(&crl->crlLock);
             (void)close(crl->mfd);
             (void)close(notifyFd);
             SignalSetup(crl, MONITOR_SETUP_E);
@@ -2131,13 +2152,14 @@ static THREAD_RETURN WOLFSSL_THREAD DoMonitor(void* arg)
                                                                 IN_DELETE);
         if (wd < 0) {
             WOLFSSL_MSG("DER notify add watch failed");
+            wc_UnLockRwLock(&crl->crlLock);
             (void)close(crl->mfd);
             (void)close(notifyFd);
             SignalSetup(crl, MONITOR_SETUP_E);
             return NULL;
         }
     }
-
+    wc_UnLockRwLock(&crl->crlLock);
 
     /* signal to calling thread we're setup */
     if (SignalSetup(crl, 1) != 0) {
@@ -2277,6 +2299,11 @@ static THREAD_RETURN WOLFSSL_THREAD DoMonitor(void* arg)
     }
     handlesLen++;
 
+    /* LoadCRL() replaces the paths under the write lock. */
+    if (wc_LockRwLock_Rd(&crl->crlLock) != 0) {
+        WOLFSSL_MSG("wc_LockRwLock_Rd failed");
+        DM_ERROR();
+    }
     for (i = 0; i < WOLFSSL_CRL_MONITORS_LEN; i++) {
         if (crl->monitors[i].path) {
             handles[handlesLen] = FindFirstChangeNotificationA(
@@ -2291,11 +2318,13 @@ static THREAD_RETURN WOLFSSL_THREAD DoMonitor(void* arg)
                 FILE_NOTIFY_CHANGE_SECURITY);
             if (handles[handlesLen] == INVALID_HANDLE_VALUE) {
                 WOLFSSL_MSG("FindFirstChangeNotificationA failed");
+                wc_UnLockRwLock(&crl->crlLock);
                 DM_ERROR();
             }
             handlesLen++;
         }
     }
+    wc_UnLockRwLock(&crl->crlLock);
 
     if (handlesLen == 1) {
         WOLFSSL_MSG("Nothing to watch. Only custom event handle set.");
