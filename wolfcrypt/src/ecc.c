@@ -10973,6 +10973,7 @@ int wc_ecc_import_point_der_ex(const byte* in, word32 inLen,
         !defined(WOLFSSL_NO_ECC_SW)
         {
             int did_init = 0;
+            int odd;
         #ifdef WOLFSSL_SMALL_STACK
             mp_int* t1 = NULL;
             mp_int* t2 = NULL;
@@ -11046,10 +11047,9 @@ int wc_ecc_import_point_der_ex(const byte* in, word32 inLen,
 
             /* adjust y */
             if (err == MP_OKAY) {
-                if ((mp_isodd(t2) == MP_YES &&
-                                            pointType == ECC_POINT_COMP_ODD) ||
-                    (mp_isodd(t2) == MP_NO &&
-                                            pointType == ECC_POINT_COMP_EVEN)) {
+                odd = mp_isodd(t2);
+                if ((odd == MP_YES && pointType == ECC_POINT_COMP_ODD) ||
+                    (odd == MP_NO && pointType == ECC_POINT_COMP_EVEN)) {
                     err = mp_mod(t2, curve->prime, point->y);
                 }
                 else {
@@ -12365,6 +12365,7 @@ static int _ecc_import_x963_ex2(const byte* in, word32 inLen, ecc_key* key,
         mp_int t1[1], t2[1];
     #endif
         int did_init = 0;
+        int odd;
 
         DECLARE_CURVE_SPECS(3);
         ALLOC_CURVE_SPECS(3, err);
@@ -12429,8 +12430,9 @@ static int _ecc_import_x963_ex2(const byte* in, word32 inLen, ecc_key* key,
 
         /* adjust y */
         if (err == MP_OKAY) {
-            if ((mp_isodd(t2) == MP_YES && pointType == ECC_POINT_COMP_ODD) ||
-                (mp_isodd(t2) == MP_NO &&  pointType == ECC_POINT_COMP_EVEN)) {
+            odd = mp_isodd(t2);
+            if ((odd == MP_YES && pointType == ECC_POINT_COMP_ODD) ||
+                (odd == MP_NO && pointType == ECC_POINT_COMP_EVEN)) {
                 err = mp_mod(t2, curve->prime, t2);
             }
             else {
@@ -18050,6 +18052,7 @@ out:
   return res;
 #else
   int res, legendre, done = 0;
+  int even = MP_NO;
   mp_digit i;
 #ifdef WOLFSSL_SMALL_STACK
   mp_int *t1 = (mp_int *)XMALLOC(sizeof(mp_int), NULL, DYNAMIC_TYPE_ECC_BUFFER);
@@ -18154,16 +18157,20 @@ out:
       res = mp_sub_d(Q, 1, Q);
 
     /* S = 0 */
-    if (res == MP_OKAY)
+    if (res == MP_OKAY) {
       mp_zero(S);
+      even = mp_iseven(Q);
+    }
 
-    while (res == MP_OKAY && mp_iseven(Q) == MP_YES) {
+    while (res == MP_OKAY && even == MP_YES) {
       /* Q = Q / 2 */
       res = mp_div_2(Q, Q);
 
       /* S = S + 1 */
       if (res == MP_OKAY)
         res = mp_add_d(S, 1, S);
+      if (res == MP_OKAY)
+        even = mp_iseven(Q);
     }
 
     /* find a Z such that the Legendre symbol (Z|prime) == -1 */
