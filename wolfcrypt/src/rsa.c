@@ -4232,12 +4232,18 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
     int ret = WC_NO_ERR_TRACE(RSA_WRONG_TYPE_E);
 #ifndef WOLFSSL_NO_RSA_SW_PAD
     byte* pad = NULL;
+    word32 outMax;
 #endif
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_RSA_PAD)
     RsaPadding padding;
 #endif
 
     if (in == NULL || inLen == 0 || out == NULL || key == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    /* PSS output does not end the block, which the copy into out needs. */
+    if (rsa_type == RSA_PRIVATE_DECRYPT && outPtr == NULL &&
+            pad_type == WC_RSA_PSS_PAD) {
         return BAD_FUNC_ARG;
     }
 
@@ -4437,7 +4443,9 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
             key->dataLen, &pad, pad_value, pad_type, hash, mgf, label,
             labelSz, saltLen, RsaModulusBits(key), key->heap);
 #endif
-        if (rsa_type == RSA_PUBLIC_DECRYPT && ret > (int)outLen) {
+        /* Capped at dataLen so the int compares hold for any outLen. */
+        outMax = (outLen < key->dataLen) ? outLen : key->dataLen;
+        if (rsa_type == RSA_PUBLIC_DECRYPT && ret > (int)outMax) {
             ret = RSA_BUFFER_E;
         }
         else if (
@@ -4454,36 +4462,63 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
                     word32 j;
                     word32 s;
                     word32 step;
-                    word32 start = (word32)((size_t)pad -
-                                            (size_t)key->data);
-                    /* Message can't exceed dataLen; keeps int math safe. */
-                    word32 copyLen = (outLen < key->dataLen) ? outLen :
-                                                               key->dataLen;
+                    word32 base;
+                    word32 padSz = 0;
+                    word32 copyMax;
+
+                    /* Callers may size out to the longest message the
+                     * padding allows, so store no further than that. */
+                    if (pad_type == WC_RSA_PKCSV15_PAD) {
+                        padSz = RSA_MIN_PAD_SZ;
+                    }
+                #ifndef WC_NO_RSA_OAEP
+                    else if (pad_type == WC_RSA_OAEP_PAD) {
+                        int hLen = wc_HashGetDigestSize(hash);
+
+                        if (hLen > 0) {
+                            padSz = 2 * (word32)hLen + 2;
+                        }
+                    }
+                #endif
+                    copyMax = (key->dataLen > padSz) ?
+                              key->dataLen - padSz : 0;
+                    if (copyMax > outMax) {
+                        copyMax = outMax;
+                    }
+                    base = key->dataLen - copyMax;
 
                     /* outLen is public: no capacity means no store at all. */
-                    if (copyLen > 0) {
-                        /* Move the message to the front one bit of start at
-                         * a time, so no index depends on where it starts. */
-                        for (s = 0, step = 1; step < key->dataLen;
+                    if (copyMax > 0) {
+                        int hret = (int)ctHide32((word32)ret);
+                        byte fits = (byte)ctHide32(ctMaskLTE(hret,
+                                                             (int)outMax));
+                        /* The message ends the block, so it starts this far
+                         * into the last copyMax bytes. */
+                        word32 shift = copyMax - (word32)hret;
+
+                        /* Move the message to base one bit of shift at a
+                         * time, so no index depends on where it starts. */
+                        for (s = 0, step = 1; step < copyMax;
                              s++, step <<= 1) {
                             byte move = (byte)ctHide32(0U -
-                                            (ctHide32(start >> s) & 1U));
+                                            (ctHide32(shift >> s) & 1U));
                             byte stay = (byte)~move;
 
-                            for (j = 0; j + step < key->dataLen; j++) {
+                            for (j = base; j + step < key->dataLen; j++) {
                                 key->data[j] = (byte)(
                                     (key->data[j] & stay) |
                                     (key->data[j + step] & move));
                             }
                         }
-                        for (j = 0; j < copyLen; j++) {
-                            /* Nothing is taken when unpad fails (ret <= 0). */
-                            byte take = ctMaskLT((int)j, ret);
-                            /* Hidden so compilers can't rewrite the select. */
+                        for (j = 0; j < copyMax; j++) {
+                            /* Nothing is taken when unpad fails (ret <= 0).
+                             * Hidden so compilers can't rewrite the select. */
+                            byte take = (byte)ctHide32(
+                                (word32)(ctMaskLT((int)j, hret) & fits));
                             byte keep = (byte)ctHide32((word32)(byte)~take);
 
                             out[j] = (byte)((out[j] & keep) |
-                                            (key->data[j] & take));
+                                            (key->data[base + j] & take));
                         }
                     }
                 }
@@ -4498,7 +4533,7 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
             }
 
 #if !defined(WOLFSSL_RSA_VERIFY_ONLY)
-            ret = ctMaskSelInt(ctMaskLTE(ret, (int)outLen), ret,
+            ret = ctMaskSelInt(ctMaskLTE(ret, (int)outMax), ret,
                                WC_NO_ERR_TRACE(RSA_BUFFER_E));
     #ifndef WOLFSSL_RSA_DECRYPT_TO_0_LEN
             ret = ctMaskSelInt(ctMaskNotEq(ret, 0), ret,
