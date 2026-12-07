@@ -894,6 +894,16 @@ int test_mp_grow_zeroize(void)
 #if defined(TEST_MP_HEAP_TEMPS) && defined(TEST_MP_TRACK_FREED) && \
     defined(USE_WOLFSSL_MEMORY)
 static word32 mp_temps_hash;
+static int mp_temps_live;
+
+#ifdef USE_FAST_MATH
+    /* Fast math does not take a product that fills every digit. */
+    #define TEST_MP_PRODUCT_FITS(len) \
+        (((len) * 2) < sizeof(((mp_int*)0)->dp))
+#else
+    #define TEST_MP_PRODUCT_FITS(len) \
+        (((len) * 2) <= sizeof(((mp_int*)0)->dp))
+#endif
 
 /* A buffer starts out as zeros so that only what is written to it is seen. */
 static void* mp_temps_malloc(size_t sz)
@@ -901,6 +911,7 @@ static void* mp_temps_malloc(size_t sz)
     void* p = mp_clear_malloc(sz);
     if (p != NULL) {
         XMEMSET(p, 0, sz);
+        mp_temps_live++;
     }
     return p;
 }
@@ -913,6 +924,9 @@ static void mp_temps_free(void* p)
 
     for (j = 0; j < sz; j++) {
         mp_temps_hash = (mp_temps_hash ^ ((byte*)p)[j]) * 16777619U;
+    }
+    if (p != NULL) {
+        mp_temps_live--;
     }
     mp_clear_free(p);
 }
@@ -935,8 +949,14 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
     mp_int p;
     mp_int s;
     mp_int m;
+    mp_int u;
+    mp_int v;
     byte   valA[768];
     byte   valB[768];
+    /* Operands of 29 and 24 digits make a product shorter than the largest
+     * of the multiply that takes them. */
+    word32 lenU = 29 * (word32)sizeof(((mp_int*)0)->dp[0]);
+    word32 lenV = 24 * (word32)sizeof(((mp_int*)0)->dp[0]);
 
     XMEMSET(valA, byteA, sizeof(valA));
     XMEMSET(valB, byteB, sizeof(valB));
@@ -952,13 +972,22 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
     XMEMSET(&p, 0, sizeof(mp_int));
     XMEMSET(&s, 0, sizeof(mp_int));
     XMEMSET(&m, 0, sizeof(mp_int));
-    ExpectIntEQ(mp_init_multi(&p, &s, &m, NULL, NULL, NULL), MP_OKAY);
+    XMEMSET(&u, 0, sizeof(mp_int));
+    XMEMSET(&v, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init_multi(&p, &s, &m, &u, &v, NULL), MP_OKAY);
+    if (!TEST_MP_PRODUCT_FITS(lenU)) {
+        lenU = 0;
+        lenV = 0;
+    }
+    ExpectIntEQ(mp_read_unsigned_bin(&u, valA, lenU), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&v, valB, lenV), MP_OKAY);
     ExpectIntEQ(mp_read_unsigned_bin(&a, valA, len), MP_OKAY);
     ExpectIntEQ(mp_read_unsigned_bin(&b, valB, len), MP_OKAY);
     ExpectIntEQ(mp_read_unsigned_bin(&d, valB, len / 2 + 3), MP_OKAY);
 
     XMEMSET(mp_clear_ptr, 0, sizeof(mp_clear_ptr));
     mp_temps_hash = 2166136261U;
+    mp_temps_live = 0;
     ExpectIntEQ(wolfSSL_SetAllocators(mp_temps_malloc, mp_temps_free,
         mp_clear_realloc), 0);
 
@@ -997,8 +1026,16 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
     ExpectIntEQ(mp_cmp(&m, &t), MP_EQ);
 #endif
 
+    ExpectIntEQ(mp_mul(&u, &v, &m), MP_OKAY);
+
     (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
     *hash = mp_temps_hash;
+    /* Every working buffer was freed. */
+    ExpectIntEQ(mp_temps_live, 0);
+    if (lenV > 0) {
+        ExpectIntEQ(mp_div(&m, &v, &t, NULL), MP_OKAY);
+        ExpectIntEQ(mp_cmp(&t, &u), MP_EQ);
+    }
 
     /* (a * b) / b = a, a^2 / a = a */
     ExpectIntEQ(mp_div(&p, &b, &t, NULL), MP_OKAY);
@@ -1008,6 +1045,8 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
     mp_clear(&p);
     mp_clear(&s);
     mp_clear(&m);
+    mp_clear(&u);
+    mp_clear(&v);
     /* q * d + r = a */
     ExpectIntEQ(mp_mul(&q, &d, &t), MP_OKAY);
     ExpectIntEQ(mp_add(&t, &r, &t), MP_OKAY);
@@ -1021,15 +1060,6 @@ static int mp_temps_run(byte byteA, byte byteB, word32 len, word32* hash)
     mp_clear(&t);
     return EXPECT_RESULT();
 }
-#endif
-
-#ifdef USE_FAST_MATH
-    /* Fast math does not take a product that fills every digit. */
-    #define TEST_MP_PRODUCT_FITS(len) \
-        (((len) * 2) < sizeof(((mp_int*)0)->dp))
-#else
-    #define TEST_MP_PRODUCT_FITS(len) \
-        (((len) * 2) <= sizeof(((mp_int*)0)->dp))
 #endif
 
 /*
