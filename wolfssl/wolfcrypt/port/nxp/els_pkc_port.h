@@ -36,8 +36,19 @@
     #error "WOLFSSL_ELS_PKC key slot references require WOLF_PRIVATE_KEY_ID"
 #endif
 
+/* NO_ASN switches ecc.c to raw R||S, which the ECDSA arms do not handle. */
+#if defined(HAVE_ECC) && defined(NO_ASN)
+    #error "WOLFSSL_ELS_PKC ECC support requires ASN.1"
+#endif
+
 #include <wolfssl/wolfcrypt/types.h>
 #include <wolfssl/wolfcrypt/cryptocb.h>
+#ifdef WOLF_CRYPTO_CB_KEYSTORE
+    #include <wolfssl/wolfcrypt/wc_keystore.h>
+#endif
+#ifdef HAVE_ECC
+    #include <wolfssl/wolfcrypt/ecc.h>
+#endif
 #ifndef NO_AES
     #include <wolfssl/wolfcrypt/aes.h>
 #endif
@@ -55,7 +66,7 @@
     #define WOLFSSL_ELS_PKC_IRQ_PRIO 2
 #endif
 
-/* Slot reference, carried as the key's id blob; wolfPSA stores the same 16
+/* Slot reference, carried as the key's id blob; wolfPSA stores the same 8
  * bytes followed by the public point. Never redefine a field; bump ver.
  *
  *   off  size  field
@@ -65,19 +76,16 @@
  *   4    1     slot
  *   5    1     flags
  *   6    2     reserved, zero
- *   8    8     bind - first 8 bytes of SHA-256 over the X9.62 public point,
- *              zero for symmetric keys
  */
 
 /* Highest slot index a reference may name, mirroring the vendor header's
  * MCUXCLELS_KEY_SLOTS so a caller need not include the NXP SDK. */
 #define WC_ELSPKC_MAX_SLOT       19
 
-#define WC_ELSPKC_KEYREF_SZ      16
+#define WC_ELSPKC_KEYREF_SZ      8
 #define WC_ELSPKC_KEYREF_MAGIC_0 0x45  /* 'E' */
 #define WC_ELSPKC_KEYREF_MAGIC_1 0x4C  /* 'L' */
 #define WC_ELSPKC_KEYREF_VER     1
-#define WC_ELSPKC_BIND_SZ        8
 
 /* One ELS permission bit per class. RSA and the Ed curves have none, so
  * they run on the PKC with in-memory keys. */
@@ -95,17 +103,13 @@ enum wc_ElsPkc_KeyClass {
     WC_ELSPKC_KEY_MAX      = WC_ELSPKC_KEY_HKDF
 };
 
-/* bit0 is set when bind[] carries a real value; bits 1-2 are creation-time
- * attributes, meaningful only on a key generation. */
-#define WC_ELSPKC_REF_FLAG_BIND       0x01
-#define WC_ELSPKC_REF_FLAG_EXPORTABLE 0x02  /* ELS wrpok */
-#define WC_ELSPKC_REF_FLAG_PERSISTENT 0x04  /* ELS frtn  */
+/* Creation-time attribute, meaningful only on a key generation. */
+#define WC_ELSPKC_REF_FLAG_EXPORTABLE 0x01  /* ELS wrpok */
 
 typedef struct wc_ElsPkc_KeyRef {
     byte keyClass;
     byte slot;
     byte flags;
-    byte bind[WC_ELSPKC_BIND_SZ];
 } wc_ElsPkc_KeyRef;
 
 /* out == NULL is a size query returning LENGTH_ONLY_E. Parse returns
@@ -114,6 +118,31 @@ WOLFSSL_API int wc_ElsPkc_MakeKeyRef(const wc_ElsPkc_KeyRef* ref, byte* out,
                                      word32* outSz);
 WOLFSSL_API int wc_ElsPkc_ParseKeyRef(const byte* in, word32 inSz,
                                       wc_ElsPkc_KeyRef* ref);
+
+#ifdef WOLF_CRYPTO_CB_KEYSTORE
+/* Pick a free slot, a pair for a 256-bit or ECC key; keySz 0 lets the device
+ * decide. MEMORY_E when full. Advisory: reserve and generate together. */
+WOLFSSL_API int wc_ElsPkc_ReserveSlot(byte keyClass, word32 keySz,
+                                      wc_ElsPkc_KeyRef* ref);
+
+/* Derive NXP_DIE_KEK_SK into a free slot pair; ref receives a KWK
+ * reference. Delete it with wc_KeyStore_Delete(). */
+WOLFSSL_API int wc_ElsPkc_DeriveDieKek(wc_ElsPkc_KeyRef* ref);
+#endif
+
+#ifdef HAVE_ECC
+/* Bind key to the slot ref names, the port's devId and P-256. For key
+ * generation the slot is empty until wc_ecc_make_key(). */
+WOLFSSL_API int wc_ElsPkc_EccUseSlot(ecc_key* key, const wc_ElsPkc_KeyRef* ref,
+                                     void* heap, int devId);
+
+#ifdef HAVE_ECC_KEY_IMPORT
+/* Turn the ECC_SEED key seed names into a P-256 pair of keyClass in the
+ * same slots; key then holds the public point. */
+WOLFSSL_API int wc_ElsPkc_EccKeyGenFromSeed(ecc_key* key,
+    const wc_ElsPkc_KeyRef* seed, byte keyClass, void* heap, int devId);
+#endif
+#endif
 
 #ifndef NO_AES
 /* Same for an Aes; keylen stays 0 and the engine takes the size from the
