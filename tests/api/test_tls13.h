@@ -39,6 +39,7 @@ int test_tls13_pha(void);
 int test_tls13_pha_cert_only(void);
 int test_tls13_pha_rejected_cert_result(void);
 int test_dtls13_pha_accept_ack(void);
+int test_dtls13_pha_accept_held_ack(void);
 int test_dtls13_pha_app_data_in_round(void);
 int test_tls13_ctx_dh_rotation(void);
 int test_tls13_accept_state_dh_copy(void);
@@ -278,7 +279,8 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_pha),                   \
     TEST_DECL_GROUP("tls13", test_tls13_pha_cert_only),         \
     TEST_DECL_GROUP("tls13", test_tls13_pha_rejected_cert_result), \
-    TEST_DECL_GROUP("tls13", test_dtls13_pha_accept_ack),       \
+    TEST_DECL_GROUP("tls13", test_dtls13_pha_accept_ack),           \
+    TEST_DECL_GROUP("tls13", test_dtls13_pha_accept_held_ack),      \
     TEST_DECL_GROUP("tls13", test_dtls13_pha_app_data_in_round), \
     TEST_DECL_GROUP("tls13", test_tls13_ctx_dh_rotation),       \
     TEST_DECL_GROUP("tls13", test_tls13_accept_state_dh_copy),  \
