@@ -1823,3 +1823,173 @@ int test_mp_div_3_zero(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_div_3_zero */
+
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && defined(HAVE_ECC) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+static int test_mp_zero_result_check(mp_int* z, mp_int* m)
+{
+    EXPECT_DECLS;
+    mp_int r;
+#ifdef WOLFSSL_SP_INT_NEGATIVE
+    mp_int negOne;
+#endif
+
+    XMEMSET(&r, 0, sizeof(r));
+    ExpectIntEQ(mp_init(&r), MP_OKAY);
+
+    ExpectIntEQ(mp_iszero(z), MP_YES);
+    ExpectIntEQ(mp_div_2(z, &r), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&r), MP_YES);
+    ExpectIntEQ(mp_div_2_mod_ct(z, m, &r), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&r), MP_YES);
+#ifdef WOLFSSL_SP_INT_NEGATIVE
+    XMEMSET(&negOne, 0, sizeof(negOne));
+    ExpectIntEQ(mp_init(&negOne), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&negOne, "-1", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_sub_d(z, 1, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &negOne), MP_EQ);
+    mp_clear(&negOne);
+#endif
+
+    mp_clear(&r);
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * Testing that a zero result does not keep the old low digit or sign of the
+ * output.
+ */
+int test_mp_zero_result_low_digit(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && defined(HAVE_ECC) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    mp_int a;
+    mp_int m;
+    mp_int q;
+    mp_int z;
+    mp_digit rem = 0;
+    byte buf[1] = { 0x07 };
+
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&m, 0, sizeof(m));
+    XMEMSET(&q, 0, sizeof(q));
+    XMEMSET(&z, 0, sizeof(z));
+
+    ExpectIntEQ(mp_init(&a), MP_OKAY);
+    ExpectIntEQ(mp_init(&m), MP_OKAY);
+    ExpectIntEQ(mp_init(&q), MP_OKAY);
+    ExpectIntEQ(mp_init(&z), MP_OKAY);
+    /* P-256 prime. */
+    ExpectIntEQ(mp_read_radix(&m,
+        "FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF",
+        MP_RADIX_HEX), MP_OKAY);
+
+    /* Each case first leaves an odd low digit in z, then makes z zero. */
+    mp_zero(&a);
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_sub(&a, &a, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_mul_d(&a, 3, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_mod_2d(&a, 8, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_d(&a, 3, &z, &rem), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_d(&a, 10, &z, &rem), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_d(&a, 7, &z, &rem), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_d(&a, (mp_digit)1 << (DIGIT_BIT - 1), &z, &rem),
+        MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&z, buf, 0), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&a, 0x1235), MP_OKAY);
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_mod_2d(&a, 0, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_2d(&a, 0, &q, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+#ifdef WOLFSSL_SP_INT_NEGATIVE
+    /* Reading unsigned bytes into a negative value gives a positive one. */
+    ExpectIntEQ(mp_read_radix(&z, "-5", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&z, buf, 1), MP_OKAY);
+    ExpectIntEQ(mp_isneg(&z), MP_NO);
+    ExpectIntEQ(mp_cmp_d(&z, 7), MP_EQ);
+    ExpectIntEQ(mp_read_radix(&z, "-5", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&z, buf, 0), MP_OKAY);
+    ExpectIntEQ(mp_isneg(&z), MP_NO);
+    ExpectIntEQ(mp_cmp_d(&z, 0), MP_EQ);
+#endif
+
+    mp_clear(&a);
+    mp_clear(&m);
+    mp_clear(&q);
+    mp_clear(&z);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_zero_result_low_digit */
+
+/*
+ * Testing that halving -1 with mp_div_2 and mp_div_d gives a zero that is
+ * not negative.
+ */
+int test_mp_div_neg_zero_sign(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && defined(HAVE_ECC) && \
+    defined(WOLFSSL_SP_INT_NEGATIVE) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    static const mp_digit divs[] = { 2, 3, 10 };
+    mp_int a;
+    mp_int r;
+    mp_digit rem = 0;
+    int i;
+
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&r, 0, sizeof(r));
+
+    ExpectIntEQ(mp_init(&a), MP_OKAY);
+    ExpectIntEQ(mp_init(&r), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&a, "-1", MP_RADIX_HEX), MP_OKAY);
+
+    ExpectIntEQ(mp_div_2(&a, &r), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&r), MP_YES);
+    ExpectIntEQ(mp_isneg(&r), MP_NO);
+    ExpectIntEQ(mp_cmp_d(&r, 0), MP_EQ);
+
+    for (i = 0; i < (int)(sizeof(divs) / sizeof(divs[0])); i++) {
+        ExpectIntEQ(mp_div_d(&a, divs[i], &r, &rem), MP_OKAY);
+        ExpectIntEQ(mp_iszero(&r), MP_YES);
+        ExpectIntEQ(mp_isneg(&r), MP_NO);
+        ExpectIntEQ(mp_cmp_d(&r, 0), MP_EQ);
+    }
+
+    mp_clear(&a);
+    mp_clear(&r);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_div_neg_zero_sign */

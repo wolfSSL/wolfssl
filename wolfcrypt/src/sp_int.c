@@ -6926,6 +6926,9 @@ static int _sp_mul_d(const sp_int* a, sp_int_digit d, sp_int* r, unsigned int o)
     r->used = (sp_size_t)o;
     /* In case n is zero. */
     sp_clamp(r);
+    if (r->used == 0) {
+        _sp_zero(r);
+    }
 
     return err;
 }
@@ -7510,11 +7513,16 @@ int sp_div_d(const sp_int* a, sp_int_digit d, sp_int* r, sp_int_digit* rem)
             _sp_div_d(a, d, r, rem);
         }
 
-    #ifdef WOLFSSL_SP_INT_NEGATIVE
         if (r != NULL) {
-            r->sign = a->sign;
+            if (r->used == 0) {
+                _sp_zero(r);
+            }
+        #ifdef WOLFSSL_SP_INT_NEGATIVE
+            else {
+                r->sign = a->sign;
+            }
+        #endif
         }
-    #endif
     }
 
     return err;
@@ -7686,6 +7694,11 @@ int sp_div_2(const sp_int* a, sp_int* r)
 
     if (err == MP_OKAY) {
         _sp_div_2(a, r);
+    #ifdef WOLFSSL_SP_INT_NEGATIVE
+        if (r->used == 0) {
+            r->sign = MP_ZPOS;
+        }
+    #endif
     }
 
     return err;
@@ -8020,6 +8033,9 @@ static void _sp_sub_off(const sp_int* a, const sp_int* b, sp_int* r,
     r->used = i;
     /* Remove leading zeros. */
     sp_clamp(r);
+    if (r->used == 0) {
+        _sp_zero(r);
+    }
 }
 #endif /* WOLFSSL_SP_MATH_ALL || WOLFSSL_SP_INT_NEGATIVE || !NO_DH ||
         * HAVE_ECC || (!NO_RSA && !WOLFSSL_RSA_VERIFY_ONLY) ||
@@ -15556,6 +15572,9 @@ int sp_div_2d(const sp_int* a, int e, sp_int* r, sp_int* rem)
 
                 /* Remove leading zeros from remainder. */
                 sp_clamp(rem);
+                if (rem->used == 0) {
+                    _sp_zero(rem);
+                }
             #ifdef WOLFSSL_SP_INT_NEGATIVE
                 rem->sign = MP_ZPOS;
             #endif
@@ -15644,6 +15663,9 @@ int sp_mod_2d(const sp_int* a, int e, sp_int* r)
                 r->dp[r->used - 1] &= ((sp_int_digit)1 << e) - 1;
             }
             sp_clamp(r);
+        }
+        if (r->used == 0) {
+            _sp_zero(r);
         }
     }
 
@@ -19164,6 +19186,7 @@ int sp_read_unsigned_bin(sp_int* a, const byte* in, word32 inSz)
         int i;
         int j = 0;
 
+        _sp_zero(a);
         a->used = (sp_size_t)((inSz + SP_WORD_OCTETS - 1) / SP_WORD_OCTETS);
 
     #if defined(BIG_ENDIAN_ORDER) && !defined(WOLFSSL_SP_INT_DIGIT_ALIGN)
