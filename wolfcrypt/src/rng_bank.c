@@ -221,7 +221,7 @@ WOLFSSL_API int wc_rng_bank_init_nonce(
             /* The nonce is the address of the instance, so it has to be taken
              * from a pointer to it, not from the instance itself. */
             struct wc_rng_bank_inst *rng_inst = ctx->rngs + i;
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             int nretries = 0;
 #endif
             time_t ts1 = WC_RNG_BANK_TS_START();
@@ -287,12 +287,12 @@ WOLFSSL_API int wc_rng_bank_init_nonce(
                     ret = WC_TIMEOUT_E;
                     break;
                 }
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 ++nretries;
 #endif
             }
             if (ret != 0) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 WOLFSSL_DEBUG_PRINTF(
                     "ERROR: wc_InitRng returned %d after %d retries.\n", ret,
                     nretries);
@@ -472,9 +472,9 @@ WOLFSSL_API int wc_rng_bank_fini(struct wc_rng_bank *ctx) {
 
     wolfSSL_RefDec_IfEquals(&ctx->refcount, 1, &new_refcount, &ret);
     if (ret != 0) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         WOLFSSL_DEBUG_PRINTF(
-            "WARNING: wc_rng_bank_fini() called with refcount %d.",
+            "WARNING: wc_rng_bank_fini() called with refcount %d.\n",
             new_refcount);
 #endif
         if (new_refcount > 1)
@@ -497,7 +497,7 @@ WOLFSSL_API int wc_rng_bank_fini(struct wc_rng_bank *ctx) {
                  * free instance and is expected here.
                  *
                  * better to leak than to crash. */
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 WOLFSSL_DEBUG_PRINTF(
                     "BUG: wc_rng_bank_fini() called with RNG #%d still "
                     "locked.\n", i);
@@ -524,7 +524,7 @@ WOLFSSL_API int wc_rng_bank_fini(struct wc_rng_bank *ctx) {
             {
                 int free_ret = wc_FreeRng(&ctx->rngs[i].rng);
                 if (free_ret != 0) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     WOLFSSL_DEBUG_PRINTF(
                         "wc_rng_bank_fini(): wc_FreeRng() on RNG #%d returned "
                         "error %d.\n", i, free_ret);
@@ -566,7 +566,7 @@ WOLFSSL_API int wc_rng_bank_fini(struct wc_rng_bank *ctx) {
         if (wc_RNG_GetStatus(&ctx->root_rng) != WC_DRBG_NOT_INIT) {
             int free_ret = wc_FreeRng(&ctx->root_rng);
             if (free_ret != 0) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 WOLFSSL_DEBUG_PRINTF(
                     "wc_rng_bank_fini(): wc_FreeRng() on root_rng returned "
                     "error %d.\n", free_ret);
@@ -655,7 +655,7 @@ WOLFSSL_API int wc_rng_bank_default_set(struct wc_rng_bank *bank) {
 
     wolfSSL_RefInc_IfAtLeast(&bank->refcount, 1, &new_refcount, &ret);
     if (ret != 0) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         WOLFSSL_DEBUG_PRINTF(
         "BUG: wc_rng_bank_default_set() with refcount %d.\n", new_refcount);
 #else
@@ -672,7 +672,7 @@ WOLFSSL_API int wc_rng_bank_default_set(struct wc_rng_bank *bank) {
     }
     else {
         wolfSSL_RefDec2(&bank->refcount, &new_refcount, &ret);
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         if (new_refcount <= 0)
             WOLFSSL_DEBUG_PRINTF(
             "BUG: wc_rng_bank_default_set() cleanup popped refcount to %d.\n",
@@ -730,7 +730,7 @@ WOLFSSL_API int wc_rng_bank_default_checkin(struct wc_rng_bank **bank) {
         return 0;
     }
     wolfSSL_RefDec2(&(*bank)->refcount, &new_refcount, &ret);
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
     if (new_refcount <= 0)
         WOLFSSL_DEBUG_PRINTF(
         "BUG: wc_rng_bank_default_checkin() popped refcount to %d.\n",
@@ -759,7 +759,7 @@ WOLFSSL_API int wc_rng_bank_default_clear(struct wc_rng_bank *bank) {
         WC_ATOMIC_INT_ARG new_refcount;
         bank->flags &= ~WC_RNG_BANK_FLAG_DEFAULT_BANK;
         wolfSSL_RefDec2(&bank->refcount, &new_refcount, &ret);
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         /* wc_rng_bank_fini() is the sole responsibility of the context that
          * called wc_rng_bank_default_set() for this wc_rng_bank.
          */
@@ -838,7 +838,7 @@ WOLFSSL_API int wc_rng_bank_checkout(
         if (! (bank->flags & WC_RNG_BANK_FLAG_NO_CHECKOUT_REFCOUNTING)) {
             wolfSSL_RefInc_IfAtLeast(&bank->refcount, 1, &new_refcount, &ret);
             if (ret != 0) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 WOLFSSL_DEBUG_PRINTF(
                     "wc_rng_bank_checkout() called with refcount %d.\n",
                     new_refcount);
@@ -882,7 +882,7 @@ WOLFSSL_API int wc_rng_bank_checkout(
     if ((flags & WC_RNG_BANK_FLAG_PREFER_AFFINITY_INST) &&
         (bank->affinity_get_id_cb == NULL))
     {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         WOLFSSL_DEBUG_PRINTF(
             "BUG: wc_rng_bank_checkout() called with _PREFER_AFFINITY_INST but "
             "no _get_id_cb.\n");
@@ -902,7 +902,7 @@ WOLFSSL_API int wc_rng_bank_checkout(
             if ((bank->affinity_lock_cb == NULL) ||
                 (bank->affinity_unlock_cb == NULL))
             {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 WOLFSSL_DEBUG_PRINTF(
                     "BUG: wc_rng_bank_checkout() called with _AFFINITY_LOCK but"
                     " missing _lock_cb.\n");
@@ -927,7 +927,7 @@ WOLFSSL_API int wc_rng_bank_checkout(
             ret = bank->affinity_get_id_cb(bank->cb_arg,
                                            &preferred_inst_offset);
             if (ret != 0) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 WOLFSSL_DEBUG_PRINTF(
                     "BUG: bank->affinity_get_id_cb() returned err %d.\n", ret);
 #endif
@@ -1137,7 +1137,7 @@ WOLFSSL_API int wc_rng_bank_checkout(
             }
             else {
 #ifdef HAVE_HASHDRBG
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 if ((! (bank->flags & WC_RNG_BANK_FLAG_QUIET)) &&
                     (! (flags & (WC_RNG_BANK_FLAG_CAN_WAIT |
                                  WC_RNG_BANK_FLAG_FOR_RECOVERY |
@@ -1331,15 +1331,15 @@ out:
     if (! (bank->flags & WC_RNG_BANK_FLAG_NO_CHECKOUT_REFCOUNTING)) {
         int refdec_err;
         wolfSSL_RefDec2(&bank->refcount, &new_refcount, &refdec_err);
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         if (refdec_err != 0)
             WOLFSSL_DEBUG_PRINTF(
                 "WARNING: wc_rng_bank_checkout() cleanup wolfSSL_RefDec2 "
-                "returned %d.", refdec_err);
+                "returned %d.\n", refdec_err);
         else if (new_refcount <= 0)
             WOLFSSL_DEBUG_PRINTF(
                 "WARNING: wc_rng_bank_checkout() bank refcount after "
-                "wolfSSL_RefDec2() is %d.", new_refcount);
+                "wolfSSL_RefDec2() is %d.\n", new_refcount);
 #else
         (void)new_refcount;
         (void)refdec_err;
@@ -1383,7 +1383,7 @@ WOLFSSL_API int wc_rng_bank_daemon_reserve(struct wc_rng_bank *bank,
 
     wolfSSL_RefInc_IfAtLeast(&bank->refcount, 1, &new_refcount, &ret);
     if (ret != 0) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         WOLFSSL_DEBUG_PRINTF(
             "wc_rng_bank_daemon_reserve() called with refcount %d.\n",
             new_refcount);
@@ -1454,7 +1454,7 @@ WOLFSSL_API int wc_rng_bank_daemon_release(struct wc_rng_bank *bank,
         return BUSY_E;
 
     wolfSSL_RefDec2(&bank->refcount, &new_refcount, &ret);
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
     /* wc_rng_bank_fini() is the sole responsibility of the context that
      * called wc_rng_bank_daemon_reserve() for this wc_rng_bank.
      */
@@ -1781,7 +1781,7 @@ WOLFSSL_LOCAL int wc_local_rng_bank_checkout_for_bankref(
         ((bank->affinity_lock_cb != NULL) ?
          WC_RNG_BANK_FLAG_AFFINITY_LOCK : 0));
 
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
     if ((ret == WC_NO_ERR_TRACE(BUSY_E)) &&
         (! (bank->flags & WC_RNG_BANK_FLAG_QUIET)))
     {
@@ -1919,15 +1919,15 @@ WOLFSSL_API int wc_rng_bank_checkin(
         WC_ATOMIC_INT_ARG new_refcount;
         int refdec_err;
         wolfSSL_RefDec2(&bank->refcount, &new_refcount, &refdec_err);
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         if (refdec_err != 0)
             WOLFSSL_DEBUG_PRINTF(
-                "WARNING: wc_rng_bank_checkin() wolfSSL_RefDec2 returned %d.",
+                "WARNING: wc_rng_bank_checkin() wolfSSL_RefDec2 returned %d.\n",
                 refdec_err);
         else if (new_refcount <= 0)
             WOLFSSL_DEBUG_PRINTF(
                 "WARNING: wc_rng_bank_checkin() bank refcount after "
-                "wolfSSL_RefDec2() is %d.", new_refcount);
+                "wolfSSL_RefDec2() is %d.\n", new_refcount);
 #else
         (void)new_refcount;
         (void)refdec_err;
@@ -2264,7 +2264,7 @@ WOLFSSL_API int wc_rng_bank_inst_reinit(
 
         /* The transient codes are retryable -- fail early for the rest. */
         if (! WC_RNG_ERR_IS_TRANSIENT(ret)) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             if (! (bank->flags & WC_RNG_BANK_FLAG_QUIET))
                 WOLFSSL_DEBUG_PRINTF(
                     "WARNING: wc_rng_bank_inst_reinit() non-retryable err "
@@ -2274,7 +2274,7 @@ WOLFSSL_API int wc_rng_bank_inst_reinit(
         }
 
         if ((! (flags & WC_RNG_BANK_FLAG_CAN_WAIT)) || (timeout_secs == 0)) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             if (! (bank->flags & WC_RNG_BANK_FLAG_QUIET))
                 WOLFSSL_DEBUG_PRINTF(
                     "WARNING: wc_rng_bank_inst_reinit() returning err %d.\n",
@@ -2297,7 +2297,7 @@ WOLFSSL_API int wc_rng_bank_inst_reinit(
 
         if (timeout_secs > 0) {
             if (WC_RNG_BANK_TS_ELAPSED(ts1) >= timeout_secs) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 if (! (bank->flags & WC_RNG_BANK_FLAG_QUIET))
                     WOLFSSL_DEBUG_PRINTF(
                         "WARNING: wc_rng_bank_inst_reinit() timed out, "
@@ -2618,7 +2618,7 @@ WOLFSSL_API int wc_rng_bank_seed_range(struct wc_rng_bank *bank,
         ret = wc_rng_bank_checkout(bank, &drbg, n, timeout_secs,
                                    flags & ~(word32)WC_RNG_BANK_FLAG_STIR);
         if (ret != 0) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             if (! (bank->flags & WC_RNG_BANK_FLAG_QUIET))
                 WOLFSSL_DEBUG_PRINTF(
                     "WARNING: wc_rng_bank_seed_range(): "
@@ -2630,7 +2630,7 @@ WOLFSSL_API int wc_rng_bank_seed_range(struct wc_rng_bank *bank,
         else if (wc_RNG_GetStatus(WC_RNG_BANK_INST_TO_RNG(drbg)) !=
                  WC_DRBG_OK)
         {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             if (! (bank->flags & WC_RNG_BANK_FLAG_QUIET))
                 WOLFSSL_DEBUG_PRINTF(
                     "WARNING: wc_rng_bank_seed_range(): inst#%d is out of service "
@@ -2652,7 +2652,7 @@ WOLFSSL_API int wc_rng_bank_seed_range(struct wc_rng_bank *bank,
                 ret = wc_RNG_DRBG_Stir_AddIn(
                                WC_RNG_BANK_INST_TO_RNG(drbg), seed, seedSz,
                                nonce, nonceSz);
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 if ((ret != 0) && (! (bank->flags & WC_RNG_BANK_FLAG_QUIET))) {
                     WOLFSSL_DEBUG_PRINTF(
                         "WARNING: wc_rng_bank_seed_range(): "
@@ -2665,7 +2665,7 @@ WOLFSSL_API int wc_rng_bank_seed_range(struct wc_rng_bank *bank,
                 ret = wc_RNG_DRBG_Reseed_AddIn(
                     WC_RNG_BANK_INST_TO_RNG(drbg), seed, seedSz,
                     nonce, nonceSz);
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 if ((ret != 0) && (! (bank->flags & WC_RNG_BANK_FLAG_QUIET))) {
                     WOLFSSL_DEBUG_PRINTF(
                         "WARNING: wc_rng_bank_seed_range(): "
@@ -2681,7 +2681,7 @@ WOLFSSL_API int wc_rng_bank_seed_range(struct wc_rng_bank *bank,
             if (checkin_ret != 0) {
                 if (ret == 0)
                     ret = checkin_ret;
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 if (! (bank->flags & WC_RNG_BANK_FLAG_QUIET)) {
                     WOLFSSL_DEBUG_PRINTF(
                         "WARNING: wc_rng_bank_seed_range(): "
@@ -2801,7 +2801,7 @@ WOLFSSL_API int wc_rng_bank_reseed_range(struct wc_rng_bank *bank,
             goto out;
 
         if (wc_RNG_GetStatus(WC_RNG_BANK_INST_TO_RNG(drbg)) != WC_DRBG_OK) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             WOLFSSL_DEBUG_PRINTF(
                 "WARNING: wc_rng_bank_reseed(): inst#%d is out of service "
                 "(status %d).\n", n,
@@ -2920,10 +2920,10 @@ WOLFSSL_API int wc_rng_bank_reseed_range(struct wc_rng_bank *bank,
                     if ((WC_RNG_BANK_TS_ELAPSED(ts1) > timeout_secs) &&
                         !((flags | bank->flags) & WC_RNG_BANK_FLAG_QUIET))
                     {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                         WOLFSSL_DEBUG_PRINTF(
                             "ERROR: timeout trying wc_RNG_DRBG_Reseed_Now() "
-                            "for DRBG #%d, err %d.", n, ret);
+                            "for DRBG #%d, err %d.\n", n, ret);
 #endif
                         ret = WC_TIMEOUT_E;
                         break;
@@ -2940,7 +2940,7 @@ WOLFSSL_API int wc_rng_bank_reseed_range(struct wc_rng_bank *bank,
                  * operation retries it in-boundary. */
                 (void)wc_RNG_DRBG_ScheduleReseed(WC_RNG_BANK_INST_TO_RNG(drbg));
             }
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             /* transient codes are one pass away from resolving on their own
              * -- the instance is marked due below -- so they're not errors. */
             if ((ret != 0) && (ret != WC_NO_ERR_TRACE(WC_TIMEOUT_E)) &&
@@ -2949,7 +2949,7 @@ WOLFSSL_API int wc_rng_bank_reseed_range(struct wc_rng_bank *bank,
             {
                 WOLFSSL_DEBUG_PRINTF(
                     "ERROR: wc_rng_bank_reseed() wc_RNG_DRBG_Reseed_Now() "
-                    "for DRBG #%d returned %d.", n, ret);
+                    "for DRBG #%d returned %d.\n", n, ret);
             }
 #endif
             (void)wc_rng_bank_checkin(bank, &drbg);
@@ -3173,7 +3173,7 @@ WOLFSSL_API int wc_BankRef_Release(WC_RNG *rng)
     if (rng->bankref == NULL)
         return BAD_FUNC_ARG;
     wolfSSL_RefDec(&rng->bankref->refcount, &isZero, &ret);
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
     if (isZero)
         WOLFSSL_DEBUG_PRINTF(
             "BUG: wc_BankRef_Release() popped refcount to zero.\n");
