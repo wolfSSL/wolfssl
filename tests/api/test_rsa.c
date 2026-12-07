@@ -3693,3 +3693,41 @@ int test_wc_RsaUnPad_OaepBlockLen(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* Testing that PKCS#1 v1.5 padding rejects a block shorter than RSA_MIN_PAD_SZ
+ * or an input too long for its block, and fills the smallest valid block. */
+int test_wc_RsaPad_PkcsV15BlockLen(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_RSA) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    (!defined(WOLFSSL_NO_RSA_SW) || defined(WC_RSA_PSS)) && \
+    !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    byte in[2] = { 0x5A, 0x5A };
+    byte block[RSA_MIN_PAD_SZ + 1];
+    word32 i;
+
+    XMEMSET(block, 0, sizeof(block));
+    ExpectIntEQ(wc_RsaPad_ex(in, 1, block, RSA_MIN_PAD_SZ - 1,
+        RSA_BLOCK_TYPE_1, NULL, WC_RSA_PKCSV15_PAD, WC_HASH_TYPE_NONE,
+        WC_MGF1NONE, NULL, 0, 0, 0, HEAP_HINT), WC_NO_ERR_TRACE(RSA_PAD_E));
+    ExpectIntEQ(wc_RsaPad_ex(in, sizeof(in), block, sizeof(block),
+        RSA_BLOCK_TYPE_1, NULL, WC_RSA_PKCSV15_PAD, WC_HASH_TYPE_NONE,
+        WC_MGF1NONE, NULL, 0, 0, 0, HEAP_HINT), WC_NO_ERR_TRACE(RSA_PAD_E));
+
+    /* 00 01, eight 0xFF bytes, 00, then the one input byte. */
+    ExpectIntEQ(wc_RsaPad_ex(in, 1, block, sizeof(block), RSA_BLOCK_TYPE_1,
+        NULL, WC_RSA_PKCSV15_PAD, WC_HASH_TYPE_NONE, WC_MGF1NONE, NULL, 0, 0,
+        0, HEAP_HINT), 0);
+    ExpectIntEQ(block[0], 0x00);
+    ExpectIntEQ(block[1], RSA_BLOCK_TYPE_1);
+    for (i = 2; i < RSA_MIN_PAD_SZ - 1; i++) {
+        ExpectIntEQ(block[i], 0xFF);
+    }
+    ExpectIntEQ(block[RSA_MIN_PAD_SZ - 1], 0x00);
+    ExpectIntEQ(block[RSA_MIN_PAD_SZ], in[0]);
+#else
+    return TEST_SKIPPED;
+#endif
+    return EXPECT_RESULT();
+}
