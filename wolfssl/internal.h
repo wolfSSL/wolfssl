@@ -2943,7 +2943,9 @@ struct WOLFSSL_CRL {
     WOLFSSL_STACK*        revokedStack;  /* cached STACK_OF(X509_REVOKED) */
 #endif
     void*                 heap;          /* heap hint for dynamic memory */
-    /* Detail for crlErrorCb. Valid during that call. */
+    /* Detail for crlErrorCb. With real thread-local storage the copy is
+     * per thread. With one thread the copy is here for that call. A
+     * threaded build with an empty THREAD_LS_T leaves these at zero. */
 #ifndef WC_THREAD_LS_T_IS_REAL
     int                   error_cbDepth; /* Nested crlErrorCb calls on this CRL. */
 #endif

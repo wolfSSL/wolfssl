@@ -7122,7 +7122,8 @@ const unsigned char* wolfSSL_X509_STORE_CTX_get_error_ext_oid(
     \ingroup CertsKeys
 
     \brief Part of the CRL that failed. Valid during crlErrorCb.
-    enum wc_CertEventField. Returns 0 when crl is NULL.
+    enum wc_CertEventField. Returns 0 when crl is NULL. A threaded
+    build with no thread-local storage returns 0.
 
     \return field enum wc_CertEventField
 
@@ -7142,6 +7143,7 @@ int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl);
 
     \brief Stable condition number for the CRL check. Valid during
     crlErrorCb. enum wc_CertEventCondition. Returns 0 when crl is NULL.
+    A threaded build with no thread-local storage returns 0.
 
     \return condition enum wc_CertEventCondition
 
@@ -7160,7 +7162,8 @@ int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl);
     \ingroup CertsKeys
 
     \brief Role of the CRL in the check. Valid during crlErrorCb.
-    enum wc_CertEventRole. Returns 0 when crl is NULL.
+    enum wc_CertEventRole. Returns 0 when crl is NULL. A threaded
+    build with no thread-local storage returns 0.
 
     \return role enum wc_CertEventRole
 
@@ -7180,7 +7183,8 @@ int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl);
 
     \brief Extension OID content octets for this CRL failure.
     Valid during crlErrorCb. Returns NULL when the failure is not
-    an extension. *sz receives the length. sz may be NULL.
+    an extension. A threaded build with no thread-local storage
+    returns NULL. *sz receives the length. sz may be NULL.
 
     \return pointer to the OID content octets, or NULL
 
@@ -13062,7 +13066,9 @@ int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
     when a CRL fails while it is loaded. A non-zero return then accepts a
     failed signature, a missing signer, or a past nextUpdate. A bad encoding
     stays a failure. During the callback, wolfSSL_CRL_get_error_field and
-    the related getters name the failure.
+    the related getters name the failure. A threaded build with no
+    thread-local storage leaves those getters at 0. The callback still
+    receives the error code.
 
     \return SSL_SUCCESS returned upon successful execution of the function.
     \return BAD_FUNC_ARG returned if the WOLFSSL_CERT_MANAGER structure is NULL.

@@ -4833,7 +4833,8 @@ WOLFSSL_API void wolfSSL_CTX_SetPerformTlsRecordProcessingCb(WOLFSSL_CTX* ctx,
     WOLFSSL_API int wolfSSL_CertManagerSetCRL_ErrorCb(WOLFSSL_CERT_MANAGER* cm,
                                                       crlErrorCb cb, void* ctx);
 #ifdef HAVE_CRL
-    /* Detail of the CRL failure, valid during crlErrorCb. */
+    /* Detail of the CRL failure, valid during crlErrorCb.
+     * Zero when the build has threads and no thread-local storage. */
     WOLFSSL_API int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl);
     WOLFSSL_API int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl);
     WOLFSSL_API int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl);
