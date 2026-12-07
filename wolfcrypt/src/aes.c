@@ -591,6 +591,7 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
         ret = wolfSSL_CryptHwMutexLock();
         if (ret != 0)
             return ret;
+        wc_Stm32_Aes_ClockOn();
 
     #if defined(STM32_HAL_V2)
         hcryp.Init.Algorithm  = CRYP_AES_ECB;
@@ -651,8 +652,8 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
     #endif /* WOLFSSL_STM32_CUBEMX */
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     #endif /* !WOLFSSL_STM32_BARE */
@@ -690,6 +691,7 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
         ret = wolfSSL_CryptHwMutexLock();
         if (ret != 0)
             return ret;
+        wc_Stm32_Aes_ClockOn();
 
     #if defined(STM32_HAL_V2)
         hcryp.Init.Algorithm  = CRYP_AES_ECB;
@@ -755,8 +757,8 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
     #endif /* WOLFSSL_STM32_CUBEMX */
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     #endif /* !WOLFSSL_STM32_BARE */
@@ -7036,6 +7038,7 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         if (ret != 0) {
             return ret;
         }
+        wc_Stm32_Aes_ClockOn();
 
     #if defined(STM32_HAL_V2)
         hcryp.Init.Algorithm  = CRYP_AES_CBC;
@@ -7070,8 +7073,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
         HAL_CRYP_DeInit(&hcryp);
 
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     }
@@ -7110,6 +7113,7 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         if (ret != 0) {
             return ret;
         }
+        wc_Stm32_Aes_ClockOn();
 
         /* if input and output same will overwrite input iv */
         XMEMCPY(aes->tmp, in + sz - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
@@ -7147,8 +7151,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         XMEMCPY(aes->reg, aes->tmp, WC_AES_BLOCK_SIZE);
 
         HAL_CRYP_DeInit(&hcryp);
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     }
@@ -7221,8 +7225,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     }
@@ -7305,8 +7309,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
         /* disable crypto processor */
         CRYP_Cmd(DISABLE);
-        wolfSSL_CryptHwMutexUnLock();
         wc_Stm32_Aes_Cleanup();
+        wolfSSL_CryptHwMutexUnLock();
 
         return ret;
     }
@@ -8430,6 +8434,7 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
             if (ret != 0) {
                 return ret;
             }
+            wc_Stm32_Aes_ClockOn();
 
         #if defined(STM32_HAL_V2)
             hcryp.Init.Algorithm  = CRYP_AES_CTR;
@@ -8503,8 +8508,8 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
             CRYP_Cmd(DISABLE);
         #endif /* WOLFSSL_STM32_CUBEMX */
 
-            wolfSSL_CryptHwMutexUnLock();
             wc_Stm32_Aes_Cleanup();
+            wolfSSL_CryptHwMutexUnLock();
             return ret;
         #endif /* !WOLFSSL_STM32_BARE */
         }
@@ -12375,7 +12380,6 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
     ret = wc_AesGcmAuthPad_STM32(aes, authIn, authInSz, authPadSz,
         authhdr, (word32)sizeof(authhdr), &authInPadded, &wasAlloc);
     if (ret != 0) {
-        wc_Stm32_Aes_Cleanup();
         return ret;
     }
 
@@ -12402,9 +12406,9 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
         if (wasAlloc) {
             XFREE(authInPadded, aes->heap, DYNAMIC_TYPE_TMP_BUFFER);
         }
-        wc_Stm32_Aes_Cleanup();
         return ret;
     }
+    wc_Stm32_Aes_ClockOn();
 
 #ifdef WOLFSSL_STM32_CUBEMX
     hcryp.Init.pInitVect = (STM_CRYPT_TYPE*)ctr;
@@ -12519,8 +12523,8 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmEncrypt_STM32(
     if (status != SUCCESS)
         ret = AES_GCM_AUTH_E;
 #endif /* WOLFSSL_STM32_CUBEMX */
-    wolfSSL_CryptHwMutexUnLock();
     wc_Stm32_Aes_Cleanup();
+    wolfSSL_CryptHwMutexUnLock();
 
     if (ret == 0) {
         /* return authTag */
@@ -13272,7 +13276,6 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
     ret = wc_AesGcmAuthPad_STM32(aes, authIn, authInSz, authPadSz,
         authhdr, (word32)sizeof(authhdr), &authInPadded, &wasAlloc);
     if (ret != 0) {
-        wc_Stm32_Aes_Cleanup();
         return ret;
     }
 
@@ -13284,9 +13287,9 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
         if (wasAlloc) {
             XFREE(authInPadded, aes->heap, DYNAMIC_TYPE_TMP_BUFFER);
         }
-        wc_Stm32_Aes_Cleanup();
         return ret;
     }
+    wc_Stm32_Aes_ClockOn();
 
 #ifdef WOLFSSL_STM32_CUBEMX
     hcryp.Init.pInitVect = (STM_CRYPT_TYPE*)ctr;
@@ -13409,13 +13412,12 @@ WOLFSSL_LOCAL WARN_UNUSED_RESULT int wc_AesGcmDecrypt_STM32(
     if (tagComputed == 0)
         XMEMCPY(tag, partialBlock, authTagSz);
 #endif /* WOLFSSL_STM32_CUBEMX */
-    wolfSSL_CryptHwMutexUnLock();
     wc_Stm32_Aes_Cleanup();
+    wolfSSL_CryptHwMutexUnLock();
 
     if (ret == 0 && tagComputed) {
-        /* E(K, J0) only after the HAL GCM run: the single-block AES call does
-         * its own init/cleanup, which gates the AES clock under
-         * STM32_HW_CLOCK_AUTO */
+        /* E(K, J0) only after the HAL GCM run: the single-block AES call
+         * takes the crypt HW mutex itself */
         ret = wc_AesEncrypt(aes, (byte*)ctrInit, (byte*)partialBlock);
         if (ret == 0) {
             xorbuf(tag, partialBlock, sizeof(tag));

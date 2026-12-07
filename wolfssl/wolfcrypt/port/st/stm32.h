@@ -983,6 +983,7 @@ struct Aes;
     #elif defined(WOLFSSL_STM32_CUBEMX)
         int wc_Stm32_Aes_Init(struct Aes* aes, CRYP_HandleTypeDef* hcryp,
                 int useSAES);
+        void wc_Stm32_Aes_ClockOn(void);
         void wc_Stm32_Aes_Cleanup(void);
         #ifdef STM32_CRYPTO_AES_GCM
         /* HAL AES-GCM (hardware), exposed so the CubeMX crypto-callback device
@@ -1000,6 +1001,7 @@ struct Aes;
     #else /* Standard Peripheral Library */
         int wc_Stm32_Aes_Init(struct Aes* aes, CRYP_InitTypeDef* cryptInit,
             CRYP_KeyInitTypeDef* keyInit);
+        void wc_Stm32_Aes_ClockOn(void);
         void wc_Stm32_Aes_Cleanup(void);
     #endif /* WOLFSSL_STM32_BARE / WOLFSSL_STM32_CUBEMX / StdPeriph */
 #endif /* !NO_AES */
