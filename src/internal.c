@@ -8802,6 +8802,7 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
 
 #ifdef HAVE_ANON
     ssl->options.useAnon = ctx->useAnon;
+    ssl->options.anonFromCipherList = ctx->anonFromCipherList;
 #endif
 #ifndef NO_DH
     ssl->options.minDhKeySz = ctx->minDhKeySz;

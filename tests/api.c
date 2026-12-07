@@ -3480,6 +3480,25 @@ static int test_wolfSSL_set_cipher_list_anon(void)
                 TLS_DH_anon_WITH_AES_128_CBC_SHA), 0);
     wolfSSL_free(ssl);
     ssl = NULL;
+
+    /* A later list without anonymous suites turns list-set anon off. */
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, "aNULL"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(ctx->useAnon, 1);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl, "HIGH:!aNULL"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(ssl->options.useAnon, 0);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, "HIGH:!aNULL"),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(ctx->useAnon, 0);
+
+    /* Explicitly allowed anon stays on. */
+    ExpectIntEQ(wolfSSL_CTX_allow_anon_cipher(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, "aNULL"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, "HIGH:!aNULL"),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(ctx->useAnon, 1);
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
 
