@@ -2190,6 +2190,10 @@ char* wc_strdup_ex(const char *src, int memType) {
 #include <unistd.h>
 #if defined(WC_SECURE_EXEC_AUXV)
     #include <sys/auxv.h>
+    #ifndef AT_SECURE
+        /* An elf.h earlier on the include path can hide the system one. */
+        #define AT_SECURE 23
+    #endif
     /* Set by the kernel for an exec that gave the process privileges. */
     #define WC_SECURE_EXEC() (getauxval(AT_SECURE) != 0)
 #elif defined(WC_SECURE_EXEC_ISSETUGID)
