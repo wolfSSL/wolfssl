@@ -32256,12 +32256,14 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
     }
     else
 #endif
-    /* peerAuthGood is still 0 here only when a CertificateRequest was sent:
-     * then the client has to be authenticated before it is sent any data. */
+    /* A client asked for a certificate is sent no data until its whole
+     * CertificateVerify is checked, which peerAuthGood alone does not say. */
     if (IsAtLeastTLSv1_3(ssl->version) &&
             ssl->options.side == WOLFSSL_SERVER_END &&
             ssl->options.acceptState >= TLS13_ACCEPT_FINISHED_SENT &&
-            ssl->options.peerAuthGood) {
+            ssl->options.peerAuthGood &&
+            (ssl->options.handShakeDone || !ssl->options.havePeerCert ||
+             ssl->options.havePeerVerify)) {
         /* We can send data without waiting on peer finished msg */
         WOLFSSL_MSG("server sending data before receiving client finished");
     }

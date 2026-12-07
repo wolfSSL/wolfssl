@@ -6780,7 +6780,7 @@ int test_tls13_half_rtt_data_client_auth(void)
     const char msg[] = "server data";
     char buf[64];
     char certVerify[1024];
-    char finished[256];
+    char finishedMsg[256];
     int certVerifySz;
     int finishedSz;
     int msgCount;
@@ -6848,10 +6848,10 @@ int test_tls13_half_rtt_data_client_auth(void)
             msgCount = test_ctx.s_msg_count;
             ExpectIntGE(msgCount, 3);
             certVerifySz = (int)sizeof(certVerify);
-            finishedSz = (int)sizeof(finished);
+            finishedSz = (int)sizeof(finishedMsg);
             ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, certVerify,
                 &certVerifySz, msgCount - 2), 0);
-            ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, finished,
+            ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, finishedMsg,
                 &finishedSz, msgCount - 1), 0);
             ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, msgCount - 1),
                 0);
@@ -6864,6 +6864,17 @@ int test_tls13_half_rtt_data_client_auth(void)
             ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), -1);
             ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
                 WOLFSSL_ERROR_WANT_READ);
+            /* Nor while its CertificateVerify is only partly checked. */
+            if (ssl_s != NULL) {
+                ExpectIntEQ(ssl_s->options.havePeerCert, 1);
+                ExpectIntEQ(ssl_s->options.havePeerVerify, 0);
+                ssl_s->options.peerAuthGood = 1;
+            }
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            if (ssl_s != NULL)
+                ssl_s->options.peerAuthGood = 0;
 
             ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, certVerify,
                 certVerifySz), 0);
@@ -6873,7 +6884,7 @@ int test_tls13_half_rtt_data_client_auth(void)
             ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
                 (int)sizeof(msg));
 
-            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, finished,
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, finishedMsg,
                 finishedSz), 0);
             ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
             ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
