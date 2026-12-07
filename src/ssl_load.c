@@ -3669,6 +3669,63 @@ int wolfSSL_CTX_use_certificate_chain_file_format(WOLFSSL_CTX* ctx,
 
 #ifdef USE_WINDOWS_API
 
+/* Check whether Windows lets a root certificate be used to verify the TLS
+ * peers of one side.
+ *
+ * @param [in] cert  Certificate of the root store.
+ * @param [in] side  Side of the connection the context is for.
+ * @param [in] heap  Heap hint for dynamic memory allocation.
+ * @return  1 when its usage allows it.
+ * @return  0 otherwise.
+ */
+static int WinCertIsTlsRoot(PCCERT_CONTEXT cert, int side, void* heap)
+{
+    int ret = 0;
+    int serverAuth = 0;
+    int clientAuth = 0;
+    DWORD sz = 0;
+    DWORD i;
+    PCERT_ENHKEY_USAGE usage = NULL;
+
+    if (CertGetEnhancedKeyUsage(cert, 0, NULL, &sz) && (sz > 0)) {
+        usage = (PCERT_ENHKEY_USAGE)XMALLOC(sz, heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    if (usage != NULL) {
+        SetLastError(0);
+        if (CertGetEnhancedKeyUsage(cert, 0, usage, &sz)) {
+            if (usage->cUsageIdentifier == 0) {
+                /* Not found means any use; otherwise no use is allowed. */
+                ret = (GetLastError() == (DWORD)CRYPT_E_NOT_FOUND);
+            }
+            else {
+                for (i = 0; i < usage->cUsageIdentifier; i++) {
+                    if (XSTRCMP(usage->rgpszUsageIdentifier[i],
+                            szOID_PKIX_KP_SERVER_AUTH) == 0) {
+                        serverAuth = 1;
+                    }
+                    else if (XSTRCMP(usage->rgpszUsageIdentifier[i],
+                            szOID_PKIX_KP_CLIENT_AUTH) == 0) {
+                        clientAuth = 1;
+                    }
+                }
+                /* A client verifies servers and a server verifies clients. */
+                if (side == WOLFSSL_CLIENT_END) {
+                    ret = serverAuth;
+                }
+                else if (side == WOLFSSL_SERVER_END) {
+                    ret = clientAuth;
+                }
+                else {
+                    ret = serverAuth && clientAuth;
+                }
+            }
+        }
+        XFREE(usage, heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+
+    return ret;
+}
+
 /* Load the CA certificates of a Windows store that are not distrusted.
  *
  * Assumes loaded is 0.
@@ -3716,6 +3773,10 @@ int wolfSSL_local_WinLoadStoreCerts(WOLFSSL_CTX* ctx, void* roots,
             (void)CertFreeCertificateContext(distrusted);
         }
         else if ((ret == 1) &&
+                 !WinCertIsTlsRoot(certCtx, ctx->method->side, ctx->heap)) {
+            WOLFSSL_MSG("Skipping cert in store ROOT not usable for TLS.");
+        }
+        else if ((ret == 1) &&
                  (certCtx->dwCertEncodingType == X509_ASN_ENCODING) &&
                  (ProcessBuffer(ctx, certCtx->pbCertEncoded,
                       certCtx->cbCertEncoded, WOLFSSL_FILETYPE_ASN1, CA_TYPE,
@@ -3723,6 +3784,10 @@ int wolfSSL_local_WinLoadStoreCerts(WOLFSSL_CTX* ctx, void* roots,
                       "ROOT") == 1)) {
             /* Set "loaded" as long as we've loaded one CA cert. */
             *loaded = 1;
+            if (ctx->method->side != WOLFSSL_NEITHER_END) {
+                ctx->sysCaOneSide = 1;
+                ctx->sysCaSide = (byte)ctx->method->side;
+            }
         }
     }
     /* Only held when the enumeration stopped early. */

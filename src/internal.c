@@ -21827,7 +21827,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     ret = CheckTrustedPeerDates(args->dCert);
                 }
             #endif
-            #if defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS)
+            #if (defined(__APPLE__) || defined(USE_WINDOWS_API)) && \
+                defined(WOLFSSL_SYS_CA_CERTS)
                 /* System roots trusted only for the other side are not
                  * anchors for a connection that switched sides. */
                 if ((ret == 0) && !ssl->options.verifyNone &&

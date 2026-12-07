@@ -6595,10 +6595,11 @@ int test_wolfSSL_mac_trust_settings(void)
 
 /* System roots that a context loaded for one side are not used by a
  * connection of that context that switched to the other side. */
-int test_wolfSSL_mac_sys_ca_side_switch(void)
+int test_wolfSSL_sys_ca_side_switch(void)
 {
     EXPECT_DECLS;
-#if defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) && \
+#if (defined(__APPLE__) || defined(USE_WINDOWS_API)) && \
+    defined(WOLFSSL_SYS_CA_CERTS) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
@@ -6644,8 +6645,9 @@ int test_wolfSSL_mac_sys_ca_side_switch(void)
         ctx_s = NULL;
     }
 
-#if defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
-    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+#if defined(USE_WINDOWS_API) || \
+    (defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+     !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION))
     /* Roots loaded for a client context are for the client side only. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
     if (wolfSSL_CTX_load_system_CA_certs(ctx) == WOLFSSL_SUCCESS) {
@@ -6678,18 +6680,57 @@ int test_wolfSSL_mac_sys_ca_side_switch(void)
 #define TEST_WIN_ECC    0x2
 /* No test store. */
 #define TEST_WIN_NONE   (-1)
+/* Uses Windows allows the RSA root: any, none, or the TLS ones listed. */
+#define TEST_WIN_USE_ANY     0
+#define TEST_WIN_USE_NONE    1
+#define TEST_WIN_USE_SERVER  2
+#define TEST_WIN_USE_CLIENT  3
+#define TEST_WIN_USE_BOTH    4
+#define TEST_WIN_USE_OTHER   5
+
+/* Restrict the uses Windows allows a certificate of a store.
+ * Returns 1 on success and 0 on failure. */
+static int test_win_cert_set_use(PCCERT_CONTEXT cert, int use)
+{
+    int ret = 1;
+    LPSTR ids[2];
+    CERT_ENHKEY_USAGE usage;
+
+    usage.cUsageIdentifier = 0;
+    usage.rgpszUsageIdentifier = ids;
+    if ((use == TEST_WIN_USE_SERVER) || (use == TEST_WIN_USE_BOTH)) {
+        ids[usage.cUsageIdentifier++] = (LPSTR)szOID_PKIX_KP_SERVER_AUTH;
+    }
+    if ((use == TEST_WIN_USE_CLIENT) || (use == TEST_WIN_USE_BOTH)) {
+        ids[usage.cUsageIdentifier++] = (LPSTR)szOID_PKIX_KP_CLIENT_AUTH;
+    }
+    if (use == TEST_WIN_USE_OTHER) {
+        ids[usage.cUsageIdentifier++] = (LPSTR)szOID_PKIX_KP_CODE_SIGNING;
+    }
+    if ((use != TEST_WIN_USE_ANY) &&
+            ((cert == NULL) || !CertSetEnhancedKeyUsage(cert, &usage))) {
+        ret = 0;
+    }
+
+    return ret;
+}
 
 /* Make a certificate store in memory that holds the certificates asked for. */
 static int test_win_store_new(HCERTSTORE* store, int certs, const byte* rsa,
-    size_t rsaSz, const byte* ecc, size_t eccSz)
+    size_t rsaSz, const byte* ecc, size_t eccSz, int rsaUse)
 {
     EXPECT_DECLS;
+    PCCERT_CONTEXT cert = NULL;
 
     ExpectNotNull(*store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0,
         NULL));
     if ((certs & TEST_WIN_RSA) != 0) {
         ExpectTrue(CertAddEncodedCertificateToStore(*store, X509_ASN_ENCODING,
-            rsa, (DWORD)rsaSz, CERT_STORE_ADD_ALWAYS, NULL));
+            rsa, (DWORD)rsaSz, CERT_STORE_ADD_ALWAYS, &cert));
+        ExpectIntEQ(test_win_cert_set_use(cert, rsaUse), 1);
+        if (cert != NULL) {
+            (void)CertFreeCertificateContext(cert);
+        }
     }
     if ((certs & TEST_WIN_ECC) != 0) {
         ExpectTrue(CertAddEncodedCertificateToStore(*store, X509_ASN_ENCODING,
@@ -6701,7 +6742,8 @@ static int test_win_store_new(HCERTSTORE* store, int certs, const byte* rsa,
 #endif
 
 /* Only the certificates of a Windows trust anchor store that are not in the
- * store of distrusted certificates are loaded. */
+ * store of distrusted certificates, and that Windows allows to verify the TLS
+ * peers of the context's side, are loaded. */
 int test_wolfSSL_win_store_certs(void)
 {
     EXPECT_DECLS;
@@ -6715,16 +6757,39 @@ int test_wolfSSL_win_store_certs(void)
         int disallowed;
         /* Certificates expected to be loaded. */
         int trusted;
+        /* Uses Windows allows the RSA root. */
+        int rsaUse;
+        /* Whether the context is a server's. */
+        int server;
     } cases[] = {
         { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_NONE,
-          TEST_WIN_RSA | TEST_WIN_ECC },
-        { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_RSA | TEST_WIN_ECC },
-        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_ECC, TEST_WIN_RSA },
-        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_RSA, TEST_WIN_ECC },
-        { TEST_WIN_ECC, TEST_WIN_RSA, TEST_WIN_ECC },
-        { TEST_WIN_ECC, TEST_WIN_ECC, 0 },
-        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_RSA | TEST_WIN_ECC, 0 },
-        { 0, TEST_WIN_NONE, 0 },
+          TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_RSA | TEST_WIN_ECC,
+          TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_ECC, TEST_WIN_RSA,
+          TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_RSA, TEST_WIN_ECC,
+          TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_ECC, TEST_WIN_RSA, TEST_WIN_ECC, TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_ECC, TEST_WIN_ECC, 0, TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_RSA | TEST_WIN_ECC, 0,
+          TEST_WIN_USE_ANY, 0 },
+        { 0, TEST_WIN_NONE, 0, TEST_WIN_USE_ANY, 0 },
+        /* A root Windows disabled or limited to other uses is not loaded. */
+        { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_ECC, TEST_WIN_USE_NONE, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_ECC, TEST_WIN_USE_OTHER,
+          0 },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_NONE, 0 },
+        /* A client verifies servers and a server verifies clients. */
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_SERVER, 0 },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_CLIENT, 0 },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_BOTH, 0 },
+    #ifndef NO_WOLFSSL_SERVER
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_CLIENT, 1 },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_SERVER, 1 },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY, 1 },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_NONE, 1 },
+    #endif
     };
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL_CERT_MANAGER* cm = NULL;
@@ -6735,18 +6800,27 @@ int test_wolfSSL_win_store_certs(void)
     size_t rsaSz = 0;
     size_t eccSz = 0;
     byte loaded = 0;
+    BOOL closed;
     int i;
 
     ExpectIntEQ(load_file("./certs/ca-cert.der", &rsa, &rsaSz), 0);
     ExpectIntEQ(load_file("./certs/ca-ecc-cert.der", &ecc, &eccSz), 0);
 
     for (i = 0; EXPECT_SUCCESS() && (i < (int)XELEM_CNT(cases)); i++) {
-        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    #ifndef NO_WOLFSSL_SERVER
+        if (cases[i].server) {
+            ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+        }
+        else
+    #endif
+        {
+            ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        }
         ExpectIntEQ(test_win_store_new(&roots, cases[i].roots, rsa, rsaSz,
-            ecc, eccSz), TEST_SUCCESS);
+            ecc, eccSz, cases[i].rsaUse), TEST_SUCCESS);
         if (cases[i].disallowed != TEST_WIN_NONE) {
             ExpectIntEQ(test_win_store_new(&disallowed, cases[i].disallowed,
-                rsa, rsaSz, ecc, eccSz), TEST_SUCCESS);
+                rsa, rsaSz, ecc, eccSz, TEST_WIN_USE_ANY), TEST_SUCCESS);
         }
 
         loaded = 0;
@@ -6767,13 +6841,16 @@ int test_wolfSSL_win_store_certs(void)
             fprintf(stderr, "Windows store case %d failed\n", i);
         }
 
+        /* Closed whether or not an expectation failed. */
         if (disallowed != NULL) {
-            ExpectTrue(CertCloseStore(disallowed, 0));
+            closed = CertCloseStore(disallowed, 0);
             disallowed = NULL;
+            ExpectTrue(closed);
         }
         if (roots != NULL) {
-            ExpectTrue(CertCloseStore(roots, 0));
+            closed = CertCloseStore(roots, 0);
             roots = NULL;
+            ExpectTrue(closed);
         }
         wolfSSL_CTX_free(ctx);
         ctx = NULL;
@@ -6782,7 +6859,7 @@ int test_wolfSSL_win_store_certs(void)
     /* Nothing is loaded without a context, a store or a result. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
     ExpectIntEQ(test_win_store_new(&roots, TEST_WIN_RSA, rsa, rsaSz, ecc,
-        eccSz), TEST_SUCCESS);
+        eccSz, TEST_WIN_USE_ANY), TEST_SUCCESS);
     loaded = 0;
     ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(NULL, roots, NULL, &loaded),
         0);
@@ -6790,7 +6867,8 @@ int test_wolfSSL_win_store_certs(void)
     ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(ctx, roots, NULL, NULL), 0);
     ExpectIntEQ(loaded, 0);
     if (roots != NULL) {
-        ExpectTrue(CertCloseStore(roots, 0));
+        closed = CertCloseStore(roots, 0);
+        ExpectTrue(closed);
     }
     wolfSSL_CTX_free(ctx);
 
