@@ -1951,9 +1951,23 @@ WOLFSSL_X509_VERIFY_PARAM *wolfSSL_X509_STORE_CTX_get0_param(
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_FILESYSTEM)
 #if defined(WOLFSSL_SIGNER_DER_CERT)
-/* Append a new reference to each cert in src that is not also a signer in
- * cm to dst. The caller must hold cm->caLock. */
-static int X509StackAppendRefs(WOLFSSL_CERT_MANAGER* cm, WOLFSSL_STACK* dst,
+/* Returns 1 if x509's DER matches one of the first num certs in sk, 0
+ * otherwise. */
+static int X509StackHasCert(WOLF_STACK_OF(WOLFSSL_X509)* sk, int num,
+    WOLFSSL_X509* x509)
+{
+    int i;
+
+    for (i = 0; i < num; i++) {
+        if (X509DerEquals(wolfSSL_sk_X509_value(sk, i), x509))
+            return 1;
+    }
+    return 0;
+}
+
+/* Append a new reference to each cert in src that is not one of the first
+ * cmNum certs in dst (the CertManager snapshot) to dst. */
+static int X509StackAppendRefs(WOLFSSL_STACK* dst, int cmNum,
     WOLF_STACK_OF(WOLFSSL_X509)* src)
 {
     int i;
@@ -1962,7 +1976,7 @@ static int X509StackAppendRefs(WOLFSSL_CERT_MANAGER* cm, WOLFSSL_STACK* dst,
     for (i = 0; i < wolfSSL_sk_X509_num(src); i++) {
         x509 = wolfSSL_sk_X509_value(src, i);
         /* Already listed from the CertManager. */
-        if (X509StoreCmHasCert(cm, x509))
+        if (X509StackHasCert(dst, cmNum, x509))
             continue;
         if (wolfSSL_X509_up_ref(x509) != WOLFSSL_SUCCESS) {
             WOLFSSL_MSG("wolfSSL_X509_up_ref error");
@@ -1979,20 +1993,26 @@ static int X509StackAppendRefs(WOLFSSL_CERT_MANAGER* cm, WOLFSSL_STACK* dst,
 
 /* Append the certs a store holds outside its CertManager - store->certs on a
  * store not yet attached to an SSL_CTX, and store->nonCaCerts on one that is
- * - so enumeration lists everything X509_STORE_add_cert() accepted. A cert
- * that is also a CertManager signer (e.g. loaded with
- * SSL_CTX_load_verify_locations(), before or after) is listed from the
- * CertManager only. */
+ * - so enumeration lists everything X509_STORE_add_cert() accepted. dst holds
+ * the wolfSSL_CertManagerGetCerts() snapshot on entry. A cert that is also in
+ * that snapshot (e.g. loaded with SSL_CTX_load_verify_locations(), before or
+ * after) is listed from it only. Comparing against the snapshot rather than
+ * the live CertManager keeps the result consistent when another thread
+ * changes the CertManager after the snapshot was taken. cm->caLock guards
+ * store->nonCaCerts. */
 static int X509StoreAppendNonCmCerts(WOLFSSL_X509_STORE* store,
     WOLFSSL_STACK* dst)
 {
     int ret;
+    int cmNum = wolfSSL_sk_X509_num(dst);
 
+    if (cmNum < 0)
+        cmNum = 0;
     if (wc_LockMutex(&store->cm->caLock) != 0)
         return WOLFSSL_FATAL_ERROR;
-    ret = X509StackAppendRefs(store->cm, dst, store->certs);
+    ret = X509StackAppendRefs(dst, cmNum, store->certs);
     if (ret == WOLFSSL_SUCCESS)
-        ret = X509StackAppendRefs(store->cm, dst, store->nonCaCerts);
+        ret = X509StackAppendRefs(dst, cmNum, store->nonCaCerts);
     wc_UnLockMutex(&store->cm->caLock);
     return ret;
 }
