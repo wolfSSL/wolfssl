@@ -2816,8 +2816,9 @@ static int SessionExDataCacheFind(const WOLFSSL_SESSION* session, byte write,
  * only what it owns. Cleanup routines are never copied.
  * shareRest = 0: dup callback output only (a cache entry stays the owner; a
  *     set on out must not leave the entry holding a value the app freed).
- * shareRest = 1: slots without a dup callback or cleanup routine share in's
- *     pointer, as in OpenSSL's CRYPTO_dup_ex_data(). */
+ * shareRest = 1: slots with no dup callback, free callback or cleanup routine
+ *     share in's pointer. A slot with a free callback is never shared: both
+ *     sessions would own it and free it twice. */
 static int SessionExDataCopy(const WOLFSSL_CRYPTO_EX_DATA* in,
         WOLFSSL_CRYPTO_EX_DATA* out, int shareRest)
 {
@@ -2844,7 +2845,7 @@ static int SessionExDataCopy(const WOLFSSL_CRYPTO_EX_DATA* in,
 #endif
 #ifdef HAVE_EX_DATA_CRYPTO
         if (cb != NULL) {
-            if (cb->dup_func != NULL)
+            if (cb->dup_func != NULL || cb->free_func != NULL)
                 share = 0;
             cb = cb->next;
         }
@@ -4342,8 +4343,9 @@ int wolfSSL_SESSION_up_ref(WOLFSSL_SESSION* session)
  *                      WOLFSSL_FAILURE on failure
  */
 int wolfSSL_DupSession(const WOLFSSL_SESSION* input,
-    WOLFSSL_SESSION* output, int avoidSysCalls, int exDataMode,
-    byte* ticketNonceBuf, byte* ticketNonceLen, byte* preallocUsed)
+    WOLFSSL_SESSION* output, int avoidSysCalls,
+    enum SessionDupExData exDataMode, byte* ticketNonceBuf,
+    byte* ticketNonceLen, byte* preallocUsed)
 {
 #ifdef HAVE_SESSION_TICKET
     word16 ticLenAlloc = 0;
