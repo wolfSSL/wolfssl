@@ -6331,6 +6331,18 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SUBJECT);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_SUBJECT);
     }
+    /* Two valid times and one extra value. The extra value is inside
+     * validity, so the field is validity. */
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/validity-extra.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_VALIDITY);
+        ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_FORMAT);
+    }
 #endif
     /* The mismatch certificate is RSA. Without RSA the key fails first. */
 #ifndef NO_RSA

@@ -24916,10 +24916,34 @@ static int CheckDate(ASNGetData *dataASN, int dateType)
     return ret;
 }
 
+/* End of a constructed item's content. offset is the tag and length is the
+ * content length. */
+static word32 CertFailContentEnd(const ASNGetData* item)
+{
+    word32 hdr = 2;
+    word32 len = item->length;
+
+    if (len >= 128U) {
+        hdr++;
+        if (len >= 256U) {
+            hdr++;
+        }
+        if (len >= 65536U) {
+            hdr++;
+        }
+        if (len >= 16777216U) {
+            hdr++;
+        }
+    }
+    return item->offset + hdr + len;
+}
+
 /* Find which field of the certificate failed to parse.
  *
  * GetASN_Items() records each item's offset before checking it, and the data
  * starts zeroed, so the last item with an offset is the one that failed.
+ * Leftover bytes in a container are recorded on the next item, which has no
+ * tag. Those bytes belong to the container.
  *
  * @param [in] dataASN  Template data from a failed GetASN_Items() call.
  * @return  Field that failed. enum wc_CertEventField.
@@ -24930,6 +24954,22 @@ static int CertFailTemplateField(const ASNGetData* dataASN)
 
     for (i = (int)x509CertASN_Length - 1; i > 0; i--) {
         if (dataASN[i].offset != 0) {
+            break;
+        }
+    }
+
+    if ((i > 0) && (dataASN[i].tag == 0)) {
+        int k;
+        word32 off = dataASN[i].offset;
+
+        for (k = i - 1; k > 0; k--) {
+            if ((dataASN[k].tag == 0) || (x509CertASN[k].constructed == 0) ||
+                    (x509CertASN[k].depth != x509CertASN[i].depth)) {
+                continue;
+            }
+            if (off < CertFailContentEnd(&dataASN[k])) {
+                i = k;
+            }
             break;
         }
     }
