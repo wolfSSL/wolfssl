@@ -185,7 +185,10 @@ for f in files:
                     continue
                 seen = True
                 for r in rec["mcdc_records"]:
-                    for i, c in enumerate(r[-1]):
+                    # The condition bitmap is the last list of booleans.
+                    bits = next(x for x in reversed(r) if isinstance(x, list)
+                                and x and isinstance(x[0], bool))
+                    for i, c in enumerate(bits):
                         key = (tuple(r[:4]), i + 1)
                         cov[key] = cov.get(key, False) or c
     if not seen:
