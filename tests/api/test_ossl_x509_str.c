@@ -6559,6 +6559,39 @@ static int store_lists_cert_once(X509_STORE* store, X509* cert)
 }
 #endif
 
+#if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    !defined(NO_SHA256) && defined(USE_CERT_BUFFERS_2048) && \
+    !defined(NO_ASN_TIME) && !defined(ALLOW_INVALID_CERTSIGN)
+/* Build a CA:FALSE certificate for subjKey whose subject and issuer names are
+ * both the 2048-bit test root's subject, signed by caKey (the root's key). It
+ * is self-issued but not self-signed: its own key does not verify it. */
+static int gen_self_issued_non_ca(byte* out, int outMax, RsaKey* subjKey,
+    RsaKey* caKey, WC_RNG* rng)
+{
+    Cert cert;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 0;
+    cert.sigType = CTC_SHA256wRSA;
+    if (wc_SetSubjectBuffer(&cert, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048) != 0)
+        return -1;
+    if (wc_SetIssuerBuffer(&cert, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048) != 0)
+        return -1;
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, subjKey, NULL) != 0)
+        return -1;
+    if (wc_SetAuthKeyIdFromCert(&cert, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048) != 0)
+        return -1;
+    if (wc_MakeCert(&cert, out, (word32)outMax, subjKey, NULL, rng) < 0)
+        return -1;
+    return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax, caKey,
+        NULL, rng);
+}
+#endif
+
 /* Attach a store holding root and inter to a fresh SSL_CTX - either adding
  * both before SSL_CTX_set_cert_store() (pushed into the CertManager on attach)
  * or after it (added straight to the CertManager) - then verify leaf against
@@ -6944,6 +6977,46 @@ int test_wolfSSL_CTX_set_cert_store_non_ca(void)
                 addAfterAttach, &verifyRet), TEST_SUCCESS);
             ExpectIntEQ(verifyRet, WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
         }
+        X509_free(inter);
+        inter = NULL;
+        X509_free(leaf);
+        leaf = NULL;
+
+        /* A CA:FALSE cert whose subject name equals its issuer name, but
+         * which is signed by another key, is not self-signed. It must not
+         * become a trust anchor for a leaf signed by its key. */
+        ExpectIntGT((intSz = gen_self_issued_non_ca(intDer, FOURK_BUF,
+            &intKey, &caKey, &rng)), 0);
+        ExpectIntGT((leafSz = gen_leaf_under_int(leafDer, FOURK_BUF,
+            &leafKey, intDer, intSz, &intKey, &rng,
+            "Leaf under self-issued non-CA")), 0);
+        p = intDer;
+        ExpectNotNull(inter = d2i_X509(NULL, &p, intSz));
+        p = leafDer;
+        ExpectNotNull(leaf = d2i_X509(NULL, &p, leafSz));
+        ExpectIntEQ(X509_NAME_cmp(X509_get_issuer_name(inter),
+            X509_get_subject_name(inter)), 0);
+        for (addAfterAttach = 0; addAfterAttach <= 1; addAfterAttach++) {
+            verifyRet = WOLFSSL_SUCCESS;
+            ExpectIntEQ(ctx_store_verify_leaf(root, inter, leaf,
+                addAfterAttach, &verifyRet), TEST_SUCCESS);
+            ExpectIntNE(verifyRet, WOLFSSL_SUCCESS);
+        }
+        {
+            /* Nor on a store not attached to an SSL_CTX. */
+            X509_STORE* store2 = NULL;
+            X509_STORE_CTX* sctx2 = NULL;
+
+            ExpectNotNull(store2 = X509_STORE_new());
+            ExpectIntEQ(X509_STORE_add_cert(store2, inter), SSL_SUCCESS);
+            ExpectNotNull(sctx2 = X509_STORE_CTX_new());
+            ExpectIntEQ(X509_STORE_CTX_init(sctx2, store2, leaf, NULL),
+                SSL_SUCCESS);
+            ExpectIntNE(X509_verify_cert(sctx2), 1);
+            X509_STORE_CTX_free(sctx2);
+            X509_STORE_free(store2);
+        }
+
         X509_free(root);
         X509_free(inter);
         X509_free(leaf);

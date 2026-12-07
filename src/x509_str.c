@@ -932,6 +932,31 @@ static int X509DerEquals(WOLFSSL_X509* cur, WOLFSSL_X509* x509)
                    x509->derCert->length) == 0;
 }
 
+/* Returns 1 if x509 is self-signed: its issuer name equals its subject name
+ * and its own public key verifies its signature. A cert that only has
+ * matching names (self-issued, signed by another key) returns 0. */
+static int X509IsSelfSigned(WOLFSSL_X509* x509)
+{
+    int keyOID;
+
+    if (x509 == NULL || x509->derCert == NULL ||
+            x509->pubKey.buffer == NULL || x509->pubKey.length == 0) {
+        return 0;
+    }
+    if (wolfSSL_X509_NAME_cmp(&x509->issuer, &x509->subject) != 0)
+        return 0;
+
+    keyOID = x509->pubKeyOID;
+#if defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)
+    /* As in ConfirmSelfSignature(), an SM2 signature needs the SM2 key type. */
+    if (x509->sigOID == CTC_SM3wSM2)
+        keyOID = SM2k;
+#endif
+    return CheckCertSignaturePubKey(x509->derCert->buffer,
+        x509->derCert->length, x509->heap, x509->pubKey.buffer,
+        x509->pubKey.length, keyOID) == 0;
+}
+
 #ifdef WOLFSSL_SIGNER_DER_CERT
 /* Returns 1 if a signer in cm has the same DER encoding as x509, 0 otherwise.
  * The caller must hold cm->caLock. */
@@ -2657,10 +2682,12 @@ int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
     if (store != NULL && store->cm != NULL && x509 != NULL
                                                 && x509->derCert != NULL) {
         /* Mimic the openssl behavior, must be self signed to be considered
-         * trusted. Other certs are held in store->certs until the store is
-         * attached to an SSL_CTX, then added to the CM as user intermediates,
-         * for which AddCA() checks CA=TRUE and keyCertSign. */
-        if (wolfSSL_X509_NAME_cmp(&x509->issuer, &x509->subject) == 0) {
+         * trusted. Matching names alone are not enough: a self-issued cert
+         * signed by another key is not a root. Other certs are held in
+         * store->certs until the store is attached to an SSL_CTX, then added
+         * to the CM as user intermediates, for which AddCA() checks CA=TRUE
+         * and keyCertSign. */
+        if (X509IsSelfSigned(x509)) {
             result = X509StoreAddCa(store, x509, WOLFSSL_USER_CA);
             if (result == WOLFSSL_SUCCESS && store->trusted != NULL) {
                 result = wolfSSL_X509_up_ref(x509);
