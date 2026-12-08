@@ -54,6 +54,63 @@ int test_wc_curve25519_init(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_curve25519_init and wc_curve_25519_free */
+
+/*
+ * wc_curve25519_new() allocates the key from the heap hint it is given, and
+ * wc_curve25519_delete() returns it to the same heap. Checked with a static
+ * memory pool, where freeing with a different heap does not return the block.
+ */
+int test_wc_curve25519_new_static_heap(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CURVE25519) && defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    byte               mem[16384];
+    WOLFSSL_HEAP_HINT* heap = NULL;
+    curve25519_key*    key = NULL;
+    WOLFSSL_MEM_STATS  before;
+    WOLFSSL_MEM_STATS  during;
+    WOLFSSL_MEM_STATS  after;
+    int                ret = 0;
+
+    XMEMSET(&before, 0, sizeof(before));
+    XMEMSET(&during, 0, sizeof(during));
+    XMEMSET(&after, 0, sizeof(after));
+
+    ExpectIntEQ(wc_LoadStaticMemory(&heap, mem, sizeof(mem),
+        WOLFMEM_GENERAL | WOLFMEM_TRACK_STATS, 1), 0);
+    if (heap != NULL) {
+        ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &before), 1);
+    }
+
+    ExpectNotNull(key = wc_curve25519_new(heap, INVALID_DEVID, &ret));
+    ExpectIntEQ(ret, 0);
+    if (heap != NULL) {
+        ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &during), 1);
+    }
+    /* The key came from the pool. */
+    ExpectIntEQ(during.curAlloc, before.curAlloc + 1);
+    /* The key remembers the heap it came from. */
+    ExpectPtrEq(key->heap, heap);
+    if (key != NULL) {
+        /* Even when the check above fails, free with the pool's heap so the
+         * test never hands a pool block to the system free(). */
+        key->heap = heap;
+    }
+
+    ExpectIntEQ(wc_curve25519_delete(key, &key), 0);
+    ExpectNull(key);
+    if (heap != NULL) {
+        ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &after), 1);
+    }
+    /* The block went back to the pool. */
+    ExpectIntEQ(after.curAlloc, before.curAlloc);
+
+    wc_UnloadStaticMemory(heap);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Testing test_wc_curve25519_size.
  */
