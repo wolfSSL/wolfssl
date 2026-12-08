@@ -1459,7 +1459,7 @@ int wc_SetDsaPublicKey(byte* output, DsaKey* key, int outLen, int with_header)
                           bitStringSz + (word32)ySz + outerSeqSz, output);
 
         /* check output size */
-        if ((idx + algoSz + bitStringSz + innerSeqSz +
+        if ((idx + outerSeqSz + algoSz + bitStringSz + innerSeqSz +
              (word32)(pSz + qSz + gSz + ySz)) > (word32)outLen)
         {
                 WC_FREE_VAR_EX(p, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
@@ -5401,7 +5401,8 @@ static int SetSKID(byte* output, word32 outSz, const byte *input, word32 length)
     idx = SetSequence(length + (word32)sizeof(skid_oid) + skid_lenSz +
                       skid_enc_lenSz, output);
 
-    if ((length + sizeof(skid_oid) + skid_lenSz + skid_enc_lenSz) > outSz)
+    if ((idx + length + sizeof(skid_oid) + skid_lenSz + skid_enc_lenSz) >
+            outSz)
         return BUFFER_E;
 
     /* put oid */
@@ -6932,6 +6933,7 @@ static int SetCustomObjectId(Cert* cert, byte* output, word32 outSz,
     CertOidField* custom)
 {
     int idx = 0, cust_lenSz, cust_oidSz;
+    word32 seqSz;
 
     if (cert == NULL || output == NULL || custom == NULL) {
         return BAD_FUNC_ARG;
@@ -6939,20 +6941,22 @@ static int SetCustomObjectId(Cert* cert, byte* output, word32 outSz,
     if (custom->oid == NULL || custom->oidSz <= 0) {
         return 0; /* none set */
     }
+    if (custom->valSz < 0) {
+        return BAD_FUNC_ARG;
+    }
 
     /* Octet String header */
     cust_lenSz = SetOctetString(custom->valSz, NULL);
     cust_oidSz = SetObjectId(custom->oidSz, NULL);
+    seqSz = (word32)(custom->valSz + custom->oidSz + cust_lenSz + cust_oidSz);
 
     /* check for output buffer room */
-    if ((word32)(custom->valSz + custom->oidSz + cust_lenSz + cust_oidSz) >
-                                                                        outSz) {
+    if (SetSequence(seqSz, NULL) + seqSz > outSz) {
         return BUFFER_E;
     }
 
     /* put sequence with total */
-    idx = SetSequence(custom->valSz + custom->oidSz + cust_lenSz + cust_oidSz,
-                      output);
+    idx = SetSequence(seqSz, output);
 
     /* put oid header */
     idx += SetObjectId(custom->oidSz, output+idx);
