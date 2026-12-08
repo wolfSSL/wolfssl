@@ -50043,6 +50043,11 @@ int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev)
     if (ssl == NULL || asyncDev == NULL) {
         return BAD_FUNC_ARG;
     }
+    if (ssl->asyncDev != NULL) {
+        WOLFSSL_MSG("Async event already pending, not queuing another");
+        WOLFSSL_ERROR_VERBOSE(BAD_STATE_E);
+        return BAD_STATE_E;
+    }
 
     /* grab event pointer */
     event = &asyncDev->event;

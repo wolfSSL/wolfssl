@@ -17,6 +17,8 @@ A generic event system has been created using a `WOLF_EVENT` structure when `HAV
 
 The asynchronous crypto system is modeled after epoll. The implementation uses `wolfSSL_AsyncPoll` or `wolfSSL_CTX_AsyncPoll` to check if any async operations are complete.
 
+A `WOLFSSL` object holds one pending async operation at a time, shared by reads and writes. While a `wolfSSL_write()` is pending, `wolfSSL_read()` fails with `wolfSSL_get_error()` reporting `WC_PENDING_E` without starting and queues no event, and the same holds for a write while a read is pending. Retry the pending call until it completes, then make the other call.
+
 ## Hardware Backends
 
 Supported hardware backends:

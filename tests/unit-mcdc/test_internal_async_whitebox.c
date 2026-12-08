@@ -1,5 +1,5 @@
 /* test_internal_async_whitebox.c -- MC/DC white-box driver for
- * wolfssl_local_AsyncSlotBusy in src/internal.c
+ * wolfssl_local_AsyncSlotBusy and wolfSSL_AsyncPush in src/internal.c
  *
  * Copyright (C) 2006-2026 wolfSSL Inc.
  *
@@ -20,9 +20,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1335, USA
  */
 
-/* The record layer pops ssl->asyncDev only when it is empty or holds one of
- * the cipher's own devices. From the API an event is never pending while the
- * cipher has no object of that type, so those operands are paired here. */
+/* From the API, no event is pending while the cipher has no object of that
+ * type, and wolfSSL_AsyncPush() never meets an occupied slot. The rows here
+ * reach both. */
 
 #include <wolfssl/options.h>
 
@@ -34,6 +34,8 @@
     !defined(NO_TLS)
 
 static WOLFSSL g_ssl;
+static WOLFSSL_CTX g_ctx;
+static WC_ASYNC_DEV g_queued;
 static WC_ASYNC_DEV g_other;
 #if defined(BUILD_AES) || defined(BUILD_AESGCM)
 static Aes g_aes;
@@ -41,6 +43,8 @@ static Aes g_aes;
 #ifdef BUILD_DES3
 static Des3 g_des3;
 #endif
+static int g_rows;
+static int g_failed;
 
 typedef struct {
     WC_ASYNC_DEV* slot;  /* ssl->asyncDev */
@@ -50,10 +54,17 @@ typedef struct {
     const char* what;
 } Row;
 
-int main(void)
+static void wb_check(int ok, const char* what)
 {
-    int failed = 0;
-    int rows = 0;
+    if (!ok) {
+        printf("internal async white-box: row \"%s\" failed\n", what);
+        g_failed++;
+    }
+    g_rows++;
+}
+
+static void wb_slot_busy_rows(void)
+{
     size_t i;
     Ciphers cipher;
     const Row tbl[] = {
@@ -80,17 +91,62 @@ int main(void)
             cipher.des3 = &g_des3;
     #endif
         g_ssl.asyncDev = tbl[i].slot;
-        if (wolfssl_local_AsyncSlotBusy(&g_ssl, &cipher) != tbl[i].busy) {
-            printf("internal async white-box: row \"%s\" failed\n",
-                   tbl[i].what);
-            failed++;
-        }
-        rows++;
+        wb_check(wolfssl_local_AsyncSlotBusy(&g_ssl, &cipher) == tbl[i].busy,
+                 tbl[i].what);
     }
     g_ssl.asyncDev = NULL;
+}
 
-    printf("internal async white-box: %d rows%s\n", rows,
-           (failed != 0) ? ", with failures" : "");
+/* A rejected push leaves the slot and the queue as they were. */
+static void wb_push_rows(void)
+{
+    WOLF_EVENT_QUEUE* queue = &g_ctx.event_queue;
+
+    if (wolfEventQueue_Init(queue) != 0) {
+        wb_check(0, "event queue init");
+        return;
+    }
+    g_ssl.ctx = &g_ctx;
+    g_ssl.asyncDev = NULL;
+
+    wb_check(wolfSSL_AsyncPush(NULL, &g_queued) ==
+                 WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+             "push without ssl");
+    wb_check(wolfSSL_AsyncPush(&g_ssl, NULL) ==
+                 WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+             "push without device");
+
+    wb_check((wolfSSL_AsyncInit(&g_ssl, &g_queued, 0) == 0) &&
+             (wolfSSL_AsyncPush(&g_ssl, &g_queued) ==
+                 WC_NO_ERR_TRACE(WC_PENDING_E)) &&
+             (g_ssl.asyncDev == &g_queued) &&
+             (wolfEventQueue_Count(queue) == 1),
+             "push into empty slot");
+    wb_check((wolfSSL_AsyncInit(&g_ssl, &g_other, 0) == 0) &&
+             (wolfSSL_AsyncPush(&g_ssl, &g_other) ==
+                 WC_NO_ERR_TRACE(BAD_STATE_E)) &&
+             (g_ssl.asyncDev == &g_queued) &&
+             (wolfEventQueue_Count(queue) == 1),
+             "push over another device's event");
+    wb_check((wolfSSL_AsyncPush(&g_ssl, &g_queued) ==
+                 WC_NO_ERR_TRACE(BAD_STATE_E)) &&
+             (g_ssl.asyncDev == &g_queued) &&
+             (wolfEventQueue_Count(queue) == 1),
+             "push of the queued event again");
+
+    (void)wolfEventQueue_Remove(queue, &g_queued.event);
+    g_ssl.asyncDev = NULL;
+    g_ssl.ctx = NULL;
+    wolfEventQueue_Free(queue);
+}
+
+int main(void)
+{
+    wb_slot_busy_rows();
+    wb_push_rows();
+
+    printf("internal async white-box: %d rows%s\n", g_rows,
+           (g_failed != 0) ? ", with failures" : "");
     return 0;
 }
 
