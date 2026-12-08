@@ -100,7 +100,7 @@ typedef struct ChaCha {
 #endif
     WC_BITFIELD keySet:1;                    /* set to 1 once a key is set */
     WC_BITFIELD cntExhausted:1;      /* block 0xFFFFFFFF of this IV is used */
-    WC_BITFIELD isXChacha:1;         /* carry the block counter into X[13] */
+    WC_BITFIELD cntCarry:1;          /* carry the block counter into X[13] */
 #ifdef WOLF_CRYPTO_CB
     /* X[] holds expanded state, but a device is handed a plaintext key, so
      * keep a copy as Aes.devKey does. Set by wc_Chacha_SetKey_ex(). */

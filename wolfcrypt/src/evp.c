@@ -8560,6 +8560,8 @@ void wolfSSL_EVP_init(void)
                     WOLFSSL_MSG("wc_Chacha_SetIV() failed");
                     return WOLFSSL_FAILURE;
                 }
+                /* OpenSSL carries the 32-bit counter into the next IV word */
+                ctx->cipher.chacha.cntCarry = 1;
             }
         }
 #endif

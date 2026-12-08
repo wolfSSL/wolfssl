@@ -153,7 +153,7 @@ int wc_Chacha_SetIV(ChaCha* ctx, const byte* inIv, word32 counter)
     ctx->left = 0; /* resets state */
     ctx->nextBlock = counter;
     ctx->cntExhausted = 0;
-    ctx->isXChacha = 0;
+    ctx->cntCarry = 0;
 
 #ifdef WOLFSSL_ARM_CHACHA_NEON_FALLBACK
     if (chacha_use_neon())
@@ -656,12 +656,12 @@ int wc_Chacha_Process(ChaCha* ctx, byte* output, const byte* input,
     /* An unused counter of 0 leaves 2^32 blocks, more than one call needs. */
     avail = ctx->cntExhausted ? 0U : (0U - ctx->nextBlock);
     if ((ctx->cntExhausted || (ctx->nextBlock != 0)) && (blocks > avail)) {
-        if (!ctx->isXChacha ||
+        if (!ctx->cntCarry ||
                 (ctx->X[CHACHA_MATRIX_CNT_IV + 1] == 0xFFFFFFFFU)) {
             ret = CHACHA_POLY_OVERFLOW;
         }
         else {
-            /* XChaCha has a 64-bit counter: use up this word, then carry. */
+            /* A 64-bit counter: use up this word, then carry. */
             firstSz = ctx->left + (avail * CHACHA_CHUNK_BYTES);
             ret = Chacha_ProcessInternal(ctx, output, input, firstSz);
             if (ret == 0) {
@@ -806,7 +806,7 @@ int wc_XChacha_SetKey(ChaCha *ctx,
     #endif
         return ret;
     }
-    ctx->isXChacha = 1;
+    ctx->cntCarry = 1;
 
     ForceZero(k, sizeof k);
     ForceZero(iv, sizeof iv);

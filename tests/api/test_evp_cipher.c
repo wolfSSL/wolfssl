@@ -2047,6 +2047,80 @@ int test_wolfssl_EVP_chacha20(void)
     return EXPECT_RESULT();
 }
 
+/* Expected output is from OpenSSL 3.6.3: the 32-bit counter carries into the
+ * next IV word instead of wrapping to block 0. */
+int test_wolfssl_EVP_chacha20_counter_carry(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CHACHA)
+    static const byte key[CHACHA_MAX_KEY_SZ] = { 0 };
+    static const byte plain[2 * CHACHA_CHUNK_BYTES] = { 0 };
+    static const byte iv32[WOLFSSL_EVP_CHACHA_IV_BYTES] = {
+        0xff, 0xff, 0xff, 0xff
+    };
+    static const byte iv64[WOLFSSL_EVP_CHACHA_IV_BYTES] = {
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    };
+    static const byte expected[2 * CHACHA_CHUNK_BYTES] = {
+        0xac, 0xe4, 0xcd, 0x09, 0xe2, 0x94, 0xd1, 0x91,
+        0x2d, 0x4a, 0xd2, 0x05, 0xd0, 0x6f, 0x95, 0xd9,
+        0xc2, 0xf2, 0xbf, 0xcf, 0x45, 0x3e, 0x87, 0x53,
+        0xf1, 0x28, 0x76, 0x5b, 0x62, 0x21, 0x5f, 0x4d,
+        0x92, 0xc7, 0x4f, 0x2f, 0x62, 0x6c, 0x6a, 0x64,
+        0x0c, 0x0b, 0x12, 0x84, 0xd8, 0x39, 0xec, 0x81,
+        0xf1, 0x69, 0x62, 0x81, 0xda, 0xfc, 0x3e, 0x68,
+        0x45, 0x93, 0x93, 0x70, 0x23, 0xb5, 0x8b, 0x1d,
+        0x3d, 0xb4, 0x1d, 0x3a, 0xa0, 0xd3, 0x29, 0x28,
+        0x5d, 0xe6, 0xf2, 0x25, 0xe6, 0xe2, 0x4b, 0xd5,
+        0x9c, 0x9a, 0x17, 0x00, 0x69, 0x43, 0xd5, 0xc9,
+        0xb6, 0x80, 0xe3, 0x87, 0x3b, 0xdc, 0x68, 0x3a,
+        0x58, 0x19, 0x46, 0x98, 0x99, 0x98, 0x96, 0x90,
+        0xc2, 0x81, 0xcd, 0x17, 0xc9, 0x61, 0x59, 0xaf,
+        0x06, 0x82, 0xb5, 0xb9, 0x03, 0x46, 0x8a, 0x61,
+        0xf5, 0x02, 0x28, 0xcf, 0x09, 0x62, 0x2b, 0x5a
+    };
+    static const int splits[] = { 1, 63, 64, 65, 127 };
+    byte out[2 * CHACHA_CHUNK_BYTES];
+    EVP_CIPHER_CTX* ctx = NULL;
+    int outSz = 0;
+    int outSz2 = 0;
+    int i;
+
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_chacha20(), NULL, key, iv32),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &outSz, plain, sizeof(plain)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(outSz, sizeof(plain));
+    ExpectBufEQ(out, expected, sizeof(expected));
+
+    for (i = 0; i < (int)(sizeof(splits) / sizeof(splits[0])); i++) {
+        XMEMSET(out, 0, sizeof(out));
+        ExpectIntEQ(EVP_EncryptInit_ex(ctx, NULL, NULL, NULL, iv32),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &outSz, plain, splits[i]),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(EVP_EncryptUpdate(ctx, out + splits[i], &outSz2, plain,
+            (int)sizeof(plain) - splits[i]), WOLFSSL_SUCCESS);
+        ExpectIntEQ(outSz + outSz2, sizeof(plain));
+        ExpectBufEQ(out, expected, sizeof(expected));
+    }
+
+    /* OpenSSL wraps the 64-bit counter to 0 and repeats keystream: refuse. */
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, NULL, NULL, NULL, iv64),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &outSz, plain,
+        CHACHA_CHUNK_BYTES), WOLFSSL_SUCCESS);
+    out[0] = 0xA5;
+    ExpectIntNE(EVP_EncryptUpdate(ctx, out, &outSz, plain, 1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(out[0], 0xA5);
+
+    EVP_CIPHER_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfssl_EVP_chacha20_poly1305(void)
 {
     EXPECT_DECLS;
