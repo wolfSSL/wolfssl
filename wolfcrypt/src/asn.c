@@ -27356,15 +27356,16 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
 exit_pcr:
 #endif
 
+    /* report the unsupported critical extension before date error */
+    if (cert->criticalExt != 0)
+        return cert->criticalExt;
+
     if (cert->badDate != 0) {
         if (verify != VERIFY_SKIP_DATE) {
             return cert->badDate;
         }
         WOLFSSL_MSG_CERT_LOG("Date error: Verify option is skipping");
     }
-
-    if (cert->criticalExt != 0)
-        return cert->criticalExt;
 
     return ret;
 }

@@ -20673,6 +20673,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     unsigned long peerVerifyRet = ssl->peerVerifyRet;
                 #endif
                     int skipAddCA = 0;
+                    int chainDateErr = 0;
                 #ifdef WOLFSSL_ALT_CERT_CHAINS
                     int foreignRoot = 0;
                 #endif
@@ -20740,6 +20741,13 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     }
                 #endif
+                    /* Save date errors for after after key, revocation, and
+                     * usage errors. */
+                    if (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E) ||
+                            ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
+                        chainDateErr = ret;
+                        ret = 0;
+                    }
                     if (ret == 0 || ret == WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN)) {
                         ret = ProcessPeerCertCheckKey(ssl, args);
                     }
@@ -21047,7 +21055,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     preCbRet = ret;
                     if (heldCrlRet != 0)
                         caIsTemp = 1;
-                    ret = DoVerifyCallbackHeldCrl(ssl, args, ret, &heldCrlRet);
+                    /* A certificate with a held date error has not verified,
+                     * so it is not reported as a success. */
+                    if (ret != 0 || heldCrlRet != 0 || chainDateErr == 0) {
+                        ret = DoVerifyCallbackHeldCrl(ssl, args, ret,
+                                &heldCrlRet);
+                    }
                     if (ret == 0 && preCbRet != 0)
                         caIsTemp = 1;
                     if (ret == 0 && args->dCert->ca != NULL &&
@@ -21055,6 +21068,23 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         caIsTemp = 1;
                     if (CrlErrWaived(ssl, ret))
                         ret = ssl->error = 0;
+
+                    /* report the date error to verify callback */
+                    if (ret == 0 && chainDateErr != 0) {
+                    #if defined(OPENSSL_EXTRA) || \
+                        defined(OPENSSL_EXTRA_X509_SMALL)
+                        /* Return first cert error here */
+                        if (ssl->peerVerifyRet == 0) {
+                            ssl->peerVerifyRet =
+                                (unsigned long)GetX509Error(chainDateErr);
+                        }
+                    #endif
+                        ret = DoVerifyCallback(SSL_CM(ssl), ssl, chainDateErr,
+                                args);
+                        /* Accepted for this handshake only. */
+                        if (ret == 0)
+                            caIsTemp = 1;
+                    }
                 #if defined(HAVE_OCSP) && defined(HAVE_CRL) && \
                     (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
                      defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
