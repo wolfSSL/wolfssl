@@ -15,6 +15,8 @@
     \param raw Buffer for entropy
     \param cnt Bytes to retrieve
 
+    \note Thread safety: Safe to call from multiple threads.
+
     _Example_
     \code
     byte raw[32];
@@ -55,6 +57,8 @@ int wc_Entropy_GetRawEntropy(unsigned char* raw, int cnt);
     \param entropy Buffer for entropy (may be NULL if len is 0)
     \param len Buffer size in bytes; if 0, primes the source and reports
     its state without sampling
+
+    \note Thread safety: Safe to call from multiple threads.
 
     _Example_
     \code
@@ -121,6 +125,8 @@ int wc_Entropy_Get(int bits, unsigned char* entropy, word32 len);
     \return  Negative Other failure: SHA-3 setup or health-test internal
     error.
 
+    \note Thread safety: Safe to call from multiple threads.
+
     _Example_
     \code
     int ret = wc_Entropy_OnDemandTest();
@@ -160,6 +166,8 @@ int wc_Entropy_OnDemandTest(void);
     \return ENTROPY_APT_PERMANENT_E Adaptive proportion test triggered the
     cutoff latch
     \return BAD_MUTEX_E When unable to lock mutex
+
+    \note Thread safety: Safe to call from multiple threads.
 
     _Example_
     \code

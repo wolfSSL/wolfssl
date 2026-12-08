@@ -1037,6 +1037,9 @@ int wc_ecc_point_is_at_infinity(ecc_point *p);
     \param map If non-zero maps the point back to affine coordinates,
     otherwise it's left in jacobian-montgomery form.
 
+    \note Thread safety: Safe to call from multiple threads with distinct point
+    and result objects.
+
     _Example_
     \code
     ecc_point* base;
@@ -2732,6 +2735,8 @@ int wc_ecc_set_flags(ecc_key* key, word32 flags);
 
     \return none No returns
 
+    \note Thread safety: Safe to call from multiple threads.
+
     _Example_
     \code
     wc_ecc_fp_init();
@@ -3378,6 +3383,8 @@ int wc_ecc_import_point_der_ex(const byte* in, word32 inLen,
     \param oidSum OID sum
     \param oid OID buffer pointer
     \param oidSz OID size pointer
+
+    \note Thread safety: Safe to call from multiple threads.
 
     _Example_
     \code
