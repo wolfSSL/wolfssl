@@ -495,6 +495,16 @@ static WC_INLINE cpuid_flags_t mldsa_cpuid_flags(void)
     #define SHA3_USE_AVX2(f)    0
 #endif
 
+/* Single-block Keccak selection, in the same order as sha3.c: BMI2 ahead of
+ * AVX2, unless WOLFSSL_SHA3_AVX2 asks for AVX2 first. The BMI2 block uses
+ * general registers only, so it also needs no vector-register save. Callers
+ * test this, then IS_INTEL_BMI2(), then fall back to the C block. */
+#if defined(WOLFSSL_SHA3_AVX2)
+    #define MLDSA_SHA3_USE_AVX2(f)  SHA3_USE_AVX2(f)
+#else
+    #define MLDSA_SHA3_USE_AVX2(f)  (SHA3_USE_AVX2(f) && !IS_INTEL_BMI2(f))
+#endif
+
 /* AVX2 NTT/invNTT flavor selection: the non-full AVX2 NTT/invNTT keep the
  * NTT-domain coefficients in a permuted (lane-interleaved) order that only
  * the non-full AVX2 consumers understand, whereas the full variants and the
@@ -1117,7 +1127,7 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
         dataLen -= WC_SHA3_256_COUNT * 8;
         data    += WC_SHA3_256_COUNT * 8;
 #ifndef WC_SHA3_NO_ASM
-        if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
+        if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
             int svr_ret = SAVE_VECTOR_REGISTERS2();
             if (svr_ret != 0)
                 return svr_ret;
@@ -1135,7 +1145,7 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
         if (dataLen >= WC_SHA3_256_COUNT * 8) {
 #ifndef WC_SHA3_NO_ASM
             word32 n = dataLen / (WC_SHA3_256_COUNT * 8);
-            if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
+            if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
                 int svr_ret = SAVE_VECTOR_REGISTERS2();
                 if (svr_ret != 0)
                     return svr_ret;
@@ -1176,7 +1186,7 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
     }
 
 #ifndef WC_SHA3_NO_ASM
-    if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
+    if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
         int svr_ret = SAVE_VECTOR_REGISTERS2();
         if (svr_ret != 0)
             return svr_ret;
@@ -1324,7 +1334,7 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
         data2Len -= WC_SHA3_256_COUNT * 8 - data1Len;
         data2    += WC_SHA3_256_COUNT * 8 - data1Len;
 #ifndef WC_SHA3_NO_ASM
-        if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
+        if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
             int svr_ret = SAVE_VECTOR_REGISTERS2();
             if (svr_ret != 0)
                 return svr_ret;
@@ -1343,7 +1353,7 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
         if (data2Len >= WC_SHA3_256_COUNT * 8) {
 #ifndef WC_SHA3_NO_ASM
             word32 n = data2Len / (WC_SHA3_256_COUNT * 8);
-            if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
+            if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
                 int svr_ret = SAVE_VECTOR_REGISTERS2();
                 if (svr_ret != 0)
                     return svr_ret;
@@ -1388,7 +1398,7 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
     }
 
 #ifndef WC_SHA3_NO_ASM
-    if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
+    if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
         int svr_ret = SAVE_VECTOR_REGISTERS2();
         if (svr_ret != 0)
             return svr_ret;
@@ -1802,7 +1812,7 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
 
     for (; outBlocks > 0; outBlocks--) {
 #ifndef WC_SHA3_NO_ASM
-        if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
+        if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
             int svr_ret = SAVE_VECTOR_REGISTERS2();
             if (svr_ret != 0)
                 return svr_ret;
@@ -7521,7 +7531,7 @@ static int mldsa_sample_in_ball_ex(int level, wc_Shake* shake256,
                 if (k == MLDSA_GEN_C_BLOCK_BYTES) {
                     /* Generate a new block. */
 #ifndef WC_SHA3_NO_ASM
-                    if (SHA3_USE_AVX2(mldsa_cpuid_flags())) {
+                    if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
                         int svr_ret = SAVE_VECTOR_REGISTERS2();
                         if (svr_ret != 0)
                             return svr_ret;
