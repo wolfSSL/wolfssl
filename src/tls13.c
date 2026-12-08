@@ -3194,6 +3194,9 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
                      * at CIPHER_STATE_DO for the caller to re-invoke. */
                     return ret;
                 #else
+                #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                    ret = wolfSSL_AsyncCipherWaitCheck(asyncDev, ret);
+                #endif
                     ret = wc_AsyncWait(ret, asyncDev, event_flags);
                 #endif
                 }

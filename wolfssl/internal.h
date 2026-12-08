@@ -8568,6 +8568,8 @@ WOLFSSL_LOCAL void FreeKey(WOLFSSL* ssl, int type, void** pKey);
         #define WOLFSSL_ASYNC_CIPHER_POLL
         WOLFSSL_LOCAL int wolfSSL_AsyncCipherPollCheck(WOLFSSL* ssl,
             byte* state);
+        WOLFSSL_LOCAL int wolfSSL_AsyncCipherWaitCheck(
+            const WC_ASYNC_DEV* asyncDev, int ret);
     #endif
 #endif
 
