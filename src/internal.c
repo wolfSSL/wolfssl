@@ -18988,6 +18988,7 @@ static int DoVerifyCallbackIssuer(WOLFSSL* ssl, ProcPeerCertArgs* args,
     Signer* ca;
     buffer* next;
     WOLFSSL_X509_STORE_CTX* store = NULL;
+    byte* derCopy = NULL;
     WC_DECLARE_VAR(issuer, DecodedCert, 1, 0);
 
     if (args->issuerReported == certIdx + 1 || ssl->options.verifyNone ||
@@ -19017,7 +19018,6 @@ static int DoVerifyCallbackIssuer(WOLFSSL* ssl, ProcPeerCertArgs* args,
         return 0;
     }
     {
-        byte* derCopy = NULL;
         word32 derCopySz = 0;
         int copyRet = wolfssl_local_CopySignerDer(SSL_CM(ssl), ca, &derCopy,
             &derCopySz);
@@ -19044,7 +19044,7 @@ static int DoVerifyCallbackIssuer(WOLFSSL* ssl, ProcPeerCertArgs* args,
             });
         InitDecodedCert(issuer, derCopy, derCopySz, ssl->heap);
         ret = ParseCert(issuer, CA_TYPE, NO_VERIFY, SSL_CM(ssl));
-        XFREE(derCopy, SSL_CM(ssl)->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        /* derCopy is issuer->source until the decoded cert is freed. */
     }
     if (ret == 0) {
         args->dCert = issuer;
@@ -19077,6 +19077,7 @@ static int DoVerifyCallbackIssuer(WOLFSSL* ssl, ProcPeerCertArgs* args,
         ssl->peerVerifyRet = WOLFSSL_X509_V_ERR_CERT_REJECTED;
     FreeDecodedCert(issuer);
     WC_FREE_VAR_EX(issuer, ssl->heap, DYNAMIC_TYPE_DCERT);
+    XFREE(derCopy, SSL_CM(ssl)->heap, DYNAMIC_TYPE_TMP_BUFFER);
     return ret;
 }
 #endif
