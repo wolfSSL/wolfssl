@@ -2365,6 +2365,10 @@ struct DecodedCert {
     DNS_entry altNamePool[WC_ASN_MAX_ALTNAMES];
     word32    altNamePoolUsed;
 #endif
+#ifdef WOLFSSL_SYS_CA_CERTS
+    byte sysCaSide;                  /* side of the verifier, as a bit of a
+                                      * Signer's sysCaNoSides. 0 for none */
+#endif
 };
 
 /* Signer and CRL hashes come from CalcHashId*(). */
@@ -2401,6 +2405,9 @@ struct Signer {
     WC_BITFIELD authKeyIdSet:1;      /* true when authKeyIdHash holds the
                                       * AKID extension's keyId */
 #endif
+#endif
+#ifdef WOLFSSL_SYS_CA_CERTS
+    WC_BITFIELD sysCaNoSides:2;      /* sides that may not anchor to it */
 #endif
     const byte* publicKey;
     int     nameLen;

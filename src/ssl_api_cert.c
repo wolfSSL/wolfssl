@@ -3457,9 +3457,14 @@ WOLF_STACK_OF(WOLFSSL_X509) *wolfSSL_get0_verified_chain(const WOLFSSL *ssl)
             WOLFSSL_MSG("wolfSSL_X509_STORE_CTX_init error");
             err = 1;
         }
-        else if (wolfSSL_X509_verify_cert(storeCtx) <= 0) {
-            WOLFSSL_MSG("wolfSSL_X509_verify_cert error");
-            err = 1;
+        else {
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            storeCtx->sysCaSide = WOLFSSL_CA_SIDE(ssl->options.side);
+        #endif
+            if (wolfSSL_X509_verify_cert(storeCtx) <= 0) {
+                WOLFSSL_MSG("wolfSSL_X509_verify_cert error");
+                err = 1;
+            }
         }
     }
 
