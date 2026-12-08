@@ -29,12 +29,20 @@ int test_wc_SignatureGetSize_rsa(void);
 int test_wc_falcon_sign_verify(void);
 int test_wc_SignatureDecisionCoverage(void);
 int test_wc_SignatureFeatureCoverage(void);
+int test_wc_SignatureHashStrength(void);
+int test_wc_SignatureRsaNonBlock(void);
+int test_wc_SignatureEccNonBlock(void);
+int test_wc_SignatureGenerateHash_selfCheckWipe(void);
 
 #define TEST_SIGNATURE_DECLS                                       \
     TEST_DECL_GROUP("signature", test_wc_SignatureGetSize_ecc),    \
     TEST_DECL_GROUP("signature", test_wc_SignatureGetSize_rsa),    \
     TEST_DECL_GROUP("signature", test_wc_falcon_sign_verify),      \
     TEST_DECL_GROUP("signature", test_wc_SignatureDecisionCoverage), \
-    TEST_DECL_GROUP("signature", test_wc_SignatureFeatureCoverage)
+    TEST_DECL_GROUP("signature", test_wc_SignatureFeatureCoverage), \
+    TEST_DECL_GROUP("signature", test_wc_SignatureHashStrength), \
+    TEST_DECL_GROUP("signature", test_wc_SignatureRsaNonBlock), \
+    TEST_DECL_GROUP("signature", test_wc_SignatureEccNonBlock), \
+    TEST_DECL_GROUP("signature", test_wc_SignatureGenerateHash_selfCheckWipe)
 
 #endif /* WOLFCRYPT_TEST_SIGNATURE_H */

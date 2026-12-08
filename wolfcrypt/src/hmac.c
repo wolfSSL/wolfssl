@@ -696,6 +696,13 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
         return BAD_FUNC_ARG;
 #endif
 
+#ifdef WOLF_CRYPTO_CB
+    /* A crypto callback device is given the key length in hmac->keyLen, which
+     * is a word16. */
+    if (length > WOLFSSL_MAX_16BIT)
+        return BAD_FUNC_ARG;
+#endif
+
     heap = hmac->heap;
 #if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(6,0,0)
     /* if set key has already been run then make sure and free existing */
@@ -789,6 +796,7 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
 
 #ifdef WOLF_CRYPTO_CB
     hmac->keyRaw = key; /* use buffer directly */
+    /* Checked above to fit. */
     hmac->keyLen = (word16)length;
 #endif
 
