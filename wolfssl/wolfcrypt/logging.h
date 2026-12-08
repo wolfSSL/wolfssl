@@ -395,6 +395,19 @@ WOLFSSL_API void wolfSSL_SetLoggingPrefix(const char* prefix);
     #define WOLFSSL_BUFFER(b, l)      WC_DO_NOTHING
 #endif /* DEBUG_WOLFSSL && !WOLFSSL_DEBUG_ERRORS_ONLY */
 
+#ifdef WOLFSSL_DEBUG_TLS
+    /* Dumps the buffer with SHOW_SECRETS, otherwise logs only its length. */
+    #ifdef SHOW_SECRETS
+        #define WOLFSSL_DEBUG_TLS_SECRET(name, buf, sz) \
+            do { WOLFSSL_MSG(name); WOLFSSL_BUFFER(buf, sz); } while (0)
+    #elif defined(XVSNPRINTF) && !defined(NO_WOLFSSL_MSG_EX)
+        #define WOLFSSL_DEBUG_TLS_SECRET(name, buf, sz) \
+            WOLFSSL_MSG_EX(name " (%lu bytes)", (unsigned long)(sz))
+    #else
+        #define WOLFSSL_DEBUG_TLS_SECRET(name, buf, sz) WOLFSSL_MSG(name)
+    #endif
+#endif
+
 /* A special case of certificate-related debug AND regular debug.
  * WOLFSSL_MSG_CERT_LOG will always print during DEBUG_WOLFSSL
  * even if cert debugging disabled with NO_WOLFSSL_DEBUG_CERTS.

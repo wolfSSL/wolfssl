@@ -194,6 +194,117 @@ int test_tls13_record_callback_dispatch(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DEBUG_TLS) && defined(DEBUG_WOLFSSL) && \
+    !defined(WOLFSSL_DEBUG_ERRORS_ONLY) && !defined(SHOW_SECRETS) && \
+    defined(XVSNPRINTF) && !defined(NO_WOLFSSL_MSG_EX) && \
+    !defined(HAVE_VALGRIND)
+#define TEST_TLS13_DEBUG_NO_SECRETS
+#define TLS13_DEBUG_LOG_SZ (512 * 1024)
+static char* tls13DebugLog;
+static word32 tls13DebugLogSz;
+static int tls13DebugLogFull;
+
+/* Keeps only WOLFSSL_BUFFER hex lines (they start with a tab) and the
+ * secret-length messages. */
+static void test_tls13_debug_log_cb(const int logLevel,
+    const char* const logMessage)
+{
+    word32 len = (word32)XSTRLEN(logMessage);
+
+    (void)logLevel;
+    if (tls13DebugLog == NULL || (logMessage[0] != '\t' &&
+            XSTRSTR(logMessage, " bytes)") == NULL)) {
+        return;
+    }
+    if (tls13DebugLogSz + len + 2 > TLS13_DEBUG_LOG_SZ) {
+        tls13DebugLogFull = 1;
+        return;
+    }
+    XMEMCPY(tls13DebugLog + tls13DebugLogSz, logMessage, len);
+    tls13DebugLogSz += len;
+    tls13DebugLog[tls13DebugLogSz++] = '\n';
+    tls13DebugLog[tls13DebugLogSz] = '\0';
+}
+
+/* Returns 1 when the first 8 bytes of buf appear as WOLFSSL_BUFFER hex. */
+static int test_tls13_debug_logged(const byte* buf)
+{
+    char hex[3 * 8 + 1];
+    int i;
+
+    for (i = 0; i < 8; i++) {
+        (void)XSNPRINTF(hex + (3 * i), sizeof(hex) - (size_t)(3 * i),
+            "%02x ", buf[i]);
+    }
+    hex[(3 * 8) - 1] = '\0';
+    return XSTRSTR(tls13DebugLog, hex) != NULL;
+}
+#endif
+
+/* With WOLFSSL_DEBUG_TLS a TLS 1.3 handshake and record exchange only log the
+ * length of the key exchange secret, traffic keys and plaintext unless
+ * SHOW_SECRETS is defined. */
+int test_tls13_debug_no_secrets(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_DEBUG_NO_SECRETS
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx io;
+    static const byte message[] = {
+        0x5a, 0xd1, 0x3c, 0x97, 0x0e, 0x6b, 0xf2, 0x48,
+        0x81, 0x2d, 0xc4, 0x7f, 0x13, 0xa6, 0x59, 0xe0
+    };
+    byte received[sizeof(message)];
+    wolfSSL_Logging_cb prevCb = wolfSSL_GetLoggingCb();
+
+    XMEMSET(&io, 0, sizeof(io));
+    tls13DebugLogSz = 0;
+    tls13DebugLogFull = 0;
+    tls13DebugLog = (char*)XMALLOC(TLS13_DEBUG_LOG_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectNotNull(tls13DebugLog);
+    if (tls13DebugLog != NULL)
+        tls13DebugLog[0] = '\0';
+    ExpectIntEQ(wolfSSL_SetLoggingCb(test_tls13_debug_log_cb), 0);
+
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_write(ssl_c, message, sizeof(message)),
+        sizeof(message));
+    ExpectIntEQ(wolfSSL_read(ssl_s, received, sizeof(received)),
+        sizeof(received));
+    ExpectBufEQ(received, message, sizeof(message));
+
+    (void)wolfSSL_SetLoggingCb(prevCb);
+
+    ExpectIntEQ(tls13DebugLogFull, 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_tls13_debug_logged(ssl_c->keys.client_write_key),
+            0);
+        ExpectIntEQ(test_tls13_debug_logged(ssl_c->keys.server_write_key),
+            0);
+        ExpectIntEQ(test_tls13_debug_logged(message), 0);
+        ExpectNotNull(XSTRSTR(tls13DebugLog, "KE Secret ("));
+        ExpectNotNull(XSTRSTR(tls13DebugLog, "Provisioning ENCRYPT key ("));
+        ExpectNotNull(XSTRSTR(tls13DebugLog, "Data to encrypt ("));
+        ExpectNotNull(XSTRSTR(tls13DebugLog, "Decrypted data ("));
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    XFREE(tls13DebugLog, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    tls13DebugLog = NULL;
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A version-flexible client cannot start or write 0-RTT if its explicitly
  * selected maximum is below its minimum. No ClientHello should be queued. */
 int test_tls13_version_range(void)

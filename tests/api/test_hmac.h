@@ -53,6 +53,7 @@ int test_wc_HmacSetKey_KeyLenLimit(void);
 int test_wc_HmacNoSwKey_CryptoCb(void);
 int test_wc_HKDF_NullKeyEdgeCases(void);
 int test_wc_Tls13_HKDF_Extract_ZeroLenIkm(void);
+int test_wc_KdfDebugNoSecrets(void);
 int test_wc_HmacGenerate(void);
 int test_wc_HmacGenerate_HashTypes(void);
 int test_wc_HmacGenerate_CryptoCb(void);
@@ -88,6 +89,7 @@ int test_wc_HmacGenerate_CryptoCb_OneShot(void);
     TEST_DECL_GROUP("hmac", test_wc_HmacNoSwKey_CryptoCb), \
     TEST_DECL_GROUP("hmac", test_wc_HKDF_NullKeyEdgeCases), \
     TEST_DECL_GROUP("hmac", test_wc_Tls13_HKDF_Extract_ZeroLenIkm), \
+    TEST_DECL_GROUP("hmac", test_wc_KdfDebugNoSecrets),     \
     TEST_DECL_GROUP("hmac", test_wc_HmacGenerate),          \
     TEST_DECL_GROUP("hmac", test_wc_HmacGenerate_HashTypes), \
     TEST_DECL_GROUP("hmac", test_wc_HmacGenerate_CryptoCb), \
