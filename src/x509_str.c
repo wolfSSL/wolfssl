@@ -664,6 +664,126 @@ static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
     return ret;
 }
 
+#if defined(WOLFSSL_CHAIN_CA_DATES) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL))
+/* One handshake-local date override for the issuer the chain builder
+ * supplied. Returns 1 when link is filled. */
+static int X509StoreChainCaLink(WOLFSSL_X509* issuer, ChainCADate* link)
+{
+    const byte* before;
+    const byte* after;
+    word32 nBefore;
+    word32 nAfter;
+
+    /* The signer table files the CA under GetHashId() of the subject key
+     * id. With no subject key id, ParseCertRelative files it under
+     * CalcHashId() of the public key. SM2/SM3 hashes the last 65 bytes. */
+    if (issuer == NULL || issuer->pubKey.buffer == NULL ||
+            issuer->pubKey.length <= 0)
+        return 0;
+    XMEMSET(link, 0, sizeof(*link));
+    if (issuer->subjKeyIdSet && issuer->subjKeyId != NULL &&
+            issuer->subjKeyIdSz > 0) {
+        if (GetHashId(issuer->subjKeyId, (int)issuer->subjKeyIdSz, link->hash,
+                HashIdAlg((word32)issuer->sigOID)) != 0)
+            return 0;
+    }
+    else if (issuer->sigOID == CTC_SM3wSM2) {
+        if (issuer->pubKey.length < 65)
+            return 0;
+        if (CalcHashId_ex(issuer->pubKey.buffer + issuer->pubKey.length - 65,
+                65, link->hash, HashIdAlg((word32)issuer->sigOID)) != 0)
+            return 0;
+    }
+    else if (CalcHashId_ex(issuer->pubKey.buffer,
+            (word32)issuer->pubKey.length, link->hash,
+            HashIdAlg((word32)issuer->sigOID)) != 0) {
+        return 0;
+    }
+    if (CalcHashId(issuer->pubKey.buffer, (word32)issuer->pubKey.length,
+            link->keyHash) != 0)
+        return 0;
+    before = wolfSSL_X509_notBefore(issuer);
+    after = wolfSSL_X509_notAfter(issuer);
+    if (before == NULL || after == NULL)
+        return 0;
+    nBefore = (word32)issuer->notBefore.length + 2;
+    nAfter = (word32)issuer->notAfter.length + 2;
+    if (nBefore > sizeof(link->validity.notBefore) ||
+            nAfter > sizeof(link->validity.notAfter))
+        return 0;
+    XMEMCPY(link->validity.notBefore, before, nBefore);
+    XMEMCPY(link->validity.notAfter, after, nAfter);
+    /* This is the issuer of this link. The CAs above it are checked when
+     * the chain builder verifies them. */
+    link->linkOnly = 1;
+    return 1;
+}
+
+/* A signer for this verification only. The cached signer keeps the old
+ * certificate. The caller frees *out. */
+static int X509StoreLocalIssuer(WOLFSSL_X509_STORE_CTX* ctx,
+    WOLFSSL_X509* issuer, Signer** out)
+{
+    DecodedCert* cert = NULL;
+    Signer* signer = NULL;
+    DerBuffer* der = NULL;
+    void* heap;
+    int ret = 0;
+
+    *out = NULL;
+    if (ctx == NULL || ctx->store == NULL || ctx->store->cm == NULL ||
+            issuer == NULL || issuer->derCert == NULL ||
+            issuer->derCert->buffer == NULL)
+        return BAD_FUNC_ARG;
+    heap = ctx->store->cm->heap;
+    cert = (DecodedCert*)XMALLOC(sizeof(DecodedCert), heap,
+        DYNAMIC_TYPE_DCERT);
+    if (cert == NULL)
+        return MEMORY_E;
+    InitDecodedCert(cert, issuer->derCert->buffer, issuer->derCert->length,
+        heap);
+    cert->noX509Name = 1;
+    ret = ParseCert(cert, CA_TYPE, NO_VERIFY, NULL);
+    if (ret == 0)
+        ret = AllocDer(&der, issuer->derCert->length, issuer->derCert->type,
+            heap);
+    if (ret == 0) {
+        XMEMCPY(der->buffer, issuer->derCert->buffer, issuer->derCert->length);
+        signer = MakeSigner(heap);
+        if (signer == NULL)
+            ret = MEMORY_E;
+    }
+    if (ret == 0)
+        ret = FillSigner(signer, cert, WOLFSSL_TEMP_CA, der);
+    if (ret != 0) {
+        if (signer != NULL)
+            FreeSigner(signer, heap);
+        signer = NULL;
+    }
+    FreeDer(&der);
+    FreeDecodedCert(cert);
+    XFREE(cert, heap, DYNAMIC_TYPE_DCERT);
+    *out = signer;
+    return ret;
+}
+#endif
+
+/* 1 when err is not a certificate verdict a callback may accept. */
+static int X509StoreFatalVerifyErr(int err)
+{
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    /* A lock failure or a path that is too long comes from the cached-CA
+     * date walk. Stop the search. Another error, including a signature
+     * algorithm that does not match this candidate, tries the next issuer. */
+    return err == WC_NO_ERR_TRACE(BAD_MUTEX_E) ||
+        err == WC_NO_ERR_TRACE(MAX_CHAIN_ERROR);
+#else
+    (void)err;
+    return 0;
+#endif
+}
+
 /* Verify ctx->current_cert against the store.
  *
  * <cbRejected> is an out-parameter, never NULL. It is set to 1 when the
@@ -674,23 +794,118 @@ static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
  *
  * A caller must stop chain building when it is set: a veto must not be turned
  * into a retry with another issuer, and must not be cleared by the
- * partial-chain fallback in wolfSSL_X509_verify_cert(). */
+ * partial-chain fallback in wolfSSL_X509_verify_cert().
+ *
+ * chainIssuer is the certificate the chain builder supplied for this link.
+ * It is NULL when the store selects the issuer. It is not owned. */
 static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
-        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
+        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb, WOLFSSL_X509* chainIssuer)
 {
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
     int crlRet = 0;
     int datesChecked = 0;
     int accepted = 0; /* callback accepted a cert that verified */
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    int issuerDate = 0;
+    int dateCheck = 0;
+    time_t atTime = 0;
+    const struct ChainCADate* caDates = NULL;
+    ChainCADate chainCaLink;
+    int cachedDateErrs[WOLFSSL_MAX_CHAIN_DEPTH];
+    int cachedDateCount = 0;
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    Signer* localIssuer = NULL;
+    Signer* verifyExtra = NULL;
+#endif
+#endif
     WOLFSSL_ENTER("X509StoreVerifyCert");
 
     *cbRejected = 0;
 
     if (ctx->current_cert != NULL && ctx->current_cert->derCert != NULL) {
-        ret = CM_VerifyBuffer_ex(ctx->store->cm,
-                    ctx->current_cert->derCert->buffer, ctx->extraCa,
+#ifdef WOLFSSL_CHAIN_CA_DATES
+#if defined(USE_WOLF_VALIDDATE) && defined(OPENSSL_EXTRA)
+        {
+            WOLFSSL_X509_VERIFY_PARAM* param = NULL;
+
+            if (ctx->param != NULL)
+                param = ctx->param;
+            else if (ctx->store != NULL && ctx->store->param != NULL)
+                param = ctx->store->param;
+            if (param != NULL) {
+                if ((param->flags & WOLFSSL_NO_CHECK_TIME) != 0)
+                    dateCheck = 1;
+                else if ((param->flags & WOLFSSL_USE_CHECK_TIME) != 0 &&
+                        param->check_time != 0) {
+                    dateCheck = 2;
+                    atTime = param->check_time;
+                }
+            }
+        }
+#endif
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        verifyExtra = ctx->extraCa;
+        if (X509StoreChainCaLink(chainIssuer, &chainCaLink)) {
+            int localRet;
+
+            caDates = &chainCaLink;
+            /* The supplied issuer can carry a restriction the cached
+             * signer does not. Use it for this verification. A failure
+             * here must not fall back to the cached certificate. */
+            localRet = X509StoreLocalIssuer(ctx, chainIssuer,
+                &localIssuer);
+            if (localRet != 0)
+                return localRet;
+            XMEMCPY(chainCaLink.nameHash, localIssuer->subjectNameHash,
+                SIGNER_DIGEST_SIZE);
+            localIssuer->next = verifyExtra;
+            verifyExtra = localIssuer;
+        }
+#endif
+#endif
+        {
+#ifdef WOLFSSL_CHAIN_CA_DATES
+            struct CM_VerifyDateOpts dateOpts;
+
+            XMEMSET(&dateOpts, 0, sizeof(dateOpts));
+            dateOpts.dateCheck = dateCheck;
+            dateOpts.atTime = atTime;
+            dateOpts.caDates = caDates;
+            dateOpts.caDateOut = &issuerDate;
+            dateOpts.dateErrs = cachedDateErrs;
+            dateOpts.dateErrCap = WOLFSSL_MAX_CHAIN_DEPTH;
+            dateOpts.dateErrCount = &cachedDateCount;
+#endif
+            ret = CM_VerifyBuffer_ex(ctx->store->cm,
+                    ctx->current_cert->derCert->buffer,
+#if defined(WOLFSSL_CHAIN_CA_DATES) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL))
+                    verifyExtra,
+#else
+                    ctx->extraCa,
+#endif
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet,
+#ifdef WOLFSSL_CHAIN_CA_DATES
+                    &dateOpts
+#else
+                    NULL
+#endif
+                    );
+        }
+#if defined(WOLFSSL_CHAIN_CA_DATES) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL))
+        if (localIssuer != NULL) {
+            localIssuer->next = NULL;
+            FreeSigner(localIssuer, ctx->store->cm->heap);
+            localIssuer = NULL;
+        }
+#endif
+        /* A lock or length failure from the cached-CA walk is already
+         * fatal inside the CertManager. Keep it fatal here: no callback
+         * and no issuer retry. */
+        if (X509StoreFatalVerifyErr(ret))
+            return ret;
         datesChecked = (ret == WOLFSSL_SUCCESS) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
             (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
@@ -719,6 +934,17 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
     #ifndef NO_ASN_TIME
         /* update return value with any date validation overrides */
         ret = X509StoreVerifyCertDate(ctx, ret);
+        #ifdef WOLFSSL_CHAIN_CA_DATES
+        /* The override above looks only at the certificate just verified.
+         * A passing certificate takes the issuer date error as its result,
+         * so the callback sees that error. A failing certificate keeps its
+         * own error. issuerDate is shown only if the callback accepts it. */
+        if (issuerDate != 0 && (ret == WC_NO_ERR_TRACE(WOLFSSL_SUCCESS) ||
+                ret == 0)) {
+            ret = issuerDate;
+            issuerDate = 0;
+        }
+        #endif
     #endif
         SetupStoreCtxError(ctx, ret);
         if (verifyCb != NULL) {
@@ -733,6 +959,32 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
             if (X509StoreCallVerifyCb(ctx, verifyCb, ret >= 0 ? 1 : 0) == 1) {
                 accepted = (ret >= 0);
                 ret = WOLFSSL_SUCCESS;
+            #ifdef WOLFSSL_CHAIN_CA_DATES
+                {
+                    int caNext = 0;
+
+                    /* The callback accepted this certificate. A date error on
+                     * a cached chain CA is a separate decision, as on the TLS
+                     * and CertManager paths. Each cached CA is its own. */
+                    if (issuerDate != 0) {
+                        SetupStoreCtxError(ctx, issuerDate);
+                        if (X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1)
+                            ret = issuerDate;
+                        else
+                            caNext = 1;
+                    }
+                    else if (cachedDateCount > 0)
+                        caNext = 1;
+                    while (ret == WOLFSSL_SUCCESS && caNext < cachedDateCount) {
+                        SetupStoreCtxError(ctx, cachedDateErrs[caNext]);
+                        if (X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1) {
+                            ret = cachedDateErrs[caNext];
+                            break;
+                        }
+                        caNext++;
+                    }
+                }
+            #endif
             }
             else if (ret >= 0 && ctx->verify_cb != NULL) {
                 /* Returning 0 must reject a chain the cert manager accepted. */
@@ -1251,7 +1503,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     &depth, origDepth);
                 continue;
             }
-            ret = X509StoreVerifyCert(ctx, &cbRejected, verifyCb);
+            ret = X509StoreVerifyCert(ctx, &cbRejected, verifyCb, issuer);
+            if (X509StoreFatalVerifyErr(ret))
+                goto exit;
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
                  * looking for another issuer: the decision is the
@@ -1319,7 +1573,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 ret = WOLFSSL_FAILURE;
                 goto exit;
             }
-            ret = X509StoreVerifyCert(ctx, &cbRejected, verifyCb);
+            ret = X509StoreVerifyCert(ctx, &cbRejected, verifyCb, NULL);
+            if (X509StoreFatalVerifyErr(ret))
+                goto exit;
             if (cbRejected) {
                 /* An application veto is final.  The partial-chain fallback
                  * below must not accept the chain here and clear ctx->error:
@@ -1399,7 +1655,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     ret = WOLFSSL_FATAL_ERROR;
                     goto exit;
                 }
-                ret = X509StoreVerifyCert(ctx, &cbRejected, verifyCb);
+                ret = X509StoreVerifyCert(ctx, &cbRejected, verifyCb, NULL);
+                if (X509StoreFatalVerifyErr(ret))
+                    goto exit;
                 if (cbRejected) {
                     ret = WOLFSSL_FAILURE;
                     goto exit;

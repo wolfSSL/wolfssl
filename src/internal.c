@@ -10857,6 +10857,10 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     wolfSSL_CRYPTO_cleanup_ex_data(&ssl->ex_data);
 #endif
 
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    wolfssl_local_FreeChainCADates(ssl);
+#endif
+
     FreeCiphers(ssl);
     FreeArrays(ssl, 0);
 #ifdef WOLFSSL_CALLBACKS
@@ -11204,6 +11208,69 @@ void StartConnection(WOLFSSL* ssl)
     ResetAlertHistory(ssl);
 }
 
+#ifdef WOLFSSL_CHAIN_CA_DATES
+/* Free the chain CA dates of this handshake without storing them. */
+void wolfssl_local_FreeChainCADates(WOLFSSL* ssl)
+{
+    ChainCADate* entry;
+
+    if (ssl == NULL)
+        return;
+
+    while ((entry = ssl->chainCaDates) != NULL) {
+        ssl->chainCaDates = entry->next;
+        XFREE(entry->der, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(entry, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+}
+
+/* 1 when the peer's CertificateVerify has not been checked yet. */
+int wolfssl_local_ChainCADatesAfterPeerVerify(const WOLFSSL* ssl)
+{
+    if (ssl == NULL)
+        return 0;
+    /* TLS 1.3 follows Certificate with CertificateVerify. TLS 1.2 does
+     * that for a client certificate. */
+    if (IsAtLeastTLSv1_3(ssl->version))
+        return 1;
+    if (ssl->options.side == WOLFSSL_SERVER_END)
+        return 1;
+    return 0;
+}
+
+/* Store the renewed dates of this handshake on the cached chain CAs, then free
+ * the list. Call this only when the handshake verified the peer, including
+ * its certificate status. A failure leaves the cached dates as they were. */
+void wolfssl_local_CommitChainCADates(WOLFSSL* ssl)
+{
+    ChainCADate* entry;
+
+    if (ssl == NULL)
+        return;
+
+    for (entry = ssl->chainCaDates; entry != NULL; entry = entry->next) {
+        if (entry->waived || !entry->store)
+            continue;
+        if (wolfssl_local_SetChainCAValidity(SSL_CM(ssl), entry->hash,
+                entry->keyHash, &entry->validity) != 0) {
+            WOLFSSL_MSG("Could not store dates of renewed chain CA");
+        }
+        if (entry->der != NULL &&
+                wolfssl_local_ReplaceChainCACert(SSL_CM(ssl), entry->hash,
+                    entry->keyHash, entry->der, entry->derSz,
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+                    entry->haveSerial ? entry->serialHash : NULL
+#else
+                    NULL
+#endif
+                    ) != 0) {
+            WOLFSSL_MSG("Could not store renewed chain CA certificate");
+        }
+    }
+    wolfssl_local_FreeChainCADates(ssl);
+}
+#endif /* WOLFSSL_CHAIN_CA_DATES */
+
 /* Free any handshake resources no longer needed */
 /* Free the ephemeral key exchange material. Each handshake, a renegotiation
  * included, makes its own. */
@@ -11235,6 +11302,10 @@ void FreeEphemeralKeys(WOLFSSL* ssl)
 void FreeHandshakeResources(WOLFSSL* ssl)
 {
     WOLFSSL_ENTER("FreeHandshakeResources");
+
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    wolfssl_local_FreeChainCADates(ssl);
+#endif
 
 #ifdef WOLFSSL_DTLS
     if (ssl->options.dtls) {
@@ -17460,7 +17531,7 @@ static int ProcessCSR_ex(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     /* FreeOcspResponse frees status and single only if
      * single->isDynamic is set. */
     FreeOcspResponse(response);
-    SslWaivedCAsSplit(waivedTail);
+    SslWaivedCAsSplit(ssl, waivedTail);
 
     WC_FREE_VAR_EX(status, ssl->heap, DYNAMIC_TYPE_OCSP_STATUS);
     WC_FREE_VAR_EX(single, ssl->heap, DYNAMIC_TYPE_OCSP_ENTRY);
@@ -17555,30 +17626,60 @@ int InitSigPkCb(WOLFSSL* ssl, SignatureCtx* sigCtx)
 
 #endif /* HAVE_PK_CALLBACKS */
 
-/* Join the connection's accepted CAs onto base for one lookup. */
+/* Join the connection's accepted CAs onto base for one lookup. A renewed
+ * or cross-signed copy is included so its restrictions apply. It is not a
+ * waived error. */
 Signer* SslWaivedCAsJoin(WOLFSSL* ssl, Signer* base, Signer** pTail)
 {
     Signer* tail = NULL;
 
-    if (ssl != NULL && ssl->waivedCAs != NULL) {
-        tail = ssl->waivedCAs;
-        while (tail->next != NULL)
-            tail = tail->next;
-        tail->next = base;
-        base = ssl->waivedCAs;
+    if (ssl != NULL) {
+#ifdef WOLFSSL_CHAIN_CA_DATES
+        ssl->chainCaJoin = NULL;
+        if (ssl->chainCaCopies != NULL) {
+            tail = ssl->chainCaCopies;
+            while (tail->next != NULL)
+                tail = tail->next;
+            tail->next = base;
+            base = ssl->chainCaCopies;
+        }
+#endif
+        if (ssl->waivedCAs != NULL) {
+            Signer* waivedTail = ssl->waivedCAs;
+
+            while (waivedTail->next != NULL)
+                waivedTail = waivedTail->next;
+            waivedTail->next = base;
+            base = ssl->waivedCAs;
+#ifdef WOLFSSL_CHAIN_CA_DATES
+            if (tail != NULL)
+                ssl->chainCaJoin = waivedTail;
+            else
+#endif
+                tail = waivedTail;
+        }
     }
     *pTail = tail;
 
     return base;
 }
 
-void SslWaivedCAsSplit(Signer* tail)
+void SslWaivedCAsSplit(WOLFSSL* ssl, Signer* tail)
 {
     if (tail != NULL)
         tail->next = NULL;
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    if (ssl != NULL && ssl->chainCaJoin != NULL) {
+        ssl->chainCaJoin->next = NULL;
+        ssl->chainCaJoin = NULL;
+    }
+#else
+    (void)ssl;
+#endif
 }
 
-/* Drop the CAs that were accepted by a verify callback */
+/* Drop the CAs that were accepted by a verify callback, and the
+ * connection-local copies of a cached CA. */
 void SslWaivedCAsFree(WOLFSSL* ssl)
 {
     while (ssl->waivedCAs != NULL) {
@@ -17587,6 +17688,14 @@ void SslWaivedCAsFree(WOLFSSL* ssl)
         ssl->waivedCAs = waived->next;
         FreeSigner(waived, SSL_CM(ssl)->heap);
     }
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    while (ssl->chainCaCopies != NULL) {
+        Signer* copy = ssl->chainCaCopies;
+
+        ssl->chainCaCopies = copy->next;
+        FreeSigner(copy, SSL_CM(ssl)->heap);
+    }
+#endif
 }
 
 #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
@@ -18262,7 +18371,7 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
 #endif
     extraCa = SslWaivedCAsJoin(ssl, extraCa, &waivedTail);
     ret = ParseCertEx(dCertAdd, CA_TYPE, NO_VERIFY, SSL_CM(ssl), extraCa);
-    SslWaivedCAsSplit(waivedTail);
+    SslWaivedCAsSplit(ssl, waivedTail);
     if (ret != 0)
         goto exit_mcs;
 
@@ -18824,7 +18933,7 @@ PRAGMA_GCC_DIAG_POP
     }
 #endif
 
-    SslWaivedCAsSplit(waivedTail);
+    SslWaivedCAsSplit(ssl, waivedTail);
 
 #if defined(HAVE_RPK)
     /* Confirm the received certificate's form (X.509 vs raw public key) matches
@@ -19296,6 +19405,197 @@ static int SelfIssuedCaKeyDiffers(const DecodedCert* cert)
                     cert->pubKeySize) != 0);
 }
 #endif /* WOLFSSL_ALT_CERT_CHAINS */
+
+#ifdef WOLFSSL_CHAIN_CA_DATES
+/* Keep a renewed or cross-signed certificate for this handshake. It
+ * shadows the cached CA. The certificate it verifies is still cached. */
+static int ProcessPeerCertAddChainCopy(WOLFSSL* ssl, buffer* cert)
+{
+    Signer* s = NULL;
+    int ret;
+
+    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_TEMP_CA, &s);
+    if (ret == 0 && s != NULL) {
+        s->next = ssl->chainCaCopies;
+        ssl->chainCaCopies = s;
+    }
+    return ret;
+}
+
+/* Record the dates of the chain CA in cert for this handshake. A waived
+ * entry is a CA whose date error the verify callback accepted, and the walk
+ * over cached CAs does not report that error again. A renewal is stored on
+ * the cached CA by wolfssl_local_CommitChainCADates() when the handshake
+ * verifies the peer. A verified certificate for the same key with a different
+ * issuer is used for this handshake only and is not stored.
+ * persist is 0 when the CA is kept only for this handshake: a renewal is
+ * recorded with store clear so the leaf walk uses these dates and the cached
+ * signer is left unchanged.
+ * Returns 0, MEMORY_E, BAD_MUTEX_E or a CalcHashId() or date error. */
+static int AddChainCADate(WOLFSSL* ssl, const DecodedCert* cert,
+    buffer* certBuf, int waived, int persist)
+{
+    int ret;
+    ChainCADate* entry;
+
+    if (cert->publicKey == NULL)
+        return 0;
+
+    entry = (ChainCADate*)XMALLOC(sizeof(ChainCADate), ssl->heap,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (entry == NULL)
+        return MEMORY_E;
+    XMEMSET(entry, 0, sizeof(ChainCADate));
+    entry->waived = (byte)(waived != 0);
+
+#ifndef NO_SKID
+    XMEMCPY(entry->hash, cert->extSubjKeyId, SIGNER_DIGEST_SIZE);
+#else
+    XMEMCPY(entry->hash, cert->subjectHash, SIGNER_DIGEST_SIZE);
+#endif
+    ret = CalcHashId(cert->publicKey, cert->pubKeySize, entry->keyHash);
+    if (ret == 0) {
+        XMEMCPY(entry->nameHash, cert->subjectHash, SIGNER_DIGEST_SIZE);
+        ret = wolfssl_local_SetSignerValidity(&entry->validity, cert);
+    }
+    /* A self-signed certificate, or one whose issuer key is its own key,
+     * is not the issuer of the cached CA. Keep the cached issuer path so
+     * an expired ancestor is still reported. */
+    if (ret == 0 && cert->ca != NULL && !cert->selfSigned &&
+            !(cert->ca->publicKey != NULL && cert->publicKey != NULL &&
+              cert->ca->pubKeySize == cert->pubKeySize &&
+              XMEMCMP(cert->ca->publicKey, cert->publicKey,
+                  cert->pubKeySize) == 0)) {
+#ifndef NO_SKID
+        XMEMCPY(entry->issuerHash, cert->ca->subjectKeyIdHash,
+            SIGNER_DIGEST_SIZE);
+#else
+        XMEMCPY(entry->issuerHash, cert->ca->subjectNameHash,
+            SIGNER_DIGEST_SIZE);
+#endif
+        entry->haveIssuer = 1;
+    }
+    if (ret == 0) {
+        int renew;
+
+        renew = wolfssl_local_IsChainCARenewal(SSL_CM(ssl), entry->hash,
+            entry->keyHash, cert, &entry->validity);
+        if (renew == 1 || renew == 2) {
+            WOLFSSL_MSG("Peer sent a renewed cached chain CA");
+            /* renew == 2: an authorization field differs. The dates stay
+             * on this handshake and the cached signer is left unchanged.
+             * A waived renewal is not stored either. Children of this
+             * handshake use the renewed certificate. */
+            if (!waived && renew == 1 && persist) {
+                entry->store = 1;
+                if (certBuf != NULL && certBuf->buffer != NULL &&
+                        certBuf->length > 0) {
+                    entry->der = (byte*)XMALLOC(certBuf->length, ssl->heap,
+                        DYNAMIC_TYPE_TMP_BUFFER);
+                    if (entry->der == NULL)
+                        ret = MEMORY_E;
+                    else {
+                        XMEMCPY(entry->der, certBuf->buffer, certBuf->length);
+                        entry->derSz = certBuf->length;
+                    }
+                }
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+                if (ret == 0 && cert->serialSz > 0 &&
+                        CalcHashId(cert->serial, (word32)cert->serialSz,
+                            entry->serialHash) == 0)
+                    entry->haveSerial = 1;
+#endif
+            }
+            /* A different authorization stays on this handshake. The
+             * copy is not a waived error, so the CA it verifies is
+             * still cached. */
+            if (ret == 0 && renew == 2 && certBuf != NULL)
+                ret = ProcessPeerCertAddChainCopy(ssl, certBuf);
+        }
+        else if (renew != 0) {
+            ret = renew;
+        }
+        else {
+            int path;
+
+            path = wolfssl_local_IsChainCAPathDate(SSL_CM(ssl), entry->hash,
+                entry->keyHash, cert, &entry->validity);
+            if (path == 1) {
+                WOLFSSL_MSG("Peer sent a cross-signed cached chain CA");
+                /* The cross-sign can add a restriction the cached CA does
+                 * not have. Children of this handshake use this certificate.
+                 * An accepted date error does not store the dates. */
+                if (certBuf != NULL)
+                    ret = ProcessPeerCertAddChainCopy(ssl, certBuf);
+            }
+            else if (path != 0) {
+                ret = path;
+            }
+            else if (!waived) {
+                /* Not a renewal and not a cross-signed certificate, so there
+                 * is nothing to record. A waived date error is still kept. */
+                ret = 1;
+            }
+        }
+    }
+    if (ret != 0) {
+        XFREE(entry, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        return (ret == 1) ? 0 : ret;
+    }
+
+    entry->next = ssl->chainCaDates;
+    ssl->chainCaDates = entry;
+
+    return 0;
+}
+
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_TLS)
+/* The renewed dates stay off the cached CA until the stapled status of the
+ * pending chain CAs is accepted. That pending list is built only for a TLS
+ * client whose peer acknowledged Certificate Status Request v2 multi. */
+static int ChainCADatesAwaitStatus(const WOLFSSL* ssl)
+{
+    return ssl->options.side == WOLFSSL_CLIENT_END &&
+        ssl->status_request_v2 &&
+        TLSX_CSR2_IsMulti(ssl->extensions);
+}
+#endif
+
+/* 1 while the stapled status of the chain CAs is still unchecked. */
+int wolfssl_local_ChainCADatesAwaitStatus(const WOLFSSL* ssl)
+{
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_TLS)
+    if (ssl == NULL)
+        return 0;
+    return ChainCADatesAwaitStatus(ssl);
+#else
+    (void)ssl;
+    return 0;
+#endif
+}
+
+/* Check the cached chain CAs on the path above the leaf, with the dates this
+ * handshake decided. */
+static int CheckPeerChainCADates(WOLFSSL* ssl, Signer* ca,
+    int* errs, int errCap, int* errCount)
+{
+    Signer* pending = NULL;
+    Signer* waivedTail = NULL;
+    int ret;
+
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_TLS)
+    if (ChainCADatesAwaitStatus(ssl))
+        pending = TLSX_CSR2_GetPendingSigners(ssl->extensions);
+#endif
+    /* Parsing searched the CAs this handshake accepted. The date walk
+     * follows that same list, then puts it back. */
+    pending = SslWaivedCAsJoin(ssl, pending, &waivedTail);
+    ret = wolfssl_local_CheckChainCADates(SSL_CM(ssl), ca, pending,
+        ssl->chainCaDates, errs, errCap, errCount);
+    SslWaivedCAsSplit(ssl, waivedTail);
+    return ret;
+}
+#endif /* WOLFSSL_CHAIN_CA_DATES */
 
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
 /* Parse a chain certificate as a CA and add it to the pending signers list
@@ -20335,6 +20635,11 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         {
             word32 listSz;
 
+        #ifdef WOLFSSL_CHAIN_CA_DATES
+            /* Drop the dates of an earlier chain that was not verified. */
+            wolfssl_local_FreeChainCADates(ssl);
+        #endif
+
         #ifdef WOLFSSL_CALLBACKS
             if (ssl->hsInfoOn)
                 AddPacketName(ssl, "Certificate");
@@ -20674,6 +20979,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     int skipAddCA = 0;
                 #ifdef WOLFSSL_ALT_CERT_CHAINS
                     int foreignRoot = 0;
+                #endif
+                #ifdef WOLFSSL_CHAIN_CA_DATES
+                    int caVerifyRet = 0;
                 #endif
                 #if defined(HAVE_OCSP) && defined(HAVE_CRL)
                     int ocspNoUrl = 0;
@@ -21041,6 +21349,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                 #endif /* defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) */
 
+                #ifdef WOLFSSL_CHAIN_CA_DATES
+                    caVerifyRet = ret;
+                #endif
                     SetRevocationVerifyRet(ssl, ret);
                     /* Do verify callback */
                     preCbRet = ret;
@@ -21054,6 +21365,40 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         caIsTemp = 1;
                     if (CrlErrWaived(ssl, ret))
                         ret = ssl->error = 0;
+                #ifdef WOLFSSL_CHAIN_CA_DATES
+                    /* The walk at the leaf checks cached CAs again. It must
+                     * not report a date error on this CA that the callback
+                     * accepted, and it uses the dates of a renewed CA. Those
+                     * dates reach the cached CA only when the handshake
+                     * verifies the peer. */
+                    if (ret == 0 && args->dCert->isCA &&
+                            !ssl->options.verifyNone && !skipAddCA) {
+                        /* A CA kept only for this handshake must not write
+                         * new dates onto the cached signer. caIsTemp with a
+                         * waived verify (held CRL, or a callback that
+                         * accepted another error) still records the dates
+                         * for this handshake, with store clear. */
+                        if (caVerifyRet == 0) {
+                            ret = AddChainCADate(ssl, args->dCert,
+                                &args->certs[args->certIdx], 0, !caIsTemp);
+                        }
+                        else if (caVerifyRet ==
+                                     WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E) ||
+                                 caVerifyRet ==
+                                     WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
+                            ret = AddChainCADate(ssl, args->dCert,
+                                &args->certs[args->certIdx], 1, 0);
+                        }
+                        else if (caVerifyRet ==
+                                     WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)) {
+                            /* The signature verified. The accepted purpose
+                             * error stays on this handshake. The dates are
+                             * recorded and the cached signer is left. */
+                            ret = AddChainCADate(ssl, args->dCert,
+                                &args->certs[args->certIdx], 0, 0);
+                        }
+                    }
+                #endif
                 #if defined(HAVE_OCSP) && defined(HAVE_CRL) && \
                     (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
                      defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
@@ -21194,6 +21539,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
         case TLS_ASYNC_DO:
         {
+        #ifdef WOLFSSL_CHAIN_CA_DATES
+            int caDateRet = 0;
+            int caDateErrs[WOLFSSL_MAX_CHAIN_DEPTH];
+            int caDateCount = 0;
+        #endif
+
             /* peer's, may not have one if blank client cert sent by TLSv1.2 */
             if (args->count > 0) {
                 WOLFSSL_MSG("Verifying Peer's cert");
@@ -21261,6 +21612,74 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         DoCertFatalAlert(ssl, ret);
                         goto exit_ppc;
                     }
+                }
+            #endif
+            #ifdef WOLFSSL_CHAIN_CA_DATES
+                /* A CA cached from an earlier peer chain may have expired
+                 * since. An error on the leaf that is raised after its
+                 * signature check does not hide that one: the callback is
+                 * asked about it after it accepts the leaf's error. */
+                if (wolfssl_local_ChainCADateErrApplies(ret) &&
+                        !ssl->options.verifyNone && !UsingChainVerifyCb(ssl)
+                    #ifdef WOLFSSL_TRUST_PEER_CERT
+                        && !args->haveTrustPeer
+                    #endif
+                        ) {
+                    caDateRet = CheckPeerChainCADates(ssl, args->dCert->ca,
+                        caDateErrs, WOLFSSL_MAX_CHAIN_DEPTH, &caDateCount);
+                    /* A lock or length failure is not a date the callback
+                     * may accept. The CertManager path fails closed the
+                     * same way. */
+                    if (caDateRet != 0 &&
+                            !wolfssl_local_VerifyErrOverridable(caDateRet)) {
+                        ret = caDateRet;
+                        args->fatal = 1;
+                        DoCertFatalAlert(ssl, ret);
+                        goto exit_ppc;
+                    }
+                }
+            #endif
+
+            #ifndef OPENSSL_COMPATIBLE_DEFAULTS
+                /* Check peer's certificate version number. TLS 1.2 / 1.3
+                 * requires the clients certificate be version 3 unless a
+                 * different version has been negotiated using RFC 7250.
+                 * OpenSSL doesn't appear to be performing this check.
+                 * For TLS 1.3 see RFC8446 Section 4.4.2.3 */
+                if (ret == 0 && ssl->options.side == WOLFSSL_SERVER_END &&
+                        !UsingChainVerifyCb(ssl)) {
+            #if defined(HAVE_RPK)
+                    if (args->dCert->isRPK) {
+                        /* RPK certs carry no X.509 version; the RPK trust
+                         * check above already handled this cert. */
+                    }
+                    else /* skip following x509 version check */
+            #endif  /* HAVE_RPK */
+                    if (args->dCert->version != WOLFSSL_X509_V3) {
+                        WOLFSSL_MSG("Peers certificate was not version 3!");
+                        args->lastErr = ASN_VERSION_E;
+                        /* setting last error but not considering it fatal
+                         * giving the user a chance to override */
+                    }
+                }
+            #endif
+                /* An earlier certificate in this chain was rejected. That
+                 * rejection is final. The leaf callback must not override
+                 * it, and the handshake must not continue. */
+                if (ret == 0 && args->verifyErr) {
+                    args->fatal = 1;
+                    ret = args->lastErr;
+                    goto exit_ppc;
+                }
+                if (ret == 0)
+                    args->fatal = 0;
+            #ifdef WOLFSSL_CHAIN_CA_DATES
+                /* The leaf checks above have run. A cached-CA date error
+                 * is reported through the same callback path as a leaf
+                 * error. */
+                if (ret == 0 && caDateRet != 0) {
+                    ret = caDateRet;
+                    caDateRet = 0;
                 }
             #endif
 
@@ -21337,39 +21756,6 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             cert->buffer, cert->length);
                     }
                 #endif /* SESSION_CERTS && WOLFSSL_ALT_CERT_CHAINS */
-
-                #ifndef OPENSSL_COMPATIBLE_DEFAULTS
-                    /* Check peer's certificate version number. TLS 1.2 / 1.3
-                     * requires the clients certificate be version 3 unless a
-                     * different version has been negotiated using RFC 7250.
-                     * OpenSSL doesn't appear to be performing this check.
-                     * For TLS 1.3 see RFC8446 Section 4.4.2.3 */
-                    if (ssl->options.side == WOLFSSL_SERVER_END &&
-                            !UsingChainVerifyCb(ssl)) {
-                #if defined(HAVE_RPK)
-                        if (args->dCert->isRPK) {
-                            /* RPK certs carry no X.509 version; the RPK trust
-                             * check above already handled this cert. */
-                        }
-                        else /* skip following x509 version check */
-                #endif  /* HAVE_RPK */
-                        if (args->dCert->version != WOLFSSL_X509_V3) {
-                            WOLFSSL_MSG("Peers certificate was not version 3!");
-                            args->lastErr = ASN_VERSION_E;
-                            /* setting last error but not considering it fatal
-                             * giving the user a chance to override */
-                        }
-                    }
-                #endif
-
-                    /* check if fatal error */
-                    if (args->verifyErr) {
-                        args->fatal = 1;
-                        ret = args->lastErr;
-                    }
-                    else {
-                        args->fatal = 0;
-                    }
                 }
                 else if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E) ||
                          ret == WC_NO_ERR_TRACE(BUFFER_E) ||
@@ -21444,6 +21830,27 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         /* Do verify callback. */
                         args->leafVerifyErr = ret =
                                 DoVerifyCallback(SSL_CM(ssl), ssl, ret, args);
+                    #ifdef WOLFSSL_CHAIN_CA_DATES
+                        {
+                            int caNext = 0;
+
+                            if (ret == 0 && caDateRet != 0) {
+                                args->leafVerifyErr = ret = DoVerifyCallback(
+                                    SSL_CM(ssl), ssl, caDateRet, args);
+                                caNext = 1;
+                            }
+                            else if (ret == 0 && caDateCount > 0) {
+                                /* ret is already the first cached date error. */
+                                caNext = 1;
+                            }
+                            /* Each remaining cached CA is a separate decision. */
+                            while (ret == 0 && caNext < caDateCount) {
+                                args->leafVerifyErr = ret = DoVerifyCallback(
+                                    SSL_CM(ssl), ssl, caDateErrs[caNext], args);
+                                caNext++;
+                            }
+                        }
+                    #endif
 
                         if (ret != 0) {
                             WOLFSSL_MSG("\tfatal cert error");
@@ -21870,6 +22277,27 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 ssl->options.serverState = SERVER_CERT_COMPLETE;
             }
 
+        #ifdef WOLFSSL_CHAIN_CA_DATES
+            if (ret != 0) {
+                wolfssl_local_FreeChainCADates(ssl);
+            }
+        #if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_TLS)
+            else if (ChainCADatesAwaitStatus(ssl)) {
+                /* The stapled status of the chain CAs is checked later.
+                 * A failed status drops the dates. A successful status
+                 * stores them only when CertificateVerify is not still
+                 * to come. */
+            }
+        #endif
+            else if (wolfssl_local_ChainCADatesAfterPeerVerify(ssl)) {
+                /* CertificateVerify has not been checked. A replayed
+                 * chain must not change the shared dates yet. */
+            }
+            else {
+                wolfssl_local_CommitChainCADates(ssl);
+            }
+        #endif
+
             /* Advance state and proceed */
             ssl->options.asyncState = TLS_ASYNC_END;
         } /* case TLS_ASYNC_FINALIZE */
@@ -22128,7 +22556,7 @@ static int DoCertificateStatus(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
                     /* only frees 'single' if single->isDynamic is set */
                     FreeOcspResponse(response);
-                    SslWaivedCAsSplit(waivedTail);
+                    SslWaivedCAsSplit(ssl, waivedTail);
                     waivedTail = NULL;
 
                     ret = CsrDoStatusVerifyCb(ssl, input + *inOutIdx,
@@ -46554,6 +46982,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
             case TLS_ASYNC_FINALIZE:
             {
+#ifdef WOLFSSL_CHAIN_CA_DATES
+                /* The peer proved it holds the key. Leave the dates when
+                 * stapled status is still unchecked. */
+                if (ret == 0 &&
+                        !wolfssl_local_ChainCADatesAwaitStatus(ssl))
+                    wolfssl_local_CommitChainCADates(ssl);
+#endif
                 ssl->options.havePeerVerify = 1;
 
                 /* Set final index */

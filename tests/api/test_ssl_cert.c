@@ -4947,7 +4947,1215 @@ int test_wolfSSL_alt_chain_forged_ca(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_SMALL_CERT_VERIFY) && \
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS) && \
+    !defined(NO_ASN_TIME_CHECK)
+
+#define TEST_CA_DATE_DAY ((time_t)86400)
+
+static time_t test_ca_date_now = 0;
+
+/* Report test_ca_date_now as the current time. */
+static time_t test_ca_date_time_cb(time_t* t)
+{
+    if (t != NULL)
+        *t = test_ca_date_now;
+
+    return test_ca_date_now;
+}
+
+/* Stand in for an application that accepts an expired certificate. */
+static int test_ca_date_accept_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+    if (store->error == WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED)
+#else
+    if (store->error == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))
+#endif
+        return 1;
+
+    return preverify;
+}
+
+/* Stand in for an application that accepts a certificate that is not yet
+ * valid. */
+static int test_ca_date_accept_early_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+    if (store->error == WOLFSSL_X509_V_ERR_CERT_NOT_YET_VALID)
+#else
+    if (store->error == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E))
+#endif
+        return 1;
+
+    return preverify;
+}
+
+/* Stand in for an application that accepts an expired CA only where the peer
+ * sends it, at depth 1. */
+static int test_ca_date_accept_depth1_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    if (store->error_depth == 1)
+        return test_ca_date_accept_cb(preverify, store);
+
+    return preverify;
+}
+
+/* Count of expired-certificate errors accepted by the callback below. */
+static int test_ca_date_expired_n;
+
+/* Accept each expired certificate and count those callbacks. */
+static int test_ca_date_count_expired_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+    if (store->error == WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED)
+#else
+    if (store->error == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))
+#endif
+    {
+        test_ca_date_expired_n++;
+        return 1;
+    }
+
+    return preverify;
+}
+
+/* Build a CA:TRUE certificate for subjKey. A NULL issuerDer makes it
+ * self-signed, otherwise it is signed by issuerKey in the name of issuerDer.
+ * When akid is set the Authority Key Identifier names the signing key,
+ * otherwise the extension is left out. Returns the DER length, or < 0 on
+ * failure. */
+static int test_ca_date_gen_ca(byte* out, int outMax, RsaKey* subjKey,
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng,
+    const char* cn, int akid)
+{
+    Cert cert;
+    int  ret = 0;
+    RsaKey* signKey = (issuerDer == NULL) ? subjKey : issuerKey;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 1;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, subjKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && akid &&
+            wc_SetAuthKeyIdFromPublicKey(&cert, signKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert, "keyCertSign,cRLSign") != 0)
+        ret = -1;
+    /* wc_InitCert() leaves selfSigned set, so naming no issuer is what makes
+     * the generated certificate self-signed. */
+    if (ret == 0 && issuerDer != NULL &&
+            wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, subjKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            signKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+
+#if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_CUSTOM_OID) && \
+    defined(HAVE_OID_ENCODING) && !defined(IGNORE_NAME_CONSTRAINTS)
+/* Build one permitted dNSName subtree. The encoding matches the name
+ * constraint builder used by the name-constraint tests. */
+static word32 test_ca_date_permitted_dns(byte* out, word32 outSz,
+    const char* dns)
+{
+    word32 vlen = (word32)XSTRLEN(dns);
+    word32 n3 = vlen + 2;
+    word32 n2 = n3 + 2;
+    word32 n1 = n2 + 2;
+
+    if (vlen > 0x7F || outSz < n1 + 2)
+        return 0;
+    out[0] = 0x30;
+    out[1] = (byte)n1;
+    out[2] = 0xA0;
+    out[3] = (byte)n2;
+    out[4] = 0x30;
+    out[5] = (byte)n3;
+    out[6] = 0x82;
+    out[7] = (byte)vlen;
+    XMEMCPY(out + 8, dns, vlen);
+    return n1 + 2;
+}
+#endif
+
+/* Build a CA. skid, akid, and setKu select those extensions. extDer is a
+ * nameConstraints value, or NULL when the CA has no name constraint. */
+static int test_ca_date_gen_ca_ex(byte* out, int outMax, RsaKey* subjKey,
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng,
+    const char* cn, int akid, int skid, int setKu, const byte* extDer,
+    word32 extSz)
+{
+    Cert cert;
+    int  ret = 0;
+    RsaKey* signKey = (issuerDer == NULL) ? subjKey : issuerKey;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 1;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (skid && wc_SetSubjectKeyIdFromPublicKey(&cert, subjKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && akid &&
+            wc_SetAuthKeyIdFromPublicKey(&cert, signKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && setKu &&
+            wc_SetKeyUsage(&cert, "keyCertSign,cRLSign") != 0)
+        ret = -1;
+#if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_CUSTOM_OID) && \
+    defined(HAVE_OID_ENCODING)
+    if (ret == 0 && extDer != NULL &&
+            wc_SetCustomExtension(&cert, 1, "2.5.29.30", extDer, extSz) != 0)
+        ret = -1;
+#else
+    if (extDer != NULL)
+        ret = -1;
+    (void)extSz;
+#endif
+    if (ret == 0 && issuerDer != NULL &&
+            wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, subjKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            signKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+
+/* The leaf builder is used by the name-constraint case and the store case.
+ * A build that compiles neither leaves the function out. */
+#if (defined(OPENSSL_EXTRA) && !defined(NO_SKID)) || \
+    (defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_CUSTOM_OID) && \
+     defined(HAVE_OID_ENCODING) && !defined(IGNORE_NAME_CONSTRAINTS))
+/* Build a TLS leaf. akid selects an Authority Key Identifier. */
+static int test_ca_date_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng,
+    const char* cn, int akid)
+{
+    Cert cert;
+    int  ret = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 0;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, leafKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && akid &&
+            wc_SetAuthKeyIdFromCert(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0 &&
+            wc_SetKeyUsage(&cert, "digitalSignature,keyEncipherment") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, "serverAuth,clientAuth") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, leafKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            issuerKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+#endif
+
+/* Connect a new client from *ctx_c to a new server that presents chainDer,
+ * with the clock at now. *ctx_c is created on the first call and trusts only
+ * rootDer, so later calls share its certificate manager. The client's error,
+ * or 0 when the handshake completes, is returned through hsRet. */
+static int test_ca_date_connect(WOLFSSL_CTX** ctx_c, const byte* rootDer,
+    int rootSz, const byte* chainDer, int chainSz, time_t now,
+    VerifyCallback verifyCb, int* hsRet)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    *hsRet = -1;
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup_ex(&test_ctx, ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method,
+        (byte*)rootDer, rootSz, (byte*)chainDer, chainSz,
+        (byte*)client_key_der_2048, (int)sizeof_client_key_der_2048), 0);
+
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, verifyCb);
+        test_ca_date_now = now;
+        ExpectIntEQ(wc_SetTimeCb(test_ca_date_time_cb), 0);
+        if (test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) == 0)
+            *hsRet = 0;
+        else
+            *hsRet = wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR);
+        (void)wc_SetTimeCb(NULL);
+    }
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+
+/* Verify leafDer with a certificate manager that trusts rootDer and holds
+ * caDer as a CA of type caType. A non-NULL subDer is a CA issued by caDer and
+ * is held as a CA of type subType. The clock is at now and a non-NULL
+ * verifyCb is the verify callback. Returns the result of
+ * wolfSSL_CertManagerVerifyBuffer(), or -1 when the setup fails. */
+static int test_ca_date_cm_verify(const byte* rootDer, int rootSz,
+    const byte* caDer, int caSz, int caType, const byte* subDer, int subSz,
+    int subType, const byte* leafDer, int leafSz, time_t now,
+    VerifyCallback verifyCb)
+{
+    WOLFSSL_CERT_MANAGER* cm;
+    int ret = -1;
+
+    cm = wolfSSL_CertManagerNew();
+    if (cm == NULL)
+        return ret;
+
+#ifndef NO_WOLFSSL_CM_VERIFY
+    if (verifyCb != NULL)
+        wolfSSL_CertManagerSetVerify(cm, verifyCb);
+#else
+    (void)verifyCb;
+#endif
+    if (wolfSSL_CertManagerLoadCABuffer(cm, rootDer, rootSz,
+            WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS &&
+        wolfSSL_CertManagerLoadCABufferType(cm, caDer, caSz,
+            WOLFSSL_FILETYPE_ASN1, 0, WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS,
+            caType) == WOLFSSL_SUCCESS &&
+        (subDer == NULL ||
+         wolfSSL_CertManagerLoadCABufferType(cm, subDer, subSz,
+            WOLFSSL_FILETYPE_ASN1, 0, WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS,
+            subType) == WOLFSSL_SUCCESS)) {
+        test_ca_date_now = now;
+        if (wc_SetTimeCb(test_ca_date_time_cb) == 0) {
+            ret = wolfSSL_CertManagerVerifyBuffer(cm, leafDer, leafSz,
+                WOLFSSL_FILETYPE_ASN1);
+            (void)wc_SetTimeCb(NULL);
+        }
+    }
+    wolfSSL_CertManagerFree(cm);
+
+    return ret;
+}
+
+#ifdef OPENSSL_EXTRA
+#ifndef NO_SKID
+#define TEST_CA_DATE_X509_MAX 16
+
+/* Callbacks from one wolfSSL_X509_verify_cert() call. */
+static int test_ca_date_x509_n;
+static int test_ca_date_x509_err[TEST_CA_DATE_X509_MAX];
+static int test_ca_date_x509_depth[TEST_CA_DATE_X509_MAX];
+
+static void test_ca_date_x509_reset(void)
+{
+    test_ca_date_x509_n = 0;
+}
+
+static void test_ca_date_x509_note(WOLFSSL_X509_STORE_CTX* store)
+{
+    if (test_ca_date_x509_n < TEST_CA_DATE_X509_MAX) {
+        test_ca_date_x509_err[test_ca_date_x509_n] = store->error;
+        test_ca_date_x509_depth[test_ca_date_x509_n] = store->error_depth;
+        test_ca_date_x509_n++;
+    }
+}
+
+/* Accept a certificate that is not yet valid. Reject every other error, so
+ * the second callback can still reject an expired issuer. */
+static int test_ca_date_x509_early_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    test_ca_date_x509_note(store);
+    if (store->error == WOLFSSL_X509_V_ERR_CERT_NOT_YET_VALID)
+        return 1;
+
+    return preverify;
+}
+
+/* Record each callback and leave the decision unchanged. */
+static int test_ca_date_x509_record_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    test_ca_date_x509_note(store);
+
+    return preverify;
+}
+
+/* Return 1 when err was reported at depth. */
+static int test_ca_date_x509_saw(int err, int depth)
+{
+    int i;
+
+    for (i = 0; i < test_ca_date_x509_n; i++) {
+        if (test_ca_date_x509_err[i] == err &&
+                test_ca_date_x509_depth[i] == depth)
+            return 1;
+    }
+
+    return 0;
+}
+
+/* Return 1 when the leaf date error is followed at once by the issuer date
+ * error, both at depth 0. That is the second callback. */
+static int test_ca_date_x509_second_at_depth0(void)
+{
+    int i;
+
+    for (i = 0; i + 1 < test_ca_date_x509_n; i++) {
+        if (test_ca_date_x509_depth[i] == 0 &&
+                test_ca_date_x509_err[i] ==
+                    WOLFSSL_X509_V_ERR_CERT_NOT_YET_VALID &&
+                test_ca_date_x509_depth[i + 1] == 0 &&
+                test_ca_date_x509_err[i + 1] ==
+                    WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED)
+            return 1;
+    }
+
+    return 0;
+}
+
+/* Trust rootDer. When caDer is not NULL, hold it as a cached chain CA.
+ * Returns the store, or NULL when setup fails. */
+static WOLFSSL_X509_STORE* test_ca_date_x509_new_store(const byte* rootDer,
+    int rootSz, const byte* caDer, int caSz)
+{
+    WOLFSSL_X509_STORE* store;
+    WOLFSSL_X509* root;
+
+    store = wolfSSL_X509_STORE_new();
+    if (store == NULL)
+        return NULL;
+
+    root = wolfSSL_X509_load_certificate_buffer(rootDer, rootSz,
+        WOLFSSL_FILETYPE_ASN1);
+    if (root == NULL ||
+            wolfSSL_X509_STORE_add_cert(store, root) != WOLFSSL_SUCCESS ||
+            (caDer != NULL &&
+             wolfSSL_CertManagerLoadCABufferType(store->cm, caDer, caSz,
+                WOLFSSL_FILETYPE_ASN1, 0, WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS,
+                WOLFSSL_CHAIN_CA) != WOLFSSL_SUCCESS)) {
+        wolfSSL_X509_free(root);
+        wolfSSL_X509_STORE_free(store);
+        return NULL;
+    }
+    wolfSSL_X509_free(root);
+
+    return store;
+}
+
+/* Verify leafDer with store at now. A non-NULL untrustedDer is the one
+ * intermediate the chain builder is given. A non-NULL verifyCb is the verify
+ * callback. Returns the result of wolfSSL_X509_verify_cert(), or -1 when
+ * setup fails. The store error is returned through storeErr. */
+static int test_ca_date_x509_verify_on(WOLFSSL_X509_STORE* store,
+    const byte* untrustedDer, int untrustedSz, const byte* leafDer, int leafSz,
+    time_t now, WOLFSSL_X509_STORE_CTX_verify_cb verifyCb, int* storeErr)
+{
+    WOLFSSL_X509_STORE_CTX* ctx = NULL;
+    WOLFSSL_X509* leaf = NULL;
+    WOLFSSL_X509* untrusted = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* sk = NULL;
+    int ret = -1;
+    int timeSet = 0;
+
+    *storeErr = -1;
+    if (store == NULL)
+        return -1;
+    test_ca_date_x509_reset();
+    leaf = wolfSSL_X509_load_certificate_buffer(leafDer, leafSz,
+        WOLFSSL_FILETYPE_ASN1);
+    if (leaf == NULL)
+        goto done;
+    if (untrustedDer != NULL) {
+        untrusted = wolfSSL_X509_load_certificate_buffer(untrustedDer,
+            untrustedSz, WOLFSSL_FILETYPE_ASN1);
+        sk = wolfSSL_sk_X509_new_null();
+        if (untrusted == NULL || sk == NULL ||
+                wolfSSL_sk_X509_push(sk, untrusted) <= 0)
+            goto done;
+    }
+    ctx = wolfSSL_X509_STORE_CTX_new();
+    if (ctx == NULL ||
+            wolfSSL_X509_STORE_CTX_init(ctx, store, leaf, sk) !=
+                WOLFSSL_SUCCESS)
+        goto done;
+    if (verifyCb != NULL)
+        wolfSSL_X509_STORE_CTX_set_verify_cb(ctx, verifyCb);
+    test_ca_date_now = now;
+    if (wc_SetTimeCb(test_ca_date_time_cb) != 0)
+        goto done;
+    timeSet = 1;
+    ret = wolfSSL_X509_verify_cert(ctx);
+    *storeErr = wolfSSL_X509_STORE_CTX_get_error(ctx);
+
+done:
+    if (timeSet)
+        (void)wc_SetTimeCb(NULL);
+    wolfSSL_X509_STORE_CTX_free(ctx);
+    wolfSSL_sk_X509_free(sk);
+    wolfSSL_X509_free(untrusted);
+    wolfSSL_X509_free(leaf);
+
+    return ret;
+}
+#endif /* !NO_SKID */
+#endif /* OPENSSL_EXTRA */
+#endif /* cached chain CA date test dependencies */
+
+/* Test that a CA cached from a peer's chain is not used once it has expired.
+ *
+ * After a handshake the client keeps the intermediate CA that the server sent.
+ * A later server that sends only its leaf is verified with that cached CA, so
+ * the CA's dates must be checked then too: the client must fail the same way
+ * it does when the expired CA is sent. A CA renewed with the same key and sent
+ * again replaces the cached dates. A CA that the application loaded is a trust
+ * anchor and its dates are not checked again. wolfSSL_X509_verify_cert()
+ * asks a second time when the leaf and a cached chain CA are both out of
+ * date, stops the date walk at the issuer the chain builder supplied, and
+ * uses a renewed CA only for that verification. A CA with no Key Usage
+ * extension stores its new dates. Two expired cached CAs each get a
+ * callback. A renewal that adds a name constraint keeps the cached dates.
+ * A cross-signed CA with the same dates keeps the cached dates. An issuer
+ * with no subject key id is found from its public key.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_chain_ca_cached_dates(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS) && \
+    !defined(NO_ASN_TIME_CHECK)
+    const byte* rootDer = ca_cert_der_2048;
+    int rootSz = (int)sizeof_ca_cert_der_2048;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WC_RNG rng;
+    RsaKey caKey;
+    RsaKey intKey;
+    RsaKey leafKey;
+    int rngInit = 0;
+    int caInit = 0;
+    int intInit = 0;
+    int leafInit = 0;
+    byte* oldCaDer = NULL;
+    byte* newCaDer = NULL;
+    byte* chainDer = NULL;
+    byte* earlyDer = NULL;
+    byte* selfDer = NULL;
+    byte* noAkidDer = NULL;
+    byte* subDer = NULL;
+    byte* subLeafDer = NULL;
+    byte* rootBDer = NULL;
+    byte* crossDer = NULL;
+    int oldCaSz = 0;
+    int newCaSz = 0;
+    int leafSz = 0;
+    int earlySz = 0;
+    int selfSz = 0;
+    int noAkidSz = 0;
+    int subSz = 0;
+    int subLeafSz = 0;
+    int rootBSz = 0;
+    int crossSz = 0;
+    int hsRet = -1;
+    time_t now = wc_Time(NULL);
+    /* The old CA expires in 100 days. The leaf and the renewed CA are valid
+     * for 500 days. */
+    time_t later = now + 200 * TEST_CA_DATE_DAY;
+    word32 idx;
+
+    ExpectNotNull(oldCaDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(newCaDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(chainDer = (byte*)XMALLOC(3 * TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(earlyDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(selfDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(noAkidDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(subDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(subLeafDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(rootBDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(crossDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&caKey, NULL), 0);
+    if (EXPECT_SUCCESS()) caInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(ca_key_der_2048, &idx, &caKey,
+        (word32)sizeof_ca_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&intKey, NULL), 0);
+    if (EXPECT_SUCCESS()) intInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &intKey,
+        (word32)sizeof_server_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&leafKey, NULL), 0);
+    if (EXPECT_SUCCESS()) leafInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, &leafKey,
+        (word32)sizeof_client_key_der_2048), 0);
+
+    /* The old CA was issued 400 days ago and is valid for 500 days. The
+     * renewed CA has the same name and key and is issued now. */
+    if (EXPECT_SUCCESS()) {
+        test_ca_date_now = now - 400 * TEST_CA_DATE_DAY;
+        ExpectIntEQ(wc_SetTimeCb(test_ca_date_time_cb), 0);
+        ExpectIntGT((oldCaSz = test_eku_gen_ca(oldCaDer, TEST_EKU_CERT_BUF_SZ,
+            &intKey, rootDer, rootSz, &caKey, &rng, NULL, "CA Date Inter", 0,
+            NULL)), 0);
+        (void)wc_SetTimeCb(NULL);
+    }
+    ExpectIntGT((newCaSz = test_eku_gen_ca(newCaDer, TEST_EKU_CERT_BUF_SZ,
+        &intKey, rootDer, rootSz, &caKey, &rng, NULL, "CA Date Inter", 0,
+        NULL)), 0);
+    /* chainDer holds the leaf followed by the old CA. */
+    ExpectIntGT((leafSz = test_eku_gen_leaf(chainDer, TEST_EKU_CERT_BUF_SZ,
+        &leafKey, oldCaDer, oldCaSz, &intKey, &rng)), 0);
+    if (EXPECT_SUCCESS())
+        XMEMCPY(chainDer + leafSz, oldCaDer, (size_t)oldCaSz);
+    /* A leaf from the old CA that is not valid until after later. */
+    if (EXPECT_SUCCESS()) {
+        test_ca_date_now = later + 10 * TEST_CA_DATE_DAY;
+        ExpectIntEQ(wc_SetTimeCb(test_ca_date_time_cb), 0);
+        ExpectIntGT((earlySz = test_eku_gen_leaf(earlyDer,
+            TEST_EKU_CERT_BUF_SZ, &leafKey, oldCaDer, oldCaSz, &intKey, &rng)),
+            0);
+        (void)wc_SetTimeCb(NULL);
+    }
+    /* A self-signed certificate with the name and key of the old CA. */
+    ExpectIntGT((selfSz = test_ca_date_gen_ca(selfDer, TEST_EKU_CERT_BUF_SZ,
+        &intKey, NULL, 0, NULL, &rng, "CA Date Inter", 1)), 0);
+    /* The old CA renewed with no Authority Key Identifier. */
+    ExpectIntGT((noAkidSz = test_ca_date_gen_ca(noAkidDer,
+        TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
+        "CA Date Inter", 0)), 0);
+    /* A CA below the old CA that the application loads, and its leaf. */
+    ExpectIntGT((subSz = test_eku_gen_ca(subDer, TEST_EKU_CERT_BUF_SZ,
+        &leafKey, oldCaDer, oldCaSz, &intKey, &rng, NULL, "CA Date Sub", 0,
+        NULL)), 0);
+    ExpectIntGT((subLeafSz = test_eku_gen_leaf(subLeafDer,
+        TEST_EKU_CERT_BUF_SZ, &caKey, subDer, subSz, &leafKey, &rng)), 0);
+    /* A second root, and the old CA's key cross-signed by that root. */
+    ExpectIntGT((rootBSz = test_ca_date_gen_ca(rootBDer, TEST_EKU_CERT_BUF_SZ,
+        &leafKey, NULL, 0, NULL, &rng, "CA Date Root B", 0)), 0);
+    ExpectIntGT((crossSz = test_eku_gen_ca(crossDer, TEST_EKU_CERT_BUF_SZ,
+        &intKey, rootBDer, rootBSz, &leafKey, &rng, NULL, "CA Date Inter", 0,
+        NULL)), 0);
+
+    /* The first handshake sends the old CA and the client caches it. */
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + oldCaSz, now, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    /* While it is valid, the cached CA verifies a leaf sent alone. */
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz, now, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    /* Once it has expired, sending it fails and so must using the cached
+     * copy. */
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + oldCaSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+    /* A verify callback can accept the date error, as for any other. */
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz, later, test_ca_date_accept_cb, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    /* A leaf date error that the callback accepts does not hide the date
+     * error of the cached CA. */
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, earlyDer,
+        earlySz, later, test_ca_date_accept_early_cb, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+    /* The renewed CA is accepted and its dates replace the cached ones, so a
+     * leaf sent alone verifies again. */
+    if (EXPECT_SUCCESS())
+        XMEMCPY(chainDer + leafSz, newCaDer, (size_t)newCaSz);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + newCaSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+
+    /* An expired CA that the callback accepts at depth 1 is not reported
+     * again at depth 0. The cached copy keeps its old dates, so a leaf sent
+     * alone later fails at depth 0. The CA must already be cached: a CA the
+     * callback accepted is not stored for a later connection. */
+    if (EXPECT_SUCCESS())
+        XMEMCPY(chainDer + leafSz, oldCaDer, (size_t)oldCaSz);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + oldCaSz, now, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + oldCaSz, later, test_ca_date_accept_depth1_cb, &hsRet),
+        TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz, later, test_ca_date_accept_depth1_cb, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+
+    /* A self-signed certificate with the name and key of the cached CA is not
+     * a renewal and does not change the cached dates. */
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + oldCaSz, now, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    if (EXPECT_SUCCESS())
+        XMEMCPY(chainDer + leafSz, selfDer, (size_t)selfSz);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + selfSz, now, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+
+    /* A renewed CA with no Authority Key Identifier also replaces the cached
+     * dates. */
+    if (EXPECT_SUCCESS())
+        XMEMCPY(chainDer + leafSz, oldCaDer, (size_t)oldCaSz);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + oldCaSz, now, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    if (EXPECT_SUCCESS())
+        XMEMCPY(chainDer + leafSz, noAkidDer, (size_t)noAkidSz);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + noAkidSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+
+    /* Certificate manager verification checks a cached chain CA the same way.
+     * A CA that the application loaded is a trust anchor: its dates and the
+     * dates of the CAs above it are not checked again.
+     * wolfSSL_CertManagerLoadCABufferType() finds the CA to set the type of by
+     * its subject key identifier. */
+#ifndef NO_SKID
+    ExpectIntEQ(test_ca_date_cm_verify(rootDer, rootSz, oldCaDer, oldCaSz,
+        WOLFSSL_CHAIN_CA, NULL, 0, 0, chainDer, leafSz, now, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_ca_date_cm_verify(rootDer, rootSz, oldCaDer, oldCaSz,
+        WOLFSSL_CHAIN_CA, NULL, 0, 0, chainDer, leafSz, later, NULL),
+        WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+#ifndef NO_WOLFSSL_CM_VERIFY
+    ExpectIntEQ(test_ca_date_cm_verify(rootDer, rootSz, oldCaDer, oldCaSz,
+        WOLFSSL_CHAIN_CA, NULL, 0, 0, earlyDer, earlySz, later,
+        test_ca_date_accept_early_cb), WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+#endif
+    ExpectIntEQ(test_ca_date_cm_verify(rootDer, rootSz, oldCaDer, oldCaSz,
+        WOLFSSL_CHAIN_CA, subDer, subSz, WOLFSSL_USER_CA, subLeafDer,
+        subLeafSz, later, NULL), WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(test_ca_date_cm_verify(rootDer, rootSz, oldCaDer, oldCaSz,
+        WOLFSSL_USER_CA, NULL, 0, 0, chainDer, leafSz, later, NULL),
+        WOLFSSL_SUCCESS);
+
+    /* A cross-signed certificate for the cached key is the certificate in
+     * this path. Its dates are used for the handshake and are not stored, so
+     * a later leaf sent alone still fails on the cached dates. */
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    if (EXPECT_SUCCESS())
+        XMEMCPY(chainDer + leafSz, oldCaDer, (size_t)oldCaSz);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + oldCaSz, now, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_c, rootBDer, rootBSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        XMEMCPY(chainDer + leafSz, crossDer, (size_t)crossSz);
+    }
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + crossSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_WOLFSSL_CLIENT)
+    /* Requesting Certificate Status Request v2 multi, when the server does
+     * not acknowledge it, must still store a renewed CA. */
+    if (EXPECT_SUCCESS())
+        XMEMCPY(chainDer + leafSz, oldCaDer, (size_t)oldCaSz);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + oldCaSz, now, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_CTX_UseOCSPStaplingV2(ctx_c,
+            WOLFSSL_CSR2_OCSP_MULTI, 0), WOLFSSL_SUCCESS);
+        XMEMCPY(chainDer + leafSz, newCaDer, (size_t)newCaSz);
+    }
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz + newCaSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+        leafSz, later, NULL, &hsRet), TEST_SUCCESS);
+    ExpectIntEQ(hsRet, 0);
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+#endif
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_SKID)
+    /* The leaf is not yet valid and the cached chain CA has expired.
+     * wolfSSL_X509_verify_cert() reports the leaf first. The callback accepts
+     * that error. The same callback is then asked about the issuer, and that
+     * call rejects it. */
+    {
+        WOLFSSL_X509_STORE* store = NULL;
+        int storeErr = -1;
+
+        /* The expired CA is already cached. Passing it in again would make
+         * the chain builder load it at this clock, and that load fails before
+         * the verify callback. */
+        ExpectNotNull(store = test_ca_date_x509_new_store(rootDer, rootSz,
+            oldCaDer, oldCaSz));
+        ExpectIntNE(test_ca_date_x509_verify_on(store, NULL, 0, earlyDer,
+            earlySz, later, test_ca_date_x509_early_cb, &storeErr),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(storeErr, WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED);
+        ExpectIntEQ(test_ca_date_x509_second_at_depth0(), 1);
+        wolfSSL_X509_STORE_free(store);
+        store = NULL;
+
+        /* The chain builder supplied the lower CA. The date walk stops there.
+         * The expired CA above it is reported on the next certificate, at
+         * depth 1, and not on the leaf. */
+        ExpectNotNull(store = test_ca_date_x509_new_store(rootDer, rootSz,
+            oldCaDer, oldCaSz));
+        ExpectIntNE(test_ca_date_x509_verify_on(store, subDer, subSz,
+            subLeafDer, subLeafSz, later, test_ca_date_x509_record_cb,
+            &storeErr), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_ca_date_x509_saw(WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED,
+            1), 1);
+        ExpectIntEQ(test_ca_date_x509_saw(WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED,
+            0), 0);
+        wolfSSL_X509_STORE_free(store);
+        store = NULL;
+
+        /* The renewed CA is an intermediate for this verification only. Its
+         * dates are used here. The cached CA keeps the old dates, so the same
+         * leaf without the renewed CA fails. */
+        ExpectNotNull(store = test_ca_date_x509_new_store(rootDer, rootSz,
+            oldCaDer, oldCaSz));
+        ExpectIntEQ(test_ca_date_x509_verify_on(store, newCaDer, newCaSz,
+            chainDer, leafSz, later, NULL, &storeErr), WOLFSSL_SUCCESS);
+        ExpectIntNE(test_ca_date_x509_verify_on(store, NULL, 0, chainDer,
+            leafSz, later, NULL, &storeErr), WOLFSSL_SUCCESS);
+        ExpectIntEQ(storeErr, WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED);
+        wolfSSL_X509_STORE_free(store);
+    }
+#endif
+
+    /* Two expired cached CAs on one path. The callback is asked about each.
+     * Accepting both lets the handshake complete. */
+    {
+        RsaKey midKey;
+        int midInit = 0;
+        byte* upperDer = NULL;
+        byte* lowerDer = NULL;
+        byte* twoLeafDer = NULL;
+        byte* noKuOld = NULL;
+        byte* noKuNew = NULL;
+        byte* crossSame = NULL;
+        int upperSz = 0;
+        int lowerSz = 0;
+        int twoLeafSz = 0;
+        int noKuOldSz = 0;
+        int noKuNewSz = 0;
+        int crossSameSz = 0;
+
+        ExpectNotNull(upperDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(lowerDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(twoLeafDer = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(noKuOld = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(noKuNew = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(crossSame = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        if (EXPECT_SUCCESS()) {
+            word32 midIdx = 0;
+
+            ExpectIntEQ(wc_InitRsaKey(&midKey, NULL), 0);
+            if (EXPECT_SUCCESS()) {
+                midInit = 1;
+                ExpectIntEQ(wc_RsaPrivateKeyDecode(rsa_key_der_2048, &midIdx,
+                    &midKey, (word32)sizeof_rsa_key_der_2048), 0);
+            }
+        }
+        if (EXPECT_SUCCESS()) {
+            test_ca_date_now = now - 400 * TEST_CA_DATE_DAY;
+            ExpectIntEQ(wc_SetTimeCb(test_ca_date_time_cb), 0);
+            ExpectIntGT((upperSz = test_eku_gen_ca(upperDer,
+                TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
+                NULL, "CA Date Upper", 0, NULL)), 0);
+            ExpectIntGT((lowerSz = test_eku_gen_ca(lowerDer,
+                TEST_EKU_CERT_BUF_SZ, &midKey, upperDer, upperSz, &intKey,
+                &rng, NULL, "CA Date Lower", 0, NULL)), 0);
+            (void)wc_SetTimeCb(NULL);
+        }
+        ExpectIntGT((twoLeafSz = test_eku_gen_leaf(twoLeafDer,
+            TEST_EKU_CERT_BUF_SZ, &leafKey, lowerDer, lowerSz, &midKey, &rng)),
+            0);
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(chainDer, twoLeafDer, (size_t)twoLeafSz);
+            XMEMCPY(chainDer + twoLeafSz, lowerDer, (size_t)lowerSz);
+            XMEMCPY(chainDer + twoLeafSz + lowerSz, upperDer, (size_t)upperSz);
+        }
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+            twoLeafSz + lowerSz + upperSz, now, NULL, &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, 0);
+        test_ca_date_expired_n = 0;
+        ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, twoLeafDer,
+            twoLeafSz, later, test_ca_date_count_expired_cb, &hsRet),
+            TEST_SUCCESS);
+        ExpectIntEQ(hsRet, 0);
+#ifdef IGNORE_NAME_CONSTRAINTS
+        /* Ancestor lookup is off, so only the direct cached issuer is
+         * reported. */
+        ExpectIntEQ(test_ca_date_expired_n, 1);
+#else
+        ExpectIntEQ(test_ca_date_expired_n, 2);
+#endif
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+
+        /* The same key, with no Key Usage extension, is a renewal. The new
+         * dates replace the cached dates. */
+        if (EXPECT_SUCCESS()) {
+            test_ca_date_now = now - 400 * TEST_CA_DATE_DAY;
+            ExpectIntEQ(wc_SetTimeCb(test_ca_date_time_cb), 0);
+            ExpectIntGT((noKuOldSz = test_ca_date_gen_ca_ex(noKuOld,
+                TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
+                "CA Date No KU", 1, 1, 0, NULL, 0)), 0);
+            (void)wc_SetTimeCb(NULL);
+        }
+        ExpectIntGT((noKuNewSz = test_ca_date_gen_ca_ex(noKuNew,
+            TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
+            "CA Date No KU", 1, 1, 0, NULL, 0)), 0);
+        ExpectIntGT((twoLeafSz = test_eku_gen_leaf(twoLeafDer,
+            TEST_EKU_CERT_BUF_SZ, &leafKey, noKuOld, noKuOldSz, &intKey,
+            &rng)), 0);
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(chainDer, twoLeafDer, (size_t)twoLeafSz);
+            XMEMCPY(chainDer + twoLeafSz, noKuOld, (size_t)noKuOldSz);
+        }
+        ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+            twoLeafSz + noKuOldSz, now, NULL, &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, 0);
+        if (EXPECT_SUCCESS())
+            XMEMCPY(chainDer + twoLeafSz, noKuNew, (size_t)noKuNewSz);
+        ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+            twoLeafSz + noKuNewSz, later, NULL, &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, 0);
+        ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, twoLeafDer,
+            twoLeafSz, later, NULL, &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, 0);
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+
+#if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_CUSTOM_OID) && \
+    defined(HAVE_OID_ENCODING) && !defined(IGNORE_NAME_CONSTRAINTS)
+        /* A renewal that adds a permitted DNS name constraint keeps the
+         * cached dates. The handshake can use the new certificate. A later
+         * leaf sent alone still fails on the cached dates. */
+        {
+            byte nc[32];
+            word32 ncSz;
+            byte* ncCa = NULL;
+            int ncCaSz = 0;
+
+            ncSz = test_ca_date_permitted_dns(nc, sizeof(nc), "example.com");
+            ExpectIntGT((int)ncSz, 0);
+            ExpectNotNull(ncCa = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+                DYNAMIC_TYPE_TMP_BUFFER));
+            ExpectIntGT((ncCaSz = test_ca_date_gen_ca_ex(ncCa,
+                TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
+                "CA Date Inter", 1, 1, 1, nc, ncSz)), 0);
+            ExpectIntGT((twoLeafSz = test_ca_date_gen_leaf(twoLeafDer,
+                TEST_EKU_CERT_BUF_SZ, &leafKey, oldCaDer, oldCaSz, &intKey,
+                &rng, "www.example.com", 1)), 0);
+            if (EXPECT_SUCCESS()) {
+                XMEMCPY(chainDer, twoLeafDer, (size_t)twoLeafSz);
+                XMEMCPY(chainDer + twoLeafSz, oldCaDer, (size_t)oldCaSz);
+            }
+            ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+                twoLeafSz + oldCaSz, now, NULL, &hsRet), TEST_SUCCESS);
+            ExpectIntEQ(hsRet, 0);
+            if (EXPECT_SUCCESS())
+                XMEMCPY(chainDer + twoLeafSz, ncCa, (size_t)ncCaSz);
+            ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+                twoLeafSz + ncCaSz, later, NULL, &hsRet), TEST_SUCCESS);
+            ExpectIntEQ(hsRet, 0);
+            /* The renewed certificate's name constraint applies on this
+             * handshake. A name outside it fails. The cached signer is
+             * left unchanged. */
+            ExpectIntGT((leafSz = test_ca_date_gen_leaf(chainDer,
+                TEST_EKU_CERT_BUF_SZ, &leafKey, oldCaDer, oldCaSz, &intKey,
+                &rng, "www.other.test", 1)), 0);
+            if (EXPECT_SUCCESS())
+                XMEMCPY(chainDer + leafSz, ncCa, (size_t)ncCaSz);
+            ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+                leafSz + ncCaSz, later, NULL, &hsRet), TEST_SUCCESS);
+            ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+            ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz,
+                twoLeafDer, twoLeafSz, later, NULL, &hsRet), TEST_SUCCESS);
+            ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+#if defined(OPENSSL_EXTRA) && !defined(NO_SKID)
+            /* The store path uses the supplied issuer, including its name
+             * constraint. A name inside the constraint succeeds. A name
+             * outside it fails. The cached signer is left unchanged. */
+            {
+                WOLFSSL_X509_STORE* store = NULL;
+                int storeErr = -1;
+
+                ExpectNotNull(store = test_ca_date_x509_new_store(rootDer,
+                    rootSz, oldCaDer, oldCaSz));
+                ExpectIntGT((twoLeafSz = test_ca_date_gen_leaf(twoLeafDer,
+                    TEST_EKU_CERT_BUF_SZ, &leafKey, oldCaDer, oldCaSz,
+                    &intKey, &rng, "www.example.com", 1)), 0);
+                ExpectIntEQ(test_ca_date_x509_verify_on(store, ncCa, ncCaSz,
+                    twoLeafDer, twoLeafSz, later, NULL, &storeErr),
+                    WOLFSSL_SUCCESS);
+                ExpectIntNE(test_ca_date_x509_verify_on(store, ncCa, ncCaSz,
+                    chainDer, leafSz, later, NULL, &storeErr),
+                    WOLFSSL_SUCCESS);
+                wolfSSL_X509_STORE_free(store);
+            }
+#endif
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+            XFREE(ncCa, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+
+        /* Renewing the ancestor adds a DNS constraint. The lower CA stays
+         * cached. A leaf outside the new constraint fails. A leaf inside it
+         * succeeds. */
+        {
+            byte dnsNc[32];
+            word32 dnsNcSz;
+            byte* renewedUpper = NULL;
+            int renewedUpperSz = 0;
+            int outLeafSz = 0;
+
+            dnsNcSz = test_ca_date_permitted_dns(dnsNc, sizeof(dnsNc),
+                "example.com");
+            ExpectIntGT((int)dnsNcSz, 0);
+            ExpectNotNull(renewedUpper = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ,
+                NULL, DYNAMIC_TYPE_TMP_BUFFER));
+            ExpectIntGT((renewedUpperSz = test_ca_date_gen_ca_ex(renewedUpper,
+                TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
+                "CA Date Upper", 1, 1, 1, dnsNc, dnsNcSz)), 0);
+            ExpectIntGT((twoLeafSz = test_eku_gen_leaf(twoLeafDer,
+                TEST_EKU_CERT_BUF_SZ, &leafKey, lowerDer, lowerSz, &midKey,
+                &rng)), 0);
+            if (EXPECT_SUCCESS()) {
+                XMEMCPY(chainDer, twoLeafDer, (size_t)twoLeafSz);
+                XMEMCPY(chainDer + twoLeafSz, lowerDer, (size_t)lowerSz);
+                XMEMCPY(chainDer + twoLeafSz + lowerSz, upperDer,
+                    (size_t)upperSz);
+            }
+            ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+                twoLeafSz + lowerSz + upperSz, now, NULL, &hsRet),
+                TEST_SUCCESS);
+            ExpectIntEQ(hsRet, 0);
+            ExpectIntGT((outLeafSz = test_ca_date_gen_leaf(chainDer,
+                TEST_EKU_CERT_BUF_SZ, &leafKey, lowerDer, lowerSz, &midKey,
+                &rng, "www.example.com", 1)), 0);
+            if (EXPECT_SUCCESS()) {
+                XMEMCPY(chainDer + outLeafSz, lowerDer, (size_t)lowerSz);
+                XMEMCPY(chainDer + outLeafSz + lowerSz, renewedUpper,
+                    (size_t)renewedUpperSz);
+            }
+            ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+                outLeafSz + lowerSz + renewedUpperSz, now, NULL, &hsRet),
+                TEST_SUCCESS);
+            ExpectIntEQ(hsRet, 0);
+            ExpectIntGT((outLeafSz = test_ca_date_gen_leaf(chainDer,
+                TEST_EKU_CERT_BUF_SZ, &leafKey, lowerDer, lowerSz, &midKey,
+                &rng, "www.other.test", 1)), 0);
+            if (EXPECT_SUCCESS()) {
+                XMEMCPY(chainDer + outLeafSz, lowerDer, (size_t)lowerSz);
+                XMEMCPY(chainDer + outLeafSz + lowerSz, renewedUpper,
+                    (size_t)renewedUpperSz);
+            }
+            ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+                outLeafSz + lowerSz + renewedUpperSz, now, NULL, &hsRet),
+                TEST_SUCCESS);
+            ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+            XFREE(renewedUpper, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+#endif
+
+        /* A cross-signed CA with the same dates is another path. The
+         * handshake uses it. The cached dates stay, so a later leaf sent
+         * alone fails. */
+        if (EXPECT_SUCCESS()) {
+            test_ca_date_now = now - 400 * TEST_CA_DATE_DAY;
+            ExpectIntEQ(wc_SetTimeCb(test_ca_date_time_cb), 0);
+            ExpectIntGT((crossSameSz = test_eku_gen_ca(crossSame,
+                TEST_EKU_CERT_BUF_SZ, &intKey, rootBDer, rootBSz, &leafKey,
+                &rng, NULL, "CA Date Inter", 0, NULL)), 0);
+            (void)wc_SetTimeCb(NULL);
+        }
+        ExpectIntGT((leafSz = test_eku_gen_leaf(chainDer, TEST_EKU_CERT_BUF_SZ,
+            &leafKey, oldCaDer, oldCaSz, &intKey, &rng)), 0);
+        if (EXPECT_SUCCESS())
+            XMEMCPY(chainDer + leafSz, oldCaDer, (size_t)oldCaSz);
+        ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+            leafSz + oldCaSz, now, NULL, &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_c, rootBDer,
+                rootBSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+            XMEMCPY(chainDer + leafSz, crossSame, (size_t)crossSameSz);
+        }
+        ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+            leafSz + crossSameSz, now, NULL, &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, 0);
+        ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+            leafSz, later, NULL, &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_SKID)
+        /* The issuer has no subject key id. The store link hashes the public
+         * key, so the renewed certificate is found and this verification
+         * succeeds. The cached dates stay. */
+        {
+            byte* noSkidOld = NULL;
+            byte* noSkidNew = NULL;
+            int noSkidOldSz = 0;
+            int noSkidNewSz = 0;
+            int noSkidLeafSz = 0;
+            WOLFSSL_X509_STORE* store = NULL;
+            int storeErr = -1;
+
+            ExpectNotNull(noSkidOld = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ,
+                NULL, DYNAMIC_TYPE_TMP_BUFFER));
+            ExpectNotNull(noSkidNew = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ,
+                NULL, DYNAMIC_TYPE_TMP_BUFFER));
+            if (EXPECT_SUCCESS()) {
+                test_ca_date_now = now - 400 * TEST_CA_DATE_DAY;
+                ExpectIntEQ(wc_SetTimeCb(test_ca_date_time_cb), 0);
+                ExpectIntGT((noSkidOldSz = test_ca_date_gen_ca_ex(noSkidOld,
+                    TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey,
+                    &rng, "CA Date No SKID", 0, 0, 1, NULL, 0)), 0);
+                (void)wc_SetTimeCb(NULL);
+            }
+            ExpectIntGT((noSkidNewSz = test_ca_date_gen_ca_ex(noSkidNew,
+                TEST_EKU_CERT_BUF_SZ, &intKey, rootDer, rootSz, &caKey, &rng,
+                "CA Date No SKID", 0, 0, 1, NULL, 0)), 0);
+            ExpectIntGT((noSkidLeafSz = test_ca_date_gen_leaf(twoLeafDer,
+                TEST_EKU_CERT_BUF_SZ, &leafKey, noSkidOld, noSkidOldSz,
+                &intKey, &rng, "EKU Leaf", 0)), 0);
+            ExpectNotNull(store = test_ca_date_x509_new_store(rootDer, rootSz,
+                noSkidOld, noSkidOldSz));
+            ExpectIntEQ(test_ca_date_x509_verify_on(store, noSkidNew,
+                noSkidNewSz, twoLeafDer, noSkidLeafSz, later, NULL, &storeErr),
+                WOLFSSL_SUCCESS);
+            ExpectIntNE(test_ca_date_x509_verify_on(store, NULL, 0, twoLeafDer,
+                noSkidLeafSz, later, NULL, &storeErr), WOLFSSL_SUCCESS);
+            ExpectIntEQ(storeErr, WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED);
+            wolfSSL_X509_STORE_free(store);
+            XFREE(noSkidOld, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            XFREE(noSkidNew, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+#endif
+
+        if (midInit)
+            wc_FreeRsaKey(&midKey);
+        XFREE(upperDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(lowerDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(twoLeafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(noKuOld, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(noKuNew, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(crossSame, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+
+    if (rngInit)  wc_FreeRng(&rng);
+    if (caInit)   wc_FreeRsaKey(&caKey);
+    if (intInit)  wc_FreeRsaKey(&intKey);
+    if (leafInit) wc_FreeRsaKey(&leafKey);
+    XFREE(oldCaDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(newCaDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(chainDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(earlyDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(selfDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(noAkidDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(subDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(subLeafDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(rootBDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(crossDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+ #if defined(WOLFSSL_SMALL_CERT_VERIFY) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
     defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \

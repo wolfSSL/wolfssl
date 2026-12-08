@@ -623,6 +623,11 @@ int wolfSSL_CertManagerLoadCABufferType(WOLFSSL_CERT_MANAGER* cm,
         wolfSSL_CertManagerFree(tmp->cm);
         tmp->cm = cm;
 
+#ifdef WOLFSSL_CHAIN_CA_DATES
+        /* AddCA() inserts the signer as this type, with dates when it is a
+         * chain CA. The table never holds it as a trust anchor first. */
+        tmp->loadCaType = (byte)type;
+#endif
         /* Load certificate buffer. */
         ret = wolfSSL_CTX_load_verify_buffer_ex(tmp, buff, sz, format,
             userChain, flags);
@@ -661,7 +666,19 @@ int wolfSSL_CertManagerLoadCABufferType(WOLFSSL_CERT_MANAGER* cm,
                 ret = wc_ParseCert(dCert, CERT_TYPE, NO_VERIFY, cm);
                 if (ret) {
                     ret = WOLFSSL_FATAL_ERROR;
-                } else {
+                }
+            #ifdef WOLFSSL_CHAIN_CA_DATES
+                /* Publish the type and the dates under one lock. A chain CA
+                 * with no dates is not visible to verification. */
+                else if (type == WOLFSSL_CHAIN_CA) {
+                    if (wolfssl_local_PublishChainCA(cm, dCert->extSubjKeyId,
+                            dCert) != 0)
+                        ret = WOLFSSL_FATAL_ERROR;
+                    else
+                        ret = WOLFSSL_SUCCESS;
+                }
+            #endif
+                else {
                     ret = SetCAType(cm, dCert->extSubjKeyId, type);
                 }
             }
@@ -846,38 +863,20 @@ static int cm_crl_merge(int ret, int crlRet)
  * certificate fails closed and never reaches the callback. */
 static int cm_verify_err_overridable(int err)
 {
-    switch (err) {
-        case WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E):
-        case WC_NO_ERR_TRACE(ASN_AFTER_DATE_E):
-        case WC_NO_ERR_TRACE(ASN_NO_SIGNER_E):
-        case WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E):
-        case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
-        case WC_NO_ERR_TRACE(BAD_PADDING_E):
-        case WC_NO_ERR_TRACE(ASN_NAME_INVALID_E):
-        case WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E):
-        case WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E):
-        case WC_NO_ERR_TRACE(ASN_CRIT_EXT_E):
-        case WC_NO_ERR_TRACE(KEYUSAGE_E):
-        case WC_NO_ERR_TRACE(EXTKEYUSAGE_E):
-        case WC_NO_ERR_TRACE(RSA_KEY_SIZE_E):
-        case WC_NO_ERR_TRACE(ECC_KEY_SIZE_E):
-        case WC_NO_ERR_TRACE(FALCON_KEY_SIZE_E):
-        case WC_NO_ERR_TRACE(MLDSA_KEY_SIZE_E):
-#ifdef HAVE_CRL
-        case WC_NO_ERR_TRACE(CRL_CERT_REVOKED):
-        case WC_NO_ERR_TRACE(CRL_MISSING):
-        case WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR):
-#endif
-            return 1;
-
-        default:
-            return 0;
-    }
+    return wolfssl_local_VerifyErrOverridable(err);
 }
 #endif
 
 #if (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) || \
     defined(OPENSSL_EXTRA)
+#ifdef WOLFSSL_CHAIN_CA_DATES
+/* The walk itself. wolfssl_local_CheckChainCADates() adds the NULL test.
+ * Call this from CM_VerifyBuffer_ex(). Inlining that NULL test makes a
+ * later use of cm a null dereference under -O2. */
+static int cm_check_chain_ca_dates(WOLFSSL_CERT_MANAGER* cm, Signer* ca,
+    Signer* pending, const ChainCADate* dates, time_t atTime,
+    int* errOut, int errCap, int* errCount);
+#endif
 /* Verify the certificate.
  *
  * Uses the verification callback if available.
@@ -897,17 +896,45 @@ static int cm_verify_err_overridable(int err)
  *          the wolfSSL build.
  */
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
-    Signer* extraCa, long sz, int format, int prev_err, int* crlErr)
+    Signer* extraCa, long sz, int format, int prev_err, int* crlErr,
+    const struct CM_VerifyDateOpts* dateOpts)
 {
     int ret = 0;
     int crlRet = 0;
+    int caDateRet = 0;
     int fatal = 0;
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    int localErrs[WOLFSSL_MAX_CHAIN_DEPTH];
+    int localCount = 0;
+    int dateCheck = 0;
+    time_t atTime = 0;
+    const struct ChainCADate* caDates = NULL;
+    int* caDateOut = NULL;
+    int* dateErrs = NULL;
+    int dateErrCap = 0;
+    int* dateErrCount = NULL;
+#endif
     DerBuffer* der = NULL;
     WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
 
     WOLFSSL_ENTER("CM_VerifyBuffer_ex");
 
     (void)prev_err;
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    if (dateOpts != NULL) {
+        dateCheck = dateOpts->dateCheck;
+        atTime = dateOpts->atTime;
+        caDates = dateOpts->caDates;
+        caDateOut = dateOpts->caDateOut;
+        dateErrs = dateOpts->dateErrs;
+        dateErrCap = dateOpts->dateErrCap;
+        dateErrCount = dateOpts->dateErrCount;
+    }
+    (void)localErrs;
+    (void)localCount;
+#else
+    (void)dateOpts;
+#endif
 
     if (crlErr != NULL) {
         *crlErr = 0;
@@ -950,6 +977,53 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
          * against a known CA. */
         ret = ParseCertRelative(cert, CERT_TYPE, VERIFY, cm, extraCa);
      }
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    if (wolfssl_local_ChainCADateErrApplies(ret)) {
+        /* A CA cached from a peer's chain may have expired since. An error
+         * on cert does not hide that one: the callback is asked about it
+         * after it accepts the error on cert. */
+        if (dateCheck == 1)
+            caDateRet = 0;
+        else {
+            int* useErrs = dateErrs;
+            int useCap = dateErrCap;
+            int* useCount = dateErrCount;
+
+            /* The verify callback is asked once per cached chain CA. Collect
+             * every date error for that. A caller that passes dateErrs does
+             * the same outside this function. */
+        #if !defined(NO_WOLFSSL_CM_VERIFY) && \
+            (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+            if (useErrs == NULL && caDateOut == NULL &&
+                    cm->verifyCallback != NULL) {
+                useErrs = localErrs;
+                useCap = WOLFSSL_MAX_CHAIN_DEPTH;
+                useCount = &localCount;
+            }
+        #endif
+            caDateRet = cm_check_chain_ca_dates(cm, cert->ca, extraCa, caDates,
+                (dateCheck == 2) ? atTime : 0, useErrs, useCap, useCount);
+        }
+        /* An internal failure is not a certificate date the callback may
+         * accept. Date errors stay out of ret when the caller asked to
+         * handle them after its own date override. */
+        if (caDateRet != 0 &&
+                caDateRet != WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E) &&
+                caDateRet != WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
+            ret = caDateRet;
+            caDateRet = 0;
+            fatal = 1;
+        }
+        else if (caDateOut != NULL) {
+            *caDateOut = caDateRet;
+            caDateRet = 0;
+        }
+        else if (ret == 0) {
+            ret = caDateRet;
+            caDateRet = 0;
+        }
+    }
+#endif
 
 #ifdef HAVE_CRL
     if (cm->crlEnabled && ((ret == 0) ||
@@ -963,6 +1037,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
 #endif
 
     (void)fatal;
+    (void)caDateRet;
 
 #if !defined(NO_WOLFSSL_CM_VERIFY) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
@@ -980,6 +1055,14 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     /* A prior load failure is what the callback should see, but only when this
      * attempt did not fail closed; it too fails closed when not a verdict. */
     if ((!fatal) && (prev_err != 0)) {
+#ifdef WOLFSSL_CHAIN_CA_DATES
+        /* prev_err replaces ret. A cached CA date stays for its own
+         * callback decision. */
+        if (caDateRet == 0 &&
+                (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E) ||
+                 ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)))
+            caDateRet = ret;
+#endif
         ret = prev_err;
         crlRet = 0;
         if (!cm_verify_err_overridable(ret)) {
@@ -1020,6 +1103,25 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
             }
             /* Use callback to verify certificate. */
             ret = DoVerifyCallback(cm, NULL, ret, args);
+        #ifdef WOLFSSL_CHAIN_CA_DATES
+            /* Waiving the date error on cert must not waive the one on a
+             * cached chain CA. Each cached CA is its own decision. */
+            if ((ret == 0) && (caDateRet != 0)) {
+                int i;
+
+                if (localCount == 0)
+                    ret = DoVerifyCallback(cm, NULL, caDateRet, args);
+                for (i = 0; (ret == 0) && (i < localCount); i++)
+                    ret = DoVerifyCallback(cm, NULL, localErrs[i], args);
+            }
+            else if ((ret == 0) && (localCount > 1)) {
+                int i;
+
+                /* ret is already the first cached date error. */
+                for (i = 1; (ret == 0) && (i < localCount); i++)
+                    ret = DoVerifyCallback(cm, NULL, localErrs[i], args);
+            }
+        #endif
             /* Waiving the date error must not waive the CRL result. */
             if ((ret == 0) && (crlRet != 0)) {
                 ret = DoVerifyCallback(cm, NULL, crlRet, args);
@@ -1091,7 +1193,7 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL, NULL);
     }
 
     return ret;
@@ -2877,6 +2979,711 @@ int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash)
 
     return ret;
 }
+
+/* 1 when a verify callback may accept err. Any other error fails closed. */
+int wolfssl_local_VerifyErrOverridable(int err)
+{
+    switch (err) {
+        case WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E):
+        case WC_NO_ERR_TRACE(ASN_AFTER_DATE_E):
+        case WC_NO_ERR_TRACE(ASN_NO_SIGNER_E):
+        case WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E):
+        case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
+        case WC_NO_ERR_TRACE(BAD_PADDING_E):
+        case WC_NO_ERR_TRACE(ASN_NAME_INVALID_E):
+        case WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E):
+        case WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E):
+        case WC_NO_ERR_TRACE(ASN_CRIT_EXT_E):
+        case WC_NO_ERR_TRACE(KEYUSAGE_E):
+        case WC_NO_ERR_TRACE(EXTKEYUSAGE_E):
+        case WC_NO_ERR_TRACE(RSA_KEY_SIZE_E):
+        case WC_NO_ERR_TRACE(ECC_KEY_SIZE_E):
+        case WC_NO_ERR_TRACE(FALCON_KEY_SIZE_E):
+        case WC_NO_ERR_TRACE(MLDSA_KEY_SIZE_E):
+#ifdef HAVE_CRL
+        case WC_NO_ERR_TRACE(CRL_CERT_REVOKED):
+        case WC_NO_ERR_TRACE(CRL_MISSING):
+        case WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR):
+#endif
+            return 1;
+
+        default:
+            return 0;
+    }
+}
+
+#ifdef WOLFSSL_CHAIN_CA_DATES
+/* Find the signer that AddCA() filed under hash. Call with caLock held. */
+static Signer* cm_find_signer_locked(WOLFSSL_CERT_MANAGER* cm,
+    const byte* hash)
+{
+    Signer* signer = cm->caTable[HashSigner(hash)];
+
+    while (signer != NULL) {
+    #ifndef NO_SKID
+        if (XMEMCMP(hash, signer->subjectKeyIdHash, SIGNER_DIGEST_SIZE) == 0)
+    #else
+        if (XMEMCMP(hash, signer->subjectNameHash, SIGNER_DIGEST_SIZE) == 0)
+    #endif
+            break;
+        signer = signer->next;
+    }
+
+    return signer;
+}
+
+/* Returns 1 when the public key of signer hashes to keyHash. */
+static int cm_signer_key_is(const Signer* signer, const byte* keyHash)
+{
+    byte hash[KEYID_SIZE];
+
+    if (signer->publicKey == NULL || signer->pubKeySize == 0)
+        return 0;
+    if (CalcHashId(signer->publicKey, signer->pubKeySize, hash) != 0)
+        return 0;
+
+    return XMEMCMP(hash, keyHash, KEYID_SIZE) == 0;
+}
+
+/* Find the entry in dates for signer. AddCA() files a signer under the same
+ * hash as the entry, and the entry also names the public key. */
+static const ChainCADate* cm_find_chain_ca_date(const ChainCADate* dates,
+    const Signer* signer)
+{
+    for (; dates != NULL; dates = dates->next) {
+    #ifndef NO_SKID
+        if (XMEMCMP(dates->hash, signer->subjectKeyIdHash,
+                SIGNER_DIGEST_SIZE) == 0 &&
+    #else
+        if (XMEMCMP(dates->hash, signer->subjectNameHash,
+                SIGNER_DIGEST_SIZE) == 0 &&
+    #endif
+                cm_signer_key_is(signer, dates->keyHash) &&
+                XMEMCMP(dates->nameHash, signer->subjectNameHash,
+                    SIGNER_DIGEST_SIZE) == 0) {
+            break;
+        }
+    }
+
+    return dates;
+}
+
+static int cm_validity_date_error(const SignerValidity* validity, time_t atTime)
+{
+#ifdef USE_WOLF_VALIDDATE
+    /* wc_ValidateDateWithTime() exists only in this build. A user-supplied
+     * XVALIDATE_DATE has no custom-time entry point, so atTime falls through
+     * to that macro below. */
+    if (atTime != 0) {
+        if (wc_ValidateDateWithTime(&validity->notBefore[2],
+                validity->notBefore[0], ASN_BEFORE, atTime,
+                validity->notBefore[1]) < 1)
+            return ASN_BEFORE_DATE_E;
+        if (wc_ValidateDateWithTime(&validity->notAfter[2],
+                validity->notAfter[0], ASN_AFTER, atTime,
+                validity->notAfter[1]) < 1)
+            return ASN_AFTER_DATE_E;
+        return 0;
+    }
+#else
+    (void)atTime;
+#endif
+    if (!XVALIDATE_DATE(&validity->notBefore[2], validity->notBefore[0],
+            ASN_BEFORE, validity->notBefore[1]))
+        return ASN_BEFORE_DATE_E;
+    if (!XVALIDATE_DATE(&validity->notAfter[2], validity->notAfter[0],
+            ASN_AFTER, validity->notAfter[1]))
+        return ASN_AFTER_DATE_E;
+    return 0;
+}
+
+/* Check the dates of each CA cached from a peer's chain on the path from ca up
+ * to the trust anchor. Such a CA is not a trust anchor, so it is checked each
+ * time it is used and not only when the peer that sent it was verified. Other
+ * CAs keep no dates and are skipped. The walk stops at a self-signed CA and at
+ * a CA the application loaded (WOLFSSL_USER_CA or WOLFSSL_USER_INTER): the
+ * path ends at that trust anchor. A linkOnly entry stops the walk after ca:
+ * the caller supplied that issuer and checks the CAs above it on their own
+ * links. With IGNORE_NAME_CONSTRAINTS there is no issuer lookup and only ca
+ * is checked.
+ *
+ * @param [in] cm       Certificate manager.
+ * @param [in] ca       CA that verified the certificate. May be NULL.
+ * @param [in] pending  Certificate Status Request v2 signers that are not in
+ *                      the certificate manager yet. May be NULL.
+ * @param [in] dates    Dates from this handshake. A CA with a waived entry is
+ *                      not checked. A CA with renewed dates is checked against
+ *                      them. May be NULL.
+ * @param [out] errOut    Every date error on the path. NULL stops at the
+ *                        first date error.
+ * @param [in]  errCap    Number of entries errOut can hold.
+ * @param [out] errCount  Number of date errors written. May be NULL when
+ *                        errOut is NULL.
+ * @return  0 when no cached chain CA on the path is out of date.
+ * @return  ASN_BEFORE_DATE_E when a cached chain CA is not valid yet.
+ * @return  ASN_AFTER_DATE_E when a cached chain CA has expired.
+ *          The return is the first date error. errOut holds each one.
+ * @return  BAD_MUTEX_E when the CA lock cannot be taken.
+ * @return  MAX_CHAIN_ERROR when the path is longer than
+ *          WOLFSSL_MAX_CHAIN_DEPTH.
+ */
+static int cm_check_chain_ca_dates(WOLFSSL_CERT_MANAGER* cm, Signer* ca,
+    Signer* pending, const ChainCADate* dates, time_t atTime,
+    int* errOut, int errCap, int* errCount)
+{
+    int ret = 0;
+    int depth = 0;
+    int type;
+    int haveDates;
+    Signer* prev = NULL;
+    Signer* parent;
+    const ChainCADate* entry;
+    SignerValidity validity;
+
+    if (errCount != NULL)
+        *errCount = 0;
+    if (wc_AsnGetSkipDateCheck())
+        return 0;
+
+    while (ret == 0 && ca != NULL) {
+        entry = NULL;
+        /* Another handshake can set the dates, and the application can
+         * change the type. Read both under the lock. */
+        if (wc_LockMutex(&cm->caLock) != 0) {
+            ret = BAD_MUTEX_E;
+            break;
+        }
+        type = ca->type;
+        /* A connection-local signer carries the dates of the certificate
+         * this handshake accepted. Check those dates unless the callback
+         * already accepted the date error. */
+        haveDates = (ca->validity != NULL &&
+            (type == WOLFSSL_CHAIN_CA || type == WOLFSSL_TEMP_CA));
+        if (haveDates)
+            XMEMCPY(&validity, ca->validity, sizeof(validity));
+        wc_UnLockMutex(&cm->caLock);
+
+        if (type == WOLFSSL_USER_CA || type == WOLFSSL_USER_INTER)
+            break;
+        if (haveDates) {
+            entry = cm_find_chain_ca_date(dates, ca);
+            /* The callback accepted this certificate. Its dates can differ
+             * from the cached certificate. Do not replace that acceptance
+             * with the cached dates. */
+            if (entry != NULL && entry->waived) {
+                WOLFSSL_MSG("Date error of cached chain CA already accepted");
+            }
+            else {
+                int dateErr;
+
+                if (entry != NULL && !entry->waived)
+                    XMEMCPY(&validity, &entry->validity, sizeof(validity));
+                dateErr = cm_validity_date_error(&validity, atTime);
+                if (dateErr == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E))
+                    WOLFSSL_MSG("Cached chain CA is not yet valid");
+                else if (dateErr == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E))
+                    WOLFSSL_MSG("Cached chain CA has expired");
+                if (dateErr != 0) {
+                    /* One acceptance must not cover the next cached CA.
+                     * Record this error and keep walking. */
+                    if (errOut != NULL && errCount != NULL) {
+                        if (*errCount >= errCap) {
+                            ret = MAX_CHAIN_ERROR;
+                            break;
+                        }
+                        errOut[*errCount] = dateErr;
+                        (*errCount)++;
+                    }
+                    else {
+                        ret = dateErr;
+                        break;
+                    }
+                }
+            }
+        }
+        if (ca->selfSigned)
+            break;
+        /* Stop after the issuer this caller supplied. Other entries do
+         * not end the walk. */
+        if (entry != NULL && entry->linkOnly)
+            break;
+        /* A handshake certificate for this key was verified by a different
+         * issuer. Follow that issuer, not the cached certificate's. */
+        if (entry != NULL && entry->haveIssuer) {
+            parent = GetCA(cm, (byte*)entry->issuerHash);
+            if (parent == NULL && pending != NULL) {
+                Signer* s;
+                for (s = pending; s != NULL; s = s->next) {
+#ifndef NO_SKID
+                    if (XMEMCMP(s->subjectKeyIdHash, entry->issuerHash,
+                            SIGNER_DIGEST_SIZE) == 0) {
+                        parent = s;
+                        break;
+                    }
+#else
+                    if (XMEMCMP(s->subjectNameHash, entry->issuerHash,
+                            SIGNER_DIGEST_SIZE) == 0) {
+                        parent = s;
+                        break;
+                    }
+#endif
+                }
+            }
+        }
+        else {
+    #ifndef IGNORE_NAME_CONSTRAINTS
+            {
+                int findErr = 0;
+
+                parent = wolfssl_local_FindSignerByAkidOrName(cm, pending, ca,
+                    &findErr);
+                if (findErr != 0) {
+                    ret = findErr;
+                    break;
+                }
+            }
+    #else
+            (void)pending;
+            parent = NULL;
+    #endif
+        }
+        /* Stop on missing parent, self-loop, or A->B->A cycle. */
+        if (parent == NULL || parent == ca || parent == prev)
+            break;
+        if (++depth >= WOLFSSL_MAX_CHAIN_DEPTH) {
+            ret = MAX_CHAIN_ERROR;
+            break;
+        }
+        prev = ca;
+        ca = parent;
+    }
+
+    if (ret == 0 && errOut != NULL && errCount != NULL && *errCount > 0)
+        ret = errOut[0];
+    if (ret != 0)
+        WOLFSSL_ERROR_VERBOSE(ret);
+
+    return ret;
+}
+
+/* Returns 0 when cm is NULL. Otherwise runs the walk. The NULL test stays
+ * here so it is not inlined into CM_VerifyBuffer_ex(). */
+int wolfssl_local_CheckChainCADates(WOLFSSL_CERT_MANAGER* cm, Signer* ca,
+    Signer* pending, const ChainCADate* dates,
+    int* errOut, int errCap, int* errCount)
+{
+    if (cm == NULL)
+        return 0;
+
+    return cm_check_chain_ca_dates(cm, ca, pending, dates, 0,
+        errOut, errCap, errCount);
+}
+
+/* Store validity on the CA cached from a peer's chain that AddCA() filed
+ * under hash. A CA of any other type, or with a different public key, is left
+ * unchanged.
+ *
+ * @param [in] cm        Certificate manager.
+ * @param [in] hash      Hash identifying the CA, as AddCA() files it.
+ * @param [in] keyHash   CalcHashId() of the public key of the CA.
+ * @param [in] validity  Dates to store.
+ * @return  0 on success, including when there is nothing to change.
+ * @return  BAD_FUNC_ARG when an argument is NULL.
+ * @return  BAD_MUTEX_E when the CA lock cannot be taken.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+int wolfssl_local_SetChainCAValidity(WOLFSSL_CERT_MANAGER* cm,
+    const byte* hash, const byte* keyHash, const SignerValidity* validity)
+{
+    int ret = 0;
+    Signer* signer;
+
+    if (cm == NULL || hash == NULL || keyHash == NULL || validity == NULL)
+        return BAD_FUNC_ARG;
+
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return BAD_MUTEX_E;
+    signer = cm_find_signer_locked(cm, hash);
+    if (signer != NULL && signer->type == WOLFSSL_CHAIN_CA &&
+            cm_signer_key_is(signer, keyHash)) {
+        if (signer->validity == NULL) {
+            signer->validity = (SignerValidity*)XMALLOC(
+                sizeof(SignerValidity), cm->heap, DYNAMIC_TYPE_SIGNER);
+            if (signer->validity == NULL)
+                ret = MEMORY_E;
+            else
+                XMEMCPY(signer->validity, validity, sizeof(*validity));
+        }
+        else if (XMEMCMP(signer->validity, validity,
+                sizeof(*validity)) != 0) {
+            WOLFSSL_MSG("Updating dates of cached chain CA");
+            XMEMCPY(signer->validity, validity, sizeof(*validity));
+        }
+    }
+    wc_UnLockMutex(&cm->caLock);
+
+    return ret;
+}
+
+/* Store the dates of cert on the CA cached from a peer's chain that it is the
+ * certificate for. Used when an application loads a CA as WOLFSSL_CHAIN_CA.
+ *
+ * @param [in] cm    Certificate manager.
+ * @param [in] hash  Hash identifying the CA, as AddCA() files it.
+ * @param [in] cert  Certificate for the CA.
+ * @return  0 on success, including when there is nothing to change.
+ * @return  BAD_FUNC_ARG when cm, hash or cert is NULL.
+ * @return  ASN_DATE_SZ_E when a date in cert is too long.
+ * @return  BAD_MUTEX_E when the CA lock cannot be taken.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+int wolfssl_local_SetChainCADates(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+    const DecodedCert* cert)
+{
+    int ret;
+    byte keyHash[KEYID_SIZE];
+    SignerValidity validity;
+
+    if (cm == NULL || hash == NULL || cert == NULL ||
+            cert->publicKey == NULL)
+        return BAD_FUNC_ARG;
+
+    ret = wolfssl_local_SetSignerValidity(&validity, cert);
+    if (ret == 0)
+        ret = CalcHashId(cert->publicKey, cert->pubKeySize, keyHash);
+    if (ret == 0)
+        ret = wolfssl_local_SetChainCAValidity(cm, hash, keyHash, &validity);
+
+    return ret;
+}
+
+/* Make signer a chain CA and store its dates before any other thread can
+ * observe the new type. The previous type stays when the dates cannot be
+ * stored. */
+int wolfssl_local_PublishChainCA(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+    const DecodedCert* cert)
+{
+    int ret;
+    byte keyHash[KEYID_SIZE];
+    SignerValidity validity;
+    Signer* signer;
+    SignerValidity* fresh = NULL;
+
+    if (cm == NULL || hash == NULL || cert == NULL ||
+            cert->publicKey == NULL)
+        return BAD_FUNC_ARG;
+
+    ret = wolfssl_local_SetSignerValidity(&validity, cert);
+    if (ret == 0)
+        ret = CalcHashId(cert->publicKey, cert->pubKeySize, keyHash);
+    if (ret != 0)
+        return ret;
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return BAD_MUTEX_E;
+
+    signer = cm_find_signer_locked(cm, hash);
+    if (signer == NULL || !cm_signer_key_is(signer, keyHash)) {
+        wc_UnLockMutex(&cm->caLock);
+        return ASN_NO_SIGNER_E;
+    }
+    if (signer->validity == NULL) {
+        fresh = (SignerValidity*)XMALLOC(sizeof(SignerValidity), cm->heap,
+            DYNAMIC_TYPE_SIGNER);
+        if (fresh == NULL) {
+            wc_UnLockMutex(&cm->caLock);
+            return MEMORY_E;
+        }
+        XMEMCPY(fresh, &validity, sizeof(validity));
+        signer->validity = fresh;
+    }
+    else if (XMEMCMP(signer->validity, &validity, sizeof(validity)) != 0) {
+        XMEMCPY(signer->validity, &validity, sizeof(validity));
+    }
+    signer->type = WOLFSSL_CHAIN_CA;
+    wc_UnLockMutex(&cm->caLock);
+    return 0;
+}
+
+/* Replace the stored certificate of a renewed chain CA. The dates are
+ * stored separately. The old encoding, serial hash, and cache copy would
+ * otherwise bring the expired certificate back on the next load. */
+int wolfssl_local_ReplaceChainCACert(WOLFSSL_CERT_MANAGER* cm,
+    const byte* hash, const byte* keyHash, const byte* der, word32 derSz,
+    const byte* serialHash)
+{
+    Signer* signer;
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    DerBuffer* fresh = NULL;
+    int derRet;
+#endif
+
+    if (cm == NULL || hash == NULL || keyHash == NULL || der == NULL ||
+            derSz == 0)
+        return BAD_FUNC_ARG;
+
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    derRet = AllocDer(&fresh, derSz, CA_TYPE, cm->heap);
+    if (derRet != 0)
+        return derRet;
+    XMEMCPY(fresh->buffer, der, derSz);
+#endif
+
+    if (wc_LockMutex(&cm->caLock) != 0) {
+#ifdef WOLFSSL_SIGNER_DER_CERT
+        FreeDer(&fresh);
+#endif
+        return BAD_MUTEX_E;
+    }
+    signer = cm_find_signer_locked(cm, hash);
+    if (signer == NULL || signer->type != WOLFSSL_CHAIN_CA ||
+            !cm_signer_key_is(signer, keyHash)) {
+        wc_UnLockMutex(&cm->caLock);
+#ifdef WOLFSSL_SIGNER_DER_CERT
+        FreeDer(&fresh);
+#endif
+        return ASN_NO_SIGNER_E;
+    }
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    FreeDer(&signer->derCert);
+    signer->derCert = fresh;
+#endif
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+    if (serialHash != NULL)
+        XMEMCPY(signer->serialHash, serialHash, SIGNER_DIGEST_SIZE);
+#else
+    (void)serialHash;
+#endif
+    wc_UnLockMutex(&cm->caLock);
+    if (cm->caCacheCallback != NULL)
+        cm->caCacheCallback((unsigned char*)der, (int)derSz,
+            WOLFSSL_CHAIN_CA);
+    return 0;
+}
+
+/* These results still allow the walk over cached chain CAs. A missing issuer
+ * before the signature check has no signer, so that walk does nothing. The
+ * verify callback is asked about the walk after it accepts this error.
+ *
+ * @param [in] ret  Result of parsing the certificate.
+ * @return  1 when the walk applies to ret.
+ */
+int wolfssl_local_ChainCADateErrApplies(int ret)
+{
+    return ret == 0 ||
+        ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E) ||
+        ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E) ||
+        ret == WC_NO_ERR_TRACE(ASN_NAME_INVALID_E) ||
+        ret == WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E) ||
+        ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E) ||
+        /* The ancestor walk returns this after the leaf signature has
+         * already been checked. A missing issuer before that check has no
+         * signer, so the date walk does nothing. */
+        ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
+}
+
+#ifndef IGNORE_NAME_CONSTRAINTS
+/* 1 when the two name-constraint lists are the same sequence. */
+static int cm_name_list_same(const Base_entry* a, const Base_entry* b)
+{
+    for (; a != NULL && b != NULL; a = a->next, b = b->next) {
+        if (a->type != b->type || a->nameSz != b->nameSz)
+            return 0;
+        if (a->nameSz > 0 && (a->name == NULL || b->name == NULL ||
+                XMEMCMP(a->name, b->name, (size_t)a->nameSz) != 0))
+            return 0;
+    }
+    return a == NULL && b == NULL;
+}
+#endif
+
+/* 1 when storing cert's dates would not change what the cached CA allows. */
+static int cm_chain_ca_auth_same(const Signer* signer, const DecodedCert* cert)
+{
+    /* FillSigner() stores 0xFFFF when the certificate has no Key Usage. */
+    word16 keyUsage = cert->extKeyUsageSet ? cert->extKeyUsage : 0xFFFF;
+
+    if (signer->keyUsage != keyUsage ||
+            signer->extKeyUsage != cert->extExtKeyUsage ||
+            signer->maxPathLen != cert->maxPathLen)
+        return 0;
+#ifndef IGNORE_NAME_CONSTRAINTS
+    if (signer->extNameConstraintCrit != cert->extNameConstraintCrit ||
+            signer->extNameConstraintHasUnsupported !=
+                cert->extNameConstraintHasUnsupported)
+        return 0;
+    if (!cm_name_list_same(signer->permittedNames, cert->permittedNames) ||
+            !cm_name_list_same(signer->excludedNames, cert->excludedNames))
+        return 0;
+#endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    /* The alternative key signs children too. A renewal that rotates only
+     * that key must not extend the cached key's authorization. */
+    if ((signer->sapkiDer != NULL) != (cert->extSapkiSet != 0))
+        return 0;
+    if (cert->extSapkiSet) {
+        if (signer->sapkiOID != cert->sapkiOID ||
+                signer->sapkiLen != cert->sapkiLen ||
+                signer->sapkiDer == NULL || cert->sapkiDer == NULL ||
+                signer->sapkiLen <= 0 ||
+                XMEMCMP(signer->sapkiDer, cert->sapkiDer,
+                    (size_t)cert->sapkiLen) != 0)
+            return 0;
+    }
+#endif
+    return 1;
+}
+
+/* 1 when cert names the same subject as the cached CA. */
+static int cm_chain_ca_same_subject(const Signer* signer,
+    const DecodedCert* cert)
+{
+    return XMEMCMP(signer->subjectNameHash, cert->subjectHash,
+        SIGNER_DIGEST_SIZE) == 0;
+}
+
+/* 1 when issuer is the key that signed the cached CA.
+ * 1 when this build does not store that key: the issuer name still decides. */
+static int cm_chain_ca_issuer_key_same(const Signer* cached,
+    const Signer* issuer)
+{
+#ifdef HAVE_OCSP
+    if (issuer == NULL)
+        return 0;
+    return XMEMCMP(cached->issuerKeyHash, issuer->subjectKeyHash,
+        KEYID_SIZE) == 0;
+#elif !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    if (issuer == NULL || !cached->authKeyIdSet)
+        return 1;
+    return XMEMCMP(cached->authKeyIdHash, issuer->subjectKeyIdHash,
+        SIGNER_DIGEST_SIZE) == 0;
+#else
+    (void)cached;
+    (void)issuer;
+    return 1;
+#endif
+}
+
+/* Decide whether cert renews the CA cached from a peer's chain under hash.
+ * The cached CA must be a WOLFSSL_CHAIN_CA with the same public key and other
+ * dates. The issuer of the cached CA must have signed cert: cert names the
+ * same issuer, and the key that verified it is not the key of the cached CA.
+ * Without that, the holder of the cached CA's key could sign a new
+ * certificate for it with later dates.
+ *
+ * @param [in] cm        Certificate manager.
+ * @param [in] hash      Hash identifying the CA, as AddCA() files it.
+ * @param [in] keyHash   CalcHashId() of the public key of cert.
+ * @param [in] cert      Verified certificate from the peer's chain.
+ * @param [in] validity  Dates of cert.
+ * @return  1 when cert renews the cached CA and the authorization fields
+ *           match, so the new dates may be stored.
+ * @return  2 when cert renews the cached CA and an authorization field
+ *           differs. The dates apply to this handshake only.
+ * @return  0 when it does not.
+ * @return  BAD_MUTEX_E when the CA lock cannot be taken.
+ */
+int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
+    const byte* hash, const byte* keyHash, const DecodedCert* cert,
+    const SignerValidity* validity)
+{
+    int ret = 0;
+    Signer* signer;
+    const Signer* issuer = cert->ca;
+
+    if (cert->selfSigned || issuer == NULL || issuer->publicKey == NULL)
+        return 0;
+
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return BAD_MUTEX_E;
+    signer = cm_find_signer_locked(cm, hash);
+    if (signer != NULL && signer != issuer &&
+            signer->type == WOLFSSL_CHAIN_CA && signer->validity != NULL &&
+            XMEMCMP(signer->validity, validity, sizeof(*validity)) != 0 &&
+            cm_signer_key_is(signer, keyHash) &&
+            cm_chain_ca_same_subject(signer, cert) &&
+            cm_chain_ca_issuer_key_same(signer, issuer) &&
+            !(issuer->pubKeySize == signer->pubKeySize &&
+              XMEMCMP(issuer->publicKey, signer->publicKey,
+                  signer->pubKeySize) == 0)
+        #if defined(HAVE_OCSP) || defined(HAVE_CRL) || \
+            defined(WOLFSSL_AKID_NAME) || !defined(IGNORE_NAME_CONSTRAINTS)
+            && XMEMCMP(signer->issuerNameHash, cert->issuerHash,
+                SIGNER_DIGEST_SIZE) == 0
+        #endif
+            ) {
+        /* Dates and the rights they authorize come from one certificate.
+         * A tighter name constraint must not be left behind on the old
+         * signer when the new dates are stored. */
+        ret = cm_chain_ca_auth_same(signer, cert) ? 1 : 2;
+    }
+    wc_UnLockMutex(&cm->caLock);
+
+    return ret;
+}
+
+/* Decide whether cert is a verified certificate for the cached chain CA under
+ * hash, signed by a different issuer. The walk uses its dates for this
+ * handshake. They are not stored: the cached certificate is a different one,
+ * and a later handshake that does not send cert must keep the cached dates.
+ * The key that verified cert must not be the cached CA's key, so the holder
+ * of that key cannot extend its own dates.
+ *
+ * @param [in] cm        Certificate manager.
+ * @param [in] hash      Hash identifying the CA, as AddCA() files it.
+ * @param [in] keyHash   CalcHashId() of the public key of cert.
+ * @param [in] cert      Verified certificate from the peer's chain.
+ * @param [in] validity  Dates of cert.
+ * @return  1 when the walk should use the dates of cert.
+ * @return  0 when it should not.
+ * @return  BAD_MUTEX_E when the CA lock cannot be taken.
+ */
+int wolfssl_local_IsChainCAPathDate(WOLFSSL_CERT_MANAGER* cm,
+    const byte* hash, const byte* keyHash, const DecodedCert* cert,
+    const SignerValidity* validity)
+{
+#if defined(HAVE_OCSP) || defined(HAVE_CRL) || \
+    defined(WOLFSSL_AKID_NAME) || !defined(IGNORE_NAME_CONSTRAINTS)
+    int ret = 0;
+    Signer* signer;
+    const Signer* issuer = cert->ca;
+
+    if (cert->selfSigned || issuer == NULL || issuer->publicKey == NULL)
+        return 0;
+
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return BAD_MUTEX_E;
+    /* A different issuer name, or the same name on a different key, is
+     * another path. Identical dates are still a different path. The dates
+     * stay on this handshake. */
+    (void)validity;
+    signer = cm_find_signer_locked(cm, hash);
+    if (signer != NULL && signer != issuer &&
+            signer->type == WOLFSSL_CHAIN_CA && signer->validity != NULL &&
+            cm_signer_key_is(signer, keyHash) &&
+            cm_chain_ca_same_subject(signer, cert) &&
+            !(issuer->pubKeySize == signer->pubKeySize &&
+              XMEMCMP(issuer->publicKey, signer->publicKey,
+                  signer->pubKeySize) == 0) &&
+            (XMEMCMP(signer->issuerNameHash, cert->issuerHash,
+                 SIGNER_DIGEST_SIZE) != 0 ||
+             !cm_chain_ca_issuer_key_same(signer, issuer))) {
+        ret = 1;
+    }
+    wc_UnLockMutex(&cm->caLock);
+
+    return ret;
+#else
+    /* The issuer name is not stored, so a different issuer cannot be told
+     * from a renewal. wolfssl_local_IsChainCARenewal() covers that case. */
+    (void)cm;
+    (void)hash;
+    (void)keyHash;
+    (void)cert;
+    (void)validity;
+    return 0;
+#endif
+}
+#endif /* WOLFSSL_CHAIN_CA_DATES */
 
 #ifdef WOLFSSL_TRUST_PEER_CERT
 /* use the first 32 bits of the digest as the table row */

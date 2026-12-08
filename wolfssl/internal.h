@@ -3032,15 +3032,71 @@ WOLFSSL_LOCAL int CM_MemSaveCertCache(WOLFSSL_CERT_MANAGER* cm, void* mem,
 WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
                                          const void* mem, int sz);
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
+
+/* Date checks need the ASN time code and a certificate manager. Builds
+ * without those have no time_t and no ChainCADate, so the verify prototype
+ * stays free of both. */
+#if !defined(NO_ASN_TIME_CHECK) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(NO_CERTS)
+    #define WOLFSSL_CHAIN_CA_DATES
+#endif
+
+struct ChainCADate;
+struct CM_VerifyDateOpts;
+
+#ifdef WOLFSSL_CHAIN_CA_DATES
+/* Dates of a CA cached from a peer's chain, decided in this handshake. A
+ * waived entry is a CA whose date error the verify callback accepted. An
+ * entry with store set holds the dates of a renewed CA. Those dates are
+ * written to the cached CA only when the handshake verifies the peer. An
+ * entry with store clear holds dates for this handshake only: the peer sent
+ * a verified certificate for the same key, issued by a different CA. An
+ * entry with linkOnly set is the one issuer a chain builder supplied. The
+ * walk checks that CA and does not continue to the CAs above it. */
+typedef struct ChainCADate {
+    struct ChainCADate* next;
+    byte hash[SIGNER_DIGEST_SIZE];   /* hash AddCA() files the CA under */
+    byte keyHash[KEYID_SIZE];        /* CalcHashId() of its public key */
+    byte nameHash[SIGNER_DIGEST_SIZE]; /* subject name of this certificate */
+    byte issuerHash[SIGNER_DIGEST_SIZE]; /* issuer that verified this cert */
+    SignerValidity validity;
+    byte waived;
+    byte store;
+    byte haveIssuer;
+    byte linkOnly;
+    byte* der;                       /* renewed certificate, when store is set */
+    word32 derSz;
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+    byte serialHash[SIGNER_DIGEST_SIZE];
+    byte haveSerial;
+#endif
+} ChainCADate;
+
+/* Date options for CM_VerifyBuffer_ex(). NULL uses the defaults: the
+ * system clock, no handshake dates, and the first date error in the
+ * return value. */
+struct CM_VerifyDateOpts {
+    int dateCheck;                       /* 0 clock, 1 skip, 2 atTime */
+    time_t atTime;
+    const struct ChainCADate* caDates;
+    int* caDateOut;                      /* date error, not folded into ret */
+    int* dateErrs;                       /* every date error. May be NULL */
+    int dateErrCap;
+    int* dateErrCount;
+};
+#endif
+
+/* One signature. dateOpts is NULL when the caller has no date options,
+ * and when this build does not check cached chain-CA dates. */
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr);
-
+                                     int prev_err, int* crlErr,
+                                     const struct CM_VerifyDateOpts* dateOpts);
 
 #ifndef NO_CERTS
 WOLFSSL_LOCAL Signer* SslWaivedCAsJoin(WOLFSSL* ssl, Signer* base,
         Signer** pTail);
-WOLFSSL_LOCAL void SslWaivedCAsSplit(Signer* tail);
+WOLFSSL_LOCAL void SslWaivedCAsSplit(WOLFSSL* ssl, Signer* tail);
 WOLFSSL_LOCAL void SslWaivedCAsFree(WOLFSSL* ssl);
 
 #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
@@ -4602,6 +4658,12 @@ struct WOLFSSL_CTX {
     DerBuffer*  privateKeyMask;             /* Mask of private key DER. */
 #endif
     byte        privateKeyType;
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    /* Type AddCA() uses while this context loads a CA. 0 selects
+     * WOLFSSL_USER_CA. A chain CA is inserted with that type and its
+     * dates, so verification never sees it as a trust anchor. */
+    byte        loadCaType;
+#endif
     byte        privateKeyId:1;
     byte        privateKeyLabel:1;
     int         privateKeySz;
@@ -5115,6 +5177,40 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL
     int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash);
+    WOLFSSL_LOCAL int wolfssl_local_VerifyErrOverridable(int err);
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    WOLFSSL_LOCAL int wolfssl_local_CheckChainCADates(WOLFSSL_CERT_MANAGER* cm,
+        Signer* ca, Signer* pending, const ChainCADate* dates,
+        int* errOut, int errCap, int* errCount);
+    WOLFSSL_LOCAL int wolfssl_local_SetChainCAValidity(
+        WOLFSSL_CERT_MANAGER* cm, const byte* hash, const byte* keyHash,
+        const SignerValidity* validity);
+    WOLFSSL_LOCAL int wolfssl_local_SetChainCADates(WOLFSSL_CERT_MANAGER* cm,
+        const byte* hash, const DecodedCert* cert);
+    /* Replace the stored certificate of a renewed chain CA. serialHash
+     * may be NULL. */
+    WOLFSSL_LOCAL int wolfssl_local_ReplaceChainCACert(
+        WOLFSSL_CERT_MANAGER* cm, const byte* hash, const byte* keyHash,
+        const byte* der, word32 derSz, const byte* serialHash);
+    WOLFSSL_LOCAL int wolfssl_local_PublishChainCA(WOLFSSL_CERT_MANAGER* cm,
+        const byte* hash, const DecodedCert* cert);
+    WOLFSSL_LOCAL int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
+        const byte* hash, const byte* keyHash, const DecodedCert* cert,
+        const SignerValidity* validity);
+    WOLFSSL_LOCAL int wolfssl_local_IsChainCAPathDate(WOLFSSL_CERT_MANAGER* cm,
+        const byte* hash, const byte* keyHash, const DecodedCert* cert,
+        const SignerValidity* validity);
+    WOLFSSL_LOCAL int wolfssl_local_ChainCADateErrApplies(int ret);
+    WOLFSSL_LOCAL void wolfssl_local_CommitChainCADates(WOLFSSL* ssl);
+    WOLFSSL_LOCAL void wolfssl_local_FreeChainCADates(WOLFSSL* ssl);
+    /* 1 when CertificateVerify is still to come, so renewed dates stay
+     * off the shared cache. */
+    WOLFSSL_LOCAL int wolfssl_local_ChainCADatesAfterPeerVerify(
+        const WOLFSSL* ssl);
+    /* 1 while stapled status of the chain CAs is still unchecked. */
+    WOLFSSL_LOCAL int wolfssl_local_ChainCADatesAwaitStatus(
+        const WOLFSSL* ssl);
+#endif
 #ifdef WOLFSSL_TRUST_PEER_CERT
     WOLFSSL_LOCAL
     int AddTrustedPeer(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int verify);
@@ -7436,6 +7532,14 @@ struct WOLFSSL {
 #endif
 #ifndef NO_CERTS
     Signer*         waivedCAs;          /* callback-accepted chain CAs */
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    /* A renewed or cross-signed copy of a cached CA. Used for this
+     * handshake only. It is not a waived error, so the CA it verifies
+     * is still cached. */
+    Signer*         chainCaCopies;
+    /* Waived node linked to chainCaCopies during a lookup. Split clears it. */
+    Signer*         chainCaJoin;
+#endif
 #endif
 #ifdef KEEP_PEER_CERT
 #ifdef WOLFSSL_DYNAMIC_PEER_CERT
@@ -7463,6 +7567,9 @@ struct WOLFSSL {
     int              devId;             /* async device id to use */
 #ifdef HAVE_ONE_TIME_AUTH
     OneTimeAuth     auth;
+#endif
+#ifdef WOLFSSL_CHAIN_CA_DATES
+    ChainCADate*    chainCaDates;      /* chain CA dates of this handshake */
 #endif
 #ifdef HAVE_TLS_EXTENSIONS
     TLSX* extensions;                  /* RFC 6066 TLS Extensions data */

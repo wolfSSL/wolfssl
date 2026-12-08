@@ -13876,6 +13876,12 @@ static int DoTls13CertificateVerify(WOLFSSL* ssl, byte* input,
 
         case TLS_ASYNC_FINALIZE:
         {
+#ifdef WOLFSSL_CHAIN_CA_DATES
+            /* The peer proved it holds the key. Leave the dates when
+             * stapled status is still unchecked. */
+            if (ret == 0 && !wolfssl_local_ChainCADatesAwaitStatus(ssl))
+                wolfssl_local_CommitChainCADates(ssl);
+#endif
 #ifdef WOLFSSL_DUAL_ALG_CERTS
             if (ssl->options.peerAuthGood &&
                 ssl->sigSpec != NULL &&

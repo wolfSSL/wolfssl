@@ -26238,17 +26238,40 @@ Signer* findSignerByName(Signer *list, byte *hash)
     return NULL;
 }
 
+#ifndef WOLFCRYPT_ONLY
+/* Read signer->type under caLock. A concurrent retype writes that byte.
+ * Returns BAD_MUTEX_E when the lock cannot be taken. */
+static int SignerTableType(WOLFSSL_CERT_MANAGER* cm, const Signer* signer,
+    int* type)
+{
+    if (cm == NULL || signer == NULL || type == NULL)
+        return BAD_FUNC_ARG;
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return BAD_MUTEX_E;
+    *type = signer->type;
+    wc_UnLockMutex(&cm->caLock);
+    return 0;
+}
+#endif
+
 #ifndef IGNORE_NAME_CONSTRAINTS
 /* Find a signer for cert in cm and extraCAList. Prefers AKID->SKID
  * with name-hash validation. Fall back to name-only when AKID is
- * absent. */
-static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
-                                      Signer* extraCAList, Signer* cert)
+ * absent. err receives BAD_MUTEX_E when the cached signer's type cannot
+ * be read. It may be NULL. */
+Signer* wolfssl_local_FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
+    Signer* extraCAList, Signer* cert, int* err)
 {
     Signer* signer = NULL;
+#ifndef WOLFCRYPT_ONLY
+    int fromTable = 0;
+#endif
 #ifndef NO_SKID
     Signer* exCaSigner;
 #endif
+
+    if (err != NULL)
+        *err = 0;
 
 #ifndef NO_SKID
     if (cert->authKeyIdSet) {
@@ -26269,6 +26292,9 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
     }
 #else
     signer = GetCA(cm, cert->issuerNameHash);
+#endif
+#ifndef WOLFCRYPT_ONLY
+    fromTable = (signer != NULL);
 #endif
 
     if (signer == NULL && extraCAList != NULL) {
@@ -26296,35 +26322,115 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
     #endif
     }
 
+#ifndef WOLFCRYPT_ONLY
+    /* A connection-local chain CA replaces a cached chain CA with the same
+     * subject key id and name. An application-loaded anchor stays. The
+     * cached type is read under caLock. */
+    if (signer != NULL && extraCAList != NULL) {
+        int cachedType;
+        Signer* shadow;
+
+        if (fromTable) {
+            int typeRet = SignerTableType(cm, signer, &cachedType);
+
+            if (typeRet != 0) {
+                if (err != NULL)
+                    *err = typeRet;
+                return NULL;
+            }
+        }
+        else {
+            cachedType = signer->type;
+        }
+        if (cachedType != WOLFSSL_CHAIN_CA)
+            return signer;
+
+        for (shadow = extraCAList; shadow != NULL; shadow = shadow->next) {
+            if (shadow->type != WOLFSSL_TEMP_CA &&
+                    shadow->type != WOLFSSL_CHAIN_CA)
+                continue;
+#ifndef NO_SKID
+            if (cert->authKeyIdSet) {
+                if (XMEMCMP(shadow->subjectKeyIdHash, cert->authKeyIdHash,
+                            SIGNER_DIGEST_SIZE) == 0 &&
+                        XMEMCMP(shadow->subjectNameHash, cert->issuerNameHash,
+                            SIGNER_DIGEST_SIZE) == 0) {
+                    signer = shadow;
+                    break;
+                }
+            }
+            else
+#endif
+            if (XMEMCMP(shadow->subjectNameHash, cert->issuerNameHash,
+                    SIGNER_DIGEST_SIZE) == 0) {
+                signer = shadow;
+                break;
+            }
+        }
+    }
+#endif
+
     return signer;
 }
 
-/* A CA cached from a peer's chain. Always 0 without a certificate
- * manager, which only keeps application-loaded CAs. */
-static int SignerFromPeerChain(const Signer* signer)
+/* A CA cached from a peer's chain. *isChain is 1 when it is. The type is
+ * read under caLock. Returns BAD_MUTEX_E when that lock cannot be taken. */
+static int SignerFromPeerChain(WOLFSSL_CERT_MANAGER* cm, const Signer* signer,
+    int* isChain)
 {
 #ifndef WOLFCRYPT_ONLY
-    return signer->type == WOLFSSL_CHAIN_CA;
+    int type;
+    int ret;
+
+    if (cm == NULL) {
+        *isChain = signer->type == WOLFSSL_CHAIN_CA;
+        return 0;
+    }
+    ret = SignerTableType(cm, signer, &type);
+    if (ret != 0)
+        return ret;
+    *isChain = type == WOLFSSL_CHAIN_CA;
+    return 0;
 #else
+    (void)cm;
     (void)signer;
+    *isChain = 0;
     return 0;
 #endif
 }
 
 /* A self-signed CA ends the ancestor walk only when the application loaded
- * it. One cached from a peer's chain is not a trust anchor. */
-static int SignerIsTrustAnchor(const Signer* signer)
+ * it. One cached from a peer's chain is not a trust anchor. *isAnchor
+ * receives the result. Returns BAD_MUTEX_E when the type cannot be read. */
+static int SignerIsTrustAnchor(WOLFSSL_CERT_MANAGER* cm, const Signer* signer,
+    int* isAnchor)
 {
+    int type = 0;
+    int ret = 0;
+
     if (!signer->selfSigned) {
+        *isAnchor = 0;
         return 0;
     }
 #ifndef WOLFCRYPT_ONLY
     /* X509_verify_cert() holds its own intermediates as WOLFSSL_TEMP_CA. */
-    if (SignerFromPeerChain(signer) || signer->type == WOLFSSL_TEMP_CA) {
+    if (cm == NULL)
+        type = signer->type;
+    else {
+        ret = SignerTableType(cm, signer, &type);
+        if (ret != 0)
+            return ret;
+    }
+    if (type == WOLFSSL_CHAIN_CA || type == WOLFSSL_TEMP_CA) {
+        *isAnchor = 0;
         return 0;
     }
+#else
+    (void)cm;
+    (void)signer;
 #endif
-    return 1;
+    *isAnchor = 1;
+    return 0;
 }
 #endif /* !IGNORE_NAME_CONSTRAINTS */
 
@@ -26915,9 +27021,13 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         }
     #endif /* !NO_SKID */
 
-        if (!cert->selfIssued || (verify != NO_VERIFY && type != CA_TYPE &&
-                                                   type != TRUSTED_PEER_TYPE)) {
+        /* Look up an issuer in the live table, the extra list, or both.
+         * Restore passes neither, so it does not touch a live signer. */
+        if ((cm != NULL || extraCAList != NULL) &&
+                (!cert->selfIssued || (verify != NO_VERIFY && type != CA_TYPE &&
+                                                   type != TRUSTED_PEER_TYPE))) {
             cert->ca = NULL;
+            if (cm != NULL) {
     #ifndef NO_SKID
             if (cert->ca == NULL && cert->extAuthKeyIdSet) {
                 cert->ca = GetCA(cm, cert->extAuthKeyId);
@@ -26976,6 +27086,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             if (cert->ca == NULL)
                 cert->ca = GetCA(cm, cert->issuerHash);
     #endif /* !NO_SKID */
+            }
 
             if (cert->ca == NULL && extraCAList != NULL) {
         #ifndef NO_SKID
@@ -27001,6 +27112,55 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                                                 cert->issuerHash);
                 }
             }
+
+#ifndef WOLFCRYPT_ONLY
+            /* A connection-local chain CA is the certificate this
+             * handshake verified. Its restrictions replace the cached
+             * chain CA for this verification. A trust anchor stays.
+             * The cached type is read under caLock. */
+            if (cert->ca != NULL && extraCAList != NULL) {
+                int cachedType;
+                int typeRet;
+                Signer* shadow;
+
+                if (cm != NULL) {
+                    typeRet = SignerTableType(cm, cert->ca, &cachedType);
+                    if (typeRet != 0)
+                        return typeRet;
+                }
+                else {
+                    cachedType = cert->ca->type;
+                }
+                if (cachedType == WOLFSSL_CHAIN_CA) {
+
+                for (shadow = extraCAList; shadow != NULL;
+                        shadow = shadow->next) {
+                    if (shadow->type != WOLFSSL_TEMP_CA &&
+                            shadow->type != WOLFSSL_CHAIN_CA)
+                        continue;
+#ifndef NO_SKID
+                    if (cert->extAuthKeyIdSet) {
+                        if (XMEMCMP(shadow->subjectKeyIdHash,
+                                    cert->extAuthKeyId,
+                                    SIGNER_DIGEST_SIZE) == 0 &&
+                                XMEMCMP(shadow->subjectNameHash,
+                                    cert->issuerHash,
+                                    SIGNER_DIGEST_SIZE) == 0) {
+                            cert->ca = shadow;
+                            break;
+                        }
+                    }
+                    else
+#endif
+                    if (XMEMCMP(shadow->subjectNameHash, cert->issuerHash,
+                            SIGNER_DIGEST_SIZE) == 0) {
+                        cert->ca = shadow;
+                        break;
+                    }
+                }
+                }
+            }
+#endif /* !WOLFCRYPT_ONLY */
 
             if (cert->ca) {
                 WOLFSSL_MSG("CA found");
@@ -27326,15 +27486,34 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 return ASN_NAME_INVALID_E;
             }
             /* Stop at trust anchor. */
-            if (SignerIsTrustAnchor(ncSigner))
-                break;
-            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner);
+            {
+                int isAnchor = 0;
+                int anchorRet = SignerIsTrustAnchor(cm, ncSigner, &isAnchor);
+
+                if (anchorRet != 0)
+                    return anchorRet;
+                if (isAnchor)
+                    break;
+            }
+            {
+                int findErr = 0;
+
+                ncParent = wolfssl_local_FindSignerByAkidOrName(cm,
+                    extraCAList, ncSigner, &findErr);
+                if (findErr != 0)
+                    return findErr;
+            }
             /* Stop on missing parent, self-loop, or A->B->A cycle. */
             if (ncParent == NULL || ncParent == ncSigner ||
                     ncParent == ncPrev) {
+                int isChain = 0;
+                int chainRet = SignerFromPeerChain(cm, ncSigner, &isChain);
+
                 /* A CA from the peer's chain cannot end the walk: the
                  * constraints of whatever issued it would go unapplied. */
-                if (SignerFromPeerChain(ncSigner)) {
+                if (chainRet != 0)
+                    return chainRet;
+                if (isChain) {
                     WOLFSSL_MSG("NC ancestor walk found no issuer for a "
                                 "chain CA");
                     WOLFSSL_ERROR_VERBOSE(ASN_NO_SIGNER_E);
@@ -27369,12 +27548,52 @@ exit_pcr:
     return ret;
 }
 
+#if !defined(NO_ASN_TIME_CHECK) && !defined(WOLFCRYPT_ONLY)
+/* Copy the DER encoded validity dates of cert into validity.
+ * Returns 0, BAD_FUNC_ARG or ASN_DATE_SZ_E. */
+int wolfssl_local_SetSignerValidity(SignerValidity* validity,
+    const DecodedCert* cert)
+{
+    if (validity == NULL || cert == NULL || cert->beforeDate == NULL ||
+            cert->afterDate == NULL)
+        return BAD_FUNC_ARG;
+
+    if (cert->beforeDateLen <= 2 ||
+            cert->beforeDateLen > (int)sizeof(validity->notBefore) ||
+            cert->afterDateLen <= 2 ||
+            cert->afterDateLen > (int)sizeof(validity->notAfter))
+        return ASN_DATE_SZ_E;
+
+    XMEMSET(validity, 0, sizeof(SignerValidity));
+    XMEMCPY(validity->notBefore, cert->beforeDate,
+            (size_t)cert->beforeDateLen);
+    XMEMCPY(validity->notAfter, cert->afterDate, (size_t)cert->afterDateLen);
+
+    return 0;
+}
+#endif /* !NO_ASN_TIME_CHECK && !WOLFCRYPT_ONLY */
+
 int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
 {
     int ret = 0;
 
     if (signer == NULL || cert == NULL)
         return BAD_FUNC_ARG;
+
+#if !defined(NO_ASN_TIME_CHECK) && !defined(WOLFCRYPT_ONLY)
+    /* A chain CA and a connection-local signer are not trust anchors.
+     * Keep their dates so a later check cannot skip an expired CA. */
+    if (type == WOLFSSL_CHAIN_CA || type == WOLFSSL_TEMP_CA) {
+        signer->validity = (SignerValidity*)XMALLOC(sizeof(SignerValidity),
+            cert->heap, DYNAMIC_TYPE_SIGNER);
+        if (signer->validity == NULL) {
+            ret = MEMORY_E;
+        }
+        else {
+            ret = wolfssl_local_SetSignerValidity(signer->validity, cert);
+        }
+    }
+#endif
 
 #ifdef WOLFSSL_DUAL_ALG_CERTS
     if (ret == 0 && signer != NULL) {
@@ -27524,6 +27743,9 @@ void FreeSigner(Signer* signer, void* heap)
 #endif
 #ifdef WOLFSSL_SIGNER_DER_CERT
     FreeDer(&signer->derCert);
+#endif
+#if !defined(NO_ASN_TIME_CHECK) && !defined(WOLFCRYPT_ONLY)
+    XFREE(signer->validity, heap, DYNAMIC_TYPE_SIGNER);
 #endif
     XFREE(signer, heap, DYNAMIC_TYPE_SIGNER);
 }
