@@ -1220,7 +1220,11 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
 
     for (curr = crl->crlList; curr != NULL; curr = curr->next) {
         if (XMEMCMP(curr->issuerHash, crle->issuerHash, CRL_DIGEST_SIZE) == 0) {
-            if ((curr->verified > 0) && (crle->verified == 0)) {
+            int failedStored = 0;
+
+            /* A negative incoming value is unexpected. Keep the verified
+             * entry, as for a CRL that is not yet verified. */
+            if ((curr->verified > 0) && (crle->verified <= 0)) {
                 WOLFSSL_MSG("Unverified CRL cannot replace a verified entry");
                 wc_UnLockRwLock(&crl->crlLock);
                 return DUPE_ENTRY_E;
@@ -1228,35 +1232,42 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
 
             ret = CompareCRLnumber(crle, curr);
             /* A stored CRL that already failed verification has a negative
-             * value. Its number does not reject a later CRL. A newer CRL
-             * that is still waiting is checked once a signer is available.
-             * A missing signer leaves it waiting. A failed check stores a
-             * negative value, and only then does the older CRL replace it.
-             * Two CRLs that are both waiting keep number order. The same
-             * number is still a duplicate. */
+             * value. The compare result stays MP_LT, and the duplicate gate
+             * allows that case. A newer CRL that is still waiting is checked
+             * once a signer is available. A missing signer leaves it waiting.
+             * A failed check stores a negative value, and only then does the
+             * older CRL replace it. Two CRLs that are both waiting keep
+             * number order. The same number is still a duplicate. */
             if ((ret == MP_LT) && (curr->verified < 0)) {
-                ret = MP_GT;
+                failedStored = 1;
             }
             else if ((ret == MP_LT) && (crle->verified > 0) &&
                     (curr->verified == 0) && (crl->cm != NULL)) {
                 int verifyRet = VerifyCRLE(crl, curr, crl->cm, NULL, 1, NULL);
 
-                /* verified stays 0 when the signer is missing. */
-                if ((verifyRet != 0) && (curr->verified < 0)) {
-                    ret = MP_GT;
+                /* A missing signer returns before the result is stored, so
+                 * verified stays 0 and the newer CRL stays. A missing
+                 * cRLSign bit stores the same error. */
+                if ((verifyRet != 0) &&
+                        ((verifyRet != WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) ||
+                         (curr->verified != 0))) {
+                    failedStored = 1;
                 }
             }
             /* Error out if the CRL we're attempting to add isn't more
-             * authoritative than the existing entry */
-            if (ret == MP_LT || ret == MP_EQ) {
-                WOLFSSL_MSG("Same or newer CRL entry already exists");
-                wc_UnLockRwLock(&crl->crlLock);
-                return DUPE_ENTRY_E;
-            }
-            else if (ret < 0) {
-                WOLFSSL_MSG("Error comparing CRL Numbers");
-                wc_UnLockRwLock(&crl->crlLock);
-                return ret;
+             * authoritative than the existing entry. MP_LT is -1, so the
+             * allowed stored-failure case must skip the ret < 0 return. */
+            if (!failedStored) {
+                if (ret == MP_LT || ret == MP_EQ) {
+                    WOLFSSL_MSG("Same or newer CRL entry already exists");
+                    wc_UnLockRwLock(&crl->crlLock);
+                    return DUPE_ENTRY_E;
+                }
+                else if (ret < 0) {
+                    WOLFSSL_MSG("Error comparing CRL Numbers");
+                    wc_UnLockRwLock(&crl->crlLock);
+                    return ret;
+                }
             }
 
             /* Insert the new entry after the current entry. */
