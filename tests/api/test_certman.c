@@ -6432,7 +6432,9 @@ static int test_cache_break_second_der(byte* cache, int used)
 #ifdef WOLFSSL_SIGNER_DER_CERT
                 if ((int)(end - p) < prefix)
                     return -1;
-                p[prefix] ^= 0xff;
+                /* The type byte sits after the DER length and the path
+                 * length. Zero is not a CA type. */
+                p[(int)sizeof(word32) + (int)sizeof(word16)] = 0;
 #else
                 /* Type 0 is not a CA type. */
                 if (p >= end)

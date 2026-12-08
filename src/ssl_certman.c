@@ -1769,9 +1769,14 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             /* Copy in the path length that was in use at save time. */
             XMEMCPY(&pathLen, current + idx, sizeof(pathLen));
             idx += (int)sizeof(pathLen);
-            /* Copy in Signer type. */
+            /* Copy in Signer type. The field layout rejects a type
+             * outside the CA range. This layout does the same. */
             type = current[idx];
             idx += 1;
+            if (type < WOLFSSL_USER_CA || type > WOLFSSL_USER_INTER) {
+                WOLFSSL_MSG("Signer type corrupted");
+                ret = PARSE_ERROR;
+            }
         #ifdef HAVE_OCSP
             XMEMCPY(issuerKeyHash, current + idx, KEYID_SIZE);
             idx += KEYID_SIZE;
