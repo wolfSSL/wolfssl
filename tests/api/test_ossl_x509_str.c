@@ -5154,8 +5154,7 @@ int test_wolfSSL_X509_STORE_set_get_crl(void)
     defined(WOLFSSL_LOCAL_X509_STORE) && \
     (defined(OPENSSL_ALL) || defined(WOLFSSL_QT)) && defined(HAVE_CRL) && \
     defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_RSA) && \
-    !defined(NO_FILESYSTEM)
-#define TEST_GET_CRL_ANCESTOR
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
 
 static int test_get_crl_ancestor_ca_calls;
 
@@ -5191,14 +5190,12 @@ static int test_get_crl_ancestor_provider(X509_STORE_CTX* ctx,
     }
     return 0;
 }
-#endif
 
 /* With CRL check all, the get_crl callback is asked about each CA above the
  * peer's chain and cannot clear a revocation found in a loaded CRL. */
 int test_wolfSSL_X509_STORE_get_crl_ancestor(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_GET_CRL_ANCESTOR
     int loadCrls;
 
     for (loadCrls = 0; loadCrls < 2 && !EXPECT_FAIL(); loadCrls++) {
@@ -5255,9 +5252,14 @@ int test_wolfSSL_X509_STORE_get_crl_ancestor(void)
         wolfSSL_CTX_free(ctx_c);
         wolfSSL_CTX_free(ctx_s);
     }
-#endif
     return EXPECT_RESULT();
 }
+#else
+int test_wolfSSL_X509_STORE_get_crl_ancestor(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
 
 #if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)

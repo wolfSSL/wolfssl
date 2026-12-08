@@ -4938,7 +4938,8 @@ int test_ocsp_revocation_alert(void)
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_RSA) && !defined(NO_SHA) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
-    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_CERTS)
 /* A stapling TLS 1.3 server keeps its own staple and the client's staple in
  * the same slots. The client's Certificate must not be checked against, or
  * leak, what the server stapled. */

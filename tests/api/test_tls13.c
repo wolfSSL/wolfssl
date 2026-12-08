@@ -12067,8 +12067,8 @@ int test_tls13_pqc_hybrid_async_server_hrr(void)
     defined(WC_ECC_NONBLOCK) && defined(TEST_HAVE_SECP256R1) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(NO_FILESYSTEM)
-#define TEST_TLS13_NONBLOCK_WORKSPACE
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
 
 static wolfSSL_Free_cb test_nb_ws_prev_free;
 static const byte* test_nb_ws_ptr;
@@ -12101,14 +12101,12 @@ static void test_nb_ws_free(void* ptr)
     else
         free(ptr);
 }
-#endif
 
 /* An SSL freed while a nonblocking operation is pending must wipe the
  * operation's workspace. */
 int test_tls13_nonblock_workspace_wiped(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_TLS13_NONBLOCK_WORKSPACE
     static const struct {
         int group;
         int inSign; /* abandon in the CertificateVerify signature */
@@ -12220,9 +12218,14 @@ int test_tls13_nonblock_workspace_wiped(void)
     }
 
     wolfAsync_DevClose(&devId);
-#endif
     return EXPECT_RESULT();
 }
+#else
+int test_tls13_nonblock_workspace_wiped(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
 
 /* Test that a TLS 1.3 NewSessionTicket with a ticket shorter than ID_LEN
  * (32 bytes) does not cause an unsigned integer underflow / OOB read in
