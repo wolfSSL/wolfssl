@@ -668,7 +668,8 @@ static int csec_aes_key(const Aes* aes, byte* keyId, const byte** key)
 #endif
 #if defined(WOLFSSL_NXP_CSEC_AES_RAM_KEY) && \
     !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
-    if (aes->keylen == WC_CSEC_PAGE_SZ) {
+    /* keyInstalled is cleared by a rejected rekey, which keeps keylen. */
+    if ((aes->keyInstalled != 0) && (aes->keylen == WC_CSEC_PAGE_SZ)) {
         *keyId = WC_CSEC_KEY_RAM;
         *key = (const byte*)aes->devKey;
         return 0;

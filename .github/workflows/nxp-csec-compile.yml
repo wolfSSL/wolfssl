@@ -80,6 +80,9 @@ jobs:
           #define WOLFSSL_SHA224
           #if defined(CI_CBC_ONLY)
               #define HAVE_AES_CBC
+          #elif defined(CI_DIRECT_ONLY)
+              #define NO_AES_CBC
+              #define WOLFSSL_AES_DIRECT
           #elif !defined(CI_NO_AES)
               #define HAVE_AES_CBC
               #define HAVE_AES_ECB
@@ -113,23 +116,45 @@ jobs:
           EOF
 
           CF="-mcpu=cortex-m4 -mthumb -Os -Wall -Wextra -Werror -c"
+          CF="$CF -ffunction-sections"
           CF="$CF -I. -I$GITHUB_WORKSPACE/cfg -DWOLFSSL_USER_SETTINGS"
           STRICT="-Wdeclaration-after-statement -Wconversion -Wcast-qual"
           STRICT="$STRICT -Wshadow -Wundef"
           FILES="wolfcrypt/src/port/nxp/csec_port.c wolfcrypt/src/wc_she.c"
           FILES="$FILES wolfcrypt/src/cryptocb.c wolfcrypt/src/aes.c"
           FILES="$FILES wolfcrypt/src/cmac.c wolfcrypt/src/random.c"
+          FILES="$FILES wolfcrypt/src/wc_encrypt.c"
           FILES="$FILES wolfcrypt/test/test.c"
 
+          OBJ="$GITHUB_WORKSPACE/obj"
           build() {
               echo "== $1 =="
+              rm -rf "$OBJ"
+              mkdir -p "$OBJ"
               for f in $FILES; do
                   # shellcheck disable=SC2086
-                  arm-none-eabi-gcc $CF $1 -o /dev/null "$f"
+                  arm-none-eabi-gcc $CF $1 -o "$OBJ/$(basename "$f" .c).o" \
+                      "$f"
               done
               # shellcheck disable=SC2086
               arm-none-eabi-gcc $CF $STRICT $1 -o /dev/null \
                   wolfcrypt/src/port/nxp/csec_port.c
+              # Without a link step, check that every AES, CMAC, SHE and
+              # CSEc function the csec_* tests call is built in this config.
+              PAT='^(wc_Aes|wc_Cmac|wc_InitCmac|wc_SHE|wc_Csec)'
+              arm-none-eabi-objdump -r "$OBJ/test.o" | awk '
+                  /^RELOCATION RECORDS FOR/ {
+                      f = ($4 ~ /^\[\.text\.csec_/); next
+                  }
+                  f { print $3 }' | \
+                  grep -E "$PAT" | sort -u > "$OBJ/need" || true
+              arm-none-eabi-nm --defined-only "$OBJ"/*.o | \
+                  awk '{print $3}' | sort -u > "$OBJ/have"
+              if [ -n "$(comm -23 "$OBJ/need" "$OBJ/have")" ]; then
+                  echo "csec tests call functions this config does not build:"
+                  comm -23 "$OBJ/need" "$OBJ/have"
+                  exit 1
+              fi
           }
 
           build "-DCI_SHE"
@@ -138,6 +163,7 @@ jobs:
           build "-DCI_SHE -DCI_MODES -DWOLFSSL_NXP_CSEC_CLEAR_RAM_KEY"
           build "-DCI_SHE -DWOLFSSL_NXP_CSEC_NO_RAM_KEY"
           build "-DCI_SHE -DNO_WC_SHE_GETUID"
+          build "-DCI_SHE -DNO_AES_DECRYPT -DWOLFSSL_NXP_CSEC_AES_RAM_KEY"
           build "-DCI_SHE -DCI_NO_KEY_ID"
           build "-DCI_SHE -DWOLFSSL_NXP_CSEC_NO_SHE -DWOLFSSL_NXP_CSEC_NO_RNG"
           build "-DCI_NO_KEY_ID -DWOLFSSL_NXP_CSEC_AES_RAM_KEY"
@@ -145,6 +171,7 @@ jobs:
           build "-DCI_NO_AES"
           build "-DCI_CBC_ONLY"
           build "-DCI_CBC_ONLY -DWOLFSSL_NXP_CSEC_AES_RAM_KEY"
+          build "-DCI_DIRECT_ONLY"
 
           # Slot keys must not build without the AES key-set check, and
           # the port's own #error must be what stops it.

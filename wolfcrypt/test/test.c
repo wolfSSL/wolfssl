@@ -89208,7 +89208,8 @@ exit_SHE_Test:
     #define CSEC_TEST_RAM_KEY
 #endif
 #if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_AES) && \
-    defined(HAVE_AES_ECB) && defined(HAVE_AES_CBC)
+    defined(HAVE_AES_ECB) && defined(HAVE_AES_CBC) && \
+    defined(HAVE_AES_DECRYPT)
     #define CSEC_TEST_AES
 #endif
 
@@ -89220,7 +89221,7 @@ WOLFSSL_SMALL_STACK_STATIC const byte csecNistKey[] = {
 /* SP 800-38A F.1.1 / F.2.1 plaintext, also the SP 800-38B D.1 message.
  * Aligned to its size so wc_Csec_CmacFlash can MAC it where it sits in
  * flash, never across a read partition boundary. */
-WOLFSSL_SMALL_STACK_STATIC const ALIGN64 byte csecNistPt[] = {
+WOLFSSL_SMALL_STACK_STATIC const XALIGNED(64) byte csecNistPt[] = {
     0x6b, 0xc1, 0xbe, 0xe2, 0x2e, 0x40, 0x9f, 0x96,
     0xe9, 0x3d, 0x7e, 0x11, 0x73, 0x93, 0x17, 0x2a,
     0xae, 0x2d, 0x8a, 0x57, 0x1e, 0x03, 0xac, 0x9c,
@@ -89576,6 +89577,10 @@ static wc_test_ret_t csec_aes_long_test(void)
 {
     wc_test_ret_t ret = 0;
     int rc;
+#if defined(WOLFSSL_NXP_CSEC_AES_RAM_KEY) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    int rc2;
+#endif
     int slot = 1;
     byte id[1] = { WC_TEST_CSEC_AES_KEY };
     byte iv[WC_AES_BLOCK_SIZE];
@@ -89642,12 +89647,34 @@ static wc_test_ret_t csec_aes_long_test(void)
                 AES_ENCRYPTION);
             if (rc == 0)
                 rc = wc_AesEcbEncrypt(aes, out, msg, CSEC_LONG_SZ);
+            if (rc == 0 && XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            /* After a rejected rekey CSEc must do what software does: some
+             * AES builds keep the old key, others mark the context unkeyed */
+            if (rc == 0 && ret == 0) {
+                rc = wc_AesSetKey(aes, csecNistKey, sizeof(csecNistKey) - 1,
+                    NULL, AES_ENCRYPTION);
+                rc2 = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey) - 1,
+                    NULL, AES_ENCRYPTION);
+                if (rc == 0 || rc2 == 0) {
+                    ret = WC_TEST_RET_ENC_NC;
+                }
+                else {
+                    rc = wc_AesEcbEncrypt(aes, out, msg, WC_AES_BLOCK_SIZE);
+                    rc2 = wc_AesEcbEncrypt(sw, out + WC_AES_BLOCK_SIZE, msg,
+                        WC_AES_BLOCK_SIZE);
+                    if (rc != rc2)
+                        ret = WC_TEST_RET_ENC_EC(rc);
+                    else if (rc == 0 && XMEMCMP(out, out + WC_AES_BLOCK_SIZE,
+                                 WC_AES_BLOCK_SIZE) != 0)
+                        ret = WC_TEST_RET_ENC_NC;
+                }
+                rc = 0;
+            }
             wc_AesFree(aes);
         }
-        if (rc != 0)
+        if (ret == 0 && rc != 0)
             ret = WC_TEST_RET_ENC_EC(rc);
-        else if (XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
-            ret = WC_TEST_RET_ENC_NC;
     }
 #endif
 
@@ -89848,8 +89875,11 @@ static wc_test_ret_t csec_flash_mac_test(void)
             printf("CSEC     flash MAC not available, skipped\n");
         }
         else if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG) &&
-                 addr >= WC_CSEC_PFLASH_MAX_SZ) {
-            printf("CSEC     flash MAC message not in flash, skipped\n");
+                 (addr >= WC_CSEC_PFLASH_MAX_SZ ||
+                  (addr % WC_CSEC_PAGE_SZ) != 0U)) {
+            /* XALIGNED expands to nothing on some compilers */
+            printf("CSEC     flash MAC message not in flash or not aligned, "
+                   "skipped\n");
         }
         else if (rc != 0) {
             ret = WC_TEST_RET_ENC_EC(rc);

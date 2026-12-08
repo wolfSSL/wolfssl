@@ -79,7 +79,8 @@
  * WOLFSSL_NXP_CSEC_AES_RAM_KEY, which is off by default because it is no
  * faster than software. */
 #if !defined(NO_AES) && !defined(WOLFSSL_NXP_CSEC_NO_AES) && \
-    (defined(HAVE_AES_CBC) || defined(HAVE_AES_ECB)) && \
+    (defined(HAVE_AES_CBC) || defined(HAVE_AES_ECB) || \
+     defined(WOLFSSL_AES_DIRECT)) && \
     (defined(WOLF_PRIVATE_KEY_ID) || \
      (defined(WOLFSSL_NXP_CSEC_AES_RAM_KEY) && \
       !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)))

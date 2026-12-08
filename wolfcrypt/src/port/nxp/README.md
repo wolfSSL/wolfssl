@@ -763,8 +763,8 @@ clear) and with `WC_TIMEOUT_E` if a parallel secure boot does not finish.
 ### RNG seed
 
 `wc_Csec_GenerateSeed()` fills a buffer with CMD_RND output, 16 bytes per
-command, and runs CMD_INIT_RNG first if `FCSESTAT[RIN]` is clear (after
-every reset). The registered device answers `WC_ALGO_TYPE_SEED` with it, so
+command, and runs CMD_INIT_RNG first if the `WC_CSEC_STAT_RIN` bit of
+FCSESTAT is clear (after every reset). The registered device answers `WC_ALGO_TYPE_SEED` with it, so
 an RNG created with the CSEc `devId` is seeded by CSEc, while random blocks
 still come from the software Hash-DRBG. A build that uses a custom seed
 source bypasses the seed callback; there, seed every DRBG from CSEc with:
