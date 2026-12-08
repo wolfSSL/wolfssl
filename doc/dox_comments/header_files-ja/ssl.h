@@ -12719,7 +12719,7 @@ int  wolfSSL_preferred_group(WOLFSSL* ssl);
     | WOLFSSL_FFDHE_6144 | ffdhe6144   |
     | WOLFSSL_FFDHE_8192 | ffdhe8192   |
 
-    ML-KEM（耐量子）グループ（HAVE_PQC、WOLFSSL_HAVE_MLKEM、!WOLFSSL_NO_ML_KEM が必要）:
+    ML-KEM（耐量子）グループ（WOLFSSL_HAVE_MLKEM かつ !WOLFSSL_NO_ML_KEM が必要）:
 
     | 識別子             |
     | ------------------ |

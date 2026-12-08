@@ -17170,7 +17170,7 @@ int  wolfSSL_preferred_group(WOLFSSL* ssl);
     | WOLFSSL_FFDHE_6144 | ffdhe6144   |
     | WOLFSSL_FFDHE_8192 | ffdhe8192   |
 
-    ML-KEM (post-quantum) groups (require HAVE_PQC, WOLFSSL_HAVE_MLKEM and
+    ML-KEM (post-quantum) groups (require WOLFSSL_HAVE_MLKEM and
     !WOLFSSL_NO_ML_KEM):
 
     | Identifier         |

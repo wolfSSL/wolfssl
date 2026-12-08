@@ -4825,147 +4825,104 @@ static int TLSX_IsMlKemGroupSupported(int side)
     }
 }
 
-typedef struct PqcHybridGroup {
-    const char* name;
-    word16      group;
-    word16      ecc;
-    word16      pqc;
-    byte        pqcFirst;
-} PqcHybridGroup;
+/* Structures and objects needed for hybrid key exchanges using both classic
+ * ECDHE and PQC KEM key material. */
+typedef struct PqcHybridMapping {
+    int hybrid;
+    int ecc;
+    int pqc;
+    int pqc_first;
+} PqcHybridMapping;
 
-/* The PQ/T hybrid groups this build can use. */
-static const PqcHybridGroup pqcHybridGroups[] = {
+static const PqcHybridMapping pqc_hybrid_mapping[] = {
 #ifndef WOLFSSL_NO_ML_KEM
 #ifdef WOLFSSL_PQC_HYBRIDS
     #if !defined(WOLFSSL_NO_ML_KEM_768) && defined(TLSX_HAVE_SECP256R1)
-    { "SecP256r1MLKEM768", WOLFSSL_SECP256R1MLKEM768, WOLFSSL_ECC_SECP256R1,
-      WOLFSSL_ML_KEM_768, 0 },
+    {WOLFSSL_SECP256R1MLKEM768, WOLFSSL_ECC_SECP256R1, WOLFSSL_ML_KEM_768, 0},
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_768) && defined(HAVE_CURVE25519) && \
         ECC_MIN_KEY_SZ <= 256
-    { "X25519MLKEM768", WOLFSSL_X25519MLKEM768, WOLFSSL_ECC_X25519,
-      WOLFSSL_ML_KEM_768, 1 },
+    {WOLFSSL_X25519MLKEM768, WOLFSSL_ECC_X25519, WOLFSSL_ML_KEM_768, 1},
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_1024) && defined(TLSX_HAVE_SECP384R1)
-    { "SecP384r1MLKEM1024", WOLFSSL_SECP384R1MLKEM1024, WOLFSSL_ECC_SECP384R1,
-      WOLFSSL_ML_KEM_1024, 0 },
+    {WOLFSSL_SECP384R1MLKEM1024, WOLFSSL_ECC_SECP384R1, WOLFSSL_ML_KEM_1024, 0},
     #endif
     #ifdef TLSX_HAVE_MLKEM1024X448
-    { "MLKEM1024X448", WOLFSSL_MLKEM1024X448, WOLFSSL_ECC_X448,
-      WOLFSSL_ML_KEM_1024, 1 },
+    {WOLFSSL_MLKEM1024X448, WOLFSSL_ECC_X448, WOLFSSL_ML_KEM_1024, 1},
     #endif
 #endif /* WOLFSSL_PQC_HYBRIDS */
 #ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
     #if !defined(WOLFSSL_NO_ML_KEM_512) && defined(TLSX_HAVE_SECP256R1)
-    { "SecP256r1MLKEM512", WOLFSSL_SECP256R1MLKEM512, WOLFSSL_ECC_SECP256R1,
-      WOLFSSL_ML_KEM_512, 0 },
+    {WOLFSSL_SECP256R1MLKEM512, WOLFSSL_ECC_SECP256R1, WOLFSSL_ML_KEM_512, 0},
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_768) && defined(TLSX_HAVE_SECP384R1)
-    { "SecP384r1MLKEM768", WOLFSSL_SECP384R1MLKEM768, WOLFSSL_ECC_SECP384R1,
-      WOLFSSL_ML_KEM_768, 0 },
+    {WOLFSSL_SECP384R1MLKEM768, WOLFSSL_ECC_SECP384R1, WOLFSSL_ML_KEM_768, 0},
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_1024) && defined(TLSX_HAVE_SECP521R1)
-    { "SecP521r1MLKEM1024", WOLFSSL_SECP521R1MLKEM1024, WOLFSSL_ECC_SECP521R1,
-      WOLFSSL_ML_KEM_1024, 0 },
+    {WOLFSSL_SECP521R1MLKEM1024, WOLFSSL_ECC_SECP521R1, WOLFSSL_ML_KEM_1024, 0},
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_512) && defined(HAVE_CURVE25519) && \
         ECC_MIN_KEY_SZ <= 256
-    { "X25519MLKEM512", WOLFSSL_X25519MLKEM512, WOLFSSL_ECC_X25519,
-      WOLFSSL_ML_KEM_512, 1 },
+    {WOLFSSL_X25519MLKEM512, WOLFSSL_ECC_X25519, WOLFSSL_ML_KEM_512, 1},
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_768) && defined(HAVE_CURVE448) && \
         ECC_MIN_KEY_SZ <= 448
-    { "X448MLKEM768", WOLFSSL_X448MLKEM768, WOLFSSL_ECC_X448,
-      WOLFSSL_ML_KEM_768, 1 },
+    {WOLFSSL_X448MLKEM768, WOLFSSL_ECC_X448, WOLFSSL_ML_KEM_768, 1},
     #endif
     #ifdef WOLFSSL_ML_KEM_USE_OLD_IDS
     #if !defined(WOLFSSL_NO_ML_KEM_512) && defined(TLSX_HAVE_SECP256R1)
-    { "P256_ML_KEM_512_OLD", WOLFSSL_P256_ML_KEM_512_OLD,
-      WOLFSSL_ECC_SECP256R1, WOLFSSL_ML_KEM_512, 0 },
+    {WOLFSSL_P256_ML_KEM_512_OLD, WOLFSSL_ECC_SECP256R1, WOLFSSL_ML_KEM_512, 0},
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_768) && defined(TLSX_HAVE_SECP384R1)
-    { "P384_ML_KEM_768_OLD", WOLFSSL_P384_ML_KEM_768_OLD,
-      WOLFSSL_ECC_SECP384R1, WOLFSSL_ML_KEM_768, 0 },
+    {WOLFSSL_P384_ML_KEM_768_OLD, WOLFSSL_ECC_SECP384R1, WOLFSSL_ML_KEM_768, 0},
     #endif
     #if !defined(WOLFSSL_NO_ML_KEM_1024) && defined(TLSX_HAVE_SECP521R1)
-    { "P521_ML_KEM_1024_OLD", WOLFSSL_P521_ML_KEM_1024_OLD,
-      WOLFSSL_ECC_SECP521R1, WOLFSSL_ML_KEM_1024, 0 },
+    {WOLFSSL_P521_ML_KEM_1024_OLD, WOLFSSL_ECC_SECP521R1,
+     WOLFSSL_ML_KEM_1024, 0},
     #endif
     #endif /* WOLFSSL_ML_KEM_USE_OLD_IDS */
 #endif /* WOLFSSL_EXTRA_PQC_HYBRIDS */
 #endif /* !WOLFSSL_NO_ML_KEM */
 #ifdef WOLFSSL_MLKEM_KYBER
     #if defined(WOLFSSL_KYBER512) && defined(TLSX_HAVE_SECP256R1)
-    { "P256_KYBER_LEVEL1", WOLFSSL_P256_KYBER_LEVEL1, WOLFSSL_ECC_SECP256R1,
-      WOLFSSL_KYBER_LEVEL1, 0 },
+    {WOLFSSL_P256_KYBER_LEVEL1, WOLFSSL_ECC_SECP256R1, WOLFSSL_KYBER_LEVEL1, 0},
     #endif
     #if defined(WOLFSSL_KYBER512) && defined(HAVE_CURVE25519) && \
         ECC_MIN_KEY_SZ <= 256
-    { "X25519_KYBER_LEVEL1", WOLFSSL_X25519_KYBER_LEVEL1, WOLFSSL_ECC_X25519,
-      WOLFSSL_KYBER_LEVEL1, 0 },
+    {WOLFSSL_X25519_KYBER_LEVEL1, WOLFSSL_ECC_X25519, WOLFSSL_KYBER_LEVEL1, 0},
     #endif
     #if defined(WOLFSSL_KYBER768) && defined(TLSX_HAVE_SECP384R1)
-    { "P384_KYBER_LEVEL3", WOLFSSL_P384_KYBER_LEVEL3, WOLFSSL_ECC_SECP384R1,
-      WOLFSSL_KYBER_LEVEL3, 0 },
+    {WOLFSSL_P384_KYBER_LEVEL3, WOLFSSL_ECC_SECP384R1, WOLFSSL_KYBER_LEVEL3, 0},
     #endif
     #if defined(WOLFSSL_KYBER768) && defined(TLSX_HAVE_SECP256R1)
-    { "P256_KYBER_LEVEL3", WOLFSSL_P256_KYBER_LEVEL3, WOLFSSL_ECC_SECP256R1,
-      WOLFSSL_KYBER_LEVEL3, 0 },
+    {WOLFSSL_P256_KYBER_LEVEL3, WOLFSSL_ECC_SECP256R1, WOLFSSL_KYBER_LEVEL3, 0},
     #endif
     #if defined(WOLFSSL_KYBER768) && defined(HAVE_CURVE25519) && \
         ECC_MIN_KEY_SZ <= 256
-    { "X25519_KYBER_LEVEL3", WOLFSSL_X25519_KYBER_LEVEL3, WOLFSSL_ECC_X25519,
-      WOLFSSL_KYBER_LEVEL3, 0 },
+    {WOLFSSL_X25519_KYBER_LEVEL3, WOLFSSL_ECC_X25519, WOLFSSL_KYBER_LEVEL3, 0},
     #endif
     #if defined(WOLFSSL_KYBER768) && defined(HAVE_CURVE448) && \
         ECC_MIN_KEY_SZ <= 448
-    { "X448_KYBER_LEVEL3", WOLFSSL_X448_KYBER_LEVEL3, WOLFSSL_ECC_X448,
-      WOLFSSL_KYBER_LEVEL3, 0 },
+    {WOLFSSL_X448_KYBER_LEVEL3, WOLFSSL_ECC_X448, WOLFSSL_KYBER_LEVEL3, 0},
     #endif
     #if defined(WOLFSSL_KYBER1024) && defined(TLSX_HAVE_SECP521R1)
-    { "P521_KYBER_LEVEL5", WOLFSSL_P521_KYBER_LEVEL5, WOLFSSL_ECC_SECP521R1,
-      WOLFSSL_KYBER_LEVEL5, 0 },
+    {WOLFSSL_P521_KYBER_LEVEL5, WOLFSSL_ECC_SECP521R1, WOLFSSL_KYBER_LEVEL5, 0},
     #endif
 #endif /* WOLFSSL_MLKEM_KYBER */
-    { NULL, 0, 0, 0, 0 }
+    {0, 0, 0, 0}
 };
 
-/* Returns the entry of a hybrid group, or NULL when this build lacks it. */
-static const PqcHybridGroup* TLSX_PqcHybridGroupFind(int group)
+/* Returns whether the group is a hybrid group this build can use. */
+static int TLSX_IsPqcHybridGroup(int group)
 {
-    const PqcHybridGroup* entry;
+    int i;
 
-    for (entry = pqcHybridGroups; entry->name != NULL; entry++) {
-        if (entry->group == group)
-            return entry;
+    for (i = 0; pqc_hybrid_mapping[i].hybrid != 0; i++) {
+        if (pqc_hybrid_mapping[i].hybrid == group)
+            return 1;
     }
-    return NULL;
+    return 0;
 }
-
-/* Returns the name of a hybrid group, or NULL when this build lacks it. */
-const char* TLSX_PqcHybridGroupName(int group)
-{
-    const PqcHybridGroup* entry = TLSX_PqcHybridGroupFind(group);
-
-    return (entry != NULL) ? entry->name : NULL;
-}
-
-#if defined(OPENSSL_EXTRA) || defined(HAVE_CURL)
-/* Returns the hybrid group with the name, compared without case, or
- * WOLFSSL_NAMED_GROUP_INVALID. */
-int TLSX_PqcHybridGroupByName(const char* name, word32 nameLen)
-{
-    const PqcHybridGroup* entry;
-
-    for (entry = pqcHybridGroups; entry->name != NULL; entry++) {
-        if ((XSTRLEN(entry->name) == nameLen) &&
-                (XSTRNCASECMP(entry->name, name, nameLen) == 0)) {
-            return entry->group;
-        }
-    }
-    return WOLFSSL_NAMED_GROUP_INVALID;
-}
-#endif /* OPENSSL_EXTRA || HAVE_CURL */
 #endif /* WOLFSSL_HAVE_MLKEM */
 
 /* Returns whether this group is supported.
@@ -4983,7 +4940,7 @@ int TLSX_IsGroupSupported(int namedGroup, int side)
     (void)side;
 
 #ifdef WOLFSSL_HAVE_MLKEM
-    if (TLSX_PqcHybridGroupFind(namedGroup) != NULL)
+    if (TLSX_IsPqcHybridGroup(namedGroup))
         return TLSX_IsMlKemGroupSupported(side);
 #endif
 
@@ -9697,14 +9654,26 @@ static int mlkem_id2type(int id, int *type)
 /* Map an ecc-pqc hybrid group into its ecc group and pqc kem group. */
 static void findEccPqc(int *ecc, int *pqc, int *pqc_first, int group)
 {
-    const PqcHybridGroup* entry = TLSX_PqcHybridGroupFind(group);
+    int i;
 
     if (pqc != NULL)
-        *pqc = (entry != NULL) ? entry->pqc : 0;
+        *pqc = 0;
     if (ecc != NULL)
-        *ecc = (entry != NULL) ? entry->ecc : 0;
+        *ecc = 0;
     if (pqc_first != NULL)
-        *pqc_first = (entry != NULL) ? entry->pqcFirst : 0;
+        *pqc_first = 0;
+
+    for (i = 0; pqc_hybrid_mapping[i].hybrid != 0; i++) {
+        if (pqc_hybrid_mapping[i].hybrid == group) {
+            if (pqc != NULL)
+                *pqc = pqc_hybrid_mapping[i].pqc;
+            if (ecc != NULL)
+                *ecc = pqc_hybrid_mapping[i].ecc;
+            if (pqc_first != NULL)
+                *pqc_first = pqc_hybrid_mapping[i].pqc_first;
+            break;
+        }
+    }
 }
 
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
@@ -12299,7 +12268,8 @@ int TLSX_KeyShare_Empty(WOLFSSL* ssl)
  *   1. A WOLFSSL_PQC_HYBRIDS group, if available.
  *   2. SECP256R1, then X25519, then SECP384R1.
  *   3. FFDHE 2048 or 3072, for DH-only TLS 1.3 builds.
- *   4. preferredGroup[0] as a final fallback for any other configuration.
+ *   4. X448, when MLKEM1024X448 is built but the client can't use it.
+ *   5. preferredGroup[0] as a final fallback for any other configuration.
  *
  * Users can override the default by defining WOLFSSL_KEY_SHARE_DEFAULT_GROUP
  * in user_settings.h to any of the WOLFSSL_* group identifiers from
@@ -12337,6 +12307,8 @@ int TLSX_KeyShare_Empty(WOLFSSL* ssl)
     #define WOLFSSL_KEY_SHARE_DEFAULT_GROUP WOLFSSL_FFDHE_2048
 #elif defined(HAVE_FFDHE_3072)
     #define WOLFSSL_KEY_SHARE_DEFAULT_GROUP WOLFSSL_FFDHE_3072
+#elif defined(TLSX_HAVE_MLKEM1024X448)
+    #define WOLFSSL_KEY_SHARE_DEFAULT_GROUP WOLFSSL_ECC_X448
 #else
     /* Fall back to whatever preferredGroup[] starts with. */
     #define WOLFSSL_KEY_SHARE_DEFAULT_GROUP (preferredGroup[0])

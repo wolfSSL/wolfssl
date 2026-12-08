@@ -2026,18 +2026,6 @@ WOLFSSL_LOCAL int NamedGroupIsPqcHybrid(int group);
 #define WOLFSSL_NAMED_GROUP_IS_PQC(group)        0
 #define WOLFSSL_NAMED_GROUP_IS_PQC_HYBRID(group) 0
 #endif /* WOLFSSL_HAVE_MLKEM */
-#if !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && \
-    defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_SUPPORTED_CURVES) && \
-    defined(WOLFSSL_HAVE_MLKEM)
-WOLFSSL_LOCAL const char* TLSX_PqcHybridGroupName(int group);
-#if defined(OPENSSL_EXTRA) || defined(HAVE_CURL)
-WOLFSSL_LOCAL int TLSX_PqcHybridGroupByName(const char* name, word32 nameLen);
-#endif
-#else
-#define TLSX_PqcHybridGroupName(group) ((void)(group), (const char*)NULL)
-#define TLSX_PqcHybridGroupByName(name, nameLen) \
-    ((void)(name), (void)(nameLen), WOLFSSL_NAMED_GROUP_INVALID)
-#endif
 
 /* minimum Downgrade Minor version */
 #ifndef WOLFSSL_MIN_DOWNGRADE

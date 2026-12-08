@@ -253,15 +253,6 @@ int test_wolfSSL_set1_groups_list_ext(void)
     ExpectIntEQ(wolfSSL_set1_groups_list(ssl, "mlkem1024"), WOLFSSL_SUCCESS);
 #endif
 #endif
-#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
-    defined(WOLFSSL_PQC_HYBRIDS) && !defined(WOLFSSL_NO_ML_KEM_768) && \
-    defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256
-    /* Hybrid names match without case; a same-length non-name fails. */
-    ExpectIntEQ(wolfSSL_set1_groups_list(ssl, "x25519mlkem768"),
-        WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_set1_groups_list(ssl, "X25519MLKEM769"),
-        WOLFSSL_FAILURE);
-#endif
 
 #if !defined(NO_DH) && defined(HAVE_FFDHE_2048)
     /* Finite field groups are accepted by their OpenSSL names, on their own

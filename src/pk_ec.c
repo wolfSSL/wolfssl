@@ -105,8 +105,6 @@ const char* wolfSSL_EC_curve_nid2nist(int nid)
             break;
         }
     }
-    if (name == NULL)
-        name = TLSX_PqcHybridGroupName(nid);
 
     return name;
 }
@@ -121,7 +119,6 @@ int wolfSSL_EC_curve_nist2nid(const char* name)
 {
     int nid = 0;
     const WOLF_EC_NIST_NAME* nist_name;
-    const char* hybrid;
 
     /* Attempt to find the curve info matching the NIST name passed in. */
     for (nist_name = kNistCurves; nist_name->name != NULL; nist_name++) {
@@ -131,13 +128,6 @@ int wolfSSL_EC_curve_nist2nid(const char* name)
             nid = nist_name->nid;
             break;
         }
-    }
-    if (nid == 0) {
-        /* Hybrid names match case here, as the rows above do. */
-        nid = TLSX_PqcHybridGroupByName(name, (word32)XSTRLEN(name));
-        hybrid = TLSX_PqcHybridGroupName(nid);
-        if ((hybrid == NULL) || (XSTRCMP(hybrid, name) != 0))
-            nid = 0;
     }
 
     return nid;

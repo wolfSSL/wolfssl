@@ -7511,36 +7511,101 @@ const char* wolfSSL_get_curve_name(WOLFSSL* ssl)
     /* Check for post-quantum groups. Return now because we do not want the ECC
      * check to override this result in the case of a hybrid. */
     if (IsAtLeastTLSv1_3(ssl->version)) {
-        cName = TLSX_PqcHybridGroupName(ssl->namedGroup);
-        if (cName != NULL)
-            return cName;
         switch (ssl->namedGroup) {
 #ifndef WOLFSSL_NO_ML_KEM
     #ifndef WOLFSSL_NO_ML_KEM_512
         case WOLFSSL_ML_KEM_512:
             return "ML_KEM_512";
+        #ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
+        #ifdef WOLFSSL_ML_KEM_USE_OLD_IDS
+        case WOLFSSL_P256_ML_KEM_512_OLD:
+            return "P256_ML_KEM_512_OLD";
+        #endif /* WOLFSSL_ML_KEM_USE_OLD_IDS */
+        case WOLFSSL_SECP256R1MLKEM512:
+            return "SecP256r1MLKEM512";
+        #ifdef HAVE_CURVE25519
+        case WOLFSSL_X25519MLKEM512:
+            return "X25519MLKEM512";
+        #endif /* HAVE_CURVE25519 */
+        #endif /* WOLFSSL_EXTRA_PQC_HYBRIDS */
     #endif /* WOLFSSL_NO_ML_KEM_512 */
     #ifndef WOLFSSL_NO_ML_KEM_768
         case WOLFSSL_ML_KEM_768:
             return "ML_KEM_768";
+        #ifdef WOLFSSL_PQC_HYBRIDS
+        case WOLFSSL_SECP256R1MLKEM768:
+            return "SecP256r1MLKEM768";
+        #ifdef HAVE_CURVE25519
+        case WOLFSSL_X25519MLKEM768:
+            return "X25519MLKEM768";
+        #endif
+        #endif /* WOLFSSL_PQC_HYBRIDS */
+        #ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
+        #ifdef WOLFSSL_ML_KEM_USE_OLD_IDS
+        case WOLFSSL_P384_ML_KEM_768_OLD:
+            return "P384_ML_KEM_768_OLD";
+        #endif /* WOLFSSL_ML_KEM_USE_OLD_IDS */
+        case WOLFSSL_SECP384R1MLKEM768:
+            return "SecP384r1MLKEM768";
+        #ifdef HAVE_CURVE448
+        case WOLFSSL_X448MLKEM768:
+            return "X448MLKEM768";
+        #endif /* HAVE_CURVE448 */
+        #endif /* WOLFSSL_EXTRA_PQC_HYBRIDS */
     #endif /* WOLFSSL_NO_ML_KEM_768 */
     #ifndef WOLFSSL_NO_ML_KEM_1024
         case WOLFSSL_ML_KEM_1024:
             return "ML_KEM_1024";
+        #ifdef WOLFSSL_PQC_HYBRIDS
+        case WOLFSSL_SECP384R1MLKEM1024:
+            return "SecP384r1MLKEM1024";
+        #ifdef HAVE_CURVE448
+        case WOLFSSL_MLKEM1024X448:
+            return "MLKEM1024X448";
+        #endif
+        #endif /* WOLFSSL_PQC_HYBRIDS */
+        #ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
+        #ifdef WOLFSSL_ML_KEM_USE_OLD_IDS
+        case WOLFSSL_P521_ML_KEM_1024_OLD:
+            return "P521_ML_KEM_1024_OLD";
+        #endif /* WOLFSSL_ML_KEM_USE_OLD_IDS */
+        case WOLFSSL_SECP521R1MLKEM1024:
+            return "SecP521r1MLKEM1024";
+        #endif /* WOLFSSL_EXTRA_PQC_HYBRIDS */
     #endif /* WOLFSSL_NO_ML_KEM_1024 */
 #endif /* WOLFSSL_NO_ML_KEM */
 #ifdef WOLFSSL_MLKEM_KYBER
     #ifndef WOLFSSL_NO_KYBER512
         case WOLFSSL_KYBER_LEVEL1:
             return "KYBER_LEVEL1";
+        case WOLFSSL_P256_KYBER_LEVEL1:
+            return "P256_KYBER_LEVEL1";
+        #ifdef HAVE_CURVE25519
+        case WOLFSSL_X25519_KYBER_LEVEL1:
+            return "X25519_KYBER_LEVEL1";
+        #endif
     #endif
     #ifndef WOLFSSL_NO_KYBER768
         case WOLFSSL_KYBER_LEVEL3:
             return "KYBER_LEVEL3";
+        case WOLFSSL_P384_KYBER_LEVEL3:
+            return "P384_KYBER_LEVEL3";
+        case WOLFSSL_P256_KYBER_LEVEL3:
+            return "P256_KYBER_LEVEL3";
+        #ifdef HAVE_CURVE25519
+        case WOLFSSL_X25519_KYBER_LEVEL3:
+            return "X25519_KYBER_LEVEL3";
+        #endif
+        #ifdef HAVE_CURVE448
+        case WOLFSSL_X448_KYBER_LEVEL3:
+            return "X448_KYBER_LEVEL3";
+        #endif
     #endif
     #ifndef WOLFSSL_NO_KYBER1024
         case WOLFSSL_KYBER_LEVEL5:
             return "KYBER_LEVEL5";
+        case WOLFSSL_P521_KYBER_LEVEL5:
+            return "P521_KYBER_LEVEL5";
     #endif
 #endif /* WOLFSSL_MLKEM_KYBER */
         }
@@ -10696,11 +10761,65 @@ const WOLF_EC_NIST_NAME kNistCurves[] = {
     {CURVE_NAME("MLKEM512"), WOLFSSL_ML_KEM_512, WOLFSSL_ML_KEM_512},
     {CURVE_NAME("MLKEM768"), WOLFSSL_ML_KEM_768, WOLFSSL_ML_KEM_768},
     {CURVE_NAME("MLKEM1024"), WOLFSSL_ML_KEM_1024, WOLFSSL_ML_KEM_1024},
+#ifdef WOLFSSL_PQC_HYBRIDS
+    #ifdef HAVE_ECC
+    {CURVE_NAME("SecP256r1MLKEM768"), WOLFSSL_SECP256R1MLKEM768,
+     WOLFSSL_SECP256R1MLKEM768},
+    {CURVE_NAME("SecP384r1MLKEM1024"), WOLFSSL_SECP384R1MLKEM1024,
+     WOLFSSL_SECP384R1MLKEM1024},
+    #endif
+    #ifdef HAVE_CURVE25519
+    {CURVE_NAME("X25519MLKEM768"), WOLFSSL_X25519MLKEM768,
+     WOLFSSL_X25519MLKEM768},
+    #endif
+    #ifdef HAVE_CURVE448
+    {CURVE_NAME("MLKEM1024X448"), WOLFSSL_MLKEM1024X448,
+     WOLFSSL_MLKEM1024X448},
+    #endif
+#endif /* WOLFSSL_PQC_HYBRIDS */
+#ifdef WOLFSSL_EXTRA_PQC_HYBRIDS
+    #ifdef HAVE_ECC
+    {CURVE_NAME("SecP256r1MLKEM512"), WOLFSSL_SECP256R1MLKEM512,
+     WOLFSSL_SECP256R1MLKEM512},
+    {CURVE_NAME("SecP384r1MLKEM768"), WOLFSSL_SECP384R1MLKEM768,
+     WOLFSSL_SECP384R1MLKEM768},
+    {CURVE_NAME("SecP521r1MLKEM1024"), WOLFSSL_SECP521R1MLKEM1024,
+     WOLFSSL_SECP521R1MLKEM1024},
+    #endif
+    #ifdef HAVE_CURVE25519
+    {CURVE_NAME("X25519MLKEM512"), WOLFSSL_X25519MLKEM512,
+     WOLFSSL_X25519MLKEM512},
+    #endif
+    #ifdef HAVE_CURVE448
+    {CURVE_NAME("X448MLKEM768"), WOLFSSL_X448MLKEM768,
+     WOLFSSL_X448MLKEM768},
+    #endif
+#endif /* WOLFSSL_EXTRA_PQC_HYBRIDS */
 #endif /* !WOLFSSL_NO_ML_KEM */
 #ifdef WOLFSSL_MLKEM_KYBER
     {CURVE_NAME("KYBER_LEVEL1"), WOLFSSL_KYBER_LEVEL1, WOLFSSL_KYBER_LEVEL1},
     {CURVE_NAME("KYBER_LEVEL3"), WOLFSSL_KYBER_LEVEL3, WOLFSSL_KYBER_LEVEL3},
     {CURVE_NAME("KYBER_LEVEL5"), WOLFSSL_KYBER_LEVEL5, WOLFSSL_KYBER_LEVEL5},
+#ifdef HAVE_ECC
+    {CURVE_NAME("P256_KYBER_LEVEL1"), WOLFSSL_P256_KYBER_LEVEL1,
+     WOLFSSL_P256_KYBER_LEVEL1},
+    {CURVE_NAME("P384_KYBER_LEVEL3"), WOLFSSL_P384_KYBER_LEVEL3,
+     WOLFSSL_P384_KYBER_LEVEL3},
+    {CURVE_NAME("P256_KYBER_LEVEL3"), WOLFSSL_P256_KYBER_LEVEL3,
+     WOLFSSL_P256_KYBER_LEVEL3},
+    {CURVE_NAME("P521_KYBER_LEVEL5"), WOLFSSL_P521_KYBER_LEVEL5,
+     WOLFSSL_P521_KYBER_LEVEL5},
+#endif
+#ifdef HAVE_CURVE25519
+    {CURVE_NAME("X25519_KYBER_LEVEL1"), WOLFSSL_X25519_KYBER_LEVEL1,
+     WOLFSSL_X25519_KYBER_LEVEL1},
+    {CURVE_NAME("X25519_KYBER_LEVEL3"), WOLFSSL_X25519_KYBER_LEVEL3,
+     WOLFSSL_X25519_KYBER_LEVEL3},
+#endif
+#ifdef HAVE_CURVE448
+    {CURVE_NAME("X448_KYBER_LEVEL3"), WOLFSSL_X448_KYBER_LEVEL3,
+     WOLFSSL_X448_KYBER_LEVEL3},
+#endif
 #endif /* WOLFSSL_MLKEM_KYBER */
 #endif /* WOLFSSL_HAVE_MLKEM */
 #ifndef NO_DH
@@ -10781,8 +10900,6 @@ int set_curves_list(WOLFSSL* ssl, WOLFSSL_CTX *ctx, const char* names,
                 break;
             }
         }
-        if (curve == WOLFSSL_NAMED_GROUP_INVALID)
-            curve = (word16)TLSX_PqcHybridGroupByName(name, (word32)len);
 
         if (curve == WOLFSSL_NAMED_GROUP_INVALID) {
         #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && defined(HAVE_ECC)
@@ -10997,6 +11114,18 @@ static const struct {
     {WOLFSSL_ML_KEM_512,           "MLKEM512"},
     {WOLFSSL_ML_KEM_768,           "MLKEM768"},
     {WOLFSSL_ML_KEM_1024,          "MLKEM1024"},
+#ifdef WOLFSSL_PQC_HYBRIDS
+#ifdef HAVE_ECC
+    {WOLFSSL_SECP256R1MLKEM768,    "SecP256r1MLKEM768"},
+    {WOLFSSL_SECP384R1MLKEM1024,   "SecP384r1MLKEM1024"},
+#endif
+#ifdef HAVE_CURVE25519
+    {WOLFSSL_X25519MLKEM768,       "X25519MLKEM768"},
+#endif
+#ifdef HAVE_CURVE448
+    {WOLFSSL_MLKEM1024X448,        "MLKEM1024X448"},
+#endif
+#endif /* WOLFSSL_PQC_HYBRIDS */
 #endif /* WOLFSSL_HAVE_MLKEM && !WOLFSSL_NO_ML_KEM */
     {0, NULL}
 };
@@ -11011,7 +11140,6 @@ static const struct {
 const char* wolfSSL_group_to_name(const WOLFSSL* ssl, int id)
 {
     const WOLF_EC_NIST_NAME* nist_name;
-    const char* name;
     int group = id;
     int i;
 
@@ -11032,9 +11160,6 @@ const char* wolfSSL_group_to_name(const WOLFSSL* ssl, int id)
         if ((int)kTlsGroupNames[i].group == group)
             return kTlsGroupNames[i].name;
     }
-    name = TLSX_PqcHybridGroupName(group);
-    if (name != NULL)
-        return name;
 
     /* Not a group OpenSSL names - fall back to the wolfSSL name. */
     for (nist_name = kNistCurves; nist_name->name != NULL; nist_name++) {
