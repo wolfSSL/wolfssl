@@ -191,7 +191,6 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
             if (x509ParseCertCM(cert, derCopy, derCopySz, cm) != 0)
                 ret = WOLFSSL_FATAL_ERROR;
         }
-        XFREE(derCopy, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
         if (copied || ret != WOLFSSL_SUCCESS) {
             if (ret == WOLFSSL_SUCCESS) {
                 *issuer = wolfSSL_X509_new_ex(cm->heap);
@@ -204,10 +203,13 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
                     ret = WOLFSSL_FATAL_ERROR;
                 }
             }
+            /* CopyDecodedToX509 reads cert->source, which is this copy. */
+            XFREE(derCopy, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
             FreeDecodedCert(cert);
             WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
             return ret;
         }
+        XFREE(derCopy, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
     }
 #endif
     WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
