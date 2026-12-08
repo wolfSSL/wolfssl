@@ -3137,6 +3137,43 @@ int wc_CryptoCb_AesEcbDecrypt(Aes* aes, byte* out,
 }
 #endif /* HAVE_AES_ECB || WOLFSSL_AES_DIRECT || WOLF_CRYPTO_CB_ONLY_AES */
 
+#ifdef WOLFSSL_AES_XTS
+int wc_CryptoCb_AesXts(XtsAes* xaes, Aes* aes, int enc, int op, byte* out,
+    const byte* in, word32 sz, const byte* i, word32 iSz,
+    XtsAesStreamData* stream)
+{
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    CryptoCb* dev;
+
+    if ((xaes == NULL) || (aes == NULL)) {
+        return ret;
+    }
+
+    dev = wc_CryptoCb_FindDevice(aes->devId, WC_ALGO_TYPE_CIPHER);
+    if (dev && dev->cb) {
+        wc_CryptoInfo cryptoInfo;
+        XMEMSET(&cryptoInfo, 0, sizeof(cryptoInfo));
+        cryptoInfo.algo_type = WC_ALGO_TYPE_CIPHER;
+        cryptoInfo.cipher.type = WC_CIPHER_AES_XTS;
+        cryptoInfo.cipher.enc = enc;
+        cryptoInfo.cipher.aesxts.xaes = xaes;
+        cryptoInfo.cipher.aesxts.aes = aes;
+        cryptoInfo.cipher.aesxts.tweak = &xaes->tweak;
+        cryptoInfo.cipher.aesxts.out = out;
+        cryptoInfo.cipher.aesxts.in = in;
+        cryptoInfo.cipher.aesxts.sz = sz;
+        cryptoInfo.cipher.aesxts.i = i;
+        cryptoInfo.cipher.aesxts.iSz = iSz;
+        cryptoInfo.cipher.aesxts.stream = stream;
+        cryptoInfo.cipher.aesxts.op = op;
+
+        ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+    }
+
+    return wc_CryptoCb_TranslateErrorCode(ret);
+}
+#endif /* WOLFSSL_AES_XTS */
+
 #ifdef HAVE_AES_KEYWRAP
 /* On success returns the number of output bytes produced (the callback reports
  * it via aeskeywrap.outResSz), otherwise a negative error or

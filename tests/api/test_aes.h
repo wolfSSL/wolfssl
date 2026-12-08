@@ -185,6 +185,15 @@ int test_wc_CryptoCb_Tls13_Key_No_Zero_Without_Offload(void);
 #define TEST_CRYPTOCB_AESOFB_DECL
 #endif
 
+#if defined(WOLF_CRYPTO_CB) && !defined(NO_AES) && defined(WOLFSSL_AES_XTS) && \
+    defined(WOLFSSL_AES_128) && !defined(WOLF_CRYPTO_CB_ONLY_AES)
+int test_wc_CryptoCb_AesXts(void);
+#define TEST_CRYPTOCB_AESXTS_DECL \
+    , TEST_DECL_GROUP("aes", test_wc_CryptoCb_AesXts)
+#else
+#define TEST_CRYPTOCB_AESXTS_DECL
+#endif
+
 #if defined(WOLF_CRYPTO_CB) && defined(HAVE_AES_KEYWRAP) && \
     !defined(NO_AES) && defined(WOLFSSL_AES_128)
 int test_wc_CryptoCb_AesKeyWrap(void);
@@ -321,7 +330,8 @@ int test_wc_CryptoCb_AesNoSwKey(void);
     TEST_CRYPTOCB_AES_NOSW_KEY_DECL                       \
     TEST_CRYPTOCB_TLS13_KEY_ZERO_DECL                     \
     TEST_CRYPTOCB_AESCFB_DECL                             \
-    TEST_CRYPTOCB_AESOFB_DECL
+    TEST_CRYPTOCB_AESOFB_DECL                             \
+    TEST_CRYPTOCB_AESXTS_DECL
 
 #if defined(WOLFSSL_AES_EAX) && defined(WOLFSSL_AES_256) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5, 3)) && !defined(HAVE_SELFTEST)

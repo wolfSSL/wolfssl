@@ -2047,6 +2047,93 @@ static int swdev_aes_cbc(wc_CryptoInfo* info)
 }
 #endif /* HAVE_AES_CBC */
 
+#if defined(WOLFSSL_AES_XTS) && !defined(SWDEV_AES_ONLYECB)
+static int swdev_aes_xts(wc_CryptoInfo* info)
+{
+    int enc = info->cipher.enc;
+    int op = info->cipher.aesxts.op;
+    byte* out = info->cipher.aesxts.out;
+    const byte* in = info->cipher.aesxts.in;
+    word32 sz = info->cipher.aesxts.sz;
+    const Aes* key;
+    const Aes* tweak;
+    XtsAes shadow;
+    byte keys[2 * AES_MAX_KEY_SIZE / WOLFSSL_BIT_SIZE];
+    int keySz;
+    int ret;
+
+#ifndef HAVE_AES_DECRYPT
+    if (!enc)
+        return CRYPTOCB_UNAVAILABLE;
+#endif
+    key = info->cipher.aesxts.aes;
+    tweak = info->cipher.aesxts.tweak;
+    keySz = key->keylen;
+    if (keySz <= 0 || keySz > (int)sizeof(key->devKey) ||
+            keySz != tweak->keylen)
+        return BAD_FUNC_ARG;
+    XMEMCPY(keys, key->devKey, (size_t)keySz);
+    XMEMCPY(keys + keySz, tweak->devKey, (size_t)keySz);
+
+    ret = wc_AesXtsInit(&shadow, key->heap, INVALID_DEVID);
+    if (ret != 0) {
+        wc_ForceZero(keys, sizeof(keys));
+        return ret;
+    }
+    ret = wc_AesXtsSetKeyNoInit(&shadow, keys, (word32)(2 * keySz),
+        enc ? AES_ENCRYPTION : AES_DECRYPTION);
+    wc_ForceZero(keys, sizeof(keys));
+
+    if (ret == 0 && op == WC_AES_XTS_OP_ONESHOT) {
+        if (enc)
+            ret = wc_AesXtsEncrypt(&shadow, out, in, sz, info->cipher.aesxts.i,
+                info->cipher.aesxts.iSz);
+    #ifdef HAVE_AES_DECRYPT
+        else
+            ret = wc_AesXtsDecrypt(&shadow, out, in, sz, info->cipher.aesxts.i,
+                info->cipher.aesxts.iSz);
+    #endif
+    }
+#ifdef WOLFSSL_AESXTS_STREAM
+    else if (ret == 0 && op == WC_AES_XTS_OP_INIT) {
+        if (enc)
+            ret = wc_AesXtsEncryptInit(&shadow, info->cipher.aesxts.i,
+                info->cipher.aesxts.iSz, info->cipher.aesxts.stream);
+    #ifdef HAVE_AES_DECRYPT
+        else
+            ret = wc_AesXtsDecryptInit(&shadow, info->cipher.aesxts.i,
+                info->cipher.aesxts.iSz, info->cipher.aesxts.stream);
+    #endif
+    }
+    else if (ret == 0 && op == WC_AES_XTS_OP_UPDATE) {
+        /* Run on a copy: the caller keeps the byte count and finalization. */
+        XtsAesStreamData stream = *info->cipher.aesxts.stream;
+        int last = (sz % WC_AES_BLOCK_SIZE) != 0;
+
+        if (enc)
+            ret = last ? wc_AesXtsEncryptFinal(&shadow, out, in, sz, &stream) :
+                         wc_AesXtsEncryptUpdate(&shadow, out, in, sz, &stream);
+    #ifdef HAVE_AES_DECRYPT
+        else
+            ret = last ? wc_AesXtsDecryptFinal(&shadow, out, in, sz, &stream) :
+                         wc_AesXtsDecryptUpdate(&shadow, out, in, sz, &stream);
+    #endif
+        if (ret == 0) {
+            XMEMCPY(info->cipher.aesxts.stream->tweak_block,
+                stream.tweak_block, WC_AES_BLOCK_SIZE);
+        }
+        wc_ForceZero(&stream, sizeof(stream));
+    }
+#endif
+    else if (ret == 0) {
+        ret = CRYPTOCB_UNAVAILABLE;
+    }
+
+    wc_AesXtsFree(&shadow);
+    return ret;
+}
+#endif /* WOLFSSL_AES_XTS && !SWDEV_AES_ONLYECB */
+
 #ifdef WOLFSSL_AES_COUNTER
 static int swdev_aes_ctr(wc_CryptoInfo* info)
 {
@@ -2569,6 +2656,10 @@ WC_SWDEV_EXPORT int wc_SwDev_Callback(int devId, wc_CryptoInfo* info,
     #if defined(HAVE_AES_ECB) || defined(WOLFSSL_AES_DIRECT)
         case WC_CIPHER_AES_ECB:
             return swdev_aes_ecb(info);
+    #endif
+    #if defined(WOLFSSL_AES_XTS) && !defined(SWDEV_AES_ONLYECB)
+        case WC_CIPHER_AES_XTS:
+            return swdev_aes_xts(info);
     #endif
     #if defined(HAVE_AESGCM) && !defined(SWDEV_AES_ONLYECB)
         case WC_CIPHER_AES_GCM:

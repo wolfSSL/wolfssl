@@ -55,6 +55,10 @@
     they are given, including in assembly builds, which use their batched
     Keccak only for a key without a device.
 
+    With WOLFSSL_AES_XTS, the AES-XTS functions call the callback with
+    WC_CIPHER_AES_XTS and info->cipher.aesxts; the ops and their rules are
+    described with enum wc_AesXtsOp in wolfssl/wolfcrypt/cryptocb.h.
+
     \return CRYPTOCB_UNAVAILABLE to fallback to using software crypto
     \return 0 for success
     \return ALREADY_E if devId is already registered. A devId must be
