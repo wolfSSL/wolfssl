@@ -17,6 +17,9 @@ name: White-box Smoke
 #
 # test_wolfentropy_whitebox.c latch vectors skip under --enable-all (wolfEntropy
 # off); wolfentropy-latch below builds thread,nofallback and requires them to run.
+#
+# test_internal_async_whitebox.c is a skip stub under --enable-all (no async
+# crypt); async-whitebox below builds --enable-asynccrypt-sw and runs its rows.
 
 on:
   push:
@@ -124,4 +127,58 @@ jobs:
           if ! grep -q "persistent-failure latch counting and gate exercised" \
                    "$work/wb.log"; then
             echo "latch vectors did not run - configuration regressed"; exit 1
+          fi
+
+  async-whitebox:
+    name: Async white-box
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: autoconf automake libtool
+          ghcr-debs-tag: ubuntu-24.04-minimal
+
+      - name: Configure and build with the async simulator
+        # Static lib needed to swap out internal.o.
+        run: |
+          ./autogen.sh
+          ./configure --enable-asynccrypt-sw \
+                      --enable-static --disable-shared \
+                      CPPFLAGS=-DWOLFSSL_TEST_STATIC_BUILD
+          make -j"$(nproc)"
+
+      - name: Confirm async crypt reached the build
+        # Fail fast if async is absent (TU would otherwise build, skip, and exit 0).
+        run: grep -q '^#define WOLFSSL_ASYNC_CRYPT$' wolfssl/options.h
+
+      - name: Build and run the async white-box
+        # Compile TU directly instead of run-whitebox-smoke.sh, whose
+        # smoke-expected.txt assumes --enable-all.
+        env:
+          CC: gcc
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          cp src/.libs/libwolfssl.a "$work/t.a"
+          mem=$(ar t "$work/t.a" | grep -E '_la-internal\.o$' | head -1)
+          test -n "$mem"
+          ar d "$work/t.a" "$mem"
+          $CC -O0 -g -I. -Itests \
+              -DWOLFSSL_TEST_STATIC_BUILD -DHAVE_CONFIG_H \
+              -DWOLFSSL_USE_OPTIONS_H \
+              -DUSE_CERT_BUFFERS_2048 -DUSE_CERT_BUFFERS_256 \
+              -o "$work/wb" tests/unit-mcdc/test_internal_async_whitebox.c \
+              "$work/t.a" -lm -lpthread
+          "$work/wb" | tee "$work/wb.log"
+          # Gate on stdout since TU exits 0 on failure; require the rows to run.
+          if grep -q "with failures" "$work/wb.log"; then
+            echo "white-box reported failing rows"; exit 1
+          fi
+          if ! grep -Eq "^internal async white-box: [0-9]+ rows$" \
+                   "$work/wb.log"; then
+            echo "async rows did not run - configuration regressed"; exit 1
           fi
