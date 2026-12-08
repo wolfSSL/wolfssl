@@ -6286,7 +6286,8 @@ int test_wolfSSL_CertManager_cert_cache_bad_count(void)
 
 #if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
     !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
-    !defined(NO_RSA) && (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+    !defined(NO_RSA) && (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) \
+    && !defined(NO_WOLFSSL_CM_VERIFY)
 /* Bytes in the cache header: version, row count, one count per row, the
  * signer size, the layout, and the build options. */
 #define TEST_CACHE_HDR_INTS  (2 + CA_TABLE_SIZE + 1 + 2)
