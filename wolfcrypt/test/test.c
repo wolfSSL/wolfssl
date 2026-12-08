@@ -112249,6 +112249,9 @@ static wc_test_ret_t cryptocb_sha3_variant_test(void)
     !defined(WC_TEST_NO_CRYPTOCB_SW_TEST)
 #define PQC_SHAKE_CB_TEST
 #define PQC_SHAKE_CB_TEST_DEVID 0x5348414b /* 'SHAK' */
+/* No device is registered under this id, so an object using it hashes in
+ * software whatever a find callback does with INVALID_DEVID. */
+#define PQC_SHAKE_CB_NO_DEVID   (PQC_SHAKE_CB_TEST_DEVID + 1)
 #define PQC_HASH_DEV_SLOTS      4
 
 /* Emulated hash device keeping its own state per object, as hardware does. */
@@ -112273,17 +112276,17 @@ static int pqcHashDevInit(wc_Sha3* st, int type)
     switch (type) {
     #ifdef WOLFSSL_SHAKE128
         case WC_HASH_TYPE_SHAKE128:
-            return wc_InitShake128(st, HEAP_HINT, INVALID_DEVID);
+            return wc_InitShake128(st, HEAP_HINT, PQC_SHAKE_CB_NO_DEVID);
     #endif
         case WC_HASH_TYPE_SHAKE256:
-            return wc_InitShake256(st, HEAP_HINT, INVALID_DEVID);
+            return wc_InitShake256(st, HEAP_HINT, PQC_SHAKE_CB_NO_DEVID);
     #ifndef WOLFSSL_NOSHA3_256
         case WC_HASH_TYPE_SHA3_256:
-            return wc_InitSha3_256(st, HEAP_HINT, INVALID_DEVID);
+            return wc_InitSha3_256(st, HEAP_HINT, PQC_SHAKE_CB_NO_DEVID);
     #endif
     #ifndef WOLFSSL_NOSHA3_512
         case WC_HASH_TYPE_SHA3_512:
-            return wc_InitSha3_512(st, HEAP_HINT, INVALID_DEVID);
+            return wc_InitSha3_512(st, HEAP_HINT, PQC_SHAKE_CB_NO_DEVID);
     #endif
         default:
             return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
@@ -112558,7 +112561,8 @@ static wc_test_ret_t cryptocb_pqc_mlkem_decap(MlKemKey* sw, MlKemKey* hw,
     return 0;
 }
 
-static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev)
+static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev, int swDevId,
+    int hwDevId)
 {
     wc_test_ret_t ret = 0;
     int    swInit = 0;
@@ -112602,14 +112606,14 @@ static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev)
     dev->dirty = 0;
 
     if (ret == 0) {
-        ret = wc_MlKemKey_Init(sw, level, HEAP_HINT, INVALID_DEVID);
+        ret = wc_MlKemKey_Init(sw, level, HEAP_HINT, swDevId);
         if (ret == 0)
             swInit = 1;
         else
             ret = WC_TEST_RET_ENC_EC(ret);
     }
     if (ret == 0) {
-        ret = wc_MlKemKey_Init(hw, level, HEAP_HINT, PQC_SHAKE_CB_TEST_DEVID);
+        ret = wc_MlKemKey_Init(hw, level, HEAP_HINT, hwDevId);
         if (ret == 0)
             hwInit = 1;
         else
@@ -112684,7 +112688,8 @@ static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev)
     (((level) == WC_ML_DSA_44) ? (4 * 4) :                                  \
      ((level) == WC_ML_DSA_65) ? (6 * 5) : (8 * 7))
 
-static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
+static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev, int swDevId,
+    int hwDevId)
 {
     wc_test_ret_t ret = 0;
     int    swInit = 0;
@@ -112732,14 +112737,14 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
     dev->dirty = 0;
 
     if (ret == 0) {
-        ret = wc_MlDsaKey_Init(sw, HEAP_HINT, INVALID_DEVID);
+        ret = wc_MlDsaKey_Init(sw, HEAP_HINT, swDevId);
         if (ret == 0)
             swInit = 1;
         else
             ret = WC_TEST_RET_ENC_EC(ret);
     }
     if (ret == 0) {
-        ret = wc_MlDsaKey_Init(hw, HEAP_HINT, PQC_SHAKE_CB_TEST_DEVID);
+        ret = wc_MlDsaKey_Init(hw, HEAP_HINT, hwDevId);
         if (ret == 0)
             hwInit = 1;
         else
@@ -112810,8 +112815,51 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
 
 /* ML-KEM and ML-DSA must give the same results with their hashing on the
  * key's device as in software. */
+static wc_test_ret_t cryptocb_pqc_keys_test(PqcHashDev* dev, int swDevId,
+    int hwDevId)
+{
+    wc_test_ret_t ret = 0;
+
+    (void)dev;
+    (void)swDevId;
+    (void)hwDevId;
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) && \
+    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && \
+    !defined(HAVE_FIPS)
+    ret = cryptocb_pqc_mlkem_test(dev, swDevId, hwDevId);
+#endif
+#if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    defined(WC_MLDSA_HAVE_NATIVE) && !defined(HAVE_FIPS)
+    if (ret == 0)
+        ret = cryptocb_pqc_mldsa_test(dev, swDevId, hwDevId);
+#endif
+    return ret;
+}
+
 #if defined(WOLF_CRYPTO_CB_FIND) && defined(WOLF_CRYPTO_CB_SHAKE_XOF)
 static int pqcHashDevFindLeft = 0;
+
+/* Routes all hashing with no device id to the device, the same answer for
+ * every call. */
+static int pqcHashDevFindHash(int currentId, int algoType)
+{
+    if ((currentId == INVALID_DEVID) && (algoType == WC_ALGO_TYPE_HASH))
+        return PQC_SHAKE_CB_TEST_DEVID;
+    return currentId;
+}
+
+static void pqcHashDevFindRestore(void)
+{
+#ifdef WOLFSSL_SWDEV
+    wc_CryptoCb_SetDeviceFindCb(wc_SwDev_FindCb);
+#else
+    wc_CryptoCb_SetDeviceFindCb(myCryptoCbFind);
+#endif
+}
 
 static int pqcHashDevFind(int currentId, int algoType)
 {
@@ -112849,11 +112897,7 @@ static wc_test_ret_t cryptocb_pqc_find_test(PqcHashDev* dev)
         dev->decline = 0;
     }
     pqcHashDevFindLeft = 0;
-#ifdef WOLFSSL_SWDEV
-    wc_CryptoCb_SetDeviceFindCb(wc_SwDev_FindCb);
-#else
-    wc_CryptoCb_SetDeviceFindCb(myCryptoCbFind);
-#endif
+    pqcHashDevFindRestore();
     pqcHashDevRelease(dev, &shake);
     wc_Shake256_Free(&shake);
 
@@ -112875,23 +112919,17 @@ static wc_test_ret_t cryptocb_pqc_shake_test(void)
     if (ret != 0)
         ret = WC_TEST_RET_ENC_EC(ret);
 
-#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
-    !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
-    !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) && \
-    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE) && \
-    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && \
-    !defined(HAVE_FIPS)
     if (ret == 0)
-        ret = cryptocb_pqc_mlkem_test(dev);
-#endif
-#if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
-    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
-    defined(WC_MLDSA_HAVE_NATIVE) && !defined(HAVE_FIPS)
-    if (ret == 0)
-        ret = cryptocb_pqc_mldsa_test(dev);
-#endif
+        ret = cryptocb_pqc_keys_test(dev, INVALID_DEVID,
+            PQC_SHAKE_CB_TEST_DEVID);
 
 #if defined(WOLF_CRYPTO_CB_FIND) && defined(WOLF_CRYPTO_CB_SHAKE_XOF)
+    /* Keys with no device id that the find callback sends to the device. */
+    if (ret == 0) {
+        wc_CryptoCb_SetDeviceFindCb(pqcHashDevFindHash);
+        ret = cryptocb_pqc_keys_test(dev, PQC_SHAKE_CB_NO_DEVID, INVALID_DEVID);
+        pqcHashDevFindRestore();
+    }
     if (ret == 0)
         ret = cryptocb_pqc_find_test(dev);
 #endif
