@@ -3562,7 +3562,10 @@ static int cm_chain_ca_auth_same(const Signer* signer, const DecodedCert* cert)
     /* FillSigner() stores 0xFFFF when the certificate has no Key Usage. */
     word16 keyUsage = cert->extKeyUsageSet ? cert->extKeyUsage : 0xFFFF;
 
-    if (signer->keyUsage != keyUsage ||
+    /* The same key bytes can be an RSA key or an RSA-PSS key. The
+     * algorithm is part of what the signer is allowed to verify. */
+    if (signer->keyOID != cert->keyOID ||
+            signer->keyUsage != keyUsage ||
             signer->extKeyUsage != cert->extExtKeyUsage ||
             signer->maxPathLen != cert->maxPathLen)
         return 0;

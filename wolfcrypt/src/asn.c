@@ -26346,6 +26346,11 @@ Signer* wolfssl_local_FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
             return signer;
 
         for (shadow = extraCAList; shadow != NULL; shadow = shadow->next) {
+            /* The signer is in this list when it is connection-local.
+             * A self-issued certificate matches its own name. That is
+             * not its parent. */
+            if (shadow == cert)
+                continue;
             if (shadow->type != WOLFSSL_TEMP_CA &&
                     shadow->type != WOLFSSL_CHAIN_CA)
                 continue;

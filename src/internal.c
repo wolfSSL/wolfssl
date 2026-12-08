@@ -17496,6 +17496,11 @@ static int ProcessCSR_ex(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 sizeof(ssl->ocspProducedDate));
         ssl->ocspProducedDateFormat = response->producedDateFormat;
 
+        /* The first decode joined the lists. Split before the second
+         * join. Joining again while they are linked makes a cycle. */
+        SslWaivedCAsSplit(ssl, waivedTail);
+        waivedTail = NULL;
+
         /* Reset response */
         FreeOcspResponse(response);
         InitOcspResponse(response, single, status, input + *inOutIdx,

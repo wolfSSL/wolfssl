@@ -5725,6 +5725,58 @@ int test_wolfSSL_chain_ca_cached_dates(void)
     ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
         leafSz, later, NULL, &hsRet), TEST_SUCCESS);
     ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+    /* The child CA is verified through the cross-signed issuer. Before
+     * that issuer was kept on the connection, this handshake returned
+     * ASN_NO_SIGNER_E. The cached issuer stays expired, so the original
+     * leaf sent alone still fails. */
+    {
+        RsaKey childKey;
+        byte* childCa = NULL;
+        byte* childLeaf = NULL;
+        byte* presented = NULL;
+        int childCaSz = 0;
+        int childLeafSz = 0;
+        int childInit = 0;
+        word32 childIdx = 0;
+
+        ExpectNotNull(childCa = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(childLeaf = (byte*)XMALLOC(TEST_EKU_CERT_BUF_SZ, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(presented = (byte*)XMALLOC(3 * TEST_EKU_CERT_BUF_SZ,
+            NULL, DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectIntEQ(wc_InitRsaKey(&childKey, NULL), 0);
+        if (EXPECT_SUCCESS())
+            childInit = 1;
+        ExpectIntEQ(wc_RsaPrivateKeyDecode(rsa_key_der_2048, &childIdx,
+            &childKey, (word32)sizeof_rsa_key_der_2048), 0);
+        ExpectIntGT((childCaSz = test_eku_gen_ca(childCa, TEST_EKU_CERT_BUF_SZ,
+            &childKey, oldCaDer, oldCaSz, &intKey, &rng, NULL,
+            "CA Date Child", 0, NULL)), 0);
+        ExpectIntGT((childLeafSz = test_eku_gen_leaf(childLeaf,
+            TEST_EKU_CERT_BUF_SZ, &leafKey, childCa, childCaSz, &childKey,
+            &rng)), 0);
+        if (EXPECT_SUCCESS()) {
+            int presentedSz = childLeafSz;
+
+            XMEMCPY(presented, childLeaf, (size_t)childLeafSz);
+            XMEMCPY(presented + presentedSz, childCa, (size_t)childCaSz);
+            presentedSz += childCaSz;
+            XMEMCPY(presented + presentedSz, crossDer, (size_t)crossSz);
+            presentedSz += crossSz;
+            ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz,
+                presented, presentedSz, later, NULL, &hsRet), TEST_SUCCESS);
+            ExpectIntEQ(hsRet, 0);
+        }
+        ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
+            leafSz, later, NULL, &hsRet), TEST_SUCCESS);
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+        if (childInit)
+            wc_FreeRsaKey(&childKey);
+        XFREE(childCa, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(childLeaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(presented, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
     wolfSSL_CTX_free(ctx_c);
     ctx_c = NULL;
 
