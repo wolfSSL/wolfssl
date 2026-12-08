@@ -1751,3 +1751,35 @@ int test_mp_exptmod_neg_base(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_exptmod_neg_base */
+
+/*
+ * Testing that heap-math mp_lshd() of zero gives a valid zero for any shift.
+ */
+int test_mp_lshd_zero(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_INTEGER_HEAP_MATH) && defined(WOLFSSL_PUBLIC_MP) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    mp_int a;
+    int    b;
+
+    XMEMSET(&a, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init(&a), MP_OKAY);
+
+    for (b = 0; b <= 3; b++) {
+        mp_zero(&a);
+        ExpectIntEQ(mp_lshd(&a, b), MP_OKAY);
+        ExpectIntEQ(mp_iszero(&a), MP_YES);
+        ExpectIntEQ(mp_cmp_d(&a, 0), MP_EQ);
+        ExpectIntEQ(mp_count_bits(&a), 0);
+        ExpectIntEQ(mp_unsigned_bin_size(&a), 0);
+    }
+
+    ExpectIntEQ(mp_set(&a, 5), MP_OKAY);
+    ExpectIntEQ(mp_lshd(&a, 1), MP_OKAY);
+    ExpectIntEQ(mp_count_bits(&a), DIGIT_BIT + 3);
+
+    mp_clear(&a);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_lshd_zero */

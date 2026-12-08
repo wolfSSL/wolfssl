@@ -852,6 +852,10 @@ int mp_lshd (mp_int * a, int b)
     return MP_OKAY;
   }
 
+  if (mp_iszero(a) == MP_YES) {
+    return MP_OKAY;
+  }
+
   /* grow to fit the new digits */
   if (a->alloc < a->used + b) {
      if ((res = mp_grow (a, a->used + b)) != MP_OKAY) {
