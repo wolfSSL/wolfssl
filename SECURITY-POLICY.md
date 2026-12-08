@@ -34,6 +34,7 @@ Some defects are typically addressed as bug fixes rather than CVE-eligible vulne
 - Issues requiring physical access, physical-level side channels, or fault injection
 - Issues the attacker can reach only with capabilities that already grant the outcome
 - Issues reachable only through unsupported or undocumented API use
+- Issues that require calling APIs concurrently on the same object or shared state unserialized by the application. Unless the API documentation states it is thread safe
 - Issues without a working reproducer
 - Availability impact outside narrow protocol-facing cases
 

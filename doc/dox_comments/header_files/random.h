@@ -143,6 +143,15 @@ int  wc_InitRng(WC_RNG* rng);
     \param output buffer to which the block is copied
     \param sz size of output in bytes
 
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
+
     _Example_
     \code
     RNG  rng;
@@ -183,6 +192,15 @@ int  wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz);
 
     \param rng: random number generator initialized with wc_InitRng
     \param b one byte buffer to which the block is copied
+
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
 
     _Example_
     \code
@@ -597,6 +615,15 @@ int wc_SetSeed_Cb(wc_RngSeed_Cb cb);
     \param seed Seed buffer
     \param seedSz Seed size
 
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
+
     _Example_
     \code
     WC_RNG rng;
@@ -827,6 +854,9 @@ int wc_Sha256Drbg_Disable(void);
 
     \return 0 On success
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     wc_Sha256Drbg_Disable();
@@ -851,6 +881,9 @@ int wc_Sha256Drbg_Enable(void);
 
     \return 1 SHA-256 DRBG is disabled
     \return 0 SHA-256 DRBG is enabled (not disabled)
+
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -881,6 +914,9 @@ int wc_Sha256Drbg_IsDisabled(void);
     \return NOT_COMPILED_IN NO_SHA256 is defined, so there is no other
     flavor to leave enabled.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     wc_Sha512Drbg_Disable();
@@ -906,6 +942,9 @@ int wc_Sha512Drbg_Disable(void);
 
     \return 0 On success
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     wc_Sha512Drbg_Disable();
@@ -930,6 +969,9 @@ int wc_Sha512Drbg_Enable(void);
 
     \return 1 SHA-512 DRBG is disabled
     \return 0 SHA-512 DRBG is enabled (not disabled)
+
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -1138,6 +1180,9 @@ int wc_InitRngNonce_ex2(WC_RNG* rng, const byte* nonce, word32 nonceSz,
     \param devId Device id, or INVALID_DEVID.
     \param flags Bitwise-or of WC_RNG_INIT_FLAG_* attributes.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_RNG_global_fallback_init_user_seed
     \sa wc_RNG_global_fallback_get
     \sa wc_RNG_global_fallback_free
@@ -1175,6 +1220,9 @@ int wc_RNG_global_fallback_init(const byte* nonce, word32 nonceSz,
     \param heap Heap hint for dynamic allocation.
     \param devId Device id, or INVALID_DEVID.
     \param flags Bitwise-or of WC_RNG_INIT_FLAG_* attributes.
+
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_RNG_global_fallback_init
     \sa wc_InitRngNonce_UserSeed
@@ -1414,6 +1462,15 @@ int wc_RNG_DRBG_Present(const WC_RNG* rng);
 
     \param rng The RNG object to schedule.
 
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
+
     \sa wc_RNG_DRBG_Reseed_Now
     \sa wc_RNG_DRBG_Present
 */
@@ -1464,6 +1521,15 @@ int wc_RNG_DRBG_ScheduleReseed(WC_RNG* rng);
     \param rng The RNG object to reseed.
     \param addIn Optional additional input.
     \param addInSz Length of addIn in bytes.
+
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
 
     \sa wc_RNG_DRBG_ScheduleReseed
     \sa wc_RNG_DRBG_Reseed_AddIn
@@ -1585,6 +1651,15 @@ int wc_RNG_DRBG_Reseed_Now_Primary(WC_RNG* rng, const byte* addIn,
     \param seedSz Length of seed in bytes.
     \param addIn Optional additional input.
     \param addInSz Length of addIn in bytes.
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
+
     \sa wc_RNG_DRBG_Present
 
     \sa wc_RNG_DRBG_Reseed
@@ -1626,6 +1701,15 @@ int wc_RNG_DRBG_Reseed_AddIn(WC_RNG* rng, const byte* seed, word32 seedSz,
     \param seed Material to mix in.
     \param seedSz Length of seed in bytes.
 
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
+
     \sa wc_RNG_DRBG_Reseed
     \sa wc_RNG_DRBG_Stir_AddIn
     \sa wc_RNG_entropy_needs_recovery
@@ -1651,6 +1735,15 @@ int wc_RNG_DRBG_Stir(WC_RNG* rng, const byte* seed, word32 seedSz);
     \param seedSz Length of seed in bytes.
     \param addIn Optional additional input.
     \param addInSz Length of addIn in bytes.
+
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
 
     \sa wc_RNG_DRBG_Stir
     \sa wc_RNG_DRBG_Reseed_AddIn
@@ -2091,6 +2184,15 @@ int wc_RNG_DRBG_NextSeedCurrent(const WC_RNG* rng, WC_ATOMIC_INT_ARG* n);
 
     \param rng The RNG object to reseed.
 
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
+
     _Example_
     \code
     // atomic-context consumer
@@ -2125,6 +2227,15 @@ int wc_RNG_DRBG_NextSeedNow(WC_RNG* rng);
     \param rng The RNG object to reseed.
     \param addIn Additional input.
     \param addInSz Length of addIn in bytes.
+
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
 
     \sa wc_RNG_DRBG_NextSeedNow
 */
@@ -2186,6 +2297,15 @@ int wc_RNG_DRBG_NextStirStore(WC_RNG* rng, const byte *addIn,
     either way (use-once).
 
     \param rng The RNG object to stir.
+
+    \note Thread safety: Safe to call from multiple threads on the same WC_RNG.
+    Not safe in builds with --disable-rng-autolock (WC_RNG_NO_AUTO_LOCK),
+    --disable-hashdrbg (WC_NO_HASHDRBG), CUSTOM_RAND_GENERATE_BLOCK,
+    WOLFSSL_CMSIS_RTOS, --enable-linuxkm, --enable-freebsdkm, the CAVP
+    self-test (--enable-selftest), or FIPS v6 or older (--enable-fips=v6 and
+    earlier), or on an instance initialized with WC_RNG_INIT_FLAG_NO_AUTO_LOCK,
+    or without WC_RNG_INIT_FLAG_USE_AUTO_LOCK in builds with
+    --disable-rng-autolock-default (WC_RNG_AUTO_LOCK_DEFAULT_OFF).
 
     \sa wc_RNG_DRBG_NextStirStore
     \sa wc_RNG_DRBG_Present
@@ -2805,6 +2925,9 @@ int wc_rng_debug_stats_sum(struct wc_rng_debug_stats_snapshot *s,
 
     \return The new (post-increment) global entropy epoch.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_RNG_entropy_needs_recovery
     \sa wc_RNG_invalidate_entropy
     \sa wc_RNG_entropy_epoch_extra_inv_init
@@ -2829,6 +2952,9 @@ wc_RNG_entropy_epoch_t wc_RNG_global_invalidate_entropy(void);
     callers that want to notice an event without touching any instance.
 
     \return The current global epoch.
+
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_RNG_global_invalidate_entropy
     \sa wc_RNG_extra_entropy_epoch_init
