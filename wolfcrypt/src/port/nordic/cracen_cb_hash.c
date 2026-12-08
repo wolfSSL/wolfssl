@@ -20,8 +20,9 @@
  */
 
 /* The BA413 engine handles whole blocks; software buffers partial blocks
- * and adds final padding. Hardware state is saved in digest[], with devCtx
- * marking whether the port owns the object.
+ * and adds final padding. Hardware state is saved in digest[] in host order,
+ * as wc_Sha*FinalRaw() expects, with devCtx marking whether the port owns the
+ * object.
  *
  * Only take over an unused object with the expected initial digest. This
  * excludes software streams and SHA-512 variants sent as SHA-512 requests.
@@ -305,26 +306,44 @@ static int cracen_hash_reinit(const CracenHashView* v)
     }
 }
 
+/* Convert state between the engine's big-endian words and host order. */
+static void cracen_hash_state_copy(const CracenHashView* v, byte* out,
+    const byte* in)
+{
+#ifdef LITTLE_ENDIAN_ORDER
+    word32 i;
+    word32 mask = v->len64 ? 7 : 3;
+
+    for (i = 0; i < v->stateSz; i++)
+        out[i] = in[i ^ mask];
+#else
+    XMEMCPY(out, in, v->stateSz);
+#endif
+}
+
 static int cracen_hash_blocks(const CracenHashView* v, const byte* data,
     word32 sz)
 {
     byte  state[WC_CRACEN_HASH_MAX_STATE];
+    byte  next[WC_CRACEN_HASH_MAX_STATE];
     const byte* statePtr = NULL;
     int   ret;
 
     if (*v->devCtx == WC_CRACEN_MARK_STATE) {
-        XMEMCPY(state, v->state, v->stateSz);
+        cracen_hash_state_copy(v, state, v->state);
         statePtr = state;
     }
     ret = wc_CracenHw_Hash(v->algo, statePtr, v->stateSz, data, sz,
-        v->state, v->stateSz, 0);
+        next, v->stateSz, 0);
     if (ret == 0) {
+        cracen_hash_state_copy(v, v->state, next);
         *v->devCtx = WC_CRACEN_MARK_STATE;
     }
     else if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
         ret = WC_HW_E;
     }
     ForceZero(state, sizeof(state));
+    ForceZero(next, sizeof(next));
     return ret;
 }
 
@@ -404,7 +423,7 @@ static int cracen_hash_final(const CracenHashView* v, byte* digest)
         cracen_put_be32(last + lenPos - 4, hi >> 29);
 
     if (*v->devCtx == WC_CRACEN_MARK_STATE) {
-        XMEMCPY(state, v->state, v->stateSz);
+        cracen_hash_state_copy(v, state, v->state);
         statePtr = state;
     }
 
