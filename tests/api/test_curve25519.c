@@ -64,7 +64,7 @@ int test_wc_curve25519_new_static_heap(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_CURVE25519) && defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    !defined(WOLFSSL_STATIC_MEMORY_LEAN) && !defined(WC_NO_CONSTRUCTORS)
     byte               mem[16384];
     WOLFSSL_HEAP_HINT* heap = NULL;
     curve25519_key*    key = NULL;
@@ -98,7 +98,9 @@ int test_wc_curve25519_new_static_heap(void)
         key->heap = heap;
     }
 
-    ExpectIntEQ(wc_curve25519_delete(key, &key), 0);
+    if (key != NULL)
+        DoExpectIntEQ(wc_curve25519_delete(key, &key), 0);
+
     ExpectNull(key);
     if (heap != NULL) {
         ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &after), 1);
