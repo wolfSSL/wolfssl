@@ -347,6 +347,10 @@ int test_wc_DsaKeyToPublicDer(void)
     ExpectIntEQ(wc_MakeDsaKey(&rng, &key), 0);
 
     ExpectIntGE(sz = (word32)wc_DsaKeyToPublicDer(&key, der, ONEK_BUF), 0);
+    /* A buffer short by one or by the AlgorithmIdentifier header is refused */
+    ExpectIntLT(wc_DsaKeyToPublicDer(&key, der, sz - 1), 0);
+    ExpectIntLT(wc_DsaKeyToPublicDer(&key, der, sz - 4), 0);
+    ExpectIntEQ(wc_DsaKeyToPublicDer(&key, der, sz), (int)sz);
     wc_FreeDsaKey(&key);
 
     idx = 0;
@@ -354,6 +358,8 @@ int test_wc_DsaKeyToPublicDer(void)
 
     /* Test without the SubjectPublicKeyInfo header */
     ExpectIntGE(sz = (word32)wc_SetDsaPublicKey(der, &key, ONEK_BUF, 0), 0);
+    ExpectIntLT(wc_SetDsaPublicKey(der, &key, (int)sz - 1, 0), 0);
+    ExpectIntEQ(wc_SetDsaPublicKey(der, &key, (int)sz, 0), (int)sz);
     wc_FreeDsaKey(&key);
     idx = 0;
     ExpectIntEQ(wc_DsaPublicKeyDecode(der, &idx, &key, sz), 0);

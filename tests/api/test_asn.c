@@ -7466,3 +7466,89 @@ int test_wc_MakeCertReq_version(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(TEST_SIGN_CERT_BOUNDS_RSA) && defined(WOLFSSL_CERT_REQ) && \
+    defined(WOLFSSL_CUSTOM_OID) && !defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY)
+#define TEST_CERTREQ_CUSTOM_OID_SIZE
+
+/* Size of a DER tag and length for len bytes of content. */
+static int test_asn_der_hdr_sz(int len)
+{
+    if (len < 0x80)
+        return 2;
+    if (len < 0x100)
+        return 3;
+    return 4;
+}
+
+static int test_asn_custom_oid_req(RsaKey* key, byte* der, byte* oid,
+    int oidSz, byte* val, int valSz)
+{
+    Cert req;
+    int  ret;
+
+    ret = wc_InitCert(&req);
+    if (ret == 0) {
+        XSTRNCPY(req.subject.commonName, "csr-custom-oid", CTC_NAME_SIZE);
+        req.extCustom.oid = oid;
+        req.extCustom.oidSz = oidSz;
+        req.extCustom.val = val;
+        req.extCustom.valSz = valSz;
+        ret = wc_MakeCertReq(&req, der, SIGN_CERT_SCRATCH_SZ, key, NULL);
+    }
+
+    return ret;
+}
+#endif
+
+/* The custom extension of a CSR, SEQUENCE header included, must fit the
+ * MAX_ATTRIB_SZ buffer of the original ASN.1 encoder. */
+int test_wc_MakeCertReq_custom_oid_size(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CERTREQ_CUSTOM_OID_SIZE
+    RsaKey key;
+    byte*  der = NULL;
+    byte*  val = NULL;
+    byte   oid[] = { 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37 };
+    word32 idx = 0;
+    int    keyInit = 0;
+    int    valSz = MAX_ATTRIB_SZ;
+    int    contentSz;
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitRsaKey_ex(&key, HEAP_HINT, testDevId), 0);
+    if (EXPECT_SUCCESS()) keyInit = 1;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &key,
+        sizeof_server_key_der_2048), 0);
+    ExpectNotNull(der = (byte*)XMALLOC(SIGN_CERT_SCRATCH_SZ, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(val = (byte*)XMALLOC(MAX_ATTRIB_SZ, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (val != NULL)
+        XMEMSET(val, 0x41, MAX_ATTRIB_SZ);
+
+    /* Largest value whose encoded extension fits MAX_ATTRIB_SZ */
+    do {
+        valSz--;
+        contentSz = test_asn_der_hdr_sz((int)sizeof(oid)) + (int)sizeof(oid) +
+            test_asn_der_hdr_sz(valSz) + valSz;
+    } while (contentSz + test_asn_der_hdr_sz(contentSz) > MAX_ATTRIB_SZ);
+
+    ExpectIntGT(test_asn_custom_oid_req(&key, der, oid, (int)sizeof(oid), val,
+        valSz), 0);
+    ExpectIntEQ(test_asn_custom_oid_req(&key, der, oid, (int)sizeof(oid), val,
+        valSz + 1), WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(test_asn_custom_oid_req(&key, der, oid, (int)sizeof(oid), val,
+        -1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(test_asn_custom_oid_req(&key, der, oid, (int)sizeof(oid), val,
+        -12), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    XFREE(val, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    if (keyInit)
+        wc_FreeRsaKey(&key);
+#endif
+    return EXPECT_RESULT();
+}
