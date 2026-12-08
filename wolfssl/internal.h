@@ -3064,7 +3064,7 @@ WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr);
+                                     int prev_err, int* crlErr, byte caSide);
 
 
 #ifndef NO_CERTS
@@ -5194,11 +5194,6 @@ struct WOLFSSL_CTX {
 #if defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS)
     byte doAppleNativeCertValidationFlag:1;
 #endif /* defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) */
-#if (defined(__APPLE__) || defined(USE_WINDOWS_API)) && \
-    defined(WOLFSSL_SYS_CA_CERTS)
-    byte sysCaOneSide:1; /* System roots loaded are trusted for one side */
-    byte sysCaSide:1;    /* The side they are trusted for */
-#endif
 #ifdef WOLFSSL_DUAL_ALG_CERTS
     byte *sigSpec;
     word16 sigSpecSz;
@@ -5232,10 +5227,28 @@ WOLFSSL_LOCAL
 int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                           word32 inSz, word16 sz);
 
+#ifdef WOLFSSL_SYS_CA_CERTS
+/* Sides of a connection, as the bits of a signer's sysCaNoSides. */
+#define WOLFSSL_CA_CLIENT_SIDE  0x1
+#define WOLFSSL_CA_SERVER_SIDE  0x2
+#define WOLFSSL_CA_BOTH_SIDES   (WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_SERVER_SIDE)
+#define SIGNER_NO_SIDES(s)      (((s) != NULL) ? (byte)(s)->sysCaNoSides : 0)
+#define WOLFSSL_CA_SIDE(side)   (byte)(((side) == WOLFSSL_CLIENT_END) ? \
+    WOLFSSL_CA_CLIENT_SIDE : WOLFSSL_CA_SERVER_SIDE)
+#else
+#define SIGNER_NO_SIDES(s)      0
+#endif
+
 #ifndef NO_CERTS
     WOLFSSL_LOCAL int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s);
     WOLFSSL_LOCAL
     int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify);
+    WOLFSSL_LOCAL int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm,
+        DerBuffer** pDer, int type, int verify, byte noSides);
+#ifdef WOLFSSL_SYS_CA_CERTS
+    WOLFSSL_LOCAL void wolfSSL_local_CertManagerLiftCaSides(
+        WOLFSSL_CERT_MANAGER* cm, const DecodedCert* cert, byte noSides);
+#endif
     WOLFSSL_LOCAL int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL

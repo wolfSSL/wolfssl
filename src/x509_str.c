@@ -255,6 +255,9 @@ int wolfSSL_X509_STORE_CTX_init(WOLFSSL_X509_STORE_CTX* ctx,
 #endif
         ctx->peerCertDepth = 0;
         ctx->extraCa = NULL;
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        ctx->sysCaSide = 0;
+    #endif
         if (ctx->chain != NULL) {
             wolfSSL_sk_X509_pop_free(ctx->chain, NULL);
             ctx->chain = NULL;
@@ -729,7 +732,13 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet,
+                #ifdef WOLFSSL_SYS_CA_CERTS
+                    ctx->sysCaSide
+                #else
+                    0
+                #endif
+                    );
         /* Unless the CertManager found no signer, check that the issuer the
          * path continues with signed the cert, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one

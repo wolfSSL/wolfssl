@@ -2599,7 +2599,7 @@ static int ProcessBufferCertTypes(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
                 (ctx->cm->verifyCallback != NULL)) {
             /* Verify and use callback. */
             ret = CM_VerifyBuffer_ex(ctx->cm, buff, NULL, sz, format, ret,
-                NULL);
+                NULL, 0);
             /* Convert error. */
             if (ret == 0) {
                 ret = WOLFSSL_FATAL_ERROR;
@@ -3667,18 +3667,58 @@ int wolfSSL_CTX_use_certificate_chain_file_format(WOLFSSL_CTX* ctx,
 
 #ifdef WOLFSSL_SYS_CA_CERTS
 
+#if defined(USE_WINDOWS_API) || (defined(__APPLE__) && \
+    defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION))
+/* Load a system root certificate for the sides of a connection that the
+ * system trusts it for.
+ *
+ * @param [in, out] ctx    SSL context object.
+ * @param [in]      der    DER encoding of the certificate.
+ * @param [in]      derSz  Size of the encoding in bytes.
+ * @param [in]      sides  Sides, as WOLFSSL_CA_*_SIDE bits, it is trusted for.
+ * @return  1 when loaded.
+ * @return  0 when not trusted for a side of the context, or not loaded.
+ */
+static int SysCaLoad(WOLFSSL_CTX* ctx, const byte* der, word32 derSz,
+    int sides)
+{
+    int ret = 0;
+    int want = WOLFSSL_CA_BOTH_SIDES;
+    DerBuffer* buf = NULL;
+
+    if (ctx->method->side == WOLFSSL_CLIENT_END) {
+        want = WOLFSSL_CA_CLIENT_SIDE;
+    }
+    else if (ctx->method->side == WOLFSSL_SERVER_END) {
+        want = WOLFSSL_CA_SERVER_SIDE;
+    }
+
+    if ((sides & want) == 0) {
+        WOLFSSL_MSG("Skipping system root not trusted for this side.");
+    }
+    else if (AllocDer(&buf, derSz, CA_TYPE, ctx->heap) == 0) {
+        XMEMCPY(buf->buffer, der, derSz);
+        /* Connections of a side it is not trusted for can't anchor to it. */
+        ret = (wolfSSL_local_AddCA_ex(ctx->cm, &buf, WOLFSSL_USER_CA,
+            GET_VERIFY_SETTING_CTX(ctx),
+            (byte)(WOLFSSL_CA_BOTH_SIDES & ~sides)) == WOLFSSL_SUCCESS);
+    }
+
+    return ret;
+}
+#endif
+
 #ifdef USE_WINDOWS_API
 
-/* Check whether Windows lets a root certificate be used to verify the TLS
- * peers of one side.
+/* Get the sides of a connection that Windows lets use a root certificate to
+ * verify their TLS peers.
  *
  * @param [in] cert  Certificate of the root store.
- * @param [in] side  Side of the connection the context is for.
  * @param [in] heap  Heap hint for dynamic memory allocation.
- * @return  1 when its usage allows it.
- * @return  0 otherwise.
+ * @return  Sides as WOLFSSL_CA_*_SIDE bits. 0 for none.
  */
-static int WinCertIsTlsRoot(PCCERT_CONTEXT cert, int side, void* heap)
+static int WinCertRootSides(PCCERT_CONTEXT cert, void* heap)
 {
     int ret = 0;
     int serverAuth = 0;
@@ -3695,7 +3735,9 @@ static int WinCertIsTlsRoot(PCCERT_CONTEXT cert, int side, void* heap)
         if (CertGetEnhancedKeyUsage(cert, 0, usage, &sz)) {
             if (usage->cUsageIdentifier == 0) {
                 /* Not found means any use; otherwise no use is allowed. */
-                ret = (GetLastError() == (DWORD)CRYPT_E_NOT_FOUND);
+                if (GetLastError() == (DWORD)CRYPT_E_NOT_FOUND) {
+                    ret = WOLFSSL_CA_BOTH_SIDES;
+                }
             }
             else {
                 for (i = 0; i < usage->cUsageIdentifier; i++) {
@@ -3709,14 +3751,11 @@ static int WinCertIsTlsRoot(PCCERT_CONTEXT cert, int side, void* heap)
                     }
                 }
                 /* A client verifies servers and a server verifies clients. */
-                if (side == WOLFSSL_CLIENT_END) {
-                    ret = serverAuth;
+                if (serverAuth) {
+                    ret |= WOLFSSL_CA_CLIENT_SIDE;
                 }
-                else if (side == WOLFSSL_SERVER_END) {
-                    ret = clientAuth;
-                }
-                else {
-                    ret = serverAuth && clientAuth;
+                if (clientAuth) {
+                    ret |= WOLFSSL_CA_SERVER_SIDE;
                 }
             }
         }
@@ -3773,21 +3812,12 @@ int wolfSSL_local_WinLoadStoreCerts(WOLFSSL_CTX* ctx, void* roots,
             (void)CertFreeCertificateContext(distrusted);
         }
         else if ((ret == 1) &&
-                 !WinCertIsTlsRoot(certCtx, ctx->method->side, ctx->heap)) {
-            WOLFSSL_MSG("Skipping cert in store ROOT not usable for TLS.");
-        }
-        else if ((ret == 1) &&
                  (certCtx->dwCertEncodingType == X509_ASN_ENCODING) &&
-                 (ProcessBuffer(ctx, certCtx->pbCertEncoded,
-                      certCtx->cbCertEncoded, WOLFSSL_FILETYPE_ASN1, CA_TYPE,
-                      NULL, NULL, 0, GET_VERIFY_SETTING_CTX(ctx),
-                      "ROOT") == 1)) {
+                 SysCaLoad(ctx, certCtx->pbCertEncoded,
+                     (word32)certCtx->cbCertEncoded,
+                     WinCertRootSides(certCtx, ctx->heap))) {
             /* Set "loaded" as long as we've loaded one CA cert. */
             *loaded = 1;
-            if (ctx->method->side != WOLFSSL_NEITHER_END) {
-                ctx->sysCaOneSide = 1;
-                ctx->sysCaSide = (byte)ctx->method->side;
-            }
         }
     }
     /* Only held when the enumeration stopped early. */
@@ -4106,15 +4136,14 @@ int wolfSSL_local_MacTrustSettingsIsRoot(const void* const* settings, int cnt,
 
 #define MAC_TRUST_DOMAINS  3
 
-/* Check whether the trust settings of a certificate make it a root for the
- * TLS peers that a context verifies.
+/* Get the sides of a connection that the trust settings of a certificate
+ * make it a root for.
  *
  * @param [in] cert  Certificate with trust settings.
- * @param [in] side  Side of the connection the context is for.
- * @return  1 when trusted.
- * @return  0 when not trusted or the settings can't be read.
+ * @return  Sides as WOLFSSL_CA_*_SIDE bits. 0 for none or when the settings
+ *          can't be read.
  */
-static int MacCertIsTrusted(SecCertificateRef cert, int side)
+static int MacCertRootSides(SecCertificateRef cert)
 {
     int ret = 1;
     int i;
@@ -4145,8 +4174,15 @@ static int MacCertIsTrusted(SecCertificateRef cert, int side)
     }
 
     if (ret == 1) {
-        ret = wolfSSL_local_MacTrustSettingsIsRoot(settings,
-            MAC_TRUST_DOMAINS, side);
+        ret = 0;
+        if (wolfSSL_local_MacTrustSettingsIsRoot(settings, MAC_TRUST_DOMAINS,
+                WOLFSSL_CLIENT_END)) {
+            ret |= WOLFSSL_CA_CLIENT_SIDE;
+        }
+        if (wolfSSL_local_MacTrustSettingsIsRoot(settings, MAC_TRUST_DOMAINS,
+                WOLFSSL_SERVER_END)) {
+            ret |= WOLFSSL_CA_SERVER_SIDE;
+        }
     }
 
     for (i = 0; i < MAC_TRUST_DOMAINS; i++) {
@@ -4189,6 +4225,7 @@ static int LoadSystemCaCertsMac(WOLFSSL_CTX* ctx, byte* loaded)
     CFDataRef der;
     CFIndex j;
     SecCertificateRef cert;
+    int sides;
 
     if ((ctx == NULL) || (loaded == NULL)) {
         ret = 0;
@@ -4203,23 +4240,16 @@ static int LoadSystemCaCertsMac(WOLFSSL_CTX* ctx, byte* loaded)
             for (j = 0; j < numCerts; ++j) {
                 cert = (SecCertificateRef)CFArrayGetValueAtIndex(certs, j);
                 /* The list has every certificate with a trust setting. */
-                der = MacCertIsTrusted(cert, ctx->method->side) ?
-                    SecCertificateCopyData(cert) : NULL;
+                sides = MacCertRootSides(cert);
+                der = (sides != 0) ? SecCertificateCopyData(cert) : NULL;
                 if (der != NULL) {
-                    if (ProcessBuffer(ctx, CFDataGetBytePtr(der),
-                          CFDataGetLength(der), WOLFSSL_FILETYPE_ASN1,
-                          CA_TYPE, NULL, NULL, 0,
-                          GET_VERIFY_SETTING_CTX(ctx),
-                          "MacOSX trustDomains") == 1) {
+                    if (SysCaLoad(ctx, CFDataGetBytePtr(der),
+                            (word32)CFDataGetLength(der), sides)) {
                         /*
                          * Set "loaded" as long as we've loaded one CA
                          * cert.
                          */
                         *loaded = 1;
-                        if (ctx->method->side != WOLFSSL_NEITHER_END) {
-                            ctx->sysCaOneSide = 1;
-                            ctx->sysCaSide = (byte)ctx->method->side;
-                        }
                     }
 
                     CFRelease(der);

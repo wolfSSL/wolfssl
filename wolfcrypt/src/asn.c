@@ -27131,6 +27131,13 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 cert->ca = GetCA(cm, cert->issuerHash);
     #endif /* !NO_SKID */
 
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            /* A CA trusted for the other side only is not a signer here. */
+            if ((cert->ca != NULL) &&
+                    ((cert->ca->sysCaNoSides & cert->sysCaSide) != 0)) {
+                cert->ca = NULL;
+            }
+        #endif
             if (cert->ca == NULL && extraCAList != NULL) {
         #ifndef NO_SKID
                 if (cert->extAuthKeyIdSet) {
@@ -27156,6 +27163,13 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             }
 
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            if ((cert->ca != NULL) &&
+                    ((cert->ca->sysCaNoSides & cert->sysCaSide) != 0)) {
+                WOLFSSL_MSG("CA not trusted for this side");
+                cert->ca = NULL;
+            }
+        #endif
             if (cert->ca) {
                 WOLFSSL_MSG("CA found");
             }
