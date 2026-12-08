@@ -925,7 +925,7 @@ int wc_Poly1305SetKey(Poly1305* ctx, const byte* key, word32 keySz)
     if (key == NULL)
         return BAD_FUNC_ARG;
 
-#ifdef CHACHA_AEAD_TEST
+#if defined(CHACHA_AEAD_TEST) && defined(SHOW_SECRETS)
     word32 k;
     printf("Poly key used:\n");
     for (k = 0; k < keySz; k++) {
@@ -934,6 +934,8 @@ int wc_Poly1305SetKey(Poly1305* ctx, const byte* key, word32 keySz)
             printf("\n");
     }
     printf("\n");
+#elif defined(CHACHA_AEAD_TEST)
+    printf("Poly key size: %u\n", keySz);
 #endif
 
     if ((ctx == NULL) || (key == NULL) || (keySz != 32)) {

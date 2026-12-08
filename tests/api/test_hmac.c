@@ -1616,6 +1616,106 @@ int test_wc_Tls13_HKDF_Extract_ZeroLenIkm(void)
     return EXPECT_RESULT();
 } /* END test_wc_Tls13_HKDF_Extract_ZeroLenIkm */
 
+#if defined(WOLFSSL_DEBUG_TLS) && defined(DEBUG_WOLFSSL) && \
+    !defined(WOLFSSL_DEBUG_ERRORS_ONLY) && !defined(SHOW_SECRETS) && \
+    defined(XVSNPRINTF) && !defined(NO_WOLFSSL_MSG_EX) && \
+    !defined(HAVE_VALGRIND) && defined(WOLFSSL_HAVE_PRF) && \
+    defined(HAVE_HKDF) && !defined(NO_HMAC) && !defined(NO_SHA256) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define TEST_KDF_DEBUG_NO_SECRETS
+static char kdfDebugLog[8192];
+static word32 kdfDebugLogSz;
+
+static void test_kdf_debug_log_cb(const int logLevel,
+    const char* const logMessage)
+{
+    word32 len = (word32)XSTRLEN(logMessage);
+
+    (void)logLevel;
+    if (kdfDebugLogSz + len + 2 <= (word32)sizeof(kdfDebugLog)) {
+        XMEMCPY(kdfDebugLog + kdfDebugLogSz, logMessage, len);
+        kdfDebugLogSz += len;
+        kdfDebugLog[kdfDebugLogSz++] = '\n';
+        kdfDebugLog[kdfDebugLogSz] = '\0';
+    }
+}
+
+/* Returns 1 when the first 8 bytes of buf appear as WOLFSSL_BUFFER hex. */
+static int test_kdf_debug_logged(const byte* buf)
+{
+    char hex[3 * 8 + 1];
+    int i;
+
+    for (i = 0; i < 8; i++) {
+        (void)XSNPRINTF(hex + (3 * i), sizeof(hex) - (size_t)(3 * i),
+            "%02x ", buf[i]);
+    }
+    hex[(3 * 8) - 1] = '\0';
+    return XSTRSTR(kdfDebugLog, hex) != NULL;
+}
+#endif
+
+/*
+ * With WOLFSSL_DEBUG_TLS the TLS PRF and TLS 1.3 HKDF only log the length of
+ * secret inputs and outputs unless SHOW_SECRETS is defined.
+ */
+int test_wc_KdfDebugNoSecrets(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_KDF_DEBUG_NO_SECRETS
+    static const byte label[] = "master secret";
+    static const byte protocol[] = "tls13 ";
+    static const byte keyLabel[] = "key";
+    byte secret[48];
+    byte seed[64];
+    byte salt[WC_SHA256_DIGEST_SIZE];
+    byte ikm[WC_SHA256_DIGEST_SIZE];
+    byte prk[WC_SHA256_DIGEST_SIZE];
+    byte okm[WC_SHA256_DIGEST_SIZE];
+    byte digest[48];
+    wolfSSL_Logging_cb prevCb = wolfSSL_GetLoggingCb();
+    int i;
+
+    for (i = 0; i < (int)sizeof(secret); i++)
+        secret[i] = (byte)(0x80 + i);
+    for (i = 0; i < (int)sizeof(seed); i++)
+        seed[i] = (byte)(0x10 + i);
+    for (i = 0; i < (int)sizeof(salt); i++) {
+        salt[i] = (byte)(0xc0 + i);
+        ikm[i] = (byte)(0xe0 + i);
+    }
+
+    kdfDebugLogSz = 0;
+    kdfDebugLog[0] = '\0';
+    ExpectIntEQ(wolfSSL_SetLoggingCb(test_kdf_debug_log_cb), 0);
+
+    ExpectIntEQ(wc_PRF_TLS(digest, (word32)sizeof(digest), secret,
+        (word32)sizeof(secret), label, (word32)XSTRLEN((const char*)label),
+        seed, (word32)sizeof(seed), 1, sha256_mac, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_Tls13_HKDF_Extract(prk, salt, (word32)sizeof(salt), ikm,
+        (word32)sizeof(ikm), WC_SHA256), 0);
+    ExpectIntEQ(wc_Tls13_HKDF_Expand_Label(okm, (word32)sizeof(okm), prk,
+        (word32)sizeof(prk), protocol, (word32)XSTRLEN((const char*)protocol),
+        keyLabel, (word32)XSTRLEN((const char*)keyLabel), NULL, 0,
+        WC_SHA256), 0);
+
+    (void)wolfSSL_SetLoggingCb(prevCb);
+
+    ExpectIntEQ(test_kdf_debug_logged(secret), 0);
+    ExpectIntEQ(test_kdf_debug_logged(digest), 0);
+    ExpectIntEQ(test_kdf_debug_logged(salt), 0);
+    ExpectIntEQ(test_kdf_debug_logged(ikm), 0);
+    ExpectIntEQ(test_kdf_debug_logged(prk), 0);
+    ExpectIntEQ(test_kdf_debug_logged(okm), 0);
+    /* The debug output is there: non-secret PRF input and secret lengths. */
+    ExpectIntEQ(test_kdf_debug_logged(seed), 1);
+    ExpectNotNull(XSTRSTR(kdfDebugLog, "secret (48 bytes)"));
+    ExpectNotNull(XSTRSTR(kdfDebugLog, "IKM (32 bytes)"));
+    ExpectNotNull(XSTRSTR(kdfDebugLog, "OKM (32 bytes)"));
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_KdfDebugNoSecrets */
+
 /*
  * Testing wc_HmacGenerate(), wc_HmacVerify() and their _ex variants.
  */
