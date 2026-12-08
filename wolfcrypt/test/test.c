@@ -6797,11 +6797,26 @@ static wc_test_ret_t sha_large_hash_test(wc_Sha* sha)
 #ifndef NO_UNALIGNED_MEMORY_TEST
     /* Unaligned memory access test */
     for (i = 1; i < 16; i++) {
-        ret = wc_ShaUpdate(sha, (byte*)large_input + i,
-            (word32)sizeof(large_input) - (word32)i);
+        byte hashU[WC_SHA_DIGEST_SIZE];
+        word32 n = (word32)sizeof(large_input) - 16;
+        int j;
+        for (j = 0; j < (int)sizeof(large_input); j++)
+            large_input[j] = (byte)(j & 0xFF);
+        ret = wc_ShaUpdate(sha, (byte*)large_input + i, 7);
+        if (ret == 0)
+            ret = wc_ShaUpdate(sha, (byte*)large_input + i + 7, n - 7);
+        if (ret == 0)
+            ret = wc_ShaFinal(sha, hashU);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
-        ret = wc_ShaFinal(sha, hash);
+        XMEMMOVE(large_input, large_input + i, n);
+        ret = wc_ShaUpdate(sha, (byte*)large_input, n);
+        if (ret == 0)
+            ret = wc_ShaFinal(sha, hash);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+        if (XMEMCMP(hash, hashU, WC_SHA_DIGEST_SIZE) != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), exit);
     }
 #endif
 exit:
@@ -8020,11 +8035,26 @@ static wc_test_ret_t sha256_large_hash_test(wc_Sha256* sha)
 #ifndef NO_UNALIGNED_MEMORY_TEST
     /* Unaligned memory access test */
     for (i = 1; i < 16; i++) {
-        ret = wc_Sha256Update(sha, (byte*)large_input + i,
-            LARGE_HASH_TEST_INPUT_SZ - (word32)i);
+        byte hashU[WC_SHA256_DIGEST_SIZE];
+        word32 n = LARGE_HASH_TEST_INPUT_SZ - 16;
+        int j;
+        for (j = 0; j < LARGE_HASH_TEST_INPUT_SZ; j++)
+            large_input[j] = (byte)(j & 0xFF);
+        ret = wc_Sha256Update(sha, (byte*)large_input + i, 7);
+        if (ret == 0)
+            ret = wc_Sha256Update(sha, (byte*)large_input + i + 7, n - 7);
+        if (ret == 0)
+            ret = wc_Sha256Final(sha, hashU);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
-        ret = wc_Sha256Final(sha, hash);
+        XMEMMOVE(large_input, large_input + i, n);
+        ret = wc_Sha256Update(sha, (byte*)large_input, n);
+        if (ret == 0)
+            ret = wc_Sha256Final(sha, hash);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+        if (XMEMCMP(hash, hashU, WC_SHA256_DIGEST_SIZE) != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), exit);
     }
 #endif
 exit:

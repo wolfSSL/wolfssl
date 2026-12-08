@@ -108,7 +108,7 @@ static const char* TAG = "wolf_hw_sha";
 
 /* RTOS mutex or just InUse variable  */
 #if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
-    /* ESP-IDF crypto lock taken per block in esp_sha_idf_block() */
+    /* ESP-IDF crypto lock taken per run in esp_sha_idf_blocks() */
 #elif defined(SINGLE_THREADED)
     static int InUse = 0;
 #else
@@ -982,15 +982,25 @@ static int esp_sha224_read_state(WC_ESP32SHA* ctx, word32* state)
 #endif
 
 #if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+#ifndef WC_ESP_SHA_IDF_MAX_BLOCKS
+    /* Maximum blocks hashed per acquisition of the ESP-IDF SHA/AES lock. */
+    #define WC_ESP_SHA_IDF_MAX_BLOCKS 64
+#endif
+
 /*
-** Hash one block while holding the ESP-IDF SHA/AES lock. The intermediate
-** digest is restored from and saved to [digest] around the block.
+** Hash [len] bytes of whole 64-byte blocks, taking the ESP-IDF SHA/AES lock
+** once per WC_ESP_SHA_IDF_MAX_BLOCKS blocks. The intermediate digest is
+** restored from and saved to [digest] around each locked run.
 */
-static int esp_sha_idf_block(WC_ESP32SHA* ctx, word32* digest,
-                             const word32* data, word32 len)
+static int esp_sha_idf_blocks(WC_ESP32SHA* ctx, word32* digest,
+                              const byte* data, word32 len)
 {
-    int ret;
+    int ret = ESP_OK;
     size_t stateWords;
+    word32 aligned[WC_SHA256_BLOCK_SIZE / sizeof(word32)];
+    int usedAligned = 0;
+    word32 nBlocks;
+    word32 i;
 
     switch (ctx->sha_type) {
     #ifndef NO_SHA
@@ -1009,37 +1019,78 @@ static int esp_sha_idf_block(WC_ESP32SHA* ctx, word32* digest,
             return ESP_FAIL;
     }
 
-    esp_crypto_sha_aes_lock_acquire();
-    ets_sha_enable();
-    REG_WRITE(SHA_MODE_REG, ctx->sha_type);
-    if (!ctx->isfirstblock) {
-        sha_ll_write_digest(ctx->sha_type, digest, stateWords);
-    }
-    sha_hal_hash_block(ctx->sha_type, (const void*)data,
-                       len / sizeof(word32), ctx->isfirstblock);
-    ret = wc_esp_wait_until_idle();
-    if (ret == ESP_OK) {
-        sha_ll_read_digest(ctx->sha_type, digest, stateWords);
-        ctx->isfirstblock = 0;
-    }
-    ets_sha_disable();
-    esp_crypto_sha_aes_lock_release();
+    while ((ret == ESP_OK) && (len >= WC_SHA256_BLOCK_SIZE)) {
+        byte first = ctx->isfirstblock;
 
-#ifdef WOLFSSL_HW_METRICS
-    switch (ctx->sha_type) {
-        case SHA1:
-            esp_sha1_hw_hash_usage_ct++;
-            break;
-        case SHA2_224:
-            esp_sha2_224_hw_hash_usage_ct++;
-            break;
-        default:
-            esp_sha2_256_hw_hash_usage_ct++;
-            break;
+        nBlocks = len / WC_SHA256_BLOCK_SIZE;
+        if (nBlocks > WC_ESP_SHA_IDF_MAX_BLOCKS) {
+            nBlocks = WC_ESP_SHA_IDF_MAX_BLOCKS;
+        }
+
+        esp_crypto_sha_aes_lock_acquire();
+        ets_sha_enable();
+        REG_WRITE(SHA_MODE_REG, ctx->sha_type);
+        if (!first) {
+            sha_ll_write_digest(ctx->sha_type, digest, stateWords);
+        }
+
+        for (i = 0; i < nBlocks; i++) {
+            const void* block = data;
+
+            if (((wc_ptr_t)data % sizeof(word32)) != 0) {
+                XMEMCPY(aligned, data, WC_SHA256_BLOCK_SIZE);
+                block = aligned;
+                usedAligned = 1;
+            }
+            if (i > 0) {
+                ret = wc_esp_wait_until_idle();
+                if (ret != ESP_OK) {
+                    break;
+                }
+            }
+            sha_hal_hash_block(ctx->sha_type, block,
+                               WC_SHA256_BLOCK_SIZE / sizeof(word32), first);
+            first = 0;
+            data += WC_SHA256_BLOCK_SIZE;
+            len  -= WC_SHA256_BLOCK_SIZE;
+        }
+
+        if (ret == ESP_OK) {
+            ret = wc_esp_wait_until_idle();
+        }
+        if (ret == ESP_OK) {
+            sha_ll_read_digest(ctx->sha_type, digest, stateWords);
+            ctx->isfirstblock = 0;
+        }
+        ets_sha_disable();
+        esp_crypto_sha_aes_lock_release();
+
+    #ifdef WOLFSSL_HW_METRICS
+        switch (ctx->sha_type) {
+            case SHA1:
+                esp_sha1_hw_hash_usage_ct += i;
+                break;
+            case SHA2_224:
+                esp_sha2_224_hw_hash_usage_ct += i;
+                break;
+            default:
+                esp_sha2_256_hw_hash_usage_ct += i;
+                break;
+        }
+    #endif
     }
-#endif
+
+    if (usedAligned) {
+        ForceZero(aligned, sizeof(aligned));
+    }
     return ret;
-} /* esp_sha_idf_block */
+} /* esp_sha_idf_blocks */
+
+static int esp_sha_idf_block(WC_ESP32SHA* ctx, word32* digest,
+                             const word32* data, word32 len)
+{
+    return esp_sha_idf_blocks(ctx, digest, (const byte*)data, len);
+}
 #endif /* WOLFSSL_ESP32_IDF_SHA_LOCK */
 
 /*
@@ -2435,6 +2486,16 @@ int esp_sha_process(struct wc_Sha* sha, const byte* data)
     return ret;
 } /* esp_sha_process */
 
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+/*
+** sha1 process of [len] bytes of whole blocks
+*/
+int esp_sha_process_len(struct wc_Sha* sha, const byte* data, word32 len)
+{
+    return esp_sha_idf_blocks(&sha->ctx, sha->digest, data, len);
+}
+#endif
+
 /*
 ** retrieve sha1 digest
 */
@@ -2486,6 +2547,15 @@ int esp_sha256_process(struct wc_Sha256* sha, const byte* data)
 {
     return esp_sha_idf_block(&sha->ctx, sha->digest, (const word32*)data,
                              WC_SHA256_BLOCK_SIZE);
+}
+
+/*
+** sha256 and sha224 process of [len] bytes of whole blocks
+*/
+int esp_sha256_process_len(struct wc_Sha256* sha, const byte* data,
+                           word32 len)
+{
+    return esp_sha_idf_blocks(&sha->ctx, sha->digest, data, len);
 }
 #else
 int esp_sha256_process(struct wc_Sha256* sha, const byte* data)

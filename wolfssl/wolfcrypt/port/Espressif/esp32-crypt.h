@@ -184,8 +184,9 @@ enum {
 **     SHA:      ESP32-C3, C6, and C2 with ESP-IDF v5.2 or later
 **     RSA math: ESP32-S2, S3, C3, C6, and ESP32 with ESP-IDF v5.2 or later
 **
-**   With the ESP-IDF lock, SHA takes the lock for each block and keeps the
-**   intermediate digest in RAM between blocks. All other engines and targets
+**   With the ESP-IDF lock, SHA takes the lock once per update for up to
+**   WC_ESP_SHA_IDF_MAX_BLOCKS blocks (default 64) and keeps the intermediate
+**   digest in RAM between updates. All other engines and targets
 **   use wolfSSL's own mutex, which other ESP-IDF users do not see. In
 **   particular, hardware SHA on the ESP32, S2 and S3 is not synchronized with
 **   mbedTLS; define NO_WOLFSSL_ESP32_CRYPT_HASH when mbedTLS (including the
@@ -928,6 +929,10 @@ extern "C"
     WOLFSSL_LOCAL int esp_sha_digest_process(struct wc_Sha* sha,
                                              byte blockprocess);
     WOLFSSL_LOCAL int esp_sha_process(struct wc_Sha* sha, const byte* data);
+    #if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+    WOLFSSL_LOCAL int esp_sha_process_len(struct wc_Sha* sha,
+                                          const byte* data, word32 len);
+    #endif
 #endif /* NO_SHA */
 
 #ifdef WOLFSSL_DEBUG_MUTEX
@@ -945,6 +950,10 @@ extern "C"
                                                 byte blockprocess);
     WOLFSSL_LOCAL int esp_sha256_process(struct wc_Sha256* sha,
                                          const byte* data);
+    #if defined(WOLFSSL_ESP32_IDF_SHA_LOCK)
+    WOLFSSL_LOCAL int esp_sha256_process_len(struct wc_Sha256* sha,
+                                             const byte* data, word32 len);
+    #endif
     WOLFSSL_LOCAL int esp32_Transform_Sha256_demo(struct wc_Sha256* sha256,
                                                   const byte* data);
 #endif

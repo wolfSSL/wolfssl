@@ -817,6 +817,35 @@ static void Sha_SetTransform(void)
     }
 #endif /* !XTRANSFORM || NEED_SOFT_SHA, when USE_SHA_SOFTWARE_IMPL */
 
+#if defined(WOLFSSL_ESP32_IDF_SHA_LOCK) && \
+    defined(WOLFSSL_USE_ESP32_CRYPT_HASH_HW) && \
+    defined(XTRANSFORM) && !defined(XTRANSFORM_LEN)
+/* Hash whole blocks in HW under one lock, or in SW one block at a time. */
+static int Transform_Sha_Esp_Len(wc_Sha* sha, const byte* data, word32 len)
+{
+    int ret = 0;
+
+    if (sha->ctx.mode == ESP32_SHA_INIT) {
+        esp_sha_try_hw_lock(&sha->ctx);
+    }
+    if (sha->ctx.mode != ESP32_SHA_SW) {
+        return esp_sha_process_len(sha, data, len);
+    }
+
+    while ((ret == 0) && (len >= WC_SHA_BLOCK_SIZE)) {
+        XMEMCPY(sha->buffer, data, WC_SHA_BLOCK_SIZE);
+    #ifdef LITTLE_ENDIAN_ORDER
+        ByteReverseWords(sha->buffer, sha->buffer, WC_SHA_BLOCK_SIZE);
+    #endif
+        ret = XTRANSFORM(sha, (const byte*)sha->buffer);
+        data += WC_SHA_BLOCK_SIZE;
+        len  -= WC_SHA_BLOCK_SIZE;
+    }
+    return ret;
+}
+#define XTRANSFORM_LEN(S, D, L) Transform_Sha_Esp_Len(S, D, L)
+#endif
+
 
 /*
 ** wolfCrypt InitSha external wrapper.
