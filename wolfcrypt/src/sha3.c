@@ -986,7 +986,7 @@ static int InitSha3(wc_Sha3* sha3)
 #endif
         /* BMI2 before AVX2: sha3_block_bmi2 uses general registers only, so
          * it needs no vector-register save. */
-        if (IS_INTEL_BMI1(sha3_cpuid_flags()) && IS_INTEL_BMI2(sha3_cpuid_flags())) {
+        if (SHA3_USE_BMI2(sha3_cpuid_flags())) {
             SHA3_BLOCK = sha3_block_bmi2;
             SHA3_BLOCK_N = sha3_block_n_bmi2;
         }
