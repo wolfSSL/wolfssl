@@ -6598,6 +6598,8 @@ int test_wolfSSL_mac_trust_settings(void)
     !defined(NO_RSA) && \
     ((defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
       !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && \
+      !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+      !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
       (defined(WOLFSSL_PEM_TO_DER) || defined(USE_WINDOWS_API) || \
        (defined(__APPLE__) && defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
         !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)))) || \
@@ -6626,7 +6628,8 @@ static int test_cm_ca_count(WOLFSSL_CERT_MANAGER* cm, int noSides)
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
 /* Limit every CA of a certificate manager to the sides given. */
 static void test_cm_ca_limit(WOLFSSL_CERT_MANAGER* cm, byte noSides)
 {
@@ -6670,7 +6673,8 @@ int test_wolfSSL_sys_ca_side_switch(void)
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
