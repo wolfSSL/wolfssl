@@ -5883,3 +5883,55 @@ int test_evp_cipher_cfb1_length_overflow(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(OPENSSL_EXTRA) && defined(WOLF_CRYPTO_CB) && \
+    defined(WOLFSSL_AES_XTS) && \
+    (defined(WOLFSSL_AES_128) || defined(WOLFSSL_AES_256)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3))
+    #define TEST_EVP_AES_XTS_DEVID
+#endif
+
+#ifdef TEST_EVP_AES_XTS_DEVID
+static int test_evp_xts_devid_one(const EVP_CIPHER* cipher, int keySz)
+{
+    EXPECT_DECLS;
+    EVP_CIPHER_CTX* ctx = NULL;
+    byte key[2 * AES_256_KEY_SIZE];
+    byte iv[AES_BLOCK_SIZE];
+    int i;
+
+    for (i = 0; i < keySz; i++)
+        key[i] = (byte)i;
+    XMEMSET(iv, 0xa5, sizeof(iv));
+
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_CipherInit(ctx, cipher, key, iv, 1), WOLFSSL_SUCCESS);
+    if (ctx != NULL) {
+        ExpectIntEQ(ctx->cipher.xts.aes.devId, INVALID_DEVID);
+        ExpectIntEQ(ctx->cipher.xts.tweak.devId, INVALID_DEVID);
+    #ifdef WC_AES_XTS_SUPPORT_SIMULTANEOUS_ENC_AND_DEC_KEYS
+        ExpectIntEQ(ctx->cipher.xts.aes_decrypt.devId, INVALID_DEVID);
+    #endif
+    }
+    EVP_CIPHER_CTX_free(ctx);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* EVP AES-XTS contexts are set up with INVALID_DEVID. */
+int test_evp_cipher_aes_xts_devid(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EVP_AES_XTS_DEVID
+#ifdef WOLFSSL_AES_128
+    ExpectIntEQ(test_evp_xts_devid_one(EVP_aes_128_xts(),
+        2 * AES_128_KEY_SIZE), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_AES_256
+    ExpectIntEQ(test_evp_xts_devid_one(EVP_aes_256_xts(),
+        2 * AES_256_KEY_SIZE), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
