@@ -79,6 +79,9 @@ void wc_Stm32_DhukUnRegister(int devId);
     \param iv optional 16-byte iv; NULL selects ECB, non-NULL selects CBC.
     \param ivSz length of iv in bytes when iv is non-NULL; must be 16.
 
+    \note Thread safety: Safe to call from multiple threads on different Aes
+    objects.
+
     \sa wc_Stm32_Aes_Wrap_ex
     \sa wc_Stm32_DhukRegister
 */
@@ -119,6 +122,9 @@ int wc_Stm32_Aes_Wrap(struct Aes* aes, const byte* in, word32 inSz, byte* out,
     WC_STM32_WRAP_DEFAULT_RAW_ORDER before including the header to change what
     plain wc_Stm32_Aes_Wrap() passes here.
 
+    \note Thread safety: Safe to call from multiple threads on different Aes
+    objects.
+
     \sa wc_Stm32_Aes_Wrap
     \sa wc_Stm32_Aes_DhukOp_ex
     \sa wc_Stm32_DhukRegister
@@ -142,6 +148,8 @@ int wc_Stm32_Aes_Wrap_ex(struct Aes* aes, const byte* in, word32 inSz,
     \return <0 A negative error code is returned if the CCB reports an error.
 
     \param none This function takes no parameters.
+
+    \note Thread safety: Safe to call from multiple threads.
 
     \sa wc_Stm32_Ccb_EccMakeBlob
     \sa wc_Stm32_Ccb_EccSign
@@ -173,6 +181,8 @@ int wc_Stm32_CcbInit(void);
     \param wrappedSz on output the length of the wrapped scalar in bytes.
     \param pubX output buffer for the 32-byte public key X coordinate.
     \param pubY output buffer for the 32-byte public key Y coordinate.
+
+    \note Thread safety: Safe to call from multiple threads.
 
     \sa wc_Stm32_Ccb_EccSign
     \sa wc_ecc_import_wrapped_private_ex
@@ -206,6 +216,8 @@ int wc_Stm32_Ccb_EccMakeBlob(int curveId, const byte* d, word32 dLen,
     \param hashSz length of hash in bytes.
     \param r output buffer for the 32-byte signature r value.
     \param s output buffer for the 32-byte signature s value.
+
+    \note Thread safety: Safe to call from multiple threads.
 
     \sa wc_Stm32_Ccb_EccMakeBlob
     \sa wc_ecc_sign_hash

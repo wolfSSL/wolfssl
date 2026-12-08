@@ -280,6 +280,8 @@ int wolfIoTSafe_GetCert_ex(uint8_t *id, uint16_t id_sz, unsigned char *output, u
     \return < 0 in case of failure
 
 
+    \note Thread safety: Safe to call from multiple threads.
+
     \sa wc_iotsafe_ecc_export_public
     \sa wc_iotsafe_ecc_export_private
 
@@ -294,6 +296,8 @@ int wc_iotsafe_ecc_import_public(ecc_key *key, byte key_id);
     \return 0 upon success
     \return < 0 in case of failure
 
+
+    \note Thread safety: Safe to call from multiple threads.
 
     \sa wc_iotsafe_ecc_import_public_ex
     \sa wc_iotsafe_ecc_export_private
@@ -315,6 +319,8 @@ int wc_iotsafe_ecc_export_public(ecc_key *key, byte key_id);
     \param key_id pointer to the key id in the IoT-Safe applet where
     the public key will be stored
     \param id_size the key id size in bytes
+
+    \note Thread safety: Safe to call from multiple threads.
 
     _Example_
     \code
@@ -351,6 +357,8 @@ int wc_iotsafe_ecc_export_public_ex(ecc_key *key, byte *key_id,
     \return 0 upon success
     \return < 0 in case of failure
 
+
+    \note Thread safety: Safe to call from multiple threads.
 
     \sa wc_iotsafe_ecc_import_public
     \sa wc_iotsafe_ecc_export_private
@@ -408,6 +416,8 @@ int wc_iotsafe_ecc_export_private_ex(ecc_key *key, byte *key_id, word16 id_size)
     \return 0 upon success
     \return < 0 in case of failure
 
+    \note Thread safety: Safe to call from multiple threads.
+
     \sa wc_iotsafe_ecc_sign_hash_ex
     \sa wc_iotsafe_ecc_verify_hash
     \sa wc_iotsafe_ecc_gen_k
@@ -431,6 +441,8 @@ int wc_iotsafe_ecc_sign_hash(byte *in, word32 inlen, byte *out, word32 *outlen, 
     \return 0 upon success
     \return < 0 in case of failure
 
+    \note Thread safety: Safe to call from multiple threads.
+
     \sa wc_iotsafe_ecc_sign_hash
     \sa wc_iotsafe_ecc_verify_hash
     \sa wc_iotsafe_ecc_gen_k
@@ -452,6 +464,8 @@ int wc_iotsafe_ecc_sign_hash_ex(byte *in, word32 inlen, byte *out, word32 *outle
     \param hashlen The length of the hash (octets)
     \param res Result of signature, 1==valid, 0==invalid
     \param key_id The id of the slot where the public ECC key is stored in the IoT-Safe applet
+
+    \note Thread safety: Safe to call from multiple threads.
 
     \sa wc_iotsafe_ecc_verify_hash_ex
     \sa wc_iotsafe_ecc_sign_hash
@@ -478,6 +492,8 @@ int wc_iotsafe_ecc_verify_hash(byte *sig, word32 siglen, byte *hash, word32 hash
     \param key_id The id of the slot where the public ECC key is stored in the IoT-Safe applet
     \param id_size The key id size
 
+    \note Thread safety: Safe to call from multiple threads.
+
     \sa wc_iotsafe_ecc_verify_hash
     \sa wc_iotsafe_ecc_sign_hash
     \sa wc_iotsafe_ecc_gen_k
@@ -491,6 +507,8 @@ int wc_iotsafe_ecc_verify_hash_ex(byte *sig, word32 siglen, byte *hash, word32 h
     \param key_id The id of the slot where the ECC key pair is stored in the IoT-Safe applet.
     \return 0 upon success
     \return < 0 in case of failure.
+
+    \note Thread safety: Safe to call from multiple threads.
 
     \sa wc_iotsafe_ecc_gen_k_ex
     \sa wc_iotsafe_ecc_sign_hash
@@ -507,6 +525,8 @@ int wc_iotsafe_ecc_gen_k(byte key_id);
     \param id_size The key id size
     \return 0 upon success
     \return < 0 in case of failure.
+
+    \note Thread safety: Safe to call from multiple threads.
 
     \sa wc_iotsafe_ecc_gen_k
     \sa wc_iotsafe_ecc_sign_hash_ex

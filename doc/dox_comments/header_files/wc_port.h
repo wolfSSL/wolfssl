@@ -8,6 +8,9 @@
 
     \param none No parameters.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     ...
@@ -29,6 +32,9 @@ int wolfCrypt_Init(void);
     \return <0 upon failure of cleaning up resources.
 
     \param none No parameters.
+
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code

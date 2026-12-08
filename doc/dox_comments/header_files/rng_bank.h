@@ -199,6 +199,10 @@ int wc_rng_bank_free(struct wc_rng_bank **ctx);
 
     \param bank The bank to register.
 
+    \note Thread safety: Safe to call from multiple threads with different
+    banks. Not safe in builds without atomic operation support
+    (WOLFSSL_NO_ATOMICS).
+
     \sa wc_rng_bank_default_checkout
     \sa wc_rng_bank_default_clear
 */
@@ -216,6 +220,9 @@ int wc_rng_bank_default_set(struct wc_rng_bank *bank);
 
     \param bank Receives the default bank.
 
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_rng_bank_default_set
     \sa wc_rng_bank_default_checkin
 */
@@ -230,6 +237,9 @@ int wc_rng_bank_default_checkout(struct wc_rng_bank **bank);
     \return BAD_FUNC_ARG bank or *bank is null.
 
     \param bank The reference to release; nulled on success.
+
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_rng_bank_default_checkout
 */
@@ -320,6 +330,9 @@ int wc_rng_bank_default_clear(struct wc_rng_bank *bank);
     \param timeout_secs Wait budget (with _CAN_WAIT).
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* per-call flags.
 
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     struct wc_rng_bank_inst *inst = NULL;
@@ -359,6 +372,9 @@ int wc_rng_bank_checkout(struct wc_rng_bank *bank,
     \param bank The bank the instance belongs to.
     \param rng_inst The lease to return; nulled on success.
 
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_rng_bank_inst_checkin
     \sa wc_rng_bank_checkout
 */
@@ -377,6 +393,9 @@ int wc_rng_bank_checkin(struct wc_rng_bank *bank,
     notice that the instance is entropy-invalidated.
 
     \param rng_inst The lease to return; nulled on success.
+
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_rng_bank_checkout
     \sa wc_rng_bank_checkin
@@ -508,6 +527,9 @@ int wc_rng_bank_inst_reinit(struct wc_rng_bank *bank,
     \param timeout_secs Seeding timeout budget.
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
 
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     // after a VM duplication event has invalidated the bank:
@@ -563,6 +585,9 @@ int wc_rng_bank_recover_inst(struct wc_rng_bank *bank, int inst_offset,
     \param timeout_secs Wait budget (with _CAN_WAIT).
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* per-call flags.
 
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_rng_bank_spawn_new
     \sa wc_InitRngNonceRBGC
 */
@@ -594,6 +619,9 @@ int wc_rng_bank_spawn(struct wc_rng_bank *bank, WC_RNG *child_rng,
     \param timeout_secs Wait budget (with _CAN_WAIT).
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* per-call flags.
 
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_rng_bank_spawn
 */
 int wc_rng_bank_spawn_new(struct wc_rng_bank *bank, WC_RNG **child_rng,
@@ -621,6 +649,9 @@ int wc_rng_bank_spawn_new(struct wc_rng_bank *bank, WC_RNG **child_rng,
     \param nonceSz Length of nonce in bytes.
     \param timeout_secs Wait budget per instance.
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
+
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_rng_bank_seed_range
     \sa wc_rng_bank_reseed
@@ -653,6 +684,9 @@ int wc_rng_bank_seed(struct wc_rng_bank *bank, const byte* seed,
     \param nonceSz Length of nonce in bytes.
     \param timeout_secs Wait budget per instance.
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
+
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_rng_bank_seed
 */
@@ -689,6 +723,9 @@ int wc_rng_bank_seed_range(struct wc_rng_bank *bank, int first_inst,
     \param timeout_secs Wait budget: per instance for the checkout, and
     across the whole walk for reseed retries (WC_RNG_BANK_FLAG_CAN_WAIT).
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
+
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_rng_bank_reseed_range
     \sa wc_rng_bank_seed
@@ -740,6 +777,9 @@ int wc_rng_bank_reseed(struct wc_rng_bank *bank,
     across the whole walk for reseed retries (WC_RNG_BANK_FLAG_CAN_WAIT).
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
 
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_rng_bank_reseed
 */
 int wc_rng_bank_reseed_range(struct wc_rng_bank *bank, int first_inst,
@@ -762,6 +802,9 @@ int wc_rng_bank_reseed_range(struct wc_rng_bank *bank, int first_inst,
 
     \param bank The bank to invalidate.
     \param flags Bitwise-or of WC_RNG_BANK_FLAG_* flags.
+
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -796,6 +839,9 @@ int wc_rng_bank_invalidate_entropy(struct wc_rng_bank *bank, word32 flags);
 
     \param bank The bank to claim.
     \param magic The daemon's magic word.
+
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_rng_bank_daemon_register
     \sa wc_rng_bank_daemon_release
@@ -965,6 +1011,9 @@ int wc_rng_bank_root_rng_reinit(struct wc_rng_bank *bank,
     \param nonce Optional reseed nonce (may be null).
     \param nonceSz Length of nonce in bytes.
 
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_rng_bank_root_rng_reinit
     \sa wc_RNG_DRBG_Reseed_Now
 */
@@ -996,6 +1045,9 @@ int wc_rng_bank_root_rng_reseed_now(struct wc_rng_bank *bank,
     \param nonceSz Length of nonce in bytes.
     \param threshold Reseed-counter value at which a reseed is due; 0
     reseeds unconditionally.
+
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_rng_bank_root_rng_reseed_now
     \sa wc_RNG_DRBG_GetReseedCtr
@@ -1040,6 +1092,9 @@ int wc_rng_bank_register_free_hook(struct wc_rng_bank *bank,
     \param bank The bank to reference.
     \param rng The WC_RNG to initialize as a reference.
 
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     _Example_
     \code
     WC_RNG rng;
@@ -1066,6 +1121,9 @@ int wc_InitRng_BankRef(struct wc_rng_bank *bank, WC_RNG *rng);
 
     \param rng The bank reference to release.
 
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+
     \sa wc_InitRng_BankRef
 */
 int wc_BankRef_Release(WC_RNG *rng);
@@ -1082,6 +1140,9 @@ int wc_BankRef_Release(WC_RNG *rng);
 
     \param bank The bank to reference.
     \param rng Receives the allocated bank reference.
+
+    \note Thread safety: Safe to call from multiple threads on the same bank.
+    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_InitRng_BankRef
 */
