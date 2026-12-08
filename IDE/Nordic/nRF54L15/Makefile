@@ -74,7 +74,7 @@ OBJS += $(addprefix $(BUILD_DIR)/, $(notdir $(SRC_S:.S=.o)))
 vpath %.c $(sort $(dir $(SRC_C)))
 vpath %.S $(sort $(dir $(SRC_S)))
 
-.PHONY: all deps flash clean distclean
+.PHONY: all deps microcode flash clean distclean
 
 all: $(BUILD_DIR)/$(BIN).hex
 
@@ -99,11 +99,6 @@ $(BUILD_DIR)/$(BIN).hex: $(BUILD_DIR)/$(BIN).elf
 
 deps:
 	@mkdir -p "$(DEPS_DIR)"
-	@if [ ! -f "$(MICROCODE_H)" ]; then \
-	    curl -fsSL -o "$(MICROCODE_H)" "$(MICROCODE_URL)" || \
-	        { rm -f "$(MICROCODE_H)"; \
-	          echo "microcode not fetched: public key tests run in software"; }; \
-	fi
 	@if [ ! -d "$(NRFX_DIR)/mdk" ]; then \
 	    rm -rf "$(NRFX_DIR)"; \
 	    git clone --depth 1 --branch $(NRFX_TAG) --filter=blob:none --no-checkout \
@@ -118,6 +113,14 @@ deps:
 	        https://github.com/ARM-software/CMSIS_5.git "$(CMSIS_DIR)" && \
 	    cd "$(CMSIS_DIR)" && git sparse-checkout init --cone && \
 	    git sparse-checkout set CMSIS/Core/Include && git checkout -q; \
+	fi
+
+microcode:
+	@mkdir -p "$(DEPS_DIR)"
+	@if [ ! -f "$(MICROCODE_H)" ]; then \
+	    curl -fsSL -o "$(MICROCODE_H)" "$(MICROCODE_URL)" || \
+	        { rm -f "$(MICROCODE_H)"; \
+	          echo "microcode download failed"; exit 1; }; \
 	fi
 
 flash: $(BUILD_DIR)/$(BIN).hex

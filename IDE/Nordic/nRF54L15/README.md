@@ -9,8 +9,8 @@ algorithms and integration instructions.
 ## Prerequisites
 
 - An nRF54L15 DK.
-- `arm-none-eabi-gcc`, `make` and `git`.
-- `curl` to download the public key microcode.
+- `arm-none-eabi-gcc` and `make`.
+- `git` for `make deps`; `curl` for the optional `make microcode` target.
 - `nrfutil` with the `device` command to flash the board.
 - A serial terminal, such as `picocom`.
 
@@ -25,15 +25,10 @@ make
 make flash
 ```
 
-`make deps` downloads nrfx and CMSIS headers into `deps/`. Their licenses are
-BSD-3-Clause and Apache-2.0, respectively. Dependencies only need to be
-downloaded once.
-
-It also downloads Nordic's public key microcode to `deps/cracen_microcode.h`.
-That file is licensed under `LicenseRef-Nordic-5-Clause` and is included in
-the test firmware. Check its license before redistributing the firmware.
-If the download fails, the build still works but public key operations use
-software.
+`make deps` downloads nrfx and CMSIS into `deps/`. The files used by this
+project have BSD-3-Clause or Apache-2.0 licenses, both compatible with GPLv3.
+It does not download the [optional public key microcode](#public-key-microcode).
+You can also [use existing dependency files](#using-existing-files).
 
 The default firmware is `build/wolfcrypt_cracen_test.hex`. `make flash`
 programs the board and resets it to start the tests.
@@ -47,6 +42,56 @@ picocom -b 115200 /dev/ttyACM0
 
 Use the port assigned to your board. Reset the board after opening the terminal
 if you missed the start of the output.
+
+## Dependencies
+
+### Public key microcode
+
+Public key hardware acceleration requires Nordic's microcode.
+
+The microcode is licensed under
+[LicenseRef-Nordic-5-Clause](https://github.com/nrfconnect/sdk-nrf/blob/146ad6cc74d0ab962bd1f2bb32eb385549a63f0a/LICENSE),
+which is incompatible with GPLv3. **Do not distribute firmware containing
+this microcode unless you use wolfSSL under a commercial license.**
+You must also comply with Nordic's license.
+
+To download it to `deps/cracen_microcode.h` and rebuild:
+
+```sh
+make microcode
+make clean
+make
+make flash
+```
+
+To distribute firmware under GPLv3, skip `make microcode` and remove
+`deps/cracen_microcode.h` if it exists. Then run `make clean` before building.
+Check for this file even if you have not run `make microcode`: older versions
+of `make deps` downloaded it too.
+
+### Using existing files
+
+If you downloaded the dependencies separately, put them in these locations
+under `IDE/Nordic/nRF54L15`:
+
+| Dependency | Version | Location |
+|---|---|---|
+| nrfx | `v3.14.0` | Extract the repository into `deps/nrfx`, with `nrfx.h` and `mdk/` directly inside it |
+| CMSIS_5 | `5.9.0` | Extract the repository into `deps/cmsis`, with `CMSIS/Core/Include/` inside it |
+| Public key microcode (optional) | The `SDK_NRF_REF` revision in the Makefile | Copy `microcode_binary.h` to `deps/cracen_microcode.h` |
+
+The [Makefile](Makefile) lists the download URLs. To use nrfx and CMSIS from
+another directory:
+
+```sh
+make clean
+make NRFX_DIR=/path/to/nrfx CMSIS_DIR=/path/to/CMSIS_5
+make flash NRFX_DIR=/path/to/nrfx CMSIS_DIR=/path/to/CMSIS_5
+```
+
+For microcode stored elsewhere, set `DEPS_DIR` to the directory containing
+`cracen_microcode.h` on both commands. Neither `make` nor `make flash`
+downloads files.
 
 ## Results
 
@@ -64,15 +109,14 @@ Include the full console output when reporting a problem.
 The random generator checks look for obvious faults, such as repeated output.
 They are not a certification test.
 
-For public key hardware tests, also check that the microcode message reports
-`load 0, ready 1`. Passing software fallback tests does not confirm public key
-hardware is working.
+For public key hardware tests, check that the microcode message shows
+`load 0, ready 1`.
 
 ## Configuration
 
-Edit `user_settings.h` to select algorithms. The port's full configuration
-reference is in the [port README](../../../wolfcrypt/src/port/nordic/README.md#configuration).
-You can also pass definitions through `CFLAGS_EXTRA`, for example:
+Edit `user_settings.h` to select algorithms. See the
+[port README](../../../wolfcrypt/src/port/nordic/README.md#configuration)
+for the available options. You can also set them through `CFLAGS_EXTRA`:
 
 ```sh
 make clean
@@ -80,8 +124,9 @@ make CFLAGS_EXTRA=-DWOLFSSL_CRACEN_RNG_DIRECT
 make flash CFLAGS_EXTRA=-DWOLFSSL_CRACEN_RNG_DIRECT
 ```
 
-Run `make clean` before rebuilding after changing compiler options or
-`user_settings.h`. Use the same options for the build and flash commands.
+Run `make clean` before rebuilding after changing compiler options,
+`user_settings.h` or dependency files. Use the same options for the build
+and flash commands.
 
 The Makefile accepts these settings on the command line:
 
@@ -107,8 +152,9 @@ Build and dependency locations can also be overridden:
 | `CMSIS_DIR` | `$(DEPS_DIR)/cmsis` | CMSIS directory |
 
 To change dependency versions, run `make distclean`, then `make deps` with
-the new version settings. `distclean` removes both build output and downloaded
-dependencies.
+the new version settings. If you use microcode, run `make microcode` again.
+Set `SDK_NRF_REF` to change its version. `make distclean` removes build output
+and everything in `DEPS_DIR`, including files you put there yourself.
 
 ## Export random data
 

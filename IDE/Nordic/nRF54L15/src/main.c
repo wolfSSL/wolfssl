@@ -55,7 +55,6 @@
 #include <wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h>
 #include <wolfcrypt/test/test.h>
 #ifdef CRACEN_HAVE_MICROCODE
-    /* Nordic's ba414ep_ucode, fetched by "make deps"; see the Makefile */
     #include "cracen_microcode.h"
 #endif
 
@@ -1477,7 +1476,8 @@ int main(void)
     if (ret != 0)
         gFails++;
 #else
-    printf("PK microcode not fetched (make deps): public key runs in software\n");
+    printf("PK microcode not found (make microcode): "
+           "public key runs in software\n");
 #endif
 #endif
 
