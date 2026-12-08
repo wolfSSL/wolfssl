@@ -12073,6 +12073,7 @@ static const SlhDsaParameters* slhdsa_find_params(enum SlhDsaParam param)
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when input, inOutIdx, or key is NULL.
  * @return  ASN_PARSE_E when the DER cannot be parsed as an SLH-DSA key.
+ * @return  PUBLIC_KEY_E when publicKey does not match the private key.
  */
 int wc_SlhDsaKey_PrivateKeyDecode(const byte* input, word32* inOutIdx,
     SlhDsaKey* key, word32 inSz)
@@ -12188,15 +12189,10 @@ int wc_SlhDsaKey_PrivateKeyDecode(const byte* input, word32* inOutIdx,
         ret = wc_SlhDsaKey_ImportPrivate(key, input + *inOutIdx,
                                          (word32)privSz);
         if (ret == 0) {
-            /* Validate trailing fields per RFC 5958 OneAsymmetricKey:
-             *   [0] IMPLICIT Attributes  OPTIONAL  -- at most once
-             *   [1] IMPLICIT PublicKey   OPTIONAL  -- at most once,
-             *                                        must follow [0]
-             * Reject duplicates, out-of-order tags, and any other tag.
-             * The previous code accepted any number of either tag in any
-             * order. */
+            /* RFC 5958: [0] Attributes then [1] PublicKey (BIT STRING, v2
+             * only), each optional and at most once. */
             const byte tagAttrs = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED | 0;
-            const byte tagPub   = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED | 1;
+            const byte tagPub   = ASN_CONTEXT_SPECIFIC | 1;
             int seenAttrs = 0;
             int seenPub   = 0;
             *inOutIdx += (word32)privSz;
@@ -12208,7 +12204,6 @@ int wc_SlhDsaKey_PrivateKeyDecode(const byte* input, word32* inOutIdx,
                     break;
                 }
                 if (tlvTag == tagAttrs) {
-                    /* attributes must precede publicKey and appear once */
                     if (seenAttrs || seenPub) {
                         ret = ASN_PARSE_E;
                         break;
@@ -12216,8 +12211,7 @@ int wc_SlhDsaKey_PrivateKeyDecode(const byte* input, word32* inOutIdx,
                     seenAttrs = 1;
                 }
                 else if (tlvTag == tagPub) {
-                    /* publicKey may appear at most once */
-                    if (seenPub) {
+                    if (seenPub || (version != 1)) {
                         ret = ASN_PARSE_E;
                         break;
                     }
@@ -12235,6 +12229,19 @@ int wc_SlhDsaKey_PrivateKeyDecode(const byte* input, word32* inOutIdx,
                 if (*inOutIdx + (word32)tlvLen > seqEnd) {
                     ret = ASN_PARSE_E;
                     break;
+                }
+                if (tlvTag == tagPub) {
+                    /* Zero unused-bits octet, then PK.seed || PK.root. */
+                    if ((tlvLen != 1 + 2 * (int)params->n) ||
+                            (input[*inOutIdx] != 0x00)) {
+                        ret = ASN_PARSE_E;
+                        break;
+                    }
+                    if (XMEMCMP(input + *inOutIdx + 1, key->sk + 2 * params->n,
+                            2 * (size_t)params->n) != 0) {
+                        ret = PUBLIC_KEY_E;
+                        break;
+                    }
                 }
                 *inOutIdx += (word32)tlvLen;
             }

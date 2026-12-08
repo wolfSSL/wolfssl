@@ -2430,11 +2430,7 @@ int test_wc_slhdsa_der_negative(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif
 
-    /* RFC 5958 OneAsymmetricKey trailing-field validation:
-     *   [0] IMPLICIT Attributes  OPTIONAL  -- at most once
-     *   [1] IMPLICIT PublicKey   OPTIONAL  -- at most once, after [0]
-     * The decoder must reject duplicates, out-of-order tags, and
-     * unrecognised tags. Build a valid SHAKE128S DER then mutate it. */
+    /* Append RFC 5958 trailing fields to a valid SHAKE128S DER. */
 #if defined(WC_ENABLE_ASYM_KEY_EXPORT) && \
     !defined(WOLFSSL_SLHDSA_VERIFY_ONLY) && \
     defined(WOLFSSL_SLHDSA_PARAM_128S)
@@ -2444,79 +2440,156 @@ int test_wc_slhdsa_der_negative(void)
         byte goodDer[256];
         int goodLen = 0;
         size_t i;
+        byte pk[WC_SLHDSA_MAX_PUB_LEN];
+        word32 pkLen = (word32)sizeof(pk);
         struct {
             const byte* trailing;
             word32      trailingLen;
-            int         expectAccept; /* 0 = expect ASN_PARSE_E */
+            byte        version;
+            int         expRet;
             const char* desc;
-        } cases[5];
+        } cases[12];
         const byte tDupAttr[]   = { 0xA0, 0x00, 0xA0, 0x00 };
-        const byte tDupPub[]    = { 0xA1, 0x00, 0xA1, 0x00 };
-        const byte tOutOfOrder[]= { 0xA1, 0x00, 0xA0, 0x00 };
         const byte tUnknown[]   = { 0xA2, 0x00 };
         const byte tValidAttr[] = { 0xA0, 0x00 };
-
-        cases[0].trailing = tDupAttr;
-        cases[0].trailingLen = (word32)sizeof(tDupAttr);
-        cases[0].expectAccept = 0;
-        cases[0].desc = "duplicate [0] attributes";
-        cases[1].trailing = tDupPub;
-        cases[1].trailingLen = (word32)sizeof(tDupPub);
-        cases[1].expectAccept = 0;
-        cases[1].desc = "duplicate [1] publicKey";
-        cases[2].trailing = tOutOfOrder;
-        cases[2].trailingLen = (word32)sizeof(tOutOfOrder);
-        cases[2].expectAccept = 0;
-        cases[2].desc = "[1] before [0]";
-        cases[3].trailing = tUnknown;
-        cases[3].trailingLen = (word32)sizeof(tUnknown);
-        cases[3].expectAccept = 0;
-        cases[3].desc = "unknown context tag [2]";
-        /* Sanity: a single [0] is permitted -- if this rejects, the
-         * tightening above is overzealous and the four rejection cases
-         * are testing nothing useful. */
-        cases[4].trailing = tValidAttr;
-        cases[4].trailingLen = (word32)sizeof(tValidAttr);
-        cases[4].expectAccept = 1;
-        cases[4].desc = "single [0] attributes (accepted)";
+        byte tPub[3 + 32];
+        byte tDupPub[2 * sizeof(tPub)];
+        byte tOutOfOrder[sizeof(tPub) + 2];
+        byte tAttrPub[2 + sizeof(tPub)];
+        byte tPubA1[sizeof(tPub)];
+        byte tPubBits[sizeof(tPub)];
+        byte tPubShort[sizeof(tPub) - 1];
+        byte tPubBad[sizeof(tPub)];
 
         XMEMSET(&srcKey, 0, sizeof(srcKey));
         XMEMSET(&rng, 0, sizeof(rng));
+        XMEMSET(pk, 0, sizeof(pk));
         ExpectIntEQ(wc_InitRng(&rng), 0);
         ExpectIntEQ(wc_SlhDsaKey_Init(&srcKey, SLHDSA_SHAKE128S, NULL,
             INVALID_DEVID), 0);
         ExpectIntEQ(wc_SlhDsaKey_MakeKey(&srcKey, &rng), 0);
         ExpectIntGT(goodLen = wc_SlhDsaKey_KeyToDer(&srcKey, goodDer,
             sizeof(goodDer)), 0);
+        ExpectIntEQ(wc_SlhDsaKey_ExportPublic(&srcKey, pk, &pkLen), 0);
+        ExpectIntEQ(pkLen, 32);
 
-        /* The mutator below tweaks goodDer[1] (length byte) in place,
-         * which only works if the encoder used short-form SEQUENCE
-         * length. SHAKE128S body is ~82 bytes so this holds, but assert
-         * it so a future encoder change surfaces here rather than
-         * silently producing buffers that decode despite the mutation. */
+        tPub[0] = 0x81;
+        tPub[1] = 0x21;
+        tPub[2] = 0x00;
+        XMEMCPY(tPub + 3, pk, 32);
+        XMEMCPY(tDupPub, tPub, sizeof(tPub));
+        XMEMCPY(tDupPub + sizeof(tPub), tPub, sizeof(tPub));
+        XMEMCPY(tOutOfOrder, tPub, sizeof(tPub));
+        XMEMCPY(tOutOfOrder + sizeof(tPub), tValidAttr, 2);
+        XMEMCPY(tAttrPub, tValidAttr, 2);
+        XMEMCPY(tAttrPub + 2, tPub, sizeof(tPub));
+        XMEMCPY(tPubA1, tPub, sizeof(tPub));
+        tPubA1[0] = 0xA1;
+        XMEMCPY(tPubBits, tPub, sizeof(tPub));
+        tPubBits[2] = 0x01;
+        XMEMCPY(tPubShort, tPub, sizeof(tPubShort));
+        tPubShort[1] = 0x20;
+        XMEMCPY(tPubBad, tPub, sizeof(tPub));
+        tPubBad[sizeof(tPub) - 1] ^= 0x01;
+
+        cases[0].trailing = tDupAttr;
+        cases[0].trailingLen = (word32)sizeof(tDupAttr);
+        cases[0].version = 0;
+        cases[0].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        cases[0].desc = "duplicate [0] attributes";
+        cases[1].trailing = tDupPub;
+        cases[1].trailingLen = (word32)sizeof(tDupPub);
+        cases[1].version = 1;
+        cases[1].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        cases[1].desc = "duplicate [1] publicKey";
+        cases[2].trailing = tOutOfOrder;
+        cases[2].trailingLen = (word32)sizeof(tOutOfOrder);
+        cases[2].version = 1;
+        cases[2].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        cases[2].desc = "[1] before [0]";
+        cases[3].trailing = tUnknown;
+        cases[3].trailingLen = (word32)sizeof(tUnknown);
+        cases[3].version = 0;
+        cases[3].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        cases[3].desc = "unknown context tag [2]";
+        cases[4].trailing = tValidAttr;
+        cases[4].trailingLen = (word32)sizeof(tValidAttr);
+        cases[4].version = 0;
+        cases[4].expRet = 0;
+        cases[4].desc = "single [0] attributes (accepted)";
+        cases[5].trailing = tPub;
+        cases[5].trailingLen = (word32)sizeof(tPub);
+        cases[5].version = 1;
+        cases[5].expRet = 0;
+        cases[5].desc = "single [1] in v2 (accepted)";
+        cases[6].trailing = tPub;
+        cases[6].trailingLen = (word32)sizeof(tPub);
+        cases[6].version = 0;
+        cases[6].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        cases[6].desc = "[1] in v1";
+        cases[7].trailing = tPubA1;
+        cases[7].trailingLen = (word32)sizeof(tPubA1);
+        cases[7].version = 1;
+        cases[7].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        cases[7].desc = "[1] with constructed tag 0xA1";
+        cases[8].trailing = tPubBits;
+        cases[8].trailingLen = (word32)sizeof(tPubBits);
+        cases[8].version = 1;
+        cases[8].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        cases[8].desc = "[1] with non-zero unused bits";
+        cases[9].trailing = tPubShort;
+        cases[9].trailingLen = (word32)sizeof(tPubShort);
+        cases[9].version = 1;
+        cases[9].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
+        cases[9].desc = "[1] one byte short";
+        cases[10].trailing = tPubBad;
+        cases[10].trailingLen = (word32)sizeof(tPubBad);
+        cases[10].version = 1;
+        cases[10].expRet = WC_NO_ERR_TRACE(PUBLIC_KEY_E);
+        cases[10].desc = "[1] not matching the private key";
+        cases[11].trailing = tAttrPub;
+        cases[11].trailingLen = (word32)sizeof(tAttrPub);
+        cases[11].version = 1;
+        cases[11].expRet = 0;
+        cases[11].desc = "[0] then [1] in v2 (accepted)";
+
+        /* The loop rewrites the outer header, so it must be short form. */
         ExpectIntEQ((int)goodDer[0], 0x30);
         ExpectIntLT((int)goodDer[1], 0x80);
-        ExpectIntLT((int)goodDer[1] + 4, 0x80);
+        ExpectIntLT((int)goodDer[1] + (int)sizeof(tDupPub), 0x100);
 
-        for (i = 0; i < sizeof(cases)/sizeof(cases[0]); i++) {
+        for (i = 0; (i < sizeof(cases)/sizeof(cases[0])) && EXPECT_SUCCESS();
+                i++) {
             byte mut[260];
             word32 mutLen;
+            word32 bodyLen;
+            word32 hdrLen;
             word32 idx2 = 0;
             SlhDsaKey k;
             int decRet;
             XMEMSET(&k, 0, sizeof(k));
-            XMEMCPY(mut, goodDer, (size_t)goodLen);
-            XMEMCPY(mut + goodLen, cases[i].trailing, cases[i].trailingLen);
-            mutLen = (word32)goodLen + cases[i].trailingLen;
-            mut[1] = (byte)(goodDer[1] + cases[i].trailingLen);
+            bodyLen = (word32)goodDer[1] + cases[i].trailingLen;
+            mut[0] = 0x30;
+            if (bodyLen < 0x80) {
+                hdrLen = 2;
+                mut[1] = (byte)bodyLen;
+            }
+            else {
+                hdrLen = 3;
+                mut[1] = 0x81;
+                mut[2] = (byte)bodyLen;
+            }
+            XMEMCPY(mut + hdrLen, goodDer + 2, (size_t)goodLen - 2);
+            mut[hdrLen + 2] = cases[i].version;
+            mutLen = hdrLen + (word32)goodLen - 2;
+            XMEMCPY(mut + mutLen, cases[i].trailing, cases[i].trailingLen);
+            mutLen += cases[i].trailingLen;
             ExpectIntEQ(wc_SlhDsaKey_Init(&k, SLHDSA_SHAKE128S, NULL,
                 INVALID_DEVID), 0);
             decRet = wc_SlhDsaKey_PrivateKeyDecode(mut, &idx2, &k, mutLen);
-            if (cases[i].expectAccept) {
-                ExpectIntEQ(decRet, 0);
-            }
-            else {
-                ExpectIntEQ(decRet, WC_NO_ERR_TRACE(ASN_PARSE_E));
+            ExpectIntEQ(decRet, cases[i].expRet);
+            if (decRet != 0) {
+                ExpectIntEQ(idx2, 0);
             }
             (void)cases[i].desc;
             wc_SlhDsaKey_Free(&k);
