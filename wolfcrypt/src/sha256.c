@@ -3696,6 +3696,11 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
             #ifdef WOLFSSL_SMALL_STACK_CACHE
                 XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
             #endif
+            #if defined(WOLFSSL_ASYNC_CRYPT) && \
+                defined(WC_ASYNC_ENABLE_SHA224) && defined(HAVE_INTEL_QA)
+                wolfAsync_DevCtxFree(&dst->asyncDev,
+                    WOLFSSL_ASYNC_MARKER_SHA224);
+            #endif
                 ForceZero(dst, sizeof(wc_Sha224));
                 return MEMORY_E;
             }
@@ -3865,6 +3870,10 @@ int wc_Sha256Copy(wc_Sha256* src, wc_Sha256* dst)
     #ifdef WOLFSSL_SMALL_STACK_CACHE
         XFREE(dst->W, dst->heap, DYNAMIC_TYPE_DIGEST);
     #endif
+    #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_SHA256) && \
+        defined(HAVE_INTEL_QA)
+        wolfAsync_DevCtxFree(&dst->asyncDev, WOLFSSL_ASYNC_MARKER_SHA256);
+    #endif
         ForceZero(dst, sizeof(wc_Sha256));
         return MEMORY_E;
     }
@@ -3906,6 +3915,10 @@ int wc_Sha256Copy(wc_Sha256* src, wc_Sha256* dst)
         #ifdef HAVE_ARIA
             if (dst->hSession != NULL)
                 MC_CloseSession(dst->hSession);
+        #endif
+        #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_SHA256) && \
+            defined(HAVE_INTEL_QA)
+            wolfAsync_DevCtxFree(&dst->asyncDev, WOLFSSL_ASYNC_MARKER_SHA256);
         #endif
             ForceZero(dst, sizeof(wc_Sha256));
             return MEMORY_E;

@@ -324,10 +324,6 @@ int NitroxRsaPrivateDecrypt(const byte* in, word32 inLen, byte* out,
                             word32* outLen, RsaKey* key)
 {
     int ret;
-    /* The Csp call writes a 16-bit length; use a dedicated Uint16 rather than
-     * casting the word32* outLen, which would place the bytes in the wrong half
-     * of the word on a big-endian host before the ntohs() below. */
-    Uint16 localOutLen = 0;
 
     if (key == NULL || in == NULL || out == NULL ||
                                             inLen != (word32)key->n.raw.len) {
@@ -337,21 +333,23 @@ int NitroxRsaPrivateDecrypt(const byte* in, word32 inLen, byte* out,
     /* init return codes */
     NitroxDevClear(&key->asyncDev);
 
+    /* The driver writes a big-endian 16-bit length into the first two bytes
+     * of *outLen (key->dataLen), which outlives a pending request. */
 #ifdef HAVE_CAVIUM_V
     ret = CspPkcs1v15CrtDec(key->asyncDev.nitrox.devId, CAVIUM_REQ_MODE,
         CAVIUM_SSL_GRP, CAVIUM_DPORT, BT2, key->n.raw.len, key->q.raw.buf,
         key->dQ.raw.buf, key->p.raw.buf, key->dP.raw.buf, key->u.raw.buf,
-        (byte*)in, &localOutLen, out, &key->asyncDev.nitrox.reqId);
+        (byte*)in, (Uint16*)outLen, out, &key->asyncDev.nitrox.reqId);
 #else
     ret = CspPkcs1v15CrtDec(CAVIUM_REQ_MODE, BT2, key->n.raw.len,
         key->q.raw.buf, key->dQ.raw.buf, key->p.raw.buf, key->dP.raw.buf,
-        key->u.raw.buf, (byte*)in, &localOutLen, out,
+        key->u.raw.buf, (byte*)in, (Uint16*)outLen, out,
         &key->asyncDev.nitrox.reqId, key->asyncDev.nitrox.devId);
 #endif
 
 #ifdef WOLFSSL_NITROX_DEBUG
     printf("NitroxRsaPrivateDecrypt: ret %x, req %lx in %p (%d), out %p (%d)\n",
-        ret, key->asyncDev.nitrox.reqId, in, inLen, out, localOutLen);
+        ret, key->asyncDev.nitrox.reqId, in, inLen, out, *outLen);
 #endif
 
     ret = NitroxTranslateResponseCode(ret);
@@ -359,9 +357,7 @@ int NitroxRsaPrivateDecrypt(const byte* in, word32 inLen, byte* out,
         return ret;
     }
 
-    *outLen = ntohs(localOutLen);
-
-    return *outLen;
+    return ((byte*)outLen)[0] << 8 | ((byte*)outLen)[1];
 }
 
 
@@ -408,10 +404,6 @@ int NitroxRsaSSL_Verify(const byte* in, word32 inLen, byte* out,
                         word32* outLen, RsaKey* key)
 {
     int ret;
-    /* The Csp call writes a 16-bit length; use a dedicated Uint16 rather than
-     * casting the word32* outLen, which would place the bytes in the wrong half
-     * of the word on a big-endian host before the ntohs() below. */
-    Uint16 localOutLen = 0;
 
     if (key == NULL || in == NULL || out == NULL ||
                                             inLen != (word32)key->n.raw.len) {
@@ -421,20 +413,22 @@ int NitroxRsaSSL_Verify(const byte* in, word32 inLen, byte* out,
     /* init return codes */
     NitroxDevClear(&key->asyncDev);
 
+    /* The driver writes a big-endian 16-bit length into the first two bytes
+     * of *outLen (key->dataLen), which outlives a pending request. */
 #ifdef HAVE_CAVIUM_V
     ret = CspPkcs1v15Dec(key->asyncDev.nitrox.devId, CAVIUM_REQ_MODE,
         CAVIUM_SSL_GRP, CAVIUM_DPORT, BT1, key->n.raw.len, key->e.raw.len,
-        key->n.raw.buf, key->e.raw.buf, (byte*)in, &localOutLen, out,
+        key->n.raw.buf, key->e.raw.buf, (byte*)in, (Uint16*)outLen, out,
         &key->asyncDev.nitrox.reqId);
 #else
     ret = CspPkcs1v15Dec(CAVIUM_REQ_MODE, BT1, key->n.raw.len, key->e.raw.len,
-        key->n.raw.buf, key->e.raw.buf, (byte*)in, &localOutLen, out,
+        key->n.raw.buf, key->e.raw.buf, (byte*)in, (Uint16*)outLen, out,
         &key->asyncDev.nitrox.reqId, key->asyncDev.nitrox.devId);
 #endif
 
 #ifdef WOLFSSL_NITROX_DEBUG
     printf("NitroxRsaSSL_Verify: ret %x, req %lx in %p (%d), out %p (%d)\n",
-        ret, key->asyncDev.nitrox.reqId, in, inLen, out, localOutLen);
+        ret, key->asyncDev.nitrox.reqId, in, inLen, out, *outLen);
 #endif
 
     ret = NitroxTranslateResponseCode(ret);
@@ -442,9 +436,7 @@ int NitroxRsaSSL_Verify(const byte* in, word32 inLen, byte* out,
         return ret;
     }
 
-    *outLen = ntohs(localOutLen);
-
-    return *outLen;
+    return ((byte*)outLen)[0] << 8 | ((byte*)outLen)[1];
 }
 #endif /* !NO_RSA */
 
@@ -500,8 +492,14 @@ int NitroxEccPad(WC_BIGINT* bi, word32 padTo)
 {
     if (bi->len < padTo) {
         int x = padTo - bi->len;
-        XMEMCPY(bi->buf + x, bi->buf, bi->len);
-        XMEMSET(bi->buf, 0, x);
+        byte* buf = (byte*)XMALLOC(padTo, bi->heap, DYNAMIC_TYPE_WOLF_BIGINT);
+        if (buf == NULL)
+            return MEMORY_E;
+        XMEMSET(buf, 0, x);
+        if (bi->len > 0)
+            XMEMCPY(buf + x, bi->buf, bi->len);
+        wc_bigint_free(bi);
+        bi->buf = buf;
         bi->len = padTo;
     }
     return 0;
@@ -614,8 +612,11 @@ int NitroxEcdsaVerify(ecc_key* key,
     NitroxDevClear(&key->asyncDev);
 
     /* adjust r and s for leading zero pad */
-    NitroxEccPad(r, curveSz);
-    NitroxEccPad(s, curveSz);
+    ret = NitroxEccPad(r, curveSz);
+    if (ret == 0)
+        ret = NitroxEccPad(s, curveSz);
+    if (ret != 0)
+        return ret;
 
     ret = CspECDSAVerify(key->asyncDev.nitrox.devId, CAVIUM_REQ_MODE,
         CAVIUM_SSL_GRP, CAVIUM_DPORT, cid, r->buf, s->buf, m->len, m->buf,
