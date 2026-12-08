@@ -19392,20 +19392,68 @@ static int EkuLinkSnapshot(WOLFSSL* ssl, const struct EkuWaivedCa* src)
     return 0;
 }
 
-/* The callback may have freed the issuer. Find it again from the
- * certificate's own issuer identifiers. */
+/* Find issuer in one signer list. The certificate manager is searched
+ * first by the caller. */
+static Signer* EkuFindIssuerInList(Signer* list, const DecodedCert* cert)
+{
+    Signer* s;
+
+    if (list == NULL || cert == NULL)
+        return NULL;
+    for (s = list; s != NULL; s = s->next) {
+#ifndef NO_SKID
+        if (cert->extAuthKeyIdSet) {
+            if (XMEMCMP(s->subjectKeyIdHash, cert->extAuthKeyId,
+                    SIGNER_DIGEST_SIZE) == 0 &&
+                    XMEMCMP(s->subjectNameHash, cert->issuerHash,
+                        SIGNER_DIGEST_SIZE) == 0)
+                return s;
+        }
+        else
+#endif
+        if (XMEMCMP(s->subjectNameHash, cert->issuerHash,
+                SIGNER_DIGEST_SIZE) == 0)
+            return s;
+    }
+    return NULL;
+}
+
+/* The callback may have freed the issuer. Find it again from the same
+ * pools the parser used: the certificate manager, then the pending
+ * stapled signers and the CAs this handshake accepted. */
 static void EkuResolveLeafIssuer(WOLFSSL* ssl, DecodedCert* cert)
 {
+    Signer* extra = NULL;
+    Signer* tail = NULL;
+    Signer* found = NULL;
+
     if (cert == NULL)
         return;
-#ifndef NO_SKID
-    if (cert->extAuthKeyIdSet)
-        cert->ca = GetCA(SSL_CM(ssl), (byte*)cert->extAuthKeyId);
-    else
-        cert->ca = GetCAByName(SSL_CM(ssl), cert->issuerHash);
-#else
-    cert->ca = GetCA(SSL_CM(ssl), cert->issuerHash);
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_TLS)
+    if (TLSX_CSR2_IsMulti(ssl->extensions))
+        extra = TLSX_CSR2_GetPendingSigners(ssl->extensions);
 #endif
+    extra = SslWaivedCAsJoin(ssl, extra, &tail);
+#ifndef NO_SKID
+    if (cert->extAuthKeyIdSet) {
+        found = GetCA(SSL_CM(ssl), (byte*)cert->extAuthKeyId);
+    #ifndef WOLFSSL_ALLOW_AKID_SKID_MATCH
+        /* The same key id with a different name is a different CA. */
+        if (found != NULL && XMEMCMP(found->subjectNameHash, cert->issuerHash,
+                SIGNER_DIGEST_SIZE) != 0)
+            found = NULL;
+    #endif
+    }
+    else
+        found = GetCAByName(SSL_CM(ssl), cert->issuerHash);
+#else
+    found = GetCA(SSL_CM(ssl), cert->issuerHash);
+#endif
+    if (found == NULL)
+        found = EkuFindIssuerInList(extra, cert);
+    SslWaivedCAsSplit(tail);
+    /* A miss leaves no signer. The previous pointer may have been freed. */
+    cert->ca = found;
 }
 
 /* 1 when this handshake already accepted ca's purpose error. */
@@ -22261,6 +22309,42 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
             /* Do leaf verify callback when it wasn't called yet. Skipped when
              * the chain verify callback owns the verdict. */
+#ifndef IGNORE_KEY_EXTENSIONS
+            /* The leaf callback can unload every CA and free the issuer
+             * this walk already found. Copy the identity, and the
+             * certificate when it is stored, before that callback. */
+            {
+                struct EkuWaivedCa preSnap;
+                int havePre = 0;
+            #ifdef WOLFSSL_SIGNER_DER_CERT
+                byte* preDer = NULL;
+                word32 preDerSz = 0;
+            #endif
+
+                if (ssl->ekuIssuerRet != 0 && ssl->ekuIssuerCa != NULL) {
+                    int snapRet = EkuSnapshotSigner(ssl->ekuIssuerCa, &preSnap,
+                        &havePre);
+
+                    if (snapRet != 0)
+                        ret = snapRet;
+                #ifdef WOLFSSL_SIGNER_DER_CERT
+                    if (ret == 0 && havePre &&
+                            ssl->ekuIssuerCa->derCert != NULL &&
+                            ssl->ekuIssuerCa->derCert->buffer != NULL &&
+                            ssl->ekuIssuerCa->derCert->length > 0) {
+                        preDerSz = ssl->ekuIssuerCa->derCert->length;
+                        preDer = (byte*)XMALLOC(preDerSz, ssl->heap,
+                            DYNAMIC_TYPE_TMP_BUFFER);
+                        if (preDer == NULL)
+                            ret = MEMORY_E;
+                        else {
+                            XMEMCPY(preDer, ssl->ekuIssuerCa->derCert->buffer,
+                                preDerSz);
+                        }
+                    }
+                #endif
+                }
+#endif
             if (!UsingChainVerifyCb(ssl) &&
                     (ret == 0 || ret != args->leafVerifyErr)) {
             #if defined(HAVE_CRL) && \
@@ -22279,36 +22363,55 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
              * is recorded and the walk continues at its parent. */
             while (ret == 0 && ssl->ekuIssuerRet != 0) {
                 int ekuRet = ssl->ekuIssuerRet;
-                Signer* ca = ssl->ekuIssuerCa;
+                Signer* ca = NULL;
                 int savedIdx = args->certIdx;
                 DecodedCert* savedCert = args->dCert;
                 int savedInit = args->dCertInit;
+                int usePre = havePre;
             #ifdef WOLFSSL_SIGNER_DER_CERT
                 DecodedCert* issuer = NULL;
+                const byte* showDer = NULL;
+                word32 showDerSz = 0;
             #endif
 
                 struct EkuWaivedCa snap;
                 int haveSnap = 0;
 
                 ssl->ekuIssuerRet = 0;
-                /* Take the identity before the callback. UnloadCAs() in
-                 * that callback frees ca. */
-                ret = EkuSnapshotSigner(ca, &snap, &haveSnap);
-                if (ret != 0)
-                    break;
+                /* The first issuer was copied before the leaf callback.
+                 * A later issuer is still in the table. Copy it before
+                 * this callback. */
+                if (usePre) {
+                    snap = preSnap;
+                    haveSnap = havePre;
+                    havePre = 0;
+                }
+                else {
+                    ca = ssl->ekuIssuerCa;
+                    ret = EkuSnapshotSigner(ca, &snap, &haveSnap);
+                    if (ret != 0)
+                        break;
+                }
                 /* Report the rejecting CA at its depth. The leaf stays out
                  * of this callback unless this CA's encoding can be shown. */
                 args->certIdx = ssl->ekuIssuerDepth;
                 args->dCert = NULL;
                 args->dCertInit = 0;
             #ifdef WOLFSSL_SIGNER_DER_CERT
-                if (ca != NULL && ca->derCert != NULL &&
+                if (usePre) {
+                    showDer = preDer;
+                    showDerSz = preDerSz;
+                }
+                else if (ca != NULL && ca->derCert != NULL &&
                         ca->derCert->buffer != NULL) {
+                    showDer = ca->derCert->buffer;
+                    showDerSz = ca->derCert->length;
+                }
+                if (showDer != NULL && showDerSz > 0) {
                     issuer = (DecodedCert*)XMALLOC(sizeof(DecodedCert),
                         ssl->heap, DYNAMIC_TYPE_DCERT);
                     if (issuer != NULL) {
-                        InitDecodedCert(issuer, ca->derCert->buffer,
-                            ca->derCert->length, ssl->heap);
+                        InitDecodedCert(issuer, showDer, showDerSz, ssl->heap);
                         if (ParseCert(issuer, CA_TYPE, NO_VERIFY,
                                 SSL_CM(ssl)) == 0) {
                             args->dCert = issuer;
@@ -22333,6 +22436,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 }
             #endif
                 if (ret != 0)
+                    break;
+                /* A depth limit names no CA. Accepting it must not start
+                 * the same walk again. */
+                if (ekuRet == WC_NO_ERR_TRACE(MAX_CHAIN_ERROR))
                     break;
                 /* This CA is accepted. Record the snapshot, then resolve
                  * the issuer again. The callback may have freed ca. */
@@ -22359,6 +22466,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             }
             ssl->ekuIssuerDepth = 0;
             ssl->ekuIssuerCa = NULL;
+            #ifdef WOLFSSL_SIGNER_DER_CERT
+            XFREE(preDer, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            #endif
+            }
 #endif
 
             if (CrlErrWaived(ssl, ret))
