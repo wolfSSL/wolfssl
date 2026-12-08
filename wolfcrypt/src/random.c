@@ -1143,7 +1143,7 @@ static WARN_UNUSED_RESULT int Hash_df(DRBG_internal* drbg, byte* out,
 
 #ifdef WC_VERBOSE_RNG
     if (ret != 0)
-        WOLFSSL_DEBUG_PRINTF("ERROR: %s failed with err = %d", __func__,
+        WOLFSSL_DEBUG_PRINTF("ERROR: %s failed with err = %d\n", __func__,
                              ret);
 #endif
 
@@ -2013,7 +2013,7 @@ static WARN_UNUSED_RESULT int Hash_gen(DRBG_internal* drbg, byte* out,
          * and (2) the caller will actually see the DRBG_FAILURE code, and is
          * free to (and probably will) log it itself.
          */
-        WOLFSSL_DEBUG_PRINTF("ERROR: Hash_gen failed with err %d.", ret);
+        WOLFSSL_DEBUG_PRINTF("ERROR: Hash_gen failed with err %d.\n", ret);
     }
     #endif
 
@@ -2076,7 +2076,7 @@ static WARN_UNUSED_RESULT int Hash_DRBG_Generate(DRBG_internal* drbg,
     if (*reseedCtr_ptr >= WC_RESEED_INTERVAL) {
     #if (defined(DEBUG_WOLFSSL) || defined(DEBUG_DRBG_RESEEDS)) && \
         defined(WOLFSSL_DEBUG_PRINTF)
-        WOLFSSL_DEBUG_PRINTF("DRBG reseed triggered, reseedCtr == %lu",
+        WOLFSSL_DEBUG_PRINTF("DRBG reseed triggered, reseedCtr == %lu\n",
                 (unsigned long)*reseedCtr_ptr);
     #endif
         return DRBG_NEED_RESEED;
@@ -2248,7 +2248,7 @@ static WARN_UNUSED_RESULT int Hash_DRBG_Generate(DRBG_internal* drbg,
     #ifdef WC_VERBOSE_RNG
     if ((ret != DRBG_SUCCESS) && (ret != WC_NO_ERR_TRACE(DRBG_FAILURE))) {
         /* see note above regarding log spam reduction */
-        WOLFSSL_DEBUG_PRINTF("ERROR: Hash_DRBG_Generate failed with err %d.",
+        WOLFSSL_DEBUG_PRINTF("ERROR: Hash_DRBG_Generate failed with err %d.\n",
                              ret);
     }
     #endif
@@ -2501,7 +2501,7 @@ static WARN_UNUSED_RESULT int Hash512_df(DRBG_SHA512_internal* drbg, byte* out,
 
 #ifdef WC_VERBOSE_RNG
     if (ret != 0)
-        WOLFSSL_DEBUG_PRINTF("ERROR: %s failed with err = %d", __func__,
+        WOLFSSL_DEBUG_PRINTF("ERROR: %s failed with err = %d\n", __func__,
                              ret);
 #endif
 
@@ -4176,7 +4176,7 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
                     (ret != WC_NO_ERR_TRACE(DRBG_NEED_RESEED)))
                 {
                     WOLFSSL_DEBUG_PRINTF(
-                        "ERROR: seedCb in _InitRng() failed with err = %d",
+                        "ERROR: seedCb in _InitRng() failed with err = %d\n",
                         ret);
                 }
 #endif
@@ -4204,7 +4204,7 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
                     (ret != WC_NO_ERR_TRACE(DRBG_NEED_RESEED)))
             {
                 WOLFSSL_DEBUG_PRINTF(
-                    "ERROR: seed acquisition in _InitRng() failed with err %d",
+                    "ERROR: seed acquisition in _InitRng() failed with err %d\n",
                     ret);
             }
     #endif
@@ -4230,7 +4230,7 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
             #elif defined(WC_VERBOSE_RNG)
             if ((ret != DRBG_SUCCESS) && !WC_RNG_ERR_IS_TRANSIENT(ret)) {
                 WOLFSSL_DEBUG_PRINTF(
-                    "ERROR: wc_RNG_TestSeed() in _InitRng() returned err %d.",
+                    "ERROR: wc_RNG_TestSeed() in _InitRng() returned err %d.\n",
                     ret);
             }
             #endif
@@ -6633,7 +6633,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
                         (ret != WC_NO_ERR_TRACE(ASN_OCSP_CONFIRM_E)))
                     {
                         WOLFSSL_DEBUG_PRINTF("ERROR: seedCb() in PollAndReSeed() "
-                                             "failed with err %d", ret);
+                                             "failed with err %d\n", ret);
                     }
     #endif
                     if (ret > 0) /* app callback: keep negative codes */
@@ -6653,7 +6653,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
                 {
                     WOLFSSL_DEBUG_PRINTF(
                         "ERROR: wc_GenerateSeed() in PollAndReSeed() failed with "
-                        "err %d", ret);
+                        "err %d\n", ret);
                 }
     #endif
             }
@@ -6672,7 +6672,7 @@ static WARN_UNUSED_RESULT int PollAndReSeed(WC_RNG* rng, const byte* additional,
             {
                 WOLFSSL_DEBUG_PRINTF(
                     "ERROR: wc_RNG_TestSeed() in PollAndReSeed() returned "
-                    "err %d.", ret);
+                    "err %d.\n", ret);
             }
     #endif
         }
@@ -7868,7 +7868,7 @@ int wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz)
     #ifdef WC_VERBOSE_RNG
     if (ret != 0)
         WOLFSSL_DEBUG_PRINTF(
-            "ERROR: CUSTOM_RAND_GENERATE_BLOCK failed with err %d.", ret);
+            "ERROR: CUSTOM_RAND_GENERATE_BLOCK failed with err %d.\n", ret);
     #endif
     RngAutoLockExit(rng);   /* a no-op here today; the gate excludes this build */
 #else
@@ -8082,7 +8082,7 @@ int wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz)
 #ifdef WC_VERBOSE_RNG
                 WOLFSSL_DEBUG_PRINTF(
                     "ERROR: wc_RNG_GenerateBlock() wc_rng_bank_inst_checkin() "
-                    "failed with err %d.", checkin_ret);
+                    "failed with err %d.\n", checkin_ret);
 #endif
                 if (ret == 0)
                     ret = checkin_ret;
@@ -9494,7 +9494,7 @@ static WC_MAYBE_UNUSED int wc_GenerateSeed_IntelRD(OS_Seed* os, byte* output,
 #ifdef WC_VERBOSE_RNG
                 WOLFSSL_DEBUG_PRINTF(
                     "WARNING: disabling RDSEED due to repeating word 0x%lx -- "
-                    "check CPU microcode version.", sanity_word2);
+                    "check CPU microcode version.\n", sanity_word2);
 #endif
                 rdseed_sanity_status = -1;
                 ret = WC_HW_E;

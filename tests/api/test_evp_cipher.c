@@ -5261,6 +5261,282 @@ int test_evp_cipher_aead_aad_overflow(void)
     return EXPECT_RESULT();
 }
 
+int test_evp_cipher_init_change_cipher(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
+    defined(WOLFSSL_AES_128) && defined(WOLFSSL_AES_256) && \
+    defined(HAVE_AESGCM) && \
+    ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || FIPS_VERSION_GE(2,0))
+    byte key[64];
+    byte iv[16];
+    byte pt[16];
+    byte out[64];
+    int outl = 0;
+    int total = 0;
+    EVP_CIPHER_CTX* ctx = NULL;
+
+    XMEMSET(key, 1, sizeof(key));
+    /* AES-XTS requires its two key halves to differ. */
+    XMEMSET(key + 32, 2, 32);
+    XMEMSET(iv, 3, sizeof(iv));
+
+    /* Re-initializing a used context for a different cipher must report the
+     * requested cipher's parameters, matching a fresh context. */
+
+    /* AES-256-CBC then AES-128-GCM: the nonce length is the GCM default. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_256_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_gcm(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_iv_length(ctx), GCM_NONCE_MID_SZ);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Same, with a reset in between (the documented reuse path). */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_256_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_reset(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_gcm(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_iv_length(ctx), GCM_NONCE_MID_SZ);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Disabling padding then resetting restores default padding, so a
+     * block-aligned CBC encryption is padded with a full block again. */
+    XMEMSET(pt, 4, sizeof(pt));
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_set_padding(ctx, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_reset(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &outl, pt, (int)sizeof(pt)),
+        WOLFSSL_SUCCESS);
+    total = outl;
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, out + total, &outl), WOLFSSL_SUCCESS);
+    total += outl;
+    ExpectIntEQ(total, (int)sizeof(pt) + WC_AES_BLOCK_SIZE);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Changing cipher directly keeps padding disabled, so no padding block. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_256_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_set_padding(ctx, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &outl, pt, (int)sizeof(pt)),
+        WOLFSSL_SUCCESS);
+    total = outl;
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, out + total, &outl), WOLFSSL_SUCCESS);
+    total += outl;
+    ExpectIntEQ(total, (int)sizeof(pt));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* AES-128-GCM then the null cipher: no GCM mode is left behind. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_gcm(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_enc_null(), NULL, NULL, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_flags(ctx) & WOLFSSL_EVP_CIPH_MODE, 0);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* AES-256-CBC then AES-128-CBC with no IV: a later NULL-IV init must not
+     * bring back the first cipher's IV, so the output matches a fresh
+     * context. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out + 32, &outl, pt, (int)sizeof(pt)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(outl, (int)sizeof(pt));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_256_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, NULL, NULL, NULL, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &outl, pt, (int)sizeof(pt)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(outl, (int)sizeof(pt));
+    ExpectBufEQ(out, out + 32, sizeof(pt));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+#ifndef NO_RC4
+    /* AES-128-CBC decrypt then RC4 encrypt: the direction follows the new
+     * init, in both directions. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_DecryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_rc4(), NULL, key, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_is_encrypting(ctx), 1);
+    ExpectIntEQ(EVP_DecryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_is_encrypting(ctx), 0);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+#endif /* !NO_RC4 */
+
+#if !defined(NO_DES3)
+    /* 3DES-CBC then AES-128-GCM: the nonce length is the GCM default. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_des_ede3_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_gcm(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_iv_length(ctx), GCM_NONCE_MID_SZ);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* DES-CBC then 3DES-CBC: the key length is the 3DES length. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_des_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_des_ede3_cbc(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_key_length(ctx), 24);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+#endif /* !NO_DES3 */
+
+#if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
+    /* The ChaCha20-Poly1305 key buffer is wiped by its own size, so a larger
+     * key length set afterwards must not make the free write past it. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_set_key_length(ctx, 64), WOLFSSL_SUCCESS);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+#endif /* HAVE_CHACHA && HAVE_POLY1305 */
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
+    defined(HAVE_AESGCM) && \
+    ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) || FIPS_VERSION_GE(2,0))
+    #define TEST_EVP_AEAD_REINIT_GCM
+#endif
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
+    defined(HAVE_AESCCM) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    #define TEST_EVP_AEAD_REINIT_CCM
+#endif
+
+#if defined(TEST_EVP_AEAD_REINIT_GCM) || defined(TEST_EVP_AEAD_REINIT_CCM)
+/* Encrypt and decrypt a message on contexts that were given part of an earlier
+ * message and check the results match a fresh context. */
+static int test_evp_aead_reinit_one(const EVP_CIPHER* cipher)
+{
+    EXPECT_DECLS;
+    EVP_CIPHER_CTX* ctx = NULL;
+    byte key[AES_128_KEY_SIZE];
+    byte iv1[GCM_NONCE_MID_SZ];
+    byte iv2[GCM_NONCE_MID_SZ];
+    byte first[48];
+    byte msg[16];
+    byte refCt[sizeof(first) + sizeof(msg)];
+    byte refTag[WC_AES_BLOCK_SIZE];
+    byte out[sizeof(first) + sizeof(msg)];
+    byte tag[WC_AES_BLOCK_SIZE];
+    int len = 0;
+    int total = 0;
+
+    XMEMSET(key, 0x11, sizeof(key));
+    XMEMSET(iv1, 0x22, sizeof(iv1));
+    XMEMSET(iv2, 0x33, sizeof(iv2));
+    XMEMSET(first, 0x44, sizeof(first));
+    XMEMSET(msg, 0x55, sizeof(msg));
+    XMEMSET(refCt, 0, sizeof(refCt));
+    XMEMSET(refTag, 0, sizeof(refTag));
+
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, cipher, NULL, key, iv2),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, refCt, &len, msg, (int)sizeof(msg)),
+        WOLFSSL_SUCCESS);
+    total = len;
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, refCt + total, &len),
+        WOLFSSL_SUCCESS);
+    total += len;
+    ExpectIntEQ(total, (int)sizeof(msg));
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG,
+        (int)sizeof(refTag), refTag), WOLFSSL_SUCCESS);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* An init with a new IV starts a new message, without the data given to
+     * Update for the unfinished one. */
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, cipher, NULL, key, iv1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &len, first, (int)sizeof(first)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, NULL, NULL, NULL, iv2),
+        WOLFSSL_SUCCESS);
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &len, msg, (int)sizeof(msg)),
+        WOLFSSL_SUCCESS);
+    total = len;
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, out + total, &len), WOLFSSL_SUCCESS);
+    total += len;
+    ExpectIntEQ(total, (int)sizeof(msg));
+    ExpectBufEQ(out, refCt, sizeof(msg));
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG,
+        (int)sizeof(tag), tag), WOLFSSL_SUCCESS);
+    ExpectBufEQ(tag, refTag, sizeof(tag));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    ExpectNotNull(ctx = EVP_CIPHER_CTX_new());
+    ExpectIntEQ(EVP_DecryptInit_ex(ctx, cipher, NULL, key, iv1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, out, &len, first, (int)sizeof(first)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptInit_ex(ctx, NULL, NULL, NULL, iv2),
+        WOLFSSL_SUCCESS);
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, out, &len, refCt, (int)sizeof(msg)),
+        WOLFSSL_SUCCESS);
+    total = len;
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG,
+        (int)sizeof(refTag), refTag), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptFinal_ex(ctx, out + total, &len), WOLFSSL_SUCCESS);
+    total += len;
+    ExpectIntEQ(total, (int)sizeof(msg));
+    ExpectBufEQ(out, msg, sizeof(msg));
+    EVP_CIPHER_CTX_free(ctx);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_evp_cipher_aead_reinit_new_message(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EVP_AEAD_REINIT_GCM
+    ExpectIntEQ(test_evp_aead_reinit_one(EVP_aes_128_gcm()), TEST_SUCCESS);
+#endif
+#ifdef TEST_EVP_AEAD_REINIT_CCM
+    ExpectIntEQ(test_evp_aead_reinit_one(EVP_aes_128_ccm()), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_AES) && defined(HAVE_AES_CBC) && \
     defined(WOLFSSL_AES_128)

@@ -24,6 +24,10 @@
 #ifndef LINUXKM_WC_PORT_H
 #define LINUXKM_WC_PORT_H
 
+    #ifndef __has_include
+        #define __has_include(x) 0
+    #endif
+
     #if defined(WOLFSSL_KERNEL_VERBOSE_DEBUG) && !defined(WOLFSSL_LINUXKM_VERBOSE_DEBUG)
         #define WOLFSSL_LINUXKM_VERBOSE_DEBUG
     #endif
@@ -811,27 +815,42 @@
             #endif
             #include <crypto/internal/skcipher.h>
             #include <crypto/internal/akcipher.h>
-            #include <crypto/internal/kpp.h>
-            #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
+            #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)) || \
+                __has_include(<crypto/internal/kpp.h>)
+                #include <crypto/internal/kpp.h>
+            #endif
+            #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)) || \
+                __has_include(<crypto/internal/sig.h>)
                 #include <crypto/internal/sig.h>
-            #endif /* linux ver >= 6.13 */
+            #endif
 
+            static inline int wc_lkm_refcount_to_int_atomic_t(atomic_t *refcount) {
+                _Pragma("GCC diagnostic push");
+                _Pragma("GCC diagnostic ignored \"-Wnested-externs\"");
+                return atomic_read(refcount);
+                _Pragma("GCC diagnostic pop");
+            }
             #if defined(_LINUX_REFCOUNT_H) || defined(_LINUX_REFCOUNT_TYPES_H)
-                static inline int wc_lkm_refcount_to_int(refcount_t *refcount) {
+                /* refcount_t exists from 4.11, but crypto_alg.cra_refcnt only
+                 * became refcount_t in 4.16 (commit ce8614a312ef), and vendor
+                 * kernels backport unpredictably, so dispatch on the actual
+                 * type of the argument, not on headers or kernel versions.
+                 */
+                static inline int wc_lkm_refcount_to_int_refcount_t(refcount_t *refcount) {
                     _Pragma("GCC diagnostic push");
                     _Pragma("GCC diagnostic ignored \"-Wnested-externs\"");
                     return atomic_read(&(refcount->refs));
                     _Pragma("GCC diagnostic pop");
                 }
+                #define WC_LKM_REFCOUNT_TO_INT(refcount)                     \
+                    (__builtin_choose_expr(                                  \
+                        __builtin_types_compatible_p(typeof(refcount),       \
+                                                     refcount_t),            \
+                        wc_lkm_refcount_to_int_refcount_t,                   \
+                        wc_lkm_refcount_to_int_atomic_t)(&(refcount)))
             #else
-                static inline int wc_lkm_refcount_to_int(atomic_t *refcount) {
-                    _Pragma("GCC diagnostic push");
-                    _Pragma("GCC diagnostic ignored \"-Wnested-externs\"");
-                    return atomic_read(refcount);
-                    _Pragma("GCC diagnostic pop");
-                }
+                #define WC_LKM_REFCOUNT_TO_INT(refcount) wc_lkm_refcount_to_int_atomic_t(&(refcount))
             #endif
-            #define WC_LKM_REFCOUNT_TO_INT(refcount) wc_lkm_refcount_to_int(&(refcount))
             #include <linux/notifier.h>
             #ifdef CONFIG_PM_SLEEP
             #include <linux/suspend.h>

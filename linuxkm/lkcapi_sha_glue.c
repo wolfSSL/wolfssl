@@ -449,6 +449,9 @@
      defined(LINUXKM_LKCAPI_REGISTER_SHA3_256_HMAC) || \
      defined(LINUXKM_LKCAPI_REGISTER_SHA3_384_HMAC) || \
      defined(LINUXKM_LKCAPI_REGISTER_SHA3_512_HMAC))
+    /* Currently the SHA-3 and HMAC glue logic uses shash_alg.init_tfm/.exit_tfm, introduced in
+     * kernel 5.6.
+     */
     #error LINUXKM_LKCAPI_REGISTER for SHA-3 and HMACs is supported only on Linux kernel versions >= 5.6.0.
 #endif
 
@@ -464,6 +467,18 @@
         #error Config conflict: target kernel has CONFIG_CRYPTO_DRBG, but module is missing HAVE_HASHDRBG
     #endif
     #undef LINUXKM_LKCAPI_REGISTER_HASH_DRBG
+#endif
+
+#ifndef HASH_MAX_DESCSIZE
+    /* HASH_MAX_DESCSIZE debuted in 4.20 (Kees Cook's VLA-removal series) as a
+     * plain 360, and was corrected in 5.2 to sizeof(struct shash_desc) + 360,
+     * the descsize of the worst in-tree case, hmac(sha3-224-generic) (a nested
+     * shash_desc holding a struct sha3_state).  The 5.2 definition is used
+     * here.  Pre-4.20 the kernel's real registration ceiling is looser --
+     * shash_prepare_alg() checks descsize/statesize against PAGE_SIZE / 8 --
+     * so enforcing the modern bound is strictly safe.
+     */
+    #define HASH_MAX_DESCSIZE (sizeof(struct shash_desc) + 360)
 #endif
 
 /* HASH_MAX_STATESIZE added by 2b1a29ce33, kernel 6.16.  Before that it was
@@ -1324,7 +1339,7 @@ struct wc_swallow_the_semicolon
                              wc_Sha3_512_Free, sha3_test_once);
 #endif
 
-#ifndef NO_HMAC
+#if !defined(NO_HMAC) && (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
 
 struct km_sha_hmac_node {
     struct Hmac wc_hmac;
@@ -2031,8 +2046,6 @@ static int linuxkm_test_ ## name(void) {                                  \
                                                                           \
 struct wc_swallow_the_semicolon
 
-#endif /* !NO_HMAC */
-
 #ifdef LINUXKM_LKCAPI_REGISTER_SHA1_HMAC
     WC_LINUXKM_HMAC_IMPLEMENT(sha1_hmac, WC_SHA, WC_SHA_DIGEST_SIZE,
                               WC_SHA_BLOCK_SIZE, WOLFKM_SHA1_HMAC_NAME,
@@ -2086,6 +2099,8 @@ struct wc_swallow_the_semicolon
                               WC_SHA3_512_BLOCK_SIZE, WOLFKM_SHA3_512_HMAC_NAME,
                               WOLFKM_SHA3_512_HMAC_DRIVER, hmac_sha3_test_once);
 #endif
+
+#endif /* !NO_HMAC && (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)) */
 
 #ifdef LINUXKM_LKCAPI_REGISTER_HASH_DRBG
 
@@ -3003,7 +3018,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                 goto next_pass;
             }
 
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             pr_info("wc_linuxkm_entropy_daemon: starting root recovery reseed (%d).\n", ret);
   #endif
 
@@ -3028,7 +3043,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
             wc_RNG_lock_put_unconditional(root_rng);
 
             if (inv_ret == 0) {
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 pr_info("wc_linuxkm_entropy_daemon: finished root recovery reseed.\n");
   #endif
                 progress = 1;
@@ -3187,7 +3202,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                 ForceZero(&uncredited_nonce,
                           (word32)sizeof uncredited_nonce);
                 if (ret == 0) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     pr_info("wc_linuxkm_entropy_daemon: root recovery "
                             "reseed (saturated counter).\n");
     #endif
@@ -3287,7 +3302,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
          * RBGC, since invalidation never saturates the reseed counter on
          * lock-facility builds, so no other pass would collect them. */
         {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             int n_rbgc_recovered = 0;
             int n_self_recovered = 0;
             int n_busy = 0;
@@ -3312,21 +3327,21 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                 WC_RNG_lock_arg_t rng_inst_lock_state;
 
                 if (wc_RNG_GetStatus(rng) != WC_DRBG_OK) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     ++n_unhealthy;
     #endif
                     continue;
                 }
 
                 if (wc_rng_bank_inst_lock_read(&bank->rngs[i], &rng_inst_lock_state) != 0) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     ++n_unhealthy;
     #endif
                     continue;
                 }
 
                 if (! (rng_inst_lock_state & WC_RNG_LOCK_ENTROPY_INVALIDATED)) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     ++n_self_recovered;
     #endif
                     continue;
@@ -3355,7 +3370,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                 }
     #endif /* !WC_RNG_HAVE_LOCK */
                 if (ret != WC_NO_ERR_TRACE(NEEDS_RECOVERY_E)) {
-    #ifdef WC_VERBOSE_RNG
+    #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     if (ret == 0)
                         ++n_self_recovered;
                     else
@@ -3387,13 +3402,13 @@ static int wc_linuxkm_entropy_daemon(void *arg)
   #endif /* !WC_RNG_HAVE_NEXT_SEED */
 
                 if (ret == 0) {
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     ++n_rbgc_recovered;
   #endif
                     congested_progress = 1;
                     progress = 1;
                 }
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                 else if (ret == WC_NO_ERR_TRACE(ALREADY_E))
                     ++n_self_recovered;
                 else if (ret == WC_NO_ERR_TRACE(BUSY_E))
@@ -3402,7 +3417,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                     ++n_unhealthy;
   #endif
             }
-  #ifdef WC_VERBOSE_RNG
+  #if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
             if (n_rbgc_recovered > 0) {
                 pr_info("wc_linuxkm_entropy_daemon: recovery of %d/%d "
                         "insts, %d self-recovered, %d skipped (busy), "
@@ -3643,7 +3658,7 @@ static int wc_linuxkm_entropy_daemon(void *arg)
                     if (ret == 0) {
                         progress = 1;
                     }
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
                     else if ((ret == WC_NO_ERR_TRACE(NOT_READY_E)) ||
                              (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) ||
                              (ret == WC_NO_ERR_TRACE(BUSY_E)) ||
@@ -5242,7 +5257,7 @@ static int wc_mix_pool_bytes(const void *buf, size_t len) {
 
     ret = wc_rng_bank_default_checkout(&ctx);
     if (ret) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         pr_err_ratelimited("ERROR: wc_rng_bank_default_checkout() in "
                            "wc_mix_pool_bytes() returned %d.\n", ret);
 #endif
@@ -5348,7 +5363,7 @@ static int wc_crng_reseed(void) {
     unsigned long uncredited_nonce;
 
     if (ret) {
-#ifdef WC_VERBOSE_RNG
+#if defined(WC_VERBOSE_RNG) || defined(WC_VERBOSE_RNG_BANK)
         pr_err_ratelimited("ERROR: wc_rng_bank_default_checkout() in "
                            "wc_crng_reseed() returned %d.\n", ret);
 #endif
