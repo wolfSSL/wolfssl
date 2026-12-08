@@ -933,7 +933,7 @@ int test_wc_HmacSizeByType(void)
 } /* END test_wc_HmacSizeByType */
 
 /*
- * MC/DC: wc_HmacCopy()'s (src == NULL) || (dst == NULL) guard.
+ * MC/DC: wc_HmacCopy()'s (src == NULL) || (dst == NULL) || (src == dst) guard.
  */
 int test_wc_HmacCopy(void)
 {
@@ -948,6 +948,12 @@ int test_wc_HmacCopy(void)
     Hmac dst;
     const byte key[] = "0123456789abcdef";
     const byte data[] = "wolfSSL wc_HmacCopy test";
+    const byte expected[WC_SHA256_DIGEST_SIZE] = {
+        0xc5, 0xda, 0x5b, 0x69, 0x52, 0x0b, 0xad, 0xdc,
+        0x40, 0x08, 0x64, 0xf5, 0x6f, 0x50, 0x39, 0x38,
+        0xe0, 0xe9, 0xd4, 0x9b, 0xc3, 0x07, 0x9f, 0x84,
+        0x83, 0x61, 0x8e, 0xb7, 0x54, 0x91, 0xca, 0x0d
+    };
 
     ExpectIntEQ(wc_HmacInit(&src, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_HmacSetKey(&src, WC_SHA256, key,
@@ -955,17 +961,20 @@ int test_wc_HmacCopy(void)
     ExpectIntEQ(wc_HmacUpdate(&src, data, (word32)XSTRLEN((const char*)data)),
         0);
 
-    /* Independence pairs for (src == NULL) || (dst == NULL). */
+    /* Independence pairs for (src == NULL) || (dst == NULL) ||
+     * (src == dst). A rejected self-copy must leave src intact. */
     ExpectIntEQ(wc_HmacCopy(NULL, &dst), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_HmacCopy(&src, NULL), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_HmacCopy(&src, &src), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
-    /* Both conditions false: a real deep copy. */
+    /* All conditions false: a real deep copy. */
     ExpectIntEQ(wc_HmacCopy(&src, &dst), 0);
     if (EXPECT_SUCCESS()) {
         byte hSrc[WC_SHA256_DIGEST_SIZE];
         byte hDst[WC_SHA256_DIGEST_SIZE];
         ExpectIntEQ(wc_HmacFinal(&src, hSrc), 0);
         ExpectIntEQ(wc_HmacFinal(&dst, hDst), 0);
+        ExpectBufEQ(hSrc, expected, WC_SHA256_DIGEST_SIZE);
         ExpectIntEQ(XMEMCMP(hSrc, hDst, WC_SHA256_DIGEST_SIZE), 0);
     }
     wc_HmacFree(&src);

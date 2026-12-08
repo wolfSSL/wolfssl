@@ -154,6 +154,12 @@ int test_wc_ShaCopy(void)
         "\xa9\x99\x3e\x36\x47\x06\x81\x6a"
         "\xba\x3e\x25\x71\x78\x50\xc2\x6c"
         "\x9c\xd0\xd8\x9d");
+#ifdef DIGEST_GENERIC_COPY
+    DIGEST_SELF_COPY_TEST(wc_Sha, Sha, SHA,
+        "\xa9\x99\x3e\x36\x47\x06\x81\x6a"
+        "\xba\x3e\x25\x71\x78\x50\xc2\x6c"
+        "\x9c\xd0\xd8\x9d");
+#endif
 #endif
     return EXPECT_RESULT();
 }

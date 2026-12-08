@@ -31,6 +31,7 @@ int test_wc_Sha256FinalRaw(void);
 int test_wc_Sha256_KATs(void);
 int test_wc_Sha256_other(void);
 int test_wc_Sha256Copy(void);
+int test_wc_Sha256Copy_AllocFail(void);
 int test_wc_Sha256GetHash(void);
 int test_wc_Sha256Transform(void);
 int test_wc_Sha256_Flags(void);
@@ -53,6 +54,7 @@ int test_wc_Sha224_Flags(void);
     TEST_DECL_GROUP("sha256", test_wc_Sha256_KATs),     \
     TEST_DECL_GROUP("sha256", test_wc_Sha256_other),    \
     TEST_DECL_GROUP("sha256", test_wc_Sha256Copy),      \
+    TEST_DECL_GROUP("sha256", test_wc_Sha256Copy_AllocFail), \
     TEST_DECL_GROUP("sha256", test_wc_Sha256GetHash),   \
     TEST_DECL_GROUP("sha256", test_wc_Sha256Transform), \
     TEST_DECL_GROUP("sha256", test_wc_Sha256_Flags),    \

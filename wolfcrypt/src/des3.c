@@ -598,7 +598,7 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
 
     extern volatile unsigned char __MBAR[];
 
-    static void wc_Des_Cbc(byte* out, const byte* in, word32 sz,
+    static int wc_Des_Cbc(byte* out, const byte* in, word32 sz,
                         byte *key, byte *iv, word32 desc)
     {
         #ifdef DEBUG_WOLFSSL
@@ -606,8 +606,10 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         #endif
         int size;
         volatile int v;
+        int err = 0;
 
-        wc_LockMutex(&Mutex_DesSEC) ;
+        if (wc_LockMutex(&Mutex_DesSEC) != 0)
+            return BAD_MUTEX_E;
 
         secDesc->length1 = 0x0;
         secDesc->pointer1 = NULL;
@@ -653,6 +655,10 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
             while((secDesc->header>> 24) != 0xff) {
                 if(v++ > 1000)break;
             }
+            if ((secDesc->header >> 24) != 0xff) {
+                err = WC_TIMEOUT_E;
+                break;
+            }
 
         #ifdef DEBUG_WOLFSSL
             ret = MCF_SEC_SISRH;
@@ -679,32 +685,33 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         ForceZero(secKey, secDesc->length3);
         wc_UnLockMutex(&Mutex_DesSEC) ;
 
+        return err;
     }
 
 
     int wc_Des_CbcEncrypt(Des* des, byte* out, const byte* in, word32 sz)
     {
-        wc_Des_Cbc(out, in, sz,  (byte *)des->key,  (byte *)des->reg, SEC_DESC_DES_CBC_ENCRYPT);
-        return 0;
+        return wc_Des_Cbc(out, in, sz, (byte *)des->key, (byte *)des->reg,
+                          SEC_DESC_DES_CBC_ENCRYPT);
     }
 
     int wc_Des_CbcDecrypt(Des* des, byte* out, const byte* in, word32 sz)
     {
-        wc_Des_Cbc(out, in, sz,   (byte *)des->key,  (byte *)des->reg, SEC_DESC_DES_CBC_DECRYPT);
-        return 0;
+        return wc_Des_Cbc(out, in, sz, (byte *)des->key, (byte *)des->reg,
+                          SEC_DESC_DES_CBC_DECRYPT);
     }
 
     int wc_Des3_CbcEncrypt(Des3* des3, byte* out, const byte* in, word32 sz)
     {
-        wc_Des_Cbc(out, in, sz,  (byte *)des3->key,  (byte *)des3->reg, SEC_DESC_DES3_CBC_ENCRYPT);
-        return 0;
+        return wc_Des_Cbc(out, in, sz, (byte *)des3->key, (byte *)des3->reg,
+                          SEC_DESC_DES3_CBC_ENCRYPT);
     }
 
 
     int wc_Des3_CbcDecrypt(Des3* des3, byte* out, const byte* in, word32 sz)
     {
-        wc_Des_Cbc(out, in, sz,   (byte *)des3->key,  (byte *)des3->reg, SEC_DESC_DES3_CBC_DECRYPT);
-        return 0;
+        return wc_Des_Cbc(out, in, sz, (byte *)des3->key, (byte *)des3->reg,
+                          SEC_DESC_DES3_CBC_DECRYPT);
     }
 
     static void setParity(byte *buf, int len)
