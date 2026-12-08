@@ -1783,3 +1783,43 @@ int test_mp_lshd_zero(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_lshd_zero */
+
+/*
+ * Testing that heap-math mp_div_3() of zero gives quotient 0 and remainder 0.
+ */
+int test_mp_div_3_zero(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_INTEGER_HEAP_MATH) && defined(WOLFSSL_PUBLIC_MP) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    mp_int   a;
+    mp_int   c;
+    mp_digit rem;
+
+    XMEMSET(&a, 0, sizeof(mp_int));
+    XMEMSET(&c, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init_multi(&a, &c, NULL, NULL, NULL, NULL), MP_OKAY);
+
+    ExpectIntEQ(mp_set(&c, 7), MP_OKAY);
+    rem = 1;
+    ExpectIntEQ(mp_div_3(&a, &c, &rem), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&c), MP_YES);
+    ExpectIntEQ(rem, 0);
+
+    ExpectIntEQ(mp_div_3(&a, &a, NULL), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&a), MP_YES);
+
+    rem = 1;
+    ExpectIntEQ(mp_div_3(&a, NULL, &rem), MP_OKAY);
+    ExpectIntEQ(rem, 0);
+
+    ExpectIntEQ(mp_set(&a, 7), MP_OKAY);
+    ExpectIntEQ(mp_div_3(&a, &c, &rem), MP_OKAY);
+    ExpectIntEQ(mp_cmp_d(&c, 2), MP_EQ);
+    ExpectIntEQ(rem, 1);
+
+    mp_clear(&c);
+    mp_clear(&a);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_div_3_zero */
