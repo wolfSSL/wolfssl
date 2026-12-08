@@ -29,6 +29,7 @@ int test_tls13_version_range(void);
 int test_tls13_early_data_version_mask(void);
 int test_dtls13_early_data_version_mask(void);
 int test_tls13_record_callback_dispatch(void);
+int test_tls13_debug_no_secrets(void);
 int test_tls13_cipher_suites(void);
 int test_tls13_cipher_list_no_tls13_ctx(void);
 int test_tls13_bad_psk_binder(void);
@@ -297,6 +298,7 @@ int test_tls12_sct_ext_placement(void);
     TEST_DECL_GROUP("tls13", test_tls13_early_data_version_mask), \
     TEST_DECL_GROUP("tls13", test_dtls13_early_data_version_mask), \
     TEST_DECL_GROUP("tls13", test_tls13_record_callback_dispatch), \
+    TEST_DECL_GROUP("tls13", test_tls13_debug_no_secrets), \
     TEST_DECL_GROUP("tls13", test_tls13_cipher_suites),         \
     TEST_DECL_GROUP("tls13", test_tls13_cipher_list_no_tls13_ctx), \
     TEST_DECL_GROUP("tls13", test_tls13_bad_psk_binder),        \

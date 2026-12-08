@@ -216,7 +216,9 @@ int wc_AriaSign(byte* in, word32 inSz, byte* out, word32* outSz, ecc_key* key)
     }
 
     WOLFSSL_MSG_EX("AriaSign key(%d):",keySz);
+#ifdef SHOW_SECRETS
     WOLFSSL_BUFFER(keyarr,keySz);
+#endif
 
     WOLFSSL_MSG_EX("AriaSign rv=%d",rv);
 
@@ -390,7 +392,9 @@ int wc_AriaDerive(ecc_key* private_key, ecc_key* public_key,
         WOLFSSL_MSG_EX("AriaDerive PrivateKeyToDer ret=%d",ret);
     }
     WOLFSSL_MSG_EX("AriaVerify privAsn1(%d):",privAsn1Sz);
+#ifdef SHOW_SECRETS
     WOLFSSL_BUFFER(privAsn1,privAsn1Sz);
+#endif
 
     if (private_key->dp != NULL) {
         dp = private_key->dp;

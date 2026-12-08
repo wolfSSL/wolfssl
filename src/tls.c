@@ -11757,8 +11757,8 @@ static int TLSX_KeyShare_Process(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
 
 #ifdef WOLFSSL_DEBUG_TLS
     if (ret == 0) {
-        WOLFSSL_MSG("KE Secret");
-        WOLFSSL_BUFFER(ssl->arrays->preMasterSecret, ssl->arrays->preMasterSz);
+        WOLFSSL_DEBUG_TLS_SECRET("KE Secret", ssl->arrays->preMasterSecret,
+            ssl->arrays->preMasterSz);
     }
 #endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK) || \

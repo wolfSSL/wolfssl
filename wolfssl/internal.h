@@ -9038,6 +9038,19 @@ WOLFSSL_LOCAL int tlsShowSecrets(WOLFSSL* ssl, void* secret,
         int secretSz, void* ctx);
 #endif
 
+#ifdef WOLFSSL_DEBUG_TLS
+    /* Keys, secrets and plaintext are only dumped with SHOW_SECRETS. */
+    #ifdef SHOW_SECRETS
+        #define WOLFSSL_DEBUG_TLS_SECRET(name, buf, sz) \
+            do { WOLFSSL_MSG(name); WOLFSSL_BUFFER(buf, sz); } while (0)
+    #elif defined(XVSNPRINTF) && !defined(NO_WOLFSSL_MSG_EX)
+        #define WOLFSSL_DEBUG_TLS_SECRET(name, buf, sz) \
+            WOLFSSL_MSG_EX(name " (%lu bytes)", (unsigned long)(sz))
+    #else
+        #define WOLFSSL_DEBUG_TLS_SECRET(name, buf, sz) WOLFSSL_MSG(name)
+    #endif
+#endif
+
 /* Optional Pre-Master-Secret logging for Wireshark */
 #if !defined(NO_FILESYSTEM) && defined(WOLFSSL_SSLKEYLOGFILE)
 #ifndef WOLFSSL_SSLKEYLOGFILE_OUTPUT
