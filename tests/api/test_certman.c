@@ -6846,6 +6846,16 @@ int test_wolfSSL_sys_ca_side_switch(void)
     }
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)
+    /* A context with no fixed side loads only roots trusted for both. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_method()));
+    if (wolfSSL_CTX_load_system_CA_certs(ctx) == WOLFSSL_SUCCESS) {
+        ExpectIntEQ(test_cm_ca_count(ctx->cm, 0),
+            test_cm_ca_count(ctx->cm, -1));
+    }
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
 #endif
     (void)ctx;
 #endif

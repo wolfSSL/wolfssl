@@ -3694,7 +3694,8 @@ static int SysCaLoad(WOLFSSL_CTX* ctx, const byte* der, word32 derSz,
         want = WOLFSSL_CA_SERVER_SIDE;
     }
 
-    if ((sides & want) == 0) {
+    /* A context with no fixed side takes only roots trusted for both. */
+    if ((sides & want) != want) {
         WOLFSSL_MSG("Skipping system root not trusted for this side.");
     }
     else if (AllocDer(&buf, derSz, CA_TYPE, ctx->heap) == 0) {
