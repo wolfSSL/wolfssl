@@ -18570,6 +18570,127 @@ static int test_tls13_cryptocb_pend_one(int target, int mutual, int depth)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_SESSION_CACHE) && defined(HAVE_HKDF) && !defined(NO_HMAC)
+/* Resume a session with the given operation class pending on the client while
+ * it builds the ClientHello. extPsk also offers an external PSK after the
+ * ticket, so a binder pends after the ticket's binder is done. */
+static int test_tls13_cryptocb_pend_resume(int target, int extPsk)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL*     ssl_c = NULL;
+    WOLFSSL*     ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    TestTls13PendCtx cliCtx;
+    struct test_memio_ctx memio;
+    const char msg[] = "hello over TLS 1.3";
+    char buf[64];
+    int groups[1];
+    int ret;
+    int err;
+    int rounds;
+    int i;
+
+    /* Nothing pends until the last connection. */
+    XMEMSET(&cliCtx, 0, sizeof(cliCtx));
+    cliCtx.target = -1;
+    groups[0] = WOLFSSL_ECC_SECP256R1;
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_CB_PEND_DEVID_C,
+        TestTls13PendCb, &cliCtx), 0);
+
+    ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_SetDevId(ctx_c, TEST_TLS13_CB_PEND_DEVID_C),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+        "./certs/ca-ecc-cert.pem", 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_file(ctx_s,
+        "./certs/server-ecc.pem"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, "./certs/ecc-key.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+
+    /* 0: full handshake for a ticket, 1: resume, 2: resume with pending. */
+    for (i = 0; i < 3; i++) {
+        XMEMSET(&memio, 0, sizeof(memio));
+        ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+        ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_s, groups, 1), WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS()) {
+            wolfSSL_SSLSetIORecv(ssl_c, test_memio_read_cb);
+            wolfSSL_SSLSetIOSend(ssl_c, test_memio_write_cb);
+            wolfSSL_SSLSetIORecv(ssl_s, test_memio_read_cb);
+            wolfSSL_SSLSetIOSend(ssl_s, test_memio_write_cb);
+            wolfSSL_SetIOReadCtx(ssl_c, &memio);
+            wolfSSL_SetIOWriteCtx(ssl_c, &memio);
+            wolfSSL_SetIOReadCtx(ssl_s, &memio);
+            wolfSSL_SetIOWriteCtx(ssl_s, &memio);
+        }
+
+        if (i > 0) {
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+#ifndef NO_PSK
+            if (extPsk && EXPECT_SUCCESS()) {
+                wolfSSL_set_psk_client_tls13_callback(ssl_c,
+                    my_psk_client_tls13_cb);
+                wolfSSL_set_psk_server_tls13_callback(ssl_s,
+                    my_psk_server_tls13_cb);
+            }
+#endif
+        }
+        if (i == 2) {
+            /* Send the ClientHello, polling while a request pends. */
+            cliCtx.target = target;
+            rounds = 0;
+            do {
+                ret = wolfSSL_connect(ssl_c);
+                err = wolfSSL_get_error(ssl_c, ret);
+                if (err == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                    ExpectIntGE(wolfSSL_AsyncPoll(ssl_c,
+                        WOLF_POLL_FLAG_CHECK_HW), 0);
+                }
+            } while (err == WC_NO_ERR_TRACE(WC_PENDING_E) &&
+                     ++rounds < 100 && EXPECT_SUCCESS());
+            ExpectIntEQ(err, WOLFSSL_ERROR_WANT_READ);
+            cliCtx.target = -1;
+        }
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        if (i == 0) {
+            /* Reading application data has the client take the ticket. */
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+            ExpectIntEQ(TestTls13PendRead(ssl_c, buf, (int)sizeof(buf)),
+                (int)sizeof(msg));
+            ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+        }
+        else {
+            ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
+        }
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+    }
+
+    ExpectIntGT(cliCtx.pended, 0);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS13_CB_PEND_DEVID_C);
+
+    (void)extPsk;
+    return EXPECT_RESULT();
+}
+#endif /* HAVE_SESSION_TICKET && !WOLFSSL_NO_DEF_TICKET_ENC_CB &&
+        * !NO_SESSION_CACHE && HAVE_HKDF && !NO_HMAC */
+
 #endif /* guards */
 
 #if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
@@ -18699,6 +18820,16 @@ int test_tls13_cryptocb_async(void)
         TEST_SUCCESS);
     ExpectIntEQ(test_tls13_cryptocb_pend_one(TEST_TLS13_PEND_KDF, 1, 1),
         TEST_SUCCESS);
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_SESSION_CACHE)
+    /* PSK binder key schedule pending in a resumption. */
+    ExpectIntEQ(test_tls13_cryptocb_pend_resume(TEST_TLS13_PEND_KDF, 0),
+        TEST_SUCCESS);
+#ifndef NO_PSK
+    ExpectIntEQ(test_tls13_cryptocb_pend_resume(TEST_TLS13_PEND_KDF, 1),
+        TEST_SUCCESS);
+#endif
+#endif
 #if !defined(HAVE_SELFTEST) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7,0))
     /* Transcript HMACs (Finished verify_data) pending on both sides. */
@@ -18706,6 +18837,16 @@ int test_tls13_cryptocb_async(void)
         TEST_SUCCESS);
     ExpectIntEQ(test_tls13_cryptocb_pend_one(TEST_TLS13_PEND_HMAC, 1, 1),
         TEST_SUCCESS);
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_SESSION_CACHE)
+    /* PSK binder HMAC pending in a resumption. */
+    ExpectIntEQ(test_tls13_cryptocb_pend_resume(TEST_TLS13_PEND_HMAC, 0),
+        TEST_SUCCESS);
+#ifndef NO_PSK
+    ExpectIntEQ(test_tls13_cryptocb_pend_resume(TEST_TLS13_PEND_HMAC, 1),
+        TEST_SUCCESS);
+#endif
+#endif
 #endif
 #endif
 #endif

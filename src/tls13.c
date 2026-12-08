@@ -4874,21 +4874,32 @@ static int SetupPskKey(WOLFSSL* ssl, PreSharedKey* psk, int clientHello)
     return DeriveEarlySecret(ssl);
 }
 
+/* Progress of WritePSKBinders() kept across a pending crypto operation. */
+enum PskBinderStep {
+    PSK_BINDER_STEP_NONE = 0,
+    PSK_BINDER_STEP_HASHED,
+    PSK_BINDER_STEP_WRITTEN
+};
+
 /* Derive and write the binders into the ClientHello in space left when
  * writing the Pre-Shared Key extension.
  *
- * ssl     The SSL/TLS object.
- * output  The buffer containing the ClientHello.
- * idx     The index at the end of the completed ClientHello.
+ * ssl          The SSL/TLS object.
+ * output       The buffer containing the ClientHello.
+ * idx          The index at the end of the completed ClientHello.
+ * step         The PskBinderStep reached.
+ * bindersDone  Identities with a computed binder.
  * returns 0 on success and otherwise failure.
  */
-static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx)
+static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx,
+    byte* step, word16* bindersDone)
 {
     int           ret;
     TLSX*         ext;
     PreSharedKey* current;
     byte          binderKey[WC_MAX_DIGEST_SIZE];
     word16        len;
+    word16        i;
 
     WOLFSSL_ENTER("WritePSKBinders");
 
@@ -4907,17 +4918,21 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx)
         return ret;
     idx -= len;
 
-    /* Hash truncated ClientHello - up to binders. */
-#ifdef WOLFSSL_DTLS13
-    if (ssl->options.dtls)
-        ret = Dtls13HashHandshake(ssl, output + Dtls13GetRlHeaderLength(ssl, 0),
-                                 (word16)idx - Dtls13GetRlHeaderLength(ssl, 0));
-    else
-#endif /* WOLFSSL_DTLS13 */
-        ret = HashOutput(ssl, output, (int)idx, 0);
+    if (*step < PSK_BINDER_STEP_HASHED) {
+        /* Hash truncated ClientHello - up to binders. */
+    #ifdef WOLFSSL_DTLS13
+        if (ssl->options.dtls)
+            ret = Dtls13HashHandshake(ssl,
+                output + Dtls13GetRlHeaderLength(ssl, 0),
+                (word16)idx - Dtls13GetRlHeaderLength(ssl, 0));
+        else
+    #endif /* WOLFSSL_DTLS13 */
+            ret = HashOutput(ssl, output, (int)idx, 0);
 
-    if (ret != 0)
-        return ret;
+        if (ret != 0)
+            return ret;
+        *step = PSK_BINDER_STEP_HASHED;
+    }
 
     current = (PreSharedKey*)ext->data;
 #ifdef WOLFSSL_CHECK_MEM_ZERO
@@ -4927,8 +4942,12 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx)
     }
 #endif
     /* Calculate the binder for each identity based on previous handshake data.
+     * A retry after a pending operation resumes at the pended identity.
      */
-    while (current != NULL) {
+    for (i = 0; current != NULL; i++, current = current->next) {
+        if (i < *bindersDone)
+            continue;
+
         if ((ret = SetupPskKey(ssl, current, 1)) != 0)
             break;
 
@@ -4956,7 +4975,7 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx)
         if (ret != 0)
             break;
 
-        current = current->next;
+        (*bindersDone)++;
     }
 
     ForceZero(binderKey, sizeof(binderKey));
@@ -4966,16 +4985,19 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx)
     if (ret != 0)
         return ret;
 
-    /* Data entered into extension, now write to message. */
-    ret = TLSX_PreSharedKey_WriteBinders((PreSharedKey*)ext->data, output + idx,
-                                                            client_hello, &len);
-    if (ret < 0)
-        return ret;
+    if (*step < PSK_BINDER_STEP_WRITTEN) {
+        /* Data entered into extension, now write to message. */
+        ret = TLSX_PreSharedKey_WriteBinders((PreSharedKey*)ext->data,
+            output + idx, client_hello, &len);
+        if (ret < 0)
+            return ret;
 
-    /* Hash binders to complete the hash of the ClientHello. */
-    ret = HashRaw(ssl, output + idx, len);
-    if (ret < 0)
-        return ret;
+        /* Hash binders to complete the hash of the ClientHello. */
+        ret = HashRaw(ssl, output + idx, len);
+        if (ret < 0)
+            return ret;
+        *step = PSK_BINDER_STEP_WRITTEN;
+    }
 
     #ifdef WOLFSSL_EARLY_DATA
     if (ssl->earlyData != no_early_data) {
@@ -5068,6 +5090,10 @@ typedef struct Sch13Args {
     word32 preXLength;
     word32 expandedInnerLen;
     WOLFSSL_ECH* ech;
+#endif
+#if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
+    word16 bindersDone;
+    byte   binderStep;
 #endif
 } Sch13Args;
 
@@ -5239,13 +5265,6 @@ int SendTls13ClientHello(WOLFSSL* ssl)
     if ((ret = TLSX_PopulateExtensions(ssl, 0)) != 0)
         return ret;
 
-    /* Advance state and proceed */
-    ssl->options.asyncState = TLS_ASYNC_FINALIZE;
-    } /* case TLS_ASYNC_BUILD */
-    FALL_THROUGH;
-
-    case TLS_ASYNC_FINALIZE:
-    {
 #ifdef WOLFSSL_EARLY_DATA
     if (!EarlyDataPossible(ssl))
         ssl->earlyData = no_early_data;
@@ -5618,12 +5637,20 @@ int SendTls13ClientHello(WOLFSSL* ssl)
         args->ech->innerCount = 1;
 #endif
 
+    /* Advance state and proceed */
+    ssl->options.asyncState = TLS_ASYNC_FINALIZE;
+    } /* case TLS_ASYNC_BUILD */
+    FALL_THROUGH;
+
+    case TLS_ASYNC_FINALIZE:
+    {
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
     /* Resumption has a specific set of extensions and binder is calculated
      * for each identity.
      */
     if (TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY)) {
-        ret = WritePSKBinders(ssl, args->output, args->idx);
+        ret = WritePSKBinders(ssl, args->output, args->idx,
+            &args->binderStep, &args->bindersDone);
     }
     else
 #endif
@@ -5668,8 +5695,7 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 
     /* Advance state and proceed */
     ssl->options.asyncState = TLS_ASYNC_END;
-    }
-    /* case TLS_ASYNC_BUILD */
+    } /* case TLS_ASYNC_FINALIZE */
     FALL_THROUGH;
 
     case TLS_ASYNC_END:
