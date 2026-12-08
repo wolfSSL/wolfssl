@@ -1129,6 +1129,7 @@ int wolfSSL_UnloadCertsKeys(WOLFSSL* ssl)
             WOLFSSL_MSG("Unloading cert chain");
             FreeDer(&ssl->buffers.certChain);
             ssl->buffers.weOwnCertChain = 0;
+            ssl->buffers.certChainCnt = 0;
         }
 
         /* FreeKeyDer() zeroes the key when the last holder lets go of it. It

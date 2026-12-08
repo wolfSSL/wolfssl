@@ -37518,6 +37518,22 @@ static int test_wolfSSL_certs_clear(void)
     }
 #endif
 
+    /* wolfSSL_UnloadCertsKeys() drops an owned chain and its count too. */
+    ExpectTrue(wolfSSL_use_certificate_chain_file(ssl, svrCertFile));
+#ifdef WOLFSSL_INT_H
+    if (ssl != NULL) {
+        ExpectIntGT(ssl->buffers.certChainCnt, 0);
+    }
+#endif
+    ExpectIntEQ(wolfSSL_UnloadCertsKeys(ssl), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_INT_H
+    if (ssl != NULL) {
+        ExpectNull(ssl->buffers.certChain);
+        ExpectIntEQ(ssl->buffers.weOwnCertChain, 0);
+        ExpectIntEQ(ssl->buffers.certChainCnt, 0);
+    }
+#endif
+
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
 #ifdef KEEP_OUR_CERT
