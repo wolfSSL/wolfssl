@@ -21733,7 +21733,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             }
                         }
                     #ifdef WOLFSSL_SYS_CA_CERTS
-                        else if (!caIsTemp) {
+                        else if (!caIsTemp
+                        #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+                                /* Not before its stapled status is known. */
+                                && !addToPendingCAs
+                        #endif
+                                ) {
                             /* This path's issuer may allow more sides. */
                             wolfSSL_local_CertManagerLiftCaSides(SSL_CM(ssl),
                                 args->dCert, SIGNER_NO_SIDES(args->dCert->ca));
