@@ -884,7 +884,7 @@ static int csec_cmac(wc_CryptoInfo* info)
             info->cmac.outSz == NULL || info->cmac.in == NULL ||
             info->cmac.inSz == 0 || info->cmac.inSz > (0xFFFFFFFFUL / 8) ||
             *info->cmac.outSz < WC_CMAC_TAG_MIN_SZ ||
-            *info->cmac.outSz > WC_AES_BLOCK_SIZE) {
+            *info->cmac.outSz > WC_CMAC_TAG_MAX_SZ) {
             return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
         }
         key = info->cmac.key;
@@ -897,6 +897,10 @@ static int csec_cmac(wc_CryptoInfo* info)
     #ifdef WOLF_PRIVATE_KEY_ID
         if (info->cmac.cmac == NULL) {
             return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+        }
+        /* cmac.c checks this only when the callback declines */
+        if (info->cmac.keySz != 0) {
+            return BAD_FUNC_ARG;
         }
         ret = csec_slot_id(info->cmac.cmac->id, info->cmac.cmac->idLen,
             &keyId);
@@ -919,7 +923,7 @@ static int csec_cmac(wc_CryptoInfo* info)
             return BAD_FUNC_ARG;
         }
         if (*info->cmac.outSz < WC_CMAC_TAG_MIN_SZ ||
-            *info->cmac.outSz > WC_AES_BLOCK_SIZE) {
+            *info->cmac.outSz > WC_CMAC_TAG_MAX_SZ) {
             return BUFFER_E;
         }
         /* MESSAGE_LENGTH counts bits in 32 bits, and the engine returns
@@ -1001,6 +1005,10 @@ static int csec_she_load(const wc_SHE* she, byte* m4, word32 m4Sz, byte* m5,
         }
     }
     else if (she->idLen != 0) {
+        ret = BAD_FUNC_ARG;
+    }
+    /* Labels are not resolved; M1 alone cannot name a bank 1 key */
+    if (she->labelLen != 0) {
         ret = BAD_FUNC_ARG;
     }
 #endif

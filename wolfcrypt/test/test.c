@@ -89536,6 +89536,19 @@ static wc_test_ret_t csec_cmac_slot_test(void)
         if (rc != WC_NO_ERR_TRACE(BAD_STATE_E))
             ret = WC_TEST_RET_ENC_EC(rc);
     }
+    /* A NULL key with a key size is refused, as in software */
+    if (ret == 0) {
+        macSz = sizeof(mac);
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
+                sizeof(csecNistPt), NULL, sizeof(csecNistKey), HEAP_HINT,
+                WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
     /* An ID that is not one slot byte is refused */
     if (ret == 0) {
         id2[0] = id[0];
@@ -90066,6 +90079,16 @@ static wc_test_ret_t csec_she_ram_test(const byte* uid)
         if (rc != 0)
             ret = WC_TEST_RET_ENC_EC(rc);
     }
+#ifdef WOLF_PRIVATE_KEY_ID
+    /* Labels are not resolved, so a load by label is refused */
+    if (ret == 0) {
+        rc = wc_SHE_LoadKey_Label("csec", HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID,
+            m1, sizeof(m1), m2, sizeof(m2), m3, sizeof(m3),
+            m4, sizeof(m4), m5, sizeof(m5));
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#endif
     /* A RAM_KEY loaded from M1 to M3 cannot be exported */
     if (ret == 0) {
         rc = wc_SHE_Init(she, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
