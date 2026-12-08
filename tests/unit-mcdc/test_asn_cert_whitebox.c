@@ -3284,12 +3284,18 @@ static void wb_fixture_parse_matrix(void)
 #ifndef IGNORE_NAME_CONSTRAINTS
     if (rootSigner != NULL) {
         Signer signer = *rootSigner;
+        int isAnchor = 0;
 
         signer.selfSigned = 1;
         signer.type = WOLFSSL_USER_CA;
-        WB_CHECK(SignerIsTrustAnchor(&signer) == 1, "application CA anchor");
+        WB_CHECK(SignerIsTrustAnchor(NULL, &signer, &isAnchor) == 0 &&
+            isAnchor == 1, "application CA anchor");
         signer.type = WOLFSSL_TEMP_CA;
-        WB_CHECK(SignerIsTrustAnchor(&signer) == 0, "temporary CA");
+        WB_CHECK(SignerIsTrustAnchor(NULL, &signer, &isAnchor) == 0 &&
+            isAnchor == 0, "temporary CA");
+        signer.type = WOLFSSL_CHAIN_CA;
+        WB_CHECK(SignerIsTrustAnchor(NULL, &signer, &isAnchor) == 0 &&
+            isAnchor == 0, "chain CA");
     }
 #endif
 #ifndef NO_SKID
