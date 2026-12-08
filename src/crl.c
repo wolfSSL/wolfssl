@@ -1230,9 +1230,10 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
             /* A stored CRL that already failed verification has a negative
              * value. Its number does not reject a later CRL. A newer CRL
              * that is still waiting is checked once a signer is available.
-             * It is replaced only when that check fails. Two CRLs that are
-             * both waiting keep number order. The same number is still a
-             * duplicate. */
+             * A missing signer leaves it waiting. A failed check stores a
+             * negative value, and only then does the older CRL replace it.
+             * Two CRLs that are both waiting keep number order. The same
+             * number is still a duplicate. */
             if ((ret == MP_LT) && (curr->verified < 0)) {
                 ret = MP_GT;
             }
@@ -1240,7 +1241,8 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
                     (curr->verified == 0) && (crl->cm != NULL)) {
                 int verifyRet = VerifyCRLE(crl, curr, crl->cm, NULL, 1, NULL);
 
-                if (verifyRet != 0) {
+                /* verified stays 0 when the signer is missing. */
+                if ((verifyRet != 0) && (curr->verified < 0)) {
                     ret = MP_GT;
                 }
             }
