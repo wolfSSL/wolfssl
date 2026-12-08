@@ -17720,6 +17720,31 @@ static int test_tls13_cryptocb_pend_one(int target, int mutual, int depth)
         (int)sizeof(msg));
     ExpectIntEQ(XMEMCMP(buf, msg, sizeof(msg)), 0);
 
+    /* A write during a suspended read waits for the read, then both records
+     * go through intact. */
+    if (target == TEST_TLS13_PEND_AESGCM) {
+        ExpectIntEQ(TestTls13PendWrite(ssl_s, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        XMEMSET(buf, 0, sizeof(buf));
+        ExpectIntEQ(TestTls13PendRead(ssl_c, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectIntEQ(XMEMCMP(buf, msg, sizeof(msg)), 0);
+        ExpectIntEQ(TestTls13PendWrite(ssl_c, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        XMEMSET(buf, 0, sizeof(buf));
+        ExpectIntEQ(TestTls13PendRead(ssl_s, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectIntEQ(XMEMCMP(buf, msg, sizeof(msg)), 0);
+    }
+
     /* A read during a suspended write waits for the write, then the forged
      * record fails authentication. */
     if (target == TEST_TLS13_PEND_AESGCM) {

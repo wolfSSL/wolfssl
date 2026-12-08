@@ -3664,6 +3664,11 @@ int BuildTls13Message(WOLFSSL* ssl, byte* output, int outSz, const byte* input,
          * called down into the record builder. */
         args = &ssl->async->buildArgs;
 
+        if (wolfssl_local_AsyncSlotBusy(ssl, &ssl->encrypt)) {
+            WOLFSSL_MSG("Other async operation pending, finish it before "
+                        "writing");
+            return WC_PENDING_E;
+        }
         ret = wolfSSL_AsyncPop(ssl, &ssl->options.buildMsgState);
         if (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E)) {
             /* Check for error */

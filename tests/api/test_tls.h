@@ -145,6 +145,7 @@ int test_tls_param_flags_crl_check(void);
 int test_tls_hmac_inner_cid_decision_coverage(void);
 int test_tls_unset_fd_no_stdin_io(void);
 int test_tls_async_read_pending_write(void);
+int test_tls_async_write_pending_read(void);
 
 #define TEST_TLS_DECLS                                                         \
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
@@ -276,6 +277,7 @@ int test_tls_async_read_pending_write(void);
         TEST_DECL_GROUP("tls", test_internal_CheckVersion_DecisionCoverage), \
         TEST_DECL_GROUP("tls", test_tls_hmac_inner_cid_decision_coverage),     \
         TEST_DECL_GROUP("tls", test_tls_unset_fd_no_stdin_io),                 \
-        TEST_DECL_GROUP("tls", test_tls_async_read_pending_write)
+        TEST_DECL_GROUP("tls", test_tls_async_read_pending_write),             \
+        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read)
 
 #endif /* TESTS_API_TEST_TLS_H */
