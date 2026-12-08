@@ -377,10 +377,22 @@ static int load_ca(WOLFSSL_CTX* ctx, Config* cfg)
         return -1;
     }
 
-    /* Checks the Merkle Tree CA extension and the other CA requirements. */
     ret = wolfSSL_CTX_load_verify_buffer(ctx, der, (long)derSz,
         WOLFSSL_FILETYPE_ASN1);
     free(der);
+    if (ret == WOLFSSL_SUCCESS) {
+        /* Without the Merkle Tree CA extension the certificate loads as an
+         * ordinary CA, and setting the default policy (the CA's cosignature
+         * required, quorum 0) fails with ASN_NO_SIGNER_E. configure_mtc sets
+         * the policy from -q and -N. */
+        ret = wolfSSL_CertManagerMtcSetPolicy(wolfSSL_CTX_GetCertManager(ctx),
+            cfg->caId, cfg->caIdSz, 1, 0);
+        if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) {
+            fprintf(stderr, "%s: not a Merkle Tree CA (no "
+                "id-pe-mtcCertificationAuthority extension)\n", cfg->caFile);
+            return -1;
+        }
+    }
     if (ret != WOLFSSL_SUCCESS) {
         fprintf(stderr, "%s: cannot load Merkle Tree CA: %s\n", cfg->caFile,
             err_str(ret));
@@ -895,6 +907,22 @@ done:
     return ret;
 }
 
+/* -q <n>: the whole value must be a number the cosigner policy accepts. */
+static int parse_quorum(const char* val, int* quorum)
+{
+    const char* end = NULL;
+    word64 n = 0;
+
+    if ((parse_u64(val, &end, &n) != 0) || (*end != '\0') ||
+            (n > WOLFSSL_MTC_MAX_COSIGNERS)) {
+        fprintf(stderr, "-q %s: expected a number from 0 to %d\n", val,
+            (int)WOLFSSL_MTC_MAX_COSIGNERS);
+        return -1;
+    }
+    *quorum = (int)n;
+    return 0;
+}
+
 int main(int argc, char* argv[])
 {
     /* Static: with room for many trusted subtrees it is large. */
@@ -942,7 +970,11 @@ int main(int argc, char* argv[])
             case 'A': cfg.caFile = val; break;
             case 'L': cfg.subtreesFile = val; break;
             case 'm': cfg.msg = val; break;
-            case 'q': cfg.quorum = atoi(val); break;
+            case 'q':
+                if (parse_quorum(val, &cfg.quorum) != 0) {
+                    return 1;
+                }
+                break;
             case 'W':
                 if (cfg.cosignersCnt == MAX_COSIGNERS) {
                     fprintf(stderr, "Too many -W options\n");
