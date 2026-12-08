@@ -2738,6 +2738,9 @@ WOLFSSL_LOCAL int  SetCipherList(const WOLFSSL_CTX* ctx, Suites* suites,
                                  const char* list);
 WOLFSSL_LOCAL int  SetCipherListFromBytes(WOLFSSL_CTX* ctx, Suites* suites,
                                           const byte* list, const int listSz);
+#if defined(HAVE_ANON) && (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL))
+WOLFSSL_LOCAL int  SuitesHaveAnon(const Suites* suites);
+#endif
 WOLFSSL_LOCAL int  SetSuitesHashSigAlgo(Suites* suites, const char* list);
 WOLFSSL_LOCAL int  SetHashSigAlgoList(byte* hashSigAlgo, word16 maxSz,
                                       word16* hashSigAlgoSz, const char* list,
@@ -4866,6 +4869,7 @@ struct WOLFSSL_CTX {
 #endif
 #ifdef HAVE_ANON
     byte        useAnon;               /* User wants to allow Anon suites */
+    byte        anonFromCipherList;    /* useAnon set by a cipher list */
 #endif /* HAVE_ANON */
 #ifdef WOLFSSL_ENCRYPTED_KEYS
     wc_pem_password_cb* passwd_cb;
@@ -6043,6 +6047,9 @@ struct Options {
     word16            oldPoly:1;        /* set when to use old rfc way of poly*/
 #endif
     word16            useAnon:1;       /* User wants to allow Anon suites */
+#ifdef HAVE_ANON
+    word16            anonFromCipherList:1; /* useAnon set by a cipher list */
+#endif
 #ifdef HAVE_SESSION_TICKET
     word16            createTicket:1;     /* Server to create new Ticket */
     word16            useTicket:1;        /* Use Ticket not session cache */

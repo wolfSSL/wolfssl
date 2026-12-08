@@ -3353,7 +3353,7 @@ static int CheckcipherList(const char* list)
  *
  * returns WOLFSSL_SUCCESS on success and sets the cipher suite list
  */
-static int wolfSSL_parse_cipher_list(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
+static int wolfSSL_parse_cipher_list_ex(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         Suites* suites, const char* list)
 {
     int     ret = 0;
@@ -3483,6 +3483,44 @@ static int wolfSSL_parse_cipher_list(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
     }
 
     WC_FREE_VAR_EX(suitesCpy, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+
+static int wolfSSL_parse_cipher_list(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
+        Suites* suites, const char* list)
+{
+    int ret = wolfSSL_parse_cipher_list_ex(ctx, ssl, suites, list);
+
+#ifdef HAVE_ANON
+    /* Like OpenSSL, a list with anonymous suites lets a server run without
+     * a certificate. A later list without them undoes this, but not an
+     * explicit wolfSSL_CTX_allow_anon_cipher(). */
+    if (ret == WOLFSSL_SUCCESS) {
+        int haveAnon = SuitesHaveAnon(suites);
+
+        if (ctx != NULL) {
+            if (haveAnon && !ctx->useAnon) {
+                ctx->useAnon = 1;
+                ctx->anonFromCipherList = 1;
+            }
+            else if (!haveAnon && ctx->anonFromCipherList) {
+                ctx->useAnon = 0;
+                ctx->anonFromCipherList = 0;
+            }
+        }
+        else if (ssl != NULL) {
+            if (haveAnon && !ssl->options.useAnon) {
+                ssl->options.useAnon = 1;
+                ssl->options.anonFromCipherList = 1;
+            }
+            else if (!haveAnon && ssl->options.anonFromCipherList) {
+                ssl->options.useAnon = 0;
+                ssl->options.anonFromCipherList = 0;
+            }
+        }
+    }
+#endif
+
     return ret;
 }
 
@@ -4515,6 +4553,7 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
             return WOLFSSL_FAILURE;
 
         ctx->useAnon = 1;
+        ctx->anonFromCipherList = 0;
 
         return WOLFSSL_SUCCESS;
     }
