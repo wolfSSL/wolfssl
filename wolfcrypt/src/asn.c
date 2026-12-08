@@ -26405,25 +26405,27 @@ static int SignerFromPeerChain(WOLFSSL_CERT_MANAGER* cm, const Signer* signer,
 static int SignerIsTrustAnchor(WOLFSSL_CERT_MANAGER* cm, const Signer* signer,
     int* isAnchor)
 {
-    int type = 0;
-    int ret = 0;
-
     if (!signer->selfSigned) {
         *isAnchor = 0;
         return 0;
     }
 #ifndef WOLFCRYPT_ONLY
-    /* X509_verify_cert() holds its own intermediates as WOLFSSL_TEMP_CA. */
-    if (cm == NULL)
-        type = signer->type;
-    else {
-        ret = SignerTableType(cm, signer, &type);
-        if (ret != 0)
-            return ret;
-    }
-    if (type == WOLFSSL_CHAIN_CA || type == WOLFSSL_TEMP_CA) {
-        *isAnchor = 0;
-        return 0;
+    {
+        int type = 0;
+        int ret;
+
+        /* X509_verify_cert() holds its own intermediates as WOLFSSL_TEMP_CA. */
+        if (cm == NULL)
+            type = signer->type;
+        else {
+            ret = SignerTableType(cm, signer, &type);
+            if (ret != 0)
+                return ret;
+        }
+        if (type == WOLFSSL_CHAIN_CA || type == WOLFSSL_TEMP_CA) {
+            *isAnchor = 0;
+            return 0;
+        }
     }
 #else
     (void)cm;

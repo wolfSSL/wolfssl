@@ -624,9 +624,11 @@ int wolfSSL_CertManagerLoadCABufferType(WOLFSSL_CERT_MANAGER* cm,
         tmp->cm = cm;
 
 #ifdef WOLFSSL_CHAIN_CA_DATES
-        /* AddCA() inserts the signer as this type, with dates when it is a
-         * chain CA. The table never holds it as a trust anchor first. */
-        tmp->loadCaType = (byte)type;
+        /* A chain CA is inserted as a chain CA, with its dates. Other
+         * types stay on the old path: AddCA() accepts a certificate that
+         * is not a CA only for WOLFSSL_USER_CA, and the type is set after. */
+        if (type == WOLFSSL_CHAIN_CA)
+            tmp->loadCaType = (byte)type;
 #endif
         /* Load certificate buffer. */
         ret = wolfSSL_CTX_load_verify_buffer_ex(tmp, buff, sz, format,
