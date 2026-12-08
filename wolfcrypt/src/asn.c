@@ -27314,15 +27314,10 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         }
         cert->selfSigned = (sigRet == 0);
     }
-    /* CA_TYPE with AKID equal to SKID and keyCertSign skips the signature
-     * check above. The trust anchor is still this certificate. The bit does
-     * not claim the signature was verified. */
-    else if (cert->selfIssued && verify != VERIFY_NAME &&
-             type == CA_TYPE && cert->extAuthKeyIdSet &&
-             XMEMCMP(cert->extAuthKeyId, cert->extSubjKeyId,
-                     KEYID_SIZE) == 0 &&
-             !(cert->extKeyUsageSet &&
-               (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0)) {
+    /* The branch above took every other self-issued certificate. What
+     * remains is a CA whose authority key id names its own subject key
+     * id. The bit does not claim the signature was verified. */
+    else if (cert->selfIssued && verify != VERIFY_NAME) {
         cert->akidNamesSelf = 1;
     }
 
