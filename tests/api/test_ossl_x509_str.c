@@ -5068,11 +5068,15 @@ int test_wolfSSL_X509_STORE_load_locations(void)
 static char* test_env_dup(const char* name)
 {
     const char* val = getenv(name);
-    size_t len = XSTRLEN(val) + 1;
-    char* ret = (char*)XMALLOC(len, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    size_t len;
+    char* ret = NULL;
 
-    if (ret != NULL) {
-        XMEMCPY(ret, val, len);
+    if (val != NULL) {
+        len = XSTRLEN(val) + 1;
+        ret = (char*)XMALLOC(len, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        if (ret != NULL) {
+            XMEMCPY(ret, val, len);
+        }
     }
     return ret;
 }
