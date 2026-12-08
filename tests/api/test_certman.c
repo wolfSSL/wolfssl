@@ -6824,6 +6824,80 @@ int test_wolfSSL_CrlLoadWaiver(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_RSA)
+/* The first callback loads a second CRL. After that load, the getters
+ * show the outer failure again. */
+static struct {
+    int calls;
+    int outerErr;
+    int outerField;
+    int outerCond;
+    int afterField;
+    int afterCond;
+    int innerErr;
+    int innerField;
+    int innerCond;
+} crlNest;
+
+static int crlNestCb(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm,
+    void* ctx)
+{
+    (void)ctx;
+    crlNest.calls++;
+    if (crlNest.calls == 1) {
+        crlNest.outerErr = ret;
+        crlNest.outerField = wolfSSL_CRL_get_error_field(crl);
+        crlNest.outerCond = wolfSSL_CRL_get_error_condition(crl);
+        (void)wolfSSL_CertManagerLoadCRLFile(cm,
+            "./certs/test/cert-detail/crl-malformed.der",
+            WOLFSSL_FILETYPE_ASN1);
+        crlNest.afterField = wolfSSL_CRL_get_error_field(crl);
+        crlNest.afterCond = wolfSSL_CRL_get_error_condition(crl);
+    }
+    else {
+        crlNest.innerErr = ret;
+        crlNest.innerField = wolfSSL_CRL_get_error_field(crl);
+        crlNest.innerCond = wolfSSL_CRL_get_error_condition(crl);
+    }
+    return 0;
+}
+#endif
+
+int test_wolfSSL_CrlNestedDetail(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_RSA)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    XMEMSET(&crlNest, 0, sizeof(crlNest));
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlNestCb, NULL),
+            WOLFSSL_SUCCESS);
+        /* No CA yet, so the outer error is a missing signer. The callback
+         * loads a malformed CRL, which is a different error. */
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
+    }
+    ExpectIntEQ(crlNest.calls, 2);
+    ExpectIntEQ(crlNest.outerErr, WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
+    ExpectIntEQ(crlNest.innerErr, WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntNE(crlNest.outerErr, crlNest.innerErr);
+    ExpectIntEQ(crlNest.outerField, CrlDetailValue(WC_CEV_FIELD_CHAIN));
+    ExpectIntEQ(crlNest.outerCond, CrlDetailValue(WC_CEV_COND_CRL_NO_SIGNER));
+    ExpectIntEQ(crlNest.innerField, CrlDetailValue(WC_CEV_FIELD_ENCODING));
+    ExpectIntEQ(crlNest.innerCond, CrlDetailValue(WC_CEV_COND_CRL_FORMAT));
+    ExpectIntEQ(crlNest.afterField, crlNest.outerField);
+    ExpectIntEQ(crlNest.afterCond, crlNest.outerCond);
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(OPENSSL_EXTRA) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA)
 /* Count a success callback that still carries a failure, and record a
