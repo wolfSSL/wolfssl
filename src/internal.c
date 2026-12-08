@@ -22368,6 +22368,19 @@ exit_ppc:
 }
 #endif
 
+/* A build with no client and no client authentication does not compile the
+ * peer-certificate helpers. The finished and certificate-verify paths still
+ * call this. There is no stapled status to wait for. */
+#if defined(NO_WOLFSSL_CLIENT) && defined(WOLFSSL_NO_CLIENT_AUTH)
+#ifdef WOLFSSL_CHAIN_CA_DATES
+int wolfssl_local_ChainCADatesAwaitStatus(const WOLFSSL* ssl)
+{
+    (void)ssl;
+    return 0;
+}
+#endif
+#endif
+
 #if !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12)
 #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
 

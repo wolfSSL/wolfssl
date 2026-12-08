@@ -408,11 +408,6 @@
     /***** END CONFIG_IDF_TARGET_ESP32C2 *****/
 
 #elif defined(CONFIG_IDF_TARGET_ESP32C3)
-    /* The DTLS client sketch exceeds the 1280 KB application partition.
-     * Drop the error reason strings. wolfSSL_ERR_*_string() text is lost.
-     * The certificate date checks stay. */
-    #define NO_ERROR_STRINGS
-
     /* wolfSSL HW Acceleration supported on ESP32-C3. Uncomment to disable: */
 
     /*  #define NO_ESP32_CRYPT                 */
@@ -468,7 +463,12 @@
     #define NO_WOLFSSL_ESP32_CRYPT_RSA_PRI
 #endif /* CONFIG_IDF_TARGET Check */
 
+/* The ESP32-C3 DTLS client sketch is past the 1280 KB application
+ * partition when debug traces are in the image. This board builds
+ * without those traces. */
+#if !defined(CONFIG_IDF_TARGET_ESP32C3) && !defined(ARDUINO_ESP32C3_DEV)
 #define DEBUG_WOLFSSL
+#endif
 /* Debug options:
 
 #define ESP_VERIFY_MEMBLOCK
