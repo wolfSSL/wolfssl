@@ -5187,11 +5187,17 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         const SignerValidity* validity);
     WOLFSSL_LOCAL int wolfssl_local_SetChainCADates(WOLFSSL_CERT_MANAGER* cm,
         const byte* hash, const DecodedCert* cert);
-    /* Replace the stored certificate of a renewed chain CA. serialHash
-     * may be NULL. */
-    WOLFSSL_LOCAL int wolfssl_local_ReplaceChainCACert(
+    /* Publish dates, the certificate, and the serial together. der and
+     * serialHash may be NULL. An allocation failure leaves the cached
+     * CA unchanged. */
+    WOLFSSL_LOCAL int wolfssl_local_StoreChainCARenewal(
         WOLFSSL_CERT_MANAGER* cm, const byte* hash, const byte* keyHash,
-        const byte* der, word32 derSz, const byte* serialHash);
+        const SignerValidity* validity, const byte* der, word32 derSz,
+        const byte* serialHash);
+    /* Copy signer->derCert under the CA lock. *der is NULL when the
+     * signer has no certificate. The caller frees *der. */
+    WOLFSSL_LOCAL int wolfssl_local_CopySignerDer(WOLFSSL_CERT_MANAGER* cm,
+        const Signer* signer, byte** der, word32* derSz);
     WOLFSSL_LOCAL int wolfssl_local_PublishChainCA(WOLFSSL_CERT_MANAGER* cm,
         const byte* hash, const DecodedCert* cert);
     WOLFSSL_LOCAL int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,

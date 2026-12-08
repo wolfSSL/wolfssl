@@ -11224,18 +11224,14 @@ void wolfssl_local_FreeChainCADates(WOLFSSL* ssl)
     }
 }
 
-/* 1 when the peer's CertificateVerify has not been checked yet. */
+/* 1 when the peer is not authenticated yet. TLS 1.3 and a TLS 1.2
+ * server still have CertificateVerify. A TLS 1.2 client is
+ * authenticated by Finished. */
 int wolfssl_local_ChainCADatesAfterPeerVerify(const WOLFSSL* ssl)
 {
     if (ssl == NULL)
         return 0;
-    /* TLS 1.3 follows Certificate with CertificateVerify. TLS 1.2 does
-     * that for a client certificate. */
-    if (IsAtLeastTLSv1_3(ssl->version))
-        return 1;
-    if (ssl->options.side == WOLFSSL_SERVER_END)
-        return 1;
-    return 0;
+    return 1;
 }
 
 /* Store the renewed dates of this handshake on the cached chain CAs, then free
@@ -11251,20 +11247,15 @@ void wolfssl_local_CommitChainCADates(WOLFSSL* ssl)
     for (entry = ssl->chainCaDates; entry != NULL; entry = entry->next) {
         if (entry->waived || !entry->store)
             continue;
-        if (wolfssl_local_SetChainCAValidity(SSL_CM(ssl), entry->hash,
-                entry->keyHash, &entry->validity) != 0) {
-            WOLFSSL_MSG("Could not store dates of renewed chain CA");
-        }
-        if (entry->der != NULL &&
-                wolfssl_local_ReplaceChainCACert(SSL_CM(ssl), entry->hash,
-                    entry->keyHash, entry->der, entry->derSz,
+        if (wolfssl_local_StoreChainCARenewal(SSL_CM(ssl), entry->hash,
+                entry->keyHash, &entry->validity, entry->der, entry->derSz,
 #if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
-                    entry->haveSerial ? entry->serialHash : NULL
+                entry->haveSerial ? entry->serialHash : NULL
 #else
-                    NULL
+                NULL
 #endif
-                    ) != 0) {
-            WOLFSSL_MSG("Could not store renewed chain CA certificate");
+                ) != 0) {
+            WOLFSSL_MSG("Could not store renewed chain CA");
         }
     }
     wolfssl_local_FreeChainCADates(ssl);
@@ -18233,14 +18224,8 @@ static int DoVerifyCallbackIssuer(WOLFSSL* ssl, ProcPeerCertArgs* args,
         return 0;
 #endif
     ca = dCert->ca;
-    if (ca == NULL || ca->derCert == NULL || dCert->selfSigned)
+    if (ca == NULL || dCert->selfSigned)
         return 0;
-    if (certIdx + 1 < args->totalCerts) {
-        next = &args->certs[certIdx + 1];
-        if (next->length == ca->derCert->length &&
-                XMEMCMP(next->buffer, ca->derCert->buffer, next->length) == 0)
-            return 0;
-    }
     if (ssl->verifyCallback == NULL
 #if defined(WOLFSSL_LOCAL_X509_STORE) && \
     (defined(OPENSSL_ALL) || defined(WOLFSSL_QT))
@@ -18249,13 +18234,36 @@ static int DoVerifyCallbackIssuer(WOLFSSL* ssl, ProcPeerCertArgs* args,
             ) {
         return 0;
     }
-    args->issuerReported = (byte)(certIdx + 1);
+    {
+        byte* derCopy = NULL;
+        word32 derCopySz = 0;
+        int copyRet = wolfssl_local_CopySignerDer(SSL_CM(ssl), ca, &derCopy,
+            &derCopySz);
 
-    WC_ALLOC_VAR_EX(issuer, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
-        return MEMORY_E);
-    InitDecodedCert(issuer, ca->derCert->buffer, ca->derCert->length,
-        ssl->heap);
-    ret = ParseCert(issuer, CA_TYPE, NO_VERIFY, SSL_CM(ssl));
+        /* The copy is taken under the CA lock. A renewal can free the
+         * signer's buffer after the lock is released. */
+        if (copyRet != 0)
+            return copyRet;
+        if (derCopy == NULL)
+            return 0;
+        if (certIdx + 1 < args->totalCerts) {
+            next = &args->certs[certIdx + 1];
+            if (next->length == derCopySz &&
+                    XMEMCMP(next->buffer, derCopy, next->length) == 0) {
+                XFREE(derCopy, SSL_CM(ssl)->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                return 0;
+            }
+        }
+        args->issuerReported = (byte)(certIdx + 1);
+        WC_ALLOC_VAR_EX(issuer, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
+            {
+                XFREE(derCopy, SSL_CM(ssl)->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                return MEMORY_E;
+            });
+        InitDecodedCert(issuer, derCopy, derCopySz, ssl->heap);
+        ret = ParseCert(issuer, CA_TYPE, NO_VERIFY, SSL_CM(ssl));
+        XFREE(derCopy, SSL_CM(ssl)->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
     if (ret == 0) {
         args->dCert = issuer;
         args->certIdx = certIdx + 1;
@@ -22800,6 +22808,13 @@ int DoFinished(WOLFSSL* ssl, const byte* input, word32* inOutIdx, word32 size,
     *inOutIdx += size;
 
     if (ssl->options.side == WOLFSSL_CLIENT_END) {
+#ifdef WOLFSSL_CHAIN_CA_DATES
+        /* Finished authenticated the server. Store renewed dates now.
+         * A failure before this leaves the cached dates unchanged. */
+        if (sniff == NO_SNIFF && !IsAtLeastTLSv1_3(ssl->version) &&
+                !wolfssl_local_ChainCADatesAwaitStatus(ssl))
+            wolfssl_local_CommitChainCADates(ssl);
+#endif
         ssl->options.serverState = SERVER_FINISHED_COMPLETE;
 #ifdef OPENSSL_EXTRA
         ssl->cbmode = WOLFSSL_CB_MODE_WRITE;

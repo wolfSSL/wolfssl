@@ -179,26 +179,35 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
     /* populate issuer with Signer DER. A signer restored from a cert cache
      * (cm_restore_cert_row()) carries no DER, so fall back to the empty
      * certificate below rather than dereferencing NULL. */
-    if (ret == WOLFSSL_SUCCESS && ca->derCert != NULL &&
-            ca->derCert->buffer != NULL) {
-        if (x509ParseCertCM(cert, ca->derCert->buffer, ca->derCert->length,
-                cm) != 0) {
+    if (ret == WOLFSSL_SUCCESS && ca != NULL) {
+        byte* derCopy = NULL;
+        word32 derCopySz = 0;
+        int copied = 0;
+
+        if (wolfssl_local_CopySignerDer(cm, ca, &derCopy, &derCopySz) != 0)
             ret = WOLFSSL_FATAL_ERROR;
-        }
-        else {
-            *issuer = wolfSSL_X509_new_ex(cm->heap);
-            if (*issuer == NULL) {
+        else if (derCopy != NULL) {
+            copied = 1;
+            if (x509ParseCertCM(cert, derCopy, derCopySz, cm) != 0)
                 ret = WOLFSSL_FATAL_ERROR;
-            }
-            else if (CopyDecodedToX509(*issuer, cert) != 0) {
-                wolfSSL_X509_free(*issuer);
-                *issuer = NULL;
-                ret = WOLFSSL_FATAL_ERROR;
-            }
         }
-        FreeDecodedCert(cert);
-        WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
-        return ret;
+        XFREE(derCopy, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        if (copied || ret != WOLFSSL_SUCCESS) {
+            if (ret == WOLFSSL_SUCCESS) {
+                *issuer = wolfSSL_X509_new_ex(cm->heap);
+                if (*issuer == NULL) {
+                    ret = WOLFSSL_FATAL_ERROR;
+                }
+                else if (CopyDecodedToX509(*issuer, cert) != 0) {
+                    wolfSSL_X509_free(*issuer);
+                    *issuer = NULL;
+                    ret = WOLFSSL_FATAL_ERROR;
+                }
+            }
+            FreeDecodedCert(cert);
+            WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
+            return ret;
+        }
     }
 #endif
     WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
