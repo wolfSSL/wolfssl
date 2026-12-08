@@ -281,15 +281,22 @@ static void emu_put_be32(byte* p, word32 v)
     p[3] = (byte)v;
 }
 
-/* Save software digest words as emulated state. Whole blocks leave no data
- * buffered; final data already includes padding, so the digest is the state
- * converted to big-endian. */
+static word32 emu_get_be32(const byte* p)
+{
+    return ((word32)p[0] << 24) | ((word32)p[1] << 16) | ((word32)p[2] << 8) |
+           (word32)p[3];
+}
+
+/* Like the engine, save state as big-endian words. Whole blocks leave no data
+ * buffered; final data already includes padding, so the digest is the
+ * leading outSz bytes of the state. */
 int wc_CracenHw_Hash(word32 algo, const byte* state, word32 stateSz,
     const byte* data, word32 dataSz, byte* out, word32 outSz, int final)
 {
     int    ret = 0;
     word32 i;
 
+    (void)final;
     if (!gShimInit)
         return BAD_STATE_E;
     if (out == NULL || (dataSz == 0 && state == NULL) || (dataSz & 3) != 0)
@@ -303,18 +310,15 @@ int wc_CracenHw_Hash(word32 algo, const byte* state, word32 stateSz,
             if (stateSz != WC_SHA_DIGEST_SIZE || (dataSz % WC_SHA_BLOCK_SIZE) != 0)
                 return BAD_FUNC_ARG;
             ret = wc_InitSha_ex(&sha, NULL, INVALID_DEVID);
-            if (ret == 0 && state != NULL)
-                XMEMCPY(sha.digest, state, stateSz);
+            if (ret == 0 && state != NULL) {
+                for (i = 0; i < stateSz / 4; i++)
+                    sha.digest[i] = emu_get_be32(state + 4 * i);
+            }
             if (ret == 0 && dataSz > 0)
                 ret = wc_ShaUpdate(&sha, data, dataSz);
             if (ret == 0) {
-                if (final) {
-                    for (i = 0; i < outSz / 4; i++)
-                        emu_put_be32(out + 4 * i, sha.digest[i]);
-                }
-                else {
-                    XMEMCPY(out, sha.digest, stateSz);
-                }
+                for (i = 0; i < outSz / 4; i++)
+                    emu_put_be32(out + 4 * i, sha.digest[i]);
             }
             wc_ShaFree(&sha);
             break;
@@ -338,18 +342,15 @@ int wc_CracenHw_Hash(word32 algo, const byte* state, word32 stateSz,
                 };
                 XMEMCPY(sha.digest, iv224, sizeof(iv224));
             }
-            if (ret == 0 && state != NULL)
-                XMEMCPY(sha.digest, state, stateSz);
+            if (ret == 0 && state != NULL) {
+                for (i = 0; i < stateSz / 4; i++)
+                    sha.digest[i] = emu_get_be32(state + 4 * i);
+            }
             if (ret == 0 && dataSz > 0)
                 ret = wc_Sha256Update(&sha, data, dataSz);
             if (ret == 0) {
-                if (final) {
-                    for (i = 0; i < outSz / 4; i++)
-                        emu_put_be32(out + 4 * i, sha.digest[i]);
-                }
-                else {
-                    XMEMCPY(out, sha.digest, stateSz);
-                }
+                for (i = 0; i < outSz / 4; i++)
+                    emu_put_be32(out + 4 * i, sha.digest[i]);
             }
             wc_Sha256Free(&sha);
             break;
@@ -374,8 +375,12 @@ int wc_CracenHw_Hash(word32 algo, const byte* state, word32 stateSz,
     #else
                 return BAD_FUNC_ARG;
     #endif
-            if (ret == 0 && state != NULL)
-                XMEMCPY(sha.digest, state, stateSz);
+            if (ret == 0 && state != NULL) {
+                for (i = 0; i < stateSz / 8; i++) {
+                    sha.digest[i] = ((word64)emu_get_be32(state + 8 * i) << 32) |
+                                    emu_get_be32(state + 8 * i + 4);
+                }
+            }
             if (ret == 0 && dataSz > 0) {
     #ifdef WOLFSSL_SHA384
                 if (algo == WC_CM_HASH_ALGO_SHA384)
@@ -389,14 +394,9 @@ int wc_CracenHw_Hash(word32 algo, const byte* state, word32 stateSz,
     #endif
             }
             if (ret == 0) {
-                if (final) {
-                    for (i = 0; i < outSz / 8; i++) {
-                        emu_put_be32(out + 8 * i, (word32)(sha.digest[i] >> 32));
-                        emu_put_be32(out + 8 * i + 4, (word32)sha.digest[i]);
-                    }
-                }
-                else {
-                    XMEMCPY(out, sha.digest, stateSz);
+                for (i = 0; i < outSz / 8; i++) {
+                    emu_put_be32(out + 8 * i, (word32)(sha.digest[i] >> 32));
+                    emu_put_be32(out + 8 * i + 4, (word32)sha.digest[i]);
                 }
             }
     #ifdef WOLFSSL_SHA384
