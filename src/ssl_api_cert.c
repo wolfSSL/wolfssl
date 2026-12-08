@@ -35,12 +35,14 @@
  * @param [in] ctx  The SSL/TLS CTX object.
  * @param [in] req  1 to indicate required and 0 when not.
  * @return  0 on success.
- * @return  BAD_FUNC_ARG when ctx is NULL.
+ * @return  BAD_FUNC_ARG when ctx is NULL or req is not 0 or 1.
  * @return  SIDE_ERROR when not a server.
  */
 int wolfSSL_CTX_mutual_auth(WOLFSSL_CTX* ctx, int req)
 {
     if (ctx == NULL)
+        return BAD_FUNC_ARG;
+    if ((req != 0) && (req != 1))
         return BAD_FUNC_ARG;
     /* Mutual authentication is a server-side only setting. */
     if (ctx->method->side != WOLFSSL_SERVER_END)
@@ -62,12 +64,14 @@ int wolfSSL_CTX_mutual_auth(WOLFSSL_CTX* ctx, int req)
  * @param [in, out] ssl  SSL/TLS object.
  * @param [in]      req  1 to indicate required and 0 when not.
  * @return  0 on success.
- * @return  BAD_FUNC_ARG when ssl is NULL.
+ * @return  BAD_FUNC_ARG when ssl is NULL or req is not 0 or 1.
  * @return  SIDE_ERROR when not a server
  */
 int wolfSSL_mutual_auth(WOLFSSL* ssl, int req)
 {
     if (ssl == NULL)
+        return BAD_FUNC_ARG;
+    if ((req != 0) && (req != 1))
         return BAD_FUNC_ARG;
     /* Mutual authentication is a server-side only setting. */
     if (ssl->options.side != WOLFSSL_SERVER_END)

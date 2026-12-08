@@ -2724,6 +2724,15 @@ int test_wolfSSL_mutual_auth(void)
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
+    /* Only 0 and 1 are accepted, and a rejected value changes nothing. */
+    ExpectIntEQ(wolfSSL_CTX_mutual_auth(ctx, 2),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_mutual_auth(ssl, 2), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(ctx->mutualAuth, 0);
+    ExpectIntEQ(ctx->verifyPeer, 0);
+    ExpectIntEQ(ssl->options.mutualAuth, 0);
+    ExpectIntEQ(ssl->options.verifyPeer, 0);
+
     ExpectIntEQ(wolfSSL_CTX_mutual_auth(ctx, 1), 0);
     ExpectIntEQ(wolfSSL_mutual_auth(ssl, 1), 0);
     /* Requiring the certificate asks for it and sets nothing else. */
