@@ -19240,10 +19240,21 @@ static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
     Signer* ca = args->dCert->ca;
     /* End loop if no more issuers found or if we have
      * found a self signed cert (ca == prev) */
-    for (; ret == 0 && ca != NULL && ca != prev;
-            prev = ca, ca = GetCAByName(cm, ca->issuerNameHash)) {
-        ret = CheckCertCRL_ex(cm, ca->issuerNameHash, NULL, 0,
-                ca->serialHash, NULL, 0, NULL, ssl->waivedCAs);
+    for (; ret == 0 && ca != NULL && ca != prev; ) {
+        byte serialCopy[SIGNER_DIGEST_SIZE];
+        byte issuerHash[SIGNER_DIGEST_SIZE];
+
+        /* A renewal writes serialHash under this lock. Copy it before
+         * the CRL lookup so the hash cannot tear. */
+        if (wc_LockMutex(&cm->caLock) != 0) {
+            ret = BAD_MUTEX_E;
+            break;
+        }
+        XMEMCPY(serialCopy, ca->serialHash, SIGNER_DIGEST_SIZE);
+        XMEMCPY(issuerHash, ca->issuerNameHash, SIGNER_DIGEST_SIZE);
+        wc_UnLockMutex(&cm->caLock);
+        ret = CheckCertCRL_ex(cm, issuerHash, NULL, 0,
+                serialCopy, NULL, 0, NULL, ssl->waivedCAs);
     #ifdef WOLFSSL_NONBLOCK_OCSP
         if (ret == WC_NO_ERR_TRACE(OCSP_WANT_READ))
             break;
@@ -19255,6 +19266,8 @@ static int ProcessPeerCertsChainCRLCheck(WOLFSSL* ssl, ProcPeerCertArgs* args)
             WOLFSSL_MSG("\tCRL check not ok");
             break;
         }
+        prev = ca;
+        ca = GetCAByName(cm, issuerHash);
     }
     return ret;
 }
@@ -23278,6 +23291,10 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                     else {
                         TLSX_CSR2_ClearPendingCA(ssl);
                     }
+                    /* The staple was missing and the fallback finished.
+                     * Finished can store a renewed chain CA. A lookup
+                     * that still wants to read keeps the flag. */
+                    ssl->status_request_v2 = 0;
                 }
 #endif
             #ifdef WOLFSSL_NONBLOCK_OCSP

@@ -5194,10 +5194,6 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         WOLFSSL_CERT_MANAGER* cm, const byte* hash, const byte* keyHash,
         const SignerValidity* validity, const byte* der, word32 derSz,
         const byte* serialHash);
-    /* Copy signer->derCert under the CA lock. *der is NULL when the
-     * signer has no certificate. The caller frees *der. */
-    WOLFSSL_LOCAL int wolfssl_local_CopySignerDer(WOLFSSL_CERT_MANAGER* cm,
-        const Signer* signer, byte** der, word32* derSz);
     WOLFSSL_LOCAL int wolfssl_local_PublishChainCA(WOLFSSL_CERT_MANAGER* cm,
         const byte* hash, const DecodedCert* cert);
     WOLFSSL_LOCAL int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
@@ -5217,6 +5213,11 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_LOCAL int wolfssl_local_ChainCADatesAwaitStatus(
         const WOLFSSL* ssl);
 #endif
+    /* Copy signer->derCert under the CA lock. Date checking is not
+     * required. *der is NULL when the signer has no certificate. The
+     * caller frees *der. */
+    WOLFSSL_LOCAL int wolfssl_local_CopySignerDer(WOLFSSL_CERT_MANAGER* cm,
+        const Signer* signer, byte** der, word32* derSz);
 #ifdef WOLFSSL_TRUST_PEER_CERT
     WOLFSSL_LOCAL
     int AddTrustedPeer(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int verify);

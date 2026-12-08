@@ -203,9 +203,12 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
                     ret = WOLFSSL_FATAL_ERROR;
                 }
             }
-            /* CopyDecodedToX509 reads cert->source, which is this copy. */
+            /* CopyDecodedToX509 reads cert->source, which is this copy.
+             * The first parse was already freed. Free this parse only
+             * when it ran. A failed copy must not free it again. */
             XFREE(derCopy, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
-            FreeDecodedCert(cert);
+            if (copied)
+                FreeDecodedCert(cert);
             WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
             return ret;
         }
@@ -831,6 +834,9 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx, int* cbRejected,
 #endif
     WOLFSSL_ENTER("X509StoreVerifyCert");
 
+#ifndef WOLFSSL_CHAIN_CA_DATES
+    (void)chainIssuer;
+#endif
     *cbRejected = 0;
 
     if (ctx->current_cert != NULL && ctx->current_cert->derCert != NULL) {

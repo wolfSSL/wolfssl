@@ -3015,6 +3015,11 @@ int wolfssl_local_VerifyErrOverridable(int err)
 }
 
 #ifdef WOLFSSL_CHAIN_CA_DATES
+/* retype is 1 when loading a chain CA may change a user CA of the same key. */
+static int cm_store_chain_ca_renewal(WOLFSSL_CERT_MANAGER* cm,
+    const byte* hash, const byte* keyHash, const SignerValidity* validity,
+    const byte* der, word32 derSz, const byte* serialHash, int retype);
+
 /* Find the signer that AddCA() filed under hash. Call with caLock held. */
 static Signer* cm_find_signer_locked(WOLFSSL_CERT_MANAGER* cm,
     const byte* hash)
@@ -3368,6 +3373,10 @@ int wolfssl_local_PublishChainCA(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
     int ret;
     byte keyHash[KEYID_SIZE];
     SignerValidity validity;
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+    byte serialHashBuf[SIGNER_DIGEST_SIZE];
+#endif
+    const byte* serialHash = NULL;
 
     if (cm == NULL || hash == NULL || cert == NULL ||
             cert->publicKey == NULL)
@@ -3378,22 +3387,32 @@ int wolfssl_local_PublishChainCA(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
         ret = CalcHashId(cert->publicKey, cert->pubKeySize, keyHash);
     if (ret != 0)
         return ret;
+#if defined(WOLFSSL_AKID_NAME) || defined(HAVE_CRL)
+    /* The loader used to keep the old serial. CRL checks then missed a
+     * revocation of the renewed certificate. */
+    if (cert->serialSz > 0 &&
+            CalcHashId(cert->serial, (word32)cert->serialSz,
+                serialHashBuf) == 0)
+        serialHash = serialHashBuf;
+#endif
     /* Same rule as a handshake renewal. A different authorization must
      * not keep the old restrictions with the new dates. */
     ret = wolfssl_local_IsChainCARenewal(cm, hash, keyHash, cert, &validity);
     if (ret < 0)
         return ret;
-    if (ret != 1)
+    if (ret == 2)
         return 0;
-    return wolfssl_local_StoreChainCARenewal(cm, hash, keyHash, &validity,
-        cert->source, cert->maxIdx, NULL);
+    /* ret == 0 is not a renewal. An explicit chain-CA load of a cached
+     * trust anchor or user intermediate still changes that type. */
+    return cm_store_chain_ca_renewal(cm, hash, keyHash, &validity,
+        cert->source, cert->maxIdx, serialHash, ret == 0);
 }
 
 /* Publish dates, the certificate, and the serial under one lock.
  * Allocations happen first. A failure leaves the cached CA unchanged. */
-int wolfssl_local_StoreChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
+static int cm_store_chain_ca_renewal(WOLFSSL_CERT_MANAGER* cm,
     const byte* hash, const byte* keyHash, const SignerValidity* validity,
-    const byte* der, word32 derSz, const byte* serialHash)
+    const byte* der, word32 derSz, const byte* serialHash, int retype)
 {
     Signer* signer;
     SignerValidity* freshVal = NULL;
@@ -3434,14 +3453,37 @@ int wolfssl_local_StoreChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
         return BAD_MUTEX_E;
     }
     signer = cm_find_signer_locked(cm, hash);
-    if (signer == NULL || signer->type != WOLFSSL_CHAIN_CA ||
-            !cm_signer_key_is(signer, keyHash)) {
+    if (signer == NULL || !cm_signer_key_is(signer, keyHash)) {
         wc_UnLockMutex(&cm->caLock);
         XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
 #ifdef WOLFSSL_SIGNER_DER_CERT
         FreeDer(&freshDer);
 #endif
-        return ASN_NO_SIGNER_E;
+        /* A chain-CA load of a missing signer already inserted it. */
+        return retype ? 0 : ASN_NO_SIGNER_E;
+    }
+    if (signer->type != WOLFSSL_CHAIN_CA) {
+        /* The requested type is a chain CA. Keep a trust anchor or a
+         * user intermediate only when this is not that request. */
+        if (!retype || (signer->type != WOLFSSL_USER_CA &&
+                signer->type != WOLFSSL_USER_INTER)) {
+            wc_UnLockMutex(&cm->caLock);
+            XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
+#ifdef WOLFSSL_SIGNER_DER_CERT
+            FreeDer(&freshDer);
+#endif
+            return retype ? 0 : ASN_NO_SIGNER_E;
+        }
+        signer->type = WOLFSSL_CHAIN_CA;
+    }
+    else if (retype) {
+        /* Already a chain CA. Renewal stores a changed certificate. */
+        wc_UnLockMutex(&cm->caLock);
+        XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
+#ifdef WOLFSSL_SIGNER_DER_CERT
+        FreeDer(&freshDer);
+#endif
+        return 0;
     }
     oldVal = signer->validity;
     signer->validity = freshVal;
@@ -3470,41 +3512,12 @@ int wolfssl_local_StoreChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
     return 0;
 }
 
-/* Copy the signer's certificate while the CA lock is held. */
-int wolfssl_local_CopySignerDer(WOLFSSL_CERT_MANAGER* cm, const Signer* signer,
-    byte** der, word32* derSz)
+int wolfssl_local_StoreChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
+    const byte* hash, const byte* keyHash, const SignerValidity* validity,
+    const byte* der, word32 derSz, const byte* serialHash)
 {
-#ifdef WOLFSSL_SIGNER_DER_CERT
-    int ret = 0;
-
-    if (der == NULL || derSz == NULL)
-        return BAD_FUNC_ARG;
-    *der = NULL;
-    *derSz = 0;
-    if (cm == NULL || signer == NULL)
-        return BAD_FUNC_ARG;
-    if (wc_LockMutex(&cm->caLock) != 0)
-        return BAD_MUTEX_E;
-    if (signer->derCert != NULL && signer->derCert->buffer != NULL &&
-            signer->derCert->length > 0) {
-        *derSz = signer->derCert->length;
-        *der = (byte*)XMALLOC(*derSz, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
-        if (*der == NULL)
-            ret = MEMORY_E;
-        else
-            XMEMCPY(*der, signer->derCert->buffer, *derSz);
-    }
-    wc_UnLockMutex(&cm->caLock);
-    return ret;
-#else
-    (void)cm;
-    (void)signer;
-    if (der == NULL || derSz == NULL)
-        return BAD_FUNC_ARG;
-    *der = NULL;
-    *derSz = 0;
-    return 0;
-#endif
+    return cm_store_chain_ca_renewal(cm, hash, keyHash, validity, der, derSz,
+        serialHash, 0);
 }
 
 /* These results still allow the walk over cached chain CAs. A missing issuer
@@ -3731,6 +3744,44 @@ int wolfssl_local_IsChainCAPathDate(WOLFSSL_CERT_MANAGER* cm,
 #endif
 }
 #endif /* WOLFSSL_CHAIN_CA_DATES */
+
+/* Copy the signer's certificate while the CA lock is held.
+ * Issuer lookup calls this with date checking compiled out. */
+int wolfssl_local_CopySignerDer(WOLFSSL_CERT_MANAGER* cm, const Signer* signer,
+    byte** der, word32* derSz)
+{
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    int ret = 0;
+
+    if (der == NULL || derSz == NULL)
+        return BAD_FUNC_ARG;
+    *der = NULL;
+    *derSz = 0;
+    if (cm == NULL || signer == NULL)
+        return BAD_FUNC_ARG;
+    if (wc_LockMutex(&cm->caLock) != 0)
+        return BAD_MUTEX_E;
+    if (signer->derCert != NULL && signer->derCert->buffer != NULL &&
+            signer->derCert->length > 0) {
+        *derSz = signer->derCert->length;
+        *der = (byte*)XMALLOC(*derSz, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        if (*der == NULL)
+            ret = MEMORY_E;
+        else
+            XMEMCPY(*der, signer->derCert->buffer, *derSz);
+    }
+    wc_UnLockMutex(&cm->caLock);
+    return ret;
+#else
+    (void)cm;
+    (void)signer;
+    if (der == NULL || derSz == NULL)
+        return BAD_FUNC_ARG;
+    *der = NULL;
+    *derSz = 0;
+    return 0;
+#endif
+}
 
 #ifdef WOLFSSL_TRUST_PEER_CERT
 /* use the first 32 bits of the digest as the table row */
