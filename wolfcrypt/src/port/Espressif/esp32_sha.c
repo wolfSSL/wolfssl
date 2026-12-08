@@ -987,6 +987,8 @@ static int esp_sha224_read_state(WC_ESP32SHA* ctx, word32* state)
     #define WC_ESP_SHA_IDF_MAX_BLOCKS 64
 #endif
 
+#define WC_ESP_SHA_IDF_BLOCK_SIZE 64
+
 /*
 ** Hash [len] bytes of whole 64-byte blocks, taking the ESP-IDF SHA/AES lock
 ** once per WC_ESP_SHA_IDF_MAX_BLOCKS blocks. The intermediate digest is
@@ -997,7 +999,7 @@ static int esp_sha_idf_blocks(WC_ESP32SHA* ctx, word32* digest,
 {
     int ret = ESP_OK;
     size_t stateWords;
-    word32 aligned[WC_SHA256_BLOCK_SIZE / sizeof(word32)];
+    word32 aligned[WC_ESP_SHA_IDF_BLOCK_SIZE / sizeof(word32)];
     int usedAligned = 0;
     word32 nBlocks;
     word32 i;
@@ -1019,10 +1021,10 @@ static int esp_sha_idf_blocks(WC_ESP32SHA* ctx, word32* digest,
             return ESP_FAIL;
     }
 
-    while ((ret == ESP_OK) && (len >= WC_SHA256_BLOCK_SIZE)) {
+    while ((ret == ESP_OK) && (len >= WC_ESP_SHA_IDF_BLOCK_SIZE)) {
         byte first = ctx->isfirstblock;
 
-        nBlocks = len / WC_SHA256_BLOCK_SIZE;
+        nBlocks = len / WC_ESP_SHA_IDF_BLOCK_SIZE;
         if (nBlocks > WC_ESP_SHA_IDF_MAX_BLOCKS) {
             nBlocks = WC_ESP_SHA_IDF_MAX_BLOCKS;
         }
@@ -1038,7 +1040,7 @@ static int esp_sha_idf_blocks(WC_ESP32SHA* ctx, word32* digest,
             const void* block = data;
 
             if (((wc_ptr_t)data % sizeof(word32)) != 0) {
-                XMEMCPY(aligned, data, WC_SHA256_BLOCK_SIZE);
+                XMEMCPY(aligned, data, WC_ESP_SHA_IDF_BLOCK_SIZE);
                 block = aligned;
                 usedAligned = 1;
             }
@@ -1049,10 +1051,11 @@ static int esp_sha_idf_blocks(WC_ESP32SHA* ctx, word32* digest,
                 }
             }
             sha_hal_hash_block(ctx->sha_type, block,
-                               WC_SHA256_BLOCK_SIZE / sizeof(word32), first);
+                               WC_ESP_SHA_IDF_BLOCK_SIZE / sizeof(word32),
+                               first);
             first = 0;
-            data += WC_SHA256_BLOCK_SIZE;
-            len  -= WC_SHA256_BLOCK_SIZE;
+            data += WC_ESP_SHA_IDF_BLOCK_SIZE;
+            len  -= WC_ESP_SHA_IDF_BLOCK_SIZE;
         }
 
         if (ret == ESP_OK) {
