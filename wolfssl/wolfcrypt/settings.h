@@ -465,6 +465,15 @@
         #define WC_USE_DEVID WOLFSSL_NXP_ELE_DEVID
     #endif
 #endif
+/* NXP CSEc (SHE) engine on S32K14x / MCXE24x: a crypto callback device. */
+#ifdef WOLFSSL_NXP_CSEC
+    #ifndef WOLF_CRYPTO_CB
+        #define WOLF_CRYPTO_CB
+    #endif
+    #ifndef WOLFSSL_NXP_CSEC_DEVID
+        #define WOLFSSL_NXP_CSEC_DEVID 0x43534543 /* "CSEC" */
+    #endif
+#endif
 
 /* SE Manager context members are embedded in the public Aes, ecc_key and
  * wc_Sha* structs. Both SiLabs ports need them, so gate those members on this
