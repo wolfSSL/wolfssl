@@ -3383,6 +3383,10 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
 #endif
 
 #ifdef WOLFSSL_ASYNC_CRYPT
+    if (wolfssl_local_AsyncSlotBusy(ssl, &ssl->decrypt)) {
+        WOLFSSL_MSG("Other async operation pending, finish it before reading");
+        return WC_PENDING_E;
+    }
     ret = wolfSSL_AsyncPop(ssl, &ssl->decrypt.state);
     if (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E)) {
         /* check for still pending */
@@ -3607,6 +3611,9 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
        default:
             break;
     }
+
+    /* Reset state */
+    ssl->decrypt.state = CIPHER_STATE_BEGIN;
 
     if (ret < 0) {
         WOLFSSL_ERROR_VERBOSE(ret);

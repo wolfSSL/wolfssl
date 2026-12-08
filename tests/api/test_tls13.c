@@ -17558,6 +17558,15 @@ static int test_tls13_cryptocb_pend_one(int target, int mutual, int depth)
     struct test_memio_ctx memio;
     const char msg[] = "hello over TLS 1.3";
     char buf[64];
+    /* Record header, then in the clear: the text, the inner content type
+     * (application_data) and zeros in place of the AES-GCM tag. */
+    const byte forged[] = {
+        0x17, 0x03, 0x03, 0x00, 0x17,
+        'f', 'o', 'r', 'g', 'e', 'd', 0x17,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    int err;
     w64wrapper kuCount = w64From32(0, 0);
 #ifdef WOLFSSL_TLS13_IGNORE_AEAD_LIMITS
     w64wrapper limit = TLS13_SEQ_REKEY_LIMIT;
@@ -17710,6 +17719,30 @@ static int test_tls13_cryptocb_pend_one(int target, int mutual, int depth)
     ExpectIntEQ(TestTls13PendRead(ssl_c, buf, (int)sizeof(buf)),
         (int)sizeof(msg));
     ExpectIntEQ(XMEMCMP(buf, msg, sizeof(msg)), 0);
+
+    /* A read during a suspended write waits for the write, then the forged
+     * record fails authentication. */
+    if (target == TEST_TLS13_PEND_AESGCM) {
+        ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(test_memio_inject_message(&memio, 1, (const char*)forged,
+            (int)sizeof(forged)), 0);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(TestTls13PendWrite(ssl_c, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(TestTls13PendRead(ssl_c, buf, (int)sizeof(buf)),
+            WOLFSSL_FATAL_ERROR);
+        /* ssl->error: OPENSSL_EXTRA maps it to WOLFSSL_ERROR_SSL. */
+        err = (ssl_c != NULL) ? ssl_c->error : 0;
+        ExpectTrue((err == WC_NO_ERR_TRACE(VERIFY_MAC_ERROR)) ||
+                   (err == WC_NO_ERR_TRACE(AES_GCM_AUTH_E)) ||
+                   (err == WC_NO_ERR_TRACE(DECRYPT_ERROR)));
+    }
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);

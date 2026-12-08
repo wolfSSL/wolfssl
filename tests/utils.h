@@ -118,6 +118,10 @@ int test_memio_setup_ex(struct test_memio_ctx *ctx,
     method_provider method_c, method_provider method_s,
     byte *caCert, int caCertSz, byte *serverCert, int serverCertSz,
     byte *serverKey, int serverKeySz);
+#ifdef WOLFSSL_ASYNC_CRYPT
+int test_async_write_retry(WOLFSSL* ssl, const char* buf, int sz);
+int test_async_read_retry(WOLFSSL* ssl, char* buf, int sz);
+#endif
 void test_memio_simulate_want_write(struct test_memio_ctx *ctx, int is_client,
         int enable);
 void test_memio_clear_buffer(struct test_memio_ctx *ctx, int is_client);
