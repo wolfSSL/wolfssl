@@ -4549,7 +4549,8 @@ static int test_eku_gen_ca(byte* out, int outMax, RsaKey* subjKey,
     return ret;
 }
 
-#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(IGNORE_NAME_CONSTRAINTS)
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID) && \
+    !defined(IGNORE_NAME_CONSTRAINTS)
 /* Build a CA signed by issuerKey. The issuer name comes from nameDer and the
  * authority key id comes from akidDer. Those two certificates differ, so the
  * issuer name does not name the key that signed this certificate. With
@@ -4590,7 +4591,7 @@ static int test_eku_gen_ca_split_issuer(byte* out, int outMax, RsaKey* subjKey,
 #endif
     return ret;
 }
-#endif /* WOLFSSL_ALLOW_AKID_SKID_MATCH && !IGNORE_NAME_CONSTRAINTS */
+#endif /* WOLFSSL_ALLOW_AKID_SKID_MATCH && !NO_SKID && !IGNORE_NAME_CONSTRAINTS */
 
 #if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
 /* Self-signed CA whose authority key id equals its subject key id.
@@ -5299,7 +5300,8 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     }
 #endif
 
-#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(IGNORE_NAME_CONSTRAINTS)
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID) && \
+    !defined(IGNORE_NAME_CONSTRAINTS)
     /* The middle CA names the root as its issuer and carries the parent's
      * subject key id. The parent is codeSigning. The walk must follow that
      * key id and reject the parent. IGNORE_NAME_CONSTRAINTS checks only the

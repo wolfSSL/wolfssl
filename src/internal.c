@@ -19298,21 +19298,18 @@ static int RememberWaivedCaEku(WOLFSSL* ssl, const DecodedCert* cert)
     return 0;
 }
 
-/* Same record as RememberWaivedCaEku(), taken from the signer the issuer
- * walk rejected. The walk then continues at that signer's parent. */
-static int RememberWaivedSigner(WOLFSSL* ssl, const Signer* ca)
+/* Copy the identity of the rejected signer. The verify callback
+ * can unload the certificate manager and free ca before that record is
+ * made. *have is 1 when entry holds an identity. */
+static int EkuSnapshotSigner(const Signer* ca, struct EkuWaivedCa* entry,
+    int* have)
 {
-    struct EkuWaivedCa* entry;
     int ret;
 
+    *have = 0;
+    XMEMSET(entry, 0, sizeof(*entry));
     if (ca == NULL || ca->publicKey == NULL)
         return 0;
-
-    entry = (struct EkuWaivedCa*)XMALLOC(sizeof(struct EkuWaivedCa), ssl->heap,
-        DYNAMIC_TYPE_TMP_BUFFER);
-    if (entry == NULL)
-        return MEMORY_E;
-    XMEMSET(entry, 0, sizeof(*entry));
 #ifndef NO_SKID
     XMEMCPY(entry->hash, ca->subjectKeyIdHash, SIGNER_DIGEST_SIZE);
 #else
@@ -19320,25 +19317,51 @@ static int RememberWaivedSigner(WOLFSSL* ssl, const Signer* ca)
 #endif
     XMEMCPY(entry->nameHash, ca->subjectNameHash, SIGNER_DIGEST_SIZE);
     ret = CalcHashId(ca->publicKey, ca->pubKeySize, entry->keyHash);
-    if (ret != 0) {
-        XFREE(entry, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    if (ret != 0)
         return ret;
-    }
 #ifdef WOLFSSL_SIGNER_DER_CERT
     if (ca->derCert != NULL && ca->derCert->buffer != NULL &&
             ca->derCert->length > 0) {
         ret = CalcHashId(ca->derCert->buffer, ca->derCert->length,
             entry->certHash);
-        if (ret != 0) {
-            XFREE(entry, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        if (ret != 0)
             return ret;
-        }
         entry->haveCertHash = 1;
     }
 #endif
+    *have = 1;
+    return 0;
+}
+
+/* Link a snapshot taken before the verify callback. */
+static int EkuLinkSnapshot(WOLFSSL* ssl, const struct EkuWaivedCa* src)
+{
+    struct EkuWaivedCa* entry;
+
+    entry = (struct EkuWaivedCa*)XMALLOC(sizeof(struct EkuWaivedCa), ssl->heap,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (entry == NULL)
+        return MEMORY_E;
+    XMEMCPY(entry, src, sizeof(*entry));
     entry->next = ssl->ekuWaived;
     ssl->ekuWaived = entry;
     return 0;
+}
+
+/* The callback may have freed the issuer. Find it again from the
+ * certificate's own issuer identifiers. */
+static void EkuResolveLeafIssuer(WOLFSSL* ssl, DecodedCert* cert)
+{
+    if (cert == NULL)
+        return;
+#ifndef NO_SKID
+    if (cert->extAuthKeyIdSet)
+        cert->ca = GetCA(SSL_CM(ssl), (byte*)cert->extAuthKeyId);
+    else
+        cert->ca = GetCAByName(SSL_CM(ssl), cert->issuerHash);
+#else
+    cert->ca = GetCA(SSL_CM(ssl), cert->issuerHash);
+#endif
 }
 
 /* 1 when this handshake already accepted ca's purpose error. */
@@ -22216,7 +22239,15 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 DecodedCert* issuer = NULL;
             #endif
 
+                struct EkuWaivedCa snap;
+                int haveSnap = 0;
+
                 ssl->ekuIssuerRet = 0;
+                /* Take the identity before the callback. UnloadCAs() in
+                 * that callback frees ca. */
+                ret = EkuSnapshotSigner(ca, &snap, &haveSnap);
+                if (ret != 0)
+                    break;
                 /* Report the rejecting CA at its depth. The leaf stays out
                  * of this callback unless this CA's encoding can be shown. */
                 args->certIdx = ssl->ekuIssuerDepth;
@@ -22253,12 +22284,16 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     XFREE(issuer, ssl->heap, DYNAMIC_TYPE_DCERT);
                 }
             #endif
-                if (ret != 0 || ca == NULL)
-                    break;
-                /* This CA is accepted. Check the next ancestor. */
-                ret = RememberWaivedSigner(ssl, ca);
                 if (ret != 0)
                     break;
+                /* This CA is accepted. Record the snapshot, then resolve
+                 * the issuer again. The callback may have freed ca. */
+                if (haveSnap) {
+                    ret = EkuLinkSnapshot(ssl, &snap);
+                    if (ret != 0)
+                        break;
+                }
+                EkuResolveLeafIssuer(ssl, savedCert);
                 ekuRet = CheckPeerIssuerEku(ssl, args);
                 if (ekuRet != 0) {
                     WOLFSSL_ERROR_VERBOSE(ekuRet);
