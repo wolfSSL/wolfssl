@@ -17886,6 +17886,10 @@ static WC_INLINE int IsSigAlgoNoParams(word32 algoOID)
               || (algoOID == XMSSk)
               || (algoOID == XMSSMTk)
         #endif
+        #ifdef WOLFSSL_MTC
+              /* id-alg-mtcProof has no params, see draft-08, section 6.2 */
+              || (algoOID == CTC_MTC_PROOF)
+        #endif
     );
 }
 
