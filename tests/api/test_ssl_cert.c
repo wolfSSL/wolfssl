@@ -377,6 +377,213 @@ int test_wolfSSL_get_verify_callback(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+static int test_verify_depth_ctx = -1; /* CTX verify depth, -1 for default */
+static int test_verify_depth_ssl = -1; /* SSL verify depth, -1 for CTX's */
+
+static int test_verify_depth_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, myVerify);
+    if (test_verify_depth_ctx >= 0)
+        wolfSSL_CTX_set_verify_depth(ctx, test_verify_depth_ctx);
+    return TEST_SUCCESS;
+}
+
+static int test_verify_depth_ssl_ready(WOLFSSL* ssl)
+{
+    if (test_verify_depth_ssl >= 0)
+        wolfSSL_set_verify_depth(ssl, test_verify_depth_ssl);
+    return TEST_SUCCESS;
+}
+
+/* Run a handshake whose client verifies the server's single cert with the
+ * given verify depths and myVerify action. A depth of -1 keeps the default.
+ * Returns the handshake result, with the return codes and last errors of
+ * both sides in client and server. */
+static int test_verify_depth_run(int ctxDepth, int sslDepth, int action,
+    test_ssl_cbf* client, test_ssl_cbf* server)
+{
+    int ret;
+
+    XMEMSET(client, 0, sizeof(*client));
+    XMEMSET(server, 0, sizeof(*server));
+#ifdef WOLFSSL_TLS13
+    client->method = wolfTLSv1_3_client_method;
+#endif
+    client->ctx_ready = test_verify_depth_ctx_ready;
+    client->ssl_ready = test_verify_depth_ssl_ready;
+    test_verify_depth_ctx = ctxDepth;
+    test_verify_depth_ssl = sslDepth;
+    myVerifyAction = action;
+
+    ret = test_wolfSSL_client_server_nofail_memio(client, server, NULL);
+
+    test_verify_depth_ctx = -1;
+    test_verify_depth_ssl = -1;
+    myVerifyAction = VERIFY_OVERRIDE_ERROR;
+    return ret;
+}
+#endif
+
+/* The verify depth is equal to the peer chain. */
+int test_wolfSSL_CTX_verifyDepth_ServerClient_1(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    test_ssl_cbf client_cbf;
+    test_ssl_cbf server_cbf;
+
+    ExpectIntEQ(test_verify_depth_run(2, -1, VERIFY_USE_PREVERIFY,
+        &client_cbf, &server_cbf), TEST_SUCCESS);
+    ExpectIntEQ(client_cbf.return_code, TEST_SUCCESS);
+    ExpectIntEQ(server_cbf.return_code, TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The verify depth is zero and the peer chain is two certs. The verify
+ * result is MAX_CHAIN_ERROR, but the callback overrides it. */
+int test_wolfSSL_CTX_verifyDepth_ServerClient_2(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    test_ssl_cbf client_cbf;
+    test_ssl_cbf server_cbf;
+
+    ExpectIntEQ(test_verify_depth_run(0, -1, VERIFY_OVERRIDE_ERROR,
+        &client_cbf, &server_cbf), TEST_SUCCESS);
+    ExpectIntEQ(client_cbf.return_code, TEST_SUCCESS);
+    ExpectIntEQ(server_cbf.return_code, TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The verify depth is zero and the peer chain is two certs. The callback
+ * keeps the MAX_CHAIN_ERROR, so the handshake fails. */
+int test_wolfSSL_CTX_verifyDepth_ServerClient_3(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    test_ssl_cbf client_cbf;
+    test_ssl_cbf server_cbf;
+
+    ExpectIntEQ(test_verify_depth_run(0, -1, VERIFY_USE_PREVERIFY,
+        &client_cbf, &server_cbf), -1001);
+    ExpectIntEQ(client_cbf.return_code, -1000);
+    ExpectIntEQ(server_cbf.return_code, -1000);
+    ExpectIntEQ(client_cbf.last_err, WC_NO_ERR_TRACE(MAX_CHAIN_ERROR));
+    ExpectIntEQ(server_cbf.last_err, WC_NO_ERR_TRACE(FATAL_ERROR));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The handshake enforces the verify depth set on the SSL, not the one of the
+ * CTX it was created from. */
+int test_wolfSSL_verifyDepth_SSL_ServerClient(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    test_ssl_cbf client_cbf;
+    test_ssl_cbf server_cbf;
+
+    /* CTX depth too small for the peer chain, SSL depth large enough. */
+    ExpectIntEQ(test_verify_depth_run(0, 2, VERIFY_USE_PREVERIFY,
+        &client_cbf, &server_cbf), TEST_SUCCESS);
+    ExpectIntEQ(client_cbf.return_code, TEST_SUCCESS);
+    ExpectIntEQ(server_cbf.return_code, TEST_SUCCESS);
+
+    /* CTX depth at the default, SSL depth too small for the peer chain. */
+    ExpectIntEQ(test_verify_depth_run(-1, 0, VERIFY_USE_PREVERIFY,
+        &client_cbf, &server_cbf), -1001);
+    ExpectIntEQ(client_cbf.return_code, -1000);
+    ExpectIntEQ(server_cbf.return_code, -1000);
+    ExpectIntEQ(client_cbf.last_err, WC_NO_ERR_TRACE(MAX_CHAIN_ERROR));
+    ExpectIntEQ(server_cbf.last_err, WC_NO_ERR_TRACE(FATAL_ERROR));
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA)
+static int test_verify_depth_cb_ret = -1; /* X509_verify_cert() result */
+static int test_verify_depth_cb_err = -1; /* and its error */
+static STACK_OF(X509)* test_verify_depth_trusted = NULL;
+
+/* At the peer's first intermediate, verify the chain from it to the CA. The
+ * trusted stack makes the path go through the peer's other intermediate, as
+ * the CertManager already holds that one as a signer. */
+static int test_verify_depth_inter_cb(int preverify, X509_STORE_CTX* store)
+{
+    (void)preverify;
+    if (X509_STORE_CTX_get_error_depth(store) == 1 &&
+            test_verify_depth_cb_ret < 0) {
+        X509_STORE_CTX_trusted_stack(store, test_verify_depth_trusted);
+        test_verify_depth_cb_ret = X509_verify_cert(store);
+        test_verify_depth_cb_err = X509_STORE_CTX_get_error(store);
+        X509_STORE_CTX_trusted_stack(store, NULL);
+    }
+    return 1;
+}
+
+static int test_verify_depth_inter_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER,
+        test_verify_depth_inter_cb);
+    return TEST_SUCCESS;
+}
+
+/* Run a handshake with a peer chain of leaf, two intermediates and the
+ * default CA, the client's SSL verify depth set to depth. */
+static void test_verify_depth_inter_run(int depth)
+{
+    test_ssl_cbf client;
+    test_ssl_cbf server;
+    X509* ca = NULL;
+
+    XMEMSET(&client, 0, sizeof(client));
+    XMEMSET(&server, 0, sizeof(server));
+    client.ctx_ready = test_verify_depth_inter_ctx_ready;
+    client.ssl_ready = test_verify_depth_ssl_ready;
+    server.certPemFile = "./certs/intermediate/server-chain.pem";
+    server.keyPemFile = svrKeyFile;
+    test_verify_depth_ssl = depth;
+    test_verify_depth_cb_ret = -1;
+    test_verify_depth_cb_err = -1;
+
+    ca = wolfSSL_X509_load_certificate_file(caCertFile, WOLFSSL_FILETYPE_PEM);
+    test_verify_depth_trusted = sk_X509_new_null();
+    if (ca != NULL && test_verify_depth_trusted != NULL &&
+            sk_X509_push(test_verify_depth_trusted, ca) > 0) {
+        (void)test_wolfSSL_client_server_nofail_memio(&client, &server, NULL);
+    }
+
+    sk_X509_free(test_verify_depth_trusted);
+    test_verify_depth_trusted = NULL;
+    X509_free(ca);
+    test_verify_depth_ssl = -1;
+}
+#endif
+
+/* X509_verify_cert() from the verify callback of an intermediate is limited
+ * to the SSL verify depth left from that cert, not the full depth. */
+int test_wolfSSL_verifyDepth_SSL_callback(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA)
+    /* From the leaf the path has two intermediates. Depth 1 leaves 0 from the
+     * first intermediate, too little for the second one. */
+    test_verify_depth_inter_run(1);
+    ExpectIntEQ(test_verify_depth_cb_ret, 0);
+    ExpectIntEQ(test_verify_depth_cb_err, X509_V_ERR_CERT_CHAIN_TOO_LONG);
+    /* Depth 2 leaves 1, enough for it. */
+    test_verify_depth_inter_run(2);
+    ExpectIntEQ(test_verify_depth_cb_ret, 1);
+    ExpectIntEQ(test_verify_depth_cb_err, X509_V_OK);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test getting the extra certificates loaded with the chain.
  *
  * The stack is only present once a chain file has been loaded.

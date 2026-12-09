@@ -8840,9 +8840,7 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
 #ifdef WOLFSSL_HAVE_MLDSA
     ssl->options.minMlDsaKeySz = ctx->minMlDsaKeySz;
 #endif /* WOLFSSL_HAVE_MLDSA */
-#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     ssl->options.verifyDepth = ctx->verifyDepth;
-#endif
 
     ssl->options.sessionCacheOff      = ctx->sessionCacheOff;
     ssl->options.sessionCacheFlushOff = ctx->sessionCacheFlushOff;
@@ -8954,7 +8952,6 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     if (ssl->CBIOSend != SslBioSend)
 #endif
         ssl->CBIOSend = ctx->CBIOSend;
-    ssl->verifyDepth = ctx->verifyDepth;
 
     return ret;
 }
@@ -17744,7 +17741,16 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
 #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER)
         store->store = SSL_STORE(ssl);
 #if defined(OPENSSL_EXTRA)
-        store->depth = args->count;
+        /* Like OpenSSL, X509_verify_cert() from a verify callback is limited
+         * by the verify depth of the SSL, not by the number of certs the
+         * handshake has left to process. The depth counts from the leaf, so
+         * take off the certs below current_cert. */
+        if (ssl->options.verifyDepth > store->peerCertDepth) {
+            store->depth = ssl->options.verifyDepth - store->peerCertDepth;
+        }
+        else {
+            store->depth = 0;
+        }
         /* Overwrite with non-default param values in SSL */
         if (ssl->param) {
             if (ssl->param->check_time)
@@ -20433,7 +20439,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 /* The verify depth is chain-building policy, which the chain
                  * verify callback owns; MAX_CHAIN_DEPTH is the buffer. */
                 if ((!UsingChainVerifyCb(ssl) &&
-                     args->totalCerts >= ssl->verifyDepth) ||
+                     args->totalCerts >= ssl->options.verifyDepth) ||
                         args->totalCerts >= MAX_CHAIN_DEPTH) {
                     WOLFSSL_ERROR_VERBOSE(MAX_CHAIN_ERROR);
                     ERROR_OUT(MAX_CHAIN_ERROR, exit_ppc);
@@ -20944,7 +20950,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (ret == 0 &&
                         /* extend the limit "+1" until reaching
                          * an ultimately trusted issuer.*/
-                        args->count > (ssl->verifyDepth + 1)) {
+                        args->count > (ssl->options.verifyDepth + 1)) {
                         if (ssl->peerVerifyRet == 0) /* Return first cert error here */
                             ssl->peerVerifyRet =
                                          WOLFSSL_X509_V_ERR_CERT_CHAIN_TOO_LONG;
