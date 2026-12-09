@@ -1648,7 +1648,8 @@ int wc_MlKemKey_SharedSecretSize(MlKemKey* key, word32* len)
  * @param  [in]      jct   Cipher text to derive J(z || c) from. May be NULL.
  * @param  [in]      jctSz Length of jct in bytes.
  * @param  [out]     jss   J(z || c) when it was derived with the matrix.
- * @param  [out]     jSet  Set to 1 when jss was written. May be NULL.
+ * @param  [out]     jSet  Set to 1 when jss was written. Not NULL when jct is
+ *                         not NULL.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when cmp is not NULL and comparing is not compiled in.
  * @return  NOT_COMPILED_IN when key type is not supported.
@@ -1855,7 +1856,7 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
          *   FIPS 203, Algorithm 18, Step 7: K_bar <- J(z || c) */
         ret = mlkem_gen_noise_matrix_derive_secret(&key->prf, y, e1, e2, r,
             a, (int)k, key->pubSeed, 1, key->z, jct, jctSz, jss);
-        if ((ret == 0) && (jSet != NULL)) {
+        if (ret == 0) {
             *jSet = 1;
         }
     }
@@ -2743,10 +2744,10 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
     byte kr[2 * WC_ML_KEM_SYM_SZ + 1];
     unsigned int i = 0;
     int fail = -1; /* mismatch until mlkem_cmp() says otherwise */
+#ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
     /* J(z || c) when derived alongside the matrix of the re-encryption. */
     byte jss[WC_ML_KEM_SS_SZ];
     int jSet = 0;
-#ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
 #if defined(WOLFSSL_SMALL_STACK) || \
     (!defined(USE_INTEL_SPEEDUP) && !defined(WOLFSSL_NO_MALLOC))
     byte* cmp = NULL;
@@ -3003,10 +3004,13 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
 #endif
 #ifndef WOLFSSL_NO_ML_KEM
         {
+        #ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
             if (jSet) {
                 XMEMCPY(msg, jss, WC_ML_KEM_SS_SZ);
             }
-            else {
+            else
+        #endif
+            {
                 ret = mlkem_derive_secret(&key->prf, key->z, ct, ctSz, msg);
             }
             if (ret == 0) {
@@ -3046,7 +3050,9 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
 
     ForceZero(msg, sizeof(msg));
     ForceZero(kr, sizeof(kr));
+#ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
     ForceZero(jss, sizeof(jss));
+#endif
     /* The implicit-rejection flag is destroyed too (FIPS 203 6.3). */
     ForceZero(&fail, sizeof(fail));
 #ifdef WOLFSSL_CHECK_MEM_ZERO

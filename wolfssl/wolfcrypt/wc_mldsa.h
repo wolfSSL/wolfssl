@@ -1049,6 +1049,10 @@ WOLFSSL_LOCAL void wc_mldsa_invntt_full_avx2(sword32* r);
 
 WOLFSSL_LOCAL void wc_mldsa_mul_avx2(sword32* r, const sword32* a,
     const sword32* b);
+/* 16-bit NTT modulo 769 for c*s1 and c*s2 when signing. */
+WOLFSSL_LOCAL void wc_mldsa_ntt16_avx2(sword16* r, const sword32* a);
+WOLFSSL_LOCAL void wc_mldsa_mul_invntt16_avx2(sword32* r, const sword16* a,
+    const sword16* b);
 WOLFSSL_LOCAL void wc_mldsa_mul_vec_4_avx2(sword32* r, const sword32* a,
     const sword32* b);
 WOLFSSL_LOCAL void wc_mldsa_mul_vec_5_avx2(sword32* r, const sword32* a,

@@ -889,6 +889,49 @@ static void wb_dispatch_rows(void)
 }
 #endif
 
+/* mlkem_derive_secret(): (ret == 0) && MLKEM_PRF_SW_ONLY(prf).
+ *
+ * With AVX2, decapsulation derives J(z || c) together with the matrix when
+ * the PRF is software only, so only a PRF with a device ID reaches this
+ * function through the API. Both sides are shown here, in one binary:
+ *   [T,T]  software PRF    -> buffered fast path
+ *   [T,F]  PRF with devId  -> plain SHAKE-256 calls
+ * Both must give the same secret. */
+static void wb_derive_secret_sw_rows(void)
+{
+#if defined(WOLFSSL_HAVE_MLKEM) && defined(USE_INTEL_SPEEDUP) && \
+    defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_FIND) && \
+    !defined(WOLFSSL_NO_ML_KEM) && !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+    MLKEM_PRF_T prf;
+    byte z[WC_ML_KEM_SYM_SZ];
+    byte ct[WC_ML_KEM_MAX_CIPHER_TEXT_SIZE];
+    byte ssSw[WC_ML_KEM_SS_SZ];
+    byte ssDev[WC_ML_KEM_SS_SZ];
+    int ret;
+
+    XMEMSET(z, 0x3c, sizeof(z));
+    XMEMSET(ct, 0xa5, sizeof(ct));
+    if (mlkem_prf_new(&prf, NULL, INVALID_DEVID) != 0) {
+        WB_NOTE("mlkem_prf_new failed");
+        wb_fail = 1;
+        return;
+    }
+    ret = mlkem_derive_secret(&prf, z, ct, sizeof(ct), ssSw);
+    if (ret == 0) {
+        /* No device is registered: SHAKE-256 falls back to software. */
+        prf.devId = 0;
+        ret = mlkem_derive_secret(&prf, z, ct, sizeof(ct), ssDev);
+        prf.devId = INVALID_DEVID;
+    }
+    if ((ret != 0) || (XMEMCMP(ssSw, ssDev, sizeof(ssSw)) != 0)) {
+        WB_NOTE("mlkem_derive_secret: software and devId PRF differ");
+        wb_fail = 1;
+    }
+    mlkem_prf_free(&prf);
+    WB_NOTE("mlkem_derive_secret software-only rows exercised");
+#endif
+}
+
 int main(void)
 {
     printf("wc_mlkem_poly.c white-box MC/DC supplement\n");
@@ -909,6 +952,7 @@ int main(void)
     wb_rej_uniform_c_rlen_exhaust();
     wb_get_noise_c_vec2_null();
     wb_dispatch_rows();
+    wb_derive_secret_sw_rows();
     printf("wc_mlkem_poly.c white-box: done\n");
     return 0;
 }

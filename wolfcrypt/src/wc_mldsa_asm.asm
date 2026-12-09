@@ -37540,6 +37540,2423 @@ wc_mldsa_poly_make_pos_avx2 PROC
         ret
 wc_mldsa_poly_make_pos_avx2 ENDP
 _TEXT ENDS
+_DATA SEGMENT
+ALIGN 16
+mldsa_ntt16_q WORD 0301h, 0301h, 0301h, 0301h, 0301h, 0301h, 0301h, 0301h
+        WORD 0301h, 0301h, 0301h, 0301h, 0301h, 0301h, 0301h, 0301h
+ptr_mldsa_ntt16_q QWORD mldsa_ntt16_q
+_DATA ENDS
+_DATA SEGMENT
+ALIGN 16
+mldsa_ntt16_qinv WORD 0fd01h, 0fd01h, 0fd01h, 0fd01h, 0fd01h, 0fd01h, 0fd01h, 0fd01h
+        WORD 0fd01h, 0fd01h, 0fd01h, 0fd01h, 0fd01h, 0fd01h, 0fd01h, 0fd01h
+ptr_mldsa_ntt16_qinv QWORD mldsa_ntt16_qinv
+_DATA ENDS
+_DATA SEGMENT
+ALIGN 16
+mldsa_ntt16_v WORD 5539h, 5539h, 5539h, 5539h, 5539h, 5539h, 5539h, 5539h
+        WORD 5539h, 5539h, 5539h, 5539h, 5539h, 5539h, 5539h, 5539h
+ptr_mldsa_ntt16_v QWORD mldsa_ntt16_v
+_DATA ENDS
+_DATA SEGMENT
+ALIGN 16
+mldsa_ntt16_round WORD 002bh, 002bh, 002bh, 002bh, 002bh, 002bh, 002bh, 002bh
+        WORD 002bh, 002bh, 002bh, 002bh, 002bh, 002bh, 002bh, 002bh
+ptr_mldsa_ntt16_round QWORD mldsa_ntt16_round
+_DATA ENDS
+_DATA SEGMENT
+ALIGN 16
+L_mldsa_ntt16_avx2_zetas WORD 025dh, 025dh, 025dh, 025dh, 025dh, 025dh, 025dh, 025dh
+        WORD 025dh, 025dh, 025dh, 025dh, 025dh, 025dh, 025dh, 025dh
+        WORD 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh
+        WORD 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh, 0eb5dh
+        WORD 02b0h, 02b0h, 02b0h, 02b0h, 02b0h, 02b0h, 02b0h, 02b0h
+        WORD 02b0h, 02b0h, 02b0h, 02b0h, 02b0h, 02b0h, 02b0h, 02b0h
+        WORD 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h
+        WORD 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h, 0f2b0h
+        WORD 00bah, 00bah, 00bah, 00bah, 00bah, 00bah, 00bah, 00bah
+        WORD 00bah, 00bah, 00bah, 00bah, 00bah, 00bah, 00bah, 00bah
+        WORD 0d2bah, 0d2bah, 0d2bah, 0d2bah, 0d2bah, 0d2bah, 0d2bah, 0d2bah
+        WORD 0d2bah, 0d2bah, 0d2bah, 0d2bah, 0d2bah, 0d2bah, 0d2bah, 0d2bah
+        WORD 02feh, 02feh, 02feh, 02feh, 02feh, 02feh, 02feh, 02feh
+        WORD 02feh, 02feh, 02feh, 02feh, 02feh, 02feh, 02feh, 02feh
+        WORD 08feh, 08feh, 08feh, 08feh, 08feh, 08feh, 08feh, 08feh
+        WORD 08feh, 08feh, 08feh, 08feh, 08feh, 08feh, 08feh, 08feh
+        WORD 01cdh, 01cdh, 01cdh, 01cdh, 01cdh, 01cdh, 01cdh, 01cdh
+        WORD 01cdh, 01cdh, 01cdh, 01cdh, 01cdh, 01cdh, 01cdh, 01cdh
+        WORD 9acdh, 9acdh, 9acdh, 9acdh, 9acdh, 9acdh, 9acdh, 9acdh
+        WORD 9acdh, 9acdh, 9acdh, 9acdh, 9acdh, 9acdh, 9acdh, 9acdh
+        WORD 0081h, 0081h, 0081h, 0081h, 0081h, 0081h, 0081h, 0081h
+        WORD 0081h, 0081h, 0081h, 0081h, 0081h, 0081h, 0081h, 0081h
+        WORD 7d81h, 7d81h, 7d81h, 7d81h, 7d81h, 7d81h, 7d81h, 7d81h
+        WORD 7d81h, 7d81h, 7d81h, 7d81h, 7d81h, 7d81h, 7d81h, 7d81h
+        WORD 02f1h, 02f1h, 02f1h, 02f1h, 02f1h, 02f1h, 02f1h, 02f1h
+        WORD 02f1h, 02f1h, 02f1h, 02f1h, 02f1h, 02f1h, 02f1h, 02f1h
+        WORD 2ff1h, 2ff1h, 2ff1h, 2ff1h, 2ff1h, 2ff1h, 2ff1h, 2ff1h
+        WORD 2ff1h, 2ff1h, 2ff1h, 2ff1h, 2ff1h, 2ff1h, 2ff1h, 2ff1h
+        WORD 0222h, 0222h, 0222h, 0222h, 0222h, 0222h, 0222h, 0222h
+        WORD 0222h, 0222h, 0222h, 0222h, 0222h, 0222h, 0222h, 0222h
+        WORD 9c22h, 9c22h, 9c22h, 9c22h, 9c22h, 9c22h, 9c22h, 9c22h
+        WORD 9c22h, 9c22h, 9c22h, 9c22h, 9c22h, 9c22h, 9c22h, 9c22h
+        WORD 02b5h, 02b5h, 02b5h, 02b5h, 02b5h, 02b5h, 02b5h, 02b5h
+        WORD 029fh, 029fh, 029fh, 029fh, 029fh, 029fh, 029fh, 029fh
+        WORD 0e3b5h, 0e3b5h, 0e3b5h, 0e3b5h, 0e3b5h, 0e3b5h, 0e3b5h, 0e3b5h
+        WORD 259fh, 259fh, 259fh, 259fh, 259fh, 259fh, 259fh, 259fh
+        WORD 0024h, 0024h, 0024h, 0024h, 0024h, 0024h, 0024h, 0024h
+        WORD 02b6h, 02b6h, 02b6h, 02b6h, 02b6h, 02b6h, 02b6h, 02b6h
+        WORD 9424h, 9424h, 9424h, 9424h, 9424h, 9424h, 9424h, 9424h
+        WORD 0e0b6h, 0e0b6h, 0e0b6h, 0e0b6h, 0e0b6h, 0e0b6h, 0e0b6h, 0e0b6h
+        WORD 0093h, 0093h, 0093h, 0093h, 028fh, 028fh, 028fh, 028fh
+        WORD 01f1h, 01f1h, 01f1h, 01f1h, 0036h, 0036h, 0036h, 0036h
+        WORD 4793h, 4793h, 4793h, 4793h, 558fh, 558fh, 558fh, 558fh
+        WORD 2ef1h, 2ef1h, 2ef1h, 2ef1h, 5e36h, 5e36h, 5e36h, 5e36h
+        WORD 02ffh, 02ffh, 02ffh, 02ffh, 0285h, 0285h, 0285h, 0285h
+        WORD 02b1h, 02b1h, 02b1h, 02b1h, 01a7h, 01a7h, 01a7h, 01a7h
+        WORD 05ffh, 05ffh, 05ffh, 05ffh, 7385h, 7385h, 7385h, 7385h
+        WORD 0efb1h, 0efb1h, 0efb1h, 0efb1h, 0ca7h, 0ca7h, 0ca7h, 0ca7h
+        WORD 01aeh, 01aeh, 01aeh, 01aeh, 01aeh, 01aeh, 01aeh, 01aeh
+        WORD 0202h, 0202h, 0202h, 0202h, 0202h, 0202h, 0202h, 0202h
+        WORD 0f7aeh, 0f7aeh, 0f7aeh, 0f7aeh, 0f7aeh, 0f7aeh, 0f7aeh, 0f7aeh
+        WORD 0fc02h, 0fc02h, 0fc02h, 0fc02h, 0fc02h, 0fc02h, 0fc02h, 0fc02h
+        WORD 011ah, 011ah, 011ah, 011ah, 011ah, 011ah, 011ah, 011ah
+        WORD 0236h, 0236h, 0236h, 0236h, 0236h, 0236h, 0236h, 0236h
+        WORD 0b31ah, 0b31ah, 0b31ah, 0b31ah, 0b31ah, 0b31ah, 0b31ah, 0b31ah
+        WORD 6036h, 6036h, 6036h, 6036h, 6036h, 6036h, 6036h, 6036h
+        WORD 0056h, 0056h, 0056h, 0056h, 02ceh, 02ceh, 02ceh, 02ceh
+        WORD 016ch, 016ch, 016ch, 016ch, 010bh, 010bh, 010bh, 010bh
+        WORD 0fe56h, 0fe56h, 0fe56h, 0fe56h, 98ceh, 98ceh, 98ceh, 98ceh
+        WORD 0bd6ch, 0bd6ch, 0bd6ch, 0bd6ch, 0e00bh, 0e00bh, 0e00bh, 0e00bh
+        WORD 00a1h, 00a1h, 00a1h, 00a1h, 02f2h, 02f2h, 02f2h, 02f2h
+        WORD 0120h, 0120h, 0120h, 0120h, 00a9h, 00a9h, 00a9h, 00a9h
+        WORD 1da1h, 1da1h, 1da1h, 1da1h, 2cf2h, 2cf2h, 2cf2h, 2cf2h
+        WORD 0a120h, 0a120h, 0a120h, 0a120h, 05a9h, 05a9h, 05a9h, 05a9h
+        WORD 02eah, 02eah, 0070h, 0070h, 026ah, 026ah, 027bh, 027bh
+        WORD 02cdh, 02cdh, 026dh, 026dh, 00e3h, 00e3h, 00e8h, 00e8h
+        WORD 44eah, 44eah, 0b070h, 0b070h, 0c46ah, 0c46ah, 917bh, 917bh
+        WORD 9bcdh, 9bcdh, 0bb6dh, 0bb6dh, 57e3h, 57e3h, 48e8h, 48e8h
+        WORD 02bah, 02bah, 00d4h, 00d4h, 00ech, 00ech, 0015h, 0015h
+        WORD 0155h, 0155h, 017bh, 017bh, 0237h, 0237h, 0225h, 0225h
+        WORD 0d4bah, 0d4bah, 84d4h, 84d4h, 3cech, 3cech, 0c115h, 0c115h
+        WORD 0255h, 0255h, 907bh, 907bh, 5d37h, 5d37h, 9325h, 9325h
+        WORD 0160h, 0160h, 0124h, 0124h, 00eeh, 00eeh, 0091h, 0091h
+        WORD 00c2h, 00c2h, 01edh, 01edh, 0046h, 0046h, 01efh, 01efh
+        WORD 0e160h, 0e160h, 9524h, 9524h, 36eeh, 36eeh, 4d91h, 4d91h
+        WORD 0bac2h, 0bac2h, 3aedh, 3aedh, 2e46h, 2e46h, 34efh, 34efh
+        WORD 0075h, 0075h, 014dh, 014dh, 0042h, 0042h, 00f7h, 00f7h
+        WORD 0214h, 0214h, 02aeh, 02aeh, 0205h, 0205h, 020dh, 020dh
+        WORD 0a175h, 0a175h, 1a4dh, 1a4dh, 3a42h, 3a42h, 1bf7h, 1bf7h
+        WORD 0c614h, 0c614h, 0f8aeh, 0f8aeh, 0f305h, 0f305h, 0db0dh, 0db0dh
+        WORD 0169h, 0169h, 0169h, 0169h, 0169h, 0169h, 0169h, 0169h
+        WORD 0169h, 0169h, 0169h, 0169h, 0169h, 0169h, 0169h, 0169h
+        WORD 0c669h, 0c669h, 0c669h, 0c669h, 0c669h, 0c669h, 0c669h, 0c669h
+        WORD 0c669h, 0c669h, 0c669h, 0c669h, 0c669h, 0c669h, 0c669h, 0c669h
+        WORD 0207h, 0207h, 0207h, 0207h, 0207h, 0207h, 0207h, 0207h
+        WORD 0207h, 0207h, 0207h, 0207h, 0207h, 0207h, 0207h, 0207h
+        WORD 0ed07h, 0ed07h, 0ed07h, 0ed07h, 0ed07h, 0ed07h, 0ed07h, 0ed07h
+        WORD 0ed07h, 0ed07h, 0ed07h, 0ed07h, 0ed07h, 0ed07h, 0ed07h, 0ed07h
+        WORD 0289h, 0289h, 0289h, 0289h, 0289h, 0289h, 0289h, 0289h
+        WORD 0289h, 0289h, 0289h, 0289h, 0289h, 0289h, 0289h, 0289h
+        WORD 6789h, 6789h, 6789h, 6789h, 6789h, 6789h, 6789h, 6789h
+        WORD 6789h, 6789h, 6789h, 6789h, 6789h, 6789h, 6789h, 6789h
+        WORD 0197h, 0197h, 0197h, 0197h, 0197h, 0197h, 0197h, 0197h
+        WORD 0197h, 0197h, 0197h, 0197h, 0197h, 0197h, 0197h, 0197h
+        WORD 3c97h, 3c97h, 3c97h, 3c97h, 3c97h, 3c97h, 3c97h, 3c97h
+        WORD 3c97h, 3c97h, 3c97h, 3c97h, 3c97h, 3c97h, 3c97h, 3c97h
+        WORD 0272h, 0272h, 0272h, 0272h, 0272h, 0272h, 0272h, 0272h
+        WORD 0272h, 0272h, 0272h, 0272h, 0272h, 0272h, 0272h, 0272h
+        WORD 0ac72h, 0ac72h, 0ac72h, 0ac72h, 0ac72h, 0ac72h, 0ac72h, 0ac72h
+        WORD 0ac72h, 0ac72h, 0ac72h, 0ac72h, 0ac72h, 0ac72h, 0ac72h, 0ac72h
+        WORD 0083h, 0083h, 0083h, 0083h, 0083h, 0083h, 0083h, 0083h
+        WORD 0083h, 0083h, 0083h, 0083h, 0083h, 0083h, 0083h, 0083h
+        WORD 7783h, 7783h, 7783h, 7783h, 7783h, 7783h, 7783h, 7783h
+        WORD 7783h, 7783h, 7783h, 7783h, 7783h, 7783h, 7783h, 7783h
+        WORD 01b0h, 01b0h, 01b0h, 01b0h, 01b0h, 01b0h, 01b0h, 01b0h
+        WORD 01b0h, 01b0h, 01b0h, 01b0h, 01b0h, 01b0h, 01b0h, 01b0h
+        WORD 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h
+        WORD 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h, 0f1b0h
+        WORD 02dfh, 02dfh, 02dfh, 02dfh, 02dfh, 02dfh, 02dfh, 02dfh
+        WORD 00c7h, 00c7h, 00c7h, 00c7h, 00c7h, 00c7h, 00c7h, 00c7h
+        WORD 65dfh, 65dfh, 65dfh, 65dfh, 65dfh, 65dfh, 65dfh, 65dfh
+        WORD 0abc7h, 0abc7h, 0abc7h, 0abc7h, 0abc7h, 0abc7h, 0abc7h, 0abc7h
+        WORD 00b2h, 00b2h, 00b2h, 00b2h, 00b2h, 00b2h, 00b2h, 00b2h
+        WORD 010eh, 010eh, 010eh, 010eh, 010eh, 010eh, 010eh, 010eh
+        WORD 0eab2h, 0eab2h, 0eab2h, 0eab2h, 0eab2h, 0eab2h, 0eab2h, 0eab2h
+        WORD 0d70eh, 0d70eh, 0d70eh, 0d70eh, 0d70eh, 0d70eh, 0d70eh, 0d70eh
+        WORD 00bfh, 00bfh, 00bfh, 00bfh, 0133h, 0133h, 0133h, 0133h
+        WORD 02cfh, 02cfh, 02cfh, 02cfh, 02e9h, 02e9h, 02e9h, 02e9h
+        WORD 0c3bfh, 0c3bfh, 0c3bfh, 0c3bfh, 6833h, 6833h, 6833h, 6833h
+        WORD 95cfh, 95cfh, 95cfh, 95cfh, 47e9h, 47e9h, 47e9h, 47e9h
+        WORD 0257h, 0257h, 0257h, 0257h, 00e2h, 00e2h, 00e2h, 00e2h
+        WORD 0079h, 0079h, 0079h, 0079h, 0245h, 0245h, 0245h, 0245h
+        WORD 0fd57h, 0fd57h, 0fd57h, 0fd57h, 5ae2h, 5ae2h, 5ae2h, 5ae2h
+        WORD 9579h, 9579h, 9579h, 9579h, 3345h, 3345h, 3345h, 3345h
+        WORD 02f7h, 02f7h, 02f7h, 02f7h, 02f7h, 02f7h, 02f7h, 02f7h
+        WORD 0095h, 0095h, 0095h, 0095h, 0095h, 0095h, 0095h, 0095h
+        WORD 1df7h, 1df7h, 1df7h, 1df7h, 1df7h, 1df7h, 1df7h, 1df7h
+        WORD 4195h, 4195h, 4195h, 4195h, 4195h, 4195h, 4195h, 4195h
+        WORD 0171h, 0171h, 0171h, 0171h, 0171h, 0171h, 0171h, 0171h
+        WORD 0241h, 0241h, 0241h, 0241h, 0241h, 0241h, 0241h, 0241h
+        WORD 0ae71h, 0ae71h, 0ae71h, 0ae71h, 0ae71h, 0ae71h, 0ae71h, 0ae71h
+        WORD 3f41h, 3f41h, 3f41h, 3f41h, 3f41h, 3f41h, 3f41h, 3f41h
+        WORD 0185h, 0185h, 0185h, 0185h, 0117h, 0117h, 0117h, 0117h
+        WORD 00b4h, 00b4h, 00b4h, 00b4h, 018ah, 018ah, 018ah, 018ah
+        WORD 7285h, 7285h, 7285h, 7285h, 0bc17h, 0bc17h, 0bc17h, 0bc17h
+        WORD 0e4b4h, 0e4b4h, 0e4b4h, 0e4b4h, 638ah, 638ah, 638ah, 638ah
+        WORD 0264h, 0264h, 0264h, 0264h, 0107h, 0107h, 0107h, 0107h
+        WORD 0281h, 0281h, 0281h, 0281h, 020bh, 020bh, 020bh, 020bh
+        WORD 0d664h, 0d664h, 0d664h, 0d664h, 0ec07h, 0ec07h, 0ec07h, 0ec07h
+        WORD 7f81h, 7f81h, 7f81h, 7f81h, 0e10bh, 0e10bh, 0e10bh, 0e10bh
+        WORD 014bh, 014bh, 0210h, 0210h, 00a7h, 00a7h, 0165h, 0165h
+        WORD 019eh, 019eh, 0123h, 0123h, 019bh, 019bh, 0069h, 0069h
+        WORD 204bh, 204bh, 0d210h, 0d210h, 0ba7h, 0ba7h, 0d265h, 0d265h
+        WORD 279eh, 279eh, 9823h, 9823h, 309bh, 309bh, 0c569h, 0c569h
+        WORD 028eh, 028eh, 0230h, 0230h, 000eh, 000eh, 0063h, 0063h
+        WORD 01fdh, 01fdh, 001dh, 001dh, 016eh, 016eh, 0187h, 0187h
+        WORD 588eh, 588eh, 7230h, 7230h, 0d60eh, 0d60eh, 0d763h, 0d763h
+        WORD 0afdh, 0afdh, 0a91dh, 0a91dh, 0b76eh, 0b76eh, 6c87h, 6c87h
+        WORD 01c3h, 01c3h, 0116h, 0116h, 0161h, 0161h, 0162h, 0162h
+        WORD 0249h, 0249h, 007fh, 007fh, 014ah, 014ah, 01d2h, 01d2h
+        WORD 0b8c3h, 0b8c3h, 0bf16h, 0bf16h, 0de61h, 0de61h, 0db62h, 0db62h
+        WORD 2749h, 2749h, 837fh, 837fh, 234ah, 234ah, 8bd2h, 8bd2h
+        WORD 00deh, 00deh, 02b3h, 02b3h, 01a5h, 01a5h, 02d5h, 02d5h
+        WORD 00c9h, 00c9h, 009eh, 009eh, 015eh, 015eh, 00a8h, 00a8h
+        WORD 66deh, 66deh, 0e9b3h, 0e9b3h, 12a5h, 12a5h, 83d5h, 83d5h
+        WORD 0a5c9h, 0a5c9h, 269eh, 269eh, 0e75eh, 0e75eh, 08a8h, 08a8h
+ptr_L_mldsa_ntt16_avx2_zetas QWORD L_mldsa_ntt16_avx2_zetas
+_DATA ENDS
+_DATA SEGMENT
+ALIGN 16
+L_mldsa_ntt16_avx2_zetas_basemul WORD 02eah, 02cdh, 0fd16h, 0fd33h, 0070h, 026dh, 0ff90h, 0fd93h
+        WORD 026ah, 00e3h, 0fd96h, 0ff1dh, 027bh, 00e8h, 0fd85h, 0ff18h
+        WORD 44eah, 9bcdh, 0bb16h, 6433h, 0b070h, 0bb6dh, 4f90h, 4493h
+        WORD 0c46ah, 57e3h, 3b96h, 0a81dh, 917bh, 48e8h, 6e85h, 0b718h
+        WORD 02bah, 0155h, 0fd46h, 0feabh, 00d4h, 017bh, 0ff2ch, 0fe85h
+        WORD 00ech, 0237h, 0ff14h, 0fdc9h, 0015h, 0225h, 0ffebh, 0fddbh
+        WORD 0d4bah, 0255h, 2b46h, 0fdabh, 84d4h, 907bh, 7b2ch, 6f85h
+        WORD 3cech, 5d37h, 0c314h, 0a2c9h, 0c115h, 9325h, 3eebh, 6cdbh
+        WORD 0160h, 00c2h, 0fea0h, 0ff3eh, 0124h, 01edh, 0fedch, 0fe13h
+        WORD 00eeh, 0046h, 0ff12h, 0ffbah, 0091h, 01efh, 0ff6fh, 0fe11h
+        WORD 0e160h, 0bac2h, 1ea0h, 453eh, 9524h, 3aedh, 6adch, 0c513h
+        WORD 36eeh, 2e46h, 0c912h, 0d1bah, 4d91h, 34efh, 0b26fh, 0cb11h
+        WORD 0075h, 0214h, 0ff8bh, 0fdech, 014dh, 02aeh, 0feb3h, 0fd52h
+        WORD 0042h, 0205h, 0ffbeh, 0fdfbh, 00f7h, 020dh, 0ff09h, 0fdf3h
+        WORD 0a175h, 0c614h, 5e8bh, 39ech, 1a4dh, 0f8aeh, 0e5b3h, 0752h
+        WORD 3a42h, 0f305h, 0c5beh, 0cfbh, 1bf7h, 0db0dh, 0e409h, 24f3h
+        WORD 014bh, 019eh, 0feb5h, 0fe62h, 0210h, 0123h, 0fdf0h, 0feddh
+        WORD 00a7h, 019bh, 0ff59h, 0fe65h, 0165h, 0069h, 0fe9bh, 0ff97h
+        WORD 204bh, 279eh, 0dfb5h, 0d862h, 0d210h, 9823h, 2df0h, 67ddh
+        WORD 0ba7h, 309bh, 0f459h, 0cf65h, 0d265h, 0c569h, 2d9bh, 3a97h
+        WORD 028eh, 01fdh, 0fd72h, 0fe03h, 0230h, 001dh, 0fdd0h, 0ffe3h
+        WORD 000eh, 016eh, 0fff2h, 0fe92h, 0063h, 0187h, 0ff9dh, 0fe79h
+        WORD 588eh, 0afdh, 0a772h, 0f503h, 7230h, 0a91dh, 8dd0h, 56e3h
+        WORD 0d60eh, 0b76eh, 29f2h, 4892h, 0d763h, 6c87h, 289dh, 9379h
+        WORD 01c3h, 0249h, 0fe3dh, 0fdb7h, 0116h, 007fh, 0feeah, 0ff81h
+        WORD 0161h, 014ah, 0fe9fh, 0feb6h, 0162h, 01d2h, 0fe9eh, 0fe2eh
+        WORD 0b8c3h, 2749h, 473dh, 0d8b7h, 0bf16h, 837fh, 40eah, 7c81h
+        WORD 0de61h, 234ah, 219fh, 0dcb6h, 0db62h, 8bd2h, 249eh, 742eh
+        WORD 00deh, 00c9h, 0ff22h, 0ff37h, 02b3h, 009eh, 0fd4dh, 0ff62h
+        WORD 01a5h, 015eh, 0fe5bh, 0fea2h, 02d5h, 00a8h, 0fd2bh, 0ff58h
+        WORD 66deh, 0a5c9h, 9922h, 5a37h, 0e9b3h, 269eh, 164dh, 0d962h
+        WORD 12a5h, 0e75eh, 0ed5bh, 18a2h, 83d5h, 08a8h, 7c2bh, 0f758h
+ptr_L_mldsa_ntt16_avx2_zetas_basemul QWORD L_mldsa_ntt16_avx2_zetas_basemul
+_DATA ENDS
+_DATA SEGMENT
+ALIGN 16
+L_mldsa_ntt16_avx2_zetas_inv WORD 0259h, 0259h, 0263h, 0263h, 01a3h, 01a3h, 0238h, 0238h
+        WORD 002ch, 002ch, 004eh, 004eh, 015ch, 015ch, 0223h, 0223h
+        WORD 0f759h, 0f759h, 0d963h, 0d963h, 18a3h, 18a3h, 5a38h, 5a38h
+        WORD 7c2ch, 7c2ch, 164eh, 164eh, 0ed5ch, 0ed5ch, 9923h, 9923h
+        WORD 012fh, 012fh, 0282h, 0282h, 01b7h, 01b7h, 00b8h, 00b8h
+        WORD 019fh, 019fh, 01ebh, 01ebh, 01a0h, 01a0h, 013eh, 013eh
+        WORD 742fh, 742fh, 7c82h, 7c82h, 0dcb7h, 0dcb7h, 0d8b8h, 0d8b8h
+        WORD 249fh, 249fh, 40ebh, 40ebh, 21a0h, 21a0h, 473eh, 473eh
+        WORD 00f6h, 00f6h, 00f6h, 00f6h, 0080h, 0080h, 0080h, 0080h
+        WORD 01fah, 01fah, 01fah, 01fah, 009dh, 009dh, 009dh, 009dh
+        WORD 1ef6h, 1ef6h, 1ef6h, 1ef6h, 8080h, 8080h, 8080h, 8080h
+        WORD 13fah, 13fah, 13fah, 13fah, 299dh, 299dh, 299dh, 299dh
+        WORD 0177h, 0177h, 0177h, 0177h, 024dh, 024dh, 024dh, 024dh
+        WORD 01eah, 01eah, 01eah, 01eah, 017ch, 017ch, 017ch, 017ch
+        WORD 9c77h, 9c77h, 9c77h, 9c77h, 1b4dh, 1b4dh, 1b4dh, 1b4dh
+        WORD 43eah, 43eah, 43eah, 43eah, 8d7ch, 8d7ch, 8d7ch, 8d7ch
+        WORD 00c0h, 00c0h, 00c0h, 00c0h, 00c0h, 00c0h, 00c0h, 00c0h
+        WORD 0190h, 0190h, 0190h, 0190h, 0190h, 0190h, 0190h, 0190h
+        WORD 0c0c0h, 0c0c0h, 0c0c0h, 0c0c0h, 0c0c0h, 0c0c0h, 0c0c0h, 0c0c0h
+        WORD 5190h, 5190h, 5190h, 5190h, 5190h, 5190h, 5190h, 5190h
+        WORD 026ch, 026ch, 026ch, 026ch, 026ch, 026ch, 026ch, 026ch
+        WORD 000ah, 000ah, 000ah, 000ah, 000ah, 000ah, 000ah, 000ah
+        WORD 0be6ch, 0be6ch, 0be6ch, 0be6ch, 0be6ch, 0be6ch, 0be6ch, 0be6ch
+        WORD 0e20ah, 0e20ah, 0e20ah, 0e20ah, 0e20ah, 0e20ah, 0e20ah, 0e20ah
+        WORD 0151h, 0151h, 0151h, 0151h, 0151h, 0151h, 0151h, 0151h
+        WORD 0151h, 0151h, 0151h, 0151h, 0151h, 0151h, 0151h, 0151h
+        WORD 0e51h, 0e51h, 0e51h, 0e51h, 0e51h, 0e51h, 0e51h, 0e51h
+        WORD 0e51h, 0e51h, 0e51h, 0e51h, 0e51h, 0e51h, 0e51h, 0e51h
+        WORD 027eh, 027eh, 027eh, 027eh, 027eh, 027eh, 027eh, 027eh
+        WORD 027eh, 027eh, 027eh, 027eh, 027eh, 027eh, 027eh, 027eh
+        WORD 887eh, 887eh, 887eh, 887eh, 887eh, 887eh, 887eh, 887eh
+        WORD 887eh, 887eh, 887eh, 887eh, 887eh, 887eh, 887eh, 887eh
+        WORD 0078h, 0078h, 0078h, 0078h, 0078h, 0078h, 0078h, 0078h
+        WORD 0078h, 0078h, 0078h, 0078h, 0078h, 0078h, 0078h, 0078h
+        WORD 9878h, 9878h, 9878h, 9878h, 9878h, 9878h, 9878h, 9878h
+        WORD 9878h, 9878h, 9878h, 9878h, 9878h, 9878h, 9878h, 9878h
+        WORD 017ah, 017ah, 02e4h, 02e4h, 0193h, 0193h, 0104h, 0104h
+        WORD 029eh, 029eh, 00d1h, 00d1h, 02f3h, 02f3h, 0073h, 0073h
+        WORD 937ah, 937ah, 56e4h, 56e4h, 4893h, 4893h, 0f504h, 0f504h
+        WORD 289eh, 289eh, 8dd1h, 8dd1h, 29f3h, 29f3h, 0a773h, 0a773h
+        WORD 0298h, 0298h, 01deh, 01deh, 0166h, 0166h, 0163h, 0163h
+        WORD 019ch, 019ch, 00f1h, 00f1h, 025ah, 025ah, 01b6h, 01b6h
+        WORD 3a98h, 3a98h, 67deh, 67deh, 0cf66h, 0cf66h, 0d863h, 0d863h
+        WORD 2d9ch, 2d9ch, 2df1h, 2df1h, 0f45ah, 0f45ah, 0dfb6h, 0dfb6h
+        WORD 00bch, 00bch, 00bch, 00bch, 0288h, 0288h, 0288h, 0288h
+        WORD 021fh, 021fh, 021fh, 021fh, 00aah, 00aah, 00aah, 00aah
+        WORD 0ccbch, 0ccbch, 0ccbch, 0ccbch, 6a88h, 6a88h, 6a88h, 6a88h
+        WORD 0a51fh, 0a51fh, 0a51fh, 0a51fh, 02aah, 02aah, 02aah, 02aah
+        WORD 0018h, 0018h, 0018h, 0018h, 0032h, 0032h, 0032h, 0032h
+        WORD 01ceh, 01ceh, 01ceh, 01ceh, 0242h, 0242h, 0242h, 0242h
+        WORD 0b818h, 0b818h, 0b818h, 0b818h, 6a32h, 6a32h, 6a32h, 6a32h
+        WORD 97ceh, 97ceh, 97ceh, 97ceh, 3c42h, 3c42h, 3c42h, 3c42h
+        WORD 01f3h, 01f3h, 01f3h, 01f3h, 01f3h, 01f3h, 01f3h, 01f3h
+        WORD 024fh, 024fh, 024fh, 024fh, 024fh, 024fh, 024fh, 024fh
+        WORD 28f3h, 28f3h, 28f3h, 28f3h, 28f3h, 28f3h, 28f3h, 28f3h
+        WORD 154fh, 154fh, 154fh, 154fh, 154fh, 154fh, 154fh, 154fh
+        WORD 023ah, 023ah, 023ah, 023ah, 023ah, 023ah, 023ah, 023ah
+        WORD 0022h, 0022h, 0022h, 0022h, 0022h, 0022h, 0022h, 0022h
+        WORD 543ah, 543ah, 543ah, 543ah, 543ah, 543ah, 543ah, 543ah
+        WORD 9a22h, 9a22h, 9a22h, 9a22h, 9a22h, 9a22h, 9a22h, 9a22h
+        WORD 008fh, 008fh, 008fh, 008fh, 008fh, 008fh, 008fh, 008fh
+        WORD 008fh, 008fh, 008fh, 008fh, 008fh, 008fh, 008fh, 008fh
+        WORD 538fh, 538fh, 538fh, 538fh, 538fh, 538fh, 538fh, 538fh
+        WORD 538fh, 538fh, 538fh, 538fh, 538fh, 538fh, 538fh, 538fh
+        WORD 016ah, 016ah, 016ah, 016ah, 016ah, 016ah, 016ah, 016ah
+        WORD 016ah, 016ah, 016ah, 016ah, 016ah, 016ah, 016ah, 016ah
+        WORD 0c36ah, 0c36ah, 0c36ah, 0c36ah, 0c36ah, 0c36ah, 0c36ah, 0c36ah
+        WORD 0c36ah, 0c36ah, 0c36ah, 0c36ah, 0c36ah, 0c36ah, 0c36ah, 0c36ah
+        WORD 00fah, 00fah, 00fah, 00fah, 00fah, 00fah, 00fah, 00fah
+        WORD 00fah, 00fah, 00fah, 00fah, 00fah, 00fah, 00fah, 00fah
+        WORD 12fah, 12fah, 12fah, 12fah, 12fah, 12fah, 12fah, 12fah
+        WORD 12fah, 12fah, 12fah, 12fah, 12fah, 12fah, 12fah, 12fah
+        WORD 0198h, 0198h, 0198h, 0198h, 0198h, 0198h, 0198h, 0198h
+        WORD 0198h, 0198h, 0198h, 0198h, 0198h, 0198h, 0198h, 0198h
+        WORD 3998h, 3998h, 3998h, 3998h, 3998h, 3998h, 3998h, 3998h
+        WORD 3998h, 3998h, 3998h, 3998h, 3998h, 3998h, 3998h, 3998h
+        WORD 00f4h, 00f4h, 0053h, 0053h, 00fch, 00fch, 00edh, 00edh
+        WORD 020ah, 020ah, 01b4h, 01b4h, 02bfh, 02bfh, 028ch, 028ch
+        WORD 24f4h, 24f4h, 0753h, 0753h, 0cfch, 0cfch, 39edh, 39edh
+        WORD 0e40ah, 0e40ah, 0e5b4h, 0e5b4h, 0c5bfh, 0c5bfh, 5e8ch, 5e8ch
+        WORD 0112h, 0112h, 0114h, 0114h, 02bbh, 02bbh, 023fh, 023fh
+        WORD 0270h, 0270h, 01ddh, 01ddh, 0213h, 0213h, 01a1h, 01a1h
+        WORD 0cb12h, 0cb12h, 0c514h, 0c514h, 0d1bbh, 0d1bbh, 453fh, 453fh
+        WORD 0b270h, 0b270h, 6addh, 6addh, 0c913h, 0c913h, 1ea1h, 1ea1h
+        WORD 0258h, 0258h, 0258h, 0258h, 01e1h, 01e1h, 01e1h, 01e1h
+        WORD 000fh, 000fh, 000fh, 000fh, 0260h, 0260h, 0260h, 0260h
+        WORD 0fa58h, 0fa58h, 0fa58h, 0fa58h, 5ee1h, 5ee1h, 5ee1h, 5ee1h
+        WORD 0d30fh, 0d30fh, 0d30fh, 0d30fh, 0e260h, 0e260h, 0e260h, 0e260h
+        WORD 01f6h, 01f6h, 01f6h, 01f6h, 0195h, 0195h, 0195h, 0195h
+        WORD 0033h, 0033h, 0033h, 0033h, 02abh, 02abh, 02abh, 02abh
+        WORD 1ff6h, 1ff6h, 1ff6h, 1ff6h, 4295h, 4295h, 4295h, 4295h
+        WORD 6733h, 6733h, 6733h, 6733h, 01abh, 01abh, 01abh, 01abh
+        WORD 00cbh, 00cbh, 00cbh, 00cbh, 00cbh, 00cbh, 00cbh, 00cbh
+        WORD 01e7h, 01e7h, 01e7h, 01e7h, 01e7h, 01e7h, 01e7h, 01e7h
+        WORD 9fcbh, 9fcbh, 9fcbh, 9fcbh, 9fcbh, 9fcbh, 9fcbh, 9fcbh
+        WORD 4ce7h, 4ce7h, 4ce7h, 4ce7h, 4ce7h, 4ce7h, 4ce7h, 4ce7h
+        WORD 00ffh, 00ffh, 00ffh, 00ffh, 00ffh, 00ffh, 00ffh, 00ffh
+        WORD 0153h, 0153h, 0153h, 0153h, 0153h, 0153h, 0153h, 0153h
+        WORD 03ffh, 03ffh, 03ffh, 03ffh, 03ffh, 03ffh, 03ffh, 03ffh
+        WORD 0853h, 0853h, 0853h, 0853h, 0853h, 0853h, 0853h, 0853h
+        WORD 00dfh, 00dfh, 00dfh, 00dfh, 00dfh, 00dfh, 00dfh, 00dfh
+        WORD 00dfh, 00dfh, 00dfh, 00dfh, 00dfh, 00dfh, 00dfh, 00dfh
+        WORD 63dfh, 63dfh, 63dfh, 63dfh, 63dfh, 63dfh, 63dfh, 63dfh
+        WORD 63dfh, 63dfh, 63dfh, 63dfh, 63dfh, 63dfh, 63dfh, 63dfh
+        WORD 0010h, 0010h, 0010h, 0010h, 0010h, 0010h, 0010h, 0010h
+        WORD 0010h, 0010h, 0010h, 0010h, 0010h, 0010h, 0010h, 0010h
+        WORD 0d010h, 0d010h, 0d010h, 0d010h, 0d010h, 0d010h, 0d010h, 0d010h
+        WORD 0d010h, 0d010h, 0d010h, 0d010h, 0d010h, 0d010h, 0d010h, 0d010h
+        WORD 0003h, 0003h, 0003h, 0003h, 0003h, 0003h, 0003h, 0003h
+        WORD 0003h, 0003h, 0003h, 0003h, 0003h, 0003h, 0003h, 0003h
+        WORD 0f703h, 0f703h, 0f703h, 0f703h, 0f703h, 0f703h, 0f703h, 0f703h
+        WORD 0f703h, 0f703h, 0f703h, 0f703h, 0f703h, 0f703h, 0f703h, 0f703h
+        WORD 00dch, 00dch, 0186h, 0186h, 00cah, 00cah, 01ach, 01ach
+        WORD 02ech, 02ech, 022dh, 022dh, 0215h, 0215h, 0047h, 0047h
+        WORD 6cdch, 6cdch, 6f86h, 6f86h, 0a2cah, 0a2cah, 0fdach, 0fdach
+        WORD 3eech, 3eech, 7b2dh, 7b2dh, 0c315h, 0c315h, 2b47h, 2b47h
+        WORD 0219h, 0219h, 0094h, 0094h, 021eh, 021eh, 0034h, 0034h
+        WORD 0086h, 0086h, 0291h, 0291h, 0097h, 0097h, 0017h, 0017h
+        WORD 0b719h, 0b719h, 4494h, 4494h, 0a81eh, 0a81eh, 6434h, 6434h
+        WORD 6e86h, 6e86h, 4f91h, 4f91h, 3b97h, 3b97h, 0bb17h, 0bb17h
+        WORD 015ah, 015ah, 015ah, 015ah, 0050h, 0050h, 0050h, 0050h
+        WORD 007ch, 007ch, 007ch, 007ch, 0002h, 0002h, 0002h, 0002h
+        WORD 0f35ah, 0f35ah, 0f35ah, 0f35ah, 1050h, 1050h, 1050h, 1050h
+        WORD 8c7ch, 8c7ch, 8c7ch, 8c7ch, 0fa02h, 0fa02h, 0fa02h, 0fa02h
+        WORD 02cbh, 02cbh, 02cbh, 02cbh, 0110h, 0110h, 0110h, 0110h
+        WORD 0072h, 0072h, 0072h, 0072h, 026eh, 026eh, 026eh, 026eh
+        WORD 0a1cbh, 0a1cbh, 0a1cbh, 0a1cbh, 0d110h, 0d110h, 0d110h, 0d110h
+        WORD 0aa72h, 0aa72h, 0aa72h, 0aa72h, 0b86eh, 0b86eh, 0b86eh, 0b86eh
+        WORD 004bh, 004bh, 004bh, 004bh, 004bh, 004bh, 004bh, 004bh
+        WORD 02ddh, 02ddh, 02ddh, 02ddh, 02ddh, 02ddh, 02ddh, 02ddh
+        WORD 1f4bh, 1f4bh, 1f4bh, 1f4bh, 1f4bh, 1f4bh, 1f4bh, 1f4bh
+        WORD 6bddh, 6bddh, 6bddh, 6bddh, 6bddh, 6bddh, 6bddh, 6bddh
+        WORD 0062h, 0062h, 0062h, 0062h, 0062h, 0062h, 0062h, 0062h
+        WORD 004ch, 004ch, 004ch, 004ch, 004ch, 004ch, 004ch, 004ch
+        WORD 0da62h, 0da62h, 0da62h, 0da62h, 0da62h, 0da62h, 0da62h, 0da62h
+        WORD 1c4ch, 1c4ch, 1c4ch, 1c4ch, 1c4ch, 1c4ch, 1c4ch, 1c4ch
+        WORD 0280h, 0280h, 0280h, 0280h, 0280h, 0280h, 0280h, 0280h
+        WORD 0280h, 0280h, 0280h, 0280h, 0280h, 0280h, 0280h, 0280h
+        WORD 8280h, 8280h, 8280h, 8280h, 8280h, 8280h, 8280h, 8280h
+        WORD 8280h, 8280h, 8280h, 8280h, 8280h, 8280h, 8280h, 8280h
+        WORD 0134h, 0134h, 0134h, 0134h, 0134h, 0134h, 0134h, 0134h
+        WORD 0134h, 0134h, 0134h, 0134h, 0134h, 0134h, 0134h, 0134h
+        WORD 6534h, 6534h, 6534h, 6534h, 6534h, 6534h, 6534h, 6534h
+        WORD 6534h, 6534h, 6534h, 6534h, 6534h, 6534h, 6534h, 6534h
+        WORD 0247h, 0247h, 0247h, 0247h, 0247h, 0247h, 0247h, 0247h
+        WORD 0247h, 0247h, 0247h, 0247h, 0247h, 0247h, 0247h, 0247h
+        WORD 2d47h, 2d47h, 2d47h, 2d47h, 2d47h, 2d47h, 2d47h, 2d47h
+        WORD 2d47h, 2d47h, 2d47h, 2d47h, 2d47h, 2d47h, 2d47h, 2d47h
+        WORD 0051h, 0051h, 0051h, 0051h, 0051h, 0051h, 0051h, 0051h
+        WORD 0051h, 0051h, 0051h, 0051h, 0051h, 0051h, 0051h, 0051h
+        WORD 0d51h, 0d51h, 0d51h, 0d51h, 0d51h, 0d51h, 0d51h, 0d51h
+        WORD 0d51h, 0d51h, 0d51h, 0d51h, 0d51h, 0d51h, 0d51h, 0d51h
+        WORD 00a4h, 00a4h, 00a4h, 00a4h, 00a4h, 00a4h, 00a4h, 00a4h
+        WORD 00a4h, 00a4h, 00a4h, 00a4h, 00a4h, 00a4h, 00a4h, 00a4h
+        WORD 14a4h, 14a4h, 14a4h, 14a4h, 14a4h, 14a4h, 14a4h, 14a4h
+        WORD 14a4h, 14a4h, 14a4h, 14a4h, 14a4h, 14a4h, 14a4h, 14a4h
+        WORD 028fh, 028fh, 028fh, 028fh, 028fh, 028fh, 028fh, 028fh
+        WORD 028fh, 028fh, 028fh, 028fh, 028fh, 028fh, 028fh, 028fh
+        WORD 558fh, 558fh, 558fh, 558fh, 558fh, 558fh, 558fh, 558fh
+        WORD 558fh, 558fh, 558fh, 558fh, 558fh, 558fh, 558fh, 558fh
+ptr_L_mldsa_ntt16_avx2_zetas_inv QWORD L_mldsa_ntt16_avx2_zetas_inv
+_DATA ENDS
+_TEXT SEGMENT READONLY PARA
+wc_mldsa_ntt16_avx2 PROC
+        sub	rsp, 168
+        vmovdqu	OWORD PTR [rsp+8], xmm6
+        vmovdqu	OWORD PTR [rsp+24], xmm7
+        vmovdqu	OWORD PTR [rsp+40], xmm8
+        vmovdqu	OWORD PTR [rsp+56], xmm9
+        vmovdqu	OWORD PTR [rsp+72], xmm10
+        vmovdqu	OWORD PTR [rsp+88], xmm11
+        vmovdqu	OWORD PTR [rsp+104], xmm12
+        vmovdqu	OWORD PTR [rsp+120], xmm13
+        vmovdqu	OWORD PTR [rsp+136], xmm14
+        vmovdqu	OWORD PTR [rsp+152], xmm15
+        ; Pack to 16 bits
+        vmovdqu	ymm0, YMMWORD PTR [rdx]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+32]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+64]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+96]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+32], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+128]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+160]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+64], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+192]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+224]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+96], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+256]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+288]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+128], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+320]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+352]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+160], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+384]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+416]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+192], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+448]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+480]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+224], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+512]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+544]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+256], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+576]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+608]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+288], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+640]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+672]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+320], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+704]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+736]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+352], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+768]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+800]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+384], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+832]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+864]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+416], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+896]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+928]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+448], ymm0
+        vmovdqu	ymm0, YMMWORD PTR [rdx+960]
+        vmovdqu	ymm1, YMMWORD PTR [rdx+992]
+        vpackssdw	ymm0, ymm0, ymm1
+        vpermq	ymm0, ymm0, 216
+        vmovdqu	YMMWORD PTR [rcx+480], ymm0
+        vmovdqu	ymm14, YMMWORD PTR mldsa_ntt16_q
+        vmovdqu	ymm15, YMMWORD PTR mldsa_ntt16_v
+        ; ntt
+        mov	rax, QWORD PTR [ptr_L_mldsa_ntt16_avx2_zetas]
+        vmovdqu	ymm10, YMMWORD PTR [rax]
+        vmovdqu	ymm12, YMMWORD PTR [rax+32]
+        vmovdqu	ymm0, YMMWORD PTR [rcx+128]
+        vmovdqu	ymm1, YMMWORD PTR [rcx+160]
+        vmovdqu	ymm2, YMMWORD PTR [rcx+192]
+        vmovdqu	ymm3, YMMWORD PTR [rcx+224]
+        vmovdqu	ymm4, YMMWORD PTR [rcx+384]
+        vmovdqu	ymm5, YMMWORD PTR [rcx+416]
+        vmovdqu	ymm6, YMMWORD PTR [rcx+448]
+        vmovdqu	ymm7, YMMWORD PTR [rcx+480]
+        vpmullw	ymm8, ymm4, ymm12
+        vpmullw	ymm9, ymm5, ymm12
+        vpmulhw	ymm4, ymm4, ymm10
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm4, ymm8
+        vpsubw	ymm9, ymm5, ymm9
+        vpsubw	ymm4, ymm0, ymm8
+        vpsubw	ymm5, ymm1, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm1, ymm1, ymm9
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm6, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm6, ymm2, ymm8
+        vpsubw	ymm7, ymm3, ymm9
+        vpaddw	ymm2, ymm2, ymm8
+        vpaddw	ymm3, ymm3, ymm9
+        vmovdqu	YMMWORD PTR [rcx+128], ymm0
+        vmovdqu	YMMWORD PTR [rcx+160], ymm1
+        vmovdqu	YMMWORD PTR [rcx+192], ymm2
+        vmovdqu	YMMWORD PTR [rcx+224], ymm3
+        vmovdqu	YMMWORD PTR [rcx+384], ymm4
+        vmovdqu	YMMWORD PTR [rcx+416], ymm5
+        vmovdqu	YMMWORD PTR [rcx+448], ymm6
+        vmovdqu	YMMWORD PTR [rcx+480], ymm7
+        vmovdqu	ymm0, YMMWORD PTR [rcx]
+        vmovdqu	ymm1, YMMWORD PTR [rcx+32]
+        vmovdqu	ymm2, YMMWORD PTR [rcx+64]
+        vmovdqu	ymm3, YMMWORD PTR [rcx+96]
+        vmovdqu	ymm4, YMMWORD PTR [rcx+256]
+        vmovdqu	ymm5, YMMWORD PTR [rcx+288]
+        vmovdqu	ymm6, YMMWORD PTR [rcx+320]
+        vmovdqu	ymm7, YMMWORD PTR [rcx+352]
+        vpmullw	ymm8, ymm4, ymm12
+        vpmullw	ymm9, ymm5, ymm12
+        vpmulhw	ymm4, ymm4, ymm10
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm4, ymm8
+        vpsubw	ymm9, ymm5, ymm9
+        vpsubw	ymm4, ymm0, ymm8
+        vpsubw	ymm5, ymm1, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm1, ymm1, ymm9
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm6, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm6, ymm2, ymm8
+        vpsubw	ymm7, ymm3, ymm9
+        vpaddw	ymm2, ymm2, ymm8
+        vpaddw	ymm3, ymm3, ymm9
+        vmovdqu	YMMWORD PTR [rcx+256], ymm4
+        vmovdqu	YMMWORD PTR [rcx+288], ymm5
+        vmovdqu	YMMWORD PTR [rcx+320], ymm6
+        vmovdqu	YMMWORD PTR [rcx+352], ymm7
+        vmovdqu	ymm4, YMMWORD PTR [rcx+128]
+        vmovdqu	ymm5, YMMWORD PTR [rcx+160]
+        vmovdqu	ymm6, YMMWORD PTR [rcx+192]
+        vmovdqu	ymm7, YMMWORD PTR [rcx+224]
+        ; 64: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+64]
+        vmovdqu	ymm12, YMMWORD PTR [rax+96]
+        vpmullw	ymm8, ymm4, ymm12
+        vpmullw	ymm9, ymm5, ymm12
+        vpmulhw	ymm4, ymm4, ymm10
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm4, ymm8
+        vpsubw	ymm9, ymm5, ymm9
+        vpsubw	ymm4, ymm0, ymm8
+        vpsubw	ymm5, ymm1, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm1, ymm1, ymm9
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm6, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm6, ymm2, ymm8
+        vpsubw	ymm7, ymm3, ymm9
+        vpaddw	ymm2, ymm2, ymm8
+        vpaddw	ymm3, ymm3, ymm9
+        ; 32: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+128]
+        vmovdqu	ymm12, YMMWORD PTR [rax+160]
+        vpmullw	ymm8, ymm2, ymm12
+        vpmullw	ymm9, ymm3, ymm12
+        vpmulhw	ymm2, ymm2, ymm10
+        vpmulhw	ymm3, ymm3, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm2, ymm8
+        vpsubw	ymm9, ymm3, ymm9
+        vpsubw	ymm2, ymm0, ymm8
+        vpsubw	ymm3, ymm1, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm1, ymm1, ymm9
+        ; 32: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+192]
+        vmovdqu	ymm12, YMMWORD PTR [rax+224]
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm6, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm6, ymm4, ymm8
+        vpsubw	ymm7, ymm5, ymm9
+        vpaddw	ymm4, ymm4, ymm8
+        vpaddw	ymm5, ymm5, ymm9
+        ; 16: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+256]
+        vmovdqu	ymm12, YMMWORD PTR [rax+288]
+        vmovdqu	ymm11, YMMWORD PTR [rax+320]
+        vmovdqu	ymm13, YMMWORD PTR [rax+352]
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm1, ymm8
+        vpsubw	ymm9, ymm3, ymm9
+        vpsubw	ymm1, ymm0, ymm8
+        vpsubw	ymm3, ymm2, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm2, ymm2, ymm9
+        ; 16: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+384]
+        vmovdqu	ymm12, YMMWORD PTR [rax+416]
+        vmovdqu	ymm11, YMMWORD PTR [rax+448]
+        vmovdqu	ymm13, YMMWORD PTR [rax+480]
+        vpmullw	ymm8, ymm5, ymm12
+        vpmullw	ymm9, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm5, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm5, ymm4, ymm8
+        vpsubw	ymm7, ymm6, ymm9
+        vpaddw	ymm4, ymm4, ymm8
+        vpaddw	ymm6, ymm6, ymm9
+        ; 8: 1/2
+        vperm2i128	ymm8, ymm0, ymm1, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+512]
+        vperm2i128	ymm1, ymm0, ymm1, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+544]
+        vperm2i128	ymm9, ymm2, ymm3, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+576]
+        vperm2i128	ymm3, ymm2, ymm3, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+608]
+        vpmullw	ymm0, ymm1, ymm12
+        vpmullw	ymm2, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm0, ymm0, ymm14
+        vpmulhw	ymm2, ymm2, ymm14
+        vpsubw	ymm0, ymm1, ymm0
+        vpsubw	ymm2, ymm3, ymm2
+        vpsubw	ymm1, ymm8, ymm0
+        vpsubw	ymm3, ymm9, ymm2
+        vpaddw	ymm8, ymm8, ymm0
+        vpaddw	ymm9, ymm9, ymm2
+        ; 4: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+640]
+        vmovdqu	ymm12, YMMWORD PTR [rax+672]
+        vmovdqu	ymm11, YMMWORD PTR [rax+704]
+        vmovdqu	ymm13, YMMWORD PTR [rax+736]
+        vpunpcklqdq	ymm0, ymm8, ymm1
+        vpunpckhqdq	ymm1, ymm8, ymm1
+        vpunpcklqdq	ymm2, ymm9, ymm3
+        vpunpckhqdq	ymm3, ymm9, ymm3
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm1, ymm8
+        vpsubw	ymm9, ymm3, ymm9
+        vpsubw	ymm1, ymm0, ymm8
+        vpsubw	ymm3, ymm2, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm2, ymm2, ymm9
+        ; 8: 1/2
+        vperm2i128	ymm8, ymm4, ymm5, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+768]
+        vperm2i128	ymm5, ymm4, ymm5, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+800]
+        vperm2i128	ymm9, ymm6, ymm7, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+832]
+        vperm2i128	ymm7, ymm6, ymm7, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+864]
+        vpmullw	ymm4, ymm5, ymm12
+        vpmullw	ymm6, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm4, ymm5, ymm4
+        vpsubw	ymm6, ymm7, ymm6
+        vpsubw	ymm5, ymm8, ymm4
+        vpsubw	ymm7, ymm9, ymm6
+        vpaddw	ymm8, ymm8, ymm4
+        vpaddw	ymm9, ymm9, ymm6
+        ; 4: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+896]
+        vmovdqu	ymm12, YMMWORD PTR [rax+928]
+        vmovdqu	ymm11, YMMWORD PTR [rax+960]
+        vmovdqu	ymm13, YMMWORD PTR [rax+992]
+        vpunpcklqdq	ymm4, ymm8, ymm5
+        vpunpckhqdq	ymm5, ymm8, ymm5
+        vpunpcklqdq	ymm6, ymm9, ymm7
+        vpunpckhqdq	ymm7, ymm9, ymm7
+        vpmullw	ymm8, ymm5, ymm12
+        vpmullw	ymm9, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm5, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm5, ymm4, ymm8
+        vpsubw	ymm7, ymm6, ymm9
+        vpaddw	ymm4, ymm4, ymm8
+        vpaddw	ymm6, ymm6, ymm9
+        ; 2: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1024]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1056]
+        vmovdqu	ymm11, YMMWORD PTR [rax+1088]
+        vmovdqu	ymm13, YMMWORD PTR [rax+1120]
+        vpsllq	ymm8, ymm1, 32
+        vpsrlq	ymm9, ymm0, 32
+        vpblendd	ymm0, ymm0, ymm8, 170
+        vpblendd	ymm1, ymm1, ymm9, 85
+        vpsllq	ymm8, ymm3, 32
+        vpsrlq	ymm9, ymm2, 32
+        vpblendd	ymm2, ymm2, ymm8, 170
+        vpblendd	ymm3, ymm3, ymm9, 85
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm1, ymm8
+        vpsubw	ymm9, ymm3, ymm9
+        vpsubw	ymm1, ymm0, ymm8
+        vpsubw	ymm3, ymm2, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm2, ymm2, ymm9
+        ; 2: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1152]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1184]
+        vmovdqu	ymm11, YMMWORD PTR [rax+1216]
+        vmovdqu	ymm13, YMMWORD PTR [rax+1248]
+        vpsllq	ymm8, ymm5, 32
+        vpsrlq	ymm9, ymm4, 32
+        vpblendd	ymm4, ymm4, ymm8, 170
+        vpblendd	ymm5, ymm5, ymm9, 85
+        vpsllq	ymm8, ymm7, 32
+        vpsrlq	ymm9, ymm6, 32
+        vpblendd	ymm6, ymm6, ymm8, 170
+        vpblendd	ymm7, ymm7, ymm9, 85
+        vpmullw	ymm8, ymm5, ymm12
+        vpmullw	ymm9, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm5, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm5, ymm4, ymm8
+        vpsubw	ymm7, ymm6, ymm9
+        vpaddw	ymm4, ymm4, ymm8
+        vpaddw	ymm6, ymm6, ymm9
+        vpunpckldq	ymm8, ymm0, ymm1
+        vpunpckhdq	ymm9, ymm0, ymm1
+        vperm2i128	ymm0, ymm8, ymm9, 32
+        vperm2i128	ymm1, ymm8, ymm9, 49
+        vpunpckldq	ymm8, ymm2, ymm3
+        vpunpckhdq	ymm9, ymm2, ymm3
+        vperm2i128	ymm2, ymm8, ymm9, 32
+        vperm2i128	ymm3, ymm8, ymm9, 49
+        vpunpckldq	ymm8, ymm4, ymm5
+        vpunpckhdq	ymm9, ymm4, ymm5
+        vperm2i128	ymm4, ymm8, ymm9, 32
+        vperm2i128	ymm5, ymm8, ymm9, 49
+        vpunpckldq	ymm8, ymm6, ymm7
+        vpunpckhdq	ymm9, ymm6, ymm7
+        vperm2i128	ymm6, ymm8, ymm9, 32
+        vperm2i128	ymm7, ymm8, ymm9, 49
+        vmovdqu	YMMWORD PTR [rcx], ymm0
+        vmovdqu	YMMWORD PTR [rcx+32], ymm1
+        vmovdqu	YMMWORD PTR [rcx+64], ymm2
+        vmovdqu	YMMWORD PTR [rcx+96], ymm3
+        vmovdqu	YMMWORD PTR [rcx+128], ymm4
+        vmovdqu	YMMWORD PTR [rcx+160], ymm5
+        vmovdqu	YMMWORD PTR [rcx+192], ymm6
+        vmovdqu	YMMWORD PTR [rcx+224], ymm7
+        vmovdqu	ymm0, YMMWORD PTR [rcx+256]
+        vmovdqu	ymm1, YMMWORD PTR [rcx+288]
+        vmovdqu	ymm2, YMMWORD PTR [rcx+320]
+        vmovdqu	ymm3, YMMWORD PTR [rcx+352]
+        vmovdqu	ymm4, YMMWORD PTR [rcx+384]
+        vmovdqu	ymm5, YMMWORD PTR [rcx+416]
+        vmovdqu	ymm6, YMMWORD PTR [rcx+448]
+        vmovdqu	ymm7, YMMWORD PTR [rcx+480]
+        ; 64: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1280]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1312]
+        vpmullw	ymm8, ymm4, ymm12
+        vpmullw	ymm9, ymm5, ymm12
+        vpmulhw	ymm4, ymm4, ymm10
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm4, ymm8
+        vpsubw	ymm9, ymm5, ymm9
+        vpsubw	ymm4, ymm0, ymm8
+        vpsubw	ymm5, ymm1, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm1, ymm1, ymm9
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm6, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm6, ymm2, ymm8
+        vpsubw	ymm7, ymm3, ymm9
+        vpaddw	ymm2, ymm2, ymm8
+        vpaddw	ymm3, ymm3, ymm9
+        ; 32: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1344]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1376]
+        vpmullw	ymm8, ymm2, ymm12
+        vpmullw	ymm9, ymm3, ymm12
+        vpmulhw	ymm2, ymm2, ymm10
+        vpmulhw	ymm3, ymm3, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm2, ymm8
+        vpsubw	ymm9, ymm3, ymm9
+        vpsubw	ymm2, ymm0, ymm8
+        vpsubw	ymm3, ymm1, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm1, ymm1, ymm9
+        ; 32: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1408]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1440]
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm6, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm6, ymm4, ymm8
+        vpsubw	ymm7, ymm5, ymm9
+        vpaddw	ymm4, ymm4, ymm8
+        vpaddw	ymm5, ymm5, ymm9
+        ; 16: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1472]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1504]
+        vmovdqu	ymm11, YMMWORD PTR [rax+1536]
+        vmovdqu	ymm13, YMMWORD PTR [rax+1568]
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm1, ymm8
+        vpsubw	ymm9, ymm3, ymm9
+        vpsubw	ymm1, ymm0, ymm8
+        vpsubw	ymm3, ymm2, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm2, ymm2, ymm9
+        ; 16: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1600]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1632]
+        vmovdqu	ymm11, YMMWORD PTR [rax+1664]
+        vmovdqu	ymm13, YMMWORD PTR [rax+1696]
+        vpmullw	ymm8, ymm5, ymm12
+        vpmullw	ymm9, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm5, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm5, ymm4, ymm8
+        vpsubw	ymm7, ymm6, ymm9
+        vpaddw	ymm4, ymm4, ymm8
+        vpaddw	ymm6, ymm6, ymm9
+        ; 8: 2/2
+        vperm2i128	ymm8, ymm0, ymm1, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+1728]
+        vperm2i128	ymm1, ymm0, ymm1, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+1760]
+        vperm2i128	ymm9, ymm2, ymm3, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+1792]
+        vperm2i128	ymm3, ymm2, ymm3, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+1824]
+        vpmullw	ymm0, ymm1, ymm12
+        vpmullw	ymm2, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm0, ymm0, ymm14
+        vpmulhw	ymm2, ymm2, ymm14
+        vpsubw	ymm0, ymm1, ymm0
+        vpsubw	ymm2, ymm3, ymm2
+        vpsubw	ymm1, ymm8, ymm0
+        vpsubw	ymm3, ymm9, ymm2
+        vpaddw	ymm8, ymm8, ymm0
+        vpaddw	ymm9, ymm9, ymm2
+        ; 4: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1856]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1888]
+        vmovdqu	ymm11, YMMWORD PTR [rax+1920]
+        vmovdqu	ymm13, YMMWORD PTR [rax+1952]
+        vpunpcklqdq	ymm0, ymm8, ymm1
+        vpunpckhqdq	ymm1, ymm8, ymm1
+        vpunpcklqdq	ymm2, ymm9, ymm3
+        vpunpckhqdq	ymm3, ymm9, ymm3
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm1, ymm8
+        vpsubw	ymm9, ymm3, ymm9
+        vpsubw	ymm1, ymm0, ymm8
+        vpsubw	ymm3, ymm2, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm2, ymm2, ymm9
+        ; 8: 2/2
+        vperm2i128	ymm8, ymm4, ymm5, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+1984]
+        vperm2i128	ymm5, ymm4, ymm5, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+2016]
+        vperm2i128	ymm9, ymm6, ymm7, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+2048]
+        vperm2i128	ymm7, ymm6, ymm7, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+2080]
+        vpmullw	ymm4, ymm5, ymm12
+        vpmullw	ymm6, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm4, ymm5, ymm4
+        vpsubw	ymm6, ymm7, ymm6
+        vpsubw	ymm5, ymm8, ymm4
+        vpsubw	ymm7, ymm9, ymm6
+        vpaddw	ymm8, ymm8, ymm4
+        vpaddw	ymm9, ymm9, ymm6
+        ; 4: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+2112]
+        vmovdqu	ymm12, YMMWORD PTR [rax+2144]
+        vmovdqu	ymm11, YMMWORD PTR [rax+2176]
+        vmovdqu	ymm13, YMMWORD PTR [rax+2208]
+        vpunpcklqdq	ymm4, ymm8, ymm5
+        vpunpckhqdq	ymm5, ymm8, ymm5
+        vpunpcklqdq	ymm6, ymm9, ymm7
+        vpunpckhqdq	ymm7, ymm9, ymm7
+        vpmullw	ymm8, ymm5, ymm12
+        vpmullw	ymm9, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm5, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm5, ymm4, ymm8
+        vpsubw	ymm7, ymm6, ymm9
+        vpaddw	ymm4, ymm4, ymm8
+        vpaddw	ymm6, ymm6, ymm9
+        ; 2: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+2240]
+        vmovdqu	ymm12, YMMWORD PTR [rax+2272]
+        vmovdqu	ymm11, YMMWORD PTR [rax+2304]
+        vmovdqu	ymm13, YMMWORD PTR [rax+2336]
+        vpsllq	ymm8, ymm1, 32
+        vpsrlq	ymm9, ymm0, 32
+        vpblendd	ymm0, ymm0, ymm8, 170
+        vpblendd	ymm1, ymm1, ymm9, 85
+        vpsllq	ymm8, ymm3, 32
+        vpsrlq	ymm9, ymm2, 32
+        vpblendd	ymm2, ymm2, ymm8, 170
+        vpblendd	ymm3, ymm3, ymm9, 85
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm1, ymm8
+        vpsubw	ymm9, ymm3, ymm9
+        vpsubw	ymm1, ymm0, ymm8
+        vpsubw	ymm3, ymm2, ymm9
+        vpaddw	ymm0, ymm0, ymm8
+        vpaddw	ymm2, ymm2, ymm9
+        ; 2: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+2368]
+        vmovdqu	ymm12, YMMWORD PTR [rax+2400]
+        vmovdqu	ymm11, YMMWORD PTR [rax+2432]
+        vmovdqu	ymm13, YMMWORD PTR [rax+2464]
+        vpsllq	ymm8, ymm5, 32
+        vpsrlq	ymm9, ymm4, 32
+        vpblendd	ymm4, ymm4, ymm8, 170
+        vpblendd	ymm5, ymm5, ymm9, 85
+        vpsllq	ymm8, ymm7, 32
+        vpsrlq	ymm9, ymm6, 32
+        vpblendd	ymm6, ymm6, ymm8, 170
+        vpblendd	ymm7, ymm7, ymm9, 85
+        vpmullw	ymm8, ymm5, ymm12
+        vpmullw	ymm9, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm8, ymm5, ymm8
+        vpsubw	ymm9, ymm7, ymm9
+        vpsubw	ymm5, ymm4, ymm8
+        vpsubw	ymm7, ymm6, ymm9
+        vpaddw	ymm4, ymm4, ymm8
+        vpaddw	ymm6, ymm6, ymm9
+        vpunpckldq	ymm8, ymm0, ymm1
+        vpunpckhdq	ymm9, ymm0, ymm1
+        vperm2i128	ymm0, ymm8, ymm9, 32
+        vperm2i128	ymm1, ymm8, ymm9, 49
+        vpunpckldq	ymm8, ymm2, ymm3
+        vpunpckhdq	ymm9, ymm2, ymm3
+        vperm2i128	ymm2, ymm8, ymm9, 32
+        vperm2i128	ymm3, ymm8, ymm9, 49
+        vpunpckldq	ymm8, ymm4, ymm5
+        vpunpckhdq	ymm9, ymm4, ymm5
+        vperm2i128	ymm4, ymm8, ymm9, 32
+        vperm2i128	ymm5, ymm8, ymm9, 49
+        vpunpckldq	ymm8, ymm6, ymm7
+        vpunpckhdq	ymm9, ymm6, ymm7
+        vperm2i128	ymm6, ymm8, ymm9, 32
+        vperm2i128	ymm7, ymm8, ymm9, 49
+        vmovdqu	YMMWORD PTR [rcx+256], ymm0
+        vmovdqu	YMMWORD PTR [rcx+288], ymm1
+        vmovdqu	YMMWORD PTR [rcx+320], ymm2
+        vmovdqu	YMMWORD PTR [rcx+352], ymm3
+        vmovdqu	YMMWORD PTR [rcx+384], ymm4
+        vmovdqu	YMMWORD PTR [rcx+416], ymm5
+        vmovdqu	YMMWORD PTR [rcx+448], ymm6
+        vmovdqu	YMMWORD PTR [rcx+480], ymm7
+        vzeroupper
+        vmovdqu	xmm6, OWORD PTR [rsp+8]
+        vmovdqu	xmm7, OWORD PTR [rsp+24]
+        vmovdqu	xmm8, OWORD PTR [rsp+40]
+        vmovdqu	xmm9, OWORD PTR [rsp+56]
+        vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vmovdqu	xmm12, OWORD PTR [rsp+104]
+        vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vmovdqu	xmm14, OWORD PTR [rsp+136]
+        vmovdqu	xmm15, OWORD PTR [rsp+152]
+        add	rsp, 168
+        ret
+wc_mldsa_ntt16_avx2 ENDP
+_TEXT ENDS
+_TEXT SEGMENT READONLY PARA
+wc_mldsa_mul_invntt16_avx2 PROC
+        sub	rsp, 168
+        vmovdqu	OWORD PTR [rsp+8], xmm6
+        vmovdqu	OWORD PTR [rsp+24], xmm7
+        vmovdqu	OWORD PTR [rsp+40], xmm8
+        vmovdqu	OWORD PTR [rsp+56], xmm9
+        vmovdqu	OWORD PTR [rsp+72], xmm10
+        vmovdqu	OWORD PTR [rsp+88], xmm11
+        vmovdqu	OWORD PTR [rsp+104], xmm12
+        vmovdqu	OWORD PTR [rsp+120], xmm13
+        vmovdqu	OWORD PTR [rsp+136], xmm14
+        vmovdqu	OWORD PTR [rsp+152], xmm15
+        vmovdqu	ymm14, YMMWORD PTR mldsa_ntt16_q
+        vmovdqu	ymm15, YMMWORD PTR mldsa_ntt16_v
+        vmovdqu	ymm12, YMMWORD PTR mldsa_ntt16_qinv
+        ; Base mul mont
+        mov	rax, QWORD PTR [ptr_L_mldsa_ntt16_avx2_zetas_basemul]
+        vmovdqu	ymm2, YMMWORD PTR [rdx]
+        vmovdqu	ymm3, YMMWORD PTR [rdx+32]
+        vpslld	ymm6, ymm3, 16
+        vpsrld	ymm7, ymm2, 16
+        vpblendw	ymm2, ymm2, ymm6, 170
+        vpblendw	ymm3, ymm3, ymm7, 85
+        vmovdqu	ymm4, YMMWORD PTR [r8]
+        vmovdqu	ymm5, YMMWORD PTR [r8+32]
+        vpslld	ymm6, ymm5, 16
+        vpsrld	ymm7, ymm4, 16
+        vpblendw	ymm4, ymm4, ymm6, 170
+        vpblendw	ymm5, ymm5, ymm7, 85
+        vmovdqu	ymm10, YMMWORD PTR [rax]
+        vmovdqu	ymm11, YMMWORD PTR [rax+32]
+        vpmullw	ymm0, ymm3, ymm5
+        vpmulhw	ymm6, ymm3, ymm5
+        vpmullw	ymm1, ymm2, ymm4
+        vpmulhw	ymm7, ymm2, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm0, ymm12
+        vpmullw	ymm9, ymm1, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm6, ymm8
+        vpsubw	ymm1, ymm7, ymm9
+        vpmullw	ymm6, ymm0, ymm11
+        vpmulhw	ymm7, ymm0, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm0, ymm7, ymm6
+        vpaddw	ymm0, ymm0, ymm1
+        vpmullw	ymm1, ymm2, ymm5
+        vpmulhw	ymm6, ymm2, ymm5
+        vpmullw	ymm2, ymm3, ymm4
+        vpmulhw	ymm7, ymm3, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm2, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm1, ymm6, ymm8
+        vpsubw	ymm2, ymm7, ymm9
+        vpaddw	ymm1, ymm1, ymm2
+        vpslld	ymm6, ymm1, 16
+        vpsrld	ymm7, ymm0, 16
+        vpblendw	ymm0, ymm0, ymm6, 170
+        vpblendw	ymm1, ymm1, ymm7, 85
+        vmovdqu	YMMWORD PTR [rcx], ymm0
+        vmovdqu	YMMWORD PTR [rcx+32], ymm1
+        vmovdqu	ymm2, YMMWORD PTR [rdx+64]
+        vmovdqu	ymm3, YMMWORD PTR [rdx+96]
+        vpslld	ymm6, ymm3, 16
+        vpsrld	ymm7, ymm2, 16
+        vpblendw	ymm2, ymm2, ymm6, 170
+        vpblendw	ymm3, ymm3, ymm7, 85
+        vmovdqu	ymm4, YMMWORD PTR [r8+64]
+        vmovdqu	ymm5, YMMWORD PTR [r8+96]
+        vpslld	ymm6, ymm5, 16
+        vpsrld	ymm7, ymm4, 16
+        vpblendw	ymm4, ymm4, ymm6, 170
+        vpblendw	ymm5, ymm5, ymm7, 85
+        vmovdqu	ymm10, YMMWORD PTR [rax+64]
+        vmovdqu	ymm11, YMMWORD PTR [rax+96]
+        vpmullw	ymm0, ymm3, ymm5
+        vpmulhw	ymm6, ymm3, ymm5
+        vpmullw	ymm1, ymm2, ymm4
+        vpmulhw	ymm7, ymm2, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm0, ymm12
+        vpmullw	ymm9, ymm1, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm6, ymm8
+        vpsubw	ymm1, ymm7, ymm9
+        vpmullw	ymm6, ymm0, ymm11
+        vpmulhw	ymm7, ymm0, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm0, ymm7, ymm6
+        vpaddw	ymm0, ymm0, ymm1
+        vpmullw	ymm1, ymm2, ymm5
+        vpmulhw	ymm6, ymm2, ymm5
+        vpmullw	ymm2, ymm3, ymm4
+        vpmulhw	ymm7, ymm3, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm2, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm1, ymm6, ymm8
+        vpsubw	ymm2, ymm7, ymm9
+        vpaddw	ymm1, ymm1, ymm2
+        vpslld	ymm6, ymm1, 16
+        vpsrld	ymm7, ymm0, 16
+        vpblendw	ymm0, ymm0, ymm6, 170
+        vpblendw	ymm1, ymm1, ymm7, 85
+        vmovdqu	YMMWORD PTR [rcx+64], ymm0
+        vmovdqu	YMMWORD PTR [rcx+96], ymm1
+        vmovdqu	ymm2, YMMWORD PTR [rdx+128]
+        vmovdqu	ymm3, YMMWORD PTR [rdx+160]
+        vpslld	ymm6, ymm3, 16
+        vpsrld	ymm7, ymm2, 16
+        vpblendw	ymm2, ymm2, ymm6, 170
+        vpblendw	ymm3, ymm3, ymm7, 85
+        vmovdqu	ymm4, YMMWORD PTR [r8+128]
+        vmovdqu	ymm5, YMMWORD PTR [r8+160]
+        vpslld	ymm6, ymm5, 16
+        vpsrld	ymm7, ymm4, 16
+        vpblendw	ymm4, ymm4, ymm6, 170
+        vpblendw	ymm5, ymm5, ymm7, 85
+        vmovdqu	ymm10, YMMWORD PTR [rax+128]
+        vmovdqu	ymm11, YMMWORD PTR [rax+160]
+        vpmullw	ymm0, ymm3, ymm5
+        vpmulhw	ymm6, ymm3, ymm5
+        vpmullw	ymm1, ymm2, ymm4
+        vpmulhw	ymm7, ymm2, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm0, ymm12
+        vpmullw	ymm9, ymm1, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm6, ymm8
+        vpsubw	ymm1, ymm7, ymm9
+        vpmullw	ymm6, ymm0, ymm11
+        vpmulhw	ymm7, ymm0, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm0, ymm7, ymm6
+        vpaddw	ymm0, ymm0, ymm1
+        vpmullw	ymm1, ymm2, ymm5
+        vpmulhw	ymm6, ymm2, ymm5
+        vpmullw	ymm2, ymm3, ymm4
+        vpmulhw	ymm7, ymm3, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm2, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm1, ymm6, ymm8
+        vpsubw	ymm2, ymm7, ymm9
+        vpaddw	ymm1, ymm1, ymm2
+        vpslld	ymm6, ymm1, 16
+        vpsrld	ymm7, ymm0, 16
+        vpblendw	ymm0, ymm0, ymm6, 170
+        vpblendw	ymm1, ymm1, ymm7, 85
+        vmovdqu	YMMWORD PTR [rcx+128], ymm0
+        vmovdqu	YMMWORD PTR [rcx+160], ymm1
+        vmovdqu	ymm2, YMMWORD PTR [rdx+192]
+        vmovdqu	ymm3, YMMWORD PTR [rdx+224]
+        vpslld	ymm6, ymm3, 16
+        vpsrld	ymm7, ymm2, 16
+        vpblendw	ymm2, ymm2, ymm6, 170
+        vpblendw	ymm3, ymm3, ymm7, 85
+        vmovdqu	ymm4, YMMWORD PTR [r8+192]
+        vmovdqu	ymm5, YMMWORD PTR [r8+224]
+        vpslld	ymm6, ymm5, 16
+        vpsrld	ymm7, ymm4, 16
+        vpblendw	ymm4, ymm4, ymm6, 170
+        vpblendw	ymm5, ymm5, ymm7, 85
+        vmovdqu	ymm10, YMMWORD PTR [rax+192]
+        vmovdqu	ymm11, YMMWORD PTR [rax+224]
+        vpmullw	ymm0, ymm3, ymm5
+        vpmulhw	ymm6, ymm3, ymm5
+        vpmullw	ymm1, ymm2, ymm4
+        vpmulhw	ymm7, ymm2, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm0, ymm12
+        vpmullw	ymm9, ymm1, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm6, ymm8
+        vpsubw	ymm1, ymm7, ymm9
+        vpmullw	ymm6, ymm0, ymm11
+        vpmulhw	ymm7, ymm0, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm0, ymm7, ymm6
+        vpaddw	ymm0, ymm0, ymm1
+        vpmullw	ymm1, ymm2, ymm5
+        vpmulhw	ymm6, ymm2, ymm5
+        vpmullw	ymm2, ymm3, ymm4
+        vpmulhw	ymm7, ymm3, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm2, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm1, ymm6, ymm8
+        vpsubw	ymm2, ymm7, ymm9
+        vpaddw	ymm1, ymm1, ymm2
+        vpslld	ymm6, ymm1, 16
+        vpsrld	ymm7, ymm0, 16
+        vpblendw	ymm0, ymm0, ymm6, 170
+        vpblendw	ymm1, ymm1, ymm7, 85
+        vmovdqu	YMMWORD PTR [rcx+192], ymm0
+        vmovdqu	YMMWORD PTR [rcx+224], ymm1
+        vmovdqu	ymm2, YMMWORD PTR [rdx+256]
+        vmovdqu	ymm3, YMMWORD PTR [rdx+288]
+        vpslld	ymm6, ymm3, 16
+        vpsrld	ymm7, ymm2, 16
+        vpblendw	ymm2, ymm2, ymm6, 170
+        vpblendw	ymm3, ymm3, ymm7, 85
+        vmovdqu	ymm4, YMMWORD PTR [r8+256]
+        vmovdqu	ymm5, YMMWORD PTR [r8+288]
+        vpslld	ymm6, ymm5, 16
+        vpsrld	ymm7, ymm4, 16
+        vpblendw	ymm4, ymm4, ymm6, 170
+        vpblendw	ymm5, ymm5, ymm7, 85
+        vmovdqu	ymm10, YMMWORD PTR [rax+256]
+        vmovdqu	ymm11, YMMWORD PTR [rax+288]
+        vpmullw	ymm0, ymm3, ymm5
+        vpmulhw	ymm6, ymm3, ymm5
+        vpmullw	ymm1, ymm2, ymm4
+        vpmulhw	ymm7, ymm2, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm0, ymm12
+        vpmullw	ymm9, ymm1, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm6, ymm8
+        vpsubw	ymm1, ymm7, ymm9
+        vpmullw	ymm6, ymm0, ymm11
+        vpmulhw	ymm7, ymm0, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm0, ymm7, ymm6
+        vpaddw	ymm0, ymm0, ymm1
+        vpmullw	ymm1, ymm2, ymm5
+        vpmulhw	ymm6, ymm2, ymm5
+        vpmullw	ymm2, ymm3, ymm4
+        vpmulhw	ymm7, ymm3, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm2, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm1, ymm6, ymm8
+        vpsubw	ymm2, ymm7, ymm9
+        vpaddw	ymm1, ymm1, ymm2
+        vpslld	ymm6, ymm1, 16
+        vpsrld	ymm7, ymm0, 16
+        vpblendw	ymm0, ymm0, ymm6, 170
+        vpblendw	ymm1, ymm1, ymm7, 85
+        vmovdqu	YMMWORD PTR [rcx+256], ymm0
+        vmovdqu	YMMWORD PTR [rcx+288], ymm1
+        vmovdqu	ymm2, YMMWORD PTR [rdx+320]
+        vmovdqu	ymm3, YMMWORD PTR [rdx+352]
+        vpslld	ymm6, ymm3, 16
+        vpsrld	ymm7, ymm2, 16
+        vpblendw	ymm2, ymm2, ymm6, 170
+        vpblendw	ymm3, ymm3, ymm7, 85
+        vmovdqu	ymm4, YMMWORD PTR [r8+320]
+        vmovdqu	ymm5, YMMWORD PTR [r8+352]
+        vpslld	ymm6, ymm5, 16
+        vpsrld	ymm7, ymm4, 16
+        vpblendw	ymm4, ymm4, ymm6, 170
+        vpblendw	ymm5, ymm5, ymm7, 85
+        vmovdqu	ymm10, YMMWORD PTR [rax+320]
+        vmovdqu	ymm11, YMMWORD PTR [rax+352]
+        vpmullw	ymm0, ymm3, ymm5
+        vpmulhw	ymm6, ymm3, ymm5
+        vpmullw	ymm1, ymm2, ymm4
+        vpmulhw	ymm7, ymm2, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm0, ymm12
+        vpmullw	ymm9, ymm1, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm6, ymm8
+        vpsubw	ymm1, ymm7, ymm9
+        vpmullw	ymm6, ymm0, ymm11
+        vpmulhw	ymm7, ymm0, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm0, ymm7, ymm6
+        vpaddw	ymm0, ymm0, ymm1
+        vpmullw	ymm1, ymm2, ymm5
+        vpmulhw	ymm6, ymm2, ymm5
+        vpmullw	ymm2, ymm3, ymm4
+        vpmulhw	ymm7, ymm3, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm2, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm1, ymm6, ymm8
+        vpsubw	ymm2, ymm7, ymm9
+        vpaddw	ymm1, ymm1, ymm2
+        vpslld	ymm6, ymm1, 16
+        vpsrld	ymm7, ymm0, 16
+        vpblendw	ymm0, ymm0, ymm6, 170
+        vpblendw	ymm1, ymm1, ymm7, 85
+        vmovdqu	YMMWORD PTR [rcx+320], ymm0
+        vmovdqu	YMMWORD PTR [rcx+352], ymm1
+        vmovdqu	ymm2, YMMWORD PTR [rdx+384]
+        vmovdqu	ymm3, YMMWORD PTR [rdx+416]
+        vpslld	ymm6, ymm3, 16
+        vpsrld	ymm7, ymm2, 16
+        vpblendw	ymm2, ymm2, ymm6, 170
+        vpblendw	ymm3, ymm3, ymm7, 85
+        vmovdqu	ymm4, YMMWORD PTR [r8+384]
+        vmovdqu	ymm5, YMMWORD PTR [r8+416]
+        vpslld	ymm6, ymm5, 16
+        vpsrld	ymm7, ymm4, 16
+        vpblendw	ymm4, ymm4, ymm6, 170
+        vpblendw	ymm5, ymm5, ymm7, 85
+        vmovdqu	ymm10, YMMWORD PTR [rax+384]
+        vmovdqu	ymm11, YMMWORD PTR [rax+416]
+        vpmullw	ymm0, ymm3, ymm5
+        vpmulhw	ymm6, ymm3, ymm5
+        vpmullw	ymm1, ymm2, ymm4
+        vpmulhw	ymm7, ymm2, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm0, ymm12
+        vpmullw	ymm9, ymm1, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm6, ymm8
+        vpsubw	ymm1, ymm7, ymm9
+        vpmullw	ymm6, ymm0, ymm11
+        vpmulhw	ymm7, ymm0, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm0, ymm7, ymm6
+        vpaddw	ymm0, ymm0, ymm1
+        vpmullw	ymm1, ymm2, ymm5
+        vpmulhw	ymm6, ymm2, ymm5
+        vpmullw	ymm2, ymm3, ymm4
+        vpmulhw	ymm7, ymm3, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm2, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm1, ymm6, ymm8
+        vpsubw	ymm2, ymm7, ymm9
+        vpaddw	ymm1, ymm1, ymm2
+        vpslld	ymm6, ymm1, 16
+        vpsrld	ymm7, ymm0, 16
+        vpblendw	ymm0, ymm0, ymm6, 170
+        vpblendw	ymm1, ymm1, ymm7, 85
+        vmovdqu	YMMWORD PTR [rcx+384], ymm0
+        vmovdqu	YMMWORD PTR [rcx+416], ymm1
+        vmovdqu	ymm2, YMMWORD PTR [rdx+448]
+        vmovdqu	ymm3, YMMWORD PTR [rdx+480]
+        vpslld	ymm6, ymm3, 16
+        vpsrld	ymm7, ymm2, 16
+        vpblendw	ymm2, ymm2, ymm6, 170
+        vpblendw	ymm3, ymm3, ymm7, 85
+        vmovdqu	ymm4, YMMWORD PTR [r8+448]
+        vmovdqu	ymm5, YMMWORD PTR [r8+480]
+        vpslld	ymm6, ymm5, 16
+        vpsrld	ymm7, ymm4, 16
+        vpblendw	ymm4, ymm4, ymm6, 170
+        vpblendw	ymm5, ymm5, ymm7, 85
+        vmovdqu	ymm10, YMMWORD PTR [rax+448]
+        vmovdqu	ymm11, YMMWORD PTR [rax+480]
+        vpmullw	ymm0, ymm3, ymm5
+        vpmulhw	ymm6, ymm3, ymm5
+        vpmullw	ymm1, ymm2, ymm4
+        vpmulhw	ymm7, ymm2, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm0, ymm12
+        vpmullw	ymm9, ymm1, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm6, ymm8
+        vpsubw	ymm1, ymm7, ymm9
+        vpmullw	ymm6, ymm0, ymm11
+        vpmulhw	ymm7, ymm0, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm0, ymm7, ymm6
+        vpaddw	ymm0, ymm0, ymm1
+        vpmullw	ymm1, ymm2, ymm5
+        vpmulhw	ymm6, ymm2, ymm5
+        vpmullw	ymm2, ymm3, ymm4
+        vpmulhw	ymm7, ymm3, ymm4
+        ; Mont Reduce
+        vpmullw	ymm8, ymm1, ymm12
+        vpmullw	ymm9, ymm2, ymm12
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm1, ymm6, ymm8
+        vpsubw	ymm2, ymm7, ymm9
+        vpaddw	ymm1, ymm1, ymm2
+        vpslld	ymm6, ymm1, 16
+        vpsrld	ymm7, ymm0, 16
+        vpblendw	ymm0, ymm0, ymm6, 170
+        vpblendw	ymm1, ymm1, ymm7, 85
+        vmovdqu	YMMWORD PTR [rcx+448], ymm0
+        vmovdqu	YMMWORD PTR [rcx+480], ymm1
+        ; invntt
+        mov	rax, QWORD PTR [ptr_L_mldsa_ntt16_avx2_zetas_inv]
+        vmovdqu	ymm0, YMMWORD PTR [rcx]
+        vmovdqu	ymm1, YMMWORD PTR [rcx+32]
+        vmovdqu	ymm2, YMMWORD PTR [rcx+64]
+        vmovdqu	ymm3, YMMWORD PTR [rcx+96]
+        vmovdqu	ymm4, YMMWORD PTR [rcx+128]
+        vmovdqu	ymm5, YMMWORD PTR [rcx+160]
+        vmovdqu	ymm6, YMMWORD PTR [rcx+192]
+        vmovdqu	ymm7, YMMWORD PTR [rcx+224]
+        ; 2: 1/2
+        vperm2i128	ymm8, ymm0, ymm1, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax]
+        vperm2i128	ymm9, ymm0, ymm1, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+32]
+        vpsllq	ymm0, ymm9, 32
+        vpsrlq	ymm1, ymm8, 32
+        vpblendd	ymm0, ymm8, ymm0, 170
+        vpblendd	ymm1, ymm9, ymm1, 85
+        vperm2i128	ymm8, ymm2, ymm3, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+64]
+        vperm2i128	ymm9, ymm2, ymm3, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+96]
+        vpsllq	ymm2, ymm9, 32
+        vpsrlq	ymm3, ymm8, 32
+        vpblendd	ymm2, ymm8, ymm2, 170
+        vpblendd	ymm3, ymm9, ymm3, 85
+        vpaddw	ymm8, ymm0, ymm1
+        vpaddw	ymm9, ymm2, ymm3
+        vpsubw	ymm1, ymm0, ymm1
+        vpsubw	ymm3, ymm2, ymm3
+        vpmulhw	ymm0, ymm8, ymm15
+        vpmulhw	ymm2, ymm9, ymm15
+        vpsraw	ymm0, ymm0, 8
+        vpsraw	ymm2, ymm2, 8
+        vpmullw	ymm0, ymm0, ymm14
+        vpmullw	ymm2, ymm2, ymm14
+        vpsubw	ymm8, ymm8, ymm0
+        vpsubw	ymm9, ymm9, ymm2
+        vpmullw	ymm0, ymm1, ymm12
+        vpmullw	ymm2, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm0, ymm0, ymm14
+        vpmulhw	ymm2, ymm2, ymm14
+        vpsubw	ymm1, ymm1, ymm0
+        vpsubw	ymm3, ymm3, ymm2
+        ; 4: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+128]
+        vmovdqu	ymm12, YMMWORD PTR [rax+160]
+        vmovdqu	ymm11, YMMWORD PTR [rax+192]
+        vmovdqu	ymm13, YMMWORD PTR [rax+224]
+        vpunpckldq	ymm0, ymm8, ymm1
+        vpunpckhdq	ymm1, ymm8, ymm1
+        vpunpckldq	ymm2, ymm9, ymm3
+        vpunpckhdq	ymm3, ymm9, ymm3
+        vpaddw	ymm8, ymm0, ymm1
+        vpaddw	ymm9, ymm2, ymm3
+        vpsubw	ymm1, ymm0, ymm1
+        vpsubw	ymm3, ymm2, ymm3
+        vpmullw	ymm0, ymm1, ymm12
+        vpmullw	ymm2, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm0, ymm0, ymm14
+        vpmulhw	ymm2, ymm2, ymm14
+        vpsubw	ymm1, ymm1, ymm0
+        vpsubw	ymm3, ymm3, ymm2
+        ; 8: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+256]
+        vmovdqu	ymm12, YMMWORD PTR [rax+288]
+        vmovdqu	ymm11, YMMWORD PTR [rax+320]
+        vmovdqu	ymm13, YMMWORD PTR [rax+352]
+        vpunpcklqdq	ymm0, ymm8, ymm1
+        vpunpckhqdq	ymm1, ymm8, ymm1
+        vpunpcklqdq	ymm2, ymm9, ymm3
+        vpunpckhqdq	ymm3, ymm9, ymm3
+        vpaddw	ymm8, ymm0, ymm1
+        vpaddw	ymm9, ymm2, ymm3
+        vpsubw	ymm1, ymm0, ymm1
+        vpsubw	ymm3, ymm2, ymm3
+        vpmulhw	ymm0, ymm8, ymm15
+        vpmulhw	ymm2, ymm9, ymm15
+        vpsraw	ymm0, ymm0, 8
+        vpsraw	ymm2, ymm2, 8
+        vpmullw	ymm0, ymm0, ymm14
+        vpmullw	ymm2, ymm2, ymm14
+        vpsubw	ymm8, ymm8, ymm0
+        vpsubw	ymm9, ymm9, ymm2
+        vpmullw	ymm0, ymm1, ymm12
+        vpmullw	ymm2, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm0, ymm0, ymm14
+        vpmulhw	ymm2, ymm2, ymm14
+        vpsubw	ymm1, ymm1, ymm0
+        vpsubw	ymm3, ymm3, ymm2
+        ; 16: 1/2
+        vperm2i128	ymm0, ymm8, ymm1, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+384]
+        vperm2i128	ymm1, ymm8, ymm1, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+416]
+        vperm2i128	ymm2, ymm9, ymm3, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+448]
+        vperm2i128	ymm3, ymm9, ymm3, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+480]
+        vpsubw	ymm8, ymm0, ymm1
+        vpsubw	ymm9, ymm2, ymm3
+        vpaddw	ymm0, ymm0, ymm1
+        vpaddw	ymm2, ymm2, ymm3
+        vpmullw	ymm1, ymm8, ymm12
+        vpmullw	ymm3, ymm9, ymm13
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm11
+        vpmulhw	ymm1, ymm1, ymm14
+        vpmulhw	ymm3, ymm3, ymm14
+        vpsubw	ymm1, ymm8, ymm1
+        vpsubw	ymm3, ymm9, ymm3
+        ; 32: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+512]
+        vmovdqu	ymm12, YMMWORD PTR [rax+544]
+        vpaddw	ymm8, ymm0, ymm2
+        vpaddw	ymm9, ymm1, ymm3
+        vpsubw	ymm2, ymm0, ymm2
+        vpsubw	ymm3, ymm1, ymm3
+        vpmulhw	ymm0, ymm8, ymm15
+        vpmulhw	ymm1, ymm9, ymm15
+        vpsraw	ymm0, ymm0, 8
+        vpsraw	ymm1, ymm1, 8
+        vpmullw	ymm0, ymm0, ymm14
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm8, ymm0
+        vpsubw	ymm1, ymm9, ymm1
+        vpmullw	ymm8, ymm2, ymm12
+        vpmullw	ymm9, ymm3, ymm12
+        vpmulhw	ymm2, ymm2, ymm10
+        vpmulhw	ymm3, ymm3, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm2, ymm2, ymm8
+        vpsubw	ymm3, ymm3, ymm9
+        ; 2: 1/2
+        vperm2i128	ymm8, ymm4, ymm5, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+576]
+        vperm2i128	ymm9, ymm4, ymm5, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+608]
+        vpsllq	ymm4, ymm9, 32
+        vpsrlq	ymm5, ymm8, 32
+        vpblendd	ymm4, ymm8, ymm4, 170
+        vpblendd	ymm5, ymm9, ymm5, 85
+        vperm2i128	ymm8, ymm6, ymm7, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+640]
+        vperm2i128	ymm9, ymm6, ymm7, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+672]
+        vpsllq	ymm6, ymm9, 32
+        vpsrlq	ymm7, ymm8, 32
+        vpblendd	ymm6, ymm8, ymm6, 170
+        vpblendd	ymm7, ymm9, ymm7, 85
+        vpaddw	ymm8, ymm4, ymm5
+        vpaddw	ymm9, ymm6, ymm7
+        vpsubw	ymm5, ymm4, ymm5
+        vpsubw	ymm7, ymm6, ymm7
+        vpmulhw	ymm4, ymm8, ymm15
+        vpmulhw	ymm6, ymm9, ymm15
+        vpsraw	ymm4, ymm4, 8
+        vpsraw	ymm6, ymm6, 8
+        vpmullw	ymm4, ymm4, ymm14
+        vpmullw	ymm6, ymm6, ymm14
+        vpsubw	ymm8, ymm8, ymm4
+        vpsubw	ymm9, ymm9, ymm6
+        vpmullw	ymm4, ymm5, ymm12
+        vpmullw	ymm6, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm5, ymm5, ymm4
+        vpsubw	ymm7, ymm7, ymm6
+        ; 4: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+704]
+        vmovdqu	ymm12, YMMWORD PTR [rax+736]
+        vmovdqu	ymm11, YMMWORD PTR [rax+768]
+        vmovdqu	ymm13, YMMWORD PTR [rax+800]
+        vpunpckldq	ymm4, ymm8, ymm5
+        vpunpckhdq	ymm5, ymm8, ymm5
+        vpunpckldq	ymm6, ymm9, ymm7
+        vpunpckhdq	ymm7, ymm9, ymm7
+        vpaddw	ymm8, ymm4, ymm5
+        vpaddw	ymm9, ymm6, ymm7
+        vpsubw	ymm5, ymm4, ymm5
+        vpsubw	ymm7, ymm6, ymm7
+        vpmullw	ymm4, ymm5, ymm12
+        vpmullw	ymm6, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm5, ymm5, ymm4
+        vpsubw	ymm7, ymm7, ymm6
+        ; 8: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+832]
+        vmovdqu	ymm12, YMMWORD PTR [rax+864]
+        vmovdqu	ymm11, YMMWORD PTR [rax+896]
+        vmovdqu	ymm13, YMMWORD PTR [rax+928]
+        vpunpcklqdq	ymm4, ymm8, ymm5
+        vpunpckhqdq	ymm5, ymm8, ymm5
+        vpunpcklqdq	ymm6, ymm9, ymm7
+        vpunpckhqdq	ymm7, ymm9, ymm7
+        vpaddw	ymm8, ymm4, ymm5
+        vpaddw	ymm9, ymm6, ymm7
+        vpsubw	ymm5, ymm4, ymm5
+        vpsubw	ymm7, ymm6, ymm7
+        vpmulhw	ymm4, ymm8, ymm15
+        vpmulhw	ymm6, ymm9, ymm15
+        vpsraw	ymm4, ymm4, 8
+        vpsraw	ymm6, ymm6, 8
+        vpmullw	ymm4, ymm4, ymm14
+        vpmullw	ymm6, ymm6, ymm14
+        vpsubw	ymm8, ymm8, ymm4
+        vpsubw	ymm9, ymm9, ymm6
+        vpmullw	ymm4, ymm5, ymm12
+        vpmullw	ymm6, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm5, ymm5, ymm4
+        vpsubw	ymm7, ymm7, ymm6
+        ; 16: 1/2
+        vperm2i128	ymm4, ymm8, ymm5, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+960]
+        vperm2i128	ymm5, ymm8, ymm5, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+992]
+        vperm2i128	ymm6, ymm9, ymm7, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+1024]
+        vperm2i128	ymm7, ymm9, ymm7, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+1056]
+        vpsubw	ymm8, ymm4, ymm5
+        vpsubw	ymm9, ymm6, ymm7
+        vpaddw	ymm4, ymm4, ymm5
+        vpaddw	ymm6, ymm6, ymm7
+        vpmullw	ymm5, ymm8, ymm12
+        vpmullw	ymm7, ymm9, ymm13
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm11
+        vpmulhw	ymm5, ymm5, ymm14
+        vpmulhw	ymm7, ymm7, ymm14
+        vpsubw	ymm5, ymm8, ymm5
+        vpsubw	ymm7, ymm9, ymm7
+        ; 32: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1088]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1120]
+        vpaddw	ymm8, ymm4, ymm6
+        vpaddw	ymm9, ymm5, ymm7
+        vpsubw	ymm6, ymm4, ymm6
+        vpsubw	ymm7, ymm5, ymm7
+        vpmulhw	ymm4, ymm8, ymm15
+        vpmulhw	ymm5, ymm9, ymm15
+        vpsraw	ymm4, ymm4, 8
+        vpsraw	ymm5, ymm5, 8
+        vpmullw	ymm4, ymm4, ymm14
+        vpmullw	ymm5, ymm5, ymm14
+        vpsubw	ymm4, ymm8, ymm4
+        vpsubw	ymm5, ymm9, ymm5
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm6, ymm6, ymm8
+        vpsubw	ymm7, ymm7, ymm9
+        ; 64: 1/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1152]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1184]
+        vpsubw	ymm8, ymm0, ymm4
+        vpsubw	ymm9, ymm1, ymm5
+        vpaddw	ymm0, ymm0, ymm4
+        vpaddw	ymm1, ymm1, ymm5
+        vpmullw	ymm4, ymm8, ymm12
+        vpmullw	ymm5, ymm9, ymm12
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm10
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm5, ymm5, ymm14
+        vpsubw	ymm4, ymm8, ymm4
+        vpsubw	ymm5, ymm9, ymm5
+        vpsubw	ymm8, ymm2, ymm6
+        vpsubw	ymm9, ymm3, ymm7
+        vpaddw	ymm2, ymm2, ymm6
+        vpaddw	ymm3, ymm3, ymm7
+        vpmullw	ymm6, ymm8, ymm12
+        vpmullw	ymm7, ymm9, ymm12
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpmulhw	ymm7, ymm7, ymm14
+        vpsubw	ymm6, ymm8, ymm6
+        vpsubw	ymm7, ymm9, ymm7
+        vmovdqu	YMMWORD PTR [rcx], ymm0
+        vmovdqu	YMMWORD PTR [rcx+32], ymm1
+        vmovdqu	YMMWORD PTR [rcx+64], ymm2
+        vmovdqu	YMMWORD PTR [rcx+96], ymm3
+        vmovdqu	YMMWORD PTR [rcx+128], ymm4
+        vmovdqu	YMMWORD PTR [rcx+160], ymm5
+        vmovdqu	YMMWORD PTR [rcx+192], ymm6
+        vmovdqu	YMMWORD PTR [rcx+224], ymm7
+        vmovdqu	ymm0, YMMWORD PTR [rcx+256]
+        vmovdqu	ymm1, YMMWORD PTR [rcx+288]
+        vmovdqu	ymm2, YMMWORD PTR [rcx+320]
+        vmovdqu	ymm3, YMMWORD PTR [rcx+352]
+        vmovdqu	ymm4, YMMWORD PTR [rcx+384]
+        vmovdqu	ymm5, YMMWORD PTR [rcx+416]
+        vmovdqu	ymm6, YMMWORD PTR [rcx+448]
+        vmovdqu	ymm7, YMMWORD PTR [rcx+480]
+        ; 2: 2/2
+        vperm2i128	ymm8, ymm0, ymm1, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+1216]
+        vperm2i128	ymm9, ymm0, ymm1, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+1248]
+        vpsllq	ymm0, ymm9, 32
+        vpsrlq	ymm1, ymm8, 32
+        vpblendd	ymm0, ymm8, ymm0, 170
+        vpblendd	ymm1, ymm9, ymm1, 85
+        vperm2i128	ymm8, ymm2, ymm3, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+1280]
+        vperm2i128	ymm9, ymm2, ymm3, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+1312]
+        vpsllq	ymm2, ymm9, 32
+        vpsrlq	ymm3, ymm8, 32
+        vpblendd	ymm2, ymm8, ymm2, 170
+        vpblendd	ymm3, ymm9, ymm3, 85
+        vpaddw	ymm8, ymm0, ymm1
+        vpaddw	ymm9, ymm2, ymm3
+        vpsubw	ymm1, ymm0, ymm1
+        vpsubw	ymm3, ymm2, ymm3
+        vpmulhw	ymm0, ymm8, ymm15
+        vpmulhw	ymm2, ymm9, ymm15
+        vpsraw	ymm0, ymm0, 8
+        vpsraw	ymm2, ymm2, 8
+        vpmullw	ymm0, ymm0, ymm14
+        vpmullw	ymm2, ymm2, ymm14
+        vpsubw	ymm8, ymm8, ymm0
+        vpsubw	ymm9, ymm9, ymm2
+        vpmullw	ymm0, ymm1, ymm12
+        vpmullw	ymm2, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm0, ymm0, ymm14
+        vpmulhw	ymm2, ymm2, ymm14
+        vpsubw	ymm1, ymm1, ymm0
+        vpsubw	ymm3, ymm3, ymm2
+        ; 4: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1344]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1376]
+        vmovdqu	ymm11, YMMWORD PTR [rax+1408]
+        vmovdqu	ymm13, YMMWORD PTR [rax+1440]
+        vpunpckldq	ymm0, ymm8, ymm1
+        vpunpckhdq	ymm1, ymm8, ymm1
+        vpunpckldq	ymm2, ymm9, ymm3
+        vpunpckhdq	ymm3, ymm9, ymm3
+        vpaddw	ymm8, ymm0, ymm1
+        vpaddw	ymm9, ymm2, ymm3
+        vpsubw	ymm1, ymm0, ymm1
+        vpsubw	ymm3, ymm2, ymm3
+        vpmullw	ymm0, ymm1, ymm12
+        vpmullw	ymm2, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm0, ymm0, ymm14
+        vpmulhw	ymm2, ymm2, ymm14
+        vpsubw	ymm1, ymm1, ymm0
+        vpsubw	ymm3, ymm3, ymm2
+        ; 8: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1472]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1504]
+        vmovdqu	ymm11, YMMWORD PTR [rax+1536]
+        vmovdqu	ymm13, YMMWORD PTR [rax+1568]
+        vpunpcklqdq	ymm0, ymm8, ymm1
+        vpunpckhqdq	ymm1, ymm8, ymm1
+        vpunpcklqdq	ymm2, ymm9, ymm3
+        vpunpckhqdq	ymm3, ymm9, ymm3
+        vpaddw	ymm8, ymm0, ymm1
+        vpaddw	ymm9, ymm2, ymm3
+        vpsubw	ymm1, ymm0, ymm1
+        vpsubw	ymm3, ymm2, ymm3
+        vpmulhw	ymm0, ymm8, ymm15
+        vpmulhw	ymm2, ymm9, ymm15
+        vpsraw	ymm0, ymm0, 8
+        vpsraw	ymm2, ymm2, 8
+        vpmullw	ymm0, ymm0, ymm14
+        vpmullw	ymm2, ymm2, ymm14
+        vpsubw	ymm8, ymm8, ymm0
+        vpsubw	ymm9, ymm9, ymm2
+        vpmullw	ymm0, ymm1, ymm12
+        vpmullw	ymm2, ymm3, ymm13
+        vpmulhw	ymm1, ymm1, ymm10
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm0, ymm0, ymm14
+        vpmulhw	ymm2, ymm2, ymm14
+        vpsubw	ymm1, ymm1, ymm0
+        vpsubw	ymm3, ymm3, ymm2
+        ; 16: 2/2
+        vperm2i128	ymm0, ymm8, ymm1, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+1600]
+        vperm2i128	ymm1, ymm8, ymm1, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+1632]
+        vperm2i128	ymm2, ymm9, ymm3, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+1664]
+        vperm2i128	ymm3, ymm9, ymm3, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+1696]
+        vpsubw	ymm8, ymm0, ymm1
+        vpsubw	ymm9, ymm2, ymm3
+        vpaddw	ymm0, ymm0, ymm1
+        vpaddw	ymm2, ymm2, ymm3
+        vpmullw	ymm1, ymm8, ymm12
+        vpmullw	ymm3, ymm9, ymm13
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm11
+        vpmulhw	ymm1, ymm1, ymm14
+        vpmulhw	ymm3, ymm3, ymm14
+        vpsubw	ymm1, ymm8, ymm1
+        vpsubw	ymm3, ymm9, ymm3
+        ; 32: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1728]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1760]
+        vpaddw	ymm8, ymm0, ymm2
+        vpaddw	ymm9, ymm1, ymm3
+        vpsubw	ymm2, ymm0, ymm2
+        vpsubw	ymm3, ymm1, ymm3
+        vpmulhw	ymm0, ymm8, ymm15
+        vpmulhw	ymm1, ymm9, ymm15
+        vpsraw	ymm0, ymm0, 8
+        vpsraw	ymm1, ymm1, 8
+        vpmullw	ymm0, ymm0, ymm14
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm8, ymm0
+        vpsubw	ymm1, ymm9, ymm1
+        vpmullw	ymm8, ymm2, ymm12
+        vpmullw	ymm9, ymm3, ymm12
+        vpmulhw	ymm2, ymm2, ymm10
+        vpmulhw	ymm3, ymm3, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm2, ymm2, ymm8
+        vpsubw	ymm3, ymm3, ymm9
+        ; 2: 2/2
+        vperm2i128	ymm8, ymm4, ymm5, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+1792]
+        vperm2i128	ymm9, ymm4, ymm5, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+1824]
+        vpsllq	ymm4, ymm9, 32
+        vpsrlq	ymm5, ymm8, 32
+        vpblendd	ymm4, ymm8, ymm4, 170
+        vpblendd	ymm5, ymm9, ymm5, 85
+        vperm2i128	ymm8, ymm6, ymm7, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+1856]
+        vperm2i128	ymm9, ymm6, ymm7, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+1888]
+        vpsllq	ymm6, ymm9, 32
+        vpsrlq	ymm7, ymm8, 32
+        vpblendd	ymm6, ymm8, ymm6, 170
+        vpblendd	ymm7, ymm9, ymm7, 85
+        vpaddw	ymm8, ymm4, ymm5
+        vpaddw	ymm9, ymm6, ymm7
+        vpsubw	ymm5, ymm4, ymm5
+        vpsubw	ymm7, ymm6, ymm7
+        vpmulhw	ymm4, ymm8, ymm15
+        vpmulhw	ymm6, ymm9, ymm15
+        vpsraw	ymm4, ymm4, 8
+        vpsraw	ymm6, ymm6, 8
+        vpmullw	ymm4, ymm4, ymm14
+        vpmullw	ymm6, ymm6, ymm14
+        vpsubw	ymm8, ymm8, ymm4
+        vpsubw	ymm9, ymm9, ymm6
+        vpmullw	ymm4, ymm5, ymm12
+        vpmullw	ymm6, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm5, ymm5, ymm4
+        vpsubw	ymm7, ymm7, ymm6
+        ; 4: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+1920]
+        vmovdqu	ymm12, YMMWORD PTR [rax+1952]
+        vmovdqu	ymm11, YMMWORD PTR [rax+1984]
+        vmovdqu	ymm13, YMMWORD PTR [rax+2016]
+        vpunpckldq	ymm4, ymm8, ymm5
+        vpunpckhdq	ymm5, ymm8, ymm5
+        vpunpckldq	ymm6, ymm9, ymm7
+        vpunpckhdq	ymm7, ymm9, ymm7
+        vpaddw	ymm8, ymm4, ymm5
+        vpaddw	ymm9, ymm6, ymm7
+        vpsubw	ymm5, ymm4, ymm5
+        vpsubw	ymm7, ymm6, ymm7
+        vpmullw	ymm4, ymm5, ymm12
+        vpmullw	ymm6, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm5, ymm5, ymm4
+        vpsubw	ymm7, ymm7, ymm6
+        ; 8: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+2048]
+        vmovdqu	ymm12, YMMWORD PTR [rax+2080]
+        vmovdqu	ymm11, YMMWORD PTR [rax+2112]
+        vmovdqu	ymm13, YMMWORD PTR [rax+2144]
+        vpunpcklqdq	ymm4, ymm8, ymm5
+        vpunpckhqdq	ymm5, ymm8, ymm5
+        vpunpcklqdq	ymm6, ymm9, ymm7
+        vpunpckhqdq	ymm7, ymm9, ymm7
+        vpaddw	ymm8, ymm4, ymm5
+        vpaddw	ymm9, ymm6, ymm7
+        vpsubw	ymm5, ymm4, ymm5
+        vpsubw	ymm7, ymm6, ymm7
+        vpmulhw	ymm4, ymm8, ymm15
+        vpmulhw	ymm6, ymm9, ymm15
+        vpsraw	ymm4, ymm4, 8
+        vpsraw	ymm6, ymm6, 8
+        vpmullw	ymm4, ymm4, ymm14
+        vpmullw	ymm6, ymm6, ymm14
+        vpsubw	ymm8, ymm8, ymm4
+        vpsubw	ymm9, ymm9, ymm6
+        vpmullw	ymm4, ymm5, ymm12
+        vpmullw	ymm6, ymm7, ymm13
+        vpmulhw	ymm5, ymm5, ymm10
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm6, ymm6, ymm14
+        vpsubw	ymm5, ymm5, ymm4
+        vpsubw	ymm7, ymm7, ymm6
+        ; 16: 2/2
+        vperm2i128	ymm4, ymm8, ymm5, 32
+        vmovdqu	ymm10, YMMWORD PTR [rax+2176]
+        vperm2i128	ymm5, ymm8, ymm5, 49
+        vmovdqu	ymm12, YMMWORD PTR [rax+2208]
+        vperm2i128	ymm6, ymm9, ymm7, 32
+        vmovdqu	ymm11, YMMWORD PTR [rax+2240]
+        vperm2i128	ymm7, ymm9, ymm7, 49
+        vmovdqu	ymm13, YMMWORD PTR [rax+2272]
+        vpsubw	ymm8, ymm4, ymm5
+        vpsubw	ymm9, ymm6, ymm7
+        vpaddw	ymm4, ymm4, ymm5
+        vpaddw	ymm6, ymm6, ymm7
+        vpmullw	ymm5, ymm8, ymm12
+        vpmullw	ymm7, ymm9, ymm13
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm11
+        vpmulhw	ymm5, ymm5, ymm14
+        vpmulhw	ymm7, ymm7, ymm14
+        vpsubw	ymm5, ymm8, ymm5
+        vpsubw	ymm7, ymm9, ymm7
+        ; 32: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+2304]
+        vmovdqu	ymm12, YMMWORD PTR [rax+2336]
+        vpaddw	ymm8, ymm4, ymm6
+        vpaddw	ymm9, ymm5, ymm7
+        vpsubw	ymm6, ymm4, ymm6
+        vpsubw	ymm7, ymm5, ymm7
+        vpmulhw	ymm4, ymm8, ymm15
+        vpmulhw	ymm5, ymm9, ymm15
+        vpsraw	ymm4, ymm4, 8
+        vpsraw	ymm5, ymm5, 8
+        vpmullw	ymm4, ymm4, ymm14
+        vpmullw	ymm5, ymm5, ymm14
+        vpsubw	ymm4, ymm8, ymm4
+        vpsubw	ymm5, ymm9, ymm5
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm6, ymm6, ymm8
+        vpsubw	ymm7, ymm7, ymm9
+        ; 64: 2/2
+        vmovdqu	ymm10, YMMWORD PTR [rax+2368]
+        vmovdqu	ymm12, YMMWORD PTR [rax+2400]
+        vpsubw	ymm8, ymm0, ymm4
+        vpsubw	ymm9, ymm1, ymm5
+        vpaddw	ymm0, ymm0, ymm4
+        vpaddw	ymm1, ymm1, ymm5
+        vpmullw	ymm4, ymm8, ymm12
+        vpmullw	ymm5, ymm9, ymm12
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm10
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm5, ymm5, ymm14
+        vpsubw	ymm4, ymm8, ymm4
+        vpsubw	ymm5, ymm9, ymm5
+        vpsubw	ymm8, ymm2, ymm6
+        vpsubw	ymm9, ymm3, ymm7
+        vpaddw	ymm2, ymm2, ymm6
+        vpaddw	ymm3, ymm3, ymm7
+        vpmullw	ymm6, ymm8, ymm12
+        vpmullw	ymm7, ymm9, ymm12
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm10
+        vpmulhw	ymm6, ymm6, ymm14
+        vpmulhw	ymm7, ymm7, ymm14
+        vpsubw	ymm6, ymm8, ymm6
+        vpsubw	ymm7, ymm9, ymm7
+        vmovdqu	YMMWORD PTR [rcx+256], ymm0
+        vmovdqu	YMMWORD PTR [rcx+288], ymm1
+        vmovdqu	YMMWORD PTR [rcx+320], ymm2
+        vmovdqu	YMMWORD PTR [rcx+352], ymm3
+        ; 128
+        vmovdqu	ymm10, YMMWORD PTR [rax+2432]
+        vmovdqu	ymm12, YMMWORD PTR [rax+2464]
+        vmovdqu	ymm11, YMMWORD PTR [rax+2496]
+        vmovdqu	ymm13, YMMWORD PTR [rax+2528]
+        vmovdqu	ymm0, YMMWORD PTR [rcx+128]
+        vmovdqu	ymm1, YMMWORD PTR [rcx+160]
+        vmovdqu	ymm2, YMMWORD PTR [rcx+192]
+        vmovdqu	ymm3, YMMWORD PTR [rcx+224]
+        vpsubw	ymm8, ymm0, ymm4
+        vpsubw	ymm9, ymm1, ymm5
+        vpaddw	ymm0, ymm0, ymm4
+        vpaddw	ymm1, ymm1, ymm5
+        vpmullw	ymm4, ymm8, ymm12
+        vpmullw	ymm5, ymm9, ymm12
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm10
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm5, ymm5, ymm14
+        vpsubw	ymm4, ymm8, ymm4
+        vpsubw	ymm5, ymm9, ymm5
+        vpaddw	ymm8, ymm2, ymm6
+        vpaddw	ymm9, ymm3, ymm7
+        vpsubw	ymm6, ymm2, ymm6
+        vpsubw	ymm7, ymm3, ymm7
+        vpmulhw	ymm2, ymm8, ymm15
+        vpmulhw	ymm3, ymm9, ymm15
+        vpsraw	ymm2, ymm2, 8
+        vpsraw	ymm3, ymm3, 8
+        vpmullw	ymm2, ymm2, ymm14
+        vpmullw	ymm3, ymm3, ymm14
+        vpsubw	ymm2, ymm8, ymm2
+        vpsubw	ymm3, ymm9, ymm3
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm6, ymm6, ymm8
+        vpsubw	ymm7, ymm7, ymm9
+        vpmullw	ymm8, ymm0, ymm13
+        vpmullw	ymm9, ymm1, ymm13
+        vpmulhw	ymm0, ymm0, ymm11
+        vpmulhw	ymm1, ymm1, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm0, ymm8
+        vpsubw	ymm1, ymm1, ymm9
+        vpmullw	ymm8, ymm2, ymm13
+        vpmullw	ymm9, ymm3, ymm13
+        vpmulhw	ymm2, ymm2, ymm11
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm2, ymm2, ymm8
+        vpsubw	ymm3, ymm3, ymm9
+        vpmullw	ymm8, ymm4, ymm13
+        vpmullw	ymm9, ymm5, ymm13
+        vpmulhw	ymm4, ymm4, ymm11
+        vpmulhw	ymm5, ymm5, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm4, ymm4, ymm8
+        vpsubw	ymm5, ymm5, ymm9
+        vpmullw	ymm8, ymm6, ymm13
+        vpmullw	ymm9, ymm7, ymm13
+        vpmulhw	ymm6, ymm6, ymm11
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm6, ymm6, ymm8
+        vpsubw	ymm7, ymm7, ymm9
+        vmovdqu	YMMWORD PTR [rcx+128], ymm0
+        vmovdqu	YMMWORD PTR [rcx+160], ymm1
+        vmovdqu	YMMWORD PTR [rcx+192], ymm2
+        vmovdqu	YMMWORD PTR [rcx+224], ymm3
+        vmovdqu	YMMWORD PTR [rcx+384], ymm4
+        vmovdqu	YMMWORD PTR [rcx+416], ymm5
+        vmovdqu	YMMWORD PTR [rcx+448], ymm6
+        vmovdqu	YMMWORD PTR [rcx+480], ymm7
+        vmovdqu	ymm0, YMMWORD PTR [rcx]
+        vmovdqu	ymm1, YMMWORD PTR [rcx+32]
+        vmovdqu	ymm2, YMMWORD PTR [rcx+64]
+        vmovdqu	ymm3, YMMWORD PTR [rcx+96]
+        vmovdqu	ymm4, YMMWORD PTR [rcx+256]
+        vmovdqu	ymm5, YMMWORD PTR [rcx+288]
+        vmovdqu	ymm6, YMMWORD PTR [rcx+320]
+        vmovdqu	ymm7, YMMWORD PTR [rcx+352]
+        vpsubw	ymm8, ymm0, ymm4
+        vpsubw	ymm9, ymm1, ymm5
+        vpaddw	ymm0, ymm0, ymm4
+        vpaddw	ymm1, ymm1, ymm5
+        vpmullw	ymm4, ymm8, ymm12
+        vpmullw	ymm5, ymm9, ymm12
+        vpmulhw	ymm8, ymm8, ymm10
+        vpmulhw	ymm9, ymm9, ymm10
+        vpmulhw	ymm4, ymm4, ymm14
+        vpmulhw	ymm5, ymm5, ymm14
+        vpsubw	ymm4, ymm8, ymm4
+        vpsubw	ymm5, ymm9, ymm5
+        vpaddw	ymm8, ymm2, ymm6
+        vpaddw	ymm9, ymm3, ymm7
+        vpsubw	ymm6, ymm2, ymm6
+        vpsubw	ymm7, ymm3, ymm7
+        vpmulhw	ymm2, ymm8, ymm15
+        vpmulhw	ymm3, ymm9, ymm15
+        vpsraw	ymm2, ymm2, 8
+        vpsraw	ymm3, ymm3, 8
+        vpmullw	ymm2, ymm2, ymm14
+        vpmullw	ymm3, ymm3, ymm14
+        vpsubw	ymm2, ymm8, ymm2
+        vpsubw	ymm3, ymm9, ymm3
+        vpmullw	ymm8, ymm6, ymm12
+        vpmullw	ymm9, ymm7, ymm12
+        vpmulhw	ymm6, ymm6, ymm10
+        vpmulhw	ymm7, ymm7, ymm10
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm6, ymm6, ymm8
+        vpsubw	ymm7, ymm7, ymm9
+        vpmullw	ymm8, ymm0, ymm13
+        vpmullw	ymm9, ymm1, ymm13
+        vpmulhw	ymm0, ymm0, ymm11
+        vpmulhw	ymm1, ymm1, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm0, ymm0, ymm8
+        vpsubw	ymm1, ymm1, ymm9
+        vpmullw	ymm8, ymm2, ymm13
+        vpmullw	ymm9, ymm3, ymm13
+        vpmulhw	ymm2, ymm2, ymm11
+        vpmulhw	ymm3, ymm3, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm2, ymm2, ymm8
+        vpsubw	ymm3, ymm3, ymm9
+        vpmullw	ymm8, ymm4, ymm13
+        vpmullw	ymm9, ymm5, ymm13
+        vpmulhw	ymm4, ymm4, ymm11
+        vpmulhw	ymm5, ymm5, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm4, ymm4, ymm8
+        vpsubw	ymm5, ymm5, ymm9
+        vpmullw	ymm8, ymm6, ymm13
+        vpmullw	ymm9, ymm7, ymm13
+        vpmulhw	ymm6, ymm6, ymm11
+        vpmulhw	ymm7, ymm7, ymm11
+        vpmulhw	ymm8, ymm8, ymm14
+        vpmulhw	ymm9, ymm9, ymm14
+        vpsubw	ymm6, ymm6, ymm8
+        vpsubw	ymm7, ymm7, ymm9
+        vmovdqu	YMMWORD PTR [rcx], ymm0
+        vmovdqu	YMMWORD PTR [rcx+32], ymm1
+        vmovdqu	YMMWORD PTR [rcx+64], ymm2
+        vmovdqu	YMMWORD PTR [rcx+96], ymm3
+        vmovdqu	YMMWORD PTR [rcx+256], ymm4
+        vmovdqu	YMMWORD PTR [rcx+288], ymm5
+        vmovdqu	YMMWORD PTR [rcx+320], ymm6
+        vmovdqu	YMMWORD PTR [rcx+352], ymm7
+        ; Center and widen to 32 bits
+        vmovdqu	ymm15, YMMWORD PTR mldsa_ntt16_round
+        vmovdqu	ymm0, YMMWORD PTR [rcx+480]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+960], ymm0
+        vmovdqu	YMMWORD PTR [rcx+992], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+448]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+896], ymm0
+        vmovdqu	YMMWORD PTR [rcx+928], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+416]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+832], ymm0
+        vmovdqu	YMMWORD PTR [rcx+864], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+384]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+768], ymm0
+        vmovdqu	YMMWORD PTR [rcx+800], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+352]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+704], ymm0
+        vmovdqu	YMMWORD PTR [rcx+736], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+320]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+640], ymm0
+        vmovdqu	YMMWORD PTR [rcx+672], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+288]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+576], ymm0
+        vmovdqu	YMMWORD PTR [rcx+608], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+256]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+512], ymm0
+        vmovdqu	YMMWORD PTR [rcx+544], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+224]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+448], ymm0
+        vmovdqu	YMMWORD PTR [rcx+480], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+192]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+384], ymm0
+        vmovdqu	YMMWORD PTR [rcx+416], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+160]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+320], ymm0
+        vmovdqu	YMMWORD PTR [rcx+352], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+128]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+256], ymm0
+        vmovdqu	YMMWORD PTR [rcx+288], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+96]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+192], ymm0
+        vmovdqu	YMMWORD PTR [rcx+224], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+64]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+128], ymm0
+        vmovdqu	YMMWORD PTR [rcx+160], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx+32]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx+64], ymm0
+        vmovdqu	YMMWORD PTR [rcx+96], ymm1
+        vmovdqu	ymm0, YMMWORD PTR [rcx]
+        vpmulhrsw	ymm1, ymm0, ymm15
+        vpmullw	ymm1, ymm1, ymm14
+        vpsubw	ymm0, ymm0, ymm1
+        vextracti128	xmm1, ymm0, 1
+        vpmovsxwd	ymm0, xmm0
+        vpmovsxwd	ymm1, xmm1
+        vmovdqu	YMMWORD PTR [rcx], ymm0
+        vmovdqu	YMMWORD PTR [rcx+32], ymm1
+        vzeroupper
+        vmovdqu	xmm6, OWORD PTR [rsp+8]
+        vmovdqu	xmm7, OWORD PTR [rsp+24]
+        vmovdqu	xmm8, OWORD PTR [rsp+40]
+        vmovdqu	xmm9, OWORD PTR [rsp+56]
+        vmovdqu	xmm10, OWORD PTR [rsp+72]
+        vmovdqu	xmm11, OWORD PTR [rsp+88]
+        vmovdqu	xmm12, OWORD PTR [rsp+104]
+        vmovdqu	xmm13, OWORD PTR [rsp+120]
+        vmovdqu	xmm14, OWORD PTR [rsp+136]
+        vmovdqu	xmm15, OWORD PTR [rsp+152]
+        add	rsp, 168
+        ret
+wc_mldsa_mul_invntt16_avx2 ENDP
+_TEXT ENDS
 ENDIF
 ENDIF
 wc_masm_cond_1 = 1

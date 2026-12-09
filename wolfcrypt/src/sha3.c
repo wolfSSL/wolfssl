@@ -159,7 +159,7 @@
      * Overrides: WOLFSSL_SHA3_AVX2 puts AVX2 ahead of BMI2;
      *            WOLFSSL_SHA3_NO_AVX2 never uses AVX2. */
     /* SHA3_USE_AVX2() is defined in sha3.h - shared with ML-DSA, which
-     * selects in the same order (MLDSA_SHA3_USE_AVX2() in wc_mldsa.c). */
+     * selects in the same order (mldsa_sha3_block() in wc_mldsa.c). */
 
     /* True when the selected block function uses vector registers and so
      * needs the caller to save/restore them.  BMI2 and the C block use only

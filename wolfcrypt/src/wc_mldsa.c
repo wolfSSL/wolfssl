@@ -495,15 +495,90 @@ static WC_INLINE cpuid_flags_t mldsa_cpuid_flags(void)
     #define SHA3_USE_AVX2(f)    0
 #endif
 
-/* Single-block Keccak selection, in the same order as sha3.c: BMI2 ahead of
+/* Single-block Keccak, chosen in the same order as sha3.c: BMI2 ahead of
  * AVX2, unless WOLFSSL_SHA3_AVX2 asks for AVX2 first. The BMI2 block uses
- * general registers only, so it also needs no vector-register save. Callers
- * test this, then IS_INTEL_BMI2(), then fall back to the C block. */
-#if defined(WOLFSSL_SHA3_AVX2)
-    #define MLDSA_SHA3_USE_AVX2(f)  SHA3_USE_AVX2(f)
-#else
-    #define MLDSA_SHA3_USE_AVX2(f)  (SHA3_USE_AVX2(f) && !IS_INTEL_BMI2(f))
+ * general registers only, so it also needs no vector-register save.
+ *
+ * @param [in, out]  s  Keccak state.
+ * @return  0 on success.
+ * @return  Error from saving the vector registers.
+ */
+static WC_INLINE int mldsa_sha3_block(word64* s)
+{
+    int ret = 0;
+#ifndef WC_SHA3_NO_ASM
+    cpuid_flags_t f = mldsa_cpuid_flags();
+
+#ifndef WOLFSSL_SHA3_AVX2
+    if (IS_INTEL_BMI2(f)) {
+        sha3_block_bmi2(s);
+    }
+    else
 #endif
+    if (SHA3_USE_AVX2(f)) {
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            sha3_block_avx2(s);
+            RESTORE_VECTOR_REGISTERS();
+        }
+    }
+#ifdef WOLFSSL_SHA3_AVX2
+    else if (IS_INTEL_BMI2(f)) {
+        sha3_block_bmi2(s);
+    }
+#endif
+    else
+#endif
+    {
+        BlockSha3(s);
+    }
+    return ret;
+}
+
+/* Absorb whole SHAKE-256 blocks into the Keccak state, permuting after each,
+ * choosing the implementation as mldsa_sha3_block() does.
+ *
+ * @param [in, out]  s     Keccak state.
+ * @param [in]       data  Data to absorb.
+ * @param [in]       n     Number of WC_SHA3_256_COUNT * 8 byte blocks.
+ * @return  0 on success.
+ * @return  Error from saving the vector registers.
+ */
+static WC_INLINE int mldsa_sha3_block_n(word64* s, const byte* data, word32 n)
+{
+    int ret = 0;
+#ifndef WC_SHA3_NO_ASM
+    cpuid_flags_t f = mldsa_cpuid_flags();
+
+#ifndef WOLFSSL_SHA3_AVX2
+    if (IS_INTEL_BMI2(f)) {
+        sha3_block_n_bmi2(s, data, n, WC_SHA3_256_COUNT * 8);
+    }
+    else
+#endif
+    if (SHA3_USE_AVX2(f)) {
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            sha3_block_n_avx2(s, data, n, WC_SHA3_256_COUNT * 8);
+            RESTORE_VECTOR_REGISTERS();
+        }
+    }
+#ifdef WOLFSSL_SHA3_AVX2
+    else if (IS_INTEL_BMI2(f)) {
+        sha3_block_n_bmi2(s, data, n, WC_SHA3_256_COUNT * 8);
+    }
+#endif
+    else
+#endif
+    {
+        for (; n > 0; n--) {
+            xorbuf(s, data, WC_SHA3_256_COUNT * 8);
+            data += WC_SHA3_256_COUNT * 8;
+            BlockSha3(s);
+        }
+    }
+    return ret;
+}
 
 /* AVX2 NTT/invNTT flavor selection: the non-full AVX2 NTT/invNTT keep the
  * NTT-domain coefficients in a permuted (lane-interleaved) order that only
@@ -1126,51 +1201,19 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
             sizeof(shake256->s) - WC_SHA3_256_COUNT * 8);
         dataLen -= WC_SHA3_256_COUNT * 8;
         data    += WC_SHA3_256_COUNT * 8;
-#ifndef WC_SHA3_NO_ASM
-        if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-            int svr_ret = SAVE_VECTOR_REGISTERS2();
+        {
+            int svr_ret = mldsa_sha3_block(state);
             if (svr_ret != 0)
                 return svr_ret;
-            sha3_block_avx2(state);
-            RESTORE_VECTOR_REGISTERS();
-        }
-        else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-            sha3_block_bmi2(state);
-        }
-        else
-#endif
-        {
-            BlockSha3(state);
         }
         if (dataLen >= WC_SHA3_256_COUNT * 8) {
-#ifndef WC_SHA3_NO_ASM
             word32 n = dataLen / (WC_SHA3_256_COUNT * 8);
-            if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-                int svr_ret = SAVE_VECTOR_REGISTERS2();
-                if (svr_ret != 0)
-                    return svr_ret;
-                sha3_block_n_avx2(state, data, n, WC_SHA3_256_COUNT * 8);
-                RESTORE_VECTOR_REGISTERS();
-                n *= WC_SHA3_256_COUNT * 8;
-                dataLen -= n;
-                data    += n;
-            }
-            else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-                sha3_block_n_bmi2(state, data, n, WC_SHA3_256_COUNT * 8);
-                n *= WC_SHA3_256_COUNT * 8;
-                dataLen -= n;
-                data    += n;
-            }
-            else
-#endif
-            {
-                while (dataLen >= WC_SHA3_256_COUNT * 8) {
-                    xorbuf(state, data, WC_SHA3_256_COUNT * 8);
-                    dataLen -= WC_SHA3_256_COUNT * 8;
-                    data    += WC_SHA3_256_COUNT * 8;
-                    BlockSha3(state);
-                }
-            }
+            int svr_ret = mldsa_sha3_block_n(state, data, n);
+            if (svr_ret != 0)
+                return svr_ret;
+            n *= WC_SHA3_256_COUNT * 8;
+            dataLen -= n;
+            data    += n;
         }
         if (dataLen > 0) {
             xorbuf(state, data, dataLen);
@@ -1185,21 +1228,10 @@ static int mldsa_shake256(wc_Shake* shake256, const byte* data,
         state8[WC_SHA3_256_COUNT * 8 - 1] ^= 0x80;
     }
 
-#ifndef WC_SHA3_NO_ASM
-    if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-        int svr_ret = SAVE_VECTOR_REGISTERS2();
+    {
+        int svr_ret = mldsa_sha3_block(state);
         if (svr_ret != 0)
             return svr_ret;
-        sha3_block_avx2(state);
-        RESTORE_VECTOR_REGISTERS();
-    }
-    else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-        sha3_block_bmi2(state);
-    }
-    else
-#endif
-    {
-        BlockSha3(state);
     }
     if (hash != (byte*)shake256->s) {
         XMEMCPY(hash, shake256->s, hashLen);
@@ -1333,52 +1365,20 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
             sizeof(shake256->s) - WC_SHA3_256_COUNT * 8);
         data2Len -= WC_SHA3_256_COUNT * 8 - data1Len;
         data2    += WC_SHA3_256_COUNT * 8 - data1Len;
-#ifndef WC_SHA3_NO_ASM
-        if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-            int svr_ret = SAVE_VECTOR_REGISTERS2();
+        {
+            int svr_ret = mldsa_sha3_block(state);
             if (svr_ret != 0)
                 return svr_ret;
-            sha3_block_avx2(state);
-            RESTORE_VECTOR_REGISTERS();
-        }
-        else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-            sha3_block_bmi2(state);
-        }
-        else
-#endif
-        {
-            BlockSha3(state);
         }
 
         if (data2Len >= WC_SHA3_256_COUNT * 8) {
-#ifndef WC_SHA3_NO_ASM
             word32 n = data2Len / (WC_SHA3_256_COUNT * 8);
-            if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-                int svr_ret = SAVE_VECTOR_REGISTERS2();
-                if (svr_ret != 0)
-                    return svr_ret;
-                sha3_block_n_avx2(state, data2, n, WC_SHA3_256_COUNT * 8);
-                RESTORE_VECTOR_REGISTERS();
-                n *= WC_SHA3_256_COUNT * 8;
-                data2Len -= n;
-                data2    += n;
-            }
-            else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-                sha3_block_n_bmi2(state, data2, n, WC_SHA3_256_COUNT * 8);
-                n *= WC_SHA3_256_COUNT * 8;
-                data2Len -= n;
-                data2    += n;
-            }
-            else
-#endif
-            {
-                while (data2Len >= WC_SHA3_256_COUNT * 8) {
-                    xorbuf(state, data2, WC_SHA3_256_COUNT * 8);
-                    data2Len -= WC_SHA3_256_COUNT * 8;
-                    data2    += WC_SHA3_256_COUNT * 8;
-                    BlockSha3(state);
-                }
-            }
+            int svr_ret = mldsa_sha3_block_n(state, data2, n);
+            if (svr_ret != 0)
+                return svr_ret;
+            n *= WC_SHA3_256_COUNT * 8;
+            data2Len -= n;
+            data2    += n;
         }
 
         if (data2Len > 0) {
@@ -1397,21 +1397,10 @@ static int mldsa_hash256(wc_Shake* shake256, const byte* data1,
         state8[WC_SHA3_256_COUNT * 8 - 1] ^= 0x80;
     }
 
-#ifndef WC_SHA3_NO_ASM
-    if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-        int svr_ret = SAVE_VECTOR_REGISTERS2();
+    {
+        int svr_ret = mldsa_sha3_block(state);
         if (svr_ret != 0)
             return svr_ret;
-        sha3_block_avx2(state);
-        RESTORE_VECTOR_REGISTERS();
-    }
-    else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-        sha3_block_bmi2(state);
-    }
-    else
-#endif
-    {
-        BlockSha3(state);
     }
     XMEMCPY(hash, shake256->s, hashLen);
     ret = 0;
@@ -1811,21 +1800,10 @@ WC_MAYBE_UNUSED static int mldsa_squeeze256(wc_Shake* shake256,
     state8[WC_SHA3_256_COUNT * 8 - 1] ^= 0x80;
 
     for (; outBlocks > 0; outBlocks--) {
-#ifndef WC_SHA3_NO_ASM
-        if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-            int svr_ret = SAVE_VECTOR_REGISTERS2();
+        {
+            int svr_ret = mldsa_sha3_block(state);
             if (svr_ret != 0)
                 return svr_ret;
-            sha3_block_avx2(state);
-            RESTORE_VECTOR_REGISTERS();
-        }
-        else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-            sha3_block_bmi2(state);
-        }
-        else
-#endif
-        {
-            BlockSha3(state);
         }
         XMEMCPY(out, shake256->s, WC_SHA3_256_COUNT * 8);
         out += WC_SHA3_256_COUNT * 8;
@@ -7530,21 +7508,10 @@ static int mldsa_sample_in_ball_ex(int level, wc_Shake* shake256,
                 /* Check whether block is exhausted. */
                 if (k == MLDSA_GEN_C_BLOCK_BYTES) {
                     /* Generate a new block. */
-#ifndef WC_SHA3_NO_ASM
-                    if (MLDSA_SHA3_USE_AVX2(mldsa_cpuid_flags())) {
-                        int svr_ret = SAVE_VECTOR_REGISTERS2();
+                    {
+                        int svr_ret = mldsa_sha3_block(state);
                         if (svr_ret != 0)
                             return svr_ret;
-                        sha3_block_avx2(state);
-                        RESTORE_VECTOR_REGISTERS();
-                    }
-                    else if (IS_INTEL_BMI2(mldsa_cpuid_flags())) {
-                        sha3_block_bmi2(state);
-                    }
-                    else
-#endif
-                    {
-                        BlockSha3(state);
                     }
 
                     /* Restart hash block index. */
@@ -10047,28 +10014,6 @@ static int mldsa_ntt_small_full(sword32* r)
 }
 #endif
 
-#if !defined(WOLFSSL_MLDSA_NO_SIGN) && \
-    (!defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) || \
-     defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM_PRECALC) || \
-     defined(WC_MLDSA_CACHE_PRIV_VECTORS))
-/* Number-Theoretic Transform with small initial values.
- *
- * @param [in, out]  r  Vector of polynomials to transform.
- * @param [in]       l  Dimension of polynomial.
- */
-static int mldsa_vec_ntt_small(sword32* r, byte l)
-{
-    int ret = 0;
-    unsigned int i;
-
-    for (i = 0; (ret == 0) && (i < l); i++) {
-        ret = mldsa_ntt_small(r);
-        r += MLDSA_N;
-    }
-    return ret;
-}
-#endif
-
 #if !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) || \
      defined(WOLFSSL_MLDSA_CHECK_KEY)
 /* Number-Theoretic Transform with small initial values.
@@ -10101,12 +10046,6 @@ static int mldsa_vec_ntt_small_full(sword32* r, byte l)
  * @param [in, out] r  Polynomial to transform.
  */
 #define mldsa_ntt_small_full     mldsa_ntt_full
-/* Number-Theoretic Transform with small initial values.
- *
- * @param [in, out]  r  Vector of polynomials to transform.
- * @param [in]       l  Dimension of polynomial.
- */
-#define mldsa_vec_ntt_small      mldsa_vec_ntt
 /* Number-Theoretic Transform with small initial values.
  *
  * @param [in, out]  r  Vector of polynomials to transform.
@@ -12859,6 +12798,100 @@ static int mldsa_make_key(wc_MlDsaKey* key, WC_RNG* rng)
 #if !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) || \
     defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM_PRECALC) || \
     defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+#if defined(USE_INTEL_SPEEDUP) && !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) && \
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WC_MLDSA_NO_AVX2) && \
+    !defined(NO_AVX2_SUPPORT)
+/* Sign with c*s1 and c*s2 calculated by a 16-bit NTT modulo 769.
+ *
+ * c has tau coefficients of +/-1 and s1, s2 have coefficients in [-eta, eta],
+ * so each coefficient of c*s is at most tau*eta = 196 in absolute value: less
+ * than 769/2, so the product modulo 769, centered, is the product itself. The
+ * 16-bit NTT does twice the work per instruction of the 32-bit one.
+ */
+#define WC_MLDSA_SIGN_NTT16
+
+/* Whether to sign with the 16-bit NTT: AVX2 without AVX-512.
+ *
+ * @return  1 when the 16-bit NTT is used, 0 otherwise.
+ */
+static WC_INLINE int mldsa_sign_ntt16(void)
+{
+#ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512
+    if (USE_INTEL_AVX512(mldsa_cpuid_flags())) {
+        return 0;
+    }
+#endif
+    return IS_INTEL_AVX2(mldsa_cpuid_flags()) ? 1 : 0;
+}
+
+/* Transform the challenge polynomial to the 16-bit NTT domain.
+ *
+ * @param [out] r  c in the 16-bit NTT domain.
+ * @param [in]  c  Challenge polynomial.
+ * @return  0 on success.
+ */
+static int mldsa_ntt16(sword16* r, const sword32* c)
+{
+    int ret = SAVE_VECTOR_REGISTERS2();
+
+    if (ret == 0) {
+        wc_mldsa_ntt16_avx2(r, c);
+        RESTORE_VECTOR_REGISTERS();
+    }
+    return ret;
+}
+
+/* Multiply in the 16-bit NTT domain and transform back: r = c * s.
+ *
+ * @param [out] r  Product, centered, with 32-bit coefficients.
+ * @param [in]  c  Challenge polynomial in the 16-bit NTT domain.
+ * @param [in]  s  Polynomial in the 16-bit NTT domain (first half).
+ * @return  0 on success.
+ */
+static int mldsa_mul_invntt16(sword32* r, const sword16* c, const sword32* s)
+{
+    int ret = SAVE_VECTOR_REGISTERS2();
+
+    if (ret == 0) {
+        wc_mldsa_mul_invntt16_avx2(r, c, (const sword16*)s);
+        RESTORE_VECTOR_REGISTERS();
+    }
+    return ret;
+}
+#endif
+
+/* Number-Theoretic Transform of private key vectors s1 and s2, which have
+ * small coefficients.
+ *
+ * With ntt16, each polynomial is transformed modulo 769 instead, its 16-bit
+ * form left in the first half of its space.
+ *
+ * @param [in, out]  r      Vector of polynomials to transform.
+ * @param [in]       l      Dimension of polynomial.
+ * @param [in]       ntt16  Use the 16-bit NTT.
+ * @return  0 on success.
+ */
+static int mldsa_vec_ntt_priv(sword32* r, byte l, int ntt16)
+{
+    int ret = 0;
+    unsigned int i;
+
+    for (i = 0; (ret == 0) && (i < l); i++) {
+    #ifdef WC_MLDSA_SIGN_NTT16
+        if (ntt16) {
+            ret = mldsa_ntt16((sword16*)r, r);
+        }
+        else
+    #endif
+        {
+            ret = mldsa_ntt_small(r);
+        }
+        r += MLDSA_N;
+    }
+    (void)ntt16;
+    return ret;
+}
+
 /* Decode, from private key, and NTT private key vectors s1, s2, and t0.
  *
  * FIPS 204 Section 5.2, Algorithm 2 ML-DSA.Sign(sk, M, ctx)
@@ -12871,9 +12904,10 @@ static int mldsa_make_key(wc_MlDsaKey* key, WC_RNG* rng)
  * @param [out]     s1   Vector of polynomials s1.
  * @param [out]     s2   Vector of polynomials s2.
  * @param [out]     t0   Vector of polynomials t0.
+ * @param [in]      ntt16  Put s1 and s2 in the 16-bit NTT domain.
  */
 static int mldsa_make_priv_vecs(wc_MlDsaKey* key, sword32* s1,
-    sword32* s2, sword32* t0)
+    sword32* s2, sword32* t0, int ntt16)
 {
     int ret = 0;
     const wc_MlDsaParams* params = key->params;
@@ -12897,11 +12931,11 @@ static int mldsa_make_priv_vecs(wc_MlDsaKey* key, sword32* s1,
 
     /* Step 2: NTT s1. */
     if (ret == 0) {
-        ret = mldsa_vec_ntt_small(s1, params->l);
+        ret = mldsa_vec_ntt_priv(s1, params->l, ntt16);
     }
     /* Step 3: NTT s2. */
     if (ret == 0) {
-        ret = mldsa_vec_ntt_small(s2, params->k);
+        ret = mldsa_vec_ntt_priv(s2, params->k, ntt16);
     }
     /* Step 4: NTT t0. */
     if (ret == 0) {
@@ -12994,6 +13028,13 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
     sword32* c = NULL;
     sword32* z = NULL;
     sword32* ct0 = NULL;
+#ifdef WC_MLDSA_SIGN_NTT16
+    /* c in the 16-bit NTT domain, when used. */
+    sword16* c16 = NULL;
+    int use16 = mldsa_sign_ntt16();
+#else
+    const int use16 = 0;
+#endif
     byte priv_rand_seed[MLDSA_Y_SEED_SZ];
     byte* h = sig + params->lambda / 4 + params->zEncSz;
     unsigned int allocSz = 0;
@@ -13066,6 +13107,10 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
         /* y-l, w0-k, w1-k, c-1, z-l, ct0-k */
         allocSz = (unsigned int)params->s1Sz + params->s2Sz + params->s2Sz +
             (unsigned int)MLDSA_POLY_SIZE + params->s1Sz + params->s2Sz;
+#ifdef WC_MLDSA_SIGN_NTT16
+        /* c16 */
+        allocSz += (unsigned int)(MLDSA_N * sizeof(sword16));
+#endif
         rejSz = allocSz;
 #ifndef WC_MLDSA_CACHE_PRIV_VECTORS
         /* s1-l, s2-k, t0-k */
@@ -13088,8 +13133,15 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
             c   = w1  + params->s2Sz / sizeof(*w1);
             z   = c   + MLDSA_N;
             ct0 = z   + params->s1Sz / sizeof(*z);
+#ifdef WC_MLDSA_SIGN_NTT16
+            c16 = (sword16*)(ct0 + params->s2Sz / sizeof(*ct0));
+#endif
 #ifndef WC_MLDSA_CACHE_PRIV_VECTORS
+    #ifdef WC_MLDSA_SIGN_NTT16
+            s1  = (sword32*)(c16 + MLDSA_N);
+    #else
             s1  = ct0 + params->s2Sz / sizeof(*ct0);
+    #endif
             s2  = s1  + params->s1Sz / sizeof(*s1);
             t0  = s2  + params->s2Sz / sizeof(*s2);
 #endif
@@ -13106,7 +13158,7 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
 #endif
         {
             /* Steps 1-4: Decode and NTT vectors s1, s2, and t0. */
-            ret = mldsa_make_priv_vecs(key, s1, s2, t0);
+            ret = mldsa_make_priv_vecs(key, s1, s2, t0, use16);
         }
 
 #ifdef WC_MLDSA_CACHE_MATRIX_A
@@ -13226,13 +13278,31 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                     byte i;
 
                     valid = 1;
-                    /* Step 18: NTT(c). */
-                    ret = mldsa_ntt_small(c);
+                    /* Step 18: NTT(c). With the 16-bit NTT, c is kept for the
+                     * 32-bit NTT needed by ct0. */
+                #ifdef WC_MLDSA_SIGN_NTT16
+                    if (use16) {
+                        ret = mldsa_ntt16(c16, c);
+                    }
+                    else
+                #endif
+                    {
+                        ret = mldsa_ntt_small(c);
+                    }
                     hi = params->gamma2 - params->beta;
                     for (i = 0; (ret == 0) && valid && (i < params->k); i++) {
                         /* Step 20: cs2 = NTT-1(c o s2) */
-                        ret = mldsa_mul_invntt(cs2 + i * MLDSA_N, c,
-                            s2 + i * MLDSA_N);
+                    #ifdef WC_MLDSA_SIGN_NTT16
+                        if (use16) {
+                            ret = mldsa_mul_invntt16(cs2 + i * MLDSA_N, c16,
+                                s2 + i * MLDSA_N);
+                        }
+                        else
+                    #endif
+                        {
+                            ret = mldsa_mul_invntt(cs2 + i * MLDSA_N, c,
+                                s2 + i * MLDSA_N);
+                        }
                         /* Step 22: w0 - cs2 */
                         if (ret == 0) {
                             ret = mldsa_sub(w0 + i * MLDSA_N,
@@ -13247,8 +13317,17 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                     hi = ((sword32)1 << params->gamma1_bits) - params->beta;
                     for (i = 0; (ret == 0) && valid && (i < params->l); i++) {
                         /* Step 19: cs1 = NTT-1(c o s1) */
-                        ret = mldsa_mul_invntt(z + i * MLDSA_N, c,
-                            s1 + i * MLDSA_N);
+                    #ifdef WC_MLDSA_SIGN_NTT16
+                        if (use16) {
+                            ret = mldsa_mul_invntt16(z + i * MLDSA_N, c16,
+                                s1 + i * MLDSA_N);
+                        }
+                        else
+                    #endif
+                        {
+                            ret = mldsa_mul_invntt(z + i * MLDSA_N, c,
+                                s1 + i * MLDSA_N);
+                        }
                         /* Step 21: z = y + cs1 */
                         if (ret == 0) {
                             ret = mldsa_add(z + i * MLDSA_N, y + i * MLDSA_N);
@@ -13264,6 +13343,12 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                     }
                     if ((ret == 0) && valid) {
                         hi = params->gamma2;
+                    #ifdef WC_MLDSA_SIGN_NTT16
+                        if (use16) {
+                            /* Step 18: NTT(c), 32-bit, for ct0. */
+                            ret = mldsa_ntt_small(c);
+                        }
+                    #endif
                         /* Unlike z and w0-cs2, ct0 carries no uniform mask, so
                          * the index of a failing polynomial depends on t0.
                          * Check them all. */
@@ -13510,7 +13595,7 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
     }
 #ifdef WOLFSSL_MLDSA_SIGN_SMALL_MEM_PRECALC
     if (ret == 0) {
-        ret = mldsa_make_priv_vecs(key, s1, s2, t0);
+        ret = mldsa_make_priv_vecs(key, s1, s2, t0, 0);
     }
 #endif
 #ifdef WOLFSSL_MLDSA_SIGN_SMALL_MEM_PRECALC_A
@@ -19020,8 +19105,13 @@ static int mldsa_set_priv_key(const byte* priv, word32 privSz,
 #endif
     if (ret == 0) {
         mldsa_wipe_priv_vecs(key);
-        /* Compute vectors from private key. */
-        ret = mldsa_make_priv_vecs(key, key->s1, key->s2, key->t0);
+        /* Compute vectors from private key, in the form signing uses. */
+    #ifdef WC_MLDSA_SIGN_NTT16
+        ret = mldsa_make_priv_vecs(key, key->s1, key->s2, key->t0,
+            mldsa_sign_ntt16());
+    #else
+        ret = mldsa_make_priv_vecs(key, key->s1, key->s2, key->t0, 0);
+    #endif
     }
 #endif
     if (ret == 0) {
