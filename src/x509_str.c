@@ -881,7 +881,8 @@ static int addAllButSelfSigned(WOLF_STACK_OF(WOLFSSL_X509)*to,
 
     for (i = 0; i < wolfSSL_sk_X509_num(from); i++) {
         x = wolfSSL_sk_X509_value(from, i);
-        if (wolfSSL_X509_NAME_cmp(&x->issuer, &x->subject) != 0) {
+        /* Keep self-issued intermediates: RFC 5280 6.1.4 (l) needs them. */
+        if (!x->isSelfSigned) {
             if (wolfSSL_sk_X509_push(to, x) <= 0) {
                 ret = WOLFSSL_FAILURE;
                 goto exit;
@@ -1114,21 +1115,18 @@ static int X509StoreCheckPathLen(WOLFSSL_X509_STORE_CTX* ctx,
 
     for (i = num - 2; i >= 1; i--) {
         WOLFSSL_X509* cert = wolfSSL_sk_X509_value(ctx->chain, i);
-        int selfIssued;
 
         if (cert == NULL)
             continue;
-
-        selfIssued =
-            (wolfSSL_X509_NAME_cmp(&cert->issuer, &cert->subject) == 0);
 
         /* RFC 5280 sec. 6.1.4 (l): a non-self-issued *CA* certificate consumes
          * one unit of the issuer's remaining path length budget. Gate on isCa
          * to match ParseCertRelative() (wolfcrypt/src/asn.c) and the (m) step
          * below, so a non-CA intermediate tolerated via verify_cb does not
          * trigger a false PATH_LENGTH_EXCEEDED. Only meaningful once a CA above
-         * has asserted a constraint (haveConstraint). */
-        if (!selfIssued && cert->isCa && haveConstraint) {
+         * has asserted a constraint (haveConstraint). isSelfIssued compares
+         * the DER names, not the text form, which can truncate. */
+        if (!cert->isSelfIssued && cert->isCa && haveConstraint) {
             if (maxPathLen == 0) {
                 SetupStoreCtxError_ex(ctx,
                     WOLFSSL_X509_V_ERR_PATH_LENGTH_EXCEEDED, i);
@@ -1290,7 +1288,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
         /* Try to find an untrusted issuer first. Skip certs already on the
          * path so an issuer cycle (A <- B <- A) ends the search instead of
          * running until the depth budget is spent. current_cert is not on
-         * ctx->chain yet, so a self-issued terminus is still found. */
+         * ctx->chain yet, so a self-signed terminus is still found. */
         ret = X509StoreGetIssuerSkip(&issuer, certsToUse,
                                      ctx->current_cert, ctx->chain,
                                      ctx->setTrustedSk != NULL);
@@ -1460,7 +1458,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                      * it is the anchor, so stop here rather than falling
                      * through to the "finish building the chain" push below,
                      * which would add ctx->current_cert to ctx->chain a
-                     * second time.  Mirrors the self-issued terminus break
+                     * second time.  Mirrors the self-signed terminus break
                      * above; the depth>0/done==0 success path accepts it. */
                     break;
                 } else {
@@ -2157,6 +2155,10 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
 
             if (X509StoreCertInStack(skip, cand))
                 continue;
+            /* Only a self-signed cert may end the path as its own issuer.
+             * One from the caller's trusted stack is accepted as it is. */
+            if (cand == x && !x->isSelfSigned && !checkSig)
+                continue;
             if (wolfSSL_X509_check_issued(cand, x) == WOLFSSL_X509_V_OK &&
                     (!checkSig || cand == x ||
                      X509StoreCheckIssuerSig(x, cand) == 0)) {
@@ -2592,8 +2594,8 @@ int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
                                                 && x509->derCert != NULL) {
         /* Mimic the openssl behavior, must be self signed to be considered
          * trusted, addCA() internals will do additional checks for
-         * CA=TRUE */
-        if (wolfSSL_X509_NAME_cmp(&x509->issuer, &x509->subject) == 0) {
+         * CA=TRUE. Self-issued is decided by DER names. */
+        if (x509->isSelfIssued) {
             result = X509StoreAddCa(store, x509, WOLFSSL_USER_CA);
             if (result == WOLFSSL_SUCCESS && store->trusted != NULL) {
                 result = wolfSSL_X509_up_ref(x509);

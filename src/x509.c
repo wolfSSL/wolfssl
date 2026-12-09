@@ -14226,6 +14226,44 @@ cleanup:
     }
 
 
+    /* Set isSelfIssued and isSelfSigned from the certificate encoding in
+     * x509->derCert, the same way CopyDecodedToX509() does on decode. Both
+     * are cleared first so they never describe a previous encoding.
+     * returns 0 on success and a negative value on failure */
+    static int x509SetSelfFlagsFromDer(WOLFSSL_X509* x509)
+    {
+        int ret = 0;
+        WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+
+        x509->isSelfIssued = 0;
+        x509->isSelfSigned = 0;
+
+        if (x509->derCert == NULL) {
+            ret = BAD_FUNC_ARG;
+        }
+        if (ret == 0) {
+            WC_ALLOC_VAR_EX(cert, DecodedCert, 1, x509->heap,
+                DYNAMIC_TYPE_DCERT, ret = MEMORY_E);
+        }
+        if (ret == 0) {
+            InitDecodedCert(cert, x509->derCert->buffer,
+                x509->derCert->length, x509->heap);
+        #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+            /* Only the self flags are read, don't build the X509_NAMEs. */
+            cert->noX509Name = 1;
+        #endif
+            ret = ParseCertRelative(cert, CERT_TYPE, NO_VERIFY, NULL, NULL);
+            if (ret == 0) {
+                x509->isSelfIssued = cert->selfIssued;
+                x509->isSelfSigned = cert->selfSigned;
+            }
+            FreeDecodedCert(cert);
+            WC_FREE_VAR_EX(cert, x509->heap, DYNAMIC_TYPE_DCERT);
+        }
+
+        return ret;
+    }
+
     /* signs a der buffer for the WOLFSSL_X509 structure using the PKEY and MD
      * hash passed in
      *
@@ -14448,6 +14486,12 @@ cleanup:
             return WOLFSSL_FATAL_ERROR;
         XMEMCPY(x509->derCert->buffer, der, derSz);
         x509->derCert->length = (word32)derSz;
+
+        /* The new encoding may differ in names, key or signer. A cert that
+         * does not decode keeps both flags clear, so it cannot end a path. */
+        if (!req && x509SetSelfFlagsFromDer(x509) != 0) {
+            WOLFSSL_MSG("Re-signed certificate does not decode");
+        }
 
         return ret;
     }

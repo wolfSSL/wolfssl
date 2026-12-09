@@ -17463,6 +17463,8 @@ int CopyDecodedToX509(WOLFSSL_X509* x509, DecodedCert* dCert)
 #endif /* !IGNORE_NAME_CONSTRAINTS */
 
     x509->isCa = dCert->isCA;
+    x509->isSelfSigned = dCert->selfSigned;
+    x509->isSelfIssued = dCert->selfIssued;
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     x509->basicConstCrit = dCert->extBasicConstCrit;
     x509->pathLength = dCert->pathLength;
@@ -18807,9 +18809,10 @@ void DoCrlCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
 #endif
 
 #ifndef NO_ASN
-/* Parse a chain certificate as a CA and return it as a filled signer. */
+/* Parse a chain certificate as a CA and return it as a filled signer. The
+ * signer allows at most maxPathLen intermediates below it. */
 static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
-                                          Signer** out)
+                                          word16 maxPathLen, Signer** out)
 {
     int ret = 0;
     WC_DECLARE_VAR(dCertAdd, DecodedCert, 1, 0);
@@ -18875,6 +18878,11 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
         ret = MEMORY_E;
         goto exit_mcs;
     }
+    /* A self-issued cert parsed as a CA does not look up its issuer, so
+     * apply the budget its verification computed. */
+    if (dCertAdd->maxPathLen > maxPathLen) {
+        dCertAdd->maxPathLen = maxPathLen;
+    }
     ret = FillSigner(s, dCertAdd, type, derBuffer);
     if (ret != 0)
         goto exit_mcs;
@@ -18915,12 +18923,14 @@ static int ProcessPeerCertIsDupWaivedCA(const WOLFSSL* ssl, const Signer* s)
 }
 
 /* Add a chain CA the verify callback accepted to the connection's list. */
-static int ProcessPeerCertAddWaivedCA(WOLFSSL* ssl, buffer* cert)
+static int ProcessPeerCertAddWaivedCA(WOLFSSL* ssl, buffer* cert,
+                                      word16 maxPathLen)
 {
     Signer* s = NULL;
     int ret;
 
-    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_TEMP_CA, &s);
+    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_TEMP_CA,
+        maxPathLen, &s);
     if (ret == 0 && s != NULL) {
         if (ProcessPeerCertIsDupWaivedCA(ssl, s)) {
             FreeSigner(s, SSL_CM(ssl)->heap);
@@ -19879,7 +19889,8 @@ static int SelfIssuedCaKeyDiffers(const DecodedCert* cert)
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
 /* Parse a chain certificate as a CA and add it to the pending signers list
  * for Certificate Status Request v2. */
-static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert)
+static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert,
+                                       word16 maxPathLen)
 {
     Signer* s = NULL;
     int ret;
@@ -19888,7 +19899,8 @@ static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert)
      * promotes this signer into the certificate manager, and the unload path
      * (wolfSSL_CertManagerUnloadIntermediateCerts()) selects entries by that
      * type. AddCA() records chain CAs the same way. */
-    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_CHAIN_CA, &s);
+    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_CHAIN_CA,
+        maxPathLen, &s);
     if (ret == 0 && s != NULL) {
         ret = TLSX_CSR2_AddPendingSigner(ssl->extensions, s);
         if (ret != 0)
@@ -21668,7 +21680,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                          * safe. */
                         skipAddCA = 1;
                         ret = ProcessPeerCertAddPendingCA(ssl,
-                                &args->certs[args->certIdx]);
+                                &args->certs[args->certIdx],
+                                args->dCert->maxPathLen);
                         /* A certificate turned away for not being a usable CA
                          * falls through to the shared error handling below so
                          * that it fails the handshake the same way a rejection
@@ -21692,7 +21705,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     #endif /* SESSION_CERTS && WOLFSSL_ALT_CERT_CHAINS */
                         if (caIsTemp && !alreadySigner) {
-                            ret = ProcessPeerCertAddWaivedCA(ssl, cert);
+                            ret = ProcessPeerCertAddWaivedCA(ssl, cert,
+                                args->dCert->maxPathLen);
                         }
                         else if (!caIsTemp && !alreadySigner) {
                             DerBuffer* add = NULL;
@@ -21705,8 +21719,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             /* CA already verified above in ParseCertRelative */
                             WOLFSSL_MSG("Adding CA from chain");
                             SSL_CM_WARNING(ssl);
-                            ret = AddCA(SSL_CM(ssl), &add, WOLFSSL_CHAIN_CA,
-                                NO_VERIFY);
+                            ret = AddCA_ex(SSL_CM(ssl), &add,
+                                WOLFSSL_CHAIN_CA, NO_VERIFY,
+                                args->dCert->maxPathLen);
                             if (ret == WOLFSSL_SUCCESS) {
                                 ret = 0;
                             }

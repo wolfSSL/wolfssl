@@ -3219,6 +3219,14 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
    don't allow chain ones to be added w/o isCA extension */
 int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 {
+    return AddCA_ex(cm, pDer, type, verify, WOLFSSL_MAX_PATH_LEN);
+}
+
+/* As AddCA(), but the signer allows at most maxPathLen intermediates below it.
+ * Passes on a path length budget the caller already computed. */
+int AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify,
+    word16 maxPathLen)
+{
     int         ret = 0;
     Signer*     signer = NULL;
     word32      row = 0;
@@ -3249,6 +3257,9 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 
     WOLFSSL_MSG_CERT("\tParsing new CA");
     ret = ParseCert(cert, CA_TYPE, verify, cm);
+    if (ret == 0 && cert->maxPathLen > maxPathLen) {
+        cert->maxPathLen = maxPathLen;
+    }
 
     WOLFSSL_MSG("\tParsed new CA");
 #ifdef WOLFSSL_DEBUG_CERTS

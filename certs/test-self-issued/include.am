@@ -1,0 +1,21 @@
+# vim:ft=automake
+# included from Top Level Makefile.am
+# All paths should be given relative to the root
+
+EXTRA_DIST += certs/test-self-issued/generate_certs.sh \
+             certs/test-self-issued/root.pem \
+             certs/test-self-issued/ica.pem \
+             certs/test-self-issued/ica-rekey.pem \
+             certs/test-self-issued/ica-pathlen0.pem \
+             certs/test-self-issued/leaf.pem \
+             certs/test-self-issued/forged-ca.pem \
+             certs/test-self-issued/forged-leaf.pem \
+             certs/test-self-issued/forged-nokid-ca.pem \
+             certs/test-self-issued/forged-nokid-leaf.pem \
+             certs/test-self-issued/untrusted-root.pem \
+             certs/test-self-issued/untrusted-leaf.pem \
+             certs/test-self-issued/pl-ok0-chain.pem \
+             certs/test-self-issued/pl-ok1-chain.pem \
+             certs/test-self-issued/pl-over0-chain.pem \
+             certs/test-self-issued/pl-over1-chain.pem \
+             certs/test-self-issued/pl-sipl0-chain.pem

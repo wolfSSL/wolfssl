@@ -6872,6 +6872,11 @@ int wolfSSL_X509_get_signature(WOLFSSL_X509* x509, unsigned char* buf, int* bufS
     \ingroup CertsKeys
 
     \brief This function adds a certificate to the WOLFSSL_X509_STRE structure.
+    A self-issued certificate becomes a trust anchor. Any other certificate
+    is kept as an untrusted intermediate when the store has a certificate
+    stack, and is loaded as a CA otherwise. Self-issued means the DER
+    encodings of the issuer and subject names are identical, so a name that
+    differs only in case or string type is not self-issued.
 
     \return SSL_SUCCESS If certificate is added successfully.
     \return SSL_FATAL_ERROR: If certificate is not added successfully.

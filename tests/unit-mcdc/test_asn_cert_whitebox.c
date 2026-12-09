@@ -1896,8 +1896,8 @@ static void wb_decode_dsa_asn1_sig(void) { WB_NOTE("NO_DSA/HAVE_SELFTEST; Decode
  *   (a) leaf certificate, CertManager holding its issuing CA
  *       -> cert->ca found, issuer hashes match;
  *   (b) the self-signed root itself, same CertManager
- *       -> selfIssued paths, trust-anchor comparison in the path-length
- *          block;
+ *       -> selfIssued paths, including the self-issued branch of the
+ *          path-length block;
  *   (c) leaf certificate with NO CertManager
  *       -> every cert->ca lookup returns NULL.
  * Return values are deliberately not asserted: the point is which decisions
@@ -3142,10 +3142,10 @@ static void wb_fixture_parse_matrix(void)
     wb_parse_one(&wbLeafNoAkid, CERT_TYPE, VERIFY_OCSP, cm, NULL);
 
     /* ---- path-length block: CA with and without a keyUsage extension,
-     *      and the self-issued trust-anchor public-key comparison
-     *      [:24583,:24610]. A self-signed certificate only gets a CA
-     *      lookup at all when the type is neither CA_TYPE nor
-     *      TRUSTED_PEER_TYPE, hence CHAIN_CERT_TYPE here. */
+     *      and the self-issued branch [:24583,:24610]. A self-signed
+     *      certificate only gets a CA lookup at all when the type is
+     *      neither CA_TYPE nor TRUSTED_PEER_TYPE, hence CHAIN_CERT_TYPE
+     *      here. */
     wb_parse_one(&wbInterNoKU, CA_TYPE, VERIFY, cm, NULL);
     wb_parse_one(&wbInterNoKU, CHAIN_CERT_TYPE, VERIFY, cm, NULL);
     wb_parse_one(&wbInter, CA_TYPE, VERIFY, cm, NULL);
