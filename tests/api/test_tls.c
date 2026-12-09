@@ -6037,32 +6037,67 @@ int test_tls13_pha_unsolicited_blank_cert(void)
     return EXPECT_RESULT();
 }
 
-/* A certificate the server did not ask for is parsed but not verified, so it
- * is not client auth and must not be recorded as such for resumption. */
-int test_tls13_unsolicited_cert_not_recorded(void)
-{
-    EXPECT_DECLS;
-#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
     !defined(NO_SESSION_CACHE) && !defined(NO_CERTS) && \
-    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_RSA)
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_RSA) && \
+    (!defined(WOLFSSL_NO_TLS12) || \
+     !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED))
+/* Send no CertificateVerify after a plaintext (TLS 1.2) Certificate record. */
+static int test_unsolicited_cert_no_cv_send_cb(WOLFSSL* ssl, char* data,
+    int sz, void* ctx)
+{
+    if (sz > RECORD_HEADER_SZ && (byte)data[0] == handshake &&
+            (byte)data[RECORD_HEADER_SZ] == certificate)
+        ssl->options.sendVerify = 0;
+    return test_memio_write_cb(ssl, data, sz, ctx);
+}
+
+#if !defined(WOLFSSL_NO_TLS12) && defined(OPENSSL_EXTRA) && \
+    defined(HAVE_EXT_CACHE)
+    #define TEST_UNSOLICITED_EXT_CACHE
+#endif
+
+/* A certificate the server did not ask for is not client auth, so resumption
+ * must neither count it nor report it. Without useTicketExt, TLS 1.2 resumes
+ * by session ID. With extCache, only the external cache holds sessions. */
+static int test_unsolicited_cert_not_recorded(method_provider method_c,
+    method_provider method_s, int useTicketExt, int extCache)
+{
+    EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     WOLFSSL_SESSION* sess = NULL;
+#ifdef KEEP_PEER_CERT
+    WOLFSSL_X509* peer = NULL;
+#endif
     struct test_memio_ctx test_ctx;
     byte readBuf[16];
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
-                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+                    method_c, method_s), 0);
     ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
                     WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
                     WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
                 WOLFSSL_SUCCESS);
+#ifdef TEST_UNSOLICITED_EXT_CACHE
+    if (extCache && ctx_s != NULL) {
+        test_extcache_derSz = 0;
+        test_extcache_gets  = 0;
+        wolfSSL_CTX_set_session_cache_mode(ctx_s,
+            WOLFSSL_SESS_CACHE_SERVER | WOLFSSL_SESS_CACHE_NO_INTERNAL);
+        wolfSSL_CTX_sess_set_new_cb(ctx_s, test_extcache_new_cb);
+        wolfSSL_CTX_sess_set_get_cb(ctx_s, test_extcache_get_cb);
+    }
+#endif
+    (void)extCache;
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+                    method_c, method_s), 0);
+    if (useTicketExt)
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
     wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
     /* No conforming client sends these unasked, so ask for them directly.
      * The hash is normally taken from the CertificateRequest. */
@@ -6070,16 +6105,53 @@ int test_tls13_unsolicited_cert_not_recorded(void)
         ssl_c->options.sendVerify = SEND_CERT;
         ssl_c->options.hashAlgo = sha256_mac;
     }
+    /* TLS 1.2 checks no proof without verifyPeer, so none is sent. The
+     * Certificate must go out on its own for the callback to see it. */
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_c), WOLFSSL_SUCCESS);
+    wolfSSL_SSLSetIOSend(ssl_c, test_unsolicited_cert_no_cv_send_cb);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, sizeof(readBuf)), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
     if (ssl_s != NULL) {
-        /* Premise: the certificate and its proof were accepted. */
+        /* Premise: the certificate was accepted, with its proof in TLS 1.3. */
         ExpectIntEQ(ssl_s->options.havePeerCert, 1);
-        ExpectIntEQ(ssl_s->options.havePeerVerify, 1);
+        ExpectIntEQ(ssl_s->options.havePeerVerify,
+                    wolfSSL_version(ssl_s) == TLS1_3_VERSION ? 1 : 0);
         ExpectIntEQ(ssl_s->session->peerAuthOk, 0);
+    #ifdef SESSION_CERTS
+        ExpectIntGT(ssl_s->session->chain.count, 0);
+    #endif
     }
     ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    /* An optional certificate resumes, without the unverified one. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    method_c, method_s), 0);
+    if (useTicketExt)
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
+#ifdef TEST_UNSOLICITED_EXT_CACHE
+    if (extCache)
+        ExpectIntGT(test_extcache_gets, 0);
+#endif
+#ifdef SESSION_CERTS
+    if (ssl_s != NULL)
+        ExpectIntEQ(ssl_s->session->chain.count, 0);
+#endif
+#ifdef KEEP_PEER_CERT
+    ExpectNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+    wolfSSL_X509_free(peer);
+    peer = NULL;
+#endif
 
     wolfSSL_free(ssl_c);
     ssl_c = NULL;
@@ -6089,7 +6161,9 @@ int test_tls13_unsolicited_cert_not_recorded(void)
     /* Requiring a certificate now means a full handshake. */
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+                    method_c, method_s), 0);
+    if (useTicketExt)
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
     wolfSSL_set_verify(ssl_s,
         WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
@@ -6106,6 +6180,43 @@ int test_tls13_unsolicited_cert_not_recorded(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls12_unsolicited_cert_not_recorded(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_SESSION_CACHE) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_RSA)
+    ExpectIntEQ(test_unsolicited_cert_not_recorded(wolfTLSv1_2_client_method,
+                    wolfTLSv1_2_server_method, 1, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_unsolicited_cert_not_recorded(wolfTLSv1_2_client_method,
+                    wolfTLSv1_2_server_method, 0, 0), TEST_SUCCESS);
+#ifdef TEST_UNSOLICITED_EXT_CACHE
+    ExpectIntEQ(test_unsolicited_cert_not_recorded(wolfTLSv1_2_client_method,
+                    wolfTLSv1_2_server_method, 0, 1), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls13_unsolicited_cert_not_recorded(void)
+{
+    EXPECT_DECLS;
+    /* A ticket sent before the client's Finished is derived assuming the
+     * client sends no Certificate, so it cannot resume after this one. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_SESSION_CACHE) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED)
+    /* TLS 1.3 resumes with its own tickets. */
+    ExpectIntEQ(test_unsolicited_cert_not_recorded(wolfTLSv1_3_client_method,
+                    wolfTLSv1_3_server_method, 0, 0), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }
@@ -6168,6 +6279,15 @@ int test_tls12_resume_ticket_post_handshake_auth(void)
     return EXPECT_RESULT();
 }
 
+/* A resumed TLS 1.2 ticket finds the client certificate in the ticket or in
+ * the cache entry the ticket names. */
+#if defined(KEEP_PEER_CERT) && \
+    ((defined(OPENSSL_ALL) && !defined(NO_CERT_IN_TICKET)) || \
+     (defined(SESSION_CERTS) && defined(WOLFSSL_TICKET_HAVE_ID) && \
+      !defined(NO_SESSION_CACHE)))
+    #define TEST_TLS12_TICKET_PEER_CERT
+#endif
+
 /* A client that does present its certificate must still abbreviate. */
 int test_tls12_resume_ticket_client_auth_ok(void)
 {
@@ -6181,6 +6301,9 @@ int test_tls12_resume_ticket_client_auth_ok(void)
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     WOLFSSL *ssl_c2 = NULL, *ssl_s2 = NULL;
     WOLFSSL_SESSION* sess = NULL;
+#ifdef TEST_TLS12_TICKET_PEER_CERT
+    WOLFSSL_X509* peer = NULL;
+#endif
     struct test_memio_ctx test_ctx;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
@@ -6212,6 +6335,11 @@ int test_tls12_resume_ticket_client_auth_ok(void)
     ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_session_reused(ssl_s2), 1);
+#ifdef TEST_TLS12_TICKET_PEER_CERT
+    /* The verified certificate stays with the resumed session. */
+    ExpectNotNull(peer = wolfSSL_get_peer_certificate(ssl_s2));
+    wolfSSL_X509_free(peer);
+#endif
 
     wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);

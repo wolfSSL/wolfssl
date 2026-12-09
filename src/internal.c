@@ -45175,6 +45175,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ssl->options.resuming = 0;
             return ret;
         }
+#ifdef SESSION_CERTS
+        if (!session->peerAuthOk)
+            ResetSessionCertChain(ssl);
+#endif
         if (ClientAuthRequired(ssl, CipherRequires(session->cipherSuite0,
                     session->cipherSuite, REQUIRES_PSK)) &&
                 !session->peerAuthOk) {
@@ -47414,7 +47418,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         ssl->session->chain.count = 0;
 #endif
 
-        if (peerCertLen > 0 && peerCertLen <= MAX_TICKET_PEER_CERT_SZ) {
+        if (peerCertLen > 0 && peerCertLen <= MAX_TICKET_PEER_CERT_SZ &&
+                it->peerAuthOk) {
             int ret;
             DecodedCert* dCert;
 
@@ -47525,6 +47530,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         /* After the DupSession above, which would otherwise overwrite it. */
         ssl->session->peerAuthOk = it->peerAuthOk;
         ssl->session->isPSK = it->isPSK;
+#ifdef SESSION_CERTS
+        if (!it->peerAuthOk)
+            ResetSessionCertChain(ssl);
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         ssl->session->scrPeerCertState = it->scrPeerCertState;
         XMEMCPY(ssl->session->scrPeerCertHash, it->scrPeerCertHash,

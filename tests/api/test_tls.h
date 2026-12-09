@@ -85,6 +85,7 @@ int test_tls12_client_auth_flags_enforced(void);
 int test_tls12_resume_ticket_fail_except_psk(void);
 int test_tls1x_empty_cert_reject_point(void);
 int test_tls13_pha_unsolicited_blank_cert(void);
+int test_tls12_unsolicited_cert_not_recorded(void);
 int test_tls13_unsolicited_cert_not_recorded(void);
 int test_tls12_resume_ticket_client_auth_ok(void);
 int test_tls12_reuse_clears_use_ticket(void);
@@ -213,6 +214,7 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_tls12_resume_ticket_fail_except_psk),    \
         TEST_DECL_GROUP("tls", test_tls1x_empty_cert_reject_point),          \
         TEST_DECL_GROUP("tls", test_tls13_pha_unsolicited_blank_cert),       \
+        TEST_DECL_GROUP("tls", test_tls12_unsolicited_cert_not_recorded),    \
         TEST_DECL_GROUP("tls", test_tls13_unsolicited_cert_not_recorded),    \
         TEST_DECL_GROUP("tls", test_tls12_resume_ticket_client_auth_ok),       \
         TEST_DECL_GROUP("tls", test_tls12_reuse_clears_use_ticket),            \
