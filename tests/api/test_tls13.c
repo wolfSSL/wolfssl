@@ -16868,6 +16868,101 @@ int test_tls13_empty_handshake_record(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256)
+/* Answer the ClientHello waiting in test_ctx with a ServerHello, or with a
+ * HelloRetryRequest when hrr is set, that holds suite and exts. */
+static int test_tls13_answer_client_hello(struct test_memio_ctx* test_ctx,
+    int hrr, const byte* suite, const byte* exts, int extsSz)
+{
+    EXPECT_DECLS;
+    static const byte hrrRandom[RAN_LEN] = {
+        0xCF, 0x21, 0xAD, 0x74, 0xE5, 0x9A, 0x61, 0x11,
+        0xBE, 0x1D, 0x8C, 0x02, 0x1E, 0x65, 0xB8, 0x91,
+        0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E,
+        0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8, 0x33, 0x9C
+    };
+    const int sessIdOff = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ +
+        OPAQUE16_LEN + RAN_LEN;
+    byte rec[256];
+    int idx = RECORD_HEADER_SZ;
+    int sessIdSz = 0;
+    int bodySz;
+
+    ExpectIntGT(test_ctx->s_len, sessIdOff + ID_LEN);
+    if (EXPECT_SUCCESS())
+        sessIdSz = test_ctx->s_buff[sessIdOff];
+    ExpectIntLE(sessIdSz, ID_LEN);
+    ExpectIntLE(extsSz, 64);
+    if (!EXPECT_SUCCESS())
+        return EXPECT_RESULT();
+
+    bodySz = OPAQUE16_LEN + RAN_LEN + OPAQUE8_LEN + sessIdSz + SUITE_LEN +
+        COMP_LEN + OPAQUE16_LEN + extsSz;
+    rec[0] = handshake;
+    rec[1] = SSLv3_MAJOR;
+    rec[2] = TLSv1_2_MINOR;
+    c16toa((word16)(HANDSHAKE_HEADER_SZ + bodySz), rec + 3);
+    rec[idx++] = server_hello;
+    c32to24((word32)bodySz, rec + idx);
+    idx += OPAQUE24_LEN;
+    rec[idx++] = SSLv3_MAJOR;
+    rec[idx++] = TLSv1_2_MINOR;
+    if (hrr)
+        XMEMCPY(rec + idx, hrrRandom, RAN_LEN);
+    else
+        XMEMSET(rec + idx, 0x01, RAN_LEN);
+    idx += RAN_LEN;
+    XMEMCPY(rec + idx, test_ctx->s_buff + sessIdOff,
+        (size_t)(OPAQUE8_LEN + sessIdSz));
+    idx += OPAQUE8_LEN + sessIdSz;
+    rec[idx++] = suite[0];
+    rec[idx++] = suite[1];
+    rec[idx++] = 0x00;
+    c16toa((word16)extsSz, rec + idx);
+    idx += OPAQUE16_LEN;
+    XMEMCPY(rec + idx, exts, (size_t)extsSz);
+    idx += extsSz;
+
+    ExpectIntEQ(test_memio_inject_message(test_ctx, 1, (const char*)rec, idx),
+        0);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* RFC 8446 Section 9.2: a ServerHello that selects neither a key share nor a
+ * PSK must be answered with a fatal missing_extension alert. */
+int test_tls13_sh_no_key_exchange_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256)
+    static const byte suite[SUITE_LEN] = { TLS13_BYTE, TLS_AES_128_GCM_SHA256 };
+    static const byte exts[] = { 0x00, 0x2b, 0x00, 0x02, 0x03, 0x04 };
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+        wolfTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(test_tls13_answer_client_hello(&test_ctx, 0, suite, exts,
+        (int)sizeof(exts)), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WC_NO_ERR_TRACE(EXT_MISSING));
+    ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_c, missing_extension),
+        TEST_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 9846 Section 4.7.3: "If a sending implementation receives a KeyUpdate
  * with request_update set to 'update_requested', it MUST NOT send its own
  * KeyUpdate if that would cause it to exceed these limits and SHOULD instead

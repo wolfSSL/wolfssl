@@ -42645,6 +42645,7 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
             case WC_NO_ERR_TRACE(BAD_BINDER):
                 return decrypt_error;
             case WC_NO_ERR_TRACE(INCOMPLETE_DATA):
+            case WC_NO_ERR_TRACE(EXT_MISSING):
                 return missing_extension;
             case WC_NO_ERR_TRACE(MATCH_SUITE_ERROR):
             case WC_NO_ERR_TRACE(KEY_SHARE_ERROR):
