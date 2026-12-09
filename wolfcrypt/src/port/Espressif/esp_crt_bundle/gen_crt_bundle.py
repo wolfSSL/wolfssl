@@ -273,12 +273,6 @@ class CertificateBundle:
                 'from the input' % cert.subject.rfc4514_string())
         return key
 
-    def sort_certificates_by_as_is(self, certificates):
-        """
-        Sort the list of certificates based on the DN string assembled in the specified order.
-        """
-        return sorted(certificates, key=self.sorting_key_as_is)
-
     def create_bundle(self):
         # Sort certificates in order to do binary search when looking up certificates
         # NOTE: When sorting, see `esp_crt_bundle.c`;

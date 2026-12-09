@@ -241,6 +241,7 @@ static int check_order(const char* path)
     dcert = (DecodedCert*)XMALLOC(sizeof(DecodedCert), NULL,
                                   DYNAMIC_TYPE_DCERT);
     if (dcert == NULL) {
+        wolfSSL_bundle_cleanup();
         XFREE(bundle, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         return 1;
     }
@@ -282,6 +283,7 @@ static int check_order(const char* path)
                s_crt_bundle.num_certs);
     }
     XFREE(dcert, NULL, DYNAMIC_TYPE_DCERT);
+    wolfSSL_bundle_cleanup();
     XFREE(bundle, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     return failed;
 }
@@ -476,6 +478,7 @@ static int check_chain(const char* bundle_path, const char* chain_path,
 
     if ((load_bundle(bundle_path, &bundle) != 0) ||
         (build_server_flight(chain_path) != 0)) {
+        wolfSSL_bundle_cleanup();
         XFREE(bundle, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         return 1;
     }

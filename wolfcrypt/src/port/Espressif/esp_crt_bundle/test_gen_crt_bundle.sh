@@ -173,14 +173,9 @@ reject "unreadable cacrt_local.pem" --input "$ALL" "$WORK/local/cacrt_local.pem"
 # its cross-sign) must fail.
 run_mode "FULL with a repeated input" $(( N_ALL + N_LOCAL )) \
     --input "$ALL" "$LOCAL" "$ALL"
-awk '/BEGIN CERT/ {n++} n == 2' "$DIR/test/certs/x_ok.pem" > "$WORK/cross.pem"
-if [ "$(pem_count "$WORK/cross.pem")" -ne 1 ]; then
-    echo "FAIL cross.pem: expected the one cross-sign from x_ok.pem"
-    FAILED=1
-fi
 reject "two certificates with one subject" \
     --expect "Duplicate certificate subject" \
-    --input "$DIR/test/certs/test_roots.pem" "$WORK/cross.pem"
+    --input "$DIR/test/certs/test_roots.pem" "$DIR/test/certs/x_cross_only.pem"
 
 # Subjects the sort key cannot render as wolfSSL does: a givenName (wolfSSL
 # renders it only with WOLFSSL_CERT_NAME_ALL) and a BMPString CN (wolfSSL

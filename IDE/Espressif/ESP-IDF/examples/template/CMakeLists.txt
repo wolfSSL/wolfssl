@@ -150,6 +150,8 @@ if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
     if(IDF_TARGET STREQUAL "esp32" OR IDF_TARGET STREQUAL "esp32s2" OR IDF_TARGET STREQUAL "esp32s3")
         message(STATUS "mlongcalls for all components")
         idf_build_set_property(COMPILE_OPTIONS "-mlongcalls" APPEND)
+        # Also on the link line, for code generated at link time (LTO).
+        idf_build_set_property(LINK_OPTIONS "-mlongcalls" APPEND)
     endif()
 
     # ESP-IDF 6 treats all warnings as errors by default. Keep #warning
