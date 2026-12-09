@@ -213,14 +213,17 @@ int main(int argc, char** argv)
         key.flags &= ~(int)MLKEM_FLAG_A_SET;
 #if !defined(MCDC_FA_UNAVAILABLE) && !defined(WOLFSSL_NO_MALLOC)
         mcdc_fa_arm(1);
-        allocError = mlkemkey_encapsulate(&key, msg, coins, ct, NULL, NULL);
+        allocError = mlkemkey_encapsulate(&key, msg, coins, ct, NULL, NULL,
+            NULL, 0, NULL, NULL);
         mcdc_fa_disarm();
 #endif
         wb_fail_matrix = 1;
-        matrixError = mlkemkey_encapsulate(&key, msg, coins, ct, NULL, NULL);
+        matrixError = mlkemkey_encapsulate(&key, msg, coins, ct, NULL, NULL,
+            NULL, 0, NULL, NULL);
         wb_fail_matrix = 0;
         filled = (key.flags & MLKEM_FLAG_A_SET) != 0;
-        ret = mlkemkey_encapsulate(&key, msg, coins, ct, NULL, NULL);
+        ret = mlkemkey_encapsulate(&key, msg, coins, ct, NULL, NULL,
+            NULL, 0, NULL, NULL);
         cached = (key.flags & MLKEM_FLAG_A_SET) != 0;
         if (allocError != WC_NO_ERR_TRACE(MEMORY_E) ||
                 matrixError != WC_NO_ERR_TRACE(WC_HW_E) || filled ||
@@ -284,9 +287,11 @@ int main(int argc, char** argv)
         int withCompare;
         int unknownType;
 
-        withCompare = mlkemkey_encapsulate(&key, msg, coins, ct, ct, &fail);
+        withCompare = mlkemkey_encapsulate(&key, msg, coins, ct, ct, &fail,
+            NULL, 0, NULL, NULL);
         key.type = -1;
-        unknownType = mlkemkey_encapsulate(&key, msg, coins, ct, ct, &fail);
+        unknownType = mlkemkey_encapsulate(&key, msg, coins, ct, ct, &fail,
+            NULL, 0, NULL, NULL);
         key.type = type;
         if (withCompare != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
                 unknownType != WC_NO_ERR_TRACE(NOT_COMPILED_IN)) {

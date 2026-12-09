@@ -3212,6 +3212,7 @@ static int mlkem_gen_matrix_k3_avx2(sword16* a, byte* seed, int transposed)
 
     return 0;
 }
+
 #endif /* !WOLFSSL_MLKEM_NO_MAKE_KEY || !WOLFSSL_MLKEM_NO_ENCAPSULATE ||
         * !WOLFSSL_MLKEM_NO_DECAPSULATE */
 
@@ -3572,6 +3573,342 @@ static int mlkem_gen_matrix_k4_avx512(sword16* a, byte* seed, int transposed)
         * !WOLFSSL_MLKEM_NO_DECAPSULATE */
 #endif /* WOLFSSL_MLKEM_HAVE_INTEL_AVX512 */
 #endif /* WOLFSSL_KYBER1024 || WOLFSSL_WC_ML_KEM_1024 */
+#if !defined(WOLFSSL_NO_ML_KEM) && !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+/* Number of SHAKE-256 blocks absorbed for J(z || c) with a cipher text of
+ * ctSz bytes. */
+#define MLKEM_J_BLOCKS(ctSz) \
+    ((WC_ML_KEM_SYM_SZ + (ctSz)) / SHA3_256_BYTES + 1)
+/* Most SHAKE-256 blocks absorbed for J(z || c). */
+#define MLKEM_J_MAX_BLOCKS  MLKEM_J_BLOCKS(WC_ML_KEM_MAX_CIPHER_TEXT_SIZE)
+
+/* J's blocks fill whole rounds of the matrix schedule. */
+#ifdef WOLFSSL_WC_ML_KEM_512
+wc_static_assert(MLKEM_J_BLOCKS(WC_ML_KEM_512_CIPHER_TEXT_SIZE) %
+    GEN_MATRIX_NBLOCKS == 0);
+#endif
+#ifdef WOLFSSL_WC_ML_KEM_768
+wc_static_assert(MLKEM_J_BLOCKS(WC_ML_KEM_768_CIPHER_TEXT_SIZE) %
+    GEN_MATRIX_NBLOCKS == 0);
+#endif
+#ifdef WOLFSSL_WC_ML_KEM_1024
+wc_static_assert(MLKEM_J_BLOCKS(WC_ML_KEM_1024_CIPHER_TEXT_SIZE) %
+    GEN_MATRIX_NBLOCKS == 0);
+#endif
+
+/* Bytes kept of y[i]: two SHAKE-256 blocks, as the eta3 sampler expects. */
+#define MLKEM_J_NOISE_Y_SZ  (2 * SHA3_256_BYTES)
+/* Noise kept: y[0], y[1], e_1[0], e_1[1]. The eta2 sampler reads at most
+ * 25 words of a block. */
+#define MLKEM_J_NOISE_SZ \
+    (2 * MLKEM_J_NOISE_Y_SZ + 2 * SHA3_256_BYTES + 25 * 8)
+
+/* Each free lane of the ML-KEM-512 schedule generates y[i] and e_1[i]. */
+#ifdef WOLFSSL_WC_ML_KEM_512
+wc_static_assert(GEN_MATRIX_NBLOCKS == 3);
+#endif
+/* Noise stream numbers with k = 2 (ML-KEM-512): y[i] is i, e_1[i] is 2 + i
+ * and e_2 is 4. */
+#define MLKEM_J_NOISE_E1_N  2
+#define MLKEM_J_NOISE_E2_N  4
+
+/* Start a SHAKE-256 noise stream, PRF(r, n), in one lane.
+ *
+ * @param  [in, out]  state  Four-way Keccak state.
+ * @param  [in]       l      Lane.
+ * @param  [in]       rW     Noise seed as words.
+ * @param  [in]       n      Noise stream number.
+ */
+static void mlkem_j_noise_lane(word64* state, unsigned int l,
+    const word64* rW, unsigned int n)
+{
+    unsigned int i;
+
+    for (i = 0; i < 25; i++) {
+        state[4 * i + l] = 0;
+    }
+    for (i = 0; i < 4; i++) {
+        state[4 * i + l] = rW[i];
+    }
+    state[4 * 4 + l] = 0x1f00 + n;
+    state[4 * (WC_SHA3_256_COUNT - 1) + l] = W64LIT(0x8000000000000000);
+}
+
+/* Generate the matrix (or transpose) and derive the implicit rejection
+ * secret J(z || c) together.
+ *
+ * Every matrix stream takes GEN_MATRIX_NBLOCKS SHAKE-128 blocks and J takes
+ * a whole number of rounds of that many SHAKE-256 permutations. Each round
+ * of the four-way Keccak, lane 0 absorbs J while it lasts and every other
+ * lane generates the next matrix polynomial:
+ *   ML-KEM-512:   6 four-way permutations for  3 four-way and  6 single,
+ *   ML-KEM-768:   9 four-way permutations for  6 four-way and 12 single,
+ *   ML-KEM-1024: 15 four-way permutations for 12 four-way and 12 single.
+ * A stream that needs more blocks is finished on a single-state copy of its
+ * lane (it happens for about one in a hundred streams).
+ *
+ * With ML-KEM-512, two lanes are free for the last round: when noise is asked
+ * for, each generates y[i] (two SHAKE-256 blocks) and then e_1[i] (one block)
+ * in them, and only e_2 takes a single-state permutation: six four-way and
+ * one single permutation for all of the re-encryption's hashing, in place of
+ * five four-way and seven single.
+ *
+ * FIPS 203, Algorithm 14: K-PKE.Encrypt(ek_PKE,m,r), Steps 4-8 and
+ * FIPS 203, Algorithm 18: ML-KEM.Decaps_internal(dk,c), Step 7
+ *
+ * @param  [out]  a           Matrix of uniform integers.
+ * @param  [in]   k           Number of dimensions. k x k polynomials.
+ * @param  [in]   seed        Bytes to seed XOF generation.
+ * @param  [in]   transposed  Whether A or A^T is generated.
+ * @param  [in]   z           Implicit rejection value.
+ * @param  [in]   ct          Cipher text.
+ * @param  [in]   ctSz        Length of cipher text in bytes. J's blocks must
+ *                            be a multiple of GEN_MATRIX_NBLOCKS.
+ * @param  [out]  ss          J(z || c), WC_ML_KEM_SS_SZ bytes.
+ * @param  [out]  vec1        y, eta1 = 3. NULL when noise is not generated
+ *                            here. Only with k of WC_ML_KEM_512_K.
+ * @param  [out]  vec2        e_1, eta2 = 2.
+ * @param  [out]  poly        e_2, eta2 = 2.
+ * @param  [in]   r           Seed for the noise: WC_ML_KEM_SYM_SZ bytes.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails. Only possible when
+ *          WOLFSSL_SMALL_STACK is defined.
+ */
+static int mlkem_gen_matrix_j_avx2(sword16* a, unsigned int k, byte* seed,
+    int transposed, const byte* z, const byte* ct, word32 ctSz, byte* ss,
+    sword16* vec1, sword16* vec2, sword16* poly, const byte* r)
+{
+    unsigned int jBlocks = MLKEM_J_BLOCKS(ctSz);
+    unsigned int jLen = jBlocks * SHA3_256_BYTES;
+    unsigned int streams = k * k;
+    unsigned int next = 0;
+    unsigned int t = 0;
+    unsigned int blk;
+    unsigned int i;
+    unsigned int l;
+    int ls[4];
+    /* Noise generated in each lane: 0 or 1 for y[i] then e_1[i]. */
+    int ns[4];
+    unsigned int nNext = 0;
+    word64 seedW[4];
+    word64 rW[4];
+#ifdef WOLFSSL_SMALL_STACK
+    byte* rand = NULL;
+    word64* state = NULL;
+    byte* jIn = NULL;
+    byte* noise = NULL;
+#else
+    byte rand[4 * GEN_MATRIX_SIZE + 4];
+    word64 state[25 * 4];
+    byte jIn[MLKEM_J_MAX_BLOCKS * SHA3_256_BYTES];
+    byte noise[MLKEM_J_NOISE_SZ];
+#endif
+
+#ifdef WOLFSSL_SMALL_STACK
+    rand = (byte*)XMALLOC(4 * GEN_MATRIX_SIZE + 4, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    state = (word64*)XMALLOC(sizeof(word64) * 25 * 4, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    jIn = (byte*)XMALLOC(MLKEM_J_MAX_BLOCKS * SHA3_256_BYTES, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    noise = (byte*)XMALLOC(MLKEM_J_NOISE_SZ, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if ((rand == NULL) || (state == NULL) || (jIn == NULL) ||
+            (noise == NULL)) {
+        XFREE(rand, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(state, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(jIn, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(noise, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        return MEMORY_E;
+    }
+#endif
+
+    /* Loading 64 bits, only using 48 bits. Loading 4 bytes more than used. */
+    rand[4 * GEN_MATRIX_SIZE + 0] = 0xff;
+    rand[4 * GEN_MATRIX_SIZE + 1] = 0xff;
+    rand[4 * GEN_MATRIX_SIZE + 2] = 0xff;
+    rand[4 * GEN_MATRIX_SIZE + 3] = 0xff;
+
+    /* J input: z || c, padded for SHAKE-256 (domain 0x1f, final bit). */
+    XMEMCPY(jIn, z, WC_ML_KEM_SYM_SZ);
+    XMEMCPY(jIn + WC_ML_KEM_SYM_SZ, ct, ctSz);
+    XMEMSET(jIn + WC_ML_KEM_SYM_SZ + ctSz, 0,
+        jLen - (WC_ML_KEM_SYM_SZ + ctSz));
+    jIn[WC_ML_KEM_SYM_SZ + ctSz] = 0x1f;
+    jIn[jLen - 1] |= 0x80;
+
+    readUnalignedWords64(seedW, seed, 4);
+    if (vec1 != NULL) {
+        readUnalignedWords64(rW, r, 4);
+    }
+    XMEMSET(state, 0, sizeof(word64) * 25 * 4);
+
+    while ((t < jBlocks) || (next < streams)) {
+        /* Lane 0 is J's until it is absorbed. */
+        unsigned int first = (t < jBlocks) ? 1 : 0;
+
+        /* Start the next matrix polynomial in each free lane. */
+        for (l = 0; l < 4; l++) {
+            ls[l] = -1;
+            ns[l] = -1;
+            if ((l >= first) && (next >= streams) && (vec1 != NULL) &&
+                    (nNext < 2)) {
+                /* Free lane: y[nNext] (N = nNext) then e_1[nNext]. */
+                ns[l] = (int)nNext++;
+                mlkem_j_noise_lane(state, l, rW, (unsigned int)ns[l]);
+                continue;
+            }
+            if ((l < first) || (next >= streams)) {
+                continue;
+            }
+            ls[l] = (int)next;
+            for (i = 0; i < 25; i++) {
+                state[4 * i + l] = 0;
+            }
+            for (i = 0; i < 4; i++) {
+                state[4 * i + l] = seedW[i];
+            }
+            if (!transposed) {
+                state[4 * 4 + l] = (word32)(0x1f0000 + ((next / k) << 8) +
+                                            (next % k));
+            }
+            else {
+                state[4 * 4 + l] = (word32)(0x1f0000 + ((next % k) << 8) +
+                                            (next / k));
+            }
+            state[4 * 20 + l] = W64LIT(0x8000000000000000);
+            next++;
+        }
+
+        for (blk = 0; blk < GEN_MATRIX_NBLOCKS; blk++) {
+            if (first) {
+                /* Lane 0: absorb the next block of z || c. */
+                for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+                    state[4 * i] ^= readUnalignedWord64(
+                        jIn + t * SHA3_256_BYTES + i * 8);
+                }
+            }
+            sha3_blocksx4_avx2(state);
+            for (l = 0; l < 4; l++) {
+                if (ns[l] >= 0) {
+                    byte* np = noise + (unsigned int)ns[l] * MLKEM_J_NOISE_Y_SZ;
+
+                    if (blk == 0) {
+                        /* First block of y[i]. */
+                        for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+                            writeUnalignedWord64(np + i * 8, state[4 * i + l]);
+                        }
+                    }
+                    else if (blk == 1) {
+                        /* Rest of y[i]. */
+                        for (i = 0; i < 8; i++) {
+                            writeUnalignedWord64(np + SHA3_256_BYTES + i * 8,
+                                state[4 * i + l]);
+                        }
+                        /* Start e_1[i] (N = 2 + i). */
+                        mlkem_j_noise_lane(state, l, rW,
+                            MLKEM_J_NOISE_E1_N + (unsigned int)ns[l]);
+                    }
+                    else {
+                        /* e_1[i]: one block. */
+                        np = noise + 2 * MLKEM_J_NOISE_Y_SZ +
+                             (unsigned int)ns[l] * SHA3_256_BYTES;
+                        for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+                            writeUnalignedWord64(np + i * 8, state[4 * i + l]);
+                        }
+                    }
+                }
+            }
+            if (first && (++t == jBlocks)) {
+                /* J(z || c): first bytes of lane 0. */
+                for (i = 0; i < WC_ML_KEM_SS_SZ / 8; i++) {
+                    writeUnalignedWord64(ss + i * 8, state[4 * i]);
+                }
+            }
+            /* Output of a J or idle lane is scratch. */
+            mlkem_redistribute_21_rand_ins(state,
+                rand + 0 * GEN_MATRIX_SIZE + blk * SHA3_128_BYTES,
+                rand + 1 * GEN_MATRIX_SIZE + blk * SHA3_128_BYTES,
+                rand + 2 * GEN_MATRIX_SIZE + blk * SHA3_128_BYTES,
+                rand + 3 * GEN_MATRIX_SIZE + blk * SHA3_128_BYTES);
+        }
+
+        /* Sample each lane's polynomial. */
+        for (l = 0; l < 4; l++) {
+            sword16* p;
+            unsigned int ctr;
+
+            if (ns[l] >= 0) {
+                mlkem_cbd_eta3_ins(vec1 + (unsigned int)ns[l] * MLKEM_N,
+                    noise + (unsigned int)ns[l] * MLKEM_J_NOISE_Y_SZ);
+                mlkem_cbd_eta2_ins(vec2 + (unsigned int)ns[l] * MLKEM_N,
+                    noise + 2 * MLKEM_J_NOISE_Y_SZ +
+                    (unsigned int)ns[l] * SHA3_256_BYTES);
+            }
+            if (ls[l] < 0) {
+                continue;
+            }
+            p = a + (unsigned int)ls[l] * MLKEM_N;
+            ctr = mlkem_rej_uniform_n_ins(p, MLKEM_N,
+                rand + l * GEN_MATRIX_SIZE, GEN_MATRIX_SIZE);
+            if (ctr < MLKEM_N) {
+                /* Too many rejected: continue this stream alone. */
+                word64 one[25];
+
+                for (i = 0; i < 25; i++) {
+                    one[i] = state[4 * i + l];
+                }
+                while (ctr < MLKEM_N) {
+                    if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+                        sha3_block_bmi2(one);
+                    }
+                    else {
+                        /* Vector registers already saved by caller. */
+                        sha3_block_avx2(one);
+                    }
+                    XMEMCPY(rand + l * GEN_MATRIX_SIZE, one, SHA3_128_BYTES);
+                    ctr += mlkem_rej_uniform_ins(p + ctr, MLKEM_N - ctr,
+                        rand + l * GEN_MATRIX_SIZE, XOF_BLOCK_SIZE);
+                }
+            }
+        }
+    }
+
+    if (vec1 != NULL) {
+        /* e_2 (N = 4): the one single-state permutation. */
+        word64* one = state;
+
+        XMEMSET(one, 0, sizeof(word64) * 25);
+        for (i = 0; i < 4; i++) {
+            one[i] = rW[i];
+        }
+        one[4] = 0x1f00 + MLKEM_J_NOISE_E2_N;
+        one[WC_SHA3_256_COUNT - 1] = W64LIT(0x8000000000000000);
+        if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+            sha3_block_bmi2(one);
+        }
+        else {
+            /* Vector registers already saved by caller. */
+            sha3_block_avx2(one);
+        }
+        mlkem_cbd_eta2_ins(poly, (byte*)one);
+    }
+
+    /* z, J and the noise are secret; the J and noise lanes' output went
+     * through rand. */
+    ForceZero(jIn, jLen);
+    ForceZero(state, sizeof(word64) * 25 * 4);
+    ForceZero(rand, 4 * GEN_MATRIX_SIZE);
+    ForceZero(noise, MLKEM_J_NOISE_SZ);
+    ForceZero(rW, sizeof(rW));
+
+    WC_FREE_VAR_EX(rand, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    WC_FREE_VAR_EX(state, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    WC_FREE_VAR_EX(jIn, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    WC_FREE_VAR_EX(noise, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return 0;
+}
+#endif /* !WOLFSSL_NO_ML_KEM && !WOLFSSL_MLKEM_NO_DECAPSULATE */
+
 #elif defined(MLKEM_ASM_BLOCKSX3)
 #if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
@@ -4223,6 +4560,104 @@ int mlkem_derive_secret(wc_Shake* prf, const byte* z, const byte* ct,
 
     return ret;
 }
+#ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
+#if defined(USE_INTEL_SPEEDUP) && !defined(WC_SHA3_NO_ASM)
+/* ML-KEM cipher text size for a matrix dimension.
+ *
+ * @param  [in]  k  Number of dimensions.
+ * @return  Cipher text size in bytes, or 0 when not an enabled ML-KEM size.
+ */
+static word32 mlkem_j_ct_size(int k)
+{
+#ifdef WOLFSSL_WC_ML_KEM_512
+    if (k == WC_ML_KEM_512_K) {
+        return WC_ML_KEM_512_CIPHER_TEXT_SIZE;
+    }
+#endif
+#ifdef WOLFSSL_WC_ML_KEM_768
+    if (k == WC_ML_KEM_768_K) {
+        return WC_ML_KEM_768_CIPHER_TEXT_SIZE;
+    }
+#endif
+#ifdef WOLFSSL_WC_ML_KEM_1024
+    if (k == WC_ML_KEM_1024_K) {
+        return WC_ML_KEM_1024_CIPHER_TEXT_SIZE;
+    }
+#endif
+    (void)k;
+    return 0;
+}
+#endif
+
+/* Generate the re-encryption's noise and matrix (or transpose), and derive
+ * the implicit rejection secret J(z || c).
+ *
+ * The same as mlkem_get_noise(), mlkem_gen_matrix() and then
+ * mlkem_derive_secret(); with AVX2 the matrix and J are hashed in the same
+ * four-way Keccak calls, and with ML-KEM-512 the noise too.
+ *
+ * @param [in, out]  prf         XOF and SHAKE-256 object.
+ * @param [out]      vec1       y.
+ * @param [out]      vec2       e_1.
+ * @param [out]      poly       e_2.
+ * @param [in, out]  r          Noise seed: WC_ML_KEM_SYM_SZ bytes and one
+ *                              more for the stream number.
+ * @param [out]      a           Matrix of uniform integers.
+ * @param [in]       k           Number of dimensions. k x k polynomials.
+ * @param [in]       seed        Bytes to seed XOF generation.
+ * @param [in]       transposed  Whether A or A^T is generated.
+ * @param [in]       z           Implicit rejection value.
+ * @param [in]       ct          Cipher text.
+ * @param [in]       ctSz        Length of cipher text in bytes.
+ * @param [out]      ss          J(z || c).
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation failed.
+ * @return  Other negative value when a hash error occurred.
+ */
+int mlkem_gen_noise_matrix_derive_secret(MLKEM_PRF_T* prf, sword16* vec1,
+    sword16* vec2, sword16* poly, byte* r, sword16* a, int k, byte* seed,
+    int transposed, const byte* z, const byte* ct, word32 ctSz, byte* ss)
+{
+    int ret = 0;
+
+#if defined(USE_INTEL_SPEEDUP) && !defined(WC_SHA3_NO_ASM)
+    if ((ctSz == mlkem_j_ct_size(k)) &&
+            MLKEM_XOF_SW_ONLY(prf) && MLKEM_PRF_SW_ONLY(prf) &&
+    #ifdef WOLFSSL_MLKEM_HAVE_INTEL_AVX512
+            !USE_INTEL_AVX512(mlkem_poly_cpuid_flags()) &&
+    #endif
+            IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {
+        /* Only ML-KEM-512 leaves lanes free for the noise. */
+        int noiseHere = 0;
+    #ifdef WOLFSSL_WC_ML_KEM_512
+        noiseHere = (k == WC_ML_KEM_512_K);
+    #endif
+        if (!noiseHere) {
+            ret = mlkem_get_noise(prf, k, vec1, vec2, poly, r);
+        }
+        if (ret == 0) {
+            ret = SAVE_VECTOR_REGISTERS2();
+        }
+        if (ret == 0) {
+            ret = mlkem_gen_matrix_j_avx2(a, (unsigned int)k, seed,
+                transposed, z, ct, ctSz, ss, noiseHere ? vec1 : NULL, vec2,
+                poly, r);
+            RESTORE_VECTOR_REGISTERS();
+        }
+        return ret;
+    }
+#endif
+
+    ret = mlkem_get_noise(prf, k, vec1, vec2, poly, r);
+    if (ret == 0) {
+        ret = mlkem_gen_matrix(prf, a, k, seed, transposed);
+    }
+    if (ret == 0) {
+        ret = mlkem_derive_secret(prf, z, ct, ctSz, ss);
+    }
+    return ret;
+}
+#endif /* !WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM */
 #endif /* !WOLFSSL_MLKEM_NO_DECAPSULATE */
 #endif
 
