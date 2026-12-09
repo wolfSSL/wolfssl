@@ -137,6 +137,7 @@ int test_chain_verify_cb_stapling(void);
 int test_record_size_matches_build_message(void);
 int test_internal_SetSSL_CTX_DecisionCoverage(void);
 int test_internal_CheckVersion_DecisionCoverage(void);
+int test_internal_BuildMessage_DecisionCoverage(void);
 int test_record_size_preserves_build_msg_state(void);
 int test_record_size_cache_invalidated_on_renegotiation(void);
 int test_wolfSSL_get_shared_ciphers(void);
@@ -273,6 +274,7 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_chain_verify_cb_stapling),                 \
         TEST_DECL_GROUP("tls", test_internal_SetSSL_CTX_DecisionCoverage),     \
         TEST_DECL_GROUP("tls", test_internal_CheckVersion_DecisionCoverage), \
+        TEST_DECL_GROUP("tls", test_internal_BuildMessage_DecisionCoverage), \
         TEST_DECL_GROUP("tls", test_tls_hmac_inner_cid_decision_coverage),     \
         TEST_DECL_GROUP("tls", test_tls_unset_fd_no_stdin_io)
 

@@ -9702,6 +9702,72 @@ int test_record_size_matches_build_message(void)
     return EXPECT_RESULT();
 }
 
+/* MC/DC decision coverage for BuildMessage()'s two defensive argument
+ * checks.  Both sit in the common prologue, before any TLS-version branch:
+ *
+ *   if (!sizeOnly && (output == NULL || input == NULL))  return BAD_FUNC_ARG;
+ *   if (sizeOnly && (output || input))                   return BAD_FUNC_ARG;
+ *
+ * Every operand is a direct parameter, so each true/false row of both
+ * decisions is driven without a malformed handshake.  A negotiated
+ * (post-handshake) ssl backs the two rows that fall through to the builder:
+ * the sizeOnly sizing row and the full record-build row. */
+int test_internal_BuildMessage_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte payload[16];
+    byte out[512];
+    int ret;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(payload, 0xA5, sizeof(payload));
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    if (ssl_c != NULL && ssl_s != NULL) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 30, NULL), 0);
+
+        /* !sizeOnly && (output == NULL || input == NULL):
+         * output NULL -> cond1 true, the || short-circuits. */
+        ret = BuildMessage(ssl_c, NULL, 0, payload, (int)sizeof(payload),
+                application_data, 0, 0, 0, CUR_ORDER);
+        ExpectIntEQ(ret, BAD_FUNC_ARG);
+        /* input NULL -> cond1 false, cond2 true. */
+        ret = BuildMessage(ssl_c, out, (int)sizeof(out), NULL, 0,
+                application_data, 0, 0, 0, CUR_ORDER);
+        ExpectIntEQ(ret, BAD_FUNC_ARG);
+        /* both present -> cond1 false, cond2 false; builds the record. */
+        ret = BuildMessage(ssl_c, out, (int)sizeof(out), payload,
+                (int)sizeof(payload), application_data, 0, 0, 0, CUR_ORDER);
+        ExpectIntGT(ret, 0);
+
+        /* sizeOnly && (output || input):
+         * output set -> cond1 true. */
+        ret = BuildMessage(ssl_c, out, (int)sizeof(out), NULL, 0,
+                application_data, 0, 1, 0, CUR_ORDER);
+        ExpectIntEQ(ret, BAD_FUNC_ARG);
+        /* input set -> cond1 false, cond2 true. */
+        ret = BuildMessage(ssl_c, NULL, 0, payload, (int)sizeof(payload),
+                application_data, 0, 1, 0, CUR_ORDER);
+        ExpectIntEQ(ret, BAD_FUNC_ARG);
+        /* both NULL -> cond1 false, cond2 false; sizes the record. */
+        ret = BuildMessage(ssl_c, NULL, 0, NULL, (int)sizeof(payload),
+                application_data, 0, 1, 0, CUR_ORDER);
+        ExpectIntGT(ret, 0);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES && !WOLFSSL_NO_TLS12 */
+    return EXPECT_RESULT();
+} /* END test_internal_BuildMessage_DecisionCoverage */
+
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
         defined(WOLFSSL_ASYNC_CRYPT)
 /* SendData() sizes the output buffer on every retry, including while an
