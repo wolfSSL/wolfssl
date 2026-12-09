@@ -1285,12 +1285,105 @@ enum {
                 #include <stdio.h>
                 #endif
                 #define XSPRINTF sprintf
-                /* snprintf not available for C89, so remap using macro */
-                #ifdef WOLF_NO_VARIADIC_MACROS
-                    #error WOLF_NO_VARIADIC_MACROS requires user-supplied \
-binding for XSNPRINTF
-                #else
-                    #define XSNPRINTF(f, len, ...) sprintf(f, __VA_ARGS__)
+
+                /* Detect and use a real snprintf if we can tell it is available
+                 * despite the C89 build.
+                 */
+                #ifdef WOLF_C89_NO_SNPRINTF
+                    /* fall through to the overrun-detecting C89 wrapper. */
+                #elif defined(HAVE_SNPRINTF) || \
+                    (defined(__STDC_VERSION__) && \
+                     (__STDC_VERSION__ >= 199901L)) || \
+                    (defined(__cplusplus) && (__cplusplus >= 201103L)) || \
+                    (defined(_MSC_VER) && (_MSC_VER >= 1900)) || \
+                    (defined(__GLIBC__) && \
+                     (defined(__USE_ISOC99) || defined(__USE_UNIX98)))
+                    #define XSNPRINTF snprintf
+                #elif defined(__has_builtin)
+                    #if __has_builtin(__builtin_snprintf)
+                        #define XSNPRINTF __builtin_snprintf
+                    #endif
+                #elif defined(__GNUC__) && (__GNUC__ >= 4) && \
+                    !defined(__ARMCC_VERSION)
+                    #define XSNPRINTF __builtin_snprintf
+                #endif
+
+                #ifndef XSNPRINTF
+                    #include <stdarg.h>
+                    #ifdef XSNPRINTF_XABORT
+                        /* user-supplied binding */
+                    #elif !defined(WC_WANT_C89_XSNPRINTF_OVERFLOW_ABORT)
+                        /* By default, do not abort on overflow, just mitigate
+                         * UB with overflow-poisoning, to avoid regressing
+                         * availability.
+                         */
+                        #define XSNPRINTF_XABORT() WC_DO_NOTHING
+                    #elif defined(XABORT)
+                        #define XSNPRINTF_XABORT() XABORT()
+                    #else
+                        #ifndef NO_STDLIB_H
+                            #include <stdlib.h>
+                            #define XSNPRINTF_XABORT() abort()
+                        #else
+                            #define XSNPRINTF_XABORT() do { } while (1)
+                        #endif
+                    #endif
+                    static WC_INLINE
+                    int wc_c89_snprintf(char *s, size_t n,
+                                        const char *format, ...)
+                    {
+                        va_list ap;
+                        int ret;
+
+                        /* n==0 is inherently incompatible with sprintf(). */
+                        if (n == 0)
+                            return -1;
+                        /* n > INT_MAX is prescribed by POSIX to error with
+                         * EOVERFLOW.  Enforced by newlib, not enforced by
+                         * glibc.
+                         */
+                        if (n > WC_MAX_SINT_OF(int))
+                            return -1;
+
+                        va_start(ap, format);
+                        ret = XVSPRINTF(s, format, ap);
+                        va_end(ap);
+
+                        if (ret < 0) {
+                            XSNPRINTF_XABORT();
+                            return ret;
+                        }
+
+                        if ((size_t)ret >= n) {
+                            /* XSNPRINTF_XABORT() is, by default, a no-op --
+                             * retrofit the terminating null that real
+                             * snprintf() would have written, then poison the
+                             * overflow bytes to reduce the UB exposure.  0xff
+                             * is the least-bad fill byte, because it reliably
+                             * constructs invalid pointers, invalid enum values,
+                             * failure return codes, etc.  The invalid pointers
+                             * are the most important mitigation because they
+                             * eliminate or reduce caller-controlled corruption
+                             * of return addresses. */
+                            volatile char *s_p, *s_p_end;
+                            *(s + n - 1) = 0;
+                            for (s_p = s + n, s_p_end = s + ret;
+                                 s_p < s_p_end;
+                                 ++s_p)
+                            {
+                                *s_p = (char)0xff;
+                            }
+                            /* Make sure the last overflow byte is zero, so that
+                             * the overflow is a validly zero-terminated string
+                             * in itself.  The sprintf should have done this
+                             * itself, but make sure. */
+                            *s_p = 0;
+                            XSNPRINTF_XABORT();
+                        }
+
+                        return ret;
+                    }
+                    #define XSNPRINTF wc_c89_snprintf
                 #endif
             #else
                 #ifndef NO_STDIO_FILESYSTEM

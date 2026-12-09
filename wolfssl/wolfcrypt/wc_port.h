@@ -1660,6 +1660,9 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
 #ifndef XVSNPRINTF
     #define XVSNPRINTF vsnprintf
 #endif
+#ifndef XVSPRINTF
+    #define XVSPRINTF  vsprintf
+#endif
 #ifndef XFPUTS
     #define XFPUTS     fputs
 #endif
