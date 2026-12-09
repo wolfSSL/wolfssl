@@ -52,6 +52,40 @@
   blocking fetch.  Applications that install their own OCSP or CRL I/O
   callbacks are unaffected.
 
+* **Behavioral change (version, group and sigalgs setters leave the object
+  unchanged on failure)**: `wolfSSL_set_min_proto_version()`,
+  `wolfSSL_set_max_proto_version()`, `wolfSSL_CTX_set_groups()`,
+  `wolfSSL_set_groups()` and `wolfSSL_CTX_set1_sigalgs_list()` no longer
+  change the object when they fail, as the CTX min/max setters already did.
+  The min/max setters record the `WOLFSSL_OP_NO_*` options they set and
+  replace only those on a later call, so options set by the application are
+  kept, a later call can lower the min or raise the max again, and an SSL
+  max replaces the maximum of a `wolfSSL_SetVersion()` range.  A version
+  bit passed to `wolfSSL_(CTX_)set_options()` belongs to the application
+  from then on, also when the value came from `wolfSSL_(CTX_)get_options()`.
+  An SSL max does not take an SSL above the CTX max it was created with.  A
+  min above the max drops the max on the SSL as on the CTX, and fails on the
+  SSL when the CTX max leaves no version.  `wolfSSL_CTX_SetMinVersion()` and
+  `wolfSSL_SetMinVersion()` replace a min set with the min setters.
+  Raising the CTX max, or adding a PSK callback or anonymous ciphers,
+  rebuilds the CTX cipher suites and signature algorithms unless the
+  application set them.  In old TLS builds without `WOLFSSL_ALLOW_TLSV10`
+  the default min is TLS 1.1, and crypto policy level 0 keeps the default
+  min instead of SSLv3.
+
+* **Behavioral change (PSK suites follow OpenSSL)**: with the OpenSSL
+  compatibility layer the default cipher list includes the PSK suites
+  without a PSK callback, as OpenSSL does, so `SSL_get_ciphers()` and the
+  cipher list strings report them; `!PSK` in a cipher list still leaves
+  them out.  A client offers PSK suites in its ClientHello only with a PSK
+  callback, in every build, and a server picks them only with PSK, as
+  before.  A client whose cipher list holds only PSK suites and that has no
+  PSK callback now fails the handshake.  With the compatibility layer
+  `wolfSSL_new()` no longer fails for a server without a certificate and
+  key; as in OpenSSL, `wolfSSL_accept()` reports the missing key, so PSK
+  callbacks set on the SSL count.  Qt builds no longer turn PSK on for every
+  `WOLFSSL_CTX`.
+
 * **Behavioral change (DSA now uses the leftmost |q| bytes of the digest)**:
   `wc_DsaSign_ex()`/`wc_DsaVerify_ex()` read the whole digest, and the EVP DSA
   paths always read 20 bytes, so neither followed FIPS 186-4 4.2.  Both now use

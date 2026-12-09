@@ -2630,7 +2630,8 @@ static int ProcessBufferResetSuites(WOLFSSL_CTX* ctx, WOLFSSL* ssl, int type)
             else {
                 /* Determine cipher suites based on what we have. */
                 InitSuites(ssl->suites, ssl->version, ssl->buffers.keySz,
-                    WOLFSSL_HAVE_RSA, SSL_HAVE_PSK(ssl), ssl->options.haveDH,
+                    WOLFSSL_HAVE_RSA, DEFAULT_SUITES_PSK(SSL_HAVE_PSK(ssl)),
+                    ssl->options.haveDH,
                     ssl->options.haveECDSAsig, ssl->options.haveECC, TRUE,
                     ssl->options.haveStaticECC,
                     ssl->options.useAnon, TRUE,
@@ -2647,7 +2648,8 @@ static int ProcessBufferResetSuites(WOLFSSL_CTX* ctx, WOLFSSL* ssl, int type)
         else {
             /* Determine cipher suites based on what we have. */
             InitSuites(ctx->suites, ctx->method->version, ctx->privateKeySz,
-                WOLFSSL_HAVE_RSA, CTX_HAVE_PSK(ctx), ctx->haveDH,
+                WOLFSSL_HAVE_RSA, DEFAULT_SUITES_PSK(CTX_HAVE_PSK(ctx)),
+                ctx->haveDH,
                 ctx->haveECDSAsig, ctx->haveECC, TRUE, ctx->haveStaticECC,
                 CTX_USE_ANON(ctx),
                 TRUE, TRUE, TRUE, TRUE, ctx->method->side);

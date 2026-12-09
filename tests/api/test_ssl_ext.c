@@ -2049,6 +2049,8 @@ int test_wolfSSL_api_null_burndown(void)
     (void)wolfSSL_UseSupportedCurve(ssl, 0);
     (void)wolfSSL_UseSupportedCurve(ssl, WOLFSSL_ECC_SECP256R1);
     (void)wolfSSL_CTX_UseSupportedCurve(NULL, WOLFSSL_ECC_SECP256R1);
+    (void)wolfSSL_CTX_UseSupportedCurve(ctx, 0);
+    (void)wolfSSL_CTX_UseSupportedCurve(ctx, WOLFSSL_ECC_SECP256R1);
 #endif
 
     /* --- DTLS API on a non-DTLS ssl: ssl_api_dtls.c --------------------- */
