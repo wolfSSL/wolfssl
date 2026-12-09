@@ -89192,6 +89192,8 @@ exit_SHE_Test:
 #ifndef WC_TEST_CSEC_CMAC_KEY
     #define WC_TEST_CSEC_CMAC_KEY   WC_CSEC_KEY_N(2)
 #endif
+/* CMAC tags are requested at the configured maximum length */
+#define CSEC_TAG_SZ                 WC_CMAC_TAG_MAX_SZ
 
 #if defined(WOLF_PRIVATE_KEY_ID) && \
     (defined(WOLFSSL_NXP_CSEC_HAVE_AES) || defined(WOLFSSL_NXP_CSEC_HAVE_CMAC))
@@ -89471,8 +89473,8 @@ static wc_test_ret_t csec_cmac_slot_test(void)
     int rc;
     byte id[1] = { WC_TEST_CSEC_CMAC_KEY };
     byte id2[2];
-    byte mac[WC_AES_BLOCK_SIZE];
-    byte ref[WC_AES_BLOCK_SIZE];
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
     word32 macSz = sizeof(mac);
     word32 refSz = sizeof(ref);
     WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
@@ -89765,8 +89767,8 @@ static wc_test_ret_t csec_cmac_long_test(void)
     wc_test_ret_t ret = 0;
     int rc;
     byte id[1] = { WC_TEST_CSEC_CMAC_KEY };
-    byte mac[WC_AES_BLOCK_SIZE];
-    byte ref[WC_AES_BLOCK_SIZE];
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
     word32 macSz = sizeof(mac);
     word32 refSz = sizeof(ref);
     WC_DECLARE_VAR(msg, byte, CSEC_LONG_SZ, HEAP_HINT);
@@ -89827,8 +89829,8 @@ static wc_test_ret_t csec_flash_mac_test(void)
     word32 addr = (word32)(wc_ptr_t)csecNistPt;
     word32 part = WC_CSEC_READ_PART_SZ;
     word32 i;
-    byte mac[WC_AES_BLOCK_SIZE];
-    byte ref[WC_AES_BLOCK_SIZE];
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
     byte swapped[sizeof(csecNistPt)];
     word32 refSz = sizeof(ref);
     WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
@@ -89913,7 +89915,7 @@ static int csec_ram_cmac(Cmac* cmac, byte* mac)
 {
     int rc;
     byte id[1] = { WC_CSEC_KEY_RAM };
-    word32 macSz = WC_AES_BLOCK_SIZE;
+    word32 macSz = CSEC_TAG_SZ;
 
     rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
         (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
@@ -89935,9 +89937,9 @@ static wc_test_ret_t csec_ram_key_test(void)
     int rc;
     byte key[WC_CSEC_PAGE_SZ];
     byte zero[WC_CSEC_PAGE_SZ];
-    byte mac[WC_AES_BLOCK_SIZE];
-    byte ref[WC_AES_BLOCK_SIZE];
-    byte left[WC_AES_BLOCK_SIZE];
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
+    byte left[CSEC_TAG_SZ];
     word32 macSz = sizeof(mac);
     word32 refSz = sizeof(ref);
     word32 leftSz = sizeof(left);
@@ -89960,10 +89962,15 @@ static wc_test_ret_t csec_ram_key_test(void)
     if (rc == 0)
         rc = wc_AesCmacGenerate_ex(cmac, ref, &refSz, csecNistPt,
             sizeof(csecNistPt), key, sizeof(key), HEAP_HINT, INVALID_DEVID);
-    if (rc == 0)
+    if (rc == 0) {
+        /* The offload must leave an uninitialized Cmac safe to free */
+        XMEMSET(cmac, 0xff, sizeof(Cmac));
         rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
             sizeof(csecNistPt), key, sizeof(key), HEAP_HINT,
             WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_CmacFree(cmac);
+    }
     if (rc != 0)
         ret = WC_TEST_RET_ENC_EC(rc);
     else if (XMEMCMP(mac, ref, sizeof(ref)) != 0)

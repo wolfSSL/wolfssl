@@ -164,6 +164,7 @@ jobs:
           build "-DCI_SHE -DWOLFSSL_NXP_CSEC_NO_RAM_KEY"
           build "-DCI_SHE -DNO_WC_SHE_GETUID"
           build "-DCI_SHE -DWC_CMAC_TAG_MAX_SZ=12"
+          build "-DCI_SHE -DWOLFSSL_HASH_KEEP"
           build "-DCI_SHE -DNO_AES_DECRYPT -DWOLFSSL_NXP_CSEC_AES_RAM_KEY"
           build "-DCI_SHE -DCI_NO_KEY_ID"
           build "-DCI_SHE -DWOLFSSL_NXP_CSEC_NO_SHE -DWOLFSSL_NXP_CSEC_NO_RNG"

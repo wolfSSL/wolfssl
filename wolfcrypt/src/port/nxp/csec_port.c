@@ -869,6 +869,9 @@ static int csec_cipher(wc_CryptoInfo* info)
 static int csec_cmac(wc_CryptoInfo* info)
 {
     int ret = 0;
+#ifndef WOLFSSL_NXP_CSEC_NO_RAM_KEY
+    int devId;
+#endif
     byte keyId = 0;
     const byte* key = NULL;
     byte mac[WC_AES_BLOCK_SIZE];
@@ -886,6 +889,13 @@ static int csec_cmac(wc_CryptoInfo* info)
             *info->cmac.outSz < WC_CMAC_TAG_MIN_SZ ||
             *info->cmac.outSz > WC_CMAC_TAG_MAX_SZ) {
             return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+        }
+        /* The one-shot skips the software init, so leave the caller's
+         * Cmac, which may be uninitialized, safe to free. */
+        if (info->cmac.cmac != NULL) {
+            devId = info->cmac.cmac->devId;
+            XMEMSET(info->cmac.cmac, 0, sizeof(Cmac));
+            info->cmac.cmac->devId = devId;
         }
         key = info->cmac.key;
         keyId = WC_CSEC_KEY_RAM;
