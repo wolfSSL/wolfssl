@@ -92,6 +92,11 @@ int test_wc_PBKDF1DecisionCoverage(void)
 #else
     const int okRet = 0;
 #endif
+#if !defined(NO_MD5) && defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS)
+    const int md5Ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#elif !defined(NO_MD5)
+    const int md5Ret = 0;
+#endif
 
     /* argument-check OR: key==NULL || keyLen<0 || passwdLen<0 || saltLen<0 ||
      * ivLen<0 -- vary each operand alone (others valid). */
@@ -128,6 +133,13 @@ int test_wc_PBKDF1DecisionCoverage(void)
     ExpectIntNE(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
                     passwd, (int)sizeof(passwd), salt, (int)sizeof(salt),
                     2, WC_HASH_TYPE_NONE, HEAP_HINT), 0);
+
+#ifndef NO_MD5
+    /* MD5 is outside the FIPS module, so the module refuses it */
+    ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
+                    passwd, (int)sizeof(passwd), salt, (int)sizeof(salt),
+                    2, WC_MD5, HEAP_HINT), md5Ret);
+#endif
 
     /* valid derivation (keyLen spanning >1 digest block) */
     ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,

@@ -35,6 +35,13 @@
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_rsa.h>
 
+/* Encrypted PEM keys use PBKDF1 with MD5, which the FIPS v7 module refuses */
+#if FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS) && !defined(NO_MD5)
+    #define PEM_ENC_RET 0
+#else
+    #define PEM_ENC_RET 1
+#endif
+
 /*******************************************************************************
  * RSA OpenSSL compatibility API Testing
  ******************************************************************************/
@@ -1649,7 +1656,7 @@ int test_wolfSSL_PEM_write_RSAPrivateKey(void)
     ExpectIntEQ(wolfSSL_PEM_write_RSAPrivateKey(stderr, rsa, EVP_aes_128_cbc(),
         NULL, 0, NULL, NULL), 1);
     ExpectIntEQ(wolfSSL_PEM_write_RSAPrivateKey(stderr, rsa, EVP_aes_128_cbc(),
-        passwd, sizeof(passwd) - 1, NULL, NULL), 1);
+        passwd, sizeof(passwd) - 1, NULL, NULL), PEM_ENC_RET);
 #endif
 
     RSA_free(rsa);
@@ -1703,7 +1710,7 @@ int test_wolfSSL_PEM_write_mem_RSAPrivateKey(void)
     XFREE(pem, NULL, DYNAMIC_TYPE_KEY);
     pem = NULL;
     ExpectIntEQ(wolfSSL_PEM_write_mem_RSAPrivateKey(rsa, EVP_aes_128_cbc(),
-        passwd, sizeof(passwd) - 1, &pem, &plen), 1);
+        passwd, sizeof(passwd) - 1, &pem, &plen), PEM_ENC_RET);
     XFREE(pem, NULL, DYNAMIC_TYPE_KEY);
 #endif
 
