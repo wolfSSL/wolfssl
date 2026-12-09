@@ -17166,6 +17166,44 @@ int test_tls13_unoffered_suite_alert(void)
     return EXPECT_RESULT();
 }
 
+/* RFC 8446 Section 4.4.2: certificate_request_context must match the request,
+ * which is empty during the handshake. */
+int test_tls13_cert_context_mismatch_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS)
+    /* One byte of context and an empty certificate_list. */
+    static const byte certMsg[] = {
+        certificate, 0x00, 0x00, 0x05, 0x01, 0xaa, 0x00, 0x00, 0x00
+    };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(test_tls13_wait_client_finished(&test_ctx, ssl_c, ssl_s),
+        TEST_SUCCESS);
+
+    ExpectIntEQ(test_tls13_send_record(&test_ctx, ssl_c, handshake, certMsg,
+        (int)sizeof(certMsg)), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+        WC_NO_ERR_TRACE(INVALID_CERT_CTX_E));
+    ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_s, illegal_parameter),
+        TEST_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 9846 Section 4.7.3: "If a sending implementation receives a KeyUpdate
  * with request_update set to 'update_requested', it MUST NOT send its own
  * KeyUpdate if that would cause it to exceed these limits and SHOULD instead

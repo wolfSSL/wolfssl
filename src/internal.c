@@ -42653,6 +42653,7 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
             case WC_NO_ERR_TRACE(INVALID_PARAMETER):
             case WC_NO_ERR_TRACE(HRR_COOKIE_ERROR):
             case WC_NO_ERR_TRACE(DUPLICATE_TLS_EXT_E):
+            case WC_NO_ERR_TRACE(INVALID_CERT_CTX_E):
                 return illegal_parameter;
             /* RFC 8446 Section 6.2. The no-PSK-match path reuses BAD_BINDER
              * for identity protection, so both share this alert. */
