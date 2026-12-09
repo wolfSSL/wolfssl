@@ -17964,9 +17964,11 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
         store->error_fail.field = WC_CEV_FIELD_SPKI;
         store->error_fail.condition = WC_CEV_COND_CERT_KEY_TOO_SMALL;
     }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) {
+    else if ((cert_err == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) ||
+             (cert_err == WC_NO_ERR_TRACE(BAD_PADDING_E))) {
         /* The small-certificate build checks the signature before the
-         * parser runs, so the parser has no signature detail. */
+         * parser runs, so the parser has no signature detail. RSA-PSS
+         * reports that failure as BAD_PADDING_E. */
         store->error_fail.field = WC_CEV_FIELD_SIGNATURE;
         store->error_fail.condition = WC_CEV_COND_CERT_SIG_INVALID;
     }

@@ -24464,7 +24464,10 @@ static void CertFailNote(DecodedCert* cert, int error)
         field = WC_CEV_FIELD_SIGNATURE;
         condition = WC_CEV_COND_CERT_SIG_ALG_KEY;
     }
-    else if (error == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) {
+    /* RSA-PSS returns BAD_PADDING_E from the padding check. That check
+     * runs after ConfirmSignature has already converted the verify step. */
+    else if ((error == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) ||
+             (error == WC_NO_ERR_TRACE(BAD_PADDING_E))) {
         field = WC_CEV_FIELD_SIGNATURE;
         condition = WC_CEV_COND_CERT_SIG_INVALID;
     }
