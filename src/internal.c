@@ -28771,6 +28771,20 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
             FALL_THROUGH;
 
         case runProcessingOneMessage:
+#ifdef WOLFSSL_TLS13
+            /* RFC 8446 Section 5.1: no other record type between the fragments
+             * of a handshake message. Alerts and the ChangeCipherSpec that
+             * Section 5 allows are left to their handlers. */
+            if (ssl->pendingMsgSz != 0 && IsAtLeastTLSv1_3(ssl->version) &&
+                    ssl->curRL.type != handshake && ssl->curRL.type != alert &&
+                    ssl->curRL.type != change_cipher_spec) {
+                WOLFSSL_MSG("Record interleaved with a handshake message");
+                SendAlert(ssl, alert_fatal, unexpected_message);
+                WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                return OUT_OF_ORDER_E;
+            }
+#endif
+
             /* can't process a message if we have no data.  */
             if (ssl->buffers.inputBuffer.idx
                     >= ssl->buffers.inputBuffer.length) {
