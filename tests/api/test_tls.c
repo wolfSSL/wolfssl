@@ -1015,6 +1015,70 @@ static int test_leaf_err_handshake(const char* cert, const char* key,
 
     return EXPECT_RESULT();
 }
+
+#if defined(OPENSSL_ALL) && !defined(IGNORE_KEY_EXTENSIONS)
+#define TEST_LEAF_ERR_CERT_VERIFY_CB
+
+typedef struct test_leaf_err_cert_verify_arg {
+    int accept;  /* verdict the callback gives */
+    int calls;   /* number of times it was called */
+} test_leaf_err_cert_verify_arg;
+
+/* Stand in for wolfSSL_CTX_set_cert_verify_callback(): a replacement for the
+ * verification of the whole certificate. */
+static int test_leaf_err_cert_verify_cb(WOLFSSL_X509_STORE_CTX* store,
+    void* arg)
+{
+    test_leaf_err_cert_verify_arg* cbArg = (test_leaf_err_cert_verify_arg*)arg;
+
+    (void)store;
+    cbArg->calls++;
+    return cbArg->accept;
+}
+
+/* A certificate with two leaf errors, a wrong purpose and a name mismatch,
+ * must still ask the cert verify callback once, as it replaces verification
+ * as a whole. */
+static int test_leaf_err_cert_verify(int accept)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    test_leaf_err_cert_verify_arg cbArg;
+
+    cbArg.accept = accept;
+    cbArg.calls = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s,
+        "./certs/client-ca-cert.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, "./certs/client-key.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    wolfSSL_CTX_set_cert_verify_callback(ctx_c, test_leaf_err_cert_verify_cb,
+        &cbArg);
+    ExpectIntEQ(wolfSSL_check_domain_name(ssl_c, "other.example"),
+        WOLFSSL_SUCCESS);
+
+    if (accept) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    ExpectIntEQ(cbArg.calls, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#endif /* OPENSSL_ALL && !IGNORE_KEY_EXTENSIONS */
 #endif
 
 /* A verify callback that waives one error found on the peer's certificate must
@@ -1062,7 +1126,9 @@ int test_tls_verify_cb_leaf_errors(void)
         0, ekuDomain), TEST_SUCCESS);
 #endif
 
-#ifdef HAVE_CRL
+/* The CRL cases rely on a CRL check of certificates that name no CRL
+ * distribution point, which WOLFSSL_CRL_ALLOW_MISSING_CDP skips. */
+#if defined(HAVE_CRL) && !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
     {
         const int revoked[] = { TEST_LEAF_ERR_REVOKED, 0 };
         const int revokedDomain[] = { TEST_LEAF_ERR_REVOKED,
@@ -1095,7 +1161,11 @@ int test_tls_verify_cb_leaf_errors(void)
             TEST_SUCCESS);
     }
 #endif
-#endif /* HAVE_CRL */
+#endif /* HAVE_CRL && !WOLFSSL_CRL_ALLOW_MISSING_CDP */
+#ifdef TEST_LEAF_ERR_CERT_VERIFY_CB
+    ExpectIntEQ(test_leaf_err_cert_verify(1), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_err_cert_verify(0), TEST_SUCCESS);
+#endif
 #endif /* TEST_LEAF_ERR_DEPS */
     return EXPECT_RESULT();
 }
