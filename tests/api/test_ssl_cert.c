@@ -4669,6 +4669,153 @@ static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
     return ret;
 }
 
+/* Leaf signed by issuerKey. The authority key id comes from akidKey, so it
+ * does not name the issuer's subject key id. */
+static int test_eku_gen_leaf_other_akid(byte* out, int outMax, RsaKey* leafKey,
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, RsaKey* akidKey,
+    WC_RNG* rng)
+{
+    Cert cert;
+    int  ret = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 0;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, "EKU Leaf", CTC_NAME_SIZE - 1);
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, leafKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetAuthKeyIdFromPublicKey(&cert, akidKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert,
+            "digitalSignature,keyEncipherment") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, "serverAuth,clientAuth") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, leafKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            issuerKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+
+#ifdef WOLFSSL_AKID_NAME
+/* Authority key id: a key id that matches no CA, plus the issuer name
+ * and serial that do. */
+static int test_eku_der_len(byte* p, int n, int len)
+{
+    if (len < 128) {
+        p[n++] = (byte)len;
+    }
+    else if (len < 256) {
+        p[n++] = 0x81;
+        p[n++] = (byte)len;
+    }
+    else {
+        return -1;
+    }
+    return n;
+}
+
+static int test_eku_put_name_akid(Cert* cert, const byte* name, int nameSz,
+    const byte* serial, int serialSz)
+{
+    byte* p = cert->akid;
+    int n = 0;
+    int nameHdr;
+    int gn;
+    int gnHdr;
+    int issuer;
+    int body;
+    int bodyHdr;
+    byte keyId[KEYID_SIZE];
+
+    if (name == NULL || nameSz <= 0 || serial == NULL || serialSz <= 0 ||
+            serialSz > 32)
+        return -1;
+    nameHdr = (nameSz < 128) ? 1 : 2;
+    gn = 1 + nameHdr + nameSz;
+    gnHdr = (gn < 128) ? 1 : 2;
+    issuer = 1 + gnHdr + gn;
+    body = (2 + (int)sizeof(keyId)) + issuer + (2 + serialSz);
+    bodyHdr = (body < 128) ? 1 : 2;
+    if (1 + bodyHdr + body > (int)sizeof(cert->akid))
+        return -1;
+    XMEMSET(keyId, 0xA5, sizeof(keyId));
+    p[n++] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+    n = test_eku_der_len(p, n, body);
+    p[n++] = ASN_CONTEXT_SPECIFIC | 0;
+    p[n++] = (byte)sizeof(keyId);
+    XMEMCPY(p + n, keyId, sizeof(keyId));
+    n += (int)sizeof(keyId);
+    p[n++] = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED | 1;
+    n = test_eku_der_len(p, n, gn);
+    p[n++] = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED | 4;
+    n = test_eku_der_len(p, n, nameSz);
+    XMEMCPY(p + n, name, (size_t)nameSz);
+    n += nameSz;
+    p[n++] = ASN_CONTEXT_SPECIFIC | 2;
+    p[n++] = (byte)serialSz;
+    XMEMCPY(p + n, serial, (size_t)serialSz);
+    n += serialSz;
+    cert->akidSz = n;
+    cert->rawAkid = 1;
+    return 0;
+}
+
+static int test_eku_gen_leaf_akid_name(byte* out, int outMax, RsaKey* leafKey,
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng)
+{
+    Cert cert;
+    DecodedCert dec;
+    int ret = 0;
+    int parsed = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    wc_InitDecodedCert(&dec, issuerDer, (word32)issuerDerSz, NULL);
+    parsed = 1;
+    if (wc_ParseCert(&dec, CA_TYPE, NO_VERIFY, NULL) != 0)
+        ret = -1;
+    cert.isCA    = 0;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, "EKU Leaf", CTC_NAME_SIZE - 1);
+    if (ret == 0 && wc_SetSubjectKeyIdFromPublicKey(&cert, leafKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && test_eku_put_name_akid(&cert, dec.issuerNameDer,
+            (int)dec.issuerNameDerSz, dec.serial, dec.serialSz) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert,
+            "digitalSignature,keyEncipherment") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, "serverAuth,clientAuth") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, leafKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            issuerKey, NULL, rng);
+    if (parsed)
+        wc_FreeDecodedCert(&dec);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_AKID_NAME */
+
 /* Run a memio handshake in which one side presents the given chain and the
  * peer verifies it against rootDer. When clientPresents is set the client sends
  * the chain and the server verifies it, which is the client authentication
@@ -4676,10 +4823,10 @@ static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
  * verifying side, so the chain CA is already a known signer when it arrives.
  * The handshake result and the compatibility-layer verify result are returned
  * through hsRet and verifyRet. */
-static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
+static int test_eku_chain_handshake_ex(const byte* chainDer, int chainSz,
     const byte* rootDer, int rootSz, const byte* pinnedDer, int pinnedSz,
     const byte* pinned2Der, int pinned2Sz, const test_eku_case* tc,
-    int* hsRet, long* verifyRet)
+    int* hsRet, long* verifyRet, int caType)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX* ctx_c = NULL;
@@ -4752,8 +4899,19 @@ static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
     }
 
     if (pinnedDer != NULL) {
-        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(verifyCtx, pinnedDer,
-            (long)pinnedSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        if (caType == WOLFSSL_USER_INTER) {
+            WOLFSSL_CERT_MANAGER* cm;
+
+            cm = wolfSSL_CTX_GetCertManager(verifyCtx);
+            ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(cm, pinnedDer,
+                (long)pinnedSz, WOLFSSL_FILETYPE_ASN1, 0,
+                WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS, WOLFSSL_USER_INTER),
+                WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(verifyCtx, pinnedDer,
+                (long)pinnedSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
     }
     if (pinned2Der != NULL) {
         ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(verifyCtx, pinned2Der,
@@ -4779,6 +4937,15 @@ static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
     wolfSSL_CTX_free(ctx_c);
 
     return EXPECT_RESULT();
+}
+
+static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
+    const byte* rootDer, int rootSz, const byte* pinnedDer, int pinnedSz,
+    const byte* pinned2Der, int pinned2Sz, const test_eku_case* tc,
+    int* hsRet, long* verifyRet)
+{
+    return test_eku_chain_handshake_ex(chainDer, chainSz, rootDer, rootSz,
+        pinnedDer, pinnedSz, pinned2Der, pinned2Sz, tc, hsRet, verifyRet, 0);
 }
 
 /* Build the chain for one scenario, run the handshake and check both the
@@ -5336,6 +5503,88 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
                 ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
                 fixture.interDer, parentSz, fixture.midDer, midSz, &akid,
                 &hsRet, &verifyRet), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif
+
+    /* A self-signed CA loaded as a user intermediate is a trust anchor.
+     * Its Extended Key Usage does not reject the leaf. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case userInter;
+        int caSz = 0;
+        int leafSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&userInter, 0, sizeof(userInter));
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, NULL, 0, fixture.intKey,
+            fixture.rng, "codeSigning", "EKU User Inter", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_eku_chain_handshake_ex(fixture.chainDer, leafSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &userInter, &hsRet,
+                &verifyRet, WOLFSSL_USER_INTER), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, 0);
+    }
+
+#ifndef NO_SKID
+    /* The leaf's authority key id names a key that is not loaded. The
+     * leaf and the CA share a subject key id, which is the parser's
+     * fallback. The CA is codeSigning, so the handshake fails. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case skid;
+        int caSz = 0;
+        int leafSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&skid, 0, sizeof(skid));
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf_other_akid(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.leafKey, fixture.midKey, fixture.rng)), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, leafSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &skid, &hsRet, &verifyRet),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif
+
+#ifdef WOLFSSL_AKID_NAME
+    /* The key id misses. The issuer name and serial in the authority
+     * key id name the loaded CA. That CA is codeSigning. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case akidName;
+        int caSz = 0;
+        int leafSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&akidName, 0, sizeof(akidName));
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf_akid_name(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng)), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, leafSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &akidName, &hsRet,
+                &verifyRet), TEST_SUCCESS);
         }
         ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
     }

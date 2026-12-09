@@ -19445,14 +19445,20 @@ static void EkuResolveLeafIssuer(WOLFSSL* ssl, DecodedCert* cert)
                 cert->extAuthKeyIdIssuerSNSz);
         }
     #endif
-    #ifndef WOLFSSL_ALLOW_AKID_SKID_MATCH
-        /* The same key id with a different name is a different CA. */
-        if (found != NULL && XMEMCMP(found->subjectNameHash, cert->issuerHash,
-                SIGNER_DIGEST_SIZE) != 0)
-            found = NULL;
-    #endif
     }
-    else
+    if (found == NULL && cert->extSubjKeyIdSet) {
+        /* The authority key id missed. Use the subject key id,
+         * as ParseCertRelative() does. */
+        found = GetCA(SSL_CM(ssl), cert->extSubjKeyId);
+    }
+#ifndef WOLFSSL_ALLOW_AKID_SKID_MATCH
+    /* The same key id with a different name is a different CA. */
+    if (found != NULL && XMEMCMP(found->subjectNameHash, cert->issuerHash,
+            SIGNER_DIGEST_SIZE) != 0)
+        found = NULL;
+#endif
+    /* A name lookup is wrong once an authority key id named a key. */
+    if (found == NULL && !cert->extAuthKeyIdSet)
         found = GetCAByName(SSL_CM(ssl), cert->issuerHash);
 #else
     found = GetCA(SSL_CM(ssl), cert->issuerHash);
@@ -22095,8 +22101,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     EkuResolveLeafIssuer(ssl, args->dCert);
                     ekuRet = CheckPeerIssuerEku(ssl, args);
                     if (ekuRet != 0) {
-                        /* A lock or depth failure is not a purpose error.
-                         * The verify callback must not accept it. */
+                        /* Only a purpose error or a chain-depth error
+                         * is given to the verify callback. */
                         if (ekuRet != WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E) &&
                                 ekuRet != WC_NO_ERR_TRACE(MAX_CHAIN_ERROR)) {
                             ret = ekuRet;
@@ -22453,7 +22459,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 }
             #endif
                 /* No stored issuer encoding leaves current_cert unset.
-                 * The callback still sees the purpose error and can waive it. */
+                 * The callback still sees the purpose error and can
+                 * waive it. */
                 ret = DoVerifyCallback(SSL_CM(ssl), ssl, ekuRet, args);
                 args->certIdx = savedIdx;
                 args->dCert = savedCert;
