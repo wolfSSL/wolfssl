@@ -42,6 +42,11 @@
     extern "C" {
 #endif
 
+#if FIPS_VERSION3_GE(7,0,0)
+    extern const unsigned int wolfCrypt_FIPS_curve25519_ro_sanity[2];
+    WOLFSSL_LOCAL int wolfCrypt_FIPS_CURVE25519_sanity(void);
+#endif
+
 #define CURVE25519_KEYSIZE 32
 #define CURVE25519_PUB_KEY_SIZE 32
 #define CURVE25519_MAX_KEY_TO_DER_SZ 82 /* for exported DER keys temp buffer */

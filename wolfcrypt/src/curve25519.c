@@ -50,6 +50,15 @@
     #include <wolfcrypt/src/misc.c>
 #endif
 
+#if FIPS_VERSION3_GE(7,0,0)
+    const unsigned int wolfCrypt_FIPS_curve25519_ro_sanity[2] =
+                                                     { 0x1a2b3c4d, 0x00000024 };
+    int wolfCrypt_FIPS_CURVE25519_sanity(void)
+    {
+        return 0;
+    }
+#endif
+
 #if defined(FREESCALE_LTC_ECC)
     #include <wolfssl/wolfcrypt/port/nxp/ksdk_port.h>
 #endif
