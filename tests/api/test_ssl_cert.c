@@ -7486,8 +7486,11 @@ static int test_leaf_err_x509(int e)
 /* Errors the verify callback accepts and has seen. */
 static int test_leaf_errs_ok[2];
 static int test_leaf_errs_seen[TEST_LEAF_ERRS_MAX];
+static int test_leaf_errs_depth[TEST_LEAF_ERRS_MAX];
 static int test_leaf_errs_cnt;
 static short test_leaf_errs_min_rsa; /* 0 = default min RSA size */
+/* Send only the first cert of the file, not the chain behind it. */
+static int test_leaf_errs_leaf_only;
 #ifdef OPENSSL_EXTRA
 /* Set name/ip via the verify params instead of check_domain_name(). */
 static int test_leaf_errs_use_param;
@@ -7499,8 +7502,10 @@ static int test_leaf_errs_verify_cb(int preverify,
 {
     if (preverify)
         return 1;
-    if (test_leaf_errs_cnt < TEST_LEAF_ERRS_MAX)
+    if (test_leaf_errs_cnt < TEST_LEAF_ERRS_MAX) {
         test_leaf_errs_seen[test_leaf_errs_cnt] = store->error;
+        test_leaf_errs_depth[test_leaf_errs_cnt] = store->error_depth;
+    }
     test_leaf_errs_cnt++;
     return ((test_leaf_errs_ok[0] != 0) &&
             (store->error == TEST_LEAF_ERR(test_leaf_errs_ok[0]))) ||
@@ -7529,11 +7534,18 @@ static int test_leaf_errs_case(method_provider method_c,
     test_leaf_errs_ok[1] = ok1;
     test_leaf_errs_cnt = 0;
     XMEMSET(test_leaf_errs_seen, 0, sizeof(test_leaf_errs_seen));
+    XMEMSET(test_leaf_errs_depth, 0xff, sizeof(test_leaf_errs_depth));
 
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         method_c, method_s), 0);
-    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, chainFile),
-        WOLFSSL_SUCCESS);
+    if (test_leaf_errs_leaf_only) {
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, chainFile,
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, chainFile),
+            WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, keyFile,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, test_leaf_errs_verify_cb);
@@ -7642,10 +7654,16 @@ static int test_leaf_errs_run(method_provider method_c,
 
     /* server-cert.pem: 2048 bit RSA key, SAN example.com. */
     test_leaf_errs_min_rsa = 3072;
+    test_leaf_errs_leaf_only = 1;
     ExpectIntEQ(test_leaf_errs_case(method_c, method_s,
         "./certs/server-cert.pem", "./certs/server-key.pem", NULL,
         "server.example", NULL, nameErr, 0, WC_NO_ERR_TRACE(RSA_KEY_SIZE_E),
-        1), TEST_SUCCESS);
+        2), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_errs_seen[0], TEST_LEAF_ERR(nameErr));
+    ExpectIntEQ(test_leaf_errs_depth[0], 0);
+    ExpectIntEQ(test_leaf_errs_seen[1], WC_NO_ERR_TRACE(RSA_KEY_SIZE_E));
+    ExpectIntEQ(test_leaf_errs_depth[1], 0);
+    test_leaf_errs_leaf_only = 0;
     test_leaf_errs_min_rsa = 0;
 
 #if defined(HAVE_CRL) && !defined(WOLFSSL_ALLOW_NO_CN_IN_SAN)
