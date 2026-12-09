@@ -2459,15 +2459,15 @@ int test_ecc_check_privkey_gen_DecisionCoverage(void)
     !defined(WOLFSSL_HAVE_SP_ECC)
     #if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
         ECC_MIN_KEY_SZ <= 256
-    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP256R1), 0);
+    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP256R1), TEST_SUCCESS);
     #endif
     #if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
         ECC_MIN_KEY_SZ <= 384
-    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP384R1), 0);
+    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP384R1), TEST_SUCCESS);
     #endif
     #if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
         ECC_MIN_KEY_SZ <= 521
-    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP521R1), 0);
+    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP521R1), TEST_SUCCESS);
     #endif
 #endif
     return EXPECT_RESULT();
