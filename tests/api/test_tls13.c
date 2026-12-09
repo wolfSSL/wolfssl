@@ -16811,6 +16811,63 @@ int test_tls_wrong_size_alert_record(void)
     return EXPECT_RESULT();
 }
 
+/* RFC 8446 Section 5.4: a protected Handshake record with no content must be
+ * answered with a fatal unexpected_message alert, also between the fragments
+ * of a handshake message. */
+int test_tls13_empty_handshake_record(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    static const byte keyUpdate[] = { key_update, 0x00, 0x00, 0x01, 0x00 };
+    char buf[16];
+    int i;
+
+    /* 0: handshake keys to the server, 1: application keys to the server,
+     * 2: application keys to the client, 3: as 2 with a message pending. */
+    for (i = 0; i < 4 && !EXPECT_FAIL(); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        WOLFSSL *from = NULL, *to = NULL;
+        struct test_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        if (i == 0) {
+            ExpectIntEQ(test_tls13_wait_client_finished(&test_ctx, ssl_c,
+                ssl_s), TEST_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        from = (i >= 2) ? ssl_s : ssl_c;
+        to = (i >= 2) ? ssl_c : ssl_s;
+
+        if (i == 3) {
+            ExpectIntEQ(test_tls13_send_record(&test_ctx, from, handshake,
+                keyUpdate, (int)sizeof(keyUpdate) - 1), TEST_SUCCESS);
+        }
+        ExpectIntEQ(test_tls13_send_record(&test_ctx, from, handshake,
+            keyUpdate, 0), TEST_SUCCESS);
+        if (i == 0) {
+            ExpectIntEQ(wolfSSL_accept(to), -1);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_read(to, buf, sizeof(buf)), -1);
+        }
+        ExpectIntEQ(wolfSSL_get_error(to, -1), WC_NO_ERR_TRACE(PARSE_ERROR));
+        ExpectIntEQ(test_tls13_sent_fatal_alert(to, unexpected_message),
+            TEST_SUCCESS);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 9846 Section 4.7.3: "If a sending implementation receives a KeyUpdate
  * with request_update set to 'update_requested', it MUST NOT send its own
  * KeyUpdate if that would cause it to exceed these limits and SHOULD instead

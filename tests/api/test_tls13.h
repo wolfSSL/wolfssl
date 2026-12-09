@@ -173,6 +173,7 @@ int test_tls13_KeyUpdate_limit_writedup(void);
 int test_tls13_extension_trailing_data_alert(void);
 int test_tls13_empty_alert_record(void);
 int test_tls_wrong_size_alert_record(void);
+int test_tls13_empty_handshake_record(void);
 int test_tls13_early_data_AEAD_limit(void);
 int test_tls13_early_data_AEAD_limit_partial(void);
 int test_tls13_early_data_AEAD_limit_exact(void);
@@ -388,6 +389,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_extension_trailing_data_alert), \
     TEST_DECL_GROUP("tls13", test_tls13_empty_alert_record), \
     TEST_DECL_GROUP("tls13", test_tls_wrong_size_alert_record), \
+    TEST_DECL_GROUP("tls13", test_tls13_empty_handshake_record), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_AEAD_limit), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_AEAD_limit_partial), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_AEAD_limit_exact), \

@@ -16919,6 +16919,14 @@ int DoTls13HandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         return BUFFER_ERROR;
     inputLength = totalSz - *inOutIdx;
 
+    /* RFC 8446 Section 5.4 */
+    if (inputLength == 0) {
+        WOLFSSL_MSG("Handshake record without content");
+        SendAlert(ssl, alert_fatal, unexpected_message);
+        WOLFSSL_ERROR_VERBOSE(PARSE_ERROR);
+        return PARSE_ERROR;
+    }
+
     /* If there is a pending fragmented handshake message,
      * pending message size will be non-zero. */
     if (ssl->pendingMsgSz == 0) {
