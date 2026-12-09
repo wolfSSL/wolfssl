@@ -27315,6 +27315,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         }
         cert->selfSigned = (sigRet == 0);
     }
+    /* The branch above took every other self-issued certificate. What
+     * remains is a CA whose authority key id names its own subject key
+     * id. The bit does not claim the signature was verified. */
+    else if (cert->selfIssued && verify != VERIFY_NAME) {
+        cert->akidNamesSelf = 1;
+    }
 
 #ifndef IGNORE_NAME_CONSTRAINTS
     /* Apply each ancestor CA's name constraints to this cert.
@@ -27426,6 +27432,8 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
         }
         signer->maxPathLen     = cert->maxPathLen;
         signer->selfSigned     = cert->selfSigned;
+        signer->extExtKeyUsageSet = cert->extExtKeyUsageSet;
+        signer->akidNamesSelf  = cert->akidNamesSelf;
     #ifndef IGNORE_NAME_CONSTRAINTS
         signer->permittedNames = cert->permittedNames;
         signer->excludedNames  = cert->excludedNames;

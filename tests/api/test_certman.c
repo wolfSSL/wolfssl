@@ -6519,16 +6519,22 @@ int test_wolfSSL_CertManager_cert_cache_bad_der(void)
         &beforeUsed), WOLFSSL_SUCCESS);
     ExpectIntEQ(load_file("./certs/server-cert.pem", &server, &serverSz), 0);
     ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(live));
+#ifndef NO_SHA256
+    /* server-cert.pem is SHA-256 with RSA. Without SHA-256 the
+     * verify result does not describe the cache. */
     ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, server, (long)serverSz,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
     ExpectIntNE(wolfSSL_CTX_memrestore_cert_cache(live, broken, used),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(live, after, beforeSz,
         &afterUsed), WOLFSSL_SUCCESS);
     ExpectIntEQ(afterUsed, beforeUsed);
     ExpectBufEQ(after, before, (size_t)beforeUsed);
+#ifndef NO_SHA256
     ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, server, (long)serverSz,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
 
     wolfSSL_CTX_free(live);
     XFREE(server, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -6555,6 +6561,26 @@ static int test_cert_cache_load(WOLFSSL_CTX* ctx, const char* const* files,
             WOLFSSL_SUCCESS);
     }
     return EXPECT_RESULT();
+}
+
+/* Count restored signers that still record an Extended Key Usage. */
+static int test_cache_eku_set_count(WOLFSSL_CERT_MANAGER* cm)
+{
+    int row;
+    int n = 0;
+
+    if (cm == NULL)
+        return 0;
+    for (row = 0; row < CA_TABLE_SIZE; row++) {
+        Signer* s = cm->caTable[row];
+
+        while (s != NULL) {
+            if (s->extExtKeyUsageSet)
+                n++;
+            s = s->next;
+        }
+    }
+    return n;
 }
 
 /* Restore the cache of ctx into a new context that already holds pre, then
@@ -6592,6 +6618,16 @@ static int test_cert_cache_roundtrip(WOLFSSL_CTX* ctx, const char* const* pre,
         WOLFSSL_SUCCESS);
     ExpectIntEQ(used2, used);
     ExpectBufEQ(again, saved, used);
+    if (preCnt == 0 && EXPECT_SUCCESS()) {
+        WOLFSSL_CERT_MANAGER* src = wolfSSL_CTX_GetCertManager(ctx);
+        WOLFSSL_CERT_MANAGER* dst = wolfSSL_CTX_GetCertManager(ctx2);
+        int ekuSet = test_cache_eku_set_count(src);
+
+        /* A CA with an Extended Key Usage must keep that fact. A
+         * cleared bit would accept every purpose after restore. */
+        ExpectIntGT(ekuSet, 0);
+        ExpectIntEQ(test_cache_eku_set_count(dst), ekuSet);
+    }
 
     wolfSSL_CTX_free(ctx2);
     XFREE(again, NULL, DYNAMIC_TYPE_TMP_BUFFER);
