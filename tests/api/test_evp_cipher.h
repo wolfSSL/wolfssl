@@ -59,6 +59,7 @@ int test_evp_cipher_aes_ccm_iv_lifecycle(void);
 int test_wolfssl_EVP_aes_ccm(void);
 int test_wolfssl_EVP_aes_ccm_zeroLen(void);
 int test_wolfssl_EVP_chacha20(void);
+int test_wolfssl_EVP_chacha20_counter_carry(void);
 int test_wolfssl_EVP_chacha20_poly1305(void);
 int test_wolfssl_EVP_aria_gcm(void);
 int test_evp_cipher_aria_gcm_iv_required(void);
@@ -129,6 +130,7 @@ int test_evp_cipher_aes_xts_devid(void);
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aes_ccm),                \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aes_ccm_zeroLen),        \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_chacha20),               \
+    TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_chacha20_counter_carry), \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_chacha20_poly1305),      \
     TEST_DECL_GROUP("evp_cipher", test_wolfssl_EVP_aria_gcm),               \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aria_gcm_iv_required),    \
