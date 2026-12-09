@@ -2049,7 +2049,8 @@ int test_wolfSSL_EVP_PKEY_assign_DSA_then_set0(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_ALL) && !defined(NO_FILESYSTEM) && !defined(NO_DSA) && \
-    !defined(HAVE_SELFTEST) && defined(WOLFSSL_KEY_GEN)
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WC_FIPS_186_5_PLUS) && defined(WOLFSSL_KEY_GEN)
     EVP_PKEY* refPkey = NULL;
     EVP_PKEY* pkey = NULL;
     DSA* refDsa = NULL;
