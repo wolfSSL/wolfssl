@@ -3896,25 +3896,30 @@ static int test_session_release_add(WOLFSSL_CTX* ctx, const byte* id,
 int test_wolfSSL_session_cache_ex_data_release(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_SESSION_EXDATA_RELEASE
+#if defined(TEST_SESSION_EXDATA_RELEASE) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_SERVER)
     static int markerA;
     static int markerB;
+    static CRYPTO_EX_cb_ctx releaseCb;
     WOLFSSL_CTX* ctx = NULL;
-    const CRYPTO_EX_cb_ctx* cb;
+    CRYPTO_EX_cb_ctx** tail = &crypto_ex_cb_ctx_session;
     byte id[ID_LEN];
     word32 i;
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
     wolfSSL_CTX_sess_set_remove_cb(ctx, test_session_release_rem_cb);
-    /* Callbacks run by list position, which is not the returned index once
-     * an earlier test has freed the list. */
+    /* The index budget is used up, so append a callback by hand. Callbacks
+     * run by list position. */
     test_session_release_idx = 0;
-    for (cb = crypto_ex_cb_ctx_session; cb != NULL; cb = cb->next) {
+    while (*tail != NULL) {
+        tail = &(*tail)->next;
         test_session_release_idx++;
     }
-    ExpectIntGE(wolfSSL_SESSION_get_ex_new_index(0, NULL, NULL, NULL,
-        test_session_release_free_cb), 0);
     ExpectIntLT(test_session_release_idx, MAX_EX_DATA);
+    XMEMSET(&releaseCb, 0, sizeof(releaseCb));
+    releaseCb.free_func = test_session_release_free_cb;
+    if (EXPECT_SUCCESS())
+        *tail = &releaseCb;
 
     /* The entry keeps markerA, so markerB is released with its session. */
     XMEMSET(id, 0x5A, sizeof(id));
@@ -3935,8 +3940,9 @@ int test_wolfSSL_session_cache_ex_data_release(void)
     ExpectIntGT(test_session_release_rem_live, 0);
 
     wolfSSL_CTX_free(ctx);
-    crypto_ex_cb_free(crypto_ex_cb_ctx_session);
-    crypto_ex_cb_ctx_session = NULL;
+    /* Unlink the static callback, leaving other tests' entries in place. */
+    if (*tail == &releaseCb)
+        *tail = NULL;
 #endif
     return EXPECT_RESULT();
 }
