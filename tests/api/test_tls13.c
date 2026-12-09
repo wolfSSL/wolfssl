@@ -19466,6 +19466,84 @@ int test_tls13_cks_hrr_reparse(void)
     return EXPECT_RESULT();
 }
 
+/* A server reused after wolfSSL_clear() signs with its alternative key in two
+ * handshakes and must not free that key while it still holds it. */
+int test_tls13_cks_alt_key_reuse(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_TLS13_CKS_REPARSE) && defined(TEST_HAVE_SECP256R1) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_CHECK_MEM_ZERO)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte alt = WOLFSSL_CKS_SIGSPEC_ALTERNATIVE;
+    wolfSSL_Malloc_cb  prev_mc = NULL;
+    wolfSSL_Realloc_cb prev_rc = NULL;
+    byte hooked = 0;
+    int err = 0;
+
+    test_tls13_cks_watch = NULL;
+    test_tls13_cks_freed = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+        (byte*)ca_ecc_cert_der_256, sizeof_ca_ecc_cert_der_256,
+        (byte*)serv_ecc_der_256, sizeof_serv_ecc_der_256,
+        (byte*)ecc_key_der_256, sizeof_ecc_key_der_256), 0);
+    ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl_s, ecc_clikey_der_256,
+        sizeof_ecc_clikey_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &alt, 1), WOLFSSL_SUCCESS);
+    /* The certificate has no alternative key, so the client rejects the
+     * CertificateVerify. */
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL)
+        err = ssl_c->error;
+    ExpectIntEQ(err, WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectNotNull(test_tls13_cks_watch = ssl_s->buffers.altKey);
+
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+        NULL, NULL), 0);
+    ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &alt, 1), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&prev_mc, &test_tls13_cks_prev_free,
+        &prev_rc), 0);
+    ExpectIntEQ(wolfSSL_SetAllocators(prev_mc, test_tls13_cks_free_cb,
+        prev_rc), 0);
+    if (EXPECT_SUCCESS())
+        hooked = 1;
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    if (hooked)
+        (void)wolfSSL_SetAllocators(prev_mc, test_tls13_cks_prev_free,
+            prev_rc);
+
+    ExpectIntEQ(test_tls13_cks_freed, 0);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->error, err);
+    }
+
+    /* Release the key the hook held back. */
+    if (test_tls13_cks_freed > 0)
+        XFREE(test_tls13_cks_watch, NULL, DYNAMIC_TYPE_PRIVATE_KEY);
+    test_tls13_cks_watch = NULL;
+    test_tls13_cks_prev_free = NULL;
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A TLS 1.3 ECDSA SignatureScheme names a curve as well as a hash
  * (RFC 8446 4.4.3), so the receiver must check the peer key's curve against
  * the announced scheme. Both directions are covered: the server's
