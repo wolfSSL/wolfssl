@@ -17128,6 +17128,44 @@ int test_tls13_interleaved_records(void)
     return EXPECT_RESULT();
 }
 
+/* RFC 8446 Sections 4.1.3 and 4.1.4: a cipher suite the client did not offer
+ * must be answered with a fatal illegal_parameter alert, whether or not the
+ * suite is known to the client. */
+int test_tls13_unoffered_suite_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256)
+    static const byte suite[SUITE_LEN] = { TLS13_BYTE, 0x7f };
+    static const byte exts[] = { 0x00, 0x2b, 0x00, 0x02, 0x03, 0x04 };
+    int hrr;
+
+    for (hrr = 0; hrr < 2 && !EXPECT_FAIL(); hrr++) {
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL *ssl_c = NULL;
+        struct test_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+            wolfTLSv1_3_client_method, NULL), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+        ExpectIntEQ(test_tls13_answer_client_hello(&test_ctx, hrr, suite, exts,
+            (int)sizeof(exts)), TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+            WC_NO_ERR_TRACE(INVALID_PARAMETER));
+        ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_c, illegal_parameter),
+            TEST_SUCCESS);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 9846 Section 4.7.3: "If a sending implementation receives a KeyUpdate
  * with request_update set to 'update_requested', it MUST NOT send its own
  * KeyUpdate if that would cause it to exceed these limits and SHOULD instead
