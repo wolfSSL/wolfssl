@@ -6218,6 +6218,10 @@ struct Options {
     word16            gotMaxFragment:1;   /* The peer's last hello had a
                                            * max_fragment_length */
 #endif
+#if defined(HAVE_ENCRYPT_THEN_MAC) && defined(HAVE_SECURE_RENEGOTIATION)
+    word16            usedEncThenMac:1;   /* Encrypt-Then-MAC was negotiated on
+                                           * this connection */
+#endif
 #ifdef WOLFSSL_DTLS
     byte              haveMcast;          /* using multicast ? */
 #endif

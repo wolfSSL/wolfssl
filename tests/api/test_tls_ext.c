@@ -2354,6 +2354,148 @@ int test_scr_offered_ext(void)
     return EXPECT_RESULT();
 }
 
+/* A connection that uses Encrypt-Then-MAC cannot renegotiate it away, whichever
+ * side stops using it (RFC 7366 3.1). */
+int test_scr_encrypt_then_mac(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    enum { SCR_KEEP, SCR_CLIENT_DROPS, SCR_SERVER_DROPS, SCR_NEVER,
+    #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+           SCR_AFTER_AEAD,
+    #endif
+           SCR_NUM };
+    static const struct {
+        method_provider client_method;
+        method_provider server_method;
+    } methods[] = {
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method },
+    #ifdef WOLFSSL_DTLS
+        { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method },
+    #endif
+    };
+    size_t run;
+
+    for (run = 0; run < XELEM_CNT(methods) * SCR_NUM && EXPECT_SUCCESS();
+            run++) {
+        int i = (int)(run % SCR_NUM);
+        size_t m = run / SCR_NUM;
+        int used = (i != SCR_NEVER);
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+        WOLFSSL* refuses = NULL;
+        WOLFSSL_ALERT_HISTORY history;
+        TLSX* dropped = NULL;
+        byte data;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&history, 0, sizeof(history));
+        test_ctx.c_ciphers = test_ctx.s_ciphers = "ECDHE-RSA-AES128-SHA256";
+    #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        if (i == SCR_AFTER_AEAD) {
+            used = 0;
+            test_ctx.c_ciphers = "ECDHE-RSA-AES128-GCM-SHA256";
+            test_ctx.s_ciphers =
+                "ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-SHA256";
+        }
+    #endif
+
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, methods[m].client_method, methods[m].server_method), 0);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+        if (i == SCR_NEVER) {
+            ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_s, 0),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_c->options.startedETMWrite, used);
+            ExpectIntEQ(ssl_s->options.startedETMWrite, used);
+        }
+
+    #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        if (i == SCR_AFTER_AEAD && EXPECT_SUCCESS()) {
+            /* Stand in for having used a block cipher before this one. */
+            ssl_c->options.usedEncThenMac = 1;
+            ssl_s->options.usedEncThenMac = 1;
+            /* Renegotiating the AEAD cipher does not forget that. */
+            ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+            ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(ssl_c->options.usedEncThenMac, 1);
+            ExpectIntEQ(ssl_s->options.usedEncThenMac, 1);
+            /* A renegotiation offers and accepts the suite in use. */
+            ssl_c->options.cipherSuite = TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256;
+            ssl_s->options.cipherSuite = TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256;
+            i = SCR_CLIENT_DROPS;
+        }
+    #endif
+        if (i == SCR_CLIENT_DROPS) {
+            refuses = ssl_s;
+            ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_c, 0),
+                WOLFSSL_SUCCESS);
+            if (EXPECT_SUCCESS()) {
+                ExpectNotNull(dropped = scr_ext_unlink(ssl_c,
+                    TLSX_ENCRYPT_THEN_MAC));
+            }
+        }
+        else if (i == SCR_SERVER_DROPS) {
+            refuses = ssl_c;
+            ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_s, 0),
+                WOLFSSL_SUCCESS);
+            /* Stand in for a server that does not keep to the rule. */
+            if (EXPECT_SUCCESS())
+                ssl_s->options.usedEncThenMac = 0;
+        }
+
+        ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+        if (i != SCR_CLIENT_DROPS) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        }
+        if (refuses != NULL) {
+            if (i == SCR_SERVER_DROPS) {
+                ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+                    WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+            }
+            ExpectIntEQ(wolfSSL_get_error(refuses, -1),
+                WC_NO_ERR_TRACE(EXT_MISSING));
+            ExpectIntEQ(wolfSSL_get_alert_history(refuses, &history),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(history.last_tx.level, alert_fatal);
+            ExpectIntEQ(history.last_tx.code, handshake_failure);
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            if (EXPECT_SUCCESS()) {
+                ExpectIntEQ(ssl_c->options.startedETMWrite, used);
+                ExpectIntEQ(ssl_s->options.startedETMWrite, used);
+            }
+        }
+
+        if (dropped != NULL) {
+            dropped->next = ssl_c->extensions;
+            ssl_c->extensions = dropped;
+        }
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A client that advertises renegotiation_info only for the RFC 5746 initial
  * handshake check (the default, with no wolfSSL_UseSecureRenegotiation() opt-in)
  * must still refuse a server-initiated renegotiation rather than perform one,

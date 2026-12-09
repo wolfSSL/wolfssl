@@ -31953,6 +31953,33 @@ int IsSCR(WOLFSSL* ssl)
     return 0;
 }
 
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_TLS_EXTENSIONS) && \
+    defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY) && \
+    !defined(WOLFSSL_NO_TLS12)
+/* Once a connection has used Encrypt-Then-MAC no renegotiation may select a
+ * block cipher without it, even after an AEAD cipher (RFC 7366 3.1). Call when
+ * the cipher suite and extensions are settled. */
+static int CheckScrEncryptThenMac(WOLFSSL* ssl)
+{
+    if (!IsSCR(ssl))
+        ssl->options.usedEncThenMac = 0;
+
+    if (ssl->specs.cipher_type == block) {
+        if (ssl->options.encThenMac) {
+            ssl->options.usedEncThenMac = 1;
+        }
+        else if (ssl->options.usedEncThenMac) {
+            WOLFSSL_MSG("Renegotiation dropped Encrypt-Then-MAC");
+            SendAlert(ssl, alert_fatal, handshake_failure);
+            WOLFSSL_ERROR_VERBOSE(EXT_MISSING);
+            return EXT_MISSING;
+        }
+    }
+
+    return 0;
+}
+#endif
+
 
 #ifdef HAVE_SECURE_RENEGOTIATION
 /* Get what a session made from this connection records about the peer
@@ -38683,6 +38710,9 @@ static int IsTls13CipherSuite(byte first, byte second)
 
         *inOutIdx = i;
 
+#ifdef HAVE_ENCRYPT_THEN_MAC
+        ssl->options.encThenMac = 0;
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         if (IsSCR(ssl))
             TLSX_ResetResponses(ssl);
@@ -38849,6 +38879,11 @@ static int IsTls13CipherSuite(byte first, byte second)
 #endif /* HAVE_SECRET_CALLBACK */
 
         ret = CompleteServerHello(ssl);
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_TLS_EXTENSIONS) && \
+    defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
+        if (ret == 0)
+            ret = CheckScrEncryptThenMac(ssl);
+#endif
 
         WOLFSSL_LEAVE("DoServerHello", ret);
         WOLFSSL_END(WC_FUNC_SERVER_HELLO_DO);
@@ -45408,6 +45443,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         keepEMS = (byte)(IsSCR(ssl) && ssl->options.haveEMS);
         ssl->options.haveEMS = 0;
 #endif
+#ifdef HAVE_ENCRYPT_THEN_MAC
+        ssl->options.encThenMac = 0;
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         if (IsSCR(ssl))
             TLSX_ResetResponses(ssl);
@@ -46108,6 +46146,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 }
                 else
                     ssl->options.encThenMac = 0;
+            #ifdef HAVE_SECURE_RENEGOTIATION
+                ret = CheckScrEncryptThenMac(ssl);
+                if (ret != 0)
+                    goto out;
+            #endif
             }
 #endif
             if (ssl->options.clientState == CLIENT_KEYEXCHANGE_COMPLETE) {
@@ -46166,6 +46209,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         }
         else
             ssl->options.encThenMac = 0;
+    #ifdef HAVE_SECURE_RENEGOTIATION
+        if (ret == 0)
+            ret = CheckScrEncryptThenMac(ssl);
+    #endif
 #endif
 
 #ifdef WOLFSSL_DTLS
