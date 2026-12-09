@@ -45333,6 +45333,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         byte            lesserVersion;
         byte            maxMinor;
         byte            preMaskMinor;
+#ifdef HAVE_EXTENDED_MASTER
+        byte            keepEMS;
+#endif
 
         WOLFSSL_START(WC_FUNC_CLIENT_HELLO_DO);
         WOLFSSL_ENTER("DoClientHello");
@@ -45389,6 +45392,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         /* Reset to sane value for SCR */
         ssl->options.resuming = 0;
         ssl->arrays->sessionIDSz = 0;
+#ifdef HAVE_EXTENDED_MASTER
+        keepEMS = (byte)(IsSCR(ssl) && ssl->options.haveEMS);
+        ssl->options.haveEMS = 0;
+#endif
 #ifdef HAVE_SESSION_TICKET
         /* Only this ClientHello may set them, in TLSX_SessionTicket_Parse(),
          * which ignores the extension during SCR - so an SCR hello inherits
@@ -46038,6 +46045,17 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             goto out;
         }
 #endif /* HAVE_SECURE_RENEGOTIATION */
+
+#ifdef HAVE_EXTENDED_MASTER
+        /* Going on without it would downgrade the connection. RFC 7627 5.2 lets
+         * the server abort. */
+        if (keepEMS && !ssl->options.haveEMS) {
+            WOLFSSL_MSG("Renegotiation ClientHello dropped EMS");
+            SendAlert(ssl, alert_fatal, handshake_failure);
+            ret = EXT_MASTER_SECRET_NEEDED_E;
+            goto out;
+        }
+#endif
 
 #ifdef WOLFSSL_DTLS_CID
         if (ssl->options.useDtlsCID)

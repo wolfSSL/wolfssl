@@ -1893,6 +1893,93 @@ int test_helloRequest_no_renegotiation_option(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_EXTENDED_MASTER) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+/* first and second say whether the client offers extended master secret in the
+ * handshake and in the renegotiation. */
+static int test_scr_ems_ex(method_provider client_method,
+    method_provider server_method, int first, int second)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    WOLFSSL_ALERT_HISTORY history;
+    byte data;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&history, 0, sizeof(history));
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client_method, server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+    if (!first) {
+        ExpectIntEQ(wolfSSL_DisableExtendedMasterSecret(ssl_c),
+            WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_s->options.haveEMS, first);
+        /* The API is closed to an established connection. */
+        ssl_c->options.disableEMS = !second;
+        ssl_c->options.haveEMS = (second != 0);
+    }
+
+    ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+    if (first && !second) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+            WC_NO_ERR_TRACE(EXT_MASTER_SECRET_NEEDED_E));
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &history),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(history.last_tx.level, alert_fatal);
+        ExpectIntEQ(history.last_tx.code, handshake_failure);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_s->options.haveEMS, second);
+        }
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A renegotiation negotiates extended master secret again. It can add the
+ * extension to the connection but not take it away. */
+int test_scr_ems(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_EXTENDED_MASTER) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    int first;
+    int second;
+
+    for (first = 0; first <= 1; first++) {
+        for (second = 0; second <= 1; second++) {
+            ExpectIntEQ(test_scr_ems_ex(wolfTLSv1_2_client_method,
+                wolfTLSv1_2_server_method, first, second), TEST_SUCCESS);
+        #ifdef WOLFSSL_DTLS
+            ExpectIntEQ(test_scr_ems_ex(wolfDTLSv1_2_client_method,
+                wolfDTLSv1_2_server_method, first, second), TEST_SUCCESS);
+        #endif
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A client that advertises renegotiation_info only for the RFC 5746 initial
  * handshake check (the default, with no wolfSSL_UseSecureRenegotiation() opt-in)
  * must still refuse a server-initiated renegotiation rather than perform one,
