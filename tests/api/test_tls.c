@@ -9758,6 +9758,34 @@ int test_internal_BuildMessage_DecisionCoverage(void)
         ret = BuildMessage(ssl_c, NULL, 0, NULL, (int)sizeof(payload),
                 application_data, 0, 1, 0, CUR_ORDER);
         ExpectIntGT(ret, 0);
+
+        /* TLS write sequence-wrap guard: !sizeOnly && !dtls && hi==MAX &&
+         * lo==MAX. All four operands true refuses the wrap and returns
+         * SEQUENCE_NUMBER_E from an early check, before record state is
+         * touched - a normal handshake never drives the sequence to max. */
+        ssl_c->keys.sequence_number_hi = 0xFFFFFFFFU;
+        ssl_c->keys.sequence_number_lo = 0xFFFFFFFFU;
+        ret = BuildMessage(ssl_c, out, (int)sizeof(out), payload,
+                (int)sizeof(payload), application_data, 0, 0, 0, CUR_ORDER);
+        ExpectIntEQ(ret, SEQUENCE_NUMBER_E);
+        /* First operand false (sizeOnly): the guard short-circuits before the
+         * sequence operands, so sizing still succeeds at max sequence. */
+        ret = BuildMessage(ssl_c, NULL, 0, NULL, (int)sizeof(payload),
+                application_data, 0, 1, 0, CUR_ORDER);
+        ExpectIntGT(ret, 0);
+        /* sequence_number_hi below max: guard false, the record builds and
+         * the sequence post-increments, so no wrap is reported. */
+        ssl_c->keys.sequence_number_hi = 0x00000000U;
+        ssl_c->keys.sequence_number_lo = 0xFFFFFFFFU;
+        ret = BuildMessage(ssl_c, out, (int)sizeof(out), payload,
+                (int)sizeof(payload), application_data, 0, 0, 0, CUR_ORDER);
+        ExpectIntGT(ret, 0);
+        /* sequence_number_lo below max: guard false, the record builds. */
+        ssl_c->keys.sequence_number_hi = 0xFFFFFFFFU;
+        ssl_c->keys.sequence_number_lo = 0x00000000U;
+        ret = BuildMessage(ssl_c, out, (int)sizeof(out), payload,
+                (int)sizeof(payload), application_data, 0, 0, 0, CUR_ORDER);
+        ExpectIntGT(ret, 0);
     }
 
     wolfSSL_free(ssl_c);
