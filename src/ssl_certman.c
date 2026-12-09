@@ -3172,8 +3172,13 @@ static int cm_check_chain_ca_dates(WOLFSSL_CERT_MANAGER* cm, Signer* ca,
 
         if (type == WOLFSSL_USER_CA || type == WOLFSSL_USER_INTER)
             break;
-        if (haveDates) {
+        if (haveDates)
             entry = cm_find_chain_ca_date(dates, ca);
+        /* This entry names the issuer the caller verifies next. Report
+         * that certificate's dates then, at its own depth. */
+        if (entry != NULL && entry->linkOnly)
+            break;
+        if (haveDates) {
             /* The callback accepted this certificate. Its dates can differ
              * from the cached certificate. Do not replace that acceptance
              * with the cached dates. */
