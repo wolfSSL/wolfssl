@@ -77704,16 +77704,62 @@ static wc_test_ret_t mldsa_param_test(int param, WC_RNG* rng)
     if (res != 1)
         ERROR_OUT(WC_TEST_RET_ENC_I(res), out);
 
-    /* A signature that carries no hints must still have every hint byte
-     * zero.  h[0] used to escape that check, so a stray byte there was
-     * accepted.  FIPS 204 Alg 21 step 8.  The hint area is the last
-     * omega + k bytes of the signature.  This wrecks sig, so it goes last. */
+    /* Hint checks, FIPS 204 Alg 21.  The hint area is the last omega + k
+     * bytes of the signature: omega hint indices, then k cumulative counts.
+     * These wreck sig, so they go last. */
     {
-        word32 hSz = (word32)(key->params->omega + key->params->k);
+        word32 omega = key->params->omega;
+        word32 k = key->params->k;
+        word32 hSz = omega + k;
         byte*  h = sig + sigLen - hSz;
+        word32 n = h[omega + k - 1];
+        word32 j;
+        int    tries = 0;
 
+        /* Hint indices within a polynomial must strictly increase.  Copy the
+         * last hint index into the next, unused, slot and add one to every
+         * cumulative count that ended at it.  The same hints are set, so
+         * without the ordering check the signature would verify.  Needs a
+         * hint to copy and a free slot: sign again if not. */
+        while ((n == 0) || (n == omega)) {
+            if (++tries > 10)
+                ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+            ret = wc_MlDsaKey_SignCtx(key, NULL, 0, sig, &sigLen,
+                msg, (word32)sizeof(msg), rng);
+            if (ret != 0)
+                ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+            n = h[omega + k - 1];
+        }
+
+        h[n] = h[n - 1];
+        for (j = 0; j < k; j++) {
+            if (h[omega + j] == n)
+                h[omega + j]++;
+        }
+
+        ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg,
+            (word32)sizeof(msg), &res);
+        if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E))
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+        /* A signature that carries no hints must still have every hint byte
+         * zero.  h[0] used to escape that check, so a stray byte there was
+         * accepted.  FIPS 204 Alg 21 step 8. */
         XMEMSET(h, 0, hSz);
         h[0] = 1;
+
+        ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg,
+            (word32)sizeof(msg), &res);
+        if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E))
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+        /* A repeated index is rejected at the start of the list too.  Two
+         * hints, both index 5, in the first polynomial; every cumulative
+         * count is 2. */
+        XMEMSET(h, 0, hSz);
+        XMEMSET(h + omega, 2, k);
+        h[0] = 5;
+        h[1] = 5;
 
         ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg,
             (word32)sizeof(msg), &res);
