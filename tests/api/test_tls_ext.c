@@ -2354,6 +2354,176 @@ int test_scr_offered_ext(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SNI) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+static int scr_sni_cb(WOLFSSL* ssl, int* ret, void* arg)
+{
+    (void)ssl;
+    (void)ret;
+    (void)arg;
+    return 0;
+}
+#endif
+
+/* What a server asks of the server name holds for a renegotiation too. */
+int test_scr_sni(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SNI) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    enum { SAME, ABSENT, CHANGED };
+    static const char* const offers[] = { "example.com", NULL, "changed.com" };
+    static const struct {
+        const char* name;    /* the server's own, NULL if it has a callback */
+        byte        options;
+        byte        onCtx;   /* set on the context, not the connection */
+        byte        offer;   /* what the first renegotiation offers */
+        byte        status;  /* what the server makes of that */
+        int         err;     /* or what it refuses it with */
+        int         alert;
+    } cases[] = {
+        { "example.com", WOLFSSL_SNI_ABORT_ON_ABSENCE, 0, SAME,
+          WOLFSSL_SNI_REAL_MATCH, 0, 0 },
+        { "example.com", WOLFSSL_SNI_ABORT_ON_ABSENCE, 0, ABSENT, 0,
+          WC_NO_ERR_TRACE(SNI_ABSENT_ERROR), handshake_failure },
+        { "example.com", WOLFSSL_SNI_ABORT_ON_ABSENCE, 1, SAME,
+          WOLFSSL_SNI_REAL_MATCH, 0, 0 },
+        { "example.com", WOLFSSL_SNI_ABORT_ON_ABSENCE, 1, ABSENT, 0,
+          WC_NO_ERR_TRACE(SNI_ABSENT_ERROR), handshake_failure },
+        { "example.com", 0, 0, CHANGED, 0,
+          WC_NO_ERR_TRACE(UNKNOWN_SNI_HOST_NAME_E), unrecognized_name },
+        { "example.com", WOLFSSL_SNI_CONTINUE_ON_MISMATCH, 0, CHANGED,
+          WOLFSSL_SNI_NO_MATCH, 0, 0 },
+        { "other.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 0, SAME,
+          WOLFSSL_SNI_FAKE_MATCH, 0, 0 },
+        { "other.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 0, ABSENT,
+          WOLFSSL_SNI_NO_MATCH, 0, 0 },
+        { "other.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 1, CHANGED,
+          WOLFSSL_SNI_FAKE_MATCH, 0, 0 },
+        { "example.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 0, CHANGED,
+          WOLFSSL_SNI_FAKE_MATCH, 0, 0 },
+        { "example.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 1, CHANGED,
+          WOLFSSL_SNI_FAKE_MATCH, 0, 0 },
+        { "changed.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 0, CHANGED,
+          WOLFSSL_SNI_REAL_MATCH, 0, 0 },
+        { NULL, 0, 0, SAME, WOLFSSL_SNI_FORCE_KEEP, 0, 0 },
+        { NULL, 0, 0, ABSENT, WOLFSSL_SNI_NO_MATCH, 0, 0 },
+        { NULL, 0, 0, CHANGED, WOLFSSL_SNI_FORCE_KEEP, 0, 0 },
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+        WOLFSSL_ALERT_HISTORY history;
+        const char* offer = offers[cases[i].offer];
+        TLSX* dropped = NULL;
+        TLSX* ext = NULL;
+        void* name = NULL;
+        byte first = 0;
+        byte data;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&history, 0, sizeof(history));
+
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, offers[SAME],
+            11), WOLFSSL_SUCCESS);
+        if (cases[i].name == NULL) {
+            wolfSSL_CTX_set_servername_callback(ctx_s, scr_sni_cb);
+        }
+        else if (cases[i].onCtx) {
+            ExpectIntEQ(wolfSSL_CTX_UseSNI(ctx_s, WOLFSSL_SNI_HOST_NAME,
+                cases[i].name, (word16)XSTRLEN(cases[i].name)),
+                WOLFSSL_SUCCESS);
+            wolfSSL_CTX_SNI_SetOptions(ctx_s, WOLFSSL_SNI_HOST_NAME,
+                cases[i].options);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME,
+                cases[i].name, (word16)XSTRLEN(cases[i].name)),
+                WOLFSSL_SUCCESS);
+            wolfSSL_SNI_SetOptions(ssl_s, WOLFSSL_SNI_HOST_NAME,
+                cases[i].options);
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntNE(first = wolfSSL_SNI_Status(ssl_s, WOLFSSL_SNI_HOST_NAME),
+            WOLFSSL_SNI_NO_MATCH);
+
+        if (EXPECT_SUCCESS() && cases[i].offer == ABSENT) {
+            ExpectNotNull(dropped = scr_ext_unlink(ssl_c, TLSX_SERVER_NAME));
+        }
+        else {
+            ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, offer,
+                11), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+        if (cases[i].err != 0) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), cases[i].err);
+            ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &history),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(history.last_tx.level, alert_fatal);
+            ExpectIntEQ(history.last_tx.code, cases[i].alert);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_SNI_Status(ssl_s, WOLFSSL_SNI_HOST_NAME),
+                cases[i].status);
+            ExpectIntEQ(wolfSSL_SNI_GetRequest(ssl_s, WOLFSSL_SNI_HOST_NAME,
+                &name), cases[i].status != WOLFSSL_SNI_NO_MATCH ? 11 : 0);
+            if (cases[i].status != WOLFSSL_SNI_NO_MATCH && name != NULL) {
+                ExpectStrEQ((char*)name, offer);
+            }
+            if (EXPECT_SUCCESS()) {
+                ExpectNotNull(ext = TLSX_Find(ssl_s->extensions,
+                    TLSX_SERVER_NAME));
+                if (ext != NULL) {
+                    ExpectIntEQ(ext->resp,
+                        cases[i].status == WOLFSSL_SNI_REAL_MATCH ||
+                        cases[i].status == WOLFSSL_SNI_FAKE_MATCH);
+                }
+            }
+        }
+
+        if (dropped != NULL) {
+            dropped->next = ssl_c->extensions;
+            ssl_c->extensions = dropped;
+        }
+        /* The first name gets the result it had at first. */
+        if (cases[i].err == 0) {
+            ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME,
+                offers[SAME], 11), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+            ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_SNI_GetRequest(ssl_s, WOLFSSL_SNI_HOST_NAME,
+                &name), 11);
+            ExpectIntEQ(wolfSSL_SNI_Status(ssl_s, WOLFSSL_SNI_HOST_NAME),
+                first);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A connection that uses Encrypt-Then-MAC cannot renegotiate it away, whichever
  * side stops using it (RFC 7366 3.1). */
 int test_scr_encrypt_then_mac(void)
