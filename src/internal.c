@@ -19451,12 +19451,24 @@ static void EkuResolveLeafIssuer(WOLFSSL* ssl, DecodedCert* cert)
          * as ParseCertRelative() does. */
         found = GetCA(SSL_CM(ssl), cert->extSubjKeyId);
     }
-#ifndef WOLFSSL_ALLOW_AKID_SKID_MATCH
-    /* The same key id with a different name is a different CA. */
+    /* A different name is a different CA. The one exception matches
+     * ParseCertRelative(): the authority key id names this signer's
+     * subject key id. */
     if (found != NULL && XMEMCMP(found->subjectNameHash, cert->issuerHash,
-            SIGNER_DIGEST_SIZE) != 0)
-        found = NULL;
+            SIGNER_DIGEST_SIZE) != 0) {
+        int nameOk = 0;
+
+#ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+        if (cert->extAuthKeyIdSet && cert->extAuthKeyIdSz > 0 &&
+                cert->extAuthKeyIdSz ==
+                    (word32)sizeof(found->subjectKeyIdHash) &&
+                XMEMCMP(cert->extAuthKeyId, found->subjectKeyIdHash,
+                    cert->extAuthKeyIdSz) == 0)
+            nameOk = 1;
 #endif
+        if (!nameOk)
+            found = NULL;
+    }
     /* A name lookup is wrong once an authority key id named a key. */
     if (found == NULL && !cert->extAuthKeyIdSet)
         found = GetCAByName(SSL_CM(ssl), cert->issuerHash);

@@ -4707,7 +4707,61 @@ static int test_eku_gen_leaf_other_akid(byte* out, int outMax, RsaKey* leafKey,
     return ret;
 }
 
-#if defined(WOLFSSL_AKID_NAME) && \
+/* Leaf signed by issuerKey. It has no authority key id. Its subject
+ * key id is the subject key id of skidDer, so a lookup by that id can
+ * find a CA that did not issue this certificate. */
+static int test_eku_gen_leaf_foreign_skid(byte* out, int outMax,
+    RsaKey* leafKey, const byte* issuerDer, int issuerDerSz,
+    RsaKey* issuerKey, const byte* skidDer, int skidDerSz, RsaKey* skidKey,
+    WC_RNG* rng)
+{
+    Cert cert;
+    DecodedCert dec;
+    int ret = 0;
+    int parsed = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    wc_InitDecodedCert(&dec, skidDer, (word32)skidDerSz, NULL);
+    parsed = 1;
+    if (wc_ParseCert(&dec, CA_TYPE, NO_VERIFY, NULL) != 0)
+        ret = -1;
+    cert.isCA    = 0;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, "EKU Leaf", CTC_NAME_SIZE - 1);
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    if (ret == 0 && dec.extSubjKeyIdSrc != NULL && dec.extSubjKeyIdSz > 0 &&
+            dec.extSubjKeyIdSz <= CTC_MAX_SKID_SIZE) {
+        XMEMCPY(cert.skid, dec.extSubjKeyIdSrc, dec.extSubjKeyIdSz);
+        cert.skidSz = (int)dec.extSubjKeyIdSz;
+    }
+    else
+#endif
+    if (ret == 0 && wc_SetSubjectKeyIdFromPublicKey(&cert, skidKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert,
+            "digitalSignature,keyEncipherment") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, "serverAuth,clientAuth") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, leafKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            issuerKey, NULL, rng);
+    if (parsed)
+        wc_FreeDecodedCert(&dec);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+
+#if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_AKID_NAME) && \
     (defined(HAVE_PKCS7) || defined(WOLFSSL_CERT_EXT))
 /* Authority key id: a key id that matches no CA, plus the issuer name
  * and serial that do. The stored issuer name is the content of the
@@ -5583,10 +5637,42 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     }
 #endif
 
-#if defined(WOLFSSL_AKID_NAME) && \
+#ifndef NO_SKID
+    /* The leaf has no authority key id. Its subject key id is the
+     * root's, and the names differ. The issuer is the codeSigning CA.
+     * Keeping the root would accept the leaf. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case foreign;
+        int caSz = 0;
+        int leafSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&foreign, 0, sizeof(foreign));
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf_foreign_skid(
+            fixture.chainDer, TEST_EKU_CERT_BUF_SZ, fixture.leafKey,
+            fixture.interDer, caSz, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng)), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, leafSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &foreign, &hsRet,
+                &verifyRet), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif
+
+#if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_AKID_NAME) && \
     (defined(HAVE_PKCS7) || defined(WOLFSSL_CERT_EXT))
-    /* The key id misses. The issuer name and serial in the authority
-     * key id name the loaded CA. That CA is codeSigning. */
+    /* The original ASN parser reads only the key id. It does not
+     * supply the issuer name this case needs. The key id misses. The
+     * issuer name and serial in the authority key id name the loaded
+     * CA. That CA is codeSigning. */
     if (EXPECT_SUCCESS()) {
         test_eku_case akidName;
         int caSz = 0;
