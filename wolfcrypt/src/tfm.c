@@ -1259,10 +1259,9 @@ void fp_mod_2d(fp_int *a, int b, fp_int *c)
 static int fp_invmod_slow (fp_int * a, fp_int * b, fp_int * c)
 {
 #ifndef WOLFSSL_SMALL_STACK
-  fp_int  x[1], y[1], u[1], v[1], A[1], B[1], C[1], D[1];
-#else
-  fp_int  *x, *y, *u, *v, *A, *B, *C, *D;
+  fp_int  t[8];
 #endif
+  fp_int  *x, *y, *u, *v, *A, *B, *C, *D;
   int     err;
 
   /* b cannot be negative */
@@ -1278,8 +1277,10 @@ static int fp_invmod_slow (fp_int * a, fp_int * b, fp_int * c)
   if (x == NULL) {
       return FP_MEM;
   }
-  y = &x[1]; u = &x[2]; v = &x[3]; A = &x[4]; B = &x[5]; C = &x[6]; D = &x[7];
+#else
+  x = t;
 #endif
+  y = &x[1]; u = &x[2]; v = &x[3]; A = &x[4]; B = &x[5]; C = &x[6]; D = &x[7];
 
   /* init temps */
   fp_init(x);    fp_init(y);
@@ -1289,21 +1290,20 @@ static int fp_invmod_slow (fp_int * a, fp_int * b, fp_int * c)
 
   /* x = a, y = b */
   if ((err = fp_mod(a, b, x)) != FP_OKAY) {
-    WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-    return err;
+    goto done;
   }
   fp_copy(b, y);
 
   if (fp_iszero(x) == FP_YES) {
     /* invmod doesn't exist for this a and b */
-    WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-    return FP_VAL;
+    err = FP_VAL;
+    goto done;
   }
 
   /* 2. [modified] if x,y are both even then return an error! */
   if (fp_iseven(x) == FP_YES && fp_iseven(y) == FP_YES) {
-    WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-    return FP_VAL;
+    err = FP_VAL;
+    goto done;
   }
 
   /* 3. u=x, v=y, A=1, B=0, C=0,D=1 */
@@ -1323,13 +1323,11 @@ top:
       /* A = (A+y)/2, B = (B-x)/2 */
       err = fp_add (A, y, A);
       if (err != FP_OKAY) {
-        WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-        return err;
+        goto done;
       }
       err = fp_sub (B, x, B);
       if (err != FP_OKAY) {
-        WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-        return err;
+        goto done;
       }
     }
     /* A = A/2, B = B/2 */
@@ -1347,13 +1345,11 @@ top:
       /* C = (C+y)/2, D = (D-x)/2 */
       err = fp_add (C, y, C);
       if (err != FP_OKAY) {
-        WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-        return err;
+        goto done;
       }
       err = fp_sub (D, x, D);
       if (err != FP_OKAY) {
-        WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-        return err;
+        goto done;
       }
     }
     /* C = C/2, D = D/2 */
@@ -1366,35 +1362,29 @@ top:
     /* u = u - v, A = A - C, B = B - D */
     err = fp_sub (u, v, u);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
     err = fp_sub (A, C, A);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
     err = fp_sub (B, D, B);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
   } else {
     /* v - v - u, C = C - A, D = D - B */
     err = fp_sub (v, u, v);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
     err = fp_sub (C, A, C);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
     err = fp_sub (D, B, D);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
   }
 
@@ -1406,16 +1396,15 @@ top:
 
   /* if v != 1 then there is no inverse */
   if (fp_cmp_d (v, 1) != FP_EQ) {
-    WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-    return FP_VAL;
+    err = FP_VAL;
+    goto done;
   }
 
   /* if its too low */
   while (fp_cmp_d(C, 0) == FP_LT) {
     err = fp_add(C, b, C);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
   }
 
@@ -1423,25 +1412,26 @@ top:
   while (fp_cmp_mag(C, b) != FP_LT) {
     err = fp_sub(C, b, C);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
   }
 
   /* C is now the inverse */
   fp_copy(C, c);
+
+done:
+  ForceZero(x, sizeof(fp_int) * 8);
   WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-  return FP_OKAY;
+  return err;
 }
 
 /* c = 1/a (mod b) for odd b only */
 int fp_invmod(fp_int *a, fp_int *b, fp_int *c)
 {
 #ifndef WOLFSSL_SMALL_STACK
-  fp_int  x[1], y[1], u[1], v[1], B[1], D[1];
-#else
-  fp_int  *x, *y, *u, *v, *B, *D;
+  fp_int  t[6];
 #endif
+  fp_int  *x, *y, *u, *v, *B, *D;
   int     err;
 
   if (b->sign == FP_NEG || fp_iszero(b) == FP_YES) {
@@ -1463,8 +1453,10 @@ int fp_invmod(fp_int *a, fp_int *b, fp_int *c)
   if (x == NULL) {
       return FP_MEM;
   }
-  y = &x[1]; u = &x[2]; v = &x[3]; B = &x[4]; D = &x[5];
+#else
+  x = t;
 #endif
+  y = &x[1]; u = &x[2]; v = &x[3]; B = &x[4]; D = &x[5];
 
   /* init all our temps */
   fp_init(x);  fp_init(y);
@@ -1472,8 +1464,8 @@ int fp_invmod(fp_int *a, fp_int *b, fp_int *c)
   fp_init(B);  fp_init(D);
 
   if (fp_iszero(a) == FP_YES) {
-    WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-    return FP_VAL;
+    err = FP_VAL;
+    goto done;
   }
 
   /* x == modulus, y == value to invert */
@@ -1481,14 +1473,13 @@ int fp_invmod(fp_int *a, fp_int *b, fp_int *c)
 
   /* we need y = |a| */
   if ((err = mp_mod(a, b, y)) != FP_OKAY) {
-    WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-    return err;
+    goto done;
   }
 
   if (fp_iszero(y) == FP_YES) {
     /* invmod doesn't exist for this a and b */
-    WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-    return FP_VAL;
+    err = FP_VAL;
+    goto done;
   }
 
   /* 3. u=x, v=y, A=1, B=0, C=0,D=1 */
@@ -1506,8 +1497,7 @@ top:
     if (fp_isodd (B) == FP_YES) {
       err = fp_sub (B, x, B);
       if (err != FP_OKAY) {
-        WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-        return err;
+        goto done;
       }
     }
     /* B = B/2 */
@@ -1524,8 +1514,7 @@ top:
       /* D = (D-x)/2 */
       err = fp_sub (D, x, D);
       if (err != FP_OKAY) {
-        WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-        return err;
+        goto done;
       }
     }
     /* D = D/2 */
@@ -1537,25 +1526,21 @@ top:
     /* u = u - v, B = B - D */
     err = fp_sub (u, v, u);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
     err = fp_sub (B, D, B);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
   } else {
     /* v - v - u, D = D - B */
     err = fp_sub (v, u, v);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
     err = fp_sub (D, B, D);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
   }
 
@@ -1568,29 +1553,30 @@ top:
 
   /* if v != 1 then there is no inverse */
   if (fp_cmp_d (v, 1) != FP_EQ) {
-    WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-    return FP_VAL;
+    err = FP_VAL;
+    goto done;
   }
 
   /* b is now the inverse */
   while (D->sign == FP_NEG) {
     err = fp_add (D, b, D);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return FP_OKAY;
+      goto done;
     }
   }
   /* too big */
   while (fp_cmp_mag(D, b) != FP_LT) {
     err = fp_sub(D, b, D);
     if (err != FP_OKAY) {
-      WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-      return err;
+      goto done;
     }
   }
   fp_copy (D, c);
+
+done:
+  ForceZero(x, sizeof(fp_int) * 6);
   WC_FREE_VAR_EX(x, NULL, DYNAMIC_TYPE_BIGINT);
-  return FP_OKAY;
+  return err;
 }
 
 #define CT_INV_MOD_PRE_CNT      8
@@ -5737,6 +5723,7 @@ static int fp_div_d(fp_int *a, fp_digit b, fp_int *c, fp_digit *d)
   if (c != NULL) {
      fp_clamp(q);
      fp_copy(q, c);
+     fp_forcezero(q);
   }
 
   WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
@@ -6292,6 +6279,7 @@ int fp_lcm(fp_int *a, fp_int *b, fp_int *c)
      }
    }
 
+   ForceZero(t, sizeof(fp_int) * 2);
    WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
    return err;
 }
@@ -6346,6 +6334,9 @@ int fp_gcd(fp_int *a, fp_int *b, fp_int *c)
    while (fp_iszero(v) == FP_NO) {
       int err = fp_mod(u, v, r);
       if (err != MP_OKAY) {
+          fp_forcezero(u);
+          fp_forcezero(v);
+          fp_forcezero(r);
           WC_FREE_VAR_EX(u, NULL, DYNAMIC_TYPE_BIGINT);
         return err;
       }
@@ -6354,6 +6345,9 @@ int fp_gcd(fp_int *a, fp_int *b, fp_int *c)
    }
    fp_copy(u, c);
 
+   fp_forcezero(u);
+   fp_forcezero(v);
+   fp_forcezero(r);
    WC_FREE_VAR_EX(u, NULL, DYNAMIC_TYPE_BIGINT);
    return FP_OKAY;
 }
