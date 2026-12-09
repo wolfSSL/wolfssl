@@ -22095,15 +22095,11 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                  * this handshake already accepted are skipped. A leaf error
                  * that is still pending does not skip this walk: the callback
                  * is asked about each error on its own. */
+                /* A cert verify callback still receives this error.
+                 * DoVerifyCallback() reports it at the issuer's depth. */
                 if (!args->fatal && !ssl->options.verifyNone &&
                     #ifdef WOLFSSL_TRUST_PEER_CERT
                         !args->haveTrustPeer &&
-                    #endif
-                    #ifdef OPENSSL_ALL
-                        /* The cert verify callback owns the verdict. It
-                         * already accepted the leaf. Do not report a cached
-                         * CA to that callback at a later depth. */
-                        ssl->ctx->verifyCertCb == NULL &&
                     #endif
                         !UsingChainVerifyCb(ssl)) {
                     int ekuRet;

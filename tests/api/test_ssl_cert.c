@@ -4349,7 +4349,9 @@ typedef struct test_eku_case {
                                 * 5 waives only a hostname mismatch,
                                 * 6 waives a purpose error only for the leaf,
                                 * 7 records which certificate the purpose
-                                * error is reported for */
+                                * error is reported for,
+                                * 8 uses the cert verify callback and rejects
+                                * the issuer purpose error */
     int verifyDepth;           /* verify depth pinned on the verifying side,
                                 * 0 leaves the default in place */
     int expectRet;             /* expected handshake result */
@@ -4428,6 +4430,25 @@ static int test_eku_leaf_purpose_cb(int preverify,
 /* 1 when a purpose error was reported for the issuer certificate.
  * -1 when that report carried the leaf certificate instead. */
 static int test_eku_seen_issuer_cn;
+#ifdef OPENSSL_ALL
+static int test_eku_cert_verify_saw;
+
+/* Cert verify callback. Accept a certificate that verified. Reject the
+ * issuer purpose error, and record that this callback saw it. */
+static int test_eku_cert_verify_cb(WOLFSSL_X509_STORE_CTX* store, void* arg)
+{
+    (void)arg;
+    if (store->error_depth > 0 &&
+            (store->error == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+             || store->error == WOLFSSL_X509_V_ERR_INVALID_PURPOSE
+#endif
+            ))
+        test_eku_cert_verify_saw = 1;
+
+    return store->error == 0;
+}
+#endif
 
 /* Record the certificate shown for an issuer purpose error. */
 static int test_eku_issuer_cert_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
@@ -4966,6 +4987,13 @@ static int test_eku_chain_handshake_ex(const byte* chainDer, int chainSz,
     if (tc->verifyDepth > 0)
         wolfSSL_set_verify_depth(verifySsl, tc->verifyDepth);
 #endif
+#ifdef OPENSSL_ALL
+    if (tc->overrideCb == 8) {
+        test_eku_cert_verify_saw = 0;
+        wolfSSL_CTX_set_cert_verify_callback(verifyCtx,
+            test_eku_cert_verify_cb, NULL);
+    }
+#endif
     if (tc->overrideCb == 5) {
         /* The leaf common name is "EKU Leaf". This name does not match, so
          * the hostname check fails before the deferred purpose error. */
@@ -5162,6 +5190,13 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
         { "any",          0, 0, 0, 1, 0, 0, 0, 0, NULL, 1 },
         { "codeSigning",  0, 0, 0, 1, 0, 1, 0, 0, NULL, 1 },
         { "codeSigning",  0, 0, 0, 1, 0, 2, 0, 0, NULL, 1 },
+#ifdef OPENSSL_ALL
+        /* The cert verify callback is asked about the CA the peer
+         * omitted. Rejecting that purpose error fails the handshake. */
+        { "codeSigning",  0, 0, 0, 1, 0, 8, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
+#endif
         { "codeSigning",  1, 0, 0, 0, 0, 0, 0, 0, NULL, 1 },
 #ifndef IGNORE_NAME_CONSTRAINTS
         /* The CA under test is above the middle CA and neither is sent. */
@@ -5316,6 +5351,11 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     /* The issuer purpose error is reported with that CA, not the leaf. */
     if (EXPECT_SUCCESS()) {
         ExpectIntEQ(test_eku_seen_issuer_cn, 1);
+    }
+#endif
+#ifdef OPENSSL_ALL
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_eku_cert_verify_saw, 1);
     }
 #endif
 
