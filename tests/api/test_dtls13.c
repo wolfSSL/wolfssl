@@ -3239,6 +3239,9 @@ static int test_dtls13_hrr_version_round(int variant)
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
 
     ExpectIntEQ(test_memio_get_message(&test_ctx, 1, &msg, &msgSz, 0), 0);
+    if (msg == NULL) {
+        goto cleanup;
+    }
     ExpectIntGE(msgSz, DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
         OPAQUE16_LEN + RAN_LEN);
     ExpectIntEQ((byte)msg[0], handshake);
@@ -3277,6 +3280,7 @@ static int test_dtls13_hrr_version_round(int variant)
             WC_NO_ERR_TRACE(VERSION_ERROR));
     }
 
+cleanup:
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
