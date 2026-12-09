@@ -1396,6 +1396,184 @@ int test_tls13_feat_ech_rejected_with_psk(void)
     return test_tls13_feat_ech_psk_round(2);
 }
 
+/* -------------------------------------------------------------------------
+ * TLSX_Parse() certificate_authorities message-type gate (src/tls.c :19604):
+ *
+ *   if (msgType != client_hello && msgType != certificate_request)
+ *       return EXT_NOT_ALLOWED;
+ *
+ * The group only ever parses this extension out of a ClientHello, so neither
+ * of the two reject rows ever existed. TLSX_Parse is WOLFSSL_TEST_VIS and
+ * callable from tests/api (the campaign notes say so for this module), so
+ * the rows are driven directly with a hand-built extension list:
+ *
+ *   client_hello        -> parsed (both operands false)
+ *   certificate_request -> parsed (second operand false)
+ *   server_hello        -> EXT_NOT_ALLOWED (both operands true)
+ * ---------------------------------------------------------------------- */
+int test_tls13_tlsx_parse_ca_names_msgtype(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CA_NAMES) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    /* TLSXT_CERTIFICATE_AUTHORITIES carrying one distinguished name:
+     * SEQUENCE { OID 2.5.4.6 (countryName), PrintableString "IT" }. */
+    static const byte ext[] = {
+        0x00, 0x2f,                      /* TLSXT_CERTIFICATE_AUTHORITIES */
+        0x00, 0x0d,                      /* authorities<3..2^16-1> length */
+        0x00, 0x0b,                      /* authorities length */
+        0x00, 0x09,                      /* DistinguishedName length */
+        0x30, 0x07,                      /* SEQUENCE, 7 bytes */
+        0x55, 0x04, 0x06,                /* OID 2.5.4.6 (countryName) */
+        0x13, 0x02, 0x49, 0x54           /* PrintableString "IT" */
+    };
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+    Suites suites;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+        wolfTLSv1_3_client_method, NULL), 0);
+    XMEMSET(&suites, 0, sizeof(suites));
+
+    /* The two allowed message types parse. */
+    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+        client_hello, &suites), 0);
+    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+        certificate_request, &suites), 0);
+
+    /* Anything else is rejected. */
+    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+        server_hello, NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* TLSX_Parse() unknown-extension message-type gate (src/tls.c :19794):
+ *
+ *   if (IsAtLeastTLSv1_3(ssl->version) &&
+ *       (msgType == server_hello || msgType == hello_retry_request ||
+ *        msgType == encrypted_extensions || msgType == certificate))
+ *       -> UNSUPPORTED_EXTENSION
+ *
+ * The group's messages either carry no unknown extension at all or carry it
+ * out of a ClientHello (where the condition is false), so the reject rows
+ * never existed. Drive the three reachable rows directly: a Certificate
+ * message with an extension never offered in CH/CR is rejected earlier by
+ * the :19100 pre-check, so the msgType == certificate operand cannot be
+ * reached from the outside (needs a custom-registered extension, i.e.
+ * OPENSSL_EXTRA -- not in this config). The session_ticket call pins the
+ * false row: NST extensions are deliberately exempt (GREASE, RFC 8701), so
+ * the unknown extension is ignored there.
+ *
+ * The unknown type 0xffaa sits above the semaphore range, so duplicate
+ * detection does not interfere across the repeated calls.
+ */
+int test_tls13_tlsx_parse_unknown_ext_msgtype(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    /* An extension type nobody knows, with a two-byte body. */
+    static const byte ext[] = {
+        0xff, 0xaa,                      /* unknown type */
+        0x00, 0x02,                      /* length */
+        0x00, 0x00                       /* body */
+    };
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL *ssl_c = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+        wolfTLSv1_3_client_method, NULL), 0);
+
+    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+        server_hello, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+        hello_retry_request, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+        encrypted_extensions, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    /* Ignored, not rejected: NST extensions are not CH responses. */
+    ExpectIntEQ(TLSX_Parse(ssl_c, (const byte*)ext, sizeof(ext),
+        session_ticket, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* wolfSSL_accept_TLSv13()'s DTLS 1.3 ECH guard (src/tls13.c :18409):
+ *
+ *   if (!ssl->options.disableECH && ssl->ctx->echConfigs != NULL)
+ *       -> BAD_STATE_E, "ECH configs set but ECH is not supported with DTLS"
+ *
+ * Every DTLS 1.3 server in the group either has no ECH config at all or has
+ * disabled it, so the true row -- a server holding a config that refuses the
+ * connection before the first record is read -- never existed. Two rounds
+ * with the same setup, differing only in whether the config is live:
+ *
+ *   round 1  config present, live   -> BAD_STATE_E before reading anything
+ *   round 0  config present, off    -> handshake completes (guard false)
+ */
+int test_tls13_feat_accept_dtls_ech_guard(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS13) && defined(HAVE_ECH) && \
+    defined(HAVE_SNI) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_RSA) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    static const char pubName[] = "public.example.com";
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int round;
+
+    for (round = 1; round >= 0 && EXPECT_SUCCESS(); round--) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+
+        /* The server holds an ECH config in both rounds. */
+        ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+            WOLFSSL_SUCCESS);
+        if (round == 0)
+            wolfSSL_SetEchEnable(ssl_s, 0);
+
+        if (round == 1) {
+            /* CH1 out; the server refuses before reading it. */
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+        ssl_c = NULL;
+        ssl_s = NULL;
+        ctx_c = NULL;
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 #else /* !WOLFSSL_TLS13 || !HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES */
 
 int test_tls13_feat_optional_client_cert(void)
@@ -1479,6 +1657,18 @@ int test_tls13_feat_ech_psk_disabled_client(void)
     return TEST_SKIPPED;
 }
 int test_tls13_feat_ech_config_rotation(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_tlsx_parse_ca_names_msgtype(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_tlsx_parse_unknown_ext_msgtype(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_accept_dtls_ech_guard(void)
 {
     return TEST_SKIPPED;
 }

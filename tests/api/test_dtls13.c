@@ -3175,3 +3175,133 @@ int test_dtls13_update_keys_want_write(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* -------------------------------------------------------------------------
+ * MC/DC vectors for DoTls13ServerHello()'s DTLS version gate and the DTLS 1.3
+ * downgrade probe (src/tls13.c :5930 and :5944):
+ *
+ *   if (ssl->options.dtls &&
+ *       (args->pv.major != DTLS_MAJOR || args->pv.minor == DTLS_BOGUS_MINOR))
+ *       return VERSION_ERROR;
+ *
+ *   wantDowngrade = args->pv.major == ssl->version.major &&
+ *       (DTLS13: args->pv.minor > DTLSv1_2_MINOR);
+ *
+ * In DTLS 1.3 the server's first flight -- the HelloRetryRequest -- is a
+ * plaintext record (the client has no read keys installed yet), so a
+ * wire-level poke at the hello's version field lands squarely in this
+ * parser. Every DTLS 1.3 handshake in the group delivers a well-formed HRR
+ * (major DTLS_MAJOR, minor DTLSv1_2_MINOR), which is the only row the
+ * decision ever saw.
+ *
+ * variant:
+ *   0  major := 0x03       a TLS major in a DTLS reply: :5931 op1 true
+ *   1  minor := 0xfe       DTLS_BOGUS_MINOR (RFC 6347 4.2.1): op2 true
+ *   2  minor := 0xff       past every known minor: passes :5930 and flips
+ *                          the :5944 DTLS downgrade probe (> v1.2)
+ * ---------------------------------------------------------------------- */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) \
+    && defined(WOLFSSL_DTLS) && defined(WOLFSSL_SEND_HRR_COOKIE)
+/* RFC 8446 4.1.3 magic random, local copy: the file-scope hrrRandom above
+ * sits under a different guard combination and may not be visible here. */
+static const byte test_dtls13_hrr_random[RAN_LEN] = {
+    0xCF, 0x21, 0xAD, 0x74, 0xE5, 0x9A, 0x61, 0x11,
+    0xBE, 0x1D, 0x8C, 0x02, 0x1E, 0x65, 0xB8, 0x91,
+    0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E,
+    0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8, 0x33, 0x9C
+};
+
+static int test_dtls13_hrr_version_round(int variant)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte hrr[512];
+    const char* msg = NULL;
+    int msgSz = 0;
+    int verOff;
+    int ret;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+
+    /* Force the HelloRetryRequest: a ClientHello with no key share. */
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+
+    /* CH1 out, the server's plaintext HRR queued for the client. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(test_memio_get_message(&test_ctx, 1, &msg, &msgSz, 0), 0);
+    ExpectIntGE(msgSz, DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
+        OPAQUE16_LEN + RAN_LEN);
+    ExpectIntEQ((byte)msg[0], handshake);
+    ExpectIntEQ((byte)msg[DTLS_RECORD_HEADER_SZ], server_hello);
+    /* The magic random says this is an HRR, not a plain ServerHello. */
+    ExpectIntEQ(XMEMCMP(msg + DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ
+        + OPAQUE16_LEN, test_dtls13_hrr_random, RAN_LEN), 0);
+
+    ExpectIntLE(msgSz, (int)sizeof(hrr));
+    XMEMCPY(hrr, msg, (size_t)msgSz);
+    verOff = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    switch (variant) {
+        case 0:
+            hrr[verOff] = SSLv3_MAJOR;
+            break;
+        case 1:
+            hrr[verOff + 1] = DTLS_BOGUS_MINOR;
+            break;
+        default:
+            hrr[verOff + 1] = (byte)(DTLSv1_2_MINOR + 2);
+            break;
+    }
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+        (const char*)hrr, msgSz), 0);
+
+    /* The client must refuse the mismatched version instead of parsing on.
+     * variant 2 takes the downgrade probe instead of the :5930 gate, and
+     * where a downgrade is allowed it lands the client in a DTLS 1.2
+     * exchange the server never answers -- still a failed connect, just not
+     * a VERSION_ERROR one, so only the -1 is asserted there. */
+    ret = wolfSSL_connect(ssl_c);
+    ExpectIntEQ(ret, -1);
+    if (variant != 2) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, ret),
+            WC_NO_ERR_TRACE(VERSION_ERROR));
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#else
+static int test_dtls13_hrr_version_round(int variant)
+{
+    (void)variant;
+    return TEST_SKIPPED;
+}
+#endif
+
+int test_dtls13_hrr_bad_major(void)
+{
+    return test_dtls13_hrr_version_round(0);
+}
+
+int test_dtls13_hrr_bogus_minor(void)
+{
+    return test_dtls13_hrr_version_round(1);
+}
+
+int test_dtls13_hrr_future_minor(void)
+{
+    return test_dtls13_hrr_version_round(2);
+}
