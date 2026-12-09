@@ -2398,6 +2398,7 @@ int test_wc_ecc_import_x963_non_canonical(void)
     !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
     !defined(WOLFSSL_SE050) && !defined(WOLFSSL_STM32_PKA) && \
     !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_NO_MALLOC) && \
+    defined(WOLFSSL_PUBLIC_MP) && \
     !defined(WOLFSSL_HAVE_SP_ECC)
 static int ecc_check_generator_pair(int curveId)
 {
@@ -2455,6 +2456,7 @@ int test_ecc_check_privkey_gen_DecisionCoverage(void)
     !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
     !defined(WOLFSSL_SE050) && !defined(WOLFSSL_STM32_PKA) && \
     !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_NO_MALLOC) && \
+    defined(WOLFSSL_PUBLIC_MP) && \
     !defined(NO_ECC_SECP) && \
     !defined(WOLFSSL_HAVE_SP_ECC)
     #if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
@@ -2495,13 +2497,17 @@ int test_wc_ecc_import_point_der_ex_DecisionCoverage(void)
     compressed[32] = 5;
     ExpectIntEQ(wc_ecc_import_point_der_ex(compressed, sizeof(compressed),
         idx, pt, 0), 0);
+#ifdef WOLFSSL_PUBLIC_MP
     ExpectIntEQ(mp_isodd(pt->y), MP_NO);
+#endif
     ExpectIntEQ(wc_ecc_point_is_on_curve(pt, idx), 0);
 
     compressed[32] = 6;
     ExpectIntEQ(wc_ecc_import_point_der_ex(compressed, sizeof(compressed),
         idx, pt, 0), 0);
+#ifdef WOLFSSL_PUBLIC_MP
     ExpectIntEQ(mp_isodd(pt->y), MP_NO);
+#endif
     ExpectIntEQ(wc_ecc_point_is_on_curve(pt, idx), 0);
     wc_ecc_del_point(pt);
 #endif
@@ -2549,12 +2555,16 @@ int test_ecc_import_x963_custom_DecisionCoverage(void)
         ExpectIntEQ(wc_ecc_set_custom_curve(&key, &custom), 0);
         ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
             &key, ECC_CURVE_CUSTOM), 0);
+#ifdef WOLFSSL_PUBLIC_MP
         ExpectIntEQ(mp_isodd(key.pubkey.y), MP_NO);
+#endif
 
         compressed[32] = 6;
         ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
             &key, ECC_CURVE_CUSTOM), 0);
+#ifdef WOLFSSL_PUBLIC_MP
         ExpectIntEQ(mp_isodd(key.pubkey.y), MP_NO);
+#endif
 
         /* Only the modulus changes. The primality check rejects 15. */
         ExpectIntEQ(wc_ecc_set_custom_curve(&key, &composite), 0);
