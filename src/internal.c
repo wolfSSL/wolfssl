@@ -47651,7 +47651,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     }
 
 
-    static const WOLFSSL_SESSION* GetSesionFromCacheOrExt(const WOLFSSL* ssl,
+    static const WOLFSSL_SESSION* GetSessionFromCacheOrExt(const WOLFSSL* ssl,
             const byte* id, psk_sess_free_cb_ctx* freeCtx)
     {
         const WOLFSSL_SESSION* sess = NULL;
@@ -47659,10 +47659,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         int ret;
 #endif
 
-        (void)ssl;
         (void)id;
 
         XMEMSET(freeCtx, 0, sizeof(*freeCtx));
+        if (ssl->options.sessionCacheOff) {
+            WOLFSSL_MSG("Session cache off");
+            return NULL;
+        }
 #ifdef HAVE_EXT_CACHE
         if (ssl->ctx->get_sess_cb != NULL) {
             int copy = 1;
@@ -47682,6 +47685,12 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif
 #ifndef NO_SESSION_CACHE
         if (sess == NULL) {
+#ifdef HAVE_EXT_CACHE
+            if (ssl->options.internalCacheLookupOff) {
+                WOLFSSL_MSG("Internal cache lookup turned off");
+                return NULL;
+            }
+#endif
             ret = TlsSessionCacheGetAndRdLock(id, &sess, &freeCtx->row,
                     (byte)ssl->options.side);
             if (ret != 0)
@@ -47724,7 +47733,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             /* This is a stateful ticket. We can be sure about this because
              * stateless tickets are much longer. */
             const WOLFSSL_SESSION* sess = NULL;
-            sess = GetSesionFromCacheOrExt(ssl, psk->identity,
+            sess = GetSessionFromCacheOrExt(ssl, psk->identity,
                     &psk->sess_free_cb_ctx);
             if (sess != NULL) {
                 /* Session found in cache. Copy in relevant info to psk */
@@ -47846,7 +47855,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (len == ID_LEN && IsAtLeastTLSv1_3(ssl->version)) {
             /* This is a stateful ticket. We can be sure about this because
              * stateless tickets are much longer. */
-            sess = GetSesionFromCacheOrExt(ssl, input, &freeCtx);
+            sess = GetSessionFromCacheOrExt(ssl, input, &freeCtx);
             if (sess != NULL) {
     #ifdef WOLFSSL_SMALL_STACK
                 staticItBuf = (byte*)XMALLOC(WOLFSSL_INTERNAL_TICKET_MAX_SZ,

@@ -208,6 +208,7 @@ int test_tls13_new_session_ticket_ext_framing(void);
 int test_tls13_new_session_ticket_keeps_ems(void);
 int test_tls13_ticket_nonce_per_connection(void);
 int test_tls13_ticket_nonce_server_reuse(void);
+int test_tls13_stateful_ticket_cache_mode(void);
 int test_tls13_ignore_legacy_record_version(void);
 int test_tls13_hs_secret_zeroized_psk_ke(void);
 int test_tls13_hs_secret_zeroized_sha384(void);
@@ -408,6 +409,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_keeps_ems), \
     TEST_DECL_GROUP("tls13", test_tls13_ticket_nonce_per_connection), \
     TEST_DECL_GROUP("tls13", test_tls13_ticket_nonce_server_reuse), \
+    TEST_DECL_GROUP("tls13", test_tls13_stateful_ticket_cache_mode), \
     TEST_DECL_GROUP("tls13", test_tls13_psk_mode_mismatch_falls_back), \
     TEST_DECL_GROUP("tls13", test_tls13_ticket_psk_modes_uses_policy), \
     TEST_DECL_GROUP("tls13", test_tls13_pha_status_request), \
