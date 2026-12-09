@@ -7881,6 +7881,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             pkcs7->verifyCert   = NULL;
             pkcs7->verifyCertSz = 0;
             if (pkcs7->content != NULL && pkcs7->contentSz == 0) {
+                restoreContent = 0; /* no content saved for cleanup yet */
                 ret = BAD_FUNC_ARG;
                 break;
             }
