@@ -17204,6 +17204,146 @@ int test_tls13_cert_context_mismatch_alert(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
+    (defined(TEST_HAVE_SECP256R1) || defined(HAVE_FFDHE_2048) || \
+     (!defined(HAVE_FIPS) && \
+      ((defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256) || \
+       (defined(HAVE_CURVE448) && ECC_MIN_KEY_SZ <= 448))))
+/* Send a ClientHello whose only key share, for group, has its last setSz bytes
+ * replaced by val and is presented as one for asGroup. With preGen the server
+ * has its key share before the ClientHello arrives. The server must fail with
+ * err and send a fatal illegal_parameter alert in place of the ServerHello. */
+static int test_tls13_bad_client_share(int preGen, word16 group, word16 asGroup,
+    word16 shareSz, int setSz, byte val, int err)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_ALERT_HISTORY h;
+    struct test_memio_ctx test_ctx;
+    int groups[1];
+    byte hdr[2 * OPAQUE16_LEN];
+    byte list[3 * OPAQUE16_LEN];
+    int off = 0;
+    int listOff = 0;
+
+    groups[0] = group;
+    c16toa(group, hdr);
+    c16toa(shareSz, hdr + OPAQUE16_LEN);
+    /* The supported_groups extension data with its size. */
+    c16toa(2 * OPAQUE16_LEN, list);
+    c16toa(OPAQUE16_LEN, list + OPAQUE16_LEN);
+    c16toa(group, list + 2 * OPAQUE16_LEN);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    while (off + (int)sizeof(hdr) + shareSz <= test_ctx.s_len &&
+            XMEMCMP(test_ctx.s_buff + off, hdr, sizeof(hdr)) != 0) {
+        off++;
+    }
+    ExpectIntLE(off + (int)sizeof(hdr) + shareSz, test_ctx.s_len);
+    while (listOff + (int)sizeof(list) <= test_ctx.s_len &&
+            XMEMCMP(test_ctx.s_buff + listOff, list, sizeof(list)) != 0) {
+        listOff++;
+    }
+    ExpectIntLE(listOff + (int)sizeof(list), test_ctx.s_len);
+    if (EXPECT_SUCCESS()) {
+        c16toa(asGroup, test_ctx.s_buff + off);
+        c16toa(asGroup, test_ctx.s_buff + listOff + 2 * OPAQUE16_LEN);
+        XMEMSET(test_ctx.s_buff + off + sizeof(hdr) + shareSz - setSz, val,
+            (size_t)setSz);
+    }
+
+    if (preGen) {
+        ExpectIntEQ(wolfSSL_UseKeyShare(ssl_s, asGroup), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), err);
+    ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_s, illegal_parameter),
+        TEST_SUCCESS);
+    /* The alert is the first record, no ServerHello was sent before it. */
+    ExpectIntGT(test_ctx.c_len, 0);
+    ExpectIntEQ(test_ctx.c_buff[0], alert);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_rx.code, illegal_parameter);
+    ExpectIntEQ(h.last_rx.level, alert_fatal);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* RFC 8446 Section 4.2.8: an invalid key_exchange value in the ClientHello must
+ * be answered with a fatal illegal_parameter alert. */
+int test_tls13_bad_client_key_share_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES)
+    int preGen;
+
+    for (preGen = 0; preGen < 2 && !EXPECT_FAIL(); preGen++) {
+#ifdef TEST_HAVE_SECP256R1
+    #if !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_ATECC508A) && \
+        !defined(WOLFSSL_ATECC608A) && \
+        (!defined(HAVE_SELFTEST) || defined(WOLFSSL_VALIDATE_ECC_IMPORT))
+        /* Off the curve and all zero coordinates. The import does not check
+         * for these in the builds excluded here. */
+        ExpectIntEQ(test_tls13_bad_client_share(preGen, WOLFSSL_ECC_SECP256R1,
+            WOLFSSL_ECC_SECP256R1, 65, 64, 0x11,
+            WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_bad_client_share(preGen, WOLFSSL_ECC_SECP256R1,
+            WOLFSSL_ECC_SECP256R1, 65, 64, 0x00,
+            WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)), TEST_SUCCESS);
+    #endif
+        /* A bad point format. */
+        ExpectIntEQ(test_tls13_bad_client_share(preGen, WOLFSSL_ECC_SECP256R1,
+            WOLFSSL_ECC_SECP256R1, 65, 65, 0x11,
+            WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)), TEST_SUCCESS);
+#endif
+#if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256 && !defined(HAVE_FIPS)
+        ExpectIntEQ(test_tls13_bad_client_share(preGen, WOLFSSL_ECC_X25519,
+            WOLFSSL_ECC_X25519, 32, 32, 0x00,
+            WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)), TEST_SUCCESS);
+#endif
+#if defined(HAVE_CURVE448) && ECC_MIN_KEY_SZ <= 448 && !defined(HAVE_FIPS)
+        ExpectIntEQ(test_tls13_bad_client_share(preGen, WOLFSSL_ECC_X448,
+            WOLFSSL_ECC_X448, 56, 56, 0x00,
+            WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)), TEST_SUCCESS);
+#endif
+#ifdef HAVE_FFDHE_2048
+        /* Zero and larger than the prime. */
+        ExpectIntEQ(test_tls13_bad_client_share(preGen, WOLFSSL_FFDHE_2048,
+            WOLFSSL_FFDHE_2048, 256, 256, 0x00,
+            WC_NO_ERR_TRACE(PEER_KEY_ERROR)), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_bad_client_share(preGen, WOLFSSL_FFDHE_2048,
+            WOLFSSL_FFDHE_2048, 256, 256, 0xff,
+            WC_NO_ERR_TRACE(PEER_KEY_ERROR)), TEST_SUCCESS);
+#ifdef TEST_HAVE_SECP256R1
+        /* Not the size of the prime. */
+        ExpectIntEQ(test_tls13_bad_client_share(preGen, WOLFSSL_ECC_SECP256R1,
+            WOLFSSL_FFDHE_2048, 65, 0, 0x00,
+            WC_NO_ERR_TRACE(PEER_KEY_ERROR)), TEST_SUCCESS);
+#endif
+#endif
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 9846 Section 4.7.3: "If a sending implementation receives a KeyUpdate
  * with request_update set to 'update_requested', it MUST NOT send its own
  * KeyUpdate if that would cause it to exceed these limits and SHOULD instead
