@@ -23891,6 +23891,33 @@ static int DecodeAltSigAlg(const byte* input, int sz, DecodedCert* cert)
         cert->altSigAlgDer = (byte *)input;
         cert->altSigAlgLen = sz;
         cert->altSigAlgOID = dataASN[ALTSIG_ALGOID_OID].data.oid.sum;
+    #ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
+        if (IsSigAlgoNoParams(cert->altSigAlgOID) &&
+                (dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0)) {
+            ret = ASN_PARSE_E;
+        }
+    #endif
+    #ifdef WC_RSA_PSS
+        if (cert->altSigAlgOID != CTC_RSASSAPSS) {
+            if (dataASN[ALTSIG_ALGOID_PARAMS].tag != 0) {
+                ret = ASN_PARSE_E;
+            }
+        }
+        /* RFC 4055 3.1: the parameters of a PSS signature are a SEQUENCE. */
+        else if ((dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0) ||
+                 (dataASN[ALTSIG_ALGOID_PARAMS].tag == 0)) {
+            ret = ASN_PARSE_E;
+        }
+        else {
+            cert->altSigParams = GetASNItem_Addr(
+                dataASN[ALTSIG_ALGOID_PARAMS], input);
+            cert->altSigParamsSz = GetASNItem_Length(
+                dataASN[ALTSIG_ALGOID_PARAMS], input);
+        }
+    #endif
+        if (ret != 0) {
+            WOLFSSL_ERROR_VERBOSE(ret);
+        }
     }
 
     FREE_ASNGETDATA(dataASN, cert->heap);
@@ -27291,7 +27318,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                                 cert->ca->sapkiDer, cert->ca->sapkiLen,
                                 cert->ca->sapkiOID, cert->altSigValDer,
                                 cert->altSigValLen, cert->altSigAlgOID,
-                                NULL, 0, NULL);
+                            #ifdef WC_RSA_PSS
+                                cert->altSigParams, cert->altSigParamsSz,
+                            #else
+                                NULL, 0,
+                            #endif
+                                NULL);
                         XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
                     }
 
@@ -27344,7 +27376,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                             cert->sapkiDer, cert->sapkiLen,
                             cert->sapkiOID, cert->altSigValDer,
                             cert->altSigValLen, cert->altSigAlgOID,
-                            NULL, 0, NULL);
+                        #ifdef WC_RSA_PSS
+                            cert->altSigParams, cert->altSigParamsSz,
+                        #else
+                            NULL, 0,
+                        #endif
+                            NULL);
                     XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
                 }
 
