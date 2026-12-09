@@ -2613,6 +2613,8 @@ int test_dtls13_reuse_after_clear(void)
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     char readBuf[16];
     int i;
+    /* Certificate with a one-byte request context the server never sent. */
+    static const byte certMsg[] = { 0x01, 0x00, 0x00, 0x00, 0x00 };
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
@@ -2629,8 +2631,18 @@ int test_dtls13_reuse_after_clear(void)
     ExpectIntEQ(wolfSSL_read(ssl_s, readBuf, sizeof(readBuf)), 5);
     ExpectStrEQ(readBuf, "first");
 
+    /* A handshake message buffered ahead of its turn must not be replayed
+     * into the next connection. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 1, certMsg, sizeof(certMsg),
+            certificate, 0, sizeof(certMsg), ssl_s->heap), 0);
+    }
+    ExpectNotNull(ssl_s->dtls_rx_msg_list);
+
     ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    ExpectNull(ssl_s->dtls_rx_msg_list);
+    ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
 
     /* Only the unprotected epoch 0 survives, and the numbers agree with it. */
     for (i = 1; i < DTLS13_EPOCH_SIZE; i++) {
