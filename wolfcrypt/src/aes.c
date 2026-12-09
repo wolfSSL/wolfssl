@@ -20565,6 +20565,29 @@ done:
 }
 #endif
 
+#ifdef WOLF_CRYPTO_CB
+/* Offer an XTS op to the device. aes is the data key for the direction. The
+ * caller's buffers do not outlive the call, so a pending result is an error. */
+static int AesXtsCryptoCb(XtsAes* xaes, Aes* aes, int enc, int op,
+    byte* out, const byte* in, word32 sz, const byte* i, word32 iSz,
+    XtsAesStreamData* stream)
+{
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+
+#ifndef WOLF_CRYPTO_CB_FIND
+    if (aes->devId != INVALID_DEVID)
+#endif
+    {
+        ret = wc_CryptoCb_AesXts(xaes, aes, enc, op, out, in, sz, i, iSz,
+            stream);
+    }
+    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+        ret = BAD_STATE_E;
+    }
+    return ret;
+}
+#endif
+
 /* AES with XTS mode. (XTS) XEX encryption with Tweak and cipher text Stealing.
  *
  * xaes  AES keys to use for block encrypt/decrypt
@@ -20584,7 +20607,7 @@ int wc_AesXtsEncrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
 
     Aes *aes;
 
-    if (xaes == NULL || out == NULL || in == NULL) {
+    if (xaes == NULL || out == NULL || in == NULL || i == NULL) {
         return BAD_FUNC_ARG;
     }
 
@@ -20598,19 +20621,25 @@ int wc_AesXtsEncrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
 
     aes = &xaes->aes;
 
-    /* rounds == 0 means no software key schedule: XTS has no crypto
-     * callback dispatch, so a device-owned key is unusable here. */
-    if ((aes->keylen == 0) || (aes->rounds == 0)) {
-        WOLFSSL_MSG("wc_AesXtsEncrypt called with unset encryption key.");
-        return BAD_FUNC_ARG;
-    }
-
     if (iSz < WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
     if (sz < WC_AES_BLOCK_SIZE) {
         WOLFSSL_MSG("Plain text input too small for encryption");
+        return BAD_FUNC_ARG;
+    }
+
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, aes, 1, WC_AES_XTS_OP_ONESHOT,
+        out, in, sz, i, iSz, NULL);
+    if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        return ret;
+    }
+#endif
+
+    if ((aes->keylen == 0) || (aes->rounds == 0)) {
+        WOLFSSL_MSG("wc_AesXtsEncrypt called with unset encryption key.");
         return BAD_FUNC_ARG;
     }
 
@@ -20763,8 +20792,17 @@ int wc_AesXtsEncryptInit(XtsAes* xaes, const byte* i, word32 iSz,
 
     aes = &xaes->aes;
 
-    /* rounds == 0 means no software key schedule: XTS has no crypto
-     * callback dispatch, so a device-owned key is unusable here. */
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, aes, 1, WC_AES_XTS_OP_INIT,
+        NULL, NULL, 0, i, iSz, stream);
+    if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        if (ret == 0) {
+            stream->bytes_crypted_with_this_tweak = 0;
+        }
+        return ret;
+    }
+#endif
+
     if ((aes->keylen == 0) || (aes->rounds == 0)) {
         WOLFSSL_MSG("wc_AesXtsEncrypt called with unset encryption key.");
         return BAD_FUNC_ARG;
@@ -20895,6 +20933,15 @@ static int AesXtsEncryptUpdate(XtsAes* xaes, byte* out, const byte* in, word32 s
         WOLFSSL_MSG("Request exceeds allowed bytes per SP800-38E");
         return BAD_FUNC_ARG;
     }
+#endif
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, &xaes->aes, 1, WC_AES_XTS_OP_UPDATE, out, in, sz,
+        NULL, 0, stream);
+    if ((ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) &&
+            ((xaes->aes.keylen == 0) || (xaes->aes.rounds == 0))) {
+        ret = BAD_FUNC_ARG;
+    }
+    if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
 #endif
     {
 #if defined(WOLFSSL_AESNI)
@@ -21221,7 +21268,7 @@ int wc_AesXtsDecrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
     int ret;
     Aes *aes;
 
-    if (xaes == NULL || out == NULL || in == NULL) {
+    if (xaes == NULL || out == NULL || in == NULL || i == NULL) {
         return BAD_FUNC_ARG;
     }
 
@@ -21239,19 +21286,25 @@ int wc_AesXtsDecrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
     }
 #endif
 
-    /* rounds == 0 means no software key schedule: XTS has no crypto
-     * callback dispatch, so a device-owned key is unusable here. */
-    if ((aes->keylen == 0) || (aes->rounds == 0)) {
-        WOLFSSL_MSG("wc_AesXtsDecrypt called with unset decryption key.");
-        return BAD_FUNC_ARG;
-    }
-
     if (iSz < WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
     if (sz < WC_AES_BLOCK_SIZE) {
         WOLFSSL_MSG("Cipher text input too small for decryption");
+        return BAD_FUNC_ARG;
+    }
+
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, aes, 0, WC_AES_XTS_OP_ONESHOT,
+        out, in, sz, i, iSz, NULL);
+    if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        return ret;
+    }
+#endif
+
+    if ((aes->keylen == 0) || (aes->rounds == 0)) {
+        WOLFSSL_MSG("wc_AesXtsDecrypt called with unset decryption key.");
         return BAD_FUNC_ARG;
     }
 
@@ -21384,7 +21437,7 @@ int wc_AesXtsDecryptInit(XtsAes* xaes, const byte* i, word32 iSz,
     int ret;
     Aes *aes;
 
-    if (xaes == NULL) {
+    if ((xaes == NULL) || (i == NULL) || (stream == NULL)) {
         return BAD_FUNC_ARG;
     }
 
@@ -21394,14 +21447,23 @@ int wc_AesXtsDecryptInit(XtsAes* xaes, const byte* i, word32 iSz,
     aes = &xaes->aes;
 #endif
 
-    /* rounds == 0 means no software key schedule: XTS has no crypto
-     * callback dispatch, so a device-owned key is unusable here. */
-    if ((aes->keylen == 0) || (aes->rounds == 0)) {
-        WOLFSSL_MSG("wc_AesXtsDecrypt called with unset decryption key.");
+    if (iSz < WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, aes, 0, WC_AES_XTS_OP_INIT,
+        NULL, NULL, 0, i, iSz, stream);
+    if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        if (ret == 0) {
+            stream->bytes_crypted_with_this_tweak = 0;
+        }
+        return ret;
+    }
+#endif
+
+    if ((aes->keylen == 0) || (aes->rounds == 0)) {
+        WOLFSSL_MSG("wc_AesXtsDecrypt called with unset decryption key.");
         return BAD_FUNC_ARG;
     }
 
@@ -21535,6 +21597,22 @@ static int AesXtsDecryptUpdate(XtsAes* xaes, byte* out, const byte* in, word32 s
     }
 #endif
 
+#ifdef WOLF_CRYPTO_CB
+    {
+    #ifdef WC_AES_XTS_SUPPORT_SIMULTANEOUS_ENC_AND_DEC_KEYS
+        Aes* key = &xaes->aes_decrypt;
+    #else
+        Aes* key = &xaes->aes;
+    #endif
+        ret = AesXtsCryptoCb(xaes, key, 0, WC_AES_XTS_OP_UPDATE, out, in, sz,
+            NULL, 0, stream);
+        if ((ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) &&
+                ((key->keylen == 0) || (key->rounds == 0))) {
+            ret = BAD_FUNC_ARG;
+        }
+    }
+    if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+#endif
     {
 #if defined(WOLFSSL_AESNI)
         if (aes->use_aesni) {

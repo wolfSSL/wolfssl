@@ -279,6 +279,16 @@ enum wc_ShakeOp {
     WC_SHAKE_OP_RESET   = 3
 };
 
+/* AES-XTS ops in cipher.aesxts.op. The device keeps no stream state and
+ * leaves stream->tweak_block unchanged on a decline or error, so software can
+ * continue the stream. WC_PENDING_E is returned as BAD_STATE_E. */
+enum wc_AesXtsOp {
+    WC_AES_XTS_OP_ONESHOT = 0, /* whole data unit with tweak i */
+    WC_AES_XTS_OP_INIT    = 1, /* encrypt tweak i into stream->tweak_block */
+    WC_AES_XTS_OP_UPDATE  = 2  /* in to out, advancing stream->tweak_block;
+                                * only the last call may be a partial block */
+};
+
 /* Crypto Information Structure for callbacks */
 typedef struct wc_CryptoInfo {
     int algo_type; /* enum wc_AlgoType */
@@ -785,6 +795,20 @@ typedef struct wc_CryptoInfo {
                 word32      sz;
             } aesecb;
         #endif /* HAVE_AES_ECB || WOLFSSL_AES_DIRECT || WOLF_CRYPTO_CB_ONLY_AES */
+        #ifdef WOLFSSL_AES_XTS
+            struct {
+                XtsAes*           xaes;
+                Aes*              aes;    /* data key for the direction */
+                Aes*              tweak;  /* tweak key */
+                byte*             out;
+                const byte*       in;
+                word32            sz;
+                const byte*       i;      /* tweak, for ONESHOT and INIT */
+                word32            iSz;
+                XtsAesStreamData* stream; /* NULL for WC_AES_XTS_OP_ONESHOT */
+                int               op;     /* enum wc_AesXtsOp */
+            } aesxts;
+        #endif /* WOLFSSL_AES_XTS */
         #ifndef NO_DES3
             struct {
                 Des3*       des;
@@ -1528,6 +1552,11 @@ WOLFSSL_LOCAL int wc_CryptoCb_AesEcbEncrypt(Aes* aes, byte* out,
 WOLFSSL_LOCAL int wc_CryptoCb_AesEcbDecrypt(Aes* aes, byte* out,
                                const byte* in, word32 sz);
 #endif /* HAVE_AES_ECB || WOLFSSL_AES_DIRECT || WOLF_CRYPTO_CB_ONLY_AES */
+#ifdef WOLFSSL_AES_XTS
+WOLFSSL_LOCAL int wc_CryptoCb_AesXts(XtsAes* xaes, Aes* aes, int enc,
+    int op, byte* out, const byte* in, word32 sz, const byte* i, word32 iSz,
+    XtsAesStreamData* stream);
+#endif /* WOLFSSL_AES_XTS */
 #ifdef WOLF_CRYPTO_CB_AES_SETKEY
 WOLFSSL_API int wc_CryptoCb_AesSetKey(Aes* aes, const byte* key, word32 keySz);
 #endif /* WOLF_CRYPTO_CB_AES_SETKEY */

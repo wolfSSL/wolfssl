@@ -907,6 +907,7 @@ int wc_AesXtsSetKey(XtsAes* aes, const byte* key,
            byte array and calls wc_AesXtsEncrypt.
 
     \return 0 Success
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes    AES keys to use for block encrypt/decrypt
     \param out    output buffer to hold cipher text
@@ -948,6 +949,7 @@ int wc_AesXtsEncryptSector(XtsAes* aes, byte* out,
            byte array.
 
     \return 0 Success
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes    AES keys to use for block encrypt/decrypt
     \param out    output buffer to hold plain text
@@ -988,6 +990,7 @@ int wc_AesXtsDecryptSector(XtsAes* aes, byte* out,
            Stealing.
 
     \return 0 Success
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes   AES keys to use for block encrypt/decrypt
     \param out   output buffer to hold cipher text
@@ -1029,6 +1032,7 @@ int wc_AesXtsEncrypt(XtsAes* aes, byte* out,
     \brief Same process as encryption but Aes key is AES_DECRYPTION type.
 
     \return 0 Success
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes   AES keys to use for block encrypt/decrypt
     \param out   output buffer to hold plain text
@@ -3257,6 +3261,7 @@ int wc_AesKeyUnWrap_ex(Aes *aes, const byte* in, word32 inSz, byte* out,
     \return BAD_FUNC_ARG If aes, out, or in is NULL, or if sectorSz is 0,
     or if sz is less than AES_BLOCK_SIZE.
     \return Other negative values on error.
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes pointer to the XtsAes structure
     \param out pointer to buffer to store encrypted data
@@ -3298,6 +3303,7 @@ int wc_AesXtsEncryptConsecutiveSectors(XtsAes* aes, byte* out,
     \return BAD_FUNC_ARG If aes, out, or in is NULL, or if sectorSz is 0,
     or if sz is less than AES_BLOCK_SIZE.
     \return Other negative values on error.
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes pointer to the XtsAes structure
     \param out pointer to buffer to store decrypted data
@@ -3336,6 +3342,7 @@ int wc_AesXtsDecryptConsecutiveSectors(XtsAes* aes, byte* out,
 
     \return 0 On success.
     \return BAD_FUNC_ARG If parameters are invalid.
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes pointer to the XtsAes structure
     \param i pointer to the tweak/IV buffer
@@ -3370,6 +3377,7 @@ int wc_AesXtsEncryptInit(XtsAes* aes, const byte* i, word32 iSz,
 
     \return 0 On success.
     \return BAD_FUNC_ARG If parameters are invalid.
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes pointer to the XtsAes structure
     \param i pointer to the tweak/IV buffer
@@ -3405,6 +3413,7 @@ int wc_AesXtsDecryptInit(XtsAes* aes, const byte* i, word32 iSz,
 
     \return 0 On success.
     \return BAD_FUNC_ARG If parameters are invalid.
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes pointer to the XtsAes structure
     \param out pointer to buffer to store encrypted data
@@ -3445,6 +3454,7 @@ int wc_AesXtsEncryptUpdate(XtsAes* aes, byte* out, const byte* in,
 
     \return 0 On success.
     \return BAD_FUNC_ARG If parameters are invalid.
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes pointer to the XtsAes structure
     \param out pointer to buffer to store decrypted data
@@ -3484,6 +3494,7 @@ int wc_AesXtsDecryptUpdate(XtsAes* aes, byte* out, const byte* in,
 
     \return 0 On success.
     \return BAD_FUNC_ARG If parameters are invalid.
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes pointer to the XtsAes structure
     \param out pointer to buffer to store final encrypted data
@@ -3524,6 +3535,7 @@ int wc_AesXtsEncryptFinal(XtsAes* aes, byte* out, const byte* in,
 
     \return 0 On success.
     \return BAD_FUNC_ARG If parameters are invalid.
+    \return BAD_STATE_E If a crypto callback device returns WC_PENDING_E.
 
     \param aes pointer to the XtsAes structure
     \param out pointer to buffer to store final decrypted data
