@@ -1,0 +1,55 @@
+name: PR freshness
+
+# Re-checks every open PR on each master push, so a PR that falls
+# PR_BEHIND_LIMIT or more commits behind master goes red without a rerun.
+
+on:
+  push:
+    branches: [master]
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+    branches: [master]
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only list what would change, post no statuses'
+        type: boolean
+        default: false
+
+# Dry runs get their own group so one can never replace a queued live sweep.
+concurrency:
+  group: pr-freshness${{ inputs.dry_run && '-dry-run' || '' }}
+  cancel-in-progress: false
+
+# pull_request_target lets fork PRs receive a status. Only base-branch code
+# runs; PR heads are fetched as commit history and never checked out.
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+# END OF COMMON SECTION
+
+# The limit is set only by the PR_BEHIND_LIMIT repository secret. Change it in
+# Settings > Secrets and variables > Actions > Repository secrets.
+env:
+  PR_BEHIND_LIMIT: ${{ secrets.PR_BEHIND_LIMIT }}
+
+jobs:
+  sweep:
+    if: github.repository_owner == 'wolfssl'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/pr-freshness.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Update pr-freshness statuses
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: bash .github/scripts/pr-freshness.sh
