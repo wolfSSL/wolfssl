@@ -11999,6 +11999,7 @@ void wolfSSL_BUF_MEM_free(WOLFSSL_BUF_MEM* buf)
             case WC_AES_256_CTR_TYPE :
                 WOLFSSL_MSG("AES CTR");
                 XMEMCPY(&ctx->cipher.aes.reg, ctx->iv, WC_AES_BLOCK_SIZE);
+                ctx->cipher.aes.left = 0;
                 break;
 #endif
 

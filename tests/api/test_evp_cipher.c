@@ -251,6 +251,66 @@ int test_wolfSSL_EVP_CIPHER_CTX_set_iv(void)
     return EXPECT_RESULT();
 }
 
+/* An IV loaded with wolfSSL_SetInternalIV() after a partial AES-CTR block
+ * must start a new key stream. */
+int test_wolfSSL_SetInternalIV_aes_ctr(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_AES) && \
+    defined(WOLFSSL_AES_COUNTER) && defined(WOLFSSL_AES_128)
+    const byte key[AES_128_KEY_SIZE] = {
+        0x2b, 0x7e, 0x15, 0x16, 0x28, 0xae, 0xd2, 0xa6,
+        0xab, 0xf7, 0x15, 0x88, 0x09, 0xcf, 0x4f, 0x3c
+    };
+    const byte iv[AES_BLOCK_SIZE] = {
+        0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7,
+        0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe, 0xff
+    };
+    const byte iv2[AES_BLOCK_SIZE] = {
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f
+    };
+    const byte msg[2 * AES_BLOCK_SIZE] = {
+        0x6b, 0xc1, 0xbe, 0xe2, 0x2e, 0x40, 0x9f, 0x96,
+        0xe9, 0x3d, 0x7e, 0x11, 0x73, 0x93, 0x17, 0x2a,
+        0xae, 0x2d, 0x8a, 0x57, 0x1e, 0x03, 0xac, 0x9c,
+        0x9e, 0xb7, 0x6f, 0xac, 0x45, 0xaf, 0x8e, 0x51
+    };
+    byte expected[sizeof(msg)];
+    byte out[sizeof(msg)];
+    EVP_CIPHER_CTX* ctx = NULL;
+    int outSz = 0;
+
+    XMEMSET(expected, 0, sizeof(expected));
+    XMEMSET(out, 0, sizeof(out));
+
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_ctr(), NULL, key, iv2),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, expected, &outSz, msg, sizeof(msg)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(outSz, sizeof(msg));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(EVP_EncryptInit_ex(ctx, EVP_aes_128_ctr(), NULL, key, iv),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &outSz, msg, 5), WOLFSSL_SUCCESS);
+    ExpectIntEQ(outSz, 5);
+    if (ctx != NULL) {
+        XMEMCPY(ctx->iv, iv2, sizeof(iv2));
+    }
+    ExpectIntEQ(wolfSSL_SetInternalIV(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, out, &outSz, msg, sizeof(msg)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(outSz, sizeof(msg));
+    ExpectBufEQ(out, expected, sizeof(expected));
+    EVP_CIPHER_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_EVP_get_cipherbynid(void)
 {
     EXPECT_DECLS;
