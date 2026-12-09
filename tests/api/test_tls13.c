@@ -19544,6 +19544,53 @@ int test_tls13_cks_alt_key_reuse(void)
     return EXPECT_RESULT();
 }
 
+/* A server that signs with its CTX's alternative key keeps both CTX keys, so
+ * the CTX check made by the SNI and cert setup callbacks still passes. */
+int test_tls13_cks_alt_key_ctx_check(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DUAL_ALG_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(TEST_HAVE_SECP256R1) && defined(USE_CERT_BUFFERS_256) && \
+    (defined(HAVE_SNI) || defined(WOLFSSL_CERT_SETUP_CB)) && \
+    !defined(WOLFSSL_BLIND_PRIVATE_KEY)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte alt = WOLFSSL_CKS_SIGSPEC_ALTERNATIVE;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+        (byte*)ca_ecc_cert_der_256, sizeof_ca_ecc_cert_der_256,
+        (byte*)serv_ecc_der_256, sizeof_serv_ecc_der_256,
+        (byte*)ecc_key_der_256, sizeof_ecc_key_der_256), 0);
+    ExpectIntEQ(wolfSSL_CTX_use_AltPrivateKey_buffer(ctx_s, ecc_clikey_der_256,
+        sizeof_ecc_clikey_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        NULL, NULL), 0);
+    ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &alt, 1), WOLFSSL_SUCCESS);
+    /* The certificate has no alternative key, so the client rejects the
+     * CertificateVerify. */
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    }
+    if (ssl_s != NULL) {
+        ExpectPtrNE(ssl_s->buffers.key, ssl_s->buffers.altKey);
+        ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl_s), 0);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A TLS 1.3 ECDSA SignatureScheme names a curve as well as a hash
  * (RFC 8446 4.4.3), so the receiver must check the peer key's curve against
  * the announced scheme. Both directions are covered: the server's

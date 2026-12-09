@@ -11384,6 +11384,7 @@ typedef struct Scv13Args {
     byte   sigAlgo;
 #ifdef WOLFSSL_DUAL_ALG_CERTS
     byte   altSigAlgo;
+    byte   useAltKey;    /* sign with the alternative key only */
 #endif
     byte   fragActive;   /* current fragment laid out, record build may pend */
 } Scv13Args;
@@ -11409,6 +11410,16 @@ static void FreeScv13Args(WOLFSSL* ssl, void* pArgs)
         args->frag = NULL;
     }
 }
+
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    #define SCV13_KEY(ssl, args) ((args)->useAltKey ? \
+        (ssl)->buffers.altKey : (ssl)->buffers.key)
+    #define SCV13_KEY_TYPE(ssl, args) ((args)->useAltKey ? \
+        (ssl)->buffers.altKeyType : (ssl)->buffers.keyType)
+#else
+    #define SCV13_KEY(ssl, args) ((ssl)->buffers.key)
+    #define SCV13_KEY_TYPE(ssl, args) ((ssl)->buffers.keyType)
+#endif
 
 /* handle generation TLS v1.3 certificate_verify (15) */
 /* Send the TLS v1.3 CertificateVerify message.
@@ -11437,6 +11448,9 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
 #ifdef WOLFSSL_DTLS13
     int recordLayerHdrExtra;
 #endif /* WOLFSSL_DTLS13 */
+#if defined(WOLFSSL_BLIND_PRIVATE_KEY) && defined(WOLFSSL_DUAL_ALG_CERTS)
+    byte altKeyClear = 0;
+#endif
 
     WOLFSSL_START(WC_FUNC_CERTIFICATE_VERIFY_SEND);
     WOLFSSL_ENTER("SendTls13CertificateVerify");
@@ -11491,6 +11505,13 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
         ssl->async->freeArgs = FreeScv13Args;
     #endif
     }
+#if defined(WOLFSSL_BLIND_PRIVATE_KEY) && defined(WOLFSSL_DUAL_ALG_CERTS)
+    if (args->useAltKey) {
+        wolfssl_priv_der_blind_toggle(ssl->buffers.altKey,
+                                      ssl->buffers.altKeyMask);
+        altKeyClear = 1;
+    }
+#endif
 
 #ifdef WOLFSSL_TLS13_STREAM_CERT_VERIFY
     /* Resuming a partially-sent streamed CertificateVerify (e.g. after a
@@ -11548,16 +11569,14 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
 #ifdef WOLFSSL_DUAL_ALG_CERTS
                 if (ssl->sigSpec != NULL &&
                     *ssl->sigSpec == WOLFSSL_CKS_SIGSPEC_ALTERNATIVE) {
-                    /* In the case of alternative, we swap in the alt. */
                     if (ssl->buffers.altKey == NULL) {
                         ERROR_OUT(NO_PRIVATE_KEY, exit_scv);
                     }
-                    ssl->buffers.keyType = ssl->buffers.altKeyType;
-                    ssl->buffers.keySz = ssl->buffers.altKeySz;
+                    args->useAltKey = 1;
                 #ifdef HAVE_ECC
                     /* hashAlgo was picked for the native key. */
-                    if (ssl->buffers.keyType == ecc_dsa_sa_algo) {
-                        switch (ssl->buffers.keySz) {
+                    if (ssl->buffers.altKeyType == ecc_dsa_sa_algo) {
+                        switch (ssl->buffers.altKeySz) {
                         #ifdef WOLFSSL_SHA384
                             case 48:
                                 ssl->options.hashAlgo = sha384_mac;
@@ -11574,28 +11593,18 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                         }
                     }
                 #endif
-                    /* If we own it, free key before overriding it. */
-                    if (ssl->buffers.weOwnKey) {
-                        FreeKeyDer(&ssl->buffers.key);
-                    #ifdef WOLFSSL_BLIND_PRIVATE_KEY
-                        FreeDer(&ssl->buffers.keyMask);
-                    #endif
-                    }
-
-                    /* Swap keys */
-                    ssl->buffers.key     = ssl->buffers.altKey;
-                    ssl->buffers.weOwnKey = ssl->buffers.weOwnAltKey;
-                    /* buffers.key is the only owner of the alt key now. */
-                    ssl->buffers.weOwnAltKey = 0;
-
                 #ifdef WOLFSSL_BLIND_PRIVATE_KEY
-                    ssl->buffers.keyMask = ssl->buffers.altKeyMask;
-                    /* Unblind the alternative key before decoding */
-                    wolfssl_priv_der_blind_toggle(ssl->buffers.key, ssl->buffers.keyMask);
+                    /* Kept clear until exit, like the native key. */
+                    wolfssl_priv_der_blind_toggle(ssl->buffers.altKey,
+                                                  ssl->buffers.altKeyMask);
+                    altKeyClear = 1;
                 #endif
+                    ret = DecodeAltPrivateKey(ssl, &ssl->hsType, &ssl->hsKey,
+                                              &args->sigLen);
                 }
+                else
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
-                ret = DecodePrivateKey(ssl, &args->sigLen);
+                    ret = DecodePrivateKey(ssl, &args->sigLen);
                 if (ret != 0)
                     goto exit_scv;
             }
@@ -11628,7 +11637,8 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                 wolfssl_priv_der_blind_toggle(ssl->buffers.altKey,
                                               ssl->buffers.altKeyMask);
             #endif
-                ret = DecodeAltPrivateKey(ssl, &args->altSigLen);
+                ret = DecodeAltPrivateKey(ssl, &ssl->hsAltType, &ssl->hsAltKey,
+                                          &args->altSigLen);
             #ifdef WOLFSSL_BLIND_PRIVATE_KEY
                 if (ret == 0) {
                     ret = wolfssl_priv_der_blind(ssl->rng, ssl->buffers.altKey,
@@ -11786,7 +11796,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
         #ifdef HAVE_ECC
             else if (ssl->hsType == DYNAMIC_TYPE_ECC) {
         #if defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)
-                if (ssl->buffers.keyType == sm2_sa_algo) {
+                if (SCV13_KEY_TYPE(ssl, args) == sm2_sa_algo) {
                     args->sigAlgo = sm2_sa_algo;
                 }
                 else
@@ -11806,17 +11816,17 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
         #endif
         #if defined(HAVE_FALCON)
             else if (ssl->hsType == DYNAMIC_TYPE_FALCON) {
-                args->sigAlgo = ssl->buffers.keyType;
+                args->sigAlgo = SCV13_KEY_TYPE(ssl, args);
             }
         #endif /* HAVE_FALCON */
         #if defined(WOLFSSL_HAVE_MLDSA)
             else if (ssl->hsType == DYNAMIC_TYPE_MLDSA) {
-                args->sigAlgo = ssl->buffers.keyType;
+                args->sigAlgo = SCV13_KEY_TYPE(ssl, args);
             }
         #endif /* WOLFSSL_HAVE_MLDSA */
         #if defined(WOLFSSL_HAVE_SLHDSA)
             else if (ssl->hsType == DYNAMIC_TYPE_SLHDSA) {
-                args->sigAlgo = ssl->buffers.keyType;
+                args->sigAlgo = SCV13_KEY_TYPE(ssl, args);
             }
         #endif /* WOLFSSL_HAVE_SLHDSA */
             else {
@@ -11910,7 +11920,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                                HASH_SIG_SIZE -
                                VERIFY_HEADER;
             #if defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)
-                if (ssl->buffers.keyType != sm2_sa_algo)
+                if (SCV13_KEY_TYPE(ssl, args) != sm2_sa_algo)
             #endif
                 {
                     ret = CreateECCEncodedSig(args->sigData,
@@ -12033,7 +12043,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
         #ifdef HAVE_ECC
             if (ssl->hsType == DYNAMIC_TYPE_ECC) {
             #if defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)
-                if (ssl->buffers.keyType == sm2_sa_algo) {
+                if (SCV13_KEY_TYPE(ssl, args) == sm2_sa_algo) {
                     ret = Sm2wSm3Sign(ssl, TLS13_SM2_SIG_ID,
                         TLS13_SM2_SIG_ID_SZ, args->sigData, args->sigDataSz,
                         sigOut, &args->sigLen, (ecc_key*)ssl->hsKey, NULL);
@@ -12044,7 +12054,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                     ret = EccSign(ssl, args->sigData, args->sigDataSz,
                         sigOut, &args->sigLen, (ecc_key*)ssl->hsKey,
                 #ifdef HAVE_PK_CALLBACKS
-                        ssl->buffers.key
+                        SCV13_KEY(ssl, args)
                 #else
                         NULL
                 #endif
@@ -12058,7 +12068,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                 ret = Ed25519Sign(ssl, args->sigData, args->sigDataSz,
                     sigOut, &args->sigLen, (ed25519_key*)ssl->hsKey,
             #ifdef HAVE_PK_CALLBACKS
-                    ssl->buffers.key
+                    SCV13_KEY(ssl, args)
             #else
                     NULL
             #endif
@@ -12071,7 +12081,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                 ret = Ed448Sign(ssl, args->sigData, args->sigDataSz,
                     sigOut, &args->sigLen, (ed448_key*)ssl->hsKey,
             #ifdef HAVE_PK_CALLBACKS
-                    ssl->buffers.key
+                    SCV13_KEY(ssl, args)
             #else
                     NULL
             #endif
@@ -12126,7 +12136,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                 ret = RsaSign(ssl, (const byte*)args->toSign, args->toSignSz,
                               sigOut, &args->sigLen, args->sigAlgo,
                               ssl->options.hashAlgo, (RsaKey*)ssl->hsKey,
-                              ssl->buffers.key);
+                              SCV13_KEY(ssl, args));
                 if (ret == 0) {
                     args->length = args->sigLen;
                     XMEMCPY(args->sigData, sigOut, args->sigLen);
@@ -12246,7 +12256,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                 ret = VerifyRsaSign(ssl, args->sigData, args->sigLen,
                     rsaSigBuf->buffer, (word32)rsaSigBuf->length, args->sigAlgo,
                     ssl->options.hashAlgo, (RsaKey*)ssl->hsKey,
-                    ssl->buffers.key);
+                    SCV13_KEY(ssl, args));
             }
         #ifdef WOLFSSL_DUAL_ALG_CERTS
             if (ssl->sigSpec != NULL &&
@@ -12271,7 +12281,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                 }
             #endif
             #if defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)
-                if (ssl->buffers.keyType == sm2_sa_algo) {
+                if (SCV13_KEY_TYPE(ssl, args) == sm2_sa_algo) {
                     ret = Sm2wSm3Verify(ssl, TLS13_SM2_SIG_ID,
                         TLS13_SM2_SIG_ID_SZ,
                         sigOut, args->sigLen, args->sigData, args->sigDataSz,
@@ -12284,10 +12294,10 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
                     buffer tmp;
 
                     /* Private key may be held by the PK callback. */
-                    tmp.length = ssl->buffers.key ?
-                        ssl->buffers.key->length : 0;
-                    tmp.buffer = ssl->buffers.key ?
-                        ssl->buffers.key->buffer : NULL;
+                    tmp.length = SCV13_KEY(ssl, args) ?
+                        SCV13_KEY(ssl, args)->length : 0;
+                    tmp.buffer = SCV13_KEY(ssl, args) ?
+                        SCV13_KEY(ssl, args)->buffer : NULL;
                 #endif
                     ret = EccVerify(ssl, sigOut, args->sigLen,
                             args->sigData, args->sigDataSz,
@@ -12683,6 +12693,18 @@ exit_scv:
     }
 #endif /* WOLFSSL_TLS13_STREAM_CERT_VERIFY */
 #ifdef WOLFSSL_BLIND_PRIVATE_KEY
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    if (altKeyClear) {
+        if (ret == 0) {
+            ret = wolfssl_priv_der_blind(ssl->rng, ssl->buffers.altKey,
+                &ssl->buffers.altKeyMask);
+        }
+        else {
+            wolfssl_priv_der_blind_toggle(ssl->buffers.altKey,
+                ssl->buffers.altKeyMask);
+        }
+    }
+#endif
     if (ret == 0) {
         ret = wolfssl_priv_der_blind(ssl->rng, ssl->buffers.key,
             &ssl->buffers.keyMask);

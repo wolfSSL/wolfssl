@@ -8584,19 +8584,11 @@ static int IsStaleCtxDer(const DerBuffer* der, byte weOwn,
 int CheckSSL_CTX_CertsAndKeys(const WOLFSSL* ssl)
 {
     const WOLFSSL_CTX* ctx = ssl->ctx;
-    const DerBuffer* ctxKey = ctx->privateKey;
     int stale = 0;
 
 #ifdef WOLFSSL_DUAL_ALG_CERTS
-    /* Signing with the alternative key swaps it in as the key. */
-    if (ssl->buffers.key == ctx->altPrivateKey) {
-        ctxKey = ctx->altPrivateKey;
-    }
-    /* After the swap, the buffer is owned by the key. */
-    if (ssl->buffers.altKey != ssl->buffers.key) {
-        stale = IsStaleCtxDer(ssl->buffers.altKey, ssl->buffers.weOwnAltKey,
-            ctx->altPrivateKey);
-    }
+    stale = IsStaleCtxDer(ssl->buffers.altKey, ssl->buffers.weOwnAltKey,
+        ctx->altPrivateKey);
 #endif
     if (stale ||
             IsStaleCtxDer(ssl->buffers.certificate, ssl->buffers.weOwnCert,
@@ -8606,7 +8598,8 @@ int CheckSSL_CTX_CertsAndKeys(const WOLFSSL* ssl)
             /* A chain replaced at the same address can differ in count. */
             (!ssl->buffers.weOwnCertChain && (ssl->buffers.certChain != NULL) &&
                 (ssl->buffers.certChainCnt != ctx->certChainCnt)) ||
-            IsStaleCtxDer(ssl->buffers.key, ssl->buffers.weOwnKey, ctxKey)) {
+            IsStaleCtxDer(ssl->buffers.key, ssl->buffers.weOwnKey,
+                ctx->privateKey)) {
         WOLFSSL_MSG("CTX certificate or key replaced during handshake");
         WOLFSSL_ERROR_VERBOSE(BAD_STATE_E);
         return BAD_STATE_E;
@@ -37613,15 +37606,16 @@ int DecodePrivateKey(WOLFSSL *ssl, word32* sigLen)
 }
 
 #if defined(WOLFSSL_DUAL_ALG_CERTS)
-/* This is just like the above, but uses the alternative key of the ssl object,
- * not the primary key.
+/* This is just like the above, but decodes the alternative key of the ssl
+ * object into hsType and hsKey.
  */
-int DecodeAltPrivateKey(WOLFSSL *ssl, word32* sigLen)
+int DecodeAltPrivateKey(WOLFSSL *ssl, word32* hsType, void** hsKey,
+    word32* sigLen)
 {
     int ret = 0;
 
     ret = DecodePrivateKey_ex(ssl, ssl->buffers.altKeyType, ssl->buffers.altKey,
-                &ssl->hsAltType, &ssl->hsAltKey, ssl->buffers.altKeyDevId,
+                hsType, hsKey, ssl->buffers.altKeyDevId,
                 ssl->buffers.altKeyId, ssl->buffers.altKeyLabel,
                 ssl->buffers.altKeySz, sigLen);
 

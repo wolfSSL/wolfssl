@@ -2189,8 +2189,7 @@ static int test_dual_alg_support(void)
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0),
                 TEST_SUCCESS);
-    /* Same certificates, but the server signs with the alternative key only.
-     * The key then moves into buffers.key and must be freed once. */
+    /* Same certificates, but the server signs with the alternative key only. */
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
                 altPrivFile, 0), TEST_SUCCESS);
