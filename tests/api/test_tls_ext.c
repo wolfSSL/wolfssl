@@ -626,6 +626,87 @@ int test_tls_ems_clear_reuse(void)
     return EXPECT_RESULT();
 }
 
+/* wolfSSL_clear must drop the record size limit and encrypt-then-MAC that
+ * the previous peer negotiated. */
+int test_tls_ext_clear_negotiated(void)
+{
+    EXPECT_DECLS;
+#if !defined(WOLFSSL_NO_TLS12) && \
+        !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+        defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256) && \
+        (defined(HAVE_MAX_FRAGMENT) || defined(HAVE_ENCRYPT_THEN_MAC))
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfSSLv23_server_method), 0);
+    /* A CBC suite, so encrypt-then-MAC applies. */
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, "ECDHE-RSA-AES128-SHA256"),
+            WOLFSSL_SUCCESS);
+#ifdef HAVE_MAX_FRAGMENT
+    ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, WOLFSSL_MFL_2_9),
+            WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+    #ifdef HAVE_MAX_FRAGMENT
+        ExpectIntEQ(ssl_c->max_fragment, 512);
+        ExpectIntEQ(ssl_s->max_fragment, 512);
+    #endif
+    #ifdef HAVE_ENCRYPT_THEN_MAC
+        ExpectIntEQ(ssl_c->options.encThenMac, 1);
+        ExpectIntEQ(ssl_s->options.encThenMac, 1);
+    #endif
+    }
+
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_BLIND_PRIVATE_KEY
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, svrKeyFile, CERT_FILETYPE),
+            WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+    #ifdef HAVE_MAX_FRAGMENT
+        ExpectIntEQ(ssl_c->max_fragment, MAX_RECORD_SIZE);
+        ExpectIntEQ(ssl_s->max_fragment, MAX_RECORD_SIZE);
+    #endif
+    #ifdef HAVE_ENCRYPT_THEN_MAC
+        ExpectIntEQ(ssl_c->options.encThenMac, 0);
+        ExpectIntEQ(ssl_s->options.encThenMac, 0);
+        ExpectIntEQ(ssl_c->options.startedETMRead, 0);
+        ExpectIntEQ(ssl_c->options.startedETMWrite, 0);
+        ExpectIntEQ(ssl_s->options.startedETMRead, 0);
+        ExpectIntEQ(ssl_s->options.startedETMWrite, 0);
+    #endif
+    }
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ENCRYPT_THEN_MAC)
+    /* TLS 1.3 never sets the ETM record flags, so the reused server must
+     * start without them. */
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, NULL,
+            wolfTLSv1_3_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 
 /* A non-EMS ticket presented by an EMS-offering client is declined into a
  * full handshake (RFC 7627 5.3): the discarded ticket must not count as peer

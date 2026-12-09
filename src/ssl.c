@@ -6869,6 +6869,17 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
       #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
         ssl->status_request_v2 = 0;
       #endif
+      #ifdef HAVE_MAX_FRAGMENT
+        ssl->max_fragment = MAX_RECORD_SIZE;
+      #endif
+      #ifdef HAVE_TRUNCATED_HMAC
+        ssl->truncated_hmac = 0;
+      #endif
+      #ifdef HAVE_ENCRYPT_THEN_MAC
+        ssl->options.encThenMac = 0;
+        ssl->options.startedETMRead = 0;
+        ssl->options.startedETMWrite = 0;
+      #endif
       #if defined(HAVE_SECURE_RENEGOTIATION) \
        || defined(HAVE_SERVER_RENEGOTIATION_INFO)
         ssl->secure_renegotiation = NULL;

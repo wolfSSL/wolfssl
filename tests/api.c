@@ -50249,6 +50249,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_tls_ems_client_disable_resumption),
     TEST_DECL(test_tls_ems_upgrade_resumption),
     TEST_DECL(test_tls_ems_clear_reuse),
+    TEST_DECL_GROUP("tls", test_tls_ext_clear_negotiated),
     TEST_DECL(test_tls_ems_disable_v23),
     TEST_DECL(test_tls_require_ems),
     TEST_DECL(test_tls_require_ems_resumption),
