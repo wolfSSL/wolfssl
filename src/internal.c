@@ -27048,9 +27048,12 @@ static int DoAlert(WOLFSSL* ssl, byte* input, word32* inOutIdx, int* type)
     /* make sure can read the message */
     if (dataSz != ALERT_SIZE ||
             *inOutIdx + ALERT_SIZE > ssl->buffers.inputBuffer.length) {
-#ifdef WOLFSSL_EXTRA_ALERTS
-        SendAlert(ssl, alert_fatal, unexpected_message);
+#ifndef WOLFSSL_EXTRA_ALERTS
+        /* RFC 8446 Section 5.4 requires the alert for an empty record. */
+        if (dataSz == 0 && IsAtLeastTLSv1_3(ssl->version) &&
+                !ssl->options.dtls)
 #endif
+            SendAlert(ssl, alert_fatal, unexpected_message);
         return BUFFER_E;
     }
 
