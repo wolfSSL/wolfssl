@@ -20741,13 +20741,14 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     }
                 #endif
-                    /* Save date errors for after after key, revocation, and
-                     * usage errors. */
+                    /* A date error here is not fatal. Later
+                     * args->dCert->badDate is checked and provided to the
+                     * verify callback. */
                     if (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E) ||
                             ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
-                        chainDateErr = ret;
                         ret = 0;
                     }
+
                     if (ret == 0 || ret == WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN)) {
                         ret = ProcessPeerCertCheckKey(ssl, args);
                     }
@@ -21049,6 +21050,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         skipAddCA = 1;
                     }
                 #endif /* defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) */
+
+                    /* Restore state of date error for handling it. */
+                    if (args->dCert != NULL)
+                        chainDateErr = args->dCert->badDate;
 
                     SetRevocationVerifyRet(ssl, ret);
                     /* Do verify callback */
@@ -21852,6 +21857,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
         case TLS_ASYNC_FINALIZE:
         {
+            int leafPreCbRet = 0;
+
             /* load last error */
             if (args->lastErr != 0 && ret == 0) {
                 ret = args->lastErr;
@@ -21873,6 +21880,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
             /* Do leaf verify callback when it wasn't called yet. Skipped when
              * the chain verify callback owns the verdict. */
+            leafPreCbRet = ret;
             if (!UsingChainVerifyCb(ssl) &&
                     (ret == 0 || ret != args->leafVerifyErr)) {
             #if defined(HAVE_CRL) && \
@@ -21887,6 +21895,16 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
             if (CrlErrWaived(ssl, ret))
                 ret = ssl->error = 0;
+
+            /* Give the callback a chance to decide date error separately. */
+            if (ret == 0 && !UsingChainVerifyCb(ssl) && args->dCertInit &&
+                    args->dCert != NULL && args->dCert->badDate != 0 &&
+                    leafPreCbRet != args->dCert->badDate) {
+                ret = DoVerifyCallback(SSL_CM(ssl), ssl, args->dCert->badDate,
+                    args);
+                if (CrlErrWaived(ssl, ret))
+                    ret = ssl->error = 0;
+            }
 
             if (ret != 0) {
                 /* Key checks still apply with the chain verify callback, even
