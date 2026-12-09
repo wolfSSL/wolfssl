@@ -3421,7 +3421,9 @@ void wolfSSL_AES_cbc_encrypt(const unsigned char *in, unsigned char* out,
  * @param [in, out]  iv   Initialization Vector (IV) of CFB mode.
  *                        On in, used with first block.
  *                        On out, IV for further operations.
- * @param [out]      num  Number of bytes used from last incomplete block.
+ * @param [in, out]  num  Number of bytes used from last incomplete block.
+ *                        On in, 0 or NULL starts a new stream with iv,
+ *                        otherwise continues the stream held in key.
  * @param [in]       enc  Whether to encrypt.
  *                   AES_ENCRPT for encryption, AES_DECRYPTION for decryption.
  */
@@ -3459,6 +3461,9 @@ void wolfSSL_AES_cfb128_encrypt(const unsigned char *in, unsigned char* out,
          * bytes being preserved between calls.
          */
         XMEMCPY(aes->reg, iv, WC_AES_BLOCK_SIZE);
+        if ((num == NULL) || (*num == 0)) {
+            aes->left = 0;
+        }
 
         if (enc == AES_ENCRYPTION) {
             /* Encrypt data with AES-CFB. */
