@@ -8689,7 +8689,7 @@ void wolfSSL_EVP_init(void)
                 ctx->enc = enc ? 1 : 0;
 
             if (! (ctx->flags & WOLFSSL_EVP_CIPH_LOW_LEVEL_INITED)) {
-                ret = wc_AesXtsInit(&ctx->cipher.xts, NULL, 0);
+                ret = wc_AesXtsInit(&ctx->cipher.xts, NULL, INVALID_DEVID);
                 if (ret != 0) {
                     WOLFSSL_MSG("wc_AesXtsInit() failed");
                     return WOLFSSL_FAILURE;
@@ -8730,7 +8730,7 @@ void wolfSSL_EVP_init(void)
                 ctx->enc = enc ? 1 : 0;
 
             if (! (ctx->flags & WOLFSSL_EVP_CIPH_LOW_LEVEL_INITED)) {
-                ret = wc_AesXtsInit(&ctx->cipher.xts, NULL, 0);
+                ret = wc_AesXtsInit(&ctx->cipher.xts, NULL, INVALID_DEVID);
                 if (ret != 0) {
                     WOLFSSL_MSG("wc_AesXtsInit() failed");
                     return WOLFSSL_FAILURE;
