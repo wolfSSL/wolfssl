@@ -9189,8 +9189,7 @@ static int crypto_ex_cb_new(CRYPTO_EX_cb_ctx** dst, long ctx_l, void* ctx_ptr,
     CRYPTO_EX_cb_ctx* new_ctx;
     int cnt = 0;
 
-    /* Find the end of the list. Each callback holds one index, so never
-     * add more than MAX_EX_DATA of them. */
+    /* Each callback uses one index, so cap the list at MAX_EX_DATA. */
     while (*dst != NULL) {
         dst = &(*dst)->next;
         cnt++;
@@ -9232,8 +9231,7 @@ void crypto_ex_cb_setup_new_data(void *new_obj, CRYPTO_EX_cb_ctx* cb_ctx,
     }
 }
 
-/* out must hold only its own data, never in's. Only slots with a dup callback
- * are written, so on failure out still holds only what it owns. */
+/* Only slots with a dup callback are written into out. */
 int crypto_ex_cb_dup_data(const WOLFSSL_CRYPTO_EX_DATA *in,
         WOLFSSL_CRYPTO_EX_DATA *out, CRYPTO_EX_cb_ctx* cb_ctx)
 {
@@ -9253,8 +9251,7 @@ int crypto_ex_cb_dup_data(const WOLFSSL_CRYPTO_EX_DATA *in,
             }
         }
     }
-    /* crypto_ex_cb_new never adds more than MAX_EX_DATA callbacks, so
-     * callbacks left over mean the list is corrupt. */
+    /* More callbacks than MAX_EX_DATA means the list is corrupt. */
     if (cb_ctx != NULL) {
         WOLFSSL_MSG("More ex_data callbacks than MAX_EX_DATA");
         return WOLFSSL_FAILURE;

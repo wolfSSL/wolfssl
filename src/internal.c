@@ -47432,9 +47432,16 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
              * all the cipher material we need in `it` */
             WOLFSSL_MSG("Copying in session from passed in arg");
 #ifdef HAVE_EX_DATA
-            /* Only the cache keeps a copy of the ex_data */
-            if (sess->type == WOLFSSL_SESSION_TYPE_CACHE || !sess->ownExData)
-                exDataMode = SESSION_DUP_EX_DATA_CLEAR;
+            /* The cache entry owns the ex_data unless the internal cache is
+             * off and sess is not a cache entry. */
+    #ifndef NO_SESSION_CACHE
+            exDataMode = SESSION_DUP_EX_DATA_CLEAR;
+        #ifdef HAVE_EXT_CACHE
+            if (ssl->options.internalCacheOff &&
+                    sess->type != WOLFSSL_SESSION_TYPE_CACHE)
+                exDataMode = SESSION_DUP_EX_DATA_TRANSFER;
+        #endif
+    #endif
 #endif
             (void)wolfSSL_DupSession(sess, ssl->session, 1, exDataMode,
                                      NULL, NULL, NULL);

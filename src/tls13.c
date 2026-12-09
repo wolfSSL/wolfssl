@@ -15369,7 +15369,7 @@ static int SendTls13NewSessionTicket(WOLFSSL* ssl)
     /* A 0-RTT capable ticket needs a cache entry of its own to back the
      * single-use bound of RFC 8446 Sect. 8. Sessions that cannot send early
      * data keep one ID, so state bound to the cache entry (ex_data) survives
-     * a resumption: the re-add overwrites the entry, which stays the owner. */
+     * a resumption. */
     if (ssl->options.maxEarlyDataSz > 0)
         genAltSessionID = 1;
 #endif
