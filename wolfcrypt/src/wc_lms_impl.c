@@ -64,6 +64,15 @@
     #include <wolfcrypt/src/misc.c>
 #endif
 
+#if FIPS_VERSION3_GE(7,0,0)
+    const unsigned int wolfCrypt_FIPS_lms_impl_ro_sanity[2] =
+                                                     { 0x1a2b3c4d, 0x00000026 };
+    int wolfCrypt_FIPS_LMS_IMPL_sanity(void)
+    {
+        return 0;
+    }
+#endif
+
 #if defined(USE_INTEL_SPEEDUP)
 /* CPU features this implementation may use.  Filled in by wc_lms_init(),
  * which wc_LmsKey_Init() calls, so anything below can read it without
