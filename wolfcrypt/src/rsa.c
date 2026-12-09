@@ -638,6 +638,14 @@ int wc_FreeRsaKey(RsaKey* key)
     RsaForceZeroPriv(key);
 #endif /* WOLFSSL_RSA_PUBLIC_ONLY */
 
+#ifdef WC_RSA_NONBLOCK
+    /* The caller's non-blocking context may hold blinding values. */
+    if (key->nb != NULL) {
+        ForceZero(key->nb, sizeof(RsaNb));
+        key->nb = NULL;
+    }
+#endif
+
     /* public part */
     mp_clear(&key->e);
     mp_clear(&key->n);
@@ -2497,12 +2505,197 @@ PRAGMA_DIAG_POP
 #endif
 
 #ifdef WC_RSA_NONBLOCK
+#if defined(USE_FAST_MATH) && defined(WC_RSA_BLINDING) && !defined(WC_NO_RNG)
+enum {
+    RSA_NB_BLIND_START = 0,
+    RSA_NB_BLIND_EXPT_E,
+    RSA_NB_BLIND_EXPT_D,
+    RSA_NB_BLIND_UNBLIND
+};
+#ifndef WOLFSSL_RSA_PUBLIC_ONLY
+    #define RSA_NB_BLINDING
+#endif
+#endif
+
+#ifdef RSA_NB_BLINDING
+/* Pick a random r into key->nb->rnd and keep r^-1 in key->nb->rndi. */
+static int RsaNbBlind(RsaKey* key, WC_RNG* rng)
+{
+    int ret = 0;
+    DECL_MP_INT_SIZE_DYN(mask, mp_bitsused(&key->n), RSA_MAX_SIZE);
+
+    NEW_MP_INT_SIZE(mask, mp_bitsused(&key->n), key->heap, DYNAMIC_TYPE_RSA);
+#ifdef MP_INT_SIZE_CHECK_NULL
+    if (mask == NULL) {
+        return MEMORY_E;
+    }
+#endif
+
+    if ((INIT_MP_INT_SIZE(mask, mp_bitsused(&key->n)) != MP_OKAY) ||
+            (mp_init(&key->nb->rnd) != MP_OKAY) ||
+            (mp_init(&key->nb->rndi) != MP_OKAY)) {
+        ret = MP_INIT_E;
+    }
+
+    if (ret == 0) {
+        ret = mp_rand(&key->nb->rnd, mp_get_digit_count(&key->n), rng);
+    }
+    /* rndi = (rnd*mask)^-1 * mask so the inversion does not see rnd. */
+    if (ret == 0) {
+        ret = mp_rand(mask, mp_get_digit_count(&key->n), rng);
+    }
+    if (ret == 0) {
+        if (mp_mulmod(&key->nb->rnd, mask, &key->n, &key->nb->rndi) !=
+                MP_OKAY) {
+            ret = MP_MULMOD_E;
+        }
+    }
+    if (ret == 0) {
+        if (mp_invmod(&key->nb->rndi, &key->n, &key->nb->rndi) != MP_OKAY) {
+            ret = MP_INVMOD_E;
+        }
+    }
+    if (ret == 0) {
+        if (mp_mulmod(&key->nb->rndi, mask, &key->n, &key->nb->rndi) !=
+                MP_OKAY) {
+            ret = MP_MULMOD_E;
+        }
+    }
+
+    mp_forcezero(mask);
+    FREE_MP_INT_SIZE(mask, key->heap, DYNAMIC_TYPE_RSA);
+    return ret;
+}
+
+/* Remove the blinding: tmp = tmp * r^-1 mod n, in Montgomery form. */
+static int RsaNbUnblind(RsaKey* key)
+{
+    int ret = 0;
+    mp_digit mp = 0;
+    DECL_MP_INT_SIZE_DYN(norm, mp_bitsused(&key->n), RSA_MAX_SIZE);
+
+    NEW_MP_INT_SIZE(norm, mp_bitsused(&key->n), key->heap, DYNAMIC_TYPE_RSA);
+#ifdef MP_INT_SIZE_CHECK_NULL
+    if (norm == NULL) {
+        return MEMORY_E;
+    }
+#endif
+
+    if (INIT_MP_INT_SIZE(norm, mp_bitsused(&key->n)) != MP_OKAY) {
+        ret = MP_INIT_E;
+    }
+    if ((ret == 0) && (mp_montgomery_setup(&key->n, &mp) != MP_OKAY)) {
+        ret = MP_MULMOD_E;
+    }
+    if ((ret == 0) && (mp_montgomery_calc_normalization(norm, &key->n) !=
+            MP_OKAY)) {
+        ret = MP_MULMOD_E;
+    }
+    if ((ret == 0) && (mp_mul(&key->nb->rndi, norm, &key->nb->rndi) !=
+            MP_OKAY)) {
+        ret = MP_MULMOD_E;
+    }
+    if ((ret == 0) && (mp_mod(&key->nb->rndi, &key->n, &key->nb->rndi) !=
+            MP_OKAY)) {
+        ret = MP_MULMOD_E;
+    }
+    if ((ret == 0) && (mp_mul(&key->nb->tmp, &key->nb->rndi, &key->nb->tmp) !=
+            MP_OKAY)) {
+        ret = MP_MULMOD_E;
+    }
+    if ((ret == 0) && (mp_montgomery_reduce_ct(&key->nb->tmp, &key->n, mp) !=
+            MP_OKAY)) {
+        ret = MP_MULMOD_E;
+    }
+
+    mp_forcezero(norm);
+    FREE_MP_INT_SIZE(norm, key->heap, DYNAMIC_TYPE_RSA);
+    return ret;
+}
+
+/* One step of a blinded private operation, leaving the result in
+ * key->nb->tmp. Returns FP_WOULDBLOCK until it completes.
+ *   START:   tmp = in, pick r and r^-1
+ *   EXPT_E:  r = r^e mod n a step per call, then tmp = tmp * r mod n
+ *   EXPT_D:  tmp = tmp^d mod n a step per call
+ *   UNBLIND: tmp = tmp * r^-1 mod n
+ */
+static int RsaNbPrivateBlinded(RsaKey* key, const byte* in, word32 inLen,
+    WC_RNG* rng)
+{
+    int ret = 0;
+
+    switch (key->nb->blindState) {
+    case RSA_NB_BLIND_START:
+        if (rng == NULL) {
+            return MISSING_RNG_E;
+        }
+        if (mp_init(&key->nb->tmp) != MP_OKAY) {
+            ret = MP_INIT_E;
+        }
+        if ((ret == 0) && (mp_read_unsigned_bin(&key->nb->tmp, in, inLen) !=
+                MP_OKAY)) {
+            ret = MP_READ_E;
+        }
+        if (ret == 0) {
+            ret = RsaNbBlind(key, rng);
+        }
+        if (ret == 0) {
+            key->nb->blindState = RSA_NB_BLIND_EXPT_E;
+            ret = FP_WOULDBLOCK;
+        }
+        break;
+    case RSA_NB_BLIND_EXPT_E:
+        ret = fp_exptmod_nb(&key->nb->exptmod, &key->nb->rnd, &key->e,
+            &key->n, &key->nb->rnd);
+        if (ret == FP_WOULDBLOCK) {
+            break;
+        }
+        if (ret != MP_OKAY) {
+            ret = MP_EXPTMOD_E;
+        }
+        else if (mp_mulmod(&key->nb->tmp, &key->nb->rnd, &key->n,
+                &key->nb->tmp) != MP_OKAY) {
+            ret = MP_MULMOD_E;
+        }
+        mp_forcezero(&key->nb->rnd);
+        if (ret == 0) {
+            key->nb->blindState = RSA_NB_BLIND_EXPT_D;
+            ret = FP_WOULDBLOCK;
+        }
+        break;
+    case RSA_NB_BLIND_EXPT_D:
+        ret = fp_exptmod_nb(&key->nb->exptmod, &key->nb->tmp, &key->d,
+            &key->n, &key->nb->tmp);
+        if (ret == FP_WOULDBLOCK) {
+            break;
+        }
+        if (ret != MP_OKAY) {
+            ret = MP_EXPTMOD_E;
+        }
+        else {
+            key->nb->blindState = RSA_NB_BLIND_UNBLIND;
+            ret = FP_WOULDBLOCK;
+        }
+        break;
+    case RSA_NB_BLIND_UNBLIND:
+        ret = RsaNbUnblind(key);
+        break;
+    default:
+        ret = BAD_STATE_E;
+        break;
+    }
+
+    return ret;
+}
+#endif /* RSA_NB_BLINDING */
+
 static int wc_RsaFunctionNonBlock(const byte* in, word32 inLen, byte* out,
-                          word32* outLen, int type, RsaKey* key)
+                          word32* outLen, int type, RsaKey* key, WC_RNG* rng)
 {
     int    ret = 0;
 #ifdef USE_FAST_MATH
-    word32 keyLen, len;
+    word32 keyLen;
 #endif
     /* SP non-blocking RSA wrappers depend on sp_<N>_mod_exp_<W>_nb,
      * which the SP generator only emits when (!RSA_PUBLIC_ONLY ||
@@ -2514,6 +2707,8 @@ static int wc_RsaFunctionNonBlock(const byte* in, word32 inLen, byte* out,
     int bits;
 #endif
 
+    (void)rng;
+
     if (key == NULL || key->nb == NULL) {
         return BAD_FUNC_ARG;
     }
@@ -2522,6 +2717,12 @@ static int wc_RsaFunctionNonBlock(const byte* in, word32 inLen, byte* out,
     defined(WOLFSSL_SP_SMALL) && !defined(WOLFSSL_SP_FAST_MODEXP) && \
     (!defined(WOLFSSL_RSA_PUBLIC_ONLY) || defined(WOLFSSL_HAVE_SP_DH))
     bits = mp_count_bits(&key->n);
+#if defined(WC_RSA_BLINDING) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
+    if ((rng == NULL) && ((type == RSA_PRIVATE_DECRYPT) ||
+            (type == RSA_PRIVATE_ENCRYPT))) {
+        return MISSING_RNG_E;
+    }
+#endif
 #ifndef WOLFSSL_SP_NO_2048
     if (bits == 2048) {
         if (type == RSA_PUBLIC_ENCRYPT || type == RSA_PUBLIC_DECRYPT) {
@@ -2564,6 +2765,14 @@ static int wc_RsaFunctionNonBlock(const byte* in, word32 inLen, byte* out,
 #endif /* SP nonblock RSA */
 
 #ifdef USE_FAST_MATH
+#ifdef RSA_NB_BLINDING
+    if ((type == RSA_PRIVATE_DECRYPT) || (type == RSA_PRIVATE_ENCRYPT)) {
+        ret = RsaNbPrivateBlinded(key, in, inLen, rng);
+        if (ret == FP_WOULDBLOCK)
+            return ret;
+    }
+    else
+#endif
     if (key->nb->exptmod.state == TFM_EXPTMOD_NB_INIT) {
         if (mp_init(&key->nb->tmp) != MP_OKAY) {
             ret = MP_INIT_E;
@@ -2581,12 +2790,14 @@ static int wc_RsaFunctionNonBlock(const byte* in, word32 inLen, byte* out,
 #if !defined(WOLFSSL_RSA_PUBLIC_ONLY)
         case RSA_PRIVATE_DECRYPT:
         case RSA_PRIVATE_ENCRYPT:
+        #ifndef RSA_NB_BLINDING
             ret = fp_exptmod_nb(&key->nb->exptmod, &key->nb->tmp, &key->d,
                 &key->n, &key->nb->tmp);
             if (ret == FP_WOULDBLOCK)
                 return ret;
             if (ret != MP_OKAY)
                 ret = MP_EXPTMOD_E;
+        #endif
             break;
 #endif
         case RSA_PUBLIC_ENCRYPT:
@@ -2610,23 +2821,19 @@ static int wc_RsaFunctionNonBlock(const byte* in, word32 inLen, byte* out,
             ret = RSA_BUFFER_E;
     }
     if (ret == 0) {
-        len = mp_unsigned_bin_size(&key->nb->tmp);
-
-        /* pad front w/ zeros to match key length */
-        while (len < keyLen) {
-            *out++ = 0x00;
-            len++;
-        }
-
         *outLen = keyLen;
-
-        /* convert */
-        if (mp_to_unsigned_bin(&key->nb->tmp, out) != MP_OKAY) {
-             ret = MP_TO_E;
+        if (mp_to_unsigned_bin_len_ct(&key->nb->tmp, out, (int)keyLen) !=
+                MP_OKAY) {
+            ret = MP_TO_E;
         }
     }
 
-    mp_clear(&key->nb->tmp);
+    mp_forcezero(&key->nb->tmp);
+#if defined(WC_RSA_BLINDING) && !defined(WC_NO_RNG)
+    mp_forcezero(&key->nb->rnd);
+    mp_forcezero(&key->nb->rndi);
+    key->nb->blindState = RSA_NB_BLIND_START;
+#endif
 #else
     /* No non-blocking backend available for this build. The SP non-block
      * dispatch above only matches enabled key sizes; if we reach this
@@ -3479,7 +3686,8 @@ static int wc_RsaFunctionAsync(const byte* in, word32 inLen, byte* out,
      * MP_WOULDBLOCK) translates per-yield MP_WOULDBLOCK into WC_PENDING_E
      * so the TLS / async event loop can drive the operation to completion. */
     if (key->nb != NULL) {
-        return wc_RsaFunctionNonBlock(in, inLen, out, outLen, type, key);
+        return wc_RsaFunctionNonBlock(in, inLen, out, outLen, type, key,
+            rng);
     }
 #endif
 
@@ -3783,7 +3991,8 @@ static int wc_RsaFunction_ex(const byte* in, word32 inLen, byte* out,
         /* Direct (non-async) nonblock dispatch - the caller (e.g. wolfcrypt
          * test) drives the loop on MP_WOULDBLOCK directly. Reached when no
          * async marker is set on the key. */
-        ret = wc_RsaFunctionNonBlock(in, inLen, out, outLen, type, key);
+        ret = wc_RsaFunctionNonBlock(in, inLen, out, outLen, type, key,
+            rng);
     }
     else
 #endif
@@ -6277,8 +6486,12 @@ int wc_RsaSetNonBlock(RsaKey* key, RsaNb* nb)
     if (key == NULL)
         return BAD_FUNC_ARG;
 
+    /* The old context may hold blinding values and ladder state. */
+    if ((key->nb != NULL) && (key->nb != nb)) {
+        ForceZero(key->nb, sizeof(RsaNb));
+    }
     if (nb) {
-        XMEMSET(nb, 0, sizeof(RsaNb));
+        ForceZero(nb, sizeof(RsaNb));
     }
 
     /* Allow nb == NULL to clear non-block mode */

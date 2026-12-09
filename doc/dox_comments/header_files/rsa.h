@@ -1563,12 +1563,15 @@ int wc_MakeRsaKey(RsaKey* key, int size, long e, WC_RNG* rng);
     is set it enables fast math based non-blocking exptmod, which splits the RSA
     function into many smaller operations.
     Enabled when WC_RSA_NONBLOCK is defined.
+    The context is zeroized when it is replaced, detached with nb == NULL or
+    when the key is freed with wc_FreeRsaKey, so it must stay valid until then.
 
     \return 0 Success
-    \return BAD_FUNC_ARG Returned if key or nb is null.
+    \return BAD_FUNC_ARG Returned if key is null.
 
     \param key The RSA key structure
-    \param nb The RSA non-blocking structure for this RSA key to use.
+    \param nb The RSA non-blocking structure for this RSA key to use, or NULL
+    to detach the current one.
 
     _Example_
     \code
@@ -1608,6 +1611,9 @@ int wc_RsaSetNonBlock(RsaKey* key, RsaNb* nb);
     microseconds. It uses a pre-computed table (see tfm.c exptModNbInst) along
     with the CPU speed in megahertz to determine if the next operation can be
     completed within the maximum blocking time provided.
+    The budget applies to the exponentiation steps; with RSA blinding, the
+    setup of the blinding values and the final unblinding each run in a
+    single call.
     Enabled when WC_RSA_NONBLOCK_TIME is defined.
 
     \return 0 Success

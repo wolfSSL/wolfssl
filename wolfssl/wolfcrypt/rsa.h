@@ -221,6 +221,12 @@ typedef struct RsaNb {
     defined(WOLFSSL_SP_SMALL) && !defined(WOLFSSL_SP_FAST_MODEXP)
     sp_rsa_ctx_t sp_ctx; /* SP non-block wrapper state */
 #endif
+#if defined(USE_FAST_MATH) && defined(WC_RSA_BLINDING) && \
+    !defined(WC_NO_RNG) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
+    mp_int rnd;      /* blinding value, raised to e across calls */
+    mp_int rndi;     /* blinding inverse held until the private op completes */
+    int blindState;  /* step of the blinded private op */
+#endif
 } RsaNb;
 #endif
 
