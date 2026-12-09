@@ -140,6 +140,7 @@ int test_internal_CheckVersion_DecisionCoverage(void);
 int test_record_size_preserves_build_msg_state(void);
 int test_record_size_cache_invalidated_on_renegotiation(void);
 int test_wolfSSL_get_shared_ciphers(void);
+int test_tls_cipher_list_explicit_with_defaults(void);
 int test_tls12_aesgcm_record_nonce_unique(void);
 int test_tls_param_flags_crl_check(void);
 int test_tls_hmac_inner_cid_decision_coverage(void);
@@ -256,6 +257,8 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls",                                                 \
             test_record_size_cache_invalidated_on_renegotiation),              \
         TEST_DECL_GROUP("tls", test_wolfSSL_get_shared_ciphers),               \
+        TEST_DECL_GROUP("tls",                                                 \
+            test_tls_cipher_list_explicit_with_defaults),                      \
         TEST_DECL_GROUP("tls", test_tls12_aesgcm_record_nonce_unique),         \
         TEST_DECL_GROUP("tls", test_tls_param_flags_crl_check),                \
         TEST_DECL_GROUP("tls", test_dhe_psk_max_premaster),                    \

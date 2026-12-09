@@ -35046,7 +35046,8 @@ ciphersuites introduced through the "bulk" ciphersuites.
 @return true on success, else false.
 */
 static int ParseCipherList(Suites* suites,
-        const char* list, ProtocolVersion version, int privateKeySz, byte side)
+        const char* list, ProtocolVersion version, int privateKeySz, byte side,
+        void* heap)
 {
     int       ret              = 0;
     int       idx              = 0;
@@ -35540,6 +35541,19 @@ static int ParseCipherList(Suites* suites,
     #endif
     #ifdef OPENSSL_EXTRA
         if (callInitSuites) {
+            int i;
+            int j;
+            int genSz;
+            WC_DECLARE_VAR(userSuites, byte, WOLFSSL_MAX_SUITE_SZ, heap);
+
+            /* InitSuites() writes the generated suites from offset 0, which
+             * would overwrite the explicitly named suites. Save them first. */
+            if (idx > 0) {
+                WC_ALLOC_VAR_EX(userSuites, byte, WOLFSSL_MAX_SUITE_SZ, heap,
+                    DYNAMIC_TYPE_TMP_BUFFER, return 0);
+                XMEMCPY(userSuites, suites->suites, (size_t)idx);
+            }
+
             suites->setSuites = 0; /* Force InitSuites */
             suites->hashSigAlgoSz = 0; /* Force InitSuitesHashSigAlgo call
                                         * inside InitSuites */
@@ -35551,13 +35565,41 @@ static int ParseCipherList(Suites* suites,
                        (word16)((haveSig & SIG_ANON) != 0),
                        (word16)haveNull, (word16)haveAES128,
                        (word16)haveSHA1, (word16)haveRC4, side);
-            /* Restore user ciphers ahead of defaults */
-            XMEMMOVE(suites->suites + idx, suites->suites,
-                    min(suites->suiteSz, WOLFSSL_MAX_SUITE_SZ-idx));
-            if ((word32)suites->suiteSz + idx > WOLFSSL_MAX_SUITE_SZ)
-                suites->suiteSz = WOLFSSL_MAX_SUITE_SZ;
-            else
-                suites->suiteSz += (word16)idx;
+
+            /* Drop generated suites that were also named explicitly, so each
+             * suite is listed once, as OpenSSL does. The renegotiation SCSV
+             * is dropped too: it is appended once below for the client. */
+            genSz = 0;
+            for (i = 0; i + 1 < (int)suites->suiteSz; i += 2) {
+            #ifdef HAVE_RENEGOTIATION_INDICATION
+                if (suites->suites[i] == CIPHER_BYTE &&
+                        suites->suites[i+1] ==
+                            TLS_EMPTY_RENEGOTIATION_INFO_SCSV) {
+                    continue;
+                }
+            #endif
+                for (j = 0; j < idx; j += 2) {
+                    if (userSuites[j] == suites->suites[i] &&
+                            userSuites[j+1] == suites->suites[i+1]) {
+                        break;
+                    }
+                }
+                if (j != idx)
+                    continue;
+                suites->suites[genSz++] = suites->suites[i];
+                suites->suites[genSz++] = suites->suites[i+1];
+            }
+
+            /* Explicit suites first, in configured order, then as many of the
+             * generated suites as fit. */
+            if (genSz > WOLFSSL_MAX_SUITE_SZ - idx)
+                genSz = WOLFSSL_MAX_SUITE_SZ - idx;
+            if (idx > 0) {
+                XMEMMOVE(suites->suites + idx, suites->suites, (size_t)genSz);
+                XMEMCPY(suites->suites, userSuites, (size_t)idx);
+                WC_FREE_VAR_EX(userSuites, heap, DYNAMIC_TYPE_TMP_BUFFER);
+            }
+            suites->suiteSz = (word16)(idx + genSz);
         }
         else
     #endif
@@ -35585,6 +35627,7 @@ static int ParseCipherList(Suites* suites,
 #ifdef NO_CERTS
     (void)privateKeySz;
 #endif
+    (void)heap;
 
     return ret;
 }
@@ -35595,6 +35638,7 @@ int SetCipherList_ex(const WOLFSSL_CTX* ctx, const WOLFSSL* ssl,
     ProtocolVersion version;
     int privateKeySz = 0;
     byte side;
+    void* heap;
 
     if (ctx != NULL) {
         version = ctx->method->version;
@@ -35616,7 +35660,10 @@ int SetCipherList_ex(const WOLFSSL_CTX* ctx, const WOLFSSL* ssl,
         return 0;
     }
 
-    return ParseCipherList(suites, list, version, privateKeySz, side);
+    /* Allocate from the heap of the object that owns the suites. */
+    heap = (ssl != NULL) ? ssl->heap : ctx->heap;
+
+    return ParseCipherList(suites, list, version, privateKeySz, side, heap);
 }
 
 int SetCipherList(const WOLFSSL_CTX* ctx, Suites* suites,
