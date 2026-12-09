@@ -3788,6 +3788,10 @@ typedef struct SNI {
     byte                       status;  /* Matching result  */
 #ifndef NO_WOLFSSL_SERVER
     byte                       options; /* Behavior options */
+#ifdef HAVE_SECURE_RENEGOTIATION
+    byte                       kept;    /* Not matched, only kept for the app */
+    struct SNI*                own;     /* Server's name, if not host_name */
+#endif
 #endif
     /* Ignore "nonstandard extension used : zero-sized array in struct/union"
      * MSVC warning */

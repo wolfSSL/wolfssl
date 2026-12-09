@@ -1843,6 +1843,9 @@ void TLSX_ResetResponses(WOLFSSL* ssl)
 #ifdef HAVE_ALPN
     ALPN* alpn;
 #endif
+#ifdef HAVE_SNI
+    SNI* sni;
+#endif
 
     for (extension = ssl->extensions; extension != NULL;
                                                   extension = extension->next) {
@@ -1867,6 +1870,14 @@ void TLSX_ResetResponses(WOLFSSL* ssl)
 #endif
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
     ssl->status_request_v2 = 0;
+#endif
+#ifdef HAVE_SNI
+    extension = TLSX_Find(ssl->extensions, TLSX_SERVER_NAME);
+    if (extension != NULL) {
+        for (sni = (SNI*)extension->data; sni != NULL; sni = sni->next) {
+            sni->status = WOLFSSL_SNI_NO_MATCH;
+        }
+    }
 #endif
 #ifdef WOLFSSL_SRTP
     ssl->dtlsSrtpId = 0;
@@ -2431,6 +2442,10 @@ static SNI* TLSX_SNI_New(byte type, const void* data, word16 size, void* heap)
 #ifndef NO_WOLFSSL_SERVER
     sni->options = 0;
     sni->status  = WOLFSSL_SNI_NO_MATCH;
+#ifdef HAVE_SECURE_RENEGOTIATION
+    sni->kept    = 0;
+    sni->own     = NULL;
+#endif
 #endif
 
     XSTRNCPY(sni->host_name, (const char*)data, size);
@@ -2443,6 +2458,9 @@ static SNI* TLSX_SNI_New(byte type, const void* data, word16 size, void* heap)
 static void TLSX_SNI_Free(SNI* sni, void* heap)
 {
     if (sni) {
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_WOLFSSL_SERVER)
+        XFREE(sni->own, heap, DYNAMIC_TYPE_TLSX);
+#endif
         XFREE(sni, heap, DYNAMIC_TYPE_TLSX);
     }
     (void)heap;
@@ -2560,8 +2578,12 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
     int cacheOnly = 0;
     int checkPublic = 0;
     SNI* sni = NULL;
+    const char* hostName = NULL;
     byte type;
     byte matched = 0;
+#ifdef HAVE_SECURE_RENEGOTIATION
+    SNI* own = NULL;
+#endif
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
     TLSX* echX = NULL;
     WOLFSSL_ECH* ech = NULL;
@@ -2667,18 +2689,25 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
             !(sni = TLSX_SNI_Find((SNI*)extension->data, type)))
         return 0; /* not using this type of SNI. */
 
+#ifdef HAVE_SECURE_RENEGOTIATION
+    /* A name that was only kept for the application is not one to match. */
+    if (IsSCR(ssl) && sni != NULL && sni->kept)
+        cacheOnly = 1;
+#endif
+
+    if (sni != NULL)
+        hostName = sni->host_name;
+#ifdef HAVE_SECURE_RENEGOTIATION
+    if (sni != NULL && sni->own != NULL)
+        hostName = sni->own->host_name;
+#endif
+
 #if defined(WOLFSSL_TLS13)
     /* Don't process the second ClientHello SNI extension if there
      * was problems with the first.
      */
-    if (!cacheOnly && sni != NULL && sni->status != WOLFSSL_SNI_NO_MATCH) {
-    #ifdef HAVE_SECURE_RENEGOTIATION
-        /* A renegotiation that offers it again gets the same answer. */
-        if (IsSCR(ssl) && sni->status != WOLFSSL_SNI_FORCE_KEEP)
-            TLSX_SetResponse(ssl, TLSX_SERVER_NAME);
-    #endif
+    if (!cacheOnly && sni != NULL && sni->status != WOLFSSL_SNI_NO_MATCH)
         return 0;
-    }
 #endif
 
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
@@ -2705,8 +2734,6 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
     if (!matched)
 #endif
     {
-        const char* hostName;
-        hostName = (sni != NULL) ? sni->host_name : NULL;
         matched = cacheOnly || (hostName != NULL &&
             XSTRLEN(hostName) == size &&
             XSTRNCMP(hostName, (const char*)input + offset, size) == 0);
@@ -2722,6 +2749,7 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
             (sni != NULL && (sni->options & WOLFSSL_SNI_ANSWER_ON_MISMATCH))) {
         int matchStat;
         int r;
+        byte options = (sni != NULL) ? sni->options : 0;
         TLSX** writeList = &ssl->extensions;
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
         /* install onto ech->extensions if the public name was matched */
@@ -2729,10 +2757,25 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
             writeList = &ech->extensions;
 #endif
 
+#ifdef HAVE_SECURE_RENEGOTIATION
+        /* A renegotiation still has to match against the server's own name. */
+        if (!matched) {
+            /* + 1 copies the terminator, gcc 11 rejects a copy without it */
+            own = TLSX_SNI_New(type, hostName,
+                (word16)(XSTRLEN(hostName) + 1), ssl->heap);
+            if (own == NULL)
+                return MEMORY_E;
+        }
+#endif
+
         r = TLSX_UseSNI(writeList, type, input + offset, size, ssl->heap);
 
-        if (r != WOLFSSL_SUCCESS)
+        if (r != WOLFSSL_SUCCESS) {
+#ifdef HAVE_SECURE_RENEGOTIATION
+            TLSX_SNI_Free(own, ssl->heap);
+#endif
             return r; /* throws error. */
+        }
 
         if (cacheOnly) {
             WOLFSSL_MSG("Forcing storage of SNI, Fake match");
@@ -2748,6 +2791,16 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
         }
 
         TLSX_SNI_SetStatus(*writeList, type, (byte)matchStat);
+        /* The stored name replaced the one these were set on. */
+        TLSX_SNI_SetOptions(*writeList, type, options);
+#ifdef HAVE_SECURE_RENEGOTIATION
+        extension = TLSX_Find(*writeList, TLSX_SERVER_NAME);
+        sni = TLSX_SNI_Find(extension ? (SNI*)extension->data : NULL, type);
+        if (sni != NULL) {
+            sni->kept = (byte)cacheOnly;
+            sni->own = own;
+        }
+#endif
 
         if (!cacheOnly)
             TLSX_SetResponseInList(*writeList, TLSX_SERVER_NAME);

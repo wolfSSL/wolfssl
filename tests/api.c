@@ -50284,6 +50284,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_scr_no_renegotiation_option),
     TEST_DECL_GROUP("tls", test_scr_ems),
     TEST_DECL_GROUP("tls", test_scr_offered_ext),
+    TEST_DECL_GROUP("tls", test_scr_sni),
     TEST_DECL_GROUP("tls", test_scr_encrypt_then_mac),
     TEST_DECL_GROUP("tls", test_scr_status_request_v2),
     TEST_DECL(test_helloRequest_no_renegotiation_option),
