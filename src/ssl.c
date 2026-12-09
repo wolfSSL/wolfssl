@@ -6858,6 +6858,13 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
     #if defined(HAVE_TLS_EXTENSIONS) && !defined(NO_TLS)
         TLSX_FreeAll(ssl->extensions, ssl->heap);
         ssl->extensions = NULL;
+        /* The peer's acknowledgements of the requests just freed. */
+      #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+        ssl->status_request = 0;
+      #endif
+      #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+        ssl->status_request_v2 = 0;
+      #endif
       #if defined(HAVE_SECURE_RENEGOTIATION) \
        || defined(HAVE_SERVER_RENEGOTIATION_INFO)
         ssl->secure_renegotiation = NULL;
