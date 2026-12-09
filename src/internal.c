@@ -28032,13 +28032,15 @@ static int DoChangeCipherSpecTls12(WOLFSSL* ssl)
 /* Process a received ChangeCipherSpec record. */
 static int DoProcessChangeCipherSpec(WOLFSSL* ssl)
 {
+    int ret = 0;
+
     WOLFSSL_MSG("got CHANGE CIPHER SPEC");
     #if defined(WOLFSSL_CALLBACKS) || defined(OPENSSL_EXTRA)
         if (ssl->hsInfoOn)
             AddPacketName(ssl, "ChangeCipher");
         /* add record header back on info */
         if (ssl->toInfoOn) {
-            int ret = AddPacketInfo(ssl, "ChangeCipher",
+            ret = AddPacketInfo(ssl, "ChangeCipher",
                 change_cipher_spec,
                 ssl->buffers.inputBuffer.buffer +
                 ssl->buffers.inputBuffer.idx,
@@ -28057,10 +28059,21 @@ static int DoProcessChangeCipherSpec(WOLFSSL* ssl)
 #endif
 
 #ifndef WOLFSSL_NO_TLS12
-    return DoChangeCipherSpecTls12(ssl);
-#else
-    return 0;
+    ret = DoChangeCipherSpecTls12(ssl);
+#ifdef WOLFSSL_EXTRA_ALERTS
+    if (ret != 0 && !ssl->options.dtls) {
+        int alertRet;
+
+        if (ret == WC_NO_ERR_TRACE(LENGTH_ERROR))
+            alertRet = SendAlert(ssl, alert_fatal, unexpected_message);
+        else
+            alertRet = SendFatalAlertOnly(ssl, ret);
+        if (alertRet == WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+            ret = SOCKET_ERROR_E;
+    }
 #endif
+#endif
+    return ret;
 }
 
 /* Process a received alert record. */

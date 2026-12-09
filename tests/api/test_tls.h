@@ -50,6 +50,8 @@ int test_tls_certreq_order(void);
 int test_tls12_certreq_odd_sigalgs(void);
 int test_tls12_bad_cv_sig_alg(void);
 int test_tls12_no_null_compression(void);
+int test_tls12_bad_ccs_alert(void);
+int test_dtls12_bad_ccs_no_alert(void);
 int test_tls12_ec_point_formats_no_uncompressed(void);
 int test_tls12_ec_point_formats_no_uncompressed_non_ecc(void);
 int test_tls_fallback_scsv(void);
@@ -174,6 +176,8 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_tls12_certreq_odd_sigalgs),                \
         TEST_DECL_GROUP("tls", test_tls12_bad_cv_sig_alg),                     \
         TEST_DECL_GROUP("tls", test_tls12_no_null_compression),                \
+        TEST_DECL_GROUP("tls", test_tls12_bad_ccs_alert),                      \
+        TEST_DECL_GROUP("tls", test_dtls12_bad_ccs_no_alert),                  \
         TEST_DECL_GROUP("tls", test_tls12_ec_point_formats_no_uncompressed),   \
         TEST_DECL_GROUP("tls",                                                 \
             test_tls12_ec_point_formats_no_uncompressed_non_ecc),             \
