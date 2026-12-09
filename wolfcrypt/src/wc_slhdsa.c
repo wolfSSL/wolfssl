@@ -8950,6 +8950,31 @@ int wc_SlhDsaKey_Init_label(SlhDsaKey* key, enum SlhDsaParam param,
 }
 #endif /* WOLF_PRIVATE_KEY_ID */
 
+#ifdef WOLFSSL_SLHDSA_SHA2
+/* Free the SHA-2 working hash objects; the PK.seed midstates are kept. */
+static void slhdsakey_free_sha2_work(SlhDsaKey* key)
+{
+    if (key->hash.sha2.sha256_inited) {
+        wc_Sha256Free(&key->hash.sha2.sha256);
+        key->hash.sha2.sha256_inited = 0;
+    }
+    if (key->hash.sha2.sha256_2_inited) {
+        wc_Sha256Free(&key->hash.sha2.sha256_2);
+        key->hash.sha2.sha256_2_inited = 0;
+    }
+#ifdef WC_SLHDSA_NEED_SHA512
+    if (key->hash.sha2.sha512_inited) {
+        wc_Sha512Free(&key->hash.sha2.sha512);
+        key->hash.sha2.sha512_inited = 0;
+    }
+    if (key->hash.sha2.sha512_2_inited) {
+        wc_Sha512Free(&key->hash.sha2.sha512_2);
+        key->hash.sha2.sha512_2_inited = 0;
+    }
+#endif
+}
+#endif /* WOLFSSL_SLHDSA_SHA2 */
+
 /* Free the SLH-DSA key.
  *
  * @param [in] key  SLH-DSA key. Cannot be used after this call.
@@ -8974,27 +8999,12 @@ void wc_SlhDsaKey_Free(SlhDsaKey* key)
 #ifdef WOLFSSL_SLHDSA_SHA2
         if (SLHDSA_IS_SHA2(key->params->param)) {
             /* Dispose of the SHA2 hash objects. */
-            if (key->hash.sha2.sha256_inited) {
-                wc_Sha256Free(&key->hash.sha2.sha256);
-                key->hash.sha2.sha256_inited = 0;
-            }
-            if (key->hash.sha2.sha256_2_inited) {
-                wc_Sha256Free(&key->hash.sha2.sha256_2);
-                key->hash.sha2.sha256_2_inited = 0;
-            }
+            slhdsakey_free_sha2_work(key);
             if (key->hash.sha2.sha256_mid_inited) {
                 wc_Sha256Free(&key->hash.sha2.sha256_mid);
                 key->hash.sha2.sha256_mid_inited = 0;
             }
         #ifdef WC_SLHDSA_NEED_SHA512
-            if (key->hash.sha2.sha512_inited) {
-                wc_Sha512Free(&key->hash.sha2.sha512);
-                key->hash.sha2.sha512_inited = 0;
-            }
-            if (key->hash.sha2.sha512_2_inited) {
-                wc_Sha512Free(&key->hash.sha2.sha512_2);
-                key->hash.sha2.sha512_2_inited = 0;
-            }
             if (key->hash.sha2.sha512_mid_inited) {
                 wc_Sha512Free(&key->hash.sha2.sha512_mid);
                 key->hash.sha2.sha512_mid_inited = 0;
@@ -9118,10 +9128,7 @@ static void slhdsakey_wipe_secret_hash(SlhDsaKey* key)
 #ifdef WOLFSSL_SLHDSA_SHA2
     if (SLHDSA_IS_SHA2(key->params->param)) {
         ForceZero(key->sha2Digest, sizeof(key->sha2Digest));
-        if (key->hash.sha2.sha256_inited) {
-            wc_Sha256Free(&key->hash.sha2.sha256);
-            key->hash.sha2.sha256_inited = 0;
-        }
+        slhdsakey_free_sha2_work(key);
     }
     #ifndef WOLFSSL_SLHDSA_NO_SHAKE
     else
