@@ -50283,6 +50283,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_scr_resumed_different_cert),
     TEST_DECL(test_scr_no_renegotiation_option),
     TEST_DECL_GROUP("tls", test_scr_ems),
+    TEST_DECL_GROUP("tls", test_scr_offered_ext),
     TEST_DECL(test_helloRequest_no_renegotiation_option),
     TEST_DECL(test_helloRequest_advertise_only_refused),
     TEST_DECL(test_tls13_hrr_cipher_suite_mismatch),

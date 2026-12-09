@@ -1833,6 +1833,116 @@ void TLSX_SetResponse(WOLFSSL* ssl, TLSX_Type type)
 }
 #endif
 
+#ifdef HAVE_SECURE_RENEGOTIATION
+/** Forget what the previous handshake negotiated. A server then answers only
+ *  extensions in the renegotiation ClientHello (RFC 5246 7.4.1.4), and a client
+ *  uses only those in the ServerHello. */
+void TLSX_ResetResponses(WOLFSSL* ssl)
+{
+    TLSX* extension;
+#ifdef HAVE_ALPN
+    ALPN* alpn;
+#endif
+
+    for (extension = ssl->extensions; extension != NULL;
+                                                  extension = extension->next) {
+        extension->resp = 0;
+    }
+
+#ifdef HAVE_ALPN
+    XFREE(ssl->alpn_peer_requested, ssl->heap, DYNAMIC_TYPE_ALPN);
+    ssl->alpn_peer_requested = NULL;
+    ssl->alpn_peer_requested_length = 0;
+    extension = TLSX_Find(ssl->extensions, TLSX_APPLICATION_LAYER_PROTOCOL);
+    if (extension != NULL) {
+        for (alpn = (ALPN*)extension->data; alpn != NULL; alpn = alpn->next)
+            alpn->negotiated = 0;
+    }
+#endif
+#ifdef HAVE_MAX_FRAGMENT
+    ssl->options.gotMaxFragment = 0;
+#endif
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+    ssl->status_request = 0;
+#endif
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+    ssl->status_request_v2 = 0;
+#endif
+#ifdef WOLFSSL_SRTP
+    ssl->dtlsSrtpId = 0;
+#endif
+#ifdef HAVE_RPK
+    ssl->options.rpkState.received_ClientCertTypeCnt = 0;
+    ssl->options.rpkState.received_ServerCertTypeCnt = 0;
+    /* A client has already sent its offer. */
+    if (ssl->options.side == WOLFSSL_SERVER_END) {
+        ssl->options.rpkState.sending_ClientCertTypeCnt = 0;
+        ssl->options.rpkState.sending_ServerCertTypeCnt = 0;
+    }
+#endif
+}
+#endif /* HAVE_SECURE_RENEGOTIATION */
+
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_WOLFSSL_SERVER)
+#if defined(HAVE_SESSION_TICKET) || defined(HAVE_TRUNCATED_HMAC) || \
+    defined(WOLFSSL_DTLS_CID)
+/* Whether the server answers the extension in its ServerHello. */
+static int TLSX_HasResponse(const WOLFSSL* ssl, TLSX_Type type)
+{
+    const TLSX* extension = TLSX_Find(ssl->extensions, type);
+
+    return extension != NULL && extension->resp;
+}
+#endif
+
+/** Settle what a renegotiation ClientHello no longer offers.
+ *
+ *  Returns EXT_MISSING when the connection cannot go on without it. */
+int TLSX_CheckRenegotiation(WOLFSSL* ssl)
+{
+    int ret = 0;
+
+#ifdef HAVE_SESSION_TICKET
+    if (ssl->options.createTicket &&
+                                  !TLSX_HasResponse(ssl, TLSX_SESSION_TICKET)) {
+        ssl->options.createTicket = 0;
+        ssl->options.useTicket = 0;
+    }
+#endif
+
+    /* The record layer cannot stop using these mid-connection. */
+#ifdef HAVE_TRUNCATED_HMAC
+    if (ssl->truncated_hmac && !TLSX_HasResponse(ssl, TLSX_TRUNCATED_HMAC)) {
+        WOLFSSL_MSG("Renegotiation ClientHello dropped truncated_hmac");
+        ret = EXT_MISSING;
+    }
+#endif
+#ifdef WOLFSSL_DTLS_CID
+    if (DtlsCIDIsNegotiated(ssl) &&
+                                  !TLSX_HasResponse(ssl, TLSX_CONNECTION_ID)) {
+        WOLFSSL_MSG("Renegotiation ClientHello dropped connection_id");
+        ret = EXT_MISSING;
+    }
+#endif
+
+    (void)ssl;
+
+    return ret;
+}
+#endif /* HAVE_SECURE_RENEGOTIATION && !NO_WOLFSSL_SERVER */
+
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_MAX_FRAGMENT)
+/** Lift the fragment limit if a renegotiation to a new session dropped it. Only
+ *  at its end, as records up to the key change still have to keep to it. */
+void TLSX_EndRenegotiation(WOLFSSL* ssl)
+{
+    if (ssl->session->mfl != 0 && !ssl->options.gotMaxFragment) {
+        ssl->max_fragment = MAX_RECORD_SIZE;
+        ssl->session->mfl = 0;
+    }
+}
+#endif
+
 /******************************************************************************/
 /* Application-Layer Protocol Negotiation                                     */
 /******************************************************************************/
@@ -2561,8 +2671,14 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
     /* Don't process the second ClientHello SNI extension if there
      * was problems with the first.
      */
-    if (!cacheOnly && sni != NULL && sni->status != WOLFSSL_SNI_NO_MATCH)
+    if (!cacheOnly && sni != NULL && sni->status != WOLFSSL_SNI_NO_MATCH) {
+    #ifdef HAVE_SECURE_RENEGOTIATION
+        /* A renegotiation that offers it again gets the same answer. */
+        if (IsSCR(ssl) && sni->status != WOLFSSL_SNI_FORCE_KEEP)
+            TLSX_SetResponse(ssl, TLSX_SERVER_NAME);
+    #endif
         return 0;
+    }
 #endif
 
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
@@ -3363,6 +3479,9 @@ static int TLSX_MFL_Parse(WOLFSSL* ssl, const byte* input, word16 length,
     if (ssl->session != NULL) {
         ssl->session->mfl = *input;
     }
+#ifdef HAVE_SECURE_RENEGOTIATION
+    ssl->options.gotMaxFragment = 1;
+#endif
 
 #ifndef NO_WOLFSSL_SERVER
     if (isRequest) {
@@ -7118,6 +7237,14 @@ static int TLSX_SessionTicket_Parse(WOLFSSL* ssl, const byte* input,
 #ifdef HAVE_SECURE_RENEGOTIATION
         if (IsSCR(ssl)) {
             WOLFSSL_MSG("Client sent session ticket during SCR. Ignoring.");
+            /* Issue a new one if this connection has before. */
+            if (TLSX_Find(ssl->extensions, TLSX_SESSION_TICKET) != NULL &&
+                    ssl->ctx->ticketEncCb != NULL &&
+                    !ssl->options.noTicketTls12) {
+                TLSX_SetResponse(ssl, TLSX_SESSION_TICKET);
+                ssl->options.createTicket = 1;
+                ssl->options.useTicket    = 1;
+            }
             return 0;
         }
 #endif

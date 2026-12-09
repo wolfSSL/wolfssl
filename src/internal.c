@@ -22376,6 +22376,10 @@ int DoFinished(WOLFSSL* ssl, const byte* input, word32* inOutIdx, word32 size,
         ssl->cbmode = WOLFSSL_CB_MODE_WRITE;
         ssl->options.clientState = CLIENT_FINISHED_COMPLETE;
 #endif
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_MAX_FRAGMENT)
+        if (sniff == NO_SNIFF && !ssl->options.resuming && IsSCR(ssl))
+            TLSX_EndRenegotiation(ssl);
+#endif
         /* The server is authenticated only now, so this is the first point at
          * which the session may be cached (a full handshake, or a resumption
          * that renewed the ticket, from RFC 5246 Section 7.2.2). */
@@ -30389,6 +30393,10 @@ int SendFinished(WOLFSSL* ssl)
         /* Client side is cached by DoFinished(), which is the first point at
          * which the server Finished has been verified. */
         if (ssl->options.side == WOLFSSL_SERVER_END) {
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_MAX_FRAGMENT)
+            if (IsSCR(ssl))
+                TLSX_EndRenegotiation(ssl);
+#endif
             /* Mark the handshake done before the info callback so the
              * callback (e.g. on WOLFSSL_CB_HANDSHAKE_DONE) can use APIs that
              * require a completed handshake, such as
@@ -38675,6 +38683,10 @@ static int IsTls13CipherSuite(byte first, byte second)
 
         *inOutIdx = i;
 
+#ifdef HAVE_SECURE_RENEGOTIATION
+        if (IsSCR(ssl))
+            TLSX_ResetResponses(ssl);
+#endif
 #ifdef HAVE_TLS_EXTENSIONS
         if ( (i - begin) < helloSz) {
             if (TLSX_SupportExtensions(ssl)) {
@@ -45396,6 +45408,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         keepEMS = (byte)(IsSCR(ssl) && ssl->options.haveEMS);
         ssl->options.haveEMS = 0;
 #endif
+#ifdef HAVE_SECURE_RENEGOTIATION
+        if (IsSCR(ssl))
+            TLSX_ResetResponses(ssl);
+#endif
 #ifdef HAVE_SESSION_TICKET
         /* Only this ClientHello may set them, in TLSX_SessionTicket_Parse(),
          * which ignores the extension during SCR - so an SCR hello inherits
@@ -46042,6 +46058,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             WOLFSSL_MSG("Renegotiation ClientHello missing renegotiation_info");
             SendAlert(ssl, alert_fatal, handshake_failure);
             ret = SECURE_RENEGOTIATION_E;
+            goto out;
+        }
+        if (IsSCR(ssl) && (ret = TLSX_CheckRenegotiation(ssl)) != 0) {
+            SendAlert(ssl, alert_fatal, handshake_failure);
             goto out;
         }
 #endif /* HAVE_SECURE_RENEGOTIATION */
