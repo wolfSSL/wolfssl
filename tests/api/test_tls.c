@@ -11417,7 +11417,13 @@ int test_internal_CheckVersion_DecisionCoverage(void)
     pv.minor = DTLS_MINOR;
     /* cond2 T / cond3 F: dtls, pv.minor <= minDowngrade */
     ssl->options.minDowngrade = DTLS_MINOR;
+#ifdef NO_OLD_TLS
+    /* NO_OLD_TLS compiles the DTLS 1.0 arm out of DtlsMaskAllowedMinor(),
+     * so the version-mask check in CheckVersion() rejects DTLS 1.0 here. */
+    ExpectIntEQ(CheckVersion(ssl, pv), VERSION_ERROR);
+#else
     ExpectIntEQ(CheckVersion(ssl, pv), 0);
+#endif
     /* cond3 T: dtls, pv.minor > minDowngrade (reset version: the
      * previous call downgraded it) */
     ssl->version.minor = DTLSv1_2_MINOR;
@@ -11456,10 +11462,12 @@ int test_internal_CheckVersion_DecisionCoverage(void)
     ssl->version.minor = DTLSv1_2_MINOR;
     pv.major = DTLS_MAJOR;
     pv.minor = DTLSv1_2_MINOR;
-    /* cond0 F: dtls on -> whole block skipped */
+    /* cond0 F: dtls on -> whole block skipped. Use NO_TLSv1_1, not
+     * NO_TLSv1_2: with dtls on, the NO_TLSv1_2 bit makes the DTLS
+     * version-mask check in CheckVersion() reject DTLSv1_2. */
     ssl->options.dtls = 1;
     ssl->options.downgrade = 1;
-    ssl->options.mask = WOLFSSL_OP_NO_TLSv1_2;
+    ssl->options.mask = WOLFSSL_OP_NO_TLSv1_1;
     ExpectIntEQ(CheckVersion(ssl, pv), 0);
     /* cond0 T / cond1 F: not dtls, downgrade off */
     ssl->options.dtls = 0;
