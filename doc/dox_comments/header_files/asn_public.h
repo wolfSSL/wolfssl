@@ -4053,8 +4053,10 @@ void wc_InitDecodedCert(struct DecodedCert* cert,
 
     \param cert Pointer to an initialized DecodedCert object.
     \param type Type of certificate. See the CertType enum in asn_public.h.
-    \param verify Flag that, if set, indicates the user wants to verify the
-    validity of the certificate.
+    \param verify Verification mode from enum VerifyType in asn.h. Use
+    NO_VERIFY to parse only or VERIFY for normal verification.
+    VERIFY_SKIP_PATHLEN defers path length checks to the caller, which must
+    enforce them on the completed chain.
     \param cm An optional pointer to a CertificateManager. Can be NULL.
 
     _Example_

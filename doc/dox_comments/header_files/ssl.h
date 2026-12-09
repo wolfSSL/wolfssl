@@ -6871,21 +6871,36 @@ int wolfSSL_X509_get_signature(WOLFSSL_X509* x509, unsigned char* buf, int* bufS
 /*!
     \ingroup CertsKeys
 
-    \brief This function adds a certificate to the WOLFSSL_X509_STRE structure.
+    \brief Adds a certificate to a WOLFSSL_X509_STORE.
 
-    \return SSL_SUCCESS If certificate is added successfully.
-    \return SSL_FATAL_ERROR: If certificate is not added successfully.
+    The store loads a self-issued certificate as a trust anchor. A certificate
+    is self-issued when its issuer and subject names have identical DER
+    encodings. A difference in case or string type changes the encoding.
+
+    A standalone store created by wolfSSL_X509_STORE_new() keeps other
+    certificates as intermediates. With WOLFSSL_PARTIAL_CHAIN
+    (X509_V_FLAG_PARTIAL_CHAIN), verification can end at an intermediate
+    added to the store. Intermediates supplied only to
+    wolfSSL_X509_STORE_CTX_init() remain untrusted.
+
+    The default store of a WOLFSSL_CTX loads each added certificate as a CA.
+    Calling wolfSSL_CTX_set_cert_store() also loads the store's existing
+    intermediates into the certificate manager and gives subsequent additions
+    the same behavior.
+
+    \return WOLFSSL_SUCCESS on success.
+    \return WOLFSSL_FATAL_ERROR on failure.
 
     \param store certificate store to add the certificate to.
-    \param x509 certificate to add.
+    \param x509 Certificate to add. The caller retains its reference and
+    should release it with wolfSSL_X509_free() when finished.
 
     _Example_
     \code
-    WOLFSSL_X509_STORE* str;
-    WOLFSSL_X509* x509;
-    int ret;
-    ret = wolfSSL_X509_STORE_add_cert(str, x509);
-    //check ret value
+    // store is an initialized store and x509 is a decoded certificate.
+    if (wolfSSL_X509_STORE_add_cert(store, x509) != WOLFSSL_SUCCESS) {
+        return WOLFSSL_FATAL_ERROR;
+    }
     \endcode
 
     \sa wolfSSL_X509_free
