@@ -21001,6 +21001,13 @@ static int ProcessPeerCertLeafErr(WOLFSSL* ssl, ProcPeerCertArgs* args,
      * callback already gave its verdict. */
     if (args->fatal || UsingChainVerifyCb(ssl))
         return err;
+#ifdef OPENSSL_ALL
+    /* The cert verify callback replaces verification of the whole
+     * certificate, so it is not asked once per error: TLS_ASYNC_FINALIZE asks
+     * it once, about the first error. */
+    if (ssl->ctx->verifyCertCb != NULL)
+        return CrlErrWaived(ssl, err) ? 0 : err;
+#endif
 
     ret = DoVerifyCallback(SSL_CM(ssl), ssl, err, args);
     if (CrlErrWaived(ssl, ret))
