@@ -624,10 +624,11 @@ int wolfSSL_CertManagerLoadCABufferType(WOLFSSL_CERT_MANAGER* cm,
         tmp->cm = cm;
 
 #ifdef WOLFSSL_CHAIN_CA_DATES
-        /* A chain CA is inserted as a chain CA, with its dates. Other
-         * types stay on the old path: AddCA() accepts a certificate that
-         * is not a CA only for WOLFSSL_USER_CA, and the type is set after. */
-        if (type == WOLFSSL_CHAIN_CA)
+        /* A chain CA is inserted as a chain CA, with its dates. A
+         * temporary CA is inserted as a temporary CA. AddCA() as
+         * WOLFSSL_USER_CA would promote an existing chain CA, and that
+         * promotion would remain if the parse below fails. */
+        if (type == WOLFSSL_CHAIN_CA || type == WOLFSSL_TEMP_CA)
             tmp->loadCaType = (byte)type;
 #endif
         /* Load certificate buffer. */
@@ -3683,6 +3684,13 @@ int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
          * A tighter name constraint must not be left behind on the old
          * signer when the new dates are stored. */
         ret = cm_chain_ca_auth_same(signer, cert) ? 1 : 2;
+#if !defined(HAVE_OCSP) && !defined(HAVE_CRL) && \
+    !defined(WOLFSSL_AKID_NAME) && defined(IGNORE_NAME_CONSTRAINTS)
+        /* This build stores no issuer name and no issuer key. A
+         * cross-signed certificate must not replace the stored dates. */
+        if (ret == 1)
+            ret = 2;
+#endif
     }
     wc_UnLockMutex(&cm->caLock);
 
