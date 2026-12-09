@@ -20527,6 +20527,67 @@ int test_tls13_cks_alt_key_ctx_check(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DUAL_ALG_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(TEST_HAVE_SECP256R1) && defined(USE_CERT_BUFFERS_256)
+#define TEST_TLS13_CKS_ENFORCE
+
+/* Runs one handshake and checks the client's error, expErr 0 for success.
+ * forcedCks makes the server answer with that CKS value even when not asked. */
+static int test_tls13_cks_handshake(method_provider method_c,
+    method_provider method_s, byte* cks, word16 cksSz, byte* forcedCks,
+    int expErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    if (cks != NULL) {
+        ExpectIntEQ(wolfSSL_UseCKS(ssl_c, cks, cksSz), WOLFSSL_SUCCESS);
+    }
+    if (forcedCks != NULL) {
+        ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl_s, ecc_key_der_256,
+            sizeof_ecc_key_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(TLSX_CKS_Parse(ssl_s, forcedCks, 1, &ssl_s->extensions),
+            0);
+    }
+    if (expErr == 0) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(ssl_c->error, expErr);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A client that sent no CKS gets CKS = ALTERNATIVE from the server and has to
+ * abort with UNSUPPORTED_EXTENSION (RFC 8446 4.2). */
+int test_tls13_cks_unsolicited(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_CKS_ENFORCE
+    byte alt = WOLFSSL_CKS_SIGSPEC_ALTERNATIVE;
+
+    ExpectIntEQ(test_tls13_cks_handshake(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, NULL, 0, &alt,
+        WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION)), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A TLS 1.3 ECDSA SignatureScheme names a curve as well as a hash
  * (RFC 8446 4.4.3), so the receiver must check the peer key's curve against
  * the announced scheme. Both directions are covered: the server's

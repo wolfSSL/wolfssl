@@ -12551,6 +12551,13 @@ int TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
 
     (void) extensions;
 
+    /* RFC 8446 4.2: a client aborts on an extension it did not offer. */
+    if (!wolfSSL_is_server(ssl) &&
+            TLSX_CheckUnsupportedExtension(ssl, TLSX_CKS)) {
+        WOLFSSL_MSG("CKS extension was not offered");
+        return TLSX_HandleUnsupportedExtension(ssl);
+    }
+
     /* Validating the input. A well-formed CKS list carries at most one of each
      * valid specifier, so reject anything longer than WOLFSSL_MAX_CKS_SIGSPEC_SZ
      * to bound the peerSigSpec allocation below. */

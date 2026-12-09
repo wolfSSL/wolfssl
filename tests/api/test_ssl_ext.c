@@ -36,6 +36,7 @@
 #include <wolfssl/openssl/evp.h>
 #include <wolfssl/openssl/hmac.h>
 
+#include <tests/api/api.h>
 #include <tests/utils.h>
 #include <tests/api/test_ssl_ext.h>
 
@@ -1434,6 +1435,13 @@ int test_wolfSSL_CTX_set_alpn_protos_inval_ext(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_CERTS) && \
+    defined(HAVE_ECC) && !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 256 && defined(USE_CERT_BUFFERS_256)
+#define TEST_CKS_PARSE_SERVER
+#endif
+
 /* Test parsing the dual algorithm certificate key share signature specifiers.
  *
  * An over-long list is rejected even when every specifier in it is valid.
@@ -1444,24 +1452,40 @@ int test_wolfSSL_dual_alg_cks_parse_ext(void)
 {
     EXPECT_DECLS;
 #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_TLS13) && \
-    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    !defined(NO_TLS)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL*     ssl = NULL;
+    byte         value;
+#ifdef TEST_CKS_PARSE_SERVER
     byte         oversized[WOLFSSL_MAX_CKS_SIGSPEC_SZ + 1];
     byte         huge[64];
     byte         maxValid[WOLFSSL_MAX_CKS_SIGSPEC_SZ];
-    byte         value;
+#endif
 
+#ifndef NO_WOLFSSL_CLIENT
+    /* A client that did not offer CKS rejects it before reading the list. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    value = WOLFSSL_CKS_SIGSPEC_EXTERNAL;
+    ExpectIntEQ(TLSX_CKS_Parse(ssl, &value, 1, &ssl->extensions),
+        WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    wolfSSL_free(ssl);
+    ssl = NULL;
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
+
+#ifdef TEST_CKS_PARSE_SERVER
     /* An oversized list made entirely of valid specifiers still needs to be
      * rejected, so fill the buffers with a valid value. */
     XMEMSET(oversized, WOLFSSL_CKS_SIGSPEC_NATIVE, sizeof(oversized));
     XMEMSET(huge, WOLFSSL_CKS_SIGSPEC_NATIVE, sizeof(huge));
-    maxValid[0] = WOLFSSL_CKS_SIGSPEC_BOTH;
-    maxValid[1] = WOLFSSL_CKS_SIGSPEC_ALTERNATIVE;
-    maxValid[2] = WOLFSSL_CKS_SIGSPEC_NATIVE;
 
-    /* A client reaches the allocation path without needing an alt key. */
-    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_buffer(ctx, ecc_key_der_256,
+        sizeof_ecc_key_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_buffer(ctx, serv_ecc_der_256,
+        sizeof_serv_ecc_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
     /* A zero length list is rejected. */
@@ -1482,13 +1506,23 @@ int test_wolfSSL_dual_alg_cks_parse_ext(void)
     ExpectIntEQ(TLSX_CKS_Parse(ssl, &value, 1, &ssl->extensions),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
-    /* A well-formed list at the maximum length is accepted, so the cap does not
-     * break legitimate peers (the example client sends all three specifiers). */
+    /* A well-formed list at the maximum length is copied by a server with an
+     * alt key, so the cap does not break the example client's three values. */
+    maxValid[0] = WOLFSSL_CKS_SIGSPEC_BOTH;
+    maxValid[1] = WOLFSSL_CKS_SIGSPEC_ALTERNATIVE;
+    maxValid[2] = WOLFSSL_CKS_SIGSPEC_NATIVE;
+    ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl, ecc_key_der_256,
+        sizeof_ecc_key_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
     ExpectIntEQ(TLSX_CKS_Parse(ssl, maxValid, (word16)sizeof(maxValid),
         &ssl->extensions), 0);
+    ExpectIntEQ(ssl->peerSigSpecSz, sizeof(maxValid));
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+#endif
+    (void)ctx;
+    (void)ssl;
+    (void)value;
 #endif
     return EXPECT_RESULT();
 }
