@@ -9186,8 +9186,20 @@ static int crypto_ex_cb_new(CRYPTO_EX_cb_ctx** dst, long ctx_l, void* ctx_ptr,
         WOLFSSL_CRYPTO_EX_new* new_func, WOLFSSL_CRYPTO_EX_dup* dup_func,
         WOLFSSL_CRYPTO_EX_free* free_cb)
 {
-    CRYPTO_EX_cb_ctx* new_ctx = (CRYPTO_EX_cb_ctx*)XMALLOC(
-            sizeof(CRYPTO_EX_cb_ctx), NULL, DYNAMIC_TYPE_OPENSSL);
+    CRYPTO_EX_cb_ctx* new_ctx;
+    int cnt = 0;
+
+    /* Find the end of the list. Each callback holds one index, so never
+     * add more than MAX_EX_DATA of them. */
+    while (*dst != NULL) {
+        dst = &(*dst)->next;
+        cnt++;
+    }
+    if (cnt >= MAX_EX_DATA)
+        return WOLFSSL_FATAL_ERROR;
+
+    new_ctx = (CRYPTO_EX_cb_ctx*)XMALLOC(sizeof(CRYPTO_EX_cb_ctx), NULL,
+            DYNAMIC_TYPE_OPENSSL);
     if (new_ctx == NULL)
         return WOLFSSL_FATAL_ERROR;
     new_ctx->ctx_l = ctx_l;
@@ -9196,9 +9208,6 @@ static int crypto_ex_cb_new(CRYPTO_EX_cb_ctx** dst, long ctx_l, void* ctx_ptr,
     new_ctx->free_func = free_cb;
     new_ctx->dup_func = dup_func;
     new_ctx->next = NULL;
-    /* Push to end of list */
-    while (*dst != NULL)
-        dst = &(*dst)->next;
     *dst = new_ctx;
     return 0;
 }
@@ -9238,8 +9247,17 @@ int crypto_ex_cb_dup_data(const WOLFSSL_CRYPTO_EX_DATA *in,
                     cb_ctx->ctx_ptr)) {
                 return WOLFSSL_FAILURE;
             }
-            wolfSSL_CRYPTO_set_ex_data(out, idx, ptr);
+            if (wolfSSL_CRYPTO_set_ex_data(out, idx, ptr) !=
+                    WOLFSSL_SUCCESS) {
+                return WOLFSSL_FAILURE;
+            }
         }
+    }
+    /* crypto_ex_cb_new never adds more than MAX_EX_DATA callbacks, so
+     * callbacks left over mean the list is corrupt. */
+    if (cb_ctx != NULL) {
+        WOLFSSL_MSG("More ex_data callbacks than MAX_EX_DATA");
+        return WOLFSSL_FAILURE;
     }
     return WOLFSSL_SUCCESS;
 }

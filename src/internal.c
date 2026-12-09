@@ -47426,7 +47426,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (sess != NULL) {
             byte bogusID[ID_LEN];
             byte bogusIDSz = ssl->session->sessionIDSz;
-            int exDataMode = SESSION_DUP_EX_DATA_TRANSFER;
+            enum SessionDupExData exDataMode = SESSION_DUP_EX_DATA_TRANSFER;
             XMEMCPY(bogusID, ssl->session->sessionID, ID_LEN);
             /* Failure here should not interrupt the resumption. We already have
              * all the cipher material we need in `it` */

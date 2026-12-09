@@ -5632,8 +5632,9 @@ enum SessionDupExData {
                                    * own any: the owner keeps it */
 };
 WOLFSSL_LOCAL int wolfSSL_DupSession(const WOLFSSL_SESSION* input,
-        WOLFSSL_SESSION* output, int avoidSysCalls, int exDataMode,
-        byte* ticketNonceBuf, byte* ticketNonceLen, byte* preallocUsed);
+        WOLFSSL_SESSION* output, int avoidSysCalls,
+        enum SessionDupExData exDataMode, byte* ticketNonceBuf,
+        byte* ticketNonceLen, byte* preallocUsed);
 
 
 typedef int (*hmacfp) (WOLFSSL*, byte*, const byte*, word32, int, int, int, int);

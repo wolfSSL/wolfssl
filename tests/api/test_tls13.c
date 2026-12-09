@@ -7847,6 +7847,19 @@ int test_tls13_session_ex_data_dup_fail(void)
     ExpectIntEQ(test_session_exdata_undo_copies_freed, 1);
     ExpectIntEQ(test_session_exdata_undo_orig_freed, 0);
 
+    /* A free callback alone keeps hi from being shared: both sessions would
+     * own it and the copy's free would free the source's data. */
+    if (cbHi != NULL)
+        cbHi->dup_func = NULL;
+    ExpectNotNull(dup = wolfSSL_SESSION_dup(own));
+    ExpectNull(wolfSSL_SESSION_get_ex_data(dup, hi));
+    ExpectNotNull(wolfSSL_SESSION_get_ex_data(dup, lo));
+    test_session_exdata_undo_copies_freed = 0;
+    wolfSSL_SESSION_free(dup);
+    dup = NULL;
+    ExpectIntEQ(test_session_exdata_undo_copies_freed, 1);
+    ExpectIntEQ(test_session_exdata_undo_orig_freed, 0);
+
     /* With no callback on hi the dup succeeds and shares it, as OpenSSL. */
     if (cbHi != NULL) {
         cbHi->dup_func = NULL;
