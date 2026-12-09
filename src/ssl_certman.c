@@ -899,6 +899,7 @@ static int cm_verify_err_overridable(int err)
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
  *          the wolfSSL build.
  */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* Copy the parser's failing field onto the caller's store before the
  * decoded certificate is freed. */
 static void StoreCtxCopyCertFail(WOLFSSL_X509_STORE_CTX* ctx, DecodedCert* cert)
@@ -921,6 +922,7 @@ static void StoreCtxCopyCertFail(WOLFSSL_X509_STORE_CTX* ctx, DecodedCert* cert)
             cert->certFailExtOidSz);
     }
 }
+#endif
 
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     Signer* extraCa, long sz, int format, int prev_err, int* crlErr,
@@ -1016,8 +1018,14 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     /* Use callback to perform verification too if available.
      * A closed failure is shown once, then the original error is kept. */
     if (cm->verifyCallback &&
-            ((!fatal) || (WC_VAR_OK(cert) && cert->certFailSet))) {
+            ((!fatal)
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+             || (WC_VAR_OK(cert) && cert->certFailSet)
+#endif
+            )) {
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
         int savedRet = ret;
+#endif
         WC_DECLARE_VAR(args, ProcPeerCertArgs, 1, 0);
         buffer certBuf;
 
@@ -1050,12 +1058,15 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
             }
             /* Use callback to verify certificate. */
             ret = DoVerifyCallback(cm, NULL, ret, args);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
             if (fatal) {
                 /* Returning non-zero does not accept a closed failure. */
                 ret = savedRet;
             }
             /* Waiving the date error must not waive the CRL result. */
-            else if ((ret == 0) && (crlRet != 0)) {
+            else
+#endif
+            if ((ret == 0) && (crlRet != 0)) {
                 ret = DoVerifyCallback(cm, NULL, crlRet, args);
                 crlRet = 0;
             }
@@ -1083,9 +1094,13 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     (void)crlRet;
 
     /* Dispose of allocated memory. */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     if (storeCtx != NULL) {
         StoreCtxCopyCertFail(storeCtx, WC_VAR_OK(cert) ? cert : NULL);
     }
+#else
+    (void)storeCtx;
+#endif
     FreeDecodedCert(cert);
     FreeDer(&der);
     WC_FREE_VAR_EX(cert, cm->heap, DYNAMIC_TYPE_DCERT);
