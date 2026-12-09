@@ -9168,6 +9168,130 @@ int test_tls13_middlebox_compat_session_id(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_TLS13_MIDDLEBOX_COMPAT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+/* One handshake with the legacy_session_id_echo of the server's first
+ * ServerHello (or HelloRetryRequest when hrr is set) cut to echoLen bytes, and
+ * its last byte changed when flip is set. An unmodified echo must complete the
+ * handshake; any other must fail with an illegal_parameter alert. */
+static int test_tls13_middlebox_compat_echo_run(int hrr, int echoLen,
+    int flip)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    /* 5 byte record header + 4 byte handshake header + 2 byte
+     * legacy_version + 32 byte random = offset 43 holds the
+     * legacy_session_id_echo length. */
+    const int lenOff = 43;
+    int cut = ID_LEN - echoLen;
+    int recLen;
+    int hsLen;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    if (hrr) {
+        /* No key share entries, so the server has to ask for one. */
+        ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    }
+
+    ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c,
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), WOLFSSL_ERROR_WANT_READ);
+    /* The client sends the first ID_LEN bytes of its random as its
+     * legacy_session_id. */
+    ExpectIntGT(test_ctx.s_len, lenOff + ID_LEN);
+    ExpectIntEQ(test_ctx.s_buff[lenOff], ID_LEN);
+    ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s,
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), WOLFSSL_ERROR_WANT_READ);
+
+    /* The server's first message echoes the full fake session ID. */
+    ExpectIntGT(test_ctx.c_len, lenOff + ID_LEN);
+    ExpectIntEQ(test_ctx.c_buff[0], handshake);
+    ExpectIntEQ(test_ctx.c_buff[5], server_hello);
+    ExpectIntEQ(test_memio_msg_is_hello_retry_request(&test_ctx), hrr);
+    ExpectIntEQ(test_ctx.c_buff[lenOff], ID_LEN);
+
+    if (EXPECT_SUCCESS() && flip) {
+        test_ctx.c_buff[lenOff + echoLen] ^= 0x01;
+    }
+    if (EXPECT_SUCCESS() && cut > 0) {
+        /* Drop the tail of the echo, keeping the prefix that matches the
+         * client random, and fix up the record and handshake lengths. */
+        ExpectIntEQ(test_memio_remove_from_buffer(&test_ctx, 1,
+            lenOff + 1 + echoLen, cut), 0);
+        test_ctx.c_buff[lenOff] = (byte)echoLen;
+        recLen = ((int)test_ctx.c_buff[3] << 8) | test_ctx.c_buff[4];
+        recLen -= cut;
+        test_ctx.c_buff[3] = (byte)(recLen >> 8);
+        test_ctx.c_buff[4] = (byte)recLen;
+        hsLen = ((int)test_ctx.c_buff[6] << 16) |
+                ((int)test_ctx.c_buff[7] << 8) | test_ctx.c_buff[8];
+        hsLen -= cut;
+        test_ctx.c_buff[6] = (byte)(hsLen >> 16);
+        test_ctx.c_buff[7] = (byte)(hsLen >> 8);
+        test_ctx.c_buff[8] = (byte)hsLen;
+    }
+
+    if (cut == 0 && !flip) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_connect(ssl_c),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+            WC_NO_ERR_TRACE(INVALID_PARAMETER));
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_tx.code, illegal_parameter);
+        ExpectIntEQ(h.last_tx.level, alert_fatal);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* RFC 8446 Section 4.1.3: a client that receives a legacy_session_id_echo
+ * that does not match what it sent must abort with illegal_parameter. In
+ * middlebox compatibility mode the client sent ID_LEN bytes of its random, so
+ * a shorter echo is a mismatch even when it is a prefix of what was sent. */
+int test_tls13_middlebox_compat_session_id_echo(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_TLS13_MIDDLEBOX_COMPAT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    int hrr;
+
+    for (hrr = 0; hrr <= 1; hrr++) {
+        /* Unmodified echo. */
+        ExpectIntEQ(test_tls13_middlebox_compat_echo_run(hrr, ID_LEN, 0),
+            TEST_SUCCESS);
+        /* Full length, wrong last byte. */
+        ExpectIntEQ(test_tls13_middlebox_compat_echo_run(hrr, ID_LEN, 1),
+            TEST_SUCCESS);
+        /* Matching prefixes of the sent ID. */
+        ExpectIntEQ(test_tls13_middlebox_compat_echo_run(hrr, ID_LEN - 1, 0),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_middlebox_compat_echo_run(hrr, 1, 0),
+            TEST_SUCCESS);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* wolfSSL_set_session() attaches an expired session but does not resume it,
  * so no PSK is offered. The session's ID must not be sent either: the
  * ClientHello carries an empty legacy_session_id, or the fake one of

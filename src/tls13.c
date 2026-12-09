@@ -6333,8 +6333,11 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                 return INVALID_PARAMETER;
             }
         }
-        else if (XMEMCMP(ssl->arrays->clientRandom, args->sessId,
-                args->sessIdSz) != 0) {
+        /* GetTls13SessionId() sent the first ID_LEN bytes of the client
+         * random. A shorter echo is not what was sent even if it matches. */
+        else if (args->sessIdSz != ID_LEN ||
+                XMEMCMP(ssl->arrays->clientRandom, args->sessId,
+                    ID_LEN) != 0) {
             WOLFSSL_MSG("session id doesn't match client random");
             WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
             return INVALID_PARAMETER;

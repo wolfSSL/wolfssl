@@ -65,6 +65,7 @@ int test_key_share_mismatch(void);
 int test_key_share_mismatch_psk_dhe(void);
 int test_tls13_middlebox_compat_empty_session_id(void);
 int test_tls13_middlebox_compat_session_id(void);
+int test_tls13_middlebox_compat_session_id_echo(void);
 int test_tls13_expired_session_id(void);
 int test_tls13_expired_tls12_session_id(void);
 int test_tls13_clear_expired_session_id(void);
@@ -271,6 +272,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_key_share_mismatch_psk_dhe),  \
     TEST_DECL_GROUP("tls13", test_tls13_middlebox_compat_empty_session_id), \
     TEST_DECL_GROUP("tls13", test_tls13_middlebox_compat_session_id), \
+    TEST_DECL_GROUP("tls13", test_tls13_middlebox_compat_session_id_echo), \
     TEST_DECL_GROUP("tls13", test_tls13_expired_session_id), \
     TEST_DECL_GROUP("tls13", test_tls13_expired_tls12_session_id), \
     TEST_DECL_GROUP("tls13", test_tls13_clear_expired_session_id), \
