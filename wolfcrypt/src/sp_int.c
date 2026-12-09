@@ -14854,12 +14854,14 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
  * Error returned when parameters r == e or r == m and base >= modulus or base
  * is negative.
  *
- * @param [in]  b       SP integer that is the base.
- * @param [in]  e       SP integer that is the exponent.
- * @param [in]  digits  Number of digits in exponent to use. May be greater
- *                      than count of digits in e.
- * @param [in]  m       SP integer that is the modulus.
- * @param [out] r       SP integer to hold result.
+ * @param [in]  b         SP integer that is the base.
+ * @param [in]  e         SP integer that is the exponent.
+ * @param [in]  digits    Number of digits in exponent to use. May be greater
+ *                        than count of digits in e.
+ * @param [in]  fixedLen  Exponentiation must take the same time for all
+ *                        exponents of digits digits.
+ * @param [in]  m         SP integer that is the modulus.
+ * @param [out] r         SP integer to hold result.
  *
  * @return  MP_OKAY on success.
  * @return  MP_VAL when b, e, m or r is NULL, digits is negative, or m <= 0 or
@@ -14867,11 +14869,12 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
  *          without DH.
  * @return  MP_MEM when dynamic memory allocation fails.
  */
-int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
-    sp_int* r)
+static int _sp_exptmod_len(const sp_int* b, const sp_int* e, int digits,
+    int fixedLen, const sp_int* m, sp_int* r)
 {
     int err = MP_OKAY;
     int done = 0;
+    int useSizeCode = 1;
     int mBits = sp_count_bits(m);
     int bBits = sp_count_bits(b);
     int eBits = 0;
@@ -14946,7 +14949,17 @@ int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
         err = MP_VAL;
     }
 
-    if ((!done) && (err == MP_OKAY)) {
+#if (defined(WOLFSSL_SP_MATH_ALL) || defined(OPENSSL_ALL)) && \
+    !defined(WC_NO_HARDEN) && (!defined(NO_DH) || \
+    (!defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)))
+    /* The size specific code works on the bit length of the exponent. Use the
+     * hardened generic code, which works on digits, when a fixed length is
+     * required. */
+    if ((!done) && (err == MP_OKAY) && fixedLen) {
+        useSizeCode = 0;
+    }
+#endif
+    if ((!done) && (err == MP_OKAY) && useSizeCode) {
         /* Use code optimized for specific sizes if possible */
 #if (defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_MATH_ALL)) && \
     ((defined(WOLFSSL_HAVE_SP_RSA) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || \
@@ -15041,6 +15054,7 @@ int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
     (void)bBits;
     (void)eBits;
     (void)digits;
+    (void)fixedLen;
 
 #if 0
     if (err == MP_OKAY) {
@@ -15048,6 +15062,32 @@ int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
     }
 #endif
     return err;
+}
+
+/* Exponentiates b to the power of e modulo m into r: r = b ^ e mod m
+ *
+ * Takes the same time for all exponents of up to digits digits.
+ *
+ * Error returned when parameters r == e or r == m and base >= modulus or base
+ * is negative.
+ *
+ * @param [in]  b       SP integer that is the base.
+ * @param [in]  e       SP integer that is the exponent.
+ * @param [in]  digits  Number of digits in exponent to use. May be greater
+ *                      than count of digits in e.
+ * @param [in]  m       SP integer that is the modulus.
+ * @param [out] r       SP integer to hold result.
+ *
+ * @return  MP_OKAY on success.
+ * @return  MP_VAL when b, e, m or r is NULL, digits is negative, or m <= 0 or
+ *          e is negative; or m is even in an RSA verify/public only build
+ *          without DH.
+ * @return  MP_MEM when dynamic memory allocation fails.
+ */
+int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
+    sp_int* r)
+{
+    return _sp_exptmod_len(b, e, digits, 1, m, r);
 }
 #endif
 
@@ -15075,7 +15115,7 @@ int sp_exptmod(const sp_int* b, const sp_int* e, const sp_int* m, sp_int* r)
         err = MP_VAL;
     }
     if (err == MP_OKAY) {
-        err = sp_exptmod_ex(b, e, (int)e->used, m, r);
+        err = _sp_exptmod_len(b, e, (int)e->used, 0, m, r);
     }
     return err;
 }

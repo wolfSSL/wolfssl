@@ -814,25 +814,25 @@ static void wb_sp_backend_dispatch_one(int bits)
      * come from MACRO expansions LAST, not in source order, so in
      * `(mBits == W) && sp_isodd(m) && (bBits <= W) && (eBits <= W)` the
      * indices are mBits, bBits, eBits, then sp_isodd's two halves. Index 3
-     * is therefore `m->used != 0`, which sp_exptmod_ex() has already
+     * is therefore `m->used != 0`, which sp_exptmod() has already
      * rejected via sp_iszero(m); see the exclusion record. */
     if ((wb_pow2(&b, bits) == MP_OKAY) && (sp_add_d(&b, 5, &b) == MP_OKAY)) {
         _sp_init_size(&r, SP_INT_DIGITS);
-        (void)sp_exptmod_ex(&b, &e, 1, &m, &r);
+        (void)sp_exptmod(&b, &e, &m, &r);
     }
 
     /* Exponent wider than the modulus: the exponent-width operand false. */
     wb_set_d(&b, (sp_int_digit)3);
     if ((wb_pow2(&e, bits) == MP_OKAY) && (sp_add_d(&e, 5, &e) == MP_OKAY)) {
         _sp_init_size(&r, SP_INT_DIGITS);
-        (void)sp_exptmod_ex(&b, &e, (int)e.used, &m, &r);
+        (void)sp_exptmod(&b, &e, &m, &r);
     }
 
     /* Even modulus of the same width: the oddness operand false. */
     wb_set_d(&e, (sp_int_digit)0x10001);
     m.dp[0] &= ~(sp_int_digit)1;
     _sp_init_size(&r, SP_INT_DIGITS);
-    (void)sp_exptmod_ex(&b, &e, 1, &m, &r);
+    (void)sp_exptmod(&b, &e, &m, &r);
 }
 
 static void wb_sp_backend_dispatch(void)
