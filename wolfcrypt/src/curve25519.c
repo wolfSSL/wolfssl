@@ -39,6 +39,13 @@
 
 #ifdef HAVE_CURVE25519
 
+#if FIPS_VERSION3_GE(7,0,0)
+    #if defined(USE_WINDOWS_API) && defined(_MSC_VER)
+        #pragma code_seg(".fipsA$nj")
+        #pragma const_seg(".fipsB$nj")
+    #endif
+#endif
+
 #include <wolfssl/wolfcrypt/curve25519.h>
 #include <wolfssl/wolfcrypt/ge_operations.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
