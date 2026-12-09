@@ -166,7 +166,7 @@
     #if defined(PERSIST_SESSION_CACHE) && !defined(SESSION_CACHE_DYNAMIC_MEM)
     /* for persistence, if changes to layout need to increment and modify
        save_session_cache() and restore_session_cache and memory versions too */
-    #define WOLFSSL_CACHE_VERSION 5
+    #define WOLFSSL_CACHE_VERSION 4
 
     #ifndef NO_CLIENT_CACHE
         #define CACHE_HEADER_CLIENT_ROWS    CLIENT_SESSION_ROWS
