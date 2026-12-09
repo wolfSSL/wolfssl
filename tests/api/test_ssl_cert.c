@@ -4707,9 +4707,11 @@ static int test_eku_gen_leaf_other_akid(byte* out, int outMax, RsaKey* leafKey,
     return ret;
 }
 
-#ifdef WOLFSSL_AKID_NAME
+#if defined(WOLFSSL_AKID_NAME) && \
+    (defined(HAVE_PKCS7) || defined(WOLFSSL_CERT_EXT))
 /* Authority key id: a key id that matches no CA, plus the issuer name
- * and serial that do. */
+ * and serial that do. The stored issuer name is the content of the
+ * name. The hash covers the name tag and length as well. */
 static int test_eku_der_len(byte* p, int n, int len)
 {
     if (len < 128) {
@@ -4776,6 +4778,8 @@ static int test_eku_gen_leaf_akid_name(byte* out, int outMax, RsaKey* leafKey,
 {
     Cert cert;
     DecodedCert dec;
+    byte nameDer[256];
+    int nameDerSz = 0;
     int ret = 0;
     int parsed = 0;
 
@@ -4792,8 +4796,25 @@ static int test_eku_gen_leaf_akid_name(byte* out, int outMax, RsaKey* leafKey,
     XSTRNCPY(cert.subject.commonName, "EKU Leaf", CTC_NAME_SIZE - 1);
     if (ret == 0 && wc_SetSubjectKeyIdFromPublicKey(&cert, leafKey, NULL) != 0)
         ret = -1;
-    if (ret == 0 && test_eku_put_name_akid(&cert, dec.issuerNameDer,
-            (int)dec.issuerNameDerSz, dec.serial, dec.serialSz) != 0)
+    if (ret == 0 && dec.issuerRaw != NULL && dec.issuerRawLen > 0 &&
+            dec.issuerRawLen < 250) {
+        nameDer[0] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+        if (dec.issuerRawLen < 128) {
+            nameDer[1] = (byte)dec.issuerRawLen;
+            XMEMCPY(nameDer + 2, dec.issuerRaw, (size_t)dec.issuerRawLen);
+            nameDerSz = 2 + dec.issuerRawLen;
+        }
+        else {
+            nameDer[1] = 0x81;
+            nameDer[2] = (byte)dec.issuerRawLen;
+            XMEMCPY(nameDer + 3, dec.issuerRaw, (size_t)dec.issuerRawLen);
+            nameDerSz = 3 + dec.issuerRawLen;
+        }
+        if (test_eku_put_name_akid(&cert, nameDer, nameDerSz, dec.serial,
+                dec.serialSz) != 0)
+            ret = -1;
+    }
+    else if (ret == 0)
         ret = -1;
     if (ret == 0 && wc_SetKeyUsage(&cert,
             "digitalSignature,keyEncipherment") != 0)
@@ -4814,7 +4835,7 @@ static int test_eku_gen_leaf_akid_name(byte* out, int outMax, RsaKey* leafKey,
 #endif
     return ret;
 }
-#endif /* WOLFSSL_AKID_NAME */
+#endif /* WOLFSSL_AKID_NAME && (HAVE_PKCS7 || WOLFSSL_CERT_EXT) */
 
 /* Run a memio handshake in which one side presents the given chain and the
  * peer verifies it against rootDer. When clientPresents is set the client sends
@@ -5562,7 +5583,8 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     }
 #endif
 
-#ifdef WOLFSSL_AKID_NAME
+#if defined(WOLFSSL_AKID_NAME) && \
+    (defined(HAVE_PKCS7) || defined(WOLFSSL_CERT_EXT))
     /* The key id misses. The issuer name and serial in the authority
      * key id name the loaded CA. That CA is codeSigning. */
     if (EXPECT_SUCCESS()) {
