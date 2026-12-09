@@ -17344,6 +17344,230 @@ int test_tls13_bad_client_key_share_alert(void)
     return EXPECT_RESULT();
 }
 
+/* RFC 8446 Section 4.2.10: the server may skip application data records only
+ * when the client offered early data, and only up to its limit. Any other one
+ * before the client Finished is a fatal unexpected_message. */
+int test_tls13_app_data_before_finished(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    static const byte msg[] = "before finished";
+    /* An application data record that no key can open. */
+    static const byte opaqueRec[] = {
+        application_data, SSLv3_MAJOR, TLSv1_2_MINOR, 0x00, 0x18,
+        0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a,
+        0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a,
+        0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a
+    };
+    int i;
+
+    /* 0: empty record and 1: data under the handshake keys, 2: after a
+     * HelloRetryRequest. No early data is offered. */
+    for (i = 0; i < 3 && !EXPECT_FAIL(); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        if (i < 2) {
+            ExpectIntEQ(test_tls13_wait_client_finished(&test_ctx, ssl_c,
+                ssl_s), TEST_SUCCESS);
+            ExpectIntEQ(test_tls13_send_record(&test_ctx, ssl_c,
+                application_data, msg, (i == 0) ? 0 : (int)sizeof(msg)),
+                TEST_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(test_memio_msg_is_hello_retry_request(&test_ctx), 1);
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                (const char*)opaqueRec, (int)sizeof(opaqueRec)), 0);
+        }
+
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+            WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+        ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_s, unexpected_message),
+            TEST_SUCCESS);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+/* Resume with 128 bytes of early data under a ticket that allows limit bytes
+ * and have the server send a HelloRetryRequest. With readEarly the server asks
+ * for early data, so it has the keys for it. Then extraCnt more records follow,
+ * of extraSz bytes that no key can open or, when extraSz is 0, protected by the
+ * client without any data. */
+static int test_tls13_early_data_hrr_skip(const char* ciphers, int readEarly,
+    int limit, int extraSz, int extraCnt, int expErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    byte early[128];
+    byte recs[(WOLFSSL_MAX_EMPTY_RECORDS + 1) * 64];
+    char buf[16];
+    word32 idx = 0;
+    int recsSz = 0;
+    int recSz;
+    int sz = 0;
+    int i;
+
+    XMEMSET(early, 0x5a, sizeof(early));
+    XMEMSET(recs, 0x5a, sizeof(recs));
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = ciphers;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, (unsigned int)limit), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = ciphers;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        /* The client does not keep to the limit. */
+        ssl_c->session->maxEarlyDataSz = sizeof(early);
+    }
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
+        &sz), (int)sizeof(early));
+    for (i = 0; i < extraCnt && EXPECT_SUCCESS(); i++) {
+        recSz = RECORD_HEADER_SZ + extraSz;
+        if (extraSz == 0) {
+            ExpectIntGT(recSz = BuildTls13Message(ssl_c, recs + recsSz,
+                (int)sizeof(recs) - recsSz, recs + recsSz + RECORD_HEADER_SZ, 0,
+                application_data, 0, 0, 0), RECORD_HEADER_SZ);
+        }
+        else {
+            ExpectIntLE(recsSz + recSz, (int)sizeof(recs));
+            if (EXPECT_SUCCESS()) {
+                recs[recsSz] = application_data;
+                recs[recsSz + 1] = SSLv3_MAJOR;
+                recs[recsSz + 2] = TLSv1_2_MINOR;
+                c16toa((word16)extraSz, recs + recsSz + 3);
+            }
+        }
+        recsSz += recSz;
+    }
+    if (extraCnt != 0) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)recs,
+            recsSz), 0);
+    }
+
+    if (readEarly) {
+        ExpectIntEQ(wolfSSL_read_early_data(ssl_s, buf, sizeof(buf), &sz), -1);
+        ExpectIntEQ(sz, 0);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    }
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), expErr);
+    if (expErr != WOLFSSL_ERROR_WANT_READ) {
+        ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_s, unexpected_message),
+            TEST_SUCCESS);
+    }
+    else if (!readEarly) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    else if (EXPECT_SUCCESS()) {
+        /* The limit is lowered to less than was skipped. It is not for a
+         * sniffer to enforce. */
+        ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 1), 0);
+        ssl_s->curSize = 0;
+        ExpectIntEQ(DoApplicationData(ssl_s, ssl_s->buffers.inputBuffer.buffer,
+            &idx, SNIFF), 0);
+        ExpectIntEQ(DoApplicationData(ssl_s, ssl_s->buffers.inputBuffer.buffer,
+            &idx, NO_SNIFF), WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA));
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Early data the server cannot use because of a HelloRetryRequest is skipped up
+ * to the server's limits and no further, whether or not the server has the keys
+ * for it and whatever the size of the tag. */
+int test_tls13_early_data_hrr_skip_limit(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    static const struct {
+        const char* ciphers;
+        int readEarly;
+        int limit;
+        int extraSz;
+        int extraCnt;
+        int expErr;
+    } cases[] = {
+        { NULL, 0, 128, 0, 0, WOLFSSL_ERROR_WANT_READ },
+        { NULL, 0, 127, 0, 0, WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA) },
+        { NULL, 0, 128, 64, 1, WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA) },
+        { NULL, 1, 128, 0, 0, WOLFSSL_ERROR_WANT_READ },
+        { NULL, 1, 127, 0, 0, WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA) },
+        /* Records without data only count as empty records. */
+        { NULL, 0, 128, 0, WOLFSSL_MAX_EMPTY_RECORDS - 1,
+            WOLFSSL_ERROR_WANT_READ },
+        { NULL, 0, 128, 0, WOLFSSL_MAX_EMPTY_RECORDS,
+            WC_NO_ERR_TRACE(EMPTY_RECORD_LIMIT_E) },
+        { NULL, 0, 128, 4, WOLFSSL_MAX_EMPTY_RECORDS - 1,
+            WOLFSSL_ERROR_WANT_READ },
+        { NULL, 0, 128, 4, WOLFSSL_MAX_EMPTY_RECORDS,
+            WC_NO_ERR_TRACE(EMPTY_RECORD_LIMIT_E) },
+        { NULL, 1, 128, 0, WOLFSSL_MAX_EMPTY_RECORDS - 1,
+            WOLFSSL_ERROR_WANT_READ },
+        { NULL, 1, 128, 0, WOLFSSL_MAX_EMPTY_RECORDS,
+            WC_NO_ERR_TRACE(EMPTY_RECORD_LIMIT_E) },
+#ifdef BUILD_TLS_SHA256_SHA256
+        { "TLS13-SHA256-SHA256", 0, 128, 0, 0, WOLFSSL_ERROR_WANT_READ },
+        { "TLS13-SHA256-SHA256", 0, 127, 0, 0,
+            WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA) },
+#endif
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases) && !EXPECT_FAIL(); i++) {
+        ExpectIntEQ(test_tls13_early_data_hrr_skip(cases[i].ciphers,
+            cases[i].readEarly, cases[i].limit, cases[i].extraSz,
+            cases[i].extraCnt, cases[i].expErr), TEST_SUCCESS);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 9846 Section 4.7.3: "If a sending implementation receives a KeyUpdate
  * with request_update set to 'update_requested', it MUST NOT send its own
  * KeyUpdate if that would cause it to exceed these limits and SHOULD instead
