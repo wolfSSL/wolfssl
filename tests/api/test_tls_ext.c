@@ -2496,6 +2496,68 @@ int test_scr_encrypt_then_mac(void)
     return EXPECT_RESULT();
 }
 
+/* The server keeps one status_request_v2 selection, however often the
+ * connection renegotiates. */
+int test_scr_status_request_v2(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    TLSX* ext = NULL;
+    CertificateStatusRequestItemV2* item;
+    byte data;
+    int count;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseOCSPStaplingV2(ssl_c, WOLFSSL_CSR2_OCSP, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    for (i = 0; i < 4 && EXPECT_SUCCESS(); i++) {
+        ext = NULL;
+        if (i > 0) {
+            ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+            ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        if (EXPECT_SUCCESS()) {
+            ExpectNotNull(ext = TLSX_Find(ssl_s->extensions,
+                TLSX_STATUS_REQUEST_V2));
+        }
+        count = 0;
+        if (ext != NULL) {
+            for (item = (CertificateStatusRequestItemV2*)ext->data;
+                    item != NULL; item = item->next) {
+                count++;
+            }
+            ExpectIntEQ(ext->resp, 1);
+        }
+        ExpectIntEQ(count, 1);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A client that advertises renegotiation_info only for the RFC 5746 initial
  * handshake check (the default, with no wolfSSL_UseSecureRenegotiation() opt-in)
  * must still refuse a server-initiated renegotiation rather than perform one,

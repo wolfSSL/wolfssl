@@ -44,6 +44,7 @@ int test_scr_no_renegotiation_option(void);
 int test_scr_ems(void);
 int test_scr_offered_ext(void);
 int test_scr_encrypt_then_mac(void);
+int test_scr_status_request_v2(void);
 int test_helloRequest_no_renegotiation_option(void);
 int test_helloRequest_advertise_only_refused(void);
 int test_tls13_hrr_cipher_suite_mismatch(void);
