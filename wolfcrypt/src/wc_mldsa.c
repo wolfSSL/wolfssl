@@ -19524,6 +19524,7 @@ int wc_MlDsaKey_PrivateKeyDecode(wc_MlDsaKey* key, const byte* input,
         }
     }
 
+    (void)seed;
     (void)pubKey;
     (void)pubKeyLen;
 

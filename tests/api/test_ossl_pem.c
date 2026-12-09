@@ -610,8 +610,8 @@ int test_wolfSSL_PEM_PrivateKey_mldsa(void)
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && \
     defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
-    !defined(WOLFSSL_MLDSA_NO_ASN1) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_BIO)
+    !defined(WOLFSSL_MLDSA_NO_ASN1) && !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_BIO)
     const char* fnames[] = {
     #ifndef WOLFSSL_NO_ML_DSA_44
         "./certs/mldsa/mldsa44-key.pem",
@@ -723,7 +723,8 @@ int test_wolfSSL_PEM_PrivateKey_mldsa_der(void)
     EXPECT_DECLS;
 #if defined(OPENSSL_ALL) && !defined(NO_CERTS) && \
     defined(WOLFSSL_HAVE_MLDSA) && defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
-    !defined(WOLFSSL_MLDSA_NO_ASN1) && defined(HAVE_PKCS8) && \
+    !defined(WOLFSSL_MLDSA_NO_ASN1) && !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+    defined(HAVE_PKCS8) && \
     !defined(NO_PWDBASED) && !defined(NO_FILESYSTEM) && !defined(NO_BIO) && \
     !defined(WOLFSSL_NO_ML_DSA_44)
     BIO*                 bio  = NULL;

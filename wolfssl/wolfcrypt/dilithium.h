@@ -537,11 +537,14 @@
     #define wc_dilithium_export_key             wc_MlDsaKey_ExportKey
 #endif
 #ifndef WOLFSSL_MLDSA_NO_ASN1
-    #ifdef WC_ENABLE_ASYM_KEY_EXPORT
+    #if defined(WOLFSSL_MLDSA_PUBLIC_KEY) && \
+        defined(WC_ENABLE_ASYM_KEY_EXPORT)
         #define wc_Dilithium_PublicKeyToDer     wc_MlDsaKey_PublicKeyToDer
     #endif
     #ifdef WOLFSSL_MLDSA_PRIVATE_KEY
         #define wc_Dilithium_PrivateKeyToDer    wc_MlDsaKey_PrivateKeyToDer
+    #endif
+    #if defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
         #define wc_Dilithium_KeyToDer           wc_MlDsaKey_KeyToDer
     #endif
 #endif /* !WOLFSSL_MLDSA_NO_ASN1 */
