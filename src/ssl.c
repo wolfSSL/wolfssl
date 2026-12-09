@@ -6766,6 +6766,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->pssAlgo = 0;
     #ifdef WOLFSSL_DTLS
         ssl->options.dtlsStateful = 0;
+        DtlsMsgPoolReset(ssl);
         #ifndef NO_ASN_TIME
         ssl->dtls_timer_len = 0;
         #endif
