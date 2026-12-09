@@ -24163,9 +24163,9 @@ WOLFSSL_TEST_VIS int wc_local_DecodeExtensionType(const byte* input,
                         if ((cert != NULL) && cert->certFailSet &&
                                 (cert->certFailError ==
                                     WC_NO_ERR_TRACE(ASN_PARSE_E))) {
-                            cert->certFailExtOid = oid;
-                            cert->certFailExtOidData = bcOid;
-                            cert->certFailExtOidSz = (word32)sizeof(bcOid);
+                            cert->certFail.extOid = oid;
+                            cert->certFail.extOidData = bcOid;
+                            cert->certFail.extOidSz = (word32)sizeof(bcOid);
                         }
                     }
 #endif
@@ -24569,11 +24569,7 @@ static void CertFailSet(DecodedCert* cert, int error, int field, int condition)
     }
 
     cert->certFailError = error;
-    cert->certFailField = field;
-    cert->certFailCondition = condition;
-    cert->certFailExtOid = 0;
-    cert->certFailExtOidData = NULL;
-    cert->certFailExtOidSz = 0;
+    WOLFSSL_CERT_FAIL_SET(&cert->certFail, field, condition);
     cert->certFailSet = 1;
 }
 
@@ -24584,9 +24580,9 @@ static void CertFailSetOid(DecodedCert* cert, int error, int field,
 {
     CertFailSet(cert, error, field, condition);
     if (cert != NULL && cert->certFailSet && (cert->certFailError == error)) {
-        cert->certFailExtOid = extOid;
-        cert->certFailExtOidData = oid;
-        cert->certFailExtOidSz = oidSz;
+        cert->certFail.extOid = extOid;
+        cert->certFail.extOidData = oid;
+        cert->certFail.extOidSz = oidSz;
     }
 }
 #endif
@@ -24671,9 +24667,9 @@ static void CertFailNote(DecodedCert* cert, int error)
     CertFailSet(cert, error, field, condition);
     if (error == WC_NO_ERR_TRACE(KEYUSAGE_E) && cert->certFailSet) {
         static const byte keyUsageOid[] = { 0x55, 0x1d, 0x0f };
-        cert->certFailExtOid = KEY_USAGE_OID;
-        cert->certFailExtOidData = keyUsageOid;
-        cert->certFailExtOidSz = (word32)sizeof(keyUsageOid);
+        cert->certFail.extOid = KEY_USAGE_OID;
+        cert->certFail.extOidData = keyUsageOid;
+        cert->certFail.extOidSz = (word32)sizeof(keyUsageOid);
     }
 }
 #endif /* WOLFSSL_CERT_VERIFY_DETAIL */

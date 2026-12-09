@@ -130,12 +130,8 @@ int InitCRL(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm)
 #ifndef WC_THREAD_LS_T_IS_REAL
     crl->error_cbDepth = 0;
 #endif
-    crl->error_field = WC_CEV_FIELD_NONE;
-    crl->error_condition = WC_CEV_COND_NONE;
+    WOLFSSL_CERT_FAIL_CLEAR(&crl->error_fail);
     crl->error_role = WC_CEV_ROLE_CANDIDATE;
-    crl->error_extOid = 0;
-    crl->error_extOidData = NULL;
-    crl->error_extOidSz = 0;
 #endif
 
     return 0;
@@ -702,10 +698,8 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
  * A threaded build whose THREAD_LS_T is empty does not publish the detail.
  * The callback still receives the error code, and the getters return 0. */
 typedef struct CrlErrSnap {
-    int field;
-    int condition;
+    WOLFSSL_CERT_FAIL fail;
     int role;
-    word32 extOid;
     byte extBuf[WOLFSSL_ERROR_OID_SZ];
     word32 extSz;
 } CrlErrSnap;
@@ -726,10 +720,8 @@ static void CrlFailSet(CrlErrSnap* snap, int field, int condition)
     if (snap == NULL) {
         return;
     }
-    snap->field = field;
-    snap->condition = condition;
+    WOLFSSL_CERT_FAIL_SET(&snap->fail, field, condition);
     snap->role = WC_CEV_ROLE_CRL;
-    snap->extOid = 0;
     snap->extSz = 0;
 }
 
@@ -741,12 +733,11 @@ static void CrlPublish(WOLFSSL_CRL* crl, const CrlErrSnap* snap)
     if (crl == NULL) {
         return;
     }
-    crl->error_field = snap->field;
-    crl->error_condition = snap->condition;
+    crl->error_fail = snap->fail;
     crl->error_role = snap->role;
-    WOLFSSL_KEEP_ERROR_OID(crl->error_extOidBuf, crl->error_extOid,
-        crl->error_extOidData, crl->error_extOidSz, snap->extOid,
-        (snap->extSz > 0) ? snap->extBuf : NULL, snap->extSz);
+    WOLFSSL_KEEP_ERROR_OID(crl->error_extOidBuf, &crl->error_fail,
+        snap->fail.extOid, (snap->extSz > 0) ? snap->extBuf : NULL,
+        snap->extSz);
 }
 #endif
 
@@ -771,16 +762,14 @@ static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
 
     if (crl != NULL) {
         nested = crl->error_cbDepth;
-        savedSnap.field = crl->error_field;
-        savedSnap.condition = crl->error_condition;
+        savedSnap.fail = crl->error_fail;
         savedSnap.role = crl->error_role;
-        savedSnap.extOid = crl->error_extOid;
         savedSnap.extSz = 0;
-        if ((crl->error_extOidData != NULL) && (crl->error_extOidSz > 0) &&
-                (crl->error_extOidSz <= sizeof(savedSnap.extBuf))) {
-            XMEMCPY(savedSnap.extBuf, crl->error_extOidData,
-                crl->error_extOidSz);
-            savedSnap.extSz = crl->error_extOidSz;
+        if ((crl->error_fail.extOidData != NULL) && (crl->error_fail.extOidSz > 0) &&
+                (crl->error_fail.extOidSz <= sizeof(savedSnap.extBuf))) {
+            XMEMCPY(savedSnap.extBuf, crl->error_fail.extOidData,
+                crl->error_fail.extOidSz);
+            savedSnap.extSz = crl->error_fail.extOidSz;
         }
         crl->error_cbDepth = nested + 1;
     }
@@ -862,7 +851,7 @@ static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
     CrlFailSet(snap, field, condition);
     if ((dcrl != NULL) && (dcrl->crlExtOidData != NULL) &&
             (condition == WC_CEV_COND_CRL_EXT_UNKNOWN_CRITICAL)) {
-        snap->extOid = dcrl->crlExtOid;
+        snap->fail.extOid = dcrl->crlExtOid;
         snap->extSz = 0;
         if ((dcrl->crlExtOidSz > 0) &&
                 (dcrl->crlExtOidSz <= sizeof(snap->extBuf))) {
@@ -1474,11 +1463,11 @@ int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl)
 {
 #ifdef WC_THREAD_LS_T_IS_REAL
     if (CrlSnapActive(crl)) {
-        return crlErrActive.snap.field;
+        return crlErrActive.snap.fail.field;
     }
 #elif defined(SINGLE_THREADED)
     if (crl != NULL) {
-        return crl->error_field;
+        return crl->error_fail.field;
     }
 #else
     (void)crl;
@@ -1490,11 +1479,11 @@ int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl)
 {
 #ifdef WC_THREAD_LS_T_IS_REAL
     if (CrlSnapActive(crl)) {
-        return crlErrActive.snap.condition;
+        return crlErrActive.snap.fail.condition;
     }
 #elif defined(SINGLE_THREADED)
     if (crl != NULL) {
-        return crl->error_condition;
+        return crl->error_fail.condition;
     }
 #else
     (void)crl;
@@ -1531,8 +1520,8 @@ const unsigned char* wolfSSL_CRL_get_error_ext_oid(WOLFSSL_CRL* crl, int* sz)
     }
 #elif defined(SINGLE_THREADED)
     if (crl != NULL) {
-        data = crl->error_extOidData;
-        dataSz = crl->error_extOidSz;
+        data = crl->error_fail.extOidData;
+        dataSz = crl->error_fail.extOidSz;
     }
 #else
     (void)crl;

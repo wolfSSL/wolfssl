@@ -1289,6 +1289,37 @@ enum wc_CertEventCondition {
     WC_CEV_COND_CERT_FIELD_MISSING       = 36
 };
 
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+/* The failing part, shared by the certificate, the store, and the CRL.
+ * The certificate also keeps the error code. The store and the CRL also
+ * keep the role. An object that publishes the OID owns the byte copy. */
+typedef struct WOLFSSL_CERT_FAIL {
+    int field;             /* enum wc_CertEventField */
+    int condition;         /* enum wc_CertEventCondition */
+    word32 extOid;         /* Extension OID sum, 0 when none. */
+    const byte* extOidData;
+    word32 extOidSz;
+} WOLFSSL_CERT_FAIL;
+
+#define WOLFSSL_CERT_FAIL_CLEAR(f) \
+    do { \
+        (f)->field = WC_CEV_FIELD_NONE; \
+        (f)->condition = WC_CEV_COND_NONE; \
+        (f)->extOid = 0; \
+        (f)->extOidData = NULL; \
+        (f)->extOidSz = 0; \
+    } while (0)
+
+#define WOLFSSL_CERT_FAIL_SET(f, fld, cond) \
+    do { \
+        (f)->field = (fld); \
+        (f)->condition = (cond); \
+        (f)->extOid = 0; \
+        (f)->extOidData = NULL; \
+        (f)->extOidSz = 0; \
+    } while (0)
+#endif /* WOLFSSL_CERT_VERIFY_DETAIL */
+
 #ifdef __cplusplus
     } /* extern "C" */
 #endif
