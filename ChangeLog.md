@@ -80,10 +80,9 @@
   builds; `--disable-siphash` or `-DWOLFSSL_SIPHASH=no` turns it off).  With
   it, `HashObject()` and the session cache hash with a random key made by
   `wolfSSL_Init()`, which now fails if the key cannot be made.  The
-  `PERSIST_SESSION_CACHE` header stores that key and `WOLFSSL_CACHE_VERSION`
-  goes to 5, so images with an older version are rejected with
-  `CACHE_MATCH_ERROR`.  An image saved by a build that hashes with a key is
-  also rejected by a build that hashes without one, and the other way round.
+  `PERSIST_SESSION_CACHE` header stores that key.  An image saved by a build
+  that hashes with a key is rejected with `CACHE_MATCH_ERROR` by a build that
+  hashes without one, and the other way round.
 
 * **Behavioral change (CryptoCell RSA honours the padding scheme)**: the
   CryptoCell arms in `RsaPublicEncryptEx()`/`RsaPrivateDecryptEx()` chose the
