@@ -1011,6 +1011,9 @@ static int slhdsakey_sha2_api_hash(SlhDsaKey* key, int sha512,
     if (ret == 0) {
         XMEMCPY(hash, digest, hash_len);
     }
+#ifdef WC_SLHDSA_NEED_SHA512
+    ForceZero(digest512, sizeof(digest512));
+#endif
 
     return ret;
 }
@@ -1278,6 +1281,7 @@ static int slhdsakey_hash_final_sha2(SlhDsaKey* key, byte* hash, word32 len)
         if (ret == 0) {
             XMEMCPY(hash, digest, (len < n) ? len : n);
         }
+        ForceZero(digest, sizeof(digest));
     }
 #ifdef WC_SLHDSA_NEED_SHA512
     else {
@@ -1286,6 +1290,7 @@ static int slhdsakey_hash_final_sha2(SlhDsaKey* key, byte* hash, word32 len)
         if (ret == 0) {
             XMEMCPY(hash, digest, (len < n) ? len : n);
         }
+        ForceZero(digest, sizeof(digest));
     }
 #endif
 
@@ -1411,6 +1416,7 @@ static int slhdsakey_mgf1_sha2(SlhDsaKey* key, const byte* seed,
                 XMEMCPY(out + done, digest, cpLen);
                 done += cpLen;
             }
+            ForceZero(digest, sizeof(digest));
         }
     #ifdef WC_SLHDSA_NEED_SHA512
         else {
@@ -1433,6 +1439,7 @@ static int slhdsakey_mgf1_sha2(SlhDsaKey* key, const byte* seed,
                 XMEMCPY(out + done, digest, cpLen);
                 done += cpLen;
             }
+            ForceZero(digest, sizeof(digest));
         }
     #endif
         counter++;
@@ -1582,6 +1589,8 @@ static int slhdsakey_h_msg_sha2(SlhDsaKey* key, const byte* r,
             ret = slhdsakey_mgf1_sha2(key, mgfSeed,
                 2U * n + WC_SHA256_DIGEST_SIZE, md, mdLen);
         }
+        ForceZero(innerHash, sizeof(innerHash));
+        ForceZero(mgfSeed, sizeof(mgfSeed));
     }
 #ifdef WC_SLHDSA_NEED_SHA512
     else {
@@ -1622,6 +1631,8 @@ static int slhdsakey_h_msg_sha2(SlhDsaKey* key, const byte* r,
             ret = slhdsakey_mgf1_sha2(key, mgfSeed,
                 2U * n + WC_SHA512_DIGEST_SIZE, md, mdLen);
         }
+        ForceZero(innerHash, sizeof(innerHash));
+        ForceZero(mgfSeed, sizeof(mgfSeed));
     }
 #endif
 
@@ -5931,6 +5942,9 @@ static int slhdsakey_wots_pk_from_sig_c(SlhDsaKey* key, const byte* sig,
         HASH_T_FREE(key);
     }
 
+    if (WC_VAR_OK(nodes)) {
+        ForceZero(nodes, SLHDSA_MAX_MSG_SZ * SLHDSA_MAX_N);
+    }
     WC_FREE_VAR_EX(nodes, key->heap, DYNAMIC_TYPE_SLHDSA);
     return ret;
 }
@@ -6096,6 +6110,7 @@ static int slhdsakey_wots_pk_from_sig(SlhDsaKey* key, const byte* sig,
             pk_sig);
     }
 
+    ForceZero(msg, sizeof(msg));
     return ret;
 }
 
@@ -6647,6 +6662,8 @@ static int slhdsakey_ht_verify(SlhDsaKey* key, const byte* m,
         ret = SIG_VERIFY_E;
     }
 
+    ForceZero(node, sizeof(node));
+    ForceZero(adrs, sizeof(adrs));
     return ret;
 }
 
@@ -8621,6 +8638,9 @@ static int slhdsakey_fors_pk_from_sig_c(SlhDsaKey* key, const byte* sig_fors,
         ret = HASH_T_UPDATE(key, node, (word32)i * n);
     }
 
+    if (WC_VAR_OK(node)) {
+        ForceZero(node, SLHDSA_MAX_INDICES_SZ * SLHDSA_MAX_N);
+    }
     WC_FREE_VAR_EX(node, key->heap, DYNAMIC_TYPE_SLHDSA);
     return ret;
 }
@@ -8813,6 +8833,7 @@ static int slhdsakey_fors_pk_from_sig(SlhDsaKey* key, const byte* sig_fors,
         HASH_T_FREE(key);
     }
 
+    ForceZero(indices, sizeof(indices));
     return ret;
 }
 
@@ -9155,6 +9176,33 @@ static void slhdsakey_set_ha_from_md(SlhDsaKey* key, const byte* md,
     HA_SetTypeAndClearNotKPA(adrs, HA_FORS_TREE);
     /* Step 13/16: Set key pair address. */
     HA_SetKeyPairAddress(adrs, *l);
+}
+
+/* Wipe the key's hash objects once per operation (ISO/IEC 19790:2012 7.9.7,
+ * FIPS 205 sec 3.1). */
+static void slhdsakey_wipe_secret_hash(SlhDsaKey* key)
+{
+#ifdef WOLFSSL_SLHDSA_SHA2
+    if (SLHDSA_IS_SHA2(key->params->param)) {
+        ForceZero(key->sha2Digest, sizeof(key->sha2Digest));
+        if (key->hash.sha2.sha256_inited) {
+            wc_Sha256Free(&key->hash.sha2.sha256);
+            key->hash.sha2.sha256_inited = 0;
+        }
+    }
+    #ifndef WOLFSSL_SLHDSA_NO_SHAKE
+    else
+    #endif
+#endif
+#ifndef WOLFSSL_SLHDSA_NO_SHAKE
+    {
+        wc_Shake* shake = &key->hash.shk.shake;
+
+        ForceZero(shake->s, sizeof(shake->s));
+        ForceZero(shake->t, sizeof(shake->t));
+        shake->i = 0;
+    }
+#endif
 }
 #endif /* !WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
@@ -10336,6 +10384,10 @@ static int slhdsakey_verify(SlhDsaKey* key, byte* md, const byte* sig)
             key->sk + 3 * n);
     }
 
+    ForceZero(adrs, sizeof(adrs));
+    ForceZero(t, sizeof(t));
+    ForceZero(&l, sizeof(l));
+    ForceZero(pk_fors, sizeof(pk_fors));
     return ret;
 }
 #endif /* !WOLF_CRYPTO_CB_ONLY_SLHDSA */
@@ -10489,6 +10541,9 @@ int wc_SlhDsaKey_Verify(SlhDsaKey* key, const byte* ctx, byte ctxSz,
              * Alg 20, Steps 4,6-18: Verify digest. */
             ret = slhdsakey_verify(key, md, sig);
         }
+        /* FIPS 205 sec 3.1: destroy verify intermediates. */
+        ForceZero(md, sizeof(md));
+        slhdsakey_wipe_secret_hash(key);
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
@@ -10594,6 +10649,9 @@ int wc_SlhDsaKey_VerifyMsg(SlhDsaKey* key, const byte* mprime,
         if (ret == 0) {
             ret = slhdsakey_verify(key, md, sig);
         }
+        /* FIPS 205 sec 3.1: destroy verify intermediates. */
+        ForceZero(md, sizeof(md));
+        slhdsakey_wipe_secret_hash(key);
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
@@ -11538,6 +11596,9 @@ int wc_SlhDsaKey_VerifyHash(SlhDsaKey* key, const byte* ctx, byte ctxSz,
              * Alg 20, Steps 4,6-18: Verify digest. */
             ret = slhdsakey_verify(key, md, sig);
         }
+        /* FIPS 205 sec 3.1: destroy verify intermediates. */
+        ForceZero(md, sizeof(md));
+        slhdsakey_wipe_secret_hash(key);
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
