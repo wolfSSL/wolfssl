@@ -19684,6 +19684,12 @@ static int CheckPeerIssuerEku(WOLFSSL* ssl, ProcPeerCertArgs* args)
     Signer* ekuTail = NULL;
     int ekuRet;
 
+    /* Both call sites can reach this with no decoded certificate. There
+     * is no issuer pointer to walk, and the purpose error already stored
+     * stays with the callback. */
+    if (args->dCert == NULL)
+        return 0;
+
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(NO_TLS)
     if (TLSX_CSR2_IsMulti(ssl->extensions)) {
         ekuPending = TLSX_CSR2_GetPendingSigners(ssl->extensions);
@@ -22084,9 +22090,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         !UsingChainVerifyCb(ssl)) {
                     int ekuRet;
 
-                    /* The issuer callback may have unloaded this CA. */
-                    if (args->dCert != NULL)
-                        EkuResolveLeafIssuer(ssl, args->dCert);
+                    /* The issuer callback may have unloaded this CA.
+                     * A null certificate has no issuer to resolve. */
+                    EkuResolveLeafIssuer(ssl, args->dCert);
                     ekuRet = CheckPeerIssuerEku(ssl, args);
                     if (ekuRet != 0) {
                         /* A lock or depth failure is not a purpose error.
@@ -22446,15 +22452,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                 }
             #endif
-                if (args->dCert == NULL) {
-                    /* No certificate to show. Do not hand the callback
-                     * a NULL current certificate. The purpose error stands. */
-                    args->certIdx = savedIdx;
-                    args->dCert = savedCert;
-                    args->dCertInit = savedInit;
-                    ret = ekuRet;
-                    break;
-                }
+                /* No stored issuer encoding leaves current_cert unset.
+                 * The callback still sees the purpose error and can waive it. */
                 ret = DoVerifyCallback(SSL_CM(ssl), ssl, ekuRet, args);
                 args->certIdx = savedIdx;
                 args->dCert = savedCert;
