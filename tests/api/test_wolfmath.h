@@ -45,6 +45,8 @@ int test_wc_SpIntExptGcdDecisionCoverage(void);
 int test_mp_exptmod_neg_base(void);
 int test_mp_lshd_zero(void);
 int test_mp_div_3_zero(void);
+int test_mp_zero_result_low_digit(void);
+int test_mp_div_neg_zero_sign(void);
 
 #define TEST_WOLFMATH_DECLS                             \
     TEST_DECL_GROUP("wolfmath", test_mp_get_digit_count),  \
@@ -67,6 +69,8 @@ int test_mp_div_3_zero(void);
     TEST_DECL_GROUP("wolfmath", test_wc_SpIntExptGcdDecisionCoverage),  \
     TEST_DECL_GROUP("wolfmath", test_mp_exptmod_neg_base), \
     TEST_DECL_GROUP("wolfmath", test_mp_lshd_zero), \
-    TEST_DECL_GROUP("wolfmath", test_mp_div_3_zero)
+    TEST_DECL_GROUP("wolfmath", test_mp_div_3_zero), \
+    TEST_DECL_GROUP("wolfmath", test_mp_zero_result_low_digit), \
+    TEST_DECL_GROUP("wolfmath", test_mp_div_neg_zero_sign)
 
 #endif /* WOLFCRYPT_TEST_WOLFMATH_H */
