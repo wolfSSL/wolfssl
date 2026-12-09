@@ -17673,7 +17673,9 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
     char* domain = NULL;
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     WOLFSSL_X509* x509 = NULL;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     int partialLeaf = 0;
+#endif
 #endif
 
     *x509Owned = NULL;
@@ -17784,11 +17786,13 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
             ((cert_err == WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
              (cert_err == WC_NO_ERR_TRACE(BUFFER_E)) ||
              (cert_err == WC_NO_ERR_TRACE(MEMORY_E))));
-#else
-    partialLeaf = 0;
 #endif
     #ifdef KEEP_PEER_CERT
-        if ((args->certIdx == 0) && !partialLeaf) {
+        if (args->certIdx == 0
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                && !partialLeaf
+#endif
+           ) {
             /* Copy the leaf once, here or in ProcessPeerCerts(). When
              * ProcessPeerCerts() kept only its encoding, build the object
              * from the decoded leaf rather than decoding it again. */
@@ -17817,25 +17821,24 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
                 store->current_cert = x509;
                 *x509Owned = x509;
             }
-            else if (partialLeaf
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-                    || (args->dCertInit && (args->dCert != NULL) &&
+            else if (partialLeaf ||
+                    (args->dCertInit && (args->dCert != NULL) &&
                     args->dCert->certFailSet &&
                     ((args->dCert->certFailField == WC_CEV_FIELD_SUBJECT) ||
-                     (args->dCert->certFailField == WC_CEV_FIELD_ISSUER)))
-#endif
-                    ) {
+                     (args->dCert->certFailField == WC_CEV_FIELD_ISSUER)))) {
                 /* The name cannot be rebuilt. Keep the partial certificate
                  * so the verify callback still reports that failure.
                  * Any other copy failure is an allocation failure. */
                 store->current_cert = x509;
                 *x509Owned = x509;
             }
+#endif
             else {
                 goto mem_error;
             }
         }
-#endif
+#endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
 #ifdef SESSION_CERTS
         store->sesChain = &ssl->session->chain;
 #endif
@@ -21375,6 +21378,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     ssl->error = ret; /* Report SSL error or clear error if
                                        * callback overrides. */
                     if (ret != 0) {
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
                         /* AddCA reports a CA with no keyCertSign after the
                          * parse callback has already run. Show that error.
                          * A non-zero return does not accept the CA: this
@@ -21390,6 +21394,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             ret = NOT_CA_ERROR;
                             ssl->error = ret;
                         }
+#endif
                         if (ret != 0 && !ssl->options.verifyNone) {
                             WOLFSSL_ERROR_VERBOSE(ret);
                             DoCertFatalAlert(ssl, ret);

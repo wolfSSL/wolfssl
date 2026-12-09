@@ -1036,14 +1036,8 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
     ctx->error_role = WC_CEV_ROLE_TRUST_ANCHOR;
 #endif
     if (X509StoreCallVerifyCb(ctx, verifyCb, 1) != 1) {
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        ctx->error_field = savedField;
-        ctx->error_condition = savedCondition;
-        ctx->error_role = savedRole;
-        WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
-            ctx->error_extOidData, ctx->error_extOidSz, savedExtOid,
-            (savedExtSz > 0) ? savedExtBuf : NULL, savedExtSz);
-#endif
+        /* The rejection belongs to the issuer. The previous certificate's
+         * detail stays cleared until that certificate is checked again. */
         return WOLFSSL_FAILURE;
     }
     ctx->current_cert = cur;
