@@ -12078,7 +12078,8 @@ int test_tls13_pqc_hybrid_async_server(void)
     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE) && \
     !defined(WOLFSSL_NO_ML_KEM_768) && defined(TEST_HAVE_SECP256R1) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
-    !defined(WC_ECC_NONBLOCK) && !defined(WOLFSSL_SP_NONBLOCK)
+    !defined(WC_ECC_NONBLOCK) && !defined(WOLFSSL_SP_NONBLOCK) && \
+    !defined(WC_RSA_NONBLOCK)
     /* Non-blocking math livelocks the hybrid async re-drive; not applicable. */
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
@@ -12140,7 +12141,8 @@ int test_tls13_pqc_hybrid_async_server_hrr(void)
     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE) && \
     !defined(WOLFSSL_NO_ML_KEM_768) && defined(TEST_HAVE_SECP256R1) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
-    !defined(WC_ECC_NONBLOCK) && !defined(WOLFSSL_SP_NONBLOCK)
+    !defined(WC_ECC_NONBLOCK) && !defined(WOLFSSL_SP_NONBLOCK) && \
+    !defined(WC_RSA_NONBLOCK)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
