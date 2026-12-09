@@ -292,82 +292,6 @@ wc_static_assert(sizeof(Sha512TScratch) == WC_SHA512_TSCRATCH_SIZE);
 #elif defined(MAX3266X_SHA)
     /* Functions defined in wolfcrypt/src/port/maxim/max3266x.c */
 
-#elif defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
-    int wc_InitSha512(wc_Sha512* sha512)
-    {
-        int ret;
-        if (sha512 == NULL)
-            return BAD_FUNC_ARG;
-        ret = se050_hash_init(&sha512->se050Ctx, NULL);
-#if defined(WOLFSSL_SHA512_HASHTYPE)
-        if (ret == 0) {
-            sha512->hashType = WC_HASH_TYPE_SHA512;
-        }
-#endif
-        return ret;
-    }
-    int wc_InitSha512_ex(wc_Sha512* sha512, void* heap, int devId)
-    {
-        int ret;
-        if (sha512 == NULL) {
-            return BAD_FUNC_ARG;
-        }
-        (void)devId;
-        ret = se050_hash_init(&sha512->se050Ctx, heap);
-#if defined(WOLFSSL_SHA512_HASHTYPE)
-        if (ret == 0) {
-            sha512->hashType = WC_HASH_TYPE_SHA512;
-        }
-#endif
-        return ret;
-    }
-    int wc_Sha512Update(wc_Sha512* sha512, const byte* data, word32 len)
-    {
-        if (sha512 == NULL) {
-            return BAD_FUNC_ARG;
-        }
-        if (data == NULL && len == 0) {
-            /* valid, but do nothing */
-            return 0;
-        }
-        if (data == NULL) {
-            return BAD_FUNC_ARG;
-        }
-
-        return se050_hash_update(&sha512->se050Ctx, data, len);
-    }
-    int wc_Sha512Final(wc_Sha512* sha512, byte* hash)
-    {
-        int ret = 0;
-        int devId = INVALID_DEVID;
-        if (sha512 == NULL) {
-            return BAD_FUNC_ARG;
-        }
-    #ifdef WOLF_CRYPTO_CB
-        devId = sha512->devId;
-    #endif
-        ret = se050_hash_final(&sha512->se050Ctx, hash, WC_SHA512_DIGEST_SIZE,
-                               kAlgorithm_SSS_SHA512);
-        return ret;
-    }
-    int wc_Sha512FinalRaw(wc_Sha512* sha512, byte* hash)
-    {
-        int ret = 0;
-        int devId = INVALID_DEVID;
-        if (sha512 == NULL) {
-            return BAD_FUNC_ARG;
-        }
-    #ifdef WOLF_CRYPTO_CB
-        devId = sha512->devId;
-    #endif
-        ret = se050_hash_final(&sha512->se050Ctx, hash, WC_SHA512_DIGEST_SIZE,
-                               kAlgorithm_SSS_SHA512);
-        return ret;
-    }
-    void wc_Sha512Free(wc_Sha512* sha512)
-    {
-        se050_hash_free(&sha512->se050Ctx);
-    }
 #elif defined(STM32_HASH_SHA512)
 
     /* Supports CubeMX HAL or Standard Peripheral Library */
@@ -1043,8 +967,17 @@ int wc_Sha512Reset(wc_Sha512* sha512) {
     {
         void* heap = sha512->heap;
         int devId = sha512->devId;
+        int ret;
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        /* Init_ex starts the object on the SE05x: keep where it hashes. */
+        byte useSWCrypt = sha512->useSWCrypt;
+    #endif
         wc_Sha512Free(sha512);
-        return wc_InitSha512_ex(sha512, heap, devId);
+        ret = wc_InitSha512_ex(sha512, heap, devId);
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        sha512->useSWCrypt = useSWCrypt;
+    #endif
+        return ret;
     }
 #endif
 #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_SHA512) && \
@@ -1055,6 +988,10 @@ int wc_Sha512Reset(wc_Sha512* sha512) {
         if (ret != 0)
             return ret;
     }
+#endif
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* Drop the message an SE05x object buffered; useSWCrypt stays. */
+    se050_hash_free(&sha512->se050Ctx);
 #endif
     return InitSha512(sha512);
 }
@@ -1973,6 +1910,12 @@ static int InitSha512_Family(wc_Sha512* sha512, void* heap, int devId,
     XMEMSET(sha512, 0, sizeof(*sha512));
 
     sha512->heap = heap;
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* The software implementation stays compiled in: wc_Sha512Update() and
+     * wc_Sha512Final() send the object to the SE05x unless useSWCrypt (zero
+     * here) gets set. */
+    (void)se050_hash_init(&sha512->se050Ctx, heap);
+#endif
 #ifdef WOLFSSL_SMALL_STACK_CACHE
     /* This allocation combines the customary W buffer used by
      * _Transform_Sha512() with additional buffer space used by
@@ -2440,6 +2383,11 @@ int wc_Sha512Update(wc_Sha512* sha512, const byte* data, word32 len)
         return BAD_FUNC_ARG;
     }
 
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    if (!sha512->useSWCrypt) {
+        return se050_hash_update(&sha512->se050Ctx, data, len);
+    }
+#endif
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
     if (sha512->devId != INVALID_DEVID)
@@ -2473,8 +2421,6 @@ int wc_Sha512Update(wc_Sha512* sha512, const byte* data, word32 len)
 #elif defined(WOLFSSL_RENESAS_RSIP) && \
    !defined(NO_WOLFSSL_RENESAS_FSPSM_HASH)
     /* functions defined in wolfcrypt/src/port/renesas/renesas_fspsm_sha.c */
-#elif defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
-
 #elif defined(MAX3266X_SHA)
     /* Functions defined in wolfcrypt/src/port/maxim/max3266x.c */
 #elif defined(STM32_HASH_SHA512)
@@ -2700,8 +2646,6 @@ static WC_INLINE int Sha512Final(wc_Sha512* sha512)
 
 #if defined(WOLFSSL_KCAPI_HASH)
     /* functions defined in wolfcrypt/src/port/kcapi/kcapi_hash.c */
-#elif defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
-
 #elif defined(WOLFSSL_RENESAS_RSIP) && \
      !defined(NO_WOLFSSL_RENESAS_FSPSM_HASH)
     /* functions defined in wolfcrypt/src/port/Renesas/renesas_fspsm_sha.c */
@@ -2747,6 +2691,12 @@ static int Sha512FinalRaw(wc_Sha512* sha512, byte* hash, word32 digestSz)
 
 int wc_Sha512FinalRaw(wc_Sha512* sha512, byte* hash)
 {
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* The SE05x hash only buffers the message: no state to read out. */
+    if ((sha512 != NULL) && (hash != NULL) && !sha512->useSWCrypt) {
+        return NOT_COMPILED_IN;
+    }
+#endif
     return Sha512FinalRaw(sha512, hash, WC_SHA512_DIGEST_SIZE);
 }
 
@@ -2796,6 +2746,14 @@ static int Sha512_Family_Final(wc_Sha512* sha512, byte* hash, size_t digestSz,
 #ifndef STM32_HASH_SHA512
 int wc_Sha512Final(wc_Sha512* sha512, byte* hash)
 {
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    if ((sha512 != NULL) && (hash != NULL) && !sha512->useSWCrypt) {
+        /* Resets the context on success.  On failure the buffered message
+         * stays for wc_Sha512Free() to wipe and release. */
+        return se050_hash_final(&sha512->se050Ctx, hash, WC_SHA512_DIGEST_SIZE,
+                                kAlgorithm_SSS_SHA512);
+    }
+#endif
     return Sha512_Family_Final(sha512, hash, WC_SHA512_DIGEST_SIZE, InitSha512);
 }
 #endif
@@ -2806,7 +2764,6 @@ int wc_Sha512Final(wc_Sha512* sha512, byte* hash)
     /* Functions defined in wolfcrypt/src/port/maxim/max3266x.c */
 
 #else
-#if !defined(WOLFSSL_SE050) || !defined(WOLFSSL_SE050_HASH)
 int wc_InitSha512(wc_Sha512* sha512)
 {
     int devId = INVALID_DEVID;
@@ -2881,10 +2838,12 @@ void wc_Sha512Free(wc_Sha512* sha512)
 #if defined(PSOC6_HASH_SHA2)
     wc_Psoc6_Sha_Free();
 #endif
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    se050_hash_free(&sha512->se050Ctx);
+#endif
 
     ForceZero(sha512, sizeof(*sha512));
 }
-#endif
 
 #if (defined(OPENSSL_EXTRA) || defined(HAVE_CURL)) \
     && !defined(WOLFSSL_KCAPI_HASH)
@@ -2903,6 +2862,12 @@ int wc_Sha512Transform(wc_Sha512* sha, const unsigned char* data)
     if (sha == NULL || data == NULL) {
         return BAD_FUNC_ARG;
     }
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* The SE05x hash keeps no digest state to transform. */
+    if (!sha->useSWCrypt) {
+        return NOT_COMPILED_IN;
+    }
+#endif
 
 
 #if defined(WOLFSSL_SMALL_STACK_CACHE)
@@ -2968,8 +2933,8 @@ int wc_Sha512Transform(wc_Sha512* sha, const unsigned char* data)
     return ret;
 }
 #endif /* OPENSSL_EXTRA */
+#endif /* !MAX3266X_SHA */
 #endif /* WOLFSSL_SHA512 */
-#endif /* !WOLFSSL_SE050 || !WOLFSSL_SE050_HASH */
 
 
 /* -------------------------------------------------------------------------- */
@@ -2986,7 +2951,15 @@ int wc_Sha512Transform(wc_Sha512* sha, const unsigned char* data)
         if (sha384 == NULL) {
             return BAD_FUNC_ARG;
         }
+        /* Only se050Ctx hashes, but Free and Copy read the other fields,
+         * such as the W scratch pointer. */
+        XMEMSET(sha384, 0, sizeof(*sha384));
+        sha384->heap = heap;
+    #ifdef WOLF_CRYPTO_CB
+        sha384->devId = devId;
+    #else
         (void)devId;
+    #endif
         return se050_hash_init(&sha384->se050Ctx, heap);
     }
     int wc_Sha384Update(wc_Sha384* sha384, const byte* data, word32 len)
@@ -3008,6 +2981,9 @@ int wc_Sha512Transform(wc_Sha512* sha, const unsigned char* data)
     int wc_Sha384Final(wc_Sha384* sha384, byte* hash)
     {
         int ret = 0;
+        if (sha384 == NULL || hash == NULL) {
+            return BAD_FUNC_ARG;
+        }
         ret = se050_hash_final(&sha384->se050Ctx, hash, WC_SHA384_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA384);
         return ret;
@@ -3495,6 +3471,19 @@ int wc_Sha512Copy(wc_Sha512* src, wc_Sha512* dst)
      * buffer, W cache, hardware contexts). XMEMCPY overwrites dst. */
     wc_Sha512Free(dst);
     XMEMCPY(dst, src, sizeof(wc_Sha512));
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* The SE050 hash buffers the whole message: give the copy a buffer of
+     * its own instead of sharing the source's, which the first Final or Free
+     * of either object would release under the other. */
+  #ifdef WOLFSSL_SMALL_STACK_CACHE
+    /* If the copy fails, dst must not keep the source's scratch buffer. */
+    dst->W = NULL;
+  #endif
+    ret = se050_hash_copy(&src->se050Ctx, &dst->se050Ctx);
+    if (ret != 0) {
+        return ret;
+    }
+#endif
 #ifdef WOLFSSL_SMALL_STACK_CACHE
     /* This allocation combines the customary W buffer used by
      * _Transform_Sha512() with additional buffer space used by
@@ -3503,6 +3492,9 @@ int wc_Sha512Copy(wc_Sha512* src, wc_Sha512* dst)
     dst->W = (word64 *)XMALLOC(sizeof(Sha512TScratch) + WC_SHA512_BLOCK_SIZE,
                                dst->heap, DYNAMIC_TYPE_DIGEST);
     if (dst->W == NULL) {
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        se050_hash_free(&dst->se050Ctx);
+    #endif
         ForceZero(dst, sizeof(wc_Sha512));
         return MEMORY_E;
     }
@@ -3954,6 +3946,19 @@ int wc_Sha384Copy(wc_Sha384* src, wc_Sha384* dst)
      * buffer, W cache, hardware contexts). XMEMCPY overwrites dst. */
     wc_Sha384Free(dst);
     XMEMCPY(dst, src, sizeof(wc_Sha384));
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    /* The SE050 hash buffers the whole message: give the copy a buffer of
+     * its own instead of sharing the source's, which the first Final or Free
+     * of either object would release under the other. */
+  #ifdef WOLFSSL_SMALL_STACK_CACHE
+    /* If the copy fails, dst must not keep the source's scratch buffer. */
+    dst->W = NULL;
+  #endif
+    ret = se050_hash_copy(&src->se050Ctx, &dst->se050Ctx);
+    if (ret != 0) {
+        return ret;
+    }
+#endif
 
 #ifdef WOLFSSL_SMALL_STACK_CACHE
     /* This allocation combines the customary W buffer used by
@@ -3963,6 +3968,9 @@ int wc_Sha384Copy(wc_Sha384* src, wc_Sha384* dst)
     dst->W = (word64 *)XMALLOC(sizeof(Sha512TScratch) + WC_SHA384_BLOCK_SIZE,
                                dst->heap, DYNAMIC_TYPE_DIGEST);
     if (dst->W == NULL) {
+    #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+        se050_hash_free(&dst->se050Ctx);
+    #endif
         ForceZero(dst, sizeof(wc_Sha384));
         return MEMORY_E;
     }
