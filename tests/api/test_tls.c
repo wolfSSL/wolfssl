@@ -891,10 +891,14 @@ int test_tls_set1_host_wildcard_flags(void)
     return EXPECT_RESULT();
 }
 
+/* Apple native cert validation is left out: it checks the host name and the
+ * extended key usage itself, as part of the chain, and fails them all as one
+ * ASN_NO_SIGNER_E before the leaf checks reported here run. */
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     !defined(NO_SHA256) && !defined(NO_CERTS) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
-    defined(WOLFSSL_PEM_TO_DER)
+    defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
 #define TEST_LEAF_ERR_DEPS
 
 /* The codes the verify callback sees: SetupStoreCtxCallback() maps them to
