@@ -7453,3 +7453,244 @@ int test_ssl_cert_decision_coverage(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(IGNORE_KEY_EXTENSIONS) && \
+    !defined(WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY) && \
+    !defined(NO_SHA256) && \
+    (defined(WOLFSSL_TLS13) || !defined(WOLFSSL_NO_TLS12))
+#define TEST_LEAF_ERRS_MAX 4
+/* Error as seen by the verify callback. GetX509Error() is library-internal and
+ * not exported, so mirror the mapping for the errors this test exercises. */
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+static int test_leaf_err_x509(int e)
+{
+    switch (e) {
+        case WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH):
+            return WOLFSSL_X509_V_ERR_HOSTNAME_MISMATCH;
+        case WC_NO_ERR_TRACE(IPADDR_MISMATCH):
+            return WOLFSSL_X509_V_ERR_IP_ADDRESS_MISMATCH;
+        case WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E):
+            return WOLFSSL_X509_V_ERR_INVALID_PURPOSE;
+        case WC_NO_ERR_TRACE(CRL_CERT_REVOKED):
+            return WOLFSSL_X509_V_ERR_CERT_REVOKED;
+        default:
+            return e;
+    }
+}
+    #define TEST_LEAF_ERR(e) test_leaf_err_x509(e)
+#else
+    #define TEST_LEAF_ERR(e) (e)
+#endif
+
+/* Errors the verify callback accepts and has seen. */
+static int test_leaf_errs_ok[2];
+static int test_leaf_errs_seen[TEST_LEAF_ERRS_MAX];
+static int test_leaf_errs_cnt;
+static short test_leaf_errs_min_rsa; /* 0 = default min RSA size */
+#ifdef OPENSSL_EXTRA
+/* Set name/ip via the verify params instead of check_domain_name(). */
+static int test_leaf_errs_use_param;
+#endif
+
+/* Accept only the errors listed in test_leaf_errs_ok. */
+static int test_leaf_errs_verify_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    if (preverify)
+        return 1;
+    if (test_leaf_errs_cnt < TEST_LEAF_ERRS_MAX)
+        test_leaf_errs_seen[test_leaf_errs_cnt] = store->error;
+    test_leaf_errs_cnt++;
+    return ((test_leaf_errs_ok[0] != 0) &&
+            (store->error == TEST_LEAF_ERR(test_leaf_errs_ok[0]))) ||
+           ((test_leaf_errs_ok[1] != 0) &&
+            (store->error == TEST_LEAF_ERR(test_leaf_errs_ok[1])));
+}
+
+/* memio handshake with a server cert that has an error of its own and, for
+ * a domain/ip given, a name mismatch. ok0/ok1: errors the verify callback
+ * accepts. expErr: expected client error, 0 = success. expCalls: expected
+ * number of errors reported to the verify callback. */
+static int test_leaf_errs_case(method_provider method_c,
+    method_provider method_s, const char* chainFile, const char* keyFile,
+    const char* crlFile, const char* domain, const char* ip, int ok0, int ok1,
+    int expErr, int expCalls)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_leaf_errs_ok[0] = ok0;
+    test_leaf_errs_ok[1] = ok1;
+    test_leaf_errs_cnt = 0;
+    XMEMSET(test_leaf_errs_seen, 0, sizeof(test_leaf_errs_seen));
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_s, chainFile),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, keyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, test_leaf_errs_verify_cb);
+#ifdef HAVE_CRL
+    if (crlFile != NULL) {
+        ExpectIntEQ(wolfSSL_EnableCRL(ssl_c, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_LoadCRLFile(ssl_c, crlFile, WOLFSSL_FILETYPE_PEM),
+            WOLFSSL_SUCCESS);
+    }
+#else
+    (void)crlFile;
+#endif
+#ifdef OPENSSL_EXTRA
+    if (test_leaf_errs_use_param) {
+        if (domain != NULL) {
+            ExpectIntEQ(wolfSSL_set1_host(ssl_c, domain), WOLFSSL_SUCCESS);
+        }
+        if (ip != NULL) {
+            ExpectIntEQ(wolfSSL_X509_VERIFY_PARAM_set1_ip_asc(
+                wolfSSL_get0_param(ssl_c), ip), WOLFSSL_SUCCESS);
+        }
+    }
+    else
+#endif
+    {
+        if (domain != NULL) {
+            ExpectIntEQ(wolfSSL_check_domain_name(ssl_c, domain),
+                WOLFSSL_SUCCESS);
+        }
+        if (ip != NULL) {
+            ExpectIntEQ(wolfSSL_check_ip_address(ssl_c, ip), WOLFSSL_SUCCESS);
+        }
+    }
+    if (test_leaf_errs_min_rsa != 0) {
+        ExpectIntEQ(wolfSSL_SetMinRsaKey_Sz(ssl_c, test_leaf_errs_min_rsa),
+            WOLFSSL_SUCCESS);
+    }
+
+    if (expErr == 0) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(expErr));
+    }
+    ExpectIntEQ(test_leaf_errs_cnt, expCalls);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+
+static int test_leaf_errs_run(method_provider method_c,
+    method_provider method_s)
+{
+    EXPECT_DECLS;
+    /* clientAuth EKU, no SAN, CN is no hostname. */
+    const char* ekuChain = "./certs/intermediate/client-chain.pem";
+    const char* ekuKey   = "./certs/client-key.pem";
+    int nameErr = WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH);
+    int ipErr   = WC_NO_ERR_TRACE(IPADDR_MISMATCH);
+    int ekuErr  = WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E);
+
+    /* Only the EKU error to report. */
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        NULL, NULL, nameErr, 0, ekuErr, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        NULL, NULL, ekuErr, 0, 0, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        "server.example", NULL, nameErr, 0, ekuErr, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        NULL, "192.0.2.1", ipErr, 0, ekuErr, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        "server.example", NULL, ekuErr, 0, nameErr, 2), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        NULL, "192.0.2.1", ekuErr, 0, ipErr, 2), TEST_SUCCESS);
+    /* All accepted: handshake goes on. */
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        "server.example", NULL, ekuErr, nameErr, 0, 2), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_errs_seen[0], TEST_LEAF_ERR(ekuErr));
+    ExpectIntEQ(test_leaf_errs_seen[1], TEST_LEAF_ERR(nameErr));
+    /* Nothing accepted: handshake fails. */
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        "server.example", "192.0.2.1", 0, 0, ekuErr, 1), TEST_SUCCESS);
+    /* Both mismatches reported. */
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        "server.example", "192.0.2.1", ekuErr, nameErr, ipErr, 3),
+        TEST_SUCCESS);
+
+#ifdef OPENSSL_EXTRA
+    /* Same with the name/ip set via the verify params. */
+    test_leaf_errs_use_param = 1;
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        "server.example", NULL, nameErr, 0, ekuErr, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        "server.example", NULL, ekuErr, 0, nameErr, 2), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s, ekuChain, ekuKey, NULL,
+        NULL, "192.0.2.1", ekuErr, 0, ipErr, 2), TEST_SUCCESS);
+    test_leaf_errs_use_param = 0;
+#endif
+
+    /* server-cert.pem: 2048 bit RSA key, SAN example.com. */
+    test_leaf_errs_min_rsa = 3072;
+    ExpectIntEQ(test_leaf_errs_case(method_c, method_s,
+        "./certs/server-cert.pem", "./certs/server-key.pem", NULL,
+        "server.example", NULL, nameErr, 0, WC_NO_ERR_TRACE(RSA_KEY_SIZE_E),
+        1), TEST_SUCCESS);
+    test_leaf_errs_min_rsa = 0;
+
+#if defined(HAVE_CRL) && !defined(WOLFSSL_ALLOW_NO_CN_IN_SAN)
+    {
+        /* Revoked in crl.pem, SAN example.com. */
+        const char* revCert = "./certs/server-revoked-cert.pem";
+        const char* revKey  = "./certs/server-revoked-key.pem";
+        const char* crl     = "./certs/crl/crl.pem";
+        int revErr = WC_NO_ERR_TRACE(CRL_CERT_REVOKED);
+
+        ExpectIntEQ(test_leaf_errs_case(method_c, method_s, revCert, revKey,
+            crl, NULL, NULL, nameErr, 0, revErr, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_leaf_errs_case(method_c, method_s, revCert, revKey,
+            crl, "server.example", NULL, nameErr, 0, revErr, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_leaf_errs_case(method_c, method_s, revCert, revKey,
+            crl, "server.example", NULL, revErr, 0, nameErr, 2), TEST_SUCCESS);
+        /* Name matches: only the revocation to report. */
+        ExpectIntEQ(test_leaf_errs_case(method_c, method_s, revCert, revKey,
+            crl, "example.com", NULL, nameErr, 0, revErr, 1), TEST_SUCCESS);
+    }
+#endif
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Regression test for peer certificate error handling: each error the
+ * leaf cert check finds is passed to the verify callback and the expected
+ * outcome is checked. */
+int test_wolfSSL_leaf_cert_errors_all_reported(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(IGNORE_KEY_EXTENSIONS) && \
+    !defined(WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY) && \
+    !defined(NO_SHA256) && \
+    (defined(WOLFSSL_TLS13) || !defined(WOLFSSL_NO_TLS12))
+#ifdef WOLFSSL_TLS13
+    ExpectIntEQ(test_leaf_errs_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method), TEST_SUCCESS);
+#endif
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntEQ(test_leaf_errs_run(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
