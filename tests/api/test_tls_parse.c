@@ -2022,7 +2022,10 @@ int test_TLSX_ValidateSupportedCurves(void)
     EXPECT_DECLS;
 #if (defined(HAVE_ECC) || defined(HAVE_CURVE25519) ||  defined(HAVE_CURVE448)) && defined(HAVE_SUPPORTED_CURVES) &&  !defined(NO_TLS) && !defined(NO_WOLFSSL_SERVER) &&  defined(WOLFSSL_TEST_STATIC_BUILD) && defined(HAVE_CURVE25519) &&  defined(HAVE_CURVE448) && \
     defined(HAVE_TLS_EXTENSIONS) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_ECC) && !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 256
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
     word32 oid;
@@ -2228,7 +2231,11 @@ int test_TLSX_SupportedGroups_parse(void)
     !defined(WOLFSSL_NO_TLS12) && \
     defined(USE_WOLFSSL_MEMORY) && \
     !defined(NO_DH) && !defined(WOLFSSL_NO_TLS12) && \
-    !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_ECC) && !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 256
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
     /* secp256r1: a real, locally supported curve. */
