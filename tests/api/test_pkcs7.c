@@ -9608,6 +9608,12 @@ int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void)
             0, WC_NO_ERR_TRACE(PKCS7_NO_SIGNER_E) },
         { indefEmpty, (word32)sizeof(indefEmpty),
             0, WC_NO_ERR_TRACE(PKCS7_NO_SIGNER_E) },
+        /* message ends before both, then before the last, of the signerInfos
+         * end of contents octets */
+        { indefEmpty, (word32)sizeof(indefEmpty) - 2,
+            WC_NO_ERR_TRACE(BER_INDEF_E), WC_NO_ERR_TRACE(BER_INDEF_E) },
+        { indefEmpty, (word32)sizeof(indefEmpty) - 1,
+            WC_NO_ERR_TRACE(BER_INDEF_E), WC_NO_ERR_TRACE(BER_INDEF_E) },
         { indefFull,  (word32)sizeof(indefFull),
             WC_NO_ERR_TRACE(BER_INDEF_E), WC_NO_ERR_TRACE(BER_INDEF_E) },
     };
@@ -9653,6 +9659,89 @@ int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void)
         wc_PKCS7_Free(pkcs7);
         pkcs7 = NULL;
     }
+
+    /* Caller content of size 0 must be a NULL pointer. */
+    if (der != NULL) {
+        derSz = test_pkcs7_build_detached_bundle(der, emptySet,
+                (word32)sizeof(emptySet));
+        ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+        ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+        if (pkcs7 != NULL) {
+            pkcs7->content   = (byte*)content;
+            pkcs7->contentSz = 0;
+        }
+        ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, der, derSz),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        if (pkcs7 != NULL) {
+            pkcs7->content = NULL;
+        }
+        ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, der, derSz), 0);
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+    }
+
+    /* Zero octets following the message must not be taken as the end of
+     * contents octets of a signerInfos that the message cuts short. */
+    if (der != NULL) {
+        derSz = test_pkcs7_build_detached_bundle(der, indefEmpty,
+                (word32)sizeof(indefEmpty) - 2);
+        der[derSz]     = 0x00;
+        der[derSz + 1] = 0x00;
+        ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+        ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+        ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, der, derSz + 2),
+                WC_NO_ERR_TRACE(BER_INDEF_E));
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+    #ifndef NO_PKCS7_STREAM
+        EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_once(der,
+                derSz + 2, 1, WC_NO_ERR_TRACE(BER_INDEF_E), 0));
+    #endif
+    }
+
+#ifndef NO_PKCS7_STREAM
+    /* Indefinite-length ContentInfo, [0] and SignedData around an empty
+     * indefinite-length signerInfos. The signerInfos end of contents octets
+     * must not stand in for one of the three enclosing terminators. */
+    if (der != NULL) {
+        static const byte indefHead[] = {
+            0x30, 0x80,
+            0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02,
+            0xA0, 0x80,
+            0x30, 0x80,
+            0x02, 0x01, 0x01,
+            0x31, 0x00,
+            0x30, 0x0B, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01,
+            0x07, 0x01
+        };
+        word32 certSz = (word32)sizeof(client_cert_der_2048);
+
+        derSz = 0;
+        XMEMCPY(der, indefHead, sizeof(indefHead));
+        derSz += (word32)sizeof(indefHead);
+        derSz += test_pkcs7_hdr82(der + derSz, 0xA0, certSz);
+        XMEMCPY(der + derSz, client_cert_der_2048, certSz);
+        derSz += certSz;
+        XMEMCPY(der + derSz, indefEmpty, sizeof(indefEmpty));
+        derSz += (word32)sizeof(indefEmpty);
+        XMEMSET(der + derSz, 0, 3 * 2);
+        derSz += 3 * 2;
+
+        ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+        ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+        ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, der, derSz), 0);
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+
+        /* without the ContentInfo terminator the bundle is not complete */
+        ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+        ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+        ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, der, derSz - 2),
+                WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E));
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+    }
+#endif /* !NO_PKCS7_STREAM */
 
     XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
