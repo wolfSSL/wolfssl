@@ -4607,6 +4607,9 @@ static int TLSX_CSR2_Parse(WOLFSSL* ssl, const byte* input, word16 length,
              * this extension (RFC 8448 Section 4.4.2.1).
              */
             if (!IsAtLeastTLSv1_3(ssl->version)) {
+                /* The call below appends: drop an earlier ClientHello's. */
+                TLSX_Remove(&ssl->extensions, TLSX_STATUS_REQUEST_V2,
+                            ssl->heap);
                 /* accept the first good status_type and return */
                 ret = TLSX_UseCertificateStatusRequestV2(&ssl->extensions,
                                          status_type, 0, ssl->heap, ssl->devId);
