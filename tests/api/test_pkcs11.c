@@ -2723,6 +2723,16 @@ static CK_RV test_pkcs11_token_info(CK_SLOT_ID slotId, CK_TOKEN_INFO_PTR info)
     return CKR_OK;
 }
 
+/* The same label, but the last few bytes are NULs instead of spaces. */
+static CK_RV test_pkcs11_token_info_nul(CK_SLOT_ID slotId,
+    CK_TOKEN_INFO_PTR info)
+{
+    CK_RV rv = test_pkcs11_token_info(slotId, info);
+
+    XMEMSET(info->label + sizeof(info->label) - 3, '\0', 3);
+    return rv;
+}
+
 static CK_RV test_pkcs11_close_all(CK_SLOT_ID slotId)
 {
     (void)slotId;
@@ -4020,6 +4030,13 @@ int test_wc_Pkcs11_TokenInit(void)
     /* A name longer than a label names no token. */
     ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, padded,
         (int)sizeof(padded)), WC_NO_ERR_TRACE(WC_INIT_E));
+
+    /* A label padded partly with NULs instead of spaces names no token. */
+    func.C_GetTokenInfo = test_pkcs11_token_info_nul;
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev,
+        test_pkcs11_token_label, (int)sizeof(test_pkcs11_token_label) - 1),
+        WC_NO_ERR_TRACE(WC_INIT_E));
+    func.C_GetTokenInfo = test_pkcs11_token_info;
 
     /* Without a slot holding a token there is no first slot to use. */
     func.C_GetSlotList = test_pkcs11_slot_list_empty;

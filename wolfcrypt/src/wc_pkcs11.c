@@ -961,7 +961,7 @@ void wc_Pkcs11_Finalize(Pkcs11Dev* dev)
 static int Pkcs11Slot_FindByTokenName(Pkcs11Dev* dev,
     const char* tokenName, size_t tokenNameSz, CK_SLOT_ID* slotId)
 {
-    int           ret = WC_INIT_E;
+    int           ret = WC_NO_ERR_TRACE(WC_INIT_E);
     CK_RV         rv;
     CK_ULONG      slotCnt = 0;
     CK_TOKEN_INFO tinfo;
@@ -991,8 +991,11 @@ static int Pkcs11Slot_FindByTokenName(Pkcs11Dev* dev,
                     if (tinfo.label[i] != ' ')
                         break;
                 }
-                if (i < sizeof(tinfo.label))
+                if (i < sizeof(tinfo.label)) {
+                    if (tinfo.label[i] == '\0')
+                        WOLFSSL_MSG("Token label padded with NULL, not space");
                     continue;
+                }
                 *slotId = slot[idx];
                 ret = 0;
                 break;
