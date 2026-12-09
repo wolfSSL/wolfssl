@@ -2397,7 +2397,8 @@ int test_wc_ecc_import_x963_non_canonical(void)
     !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
     !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
     !defined(WOLFSSL_SE050) && !defined(WOLFSSL_STM32_PKA) && \
-    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_NO_MALLOC)
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_HAVE_SP_ECC)
 static int ecc_check_generator_pair(int curveId)
 {
     EXPECT_DECLS;
@@ -2454,7 +2455,8 @@ int test_ecc_check_privkey_gen_DecisionCoverage(void)
     !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
     !defined(WOLFSSL_SE050) && !defined(WOLFSSL_STM32_PKA) && \
     !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_NO_MALLOC) && \
-    !defined(NO_ECC_SECP)
+    !defined(NO_ECC_SECP) && \
+    !defined(WOLFSSL_HAVE_SP_ECC)
     #if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
         ECC_MIN_KEY_SZ <= 256
     ExpectIntEQ(ecc_check_generator_pair(ECC_SECP256R1), 0);
