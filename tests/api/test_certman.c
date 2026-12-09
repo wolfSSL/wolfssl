@@ -6517,7 +6517,9 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_VALIDITY);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_FORMAT);
     }
-    /* A wrong extension OID tag returns before the OID bytes are stored. */
+    /* A wrong extension OID tag returns before the OID bytes are stored.
+     * The fixture key is RSA. This case runs when RSA is present. */
+#ifndef NO_RSA
     if (cm != NULL) {
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
@@ -6528,7 +6530,8 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_EXTENSION);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_EXT_VALUE);
     }
-#endif
+#endif /* NO_RSA */
+#endif /* WOLFSSL_ASN_TEMPLATE */
     /* The mismatch certificate is RSA. Without RSA the key fails first. */
 #ifndef NO_RSA
     if (cm != NULL) {

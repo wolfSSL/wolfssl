@@ -842,10 +842,10 @@ static int cm_crl_merge(int ret, int crlRet)
  * TLS path also hands to it: validity dates, an untrusted or self-signed chain,
  * a failed signature, weak key sizes, name, path length, key usage, unhandled
  * critical extensions, and revocation. This is an allowlist. Any other error,
- * such as a parse, algorithm, resource, or lock failure, fails closed. The
- * callback still runs when the parser recorded which part failed, so the
- * caller can read that detail. A non-zero return does not accept a closed
- * failure. */
+ * such as a parse, algorithm, resource, or lock failure, fails closed.
+ * With WOLFSSL_CERT_VERIFY_DETAIL the callback still runs when the parser
+ * recorded which part failed, so the caller can read that detail. A non-zero
+ * return does not accept a closed failure. */
 static int cm_verify_err_overridable(int err)
 {
     switch (err) {

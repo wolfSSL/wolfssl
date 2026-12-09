@@ -807,7 +807,8 @@ static int CrlReport(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, int ret,
 #ifdef WC_THREAD_LS_T_IS_REAL
 static int CrlSnapActive(WOLFSSL_CRL* crl)
 {
-    return crlErrActive.active && (crlErrActive.crl == crl);
+    return (crl != NULL) && crlErrActive.active &&
+        (crlErrActive.crl == crl);
 }
 #endif
 
