@@ -17825,8 +17825,8 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
             else if (partialLeaf ||
                     (args->dCertInit && (args->dCert != NULL) &&
                     args->dCert->certFailSet &&
-                    ((args->dCert->certFailField == WC_CEV_FIELD_SUBJECT) ||
-                     (args->dCert->certFailField == WC_CEV_FIELD_ISSUER)))) {
+                    ((args->dCert->certFail.field == WC_CEV_FIELD_SUBJECT) ||
+                     (args->dCert->certFail.field == WC_CEV_FIELD_ISSUER)))) {
                 /* The name cannot be rebuilt. Keep the partial certificate
                  * so the verify callback still reports that failure.
                  * Any other copy failure is an allocation failure. */
@@ -17947,88 +17947,80 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
     static const byte kuOid[] = { 0x55, 0x1d, 0x0f };
     static const byte ekuOid[] = { 0x55, 0x1d, 0x25 };
 
-    store->error_field = WC_CEV_FIELD_NONE;
-    store->error_condition = WC_CEV_COND_NONE;
+    WOLFSSL_CERT_FAIL_CLEAR(&store->error_fail);
     store->error_role = role;
-    store->error_extOid = 0;
-    store->error_extOidData = NULL;
-    store->error_extOidSz = 0;
 
     if (cert_err == 0) {
         return;
     }
     if ((cert != NULL) && cert->certFailSet &&
             (cert->certFailError == cert_err)) {
-        store->error_field = cert->certFailField;
-        store->error_condition = cert->certFailCondition;
-        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, store->error_extOid,
-            store->error_extOidData, store->error_extOidSz,
-            cert->certFailExtOid, cert->certFailExtOidData,
-            cert->certFailExtOidSz);
+        store->error_fail = cert->certFail;
+        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, &store->error_fail,
+            cert->certFail.extOid, cert->certFail.extOidData,
+            cert->certFail.extOidSz);
     }
     else if (CertFailKeyTooSmall(cert_err)) {
-        store->error_field = WC_CEV_FIELD_SPKI;
-        store->error_condition = WC_CEV_COND_CERT_KEY_TOO_SMALL;
+        store->error_fail.field = WC_CEV_FIELD_SPKI;
+        store->error_fail.condition = WC_CEV_COND_CERT_KEY_TOO_SMALL;
     }
     else if (cert_err == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) {
         /* The small-certificate build checks the signature before the
          * parser runs, so the parser has no signature detail. */
-        store->error_field = WC_CEV_FIELD_SIGNATURE;
-        store->error_condition = WC_CEV_COND_CERT_SIG_INVALID;
+        store->error_fail.field = WC_CEV_FIELD_SIGNATURE;
+        store->error_fail.condition = WC_CEV_COND_CERT_SIG_INVALID;
     }
     else if (cert_err == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
         /* The signature algorithm does not fit the issuer key. An inner
          * and outer mismatch is recorded by the parser as field SIGALG. */
-        store->error_field = WC_CEV_FIELD_SIGNATURE;
-        store->error_condition = WC_CEV_COND_CERT_SIG_ALG_KEY;
+        store->error_fail.field = WC_CEV_FIELD_SIGNATURE;
+        store->error_fail.condition = WC_CEV_COND_CERT_SIG_ALG_KEY;
     }
     else if (cert_err == WC_NO_ERR_TRACE(NOT_CA_ERROR)) {
         /* A CA whose key usage omits keyCertSign. */
-        store->error_field = WC_CEV_FIELD_CHAIN;
-        store->error_condition = WC_CEV_COND_CERT_ISSUER_KU;
+        store->error_fail.field = WC_CEV_FIELD_CHAIN;
+        store->error_fail.condition = WC_CEV_COND_CERT_ISSUER_KU;
     }
     else if (cert_err == WC_NO_ERR_TRACE(NO_PEER_CERT)) {
-        store->error_condition = WC_CEV_COND_TLS_NO_PEER_CERT;
+        store->error_fail.condition = WC_CEV_COND_TLS_NO_PEER_CERT;
     }
     else if (cert_err == WC_NO_ERR_TRACE(MAX_CHAIN_ERROR)) {
-        store->error_condition = WC_CEV_COND_TLS_CHAIN_TOO_LONG;
+        store->error_fail.condition = WC_CEV_COND_TLS_CHAIN_TOO_LONG;
     }
     else if ((cert_err == WC_NO_ERR_TRACE(KEYUSE_ENCIPHER_E)) ||
             (cert_err == WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E))) {
-        store->error_field = WC_CEV_FIELD_EXTENSION;
-        store->error_condition = WC_CEV_COND_CERT_KU_PURPOSE;
-        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, store->error_extOid,
-            store->error_extOidData, store->error_extOidSz,
+        WOLFSSL_CERT_FAIL_SET(&store->error_fail, WC_CEV_FIELD_EXTENSION,
+            WC_CEV_COND_CERT_KU_PURPOSE);
+        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, &store->error_fail,
             KEY_USAGE_OID, kuOid, sizeof(kuOid));
     }
     else if (cert_err == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)) {
-        store->error_field = WC_CEV_FIELD_EXTENSION;
-        store->error_condition = WC_CEV_COND_CERT_EKU_PURPOSE;
-        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, store->error_extOid,
-            store->error_extOidData, store->error_extOidSz,
+        WOLFSSL_CERT_FAIL_SET(&store->error_fail, WC_CEV_FIELD_EXTENSION,
+            WC_CEV_COND_CERT_EKU_PURPOSE);
+        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, &store->error_fail,
             EXT_KEY_USAGE_OID, ekuOid, sizeof(ekuOid));
     }
 #ifdef HAVE_CRL
     else if (cert_err == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
-        store->error_field = WC_CEV_FIELD_CRL_REVOKED;
-        store->error_condition = WC_CEV_COND_CERT_REVOKED;
+        store->error_fail.field = WC_CEV_FIELD_CRL_REVOKED;
+        store->error_fail.condition = WC_CEV_COND_CERT_REVOKED;
     }
     else if (cert_err == WC_NO_ERR_TRACE(CRL_MISSING)) {
-        store->error_field = WC_CEV_FIELD_CHAIN;
-        store->error_condition = WC_CEV_COND_CRL_MISSING;
+        store->error_fail.field = WC_CEV_FIELD_CHAIN;
+        store->error_fail.condition = WC_CEV_COND_CRL_MISSING;
     }
     else if (cert_err == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
-        store->error_field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
-        store->error_condition = WC_CEV_COND_CRL_EXPIRED;
+        store->error_fail.field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
+        store->error_fail.condition = WC_CEV_COND_CRL_EXPIRED;
     }
 #endif
     else if (cert_err == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
-        store->error_field = WC_CEV_FIELD_VALIDITY;
-        store->error_condition = WC_CEV_COND_CERT_EXPIRED;
+        store->error_fail.field = WC_CEV_FIELD_VALIDITY;
+        store->error_fail.condition = WC_CEV_COND_CERT_EXPIRED;
     }
     else if (cert_err == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
-        store->error_field = WC_CEV_FIELD_VALIDITY;
-        store->error_condition = WC_CEV_COND_CERT_NOT_YET_VALID;
+        store->error_fail.field = WC_CEV_FIELD_VALIDITY;
+        store->error_fail.condition = WC_CEV_COND_CERT_NOT_YET_VALID;
     }
 
     /* The peer sent this issuer, and that certificate is not a CA. The
@@ -18036,11 +18028,8 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
     if ((args != NULL) && args->notCaSet && (cert != NULL) &&
             (cert_err == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) &&
             (XMEMCMP(cert->issuerHash, args->notCaHash, KEYID_SIZE) == 0)) {
-        store->error_field = WC_CEV_FIELD_CHAIN;
-        store->error_condition = WC_CEV_COND_CERT_NOT_CA;
-        store->error_extOid = 0;
-        store->error_extOidData = NULL;
-        store->error_extOidSz = 0;
+        WOLFSSL_CERT_FAIL_SET(&store->error_fail, WC_CEV_FIELD_CHAIN,
+            WC_CEV_COND_CERT_NOT_CA);
     }
 }
 #else

@@ -2368,13 +2368,9 @@ struct DecodedCert {
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
     /* Failure the verify callback reports for this certificate.
      * Appended so earlier member offsets stay the same. */
-    int         certFailError;
-    int         certFailField;
-    int         certFailCondition;
-    word32      certFailExtOid;
-    const byte* certFailExtOidData;
-    word32      certFailExtOidSz;
-    byte        certFailSet;
+    int                certFailError;
+    WOLFSSL_CERT_FAIL  certFail;
+    byte               certFailSet;
 #endif
 };
 

@@ -757,15 +757,12 @@ struct WOLFSSL_X509_STORE_CTX {
                                   * by this ctx. */
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-    /* Which part failed. Appended so earlier members keep their offsets.
-     * Read with the get_error_* accessors. Zero when this call has no
-     * failure. */
-    int   error_field;           /* enum wc_CertEventField */
-    int   error_condition;       /* enum wc_CertEventCondition */
+    /* Which part failed. The five report members are WOLFSSL_CERT_FAIL.
+     * The role and the owned OID bytes stay on this object. Appended so
+     * earlier members keep their offsets. Read with the get_error_* accessors.
+     * Zero when this call has no failure. */
+    WOLFSSL_CERT_FAIL error_fail;
     int   error_role;            /* enum wc_CertEventRole */
-    word32 error_extOid;         /* Extension OID sum, 0 when none. */
-    const unsigned char* error_extOidData; /* Points at error_extOidBuf. */
-    word32 error_extOidSz;
     unsigned char error_extOidBuf[WOLFSSL_ERROR_OID_SZ]; /* Owned OID copy. */
 #endif
 };

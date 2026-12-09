@@ -284,12 +284,8 @@ int wolfSSL_X509_STORE_CTX_init(WOLFSSL_X509_STORE_CTX* ctx,
         ctx->error = 0;
         ctx->error_depth = 0;
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        ctx->error_field = WC_CEV_FIELD_NONE;
-        ctx->error_condition = WC_CEV_COND_NONE;
+        WOLFSSL_CERT_FAIL_CLEAR(&ctx->error_fail);
         ctx->error_role = WC_CEV_ROLE_CANDIDATE;
-        ctx->error_extOid = 0;
-        ctx->error_extOidData = NULL;
-        ctx->error_extOidSz = 0;
 #endif
         ctx->discardSessionCerts = 0;
 
@@ -703,31 +699,19 @@ static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
 }
 
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-/* The previous extension OID describes the error this overlay replaces. */
-static void StoreCtxClearExtOid(WOLFSSL_X509_STORE_CTX* ctx)
-{
-    ctx->error_extOid = 0;
-    ctx->error_extOidData = NULL;
-    ctx->error_extOidSz = 0;
-}
-
 /* Drop a previous certificate's failure. A later success must not report it. */
 static void StoreCtxClearDetail(WOLFSSL_X509_STORE_CTX* ctx)
 {
-    ctx->error_field = WC_CEV_FIELD_NONE;
-    ctx->error_condition = WC_CEV_COND_NONE;
+    WOLFSSL_CERT_FAIL_CLEAR(&ctx->error_fail);
     ctx->error_role = WC_CEV_ROLE_CANDIDATE;
-    StoreCtxClearExtOid(ctx);
 }
 
 /* Name a chain failure and drop any extension OID from an earlier check. */
 static void StoreCtxSetChainDetail(WOLFSSL_X509_STORE_CTX* ctx, int condition,
     int role)
 {
-    ctx->error_field = WC_CEV_FIELD_CHAIN;
-    ctx->error_condition = condition;
+    WOLFSSL_CERT_FAIL_SET(&ctx->error_fail, WC_CEV_FIELD_CHAIN, condition);
     ctx->error_role = role;
-    StoreCtxClearExtOid(ctx);
 }
 
 /* Replace the store detail when err is a CRL result, a date result, or
@@ -735,40 +719,33 @@ static void StoreCtxSetChainDetail(WOLFSSL_X509_STORE_CTX* ctx, int condition,
 static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
 {
     if (err >= 0) {
-        ctx->error_field = WC_CEV_FIELD_NONE;
-        ctx->error_condition = WC_CEV_COND_NONE;
-        StoreCtxClearExtOid(ctx);
+        WOLFSSL_CERT_FAIL_CLEAR(&ctx->error_fail);
         return;
     }
 #ifdef HAVE_CRL
     if (err == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
-        ctx->error_field = WC_CEV_FIELD_CRL_REVOKED;
-        ctx->error_condition = WC_CEV_COND_CERT_REVOKED;
-        StoreCtxClearExtOid(ctx);
+        WOLFSSL_CERT_FAIL_SET(&ctx->error_fail, WC_CEV_FIELD_CRL_REVOKED,
+            WC_CEV_COND_CERT_REVOKED);
         return;
     }
     if (err == WC_NO_ERR_TRACE(CRL_MISSING)) {
-        ctx->error_field = WC_CEV_FIELD_CHAIN;
-        ctx->error_condition = WC_CEV_COND_CRL_MISSING;
-        StoreCtxClearExtOid(ctx);
+        WOLFSSL_CERT_FAIL_SET(&ctx->error_fail, WC_CEV_FIELD_CHAIN,
+            WC_CEV_COND_CRL_MISSING);
         return;
     }
     if (err == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
-        ctx->error_field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
-        ctx->error_condition = WC_CEV_COND_CRL_EXPIRED;
-        StoreCtxClearExtOid(ctx);
+        WOLFSSL_CERT_FAIL_SET(&ctx->error_fail, WC_CEV_FIELD_CRL_NEXT_UPDATE,
+            WC_CEV_COND_CRL_EXPIRED);
         return;
     }
 #endif
     if (err == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
-        ctx->error_field = WC_CEV_FIELD_VALIDITY;
-        ctx->error_condition = WC_CEV_COND_CERT_EXPIRED;
-        StoreCtxClearExtOid(ctx);
+        WOLFSSL_CERT_FAIL_SET(&ctx->error_fail, WC_CEV_FIELD_VALIDITY,
+            WC_CEV_COND_CERT_EXPIRED);
     }
     else if (err == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
-        ctx->error_field = WC_CEV_FIELD_VALIDITY;
-        ctx->error_condition = WC_CEV_COND_CERT_NOT_YET_VALID;
-        StoreCtxClearExtOid(ctx);
+        WOLFSSL_CERT_FAIL_SET(&ctx->error_fail, WC_CEV_FIELD_VALIDITY,
+            WC_CEV_COND_CERT_NOT_YET_VALID);
     }
 }
 
@@ -791,7 +768,6 @@ static int StoreCtxRole(WOLFSSL_X509_STORE_CTX* ctx)
     return WC_CEV_ROLE_CANDIDATE;
 }
 #else
-#define StoreCtxClearExtOid(ctx) ((void)(ctx))
 #define StoreCtxClearDetail(ctx) ((void)(ctx))
 #define StoreCtxSetChainDetail(ctx, condition, role) \
     do { (void)(ctx); (void)(condition); (void)(role); } while (0)
@@ -848,15 +824,15 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                     WOLFSSL_FILETYPE_ASN1, 0, &crlRet, ctx);
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         ctx->error_role = StoreCtxRole(ctx);
-        savedField = ctx->error_field;
-        savedCondition = ctx->error_condition;
+        savedField = ctx->error_fail.field;
+        savedCondition = ctx->error_fail.condition;
         savedRole = ctx->error_role;
-        savedExtOid = ctx->error_extOid;
+        savedExtOid = ctx->error_fail.extOid;
         savedExtSz = 0;
-        if ((ctx->error_extOidData != NULL) && (ctx->error_extOidSz > 0) &&
-                (ctx->error_extOidSz <= sizeof(savedExtBuf))) {
-            XMEMCPY(savedExtBuf, ctx->error_extOidData, ctx->error_extOidSz);
-            savedExtSz = ctx->error_extOidSz;
+        if ((ctx->error_fail.extOidData != NULL) && (ctx->error_fail.extOidSz > 0) &&
+                (ctx->error_fail.extOidSz <= sizeof(savedExtBuf))) {
+            XMEMCPY(savedExtBuf, ctx->error_fail.extOidData, ctx->error_fail.extOidSz);
+            savedExtSz = ctx->error_fail.extOidSz;
         }
 #endif
         /* Unless the CertManager found no signer, check that the issuer the
@@ -910,12 +886,11 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
     #endif
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         if (hadCrl) {
-            ctx->error_field = savedField;
-            ctx->error_condition = savedCondition;
+            ctx->error_fail.field = savedField;
+            ctx->error_fail.condition = savedCondition;
             ctx->error_role = savedRole;
-            WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
-                ctx->error_extOidData, ctx->error_extOidSz, savedExtOid,
-                (savedExtSz > 0) ? savedExtBuf : NULL, savedExtSz);
+            WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, &ctx->error_fail,
+                savedExtOid, (savedExtSz > 0) ? savedExtBuf : NULL, savedExtSz);
         }
         StoreCtxOverlayError(ctx, ret);
 #endif
@@ -998,10 +973,10 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
     int err = ctx->error;
     int errDepth = ctx->error_depth;
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-    int savedField = ctx->error_field;
-    int savedCondition = ctx->error_condition;
+    int savedField = ctx->error_fail.field;
+    int savedCondition = ctx->error_fail.condition;
     int savedRole = ctx->error_role;
-    word32 savedExtOid = ctx->error_extOid;
+    word32 savedExtOid = ctx->error_fail.extOid;
     byte savedExtBuf[WOLFSSL_ERROR_OID_SZ];
     word32 savedExtSz = 0;
 #endif
@@ -1020,10 +995,10 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
     }
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
     savedExtSz = 0;
-    if ((ctx->error_extOidData != NULL) && (ctx->error_extOidSz > 0) &&
-            (ctx->error_extOidSz <= sizeof(savedExtBuf))) {
-        XMEMCPY(savedExtBuf, ctx->error_extOidData, ctx->error_extOidSz);
-        savedExtSz = ctx->error_extOidSz;
+    if ((ctx->error_fail.extOidData != NULL) && (ctx->error_fail.extOidSz > 0) &&
+            (ctx->error_fail.extOidSz <= sizeof(savedExtBuf))) {
+        XMEMCPY(savedExtBuf, ctx->error_fail.extOidData, ctx->error_fail.extOidSz);
+        savedExtSz = ctx->error_fail.extOidSz;
     }
 #endif
     ctx->current_cert = issuer;
@@ -1044,11 +1019,10 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
     ctx->error = err;
     ctx->error_depth = errDepth;
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-    ctx->error_field = savedField;
-    ctx->error_condition = savedCondition;
+    ctx->error_fail.field = savedField;
+    ctx->error_fail.condition = savedCondition;
     ctx->error_role = savedRole;
-    WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
-        ctx->error_extOidData, ctx->error_extOidSz, savedExtOid,
+    WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, &ctx->error_fail, savedExtOid,
         (savedExtSz > 0) ? savedExtBuf : NULL, savedExtSz);
 #endif
     return WOLFSSL_SUCCESS;
@@ -1911,14 +1885,14 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
     int wolfSSL_X509_STORE_CTX_get_error_field(WOLFSSL_X509_STORE_CTX* ctx)
     {
         if (ctx != NULL)
-            return ctx->error_field;
+            return ctx->error_fail.field;
         return 0;
     }
 
     int wolfSSL_X509_STORE_CTX_get_error_condition(WOLFSSL_X509_STORE_CTX* ctx)
     {
         if (ctx != NULL)
-            return ctx->error_condition;
+            return ctx->error_fail.condition;
         return 0;
     }
 
@@ -1934,11 +1908,11 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
     {
         if (sz != NULL)
             *sz = 0;
-        if ((ctx == NULL) || (ctx->error_extOidData == NULL))
+        if ((ctx == NULL) || (ctx->error_fail.extOidData == NULL))
             return NULL;
         if (sz != NULL)
-            *sz = (int)ctx->error_extOidSz;
-        return ctx->error_extOidData;
+            *sz = (int)ctx->error_fail.extOidSz;
+        return ctx->error_fail.extOidData;
     }
 #endif /* WOLFSSL_CERT_VERIFY_DETAIL */
 

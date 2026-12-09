@@ -30,18 +30,18 @@
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* Copy oid into buf and point extData at buf. extData is NULL when oid
  * is absent or longer than the buffer. buf must be an array. */
-#define WOLFSSL_KEEP_ERROR_OID(buf, extOid, extData, extSz, sum, oid, oidSz) \
+#define WOLFSSL_KEEP_ERROR_OID(buf, fail, sum, oid, oidSz) \
     do { \
         word32 _keepSz = (word32)(oidSz); \
         const byte* _keepOid = (const byte*)(oid); \
-        (extOid) = (word32)(sum); \
-        (extData) = NULL; \
-        (extSz) = 0; \
+        (fail)->extOid = (word32)(sum); \
+        (fail)->extOidData = NULL; \
+        (fail)->extOidSz = 0; \
         if ((_keepOid != NULL) && (_keepSz > 0) && \
                 (_keepSz <= (word32)sizeof(buf))) { \
             XMEMCPY((buf), _keepOid, _keepSz); \
-            (extData) = (buf); \
-            (extSz) = _keepSz; \
+            (fail)->extOidData = (buf); \
+            (fail)->extOidSz = _keepSz; \
         } \
     } while (0)
 #endif
@@ -2954,12 +2954,8 @@ struct WOLFSSL_CRL {
 #ifndef WC_THREAD_LS_T_IS_REAL
     int                   error_cbDepth; /* Nested crlErrorCb calls on this CRL. */
 #endif
-    int                   error_field;
-    int                   error_condition;
+    WOLFSSL_CERT_FAIL     error_fail;
     int                   error_role;
-    word32                error_extOid;
-    const byte*           error_extOidData; /* Points at error_extOidBuf. */
-    word32                error_extOidSz;
     byte                  error_extOidBuf[WOLFSSL_ERROR_OID_SZ];
 #endif
 };

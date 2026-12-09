@@ -2814,8 +2814,8 @@ int test_DecodeExtensions_der_boolean(void)
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         ExpectIntEQ(cert.certFailSet, 1);
         ExpectIntEQ(cert.certFailError, WC_NO_ERR_TRACE(ASN_PARSE_E));
-        ExpectIntEQ(cert.certFailField, WC_CEV_FIELD_EXTENSION);
-        ExpectIntEQ(cert.certFailCondition, WC_CEV_COND_CERT_BC_PATHLEN);
+        ExpectIntEQ(cert.certFail.field, WC_CEV_FIELD_EXTENSION);
+        ExpectIntEQ(cert.certFail.condition, WC_CEV_COND_CERT_BC_PATHLEN);
 #endif
         wc_FreeDecodedCert(&cert);
 

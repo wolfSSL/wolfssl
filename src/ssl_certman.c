@@ -907,19 +907,13 @@ static void StoreCtxCopyCertFail(WOLFSSL_X509_STORE_CTX* ctx, DecodedCert* cert)
     if (ctx == NULL) {
         return;
     }
-    ctx->error_field = WC_CEV_FIELD_NONE;
-    ctx->error_condition = WC_CEV_COND_NONE;
+    WOLFSSL_CERT_FAIL_CLEAR(&ctx->error_fail);
     ctx->error_role = WC_CEV_ROLE_CANDIDATE;
-    ctx->error_extOid = 0;
-    ctx->error_extOidData = NULL;
-    ctx->error_extOidSz = 0;
     if ((cert != NULL) && cert->certFailSet) {
-        ctx->error_field = cert->certFailField;
-        ctx->error_condition = cert->certFailCondition;
-        WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, ctx->error_extOid,
-            ctx->error_extOidData, ctx->error_extOidSz,
-            cert->certFailExtOid, cert->certFailExtOidData,
-            cert->certFailExtOidSz);
+        ctx->error_fail = cert->certFail;
+        WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, &ctx->error_fail,
+            cert->certFail.extOid, cert->certFail.extOidData,
+            cert->certFail.extOidSz);
     }
 }
 #endif
