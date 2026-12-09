@@ -2389,6 +2389,182 @@ int test_wc_ecc_import_x963_non_canonical(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_import_x963_non_canonical */
 
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(WOLFSSL_CUSTOM_CURVES) && defined(WOLFSSL_VALIDATE_ECC_IMPORT) && \
+    !defined(WOLFSSL_SP_MATH) && !defined(NO_ECC_CHECK_PUBKEY_ORDER) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_SE050) && !defined(WOLFSSL_STM32_PKA) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_NO_MALLOC)
+static int ecc_check_generator_pair(int curveId)
+{
+    EXPECT_DECLS;
+    const ecc_set_type* dp = wc_ecc_get_curve_params(
+        wc_ecc_get_curve_idx(curveId));
+    ecc_set_type custom;
+    ecc_key key;
+    mp_int prime;
+
+    ExpectNotNull(dp);
+    if (dp != NULL) {
+        XMEMSET(&key, 0, sizeof(key));
+        XMEMSET(&prime, 0, sizeof(prime));
+        ExpectIntEQ(wc_ecc_init(&key), 0);
+        ExpectIntEQ(mp_init(&prime), MP_OKAY);
+
+        /* The named curve checks the public-only key and then the pair. */
+        ExpectIntEQ(wc_ecc_import_raw_ex(&key, dp->Gx, dp->Gy, NULL,
+            curveId), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&key, dp->Gx, dp->Gy, "01",
+            curveId), 0);
+
+        /* The same pair as a custom curve skips the named SP dispatch. */
+        custom = *dp;
+        custom.id = ECC_CURVE_CUSTOM;
+        ExpectIntEQ(wc_ecc_set_custom_curve(&key, &custom), 0);
+        ExpectIntEQ(wc_ecc_check_key(&key), 0);
+
+        /* -G is valid and shares G's x coordinate, but differs in y. */
+        ExpectIntEQ(mp_read_radix(&prime, dp->prime, MP_RADIX_HEX), MP_OKAY);
+        ExpectIntEQ(mp_sub(&prime, key.pubkey.y, key.pubkey.y), MP_OKAY);
+        ExpectIntEQ(wc_ecc_check_key(&key), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+
+        /* 2G differs from G in x, so the first comparison rejects it. */
+        ExpectIntEQ(wc_ecc_import_raw_ex(&key, dp->Gx, dp->Gy, "02",
+            ECC_CURVE_CUSTOM), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+
+        mp_clear(&prime);
+        wc_ecc_free(&key);
+    }
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_ecc_check_privkey_gen_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(WOLFSSL_CUSTOM_CURVES) && defined(WOLFSSL_VALIDATE_ECC_IMPORT) && \
+    !defined(WOLFSSL_SP_MATH) && !defined(NO_ECC_CHECK_PUBKEY_ORDER) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_SE050) && !defined(WOLFSSL_STM32_PKA) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(NO_ECC_SECP)
+    #if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+        ECC_MIN_KEY_SZ <= 256
+    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP256R1), 0);
+    #endif
+    #if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+        ECC_MIN_KEY_SZ <= 384
+    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP384R1), 0);
+    #endif
+    #if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+        ECC_MIN_KEY_SZ <= 521
+    ExpectIntEQ(ecc_check_generator_pair(ECC_SECP521R1), 0);
+    #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wc_ecc_import_point_der_ex_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(HAVE_COMP_KEY) && !defined(WOLFSSL_HAVE_SP_ECC) && \
+    !defined(WOLFSSL_SP_MATH) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    byte compressed[33] = { ECC_POINT_COMP_EVEN };
+    ecc_point* pt = NULL;
+    int idx = wc_ecc_get_curve_idx(ECC_SECP256R1);
+
+    ExpectNotNull(pt = wc_ecc_new_point());
+
+    /* P-256 square roots for x = 5 and x = 6 have opposite parity.
+     * Hold the requested parity even to toggle the even-root condition. */
+    compressed[32] = 5;
+    ExpectIntEQ(wc_ecc_import_point_der_ex(compressed, sizeof(compressed),
+        idx, pt, 0), 0);
+    ExpectIntEQ(mp_isodd(pt->y), MP_NO);
+    ExpectIntEQ(wc_ecc_point_is_on_curve(pt, idx), 0);
+
+    compressed[32] = 6;
+    ExpectIntEQ(wc_ecc_import_point_der_ex(compressed, sizeof(compressed),
+        idx, pt, 0), 0);
+    ExpectIntEQ(mp_isodd(pt->y), MP_NO);
+    ExpectIntEQ(wc_ecc_point_is_on_curve(pt, idx), 0);
+    wc_ecc_del_point(pt);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_ecc_import_x963_custom_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(HAVE_COMP_KEY) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    defined(WOLFSSL_VALIDATE_ECC_IMPORT) && !defined(WOLFSSL_SP_MATH) && \
+    !defined(WOLFSSL_NO_ECC_SW) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_ATECC508A) && \
+    !defined(WOLFSSL_ATECC608A) && !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_SE050) && \
+    !defined(WOLFSSL_STM32_PKA) && !defined(WOLFSSL_KCAPI_ECC) && \
+    !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    byte compressed[33] = { ECC_POINT_COMP_EVEN };
+    const ecc_set_type* dp = wc_ecc_get_curve_params(
+        wc_ecc_get_curve_idx(ECC_SECP256R1));
+    ecc_set_type custom;
+    ecc_set_type composite;
+    ecc_key key;
+
+    ExpectNotNull(dp);
+    if (dp != NULL) {
+        XMEMSET(&key, 0, sizeof(key));
+        ExpectIntEQ(wc_ecc_init(&key), 0);
+        custom = *dp;
+        custom.id = ECC_CURVE_CUSTOM;
+        composite = custom;
+    #ifdef WOLFSSL_ECC_CURVE_STATIC
+        XMEMCPY(composite.prime, "0F", sizeof("0F"));
+    #else
+        composite.prime = "0F";
+    #endif
+
+        /* The same x coordinate succeeds under the named and custom prime. */
+        compressed[32] = 5;
+        ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
+            &key, ECC_SECP256R1), 0);
+        ExpectIntEQ(wc_ecc_set_custom_curve(&key, &custom), 0);
+        ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
+            &key, ECC_CURVE_CUSTOM), 0);
+        ExpectIntEQ(mp_isodd(key.pubkey.y), MP_NO);
+
+        compressed[32] = 6;
+        ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
+            &key, ECC_CURVE_CUSTOM), 0);
+        ExpectIntEQ(mp_isodd(key.pubkey.y), MP_NO);
+
+        /* Only the modulus changes. The primality check rejects 15. */
+        ExpectIntEQ(wc_ecc_set_custom_curve(&key, &composite), 0);
+        ExpectIntEQ(wc_ecc_import_x963_ex(compressed, sizeof(compressed),
+            &key, ECC_CURVE_CUSTOM), WC_NO_ERR_TRACE(MP_VAL));
+
+        wc_ecc_free(&key);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * testing wc_ecc_import_private_key()
  */
