@@ -1417,15 +1417,16 @@ int test_tls13_tlsx_parse_ca_names_msgtype(void)
 #if defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && \
     !defined(WOLFSSL_NO_CA_NAMES) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
-    /* TLSXT_CERTIFICATE_AUTHORITIES carrying one distinguished name:
-     * SEQUENCE { OID 2.5.4.6 (countryName), PrintableString "IT" }. */
+    /* One distinguished name with a countryName RDN. */
     static const byte ext[] = {
         0x00, 0x2f,                      /* TLSXT_CERTIFICATE_AUTHORITIES */
-        0x00, 0x0d,                      /* authorities<3..2^16-1> length */
-        0x00, 0x0b,                      /* authorities length */
-        0x00, 0x09,                      /* DistinguishedName length */
-        0x30, 0x07,                      /* SEQUENCE, 7 bytes */
-        0x55, 0x04, 0x06,                /* OID 2.5.4.6 (countryName) */
+        0x00, 0x13,                      /* Extension body length */
+        0x00, 0x11,                      /* Authorities vector length */
+        0x00, 0x0f,                      /* DistinguishedName length */
+        0x30, 0x0d,                      /* Name SEQUENCE */
+        0x31, 0x0b,                      /* RDN SET */
+        0x30, 0x09,                      /* AttributeTypeAndValue SEQUENCE */
+        0x06, 0x03, 0x55, 0x04, 0x06,    /* OID 2.5.4.6 (countryName) */
         0x13, 0x02, 0x49, 0x54           /* PrintableString "IT" */
     };
     WOLFSSL_CTX *ctx_c = NULL;

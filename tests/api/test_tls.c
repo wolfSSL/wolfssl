@@ -11511,7 +11511,7 @@ int test_internal_CheckVersion_DecisionCoverage(void)
     pv.minor = DTLS_MINOR;
     /* cond2 T / cond3 F: dtls, pv.minor <= minDowngrade */
     ssl->options.minDowngrade = DTLS_MINOR;
-#ifdef NO_OLD_TLS
+#if defined(NO_OLD_TLS) && defined(WOLFSSL_DTLS)
     /* NO_OLD_TLS compiles the DTLS 1.0 arm out of DtlsMaskAllowedMinor(),
      * so the version-mask check in CheckVersion() rejects DTLS 1.0 here. */
     ExpectIntEQ(CheckVersion(ssl, pv), VERSION_ERROR);

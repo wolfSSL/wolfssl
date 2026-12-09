@@ -17293,6 +17293,16 @@ static int df_sweep(method_provider mc, method_provider ms)
     return df_run(mc, ms, NULL, 0);
 }
 
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS13) && defined(WOLFSSL_TLS13) \
+    && !defined(NO_PSK) && defined(HAVE_SUPPORTED_CURVES) \
+    && !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM) \
+    && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) \
+    && defined(WOLFSSL_SEND_HRR_COOKIE) \
+    && !defined(WOLFSSL_ASYNC_CRYPT) && !defined(NO_WOLFSSL_WIRE_MANGLE_TESTS)
+    #define TEST_DTLS13_PSK_STATELESS_MODES
+#endif
+
+#ifdef TEST_DTLS13_PSK_STATELESS_MODES
 /* ==================== External PSK stateless matrix =======================
  *
  * The resumption sweep above drives SendStatelessReplyDtls13's PSK branch
@@ -17347,11 +17357,26 @@ static unsigned int df_psk_server_cb(WOLFSSL* ssl, const char* id,
 /* Rewrite the mode list to a single mode byte: Len=1, Modes*=[m]. */
 static int df_ch_set_psk_modes(DfCtx* c, DfPkt* p, byte m)
 {
-    int ok = df_ch_poke_ext(c, p, DFX_PSK_MODES, 0, 1, 0);
+    int extsLen, extsLenAt, bodyAt, bodyLen;
+    int at, removed;
 
-    if (ok)
-        ok = df_ch_poke_ext(c, p, DFX_PSK_MODES, 1, m, 0);
-    return ok;
+    if (df_ch_exts(p, &extsLen, &extsLenAt) < 0)
+        return 0;
+    at = df_ch_find_ext(p, DFX_PSK_MODES, &bodyAt, &bodyLen);
+    if (at < 0 || bodyLen < 2)
+        return 0;
+
+    removed = bodyLen - 2;
+    XMEMMOVE(p->data + bodyAt + 2, p->data + bodyAt + bodyLen,
+             (size_t)(p->len - bodyAt - bodyLen));
+    p->data[at + 2] = 0;
+    p->data[at + 3] = 2;
+    p->data[bodyAt] = 1;
+    p->data[bodyAt + 1] = m;
+    p->len -= removed;
+    df_ch_adjust(p, extsLenAt, -removed);
+    c->nMod++;
+    return 1;
 }
 
 /* PSK_KE only: the :839 arm's true-true row. */
@@ -17422,20 +17447,14 @@ static int df_run_psk(method_provider mc, method_provider ms,
     if (ssl_c == NULL || ssl_s == NULL)
         goto out;
 
-#if !defined(NO_PSK)
     if (srvMode != 3) {
         wolfSSL_set_psk_client_callback(ssl_c, df_psk_client_cb);
         wolfSSL_set_psk_server_callback(ssl_s, df_psk_server_cb);
     }
-#ifdef HAVE_SUPPORTED_CURVES
     if (srvMode == 1)
         (void)wolfSSL_no_dhe_psk(ssl_s);
     else if (srvMode == 2)
         (void)wolfSSL_only_dhe_psk(ssl_s);
-#endif
-#else
-    (void)srvMode;
-#endif
 
     wolfSSL_SetIOWriteCtx(ssl_c, c);
     wolfSSL_SetIOReadCtx(ssl_c, c);
@@ -17462,6 +17481,8 @@ out:
     XFREE(c, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     return ret;
 }
+
+#endif /* TEST_DTLS13_PSK_STATELESS_MODES */
 
 #endif /* WOLFSSL_DTLS */
 
@@ -17500,11 +17521,7 @@ int test_dtls13_packet_forgeries(void)
 int test_dtls13_psk_stateless_modes(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_TLS13) && !defined(NO_PSK) \
-    && !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM) \
-    && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) \
-    && defined(WOLFSSL_SEND_HRR_COOKIE) \
-    && !defined(WOLFSSL_ASYNC_CRYPT) && !defined(NO_WOLFSSL_WIRE_MANGLE_TESTS)
+#ifdef TEST_DTLS13_PSK_STATELESS_MODES
     int forged = df_mutations;
 
     /* clean external PSK, psk_dhe_ke + key share: :832 true-true, the
