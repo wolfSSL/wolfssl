@@ -132,13 +132,61 @@ static int wb_certman_mutex_errors(WOLFSSL_CERT_MANAGER* cm)
 #endif
 
 #if !defined(NO_RSA) && !defined(NO_TLS) && \
-    !defined(MCDC_FA_UNAVAILABLE) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
 #ifndef USE_CERT_BUFFERS_2048
     #define USE_CERT_BUFFERS_2048
 #endif
 #include <wolfssl/certs_test.h>
 
+#ifdef OPENSSL_EXTRA
+/* The public store API checks its inputs and supplies the decode buffer. */
+static int wb_check_issuer(WOLFSSL_CERT_MANAGER* cm, WOLFSSL_X509* x,
+    int expected)
+{
+    DecodedCert cert;
+    Signer* ca = NULL;
+    int ret = x509GetIssuerSignerFromCM(&ca, cm, x, &cert);
+
+    FreeDecodedCert(&cert);
+    return ret != expected || (ca != NULL) != (expected == WOLFSSL_SUCCESS);
+}
+
+static int wb_issuer_lookup(WOLFSSL_CERT_MANAGER* cm)
+{
+    WOLFSSL_X509* leaf = wolfSSL_X509_d2i(NULL, server_cert_der_2048,
+        sizeof_server_cert_der_2048);
+    WOLFSSL_X509* root = wolfSSL_X509_d2i(NULL, ca_cert_der_2048,
+        sizeof_ca_cert_der_2048);
+    WOLFSSL_X509* empty = wolfSSL_X509_new();
+    Signer* ca = NULL;
+    int failed = 0;
+
+    if (leaf == NULL || root == NULL || empty == NULL) {
+        failed = 1;
+    }
+    else {
+        failed |= wb_check_issuer(cm, leaf, WOLFSSL_FAILURE);
+        if (wolfSSL_CertManagerLoadCABuffer(cm, ca_cert_der_2048,
+                sizeof_ca_cert_der_2048, WOLFSSL_FILETYPE_ASN1) !=
+                WOLFSSL_SUCCESS)
+            failed = 1;
+        /* The root issues the leaf but cannot be its own issuer here. */
+        failed |= wb_check_issuer(cm, leaf, WOLFSSL_SUCCESS);
+        failed |= wb_check_issuer(cm, root, WOLFSSL_FAILURE);
+        failed |= wb_check_issuer(NULL, leaf, WOLFSSL_FAILURE);
+        failed |= wb_check_issuer(cm, NULL, WOLFSSL_FAILURE);
+        failed |= wb_check_issuer(cm, empty, WOLFSSL_FAILURE);
+        if (x509GetIssuerSignerFromCM(&ca, cm, leaf, NULL) != WOLFSSL_FAILURE)
+            failed = 1;
+    }
+    wolfSSL_X509_free(empty);
+    wolfSSL_X509_free(root);
+    wolfSSL_X509_free(leaf);
+    return failed;
+}
+#endif
+
+#ifndef MCDC_FA_UNAVAILABLE
 static int wb_certman_alloc_errors(WOLFSSL_CERT_MANAGER* cm)
 {
     const byte* cert = ca_cert_der_2048;
@@ -170,6 +218,7 @@ static int wb_certman_alloc_errors(WOLFSSL_CERT_MANAGER* cm)
         failed = 1;
     return failed;
 }
+#endif
 #endif
 
 #if defined(HAVE_CRL) && !defined(MCDC_FA_UNAVAILABLE) && \
@@ -383,6 +432,14 @@ int main(void)
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_certman_alloc_errors(cm)) {
         puts("ssl_certman white-box: unexpected allocation result");
+        failed = 1;
+    }
+#endif
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_TLS) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_issuer_lookup(cm)) {
+        puts("ssl_certman white-box: unexpected issuer lookup result");
         failed = 1;
     }
 #endif

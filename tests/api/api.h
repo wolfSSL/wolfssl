@@ -95,6 +95,14 @@
     #define HAVE_CERT_CHAIN_VALIDATION
 #endif
 
+/* certs/test-self-issued uses P-256 certificates signed with SHA-256. */
+#if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_SHA256) && \
+    defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    #define HAVE_SELF_ISSUED_TEST_CERTS
+#endif
+
 #ifndef NO_RSA
 #define GEN_BUF  294
 

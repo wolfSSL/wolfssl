@@ -1,0 +1,27 @@
+# vim:ft=automake
+# included from Top Level Makefile.am
+# All paths should be given relative to the root
+
+EXTRA_DIST += certs/test-self-issued/generate_certs.sh \
+             certs/test-self-issued/root.pem \
+             certs/test-self-issued/forged-chain.pem \
+             certs/test-self-issued/forged-nokid-chain.pem \
+             certs/test-self-issued/untrusted-chain.pem \
+             certs/test-self-issued/pl-ok0-chain.pem \
+             certs/test-self-issued/pl-ok1-chain.pem \
+             certs/test-self-issued/pl-over0-chain.pem \
+             certs/test-self-issued/pl-over1-chain.pem \
+             certs/test-self-issued/pl-sipl0-chain.pem \
+             certs/test-self-issued/nc-root.pem \
+             certs/test-self-issued/nc-sub.pem \
+             certs/test-self-issued/nc-ok-chain.pem \
+             certs/test-self-issued/nc-bad-chain.pem \
+             certs/test-self-issued/nc-final-chain.pem \
+             certs/test-self-issued/akid-pl0-root.pem \
+             certs/test-self-issued/akid-nc-root.pem \
+             certs/test-self-issued/akid-si.pem \
+             certs/test-self-issued/akid-sub.pem \
+             certs/test-self-issued/pl-cm-anchor.pem \
+             certs/test-self-issued/pl-cm-ok-chain.pem \
+             certs/test-self-issued/pl-cm-over-chain.pem \
+             certs/test-self-issued/pl-cm-exp-over-chain.pem

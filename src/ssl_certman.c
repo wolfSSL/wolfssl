@@ -891,13 +891,16 @@ static int cm_verify_err_overridable(int err)
  * @param [in] extraCa   Signers to search besides the manager's. May be NULL.
  * @param [out] crlErr   CRL result, not merged into the return value. May be
  *                       NULL.
+ * @param [in] type      CERT_TYPE for the final certificate or CHAIN_CERT_TYPE
+ *                       for an intermediate. The caller checks path length
+ *                       on the completed chain.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
  *          the wolfSSL build.
  */
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
-    Signer* extraCa, long sz, int format, int prev_err, int* crlErr)
+    Signer* extraCa, long sz, int format, int prev_err, int* crlErr, int type)
 {
     int ret = 0;
     int crlRet = 0;
@@ -948,7 +951,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
 
         /* Parse DER into decoded certificate fields and verify signature
          * against a known CA. */
-        ret = ParseCertRelative(cert, CERT_TYPE, VERIFY, cm, extraCa);
+        ret = ParseCertRelative(cert, type, VERIFY_SKIP_PATHLEN, cm, extraCa);
      }
 
 #ifdef HAVE_CRL
@@ -1091,7 +1094,8 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL,
+            CERT_TYPE);
     }
 
     return ret;
@@ -3218,6 +3222,14 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
    don't allow chain ones to be added w/o isCA extension */
 int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 {
+    return AddCA_ex(cm, pDer, type, verify, WOLFSSL_MAX_PATH_LEN);
+}
+
+/* As AddCA(), but the signer allows at most maxPathLen intermediates below it.
+ * Passes on a path length budget the caller already computed. */
+int AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify,
+    word16 maxPathLen)
+{
     int         ret = 0;
     Signer*     signer = NULL;
     word32      row = 0;
@@ -3248,6 +3260,9 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 
     WOLFSSL_MSG_CERT("\tParsing new CA");
     ret = ParseCert(cert, CA_TYPE, verify, cm);
+    if (ret == 0 && cert->maxPathLen > maxPathLen) {
+        cert->maxPathLen = maxPathLen;
+    }
 
     WOLFSSL_MSG("\tParsed new CA");
 #ifdef WOLFSSL_DEBUG_CERTS
