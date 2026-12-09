@@ -2365,6 +2365,7 @@ struct DecodedCert {
     DNS_entry altNamePool[WC_ASN_MAX_ALTNAMES];
     word32    altNamePoolUsed;
 #endif
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     /* Failure the verify callback reports for this certificate.
      * Appended so earlier member offsets stay the same. */
     int         certFailError;
@@ -2374,6 +2375,7 @@ struct DecodedCert {
     const byte* certFailExtOidData;
     word32      certFailExtOidSz;
     byte        certFailSet;
+#endif
 };
 
 /* Signer and CRL hashes come from CalcHashId*(). */
@@ -3376,6 +3378,7 @@ struct DecodedCRL {
     WC_BITFIELD extAuthKeyIdSet:1;       /* Auth key identifier set indicator */
 #endif
     WC_BITFIELD crlNumberSet:1;          /* CRL number set indicator */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     WC_BITFIELD crlSignerFound:1;        /* Issuer CA was found. A later
                                           * ASN_CRL_NO_SIGNER_E is a missing
                                           * cRLSign bit. */
@@ -3383,6 +3386,7 @@ struct DecodedCRL {
     WC_BITFIELD crlSigAlgMismatch:1;     /* Inner and outer signature
                                           * algorithms differ. The returned
                                           * error stays ASN_PARSE_E. */
+#endif
 #ifdef WC_ASN_UNKNOWN_EXT_CB
     wc_UnknownExtCallback     unknownExtCallback;
     wc_UnknownExtCallback32   unknownExtCallback32;
@@ -3391,9 +3395,11 @@ struct DecodedCRL {
     void*                     unknownExtCallbackExCtx;
     void*                     unknownExtCallback32ExCtx;
 #endif
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     word32      crlExtOid;           /* Unknown critical extension OID sum. */
     const byte* crlExtOidData;       /* OID content octets in the CRL. */
     word32      crlExtOidSz;
+#endif
 };
 
 WOLFSSL_LOCAL void InitDecodedCRL(DecodedCRL* dcrl, void* heap);

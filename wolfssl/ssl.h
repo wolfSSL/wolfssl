@@ -695,8 +695,11 @@ typedef struct WOLFSSL_BUF_MEM {
 typedef int (*VerifyCallback)(int, WOLFSSL_X509_STORE_CTX*);
 typedef int (*WOLFSSL_X509_STORE_CTX_verify_cb)(int, WOLFSSL_X509_STORE_CTX *);
 
-/* Owned copy of an extension OID. The getter returns this buffer. */
+/* Owned copy of an extension OID. The getter returns this buffer.
+ * Present when the verify callback reports the failing field. */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 #define WOLFSSL_ERROR_OID_SZ 32
+#endif
 
 struct WOLFSSL_X509_STORE_CTX {
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
@@ -753,6 +756,7 @@ struct WOLFSSL_X509_STORE_CTX {
                                   * accepted, set by the handshake. Not owned
                                   * by this ctx. */
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     /* Which part failed. Appended so earlier members keep their offsets.
      * Read with the get_error_* accessors. Zero when this call has no
      * failure. */
@@ -763,6 +767,7 @@ struct WOLFSSL_X509_STORE_CTX {
     const unsigned char* error_extOidData; /* Points at error_extOidBuf. */
     word32 error_extOidSz;
     unsigned char error_extOidBuf[WOLFSSL_ERROR_OID_SZ]; /* Owned OID copy. */
+#endif
 };
 
 
@@ -2112,8 +2117,10 @@ WOLFSSL_API const char* wolfSSL_ERR_lib_error_string(unsigned long e);
 
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error(WOLFSSL_X509_STORE_CTX* ctx);
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_depth(WOLFSSL_X509_STORE_CTX* ctx);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* Part of the certificate that failed this check. enum wc_CertEventField.
- * 0 when ctx is NULL or the check did not fail. */
+ * 0 when ctx is NULL or the check did not fail.
+ * Requires --enable-cert-verify-detail. */
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_field(
     WOLFSSL_X509_STORE_CTX* ctx);
 /* Stable condition number. enum wc_CertEventCondition. */
@@ -2126,6 +2133,7 @@ WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_role(
  * *sz receives the length. sz may be NULL. */
 WOLFSSL_API const unsigned char* wolfSSL_X509_STORE_CTX_get_error_ext_oid(
     WOLFSSL_X509_STORE_CTX* ctx, int* sz);
+#endif
 /* -------- EXTRAS BEGIN -------- */
 
 #ifdef WOLFSSL_CERT_SETUP_CB
@@ -4832,9 +4840,10 @@ WOLFSSL_API void wolfSSL_CTX_SetPerformTlsRecordProcessingCb(WOLFSSL_CTX* ctx,
         CbMissingCRL cb);
     WOLFSSL_API int wolfSSL_CertManagerSetCRL_ErrorCb(WOLFSSL_CERT_MANAGER* cm,
                                                       crlErrorCb cb, void* ctx);
-#ifdef HAVE_CRL
+#if defined(HAVE_CRL) && defined(WOLFSSL_CERT_VERIFY_DETAIL)
     /* Detail of the CRL failure, valid during crlErrorCb.
-     * Zero when the build has threads and no thread-local storage. */
+     * Zero when the build has threads and no thread-local storage.
+     * Requires --enable-cert-verify-detail. */
     WOLFSSL_API int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl);
     WOLFSSL_API int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl);
     WOLFSSL_API int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl);

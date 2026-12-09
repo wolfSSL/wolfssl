@@ -6253,7 +6253,8 @@ int test_certman_decision_coverage(void)
 
 #if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && \
-    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
 /* Detail the verify callback reads for one certificate check. */
 static struct {
     int calls;
@@ -6299,7 +6300,8 @@ int test_wolfSSL_CertVerifyDetail(void)
     EXPECT_DECLS;
 #if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && \
-    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
     WOLFSSL_CERT_MANAGER* cm = NULL;
 
     XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
@@ -6342,6 +6344,17 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_VALIDITY);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_FORMAT);
+    }
+    /* A wrong extension OID tag returns before the OID bytes are stored. */
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ext-bad-oid-tag.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_EXTENSION);
+        ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_EXT_VALUE);
     }
 #endif
     /* The mismatch certificate is RSA. Without RSA the key fails first. */
@@ -6407,7 +6420,7 @@ int test_wolfSSL_CertVerifyDetail(void)
 #if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && \
     !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
-    defined(WOLFSSL_PEM_TO_DER)
+    defined(WOLFSSL_PEM_TO_DER) && defined(WOLFSSL_CERT_VERIFY_DETAIL)
 static int verifyDetailDepth0(WOLFSSL_CTX* ctx)
 {
     wolfSSL_CTX_set_verify_depth(ctx, 0);
@@ -6420,7 +6433,8 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    !defined(NO_WOLFSSL_CM_VERIFY) && defined(WOLFSSL_PEM_TO_DER)
+    !defined(NO_WOLFSSL_CM_VERIFY) && defined(WOLFSSL_PEM_TO_DER) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
     /* Apple native validation uses the system trust store for this chain.
      * These cases check wolfSSL's own verifier. */
 #ifndef WOLFSSL_APPLE_NATIVE_CERT_VALIDATION
@@ -6536,7 +6550,8 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
     return EXPECT_RESULT();
 }
 
-#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
 /* Detail the CRL error callback reads. accept makes a non-zero return. */
 static struct {
     int calls;
@@ -6587,7 +6602,8 @@ static int CrlDetailValue(int published)
 int test_wolfSSL_CrlVerifyDetail(void)
 {
     EXPECT_DECLS;
-#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
     WOLFSSL_CERT_MANAGER* cm = NULL;
 
     XMEMSET(&crlDetail, 0, sizeof(crlDetail));
@@ -6653,7 +6669,8 @@ int test_wolfSSL_CrlLoadWaiver(void)
 #if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_RSA) && !defined(NO_ASN_TIME) && \
     !defined(WOLFSSL_NO_CRL_DATE_CHECK) && \
-    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && defined(WOLFSSL_PEM_TO_DER)
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && defined(WOLFSSL_PEM_TO_DER) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
     WOLFSSL_CERT_MANAGER* cm = NULL;
     byte crlBuf[1024];
     long crlSz = 0;
@@ -6825,7 +6842,7 @@ int test_wolfSSL_CrlLoadWaiver(void)
 }
 
 #if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
-    !defined(NO_RSA)
+    !defined(NO_RSA) && defined(WOLFSSL_CERT_VERIFY_DETAIL)
 /* The first callback loads a second CRL. After that load, the getters
  * show the outer failure again. */
 static struct {
@@ -6868,7 +6885,7 @@ int test_wolfSSL_CrlNestedDetail(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
-    !defined(NO_RSA)
+    !defined(NO_RSA) && defined(WOLFSSL_CERT_VERIFY_DETAIL)
     WOLFSSL_CERT_MANAGER* cm = NULL;
 
     XMEMSET(&crlNest, 0, sizeof(crlNest));
@@ -6899,7 +6916,8 @@ int test_wolfSSL_CrlNestedDetail(void)
 }
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
-    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA)
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
 /* Count a success callback that still carries a failure, and record a
  * failure's field. Returning 1 accepts the certificate. */
 static struct {
@@ -6929,7 +6947,8 @@ int test_wolfSSL_StoreVerifyDetail(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
-    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA)
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
     WOLFSSL_X509_STORE* store = NULL;
     WOLFSSL_X509_STORE_CTX* ctx = NULL;
     WOLFSSL_X509* ca = NULL;

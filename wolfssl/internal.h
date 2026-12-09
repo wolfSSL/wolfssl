@@ -27,6 +27,7 @@
 #include <wolfssl/wolfcrypt/types.h>
 #include <wolfssl/ssl.h>
 
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* Copy oid into buf and point extData at buf. extData is NULL when oid
  * is absent or longer than the buffer. buf must be an array. */
 #define WOLFSSL_KEEP_ERROR_OID(buf, extOid, extData, extSz, sum, oid, oidSz) \
@@ -43,6 +44,7 @@
             (extSz) = _keepSz; \
         } \
     } while (0)
+#endif
 
 #include <wolfssl/wolfio.h>
 #ifdef HAVE_CRL
@@ -2876,7 +2878,9 @@ struct CRL_Entry {
     int     totalCerts;             /* number on list     */
     int     version;                /* version of certificate */
     int     verified;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     byte    crlSignerKu;            /* Issuer was found and lacks cRLSign. */
+#endif
     word32  tbsSz;
     word32  signatureSz;
 #ifdef WC_RSA_PSS
@@ -2943,6 +2947,7 @@ struct WOLFSSL_CRL {
     WOLFSSL_STACK*        revokedStack;  /* cached STACK_OF(X509_REVOKED) */
 #endif
     void*                 heap;          /* heap hint for dynamic memory */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     /* Detail for crlErrorCb. With real thread-local storage the copy is
      * per thread. With one thread the copy is here for that call. A
      * threaded build with an empty THREAD_LS_T leaves these at zero. */
@@ -2956,6 +2961,7 @@ struct WOLFSSL_CRL {
     const byte*           error_extOidData; /* Points at error_extOidBuf. */
     word32                error_extOidSz;
     byte                  error_extOidBuf[WOLFSSL_ERROR_OID_SZ];
+#endif
 };
 #endif
 
@@ -3128,10 +3134,12 @@ typedef struct ProcPeerCertArgs {
 #ifdef OPENSSL_ALL
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
 #endif
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     /* Subject of a certificate the peer sent that is not a CA. A later
      * ASN_NO_SIGNER_E whose issuer matches this hash is that certificate. */
     byte   notCaHash[KEYID_SIZE];
     byte   notCaSet;
+#endif
 } ProcPeerCertArgs;
 WOLFSSL_LOCAL int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
         int cert_err, ProcPeerCertArgs* args);

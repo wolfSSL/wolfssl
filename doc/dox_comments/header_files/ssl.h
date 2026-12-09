@@ -6990,7 +6990,7 @@ void wolfSSL_X509_STORE_CTX_trusted_stack(WOLFSSL_X509_STORE_CTX *ctx,
 
     \brief Part of the certificate that failed this check.
     enum wc_CertEventField. Returns 0 when ctx is NULL or the check
-    did not fail.
+    did not fail. Available with --enable-cert-verify-detail.
 
     \return field enum wc_CertEventField
 
@@ -7124,6 +7124,7 @@ const unsigned char* wolfSSL_X509_STORE_CTX_get_error_ext_oid(
     \brief Part of the CRL that failed. Valid during crlErrorCb.
     enum wc_CertEventField. Returns 0 when crl is NULL. A threaded
     build with no thread-local storage returns 0.
+    Available with --enable-cert-verify-detail.
 
     \return field enum wc_CertEventField
 
@@ -7144,6 +7145,7 @@ int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl);
     \brief Stable condition number for the CRL check. Valid during
     crlErrorCb. enum wc_CertEventCondition. Returns 0 when crl is NULL.
     A threaded build with no thread-local storage returns 0.
+    Available with --enable-cert-verify-detail.
 
     \return condition enum wc_CertEventCondition
 

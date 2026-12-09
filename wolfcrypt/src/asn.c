@@ -23969,7 +23969,23 @@ static int DecodeAltSigVal(const byte* input, int sz, DecodedCert* cert)
  * @return  MEMORY_E on dynamic memory allocation failure.
  * @return  Other negative values on error.
  */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 static void CertFailSet(DecodedCert* cert, int error, int field, int condition);
+#ifdef WOLFSSL_ASN_TEMPLATE
+static void CertFailSetOid(DecodedCert* cert, int error, int field,
+    int condition, word32 extOid, const byte* oid, word32 oidSz);
+#endif
+static void CertFailNote(DecodedCert* cert, int error);
+#else
+#define CertFailSet(cert, error, field, condition) \
+    do { (void)(cert); (void)(error); (void)(field); (void)(condition); } \
+    while (0)
+#define CertFailSetOid(cert, error, field, condition, extOid, oid, oidSz) \
+    do { (void)(cert); (void)(error); (void)(field); (void)(condition); \
+         (void)(extOid); (void)(oid); (void)(oidSz); } while (0)
+#define CertFailNote(cert, error) \
+    do { (void)(cert); (void)(error); } while (0)
+#endif
 
 WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
                                          word32 oid, byte critical,
@@ -23996,17 +24012,21 @@ WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
                  * stays ASN_PARSE_E. A value past the 7-bit limit stays a
                  * plain parse error. */
                 if (bcRet == WC_NO_ERR_TRACE(ASN_EXPECT_0_E)) {
-                    static const byte bcOid[] = { 0x55, 0x1d, 0x13 };
-
                     CertFailSet(cert, ASN_PARSE_E, WC_CEV_FIELD_EXTENSION,
                         WC_CEV_COND_CERT_BC_PATHLEN);
-                    if ((cert != NULL) && cert->certFailSet &&
-                            (cert->certFailError ==
-                                WC_NO_ERR_TRACE(ASN_PARSE_E))) {
-                        cert->certFailExtOid = oid;
-                        cert->certFailExtOidData = bcOid;
-                        cert->certFailExtOidSz = (word32)sizeof(bcOid);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                    {
+                        static const byte bcOid[] = { 0x55, 0x1d, 0x13 };
+
+                        if ((cert != NULL) && cert->certFailSet &&
+                                (cert->certFailError ==
+                                    WC_NO_ERR_TRACE(ASN_PARSE_E))) {
+                            cert->certFailExtOid = oid;
+                            cert->certFailExtOidData = bcOid;
+                            cert->certFailExtOidSz = (word32)sizeof(bcOid);
+                        }
                     }
+#endif
                 }
                 ret = ASN_PARSE_E;
             }
@@ -24388,6 +24408,7 @@ int wc_SetUnknownExtCallback32Ex(DecodedCert* cert,
 
 #endif /* WC_ASN_UNKNOWN_EXT_CB */
 
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* Record the certificate part that failed. The first record for one error
  * code is kept. A later, different error replaces it. */
 static void CertFailSet(DecodedCert* cert, int error, int field, int condition)
@@ -24513,6 +24534,7 @@ static void CertFailNote(DecodedCert* cert, int error)
         cert->certFailExtOidSz = (word32)sizeof(keyUsageOid);
     }
 }
+#endif /* WOLFSSL_CERT_VERIFY_DETAIL */
 
 /*
  *  Processing the Certificate Extensions. This does not modify the current
@@ -24574,6 +24596,11 @@ static int DecodeCertExtensions(DecodedCert* cert)
                     dataASN[CERTEXTASN_IDX_OID].data.oid.sum,
                     dataASN[CERTEXTASN_IDX_OID].data.oid.data,
                     dataASN[CERTEXTASN_IDX_OID].data.oid.length);
+            }
+            else {
+                /* A wrong OID tag returns before the OID bytes are stored. */
+                CertFailSet(cert, ret, WC_CEV_FIELD_EXTENSION,
+                    WC_CEV_COND_CERT_EXT_VALUE);
             }
         }
         if (ret == 0) {
@@ -24916,6 +24943,7 @@ static int CheckDate(ASNGetData *dataASN, int dateType)
     return ret;
 }
 
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* End of a constructed item's content. offset is the tag and length is the
  * content length. */
 static word32 CertFailContentEnd(const ASNGetData* item)
@@ -25076,6 +25104,7 @@ static int CertFailTemplateCondition(int error, int field)
     }
     return WC_CEV_COND_CERT_FORMAT;
 }
+#endif /* WOLFSSL_CERT_VERIFY_DETAIL */
 
 /* Decode a certificate. Internal/non-public API.
  *
@@ -25208,6 +25237,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             ret = ASN_PARSE_E;
         }
 #endif
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
         if (ret < 0) {
             int field = CertFailTemplateField(dataASN);
             int condition = CertFailTemplateCondition(ret, field);
@@ -25220,6 +25250,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             }
             CertFailSet(cert, ret, field, condition);
         }
+#endif
     }
 #ifndef WOLFSSL_NO_ASN_STRICT
     /* cert->srcIdx is now just past the certificate's outer SEQUENCE. Reject
@@ -40541,9 +40572,11 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                  * entry extension. Keep the OID for the CRL error callback. */
                 WOLFSSL_MSG("Unknown critical CRL entry extension");
                 if (dcrl != NULL) {
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
                     dcrl->crlExtOid = wc_oid_sum(buff + oidContent, oidLen);
                     dcrl->crlExtOidData = buff + oidContent;
                     dcrl->crlExtOidSz = (word32)oidLen;
+#endif
                 }
                 return ASN_CRIT_EXT_E;
             }
@@ -40797,9 +40830,11 @@ static int PaseCRL_CheckSignature(DecodedCRL* dcrl, const byte* sigParams,
 
     if (ret == 0) {
         WOLFSSL_MSG("Found CRL issuer CA");
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
         /* A later ASN_CRL_NO_SIGNER_E is a missing cRLSign bit. */
         dcrl->crlSignerFound = 1;
         dcrl->crlSigChecked = 1;
+#endif
         /* Verify CRL signature with CA. */
         ret = VerifyCRL_Signature(&sigCtx, buff + dcrl->certBegin,
            dcrl->sigIndex - dcrl->certBegin, dcrl->signature, dcrl->sigLength,
@@ -41068,12 +41103,14 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf, word32 idx,
 #endif
                     if (!handled && critical) {
                         WOLFSSL_MSG("Unknown critical CRL extension");
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
                         dcrl->crlExtOid =
                             dataASN[CERTEXTASN_IDX_OID].data.oid.sum;
                         dcrl->crlExtOidData =
                             dataASN[CERTEXTASN_IDX_OID].data.oid.data;
                         dcrl->crlExtOidSz =
                             dataASN[CERTEXTASN_IDX_OID].data.oid.length;
+#endif
                         ret = ASN_CRIT_EXT_E;
                     }
                 }
@@ -41231,7 +41268,9 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
      * The error stays ASN_PARSE_E. The flag names the mismatch. */
     if ((ret == 0) && (dataASN[CRLASN_IDX_SIGALGO_OID].data.oid.sum !=
             dataASN[CRLASN_IDX_TBS_SIGALGO_OID].data.oid.sum)) {
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
         dcrl->crlSigAlgMismatch = 1;
+#endif
         ret = ASN_PARSE_E;
     }
     if (ret == 0) {
@@ -41277,7 +41316,9 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
             /* The RSA-PSS parameters differ in length. The error stays
              * ASN_PARSE_E. The flag names the mismatch. */
             WOLFSSL_MSG("CRL TBS and signature parameter sizes mismatch");
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
             dcrl->crlSigAlgMismatch = 1;
+#endif
             ret = ASN_PARSE_E;
         }
         else if ((tbsParamsSz > 0) &&
@@ -41289,7 +41330,9 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
                  (XMEMCMP(tbsParams, sigParams, (word32)tbsParamsSz) != 0)) {
             /* The parameter bytes differ. The error stays ASN_PARSE_E. */
             WOLFSSL_MSG("CRL TBS and signature parameter mismatch");
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
             dcrl->crlSigAlgMismatch = 1;
+#endif
             ret = ASN_PARSE_E;
         }
     #endif

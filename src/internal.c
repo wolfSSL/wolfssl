@@ -17777,12 +17777,16 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     /* A parse failure leaves a partial certificate. The callback can see
      * it, and it is not stored as the peer certificate. */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     partialLeaf = (args->dCertInit && (args->dCert != NULL) &&
             args->dCert->certFailSet &&
             (args->dCert->certFailError == cert_err) &&
             ((cert_err == WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
              (cert_err == WC_NO_ERR_TRACE(BUFFER_E)) ||
              (cert_err == WC_NO_ERR_TRACE(MEMORY_E))));
+#else
+    partialLeaf = 0;
+#endif
     #ifdef KEEP_PEER_CERT
         if ((args->certIdx == 0) && !partialLeaf) {
             /* Copy the leaf once, here or in ProcessPeerCerts(). When
@@ -17813,11 +17817,14 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
                 store->current_cert = x509;
                 *x509Owned = x509;
             }
-            else if (partialLeaf ||
-                    (args->dCertInit && (args->dCert != NULL) &&
+            else if (partialLeaf
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                    || (args->dCertInit && (args->dCert != NULL) &&
                     args->dCert->certFailSet &&
                     ((args->dCert->certFailField == WC_CEV_FIELD_SUBJECT) ||
-                     (args->dCert->certFailField == WC_CEV_FIELD_ISSUER)))) {
+                     (args->dCert->certFailField == WC_CEV_FIELD_ISSUER)))
+#endif
+                    ) {
                 /* The name cannot be rebuilt. Keep the partial certificate
                  * so the verify callback still reports that failure.
                  * Any other copy failure is an allocation failure. */
@@ -17904,6 +17911,7 @@ static int StoreCtxCallVerifyCb(VerifyCallback verifyCb, int ok,
  * that CA next, see DoVerifyCallbackIssuer().
  */
 
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* 1 when cert_err is a public key smaller than the configured minimum. */
 static int CertFailKeyTooSmall(int cert_err)
 {
@@ -18032,6 +18040,11 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
         store->error_extOidSz = 0;
     }
 }
+#else
+#define StoreFillCertFail(store, cert, cert_err, role, args) \
+    do { (void)(store); (void)(cert); (void)(cert_err); (void)(role); \
+         (void)(args); } while (0)
+#endif
 
 int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                                                         ProcPeerCertArgs* args)
@@ -18214,6 +18227,7 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
     return ret;
 }
 
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* Show a closed failure to the verify callback, then keep wolfSSL's error.
  * Returning non-zero from the callback does not accept this failure. */
 static void VerifyCallbackObserve(WOLFSSL* ssl, ProcPeerCertArgs* args, int err)
@@ -18244,6 +18258,10 @@ static void VerifyCallbackObserve(WOLFSSL* ssl, ProcPeerCertArgs* args, int err)
     (void)DoVerifyCallback(SSL_CM(ssl), ssl, err, args);
     args->verifyErr = savedVerifyErr;
 }
+#else
+#define VerifyCallbackObserve(ssl, args, err) \
+    do { (void)(ssl); (void)(args); (void)(err); } while (0)
+#endif
 
 /* Run the verify callback on ret, then on a CRL error held for a staple, and
  * store its verdict there. Returns the verdict without the held error. */
@@ -20956,11 +20974,13 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
                     if (ret == 0 && args->dCert->isCA == 0) {
                         WOLFSSL_MSG("Chain cert is not a CA, not adding as one");
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
                         /* Remember it. The certificate it signed has no CA
                          * issuer, and the verify callback names that case. */
                         XMEMCPY(args->notCaHash, args->dCert->subjectHash,
                             KEYID_SIZE);
                         args->notCaSet = 1;
+#endif
                     }
                     else if (ret == 0 && ssl->options.verifyNone) {
                         WOLFSSL_MSG("Chain cert not verified by option, "

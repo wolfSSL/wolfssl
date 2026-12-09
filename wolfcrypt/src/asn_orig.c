@@ -9779,9 +9779,11 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf,
             if ((dcrl != NULL) && (idx > oidStart + 2) &&
                     (buf[oidStart] == ASN_OBJECT_ID) &&
                     ((buf[oidStart + 1] & 0x80) == 0)) {
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
                 dcrl->crlExtOid = oid;
                 dcrl->crlExtOidData = buf + oidStart + 2;
                 dcrl->crlExtOidSz = buf[oidStart + 1];
+#endif
             }
             return ASN_CRIT_EXT_E;
         }
@@ -9899,9 +9901,11 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     }
 
     WOLFSSL_MSG("Found CRL issuer CA");
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     /* A later ASN_CRL_NO_SIGNER_E is a missing cRLSign bit. */
     dcrl->crlSignerFound = 1;
     dcrl->crlSigChecked = 1;
+#endif
     ret = VerifyCRL_Signature(&sigCtx, buff + dcrl->certBegin,
            dcrl->sigIndex - dcrl->certBegin, dcrl->signature, dcrl->sigLength,
            dcrl->signatureOID, sigParams, sigParamsSz, ca, dcrl->heap);

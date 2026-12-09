@@ -374,7 +374,8 @@ if(WOLFSSL_ALL)
         WOLFSSL_OCSPSTAPLING WOLFSSL_OCSPSTAPLING_V2 WOLFSSL_OPENSSLALL
         WOLFSSL_OPENSSLEXTRA WOLFSSL_POSTAUTH WOLFSSL_QUIC WOLFSSL_SAVECERT
         WOLFSSL_SAVESESSION WOLFSSL_SCEP WOLFSSL_SESSION_TICKET WOLFSSL_SNI
-        WOLFSSL_SRTP WOLFSSL_TLS13)
+        WOLFSSL_SRTP WOLFSSL_TLS13
+        WOLFSSL_CERT_VERIFY_DETAIL)
         default_option(${_o} "yes")
     endforeach()
 
@@ -1959,6 +1960,10 @@ add_option("WOLFSSL_KEYGEN"
 add_option("WOLFSSL_DH_GEN_PARAMS"
     "Enable DH domain parameter generation with key generation -- protocols use the fixed FFDHE groups (default: enabled)"
     "yes" "yes;no")
+
+add_option("WOLFSSL_CERT_VERIFY_DETAIL"
+    "Report the failing certificate field through the verify callback (default: disabled)"
+    "no" "yes;no")
 
 add_option("WOLFSSL_CERTGEN"
     "Enable cert generation (default: disabled)"
@@ -3638,6 +3643,9 @@ if(WOLFSSL_KEYGEN)
     if(NOT WOLFSSL_DH_GEN_PARAMS)
         list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_NO_DH_GEN_PARAMS")
     endif()
+endif()
+if(WOLFSSL_CERT_VERIFY_DETAIL)
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_CERT_VERIFY_DETAIL")
 endif()
 if(WOLFSSL_CERTGEN)
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_CERT_GEN")
