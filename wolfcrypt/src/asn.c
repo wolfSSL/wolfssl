@@ -24102,6 +24102,33 @@ static int DecodeAltSigAlg(const byte* input, int sz, DecodedCert* cert)
         cert->altSigAlgDer = (byte *)input;
         cert->altSigAlgLen = sz;
         cert->altSigAlgOID = dataASN[ALTSIG_ALGOID_OID].data.oid.sum;
+    #ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
+        if (IsSigAlgoNoParams(cert->altSigAlgOID) &&
+                (dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0)) {
+            ret = ASN_PARSE_E;
+        }
+    #endif
+    #ifdef WC_RSA_PSS
+        if (cert->altSigAlgOID != CTC_RSASSAPSS) {
+            if (dataASN[ALTSIG_ALGOID_PARAMS].tag != 0) {
+                ret = ASN_PARSE_E;
+            }
+        }
+        /* RFC 4055 3.1: the parameters of a PSS signature are a SEQUENCE. */
+        else if ((dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0) ||
+                 (dataASN[ALTSIG_ALGOID_PARAMS].tag == 0)) {
+            ret = ASN_PARSE_E;
+        }
+        else {
+            cert->altSigParams = GetASNItem_Addr(
+                dataASN[ALTSIG_ALGOID_PARAMS], input);
+            cert->altSigParamsSz = GetASNItem_Length(
+                dataASN[ALTSIG_ALGOID_PARAMS], input);
+        }
+    #endif
+        if (ret != 0) {
+            WOLFSSL_ERROR_VERBOSE(ret);
+        }
     }
 
     FREE_ASNGETDATA(dataASN, cert->heap);
@@ -26730,7 +26757,13 @@ static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
     if (ret == 0) {
         ret = ConfirmSignature(&cert->sigCtx, der, derSz, key, keySz,
                 keyOID, cert->altSigValDer, cert->altSigValLen,
-                cert->altSigAlgOID, NULL, 0, NULL);
+                cert->altSigAlgOID,
+            #ifdef WC_RSA_PSS
+                cert->altSigParams, cert->altSigParamsSz,
+            #else
+                NULL, 0,
+            #endif
+                NULL);
     #ifdef WOLFSSL_ASYNC_CRYPT
         /* Kept for the operation in flight. On re-entry it also means the
          * native signature is already verified. */
