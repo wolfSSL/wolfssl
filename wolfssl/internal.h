@@ -4395,6 +4395,7 @@ WOLFSSL_LOCAL int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 WOLFSSL_TEST_VIS int TLSX_CKS_Parse(WOLFSSL* ssl, byte* input,
                                  word16 length, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_Set(WOLFSSL* ssl, TLSX** extensions);
+WOLFSSL_LOCAL int TLSX_CKS_CheckNative(const WOLFSSL* ssl);
 #endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
 
@@ -7723,6 +7724,8 @@ struct WOLFSSL {
 #ifdef WOLFSSL_DUAL_ALG_CERTS
     byte *sigSpec;         /* This pointer never owns the memory. */
     word16 sigSpecSz;
+    byte *sigSpecCfg;      /* The configured list; never owns the memory. */
+    word16 sigSpecCfgSz;
     byte *peerSigSpec;     /* This pointer always owns the memory. */
     word16 peerSigSpecSz;
 #endif
