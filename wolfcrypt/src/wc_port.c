@@ -238,6 +238,9 @@ Threading/Mutex options:
 #if defined(WOLFSSL_VERSAL_GEN2_ASU)
     #include <wolfssl/wolfcrypt/port/xilinx/versal_gen2_asu/asu_cryptocb.h>
 #endif
+#if defined(WOLFSSL_S32K3) && defined(WOLF_CRYPTO_CB)
+    #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_cryptocb.h>
+#endif
 #if defined(WOLFSSL_ALTERA_FCS) && defined(WOLF_CRYPTO_CB)
 #include <wolfssl/wolfcrypt/port/altera/altera_fcs.h>
 #endif
@@ -1034,6 +1037,24 @@ int wolfCrypt_Init(void)
         }
     #endif
 
+    /* Initialize the NXP S32K3 HSE transport once at startup; define
+     * WOLFSSL_S32K3_AUTO_REGISTER to also auto-register WOLFSSL_S32_DEVID. */
+    #if defined(WOLFSSL_S32K3) && defined(WOLF_CRYPTO_CB)
+        if (wc_HSE_Init() == 0U) {
+            WOLFSSL_MSG("S32K3 HSE init failed");
+            ret = WC_HW_E;
+            WOLFCRYPT_INIT_RAISE_BAD_STATE();
+        }
+        #ifdef WOLFSSL_S32K3_AUTO_REGISTER
+        else {
+            ret = wc_S32K3_CryptoCb_RegisterDevice(WOLFSSL_S32_DEVID);
+            if (ret != 0) {
+                WOLFCRYPT_INIT_RAISE_BAD_STATE();
+            }
+        }
+        #endif
+    #endif
+
     /* Register the Silicon Labs Secure Element device so wolfCrypt operations
      * route to the SE. sl_se_init() runs further down in this function. */
     #if defined(WOLFSSL_SILABS_CRYPTOCB) && defined(WOLF_CRYPTO_CB)
@@ -1388,6 +1409,9 @@ int wolfCrypt_Cleanup(void)
     #endif
     #if defined(WOLFSSL_SEC_QORIQ)
         wc_SecQoriqFree();
+    #endif
+    #if defined(WOLFSSL_S32K3) && defined(WOLF_CRYPTO_CB)
+        wc_HSE_DeInit();
     #endif
     #if defined(WOLFSSL_TI_AM64X_R5)
         ti_sa2ul_port_cleanup();
