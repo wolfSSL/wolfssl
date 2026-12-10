@@ -7751,6 +7751,41 @@ static void wc_PKCS7_DropVerifyContent(wc_PKCS7* pkcs7, int keepSz)
     pkcs7->contentDynamicSz = 0;
 }
 
+
+/* Tracks where the innermost definite-length item around the SignedData fields
+ * ends. ContentInfo, its [0] content and the SignedData SEQUENCE are each the
+ * last item inside of their parent.
+ *
+ * msg    - message the item was parsed from
+ * idx    - index into msg of the first content octet of the item
+ * length - length parsed for the item, 0 when indefinite
+ * end    - [IN/OUT] index the innermost definite-length item ends at, 0 when
+ *          there is none
+ *
+ * returns 0 on success, ASN_PARSE_E if the item does not fit in its parent */
+static int wc_PKCS7_SignedDataEnd(const byte* msg, word32 idx, int length,
+                                  word32* end)
+{
+    if (length == 0 && msg[idx - 1] == ASN_INDEF_LENGTH) {
+        if (*end != 0) {
+            if (*end < idx + ASN_INDEF_END_SZ) {
+                return ASN_PARSE_E;
+            }
+            *end -= ASN_INDEF_END_SZ;
+        }
+    }
+    else {
+        if (*end != 0 && idx + (word32)length != *end) {
+            WOLFSSL_MSG("PKCS#7 SignedData length does not match the length "
+                        "of what it is inside of");
+            return ASN_PARSE_E;
+        }
+        *end = idx + (word32)length;
+    }
+
+    return 0;
+}
+
 /* Finds the certificates in the message and saves it. By default allows
  * degenerate cases which can have no signer, as long as eContent is omitted
  * or empty.
@@ -7805,8 +7840,8 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     word32  srcSz;
 #else
     word32 callerContentSz = 0;
-    word32 msgEnd = 0; /* end of a definite-length ContentInfo in pkiMsg */
 #endif
+    word32 msgEnd = 0; /* end of the innermost definite-length item, 0 = none */
     byte* callerContent = NULL;
     byte  restoreContent = 1;
     byte  userContent = 0; /* user supplied content or hash */
@@ -7986,13 +8021,11 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
 
     #endif /* NO_PKCS7_STREAM */
             }
-        #ifdef NO_PKCS7_STREAM
             /* Octets past the end of the ContentInfo are not part of the
              * message, even when the buffer passed in is larger. */
-            if (ret == 0 && length > 0) {
-                msgEnd = idx + (word32)length;
+            if (ret == 0) {
+                ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
             }
-        #endif
 
             /* Get the contentInfo contentType */
             if (ret == 0 && wc_GetContentType(pkiMsg, &idx, &outerContentType,
@@ -8014,11 +8047,24 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             if (ret == 0 && GetLength_ex(pkiMsg, &idx, &length, totalSz,
                         NO_USER_CHECK) < 0)
                 ret = ASN_PARSE_E;
+            if (ret == 0) {
+                ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
+            }
 
             /* Get the signedData sequence */
             if (ret == 0 && GetSequence_ex(pkiMsg, &idx, &length, totalSz,
                         NO_USER_CHECK) < 0)
                 ret = ASN_PARSE_E;
+            if (ret == 0) {
+                ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
+            }
+        #ifndef NO_PKCS7_STREAM
+            /* The SignedData fields end with the innermost definite length,
+             * which can be before the end of the ContentInfo. */
+            if (ret == 0 && !pkcs7->stream->indefLen) {
+                pkcs7->stream->maxLen = msgEnd;
+            }
+        #endif
 
             /* Get the version */
             if (ret == 0 && GetMyVersion(pkiMsg, &idx, &version, pkiMsgSz) < 0)
@@ -8496,6 +8542,13 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
 
                 pkcs7->contentSz = pkcs7->stream->contentSz;
                 pkcs7->content   = pkcs7->contentDynamic;
+            }
+            else if (keepContent && pkcs7->stream->contentSz == 0 &&
+                     pkcs7->content != NULL && !pkcs7->stream->degenerate) {
+                /* Empty embedded eContent does not match caller-supplied
+                 * content. */
+                ret = SIG_VERIFY_E;
+                break;
             }
 
             /* expect data length to be enough to check set and seq of certs,
