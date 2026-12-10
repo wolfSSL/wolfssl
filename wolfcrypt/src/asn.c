@@ -26565,9 +26565,16 @@ static int CheckRpkVerifyMode(int type, int verify)
 }
 #endif /* HAVE_RPK */
 
+#ifndef NO_RSA
+/* Largest RSA public exponent, in bytes, that a certificate not being loaded as
+ * trusted can have its self signature verified with. */
+#define MAX_SELF_SIG_RSA_E_SZ   8
+#endif
+
 /* Return 0 when the certificate's own key verifies its signature. Not inlined,
  * so its signature context is off ParseCertRelative()'s stack. */
-static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert)
+static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert, int type,
+    int verify)
 {
     WC_DECLARE_VAR(sigCtx, SignatureCtx, 1, 0);
     word32 keyOID = cert->keyOID;
@@ -26577,6 +26584,33 @@ static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert)
     if (cert->signatureOID == CTC_SM3wSM2) {
         keyOID = SM2k;
     }
+#endif
+
+#ifndef NO_RSA
+    /* The sender picks this exponent, and no signer vouches for it yet. With
+     * NO_VERIFY even CA_TYPE can be a peer's or a message's certificate. */
+    if ((verify == NO_VERIFY ||
+            (type != CA_TYPE && type != TRUSTED_PEER_TYPE)) &&
+            (keyOID == RSAk || keyOID == RSAPSSk)) {
+        const byte* n = NULL;
+        const byte* e = NULL;
+        word32 nSz = 0;
+        word32 eSz = 0;
+        word32 idx = 0;
+        int decRet;
+
+        decRet = wc_RsaPublicKeyDecode_ex(cert->publicKey, &idx,
+            cert->pubKeySize, &n, &nSz, &e, &eSz);
+        if (decRet == WC_NO_ERR_TRACE(MEMORY_E)) {
+            return decRet;
+        }
+        if (decRet != 0 || eSz > MAX_SELF_SIG_RSA_E_SZ) {
+            return WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E);
+        }
+    }
+#else
+    (void)type;
+    (void)verify;
 #endif
 
     WC_ALLOC_VAR_EX(sigCtx, SignatureCtx, 1, cert->heap,
@@ -27457,7 +27491,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                      KEYID_SIZE) != 0 ||
              (cert->extKeyUsageSet &&
               (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0))) {
-        int sigRet = ConfirmSelfSignature(cert);
+        int sigRet = ConfirmSelfSignature(cert, type, verify);
 
         if (sigRet == WC_NO_ERR_TRACE(MEMORY_E)) {
             return sigRet;

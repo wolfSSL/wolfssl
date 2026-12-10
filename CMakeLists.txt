@@ -4981,7 +4981,7 @@ endif()
 if(WOLFSSL_USER_SETTINGS)
     # Replace all options and just use WOLFSSL_USER_SETTINGS
     set(WOLFSSL_DEFINITIONS "-DWOLFSSL_USER_SETTINGS")
-    set(HAVE_GETPID OFF)   # user_settings.h decides; keeps options.h in step
+    set(HAVE_GETPID OFF)   # settings.h decides; keeps options.h in step
 endif()
 
 if(WOLFSSL_USER_SETTINGS_ASM)

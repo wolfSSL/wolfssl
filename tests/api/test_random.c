@@ -21,6 +21,18 @@
 
 #include <tests/unit.h>
 
+/* Not on HAVE_GETPID: the test is there to find it missing. */
+#if (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)) && \
+    !defined(WOLFSSL_NO_GETPID) && !defined(__STRICT_ANSI__) && \
+    !defined(WC_NO_RNG) && defined(HAVE_HASHDRBG) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    #define TEST_WC_RNG_FORK
+    #include <signal.h>
+    #include <unistd.h>
+    #include <sys/wait.h>
+#endif
+
 #ifdef NO_INLINE
     #include <wolfssl/wolfcrypt/misc.h>
 #else
@@ -2428,6 +2440,61 @@ int test_wc_RngExtrasStateMachines(void)
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A forked child must not repeat the parent's output (CVE-2025-7394). */
+int test_wc_RNG_Fork(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_WC_RNG_FORK
+    WC_RNG rng;
+    byte parent[32];
+    byte child[32];
+    int fds[2] = { -1, -1 };
+    int piped;
+    pid_t pid = -1;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(parent, 0, sizeof(parent));
+    XMEMSET(child, 0, sizeof(child));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_RNG_GenerateBlock(&rng, parent, sizeof(parent)), 0);
+
+    piped = EXPECT_SUCCESS() && (pipe(fds) == 0);
+    ExpectIntEQ(piped, 1);
+    if (piped)
+        pid = fork();
+    ExpectIntGE(pid, 0);
+    if (pid == 0) {
+        int ok = (wc_RNG_GenerateBlock(&rng, child, sizeof(child)) == 0) &&
+            (write(fds[1], child, sizeof(child)) == (ssize_t)sizeof(child));
+
+        /* Wait to be killed: exiting would have valgrind report the parent's
+         * allocations as leaks. */
+        if (ok) {
+            for (;;)
+                pause();
+        }
+        _exit(1);
+    }
+    if (pid > 0) {
+        ExpectIntEQ(wc_RNG_GenerateBlock(&rng, parent, sizeof(parent)), 0);
+        close(fds[1]);
+        ExpectIntEQ(read(fds[0], child, sizeof(child)), (int)sizeof(child));
+        close(fds[0]);
+        DoExpectIntEQ(kill(pid, SIGKILL), 0);
+        DoExpectIntEQ(waitpid(pid, NULL, 0), pid);
+        ExpectBufNE(parent, child, sizeof(parent));
+    }
+    else if (piped) {
+        close(fds[0]);
+        close(fds[1]);
+    }
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
 #endif
     return EXPECT_RESULT();
 }

@@ -5651,6 +5651,13 @@ static int wc_PKCS7_CertMatchesSignerInfo(wc_PKCS7* pkcs7, DecodedCert* dCert)
 
 #ifndef NO_RSA
 
+#ifdef WOLFSSL_NO_MALLOC
+    /* RSA decrypts in the output buffer, so it must hold the whole block */
+    #define PKCS7_RSA_DIGEST_SZ     (RSA_MAX_SIZE / WOLFSSL_BIT_SIZE)
+#else
+    #define PKCS7_RSA_DIGEST_SZ     MAX_PKCS7_DIGEST_SZ
+#endif
+
 /* returns size of signature put into out, negative on error */
 static int wc_PKCS7_RsaVerify(wc_PKCS7* pkcs7, byte* sig, int sigSz,
                               byte* hash, word32 hashSz)
@@ -5662,13 +5669,7 @@ static int wc_PKCS7_RsaVerify(wc_PKCS7* pkcs7, byte* sig, int sigSz,
     RsaKey* key;
     DecodedCert* dCert;
 #else
-#ifdef WOLFSSL_NO_MALLOC
-    byte digest[RSA_MAX_SIZE / WOLFSSL_BIT_SIZE]; /* accessed in-place with size
-                                                   * key->dataLen
-                                                   */
-#else
-    byte digest[MAX_PKCS7_DIGEST_SZ];
-#endif
+    byte digest[PKCS7_RSA_DIGEST_SZ];
     RsaKey key[1];
     DecodedCert dCert[1];
 #endif
@@ -5678,7 +5679,7 @@ static int wc_PKCS7_RsaVerify(wc_PKCS7* pkcs7, byte* sig, int sigSz,
     }
 
 #ifdef WOLFSSL_SMALL_STACK
-    digest = (byte*)XMALLOC(MAX_PKCS7_DIGEST_SZ, pkcs7->heap,
+    digest = (byte*)XMALLOC(PKCS7_RSA_DIGEST_SZ, pkcs7->heap,
                             DYNAMIC_TYPE_TMP_BUFFER);
     if (digest == NULL)
         return MEMORY_E;
@@ -5698,7 +5699,7 @@ static int wc_PKCS7_RsaVerify(wc_PKCS7* pkcs7, byte* sig, int sigSz,
     }
 #endif
 
-    XMEMSET(digest, 0, MAX_PKCS7_DIGEST_SZ);
+    XMEMSET(digest, 0, PKCS7_RSA_DIGEST_SZ);
 
     /* loop over certs received in certificates set, try to find one
      * that will validate signature */
@@ -5767,8 +5768,8 @@ static int wc_PKCS7_RsaVerify(wc_PKCS7* pkcs7, byte* sig, int sigSz,
                 WC_ASYNC_FLAG_CALL_AGAIN);
     #endif
             if (ret >= 0) {
-                ret = wc_RsaSSL_Verify(sig, (word32)sigSz, digest, MAX_PKCS7_DIGEST_SZ,
-                    key);
+                ret = wc_RsaSSL_Verify(sig, (word32)sigSz, digest,
+                    PKCS7_RSA_DIGEST_SZ, key);
             }
     #ifdef WOLFSSL_ASYNC_CRYPT
         } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
@@ -8674,6 +8675,9 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 pkiMsg2Sz = pkiMsgSz;
                 pkiMsg2   = pkiMsg;
             }
+        #ifdef NO_PKCS7_STREAM
+            maxIdx = pkiMsg2Sz;
+        #endif
 
             /* Certificates begin "footer" section (ie pkiMsg2) if being used */
             /* Get the implicit[0] set of certificates */
@@ -8729,6 +8733,12 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                     idx = localIdx;
                 }
             }
+
+        #ifdef NO_PKCS7_STREAM
+            /* nothing more to read in, the whole set has to be here */
+            if (ret == 0 && (word32)length > pkiMsg2Sz - idx)
+                ret = BUFFER_E;
+        #endif
 
             if (ret != 0) {
                 break;

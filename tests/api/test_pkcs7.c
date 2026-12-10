@@ -12199,6 +12199,51 @@ int test_wc_PKCS7_VerifySignedData_DegenerateClearsVerifyCert(void)
     return EXPECT_RESULT();
 }
 
+/* A certificate set longer than the message must not be read past its end. */
+int test_wc_PKCS7_VerifySignedData_CertSetOverrun(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256)
+    static const byte hdr[] = {
+        0x30, 0x58,
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02,
+        0xa0, 0x4b, 0x30, 0x49, 0x02, 0x01, 0x01,
+        0x31, 0x0d, 0x30, 0x0b,
+        0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01,
+        0x30, 0x11,
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01,
+        0xa0, 0x04, 0x04, 0x02, 0x68, 0x69
+    };
+    /* message ends 32 bytes into the certificate */
+    const word32 msgSz = (word32)sizeof(hdr) + 4 + 32;
+    const word32 certSz = (word32)sizeof_client_cert_der_2048;
+    wc_PKCS7* pkcs7 = NULL;
+    byte* msg = NULL;
+
+    ExpectIntEQ(msgSz, 2 + hdr[1]);
+    ExpectNotNull(msg = (byte*)XMALLOC(sizeof(hdr) + 4 + certSz, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+    if (msg != NULL) {
+        XMEMCPY(msg, hdr, sizeof(hdr));
+        msg[sizeof(hdr)]     = 0xa0;
+        msg[sizeof(hdr) + 1] = 0x82;
+        msg[sizeof(hdr) + 2] = (byte)(certSz >> 8);
+        msg[sizeof(hdr) + 3] = (byte)certSz;
+        XMEMCPY(msg + sizeof(hdr) + 4, client_cert_der_2048, certSz);
+    }
+    ExpectIntLT(wc_PKCS7_VerifySignedData(pkcs7, msg, msgSz), 0);
+    if (pkcs7 != NULL) {
+        ExpectIntEQ(pkcs7->singleCertSz, 0);
+    }
+
+    wc_PKCS7_Free(pkcs7);
+    XFREE(msg, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_PKCS7) && defined(ASN_BER_TO_DER) && !defined(NO_RSA) && \
     !defined(NO_SHA256) && defined(USE_CERT_BUFFERS_2048) && \
     defined(NO_PKCS7_STREAM)
