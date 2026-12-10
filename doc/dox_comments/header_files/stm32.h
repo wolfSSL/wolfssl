@@ -80,7 +80,7 @@ void wc_Stm32_DhukUnRegister(int devId);
     \param ivSz length of iv in bytes when iv is non-NULL; must be 16.
 
     \note Thread safety: Safe to call from multiple threads on different Aes
-    objects.
+    objects. Not safe in builds with WOLFSSL_CRYPT_HW_MUTEX set to 0.
 
     \sa wc_Stm32_Aes_Wrap_ex
     \sa wc_Stm32_DhukRegister
@@ -123,7 +123,7 @@ int wc_Stm32_Aes_Wrap(struct Aes* aes, const byte* in, word32 inSz, byte* out,
     plain wc_Stm32_Aes_Wrap() passes here.
 
     \note Thread safety: Safe to call from multiple threads on different Aes
-    objects.
+    objects. Not safe in builds with WOLFSSL_CRYPT_HW_MUTEX set to 0.
 
     \sa wc_Stm32_Aes_Wrap
     \sa wc_Stm32_Aes_DhukOp_ex
@@ -149,7 +149,9 @@ int wc_Stm32_Aes_Wrap_ex(struct Aes* aes, const byte* in, word32 inSz,
 
     \param none This function takes no parameters.
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    with WOLFSSL_CRYPT_HW_MUTEX set to 0, or concurrently with
+    WOLFSSL_STM32_PKA ECC operations.
 
     \sa wc_Stm32_Ccb_EccMakeBlob
     \sa wc_Stm32_Ccb_EccSign
@@ -182,7 +184,9 @@ int wc_Stm32_CcbInit(void);
     \param pubX output buffer for the 32-byte public key X coordinate.
     \param pubY output buffer for the 32-byte public key Y coordinate.
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    with WOLFSSL_CRYPT_HW_MUTEX set to 0, or concurrently with
+    WOLFSSL_STM32_PKA ECC operations.
 
     \sa wc_Stm32_Ccb_EccSign
     \sa wc_ecc_import_wrapped_private_ex
@@ -217,7 +221,9 @@ int wc_Stm32_Ccb_EccMakeBlob(int curveId, const byte* d, word32 dLen,
     \param r output buffer for the 32-byte signature r value.
     \param s output buffer for the 32-byte signature s value.
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    with WOLFSSL_CRYPT_HW_MUTEX set to 0, or concurrently with
+    WOLFSSL_STM32_PKA ECC operations.
 
     \sa wc_Stm32_Ccb_EccMakeBlob
     \sa wc_ecc_sign_hash
