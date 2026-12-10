@@ -33,6 +33,7 @@
 #include <wolfssl/wolfcrypt/cryptocb.h>
 #include <wolfssl/wolfcrypt/aes.h>
 #include <wolfssl/wolfcrypt/des3.h>
+#include <wolfssl/wolfcrypt/ecc.h>
 #include <wolfssl/wolfcrypt/chacha20_poly1305.h>
 #include <wolfssl/wolfcrypt/async.h>
 #include <wolfssl/wolfcrypt/wolfevent.h>
@@ -1033,6 +1034,133 @@ int test_wc_CryptoCb_AsyncPollTlsBothDirections(void)
         wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
     if (reg_s)
         wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID2);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_ASYNC_CRYPT) && \
+    ((defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(HAVE_ECC) && \
+      defined(WC_ASYNC_ENABLE_ECC)) || \
+     (!defined(WOLFSSL_ASYNC_CRYPT_SW) && !defined(HAVE_INTEL_QA) && \
+      !defined(HAVE_CAVIUM) && defined(WOLF_CRYPTO_CB) && \
+      defined(WOLF_CRYPTO_CB_ASYNC_POLL)))
+#define TEST_ASYNC_EVENT_QUEUE
+
+#define TEST_ASYNC_QUEUE_EVENTS 5
+#define TEST_ASYNC_QUEUE_MAX    2
+#define TEST_ASYNC_QUEUE_POLLS  16
+
+/* Poll until empty, taking at most TEST_ASYNC_QUEUE_MAX events at a time. */
+static int test_async_queue_drain(WOLF_EVENT_QUEUE* queue, WC_ASYNC_DEV** devs)
+{
+    EXPECT_DECLS;
+    WOLF_EVENT* events[TEST_ASYNC_QUEUE_MAX];
+    int returned[TEST_ASYNC_QUEUE_EVENTS];
+    int count;
+    int i, j, k;
+
+    XMEMSET(returned, 0, sizeof(returned));
+
+    for (i = 0; i < TEST_ASYNC_QUEUE_POLLS && wolfEventQueue_Count(queue) > 0;
+                                                                        i++) {
+        count = 0;
+        ExpectIntEQ(wolfAsync_EventQueuePoll(queue, NULL, events,
+            TEST_ASYNC_QUEUE_MAX, WOLF_POLL_FLAG_CHECK_HW, &count), 0);
+        ExpectIntLE(count, TEST_ASYNC_QUEUE_MAX);
+        for (j = 0; j < TEST_ASYNC_QUEUE_EVENTS; j++) {
+            for (k = 0; k < count; k++) {
+                if (events[k] == &devs[j]->event)
+                    returned[j]++;
+            }
+            if (returned[j]) {
+                ExpectIntEQ(devs[j]->event.state, WOLF_EVENT_STATE_DONE);
+                ExpectIntEQ(devs[j]->event.ret, 0);
+            }
+            else {
+                /* still queued, so not available to the owner */
+                ExpectIntEQ(devs[j]->event.state, WOLF_EVENT_STATE_PENDING);
+            }
+        }
+    }
+
+    for (j = 0; j < TEST_ASYNC_QUEUE_EVENTS; j++) {
+        ExpectIntEQ(returned[j], 1);
+    }
+    ExpectIntEQ(wolfEventQueue_Count(queue), 0);
+
+    return EXPECT_RESULT();
+}
+
+#ifndef WOLFSSL_ASYNC_CRYPT_SW
+static int test_async_queue_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+    (void)ctx;
+    if (info->algo_type == WC_ALGO_TYPE_ASYNC_POLL)
+        return 0;
+    return CRYPTOCB_UNAVAILABLE;
+}
+#endif
+#endif
+
+/*
+ * More completed events than the caller has room for: the rest stay queued and
+ * pending, and later polls return each of them once.
+ */
+int test_wc_AsyncEventQueuePollMax(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ASYNC_EVENT_QUEUE
+    WOLF_EVENT_QUEUE queue;
+    WC_ASYNC_DEV* devs[TEST_ASYNC_QUEUE_EVENTS];
+    int i;
+#ifdef WOLFSSL_ASYNC_CRYPT_SW
+    ecc_key key[TEST_ASYNC_QUEUE_EVENTS];
+    WC_RNG rng;
+    int devId = INVALID_DEVID;
+#else
+    WC_ASYNC_DEV dev[TEST_ASYNC_QUEUE_EVENTS];
+#endif
+
+    XMEMSET(&queue, 0, sizeof(queue));
+    ExpectIntEQ(wolfEventQueue_Init(&queue), 0);
+
+#ifdef WOLFSSL_ASYNC_CRYPT_SW
+    XMEMSET(key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wolfAsync_DevOpen(&devId), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    for (i = 0; i < TEST_ASYNC_QUEUE_EVENTS; i++) {
+        devs[i] = &key[i].asyncDev;
+        ExpectIntEQ(wc_ecc_init_ex(&key[i], HEAP_HINT, devId), 0);
+        ExpectIntEQ(wc_ecc_make_key(&rng, 32, &key[i]),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(wc_AsyncHandle(devs[i], &queue, WC_ASYNC_FLAG_NONE), 0);
+    }
+#else
+    XMEMSET(dev, 0, sizeof(dev));
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ASYNC_HSM_DEVID,
+        test_async_queue_cb, NULL), 0);
+    for (i = 0; i < TEST_ASYNC_QUEUE_EVENTS; i++) {
+        devs[i] = &dev[i];
+        devs[i]->cryptocbDevId = TEST_ASYNC_HSM_DEVID;
+        ExpectIntEQ(wc_AsyncHandle(devs[i], &queue, WC_ASYNC_FLAG_NONE), 0);
+    }
+#endif
+
+    ExpectIntEQ(wolfEventQueue_Count(&queue), TEST_ASYNC_QUEUE_EVENTS);
+    EXPECT_TEST(test_async_queue_drain(&queue, devs));
+
+    wolfEventQueue_Free(&queue);
+#ifdef WOLFSSL_ASYNC_CRYPT_SW
+    for (i = 0; i < TEST_ASYNC_QUEUE_EVENTS; i++) {
+        wc_ecc_free(&key[i]);
+    }
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    wolfAsync_DevClose(&devId);
+#else
+    wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
+#endif
 #endif
     return EXPECT_RESULT();
 }
