@@ -3135,6 +3135,8 @@ typedef struct ProcPeerCertArgs {
      * ASN_NO_SIGNER_E whose issuer matches this hash is that certificate. */
     byte   notCaHash[KEYID_SIZE];
     byte   notCaSet;
+    /* 1 when this verify callback call only reports the failure. */
+    byte   verifyReportOnly;
 #endif
 } ProcPeerCertArgs;
 WOLFSSL_LOCAL int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,

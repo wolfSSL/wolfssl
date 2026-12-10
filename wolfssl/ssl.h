@@ -763,6 +763,9 @@ struct WOLFSSL_X509_STORE_CTX {
      * Zero when this call has no failure. */
     WOLFSSL_CERT_FAIL error_fail;
     int   error_role;            /* enum wc_CertEventRole */
+    /* 1 when a non-zero callback return can accept this certificate.
+     * 0 when this call only reports the failure. */
+    int   error_overridable;
     unsigned char error_extOidBuf[WOLFSSL_ERROR_OID_SZ]; /* Owned OID copy. */
 #endif
 };
@@ -2125,6 +2128,10 @@ WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_condition(
     WOLFSSL_X509_STORE_CTX* ctx);
 /* Which certificate failed. enum wc_CertEventRole. */
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_role(
+    WOLFSSL_X509_STORE_CTX* ctx);
+/* 1 when a non-zero callback return can accept this certificate.
+ * 0 when this call only reports the failure, or when ctx is NULL. */
+WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_overridable(
     WOLFSSL_X509_STORE_CTX* ctx);
 /* Extension OID content octets. NULL when the failure is not an extension.
  * *sz receives the length. sz may be NULL. */

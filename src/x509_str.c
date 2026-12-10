@@ -286,6 +286,7 @@ int wolfSSL_X509_STORE_CTX_init(WOLFSSL_X509_STORE_CTX* ctx,
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         WOLFSSL_CERT_FAIL_CLEAR(&ctx->error_fail);
         ctx->error_role = WC_CEV_ROLE_CANDIDATE;
+        ctx->error_overridable = 1;
 #endif
         ctx->discardSessionCerts = 0;
 
@@ -1900,6 +1901,14 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
     {
         if (ctx != NULL)
             return ctx->error_role;
+        return 0;
+    }
+
+    int wolfSSL_X509_STORE_CTX_get_error_overridable(
+        WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_overridable;
         return 0;
     }
 

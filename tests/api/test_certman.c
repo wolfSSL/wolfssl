@@ -6262,6 +6262,7 @@ static struct {
     int field;
     int condition;
     int role;
+    int overridable;
     int accept;
 } verifyDetail;
 
@@ -6272,6 +6273,8 @@ static int verifyDetailCb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
     verifyDetail.field = wolfSSL_X509_STORE_CTX_get_error_field(ctx);
     verifyDetail.condition = wolfSSL_X509_STORE_CTX_get_error_condition(ctx);
     verifyDetail.role = wolfSSL_X509_STORE_CTX_get_error_role(ctx);
+    verifyDetail.overridable =
+        wolfSSL_X509_STORE_CTX_get_error_overridable(ctx);
     if (verifyDetail.accept)
         return 1;
     return ok;
@@ -6322,6 +6325,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SERIAL);
         ExpectIntEQ(verifyDetail.role, WC_CEV_ROLE_CANDIDATE);
+        ExpectIntEQ(verifyDetail.overridable, 0);
     }
     if (cm != NULL) {
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
@@ -6332,6 +6336,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SUBJECT);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_SUBJECT);
+        ExpectIntEQ(verifyDetail.overridable, 0);
     }
     /* Two valid times and one extra value. The extra value is inside
      * validity, so the field is validity. */
@@ -6344,6 +6349,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_VALIDITY);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_FORMAT);
+        ExpectIntEQ(verifyDetail.overridable, 0);
     }
     /* A wrong extension OID tag returns before the OID bytes are stored.
      * The fixture key is RSA. This case runs when RSA is present. */
@@ -6357,6 +6363,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_EXTENSION);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_EXT_VALUE);
+        ExpectIntEQ(verifyDetail.overridable, 0);
     }
 #endif /* NO_RSA */
 #endif /* WOLFSSL_ASN_TEMPLATE */
@@ -6371,6 +6378,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SIGALG);
         ExpectIntEQ(verifyDetail.condition,
             WC_CEV_COND_CERT_SIG_ALG_MISMATCH);
+        ExpectIntEQ(verifyDetail.overridable, 0);
     }
 #endif
 
@@ -6401,6 +6409,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_VALIDITY);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_EXPIRED);
         ExpectIntEQ(verifyDetail.role, WC_CEV_ROLE_CANDIDATE);
+        ExpectIntEQ(verifyDetail.overridable, 1);
 
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         verifyDetail.accept = 1;
@@ -6410,6 +6419,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_VALIDITY);
         ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_EXPIRED);
+        ExpectIntEQ(verifyDetail.overridable, 1);
 
         wc_SetTimeCb(NULL);
     }
@@ -6449,36 +6459,39 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
         int field;
         int condition;
         int role;
+        int overridable;
     } cases[] = {
         /* The peer sent the issuer. That certificate is not a CA. */
         { "./certs/test/cert-detail/chain-signer-not-ca.pem", 0, 0,
           WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), WC_CEV_FIELD_CHAIN,
           WC_CEV_COND_CERT_NOT_CA,
-          WC_CEV_ROLE_CANDIDATE },
+          WC_CEV_ROLE_CANDIDATE, 1 },
 #ifndef ALLOW_INVALID_CERTSIGN
         /* The issuer is a CA and its key usage omits keyCertSign.
-         * ALLOW_INVALID_CERTSIGN accepts this certificate. */
+         * ALLOW_INVALID_CERTSIGN accepts this certificate. The return
+         * does not accept this failure. */
         { "./certs/test/cert-detail/chain-signer-no-certsign.pem", 0, 0,
           WC_NO_ERR_TRACE(NOT_CA_ERROR), WC_CEV_FIELD_CHAIN,
           WC_CEV_COND_CERT_ISSUER_KU,
-          WC_CEV_ROLE_SIGNER },
+          WC_CEV_ROLE_SIGNER, 0 },
 #endif
 #ifdef WOLFSSL_ASN_TEMPLATE
-        /* The issuer name does not decode. The callback still runs. */
+        /* The issuer name does not decode. The callback still runs.
+         * The return does not accept the parse failure. */
         { "./certs/test/cert-detail/chain-subject-malformed.pem", 0, 0,
           WC_NO_ERR_TRACE(ASN_PARSE_E), WC_CEV_FIELD_SUBJECT,
           WC_CEV_COND_CERT_SUBJECT,
-          WC_CEV_ROLE_SIGNER },
+          WC_CEV_ROLE_SIGNER, 0 },
 #endif
         /* Every key is 2048 bits. Ask for more. The CA is checked first. */
         { "./certs/test/cert-detail/chain-good.pem", 4096, 0,
           WC_NO_ERR_TRACE(RSA_KEY_SIZE_E), WC_CEV_FIELD_SPKI,
           WC_CEV_COND_CERT_KEY_TOO_SMALL,
-          WC_CEV_ROLE_SIGNER },
+          WC_CEV_ROLE_SIGNER, 1 },
     #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
         { "./certs/test/cert-detail/chain-good.pem", 0, 1,
           WC_NO_ERR_TRACE(MAX_CHAIN_ERROR), WC_CEV_FIELD_NONE,
-          WC_CEV_COND_TLS_CHAIN_TOO_LONG, WC_CEV_ROLE_SIGNER },
+          WC_CEV_COND_TLS_CHAIN_TOO_LONG, WC_CEV_ROLE_SIGNER, 1 },
     #endif
     };
     size_t i;
@@ -6514,6 +6527,7 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
         ExpectIntEQ(verifyDetail.field, cases[i].field);
         ExpectIntEQ(verifyDetail.condition, cases[i].condition);
         ExpectIntEQ(verifyDetail.role, cases[i].role);
+        ExpectIntEQ(verifyDetail.overridable, cases[i].overridable);
         if (test_ctx.c_ssl != NULL) {
             ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
                 cases[i].error);

@@ -7097,6 +7097,27 @@ int wolfSSL_X509_STORE_CTX_get_error_role(WOLFSSL_X509_STORE_CTX* ctx);
 /*!
     \ingroup CertsKeys
 
+    \brief Whether a non-zero return from this callback can accept the
+    certificate. 1 when the return is kept. 0 when this call only reports
+    the failure. Available with --enable-cert-verify-detail.
+
+    \return 1 when the return can accept the certificate.
+    \return 0 when the call is report-only, or when ctx is NULL.
+
+    \param ctx certificate store context from the verify callback.
+
+    _Example_
+    \code
+    int overridable = wolfSSL_X509_STORE_CTX_get_error_overridable(ctx);
+    \endcode
+
+    \sa wolfSSL_X509_STORE_CTX_get_error_field
+*/
+int wolfSSL_X509_STORE_CTX_get_error_overridable(WOLFSSL_X509_STORE_CTX* ctx);
+
+/*!
+    \ingroup CertsKeys
+
     \brief Extension OID content octets for this failure.
     Returns NULL when the failure is not an extension. *sz receives
     the length. sz may be NULL.
