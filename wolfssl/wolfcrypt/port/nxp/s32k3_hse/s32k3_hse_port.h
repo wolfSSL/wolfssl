@@ -24,6 +24,7 @@
 
 #include <wolfssl/wolfcrypt/settings.h>
 #include <wolfssl/wolfcrypt/types.h>
+#include <wolfssl/wolfcrypt/logging.h>
 #include <wolfssl/wolfcrypt/cryptocb.h>
 #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_cryptocb.h>
 #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_port.h>
@@ -41,13 +42,10 @@ extern "C" {
 #endif
 
 /* -----------------------------------------------------------------------------
- *  S32K3 Debug & Utility Macros
+ *  S32K3 Debug Trace Macros (routed via wolfSSL's WOLFSSL_MSG_EX logging)
  * ---------------------------------------------------------------------------*/
 #ifdef WOLFSSL_S32K3_DEBUG
-    #ifndef WOLFSSL_S32K3_PRINTF
-        #error "WOLFSSL_S32K3_DEBUG is defined, but WOLFSSL_S32K3_PRINTF is not"
-    #endif
-    #define WOLFSSL_S32K3_DEBUG_PRINTF XPRINTF
+    #define WOLFSSL_S32K3_DEBUG_PRINTF WOLFSSL_MSG_EX
 #else
     #define WOLFSSL_S32K3_DEBUG_PRINTF(...) do { } while (0)
 #endif
@@ -56,61 +54,27 @@ extern "C" {
     #define WOLFSSL_S32K3_WARN_SW_FALLBACK
 #endif
 #ifdef WOLFSSL_S32K3_WARN_SW_FALLBACK
-    #ifndef WOLFSSL_S32K3_PRINTF
-        #error "WOLFSSL_S32K3_WARN_SW_FALLBACK requires WOLFSSL_S32K3_PRINTF"
-    #endif
-    #define WOLFSSL_S32K3_SW_FALLBACK_PRINTF XPRINTF
+    #define WOLFSSL_S32K3_SW_FALLBACK_PRINTF WOLFSSL_MSG_EX
 #else
     #define WOLFSSL_S32K3_SW_FALLBACK_PRINTF(...) do { } while (0)
 #endif
 
 #ifdef WOLFSSL_HSE_DEBUG
-    #ifndef WOLFSSL_S32K3_PRINTF
-        #error "WOLFSSL_HSE_DEBUG requires WOLFSSL_S32K3_PRINTF to be defined"
-    #endif
-    #define WOLFSSL_HSE_DEBUG_PRINTF XPRINTF
+    #define WOLFSSL_HSE_DEBUG_PRINTF WOLFSSL_MSG_EX
 #else
     #define WOLFSSL_HSE_DEBUG_PRINTF(...) do { } while (0)
 #endif
 
 #if defined(WOLFSSL_HSE_SRVRSP_DEBUG) || defined(WOLFSSL_HSE_DEBUG)
-    #ifndef WOLFSSL_S32K3_PRINTF
-        #error "WOLFSSL_HSE_SRVRSP_DEBUG requires WOLFSSL_S32K3_PRINTF"
-    #endif
-    #define WOLFSSL_HSE_SRVRSP_DEBUG_PRINTF XPRINTF
+    #define WOLFSSL_HSE_SRVRSP_DEBUG_PRINTF WOLFSSL_MSG_EX
 #else
     #define WOLFSSL_HSE_SRVRSP_DEBUG_PRINTF(...) do { } while (0)
 #endif
 
 #ifdef WOLFSSL_S32K3_DEBUG_CRYPTOCB
-    #ifndef WOLFSSL_S32K3_PRINTF
-        #error "WOLFSSL_S32K3_DEBUG_CRYPTOCB requires WOLFSSL_S32K3_PRINTF"
-    #endif
-    #define WOLFSSL_S32K3_DEBUG_CRYPTOCB_PRINTF XPRINTF
+    #define WOLFSSL_S32K3_DEBUG_CRYPTOCB_PRINTF WOLFSSL_MSG_EX
 #else
     #define WOLFSSL_S32K3_DEBUG_CRYPTOCB_PRINTF(...) do { } while (0)
-#endif
-
-/* RTC helpers (available when WOLFSSL_S32K3_RTC is enabled).
- * Raw 32-bit RTC counter is a free-running uptime counter (~37.3 h wrap at
- * 32 kHz; NOT calendar time). */
-#ifdef WOLFSSL_S32K3_RTC
-    #ifdef __cplusplus
-        }  /* extern "C" */
-    #endif
-    #include <time.h>
-    #ifdef __cplusplus
-        extern "C" {
-    #endif
-    WOLFSSL_API uint32_t wc_s32k3_rtc_get_counter(void);
-    /* Elapsed seconds since last reset=1 call (WOLFSSL_USER_CURRTIME). */
-    WOLFSSL_API double wc_s32k3_current_time(int reset);
-    /* Uptime seconds derived from raw 32-bit RTC ticks (not calendar time).
-     * Writes *timer if non-NULL. */
-    WOLFSSL_API time_t wc_s32k3_time(time_t* timer);
-    #if !defined(WC_S32K3_NO_CURRENT_TIME) && !defined(current_time)
-    WOLFSSL_API double current_time(int reset);
-    #endif
 #endif
 
 /* HSE Core Context wrappers (heap=NULL; hidden unless WC_HSE_PUBLIC).
@@ -143,10 +107,12 @@ enum WcHashAllocHse {
         WC_HSE_API int wc_S32K3_CryptoCb_RngPerTuple(int devId,
                                                      wc_CryptoInfo* info,
                                                      void* ctx);
+    #ifdef WOLFSSL_S32K3_RNG_MULTI_DEVID
         /* Register/unregister all per-tuple RNG child devIds (atomic rollback
-         * on partial failure). */
+         * on partial failure). Opt-in via WOLFSSL_S32K3_RNG_MULTI_DEVID. */
         WC_HSE_API int wc_S32K3_RegisterRngDevices(void);
         WC_HSE_API void wc_S32K3_UnRegisterRngDevices(void);
+    #endif
 
         /* Multi-chunk (>512 B) TRNG entry points. wc_s32k3_trng() acquires a
          * channel on WC_DEFAULT_RNG_MU; _ex() takes caller-owned (mu, ch) and

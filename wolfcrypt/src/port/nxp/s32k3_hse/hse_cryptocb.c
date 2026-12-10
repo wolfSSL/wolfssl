@@ -34,7 +34,12 @@
  *  Helper Declarations
  * ===========================================================================*/
 
+#if defined(WOLFSSL_S32K3_TRNG) && defined(WOLFSSL_S32K3_RNG_MULTI_DEVID)
 static int wc_S32K3_IsChildRngDevId(int devId);
+#define WC_HSE_IS_CHILD_RNG_DEVID(devId) wc_S32K3_IsChildRngDevId(devId)
+#else
+#define WC_HSE_IS_CHILD_RNG_DEVID(devId) 0
+#endif
 
 /* =============================================================================
  *  Callable Functions
@@ -68,20 +73,22 @@ int wc_S32_CryptoCb(int devIdArg, wc_CryptoInfo* infoArg, void* ctx)
 #ifdef WOLF_CRYPTO_CB_CMD
     if (infoArg->algo_type == WC_ALGO_TYPE_NONE) {
         if (infoArg->cmd.type == WC_CRYPTOCB_CMD_TYPE_REGISTER) {
-            if (wc_S32K3_IsChildRngDevId(devIdArg)) {
+            int initRet;
+            if (WC_HSE_IS_CHILD_RNG_DEVID(devIdArg)) {
                 return BAD_FUNC_ARG;
             }
-            if (!wc_HSE_Init()) {
-                return WC_HW_E;
+            initRet = wc_HSE_TransportInit();
+            if (initRet != 0) {
+                return initRet;
             }
-#ifdef WOLFSSL_S32K3_TRNG
+#if defined(WOLFSSL_S32K3_TRNG) && defined(WOLFSSL_S32K3_RNG_MULTI_DEVID)
             return wc_S32K3_RegisterRngDevices();
 #else
             return 0;
 #endif
         }
         else if (infoArg->cmd.type == WC_CRYPTOCB_CMD_TYPE_UNREGISTER) {
-#ifdef WOLFSSL_S32K3_TRNG
+#if defined(WOLFSSL_S32K3_TRNG) && defined(WOLFSSL_S32K3_RNG_MULTI_DEVID)
             wc_S32K3_UnRegisterRngDevices();
 #endif
             WC_HSE_RECLAIM_ALL_ABANDONED();
@@ -130,7 +137,7 @@ int wc_S32K3_CryptoCb_RegisterDevice(int devId)
     if (devId == INVALID_DEVID) {
         devId = WOLFSSL_S32_DEVID;
     }
-    if (wc_S32K3_IsChildRngDevId(devId)) {
+    if (WC_HSE_IS_CHILD_RNG_DEVID(devId)) {
         return BAD_FUNC_ARG;
     }
     return wc_CryptoCb_RegisterDevice(devId, wc_S32_CryptoCb, NULL);
@@ -141,7 +148,7 @@ void wc_S32K3_CryptoCb_UnRegisterDevice(int devId)
     if (devId == INVALID_DEVID) {
         devId = WOLFSSL_S32_DEVID;
     }
-    if (wc_S32K3_IsChildRngDevId(devId)) {
+    if (WC_HSE_IS_CHILD_RNG_DEVID(devId)) {
         return;
     }
     wc_CryptoCb_UnRegisterDevice(devId);
@@ -168,6 +175,7 @@ int wc_S32K3_CryptoCb_Free(wc_CryptoInfo* info)
  *  Helper Functions
  * ===========================================================================*/
 
+#if defined(WOLFSSL_S32K3_TRNG) && defined(WOLFSSL_S32K3_RNG_MULTI_DEVID)
 static int wc_S32K3_IsChildRngDevId(int devId)
 {
     switch (devId) {
@@ -182,6 +190,7 @@ static int wc_S32K3_IsChildRngDevId(int devId)
             return 0;
     }
 }
+#endif /* WOLFSSL_S32K3_TRNG && WOLFSSL_S32K3_RNG_MULTI_DEVID */
 
 #else
     #error "WOLF_CRYPTO_CB is not defined, S32K3 HSE Port is not supported"
