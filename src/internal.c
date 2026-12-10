@@ -18265,6 +18265,17 @@ static int DoVerifyCallbackIssuer(WOLFSSL* ssl, ProcPeerCertArgs* args,
                 return MEMORY_E;
             });
         InitDecodedCert(issuer, derCopy, derCopySz, ssl->heap);
+#ifdef WC_ASN_UNKNOWN_EXT_CB
+        /* The certificate manager already accepted this CA. Use the
+         * same unknown-extension callback for this parse. */
+        if (SSL_CM(ssl)->unknownExtCallback32 != NULL) {
+            wc_SetUnknownExtCallback32(issuer,
+                SSL_CM(ssl)->unknownExtCallback32);
+        }
+        if (SSL_CM(ssl)->unknownExtCallback != NULL) {
+            wc_SetUnknownExtCallback(issuer, SSL_CM(ssl)->unknownExtCallback);
+        }
+#endif
         ret = ParseCert(issuer, CA_TYPE, NO_VERIFY, SSL_CM(ssl));
         /* derCopy is issuer->source until the decoded cert is freed. */
     }
