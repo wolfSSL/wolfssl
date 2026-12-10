@@ -7896,7 +7896,10 @@ int test_ssl_cert_decision_coverage(void)
 }
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
-    !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3
+    !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3 && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
+/* The Apple trust test deliberately unloads the wolfSSL CA cache. */
+#define TEST_INTERMEDIATE_CA_CACHE_REUSE
 static int chainCAsAdded;
 
 static void count_chain_ca(unsigned char* der, int size, int type)
@@ -7911,8 +7914,7 @@ static void count_chain_ca(unsigned char* der, int size, int type)
 int test_intermediate_ca_cache_reuse(void)
 {
     EXPECT_DECLS;
-#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
-    !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3
+#ifdef TEST_INTERMEDIATE_CA_CACHE_REUSE
     struct test_memio_ctx io;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     int rounds = 2;

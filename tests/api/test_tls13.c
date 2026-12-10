@@ -213,11 +213,13 @@ int test_tls13_version_range(void)
 #ifdef WOLFSSL_EARLY_DATA
     ExpectIntEQ(wolfSSL_write_early_data(ssl_c, "x", 1, &written),
         WOLFSSL_FATAL_ERROR);
-    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR), VERSION_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
     ExpectIntEQ(written, 0);
 #endif
     ExpectIntEQ(wolfSSL_connect_TLSv13(ssl_c), WOLFSSL_FATAL_ERROR);
-    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR), VERSION_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
     ExpectIntEQ(io.s_len, 0);
 
     /* With an overlapping range the original peers agree on TLS 1.2. */
@@ -8437,7 +8439,7 @@ static int tls13_hrr_server_suite(method_provider client, method_provider server
     if (suite->major != TLS13_BYTE || suite->minor != TLS_AES_256_GCM_SHA384) {
         ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
         ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
-            INVALID_PARAMETER);
+            WC_NO_ERR_TRACE(INVALID_PARAMETER));
     }
     else {
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -18452,7 +18454,8 @@ static int tls13_async_record_probe(method_provider client,
     ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         client, server), 0);
     ExpectIntEQ(wolfSSL_SetDevId(ssl_c, devId), WOLFSSL_SUCCESS);
-    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 100, NULL), 0);
+    /* Nonblocking SP math can take thousands of handshake iterations. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 100000, NULL), 0);
     ExpectIntEQ(io.s_len, 0);
     ExpectIntGT(size = wolfSSL_GetMaxOutputSize(ssl_c), 0);
     /* With a high simulator threshold, a DTLS MTU may fit only records

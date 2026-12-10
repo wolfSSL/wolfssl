@@ -1561,6 +1561,11 @@ static void wb_ech_cipher_suite_selection(void)
         config.kemId = DHKEM_X25519_HKDF_SHA256;
     if (!wc_HpkeKemIsSupported(config.kemId))
         return;
+    if (!wc_HpkeAeadIsSupported(HPKE_AES_128_GCM)) {
+        if (!wc_HpkeAeadIsSupported(HPKE_AES_256_GCM))
+            return;
+        suites[0].aeadId = suites[2].aeadId = HPKE_AES_256_GCM;
+    }
     config.cipherSuites = suites;
     config.numCipherSuites = 3;
     if (EchConfigGetSupportedCipherSuite(&config) != 2) {
