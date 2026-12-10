@@ -2007,6 +2007,81 @@ int test_wolfSSL_get_peer_cert_chain(void)
     return EXPECT_RESULT();
 }
 
+/* The server hands out the same stack and session peer on every request. */
+int test_wolfSSL_get_peer_cert_chain_server(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(SESSION_CERTS) && \
+    defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) \
+    && !defined(NO_TLS) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLF_STACK_OF(WOLFSSL_X509)* sk = NULL;
+    WOLFSSL_X509* peer = NULL;
+    char buf[1];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    ExpectNotNull(peer = wolfSSL_SESSION_get0_peer(ssl_s->session));
+    /* The client sent only its own certificate, which is the session peer,
+     * so the stack of the rest is empty. */
+    ExpectNotNull(sk = wolfSSL_get_peer_cert_chain(ssl_s));
+    ExpectIntEQ(wolfSSL_sk_X509_num(sk), 0);
+    ExpectPtrEq(wolfSSL_SESSION_get0_peer(ssl_s->session), peer);
+    ExpectPtrEq(wolfSSL_get_peer_cert_chain(ssl_s), sk);
+    ExpectPtrEq(wolfSSL_SESSION_get0_peer(ssl_s->session), peer);
+
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+
+    /* Closing the connection keeps the stack that was handed out. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+#if MAX_CHAIN_DEPTH > 1
+    /* A certificate too big to keep leaves an empty slot in the chain. */
+    if (EXPECT_SUCCESS()) {
+        ssl_s->session->chain.certs[1].length = 0;
+        ssl_s->session->chain.count = 2;
+    }
+#endif
+    ExpectNotNull(sk = wolfSSL_get_peer_cert_chain(ssl_s));
+    ExpectIntEQ(wolfSSL_sk_X509_num(sk), 0);
+    ExpectPtrEq(wolfSSL_get_peer_cert_chain(ssl_s), sk);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_get_peer_cert_chain(ssl_s), sk);
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test building the stack of the peer's certificates.
  *
  * @return  TEST_SUCCESS on success.
@@ -2022,6 +2097,9 @@ int test_wolfSSL_set_peer_cert_chain(void)
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
     WOLF_STACK_OF(WOLFSSL_X509)* sk = NULL;
+#ifndef WOLFSSL_NO_CLIENT_AUTH
+    WOLFSSL_X509* peer = NULL;
+#endif
 
     ExpectNull(wolfSSL_set_peer_cert_chain(NULL));
 
@@ -2063,12 +2141,12 @@ int test_wolfSSL_set_peer_cert_chain(void)
     /* Server side: the leaf is moved out of the stack into the session. */
     ExpectNotNull(wolfSSL_set_peer_cert_chain(ssl_s));
     if (ssl_s != NULL) {
-        ExpectNotNull(ssl_s->session->peer);
+        ExpectNotNull(peer = ssl_s->session->peer);
     }
-    /* Building it again releases the peer stored by the previous call. */
+    /* Building it again keeps the peer stored by the previous call. */
     ExpectNotNull(wolfSSL_set_peer_cert_chain(ssl_s));
     if (ssl_s != NULL) {
-        ExpectNotNull(ssl_s->session->peer);
+        ExpectPtrEq(ssl_s->session->peer, peer);
     }
 #else
     /* With no client certificate the server has no chain to build. */

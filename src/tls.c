@@ -1338,10 +1338,10 @@ static int Hmac_UpdateFinal(Hmac* hmac, byte* digest, const byte* in,
 
     /* Calculate #blocks processed in HMAC for max and real data. */
     blocks      = (int)(maxSz >> blockBits);
-    blocks     += ((maxSz + padSz) % blockSz) < padSz;
+    blocks     += ((maxSz % blockSz) + padSz) > blockSz;
     msgBlocks   = (int)(realSz >> blockBits);
     /* #Extra blocks to process. */
-    blocks -= msgBlocks + ((((realSz + padSz) % blockSz) < padSz) ? 1 : 0);
+    blocks -= msgBlocks + ((((realSz % blockSz) + padSz) > blockSz) ? 1 : 0);
     /* Calculate whole blocks. */
     msgBlocks--;
 
