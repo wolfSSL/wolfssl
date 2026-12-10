@@ -4169,7 +4169,7 @@ void wolfSSL_RAND_Cleanup(void)
 
 /* Run the RAND method cleanup and free the global RNG. Nothing else may be
  * using them. */
-void wolfssl_rand_cleanup(void)
+void wolfssl_local_rand_cleanup(void)
 {
 #ifndef WOLFSSL_NO_OPENSSL_RAND_CB
     if (wolfSSL_RAND_InitMutex() == 0 && wc_LockMutex(&gRandMethodMutex) == 0) {
