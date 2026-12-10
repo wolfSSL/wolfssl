@@ -1324,8 +1324,7 @@ int test_wc_DhGenerateKeyPair_CheckDhLN(void)
  * subgroup order of the FFDHE-2048 (p, g) pair, so the pairwise-consistency
  * / public-key subgroup check that WOLFSSL_VALIDATE_DH_KEYGEN adds to
  * wc_DhGeneratePublic would (correctly) reject the generated key. */
-#if !defined(NO_DH) && !defined(WOLFSSL_NO_DH186) && \
-    !defined(WOLFSSL_VALIDATE_DH_KEYGEN) && \
+#if !defined(NO_DH) && !defined(WOLFSSL_VALIDATE_DH_KEYGEN) && \
     defined(HAVE_PUBLIC_FFDHE) && defined(HAVE_FFDHE_2048) && \
     !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     DhKey key;
@@ -1352,14 +1351,25 @@ int test_wc_DhGenerateKeyPair_CheckDhLN(void)
             &pubSz), 0);
         wc_FreeDhKey(&key);
 
-        /* same prime, q whose bit length is neither 224 nor 256:
-         * CheckDhLN rejects, so the short exponent is used instead. */
+        /* same prime, q whose bit length is neither 224 nor 256: the key
+         * is still below q. */
         ExpectIntEQ(wc_InitDhKey(&key), 0);
         ExpectIntEQ(wc_DhSetCheckKey(&key, params->p, params->p_len,
             params->g, params->g_len, qBad, sizeof(qBad), 0, &rng), 0);
         privSz = sizeof(priv); pubSz = sizeof(pub);
         ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub,
             &pubSz), 0);
+        ExpectIntLE(privSz, sizeof(qBad));
+        ExpectIntEQ(wc_DhCheckPrivKey(&key, priv, privSz), 0);
+        wc_FreeDhKey(&key);
+
+        /* An untrusted q under 160 bits gives no private key. */
+        ExpectIntEQ(wc_InitDhKey(&key), 0);
+        ExpectIntEQ(wc_DhSetCheckKey(&key, params->p, params->p_len,
+            params->g, params->g_len, qBad, 16, 0, &rng), 0);
+        privSz = sizeof(priv); pubSz = sizeof(pub);
+        ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub,
+            &pubSz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         wc_FreeDhKey(&key);
     }
 

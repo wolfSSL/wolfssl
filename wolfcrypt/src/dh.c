@@ -1293,7 +1293,7 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
 }
 
 /* Untrusted q is used only with an SP 800-56A (L,N) pair. Others, such as a
- * safe prime's q = (p-1)/2 or 4096-bit p, keep the short exponent. */
+ * safe prime's q = (p-1)/2, keep the short exponent when it is below q. */
 static int DhKeyGenUsesQ(DhKey* key)
 {
     int ret = 0;
@@ -1314,12 +1314,16 @@ static int DhKeyGenUsesQ(DhKey* key)
 #endif /* WOLFSSL_NO_DH186 */
 #endif /* !WC_NO_RNG */
 
+/* Smallest subgroup order N that SP 800-56A allows. */
+#define DH_MIN_Q_BITS 160
+
 static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
                              word32* privSz)
 {
 #ifndef WC_NO_RNG
     int ret = 0;
     word32 sz = 0;
+    word32 qSz;
 
     /* reject primes below the minimum allowed size */
     if (mp_count_bits(&key->p) < DH_MIN_SIZE) {
@@ -1369,6 +1373,22 @@ static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
             #else
                 return BAD_FUNC_ARG;
             #endif
+        }
+
+        /* The private key must also be below q. */
+        if (mp_iszero(&key->q) == MP_NO) {
+            qSz = (word32)mp_unsigned_bin_size(&key->q);
+            if (mp_count_bits(&key->q) < DH_MIN_Q_BITS) {
+                WOLFSSL_MSG("DH q too small for a private key");
+                return BAD_FUNC_ARG;
+            }
+            if (sz >= qSz) {
+            #ifndef WOLFSSL_NO_DH186
+                return GeneratePrivateDh186(key, rng, priv, privSz);
+            #else
+                sz = qSz - 1;
+            #endif
+            }
         }
 
         if (sz > *privSz)

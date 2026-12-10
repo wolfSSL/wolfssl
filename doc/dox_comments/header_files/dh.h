@@ -75,10 +75,10 @@ int wc_FreeDhKey(DhKey* key);
     \note The private key is reduced modulo q (SP 800-56Ar3 5.6.1.1.3) when
     the key has a q and either the group is trusted or (L,N), the bit sizes
     of p and q, is a pair listed in SP 800-56A: (1024,160), (2048,224),
-    (2048,256) or (3072,256). Otherwise, including a safe prime's
-    q = (p-1)/2 and pairs such as (4096,256), a short random exponent sized
-    to p is used. Earlier releases returned BAD_FUNC_ARG for an untrusted q
-    with an unlisted (L,N) pair.
+    (2048,256) or (3072,256), or when the short random exponent sized to p
+    would not be shorter than q, as for (4096,256). Otherwise, as for a safe
+    prime's q = (p-1)/2, the short exponent is used. An untrusted q shorter
+    than 160 bits returns BAD_FUNC_ARG.
 
     _Example_
     \code
