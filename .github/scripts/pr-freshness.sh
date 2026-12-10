@@ -63,7 +63,7 @@ while IFS=$'\t' read -r num head status_oid state; do
         continue
     fi
     sha=$(git -C "$WORK" rev-parse -q --verify "refs/pr/$num^{commit}") || continue
-    # A push landed after the query; that push's own run handles the new head.
+    # A push landed after the query; the next run handles the new head.
     if [ "$sha" != "$head" ]; then
         continue
     fi
