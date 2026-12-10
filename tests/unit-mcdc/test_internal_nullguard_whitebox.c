@@ -530,23 +530,29 @@ static int wb_suite_credentials(WbFix* f)
     DerBuffer cert, key;
     byte fixture = 0;
     int failed = 0;
+#ifdef OPENSSL_EXTRA
+    /* The compat layer checks the server credentials in accept. */
+    const int noKey = WOLFSSL_SUCCESS;
+#else
+    const int noKey = WC_NO_ERR_TRACE(NO_PRIVATE_KEY);
+#endif
 
     wb_reset(f);
     XMEMSET(&cert, 0, sizeof(cert));
     XMEMSET(&key, 0, sizeof(key));
     f->ssl->options.side = WOLFSSL_SERVER_END;
 
-    if (InitSSL_Suites(f->ssl) != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
+    if (InitSSL_Suites(f->ssl) != noKey)
         failed = 1;
     f->ssl->buffers.certificate = &cert;
-    if (InitSSL_Suites(f->ssl) != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
+    if (InitSSL_Suites(f->ssl) != noKey)
         failed = 1;
 
     cert.buffer = &fixture;
-    if (InitSSL_Suites(f->ssl) != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
+    if (InitSSL_Suites(f->ssl) != noKey)
         failed = 1;
     f->ssl->buffers.key = &key;
-    if (InitSSL_Suites(f->ssl) != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
+    if (InitSSL_Suites(f->ssl) != noKey)
         failed = 1;
 
     key.buffer = &fixture;
