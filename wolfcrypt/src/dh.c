@@ -1315,7 +1315,7 @@ static int DhKeyGenNeedsQ(DhKey* key, word32 qSz, word32 sz)
 }
 
 /* Smallest q in bytes to accept with p: N of 160, or 224 from L of 2048. */
-#define DH_MIN_Q_SZ(pSz) (((pSz) >= 256) ? 28 : 20)
+#define DH_MIN_Q_SZ(pSz) (((pSz) >= 256U) ? 28U : 20U)
 #endif /* !WC_NO_RNG */
 
 static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
