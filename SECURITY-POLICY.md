@@ -34,7 +34,7 @@ Some defects are typically addressed as bug fixes rather than CVE-eligible vulne
 - Issues requiring physical access, physical-level side channels, or fault injection
 - Issues the attacker can reach only with capabilities that already grant the outcome
 - Issues reachable only through unsupported or undocumented API use
-- Issues that require calling APIs concurrently on the same object or shared state unserialized by the application. Unless the API documentation states it is thread safe
+- Issues that require calling APIs concurrently on the same object without serialization by the application, unless the API's "Thread safety" documentation note states that such use is safe in the affected build configuration
 - Issues without a working reproducer
 - Availability impact outside narrow protocol-facing cases
 
@@ -72,4 +72,4 @@ Published CVE advisories: https://www.wolfssl.com/docs/security-vulnerabilities/
 
 Material changes to this policy are announced via the wolfSSL blog. The canonical version of this policy is maintained in the wolfSSL GitHub repository.
 
-*Last updated: 2026-04-22*
+*Last updated: 2026-12-10*

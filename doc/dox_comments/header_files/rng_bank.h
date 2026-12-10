@@ -194,8 +194,8 @@ int wc_rng_bank_free(struct wc_rng_bank **ctx);
 
     \return 0 Success
     \return BAD_FUNC_ARG bank is null.
-    \return BAD_STATE_E A default bank is already registered.
-    \return BUSY_E Registration is contended; retry.
+    \return BAD_STATE_E bank is not initialized.
+    \return BUSY_E A default bank is already registered.
 
     \param bank The bank to register.
 
@@ -1092,8 +1092,9 @@ int wc_rng_bank_register_free_hook(struct wc_rng_bank *bank,
     \param bank The bank to reference.
     \param rng The WC_RNG to initialize as a reference.
 
-    \note Thread safety: Safe to call from multiple threads on the same bank.
-    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+    \note Thread safety: Safe to call from multiple threads on the same bank
+    with different rng objects. Not safe on the same rng, or in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -1121,8 +1122,9 @@ int wc_InitRng_BankRef(struct wc_rng_bank *bank, WC_RNG *rng);
 
     \param rng The bank reference to release.
 
-    \note Thread safety: Safe to call from multiple threads on the same bank.
-    Not safe in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
+    \note Thread safety: Safe to call from multiple threads on the same bank
+    with different rng objects. Not safe on the same rng, or in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_InitRng_BankRef
 */

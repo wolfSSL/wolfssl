@@ -1038,7 +1038,9 @@ int wc_ecc_point_is_at_infinity(ecc_point *p);
     otherwise it's left in jacobian-montgomery form.
 
     \note Thread safety: Safe to call from multiple threads with distinct point
-    and result objects.
+    and result objects. Not safe in builds with WOLFSSL_STM32_PKA or
+    FREESCALE_USE_LTC, or with --enable-fpecc (FP_ECC) and --enable-sp-math
+    (WOLFSSL_SP_MATH) without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -2735,7 +2737,8 @@ int wc_ecc_set_flags(ecc_key* key, word32 flags);
 
     \return none No returns
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -3384,7 +3387,8 @@ int wc_ecc_import_point_der_ex(const byte* in, word32 inLen,
     \param oid OID buffer pointer
     \param oidSz OID size pointer
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code

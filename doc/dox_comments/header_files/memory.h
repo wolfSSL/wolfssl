@@ -18,9 +18,9 @@
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
 
     \note Thread safety: Safe to call from multiple threads, including on one
-    shared static memory heap. Without --enable-staticmemory
-    (WOLFSSL_STATIC_MEMORY), safe only if the system allocator, or the one set
-    with wolfSSL_SetAllocators(), is.
+    shared static memory heap. Calls without a static memory heap are safe
+    only if the system allocator, or the one set with wolfSSL_SetAllocators(),
+    is.
 
     _Example_
     \code
@@ -54,9 +54,9 @@ void* wolfSSL_Malloc(size_t size, void* heap, int type);
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
 
     \note Thread safety: Safe to call from multiple threads, including on one
-    shared static memory heap. Without --enable-staticmemory
-    (WOLFSSL_STATIC_MEMORY), safe only if the system allocator, or the one set
-    with wolfSSL_SetAllocators(), is.
+    shared static memory heap. Calls without a static memory heap are safe
+    only if the system allocator, or the one set with wolfSSL_SetAllocators(),
+    is.
 
     _Example_
     \code
@@ -99,9 +99,9 @@ void  wolfSSL_Free(void *ptr, void* heap, int type);
     \param type dynamic type (see DYNAMIC_TYPE_ list in types.h)
 
     \note Thread safety: Safe to call from multiple threads, including on one
-    shared static memory heap. Without --enable-staticmemory
-    (WOLFSSL_STATIC_MEMORY), safe only if the system allocator, or the one set
-    with wolfSSL_SetAllocators(), is.
+    shared static memory heap. Calls without a static memory heap are safe
+    only if the system allocator, or the one set with wolfSSL_SetAllocators(),
+    is.
 
     _Example_
     \code

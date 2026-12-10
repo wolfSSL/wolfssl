@@ -280,7 +280,9 @@ int wolfIoTSafe_GetCert_ex(uint8_t *id, uint16_t id_sz, unsigned char *output, u
     \return < 0 in case of failure
 
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads on different
+    ecc_key objects. Not safe in builds without atomic operation support
+    (WOLFSSL_NO_ATOMICS).
 
     \sa wc_iotsafe_ecc_export_public
     \sa wc_iotsafe_ecc_export_private
@@ -297,7 +299,8 @@ int wc_iotsafe_ecc_import_public(ecc_key *key, byte key_id);
     \return < 0 in case of failure
 
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_iotsafe_ecc_import_public_ex
     \sa wc_iotsafe_ecc_export_private
@@ -320,7 +323,8 @@ int wc_iotsafe_ecc_export_public(ecc_key *key, byte key_id);
     the public key will be stored
     \param id_size the key id size in bytes
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -358,7 +362,9 @@ int wc_iotsafe_ecc_export_public_ex(ecc_key *key, byte *key_id,
     \return < 0 in case of failure
 
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads on different
+    ecc_key objects. Not safe in builds without atomic operation support
+    (WOLFSSL_NO_ATOMICS).
 
     \sa wc_iotsafe_ecc_import_public
     \sa wc_iotsafe_ecc_export_private
@@ -416,7 +422,8 @@ int wc_iotsafe_ecc_export_private_ex(ecc_key *key, byte *key_id, word16 id_size)
     \return 0 upon success
     \return < 0 in case of failure
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_iotsafe_ecc_sign_hash_ex
     \sa wc_iotsafe_ecc_verify_hash
@@ -441,7 +448,8 @@ int wc_iotsafe_ecc_sign_hash(byte *in, word32 inlen, byte *out, word32 *outlen, 
     \return 0 upon success
     \return < 0 in case of failure
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_iotsafe_ecc_sign_hash
     \sa wc_iotsafe_ecc_verify_hash
@@ -465,7 +473,8 @@ int wc_iotsafe_ecc_sign_hash_ex(byte *in, word32 inlen, byte *out, word32 *outle
     \param res Result of signature, 1==valid, 0==invalid
     \param key_id The id of the slot where the public ECC key is stored in the IoT-Safe applet
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_iotsafe_ecc_verify_hash_ex
     \sa wc_iotsafe_ecc_sign_hash
@@ -492,7 +501,8 @@ int wc_iotsafe_ecc_verify_hash(byte *sig, word32 siglen, byte *hash, word32 hash
     \param key_id The id of the slot where the public ECC key is stored in the IoT-Safe applet
     \param id_size The key id size
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_iotsafe_ecc_verify_hash
     \sa wc_iotsafe_ecc_sign_hash
@@ -508,7 +518,8 @@ int wc_iotsafe_ecc_verify_hash_ex(byte *sig, word32 siglen, byte *hash, word32 h
     \return 0 upon success
     \return < 0 in case of failure.
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_iotsafe_ecc_gen_k_ex
     \sa wc_iotsafe_ecc_sign_hash
@@ -526,7 +537,8 @@ int wc_iotsafe_ecc_gen_k(byte key_id);
     \return 0 upon success
     \return < 0 in case of failure.
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe in builds
+    without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     \sa wc_iotsafe_ecc_gen_k
     \sa wc_iotsafe_ecc_sign_hash_ex

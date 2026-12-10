@@ -2078,7 +2078,8 @@ int wolfSSL_CTX_use_PrivateKey_file(WOLFSSL_CTX* ctx, const char* file, int form
     certificates from.
 
     \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX.
+    WOLFSSL_CTX. Not safe in builds with --enable-wpas (WOLFSSL_WPAS) and
+    --enable-crl (HAVE_CRL) when CRL checking has not yet been enabled.
 
     _Example_
     \code
@@ -2145,7 +2146,8 @@ int wolfSSL_CTX_load_verify_locations(WOLFSSL_CTX* ctx, const char* file,
     WOLFSSL_LOAD_FLAG_DATE_ERR_OKAY and WOLFSSL_LOAD_FLAG_PEM_CA_ONLY
 
     \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX.
+    WOLFSSL_CTX. Not safe in builds with --enable-wpas (WOLFSSL_WPAS) and
+    --enable-crl (HAVE_CRL) when CRL checking has not yet been enabled.
 
     _Example_
     \code
@@ -2273,7 +2275,8 @@ int wolfSSL_CTX_load_system_CA_certs(WOLFSSL_CTX* ctx);
     or SSL_FILETYPE_PEM.
 
     \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX.
+    WOLFSSL_CTX. Not safe in builds with --enable-wpas (WOLFSSL_WPAS) and
+    --enable-crl (HAVE_CRL) when CRL checking has not yet been enabled.
 
     _Example_
     \code
@@ -2655,7 +2658,8 @@ int wolfSSL_use_RSAPrivateKey_file(WOLFSSL* ssl, const char* file, int format);
     Possible values include SSL_FILETYPE_PEM and SSL_FILETYPE_ASN1.
 
     \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CTX.
+    WOLFSSL_CTX. Not safe in builds with --enable-wpas (WOLFSSL_WPAS) and
+    --enable-crl (HAVE_CRL) when CRL checking has not yet been enabled.
 
     _Example_
     \code
@@ -4497,9 +4501,9 @@ void wolfSSL_load_error_strings(void);
 
     \param none No parameters.
 
-    \note Thread safety: Safe to call from multiple threads. Concurrent first
-    calls are not safe on platforms without pthreads in builds without atomic
-    operation support (WOLFSSL_NO_ATOMICS).
+    \note Thread safety: Safe to call from multiple threads. Not safe
+    concurrently with the final wolfSSL_Cleanup() or a failing wolfSSL_Init(),
+    or for concurrent first calls on platforms without pthreads.
 
     _Example_
     \code
@@ -4753,7 +4757,9 @@ int  wolfSSL_save_session_cache(const char* fname);
 
     \param fname a constant char pointer file input that will be read.
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe with
+    corrupt or truncated data in builds with --enable-titancache
+    (TITAN_SESSION_CACHE) or ENABLE_SESSION_CACHE_ROW_LOCK.
 
     _Example_
     \code
@@ -4815,7 +4821,9 @@ int  wolfSSL_memsave_session_cache(void* mem, int sz);
     restoration.
     \param sz an integer representing the size of the memory buffer.
 
-    \note Thread safety: Safe to call from multiple threads.
+    \note Thread safety: Safe to call from multiple threads. Not safe with
+    corrupt or truncated data in builds with --enable-titancache
+    (TITAN_SESSION_CACHE) or ENABLE_SESSION_CACHE_ROW_LOCK.
 
     _Example_
     \code
@@ -6864,8 +6872,8 @@ int wolfSSL_X509_get_signature_type(WOLFSSL_X509* x509);
     \param x509 a pointer to the WOLFSSL_X509 struct.
 
     \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_X509. Not safe in builds without --enable-opensslextra
-    (OPENSSL_EXTRA) or OPENSSL_EXTRA_X509_SMALL.
+    WOLFSSL_X509. Not safe in builds with neither --enable-opensslextra
+    (OPENSSL_EXTRA) nor OPENSSL_EXTRA_X509_SMALL.
 
     _Example_
     \code
@@ -8105,7 +8113,9 @@ void  wolfSSL_ERR_print_errors_fp(XFILE fp, int err);
     \param cb the callback function.
     \param u userdata to pass into the callback function.
 
-    \note Thread safety: Safe to call from any thread.
+    \note Thread safety: Safe to call from any thread. Errors are shared
+    across threads unless the build has --enable-error-queue-per-thread
+    (ERROR_QUEUE_PER_THREAD), which CMake leaves off by default.
 
     _Example_
     \code
@@ -8768,9 +8778,9 @@ int wolfSSL_check_ip_address(WOLFSSL* ssl, const char* ipaddr);
     \return BAD_MUTEX_E is an error that may be returned.
     \return WC_INIT_E wolfCrypt initialization error returned.
 
-    \note Thread safety: Safe to call from multiple threads. Concurrent first
-    calls are not safe on platforms without pthreads in builds without atomic
-    operation support (WOLFSSL_NO_ATOMICS).
+    \note Thread safety: Safe to call from multiple threads. Not safe
+    concurrently with the final wolfSSL_Cleanup() or a failing wolfSSL_Init(),
+    or for concurrent first calls on platforms without pthreads.
 
     _Example_
     \code
@@ -8795,9 +8805,9 @@ int wolfSSL_Init(void);
     \return SSL_SUCCESS return no errors.
     \return BAD_MUTEX_E a mutex error return.]
 
-    \note Thread safety: Safe to call from multiple threads. Not safe on
-    platforms without pthreads in builds without atomic operation support
-    (WOLFSSL_NO_ATOMICS).
+    \note Thread safety: Safe to call from multiple threads. Not safe for the
+    final call concurrently with wolfSSL_Init(), or on platforms without
+    pthreads in builds without atomic operation support (WOLFSSL_NO_ATOMICS).
 
     _Example_
     \code
@@ -12419,7 +12429,9 @@ void wolfSSL_CertManagerFree(WOLFSSL_CERT_MANAGER* cm);
     certificate directory is desired.
 
     \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER.
+    WOLFSSL_CERT_MANAGER. Not safe in builds with --enable-wpas
+    (WOLFSSL_WPAS) and --enable-crl (HAVE_CRL) when CRL checking has not yet
+    been enabled.
 
     _Example_
     \code
@@ -12456,7 +12468,9 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* f,
     \param format certificate format, either PEM or DER.
 
     \note Thread safety: Safe to call from multiple threads on the same
-    WOLFSSL_CERT_MANAGER.
+    WOLFSSL_CERT_MANAGER. Not safe in builds with --enable-wpas
+    (WOLFSSL_WPAS) and --enable-crl (HAVE_CRL) when CRL checking has not yet
+    been enabled.
 
     _Example_
     \code
@@ -16076,7 +16090,9 @@ WOLFSSL_DSA *wolfSSL_PEM_read_bio_DSAparams(WOLFSSL_BIO *bp,
 
     \param none No parameters.
 
-    \note Thread safety: Safe to call from any thread.
+    \note Thread safety: Safe to call from any thread. Errors are shared
+    across threads unless the build has --enable-error-queue-per-thread
+    (ERROR_QUEUE_PER_THREAD), which CMake leaves off by default.
 
     _Example_
     \code
