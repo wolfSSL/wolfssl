@@ -1961,6 +1961,41 @@ int test_wc_ecc_import_compressed_sqrt(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_import_compressed_sqrt */
 
+/* Decompressing a point on a custom curve whose modulus is a Carmichael number
+ * returns an error. */
+int test_wc_ecc_import_compressed_composite(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    defined(HAVE_COMP_KEY) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    !defined(SQRTMOD_USE_MOD_EXP) && !defined(WOLFSSL_SP_MATH) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100)
+    /* y^2 = x^3 + 2 over 561 = 3 * 11 * 17 */
+    static const ecc_set_type composite = {
+        2, ECC_CURVE_CUSTOM, "COMPOSITE", "0231", "0", "2", "0231", "1", "1",
+    #ifdef WOLFSSL_ECC_CURVE_STATIC
+        {0},
+    #else
+        NULL,
+    #endif
+        0, 0, 1
+    };
+    static const byte point[] = { ECC_POINT_COMP_EVEN, 0x00, 0x00 };
+    ecc_key key;
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_set_custom_curve(&key, &composite), 0);
+    ExpectIntEQ(wc_ecc_import_x963_ex(point, (word32)sizeof(point), &key,
+        ECC_CURVE_CUSTOM), WC_NO_ERR_TRACE(MP_VAL));
+    wc_ecc_free(&key);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_import_compressed_composite */
+
 /*
  * testing wc_ecc_import_x963() rejects an off-curve public point.
  *

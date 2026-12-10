@@ -17924,13 +17924,16 @@ void wc_AesFree(Aes* aes)
     #ifdef WOLF_CRYPTO_CB_AES_SETKEY
         aes->devCtx = NULL;  /* Clear device context handle */
     #endif
-        /* This path skips the ForceZero below, so clear the flag here or a
-         * reused context passes the key-set guard with a freed key. */
-        aes->keyInstalled = 0;
         /* If callback wants standard free, it can set devId to INVALID_DEVID.
-         * Otherwise assume the callback handled cleanup. */
-        if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+         * Otherwise assume the callback handled cleanup, except for the key
+         * and schedule held here. */
+        if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+            ForceZero(aes, sizeof(Aes));
+        #ifdef WOLFSSL_CHECK_MEM_ZERO
+            wc_MemZero_Check(aes, sizeof(Aes));
+        #endif
             return;
+        }
         /* fall-through when unavailable */
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_FREE */
