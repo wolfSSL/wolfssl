@@ -960,11 +960,11 @@ static int sp_2048_mod_exp_16(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_mont_setup(m, &mp);
         sp_2048_mont_norm_16(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 16);
         if (reduceA) {
             sp_2048_mont_from_double_16(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 16);
             XMEMCPY(t[1] + 16, a, sizeof(sp_digit) * 16);
             err = sp_2048_mod_16(t[1], t[1], m);
         }
@@ -1245,11 +1245,11 @@ static int sp_2048_mod_exp_avx2_16(sp_digit* r, const sp_digit* a, const sp_digi
         sp_2048_mont_setup(m, &mp);
         sp_2048_mont_norm_16(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 16);
         if (reduceA) {
             sp_2048_mont_from_double_avx2_16(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 16);
             XMEMCPY(t[1] + 16, a, sizeof(sp_digit) * 16);
             err = sp_2048_mod_16(t[1], t[1], m);
         }
@@ -1853,11 +1853,11 @@ static int sp_2048_mod_exp_32(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_mont_setup(m, &mp);
         sp_2048_mont_norm_32(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 32);
         if (reduceA) {
             sp_2048_mont_from_double_32(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 32);
             XMEMCPY(t[1] + 32, a, sizeof(sp_digit) * 32);
             err = sp_2048_mod_32(t[1], t[1], m);
         }
@@ -2173,11 +2173,11 @@ static int sp_2048_mod_exp_avx2_32(sp_digit* r, const sp_digit* a, const sp_digi
         sp_2048_mont_setup(m, &mp);
         sp_2048_mont_norm_32(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 32);
         if (reduceA) {
             sp_2048_mont_from_double_avx2_32(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 32);
             XMEMCPY(t[1] + 32, a, sizeof(sp_digit) * 32);
             err = sp_2048_mod_32(t[1], t[1], m);
         }
@@ -2722,7 +2722,8 @@ static void sp_2048_mulmod_ct_avx2_16(sp_digit* r, const sp_digit* a,
  *
  * @return  0 on success.
  * @return  MP_TO_E when the outLen is too small.
- * @return  MP_READ_E when an array is too long.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
 int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
@@ -2763,6 +2764,11 @@ int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
     }
     else if (mp_iseven(qm)) {
         err = MP_VAL;
+    }
+    else if (mp_count_bits(pm) != 1024 ||
+            mp_count_bits(qm) != 1024) {
+        /* Montgomery constants need the top bit of p and q set. */
+        err = MP_READ_E;
     }
 
     SP_ALLOC_VAR(sp_digit, a, 16 * 11, NULL, DYNAMIC_TYPE_RSA);
@@ -4183,11 +4189,11 @@ static int sp_3072_mod_exp_24(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_mont_setup(m, &mp);
         sp_3072_mont_norm_24(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 24);
         if (reduceA) {
             sp_3072_mont_from_double_24(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 24);
             XMEMCPY(t[1] + 24, a, sizeof(sp_digit) * 24);
             err = sp_3072_mod_24(t[1], t[1], m);
         }
@@ -4468,11 +4474,11 @@ static int sp_3072_mod_exp_avx2_24(sp_digit* r, const sp_digit* a, const sp_digi
         sp_3072_mont_setup(m, &mp);
         sp_3072_mont_norm_24(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 24);
         if (reduceA) {
             sp_3072_mont_from_double_avx2_24(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 24);
             XMEMCPY(t[1] + 24, a, sizeof(sp_digit) * 24);
             err = sp_3072_mod_24(t[1], t[1], m);
         }
@@ -5076,11 +5082,11 @@ static int sp_3072_mod_exp_48(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_mont_setup(m, &mp);
         sp_3072_mont_norm_48(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 48);
         if (reduceA) {
             sp_3072_mont_from_double_48(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 48);
             XMEMCPY(t[1] + 48, a, sizeof(sp_digit) * 48);
             err = sp_3072_mod_48(t[1], t[1], m);
         }
@@ -5344,11 +5350,11 @@ static int sp_3072_mod_exp_avx2_48(sp_digit* r, const sp_digit* a, const sp_digi
         sp_3072_mont_setup(m, &mp);
         sp_3072_mont_norm_48(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 48);
         if (reduceA) {
             sp_3072_mont_from_double_avx2_48(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 48);
             XMEMCPY(t[1] + 48, a, sizeof(sp_digit) * 48);
             err = sp_3072_mod_48(t[1], t[1], m);
         }
@@ -5841,7 +5847,8 @@ static void sp_3072_mulmod_ct_avx2_24(sp_digit* r, const sp_digit* a,
  *
  * @return  0 on success.
  * @return  MP_TO_E when the outLen is too small.
- * @return  MP_READ_E when an array is too long.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
 int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
@@ -5882,6 +5889,11 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
     }
     else if (mp_iseven(qm)) {
         err = MP_VAL;
+    }
+    else if (mp_count_bits(pm) != 1536 ||
+            mp_count_bits(qm) != 1536) {
+        /* Montgomery constants need the top bit of p and q set. */
+        err = MP_READ_E;
     }
 
     SP_ALLOC_VAR(sp_digit, a, 24 * 11, NULL, DYNAMIC_TYPE_RSA);
@@ -7309,11 +7321,11 @@ static int sp_4096_mod_exp_64(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_4096_mont_setup(m, &mp);
         sp_4096_mont_norm_64(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 64);
         if (reduceA) {
             sp_4096_mont_from_double_64(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 64);
             XMEMCPY(t[1] + 64, a, sizeof(sp_digit) * 64);
             err = sp_4096_mod_64(t[1], t[1], m);
         }
@@ -7577,11 +7589,11 @@ static int sp_4096_mod_exp_avx2_64(sp_digit* r, const sp_digit* a, const sp_digi
         sp_4096_mont_setup(m, &mp);
         sp_4096_mont_norm_64(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 64);
         if (reduceA) {
             sp_4096_mont_from_double_avx2_64(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 64);
             XMEMCPY(t[1] + 64, a, sizeof(sp_digit) * 64);
             err = sp_4096_mod_64(t[1], t[1], m);
         }
@@ -8074,7 +8086,8 @@ static void sp_2048_mulmod_ct_avx2_32(sp_digit* r, const sp_digit* a,
  *
  * @return  0 on success.
  * @return  MP_TO_E when the outLen is too small.
- * @return  MP_READ_E when an array is too long.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
 int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
@@ -8115,6 +8128,11 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
     }
     else if (mp_iseven(qm)) {
         err = MP_VAL;
+    }
+    else if (mp_count_bits(pm) != 2048 ||
+            mp_count_bits(qm) != 2048) {
+        /* Montgomery constants need the top bit of p and q set. */
+        err = MP_READ_E;
     }
 
     SP_ALLOC_VAR(sp_digit, a, 32 * 11, NULL, DYNAMIC_TYPE_RSA);
@@ -25959,7 +25977,7 @@ static const sp_digit p256_rr_order[4] = {
  * @param [out] tmp  Temporary storage for intermediate numbers.
  *
  * @return  MP_OKAY on success.
- * @return  MEMORY_E when memory allocation fails.
+ * @return  Other value when saving the vector registers fails.
  */
 static int sp_256_calc_s_4(sp_digit* s, const sp_digit* r, sp_digit* k,
     sp_digit* x, const sp_digit* e, sp_digit* tmp)
@@ -50650,7 +50668,7 @@ static const sp_digit p384_rr_order[6] = {
  * @param [out] tmp  Temporary storage for intermediate numbers.
  *
  * @return  MP_OKAY on success.
- * @return  MEMORY_E when memory allocation fails.
+ * @return  Other value when saving the vector registers fails.
  */
 static int sp_384_calc_s_6(sp_digit* s, const sp_digit* r, sp_digit* k,
     sp_digit* x, const sp_digit* e, sp_digit* tmp)
@@ -91487,7 +91505,7 @@ static const sp_digit p521_rr_order[9] = {
  * @param [out] tmp  Temporary storage for intermediate numbers.
  *
  * @return  MP_OKAY on success.
- * @return  MEMORY_E when memory allocation fails.
+ * @return  Other value when saving the vector registers fails.
  */
 static int sp_521_calc_s_9(sp_digit* s, const sp_digit* r, sp_digit* k,
     sp_digit* x, const sp_digit* e, sp_digit* tmp)

@@ -12740,11 +12740,11 @@ static int sp_2048_mod_exp_32(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_mont_setup(m, &mp);
         sp_2048_mont_norm_32(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 32U);
         if (reduceA != 0) {
             sp_2048_mont_from_double_32(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 32U);
             XMEMCPY(t[1] + 32, a, sizeof(sp_digit) * 32);
             err = sp_2048_mod_32(t[1], t[1], m);
         }
@@ -12932,11 +12932,11 @@ static int sp_2048_mod_exp_32(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_mont_setup(m, &mp);
         sp_2048_mont_norm_32(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 32U);
         if (reduceA != 0) {
             sp_2048_mont_from_double_32(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 32U);
             XMEMCPY(t[1] + 32, a, sizeof(sp_digit) * 32);
             err = sp_2048_mod_32(t[1], t[1], m);
         }
@@ -17798,11 +17798,11 @@ static int sp_2048_mod_exp_64(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_mont_setup(m, &mp);
         sp_2048_mont_norm_64(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 64U);
         if (reduceA != 0) {
             sp_2048_mont_from_double_64(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 64U);
             XMEMCPY(t[1] + 64, a, sizeof(sp_digit) * 64);
             err = sp_2048_mod_64(t[1], t[1], m);
         }
@@ -17981,11 +17981,11 @@ static int sp_2048_mod_exp_64(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_mont_setup(m, &mp);
         sp_2048_mont_norm_64(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 64U);
         if (reduceA != 0) {
             sp_2048_mont_from_double_64(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 64U);
             XMEMCPY(t[1] + 64, a, sizeof(sp_digit) * 64);
             err = sp_2048_mod_64(t[1], t[1], m);
         }
@@ -18496,7 +18496,8 @@ static void sp_2048_mulmod_ct_32(sp_digit* r, const sp_digit* a,
  * @param [in, out] outLen  Number of bytes in result.
  *
  * @return  0 on success.
- * @return  MP_TO_E when the outLen is too small.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MP_READ_E when an array is too long.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
@@ -18585,6 +18586,11 @@ int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
     }
     else if (mp_iseven(qm)) {
         err = MP_VAL;
+    }
+    else if (mp_count_bits(pm) != 1024 ||
+            mp_count_bits(qm) != 1024) {
+        /* Montgomery constants need the top bit of p and q set. */
+        err = MP_READ_E;
     }
 
     SP_ALLOC_VAR(sp_digit, a, 32 * 11, NULL, DYNAMIC_TYPE_RSA);
@@ -39051,11 +39057,11 @@ static int sp_3072_mod_exp_48(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_mont_setup(m, &mp);
         sp_3072_mont_norm_48(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 48U);
         if (reduceA != 0) {
             sp_3072_mont_from_double_48(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 48U);
             XMEMCPY(t[1] + 48, a, sizeof(sp_digit) * 48);
             err = sp_3072_mod_48(t[1], t[1], m);
         }
@@ -39243,11 +39249,11 @@ static int sp_3072_mod_exp_48(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_mont_setup(m, &mp);
         sp_3072_mont_norm_48(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 48U);
         if (reduceA != 0) {
             sp_3072_mont_from_double_48(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 48U);
             XMEMCPY(t[1] + 48, a, sizeof(sp_digit) * 48);
             err = sp_3072_mod_48(t[1], t[1], m);
         }
@@ -45978,11 +45984,11 @@ static int sp_3072_mod_exp_96(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_mont_setup(m, &mp);
         sp_3072_mont_norm_96(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 96U);
         if (reduceA != 0) {
             sp_3072_mont_from_double_96(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 96U);
             XMEMCPY(t[1] + 96, a, sizeof(sp_digit) * 96);
             err = sp_3072_mod_96(t[1], t[1], m);
         }
@@ -46161,11 +46167,11 @@ static int sp_3072_mod_exp_96(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_mont_setup(m, &mp);
         sp_3072_mont_norm_96(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 96U);
         if (reduceA != 0) {
             sp_3072_mont_from_double_96(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 96U);
             XMEMCPY(t[1] + 96, a, sizeof(sp_digit) * 96);
             err = sp_3072_mod_96(t[1], t[1], m);
         }
@@ -46732,7 +46738,8 @@ static void sp_3072_mulmod_ct_48(sp_digit* r, const sp_digit* a,
  * @param [in, out] outLen  Number of bytes in result.
  *
  * @return  0 on success.
- * @return  MP_TO_E when the outLen is too small.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MP_READ_E when an array is too long.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
@@ -46821,6 +46828,11 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
     }
     else if (mp_iseven(qm)) {
         err = MP_VAL;
+    }
+    else if (mp_count_bits(pm) != 1536 ||
+            mp_count_bits(qm) != 1536) {
+        /* Montgomery constants need the top bit of p and q set. */
+        err = MP_READ_E;
     }
 
     SP_ALLOC_VAR(sp_digit, a, 48 * 11, NULL, DYNAMIC_TYPE_RSA);
@@ -61893,11 +61905,11 @@ static int sp_4096_mod_exp_128(sp_digit* r, const sp_digit* a, const sp_digit* e
         sp_4096_mont_setup(m, &mp);
         sp_4096_mont_norm_128(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 128U);
         if (reduceA != 0) {
             sp_4096_mont_from_double_128(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 128U);
             XMEMCPY(t[1] + 128, a, sizeof(sp_digit) * 128);
             err = sp_4096_mod_128(t[1], t[1], m);
         }
@@ -62076,11 +62088,11 @@ static int sp_4096_mod_exp_128(sp_digit* r, const sp_digit* a, const sp_digit* e
         sp_4096_mont_setup(m, &mp);
         sp_4096_mont_norm_128(norm, m);
 
-        XMEMSET(t[1], 0, sizeof(sp_digit) * 128U);
         if (reduceA != 0) {
             sp_4096_mont_from_double_128(t[1], a, m, mp, t[2]);
         }
         else {
+            XMEMSET(t[1], 0, sizeof(sp_digit) * 128U);
             XMEMCPY(t[1] + 128, a, sizeof(sp_digit) * 128);
             err = sp_4096_mod_128(t[1], t[1], m);
         }
@@ -62703,7 +62715,8 @@ static void sp_2048_mulmod_ct_64(sp_digit* r, const sp_digit* a,
  * @param [in, out] outLen  Number of bytes in result.
  *
  * @return  0 on success.
- * @return  MP_TO_E when the outLen is too small.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MP_READ_E when an array is too long.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
@@ -62792,6 +62805,11 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
     }
     else if (mp_iseven(qm)) {
         err = MP_VAL;
+    }
+    else if (mp_count_bits(pm) != 2048 ||
+            mp_count_bits(qm) != 2048) {
+        /* Montgomery constants need the top bit of p and q set. */
+        err = MP_READ_E;
     }
 
     SP_ALLOC_VAR(sp_digit, a, 64 * 11, NULL, DYNAMIC_TYPE_RSA);
@@ -81008,57 +81026,51 @@ static const sp_digit p256_rr_order[8] = {
  * @param [out] tmp  Temporary storage for intermediate numbers.
  *
  * @return  MP_OKAY on success.
- * @return  MEMORY_E when memory allocation fails.
  */
 static int sp_256_calc_s_8(sp_digit* s, const sp_digit* r, sp_digit* k,
     sp_digit* x, const sp_digit* e, sp_digit* tmp)
 {
-    int err = MP_OKAY;
     sp_digit carry;
     sp_int32 c;
     sp_digit* kInv = k;
 
     /* Conv k to Montgomery form (mod order) with a Montgomery multiplication:
      * k = k * R^2 / R = k * R mod order. Constant time - division is not. */
-        sp_256_mont_mul_order_8(k, k, p256_rr_order);
-    if (err == MP_OKAY) {
-        sp_256_norm_8(k);
+    sp_256_mont_mul_order_8(k, k, p256_rr_order);
+    sp_256_norm_8(k);
 
-        /* kInv = 1/k mod order */
-            sp_256_mont_inv_order_8(kInv, k, tmp);
-        sp_256_norm_8(kInv);
+    /* kInv = 1/k mod order */
+    sp_256_mont_inv_order_8(kInv, k, tmp);
+    sp_256_norm_8(kInv);
 
-        /* s = r * x + e
-         * x = (x * R^2 / R) * r / R = x * r mod order */
-        {
-            sp_256_mont_mul_order_8(x, x, p256_rr_order);
-            sp_256_mont_mul_order_8(x, x, r);
-        }
-        sp_256_norm_8(x);
-        /* Montgomery reduction may leave x at or above the order. */
-        c = sp_256_cmp_8(x, p256_order);
-        sp_256_cond_sub_8(x, x, p256_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_256_norm_8(x);
-        carry = sp_256_add_8(s, e, x);
-        sp_256_cond_sub_8(s, s, p256_order, 0 - carry);
-        sp_256_norm_8(s);
-        c = sp_256_cmp_8(s, p256_order);
-        sp_256_cond_sub_8(s, s, p256_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_256_norm_8(s);
+    /* s = r * x + e
+     * x = (x * R^2 / R) * r / R = x * r mod order */
+    sp_256_mont_mul_order_8(x, x, p256_rr_order);
+    sp_256_mont_mul_order_8(x, x, r);
+    sp_256_norm_8(x);
+    /* Montgomery reduction may leave x at or above the order. */
+    c = sp_256_cmp_8(x, p256_order);
+    sp_256_cond_sub_8(x, x, p256_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_256_norm_8(x);
+    carry = sp_256_add_8(s, e, x);
+    sp_256_cond_sub_8(s, s, p256_order, 0 - carry);
+    sp_256_norm_8(s);
+    c = sp_256_cmp_8(s, p256_order);
+    sp_256_cond_sub_8(s, s, p256_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_256_norm_8(s);
 
-        /* s = s * k^-1 mod order */
-            sp_256_mont_mul_order_8(s, s, kInv);
-        sp_256_norm_8(s);
-        /* Montgomery reduction may leave s at or above the order. */
-        c = sp_256_cmp_8(s, p256_order);
-        sp_256_cond_sub_8(s, s, p256_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_256_norm_8(s);
-    }
+    /* s = s * k^-1 mod order */
+    sp_256_mont_mul_order_8(s, s, kInv);
+    sp_256_norm_8(s);
+    /* Montgomery reduction may leave s at or above the order. */
+    c = sp_256_cmp_8(s, p256_order);
+    sp_256_cond_sub_8(s, s, p256_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_256_norm_8(s);
 
-    return err;
+    return MP_OKAY;
 }
 
 #ifdef WOLFCRYPT_HAVE_ECCSI
@@ -99821,57 +99833,51 @@ static const sp_digit p384_rr_order[12] = {
  * @param [out] tmp  Temporary storage for intermediate numbers.
  *
  * @return  MP_OKAY on success.
- * @return  MEMORY_E when memory allocation fails.
  */
 static int sp_384_calc_s_12(sp_digit* s, const sp_digit* r, sp_digit* k,
     sp_digit* x, const sp_digit* e, sp_digit* tmp)
 {
-    int err = MP_OKAY;
     sp_digit carry;
     sp_int32 c;
     sp_digit* kInv = k;
 
     /* Conv k to Montgomery form (mod order) with a Montgomery multiplication:
      * k = k * R^2 / R = k * R mod order. Constant time - division is not. */
-        sp_384_mont_mul_order_12(k, k, p384_rr_order);
-    if (err == MP_OKAY) {
-        sp_384_norm_12(k);
+    sp_384_mont_mul_order_12(k, k, p384_rr_order);
+    sp_384_norm_12(k);
 
-        /* kInv = 1/k mod order */
-            sp_384_mont_inv_order_12(kInv, k, tmp);
-        sp_384_norm_12(kInv);
+    /* kInv = 1/k mod order */
+    sp_384_mont_inv_order_12(kInv, k, tmp);
+    sp_384_norm_12(kInv);
 
-        /* s = r * x + e
-         * x = (x * R^2 / R) * r / R = x * r mod order */
-        {
-            sp_384_mont_mul_order_12(x, x, p384_rr_order);
-            sp_384_mont_mul_order_12(x, x, r);
-        }
-        sp_384_norm_12(x);
-        /* Montgomery reduction may leave x at or above the order. */
-        c = sp_384_cmp_12(x, p384_order);
-        sp_384_cond_sub_12(x, x, p384_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_384_norm_12(x);
-        carry = sp_384_add_12(s, e, x);
-        sp_384_cond_sub_12(s, s, p384_order, 0 - carry);
-        sp_384_norm_12(s);
-        c = sp_384_cmp_12(s, p384_order);
-        sp_384_cond_sub_12(s, s, p384_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_384_norm_12(s);
+    /* s = r * x + e
+     * x = (x * R^2 / R) * r / R = x * r mod order */
+    sp_384_mont_mul_order_12(x, x, p384_rr_order);
+    sp_384_mont_mul_order_12(x, x, r);
+    sp_384_norm_12(x);
+    /* Montgomery reduction may leave x at or above the order. */
+    c = sp_384_cmp_12(x, p384_order);
+    sp_384_cond_sub_12(x, x, p384_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_384_norm_12(x);
+    carry = sp_384_add_12(s, e, x);
+    sp_384_cond_sub_12(s, s, p384_order, 0 - carry);
+    sp_384_norm_12(s);
+    c = sp_384_cmp_12(s, p384_order);
+    sp_384_cond_sub_12(s, s, p384_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_384_norm_12(s);
 
-        /* s = s * k^-1 mod order */
-            sp_384_mont_mul_order_12(s, s, kInv);
-        sp_384_norm_12(s);
-        /* Montgomery reduction may leave s at or above the order. */
-        c = sp_384_cmp_12(s, p384_order);
-        sp_384_cond_sub_12(s, s, p384_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_384_norm_12(s);
-    }
+    /* s = s * k^-1 mod order */
+    sp_384_mont_mul_order_12(s, s, kInv);
+    sp_384_norm_12(s);
+    /* Montgomery reduction may leave s at or above the order. */
+    c = sp_384_cmp_12(s, p384_order);
+    sp_384_cond_sub_12(s, s, p384_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_384_norm_12(s);
 
-    return err;
+    return MP_OKAY;
 }
 
 /* Sign the hash using the private key.
@@ -128841,57 +128847,51 @@ static const sp_digit p521_rr_order[17] = {
  * @param [out] tmp  Temporary storage for intermediate numbers.
  *
  * @return  MP_OKAY on success.
- * @return  MEMORY_E when memory allocation fails.
  */
 static int sp_521_calc_s_17(sp_digit* s, const sp_digit* r, sp_digit* k,
     sp_digit* x, const sp_digit* e, sp_digit* tmp)
 {
-    int err = MP_OKAY;
     sp_digit carry;
     sp_int32 c;
     sp_digit* kInv = k;
 
     /* Conv k to Montgomery form (mod order) with a Montgomery multiplication:
      * k = k * R^2 / R = k * R mod order. Constant time - division is not. */
-        sp_521_mont_mul_order_17(k, k, p521_rr_order);
-    if (err == MP_OKAY) {
-        sp_521_norm_17(k);
+    sp_521_mont_mul_order_17(k, k, p521_rr_order);
+    sp_521_norm_17(k);
 
-        /* kInv = 1/k mod order */
-            sp_521_mont_inv_order_17(kInv, k, tmp);
-        sp_521_norm_17(kInv);
+    /* kInv = 1/k mod order */
+    sp_521_mont_inv_order_17(kInv, k, tmp);
+    sp_521_norm_17(kInv);
 
-        /* s = r * x + e
-         * x = (x * R^2 / R) * r / R = x * r mod order */
-        {
-            sp_521_mont_mul_order_17(x, x, p521_rr_order);
-            sp_521_mont_mul_order_17(x, x, r);
-        }
-        sp_521_norm_17(x);
-        /* Montgomery reduction may leave x at or above the order. */
-        c = sp_521_cmp_17(x, p521_order);
-        sp_521_cond_sub_17(x, x, p521_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_521_norm_17(x);
-        carry = sp_521_add_17(s, e, x);
-        sp_521_cond_sub_17(s, s, p521_order, 0 - carry);
-        sp_521_norm_17(s);
-        c = sp_521_cmp_17(s, p521_order);
-        sp_521_cond_sub_17(s, s, p521_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_521_norm_17(s);
+    /* s = r * x + e
+     * x = (x * R^2 / R) * r / R = x * r mod order */
+    sp_521_mont_mul_order_17(x, x, p521_rr_order);
+    sp_521_mont_mul_order_17(x, x, r);
+    sp_521_norm_17(x);
+    /* Montgomery reduction may leave x at or above the order. */
+    c = sp_521_cmp_17(x, p521_order);
+    sp_521_cond_sub_17(x, x, p521_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_521_norm_17(x);
+    carry = sp_521_add_17(s, e, x);
+    sp_521_cond_sub_17(s, s, p521_order, 0 - carry);
+    sp_521_norm_17(s);
+    c = sp_521_cmp_17(s, p521_order);
+    sp_521_cond_sub_17(s, s, p521_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_521_norm_17(s);
 
-        /* s = s * k^-1 mod order */
-            sp_521_mont_mul_order_17(s, s, kInv);
-        sp_521_norm_17(s);
-        /* Montgomery reduction may leave s at or above the order. */
-        c = sp_521_cmp_17(s, p521_order);
-        sp_521_cond_sub_17(s, s, p521_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_521_norm_17(s);
-    }
+    /* s = s * k^-1 mod order */
+    sp_521_mont_mul_order_17(s, s, kInv);
+    sp_521_norm_17(s);
+    /* Montgomery reduction may leave s at or above the order. */
+    c = sp_521_cmp_17(s, p521_order);
+    sp_521_cond_sub_17(s, s, p521_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_521_norm_17(s);
 
-    return err;
+    return MP_OKAY;
 }
 
 /* Sign the hash using the private key.
