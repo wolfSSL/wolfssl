@@ -12535,6 +12535,12 @@ enum {
 #endif
 #endif
 
+/* Key generation in an older FIPS or self test module fails on most q. */
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    #define DH_PARAMS_KEEP_Q
+#endif
+
 /* Decodes either PKCS#3 DH parameters or PKCS#8 DH key file (WOLFSSL_DH_EXTRA).
  *
  * See also wc_DhParamsLoad(). Loads directly into buffers rather than key
@@ -12599,12 +12605,14 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
             XMEMSET(dataASN, 0, sizeof(*dataASN) * dhParamASN_Length);
             GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIME], &key->p);
             GetASN_MP(&dataASN[DHPARAMASN_IDX_BASE], &key->g);
-            if (x942) {
-                GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIVLEN], &key->q);
-            }
-            else {
+            if (!x942) {
                 GetASN_Int32Bit(&dataASN[DHPARAMASN_IDX_PRIVLEN], &privLen);
             }
+        #ifdef DH_PARAMS_KEEP_Q
+            else {
+                GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIVLEN], &key->q);
+            }
+        #endif
             ret = GetASN_Items(dhParamASN, dataASN, dhParamASN_Length, 1,
                                input, inOutIdx, inSz);
             if (ret == 0) {

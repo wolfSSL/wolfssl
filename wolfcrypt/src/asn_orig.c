@@ -920,9 +920,16 @@ static int DhGetOptionalQ(DhKey* key, const byte* input, word32* inOutIdx,
             /* A PKCS #3 privateValueLength, not an X9.42 q. */
             *inOutIdx = idx + (word32)len;
         }
+    #ifdef DH_PARAMS_KEEP_Q
         else if (GetInt(&key->q, input, inOutIdx, maxIdx) < 0) {
             ret = ASN_DH_KEY_E;
         }
+    #else
+        else {
+            *inOutIdx = idx + (word32)len;
+        }
+        (void)key;
+    #endif
     }
 
     return ret;

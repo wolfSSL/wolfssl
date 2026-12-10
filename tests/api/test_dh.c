@@ -170,7 +170,12 @@ int test_wc_DhKeyDecode_x942_q(void)
     ExpectIntEQ(wc_DhKeyDecode(x942Params, &idx, &key, sizeof(x942Params)), 0);
     ExpectIntNE(key.p.used, 0);
     ExpectIntNE(key.g.used, 0);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     ExpectIntNE(key.q.used, 0);
+#else
+    ExpectIntEQ(key.q.used, 0);
+#endif
     wc_FreeDhKey(&key);
 
     XMEMSET(&key, 0, sizeof(key));
@@ -276,6 +281,75 @@ int test_wc_DhKeyDecode_x942_safe_prime_keygen(void)
     pubSz = sizeof(pub);
     ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub, &pubSz),
         0);
+    wc_FreeDhKey(&key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Decoded X9.42 parameters give keys below q that agree. */
+int test_wc_DhKeyDecode_x942_agree(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_DH) && !defined(NO_ASN) && !defined(NO_FILESYSTEM) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    DhKey  key;
+    WC_RNG rng;
+    XFILE  fp = XBADFILE;
+    int    derSz = 0;
+    word32 idx = 0;
+    byte   der[600];
+    byte   priv[2][256];
+    byte   pub[2][256];
+    byte   secret[2][256];
+    byte   bigPriv[1024];
+    word32 privSz[2];
+    word32 pubSz[2];
+    word32 secretSz[2];
+    int    i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    ExpectTrue((fp = XFOPEN("./certs/x942dh2048.der", "rb")) != XBADFILE);
+    ExpectIntGT(derSz = (int)XFREAD(der, 1, sizeof(der), fp), 0);
+    if (fp != XBADFILE)
+        XFCLOSE(fp);
+    ExpectIntEQ(wc_DhKeyDecode(der, &idx, &key, (word32)derSz), 0);
+    ExpectIntNE(key.q.used, 0);
+
+    for (i = 0; i < 2; i++) {
+        privSz[i] = sizeof(priv[i]);
+        pubSz[i] = sizeof(pub[i]);
+        ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv[i], &privSz[i],
+            pub[i], &pubSz[i]), 0);
+        ExpectIntEQ(wc_DhCheckPrivKey(&key, priv[i], privSz[i]), 0);
+    }
+    secretSz[0] = sizeof(secret[0]);
+    ExpectIntEQ(wc_DhAgree(&key, secret[0], &secretSz[0], priv[0], privSz[0],
+        pub[1], pubSz[1]), 0);
+    secretSz[1] = sizeof(secret[1]);
+    ExpectIntEQ(wc_DhAgree_ct(&key, secret[1], &secretSz[1], priv[1],
+        privSz[1], pub[0], pubSz[0]), 0);
+    /* Only wc_DhAgree() drops leading zeros. */
+    ExpectIntEQ(secretSz[1], sizeof(secret[1]));
+    ExpectIntLE(secretSz[0], secretSz[1]);
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(secret[0], secret[1] + secretSz[1] - secretSz[0],
+            secretSz[0]);
+    }
+
+    /* A buffer much larger than q is fine, one smaller than q is not. */
+    privSz[0] = sizeof(bigPriv);
+    pubSz[0] = sizeof(pub[0]);
+    ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, bigPriv, &privSz[0], pub[0],
+        &pubSz[0]), 0);
+    ExpectIntLE(privSz[0], 28);
+    privSz[0] = 8;
+    pubSz[0] = sizeof(pub[0]);
+    ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv[0], &privSz[0], pub[0],
+        &pubSz[0]), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
+
     wc_FreeDhKey(&key);
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
 #endif
@@ -1313,8 +1387,9 @@ int test_wc_DhGenerateParams_and_ExportRaw(void)
  * WOLFSSL_NO_DH186 axis coverage for CheckDhLN: a real FFDHE prime (so the
  * untrusted primality check fast-paths via the table memcmp, no expensive
  * search) paired with synthetic q sizes drives CheckDhLN's
- * "divLen==224 || divLen==256" MC/DC pair, plus the all-false rejection.
- * Compiled out entirely under WOLFSSL_NO_DH186 (CheckDhLN does not exist).
+ * "divLen==224 || divLen==256" MC/DC pair, plus a q in neither, which must
+ * still give a private key below q. Also runs under WOLFSSL_NO_DH186, where
+ * CheckDhLN does not exist.
  */
 int test_wc_DhGenerateKeyPair_CheckDhLN(void)
 {
@@ -1332,41 +1407,38 @@ int test_wc_DhGenerateKeyPair_CheckDhLN(void)
     const DhParams* params = NULL;
     byte priv[TEST_DH_BUF_SIZE], pub[TEST_DH_BUF_SIZE];
     word32 privSz, pubSz;
-    byte q224[28];
-    byte qBad[25];
+    byte q[32];
+    word32 i;
+    /* q sizes: an (L,N) pair, then one in neither but not above the short
+     * exponent of 29 bytes. */
+    static const word32 qSz[] = { 28, 29 };
 
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectNotNull(params = wc_Dh_ffdhe2048_Get());
-    XMEMSET(q224, 0x01, sizeof(q224));
-    XMEMSET(qBad, 0x01, sizeof(qBad));
+    XMEMSET(q, 0x01, sizeof(q));
+
+    for (i = 0; (params != NULL) && (i < XELEM_CNT(qSz)); i++) {
+        ExpectIntEQ(wc_InitDhKey(&key), 0);
+        ExpectIntEQ(wc_DhSetCheckKey(&key, params->p, params->p_len,
+            params->g, params->g_len, q, qSz[i], 0, &rng), 0);
+        privSz = sizeof(priv); pubSz = sizeof(pub);
+        ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub,
+            &pubSz), 0);
+        ExpectIntLE(privSz, qSz[i]);
+        ExpectIntEQ(wc_DhCheckPrivKey(&key, priv, privSz), 0);
+
+        /* A buffer shorter than q does not give a shorter key. */
+        privSz = qSz[i] - 1; pubSz = sizeof(pub);
+        ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub,
+            &pubSz), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
+        wc_FreeDhKey(&key);
+    }
 
     if (params != NULL) {
-        /* real FFDHE-2048 prime + synthetic 224-bit q:
-         * CheckDhLN(2048, 224) -> divLen==224 true, divLen==256 false. */
+        /* An untrusted q too small for p gives no private key. */
         ExpectIntEQ(wc_InitDhKey(&key), 0);
         ExpectIntEQ(wc_DhSetCheckKey(&key, params->p, params->p_len,
-            params->g, params->g_len, q224, sizeof(q224), 0, &rng), 0);
-        privSz = sizeof(priv); pubSz = sizeof(pub);
-        ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub,
-            &pubSz), 0);
-        wc_FreeDhKey(&key);
-
-        /* same prime, q whose bit length is neither 224 nor 256: the key
-         * is still below q. */
-        ExpectIntEQ(wc_InitDhKey(&key), 0);
-        ExpectIntEQ(wc_DhSetCheckKey(&key, params->p, params->p_len,
-            params->g, params->g_len, qBad, sizeof(qBad), 0, &rng), 0);
-        privSz = sizeof(priv); pubSz = sizeof(pub);
-        ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub,
-            &pubSz), 0);
-        ExpectIntLE(privSz, sizeof(qBad));
-        ExpectIntEQ(wc_DhCheckPrivKey(&key, priv, privSz), 0);
-        wc_FreeDhKey(&key);
-
-        /* An untrusted q under 160 bits gives no private key. */
-        ExpectIntEQ(wc_InitDhKey(&key), 0);
-        ExpectIntEQ(wc_DhSetCheckKey(&key, params->p, params->p_len,
-            params->g, params->g_len, qBad, 16, 0, &rng), 0);
+            params->g, params->g_len, q, 25, 0, &rng), 0);
         privSz = sizeof(priv); pubSz = sizeof(pub);
         ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv, &privSz, pub,
             &pubSz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));

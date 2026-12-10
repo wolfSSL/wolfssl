@@ -1140,6 +1140,7 @@ static int CheckDhLN(word32 modLen, word32 divLen)
 
     return ret;
 }
+#endif /* !WOLFSSL_NO_DH186 */
 
 
 /* Create DH private key
@@ -1184,6 +1185,9 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
         WOLFSSL_MSG("DH private key size exceeds DH_MAX_SIZE");
         return WC_KEY_SIZE_E;
     }
+
+    /* The key is below q, and 2^N for a much larger N overflows tmpQ. */
+    *privSz = min(*privSz, (word32)mp_unsigned_bin_size(&key->q));
 
     /* generate extra 64 bits so that bias from mod function is negligible */
     cSz = *privSz + (64 / WOLFSSL_BIT_SIZE);
@@ -1292,30 +1296,27 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
     return err;
 }
 
-/* Untrusted q is used only with an SP 800-56A (L,N) pair. Others, such as a
- * safe prime's q = (p-1)/2, keep the short exponent when it is below q. */
-static int DhKeyGenUsesQ(DhKey* key)
+/* Generate the private key with q? Yes for an SP 800-56A (L,N) pair, and when a
+ * short exponent of sz bytes could be above q. */
+static int DhKeyGenNeedsQ(DhKey* key, word32 qSz, word32 sz)
 {
-    int ret = 0;
+    int ret = (sz >= qSz);
 
-    if (mp_iszero(&key->q) == MP_NO) {
-        if (key->trustedGroup) {
-            ret = 1;
-        }
-        else if (CheckDhLN((word32)mp_unsigned_bin_size(&key->p) *
-                WOLFSSL_BIT_SIZE, (word32)mp_unsigned_bin_size(&key->q) *
-                WOLFSSL_BIT_SIZE) == 0) {
-            ret = 1;
-        }
+#ifndef WOLFSSL_NO_DH186
+    if (CheckDhLN((word32)mp_unsigned_bin_size(&key->p) * WOLFSSL_BIT_SIZE,
+            qSz * WOLFSSL_BIT_SIZE) == 0) {
+        ret = 1;
     }
+#else
+    (void)key;
+#endif
 
     return ret;
 }
-#endif /* WOLFSSL_NO_DH186 */
-#endif /* !WC_NO_RNG */
 
-/* Smallest subgroup order N that SP 800-56A allows. */
-#define DH_MIN_Q_BITS 160
+/* Smallest q in bytes to accept with p: N of 160, or 224 from L of 2048. */
+#define DH_MIN_Q_SZ(pSz) (((pSz) >= 256) ? 28 : 20)
+#endif /* !WC_NO_RNG */
 
 static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
                              word32* privSz)
@@ -1336,7 +1337,7 @@ static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
     }
     else
 #ifndef WOLFSSL_NO_DH186
-    if (DhKeyGenUsesQ(key)) {
+    if (key->trustedGroup && (mp_iszero(&key->q) == MP_NO)) {
 
         /* q param available, use NIST SP 800-56Ar3, "5.6.1.1.3 Key Pair
          * Generation Using Extra Random Bits" */
@@ -1375,19 +1376,19 @@ static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
             #endif
         }
 
-        /* The private key must also be below q. */
         if (mp_iszero(&key->q) == MP_NO) {
             qSz = (word32)mp_unsigned_bin_size(&key->q);
-            if (mp_count_bits(&key->q) < DH_MIN_Q_BITS) {
-                WOLFSSL_MSG("DH q too small for a private key");
+            if (!key->trustedGroup && (qSz <
+                    DH_MIN_Q_SZ((word32)mp_unsigned_bin_size(&key->p)))) {
+                WOLFSSL_MSG("DH q too small for p");
                 return BAD_FUNC_ARG;
             }
-            if (sz >= qSz) {
-            #ifndef WOLFSSL_NO_DH186
+            if (DhKeyGenNeedsQ(key, qSz, sz)) {
+                /* *privSz bounds the key, so it can't be a weaker size. */
+                if (*privSz < min(sz, qSz)) {
+                    return WC_KEY_SIZE_E;
+                }
                 return GeneratePrivateDh186(key, rng, priv, privSz);
-            #else
-                sz = qSz - 1;
-            #endif
             }
         }
 
