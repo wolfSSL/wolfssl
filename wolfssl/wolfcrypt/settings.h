@@ -6634,6 +6634,10 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #define WC_HAVE_VECTOR_SPEEDUPS
 #endif
 
+#if defined(WOLFSSL_NO_ASM) && !defined(WOLFSSL_NO_ASM_BARRIER)
+    #define WOLFSSL_NO_ASM_BARRIER
+#endif
+
 #if defined(WC_C_DYNAMIC_FALLBACK) && !defined(WC_HAVE_VECTOR_SPEEDUPS)
     #error WC_C_DYNAMIC_FALLBACK requires WC_HAVE_VECTOR_SPEEDUPS
 #endif
