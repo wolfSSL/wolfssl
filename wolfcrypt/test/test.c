@@ -89551,6 +89551,18 @@ static wc_test_ret_t csec_cmac_slot_test(void)
         if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
             ret = WC_TEST_RET_ENC_EC(rc);
     }
+    /* A NULL tag with a tag size is refused, not taken for an init */
+    if (ret == 0) {
+        macSz = sizeof(mac);
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacGenerate_ex(cmac, NULL, &macSz, NULL, 0, NULL, 0,
+                HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
     /* An ID that is not one slot byte is refused */
     if (ret == 0) {
         id2[0] = id[0];
@@ -89928,8 +89940,8 @@ static int csec_ram_cmac(Cmac* cmac, byte* mac)
     return rc;
 }
 
-/* A plain-key operation leaves its key in RAM_KEY, or zeros with
- * WOLFSSL_NXP_CSEC_CLEAR_RAM_KEY; a key loaded by wc_Csec_LoadPlainKey stays
+/* A plain-key operation leaves zeros in RAM_KEY, or its key with
+ * WOLFSSL_NXP_CSEC_KEEP_RAM_KEY; a key loaded by wc_Csec_LoadPlainKey stays
  * for use by ID. */
 static wc_test_ret_t csec_ram_key_test(void)
 {
@@ -89952,7 +89964,7 @@ static wc_test_ret_t csec_ram_key_test(void)
     XMEMSET(key, 0x3c, sizeof(key));
     XMEMSET(zero, 0, sizeof(zero));
     /* What RAM_KEY should hold after the plain-key CMAC below */
-#ifdef WOLFSSL_NXP_CSEC_CLEAR_RAM_KEY
+#ifndef WOLFSSL_NXP_CSEC_KEEP_RAM_KEY
     rc = wc_AesCmacGenerate_ex(cmac, left, &leftSz, csecNistPt,
         sizeof(csecNistPt), zero, sizeof(zero), HEAP_HINT, INVALID_DEVID);
 #else
@@ -90145,8 +90157,6 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t csec_test(void)
 #ifdef CSEC_TEST_AES
     if (ret == 0)
         ret = csec_aes_slot_test();
-#endif
-#ifdef CSEC_TEST_AES
     if (ret == 0)
         ret = csec_aes_long_test();
 #endif
@@ -90155,8 +90165,6 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t csec_test(void)
         ret = csec_cmac_slot_test();
     if (ret == 0)
         ret = csec_cmac_long_test();
-#endif
-#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC)
     if (ret == 0)
         ret = csec_flash_mac_test();
 #endif

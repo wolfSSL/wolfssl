@@ -842,17 +842,18 @@ The port loads a plain 128-bit key into it before each operation, inside
 the crypto HW mutex together with the command sequence, so callers never
 see each other's key. The load costs about 21 us.
 
-The key then stays in RAM_KEY until the next load or reset, usable but not
-readable. That gives away nothing on a part where the code that could use it
-can also read the caller's copy of the key from SRAM. Where it cannot,
-define `WOLFSSL_NXP_CSEC_CLEAR_RAM_KEY`: the port then loads zeros over the
-key after each operation, another 21 us. The zero key is still a valid key,
-so it stops the old key being used, not RAM_KEY.
+After each operation the port loads zeros over the key, another 21 us, so
+RAM_KEY does not keep serving it. The zero key is still a valid key, so this
+stops the old key being used, not RAM_KEY. Define
+`WOLFSSL_NXP_CSEC_KEEP_RAM_KEY` to skip the clear and leave the key in
+RAM_KEY, usable but not readable, until the next load or reset. That gives
+away nothing on a part where the code that could use it can also read the
+caller's copy of the key from SRAM.
 
 The mutex only orders wolfCrypt's own callers. The load and the commands
 that use the key are separate commands, so code outside wolfCrypt that can
 reach the FTFC can start a command between them: load its own key, or use
-or export the caller's. `WOLFSSL_NXP_CSEC_CLEAR_RAM_KEY` does not close
+or export the caller's. Clearing RAM_KEY after use does not close
 that gap. On a part where less trusted code can reach the FTFC or CSE_PRAM,
 define `WOLFSSL_NXP_CSEC_NO_RAM_KEY` and use only slot keys, and keep those
 peripherals to the trusted partition.
@@ -904,7 +905,8 @@ ret = wc_Csec_CmacFlash(WC_CSEC_KEY_N(2), 0x80000, 0x10000, mac, sizeof(mac));
   as `__attribute__((section(".ramcode"), long_call))` with a section your
   startup copies to RAM. Without it the call returns `BAD_STATE_E`.
 - The port masks interrupts while the engine reads, for about 34 us per KB
-  plus 35 us (17 ms for 512 KB).
+  plus 35 us (17 ms for 512 KB). The masking is written for GCC and armclang
+  only; with other compilers `wc_Csec_CmacFlash` returns `NOT_COMPILED_IN`.
 - The wait for a flash MAC has no timeout (`WOLFSSL_NXP_CSEC_TIMEOUT` does
   not apply). Returning to code in flash while the engine still reads it
   would lock the core up, so an engine that never finishes hangs the call
@@ -1048,7 +1050,7 @@ software through the callback.
 | `WOLFSSL_NXP_CSEC_NO_CMAC` | off | Leave out CMAC on CSEc |
 | `WOLFSSL_NXP_CSEC_NO_RAM_KEY` | off | Never load plain keys into RAM_KEY |
 | `WOLFSSL_NXP_CSEC_AES_RAM_KEY` | off | Run plain-key AES ECB/CBC in RAM_KEY |
-| `WOLFSSL_NXP_CSEC_CLEAR_RAM_KEY` | off | Load zeros over a plain key in RAM_KEY after use |
+| `WOLFSSL_NXP_CSEC_KEEP_RAM_KEY` | off | Leave a plain key in RAM_KEY after use instead of loading zeros over it |
 | `WOLFSSL_NXP_CSEC_NO_SHE` | off | Leave out the SHE callbacks under `WOLFSSL_SHE` |
 | `WOLFSSL_NXP_CSEC_RAMFUNC` | empty | Attribute that runs the command routine from RAM; needed by `wc_Csec_CmacFlash` |
 | `WOLFSSL_NXP_CSEC_TIMEOUT` | `100000000` | Busy-wait iterations before `WC_TIMEOUT_E`; not used by `wc_Csec_CmacFlash` |

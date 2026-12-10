@@ -57,6 +57,9 @@
 #ifndef WOLFSSL_NXP_CSEC_TIMEOUT
     #define WOLFSSL_NXP_CSEC_TIMEOUT    100000000UL
 #endif
+#if WOLFSSL_NXP_CSEC_TIMEOUT == 0
+    #error WOLFSSL_NXP_CSEC_TIMEOUT must be nonzero
+#endif
 
 /* CSE_PRAM is eight 128-bit pages; page 0 holds the command header. */
 #define WC_CSEC_PAGE_SZ         16
@@ -200,8 +203,8 @@ WOLFSSL_API int wc_Csec_GetId(const byte* challenge, byte* uid, word32 uidSz,
 /* CMD_LOAD_PLAIN_KEY: puts a 128-bit key in RAM_KEY, for use by key ID
  * WC_CSEC_KEY_RAM or for wc_SHE_ExportKey. It stays until the next load or
  * reset; load zeros to clear it. A plain-key operation through the crypto
- * callback also loads RAM_KEY, and clears it when done with
- * WOLFSSL_NXP_CSEC_CLEAR_RAM_KEY. */
+ * callback also loads RAM_KEY, and clears it when done unless
+ * WOLFSSL_NXP_CSEC_KEEP_RAM_KEY. */
 WOLFSSL_API int wc_Csec_LoadPlainKey(const byte* key, word32 keySz);
 #endif
 

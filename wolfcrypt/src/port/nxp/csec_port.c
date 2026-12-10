@@ -622,13 +622,13 @@ static int csec_begin(const byte* key)
     return ret;
 }
 
-/* Ends what csec_begin started. With WOLFSSL_NXP_CSEC_CLEAR_RAM_KEY a plain
- * key it loaded is overwritten with zeros, so RAM_KEY does not keep serving
- * it. Returns ret, or the clear's error when ret is 0. */
+/* Ends what csec_begin started. Unless WOLFSSL_NXP_CSEC_KEEP_RAM_KEY, a
+ * plain key it loaded is overwritten with zeros, so RAM_KEY does not keep
+ * serving it. Returns ret, or the clear's error when ret is 0. */
 static int csec_end(const byte* key, int ret)
 {
 #if !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY) && \
-    defined(WOLFSSL_NXP_CSEC_CLEAR_RAM_KEY)
+    !defined(WOLFSSL_NXP_CSEC_KEEP_RAM_KEY)
     int clr;
     byte zero[WC_CSEC_PAGE_SZ];
     wc_CsecCmd cmd;
@@ -918,17 +918,17 @@ static int csec_cmac(wc_CryptoInfo* info)
             return ret;
         }
         /* Init: the slot holds the key, so there is nothing to set up. */
-        if (info->cmac.out == NULL && info->cmac.in == NULL &&
-            info->cmac.inSz == 0) {
+        if (info->cmac.out == NULL && info->cmac.outSz == NULL &&
+            info->cmac.in == NULL && info->cmac.inSz == 0) {
             return 0;
         }
         /* Not NOT_COMPILED_IN: the dispatcher turns that into
          * CRYPTOCB_UNAVAILABLE, and software would take the update. */
-        if (info->cmac.out == NULL) {
+        if (info->cmac.out == NULL && info->cmac.outSz == NULL) {
             WOLFSSL_MSG("CSEc CMAC: use wc_AesCmacGenerate_ex for slot keys");
             return BAD_STATE_E;
         }
-        if (info->cmac.outSz == NULL ||
+        if (info->cmac.out == NULL || info->cmac.outSz == NULL ||
             (info->cmac.in == NULL && info->cmac.inSz > 0)) {
             return BAD_FUNC_ARG;
         }
@@ -1042,6 +1042,7 @@ static int csec_she_load(const wc_SHE* she, byte* m4, word32 m4Sz, byte* m5,
         XMEMCPY(m4, msg, WC_SHE_M4_SZ);
         XMEMCPY(m5, msg + WC_SHE_M4_SZ, WC_SHE_M5_SZ);
     }
+    wc_ForceZero(msg, sizeof(msg));
 
     return ret;
 }
@@ -1096,6 +1097,7 @@ static int csec_she_export(wc_CryptoInfo* info)
         }
         off += len[i];
     }
+    wc_ForceZero(out, WC_CSEC_DATA_SZ);
     WC_FREE_VAR_EX(out, heap, DYNAMIC_TYPE_TMP_BUFFER);
     (void)heap;
 
