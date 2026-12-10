@@ -1351,14 +1351,16 @@ static WC_INLINE int cm_cache_entry_prefix(void)
  */
 static WC_INLINE int cm_get_signer_memory(Signer* signer)
 {
-    int sz = 0;
+    /* A signer with no DER copy cannot be rebuilt, so it is not stored.
+     * The two pointers are separate checks. A certificate manager never
+     * holds one without the other, so a single combined test has no
+     * false outcome the public API can reach. */
+    if (signer->derCert == NULL)
+        return 0;
+    if (signer->derCert->buffer == NULL)
+        return 0;
 
-    /* Signers without a DER copy can't be rebuilt and are not stored. */
-    if ((signer->derCert != NULL) && (signer->derCert->buffer != NULL)) {
-        sz = cm_cache_entry_prefix() + (int)signer->derCert->length;
-    }
-
-    return sz;
+    return cm_cache_entry_prefix() + (int)signer->derCert->length;
 }
 
 #else /* !WOLFSSL_SIGNER_DER_CERT */

@@ -6462,6 +6462,56 @@ static int test_cache_break_second_der(byte* cache, int used)
     }
     return -1;
 }
+
+#ifdef WOLFSSL_SIGNER_DER_CERT
+/* Pointer to stored signer number which (1 is the first), or NULL. */
+static byte* test_cache_der_entry(byte* cache, int used, int which)
+{
+    int rows;
+    int* columns;
+    int row;
+    int n;
+    int seen = 0;
+    int prefix;
+    byte* p;
+    byte* end;
+
+    if (cache == NULL || which < 1 ||
+            used < (int)(TEST_CACHE_HDR_INTS * sizeof(int)))
+        return NULL;
+    rows = ((int*)cache)[1];
+    if (rows != CA_TABLE_SIZE)
+        return NULL;
+    columns = ((int*)cache) + 2;
+    p = cache + TEST_CACHE_HDR_INTS * (int)sizeof(int);
+    end = cache + used;
+    prefix = (int)sizeof(word32) + (int)sizeof(word16) + 1;
+#ifdef HAVE_OCSP
+    prefix += KEYID_SIZE;
+#endif
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    prefix += 1 + SIGNER_DIGEST_SIZE;
+#endif
+    for (row = 0; row < rows; row++) {
+        if (columns[row] < 0)
+            return NULL;
+        for (n = 0; n < columns[row]; n++) {
+            word32 derSz;
+
+            if ((int)(end - p) < prefix)
+                return NULL;
+            seen++;
+            if (seen == which)
+                return p;
+            XMEMCPY(&derSz, p, sizeof(derSz));
+            if (derSz == 0 || (word32)(end - (p + prefix)) < derSz)
+                return NULL;
+            p += prefix + (int)derSz;
+        }
+    }
+    return NULL;
+}
+#endif
 #endif
 
 /* A malformed second certificate fails the restore. The manager already
@@ -6502,6 +6552,38 @@ int test_wolfSSL_CertManager_cert_cache_bad_der(void)
         WOLFSSL_SUCCESS);
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    /* A type above the CA range, and a zero DER length, each reject
+     * the restore on their own. */
+    {
+        WOLFSSL_CTX* bad = NULL;
+        byte* ent = NULL;
+        word32 zero = 0;
+
+        ExpectNotNull(bad = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(broken, cache, (size_t)used);
+            ent = test_cache_der_entry(broken, used, 1);
+            ExpectNotNull(ent);
+            if (ent != NULL) {
+                ent[(int)sizeof(word32) + (int)sizeof(word16)] =
+                    (byte)(WOLFSSL_USER_INTER + 1);
+            }
+            ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(bad, broken, used),
+                WC_NO_ERR_TRACE(PARSE_ERROR));
+        }
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(broken, cache, (size_t)used);
+            ent = test_cache_der_entry(broken, used, 1);
+            ExpectNotNull(ent);
+            if (ent != NULL)
+                XMEMCPY(ent, &zero, sizeof(zero));
+            ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(bad, broken, used),
+                WC_NO_ERR_TRACE(BUFFER_E));
+        }
+        wolfSSL_CTX_free(bad);
+    }
+#endif
     if (EXPECT_SUCCESS()) {
         XMEMCPY(broken, cache, (size_t)used);
         ExpectIntEQ(test_cache_break_second_der(broken, used), 0);
