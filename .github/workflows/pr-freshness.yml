@@ -1,16 +1,11 @@
 name: PR freshness
 
-# Re-checks every open PR on each master push, so a PR that falls
-# PR_BEHIND_LIMIT or more commits behind master goes red without a rerun.
+# Twice a day, marks open PRs that are PR_BEHIND_LIMIT or more commits behind
+# master. New heads get no status until the next run, so do not require it.
 
 on:
-  push:
-    branches: [master]
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited]
-    branches: [master]
   schedule:
-    - cron: '23 7 * * *'
+    - cron: '23 7,19 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -23,8 +18,7 @@ concurrency:
   group: pr-freshness${{ inputs.dry_run && '-dry-run' || '' }}
   cancel-in-progress: false
 
-# pull_request_target lets fork PRs receive a status. Only base-branch code
-# runs; PR heads are fetched as commit history and never checked out.
+# PR heads are fetched as commit history only and never checked out.
 permissions:
   contents: read
   pull-requests: read
