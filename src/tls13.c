@@ -6276,10 +6276,6 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         args->idx += args->totalExtSz;
     }
 
-    if (IsAtLeastTLSv1_3(ssl->version)) {
-        *inOutIdx = args->idx;
-    }
-
     ssl->options.serverState = SERVER_HELLO_COMPLETE;
 
 #ifdef HAVE_SECRET_CALLBACK
@@ -6343,6 +6339,8 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     {
     /* The echo must match the ID GetTls13SessionId() sent. */
     byte sentIdSz = Tls13ClientSessionIdSz(ssl);
+
+    *inOutIdx = args->idx;
 #ifdef WOLFSSL_TLS13_MIDDLEBOX_COMPAT
     if (ssl->options.tls13MiddleBoxCompat) {
         if (args->sessIdSz == 0) {

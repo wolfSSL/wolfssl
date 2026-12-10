@@ -18572,9 +18572,9 @@ static int test_tls13_cryptocb_pend_one(int target, int mutual, int depth)
 
 #if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
     !defined(NO_SESSION_CACHE) && defined(HAVE_HKDF) && !defined(NO_HMAC)
-/* Resume a session with the given operation class pending on the client while
- * it builds the ClientHello. extPsk also offers an external PSK after the
- * ticket, so a binder pends after the ticket's binder is done. */
+/* Resume a session with the given operation class pending on both sides.
+ * extPsk also offers an external PSK after the ticket, so a binder pends after
+ * the ticket's binder is done. */
 static int test_tls13_cryptocb_pend_resume(int target, int extPsk)
 {
     EXPECT_DECLS;
@@ -18584,26 +18584,30 @@ static int test_tls13_cryptocb_pend_resume(int target, int extPsk)
     WOLFSSL*     ssl_s = NULL;
     WOLFSSL_SESSION* sess = NULL;
     TestTls13PendCtx cliCtx;
+    TestTls13PendCtx srvCtx;
     struct test_memio_ctx memio;
     const char msg[] = "hello over TLS 1.3";
     char buf[64];
     int groups[1];
-    int ret;
-    int err;
-    int rounds;
     int i;
 
     /* Nothing pends until the last connection. */
     XMEMSET(&cliCtx, 0, sizeof(cliCtx));
+    XMEMSET(&srvCtx, 0, sizeof(srvCtx));
     cliCtx.target = -1;
+    srvCtx.target = -1;
     groups[0] = WOLFSSL_ECC_SECP256R1;
 
     ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_CB_PEND_DEVID_C,
         TestTls13PendCb, &cliCtx), 0);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_CB_PEND_DEVID_S,
+        TestTls13PendCb, &srvCtx), 0);
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
     ExpectIntEQ(wolfSSL_CTX_SetDevId(ctx_c, TEST_TLS13_CB_PEND_DEVID_C),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_SetDevId(ctx_s, TEST_TLS13_CB_PEND_DEVID_S),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
         "./certs/ca-ecc-cert.pem", 0), WOLFSSL_SUCCESS);
@@ -18640,25 +18644,14 @@ static int test_tls13_cryptocb_pend_resume(int target, int extPsk)
                     my_psk_server_tls13_cb);
             }
 #endif
-        }
-        if (i == 2) {
-            /* Send the ClientHello, polling while a request pends. */
-            cliCtx.target = target;
-            rounds = 0;
-            do {
-                ret = wolfSSL_connect(ssl_c);
-                err = wolfSSL_get_error(ssl_c, ret);
-                if (err == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-                    ExpectIntGE(wolfSSL_AsyncPoll(ssl_c,
-                        WOLF_POLL_FLAG_CHECK_HW), 0);
-                }
-            } while (err == WC_NO_ERR_TRACE(WC_PENDING_E) &&
-                     ++rounds < 100 && EXPECT_SUCCESS());
-            ExpectIntEQ(err, WOLFSSL_ERROR_WANT_READ);
-            cliCtx.target = -1;
+            if (i == 2) {
+                cliCtx.target = target;
+                srvCtx.target = target;
+            }
         }
 
-        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        /* Generous rounds: every matching request pends once. */
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 600, NULL), 0);
 
         if (i == 0) {
             /* Reading application data has the client take the ticket. */
@@ -18679,11 +18672,13 @@ static int test_tls13_cryptocb_pend_resume(int target, int extPsk)
     }
 
     ExpectIntGT(cliCtx.pended, 0);
+    ExpectIntGT(srvCtx.pended, 0);
 
     wolfSSL_SESSION_free(sess);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
     wc_CryptoCb_UnRegisterDevice(TEST_TLS13_CB_PEND_DEVID_C);
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS13_CB_PEND_DEVID_S);
 
     (void)extPsk;
     return EXPECT_RESULT();
