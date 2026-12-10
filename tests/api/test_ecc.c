@@ -34,6 +34,10 @@
 #include <tests/api/api.h>
 #include <tests/api/test_ecc.h>
 
+#ifdef WOLFSSL_NRF54L_CRACEN
+    #include <wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h>
+#endif
+
 int test_wc_ecc_get_curve_size_from_name(void)
 {
     EXPECT_DECLS;
@@ -754,6 +758,190 @@ int test_wc_ecc_signVerify_hash(void)
 #endif
     return EXPECT_RESULT();
 } /*  END test_wc_ecc_sign_hash */
+
+/* Compare CRACEN and software with digests on either side of prime239v1's
+ * 239-bit order, exercising both byte and bit truncation. */
+int test_wc_ecc_cracen_hash_truncation(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_NRF54L_CRACEN) && defined(WOLFSSL_CRACEN_PK) && \
+    defined(WOLFSSL_CRACEN_HOST_EMULATE) && defined(HAVE_ECC) && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && !defined(NO_ASN) && \
+    (defined(HAVE_ECC239) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 239 && !defined(NO_ECC_SECP) && \
+    !defined(WOLFSSL_SP_MATH) && defined(WOLFSSL_SHA224) && \
+    !defined(NO_SHA256)
+    static const word32 hashLens[] = {28, 30, 32};
+    ecc_key key;
+    WC_RNG  rng;
+    byte    hash[32];
+    byte    sig[ECC_BUFSIZE];
+    word32  sigLen;
+    int     verify;
+    int     registered;
+    int     i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(hash, 0xa5, sizeof(hash));
+    registered = wc_CryptoCb_IsDeviceRegistered(WOLFSSL_CRACEN_DEVID);
+    if (!registered) {
+        ExpectIntEQ(wc_CracenInit(), 0);
+    }
+    ExpectIntEQ(wc_CracenPkReady(), 1);
+    ExpectIntEQ(wc_InitRng_ex(&rng, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_init_ex(&key, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, 30, &key, ECC_PRIME239V1), 0);
+
+    for (i = 0; i < (int)(sizeof(hashLens) / sizeof(hashLens[0])); i++) {
+        key.devId = WOLFSSL_CRACEN_DEVID;
+        sigLen = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_sign_hash(hash, hashLens[i], sig, &sigLen, &rng,
+            &key), 0);
+        key.devId = INVALID_DEVID;
+        verify = 0;
+        ExpectIntEQ(wc_ecc_verify_hash(sig, sigLen, hash, hashLens[i],
+            &verify, &key), 0);
+        ExpectIntEQ(verify, 1);
+
+        sigLen = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_sign_hash(hash, hashLens[i], sig, &sigLen, &rng,
+            &key), 0);
+        key.devId = WOLFSSL_CRACEN_DEVID;
+        verify = 0;
+        ExpectIntEQ(wc_ecc_verify_hash(sig, sigLen, hash, hashLens[i],
+            &verify, &key), 0);
+        ExpectIntEQ(verify, 1);
+    }
+
+    wc_ecc_free(&key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    if (!registered) {
+        wc_CracenCleanup();
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Offloaded operations must erase the unblinded private scalar even when
+ * they fail. Verifying with a private-only key also exercises public-key
+ * recovery inside the CRACEN verifier. */
+int test_wc_ecc_cracen_blind_k(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_NRF54L_CRACEN) && defined(WOLFSSL_CRACEN_PK) && \
+    defined(WOLFSSL_CRACEN_HOST_EMULATE) && defined(WOLFSSL_ECC_BLIND_K) && \
+    defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_CHECK_KEY) && !defined(WC_NO_RNG) && !defined(NO_ASN) && \
+    !defined(NO_ECC256) && !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 256 && \
+    !defined(NO_SHA256) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+    ecc_key key;
+    ecc_key peer;
+    WC_RNG  rng;
+    byte    hash[32];
+    byte    sig[ECC_BUFSIZE];
+    byte    secret[32];
+    byte    peerSecret[32];
+    word32  sigLen;
+    word32  outLen;
+    int     verify;
+    int     registered;
+    int     expected;
+    int     i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&peer, 0, sizeof(peer));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(hash, 0xa5, sizeof(hash));
+    registered = wc_CryptoCb_IsDeviceRegistered(WOLFSSL_CRACEN_DEVID);
+    if (!registered) {
+        ExpectIntEQ(wc_CracenInit(), 0);
+    }
+    ExpectIntEQ(wc_CracenPkReady(), 1);
+    ExpectIntEQ(wc_InitRng_ex(&rng, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_init_ex(&peer, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, 32, &peer, ECC_SECP256R1), 0);
+    ExpectIntEQ(wc_ecc_set_rng(&peer, &rng), 0);
+
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(wc_ecc_init_ex(&key, NULL, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_ecc_make_key_ex(&rng, 32, &key, ECC_SECP256R1), 0);
+        ExpectIntEQ(wc_ecc_set_rng(&key, &rng), 0);
+        sigLen = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_sign_hash(hash, sizeof(hash), sig, &sigLen,
+            &rng, &key), 0);
+
+        /* Keep a valid signature and public point to reach the private-key
+         * checks with a zero scalar, without relying on import validation. */
+        if (i == 1 && EXPECT_SUCCESS()) {
+            mp_zero(ecc_get_k_raw(&key));
+            mp_zero(key.kb);
+        }
+        expected = i == 0 ? 0 : WC_NO_ERR_TRACE(ECC_PRIV_KEY_E);
+        key.devId = WOLFSSL_CRACEN_DEVID;
+
+        outLen = (word32)sizeof(secret);
+        ExpectIntEQ(wc_ecc_shared_secret(&key, &peer, secret, &outLen),
+            expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+        if (i == 0) {
+            outLen = (word32)sizeof(peerSecret);
+            ExpectIntEQ(wc_ecc_shared_secret(&peer, &key, peerSecret,
+                &outLen), 0);
+            ExpectBufEQ(secret, peerSecret, sizeof(secret));
+        }
+
+        outLen = (word32)sizeof(sig);
+        ExpectIntEQ(wc_ecc_sign_hash(hash, sizeof(hash), sig, &outLen,
+            &rng, &key), expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+        /* On failure the signer leaves the valid signature untouched. */
+        if (i == 0)
+            sigLen = outLen;
+
+        ExpectIntEQ(wc_ecc_check_key(&key), expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+
+        key.type = ECC_PRIVATEKEY_ONLY;
+        verify = 0;
+        ExpectIntEQ(wc_ecc_verify_hash(sig, sigLen, hash, sizeof(hash),
+            &verify, &key), expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+        if (i == 0) {
+            ExpectIntEQ(verify, 1);
+        }
+
+        ExpectIntEQ(wc_ecc_make_pub(&key, NULL), expected);
+        ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+
+        if (i == 0) {
+            /* A late signing error still has a nonzero private scalar. */
+            outLen = 1;
+            ExpectIntEQ(wc_ecc_sign_hash(hash, sizeof(hash), sig, &outLen,
+                &rng, &key), WC_NO_ERR_TRACE(BUFFER_E));
+            ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+
+            /* A valid public point belonging to another private key fails
+             * only after the callback reads this key's private scalar. */
+            ExpectIntEQ(mp_copy(peer.pubkey.x, key.pubkey.x), MP_OKAY);
+            ExpectIntEQ(mp_copy(peer.pubkey.y, key.pubkey.y), MP_OKAY);
+            ExpectIntEQ(wc_ecc_check_key(&key),
+                WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+            ExpectIntEQ(mp_iszero(key.ku), MP_YES);
+        }
+        wc_ecc_free(&key);
+    }
+
+    wc_ecc_free(&peer);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    if (!registered) {
+        wc_CracenCleanup();
+    }
+#endif
+    return EXPECT_RESULT();
+}
 
 /* Testing deterministic signing with a digest length that does not match the
  * hash type. */

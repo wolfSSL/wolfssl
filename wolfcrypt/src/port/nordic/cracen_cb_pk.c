@@ -184,8 +184,13 @@ static int cracen_ecc_hash(CracenEcc* e, const byte* hash, word32 hashLen,
     if (hashLen * 8 > orderBits)
         hashLen = (orderBits + 7) / 8;
     ret = mp_read_unsigned_bin(&e->t, hash, hashLen);
-    if (ret == 0 && hashLen * 8 > orderBits && (orderBits & 7) != 0)
+    if (ret == 0 && hashLen * 8 > orderBits && (orderBits & 7) != 0) {
+#if defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH)
+        mp_rshb(&e->t, (int)(8 - (orderBits & 7)));
+#else
         ret = mp_rshb(&e->t, (int)(8 - (orderBits & 7)));
+#endif
+    }
     if (ret == 0)
         ret = cracen_mp_be(&e->t, out, e->c.sz);
     return ret;
@@ -231,8 +236,10 @@ static int cracen_ecc_pub(CracenEcc* e, ecc_key* key, byte* qx, byte* qy)
         byte d[WC_CRACEN_ECC_MAX_SZ];
 
         if (mp_iszero(ecc_get_k(key)))
-            return ECC_PRIV_KEY_E;
-        ret = cracen_mp_be(ecc_get_k(key), d, e->c.sz);
+            ret = ECC_PRIV_KEY_E;
+        else
+            ret = cracen_mp_be(ecc_get_k(key), d, e->c.sz);
+        ecc_put_k(key);
         if (ret == 0)
             ret = wc_CracenHw_EccPtMul(&e->c, d, e->gx, e->gy, qx, qy, 1);
         if (ret == 0)
@@ -334,6 +341,7 @@ static int cracen_ecdh(wc_CryptoInfo* info)
         ret = ECC_PRIV_KEY_E;
     if (ret == 0)
         ret = cracen_mp_be(ecc_get_k(priv), d, e->c.sz);
+    ecc_put_k(priv);
     if (ret == 0)
         ret = cracen_ecc_pub(e, pub, qx, qy);
     if (ret == 0)
@@ -400,6 +408,7 @@ static int cracen_ecdsa_sign(wc_CryptoInfo* info)
         ret = ECC_PRIV_KEY_E;
     if (ret == 0)
         ret = cracen_mp_be(ecc_get_k(key), d, e->c.sz);
+    ecc_put_k(key);
     if (ret == 0)
         ret = cracen_ecc_hash(e, in, inlen, h);
     if (ret == 0)
@@ -499,6 +508,7 @@ static int cracen_ecc_make_pub(wc_CryptoInfo* info)
         ret = ECC_PRIV_KEY_E;
     if (ret == 0)
         ret = cracen_mp_be(ecc_get_k(key), d, e->c.sz);
+    ecc_put_k(key);
     if (ret == 0) {
         ret = wc_CracenHw_EccPtMul(&e->c, d, e->gx, e->gy, out + 1,
             out + 1 + e->c.sz, 1);
@@ -571,6 +581,7 @@ static int cracen_ecc_check_pub(wc_CryptoInfo* info)
                 ret = ECC_PRIV_KEY_E;
             }
         }
+        ecc_put_k(key);
     }
 
     ForceZero(d, sizeof(d));
@@ -1147,12 +1158,15 @@ static int cracen_ed25519_verify(wc_Sha512* sha, wc_CryptoInfo* info)
     return ret;
 }
 
-static int cracen_ed25519(wc_CryptoInfo* info)
+static int cracen_ed25519(wc_CryptoInfo* info, ed25519_key* key)
 {
     int ret;
-    WC_DECLARE_VAR(sha, wc_Sha512, 1, NULL);
+    WC_DECLARE_VAR(sha, wc_Sha512, 1, key ? key->heap : NULL);
 
-    WC_ALLOC_VAR_EX(sha, wc_Sha512, 1, NULL, DYNAMIC_TYPE_HASHES,
+    if (key == NULL)
+        return BAD_FUNC_ARG;
+
+    WC_ALLOC_VAR_EX(sha, wc_Sha512, 1, key->heap, DYNAMIC_TYPE_HASHES,
         return MEMORY_E);
     switch (info->pk.type) {
         case WC_PK_TYPE_ED25519_KEYGEN:
@@ -1171,7 +1185,7 @@ static int cracen_ed25519(wc_CryptoInfo* info)
             ret = CRACEN_UNAVAILABLE;
             break;
     }
-    WC_FREE_VAR_EX(sha, NULL, DYNAMIC_TYPE_HASHES);
+    WC_FREE_VAR_EX(sha, key->heap, DYNAMIC_TYPE_HASHES);
     return ret;
 }
 #endif /* HAVE_ED25519 */
@@ -1249,10 +1263,16 @@ int wc_CracenPk(wc_CryptoInfo* info)
 #endif
 #ifdef HAVE_ED25519
         case WC_PK_TYPE_ED25519_KEYGEN:
+            ret = cracen_ed25519(info, info->pk.ed25519kg.key);
+            break;
         case WC_PK_TYPE_ED25519_MAKE_PUB:
+            ret = cracen_ed25519(info, info->pk.ed25519makepub.key);
+            break;
         case WC_PK_TYPE_ED25519_SIGN:
+            ret = cracen_ed25519(info, info->pk.ed25519sign.key);
+            break;
         case WC_PK_TYPE_ED25519_VERIFY:
-            ret = cracen_ed25519(info);
+            ret = cracen_ed25519(info, info->pk.ed25519verify.key);
             break;
 #endif
         default:
