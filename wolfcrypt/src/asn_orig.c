@@ -1023,6 +1023,8 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
             return ASN_DH_KEY_E;
         }
         if (DhGetOptionalQ(key, input, inOutIdx, paramsEnd) != 0) {
+            mp_clear(&key->p);
+            mp_clear(&key->g);
             return ASN_DH_KEY_E;
         }
         /* Skip the optional X9.42 j and validationParms. */

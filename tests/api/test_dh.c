@@ -202,6 +202,20 @@ int test_wc_DhKeyDecode_x942_q(void)
         0x02, 0x08, 0x4F, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
         0x03, 0x04, 0x00, 0x02, 0x01, 0x05
     };
+#ifndef WOLFSSL_ASN_INT_LEAD_0_ANY
+    /* SubjectPublicKeyInfo, dhKeyAgreement { p, g, q }, q badly encoded. */
+    static const byte spkiBadQ[] = {
+        0x30, 0x34,
+        0x30, 0x2C,
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x03, 0x01,
+        0x30, 0x1F,
+        0x02, 0x10, 0x5B, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                    0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x02, 0x01, 0x02,
+        0x02, 0x08, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x03, 0x04, 0x00, 0x02, 0x01, 0x05
+    };
+#endif
 #endif
 
     XMEMSET(&key, 0, sizeof(key));
@@ -286,6 +300,18 @@ int test_wc_DhKeyDecode_x942_q(void)
     ExpectIntEQ(key.q.used, 0);
     wc_FreeDhKey(&key);
 
+#ifndef WOLFSSL_ASN_INT_LEAD_0_ANY
+    /* A key with a bad q is not left loaded without it. */
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    idx = 0;
+    ExpectIntLT(wc_DhKeyDecode(spkiBadQ, &idx, &key, sizeof(spkiBadQ)), 0);
+    ExpectIntEQ(key.p.used, 0);
+    ExpectIntEQ(key.g.used, 0);
+    ExpectIntEQ(key.q.used, 0);
+    wc_FreeDhKey(&key);
+#endif
+
     XMEMSET(&key, 0, sizeof(key));
     ExpectIntEQ(wc_InitDhKey(&key), 0);
     idx = 0;
@@ -303,7 +329,8 @@ int test_wc_DhKeyDecode_x942_safe_prime_keygen(void)
     EXPECT_DECLS;
 #if !defined(NO_DH) && !defined(NO_ASN) && \
     defined(HAVE_PUBLIC_FFDHE) && defined(HAVE_FFDHE_2048) && \
-    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_KCAPI_DH)
     DhKey  key;
     WC_RNG rng;
     const DhParams* params = NULL;
@@ -353,7 +380,8 @@ int test_wc_DhKeyDecode_x942_agree(void)
 {
     EXPECT_DECLS;
 #if !defined(NO_DH) && !defined(NO_ASN) && !defined(NO_FILESYSTEM) && \
-    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_KCAPI_DH)
     DhKey  key;
     WC_RNG rng;
     XFILE  fp = XBADFILE;
@@ -1481,7 +1509,8 @@ int test_wc_DhGenerateKeyPair_CheckDhLN(void)
  * wc_DhGeneratePublic would (correctly) reject the generated key. */
 #if !defined(NO_DH) && !defined(WOLFSSL_VALIDATE_DH_KEYGEN) && \
     defined(HAVE_PUBLIC_FFDHE) && defined(HAVE_FFDHE_2048) && \
-    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_KCAPI_DH)
     DhKey key;
     WC_RNG rng;
     const DhParams* params = NULL;
