@@ -1384,6 +1384,7 @@ enum {
                         return ret;
                     }
                     #define XSNPRINTF wc_c89_snprintf
+                    #define WC_XSNPRINTF_IS_C89_FALLBACK
                 #endif
             #else
                 #ifndef NO_STDIO_FILESYSTEM

@@ -16960,6 +16960,12 @@ int GetFormattedTime_ex(void* currTime, byte* buf, word32 len, byte format)
             WOLFSSL_MSG("buffer for GetFormattedTime is too short.");
             return BUFFER_E;
         }
+    #ifdef WC_XSNPRINTF_IS_C89_FALLBACK
+        /* XSNPRINTF can't truncate: the year has to fit in 2 digits. */
+        if ((year < 0) || (year > 99)) {
+            return BUFFER_E;
+        }
+    #endif
         ret = XSNPRINTF((char*)buf, len,
                         "%02d%02d%02d%02d%02d%02dZ", year, mon, day,
                         hour, mini, sec);
@@ -16976,6 +16982,12 @@ int GetFormattedTime_ex(void* currTime, byte* buf, word32 len, byte format)
             WOLFSSL_MSG("buffer for GetFormattedTime is too short.");
             return BUFFER_E;
         }
+    #ifdef WC_XSNPRINTF_IS_C89_FALLBACK
+        /* XSNPRINTF can't truncate: the year has to fit in 4 digits. */
+        if ((year < 0) || (year > 9999)) {
+            return BUFFER_E;
+        }
+    #endif
         ret = XSNPRINTF((char*)buf, len,
                         "%4d%02d%02d%02d%02d%02dZ", year, mon, day,
                         hour, mini, sec);
