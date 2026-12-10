@@ -26915,8 +26915,6 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         }
     #endif /* !NO_SKID */
 
-        /* GetCA() returns NULL when cm is NULL. A restore that passes no
-         * certificate manager does not touch a live signer. */
         if (!cert->selfIssued || (verify != NO_VERIFY && type != CA_TYPE &&
                                                    type != TRUSTED_PEER_TYPE)) {
             cert->ca = NULL;

@@ -1262,6 +1262,7 @@ static int cm_check_ca_key_sz(WOLFSSL_CERT_MANAGER* cm, word32 keyOID,
 {
     int ret = 0;
 
+    (void)cm;
     (void)pubKeySize;
 
     switch (keyOID) {
@@ -1823,8 +1824,6 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte* derBuf,
          * still uses it. The saved path length, issuer key hash, and
          * authority key identifier are applied after this parse. */
         ret = ParseCert(cert, CA_TYPE, NO_VERIFY, NULL);
-        /* MakeSigner() returns NULL only when the allocation fails. The
-         * public tests do not fail that allocation. */
         if ((ret == 0) && ((signer = MakeSigner(cm->heap)) == NULL)) {
             ret = MEMORY_E;
         }
@@ -1849,8 +1848,6 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte* derBuf,
         FreeDecodedCert(cert);
     }
 
-    /* signer is set only after the parse succeeds. A later step can still
-     * fail, and then this free runs. */
     if ((ret != 0) && (signer != NULL)) {
         FreeSigner(signer, cm->heap);
         signer = NULL;
@@ -2308,9 +2305,8 @@ static int cm_restore_field_rows(WOLFSSL_CERT_MANAGER* cm,
             Signer* signer = NULL;
 
             ret = cm_restore_signer(cm, &current, end, &signer);
-            /* continue re-checks the loop condition with ret set. */
             if (ret != 0) {
-                continue;
+                break;
             }
         #ifndef NO_SKID
             if (HashSigner(signer->subjectKeyIdHash) != (word32)i)
@@ -2321,7 +2317,7 @@ static int cm_restore_field_rows(WOLFSSL_CERT_MANAGER* cm,
                 WOLFSSL_MSG("Signer is in the wrong row");
                 FreeSigner(signer, cm->heap);
                 ret = PARSE_ERROR;
-                continue;
+                break;
             }
         #if defined(WOLFSSL_RENESAS_TSIP_TLS) || \
             defined(WOLFSSL_RENESAS_FSPSM_TLS)
