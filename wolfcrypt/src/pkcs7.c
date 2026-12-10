@@ -170,6 +170,7 @@ struct PKCS7State {
     wc_HashAlg  hashAlg;
     enum wc_HashType hashType;
     int   cntIdfCnt; /* count of in-definite length in content info */
+    int   stage7EndCnt; /* enclosing indefinite wrappers left at stage 7 */
 
     /* stack variables to store for when returning */
     word32 varOne;
@@ -220,6 +221,8 @@ struct PKCS7State {
     WC_BITFIELD indefContent:1; /* encryptedContent is fragmented */
     WC_BITFIELD certSetOverflow:1; /* certs set exceeds MAX_PKCS7_CERTS */
     WC_BITFIELD hashCopied:1; /* hashCopy holds this message's caller hash */
+    WC_BITFIELD emptyMismatch:1; /* empty eContent with caller content, seen
+                                  * while provisionally degenerate */
 };
 
 
@@ -315,6 +318,8 @@ static void wc_PKCS7_ResetStream(wc_PKCS7* pkcs7)
         pkcs7->stream->certSetOverflow = 0;
         pkcs7->stream->hashCopied   = 0;
         pkcs7->stream->cntIdfCnt    = 0;
+        pkcs7->stream->stage7EndCnt = 0;
+        pkcs7->stream->emptyMismatch = 0;
         pkcs7->stream->currContIdx  = 0;
         pkcs7->stream->currContSz   = 0;
         pkcs7->stream->currContRmnSz= 0;
@@ -8018,6 +8023,8 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     #else
                 /* the bundle has indefinite length encoding */
                 pkcs7->stream->indefLen = 1;
+                /* the ContentInfo end of contents octets */
+                pkcs7->stream->stage7EndCnt = 1;
 
     #endif /* NO_PKCS7_STREAM */
             }
@@ -8048,6 +8055,10 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                         NO_USER_CHECK) < 0)
                 ret = ASN_PARSE_E;
             if (ret == 0) {
+            #ifndef NO_PKCS7_STREAM
+                if (length == 0)
+                    pkcs7->stream->stage7EndCnt++;
+            #endif
                 ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
             }
 
@@ -8056,6 +8067,10 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                         NO_USER_CHECK) < 0)
                 ret = ASN_PARSE_E;
             if (ret == 0) {
+            #ifndef NO_PKCS7_STREAM
+                if (length == 0)
+                    pkcs7->stream->stage7EndCnt++;
+            #endif
                 ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
             }
         #ifndef NO_PKCS7_STREAM
@@ -8544,11 +8559,18 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 pkcs7->content   = pkcs7->contentDynamic;
             }
             else if (keepContent && pkcs7->stream->contentSz == 0 &&
-                     pkcs7->content != NULL && !pkcs7->stream->degenerate) {
+                     pkcs7->content != NULL) {
                 /* Empty embedded eContent does not match caller-supplied
                  * content. */
-                ret = SIG_VERIFY_E;
-                break;
+                if (!pkcs7->stream->degenerate) {
+                    ret = SIG_VERIFY_E;
+                    break;
+                }
+                /* An empty digestAlgorithms only suggests a bundle without
+                 * signers, which is rejected with PKCS7_NO_SIGNER_E once
+                 * signerInfos is seen to be empty. Checked again there in
+                 * case it is not. */
+                pkcs7->stream->emptyMismatch = 1;
             }
 
             /* expect data length to be enough to check set and seq of certs,
@@ -9274,6 +9296,11 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             #ifndef NO_PKCS7_STREAM
                 pkcs7->stream->degenerate = (degenerate != 0);
                 certSetOverflow = pkcs7->stream->certSetOverflow;
+                /* There is a signer after all, so the empty eContent does
+                 * not match the content from the caller. */
+                if (!degenerate && pkcs7->stream->emptyMismatch) {
+                    ret = SIG_VERIFY_E;
+                }
             #endif
             }
 
@@ -9334,7 +9361,8 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
              * zero's should exist at the end of the bundle.
              */
             if (pkcs7->stream->indefLen == 1) {
-                pkcs7->stream->expected = (word32)length + 3 * ASN_INDEF_END_SZ;
+                pkcs7->stream->expected = (word32)length +
+                    (word32)pkcs7->stream->stage7EndCnt * ASN_INDEF_END_SZ;
             }
             else  {
                 pkcs7->stream->expected = (word32)length;
@@ -9446,12 +9474,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             /* make sure that terminating zero's follow */
             if ((ret == WC_NO_ERR_TRACE(PKCS7_SIGNEEDS_CHECK) || ret >= 0) &&
                     pkcs7->stream->indefLen == 1) {
-                if (idx + (3 * ASN_INDEF_END_SZ) > pkiMsg2Sz) {
+                word32 endSz = (word32)pkcs7->stream->stage7EndCnt *
+                    ASN_INDEF_END_SZ;
+                if (idx + endSz > pkiMsg2Sz) {
                     ret = ASN_PARSE_E;
                 }
                 else {
                     word32 i;
-                    for (i = 0; i < 3 * ASN_INDEF_END_SZ; i++) {
+                    for (i = 0; i < endSz; i++) {
                         if (pkiMsg2[idx + i] != 0) {
                             ret = ASN_PARSE_E;
                             break;
