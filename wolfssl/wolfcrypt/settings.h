@@ -5801,6 +5801,18 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #define NO_SESSION_CACHE_REF
 #endif
 
+/* Default to on-demand session certificate DER in small-stack builds.
+ * Cache persistence requires inline DER. Legacy cache handles borrow
+ * certificate storage instead of owning a DER reference. */
+#if defined(SESSION_CERTS) && !defined(WOLFSSL_NO_DYNAMIC_SESSION_CERTS) && \
+    !defined(NO_CERTS) && !defined(NO_ASN) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(PERSIST_SESSION_CACHE) && !defined(WOLFSSL_LINUXKM) && \
+    defined(NO_SESSION_CACHE_REF) && \
+    (defined(WOLFSSL_SMALL_STACK) || defined(WOLFSSL_DYNAMIC_SESSION_CERTS))
+    #define WOLFSSL_SESSION_CERTS_DYNAMIC_REQUESTED
+#endif
+
 /* (D)TLS v1.3 requires 64-bit number wrappers as does XMSS and LMS. */
 #if defined(WOLFSSL_TLS13) || defined(WOLFSSL_DTLS_DROP_STATS) || \
     (defined(WOLFSSL_HAVE_XMSS) && (!defined(WOLFSSL_XMSS_MAX_HEIGHT) || \

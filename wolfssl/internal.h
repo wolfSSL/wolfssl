@@ -5405,18 +5405,38 @@ typedef union Digest {
 } Digest;
 #endif
 
-/* Static x509 buffer */
 typedef struct x509_buffer {
     int  length;                  /* actual size */
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    DerBuffer* der;
+    byte exposed;
+#else
     byte buffer[MAX_X509_SIZE];   /* max static cert size */
+#endif
 } x509_buffer;
 
+static WC_INLINE const byte* SessionCertData(const x509_buffer* cert)
+{
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    return cert->der != NULL ? cert->der->buffer : NULL;
+#else
+    return cert->buffer;
+#endif
+}
 
-/* wolfSSL X509_CHAIN, for no dynamic memory SESSION_CACHE */
 struct WOLFSSL_X509_CHAIN {
     int         count;                    /* total number in chain */
-    x509_buffer certs[MAX_CHAIN_DEPTH];   /* only allow max depth 4 for now */
+    x509_buffer certs[MAX_CHAIN_DEPTH];
 };
+
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+WOLFSSL_LOCAL int StoreSessionCert(x509_buffer* cert, const byte* der,
+    word32 length, void* heap);
+WOLFSSL_LOCAL int ShareSessionCert(x509_buffer* cert,
+    const x509_buffer* source);
+WOLFSSL_LOCAL byte* WritableSessionCert(x509_buffer* cert);
+WOLFSSL_LOCAL void FreeSessionCertChain(WOLFSSL_X509_CHAIN* chain);
+#endif
 
 typedef enum WOLFSSL_SESSION_TYPE {
     WOLFSSL_SESSION_TYPE_UNKNOWN,
@@ -5557,7 +5577,7 @@ struct WOLFSSL_SESSION {
     byte               alpnHash[TICKET_BINDING_HASH_SZ]; /* ALPN at issue */
 #endif /* HAVE_ALPN */
 
-#ifdef SESSION_CERTS
+#if defined(SESSION_CERTS) && !defined(WOLFSSL_SESSION_CERTS_DYNAMIC)
     WOLFSSL_X509_CHAIN chain;             /* peer cert chain, static  */
     #ifdef WOLFSSL_ALT_CERT_CHAINS
     WOLFSSL_X509_CHAIN altChain;          /* peer alt cert chain, static */
@@ -5582,6 +5602,13 @@ struct WOLFSSL_SESSION {
     /* Peer certificate to hold a renegotiation of a resumption to. */
     byte               scrPeerCertState;  /* enum ScrPeerCertState */
     byte               scrPeerCertHash[KEYID_SIZE];
+#endif
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    /* Copied separately by wolfSSL_DupSessionEx. */
+    WOLFSSL_X509_CHAIN chain;
+    #ifdef WOLFSSL_ALT_CERT_CHAINS
+    WOLFSSL_X509_CHAIN altChain;
+    #endif
 #endif
 };
 

@@ -752,6 +752,28 @@ static int test_alt_chain_connect(const char* chainFile, const char* keyFile,
     #ifdef WOLFSSL_ALT_CERT_CHAINS
         ExpectIntEQ(wolfSSL_is_peer_alt_cert_chain(ssl_c), 1);
     #endif
+    #if defined(WOLFSSL_SESSION_CERTS_DYNAMIC) && defined(WOLFSSL_ALT_CERT_CHAINS)
+        if (EXPECT_SUCCESS()) {
+            WOLFSSL_X509_CHAIN* primary = wolfSSL_get_peer_chain(ssl_c);
+            WOLFSSL_X509_CHAIN* alt = wolfSSL_get_peer_alt_chain(ssl_c);
+            int i;
+
+            ExpectNotNull(primary);
+            ExpectNotNull(alt);
+            ExpectIntEQ(wolfSSL_get_chain_count(primary), 4);
+            ExpectIntEQ(wolfSSL_get_chain_count(alt), 3);
+            for (i = 0; i < wolfSSL_get_chain_count(alt); i++) {
+                int j;
+
+                ExpectIntGT(wolfSSL_get_chain_length(alt, i), 0);
+                for (j = 0; j < wolfSSL_get_chain_count(primary); j++) {
+                    if (alt->certs[i].der == primary->certs[j].der)
+                        break;
+                }
+                ExpectIntLT(j, wolfSSL_get_chain_count(primary));
+            }
+        }
+    #endif
     }
     else {
         ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -6682,16 +6704,94 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void)
     ExpectNotNull(sess = wolfSSL_SESSION_new());
     if (EXPECT_SUCCESS()) {
         for (i = 0; i < MAX_CHAIN_DEPTH; i++) {
+        #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+            ExpectIntEQ(wc_AllocDer(&sess->chain.certs[i].der,
+                sizeof_server_cert_der_2048, CERT_TYPE, sess->heap), 0);
+            if (!EXPECT_SUCCESS())
+                break;
+            XMEMCPY(sess->chain.certs[i].der->buffer, server_cert_der_2048,
+                (size_t)sizeof_server_cert_der_2048);
+        #else
             XMEMCPY(sess->chain.certs[i].buffer, server_cert_der_2048,
                 (size_t)sizeof_server_cert_der_2048);
+        #endif
             sess->chain.certs[i].length = sizeof_server_cert_der_2048;
+            sess->chain.count++;
         }
-        sess->chain.count = MAX_CHAIN_DEPTH;
     }
     ExpectNotNull(peer = wolfSSL_SESSION_get0_peer(sess));
     ExpectNotNull(der = wolfSSL_X509_get_der(peer, &derSz));
     ExpectIntEQ(derSz, sizeof_server_cert_der_2048);
     ExpectBufEQ(der, server_cert_der_2048, sizeof_server_cert_der_2048);
+
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL_SESSION* copy = wolfSSL_SESSION_dup(sess);
+        WOLFSSL_X509_CHAIN* chain = wolfSSL_SESSION_get_peer_chain(copy);
+        WOLFSSL_X509_CHAIN* original = wolfSSL_SESSION_get_peer_chain(sess);
+        byte* writable = NULL;
+
+        ExpectNotNull(copy);
+    #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+        if (EXPECT_SUCCESS())
+            ExpectPtrEq(chain->certs[0].der, original->certs[0].der);
+    #endif
+        ExpectIntEQ(wolfSSL_get_chain_count(chain), MAX_CHAIN_DEPTH);
+        ExpectIntEQ(wolfSSL_get_chain_length(chain, MAX_CHAIN_DEPTH - 1),
+            sizeof_server_cert_der_2048);
+        ExpectNotNull(writable = wolfSSL_get_chain_cert(chain, 0));
+        if (EXPECT_SUCCESS()) {
+            byte first = writable[0];
+
+            writable[0] ^= 1;
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+            {
+                WOLFSSL_SESSION* snapshot = wolfSSL_SESSION_dup(copy);
+                WOLFSSL_X509_CHAIN* snapChain =
+                    wolfSSL_SESSION_get_peer_chain(snapshot);
+
+                ExpectNotNull(snapshot);
+                if (EXPECT_SUCCESS()) {
+                    ExpectPtrNE(snapChain->certs[0].der, chain->certs[0].der);
+                    ExpectBufEQ(SessionCertData(&snapChain->certs[0]), writable,
+                        sizeof_server_cert_der_2048);
+                }
+                wolfSSL_SESSION_free(snapshot);
+            }
+#endif
+            ExpectBufEQ(wolfSSL_get_chain_cert(original, 0),
+                server_cert_der_2048, sizeof_server_cert_der_2048);
+            ExpectPtrNE(writable, wolfSSL_get_chain_cert(original, 0));
+            writable[0] = first;
+        }
+        wolfSSL_SESSION_free(sess);
+        sess = copy;
+        ExpectBufEQ(wolfSSL_get_chain_cert(chain, MAX_CHAIN_DEPTH - 1),
+            server_cert_der_2048, sizeof_server_cert_der_2048);
+    }
+
+#ifdef HAVE_EXT_CACHE
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL_SESSION* decoded = NULL;
+        WOLFSSL_X509_CHAIN* chain;
+        unsigned char* encoded = NULL;
+        const unsigned char* cursor;
+        int encodedSz;
+
+        sess->chain.certs[MAX_CHAIN_DEPTH - 1].length = 0;
+        ExpectIntGT(encodedSz = wolfSSL_i2d_SSL_SESSION(sess, &encoded), 0);
+        cursor = encoded;
+        ExpectNotNull(decoded = wolfSSL_d2i_SSL_SESSION(NULL, &cursor,
+            encodedSz));
+        chain = wolfSSL_SESSION_get_peer_chain(decoded);
+        ExpectIntEQ(wolfSSL_get_chain_count(chain), MAX_CHAIN_DEPTH);
+        ExpectBufEQ(wolfSSL_get_chain_cert(chain, 0), server_cert_der_2048,
+            sizeof_server_cert_der_2048);
+        ExpectNull(wolfSSL_get_chain_cert(chain, MAX_CHAIN_DEPTH - 1));
+        ExpectIntEQ(wolfSSL_get_chain_length(chain, MAX_CHAIN_DEPTH - 1), 0);
+        XFREE(encoded, NULL, DYNAMIC_TYPE_OPENSSL);
+        wolfSSL_SESSION_free(decoded);
+    }
+#endif
 
     wolfSSL_SESSION_free(sess);
 #endif

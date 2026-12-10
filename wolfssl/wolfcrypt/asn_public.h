@@ -277,10 +277,14 @@ enum Ctc_Misc {
  * (WOLFSSL_COPY_CERT, WOLFSSL_COPY_KEY). The SSL then holds a reference to the
  * CTX's buffer instead of a copy of it. The count needs atomic operations or a
  * single-threaded build; without either, each SSL gets a copy. */
-#if (defined(WOLFSSL_COPY_CERT) || defined(WOLFSSL_COPY_KEY)) && \
+#if (defined(WOLFSSL_COPY_CERT) || defined(WOLFSSL_COPY_KEY) || \
+     defined(WOLFSSL_SESSION_CERTS_DYNAMIC_REQUESTED)) && \
     (defined(SINGLE_THREADED) || defined(WOLFSSL_ATOMIC_OPS)) && \
     !defined(NO_CERTS)
     #define WOLFSSL_DER_REFCOUNT
+    #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC_REQUESTED
+        #define WOLFSSL_SESSION_CERTS_DYNAMIC
+    #endif
 #endif
 
 /* DER buffer */
