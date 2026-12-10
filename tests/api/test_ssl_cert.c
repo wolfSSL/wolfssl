@@ -7458,6 +7458,7 @@ int test_ssl_cert_decision_coverage(void)
     defined(WOLFSSL_PEM_TO_DER) && !defined(IGNORE_KEY_EXTENSIONS) && \
     !defined(WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY) && \
     !defined(NO_SHA256) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
     (defined(WOLFSSL_TLS13) || !defined(WOLFSSL_NO_TLS12))
 #define TEST_LEAF_ERRS_MAX 4
 /* Error as seen by the verify callback. GetX509Error() is library-internal and
@@ -7700,6 +7701,7 @@ int test_wolfSSL_leaf_cert_errors_all_reported(void)
     defined(WOLFSSL_PEM_TO_DER) && !defined(IGNORE_KEY_EXTENSIONS) && \
     !defined(WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY) && \
     !defined(NO_SHA256) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
     (defined(WOLFSSL_TLS13) || !defined(WOLFSSL_NO_TLS12))
 #ifdef WOLFSSL_TLS13
     ExpectIntEQ(test_leaf_errs_run(wolfTLSv1_3_client_method,
