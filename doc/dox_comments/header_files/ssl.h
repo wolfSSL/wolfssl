@@ -14314,6 +14314,153 @@ int wolfSSL_CTX_set1_sigalgs_cert_list(WOLFSSL_CTX* ctx, const char* list);
 */
 int wolfSSL_set1_sigalgs_cert_list(WOLFSSL* ssl, const char* list);
 
+/*!
+    \brief Asks the peer for signed certificate timestamps (RFC 6962) on
+    SSL objects created from this context. A client sends the request in its
+    ClientHello. A TLS 1.3 server sends it in its CertificateRequest, asking
+    the client to present SCTs with its certificate. Read the peer's list
+    with wolfSSL_get0_signed_cert_timestamp_list().
+
+    \return WOLFSSL_SUCCESS upon success.
+    \return WOLFSSL_FAILURE when ctx is NULL.
+
+    \param ctx pointer to a SSL context, created with wolfSSL_CTX_new().
+
+    _Example_
+    \code
+    wolfSSL_CTX_enable_signed_cert_timestamps(ctx);
+    \endcode
+
+    \sa wolfSSL_enable_signed_cert_timestamps
+    \sa wolfSSL_get0_signed_cert_timestamp_list
+*/
+int wolfSSL_CTX_enable_signed_cert_timestamps(WOLFSSL_CTX* ctx);
+
+/*!
+    \brief Asks the peer for signed certificate timestamps (RFC 6962). See
+    wolfSSL_CTX_enable_signed_cert_timestamps(). wolfSSL_set_SSL_CTX() takes
+    this setting from the new context.
+
+    \return WOLFSSL_SUCCESS upon success.
+    \return WOLFSSL_FAILURE when ssl is NULL.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+
+    _Example_
+    \code
+    wolfSSL_enable_signed_cert_timestamps(ssl);
+    \endcode
+
+    \sa wolfSSL_CTX_enable_signed_cert_timestamps
+    \sa wolfSSL_get0_signed_cert_timestamp_list
+*/
+int wolfSSL_enable_signed_cert_timestamps(WOLFSSL* ssl);
+
+/*!
+    \brief Sets the SignedCertificateTimestampList (RFC 6962) presented with
+    the certificate when the peer asks for it: by a server in its TLS 1.2
+    ServerHello or TLS 1.3 Certificate, and by a TLS 1.3 client in its
+    Certificate. The bytes are copied and sent as is; wolfSSL checks their
+    framing only. Set it with the certificate, before creating SSL objects
+    from the context.
+
+    Returns non-zero for success and zero for failure, as BoringSSL's
+    function of this name does.
+
+    \return WOLFSSL_SUCCESS upon success.
+    \return WOLFSSL_FAILURE when ctx or list is NULL, when sz is 0, when the
+    list is malformed or larger than WOLFSSL_MAX_SCT_LIST_SZ, or when the copy
+    cannot be allocated.
+
+    \param ctx pointer to a SSL context, created with wolfSSL_CTX_new().
+    \param list SignedCertificateTimestampList bytes, including the outer
+    two-byte list length.
+    \param sz length of list in bytes.
+
+    _Example_
+    \code
+    if (wolfSSL_CTX_set_signed_cert_timestamp_list(ctx, sctList, sctListSz)
+            != WOLFSSL_SUCCESS) {
+        // list rejected
+    }
+    \endcode
+
+    \sa wolfSSL_set_signed_cert_timestamp_list
+    \sa wolfSSL_signed_cert_timestamp_requested
+*/
+int wolfSSL_CTX_set_signed_cert_timestamp_list(WOLFSSL_CTX* ctx,
+        const unsigned char* list, size_t sz);
+
+/*!
+    \brief Sets the SignedCertificateTimestampList for one SSL object, in
+    place of the context's. May be called from an SNI or certificate setup
+    callback. On failure the earlier list is kept. wolfSSL_set_SSL_CTX()
+    drops this list, as the new context's certificate replaces the object's.
+    See wolfSSL_CTX_set_signed_cert_timestamp_list().
+
+    \return WOLFSSL_SUCCESS upon success.
+    \return WOLFSSL_FAILURE when ssl or list is NULL, when sz is 0, when the
+    list is malformed or larger than WOLFSSL_MAX_SCT_LIST_SZ, or when the copy
+    cannot be allocated.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+    \param list SignedCertificateTimestampList bytes.
+    \param sz length of list in bytes.
+
+    _Example_
+    \code
+    wolfSSL_set_signed_cert_timestamp_list(ssl, sctList, sctListSz);
+    \endcode
+
+    \sa wolfSSL_CTX_set_signed_cert_timestamp_list
+*/
+int wolfSSL_set_signed_cert_timestamp_list(WOLFSSL* ssl,
+        const unsigned char* list, size_t sz);
+
+/*!
+    \brief Returns the SignedCertificateTimestampList the peer sent, without
+    copying it. The list is owned by the SSL object and released by
+    wolfSSL_clear() and wolfSSL_free(). Only its framing is checked; verifying
+    the timestamps is left to the application.
+
+    \return length of the list in bytes, 0 when the peer sent none.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+    \param list receives a pointer to the list bytes. May be NULL.
+
+    _Example_
+    \code
+    const unsigned char* sct = NULL;
+    unsigned short sz = wolfSSL_get0_signed_cert_timestamp_list(ssl, &sct);
+    if (sz > 0) {
+        // validate sct against a log list
+    }
+    \endcode
+
+    \sa wolfSSL_enable_signed_cert_timestamps
+*/
+unsigned short wolfSSL_get0_signed_cert_timestamp_list(WOLFSSL* ssl,
+        const unsigned char** list);
+
+/*!
+    \brief Reports whether the peer asked this end for signed certificate
+    timestamps.
+
+    \return 1 when the peer sent the signed_certificate_timestamp request.
+    \return 0 when it did not, or ssl is NULL.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+
+    _Example_
+    \code
+    if (wolfSSL_signed_cert_timestamp_requested(ssl)) {
+        // the peer asked for SCTs
+    }
+    \endcode
+
+    \sa wolfSSL_set_signed_cert_timestamp_list
+*/
+int wolfSSL_signed_cert_timestamp_requested(WOLFSSL* ssl);
 
 /*!
     \brief This function is called on the client side to enable the use

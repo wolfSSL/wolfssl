@@ -1472,7 +1472,19 @@ WOLFSSL_API int  wolfSSL_CTX_set1_sigalgs_cert_list(WOLFSSL_CTX* ctx,
 WOLFSSL_API int  wolfSSL_set1_sigalgs_cert_list(WOLFSSL* ssl,
                                                 const char* list);
 #endif /* WOLFSSL_TLS13 */
+#endif /* OPENSSL_EXTRA */
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+WOLFSSL_API int wolfSSL_CTX_enable_signed_cert_timestamps(WOLFSSL_CTX* ctx);
+WOLFSSL_API int wolfSSL_enable_signed_cert_timestamps(WOLFSSL* ssl);
+WOLFSSL_API int wolfSSL_CTX_set_signed_cert_timestamp_list(WOLFSSL_CTX* ctx,
+        const unsigned char* list, size_t sz);
+WOLFSSL_API int wolfSSL_set_signed_cert_timestamp_list(WOLFSSL* ssl,
+        const unsigned char* list, size_t sz);
+WOLFSSL_API int wolfSSL_signed_cert_timestamp_requested(WOLFSSL* ssl);
+WOLFSSL_API unsigned short wolfSSL_get0_signed_cert_timestamp_list(
+        WOLFSSL* ssl, const unsigned char** list);
 #endif
+
 WOLFSSL_ABI WOLFSSL_API WOLFSSL* wolfSSL_new(WOLFSSL_CTX* ctx);
 WOLFSSL_API WOLFSSL_CTX* wolfSSL_get_SSL_CTX(const WOLFSSL* ssl);
 WOLFSSL_API WOLFSSL_X509_VERIFY_PARAM* wolfSSL_CTX_get0_param(WOLFSSL_CTX* ctx);

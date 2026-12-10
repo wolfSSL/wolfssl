@@ -769,6 +769,186 @@ int wolfSSL_set1_groups(WOLFSSL* ssl, int* groups, int count)
 #endif /* OPENSSL_EXTRA */
 #endif /* HAVE_SUPPORTED_CURVES */
 
+#ifdef HAVE_SIGNED_CERT_TIMESTAMP
+/* Ask the peer for signed certificate timestamps (RFC 6962): a client in its
+ * ClientHello, a TLS 1.3 server in its CertificateRequest.
+ *
+ * @param [in] ctx  SSL/TLS context object.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE when ctx is NULL.
+ */
+int wolfSSL_CTX_enable_signed_cert_timestamps(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL_ENTER("wolfSSL_CTX_enable_signed_cert_timestamps");
+
+    if (ctx == NULL)
+        return WOLFSSL_FAILURE;
+    ctx->sctRequest = 1;
+
+    return WOLFSSL_SUCCESS;
+}
+
+/* Ask the peer for signed certificate timestamps (RFC 6962).
+ *
+ * @param [in] ssl  SSL/TLS object.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE when ssl is NULL.
+ */
+int wolfSSL_enable_signed_cert_timestamps(WOLFSSL* ssl)
+{
+    WOLFSSL_ENTER("wolfSSL_enable_signed_cert_timestamps");
+
+    if (ssl == NULL)
+        return WOLFSSL_FAILURE;
+    ssl->options.sctRequest = 1;
+
+    return WOLFSSL_SUCCESS;
+}
+
+/* Check and copy an SCT list for a setter.
+ *
+ * @return  Copy of the list, or NULL when it is invalid or cannot be
+ *          allocated.
+ */
+static byte* SctListCopy(const unsigned char* list, size_t sz, void* heap)
+{
+    byte* copy;
+
+    if ((list == NULL) || (sz == 0) || (sz > WOLFSSL_MAX_SCT_LIST_SZ) ||
+            (TLSX_SCTS_CheckList(list, (word16)sz) != 0)) {
+        WOLFSSL_MSG("Bad signed certificate timestamp list");
+        return NULL;
+    }
+    copy = (byte*)XMALLOC(sz, heap, DYNAMIC_TYPE_TLSX);
+    if (copy != NULL)
+        XMEMCPY(copy, list, sz);
+    (void)heap;
+
+    return copy;
+}
+
+/* Set the SignedCertificateTimestampList (RFC 6962 Sect. 3.3) presented with
+ * the certificate. Set it with the certificate, before creating objects from
+ * the context.
+ *
+ * @param [in] ctx   SSL/TLS context object.
+ * @param [in] list  SignedCertificateTimestampList bytes, copied.
+ * @param [in] sz    Its length.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE on a bad argument, a malformed or oversized list,
+ *          or an allocation failure.
+ */
+int wolfSSL_CTX_set_signed_cert_timestamp_list(WOLFSSL_CTX* ctx,
+                                               const unsigned char* list,
+                                               size_t sz)
+{
+    byte* copy;
+
+    WOLFSSL_ENTER("wolfSSL_CTX_set_signed_cert_timestamp_list");
+
+    if (ctx == NULL)
+        return WOLFSSL_FAILURE;
+    copy = SctListCopy(list, sz, ctx->heap);
+    if (copy == NULL)
+        return WOLFSSL_FAILURE;
+
+    XFREE(ctx->sctList, ctx->heap, DYNAMIC_TYPE_TLSX);
+    ctx->sctList = copy;
+    ctx->sctListSz = (word16)sz;
+
+    return WOLFSSL_SUCCESS;
+}
+
+/* Set the SignedCertificateTimestampList presented by this object, in place
+ * of the context's.
+ *
+ * @param [in] ssl   SSL/TLS object.
+ * @param [in] list  SignedCertificateTimestampList bytes, copied.
+ * @param [in] sz    Its length.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE on a bad argument, a malformed or oversized list,
+ *          or an allocation failure.
+ */
+int wolfSSL_set_signed_cert_timestamp_list(WOLFSSL* ssl,
+                                           const unsigned char* list,
+                                           size_t sz)
+{
+    byte* copy;
+    byte* old;
+#ifndef NO_WOLFSSL_SERVER
+    word16 oldSz;
+#endif
+
+    WOLFSSL_ENTER("wolfSSL_set_signed_cert_timestamp_list");
+
+    if (ssl == NULL)
+        return WOLFSSL_FAILURE;
+    copy = SctListCopy(list, sz, ssl->heap);
+    if (copy == NULL)
+        return WOLFSSL_FAILURE;
+
+    old = ssl->sctList;
+#ifndef NO_WOLFSSL_SERVER
+    oldSz = ssl->sctListSz;
+#endif
+    ssl->sctList = copy;
+    ssl->sctListSz = (word16)sz;
+
+#ifndef NO_WOLFSSL_SERVER
+    /* Set from a callback after the ClientHello: answer the request now. On
+     * failure keep the old list. */
+    if (TLSX_SCTS_SetResponse(ssl) != 0) {
+        ssl->sctList = old;
+        ssl->sctListSz = oldSz;
+        XFREE(copy, ssl->heap, DYNAMIC_TYPE_TLSX);
+        return WOLFSSL_FAILURE;
+    }
+#endif
+
+    XFREE(old, ssl->heap, DYNAMIC_TYPE_TLSX);
+    return WOLFSSL_SUCCESS;
+}
+
+/* Whether the peer asked this end for signed certificate timestamps.
+ *
+ * @param [in] ssl  SSL/TLS object.
+ * @return  1 when the peer asked, 0 otherwise.
+ */
+int wolfSSL_signed_cert_timestamp_requested(WOLFSSL* ssl)
+{
+    WOLFSSL_ENTER("wolfSSL_signed_cert_timestamp_requested");
+
+    if (ssl == NULL)
+        return 0;
+
+    return ssl->sctRequested;
+}
+
+/* Get the SignedCertificateTimestampList the peer presented. The list is
+ * owned by ssl and freed by wolfSSL_clear() and wolfSSL_free(). Verifying the
+ * timestamps is left to the application.
+ *
+ * @param [in]  ssl   SSL/TLS object.
+ * @param [out] list  Set to the list, or NULL when the peer sent none.
+ * @return  Length of the list in bytes, 0 when there is none.
+ */
+unsigned short wolfSSL_get0_signed_cert_timestamp_list(WOLFSSL* ssl,
+                                                       const unsigned char**
+                                                       list)
+{
+    WOLFSSL_ENTER("wolfSSL_get0_signed_cert_timestamp_list");
+
+    if (list != NULL)
+        *list = NULL;
+    if ((ssl == NULL) || (ssl->peerSctList == NULL))
+        return 0;
+    if (list != NULL)
+        *list = ssl->peerSctList;
+
+    return ssl->peerSctListSz;
+}
+#endif /* HAVE_SIGNED_CERT_TIMESTAMP */
+
 /* Application-Layer Protocol Negotiation */
 #ifdef HAVE_ALPN
 
