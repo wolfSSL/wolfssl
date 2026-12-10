@@ -4192,7 +4192,7 @@ int test_SerialNumber0_RootCA(void)
         /* Test 2: End-entity cert with serial 0 should be rejected during
          * verify */
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm, eeSerial0File,
-                    WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(ASN_PARSE_E));
+                    WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E));
 
         /* Test 3: Normal end-entity cert signed by root CA with serial 0
          * should verify successfully */
@@ -6881,7 +6881,7 @@ int test_ParseCert_multi_valued_rdn(void)
     /* Negative: same certificate with the subject RDN's SET length reduced
      * so its third AttributeTypeAndValue sits after the SET ends, where
      * RDNSequence requires a SET. Parsing must stop at the SET boundary and
-     * reject it, not absorb the stray attribute into the RDN.
+     * reject it as a bad subject, not absorb the stray attribute into the RDN.
      *
      * Template parser only. The original parser retries an
      * AttributeTypeAndValue that lacks a SET header as a bare SEQUENCE, so
@@ -6896,7 +6896,7 @@ int test_ParseCert_multi_valued_rdn(void)
         bad[MV_RDN_SET_LEN_IDX] = 0x23;
         wc_InitDecodedCert(&cert, bad, (word32)sizeof(bad), NULL);
         ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
-            WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
         wc_FreeDecodedCert(&cert);
 
         /* Negative: first AttributeTypeAndValue SEQUENCE extended to hold
@@ -6908,7 +6908,7 @@ int test_ParseCert_multi_valued_rdn(void)
         bad[MV_RDN_AVA_LEN_IDX] = 0x09 + 2 + 0x16;
         wc_InitDecodedCert(&cert, bad, (word32)sizeof(bad), NULL);
         ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
-            WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
         wc_FreeDecodedCert(&cert);
     }
 #endif

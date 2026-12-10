@@ -30423,7 +30423,8 @@ static int test_wc_ParseCert_Error(void)
     DecodedCert decodedCert;
     int i;
 
-    /* Certificate data */
+    /* A failure inside the serial number returns ASN_CERT_SERIAL_E.
+     * A failure before that field returns ASN_PARSE_E. */
     const byte c0[] = { 0x30, 0x04, 0x30, 0x02, 0x02, 0x80, 0x00, 0x00};
     const byte c1[] = { 0x30, 0x04, 0x30, 0x04, 0x02, 0x80, 0x00, 0x00};
     const byte c2[] = { 0x30, 0x06, 0x30, 0x04, 0x02, 0x80, 0x00, 0x00};
@@ -30440,10 +30441,10 @@ static int test_wc_ParseCert_Error(void)
 
     #define INIT_TEST_DATA(i,x,y) \
         t[i].c = x; t[i].cSz = sizeof(x); t[i].expRet = y
-    INIT_TEST_DATA(0, c0, WC_NO_ERR_TRACE(ASN_PARSE_E) );
+    INIT_TEST_DATA(0, c0, WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E) );
     INIT_TEST_DATA(1, c1, WC_NO_ERR_TRACE(ASN_PARSE_E) );
-    INIT_TEST_DATA(2, c2, WC_NO_ERR_TRACE(ASN_PARSE_E) );
-    INIT_TEST_DATA(3, c3, WC_NO_ERR_TRACE(ASN_PARSE_E) );
+    INIT_TEST_DATA(2, c2, WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E) );
+    INIT_TEST_DATA(3, c3, WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E) );
     INIT_TEST_DATA(4, c4, WC_NO_ERR_TRACE(ASN_PARSE_E) );
     #undef INIT_TEST_DATA
 

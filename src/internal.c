@@ -17607,6 +17607,16 @@ static void* GetChainVerifyCtx(const WOLFSSL* ssl)
 #else
 #define UsingChainVerifyCb(ssl) 0
 #endif /* WOLFSSL_CHAIN_VERIFY_CB */
+/* A certificate whose encoding is wrong. The verify callback cannot accept
+ * it. The specific codes are the same class as ASN_PARSE_E. */
+#define WOLFSSL_CERT_STRUCT_ERR(err) ( \
+    ((err) == WC_NO_ERR_TRACE(ASN_PARSE_E)) || \
+    ((err) == WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E)) || \
+    ((err) == WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E)) || \
+    ((err) == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E)) || \
+    ((err) == WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E)) || \
+    ((err) == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)))
+
 void DoCertFatalAlert(WOLFSSL* ssl, int ret)
 {
     int alertWhy;
@@ -17783,7 +17793,7 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
     partialLeaf = (args->dCertInit && (args->dCert != NULL) &&
             args->dCert->certFailSet &&
             (args->dCert->certFailError == cert_err) &&
-            ((cert_err == WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
+            (WOLFSSL_CERT_STRUCT_ERR(cert_err) ||
              (cert_err == WC_NO_ERR_TRACE(BUFFER_E)) ||
              (cert_err == WC_NO_ERR_TRACE(MEMORY_E))));
 #endif
@@ -17971,6 +17981,26 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
          * reports that failure as BAD_PADDING_E. */
         store->error_fail.field = WC_CEV_FIELD_SIGNATURE;
         store->error_fail.condition = WC_CEV_COND_CERT_SIG_INVALID;
+    }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E)) {
+        store->error_fail.field = WC_CEV_FIELD_SERIAL;
+        store->error_fail.condition = WC_CEV_COND_CERT_FORMAT;
+    }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E)) {
+        store->error_fail.field = WC_CEV_FIELD_SUBJECT;
+        store->error_fail.condition = WC_CEV_COND_CERT_SUBJECT;
+    }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E)) {
+        store->error_fail.field = WC_CEV_FIELD_ISSUER;
+        store->error_fail.condition = WC_CEV_COND_CERT_ISSUER;
+    }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E)) {
+        store->error_fail.field = WC_CEV_FIELD_VALIDITY;
+        store->error_fail.condition = WC_CEV_COND_CERT_FORMAT;
+    }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)) {
+        store->error_fail.field = WC_CEV_FIELD_SIGALG;
+        store->error_fail.condition = WC_CEV_COND_CERT_FORMAT;
     }
     else if (cert_err == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
         /* The signature algorithm does not fit the issuer key. An inner
@@ -20979,7 +21009,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (ret == 0 || ret == WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN)) {
                         ret = ProcessPeerCertCheckKey(ssl, args);
                     }
-                    else if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E) ||
+                    else if (WOLFSSL_CERT_STRUCT_ERR(ret) ||
                              ret == WC_NO_ERR_TRACE(BUFFER_E) ||
                              ret == WC_NO_ERR_TRACE(MEMORY_E)) {
                         WOLFSSL_MSG(
@@ -21025,7 +21055,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (ret == 0 ||
                             /* Don't enter when args->dCert is potentially in
                              * a bad state. */
-                            (ret != WC_NO_ERR_TRACE(ASN_PARSE_E) &&
+                            (!WOLFSSL_CERT_STRUCT_ERR(ret) &&
                              ret != WC_NO_ERR_TRACE(BUFFER_E) &&
                              ret != WC_NO_ERR_TRACE(MEMORY_E) &&
                              ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))) {
@@ -21635,7 +21665,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         args->fatal = 0;
                     }
                 }
-                else if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E) ||
+                else if (WOLFSSL_CERT_STRUCT_ERR(ret) ||
                          ret == WC_NO_ERR_TRACE(BUFFER_E) ||
                          ret == WC_NO_ERR_TRACE(MEMORY_E) ||
                          ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
@@ -23939,6 +23969,11 @@ int SendFatalAlertOnly(WOLFSSL *ssl, int error)
 
     case WC_NO_ERR_TRACE(BUFFER_ERROR):
     case WC_NO_ERR_TRACE(ASN_PARSE_E):
+    case WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E):
+    case WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E):
+    case WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E):
+    case WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E):
+    case WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E):
     case WC_NO_ERR_TRACE(COMPRESSION_ERROR):
         why = decode_error;
         break;

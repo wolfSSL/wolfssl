@@ -24509,6 +24509,26 @@ static void CertFailNote(DecodedCert* cert, int error)
         field = WC_CEV_FIELD_ENCODING;
         condition = WC_CEV_COND_CERT_FORMAT;
     }
+    else if (error == WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E)) {
+        field = WC_CEV_FIELD_SERIAL;
+        condition = WC_CEV_COND_CERT_FORMAT;
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E)) {
+        field = WC_CEV_FIELD_SUBJECT;
+        condition = WC_CEV_COND_CERT_SUBJECT;
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E)) {
+        field = WC_CEV_FIELD_ISSUER;
+        condition = WC_CEV_COND_CERT_ISSUER;
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E)) {
+        field = WC_CEV_FIELD_VALIDITY;
+        condition = WC_CEV_COND_CERT_FORMAT;
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)) {
+        field = WC_CEV_FIELD_SIGALG;
+        condition = WC_CEV_COND_CERT_FORMAT;
+    }
     else if (error == WC_NO_ERR_TRACE(NOT_COMPILED_IN) ||
              error == WC_NO_ERR_TRACE(HASH_TYPE_E) ||
              error == WC_NO_ERR_TRACE(ASN_SIG_HASH_E) ||
@@ -24942,7 +24962,6 @@ static int CheckDate(ASNGetData *dataASN, int dateType)
     return ret;
 }
 
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* End of a constructed item's content. offset is the tag and length is the
  * content length. */
 static word32 CertFailContentEnd(const ASNGetData* item)
@@ -25040,6 +25059,7 @@ static int CertFailTemplateField(const ASNGetData* dataASN)
     return WC_CEV_FIELD_ENCODING;
 }
 
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
 /* A required item whose tag was not consumed.
  *
  * Absent when the bytes at its offset are a later field, or the encoding
@@ -25104,6 +25124,27 @@ static int CertFailTemplateCondition(int error, int field)
     return WC_CEV_COND_CERT_FORMAT;
 }
 #endif /* WOLFSSL_CERT_VERIFY_DETAIL */
+
+/* A known certificate field that failed as ASN_PARSE_E gets its own code.
+ * Other template failures stay ASN_PARSE_E. */
+static int CertSpecificParseError(int field)
+{
+    switch (field) {
+        case WC_CEV_FIELD_SERIAL:
+            return ASN_CERT_SERIAL_E;
+        case WC_CEV_FIELD_SUBJECT:
+            return ASN_CERT_SUBJECT_E;
+        case WC_CEV_FIELD_ISSUER:
+            return ASN_CERT_ISSUER_E;
+        case WC_CEV_FIELD_VALIDITY:
+            return ASN_CERT_VALIDITY_E;
+        case WC_CEV_FIELD_SIGALG:
+        case WC_CEV_FIELD_TBS_SIGALG:
+            return ASN_CERT_SIGALG_E;
+        default:
+            return 0;
+    }
+}
 
 /* Decode a certificate. Internal/non-public API.
  *
@@ -25236,9 +25277,18 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             ret = ASN_PARSE_E;
         }
 #endif
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
         if (ret < 0) {
             int field = CertFailTemplateField(dataASN);
+
+            if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E)) {
+                int specific = CertSpecificParseError(field);
+
+                if (specific < 0) {
+                    ret = specific;
+                }
+            }
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+            {
             int condition = CertFailTemplateCondition(ret, field);
 
             /* An absent required field is its own condition. The field
@@ -25248,8 +25298,9 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
                 condition = WC_CEV_COND_CERT_FIELD_MISSING;
             }
             CertFailSet(cert, ret, field, condition);
-        }
+            }
 #endif
+        }
     }
 #ifndef WOLFSSL_NO_ASN_STRICT
     /* cert->srcIdx is now just past the certificate's outer SEQUENCE. Reject
@@ -25284,7 +25335,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         if (cert->serialSz == 0) {
             WOLFSSL_MSG("Error: certificate serial number is empty "
                         "(zero-length serial is invalid per RFC 5280)");
-            ret = ASN_PARSE_E;
+            ret = ASN_CERT_SERIAL_E;
             CertFailSet(cert, ret, WC_CEV_FIELD_SERIAL,
                 WC_CEV_COND_CERT_FORMAT);
         }
@@ -25357,16 +25408,16 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         else if (IsSigAlgoNoParams(cert->signatureOID)) {
         #ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
             if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS_NULL].tag != 0) {
-                WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
-                ret = ASN_PARSE_E;
+                WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_E);
+                ret = ASN_CERT_SIGALG_E;
                 CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
                     WC_CEV_COND_CERT_FORMAT);
             }
         #endif
         #ifdef WC_RSA_PSS
             if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
-                WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
-                ret = ASN_PARSE_E;
+                WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_E);
+                ret = ASN_CERT_SIGALG_E;
                 CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
                     WC_CEV_COND_CERT_FORMAT);
             }
@@ -25380,8 +25431,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
 
             /* Parameters only with RSA PSS. */
             if (oid != CTC_RSASSAPSS) {
-                WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
-                ret = ASN_PARSE_E;
+                WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_E);
+                ret = ASN_CERT_SIGALG_E;
                 CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
                     WC_CEV_COND_CERT_FORMAT);
             }
@@ -25405,10 +25456,9 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
                         cert->source);
                 if ((tbsParamsSz != sigAlgParamsSz) ||
                         (XMEMCMP(tbsParams, sigAlgParams, tbsParamsSz) != 0)) {
-                    /* The RSA-PSS OIDs match and the parameters differ.
-                     * The error stays ASN_PARSE_E. */
-                    WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
-                    ret = ASN_PARSE_E;
+                    /* The RSA-PSS OIDs match and the parameters differ. */
+                    WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_E);
+                    ret = ASN_CERT_SIGALG_E;
                     CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
                         WC_CEV_COND_CERT_SIG_ALG_MISMATCH);
                 }
@@ -25472,6 +25522,9 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         ret = GetCertName(cert, cert->issuer, cert->issuerHash, ASN_ISSUER, issuer,
             &idx, issuerSz);
         if (ret < 0) {
+            if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E)) {
+                ret = ASN_CERT_ISSUER_E;
+            }
             CertFailSet(cert, ret, WC_CEV_FIELD_ISSUER,
                 WC_CEV_COND_CERT_ISSUER);
         }
@@ -25482,6 +25535,9 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         ret = GetCertName(cert, cert->subject, cert->subjectHash, ASN_SUBJECT,
             subject, &idx, subjectSz);
         if (ret < 0) {
+            if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E)) {
+                ret = ASN_CERT_SUBJECT_E;
+            }
             CertFailSet(cert, ret, WC_CEV_FIELD_SUBJECT,
                 WC_CEV_COND_CERT_SUBJECT);
         }
@@ -25561,7 +25617,7 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
 #endif
         ) {
             WOLFSSL_MSG("Error serial number of 0 for non-root certificate");
-            ret = ASN_PARSE_E;
+            ret = ASN_CERT_SERIAL_E;
             CertFailSet(cert, ret, WC_CEV_FIELD_SERIAL,
                 WC_CEV_COND_CERT_FORMAT);
         }
@@ -27384,7 +27440,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         #endif
             if (!isTrustAnchorLoad && !isCsr) {
                 WOLFSSL_MSG("Error serial number of 0 for non-root certificate");
-                ret = ASN_PARSE_E;
+                ret = ASN_CERT_SERIAL_E;
                 CertFailSet(cert, ret, WC_CEV_FIELD_SERIAL,
                     WC_CEV_COND_CERT_FORMAT);
                 return ret;

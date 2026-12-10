@@ -6251,6 +6251,50 @@ int test_certman_decision_coverage(void)
     return EXPECT_RESULT();
 }
 
+/* The specific certificate parse codes are returned in every build. */
+int test_wolfSSL_CertParseError(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) && \
+    defined(WOLFSSL_ASN_TEMPLATE)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/serial-empty.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/subject-malformed.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/validity-extra.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
+#ifdef HAVE_ECC
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ecc-sigalg-null.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+#endif
+#ifdef WC_RSA_PSS
+#ifndef NO_RSA
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/rsa-sigalg-params.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+#endif
+#ifdef HAVE_ECC
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ecc-sigalg-params.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+#endif
+#endif
+        wolfSSL_CertManagerFree(cm);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 #if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_WOLFSSL_CM_VERIFY) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) && \
@@ -6312,15 +6356,15 @@ int test_wolfSSL_CertVerifyDetail(void)
     if (cm != NULL)
         wolfSSL_CertManagerSetVerify(cm, verifyDetailCb);
 
-    /* An empty serial and a bad subject are both ASN_PARSE_E. The field
-     * says which part failed. Returning ok keeps the failure. The template
-     * parser records the field. */
+    /* An empty serial, a bad subject, and extra validity content each
+     * return their own code. The field says which part failed. Returning
+     * ok keeps the failure. The template parser records the field. */
 #ifdef WOLFSSL_ASN_TEMPLATE
     if (cm != NULL) {
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/serial-empty.der",
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E));
         ExpectIntEQ(verifyDetail.calls, 1);
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SERIAL);
@@ -6331,7 +6375,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/subject-malformed.der",
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
         ExpectIntEQ(verifyDetail.calls, 1);
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SUBJECT);
@@ -6344,7 +6388,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/validity-extra.der",
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
         ExpectIntEQ(verifyDetail.calls, 1);
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_VALIDITY);
@@ -6372,7 +6416,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/ecc-sigalg-null.der",
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
         ExpectIntEQ(verifyDetail.calls, 1);
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SIGALG);
@@ -6388,7 +6432,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/rsa-sigalg-params.der",
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
         ExpectIntEQ(verifyDetail.calls, 1);
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SIGALG);
@@ -6401,7 +6445,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/ecc-sigalg-params.der",
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
         ExpectIntEQ(verifyDetail.calls, 1);
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SIGALG);
@@ -6523,7 +6567,7 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
         /* The issuer name does not decode. The callback still runs.
          * The return does not accept the parse failure. */
         { "./certs/test/cert-detail/chain-subject-malformed.pem", 0, 0,
-          WC_NO_ERR_TRACE(ASN_PARSE_E), WC_CEV_FIELD_SUBJECT,
+          WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E), WC_CEV_FIELD_SUBJECT,
           WC_CEV_COND_CERT_SUBJECT,
           WC_CEV_ROLE_SIGNER, 0 },
 #endif

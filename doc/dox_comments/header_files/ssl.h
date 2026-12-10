@@ -4089,7 +4089,9 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     also allows a verify callback to be registered with the SSL context.
     The verify callback will be called only when a verification failure has
     occurred. With --enable-cert-verify-detail, a certificate that fails to
-    parse is also reported. When that failure is ASN_PARSE_E, BUFFER_E, or
+    parse is also reported. When that failure is ASN_PARSE_E,
+    ASN_CERT_SERIAL_E, ASN_CERT_SUBJECT_E, ASN_CERT_ISSUER_E,
+    ASN_CERT_VALIDITY_E, ASN_CERT_SIGALG_E, BUFFER_E, or
     MEMORY_E, the callback return does not accept the certificate. MEMORY_E
     does not name a certificate part. If no
     verify callback is desired, the NULL

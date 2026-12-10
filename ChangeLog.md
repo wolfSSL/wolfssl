@@ -34,6 +34,15 @@
   Requires `OPENSSL_EXTRA`. by @SparkiDev (PR 12259)
 
 ## Behavioral Changes
+* Certificate parsing returns a specific error for an empty or zero serial
+  number (`ASN_CERT_SERIAL_E`), a subject name that does not parse
+  (`ASN_CERT_SUBJECT_E`), an issuer name that does not parse
+  (`ASN_CERT_ISSUER_E`), validity content that is not two times
+  (`ASN_CERT_VALIDITY_E`), and signature-algorithm parameters that are not
+  allowed (`ASN_CERT_SIGALG_E`). These codes are returned in every build. A
+  certificate encoding that does not name one of these parts still returns
+  `ASN_PARSE_E`.
+
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
   or `HAVE_CRL_IO`, and without `NO_ASN_TIME`, `EmbedOcspLookup()` and
