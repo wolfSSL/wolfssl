@@ -561,6 +561,9 @@ static const byte const_byte_array[] = "A+Gd\0\0\0";
     #ifdef WOLFSSL_MPFS_ATHENA
         #include <wolfssl/wolfcrypt/port/microchip/mpfs_athena.h>
     #endif
+    #ifdef WOLFSSL_NXP_CSEC
+        #include <wolfssl/wolfcrypt/port/nxp/csec_port.h>
+    #endif
 #endif
 
 #ifdef WOLFSSL_TI_AM64X_R5
@@ -1005,6 +1008,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  aesofb_test(void);
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  cmac_test(void);
 #ifdef WOLFSSL_SHE
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  she_test(void);
+#endif
+#ifdef WOLFSSL_NXP_CSEC
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  csec_test(void);
 #endif
 #ifdef WOLF_CRYPTO_CB_KEYSTORE
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  keystore_cb_test(void);
@@ -2752,6 +2758,12 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
     if ((ret = wc_MpfsAthena_RegisterDevice(WC_MPFS_ATHENA_DEVID)) != 0)
         TEST_FAIL("MPFS Athena register failed!\n", ret);
 #endif
+#ifdef WOLFSSL_NXP_CSEC
+    /* The application may have registered the engine already. */
+    ret = wc_Csec_RegisterDevice(WOLFSSL_NXP_CSEC_DEVID);
+    if (ret != 0 && ret != WC_NO_ERR_TRACE(ALREADY_E))
+        TEST_FAIL("NXP CSEc register failed!\n", ret);
+#endif
 #endif
 
 #if defined(WOLF_CRYPTO_CB) && !defined(HAVE_HASHDRBG) && \
@@ -3837,6 +3849,13 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_FAIL("SHE      test failed!\n", ret);
     else
         TEST_PASS("SHE      test passed!\n");
+#endif
+
+#ifdef WOLFSSL_NXP_CSEC
+    if ( (ret = csec_test()) != 0)
+        TEST_FAIL("CSEC     test failed!\n", ret);
+    else
+        TEST_PASS("CSEC     test passed!\n");
 #endif
 
 #ifdef WOLF_CRYPTO_CB_KEYSTORE
@@ -89409,6 +89428,1004 @@ exit_SHE_Test:
 }
 
 #endif /* WOLFSSL_SHE && !NO_AES */
+
+#ifdef WOLFSSL_NXP_CSEC
+/* Slots expected to hold the NIST SP 800-38A/38B key 2b7e1516..09cf4f3c,
+ * the CMAC one with KEY_USAGE set. An empty slot skips its checks. */
+#ifndef WC_TEST_CSEC_AES_KEY
+    #define WC_TEST_CSEC_AES_KEY    WC_CSEC_KEY_N(1)
+#endif
+#ifndef WC_TEST_CSEC_CMAC_KEY
+    #define WC_TEST_CSEC_CMAC_KEY   WC_CSEC_KEY_N(2)
+#endif
+/* CMAC tags are requested at the configured maximum length */
+#define CSEC_TAG_SZ                 WC_CMAC_TAG_MAX_SZ
+
+#if defined(WOLF_PRIVATE_KEY_ID) && \
+    (defined(WOLFSSL_NXP_CSEC_HAVE_AES) || defined(WOLFSSL_NXP_CSEC_HAVE_CMAC))
+    #define CSEC_TEST_SLOTS
+#endif
+#if defined(WOLFSSL_SHE) && !defined(NO_AES) && defined(WOLFSSL_CMAC) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_SHE) && !defined(NO_WC_SHE_EXPORTKEY) && \
+    !defined(NO_WC_SHE_IMPORT_M123) && !defined(NO_WC_SHE_LOADKEY) && \
+    !defined(NO_WC_SHE_GETUID) && !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    #define CSEC_TEST_SHE
+#endif
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    #define CSEC_TEST_RAM_KEY
+#endif
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_AES) && \
+    defined(HAVE_AES_ECB) && defined(HAVE_AES_CBC) && \
+    defined(HAVE_AES_DECRYPT)
+    #define CSEC_TEST_AES
+#endif
+
+#ifdef CSEC_TEST_SLOTS
+WOLFSSL_SMALL_STACK_STATIC const byte csecNistKey[] = {
+    0x2b, 0x7e, 0x15, 0x16, 0x28, 0xae, 0xd2, 0xa6,
+    0xab, 0xf7, 0x15, 0x88, 0x09, 0xcf, 0x4f, 0x3c
+};
+/* SP 800-38A F.1.1 / F.2.1 plaintext, also the SP 800-38B D.1 message.
+ * Aligned to its size so wc_Csec_CmacFlash can MAC it where it sits in
+ * flash, never across a read partition boundary. */
+WOLFSSL_SMALL_STACK_STATIC const XALIGNED(64) byte csecNistPt[] = {
+    0x6b, 0xc1, 0xbe, 0xe2, 0x2e, 0x40, 0x9f, 0x96,
+    0xe9, 0x3d, 0x7e, 0x11, 0x73, 0x93, 0x17, 0x2a,
+    0xae, 0x2d, 0x8a, 0x57, 0x1e, 0x03, 0xac, 0x9c,
+    0x9e, 0xb7, 0x6f, 0xac, 0x45, 0xaf, 0x8e, 0x51,
+    0x30, 0xc8, 0x1c, 0x46, 0xa3, 0x5c, 0xe4, 0x11,
+    0xe5, 0xfb, 0xc1, 0x19, 0x1a, 0x0a, 0x52, 0xef,
+    0xf6, 0x9f, 0x24, 0x45, 0xdf, 0x4f, 0x9b, 0x17,
+    0xad, 0x2b, 0x41, 0x7b, 0xe6, 0x6c, 0x37, 0x10
+};
+#endif
+
+#if !defined(WC_NO_RNG) && !defined(WOLFSSL_NXP_CSEC_NO_RNG)
+static wc_test_ret_t csec_rng_test(void)
+{
+    int ret;
+    byte a[32];
+    byte b[32];
+    byte entropy[WC_CSEC_PAGE_SZ];
+
+    XMEMSET(entropy, 0x5a, sizeof(entropy));
+    ret = wc_Csec_GenerateSeed(a, sizeof(a));
+    if (ret == 0)
+        ret = wc_Csec_GenerateSeed(b, sizeof(b));
+    if (ret == 0)
+        ret = wc_Csec_ExtendSeed(entropy, sizeof(entropy));
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (XMEMCMP(a, b, sizeof(a)) == 0)
+        return WC_TEST_RET_ENC_NC;
+
+    ret = wc_Csec_ExtendSeed(NULL, WC_CSEC_PAGE_SZ);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_Csec_ExtendSeed(entropy, WC_CSEC_PAGE_SZ - 1);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+
+    return 0;
+}
+#endif
+
+static wc_test_ret_t csec_id_test(byte* uid)
+{
+    int ret;
+    byte sreg = 0;
+    byte uid2[WC_CSEC_UID_SZ];
+    byte chal[WC_CSEC_PAGE_SZ];
+    byte mac[WC_CSEC_PAGE_SZ];
+    byte status = 0;
+
+    ret = wc_Csec_GetStatus(&status);
+    if (ret == 0)
+        ret = wc_Csec_GetId(NULL, uid, WC_CSEC_UID_SZ, &sreg, mac);
+    XMEMSET(chal, 0xa5, sizeof(chal));
+    if (ret == 0)
+        ret = wc_Csec_GetId(chal, uid2, sizeof(uid2), NULL, NULL);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (XMEMCMP(uid, uid2, sizeof(uid2)) != 0)
+        return WC_TEST_RET_ENC_NC;
+
+    ret = wc_Csec_GetId(NULL, NULL, WC_CSEC_UID_SZ, NULL, NULL);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_Csec_GetId(NULL, uid2, WC_CSEC_UID_SZ - 1, NULL, NULL);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(ret);
+
+    return 0;
+}
+
+#ifdef CSEC_TEST_AES
+/* Software has no copy of a slot key, so the modes CSEc cannot run must fail
+ * rather than run with an all-zero key. sw holds the same key in software,
+ * set for encryption. */
+static wc_test_ret_t csec_aes_no_sw_test(Aes* aes, Aes* sw)
+{
+    int rc = 0;
+    byte out[WC_AES_BLOCK_SIZE];
+    byte ref[WC_AES_BLOCK_SIZE];
+    byte iv[WC_AES_BLOCK_SIZE];
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM)
+    byte tag[WC_AES_BLOCK_SIZE];
+#endif
+
+    XMEMSET(iv, 0, sizeof(iv));
+#if defined(WOLFSSL_AES_DIRECT) && defined(WC_AES_DIRECT_CRYPTO_CB)
+    /* A direct block is a one-block ECB, which CSEc runs */
+    rc = wc_AesEncryptDirect(sw, ref, csecNistPt);
+    if (rc == 0)
+        rc = wc_AesEncryptDirect(aes, out, csecNistPt);
+    if (rc != 0)
+        return WC_TEST_RET_ENC_EC(rc);
+    if (XMEMCMP(out, ref, WC_AES_BLOCK_SIZE) != 0)
+        return WC_TEST_RET_ENC_NC;
+#endif
+#ifdef WOLFSSL_AES_COUNTER
+    rc = wc_AesCtrEncrypt(aes, out, csecNistPt, sizeof(out));
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+#ifdef WOLFSSL_AES_CFB
+    rc = wc_AesCfbEncrypt(aes, out, csecNistPt, sizeof(out));
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+#ifdef WOLFSSL_AES_OFB
+    rc = wc_AesOfbEncrypt(aes, out, csecNistPt, sizeof(out));
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+#ifdef HAVE_AESGCM
+    rc = wc_AesGcmEncrypt(aes, out, csecNistPt, sizeof(out), iv,
+        GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0);
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+#ifdef HAVE_AESCCM
+    rc = wc_AesCcmEncrypt(aes, out, csecNistPt, sizeof(out), iv,
+        CCM_NONCE_MAX_SZ, tag, sizeof(tag), NULL, 0);
+    if (rc != WC_NO_ERR_TRACE(MISSING_KEY))
+        return WC_TEST_RET_ENC_EC(rc);
+#endif
+
+    (void)rc;
+    (void)aes;
+    (void)sw;
+    (void)ref;
+    (void)out;
+    (void)iv;
+    return 0;
+}
+
+static wc_test_ret_t csec_aes_slot_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte id[1] = { WC_TEST_CSEC_AES_KEY };
+    byte id2[2];
+    byte out[sizeof(csecNistPt)];
+    byte ref[sizeof(csecNistPt)];
+    byte iv[WC_AES_BLOCK_SIZE];
+    WC_DECLARE_VAR(aes, Aes, 1, HEAP_HINT);
+    WC_DECLARE_VAR(sw, Aes, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(aes, Aes, 1, HEAP_HINT);
+    WC_ALLOC_VAR(sw, Aes, 1, HEAP_HINT);
+    if (!WC_VAR_OK(aes) || !WC_VAR_OK(sw)) {
+        WC_FREE_VAR(aes, HEAP_HINT);
+        WC_FREE_VAR(sw, HEAP_HINT);
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    }
+
+    /* Software reference with the same key and IV */
+    for (rc = 0; rc < (int)sizeof(iv); rc++)
+        iv[rc] = (byte)rc;
+    rc = wc_AesInit(sw, HEAP_HINT, INVALID_DEVID);
+    if (rc == 0)
+        rc = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey), NULL,
+            AES_ENCRYPTION);
+    if (rc == 0)
+        rc = wc_AesEcbEncrypt(sw, ref, csecNistPt, sizeof(csecNistPt));
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+
+    if (ret == 0) {
+        rc = wc_AesInit_Id(aes, id, (int)sizeof(id), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesEcbEncrypt(aes, out, csecNistPt, sizeof(csecNistPt));
+        if (rc == WC_NO_ERR_TRACE(MISSING_KEY)) {
+            printf("CSEC     AES slot 0x%02x empty, skipped\n", id[0]);
+        }
+        else if (rc != 0) {
+            ret = WC_TEST_RET_ENC_EC(rc);
+        }
+        else if (XMEMCMP(out, ref, sizeof(ref)) != 0) {
+            ret = WC_TEST_RET_ENC_NC;
+        }
+        else {
+            /* CBC, split in two calls to check the IV chaining */
+            rc = wc_AesSetIV(aes, iv);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out, csecNistPt,
+                    WC_AES_BLOCK_SIZE);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out + WC_AES_BLOCK_SIZE,
+                    csecNistPt + WC_AES_BLOCK_SIZE,
+                    sizeof(csecNistPt) - WC_AES_BLOCK_SIZE);
+            if (rc == 0)
+                rc = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey), iv,
+                    AES_ENCRYPTION);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(sw, ref, csecNistPt,
+                    sizeof(csecNistPt));
+            if (rc != 0)
+                ret = WC_TEST_RET_ENC_EC(rc);
+            else if (XMEMCMP(out, ref, sizeof(ref)) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            if (ret == 0) {
+                rc = wc_AesSetIV(aes, iv);
+                if (rc == 0)
+                    rc = wc_AesCbcDecrypt(aes, out, ref, sizeof(ref));
+                if (rc != 0)
+                    ret = WC_TEST_RET_ENC_EC(rc);
+                else if (XMEMCMP(out, csecNistPt, sizeof(out)) != 0)
+                    ret = WC_TEST_RET_ENC_NC;
+            }
+            /* A partial block cannot fall back to software with a slot key.
+             * CBC passes it to the device (ECB refuses it before). */
+            if (ret == 0) {
+                rc = wc_AesCbcEncrypt(aes, out, csecNistPt, 15);
+                if (rc != WC_NO_ERR_TRACE(BAD_LENGTH_E))
+                    ret = WC_TEST_RET_ENC_EC(rc);
+            }
+            if (ret == 0)
+                ret = csec_aes_no_sw_test(aes, sw);
+        }
+        wc_AesFree(aes);
+    }
+
+    /* An ID that is not one slot byte is refused, not run in software */
+    if (ret == 0) {
+        id2[0] = id[0];
+        id2[1] = 0;
+        rc = wc_AesInit_Id(aes, id2, (int)sizeof(id2), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesEcbEncrypt(aes, out, csecNistPt, WC_AES_BLOCK_SIZE);
+            wc_AesFree(aes);
+        }
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+
+    wc_AesFree(sw);
+    WC_FREE_VAR(aes, HEAP_HINT);
+    WC_FREE_VAR(sw, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC)
+static wc_test_ret_t csec_cmac_slot_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte id[1] = { WC_TEST_CSEC_CMAC_KEY };
+    byte id2[2];
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
+    word32 macSz = sizeof(mac);
+    word32 refSz = sizeof(ref);
+    WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(cmac, Cmac, 1, HEAP_HINT);
+    if (!WC_VAR_OK(cmac))
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+
+    rc = wc_AesCmacGenerate_ex(cmac, ref, &refSz, csecNistPt,
+        sizeof(csecNistPt), csecNistKey, sizeof(csecNistKey), HEAP_HINT,
+        INVALID_DEVID);
+    if (rc == 0)
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0)
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
+            sizeof(csecNistPt), NULL, 0, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == WC_NO_ERR_TRACE(MISSING_KEY)) {
+        printf("CSEC     CMAC slot 0x%02x empty, skipped\n", id[0]);
+    }
+    else if (rc != 0) {
+        ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    else if (macSz != refSz || XMEMCMP(mac, ref, refSz) != 0) {
+        ret = WC_TEST_RET_ENC_NC;
+    }
+    wc_CmacFree(cmac);
+
+    /* Verify generates the MAC on CSEc and compares it, then a bad tag */
+    if (ret == 0 && rc == 0) {
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacVerify_ex(cmac, ref, refSz, csecNistPt,
+                sizeof(csecNistPt), NULL, 0, HEAP_HINT,
+                WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    if (ret == 0 && rc == 0) {
+        ref[0] ^= 0x01;
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacVerify_ex(cmac, ref, refSz, csecNistPt,
+                sizeof(csecNistPt), NULL, 0, HEAP_HINT,
+                WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(MAC_CMP_FAILED_E))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+
+    /* Slot keys run one-shot only; streaming must not reach software */
+    if (ret == 0) {
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_CmacUpdate(cmac, csecNistPt, WC_AES_BLOCK_SIZE);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_STATE_E))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    /* A NULL key with a key size is refused, as in software */
+    if (ret == 0) {
+        macSz = sizeof(mac);
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
+                sizeof(csecNistPt), NULL, sizeof(csecNistKey), HEAP_HINT,
+                WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    /* A NULL tag with a tag size is refused, not taken for an init */
+    if (ret == 0) {
+        macSz = sizeof(mac);
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_AesCmacGenerate_ex(cmac, NULL, &macSz, NULL, 0, NULL, 0,
+                HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    /* An ID that is not one slot byte is refused */
+    if (ret == 0) {
+        id2[0] = id[0];
+        id2[1] = 0;
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id2,
+            (int)sizeof(id2), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+
+    WC_FREE_VAR(cmac, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#if defined(CSEC_TEST_AES) || \
+    (defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC))
+/* Long enough to take more than one command: 15 blocks for AES, and a CMAC
+ * message over the 112 bytes of one command that is not whole blocks. */
+#define CSEC_LONG_SZ        240
+#define CSEC_LONG_MAC_SZ    200
+
+static void csec_long_msg(byte* msg)
+{
+    word32 i;
+
+    for (i = 0; i < CSEC_LONG_SZ; i++) {
+        msg[i] = (byte)(csecNistPt[i % sizeof(csecNistPt)] ^
+                        (i / sizeof(csecNistPt)));
+    }
+}
+#endif
+
+#ifdef CSEC_TEST_AES
+/* ECB and CBC over CSEC_LONG_SZ bytes against software, with the slot key
+ * and, with WOLFSSL_NXP_CSEC_AES_RAM_KEY, with the plain key in RAM_KEY */
+static wc_test_ret_t csec_aes_long_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+#if defined(WOLFSSL_NXP_CSEC_AES_RAM_KEY) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    int rc2;
+#endif
+    int slot = 1;
+    byte id[1] = { WC_TEST_CSEC_AES_KEY };
+    byte iv[WC_AES_BLOCK_SIZE];
+    byte* msg;
+    byte* out;
+    byte* ref;
+    WC_DECLARE_VAR(buf, byte, 3 * CSEC_LONG_SZ, HEAP_HINT);
+    WC_DECLARE_VAR(aes, Aes, 1, HEAP_HINT);
+    WC_DECLARE_VAR(sw, Aes, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(buf, byte, 3 * CSEC_LONG_SZ, HEAP_HINT);
+    WC_ALLOC_VAR(aes, Aes, 1, HEAP_HINT);
+    WC_ALLOC_VAR(sw, Aes, 1, HEAP_HINT);
+    if (!WC_VAR_OK(buf) || !WC_VAR_OK(aes) || !WC_VAR_OK(sw)) {
+        WC_FREE_VAR(buf, HEAP_HINT);
+        WC_FREE_VAR(aes, HEAP_HINT);
+        WC_FREE_VAR(sw, HEAP_HINT);
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    }
+    msg = buf;
+    out = buf + CSEC_LONG_SZ;
+    ref = buf + 2 * CSEC_LONG_SZ;
+    csec_long_msg(msg);
+    for (rc = 0; rc < (int)sizeof(iv); rc++)
+        iv[rc] = (byte)(0xA0 + rc);
+
+    /* ECB */
+    rc = wc_AesInit(sw, HEAP_HINT, INVALID_DEVID);
+    if (rc == 0)
+        rc = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey), NULL,
+            AES_ENCRYPTION);
+    if (rc == 0)
+        rc = wc_AesEcbEncrypt(sw, ref, msg, CSEC_LONG_SZ);
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    if (ret == 0) {
+        rc = wc_AesInit_Id(aes, id, (int)sizeof(id), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesEcbEncrypt(aes, out, msg, CSEC_LONG_SZ);
+            if (rc == WC_NO_ERR_TRACE(MISSING_KEY)) {
+                printf("CSEC     AES slot 0x%02x empty, skipped\n", id[0]);
+                slot = 0;
+                rc = 0;
+            }
+            else if (rc == 0 && XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            if (slot && ret == 0 && rc == 0) {
+                rc = wc_AesEcbDecrypt(aes, out, ref, CSEC_LONG_SZ);
+                if (rc == 0 && XMEMCMP(out, msg, CSEC_LONG_SZ) != 0)
+                    ret = WC_TEST_RET_ENC_NC;
+            }
+            wc_AesFree(aes);
+        }
+        if (ret == 0 && rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#if defined(WOLFSSL_NXP_CSEC_AES_RAM_KEY) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    if (ret == 0) {
+        rc = wc_AesInit(aes, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesSetKey(aes, csecNistKey, sizeof(csecNistKey), NULL,
+                AES_ENCRYPTION);
+            if (rc == 0)
+                rc = wc_AesEcbEncrypt(aes, out, msg, CSEC_LONG_SZ);
+            if (rc == 0 && XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            /* After a rejected rekey CSEc must do what software does: some
+             * AES builds keep the old key, others mark the context unkeyed */
+            if (rc == 0 && ret == 0) {
+                rc = wc_AesSetKey(aes, csecNistKey, sizeof(csecNistKey) - 1,
+                    NULL, AES_ENCRYPTION);
+                rc2 = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey) - 1,
+                    NULL, AES_ENCRYPTION);
+                if (rc == 0 || rc2 == 0) {
+                    ret = WC_TEST_RET_ENC_NC;
+                }
+                else {
+                    rc = wc_AesEcbEncrypt(aes, out, msg, WC_AES_BLOCK_SIZE);
+                    rc2 = wc_AesEcbEncrypt(sw, out + WC_AES_BLOCK_SIZE, msg,
+                        WC_AES_BLOCK_SIZE);
+                    if (rc != rc2)
+                        ret = WC_TEST_RET_ENC_EC(rc);
+                    else if (rc == 0 && XMEMCMP(out, out + WC_AES_BLOCK_SIZE,
+                                 WC_AES_BLOCK_SIZE) != 0)
+                        ret = WC_TEST_RET_ENC_NC;
+                }
+                rc = 0;
+            }
+            wc_AesFree(aes);
+        }
+        if (ret == 0 && rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#endif
+
+    /* CBC, the slot key split after 5 blocks to chain the IV over calls */
+    if (ret == 0) {
+        rc = wc_AesSetKey(sw, csecNistKey, sizeof(csecNistKey), iv,
+            AES_ENCRYPTION);
+        if (rc == 0)
+            rc = wc_AesCbcEncrypt(sw, ref, msg, CSEC_LONG_SZ);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    if (ret == 0 && slot) {
+        rc = wc_AesInit_Id(aes, id, (int)sizeof(id), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesSetIV(aes, iv);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out, msg, 5 * WC_AES_BLOCK_SIZE);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out + 5 * WC_AES_BLOCK_SIZE,
+                    msg + 5 * WC_AES_BLOCK_SIZE,
+                    CSEC_LONG_SZ - 5 * WC_AES_BLOCK_SIZE);
+            if (rc == 0 && XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            if (rc == 0 && ret == 0)
+                rc = wc_AesSetIV(aes, iv);
+            if (rc == 0 && ret == 0)
+                rc = wc_AesCbcDecrypt(aes, out, ref, CSEC_LONG_SZ);
+            if (rc == 0 && ret == 0 && XMEMCMP(out, msg, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            wc_AesFree(aes);
+        }
+        if (ret == 0 && rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#if defined(WOLFSSL_NXP_CSEC_AES_RAM_KEY) && \
+    !defined(WOLFSSL_NXP_CSEC_NO_RAM_KEY)
+    if (ret == 0) {
+        rc = wc_AesInit(aes, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_AesSetKey(aes, csecNistKey, sizeof(csecNistKey), iv,
+                AES_ENCRYPTION);
+            if (rc == 0)
+                rc = wc_AesCbcEncrypt(aes, out, msg, CSEC_LONG_SZ);
+            if (rc == 0 && XMEMCMP(out, ref, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            if (rc == 0 && ret == 0)
+                rc = wc_AesSetKey(aes, csecNistKey, sizeof(csecNistKey), iv,
+                    AES_DECRYPTION);
+            if (rc == 0 && ret == 0)
+                rc = wc_AesCbcDecrypt(aes, out, ref, CSEC_LONG_SZ);
+            if (rc == 0 && ret == 0 && XMEMCMP(out, msg, CSEC_LONG_SZ) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            wc_AesFree(aes);
+        }
+        if (ret == 0 && rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#endif
+
+    wc_AesFree(sw);
+    WC_FREE_VAR(buf, HEAP_HINT);
+    WC_FREE_VAR(aes, HEAP_HINT);
+    WC_FREE_VAR(sw, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC)
+/* One-shot CMAC over CSEC_LONG_MAC_SZ bytes against software, with the slot
+ * key and with the plain key in RAM_KEY */
+static wc_test_ret_t csec_cmac_long_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte id[1] = { WC_TEST_CSEC_CMAC_KEY };
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
+    word32 macSz = sizeof(mac);
+    word32 refSz = sizeof(ref);
+    WC_DECLARE_VAR(msg, byte, CSEC_LONG_SZ, HEAP_HINT);
+    WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(msg, byte, CSEC_LONG_SZ, HEAP_HINT);
+    WC_ALLOC_VAR(cmac, Cmac, 1, HEAP_HINT);
+    if (!WC_VAR_OK(msg) || !WC_VAR_OK(cmac)) {
+        WC_FREE_VAR(msg, HEAP_HINT);
+        WC_FREE_VAR(cmac, HEAP_HINT);
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    }
+    csec_long_msg(msg);
+
+    rc = wc_AesCmacGenerate_ex(cmac, ref, &refSz, msg, CSEC_LONG_MAC_SZ,
+        csecNistKey, sizeof(csecNistKey), HEAP_HINT, INVALID_DEVID);
+    if (rc == 0)
+        rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+            (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0) {
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, msg, CSEC_LONG_MAC_SZ,
+            NULL, 0, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+    }
+    if (rc == WC_NO_ERR_TRACE(MISSING_KEY))
+        printf("CSEC     CMAC slot 0x%02x empty, skipped\n", id[0]);
+    else if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    else if (macSz != refSz || XMEMCMP(mac, ref, refSz) != 0)
+        ret = WC_TEST_RET_ENC_NC;
+
+#ifndef WOLFSSL_NXP_CSEC_NO_RAM_KEY
+    if (ret == 0) {
+        macSz = sizeof(mac);
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, msg, CSEC_LONG_MAC_SZ,
+            csecNistKey, sizeof(csecNistKey), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+        else if (macSz != refSz || XMEMCMP(mac, ref, refSz) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+    }
+#endif
+
+    WC_FREE_VAR(msg, HEAP_HINT);
+    WC_FREE_VAR(cmac, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC)
+/* Pointer-method CMAC of csecNistPt read from flash by the engine */
+static wc_test_ret_t csec_flash_mac_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte keyId = WC_TEST_CSEC_CMAC_KEY;
+    word32 addr = (word32)(wc_ptr_t)csecNistPt;
+    word32 part = WC_CSEC_READ_PART_SZ;
+    word32 i;
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
+    byte swapped[sizeof(csecNistPt)];
+    word32 refSz = sizeof(ref);
+    WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
+
+    /* Argument checks come before any command */
+    rc = wc_Csec_CmacFlash(keyId, addr, sizeof(csecNistPt), NULL,
+        sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, addr, sizeof(csecNistPt), mac, 3);
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(WC_CSEC_KEY_BOOT_MAC_KEY, addr,
+            sizeof(csecNistPt), mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(WC_CSEC_KEY_RAM, addr, sizeof(csecNistPt),
+            mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, part + 8U, 16, mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, part, 0, mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, part, 18, mac, sizeof(mac));
+    if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(rc);
+    /* The range checks need the program flash size from SIM_SDID */
+    rc = wc_Csec_CmacFlash(keyId, part - 16U, 32, mac, sizeof(mac));
+    if (rc == WC_NO_ERR_TRACE(BAD_STATE_E)) {
+        printf("CSEC     flash MAC on an unknown part, skipped\n");
+        return 0;
+    }
+    if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        rc = wc_Csec_CmacFlash(keyId, WC_CSEC_PFLASH_MAX_SZ, 16, mac,
+            sizeof(mac));
+    if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_EC(rc);
+
+    WC_ALLOC_VAR(cmac, Cmac, 1, HEAP_HINT);
+    if (!WC_VAR_OK(cmac))
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+    /* The engine reads big-endian words: reverse each word's bytes */
+    for (i = 0; i < (word32)sizeof(csecNistPt); i++) {
+        swapped[i] = csecNistPt[(i & ~3U) + 3U - (i & 3U)];
+    }
+    rc = wc_AesCmacGenerate_ex(cmac, ref, &refSz, swapped, sizeof(swapped),
+        csecNistKey, sizeof(csecNistKey), HEAP_HINT, INVALID_DEVID);
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+
+    if (ret == 0) {
+        rc = wc_Csec_CmacFlash(keyId, addr, sizeof(csecNistPt), mac,
+            sizeof(mac));
+        if (rc == WC_NO_ERR_TRACE(MISSING_KEY)) {
+            printf("CSEC     flash MAC slot 0x%02x empty, skipped\n", keyId);
+        }
+        else if (rc == WC_NO_ERR_TRACE(BAD_STATE_E) ||
+                 rc == WC_NO_ERR_TRACE(NOT_COMPILED_IN)) {
+            /* Needs WOLFSSL_NXP_CSEC_RAMFUNC and interrupt masking */
+            printf("CSEC     flash MAC not available, skipped\n");
+        }
+        else if (rc == WC_NO_ERR_TRACE(BAD_FUNC_ARG) &&
+                 (addr >= WC_CSEC_PFLASH_MAX_SZ ||
+                  (addr % WC_CSEC_PAGE_SZ) != 0U)) {
+            /* XALIGNED expands to nothing on some compilers */
+            printf("CSEC     flash MAC message not in flash or not aligned, "
+                   "skipped\n");
+        }
+        else if (rc != 0) {
+            ret = WC_TEST_RET_ENC_EC(rc);
+        }
+        else if (XMEMCMP(mac, ref, sizeof(ref)) != 0) {
+            ret = WC_TEST_RET_ENC_NC;
+        }
+    }
+
+    WC_FREE_VAR(cmac, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#ifdef CSEC_TEST_RAM_KEY
+/* CMAC of csecNistPt with RAM_KEY named by ID, as the slot holds it now */
+static int csec_ram_cmac(Cmac* cmac, byte* mac)
+{
+    int rc;
+    byte id[1] = { WC_CSEC_KEY_RAM };
+    word32 macSz = CSEC_TAG_SZ;
+
+    rc = wc_InitCmac_Id(cmac, NULL, 0, WC_CMAC_AES, NULL, id,
+        (int)sizeof(id), HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0) {
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
+            sizeof(csecNistPt), NULL, 0, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        wc_CmacFree(cmac);
+    }
+
+    return rc;
+}
+
+/* A plain-key operation leaves zeros in RAM_KEY, or its key with
+ * WOLFSSL_NXP_CSEC_KEEP_RAM_KEY; a key loaded by wc_Csec_LoadPlainKey stays
+ * for use by ID. */
+static wc_test_ret_t csec_ram_key_test(void)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte key[WC_CSEC_PAGE_SZ];
+    byte zero[WC_CSEC_PAGE_SZ];
+    byte mac[CSEC_TAG_SZ];
+    byte ref[CSEC_TAG_SZ];
+    byte left[CSEC_TAG_SZ];
+    word32 macSz = sizeof(mac);
+    word32 refSz = sizeof(ref);
+    word32 leftSz = sizeof(left);
+    WC_DECLARE_VAR(cmac, Cmac, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(cmac, Cmac, 1, HEAP_HINT);
+    if (!WC_VAR_OK(cmac))
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+
+    XMEMSET(key, 0x3c, sizeof(key));
+    XMEMSET(zero, 0, sizeof(zero));
+    /* What RAM_KEY should hold after the plain-key CMAC below */
+#ifndef WOLFSSL_NXP_CSEC_KEEP_RAM_KEY
+    rc = wc_AesCmacGenerate_ex(cmac, left, &leftSz, csecNistPt,
+        sizeof(csecNistPt), zero, sizeof(zero), HEAP_HINT, INVALID_DEVID);
+#else
+    rc = wc_AesCmacGenerate_ex(cmac, left, &leftSz, csecNistPt,
+        sizeof(csecNistPt), key, sizeof(key), HEAP_HINT, INVALID_DEVID);
+#endif
+    if (rc == 0)
+        rc = wc_AesCmacGenerate_ex(cmac, ref, &refSz, csecNistPt,
+            sizeof(csecNistPt), key, sizeof(key), HEAP_HINT, INVALID_DEVID);
+    if (rc == 0) {
+        /* The offload must leave an uninitialized Cmac safe to free */
+        XMEMSET(cmac, 0xff, sizeof(Cmac));
+        rc = wc_AesCmacGenerate_ex(cmac, mac, &macSz, csecNistPt,
+            sizeof(csecNistPt), key, sizeof(key), HEAP_HINT,
+            WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0)
+            rc = wc_CmacFree(cmac);
+    }
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    else if (XMEMCMP(mac, ref, sizeof(ref)) != 0)
+        ret = WC_TEST_RET_ENC_NC;
+
+    if (ret == 0) {
+        rc = csec_ram_cmac(cmac, mac);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+        else if (XMEMCMP(mac, left, sizeof(left)) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+    }
+
+    /* A loaded key serves more than one operation */
+    if (ret == 0) {
+        rc = wc_Csec_LoadPlainKey(key, sizeof(key));
+        if (rc == 0)
+            rc = csec_ram_cmac(cmac, mac);
+        if (rc == 0 && XMEMCMP(mac, ref, sizeof(ref)) == 0)
+            rc = csec_ram_cmac(cmac, mac);
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+        else if (XMEMCMP(mac, ref, sizeof(ref)) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+    }
+    rc = wc_Csec_LoadPlainKey(zero, sizeof(zero));
+    if (ret == 0 && rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+
+    if (ret == 0) {
+        rc = wc_Csec_LoadPlainKey(NULL, WC_CSEC_PAGE_SZ);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+    if (ret == 0) {
+        rc = wc_Csec_LoadPlainKey(key, sizeof(key) - 1);
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+
+    ForceZero(key, sizeof(key));
+    WC_FREE_VAR(cmac, HEAP_HINT);
+    return ret;
+}
+#endif
+
+#ifdef CSEC_TEST_SHE
+/* Volatile only: load RAM_KEY in plain text, export it as M1 to M5 and load
+ * it back. No key in the non-volatile store is touched. */
+static wc_test_ret_t csec_she_ram_test(const byte* uid)
+{
+    wc_test_ret_t ret = 0;
+    int rc;
+    byte key[WC_SHE_KEY_SZ];
+    byte m1[WC_SHE_M1_SZ];
+    byte m2[WC_SHE_M2_SZ];
+    byte m3[WC_SHE_M3_SZ];
+    byte m4[WC_SHE_M4_SZ];
+    byte m5[WC_SHE_M5_SZ];
+    byte e4[WC_SHE_M4_SZ];
+    byte e5[WC_SHE_M5_SZ];
+    byte uid2[WC_CSEC_UID_SZ];
+    byte chal[WC_CSEC_PAGE_SZ];
+    word32 counter = 0;
+    WC_DECLARE_VAR(she, wc_SHE, 1, HEAP_HINT);
+
+    WC_ALLOC_VAR(she, wc_SHE, 1, HEAP_HINT);
+    if (!WC_VAR_OK(she))
+        return WC_TEST_RET_ENC_EC(MEMORY_E);
+
+    /* GET_ID through the SHE API, with and without a challenge */
+    XMEMSET(chal, 0x5a, sizeof(chal));
+    rc = wc_SHE_Init(she, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0) {
+        rc = wc_SHE_GetUID(she, uid2, sizeof(uid2), NULL);
+        if (rc == 0 && XMEMCMP(uid2, uid, sizeof(uid2)) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+        if (rc == 0 && ret == 0) {
+            XMEMSET(uid2, 0, sizeof(uid2));
+            rc = wc_SHE_GetUID(she, uid2, sizeof(uid2), chal);
+        }
+        if (rc == 0 && ret == 0 && XMEMCMP(uid2, uid, sizeof(uid2)) != 0)
+            ret = WC_TEST_RET_ENC_NC;
+        wc_SHE_Free(she);
+    }
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    if (ret != 0) {
+        WC_FREE_VAR(she, HEAP_HINT);
+        return ret;
+    }
+
+    XMEMSET(key, 0x3c, sizeof(key));
+    rc = wc_Csec_LoadPlainKey(key, sizeof(key));
+    if (rc == 0)
+        rc = wc_SHE_Init(she, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+    if (rc == 0) {
+        rc = wc_SHE_ExportKey(she, m1, sizeof(m1), m2, sizeof(m2), m3,
+            sizeof(m3), e4, sizeof(e4), e5, sizeof(e5), NULL);
+        wc_SHE_Free(she);
+    }
+    if (rc != 0)
+        ret = WC_TEST_RET_ENC_EC(rc);
+    /* M1 = UID | ID RAM_KEY | ID SECRET_KEY */
+    else if (XMEMCMP(m1, uid, WC_CSEC_UID_SZ) != 0 ||
+            m1[WC_SHE_M1_KID_OFFSET] != (WC_CSEC_KEY_RAM << 4))
+        ret = WC_TEST_RET_ENC_NC;
+
+    if (ret == 0) {
+        rc = wc_SHE_LoadKey_Verify(HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID,
+            m1, sizeof(m1), m2, sizeof(m2), m3, sizeof(m3),
+            m4, sizeof(m4), m5, sizeof(m5), e4, sizeof(e4), e5, sizeof(e5));
+        if (rc != 0)
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#ifdef WOLF_PRIVATE_KEY_ID
+    /* Labels are not resolved, so a load by label is refused */
+    if (ret == 0) {
+        rc = wc_SHE_LoadKey_Label("csec", HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID,
+            m1, sizeof(m1), m2, sizeof(m2), m3, sizeof(m3),
+            m4, sizeof(m4), m5, sizeof(m5));
+        if (rc != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#endif
+    /* A RAM_KEY loaded from M1 to M3 cannot be exported */
+    if (ret == 0) {
+        rc = wc_SHE_Init(she, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_SHE_ExportKey(she, m1, sizeof(m1), NULL, 0, NULL, 0,
+                NULL, 0, NULL, 0, NULL);
+            wc_SHE_Free(she);
+            if (rc == 0)
+                ret = WC_TEST_RET_ENC_NC;
+        }
+        else {
+            ret = WC_TEST_RET_ENC_EC(rc);
+        }
+    }
+#if !defined(NO_WC_SHE_GETCOUNTER) && !defined(WC_SHE_SW_DEFAULT)
+    /* The counter is not readable on CSEc */
+    if (ret == 0) {
+        rc = wc_SHE_Init(she, HEAP_HINT, WOLFSSL_NXP_CSEC_DEVID);
+        if (rc == 0) {
+            rc = wc_SHE_GetCounter(she, &counter, NULL);
+            wc_SHE_Free(she);
+        }
+        if (rc != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+            ret = WC_TEST_RET_ENC_EC(rc);
+    }
+#endif
+
+    (void)counter;
+    ForceZero(key, sizeof(key));
+    WC_FREE_VAR(she, HEAP_HINT);
+    return ret;
+}
+#endif
+
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t csec_test(void)
+{
+    wc_test_ret_t ret = 0;
+    byte uid[WC_CSEC_UID_SZ];
+
+    WOLFSSL_ENTER("csec_test");
+
+#if !defined(WC_NO_RNG) && !defined(WOLFSSL_NXP_CSEC_NO_RNG)
+    ret = csec_rng_test();
+#endif
+    if (ret == 0)
+        ret = csec_id_test(uid);
+#ifdef CSEC_TEST_AES
+    if (ret == 0)
+        ret = csec_aes_slot_test();
+    if (ret == 0)
+        ret = csec_aes_long_test();
+#endif
+#if defined(CSEC_TEST_SLOTS) && defined(WOLFSSL_NXP_CSEC_HAVE_CMAC)
+    if (ret == 0)
+        ret = csec_cmac_slot_test();
+    if (ret == 0)
+        ret = csec_cmac_long_test();
+    if (ret == 0)
+        ret = csec_flash_mac_test();
+#endif
+#ifdef CSEC_TEST_RAM_KEY
+    if (ret == 0)
+        ret = csec_ram_key_test();
+#endif
+#ifdef CSEC_TEST_SHE
+    if (ret == 0)
+        ret = csec_she_ram_test(uid);
+#endif
+
+    return ret;
+}
+#endif /* WOLFSSL_NXP_CSEC */
 
 
 #ifdef WOLF_CRYPTO_CB_KEYSTORE

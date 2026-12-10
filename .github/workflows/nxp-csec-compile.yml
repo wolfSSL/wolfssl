@@ -1,0 +1,192 @@
+name: "NXP CSEc port"
+
+# Keeps the NXP CSEc (SHE) crypto callback port for S32K14x and MCXE24x
+# compiling. The port has no autotools option and is not built by any other
+# job: an application compiles wolfcrypt/src/port/nxp/csec_port.c into its own
+# project. It talks to the registers directly and needs no vendor SDK, so a
+# plain arm-none-eabi-gcc is enough.
+#
+# The matrix covers the feature guards: SHE on and off, plain-key AES in
+# RAM_KEY, the command routine in RAM, no key IDs, the AES, CMAC, RNG and SHE
+# opt-outs, CBC without ECB, and NO_AES.
+# test.c is built too, for csec_test. Functional correctness is validated on
+# an FRDM-MCXE247; see wolfcrypt/src/port/nxp/README.md.
+
+# START OF COMMON SECTION
+on:
+  push:
+    branches: [ 'master', 'main', 'release/**' ]
+    paths:
+      - 'wolfcrypt/src/**'
+      - 'wolfcrypt/test/test.c'
+      - 'wolfssl/wolfcrypt/**'
+      - '.github/workflows/nxp-csec-compile.yml'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ '**' ]
+    paths:
+      - 'wolfcrypt/src/**'
+      - 'wolfcrypt/test/test.c'
+      - 'wolfssl/wolfcrypt/**'
+      - '.github/workflows/nxp-csec-compile.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+# END OF COMMON SECTION
+
+jobs:
+  compile:
+    name: Compile (Cortex-M4)
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout wolfSSL
+
+      - name: Install the toolchain
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: gcc-arm-none-eabi
+          ghcr-debs-tag: ubuntu-24.04-embedded
+
+      - name: Compile the port
+        run: |
+          set -e
+          mkdir -p "$GITHUB_WORKSPACE/cfg"
+          cat > "$GITHUB_WORKSPACE/cfg/user_settings.h" <<'EOF'
+          #ifndef CI_USER_SETTINGS_H
+          #define CI_USER_SETTINGS_H
+          #define WOLFSSL_NXP_CSEC
+          #define SINGLE_THREADED
+          #define NO_FILESYSTEM
+          #define NO_WRITEV
+          #define NO_MAIN_DRIVER
+          #define WOLFSSL_USER_IO
+          #define NO_DEV_RANDOM
+          #define WC_NO_HARDEN
+          #define HAVE_HASHDRBG
+          #ifndef WOLFSSL_NXP_CSEC_NO_RNG
+              #define CUSTOM_RAND_GENERATE_SEED wc_Csec_GenerateSeed
+              #ifndef __ASSEMBLER__
+                  extern int wc_Csec_GenerateSeed(unsigned char* out, unsigned int sz);
+              #endif
+          #endif
+          #define WOLFSSL_SHA224
+          #if defined(CI_CBC_ONLY)
+              #define HAVE_AES_CBC
+          #elif defined(CI_DIRECT_ONLY)
+              #define NO_AES_CBC
+              #define WOLFSSL_AES_DIRECT
+          #elif !defined(CI_NO_AES)
+              #define HAVE_AES_CBC
+              #define HAVE_AES_ECB
+              #define WOLFSSL_AES_DIRECT
+              #define WOLFSSL_CMAC
+          #else
+              #define NO_AES
+              #define NO_AES_CBC
+          #endif
+          #ifdef CI_SHE
+              #define WOLFSSL_SHE
+          #endif
+          #ifdef CI_MODES
+              #define HAVE_AESGCM
+              #define HAVE_AESCCM
+              #define WOLFSSL_AES_COUNTER
+              #define WOLFSSL_AES_CFB
+              #define WOLFSSL_AES_OFB
+          #endif
+          #ifdef CI_NO_KEY_ID
+              #define NO_WOLF_PRIVATE_KEY_ID
+          #endif
+          #ifdef CI_RAMFUNC
+              #define WOLFSSL_NXP_CSEC_RAMFUNC \
+                  __attribute__((section(".ramcode"), long_call))
+          #endif
+          #define NO_RSA
+          #define NO_DH
+          #define NO_DSA
+          #endif
+          EOF
+
+          CF="-mcpu=cortex-m4 -mthumb -Os -Wall -Wextra -Werror -c"
+          CF="$CF -ffunction-sections"
+          CF="$CF -I. -I$GITHUB_WORKSPACE/cfg -DWOLFSSL_USER_SETTINGS"
+          STRICT="-Wdeclaration-after-statement -Wconversion -Wcast-qual"
+          STRICT="$STRICT -Wshadow -Wundef"
+          FILES="wolfcrypt/src/port/nxp/csec_port.c wolfcrypt/src/wc_she.c"
+          FILES="$FILES wolfcrypt/src/cryptocb.c wolfcrypt/src/aes.c"
+          FILES="$FILES wolfcrypt/src/cmac.c wolfcrypt/src/random.c"
+          FILES="$FILES wolfcrypt/src/wc_encrypt.c"
+          FILES="$FILES wolfcrypt/test/test.c"
+
+          OBJ="$GITHUB_WORKSPACE/obj"
+          build() {
+              echo "== $1 =="
+              rm -rf "$OBJ"
+              mkdir -p "$OBJ"
+              for f in $FILES; do
+                  # shellcheck disable=SC2086
+                  arm-none-eabi-gcc $CF $1 -o "$OBJ/$(basename "$f" .c).o" \
+                      "$f"
+              done
+              # shellcheck disable=SC2086
+              arm-none-eabi-gcc $CF $STRICT $1 -o /dev/null \
+                  wolfcrypt/src/port/nxp/csec_port.c
+              # Without a link step, check that every AES, CMAC, SHE and
+              # CSEc function the csec_* tests call is built in this config.
+              PAT='^(wc_Aes|wc_Cmac|wc_InitCmac|wc_SHE|wc_Csec)'
+              arm-none-eabi-objdump -r "$OBJ/test.o" | awk '
+                  /^RELOCATION RECORDS FOR/ {
+                      f = ($4 ~ /^\[\.text\.csec_/); next
+                  }
+                  f { print $3 }' | \
+                  grep -E "$PAT" | sort -u > "$OBJ/need" || true
+              arm-none-eabi-nm --defined-only "$OBJ"/*.o | \
+                  awk '{print $3}' | sort -u > "$OBJ/have"
+              if [ -n "$(comm -23 "$OBJ/need" "$OBJ/have")" ]; then
+                  echo "csec tests call functions this config does not build:"
+                  comm -23 "$OBJ/need" "$OBJ/have"
+                  exit 1
+              fi
+          }
+
+          build "-DCI_SHE"
+          build "-DCI_SHE -DWOLFSSL_NXP_CSEC_AES_RAM_KEY"
+          build "-DCI_SHE -DCI_RAMFUNC"
+          build "-DCI_SHE -DCI_MODES -DWOLFSSL_NXP_CSEC_KEEP_RAM_KEY"
+          build "-DCI_SHE -DWOLFSSL_NXP_CSEC_NO_RAM_KEY"
+          build "-DCI_SHE -DNO_WC_SHE_GETUID"
+          build "-DCI_SHE -DWC_CMAC_TAG_MAX_SZ=12"
+          build "-DCI_SHE -DWOLFSSL_HASH_KEEP"
+          build "-DCI_SHE -DNO_AES_DECRYPT -DWOLFSSL_NXP_CSEC_AES_RAM_KEY"
+          build "-DCI_SHE -DCI_NO_KEY_ID"
+          build "-DCI_SHE -DWOLFSSL_NXP_CSEC_NO_SHE -DWOLFSSL_NXP_CSEC_NO_RNG"
+          build "-DCI_NO_KEY_ID -DWOLFSSL_NXP_CSEC_AES_RAM_KEY"
+          build "-DWOLFSSL_NXP_CSEC_NO_AES -DWOLFSSL_NXP_CSEC_NO_CMAC"
+          build "-DCI_NO_AES"
+          build "-DCI_CBC_ONLY"
+          build "-DCI_CBC_ONLY -DWOLFSSL_NXP_CSEC_AES_RAM_KEY"
+          build "-DCI_DIRECT_ONLY"
+
+          # Slot keys must not build without the AES key-set check, and
+          # the port's own #error must be what stops it.
+          # shellcheck disable=SC2086
+          if arm-none-eabi-gcc $CF -DWOLFSSL_NO_AES_KEY_SET_CHECK \
+              -o /dev/null wolfcrypt/src/port/nxp/csec_port.c \
+              2> "$GITHUB_WORKSPACE/keyset.log"; then
+              echo "csec_port.c built without the AES key-set check"
+              exit 1
+          fi
+          if ! grep -q "CSEc slot keys need the AES key-set check" \
+              "$GITHUB_WORKSPACE/keyset.log"; then
+              cat "$GITHUB_WORKSPACE/keyset.log"
+              echo "csec_port.c failed for another reason"
+              exit 1
+          fi

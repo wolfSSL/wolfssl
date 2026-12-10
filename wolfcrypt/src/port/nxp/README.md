@@ -817,6 +817,356 @@ rather than by object file:
 nm src/.libs/libwolfssl.a | grep wc_ElsPkc
 ```
 
+## NXP CSEc (S32K14x, MCXE24x)
+
+CSEc, which the MCXE24x manual calls the EdgeLock Accelerator (ELA_CSEc), is a
+SHE engine built into the FTFC flash controller of S32K14x and MCXE24x parts.
+It offers AES-128 ECB, CBC and CMAC with keys held in slots, a TRNG seeded
+PRNG, and SHE key update. The port is a bare-metal crypto callback device
+that talks to the registers directly and needs no NXP SDK.
+
+Status: the CSEc PRNG seeds wolfCrypt's Hash-DRBG, AES-128 ECB, CBC and CMAC
+run on CSEc with keys held in its slots, and a one-shot CMAC with a plain
+128-bit key runs in RAM_KEY. Plain-key AES can run in RAM_KEY too (opt-in).
+With `WOLFSSL_SHE`, the wolfCrypt SHE API reads the UID, loads keys from
+M1/M2/M3 and exports RAM_KEY on CSEc. `wc_Csec_CmacFlash()` has the engine
+MAC program flash itself.
+
+Enable it in `user_settings.h` and build `wolfcrypt/src/port/nxp/csec_port.c`:
+
+```c
+#define WOLFSSL_NXP_CSEC
+```
+
+```c
+wolfCrypt_Init();
+ret = wc_Csec_RegisterDevice(WOLFSSL_NXP_CSEC_DEVID);
+```
+
+Registration fails with `WC_HW_E` on a part without CSEc (`SIM_SDID[7]`
+clear) and with `WC_TIMEOUT_E` if a parallel secure boot does not finish.
+
+### RNG seed
+
+`wc_Csec_GenerateSeed()` fills a buffer with CMD_RND output, 16 bytes per
+command, and runs CMD_INIT_RNG first if the `WC_CSEC_STAT_RIN` bit of
+FCSESTAT is clear (after every reset). The registered device answers `WC_ALGO_TYPE_SEED` with it, so
+an RNG created with the CSEc `devId` is seeded by CSEc, while random blocks
+still come from the software Hash-DRBG. A build that uses a custom seed
+source bypasses the seed callback; there, seed every DRBG from CSEc with:
+
+```c
+#define HAVE_HASHDRBG
+#define CUSTOM_RAND_GENERATE_SEED wc_Csec_GenerateSeed
+/* random.c does not include csec_port.h */
+#ifndef __ASSEMBLER__
+    extern int wc_Csec_GenerateSeed(unsigned char* out, unsigned int sz);
+#endif
+```
+
+Call `wc_Csec_GenerateSeed(NULL, 0)` at startup to run CMD_INIT_RNG early.
+The manual allows several hundred ms for it; it took 4 ms on an MCXE247 at
+80 MHz, and seeding one Hash-DRBG instance added about 1.4 ms.
+`wc_Csec_ExtendSeed()` mixes 16 bytes of extra entropy into the PRNG seed
+(CMD_EXTEND_SEED). `WOLFSSL_NXP_CSEC_NO_RNG` leaves the RNG support out.
+
+CMD_RND is a PRNG (AES-ECB over an internal state), seeded from the TRNG by
+CMD_INIT_RNG. That is why the port uses it as a DRBG seed and does not
+return its output as random blocks.
+
+### AES and CMAC with slot keys
+
+An `Aes` or `Cmac` set up with a one byte key ID naming a CSEc slot runs on
+CSEc; the key never leaves the device. `WC_CSEC_KEY_N(n)` gives the ID of
+user key KEY_n (KEY_1 to KEY_10, and KEY_11 to KEY_17 when partitioned for
+20 keys); `WC_CSEC_KEY_RAM` names RAM_KEY. Without an ID the operation is
+left to software; any other ID returns `BAD_FUNC_ARG`.
+
+```c
+byte aesId[1] = { WC_CSEC_KEY_N(1) };   /* KEY_USAGE = 0: encrypt/decrypt */
+byte macId[1] = { WC_CSEC_KEY_N(2) };   /* KEY_USAGE = 1: CMAC */
+
+wc_AesInit_Id(&aes, aesId, 1, NULL, WOLFSSL_NXP_CSEC_DEVID);
+wc_AesSetIV(&aes, iv);
+wc_AesCbcEncrypt(&aes, out, in, sz);    /* also wc_AesCbcDecrypt, wc_AesEcb* */
+
+wc_InitCmac_Id(&cmac, NULL, 0, WC_CMAC_AES, NULL, macId, 1, NULL,
+    WOLFSSL_NXP_CSEC_DEVID);
+wc_AesCmacGenerate_ex(&cmac, mac, &macSz, msg, msgSz, NULL, 0, NULL,
+    WOLFSSL_NXP_CSEC_DEVID);
+```
+
+- CBC chains through the `Aes` IV like the software code, so a message can
+  be split over several calls. Lengths must be whole blocks
+  (`BAD_LENGTH_E` otherwise).
+- CMD_GENERATE_MAC takes the message length in its first command, so CMAC
+  runs only on whole messages: `wc_AesCmacGenerate_ex` and
+  `wc_AesCmacVerify_ex`. `wc_CmacUpdate` on a slot key returns
+  `BAD_STATE_E`. The engine refuses an empty message (ERC_GENERAL_ERROR),
+  so that returns `BAD_LENGTH_E`. The callback keeps no state, so one `Cmac`
+  can MAC many messages.
+- A slot either encrypts or MACs, set by its KEY_USAGE flag. Using it for
+  the other returns `BAD_FUNC_ARG` (ERC_KEY_INVALID); an empty slot returns
+  `MISSING_KEY` (ERC_KEY_EMPTY).
+- The port accepts KEY_1 to KEY_17 whatever the partition. A slot beyond
+  the key count set by PGMPART (KEY_1 to KEY_2 for 5 keys, to KEY_7 for 10)
+  also returns `MISSING_KEY`: the engine reports ERC_KEY_EMPTY for it, and
+  the part has no documented register that tells the two cases apart.
+- CMD_VERIFY_MAC is not used: wolfCrypt verifies by generating the MAC and
+  comparing it in constant time. That is the same unless the part runs with
+  SFE = 1 and a key is VERIFY_ONLY.
+- Software holds no copy of a slot key, so modes CSEc cannot run (GCM, CCM,
+  CTR, CFB, OFB) return `MISSING_KEY` through wolfCrypt's AES key-set check
+  rather than running with an all-zero key. The port refuses to build with
+  `WOLFSSL_NO_AES_KEY_SET_CHECK`. `wc_AesEncryptDirect` is a one-block ECB
+  and runs on CSEc.
+
+### Plain keys in RAM_KEY
+
+RAM_KEY is the one slot that takes a key in plain text (CMD_LOAD_PLAIN_KEY).
+The port loads a plain 128-bit key into it before each operation, inside
+the crypto HW mutex together with the command sequence, so callers never
+see each other's key. The load costs about 21 us.
+
+After each operation the port loads zeros over the key, another 21 us, so
+RAM_KEY does not keep serving it. The zero key is still a valid key, so this
+stops the old key being used, not RAM_KEY. Define
+`WOLFSSL_NXP_CSEC_KEEP_RAM_KEY` to skip the clear and leave the key in
+RAM_KEY, usable but not readable, until the next load or reset. That gives
+away nothing on a part where the code that could use it can also read the
+caller's copy of the key from SRAM.
+
+The mutex only orders wolfCrypt's own callers. The load and the commands
+that use the key are separate commands, so code outside wolfCrypt that can
+reach the FTFC can start a command between them: load its own key, or use
+or export the caller's. Clearing RAM_KEY after use does not close
+that gap. On a part where less trusted code can reach the FTFC or CSE_PRAM,
+define `WOLFSSL_NXP_CSEC_NO_RAM_KEY` and use only slot keys, and keep those
+peripherals to the trusted partition.
+
+- CMAC: `wc_AesCmacGenerate_ex` and `wc_AesCmacVerify_ex` with a 128-bit
+  key in the call run on CSEc. Streaming (`wc_InitCmac`, `wc_CmacUpdate`,
+  `wc_CmacFinal`), other key sizes, short tags and empty messages stay in
+  software. `WOLFSSL_NXP_CSEC_NO_RAM_KEY` turns this off.
+- AES: with `WOLFSSL_NXP_CSEC_AES_RAM_KEY`, ECB and CBC on an `Aes` with a
+  128-bit key set by `wc_AesSetKey` run on CSEc; partial blocks and other
+  key sizes stay in software. It is off by default: it is slower than
+  software up to 1 KB and about equal beyond, and the CPU busy-waits on the
+  engine, so it saves no time.
+- `wc_Csec_LoadPlainKey` loads a key into RAM_KEY that stays until the next
+  load or reset, for an `Aes` or `Cmac` named `WC_CSEC_KEY_RAM` by ID or for
+  `wc_SHE_ExportKey`. Load zeros to clear it.
+- RAM_KEY is shared: a key loaded there, by `wc_Csec_LoadPlainKey` or
+  CMD_LOAD_KEY, is overwritten by the next plain-key operation.
+- A key in RAM_KEY cannot be read back; CMD_EXPORT_RAM_KEY only gives it
+  wrapped under the device's SECRET_KEY.
+
+### CMAC over program flash
+
+`wc_Csec_CmacFlash()` runs CMD_GENERATE_MAC in pointer format: the engine
+reads the message from program flash itself, about ten times faster than
+copying it through CSE_PRAM.
+
+```c
+byte mac[16];
+ret = wc_Csec_CmacFlash(WC_CSEC_KEY_N(2), 0x80000, 0x10000, mac, sizeof(mac));
+```
+
+- The engine reads 32-bit words most significant byte first, so on these
+  little-endian cores the MAC is the CMAC of the memory with the bytes of
+  each word reversed. A tool that makes a reference MAC must swap them too.
+  The size must be a multiple of 4.
+- The start must be 16-byte aligned and the range must lie in one 512 KB
+  program flash read partition (`0x0`, `0x80000`, `0x100000` on S32K148 and
+  MCXE247). There is no continuation, so a longer image takes one MAC per
+  partition. The port reads the part's program flash size from `SIM_SDID`
+  (256 KB on S32K142, 512 KB on S32K144 and MCXE245, 1 MB on S32K146 and
+  MCXE246, 1.5 MB on S32K148 and MCXE247) and returns `BAD_STATE_E` on a part
+  it does not know. FlexNVM is not program flash and cannot be MACed this
+  way.
+- The CPU may not read program flash, in any partition, while the engine
+  reads it: a vector fetch locks the core up and the part resets. The routine
+  that starts commands and waits for them must therefore run from RAM:
+  define `WOLFSSL_NXP_CSEC_RAMFUNC` to an attribute that puts it there, such
+  as `__attribute__((section(".ramcode"), long_call))` with a section your
+  startup copies to RAM. Without it the call returns `BAD_STATE_E`.
+- The port masks interrupts while the engine reads, for about 34 us per KB
+  plus 35 us (17 ms for 512 KB). The masking is written for GCC and armclang
+  only; with other compilers `wc_Csec_CmacFlash` returns `NOT_COMPILED_IN`.
+- The wait for a flash MAC has no timeout (`WOLFSSL_NXP_CSEC_TIMEOUT` does
+  not apply). Returning to code in flash while the engine still reads it
+  would lock the core up, so an engine that never finishes hangs the call
+  instead; use a watchdog to recover from that.
+- Only a non-volatile slot key works (`MISSING_KEY` when empty). RAM_KEY
+  is refused with `BAD_FUNC_ARG`: it can hold a key the caller knows, and a
+  MAC under a known key gives the flash contents back.
+
+### SHE key management
+
+With `WOLFSSL_SHE` (and `wolfcrypt/src/wc_she.c` built) the device answers
+these SHE callbacks:
+
+| wolfCrypt call | CSEc command | Notes |
+|---|---|---|
+| `wc_SHE_GetUID` | `CMD_GET_ID` | `ctx` may point to a 16-byte challenge |
+| `wc_SHE_LoadKey`, `wc_SHE_LoadKey_Verify` | `CMD_LOAD_KEY` | Returns the engine's M4/M5 |
+| `wc_SHE_ImportM1M2M3` then `wc_SHE_GenerateM4M5` with NULL UID and key | `CMD_LOAD_KEY` | Same path as LoadKey |
+| `wc_SHE_ExportKey` | `CMD_EXPORT_RAM_KEY` | Only a RAM_KEY loaded in plain text, such as by `wc_Csec_LoadPlainKey` |
+
+`wc_SHE_GenerateM1M2M3`, and `wc_SHE_GenerateM4M5` given a UID or key, run in
+software, so M1 to M3 are made off the engine with keys the caller holds.
+`wc_SHE_GetCounter` returns `CRYPTOCB_UNAVAILABLE`: CSEc has no command to
+read a slot's counter. `wc_Csec_GetId` also returns the status register and
+the MAC over challenge | UID | SREG (zero while MASTER_ECU_KEY is empty).
+
+M1 carries only four bits of key ID. To load KEY_11 to KEY_17, use
+`wc_SHE_LoadKey_Id` with the one byte key ID (`WC_CSEC_KEY_N(n)`); its low
+four bits must match M1.
+
+```c
+/* M1..M3 made by a key server, or by wc_SHE_GenerateM1M2M3 */
+ret = wc_SHE_LoadKey_Verify(NULL, WOLFSSL_NXP_CSEC_DEVID,
+    m1, sizeof(m1), m2, sizeof(m2), m3, sizeof(m3),
+    m4, sizeof(m4), m5, sizeof(m5), m4Exp, sizeof(m4Exp),
+    m5Exp, sizeof(m5Exp));
+```
+
+The engine refuses an update whose counter does not exceed the slot's
+(`WC_HW_E`), and a load into a write-protected slot. The port passes M2
+through without reading its flags: loading a key with WRITE_PROTECTION is
+permanent, and also disables the mass erase that `DBG_AUTH` would need.
+
+### Provisioning and testing
+
+A new part needs its FlexNVM partitioned for CSEc (`PGMPART` with a key
+count) once, from a debugger script or a provisioning program; after that
+every key slot is empty. A key is loaded with CMD_LOAD_KEY from M1, M2 and
+M3, authorized either by the slot's own current value (all ones while empty)
+or by MASTER_ECU_KEY. Make M1 to M3 where the keys live, with
+`wc_SHE_GenerateM1M2M3` on a host or key server, and load them on the part
+with `wc_SHE_LoadKey_Verify`, which also checks the M4 and M5 the engine
+returns. In development:
+
+- Leave WRITE_PROTECTION clear. A write-protected key cannot be changed, and
+  the part can then never be mass erased.
+- Set MASTER_ECU_KEY to a known lab value. `DBG_AUTH`, which erases all keys
+  and is the only way back to a blank part, answers a challenge with a key
+  derived from it.
+- Remember that the counter in M2 must exceed the slot's for every update.
+
+`wolfcrypt/test/test.c` runs `csec_test` when `WOLFSSL_NXP_CSEC` is defined,
+after registering the device. It checks the PRNG seed, CMD_GET_ID, AES-128
+ECB and CBC and CMAC with slot keys against software, that slot keys never
+fall back to software, what RAM_KEY holds after a plain-key operation, and,
+with `WOLFSSL_SHE`, exports a plain RAM_KEY and loads it back. It also MACs
+a test vector where it sits in flash with `wc_Csec_CmacFlash`, skipped
+without `WOLFSSL_NXP_CSEC_RAMFUNC`. It writes no
+key in the non-volatile store. The slot checks expect the NIST SP
+800-38A/38B key `2b7e151628aed2a6abf7158809cf4f3c`:
+
+| Slot | Default | Flags | Override |
+|---|---|---|---|
+| AES | KEY_1 | none | `WC_TEST_CSEC_AES_KEY` |
+| CMAC | KEY_2 | KEY_USAGE | `WC_TEST_CSEC_CMAC_KEY` |
+
+An empty slot prints a skip message instead of failing. With
+`WC_USE_DEVID=WOLFSSL_NXP_CSEC_DEVID` the stock AES, CMAC and SHE tests also
+run through the device. The `she_test` LoadKey vector is made for UID
+00..01, so it cannot pass on a real part: define `NO_WC_SHE_LOADKEY_TEST`.
+wolfBoot's MCXE247 test application carries a TRACE32 script that loads the
+test keys, and a `she` command that updates a scratch slot through
+`wc_SHE_LoadKey_Verify` (see `docs/Targets.md` there).
+
+### Timing
+
+MCXE247 at 80 MHz (RUN). Each CSEc command costs about 45 us before any
+data moves.
+
+| Operation | 16 B | 64 B | 1024 B |
+|---|---|---|---|
+| AES-128-CBC encrypt, CSEc slot key | 50 us | 70 us | 633 us |
+| AES-128-CBC encrypt, CSEc plain key | 71 us | 91 us | 655 us |
+| AES-128-CBC encrypt, software | 11 us | 41 us | 625 us |
+| AES-CMAC, CSEc slot key | 49 us | 59 us | 412 us |
+| AES-CMAC one-shot, CSEc plain key | 70 us | 80 us | 433 us |
+| AES-CMAC one-shot, software | 464 us | 508 us | 1369 us |
+
+Authenticating program flash (wolfBoot test-app `csecflash`, KEY_2):
+
+| Method | 1 KB | 64 KB | 512 KB |
+|---|---|---|---|
+| CMAC, CSEc pointer (`wc_Csec_CmacFlash`) | 67 us | 2.2 ms | 17 ms |
+| CMAC, CSEc slot key through CSE_PRAM | 419 us | 24 ms | 192 ms |
+| CMAC, software | 1.3 ms | 56 ms | 441 ms |
+| SHA-256, software | 814 us | 45 ms | 360 ms |
+
+The software CMAC times include setting up and zeroing a `Cmac` for each
+message, which software CMAC needs and CSEc does not. That object is 4.7 KB
+in this build, mostly the AES-GCM table in `Aes`. For CBC, CSEc only
+matches software at 1 KB, so its value there is a key that cannot be read
+out rather than speed.
+
+The stock wolfCrypt benchmark (1 KB blocks) with `WC_USE_DEVID` and
+`WOLFSSL_NXP_CSEC_AES_RAM_KEY`, so its HW rows send plain-key AES-128 to
+RAM_KEY:
+
+| Benchmark | SW | HW (CSEc) |
+|---|---|---|
+| AES-128-CBC-enc | 1.559 MiB/s | 1.486 MiB/s |
+| AES-128-CBC-dec | 1.359 MiB/s | 1.483 MiB/s |
+| AES-128-ECB-enc | 1.565 MiB/s | 1.501 MiB/s |
+| AES-128-ECB-dec | 1.296 MiB/s | 1.501 MiB/s |
+| AES-128-CMAC | 1.022 MiB/s | 0.998 MiB/s |
+
+Decryption gains because software AES decrypt is slower than encrypt, while
+CSEc takes the same time for both. The benchmark's CMAC streams through
+`wc_CmacUpdate`, which CSEc cannot do with a plain key, so its HW row is
+software behind the callback; a one-shot CMAC is where CSEc wins (table
+above). The other HW rows (AES-192/256, GCM, CTR, the DRBG) also run in
+software through the callback.
+
+### Macros
+
+| Macro | Default | Purpose |
+|---|---|---|
+| `WOLFSSL_NXP_CSEC` | off | Enable the port; turns on `WOLF_CRYPTO_CB` |
+| `WOLFSSL_NXP_CSEC_DEVID` | `0x43534543` | Crypto callback device id |
+| `WOLFSSL_NXP_CSEC_NO_RNG` | off | Leave out the RNG seed support |
+| `WOLFSSL_NXP_CSEC_NO_AES` | off | Leave out AES ECB/CBC on CSEc |
+| `WOLFSSL_NXP_CSEC_NO_CMAC` | off | Leave out CMAC on CSEc |
+| `WOLFSSL_NXP_CSEC_NO_RAM_KEY` | off | Never load plain keys into RAM_KEY |
+| `WOLFSSL_NXP_CSEC_AES_RAM_KEY` | off | Run plain-key AES ECB/CBC in RAM_KEY |
+| `WOLFSSL_NXP_CSEC_KEEP_RAM_KEY` | off | Leave a plain key in RAM_KEY after use instead of loading zeros over it |
+| `WOLFSSL_NXP_CSEC_NO_SHE` | off | Leave out the SHE callbacks under `WOLFSSL_SHE` |
+| `WOLFSSL_NXP_CSEC_RAMFUNC` | empty | Attribute that runs the command routine from RAM; needed by `wc_Csec_CmacFlash` |
+| `WOLFSSL_NXP_CSEC_TIMEOUT` | `100000000` | Busy-wait iterations before `WC_TIMEOUT_E`; not used by `wc_Csec_CmacFlash` |
+| `WOLFSSL_NXP_CSEC_FTFC_BASE` | `0x40020000` | FTFC registers |
+| `WOLFSSL_NXP_CSEC_PRAM_BASE` | `0x14001000` | CSE_PRAM |
+| `WOLFSSL_NXP_CSEC_SIM_SDID` | `0x40048024` | SIM_SDID, for the CSEc presence check |
+| `WOLFSSL_NXP_CSEC_SMC_PMSTAT` | `0x4007E014` | SMC_PMSTAT, for the HSRUN check |
+
+### Hardware behaviour worth knowing
+
+- CSEc commands share the FTFC with flash program, erase and emulated EEPROM
+  writes, and only one of these can run at a time. wolfCrypt serializes its
+  own commands with the crypto HW mutex, but code that writes flash, such as
+  a bootloader, must not run while a CSEc command is in progress.
+- The FTFC rejects CSEc commands in HSRUN (112 MHz). The port returns
+  `BAD_STATE_E` there, so switch to RUN before calling it.
+- CSE_PRAM keeps its contents after a command finishes. The port clears the
+  data pages after each command, so that plaintext and keys do not stay in
+  memory that any bus master can read. A command that times out
+  (`WC_TIMEOUT_E`) may still own CSE_PRAM, so its data stays there until the
+  next command finishes and clears it.
+- The part must be partitioned for CSEc (`PGMPART` with a key count) before
+  any key can be used. Partitioning, `BOOT_DEFINE` (strict boot in
+  particular cannot be undone), `DBG_CHAL`/`DBG_AUTH` and loading keys with
+  the write-protect flag are provisioning steps. The port never issues the
+  first three, and loads keys only from M1/M2/M3 the caller supplies.
+- Erratum ERR011450: with EEPROM Quick Write in use, KEY_11 is unusable.
+- Keys with the debugger-protection flag are unavailable while a debugger is
+  attached.
+
 ## Support
 
 For questions please email support@wolfssl.com
