@@ -44,6 +44,7 @@ int StoreSessionCert(x509_buffer* cert, const byte* der, word32 length,
 void ShareSessionCert(x509_buffer* cert, const x509_buffer* source)
 {
     cert->der = NULL;
+    /* ShareDer can't fail: dynamic session certs force WOLFSSL_DER_REFCOUNT.*/
     if (source->der != NULL)
         (void)ShareDer(&cert->der, source->der);
     cert->length = source->length;
