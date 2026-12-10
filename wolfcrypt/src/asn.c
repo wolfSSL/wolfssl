@@ -12535,14 +12535,6 @@ enum {
 #endif
 #endif
 
-/* The third INTEGER is X9.42 q or PKCS #3 privateValueLength, a bit count. */
-static void DhDropPrivLenQ(DhKey* key)
-{
-    if (mp_unsigned_bin_size(&key->q) <= (int)sizeof(word32)) {
-        mp_zero(&key->q);
-    }
-}
-
 /* Decodes either PKCS#3 DH parameters or PKCS#8 DH key file (WOLFSSL_DH_EXTRA).
  *
  * See also wc_DhParamsLoad(). Loads directly into buffers rather than key
@@ -12576,6 +12568,8 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
     DECL_ASNGETDATA(dataASN, dhParamASN_Length);
 #endif
     int ret = 0;
+    int x942;
+    word32 privLen = 0;
 
     /* Check input parameters are valid. */
     if ((input == NULL) || (inOutIdx == NULL) || (key == NULL)) {
@@ -12591,30 +12585,37 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
     }
 
     if (ret == 0) {
-        /* Initialize data and set mp_ints to hold p and g. */
-        XMEMSET(dataASN, 0, sizeof(*dataASN) * dhParamASN_Length);
-        /* Free p and g from wc_InitDhKey() or an earlier load; GetASN_MP()
-         * inits them again. */
-        mp_clear(&key->p);
-        mp_clear(&key->g);
-        mp_zero(&key->q);
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
         key->trustedGroup = 0;
 #endif
-        GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIME], &key->p);
-        GetASN_MP(&dataASN[DHPARAMASN_IDX_BASE], &key->g);
-        GetASN_MP_Inited(&dataASN[DHPARAMASN_IDX_PRIVLEN], &key->q);
-        /* Try simple PKCS #3 template. */
-        ret = GetASN_Items(dhParamASN, dataASN, dhParamASN_Length, 1, input,
-                           inOutIdx, inSz);
-        if (ret == 0) {
-            DhDropPrivLenQ(key);
-        }
-#ifdef WOLFSSL_DH_EXTRA
-        if (ret != 0) {
+        /* Free p, g and q from wc_InitDhKey() or an earlier load; GetASN_MP()
+         * inits them again. */
+        mp_clear(&key->p);
+        mp_clear(&key->g);
+        mp_clear(&key->q);
+        /* The third INTEGER is a PKCS #3 privateValueLength, or else the
+         * X9.42 subgroup order q. */
+        for (x942 = 0; x942 <= 1; x942++) {
+            XMEMSET(dataASN, 0, sizeof(*dataASN) * dhParamASN_Length);
+            GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIME], &key->p);
+            GetASN_MP(&dataASN[DHPARAMASN_IDX_BASE], &key->g);
+            if (x942) {
+                GetASN_MP(&dataASN[DHPARAMASN_IDX_PRIVLEN], &key->q);
+            }
+            else {
+                GetASN_Int32Bit(&dataASN[DHPARAMASN_IDX_PRIVLEN], &privLen);
+            }
+            ret = GetASN_Items(dhParamASN, dataASN, dhParamASN_Length, 1,
+                               input, inOutIdx, inSz);
+            if (ret == 0) {
+                break;
+            }
             mp_free(&key->p);
             mp_free(&key->g);
-
+            mp_free(&key->q);
+        }
+#ifdef WOLFSSL_DH_EXTRA
+        for (x942 = 0; (ret != 0) && (x942 <= 1); x942++) {
             /* Initialize data and set mp_ints to hold p, g, q, priv and pub. */
             XMEMSET(dataASN, 0, sizeof(*dataASN) * dhKeyPkcs8ASN_Length);
             GetASN_ExpBuffer(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_OID],
@@ -12625,14 +12626,20 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
             mp_clear(&key->pub);
             GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_P], &key->p);
             GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_G], &key->g);
-            GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_Q], &key->q);
+            if (x942) {
+                GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_Q],
+                    &key->q);
+            }
+            else {
+                GetASN_Int32Bit(&dataASN[DHKEYPKCS8ASN_IDX_PKEYALGO_PARAM_Q],
+                    &privLen);
+            }
             GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PKEY_INT], &key->priv);
             GetASN_MP(&dataASN[DHKEYPKCS8ASN_IDX_PUBKEY_INT], &key->pub);
             /* Try PKCS #8 wrapped template. */
             ret = GetASN_Items(dhKeyPkcs8ASN, dataASN, dhKeyPkcs8ASN_Length, 1,
                                input, inOutIdx, inSz);
             if (ret == 0) {
-                DhDropPrivLenQ(key);
                 /* VERSION only present in PKCS #8 private key structure */
                 if ((dataASN[DHKEYPKCS8ASN_IDX_PKEY_INT].length != 0) &&
                         (dataASN[DHKEYPKCS8ASN_IDX_VER].length == 0)) {
@@ -12642,12 +12649,17 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
                         (dataASN[DHKEYPKCS8ASN_IDX_VER].length != 0)) {
                     ret = ASN_PARSE_E;
                 }
+                if ((ret == 0) && mp_iszero(&key->pub)) {
+                    ret = mp_exptmod(&key->g, &key->priv, &key->p, &key->pub);
+                }
+                break;
             }
-            if ((ret == 0) && mp_iszero(&key->pub)) {
-                ret = mp_exptmod(&key->g, &key->priv, &key->p, &key->pub);
-            }
+            mp_free(&key->p);
+            mp_free(&key->g);
+            mp_forcezero(&key->priv);
         }
 #endif
+        (void)privLen;
     }
 
     FREE_ASNGETDATA(dataASN, key != NULL ? key->heap : NULL);

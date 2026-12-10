@@ -909,14 +909,19 @@ static int DhGetOptionalQ(DhKey* key, const byte* input, word32* inOutIdx,
     int ret = 0;
     word32 idx = *inOutIdx;
     byte tag = 0;
+    int len = 0;
 
     if ((idx < maxIdx) && (GetASNTag(input, &idx, &tag, maxIdx) == 0) &&
             (tag == ASN_INTEGER)) {
-        if (GetInt(&key->q, input, inOutIdx, maxIdx) < 0) {
+        if (GetLength(input, &idx, &len, maxIdx) < 0) {
             ret = ASN_DH_KEY_E;
         }
-        else {
-            DhDropPrivLenQ(key);
+        else if (len <= (int)sizeof(word32)) {
+            /* A PKCS #3 privateValueLength, not an X9.42 q. */
+            *inOutIdx = idx + (word32)len;
+        }
+        else if (GetInt(&key->q, input, inOutIdx, maxIdx) < 0) {
+            ret = ASN_DH_KEY_E;
         }
     }
 
