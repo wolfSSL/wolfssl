@@ -1573,7 +1573,7 @@ int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void)
  * Bleichenbacher padding-oracle regression: wc_PKCS7_DecryptKtri must not
  * return a distinguishable error when RSA PKCS#1 v1.5 unwrap of the
  * encrypted CEK fails vs. when it succeeds with a wrong key. The
- * mitigation substitutes a deterministic pseudo-random CEK on RSA failure
+ * mitigation substitutes a random CEK on RSA failure
  * so content decryption fails indistinguishably. This test corrupts the
  * encryptedKey in a valid EnvelopedData and asserts the error matches
  * content corruption rather than surfacing an RSA/recipient-level code.
@@ -1581,10 +1581,9 @@ int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void)
  * AES-128 (key size 16) exercises the path where the fake size differs
  * from the real CEK size.
  */
-#if defined(HAVE_PKCS7) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+#if defined(HAVE_PKCS7) && !defined(NO_RSA) && \
     !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128) && \
-    defined(WOLFSSL_AES_256) && !defined(NO_HMAC) && \
-    !defined(WOLFSSL_NO_MALLOC) && \
+    defined(WOLFSSL_AES_256) && !defined(WOLFSSL_NO_MALLOC) && \
     (defined(USE_CERT_BUFFERS_2048) || defined(USE_CERT_BUFFERS_1024) || \
      !defined(NO_FILESYSTEM))
 static int pkcs7_ktri_bad_pad_case(int encryptOID, byte* rsaCert,
