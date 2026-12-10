@@ -4685,8 +4685,9 @@ static int DecodeSubjDirAttr(const byte* input, word32 sz, DecodedCert* cert);
 static int DecodeCertExtensions(DecodedCert* cert);
 #if defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA)
 static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
-    WOLFSSL_CERT_MANAGER* cm, const byte* pubKey, word32 pubKeySz,
-    int pubKeyOID, int req, const byte** caKey, word32* caKeySz);
+    WOLFSSL_CERT_MANAGER* cm, Signer* signer, const byte* pubKey,
+    word32 pubKeySz, int pubKeyOID, int req, const byte** caKey,
+    word32* caKeySz);
 #endif
 #if !defined(NO_RSA) && \
 (defined(WOLFSSL_KEY_TO_DER) || defined(WOLFSSL_CERT_GEN))
@@ -14619,10 +14620,6 @@ static int GetCertKey(DecodedCert* cert, const byte* source, word32* inOutIdx,
                 enum wc_HashType hash = WC_HASH_TYPE_NONE;
                 int mgf = -1;
                 int saltLen = 0;
-                /* Defaults for sig algorithm parameters. */
-                enum wc_HashType sigHash = WC_HASH_TYPE_SHA;
-                int sigMgf = WC_MGF1SHA1;
-                int sigSaltLen = 20;
 
                 if (GetSequence(source, &srcIdx, &seqLen, maxIdx) < 0) {
                     return ASN_PARSE_E;
@@ -14631,25 +14628,6 @@ static int GetCertKey(DecodedCert* cert, const byte* source, word32* inOutIdx,
                 ret = DecodeRsaPssParams(source + seqIdx,
                     (word32)seqLen + srcIdx - seqIdx, &hash, &mgf, &saltLen);
                 if (ret != 0) {
-                    return ASN_PARSE_E;
-                }
-                /* Get the signature parameters. */
-                ret = DecodeRsaPssParams(source + cert->sigParamsIndex,
-                    cert->sigParamsLength, &sigHash, &sigMgf, &sigSaltLen);
-                if (ret != 0) {
-                    return ASN_PARSE_E;
-                }
-                /* Validated signature params match public key params. */
-                if (hash != WC_HASH_TYPE_NONE && hash != sigHash) {
-                    WOLFSSL_MSG("RSA PSS: hash not matching signature hash");
-                    return ASN_PARSE_E;
-                }
-                if (mgf != -1 && mgf != sigMgf) {
-                    WOLFSSL_MSG("RSA PSS: MGF not matching signature MGF");
-                    return ASN_PARSE_E;
-                }
-                if (saltLen > sigSaltLen) {
-                    WOLFSSL_MSG("RSA PSS: sig salt length too small");
                     return ASN_PARSE_E;
                 }
                 /* Keep the key's parameters, binding per RFC 4055 1.2. */
@@ -18311,6 +18289,11 @@ void FreeSignatureCtx(SignatureCtx* sigCtx)
     /* asyncDev points into the freed key. */
     sigCtx->asyncDev = NULL;
 #endif
+#if !defined(NO_RSA) && defined(WC_RSA_PSS)
+    sigCtx->keyPssHash = 0;
+    sigCtx->keyPssMgf = 0;
+    sigCtx->keyPssSaltLen = 0;
+#endif
     /* reset state, we are done */
     sigCtx->state = SIG_STATE_BEGIN;
 }
@@ -18804,6 +18787,15 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                     &sigCtx->mgf, &sigCtx->saltLen);
                 if (ret != 0) {
                     goto exit_cs;
+                }
+                /* RFC 4055 3.3: a PSS key's parameters bind its signatures. */
+                if ((sigCtx->keyPssHash != 0) &&
+                        ((sigCtx->hash !=
+                          (enum wc_HashType)sigCtx->keyPssHash) ||
+                         (sigCtx->mgf != sigCtx->keyPssMgf) ||
+                         (sigCtx->saltLen < sigCtx->keyPssSaltLen))) {
+                    WOLFSSL_MSG("RSA PSS: signature parameters not allowed");
+                    ERROR_OUT(ASN_SIG_CONFIRM_E, exit_cs);
                 }
                 ret = RsaPssHashOidToSigOid(sigCtx->hash, &fakeSigOID);
                 if (ret != 0) {
@@ -26079,19 +26071,21 @@ static int GetAKIHash(const byte* input, word32 maxIdx, word32 sigOID,
  * Doesn't support:
  *   OCSP Only: alt lookup using subject and pub key w/o sig check
  *
+ * When signer is not NULL, its key and PSS parameters verify the signature.
  * When caKey is not NULL, it and caKeySz are set to the key of the CA from cm
  * that verified the signature, or to NULL and 0.
  */
 #ifdef WOLFSSL_ASN_TEMPLATE
 static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
-        WOLFSSL_CERT_MANAGER* cm, const byte* pubKey, word32 pubKeySz,
-        int pubKeyOID, int req, const byte** caKey, word32* caKeySz)
+        WOLFSSL_CERT_MANAGER* cm, Signer* signer, const byte* pubKey,
+        word32 pubKeySz, int pubKeyOID, int req, const byte** caKey,
+        word32* caKeySz)
 {
     /* X509 ASN.1 template longer than Certificate Request template. */
     DECL_ASNGETDATA(dataASN, x509CertASN_Length);
     WC_DECLARE_VAR(sigCtx, SignatureCtx, 1, 0);
     byte hash[KEYID_SIZE];
-    Signer* ca = NULL;
+    Signer* ca = signer;
     int ret = 0;
     word32 idx = 0;
 #ifndef NO_SKID
@@ -26121,6 +26115,11 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     if (caKey != NULL) {
         *caKey = NULL;
         *caKeySz = 0;
+    }
+    if (signer != NULL) {
+        pubKey = signer->publicKey;
+        pubKeySz = signer->pubKeySize;
+        pubKeyOID = (int)signer->keyOID;
     }
 
     if (cert == NULL) {
@@ -26278,6 +26277,9 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         if (WC_VAR_OK(sigCtx))
         {
             InitSignatureCtx(sigCtx, heap, INVALID_DEVID);
+            if (ca != NULL) {
+                SIG_CTX_SET_KEY_PSS(sigCtx, ca);
+            }
 
             /* Check signature. */
             ret = ConfirmSignature(sigCtx, tbs, tbsSz, pubKey, pubKeySz,
@@ -26303,8 +26305,16 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
 int CheckCertSignaturePubKey(const byte* cert, word32 certSz, void* heap,
         const byte* pubKey, word32 pubKeySz, int pubKeyOID)
 {
-    return CheckCertSignature_ex(cert, certSz, heap, NULL,
+    return CheckCertSignature_ex(cert, certSz, heap, NULL, NULL,
             pubKey, pubKeySz, pubKeyOID, 0, NULL, NULL);
+}
+
+/* Call CheckCertSignature_ex using the key, and its restrictions, of signer */
+int CheckCertSignatureSigner(const byte* cert, word32 certSz, void* heap,
+        Signer* signer)
+{
+    return CheckCertSignature_ex(cert, certSz, heap, NULL, signer, NULL, 0, 0,
+            0, NULL, NULL);
 }
 
 /* Call CheckCertSignature_ex using a public key and oid */
@@ -26319,7 +26329,7 @@ int wc_CheckCertSigPubKey(const byte* cert, word32 certSz, void* heap,
 int CheckCSRSignaturePubKey(const byte* cert, word32 certSz, void* heap,
         const byte* pubKey, word32 pubKeySz, int pubKeyOID)
 {
-    return CheckCertSignature_ex(cert, certSz, heap, NULL,
+    return CheckCertSignature_ex(cert, certSz, heap, NULL, NULL,
             pubKey, pubKeySz, pubKeyOID, 1, NULL, NULL);
 }
 #endif /* WOLFSSL_CERT_REQ */
@@ -26329,8 +26339,8 @@ int wc_CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
 {
     if (caKey != NULL && caKeySz == NULL)
         return BAD_FUNC_ARG;
-    return CheckCertSignature_ex(cert, certSz, heap, cm, NULL, 0, 0, 0, caKey,
-            caKeySz);
+    return CheckCertSignature_ex(cert, certSz, heap, cm, NULL, NULL, 0, 0, 0,
+            caKey, caKeySz);
 }
 
 /* Call CheckCertSignature_ex using a certificate manager (cm) */
@@ -26903,6 +26913,7 @@ static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert, int type,
         DYNAMIC_TYPE_SIGNATURE, ret=MEMORY_E);
     if (WC_VAR_OK(sigCtx)) {
         InitSignatureCtx(sigCtx, cert->heap, INVALID_DEVID);
+        SIG_CTX_SET_KEY_PSS(sigCtx, cert);
         ret = ConfirmSignature(sigCtx, cert->source + cert->certBegin,
             cert->sigIndex - cert->certBegin, cert->publicKey,
             cert->pubKeySize, keyOID, cert->signature, cert->sigLength,
@@ -27638,6 +27649,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             #endif
                 /* try to confirm/verify signature */
+                SIG_CTX_SET_KEY_PSS(&cert->sigCtx, cert->ca);
                 if (
                 #if defined(WOLFSSL_DUAL_ALG_CERTS) && \
                     defined(WOLFSSL_ASYNC_CRYPT)
@@ -27689,6 +27701,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
 #ifdef WOLFSSL_CERT_REQ
         else if (type == CERTREQ_TYPE) {
             /* try to confirm/verify signature */
+            SIG_CTX_SET_KEY_PSS(&cert->sigCtx, cert);
             if (
             #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_ASYNC_CRYPT)
                 cert->altPreTbs == NULL &&
@@ -27890,6 +27903,11 @@ int wc_local_FillSigner(Signer* signer, DecodedCert* cert, int type,
         }
         signer->maxPathLen     = cert->maxPathLen;
         signer->selfSigned     = cert->selfSigned;
+    #ifdef WC_RSA_PSS
+        signer->keyPssHash     = cert->keyPssHash;
+        signer->keyPssMgf      = cert->keyPssMgf;
+        signer->keyPssSaltLen  = cert->keyPssSaltLen;
+    #endif
     #ifndef IGNORE_NAME_CONSTRAINTS
         signer->permittedNames = cert->permittedNames;
         signer->excludedNames  = cert->excludedNames;
@@ -39413,6 +39431,7 @@ static int OcspCheckCert(OcspResponse *resp, int noVerify,
     }
 #endif /* WOLFSSL_NO_OCSP_ISSUER_CHECK */
     if (ret == 0 && !noVerifySignature) {
+        SIG_CTX_SET_KEY_PSS(&cert->sigCtx, cert);
         ret = ConfirmSignature(
             &cert->sigCtx,
             resp->response, resp->responseSz,
@@ -39640,6 +39659,7 @@ static int DecodeBasicOcspResponse(const byte* source, word32* ioIndex,
             SignatureCtx sigCtx;
             /* Initialize the signature context. */
             InitSignatureCtx(&sigCtx, heap, INVALID_DEVID);
+            SIG_CTX_SET_KEY_PSS(&sigCtx, ca);
             /* TODO: ConfirmSignature is blocking here */
             /* Check the signature of the response CA public key. */
             sigValid = ConfirmSignature(&sigCtx, resp->response,
@@ -40940,6 +40960,7 @@ int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
 #endif /* IGNORE_KEY_EXTENSIONS */
 
     InitSignatureCtx(sigCtx, heap, INVALID_DEVID);
+    SIG_CTX_SET_KEY_PSS(sigCtx, ca);
     if (ConfirmSignature(sigCtx, toBeSigned, tbsSz, ca->publicKey,
                          ca->pubKeySize, ca->keyOID, signature, sigSz,
                          signatureOID, sigParams, (word32)sigParamsSz, NULL) != 0) {
