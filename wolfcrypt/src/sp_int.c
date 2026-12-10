@@ -9105,6 +9105,8 @@ static int _sp_div_impl(sp_int* a, const sp_int* d, sp_int* r, sp_int* trial)
             t = sp_div_word(a->dp[i], a->dp[i-1], dt);
         }
 #ifdef WOLFSSL_SP_SMALL
+        /* Zero top digits left in 'used' make an oversized trial look smaller. */
+        sp_clamp(a);
         do {
             /* Calculate trial from trial quotient. */
             err = _sp_mul_d(d, t, trial, i - d->used);
