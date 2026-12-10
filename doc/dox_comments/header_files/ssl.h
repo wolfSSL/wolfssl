@@ -18747,26 +18747,73 @@ unsigned int wolfSSL_SESSION_get_max_early_data(const WOLFSSL_SESSION *s);
            - wolfSSL_X509_get_ex_new_index
            - wolfSSL_X509_STORE_CTX_get_ex_new_index
 
-    \param [in] class_index Identifier for the object class the external data
-                 index applies to. Ignored by wolfSSL.
-    \param [in] argl Optional long argument passed through for compatibility.
-                 Ignored by wolfSSL.
-    \param [in] argp Optional pointer argument passed through for compatibility.
-                 Ignored by wolfSSL.
-    \param [in] new_func Pointer to an external data constructor callback.
-                 Ignored by wolfSSL.
-    \param [in] dup_func Pointer to an external data duplicate callback.
-                 Ignored by wolfSSL.
-    \param [in] free_cb Pointer to an external data destructor callback.
-                 Ignored by wolfSSL.
+    With HAVE_EX_DATA_CRYPTO, each class has up to MAX_EX_DATA slots.
+    Allocate indices once at startup. Registration is not thread-safe.
+    Only WOLF_CRYPTO_EX_INDEX_SSL_SESSION uses the callbacks and their
+    arguments. Other supported classes ignore them.
 
-    \return The new index value to be used with the external data API for this
-            object class.
-*/
+    \param [in] class_index Object class for the index.
+    \param [in] argl Long argument passed to session callbacks.
+    \param [in] argp Pointer passed to session callbacks.
+    \param [in] new_func Optional session data constructor.
+    \param [in] dup_func Optional session data duplication callback.
+    \param [in] free_cb Optional session data destructor.
+
+    \return A nonnegative index, or -1 if the class is unsupported, no
+            slots remain, or callback registration fails.
+
+    \sa wolfSSL_SESSION_get_ex_new_index
+ */
 int wolfSSL_CRYPTO_get_ex_new_index(int class_index, long argl, void *argp,
                                     WOLFSSL_CRYPTO_EX_new* new_func,
                                     WOLFSSL_CRYPTO_EX_dup* dup_func,
                                     WOLFSSL_CRYPTO_EX_free* free_cb);
+
+/*!
+    \ingroup openSSL
+    \brief Allocate a session ex_data index with HAVE_EX_DATA_CRYPTO.
+
+    This is equivalent to calling wolfSSL_CRYPTO_get_ex_new_index() with
+    WOLF_CRYPTO_EX_INDEX_SSL_SESSION. The cache entry may own the data
+    after insertion, so freeing a session handle may defer cleanup until
+    eviction. Callbacks may run while a cache lock is held. Avoid calling
+    back into the session cache from a callback.
+
+    \param [in] ctx_l Long argument passed to each callback.
+    \param [in] ctx_ptr Pointer passed to each callback.
+    \param [in] new_func Optional callback to initialize a new session's slot.
+    \param [in] dup_func Optional callback to copy the slot. See
+            wolfSSL_SESSION_dup() for ownership and return values.
+    \param [in] free_cb Optional callback to release the owner's data.
+            The ptr argument is NULL. Retrieve the value with
+            wolfSSL_CRYPTO_get_ex_data(a, idx) and handle a NULL value.
+
+    \return A nonnegative index, or -1 on failure.
+ */
+int wolfSSL_SESSION_get_ex_new_index(long ctx_l, void* ctx_ptr,
+        WOLFSSL_CRYPTO_EX_new* new_func, WOLFSSL_CRYPTO_EX_dup* dup_func,
+        WOLFSSL_CRYPTO_EX_free* free_cb);
+
+/*!
+    \ingroup openSSL
+    \brief Duplicate a session. Release the copy with wolfSSL_SESSION_free().
+
+    Only slots with a registered dup_func can copy ex_data from the
+    source or its owning cache entry. Other slots retain their initial
+    values in the new session. Per-slot cleanup hooks are not copied.
+
+    The callback receives the address of a temporary pointer to the source
+    value in inPtr. On success, set *(void**)inPtr to a value the duplicate
+    can release independently, such as a deep copy or a retained reference,
+    and return 1. On failure, release any unfinished copy and return 0.
+    wolfSSL then frees the partial session and returns NULL.
+
+    \param [in] session Session to duplicate.
+    \return A new session on success, or NULL on failure.
+
+    \sa wolfSSL_SESSION_get_ex_new_index
+ */
+WOLFSSL_SESSION* wolfSSL_SESSION_dup(WOLFSSL_SESSION* session);
 
 /*!
  \ingroup Setup

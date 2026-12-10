@@ -2854,22 +2854,6 @@ static int SessionExDataCacheFind(const WOLFSSL_SESSION* session, byte write,
 }
 #endif /* HAVE_EX_DATA && !NO_SESSION_CACHE */
 
-#ifdef HAVE_EX_DATA
-/* Copy ex_data through the dup callbacks only, so no pointer gets two
- * owners. */
-static int SessionExDataCopy(const WOLFSSL_CRYPTO_EX_DATA* in,
-        WOLFSSL_CRYPTO_EX_DATA* out)
-{
-#ifdef HAVE_EX_DATA_CRYPTO
-    return crypto_ex_cb_dup_data(in, out, crypto_ex_cb_ctx_session);
-#else
-    (void)in;
-    (void)out;
-    return WOLFSSL_SUCCESS;
-#endif
-}
-#endif /* HAVE_EX_DATA */
-
 #if !defined(NO_TLS) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_SERVER)
 #if defined(HAVE_EX_DATA) && !defined(NO_SESSION_CACHE)
@@ -4587,6 +4571,8 @@ int wolfSSL_DupSession(const WOLFSSL_SESSION* input,
             output->type != WOLFSSL_SESSION_TYPE_CACHE) {
         XMEMCPY(&output->ex_data, &exData, sizeof(exData));
     }
+#ifdef HAVE_EX_DATA_CRYPTO
+    /* Copy through the dup callbacks only, so no pointer gets two owners. */
     if (ret == WOLFSSL_SUCCESS &&
             exDataMode == SESSION_DUP_EX_DATA_TRANSFER &&
             output->type != WOLFSSL_SESSION_TYPE_CACHE) {
@@ -4600,8 +4586,8 @@ int wolfSSL_DupSession(const WOLFSSL_SESSION* input,
             /* Row is read locked on success. */
             found = SessionExDataCacheFind(input, 0, &cacheSess, &sessRow);
             if (found == 1) {
-                ret = SessionExDataCopy(&cacheSess->ex_data,
-                        &output->ex_data);
+                ret = crypto_ex_cb_dup_data(&cacheSess->ex_data,
+                        &output->ex_data, crypto_ex_cb_ctx_session);
                 SESSION_ROW_UNLOCK(sessRow);
             }
             else if (found < 0) {
@@ -4613,9 +4599,11 @@ int wolfSSL_DupSession(const WOLFSSL_SESSION* input,
         else
 #endif /* !NO_SESSION_CACHE */
         {
-            ret = SessionExDataCopy(&input->ex_data, &output->ex_data);
+            ret = crypto_ex_cb_dup_data(&input->ex_data, &output->ex_data,
+                    crypto_ex_cb_ctx_session);
         }
     }
+#endif /* HAVE_EX_DATA_CRYPTO */
 #endif /* HAVE_EX_DATA */
 
     return ret;
