@@ -363,8 +363,9 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
     ssl->options.server_psk_cb = wb_psk_cb;
     ssl->options.noPskDheKePolicy = 0;
     ssl->options.onlyPskDheKe = 0;
-    /* The stateless reply refines the suite list from the server's
-     * configured suites (WOLFSSL_SUITES(ssl)); an empty list makes
+    /* The stateless reply builds a local list of the suites both sides
+     * offered from the server's configured suites (WOLFSSL_SUITES(ssl)) and
+     * passes it to the PSK suite checks; an empty list makes
      * FindPskSuiteFromExt's loop a no-op (pskInfo.isValid stays 0).
      * wolfSSL_set_cipher_list does not populate ssl->suites in this
      * build, so set the PSK cipher suite directly. */

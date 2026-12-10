@@ -699,7 +699,7 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
                 }
                 if (ret == WOLFSSL_TICKET_RET_OK) {
                     if (DoClientTicketCheck(ssl, current, ssl->timeout,
-                            suites->suites + i) != 0) {
+                            suites->suites + i, suites) != 0) {
                         continue;
                     }
 
@@ -725,7 +725,7 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
                     sizeof(psk_key));
             #endif
                 ret = FindPskSuite(ssl, current, psk_key, &psk_keySz,
-                        suites->suites + i, &found, foundSuite);
+                        suites->suites + i, suites, &found, foundSuite);
                 /* Clear the key just in case */
                 ForceZero(psk_key, sizeof(psk_key));
             #ifdef WOLFSSL_CHECK_MEM_ZERO
