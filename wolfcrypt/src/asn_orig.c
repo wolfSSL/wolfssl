@@ -916,7 +916,8 @@ static int DhGetOptionalQ(DhKey* key, const byte* input, word32* inOutIdx,
         if (GetLength(input, &idx, &len, maxIdx) < 0) {
             ret = ASN_DH_KEY_E;
         }
-        else if (len <= (int)sizeof(word32)) {
+        else if ((len <= (int)sizeof(word32)) ||
+                 ((len == (int)sizeof(word32) + 1) && (input[idx] == 0))) {
             /* A PKCS #3 privateValueLength, not an X9.42 q. */
             *inOutIdx = idx + (word32)len;
         }
@@ -983,6 +984,10 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
     }
     if (ret == 0) {
         ret = DhGetOptionalQ(key, input, inOutIdx, seqEnd);
+        if (ret != 0) {
+            mp_clear(&key->p);
+            mp_clear(&key->g);
+        }
     }
 
 #ifdef WOLFSSL_DH_EXTRA
