@@ -20,6 +20,7 @@
  */
 
 #include <tests/unit.h>
+#include <tests/api/test_tls13.h>
 
 #ifdef WOLFSSL_QUIC
 
@@ -2841,6 +2842,67 @@ static int test_quic_session_export(int verbose)
 
 #endif /* WOLFSSL_QUIC */
 
+/* The transport parameters in CH2 and EncryptedExtensions must still agree
+ * on a codepoint after a key_share retry. */
+int test_tls13_quic_hrr_transport_params(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_QUIC) && defined(HAVE_SUPPORTED_CURVES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    static const int version[] = {
+        TLSX_KEY_QUIC_TP_PARAMS, TLSX_KEY_QUIC_TP_PARAMS_DRAFT
+    };
+    /* max_idle_timeout, encoded as a one-byte QUIC variable-length integer. */
+    static const byte clientParams[] = { 1, 1, 15 };
+    static const byte serverParams[] = { 1, 1, 30 };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    size_t i;
+
+    ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    for (i = 0; i < XELEM_CNT(version) && EXPECT_SUCCESS(); i++) {
+        QuicTestContext client, server;
+        QuicConversation conv;
+        const uint8_t* params = NULL;
+        size_t len = 0;
+
+        QuicTestContext_init(&client, ctx_c, "client", 0);
+        QuicTestContext_init(&server, ctx_s, "server", 0);
+        wolfSSL_set_quic_transport_version(server.ssl, version[i]);
+        ExpectIntEQ(wolfSSL_set_quic_transport_params(client.ssl,
+            clientParams, sizeof(clientParams)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_quic_transport_params(server.ssl,
+            serverParams, sizeof(serverParams)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_NoKeyShares(client.ssl), WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS()) {
+            QuicConversation_init(&conv, &client, &server);
+            QuicConversation_do(&conv);
+        }
+        ExpectIntEQ(client.ssl->msgsReceived.got_hello_retry_request, 1);
+        ExpectIntEQ(server.ssl->msgsReceived.got_client_hello, 2);
+        ExpectIntEQ(wolfSSL_get_peer_quic_transport_version(client.ssl),
+            version[i]);
+        ExpectIntEQ(wolfSSL_get_peer_quic_transport_version(server.ssl),
+            version[i]);
+        wolfSSL_get_peer_quic_transport_params(client.ssl, &params, &len);
+        ExpectIntEQ(len, sizeof(serverParams));
+        ExpectBufEQ(params, serverParams, len);
+        wolfSSL_get_peer_quic_transport_params(server.ssl, &params, &len);
+        ExpectIntEQ(len, sizeof(clientParams));
+        ExpectBufEQ(params, clientParams, len);
+        QuicTestContext_free(&client);
+        QuicTestContext_free(&server);
+    }
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
 
 int QuicTest(void)
 {
