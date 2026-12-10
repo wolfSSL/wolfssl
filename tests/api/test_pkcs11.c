@@ -2688,6 +2688,51 @@ static CK_RV test_pkcs11_slot_list(CK_BBOOL present, CK_SLOT_ID_PTR list,
     return CKR_OK;
 }
 
+static CK_RV test_pkcs11_slot_list_empty(CK_BBOOL present,
+    CK_SLOT_ID_PTR list, CK_ULONG_PTR cnt)
+{
+    (void)present;
+    (void)list;
+
+    *cnt = 0;
+    return CKR_OK;
+}
+
+/* The only token is removed between counting and listing the slots. */
+static CK_RV test_pkcs11_slot_list_removed(CK_BBOOL present,
+    CK_SLOT_ID_PTR list, CK_ULONG_PTR cnt)
+{
+    (void)present;
+
+    *cnt = (list == NULL) ? 1 : 0;
+    return CKR_OK;
+}
+
+static int test_pkcs11_token_infos = 0;
+static const char test_pkcs11_token_label[] = "token";
+
+static CK_RV test_pkcs11_token_info(CK_SLOT_ID slotId, CK_TOKEN_INFO_PTR info)
+{
+    (void)slotId;
+
+    test_pkcs11_token_infos++;
+    XMEMSET(info, 0, sizeof(*info));
+    XMEMSET(info->label, ' ', sizeof(info->label));
+    XMEMCPY(info->label, test_pkcs11_token_label,
+        sizeof(test_pkcs11_token_label) - 1);
+    return CKR_OK;
+}
+
+/* The same label, but the last few bytes are NULs instead of spaces. */
+static CK_RV test_pkcs11_token_info_nul(CK_SLOT_ID slotId,
+    CK_TOKEN_INFO_PTR info)
+{
+    CK_RV rv = test_pkcs11_token_info(slotId, info);
+
+    XMEMSET(info->label + sizeof(info->label) - 3, '\0', 3);
+    return rv;
+}
+
 static CK_RV test_pkcs11_close_all(CK_SLOT_ID slotId)
 {
     (void)slotId;
@@ -3882,6 +3927,21 @@ int test_wc_Pkcs11_TokenPinCopy(void)
     ExpectIntEQ(wc_Pkcs11Token_InitName(&token, &dev, "t", 1, pin, -1),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectNull(token.func);
+    ExpectIntEQ(wc_Pkcs11Token_InitName(&token, &dev, NULL, 0, pin, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* A NULL PIN with a length is contradictory. */
+    ExpectIntEQ(wc_Pkcs11Token_Init(&token, &dev, 1, NULL, NULL, 4),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_Pkcs11Token_InitName(&token, &dev, NULL, 0, NULL, 4),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* No PIN and no length sets up the token without login. */
+    ExpectIntEQ(wc_Pkcs11Token_Init(&token, &dev, 1, NULL, NULL, 0), 0);
+    ExpectIntEQ(token.userPinLogin, 0);
+    wc_Pkcs11Token_Final(&token);
+    ExpectIntEQ(wc_Pkcs11Token_InitName(&token, &dev, NULL, 0, NULL, 0), 0);
+    ExpectIntEQ(token.userPinLogin, 0);
+    wc_Pkcs11Token_Final(&token);
 
     /* A PIN the application set itself is not freed. */
     ExpectIntEQ(wc_Pkcs11Token_Init_NoLogin(&token, &dev, 1, NULL), 0);
@@ -3900,6 +3960,91 @@ int test_wc_Pkcs11_TokenPinCopy(void)
     ExpectNull(token.userPin);
     ExpectNull(token.pinCopy);
     ExpectBufEQ(pin, "1234", 4);
+
+    return EXPECT_RESULT();
+}
+
+int test_wc_Pkcs11_TokenInit(void)
+{
+    static const unsigned char pin[] = "1234";
+    Pkcs11Dev dev;
+    Pkcs11Token token;
+    CK_FUNCTION_LIST func;
+    char padded[WC_SIZEOFMEMBER(CK_TOKEN_INFO, label) + 1];
+    EXPECT_DECLS;
+
+    XMEMSET(&dev, 0, sizeof(dev));
+    XMEMSET(&token, 0, sizeof(token));
+    XMEMSET(&func, 0, sizeof(func));
+    func.C_GetSlotInfo = test_pkcs11_slot_info;
+    func.C_GetSlotList = test_pkcs11_slot_list;
+    func.C_GetTokenInfo = test_pkcs11_token_info;
+    func.C_CloseAllSessions = test_pkcs11_close_all;
+    dev.func = &func;
+
+    /* A negative name length is rejected. */
+    ExpectIntEQ(wc_Pkcs11Token_InitName(&token, &dev, NULL, -1, pin, 4),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, NULL, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* A NULL name with a length is contradictory. */
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, NULL, 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* No name uses the first slot without looking at token labels. */
+    test_pkcs11_token_infos = 0;
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, NULL, 0), 0);
+    ExpectIntEQ(test_pkcs11_token_infos, 0);
+    wc_Pkcs11Token_Final(&token);
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, "t", 0), 0);
+    ExpectIntEQ(test_pkcs11_token_infos, 0);
+    wc_Pkcs11Token_Final(&token);
+
+    /* A name is looked up by token label. */
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev,
+        test_pkcs11_token_label, (int)sizeof(test_pkcs11_token_label) - 1), 0);
+    ExpectIntEQ(test_pkcs11_token_infos, 1);
+    ExpectIntEQ(token.slotId, 1);
+    wc_Pkcs11Token_Final(&token);
+
+    /* A name no token has is not found. */
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, "x", 1),
+        WC_NO_ERR_TRACE(WC_INIT_E));
+    ExpectIntEQ(test_pkcs11_token_infos, 2);
+
+    /* A prefix of a label does not name that token. */
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev,
+        test_pkcs11_token_label, (int)sizeof(test_pkcs11_token_label) - 2),
+        WC_NO_ERR_TRACE(WC_INIT_E));
+
+    /* The label padded with spaces to its full length names the token. */
+    XMEMSET(padded, ' ', sizeof(padded));
+    XMEMCPY(padded, test_pkcs11_token_label,
+        sizeof(test_pkcs11_token_label) - 1);
+    padded[sizeof(padded) - 1] = '\0';
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, padded,
+        (int)sizeof(padded) - 1), 0);
+    ExpectIntEQ(token.slotId, 1);
+    wc_Pkcs11Token_Final(&token);
+
+    /* A name longer than a label names no token. */
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, padded,
+        (int)sizeof(padded)), WC_NO_ERR_TRACE(WC_INIT_E));
+
+    /* A label padded partly with NULs instead of spaces names no token. */
+    func.C_GetTokenInfo = test_pkcs11_token_info_nul;
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev,
+        test_pkcs11_token_label, (int)sizeof(test_pkcs11_token_label) - 1),
+        WC_NO_ERR_TRACE(WC_INIT_E));
+    func.C_GetTokenInfo = test_pkcs11_token_info;
+
+    /* Without a slot holding a token there is no first slot to use. */
+    func.C_GetSlotList = test_pkcs11_slot_list_empty;
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, NULL, 0),
+        WC_NO_ERR_TRACE(WC_INIT_E));
+    func.C_GetSlotList = test_pkcs11_slot_list_removed;
+    ExpectIntEQ(wc_Pkcs11Token_InitName_NoLogin(&token, &dev, NULL, 0),
+        WC_NO_ERR_TRACE(WC_INIT_E));
 
     return EXPECT_RESULT();
 }

@@ -2884,6 +2884,78 @@ int test_wc_PemToDer_trusted_cert(void)
     return EXPECT_RESULT();
 }
 
+int test_wc_PemPubKeyToDer(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && \
+    (defined(WOLFSSL_CERT_EXT) || defined(WOLFSSL_PUB_PEM_TO_DER))
+    const char* key = "./certs/ecc-client-keyPub.pem";
+    size_t cert_dersz = 1024;
+    byte* cert_der = NULL;
+    byte* exact = NULL;
+    int derSz = 0;
+
+    ExpectIntEQ(wc_PemPubKeyToDer(key, NULL, (int)cert_dersz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    ExpectNotNull(cert_der = (byte*)XMALLOC(cert_dersz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_PemPubKeyToDer(NULL, cert_der, (int)cert_dersz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PemPubKeyToDer(key, cert_der, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PemPubKeyToDer(key, cert_der, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntGT(derSz = wc_PemPubKeyToDer(key, cert_der, (int)cert_dersz), 0);
+    XFREE(cert_der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    /* A buffer must be at least as long as the returned DER length. */
+    ExpectNotNull(exact = (byte*)XMALLOC((size_t)derSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_PemPubKeyToDer(key, exact, derSz - 1),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_PemPubKeyToDer(key, exact, derSz), derSz);
+    XFREE(exact, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wc_PemCertToDer(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_GEN) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_PEM_TO_DER)
+    const char* cert = "./certs/ca-cert.pem";
+    size_t cert_dersz = 4096;
+    byte* cert_der = NULL;
+    byte* exact = NULL;
+    int derSz = 0;
+
+    ExpectIntEQ(wc_PemCertToDer(cert, NULL, (int)cert_dersz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    ExpectNotNull(cert_der = (byte*)XMALLOC(cert_dersz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_PemCertToDer(NULL, cert_der, (int)cert_dersz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PemCertToDer(cert, cert_der, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_PemCertToDer(cert, cert_der, -1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntGT(derSz = wc_PemCertToDer(cert, cert_der, (int)cert_dersz), 0);
+    XFREE(cert_der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    /* A buffer must be at least as long as the returned DER length. */
+    ExpectNotNull(exact = (byte*)XMALLOC((size_t)derSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_PemCertToDer(cert, exact, derSz - 1),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_PemCertToDer(cert, exact, derSz), derSz);
+    XFREE(exact, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A constructed ASN.1 item must be exactly consumed by the items parsed out of
  * it. GetASN_Items() used to only enforce that for containers still open when
  * the template ran out, so a container the template walked into and back out of

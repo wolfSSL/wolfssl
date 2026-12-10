@@ -29443,9 +29443,13 @@ int wc_PemCertToDer(const char* fileName, unsigned char* derBuf, int derSz)
 {
     int ret;
     DerBuffer* converted = NULL;
+
+    if (derBuf == NULL || derSz <= 0)
+        return BAD_FUNC_ARG;
+
     ret = wc_PemCertToDer_ex(fileName, &converted);
     if (ret == 0) {
-        if (converted->length < (word32)derSz) {
+        if (converted->length <= (word32)derSz) {
             XMEMCPY(derBuf, converted->buffer, converted->length);
             ret = (int)converted->length;
         }
@@ -29531,14 +29535,17 @@ int wc_PemPubKeyToDer_ex(const char* fileName, DerBuffer** der)
     return ret;
 }
 /* load pem public key from file into der buffer, return der size or error */
-int wc_PemPubKeyToDer(const char* fileName,
-                           unsigned char* derBuf, int derSz)
+int wc_PemPubKeyToDer(const char* fileName, unsigned char* derBuf, int derSz)
 {
     int ret;
     DerBuffer* converted = NULL;
+
+    if (derBuf == NULL || derSz <= 0)
+        return BAD_FUNC_ARG;
+
     ret = wc_PemPubKeyToDer_ex(fileName, &converted);
     if (ret == 0) {
-        if (converted->length < (word32)derSz) {
+        if (converted->length <= (word32)derSz) {
             XMEMCPY(derBuf, converted->buffer, converted->length);
             ret = (int)converted->length;
         }

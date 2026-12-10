@@ -12895,6 +12895,8 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
         enum wc_HashType macType;
 
         WOLFSSL_ENTER("wolfSSL_EVP_DigestFinalXOF");
+        if (sz > (size_t)WC_MAX_UINT_OF(unsigned int))
+            return WOLFSSL_FAILURE;
         len = (unsigned int)sz;
 
         macType = EvpMd2MacType(wolfSSL_EVP_MD_CTX_md(ctx));

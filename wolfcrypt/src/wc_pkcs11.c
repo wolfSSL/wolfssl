@@ -957,16 +957,20 @@ void wc_Pkcs11_Finalize(Pkcs11Dev* dev)
     }
 }
 
-/* lookup by token name and return slotId or (-1) if not found */
+/* lookup by token name, return 0 and set slotId or WC_INIT_E if not found */
 static int Pkcs11Slot_FindByTokenName(Pkcs11Dev* dev,
-    const char* tokenName, size_t tokenNameSz)
+    const char* tokenName, size_t tokenNameSz, CK_SLOT_ID* slotId)
 {
-    int           ret = -1;
+    int           ret = WC_NO_ERR_TRACE(WC_INIT_E);
     CK_RV         rv;
     CK_ULONG      slotCnt = 0;
     CK_TOKEN_INFO tinfo;
     int           idx = -1;
     CK_SLOT_ID*   slot = NULL;
+    size_t        i;
+
+    if (tokenNameSz > sizeof(tinfo.label))
+        return ret;
 
     rv = dev->func->C_GetSlotList(CK_TRUE, NULL, &slotCnt);
     if (rv == CKR_OK) {
@@ -981,8 +985,19 @@ static int Pkcs11Slot_FindByTokenName(Pkcs11Dev* dev,
             rv = dev->func->C_GetTokenInfo(slot[idx], &tinfo);
             PKCS11_RV("C_GetTokenInfo", rv);
             if (rv == CKR_OK &&
-                XMEMCMP(tinfo.label, tokenName, tokenNameSz) == 0) {
-                ret =  (int)slot[idx];
+                    XMEMCMP(tinfo.label, tokenName, tokenNameSz) == 0) {
+                /* The rest of the label must be padding. */
+                for (i = tokenNameSz; i < sizeof(tinfo.label); i++) {
+                    if (tinfo.label[i] != ' ')
+                        break;
+                }
+                if (i < sizeof(tinfo.label)) {
+                    if (tinfo.label[i] == '\0')
+                        WOLFSSL_MSG("Token label padded with NULL, not space");
+                    continue;
+                }
+                *slotId = slot[idx];
+                ret = 0;
                 break;
             }
         }
@@ -1001,8 +1016,12 @@ static int Pkcs11Token_Init(Pkcs11Token* token, Pkcs11Dev* dev, int slotId,
     CK_RV       rv;
     CK_SLOT_ID* slot = NULL;
     CK_ULONG    slotCnt = 0;
+    CK_SLOT_ID  ckSlotId = 0;
 
     if (token == NULL || dev == NULL) {
+        ret = BAD_FUNC_ARG;
+    }
+    else if (tokenName == NULL && tokenNameSz != 0) {
         ret = BAD_FUNC_ARG;
     }
 
@@ -1012,6 +1031,9 @@ static int Pkcs11Token_Init(Pkcs11Token* token, Pkcs11Dev* dev, int slotId,
             PKCS11_RV("C_GetSlotList", rv);
             if (rv != CKR_OK) {
                 ret = WC_HW_E;
+            }
+            else if (slotCnt == 0) {
+                ret = WC_INIT_E;
             }
             if (ret == 0) {
                 slot = (CK_SLOT_ID*)XMALLOC(slotCnt * sizeof(*slot), dev->heap,
@@ -1025,23 +1047,28 @@ static int Pkcs11Token_Init(Pkcs11Token* token, Pkcs11Dev* dev, int slotId,
                 if (rv != CKR_OK) {
                     ret = WC_HW_E;
                 }
+                /* The token may have been removed after the count. */
+                else if (slotCnt == 0) {
+                    ret = WC_INIT_E;
+                }
             }
             if (ret == 0) {
-                if (tokenName != NULL && tokenNameSz > 0) {
+                if (tokenNameSz > 0) {
                     /* find based on token name */
-                    slotId = Pkcs11Slot_FindByTokenName(dev,
-                        tokenName, tokenNameSz);
+                    ret = Pkcs11Slot_FindByTokenName(dev,
+                        tokenName, tokenNameSz, &ckSlotId);
                 }
                 else {
                     /* Use first available slot with a token. */
-                    slotId = (int)slot[0];
+                    ckSlotId = slot[0];
                 }
             }
         }
         else {
             /* verify slotId is valid */
             CK_SLOT_INFO sinfo;
-            rv = dev->func->C_GetSlotInfo(slotId, &sinfo);
+            ckSlotId = (CK_SLOT_ID)slotId;
+            rv = dev->func->C_GetSlotInfo(ckSlotId, &sinfo);
             PKCS11_RV("C_GetSlotInfo", rv);
             if (rv != CKR_OK) {
                 ret = WC_INIT_E;
@@ -1050,7 +1077,7 @@ static int Pkcs11Token_Init(Pkcs11Token* token, Pkcs11Dev* dev, int slotId,
     }
     if (ret == 0) {
         token->func = dev->func;
-        token->slotId = (CK_SLOT_ID)slotId;
+        token->slotId = ckSlotId;
         token->handle = NULL_PTR;
         token->userPin = NULL_PTR;
         token->userPinSz = 0;
@@ -1103,12 +1130,13 @@ static int Pkcs11Token_SetPin(Pkcs11Token* token, const unsigned char* userPin,
  * @param  [in]  token      Token object.
  * @param  [in]  dev        PKCS#11 device object.
  * @param  [in]  slotId     Slot number of the token.<br>
- *                          Passing -1 uses the first available slot.
+ *                          Passing -1 looks up tokenName, or uses the first
+ *                          available slot when there is no name.
  * @param  [in]  tokenName  Name of token to initialize (optional)
  * @param  [in]  userPin    PIN to use to login as user.
  * @param  [in]  userPinSz  Number of bytes in PIN.
- * @return  BAD_FUNC_ARG when token, dev and/or tokenName is NULL.
- * @return  BAD_FUNC_ARG when userPinSz is negative.
+ * @return  BAD_FUNC_ARG when token and/or dev is NULL.
+ * @return  BAD_FUNC_ARG when userPin and userPinSz are illogical.
  * @return  MEMORY_E when copying the PIN fails.
  * @return  WC_INIT_E when initializing token fails.
  * @return  WC_HW_E when another PKCS#11 library call fails.
@@ -1123,7 +1151,7 @@ int wc_Pkcs11Token_Init(Pkcs11Token* token, Pkcs11Dev* dev, int slotId,
     if (tokenName != NULL) {
         tokenNameSz = XSTRLEN(tokenName);
     }
-    if (userPin != NULL && userPinSz < 0)
+    if (userPinSz < 0 || (userPin == NULL && userPinSz != 0))
         ret = BAD_FUNC_ARG;
     else
         ret = Pkcs11Token_Init(token, dev, slotId, tokenName, tokenNameSz);
@@ -1139,9 +1167,10 @@ int wc_Pkcs11Token_Init(Pkcs11Token* token, Pkcs11Dev* dev, int slotId,
  * @param  [in]  token      Token object.
  * @param  [in]  dev        PKCS#11 device object.
  * @param  [in]  slotId     Slot number of the token.<br>
- *                          Passing -1 uses the first available slot.
+ *                          Passing -1 looks up tokenName, or uses the first
+ *                          available slot when there is no name.
  * @param  [in]  tokenName  Name of token to initialize (optional)
- * @return  BAD_FUNC_ARG when token, dev and/or tokenName is NULL.
+ * @return  BAD_FUNC_ARG when token and/or dev is NULL.
  * @return  WC_INIT_E when initializing token fails.
  * @return  WC_HW_E when another PKCS#11 library call fails.
  * @return  0 on success.
@@ -1165,8 +1194,9 @@ int wc_Pkcs11Token_Init_NoLogin(Pkcs11Token* token, Pkcs11Dev* dev, int slotId,
  * @param  [in]  tokenNameSz Name size for token
  * @param  [in]  userPin     PIN to use to login as user.
  * @param  [in]  userPinSz   Number of bytes in PIN.
- * @return  BAD_FUNC_ARG when token, dev and/or tokenName is NULL.
- * @return  BAD_FUNC_ARG when userPinSz is negative.
+ * @return  BAD_FUNC_ARG when token and/or dev is NULL.
+ * @return  BAD_FUNC_ARG when tokenName and tokenNameSz are illogical.
+ * @return  BAD_FUNC_ARG when userPin and userPinSz are illogical.
  * @return  MEMORY_E when copying the PIN fails.
  * @return  WC_INIT_E when initializing token fails.
  * @return  WC_HW_E when another PKCS#11 library call fails.
@@ -1178,7 +1208,8 @@ int wc_Pkcs11Token_InitName(Pkcs11Token* token, Pkcs11Dev* dev,
 {
     int ret;
 
-    if (userPin != NULL && userPinSz < 0)
+    if (tokenNameSz < 0 || userPinSz < 0 ||
+            (userPin == NULL && userPinSz != 0))
         ret = BAD_FUNC_ARG;
     else
         ret = Pkcs11Token_Init(token, dev, -1, tokenName, (size_t)tokenNameSz);
@@ -1197,7 +1228,8 @@ int wc_Pkcs11Token_InitName(Pkcs11Token* token, Pkcs11Dev* dev,
  * @param  [in]  tokenNameSz Name size for token
  * @param  [in]  userPin     PIN to use to login as user.
  * @param  [in]  userPinSz   Number of bytes in PIN.
- * @return  BAD_FUNC_ARG when token, dev and/or tokenName is NULL.
+ * @return  BAD_FUNC_ARG when token and/or dev is NULL.
+ * @return  BAD_FUNC_ARG when tokenName and tokenNameSz are illogical.
  * @return  WC_INIT_E when initializing token fails.
  * @return  WC_HW_E when another PKCS#11 library call fails.
  * @return  0 on success.
@@ -1205,6 +1237,9 @@ int wc_Pkcs11Token_InitName(Pkcs11Token* token, Pkcs11Dev* dev,
 int wc_Pkcs11Token_InitName_NoLogin(Pkcs11Token* token, Pkcs11Dev* dev,
     const char* tokenName, int tokenNameSz)
 {
+    if (tokenNameSz < 0)
+        return BAD_FUNC_ARG;
+
     return Pkcs11Token_Init(token, dev, -1, tokenName, (size_t)tokenNameSz);
 }
 
