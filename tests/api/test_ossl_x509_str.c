@@ -7836,18 +7836,21 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void)
     ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
     X509_STORE_CTX_trusted_stack(ctx, lookAlike);
     ExpectIntEQ(X509_verify_cert(ctx), 0);
-    /* No CA in the stack signed it. */
+    /* As in OpenSSL, the look-alike is picked by name and key id, and its
+     * key did not sign the cert. */
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
-        X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
-    /* With the real CA in the stack it verifies, before or after the
-     * look-alike. */
+        X509_V_ERR_CERT_SIGNATURE_FAILURE);
+    /* With the real CA in the stack it verifies. As in OpenSSL, the first
+     * CA that matches is the issuer, so not after the look-alike. */
     ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
     X509_STORE_CTX_trusted_stack(ctx, trusted);
     ExpectIntEQ(X509_verify_cert(ctx), 1);
     ExpectIntGT(sk_X509_push(lookAlike, eccCa), 0);
     ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
     X509_STORE_CTX_trusted_stack(ctx, lookAlike);
-    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_CERT_SIGNATURE_FAILURE);
     ExpectIntGT(sk_X509_push(trusted, eccLookAlike), 0);
     ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
     X509_STORE_CTX_trusted_stack(ctx, trusted);
@@ -7943,9 +7946,8 @@ static int test_tsk_waive_issuer_cb(int ok, X509_STORE_CTX* ctx)
 }
 #endif
 
-/* The CertManager's revocation verdict for a cert must still be reported
- * when the cert's issuer is not in the trusted stack, so that a verify
- * callback waiving the missing issuer does not accept a revoked cert. */
+/* A verify callback waiving the missing issuer of a cert whose issuer is not
+ * in the trusted stack must not get a revoked cert accepted. */
 int test_wolfSSL_X509_STORE_CTX_trusted_stack_revoked(void)
 {
     EXPECT_DECLS;
@@ -7980,7 +7982,9 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_revoked(void)
     X509_STORE_CTX_set_verify_cb(ctx, test_tsk_waive_issuer_cb);
     X509_STORE_CTX_trusted_stack(ctx, empty);
     ExpectIntEQ(X509_verify_cert(ctx), 0);
-    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_CERT_REVOKED);
+    /* Without its issuer the CRL is not used, so the cert is not accepted.
+     * OpenSSL reports X509_V_ERR_CRL_SIGNATURE_FAILURE. */
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_UNABLE_TO_GET_CRL);
 
     X509_STORE_CTX_free(ctx);
     X509_STORE_free(store);
