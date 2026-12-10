@@ -51,6 +51,145 @@ static const char earlyData[] = "Early Data";
 static       char earlyDataBuffer[1];
 #endif
 
+/* Disabling the fixed protocol version must fail before early-data I/O. */
+int test_tls13_early_data_version_mask(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(OPENSSL_EXTRA) && !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    char data = 0;
+    int outSz = -1;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntNE(wolfSSL_set_options(ssl, WOLFSSL_OP_NO_TLSv1_3) &
+        WOLFSSL_OP_NO_TLSv1_3, 0);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl, &data, sizeof(data), &outSz),
+        WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    ExpectIntEQ(outSz, 0);
+    ExpectIntEQ(wolfSSL_connect_TLSv13(ssl), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_dtls13_early_data_version_mask(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    struct test_memio_ctx io;
+    char data;
+    int outSz = -1;
+
+    XMEMSET(&io, 0, sizeof(io));
+    ExpectIntEQ(test_memio_setup(&io, NULL, &ctx, NULL, &ssl, NULL,
+        wolfDTLSv1_3_server_method), 0);
+    ExpectIntNE(wolfSSL_set_options(ssl, WOLFSSL_OP_NO_TLSv1_3) &
+        WOLFSSL_OP_NO_TLSv1_3, 0);
+    ExpectIntEQ(wolfSSL_read_early_data(ssl, &data, sizeof(data), &outSz),
+        WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    ExpectIntEQ(outSz, 0);
+    ExpectIntEQ(wolfSSL_accept_TLSv13(ssl), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    ExpectIntEQ(io.c_len, 0);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_PK_CALLBACKS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    (defined(BUILD_TLS_AES_128_GCM_SHA256) || \
+     defined(BUILD_TLS_AES_128_CCM_SHA256))
+static unsigned int tls13_record_callback_directions;
+
+static int tls13_record_callback_fallback(WOLFSSL* ssl, int encrypt, byte* out,
+    const byte* in, word32 sz, const byte* iv, word32 ivSz, byte* tag,
+    word32 tagSz, const byte* aad, word32 aadSz)
+{
+    (void)ssl;
+    (void)out;
+    (void)in;
+    (void)sz;
+    (void)iv;
+    (void)ivSz;
+    (void)tag;
+    (void)tagSz;
+    (void)aad;
+    (void)aadSz;
+    tls13_record_callback_directions |= encrypt ? 1U : 2U;
+    return WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+}
+
+static int test_tls13_record_callback_cipher(const char* cipher)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx io;
+    const char message[] = "record callback fallback";
+    char buffer[sizeof(message)];
+
+    XMEMSET(&io, 0, sizeof(io));
+    io.c_ciphers = cipher;
+    io.s_ciphers = cipher;
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    tls13_record_callback_directions = 0;
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(ctx_c,
+            tls13_record_callback_fallback);
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(ctx_s,
+            tls13_record_callback_fallback);
+    }
+    ExpectIntEQ(wolfSSL_write(ssl_c, message, sizeof(message)), sizeof(message));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buffer, sizeof(buffer)), sizeof(buffer));
+    ExpectIntEQ(XMEMCMP(message, buffer, sizeof(message)), 0);
+    ExpectIntEQ(tls13_record_callback_directions, 3U);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_record_callback_dispatch(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_PK_CALLBACKS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    #ifdef BUILD_TLS_AES_128_GCM_SHA256
+    ExpectIntEQ(test_tls13_record_callback_cipher("TLS13-AES128-GCM-SHA256"),
+        TEST_SUCCESS);
+    #endif
+    #ifdef BUILD_TLS_AES_128_CCM_SHA256
+    ExpectIntEQ(test_tls13_record_callback_cipher("TLS13-AES128-CCM-SHA256"),
+        TEST_SUCCESS);
+    #endif
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls13_apis(void)
 {
     EXPECT_DECLS;

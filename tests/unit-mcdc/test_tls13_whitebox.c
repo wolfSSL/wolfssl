@@ -1128,6 +1128,737 @@ static void wb_cert_sig_algo_rejected(void)
 { WB_NOTE("CertSigAlgoRejected not compiled in this variant; skipped"); }
 #endif /* WB_HAVE_SSL_FIXTURE && !NO_CERTS && !WOLFSSL_NO_SIGALG */
 
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(HAVE_PK_CALLBACKS) && \
+    !defined(NO_SHA256)
+static int wb_hkdf_expand_error(byte* okm, word32 okmLen, const byte* prk,
+    word32 prkLen, const byte* protocol, word32 protocolLen, const byte* label,
+    word32 labelLen, const byte* info, word32 infoLen, int digest, int side)
+{
+    (void)okm;
+    (void)okmLen;
+    (void)prk;
+    (void)prkLen;
+    (void)protocol;
+    (void)protocolLen;
+    (void)label;
+    (void)labelLen;
+    (void)info;
+    (void)infoLen;
+    (void)digest;
+    (void)side;
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+}
+
+static void wb_hkdf_callback_guards(void)
+{
+    static const byte prk[WC_SHA256_DIGEST_SIZE] = { 0 };
+    static const byte label[] = "key";
+    byte okm[16];
+    int row;
+
+    if (wb_ssl_c == NULL)
+        return;
+
+    wolfSSL_CTX_SetHKDFExpandLabelCb(wb_ctx_c, wb_hkdf_expand_error);
+    for (row = 0; row < 3; row++) {
+        int expected = row == 0 ? WC_NO_ERR_TRACE(BAD_FUNC_ARG) : 0;
+        int expandRet;
+        int keyRet;
+
+        /* Callback present, no context, context with no callback. */
+        wb_ssl_c->ctx = row == 1 ? NULL : wb_ctx_c;
+        if (row == 2)
+            wolfSSL_CTX_SetHKDFExpandLabelCb(wb_ctx_c, NULL);
+        expandRet = Tls13HKDFExpandLabel(wb_ssl_c, okm, sizeof(okm),
+            prk, sizeof(prk), tls13ProtocolLabel, TLS13_PROTOCOL_LABEL_SZ,
+            label, sizeof(label) - 1, NULL, 0, WC_SHA256);
+        keyRet = Tls13HKDFExpandKeyLabel(wb_ssl_c, okm, sizeof(okm),
+            prk, sizeof(prk), tls13ProtocolLabel, TLS13_PROTOCOL_LABEL_SZ,
+            label, sizeof(label) - 1, NULL, 0, WC_SHA256, WOLFSSL_SERVER_END);
+        if (expandRet != expected || keyRet != expected) {
+            WB_NOTE("HKDF callback row returned an unexpected result");
+            wb_fail = 1;
+        }
+    }
+}
+#else
+static void wb_hkdf_callback_guards(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(HAVE_ECH) && !defined(NO_SHA256)
+static void wb_ech_cipher_suite_selection(void)
+{
+    WOLFSSL_EchConfig config;
+    EchCipherSuite suites[3] = {
+        { 0xffff, HPKE_AES_128_GCM },
+        { HKDF_SHA256, 0xffff },
+        { HKDF_SHA256, HPKE_AES_128_GCM }
+    };
+
+    XMEMSET(&config, 0, sizeof(config));
+    config.kemId = DHKEM_P256_HKDF_SHA256;
+    if (!wc_HpkeKemIsSupported(config.kemId))
+        config.kemId = DHKEM_X25519_HKDF_SHA256;
+    if (!wc_HpkeKemIsSupported(config.kemId))
+        return;
+    config.cipherSuites = suites;
+    config.numCipherSuites = 3;
+    if (EchConfigGetSupportedCipherSuite(&config) != 2) {
+        WB_NOTE("ECH did not select the first supported cipher suite");
+        wb_fail = 1;
+    }
+}
+
+static void wb_ech_confirmation_bounds(void)
+{
+    enum { HEADER = HANDSHAKE_HEADER_SZ, CONF = ECH_ACCEPT_CONFIRMATION_SZ };
+    static const struct {
+        int offset;
+        int size;
+        byte hrr;
+        int expected;
+    } cases[] = {
+        { HEADER,     CONF,     0, 0 },
+        { HEADER,     CONF,     1, 0 },
+        { HEADER - 1, CONF,     0, BUFFER_ERROR },
+        { HEADER,     -1,       0, BUFFER_ERROR },
+        { HEADER,     CONF - HEADER - 1, 0, BUFFER_ERROR },
+        { HEADER + 1, CONF,     0, BUFFER_ERROR },
+        { HEADER + 1, CONF,     1, BUFFER_ERROR }
+    };
+    byte hello[HEADER + CONF];
+    byte confirmation[CONF];
+    byte label[] = "ech accept confirmation";
+    WOLFSSL_ECH ech;
+    WOLFSSL* ssl = wb_ssl_c;
+    size_t i;
+    byte savedMac;
+    int ret;
+
+    if (ssl == NULL)
+        return;
+    XMEMSET(hello, 0, sizeof(hello));
+    XMEMSET(&ech, 0, sizeof(ech));
+    ech.innerClientHello = hello;
+    ech.innerClientHelloLen = sizeof(hello);
+    savedMac = ssl->specs.mac_algorithm;
+    ssl->specs.mac_algorithm = sha256_mac;
+    ret = EchHashHelloInner(ssl, &ech);
+    if (ret != 0) {
+        WB_NOTE("ECH transcript setup failed");
+        wb_fail = 1;
+    }
+    else {
+        for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            ret = EchCalcAcceptance(ssl, label, sizeof(label) - 1, hello,
+                cases[i].offset, cases[i].size, cases[i].hrr, confirmation);
+            if (ret != cases[i].expected) {
+                WB_NOTE("ECH confirmation bounds row returned an unexpected result");
+                wb_fail = 1;
+            }
+        }
+    }
+    ssl->specs.mac_algorithm = savedMac;
+}
+#else
+static void wb_ech_cipher_suite_selection(void) { }
+static void wb_ech_confirmation_bounds(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(HAVE_ECC) && !defined(NO_CERTS) && \
+    !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+static void wb_ecc_peer_curve_guards(void)
+{
+    ecc_key key;
+    ecc_key* savedKey;
+    int absent;
+    int noCurve;
+    int matching;
+    int mismatching;
+
+    if (wb_ssl_c == NULL)
+        return;
+    XMEMSET(&key, 0, sizeof(key));
+    savedKey = wb_ssl_c->peerEccDsaKey;
+    wb_ssl_c->peerEccDsaKey = NULL;
+    absent = EccPeerCurveMatchesSigAlgo(wb_ssl_c, sha256_mac, ecc_dsa_sa_algo);
+    wb_ssl_c->peerEccDsaKey = &key;
+    noCurve = EccPeerCurveMatchesSigAlgo(wb_ssl_c, sha256_mac, ecc_dsa_sa_algo);
+    key.dp = wc_ecc_get_curve_params(wc_ecc_get_curve_idx(ECC_SECP256R1));
+    matching = EccPeerCurveMatchesSigAlgo(wb_ssl_c, sha256_mac, ecc_dsa_sa_algo);
+    mismatching = EccPeerCurveMatchesSigAlgo(wb_ssl_c, sha384_mac,
+        ecc_dsa_sa_algo);
+    wb_ssl_c->peerEccDsaKey = savedKey;
+    if (absent != 0 || noCurve != 0 || matching != 1 || mismatching != 0) {
+        WB_NOTE("ECDSA peer curve row returned an unexpected result");
+        wb_fail = 1;
+    }
+}
+#else
+static void wb_ecc_peer_curve_guards(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_PSK)
+static void wb_cipher_name_suite_sources(void)
+{
+    WOLFSSL* ssl = wb_ssl_c;
+    Suites* savedSuites;
+    const char* configured;
+    const char* inherited;
+    const char* absent;
+    const char* detached;
+
+    if (ssl == NULL || wb_ctx_c->suites == NULL)
+        return;
+    savedSuites = ssl->suites;
+    ssl->suites = wb_ctx_c->suites;
+    configured = wolfSSL_get_cipher_name_by_hash(ssl, "SHA256");
+    ssl->ctx = NULL;
+    detached = wolfSSL_get_cipher_name_by_hash(ssl, "SHA256");
+    ssl->suites = NULL;
+    absent = wolfSSL_get_cipher_name_by_hash(ssl, "SHA256");
+    ssl->ctx = wb_ctx_c;
+    inherited = wolfSSL_get_cipher_name_by_hash(ssl, "SHA256");
+    ssl->suites = savedSuites;
+    if (configured != detached || configured != inherited || absent != NULL) {
+        WB_NOTE("TLS 1.3 cipher lookup used the wrong suite source");
+        wb_fail = 1;
+    }
+}
+#else
+static void wb_cipher_name_suite_sources(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(HAVE_NULL_CIPHER) && \
+    !defined(NO_SHA256) && !defined(HAVE_FIPS)
+static void wb_integrity_only_records(void)
+{
+    static const byte key[WC_SHA256_DIGEST_SIZE] = { 0x11 };
+    static const byte nonce[12] = { 0x22 };
+    static const byte aad[5] = { 0x33 };
+    static const byte input[] = "integrity-only record";
+    byte output[sizeof(input)];
+    byte tag[WC_SHA256_DIGEST_SIZE];
+    Hmac hmac;
+    WOLFSSL* ssl = wb_ssl_c;
+    Hmac* savedEnc;
+    Hmac* savedDec;
+    word16 savedIvSize;
+    byte savedHashSize;
+    int ret;
+
+    if (ssl == NULL)
+        return;
+    ret = wc_HmacInit(&hmac, ssl->heap, INVALID_DEVID);
+    if (ret != 0) {
+        WB_NOTE("integrity-only HMAC initialization failed");
+        wb_fail = 1;
+        return;
+    }
+    if (wc_HmacSetKey(&hmac, WC_SHA256, key, sizeof(key)) != 0) {
+        WB_NOTE("integrity-only HMAC key setup failed");
+        wb_fail = 1;
+        wc_HmacFree(&hmac);
+        return;
+    }
+
+    savedEnc = ssl->encrypt.hmac;
+    savedDec = ssl->decrypt.hmac;
+    savedIvSize = ssl->specs.iv_size;
+    savedHashSize = ssl->specs.hash_size;
+    ssl->encrypt.hmac = &hmac;
+    ssl->decrypt.hmac = &hmac;
+    ssl->specs.iv_size = sizeof(nonce);
+    ssl->specs.hash_size = sizeof(tag);
+    XMEMSET(output, 0, sizeof(output));
+    XMEMSET(tag, 0, sizeof(tag));
+
+    ret = Tls13IntegrityOnly_Encrypt(ssl, output, input, sizeof(input),
+        nonce, aad, sizeof(aad), tag);
+    if (ret != 0 || XMEMCMP(output, input, sizeof(input)) != 0) {
+        WB_NOTE("integrity-only encryption did not copy the record");
+        wb_fail = 1;
+    }
+    ret = Tls13IntegrityOnly_Encrypt(ssl, output, output, sizeof(output),
+        nonce, aad, sizeof(aad), tag);
+    if (ret != 0 || XMEMCMP(output, input, sizeof(input)) != 0) {
+        WB_NOTE("in-place integrity-only encryption changed the record");
+        wb_fail = 1;
+    }
+
+    XMEMSET(output, 0, sizeof(output));
+    ret = Tls13IntegrityOnly_Decrypt(ssl, output, input, sizeof(input),
+        nonce, aad, sizeof(aad), tag);
+    if (ret != 0 || XMEMCMP(output, input, sizeof(input)) != 0) {
+        WB_NOTE("integrity-only decryption did not copy the record");
+        wb_fail = 1;
+    }
+    ret = Tls13IntegrityOnly_Decrypt(ssl, output, output, sizeof(output),
+        nonce, aad, sizeof(aad), tag);
+    if (ret != 0 || XMEMCMP(output, input, sizeof(input)) != 0) {
+        WB_NOTE("in-place integrity-only decryption changed the record");
+        wb_fail = 1;
+    }
+    tag[0] ^= 1;
+    ret = Tls13IntegrityOnly_Decrypt(ssl, output, input, sizeof(input),
+        nonce, aad, sizeof(aad), tag);
+    if (ret != WC_NO_ERR_TRACE(DECRYPT_ERROR)) {
+        WB_NOTE("integrity-only decryption accepted a corrupted tag");
+        wb_fail = 1;
+    }
+    ret = Tls13IntegrityOnly_Decrypt(ssl, output, input, sizeof(input),
+        NULL, aad, sizeof(aad), tag);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+        WB_NOTE("integrity-only decryption did not propagate the HMAC error");
+        wb_fail = 1;
+    }
+    ret = Tls13IntegrityOnly_Encrypt(ssl, output, input, sizeof(input),
+        NULL, aad, sizeof(aad), tag);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+        WB_NOTE("integrity-only encryption did not propagate the HMAC error");
+        wb_fail = 1;
+    }
+
+    ssl->specs.iv_size = savedIvSize;
+    ssl->specs.hash_size = savedHashSize;
+    ssl->encrypt.hmac = savedEnc;
+    ssl->decrypt.hmac = savedDec;
+    wc_HmacFree(&hmac);
+}
+#else
+static void wb_integrity_only_records(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_PSK) && \
+    !defined(WOLFSSL_PSK_ONE_ID) && defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(HAVE_SUPPORTED_CURVES)
+static const char* wb_psk_suite_name;
+static unsigned int wb_psk_key_size;
+
+static unsigned int wb_psk_client_key(WOLFSSL* ssl, const char* hint,
+    char* identity, unsigned int idMax, unsigned char* key,
+    unsigned int keyMax, const char** suite)
+{
+    (void)ssl;
+    (void)hint;
+    (void)identity;
+    (void)idMax;
+    *suite = wb_psk_suite_name;
+    if (wb_psk_key_size <= keyMax)
+        XMEMSET(key, 0xab, wb_psk_key_size);
+    return wb_psk_key_size;
+}
+
+static void wb_client_psk_key_guards(void)
+{
+    static const char cipher[] = "TLS13-AES128-GCM-SHA256";
+    static const struct {
+        const char* suite;
+        unsigned int size;
+        byte clientHello;
+        byte flipFirst;
+        byte flipSecond;
+        int expected;
+    } cases[] = {
+        { cipher, 32, 1, 0, 0, 0 },
+        { "not-a-cipher", 32, 1, 0, 0, PSK_KEY_ERROR },
+        { NULL, 0, 1, 0, 0, PSK_KEY_ERROR },
+        { cipher, MAX_PSK_KEY_LEN + 1U, 1, 0, 0, PSK_KEY_ERROR },
+        { cipher, 32, 1, 1, 0, 0 },
+        { cipher, 32, 0, 1, 0, PSK_KEY_ERROR },
+        { cipher, 32, 0, 0, 1, PSK_KEY_ERROR },
+        { cipher, 32, 0, 0, 0, PSK_KEY_ERROR },
+        /* The suite comparison rejects this hardware sentinel before HKDF. */
+        { cipher, (unsigned int)USE_HW_PSK, 0, 1, 0, PSK_KEY_ERROR }
+    };
+    WOLFSSL* ssl;
+    PreSharedKey psk;
+    byte identity[] = "whitebox";
+    size_t i;
+
+    if (wb_ctx_c == NULL)
+        return;
+    ssl = wolfSSL_new(wb_ctx_c);
+    if (ssl == NULL) {
+        WB_NOTE("client PSK fixture setup failed");
+        wb_fail = 1;
+        return;
+    }
+    wolfSSL_set_psk_client_tls13_callback(ssl, wb_psk_client_key);
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int ret;
+
+        XMEMSET(&psk, 0, sizeof(psk));
+        psk.identity = identity;
+        psk.identityLen = sizeof(identity) - 1;
+        ssl->options.cipherSuite0 = TLS13_BYTE;
+        ssl->options.cipherSuite = TLS_AES_128_GCM_SHA256;
+        psk.cipherSuite0 = ssl->options.cipherSuite0 ^ cases[i].flipFirst;
+        psk.cipherSuite = ssl->options.cipherSuite ^ cases[i].flipSecond;
+        wb_psk_suite_name = cases[i].suite;
+        wb_psk_key_size = cases[i].size;
+        ret = SetupPskKey(ssl, &psk, cases[i].clientHello);
+        ssl->arrays->psk_keySz = 0;
+        if (ret != cases[i].expected) {
+            WB_NOTE("client PSK key row returned an unexpected result");
+            wb_fail = 1;
+        }
+    }
+    wolfSSL_free(ssl);
+}
+
+static void wb_client_psk_key_share_guards(void)
+{
+    static const struct {
+        int haveShare;
+        word16 derived;
+        word16 session;
+        int onlyDhe;
+        int expected;
+    } cases[] = {
+        { 1, 1, 0,                     0, 0 },
+        { 1, 1, WOLFSSL_ECC_SECP256R1, 0, 0 },
+        { 1, 1, WOLFSSL_ECC_SECP384R1, 0, PSK_KEY_ERROR },
+        { 1, 0, 0,                     0, 0 },
+        { 0, 0, 0,                     0, 0 },
+        { 0, 0, 0,                     1, PSK_KEY_ERROR }
+    };
+    WOLFSSL* ssl;
+    PreSharedKey psk;
+    KeyShareEntry share;
+    TLSX modes;
+    TLSX keyShare;
+    TLSX* savedExtensions;
+    byte identity[] = "whitebox";
+    size_t i;
+
+    if (wb_ctx_c == NULL)
+        return;
+    ssl = wolfSSL_new(wb_ctx_c);
+    if (ssl == NULL) {
+        WB_NOTE("client PSK key share fixture setup failed");
+        wb_fail = 1;
+        return;
+    }
+    XMEMSET(&psk, 0, sizeof(psk));
+    XMEMSET(&share, 0, sizeof(share));
+    XMEMSET(&modes, 0, sizeof(modes));
+    XMEMSET(&keyShare, 0, sizeof(keyShare));
+    psk.identity = identity;
+    psk.identityLen = sizeof(identity) - 1;
+    psk.cipherSuite0 = TLS13_BYTE;
+    psk.cipherSuite = TLS_AES_128_GCM_SHA256;
+    modes.type = TLSX_PSK_KEY_EXCHANGE_MODES;
+    modes.val = 1 << PSK_DHE_KE;
+    keyShare.type = TLSX_KEY_SHARE;
+    keyShare.data = &share;
+    share.group = WOLFSSL_ECC_SECP256R1;
+    wolfSSL_set_psk_client_tls13_callback(ssl, wb_psk_client_key);
+    wb_psk_suite_name = "TLS13-AES128-GCM-SHA256";
+    wb_psk_key_size = 32;
+    savedExtensions = ssl->extensions;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int ret;
+
+        ssl->options.cipherSuite0 = psk.cipherSuite0;
+        ssl->options.cipherSuite = psk.cipherSuite;
+        ssl->options.onlyPskDheKe = cases[i].onlyDhe;
+        ssl->extensions = &modes;
+        modes.next = cases[i].haveShare ? &keyShare : NULL;
+        share.derived = cases[i].derived;
+        share.session = cases[i].session;
+        ret = SetupPskKey(ssl, &psk, 0);
+        ssl->extensions = savedExtensions;
+        if (ret != cases[i].expected) {
+            WB_NOTE("client PSK key share row returned an unexpected result");
+            wb_fail = 1;
+        }
+    }
+    wolfSSL_free(ssl);
+}
+#else
+static void wb_client_psk_key_guards(void) { }
+static void wb_client_psk_key_share_guards(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_SHA256)
+static void wb_hrr_cookie_hash_selection(void)
+{
+    WOLFSSL* ssl = wb_ssl_c;
+    Hashes hashes;
+    byte* hash = NULL;
+    byte size = 0;
+    byte savedMac;
+    byte savedSize;
+    int empty;
+    int missing;
+    int sha256;
+    int selected;
+
+    if (ssl == NULL)
+        return;
+    XMEMSET(&hashes, 0, sizeof(hashes));
+    savedMac = ssl->specs.mac_algorithm;
+    savedSize = ssl->specs.hash_size;
+    ssl->specs.mac_algorithm = no_mac;
+    ssl->specs.hash_size = 0;
+    empty = CreateCookie(ssl, &hash, &size, &hashes, NULL);
+    ssl->specs.hash_size = WC_SHA256_DIGEST_SIZE;
+    missing = CreateCookie(ssl, &hash, &size, &hashes, NULL);
+    ssl->specs.mac_algorithm = sha256_mac;
+    sha256 = CreateCookie(ssl, &hash, &size, &hashes, NULL);
+    selected = hash == hashes.sha256 && size == WC_SHA256_DIGEST_SIZE;
+    ssl->specs.mac_algorithm = savedMac;
+    ssl->specs.hash_size = savedSize;
+    if (empty != 0 || missing != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+            sha256 != 0 || !selected) {
+        WB_NOTE("HRR cookie selected an unexpected transcript hash");
+        wb_fail = 1;
+    }
+}
+#else
+static void wb_hrr_cookie_hash_selection(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_SIGALG) && !defined(NO_SHA) && !defined(NO_RSA)
+static void wb_peer_sha1_signature_list(void)
+{
+    WOLFSSL* ssl = wb_ssl_c;
+    Suites suites;
+    int empty;
+    int partial;
+    int rsa;
+
+    if (ssl == NULL)
+        return;
+    XMEMSET(&suites, 0, sizeof(suites));
+    SetPeerSha1CertSigs(ssl, NULL);
+    empty = ssl->options.peerSha1CertSigs;
+    suites.hashSigAlgo[0] = 0x02; /* sha1 */
+    suites.hashSigAlgo[1] = 0x01; /* rsa */
+    suites.hashSigAlgoSz = 1;
+    SetPeerSha1CertSigs(ssl, &suites);
+    partial = ssl->options.peerSha1CertSigs;
+    suites.hashSigAlgoSz = 2;
+    SetPeerSha1CertSigs(ssl, &suites);
+    rsa = ssl->options.peerSha1CertSigs;
+    ssl->options.peerSha1CertSigs = 0;
+    if (empty != 0 || partial != 0 || rsa != WOLFSSL_SHA1_CERT_RSA) {
+        WB_NOTE("SHA-1 certificate signature list returned unexpected flags");
+        wb_fail = 1;
+    }
+}
+#else
+static void wb_peer_sha1_signature_list(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(HAVE_PK_CALLBACKS) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_CHECK_MEM_ZERO) && \
+    (defined(BUILD_TLS_AES_128_GCM_SHA256) || \
+     defined(BUILD_TLS_AES_128_CCM_SHA256))
+static int wb_record_callback_error(WOLFSSL* ssl, int encrypt, byte* out,
+    const byte* in, word32 sz, const byte* iv, word32 ivSz, byte* tag,
+    word32 tagSz, const byte* aad, word32 aadSz)
+{
+    (void)ssl;
+    (void)encrypt;
+    (void)out;
+    (void)in;
+    (void)sz;
+    (void)iv;
+    (void)ivSz;
+    (void)tag;
+    (void)tagSz;
+    (void)aad;
+    (void)aadSz;
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+}
+
+static void wb_record_callback_cipher(byte cipher)
+{
+    static const byte plain[] = "TLS 1.3 record";
+    static const byte aad[5] = { 0x17, 0x03, 0x03, 0, 0 };
+    byte encrypted[sizeof(plain) + AES_BLOCK_SIZE];
+    byte decrypted[sizeof(plain)];
+    int row;
+
+    if (wb_ctx_c == NULL)
+        return;
+    for (row = 0; row < 3; row++) {
+        WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
+        int expected = row == 0 ? WC_NO_ERR_TRACE(BAD_FUNC_ARG) : 0;
+        int enc;
+        int dec;
+        word16 size;
+
+        if (ssl == NULL) {
+            WB_NOTE("record callback fixture allocation failed");
+            wb_fail = 1;
+            return;
+        }
+        ssl->options.cipherSuite0 = TLS13_BYTE;
+        ssl->options.cipherSuite = cipher;
+        if (SetCipherSpecs(ssl) != 0 ||
+                SetKeysSide(ssl, ENCRYPT_AND_DECRYPT_SIDE) != 0) {
+            WB_NOTE("record callback cipher setup failed");
+            wb_fail = 1;
+            wolfSSL_free(ssl);
+            return;
+        }
+        /* Fixed keys and IVs stay within this disposable record fixture. */
+        XMEMSET(encrypted, 0, sizeof(encrypted));
+        XMEMSET(decrypted, 0, sizeof(decrypted));
+        size = (word16)(sizeof(plain) + ssl->specs.aead_mac_size);
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(wb_ctx_c,
+            row == 2 ? NULL : wb_record_callback_error);
+        if (row == 1)
+            ssl->ctx = NULL;
+        enc = EncryptTls13(ssl, encrypted, plain, size, aad, sizeof(aad), 0);
+        dec = DecryptTls13(ssl, decrypted, encrypted, size, aad, sizeof(aad));
+        ssl->ctx = wb_ctx_c;
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(wb_ctx_c, NULL);
+        if (enc != expected || dec != expected ||
+                (expected == 0 && XMEMCMP(plain, decrypted, sizeof(plain)))) {
+            WB_NOTE("record processing callback row returned unexpected data");
+            wb_fail = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+}
+
+static void wb_record_callback_guards(void)
+{
+#ifdef BUILD_TLS_AES_128_GCM_SHA256
+    wb_record_callback_cipher(TLS_AES_128_GCM_SHA256);
+#endif
+#ifdef BUILD_TLS_AES_128_CCM_SHA256
+    wb_record_callback_cipher(TLS_AES_128_CCM_SHA256);
+#endif
+}
+#else
+static void wb_record_callback_guards(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(WOLFSSL_DTLS13)
+static void wb_dtls_record_padding(void)
+{
+    WOLFSSL_CTX* ctx;
+    WOLFSSL* ssl;
+    int tiny;
+    int large;
+    int tls;
+    int minSize;
+    byte savedMacSize;
+
+    if (wb_ssl_c == NULL)
+        return;
+    ctx = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+    ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+    if (ssl == NULL) {
+        WB_NOTE("DTLS padding fixture setup failed");
+        wb_fail = 1;
+        wolfSSL_CTX_free(ctx);
+        return;
+    }
+    /* A short AEAD tag leaves room for padding on a small DTLS record. */
+    ssl->specs.aead_mac_size = 8;
+    minSize = Dtls13MinimumRecordLength(ssl);
+    tiny = BuildTls13Message(ssl, NULL, 0, NULL, 1, application_data, 0, 1, 0);
+    large = BuildTls13Message(ssl, NULL, 0, NULL, 32, application_data, 0, 1, 0);
+    savedMacSize = wb_ssl_c->specs.aead_mac_size;
+    wb_ssl_c->specs.aead_mac_size = 8;
+    tls = BuildTls13Message(wb_ssl_c, NULL, 0, NULL, 1, application_data,
+        0, 1, 0);
+    wb_ssl_c->specs.aead_mac_size = savedMacSize;
+    if (tiny != minSize || large != Dtls13GetRlHeaderLength(ssl, 1) + 41 ||
+            tls != RECORD_HEADER_SZ + 10) {
+        WB_NOTE("TLS or DTLS record size included unexpected padding");
+        wb_fail = 1;
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+}
+#else
+static void wb_dtls_record_padding(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_WOLFSSL_SERVER)
+typedef struct WbChangeCipherIo {
+    int error;
+    int bytesSent;
+} WbChangeCipherIo;
+
+static int wb_change_cipher_send(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    WbChangeCipherIo* io = (WbChangeCipherIo*)ctx;
+
+    (void)ssl;
+    (void)buf;
+    if (io->error != 0)
+        return io->error;
+    io->bytesSent += sz;
+    return sz;
+}
+
+static void wb_server_change_cipher_guards(void)
+{
+    enum { CCS_SIZE = RECORD_HEADER_SZ + ENUM_LEN };
+    static const struct {
+        int compat;
+        int sent;
+        int grouped;
+        int flush;
+        int ioError;
+        int result;
+        int bytesSent;
+        int queued;
+    } cases[] = {
+        { 1, 0, 0, 0, 0, 0, CCS_SIZE, 0 },
+        { 0, 0, 0, 0, 0, 0, 0, 0 },
+        { 1, 1, 0, 0, 0, 0, 0, 0 },
+        { 1, 0, 1, 0, 0, 0, 0, CCS_SIZE },
+        { 1, 0, 1, 1, 0, 0, CCS_SIZE, 0 },
+        { 1, 0, 0, 0, WOLFSSL_CBIO_ERR_WANT_WRITE, WANT_WRITE, 0, CCS_SIZE },
+        { 1, 0, 0, 0, WOLFSSL_CBIO_ERR_GENERAL, SOCKET_ERROR_E, 0, CCS_SIZE }
+    };
+    size_t i;
+
+    if (wb_ctx_c == NULL)
+        return;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
+        WbChangeCipherIo io;
+        int ret;
+
+        if (ssl == NULL) {
+            WB_NOTE("server ChangeCipherSpec fixture allocation failed");
+            wb_fail = 1;
+            return;
+        }
+        io.error = cases[i].ioError;
+        io.bytesSent = 0;
+        wolfSSL_SSLSetIOSend(ssl, wb_change_cipher_send);
+        wolfSSL_SetIOWriteCtx(ssl, &io);
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.tls13MiddleBoxCompat = cases[i].compat;
+        ssl->options.sentChangeCipher = cases[i].sent;
+        ssl->options.groupMessages = cases[i].grouped;
+        ret = SendTls13ServerChangeCipher(ssl, cases[i].flush);
+        if (ret != cases[i].result || io.bytesSent != cases[i].bytesSent ||
+                ssl->buffers.outputBuffer.length != (word32)cases[i].queued) {
+            WB_NOTE("server ChangeCipherSpec row returned unexpected output");
+            wb_fail = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+}
+#else
+static void wb_server_change_cipher_guards(void) { }
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1144,6 +1875,19 @@ int main(void)
 
     wb_decode_tls13_sigalg();
     wb_key_schedule_null_guards();
+    wb_hkdf_callback_guards();
+    wb_ech_cipher_suite_selection();
+    wb_ech_confirmation_bounds();
+    wb_ecc_peer_curve_guards();
+    wb_cipher_name_suite_sources();
+    wb_integrity_only_records();
+    wb_client_psk_key_guards();
+    wb_client_psk_key_share_guards();
+    wb_hrr_cookie_hash_selection();
+    wb_peer_sha1_signature_list();
+    wb_record_callback_guards();
+    wb_dtls_record_padding();
+    wb_server_change_cipher_guards();
     wb_build_handshake_hmac_guard();
     wb_create_cookie_ext_guards();
     wb_sanity_check_msgs();

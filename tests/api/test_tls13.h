@@ -25,6 +25,9 @@
 #include <tests/api/api_decl.h>
 
 int test_tls13_apis(void);
+int test_tls13_early_data_version_mask(void);
+int test_dtls13_early_data_version_mask(void);
+int test_tls13_record_callback_dispatch(void);
 int test_tls13_cipher_suites(void);
 int test_tls13_cipher_list_no_tls13_ctx(void);
 int test_tls13_bad_psk_binder(void);
@@ -238,6 +241,9 @@ int test_tls13_sigalgs_cert_pha(void);
 
 #define TEST_TLS13_DECLS                                        \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
+    TEST_DECL_GROUP("tls13", test_tls13_early_data_version_mask), \
+    TEST_DECL_GROUP("tls13", test_dtls13_early_data_version_mask), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_callback_dispatch), \
     TEST_DECL_GROUP("tls13", test_tls13_cipher_suites),         \
     TEST_DECL_GROUP("tls13", test_tls13_cipher_list_no_tls13_ctx), \
     TEST_DECL_GROUP("tls13", test_tls13_bad_psk_binder),        \
