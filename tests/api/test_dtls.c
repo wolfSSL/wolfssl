@@ -20185,7 +20185,24 @@ int test_dtls_sctp_app_data_size(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER)
+/* Context cookie secret tests. Servers here leave the peer unset: memio has
+ * no address, so every server sees the same empty one. */
+#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER) && \
+    (defined(NO_CERTS) || (!defined(NO_RSA) && !defined(NO_FILESYSTEM)))
+    #define TEST_DTLS_CS_API
+#endif
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
+    #define TEST_DTLS_CS
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_WOLFSSL_CLIENT) && \
+    (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)) && \
+    (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EXTRA) || \
+     defined(WOLFSSL_WPAS_SMALL))
+    #define TEST_DTLS_CS_SIDE
+#endif
+
+#if defined(TEST_DTLS_CS_API) || defined(TEST_DTLS_CS)
 /* Erase the context's secret under its lock: no object of it has one then */
 static void test_dtls_cs_ctx_erase(WOLFSSL_CTX* ctx)
 {
@@ -22986,23 +23003,6 @@ int test_dtls13_post_handshake_auth_unacked_finished(void)
 #endif
     return EXPECT_RESULT();
 }
-
-/* Context cookie secret tests. Servers here leave the peer unset: memio has
- * no address, so every server sees the same empty one. */
-#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER) && \
-    (defined(NO_CERTS) || (!defined(NO_RSA) && !defined(NO_FILESYSTEM)))
-    #define TEST_DTLS_CS_API
-#endif
-#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS)
-    #define TEST_DTLS_CS
-#endif
-#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER) && \
-    !defined(NO_WOLFSSL_CLIENT) && \
-    (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)) && \
-    (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EXTRA) || \
-     defined(WOLFSSL_WPAS_SMALL))
-    #define TEST_DTLS_CS_SIDE
-#endif
 
 #if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
     !defined(NO_WOLFSSL_SERVER)
