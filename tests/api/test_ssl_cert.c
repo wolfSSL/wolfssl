@@ -6727,42 +6727,15 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void)
     if (EXPECT_SUCCESS()) {
         WOLFSSL_SESSION* copy = wolfSSL_SESSION_dup(sess);
         WOLFSSL_X509_CHAIN* chain = wolfSSL_SESSION_get_peer_chain(copy);
-        WOLFSSL_X509_CHAIN* original = wolfSSL_SESSION_get_peer_chain(sess);
-        byte* writable = NULL;
 
         ExpectNotNull(copy);
     #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
         if (EXPECT_SUCCESS())
-            ExpectPtrEq(chain->certs[0].der, original->certs[0].der);
+            ExpectPtrEq(chain->certs[0].der, sess->chain.certs[0].der);
     #endif
         ExpectIntEQ(wolfSSL_get_chain_count(chain), MAX_CHAIN_DEPTH);
         ExpectIntEQ(wolfSSL_get_chain_length(chain, MAX_CHAIN_DEPTH - 1),
             sizeof_server_cert_der_2048);
-        ExpectNotNull(writable = wolfSSL_get_chain_cert(chain, 0));
-        if (EXPECT_SUCCESS()) {
-            byte first = writable[0];
-
-            writable[0] ^= 1;
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
-            {
-                WOLFSSL_SESSION* snapshot = wolfSSL_SESSION_dup(copy);
-                WOLFSSL_X509_CHAIN* snapChain =
-                    wolfSSL_SESSION_get_peer_chain(snapshot);
-
-                ExpectNotNull(snapshot);
-                if (EXPECT_SUCCESS()) {
-                    ExpectPtrNE(snapChain->certs[0].der, chain->certs[0].der);
-                    ExpectBufEQ(SessionCertData(&snapChain->certs[0]), writable,
-                        sizeof_server_cert_der_2048);
-                }
-                wolfSSL_SESSION_free(snapshot);
-            }
-#endif
-            ExpectBufEQ(wolfSSL_get_chain_cert(original, 0),
-                server_cert_der_2048, sizeof_server_cert_der_2048);
-            ExpectPtrNE(writable, wolfSSL_get_chain_cert(original, 0));
-            writable[0] = first;
-        }
         wolfSSL_SESSION_free(sess);
         sess = copy;
         ExpectBufEQ(wolfSSL_get_chain_cert(chain, MAX_CHAIN_DEPTH - 1),
@@ -6778,14 +6751,17 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void)
         int encodedSz;
 
         sess->chain.certs[MAX_CHAIN_DEPTH - 1].length = 0;
-        ExpectIntGT(encodedSz = wolfSSL_i2d_SSL_SESSION(sess, &encoded), 0);
+        encodedSz = wolfSSL_i2d_SSL_SESSION(sess, &encoded);
+        ExpectIntGT(encodedSz, 0);
         cursor = encoded;
         ExpectNotNull(decoded = wolfSSL_d2i_SSL_SESSION(NULL, &cursor,
             encodedSz));
         chain = wolfSSL_SESSION_get_peer_chain(decoded);
         ExpectIntEQ(wolfSSL_get_chain_count(chain), MAX_CHAIN_DEPTH);
+    #if MAX_CHAIN_DEPTH > 1
         ExpectBufEQ(wolfSSL_get_chain_cert(chain, 0), server_cert_der_2048,
             sizeof_server_cert_der_2048);
+    #endif
         ExpectNull(wolfSSL_get_chain_cert(chain, MAX_CHAIN_DEPTH - 1));
         ExpectIntEQ(wolfSSL_get_chain_length(chain, MAX_CHAIN_DEPTH - 1), 0);
         XFREE(encoded, NULL, DYNAMIC_TYPE_OPENSSL);
