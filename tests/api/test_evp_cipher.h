@@ -90,6 +90,9 @@ int test_evp_cipher_pkcs7_pad_zero(void);
 int test_evp_cipher_aead_cipher_final(void);
 int test_evp_cipher_aead_cipher_reuse(void);
 int test_evp_cipher_aead_empty_seal(void);
+int test_evp_cipher_aead_final_null_out(void);
+int test_evp_cipher_aes_gcm_final_size(void);
+int test_evp_cipher_ctr_null_iv(void);
 int test_evp_cipher_aead_aad_overflow(void);
 int test_evp_cipher_update_chunked_bound(void);
 int test_evp_cipher_update_no_padding_buffered(void);
@@ -165,6 +168,9 @@ int test_evp_cipher_aes_xts_devid(void);
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_cipher_final),     \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_cipher_reuse),     \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_empty_seal),      \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_final_null_out),    \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aes_gcm_final_size),     \
+    TEST_DECL_GROUP("evp_cipher", test_evp_cipher_ctr_null_iv),            \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_aead_aad_overflow),      \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_update_chunked_bound),   \
     TEST_DECL_GROUP("evp_cipher", test_evp_cipher_update_no_padding_buffered), \
