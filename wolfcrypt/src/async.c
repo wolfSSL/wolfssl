@@ -672,9 +672,8 @@ static int wolfAsync_NitroxCheckMultiReqBuf(WC_ASYNC_DEV* asyncDev,
                                 event->pendCount);
                     #endif
 
-                        /* If not pending then mark as done */
+                        /* If not pending then clear requestId */
                         if (event->ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
-                            event->state = WOLF_EVENT_STATE_DONE;
                             event->reqId = 0;
                         }
                         break;
@@ -696,6 +695,7 @@ int wolfAsync_EventQueuePoll(WOLF_EVENT_QUEUE* queue, void* context_filter,
     WOLF_EVENT** events, int maxEvents, WOLF_EVENT_FLAG flags, int* eventCount)
 {
     WOLF_EVENT* event;
+    WOLF_EVENT* next;
     int ret = 0, count = 0;
     WC_ASYNC_DEV* asyncDev = NULL;
 #if defined(HAVE_CAVIUM)
@@ -735,6 +735,11 @@ int wolfAsync_EventQueuePoll(WOLF_EVENT_QUEUE* queue, void* context_filter,
                     if (asyncDev == NULL) {
                         ret = WC_INIT_E;
                         break;
+                    }
+
+                    /* Already complete, waiting to be returned below */
+                    if (event->ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                        continue;
                     }
 
                     count++;
@@ -795,11 +800,6 @@ int wolfAsync_EventQueuePoll(WOLF_EVENT_QUEUE* queue, void* context_filter,
                 #else
                     #warning No async crypt device defined!
                 #endif
-
-                    /* If not pending then mark as done */
-                    if (event->ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
-                        event->state = WOLF_EVENT_STATE_DONE;
-                    }
             #endif
                 }
             }
@@ -816,14 +816,15 @@ int wolfAsync_EventQueuePoll(WOLF_EVENT_QUEUE* queue, void* context_filter,
 
     /* process event queue */
     count = 0;
-    for (event = queue->head; event != NULL; event = event->next) {
+    for (event = queue->head; event != NULL; event = next) {
+        next = event->next;
         if (event->type >= WOLF_EVENT_TYPE_ASYNC_FIRST &&
             event->type <= WOLF_EVENT_TYPE_ASYNC_LAST)
         {
             /* optional filter based on context */
             if (context_filter == NULL || event->context == context_filter) {
-                /* If event is done then process */
-                if (event->state == WOLF_EVENT_STATE_DONE) {
+                /* If not pending then process */
+                if (event->ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
                     /* remove from queue */
                     ret = wolfEventQueue_Remove(queue, event);
                     if (ret < 0) break; /* exit for */
@@ -833,6 +834,10 @@ int wolfAsync_EventQueuePoll(WOLF_EVENT_QUEUE* queue, void* context_filter,
                         events[count] = event; /* return pointer */
                     }
                     count++;
+
+                    /* Mark as done only once unlinked, the owner can reuse or
+                     * free the event from here */
+                    event->state = WOLF_EVENT_STATE_DONE;
 
                     /* check to make sure our event list isn't full */
                     if (events && count >= maxEvents) {
