@@ -3884,6 +3884,10 @@ typedef struct {
 #endif
 } CertificateStatusRequest;
 
+#ifdef WOLFSSL_TLS13
+WOLFSSL_LOCAL void  TLSX_CSR_FreeResponses(CertificateStatusRequest* csr,
+           void* heap);
+#endif
 WOLFSSL_LOCAL int   TLSX_UseCertificateStatusRequest(TLSX** extensions,
            byte status_type, byte options, WOLFSSL* ssl, void* heap, int devId);
 #ifndef NO_CERTS
@@ -8576,6 +8580,18 @@ WOLFSSL_LOCAL int Tls13UpdateKeys(WOLFSSL* ssl);
 #endif
 
 WOLFSSL_LOCAL int AllocKey(WOLFSSL* ssl, int type, void** pKey);
+#ifdef WOLFSSL_ASYNC_CRYPT_SW
+/* Wipe and free a nonblocking crypto workspace. An abandoned operation leaves
+ * key material in it. */
+#define WOLFSSL_FREE_NB_CTX(nb, heap)                           \
+    do {                                                        \
+        if ((nb) != NULL) {                                     \
+            ForceZero((nb), sizeof(*(nb)));                     \
+            XFREE((nb), (heap), DYNAMIC_TYPE_TMP_BUFFER);       \
+            (nb) = NULL;                                        \
+        }                                                       \
+    } while (0)
+#endif
 WOLFSSL_LOCAL void FreeKey(WOLFSSL* ssl, int type, void** pKey);
 
 #ifdef WOLFSSL_ASYNC_CRYPT

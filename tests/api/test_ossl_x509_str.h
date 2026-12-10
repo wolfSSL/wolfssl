@@ -41,6 +41,7 @@ int test_wolfSSL_X509_verify_cert_pathlen_override(void);
 int test_wolfSSL_X509_verify_cert_pathlen_override_ctx_cb(void);
 int test_wolfSSL_X509_verify_cert_pathlen_anchor(void);
 int test_wolfSSL_X509_STORE_CTX_verify_cb(void);
+int test_wolfSSL_X509_STORE_verify_cb_reject(void);
 int test_wolfSSL_X509_STORE_CTX_verify_cb_check_id(void);
 int test_X509_verify_cert_untrusted_inter(void);
 int test_X509_verify_cert_ca_no_keycertsign(void);
@@ -66,6 +67,7 @@ int test_X509_STORE_get0_objects_borrowed_crl(void);
 int test_X509_OBJECT_retrieve_by_subject_crl(void);
 int test_wolfSSL_X509_STORE_get1_certs(void);
 int test_wolfSSL_X509_STORE_set_get_crl(void);
+int test_wolfSSL_X509_STORE_get_crl_ancestor(void);
 int test_wolfSSL_X509_STORE_CTX_set0_crls(void);
 int test_wolfSSL_X509_STORE_add_crl_oom(void);
 int test_wolfSSL_X509_STORE_CTX_set0_crls_handshake(void);
@@ -114,6 +116,8 @@ int test_wolfSSL_CTX_set_cert_store(void);
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                                    test_wolfSSL_X509_STORE_CTX_verify_cb),     \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
+                                test_wolfSSL_X509_STORE_verify_cb_reject),     \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
                            test_wolfSSL_X509_STORE_CTX_verify_cb_check_id),    \
     TEST_DECL_GROUP("ossl_x509_store", test_X509_verify_cert_untrusted_inter), \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
@@ -152,6 +156,8 @@ int test_wolfSSL_CTX_set_cert_store(void);
         test_X509_OBJECT_retrieve_by_subject_crl),                             \
     TEST_DECL_GROUP("ossl_x509_store", test_wolfSSL_X509_STORE_get1_certs),    \
     TEST_DECL_GROUP("ossl_x509_store", test_wolfSSL_X509_STORE_set_get_crl),   \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                    test_wolfSSL_X509_STORE_get_crl_ancestor),                 \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                                       test_wolfSSL_X509_STORE_CTX_set0_crls),  \
     TEST_DECL_GROUP("ossl_x509_store",                                         \

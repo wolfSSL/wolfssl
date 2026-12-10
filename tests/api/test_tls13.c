@@ -12307,6 +12307,171 @@ int test_tls13_pqc_hybrid_async_server_hrr(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_ASYNC_CRYPT) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_ASYNC_ENABLE_ECC) && \
+    defined(WC_ECC_NONBLOCK) && defined(TEST_HAVE_SECP256R1) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
+
+static wolfSSL_Free_cb test_nb_ws_prev_free;
+static const byte* test_nb_ws_ptr;
+static size_t test_nb_ws_sz;
+static int test_nb_ws_freed;
+static int test_nb_ws_dirty;
+
+static int test_nb_ws_is_zero(const byte* p, size_t sz)
+{
+    size_t i;
+
+    for (i = 0; i < sz; i++) {
+        if (p[i] != 0)
+            return 0;
+    }
+    return 1;
+}
+
+/* Looks at the watched workspace as it is handed to free. */
+static void test_nb_ws_free(void* ptr)
+{
+    if (ptr != NULL && ptr == (const void*)test_nb_ws_ptr) {
+        test_nb_ws_freed++;
+        if (!test_nb_ws_is_zero(test_nb_ws_ptr, test_nb_ws_sz))
+            test_nb_ws_dirty++;
+        test_nb_ws_ptr = NULL;
+    }
+    if (test_nb_ws_prev_free != NULL)
+        test_nb_ws_prev_free(ptr);
+    else
+        free(ptr);
+}
+
+/* An SSL freed while a nonblocking operation is pending must wipe the
+ * operation's workspace. */
+int test_tls13_nonblock_workspace_wiped(void)
+{
+    EXPECT_DECLS;
+    static const struct {
+        int group;
+        int inSign; /* abandon in the CertificateVerify signature */
+    } params[] = {
+        { WOLFSSL_ECC_SECP256R1, 0 },
+        { WOLFSSL_ECC_SECP256R1, 1 },
+    #if defined(HAVE_CURVE25519) && defined(WC_X25519_NONBLOCK)
+        { WOLFSSL_ECC_X25519, 0 },
+    #endif
+    };
+    size_t p;
+    int devId = INVALID_DEVID;
+
+    ExpectIntEQ(wolfAsync_DevOpen(&devId), 0);
+
+    for (p = 0; p < XELEM_CNT(params) && !EXPECT_FAIL(); p++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        wolfSSL_Malloc_cb prevM = NULL;
+        wolfSSL_Realloc_cb prevR = NULL;
+        int group = params[p].group;
+        const byte* ws = NULL;
+        size_t wsSz = 0;
+        int pending = 0;
+        int i;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, eccCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, eccKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caEccCertFile,
+            NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        /* Only the server runs its operations in steps. */
+        ExpectIntEQ(wolfSSL_SetDevId(ssl_s, devId), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+
+        /* Stop a few steps into the wanted operation. */
+        for (i = 0; i < 100000 && pending < 3 && !EXPECT_FAIL(); i++) {
+            int ret;
+
+            (void)wolfSSL_connect(ssl_c);
+            ret = wolfSSL_accept(ssl_s);
+            if (ret == WOLFSSL_SUCCESS)
+                break;
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+                WC_NO_ERR_TRACE(WC_PENDING_E));
+
+            ws = NULL;
+            if (params[p].inSign) {
+                if (ssl_s->hsKey != NULL && ssl_s->hsType == DYNAMIC_TYPE_ECC) {
+                    ws = (const byte*)((ecc_key*)ssl_s->hsKey)->nb_ctx;
+                    wsSz = sizeof(ecc_nb_ctx_t);
+                }
+            }
+            else {
+                TLSX* ext = ssl_s->extensions;
+                KeyShareEntry* kse;
+
+                while (ext != NULL && ext->type != TLSX_KEY_SHARE)
+                    ext = ext->next;
+                kse = (ext != NULL) ? (KeyShareEntry*)ext->data : NULL;
+                if (kse != NULL && kse->key != NULL) {
+            #if defined(HAVE_CURVE25519) && defined(WC_X25519_NONBLOCK)
+                    if (group == WOLFSSL_ECC_X25519) {
+                        ws = (const byte*)((curve25519_key*)kse->key)->nb_ctx;
+                        wsSz = sizeof(x25519_nb_ctx_t);
+                    }
+                    else
+            #endif
+                    {
+                        ws = (const byte*)((ecc_key*)kse->key)->nb_ctx;
+                        wsSz = sizeof(ecc_nb_ctx_t);
+                    }
+                }
+            }
+            if (ws != NULL && !test_nb_ws_is_zero(ws, wsSz))
+                pending++;
+            if (pending < 3)
+                (void)wolfSSL_AsyncPoll(ssl_s, WOLF_POLL_FLAG_CHECK_HW);
+        }
+        ExpectIntEQ(pending, 3);
+
+        test_nb_ws_ptr = ws;
+        test_nb_ws_sz = wsSz;
+        test_nb_ws_freed = 0;
+        test_nb_ws_dirty = 0;
+        ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &test_nb_ws_prev_free,
+            &prevR), 0);
+        ExpectIntEQ(wolfSSL_SetAllocators(prevM, test_nb_ws_free, prevR), 0);
+        wolfSSL_free(ssl_s);
+        ExpectIntEQ(wolfSSL_SetAllocators(prevM, test_nb_ws_prev_free, prevR),
+            0);
+        test_nb_ws_ptr = NULL;
+        ExpectIntEQ(test_nb_ws_freed, 1);
+        ExpectIntEQ(test_nb_ws_dirty, 0);
+        if (EXPECT_FAIL())
+            fprintf(stderr, "group %d, inSign %d\n", group, params[p].inSign);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+
+    wolfAsync_DevClose(&devId);
+    return EXPECT_RESULT();
+}
+#else
+int test_tls13_nonblock_workspace_wiped(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
+
 /* Test that a TLS 1.3 NewSessionTicket with a ticket shorter than ID_LEN
  * (32 bytes) does not cause an unsigned integer underflow / OOB read in
  * SetTicket. Uses a full memio handshake, then injects a crafted

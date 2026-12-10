@@ -10656,15 +10656,7 @@ static int SetupOcspResp(WOLFSSL* ssl)
         return ret;
 
     /* Free previous OCSP response buffers to avoid leak on PHA reuse */
-    {
-        int j;
-        for (j = 0; j < MAX_CERT_EXTENSIONS; j++) {
-            XFREE(csr->responses[j].buffer, ssl->heap,
-                DYNAMIC_TYPE_TMP_BUFFER);
-            csr->responses[j].buffer = NULL;
-            csr->responses[j].length = 0;
-        }
-    }
+    TLSX_CSR_FreeResponses(csr, ssl->heap);
     request = &csr->request.ocsp[0];
     ret = CreateOcspResponse(ssl, &request, &csr->responses[0]);
     /* Only a successful call replaces "request", with one it built for us to

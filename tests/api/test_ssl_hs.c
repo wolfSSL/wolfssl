@@ -3336,3 +3336,106 @@ int test_tls_wire_sequence(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_PK_CALLBACKS) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_AEAD_ONLY) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256) && \
+    defined(HAVE_AES_CBC)
+#define TEST_VERIFY_MAC_CB_PADDING
+
+static word32 test_verify_mac_cb_sz = 0;
+static int test_verify_mac_cb_calls = 0;
+
+/* MAC over message[0..messageSz), compared with what follows it. */
+static int test_verify_mac_cb(WOLFSSL* ssl, const byte* message,
+    word32 messageSz, word32 macSz, word32 content, void* ctx)
+{
+    byte digest[WC_MAX_DIGEST_SIZE];
+    int ret;
+
+    (void)ctx;
+    test_verify_mac_cb_calls++;
+    test_verify_mac_cb_sz = messageSz;
+    if (messageSz > MAX_RECORD_SIZE)
+        return VERIFY_MAC_ERROR;
+    ret = ssl->hmac(ssl, digest, message, messageSz, -1, (int)content, 1,
+        PEER_ORDER);
+    if (ret == 0 && XMEMCMP(digest, message + messageSz, macSz) != 0)
+        ret = VERIFY_MAC_ERROR;
+    return ret;
+}
+#endif
+
+/* VerifyMacCb only checks the MAC. wolfSSL must still check the CBC padding
+ * and must not hand the callback a length taken from a bad padding byte. */
+int test_wolfSSL_VerifyMacCb_padding(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_VERIFY_MAC_CB_PADDING
+    int i;
+
+    for (i = 0; i < 2 && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        byte data[WC_AES_BLOCK_SIZE];
+        byte buf[2 * WC_AES_BLOCK_SIZE];
+        byte* rec;
+        /* 2 data + 32 MAC + 14 padding, or 16 data + 32 MAC + 16 padding. */
+        int dataSz = (i == 0) ? 2 : WC_AES_BLOCK_SIZE;
+        int encSz = (i == 0) ? 3 * WC_AES_BLOCK_SIZE : 4 * WC_AES_BLOCK_SIZE;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(data, 'A', sizeof(data));
+        test_ctx.c_ciphers = test_ctx.s_ciphers = "ECDHE-RSA-AES128-SHA256";
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    #ifdef HAVE_ENCRYPT_THEN_MAC
+        ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_c, 0), WOLFSSL_SUCCESS);
+    #endif
+        wolfSSL_CTX_SetVerifyMacCb(ctx_s, test_verify_mac_cb);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        ExpectIntEQ(wolfSSL_write(ssl_c, data, dataSz), dataSz);
+        ExpectIntEQ(test_ctx.s_len,
+            RECORD_HEADER_SZ + WC_AES_BLOCK_SIZE + encSz);
+        rec = test_ctx.s_buff + RECORD_HEADER_SZ + WC_AES_BLOCK_SIZE;
+        if (EXPECT_SUCCESS() && i == 0) {
+            /* Turn the padding length byte into 255 through the previous
+             * ciphertext block. */
+            rec[2 * WC_AES_BLOCK_SIZE - 1] ^= (byte)(13 ^ 255);
+        }
+        else if (EXPECT_SUCCESS()) {
+            /* Replace the padding block: right length byte, wrong padding
+             * bytes. The MAC stays valid. */
+            byte pad[WC_AES_BLOCK_SIZE];
+
+            XMEMSET(pad, 0, sizeof(pad));
+            pad[WC_AES_BLOCK_SIZE - 1] = WC_AES_BLOCK_SIZE - 1;
+            ExpectIntEQ(wc_AesSetIV(ssl_c->encrypt.aes,
+                rec + 2 * WC_AES_BLOCK_SIZE), 0);
+            ExpectIntEQ(wc_AesCbcEncrypt(ssl_c->encrypt.aes,
+                rec + 3 * WC_AES_BLOCK_SIZE, pad, sizeof(pad)), 0);
+        }
+
+        test_verify_mac_cb_calls = 0;
+        test_verify_mac_cb_sz = 0;
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)),
+            WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(DECRYPT_ERROR));
+        ExpectIntEQ(test_verify_mac_cb_calls, 1);
+        /* Record without MAC and padding length byte, and without the
+         * padding only when its length byte is in range. */
+        ExpectIntEQ(test_verify_mac_cb_sz, (i == 0) ? 15 : 16);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}

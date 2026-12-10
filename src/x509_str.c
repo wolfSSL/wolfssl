@@ -705,7 +705,7 @@ static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
  * cert, or the cert is itself an accepted trust anchor.
  *
  * <cbRejected> is an out-parameter, never NULL. It is set to 1 when the
- * application's per-context verify callback explicitly rejected a certificate
+ * application's verify callback explicitly rejected a certificate
  * the verification itself accepted, and to 0 otherwise. The rejection is
  * reported out of band rather than as a return value so that it cannot be
  * confused with any of the internal error codes this function passes through.
@@ -789,7 +789,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                 accepted = (ret >= 0);
                 ret = WOLFSSL_SUCCESS;
             }
-            else if (ret >= 0 && ctx->verify_cb != NULL) {
+            else if (ret >= 0) {
                 /* Returning 0 must reject a chain the cert manager accepted. */
                 if (ctx->error == preCbError) {
                     /* Keep an error the callback recorded itself; otherwise
@@ -800,12 +800,6 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                 *cbRejected = 1;
                 ret = WOLFSSL_FAILURE;
             }
-        #if !defined(NO_ASN_TIME) && defined(OPENSSL_ALL)
-            else if (ret >= 0) {
-                /* A store callback may reject one too, without a veto. */
-                ret = WOLFSSL_FATAL_ERROR;
-            }
-        #endif
         }
     }
 #if !defined(NO_ASN_TIME) && defined(OPENSSL_ALL)

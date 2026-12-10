@@ -69,11 +69,10 @@ jobs:
           grep -Eq 'test_wolfIO_OcspDestAllowed[^_].*: passed' out.txt
 
   # The leaf OCSP request built for stapling is cached on the WOLFSSL_CTX and
-  # reused by every later connection on it, with the CTX owning it. None of the
-  # jobs above reach that cache: it is only populated when the SSL shares the
-  # CTX certificate buffer (ssl->buffers.weOwnCert == 0), and OPENSSL_ALL
-  # implies WOLFSSL_COPY_CERT, which gives every SSL its own reference to, or
-  # copy of, it instead.
+  # reused by every later connection on it, with the CTX owning it. It is only
+  # used by an SSL that holds the CTX certificate buffer: through a reference
+  # to it (WOLFSSL_COPY_CERT with WOLFSSL_DER_REFCOUNT) or by pointing at it
+  # (WOLFSSL_NO_COPY_CERT).
   ocsp_ctx_request_cache:
     name: ocsp ctx request cache (${{ matrix.name }})
     if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
@@ -83,15 +82,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Plain stapling build: no OPENSSL_ALL, so no WOLFSSL_COPY_CERT and
-          # the cache is live.
+          # Plain stapling build: each SSL holds a reference to the CTX
+          # certificate buffer and the cache is live.
           - name: default
             config: --enable-ocsp --enable-ocspstapling --enable-ocspstapling2
           # The same cache under --enable-all, which pulls in OPENSSL_ALL and
           # with it the compatibility-layer code paths around the cert manager.
-          # OPENSSL_ALL would otherwise force WOLFSSL_COPY_CERT and take the
-          # cache out of play entirely, so that is turned back off explicitly -
-          # which is what this entry is really here to prove.
+          # WOLFSSL_COPY_CERT is turned off so that each SSL points at the CTX
+          # certificate buffer instead of holding a reference to it.
           - name: all, no cert copy
             config: --enable-all CPPFLAGS=-DWOLFSSL_NO_COPY_CERT
           # The cache hands one OcspRequest to many connections, so the failure
