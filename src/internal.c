@@ -17794,8 +17794,6 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
      * it, and it is not stored as the peer certificate. */
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
     partialLeaf = (args->dCertInit && (args->dCert != NULL) &&
-            args->dCert->certFailSet &&
-            (args->dCert->certFailError == cert_err) &&
             (WOLFSSL_CERT_STRUCT_ERR(cert_err) ||
              (cert_err == WC_NO_ERR_TRACE(BUFFER_E)) ||
              (cert_err == WC_NO_ERR_TRACE(MEMORY_E))));
@@ -17837,11 +17835,10 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
             else if (partialLeaf ||
                     (args->dCertInit && (args->dCert != NULL) &&
-                    args->dCert->certFailSet &&
-                    ((args->dCert->certFail.field == WC_CEV_FIELD_SUBJECT) ||
-                     (args->dCert->certFail.field == WC_CEV_FIELD_ISSUER)))) {
+                    ((cert_err == WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E)) ||
+                     (cert_err == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E))))) {
                 /* The name cannot be rebuilt. Keep the partial certificate
-                 * so the verify callback still reports that failure.
+                 * so the verify callback still sees that failure.
                  * Any other copy failure is an allocation failure. */
                 store->current_cert = x509;
                 *x509Owned = x509;
@@ -17927,168 +17924,6 @@ static int StoreCtxCallVerifyCb(VerifyCallback verifyCb, int ok,
  * that CA next, see DoVerifyCallbackIssuer().
  */
 
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-/* 1 when cert_err is a public key smaller than the configured minimum. */
-static int CertFailKeyTooSmall(int cert_err)
-{
-#ifndef NO_RSA
-    if (cert_err == WC_NO_ERR_TRACE(RSA_KEY_SIZE_E))
-        return 1;
-#endif
-#ifdef HAVE_ECC
-    if (cert_err == WC_NO_ERR_TRACE(ECC_KEY_SIZE_E))
-        return 1;
-#endif
-#ifdef HAVE_FALCON
-    if (cert_err == WC_NO_ERR_TRACE(FALCON_KEY_SIZE_E))
-        return 1;
-#endif
-#ifdef WOLFSSL_HAVE_MLDSA
-    if (cert_err == WC_NO_ERR_TRACE(MLDSA_KEY_SIZE_E))
-        return 1;
-#endif
-    (void)cert_err;
-    return 0;
-}
-
-/* Put the failing part on the store. Parser detail wins when it names this
- * error. Key usage, extended key usage, CRL results, key size, and chain
- * results are applied here when the parser did not record them. */
-static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
-    int cert_err, int role, ProcPeerCertArgs* args)
-{
-    static const byte kuOid[] = { 0x55, 0x1d, 0x0f };
-    static const byte ekuOid[] = { 0x55, 0x1d, 0x25 };
-
-    WOLFSSL_CERT_FAIL_CLEAR(&store->error_fail);
-    store->error_role = role;
-
-    if (cert_err == 0) {
-        return;
-    }
-    if ((cert != NULL) && cert->certFailSet &&
-            (cert->certFailError == cert_err)) {
-        store->error_fail = cert->certFail;
-        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, &store->error_fail,
-            cert->certFail.extOid, cert->certFail.extOidData,
-            cert->certFail.extOidSz);
-    }
-    else if (CertFailKeyTooSmall(cert_err)) {
-        store->error_fail.field = WC_CEV_FIELD_SPKI;
-        store->error_fail.condition = WC_CEV_COND_CERT_KEY_TOO_SMALL;
-    }
-    else if ((cert_err == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) ||
-             (cert_err == WC_NO_ERR_TRACE(BAD_PADDING_E))) {
-        /* The small-certificate build checks the signature before the
-         * parser runs, so the parser has no signature detail. RSA-PSS
-         * reports that failure as BAD_PADDING_E. */
-        store->error_fail.field = WC_CEV_FIELD_SIGNATURE;
-        store->error_fail.condition = WC_CEV_COND_CERT_SIG_INVALID;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E)) {
-        store->error_fail.field = WC_CEV_FIELD_SERIAL;
-        store->error_fail.condition = WC_CEV_COND_CERT_FORMAT;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E)) {
-        store->error_fail.field = WC_CEV_FIELD_SUBJECT;
-        store->error_fail.condition = WC_CEV_COND_CERT_SUBJECT;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E)) {
-        store->error_fail.field = WC_CEV_FIELD_ISSUER;
-        store->error_fail.condition = WC_CEV_COND_CERT_ISSUER;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E)) {
-        store->error_fail.field = WC_CEV_FIELD_VALIDITY;
-        store->error_fail.condition = WC_CEV_COND_CERT_FORMAT;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)) {
-        store->error_fail.field = WC_CEV_FIELD_SIGALG;
-        store->error_fail.condition = WC_CEV_COND_CERT_FORMAT;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E)) {
-        store->error_fail.field = WC_CEV_FIELD_SIGALG;
-        store->error_fail.condition = WC_CEV_COND_CERT_SIG_ALG_MISMATCH;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
-        /* The two signature algorithm identifiers differ. The parser records
-         * that case on the certificate. This arm covers a result that arrived
-         * without that record. */
-        store->error_fail.field = WC_CEV_FIELD_SIGALG;
-        store->error_fail.condition = WC_CEV_COND_CERT_SIG_ALG_MISMATCH;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E)) {
-        store->error_fail.field = WC_CEV_FIELD_SIGNATURE;
-        store->error_fail.condition = WC_CEV_COND_CERT_SIG_ALG_KEY;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) {
-        store->error_fail.field = WC_CEV_FIELD_CHAIN;
-        store->error_fail.condition = WC_CEV_COND_CERT_UNTRUSTED_ROOT;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E)) {
-        store->error_fail.field = WC_CEV_FIELD_CHAIN;
-        store->error_fail.condition = WC_CEV_COND_CERT_NOT_CA;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(NOT_CA_ERROR)) {
-        /* A CA whose key usage omits keyCertSign. */
-        store->error_fail.field = WC_CEV_FIELD_CHAIN;
-        store->error_fail.condition = WC_CEV_COND_CERT_ISSUER_KU;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(NO_PEER_CERT)) {
-        store->error_fail.condition = WC_CEV_COND_TLS_NO_PEER_CERT;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(MAX_CHAIN_ERROR)) {
-        store->error_fail.condition = WC_CEV_COND_TLS_CHAIN_TOO_LONG;
-    }
-    else if ((cert_err == WC_NO_ERR_TRACE(KEYUSE_ENCIPHER_E)) ||
-            (cert_err == WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E))) {
-        WOLFSSL_CERT_FAIL_SET(&store->error_fail, WC_CEV_FIELD_EXTENSION,
-            WC_CEV_COND_CERT_KU_PURPOSE);
-        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, &store->error_fail,
-            KEY_USAGE_OID, kuOid, sizeof(kuOid));
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)) {
-        WOLFSSL_CERT_FAIL_SET(&store->error_fail, WC_CEV_FIELD_EXTENSION,
-            WC_CEV_COND_CERT_EKU_PURPOSE);
-        WOLFSSL_KEEP_ERROR_OID(store->error_extOidBuf, &store->error_fail,
-            EXT_KEY_USAGE_OID, ekuOid, sizeof(ekuOid));
-    }
-#ifdef HAVE_CRL
-    else if (cert_err == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) {
-        store->error_fail.field = WC_CEV_FIELD_CRL_REVOKED;
-        store->error_fail.condition = WC_CEV_COND_CERT_REVOKED;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(CRL_MISSING)) {
-        store->error_fail.field = WC_CEV_FIELD_CHAIN;
-        store->error_fail.condition = WC_CEV_COND_CRL_MISSING;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
-        store->error_fail.field = WC_CEV_FIELD_CRL_NEXT_UPDATE;
-        store->error_fail.condition = WC_CEV_COND_CRL_EXPIRED;
-    }
-#endif
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) {
-        store->error_fail.field = WC_CEV_FIELD_VALIDITY;
-        store->error_fail.condition = WC_CEV_COND_CERT_EXPIRED;
-    }
-    else if (cert_err == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) {
-        store->error_fail.field = WC_CEV_FIELD_VALIDITY;
-        store->error_fail.condition = WC_CEV_COND_CERT_NOT_YET_VALID;
-    }
-
-    /* The peer sent this issuer, and that certificate is not a CA. The
-     * parser recorded a missing issuer. This replaces that condition. */
-    if ((args != NULL) && args->notCaSet && (cert != NULL) &&
-            (cert_err == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) &&
-            (XMEMCMP(cert->issuerHash, args->notCaHash, KEYID_SIZE) == 0)) {
-        WOLFSSL_CERT_FAIL_SET(&store->error_fail, WC_CEV_FIELD_CHAIN,
-            WC_CEV_COND_CERT_NOT_CA);
-    }
-}
-#else
-#define StoreFillCertFail(store, cert, cert_err, role, args) \
-    do { (void)(store); (void)(cert); (void)(cert_err); (void)(role); \
-         (void)(args); } while (0)
-#endif
 
 int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                                                         ProcPeerCertArgs* args)
@@ -18148,12 +17983,6 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
         if (setupRet != 0)
             return setupRet;
 
-        /* Which part failed. store->error stays the wolfSSL error. */
-        StoreFillCertFail(store,
-            (args->dCertInit && (args->dCert != NULL)) ? args->dCert : NULL,
-            cert_err,
-            (args->certIdx > 0) ? WC_CEV_ROLE_SIGNER : WC_CEV_ROLE_CANDIDATE,
-            args);
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         /* A report-only call shows the failure. The return stays unused. */
         store->error_overridable = (args->verifyReportOnly == 0);
@@ -18310,11 +18139,8 @@ static void VerifyCallbackObserve(WOLFSSL* ssl, ProcPeerCertArgs* args, int err)
         haveCb = 1;
     }
 #endif
-    /* A waived error leaves certFailSet. Report this failure only when it
-     * is the one that was recorded. */
-    if ((!haveCb) || (!args->dCertInit) || (args->dCert == NULL) ||
-            (!args->dCert->certFailSet) ||
-            (args->dCert->certFailError != err)) {
+    /* Show this failure when a decoded certificate is available. */
+    if ((!haveCb) || (!args->dCertInit) || (args->dCert == NULL)) {
         return;
     }
 

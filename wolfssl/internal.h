@@ -27,25 +27,6 @@
 #include <wolfssl/wolfcrypt/types.h>
 #include <wolfssl/ssl.h>
 
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-/* Copy oid into buf and point extData at buf. extData is NULL when oid
- * is absent or longer than the buffer. buf must be an array. */
-#define WOLFSSL_KEEP_ERROR_OID(buf, fail, sum, oid, oidSz) \
-    do { \
-        word32 _keepSz = (word32)(oidSz); \
-        const byte* _keepOid = (const byte*)(oid); \
-        (fail)->extOid = (word32)(sum); \
-        (fail)->extOidData = NULL; \
-        (fail)->extOidSz = 0; \
-        if ((_keepOid != NULL) && (_keepSz > 0) && \
-                (_keepSz <= (word32)sizeof(buf))) { \
-            XMEMCPY((buf), _keepOid, _keepSz); \
-            (fail)->extOidData = (buf); \
-            (fail)->extOidSz = _keepSz; \
-        } \
-    } while (0)
-#endif
-
 #include <wolfssl/wolfio.h>
 #ifdef HAVE_CRL
     #include <wolfssl/crl.h>
@@ -2878,9 +2859,6 @@ struct CRL_Entry {
     int     totalCerts;             /* number on list     */
     int     version;                /* version of certificate */
     int     verified;
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-    byte    crlSignerKu;            /* Issuer was found and lacks cRLSign. */
-#endif
     word32  tbsSz;
     word32  signatureSz;
 #ifdef WC_RSA_PSS
@@ -2947,17 +2925,6 @@ struct WOLFSSL_CRL {
     WOLFSSL_STACK*        revokedStack;  /* cached STACK_OF(X509_REVOKED) */
 #endif
     void*                 heap;          /* heap hint for dynamic memory */
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-    /* Detail for crlErrorCb. With real thread-local storage the copy is
-     * per thread. With one thread the copy is here for that call. A
-     * threaded build with an empty THREAD_LS_T leaves these at zero. */
-#ifndef WC_THREAD_LS_T_IS_REAL
-    int                   error_cbDepth; /* Nested crlErrorCb calls on this CRL. */
-#endif
-    WOLFSSL_CERT_FAIL     error_fail;
-    int                   error_role;
-    byte                  error_extOidBuf[WOLFSSL_ERROR_OID_SZ];
-#endif
 };
 #endif
 

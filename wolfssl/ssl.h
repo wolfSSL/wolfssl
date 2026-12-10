@@ -695,12 +695,6 @@ typedef struct WOLFSSL_BUF_MEM {
 typedef int (*VerifyCallback)(int, WOLFSSL_X509_STORE_CTX*);
 typedef int (*WOLFSSL_X509_STORE_CTX_verify_cb)(int, WOLFSSL_X509_STORE_CTX *);
 
-/* Owned copy of an extension OID. The getter returns this buffer.
- * Present when the verify callback reports the failing field. */
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-#define WOLFSSL_ERROR_OID_SZ 32
-#endif
-
 struct WOLFSSL_X509_STORE_CTX {
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     WOLFSSL_X509_STORE* store;    /* Store full of a CA cert chain */
@@ -757,16 +751,9 @@ struct WOLFSSL_X509_STORE_CTX {
                                   * by this ctx. */
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-    /* Which part failed. The five report members are WOLFSSL_CERT_FAIL.
-     * The role and the owned OID bytes stay on this object. Appended so
-     * earlier members keep their offsets. Read with the get_error_* accessors.
-     * Zero when this call has no failure. */
-    WOLFSSL_CERT_FAIL error_fail;
-    int   error_role;            /* enum wc_CertEventRole */
     /* 1 when a non-zero callback return can accept this certificate.
      * 0 when this call only reports the failure. */
     int   error_overridable;
-    unsigned char error_extOidBuf[WOLFSSL_ERROR_OID_SZ]; /* Owned OID copy. */
 #endif
 };
 
@@ -2118,25 +2105,11 @@ WOLFSSL_API const char* wolfSSL_ERR_lib_error_string(unsigned long e);
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error(WOLFSSL_X509_STORE_CTX* ctx);
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_depth(WOLFSSL_X509_STORE_CTX* ctx);
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-/* Part of the certificate that failed this check. enum wc_CertEventField.
- * 0 when ctx is NULL or the check did not fail.
- * Requires --enable-cert-verify-detail. */
-WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_field(
-    WOLFSSL_X509_STORE_CTX* ctx);
-/* Stable condition number. enum wc_CertEventCondition. */
-WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_condition(
-    WOLFSSL_X509_STORE_CTX* ctx);
-/* Which certificate failed. enum wc_CertEventRole. */
-WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_role(
-    WOLFSSL_X509_STORE_CTX* ctx);
 /* 1 when a non-zero callback return can accept this certificate.
- * 0 when this call only reports the failure, or when ctx is NULL. */
+ * 0 when this call only reports the failure, or when ctx is NULL.
+ * Requires --enable-cert-verify-detail. */
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_overridable(
     WOLFSSL_X509_STORE_CTX* ctx);
-/* Extension OID content octets. NULL when the failure is not an extension.
- * *sz receives the length. sz may be NULL. */
-WOLFSSL_API const unsigned char* wolfSSL_X509_STORE_CTX_get_error_ext_oid(
-    WOLFSSL_X509_STORE_CTX* ctx, int* sz);
 #endif
 /* -------- EXTRAS BEGIN -------- */
 
@@ -4844,16 +4817,6 @@ WOLFSSL_API void wolfSSL_CTX_SetPerformTlsRecordProcessingCb(WOLFSSL_CTX* ctx,
         CbMissingCRL cb);
     WOLFSSL_API int wolfSSL_CertManagerSetCRL_ErrorCb(WOLFSSL_CERT_MANAGER* cm,
                                                       crlErrorCb cb, void* ctx);
-#if defined(HAVE_CRL) && defined(WOLFSSL_CERT_VERIFY_DETAIL)
-    /* Detail of the CRL failure, valid during crlErrorCb.
-     * Zero when the build has threads and no thread-local storage.
-     * Requires --enable-cert-verify-detail. */
-    WOLFSSL_API int wolfSSL_CRL_get_error_field(WOLFSSL_CRL* crl);
-    WOLFSSL_API int wolfSSL_CRL_get_error_condition(WOLFSSL_CRL* crl);
-    WOLFSSL_API int wolfSSL_CRL_get_error_role(WOLFSSL_CRL* crl);
-    WOLFSSL_API const unsigned char* wolfSSL_CRL_get_error_ext_oid(
-        WOLFSSL_CRL* crl, int* sz);
-#endif
     WOLFSSL_API int wolfSSL_CertManagerFreeCRL(WOLFSSL_CERT_MANAGER* cm);
 #ifdef HAVE_CRL_IO
     WOLFSSL_API int wolfSSL_CertManagerSetCRL_IOCb(WOLFSSL_CERT_MANAGER* cm,

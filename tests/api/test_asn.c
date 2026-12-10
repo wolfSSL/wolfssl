@@ -2811,20 +2811,11 @@ int test_DecodeExtensions_der_boolean(void)
         wc_InitDecodedCert(&cert, negPath, (word32)sizeof(negPath), NULL);
         ExpectIntEQ(DecodeExtensionType(negPath, (word32)sizeof(negPath),
             BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        ExpectIntEQ(cert.certFailSet, 1);
-        ExpectIntEQ(cert.certFailError, WC_NO_ERR_TRACE(ASN_PARSE_E));
-        ExpectIntEQ(cert.certFail.field, WC_CEV_FIELD_EXTENSION);
-        ExpectIntEQ(cert.certFail.condition, WC_CEV_COND_CERT_BC_PATHLEN);
-#endif
         wc_FreeDecodedCert(&cert);
 
         wc_InitDecodedCert(&cert, bigPath, (word32)sizeof(bigPath), NULL);
         ExpectIntEQ(DecodeExtensionType(bigPath, (word32)sizeof(bigPath),
             BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        ExpectIntEQ(cert.certFailSet, 0);
-#endif
         wc_FreeDecodedCert(&cert);
     }
 #endif

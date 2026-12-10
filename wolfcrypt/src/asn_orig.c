@@ -9776,15 +9776,6 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf,
         }
         else if (critical) {
             WOLFSSL_MSG("Unknown critical CRL extension");
-            if ((dcrl != NULL) && (idx > oidStart + 2) &&
-                    (buf[oidStart] == ASN_OBJECT_ID) &&
-                    ((buf[oidStart + 1] & 0x80) == 0)) {
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-                dcrl->crlExtOid = oid;
-                dcrl->crlExtOidData = buf + oidStart + 2;
-                dcrl->crlExtOidSz = buf[oidStart + 1];
-#endif
-            }
             return ASN_CRIT_EXT_E;
         }
 
