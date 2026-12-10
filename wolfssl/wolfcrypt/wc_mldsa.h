@@ -1295,15 +1295,6 @@ WOLFSSL_LOCAL void mldsa_ntt_neon(sword32* r);
 WOLFSSL_LOCAL void mldsa_ntt_full_neon(sword32* r);
 WOLFSSL_LOCAL void mldsa_invntt_neon(sword32* r);
 WOLFSSL_LOCAL void mldsa_invntt_full_neon(sword32* r);
-#ifndef WOLFSSL_AARCH64_NO_SQRDMLSH
-/* Same transforms, using the ARMv8.1 rounding-doubling multiply-subtract to
- * fold the Montgomery reduction into one instruction. Chosen at run time on
- * CPUs reporting FEAT_RDM. */
-WOLFSSL_LOCAL void mldsa_ntt_sqrdmlsh_neon(sword32* r);
-WOLFSSL_LOCAL void mldsa_ntt_full_sqrdmlsh_neon(sword32* r);
-WOLFSSL_LOCAL void mldsa_invntt_sqrdmlsh_neon(sword32* r);
-WOLFSSL_LOCAL void mldsa_invntt_full_sqrdmlsh_neon(sword32* r);
-#endif
 
 WOLFSSL_LOCAL void mldsa_mul_neon(sword32* r, sword32* a, sword32* b);
 #ifndef WOLFSSL_AARCH64_NO_SQRDMLSH

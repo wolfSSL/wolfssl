@@ -1461,7 +1461,7 @@ static int wb_j8_devid_rows(MLKEM_PRF_T* prf)
         XMEMSET(r[i], 0x77, sizeof(r[i]));
         prf->devId = (i == 0) ? INVALID_DEVID : 0;
         ret = mlkem_gen_noise_matrix(prf, wb_j8_v1[i], wb_j8_v2[i], NULL,
-            r[i], wb_j8_a[i], WC_ML_KEM_512_K, seed, 0);
+            r[i], wb_j8_a[i], WC_ML_KEM_512_K, seed, 0, NULL);
     }
     prf->devId = INVALID_DEVID;
     if ((ret != 0) || (!wb_j8_same(WC_ML_KEM_512_K, 0))) {
@@ -1482,7 +1482,7 @@ static int wb_j8_devid_rows(MLKEM_PRF_T* prf)
             prf->devId = (i == 0) ? INVALID_DEVID : 0;
             ret = mlkem_gen_noise_matrix_derive_secret(prf, wb_j8_v1[i],
                 wb_j8_v2[i], wb_j8_p[i], r[i], wb_j8_a[i], (int)k, seed, 1,
-                z, wb_j8_ct, wb_j8_ct_sz[k - 2], ss[i]);
+                z, wb_j8_ct, wb_j8_ct_sz[k - 2], ss[i], NULL);
         }
         prf->devId = INVALID_DEVID;
         if ((ret != 0) || (!wb_j8_same(k, 1)) ||
@@ -1542,14 +1542,14 @@ static int wb_j8_dispatch_rows(MLKEM_PRF_T* prf, cpuid_flags_t host)
 #endif
         XMEMSET(r, 0x77, sizeof(r));
         ret = mlkem_gen_noise_matrix(prf, wb_j8_v1[0], wb_j8_v2[0], NULL, r,
-            wb_j8_a[0], rows[i].k, seed, 0);
+            wb_j8_a[0], rows[i].k, seed, 0, NULL);
         if (rows[i].chosen && (ret != wb_intr_ret))
             failed = 1;
 #ifdef MLKEM_J8_HAVE_J
         XMEMSET(r, 0x77, sizeof(r));
         ret = mlkem_gen_noise_matrix_derive_secret(prf, wb_j8_v1[0],
             wb_j8_v2[0], wb_j8_p[0], r, wb_j8_a[0], rows[i].k, seed, 1, z,
-            wb_j8_ct, wb_j8_ct_sz[rows[i].k - 2], ss);
+            wb_j8_ct, wb_j8_ct_sz[rows[i].k - 2], ss, NULL);
         if (rows[i].chosen && (ret != wb_intr_ret))
             failed = 1;
 #endif

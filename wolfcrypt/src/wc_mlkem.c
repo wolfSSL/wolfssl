@@ -113,6 +113,20 @@
 #else
     #define MLKEM_ARM64_SVR(stmt) do { stmt; } while (0)
 #endif
+/* AArch64 makes H(ek), and then G(m || H(ek)), in the Keccak lanes with the
+ * matrix when H(ek) is not known yet. Decoding and encoding a public key leave
+ * H(ek) to be calculated when needed rather than doing it there. */
+/* Only with encapsulation or decapsulation, which make H(ek) when needed.
+ * Not with WC_SHA3_FAULT_HARDEN: the lanes don't do sha3.c's absorb checks. */
+#if defined(__aarch64__) && defined(WOLFSSL_ARMASM) && \
+    !defined(WC_MLKEM_NO_ASM) && !defined(WC_SHA3_NO_ASM) && \
+    !defined(WOLFSSL_NO_ML_KEM) && !defined(WOLFSSL_MLKEM_CACHE_A) && \
+    !defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && !defined(WC_SHA3_FAULT_HARDEN) && \
+    (!defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE))
+    #define MLKEM_LAZY_H
+#endif
 #ifdef WOLF_CRYPTO_CB
     #include <wolfssl/wolfcrypt/cryptocb.h>
 #endif
@@ -1290,13 +1304,13 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
          * Alg 13: Steps 3-7
          */
         ret = mlkem_gen_noise_matrix(&key->prf, s, e, NULL, sigma, a, k, rho,
-            0);
+            0, NULL);
     }
     if (ret == 0) {
         /* Generate key pair from random data.
          * Alg 13: Steps 16-18.
          */
-        ret = mlkem_keygen(s, t, e, a, k);
+        ret = mlkem_keygen(s, t, e, a, k, key->heap);
     }
     if (ret == 0) {
 #else
@@ -1646,13 +1660,15 @@ int wc_MlKemKey_SharedSecretSize(MlKemKey* key, word32* len)
  * @param  [out]     jss   J(z || c) when it was derived with the matrix.
  * @param  [out]     jSet  Set to 1 when jss was written. Not NULL when jct is
  *                         not NULL.
+ * @param  [in, out]  hg   H(ek) and G(m || H(ek)) to make with the matrix,
+ *                         which give r, or NULL.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when cmp is not NULL and comparing is not compiled in.
  * @return  NOT_COMPILED_IN when key type is not supported.
  */
 static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
     const byte* cmp, int* fail, const byte* jct, word32 jctSz, byte* jss,
-    int* jSet)
+    int* jSet, MlKemHashG* hg)
 {
     int ret = 0;
     sword16* a = NULL;
@@ -1756,6 +1772,11 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
     (void)jss;
     (void)jSet;
 #endif
+#if defined(WOLFSSL_MLKEM_CACHE_A) || \
+    defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM)
+    /* The noise is made apart from the matrix: H(ek) and G come first. */
+    (void)hg;
+#endif
 
 #ifndef WOLFSSL_NO_MALLOC
     if (ret == 0) {
@@ -1850,7 +1871,7 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
          *   Step 4-8: generate matrix A_hat
          *   FIPS 203, Algorithm 18, Step 7: K_bar <- J(z || c) */
         ret = mlkem_gen_noise_matrix_derive_secret(&key->prf, y, e1, e2, r,
-            a, (int)k, key->pubSeed, 1, key->z, jct, jctSz, jss);
+            a, (int)k, key->pubSeed, 1, key->z, jct, jctSz, jss, hg);
         if (ret == 0) {
             *jSet = 1;
         }
@@ -1863,7 +1884,7 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
          *   Steps 9-17: generate y, e_1, e_2
          *   Step 4-8: generate matrix A_hat */
         ret = mlkem_gen_noise_matrix(&key->prf, y, e1, e2, r, a, (int)k,
-            key->pubSeed, 1);
+            key->pubSeed, 1, hg);
     #else
         /* Generate the transposed matrix.
          *   Step 4-8: generate matrix A_hat */
@@ -1878,7 +1899,8 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
 
         /* Perform encapsulation maths.
          *   Steps 18-19, 21: calculate u and v */
-        ret = mlkem_encapsulate(key->pub, u, v, a, y, e1, e2, mu, (int)k);
+        ret = mlkem_encapsulate(key->pub, u, v, a, y, e1, e2, mu, (int)k,
+            key->heap);
     }
 #else /* WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM */
     if (ret == 0) {
@@ -2085,6 +2107,85 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
 #endif /* !WOLF_CRYPTO_CB_ONLY_MLKEM */
 #endif
 
+#ifdef MLKEM_LAZY_H
+/* Whether to make H(ek), and G(m || H(ek)), with the matrix: H(ek) is not
+ * known yet and the hashing is done in software here.
+ *
+ * @param  [in]  key  ML-KEM key object.
+ * @return  1 when H(ek) and G are made with the matrix, 0 otherwise.
+ */
+static int mlkemkey_hash_with_matrix(const MlKemKey* key)
+{
+    int ret = ((key->flags & MLKEM_FLAG_H_SET) == 0);
+
+#if defined(WOLF_CRYPTO_CB_FIND)
+    /* A callback may find a device for the hashing without a devId. */
+    ret = 0;
+#elif defined(WOLF_CRYPTO_CB)
+    ret &= (key->devId == INVALID_DEVID);
+#endif
+#ifdef WC_MLKEM_NONBLOCK
+    ret &= (key->nb == NULL);
+#endif
+#ifdef WOLFSSL_MLKEM_KYBER
+    ret &= ((key->type & MLKEM_KYBER) == 0);
+#endif
+    return ret;
+}
+
+/* Encapsulate, making H(ek) and then (K, r) <- G(m || H(ek)) in the Keccak
+ * lanes with the matrix, rather than before it. H(ek) is kept in the key.
+ *
+ * FIPS 203, Algorithm 17: ML-KEM.Encaps_internal(ek,m)
+ *   1: (K,r) <- G(m||H(ek))
+ *   2: c <- K-PKE.Encrypt(ek,m,r)
+ *
+ * @param  [in, out]  key    ML-KEM key object.
+ * @param  [in]       m      Message.
+ * @param  [out]      kr     K || r.
+ * @param  [out]      c      Calculated cipher text.
+ * @param  [in]       jct    Cipher text to derive J(z || c) from. May be NULL.
+ * @param  [in]       jctSz  Length of jct in bytes.
+ * @param  [out]      jss    J(z || c) when it was derived with the matrix.
+ * @param  [out]      jSet   Set to 1 when jss was written.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Other negative on error.
+ */
+static int mlkemkey_encapsulate_hash(MlKemKey* key, const byte* m, byte* kr,
+    byte* c, const byte* jct, word32 jctSz, byte* jss, int* jSet)
+{
+    int ret;
+    word32 ekSz = 0;
+    MlKemHashG hg;
+    WC_DECLARE_VAR(ek, byte, WC_ML_KEM_MAX_PUBLIC_KEY_SIZE, key->heap);
+
+    WC_ALLOC_VAR_EX(ek, byte, WC_ML_KEM_MAX_PUBLIC_KEY_SIZE, key->heap,
+        DYNAMIC_TYPE_TMP_BUFFER, return MEMORY_E);
+
+    ret = wc_MlKemKey_PublicKeySize(key, &ekSz);
+    if (ret == 0) {
+        /* ek is hashed in the lanes. */
+        ret = wc_MlKemKey_EncodePublicKey(key, ek, ekSz);
+    }
+    if (ret == 0) {
+        hg.ek = ek;
+        hg.ekSz = ekSz;
+        hg.m = m;
+        hg.h = key->h;
+        hg.kr = kr;
+        ret = mlkemkey_encapsulate(key, m, kr + WC_ML_KEM_SYM_SZ, c, NULL,
+            NULL, jct, jctSz, jss, jSet, &hg);
+    }
+    if (ret == 0) {
+        key->flags |= MLKEM_FLAG_H_SET;
+    }
+
+    WC_FREE_VAR_EX(ek, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+#endif /* MLKEM_LAZY_H */
+
 static int wc_mlkemkey_check_h(MlKemKey* key)
 {
     int ret = 0;
@@ -2118,6 +2219,15 @@ static int wc_mlkemkey_check_h(MlKemKey* key)
             /* Encode public key - h is hash of encoded public key. */
             ret = wc_MlKemKey_EncodePublicKey(key, pubKey, pubKeyLen);
         }
+    #ifdef MLKEM_LAZY_H
+        if ((ret == 0) && ((key->flags & MLKEM_FLAG_H_SET) == 0)) {
+            /* Encoding leaves H(ek) to be calculated when needed. */
+            ret = MLKEM_HASH_H(&key->hash, pubKey, pubKeyLen, key->h);
+            if (ret == 0) {
+                key->flags |= MLKEM_FLAG_H_SET;
+            }
+        }
+    #endif
     #ifndef WOLFSSL_NO_MALLOC
         /* Dispose of encoded public key. */
         XFREE(pubKey, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
@@ -2300,6 +2410,10 @@ int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
 #ifdef WOLFSSL_MLKEM_KYBER
     unsigned int cSz = 0;
 #endif
+#ifdef MLKEM_LAZY_H
+    /* H(ek) and G are made with the matrix. */
+    int hashWithMatrix = 0;
+#endif
 
     /* msg (Kyber only) and kr hold secret encapsulation material; baseline-zero
      * and register up front (single-exit function) so any later exit before the
@@ -2377,7 +2491,15 @@ int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
     }
 #endif
 
+#ifdef MLKEM_LAZY_H
     if (ret == 0) {
+        hashWithMatrix = mlkemkey_hash_with_matrix(key);
+    }
+    if ((ret == 0) && (!hashWithMatrix))
+#else
+    if (ret == 0)
+#endif
+    {
         ret = wc_mlkemkey_check_h(key);
     }
 
@@ -2407,6 +2529,9 @@ int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
         else
 #endif
 #ifndef WOLFSSL_NO_ML_KEM
+    #ifdef MLKEM_LAZY_H
+        if (!hashWithMatrix)
+    #endif
         {
             /* Step 1: (K,r) <- G(m||H(ek)) */
             ret = MLKEM_HASH_G(&key->hash, rand, WC_ML_KEM_SYM_SZ, key->h,
@@ -2423,17 +2548,25 @@ int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
 #ifdef WOLFSSL_MLKEM_KYBER
         {
             ret = mlkemkey_encapsulate(key, msg, kr + WC_ML_KEM_SYM_SZ, ct,
-                NULL, NULL, NULL, 0, NULL, NULL);
+                NULL, NULL, NULL, 0, NULL, NULL, NULL);
         }
 #endif
 #if defined(WOLFSSL_MLKEM_KYBER) && !defined(WOLFSSL_NO_ML_KEM)
         else
 #endif
 #ifndef WOLFSSL_NO_ML_KEM
+    #ifdef MLKEM_LAZY_H
+        if (hashWithMatrix) {
+            /* Steps 1 and 2: H(ek) and G made with the matrix. */
+            ret = mlkemkey_encapsulate_hash(key, rand, kr, ct, NULL, 0, NULL,
+                NULL);
+        }
+        else
+    #endif
         {
             /* Step 2: c <- K-PKE.Encrypt(ek,m,r) */
             ret = mlkemkey_encapsulate(key, rand, kr + WC_ML_KEM_SYM_SZ, ct,
-                NULL, NULL, NULL, 0, NULL, NULL);
+                NULL, NULL, NULL, 0, NULL, NULL, NULL);
         }
 #endif
     }
@@ -2621,11 +2754,11 @@ static MLKEM_NOINLINE int mlkemkey_decapsulate(MlKemKey* key, byte* m,
         if (k == WC_ML_KEM_512_K) {
             /* Step 3: u' <- Decompress_d_u(ByteDecode_d_u(c1)) */
             if (ret == 0) {
-                ret = mlkem_vec_decompress_10(u, c1, k);
+                MLKEM_ARM64_SVR(ret = mlkem_vec_decompress_10(u, c1, k));
             }
             /* Step 4: v' <- Decompress_d_v(ByteDecode_d_v(c2)) */
             if (ret == 0) {
-                ret = mlkem_decompress_4(v, c2);
+                MLKEM_ARM64_SVR(ret = mlkem_decompress_4(v, c2));
             }
         }
     #endif
@@ -2633,11 +2766,11 @@ static MLKEM_NOINLINE int mlkemkey_decapsulate(MlKemKey* key, byte* m,
         if (k == WC_ML_KEM_768_K) {
             /* Step 3: u' <- Decompress_d_u(ByteDecode_d_u(c1)) */
             if (ret == 0) {
-                ret = mlkem_vec_decompress_10(u, c1, k);
+                MLKEM_ARM64_SVR(ret = mlkem_vec_decompress_10(u, c1, k));
             }
             /* Step 4: v' <- Decompress_d_v(ByteDecode_d_v(c2)) */
             if (ret == 0) {
-                ret = mlkem_decompress_4(v, c2);
+                MLKEM_ARM64_SVR(ret = mlkem_decompress_4(v, c2));
             }
         }
     #endif
@@ -2645,11 +2778,11 @@ static MLKEM_NOINLINE int mlkemkey_decapsulate(MlKemKey* key, byte* m,
         if (k == WC_ML_KEM_1024_K) {
             /* Step 3: u' <- Decompress_d_u(ByteDecode_d_u(c1)) */
             if (ret == 0) {
-                ret = mlkem_vec_decompress_11(u, c1);
+                MLKEM_ARM64_SVR(ret = mlkem_vec_decompress_11(u, c1));
             }
             /* Step 4: v' <- Decompress_d_v(ByteDecode_d_v(c2)) */
             if (ret == 0) {
-                ret = mlkem_decompress_5(v, c2);
+                MLKEM_ARM64_SVR(ret = mlkem_decompress_5(v, c2));
             }
         }
     #endif
@@ -2657,7 +2790,8 @@ static MLKEM_NOINLINE int mlkemkey_decapsulate(MlKemKey* key, byte* m,
         /* Decapsulate the cipher text into polynomial.
          * Step 6: w <- v' - InvNTT(s_hat_trans o NTT(u')) */
         if (ret == 0) {
-            ret = mlkem_decapsulate(key->priv, w, u, v, (int)k);
+            ret = mlkem_decapsulate(key->priv, w, u, v, (int)k,
+                key->heap);
         }
     }
     if (ret == 0) {
@@ -2751,6 +2885,10 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
     /* J(z || c) when derived alongside the matrix of the re-encryption. */
     byte jss[WC_ML_KEM_SS_SZ];
     int jSet = 0;
+#ifdef MLKEM_LAZY_H
+    /* H(ek) and G are made with the matrix of the re-encryption. */
+    int hashWithMatrix = 0;
+#endif
 #if defined(WOLFSSL_SMALL_STACK) || \
     (!defined(USE_INTEL_SPEEDUP) && !defined(WOLFSSL_NO_MALLOC))
     byte* cmp = NULL;
@@ -2892,14 +3030,22 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
     {
         /* Decapsulate the cipher text. */
         ret = mlkemkey_decapsulate(key, msg, ct);
+    #ifdef MLKEM_LAZY_H
         if (ret == 0) {
-            /* Check we have H, hash of public, set. */
-            ret = wc_mlkemkey_check_h(key);
+            hashWithMatrix = mlkemkey_hash_with_matrix(key);
         }
-        if (ret == 0) {
-            /* Hash message into seed buffer. */
-            ret = MLKEM_HASH_G(&key->hash, msg, WC_ML_KEM_SYM_SZ, key->h,
-                WC_ML_KEM_SYM_SZ, kr);
+        if (!hashWithMatrix)
+    #endif
+        {
+            if (ret == 0) {
+                /* Check we have H, hash of public, set. */
+                ret = wc_mlkemkey_check_h(key);
+            }
+            if (ret == 0) {
+                /* Hash message into seed buffer. */
+                ret = MLKEM_HASH_G(&key->hash, msg, WC_ML_KEM_SYM_SZ, key->h,
+                    WC_ML_KEM_SYM_SZ, kr);
+            }
         }
 #ifdef WC_MLKEM_NONBLOCK
         if ((ret == 0) && (key->nb != NULL)) {
@@ -2957,11 +3103,21 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
             jct = NULL;
         }
     #endif
-        ret = mlkemkey_encapsulate(key, msg, kr + WC_ML_KEM_SYM_SZ, cmp, NULL,
-            NULL, jct, ctSz, jss, &jSet);
+    #ifdef MLKEM_LAZY_H
+        if (hashWithMatrix) {
+            /* H(ek) and (K', r') <- G(m' || H(ek)) made with the matrix. */
+            ret = mlkemkey_encapsulate_hash(key, msg, kr, cmp, jct, ctSz, jss,
+                &jSet);
+        }
+        else
+    #endif
+        {
+            ret = mlkemkey_encapsulate(key, msg, kr + WC_ML_KEM_SYM_SZ, cmp,
+                NULL, NULL, jct, ctSz, jss, &jSet, NULL);
+        }
 #else
         ret = mlkemkey_encapsulate(key, msg, kr + WC_ML_KEM_SYM_SZ, NULL, ct,
-            &fail, NULL, 0, NULL, NULL);
+            &fail, NULL, 0, NULL, NULL, NULL);
 #endif
     }
 #ifdef WC_MLKEM_NONBLOCK
@@ -3101,7 +3257,7 @@ static int mlkemkey_decode_public(sword16* pub, byte* pubSeed, const byte* p,
 
     /* Decode public key that is vector of polynomials.
      * Step 2: t <- ByteDecode_12(ek_PKE[0 : 384k]) */
-    ret = mlkem_from_bytes(pub, p, (int)k);
+    MLKEM_ARM64_SVR(ret = mlkem_from_bytes(pub, p, (int)k));
     p += k * WC_ML_KEM_POLY_SIZE;
 
     /* Read public key seed.
@@ -3247,7 +3403,7 @@ int wc_MlKemKey_DecodePrivateKey(MlKemKey* key, const unsigned char* in,
         /* Decode private key that is vector of polynomials.
          * Alg 18 Step 1: dk_PKE <- dk[0 : 384k]
          * Alg 15 Step 5: s_hat <- ByteDecode_12(dk_PKE) */
-        ret = mlkem_from_bytes(key->priv, p, (int)k);
+        MLKEM_ARM64_SVR(ret = mlkem_from_bytes(key->priv, p, (int)k));
         p += k * WC_ML_KEM_POLY_SIZE;
 
         /* Both vectors must decode to coefficients reduced modulo q. */
@@ -3386,7 +3542,13 @@ int wc_MlKemKey_DecodePublicKey(MlKemKey* key, const unsigned char* in,
         /* Make sure key->h is H(ek) of the private key's own public key. */
         ret = wc_mlkemkey_check_h(key);
     }
-    if (ret == 0) {
+#ifdef MLKEM_LAZY_H
+    /* Without a private key to match, H(ek) is calculated when needed. */
+    if ((ret == 0) && ((key->flags & MLKEM_FLAG_PRIV_SET) != 0))
+#else
+    if (ret == 0)
+#endif
+    {
         ret = MLKEM_HASH_H(&key->hash, in, len, h);
     }
     if (ret == 0) {
@@ -3424,6 +3586,13 @@ int wc_MlKemKey_DecodePublicKey(MlKemKey* key, const unsigned char* in,
     if (ret == 0) {
         ret = mlkem_check_reduced(key->pub, (int)k);
     }
+#ifdef MLKEM_LAZY_H
+    if ((ret == 0) && ((key->flags & MLKEM_FLAG_PRIV_SET) == 0)) {
+        /* Record public key set. H(ek) is calculated when needed. */
+        key->flags |= MLKEM_FLAG_PUB_SET;
+    }
+    else
+#endif
     if (ret == 0) {
         XMEMCPY(key->h, h, WC_ML_KEM_SYM_SZ);
         /* Record public key and public hash set. */
@@ -3669,8 +3838,17 @@ int wc_MlKemKey_EncodePrivateKey(MlKemKey* key, unsigned char* out, word32 len)
     if (ret == 0) {
         p += WC_ML_KEM_POLY_SIZE * k;
 
-        /* Encode public key - calculates hash of public key. */
+        /* Encode public key. */
         ret = wc_MlKemKey_EncodePublicKey(key, p, pubLen);
+    #ifdef MLKEM_LAZY_H
+        if ((ret == 0) && ((key->flags & MLKEM_FLAG_H_SET) == 0)) {
+            /* H(ek) is part of the private key. */
+            ret = MLKEM_HASH_H(&key->hash, p, pubLen, key->h);
+            if (ret == 0) {
+                key->flags |= MLKEM_FLAG_H_SET;
+            }
+        }
+    #endif
         p += pubLen;
         if (ret != 0) {
             /* s_hat is already in the buffer. */
@@ -3792,16 +3970,70 @@ int wc_MlKemKey_EncodePublicKey(MlKemKey* key, unsigned char* out, word32 len)
             p[i] = key->pubSeed[i];
         }
 
+    #ifndef MLKEM_LAZY_H
         /* Make sure public hash is set. */
         if ((key->flags & MLKEM_FLAG_H_SET) == 0) {
             ret = MLKEM_HASH_H(&key->hash, out, len, key->h);
         }
+    #endif
+    }
+#ifndef MLKEM_LAZY_H
+    if (ret == 0) {
+        /* Public hash is set. */
+        key->flags |= MLKEM_FLAG_H_SET;
+    }
+#endif
+    /* With MLKEM_LAZY_H, H(ek) is left to be calculated when needed: with the
+     * matrix in encapsulation and decapsulation, or by wc_mlkemkey_check_h()
+     * and wc_MlKemKey_EncodePrivateKey(). */
+
+    return ret;
+}
+
+/**
+ * Encode the private and public keys together.
+ *
+ * The encoded private key contains the encoded public key:
+ *   dk = ByteEncode_12(s_hat) || ek || H(ek) || z
+ * so the public key is encoded, and its hash calculated, once and then copied
+ * out, rather than encoded again by wc_MlKemKey_EncodePublicKey().
+ *
+ * FIPS 203, Algorithm 16: ML-KEM.KeyGen_internal(d,z)
+ *   3: dk <- (dk_PKE || ek || H(ek) || z)
+ *
+ * @param  [in]   key      ML-KEM key object with both keys set.
+ * @param  [out]  priv     Buffer to hold the encoded private key.
+ * @param  [in]   privLen  Length of priv in bytes: the private key size.
+ * @param  [out]  pub      Buffer to hold the encoded public key.
+ * @param  [in]   pubLen   Length of pub in bytes: the public key size.
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when key, priv or pub is NULL.
+ * @return  BAD_STATE_E when the private and public keys are not both set.
+ * @return  BUFFER_E when privLen or pubLen is not the size of the key.
+ * @return  NOT_COMPILED_IN when key type is not supported.
+ */
+int wc_MlKemKey_EncodeKeyPair(MlKemKey* key, unsigned char* priv,
+    word32 privLen, unsigned char* pub, word32 pubLen)
+{
+    int ret = 0;
+    word32 expPubLen = 0;
+
+    if ((key == NULL) || (priv == NULL) || (pub == NULL)) {
+        ret = BAD_FUNC_ARG;
     }
     if (ret == 0) {
-        /* Public hash is set. wc_mlkemkey_check_h() relies on this happening on
-         * every successful path: it calls this function to establish the flag
-         * and does not test it again afterwards. */
-        key->flags |= MLKEM_FLAG_H_SET;
+        ret = wc_MlKemKey_PublicKeySize(key, &expPubLen);
+    }
+    if ((ret == 0) && (pubLen != expPubLen)) {
+        ret = BUFFER_E;
+    }
+    if (ret == 0) {
+        /* Checks the state and privLen, and encodes ek into priv. */
+        ret = wc_MlKemKey_EncodePrivateKey(key, priv, privLen);
+    }
+    if (ret == 0) {
+        /* ek is followed by H(ek) and z at the end of the private key. */
+        XMEMCPY(pub, priv + privLen - 2 * WC_ML_KEM_SYM_SZ - pubLen, pubLen);
     }
 
     return ret;

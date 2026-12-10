@@ -559,6 +559,8 @@ WOLFSSL_API int wc_MlKemKey_EncodePrivateKey(MlKemKey* key, unsigned char* out,
     word32 len);
 WOLFSSL_API int wc_MlKemKey_EncodePublicKey(MlKemKey* key, unsigned char* out,
     word32 len);
+WOLFSSL_API int wc_MlKemKey_EncodeKeyPair(MlKemKey* key, unsigned char* priv,
+    word32 privLen, unsigned char* pub, word32 pubLen);
 
 
 #define KyberKey            MlKemKey
@@ -583,6 +585,7 @@ WOLFSSL_API int wc_MlKemKey_EncodePublicKey(MlKemKey* key, unsigned char* out,
 #define wc_KyberKey_PublicKeySize           wc_MlKemKey_PublicKeySize
 #define wc_KyberKey_EncodePrivateKey        wc_MlKemKey_EncodePrivateKey
 #define wc_KyberKey_EncodePublicKey         wc_MlKemKey_EncodePublicKey
+#define wc_KyberKey_EncodeKeyPair           wc_MlKemKey_EncodeKeyPair
 
 
 WOLFSSL_LOCAL
@@ -591,7 +594,7 @@ void mlkem_init(void);
 #ifndef WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM
 WOLFSSL_LOCAL
 int mlkem_keygen(sword16* priv, sword16* pub, sword16* e, const sword16* a,
-    int kp);
+    int kp, void* heap);
 #else
 WOLFSSL_LOCAL
 void mlkem_keygen_ntt_priv(sword16* priv, int kp);
@@ -603,7 +606,7 @@ int mlkem_keygen_seeds_row(sword16* priv, sword16* pub, MLKEM_PRF_T* prf,
 WOLFSSL_LOCAL
 int mlkem_encapsulate(const sword16* pub, sword16* bp, sword16* v,
     const sword16* at, sword16* sp, const sword16* ep, const sword16* epp,
-    const sword16* m, int kp);
+    const sword16* m, int kp, void* heap);
 #else
 WOLFSSL_LOCAL
 void mlkem_encapsulate_ntt_y(sword16* sp, int kp);
@@ -618,7 +621,25 @@ int mlkem_encapsulate_seeds_tail(const sword16* pub, MLKEM_PRF_T* prf,
 #endif
 WOLFSSL_LOCAL
 int mlkem_decapsulate(const sword16* priv, sword16* mp, sword16* bp,
-    const sword16* v, int kp);
+    const sword16* v, int kp, void* heap);
+
+/* The hashes that come before the noise of encapsulation, when they are made
+ * with the matrix: h = H(ek) and then (K, r) = G(m || h).
+ * FIPS 203, Algorithm 17: ML-KEM.Encaps_internal(ek,m), Step 1. */
+typedef struct MlKemHashG {
+    /* Encoded public key, ek. */
+    const byte* ek;
+    /* Length of ek in bytes. */
+    word32 ekSz;
+    /* Message m: WC_ML_KEM_SYM_SZ bytes. */
+    const byte* m;
+    /* H(ek): WC_ML_KEM_SYM_SZ bytes. */
+    byte* h;
+    /* K || r: 2 * WC_ML_KEM_SYM_SZ bytes. r is the noise seed. */
+    byte* kr;
+    /* Scratch: the last block of ek, padded for SHA3-256. */
+    byte last[WC_SHA3_256_COUNT * 8];
+} MlKemHashG;
 
 WOLFSSL_LOCAL
 int mlkem_gen_matrix(MLKEM_PRF_T* prf, sword16* a, int kp, byte* seed,
@@ -649,7 +670,8 @@ int mlkem_derive_secret(MLKEM_PRF_T* prf, const byte* z, const byte* ct,
 WOLFSSL_LOCAL
 int mlkem_gen_noise_matrix_derive_secret(MLKEM_PRF_T* prf, sword16* vec1,
     sword16* vec2, sword16* poly, byte* r, sword16* a, int k, byte* seed,
-    int transposed, const byte* z, const byte* ct, word32 ctSz, byte* ss);
+    int transposed, const byte* z, const byte* ct, word32 ctSz, byte* ss,
+    MlKemHashG* hg);
 #endif
 
 /* Noise and matrix generated together: key generation and encapsulation
@@ -665,7 +687,8 @@ int mlkem_gen_noise_matrix_derive_secret(MLKEM_PRF_T* prf, sword16* vec1,
 #ifdef MLKEM_GEN_NOISE_MATRIX
 WOLFSSL_LOCAL
 int mlkem_gen_noise_matrix(MLKEM_PRF_T* prf, sword16* vec1, sword16* vec2,
-    sword16* poly, byte* r, sword16* a, int k, byte* seed, int transposed);
+    sword16* poly, byte* r, sword16* a, int k, byte* seed, int transposed,
+    MlKemHashG* hg);
 #endif
 
 WOLFSSL_LOCAL
@@ -923,8 +946,6 @@ void mlkem_cbd_eta3_avx512(sword16* p, const byte* r);
 #elif defined(__aarch64__) && defined(WOLFSSL_ARMASM)
 WOLFSSL_LOCAL void mlkem_ntt(sword16* r);
 WOLFSSL_LOCAL void mlkem_invntt(sword16* r);
-WOLFSSL_LOCAL void mlkem_ntt_sqrdmlsh(sword16* r);
-WOLFSSL_LOCAL void mlkem_invntt_sqrdmlsh(sword16* r);
 WOLFSSL_LOCAL void mlkem_basemul_mont(sword16* r, const sword16* a,
     const sword16* b);
 WOLFSSL_LOCAL void mlkem_basemul_mont_add(sword16* r, const sword16* a,
@@ -934,10 +955,28 @@ WOLFSSL_LOCAL void mlkem_add3_reduce(sword16* r, const sword16* a,
     const sword16* b);
 WOLFSSL_LOCAL void mlkem_rsub_reduce(sword16* r, const sword16* a);
 WOLFSSL_LOCAL void mlkem_to_mont(sword16* p);
-WOLFSSL_LOCAL void mlkem_to_mont_sqrdmlsh(sword16* p);
 WOLFSSL_LOCAL unsigned int mlkem_rej_uniform_neon(sword16* p, unsigned int len,
     const byte* r, unsigned int rLen);
 WOLFSSL_LOCAL int mlkem_cmp_neon(const byte* a, const byte* b, int sz);
+WOLFSSL_LOCAL void mlkem_cbd_eta2_neon(sword16* p, const byte* r);
+WOLFSSL_LOCAL void mlkem_cbd_eta3_neon(sword16* p, const byte* r);
+WOLFSSL_LOCAL void mlkem_compress_4_neon(byte* b, const sword16* p);
+WOLFSSL_LOCAL void mlkem_compress_5_neon(byte* b, const sword16* p);
+WOLFSSL_LOCAL void mlkem_compress_10_neon(byte* b, const sword16* p);
+WOLFSSL_LOCAL void mlkem_compress_11_neon(byte* b, const sword16* p);
+WOLFSSL_LOCAL void mlkem_decompress_4_neon(sword16* p, const byte* b);
+WOLFSSL_LOCAL void mlkem_decompress_5_neon(sword16* p, const byte* b);
+WOLFSSL_LOCAL void mlkem_decompress_10_neon(sword16* p, const byte* b);
+WOLFSSL_LOCAL void mlkem_decompress_11_neon(sword16* p, const byte* b);
+WOLFSSL_LOCAL void mlkem_to_bytes_neon(byte* b, sword16* p);
+WOLFSSL_LOCAL void mlkem_mulcache_neon(sword16* c, const sword16* b);
+WOLFSSL_LOCAL void mlkem_basemul_acc_cached_k2_neon(sword16* r,
+    const sword16* a, const sword16* b, const sword16* bc);
+WOLFSSL_LOCAL void mlkem_basemul_acc_cached_k3_neon(sword16* r,
+    const sword16* a, const sword16* b, const sword16* bc);
+WOLFSSL_LOCAL void mlkem_basemul_acc_cached_k4_neon(sword16* r,
+    const sword16* a, const sword16* b, const sword16* bc);
+WOLFSSL_LOCAL void mlkem_from_bytes_neon(sword16* p, const byte* b);
 WOLFSSL_LOCAL void mlkem_csubq_neon(sword16* p);
 WOLFSSL_LOCAL void mlkem_from_msg_neon(sword16* p, const byte* msg);
 WOLFSSL_LOCAL void mlkem_to_msg_neon(byte* msg, sword16* p);

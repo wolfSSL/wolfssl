@@ -108,6 +108,7 @@ test_tsp_fault_whitebox
 test_tsp_whitebox
 test_wc_encrypt_whitebox
 test_wc_lms_impl_whitebox
+test_wc_mldsa_whitebox
 test_wc_mlkem_poly_whitebox
 test_wc_port_whitebox
 test_wc_xmss_impl_whitebox

@@ -483,6 +483,48 @@ int wc_MlKemKey_EncodePublicKey(MlKemKey* key, unsigned char* out,
 /*!
     \ingroup ML_KEM
 
+    \brief Encodes the ML-KEM private and public keys together. The
+    encoded private key contains the encoded public key, so the public key
+    is encoded, and its hash calculated, once. Faster than calling
+    wc_MlKemKey_EncodePrivateKey() and wc_MlKemKey_EncodePublicKey().
+
+    \return 0 on success.
+    \return BAD_FUNC_ARG if any pointer is NULL.
+    \return BAD_STATE_E if the private and public keys are not both
+    set on the key object.
+    \return BUFFER_E if privLen or pubLen does not exactly equal the
+    encoded private or public key size for the configured ML-KEM variant.
+    \return NOT_COMPILED_IN if the key's ML-KEM variant was disabled
+    at build time.
+
+    \param [in] key Pointer to an MlKemKey with both keys.
+    \param [out] priv Buffer that receives the encoded private key.
+    \param [in] privLen Length of priv in bytes.
+    \param [out] pub Buffer that receives the encoded public key.
+    \param [in] pubLen Length of pub in bytes.
+
+    _Example_
+    \code
+    MlKemKey key;
+    WC_RNG rng;
+    byte priv[WC_ML_KEM_768_PRIVATE_KEY_SIZE];
+    byte pub[WC_ML_KEM_768_PUBLIC_KEY_SIZE];
+
+    wc_MlKemKey_Init(&key, WC_ML_KEM_768, NULL, INVALID_DEVID);
+    wc_InitRng(&rng);
+    wc_MlKemKey_MakeKey(&key, &rng);
+    wc_MlKemKey_EncodeKeyPair(&key, priv, sizeof(priv), pub, sizeof(pub));
+    \endcode
+
+    \sa wc_MlKemKey_EncodePrivateKey
+    \sa wc_MlKemKey_EncodePublicKey
+*/
+int wc_MlKemKey_EncodeKeyPair(MlKemKey* key, unsigned char* priv,
+    word32 privLen, unsigned char* pub, word32 pubLen);
+
+/*!
+    \ingroup ML_KEM
+
     \brief Encodes the ML-KEM public key as a DER SubjectPublicKeyInfo.
     Pass NULL for output to obtain the required length.
 

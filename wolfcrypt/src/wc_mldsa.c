@@ -633,10 +633,12 @@ static WC_INLINE int mldsa_sha3_block_n(word64* s, const byte* data, word32 n)
 #define MLDSA_NEON_PICK(fn, ...)       fn##_neon(__VA_ARGS__)
 #endif
 
-#define MLDSA_NTT_NEON(r)              MLDSA_NEON_PICK(mldsa_ntt, r)
-#define MLDSA_NTT_FULL_NEON(r)         MLDSA_NEON_PICK(mldsa_ntt_full, r)
-#define MLDSA_INVNTT_NEON(r)           MLDSA_NEON_PICK(mldsa_invntt, r)
-#define MLDSA_INVNTT_FULL_NEON(r)      MLDSA_NEON_PICK(mldsa_invntt_full, r)
+/* The transforms multiply by constants with Barrett multiplication, which
+ * needs no FEAT_RDM, so there is one flavor of each. */
+#define MLDSA_NTT_NEON(r)              mldsa_ntt_neon(r)
+#define MLDSA_NTT_FULL_NEON(r)         mldsa_ntt_full_neon(r)
+#define MLDSA_INVNTT_NEON(r)           mldsa_invntt_neon(r)
+#define MLDSA_INVNTT_FULL_NEON(r)      mldsa_invntt_full_neon(r)
 #define MLDSA_MUL_NEON(r, a, b)        MLDSA_NEON_PICK(mldsa_mul, r, a, b)
 
 /* These come from armv8-sha3-asm, which is built whenever SHA-3 is, so they
@@ -4912,6 +4914,151 @@ static int mldsa_expand_a_c(wc_Shake* shake128, const byte* pub_seed,
 
     return ret;
 }
+
+#if defined(MLDSA_ASM_BLOCKSX3) && defined(__aarch64__) && \
+    !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM) && \
+    !defined(WC_MLDSA_CACHE_MATRIX_A)
+/* Verification expands the matrix and hashes the public key together. */
+#define MLDSA_ARM64_VERIFY_LANES
+
+/* Expand the matrix A and hash the public key, tr = H(pk), with every hash in
+ * the lanes of the three-way Keccak.
+ *
+ * tr is a chain of 10, 15 or 20 SHAKE-256 blocks that would otherwise each be
+ * a single state permutation. It runs in the first lane while the matrix
+ * polynomials are generated in the others; every lane that is free takes the
+ * next matrix polynomial, so no polynomial is left over for the single state
+ * Keccak either.
+ *
+ * Which lane computes which hash, and when, depends only on the public key.
+ *
+ * FIPS 204, Algorithm 8: ML-DSA.Verify_internal(pk, M', sigma)
+ *   5: A_hat <- ExpandA(rho)
+ *   6: tr <- H(pk, 64)
+ *
+ * @param [out] a     Matrix of polynomials: k x l.
+ * @param [in]  rho   Public seed.
+ * @param [in]  k     First dimension of matrix a.
+ * @param [in]  l     Second dimension of matrix a.
+ * @param [in]  pk    Encoded public key.
+ * @param [in]  pkSz  Length of encoded public key in bytes.
+ * @param [out] tr    Hash of public key: MLDSA_TR_SZ bytes.
+ * @param [in]  heap  Dynamic memory hint.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+static int mldsa_expand_a_tr_arm(sword32* a, const byte* rho, byte k, byte l,
+    const byte* pk, word32 pkSz, byte* tr, void* heap)
+{
+    unsigned int polys = (unsigned int)k * l;
+    unsigned int next = 0;
+    unsigned int active = 0;
+    unsigned int trBlocks = pkSz / (WC_SHA3_256_COUNT * 8) + 1;
+    /* Lane hashing tr, or 3 once it is done. */
+    unsigned int trLane = 0;
+    unsigned int trDone = 0;
+    /* Polynomial in each lane, or -1 when the lane is free. */
+    int poly[3] = { -1, -1, -1 };
+    /* Matrix: coefficients sampled. tr: blocks absorbed. */
+    unsigned int ctr[3] = { 0, 0, 0 };
+    /* Three Keccak states, then the padded last block of the public key. */
+    WC_DECLARE_VAR(state, word64, 3 * 25 + WC_SHA3_256_COUNT, heap);
+    word64 seedW[4];
+    byte* last;
+    word32 rem = pkSz % (WC_SHA3_256_COUNT * 8);
+    unsigned int i;
+    unsigned int j;
+
+    WC_ALLOC_VAR_EX(state, word64, 3 * 25 + WC_SHA3_256_COUNT, heap,
+        DYNAMIC_TYPE_MLDSA, return MEMORY_E);
+    (void)heap;
+    last = (byte*)(state + 3 * 25);
+
+    /* Last block of the public key, padded for SHAKE-256. */
+    XMEMCPY(last, pk + pkSz - rem, rem);
+    XMEMSET(last + rem, 0, WC_SHA3_256_COUNT * 8 - rem);
+    last[rem] = 0x1f;
+    last[WC_SHA3_256_COUNT * 8 - 1] |= 0x80;
+
+    readUnalignedWords64(seedW, rho, 4);
+
+    /* tr in lane 0: absorb the first block. */
+    XMEMSET(state, 0, sizeof(word64) * 3 * 25);
+    readUnalignedWords64(state, (trBlocks == 1) ? last : pk,
+        WC_SHA3_256_COUNT);
+    active = 1;
+
+    for (;;) {
+        /* Give each free lane the next matrix polynomial. */
+        for (j = 0; (j < 3) && (next < polys); j++) {
+            word64* s = state + j * 25;
+
+            if ((poly[j] >= 0) || ((j == trLane) && (!trDone))) {
+                continue;
+            }
+            poly[j] = (int)next;
+            ctr[j] = 0;
+            XMEMSET(s, 0, sizeof(word64) * 25);
+            for (i = 0; i < 4; i++) {
+                s[i] = seedW[i];
+            }
+            /* rho || column || row */
+            s[4] = 0x1f0000 + ((word64)(next / l) << 8) + (next % l);
+            s[WC_SHA3_128_COUNT - 1] = W64LIT(0x8000000000000000);
+            next++;
+            active++;
+        }
+        if (active == 0) {
+            break;
+        }
+
+        if (active == 1) {
+            /* One lane busy: the single state permutation is cheaper. */
+            for (j = 0; ((j != trLane) || trDone) && (poly[j] < 0); j++) {
+            }
+            BlockSha3(state + j * 25);
+        }
+        else {
+            mlkem_sha3_blocksx3(state);
+        }
+
+        for (j = 0; j < 3; j++) {
+            word64* s = state + j * 25;
+
+            if ((j == trLane) && (!trDone)) {
+                if (++ctr[j] < trBlocks) {
+                    /* Absorb the next block of the public key. */
+                    const byte* blk = (ctr[j] == trBlocks - 1) ? last :
+                        pk + ctr[j] * (WC_SHA3_256_COUNT * 8);
+                    for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+                        s[i] ^= readUnalignedWord64(blk + i * 8);
+                    }
+                }
+                else {
+                    /* tr: first 64 bytes of the state. */
+                    XMEMCPY(tr, s, MLDSA_TR_SZ);
+                    trDone = 1;
+                    active--;
+                }
+            }
+            else if (poly[j] >= 0) {
+                sword32* p = a + (unsigned int)poly[j] * MLDSA_N;
+
+                ctr[j] += MLDSA_REJ_UNIFORM_ASM(p + ctr[j], MLDSA_N - ctr[j],
+                    (byte*)s, WC_SHA3_128_COUNT * 8);
+                if (ctr[j] == MLDSA_N) {
+                    poly[j] = -1;
+                    active--;
+                }
+            }
+        }
+    }
+
+    WC_FREE_VAR_EX(state, heap, DYNAMIC_TYPE_MLDSA);
+    return 0;
+}
+#endif
 
 /* Expand the seed to create matrix a.
  *
@@ -15379,6 +15526,8 @@ static void mldsa_expand_sparse(const byte* cSparse, byte tau, sword32* c)
  * @param [in]      sigLen  Length of message in bytes.
  * @param [out]     res     1 when the signature is valid, else 0, including
  *                          when an error is returned.
+ * @param [in]      aIn     Matrix A already expanded from the public seed.
+ *                          NULL to expand it here.
  * @return  0 on success.
  * @return  SIG_VERIFY_E when hint is malformed.
  * @return  BUFFER_E when the length of the signature does not match
@@ -15415,7 +15564,7 @@ static const sword32* mldsa_precomp_a(const wc_MlDsaKey* key)
 #endif /* WOLFSSL_MLDSA_VERIFY_PRECOMP_A */
 
 static int mldsa_verify_with_mu(wc_MlDsaKey* key, const byte* mu,
-    const byte* sig, word32 sigLen, int* res)
+    const byte* sig, word32 sigLen, int* res, const sword32* aIn)
 {
 #ifndef WOLFSSL_MLDSA_VERIFY_SMALL_MEM
     int ret = 0;
@@ -15430,16 +15579,20 @@ static int mldsa_verify_with_mu(wc_MlDsaKey* key, const byte* mu,
     sword32* z = NULL;
     sword32* w = NULL;
     sword32* t1c = NULL;
-#ifdef WOLFSSL_MLDSA_VERIFY_PRECOMP_A
-    /* aPre is the caller's flash-resident matrix when usable; aRead is what
-     * the multiply consumes, so the expansion and its buffer drop out. */
-    const sword32* aPre = mldsa_precomp_a(key);
-#endif
+    /* aPre is a matrix already expanded - the one passed in or, when usable,
+     * the caller's flash-resident one; aRead is what the multiply consumes,
+     * so the expansion and its buffer drop out. */
+    const sword32* aPre = aIn;
     const sword32* aRead = NULL;
     byte commit_calc[MLDSA_TR_SZ];
     byte* w1e = NULL;
     int valid = 0;
     sword32 hi;
+#ifdef WOLFSSL_MLDSA_VERIFY_PRECOMP_A
+    if (aPre == NULL) {
+        aPre = mldsa_precomp_a(key);
+    }
+#endif
 
     /* Ensure the signature is the right size for the parameters. */
     if (sigLen != params->sigSz) {
@@ -15493,9 +15646,7 @@ static int mldsa_verify_with_mu(wc_MlDsaKey* key, const byte* mu,
             params->s2Sz + params->s2Sz;
 #ifndef WC_MLDSA_CACHE_MATRIX_A
         /* a - not needed when the caller supplied the matrix. */
-#ifdef WOLFSSL_MLDSA_VERIFY_PRECOMP_A
         if (aPre == NULL)
-#endif
         {
             allocSz += params->aSz;
         }
@@ -15541,14 +15692,12 @@ static int mldsa_verify_with_mu(wc_MlDsaKey* key, const byte* mu,
             ret = mldsa_make_pub_vec(key, t1);
         }
 
-#ifdef WOLFSSL_MLDSA_VERIFY_PRECOMP_A
         if (aPre != NULL) {
-            /* A was expanded off target and lives in flash: no allocation and
-             * no SHAKE128 rejection sampling. */
+            /* A was expanded already, or off target and lives in flash: no
+             * allocation and no SHAKE128 rejection sampling. */
             aRead = aPre;
         }
         else
-#endif
         {
 #ifdef WC_MLDSA_CACHE_MATRIX_A
             /* Use the cached matrix A only if it is the public key's. */
@@ -15682,6 +15831,9 @@ static int mldsa_verify_with_mu(wc_MlDsaKey* key, const byte* mu,
     unsigned int zSz = (unsigned int)params->s1Sz;
 #endif
 #endif
+
+    /* The matrix is generated a polynomial at a time here. */
+    (void)aIn;
 
 #ifdef WC_MLDSA_NONBLOCK
     /* Resume only the verify of this mu against the signature here. */
@@ -16276,6 +16428,78 @@ static int mldsa_verify_key_check(const wc_MlDsaKey* key)
     return ret;
 }
 
+#if defined(MLDSA_ARM64_VERIFY_LANES) && !defined(WC_MLDSA_NONBLOCK)
+/* Hash the public key for verification, expanding the matrix A with it when
+ * the three-way Keccak lanes can be used.
+ *
+ * FIPS 204, Algorithm 8: ML-DSA.Verify_internal(pk, M', sigma)
+ *   5: A_hat <- ExpandA(rho)
+ *   6: tr <- H(pk, 64)
+ *
+ * @param [in, out] key     ML-DSA key.
+ * @param [in]      sig     Signature to verify.
+ * @param [in]      sigLen  Length of signature in bytes.
+ * @param [out]     tr      Hash of public key.
+ * @param [out]     a       Matrix A, to be freed by the caller, or NULL when
+ *                          it is left for verification to expand.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Negative on hash error.
+ */
+static int mldsa_verify_tr(wc_MlDsaKey* key, const byte* sig, word32 sigLen,
+    byte* tr, sword32** a)
+{
+    int ret = 0;
+    const wc_MlDsaParams* params = key->params;
+
+    *a = NULL;
+    /* A signature of the wrong size or with a malformed hint is rejected by
+     * verification before A is needed: don't expand A for it. */
+    if ((sigLen == params->sigSz) &&
+            (mldsa_check_hint(sig + params->lambda / 4 + params->zEncSz,
+                params->k, params->omega) == 0) &&
+            MLDSA_XOF_SW_ONLY(&key->shake) && MLDSA_SHAKE_SW_ONLY(&key->shake)
+    #ifdef WOLFSSL_MLDSA_VERIFY_PRECOMP_A
+            && (mldsa_precomp_a(key) == NULL)
+    #endif
+            ) {
+        /* Without memory for A, it is expanded in verification as usual. */
+        *a = (sword32*)XMALLOC(params->aSz, key->heap, DYNAMIC_TYPE_MLDSA);
+    }
+    if (*a != NULL) {
+        int valid = 0;
+
+        /* Likewise a signature with z out of range: A's memory holds z while
+         * it is checked. */
+        if ((mldsa_vec_decode_gamma1(sig + params->lambda / 4, params->l,
+                    params->gamma1_bits, *a) != 0) ||
+                (mldsa_vec_check_low(*a, params->l,
+                    ((sword32)1 << params->gamma1_bits) - params->beta,
+                    &valid) != 0) || (!valid)) {
+            XFREE(*a, key->heap, DYNAMIC_TYPE_MLDSA);
+            *a = NULL;
+        }
+    }
+    if (*a != NULL) {
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            ret = mldsa_expand_a_tr_arm(*a, key->p, params->k, params->l,
+                key->p, params->pkSz, tr, key->heap);
+            RESTORE_VECTOR_REGISTERS();
+        }
+        if (ret != 0) {
+            XFREE(*a, key->heap, DYNAMIC_TYPE_MLDSA);
+            *a = NULL;
+        }
+    }
+    else {
+        ret = mldsa_shake256(&key->shake, key->p, params->pkSz, tr,
+            MLDSA_TR_SZ);
+    }
+    return ret;
+}
+#endif
+
 /* Verify signature of message using public key.
  *
  * @param [in, out] key     ML-DSA key.
@@ -16302,6 +16526,10 @@ static int mldsa_verify_ctx_msg(wc_MlDsaKey* key, const byte* ctx,
     int ret;
     byte tr[MLDSA_TR_SZ];
     byte* mu = tr;
+#if defined(MLDSA_ARM64_VERIFY_LANES) && !defined(WC_MLDSA_NONBLOCK)
+    /* Matrix A expanded with tr, or NULL. */
+    sword32* a = NULL;
+#endif
 #ifdef WC_MLDSA_NONBLOCK
     int resumed = 0;
     byte muChk[MLDSA_TR_SZ];
@@ -16319,8 +16547,13 @@ static int mldsa_verify_ctx_msg(wc_MlDsaKey* key, const byte* ctx,
     {
         if (ret == 0) {
             /* Step 6: Hash public key. */
+        #if defined(MLDSA_ARM64_VERIFY_LANES) && !defined(WC_MLDSA_NONBLOCK)
+            /* Step 5 too: A is expanded in the other Keccak lanes. */
+            ret = mldsa_verify_tr(key, sig, sigLen, tr, &a);
+        #else
             ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, tr,
                 MLDSA_TR_SZ);
+        #endif
         }
         if (ret == 0) {
             /* Step 6. Calculate mu. */
@@ -16329,8 +16562,18 @@ static int mldsa_verify_ctx_msg(wc_MlDsaKey* key, const byte* ctx,
         }
     }
     if (ret == 0) {
-        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res);
+    #if defined(MLDSA_ARM64_VERIFY_LANES) && !defined(WC_MLDSA_NONBLOCK)
+        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res, a);
+    #else
+        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res, NULL);
+    #endif
     }
+#if defined(MLDSA_ARM64_VERIFY_LANES) && !defined(WC_MLDSA_NONBLOCK)
+    /* A is public: no need to zeroize. key may be NULL when a is. */
+    if (a != NULL) {
+        XFREE(a, key->heap, DYNAMIC_TYPE_MLDSA);
+    }
+#endif
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
         /* Resumed on the stored mu: the message must still hash to it. */
@@ -16377,6 +16620,10 @@ static int mldsa_verify_msg(wc_MlDsaKey* key, const byte* msg,
     int ret;
     byte tr[MLDSA_TR_SZ];
     byte* mu = tr;
+#if defined(MLDSA_ARM64_VERIFY_LANES) && !defined(WC_MLDSA_NONBLOCK)
+    /* Matrix A expanded with tr, or NULL. */
+    sword32* a = NULL;
+#endif
 #ifdef WC_MLDSA_NONBLOCK
     int resumed = 0;
     byte muChk[MLDSA_TR_SZ];
@@ -16394,8 +16641,13 @@ static int mldsa_verify_msg(wc_MlDsaKey* key, const byte* msg,
     {
         if (ret == 0) {
             /* Step 6: Hash public key. */
+        #if defined(MLDSA_ARM64_VERIFY_LANES) && !defined(WC_MLDSA_NONBLOCK)
+            /* Step 5 too: A is expanded in the other Keccak lanes. */
+            ret = mldsa_verify_tr(key, sig, sigLen, tr, &a);
+        #else
             ret = mldsa_shake256(&key->shake, key->p, key->params->pkSz, tr,
                 MLDSA_TR_SZ);
+        #endif
         }
         if (ret == 0) {
             /* Step 6. Calculate mu. */
@@ -16404,8 +16656,18 @@ static int mldsa_verify_msg(wc_MlDsaKey* key, const byte* msg,
         }
     }
     if (ret == 0) {
-        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res);
+    #if defined(MLDSA_ARM64_VERIFY_LANES) && !defined(WC_MLDSA_NONBLOCK)
+        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res, a);
+    #else
+        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res, NULL);
+    #endif
     }
+#if defined(MLDSA_ARM64_VERIFY_LANES) && !defined(WC_MLDSA_NONBLOCK)
+    /* A is public: no need to zeroize. key may be NULL when a is. */
+    if (a != NULL) {
+        XFREE(a, key->heap, DYNAMIC_TYPE_MLDSA);
+    }
+#endif
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
         /* Resumed on the stored mu: the message must still hash to it. */
@@ -16502,7 +16764,7 @@ static int mldsa_verify_ctx_hash(wc_MlDsaKey* key, const byte* ctx,
         }
     }
     if (ret == 0) {
-        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res);
+        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res, NULL);
     }
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
@@ -17968,7 +18230,7 @@ int wc_MlDsaKey_VerifyMu(wc_MlDsaKey* key, const byte* sig, word32 sigLen,
         ret = mldsa_verify_key_check(key);
     }
     if (ret == 0) {
-        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res);
+        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, res, NULL);
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_MLDSA */
 
