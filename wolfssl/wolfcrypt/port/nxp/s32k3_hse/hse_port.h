@@ -105,15 +105,9 @@
 #endif
 
 /* Optional vendor extension umbrella header (e.g. WC_HSE_DFLASH_SRV_EXTRA for
- * additional service IDs). Auto-detected via __has_include() when present on
- * the include path, or selected explicitly via WC_S32K3_HSE_EXT_HEADER on
- * legacy C89 preprocessors. */
+ * additional service IDs; explicit opt-in via WC_S32K3_HSE_EXT_HEADER). */
 #ifdef WC_S32K3_HSE_EXT_HEADER
     #include WC_S32K3_HSE_EXT_HEADER
-#elif defined(__has_include)
-    #if __has_include("wc_s32k3_hse_ext.h")
-        #include "wc_s32k3_hse_ext.h"
-    #endif
 #endif
 
 #ifdef __cplusplus
@@ -171,8 +165,10 @@ typedef struct wc_HSE_Context wc_HSE_Context_t;
     #define HSE_SHARED_MEM_CHUNK_SIZE   (4096U)
 #endif
 
+/* INIT_OK poll retries (~1 min at 1 ms sleeping XYIELD(); override in ticks
+ * when XYIELD() sleeps, or set to 0U for a single non-blocking check). */
 #ifndef HSE_INIT_TIMEOUT
-    #define HSE_INIT_TIMEOUT            (0U)         /* 0 = check once */
+    #define HSE_INIT_TIMEOUT            (60000U)
 #endif
 
 #ifndef HSE_MU_TIMEOUT
@@ -310,7 +306,7 @@ typedef struct wc_HSE_Context wc_HSE_Context_t;
     #define WC_HSE_RNG_INIT_TIMEOUT     WC_HSE_MU_TIMEOUT
 #endif
 
-/* NVIC priority assigned to HSE MU RX interrupts in wc_HSE_Init(). */
+/* NVIC priority assigned to HSE MU RX interrupts in wc_HSE_TransportInit(). */
 #ifndef WC_HSE_MU_IRQ_PRIO
     #define WC_HSE_MU_IRQ_PRIO          8U
 #endif
@@ -704,7 +700,7 @@ WC_HSE_API uint16_t wc_HSE_MU_GetHseStatus(uint8_t muInstance);
 #endif /* BUILDING_WOLFSSL || WC_HSE_PUBLIC */
 
 #ifndef WC_HSE_DISABLE_IRQ
-/* Vector-table MU RX ISRs (public linkage; installed by wc_HSE_Init() at
+/* Vector-table MU RX ISRs (public linkage; installed by wc_HSE_TransportInit()
  * WC_HSE_MU_IRQ_PRIO). Drains/masks only channels enabled in MU RCR. */
 WOLFSSL_API void wc_HSE_MU_IRQHandler(uint8_t muInstance);
 WOLFSSL_API void wc_HSE_MU0_IRQHandler(void);
@@ -741,10 +737,12 @@ WC_HSE_API uint32_t wc_HSE_GetFwVersion(uint8_t* pMajor, uint8_t* pMinor,
 #ifndef WOLFSSL_S32K3_HSE_LIFECYCLE_DECLARED
 #define WOLFSSL_S32K3_HSE_LIFECYCLE_DECLARED
 /* Bring up / tear down HSE transport (check HSE_STATUS_INIT_OK, manage per-MU
- * mutexes and MU RX IRQ masking). Idempotent. wc_HSE_Init() / IsInitialized()
- * return 1 on success / initialized, 0 otherwise. */
-WC_HSE_API unsigned int wc_HSE_Init(void);
-WC_HSE_API void wc_HSE_DeInit(void);
+ * mutexes and MU RX IRQ masking). Idempotent. Replaces legacy out-of-tree
+ * wc_HSE_Init()/wc_HSE_DeInit(): wc_HSE_TransportInit() returns 0 on success
+ * or a negative wolfCrypt error (WC_HW_E, BAD_MUTEX_E).
+ * wc_HSE_IsInitialized() returns 1 if initialized, 0 otherwise. */
+WC_HSE_API int wc_HSE_TransportInit(void);
+WC_HSE_API void wc_HSE_TransportDeInit(void);
 WC_HSE_API unsigned int wc_HSE_IsInitialized(void);
 #endif /* !WOLFSSL_S32K3_HSE_LIFECYCLE_DECLARED */
 #endif /* BUILDING_WOLFSSL || WC_HSE_PUBLIC */
@@ -834,7 +832,7 @@ WC_HSE_API unsigned int wc_HSE_IsInitialized(void);
  * =PTG3; _alloc=heap bounce, _native=true zero-copy into DMA-checked buffer).
  * Returns WC_HSE_SRV_RSP_OK on success or a non-OK WC_HSE_SRV_RSP_* code.
  * *_ex takes an owned channel; non-_ex acquires on WC_HSE_MU_DEFAULT after
- * wc_HSE_Init() / wolfCrypt_Init(). */
+ * wc_HSE_TransportInit() / wc_S32K3_CryptoCb_RegisterDevice(). */
 #if defined(WOLFSSL_S32K3_TRNG) && \
     (defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC))
 WC_HSE_API uint32_t wc_HSE_GetRandomNumbers_ex(uint8_t muInstance,

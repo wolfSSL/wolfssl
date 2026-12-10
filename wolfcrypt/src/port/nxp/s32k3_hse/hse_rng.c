@@ -54,6 +54,12 @@
     #define WC_HSE_RNG_UNPACK_MODE(v)   WC_HSE_RNG_MODE_BOUNCE
 #endif
 
+#ifdef WC_HSE_RNG_DIRECT_ZERO_COPY
+    #define WC_HSE_RNG_DIRECT_MODE      WC_HSE_RNG_MODE_AUTO
+#else
+    #define WC_HSE_RNG_DIRECT_MODE      WC_HSE_RNG_MODE_BOUNCE
+#endif
+
 #ifndef WOLFSSL_S32K3_NO_RNG_PRINT
     #define WC_HSE_RNG_CB_PRINTF  WOLFSSL_S32K3_DEBUG_CRYPTOCB_PRINTF
 #else
@@ -61,6 +67,7 @@
     #define WC_HSE_RNG_CB_PRINTF(...)  ((void)0)
 #endif
 
+#ifdef WOLFSSL_S32K3_RNG_MULTI_DEVID
 static const int s_rngDevIds[] = {
     WOLFSSL_S32K3_DEVID_RNG_DRG3_MU0,
     WOLFSSL_S32K3_DEVID_RNG_DRG4_MU0,
@@ -73,6 +80,7 @@ static const int s_rngDevIds[] = {
 };
 #define WC_HSE_RNG_DEV_COUNT \
     ((int)(sizeof(s_rngDevIds) / sizeof(s_rngDevIds[0])))
+#endif /* WOLFSSL_S32K3_RNG_MULTI_DEVID */
 
 /* =============================================================================
  *  Helper Declarations
@@ -104,7 +112,8 @@ static int      wc_s32k3_trng_core(byte* output, word32 sz,
  * ===========================================================================*/
 
 /* Acquire a channel on WC_HSE_MU_DEFAULT, run RNG, release (requires HSE
- * initialized via wolfCrypt_Init() or wc_HSE_Init()). Placed here (cross-TU
+ * initialized via wc_S32K3_CryptoCb_RegisterDevice() or
+ * wc_HSE_TransportInit()). Placed here (cross-TU
  * from hse_rng_api.c) so -O2 does not inline it into all 12 API wrappers. */
 uint32_t wc_HSE_RngAutoChannel(uint8_t *pOutput, uint32_t numBytes,
                                uint8_t rngClass, int mode)
@@ -209,15 +218,17 @@ int wc_S32K3_CryptoCb_RngPerTuple(int devId, wc_CryptoInfo* info, void* ctx)
         if (info->rng.rng != NULL) {
             heap = info->rng.rng->heap;
         }
-        /* AUTO avoids extra bounce RAM when zero-copy is enabled; on
-         * WC_TIMEOUT_E, keep DMA-eligible output alive until HSE drains. */
-        return wc_HSE_RngCbRun(devId, WC_HSE_RNG_MODE_AUTO,
+        /* Bounce by default so internal wolfCrypt stack callers (TLS, RSA,
+         * ECC) cannot unwind into active DMA on timeout; opt into AUTO via
+         * WC_HSE_RNG_DIRECT_ZERO_COPY when [BASE, END) excludes stacks. */
+        return wc_HSE_RngCbRun(devId, WC_HSE_RNG_DIRECT_MODE,
                                info->rng.out, info->rng.sz, heap);
     }
 #endif
     return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
 }
 
+#ifdef WOLFSSL_S32K3_RNG_MULTI_DEVID
 int wc_S32K3_RegisterRngDevices(void)
 {
     int rc;
@@ -246,6 +257,7 @@ void wc_S32K3_UnRegisterRngDevices(void)
     }
     return;
 }
+#endif /* WOLFSSL_S32K3_RNG_MULTI_DEVID */
 
 /* =============================================================================
  *  Helper Functions
