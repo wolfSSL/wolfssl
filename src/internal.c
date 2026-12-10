@@ -19894,7 +19894,7 @@ static int ProcessPeerCertDecodeKey(WOLFSSL* ssl, ProcPeerCertArgs* args,
             if (ret == 0 && ssl->peerFalconKeyPresent &&
                    (!ssl->options.verifyNone ||
                     UsingChainVerifyCb(ssl)) &&
-                   FALCON_MAX_KEY_SIZE <
+                   wc_falcon_size(ssl->peerFalconKey) <
                    ssl->options.minFalconKeySz) {
                 ret = FALCON_KEY_SIZE_E;
                 WOLFSSL_ERROR_VERBOSE(ret);
@@ -19915,6 +19915,7 @@ static int ProcessPeerCertDecodeKey(WOLFSSL* ssl, ProcPeerCertArgs* args,
         #endif
         {
             int keyRet = 0;
+            word16 keySz = 0;
             if (ssl->peerMlDsaKey == NULL) {
                 /* alloc/init on demand */
                 keyRet = AllocKey(ssl, DYNAMIC_TYPE_MLDSA,
@@ -19929,27 +19930,33 @@ static int ProcessPeerCertDecodeKey(WOLFSSL* ssl, ProcPeerCertArgs* args,
                 if (args->dCert->keyOID == ML_DSA_44k) {
                     keyRet = wc_MlDsaKey_SetParams(
                                  ssl->peerMlDsaKey, WC_ML_DSA_44);
+                    keySz = WC_MLDSA_44_KEY_SIZE;
                 }
                 else if (args->dCert->keyOID == ML_DSA_65k) {
                     keyRet = wc_MlDsaKey_SetParams(
                                  ssl->peerMlDsaKey, WC_ML_DSA_65);
+                    keySz = WC_MLDSA_65_KEY_SIZE;
                 }
                 else if (args->dCert->keyOID == ML_DSA_87k) {
                     keyRet = wc_MlDsaKey_SetParams(
                                  ssl->peerMlDsaKey, WC_ML_DSA_87);
+                    keySz = WC_MLDSA_87_KEY_SIZE;
                 }
                 #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
                 else if (args->dCert->keyOID == DILITHIUM_LEVEL2k) {
                     keyRet = wc_MlDsaKey_SetParams(
                                  ssl->peerMlDsaKey, WC_ML_DSA_44_DRAFT);
+                    keySz = DILITHIUM_LEVEL2_KEY_SIZE;
                 }
                 else if (args->dCert->keyOID == DILITHIUM_LEVEL3k) {
                     keyRet = wc_MlDsaKey_SetParams(
                                  ssl->peerMlDsaKey, WC_ML_DSA_65_DRAFT);
+                    keySz = DILITHIUM_LEVEL3_KEY_SIZE;
                 }
                 else if (args->dCert->keyOID == DILITHIUM_LEVEL5k) {
                     keyRet = wc_MlDsaKey_SetParams(
                                  ssl->peerMlDsaKey, WC_ML_DSA_87_DRAFT);
+                    keySz = DILITHIUM_LEVEL5_KEY_SIZE;
                 }
                 #endif
             }
@@ -19969,8 +19976,7 @@ static int ProcessPeerCertDecodeKey(WOLFSSL* ssl, ProcPeerCertArgs* args,
             if (ret == 0 && ssl->peerMlDsaKeyPresent &&
                    (!ssl->options.verifyNone ||
                     UsingChainVerifyCb(ssl)) &&
-                   MLDSA_MAX_KEY_SIZE <
-                   ssl->options.minMlDsaKeySz) {
+                   keySz < ssl->options.minMlDsaKeySz) {
                 ret = MLDSA_KEY_SIZE_E;
                 WOLFSSL_MSG("Peer ML-DSA key is too small");
             }
