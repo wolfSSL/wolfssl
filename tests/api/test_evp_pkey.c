@@ -3531,6 +3531,11 @@ int test_wolfSSL_EVP_PKEY_derive(void)
     ExpectNotNull(skey = (unsigned char*)XMALLOC(skeylen, NULL,
         DYNAMIC_TYPE_OPENSSL));
     ExpectIntEQ(EVP_PKEY_derive(ctx, skey, &skeylen), 1);
+    /* the context can be initialised again for another agreement */
+    ExpectIntEQ(EVP_PKEY_derive_init(ctx), 1);
+    ExpectIntEQ(EVP_PKEY_derive_set_peer(ctx, peerkey), 1);
+    ExpectIntEQ(EVP_PKEY_derive(ctx, skey, &skeylen), 1);
+    ExpectIntEQ(EVP_PKEY_derive_init(ctx), 1);
 
     EVP_PKEY_CTX_free(ctx);
     EVP_PKEY_free(peerkey);

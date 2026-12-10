@@ -6071,6 +6071,44 @@ int test_wc_AesGcmDecrypt_WipeOnAuthFail(void)
     return EXPECT_RESULT();
 }
 
+/* An empty message with no AAD still has its tag checked, also on back ends
+ * that hand the check to the kernel (AF_ALG). */
+int test_wc_AesGcmDecrypt_EmptyTag(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(HAVE_AES_DECRYPT) && \
+    defined(WOLFSSL_AES_256) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    Aes  aes;
+    byte key[32];
+    byte iv[GCM_NONCE_MID_SZ];
+    byte aad[5];
+    byte tag[WC_AES_BLOCK_SIZE];
+    int  a;
+
+    XMEMSET(key, 0x11, sizeof(key));
+    XMEMSET(iv, 0x22, sizeof(iv));
+    XMEMSET(aad, 0x33, sizeof(aad));
+    XMEMSET(tag, 0, sizeof(tag));
+    XMEMSET(&aes, 0, sizeof(aes));
+    ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
+    /* a == 0: no AAD, a == 1: AAD only */
+    for (a = 0; a < 2; a++) {
+        ExpectIntEQ(wc_AesGcmEncrypt(&aes, NULL, NULL, 0, iv, sizeof(iv), tag,
+            sizeof(tag), a ? aad : NULL, a ? (word32)sizeof(aad) : 0), 0);
+        tag[0] ^= 0x01;
+        ExpectIntEQ(wc_AesGcmDecrypt(&aes, NULL, NULL, 0, iv, sizeof(iv), tag,
+            sizeof(tag), a ? aad : NULL, a ? (word32)sizeof(aad) : 0),
+            WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
+        tag[0] ^= 0x01;
+        ExpectIntEQ(wc_AesGcmDecrypt(&aes, NULL, NULL, 0, iv, sizeof(iv), tag,
+            sizeof(tag), a ? aad : NULL, a ? (word32)sizeof(aad) : 0), 0);
+    }
+    wc_AesFree(&aes);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*******************************************************************************
  * AES-CCM
  ******************************************************************************/
