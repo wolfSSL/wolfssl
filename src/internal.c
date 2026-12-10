@@ -18688,6 +18688,10 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
             cert_err,
             (args->certIdx > 0) ? WC_CEV_ROLE_SIGNER : WC_CEV_ROLE_CANDIDATE,
             args);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+        /* A report-only call shows the failure. The return stays unused. */
+        store->error_overridable = (args->verifyReportOnly == 0);
+#endif
 
     #ifndef NO_WOLFSSL_CM_VERIFY
         /* non-zero return code indicates failure override */
@@ -18699,7 +18703,10 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
             if (cbRet) {
                 if (cert_err != 0) {
                     WOLFSSL_MSG("Verify CM callback overriding error!");
-                    ret = 0;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                    if (store->error_overridable)
+#endif
+                        ret = 0;
                 }
             }
             else {
@@ -18737,9 +18744,16 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                         if (cert_err != 0) {
                             WOLFSSL_MSG("Verify Cert callback overriding "
                                         "error!");
-                            ret = 0;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                            if (store->error_overridable)
+#endif
+                                ret = 0;
                         }
-                        if (args->certIdx == 0)
+                        if (args->certIdx == 0
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                                && store->error_overridable
+#endif
+                                )
                             args->peerCertVerified = 1;
                     }
                     else if (!ssl->options.verifyNone) {
@@ -18756,7 +18770,10 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                 if (cbRet) {
                     if (cert_err != 0) {
                         WOLFSSL_MSG("Verify callback overriding error!");
-                        ret = 0;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                        if (store->error_overridable)
+#endif
+                            ret = 0;
                     }
                 }
                 else {
@@ -18773,7 +18790,10 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                 if (cbRet) {
                     if (cert_err != 0) {
                         WOLFSSL_MSG("Store Verify callback overriding error!");
-                        ret = 0;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                        if (store->error_overridable)
+#endif
+                            ret = 0;
                     }
                 }
                 else {
@@ -18833,7 +18853,9 @@ static void VerifyCallbackObserve(WOLFSSL* ssl, ProcPeerCertArgs* args, int err)
     }
 
     savedVerifyErr = args->verifyErr;
+    args->verifyReportOnly = 1;
     (void)DoVerifyCallback(SSL_CM(ssl), ssl, err, args);
+    args->verifyReportOnly = 0;
     args->verifyErr = savedVerifyErr;
 }
 #else
@@ -21964,8 +21986,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                 (SSL_CM(ssl) != NULL)) {
                             word16 savedVerifyErr = args->verifyErr;
 
+                            args->verifyReportOnly = 1;
                             (void)DoVerifyCallback(SSL_CM(ssl), ssl, ret,
                                 args);
+                            args->verifyReportOnly = 0;
                             args->verifyErr = savedVerifyErr;
                             ret = NOT_CA_ERROR;
                             ssl->error = ret;

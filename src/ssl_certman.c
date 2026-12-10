@@ -1050,6 +1050,10 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
                 ret = crlRet;
                 crlRet = 0;
             }
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+            /* A closed failure is shown. The return does not accept it. */
+            args->verifyReportOnly = (byte)(fatal != 0);
+#endif
             /* Use callback to verify certificate. */
             ret = DoVerifyCallback(cm, NULL, ret, args);
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
