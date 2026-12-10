@@ -62,6 +62,7 @@ int test_ParseCert_issuerNameNoField(void);
 int test_ParseCert_tbs_sig_oid_mismatch(void);
 int test_ParseCert_empty_san(void);
 int test_ParseCert_multi_valued_rdn(void);
+int test_ParseCert_selfSigned_bigExponent(void);
 int test_ParseCert_critical_qc_statements(void);
 int test_ParseCert_nc_before_basic_constraints(void);
 int test_SetCertificatePolicies_no_empty_qualifiers(void);
@@ -134,6 +135,7 @@ int test_wc_ParseCert_CaSelfSigned(void);
     TEST_DECL_GROUP("asn", test_ParseCert_tbs_sig_oid_mismatch),    \
     TEST_DECL_GROUP("asn", test_ParseCert_empty_san),               \
     TEST_DECL_GROUP("asn", test_ParseCert_multi_valued_rdn),        \
+    TEST_DECL_GROUP("asn", test_ParseCert_selfSigned_bigExponent),  \
     TEST_DECL_GROUP("asn", test_ParseCert_critical_qc_statements),  \
     TEST_DECL_GROUP("asn", test_ParseCert_nc_before_basic_constraints), \
     TEST_DECL_GROUP("asn", test_ParseCert_unknownExtCallback32),    \
