@@ -7915,10 +7915,18 @@ int test_intermediate_ca_cache_reuse(void)
     !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3
     struct test_memio_ctx io;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    int rounds = 2;
     int round;
 
-    for (round = 0; round < 2 && EXPECT_SUCCESS(); round++) {
+#if !defined(OPENSSL_EXTRA) && !defined(OPENSSL_EXTRA_X509_SMALL)
+    /* Native verification also checks the presented chain length on cache hits. */
+    rounds++;
+#endif
+
+    for (round = 0; round < rounds && EXPECT_SUCCESS(); round++) {
         WOLFSSL *client = NULL, *server = NULL;
+        if (round == 2)
+            wolfSSL_CTX_set_verify_depth(ctx_c, 2);
         XMEMSET(&io, 0, sizeof(io));
         ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &client, &server,
             wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
@@ -7930,8 +7938,14 @@ int test_intermediate_ca_cache_reuse(void)
         ExpectIntEQ(wolfSSL_use_certificate_chain_file_format(server,
             "certs/intermediate/server-chain.der", WOLFSSL_FILETYPE_ASN1),
             WOLFSSL_SUCCESS);
-        ExpectIntEQ(test_memio_do_handshake(client, server, 20, NULL), 0);
-        ExpectIntEQ(wolfSSL_session_reused(client), 0);
+        if (round == 2) {
+            ExpectIntEQ(test_memio_do_handshake(client, server, 20, NULL), -1);
+            ExpectIntEQ(client->error, WC_NO_ERR_TRACE(MAX_CHAIN_ERROR));
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(client, server, 20, NULL), 0);
+            ExpectIntEQ(wolfSSL_session_reused(client), 0);
+        }
         ExpectIntEQ(chainCAsAdded, round == 0 ? 2 : 0);
         wolfSSL_free(client);
         wolfSSL_free(server);
