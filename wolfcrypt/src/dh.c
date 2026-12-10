@@ -1157,7 +1157,7 @@ static int CheckDhLN(word32 modLen, word32 divLen)
 static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
                                 word32* privSz)
 {
-    word32 pSz, cSz;
+    word32 nSz, pSz, cSz;
     int err;
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
     mp_int* tmpQ = NULL;
@@ -1187,10 +1187,10 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
     }
 
     /* The key is below q, and 2^N for a much larger N overflows tmpQ. */
-    *privSz = min(*privSz, (word32)mp_unsigned_bin_size(&key->q));
+    nSz = min(*privSz, (word32)mp_unsigned_bin_size(&key->q));
 
     /* generate extra 64 bits so that bias from mod function is negligible */
-    cSz = *privSz + (64 / WOLFSSL_BIT_SIZE);
+    cSz = nSz + (64 / WOLFSSL_BIT_SIZE);
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
     cBuf = (byte*)XMALLOC(cSz, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
     if (cBuf == NULL) {
@@ -1253,7 +1253,7 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
 
     /* tmpQ: M = min(2^N,q) - 1 */
     if (err == MP_OKAY)
-        err = mp_2expt(tmpQ, (int)*privSz * 8);
+        err = mp_2expt(tmpQ, (int)nSz * 8);
 
     if (err == MP_OKAY) {
         if (mp_cmp(tmpQ, &key->q) == MP_GT) {
@@ -2417,8 +2417,10 @@ static int wc_DhAgree_Sync(DhKey* key, byte* agree, word32* agreeSz,
         if (ct) {
             int bits;
 
-            /* x is mod q but if q not available, use p (> q). */
-            if (mp_iszero(&key->q) == MP_NO) {
+            /* x is mod q but if q not available, or x was made without it and
+             * is longer, use p (> q). */
+            if ((mp_iszero(&key->q) == MP_NO) &&
+                    (privSz <= (word32)mp_unsigned_bin_size(&key->q))) {
                 bits = mp_count_bits(&key->q);
             }
             else {
@@ -2819,10 +2821,12 @@ static int _DhSetKey(DhKey* key, const byte* p, word32 pSz, const byte* g,
             }
         }
 
-        /* Free p and g from wc_InitDhKey() or an earlier load before
-         * re-init; q is freed below only when a new q is set. */
+        /* Free p, g and q from wc_InitDhKey() or an earlier load before
+         * re-init; an old q does not belong to the new p and g. */
         mp_clear(&key->p);
         mp_clear(&key->g);
+        mp_clear(&key->q);
+        key->trustedGroup = 0;
         if (mp_init(&key->p) != MP_OKAY)
             ret = MP_INIT_E;
     }
@@ -2928,7 +2932,6 @@ static int _DhSetKey(DhKey* key, const byte* p, word32 pSz, const byte* g,
     }
 
     if (ret == 0 && q != NULL) {
-        mp_clear(&key->q);
         if (mp_init(&key->q) != MP_OKAY)
             ret = MP_INIT_E;
     }

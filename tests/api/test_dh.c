@@ -89,6 +89,19 @@ int test_wc_DhPublicKeyDecode(void)
     ExpectIntNE(key.pub.used, 0);
     ExpectIntEQ(key.priv.used, 0);
 
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* Decoding over a trusted group with a q drops its trust and its q. */
+    ExpectIntEQ(wc_DhSetCheckKey(&key, dh_pub_key_der_2048, 32,
+        dh_pub_key_der_2048, 2, dh_pub_key_der_2048, 28, 1, NULL), 0);
+    ExpectIntNE(key.trustedGroup, 0);
+    ExpectIntNE(key.q.used, 0);
+    inOutIdx = 0;
+    ExpectIntEQ(wc_DhPublicKeyDecode(dh_pub_key_der_2048,&inOutIdx,&key,
+        sizeof_dh_pub_key_der_2048), 0);
+    ExpectIntEQ(key.trustedGroup, 0);
+    ExpectIntEQ(key.q.used, 0);
+#endif
+
     DoExpectIntEQ(wc_FreeDhKey(&key), 0);
 #endif
 #endif /* !NO_DH */
@@ -121,6 +134,33 @@ int test_wc_DhKeyDecode_x942_q(void)
         0x02, 0x01, 0x02,
         0x02, 0x02, 0x01, 0x00
     };
+    /* privateValueLength 160 without its leading zero. */
+    static const byte pkcs3BadLen[] = {
+        0x30, 0x18,
+        0x02, 0x10, 0x5B, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                    0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x02, 0x01, 0x02,
+        0x02, 0x01, 0xA0
+    };
+    /* The largest 32-bit privateValueLength. */
+    static const byte pkcs3MaxLen[] = {
+        0x30, 0x1C,
+        0x02, 0x10, 0x5B, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                    0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x02, 0x01, 0x02,
+        0x02, 0x05, 0x00, 0xFF, 0xFF, 0xFF, 0xFF
+    };
+#ifdef WOLFSSL_ASN_TEMPLATE
+    /* X9.42 DomainParameters with the optional j, not supported. */
+    static const byte x942ParamsJ[] = {
+        0x30, 0x22,
+        0x02, 0x10, 0x5B, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                    0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+        0x02, 0x01, 0x02,
+        0x02, 0x08, 0x4F, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x02, 0x01, 0x02
+    };
+#endif
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     word32 pSz = 0;
     word32 qSz = 0;
@@ -186,6 +226,27 @@ int test_wc_DhKeyDecode_x942_q(void)
     ExpectIntNE(key.p.used, 0);
     ExpectIntNE(key.g.used, 0);
     ExpectIntEQ(key.q.used, 0);
+    wc_FreeDhKey(&key);
+
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    idx = 0;
+    ExpectIntEQ(wc_DhKeyDecode(pkcs3BadLen, &idx, &key, sizeof(pkcs3BadLen)),
+        0);
+    ExpectIntNE(key.p.used, 0);
+    ExpectIntEQ(key.q.used, 0);
+    idx = 0;
+    ExpectIntEQ(wc_DhKeyDecode(pkcs3MaxLen, &idx, &key, sizeof(pkcs3MaxLen)),
+        0);
+    ExpectIntNE(key.p.used, 0);
+    ExpectIntEQ(key.q.used, 0);
+#ifdef WOLFSSL_ASN_TEMPLATE
+    /* A failed decode leaves no q behind. */
+    idx = 0;
+    ExpectIntLT(wc_DhKeyDecode(x942ParamsJ, &idx, &key, sizeof(x942ParamsJ)),
+        0);
+    ExpectIntEQ(key.q.used, 0);
+#endif
     wc_FreeDhKey(&key);
 
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
@@ -339,6 +400,21 @@ int test_wc_DhKeyDecode_x942_agree(void)
             secretSz[0]);
     }
 
+#ifndef WOLFSSL_VALIDATE_FFC_IMPORT
+    /* A private key made without q may be longer than q. */
+    XMEMSET(priv[0], 0x5A, 40);
+    secretSz[0] = sizeof(secret[0]);
+    ExpectIntEQ(wc_DhAgree(&key, secret[0], &secretSz[0], priv[0], 40, pub[1],
+        pubSz[1]), 0);
+    secretSz[1] = sizeof(secret[1]);
+    ExpectIntEQ(wc_DhAgree_ct(&key, secret[1], &secretSz[1], priv[0], 40,
+        pub[1], pubSz[1]), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(secret[0], secret[1] + secretSz[1] - secretSz[0],
+            secretSz[0]);
+    }
+#endif
+
     /* A buffer much larger than q is fine, one smaller than q is not. */
     privSz[0] = sizeof(bigPriv);
     pubSz[0] = sizeof(pub[0]);
@@ -349,6 +425,10 @@ int test_wc_DhKeyDecode_x942_agree(void)
     pubSz[0] = sizeof(pub[0]);
     ExpectIntEQ(wc_DhGenerateKeyPair(&key, &rng, priv[0], &privSz[0], pub[0],
         &pubSz[0]), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
+
+    /* Setting p and g alone drops the q of the old group. */
+    ExpectIntEQ(wc_DhSetKey(&key, der + 8, 257, der + 269, 257), 0);
+    ExpectIntEQ(key.q.used, 0);
 
     wc_FreeDhKey(&key);
     DoExpectIntEQ(wc_FreeRng(&rng), 0);

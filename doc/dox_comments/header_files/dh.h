@@ -185,7 +185,7 @@ int wc_DhAgree(DhKey* key, byte* agree, word32* agreeSz,
 
     \note An optional third INTEGER in the parameters is loaded as the X9.42
     subgroup order q, so wc_DhAgree() checks peer public keys against it.
-    A value of 4 bytes or less is a PKCS #3 privateValueLength and is
+    A value that fits in 4 bytes is a PKCS #3 privateValueLength and is
     ignored. Decoding replaces any q set before and marks the group
     untrusted. Builds with a FIPS module before v7 ignore q in parameters
     that are not wrapped in PKCS #8 or SubjectPublicKeyInfo.
