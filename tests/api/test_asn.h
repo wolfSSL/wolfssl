@@ -57,6 +57,8 @@ int test_ParseCert_critical_qc_statements(void);
 int test_ParseCert_nc_before_basic_constraints(void);
 int test_SetCertificatePolicies_no_empty_qualifiers(void);
 int test_ParseCert_unknownExtCallback32(void);
+int test_ParseCertRelative_DecisionCoverage(void);
+int test_CheckOtherNameForm_DecisionCoverage(void);
 int test_wc_DecodeObjectId32(void);
 int test_wc_DecodeObjectId_FIPS16(void);
 int test_wc_EncodeObjectId(void);
@@ -114,6 +116,8 @@ int test_wc_MakeCertReq_custom_oid_size(void);
     TEST_DECL_GROUP("asn", test_ParseCert_critical_qc_statements),  \
     TEST_DECL_GROUP("asn", test_ParseCert_nc_before_basic_constraints), \
     TEST_DECL_GROUP("asn", test_ParseCert_unknownExtCallback32),    \
+    TEST_DECL_GROUP("asn", test_ParseCertRelative_DecisionCoverage), \
+    TEST_DECL_GROUP("asn", test_CheckOtherNameForm_DecisionCoverage), \
     TEST_DECL_GROUP("asn", test_wc_DecodeObjectId32),               \
     TEST_DECL_GROUP("asn", test_wc_EncodeObjectId32),               \
     TEST_DECL_GROUP("asn", test_wc_EncodeObjectId),                 \

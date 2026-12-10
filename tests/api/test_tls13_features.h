@@ -45,6 +45,9 @@ int test_tls13_feat_ech_config_rotation(void);
 int test_tls13_feat_ech_disabled_server(void);
 int test_tls13_feat_ech_rejected_with_psk(void);
 int test_tls13_feat_ech_psk_disabled_client(void);
+int test_tls13_tlsx_parse_ca_names_msgtype(void);
+int test_tls13_tlsx_parse_unknown_ext_msgtype(void);
+int test_tls13_feat_accept_dtls_ech_guard(void);
 
 #define TEST_TLS13_FEATURES_DECLS                                            \
     TEST_DECL_GROUP("tls13", test_tls13_feat_optional_client_cert),          \
@@ -67,6 +70,9 @@ int test_tls13_feat_ech_psk_disabled_client(void);
     TEST_DECL_GROUP("tls13", test_tls13_feat_ech_config_rotation),            \
     TEST_DECL_GROUP("tls13", test_tls13_feat_ech_disabled_server),             \
     TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_disabled_client),         \
-    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_rejected_with_psk)
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_rejected_with_psk),          \
+    TEST_DECL_GROUP("tls13", test_tls13_tlsx_parse_ca_names_msgtype),         \
+    TEST_DECL_GROUP("tls13", test_tls13_tlsx_parse_unknown_ext_msgtype),      \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_accept_dtls_ech_guard)
 
 #endif /* WOLFCRYPT_TEST_TLS13_FEATURES_H */

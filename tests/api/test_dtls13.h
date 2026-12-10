@@ -71,6 +71,9 @@ int test_dtls13_rtx_timeout_want_write_read(void);
 int test_dtls13_ignore_legacy_record_version(void);
 int test_dtls13_ech_rejected_ticket_consumed(void);
 int test_dtls13_update_keys_want_write(void);
+int test_dtls13_hrr_bad_major(void);
+int test_dtls13_hrr_bogus_minor(void);
+int test_dtls13_hrr_future_minor(void);
 
 #define TEST_DTLS13_DECLS                                                      \
     TEST_DECL_GROUP("dtls13", test_dtls13_bad_epoch_ch),                       \
@@ -111,6 +114,9 @@ int test_dtls13_update_keys_want_write(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_reset_clears_alert_history),         \
     TEST_DECL_GROUP("dtls13", test_dtls13_ignore_legacy_record_version),       \
     TEST_DECL_GROUP("dtls13", test_dtls13_ech_rejected_ticket_consumed),      \
-    TEST_DECL_GROUP("dtls13", test_dtls13_update_keys_want_write)
+    TEST_DECL_GROUP("dtls13", test_dtls13_update_keys_want_write),            \
+    TEST_DECL_GROUP("dtls13", test_dtls13_hrr_bad_major),                     \
+    TEST_DECL_GROUP("dtls13", test_dtls13_hrr_bogus_minor),                   \
+    TEST_DECL_GROUP("dtls13", test_dtls13_hrr_future_minor)
 
 #endif /* TESTS_API_DTLS13_H */

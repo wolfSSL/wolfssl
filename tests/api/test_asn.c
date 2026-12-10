@@ -3914,6 +3914,116 @@ static int unk_ext16_cb(const word16* oid, word32 oidSz, int crit,
 }
 #endif /* !NO_CERTS && !NO_ASN && !NO_RSA && WC_ASN_UNKNOWN_EXT_CB */
 
+#if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_RSA) && \
+    defined(WC_ASN_UNKNOWN_EXT_CB) && !defined(WOLFCRYPT_ONLY) && \
+    defined(USE_CERT_BUFFERS_2048)
+static int unk_ext16_cb_ex(const word16* oid, word32 oidSz, int crit,
+    const unsigned char* der, word32 derSz, void* ctx)
+{
+    (void)ctx;
+    return unk_ext16_cb(oid, oidSz, crit, der, derSz);
+}
+#endif
+
+int test_ParseCertRelative_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_RSA) && \
+    defined(WC_ASN_UNKNOWN_EXT_CB) && !defined(WOLFCRYPT_ONLY) && \
+    defined(USE_CERT_BUFFERS_2048)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    DecodedCert cert;
+    int i;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        wolfSSL_CertManagerSetUnknownExtCallback32(cm, unk_ext32_cb);
+        for (i = 0; i < 5; i++) {
+            wc_InitDecodedCert(&cert, ca_cert_der_2048,
+                sizeof_ca_cert_der_2048, NULL);
+
+            /* Each row changes one local callback in the inheritance gate. */
+            switch (i) {
+                case 1:
+                    ExpectIntEQ(wc_SetUnknownExtCallback(&cert,
+                        unk_ext16_cb), 0);
+                    break;
+                case 2:
+                    ExpectIntEQ(wc_SetUnknownExtCallback32(&cert,
+                        unk_ext32_cb_reject), 0);
+                    break;
+                case 3:
+                    ExpectIntEQ(wc_SetUnknownExtCallbackEx(&cert,
+                        unk_ext16_cb_ex, NULL), 0);
+                    break;
+                case 4:
+                    ExpectIntEQ(wc_SetUnknownExtCallback32Ex(&cert,
+                        unk_ext32_cb_ex, NULL), 0);
+                    break;
+                default:
+                    break;
+            }
+            ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, cm), 0);
+            if (i == 0) {
+                ExpectTrue(cert.unknownExtCallback32 == unk_ext32_cb);
+            }
+            else if (i == 2) {
+                ExpectTrue(cert.unknownExtCallback32 == unk_ext32_cb_reject);
+            }
+            else {
+                ExpectTrue(cert.unknownExtCallback32 == NULL);
+            }
+            wc_FreeDecodedCert(&cert);
+        }
+        wolfSSL_CertManagerFree(cm);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_CheckOtherNameForm_DecisionCoverage(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && \
+    defined(WOLFSSL_ASN_TEMPLATE) && !defined(WOLFSSL_SEP) && \
+    !defined(WOLFSSL_FPKI)
+    static const byte valid[] = {
+        0x30, 0x09, 0xa0, 0x07, 0x06, 0x01, 0x2a, 0xa0, 0x02, 0x05, 0x00
+    };
+    static const byte empty[] = { 0x30, 0x02, 0xa0, 0x00 };
+    static const byte wrongTag[] = { 0x30, 0x03, 0xa0, 0x01, 0x05 };
+    static const byte missingLength[] = { 0x30, 0x03, 0xa0, 0x01, 0x06 };
+    static const byte emptyOid[] = {
+        0x30, 0x08, 0xa0, 0x06, 0x06, 0x00, 0xa0, 0x02, 0x05, 0x00
+    };
+    static const struct {
+        const byte* der;
+        word32 len;
+        int expected;
+    } cases[] = {
+        { valid, sizeof(valid), 0 },
+        { empty, sizeof(empty), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { wrongTag, sizeof(wrongTag), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { missingLength, sizeof(missingLength), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { emptyOid, sizeof(emptyOid), WC_NO_ERR_TRACE(ASN_PARSE_E) }
+    };
+    DecodedCert cert;
+    word32 i;
+    int isUnknown;
+
+    /* Pair the valid type-id with each independent tag and length failure. */
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        isUnknown = 0;
+        wc_InitDecodedCert(&cert, cases[i].der, cases[i].len, NULL);
+        ExpectIntEQ(DecodeExtensionType(cases[i].der, cases[i].len,
+            ALT_NAMES_OID, 0, &cert, &isUnknown),
+            cases[i].expected);
+        wc_FreeDecodedCert(&cert);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Exercise the word32 unknown-extension dispatch in DecodeCertExtensions():
  * the OID is re-decoded with DecodeObjectId32() and handed to
  * wc_SetUnknownExtCallback32()/wc_SetUnknownExtCallback32Ex().

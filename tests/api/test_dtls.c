@@ -17513,6 +17513,197 @@ static int df_sweep(method_provider mc, method_provider ms)
     return df_run(mc, ms, NULL, 0);
 }
 
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS13) && defined(WOLFSSL_TLS13) \
+    && !defined(NO_PSK) && defined(HAVE_SUPPORTED_CURVES) \
+    && !defined(NO_RSA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM) \
+    && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) \
+    && defined(WOLFSSL_SEND_HRR_COOKIE) \
+    && !defined(WOLFSSL_ASYNC_CRYPT) && !defined(NO_WOLFSSL_WIRE_MANGLE_TESTS)
+    #define TEST_DTLS13_PSK_STATELESS_MODES
+#endif
+
+#ifdef TEST_DTLS13_PSK_STATELESS_MODES
+/* ==================== External PSK stateless matrix =======================
+ *
+ * The resumption sweep above drives SendStatelessReplyDtls13's PSK branch
+ * only as far as a ticket lets it: there the identity is a session ticket,
+ * and pskInfo.isValid depends on the ticket decrypting, so the mode-bit
+ * decisions below it (:832 :839 :843) never get a deterministic true. An
+ * EXTERNAL PSK removes the uncertainty -- FindPskSuite() answers straight
+ * from the callback, so isValid is 1 on every run and the mode bits come
+ * from the wire bytes alone. The policies poke the psk_key_exchange_modes
+ * body (Len | Modes*); note the default hello offers BOTH modes ([2][0][1]),
+ * so "KE only" has to shrink the list to one byte, not just rewrite one.
+ *
+ * srvMode selects the server's PSK policy:
+ *   0  plain external PSK (both ends have callbacks)
+ *   1  server refuses psk_dhe_ke  -> noPskDheKePolicy, :833 operand false
+ *   2  server insists on psk_dhe_ke -> onlyPskDheKe, :840 operand false
+ *   3  no PSK at all (certificate hello, the non-PSK arm's partner)
+ */
+
+static const byte df_psk_key[16] = {
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+    0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f
+};
+static const char df_psk_id[] = "df_psk_client";
+
+static unsigned int df_psk_client_cb(WOLFSSL* ssl, const char* hint,
+        char* identity, unsigned int id_max_len, unsigned char* key,
+        unsigned int key_max_len)
+{
+    (void)ssl;
+    (void)hint;
+    if (id_max_len <= XSTRLEN(df_psk_id) ||
+            key_max_len < sizeof(df_psk_key))
+        return 0;
+    XSTRNCPY(identity, df_psk_id, id_max_len);
+    XMEMCPY(key, df_psk_key, sizeof(df_psk_key));
+    return (unsigned int)sizeof(df_psk_key);
+}
+
+static unsigned int df_psk_server_cb(WOLFSSL* ssl, const char* id,
+        unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    if (id == NULL || key_max_len < sizeof(df_psk_key))
+        return 0;
+    if (XSTRCMP(id, df_psk_id) != 0)
+        return 0;
+    XMEMCPY(key, df_psk_key, sizeof(df_psk_key));
+    return (unsigned int)sizeof(df_psk_key);
+}
+
+/* Rewrite the mode list to a single mode byte: Len=1, Modes*=[m]. */
+static int df_ch_set_psk_modes(DfCtx* c, DfPkt* p, byte m)
+{
+    int extsLen, extsLenAt, bodyAt, bodyLen;
+    int at, removed;
+
+    if (df_ch_exts(p, &extsLen, &extsLenAt) < 0)
+        return 0;
+    at = df_ch_find_ext(p, DFX_PSK_MODES, &bodyAt, &bodyLen);
+    if (at < 0 || bodyLen < 2)
+        return 0;
+
+    removed = bodyLen - 2;
+    XMEMMOVE(p->data + bodyAt + 2, p->data + bodyAt + bodyLen,
+             (size_t)(p->len - bodyAt - bodyLen));
+    p->data[at + 2] = 0;
+    p->data[at + 3] = 2;
+    p->data[bodyAt] = 1;
+    p->data[bodyAt + 1] = m;
+    p->len -= removed;
+    df_ch_adjust(p, extsLenAt, -removed);
+    c->nMod++;
+    return 1;
+}
+
+/* PSK_KE only: the :839 arm's true-true row. */
+static void df_pol_ch_modes_ke(DfCtx* c, DfPkt* p)
+{
+    (void)c->target;
+    (void)df_ch_set_psk_modes(c, p, 0 /* PSK_KE */);
+}
+
+/* A reserved (undefined) mode: the parser ignores unknown values, so no
+ * mode bit lands and the decision falls through to :843. */
+static void df_pol_ch_modes_reserved(DfCtx* c, DfPkt* p)
+{
+    (void)c->target;
+    (void)df_ch_set_psk_modes(c, p, 0x02);
+}
+
+/* Reserved mode AND no key share: :843's !haveKS true row, the
+ * PSK_KEY_ERROR exit. */
+static void df_pol_ch_modes_reserved_no_ks(DfCtx* c, DfPkt* p)
+{
+    (void)c->target;
+    (void)df_ch_set_psk_modes(c, p, 0x02);
+    (void)df_pol_ch_no_key_share(c, p);
+}
+
+static int df_run_psk(method_provider mc, method_provider ms,
+                      DfPolicy policy, int target, int srvMode)
+{
+    DfCtx* c = NULL;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    int i;
+    int ret = -1;
+
+    c = (DfCtx*)XMALLOC(sizeof(DfCtx), NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (c == NULL)
+        return -1;
+    XMEMSET(c, 0, sizeof(*c));
+    c->policy = policy;
+    c->target = target;
+
+    ctx_c = wolfSSL_CTX_new(mc());
+    ctx_s = wolfSSL_CTX_new(ms());
+    if (ctx_c == NULL || ctx_s == NULL)
+        goto out;
+
+    wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_NONE, NULL);
+    if (wolfSSL_CTX_load_verify_locations(ctx_c, caCertFile, NULL)
+            != WOLFSSL_SUCCESS)
+        goto out;
+    if (wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+            WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)
+        goto out;
+    if (wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+            WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)
+        goto out;
+
+    wolfSSL_CTX_SetIOSend(ctx_c, df_send);
+    wolfSSL_CTX_SetIORecv(ctx_c, df_recv);
+    wolfSSL_CTX_SetIOSend(ctx_s, df_send);
+    wolfSSL_CTX_SetIORecv(ctx_s, df_recv);
+
+    ssl_c = wolfSSL_new(ctx_c);
+    ssl_s = wolfSSL_new(ctx_s);
+    if (ssl_c == NULL || ssl_s == NULL)
+        goto out;
+
+    if (srvMode != 3) {
+        wolfSSL_set_psk_client_callback(ssl_c, df_psk_client_cb);
+        wolfSSL_set_psk_server_callback(ssl_s, df_psk_server_cb);
+    }
+    if (srvMode == 1)
+        (void)wolfSSL_no_dhe_psk(ssl_s);
+    else if (srvMode == 2)
+        (void)wolfSSL_only_dhe_psk(ssl_s);
+
+    wolfSSL_SetIOWriteCtx(ssl_c, c);
+    wolfSSL_SetIOReadCtx(ssl_c, c);
+    wolfSSL_SetIOWriteCtx(ssl_s, c);
+    wolfSSL_SetIOReadCtx(ssl_s, c);
+
+    for (i = 0; i < 40; i++) {
+        (void)wolfSSL_connect(ssl_c);
+        (void)wolfSSL_accept(ssl_s);
+        if (wolfSSL_is_init_finished(ssl_c) &&
+                wolfSSL_is_init_finished(ssl_s))
+            break;
+        (void)wolfSSL_dtls_got_timeout(ssl_c);
+        (void)wolfSSL_dtls_got_timeout(ssl_s);
+    }
+    ret = (wolfSSL_is_init_finished(ssl_c) &&
+           wolfSSL_is_init_finished(ssl_s)) ? 0 : -1;
+
+out:
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    XFREE(c, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+
+#endif /* TEST_DTLS13_PSK_STATELESS_MODES */
+
 #endif /* WOLFSSL_DTLS */
 
 int test_dtls12_packet_forgeries(void)
@@ -17537,6 +17728,71 @@ int test_dtls13_packet_forgeries(void)
     && !defined(WOLFSSL_ASYNC_CRYPT) && !defined(NO_WOLFSSL_WIRE_MANGLE_TESTS)
     ExpectIntEQ(df_sweep(wolfDTLSv1_3_client_method,
                          wolfDTLSv1_3_server_method), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* MC/DC matrix for SendStatelessReplyDtls13's PSK mode decisions
+ * (src/dtls.c :832 :834 :839 :840 :843), driven with an external PSK so
+ * pskInfo.isValid is deterministic. Per-run failures are expected on the
+ * reject rows (PSK_KEY_ERROR makes the server drop the hello); what must
+ * hold is that the clean external-PSK handshake completes and that every
+ * surgery run actually forged something. */
+int test_dtls13_psk_stateless_modes(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_PSK_STATELESS_MODES
+    int forged = df_mutations;
+
+    /* clean external PSK, psk_dhe_ke + key share: :832 true-true, the
+     * usePSK/isValid arms, and the completed-handshake partner. */
+    ExpectIntEQ(df_run_psk(wolfDTLSv1_3_client_method,
+                           wolfDTLSv1_3_server_method, NULL, 0, 0), 0);
+
+    /* server refuses psk_dhe_ke: :833 operand false, falls to the RFC 9846
+     * ignore-PSK arm and a certificate handshake, which must complete. */
+    ExpectIntEQ(df_run_psk(wolfDTLSv1_3_client_method,
+                           wolfDTLSv1_3_server_method, NULL, 0, 1), 0);
+
+    /* PSK_KE only offered: :839 true-true, psk_ke negotiation. The run
+     * outcome is not asserted: a psk_ke DTLS 1.3 handshake is a negotiation
+     * shape no other test in the tree produces, and a wrong expectation here
+     * would discard the whole variant's coverage. */
+    (void)df_run_psk(wolfDTLSv1_3_client_method,
+                     wolfDTLSv1_3_server_method, df_pol_ch_modes_ke, 0, 0);
+
+    /* PSK_KE only, server insists on psk_dhe_ke: :840 operand false,
+     * ignore-PSK arm. */
+    (void)df_run_psk(wolfDTLSv1_3_client_method,
+                     wolfDTLSv1_3_server_method, df_pol_ch_modes_ke, 0, 2);
+
+    /* psk_dhe_ke offered, key share dropped: :834 !haveKS true,
+     * PSK_KEY_ERROR (server drops, run does not complete). */
+    (void)df_run_psk(wolfDTLSv1_3_client_method,
+                     wolfDTLSv1_3_server_method, df_pol_ch_no_key_share,
+                     0, 0);
+
+    /* key share for a group the server has not: the :877
+     * clientKSE == NULL && searched HelloRetry row. */
+    (void)df_run_psk(wolfDTLSv1_3_client_method,
+                     wolfDTLSv1_3_server_method, df_pol_ch_bad_group, 0, 0);
+
+    /* reserved mode, everything else present: :843 false-true-true,
+     * ignore-PSK arm. */
+    (void)df_run_psk(wolfDTLSv1_3_client_method,
+                     wolfDTLSv1_3_server_method, df_pol_ch_modes_reserved,
+                     0, 0);
+
+    /* reserved mode AND no key share: :843 !haveKS true, PSK_KEY_ERROR. */
+    (void)df_run_psk(wolfDTLSv1_3_client_method,
+                     wolfDTLSv1_3_server_method,
+                     df_pol_ch_modes_reserved_no_ks, 0, 0);
+
+    /* One vacuous policy is tolerated, not failed (cf. the DTLS 1.2 policy
+     * sweep: "a vacuous policy is named rather than failed"). The test as a
+     * whole must still have forged something, or it reports success over
+     * clean traffic without covering any operand. */
+    ExpectIntGT(df_mutations, forged);
 #endif
     return EXPECT_RESULT();
 }

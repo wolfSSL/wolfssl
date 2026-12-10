@@ -229,6 +229,7 @@ int test_wolfSSL_dtls_stateless_downgrade(void);
 int test_WOLFSSL_dtls_version_alert(void);
 int test_dtls13_cid_downgrade_to_dtls12(void);
 int test_dtls13_cid_downgrade_not_negotiated(void);
+int test_dtls13_psk_stateless_modes(void);
 
 /* Shared with tests/api/test_dtls13.c. */
 #define TEST_DTLS13_FOUR_FRAG_CH_SZ 832
@@ -249,6 +250,7 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_cid_arg_guards),             \
         TEST_DECL_GROUP("dtls", test_dtls12_packet_forgeries),                 \
         TEST_DECL_GROUP("dtls", test_dtls13_packet_forgeries),                 \
+        TEST_DECL_GROUP("dtls", test_dtls13_psk_stateless_modes),              \
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_set_pending_peer_not_newest),\
         TEST_DECL_GROUP("dtls",                                                \
             test_wolfSSL_dtls_pending_peer_app_data_pending),                  \
