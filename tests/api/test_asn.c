@@ -3015,10 +3015,16 @@ int test_ParseCert_validity_length_overrun(void)
     ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
     wc_FreeDecodedCert(&cert);
 
-    /* The overrunning validity length must be rejected. */
+    /* The overrunning validity length is rejected. The template parser
+     * names the validity field. The original parser returns ASN_PARSE_E. */
     wc_InitDecodedCert(&cert, overrunCert, (word32)sizeof(overrunCert), NULL);
+#ifdef WOLFSSL_ASN_TEMPLATE
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
+        WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
+#else
     ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
     wc_FreeDecodedCert(&cert);
 #endif
     return EXPECT_RESULT();

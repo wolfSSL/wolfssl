@@ -40718,7 +40718,13 @@ static wc_test_ret_t cert_asn1_test(void)
     InitDecodedCert(cert, badCert, len[0], 0);
     ret = ParseCert(cert, CERT_TYPE, NO_VERIFY, NULL);
     FreeDecodedCert(cert);
+    /* The template parser names the issuer. The original parser returns
+     * ASN_PARSE_E. */
+#ifdef WOLFSSL_ASN_TEMPLATE
+    if (ret != WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E)) {
+#else
     if (ret != WC_NO_ERR_TRACE(ASN_PARSE_E)) {
+#endif
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
     }
     XFREE(badCert, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
