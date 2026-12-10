@@ -7894,3 +7894,50 @@ int test_ssl_cert_decision_coverage(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3
+static int chainCAsAdded;
+
+static void count_chain_ca(unsigned char* der, int size, int type)
+{
+    (void)der;
+    (void)size;
+    if (type == WOLFSSL_CHAIN_CA)
+        chainCAsAdded++;
+}
+#endif
+
+int test_intermediate_ca_cache_reuse(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3
+    struct test_memio_ctx io;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    int round;
+
+    for (round = 0; round < 2 && EXPECT_SUCCESS(); round++) {
+        WOLFSSL *client = NULL, *server = NULL;
+        XMEMSET(&io, 0, sizeof(io));
+        ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &client, &server,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        chainCAsAdded = 0;
+        if (EXPECT_SUCCESS()) {
+            wolfSSL_CTX_SetCACb(ctx_c, count_chain_ca);
+            wolfSSL_set_verify(client, WOLFSSL_VERIFY_PEER, NULL);
+        }
+        ExpectIntEQ(wolfSSL_use_certificate_chain_file_format(server,
+            "certs/intermediate/server-chain.der", WOLFSSL_FILETYPE_ASN1),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(client, server, 20, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(client), 0);
+        ExpectIntEQ(chainCAsAdded, round == 0 ? 2 : 0);
+        wolfSSL_free(client);
+        wolfSSL_free(server);
+    }
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}

@@ -233,6 +233,87 @@ static void wb_sni_parse_rows(void)
 
 #endif /* HAVE_SNI && !NO_WOLFSSL_SERVER */
 
+#if defined(HAVE_ECH) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(NO_WOLFSSL_CLIENT)
+static void wb_ech_outer_extensions(void)
+{
+    static const struct {
+        byte connection, context, inner;
+    } cases[] = {
+        { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 }, { 1, 1, 1 }
+    };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+    WOLFSSL* ssl = ctx == NULL ? NULL : wolfSSL_new(ctx);
+    TLSX conExt, ctxExt, innerExt, echExt;
+    TLSX *savedCtx, *savedSsl;
+    WOLFSSL_ECH ech;
+    size_t i;
+    int encoded;
+
+    if (ssl == NULL) {
+        wb_fail = 1;
+        wolfSSL_CTX_free(ctx);
+        return;
+    }
+    savedSsl = ssl->extensions;
+    savedCtx = ctx->extensions;
+    XMEMSET(&ech, 0, sizeof(ech));
+    XMEMSET(&echExt, 0, sizeof(echExt));
+    XMEMSET(&conExt, 0, sizeof(conExt));
+    ech.type = ECH_TYPE_INNER;
+    ech.state = ECH_WRITE_REAL;
+    echExt.type = TLSX_ECH;
+    echExt.data = &ech;
+    conExt.type = TLSX_POST_HANDSHAKE_AUTH;
+    ctxExt = innerExt = conExt;
+    ssl->extensions = &echExt;
+    ssl->options.disableECH = 0;
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        echExt.next = cases[i].connection ? &conExt : NULL;
+        ctx->extensions = cases[i].context ? &ctxExt : NULL;
+        ech.extensions = cases[i].inner ? &innerExt : NULL;
+        for (encoded = 0; encoded <= 1; encoded++) {
+            byte out[64] = {0}, expected[16] = {0};
+            word32 size = 0, end = 0;
+            word16 pos = OPAQUE16_LEN;
+
+            ech.writeEncoded = (byte)encoded;
+            if (cases[i].connection || cases[i].context) {
+                /* A private override must appear literally in the inner. */
+                if (encoded && !cases[i].inner) {
+                    c16toa(TLSXT_ECH_OUTER_EXTENSIONS, expected + pos);
+                    c16toa(3, expected + pos + 2);
+                    expected[pos + 4] = 2;
+                    c16toa(TLSX_POST_HANDSHAKE_AUTH, expected + pos + 5);
+                    pos += 7;
+                }
+                else {
+                    c16toa(TLSX_POST_HANDSHAKE_AUTH, expected + pos);
+                    pos += 4;
+                }
+            }
+            c16toa(TLSX_ECH, expected + pos);
+            c16toa(1, expected + pos + 2);
+            expected[pos + 4] = ECH_TYPE_INNER;
+            pos += 5;
+            c16toa((word16)(pos - OPAQUE16_LEN), expected);
+            if (TLSX_GetRequestSize(ssl, client_hello, &size) != 0 ||
+                size != pos ||
+                TLSX_WriteRequest(ssl, out, client_hello, &end) != 0 ||
+                end != size || XMEMCMP(out, expected, pos) != 0) {
+                printf("  [wb] ECH extension row %u, encoded %d failed\n",
+                    (unsigned)i, encoded);
+                wb_fail = 1;
+            }
+        }
+    }
+    ctx->extensions = savedCtx;
+    ssl->extensions = savedSsl;
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -245,6 +326,10 @@ int main(void)
     wb_use_alpn_null();
     wb_alpn_find_match_null_data();
     wb_sni_parse_rows();
+#if defined(HAVE_ECH) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    wb_ech_outer_extensions();
+#endif
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
     return 0;
 }
