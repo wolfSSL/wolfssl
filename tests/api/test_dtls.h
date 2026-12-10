@@ -156,6 +156,7 @@ int test_dtls_dropped_ccs(void);
 int test_dtls_seq_num_downgrade(void);
 int test_dtls_old_seq_number(void);
 int test_dtls12_stateless_window(void);
+int test_dtls12_rejected_ch_transcript(void);
 int test_dtls13_stateless_bad_fragment(void);
 int test_dtls12_seq_num_wrap(void);
 int test_dtls12_replay_window_hi_wrap(void);
@@ -322,6 +323,7 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
         TEST_DECL_GROUP("dtls", test_dtls_seq_num_downgrade),                  \
         TEST_DECL_GROUP("dtls", test_dtls_old_seq_number),                     \
         TEST_DECL_GROUP("dtls", test_dtls12_stateless_window),                 \
+        TEST_DECL_GROUP("dtls", test_dtls12_rejected_ch_transcript),           \
         TEST_DECL_GROUP("dtls", test_dtls13_stateless_bad_fragment),           \
         TEST_DECL_GROUP("dtls", test_dtls12_seq_num_wrap),                     \
         TEST_DECL_GROUP("dtls", test_dtls12_replay_window_hi_wrap),            \
