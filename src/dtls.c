@@ -583,17 +583,20 @@ static int TlsCheckSupportedVersion(const WOLFSSL* ssl,
         (!defined(NO_PSK) || defined(HAVE_SESSION_TICKET))
 /* Very simplified version of CheckPreSharedKeys to find the current suite */
 static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
-                                PskInfo* pskInfo, Suites* suites)
+                                PskInfo* pskInfo, const Suites* suites)
 {
     TLSX* pskExt = TLSX_Find(extensions, TLSX_PRE_SHARED_KEY);
     PreSharedKey* current;
-    int i;
+    const byte* suite;
+    word16 idx = 0;
     int ret;
 
     if (pskExt == NULL)
         return;
 
-    for (i = 0; i < suites->suiteSz; i += 2) {
+    suite = NextCommonSuite(WOLFSSL_SUITES(ssl), suites,
+        (byte)ssl->options.useClientOrder, &idx);
+    while (suite != NULL) {
         for (current = (PreSharedKey*)pskExt->data; current != NULL;
                 current = current->next) {
 #ifdef HAVE_SESSION_TICKET
@@ -616,7 +619,7 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
                 }
                 if (ret == WOLFSSL_TICKET_RET_OK) {
                     if (DoClientTicketCheck(ssl, current, ssl->timeout,
-                            suites->suites + i) != 0) {
+                            suite, suites) != 0) {
                         continue;
                     }
 
@@ -642,7 +645,7 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
                     sizeof(psk_key));
             #endif
                 ret = FindPskSuite(ssl, current, psk_key, &psk_keySz,
-                        suites->suites + i, &found, foundSuite);
+                        suite, suites, &found, foundSuite);
                 /* Clear the key just in case */
                 ForceZero(psk_key, sizeof(psk_key));
             #ifdef WOLFSSL_CHECK_MEM_ZERO
@@ -657,6 +660,8 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
             }
 #endif
         }
+        suite = NextCommonSuite(WOLFSSL_SUITES(ssl), suites,
+            (byte)ssl->options.useClientOrder, &idx);
     }
 
     /* Empty return necessary so we can have both the label and macro guard */
@@ -810,10 +815,6 @@ static int SendStatelessReplyDtls13(const WOLFSSL* ssl, WolfSSL_CH* ch)
         /* Ask the user for the ciphersuite matching this identity */
         if (TLSX_PreSharedKey_Parse_ClientHello(&parsedExts,
                 tlsx.elements, (word16)tlsx.size, ssl->heap) == 0) {
-            /* suites only needs to be refined when searching for a PSK.
-             * MatchSuite_ex handles refining internally. */
-            refineSuites(WOLFSSL_SUITES(ssl), &suites, &suites,
-                    ssl->options.useClientOrder);
             FindPskSuiteFromExt(ssl, parsedExts, &pskInfo, &suites);
         }
         /* Revert to full handshake if PSK parsing failed */

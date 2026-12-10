@@ -3915,9 +3915,7 @@ exit_buildmsg:
     return ret;
 }
 
-#if !defined(NO_WOLFSSL_CLIENT) || (!defined(NO_WOLFSSL_SERVER) && \
-    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
-    (defined(WOLFSSL_PSK_ONE_ID) || defined(WOLFSSL_PRIORITIZE_PSK)))
+#ifndef NO_WOLFSSL_CLIENT
 /* Find the cipher suite in the suites set in the SSL.
  *
  * ssl    SSL/TLS object.
@@ -6908,7 +6906,8 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
 #ifndef NO_PSK
 int FindPskSuite(const WOLFSSL* ssl, PreSharedKey* psk, byte* psk_key,
-        word32* psk_keySz, const byte* suite, int* found, byte* foundSuite)
+        word32* psk_keySz, const byte* suite, const Suites* peerSuites,
+        int* found, byte* foundSuite)
 {
     const char* cipherName = NULL;
     byte        cipherSuite0 = TLS13_BYTE;
@@ -6953,17 +6952,19 @@ int FindPskSuite(const WOLFSSL* ssl, PreSharedKey* psk, byte* psk_key,
         }
         if (ret == 0) {
         #if !defined(WOLFSSL_PSK_ONE_ID) && !defined(WOLFSSL_PRIORITIZE_PSK)
+            (void)peerSuites;
             /* Check whether PSK ciphersuite is in SSL. */
             *found = (suite[0] == cipherSuite0) && (suite[1] == cipherSuite);
         #else
             (void)suite;
-            /* Check whether PSK ciphersuite is in SSL. */
+            /* The PSK's suite must be in both the SSL and the peer lists. */
             {
                 byte s[2] = {
                     cipherSuite0,
                     cipherSuite,
                 };
-                *found = FindSuiteSSL(ssl, s);
+                *found = IsSuiteInBoth(WOLFSSL_SUITES(ssl),
+                    peerSuites, s);
             }
         #endif
         }
@@ -6981,6 +6982,7 @@ int FindPskSuite(const WOLFSSL* ssl, PreSharedKey* psk, byte* psk_key,
  * @param [in, out] ssl    The SSL/TLS object.
  * @param [in]      psk    A pre-shared key from the extension.
  * @param [out]     suite  Cipher suite to use with PSK.
+ * @param [in]      peerSuites  Cipher suites the peer offered.
  * @param [out]     err    Error code.
  *                         PSK_KEY_ERROR when key is too big,
  *                         UNSUPPORTED_SUITE on invalid suite.
@@ -6988,7 +6990,8 @@ int FindPskSuite(const WOLFSSL* ssl, PreSharedKey* psk, byte* psk_key,
  * @return  1 when a match found - but check error code.
  * @return  0 when no match found.
  */
-static int FindPsk(WOLFSSL* ssl, PreSharedKey* psk, const byte* suite, int* err)
+static int FindPsk(WOLFSSL* ssl, PreSharedKey* psk, const byte* suite,
+    const Suites* peerSuites, int* err)
 {
     int         ret = 0;
     int         found = 0;
@@ -6999,7 +7002,7 @@ static int FindPsk(WOLFSSL* ssl, PreSharedKey* psk, const byte* suite, int* err)
     XMEMSET(foundSuite, 0, sizeof(foundSuite));
 
     ret = FindPskSuite(ssl, psk, ssl->arrays->psk_key, &ssl->arrays->psk_keySz,
-                       suite, &found, foundSuite);
+                       suite, peerSuites, &found, foundSuite);
     if (ret == 0 && found) {
         /* This identity matched via external PSK callback, not ticket resume. */
         psk->resumption = 0;
@@ -7044,12 +7047,13 @@ static int FindPsk(WOLFSSL* ssl, PreSharedKey* psk, const byte* suite, int* err)
  *
  * ssl         SSL/TLS object.
  * suite       Cipher suite to find PSK for.
+ * peerSuites  Cipher suites the peer offered.
  * usingPSK    1=Indicates handshake is using Pre-Shared Keys (2=Ephemeral)
  * first       Set to 1 if first in extension
  * returns 0 on success and otherwise failure.
  */
 static int DoPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 inputSz,
-    const byte* suite, int* usingPSK, int* first)
+    const byte* suite, const Suites* peerSuites, int* usingPSK, int* first)
 {
     int           ret = 0;
     TLSX*         ext;
@@ -7165,7 +7169,8 @@ static int DoPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 inputSz,
                 goto cleanup;
             }
 #endif
-            ret = DoClientTicketCheck(ssl, current, ssl->timeout, suite);
+            ret = DoClientTicketCheck(ssl, current, ssl->timeout, suite,
+                    peerSuites);
         #if defined(HAVE_SNI) || defined(HAVE_ALPN)
             if (ret == 0) {
                 /* Decline this PSK if the SNI/ALPN bound to the ticket
@@ -7311,7 +7316,7 @@ static int DoPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 inputSz,
         else
     #endif /* HAVE_SESSION_TICKET */
     #ifndef NO_PSK
-        if (FindPsk(ssl, current, suite, &ret)) {
+        if (FindPsk(ssl, current, suite, peerSuites, &ret)) {
             if (ret != 0)
                 goto cleanup;
 
@@ -7461,8 +7466,8 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
     int    first = 0;
     int    usePsk;
 #ifndef WOLFSSL_PSK_ONE_ID
-    int    i;
-    const Suites* suites;
+    word16 idx = 0;
+    const byte* suite;
 #else
     byte   suite[2];
 #endif
@@ -7510,9 +7515,6 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
     if (bindersLen > helloSz)
         return BUFFER_ERROR;
 
-    /* Refine list for PSK processing. */
-    sslRefineSuites(ssl, clSuites);
-
     usePsk = PskModesUsable(ssl, clSuites);
     if (!usePsk) {
         WOLFSSL_MSG("No usable psk_key_exchange_modes, ignoring PSK");
@@ -7522,13 +7524,15 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
     if (usingPSK == NULL)
         return BAD_FUNC_ARG;
 
-    /* set after refineSuites, to avoid taking a stale ptr to ctx->Suites */
-    suites = WOLFSSL_SUITES(ssl);
-    /* Server list has only common suites from refining in server or client
-     * order. */
-    for (i = 0; usePsk && !(*usingPSK) && i < suites->suiteSz; i += 2) {
-        ret = DoPreSharedKeys(ssl, input, helloSz - bindersLen,
-                suites->suites + i, usingPSK, &first);
+    /* Try the suites both sides hold without narrowing ssl->suites, which
+     * must keep the configured list for reuse. */
+    while (usePsk && !(*usingPSK)) {
+        suite = NextCommonSuite(WOLFSSL_SUITES(ssl), clSuites,
+            (byte)ssl->options.useClientOrder, &idx);
+        if (suite == NULL)
+            break;
+        ret = DoPreSharedKeys(ssl, input, helloSz - bindersLen, suite,
+                clSuites, usingPSK, &first);
         if (ret != 0) {
 #ifdef HAVE_SESSION_TICKET
 #ifdef WOLFSSL_ASYNC_CRYPT
@@ -7545,8 +7549,8 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
 #endif
 #else
     if (usePsk) {
-        ret = DoPreSharedKeys(ssl, input, helloSz - bindersLen, suite, usingPSK,
-            &first);
+        ret = DoPreSharedKeys(ssl, input, helloSz - bindersLen, suite,
+            clSuites, usingPSK, &first);
         if (ret != 0) {
             WOLFSSL_MSG_EX("DoPreSharedKeys: %d", ret);
             return ret;

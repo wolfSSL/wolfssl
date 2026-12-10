@@ -42665,6 +42665,44 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
         return MATCH_SUITE_ERROR;
     }
 
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
+    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
+    (defined(WOLFSSL_PSK_ONE_ID) || defined(WOLFSSL_PRIORITIZE_PSK))
+/* Returns 1 when both lists hold suite, otherwise 0. */
+int IsSuiteInBoth(const Suites* ours, const Suites* peer,
+    const byte* suite)
+{
+    return (FindSuite(ours, suite[0], suite[1]) >= 0) &&
+           (FindSuite(peer, suite[0], suite[1]) >= 0);
+}
+#endif
+
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
+    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
+    !defined(WOLFSSL_PSK_ONE_ID)
+/* Returns the next suite at or after *idx that both lists hold, in the order
+ * of the preferred side, or NULL when none remain. Advances *idx past it. */
+const byte* NextCommonSuite(const Suites* ours,
+    const Suites* peer, byte useClientOrder, word16* idx)
+{
+    const Suites* pref  = useClientOrder ? peer : ours;
+    const Suites* other = useClientOrder ? ours : peer;
+    const byte*   suite = NULL;
+
+    /* A missing list has no suite in common, as with an empty one. */
+    if ((ours != NULL) && (peer != NULL) && (idx != NULL)) {
+        while ((suite == NULL) && (*idx < pref->suiteSz)) {
+            if (FindSuite(other, pref->suites[*idx],
+                    pref->suites[*idx + 1]) >= 0) {
+                suite = &pref->suites[*idx];
+            }
+            *idx += SUITE_LEN;
+        }
+    }
+    return suite;
+}
+#endif
+
 /* Does a full handshake on this connection require a client certificate?
  * usingPsk is whether the suite in question authenticates with a PSK, which
  * only the caller knows. verifyPostHandshake is deliberately absent: it defers
@@ -44613,85 +44651,6 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif /* WOLFSSL_TLS13 */
 
         return 1;
-    }
-
-    void refineSuites(const Suites* sslSuites, const Suites* peerSuites,
-            Suites* outSuites, byte useClientOrder)
-    {
-        byte   suites[WOLFSSL_MAX_SUITE_SZ];
-        word16 suiteSz = 0;
-        word16 i;
-        word16 j;
-
-        if (outSuites == NULL) {
-            WOLFSSL_MSG("refineSuites called with NULL outSuites");
-            return;
-        }
-
-        if (sslSuites == NULL || peerSuites == NULL) {
-            WOLFSSL_MSG("refineSuites called with NULL suite list");
-            outSuites->suiteSz = 0;
-            return;
-        }
-
-        XMEMSET(suites, 0, sizeof(suites));
-
-        if (!useClientOrder) {
-            /* Server order refining. */
-            for (i = 0; i < sslSuites->suiteSz; i += 2) {
-                for (j = 0; j < peerSuites->suiteSz; j += 2) {
-                    if ((sslSuites->suites[i+0] == peerSuites->suites[j+0]) &&
-                        (sslSuites->suites[i+1] == peerSuites->suites[j+1])) {
-                        suites[suiteSz++] = peerSuites->suites[j+0];
-                        suites[suiteSz++] = peerSuites->suites[j+1];
-                        break;
-                    }
-                }
-                if (suiteSz == WOLFSSL_MAX_SUITE_SZ)
-                    break;
-            }
-        }
-        else {
-            /* Client order refining. */
-            for (j = 0; j < peerSuites->suiteSz; j += 2) {
-                for (i = 0; i < sslSuites->suiteSz; i += 2) {
-                    if ((sslSuites->suites[i+0] == peerSuites->suites[j+0]) &&
-                        (sslSuites->suites[i+1] == peerSuites->suites[j+1])) {
-                        suites[suiteSz++] = peerSuites->suites[j+0];
-                        suites[suiteSz++] = peerSuites->suites[j+1];
-                        break;
-                    }
-                }
-                if (suiteSz == WOLFSSL_MAX_SUITE_SZ)
-                    break;
-            }
-        }
-
-        outSuites->suiteSz = suiteSz;
-        XMEMCPY(outSuites->suites, &suites, sizeof(suites));
-    #ifdef WOLFSSL_DEBUG_TLS
-        {
-            word16 ii;
-            WOLFSSL_MSG("Refined Ciphers:");
-            for (ii = 0 ; ii < outSuites->suiteSz; ii += 2) {
-                WOLFSSL_MSG(GetCipherNameInternal(outSuites->suites[ii+0],
-                                                  outSuites->suites[ii+1]));
-            }
-        }
-    #endif
-    }
-
-    /* Refine list of supported cipher suites to those common to server and client.
-     *
-     * ssl         SSL/TLS object.
-     * peerSuites  The peer's advertised list of supported cipher suites.
-     */
-    void sslRefineSuites(WOLFSSL* ssl, Suites* peerSuites)
-    {
-        if (AllocateSuites(ssl) != 0)
-            return;
-        refineSuites(ssl->suites, peerSuites, ssl->suites,
-                (byte)ssl->options.useClientOrder);
     }
 
     static int CompareSuites(const WOLFSSL* ssl, const Suites* suites,
@@ -47323,7 +47282,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #if defined(WOLFSSL_TLS13)
     /* Return 0 when check successful. <0 on failure. */
     int DoClientTicketCheck(const WOLFSSL* ssl, const PreSharedKey* psk,
-            sword64 timeout, const byte* suite)
+            sword64 timeout, const byte* suite, const Suites* peerSuites)
     {
         word32 ticketAdd;
 #ifdef WOLFSSL_32BIT_MILLI_TIME
@@ -47377,11 +47336,14 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
          * ciphersuite in ticket.
          */
         (void)ssl;
+        (void)peerSuites;
         if (XMEMCMP(suite, psk->it->suite, SUITE_LEN) != 0)
             return WOLFSSL_FATAL_ERROR;
 #else
         (void)suite;
-        if (!FindSuiteSSL(ssl, psk->it->suite))
+        /* The ticket's suite must also be one the client offered. */
+        if (!IsSuiteInBoth(WOLFSSL_SUITES(ssl), peerSuites,
+                psk->it->suite))
             return WOLFSSL_FATAL_ERROR;
 #endif
 #ifdef OPENSSL_EXTRA
