@@ -686,3 +686,54 @@ int test_wolfSSL_CTX_psa_enable_ecc_verify(void)
 #endif
     return EXPECT_RESULT();
 }
+
+int test_private_key_callbacks(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PK_CALLBACKS) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    /* Only the context reports a callback for a mismatched key type. */
+#define CHECK_PK_CALLBACK(setter, cb, type) do {                            \
+        if (EXPECT_SUCCESS()) {                                            \
+            ssl->buffers.keyType = (type);                                 \
+            ExpectIntEQ(wolfSSL_IsPrivatePkSet(ssl), 0);                   \
+            ExpectIntEQ(wolfSSL_CTX_IsPrivatePkSet(ctx), 0);               \
+            setter(ctx, cb);                                               \
+            ExpectIntEQ(wolfSSL_IsPrivatePkSet(ssl), 1);                   \
+            ExpectIntEQ(wolfSSL_CTX_IsPrivatePkSet(ctx), 1);               \
+            ssl->buffers.keyType = anonymous_sa_algo;                      \
+            ExpectIntEQ(wolfSSL_IsPrivatePkSet(ssl), 0);                   \
+            ExpectIntEQ(wolfSSL_CTX_IsPrivatePkSet(ctx), 1);               \
+            setter(ctx, NULL);                                             \
+        }                                                                  \
+    } while (0)
+#ifdef HAVE_ECC
+    CHECK_PK_CALLBACK(wolfSSL_CTX_SetEccSignCb, myEccSign, ecc_dsa_sa_algo);
+#endif
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_IMPORT) && \
+    defined(HAVE_ED25519_SIGN)
+    CHECK_PK_CALLBACK(wolfSSL_CTX_SetEd25519SignCb, myEd25519Sign,
+        ed25519_sa_algo);
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_IMPORT) && \
+    defined(HAVE_ED448_SIGN)
+    CHECK_PK_CALLBACK(wolfSSL_CTX_SetEd448SignCb, myEd448Sign, ed448_sa_algo);
+#endif
+#ifndef NO_RSA
+    CHECK_PK_CALLBACK(wolfSSL_CTX_SetRsaSignCb, myRsaSign, rsa_sa_algo);
+    CHECK_PK_CALLBACK(wolfSSL_CTX_SetRsaDecCb, myRsaDec, rsa_kea);
+#ifdef WC_RSA_PSS
+    CHECK_PK_CALLBACK(wolfSSL_CTX_SetRsaPssSignCb, myRsaPssSign,
+        rsa_pss_sa_algo);
+#endif
+#endif
+#undef CHECK_PK_CALLBACK
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}

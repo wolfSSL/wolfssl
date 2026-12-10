@@ -51,6 +51,190 @@ static const char earlyData[] = "Early Data";
 static       char earlyDataBuffer[1];
 #endif
 
+/* Disabling the fixed protocol version must fail before early-data I/O. */
+int test_tls13_early_data_version_mask(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(OPENSSL_EXTRA) && !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    char data = 0;
+    int outSz = -1;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntNE(wolfSSL_set_options(ssl, WOLFSSL_OP_NO_TLSv1_3) &
+        WOLFSSL_OP_NO_TLSv1_3, 0);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl, &data, sizeof(data), &outSz),
+        WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    ExpectIntEQ(outSz, 0);
+    ExpectIntEQ(wolfSSL_connect_TLSv13(ssl), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_dtls13_early_data_version_mask(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    struct test_memio_ctx io;
+    char data;
+    int outSz = -1;
+
+    XMEMSET(&io, 0, sizeof(io));
+    ExpectIntEQ(test_memio_setup(&io, NULL, &ctx, NULL, &ssl, NULL,
+        wolfDTLSv1_3_server_method), 0);
+    ExpectIntNE(wolfSSL_set_options(ssl, WOLFSSL_OP_NO_TLSv1_3) &
+        WOLFSSL_OP_NO_TLSv1_3, 0);
+    ExpectIntEQ(wolfSSL_read_early_data(ssl, &data, sizeof(data), &outSz),
+        WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    ExpectIntEQ(outSz, 0);
+    ExpectIntEQ(wolfSSL_accept_TLSv13(ssl), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    ExpectIntEQ(io.c_len, 0);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_PK_CALLBACKS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    (defined(BUILD_TLS_AES_128_GCM_SHA256) || \
+     defined(BUILD_TLS_AES_128_CCM_SHA256))
+static unsigned int tls13_record_callback_directions;
+
+static int tls13_record_callback_fallback(WOLFSSL* ssl, int encrypt, byte* out,
+    const byte* in, word32 sz, const byte* iv, word32 ivSz, byte* tag,
+    word32 tagSz, const byte* aad, word32 aadSz)
+{
+    (void)ssl;
+    (void)out;
+    (void)in;
+    (void)sz;
+    (void)iv;
+    (void)ivSz;
+    (void)tag;
+    (void)tagSz;
+    (void)aad;
+    (void)aadSz;
+    tls13_record_callback_directions |= encrypt ? 1U : 2U;
+    return WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+}
+
+static int test_tls13_record_callback_cipher(const char* cipher)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx io;
+    const char message[] = "record callback fallback";
+    char received[sizeof(message)];
+
+    XMEMSET(&io, 0, sizeof(io));
+    io.c_ciphers = cipher;
+    io.s_ciphers = cipher;
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    tls13_record_callback_directions = 0;
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(ctx_c,
+            tls13_record_callback_fallback);
+        wolfSSL_CTX_SetPerformTlsRecordProcessingCb(ctx_s,
+            tls13_record_callback_fallback);
+    }
+    ExpectIntEQ(wolfSSL_write(ssl_c, message, sizeof(message)), sizeof(message));
+    ExpectIntEQ(wolfSSL_read(ssl_s, received, sizeof(received)),
+        sizeof(received));
+    ExpectIntEQ(XMEMCMP(message, received, sizeof(message)), 0);
+    ExpectIntEQ(tls13_record_callback_directions, 3U);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_record_callback_dispatch(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_PK_CALLBACKS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    #ifdef BUILD_TLS_AES_128_GCM_SHA256
+    ExpectIntEQ(test_tls13_record_callback_cipher("TLS13-AES128-GCM-SHA256"),
+        TEST_SUCCESS);
+    #endif
+    #ifdef BUILD_TLS_AES_128_CCM_SHA256
+    ExpectIntEQ(test_tls13_record_callback_cipher("TLS13-AES128-CCM-SHA256"),
+        TEST_SUCCESS);
+    #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A version-flexible client cannot start or write 0-RTT if its explicitly
+ * selected maximum is below its minimum. No ClientHello should be queued. */
+int test_tls13_version_range(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_LEANPSK)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx io;
+#ifdef WOLFSSL_EARLY_DATA
+    int written = -1;
+#endif
+
+    XMEMSET(&io, 0, sizeof(io));
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLS_client_method, wolfTLS_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c, WOLFSSL_TLSV1_3), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_2), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_EARLY_DATA
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, "x", 1, &written),
+        WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    ExpectIntEQ(written, 0);
+#endif
+    ExpectIntEQ(wolfSSL_connect_TLSv13(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+    ExpectIntEQ(io.s_len, 0);
+
+    /* With an overlapping range the original peers agree on TLS 1.2. */
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c, WOLFSSL_TLSV1_2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_GetVersion(ssl_c), WOLFSSL_TLSV1_2);
+    ExpectIntEQ(wolfSSL_GetVersion(ssl_s), WOLFSSL_TLSV1_2);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls13_apis(void)
 {
     EXPECT_DECLS;
@@ -335,6 +519,14 @@ int test_tls13_apis(void)
 #endif
 
 #ifdef HAVE_SUPPORTED_CURVES
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12)
+    /* Neither form of the ML-KEM key_share is available to TLS 1.2. */
+    ExpectIntEQ(wolfSSL_UseKeyShare(clientTls12Ssl, WOLFSSL_ML_KEM_768),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseKeyShare(clientTls12Ssl, WOLFSSL_SECP256R1MLKEM768),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 #ifdef HAVE_ECC
     ExpectIntEQ(wolfSSL_UseKeyShare(NULL, WOLFSSL_ECC_SECP256R1),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -1121,15 +1313,10 @@ static unsigned int test_tls13_cwep_server_cb(WOLFSSL* ssl, const char* id,
     XMEMCPY(key, test_tls13_cwep_psk, sizeof(test_tls13_cwep_psk));
     return (unsigned int)sizeof(test_tls13_cwep_psk);
 }
-#endif
 
-int test_tls13_cert_with_extern_psk_handshake(void)
+static int test_tls13_cwep_handshake_once(int dtls, int mutual)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_CERT_WITH_EXTERN_PSK) && \
-    !defined(NO_PSK) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-    defined(HAVE_SUPPORTED_CURVES) && \
-    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL;
@@ -1138,13 +1325,25 @@ int test_tls13_cert_with_extern_psk_handshake(void)
     const char appMsg[] = "cert_with_extern_psk test";
     char readBuf[sizeof(appMsg)];
     int readSz;
+    method_provider client = wolfTLSv1_3_client_method;
+    method_provider server = wolfTLSv1_3_server_method;
 
+#ifdef WOLFSSL_DTLS13
+    if (dtls) {
+        client = wolfDTLSv1_3_client_method;
+        server = wolfDTLSv1_3_server_method;
+    }
+#else
+    (void)dtls;
+#endif
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        client, server), 0);
 
     wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
-    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+    wolfSSL_set_verify(ssl_s, mutual ?
+        WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT :
+        WOLFSSL_VERIFY_NONE, NULL);
 #if !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
 #if defined(HAVE_ECC)
     ExpectTrue(wolfSSL_use_certificate_file(ssl_s, eccCertFile,
@@ -1161,6 +1360,23 @@ int test_tls13_cert_with_extern_psk_handshake(void)
     ExpectTrue(wolfSSL_CTX_load_verify_locations(ctx_c, caCertFile,
         NULL) == WOLFSSL_SUCCESS);
 #endif
+#if !defined(WOLFSSL_NO_CLIENT_AUTH) && (defined(HAVE_ECC) || !defined(NO_RSA))
+    if (mutual) {
+    #ifdef HAVE_ECC
+        const char* cert = cliEccCertFile;
+        const char* key = cliEccKeyFile;
+    #else
+        const char* cert = cliCertFile;
+        const char* key = cliKeyFile;
+    #endif
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cert, CERT_FILETYPE),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, key, CERT_FILETYPE),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cert, NULL),
+            WOLFSSL_SUCCESS);
+    }
+#endif
 #endif
     wolfSSL_set_psk_client_callback(ssl_c, test_tls13_cwep_client_cb);
     wolfSSL_set_psk_server_callback(ssl_s, test_tls13_cwep_server_cb);
@@ -1174,6 +1390,9 @@ int test_tls13_cert_with_extern_psk_handshake(void)
     ExpectIntEQ(ssl_s->options.certWithExternPsk, 1);
     ExpectIntEQ(ssl_c->msgsReceived.got_certificate, 1);
     ExpectIntEQ(ssl_c->msgsReceived.got_certificate_verify, 1);
+    ExpectIntEQ(ssl_c->msgsReceived.got_certificate_request, mutual);
+    ExpectIntEQ(ssl_s->options.havePeerCert, mutual);
+    ExpectIntEQ(ssl_s->options.havePeerVerify, mutual);
 
     /* Verify application data exchange works with the derived keys. */
     ExpectIntEQ(wolfSSL_write(ssl_c, appMsg, (int)XSTRLEN(appMsg)),
@@ -1186,6 +1405,28 @@ int test_tls13_cert_with_extern_psk_handshake(void)
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_cert_with_extern_psk_handshake(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_CERT_WITH_EXTERN_PSK) && \
+    !defined(NO_PSK) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    int dtls, transports = 1;
+#ifdef WOLFSSL_DTLS13
+    transports = 2;
+#endif
+    for (dtls = 0; dtls < transports && EXPECT_SUCCESS(); dtls++) {
+        ExpectIntEQ(test_tls13_cwep_handshake_once(dtls, 0), TEST_SUCCESS);
+    #if !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_CERTS) && \
+        !defined(NO_FILESYSTEM) && (defined(HAVE_ECC) || !defined(NO_RSA))
+        ExpectIntEQ(test_tls13_cwep_handshake_once(dtls, 1), TEST_SUCCESS);
+    #endif
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -8150,6 +8391,100 @@ int test_tls13_ch2_different_cs(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
+#define TEST_TLS13_HRR_SERVER_SUITE
+typedef struct HrrServerSuite {
+    const char* name;
+    byte major;
+    byte minor;
+} HrrServerSuite;
+
+/* The client offers all the suites. Change only the server's allowed suite
+ * between the retry and the next ClientHello. */
+static int tls13_hrr_server_suite(method_provider client, method_provider server,
+    const HrrServerSuite* suite)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx io;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char received = 0;
+
+    XMEMSET(&io, 0, sizeof(io));
+    io.c_ciphers =
+#ifdef BUILD_TLS_SHA256_SHA256
+        "TLS13-SHA256-SHA256:"
+#endif
+        "TLS13-AES256-GCM-SHA384:TLS13-AES128-GCM-SHA256";
+    io.s_ciphers = "TLS13-AES256-GCM-SHA384";
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client, server), 0);
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_c->msgsReceived.got_hello_retry_request, 1);
+    ExpectIntEQ(ssl_c->options.hrrCipherSuite0, TLS13_BYTE);
+    ExpectIntEQ(ssl_c->options.hrrCipherSuite, TLS_AES_256_GCM_SHA384);
+
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite->name), WOLFSSL_SUCCESS);
+    if (suite->major != TLS13_BYTE || suite->minor != TLS_AES_256_GCM_SHA384) {
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    }
+    else {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_write(ssl_s, "x", 1), 1);
+        ExpectIntEQ(wolfSSL_read(ssl_c, &received, 1), 1);
+        ExpectIntEQ(received, 'x');
+    }
+    ExpectIntEQ(ssl_s->options.cipherSuite0, suite->major);
+    ExpectIntEQ(ssl_s->options.cipherSuite, suite->minor);
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    if (EXPECT_SUCCESS() && ssl_s->options.dtls)
+        ExpectIntEQ(ssl_s->options.cookieGood, 1);
+#endif
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_hrr_server_suite(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_HRR_SERVER_SUITE
+    static const HrrServerSuite suites[] = {
+        { "TLS13-AES256-GCM-SHA384", TLS13_BYTE, TLS_AES_256_GCM_SHA384 },
+        { "TLS13-AES128-GCM-SHA256", TLS13_BYTE, TLS_AES_128_GCM_SHA256 },
+#ifdef BUILD_TLS_SHA256_SHA256
+        { "TLS13-SHA256-SHA256", ECC_BYTE, TLS_SHA256_SHA256 },
+#endif
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(suites); i++) {
+        ExpectIntEQ(tls13_hrr_server_suite(wolfTLSv1_3_client_method,
+            wolfTLSv1_3_server_method, &suites[i]), TEST_SUCCESS);
+#ifdef WOLFSSL_DTLS13
+        ExpectIntEQ(tls13_hrr_server_suite(wolfDTLSv1_3_client_method,
+            wolfDTLSv1_3_server_method, &suites[i]), TEST_SUCCESS);
+#endif
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
     defined(HAVE_ECC) && !defined(NO_FILESYSTEM)
 /* Called when writing. */
@@ -8512,16 +8847,24 @@ int test_tls13_duplicate_ech_extension(void)
 #define ECH_TEST_PUB_NAME  "ech-public-name.com"
 #define ECH_TEST_PRIV_NAME "ech-private-name.com"
 
-/* Bring an ECH client and server up to the point where the server has written
- * a genuine, ECH-accepting HelloRetryRequest into the client's memio buffer. */
+/* Leave the server's HelloRetryRequest in the client's memio buffer. */
 static int EchHrrSetup(struct test_memio_ctx* test_ctx, WOLFSSL_CTX** ctx_c,
-    WOLFSSL_CTX** ctx_s, WOLFSSL** ssl_c, WOLFSSL** ssl_s)
+    WOLFSSL_CTX** ctx_s, WOLFSSL** ssl_c, WOLFSSL** ssl_s, int acceptEch,
+    int contextSni)
 {
     EXPECT_DECLS;
     byte configs[512];
     word32 configsLen = (word32)sizeof(configs);
+    const char* serverName = acceptEch ? ECH_TEST_PRIV_NAME : ECH_TEST_PUB_NAME;
 
     XMEMSET(test_ctx, 0, sizeof(*test_ctx));
+    if (contextSni) {
+        ExpectIntEQ(test_memio_setup(test_ctx, ctx_c, NULL, NULL, NULL,
+            wolfTLSv1_3_client_method, NULL), 0);
+        ExpectIntEQ(wolfSSL_CTX_UseSNI(*ctx_c, WOLFSSL_SNI_HOST_NAME,
+            ECH_TEST_PRIV_NAME, sizeof(ECH_TEST_PRIV_NAME) - 1),
+            WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(test_memio_setup(test_ctx, ctx_c, ctx_s, ssl_c, ssl_s,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
     if (EXPECT_FAIL())
@@ -8534,15 +8877,17 @@ static int EchHrrSetup(struct test_memio_ctx* test_ctx, WOLFSSL_CTX** ctx_c,
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_SetEchConfigs(*ssl_c, configs, configsLen),
         WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_UseSNI(*ssl_c, WOLFSSL_SNI_HOST_NAME,
-        ECH_TEST_PRIV_NAME, (word16)XSTRLEN(ECH_TEST_PRIV_NAME)),
-        WOLFSSL_SUCCESS);
+    if (!contextSni) {
+        ExpectIntEQ(wolfSSL_UseSNI(*ssl_c, WOLFSSL_SNI_HOST_NAME,
+            ECH_TEST_PRIV_NAME, sizeof(ECH_TEST_PRIV_NAME) - 1),
+            WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(wolfSSL_UseSNI(*ssl_s, WOLFSSL_SNI_HOST_NAME,
-        ECH_TEST_PRIV_NAME, (word16)XSTRLEN(ECH_TEST_PRIV_NAME)),
-        WOLFSSL_SUCCESS);
+        serverName, (word16)XSTRLEN(serverName)), WOLFSSL_SUCCESS);
+    if (!acceptEch)
+        wolfSSL_SetEchEnable(*ssl_s, 0);
 
-    /* No key share in ClientHello1, so the server answers with a
-     * HelloRetryRequest that carries a valid ECH confirmation. */
+    /* A group retry requires a second ClientHello in both ECH modes. */
     ExpectIntEQ(wolfSSL_NoKeyShares(*ssl_c), WOLFSSL_SUCCESS);
 
     ExpectIntEQ(wolfSSL_connect(*ssl_c), WOLFSSL_FATAL_ERROR);
@@ -8631,7 +8976,7 @@ int test_tls13_ech_hrr_coalesced_server_hello(void)
     byte rec[512];
     int recLen;
 
-    ExpectIntEQ(EchHrrSetup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s),
+    ExpectIntEQ(EchHrrSetup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s, 1, 0),
         TEST_SUCCESS);
     ExpectIntEQ(test_memio_get_message(&test_ctx, 1, &hrr, &hrrSz, 0), 0);
     ExpectIntGT(shSz = EchBuildServerHello((const byte*)hrr, hrrSz, sh,
@@ -8852,6 +9197,62 @@ int test_tls13_ech_fragmented_server_hello(void)
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls13_ech_second_client_hello(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH) && defined(HAVE_SNI) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    static const struct {
+        int accept;
+        int contextSni;
+    } cases[] = { { 1, 0 }, { 1, 1 }, { 0, 0 }, { 0, 1 } };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx io;
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        void* sni = NULL;
+        const char* expected = cases[i].accept ? ECH_TEST_PRIV_NAME :
+            ECH_TEST_PUB_NAME;
+
+        ExpectIntEQ(EchHrrSetup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            cases[i].accept, cases[i].contextSni), TEST_SUCCESS);
+        /* Process the HRR and write CH2 before delivering the ServerHello. */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(ssl_c->msgsReceived.got_hello_retry_request, 1);
+        ExpectIntEQ(wolfSSL_GetEchStatus(ssl_c), cases[i].accept ?
+            WOLFSSL_ECH_STATUS_ACCEPTED : WOLFSSL_ECH_STATUS_REJECTED);
+        if (cases[i].accept) {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+            ExpectIntEQ(wolfSSL_GetEchStatus(ssl_s),
+                WOLFSSL_ECH_STATUS_ACCEPTED);
+        }
+        else {
+            /* The outer handshake continues until the client reports that
+             * the requested private name could not be authenticated. */
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                WC_NO_ERR_TRACE(ECH_REQUIRED_E));
+        }
+        ExpectIntEQ(ssl_s->msgsReceived.got_client_hello, 2);
+        ExpectIntEQ(wolfSSL_SNI_GetRequest(ssl_s, WOLFSSL_SNI_HOST_NAME, &sni),
+            (int)XSTRLEN(expected));
+        ExpectBufEQ(sni, expected, (int)XSTRLEN(expected));
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -15798,7 +16199,7 @@ int test_tls13_cert_failure_sets_fatal_alert(void)
 
 #if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
-static int ConnCloseRecv(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+static int ConnCloseIO(WOLFSSL* ssl, char* buf, int sz, void* ctx)
 {
     (void)ssl;
     (void)buf;
@@ -15830,7 +16231,7 @@ int test_tls13_write_after_transport_close(void)
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
     if (ssl_s != NULL)
-        wolfSSL_SSLSetIORecv(ssl_s, ConnCloseRecv);
+        wolfSSL_SSLSetIORecv(ssl_s, ConnCloseIO);
     ExpectIntLE(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)), 0);
     if (ssl_s != NULL) {
         ExpectIntEQ(ssl_s->options.isClosed, 1);
@@ -15887,7 +16288,7 @@ int test_tls13_no_write_after_close_notify(void)
     ExpectStrEQ(readBuf, req);
 
     if (ssl_s != NULL)
-        wolfSSL_SSLSetIORecv(ssl_s, ConnCloseRecv);
+        wolfSSL_SSLSetIORecv(ssl_s, ConnCloseIO);
     ExpectIntLE(wolfSSL_read(ssl_s, readBuf, (int)sizeof(readBuf)), 0);
     if (ssl_s != NULL) {
         ExpectIntEQ(ssl_s->options.isClosed, 1);
@@ -18170,6 +18571,91 @@ static int test_tls13_cryptocb_pend_one(int target, int mutual, int depth)
 }
 
 #endif /* guards */
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_ASYNC_ENABLE_AES) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && !defined(HAVE_CAVIUM) && \
+    !defined(HAVE_INTEL_QA) && WC_ASYNC_THRESH_AES_GCM <= MAX_RECORD_SIZE
+#define TEST_TLS13_ASYNC_RECORD_PROBE
+/* Size another record while the simulator is encrypting this one. */
+static int tls13_async_record_probe(method_provider client,
+    method_provider server)
+{
+    EXPECT_DECLS;
+    enum { PAYLOAD = WC_ASYNC_THRESH_AES_GCM > 128 ? WC_ASYNC_THRESH_AES_GCM :
+                                                     128 };
+    struct test_memio_ctx io;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    byte payload[PAYLOAD], received[PAYLOAD];
+    int devId = INVALID_DEVID;
+    int pending = 0, ret = 0, wireSize = 0, size = 0;
+    int i;
+
+    XMEMSET(&io, 0, sizeof(io));
+    io.c_ciphers = io.s_ciphers = "TLS13-AES128-GCM-SHA256";
+    ExpectIntEQ(wolfAsync_DevOpen(&devId), 0);
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client, server), 0);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, devId), WOLFSSL_SUCCESS);
+    /* Nonblocking SP math can take thousands of handshake iterations. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 100000, NULL), 0);
+    ExpectIntEQ(io.s_len, 0);
+    ExpectIntGT(size = wolfSSL_GetMaxOutputSize(ssl_c), 0);
+    /* With a high simulator threshold, a DTLS MTU may fit only records
+     * that the device completes synchronously. */
+    if (EXPECT_SUCCESS() && size < WC_ASYNC_THRESH_AES_GCM)
+        goto out;
+    if (size > PAYLOAD)
+        size = PAYLOAD;
+    ExpectIntGT(wireSize = wolfSSL_GetOutputSize(ssl_c, size), size);
+    for (i = 0; i < size; i++)
+        payload[i] = (byte)i;
+    for (i = 0; EXPECT_SUCCESS() && i < 100; i++) {
+        ret = wolfSSL_write(ssl_c, payload, size);
+        if (ret > 0)
+            break;
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, ret), WC_PENDING_E);
+        ExpectIntEQ(io.s_len, 0);
+        ExpectIntEQ(ssl_c->options.buildArgs13Set, 1);
+        /* Force the size probe to visit the builder while the AES-GCM
+         * device owns the record. A probe cannot restart the encryption. */
+        ssl_c->recordSzOverhead = 0;
+        ExpectIntEQ(wolfSSL_GetOutputSize(ssl_c, size - 1), wireSize - 1);
+        ExpectIntEQ(ssl_c->options.buildMsgState, BUILD_MSG_ENCRYPT);
+        ExpectIntGE(wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW), 0);
+        pending++;
+    }
+    ExpectIntGT(pending, 0);
+    ExpectIntEQ(ret, size);
+    ExpectIntEQ(ssl_c->options.buildArgs13Set, 0);
+    ExpectIntEQ(io.s_len, wireSize);
+    ExpectIntEQ(wolfSSL_read(ssl_s, received, size), size);
+    ExpectBufEQ(received, payload, size);
+
+out:
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfAsync_DevClose(&devId);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_async_record_size(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_ASYNC_RECORD_PROBE
+    ExpectIntEQ(tls13_async_record_probe(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method), TEST_SUCCESS);
+#ifdef WOLFSSL_DTLS13
+    ExpectIntEQ(tls13_async_record_probe(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
 
 /* Drive TLS 1.3 handshakes and application data with the poll-and-retry
  * loop while a crypto callback pends each matching request. */
@@ -20870,6 +21356,15 @@ int test_tls13_update_keys_want_write(void)
     ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), msgLen);
     ExpectStrEQ(buf, msg);
 
+    /* A permanent transport failure leaves the sending keys at this update. */
+    if (EXPECT_SUCCESS()) {
+        w64wrapper updates = ssl_c->keys.keyUpdateCount;
+        wolfSSL_SSLSetIOSend(ssl_c, ConnCloseIO);
+        ExpectIntEQ(wolfSSL_update_keys(ssl_c),
+            WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+        ExpectTrue(w64Equal(ssl_c->keys.keyUpdateCount, updates));
+    }
+
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
@@ -21095,6 +21590,98 @@ int test_tls13_exporter_suite_decision_coverage(void)
 #endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES */
     return EXPECT_RESULT();
 } /* END test_tls13_exporter_suite_decision_coverage */
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_MAX_FRAGMENT) && !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3
+struct CertFragmentWriter {
+    struct test_memio_ctx* io;
+    word32 entryStart[3];
+    unsigned int blocked;
+};
+
+static int tls13_block_each_cert(WOLFSSL* ssl, char* data, int len, void* ctx)
+{
+    struct CertFragmentWriter* writer = (struct CertFragmentWriter*)ctx;
+    word32 offset = ssl->fragOffset;
+
+#ifdef WOLFSSL_DTLS13
+    if (ssl->options.dtls)
+        offset = ssl->dtls13FragOffset;
+#endif
+    if (ssl->options.acceptState == TLS13_CERT_REQ_SENT &&
+            writer->blocked < XELEM_CNT(writer->entryStart) &&
+            offset > writer->entryStart[writer->blocked]) {
+        writer->blocked++;
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    }
+    return test_memio_write_cb(ssl, data, len, writer->io);
+}
+
+/* Resume Certificate once in the leaf and once in each intermediate. */
+static int tls13_certificate_chain_fragment_retry(method_provider client,
+    method_provider server)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx io;
+    struct CertFragmentWriter writer;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    byte received = 0;
+    word32 intermediateSz;
+
+    XMEMSET(&io, 0, sizeof(io));
+    XMEMSET(&writer, 0, sizeof(writer));
+    writer.io = &io;
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client, server), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file_format(ssl_s,
+        "certs/intermediate/server-chain.der", WOLFSSL_FILETYPE_ASN1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, WOLFSSL_MFL_2_9),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(ssl_s->buffers.certChainCnt, 2);
+    if (EXPECT_SUCCESS()) {
+        c24to32(ssl_s->buffers.certChain->buffer, &intermediateSz);
+        /* The DTLS cursor includes the context and both initial lengths. */
+        if (ssl_s->options.dtls)
+            writer.entryStart[0] = OPAQUE8_LEN + 2 * OPAQUE24_LEN;
+        writer.entryStart[1] = writer.entryStart[0] +
+            ssl_s->buffers.certificate->length + OPAQUE16_LEN;
+        writer.entryStart[2] = writer.entryStart[1] + OPAQUE24_LEN +
+            intermediateSz + OPAQUE16_LEN;
+        wolfSSL_SSLSetIOSend(ssl_s, tls13_block_each_cert);
+        wolfSSL_SetIOWriteCtx(ssl_s, &writer);
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 40, NULL), 0);
+    ExpectIntEQ(writer.blocked, XELEM_CNT(writer.entryStart));
+    ExpectIntEQ(wolfSSL_write(ssl_s, "x", 1), 1);
+    ExpectIntEQ(wolfSSL_read(ssl_c, &received, 1), 1);
+    ExpectIntEQ(received, 'x');
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_certificate_chain_fragment_retry(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_MAX_FRAGMENT) && !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3
+    ExpectIntEQ(tls13_certificate_chain_fragment_retry(
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), TEST_SUCCESS);
+#ifdef WOLFSSL_DTLS13
+    ExpectIntEQ(tls13_certificate_chain_fragment_retry(
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \

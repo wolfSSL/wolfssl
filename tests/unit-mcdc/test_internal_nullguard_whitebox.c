@@ -495,9 +495,9 @@ static int wb_curve_key_cleanup(void)
                     ssl->peerX448KeyPresent = (ret == 0);
                 }
 #endif
-                if (ret == 0 && withPeer) {
-                    /* A peer key also identifies the type of an owned
-                     * temporary key when only the peer flag remains. */
+                if (ret == 0 && withPeer && pass == 0) {
+                    /* Only FreeSSL_EccPeerKeys infers the temporary key type
+                     * from the peer. FreeHandshakeResources uses its tag. */
                     ssl->eccTempKeyPresent = 0;
                 }
                 if (pass == 0)

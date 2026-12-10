@@ -25,6 +25,10 @@
 #include <tests/api/api_decl.h>
 
 int test_tls13_apis(void);
+int test_tls13_version_range(void);
+int test_tls13_early_data_version_mask(void);
+int test_dtls13_early_data_version_mask(void);
+int test_tls13_record_callback_dispatch(void);
 int test_tls13_cipher_suites(void);
 int test_tls13_cipher_list_no_tls13_ctx(void);
 int test_tls13_bad_psk_binder(void);
@@ -54,12 +58,15 @@ int test_tls13_early_data_group_write_retry(void);
 int test_tls13_same_ch(void);
 int test_tls13_hrr_different_cs(void);
 int test_tls13_ch2_different_cs(void);
+int test_tls13_hrr_server_suite(void);
 int test_tls13_sg_missing(void);
 int test_tls13_ks_missing(void);
 int test_tls13_duplicate_extension(void);
 int test_tls13_duplicate_ech_extension(void);
 int test_tls13_ech_hrr_coalesced_server_hello(void);
 int test_tls13_ech_fragmented_server_hello(void);
+int test_tls13_ech_second_client_hello(void);
+int test_tls13_quic_hrr_transport_params(void);
 int test_tls13_ech_hrr_tls11_server_hello(void);
 int test_key_share_mismatch(void);
 int test_key_share_mismatch_psk_dhe(void);
@@ -200,6 +207,7 @@ int test_tls13_pha_status_request(void);
 int test_tls13_x25519_keyshare_masks_reserved_bit(void);
 int test_tls13_is_init_finished_want_write(void);
 int test_tls13_cryptocb_async(void);
+int test_tls13_async_record_size(void);
 int test_tls13_ed25519_dev_private_key(void);
 int test_tls13_ed448_dev_private_key(void);
 int test_tls13_ticket_psk_modes(void);
@@ -211,6 +219,7 @@ int test_tls13_falcon_scheme_level_binding(void);
 int test_tls13_mldsa_sigalgs_compiled_levels(void);
 int test_tls13_pq_sigalgs_not_offered_in_tls12(void);
 int test_tls13_mldsa_tls12_client_cert_rejected(void);
+int test_tls13_certificate_chain_fragment_retry(void);
 int test_tls13_new_session_ticket_max_fragment(void);
 int test_tls13_psk_cb_no_cipher_name(void);
 int test_tls13_send_session_ticket_psk_modes(void);
@@ -240,6 +249,10 @@ int test_tls13_sigalgs_cert_pha(void);
 
 #define TEST_TLS13_DECLS                                        \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
+    TEST_DECL_GROUP("tls13", test_tls13_version_range),         \
+    TEST_DECL_GROUP("tls13", test_tls13_early_data_version_mask), \
+    TEST_DECL_GROUP("tls13", test_dtls13_early_data_version_mask), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_callback_dispatch), \
     TEST_DECL_GROUP("tls13", test_tls13_cipher_suites),         \
     TEST_DECL_GROUP("tls13", test_tls13_cipher_list_no_tls13_ctx), \
     TEST_DECL_GROUP("tls13", test_tls13_bad_psk_binder),        \
@@ -269,12 +282,15 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_same_ch),               \
     TEST_DECL_GROUP("tls13", test_tls13_hrr_different_cs),      \
     TEST_DECL_GROUP("tls13", test_tls13_ch2_different_cs),      \
+    TEST_DECL_GROUP("tls13", test_tls13_hrr_server_suite),       \
     TEST_DECL_GROUP("tls13", test_tls13_sg_missing),            \
     TEST_DECL_GROUP("tls13", test_tls13_ks_missing),            \
     TEST_DECL_GROUP("tls13", test_tls13_duplicate_extension),   \
     TEST_DECL_GROUP("tls13", test_tls13_duplicate_ech_extension), \
     TEST_DECL_GROUP("tls13", test_tls13_ech_hrr_coalesced_server_hello), \
     TEST_DECL_GROUP("tls13", test_tls13_ech_fragmented_server_hello), \
+    TEST_DECL_GROUP("tls13", test_tls13_ech_second_client_hello), \
+    TEST_DECL_GROUP("tls13", test_tls13_quic_hrr_transport_params), \
     TEST_DECL_GROUP("tls13", test_tls13_ech_hrr_tls11_server_hello), \
     TEST_DECL_GROUP("tls13", test_key_share_mismatch),          \
     TEST_DECL_GROUP("tls13", test_key_share_mismatch_psk_dhe),  \
@@ -415,6 +431,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_x25519_keyshare_masks_reserved_bit), \
     TEST_DECL_GROUP("tls13", test_tls13_is_init_finished_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_cryptocb_async), \
+    TEST_DECL_GROUP("tls13", test_tls13_async_record_size), \
     TEST_DECL_GROUP("tls13", test_tls13_ed25519_dev_private_key), \
     TEST_DECL_GROUP("tls13", test_tls13_ed448_dev_private_key), \
     TEST_DECL_GROUP("tls13", test_tls13_ticket_psk_modes), \
@@ -449,6 +466,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_sigalgs_compiled_levels), \
     TEST_DECL_GROUP("tls13", test_tls13_pq_sigalgs_not_offered_in_tls12), \
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_tls12_client_cert_rejected), \
+    TEST_DECL_GROUP("tls13", test_tls13_certificate_chain_fragment_retry), \
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_max_fragment), \
     TEST_DECL_GROUP("tls13", test_tls13_psk_cb_no_cipher_name), \
     TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_offered), \

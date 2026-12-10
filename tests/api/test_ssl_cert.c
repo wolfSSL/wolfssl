@@ -7894,3 +7894,66 @@ int test_ssl_cert_decision_coverage(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_RSA) && MAX_CHAIN_DEPTH >= 3 && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
+/* The Apple trust test deliberately unloads the wolfSSL CA cache. */
+#define TEST_INTERMEDIATE_CA_CACHE_REUSE
+static int chainCAsAdded;
+
+static void count_chain_ca(unsigned char* der, int size, int type)
+{
+    (void)der;
+    (void)size;
+    if (type == WOLFSSL_CHAIN_CA)
+        chainCAsAdded++;
+}
+#endif
+
+int test_intermediate_ca_cache_reuse(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_INTERMEDIATE_CA_CACHE_REUSE
+    struct test_memio_ctx io;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    int rounds = 2;
+    int round;
+
+#if !defined(OPENSSL_EXTRA) && !defined(OPENSSL_EXTRA_X509_SMALL)
+    /* Native verification also checks the presented chain length on cache hits. */
+    rounds++;
+#endif
+
+    for (round = 0; round < rounds && EXPECT_SUCCESS(); round++) {
+        WOLFSSL *client = NULL, *server = NULL;
+        if (round == 2)
+            wolfSSL_CTX_set_verify_depth(ctx_c, 2);
+        XMEMSET(&io, 0, sizeof(io));
+        ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &client, &server,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        chainCAsAdded = 0;
+        if (EXPECT_SUCCESS()) {
+            wolfSSL_CTX_SetCACb(ctx_c, count_chain_ca);
+            wolfSSL_set_verify(client, WOLFSSL_VERIFY_PEER, NULL);
+        }
+        ExpectIntEQ(wolfSSL_use_certificate_chain_file_format(server,
+            "certs/intermediate/server-chain.der", WOLFSSL_FILETYPE_ASN1),
+            WOLFSSL_SUCCESS);
+        if (round == 2) {
+            ExpectIntEQ(test_memio_do_handshake(client, server, 20, NULL), -1);
+            ExpectIntEQ(client->error, WC_NO_ERR_TRACE(MAX_CHAIN_ERROR));
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(client, server, 20, NULL), 0);
+            ExpectIntEQ(wolfSSL_session_reused(client), 0);
+        }
+        ExpectIntEQ(chainCAsAdded, round == 0 ? 2 : 0);
+        wolfSSL_free(client);
+        wolfSSL_free(server);
+    }
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}

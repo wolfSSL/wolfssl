@@ -1509,19 +1509,8 @@ int test_tls13_tlsx_parse_unknown_ext_msgtype(void)
     return EXPECT_RESULT();
 }
 
-/* wolfSSL_accept_TLSv13()'s DTLS 1.3 ECH guard (src/tls13.c :18409):
- *
- *   if (!ssl->options.disableECH && ssl->ctx->echConfigs != NULL)
- *       -> BAD_STATE_E, "ECH configs set but ECH is not supported with DTLS"
- *
- * Every DTLS 1.3 server in the group either has no ECH config at all or has
- * disabled it, so the true row -- a server holding a config that refuses the
- * connection before the first record is read -- never existed. Two rounds
- * with the same setup, differing only in whether the config is live:
- *
- *   round 1  config present, live   -> BAD_STATE_E before reading anything
- *   round 0  config present, off    -> handshake completes (guard false)
- */
+/* Both accept entry points reject an enabled ECH configuration on DTLS
+ * before consuming the ClientHello. */
 int test_tls13_feat_accept_dtls_ech_guard(void)
 {
     EXPECT_DECLS;
@@ -1530,35 +1519,47 @@ int test_tls13_feat_accept_dtls_ech_guard(void)
     !defined(NO_RSA) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
     static const char pubName[] = "public.example.com";
-    WOLFSSL_CTX *ctx_c = NULL;
-    WOLFSSL_CTX *ctx_s = NULL;
-    WOLFSSL *ssl_c = NULL;
-    WOLFSSL *ssl_s = NULL;
-    struct test_memio_ctx test_ctx;
-    int round;
+    static const struct {
+        int (*accept)(WOLFSSL*);
+        byte configured;
+        byte enabled;
+    } cases[] = {
+        { wolfSSL_accept,        1, 1 },
+        { wolfSSL_accept,        1, 0 },
+        { wolfSSL_accept_TLSv13, 1, 1 },
+        { wolfSSL_accept_TLSv13, 1, 0 },
+        { wolfSSL_accept_TLSv13, 0, 1 }
+    };
+    size_t i;
 
-    for (round = 1; round >= 0 && EXPECT_SUCCESS(); round--) {
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        int helloSz;
+
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
             &ssl_s, wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
         wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
 
-        /* The server holds an ECH config in both rounds. */
-        ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
-            WOLFSSL_SUCCESS);
-        if (round == 0)
-            wolfSSL_SetEchEnable(ssl_s, 0);
-
-        if (round == 1) {
-            /* CH1 out; the server refuses before reading it. */
-            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
-            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
-                WOLFSSL_ERROR_WANT_READ);
-            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        if (cases[i].configured) {
+            ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+                WOLFSSL_SUCCESS);
+        }
+        wolfSSL_SetEchEnable(ssl_s, cases[i].enabled);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        helloSz = test_ctx.s_len;
+        ExpectIntGT(helloSz, 0);
+        ExpectIntEQ(cases[i].accept(ssl_s), -1);
+        if (cases[i].configured && cases[i].enabled) {
             ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
                 WC_NO_ERR_TRACE(BAD_STATE_E));
+            ExpectIntEQ(test_ctx.s_len, helloSz);
         }
         else {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
             ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
         }
 
@@ -1566,10 +1567,6 @@ int test_tls13_feat_accept_dtls_ech_guard(void)
         wolfSSL_free(ssl_s);
         wolfSSL_CTX_free(ctx_c);
         wolfSSL_CTX_free(ctx_s);
-        ssl_c = NULL;
-        ssl_s = NULL;
-        ctx_c = NULL;
-        ctx_s = NULL;
     }
 #endif
     return EXPECT_RESULT();

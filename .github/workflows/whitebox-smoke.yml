@@ -66,6 +66,15 @@ jobs:
         # before building (headers declare some APIs unconditionally).
         run: python3 tests/api/check-api-guards.py origin/${{ github.base_ref || 'master' }}
 
+      - name: Exercise native TLS and DTLS coverage cases
+        shell: bash
+        run: |
+          ./tests/unit.test -test_private_key_callbacks \
+            -test_intermediate_ca_cache_reuse -test_tls13_hrr_server_suite \
+            | tee "$RUNNER_TEMP/tls-smoke.log"
+          # A skipped or missing case must not pass this smoke check.
+          grep -q 'Failed/Skipped/Passed/All: 0/0/3/3$' "$RUNNER_TEMP/tls-smoke.log"
+
       - name: Run white-box smoke
         # Match gcc used for smoke-expected.txt (clang builds six extra TUs).
         env:
