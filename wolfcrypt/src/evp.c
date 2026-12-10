@@ -10091,6 +10091,22 @@ static int PopulateRSAEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey)
                     XFREE(keyBuf, pkey->heap, DYNAMIC_TYPE_DER);
                     pkey->pkey.ptr = (char*)derBuf;
                     pkey->pkey_sz  = (int)pkcs8Sz;
+                    if (ret > 0) {
+                        word32 hdrIdx = 0;
+                        word32 hdrAlg = 0;
+                        /* Locate the header in the DER just built. */
+                        ret = ToTraditionalInline_ex(derBuf, &hdrIdx, sz,
+                            &hdrAlg);
+                        if (ret >= 0) {
+                            pkey->pkcs8HeaderSz = (word16)hdrIdx;
+                        }
+                    }
+                    if (ret < 0) {
+                        ForceZero(derBuf, pkcs8Sz);
+                        XFREE(derBuf, pkey->heap, DYNAMIC_TYPE_DER);
+                        pkey->pkey.ptr = NULL;
+                        pkey->pkey_sz = 0;
+                    }
                 }
                 else {
                     /* The encoding is abandoned but keyBuf stays on the pkey,
@@ -10584,7 +10600,16 @@ static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key)
                 derBuf = (byte*)XMALLOC((size_t)derSz, pkey->heap,
                     DYNAMIC_TYPE_OPENSSL);
                 if (derBuf) {
-                    if (wc_EccKeyToPKCS8(ecc, derBuf, &derSzOut) >= 0) {
+                    word32 hdrIdx = 0;
+                    word32 hdrAlg = 0;
+                    /* Encode key as PKCS#8. */
+                    if (wc_EccKeyToPKCS8(ecc, derBuf, &derSzOut) < 0) {
+                        XFREE(derBuf, pkey->heap, DYNAMIC_TYPE_OPENSSL);
+                        derBuf = NULL;
+                    }
+                    /* Locate the PKCS#8 header in the DER just built. */
+                    else if (ToTraditionalInline_ex(derBuf, &hdrIdx, derSzOut,
+                                 &hdrAlg) >= 0) {
                         derSz = (int)derSzOut;
                         if (pkey->pkey.ptr) {
                             /* The outgoing buffer can hold a private key
@@ -10598,12 +10623,18 @@ static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key)
                         }
                         pkey->pkey_sz = (int)derSz;
                         pkey->pkey.ptr = (char*)derBuf;
-                        pkey->pkcs8HeaderSz = key->pkcs8HeaderSz;
+                        /* The header size of the DER just built, not the one
+                         * the EC key carried in: key->pkcs8HeaderSz can be
+                         * larger than this encoding and would then point past
+                         * the key material. */
+                        pkey->pkcs8HeaderSz = (word16)hdrIdx;
                         pkey->isPriv = 1;
                         pkey->isRaw = 0;
                         return WOLFSSL_SUCCESS;
                     }
                     else {
+                        /* The buffer can hold a private key encoding. */
+                        ForceZero(derBuf, (word32)derSz);
                         XFREE(derBuf, pkey->heap, DYNAMIC_TYPE_OPENSSL);
                         derBuf = NULL;
                     }
@@ -10731,6 +10762,8 @@ static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key)
 int wolfSSL_EVP_PKEY_set1_EC_KEY(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_EC_KEY *key)
 {
 #ifdef HAVE_ECC
+    int ret;
+
     WOLFSSL_ENTER("wolfSSL_EVP_PKEY_set1_EC_KEY");
     if (pkey == NULL || key == NULL)
         return WOLFSSL_FAILURE;
@@ -10742,7 +10775,20 @@ int wolfSSL_EVP_PKEY_set1_EC_KEY(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_EC_KEY *key)
     pkey->ecc    = key;
     pkey->ownEcc = 1; /* pkey needs to call free on key */
     pkey->type   = WC_EVP_PKEY_EC;
-    return ECC_populate_EVP_PKEY(pkey, key);
+    ret = ECC_populate_EVP_PKEY(pkey, key);
+    if (ret != WOLFSSL_SUCCESS) {
+        /* Free stale buffer from old key. */
+        if (pkey->pkey.ptr != NULL) {
+            if (pkey->pkey_sz > 0) {
+                ForceZero(pkey->pkey.ptr, (word32)pkey->pkey_sz);
+            }
+            XFREE(pkey->pkey.ptr, pkey->heap, DYNAMIC_TYPE_OPENSSL);
+        }
+        pkey->pkey.ptr = NULL;
+        pkey->pkey_sz = 0;
+        pkey->pkcs8HeaderSz = 0;
+    }
+    return ret;
 #else
     (void)pkey;
     (void)key;
