@@ -301,6 +301,31 @@ This library provides single precision (SP) integer math functions.
     #define FREE_SP_INT(n, h) WC_DO_NOTHING
 #endif
 
+/* FREE_SP_INT_ZERO: Zeroize and free an 'sp_int' variable. */
+#if (defined(WOLFSSL_SMALL_STACK) || defined(SP_ALLOC)) && \
+    !defined(WOLFSSL_SP_NO_MALLOC)
+    #define FREE_SP_INT_ZERO(n, h)                  \
+    do {                                            \
+        if ((n) != NULL) {                          \
+            ForceZero(n, MP_INT_SIZEOF((n)->size)); \
+            XFREE(n, h, DYNAMIC_TYPE_BIGINT);       \
+        }                                           \
+    }                                               \
+    while (0)
+#elif defined(WOLFSSL_SP_DYN_STACK)
+    #define FREE_SP_INT_ZERO(n, h)     \
+    do {                               \
+        ForceZero(n##d, sizeof(n##d)); \
+    }                                  \
+    while (0)
+#else
+    #define FREE_SP_INT_ZERO(n, h) \
+    do {                           \
+        ForceZero(n, sizeof(n));   \
+    }                              \
+    while (0)
+#endif
+
 
 /* Declare a variable that will be assigned a value on XMALLOC. */
 #define DECL_DYN_SP_INT_ARRAY(n, s, c)               \
@@ -408,6 +433,16 @@ do {                                            \
 }                                               \
 while (0)
 
+/* Zeroize and free data variable that was dynamically allocated. */
+#define FREE_DYN_SP_INT_ARRAY_ZERO(n, c, h)                         \
+do {                                                                \
+    if (n##d != NULL) {                                             \
+        ForceZero(n##d, MP_INT_SIZEOF((n)[0]->size) * (size_t)(c)); \
+        XFREE(n##d, h, DYNAMIC_TYPE_BIGINT);                        \
+    }                                                               \
+}                                                                   \
+while (0)
+
 /* FREE_SP_INT_ARRAY: Free an array of 'sp_int'. */
 #if (defined(WOLFSSL_SMALL_STACK) || defined(SP_ALLOC)) && \
     !defined(WOLFSSL_SP_NO_MALLOC)
@@ -416,6 +451,20 @@ while (0)
 #else
     /* Nothing to do as data declared on stack. */
     #define FREE_SP_INT_ARRAY(n, h) WC_DO_NOTHING
+#endif
+
+/* FREE_SP_INT_ARRAY_ZERO: Zeroize and free an array of 'sp_int'. */
+#if (defined(WOLFSSL_SMALL_STACK) || defined(SP_ALLOC)) && \
+    !defined(WOLFSSL_SP_NO_MALLOC)
+    #define FREE_SP_INT_ARRAY_ZERO(n, c, h)     \
+        FREE_DYN_SP_INT_ARRAY_ZERO(n, c, h)
+#else
+    /* Data declared on stack - zeroize all of it. */
+    #define FREE_SP_INT_ARRAY_ZERO(n, c, h) \
+    do {                                    \
+        ForceZero(n##d, sizeof(n##d));      \
+    }                                       \
+    while (0)
 #endif
 
 
@@ -12829,7 +12878,7 @@ static int _sp_invmod_div(const sp_int* a, const sp_int* m, sp_int* x,
 #endif
     DECL_SP_INT(d, m->used + 1);
 
-    ALLOC_SP_INT(d, m->used + 1, err, NULL);
+    ALLOC_SP_INT_SIZE(d, m->used + 1, err, NULL);
     if (err == MP_OKAY) {
         err = sp_init_size(d, (sp_size_t)(m->used + 1U));
     }
@@ -12944,7 +12993,7 @@ static int _sp_invmod_div(const sp_int* a, const sp_int* m, sp_int* x,
     }
 #endif
 
-    FREE_SP_INT(d, NULL);
+    FREE_SP_INT_ZERO(d, NULL);
     return err;
 }
 #endif
@@ -12976,7 +13025,7 @@ static int _sp_invmod(const sp_int* a, const sp_int* m, sp_int* r)
      *  - x1 one word longer than twice modulus used
      */
     ALLOC_SP_INT_ARRAY(t, m->used + 1U, 3, err, NULL);
-    ALLOC_SP_INT(c, 2 * m->used + 1, err, NULL);
+    ALLOC_SP_INT_SIZE(c, 2 * m->used + 1, err, NULL);
     if (err == MP_OKAY) {
         u = t[0];
         v = t[1];
@@ -13050,8 +13099,8 @@ static int _sp_invmod(const sp_int* a, const sp_int* m, sp_int* r)
         }
     }
 
-    FREE_SP_INT(c, NULL);
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ZERO(c, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 3, NULL);
     return err;
 }
 
@@ -13334,9 +13383,9 @@ static int _sp_invmod_mont_ct(const sp_int* a, const sp_int* m, sp_int* r,
     }
 
 #ifndef WOLFSSL_SP_NO_MALLOC
-    FREE_DYN_SP_INT_ARRAY(pre, NULL);
+    FREE_DYN_SP_INT_ARRAY_ZERO(pre, CT_INV_MOD_PRE_CNT + 2, NULL);
 #else
-    FREE_SP_INT_ARRAY(pre, NULL);
+    FREE_SP_INT_ARRAY_ZERO(pre, CT_INV_MOD_PRE_CNT + 2, NULL);
 #endif
     return err;
 }
@@ -13683,7 +13732,11 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
         _sp_copy(t[1], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+#ifdef WC_NO_CACHE_RESISTANT
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
+#else
+    FREE_SP_INT_ARRAY_ZERO(t, 3, NULL);
+#endif
     return err;
 }
 
@@ -13785,7 +13838,7 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
         err = sp_copy(t[0], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 4, NULL);
     return err;
 }
 
@@ -14052,7 +14105,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         _sp_copy(t[1], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 4, NULL);
     return err;
 }
 
@@ -14185,7 +14238,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         err = sp_copy(t[0], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 4, NULL);
     return err;
 }
 
@@ -14420,7 +14473,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         _sp_copy(tr, r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, preCnt + 1, NULL);
     return err;
 }
 
@@ -14566,7 +14619,7 @@ static int _sp_exptmod_base_2_ct(const sp_int* e, int bits, const sp_int* m,
         _sp_copy(tr, r);
     }
 
-    FREE_SP_INT_ARRAY(d, NULL);
+    FREE_SP_INT_ARRAY_ZERO(d, 2, NULL);
     return err;
 }
 #endif /* !WC_NO_HARDEN && !WC_NO_MODEXP_TIMING_RESISTANT */
@@ -14635,7 +14688,7 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
     ALLOC_SP_INT_ARRAY(d, m->used * 2U + 1U, 2, err, NULL);
 #else
     /* Allocate sp_int for temporary result. */
-    ALLOC_SP_INT(tr, m->used * 2U + 1U, err, NULL);
+    ALLOC_SP_INT_SIZE(tr, m->used * 2U + 1U, err, NULL);
 #endif
     if (err == MP_OKAY) {
     #ifndef WC_NO_HARDEN
@@ -14783,9 +14836,9 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
 #endif
 
 #ifndef WC_NO_HARDEN
-    FREE_SP_INT_ARRAY(d, NULL);
+    FREE_SP_INT_ARRAY_ZERO(d, 2, NULL);
 #else
-    FREE_SP_INT(tr, NULL);
+    FREE_SP_INT_ZERO(tr, NULL);
 #endif
     return err;
 }
@@ -15342,9 +15395,9 @@ static int _sp_exptmod_nct(const sp_int* b, const sp_int* e, const sp_int* m,
     }
 
 #ifndef WOLFSSL_SP_NO_MALLOC
-    FREE_DYN_SP_INT_ARRAY(t, NULL);
+    FREE_DYN_SP_INT_ARRAY_ZERO(t, (size_t)preCnt + 2, NULL);
 #else
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, (size_t)preCnt + 2, NULL);
 #endif
     return err;
 }
@@ -15454,7 +15507,7 @@ static int _sp_exptmod_nct(const sp_int* b, const sp_int* e, const sp_int* m,
         _sp_copy(t[0], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
     return err;
 }
 #endif /* WOLFSSL_SP_FAST_NCT_EXPTMOD || !WOLFSSL_SP_SMALL */
@@ -20819,7 +20872,7 @@ static WC_INLINE int _sp_gcd(const sp_int* a, const sp_int* b, sp_int* r)
         _sp_copy(u, r);
     }
 
-    FREE_SP_INT_ARRAY(d, NULL);
+    FREE_SP_INT_ARRAY_ZERO(d, 3, NULL);
 
     return err;
 }
@@ -20953,7 +21006,7 @@ static int _sp_lcm(const sp_int* a, const sp_int* b, sp_int* r)
         }
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
     return err;
 }
 

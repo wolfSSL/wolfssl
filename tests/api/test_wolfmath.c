@@ -134,6 +134,243 @@ int test_mp_cond_copy(void)
 } /* End test_mp_cond_copy */
 
 /*
+ * Testing that mp_cond_swap_ct() swaps the signs along with the values.
+ */
+int test_mp_cond_swap_ct_sign(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(WOLFSSL_PUBLIC_MP) && \
+    (defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH) || \
+     (defined(WOLFSSL_SP_INT_NEGATIVE) && defined(ECC_TIMING_RESISTANT) && \
+      !defined(WC_NO_CACHE_RESISTANT)))
+    mp_int a;
+    mp_int b;
+    mp_int negOne;
+    mp_int two;
+
+    XMEMSET(&a, 0, sizeof(mp_int));
+    XMEMSET(&b, 0, sizeof(mp_int));
+    XMEMSET(&negOne, 0, sizeof(mp_int));
+    XMEMSET(&two, 0, sizeof(mp_int));
+
+    ExpectIntEQ(mp_init_multi(&a, &b, &negOne, &two, NULL, NULL), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&negOne, "-1", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_set(&two, 2), MP_OKAY);
+    ExpectIntEQ(mp_copy(&negOne, &a), MP_OKAY);
+    ExpectIntEQ(mp_copy(&two, &b), MP_OKAY);
+
+    ExpectIntEQ(mp_cond_swap_ct(&a, &b, 1, 0), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&a, &negOne), MP_EQ);
+    ExpectIntEQ(mp_cmp(&b, &two), MP_EQ);
+    ExpectTrue(mp_isneg(&a));
+    ExpectFalse(mp_isneg(&b));
+
+    ExpectIntEQ(mp_cond_swap_ct(&a, &b, 1, 1), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&a, &two), MP_EQ);
+    ExpectIntEQ(mp_cmp(&b, &negOne), MP_EQ);
+    ExpectFalse(mp_isneg(&a));
+    ExpectTrue(mp_isneg(&b));
+
+    ExpectIntEQ(mp_cond_swap_ct(&a, &b, 1, 1), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&a, &negOne), MP_EQ);
+    ExpectIntEQ(mp_cmp(&b, &two), MP_EQ);
+
+    mp_clear(&two);
+    mp_clear(&negOne);
+    mp_clear(&b);
+    mp_clear(&a);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_cond_swap_ct_sign */
+
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_SMALL_STACK) && \
+    !defined(WOLFSSL_SP_NO_MALLOC) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WC_NO_HARDEN) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && (SP_INT_BITS >= 1280) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC)
+#define TEST_MP_EXPTMOD_WIPE
+#define MP_EXPT_TRACK_MAX 16
+static void*       mp_expt_ptr[MP_EXPT_TRACK_MAX];
+static size_t      mp_expt_sz[MP_EXPT_TRACK_MAX];
+static const byte* mp_expt_needle;
+static size_t      mp_expt_needle_sz;
+static int         mp_expt_found;
+
+/* Count the freed buffers that still hold the needle. */
+static void mp_expt_untrack(void* p)
+{
+    int i;
+    size_t j;
+
+    for (i = 0; i < MP_EXPT_TRACK_MAX; i++) {
+        if ((p != NULL) && (mp_expt_ptr[i] == p)) {
+            for (j = 0; j + mp_expt_needle_sz <= mp_expt_sz[i];
+                 j += sizeof(sp_int_digit)) {
+                if (XMEMCMP((byte*)p + j, mp_expt_needle,
+                        mp_expt_needle_sz) == 0) {
+                    mp_expt_found++;
+                    break;
+                }
+            }
+            mp_expt_ptr[i] = NULL;
+            break;
+        }
+    }
+}
+
+static void* mp_expt_malloc(size_t sz)
+{
+    int i;
+    void* p = malloc(sz);
+
+    for (i = 0; (p != NULL) && (i < MP_EXPT_TRACK_MAX); i++) {
+        if (mp_expt_ptr[i] == NULL) {
+            mp_expt_ptr[i] = p;
+            mp_expt_sz[i] = sz;
+            break;
+        }
+    }
+    return p;
+}
+
+static void mp_expt_free(void* p)
+{
+    mp_expt_untrack(p);
+    free(p);
+}
+
+static void* mp_expt_realloc(void* p, size_t sz)
+{
+    mp_expt_untrack(p);
+    return realloc(p, sz);
+}
+
+#define MP_WIPE_EXPTMOD         0
+#define MP_WIPE_EXPTMOD_NCT     1
+#define MP_WIPE_INVMOD          2
+#define MP_WIPE_INVMOD_MONT_CT  3
+
+static int mp_wipe_op(int op, mp_int* a, mp_int* b, mp_int* m, mp_int* r)
+{
+    int ret = WC_NO_ERR_TRACE(MP_VAL);
+#ifdef HAVE_ECC
+    mp_digit mp = 0;
+#endif
+
+    switch (op) {
+        case MP_WIPE_EXPTMOD:
+            ret = mp_exptmod(a, b, m, r);
+            break;
+        case MP_WIPE_EXPTMOD_NCT:
+            ret = mp_exptmod_nct(a, b, m, r);
+            break;
+        case MP_WIPE_INVMOD:
+            ret = mp_invmod(a, m, r);
+            break;
+    #ifdef HAVE_ECC
+        case MP_WIPE_INVMOD_MONT_CT:
+            ret = mp_montgomery_setup(m, &mp);
+            if (ret == MP_OKAY) {
+                ret = mp_invmod_mont_ct(a, m, r, mp);
+            }
+            break;
+    #endif
+        default:
+            break;
+    }
+    return ret;
+}
+
+/* Perform the operation with the tracking allocators and check that no freed
+ * buffer holds the result. */
+static int mp_wipe_run(int op, mp_int* a, mp_int* b, mp_int* m)
+{
+    EXPECT_DECLS;
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    mp_int expect;
+    mp_int r;
+
+    XMEMSET(&expect, 0, sizeof(mp_int));
+    XMEMSET(&r, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init_multi(&expect, &r, NULL, NULL, NULL, NULL), MP_OKAY);
+    ExpectIntEQ(mp_wipe_op(op, a, b, m, &expect), MP_OKAY);
+    ExpectIntGT(expect.used, 1);
+
+    XMEMSET(mp_expt_ptr, 0, sizeof(mp_expt_ptr));
+    mp_expt_needle = (const byte*)expect.dp;
+    mp_expt_needle_sz = expect.used * sizeof(sp_int_digit);
+    mp_expt_found = 0;
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
+    ExpectIntEQ(wolfSSL_SetAllocators(mp_expt_malloc, mp_expt_free,
+        mp_expt_realloc), 0);
+    ExpectIntEQ(mp_wipe_op(op, a, b, m, &r), MP_OKAY);
+    (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+
+    ExpectIntEQ(mp_cmp(&r, &expect), MP_EQ);
+    ExpectIntEQ(mp_expt_found, 0);
+
+    mp_forcezero(&r);
+    mp_forcezero(&expect);
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * Testing that modular exponentiation and inversion wipe their working
+ * buffers, which hold the result, before freeing them.
+ */
+int test_mp_exptmod_wipe(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_MP_EXPTMOD_WIPE
+    mp_int b;
+    mp_int e;
+    mp_int m;
+    mp_int two;
+    byte   val[80];
+
+    XMEMSET(&b, 0, sizeof(mp_int));
+    XMEMSET(&e, 0, sizeof(mp_int));
+    XMEMSET(&m, 0, sizeof(mp_int));
+    XMEMSET(&two, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init_multi(&b, &e, &m, &two, NULL, NULL), MP_OKAY);
+    ExpectIntEQ(mp_set(&two, 2), MP_OKAY);
+
+    XMEMSET(val, 0x5A, sizeof(val));
+    val[sizeof(val) - 2] = 0x5B;
+    ExpectIntEQ(mp_read_unsigned_bin(&b, val, sizeof(val) - 1), MP_OKAY);
+    XMEMSET(val, 0xA7, sizeof(val));
+    ExpectIntEQ(mp_read_unsigned_bin(&e, val, sizeof(val)), MP_OKAY);
+    /* A 640-bit modulus has no size specific implementation. Odd uses the
+     * Montgomery form exponentiation and even the generic one. */
+    XMEMSET(val, 0xC3, sizeof(val));
+    val[sizeof(val) - 1] = 0xC5;
+    ExpectIntEQ(mp_read_unsigned_bin(&m, val, sizeof(val)), MP_OKAY);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD, &b, &e, &m), TEST_SUCCESS);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD, &two, &e, &m), TEST_SUCCESS);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD_NCT, &b, &e, &m), TEST_SUCCESS);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_INVMOD, &b, NULL, &m), TEST_SUCCESS);
+#ifdef HAVE_ECC
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_INVMOD_MONT_CT, &b, NULL, &m),
+        TEST_SUCCESS);
+#endif
+    val[sizeof(val) - 1] = 0xC4;
+    ExpectIntEQ(mp_read_unsigned_bin(&m, val, sizeof(val)), MP_OKAY);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD, &b, &e, &m), TEST_SUCCESS);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_INVMOD, &b, NULL, &m), TEST_SUCCESS);
+
+    mp_clear(&two);
+    mp_clear(&m);
+    mp_clear(&e);
+    mp_clear(&b);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_exptmod_wipe */
+
+/*
  * Testing heap-math mp_addmod_ct, mp_submod_ct and mp_div_2_mod_ct against
  * the variable-time versions, with short operands and the ecc.c aliasing.
  */

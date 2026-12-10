@@ -5491,6 +5491,140 @@ int test_wc_ecc_mulmod_zero(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_mulmod_zero */
 
+#if defined(TEST_ECC_MULMOD_ZERO) && defined(ECC_SHAMIR)
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 521
+    #define TEST_ECC_WIDE_P521
+#endif
+#if defined(HAVE_ECC_KOBLITZ) && ECC_MIN_KEY_SZ <= 256
+    #define TEST_ECC_WIDE_K256
+#endif
+#if defined(HAVE_ECC_BRAINPOOL) && ECC_MIN_KEY_SZ <= 256
+    #define TEST_ECC_WIDE_BP256
+#endif
+#if defined(FP_ECC) && (defined(HAVE_ECC112) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 112 && defined(HAVE_ECC_SECPR2) && \
+    defined(HAVE_ECC_KOBLITZ)
+    #define TEST_ECC_WIDE_112
+#endif
+#endif
+
+#if defined(TEST_ECC_WIDE_P521) || defined(TEST_ECC_WIDE_K256) || \
+    defined(TEST_ECC_WIDE_BP256) || defined(TEST_ECC_WIDE_112)
+/* Calculate (5 + n * 2^16)G + (7 + n * 2^16)(2G) with ecc_mul2add() a few
+ * times so that, with FP_ECC, the fixed point tables are used. Each result must
+ * be 19G. When the curve can't be told from its prime the calls that use the
+ * tables fail instead. */
+static int test_ecc_mul2add_wide(int curveId, int ambiguous)
+{
+    EXPECT_DECLS;
+    const ecc_set_type* dp = NULL;
+    ecc_key     base;
+    ecc_key     curve;
+    ecc_point*  b = NULL;
+    ecc_point*  r = NULL;
+    ecc_point*  expect = NULL;
+    mp_int      order;
+    mp_int      k;
+    mp_int      wideA;
+    mp_int      wideB;
+    int         i;
+    int         ret = 0;
+
+    XMEMSET(&base, 0, sizeof(ecc_key));
+    XMEMSET(&curve, 0, sizeof(ecc_key));
+    XMEMSET(&order, 0, sizeof(mp_int));
+    XMEMSET(&k, 0, sizeof(mp_int));
+    XMEMSET(&wideA, 0, sizeof(mp_int));
+    XMEMSET(&wideB, 0, sizeof(mp_int));
+
+    test_ecc_fp_reset();
+
+    ExpectNotNull(dp = wc_ecc_get_curve_params(wc_ecc_get_curve_idx(curveId)));
+    ExpectIntEQ(wc_ecc_init(&base), 0);
+    ExpectIntEQ(wc_ecc_init(&curve), 0);
+    ExpectIntEQ(mp_init_multi(&order, &k, &wideA, &wideB, NULL, NULL), 0);
+    ExpectNotNull(b = wc_ecc_new_point());
+    ExpectNotNull(r = wc_ecc_new_point());
+    ExpectNotNull(expect = wc_ecc_new_point());
+
+    if (dp != NULL) {
+        ExpectIntEQ(wc_ecc_import_raw_ex(&base, dp->Gx, dp->Gy, NULL,
+            curveId), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&curve, dp->Af, dp->prime, NULL,
+            curveId), 0);
+        ExpectIntEQ(mp_read_radix(&order, dp->order, MP_RADIX_HEX), 0);
+    }
+    ExpectIntEQ(mp_mul_2d(&order, 16, &wideA), 0);
+    ExpectIntEQ(mp_add_d(&wideA, 5, &wideA), 0);
+    ExpectIntEQ(mp_mul_2d(&order, 16, &wideB), 0);
+    ExpectIntEQ(mp_add_d(&wideB, 7, &wideB), 0);
+    ExpectIntGT(mp_unsigned_bin_size(&wideA),
+        mp_unsigned_bin_size(curve.pubkey.y));
+    ExpectIntEQ(mp_set(&k, 2), 0);
+    ExpectIntEQ(wc_ecc_mulmod(&k, &base.pubkey, b, curve.pubkey.x,
+        curve.pubkey.y, 1), 0);
+    ExpectIntEQ(mp_set(&k, 19), 0);
+    ExpectIntEQ(wc_ecc_mulmod(&k, &base.pubkey, expect, curve.pubkey.x,
+        curve.pubkey.y, 1), 0);
+
+    for (i = 0; (EXPECT_SUCCESS()) && (i < 3); i++) {
+        ret = ecc_mul2add(&base.pubkey, &wideA, b, &wideB, r, curve.pubkey.x,
+            curve.pubkey.y, NULL);
+        if (ret == 0) {
+            ExpectIntEQ(wc_ecc_cmp_point(r, expect), MP_EQ);
+        }
+        else if (ambiguous) {
+            ExpectIntEQ(ret, WC_NO_ERR_TRACE(ECC_BAD_ARG_E));
+        }
+        else {
+            ExpectIntEQ(ret, 0);
+        }
+    }
+    if (ambiguous) {
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(ECC_BAD_ARG_E));
+    }
+
+    wc_ecc_del_point(expect);
+    wc_ecc_del_point(r);
+    wc_ecc_del_point(b);
+    mp_free(&wideB);
+    mp_free(&wideA);
+    mp_free(&k);
+    mp_free(&order);
+    wc_ecc_free(&curve);
+    wc_ecc_free(&base);
+
+    test_ecc_fp_reset();
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * Testing that ecc_mul2add() reduces a scalar wider than the prime by the
+ * order of the point's curve, including once the fixed point tables are in
+ * use.
+ */
+int test_wc_ecc_mul2add_wide_scalar(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_WIDE_P521
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP521R1, 0), TEST_SUCCESS);
+#endif
+#ifdef TEST_ECC_WIDE_K256
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP256K1, 0), TEST_SUCCESS);
+#endif
+#ifdef TEST_ECC_WIDE_BP256
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_BRAINPOOLP256R1, 0), TEST_SUCCESS);
+#endif
+#ifdef TEST_ECC_WIDE_112
+    /* secp112r1 and secp112r2 share a prime but not an order. */
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP112R1, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP112R2, 1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_mul2add_wide_scalar */
+
 #if defined(HAVE_ECC) && defined(WOLFSSL_PUBLIC_MP) && \
     defined(WOLFSSL_PUBLIC_ECC_ADD_DBL) && \
     !defined(NO_ECC256) && !defined(NO_ECC_SECP) && \
