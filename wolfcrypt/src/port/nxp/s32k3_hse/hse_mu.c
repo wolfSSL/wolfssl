@@ -634,36 +634,43 @@ unsigned int wc_HSE_IsInitialized(void)
     return s_hseInitialized;
 }
 
-unsigned int wc_HSE_Init(void)
+/* Replaces legacy out-of-tree wc_HSE_Init() (which returned 1/0): returns 0
+ * on success or a negative wolfCrypt error (WC_HW_E, BAD_MUTEX_E). */
+int wc_HSE_TransportInit(void)
 {
-    unsigned int ok = 0U;
+    int ret;
 
     /* Lock-free fast path once initialized. */
     if (s_hseInitialized) {
-        return 1U;
+        return 0;
     }
     if (wolfSSL_CryptHwMutexLock() != 0) {
-        return 0U;
+        return BAD_MUTEX_E;
     }
     if (s_hseInitialized) {
-        ok = 1U;
+        wolfSSL_CryptHwMutexUnLock();
+        return 0;
     }
-    else if (WC_HSE_WAIT_STATUS_BIT(0, WC_HSE_STATUS_INIT_OK,
-                                    WC_HSE_INIT_TIMEOUT) == 0) {
-        if (WC_HSE_INIT_MU_MUTEXES() == 0) {
-            wc_HSE_DisableAllMuInterrupts();
-            WC_HSE_MU_RX_INIT();
-            WC_HSE_MEMORY_BARRIER();
-            s_hseInitialized = 1U;
-            ok = 1U;
-        }
+    if (WC_HSE_WAIT_STATUS_BIT(0, WC_HSE_STATUS_INIT_OK,
+                               WC_HSE_INIT_TIMEOUT) != 0) {
+        wolfSSL_CryptHwMutexUnLock();
+        return WC_HW_E;
     }
-
+    ret = WC_HSE_INIT_MU_MUTEXES();
+    if (ret != 0) {
+        wolfSSL_CryptHwMutexUnLock();
+        return BAD_MUTEX_E;
+    }
+    wc_HSE_DisableAllMuInterrupts();
+    WC_HSE_MU_RX_INIT();
+    WC_HSE_MEMORY_BARRIER();
+    s_hseInitialized = 1U;
     wolfSSL_CryptHwMutexUnLock();
-    return ok;
+    return 0;
 }
 
-void wc_HSE_DeInit(void)
+/* Replaces legacy out-of-tree wc_HSE_DeInit(). */
+void wc_HSE_TransportDeInit(void)
 {
     if (wolfSSL_CryptHwMutexLock() != 0) {
         return;

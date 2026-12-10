@@ -108,13 +108,15 @@ static wc_HSE_FlightCounter_t s_channel_flight_count[WC_HSE_NUM_MU_INSTANCES];
 #ifdef WOLFSSL_S32K3_DEBUG_TICKETS
 static uint32_t wc_HSE_DebugReadTicket(const wc_HSE_TicketLock_t* locks,
                                        uint8_t muInstance);
-static void     wc_HSE_ResetTicketLock(wc_HSE_TicketLock_t *lock,
-                                       uint32_t value);
 static void     wc_HSE_ProbeChannelSaturation(uint8_t muInstance);
 #endif
+static void   wc_HSE_ResetTicketLock(wc_HSE_TicketLock_t *lock,
+                                     uint32_t value);
 static int    wc_HSE_LockOrBarrier(uint8_t muInstance);
 static void   wc_HSE_ReclaimChannel(uint8_t mu, int8_t ch);
 static void   wc_HSE_TicketRetireHeadLocked(wc_HSE_TicketLock_t* tl);
+static void   wc_HSE_TicketCancelOrRetireLocked(wc_HSE_TicketLock_t* tl,
+                                                uint32_t my_ticket);
 static int    wc_HSE_WaitForTicketTurn(uint8_t muInstance,
                                        wc_HSE_TicketLock_t* tl,
                                        uint32_t my_ticket,
@@ -150,6 +152,16 @@ int wc_HSE_InitMuMutexes(void)
             }
             return ret;
         }
+    }
+    for (i = 0; i < WC_HSE_NUM_MU_INSTANCES; i++) {
+        wc_HSE_ResetTicketLock(&s_channel_locks[i], 0U);
+        wc_HSE_ResetTicketLock(&s_stream_locks[i], 0U);
+        XMEMSET((void*)s_channel_claims[i].claims, 0,
+                sizeof(s_channel_claims[i].claims));
+        XMEMSET((void*)s_stream_claims[i].claims, 0,
+                sizeof(s_stream_claims[i].claims));
+        s_rr_off[i][WC_HSE_POOL_STREAM]  = 0U;
+        s_rr_off[i][WC_HSE_POOL_CHANNEL] = 0U;
     }
     s_mu_mutex_init = 1;
     return 0;
@@ -314,14 +326,6 @@ static uint32_t wc_HSE_DebugReadTicket(const wc_HSE_TicketLock_t* locks,
     return locks[muInstance].next_ticket;
 }
 
-static void wc_HSE_ResetTicketLock(wc_HSE_TicketLock_t *lock, uint32_t value)
-{
-    lock->next_ticket    = value;
-    lock->now_serving    = value;
-    lock->cancelled_mask = 0ULL;
-    return;
-}
-
 static void wc_HSE_ProbeChannelSaturation(uint8_t muInstance)
 {
     int8_t scan_ch;
@@ -338,6 +342,14 @@ static void wc_HSE_ProbeChannelSaturation(uint8_t muInstance)
     return;
 }
 #endif /* WOLFSSL_S32K3_DEBUG_TICKETS */
+
+static void wc_HSE_ResetTicketLock(wc_HSE_TicketLock_t *lock, uint32_t value)
+{
+    lock->next_ticket    = value;
+    lock->now_serving    = value;
+    lock->cancelled_mask = 0ULL;
+    return;
+}
 
 static int wc_HSE_LockOrBarrier(uint8_t muInstance)
 {
@@ -389,6 +401,20 @@ static void wc_HSE_TicketRetireHeadLocked(wc_HSE_TicketLock_t* tl)
     return;
 }
 
+/* Caller holds s_mu_mutex[muInstance]. Retire head if our ticket reached
+ * now_serving, otherwise mark it cancelled so the head retires past it. */
+static void wc_HSE_TicketCancelOrRetireLocked(wc_HSE_TicketLock_t* tl,
+                                              uint32_t my_ticket)
+{
+    if (WC_HSE_TICKET_IS_TURN(tl, my_ticket)) {
+        wc_HSE_TicketRetireHeadLocked(tl);
+    }
+    else {
+        WC_HSE_TICKET_CANCEL(tl, my_ticket);
+    }
+    return;
+}
+
 /* Spin-yield until my_ticket reaches head of queue, counting queue residence
  * toward WC_HSE_MU_TIMEOUT (*waitCountOut). Returns 0 with s_mu_mutex held;
  * on timeout/error unlocks and returns WC_HW_E or BAD_MUTEX_E. */
@@ -421,10 +447,16 @@ static int wc_HSE_WaitForTicketTurn(uint8_t muInstance,
         return WC_HW_E;
     }
 
-    /* Broken mutex: wait (bounded) for our ticket to reach head so we can
-     * retire it without stranding later waiters, without hanging forever. */
+    /* Mutex lock failed on final poll: retry lock to cancel/retire cleanly on
+     * a transient failure, or retire at head under barriers if persistently
+     * broken (bounded so we never hang forever). */
     WC_HSE_MEMORY_BARRIER();
     for (waitCount = 0; waitCount < WC_HSE_MU_TIMEOUT; waitCount++) {
+        if (WC_HSE_MU_LOCK_OK(muInstance)) {
+            wc_HSE_TicketCancelOrRetireLocked(tl, my_ticket);
+            WC_HSE_MU_UNLOCK(muInstance);
+            return BAD_MUTEX_E;
+        }
         if (WC_HSE_TICKET_IS_TURN(tl, my_ticket)) {
             wc_HSE_TicketRetireHeadLocked(tl);
             WC_HSE_MEMORY_BARRIER();

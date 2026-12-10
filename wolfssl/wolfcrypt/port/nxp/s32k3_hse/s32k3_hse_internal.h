@@ -150,7 +150,13 @@ WC_HSE_LOCAL uint8_t* wc_HSE_BounceAcquire(uint8_t muInstance, int8_t channel,
                                            uint32_t size, void* heap,
                                            uint32_t* outCleanSize);
 #ifdef WC_HSE_NO_ALLOC
-#define WC_HSE_STATIC_BOUNCE_SIZE      64U
+#ifndef WC_HSE_STATIC_BOUNCE_SIZE
+    #define WC_HSE_STATIC_BOUNCE_SIZE  64U
+#endif
+#if ((WC_HSE_STATIC_BOUNCE_SIZE) < WC_HSE_CACHE_LINE_BYTES) || \
+    (((WC_HSE_STATIC_BOUNCE_SIZE) % WC_HSE_CACHE_LINE_BYTES) != 0U)
+    #error "WC_HSE_STATIC_BOUNCE_SIZE must be a non-zero multiple of 32"
+#endif
 #define WC_HSE_BOUNCE_ABANDON_SZ(sz)   WC_HSE_STATIC_BOUNCE_SIZE
 #if (WC_HSE_STATIC_BOUNCE_SIZE < WC_HSE_RNG_MAX_SIZE)
     #define WC_HSE_BOUNCE_MAX_CHUNK    WC_HSE_STATIC_BOUNCE_SIZE

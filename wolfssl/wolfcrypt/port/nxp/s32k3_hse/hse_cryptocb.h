@@ -50,10 +50,11 @@ extern "C" {
 #if (defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC)) && \
     !defined(WOLFSSL_S32K3_HSE_LIFECYCLE_DECLARED)
 #define WOLFSSL_S32K3_HSE_LIFECYCLE_DECLARED
-/* Bring up / tear down S32K3 HSE transport (BSP-free declarations for
- * wolfCrypt_Init() / wolfCrypt_Cleanup() in wc_port.c). */
-WC_HSE_API unsigned int wc_HSE_Init(void);
-WC_HSE_API void wc_HSE_DeInit(void);
+/* Bring up / tear down S32K3 HSE transport (BSP-free declarations). Replaces
+ * legacy out-of-tree wc_HSE_Init()/wc_HSE_DeInit(): wc_HSE_TransportInit()
+ * returns 0 on success or a negative wolfCrypt error (WC_HW_E, BAD_MUTEX_E). */
+WC_HSE_API int wc_HSE_TransportInit(void);
+WC_HSE_API void wc_HSE_TransportDeInit(void);
 WC_HSE_API unsigned int wc_HSE_IsInitialized(void);
 #endif /* (BUILDING_WOLFSSL || WC_HSE_PUBLIC) && !LIFECYCLE_DECLARED */
 

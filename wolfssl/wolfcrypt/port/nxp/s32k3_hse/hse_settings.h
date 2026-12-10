@@ -63,13 +63,6 @@
     #define WOLF_CRYPTO_CB_CMD
 #endif
 
-/* Free notifications (WC_ALGO_TYPE_FREE) reserved so stateful HSE backends
- * can release per-object device state at teardown (returns
- * CRYPTOCB_UNAVAILABLE for RNG-only builds). */
-#ifndef WOLF_CRYPTO_CB_FREE
-    #define WOLF_CRYPTO_CB_FREE
-#endif
-
 /* Enable HW mutex for port (required in multi-threaded builds). */
 #ifndef WOLFSSL_CRYPT_HW_MUTEX
     #define WOLFSSL_CRYPT_HW_MUTEX 1
@@ -82,44 +75,17 @@
     #define WC_HSE_CACHE_LINE_BYTES     32U
 #endif
 
-/* Align static-memory buckets to the D-cache line size so bucket headers and
- * DMA payloads sit on separate cache lines without +36 B over-allocation.
- * Under SESSION_CERTS without OPENSSL_EXTRA/WOLFSSL_CERT_EXT, round wolfSSL's
- * default LARGEST_MEM_BUCKET (23440 = 16 mod 32) up to 23456 (32B aligned). */
-#if defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WC_HSE_DISABLE_CACHE_MANAGEMENT) && \
-    !defined(WOLFSSL_STATIC_ALIGN)
-    #define WOLFSSL_STATIC_ALIGN        32
-    #if defined(SESSION_CERTS) && !defined(OPENSSL_EXTRA) && \
-        !defined(WOLFSSL_CERT_EXT) && !defined(LARGEST_MEM_BUCKET)
-        #define LARGEST_MEM_BUCKET      23456
-    #endif
-#endif
-
 /* S32K3 Specific Settings */
 #ifdef WOLFSSL_S32K3
 
-/* Reserved for future streaming hash/cipher backends (single-stream). */
-#ifndef SINGLE_STREAM_HSE
-    #define SINGLE_STREAM_HSE
-#endif
-
-/* Printf Configuration (macro-only; prototypes live in settings.h after
- * visibility.h so assembly files and C++ builds stay clean). */
-#ifdef WOLFSSL_S32K3_PRINTF
-    #undef WOLFSSL_S32K3_PRINTF
-    #define WOLFSSL_S32K3_PRINTF
-    #ifndef XPRINTF
-        #define XPRINTF wc_s32k3_printf
-    #endif
-#endif
-
 /* Optional user XYIELD() hook for HSE wait loops (no-op in hse_mu.c if unset).
  * On mixed-priority RTOSes, use a sleeping yield (vTaskDelay(1) / k_msleep(1))
- * and set HSE_MU_TIMEOUT / WC_HSE_MU_IRQ_TIMEOUT in ticks (see README.md). */
+ * and set HSE_INIT_TIMEOUT / HSE_MU_TIMEOUT / WC_HSE_MU_IRQ_TIMEOUT in ticks
+ * (see README.md). */
 
-/* S32K3_DEBUG_VERBOSE - Enable all debug macros (needs WOLFSSL_S32K3_PRINTF) */
-#if defined(S32K3_DEBUG_VERBOSE) && defined(WOLFSSL_S32K3_PRINTF)
+/* S32K3_DEBUG_VERBOSE - Enable all port debug trace flags (requires
+ * DEBUG_WOLFSSL for WOLFSSL_MSG_EX output). */
+#ifdef S32K3_DEBUG_VERBOSE
     #ifndef WOLFSSL_S32K3_DEBUG_CRYPTOCB
         #define WOLFSSL_S32K3_DEBUG_CRYPTOCB
     #endif
@@ -165,16 +131,10 @@
  * Algorithm Selection Logic - END
  * ===========================================================================*/
 
-/* Optional vendor extension umbrella header for out-of-tree settings.
- * Auto-detected via __has_include() when present on the include path, or
- * selected explicitly via WC_S32K3_HSE_EXT_HEADER on legacy C89
- * preprocessors. */
+/* Optional vendor extension umbrella header for out-of-tree settings (explicit
+ * opt-in via WC_S32K3_HSE_EXT_HEADER only). */
 #ifdef WC_S32K3_HSE_EXT_HEADER
     #include WC_S32K3_HSE_EXT_HEADER
-#elif defined(__has_include)
-    #if __has_include("wc_s32k3_hse_ext.h")
-        #include "wc_s32k3_hse_ext.h"
-    #endif
 #endif
 
 /* =============================================================================
@@ -197,23 +157,8 @@
     #error "WC_HSE_ZERO_COPY_ENABLED requires both DMA_REACHABLE_BASE and _END"
 #endif
 
-/* RTC support (macro-only; prototypes live in s32k3_hse_port.h). Enables
- * WOLFSSL_USER_CURRTIME for benchmarks; does NOT auto-wire XTIME because the
- * 32-bit RTC is an uptime counter (~37.3 h wrap), not calendar time. */
-#ifdef WOLFSSL_S32K3_RTC
-    #undef WOLFSSL_S32K3_RTC
-    #define WOLFSSL_S32K3_RTC
-
-    #ifndef RTC0_INST
-        #define RTC0_INST               0U      /* RTC instance 0 */
-    #endif
-    #ifndef WC_S32K3_RTC_CLOCK_HZ
-        #define WC_S32K3_RTC_CLOCK_HZ   32000UL /* 32 kHz SIRC */
-    #endif
-
-    #ifndef WOLFSSL_USER_CURRTIME
-        #define WOLFSSL_USER_CURRTIME
-    #endif
+#if defined(WC_HSE_RNG_DIRECT_ZERO_COPY) && !defined(WC_HSE_ZERO_COPY_ENABLED)
+    #error "WC_HSE_RNG_DIRECT_ZERO_COPY requires WC_HSE_DMA_REACHABLE_BASE/_END"
 #endif
 
 #endif /* WOLFSSL_S32K3 */
@@ -229,7 +174,11 @@
 
 /* ============================================================
  * Per-tuple CryptoCB devIds for runtime RNG class / MU selection
- * (RNG: 6 tuples = 3 classes x 2 MUs)
+ * (RNG: 6 tuples = 3 classes x 2 MUs).
+ * By default only the umbrella WOLFSSL_S32_DEVID (1 CryptoCB slot, using the
+ * compile-time WC_DEFAULT_RNG_DEVID) is registered. Define
+ * WOLFSSL_S32K3_RNG_MULTI_DEVID to also register the 6 child devIds below for
+ * runtime per-WC_RNG (class, MU) selection (7 CryptoCB slots total).
  * Each `#ifndef`-guarded so the integer can be overridden in
  * user_settings.h if the default value collides. */
 #ifndef WOLFSSL_S32K3_DEVID_RNG_DRG3_MU0
@@ -258,16 +207,6 @@
     (WOLFSSL_S32_DEVID == WOLFSSL_S32K3_DEVID_RNG_PTG3_MU0) || \
     (WOLFSSL_S32_DEVID == WOLFSSL_S32K3_DEVID_RNG_PTG3_MU1)
     #error "WOLFSSL_S32_DEVID must not collide with WOLFSSL_S32K3_DEVID_RNG_*"
-#endif
-
-/* CryptoCB table size: 1 umbrella + 6 RNG children = 7 slots, plus headroom
- * for future HSE devices and wolfCrypt's nested-registration test (9 free). */
-#ifndef MAX_CRYPTO_DEVID_CALLBACKS
-    #define MAX_CRYPTO_DEVID_CALLBACKS 16
-#endif
-
-#ifndef USE_WOLF_STRCASECMP
-    #define USE_WOLF_STRCASECMP
 #endif
 
 #endif /* WOLFSSL_S32 */
