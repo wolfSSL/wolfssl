@@ -27,6 +27,7 @@
 int test_wolfSSL_X509_check_private_key(void);
 int test_wolfSSL_X509_check_private_key_mldsa(void);
 int test_wolfSSL_X509_verify(void);
+int test_wolfSSL_X509_verify_RsaPssKeyParams(void);
 int test_wolfSSL_X509_verify_mldsa_cross_level(void);
 int test_wolfSSL_X509_verify_mldsa_privkey_pkey(void);
 int test_wolfSSL_X509_sign(void);
@@ -38,6 +39,8 @@ int test_wolfSSL_make_cert(void);
     TEST_DECL_GROUP("ossl_x509_crypto",                                        \
         test_wolfSSL_X509_check_private_key_mldsa),                            \
     TEST_DECL_GROUP("ossl_x509_crypto", test_wolfSSL_X509_verify),             \
+    TEST_DECL_GROUP("ossl_x509_crypto",                                        \
+        test_wolfSSL_X509_verify_RsaPssKeyParams),                             \
     TEST_DECL_GROUP("ossl_x509_crypto",                                        \
         test_wolfSSL_X509_verify_mldsa_cross_level),                           \
     TEST_DECL_GROUP("ossl_x509_crypto",                                        \

@@ -4608,8 +4608,9 @@ end:
 
 #if defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA)
 static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
-        WOLFSSL_CERT_MANAGER* cm, const byte* pubKey, word32 pubKeySz,
-        int pubKeyOID, int req, const byte** caKey, word32* caKeySz)
+        WOLFSSL_CERT_MANAGER* cm, Signer* signer, const byte* pubKey,
+        word32 pubKeySz, int pubKeyOID, int req, const byte** caKey,
+        word32* caKeySz)
 {
 #if !defined(WOLFSSL_SMALL_STACK) || defined(WOLFSSL_NO_MALLOC)
     SignatureCtx  sigCtx[1];
@@ -4617,7 +4618,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     SignatureCtx* sigCtx;
 #endif
     byte          hash[KEYID_SIZE];
-    Signer*       ca = NULL;
+    Signer*       ca = signer;
     word32        idx = 0;
     int           len;
     word32        tbsCertIdx = 0;
@@ -4642,6 +4643,11 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     if (caKey != NULL) {
         *caKey = NULL;
         *caKeySz = 0;
+    }
+    if (signer != NULL) {
+        pubKey = signer->publicKey;
+        pubKeySz = signer->pubKeySize;
+        pubKeyOID = (int)signer->keyOID;
     }
 
     if (cert == NULL) {
@@ -4937,6 +4943,9 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     }
 
     if (ret == 0) {
+        if (ca != NULL) {
+            SIG_CTX_SET_KEY_PSS(sigCtx, ca);
+        }
         if (pubKey != NULL) {
             ret = ConfirmSignature(sigCtx, cert + tbsCertIdx,
                 sigIndex - tbsCertIdx, pubKey, pubKeySz, pubKeyOID,
@@ -9109,6 +9118,7 @@ static int DecodeBasicOcspResponse(byte* source, word32* ioIndex,
            return BAD_OCSP_RESPONDER;
 #endif
         InitSignatureCtx(&sigCtx, heap, INVALID_DEVID);
+        SIG_CTX_SET_KEY_PSS(&sigCtx, ca);
 
         /* ConfirmSignature is blocking here */
         sigValid = ConfirmSignature(&sigCtx, resp->response,
