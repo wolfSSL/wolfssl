@@ -29,6 +29,9 @@
  *     Enabled by --enable-faultharden. Covers the software signer only: a
  *     signature made by a device (SE050, crypto callback) uses the key the
  *     device holds and is that device's responsibility.
+ *   WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG                              Default: OFF
+ *     Compile out the check that a streaming verify is finished with the
+ *     signature R it was started with.
  */
 
 #define WC_FIPS_LL_CRYPTO
@@ -1232,7 +1235,7 @@ int wc_ed25519_verify_msg_init(const byte* sig, word32 sigLen, ed25519_key* key,
     ret = ed25519_verify_msg_init_with_sha(sig, sigLen, key, &key->sha,
                                         type, context, contextLen);
     if (ret == 0) {
-#ifdef WOLFSSL_EDDSA_CHECK_STREAM_SIG
+#ifndef WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG
         XMEMCPY(key->sha_stream_r, sig, ED25519_SIG_SIZE/2);
 #endif
         key->sha_stream_open = 1;
@@ -1261,7 +1264,7 @@ int wc_ed25519_verify_msg_final(const byte* sig, word32 sigLen, int* res,
     if (key->sha_stream_open == 0)
         return BAD_STATE_E;
     key->sha_stream_open = 0;
-#ifdef WOLFSSL_EDDSA_CHECK_STREAM_SIG
+#ifndef WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG
     /* the hash covers the R given to init, not this one */
     if (ConstantCompare(sig, key->sha_stream_r, ED25519_SIG_SIZE/2) != 0)
         return BAD_STATE_E;

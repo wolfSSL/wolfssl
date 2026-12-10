@@ -1706,7 +1706,7 @@ int test_wc_Ed448FeatureCoverage(void)
         0), 0);
     sig[0] ^= 0xFF;
     verify = 1;
-#ifdef WOLFSSL_EDDSA_CHECK_STREAM_SIG
+#ifndef WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG
     ExpectIntEQ(wc_ed448_verify_msg_final(sig, sizeof(sig), &verify, &key),
         WC_NO_ERR_TRACE(BAD_STATE_E));
 #else

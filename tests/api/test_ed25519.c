@@ -1335,7 +1335,7 @@ int test_wc_ed25519_verify_streaming(void)
     XMEMCPY(badSig, sig, sizeof(badSig));
     badSig[0] ^= 0xFF;
     verify_ok = 1;
-#ifdef WOLFSSL_EDDSA_CHECK_STREAM_SIG
+#ifndef WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG
     ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
         &verify_ok, &key), WC_NO_ERR_TRACE(BAD_STATE_E));
 #else

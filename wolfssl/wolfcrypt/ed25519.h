@@ -122,7 +122,7 @@ struct ed25519_key {
     int  labelLen;
 #endif
 #if defined(WOLFSSL_ED25519_STREAMING_VERIFY) && \
-    defined(WOLFSSL_EDDSA_CHECK_STREAM_SIG)
+    !defined(WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG)
     byte sha_stream_r[ED25519_SIG_SIZE/2]; /* R hashed by verify init */
 #endif
 };
