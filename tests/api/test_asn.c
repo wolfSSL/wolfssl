@@ -7797,3 +7797,129 @@ int test_wc_MakeCertReq_custom_oid_size(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_ONLY_SHA256)
+    #if defined(TEST_SIGN_CERT_BOUNDS_ECC) && defined(HAVE_ECC_SIGN) && \
+        !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+        #define TEST_SIGNCERT_DEVID_ECC
+    #endif
+    #if defined(TEST_SIGN_CERT_BOUNDS_RSA) && \
+        !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+        !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLF_CRYPTO_CB_ONLY_RSA)
+        #define TEST_SIGNCERT_DEVID_RSA
+    #endif
+#endif
+
+#if defined(TEST_SIGNCERT_DEVID_ECC) || defined(TEST_SIGNCERT_DEVID_RSA)
+#include <wolfssl/wolfcrypt/cryptocb.h>
+
+#define TEST_SIGNCERT_HASH_DEVID 17
+static int signCertSha256DevCalls;
+
+static int test_SignCert_hash_devId_cb(int devId, wc_CryptoInfo* info,
+    void* ctx)
+{
+    (void)devId;
+    (void)ctx;
+    if ((info->algo_type == WC_ALGO_TYPE_HASH) &&
+            (info->hash.type == WC_HASH_TYPE_SHA256)) {
+        signCertSha256DevCalls++;
+    }
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+#endif
+
+/* Signing a certificate with an RSA or ECC key on a device hashes the body on
+ * that device too. */
+int test_wc_SignCert_hash_devId(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_SIGNCERT_DEVID_ECC) || defined(TEST_SIGNCERT_DEVID_RSA)
+    WC_RNG  rng;
+    Cert    cert;
+    byte*   der = NULL;
+    word32  idx;
+    int     ret;
+    int     rngInit = 0;
+#ifdef TEST_SIGNCERT_DEVID_RSA
+    RsaKey  rsaKey;
+    int     rsaInit = 0;
+#endif
+#ifdef TEST_SIGNCERT_DEVID_ECC
+    ecc_key eccKey;
+    int     eccInit = 0;
+#endif
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_SIGNCERT_HASH_DEVID,
+        test_SignCert_hash_devId_cb, NULL), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectNotNull(der = (byte*)XMALLOC(SIGN_CERT_SCRATCH_SZ, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+#ifdef TEST_SIGNCERT_DEVID_RSA
+    idx = 0;
+    XMEMSET(&rsaKey, 0, sizeof(rsaKey));
+    ExpectIntEQ(wc_InitRsaKey_ex(&rsaKey, HEAP_HINT, TEST_SIGNCERT_HASH_DEVID),
+        0);
+    if (EXPECT_SUCCESS()) rsaInit = 1;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &rsaKey,
+        sizeof_server_key_der_2048), 0);
+    ExpectIntGT(test_wc_SignCert_makeBody(&cert, &rsaKey, &rng, der,
+        SIGN_CERT_SCRATCH_SZ), 0);
+    signCertSha256DevCalls = 0;
+    ret = 0;
+    do {
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        ret = wc_AsyncWait(ret, &rsaKey.asyncDev, WC_ASYNC_FLAG_CALL_AGAIN);
+    #endif
+        if ((ret >= 0) && EXPECT_SUCCESS()) {
+            ret = wc_SignCert(cert.bodySz, cert.sigType, der,
+                SIGN_CERT_SCRATCH_SZ, &rsaKey, NULL, &rng);
+        }
+    } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
+    ExpectIntGT(ret, 0);
+    ExpectIntGT(signCertSha256DevCalls, 0);
+#endif
+
+#ifdef TEST_SIGNCERT_DEVID_ECC
+    idx = 0;
+    XMEMSET(&eccKey, 0, sizeof(eccKey));
+    ExpectIntEQ(wc_ecc_init_ex(&eccKey, HEAP_HINT, TEST_SIGNCERT_HASH_DEVID),
+        0);
+    if (EXPECT_SUCCESS()) eccInit = 1;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_key_der_256, &idx, &eccKey,
+        sizeof_ecc_key_der_256), 0);
+    ExpectIntGT(test_wc_SignCert_makeBodyEcc(&cert, &eccKey, &rng, der,
+        SIGN_CERT_SCRATCH_SZ), 0);
+    signCertSha256DevCalls = 0;
+    ret = 0;
+    do {
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        ret = wc_AsyncWait(ret, &eccKey.asyncDev, WC_ASYNC_FLAG_CALL_AGAIN);
+    #endif
+        if ((ret >= 0) && EXPECT_SUCCESS()) {
+            ret = wc_SignCert(cert.bodySz, cert.sigType, der,
+                SIGN_CERT_SCRATCH_SZ, NULL, &eccKey, &rng);
+        }
+    } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
+    ExpectIntGT(ret, 0);
+    ExpectIntGT(signCertSha256DevCalls, 0);
+#endif
+
+    XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#ifdef TEST_SIGNCERT_DEVID_ECC
+    if (eccInit)
+        wc_ecc_free(&eccKey);
+#endif
+#ifdef TEST_SIGNCERT_DEVID_RSA
+    if (rsaInit)
+        wc_FreeRsaKey(&rsaKey);
+#endif
+    if (rngInit)
+        wc_FreeRng(&rng);
+    wc_CryptoCb_UnRegisterDevice(TEST_SIGNCERT_HASH_DEVID);
+#endif
+    return EXPECT_RESULT();
+}

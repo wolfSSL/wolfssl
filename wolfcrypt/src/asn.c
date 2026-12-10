@@ -32173,7 +32173,7 @@ static int SetValidity(byte* before, byte* after, int daysValid)
 /* Forward declaration for internal use */
 static int MakeSignatureCb(CertSignCtx* certSignCtx, const byte* buf,
     word32 sz, byte* sig, word32 sigSz, int sigAlgoType, int keyType,
-    wc_SignCertCb signCb, void* signCtx, WC_RNG* rng, void* heap);
+    wc_SignCertCb signCb, void* signCtx, WC_RNG* rng, void* heap, int devId);
 #endif /* (!NO_RSA && !WOLFSSL_RSA_PUBLIC_ONLY && !WOLFSSL_RSA_VERIFY_ONLY) ||
         * (HAVE_ECC && HAVE_ECC_SIGN) || WOLFSSL_CERT_SIGN_CB */
 
@@ -32571,6 +32571,7 @@ static int MakeSignature(CertSignCtx* certSignCtx, const byte* buf, word32 sz,
     (defined(HAVE_ECC) && defined(HAVE_ECC_SIGN))
     if (rsaKey || eccKey) {
         InternalSignCtx signCtx;
+        int devId = INVALID_DEVID;
 
         /* Setup internal signing context */
         XMEMSET(&signCtx, 0, sizeof(signCtx));
@@ -32580,16 +32581,22 @@ static int MakeSignature(CertSignCtx* certSignCtx, const byte* buf, word32 sz,
         if (rsaKey) {
             signCtx.key = rsaKey;
             signCtx.keyType = RSA_TYPE;
+#if defined(WOLF_CRYPTO_CB) && !defined(NO_RSA)
+            devId = rsaKey->devId;
+#endif
         }
         else {
             signCtx.key = eccKey;
             signCtx.keyType = ECC_TYPE;
+#if defined(WOLF_CRYPTO_CB) && defined(HAVE_ECC)
+            devId = eccKey->devId;
+#endif
         }
 
         /* Use unified callback path */
         ret = MakeSignatureCb(certSignCtx, buf, sz, sig, sigSz,
                              (int)sigAlgoType, signCtx.keyType,
-                             InternalSignCb, &signCtx, rng, heap);
+                             InternalSignCb, &signCtx, rng, heap, devId);
         goto exit_ms;
     }
 #endif
@@ -33786,7 +33793,7 @@ int wc_MakeCertReq(Cert* cert, byte* derBuffer, word32 derSz,
  */
 static int MakeSignatureCb(CertSignCtx* certSignCtx, const byte* buf,
     word32 sz, byte* sig, word32 sigSz, int sigAlgoType, int keyType,
-    wc_SignCertCb signCb, void* signCtx, WC_RNG* rng, void* heap)
+    wc_SignCertCb signCb, void* signCtx, WC_RNG* rng, void* heap, int devId)
 {
     int ret = 0;
     word32 outLen;
@@ -33830,7 +33837,7 @@ static int MakeSignatureCb(CertSignCtx* certSignCtx, const byte* buf,
 #endif
         ret = HashForSignature(buf, sz, (word32)sigAlgoType, certSignCtx->digest,
                                &certSignCtx->typeH, &certSignCtx->digestSz, 0,
-                               NULL, INVALID_DEVID);
+                               NULL, devId);
         certSignCtx->state = CERTSIGN_STATE_ENCODE;
         if (ret != 0) {
             goto exit_ms;
@@ -34398,7 +34405,7 @@ int wc_SignCert_cb(int requestSz, int sType, byte* buf, word32 buffSz,
 
     sigSz = MakeSignatureCb(certSignCtx, buf, (word32)requestSz,
         certSignCtx->sig, sigCap, sType, keyType,
-        signCb, signCtx, rng, NULL);
+        signCb, signCtx, rng, NULL, INVALID_DEVID);
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     if (sigSz == WC_NO_ERR_TRACE(WC_PENDING_E)) {
