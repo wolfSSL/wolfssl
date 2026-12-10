@@ -108,7 +108,8 @@ void wolfSSL_X509_STORE_CTX_free(WOLFSSL_X509_STORE_CTX* ctx)
 
 #ifdef OPENSSL_EXTRA
 
-#ifdef WOLFSSL_SIGNER_DER_CERT
+#if (defined(SESSION_CERTS) && defined(KEEP_PEER_CERT)) || \
+    defined(WOLFSSL_SIGNER_DER_CERT)
 
 /* Decode a cert like the CertManager does, with its unknown extension
  * callback. */
@@ -214,7 +215,7 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
 
     return ret;
 }
-#endif /* WOLFSSL_SIGNER_DER_CERT */
+#endif /* (SESSION_CERTS && KEEP_PEER_CERT) || WOLFSSL_SIGNER_DER_CERT */
 
 WOLFSSL_X509_STORE_CTX* wolfSSL_X509_STORE_CTX_new(void)
 {

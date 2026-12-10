@@ -3148,7 +3148,7 @@ WOLFSSL_X509* wolfSSL_get_peer_certificate(WOLFSSL* ssl)
 #endif /* KEEP_PEER_CERT */
 
 /* NO_CERTS is part of the guard so that the declaration of
- * X509StoreCmIsIssuer() in src/ssl.c, its definition in src/x509_str.c and
+ * x509GetIssuerFromCM() in src/ssl.c, its definition in src/x509_str.c and
  * the call below all agree on when they exist. */
 #if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && !defined(NO_CERTS)
 /* Get the stack of the peer's certificates.
@@ -3347,6 +3347,50 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_set_peer_cert_chain(WOLFSSL* ssl)
 }
 
 #ifdef KEEP_PEER_CERT
+/* Push the chain of issuing CAs onto the stack.
+ *
+ * Each certificate's issuer is looked up in turn, stopping when no further
+ * issuer is known or the maximum chain depth is reached.
+ *
+ * @param [in]      cm  Certificate manager queried for each issuer.
+ * @param [in]      x   Certificate whose issuer is looked up first.
+ * @param [in, out] sk  Stack the issuers are pushed onto.
+ * @return  0 on success or when no issuer was found.
+ * @return  WOLFSSL_FATAL_ERROR when an issuer could not be pushed.
+ */
+static int PushCAx509Chain(WOLFSSL_CERT_MANAGER* cm,
+        WOLFSSL_X509 *x, WOLFSSL_STACK* sk)
+{
+    int ret = 0;
+    int i;
+
+    for (i = 0; (ret == 0) && (i < MAX_CHAIN_DEPTH); i++) {
+        WOLFSSL_X509* issuer = NULL;
+
+        /* No more issuers known - chain is as complete as it can be. */
+        if (x509GetIssuerFromCM(&issuer, cm, x) != WOLFSSL_SUCCESS) {
+            break;
+        }
+        if ((issuer->pubKey.buffer == NULL) ||
+                (CheckCertSignaturePubKey(x->derCert->buffer,
+                    x->derCert->length, cm->heap, issuer->pubKey.buffer,
+                    issuer->pubKey.length, (int)issuer->pubKeyOID) != 0)) {
+            wolfSSL_X509_free(issuer);
+            break;
+        }
+        if (wolfSSL_sk_X509_push(sk, issuer) <= 0) {
+            /* Not stored on the stack - dispose of it here. */
+            wolfSSL_X509_free(issuer);
+            ret = WOLFSSL_FATAL_ERROR;
+        }
+        else {
+            x = issuer;
+        }
+    }
+
+    return ret;
+}
+
 /* Verify callback for a chain the handshake verified. As the handshake, it
  * accepts the date and CA errors of a cert manager CA where that CA verifies
  * the cert below it. Any other error fails.
@@ -3430,10 +3474,20 @@ WOLF_STACK_OF(WOLFSSL_X509) *wolfSSL_get0_verified_chain(const WOLFSSL *ssl)
     }
 
     if (!err) {
-        /* The peer's certificates, its own first. */
+        /* The peer's certificate first, then its chain and the CA chain. */
         peerChain = CreatePeerCertChain((WOLFSSL*)ssl);
         if (peerChain == NULL) {
             WOLFSSL_MSG("wolfSSL_get_peer_cert_chain error");
+            err = 1;
+        }
+    }
+
+    if (!err) {
+        /* The CAs the handshake found above the peer's certs, as untrusted
+         * certs. They fill in a cert too big to keep in the session. */
+        SSL_CM_WARNING(ssl);
+        if (PushCAx509Chain(SSL_CM(ssl), wolfSSL_sk_X509_value(peerChain,
+                wolfSSL_sk_X509_num(peerChain) - 1), peerChain) != 0) {
             err = 1;
         }
     }
