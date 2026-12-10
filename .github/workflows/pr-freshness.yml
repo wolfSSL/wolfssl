@@ -5,7 +5,7 @@ name: PR freshness
 
 on:
   schedule:
-    - cron: '23 7,19 * * *'
+    - cron: '23 1,14 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
