@@ -263,6 +263,20 @@ EXTRA_DIST += wolfcrypt/src/port/ti/ti-aes.c \
               wolfcrypt/src/port/rpi_pico/pico.c \
               wolfcrypt/src/port/rpi_pico/README.md
 
+# Ship the s32k3_hse directory as one EXTRA_DIST entry to stay under Linux's
+# 128 KiB MAX_ARG_STRLEN limit on automake's distdir-am command line.
+# List individual files here for the new-file include.am detector.
+S32K3_HSE_DIST_FILES = \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_cryptocb.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_dma.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_mu_mt.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_mu_st.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_rng.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_rng_api.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_util.c
+EXTRA_DIST += wolfcrypt/src/port/nxp/s32k3_hse
+
 if BUILD_FIPS_V5
 EXTRA_DIST += wolfcrypt/src/port/arm/armv8-aes.c \
               wolfcrypt/src/port/arm/armv8-sha256.c \

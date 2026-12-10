@@ -111244,6 +111244,17 @@ static wc_test_ret_t cryptoCbBusyUnregisterTest(void)
         return WC_TEST_RET_ENC_NC;
     }
 
+#if defined(WOLFSSL_S32K3) && !defined(WOLFSSL_S32K3_AUTO_REGISTER)
+    /* Skip full wolfCrypt_Cleanup() when an application-registered S32K3 HSE
+     * device is active (default or custom devId), since wolfCrypt_Init() cannot
+     * restore it after cleanup. CRYPTOCB_BUSY_TEST_DEVID was already
+     * unregistered above. */
+    if (wc_CryptoCb_GetDevIdAtIndex(0) != INVALID_DEVID) {
+        printf("SKIPPING cryptoCbBusyUnregisterTest cleanup (S32K3 active)\n");
+        return 0;
+    }
+#endif
+
     testCtx.busy = 1;
     apiRet = wc_CryptoCb_RegisterDevice(CRYPTOCB_BUSY_TEST_DEVID,
                                      cryptoCbBusyTestCb, &testCtx);

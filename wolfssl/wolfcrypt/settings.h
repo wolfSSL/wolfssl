@@ -475,6 +475,13 @@
     #endif
 #endif
 
+/* NXP S32K3 HSE port: enable the crypto callback and map WC_USE_DEVID before
+ * the rest of settings.h and before the unmodified test and benchmark read it.
+ * This header is macro only and pulls in no BSP dependencies. */
+#if defined(WOLFSSL_S32K3)
+    #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_settings.h>
+#endif
+
 /* SE Manager context members are embedded in the public Aes, ecc_key and
  * wc_Sha* structs. Both SiLabs ports need them, so gate those members on this
  * umbrella rather than on either port's own macro. */
@@ -622,6 +629,22 @@
 #endif
 
 #include <wolfssl/wolfcrypt/visibility.h>
+
+#if defined(WOLFSSL_S32K3) && !defined(__ASSEMBLER__)
+    #ifdef WOLFSSL_S32K3_PRINTF
+        /* Blocking UART printf (max 255 chars, \n -> \r\n). Returns bytes sent,
+         * 0 on empty, or -1 on error (thread-safe after printf_init). */
+    #if defined(__GNUC__) || defined(__clang__)
+        WOLFSSL_API int wc_s32k3_printf(const char *fmt, ...)
+            __attribute__((__format__(__printf__, 1, 2)));
+    #else
+        WOLFSSL_API int wc_s32k3_printf(const char *fmt, ...);
+    #endif
+        /* Initialize the printf mutex. Unsynchronized check-then-init: call
+         * once at startup before starting RTOS tasks. */
+        WOLFSSL_API void wc_s32k3_printf_init(void);
+    #endif
+#endif
 
 /*------------------------------------------------------------*/
 #if (defined(WOLFSSL_FIPS_READY) || defined(WOLFSSL_FIPS_DEV)) && \
