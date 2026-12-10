@@ -58,6 +58,7 @@ int test_tls13_early_data_group_write_retry(void);
 int test_tls13_same_ch(void);
 int test_tls13_hrr_different_cs(void);
 int test_tls13_ch2_different_cs(void);
+int test_tls13_hrr_server_suite(void);
 int test_tls13_sg_missing(void);
 int test_tls13_ks_missing(void);
 int test_tls13_duplicate_extension(void);
@@ -204,6 +205,7 @@ int test_tls13_pha_status_request(void);
 int test_tls13_x25519_keyshare_masks_reserved_bit(void);
 int test_tls13_is_init_finished_want_write(void);
 int test_tls13_cryptocb_async(void);
+int test_tls13_async_record_size(void);
 int test_tls13_ed25519_dev_private_key(void);
 int test_tls13_ed448_dev_private_key(void);
 int test_tls13_ticket_psk_modes(void);
@@ -278,6 +280,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_same_ch),               \
     TEST_DECL_GROUP("tls13", test_tls13_hrr_different_cs),      \
     TEST_DECL_GROUP("tls13", test_tls13_ch2_different_cs),      \
+    TEST_DECL_GROUP("tls13", test_tls13_hrr_server_suite),       \
     TEST_DECL_GROUP("tls13", test_tls13_sg_missing),            \
     TEST_DECL_GROUP("tls13", test_tls13_ks_missing),            \
     TEST_DECL_GROUP("tls13", test_tls13_duplicate_extension),   \
@@ -424,6 +427,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_x25519_keyshare_masks_reserved_bit), \
     TEST_DECL_GROUP("tls13", test_tls13_is_init_finished_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_cryptocb_async), \
+    TEST_DECL_GROUP("tls13", test_tls13_async_record_size), \
     TEST_DECL_GROUP("tls13", test_tls13_ed25519_dev_private_key), \
     TEST_DECL_GROUP("tls13", test_tls13_ed448_dev_private_key), \
     TEST_DECL_GROUP("tls13", test_tls13_ticket_psk_modes), \

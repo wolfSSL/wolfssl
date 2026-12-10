@@ -8388,6 +8388,100 @@ int test_tls13_ch2_different_cs(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
+#define TEST_TLS13_HRR_SERVER_SUITE
+typedef struct HrrServerSuite {
+    const char* name;
+    byte major;
+    byte minor;
+} HrrServerSuite;
+
+/* The client offers all the suites. Change only the server's allowed suite
+ * between the retry and the next ClientHello. */
+static int tls13_hrr_server_suite(method_provider client, method_provider server,
+    const HrrServerSuite* suite)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx io;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char received = 0;
+
+    XMEMSET(&io, 0, sizeof(io));
+    io.c_ciphers =
+#ifdef BUILD_TLS_SHA256_SHA256
+        "TLS13-SHA256-SHA256:"
+#endif
+        "TLS13-AES256-GCM-SHA384:TLS13-AES128-GCM-SHA256";
+    io.s_ciphers = "TLS13-AES256-GCM-SHA384";
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client, server), 0);
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_c->msgsReceived.got_hello_retry_request, 1);
+    ExpectIntEQ(ssl_c->options.hrrCipherSuite0, TLS13_BYTE);
+    ExpectIntEQ(ssl_c->options.hrrCipherSuite, TLS_AES_256_GCM_SHA384);
+
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite->name), WOLFSSL_SUCCESS);
+    if (suite->major != TLS13_BYTE || suite->minor != TLS_AES_256_GCM_SHA384) {
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            INVALID_PARAMETER);
+    }
+    else {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_write(ssl_s, "x", 1), 1);
+        ExpectIntEQ(wolfSSL_read(ssl_c, &received, 1), 1);
+        ExpectIntEQ(received, 'x');
+    }
+    ExpectIntEQ(ssl_s->options.cipherSuite0, suite->major);
+    ExpectIntEQ(ssl_s->options.cipherSuite, suite->minor);
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    if (EXPECT_SUCCESS() && ssl_s->options.dtls)
+        ExpectIntEQ(ssl_s->options.cookieGood, 1);
+#endif
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_hrr_server_suite(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_HRR_SERVER_SUITE
+    static const HrrServerSuite suites[] = {
+        { "TLS13-AES256-GCM-SHA384", TLS13_BYTE, TLS_AES_256_GCM_SHA384 },
+        { "TLS13-AES128-GCM-SHA256", TLS13_BYTE, TLS_AES_128_GCM_SHA256 },
+#ifdef BUILD_TLS_SHA256_SHA256
+        { "TLS13-SHA256-SHA256", ECC_BYTE, TLS_SHA256_SHA256 },
+#endif
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(suites); i++) {
+        ExpectIntEQ(tls13_hrr_server_suite(wolfTLSv1_3_client_method,
+            wolfTLSv1_3_server_method, &suites[i]), TEST_SUCCESS);
+#ifdef WOLFSSL_DTLS13
+        ExpectIntEQ(tls13_hrr_server_suite(wolfDTLSv1_3_client_method,
+            wolfDTLSv1_3_server_method, &suites[i]), TEST_SUCCESS);
+#endif
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
     defined(HAVE_ECC) && !defined(NO_FILESYSTEM)
 /* Called when writing. */
@@ -18330,6 +18424,90 @@ static int test_tls13_cryptocb_pend_one(int target, int mutual, int depth)
 }
 
 #endif /* guards */
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW) && defined(WC_ASYNC_ENABLE_AES) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && !defined(HAVE_CAVIUM) && \
+    !defined(HAVE_INTEL_QA) && WC_ASYNC_THRESH_AES_GCM <= MAX_RECORD_SIZE
+#define TEST_TLS13_ASYNC_RECORD_PROBE
+/* Size another record while the simulator is encrypting this one. */
+static int tls13_async_record_probe(method_provider client,
+    method_provider server)
+{
+    EXPECT_DECLS;
+    enum { PAYLOAD = WC_ASYNC_THRESH_AES_GCM > 128 ? WC_ASYNC_THRESH_AES_GCM :
+                                                     128 };
+    struct test_memio_ctx io;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    byte payload[PAYLOAD], received[PAYLOAD];
+    int devId = INVALID_DEVID;
+    int pending = 0, ret = 0, wireSize = 0, size = 0;
+    int i;
+
+    XMEMSET(&io, 0, sizeof(io));
+    io.c_ciphers = io.s_ciphers = "TLS13-AES128-GCM-SHA256";
+    ExpectIntEQ(wolfAsync_DevOpen(&devId), 0);
+    ExpectIntEQ(test_memio_setup(&io, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client, server), 0);
+    ExpectIntEQ(wolfSSL_SetDevId(ssl_c, devId), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 100, NULL), 0);
+    ExpectIntEQ(io.s_len, 0);
+    ExpectIntGT(size = wolfSSL_GetMaxOutputSize(ssl_c), 0);
+    /* With a high simulator threshold, a DTLS MTU may fit only records
+     * that the device completes synchronously. */
+    if (EXPECT_SUCCESS() && size < WC_ASYNC_THRESH_AES_GCM)
+        goto out;
+    if (size > PAYLOAD)
+        size = PAYLOAD;
+    ExpectIntGT(wireSize = wolfSSL_GetOutputSize(ssl_c, size), size);
+    for (i = 0; i < size; i++)
+        payload[i] = (byte)i;
+    for (i = 0; EXPECT_SUCCESS() && i < 100; i++) {
+        ret = wolfSSL_write(ssl_c, payload, size);
+        if (ret > 0)
+            break;
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, ret), WC_PENDING_E);
+        ExpectIntEQ(io.s_len, 0);
+        ExpectIntEQ(ssl_c->options.buildArgs13Set, 1);
+        /* Force the size probe to visit the builder while the AES-GCM
+         * device owns the record. A probe cannot restart the encryption. */
+        ssl_c->recordSzOverhead = 0;
+        ExpectIntEQ(wolfSSL_GetOutputSize(ssl_c, size - 1), wireSize - 1);
+        ExpectIntEQ(ssl_c->options.buildMsgState, BUILD_MSG_ENCRYPT);
+        ExpectIntGE(wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW), 0);
+        pending++;
+    }
+    ExpectIntGT(pending, 0);
+    ExpectIntEQ(ret, size);
+    ExpectIntEQ(ssl_c->options.buildArgs13Set, 0);
+    ExpectIntEQ(io.s_len, wireSize);
+    ExpectIntEQ(wolfSSL_read(ssl_s, received, size), size);
+    ExpectBufEQ(received, payload, size);
+
+out:
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfAsync_DevClose(&devId);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls13_async_record_size(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_ASYNC_RECORD_PROBE
+    ExpectIntEQ(tls13_async_record_probe(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method), TEST_SUCCESS);
+#ifdef WOLFSSL_DTLS13
+    ExpectIntEQ(tls13_async_record_probe(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
 
 /* Drive TLS 1.3 handshakes and application data with the poll-and-retry
  * loop while a crypto callback pends each matching request. */
