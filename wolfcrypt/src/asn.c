@@ -81,7 +81,8 @@ ASN Options:
     disable checking of https://www.rfc-editor.org/rfc/rfc6960#section-4.2.2.2.
  * WOLFSSL_SMALL_CERT_VERIFY: Verify the certificate signature without using
     DecodedCert. Doubles up on some code but allows smaller dynamic memory
-    usage.
+    usage. The alternative signature of a dual-alg certificate is still
+    verified with DecodedCert.
  * WOLFSSL_NO_OCSP_DATE_CHECK: Disable date checks for OCSP responses. This
     may be required when the system's real-time clock is not very accurate.
     It is recommended to enforce the nonce check instead if possible.
@@ -18687,12 +18688,6 @@ int ConfirmSignature(SignatureCtx* sigCtx,
 #endif
 
 #ifndef NO_ASN_CRYPT
-#ifdef WOLFSSL_ASYNC_CRYPT
-    if (sigCtx->state != SIG_STATE_BEGIN && sigCtx->keyOID != keyOID) {
-        ERROR_OUT(BAD_STATE_E, exit_cs);
-    }
-#endif
-
     switch (sigCtx->state) {
         case SIG_STATE_BEGIN:
         {
@@ -26549,13 +26544,65 @@ static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
         }
     }
 
-    if (ret != 0) {
+    if (ret == 0) {
+        WOLFSSL_MSG("Alt signature has been verified!");
+    }
+    else if (ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
         WOLFSSL_MSG("Confirm alternative signature failed");
         WOLFSSL_ERROR_VERBOSE(ret);
     }
-    else {
-        WOLFSSL_MSG("Alt signature has been verified!");
+    return ret;
+}
+
+/* The caller does not resume this check, so no PK callback is used and, in
+ * async builds, no device. */
+static int ConfirmAltSignatureNoResume(DecodedCert* cert)
+{
+    int ret;
+#ifdef WOLFSSL_ASYNC_CRYPT
+    int devId = cert->sigCtx.devId;
+#endif
+#ifdef HAVE_PK_CALLBACKS
+  #ifdef HAVE_ECC
+    wc_CallbackEccVerify pkCbEcc = cert->sigCtx.pkCbEcc;
+  #endif
+  #ifndef NO_RSA
+    wc_CallbackRsaVerify pkCbRsa = cert->sigCtx.pkCbRsa;
+  #endif
+#endif
+
+#ifdef WOLFSSL_ASYNC_CRYPT
+    cert->sigCtx.devId = INVALID_DEVID;
+#endif
+#ifdef HAVE_PK_CALLBACKS
+  #ifdef HAVE_ECC
+    cert->sigCtx.pkCbEcc = NULL;
+  #endif
+  #ifndef NO_RSA
+    cert->sigCtx.pkCbRsa = NULL;
+  #endif
+#endif
+    ret = ConfirmAltSignature(cert, cert->ca->sapkiDer, cert->ca->sapkiLen,
+            cert->ca->sapkiOID);
+#ifdef WOLFSSL_ASYNC_CRYPT
+    cert->sigCtx.devId = devId;
+#endif
+#ifdef HAVE_PK_CALLBACKS
+  #ifdef HAVE_ECC
+    cert->sigCtx.pkCbEcc = pkCbEcc;
+  #endif
+  #ifndef NO_RSA
+    cert->sigCtx.pkCbRsa = pkCbRsa;
+  #endif
+#endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+        FreeSignatureCtx(&cert->sigCtx);
+        XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);
+        cert->altPreTbs = NULL;
+        ret = ASN_SIG_CONFIRM_E;
     }
+#endif
     return ret;
 }
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
@@ -27372,25 +27419,10 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             #endif /* WOLFSSL_DUAL_ALG_CERTS */
             }
         #ifdef WOLFSSL_DUAL_ALG_CERTS
-            /* The caller checked the native signature only, and does not
-             * resume this check, so it is not offloaded. */
+            /* The caller checked the native signature only. */
             else if (verify == VERIFY_NAME) {
                 if ((ret == 0) || (ret == cert->badDate)) {
-                    int altRet;
-                    int devId = cert->sigCtx.devId;
-
-                    cert->sigCtx.devId = INVALID_DEVID;
-                    altRet = ConfirmAltSignature(cert, cert->ca->sapkiDer,
-                            cert->ca->sapkiLen, cert->ca->sapkiOID);
-                    cert->sigCtx.devId = devId;
-                #ifdef WOLFSSL_ASYNC_CRYPT
-                    if (altRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-                        FreeSignatureCtx(&cert->sigCtx);
-                        XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);
-                        cert->altPreTbs = NULL;
-                        altRet = ASN_SIG_CONFIRM_E;
-                    }
-                #endif
+                    int altRet = ConfirmAltSignatureNoResume(cert);
                     if (altRet != 0) {
                         return altRet;
                     }
@@ -27465,7 +27497,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             XMEMCMP(sigKey, cert->publicKey, cert->pubKeySize) == 0;
     }
     /* A CA_TYPE root whose AKID names its own key skips the verify. Under
-     * VERIFY_NAME the signature is checked outside this parse. */
+     * VERIFY_NAME the native signature is checked outside this parse. */
     else if (cert->selfIssued && verify != VERIFY_NAME &&
              (type != CA_TYPE || !cert->extAuthKeyIdSet ||
              XMEMCMP(cert->extAuthKeyId, cert->extSubjKeyId,

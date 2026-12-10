@@ -4333,7 +4333,8 @@ int wc_SetUnknownExtCallback32(DecodedCert* cert,
 
     \brief This function verifies the signature in the der form of an X.509
     certificate against a public key. The public key is expected to be the full
-    subject public key info in der form.
+    subject public key info in der form. Only the native signature of a
+    dual-algorithm certificate is verified.
 
     \return 0 Returned on success.
     \return Other negative values on failure.
