@@ -2143,7 +2143,7 @@ static void wb_parse_cert_relative_zero_serial(void)
      * zero serial is rejected. */
     wc_InitDecodedCert(&dc, root, rootSz, NULL);
     ret = ParseCertRelative(&dc, CERT_TYPE, NO_VERIFY, NULL, NULL);
-    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E),
             "self-signed CA as CERT_TYPE (both type operands false)");
     wc_FreeDecodedCert(&dc);
 }
