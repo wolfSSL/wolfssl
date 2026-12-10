@@ -2657,6 +2657,8 @@ WOLFSSL_ASN_API int AddSignature(byte* buf, int bodySz, const byte* sig, int sig
 WOLFSSL_LOCAL int ParseCertRelative(DecodedCert* cert, int type, int verify,
                                     WOLFSSL_CERT_MANAGER* cm,
                                     Signer *extraCa);
+WOLFSSL_LOCAL Signer* FindCertIssuerCA(DecodedCert* cert,
+                                       WOLFSSL_CERT_MANAGER* cm, int verify);
 WOLFSSL_LOCAL int ParseCertEx(DecodedCert* cert, int type, int verify,
                               WOLFSSL_CERT_MANAGER* cm, Signer* extraCa);
 WOLFSSL_LOCAL int DecodeToKey(DecodedCert* cert, int verify);

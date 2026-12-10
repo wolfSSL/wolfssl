@@ -153,14 +153,8 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
         ret = WOLFSSL_FATAL_ERROR;
     }
     else {
-    #ifndef NO_SKID
-        if (cert->extAuthKeyIdSet)
-            ca = GetCA(cm, cert->extAuthKeyId);
-        if (ca == NULL)
-            ca = GetCAByName(cm, cert->issuerHash);
-    #else /* NO_SKID */
-        ca = GetCA(cm, cert->issuerHash);
-    #endif /* NO SKID */
+        /* The CA that verification takes as issuer. */
+        ca = FindCertIssuerCA(cert, cm, VERIFY);
         /* A self-issued cert may be signed by another key. Only a CA with the
          * cert's own key is the cert itself. */
         if (ca != NULL && cert->selfIssued &&

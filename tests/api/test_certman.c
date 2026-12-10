@@ -6184,6 +6184,651 @@ int test_wolfSSL_trust_peer_cert_dates(void)
     return EXPECT_RESULT();
 }
 
+/* Issuers are found without the AKID: NO_SKID does not use it, and
+ * WOLFSSL_X509_TINY does not decode it unless WOLFSSL_X509_TINY_AKI is set. */
+#if defined(NO_SKID) || \
+    (defined(WOLFSSL_X509_TINY) && !defined(WOLFSSL_X509_TINY_AKI))
+    #define TEST_NO_AKID_LOOKUP
+#endif
+/* The CRL's AKID is always decoded and is matched against the CA's SKID.
+ * WOLFSSL_X509_TINY does not decode the SKID unless WOLFSSL_X509_TINY_SKI is
+ * set, and then uses the hash of the key, which these CAs' SKIDs are not. */
+#if defined(HAVE_CRL) && \
+    (!defined(WOLFSSL_X509_TINY) || defined(WOLFSSL_X509_TINY_SKI))
+    #define TEST_SHARED_SKID_CRL
+#endif
+
+/* Two CAs can share a Subject Key Identifier and differ in subject name, e.g.
+ * a root re-issued under a new name with the same key. Loading one must not
+ * make the cert manager drop the other, and a certificate must be checked
+ * against the CA that its issuer names, whatever the order the CAs were
+ * loaded in. (GitHub issue 12287) */
+int test_wolfSSL_CertManager_shared_skid(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && defined(HAVE_ECC) && \
+    !defined(NO_ECC256) && !defined(NO_SHA256) && \
+    (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA)) && \
+    ((!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) || \
+     defined(OPENSSL_EXTRA)) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
+    /* root-a and root-b: same key and SKID, different subject names.
+     * root-c: same SKID as root-a, different key. */
+    const char* rootA = "./certs/test/shared-skid/root-a-cert.pem";
+    const char* rootB = "./certs/test/shared-skid/root-b-cert.pem";
+    const char* rootC = "./certs/test/shared-skid/root-c-cert.pem";
+    /* int-a is issued by root-a, int-b by root-b: both AKIDs are the SKID
+     * shared by the roots. */
+    const char* intA = "./certs/test/shared-skid/int-a-cert.pem";
+    const char* intB = "./certs/test/shared-skid/int-b-cert.pem";
+    /* Names issuer-y as issuer, but signed with root-a's key and its AKID is
+     * root-a's SKID. Its own SKID is issuer-y's. */
+    const char* issuerY = "./certs/test/shared-skid/issuer-y-cert.pem";
+    const char* mismatchLeaf =
+        "./certs/test/shared-skid/mismatch-leaf-cert.pem";
+#ifdef TEST_SHARED_SKID_CRL
+    /* Issued by root-b, AKID is the shared SKID. */
+    const char* crlB = "./certs/test/shared-skid/crl-b.pem";
+#endif
+    const char* roots[2];
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    int i;
+
+    /* Same key, same SKID, different names: both orders. */
+    roots[0] = rootA;
+    roots[1] = rootB;
+    for (i = 0; i < 2; i++) {
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, roots[i], NULL),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, roots[1 - i], NULL),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, intA, WOLFSSL_FILETYPE_PEM),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, intB, WOLFSSL_FILETYPE_PEM),
+                    WOLFSSL_SUCCESS);
+    #ifdef TEST_SHARED_SKID_CRL
+        /* The CRL's signer is looked up by AKID and issuer name. */
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crlB,
+                    WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, intB, WOLFSSL_FILETYPE_PEM),
+                    WOLFSSL_SUCCESS);
+    #endif
+        wolfSSL_CertManagerFree(cm);
+        cm = NULL;
+    }
+
+    /* The issuer named by int-b is not loaded. root-a has the key and SKID
+     * that int-b's AKID points at, but a different name. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, rootA, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, intA, WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+#if !defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) || defined(TEST_NO_AKID_LOOKUP)
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, intB, WOLFSSL_FILETYPE_PEM),
+                WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+#else
+    /* The AKID alone may pick the issuer, and root-a has the key. */
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, intB, WOLFSSL_FILETYPE_PEM),
+                WOLFSSL_SUCCESS);
+#endif
+#ifdef TEST_SHARED_SKID_CRL
+    ExpectIntNE(wolfSSL_CertManagerLoadCRLFile(cm, crlB,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* No trusted CA is both named as mismatch-leaf's issuer and holds the key
+     * that signed it. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, rootA, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, issuerY, NULL), WOLFSSL_SUCCESS);
+#if !defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) || defined(TEST_NO_AKID_LOOKUP)
+    ExpectIntNE(wolfSSL_CertManagerVerify(cm, mismatchLeaf,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#else
+    /* The AKID alone may pick the issuer, and root-a has the key. */
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, mismatchLeaf,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* akid-name-leaf's AKID key identifier is no CA's SKID, but its AKID
+     * issuer and serial name issuer-y, which signed it. Only the ASN.1
+     * template code decodes the AKID issuer and serial. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, issuerY, NULL), WOLFSSL_SUCCESS);
+#if (defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE)) || \
+    defined(TEST_NO_AKID_LOOKUP)
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+                "./certs/test/shared-skid/akid-name-leaf-cert.pem",
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#else
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+                "./certs/test/shared-skid/akid-name-leaf-cert.pem",
+                WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+#endif
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* short-akid-leaf names an issuer no CA has. Its 8-byte AKID is the SKID
+     * of short-root, which signed it. Key identifiers that are not
+     * KEYID_SIZE bytes are stored hashed: the AKID alone must find
+     * short-root as it does a full-size one. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+                "./certs/test/shared-skid/short-root-cert.pem", NULL),
+                WOLFSSL_SUCCESS);
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(TEST_NO_AKID_LOOKUP)
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+                "./certs/test/shared-skid/short-akid-leaf-cert.pem",
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#else
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+                "./certs/test/shared-skid/short-akid-leaf-cert.pem",
+                WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+#endif
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* mismatch-leaf names neither root, and its AKID is the SKID they share.
+     * With WOLFSSL_ALLOW_AKID_SKID_MATCH, the SKID alone may pick a CA only
+     * when all CAs with it hold the same key, so the outcome does not depend
+     * on load order. root-a and root-b hold the key that signed it; root-a and
+     * root-c do not hold the same key. */
+    for (i = 0; i < 4; i++) {
+        /* i 0-1: root-a and root-b; i 2-3: root-a and root-c. Both orders. */
+        roots[0] = rootA;
+        roots[1] = (i < 2) ? rootB : rootC;
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, roots[i % 2], NULL),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, roots[1 - (i % 2)], NULL),
+                    WOLFSSL_SUCCESS);
+    #if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(TEST_NO_AKID_LOOKUP)
+        if (i < 2) {
+            ExpectIntEQ(wolfSSL_CertManagerVerify(cm, mismatchLeaf,
+                        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        }
+        else
+    #endif
+        {
+            ExpectIntEQ(wolfSSL_CertManagerVerify(cm, mismatchLeaf,
+                        WOLFSSL_FILETYPE_PEM),
+                        WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+        }
+        wolfSSL_CertManagerFree(cm);
+        cm = NULL;
+    }
+
+    /* Same SKID, different names and different keys: both orders. Picking
+     * the wrong CA would fail the signature check. */
+    roots[0] = rootA;
+    roots[1] = rootC;
+    for (i = 0; i < 2; i++) {
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, roots[i], NULL),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, roots[1 - i], NULL),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, intA, WOLFSSL_FILETYPE_PEM),
+                    WOLFSSL_SUCCESS);
+    #if (defined(OPENSSL_EXTRA) || defined(WOLFSSL_SMALL_CERT_VERIFY)) && \
+        defined(WOLFSSL_PEM_TO_DER)
+        {
+            byte* der = NULL;
+            size_t derSz = 0;
+            DerBuffer* pDer = NULL;
+
+            ExpectIntEQ(load_file(intA, &der, &derSz), 0);
+            ExpectIntEQ(wc_PemToDer(der, (long)derSz, CERT_TYPE, &pDer, NULL,
+                        NULL, NULL), 0);
+            if (pDer != NULL) {
+                ExpectIntEQ(wc_CheckCertSignature(pDer->buffer,
+                            pDer->length, NULL, cm), 0);
+            }
+            wc_FreeDer(&pDer);
+            XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+    #endif
+        wolfSSL_CertManagerFree(cm);
+        cm = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_OCSP) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && defined(HAVE_ECC) && \
+    !defined(NO_ECC256) && !defined(NO_SHA) && !defined(NO_SHA256) && \
+    defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
+#define TEST_SHARED_SKID_OCSP
+typedef struct test_shared_skid_ocsp_resp {
+    byte* buf;
+    size_t sz;
+} test_shared_skid_ocsp_resp;
+
+/* Hands back the OCSP response that ctx points to. */
+static int test_shared_skid_ocsp_cb(void* ctx, const char* url, int urlSz,
+    unsigned char* req, int reqSz, unsigned char** resp)
+{
+    test_shared_skid_ocsp_resp* r = (test_shared_skid_ocsp_resp*)ctx;
+
+    (void)url;
+    (void)urlSz;
+    (void)req;
+    (void)reqSz;
+
+    *resp = r->buf;
+    return (int)r->sz;
+}
+#endif
+
+/* root-a and root-b have the same key and differ in name. An OCSP response
+ * signed by either of them with a responder ID by key hash names both. The
+ * responder must be taken to be the one that issued the certificate checked,
+ * whatever order the roots were loaded in. */
+int test_wolfSSL_CertManager_shared_skid_ocsp(void)
+{
+    EXPECT_DECLS;
+/* NO_FILESYSTEM is in TEST_SHARED_SKID_OCSP, but check-api-guards.py reads
+ * only the conditions written around a call. */
+#if defined(TEST_SHARED_SKID_OCSP) && !defined(NO_FILESYSTEM)
+    const char* roots[2];
+    const char* ints[2];
+    const char* resps[2];
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    test_shared_skid_ocsp_resp resp;
+    DerBuffer* intDer = NULL;
+    byte* buf = NULL;
+    size_t bufSz = 0;
+    int order;
+    int i;
+
+    roots[0] = "./certs/test/shared-skid/root-a-cert.pem";
+    roots[1] = "./certs/test/shared-skid/root-b-cert.pem";
+    ints[0] = "./certs/test/shared-skid/int-a-cert.pem";
+    ints[1] = "./certs/test/shared-skid/int-b-cert.pem";
+    resps[0] = "./certs/test/shared-skid/ocsp-int-a-resp.der";
+    resps[1] = "./certs/test/shared-skid/ocsp-int-b-resp.der";
+
+    for (order = 0; order < 2; order++) {
+        for (i = 0; i < 2; i++) {
+            ExpectNotNull(cm = wolfSSL_CertManagerNew());
+            ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, roots[order], NULL),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, roots[1 - order], NULL),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(cm,
+                        WOLFSSL_OCSP_URL_OVERRIDE | WOLFSSL_OCSP_NO_NONCE),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CertManagerSetOCSPOverrideURL(cm,
+                        "http://127.0.0.1"), WOLFSSL_SUCCESS);
+
+            resp.buf = NULL;
+            resp.sz = 0;
+            ExpectIntEQ(load_file(resps[i], &resp.buf, &resp.sz), 0);
+            ExpectIntEQ(wolfSSL_CertManagerSetOCSP_Cb(cm,
+                        test_shared_skid_ocsp_cb, NULL, &resp),
+                        WOLFSSL_SUCCESS);
+
+            ExpectIntEQ(load_file(ints[i], &buf, &bufSz), 0);
+            ExpectIntEQ(wc_PemToDer(buf, (long)bufSz, CERT_TYPE, &intDer, NULL,
+                        NULL, NULL), 0);
+            XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            buf = NULL;
+            if (intDer != NULL) {
+                ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, intDer->buffer,
+                            (int)intDer->length), WOLFSSL_SUCCESS);
+            }
+
+            wolfSSL_CertManagerFree(cm);
+            cm = NULL;
+            wc_FreeDer(&intDer);
+            XFREE(resp.buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_TEST_STATIC_BUILD) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(TEST_NO_AKID_LOOKUP) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_WOLFSSL_CM_VERIFY) && \
+    defined(HAVE_ECC) && !defined(NO_ECC256) && !defined(NO_SHA256) && \
+    defined(WOLFSSL_PEM_TO_DER)
+#ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+#define TEST_SHARED_SKID_CHAIN_CA
+#endif
+#ifdef WOLFSSL_NO_TRUSTED_CERTS_VERIFY
+#define TEST_SHARED_SKID_TRUSTED_OCSP
+#endif
+#endif
+#if defined(TEST_SHARED_SKID_CHAIN_CA) || \
+    defined(TEST_SHARED_SKID_TRUSTED_OCSP)
+/* Adds the CA in file to cm as a CA of the type given. */
+static int test_shared_skid_add_ca(WOLFSSL_CERT_MANAGER* cm, const char* file,
+    int type)
+{
+    EXPECT_DECLS;
+    byte* buf = NULL;
+    size_t sz = 0;
+    DerBuffer* der = NULL;
+
+    ExpectIntEQ(load_file(file, &buf, &sz), 0);
+    ExpectIntEQ(wc_PemToDer(buf, (long)sz, CA_TYPE, &der, NULL, NULL, NULL),
+                0);
+    if (der != NULL) {
+        /* AddCA() frees der. */
+        ExpectIntEQ(AddCA(cm, &der, type, NO_VERIFY), WOLFSSL_SUCCESS);
+    }
+    wc_FreeDer(&der);
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* With WOLFSSL_ALLOW_AKID_SKID_MATCH, a CA cached from a peer's chain must not
+ * change which CA the SKID alone picks among those the application loaded.
+ * mismatch-leaf names neither root-a nor root-c, its AKID is the SKID they
+ * share, and root-a's key signed it. root-c holds another key. */
+int test_wolfSSL_CertManager_shared_skid_chain_ca(void)
+{
+    EXPECT_DECLS;
+/* NO_FILESYSTEM is in TEST_SHARED_SKID_CHAIN_CA, but check-api-guards.py
+ * reads only the conditions written around a call. */
+#if defined(TEST_SHARED_SKID_CHAIN_CA) && !defined(NO_FILESYSTEM) && \
+    ((!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) || \
+     defined(OPENSSL_EXTRA))
+    const char* rootA = "./certs/test/shared-skid/root-a-cert.pem";
+    const char* rootC = "./certs/test/shared-skid/root-c-cert.pem";
+    const char* mismatchLeaf =
+        "./certs/test/shared-skid/mismatch-leaf-cert.pem";
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        /* i 0-1: root-a loaded, root-c cached; i 2-3: root-c loaded, root-a
+         * cached. Even i adds the loaded CA first. */
+        const char* loaded = (i < 2) ? rootA : rootC;
+        const char* cached = (i < 2) ? rootC : rootA;
+
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        if (cm != NULL) {
+            ExpectIntEQ(test_shared_skid_add_ca(cm, (i % 2) ? cached : loaded,
+                        (i % 2) ? WOLFSSL_CHAIN_CA : WOLFSSL_USER_CA),
+                        TEST_SUCCESS);
+            ExpectIntEQ(test_shared_skid_add_ca(cm, (i % 2) ? loaded : cached,
+                        (i % 2) ? WOLFSSL_USER_CA : WOLFSSL_CHAIN_CA),
+                        TEST_SUCCESS);
+        }
+        /* The loaded CA is taken: only root-a verifies the signature. */
+        if (i < 2) {
+            ExpectIntEQ(wolfSSL_CertManagerVerify(cm, mismatchLeaf,
+                        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_CertManagerVerify(cm, mismatchLeaf,
+                        WOLFSSL_FILETYPE_PEM),
+                        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+        }
+        wolfSSL_CertManagerFree(cm);
+        cm = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* With WOLFSSL_NO_TRUSTED_CERTS_VERIFY, a cert checked for OCSP that is itself
+ * a trusted CA is accepted without a signature check when a CA has its
+ * subject name and public key. mismatch-leaf has issuer-y's SKID, and another
+ * name and key. Whatever order they are added in, mismatch-leaf must be found
+ * as itself and not be hidden by issuer-y. Neither one's AKID names a CA that
+ * is loaded, so the normal issuer lookup finds nothing. */
+int test_wolfSSL_CertManager_shared_skid_trusted_ocsp(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_SHARED_SKID_TRUSTED_OCSP
+    const char* issuerY = "./certs/test/shared-skid/issuer-y-cert.pem";
+    const char* mismatchLeaf =
+        "./certs/test/shared-skid/mismatch-leaf-cert.pem";
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte* buf = NULL;
+    size_t sz = 0;
+    DerBuffer* der = NULL;
+    DecodedCert cert;
+    int order;
+
+    ExpectIntEQ(load_file(mismatchLeaf, &buf, &sz), 0);
+    ExpectIntEQ(wc_PemToDer(buf, (long)sz, CERT_TYPE, &der, NULL, NULL, NULL),
+                0);
+
+    for (order = 0; order < 2; order++) {
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        ExpectIntEQ(test_shared_skid_add_ca(cm,
+                    order ? issuerY : mismatchLeaf, WOLFSSL_USER_CA),
+                    TEST_SUCCESS);
+        ExpectIntEQ(test_shared_skid_add_ca(cm,
+                    order ? mismatchLeaf : issuerY, WOLFSSL_USER_CA),
+                    TEST_SUCCESS);
+        if (der != NULL) {
+            InitDecodedCert(&cert, der->buffer, der->length, NULL);
+            ExpectIntEQ(ParseCertRelative(&cert, CERT_TYPE, VERIFY_OCSP, cm,
+                        NULL), 0);
+            ExpectNotNull(cert.ca);
+            if (cert.ca != NULL) {
+                ExpectIntEQ(XMEMCMP(cert.ca->subjectNameHash,
+                            cert.subjectHash, SIGNER_DIGEST_SIZE), 0);
+            }
+            FreeDecodedCert(&cert);
+        }
+        wolfSSL_CertManagerFree(cm);
+        cm = NULL;
+    }
+    wc_FreeDer(&der);
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* As test_wolfSSL_CertManager_shared_skid, through an X509_STORE. */
+int test_wolfSSL_X509_STORE_shared_skid(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && \
+    (defined(TEST_SHARED_SKID_CRL) || defined(WOLFSSL_SIGNER_DER_CERT)) && \
+    !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_WOLFSSL_CM_VERIFY) && \
+    defined(HAVE_ECC) && !defined(NO_ECC256) && !defined(NO_SHA256)
+    const char* rootA = "./certs/test/shared-skid/root-a-cert.pem";
+    const char* roots[2];
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_LOOKUP* lookup = NULL;
+    WOLFSSL_X509_STORE_CTX* storeCtx = NULL;
+    WOLFSSL_X509* x509 = NULL;
+    int i;
+
+#ifdef TEST_SHARED_SKID_CRL
+    /* root-a and root-b share a key and SKID. The CRL is loaded before its
+     * issuer, so its signature is only checked when it is first used to
+     * check a certificate. */
+    {
+        const char* rootB = "./certs/test/shared-skid/root-b-cert.pem";
+        const char* intB = "./certs/test/shared-skid/int-b-cert.pem";
+        const char* crlB = "./certs/test/shared-skid/crl-b.pem";
+
+        roots[0] = rootA;
+        roots[1] = rootB;
+        ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(intB,
+                    WOLFSSL_FILETYPE_PEM));
+        for (i = 0; i < 2; i++) {
+            ExpectNotNull(store = wolfSSL_X509_STORE_new());
+            ExpectNotNull(lookup = wolfSSL_X509_STORE_add_lookup(store,
+                        wolfSSL_X509_LOOKUP_file()));
+            /* No CA yet: the CRL is kept unverified and CRL checking is
+             * on. */
+            ExpectIntEQ(wolfSSL_X509_LOOKUP_load_file(lookup, crlB,
+                        WOLFSSL_FILETYPE_PEM), 1);
+            ExpectIntEQ(wolfSSL_X509_LOOKUP_load_file(lookup, roots[i],
+                        WOLFSSL_FILETYPE_PEM), 1);
+            ExpectIntEQ(wolfSSL_X509_LOOKUP_load_file(lookup, roots[1 - i],
+                        WOLFSSL_FILETYPE_PEM), 1);
+
+            ExpectNotNull(storeCtx = wolfSSL_X509_STORE_CTX_new());
+            ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(storeCtx, store, x509,
+                        NULL), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+            wolfSSL_X509_STORE_CTX_free(storeCtx);
+            storeCtx = NULL;
+
+            wolfSSL_X509_STORE_free(store);
+            store = NULL;
+        }
+        wolfSSL_X509_free(x509);
+        x509 = NULL;
+    }
+#endif /* TEST_SHARED_SKID_CRL */
+
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    /* root-a and root-c share a SKID but not a key. The issuer taken from the
+     * certificate manager, and the chain built, must be root-a, whatever the
+     * order the roots were loaded in. */
+    {
+        const char* rootC = "./certs/test/shared-skid/root-c-cert.pem";
+        const char* intA = "./certs/test/shared-skid/int-a-cert.pem";
+        WOLFSSL_X509* rootAx = NULL;
+        WOLFSSL_X509* issuer = NULL;
+        WOLF_STACK_OF(WOLFSSL_X509)* chain = NULL;
+
+        ExpectNotNull(rootAx = wolfSSL_X509_load_certificate_file(rootA,
+                    WOLFSSL_FILETYPE_PEM));
+        ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(intA,
+                    WOLFSSL_FILETYPE_PEM));
+        roots[0] = rootA;
+        roots[1] = rootC;
+        for (i = 0; i < 2; i++) {
+            ExpectNotNull(store = wolfSSL_X509_STORE_new());
+            ExpectNotNull(lookup = wolfSSL_X509_STORE_add_lookup(store,
+                        wolfSSL_X509_LOOKUP_file()));
+            ExpectIntEQ(wolfSSL_X509_LOOKUP_load_file(lookup, roots[i],
+                        WOLFSSL_FILETYPE_PEM), 1);
+            ExpectIntEQ(wolfSSL_X509_LOOKUP_load_file(lookup, roots[1 - i],
+                        WOLFSSL_FILETYPE_PEM), 1);
+            ExpectNotNull(storeCtx = wolfSSL_X509_STORE_CTX_new());
+            ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(storeCtx, store, x509,
+                        NULL), WOLFSSL_SUCCESS);
+
+            ExpectIntEQ(wolfSSL_X509_STORE_CTX_get1_issuer(&issuer, storeCtx,
+                        x509), WOLFSSL_SUCCESS);
+            ExpectNotNull(issuer);
+            ExpectIntEQ(wolfSSL_X509_cmp(issuer, rootAx), 0);
+            wolfSSL_X509_free(issuer);
+            issuer = NULL;
+
+            ExpectIntEQ(wolfSSL_X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+            ExpectNotNull(chain = wolfSSL_X509_STORE_CTX_get1_chain(storeCtx));
+            ExpectIntEQ(wolfSSL_sk_X509_num(chain), 2);
+            ExpectIntEQ(wolfSSL_X509_cmp(wolfSSL_sk_X509_value(chain, 1),
+                        rootAx), 0);
+            wolfSSL_sk_X509_pop_free(chain, NULL);
+            chain = NULL;
+
+            wolfSSL_X509_STORE_CTX_free(storeCtx);
+            storeCtx = NULL;
+            wolfSSL_X509_STORE_free(store);
+            store = NULL;
+        }
+        wolfSSL_X509_free(x509);
+        x509 = NULL;
+        wolfSSL_X509_free(rootAx);
+    }
+
+    /* akid-miss-leaf names issuer-y as issuer, but its AKID is no CA's SKID:
+     * verification takes no CA as its issuer, and neither does the issuer
+     * lookup. good-leaf is issued by issuer-y. */
+    {
+        const char* issuerY = "./certs/test/shared-skid/issuer-y-cert.pem";
+        const char* goodLeaf = "./certs/test/shared-skid/good-leaf-cert.pem";
+        const char* akidMissLeaf =
+            "./certs/test/shared-skid/akid-miss-leaf-cert.pem";
+        WOLFSSL_X509* issuerYx = NULL;
+        WOLFSSL_X509* leaf = NULL;
+        WOLFSSL_X509* issuer = NULL;
+
+        ExpectNotNull(issuerYx = wolfSSL_X509_load_certificate_file(issuerY,
+                    WOLFSSL_FILETYPE_PEM));
+        ExpectNotNull(store = wolfSSL_X509_STORE_new());
+        ExpectNotNull(lookup = wolfSSL_X509_STORE_add_lookup(store,
+                    wolfSSL_X509_LOOKUP_file()));
+        ExpectIntEQ(wolfSSL_X509_LOOKUP_load_file(lookup, issuerY,
+                    WOLFSSL_FILETYPE_PEM), 1);
+
+        ExpectNotNull(leaf = wolfSSL_X509_load_certificate_file(goodLeaf,
+                    WOLFSSL_FILETYPE_PEM));
+        ExpectNotNull(storeCtx = wolfSSL_X509_STORE_CTX_new());
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(storeCtx, store, leaf, NULL),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_get1_issuer(&issuer, storeCtx,
+                    leaf), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_X509_cmp(issuer, issuerYx), 0);
+        wolfSSL_X509_free(issuer);
+        issuer = NULL;
+        wolfSSL_X509_STORE_CTX_free(storeCtx);
+        storeCtx = NULL;
+        wolfSSL_X509_free(leaf);
+        leaf = NULL;
+
+        ExpectNotNull(leaf = wolfSSL_X509_load_certificate_file(akidMissLeaf,
+                    WOLFSSL_FILETYPE_PEM));
+        ExpectNotNull(storeCtx = wolfSSL_X509_STORE_CTX_new());
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(storeCtx, store, leaf, NULL),
+                    WOLFSSL_SUCCESS);
+    #ifndef NO_SKID
+        ExpectIntNE(wolfSSL_X509_STORE_CTX_get1_issuer(&issuer, storeCtx,
+                    leaf), WOLFSSL_SUCCESS);
+        ExpectNull(issuer);
+        ExpectIntNE(wolfSSL_X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    #endif
+        wolfSSL_X509_free(issuer);
+        issuer = NULL;
+        wolfSSL_X509_STORE_CTX_free(storeCtx);
+        storeCtx = NULL;
+        wolfSSL_X509_free(leaf);
+        leaf = NULL;
+
+    #if defined(WOLFSSL_AKID_NAME) && defined(WOLFSSL_ASN_TEMPLATE)
+        /* akid-name-leaf's AKID issuer and serial name issuer-y: the issuer
+         * lookup finds the CA that verification takes. */
+        ExpectNotNull(leaf = wolfSSL_X509_load_certificate_file(
+                    "./certs/test/shared-skid/akid-name-leaf-cert.pem",
+                    WOLFSSL_FILETYPE_PEM));
+        ExpectNotNull(storeCtx = wolfSSL_X509_STORE_CTX_new());
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(storeCtx, store, leaf, NULL),
+                    WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_get1_issuer(&issuer, storeCtx,
+                    leaf), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_X509_cmp(issuer, issuerYx), 0);
+        wolfSSL_X509_free(issuer);
+        issuer = NULL;
+        ExpectIntEQ(wolfSSL_X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+        wolfSSL_X509_STORE_CTX_free(storeCtx);
+        storeCtx = NULL;
+        wolfSSL_X509_free(leaf);
+        leaf = NULL;
+    #endif
+        wolfSSL_X509_STORE_free(store);
+        store = NULL;
+        wolfSSL_X509_free(issuerYx);
+    }
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Decision-coverage drivers for the ssl_certman.c argument guards left
  * unpaired by the functional tests. The cert-manager helpers are
  * WOLFSSL_LOCAL, so this white-box test calls them directly. Each block
@@ -6209,15 +6854,15 @@ int test_certman_decision_coverage(void)
         cm = ctx->cm;
     ExpectNotNull(cm);
 
-    /* --- 2700:0/1 AlreadySigner: cm==NULL || hash==NULL ------------------ */
-    (void)AlreadySigner(NULL, hash);
-    (void)AlreadySigner(cm, NULL);
-    (void)AlreadySigner(cm, hash);
+    /* --- AlreadySigner: delegates to GetCA ------------------------------- */
+    (void)AlreadySigner(NULL, hash, NULL);
+    (void)AlreadySigner(cm, NULL, NULL);
+    (void)AlreadySigner(cm, hash, NULL);
 
     /* --- 2812:0/1 GetCA: cm==NULL || hash==NULL -------------------------- */
-    (void)GetCA(NULL, hash);
-    (void)GetCA(cm, NULL);
-    (void)GetCA(cm, hash);
+    (void)GetCA(NULL, hash, NULL);
+    (void)GetCA(cm, NULL, NULL);
+    (void)GetCA(cm, hash, NULL);
 
     /* --- 3037:0/1 AddSigner: cm==NULL || s==NULL ------------------------- */
     (void)AddSigner(NULL, &signer);
@@ -6232,19 +6877,109 @@ int test_certman_decision_coverage(void)
         hs->type = WOLFSSL_USER_CA;
         (void)AddSigner(cm, hs);
         /* RemoveCA frees the signer it removes; no XFREE after it. */
-        (void)RemoveCA(cm, hash, WOLFSSL_USER_CA);
+        (void)RemoveCA(cm, hash, NULL, WOLFSSL_USER_CA);
+    }
+
+    /* --- GetCA/AlreadySigner/SetCAType: two signers share a key id hash and
+     * differ in subject name hash. A name hash picks out one of them; no name
+     * hash matches either. */
+    {
+        byte nameA[SIGNER_DIGEST_SIZE];
+        byte nameB[SIGNER_DIGEST_SIZE];
+        byte nameC[SIGNER_DIGEST_SIZE];
+        byte keyId[SIGNER_DIGEST_SIZE];
+        byte otherKeyId[SIGNER_DIGEST_SIZE];
+        Signer* sA = NULL;
+        Signer* sB = NULL;
+
+        XMEMSET(nameA, 0xA1, sizeof(nameA));
+        XMEMSET(nameB, 0xB2, sizeof(nameB));
+        XMEMSET(nameC, 0xC3, sizeof(nameC));
+        XMEMSET(keyId, 0x5A, sizeof(keyId));
+        XMEMSET(otherKeyId, 0x5A, sizeof(otherKeyId));
+        otherKeyId[SIGNER_DIGEST_SIZE - 1] = 0x00;
+
+        if (EXPECT_SUCCESS()) {
+            sA = (Signer*)XMALLOC(sizeof(Signer), cm->heap,
+                                  DYNAMIC_TYPE_TMP_BUFFER);
+            sB = (Signer*)XMALLOC(sizeof(Signer), cm->heap,
+                                  DYNAMIC_TYPE_TMP_BUFFER);
+        }
+        ExpectNotNull(sA);
+        ExpectNotNull(sB);
+        if (sA != NULL && sB != NULL) {
+            XMEMSET(sA, 0, sizeof(Signer));
+            XMEMSET(sB, 0, sizeof(Signer));
+            sA->type = WOLFSSL_USER_CA;
+            sB->type = WOLFSSL_USER_CA;
+        #ifndef NO_SKID
+            XMEMCPY(sA->subjectKeyIdHash, keyId, SIGNER_DIGEST_SIZE);
+            XMEMCPY(sB->subjectKeyIdHash, keyId, SIGNER_DIGEST_SIZE);
+        #endif
+            XMEMCPY(sA->subjectNameHash, nameA, SIGNER_DIGEST_SIZE);
+            XMEMCPY(sB->subjectNameHash, nameB, SIGNER_DIGEST_SIZE);
+            /* AddSigner takes ownership of both, so neither is a duplicate
+             * of the other. */
+            ExpectIntEQ(AddSigner(cm, sA), 0);
+            ExpectIntEQ(AddSigner(cm, sB), 0);
+        #ifndef NO_SKID
+            ExpectPtrEq(GetCA(cm, keyId, nameA), sA);
+            ExpectPtrEq(GetCA(cm, keyId, nameB), sB);
+            ExpectNull(GetCA(cm, keyId, nameC));
+            ExpectNull(GetCA(cm, otherKeyId, nameA));
+            /* With no name, the one added last. */
+            ExpectPtrEq(GetCA(cm, keyId, NULL), sB);
+            ExpectNull(GetCA(cm, otherKeyId, NULL));
+            ExpectIntEQ(AlreadySigner(cm, keyId, nameA), 1);
+            ExpectIntEQ(AlreadySigner(cm, keyId, nameC), 0);
+            /* Only the named signer changes type. */
+            ExpectIntEQ(SetCAType(cm, keyId, nameA, WOLFSSL_TEMP_CA),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(sA->type, WOLFSSL_TEMP_CA);
+            ExpectIntEQ(sB->type, WOLFSSL_USER_CA);
+            ExpectIntNE(SetCAType(cm, keyId, nameC, WOLFSSL_TEMP_CA),
+                        WOLFSSL_SUCCESS);
+            /* Only the named signer of that type is removed. */
+            ExpectIntNE(RemoveCA(cm, keyId, nameC, WOLFSSL_USER_CA),
+                        WOLFSSL_SUCCESS);
+            ExpectIntNE(RemoveCA(cm, keyId, nameB, WOLFSSL_TEMP_CA),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(RemoveCA(cm, keyId, nameB, WOLFSSL_USER_CA),
+                        WOLFSSL_SUCCESS);
+            ExpectNull(GetCA(cm, keyId, nameB));
+            ExpectPtrEq(GetCA(cm, keyId, nameA), sA);
+            /* With no name, any signer of that type. */
+            ExpectIntEQ(RemoveCA(cm, keyId, NULL, WOLFSSL_TEMP_CA),
+                        WOLFSSL_SUCCESS);
+            ExpectNull(GetCA(cm, keyId, NULL));
+        #else
+            ExpectPtrEq(GetCA(cm, nameA, NULL), sA);
+            ExpectPtrEq(GetCA(cm, nameB, NULL), sB);
+            ExpectIntEQ(RemoveCA(cm, nameA, NULL, WOLFSSL_USER_CA),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(RemoveCA(cm, nameB, NULL, WOLFSSL_USER_CA),
+                        WOLFSSL_SUCCESS);
+        #endif
+        }
+        else if (cm != NULL) {
+            XFREE(sA, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            XFREE(sB, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+        (void)nameC;
+        (void)keyId;
+        (void)otherKeyId;
     }
 
     /* --- 3352/3372:0/1 RemoveCA: cm==NULL || hash==NULL ------------------ */
-    (void)RemoveCA(NULL, hash, WOLFSSL_USER_CA);
-    (void)RemoveCA(cm, NULL, WOLFSSL_USER_CA);
-    (void)RemoveCA(cm, hash, WOLFSSL_USER_CA);
+    (void)RemoveCA(NULL, hash, NULL, WOLFSSL_USER_CA);
+    (void)RemoveCA(cm, NULL, NULL, WOLFSSL_USER_CA);
+    (void)RemoveCA(cm, hash, NULL, WOLFSSL_USER_CA);
 
     /* --- 3399:0/1/2 SetCAType: cm==NULL || hash==NULL || type range ------ */
-    (void)SetCAType(NULL, hash, WOLFSSL_USER_CA);
-    (void)SetCAType(cm, NULL, WOLFSSL_USER_CA);
-    (void)SetCAType(cm, hash, WOLFSSL_USER_CA);
-    (void)SetCAType(cm, hash, 0);
+    (void)SetCAType(NULL, hash, NULL, WOLFSSL_USER_CA);
+    (void)SetCAType(cm, NULL, NULL, WOLFSSL_USER_CA);
+    (void)SetCAType(cm, hash, NULL, WOLFSSL_USER_CA);
+    (void)SetCAType(cm, hash, NULL, 0);
 
     wolfSSL_CTX_free(ctx);
 #endif

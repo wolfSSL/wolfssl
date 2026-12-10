@@ -78,6 +78,11 @@ int test_wolfSSL_CertManagerNameConstraint_akid_skid_chain_ca(void);
 int test_wolfSSL_CertManagerNameConstraint_selfloop_chain_ca(void);
 int test_wolfSSL_CertManagerNameConstraint_orphan_chain_ca(void);
 int test_wolfSSL_trust_peer_cert_dates(void);
+int test_wolfSSL_CertManager_shared_skid(void);
+int test_wolfSSL_CertManager_shared_skid_ocsp(void);
+int test_wolfSSL_CertManager_shared_skid_chain_ca(void);
+int test_wolfSSL_CertManager_shared_skid_trusted_ocsp(void);
+int test_wolfSSL_X509_STORE_shared_skid(void);
 
 #define TEST_CERTMAN_DECLS                                                  \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerAPI),                \
@@ -144,6 +149,13 @@ int test_wolfSSL_trust_peer_cert_dates(void);
     TEST_DECL_GROUP("certman",                                              \
         test_wolfSSL_CertManagerNameConstraint_orphan_chain_ca),            \
     TEST_DECL_GROUP("certman", test_wolfSSL_trust_peer_cert_dates),         \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CertManager_shared_skid),       \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CertManager_shared_skid_ocsp),  \
+    TEST_DECL_GROUP("certman",                                              \
+        test_wolfSSL_CertManager_shared_skid_chain_ca),                     \
+    TEST_DECL_GROUP("certman",                                              \
+        test_wolfSSL_CertManager_shared_skid_trusted_ocsp),                 \
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_STORE_shared_skid),        \
     TEST_DECL_GROUP("certman",                                             \
         test_wolfSSL_CertManagerCheckCRL_out_of_date),                      \
     TEST_DECL_GROUP("certman",                                             \
