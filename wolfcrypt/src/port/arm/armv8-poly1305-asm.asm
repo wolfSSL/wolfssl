@@ -40,10 +40,12 @@ poly1305_arm64_block_16 PROC
 	; h: Base26 -> Base 64
 	add	x2, x2, x3, lsl 26
 	lsr	x3, x4, #12
-	add	x2, x2, x4, lsl 52
+	adds	x2, x2, x4, lsl 52
 	add	x3, x3, x11, lsl 14
 	lsr	x4, x12, #24
 	add	x3, x3, x12, lsl 40
+	adcs	x3, x3, xzr
+	adc	x4, x4, xzr
 	; Add m and !finished at bit 128
 	adds	x2, x2, x14
 	adcs	x3, x3, x15
@@ -336,10 +338,12 @@ L_poly1305_arm64_blocks_start
 	; Base26 -> Base 64
 	add	x3, x3, x4, lsl 26
 	lsr	x4, x5, #12
-	add	x3, x3, x5, lsl 52
+	adds	x3, x3, x5, lsl 52
 	add	x4, x4, x6, lsl 14
 	lsr	x5, x7, #24
 	add	x4, x4, x7, lsl 40
+	adcs	x4, x4, xzr
+	adc	x5, x5, xzr
 L_poly1305_arm64_blocks_loop
 	; Load m
 	ldr	x14, [x1]
@@ -608,10 +612,12 @@ poly1305_final PROC
 	ldr	w6, [x0, #112]
 	add	x2, x2, x3, lsl 26
 	lsr	x3, x4, #12
-	add	x2, x2, x4, lsl 52
+	adds	x2, x2, x4, lsl 52
 	add	x3, x3, x5, lsl 14
 	lsr	x4, x6, #24
 	add	x3, x3, x6, lsl 40
+	adcs	x3, x3, xzr
+	adc	x4, x4, xzr
 	; Add 5 to h.
 	adds	x5, x2, #5
 	adcs	x6, x3, xzr
