@@ -1209,10 +1209,8 @@ WC_MISC_STATIC WC_INLINE void* ctMaskSelPtr(byte mask, void* a, void* b)
 
 #ifndef WOLFSSL_HAVE_MIN
     #define WOLFSSL_HAVE_MIN
-    #if defined(HAVE_FIPS) && !defined(min) /* so ifdef check passes */
-        #define min min
-    #endif
-    /* returns the smaller of a and b */
+    #undef min
+    #define min min /* so ifdef check passes */
     WC_MISC_STATIC WC_INLINE word32 min(word32 a, word32 b)
     {
 #if !defined(WOLFSSL_NO_CT_OPS) && !defined(WOLFSSL_NO_CT_MAX_MIN) && \
@@ -1232,9 +1230,8 @@ WC_MISC_STATIC WC_INLINE void* ctMaskSelPtr(byte mask, void* a, void* b)
 
 #ifndef WOLFSSL_HAVE_MAX
     #define WOLFSSL_HAVE_MAX
-    #if defined(HAVE_FIPS) && !defined(max) /* so ifdef check passes */
-        #define max max
-    #endif
+    #undef max
+    #define max max /* so ifdef check passes */
     WC_MISC_STATIC WC_INLINE word32 max(word32 a, word32 b)
     {
 #if !defined(WOLFSSL_NO_CT_OPS) && !defined(WOLFSSL_NO_CT_MAX_MIN) && \

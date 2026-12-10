@@ -127,16 +127,14 @@ void BytesFromWordsBE64(byte* b, const word64* w, word32 byteCnt);
 #endif /* WORD64_AVAILABLE */
 
 #ifndef WOLFSSL_HAVE_MIN
-    #if defined(HAVE_FIPS) && !defined(min) /* so ifdef check passes */
-        #define min min
-    #endif
+    #undef min
+    #define min min /* so ifdef check passes */
     WOLFSSL_LOCAL word32 min(word32 a, word32 b);
 #endif
 
 #ifndef WOLFSSL_HAVE_MAX
-    #if defined(HAVE_FIPS) && !defined(max) /* so ifdef check passes */
-        #define max max
-    #endif
+    #undef max
+    #define max max /* so ifdef check passes */
     WOLFSSL_LOCAL word32 max(word32 a, word32 b);
 #endif /* WOLFSSL_HAVE_MAX */
 
