@@ -2015,7 +2015,8 @@ static int test_ocsp_tls_cert_cb_verify_cb(int preverify,
     int idx = wolfSSL_X509_STORE_CTX_get_error_depth(store);
 
     if (err == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-            err == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)
+            err == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
+            err == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
     defined(HAVE_WEBSERVER) || defined(HAVE_MEMCACHED)
             || err == WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY

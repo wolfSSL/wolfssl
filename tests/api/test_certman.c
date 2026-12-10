@@ -721,7 +721,7 @@ int test_wolfSSL_CertManagerGetCerts(void)
         WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E));
 #else
     ExpectIntEQ(ret = wolfSSL_CertManagerVerifyBuffer(cm, der, derSz,
-        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E));
 #endif
 
     ExpectIntEQ(WOLFSSL_SUCCESS, wolfSSL_CertManagerLoadCA(cm,
@@ -6551,7 +6551,7 @@ int test_wolfSSL_CertVerifyDetail_tls(void)
     } cases[] = {
         /* The peer sent the issuer. That certificate is not a CA. */
         { "./certs/test/cert-detail/chain-signer-not-ca.pem", 0, 0,
-          WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), WC_CEV_FIELD_CHAIN,
+          WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E), WC_CEV_FIELD_CHAIN,
           WC_CEV_COND_CERT_NOT_CA,
           WC_CEV_ROLE_CANDIDATE, 1 },
 #ifndef ALLOW_INVALID_CERTSIGN

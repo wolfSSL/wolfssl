@@ -4091,8 +4091,14 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     occurred. With --enable-cert-verify-detail, a certificate that fails to
     parse is also reported. When that failure is ASN_PARSE_E,
     ASN_CERT_SERIAL_E, ASN_CERT_SUBJECT_E, ASN_CERT_ISSUER_E,
-    ASN_CERT_VALIDITY_E, ASN_CERT_SIGALG_E, BUFFER_E, or
-    MEMORY_E, the callback return does not accept the certificate. MEMORY_E
+    ASN_CERT_VALIDITY_E, ASN_CERT_SIGALG_E, ASN_CERT_SIGALG_MISMATCH_E,
+    ASN_CERT_SIGALG_KEY_E, BUFFER_E, or
+    MEMORY_E, the callback return does not accept the certificate. A
+    self-issued certificate with no trusted issuer returns
+    ASN_CERT_UNTRUSTED_ROOT_E, except in an OPENSSL_ALL or WOLFSSL_QT build,
+    which returns ASN_SELF_SIGNED_E. An issuer the peer sent that is not a CA
+    returns ASN_CERT_ISSUER_NOT_CA_E. The callback return can
+    accept ASN_CERT_UNTRUSTED_ROOT_E and ASN_CERT_ISSUER_NOT_CA_E. MEMORY_E
     does not name a certificate part. If no
     verify callback is desired, the NULL
     pointer can be used

@@ -2818,7 +2818,7 @@ static void wb_decode_cert_internal(void)
                     wc_InitDecodedCert(&cert, edit, editSz, NULL);
                     ret = DecodeCertInternal(&cert, NO_VERIFY, &crit, NULL, 0,
                             0);
-                    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E),
+                    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E),
                             ":22758 1st operand false, 2nd true (same size, "
                             "different parameters)");
                     FreeDecodedCert(&cert);
@@ -2852,7 +2852,7 @@ static void wb_decode_cert_internal(void)
                         wc_InitDecodedCert(&cert, edit, editSz, NULL);
                         ret = DecodeCertInternal(&cert, NO_VERIFY, &crit, NULL,
                                 0, 0);
-                        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E),
+                        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E),
                                 ":22758 1st operand true (parameter sizes "
                                 "differ)");
                         FreeDecodedCert(&cert);

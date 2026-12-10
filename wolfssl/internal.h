@@ -3130,11 +3130,11 @@ typedef struct ProcPeerCertArgs {
 #ifdef OPENSSL_ALL
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
 #endif
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     /* Subject of a certificate the peer sent that is not a CA. A later
-     * ASN_NO_SIGNER_E whose issuer matches this hash is that certificate. */
+     * missing issuer whose hash matches this subject is that certificate. */
     byte   notCaHash[KEYID_SIZE];
     byte   notCaSet;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
     /* 1 when this verify callback call only reports the failure. */
     byte   verifyReportOnly;
 #endif

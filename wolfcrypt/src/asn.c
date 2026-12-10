@@ -18699,7 +18699,7 @@ int ConfirmSignature(SignatureCtx* sigCtx,
         {
             if (!SigOidMatchesKeyOid(sigOID, keyOID)) {
                 WOLFSSL_MSG("sigOID incompatible with issuer keyOID");
-                ERROR_OUT(ASN_SIG_OID_E, exit_cs);
+                ERROR_OUT(ASN_CERT_SIGALG_KEY_E, exit_cs);
             }
 
         #if !defined(NO_RSA) && defined(WC_RSA_PSS)
@@ -24461,6 +24461,11 @@ static void CertFailNote(DecodedCert* cert, int error)
     /* The algorithm does not fit the issuer key. An inner and outer
      * algorithm mismatch is recorded at decode as field SIGALG. */
     if (error == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
+        /* The two signature algorithm identifiers differ. */
+        field = WC_CEV_FIELD_SIGALG;
+        condition = WC_CEV_COND_CERT_SIG_ALG_MISMATCH;
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E)) {
         field = WC_CEV_FIELD_SIGNATURE;
         condition = WC_CEV_COND_CERT_SIG_ALG_KEY;
     }
@@ -24471,10 +24476,18 @@ static void CertFailNote(DecodedCert* cert, int error)
         field = WC_CEV_FIELD_SIGNATURE;
         condition = WC_CEV_COND_CERT_SIG_INVALID;
     }
+    else if (error == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) {
+        field = WC_CEV_FIELD_CHAIN;
+        condition = WC_CEV_COND_CERT_UNTRUSTED_ROOT;
+    }
     else if (error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) {
         field = WC_CEV_FIELD_CHAIN;
         condition = cert->selfIssued ? WC_CEV_COND_CERT_UNTRUSTED_ROOT
                                      : WC_CEV_COND_CERT_NO_ISSUER;
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E)) {
+        field = WC_CEV_FIELD_CHAIN;
+        condition = WC_CEV_COND_CERT_NOT_CA;
     }
     else if (error == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
         field = WC_CEV_FIELD_CHAIN;
@@ -24528,6 +24541,10 @@ static void CertFailNote(DecodedCert* cert, int error)
     else if (error == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)) {
         field = WC_CEV_FIELD_SIGALG;
         condition = WC_CEV_COND_CERT_FORMAT;
+    }
+    else if (error == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E)) {
+        field = WC_CEV_FIELD_SIGALG;
+        condition = WC_CEV_COND_CERT_SIG_ALG_MISMATCH;
     }
     else if (error == WC_NO_ERR_TRACE(NOT_COMPILED_IN) ||
              error == WC_NO_ERR_TRACE(HASH_TYPE_E) ||
@@ -25457,8 +25474,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
                 if ((tbsParamsSz != sigAlgParamsSz) ||
                         (XMEMCMP(tbsParams, sigAlgParams, tbsParamsSz) != 0)) {
                     /* The RSA-PSS OIDs match and the parameters differ. */
-                    WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_E);
-                    ret = ASN_CERT_SIGALG_E;
+                    WOLFSSL_ERROR_VERBOSE(ASN_CERT_SIGALG_MISMATCH_E);
+                    ret = ASN_CERT_SIGALG_MISMATCH_E;
                     CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
                         WC_CEV_COND_CERT_SIG_ALG_MISMATCH);
                 }
@@ -27862,7 +27879,13 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             }
             else
 #endif
-            {
+            if (cert->selfIssued) {
+                WOLFSSL_ERROR_VERBOSE(ASN_CERT_UNTRUSTED_ROOT_E);
+                WOLFSSL_MSG_CERT("Consider using WOLFSSL_ALT_CERT_CHAINS.");
+                CertFailNote(cert, ASN_CERT_UNTRUSTED_ROOT_E);
+                return ASN_CERT_UNTRUSTED_ROOT_E;
+            }
+            else {
                 WOLFSSL_ERROR_VERBOSE(ASN_NO_SIGNER_E);
                 WOLFSSL_MSG_CERT("Consider using WOLFSSL_ALT_CERT_CHAINS.");
                 CertFailNote(cert, ASN_NO_SIGNER_E);
@@ -41374,13 +41397,12 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     #ifdef WC_RSA_PSS
         /* Sanity check on parameters found */
         if (tbsParamsSz != sigParamsSz) {
-            /* The RSA-PSS parameters differ in length. The error stays
-             * ASN_PARSE_E. The flag names the mismatch. */
+            /* The RSA-PSS parameters differ in length. */
             WOLFSSL_MSG("CRL TBS and signature parameter sizes mismatch");
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
             dcrl->crlSigAlgMismatch = 1;
 #endif
-            ret = ASN_PARSE_E;
+            ret = ASN_CERT_SIGALG_MISMATCH_E;
         }
         else if ((tbsParamsSz > 0) &&
           (dataASN[CRLASN_IDX_TBS_SIGALGO_OID].data.oid.sum != CTC_RSASSAPSS)) {
@@ -41389,12 +41411,12 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         }
         else if ((tbsParamsSz > 0) &&
                  (XMEMCMP(tbsParams, sigParams, (word32)tbsParamsSz) != 0)) {
-            /* The parameter bytes differ. The error stays ASN_PARSE_E. */
+            /* The parameter bytes differ. */
             WOLFSSL_MSG("CRL TBS and signature parameter mismatch");
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
             dcrl->crlSigAlgMismatch = 1;
 #endif
-            ret = ASN_PARSE_E;
+            ret = ASN_CERT_SIGALG_MISMATCH_E;
         }
     #endif
 

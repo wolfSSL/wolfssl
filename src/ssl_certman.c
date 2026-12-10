@@ -853,6 +853,8 @@ static int cm_verify_err_overridable(int err)
         case WC_NO_ERR_TRACE(ASN_AFTER_DATE_E):
         case WC_NO_ERR_TRACE(ASN_NO_SIGNER_E):
         case WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E):
+        case WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E):
+        case WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E):
         case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
         case WC_NO_ERR_TRACE(BAD_PADDING_E):
         case WC_NO_ERR_TRACE(ASN_NAME_INVALID_E):
