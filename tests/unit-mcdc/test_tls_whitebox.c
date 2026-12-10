@@ -244,7 +244,7 @@ static void wb_ech_outer_extensions(void)
     };
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
     WOLFSSL* ssl = ctx == NULL ? NULL : wolfSSL_new(ctx);
-    TLSX conExt, ctxExt, innerExt, echExt;
+    TLSX connectionExt, ctxExt, innerExt, echExt;
     TLSX *savedCtx, *savedSsl;
     WOLFSSL_ECH ech;
     size_t i;
@@ -259,17 +259,17 @@ static void wb_ech_outer_extensions(void)
     savedCtx = ctx->extensions;
     XMEMSET(&ech, 0, sizeof(ech));
     XMEMSET(&echExt, 0, sizeof(echExt));
-    XMEMSET(&conExt, 0, sizeof(conExt));
+    XMEMSET(&connectionExt, 0, sizeof(connectionExt));
     ech.type = ECH_TYPE_INNER;
     ech.state = ECH_WRITE_REAL;
     echExt.type = TLSX_ECH;
     echExt.data = &ech;
-    conExt.type = TLSX_POST_HANDSHAKE_AUTH;
-    ctxExt = innerExt = conExt;
+    connectionExt.type = TLSX_POST_HANDSHAKE_AUTH;
+    ctxExt = innerExt = connectionExt;
     ssl->extensions = &echExt;
     ssl->options.disableECH = 0;
     for (i = 0; i < XELEM_CNT(cases); i++) {
-        echExt.next = cases[i].connection ? &conExt : NULL;
+        echExt.next = cases[i].connection ? &connectionExt : NULL;
         ctx->extensions = cases[i].context ? &ctxExt : NULL;
         ech.extensions = cases[i].inner ? &innerExt : NULL;
         for (encoded = 0; encoded <= 1; encoded++) {

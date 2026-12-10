@@ -145,7 +145,7 @@ static int test_tls13_record_callback_cipher(const char* cipher)
     WOLFSSL* ssl_s = NULL;
     struct test_memio_ctx io;
     const char message[] = "record callback fallback";
-    char buffer[sizeof(message)];
+    char received[sizeof(message)];
 
     XMEMSET(&io, 0, sizeof(io));
     io.c_ciphers = cipher;
@@ -162,8 +162,9 @@ static int test_tls13_record_callback_cipher(const char* cipher)
             tls13_record_callback_fallback);
     }
     ExpectIntEQ(wolfSSL_write(ssl_c, message, sizeof(message)), sizeof(message));
-    ExpectIntEQ(wolfSSL_read(ssl_s, buffer, sizeof(buffer)), sizeof(buffer));
-    ExpectIntEQ(XMEMCMP(message, buffer, sizeof(message)), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_s, received, sizeof(received)),
+        sizeof(received));
+    ExpectIntEQ(XMEMCMP(message, received, sizeof(message)), 0);
     ExpectIntEQ(tls13_record_callback_directions, 3U);
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
