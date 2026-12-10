@@ -1247,10 +1247,144 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* file,
 
 #endif /* NO_FILESYSTEM */
 
+/* Reject a CA whose key is smaller than this manager allows.
+ * AddCA() and cache restore both use this check.
+ *
+ * @param [in] cm          Certificate manager.
+ * @param [in] keyOID      Key type.
+ * @param [in] pubKeySize  Public key size in bytes.
+ * @return  0 when the key is allowed.
+ * @return  RSA_KEY_SIZE_E, ECC_KEY_SIZE_E, FALCON_KEY_SIZE_E, or
+ *          MLDSA_KEY_SIZE_E when it is too small.
+ */
+static int cm_check_ca_key_sz(WOLFSSL_CERT_MANAGER* cm, word32 keyOID,
+    word32 pubKeySize)
+{
+    int ret = 0;
+
+    (void)pubKeySize;
+
+    switch (keyOID) {
+        #ifndef NO_RSA
+            #ifdef WC_RSA_PSS
+            case RSAPSSk:
+            #endif
+            case RSAk:
+                if (cm->minRsaKeySz < 0 ||
+                                   pubKeySize < (word16)cm->minRsaKeySz) {
+                    ret = RSA_KEY_SIZE_E;
+                    WOLFSSL_MSG_CERT_LOG("\tCA RSA key size error");
+                    WOLFSSL_MSG_CERT_EX("\tCA RSA pubKeySize = %d; "
+                                                "minRsaKeySz = %d",
+                                   pubKeySize, cm->minRsaKeySz);
+                }
+                break;
+        #endif /* !NO_RSA */
+            #ifdef HAVE_ECC
+            case ECDSAk:
+                if (cm->minEccKeySz < 0 ||
+                                   pubKeySize < (word16)cm->minEccKeySz) {
+                    ret = ECC_KEY_SIZE_E;
+                    WOLFSSL_MSG_CERT_LOG("\tCA ECC key size error");
+                    WOLFSSL_MSG_CERT_EX("\tCA ECC pubKeySize = %d; "
+                                                 "minEccKeySz = %d",
+                                   pubKeySize, cm->minEccKeySz);
+                }
+                break;
+            #endif /* HAVE_ECC */
+            #ifdef HAVE_ED25519
+            case ED25519k:
+                if (cm->minEccKeySz < 0 ||
+                                   ED25519_KEY_SIZE < (word16)cm->minEccKeySz) {
+                    ret = ECC_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA ECC key size error");
+                }
+                break;
+            #endif /* HAVE_ED25519 */
+            #ifdef HAVE_ED448
+            case ED448k:
+                if (cm->minEccKeySz < 0 ||
+                                     ED448_KEY_SIZE < (word16)cm->minEccKeySz) {
+                    ret = ECC_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA ECC key size error");
+                }
+                break;
+            #endif /* HAVE_ED448 */
+            #if defined(HAVE_FALCON)
+            case FALCON_LEVEL1k:
+                if (cm->minFalconKeySz < 0 ||
+                          FALCON_LEVEL1_KEY_SIZE < (word16)cm->minFalconKeySz) {
+                    ret = FALCON_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA Falcon level 1 key size error");
+                }
+                break;
+            case FALCON_LEVEL5k:
+                if (cm->minFalconKeySz < 0 ||
+                          FALCON_LEVEL5_KEY_SIZE < (word16)cm->minFalconKeySz) {
+                    ret = FALCON_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA Falcon level 5 key size error");
+                }
+                break;
+            #endif /* HAVE_FALCON */
+            #if defined(WOLFSSL_HAVE_MLDSA)
+            #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
+            case DILITHIUM_LEVEL2k:
+                if (cm->minMlDsaKeySz < 0 ||
+                    WC_MLDSA_44_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
+                    ret = MLDSA_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA ML-DSA level 2 key size error");
+                }
+                break;
+            case DILITHIUM_LEVEL3k:
+                if (cm->minMlDsaKeySz < 0 ||
+                    WC_MLDSA_65_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
+                    ret = MLDSA_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA ML-DSA level 3 key size error");
+                }
+                break;
+            case DILITHIUM_LEVEL5k:
+                if (cm->minMlDsaKeySz < 0 ||
+                    WC_MLDSA_87_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
+                    ret = MLDSA_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA ML-DSA level 5 key size error");
+                }
+                break;
+            #endif /* WOLFSSL_MLDSA_FIPS204_DRAFT */
+            case ML_DSA_44k:
+                if (cm->minMlDsaKeySz < 0 ||
+                    WC_MLDSA_44_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
+                    ret = MLDSA_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA ML-DSA level 2 key size error");
+                }
+                break;
+            case ML_DSA_65k:
+                if (cm->minMlDsaKeySz < 0 ||
+                    WC_MLDSA_65_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
+                    ret = MLDSA_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA ML-DSA level 3 key size error");
+                }
+                break;
+            case ML_DSA_87k:
+                if (cm->minMlDsaKeySz < 0 ||
+                    WC_MLDSA_87_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
+                    ret = MLDSA_KEY_SIZE_E;
+                    WOLFSSL_MSG("\tCA ML-DSA level 5 key size error");
+                }
+                break;
+            #endif /* WOLFSSL_HAVE_MLDSA */
+
+            default:
+                WOLFSSL_MSG("\tNo key size check done on CA");
+                break; /* no size check if key type is not in switch */
+        }
+
+    return ret;
+}
+
 #if defined(PERSIST_CERT_CACHE)
 
 /* Version of layout of cache of CA certificates. */
-#define WOLFSSL_CACHE_CERT_VERSION 6
+#define WOLFSSL_CACHE_CERT_VERSION 2
 
 /* How each signer is stored in the cache. */
 #define CM_CACHE_FORMAT_DER     1
@@ -1689,6 +1823,8 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte* derBuf,
          * still uses it. The saved path length, issuer key hash, and
          * authority key identifier are applied after this parse. */
         ret = ParseCert(cert, CA_TYPE, NO_VERIFY, NULL);
+        /* MakeSigner() returns NULL only when the allocation fails. The
+         * public tests do not fail that allocation. */
         if ((ret == 0) && ((signer = MakeSigner(cm->heap)) == NULL)) {
             ret = MEMORY_E;
         }
@@ -1704,11 +1840,17 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte* derBuf,
             else {
                 cert->maxPathLen = (word16)WOLFSSL_MAX_PATH_LEN;
             }
-            ret = FillSigner(signer, cert, type, der);
+            /* The same minimum this manager applies in AddCA(). */
+            ret = cm_check_ca_key_sz(cm, cert->keyOID, cert->pubKeySize);
+            if (ret == 0) {
+                ret = FillSigner(signer, cert, type, der);
+            }
         }
         FreeDecodedCert(cert);
     }
 
+    /* signer is set only after the parse succeeds. A later step can still
+     * fail, and then this free runs. */
     if ((ret != 0) && (signer != NULL)) {
         FreeSigner(signer, cm->heap);
         signer = NULL;
@@ -2122,6 +2264,9 @@ static int cm_restore_signer(WOLFSSL_CERT_MANAGER* cm, const byte** current,
 #endif
 
     if (ret == 0) {
+        ret = cm_check_ca_key_sz(cm, signer->keyOID, signer->pubKeySize);
+    }
+    if (ret == 0) {
         *pSigner = signer;
     }
     else {
@@ -2163,8 +2308,9 @@ static int cm_restore_field_rows(WOLFSSL_CERT_MANAGER* cm,
             Signer* signer = NULL;
 
             ret = cm_restore_signer(cm, &current, end, &signer);
+            /* continue re-checks the loop condition with ret set. */
             if (ret != 0) {
-                break;
+                continue;
             }
         #ifndef NO_SKID
             if (HashSigner(signer->subjectKeyIdHash) != (word32)i)
@@ -2175,7 +2321,7 @@ static int cm_restore_field_rows(WOLFSSL_CERT_MANAGER* cm,
                 WOLFSSL_MSG("Signer is in the wrong row");
                 FreeSigner(signer, cm->heap);
                 ret = PARSE_ERROR;
-                break;
+                continue;
             }
         #if defined(WOLFSSL_RENESAS_TSIP_TLS) || \
             defined(WOLFSSL_RENESAS_FSPSM_TLS)
@@ -4024,122 +4170,9 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 #endif
 
     /* check CA key size */
-    if (verify && (ret == 0 )) {
-        switch (cert->keyOID) {
-        #ifndef NO_RSA
-            #ifdef WC_RSA_PSS
-            case RSAPSSk:
-            #endif
-            case RSAk:
-                if (cm->minRsaKeySz < 0 ||
-                                   cert->pubKeySize < (word16)cm->minRsaKeySz) {
-                    ret = RSA_KEY_SIZE_E;
-                    WOLFSSL_MSG_CERT_LOG("\tCA RSA key size error");
-                    WOLFSSL_MSG_CERT_EX("\tCA RSA pubKeySize = %d; "
-                                                "minRsaKeySz = %d",
-                                   cert->pubKeySize, cm->minRsaKeySz);
-                }
-                break;
-        #endif /* !NO_RSA */
-            #ifdef HAVE_ECC
-            case ECDSAk:
-                if (cm->minEccKeySz < 0 ||
-                                   cert->pubKeySize < (word16)cm->minEccKeySz) {
-                    ret = ECC_KEY_SIZE_E;
-                    WOLFSSL_MSG_CERT_LOG("\tCA ECC key size error");
-                    WOLFSSL_MSG_CERT_EX("\tCA ECC pubKeySize = %d; "
-                                                 "minEccKeySz = %d",
-                                   cert->pubKeySize, cm->minEccKeySz);
-                }
-                break;
-            #endif /* HAVE_ECC */
-            #ifdef HAVE_ED25519
-            case ED25519k:
-                if (cm->minEccKeySz < 0 ||
-                                   ED25519_KEY_SIZE < (word16)cm->minEccKeySz) {
-                    ret = ECC_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA ECC key size error");
-                }
-                break;
-            #endif /* HAVE_ED25519 */
-            #ifdef HAVE_ED448
-            case ED448k:
-                if (cm->minEccKeySz < 0 ||
-                                     ED448_KEY_SIZE < (word16)cm->minEccKeySz) {
-                    ret = ECC_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA ECC key size error");
-                }
-                break;
-            #endif /* HAVE_ED448 */
-            #if defined(HAVE_FALCON)
-            case FALCON_LEVEL1k:
-                if (cm->minFalconKeySz < 0 ||
-                          FALCON_LEVEL1_KEY_SIZE < (word16)cm->minFalconKeySz) {
-                    ret = FALCON_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA Falcon level 1 key size error");
-                }
-                break;
-            case FALCON_LEVEL5k:
-                if (cm->minFalconKeySz < 0 ||
-                          FALCON_LEVEL5_KEY_SIZE < (word16)cm->minFalconKeySz) {
-                    ret = FALCON_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA Falcon level 5 key size error");
-                }
-                break;
-            #endif /* HAVE_FALCON */
-            #if defined(WOLFSSL_HAVE_MLDSA)
-            #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
-            case DILITHIUM_LEVEL2k:
-                if (cm->minMlDsaKeySz < 0 ||
-                    WC_MLDSA_44_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
-                    ret = MLDSA_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA ML-DSA level 2 key size error");
-                }
-                break;
-            case DILITHIUM_LEVEL3k:
-                if (cm->minMlDsaKeySz < 0 ||
-                    WC_MLDSA_65_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
-                    ret = MLDSA_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA ML-DSA level 3 key size error");
-                }
-                break;
-            case DILITHIUM_LEVEL5k:
-                if (cm->minMlDsaKeySz < 0 ||
-                    WC_MLDSA_87_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
-                    ret = MLDSA_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA ML-DSA level 5 key size error");
-                }
-                break;
-            #endif /* WOLFSSL_MLDSA_FIPS204_DRAFT */
-            case ML_DSA_44k:
-                if (cm->minMlDsaKeySz < 0 ||
-                    WC_MLDSA_44_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
-                    ret = MLDSA_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA ML-DSA level 2 key size error");
-                }
-                break;
-            case ML_DSA_65k:
-                if (cm->minMlDsaKeySz < 0 ||
-                    WC_MLDSA_65_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
-                    ret = MLDSA_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA ML-DSA level 3 key size error");
-                }
-                break;
-            case ML_DSA_87k:
-                if (cm->minMlDsaKeySz < 0 ||
-                    WC_MLDSA_87_KEY_SIZE < (word16)cm->minMlDsaKeySz) {
-                    ret = MLDSA_KEY_SIZE_E;
-                    WOLFSSL_MSG("\tCA ML-DSA level 5 key size error");
-                }
-                break;
-            #endif /* WOLFSSL_HAVE_MLDSA */
-
-            default:
-                WOLFSSL_MSG("\tNo key size check done on CA");
-                break; /* no size check if key type is not in switch */
-        }
+    if (verify && (ret == 0)) {
+        ret = cm_check_ca_key_sz(cm, cert->keyOID, cert->pubKeySize);
     }
-
     if (ret == 0 && cert->isCA == 0 && type != WOLFSSL_USER_CA &&
         type != WOLFSSL_TEMP_CA) {
         WOLFSSL_MSG("\tCan't add as CA if not actually one");

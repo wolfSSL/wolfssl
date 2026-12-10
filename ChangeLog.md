@@ -52,7 +52,7 @@
   blocking fetch.  Applications that install their own OCSP or CRL I/O
   callbacks are unaffected.
 
-* **Behavioral change (persisted CA cache is version 5)**:
+* **Behavioral change (persisted CA cache is version 2)**:
   `PERSIST_CERT_CACHE` keeps the restrictions of each saved CA. With
   `WOLFSSL_SIGNER_DER_CERT` the cache stores each CA's DER, the path length
   in use, the issuer key hash, and the authority key id, and restore rebuilds

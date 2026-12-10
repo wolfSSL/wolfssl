@@ -80,6 +80,7 @@ int test_wolfSSL_CertManagerNameConstraint_orphan_chain_ca(void);
 int test_wolfSSL_CertManagerNameConstraint_cert_cache(void);
 int test_wolfSSL_CertManagerNameConstraint_akid_name_cache(void);
 int test_wolfSSL_CertManagerPathLen_cert_cache(void);
+int test_wolfSSL_CertManager_cert_cache_min_rsa(void);
 int test_wolfSSL_CertManager_cert_cache_bad_count(void);
 int test_wolfSSL_CertManager_cert_cache_bad_der(void);
 int test_wolfSSL_CertManager_cert_cache_roundtrip(void);
@@ -154,6 +155,7 @@ int test_wolfSSL_trust_peer_cert_dates(void);
     TEST_DECL_GROUP("certman",                                              \
         test_wolfSSL_CertManagerNameConstraint_akid_name_cache),            \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerPathLen_cert_cache), \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CertManager_cert_cache_min_rsa), \
     TEST_DECL_GROUP("certman",                                             \
         test_wolfSSL_CertManager_cert_cache_bad_count),                     \
     TEST_DECL_GROUP("certman",                                             \

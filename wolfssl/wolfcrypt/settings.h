@@ -5393,10 +5393,6 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #define WOLFSSL_SIGNER_DER_CERT
 #endif
 
-/* PERSIST_CERT_CACHE stores each CA as DER when WOLFSSL_SIGNER_DER_CERT is
- * set, and stores the signer fields otherwise. WOLFSSL_NO_SIGNER_DER_CERT
- * keeps the field layout and does not retain a DER copy per CA. */
-
 /*
  * Keeps the "Finished" messages after a TLS handshake for use as the so-called
  * "tls-unique" channel binding. See comment in internal.h around clientFinished

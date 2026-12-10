@@ -6227,9 +6227,102 @@ int test_wolfSSL_CertManagerNameConstraint_akid_name_cache(void)
     return EXPECT_RESULT();
 }
 
-/* A cache header whose row counts add up past INT_MAX is rejected. Without the
- * bound the sum wraps below the real count, the array of saved path lengths
- * is undersized, and restoring the real entry writes past it. */
+/* A cache header whose row counts add up past the bytes in the buffer is
+ * rejected. The buffer length bounds the count, so the sum cannot wrap. */
+
+/* A cache saved before the minimum RSA size was raised must not come
+ * back. A failed restore keeps the certificates already loaded. */
+int test_wolfSSL_CertManager_cert_cache_min_rsa(void)
+{
+    EXPECT_DECLS;
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_RSA) && (defined(WOLFSSL_PEM_TO_DER) || defined(OPENSSL_EXTRA))
+    WOLFSSL_CTX* src = NULL;
+    WOLFSSL_CTX* dst = NULL;
+    byte* cache = NULL;
+    byte* before = NULL;
+    byte* after = NULL;
+    int cacheSz = 0;
+    int used = 0;
+    int beforeSz = 0;
+    int beforeUsed = 0;
+    int afterUsed = 0;
+
+    ExpectNotNull(src = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(src, "./certs/ca-cert.pem",
+        NULL), WOLFSSL_SUCCESS);
+#ifndef WOLFSSL_SIGNER_DER_CERT
+    /* A subject CN of length zero is stored as a zero-length name. */
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL_CERT_MANAGER* cm = wolfSSL_CTX_GetCertManager(src);
+        int row;
+
+        for (row = 0; cm != NULL && row < CA_TABLE_SIZE; row++) {
+            if (cm->caTable[row] != NULL) {
+                cm->caTable[row]->nameLen = 0;
+                break;
+            }
+        }
+    }
+#endif
+    ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(src), 0);
+    ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(src, cache, cacheSz, &used),
+        WOLFSSL_SUCCESS);
+    wolfSSL_CTX_free(src);
+    src = NULL;
+
+    ExpectNotNull(dst = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(dst, "./certs/ca-cert.pem",
+        NULL), WOLFSSL_SUCCESS);
+    ExpectIntGT(beforeSz = wolfSSL_CTX_get_cert_cache_memsize(dst), 0);
+    ExpectNotNull(before = (byte*)XMALLOC((size_t)beforeSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(after = (byte*)XMALLOC((size_t)beforeSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(dst, before, beforeSz,
+        &beforeUsed), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_SetMinRsaKey_Sz(dst, 4096), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(dst, cache, used),
+        WC_NO_ERR_TRACE(RSA_KEY_SIZE_E));
+    ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(dst, after, beforeSz,
+        &afterUsed), WOLFSSL_SUCCESS);
+    ExpectIntEQ(afterUsed, beforeUsed);
+    ExpectBufEQ(after, before, (size_t)beforeUsed);
+#ifndef WOLFSSL_SIGNER_DER_CERT
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL_CTX* plain = NULL;
+        WOLFSSL_CERT_MANAGER* cm;
+        int row;
+        int saw = 0;
+
+        ExpectNotNull(plain = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(plain, cache, used),
+            WOLFSSL_SUCCESS);
+        cm = wolfSSL_CTX_GetCertManager(plain);
+        for (row = 0; cm != NULL && row < CA_TABLE_SIZE; row++) {
+            Signer* s = cm->caTable[row];
+
+            if (s != NULL) {
+                ExpectIntEQ(s->nameLen, 0);
+                saw = 1;
+                break;
+            }
+        }
+        ExpectIntEQ(saw, 1);
+        wolfSSL_CTX_free(plain);
+    }
+#endif
+    wolfSSL_CTX_free(dst);
+    XFREE(after, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(before, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_CertManager_cert_cache_bad_count(void)
 {
     EXPECT_DECLS;
@@ -6583,6 +6676,24 @@ int test_wolfSSL_CertManager_cert_cache_bad_der(void)
         }
         wolfSSL_CTX_free(bad);
     }
+#else
+    /* Field layout: the type is the first byte of the signer. A value
+     * above the CA range is its own failure. */
+    {
+        WOLFSSL_CTX* bad = NULL;
+        byte* ent;
+
+        ExpectNotNull(bad = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(broken, cache, (size_t)used);
+            ent = broken + TEST_CACHE_HDR_INTS * (int)sizeof(int);
+            if ((int)(ent - broken) < used)
+                *ent = (byte)(WOLFSSL_USER_INTER + 1);
+            ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(bad, broken, used),
+                WC_NO_ERR_TRACE(PARSE_ERROR));
+        }
+        wolfSSL_CTX_free(bad);
+    }
 #endif
     if (EXPECT_SUCCESS()) {
         XMEMCPY(broken, cache, (size_t)used);
@@ -6705,8 +6816,9 @@ static int test_cert_cache_roundtrip(WOLFSSL_CTX* ctx, const char* const* pre,
         WOLFSSL_CERT_MANAGER* dst = wolfSSL_CTX_GetCertManager(ctx2);
         int ekuSet = test_cache_eku_set_count(src);
 
-        /* A CA with an Extended Key Usage must keep that fact. A
-         * cleared bit would accept every purpose after restore. */
+        /* Store the Extended Key Usage bit for the issuer check in
+         * #11873. This pull request does not read the bit. The count
+         * must still match after restore. */
         ExpectIntGT(ekuSet, 0);
         ExpectIntEQ(test_cache_eku_set_count(dst), ekuSet);
     }

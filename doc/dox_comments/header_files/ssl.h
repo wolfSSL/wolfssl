@@ -4855,6 +4855,13 @@ int  wolfSSL_CTX_save_cert_cache(WOLFSSL_CTX* ctx, const char* fname);
 
     \brief This function persistes certificate cache from a file.
 
+    With WOLFSSL_SIGNER_DER_CERT, restore parses each CA again. Set the
+    certificate manager's unknown-extension callback before calling this
+    function. A CA that was accepted only through that callback fails the
+    restore when the callback is not set yet. Without that define, restore
+    copies the stored signer fields. A cache from another layout returns
+    CACHE_MATCH_ERROR. A failed restore keeps the current table.
+
     \return SSL_SUCCESS returned if the function, CM_RestoreCertCache,
     executes normally.
     \return SSL_BAD_FILE returned if XFOPEN returns XBADFILE. The file is
@@ -4862,6 +4869,8 @@ int  wolfSSL_CTX_save_cert_cache(WOLFSSL_CTX* ctx, const char* fname);
     \return MEMORY_E returned if the allocated memory for the temp buffer
     fails.
     \return BAD_FUNC_ARG returned if fname or ctx have a NULL value.
+    \return CACHE_MATCH_ERROR returned if there was a cert cache
+    header mismatch.
 
     \param ctx a pointer to a WOLFSSL_CTX structure, holding the certificate
     information.
@@ -4930,7 +4939,8 @@ int  wolfSSL_CTX_memsave_cert_cache(WOLFSSL_CTX* ctx, void* mem, int sz, int* us
     certificate manager's unknown-extension callback before calling this
     function. A CA that was accepted only through that callback fails the
     restore when the callback is not set yet. Without that define, restore
-    copies the stored signer fields.
+    copies the stored signer fields. A failed restore keeps the current
+    table.
 
     \return SSL_SUCCESS returned if the function and subroutines
     executed without an error.
