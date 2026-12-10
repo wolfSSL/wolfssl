@@ -21051,8 +21051,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                 #endif /* defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) */
 
-                    /* Restore state of date error for handling it. */
-                    if (args->dCert != NULL)
+                    /* Restore state of date error for handling it. A cert
+                     * skipped as not part of the path does not have its date
+                     * reported. */
+                    if (args->dCert != NULL && !skipAddCA)
                         chainDateErr = args->dCert->badDate;
 
                     SetRevocationVerifyRet(ssl, ret);
