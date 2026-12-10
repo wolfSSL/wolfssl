@@ -628,7 +628,7 @@ algorithms, so ML-KEM and ML-DSA stay on the CPU.
 ## NXP EdgeLock (ELS + PKC)
 
 `els_pkc_port.c` offloads wolfCrypt to the EdgeLock subsystem found on the
-RW612 and related parts, through the crypto callback interface. The ELS
+RW612 and the MCX N94x/N54x, through the crypto callback interface. The ELS
 peripheral serves SHA-256, SHA-384, SHA-512, AES (ECB/CBC/CTR), AES-GCM, CMAC,
 the DRBG, every P-256 ECDSA verify, and P-256 signing with a key that names a
 slot; the PKC coprocessor serves RSA, X25519, and the rest of ECDSA, P-256
@@ -754,6 +754,19 @@ class is deleted again, and the import fails with `BAD_STATE_E`. Delete and
 export refuse a reference whose class the slot's key does not carry, so a
 stale reference cannot destroy a key that has since reused its slot.
 
+**Differences on MCX N.** The port reads the PKC instance and its RAM
+window from the els_pkc platform layer, so the same source serves both parts:
+4 KB at `0x500B3000` on MCX N against 8 KB at `0x5015A000` on RW612, which
+still holds the largest CLNS workarea the port asks for (RSA-4096 private,
+3752 bytes). The MCX N ELS has no cipher state-in flag and always reads the
+CTR counter from the IV buffer. Before every CKDF on MCX N the port writes
+`SYSCON->ELS_KDF_MASK`, as NXP's PSA driver does, with the value that driver
+uses (`0x07001FCF`; override with `WOLFSSL_ELS_PKC_KDF_MASK`), and
+`wc_ElsPkc_DeriveDieKek()` uses the MCX N derivation constant from the same
+driver. The two derivation rules below and the parent-copies-protection
+behaviour were measured on RW612; the port enforces them on MCX N too, which
+is the safe direction, but they have not been re-measured there.
+
 **Two derivation rules the hardware enforces.** The ELS mixes the requested
 property word into every CKDF, so the same parent and derivation data give a
 different key when the protection bits or `wrpok` differ (`kactv` makes no
@@ -765,9 +778,13 @@ deriving one from any other key trips the tamper controller, so
 (`WC_KEYSTORE_ATTR_UNWRAP_ONLY`) derives from any `WC_ELSPKC_KEY_CKDF` source.
 
 **EdgeLock 2GO.** Keys provisioned through NXP's EdgeLock 2GO service descend
-from `NXP_DIE_EL2GOOEM_MK_SK`, which the boot ROM leaves in slots 4 and 5 only
-when secure boot is enabled (RW61x user manual UM11865, section 12.11, table
-99). The port carries no EdgeLock 2GO code. An application derives the import
+from `NXP_DIE_EL2GOOEM_MK_SK`. On RW612 the boot ROM leaves it in slots 4 and
+5 only when secure boot is enabled (RW61x user manual UM11865, section 12.11,
+table 99). On MCX N nothing leaves it resident: NXP's driver derives it from
+slot 0 in two CKDF steps, the second with derivation data hashed from the
+CMPA root key table hash and the lifecycle state, so an application has to
+reproduce that chain first (see `mcuxClPsaDriver_Oracle_KeyRecipes.h` for
+`mcxn` in the els_pkc PSA driver). The port carries no EdgeLock 2GO code. An application derives the import
 keys from that slot with `wc_KeyStore_Derive()`, checks each secure object's
 CMAC with a slot bound through `wc_ElsPkc_CmacUseSlot()`, and unwraps the key
 container with `wc_KeyStore_ImportWrapped()`; since the port copies the
@@ -801,11 +818,15 @@ into a wolfSSL tree.
   `CONFIG_MCUX_ELS_PKC=y` for the vendor headers. When a settings file is
   supplied through `CONFIG_WOLFSSL_SETTINGS_FILE`, the feature Kconfigs do
   not apply and `WOLFSSL_ELS_PKC` has to be defined in that file instead.
+  RW6XX only: the els_pkc Zephyr glue exports its platform layer for no other
+  SoC series, so MCX N builds go through the MCUXpresso SDK for now.
 - **MCUXpresso SDK / autoconf.** `--with-els-pkc=PATH` and
-  `--with-mcux-sdk=PATH`. See
+  `--with-mcux-sdk=PATH`, plus `--with-els-pkc-platform=mcxn` for MCX N. See
   [IDE/MCUEXPRESSO/RW612](../../../IDE/MCUEXPRESSO/RW612) for the worked
   setup, the compiler flags that matter, a known-good `user_settings.h`, and
-  the run-time API.
+  the run-time API, and
+  [IDE/MCUEXPRESSO/MCXN947](../../../../IDE/MCUEXPRESSO/MCXN947) for what
+  differs on MCX N.
 
 Everything in the port is gated on `WOLFSSL_ELS_PKC`. Without that macro the
 file compiles to an empty translation unit and reaches no vendor header,

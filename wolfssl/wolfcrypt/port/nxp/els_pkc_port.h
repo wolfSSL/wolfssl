@@ -125,8 +125,9 @@ WOLFSSL_API int wc_ElsPkc_ParseKeyRef(const byte* in, word32 inSz,
 WOLFSSL_API int wc_ElsPkc_ReserveSlot(byte keyClass, word32 keySz,
                                       wc_ElsPkc_KeyRef* ref);
 
-/* Derive NXP_DIE_KEK_SK into a free slot pair; ref receives a KWK
- * reference. Delete it with wc_KeyStore_Delete(). */
+/* Derive the die KEK (NXP_DIE_KEK_SK on rw61x, NXP_DIE_EL2GOIMPORT_KEK_SK on
+ * MCX N) into a free slot pair; ref receives a KWK reference. Delete it with
+ * wc_KeyStore_Delete(). */
 WOLFSSL_API int wc_ElsPkc_DeriveDieKek(wc_ElsPkc_KeyRef* ref);
 #endif
 
