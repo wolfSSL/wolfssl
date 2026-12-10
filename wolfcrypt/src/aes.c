@@ -13493,6 +13493,9 @@ int WARN_UNUSED_RESULT AES_GCM_decrypt_C(
     ALIGN16 byte Tprime[WC_AES_BLOCK_SIZE];
     ALIGN16 byte EKY0[WC_AES_BLOCK_SIZE];
     volatile sword32 res;
+#ifdef WC_AES_HAVE_PREFETCH_ARG
+    int did_prefetches = 0;
+#endif
 #ifndef WC_AES_GCM_DEC_AUTH_EARLY
     byte mask;
     word32 i;
@@ -13525,7 +13528,7 @@ int WARN_UNUSED_RESULT AES_GCM_decrypt_C(
 
     /* Calc the authTag again using received auth data and the cipher text */
     GHASH(&aes->gcm, authIn, authInSz, in, sz, Tprime, sizeof(Tprime));
-    ret = wc_AesEncrypt(aes, counter, EKY0);
+    ret = AesEncrypt_preFetchOpt(aes, counter, EKY0, &did_prefetches);
     if (ret != 0)
         goto error;
     xorbuf(Tprime, EKY0, sizeof(Tprime));
@@ -13584,7 +13587,8 @@ int WARN_UNUSED_RESULT AES_GCM_decrypt_C(
         while (blocks--) {
             IncrementGcmCounter(counter);
         #if !defined(WOLFSSL_PIC32MZ_CRYPT)
-            ret = wc_AesEncrypt(aes, counter, scratch);
+            ret = AesEncrypt_preFetchOpt(aes, counter, scratch,
+                                            &did_prefetches);
             if (ret != 0)
                 goto error;
             xorbufout(p, scratch, c, WC_AES_BLOCK_SIZE);
@@ -13596,7 +13600,7 @@ int WARN_UNUSED_RESULT AES_GCM_decrypt_C(
 
     if (partial != 0) {
         IncrementGcmCounter(counter);
-        ret = wc_AesEncrypt(aes, counter, scratch);
+        ret = AesEncrypt_preFetchOpt(aes, counter, scratch, &did_prefetches);
         if (ret != 0)
             goto error;
         xorbuf(scratch, c, partial);
@@ -14144,6 +14148,9 @@ static WARN_UNUSED_RESULT int AesGcmCryptUpdate_C(
     word32 blocks;
     word32 partial;
     int ret;
+#ifdef WC_AES_HAVE_PREFETCH_ARG
+    int did_prefetches = 0;
+#endif
 
     /* Check if previous encrypted block was not used up. */
     if (aes->over > 0) {
@@ -14198,7 +14205,8 @@ static WARN_UNUSED_RESULT int AesGcmCryptUpdate_C(
         while (blocks--) {
             IncrementGcmCounter(AES_COUNTER(aes));
             /* Encrypt counter into a buffer. */
-            ret = wc_AesEncrypt(aes, AES_COUNTER(aes), scratch);
+            ret = AesEncrypt_preFetchOpt(aes, AES_COUNTER(aes), scratch,
+                                            &did_prefetches);
             if (ret != 0) {
                 ForceZero(scratch, sizeof(scratch));
                 goto error;
@@ -14216,7 +14224,8 @@ static WARN_UNUSED_RESULT int AesGcmCryptUpdate_C(
         /* Generate an extra block and use up as much as needed. */
         IncrementGcmCounter(AES_COUNTER(aes));
         /* Encrypt counter into cache. */
-        ret = wc_AesEncrypt(aes, AES_COUNTER(aes), AES_LASTBLOCK(aes));
+        ret = AesEncrypt_preFetchOpt(aes, AES_COUNTER(aes), AES_LASTBLOCK(aes),
+                                        &did_prefetches);
         if (ret != 0)
             goto error;
         /* XOR plain text into encrypted counter into cipher text buffer. */
@@ -23277,6 +23286,9 @@ static WARN_UNUSED_RESULT int AesGcmSivCtr(Aes* enc, const byte* tag,
     byte ks[WC_AES_BLOCK_SIZE];
     word32 c;
     int ret = 0;
+#ifdef WC_AES_HAVE_PREFETCH_ARG
+    int did_prefetches = 0;
+#endif
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     /* ks holds the AES-CTR keystream block; register from the top (single
@@ -23314,7 +23326,7 @@ static WARN_UNUSED_RESULT int AesGcmSivCtr(Aes* enc, const byte* tag,
         word32 n = (sz < WC_AES_BLOCK_SIZE) ? sz : (word32)WC_AES_BLOCK_SIZE;
         word32 i;
 
-        ret = wc_AesEncrypt(enc, ctrBlock, ks);
+        ret = AesEncrypt_preFetchOpt(enc, ctrBlock, ks, &did_prefetches);
         if (ret != 0)
             break;
         for (i = 0; i < n; i++) {
