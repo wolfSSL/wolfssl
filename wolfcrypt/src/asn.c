@@ -25359,12 +25359,16 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS_NULL].tag != 0) {
                 WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
                 ret = ASN_PARSE_E;
+                CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
+                    WC_CEV_COND_CERT_FORMAT);
             }
         #endif
         #ifdef WC_RSA_PSS
             if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS].tag != 0) {
                 WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
                 ret = ASN_PARSE_E;
+                CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
+                    WC_CEV_COND_CERT_FORMAT);
             }
         #endif
         }
@@ -25378,6 +25382,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             if (oid != CTC_RSASSAPSS) {
                 WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
                 ret = ASN_PARSE_E;
+                CertFailSet(cert, ret, WC_CEV_FIELD_SIGALG,
+                    WC_CEV_COND_CERT_FORMAT);
             }
             if (ret == 0) {
                 const byte* tbsParams;

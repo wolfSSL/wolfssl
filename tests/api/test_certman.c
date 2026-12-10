@@ -6366,6 +6366,50 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.overridable, 0);
     }
 #endif /* NO_RSA */
+    /* ECDSA and EdDSA reject a NULL after the signature algorithm. */
+#ifdef HAVE_ECC
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ecc-sigalg-null.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SIGALG);
+        ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_FORMAT);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#endif
+    /* A SEQUENCE parameter is rejected on an algorithm that is not RSA-PSS.
+     * The template item exists when RSA-PSS is built. */
+#ifdef WC_RSA_PSS
+#ifndef NO_RSA
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/rsa-sigalg-params.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SIGALG);
+        ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_FORMAT);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#endif
+#ifdef HAVE_ECC
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ecc-sigalg-params.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.field, WC_CEV_FIELD_SIGALG);
+        ExpectIntEQ(verifyDetail.condition, WC_CEV_COND_CERT_FORMAT);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#endif
+#endif /* WC_RSA_PSS */
 #endif /* WOLFSSL_ASN_TEMPLATE */
     /* The mismatch certificate is RSA. Without RSA the key fails first. */
 #ifndef NO_RSA

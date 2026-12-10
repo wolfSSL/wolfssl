@@ -4088,9 +4088,11 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     \brief This function sets the verification method for remote peers and
     also allows a verify callback to be registered with the SSL context.
     The verify callback will be called only when a verification failure has
-    occurred. A certificate that fails to parse is also reported. When that
-    failure is ASN_PARSE_E, BUFFER_E, or MEMORY_E, the callback return does
-    not accept the certificate. If no verify callback is desired, the NULL
+    occurred. With --enable-cert-verify-detail, a certificate that fails to
+    parse is also reported. When that failure is ASN_PARSE_E, BUFFER_E, or
+    MEMORY_E, the callback return does not accept the certificate. MEMORY_E
+    does not name a certificate part. If no
+    verify callback is desired, the NULL
     pointer can be used
     for verify_callback. The verification mode of peer certificates is a
     logically OR’d list of flags.  The possible flag values include:
@@ -13085,13 +13087,14 @@ int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
 /*!
     \ingroup CertManager
     \brief This function sets the CRL error callback. The callback runs when
-    a certificate is checked against a CRL and the check fails. It also runs
-    when a CRL fails while it is loaded. A non-zero return then accepts a
-    failed signature, a missing signer, or a past nextUpdate. A bad encoding
-    stays a failure. During the callback, wolfSSL_CRL_get_error_field and
-    the related getters name the failure. A threaded build with no
-    thread-local storage leaves those getters at 0. The callback still
-    receives the error code.
+    a certificate is checked against a CRL and the check fails. With
+    --enable-cert-verify-detail it also runs when a CRL fails while it is
+    loaded. A non-zero return then accepts a failed signature, a missing
+    signer, or a past nextUpdate. A bad encoding stays a failure. During
+    the callback, wolfSSL_CRL_get_error_field and the related getters name
+    the failure. Those getters require --enable-cert-verify-detail. A
+    threaded build with no thread-local storage leaves those getters at 0.
+    The callback still receives the error code.
 
     \return SSL_SUCCESS returned upon successful execution of the function.
     \return BAD_FUNC_ARG returned if the WOLFSSL_CERT_MANAGER structure is NULL.
