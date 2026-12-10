@@ -85,6 +85,7 @@ int test_wc_AltNameNewEx(void);
 int test_wc_MakeCertReq_version(void);
 int test_wc_MakeCertReq_custom_oid_size(void);
 int test_wc_SignCert_hash_devId(void);
+int test_wc_ParseCert_CaSelfSigned(void);
 
 #define TEST_ASN_DECLS                                              \
     TEST_DECL_GROUP("asn", test_SetAsymKeyDer),                     \
@@ -146,6 +147,7 @@ int test_wc_SignCert_hash_devId(void);
     TEST_DECL_GROUP("asn", test_wc_AltNameNewEx),                   \
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_version),            \
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_custom_oid_size),    \
-    TEST_DECL_GROUP("asn", test_wc_SignCert_hash_devId)
+    TEST_DECL_GROUP("asn", test_wc_SignCert_hash_devId),            \
+    TEST_DECL_GROUP("asn", test_wc_ParseCert_CaSelfSigned)
 
 #endif /* WOLFCRYPT_TEST_ASN_H */

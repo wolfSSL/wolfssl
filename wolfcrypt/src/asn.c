@@ -27391,7 +27391,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     /* A trusted CA without an AKID is taken as self signed, as OpenSSL does.
      * Loading many roots, such as the system CAs, skips one signature check
      * each. A key-rollover CA loaded as trusted becomes a trust anchor. */
-    else if (cert->selfIssued && type == CA_TYPE && !cert->extAuthKeyIdSet &&
+    else if (cert->selfIssued && type == CA_TYPE &&
+             !cert->extAuthKeyIdPresent &&
              (!cert->extKeyUsageSet ||
               (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) != 0)) {
         cert->selfSigned = 1;
