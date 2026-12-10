@@ -1741,7 +1741,7 @@ int test_wolfSSL_dh_ctx_params_reuse(void)
 /* Makes every allocation fail, so the DH copy is certain to run out of
  * memory whichever allocations a build makes. */
 static int dhOomFailAll = 0;
-static int dhOomFailed = 0;
+static WC_MAYBE_UNUSED int dhOomFailed = 0;
 static int dhOomCountdown = 0;
 
 #ifdef WOLFSSL_DEBUG_MEMORY
@@ -1753,9 +1753,16 @@ static void* dhOomMalloc(size_t size, const char* func, unsigned int line)
 static void* dhOomMalloc(size_t size)
 {
 #endif
-    if (dhOomFailAll || (dhOomCountdown > 0 && --dhOomCountdown == 0)) {
+    if (dhOomFailAll) {
         dhOomFailed = 1;
         return NULL;
+    }
+    if (dhOomCountdown > 0) {
+        --dhOomCountdown;
+        if (dhOomCountdown == 0) {
+            dhOomFailed = 1;
+            return NULL;
+        }
     }
     return malloc(size);
 }
@@ -1782,9 +1789,16 @@ static void* dhOomRealloc(void* ptr, size_t size, const char* func,
 static void* dhOomRealloc(void* ptr, size_t size)
 {
 #endif
-    if (dhOomFailAll || (dhOomCountdown > 0 && --dhOomCountdown == 0)) {
+    if (dhOomFailAll) {
         dhOomFailed = 1;
         return NULL;
+    }
+    if (dhOomCountdown > 0) {
+        --dhOomCountdown;
+        if (dhOomCountdown == 0) {
+            dhOomFailed = 1;
+            return NULL;
+        }
     }
     return realloc(ptr, size);
 }
