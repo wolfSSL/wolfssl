@@ -2395,7 +2395,7 @@ int wolfSSL_get_chain_length(WOLFSSL_X509_CHAIN* chain, int idx)
  * @param [in] idx    Index of the certificate in the chain.
  * @return  Buffer holding the DER certificate on success.
  * @return  0 when chain is NULL, idx is out of range or the certificate did
- *          not fit its slot, or when allocating writable DER fails.
+ *          not fit its slot.
  */
 byte* wolfSSL_get_chain_cert(WOLFSSL_X509_CHAIN* chain, int idx)
 {
@@ -2406,11 +2406,7 @@ byte* wolfSSL_get_chain_cert(WOLFSSL_X509_CHAIN* chain, int idx)
     if ((chain != NULL) && (idx >= 0) && (idx < chain->count) &&
             (chain->certs[idx].length > 0)) {
         /* DER buffer of the certificate stored at the given index. */
-    #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
-        cert = WritableSessionCert(&chain->certs[idx]);
-    #else
-        cert = chain->certs[idx].buffer;
-    #endif
+        cert = (byte*)SessionCertData(&chain->certs[idx]);
     }
 
     return cert;

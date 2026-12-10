@@ -5543,7 +5543,6 @@ typedef struct x509_buffer {
     int  length;                  /* actual size */
 #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
     DerBuffer* der;
-    byte exposed;
 #else
     byte buffer[MAX_X509_SIZE];   /* max static cert size */
 #endif
@@ -5566,9 +5565,8 @@ struct WOLFSSL_X509_CHAIN {
 #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
 WOLFSSL_LOCAL int StoreSessionCert(x509_buffer* cert, const byte* der,
     word32 length, void* heap);
-WOLFSSL_LOCAL int ShareSessionCert(x509_buffer* cert,
+WOLFSSL_LOCAL void ShareSessionCert(x509_buffer* cert,
     const x509_buffer* source);
-WOLFSSL_LOCAL byte* WritableSessionCert(x509_buffer* cert);
 WOLFSSL_LOCAL void FreeSessionCertChain(WOLFSSL_X509_CHAIN* chain);
 #endif
 
