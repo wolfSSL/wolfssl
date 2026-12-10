@@ -2118,7 +2118,7 @@ end:
 
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK) || defined(WOLFSSL_DTLS13)
 #ifdef WOLFSSL_32BIT_MILLI_TIME
-#ifndef NO_ASN_TIME
+#ifdef WOLFSSL_HAVE_MILLI_TIME
 #if defined(USER_TICKS)
 #if 0
     word32 TimeNowInMilliseconds(void)
@@ -2141,7 +2141,7 @@ end:
         return (word32)((now.seconds * 1000) + now.millis);
     }
 
-#elif defined(TIME_OVERRIDES)
+#elif defined(TIME_OVERRIDES) && !defined(NO_ASN_TIME)
 #if !defined(NO_ASN) && !defined(NO_ASN_TIME)
     word32 TimeNowInMilliseconds(void)
     {
@@ -2414,9 +2414,9 @@ end:
      *   word32 TimeNowInMilliseconds(void);
      * The response is milliseconds elapsed
      */
-#endif /* !NO_ASN_TIME */
+#endif /* WOLFSSL_HAVE_MILLI_TIME */
 #else
-#ifndef NO_ASN_TIME
+#ifdef WOLFSSL_HAVE_MILLI_TIME
 #if defined(USER_TICKS)
 #if 0
     sword64 TimeNowInMilliseconds(void)
@@ -2439,7 +2439,7 @@ end:
         return ((sword64)now.seconds * 1000) + (sword64)now.millis;
     }
 
-#elif defined(TIME_OVERRIDES)
+#elif defined(TIME_OVERRIDES) && !defined(NO_ASN_TIME)
 #if !defined(NO_ASN) && !defined(NO_ASN_TIME)
     sword64 TimeNowInMilliseconds(void)
     {
@@ -2724,7 +2724,7 @@ end:
      *   sword64 TimeNowInMilliseconds(void);
      * The response is milliseconds elapsed
      */
-#endif /* !NO_ASN_TIME */
+#endif /* WOLFSSL_HAVE_MILLI_TIME */
 #endif /* WOLFSSL_32BIT_MILLI_TIME */
 #endif /* HAVE_SESSION_TICKET || !NO_PSK || WOLFSSL_DTLS13 */
 
@@ -6333,8 +6333,11 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                 return INVALID_PARAMETER;
             }
         }
-        else if (XMEMCMP(ssl->arrays->clientRandom, args->sessId,
-                args->sessIdSz) != 0) {
+        /* GetTls13SessionId() sent the first ID_LEN bytes of the client
+         * random. A shorter echo is not what was sent even if it matches. */
+        else if (args->sessIdSz != ID_LEN ||
+                XMEMCMP(ssl->arrays->clientRandom, args->sessId,
+                    ID_LEN) != 0) {
             WOLFSSL_MSG("session id doesn't match client random");
             WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
             return INVALID_PARAMETER;
@@ -12860,6 +12863,30 @@ static int EccPeerCurveMatchesSigAlgo(WOLFSSL* ssl, byte hashAlgo,
 }
 #endif /* HAVE_ECC */
 
+#ifdef HAVE_FALCON
+/* returns 1 when the peer Falcon key is of the level the scheme names. */
+static int FalconPeerKeyIsLevel(WOLFSSL* ssl, byte level)
+{
+    byte keyLevel = 0;
+
+    return (ssl->peerFalconKey != NULL) && ssl->peerFalconKeyPresent &&
+           (wc_falcon_get_level(ssl->peerFalconKey, &keyLevel) == 0) &&
+           (keyLevel == level);
+}
+#endif /* HAVE_FALCON */
+
+#ifdef WOLFSSL_HAVE_MLDSA
+/* returns 1 when the peer ML-DSA key is of the level the scheme names. */
+static int MlDsaPeerKeyIsLevel(WOLFSSL* ssl, byte level)
+{
+    byte keyLevel = 0;
+
+    return (ssl->peerMlDsaKey != NULL) && ssl->peerMlDsaKeyPresent &&
+           (wc_MlDsaKey_GetParams(ssl->peerMlDsaKey, &keyLevel) == 0) &&
+           (keyLevel == level);
+}
+#endif /* WOLFSSL_HAVE_MLDSA */
+
 #ifdef WOLFSSL_DUAL_ALG_CERTS
 #ifndef NO_RSA
 /* ssl->peerCert->sapkiDer is the alternative public key. Hopefully it is a
@@ -13325,30 +13352,25 @@ static int DoTls13CertificateVerify(WOLFSSL* ssl, byte* input,
         #ifdef HAVE_FALCON
             if (ssl->options.peerSigAlgo == falcon_level1_sa_algo) {
                 WOLFSSL_MSG("Peer sent Falcon Level 1 sig");
-                validSigAlgo = (ssl->peerFalconKey != NULL) &&
-                               ssl->peerFalconKeyPresent;
+                validSigAlgo = FalconPeerKeyIsLevel(ssl, 1);
             }
             if (ssl->options.peerSigAlgo == falcon_level5_sa_algo) {
                 WOLFSSL_MSG("Peer sent Falcon Level 5 sig");
-                validSigAlgo = (ssl->peerFalconKey != NULL) &&
-                               ssl->peerFalconKeyPresent;
+                validSigAlgo = FalconPeerKeyIsLevel(ssl, 5);
             }
         #endif
         #ifdef WOLFSSL_HAVE_MLDSA
             if (ssl->options.peerSigAlgo == mldsa_44_sa_algo) {
                 WOLFSSL_MSG("Peer sent ML-DSA Level 2 sig");
-                validSigAlgo = (ssl->peerMlDsaKey != NULL) &&
-                               ssl->peerMlDsaKeyPresent;
+                validSigAlgo = MlDsaPeerKeyIsLevel(ssl, WC_ML_DSA_44);
             }
             if (ssl->options.peerSigAlgo == mldsa_65_sa_algo) {
                 WOLFSSL_MSG("Peer sent ML-DSA Level 3 sig");
-                validSigAlgo = (ssl->peerMlDsaKey != NULL) &&
-                               ssl->peerMlDsaKeyPresent;
+                validSigAlgo = MlDsaPeerKeyIsLevel(ssl, WC_ML_DSA_65);
             }
             if (ssl->options.peerSigAlgo == mldsa_87_sa_algo) {
                 WOLFSSL_MSG("Peer sent ML-DSA Level 5 sig");
-                validSigAlgo = (ssl->peerMlDsaKey != NULL) &&
-                               ssl->peerMlDsaKeyPresent;
+                validSigAlgo = MlDsaPeerKeyIsLevel(ssl, WC_ML_DSA_87);
             }
         #endif
         #ifdef WOLFSSL_HAVE_SLHDSA
@@ -15011,6 +15033,10 @@ static int DoTls13NewSessionTicket(WOLFSSL* ssl, const byte* input,
     if (lifetime > MAX_LIFETIME) {
         WOLFSSL_ERROR_VERBOSE(SERVER_HINT_ERROR);
         return SERVER_HINT_ERROR;
+    }
+    if (lifetime == 0) {
+        WOLFSSL_MSG("Ticket lifetime is zero, ignoring ticket");
+        storeTicket = 0;
     }
 
     /* Age add. */
@@ -16844,6 +16870,18 @@ int DoTls13HandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                        ProcessReplyEx() in that case, but we came here from
                        ProcessReplyEx() and it is not re-entrant safe (the input
                        buffer would still have the certificate_request message). */
+                #ifdef WOLFSSL_DTLS13
+                    /* The server sends this only once it has our final flight,
+                     * so it acknowledges that flight: retire it, and stop
+                     * waiting for its ACK rather than read again. */
+                    if (ssl->options.dtls &&
+                            (ssl->options.serverState !=
+                                SERVER_FINISHED_ACKED)) {
+                        wolfssl_local_Dtls13RtxRemoveEpoch(ssl,
+                            w64From32(0, DTLS13_EPOCH_HANDSHAKE));
+                        ssl->options.serverState = SERVER_FINISHED_ACKED;
+                    }
+                #endif
 
                     if (wolfSSL_connect_TLSv13(ssl) != WOLFSSL_SUCCESS) {
                         ret = ssl->error;

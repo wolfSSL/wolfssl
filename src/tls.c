@@ -1338,10 +1338,10 @@ static int Hmac_UpdateFinal(Hmac* hmac, byte* digest, const byte* in,
 
     /* Calculate #blocks processed in HMAC for max and real data. */
     blocks      = (int)(maxSz >> blockBits);
-    blocks     += ((maxSz + padSz) % blockSz) < padSz;
+    blocks     += ((maxSz % blockSz) + padSz) > blockSz;
     msgBlocks   = (int)(realSz >> blockBits);
     /* #Extra blocks to process. */
-    blocks -= msgBlocks + ((((realSz + padSz) % blockSz) < padSz) ? 1 : 0);
+    blocks -= msgBlocks + ((((realSz % blockSz) + padSz) > blockSz) ? 1 : 0);
     /* Calculate whole blocks. */
     msgBlocks--;
 
@@ -10981,10 +10981,10 @@ static int TLSX_KeyShare_ProcessPqcClient_ex(WOLFSSL* ssl,
         }
         if (ret == 0) {
             ret = mlkem_id2type(keyShareEntry->group, &type);
-        }
-        if (ret != 0) {
-            WOLFSSL_MSG("Invalid PQC algorithm specified.");
-            ret = BAD_FUNC_ARG;
+            if (ret != 0) {
+                WOLFSSL_MSG("Invalid PQC algorithm specified.");
+                ret = BAD_FUNC_ARG;
+            }
         }
         if (ret == 0) {
             ret = wc_MlKemKey_Init(kem, type, ssl->heap, ssl->devId);
@@ -11021,6 +11021,9 @@ static int TLSX_KeyShare_ProcessPqcClient_ex(WOLFSSL* ssl,
         PRIVATE_KEY_LOCK();
     }
 #endif
+    if (ret != 0) {
+        SendAlert(ssl, alert_fatal, internal_error);
+    }
 
     /* FIPS 203 7.3 ciphertext type check. */
     if (ret == 0 && keyShareEntry->keLen != ctSz) {
@@ -11035,6 +11038,7 @@ static int TLSX_KeyShare_ProcessPqcClient_ex(WOLFSSL* ssl,
         PRIVATE_KEY_LOCK();
         if (ret != 0) {
             WOLFSSL_MSG("wc_MlKemKey decapsulation failure.");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = BAD_FUNC_ARG;
         }
     }
@@ -11105,6 +11109,7 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
     findEccPqc(&ecc_group, &pqc_group, &pqc_first, keyShareEntry->group);
     if (ecc_group == 0 || pqc_group == 0) {
         WOLFSSL_MSG("Invalid hybrid group");
+        SendAlert(ssl, alert_fatal, internal_error);
         ret = BAD_FUNC_ARG;
     }
 
@@ -11113,6 +11118,7 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
                    DYNAMIC_TYPE_TLSX);
         if (ecc_kse == NULL) {
             WOLFSSL_MSG("kse memory allocation failure");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = MEMORY_ERROR;
         }
         else {
@@ -11124,6 +11130,7 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
                    DYNAMIC_TYPE_TLSX);
         if (pqc_kse == NULL) {
             WOLFSSL_MSG("kse memory allocation failure");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = MEMORY_ERROR;
         }
         else {
@@ -11152,6 +11159,9 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
                 WOLFSSL_MSG("GenPqcKey memory error");
                 ret = MEMORY_E;
             }
+            else {
+                XMEMSET(pqc_kse->key, 0, sizeof(MlKemKey));
+            }
         }
         if (ret == 0) {
             ret = wc_MlKemKey_Init((MlKemKey*)pqc_kse->key, type,
@@ -11174,11 +11184,14 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
         if (ret == 0) {
             ret = wc_MlKemKey_CipherTextSize((MlKemKey*)pqc_kse->key,
                                              &ctSz);
-            if (ret == 0 && keyShareEntry->keLen <= ctSz) {
-                WOLFSSL_MSG("Invalid ciphertext size.");
-                WOLFSSL_ERROR_VERBOSE(BAD_KEY_SHARE_DATA);
-                ret = BAD_KEY_SHARE_DATA;
-            }
+        }
+        if (ret != 0) {
+            SendAlert(ssl, alert_fatal, internal_error);
+        }
+        else if (keyShareEntry->keLen <= ctSz) {
+            WOLFSSL_MSG("Invalid ciphertext size.");
+            WOLFSSL_ERROR_VERBOSE(BAD_KEY_SHARE_DATA);
+            ret = BAD_KEY_SHARE_DATA;
         }
         if (ret == 0) {
             pqc_kse->keLen = ctSz;
@@ -11186,6 +11199,7 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
                                          DYNAMIC_TYPE_PUBLIC_KEY);
             if (pqc_kse->ke == NULL) {
                 WOLFSSL_MSG("pqc_kse memory allocation failure");
+                SendAlert(ssl, alert_fatal, internal_error);
                 ret = MEMORY_ERROR;
             }
             /* Copy the PQC KEM ciphertext. Depending on the pqc_first flag,
@@ -11209,6 +11223,7 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
                                         DYNAMIC_TYPE_PUBLIC_KEY);
         if (ecc_kse->ke == NULL) {
             WOLFSSL_MSG("ecc_kse memory allocation failure");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = MEMORY_ERROR;
         }
         /* Copy the ECDH public key. Depending on the pqc_first flag, the
@@ -11288,6 +11303,7 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
     if (ret == 0) {
         if ((ssl->arrays->preMasterSz + ssSzPqc) > MAX_PREMASTER_SZ) {
             WOLFSSL_MSG("shared secret is too long.");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = LENGTH_ERROR;
         }
     }
@@ -11317,8 +11333,10 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
         ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
                 ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
                 &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
-        if (ret != 0)
+        if (ret != 0) {
             ForceZero(ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ);
+            SendAlert(ssl, alert_fatal, internal_error);
+        }
     #else
         ssl->arrays->preMasterSz += ssSzPqc;
     #endif
@@ -11341,6 +11359,8 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
         #ifndef WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ
             pqc_kse->privKey = NULL;
         #else
+            /* ProcessPqcClient_ex may have freed and cleared pqc_kse->key. */
+            keyShareEntry->privKey = (byte*)pqc_kse->key;
             pqc_kse->key = NULL;
         #endif
         }
@@ -11765,12 +11785,15 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
             WOLFSSL_MSG("GenPqcKey memory error");
             ret = MEMORY_E;
         }
+        else {
+            XMEMSET(kemKey, 0, sizeof(MlKemKey));
+        }
         if (ret == 0) {
             ret = mlkem_id2type(keyShareEntry->group, &type);
-        }
-        if (ret != 0) {
-            WOLFSSL_MSG("Invalid PQC algorithm specified.");
-            ret = BAD_FUNC_ARG;
+            if (ret != 0) {
+                WOLFSSL_MSG("Invalid PQC algorithm specified.");
+                ret = BAD_FUNC_ARG;
+            }
         }
         if (ret == 0) {
             ret = wc_MlKemKey_Init(kemKey, type, ssl->heap, ssl->devId);
@@ -11789,6 +11812,9 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
     if (ret == 0) {
         ret = wc_MlKemKey_SharedSecretSize(kemKey, &ssSz);
     }
+    if (ret != 0) {
+        SendAlert(ssl, alert_fatal, internal_error);
+    }
 
     /* FIPS 203 7.2 encapsulation key type check. */
     if (ret == 0 && clientLen != pubSz) {
@@ -11802,6 +11828,7 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
 
         if (ciphertext == NULL) {
             WOLFSSL_MSG("Ciphertext memory allocation failure.");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = MEMORY_E;
         }
     }
@@ -11813,12 +11840,16 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
             WOLFSSL_ERROR_VERBOSE(BAD_KEY_SHARE_DATA);
             ret = BAD_KEY_SHARE_DATA;
         }
+        else if (ret != 0) {
+            SendAlert(ssl, alert_fatal, internal_error);
+        }
     }
     if (ret == 0) {
         ret = wc_MlKemKey_Encapsulate(kemKey, ciphertext,
                                       ssOutput, ssl->rng);
         if (ret != 0) {
             WOLFSSL_MSG("wc_MlKemKey encapsulation failure.");
+            SendAlert(ssl, alert_fatal, internal_error);
         }
     }
 
@@ -11878,6 +11909,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
     findEccPqc(&ecc_group, &pqc_group, &pqc_first, keyShareEntry->group);
     if (ecc_group == 0 || pqc_group == 0) {
         WOLFSSL_MSG("Invalid hybrid group");
+        SendAlert(ssl, alert_fatal, internal_error);
         ret = BAD_FUNC_ARG;
     }
 
@@ -11886,6 +11918,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
                    DYNAMIC_TYPE_TLSX);
         if (ecc_kse == NULL) {
             WOLFSSL_MSG("kse memory allocation failure");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = MEMORY_ERROR;
         }
     }
@@ -11897,6 +11930,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
                    DYNAMIC_TYPE_TLSX);
         if (pqc_kse == NULL) {
             WOLFSSL_MSG("kse memory allocation failure");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = MEMORY_ERROR;
         }
     }
@@ -11916,12 +11950,15 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
             WOLFSSL_MSG("GenPqcKey memory error");
             ret = MEMORY_E;
         }
+        else {
+            XMEMSET(pqc_kse->key, 0, sizeof(MlKemKey));
+        }
         if (ret == 0) {
             ret = mlkem_id2type(pqc_kse->group, &type);
-        }
-        if (ret != 0) {
-            WOLFSSL_MSG("Invalid PQC algorithm specified.");
-            ret = BAD_FUNC_ARG;
+            if (ret != 0) {
+                WOLFSSL_MSG("Invalid PQC algorithm specified.");
+                ret = BAD_FUNC_ARG;
+            }
         }
         if (ret == 0) {
             ret = wc_MlKemKey_Init((MlKemKey*)pqc_kse->key, type,
@@ -11941,6 +11978,9 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
         if (ret == 0) {
             ret = wc_MlKemKey_PublicKeySize((MlKemKey*)pqc_kse->key,
                                             &pubSz);
+        }
+        if (ret != 0) {
+            SendAlert(ssl, alert_fatal, internal_error);
         }
     }
 
@@ -12010,6 +12050,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 
         if (ciphertext == NULL) {
             WOLFSSL_MSG("Ciphertext memory allocation failure.");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = MEMORY_E;
         }
     }
@@ -12022,6 +12063,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
                                      DYNAMIC_TYPE_PUBLIC_KEY);
         if (ecc_kse->ke == NULL) {
             WOLFSSL_MSG("ecc_kse memory allocation failure");
+            SendAlert(ssl, alert_fatal, internal_error);
             ret = MEMORY_ERROR;
         }
         if (ret == 0) {
@@ -12062,6 +12104,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
         if (ret == 0) {
             if (ssl->arrays->preMasterSz != ecc_kse->keyLen) {
                 WOLFSSL_MSG("Data length mismatch.");
+                SendAlert(ssl, alert_fatal, internal_error);
                 ret = BAD_FUNC_ARG;
             }
         }
@@ -12080,6 +12123,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 
     if (ret == 0 && ssl->arrays->preMasterSz + ssSzPqc > MAX_PREMASTER_SZ) {
         WOLFSSL_MSG("shared secret is too long.");
+        SendAlert(ssl, alert_fatal, internal_error);
         ret = LENGTH_ERROR;
     }
 
@@ -12111,6 +12155,9 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
         ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
                 ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
                 &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
+        if (ret != 0) {
+            SendAlert(ssl, alert_fatal, internal_error);
+        }
     }
 #endif
     ForceZero(ssPqc, sizeof(ssPqc));

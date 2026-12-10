@@ -911,6 +911,103 @@ int test_wc_ecc_shared_secret(void)
     return EXPECT_RESULT();
 } /* END tests_wc_ecc_shared_secret */
 
+/* Custom curves have a common id, so ECDH must also compare their domain
+ * parameters before using the peer point. */
+int test_wc_ecc_shared_secret_custom_curve_match(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(WOLFSSL_CUSTOM_CURVES) && defined(HAVE_ECC_KEY_IMPORT) && \
+    !defined(WC_NO_RNG) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    static const ecc_set_type curve = {
+        1, ECC_CURVE_CUSTOM, "toy-E17", "11", "02", "02", "13", "05",
+        "01",
+    #ifndef WOLFSSL_ECC_CURVE_STATIC
+        NULL, 0,
+    #else
+        {0}, 0,
+    #endif
+        0, 1
+    };
+    static const ecc_set_type sameCurve = {
+        1, ECC_CURVE_CUSTOM, "toy-E17-copy", "11", "02", "02", "13", "05",
+        "01",
+    #ifndef WOLFSSL_ECC_CURVE_STATIC
+        NULL, 0,
+    #else
+        {0}, 0,
+    #endif
+        0, 1
+    };
+    static const ecc_set_type otherCurve = {
+        1, ECC_CURVE_CUSTOM, "toy-E17-alt", "11", "02", "00", "05", "08",
+        "01",
+    #ifndef WOLFSSL_ECC_CURVE_STATIC
+        NULL, 0,
+    #else
+        {0}, 0,
+    #endif
+        0, 4
+    };
+    static const byte d[] = {13};
+    static const byte privatePub[] = {0x04, 16, 4};
+    static const byte sameCurvePub[] = {0x04, 5, 1};
+    static const byte otherCurvePub[] = {0x04, 8, 1};
+    ecc_key privateKey;
+    ecc_key sameCurveKey;
+    ecc_key offCurveKey;
+    ecc_key otherCurveKey;
+    WC_RNG rng;
+    byte out[1];
+    word32 outLen;
+
+    XMEMSET(&privateKey, 0, sizeof(privateKey));
+    XMEMSET(&sameCurveKey, 0, sizeof(sameCurveKey));
+    XMEMSET(&offCurveKey, 0, sizeof(offCurveKey));
+    XMEMSET(&otherCurveKey, 0, sizeof(otherCurveKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    PRIVATE_KEY_UNLOCK();
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&privateKey), 0);
+    ExpectIntEQ(wc_ecc_init(&sameCurveKey), 0);
+    ExpectIntEQ(wc_ecc_init(&offCurveKey), 0);
+    ExpectIntEQ(wc_ecc_init(&otherCurveKey), 0);
+    ExpectIntEQ(wc_ecc_set_custom_curve(&privateKey, &curve), 0);
+    ExpectIntEQ(wc_ecc_set_rng(&privateKey, &rng), 0);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(d, sizeof(d), privatePub,
+        sizeof(privatePub), &privateKey, ECC_CURVE_CUSTOM), 0);
+
+    /* Use a separate object so every stored parameter is compared. */
+    ExpectIntEQ(wc_ecc_set_custom_curve(&sameCurveKey, &sameCurve), 0);
+    ExpectIntEQ(wc_ecc_import_x963_ex(sameCurvePub, sizeof(sameCurvePub),
+        &sameCurveKey, ECC_CURVE_CUSTOM), 0);
+    outLen = sizeof(out);
+    ExpectIntEQ(wc_ecc_shared_secret(&privateKey, &sameCurveKey, out,
+        &outLen), 0);
+
+    /* (8, 1) is not on y^2 = x^3 + 2x + 2 over F_17. */
+    ExpectIntEQ(wc_ecc_set_custom_curve(&offCurveKey, &curve), 0);
+    ExpectIntEQ(wc_ecc_import_x963_ex(otherCurvePub, sizeof(otherCurvePub),
+        &offCurveKey, ECC_CURVE_CUSTOM), WC_NO_ERR_TRACE(IS_POINT_E));
+
+    ExpectIntEQ(wc_ecc_set_custom_curve(&otherCurveKey, &otherCurve), 0);
+    ExpectIntEQ(wc_ecc_import_x963_ex(otherCurvePub, sizeof(otherCurvePub),
+        &otherCurveKey, ECC_CURVE_CUSTOM), 0);
+    outLen = sizeof(out);
+    ExpectIntEQ(wc_ecc_shared_secret(&privateKey, &otherCurveKey, out,
+        &outLen), WC_NO_ERR_TRACE(ECC_BAD_ARG_E));
+
+    wc_ecc_free(&otherCurveKey);
+    wc_ecc_free(&offCurveKey);
+    wc_ecc_free(&sameCurveKey);
+    wc_ecc_free(&privateKey);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    PRIVATE_KEY_LOCK();
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && \
     defined(HAVE_ECC_KEY_IMPORT) && defined(HAVE_ECC_KEY_EXPORT) && \
     !defined(WOLFSSL_SP_MATH) && !defined(WOLFSSL_VALIDATE_ECC_IMPORT) && \
@@ -5394,6 +5491,140 @@ int test_wc_ecc_mulmod_zero(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_mulmod_zero */
 
+#if defined(TEST_ECC_MULMOD_ZERO) && defined(ECC_SHAMIR)
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 521
+    #define TEST_ECC_WIDE_P521
+#endif
+#if defined(HAVE_ECC_KOBLITZ) && ECC_MIN_KEY_SZ <= 256
+    #define TEST_ECC_WIDE_K256
+#endif
+#if defined(HAVE_ECC_BRAINPOOL) && ECC_MIN_KEY_SZ <= 256
+    #define TEST_ECC_WIDE_BP256
+#endif
+#if defined(FP_ECC) && (defined(HAVE_ECC112) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 112 && defined(HAVE_ECC_SECPR2) && \
+    defined(HAVE_ECC_KOBLITZ)
+    #define TEST_ECC_WIDE_112
+#endif
+#endif
+
+#if defined(TEST_ECC_WIDE_P521) || defined(TEST_ECC_WIDE_K256) || \
+    defined(TEST_ECC_WIDE_BP256) || defined(TEST_ECC_WIDE_112)
+/* Calculate (5 + n * 2^16)G + (7 + n * 2^16)(2G) with ecc_mul2add() a few
+ * times so that, with FP_ECC, the fixed point tables are used. Each result must
+ * be 19G. When the curve can't be told from its prime the calls that use the
+ * tables fail instead. */
+static int test_ecc_mul2add_wide(int curveId, int ambiguous)
+{
+    EXPECT_DECLS;
+    const ecc_set_type* dp = NULL;
+    ecc_key     base;
+    ecc_key     curve;
+    ecc_point*  b = NULL;
+    ecc_point*  r = NULL;
+    ecc_point*  expect = NULL;
+    mp_int      order;
+    mp_int      k;
+    mp_int      wideA;
+    mp_int      wideB;
+    int         i;
+    int         ret = 0;
+
+    XMEMSET(&base, 0, sizeof(ecc_key));
+    XMEMSET(&curve, 0, sizeof(ecc_key));
+    XMEMSET(&order, 0, sizeof(mp_int));
+    XMEMSET(&k, 0, sizeof(mp_int));
+    XMEMSET(&wideA, 0, sizeof(mp_int));
+    XMEMSET(&wideB, 0, sizeof(mp_int));
+
+    test_ecc_fp_reset();
+
+    ExpectNotNull(dp = wc_ecc_get_curve_params(wc_ecc_get_curve_idx(curveId)));
+    ExpectIntEQ(wc_ecc_init(&base), 0);
+    ExpectIntEQ(wc_ecc_init(&curve), 0);
+    ExpectIntEQ(mp_init_multi(&order, &k, &wideA, &wideB, NULL, NULL), 0);
+    ExpectNotNull(b = wc_ecc_new_point());
+    ExpectNotNull(r = wc_ecc_new_point());
+    ExpectNotNull(expect = wc_ecc_new_point());
+
+    if (dp != NULL) {
+        ExpectIntEQ(wc_ecc_import_raw_ex(&base, dp->Gx, dp->Gy, NULL,
+            curveId), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&curve, dp->Af, dp->prime, NULL,
+            curveId), 0);
+        ExpectIntEQ(mp_read_radix(&order, dp->order, MP_RADIX_HEX), 0);
+    }
+    ExpectIntEQ(mp_mul_2d(&order, 16, &wideA), 0);
+    ExpectIntEQ(mp_add_d(&wideA, 5, &wideA), 0);
+    ExpectIntEQ(mp_mul_2d(&order, 16, &wideB), 0);
+    ExpectIntEQ(mp_add_d(&wideB, 7, &wideB), 0);
+    ExpectIntGT(mp_unsigned_bin_size(&wideA),
+        mp_unsigned_bin_size(curve.pubkey.y));
+    ExpectIntEQ(mp_set(&k, 2), 0);
+    ExpectIntEQ(wc_ecc_mulmod(&k, &base.pubkey, b, curve.pubkey.x,
+        curve.pubkey.y, 1), 0);
+    ExpectIntEQ(mp_set(&k, 19), 0);
+    ExpectIntEQ(wc_ecc_mulmod(&k, &base.pubkey, expect, curve.pubkey.x,
+        curve.pubkey.y, 1), 0);
+
+    for (i = 0; (EXPECT_SUCCESS()) && (i < 3); i++) {
+        ret = ecc_mul2add(&base.pubkey, &wideA, b, &wideB, r, curve.pubkey.x,
+            curve.pubkey.y, NULL);
+        if (ret == 0) {
+            ExpectIntEQ(wc_ecc_cmp_point(r, expect), MP_EQ);
+        }
+        else if (ambiguous) {
+            ExpectIntEQ(ret, WC_NO_ERR_TRACE(ECC_BAD_ARG_E));
+        }
+        else {
+            ExpectIntEQ(ret, 0);
+        }
+    }
+    if (ambiguous) {
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(ECC_BAD_ARG_E));
+    }
+
+    wc_ecc_del_point(expect);
+    wc_ecc_del_point(r);
+    wc_ecc_del_point(b);
+    mp_free(&wideB);
+    mp_free(&wideA);
+    mp_free(&k);
+    mp_free(&order);
+    wc_ecc_free(&curve);
+    wc_ecc_free(&base);
+
+    test_ecc_fp_reset();
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * Testing that ecc_mul2add() reduces a scalar wider than the prime by the
+ * order of the point's curve, including once the fixed point tables are in
+ * use.
+ */
+int test_wc_ecc_mul2add_wide_scalar(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_WIDE_P521
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP521R1, 0), TEST_SUCCESS);
+#endif
+#ifdef TEST_ECC_WIDE_K256
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP256K1, 0), TEST_SUCCESS);
+#endif
+#ifdef TEST_ECC_WIDE_BP256
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_BRAINPOOLP256R1, 0), TEST_SUCCESS);
+#endif
+#ifdef TEST_ECC_WIDE_112
+    /* secp112r1 and secp112r2 share a prime but not an order. */
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP112R1, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_ecc_mul2add_wide(ECC_SECP112R2, 1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_mul2add_wide_scalar */
+
 #if defined(HAVE_ECC) && defined(WOLFSSL_PUBLIC_MP) && \
     defined(WOLFSSL_PUBLIC_ECC_ADD_DBL) && \
     !defined(NO_ECC256) && !defined(NO_ECC_SECP) && \
@@ -6837,9 +7068,10 @@ static word32 EccSpecifiedSpki(byte* buf, word32 primeSz)
     word32 end = ECC_SPEC_BUF_SZ;
     word32 domEnd;
 
-    /* Subject public key: BIT STRING of 0x04 <x> <y>. */
-    EccSpecFill(buf, &idx, 0x42, ECC_SPEC_COORD_SZ);
-    EccSpecFill(buf, &idx, 0x41, ECC_SPEC_COORD_SZ);
+    /* Subject public key: (0, 1) on y^2 = x^3 + 1. */
+    EccSpecFill(buf, &idx, 0x00, ECC_SPEC_COORD_SZ);
+    buf[idx + ECC_SPEC_COORD_SZ - 1] = 0x01;
+    EccSpecFill(buf, &idx, 0x00, ECC_SPEC_COORD_SZ);
     buf[--idx] = 0x04;
     buf[--idx] = 0x00;
     EccSpecHdr(buf, &idx, ASN_BIT_STRING, end - idx);
@@ -6849,13 +7081,16 @@ static word32 EccSpecifiedSpki(byte* buf, word32 primeSz)
     EccSpecFill(buf, &idx, 0x7f, primeSz);
     EccSpecHdr(buf, &idx, ASN_INTEGER, primeSz);
     end = idx;
-    EccSpecFill(buf, &idx, 0x03, primeSz * 2);
+    EccSpecFill(buf, &idx, 0x00, primeSz);
+    buf[idx + primeSz - 1] = 0x01;
+    EccSpecFill(buf, &idx, 0x00, primeSz);
     buf[--idx] = 0x04;
     EccSpecHdr(buf, &idx, ASN_OCTET_STRING, end - idx);
     end = idx;
-    EccSpecFill(buf, &idx, 0x02, primeSz);
+    EccSpecFill(buf, &idx, 0x00, primeSz);
+    buf[idx + primeSz - 1] = 0x01;
     EccSpecHdr(buf, &idx, ASN_OCTET_STRING, primeSz);
-    EccSpecFill(buf, &idx, 0x01, primeSz);
+    EccSpecFill(buf, &idx, 0x00, primeSz);
     EccSpecHdr(buf, &idx, ASN_OCTET_STRING, primeSz);
     EccSpecHdr(buf, &idx, ASN_SEQUENCE | ASN_CONSTRUCTED, end - idx);
     end = idx;
@@ -6903,9 +7138,7 @@ int test_wc_EccPublicKeyDecode_explicit_curve_size(void)
         DYNAMIC_TYPE_TMP_BUFFER));
 
 #ifndef WOLFSSL_VALIDATE_ECC_IMPORT
-    /* A prime the ECC code is dimensioned for still decodes and exports. The
-     * fabricated point is not on the fabricated curve, so import validation
-     * would reject it. */
+    /* A prime the ECC code is dimensioned for still decodes and exports. */
     if (EXPECT_SUCCESS()) {
         XMEMSET(&key, 0, sizeof(key));
         derSz = EccSpecifiedSpki(der, MAX_ECC_BYTES);
@@ -7308,9 +7541,9 @@ int test_wc_ecc_make_key_id_dev(void)
 #endif
     return EXPECT_RESULT();
 }
-/* SubjectPublicKeyInfo with explicit SpecifiedECDomain parameters: the prime
- * and A of one curve, with brainpoolP256r1's generator as both base point and
- * public key. The prime and A windows are patched per case. */
+/* SubjectPublicKeyInfo with explicit SpecifiedECDomain parameters and
+ * brainpoolP256r1's generator as both base point and public key. The prime,
+ * A and B windows are patched per case so the point remains on each curve. */
 #if defined(HAVE_ECC) && defined(FP_ECC) && defined(ECC_SHAMIR) && \
     defined(WOLFSSL_CUSTOM_CURVES) && defined(HAVE_ECC_BRAINPOOL) && \
     defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
@@ -7322,6 +7555,7 @@ int test_wc_ecc_make_key_id_dev(void)
 
 #define ECC_FP_SPKI_PRIME_OFF   36
 #define ECC_FP_SPKI_A_OFF       72
+#define ECC_FP_SPKI_B_OFF       106
 #define ECC_FP_SPKI_FIELD_SZ    32
 
 static const byte eccFpSpki[] = {
@@ -7363,6 +7597,17 @@ static const byte eccFpBpA[] = {
     0x7d, 0x5a, 0x09, 0x75, 0xfc, 0x2c, 0x30, 0x57, 0xee, 0xf6, 0x75, 0x30,
     0x41, 0x7a, 0xff, 0xe7, 0xfb, 0x80, 0x55, 0xc1, 0x26, 0xdc, 0x5c, 0x6c,
     0xe9, 0x4a, 0x4b, 0x44, 0xf3, 0x30, 0xb5, 0xd9
+};
+static const byte eccFpBpB[] = {
+    0x26, 0xdc, 0x5c, 0x6c, 0xe9, 0x4a, 0x4b, 0x44, 0xf3, 0x30, 0xb5, 0xd9,
+    0xbb, 0xd7, 0x7c, 0xbf, 0x95, 0x84, 0x16, 0x29, 0x5c, 0xf7, 0xe1, 0xce,
+    0x6b, 0xcc, 0xdc, 0x18, 0xff, 0x8c, 0x07, 0xb6
+};
+/* B chosen so brainpoolP256r1's generator is also on the foreign curve. */
+static const byte eccFpForeignB[] = {
+    0x75, 0xa2, 0xde, 0x07, 0x46, 0xef, 0x71, 0x97, 0x5d, 0x44, 0x49, 0x64,
+    0x4c, 0xe5, 0x2a, 0xd3, 0x97, 0xa3, 0xf4, 0x1f, 0xd4, 0xb7, 0x23, 0x26,
+    0x88, 0x7d, 0xef, 0xb3, 0x88, 0xe8, 0xaa, 0xc5
 };
 
 /* Verify a known-good signature three times, asserting each one succeeds.
@@ -7424,13 +7669,14 @@ int test_wc_ecc_fp_cache_curve_binding(void)
     ExpectIntEQ(wc_ecc_sign_hash(hash, (word32)sizeof(hash), sig, &sigSz, &rng,
         &victim), 0);
 
-    /* Control: the same key, declaring brainpoolP256r1's own prime and A. */
+    /* Control: the same key, declaring brainpoolP256r1's own curve. */
     if (EXPECT_SUCCESS()) {
         XMEMSET(&att, 0, sizeof(att));
         XMEMCPY(der, eccFpSpki, sizeof(der));
         XMEMCPY(der + ECC_FP_SPKI_PRIME_OFF, eccFpBpPrime,
             ECC_FP_SPKI_FIELD_SZ);
         XMEMCPY(der + ECC_FP_SPKI_A_OFF, eccFpBpA, ECC_FP_SPKI_FIELD_SZ);
+        XMEMCPY(der + ECC_FP_SPKI_B_OFF, eccFpBpB, ECC_FP_SPKI_FIELD_SZ);
 
         wc_ecc_fp_free();
         idx = 0;
@@ -7456,6 +7702,8 @@ int test_wc_ecc_fp_cache_curve_binding(void)
     if (EXPECT_SUCCESS()) {
         XMEMSET(&att, 0, sizeof(att));
         XMEMCPY(der, eccFpSpki, sizeof(der));
+        XMEMCPY(der + ECC_FP_SPKI_B_OFF, eccFpForeignB,
+            ECC_FP_SPKI_FIELD_SZ);
 
         wc_ecc_fp_free();
         idx = 0;

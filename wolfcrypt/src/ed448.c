@@ -28,6 +28,9 @@
 /* Possible Ed448 enable options:
  *   WOLFSSL_EDDSA_CHECK_PRIV_ON_SIGN                               Default: OFF
  *     Check that the private key didn't change during the signing operations.
+ *     Enabled by --enable-faultharden. Covers the software signer only: a
+ *     signature made by a device (SE050, crypto callback) uses the key the
+ *     device holds and is that device's responsibility.
  */
 
 #define WC_FIPS_LL_CRYPTO
@@ -623,6 +626,10 @@ int wc_ed448_sign_msg_ex(const byte* in, word32 inLen, byte* out,
         if (key->devId != INVALID_DEVID)
     #endif
         {
+            /* A device that signs uses the key it holds, so the
+             * WOLFSSL_EDDSA_CHECK_PRIV_ON_SIGN check below, which guards the
+             * software signer's copy of the key, is the device's to
+             * provide. */
             ret = wc_CryptoCb_Ed448Sign(in, inLen, out, outLen, key, type,
                 context, contextLen);
             if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
@@ -777,7 +784,13 @@ int wc_ed448_sign_msg_ex(const byte* in, word32 inLen, byte* out,
         for (i = 0; i < ED448_KEY_SIZE; i++) {
             c |= key->k[i] ^ orig_k[i];
         }
-        ret = ctMaskGT(c, 0) & SIG_VERIFY_E;
+        /* ctMaskGT() gives a byte mask: select the error code with it rather
+         * than AND it into the (negative) error code. */
+        ret = ctMaskSelInt(ctMaskGT(c, 0), SIG_VERIFY_E, 0);
+        if (ret != 0) {
+            /* Do not hand out a signature made while the key changed. */
+            ForceZero(out, ED448_SIG_SIZE);
+        }
     }
     ForceZero(orig_k, sizeof(orig_k));
 #ifdef WOLFSSL_CHECK_MEM_ZERO

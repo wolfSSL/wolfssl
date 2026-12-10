@@ -6071,6 +6071,44 @@ int test_wc_AesGcmDecrypt_WipeOnAuthFail(void)
     return EXPECT_RESULT();
 }
 
+/* An empty message with no AAD still has its tag checked, also on back ends
+ * that hand the check to the kernel (AF_ALG). */
+int test_wc_AesGcmDecrypt_EmptyTag(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_AES) && defined(HAVE_AESGCM) && defined(HAVE_AES_DECRYPT) && \
+    defined(WOLFSSL_AES_256) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    Aes  aes;
+    byte key[32];
+    byte iv[GCM_NONCE_MID_SZ];
+    byte aad[5];
+    byte tag[WC_AES_BLOCK_SIZE];
+    int  a;
+
+    XMEMSET(key, 0x11, sizeof(key));
+    XMEMSET(iv, 0x22, sizeof(iv));
+    XMEMSET(aad, 0x33, sizeof(aad));
+    XMEMSET(tag, 0, sizeof(tag));
+    XMEMSET(&aes, 0, sizeof(aes));
+    ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
+    /* a == 0: no AAD, a == 1: AAD only */
+    for (a = 0; a < 2; a++) {
+        ExpectIntEQ(wc_AesGcmEncrypt(&aes, NULL, NULL, 0, iv, sizeof(iv), tag,
+            sizeof(tag), a ? aad : NULL, a ? (word32)sizeof(aad) : 0), 0);
+        tag[0] ^= 0x01;
+        ExpectIntEQ(wc_AesGcmDecrypt(&aes, NULL, NULL, 0, iv, sizeof(iv), tag,
+            sizeof(tag), a ? aad : NULL, a ? (word32)sizeof(aad) : 0),
+            WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
+        tag[0] ^= 0x01;
+        ExpectIntEQ(wc_AesGcmDecrypt(&aes, NULL, NULL, 0, iv, sizeof(iv), tag,
+            sizeof(tag), a ? aad : NULL, a ? (word32)sizeof(aad) : 0), 0);
+    }
+    wc_AesFree(&aes);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*******************************************************************************
  * AES-CCM
  ******************************************************************************/
@@ -14349,6 +14387,280 @@ int test_wc_CryptoCb_AesOfb_EncryptDecrypt(void)
 }
 
 #endif /* WOLF_CRYPTO_CB && !NO_AES && WOLFSSL_AES_OFB && !WOLF_CRYPTO_CB_ONLY_AES */
+
+
+/*----------------------------------------------------------------------------*
+ | CryptoCB AES-XTS Tests
+ *----------------------------------------------------------------------------*/
+
+#if defined(WOLF_CRYPTO_CB) && !defined(NO_AES) && defined(WOLFSSL_AES_XTS) && \
+    defined(WOLFSSL_AES_128) && !defined(WOLF_CRYPTO_CB_ONLY_AES)
+
+#include <wolfssl/wolfcrypt/cryptocb.h>
+
+#define TEST_CRYPTOCB_AESXTS_DEVID 17
+
+static int cbXtsCalled[3];      /* handled calls per wc_AesXtsOp */
+static int cbXtsDeclineOp = -1; /* op the device declines */
+static int cbXtsPendingOp = -1; /* op the device answers with WC_PENDING_E */
+static XtsAes* cbXtsSoft = NULL; /* the device's own copy of the key */
+
+/* Mock device: runs each op on its own software copy of the key, so it also
+ * serves a key that has no software schedule in the caller's XtsAes. */
+static int test_CryptoCb_AesXts_Cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    int op;
+    int enc;
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    (void)ctx;
+
+    if (devId != TEST_CRYPTOCB_AESXTS_DEVID ||
+            info->algo_type != WC_ALGO_TYPE_CIPHER ||
+            info->cipher.type != WC_CIPHER_AES_XTS || cbXtsSoft == NULL) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    op = info->cipher.aesxts.op;
+    enc = info->cipher.enc;
+    if (info->cipher.aesxts.tweak != &info->cipher.aesxts.xaes->tweak)
+        return BAD_FUNC_ARG;
+    if (op == cbXtsPendingOp)
+        return WC_NO_ERR_TRACE(WC_PENDING_E);
+    if (op == cbXtsDeclineOp)
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+
+    if (op == WC_AES_XTS_OP_ONESHOT) {
+        if (enc)
+            ret = wc_AesXtsEncrypt(cbXtsSoft, info->cipher.aesxts.out,
+                info->cipher.aesxts.in, info->cipher.aesxts.sz,
+                info->cipher.aesxts.i, info->cipher.aesxts.iSz);
+    #ifdef HAVE_AES_DECRYPT
+        else
+            ret = wc_AesXtsDecrypt(cbXtsSoft, info->cipher.aesxts.out,
+                info->cipher.aesxts.in, info->cipher.aesxts.sz,
+                info->cipher.aesxts.i, info->cipher.aesxts.iSz);
+    #endif
+    }
+#ifdef WOLFSSL_AESXTS_STREAM
+    else if (op == WC_AES_XTS_OP_INIT) {
+        if (enc)
+            ret = wc_AesXtsEncryptInit(cbXtsSoft, info->cipher.aesxts.i,
+                info->cipher.aesxts.iSz, info->cipher.aesxts.stream);
+    #ifdef HAVE_AES_DECRYPT
+        else
+            ret = wc_AesXtsDecryptInit(cbXtsSoft, info->cipher.aesxts.i,
+                info->cipher.aesxts.iSz, info->cipher.aesxts.stream);
+    #endif
+    }
+    else if (op == WC_AES_XTS_OP_UPDATE) {
+        /* The caller keeps the byte count, so work on a copy. */
+        XtsAesStreamData st = *info->cipher.aesxts.stream;
+        word32 sz = info->cipher.aesxts.sz;
+        int last = (sz % WC_AES_BLOCK_SIZE) != 0;
+
+        if (enc)
+            ret = last ? wc_AesXtsEncryptFinal(cbXtsSoft,
+                             info->cipher.aesxts.out, info->cipher.aesxts.in,
+                             sz, &st) :
+                         wc_AesXtsEncryptUpdate(cbXtsSoft,
+                             info->cipher.aesxts.out, info->cipher.aesxts.in,
+                             sz, &st);
+    #ifdef HAVE_AES_DECRYPT
+        else
+            ret = last ? wc_AesXtsDecryptFinal(cbXtsSoft,
+                             info->cipher.aesxts.out, info->cipher.aesxts.in,
+                             sz, &st) :
+                         wc_AesXtsDecryptUpdate(cbXtsSoft,
+                             info->cipher.aesxts.out, info->cipher.aesxts.in,
+                             sz, &st);
+    #endif
+        if (ret == 0) {
+            XMEMCPY(info->cipher.aesxts.stream->tweak_block, st.tweak_block,
+                WC_AES_BLOCK_SIZE);
+        }
+    }
+#endif /* WOLFSSL_AESXTS_STREAM */
+
+    if (ret == 0 && op >= 0 && op < 3)
+        cbXtsCalled[op]++;
+    return ret;
+}
+
+#ifdef WOLFSSL_AESXTS_STREAM
+/* Init, a two-block update and a final with the rest. */
+static int test_CryptoCb_AesXts_Stream(XtsAes* xaes, int enc, byte* out,
+    const byte* in, word32 sz, const byte* tweak)
+{
+    XtsAesStreamData xtsStream;
+    word32 two = 2 * WC_AES_BLOCK_SIZE;
+    int ret;
+
+#ifdef HAVE_AES_DECRYPT
+    if (!enc) {
+        ret = wc_AesXtsDecryptInit(xaes, tweak, WC_AES_BLOCK_SIZE, &xtsStream);
+        if (ret == 0)
+            ret = wc_AesXtsDecryptUpdate(xaes, out, in, two, &xtsStream);
+        if (ret == 0)
+            ret = wc_AesXtsDecryptFinal(xaes, out + two, in + two, sz - two,
+                &xtsStream);
+        return ret;
+    }
+#endif
+    (void)enc;
+    ret = wc_AesXtsEncryptInit(xaes, tweak, WC_AES_BLOCK_SIZE, &xtsStream);
+    if (ret == 0)
+        ret = wc_AesXtsEncryptUpdate(xaes, out, in, two, &xtsStream);
+    if (ret == 0)
+        ret = wc_AesXtsEncryptFinal(xaes, out + two, in + two, sz - two,
+            &xtsStream);
+    return ret;
+}
+#endif
+
+int test_wc_CryptoCb_AesXts(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_SMALL_STACK_STATIC const byte key[2 * AES_128_KEY_SIZE] = {
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0xf0, 0xe1, 0xd2, 0xc3, 0xb4, 0xa5, 0x96, 0x87,
+        0x78, 0x69, 0x5a, 0x4b, 0x3c, 0x2d, 0x1e, 0x0f
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte tweak[WC_AES_BLOCK_SIZE] = {
+        0x9a, 0x78, 0x56, 0x34, 0x12, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    XtsAes soft;
+    XtsAes xaes;
+#ifdef WOLFSSL_AESXTS_STREAM
+    XtsAesStreamData xtsStream;
+#endif
+    byte msg[4 * WC_AES_BLOCK_SIZE + 5];
+    byte ref[sizeof(msg)];
+    byte out[sizeof(msg)];
+    int devRegistered = 0;
+    word32 j;
+
+    for (j = 0; j < (word32)sizeof(msg); j++)
+        msg[j] = (byte)(j * 7);
+    XMEMSET(cbXtsCalled, 0, sizeof(cbXtsCalled));
+    cbXtsDeclineOp = -1;
+    cbXtsPendingOp = -1;
+    XMEMSET(&soft, 0, sizeof(soft));
+    XMEMSET(&xaes, 0, sizeof(xaes));
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_CRYPTOCB_AESXTS_DEVID,
+        test_CryptoCb_AesXts_Cb, NULL), 0);
+    if (EXPECT_SUCCESS())
+        devRegistered = 1;
+
+    /* Encrypt: software reference and the device's copy of the key. */
+    ExpectIntEQ(wc_AesXtsSetKey(&soft, key, sizeof(key), AES_ENCRYPTION, NULL,
+        INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesXtsEncrypt(&soft, ref, msg, sizeof(msg), tweak,
+        sizeof(tweak)), 0);
+    cbXtsSoft = &soft;
+    ExpectIntEQ(wc_AesXtsSetKey(&xaes, key, sizeof(key), AES_ENCRYPTION, NULL,
+        TEST_CRYPTOCB_AESXTS_DEVID), 0);
+
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(wc_AesXtsEncrypt(&xaes, out, msg, sizeof(msg), tweak,
+        sizeof(tweak)), 0);
+    ExpectBufEQ(out, ref, sizeof(ref));
+    ExpectIntEQ(cbXtsCalled[WC_AES_XTS_OP_ONESHOT], 1);
+
+    ExpectIntEQ(wc_AesXtsEncrypt(&xaes, out, msg, sizeof(msg), NULL,
+        sizeof(tweak)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    cbXtsPendingOp = WC_AES_XTS_OP_ONESHOT;
+    ExpectIntEQ(wc_AesXtsEncrypt(&xaes, out, msg, sizeof(msg), tweak,
+        sizeof(tweak)), WC_NO_ERR_TRACE(BAD_STATE_E));
+    cbXtsPendingOp = -1;
+    ExpectIntEQ(cbXtsCalled[WC_AES_XTS_OP_ONESHOT], 1);
+
+#ifdef WOLFSSL_AESXTS_STREAM
+    /* INIT declined: software encrypts the tweak, the device does the rest. */
+    cbXtsDeclineOp = WC_AES_XTS_OP_INIT;
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(test_CryptoCb_AesXts_Stream(&xaes, 1, out, msg, sizeof(msg),
+        tweak), 0);
+    ExpectBufEQ(out, ref, sizeof(ref));
+    ExpectIntEQ(cbXtsCalled[WC_AES_XTS_OP_INIT], 0);
+    ExpectIntEQ(cbXtsCalled[WC_AES_XTS_OP_UPDATE], 2);
+
+    /* UPDATE declined: the device encrypts the tweak, software the data. */
+    cbXtsDeclineOp = WC_AES_XTS_OP_UPDATE;
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(test_CryptoCb_AesXts_Stream(&xaes, 1, out, msg, sizeof(msg),
+        tweak), 0);
+    ExpectBufEQ(out, ref, sizeof(ref));
+    ExpectIntEQ(cbXtsCalled[WC_AES_XTS_OP_INIT], 1);
+    cbXtsDeclineOp = -1;
+#endif
+
+    /* A key with no software schedule works through the device only. */
+    xaes.aes.rounds = 0;
+    xaes.tweak.rounds = 0;
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(wc_AesXtsEncrypt(&xaes, out, msg, sizeof(msg), tweak,
+        sizeof(tweak)), 0);
+    ExpectBufEQ(out, ref, sizeof(ref));
+    cbXtsDeclineOp = WC_AES_XTS_OP_ONESHOT;
+    ExpectIntEQ(wc_AesXtsEncrypt(&xaes, out, msg, sizeof(msg), tweak,
+        sizeof(tweak)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#ifdef WOLFSSL_AESXTS_STREAM
+    cbXtsDeclineOp = WC_AES_XTS_OP_UPDATE;
+    ExpectIntEQ(test_CryptoCb_AesXts_Stream(&xaes, 1, out, msg, sizeof(msg),
+        tweak), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
+    cbXtsDeclineOp = -1;
+    wc_AesXtsFree(&xaes);
+    wc_AesXtsFree(&soft);
+
+#ifdef HAVE_AES_DECRYPT
+    /* Decrypt. */
+    XMEMSET(&soft, 0, sizeof(soft));
+    XMEMSET(&xaes, 0, sizeof(xaes));
+    ExpectIntEQ(wc_AesXtsSetKey(&soft, key, sizeof(key), AES_DECRYPTION, NULL,
+        INVALID_DEVID), 0);
+    ExpectIntEQ(wc_AesXtsSetKey(&xaes, key, sizeof(key), AES_DECRYPTION, NULL,
+        TEST_CRYPTOCB_AESXTS_DEVID), 0);
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(wc_AesXtsDecrypt(&xaes, out, ref, sizeof(ref), tweak,
+        sizeof(tweak)), 0);
+    ExpectBufEQ(out, msg, sizeof(msg));
+    ExpectIntEQ(wc_AesXtsDecrypt(&xaes, out, ref, sizeof(ref), NULL,
+        sizeof(tweak)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#ifdef WOLFSSL_AESXTS_STREAM
+    XMEMSET(out, 0, sizeof(out));
+    ExpectIntEQ(test_CryptoCb_AesXts_Stream(&xaes, 0, out, ref, sizeof(ref),
+        tweak), 0);
+    ExpectBufEQ(out, msg, sizeof(msg));
+
+    /* A pending xtsStream step fails without advancing the byte count. */
+    ExpectIntEQ(wc_AesXtsDecryptInit(&xaes, tweak, sizeof(tweak),
+        &xtsStream), 0);
+    cbXtsPendingOp = WC_AES_XTS_OP_UPDATE;
+    ExpectIntEQ(wc_AesXtsDecryptUpdate(&xaes, out, ref, WC_AES_BLOCK_SIZE,
+        &xtsStream), WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(xtsStream.bytes_crypted_with_this_tweak, 0);
+    cbXtsPendingOp = WC_AES_XTS_OP_INIT;
+    ExpectIntEQ(wc_AesXtsDecryptInit(&xaes, tweak, sizeof(tweak), &xtsStream),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(wc_AesXtsDecryptInit(&xaes, NULL, sizeof(tweak), &xtsStream),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    cbXtsPendingOp = -1;
+#endif
+    wc_AesXtsFree(&xaes);
+    wc_AesXtsFree(&soft);
+#endif /* HAVE_AES_DECRYPT */
+
+    cbXtsSoft = NULL;
+    if (devRegistered)
+        wc_CryptoCb_UnRegisterDevice(TEST_CRYPTOCB_AESXTS_DEVID);
+    return EXPECT_RESULT();
+}
+
+#endif /* WOLF_CRYPTO_CB && !NO_AES && WOLFSSL_AES_XTS && WOLFSSL_AES_128 &&
+        * !WOLF_CRYPTO_CB_ONLY_AES */
 
 
 /*----------------------------------------------------------------------------*

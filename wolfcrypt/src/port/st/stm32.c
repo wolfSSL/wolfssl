@@ -5854,6 +5854,10 @@ static Aes* Stm32Dhuk_CipherAes(struct wc_CryptoInfo* info)
         return info->cipher.enc ? info->cipher.aesccm_enc.aes
                                 : info->cipher.aesccm_dec.aes;
 #endif
+#ifdef WOLFSSL_AES_XTS
+    case WC_CIPHER_AES_XTS:
+        return info->cipher.aesxts.aes;
+#endif
     default:
         return NULL;
     }

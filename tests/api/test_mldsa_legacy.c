@@ -254,7 +254,7 @@ static void mldsa_legacy_shim_symbol_aliases_compile_check(void)
 
 #if !defined(WOLFSSL_MLDSA_NO_ASN1)
     {
-    #ifdef WC_ENABLE_ASYM_KEY_EXPORT
+    #if defined(WOLFSSL_MLDSA_PUBLIC_KEY) && defined(WC_ENABLE_ASYM_KEY_EXPORT)
         {
             typedef int (*to_der_fn)(wc_MlDsaKey*, byte*, word32, int);
             to_der_fn f_pub_to_der = &wc_Dilithium_PublicKeyToDer;
@@ -265,8 +265,14 @@ static void mldsa_legacy_shim_symbol_aliases_compile_check(void)
         {
             typedef int (*to_der_priv_fn)(wc_MlDsaKey*, byte*, word32);
             to_der_priv_fn f_priv_to_der = &wc_Dilithium_PrivateKeyToDer;
-            to_der_priv_fn f_key_to_der  = &wc_Dilithium_KeyToDer;
-            (void)f_priv_to_der; (void)f_key_to_der;
+            (void)f_priv_to_der;
+        }
+    #endif
+    #if defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
+        {
+            typedef int (*to_der_priv_fn)(wc_MlDsaKey*, byte*, word32);
+            to_der_priv_fn f_key_to_der = &wc_Dilithium_KeyToDer;
+            (void)f_key_to_der;
         }
     #endif
     }

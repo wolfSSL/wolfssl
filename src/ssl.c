@@ -580,7 +580,8 @@ WC_RNG* wolfssl_make_rng(WC_RNG* rng, int* local)
  *
  * x509GetIssuerFromCM() is defined in src/x509_str.c, which also requires
  * NO_CERTS to be undefined. */
-#if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && !defined(NO_CERTS)
+#if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
+    defined(KEEP_PEER_CERT) && !defined(NO_CERTS)
 static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
         WOLFSSL_X509 *x);
 #endif
@@ -3353,7 +3354,7 @@ static int CheckcipherList(const char* list)
  *
  * returns WOLFSSL_SUCCESS on success and sets the cipher suite list
  */
-static int wolfSSL_parse_cipher_list(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
+static int wolfSSL_parse_cipher_list_ex(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         Suites* suites, const char* list)
 {
     int     ret = 0;
@@ -3483,6 +3484,44 @@ static int wolfSSL_parse_cipher_list(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
     }
 
     WC_FREE_VAR_EX(suitesCpy, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+
+static int wolfSSL_parse_cipher_list(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
+        Suites* suites, const char* list)
+{
+    int ret = wolfSSL_parse_cipher_list_ex(ctx, ssl, suites, list);
+
+#ifdef HAVE_ANON
+    /* Like OpenSSL, a list with anonymous suites lets a server run without
+     * a certificate. A later list without them undoes this, but not an
+     * explicit wolfSSL_CTX_allow_anon_cipher(). */
+    if (ret == WOLFSSL_SUCCESS) {
+        int haveAnon = SuitesHaveAnon(suites);
+
+        if (ctx != NULL) {
+            if (haveAnon && !ctx->useAnon) {
+                ctx->useAnon = 1;
+                ctx->anonFromCipherList = 1;
+            }
+            else if (!haveAnon && ctx->anonFromCipherList) {
+                ctx->useAnon = 0;
+                ctx->anonFromCipherList = 0;
+            }
+        }
+        else if (ssl != NULL) {
+            if (haveAnon && !ssl->options.useAnon) {
+                ssl->options.useAnon = 1;
+                ssl->options.anonFromCipherList = 1;
+            }
+            else if (!haveAnon && ssl->options.anonFromCipherList) {
+                ssl->options.useAnon = 0;
+                ssl->options.anonFromCipherList = 0;
+            }
+        }
+    }
+#endif
+
     return ret;
 }
 
@@ -4515,6 +4554,7 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
             return WOLFSSL_FAILURE;
 
         ctx->useAnon = 1;
+        ctx->anonFromCipherList = 0;
 
         return WOLFSSL_SUCCESS;
     }
@@ -6507,8 +6547,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
 
     #if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && !defined(NO_CERTS)
         /* The getter only builds it for a connection in use. */
-        if (keepResults && ((ssl->peerCertChain == NULL) ||
-                (wolfSSL_sk_X509_num(ssl->peerCertChain) == 0))) {
+        if (keepResults && (ssl->peerCertChain == NULL)) {
             (void)wolfSSL_set_peer_cert_chain(ssl);
         }
     #endif
@@ -11965,6 +12004,7 @@ void wolfSSL_BUF_MEM_free(WOLFSSL_BUF_MEM* buf)
             case WC_AES_256_CTR_TYPE :
                 WOLFSSL_MSG("AES CTR");
                 XMEMCPY(&ctx->cipher.aes.reg, ctx->iv, WC_AES_BLOCK_SIZE);
+                ctx->cipher.aes.left = 0;
                 break;
 #endif
 

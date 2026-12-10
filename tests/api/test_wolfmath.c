@@ -134,6 +134,243 @@ int test_mp_cond_copy(void)
 } /* End test_mp_cond_copy */
 
 /*
+ * Testing that mp_cond_swap_ct() swaps the signs along with the values.
+ */
+int test_mp_cond_swap_ct_sign(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(WOLFSSL_PUBLIC_MP) && \
+    (defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH) || \
+     (defined(WOLFSSL_SP_INT_NEGATIVE) && defined(ECC_TIMING_RESISTANT) && \
+      !defined(WC_NO_CACHE_RESISTANT)))
+    mp_int a;
+    mp_int b;
+    mp_int negOne;
+    mp_int two;
+
+    XMEMSET(&a, 0, sizeof(mp_int));
+    XMEMSET(&b, 0, sizeof(mp_int));
+    XMEMSET(&negOne, 0, sizeof(mp_int));
+    XMEMSET(&two, 0, sizeof(mp_int));
+
+    ExpectIntEQ(mp_init_multi(&a, &b, &negOne, &two, NULL, NULL), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&negOne, "-1", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_set(&two, 2), MP_OKAY);
+    ExpectIntEQ(mp_copy(&negOne, &a), MP_OKAY);
+    ExpectIntEQ(mp_copy(&two, &b), MP_OKAY);
+
+    ExpectIntEQ(mp_cond_swap_ct(&a, &b, 1, 0), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&a, &negOne), MP_EQ);
+    ExpectIntEQ(mp_cmp(&b, &two), MP_EQ);
+    ExpectTrue(mp_isneg(&a));
+    ExpectFalse(mp_isneg(&b));
+
+    ExpectIntEQ(mp_cond_swap_ct(&a, &b, 1, 1), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&a, &two), MP_EQ);
+    ExpectIntEQ(mp_cmp(&b, &negOne), MP_EQ);
+    ExpectFalse(mp_isneg(&a));
+    ExpectTrue(mp_isneg(&b));
+
+    ExpectIntEQ(mp_cond_swap_ct(&a, &b, 1, 1), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&a, &negOne), MP_EQ);
+    ExpectIntEQ(mp_cmp(&b, &two), MP_EQ);
+
+    mp_clear(&two);
+    mp_clear(&negOne);
+    mp_clear(&b);
+    mp_clear(&a);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_cond_swap_ct_sign */
+
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_SMALL_STACK) && \
+    !defined(WOLFSSL_SP_NO_MALLOC) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WC_NO_HARDEN) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && (SP_INT_BITS >= 1280) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC)
+#define TEST_MP_EXPTMOD_WIPE
+#define MP_EXPT_TRACK_MAX 16
+static void*       mp_expt_ptr[MP_EXPT_TRACK_MAX];
+static size_t      mp_expt_sz[MP_EXPT_TRACK_MAX];
+static const byte* mp_expt_needle;
+static size_t      mp_expt_needle_sz;
+static int         mp_expt_found;
+
+/* Count the freed buffers that still hold the needle. */
+static void mp_expt_untrack(void* p)
+{
+    int i;
+    size_t j;
+
+    for (i = 0; i < MP_EXPT_TRACK_MAX; i++) {
+        if ((p != NULL) && (mp_expt_ptr[i] == p)) {
+            for (j = 0; j + mp_expt_needle_sz <= mp_expt_sz[i];
+                 j += sizeof(sp_int_digit)) {
+                if (XMEMCMP((byte*)p + j, mp_expt_needle,
+                        mp_expt_needle_sz) == 0) {
+                    mp_expt_found++;
+                    break;
+                }
+            }
+            mp_expt_ptr[i] = NULL;
+            break;
+        }
+    }
+}
+
+static void* mp_expt_malloc(size_t sz)
+{
+    int i;
+    void* p = malloc(sz);
+
+    for (i = 0; (p != NULL) && (i < MP_EXPT_TRACK_MAX); i++) {
+        if (mp_expt_ptr[i] == NULL) {
+            mp_expt_ptr[i] = p;
+            mp_expt_sz[i] = sz;
+            break;
+        }
+    }
+    return p;
+}
+
+static void mp_expt_free(void* p)
+{
+    mp_expt_untrack(p);
+    free(p);
+}
+
+static void* mp_expt_realloc(void* p, size_t sz)
+{
+    mp_expt_untrack(p);
+    return realloc(p, sz);
+}
+
+#define MP_WIPE_EXPTMOD         0
+#define MP_WIPE_EXPTMOD_NCT     1
+#define MP_WIPE_INVMOD          2
+#define MP_WIPE_INVMOD_MONT_CT  3
+
+static int mp_wipe_op(int op, mp_int* a, mp_int* b, mp_int* m, mp_int* r)
+{
+    int ret = WC_NO_ERR_TRACE(MP_VAL);
+#ifdef HAVE_ECC
+    mp_digit mp = 0;
+#endif
+
+    switch (op) {
+        case MP_WIPE_EXPTMOD:
+            ret = mp_exptmod(a, b, m, r);
+            break;
+        case MP_WIPE_EXPTMOD_NCT:
+            ret = mp_exptmod_nct(a, b, m, r);
+            break;
+        case MP_WIPE_INVMOD:
+            ret = mp_invmod(a, m, r);
+            break;
+    #ifdef HAVE_ECC
+        case MP_WIPE_INVMOD_MONT_CT:
+            ret = mp_montgomery_setup(m, &mp);
+            if (ret == MP_OKAY) {
+                ret = mp_invmod_mont_ct(a, m, r, mp);
+            }
+            break;
+    #endif
+        default:
+            break;
+    }
+    return ret;
+}
+
+/* Perform the operation with the tracking allocators and check that no freed
+ * buffer holds the result. */
+static int mp_wipe_run(int op, mp_int* a, mp_int* b, mp_int* m)
+{
+    EXPECT_DECLS;
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    mp_int expect;
+    mp_int r;
+
+    XMEMSET(&expect, 0, sizeof(mp_int));
+    XMEMSET(&r, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init_multi(&expect, &r, NULL, NULL, NULL, NULL), MP_OKAY);
+    ExpectIntEQ(mp_wipe_op(op, a, b, m, &expect), MP_OKAY);
+    ExpectIntGT(expect.used, 1);
+
+    XMEMSET(mp_expt_ptr, 0, sizeof(mp_expt_ptr));
+    mp_expt_needle = (const byte*)expect.dp;
+    mp_expt_needle_sz = expect.used * sizeof(sp_int_digit);
+    mp_expt_found = 0;
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
+    ExpectIntEQ(wolfSSL_SetAllocators(mp_expt_malloc, mp_expt_free,
+        mp_expt_realloc), 0);
+    ExpectIntEQ(mp_wipe_op(op, a, b, m, &r), MP_OKAY);
+    (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+
+    ExpectIntEQ(mp_cmp(&r, &expect), MP_EQ);
+    ExpectIntEQ(mp_expt_found, 0);
+
+    mp_forcezero(&r);
+    mp_forcezero(&expect);
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * Testing that modular exponentiation and inversion wipe their working
+ * buffers, which hold the result, before freeing them.
+ */
+int test_mp_exptmod_wipe(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_MP_EXPTMOD_WIPE
+    mp_int b;
+    mp_int e;
+    mp_int m;
+    mp_int two;
+    byte   val[80];
+
+    XMEMSET(&b, 0, sizeof(mp_int));
+    XMEMSET(&e, 0, sizeof(mp_int));
+    XMEMSET(&m, 0, sizeof(mp_int));
+    XMEMSET(&two, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init_multi(&b, &e, &m, &two, NULL, NULL), MP_OKAY);
+    ExpectIntEQ(mp_set(&two, 2), MP_OKAY);
+
+    XMEMSET(val, 0x5A, sizeof(val));
+    val[sizeof(val) - 2] = 0x5B;
+    ExpectIntEQ(mp_read_unsigned_bin(&b, val, sizeof(val) - 1), MP_OKAY);
+    XMEMSET(val, 0xA7, sizeof(val));
+    ExpectIntEQ(mp_read_unsigned_bin(&e, val, sizeof(val)), MP_OKAY);
+    /* A 640-bit modulus has no size specific implementation. Odd uses the
+     * Montgomery form exponentiation and even the generic one. */
+    XMEMSET(val, 0xC3, sizeof(val));
+    val[sizeof(val) - 1] = 0xC5;
+    ExpectIntEQ(mp_read_unsigned_bin(&m, val, sizeof(val)), MP_OKAY);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD, &b, &e, &m), TEST_SUCCESS);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD, &two, &e, &m), TEST_SUCCESS);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD_NCT, &b, &e, &m), TEST_SUCCESS);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_INVMOD, &b, NULL, &m), TEST_SUCCESS);
+#ifdef HAVE_ECC
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_INVMOD_MONT_CT, &b, NULL, &m),
+        TEST_SUCCESS);
+#endif
+    val[sizeof(val) - 1] = 0xC4;
+    ExpectIntEQ(mp_read_unsigned_bin(&m, val, sizeof(val)), MP_OKAY);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD, &b, &e, &m), TEST_SUCCESS);
+    ExpectIntEQ(mp_wipe_run(MP_WIPE_INVMOD, &b, NULL, &m), TEST_SUCCESS);
+
+    mp_clear(&two);
+    mp_clear(&m);
+    mp_clear(&e);
+    mp_clear(&b);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_exptmod_wipe */
+
+/*
  * Testing heap-math mp_addmod_ct, mp_submod_ct and mp_div_2_mod_ct against
  * the variable-time versions, with short operands and the ecc.c aliasing.
  */
@@ -1521,16 +1758,21 @@ int test_wc_SpIntExptGcdDecisionCoverage(void)
     ExpectIntEQ(sp_exptmod_ex(&a, &b, 0, NULL, &r), WC_NO_ERR_TRACE(MP_VAL));
     ExpectIntEQ(sp_exptmod_ex(&a, &b, 0, &m, NULL), WC_NO_ERR_TRACE(MP_VAL));
     ExpectIntEQ(sp_exptmod_ex(&a, &b, -1, &m, &r), WC_NO_ERR_TRACE(MP_VAL));
-    sp_zero(&m);
+    /* digits smaller than e->used is rejected. */
     ExpectIntEQ(sp_exptmod_ex(&a, &b, 0, &m, &r), WC_NO_ERR_TRACE(MP_VAL));
+    sp_zero(&m);
+    ExpectIntEQ(sp_exptmod_ex(&a, &b, (int)b.used, &m, &r),
+        WC_NO_ERR_TRACE(MP_VAL));
     ExpectIntEQ(sp_set(&m, 1), 0);
-    ExpectIntEQ(sp_exptmod_ex(&a, &b, 0, &m, &r), 0); /* m == 1: r = 0 */
+    /* m == 1: r = 0 */
+    ExpectIntEQ(sp_exptmod_ex(&a, &b, (int)b.used, &m, &r), 0);
     ExpectIntEQ(sp_set(&m, 15), 0);
     /* Base already less than modulus: ordinary path. */
-    ExpectIntEQ(sp_exptmod_ex(&a, &b, 0, &m, &r), 0);
+    ExpectIntEQ(sp_exptmod_ex(&a, &b, (int)b.used, &m, &r), 0);
     /* r aliases m, base not reduced (a >= m): rejected. */
     ExpectIntEQ(sp_set(&a, 20), 0);
-    ExpectIntEQ(sp_exptmod_ex(&a, &b, 0, &m, &m), WC_NO_ERR_TRACE(MP_VAL));
+    ExpectIntEQ(sp_exptmod_ex(&a, &b, (int)b.used, &m, &m),
+        WC_NO_ERR_TRACE(MP_VAL));
 
 #if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     /* Base 2 with a multi-digit exponent, using both a single-digit and
@@ -1751,3 +1993,390 @@ int test_mp_exptmod_neg_base(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_exptmod_neg_base */
+
+/*
+ * Testing that heap-math mp_lshd() of zero gives a valid zero for any shift.
+ */
+int test_mp_lshd_zero(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_INTEGER_HEAP_MATH) && defined(WOLFSSL_PUBLIC_MP) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    mp_int a;
+    int    b;
+
+    XMEMSET(&a, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init(&a), MP_OKAY);
+
+    for (b = 0; b <= 3; b++) {
+        mp_zero(&a);
+        ExpectIntEQ(mp_lshd(&a, b), MP_OKAY);
+        ExpectIntEQ(mp_iszero(&a), MP_YES);
+        ExpectIntEQ(mp_cmp_d(&a, 0), MP_EQ);
+        ExpectIntEQ(mp_count_bits(&a), 0);
+        ExpectIntEQ(mp_unsigned_bin_size(&a), 0);
+    }
+
+    ExpectIntEQ(mp_set(&a, 5), MP_OKAY);
+    ExpectIntEQ(mp_lshd(&a, 1), MP_OKAY);
+    ExpectIntEQ(mp_count_bits(&a), DIGIT_BIT + 3);
+
+    mp_clear(&a);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_lshd_zero */
+
+/*
+ * Testing that heap-math mp_div_3() of zero gives quotient 0 and remainder 0.
+ */
+int test_mp_div_3_zero(void)
+{
+    EXPECT_DECLS;
+#if defined(USE_INTEGER_HEAP_MATH) && defined(WOLFSSL_PUBLIC_MP) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    mp_int   a;
+    mp_int   c;
+    mp_digit rem;
+
+    XMEMSET(&a, 0, sizeof(mp_int));
+    XMEMSET(&c, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init_multi(&a, &c, NULL, NULL, NULL, NULL), MP_OKAY);
+
+    ExpectIntEQ(mp_set(&c, 7), MP_OKAY);
+    rem = 1;
+    ExpectIntEQ(mp_div_3(&a, &c, &rem), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&c), MP_YES);
+    ExpectIntEQ(rem, 0);
+
+    ExpectIntEQ(mp_div_3(&a, &a, NULL), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&a), MP_YES);
+
+    rem = 1;
+    ExpectIntEQ(mp_div_3(&a, NULL, &rem), MP_OKAY);
+    ExpectIntEQ(rem, 0);
+
+    ExpectIntEQ(mp_set(&a, 7), MP_OKAY);
+    ExpectIntEQ(mp_div_3(&a, &c, &rem), MP_OKAY);
+    ExpectIntEQ(mp_cmp_d(&c, 2), MP_EQ);
+    ExpectIntEQ(rem, 1);
+
+    mp_clear(&c);
+    mp_clear(&a);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_div_3_zero */
+
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && defined(HAVE_ECC) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+static int test_mp_zero_result_check(mp_int* z, mp_int* m)
+{
+    EXPECT_DECLS;
+    mp_int r;
+#ifdef WOLFSSL_SP_INT_NEGATIVE
+    mp_int negOne;
+#endif
+
+    XMEMSET(&r, 0, sizeof(r));
+    ExpectIntEQ(mp_init(&r), MP_OKAY);
+
+    ExpectIntEQ(mp_iszero(z), MP_YES);
+    ExpectIntEQ(mp_div_2(z, &r), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&r), MP_YES);
+    ExpectIntEQ(mp_div_2_mod_ct(z, m, &r), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&r), MP_YES);
+#ifdef WOLFSSL_SP_INT_NEGATIVE
+    XMEMSET(&negOne, 0, sizeof(negOne));
+    ExpectIntEQ(mp_init(&negOne), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&negOne, "-1", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_sub_d(z, 1, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &negOne), MP_EQ);
+    mp_clear(&negOne);
+#endif
+
+    mp_clear(&r);
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * Testing that a zero result does not keep the old low digit or sign of the
+ * output.
+ */
+int test_mp_zero_result_low_digit(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && defined(HAVE_ECC) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    mp_int a;
+    mp_int m;
+    mp_int q;
+    mp_int z;
+    mp_digit rem = 0;
+    byte buf[1] = { 0x07 };
+
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&m, 0, sizeof(m));
+    XMEMSET(&q, 0, sizeof(q));
+    XMEMSET(&z, 0, sizeof(z));
+
+    ExpectIntEQ(mp_init(&a), MP_OKAY);
+    ExpectIntEQ(mp_init(&m), MP_OKAY);
+    ExpectIntEQ(mp_init(&q), MP_OKAY);
+    ExpectIntEQ(mp_init(&z), MP_OKAY);
+    /* P-256 prime. */
+    ExpectIntEQ(mp_read_radix(&m,
+        "FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF",
+        MP_RADIX_HEX), MP_OKAY);
+
+    /* Each case first leaves an odd low digit in z, then makes z zero. */
+    mp_zero(&a);
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_sub(&a, &a, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_mul_d(&a, 3, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_mod_2d(&a, 8, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_d(&a, 3, &z, &rem), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_d(&a, 10, &z, &rem), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_d(&a, 7, &z, &rem), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_d(&a, (mp_digit)1 << (DIGIT_BIT - 1), &z, &rem),
+        MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&z, buf, 0), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&a, 0x1235), MP_OKAY);
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_mod_2d(&a, 0, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+    ExpectIntEQ(mp_set(&z, 0x77), MP_OKAY);
+    ExpectIntEQ(mp_div_2d(&a, 0, &q, &z), MP_OKAY);
+    ExpectIntEQ(test_mp_zero_result_check(&z, &m), TEST_SUCCESS);
+
+#ifdef WOLFSSL_SP_INT_NEGATIVE
+    /* Reading unsigned bytes into a negative value gives a positive one. */
+    ExpectIntEQ(mp_read_radix(&z, "-5", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&z, buf, 1), MP_OKAY);
+    ExpectIntEQ(mp_isneg(&z), MP_NO);
+    ExpectIntEQ(mp_cmp_d(&z, 7), MP_EQ);
+    ExpectIntEQ(mp_read_radix(&z, "-5", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&z, buf, 0), MP_OKAY);
+    ExpectIntEQ(mp_isneg(&z), MP_NO);
+    ExpectIntEQ(mp_cmp_d(&z, 0), MP_EQ);
+#endif
+
+    mp_clear(&a);
+    mp_clear(&m);
+    mp_clear(&q);
+    mp_clear(&z);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_zero_result_low_digit */
+
+/*
+ * Testing that halving -1 with mp_div_2 and mp_div_d gives a zero that is
+ * not negative.
+ */
+int test_mp_div_neg_zero_sign(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_PUBLIC_MP) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && defined(HAVE_ECC) && \
+    defined(WOLFSSL_SP_INT_NEGATIVE) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    static const mp_digit divs[] = { 2, 3, 10 };
+    mp_int a;
+    mp_int r;
+    mp_digit rem = 0;
+    int i;
+
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&r, 0, sizeof(r));
+
+    ExpectIntEQ(mp_init(&a), MP_OKAY);
+    ExpectIntEQ(mp_init(&r), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&a, "-1", MP_RADIX_HEX), MP_OKAY);
+
+    ExpectIntEQ(mp_div_2(&a, &r), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&r), MP_YES);
+    ExpectIntEQ(mp_isneg(&r), MP_NO);
+    ExpectIntEQ(mp_cmp_d(&r, 0), MP_EQ);
+
+    for (i = 0; i < (int)(sizeof(divs) / sizeof(divs[0])); i++) {
+        ExpectIntEQ(mp_div_d(&a, divs[i], &r, &rem), MP_OKAY);
+        ExpectIntEQ(mp_iszero(&r), MP_YES);
+        ExpectIntEQ(mp_isneg(&r), MP_NO);
+        ExpectIntEQ(mp_cmp_d(&r, 0), MP_EQ);
+    }
+
+    mp_clear(&a);
+    mp_clear(&r);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_div_neg_zero_sign */
+
+/*
+ * Testing mp_exptmod_ex with more digits than the exponent uses, when the
+ * exponent's digits above used are not zero.
+ */
+int test_mp_exptmod_ex_stale_digits(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PUBLIC_MP) && \
+    (defined(HAVE_ECC) || !defined(NO_DSA) || defined(OPENSSL_EXTRA)) && \
+    (defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH) || \
+     (defined(WOLFSSL_SP_MATH_ALL) && !defined(WOLFSSL_RSA_VERIFY_ONLY))) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    static const char* p256 =
+        "FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF";
+    static const char* ones =
+        "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
+    /* Base and modulus per generic exponentiation back end:
+     * Montgomery, base 2 constant time, base 2 single digit modulus. */
+    static const char* g_hex[] = { "3", "2", "2" };
+    static const char* p_hex[] = { NULL, NULL, "65" };
+    mp_int g;
+    mp_int x;
+    mp_int p;
+    mp_int y;
+    mp_int want;
+    int i;
+
+    XMEMSET(&g, 0, sizeof(g));
+    XMEMSET(&x, 0, sizeof(x));
+    XMEMSET(&p, 0, sizeof(p));
+    XMEMSET(&y, 0, sizeof(y));
+    XMEMSET(&want, 0, sizeof(want));
+    ExpectIntEQ(mp_init_multi(&g, &x, &p, &y, &want, NULL), MP_OKAY);
+
+    for (i = 0; i < (int)(sizeof(g_hex) / sizeof(*g_hex)); i++) {
+        ExpectIntEQ(mp_read_radix(&g, g_hex[i], MP_RADIX_HEX), MP_OKAY);
+        ExpectIntEQ(mp_read_radix(&p, (p_hex[i] != NULL) ? p_hex[i] : p256,
+            MP_RADIX_HEX), MP_OKAY);
+        /* x = 3, with the digits above x.used left from the larger value. */
+        ExpectIntEQ(mp_read_radix(&x, ones, MP_RADIX_HEX), MP_OKAY);
+        ExpectIntEQ(mp_set(&x, 3), MP_OKAY);
+        ExpectIntEQ(mp_mulmod(&g, &g, &p, &want), MP_OKAY);
+        ExpectIntEQ(mp_mulmod(&want, &g, &p, &want), MP_OKAY);
+        ExpectIntEQ(mp_exptmod_ex(&g, &x, 4, &p, &y), MP_OKAY);
+        ExpectIntEQ(mp_cmp(&y, &want), MP_EQ);
+    }
+
+#ifdef WOLFSSL_SP_MATH_ALL
+#if !defined(WOLFSSL_RSA_PUBLIC_ONLY) || !defined(NO_DH)
+    /* Even modulus: generic implementation. */
+    ExpectIntEQ(mp_read_radix(&g, "3", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&p, p256, MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_sub_d(&p, 1, &p), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&x, ones, MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_set(&x, 3), MP_OKAY);
+    ExpectIntEQ(mp_mulmod(&g, &g, &p, &want), MP_OKAY);
+    ExpectIntEQ(mp_mulmod(&want, &g, &p, &want), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_ex(&g, &x, 4, &p, &y), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&y, &want), MP_EQ);
+
+    /* x.size is 1, less than the 4 digits passed to mp_exptmod_ex. */
+    ExpectIntEQ(mp_init_size(&x, 1), MP_OKAY);
+    ExpectIntEQ(mp_set(&x, 3), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_ex(&g, &x, 4, &p, &y), MP_VAL);
+    ExpectIntEQ(mp_exptmod_ex(&g, &x, 1, &p, &y), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&y, &want), MP_EQ);
+
+    /* Fewer digits than x.used. */
+    ExpectIntEQ(mp_exptmod_ex(&g, &x, 0, &p, &y), MP_VAL);
+#endif
+#endif
+
+    mp_clear(&g);
+    mp_clear(&x);
+    mp_clear(&p);
+    mp_clear(&y);
+    mp_clear(&want);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_exptmod_ex_stale_digits */
+
+/*
+ * Testing mp_exptmod_nct with an even modulus and a base wider than the
+ * modulus.
+ */
+int test_mp_exptmod_nct_even_wide_base(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PUBLIC_MP) && defined(WOLFSSL_SP_MATH_ALL) && \
+    (defined(HAVE_ECC) || !defined(NO_DSA) || defined(OPENSSL_EXTRA)) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    mp_int g;
+    mp_int x;
+    mp_int p;
+    mp_int r;
+    mp_int want;
+
+    XMEMSET(&g, 0, sizeof(g));
+    XMEMSET(&x, 0, sizeof(x));
+    XMEMSET(&p, 0, sizeof(p));
+    XMEMSET(&r, 0, sizeof(r));
+    XMEMSET(&want, 0, sizeof(want));
+    ExpectIntEQ(mp_init_multi(&g, &x, &p, &r, &want, NULL), MP_OKAY);
+
+    /* 256-bit even modulus. */
+    ExpectIntEQ(mp_read_radix(&p,
+        "FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFE",
+        MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_read_radix(&x, "10001", MP_RADIX_HEX), MP_OKAY);
+
+    /* 384-bit base: more than one digit longer than the modulus. */
+    ExpectIntEQ(mp_read_radix(&g,
+        "C00000000000000000000000000000000000000000000000"
+        "000000000000000000000000000000000000000000000005",
+        MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_exptmod(&g, &x, &p, &want), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
+
+    /* Result written over the exponent. */
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &x), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&x, &want), MP_EQ);
+    ExpectIntEQ(mp_read_radix(&x, "10001", MP_RADIX_HEX), MP_OKAY);
+
+    /* Base less than the modulus. */
+    ExpectIntEQ(mp_read_radix(&g, "3", MP_RADIX_HEX), MP_OKAY);
+    ExpectIntEQ(mp_exptmod(&g, &x, &p, &want), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_cmp(&r, &want), MP_EQ);
+
+    /* Base equal to the modulus. */
+    ExpectIntEQ(mp_copy(&p, &g), MP_OKAY);
+    ExpectIntEQ(mp_exptmod_nct(&g, &x, &p, &r), MP_OKAY);
+    ExpectIntEQ(mp_iszero(&r), MP_YES);
+
+    mp_clear(&g);
+    mp_clear(&x);
+    mp_clear(&p);
+    mp_clear(&r);
+    mp_clear(&want);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_exptmod_nct_even_wide_base */

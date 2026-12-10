@@ -5440,6 +5440,14 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #define WOLFSSL_NO_HASH_RAW
 #endif
 
+/* The SE05x hash buffers the whole message and keeps no intermediate digest,
+ * so the raw accessors (wc_Sha*FinalRaw(), wc_Sha*Transform()) cannot serve
+ * it.  TLS, LMS and XMSS then use the full hash calls instead. */
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_HASH)
+    #undef  WOLFSSL_NO_HASH_RAW
+    #define WOLFSSL_NO_HASH_RAW
+#endif
+
 #if defined(HAVE_XCHACHA) && !defined(HAVE_CHACHA)
     /* XChacha requires ChaCha */
     #undef HAVE_XCHACHA
@@ -6121,6 +6129,19 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #endif
 #if defined(HAVE_ED448) && !defined(WOLFSSL_SHA512)
     #error "ED448 (HAVE_ED448) requires SHA-512 (WOLFSSL_SHA512)"
+#endif
+#ifdef WC_SHA3_USER_BLOCK
+    #ifdef HAVE_FIPS
+        #error "WC_SHA3_USER_BLOCK is not supported with FIPS"
+    #endif
+    #if defined(__aarch64__) && defined(WOLFSSL_ARMASM)
+        #error "WC_SHA3_USER_BLOCK is not supported with AArch64 assembly"
+    #endif
+    #ifdef WOLFSSL_PPC32_ASM
+        #error "WC_SHA3_USER_BLOCK is not supported with PPC32 assembly"
+    #endif
+    #undef  WC_SHA3_NO_ASM
+    #define WC_SHA3_NO_ASM
 #endif
 #if defined(WOLFSSL_SHAKE128) && !defined(WOLFSSL_SHA3)
     #error "SHAKE128 (WOLFSSL_SHAKE128) requires SHA-3 (WOLFSSL_SHA3)"

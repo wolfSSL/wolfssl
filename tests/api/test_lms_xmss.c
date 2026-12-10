@@ -2002,11 +2002,16 @@ static int rfc9802_xmss_import_negative(void)
         mismatch[3] = 0x77; /* nonsense OID */
         ExpectIntEQ(wc_XmssKey_ImportPubRaw_ex(&key, mismatch,
             sizeof(mismatch), 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_XmssKey_ImportPubRaw(&key, mismatch,
+            sizeof(mismatch)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         /* Same buffer with the correct OID, but is_xmssmt hint
          * contradicts the configured family -> BAD_FUNC_ARG. */
         mismatch[3] = 0x01; /* WC_XMSS_OID_SHA2_10_256 */
         ExpectIntEQ(wc_XmssKey_ImportPubRaw_ex(&key, mismatch,
             sizeof(mismatch), 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        /* Matching OID after the rejections: key is still PARMSET. */
+        ExpectIntEQ(wc_XmssKey_ImportPubRaw(&key, mismatch,
+            sizeof(mismatch)), 0);
         wc_XmssKey_Free(&key);
     }
 

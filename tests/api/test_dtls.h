@@ -64,6 +64,7 @@ int test_dtls_timeout(void);
 int test_dtls_certreq_order(void);
 int test_dtls_memio_wolfio(void);
 int test_dtls_memio_wolfio_stateless(void);
+int test_dtls_recvfrom_timeout_expired(void);
 int test_dtls_memio_wolfio_invalid_peer(void);
 int test_dtls_mtu_fragment_headroom(void);
 int test_dtls_mtu_split_messages(void);
@@ -156,6 +157,7 @@ int test_dtls_dropped_ccs(void);
 int test_dtls_seq_num_downgrade(void);
 int test_dtls_old_seq_number(void);
 int test_dtls12_stateless_window(void);
+int test_dtls12_rejected_ch_transcript(void);
 int test_dtls13_stateless_bad_fragment(void);
 int test_dtls12_seq_num_wrap(void);
 int test_dtls12_replay_window_hi_wrap(void);
@@ -186,6 +188,7 @@ int test_dtls_cookie_policy(void);
 int test_dtls_no_cookie_ch_stall(void);
 int test_dtls_no_cookie_ch_reject(void);
 int test_dtls_cookie_flip_in_cb(void);
+int test_dtls12_srtp_cookie_exchange(void);
 int test_dtls_cookie_policy_set_side(void);
 int test_dtls_stateless_accept_io(void);
 int test_dtls_cookie_policy_neither_end(void);
@@ -197,6 +200,7 @@ int test_dtls_set_rfd_wfd(void);
 int test_dtls13_no_tls13_option(void);
 int test_dtls_max_proto_after_clear(void);
 int test_dtls_min_tls13_without_dtls13(void);
+int test_dtls13_post_handshake_auth_unacked_finished(void);
 int test_wolfSSL_dtls_export(void);
 int test_wolfSSL_dtls_import_dh_key_sz(void);
 int test_wolfSSL_dtls_export_peers(void);
@@ -281,6 +285,7 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
         TEST_DECL_GROUP("dtls", test_dtls_mtu_fragment_headroom),              \
         TEST_DECL_GROUP("dtls", test_dtls_mtu_split_messages),                 \
         TEST_DECL_GROUP("dtls", test_dtls_memio_wolfio_stateless),             \
+        TEST_DECL_GROUP("dtls", test_dtls_recvfrom_timeout_expired),           \
         TEST_DECL_GROUP("dtls", test_dtls_memio_wolfio_invalid_peer),          \
         TEST_DECL_GROUP("dtls", test_dtls_set_session_min_downgrade),          \
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_export),                     \
@@ -322,6 +327,7 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
         TEST_DECL_GROUP("dtls", test_dtls_seq_num_downgrade),                  \
         TEST_DECL_GROUP("dtls", test_dtls_old_seq_number),                     \
         TEST_DECL_GROUP("dtls", test_dtls12_stateless_window),                 \
+        TEST_DECL_GROUP("dtls", test_dtls12_rejected_ch_transcript),           \
         TEST_DECL_GROUP("dtls", test_dtls13_stateless_bad_fragment),           \
         TEST_DECL_GROUP("dtls", test_dtls12_seq_num_wrap),                     \
         TEST_DECL_GROUP("dtls", test_dtls12_replay_window_hi_wrap),            \
@@ -419,6 +425,7 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
         TEST_DECL_GROUP("dtls", test_dtls_no_cookie_ch_stall),                 \
         TEST_DECL_GROUP("dtls", test_dtls_no_cookie_ch_reject),                \
         TEST_DECL_GROUP("dtls", test_dtls_cookie_flip_in_cb),                  \
+        TEST_DECL_GROUP("dtls", test_dtls12_srtp_cookie_exchange),             \
         TEST_DECL_GROUP("dtls", test_dtls_cookie_policy_set_side),             \
         TEST_DECL_GROUP("dtls", test_dtls_stateless_accept_io),               \
         TEST_DECL_GROUP("dtls", test_dtls_cookie_policy_neither_end),          \
@@ -440,5 +447,6 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
         TEST_DECL_GROUP("dtls", test_dtls13_cid_downgrade_not_negotiated),     \
         TEST_DECL_GROUP("dtls", test_dtls13_no_tls13_option),                  \
         TEST_DECL_GROUP("dtls", test_dtls_max_proto_after_clear),              \
-        TEST_DECL_GROUP("dtls", test_dtls_min_tls13_without_dtls13)
+        TEST_DECL_GROUP("dtls", test_dtls_min_tls13_without_dtls13),          \
+        TEST_DECL_GROUP("dtls", test_dtls13_post_handshake_auth_unacked_finished)
 #endif /* TESTS_API_DTLS_H */

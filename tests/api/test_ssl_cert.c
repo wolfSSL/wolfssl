@@ -377,6 +377,213 @@ int test_wolfSSL_get_verify_callback(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+static int test_verify_depth_ctx = -1; /* CTX verify depth, -1 for default */
+static int test_verify_depth_ssl = -1; /* SSL verify depth, -1 for CTX's */
+
+static int test_verify_depth_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, myVerify);
+    if (test_verify_depth_ctx >= 0)
+        wolfSSL_CTX_set_verify_depth(ctx, test_verify_depth_ctx);
+    return TEST_SUCCESS;
+}
+
+static int test_verify_depth_ssl_ready(WOLFSSL* ssl)
+{
+    if (test_verify_depth_ssl >= 0)
+        wolfSSL_set_verify_depth(ssl, test_verify_depth_ssl);
+    return TEST_SUCCESS;
+}
+
+/* Run a handshake whose client verifies the server's single cert with the
+ * given verify depths and myVerify action. A depth of -1 keeps the default.
+ * Returns the handshake result, with the return codes and last errors of
+ * both sides in client and server. */
+static int test_verify_depth_run(int ctxDepth, int sslDepth, int action,
+    test_ssl_cbf* client, test_ssl_cbf* server)
+{
+    int ret;
+
+    XMEMSET(client, 0, sizeof(*client));
+    XMEMSET(server, 0, sizeof(*server));
+#ifdef WOLFSSL_TLS13
+    client->method = wolfTLSv1_3_client_method;
+#endif
+    client->ctx_ready = test_verify_depth_ctx_ready;
+    client->ssl_ready = test_verify_depth_ssl_ready;
+    test_verify_depth_ctx = ctxDepth;
+    test_verify_depth_ssl = sslDepth;
+    myVerifyAction = action;
+
+    ret = test_wolfSSL_client_server_nofail_memio(client, server, NULL);
+
+    test_verify_depth_ctx = -1;
+    test_verify_depth_ssl = -1;
+    myVerifyAction = VERIFY_OVERRIDE_ERROR;
+    return ret;
+}
+#endif
+
+/* The verify depth is equal to the peer chain. */
+int test_wolfSSL_CTX_verifyDepth_ServerClient_1(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    test_ssl_cbf client_cbf;
+    test_ssl_cbf server_cbf;
+
+    ExpectIntEQ(test_verify_depth_run(2, -1, VERIFY_USE_PREVERIFY,
+        &client_cbf, &server_cbf), TEST_SUCCESS);
+    ExpectIntEQ(client_cbf.return_code, TEST_SUCCESS);
+    ExpectIntEQ(server_cbf.return_code, TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The verify depth is zero and the peer chain is two certs. The verify
+ * result is MAX_CHAIN_ERROR, but the callback overrides it. */
+int test_wolfSSL_CTX_verifyDepth_ServerClient_2(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    test_ssl_cbf client_cbf;
+    test_ssl_cbf server_cbf;
+
+    ExpectIntEQ(test_verify_depth_run(0, -1, VERIFY_OVERRIDE_ERROR,
+        &client_cbf, &server_cbf), TEST_SUCCESS);
+    ExpectIntEQ(client_cbf.return_code, TEST_SUCCESS);
+    ExpectIntEQ(server_cbf.return_code, TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The verify depth is zero and the peer chain is two certs. The callback
+ * keeps the MAX_CHAIN_ERROR, so the handshake fails. */
+int test_wolfSSL_CTX_verifyDepth_ServerClient_3(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    test_ssl_cbf client_cbf;
+    test_ssl_cbf server_cbf;
+
+    ExpectIntEQ(test_verify_depth_run(0, -1, VERIFY_USE_PREVERIFY,
+        &client_cbf, &server_cbf), -1001);
+    ExpectIntEQ(client_cbf.return_code, -1000);
+    ExpectIntEQ(server_cbf.return_code, -1000);
+    ExpectIntEQ(client_cbf.last_err, WC_NO_ERR_TRACE(MAX_CHAIN_ERROR));
+    ExpectIntEQ(server_cbf.last_err, WC_NO_ERR_TRACE(FATAL_ERROR));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The handshake enforces the verify depth set on the SSL, not the one of the
+ * CTX it was created from. */
+int test_wolfSSL_verifyDepth_SSL_ServerClient(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES)
+    test_ssl_cbf client_cbf;
+    test_ssl_cbf server_cbf;
+
+    /* CTX depth too small for the peer chain, SSL depth large enough. */
+    ExpectIntEQ(test_verify_depth_run(0, 2, VERIFY_USE_PREVERIFY,
+        &client_cbf, &server_cbf), TEST_SUCCESS);
+    ExpectIntEQ(client_cbf.return_code, TEST_SUCCESS);
+    ExpectIntEQ(server_cbf.return_code, TEST_SUCCESS);
+
+    /* CTX depth at the default, SSL depth too small for the peer chain. */
+    ExpectIntEQ(test_verify_depth_run(-1, 0, VERIFY_USE_PREVERIFY,
+        &client_cbf, &server_cbf), -1001);
+    ExpectIntEQ(client_cbf.return_code, -1000);
+    ExpectIntEQ(server_cbf.return_code, -1000);
+    ExpectIntEQ(client_cbf.last_err, WC_NO_ERR_TRACE(MAX_CHAIN_ERROR));
+    ExpectIntEQ(server_cbf.last_err, WC_NO_ERR_TRACE(FATAL_ERROR));
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA)
+static int test_verify_depth_cb_ret = -1; /* X509_verify_cert() result */
+static int test_verify_depth_cb_err = -1; /* and its error */
+static STACK_OF(X509)* test_verify_depth_trusted = NULL;
+
+/* At the peer's first intermediate, verify the chain from it to the CA. The
+ * trusted stack makes the path go through the peer's other intermediate, as
+ * the CertManager already holds that one as a signer. */
+static int test_verify_depth_inter_cb(int preverify, X509_STORE_CTX* store)
+{
+    (void)preverify;
+    if (X509_STORE_CTX_get_error_depth(store) == 1 &&
+            test_verify_depth_cb_ret < 0) {
+        X509_STORE_CTX_trusted_stack(store, test_verify_depth_trusted);
+        test_verify_depth_cb_ret = X509_verify_cert(store);
+        test_verify_depth_cb_err = X509_STORE_CTX_get_error(store);
+        X509_STORE_CTX_trusted_stack(store, NULL);
+    }
+    return 1;
+}
+
+static int test_verify_depth_inter_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER,
+        test_verify_depth_inter_cb);
+    return TEST_SUCCESS;
+}
+
+/* Run a handshake with a peer chain of leaf, two intermediates and the
+ * default CA, the client's SSL verify depth set to depth. */
+static void test_verify_depth_inter_run(int depth)
+{
+    test_ssl_cbf client;
+    test_ssl_cbf server;
+    X509* ca = NULL;
+
+    XMEMSET(&client, 0, sizeof(client));
+    XMEMSET(&server, 0, sizeof(server));
+    client.ctx_ready = test_verify_depth_inter_ctx_ready;
+    client.ssl_ready = test_verify_depth_ssl_ready;
+    server.certPemFile = "./certs/intermediate/server-chain.pem";
+    server.keyPemFile = svrKeyFile;
+    test_verify_depth_ssl = depth;
+    test_verify_depth_cb_ret = -1;
+    test_verify_depth_cb_err = -1;
+
+    ca = wolfSSL_X509_load_certificate_file(caCertFile, WOLFSSL_FILETYPE_PEM);
+    test_verify_depth_trusted = sk_X509_new_null();
+    if (ca != NULL && test_verify_depth_trusted != NULL &&
+            sk_X509_push(test_verify_depth_trusted, ca) > 0) {
+        (void)test_wolfSSL_client_server_nofail_memio(&client, &server, NULL);
+    }
+
+    sk_X509_free(test_verify_depth_trusted);
+    test_verify_depth_trusted = NULL;
+    X509_free(ca);
+    test_verify_depth_ssl = -1;
+}
+#endif
+
+/* X509_verify_cert() from the verify callback of an intermediate is limited
+ * to the SSL verify depth left from that cert, not the full depth. */
+int test_wolfSSL_verifyDepth_SSL_callback(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA)
+    /* From the leaf the path has two intermediates. Depth 1 leaves 0 from the
+     * first intermediate, too little for the second one. */
+    test_verify_depth_inter_run(1);
+    ExpectIntEQ(test_verify_depth_cb_ret, 0);
+    ExpectIntEQ(test_verify_depth_cb_err, X509_V_ERR_CERT_CHAIN_TOO_LONG);
+    /* Depth 2 leaves 1, enough for it. */
+    test_verify_depth_inter_run(2);
+    ExpectIntEQ(test_verify_depth_cb_ret, 1);
+    ExpectIntEQ(test_verify_depth_cb_err, X509_V_OK);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test getting the extra certificates loaded with the chain.
  *
  * The stack is only present once a chain file has been loaded.
@@ -1800,6 +2007,81 @@ int test_wolfSSL_get_peer_cert_chain(void)
     return EXPECT_RESULT();
 }
 
+/* The server hands out the same stack and session peer on every request. */
+int test_wolfSSL_get_peer_cert_chain_server(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(SESSION_CERTS) && \
+    defined(OPENSSL_EXTRA) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) \
+    && !defined(NO_TLS) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLF_STACK_OF(WOLFSSL_X509)* sk = NULL;
+    WOLFSSL_X509* peer = NULL;
+    char buf[1];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    ExpectNotNull(peer = wolfSSL_SESSION_get0_peer(ssl_s->session));
+    /* The client sent only its own certificate, which is the session peer,
+     * so the stack of the rest is empty. */
+    ExpectNotNull(sk = wolfSSL_get_peer_cert_chain(ssl_s));
+    ExpectIntEQ(wolfSSL_sk_X509_num(sk), 0);
+    ExpectPtrEq(wolfSSL_SESSION_get0_peer(ssl_s->session), peer);
+    ExpectPtrEq(wolfSSL_get_peer_cert_chain(ssl_s), sk);
+    ExpectPtrEq(wolfSSL_SESSION_get0_peer(ssl_s->session), peer);
+
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+
+    /* Closing the connection keeps the stack that was handed out. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+#if MAX_CHAIN_DEPTH > 1
+    /* A certificate too big to keep leaves an empty slot in the chain. */
+    if (EXPECT_SUCCESS()) {
+        ssl_s->session->chain.certs[1].length = 0;
+        ssl_s->session->chain.count = 2;
+    }
+#endif
+    ExpectNotNull(sk = wolfSSL_get_peer_cert_chain(ssl_s));
+    ExpectIntEQ(wolfSSL_sk_X509_num(sk), 0);
+    ExpectPtrEq(wolfSSL_get_peer_cert_chain(ssl_s), sk);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), 0);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SUCCESS);
+    ExpectPtrEq(wolfSSL_get_peer_cert_chain(ssl_s), sk);
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test building the stack of the peer's certificates.
  *
  * @return  TEST_SUCCESS on success.
@@ -1815,6 +2097,9 @@ int test_wolfSSL_set_peer_cert_chain(void)
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
     WOLF_STACK_OF(WOLFSSL_X509)* sk = NULL;
+#ifndef WOLFSSL_NO_CLIENT_AUTH
+    WOLFSSL_X509* peer = NULL;
+#endif
 
     ExpectNull(wolfSSL_set_peer_cert_chain(NULL));
 
@@ -1856,12 +2141,12 @@ int test_wolfSSL_set_peer_cert_chain(void)
     /* Server side: the leaf is moved out of the stack into the session. */
     ExpectNotNull(wolfSSL_set_peer_cert_chain(ssl_s));
     if (ssl_s != NULL) {
-        ExpectNotNull(ssl_s->session->peer);
+        ExpectNotNull(peer = ssl_s->session->peer);
     }
-    /* Building it again releases the peer stored by the previous call. */
+    /* Building it again keeps the peer stored by the previous call. */
     ExpectNotNull(wolfSSL_set_peer_cert_chain(ssl_s));
     if (ssl_s != NULL) {
-        ExpectNotNull(ssl_s->session->peer);
+        ExpectPtrEq(ssl_s->session->peer, peer);
     }
 #else
     /* With no client certificate the server has no chain to build. */
@@ -1914,10 +2199,166 @@ int test_wolfSSL_get0_verified_chain(void)
         ExpectPtrEq(ssl_c->verifiedChain, chain);
     }
 
+    /* A call that fails verification keeps the chain of the earlier call. */
+    ExpectIntEQ(wolfSSL_CTX_UnloadCAs(ctx_c), WOLFSSL_SUCCESS);
+    ExpectNull(wolfSSL_get0_verified_chain(ssl_c));
+    if (ssl_c != NULL) {
+        ExpectPtrEq(ssl_c->verifiedChain, chain);
+    }
+    ExpectIntGT(wolfSSL_sk_X509_num(chain), 0);
+
     wolfSSL_free(ssl_s);
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_s);
     wolfSSL_CTX_free(ctx_c);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(SESSION_CERTS) && \
+    defined(OPENSSL_EXTRA) && defined(KEEP_PEER_CERT) && \
+    defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_TLS)
+/* One path for wolfSSL_get0_verified_chain() to report. Lists end at NULL. */
+typedef struct test_verified_chain_case {
+    const char* desc;
+    const char* serverKey;
+    const char* serverCerts[3]; /* sent by the server, its own first */
+    const char* trustCerts[3];  /* trusted by the client besides caCertFile */
+    const char* expected[5];    /* the verified chain, leaf first */
+    int trustUnverified;        /* load trustCerts with verification off */
+} test_verified_chain_case;
+
+/* Run one handshake and compare the verified chain with the expected one. */
+static int test_verified_chain_case_run(const test_verified_chain_case* tc)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLF_STACK_OF(WOLFSSL_X509)* chain = NULL;
+    WOLFSSL_X509* x509 = NULL;
+    const int chainMax = (int)XELEM_CNT(tc->serverCerts) * MAX_X509_SIZE;
+    byte* chainDer = NULL;
+    int chainSz = 0;
+    const byte* der = NULL;
+    int derSz = 0;
+    int sent;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+    /* The server's certificates as one DER chain, its own first. */
+    ExpectNotNull(chainDer = (byte*)XMALLOC((size_t)chainMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    for (i = 0; tc->serverCerts[i] != NULL; i++) {
+        ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+            tc->serverCerts[i], WOLFSSL_FILETYPE_PEM));
+        ExpectNotNull(der = wolfSSL_X509_get_der(x509, &derSz));
+        ExpectIntLE(chainSz + derSz, chainMax);
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(chainDer + chainSz, der, (size_t)derSz);
+            chainSz += derSz;
+        }
+        wolfSSL_X509_free(x509);
+        x509 = NULL;
+    }
+    sent = i;
+    ExpectIntEQ(wolfSSL_use_certificate_chain_buffer_format(ssl_s, chainDer,
+        chainSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, tc->serverKey,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+
+    /* A CA whose issuer is not trusted only loads with verification off. */
+    if (tc->trustUnverified) {
+        wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_NONE, NULL);
+    }
+    for (i = 0; tc->trustCerts[i] != NULL; i++) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, tc->trustCerts[i],
+            NULL), WOLFSSL_SUCCESS);
+    }
+    wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_PEER, NULL);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_chain_count(wolfSSL_get_peer_chain(ssl_c)), sent);
+
+    ExpectNotNull(chain = wolfSSL_get0_verified_chain(ssl_c));
+    for (i = 0; (tc->expected[i] != NULL) && EXPECT_SUCCESS(); i++) {
+        ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+            tc->expected[i], WOLFSSL_FILETYPE_PEM));
+        ExpectIntEQ(wolfSSL_X509_cmp(wolfSSL_sk_X509_value(chain, i), x509), 0);
+        wolfSSL_X509_free(x509);
+        x509 = NULL;
+    }
+    ExpectIntEQ(wolfSSL_sk_X509_num(chain), i);
+
+    XFREE(chainDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Test that the verified chain is the path verification built.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_get0_verified_chain_path(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(SESSION_CERTS) && \
+    defined(OPENSSL_EXTRA) && defined(KEEP_PEER_CERT) && \
+    defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_TLS)
+    static const test_verified_chain_case cases[] = {
+    #ifdef HAVE_ECC
+        { "unrelated CA sent, trusted", "./certs/server-key.pem",
+          { "./certs/server-cert.pem", "./certs/ca-ecc-cert.pem", NULL },
+          { "./certs/ca-ecc-cert.pem", NULL },
+          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0 },
+    #ifdef WOLFSSL_ALT_CERT_CHAINS
+        /* The handshake skips the CA it cannot verify. */
+        { "unrelated CA sent, untrusted", "./certs/server-key.pem",
+          { "./certs/server-cert.pem", "./certs/ca-ecc-cert.pem", NULL },
+          { NULL },
+          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0 },
+    #endif
+    #endif
+        { "path ends at a trusted intermediate", "./certs/server-key.pem",
+          { "./certs/intermediate/server-int-cert.pem", NULL },
+          { "./certs/intermediate/ca-int-cert.pem",
+            "./certs/intermediate/ca-int2-cert.pem", NULL },
+          { "./certs/intermediate/server-int-cert.pem",
+            "./certs/intermediate/ca-int2-cert.pem",
+            "./certs/intermediate/ca-int-cert.pem",
+            "./certs/ca-cert.pem", NULL }, 0 },
+    #ifdef HAVE_ECC
+        /* ca-ecc-same-dn has the name of ca-int-ecc's issuer, another key. */
+        { "root with the issuer's name but another key",
+          "./certs/ecc-key.pem",
+          { "./certs/intermediate/server-int-ecc-cert.pem",
+            "./certs/intermediate/ca-int2-ecc-cert.pem", NULL },
+          { "./certs/intermediate/ca-int-ecc-cert.pem",
+            "./certs/intermediate/ca-ecc-same-dn-cert.pem", NULL },
+          { "./certs/intermediate/server-int-ecc-cert.pem",
+            "./certs/intermediate/ca-int2-ecc-cert.pem",
+            "./certs/intermediate/ca-int-ecc-cert.pem", NULL }, 1 },
+    #endif
+    };
+    size_t i;
+
+    for (i = 0; (i < XELEM_CNT(cases)) && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_verified_chain_case_run(&cases[i]), TEST_SUCCESS);
+        if (!EXPECT_SUCCESS()) {
+            fprintf(stderr, "\nverified chain case failed: %s\n",
+                cases[i].desc);
+        }
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -2723,6 +3164,15 @@ int test_wolfSSL_mutual_auth(void)
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx, svrKeyFile,
         WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectNotNull(ssl = wolfSSL_new(ctx));
+
+    /* Only 0 and 1 are accepted, and a rejected value changes nothing. */
+    ExpectIntEQ(wolfSSL_CTX_mutual_auth(ctx, 2),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_mutual_auth(ssl, 2), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(ctx->mutualAuth, 0);
+    ExpectIntEQ(ctx->verifyPeer, 0);
+    ExpectIntEQ(ssl->options.mutualAuth, 0);
+    ExpectIntEQ(ssl->options.verifyPeer, 0);
 
     ExpectIntEQ(wolfSSL_CTX_mutual_auth(ctx, 1), 0);
     ExpectIntEQ(wolfSSL_mutual_auth(ssl, 1), 0);

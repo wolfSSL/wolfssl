@@ -48,6 +48,7 @@ int test_tls13_rpk_multiple_certs(void);
 int test_tls13_pq_groups(void);
 int test_tls13_multi_pqc_key_share(void);
 int test_tls13_mlkem_bad_key_share(void);
+int test_tls13_mlkem_kem_failure(void);
 int test_tls13_early_data(void);
 int test_tls13_early_data_group_write_retry(void);
 int test_tls13_same_ch(void);
@@ -64,6 +65,7 @@ int test_key_share_mismatch(void);
 int test_key_share_mismatch_psk_dhe(void);
 int test_tls13_middlebox_compat_empty_session_id(void);
 int test_tls13_middlebox_compat_session_id(void);
+int test_tls13_middlebox_compat_session_id_echo(void);
 int test_tls13_expired_session_id(void);
 int test_tls13_expired_tls12_session_id(void);
 int test_tls13_clear_expired_session_id(void);
@@ -91,6 +93,7 @@ int test_tls13_empty_record_limit(void);
 int test_tls13_short_session_ticket(void);
 int test_tls13_zero_length_session_ticket(void);
 int test_tls13_new_session_ticket_max_lifetime(void);
+int test_tls13_new_session_ticket_zero_lifetime(void);
 int test_tls13_fragmented_session_ticket(void);
 int test_tls13_early_data_0rtt_replay(void);
 int test_tls13_0rtt_default_off(void);
@@ -201,6 +204,11 @@ int test_tls13_ticket_psk_modes(void);
 int test_tls13_psk_mode_mismatch_falls_back(void);
 int test_tls13_ticket_psk_modes_uses_policy(void);
 int test_tls13_ecdsa_scheme_curve_binding(void);
+int test_tls13_mldsa_scheme_level_binding(void);
+int test_tls13_falcon_scheme_level_binding(void);
+int test_tls13_mldsa_sigalgs_compiled_levels(void);
+int test_tls13_pq_sigalgs_not_offered_in_tls12(void);
+int test_tls13_mldsa_tls12_client_cert_rejected(void);
 int test_tls13_new_session_ticket_max_fragment(void);
 int test_tls13_psk_cb_no_cipher_name(void);
 int test_tls13_send_session_ticket_psk_modes(void);
@@ -253,6 +261,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_pq_groups),             \
     TEST_DECL_GROUP("tls13", test_tls13_multi_pqc_key_share),   \
     TEST_DECL_GROUP("tls13", test_tls13_mlkem_bad_key_share),   \
+    TEST_DECL_GROUP("tls13", test_tls13_mlkem_kem_failure),     \
     TEST_DECL_GROUP("tls13", test_tls13_early_data),            \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_group_write_retry), \
     TEST_DECL_GROUP("tls13", test_tls13_same_ch),               \
@@ -269,6 +278,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_key_share_mismatch_psk_dhe),  \
     TEST_DECL_GROUP("tls13", test_tls13_middlebox_compat_empty_session_id), \
     TEST_DECL_GROUP("tls13", test_tls13_middlebox_compat_session_id), \
+    TEST_DECL_GROUP("tls13", test_tls13_middlebox_compat_session_id_echo), \
     TEST_DECL_GROUP("tls13", test_tls13_expired_session_id), \
     TEST_DECL_GROUP("tls13", test_tls13_expired_tls12_session_id), \
     TEST_DECL_GROUP("tls13", test_tls13_clear_expired_session_id), \
@@ -295,6 +305,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_short_session_ticket),  \
     TEST_DECL_GROUP("tls13", test_tls13_zero_length_session_ticket),  \
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_max_lifetime), \
+    TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_zero_lifetime), \
     TEST_DECL_GROUP("tls13", test_tls13_fragmented_session_ticket), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_0rtt_replay), \
     TEST_DECL_GROUP("tls13", test_tls13_0rtt_default_off),      \
@@ -429,6 +440,11 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_AEAD_limit_KeyUpdate_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_exporter_suite_decision_coverage), \
     TEST_DECL_GROUP("tls13", test_tls13_ecdsa_scheme_curve_binding), \
+    TEST_DECL_GROUP("tls13", test_tls13_mldsa_scheme_level_binding), \
+    TEST_DECL_GROUP("tls13", test_tls13_falcon_scheme_level_binding), \
+    TEST_DECL_GROUP("tls13", test_tls13_mldsa_sigalgs_compiled_levels), \
+    TEST_DECL_GROUP("tls13", test_tls13_pq_sigalgs_not_offered_in_tls12), \
+    TEST_DECL_GROUP("tls13", test_tls13_mldsa_tls12_client_cert_rejected), \
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_max_fragment), \
     TEST_DECL_GROUP("tls13", test_tls13_psk_cb_no_cipher_name), \
     TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_offered), \

@@ -1656,7 +1656,7 @@ static int Dtls13RtxSendBuffered(WOLFSSL* ssl)
     byte* output;
     int isLast;
     int sendSz;
-#ifndef NO_ASN_TIME
+#ifdef WOLFSSL_HAVE_MILLI_TIME
 #ifdef WOLFSSL_32BIT_MILLI_TIME
     word32 now;
 #else
@@ -1667,9 +1667,11 @@ static int Dtls13RtxSendBuffered(WOLFSSL* ssl)
 
     WOLFSSL_ENTER("Dtls13RtxSendBuffered");
 
-#ifndef NO_ASN_TIME
+#ifdef WOLFSSL_HAVE_MILLI_TIME
     now = TimeNowInMilliseconds();
-    if (now - ssl->dtls13Rtx.lastRtx < DTLS13_MIN_RTX_INTERVAL) {
+    if (ssl->dtls13Rtx.lastRtx != 0 &&
+            (word32)(now - ssl->dtls13Rtx.lastRtx) <
+            (word32)DTLS13_MIN_RTX_INTERVAL) {
 #ifdef WOLFSSL_DEBUG_TLS
         WOLFSSL_MSG("Avoid too fast retransmission");
 #endif /* WOLFSSL_DEBUG_TLS */
@@ -3379,6 +3381,26 @@ void Dtls13RtxRemoveRecord(WOLFSSL* ssl, w64wrapper epoch,
     }
 
     return;
+}
+
+/* Drop every record sent in epoch, all of which the peer has shown it got. */
+void wolfssl_local_Dtls13RtxRemoveEpoch(WOLFSSL* ssl, w64wrapper epoch)
+{
+    Dtls13RtxRecord *r, **prevNext;
+
+    prevNext = &ssl->dtls13Rtx.rtxRecords;
+    r = ssl->dtls13Rtx.rtxRecords;
+    while (r != NULL) {
+        if (w64Equal(r->epoch, epoch)) {
+            Dtls13RtxRecordUnlink(ssl, prevNext, r);
+            Dtls13FreeRtxBufferRecord(ssl, r);
+            r = *prevNext;
+        }
+        else {
+            prevNext = &r->next;
+            r = r->next;
+        }
+    }
 }
 
 int Dtls13DoScheduledWork(WOLFSSL* ssl)

@@ -875,20 +875,6 @@ int IsDtlsNotSctpMode(WOLFSSL* ssl)
     return ssl->options.dtls;
 #endif
 }
-
-#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_SERVER)
-/* Secure Real-time Transport Protocol */
-/* If SRTP is not enabled returns the state of the dtls option.
- * If SRTP is enabled returns dtls && !dtlsSrtpProfiles. */
-int IsDtlsNotSrtpMode(WOLFSSL* ssl)
-{
-#ifdef WOLFSSL_SRTP
-    return ssl->options.dtls && !ssl->dtlsSrtpProfiles;
-#else
-    return ssl->options.dtls;
-#endif
-}
-#endif /* !WOLFSSL_NO_TLS12 && !NO_WOLFSSL_SERVER */
 #endif /* WOLFSSL_DTLS */
 
 
@@ -4253,7 +4239,7 @@ void InitSuitesHashSigAlgo(byte* hashSigAlgo, int haveSig, int tls1_2,
     }
 #endif
 #ifdef HAVE_FALCON
-    if (haveSig & SIG_FALCON) {
+    if ((haveSig & SIG_FALCON) && tls1_3) {
     #ifndef WOLFSSL_NO_FALCON_LEVEL1
         AddSuiteHashSigAlgo(hashSigAlgo, no_mac, falcon_level1_sa_algo, keySz,
             &idx);
@@ -4265,13 +4251,19 @@ void InitSuitesHashSigAlgo(byte* hashSigAlgo, int haveSig, int tls1_2,
     }
 #endif /* HAVE_FALCON */
 #ifdef WOLFSSL_HAVE_MLDSA
-    if (haveSig & SIG_MLDSA) {
+    if ((haveSig & SIG_MLDSA) && tls1_3) {
+    #ifndef WOLFSSL_NO_ML_DSA_44
         AddSuiteHashSigAlgo(hashSigAlgo, no_mac, mldsa_44_sa_algo,
             keySz, &idx);
+    #endif
+    #ifndef WOLFSSL_NO_ML_DSA_65
         AddSuiteHashSigAlgo(hashSigAlgo, no_mac, mldsa_65_sa_algo,
             keySz, &idx);
+    #endif
+    #ifndef WOLFSSL_NO_ML_DSA_87
         AddSuiteHashSigAlgo(hashSigAlgo, no_mac, mldsa_87_sa_algo,
             keySz, &idx);
+    #endif
     }
 #endif /* WOLFSSL_HAVE_MLDSA */
 #ifdef WOLFSSL_HAVE_SLHDSA
@@ -8816,6 +8808,7 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
 
 #ifdef HAVE_ANON
     ssl->options.useAnon = ctx->useAnon;
+    ssl->options.anonFromCipherList = ctx->anonFromCipherList;
 #endif
 #ifndef NO_DH
     ssl->options.minDhKeySz = ctx->minDhKeySz;
@@ -8839,9 +8832,7 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
 #ifdef WOLFSSL_HAVE_MLDSA
     ssl->options.minMlDsaKeySz = ctx->minMlDsaKeySz;
 #endif /* WOLFSSL_HAVE_MLDSA */
-#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     ssl->options.verifyDepth = ctx->verifyDepth;
-#endif
 
     ssl->options.sessionCacheOff      = ctx->sessionCacheOff;
     ssl->options.sessionCacheFlushOff = ctx->sessionCacheFlushOff;
@@ -8953,7 +8944,6 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     if (ssl->CBIOSend != SslBioSend)
 #endif
         ssl->CBIOSend = ctx->CBIOSend;
-    ssl->verifyDepth = ctx->verifyDepth;
 
     return ret;
 }
@@ -17848,7 +17838,16 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
 #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER)
         store->store = SSL_STORE(ssl);
 #if defined(OPENSSL_EXTRA)
-        store->depth = args->count;
+        /* Like OpenSSL, X509_verify_cert() from a verify callback is limited
+         * by the verify depth of the SSL, not by the number of certs the
+         * handshake has left to process. The depth counts from the leaf, so
+         * take off the certs below current_cert. */
+        if (ssl->options.verifyDepth > store->peerCertDepth) {
+            store->depth = ssl->options.verifyDepth - store->peerCertDepth;
+        }
+        else {
+            store->depth = 0;
+        }
         /* Overwrite with non-default param values in SSL */
         if (ssl->param) {
             if (ssl->param->check_time)
@@ -20764,7 +20763,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 /* The verify depth is chain-building policy, which the chain
                  * verify callback owns; MAX_CHAIN_DEPTH is the buffer. */
                 if ((!UsingChainVerifyCb(ssl) &&
-                     args->totalCerts >= ssl->verifyDepth) ||
+                     args->totalCerts >= ssl->options.verifyDepth) ||
                         args->totalCerts >= MAX_CHAIN_DEPTH) {
                     WOLFSSL_ERROR_VERBOSE(MAX_CHAIN_ERROR);
                     ERROR_OUT(MAX_CHAIN_ERROR, exit_ppc);
@@ -21278,7 +21277,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (ret == 0 &&
                         /* extend the limit "+1" until reaching
                          * an ultimately trusted issuer.*/
-                        args->count > (ssl->verifyDepth + 1)) {
+                        args->count > (ssl->options.verifyDepth + 1)) {
                         if (ssl->peerVerifyRet == 0) /* Return first cert error here */
                             ssl->peerVerifyRet =
                                          WOLFSSL_X509_V_ERR_CERT_CHAIN_TOO_LONG;
@@ -35482,6 +35481,25 @@ static void RemoveExcludedSuites(byte* suites, int* idx, int anon, int enull)
     }
     *idx = out;
 }
+
+#ifdef HAVE_ANON
+/* Return 1 when suites contains an anonymous (no peer authentication)
+ * cipher suite. */
+int SuitesHaveAnon(const Suites* suites)
+{
+    int i;
+
+    if (suites == NULL)
+        return 0;
+    for (i = 0; (i + 1) < suites->suiteSz; i += 2) {
+        if (CipherSuiteExcluded(suites->suites[i], suites->suites[i + 1],
+                                1, 0)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif /* HAVE_ANON */
 #endif /* OPENSSL_EXTRA || OPENSSL_ALL */
 
 /**
@@ -35678,8 +35696,11 @@ static int ParseCipherList(Suites* suites,
         }
 
         if (XSTRCMP(name, "aNULL") == 0) {
-            if (allowing)
+            if (allowing) {
                 haveSig |= SIG_ANON;
+                /* Anonymous suites are DH_anon; InitSuites needs DH too. */
+                haveDH = 1;
+            }
             else
                 haveSig &= ~SIG_ANON;
             /* Track exclusion (sticky) so an explicit ADH suite is dropped at
@@ -36569,40 +36590,48 @@ static int MatchSigAlgo(WOLFSSL* ssl, int hashAlgo, int sigAlgo)
     if (ssl->pkCurveOID == CTC_FALCON_LEVEL1) {
         /* Certificate has Falcon level 1 key, only match with Falcon level 1
          * sig alg  */
-        return sigAlgo == falcon_level1_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == falcon_level1_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_FALCON_LEVEL5) {
         /* Certificate has Falcon level 5 key, only match with Falcon level 5
          * sig alg  */
-        return sigAlgo == falcon_level5_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == falcon_level5_sa_algo);
     }
 #endif /* HAVE_FALCON */
 #ifdef WOLFSSL_HAVE_MLDSA
     #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
     if (ssl->pkCurveOID == CTC_DILITHIUM_LEVEL2) {
         /* Certificate has Dilithium level 2 key, only match with it. */
-        return sigAlgo == mldsa_44_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_44_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_DILITHIUM_LEVEL3) {
         /* Certificate has Dilithium level 3 key, only match with it. */
-        return sigAlgo == mldsa_65_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_65_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_DILITHIUM_LEVEL5) {
         /* Certificate has Dilithium level 5 key, only match with it. */
-        return sigAlgo == mldsa_87_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_87_sa_algo);
     }
     #endif /* WOLFSSL_MLDSA_FIPS204_DRAFT */
     if (ssl->pkCurveOID == CTC_ML_DSA_44) {
         /* Certificate has ML-DSA level 2 key, only match with it. */
-        return sigAlgo == mldsa_44_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_44_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_ML_DSA_65) {
         /* Certificate has ML-DSA level 3 key, only match with it. */
-        return sigAlgo == mldsa_65_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_65_sa_algo);
     }
     if (ssl->pkCurveOID == CTC_ML_DSA_87) {
         /* Certificate has ML-DSA level 5 key, only match with it. */
-        return sigAlgo == mldsa_87_sa_algo;
+        return IsAtLeastTLSv1_3(ssl->version) &&
+               (sigAlgo == mldsa_87_sa_algo);
     }
 #endif /* WOLFSSL_HAVE_MLDSA */
 #if !defined(NO_RSA) && defined(WC_RSA_PSS)
@@ -45796,7 +45825,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef WOLFSSL_DTLS
         /* Update the ssl->options.dtlsStateful setting `if` statement in
          * wolfSSL_accept when changing this one. */
-        if (IsDtlsNotSctpMode(ssl) && IsDtlsNotSrtpMode(ssl) && !IsSCR(ssl) &&
+        if (IsDtlsNotSctpMode(ssl) && !IsSCR(ssl) &&
                 !ssl->options.dtlsStateful) {
             DtlsSetSeqNumForReply(ssl);
             ret = DoClientHelloStateless(ssl, input + *inOutIdx, helloSz, 0,
@@ -45813,6 +45842,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 }
                 *inOutIdx += helloSz;
                 DtlsResetState(ssl);
+                /* Only a HelloVerifyRequest restarts the transcript, so drop a
+                 * refused ClientHello from it here. */
+                if (ret != 0) {
+                    int hashRet = InitHandshakeHashes(ssl);
+                    if (hashRet != 0)
+                        return hashRet;
+                }
                 if (DtlsIgnoreError(ret))
                     ret = 0;
                 return ret;
@@ -46418,6 +46454,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
                     if (extId == HELLO_EXT_SIG_ALGO) {
                         word16 hashSigAlgoSz;
+
+                        if (extSz < OPAQUE16_LEN) {
+                            ret = BUFFER_ERROR;
+                            goto out;
+                        }
 
                         ato16(&input[i], &hashSigAlgoSz);
                         i += OPAQUE16_LEN;

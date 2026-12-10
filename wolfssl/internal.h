@@ -2738,6 +2738,9 @@ WOLFSSL_LOCAL int  SetCipherList(const WOLFSSL_CTX* ctx, Suites* suites,
                                  const char* list);
 WOLFSSL_LOCAL int  SetCipherListFromBytes(WOLFSSL_CTX* ctx, Suites* suites,
                                           const byte* list, const int listSz);
+#if defined(HAVE_ANON) && (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL))
+WOLFSSL_LOCAL int  SuitesHaveAnon(const Suites* suites);
+#endif
 WOLFSSL_LOCAL int  SetSuitesHashSigAlgo(Suites* suites, const char* list);
 WOLFSSL_LOCAL int  SetHashSigAlgoList(byte* hashSigAlgo, word16 maxSz,
                                       word16* hashSigAlgoSz, const char* list,
@@ -4928,6 +4931,7 @@ struct WOLFSSL_CTX {
 #endif
 #ifdef HAVE_ANON
     byte        useAnon;               /* User wants to allow Anon suites */
+    byte        anonFromCipherList;    /* useAnon set by a cipher list */
 #endif /* HAVE_ANON */
 #ifdef WOLFSSL_ENCRYPTED_KEYS
     wc_pem_password_cb* passwd_cb;
@@ -6146,6 +6150,9 @@ struct Options {
     word16            oldPoly:1;        /* set when to use old rfc way of poly*/
 #endif
     word16            useAnon:1;       /* User wants to allow Anon suites */
+#ifdef HAVE_ANON
+    word16            anonFromCipherList:1; /* useAnon set by a cipher list */
+#endif
 #ifdef HAVE_SESSION_TICKET
     word16            createTicket:1;     /* Server to create new Ticket */
     word16            useTicket:1;        /* Use Ticket not session cache */
@@ -6362,9 +6369,7 @@ struct Options {
 #if defined(WOLFSSL_HAVE_MLDSA)
     short           minMlDsaKeySz;    /* minimum ML-DSA key size */
 #endif
-#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     byte            verifyDepth;      /* maximum verification depth */
-#endif
 #ifdef WOLFSSL_EARLY_DATA
     word16          pskIdIndex;
     word32          maxEarlyDataSz;
@@ -7317,7 +7322,6 @@ struct WOLFSSL {
     word32          fragOffset;         /* fragment offset */
     word16          curSize;
     word32          curStartIdx;
-    byte            verifyDepth;
     RecordLayerHeader curRL;
     MsgsReceived    msgsReceived;       /* peer messages received */
     ProtocolVersion version;            /* negotiated version */
@@ -8436,12 +8440,37 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
     WOLFSSL_LOCAL void ScrPeerCertFromSession(WOLFSSL* ssl);
 #endif
     WOLFSSL_LOCAL int IsDtlsNotSctpMode(WOLFSSL* ssl);
-    WOLFSSL_LOCAL int IsDtlsNotSrtpMode(WOLFSSL* ssl);
 
     WOLFSSL_LOCAL void WriteSEQ(WOLFSSL* ssl, int verifyOrder, byte* out);
 
 #if defined(WOLFSSL_TLS13) && (defined(HAVE_SESSION_TICKET) || \
         !defined(NO_PSK) || defined(WOLFSSL_DTLS13))
+/* Tick sources that need no wall clock. A USER_TICKS port may define
+ * WOLFSSL_HAVE_MILLI_TIME and supply TimeNowInMilliseconds() as declared
+ * below. */
+#if defined(WOLFSSL_NO_MILLI_TIME)
+    #ifdef WOLFSSL_HAVE_MILLI_TIME
+        #error Define only one of WOLFSSL_NO_MILLI_TIME and \
+               WOLFSSL_HAVE_MILLI_TIME
+    #endif
+#elif defined(WOLFSSL_HAVE_MILLI_TIME)
+#elif !defined(NO_ASN_TIME) || (!defined(USER_TICKS) && \
+    (defined(XTIME_MS) || \
+    defined(WOLFSSL_OPTEE) || defined(WOLFSSL_DEOS) || defined(MICRIUM) || \
+    defined(MICROCHIP_TCPIP_V5) || defined(MICROCHIP_TCPIP) || \
+    defined(FREESCALE_MQX) || defined(FREESCALE_KSDK_MQX) || \
+    defined(FREESCALE_FREE_RTOS) || defined(FREESCALE_KSDK_FREERTOS) || \
+    defined(FREESCALE_KSDK_BM) || defined(WOLFSSL_CMSIS_RTOS) || \
+    defined(WOLFSSL_CMSIS_RTOSv2) || defined(WOLFSSL_UTASKER) || \
+    defined(WOLFSSL_ZEPHYR) || defined(FREERTOS)))
+    #define WOLFSSL_HAVE_MILLI_TIME
+#endif
+#if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_HAVE_MILLI_TIME) && \
+    !defined(WOLFSSL_NO_MILLI_TIME)
+    #error DTLS 1.3 retransmission limiting needs TimeNowInMilliseconds(): \
+           define XTIME_MS, USER_TICKS with WOLFSSL_HAVE_MILLI_TIME, \
+           or WOLFSSL_NO_MILLI_TIME to build without it
+#endif
 #ifdef WOLFSSL_32BIT_MILLI_TIME
     WOLFSSL_LOCAL word32 TimeNowInMilliseconds(void);
 #else
@@ -8753,6 +8782,8 @@ WOLFSSL_LOCAL int Dtls13SetEpochKeys(WOLFSSL* ssl, w64wrapper epochNumber,
     enum encrypt_side side);
 WOLFSSL_LOCAL int Dtls13GetSeq(WOLFSSL* ssl, int order, word32* seq,
     byte increment);
+WOLFSSL_LOCAL void wolfssl_local_Dtls13RtxRemoveEpoch(WOLFSSL* ssl,
+    w64wrapper epoch);
 WOLFSSL_LOCAL void Dtls13RtxRemoveRecord(WOLFSSL* ssl, w64wrapper epoch,
     w64wrapper seq);
 WOLFSSL_TEST_VIS int Dtls13DoScheduledWork(WOLFSSL* ssl);

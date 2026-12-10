@@ -1369,6 +1369,80 @@ static void EvpAeadDiscardMessage(WOLFSSL_EVP_CIPHER_CTX* ctx)
 }
 #endif
 
+#if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
+/* Computes the tag and, on decrypt, checks it. Returns 0 on success. */
+static int EvpChaCha20Poly1305Final(WOLFSSL_EVP_CIPHER_CTX* ctx)
+{
+    int ret = 0;
+    byte computedTag[CHACHA20_POLY1305_AEAD_AUTHTAG_SIZE];
+    byte empty = 0;
+
+    /* _Final() needs AAD or data first; an empty message has neither. */
+    if (ctx->cipher.chachaPoly.state == CHACHA20_POLY1305_STATE_READY) {
+        ret = wc_ChaCha20Poly1305_UpdateData(&ctx->cipher.chachaPoly, &empty,
+                                             &empty, 0);
+    }
+    if (ret == 0) {
+        ret = wc_ChaCha20Poly1305_Final(&ctx->cipher.chachaPoly,
+                                        computedTag);
+    }
+    if (ret != 0) {
+        WOLFSSL_MSG("wc_ChaCha20Poly1305_Final failed");
+    }
+    else if (ctx->enc) {
+        XMEMCPY(ctx->authTag, computedTag, sizeof(computedTag));
+    }
+    else {
+        /* A failed open leaves the received tag in ctx->authTag. */
+        ret = wc_ChaCha20Poly1305_CheckTag(ctx->authTag, computedTag);
+        if (ret != 0) {
+            WOLFSSL_MSG("ChaCha20-Poly1305 tag mismatch");
+        }
+    }
+    ForceZero(computedTag, sizeof(computedTag));
+    return ret;
+}
+#endif
+
+#if defined(HAVE_ARIA) && ((!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)) \
+    || FIPS_VERSION_GE(2,0))
+/* The ARIA-GCM wrappers write the tag after the ciphertext on seal and read it
+ * from after the ciphertext on open, so give them a buffer with room for it. */
+static int EvpAriaGcmCrypt(WOLFSSL_EVP_CIPHER_CTX* ctx, byte* out,
+                           const byte* in, word32 inSz)
+{
+    int ret;
+    byte* tmp;
+
+    if (out == NULL || in == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    tmp = (byte*)XMALLOC((size_t)inSz + (size_t)ctx->authTagSz, NULL,
+                         DYNAMIC_TYPE_TMP_BUFFER);
+    if (tmp == NULL) {
+        return MEMORY_E;
+    }
+    if (ctx->enc) {
+        ret = wc_AriaEncrypt(&ctx->cipher.aria, tmp, (byte*)in, inSz,
+                             ctx->iv, (word32)ctx->ivSz, ctx->authIn,
+                             (word32)ctx->authInSz, ctx->authTag,
+                             (word32)ctx->authTagSz);
+        if (ret == 0) {
+            XMEMCPY(out, tmp, inSz);
+        }
+    }
+    else {
+        XMEMCPY(tmp, in, inSz);
+        ret = wc_AriaDecrypt(&ctx->cipher.aria, out, tmp, inSz,
+                             ctx->iv, (word32)ctx->ivSz, ctx->authIn,
+                             (word32)ctx->authInSz, ctx->authTag,
+                             (word32)ctx->authTagSz);
+    }
+    XFREE(tmp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+#endif
+
 int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
                             int *outl)
 {
@@ -1558,16 +1632,8 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
             }
             if ((ctx->authBuffer && ctx->authBufferLen > 0)
              || (ctx->authBufferLen == 0)) {
-                if (ctx->enc)
-                    ret = wc_AriaEncrypt(&ctx->cipher.aria, out,
-                            ctx->authBuffer, ctx->authBufferLen,
-                            ctx->iv, ctx->ivSz, ctx->authIn, ctx->authInSz,
-                            ctx->authTag, ctx->authTagSz);
-                else
-                    ret = wc_AriaDecrypt(&ctx->cipher.aria, out,
-                            ctx->authBuffer, ctx->authBufferLen,
-                            ctx->iv, ctx->ivSz, ctx->authIn, ctx->authInSz,
-                            ctx->authTag, ctx->authTagSz);
+                ret = EvpAriaGcmCrypt(ctx, out, ctx->authBuffer,
+                                      (word32)ctx->authBufferLen);
 
                 if (ret == 0) {
                     ret = WOLFSSL_SUCCESS;
@@ -1611,33 +1677,11 @@ int wolfSSL_EVP_CipherFinal(WOLFSSL_EVP_CIPHER_CTX *ctx, unsigned char *out,
         * HAVE_FIPS_VERSION >= 2 */
 #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
         case WC_CHACHA20_POLY1305_TYPE:
-        {
-            byte computedTag[CHACHA20_POLY1305_AEAD_AUTHTAG_SIZE];
-            if (!ctx->enc) {
-                /* Save the expected tag before _Final() overwrites
-                 * ctx->authTag */
-                XMEMCPY(computedTag, ctx->authTag, sizeof(computedTag));
-            }
-            if (wc_ChaCha20Poly1305_Final(&ctx->cipher.chachaPoly,
-                                          ctx->authTag) != 0) {
-                WOLFSSL_MSG("wc_ChaCha20Poly1305_Final failed");
+            if (EvpChaCha20Poly1305Final(ctx) != 0) {
                 return WOLFSSL_FAILURE;
-            }
-            if (!ctx->enc) {
-                /* ctx->authTag now holds computed tag; computedTag holds
-                 * expected */
-                int tagErr = wc_ChaCha20Poly1305_CheckTag(computedTag,
-                                                          ctx->authTag);
-                ForceZero(computedTag, sizeof(computedTag));
-                if (tagErr != 0) {
-                    WOLFSSL_MSG("ChaCha20-Poly1305 tag mismatch");
-                    return WOLFSSL_FAILURE;
-                }
             }
             *outl = 0;
             return WOLFSSL_SUCCESS;
-        }
-        break;
 #endif
 #ifdef WOLFSSL_SM4_GCM
         case WC_SM4_GCM_TYPE:
@@ -2869,6 +2913,7 @@ int wolfSSL_EVP_PKEY_derive_init(WOLFSSL_EVP_PKEY_CTX *ctx)
         return WOLFSSL_FAILURE;
     }
     wolfSSL_EVP_PKEY_free(ctx->peerKey);
+    ctx->peerKey = NULL;
     ctx->op = WC_EVP_PKEY_OP_DERIVE;
     ctx->padding = 0;
     ctx->nbits = 0;
@@ -4177,6 +4222,8 @@ int wolfSSL_EVP_PKEY_keygen(WOLFSSL_EVP_PKEY_CTX *ctx,
                             pkey->pkey.ptr = (char*)edDer;
                             pkey->pkey_sz = edDerSz;
                             pkey->pkcs8HeaderSz = (word16)hdrIdx;
+                            pkey->isPriv = 1;
+                            pkey->isRaw = 0;
                             ret = WOLFSSL_SUCCESS;
                         }
                         else {
@@ -4956,6 +5003,8 @@ WOLFSSL_EVP_PKEY* wolfSSL_EVP_PKEY_new_mac_key(int type, WOLFSSL_ENGINE* e,
             }
             pkey->pkey_sz = keylen;
             pkey->type = pkey->save_type = type;
+            pkey->isPriv = 1;
+            pkey->isRaw = 1;
         }
     }
 
@@ -5007,6 +5056,8 @@ WOLFSSL_EVP_PKEY* wolfSSL_EVP_PKEY_new_CMAC_key(WOLFSSL_ENGINE* e,
             pkey->pkey_sz = (int)len;
             pkey->type = pkey->save_type = WC_EVP_PKEY_CMAC;
             pkey->cmacCtx = ctx;
+            pkey->isPriv = 1;
+            pkey->isRaw = 1;
         }
     }
     else {
@@ -7076,6 +7127,8 @@ void wolfSSL_EVP_init(void)
                  * after the next cipher operation.
                  */
                 ctx->authIncIv = 1;
+                ctx->authMsgTried = 0;
+                ctx->authMsgDone = 0;
                 ret = WOLFSSL_SUCCESS;
                 break;
 #endif /* (HAVE_AESGCM || HAVE_AESCCM || WOLFSSL_SM4_GCM || WOLFSSL_SM4_CCM) &&
@@ -7322,6 +7375,8 @@ void wolfSSL_EVP_init(void)
             ctx->authIvGenEnable = 0;
             ctx->authIncIv = 0;
             ctx->authIvUsed = 1;
+            ctx->authMsgTried = 0;
+            ctx->authMsgDone = 0;
 #endif
         }
 
@@ -7445,6 +7500,8 @@ void wolfSSL_EVP_init(void)
         XFREE(ctx->authIn, NULL, DYNAMIC_TYPE_OPENSSL);
         ctx->authIn = NULL;
         ctx->authInSz = 0;
+        ctx->authMsgTried = 0;
+        ctx->authMsgDone = 0;
 
         ctx->block_size = WC_AES_BLOCK_SIZE;
         ctx->authTagSz = WC_AES_BLOCK_SIZE;
@@ -7538,17 +7595,25 @@ void wolfSSL_EVP_init(void)
         /* No destination means only AAD. */
         if (src != NULL && dst == NULL) {
             ret = wolfSSL_EVP_CipherUpdate_GCM_AAD(ctx, src, len);
+            ctx->authMsgTried = 0;
+            ctx->authMsgDone = 0;
         }
-        else if (src != NULL && dst != NULL) {
+        /* A final with no payload call seals or opens an empty message. */
+        else if (src != NULL || (len == 0 && !ctx->authMsgTried)) {
             if (ctx->enc) {
-                ret = wc_AesGcmEncrypt(&ctx->cipher.aes, dst, src,
-                        len, ctx->iv, ctx->ivSz, ctx->authTag,
+                ret = wc_AesGcmEncrypt(&ctx->cipher.aes,
+                        (src != NULL) ? dst : ctx->buf,
+                        (src != NULL) ? src : ctx->buf, len,
+                        ctx->iv, ctx->ivSz, ctx->authTag,
                         ctx->authTagSz, ctx->authIn,
                         ctx->authInSz);
             }
             else {
-                ret = wc_AesGcmDecrypt(&ctx->cipher.aes, dst, src,
-                        len, ctx->iv, ctx->ivSz, ctx->authTag,
+                /* Some backends reject NULL even for an empty message. */
+                ret = wc_AesGcmDecrypt(&ctx->cipher.aes,
+                        (src != NULL) ? dst : ctx->buf,
+                        (src != NULL) ? src : ctx->buf, len,
+                        ctx->iv, ctx->ivSz, ctx->authTag,
                         ctx->authTagSz, ctx->authIn,
                         ctx->authInSz);
             }
@@ -7567,6 +7632,11 @@ void wolfSSL_EVP_init(void)
                     (wolfSSL_StoreExternalIV(ctx) != WOLFSSL_SUCCESS)) {
                 WOLFSSL_MSG("wolfSSL_StoreExternalIV failed");
             }
+            ctx->authMsgTried = 1;
+            ctx->authMsgDone = (ret == 0);
+        }
+        else if (!ctx->enc && !ctx->authMsgDone) {
+            ret = WC_NO_ERR_TRACE(AES_GCM_AUTH_E);
         }
     #else
         /*
@@ -7666,6 +7736,8 @@ void wolfSSL_EVP_init(void)
         XFREE(ctx->authIn, NULL, DYNAMIC_TYPE_OPENSSL);
         ctx->authIn = NULL;
         ctx->authInSz = 0;
+        ctx->authMsgTried = 0;
+        ctx->authMsgDone = 0;
 
         ctx->block_size = WC_AES_BLOCK_SIZE;
         ctx->authTagSz = WC_AES_BLOCK_SIZE;
@@ -7747,21 +7819,31 @@ void wolfSSL_EVP_init(void)
         /* No destination means only AAD. */
         if (src != NULL && dst == NULL) {
             ret = wolfSSL_EVP_CipherUpdate_CCM_AAD(ctx, src, (int)len);
+            ctx->authMsgTried = 0;
+            ctx->authMsgDone = 0;
         }
-        else if (src != NULL && dst != NULL) {
+        /* No source and no payload call yet seals or opens an empty
+         * message. */
+        else if (src != NULL || (dst != NULL && len == 0 &&
+                !ctx->authMsgTried)) {
             if (ctx->enc) {
                 if (ctx->authIvUsed) {
                     EvpAeadDiscardMessage(ctx);
                     return WC_NO_ERR_TRACE(BAD_STATE_E);
                 }
-                ret = wc_AesCcmEncrypt(&ctx->cipher.aes, dst, src,
-                        len, ctx->iv, (word32)ctx->ivSz, ctx->authTag,
+                ret = wc_AesCcmEncrypt(&ctx->cipher.aes,
+                        (src != NULL) ? dst : ctx->buf,
+                        (src != NULL) ? src : ctx->buf, len,
+                        ctx->iv, (word32)ctx->ivSz, ctx->authTag,
                         (word32)ctx->authTagSz, ctx->authIn,
                         (word32)ctx->authInSz);
             }
             else {
-                ret = wc_AesCcmDecrypt(&ctx->cipher.aes, dst, src,
-                        len, ctx->iv, (word32)ctx->ivSz, ctx->authTag,
+                /* Some backends reject NULL even for an empty message. */
+                ret = wc_AesCcmDecrypt(&ctx->cipher.aes,
+                        (src != NULL) ? dst : ctx->buf,
+                        (src != NULL) ? src : ctx->buf, len,
+                        ctx->iv, (word32)ctx->ivSz, ctx->authTag,
                         (word32)ctx->authTagSz, ctx->authIn,
                         (word32)ctx->authInSz);
             }
@@ -7779,6 +7861,8 @@ void wolfSSL_EVP_init(void)
             if ((ret == 0) || ctx->enc) {
                 EvpAeadDiscardMessage(ctx);
             }
+            ctx->authMsgTried = 1;
+            ctx->authMsgDone = (ret == 0);
         }
         if (src == NULL) {
             /*
@@ -8683,7 +8767,7 @@ void wolfSSL_EVP_init(void)
                 ctx->enc = enc ? 1 : 0;
 
             if (! (ctx->flags & WOLFSSL_EVP_CIPH_LOW_LEVEL_INITED)) {
-                ret = wc_AesXtsInit(&ctx->cipher.xts, NULL, 0);
+                ret = wc_AesXtsInit(&ctx->cipher.xts, NULL, INVALID_DEVID);
                 if (ret != 0) {
                     WOLFSSL_MSG("wc_AesXtsInit() failed");
                     return WOLFSSL_FAILURE;
@@ -8724,7 +8808,7 @@ void wolfSSL_EVP_init(void)
                 ctx->enc = enc ? 1 : 0;
 
             if (! (ctx->flags & WOLFSSL_EVP_CIPH_LOW_LEVEL_INITED)) {
-                ret = wc_AesXtsInit(&ctx->cipher.xts, NULL, 0);
+                ret = wc_AesXtsInit(&ctx->cipher.xts, NULL, INVALID_DEVID);
                 if (ret != 0) {
                     WOLFSSL_MSG("wc_AesXtsInit() failed");
                     return WOLFSSL_FAILURE;
@@ -8833,6 +8917,8 @@ void wolfSSL_EVP_init(void)
                     WOLFSSL_MSG("wc_Chacha_SetIV() failed");
                     return WOLFSSL_FAILURE;
                 }
+                /* OpenSSL carries the 32-bit counter into the next IV word */
+                ctx->cipher.chacha.cntCarry = 1;
             }
         }
 #endif
@@ -8924,6 +9010,8 @@ void wolfSSL_EVP_init(void)
             XFREE(ctx->authIn, NULL, DYNAMIC_TYPE_OPENSSL);
             ctx->authIn = NULL;
             ctx->authInSz = 0;
+            ctx->authMsgTried = 0;
+            ctx->authMsgDone = 0;
             if (enc == 0 || enc == 1)
                 ctx->enc = enc ? 1 : 0;
             if (key != NULL) {
@@ -8964,6 +9052,8 @@ void wolfSSL_EVP_init(void)
             XFREE(ctx->authIn, NULL, DYNAMIC_TYPE_OPENSSL);
             ctx->authIn = NULL;
             ctx->authInSz = 0;
+            ctx->authMsgTried = 0;
+            ctx->authMsgDone = 0;
             if (enc == 0 || enc == 1)
                 ctx->enc = enc ? 1 : 0;
             if (key != NULL) {
@@ -9344,6 +9434,7 @@ void wolfSSL_EVP_init(void)
             case WC_ARIA_256_GCM_TYPE:
             case WC_SM4_GCM_TYPE:
             case WC_SM4_CCM_TYPE:
+            case WC_CHACHA20_POLY1305_TYPE:
                 return 1;
             default:
                 return 0;
@@ -9520,19 +9611,10 @@ void wolfSSL_EVP_init(void)
                 if (ctx->enc) {
                     if (ctx->cipher.aria.nonceSz == 0 || ctx->authIvUsed)
                         return WC_NO_ERR_TRACE(BAD_STATE_E);
-                    ret = wc_AriaEncrypt(&ctx->cipher.aria, dst, src, len,
-                                         ctx->iv, ctx->ivSz, ctx->authIn,
-                                         (word32)ctx->authInSz,
-                                         ctx->authTag, ctx->authTagSz);
                     /* A failed seal may have exposed ciphertext too. */
                     ctx->authIvUsed = 1;
                 }
-                else {
-                    ret = wc_AriaDecrypt(&ctx->cipher.aria, dst, src, len,
-                                         ctx->iv, ctx->ivSz, ctx->authIn,
-                                         (word32)ctx->authInSz,
-                                         ctx->authTag, ctx->authTagSz);
-                }
+                ret = EvpAriaGcmCrypt(ctx, dst, src, len);
                 if (((ret == 0) || ctx->enc) && ctx->authIncIv) {
                     IncCtr((byte*)ctx->cipher.aria.nonce,
                            ctx->cipher.aria.nonceSz);
@@ -9605,7 +9687,16 @@ void wolfSSL_EVP_init(void)
                 break;
 #endif
 
-            /* TODO: Chacha??? */
+#if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
+            case WC_CHACHA20_POLY1305_TYPE:
+                WOLFSSL_MSG("ChaCha20-Poly1305");
+                /* Only the final call is supported. */
+                if (src != NULL || dst != NULL || len != 0) {
+                    return WOLFSSL_FATAL_ERROR;
+                }
+                ret = EvpChaCha20Poly1305Final(ctx);
+                break;
+#endif
 
 #ifdef WOLFSSL_SM4_ECB
             case WC_SM4_ECB_TYPE :
@@ -9643,21 +9734,31 @@ void wolfSSL_EVP_init(void)
                 /* No destination means only AAD. */
                 if (src != NULL && dst == NULL) {
                     ret = wolfSSL_EVP_CipherUpdate_GCM_AAD(ctx, src, len);
+                    ctx->authMsgTried = 0;
+                    ctx->authMsgDone = 0;
                 }
-                else if (src != NULL && dst != NULL) {
+                /* A final with no payload call seals or opens an empty
+                 * message. */
+                else if (src != NULL ||
+                        (len == 0 && !ctx->authMsgTried)) {
                     if (ctx->enc) {
                         if (ctx->authIvUsed) {
                             EvpAeadDiscardMessage(ctx);
                             return WC_NO_ERR_TRACE(BAD_STATE_E);
                         }
-                        ret = wc_Sm4GcmEncrypt(&ctx->cipher.sm4, dst, src,
-                                len, ctx->iv, ctx->ivSz, ctx->authTag,
+                        ret = wc_Sm4GcmEncrypt(&ctx->cipher.sm4,
+                                (src != NULL) ? dst : ctx->buf,
+                                (src != NULL) ? src : ctx->buf, len,
+                                ctx->iv, ctx->ivSz, ctx->authTag,
                                 ctx->authTagSz, ctx->authIn,
                                 ctx->authInSz);
                     }
                     else {
-                        ret = wc_Sm4GcmDecrypt(&ctx->cipher.sm4, dst, src,
-                                len, ctx->iv, ctx->ivSz, ctx->authTag,
+                        /* Some backends reject NULL even when empty. */
+                        ret = wc_Sm4GcmDecrypt(&ctx->cipher.sm4,
+                                (src != NULL) ? dst : ctx->buf,
+                                (src != NULL) ? src : ctx->buf, len,
+                                ctx->iv, ctx->ivSz, ctx->authTag,
                                 ctx->authTagSz, ctx->authIn,
                                 ctx->authInSz);
                     }
@@ -9674,6 +9775,11 @@ void wolfSSL_EVP_init(void)
                     if ((ret == 0) || ctx->enc) {
                         EvpAeadDiscardMessage(ctx);
                     }
+                    ctx->authMsgTried = 1;
+                    ctx->authMsgDone = (ret == 0);
+                }
+                else if (!ctx->enc && !ctx->authMsgDone) {
+                    ret = WC_NO_ERR_TRACE(SM4_GCM_AUTH_E);
                 }
                 if (src == NULL) {
                     /* Final call: drop the completed record's AAD. */
@@ -9693,21 +9799,31 @@ void wolfSSL_EVP_init(void)
                 /* No destination means only AAD. */
                 if (src != NULL && dst == NULL) {
                     ret = wolfSSL_EVP_CipherUpdate_CCM_AAD(ctx, src, len);
+                    ctx->authMsgTried = 0;
+                    ctx->authMsgDone = 0;
                 }
-                else if (src != NULL && dst != NULL) {
+                /* No source and no payload call yet seals or opens an
+                 * empty message. */
+                else if (src != NULL || (dst != NULL && len == 0 &&
+                        !ctx->authMsgTried)) {
                     if (ctx->enc) {
                         if (ctx->authIvUsed) {
                             EvpAeadDiscardMessage(ctx);
                             return WC_NO_ERR_TRACE(BAD_STATE_E);
                         }
-                        ret = wc_Sm4CcmEncrypt(&ctx->cipher.sm4, dst, src,
-                                len, ctx->iv, ctx->ivSz, ctx->authTag,
+                        ret = wc_Sm4CcmEncrypt(&ctx->cipher.sm4,
+                                (src != NULL) ? dst : ctx->buf,
+                                (src != NULL) ? src : ctx->buf, len,
+                                ctx->iv, ctx->ivSz, ctx->authTag,
                                 ctx->authTagSz, ctx->authIn,
                                 ctx->authInSz);
                     }
                     else {
-                        ret = wc_Sm4CcmDecrypt(&ctx->cipher.sm4, dst, src,
-                                len, ctx->iv, ctx->ivSz, ctx->authTag,
+                        /* Some backends reject NULL even when empty. */
+                        ret = wc_Sm4CcmDecrypt(&ctx->cipher.sm4,
+                                (src != NULL) ? dst : ctx->buf,
+                                (src != NULL) ? src : ctx->buf, len,
+                                ctx->iv, ctx->ivSz, ctx->authTag,
                                 ctx->authTagSz, ctx->authIn,
                                 ctx->authInSz);
                     }
@@ -9724,6 +9840,8 @@ void wolfSSL_EVP_init(void)
                     if ((ret == 0) || ctx->enc) {
                         EvpAeadDiscardMessage(ctx);
                     }
+                    ctx->authMsgTried = 1;
+                    ctx->authMsgDone = (ret == 0);
                 }
                 if (src == NULL) {
                     /*
@@ -9774,6 +9892,7 @@ static void clearEVPPkeyKeys(WOLFSSL_EVP_PKEY *pkey)
     if(pkey == NULL)
         return;
     WOLFSSL_ENTER("clearEVPPkeyKeys");
+    pkey->isPriv = 0;
 #ifndef NO_RSA
     if (pkey->rsa != NULL && pkey->ownRsa == 1) {
         wolfSSL_RSA_free(pkey->rsa);
@@ -9999,6 +10118,8 @@ static int PopulateRSAEvpPkeyDer(WOLFSSL_EVP_PKEY *pkey)
     }
     else {
         pkey->pkey_sz = derSz;
+        pkey->isPriv = (rsa->type == RSA_PRIVATE);
+        pkey->isRaw = 0;
         return WOLFSSL_SUCCESS;
     }
 }
@@ -10138,6 +10259,8 @@ int wolfSSL_EVP_PKEY_set1_DSA(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DSA *key)
         return WOLFSSL_FAILURE;
     }
     pkey->pkey_sz = derSz;
+    pkey->isPriv = (dsa->type == DSA_PRIVATE);
+    pkey->isRaw = 0;
     XMEMCPY(pkey->pkey.ptr, derBuf, (size_t)derSz);
     XFREE(derBuf, pkey->heap, DYNAMIC_TYPE_TMP_BUFFER);
 
@@ -10274,7 +10397,8 @@ int wolfSSL_EVP_PKEY_set1_DH(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DH *key)
 
     WOLFSSL_ENTER("wolfSSL_EVP_PKEY_set1_DH");
 
-    if (pkey == NULL || key == NULL)
+    /* DER encoding needs a generator. */
+    if (pkey == NULL || key == NULL || key->g == NULL)
         return WOLFSSL_FAILURE;
 
     clearEVPPkeyKeys(pkey);
@@ -10337,6 +10461,8 @@ int wolfSSL_EVP_PKEY_set1_DH(WOLFSSL_EVP_PKEY *pkey, WOLFSSL_DH *key)
     /* Store DH key into pkey (DER format) */
     pkey->pkey.ptr = (char*)derBuf;
     pkey->pkey_sz = (int)derSz;
+    pkey->isPriv = (havePrivate != 0);
+    pkey->isRaw = 0;
 
     return WOLFSSL_SUCCESS;
 }
@@ -10473,6 +10599,8 @@ static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key)
                         pkey->pkey_sz = (int)derSz;
                         pkey->pkey.ptr = (char*)derBuf;
                         pkey->pkcs8HeaderSz = key->pkcs8HeaderSz;
+                        pkey->isPriv = 1;
+                        pkey->isRaw = 0;
                         return WOLFSSL_SUCCESS;
                     }
                     else {
@@ -10522,6 +10650,8 @@ static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key)
                          * it, or the export paths start inside the new
                          * encoding. */
                         pkey->pkcs8HeaderSz = 0;
+                        pkey->isPriv = 1;
+                        pkey->isRaw = 0;
                         return WOLFSSL_SUCCESS;
                     }
                     else {
@@ -10589,6 +10719,8 @@ static int ECC_populate_EVP_PKEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY *key)
     }
     if (derBuf != NULL) {
         pkey->pkey_sz = (int)derSz;
+        pkey->isPriv = 0;
+        pkey->isRaw = 0;
         return WOLFSSL_SUCCESS;
     }
     else {
@@ -10639,6 +10771,7 @@ void* wolfSSL_EVP_X_STATE(const WOLFSSL_EVP_CIPHER_CTX* ctx)
 int wolfSSL_EVP_PKEY_assign_EC_KEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY* key)
 {
     int ret;
+    int isPriv;
 
     if (pkey == NULL || key == NULL)
         return WOLFSSL_FAILURE;
@@ -10646,7 +10779,11 @@ int wolfSSL_EVP_PKEY_assign_EC_KEY(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_EC_KEY* key)
     /* try and populate public pkey_sz and pkey.ptr */
     ret = ECC_populate_EVP_PKEY(pkey, key);
     if (ret == WOLFSSL_SUCCESS) { /* take ownership of key if can be used */
+        /* The encoding just cached describes the new key, so carry its
+         * private/public state over the clear below. */
+        isPriv = pkey->isPriv;
         clearEVPPkeyKeys(pkey); /* clear out any previous keys */
+        pkey->isPriv = (isPriv != 0);
 
         pkey->type = WC_EVP_PKEY_EC;
         pkey->ecc = key;
@@ -11445,6 +11582,8 @@ int wolfSSL_EVP_PKEY_assign_RSA(WOLFSSL_EVP_PKEY* pkey, WOLFSSL_RSA* key)
                 if (ret >= 0) {
                     pkey->pkey_sz = ret;
                     pkey->pkey.ptr = (char*)derBuf;
+                    pkey->isPriv = 1;
+                    pkey->isRaw = 0;
                 }
                 else { /* failure - okay to ignore */
                     XFREE(derBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);

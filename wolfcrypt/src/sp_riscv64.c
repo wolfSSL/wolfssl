@@ -151,6 +151,13 @@
     #define SP_FREE_VAR_LARGE(NAME, HEAP, DT)                           \
         WC_DO_NOTHING
 #endif
+#define SP_ZEROFREE_VAR_LARGE(TYPE, NAME, CNT, HEAP, DT)                \
+    do {                                                                \
+        if ((NAME) != NULL) {                                           \
+            ForceZero(NAME, sizeof(TYPE) * (CNT));                      \
+        }                                                               \
+        SP_FREE_VAR_LARGE(NAME, HEAP, DT);                              \
+    } while (0)
 
 #ifdef WOLFSSL_SP_RISCV64_ASM
 #if defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_NONBLOCK)
@@ -12744,6 +12751,9 @@ static WC_INLINE int sp_2048_div_16(const sp_digit* a, const sp_digit* d,
     r1 = sp_2048_cmp_16(t1, d) >= 0;
     sp_2048_cond_sub_16(r, t1, d, (sp_digit)0 - r1);
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -12947,7 +12957,11 @@ static int sp_2048_mod_exp_16(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_cond_sub_16(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (16 + 1) * 32, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 16 * 32, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -13155,7 +13169,11 @@ static int sp_2048_mod_exp_16(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_cond_sub_16(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (32 + 1) * 32, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 32 * 32, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -14323,6 +14341,9 @@ static WC_INLINE int sp_2048_div_32_cond(const sp_digit* a, const sp_digit* d,
         XMEMCPY(r, t1, sizeof(*t1) * 32);
     }
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -15131,6 +15152,9 @@ static WC_INLINE int sp_2048_div_32(const sp_digit* a, const sp_digit* d,
     r1 = sp_2048_cmp_32(t1, d) >= 0;
     sp_2048_cond_sub_32(r, t1, d, (sp_digit)0 - r1);
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -15353,7 +15377,11 @@ static int sp_2048_mod_exp_32(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_cond_sub_32(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (32 + 1) * 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 32 * 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -15594,7 +15622,11 @@ static int sp_2048_mod_exp_32(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_2048_cond_sub_32(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (64 + 1) * 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 64 * 64, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -15992,7 +16024,7 @@ int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
         *outLen = 256;
     }
 
-    SP_ZEROFREE_VAR_ALT(sp_digit, d, a, 32, NULL, DYNAMIC_TYPE_RSA);
+    SP_ZEROFREE_VAR(sp_digit, d, 32 * 4, NULL, DYNAMIC_TYPE_RSA);
 
     return err;
 #else
@@ -16547,7 +16579,7 @@ static int sp_2048_mod_exp_2_32(sp_digit* r, const sp_digit* e, int bits,
         sp_2048_cond_sub_32(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, 97, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -24313,6 +24345,9 @@ static WC_INLINE int sp_3072_div_24(const sp_digit* a, const sp_digit* d,
     r1 = sp_3072_cmp_24(t1, d) >= 0;
     sp_3072_cond_sub_24(r, t1, d, (sp_digit)0 - r1);
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -24516,7 +24551,11 @@ static int sp_3072_mod_exp_24(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_cond_sub_24(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (16 + 1) * 48, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 16 * 48, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -24724,7 +24763,11 @@ static int sp_3072_mod_exp_24(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_cond_sub_24(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (32 + 1) * 48, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 32 * 48, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -26324,6 +26367,9 @@ static WC_INLINE int sp_3072_div_48_cond(const sp_digit* a, const sp_digit* d,
         XMEMCPY(r, t1, sizeof(*t1) * 48);
     }
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -27436,6 +27482,9 @@ static WC_INLINE int sp_3072_div_48(const sp_digit* a, const sp_digit* d,
     r1 = sp_3072_cmp_48(t1, d) >= 0;
     sp_3072_cond_sub_48(r, t1, d, (sp_digit)0 - r1);
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -27632,7 +27681,11 @@ static int sp_3072_mod_exp_48(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_cond_sub_48(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (8 + 1) * 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 8 * 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -27823,7 +27876,11 @@ static int sp_3072_mod_exp_48(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_3072_cond_sub_48(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (16 + 1) * 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 16 * 96, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -28293,7 +28350,7 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
         *outLen = 384;
     }
 
-    SP_ZEROFREE_VAR_ALT(sp_digit, d, a, 48, NULL, DYNAMIC_TYPE_RSA);
+    SP_ZEROFREE_VAR(sp_digit, d, 48 * 4, NULL, DYNAMIC_TYPE_RSA);
 
     return err;
 #else
@@ -28960,7 +29017,7 @@ static int sp_3072_mod_exp_2_48(sp_digit* r, const sp_digit* e, int bits,
         sp_3072_cond_sub_48(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, 145, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -33721,6 +33778,9 @@ static WC_INLINE int sp_4096_div_64_cond(const sp_digit* a, const sp_digit* d,
         XMEMCPY(r, t1, sizeof(*t1) * 64);
     }
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -35137,6 +35197,9 @@ static WC_INLINE int sp_4096_div_64(const sp_digit* a, const sp_digit* d,
     r1 = sp_4096_cmp_64(t1, d) >= 0;
     sp_4096_cond_sub_64(r, t1, d, (sp_digit)0 - r1);
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -35333,7 +35396,11 @@ static int sp_4096_mod_exp_64(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_4096_cond_sub_64(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (8 + 1) * 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 8 * 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -35524,7 +35591,11 @@ static int sp_4096_mod_exp_64(sp_digit* r, const sp_digit* a, const sp_digit* e,
         sp_4096_cond_sub_64(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#ifndef WC_NO_CACHE_RESISTANT
+    SP_ZEROFREE_VAR(sp_digit, td, (16 + 1) * 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#else
+    SP_ZEROFREE_VAR(sp_digit, td, 16 * 128, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     return err;
 }
@@ -36066,7 +36137,7 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
         *outLen = 512;
     }
 
-    SP_ZEROFREE_VAR_ALT(sp_digit, d, a, 64, NULL, DYNAMIC_TYPE_RSA);
+    SP_ZEROFREE_VAR(sp_digit, d, 64 * 4, NULL, DYNAMIC_TYPE_RSA);
 
     return err;
 #else
@@ -36845,7 +36916,7 @@ static int sp_4096_mod_exp_2_64(sp_digit* r, const sp_digit* e, int bits,
         sp_4096_cond_sub_64(r, r, m, mask);
     }
 
-    SP_FREE_VAR(td, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    SP_ZEROFREE_VAR(sp_digit, td, 193, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     return err;
 }
@@ -43707,6 +43778,9 @@ static WC_INLINE int sp_256_div_4(const sp_digit* a, const sp_digit* d,
 
     r1 = sp_256_cmp_4(t1, d) >= 0;
     sp_256_cond_sub_4(r, t1, d, (sp_digit)0 - r1);
+
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
 
     return MP_OKAY;
 }
@@ -54217,6 +54291,9 @@ static WC_INLINE int sp_384_div_6(const sp_digit* a, const sp_digit* d,
     r1 = sp_384_cmp_6(t1, d) >= 0;
     sp_384_cond_sub_6(r, t1, d, (sp_digit)0 - r1);
 
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+
     return MP_OKAY;
 }
 
@@ -58552,6 +58629,10 @@ static WC_INLINE int sp_521_div_9(const sp_digit* a, const sp_digit* d,
     r1 = sp_521_cmp_9(t1, sd) >= 0;
     sp_521_cond_sub_9(r, t1, sd, (sp_digit)0 - r1);
     sp_521_rshift_9(r, r, 55);
+
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
+    ForceZero(sd, sizeof(sd));
 
     return MP_OKAY;
 }
@@ -73790,6 +73871,9 @@ static WC_INLINE int sp_1024_div_16(const sp_digit* a, const sp_digit* d,
 
     r1 = sp_1024_cmp_16(t1, d) >= 0;
     sp_1024_cond_sub_16(r, t1, d, (sp_digit)0 - r1);
+
+    ForceZero(t1, sizeof(t1));
+    ForceZero(t2, sizeof(t2));
 
     return MP_OKAY;
 }

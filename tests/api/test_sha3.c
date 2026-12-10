@@ -475,6 +475,13 @@ int test_wc_Sha3_Copy(void)
         "\x04\x5c\x17\x2d\x6b\xd3\x90\xbd"
         "\x85\x5f\x08\x6e\x3e\x9d\x52\x5b"
         "\x46\xbf\xe2\x45\x11\x43\x15\x32");
+#ifdef DIGEST_GENERIC_COPY
+    DIGEST_ALT_SELF_COPY_TEST(wc_Sha3, Sha3_256, SHA3_256,
+        "\x3a\x98\x5d\xa7\x4f\xe2\x25\xb2"
+        "\x04\x5c\x17\x2d\x6b\xd3\x90\xbd"
+        "\x85\x5f\x08\x6e\x3e\x9d\x52\x5b"
+        "\x46\xbf\xe2\x45\x11\x43\x15\x32");
+#endif
 #endif
 #ifndef WOLFSSL_NOSHA3_384
     DIGEST_ALT_COPY_TEST(wc_Sha3, Sha3_384, SHA3_384,
@@ -1505,6 +1512,11 @@ static int test_CryptoCb_Shake_Cb(int devId, wc_CryptoInfo* info, void* ctx)
     shake = info->hash.sha3; /* wc_Shake is a wc_Sha3 */
     if (shake == NULL)
         return BAD_FUNC_ARG;
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    /* Update and final only. */
+    if (info->hash.shakeOp != WC_SHAKE_OP_NONE)
+        return CRYPTOCB_UNAVAILABLE;
+#endif
 
     /* run software, no recursion */
     shake->devId = INVALID_DEVID;

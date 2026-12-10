@@ -161,6 +161,10 @@ struct wc_Sha3 {
     int    devId;
     void*  devCtx;
     int    hashType;
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    /* Whether the device or software has the current SHAKE stream. */
+    byte   devStream;
+#endif
 #endif
 
 #ifdef WC_C_DYNAMIC_FALLBACK

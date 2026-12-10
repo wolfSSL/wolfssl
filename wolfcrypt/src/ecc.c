@@ -5120,6 +5120,33 @@ static void wc_ecc_free_async(ecc_key* key)
 #endif /* WOLFSSL_ASYNC_CRYPT && WC_ASYNC_ENABLE_ECC */
 
 
+#if defined(HAVE_ECC_DHE) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+static int ecc_dp_param_eq(const char* a, const char* b)
+{
+    return (a != NULL) && (b != NULL) && (XSTRCMP(a, b) == 0);
+}
+
+/* Return whether two custom curves have the same domain parameters. */
+static int ecc_custom_curve_equal(const ecc_set_type* a,
+                                  const ecc_set_type* b)
+{
+    if (a == b)
+        return 1;
+    if (a == NULL || b == NULL)
+        return 0;
+
+    return a->size == b->size && a->cofactor == b->cofactor &&
+           ecc_dp_param_eq(a->prime, b->prime) &&
+           ecc_dp_param_eq(a->Af, b->Af) &&
+           ecc_dp_param_eq(a->Bf, b->Bf) &&
+           ecc_dp_param_eq(a->order, b->order) &&
+           ecc_dp_param_eq(a->Gx, b->Gx) &&
+           ecc_dp_param_eq(a->Gy, b->Gy);
+}
+#endif /* HAVE_ECC_DHE && WOLFSSL_CUSTOM_CURVES &&
+        * !WOLF_CRYPTO_CB_ONLY_ECC */
+
 #ifdef HAVE_ECC_DHE
 /**
   Create an ECC shared secret between two keys
@@ -5184,6 +5211,14 @@ int wc_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key, byte* out,
    if (private_key->dp->id != public_key->dp->id) {
       return ECC_BAD_ARG_E;
    }
+
+#ifdef WOLFSSL_CUSTOM_CURVES
+   /* A custom curve id does not identify a unique set of domain parameters. */
+   if (private_key->dp->id == ECC_CURVE_CUSTOM &&
+       !ecc_custom_curve_equal(private_key->dp, public_key->dp)) {
+      return ECC_BAD_ARG_E;
+   }
+#endif
 
 #if defined(WOLFSSL_ATECC508A) || defined(WOLFSSL_ATECC608A) || \
     defined(WOLFSSL_MICROCHIP_TA100)
@@ -10973,6 +11008,7 @@ int wc_ecc_import_point_der_ex(const byte* in, word32 inLen,
         !defined(WOLFSSL_NO_ECC_SW)
         {
             int did_init = 0;
+            int odd;
         #ifdef WOLFSSL_SMALL_STACK
             mp_int* t1 = NULL;
             mp_int* t2 = NULL;
@@ -11046,10 +11082,9 @@ int wc_ecc_import_point_der_ex(const byte* in, word32 inLen,
 
             /* adjust y */
             if (err == MP_OKAY) {
-                if ((mp_isodd(t2) == MP_YES &&
-                                            pointType == ECC_POINT_COMP_ODD) ||
-                    (mp_isodd(t2) == MP_NO &&
-                                            pointType == ECC_POINT_COMP_EVEN)) {
+                odd = mp_isodd(t2);
+                if ((odd == MP_YES && pointType == ECC_POINT_COMP_ODD) ||
+                    (odd == MP_NO && pointType == ECC_POINT_COMP_EVEN)) {
                     err = mp_mod(t2, curve->prime, point->y);
                 }
                 else {
@@ -12365,6 +12400,7 @@ static int _ecc_import_x963_ex2(const byte* in, word32 inLen, ecc_key* key,
         mp_int t1[1], t2[1];
     #endif
         int did_init = 0;
+        int odd;
 
         DECLARE_CURVE_SPECS(3);
         ALLOC_CURVE_SPECS(3, err);
@@ -12429,8 +12465,9 @@ static int _ecc_import_x963_ex2(const byte* in, word32 inLen, ecc_key* key,
 
         /* adjust y */
         if (err == MP_OKAY) {
-            if ((mp_isodd(t2) == MP_YES && pointType == ECC_POINT_COMP_ODD) ||
-                (mp_isodd(t2) == MP_NO &&  pointType == ECC_POINT_COMP_EVEN)) {
+            odd = mp_isodd(t2);
+            if ((odd == MP_YES && pointType == ECC_POINT_COMP_ODD) ||
+                (odd == MP_NO && pointType == ECC_POINT_COMP_EVEN)) {
                 err = mp_mod(t2, curve->prime, t2);
             }
             else {
@@ -12538,74 +12575,94 @@ static int _ecc_import_x963_ex2(const byte* in, word32 inLen, ecc_key* key,
             err = ECC_INF_E;
         }
         /* Verify the point lies on the curve (y^2 = x^3 + ax + b mod p) */
-        if ((err == MP_OKAY) && (key->idx != ECC_CUSTOM_IDX)) {
-    #ifdef WOLFSSL_HAVE_SP_ECC
-        #ifndef WOLFSSL_SP_NO_256
-            if (ecc_sets[key->idx].id == ECC_SECP256R1) {
-                err = sp_ecc_is_point_256(key->pubkey.x, key->pubkey.y);
+        if (err == MP_OKAY) {
+            if (key->idx != ECC_CUSTOM_IDX) {
+        #ifdef WOLFSSL_HAVE_SP_ECC
+            #ifndef WOLFSSL_SP_NO_256
+                if (ecc_sets[key->idx].id == ECC_SECP256R1) {
+                    err = sp_ecc_is_point_256(key->pubkey.x, key->pubkey.y);
+                #if defined(WOLFSSL_SM2)
+                    if (err != MP_OKAY && curve_id < 0) {
+                        /* Retry with SM2 curve when P-256 returns invalid.
+                         * Only when no explicit curve was requested (curve_id < 0).
+                         * Needed because SM2 keys can be mis-identified as
+                         * SECP256R1 during parsing. */
+                    #if defined(WOLFSSL_SP_SM2)
+                        err = sp_ecc_is_point_sm2_256(key->pubkey.x,
+                                                    key->pubkey.y);
+                    #else
+                        int sm2_idx = wc_ecc_get_curve_idx(ECC_SM2P256V1);
+                        if (sm2_idx != ECC_CURVE_INVALID)
+                            err = wc_ecc_point_is_on_curve(&key->pubkey, sm2_idx);
+                    #endif
+                        if (err == MP_OKAY) {
+                            err = wc_ecc_set_curve(key, WOLFSSL_SM2_KEY_BITS / 8,
+                                                ECC_SM2P256V1);
+                        }
+                    }
+                #endif
+                }
+                else
+            #endif
+            #if defined(WOLFSSL_SM2) && defined(WOLFSSL_SP_SM2)
+                if (ecc_sets[key->idx].id == ECC_SM2P256V1) {
+                    err = sp_ecc_is_point_sm2_256(key->pubkey.x, key->pubkey.y);
+                }
+                else
+            #endif
+            #ifdef WOLFSSL_SP_384
+                if (ecc_sets[key->idx].id == ECC_SECP384R1) {
+                    err = sp_ecc_is_point_384(key->pubkey.x, key->pubkey.y);
+                }
+                else
+            #endif
+            #ifdef WOLFSSL_SP_521
+                if (ecc_sets[key->idx].id == ECC_SECP521R1) {
+                    err = sp_ecc_is_point_521(key->pubkey.x, key->pubkey.y);
+                }
+                else
+            #endif
+                {
+                    err = wc_ecc_point_is_on_curve(&key->pubkey, key->idx);
+                }
+        #else
+                err = wc_ecc_point_is_on_curve(&key->pubkey, key->idx);
             #if defined(WOLFSSL_SM2)
                 if (err != MP_OKAY && curve_id < 0) {
                     /* Retry with SM2 curve when P-256 returns invalid.
-                     * Only when no explicit curve was requested (curve_id < 0).
-                     * Needed because SM2 keys can be mis-identified as
-                     * SECP256R1 during parsing. */
-                #if defined(WOLFSSL_SP_SM2)
-                    err = sp_ecc_is_point_sm2_256(key->pubkey.x,
-                                                  key->pubkey.y);
-                #else
+                    * Only when no explicit curve was requested (curve_id < 0).
+                    * Needed because SM2 keys can be mis-identified as
+                    * SECP256R1 during parsing. */
                     int sm2_idx = wc_ecc_get_curve_idx(ECC_SM2P256V1);
-                    if (sm2_idx != ECC_CURVE_INVALID)
+                    if (sm2_idx != ECC_CURVE_INVALID) {
                         err = wc_ecc_point_is_on_curve(&key->pubkey, sm2_idx);
-                #endif
-                    if (err == MP_OKAY) {
-                        err = wc_ecc_set_curve(key, WOLFSSL_SM2_KEY_BITS / 8,
-                                               ECC_SM2P256V1);
+                        if (err == MP_OKAY) {
+                            err = wc_ecc_set_curve(key, WOLFSSL_SM2_KEY_BITS / 8,
+                                                ECC_SM2P256V1);
+                        }
                     }
                 }
             #endif
+        #endif /* WOLFSSL_HAVE_SP_ECC */
             }
-            else
-        #endif
-        #if defined(WOLFSSL_SM2) && defined(WOLFSSL_SP_SM2)
-            if (ecc_sets[key->idx].id == ECC_SM2P256V1) {
-                err = sp_ecc_is_point_sm2_256(key->pubkey.x, key->pubkey.y);
-            }
-            else
-        #endif
-        #ifdef WOLFSSL_SP_384
-            if (ecc_sets[key->idx].id == ECC_SECP384R1) {
-                err = sp_ecc_is_point_384(key->pubkey.x, key->pubkey.y);
-            }
-            else
-        #endif
-        #ifdef WOLFSSL_SP_521
-            if (ecc_sets[key->idx].id == ECC_SECP521R1) {
-                err = sp_ecc_is_point_521(key->pubkey.x, key->pubkey.y);
-            }
-            else
-        #endif
-            {
-                err = wc_ecc_point_is_on_curve(&key->pubkey, key->idx);
-            }
-    #else
-            err = wc_ecc_point_is_on_curve(&key->pubkey, key->idx);
-        #if defined(WOLFSSL_SM2)
-            if (err != MP_OKAY && curve_id < 0) {
-                /* Retry with SM2 curve when P-256 returns invalid.
-                 * Only when no explicit curve was requested (curve_id < 0).
-                 * Needed because SM2 keys can be mis-identified as
-                 * SECP256R1 during parsing. */
-                int sm2_idx = wc_ecc_get_curve_idx(ECC_SM2P256V1);
-                if (sm2_idx != ECC_CURVE_INVALID) {
-                    err = wc_ecc_point_is_on_curve(&key->pubkey, sm2_idx);
-                    if (err == MP_OKAY) {
-                        err = wc_ecc_set_curve(key, WOLFSSL_SM2_KEY_BITS / 8,
-                                               ECC_SM2P256V1);
-                    }
+            else {
+                DECLARE_CURVE_SPECS(3);
+
+                ALLOC_CURVE_SPECS(3, err);
+                if (err == MP_OKAY) {
+                    err = wc_ecc_curve_load(key->dp, &curve,
+                        ECC_CURVE_FIELD_PRIME |
+                        ECC_CURVE_FIELD_AF |
+                        ECC_CURVE_FIELD_BF);
                 }
+                if (err == MP_OKAY) {
+                    err = wc_ecc_is_point(&key->pubkey, curve->Af,
+                        curve->Bf, curve->prime);
+                }
+
+                wc_ecc_curve_free(curve);
+                FREE_CURVE_SPECS();
             }
-        #endif
-    #endif /* WOLFSSL_HAVE_SP_ECC */
         }
     }
 #endif
@@ -15021,6 +15078,44 @@ static int fp_comb_ct(int idx, const unsigned char* kb, unsigned lut_gap,
 }
 #endif /* ECC_TIMING_RESISTANT */
 
+/* Load into order the order of the ecc_sets curve whose prime is modulus.
+ * Curves that share a prime but not an order can't be told apart. */
+static int fp_ecc_get_order(mp_int* modulus, mp_int* order)
+{
+   int x;
+   int found = -1;
+   int err = MP_OKAY;
+   int sz = mp_unsigned_bin_size(modulus);
+
+   for (x = 0; (err == MP_OKAY) && (ecc_sets[x].size != 0); x++) {
+      if (ecc_sets[x].size != sz) {
+         continue;
+      }
+   #ifdef WOLFSSL_CUSTOM_CURVES
+      if (ecc_sets[x].id == ECC_CURVE_CUSTOM) {
+         continue;
+      }
+   #endif
+      err = mp_read_radix(order, ecc_sets[x].prime, MP_RADIX_HEX);
+      if ((err == MP_OKAY) && (mp_cmp(order, modulus) == MP_EQ)) {
+         if ((found >= 0) &&
+                 (XSTRNCMP(ecc_sets[found].order, ecc_sets[x].order,
+                           XSTRLEN(ecc_sets[found].order) + 1) != 0)) {
+            err = ECC_BAD_ARG_E;
+         }
+         found = x;
+      }
+   }
+   if ((err == MP_OKAY) && (found < 0)) {
+      err = ECC_BAD_ARG_E;
+   }
+   if (err == MP_OKAY) {
+      err = mp_read_radix(order, ecc_sets[found].order, MP_RADIX_HEX);
+   }
+
+   return err;
+}
+
 /* perform a fixed point ECC mulmod */
 static int accel_fp_mul(int idx, const mp_int* k, ecc_point *R, mp_int* a,
                         mp_int* modulus, mp_digit mp, WC_RNG* rng, int map)
@@ -15077,17 +15172,7 @@ static int accel_fp_mul(int idx, const mp_int* k, ecc_point *R, mp_int* a,
 
    /* if it's smaller than modulus we fine */
    if (ecc_k_too_long(k, mp_unsigned_bin_size(modulus) * 8)) {
-      /* find order */
-       y = (unsigned)mp_unsigned_bin_size(modulus);
-      for (x = 0; ecc_sets[x].size; x++) {
-         if (y <= (unsigned)ecc_sets[x].size) break;
-      }
-
-      /* back off if we are on the 521 bit curve */
-      if (y == 66) --x;
-
-      if ((err = mp_read_radix(order, ecc_sets[x].order,
-                                                MP_RADIX_HEX)) != MP_OKAY) {
+      if ((err = fp_ecc_get_order(modulus, order)) != MP_OKAY) {
          goto done;
       }
 
@@ -15288,17 +15373,7 @@ static int accel_fp_mul2add(int idx1, int idx2,
 
    /* if it's smaller than modulus we fine */
    if (mp_unsigned_bin_size(kA) > mp_unsigned_bin_size(modulus)) {
-      /* find order */
-      y = (unsigned)mp_unsigned_bin_size(modulus);
-      for (x = 0; ecc_sets[x].size; x++) {
-         if (y <= (unsigned)ecc_sets[x].size) break;
-      }
-
-      /* back off if we are on the 521 bit curve */
-      if (y == 66) --x;
-
-      if ((err = mp_read_radix(order, ecc_sets[x].order,
-                                                MP_RADIX_HEX)) != MP_OKAY) {
+      if ((err = fp_ecc_get_order(modulus, order)) != MP_OKAY) {
          goto done;
       }
 
@@ -15323,17 +15398,7 @@ static int accel_fp_mul2add(int idx1, int idx2,
 
    /* if it's smaller than modulus we fine */
    if (mp_unsigned_bin_size(kB) > mp_unsigned_bin_size(modulus)) {
-      /* find order */
-      y = (unsigned)mp_unsigned_bin_size(modulus);
-      for (x = 0; ecc_sets[x].size; x++) {
-         if (y <= (unsigned)ecc_sets[x].size) break;
-      }
-
-      /* back off if we are on the 521 bit curve */
-      if (y == 66) --x;
-
-      if ((err = mp_read_radix(order, ecc_sets[x].order,
-                                                MP_RADIX_HEX)) != MP_OKAY) {
+      if ((err = fp_ecc_get_order(modulus, order)) != MP_OKAY) {
          goto done;
       }
 
@@ -18050,6 +18115,7 @@ out:
   return res;
 #else
   int res, legendre, done = 0;
+  int even = MP_NO;
   mp_digit i;
 #ifdef WOLFSSL_SMALL_STACK
   mp_int *t1 = (mp_int *)XMALLOC(sizeof(mp_int), NULL, DYNAMIC_TYPE_ECC_BUFFER);
@@ -18154,16 +18220,20 @@ out:
       res = mp_sub_d(Q, 1, Q);
 
     /* S = 0 */
-    if (res == MP_OKAY)
+    if (res == MP_OKAY) {
       mp_zero(S);
+      even = mp_iseven(Q);
+    }
 
-    while (res == MP_OKAY && mp_iseven(Q) == MP_YES) {
+    while (res == MP_OKAY && even == MP_YES) {
       /* Q = Q / 2 */
       res = mp_div_2(Q, Q);
 
       /* S = S + 1 */
       if (res == MP_OKAY)
         res = mp_add_d(S, 1, S);
+      if (res == MP_OKAY)
+        even = mp_iseven(Q);
     }
 
     /* find a Z such that the Legendre symbol (Z|prime) == -1 */

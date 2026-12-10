@@ -3670,6 +3670,124 @@ int test_dtls_memio_wolfio_stateless(void)
     return EXPECT_RESULT();
 }
 
+/* LowResTimer() reads wc_Time() only on the hosted POSIX timer path. */
+#if defined(WOLFSSL_DTLS) && defined(USE_WOLFSSL_IO) && !defined(NO_ASN) && \
+    !defined(NO_ASN_TIME) && !defined(USE_WINDOWS_API) && \
+    !defined(USER_TICKS) && !defined(WOLFSSL_OPTEE) && \
+    !defined(WOLFSSL_ZEPHYR) && !defined(WOLFSSL_LINUXKM) && \
+    (defined(__unix__) || defined(__APPLE__)) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+#define TEST_DTLS_RECVFROM_TIMEOUT
+static time_t test_dtls_rf_now;
+static int test_dtls_rf_calls;
+static int test_dtls_rf_untimed;
+static int test_dtls_rf_peerOnCall;
+
+static time_t test_dtls_rf_time_cb(time_t* t)
+{
+    if (t != NULL)
+        *t = test_dtls_rf_now;
+    return test_dtls_rf_now;
+}
+
+/* Answer a read with a datagram from a stranger once the whole receive timeout
+ * armed on the socket has passed, or from the peer on call peerOnCall. */
+static ssize_t test_dtls_rf_recvfrom(int sockfd, void* buf, size_t len,
+    int flags, void* src_addr, void* addrlen)
+{
+    struct timeval tv;
+    socklen_t tvLen = (socklen_t)sizeof(tv);
+    SOCKADDR_IN* from = (SOCKADDR_IN*)src_addr;
+
+    (void)flags;
+    test_dtls_rf_calls++;
+    XMEMSET(&tv, 0, sizeof(tv));
+    if ((getsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &tv, &tvLen) != 0) ||
+            (test_dtls_rf_calls > 8) || (len == 0) || (from == NULL) ||
+            (addrlen == NULL)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if ((tv.tv_sec == 0) && (tv.tv_usec == 0)) {
+        /* A real socket would now wait forever. */
+        test_dtls_rf_untimed = 1;
+        if (test_dtls_rf_peerOnCall == 0) {
+            errno = EAGAIN;
+            return -1;
+        }
+    }
+    test_dtls_rf_now += tv.tv_sec;
+    XMEMSET(from, 0, sizeof(*from));
+    from->sin_family = AF_INET;
+    from->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    from->sin_port = htons(
+        (test_dtls_rf_calls == test_dtls_rf_peerOnCall) ? 2 : 1);
+    *(socklen_t*)addrlen = (socklen_t)sizeof(*from);
+    ((byte*)buf)[0] = 0;
+    return 1;
+}
+#endif /* TEST_DTLS_RECVFROM_TIMEOUT */
+
+/* A blocking DTLS read whose receive timeout runs out exactly while datagrams
+ * from other peers are dropped reports the timeout instead of waiting on the
+ * socket with no timeout. A timeout configured as zero still waits. */
+int test_dtls_recvfrom_timeout_expired(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_DTLS_RECVFROM_TIMEOUT) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    SOCKET_T fd = SOCKET_INVALID;
+    SOCKADDR_IN peer;
+    char buf[64];
+
+    test_dtls_rf_now = 1000;
+    test_dtls_rf_calls = 0;
+    test_dtls_rf_untimed = 0;
+    test_dtls_rf_peerOnCall = 0;
+    XMEMSET(&peer, 0, sizeof(peer));
+    peer.sin_family = AF_INET;
+    peer.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    peer.sin_port = htons(2);
+
+    fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    ExpectIntNE(fd, SOCKET_INVALID);
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_fd(ssl, fd), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_dtls_set_peer(ssl, &peer, (unsigned int)sizeof(peer)),
+        WOLFSSL_SUCCESS);
+    if (ssl != NULL)
+        wolfSSL_SetRecvFrom(ssl, test_dtls_rf_recvfrom);
+    ExpectIntEQ(wc_SetTimeCb(test_dtls_rf_time_cb), 0);
+
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(EmbedReceiveFrom(ssl, buf, (int)sizeof(buf),
+            wolfSSL_GetIOReadCtx(ssl)), WOLFSSL_CBIO_ERR_TIMEOUT);
+    }
+    ExpectIntEQ(test_dtls_rf_untimed, 0);
+    ExpectIntEQ(test_dtls_rf_calls, 1);
+
+    test_dtls_rf_calls = 0;
+    test_dtls_rf_peerOnCall = 2;
+    ExpectIntEQ(wolfSSL_dtls_set_timeout_init(ssl, 0), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(EmbedReceiveFrom(ssl, buf, (int)sizeof(buf),
+            wolfSSL_GetIOReadCtx(ssl)), 1);
+    }
+    ExpectIntEQ(test_dtls_rf_calls, 2);
+    ExpectIntEQ(test_dtls_rf_untimed, 1);
+
+    wc_SetTimeCb(NULL);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    if (fd != SOCKET_INVALID)
+        CloseSocket(fd);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A datagram from an address other than the learned peer is dropped and the
  * session stays usable. */
 int test_dtls_memio_wolfio_invalid_peer(void)
@@ -8020,6 +8138,65 @@ int test_dtls12_stateless_window(void)
     return EXPECT_RESULT();
 }
 
+/* A ClientHello the server turns away before the cookie exchange must leave
+ * nothing behind, so the honest handshake that follows still completes. */
+int test_dtls12_rejected_ch_transcript(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_RSA)
+    const int verOff = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char ch[2048];
+    int chSz = (int)sizeof(ch);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, ch, &chSz, 0), 0);
+    ExpectIntGT(chSz, verOff + 1);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+
+    /* A ClientHello with no valid version, which the server refuses. */
+    if (EXPECT_SUCCESS())
+        ch[verOff + 1] = (char)0xfe;
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, ch, chSz), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    /* Its alert goes to whoever sent it, not to the honest client. */
+    while (EXPECT_SUCCESS() && test_ctx.c_msg_count > 1) {
+        ExpectIntEQ(test_memio_drop_message(&test_ctx, 1,
+            test_ctx.c_msg_count - 1), 0);
+    }
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A DTLS 1.3 server that has not yet accepted a cookie drops a ClientHello
  * fragment that lies outside its message, like any other bad handshake header,
  * instead of reporting an error for it. */
@@ -9856,6 +10033,49 @@ int test_dtls_cookie_flip_in_cb(void)
     ExpectIntEQ(flip.disableRet, WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectIntEQ(flip.enableRet, WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectIntEQ(ssl_s->options.sendCookie, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* SRTP profiles do not exempt a DTLS 1.2 server from the cookie exchange: a
+ * ClientHello without a cookie gets a HelloVerifyRequest. */
+int test_dtls12_srtp_cookie_exchange(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SRTP) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    static const char profiles[] = "SRTP_AES128_CM_SHA1_80";
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_tlsext_use_srtp(ssl_c, profiles), 0);
+    ExpectIntEQ(wolfSSL_set_tlsext_use_srtp(ssl_s, profiles), 0);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_ctx.c_msg_count, 1);
+    ExpectIntGT(test_ctx.c_len, DTLS_RECORD_HEADER_SZ);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_ctx.c_buff[DTLS_RECORD_HEADER_SZ],
+            hello_verify_request);
+    }
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(wolfSSL_get_selected_srtp_profile(ssl_s));
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
@@ -20226,6 +20446,106 @@ int test_dtls13_no_tls13_option(void)
     wolfSSL_CTX_free(ctx);
 #endif
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A post-handshake CertificateRequest can reach the client before the
+ * server's ACK of the client's Finished, and can overtake an earlier
+ * NewSessionTicket. Either way the client must answer it, and the
+ * CertificateRequest acknowledges the Finished flight in place of that ACK. */
+int test_dtls13_post_handshake_auth_unacked_finished(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    unsigned char buf[16];
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    const int maxReorder = 1;
+#else
+    const int maxReorder = 0;
+#endif
+    int reorder;
+    int i;
+
+    for (reorder = 0; EXPECT_SUCCESS() && reorder <= maxReorder; reorder++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method),
+            0);
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile,
+            NULL), WOLFSSL_SUCCESS);
+    #ifdef HAVE_SESSION_TICKET
+        if (EXPECT_SUCCESS()) {
+            /* The test sends its own ticket below. */
+            ssl_s->options.maxTicketTls13 = 0;
+        }
+    #endif
+
+        /* Run until the server is done; the client waits for its ACK. */
+        for (i = 0; EXPECT_SUCCESS() && i < 10 &&
+                !wolfSSL_is_init_finished(ssl_s); i++) {
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            (void)wolfSSL_accept(ssl_s);
+        }
+        ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntNE(ssl_c->options.serverState, SERVER_FINISHED_ACKED);
+        }
+
+        /* The ACK of the client's Finished is lost. */
+        test_memio_clear_buffer(&test_ctx, 1);
+    #ifdef HAVE_SESSION_TICKET
+        if (reorder) {
+            ExpectIntEQ(wolfSSL_send_SessionTicket(ssl_s), WOLFSSL_SUCCESS);
+        }
+    #endif
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        if (reorder) {
+            ExpectIntEQ(test_ctx.c_msg_count, 2);
+            ExpectIntEQ(test_memio_move_message(&test_ctx, 1, 1, 0), 0);
+        }
+
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, (int)sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        TEST_DTLS13_PUMP(ssl_s);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_s->options.havePeerCert, 1);
+        }
+
+        /* The server's ACK of the response leaves nothing to retransmit. */
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        if (EXPECT_SUCCESS()) {
+            ExpectNull(ssl_c->dtls13Rtx.rtxRecords);
+        }
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }

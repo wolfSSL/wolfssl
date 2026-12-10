@@ -26,6 +26,9 @@
 /* Possible Ed25519 enable options:
  *   WOLFSSL_EDDSA_CHECK_PRIV_ON_SIGN                               Default: OFF
  *     Check that the private key didn't change during the signing operations.
+ *     Enabled by --enable-faultharden. Covers the software signer only: a
+ *     signature made by a device (SE050, crypto callback) uses the key the
+ *     device holds and is that device's responsibility.
  */
 
 #define WC_FIPS_LL_CRYPTO
@@ -663,7 +666,9 @@ int wc_ed25519_sign_msg_ex(const byte* in, word32 inLen, byte* out,
 
 #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_ONLY_KEY_ID)
     /* Key resident in the SE050: sign in hardware. Software keys fall through
-     * to the wolfCrypt software implementation below. */
+     * to the wolfCrypt software implementation below. The private key never
+     * leaves the SE050 here, so WOLFSSL_EDDSA_CHECK_PRIV_ON_SIGN has no host
+     * copy to compare; protecting it is the secure element's job. */
     if (key->keyIdSet) {
         /* The SE050 performs only PureEdDSA; it cannot apply the Ed25519ctx or
          * Ed25519ph variants, so reject them rather than silently signing with
@@ -686,6 +691,9 @@ int wc_ed25519_sign_msg_ex(const byte* in, word32 inLen, byte* out,
     if (key->devId != INVALID_DEVID)
     #endif
     {
+        /* A device that signs uses the key it holds, so the
+         * WOLFSSL_EDDSA_CHECK_PRIV_ON_SIGN check below, which guards the
+         * software signer's copy of the key, is the device's to provide. */
         ret = wc_CryptoCb_Ed25519Sign(in, inLen, out, outLen, key, type,
             context, contextLen);
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
@@ -860,7 +868,13 @@ int wc_ed25519_sign_msg_ex(const byte* in, word32 inLen, byte* out,
         for (i = 0; i < ED25519_KEY_SIZE; i++) {
             c |= key->k[i] ^ orig_k[i];
         }
-        ret = ctMaskGT(c, 0) & SIG_VERIFY_E;
+        /* ctMaskGT() gives a byte mask: select the error code with it rather
+         * than AND it into the (negative) error code. */
+        ret = ctMaskSelInt(ctMaskGT(c, 0), SIG_VERIFY_E, 0);
+        if (ret != 0) {
+            /* Do not hand out a signature made while the key changed. */
+            ForceZero(out, ED25519_SIG_SIZE);
+        }
     }
     ForceZero(orig_k, sizeof(orig_k));
 #ifdef WOLFSSL_CHECK_MEM_ZERO

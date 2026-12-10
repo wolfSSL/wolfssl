@@ -75,8 +75,8 @@ Crypto Callback Build Options:
  * WOLF_CRYPTO_CB_ONLY_LMS: Use only callbacks for LMS/HSS     default: off
  * WOLF_CRYPTO_CB_ONLY_XMSS: Use only callbacks for XMSS       default: off
  * WOLF_CRYPTO_CB_ONLY_FRODOKEM: Use only callbacks for FrodoKEM default: off
- * WOLF_CRYPTO_CB_SHAKE_XOF: Dispatch SHAKE absorb and squeeze  default: off
- *                      as well as update and final. Off by
+ * WOLF_CRYPTO_CB_SHAKE_XOF: Dispatch SHAKE absorb, squeeze and default: off
+ *                      reset as well as update and final. Off by
  *                      default because a callback that predates
  *                      hash.shakeOp would misread them.
  */
@@ -215,6 +215,7 @@ static const char* GetPkTypeStr(int pk)
         case WC_PK_TYPE_PQC_SIG_SIGN: return "PQC Sig Sign";
         case WC_PK_TYPE_PQC_SIG_VERIFY: return "PQC Sig Verify";
         case WC_PK_TYPE_PQC_SIG_CHECK_PRIV_KEY: return "PQC Sig CheckPrivKey";
+        case WC_PK_TYPE_PQC_SIG_MAKE_PUB: return "PQC Sig MakePub";
         case WC_PK_TYPE_PQC_SIG_SIGN_MSG: return "PQC Sig SignMsg";
         case WC_PK_TYPE_PQC_SIG_VERIFY_MSG: return "PQC Sig VerifyMsg";
 #endif
@@ -2606,6 +2607,41 @@ int wc_CryptoCb_PqcSignatureCheckPrivKey(void* key, int type,
 
     return wc_CryptoCb_TranslateErrorCode(ret);
 }
+
+/* Ask the device for the public key. Returns 0 on success,
+ * CRYPTOCB_UNAVAILABLE when no device does it, or the device's own error
+ * (NOT_COMPILED_IN is returned as CRYPTOCB_UNAVAILABLE). */
+int wc_CryptoCb_PqcSignatureMakePub(void* key, int type, byte* pubOut,
+    word32* pubOutSz)
+{
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    int devId = INVALID_DEVID;
+    CryptoCb* dev;
+
+    if (key == NULL || pubOut == NULL || pubOutSz == NULL)
+        return ret;
+
+    /* get devId; an unbound key still goes through the find callback */
+    devId = wc_CryptoCb_PqcSigGetDevId(type, key);
+
+    /* locate registered callback. A slot sits at INVALID_DEVID while it is
+     * being registered or retired, so never dispatch through one. */
+    dev = wc_CryptoCb_FindDevice(devId, WC_ALGO_TYPE_PK);
+    if (dev && dev->cb && (dev->devId != INVALID_DEVID)) {
+        wc_CryptoInfo cryptoInfo;
+        XMEMSET(&cryptoInfo, 0, sizeof(cryptoInfo));
+        cryptoInfo.algo_type = WC_ALGO_TYPE_PK;
+        cryptoInfo.pk.type = WC_PK_TYPE_PQC_SIG_MAKE_PUB;
+        cryptoInfo.pk.pqc_sig_make_pub.key = key;
+        cryptoInfo.pk.pqc_sig_make_pub.pubOut = pubOut;
+        cryptoInfo.pk.pqc_sig_make_pub.pubOutSz = pubOutSz;
+        cryptoInfo.pk.pqc_sig_make_pub.type = type;
+
+        ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+    }
+
+    return wc_CryptoCb_TranslateErrorCode(ret);
+}
 #endif /* HAVE_FALCON || WOLFSSL_HAVE_MLDSA || WOLFSSL_HAVE_SLHDSA */
 
 #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
@@ -3136,6 +3172,43 @@ int wc_CryptoCb_AesEcbDecrypt(Aes* aes, byte* out,
     return wc_CryptoCb_TranslateErrorCode(ret);
 }
 #endif /* HAVE_AES_ECB || WOLFSSL_AES_DIRECT || WOLF_CRYPTO_CB_ONLY_AES */
+
+#ifdef WOLFSSL_AES_XTS
+int wc_CryptoCb_AesXts(XtsAes* xaes, Aes* aes, int enc, int op, byte* out,
+    const byte* in, word32 sz, const byte* i, word32 iSz,
+    XtsAesStreamData* stream)
+{
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    CryptoCb* dev;
+
+    if ((xaes == NULL) || (aes == NULL)) {
+        return ret;
+    }
+
+    dev = wc_CryptoCb_FindDevice(aes->devId, WC_ALGO_TYPE_CIPHER);
+    if (dev && dev->cb) {
+        wc_CryptoInfo cryptoInfo;
+        XMEMSET(&cryptoInfo, 0, sizeof(cryptoInfo));
+        cryptoInfo.algo_type = WC_ALGO_TYPE_CIPHER;
+        cryptoInfo.cipher.type = WC_CIPHER_AES_XTS;
+        cryptoInfo.cipher.enc = enc;
+        cryptoInfo.cipher.aesxts.xaes = xaes;
+        cryptoInfo.cipher.aesxts.aes = aes;
+        cryptoInfo.cipher.aesxts.tweak = &xaes->tweak;
+        cryptoInfo.cipher.aesxts.out = out;
+        cryptoInfo.cipher.aesxts.in = in;
+        cryptoInfo.cipher.aesxts.sz = sz;
+        cryptoInfo.cipher.aesxts.i = i;
+        cryptoInfo.cipher.aesxts.iSz = iSz;
+        cryptoInfo.cipher.aesxts.stream = stream;
+        cryptoInfo.cipher.aesxts.op = op;
+
+        ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+    }
+
+    return wc_CryptoCb_TranslateErrorCode(ret);
+}
+#endif /* WOLFSSL_AES_XTS */
 
 #ifdef HAVE_AES_KEYWRAP
 /* On success returns the number of output bytes produced (the callback reports

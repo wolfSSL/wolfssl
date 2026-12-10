@@ -30,7 +30,7 @@
 
 /* Defines the Crypto Callback interface version, for compatibility */
 /* Increment this when Crypto Callback interface changes are made */
-#define CRYPTO_CB_VER   5
+#define CRYPTO_CB_VER   6
 
 
 #ifdef WOLF_CRYPTO_CB
@@ -262,14 +262,31 @@ enum wc_KeyWrapFormat {
 #endif /* WOLF_CRYPTO_CB_KEYSTORE */
 
 /* SHAKE ops in hash.shakeOp. WC_SHAKE_OP_NONE is an update (hash.in set)
- * and/or final (hash.digest set). A device must keep the wc_Shake state
- * current, as software continues from it when the device returns
- * CRYPTOCB_UNAVAILABLE or a request is too large to dispatch. Without
- * software a decline is an error, so split large requests in the device. */
+ * and/or final (hash.digest set). WC_SHAKE_OP_RESET has no data and discards
+ * any stream on the object; when it is declined the object is freed and
+ * initialized again instead.
+ * A stream runs from init or reset to a final or the next reset. A device may
+ * decline the first operation of a stream: the whole stream then runs in
+ * software and none of it is offered to the device again. Once it has
+ * handled an operation it has to handle the rest of the stream, as
+ * software has no state to continue from: a later CRYPTOCB_UNAVAILABLE is
+ * returned to the caller as BAD_STATE_E. A squeeze of more bytes than outSz
+ * holds is dispatched in parts. */
 enum wc_ShakeOp {
     WC_SHAKE_OP_NONE    = 0,
     WC_SHAKE_OP_ABSORB  = 1,
-    WC_SHAKE_OP_SQUEEZE = 2
+    WC_SHAKE_OP_SQUEEZE = 2,
+    WC_SHAKE_OP_RESET   = 3
+};
+
+/* AES-XTS ops in cipher.aesxts.op. The device keeps no stream state and
+ * leaves stream->tweak_block unchanged on a decline or error, so software can
+ * continue the stream. WC_PENDING_E is returned as BAD_STATE_E. */
+enum wc_AesXtsOp {
+    WC_AES_XTS_OP_ONESHOT = 0, /* whole data unit with tweak i */
+    WC_AES_XTS_OP_INIT    = 1, /* encrypt tweak i into stream->tweak_block */
+    WC_AES_XTS_OP_UPDATE  = 2  /* in to out, advancing stream->tweak_block;
+                                * only the last call may be a partial block */
 };
 
 /* Crypto Information Structure for callbacks */
@@ -687,6 +704,12 @@ typedef struct wc_CryptoInfo {
                 word32      pubKeySz;
                 int         type; /* enum wc_PqcSignatureType */
             } pqc_sig_check;
+            struct {
+                void*       key;
+                byte*       pubOut;   /* caller's buffer, not the key's */
+                word32*     pubOutSz; /* in: buffer size, out: written */
+                int         type; /* enum wc_PqcSignatureType */
+            } pqc_sig_make_pub;
         #endif
         #if defined(WOLFSSL_HAVE_LMS) || defined(WOLFSSL_HAVE_XMSS)
             struct {
@@ -778,6 +801,20 @@ typedef struct wc_CryptoInfo {
                 word32      sz;
             } aesecb;
         #endif /* HAVE_AES_ECB || WOLFSSL_AES_DIRECT || WOLF_CRYPTO_CB_ONLY_AES */
+        #ifdef WOLFSSL_AES_XTS
+            struct {
+                XtsAes*           xaes;
+                Aes*              aes;    /* data key for the direction */
+                Aes*              tweak;  /* tweak key */
+                byte*             out;
+                const byte*       in;
+                word32            sz;
+                const byte*       i;      /* tweak, for ONESHOT and INIT */
+                word32            iSz;
+                XtsAesStreamData* stream; /* NULL for WC_AES_XTS_OP_ONESHOT */
+                int               op;     /* enum wc_AesXtsOp */
+            } aesxts;
+        #endif /* WOLFSSL_AES_XTS */
         #ifndef NO_DES3
             struct {
                 Des3*       des;
@@ -1452,6 +1489,17 @@ WOLFSSL_LOCAL int wc_CryptoCb_PqcVerifyMsg(const byte* sig, word32 siglen,
 
 WOLFSSL_LOCAL int wc_CryptoCb_PqcSignatureCheckPrivKey(void* key, int type,
     const byte* pubKey, word32 pubKeySz);
+
+/* pubOut is a buffer owned by the caller: the device writes the public key
+ * there, not into the key object. pubOut is valid only for the duration of
+ * the callback: the device must finish before returning and must not keep
+ * the pointer (WC_PENDING_E is not supported). The device must set
+ * *pubOutSz to the size it wrote (ML-DSA fails a size that is not a
+ * parameter set's with BUFFER_E). It must not change the key's parameter set
+ * (ML-DSA fails that with BAD_STATE_E), and must never deallocate the key
+ * object itself. */
+WOLFSSL_LOCAL int wc_CryptoCb_PqcSignatureMakePub(void* key, int type,
+    byte* pubOut, word32* pubOutSz);
 #endif /* HAVE_FALCON || WOLFSSL_HAVE_MLDSA || WOLFSSL_HAVE_SLHDSA */
 
 #if defined(HAVE_CHACHA) && defined(HAVE_POLY1305)
@@ -1521,6 +1569,11 @@ WOLFSSL_LOCAL int wc_CryptoCb_AesEcbEncrypt(Aes* aes, byte* out,
 WOLFSSL_LOCAL int wc_CryptoCb_AesEcbDecrypt(Aes* aes, byte* out,
                                const byte* in, word32 sz);
 #endif /* HAVE_AES_ECB || WOLFSSL_AES_DIRECT || WOLF_CRYPTO_CB_ONLY_AES */
+#ifdef WOLFSSL_AES_XTS
+WOLFSSL_LOCAL int wc_CryptoCb_AesXts(XtsAes* xaes, Aes* aes, int enc,
+    int op, byte* out, const byte* in, word32 sz, const byte* i, word32 iSz,
+    XtsAesStreamData* stream);
+#endif /* WOLFSSL_AES_XTS */
 #ifdef WOLF_CRYPTO_CB_AES_SETKEY
 WOLFSSL_API int wc_CryptoCb_AesSetKey(Aes* aes, const byte* key, word32 keySz);
 #endif /* WOLF_CRYPTO_CB_AES_SETKEY */

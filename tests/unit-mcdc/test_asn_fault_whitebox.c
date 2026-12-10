@@ -520,7 +520,8 @@ static void wb_confirm_signature_null_args(void)
  *   UriRegNameHasNonEmptyLabels() :18711 host==NULL||hostSz<=0||
  *                                        host[0]=='.'||host[hostSz-1]=='.'
  *   GetUriHost()                 :18736  uri==NULL||uriSz<3||host==NULL||
- *                                        hostSz==NULL||hostType==NULL
+ *                                        hostSz==NULL||hostType==NULL||
+ *                                        buf==NULL
  * ------------------------------------------------------------------------- */
 #ifndef IGNORE_NAME_CONSTRAINTS
 static void wb_uri_host_helpers_null_args(void)
@@ -558,31 +559,36 @@ static void wb_uri_host_helpers_null_args(void)
     ret = UriRegNameHasNonEmptyLabels("a.b.", 4);
     WB_CHECK(ret == 0, "host[hostSz-1]=='.'");
 
-    WB_NOTE("GetUriHost(): uri/host/hostSz/hostType NULL, uriSz<3 OR [:18736]");
+    WB_NOTE("GetUriHost(): uri/host/hostSz/hostType/buf NULL, uriSz<3 OR "
+            "[:18736]");
     {
         const char*  host = NULL;
         int          hostSz = 0;
         UriHostType  hostType = URI_HOST_REG_NAME;
+        char         hostBuf[URI_HOST_MAX_SZ];
         static const char uri[] = "http://example.com/";
         const int    uriLen = (int)sizeof(uri) - 1;
 
-        ret = GetUriHost(uri, uriLen, &host, &hostSz, &hostType);
+        ret = GetUriHost(uri, uriLen, &host, &hostSz, &hostType, hostBuf);
         WB_CHECK(ret == 1, "baseline (all false)");
 
-        ret = GetUriHost(NULL, uriLen, &host, &hostSz, &hostType);
+        ret = GetUriHost(NULL, uriLen, &host, &hostSz, &hostType, hostBuf);
         WB_CHECK(ret == 0, "uri==NULL");
 
-        ret = GetUriHost(uri, 2, &host, &hostSz, &hostType);
+        ret = GetUriHost(uri, 2, &host, &hostSz, &hostType, hostBuf);
         WB_CHECK(ret == 0, "uriSz<3");
 
-        ret = GetUriHost(uri, uriLen, NULL, &hostSz, &hostType);
+        ret = GetUriHost(uri, uriLen, NULL, &hostSz, &hostType, hostBuf);
         WB_CHECK(ret == 0, "host==NULL");
 
-        ret = GetUriHost(uri, uriLen, &host, NULL, &hostType);
+        ret = GetUriHost(uri, uriLen, &host, NULL, &hostType, hostBuf);
         WB_CHECK(ret == 0, "hostSz==NULL");
 
-        ret = GetUriHost(uri, uriLen, &host, &hostSz, NULL);
+        ret = GetUriHost(uri, uriLen, &host, &hostSz, NULL, hostBuf);
         WB_CHECK(ret == 0, "hostType==NULL");
+
+        ret = GetUriHost(uri, uriLen, &host, &hostSz, &hostType, NULL);
+        WB_CHECK(ret == 0, "buf==NULL");
     }
 }
 #else

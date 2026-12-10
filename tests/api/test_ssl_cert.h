@@ -41,6 +41,11 @@ int test_wolfSSL_load_device_credentials(void);
 int test_wolfSSL_get_verify_mode(void);
 int test_wolfSSL_CTX_get_verify_mode(void);
 int test_wolfSSL_get_verify_callback(void);
+int test_wolfSSL_CTX_verifyDepth_ServerClient_1(void);
+int test_wolfSSL_CTX_verifyDepth_ServerClient_2(void);
+int test_wolfSSL_CTX_verifyDepth_ServerClient_3(void);
+int test_wolfSSL_verifyDepth_SSL_ServerClient(void);
+int test_wolfSSL_verifyDepth_SSL_callback(void);
 int test_wolfSSL_CTX_get_extra_chain_certs(void);
 int test_wolfSSL_get_peer_chain(void);
 int test_wolfSSL_alt_chain_same_dn_root(void);
@@ -57,8 +62,10 @@ int test_wolfSSL_CTX_set_client_cert_cb(void);
 int test_wolfSSL_CTX_set_cert_cb(void);
 int test_wolfSSL_cert_setup_cb_ret(void);
 int test_wolfSSL_get_peer_cert_chain(void);
+int test_wolfSSL_get_peer_cert_chain_server(void);
 int test_wolfSSL_set_peer_cert_chain(void);
 int test_wolfSSL_get0_verified_chain(void);
+int test_wolfSSL_get0_verified_chain_path(void);
 int test_wolfSSL_CA_list_add(void);
 int test_wolfSSL_CA_list_get(void);
 int test_wolfSSL_load_client_CA_file(void);
@@ -101,6 +108,16 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_verify_mode),             \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CTX_get_verify_mode),         \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_verify_callback),         \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_CTX_verifyDepth_ServerClient_1),                      \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_CTX_verifyDepth_ServerClient_2),                      \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_CTX_verifyDepth_ServerClient_3),                      \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_verifyDepth_SSL_ServerClient),                        \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_verifyDepth_SSL_callback),                            \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CTX_get_extra_chain_certs),   \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_peer_chain),              \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_alt_chain_same_dn_root),      \
@@ -117,8 +134,10 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CTX_set_cert_cb),             \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_cert_setup_cb_ret),           \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_peer_cert_chain),         \
+        TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get_peer_cert_chain_server),  \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_set_peer_cert_chain),         \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get0_verified_chain),         \
+        TEST_DECL_GROUP("ssl_cert", test_wolfSSL_get0_verified_chain_path),    \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CA_list_add),                 \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CA_list_get),                 \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_load_client_CA_file),         \

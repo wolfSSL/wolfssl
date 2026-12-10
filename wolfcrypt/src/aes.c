@@ -793,11 +793,12 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
                 return ret;
 #endif
 
-            if (wolfSSL_CryptHwMutexLock() == 0) {
-                LTC_AES_EncryptEcb(LTC_BASE, inBlock, outBlock, WC_AES_BLOCK_SIZE,
-                    key, keySize);
-                wolfSSL_CryptHwMutexUnLock();
-            }
+            ret = wolfSSL_CryptHwMutexLock();
+            if (ret != 0)
+                return ret;
+            LTC_AES_EncryptEcb(LTC_BASE, inBlock, outBlock, WC_AES_BLOCK_SIZE,
+                key, keySize);
+            wolfSSL_CryptHwMutexUnLock();
             return 0;
         }
         #ifdef HAVE_AES_DECRYPT
@@ -816,11 +817,12 @@ static WC_INLINE void wc_Stm32_CrypAesBlock(const byte* in, byte* out)
                 return ret;
 #endif
 
-            if (wolfSSL_CryptHwMutexLock() == 0) {
-                LTC_AES_DecryptEcb(LTC_BASE, inBlock, outBlock, WC_AES_BLOCK_SIZE,
-                    key, keySize, kLTC_EncryptKey);
-                wolfSSL_CryptHwMutexUnLock();
-            }
+            ret = wolfSSL_CryptHwMutexLock();
+            if (ret != 0)
+                return ret;
+            LTC_AES_DecryptEcb(LTC_BASE, inBlock, outBlock, WC_AES_BLOCK_SIZE,
+                key, keySize, kLTC_EncryptKey);
+            wolfSSL_CryptHwMutexUnLock();
             return 0;
         }
         #endif
@@ -1788,15 +1790,17 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
         }
     #endif
 
-        if (wolfSSL_CryptHwMutexLock() == 0) {
-        #ifdef FREESCALE_MMCAU_CLASSIC
-            cau_aes_encrypt(inBlock, (byte*)aes->key, aes->rounds, outBlock);
-        #else
-            MMCAU_AES_EncryptEcb(inBlock, (byte*)aes->key, aes->rounds,
-                                 outBlock);
-        #endif
-            wolfSSL_CryptHwMutexUnLock();
+        {
+            int ret = wolfSSL_CryptHwMutexLock();
+            if (ret != 0)
+                return ret;
         }
+    #ifdef FREESCALE_MMCAU_CLASSIC
+        cau_aes_encrypt(inBlock, (byte*)aes->key, aes->rounds, outBlock);
+    #else
+        MMCAU_AES_EncryptEcb(inBlock, (byte*)aes->key, aes->rounds, outBlock);
+    #endif
+        wolfSSL_CryptHwMutexUnLock();
         return 0;
     }
     #ifdef HAVE_AES_DECRYPT
@@ -1817,15 +1821,17 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
         }
     #endif
 
-        if (wolfSSL_CryptHwMutexLock() == 0) {
-        #ifdef FREESCALE_MMCAU_CLASSIC
-            cau_aes_decrypt(inBlock, (byte*)aes->key, aes->rounds, outBlock);
-        #else
-            MMCAU_AES_DecryptEcb(inBlock, (byte*)aes->key, aes->rounds,
-                                 outBlock);
-        #endif
-            wolfSSL_CryptHwMutexUnLock();
+        {
+            int ret = wolfSSL_CryptHwMutexLock();
+            if (ret != 0)
+                return ret;
         }
+    #ifdef FREESCALE_MMCAU_CLASSIC
+        cau_aes_decrypt(inBlock, (byte*)aes->key, aes->rounds, outBlock);
+    #else
+        MMCAU_AES_DecryptEcb(inBlock, (byte*)aes->key, aes->rounds, outBlock);
+    #endif
+        wolfSSL_CryptHwMutexUnLock();
         return 0;
     }
     #endif /* HAVE_AES_DECRYPT */
@@ -5173,19 +5179,37 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
         if (AESBuffIn == NULL) {
         #if defined (HAVE_THREADX)
             int s1, s2, s3, s4, s5;
-            s5 = tx_byte_allocate(&mp_ncached,(void *)&secDesc,
+            void *pDesc = NULL, *pIn = NULL, *pOut = NULL, *pKey = NULL,
+                 *pReg = NULL;
+            s5 = tx_byte_allocate(&mp_ncached, &pDesc,
                                   sizeof(SECdescriptorType), TX_NO_WAIT);
-            s1 = tx_byte_allocate(&mp_ncached, (void *)&AESBuffIn,
+            s1 = tx_byte_allocate(&mp_ncached, &pIn,
                                   AES_BUFFER_SIZE, TX_NO_WAIT);
-            s2 = tx_byte_allocate(&mp_ncached, (void *)&AESBuffOut,
+            s2 = tx_byte_allocate(&mp_ncached, &pOut,
                                   AES_BUFFER_SIZE, TX_NO_WAIT);
-            s3 = tx_byte_allocate(&mp_ncached, (void *)&secKey,
+            s3 = tx_byte_allocate(&mp_ncached, &pKey,
                                   WC_AES_BLOCK_SIZE*2, TX_NO_WAIT);
-            s4 = tx_byte_allocate(&mp_ncached, (void *)&secReg,
+            s4 = tx_byte_allocate(&mp_ncached, &pReg,
                                   WC_AES_BLOCK_SIZE, TX_NO_WAIT);
 
-            if (s1 || s2 || s3 || s4 || s5)
-                return BAD_FUNC_ARG;
+            if (s1 || s2 || s3 || s4 || s5) {
+                if (s5 == TX_SUCCESS)
+                    tx_byte_release(pDesc);
+                if (s1 == TX_SUCCESS)
+                    tx_byte_release(pIn);
+                if (s2 == TX_SUCCESS)
+                    tx_byte_release(pOut);
+                if (s3 == TX_SUCCESS)
+                    tx_byte_release(pKey);
+                if (s4 == TX_SUCCESS)
+                    tx_byte_release(pReg);
+                return MEMORY_E;
+            }
+            secDesc = (volatile SECdescriptorType*)pDesc;
+            AESBuffOut = (unsigned char*)pOut;
+            secKey = (byte*)pKey;
+            secReg = (byte*)pReg;
+            AESBuffIn = (unsigned char*)pIn;
         #else
             #warning "Allocate non-Cache buffers"
         #endif
@@ -7333,7 +7357,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         }
 #endif
 
-        wc_LockMutex(&Mutex_AesSEC);
+        if (wc_LockMutex(&Mutex_AesSEC) != 0)
+            return BAD_MUTEX_E;
 
         /* Set descriptor for SEC */
         secDesc->length1 = 0x0;
@@ -7410,6 +7435,7 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
             po += size;
         }
 
+        ForceZero(secKey, secDesc->length3);
         wc_UnLockMutex(&Mutex_AesSEC);
         return 0;
     }
@@ -18198,6 +18224,14 @@ static WARN_UNUSED_RESULT int _AesEcbEncrypt(
         return MISSING_KEY;
     }
 
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_CRYPT)
+    /* The key is only on the SE050, so there is no software schedule. */
+    if (aes->useSWCrypt == 0) {
+        return se050_aes_crypt(aes, in, out, sz, AES_ENCRYPTION,
+                               kAlgorithm_SSS_AES_ECB);
+    }
+#endif
+
     VECTOR_REGISTERS_PUSH;
 
 #if defined(WOLFSSL_RISCV_ASM)
@@ -18316,6 +18350,14 @@ static WARN_UNUSED_RESULT int _AesEcbDecrypt(
         WOLFSSL_MSG("AES key not set");
         return MISSING_KEY;
     }
+
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_CRYPT)
+    /* The key is only on the SE050, so there is no software schedule. */
+    if (aes->useSWCrypt == 0) {
+        return se050_aes_crypt(aes, in, out, sz, AES_DECRYPTION,
+                               kAlgorithm_SSS_AES_ECB);
+    }
+#endif
 
     VECTOR_REGISTERS_PUSH;
 
@@ -20539,6 +20581,29 @@ done:
 }
 #endif
 
+#ifdef WOLF_CRYPTO_CB
+/* Offer an XTS op to the device. aes is the data key for the direction. The
+ * caller's buffers do not outlive the call, so a pending result is an error. */
+static int AesXtsCryptoCb(XtsAes* xaes, Aes* aes, int enc, int op,
+    byte* out, const byte* in, word32 sz, const byte* i, word32 iSz,
+    XtsAesStreamData* stream)
+{
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+
+#ifndef WOLF_CRYPTO_CB_FIND
+    if (aes->devId != INVALID_DEVID)
+#endif
+    {
+        ret = wc_CryptoCb_AesXts(xaes, aes, enc, op, out, in, sz, i, iSz,
+            stream);
+    }
+    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+        ret = BAD_STATE_E;
+    }
+    return ret;
+}
+#endif
+
 /* AES with XTS mode. (XTS) XEX encryption with Tweak and cipher text Stealing.
  *
  * xaes  AES keys to use for block encrypt/decrypt
@@ -20558,7 +20623,7 @@ int wc_AesXtsEncrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
 
     Aes *aes;
 
-    if (xaes == NULL || out == NULL || in == NULL) {
+    if (xaes == NULL || out == NULL || in == NULL || i == NULL) {
         return BAD_FUNC_ARG;
     }
 
@@ -20572,19 +20637,25 @@ int wc_AesXtsEncrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
 
     aes = &xaes->aes;
 
-    /* rounds == 0 means no software key schedule: XTS has no crypto
-     * callback dispatch, so a device-owned key is unusable here. */
-    if ((aes->keylen == 0) || (aes->rounds == 0)) {
-        WOLFSSL_MSG("wc_AesXtsEncrypt called with unset encryption key.");
-        return BAD_FUNC_ARG;
-    }
-
     if (iSz < WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
     if (sz < WC_AES_BLOCK_SIZE) {
         WOLFSSL_MSG("Plain text input too small for encryption");
+        return BAD_FUNC_ARG;
+    }
+
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, aes, 1, WC_AES_XTS_OP_ONESHOT,
+        out, in, sz, i, iSz, NULL);
+    if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        return ret;
+    }
+#endif
+
+    if ((aes->keylen == 0) || (aes->rounds == 0)) {
+        WOLFSSL_MSG("wc_AesXtsEncrypt called with unset encryption key.");
         return BAD_FUNC_ARG;
     }
 
@@ -20737,8 +20808,17 @@ int wc_AesXtsEncryptInit(XtsAes* xaes, const byte* i, word32 iSz,
 
     aes = &xaes->aes;
 
-    /* rounds == 0 means no software key schedule: XTS has no crypto
-     * callback dispatch, so a device-owned key is unusable here. */
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, aes, 1, WC_AES_XTS_OP_INIT,
+        NULL, NULL, 0, i, iSz, stream);
+    if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        if (ret == 0) {
+            stream->bytes_crypted_with_this_tweak = 0;
+        }
+        return ret;
+    }
+#endif
+
     if ((aes->keylen == 0) || (aes->rounds == 0)) {
         WOLFSSL_MSG("wc_AesXtsEncrypt called with unset encryption key.");
         return BAD_FUNC_ARG;
@@ -20869,6 +20949,15 @@ static int AesXtsEncryptUpdate(XtsAes* xaes, byte* out, const byte* in, word32 s
         WOLFSSL_MSG("Request exceeds allowed bytes per SP800-38E");
         return BAD_FUNC_ARG;
     }
+#endif
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, &xaes->aes, 1, WC_AES_XTS_OP_UPDATE, out, in, sz,
+        NULL, 0, stream);
+    if ((ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) &&
+            ((xaes->aes.keylen == 0) || (xaes->aes.rounds == 0))) {
+        ret = BAD_FUNC_ARG;
+    }
+    if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
 #endif
     {
 #if defined(WOLFSSL_AESNI)
@@ -21195,7 +21284,7 @@ int wc_AesXtsDecrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
     int ret;
     Aes *aes;
 
-    if (xaes == NULL || out == NULL || in == NULL) {
+    if (xaes == NULL || out == NULL || in == NULL || i == NULL) {
         return BAD_FUNC_ARG;
     }
 
@@ -21213,19 +21302,25 @@ int wc_AesXtsDecrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
     }
 #endif
 
-    /* rounds == 0 means no software key schedule: XTS has no crypto
-     * callback dispatch, so a device-owned key is unusable here. */
-    if ((aes->keylen == 0) || (aes->rounds == 0)) {
-        WOLFSSL_MSG("wc_AesXtsDecrypt called with unset decryption key.");
-        return BAD_FUNC_ARG;
-    }
-
     if (iSz < WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
     if (sz < WC_AES_BLOCK_SIZE) {
         WOLFSSL_MSG("Cipher text input too small for decryption");
+        return BAD_FUNC_ARG;
+    }
+
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, aes, 0, WC_AES_XTS_OP_ONESHOT,
+        out, in, sz, i, iSz, NULL);
+    if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        return ret;
+    }
+#endif
+
+    if ((aes->keylen == 0) || (aes->rounds == 0)) {
+        WOLFSSL_MSG("wc_AesXtsDecrypt called with unset decryption key.");
         return BAD_FUNC_ARG;
     }
 
@@ -21358,7 +21453,7 @@ int wc_AesXtsDecryptInit(XtsAes* xaes, const byte* i, word32 iSz,
     int ret;
     Aes *aes;
 
-    if (xaes == NULL) {
+    if ((xaes == NULL) || (i == NULL) || (stream == NULL)) {
         return BAD_FUNC_ARG;
     }
 
@@ -21368,14 +21463,23 @@ int wc_AesXtsDecryptInit(XtsAes* xaes, const byte* i, word32 iSz,
     aes = &xaes->aes;
 #endif
 
-    /* rounds == 0 means no software key schedule: XTS has no crypto
-     * callback dispatch, so a device-owned key is unusable here. */
-    if ((aes->keylen == 0) || (aes->rounds == 0)) {
-        WOLFSSL_MSG("wc_AesXtsDecrypt called with unset decryption key.");
+    if (iSz < WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+#ifdef WOLF_CRYPTO_CB
+    ret = AesXtsCryptoCb(xaes, aes, 0, WC_AES_XTS_OP_INIT,
+        NULL, NULL, 0, i, iSz, stream);
+    if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+        if (ret == 0) {
+            stream->bytes_crypted_with_this_tweak = 0;
+        }
+        return ret;
+    }
+#endif
+
+    if ((aes->keylen == 0) || (aes->rounds == 0)) {
+        WOLFSSL_MSG("wc_AesXtsDecrypt called with unset decryption key.");
         return BAD_FUNC_ARG;
     }
 
@@ -21509,6 +21613,22 @@ static int AesXtsDecryptUpdate(XtsAes* xaes, byte* out, const byte* in, word32 s
     }
 #endif
 
+#ifdef WOLF_CRYPTO_CB
+    {
+    #ifdef WC_AES_XTS_SUPPORT_SIMULTANEOUS_ENC_AND_DEC_KEYS
+        Aes* key = &xaes->aes_decrypt;
+    #else
+        Aes* key = &xaes->aes;
+    #endif
+        ret = AesXtsCryptoCb(xaes, key, 0, WC_AES_XTS_OP_UPDATE, out, in, sz,
+            NULL, 0, stream);
+        if ((ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) &&
+                ((key->keylen == 0) || (key->rounds == 0))) {
+            ret = BAD_FUNC_ARG;
+        }
+    }
+    if (ret == WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+#endif
     {
 #if defined(WOLFSSL_AESNI)
         if (aes->use_aesni) {

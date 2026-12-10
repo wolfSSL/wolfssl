@@ -301,6 +301,31 @@ This library provides single precision (SP) integer math functions.
     #define FREE_SP_INT(n, h) WC_DO_NOTHING
 #endif
 
+/* FREE_SP_INT_ZERO: Zeroize and free an 'sp_int' variable. */
+#if (defined(WOLFSSL_SMALL_STACK) || defined(SP_ALLOC)) && \
+    !defined(WOLFSSL_SP_NO_MALLOC)
+    #define FREE_SP_INT_ZERO(n, h)                  \
+    do {                                            \
+        if ((n) != NULL) {                          \
+            ForceZero(n, MP_INT_SIZEOF((n)->size)); \
+            XFREE(n, h, DYNAMIC_TYPE_BIGINT);       \
+        }                                           \
+    }                                               \
+    while (0)
+#elif defined(WOLFSSL_SP_DYN_STACK)
+    #define FREE_SP_INT_ZERO(n, h)     \
+    do {                               \
+        ForceZero(n##d, sizeof(n##d)); \
+    }                                  \
+    while (0)
+#else
+    #define FREE_SP_INT_ZERO(n, h) \
+    do {                           \
+        ForceZero(n, sizeof(n));   \
+    }                              \
+    while (0)
+#endif
+
 
 /* Declare a variable that will be assigned a value on XMALLOC. */
 #define DECL_DYN_SP_INT_ARRAY(n, s, c)               \
@@ -408,6 +433,16 @@ do {                                            \
 }                                               \
 while (0)
 
+/* Zeroize and free data variable that was dynamically allocated. */
+#define FREE_DYN_SP_INT_ARRAY_ZERO(n, c, h)                         \
+do {                                                                \
+    if (n##d != NULL) {                                             \
+        ForceZero(n##d, MP_INT_SIZEOF((n)[0]->size) * (size_t)(c)); \
+        XFREE(n##d, h, DYNAMIC_TYPE_BIGINT);                        \
+    }                                                               \
+}                                                                   \
+while (0)
+
 /* FREE_SP_INT_ARRAY: Free an array of 'sp_int'. */
 #if (defined(WOLFSSL_SMALL_STACK) || defined(SP_ALLOC)) && \
     !defined(WOLFSSL_SP_NO_MALLOC)
@@ -416,6 +451,20 @@ while (0)
 #else
     /* Nothing to do as data declared on stack. */
     #define FREE_SP_INT_ARRAY(n, h) WC_DO_NOTHING
+#endif
+
+/* FREE_SP_INT_ARRAY_ZERO: Zeroize and free an array of 'sp_int'. */
+#if (defined(WOLFSSL_SMALL_STACK) || defined(SP_ALLOC)) && \
+    !defined(WOLFSSL_SP_NO_MALLOC)
+    #define FREE_SP_INT_ARRAY_ZERO(n, c, h)     \
+        FREE_DYN_SP_INT_ARRAY_ZERO(n, c, h)
+#else
+    /* Data declared on stack - zeroize all of it. */
+    #define FREE_SP_INT_ARRAY_ZERO(n, c, h) \
+    do {                                    \
+        ForceZero(n##d, sizeof(n##d));      \
+    }                                       \
+    while (0)
 #endif
 
 
@@ -6926,6 +6975,9 @@ static int _sp_mul_d(const sp_int* a, sp_int_digit d, sp_int* r, unsigned int o)
     r->used = (sp_size_t)o;
     /* In case n is zero. */
     sp_clamp(r);
+    if (r->used == 0) {
+        _sp_zero(r);
+    }
 
     return err;
 }
@@ -7510,11 +7562,16 @@ int sp_div_d(const sp_int* a, sp_int_digit d, sp_int* r, sp_int_digit* rem)
             _sp_div_d(a, d, r, rem);
         }
 
-    #ifdef WOLFSSL_SP_INT_NEGATIVE
         if (r != NULL) {
-            r->sign = a->sign;
+            if (r->used == 0) {
+                _sp_zero(r);
+            }
+        #ifdef WOLFSSL_SP_INT_NEGATIVE
+            else {
+                r->sign = a->sign;
+            }
+        #endif
         }
-    #endif
     }
 
     return err;
@@ -7686,6 +7743,11 @@ int sp_div_2(const sp_int* a, sp_int* r)
 
     if (err == MP_OKAY) {
         _sp_div_2(a, r);
+    #ifdef WOLFSSL_SP_INT_NEGATIVE
+        if (r->used == 0) {
+            r->sign = MP_ZPOS;
+        }
+    #endif
     }
 
     return err;
@@ -8020,6 +8082,9 @@ static void _sp_sub_off(const sp_int* a, const sp_int* b, sp_int* r,
     r->used = i;
     /* Remove leading zeros. */
     sp_clamp(r);
+    if (r->used == 0) {
+        _sp_zero(r);
+    }
 }
 #endif /* WOLFSSL_SP_MATH_ALL || WOLFSSL_SP_INT_NEGATIVE || !NO_DH ||
         * HAVE_ECC || (!NO_RSA && !WOLFSSL_RSA_VERIFY_ONLY) ||
@@ -9040,6 +9105,8 @@ static int _sp_div_impl(sp_int* a, const sp_int* d, sp_int* r, sp_int* trial)
             t = sp_div_word(a->dp[i], a->dp[i-1], dt);
         }
 #ifdef WOLFSSL_SP_SMALL
+        /* Zero top digits left in 'used' make an oversized trial look smaller. */
+        sp_clamp(a);
         do {
             /* Calculate trial from trial quotient. */
             err = _sp_mul_d(d, t, trial, i - d->used);
@@ -12813,7 +12880,7 @@ static int _sp_invmod_div(const sp_int* a, const sp_int* m, sp_int* x,
 #endif
     DECL_SP_INT(d, m->used + 1);
 
-    ALLOC_SP_INT(d, m->used + 1, err, NULL);
+    ALLOC_SP_INT_SIZE(d, m->used + 1, err, NULL);
     if (err == MP_OKAY) {
         err = sp_init_size(d, (sp_size_t)(m->used + 1U));
     }
@@ -12928,7 +12995,7 @@ static int _sp_invmod_div(const sp_int* a, const sp_int* m, sp_int* x,
     }
 #endif
 
-    FREE_SP_INT(d, NULL);
+    FREE_SP_INT_ZERO(d, NULL);
     return err;
 }
 #endif
@@ -12960,7 +13027,7 @@ static int _sp_invmod(const sp_int* a, const sp_int* m, sp_int* r)
      *  - x1 one word longer than twice modulus used
      */
     ALLOC_SP_INT_ARRAY(t, m->used + 1U, 3, err, NULL);
-    ALLOC_SP_INT(c, 2 * m->used + 1, err, NULL);
+    ALLOC_SP_INT_SIZE(c, 2 * m->used + 1, err, NULL);
     if (err == MP_OKAY) {
         u = t[0];
         v = t[1];
@@ -13034,8 +13101,8 @@ static int _sp_invmod(const sp_int* a, const sp_int* m, sp_int* r)
         }
     }
 
-    FREE_SP_INT(c, NULL);
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ZERO(c, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 3, NULL);
     return err;
 }
 
@@ -13318,9 +13385,9 @@ static int _sp_invmod_mont_ct(const sp_int* a, const sp_int* m, sp_int* r,
     }
 
 #ifndef WOLFSSL_SP_NO_MALLOC
-    FREE_DYN_SP_INT_ARRAY(pre, NULL);
+    FREE_DYN_SP_INT_ARRAY_ZERO(pre, CT_INV_MOD_PRE_CNT + 2, NULL);
 #else
-    FREE_SP_INT_ARRAY(pre, NULL);
+    FREE_SP_INT_ARRAY_ZERO(pre, CT_INV_MOD_PRE_CNT + 2, NULL);
 #endif
     return err;
 }
@@ -13495,6 +13562,17 @@ int sp_mont_mul_ct(const sp_int* a, const sp_int* b, const sp_int* m,
     !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || !defined(NO_DH) || \
     defined(OPENSSL_ALL)
 
+/* Internal. Digit i of exponent e, zero at or above e->used or e->size.
+ * e->used may be secret, so it is masked, not branched on. */
+static WC_INLINE sp_int_digit _sp_exp_digit(const sp_int* e, unsigned int i)
+{
+    volatile sp_int_digit mask = (sp_int_digit)0 -
+        (sp_int_digit)(i < (unsigned int)e->used);
+    sp_int_digit d = (i < (unsigned int)e->size) ? e->dp[i] : 0;
+
+    return d & mask;
+}
+
 #ifndef WC_PROTECT_ENCRYPTED_MEM
 
 /* Internal. Exponentiates b to the power of e modulo m into r: r = b ^ e mod m
@@ -13506,13 +13584,13 @@ int sp_mont_mul_ct(const sp_int* a, const sp_int* b, const sp_int* m,
  *  b: base, e: exponent, m: modulus, r: result, bits: #bits to use
  *  1. s = 0
  *  2. t[0] = b mod m.
- *  3. t[1] = t[0]
+ *  3. t[1] = t[0], bm = t[0]
  *  4. For i in (bits-1)...0
  *   4.1. t[s] = t[s] ^ 2
  *   4.2. y = e[i]
  *   4.3  j = y & s
  *   4.4  s = s | y
- *   4.5. t[j] = t[j] * b
+ *   4.5. t[j] = t[j] * bm
  *  5. r = t[1]
  *
  * @param [in]  b     SP integer that is the base.
@@ -13533,25 +13611,30 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
     int done = 0;
     /* 1. s = 0 */
     int s = 0;
+    sp_int* bm = NULL;
 #ifdef WC_NO_CACHE_RESISTANT
-    DECL_SP_INT_ARRAY(t, 2 * m->used + 1, 2);
-#else
     DECL_SP_INT_ARRAY(t, 2 * m->used + 1, 3);
+#else
+    DECL_SP_INT_ARRAY(t, 2 * m->used + 1, 4);
 #endif
 
     /* Allocate temporaries. */
 #ifdef WC_NO_CACHE_RESISTANT
-    ALLOC_SP_INT_ARRAY(t, 2 * m->used + 1, 2, err, NULL);
+    ALLOC_SP_INT_ARRAY(t, 2 * m->used + 1, 3, err, NULL);
 #else
     /* Working SP int needed when cache resistant. */
-    ALLOC_SP_INT_ARRAY(t, 2U * m->used + 1U, 3, err, NULL);
+    ALLOC_SP_INT_ARRAY(t, 2U * m->used + 1U, 4, err, NULL);
 #endif
     if (err == MP_OKAY) {
         /* Initialize temporaries. */
         _sp_init_size_ct(t[0], (sp_size_t)(m->used * 2 + 1));
         _sp_init_size_ct(t[1], (sp_size_t)(m->used * 2 + 1));
-    #ifndef WC_NO_CACHE_RESISTANT
         _sp_init_size_ct(t[2], (sp_size_t)(m->used * 2 + 1));
+    #ifdef WC_NO_CACHE_RESISTANT
+        bm = t[2];
+    #else
+        _sp_init_size_ct(t[3], (sp_size_t)(m->used * 2 + 1));
+        bm = t[3];
     #endif
 
         /* 2. t[0] = b mod m
@@ -13573,10 +13656,11 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
     }
 
     if ((!done) && (err == MP_OKAY)) {
-        /* 3. t[1] = t[0]
-         *    Set real working value to base.
+        /* 3. t[1] = t[0], bm = t[0]
+         *    Set real working value and multiplier to base.
          */
         _sp_copy(t[0], t[1]);
+        _sp_copy(t[0], bm);
 
         /* 4. For i in (bits-1)...0 */
         for (i = bits - 1; (err == MP_OKAY) && (i >= 0); i--) {
@@ -13585,13 +13669,14 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
             err = sp_sqrmod(t[s], m, t[s]);
             if (err == MP_OKAY) {
                 /* 4.2. y = e[i] */
-                int y = (e->dp[i >> SP_WORD_SHIFT] >> (i & SP_WORD_MASK)) & 1;
+                int y = (_sp_exp_digit(e, (unsigned int)i >> SP_WORD_SHIFT) >>
+                    (i & SP_WORD_MASK)) & 1;
                 /* 4.3. j = y & s */
                 int j = y & s;
                 /* 4.4  s = s | y */
                 s |= y;
-                /* 4.5. t[j] = t[j] * b */
-                err = _sp_mulmod(t[j], b, m, t[j]);
+                /* 4.5. t[j] = t[j] * bm */
+                err = _sp_mulmod(t[j], bm, m, t[j]);
             }
 #else
             /* 4.1. t[s] = t[s] ^ 2 */
@@ -13615,13 +13700,14 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
 
             if (err == MP_OKAY) {
                 /* 4.2. y = e[i] */
-                int y = (int)((e->dp[i >> SP_WORD_SHIFT] >>
+                int y = (int)((_sp_exp_digit(e,
+                               (unsigned int)i >> SP_WORD_SHIFT) >>
                                (i & (int)SP_WORD_MASK)) & 1);
                 /* 4.3. j = y & s */
                 int j = y & s;
                 /* 4.4  s = s | y */
                 s |= y;
-                /* 4.5. t[j] = t[j] * b */
+                /* 4.5. t[j] = t[j] * bm */
 #ifndef WOLFSSL_SP_INT_MODEXP_PTR_COPY
                 _sp_cond_copy(t[0], j^1, t[2], m->used);
                 _sp_cond_copy(t[1], j,   t[2], m->used);
@@ -13630,7 +13716,7 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
                                    ((size_t)t[1] & sp_off_on_addr[j  ])),
                          t[2]);
 #endif
-                err = _sp_mulmod(t[2], b, m, t[2]);
+                err = _sp_mulmod(t[2], bm, m, t[2]);
 #ifndef WOLFSSL_SP_INT_MODEXP_PTR_COPY
                 _sp_cond_copy(t[2], j^1, t[0], m->used);
                 _sp_cond_copy(t[2], j,   t[1], m->used);
@@ -13648,7 +13734,11 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
         _sp_copy(t[1], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+#ifdef WC_NO_CACHE_RESISTANT
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
+#else
+    FREE_SP_INT_ARRAY_ZERO(t, 3, NULL);
+#endif
     return err;
 }
 
@@ -13722,7 +13812,8 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
         /* 3. For i in (bits-1)...0 */
         for (i = bits - 1; (err == MP_OKAY) && (i >= 0); i--) {
             /* 3.1. y = e[i] */
-            int y = (e->dp[i >> SP_WORD_SHIFT] >> (i & SP_WORD_MASK)) & 1;
+            int y = (_sp_exp_digit(e, (unsigned int)i >> SP_WORD_SHIFT) >>
+                (i & SP_WORD_MASK)) & 1;
 
             /* 3.2. t[2] = t[0] * t[1] */
             err = sp_mulmod(t[0], t[1], m, t[2]);
@@ -13749,7 +13840,7 @@ static int _sp_exptmod_ex(const sp_int* b, const sp_int* e, int bits,
         err = sp_copy(t[0], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 4, NULL);
     return err;
 }
 
@@ -13974,7 +14065,8 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
 
             if (err == MP_OKAY) {
                 /* 6.2. y = e[i] */
-                int y = (int)((e->dp[i >> SP_WORD_SHIFT] >>
+                int y = (int)((_sp_exp_digit(e,
+                               (unsigned int)i >> SP_WORD_SHIFT) >>
                                (i & (int)SP_WORD_MASK)) & 1);
                 /* 6.3  j = y & s */
                 int j = y & s;
@@ -14015,7 +14107,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         _sp_copy(t[1], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 4, NULL);
     return err;
 }
 
@@ -14108,7 +14200,8 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         /* 4. For i in (bits-1)...0 */
         for (i = bits - 1; (err == MP_OKAY) && (i >= 0); i--) {
             /* 4.1. y = e[i] */
-            int y = (e->dp[i >> SP_WORD_SHIFT] >> (i & SP_WORD_MASK)) & 1;
+            int y = (_sp_exp_digit(e, (unsigned int)i >> SP_WORD_SHIFT) >>
+                (i & SP_WORD_MASK)) & 1;
 
             /* 4.2. t[2] = t[0] * t[1] */
             err = SP_EXPTMOD_MUL(t[0], t[1], t[2]);
@@ -14147,7 +14240,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         err = sp_copy(t[0], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 4, NULL);
     return err;
 }
 
@@ -14303,7 +14396,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         if (err == MP_OKAY) {
             /* 5. cb = w * (bits / w) */
             i = (bits - 1) >> SP_WORD_SHIFT;
-            n = e->dp[i--];
+            n = _sp_exp_digit(e, (unsigned int)i--);
             /* Find top bit index in last word. */
             c = bits & (SP_WORD_SIZE - 1);
             if (c == 0) {
@@ -14332,7 +14425,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
                 /* 7.1. y = e[(i-1)..(i-w)] */
                 if (c == 0) {
                     /* Bits up to end of digit */
-                    n = e->dp[i--];
+                    n = _sp_exp_digit(e, (unsigned int)i--);
                     y = (int)(n >> (SP_WORD_SIZE - winBits));
                     n <<= winBits;
                     c = SP_WORD_SIZE - winBits;
@@ -14340,7 +14433,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
                 else if (c < winBits) {
                     /* Bits to end of digit and part of next */
                     y = (int)(n >> (SP_WORD_SIZE - winBits));
-                    n = e->dp[i--];
+                    n = _sp_exp_digit(e, (unsigned int)i--);
                     c = winBits - c;
                     y |= (int)(n >> (SP_WORD_SIZE - c));
                     n <<= c;
@@ -14382,7 +14475,7 @@ static int _sp_exptmod_mont_ex(const sp_int* b, const sp_int* e, int bits,
         _sp_copy(tr, r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, preCnt + 1, NULL);
     return err;
 }
 
@@ -14508,7 +14601,8 @@ static int _sp_exptmod_base_2_ct(const sp_int* e, int bits, const sp_int* m,
             /* 2.2. t = (2 * tr) mod m */
             _sp_dbl_mod_ct(tr, m, t);
             /* 2.3. y = e[i] */
-            mask = (sp_int_digit)0 - ((e->dp[i >> SP_WORD_SHIFT] >>
+            mask = (sp_int_digit)0 - ((_sp_exp_digit(e,
+                (unsigned int)i >> SP_WORD_SHIFT) >>
                 (i & (int)SP_WORD_MASK)) & 1);
             /* 2.4. if y == 1 then tr = t (constant time) */
             for (j = 0; j < m->used; j++) {
@@ -14527,7 +14621,7 @@ static int _sp_exptmod_base_2_ct(const sp_int* e, int bits, const sp_int* m,
         _sp_copy(tr, r);
     }
 
-    FREE_SP_INT_ARRAY(d, NULL);
+    FREE_SP_INT_ARRAY_ZERO(d, 2, NULL);
     return err;
 }
 #endif /* !WC_NO_HARDEN && !WC_NO_MODEXP_TIMING_RESISTANT */
@@ -14596,7 +14690,7 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
     ALLOC_SP_INT_ARRAY(d, m->used * 2U + 1U, 2, err, NULL);
 #else
     /* Allocate sp_int for temporary result. */
-    ALLOC_SP_INT(tr, m->used * 2U + 1U, err, NULL);
+    ALLOC_SP_INT_SIZE(tr, m->used * 2U + 1U, err, NULL);
 #endif
     if (err == MP_OKAY) {
     #ifndef WC_NO_HARDEN
@@ -14640,7 +14734,7 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
     if (err == MP_OKAY) {
         /*  3. cb = w * ((digits * SP_WORD_SIZE) / w) */
         i = digits - 1;
-        n = e->dp[i--];
+        n = _sp_exp_digit(e, (unsigned int)i--);
         c = SP_WORD_SIZE;
     #if EXP2_WINSIZE != 1
         c -= (digits * SP_WORD_SIZE) % EXP2_WINSIZE;
@@ -14677,7 +14771,7 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
         /* 6.1. y = e[(i-1)..(i-w)] */
         if (c == 0) {
             /* Bits from next digit. */
-            n = e->dp[i--];
+            n = _sp_exp_digit(e, (unsigned int)i--);
             y = (int)(n >> (SP_WORD_SIZE - EXP2_WINSIZE));
             n <<= EXP2_WINSIZE;
             c = SP_WORD_SIZE - EXP2_WINSIZE;
@@ -14686,7 +14780,7 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
         else if (c < EXP2_WINSIZE) {
             /* Bits to end of digit and part of next */
             y = (int)(n >> (SP_WORD_SIZE - EXP2_WINSIZE));
-            n = e->dp[i--];
+            n = _sp_exp_digit(e, (unsigned int)i--);
             c = EXP2_WINSIZE - c;
             y |= (int)(n >> (SP_WORD_SIZE - c));
             n <<= c;
@@ -14744,9 +14838,9 @@ static int _sp_exptmod_base_2(const sp_int* e, int digits, const sp_int* m,
 #endif
 
 #ifndef WC_NO_HARDEN
-    FREE_SP_INT_ARRAY(d, NULL);
+    FREE_SP_INT_ARRAY_ZERO(d, 2, NULL);
 #else
-    FREE_SP_INT(tr, NULL);
+    FREE_SP_INT_ZERO(tr, NULL);
 #endif
     return err;
 }
@@ -14780,18 +14874,23 @@ int sp_exptmod_ex(const sp_int* b, const sp_int* e, int digits, const sp_int* m,
     int done = 0;
     int mBits = sp_count_bits(m);
     int bBits = sp_count_bits(b);
-    /* Exponent may be secret - don't count bits of the top digit.
-     * Bit count rounded up to a whole number of digits is equivalent when
-     * comparing against sizes that are a multiple of the digit size. */
-    int eBits = (e == NULL) ? 0 : (int)e->used * SP_WORD_SIZE;
+    int eBits = 0;
 
+    /* digits must cover e and stay within its allocated words. */
     if ((b == NULL) || (e == NULL) || (m == NULL) || (r == NULL) ||
-             (digits < 0)) {
+             (digits < 0) || ((unsigned int)digits > (unsigned int)e->size) ||
+             ((int)e->used > digits)) {
         err = MP_VAL;
     }
     /* Ensure m is not too big. */
     else if (m->used * 2 >= SP_INT_DIGITS) {
         err = MP_VAL;
+    }
+    else {
+        /* Exponent may be secret - use the caller's digit count, not e->used.
+         * Bit count rounded up to a whole number of digits is equivalent when
+         * comparing against sizes that are a multiple of the digit size. */
+        eBits = digits * SP_WORD_SIZE;
     }
 
 #if 0
@@ -15298,9 +15397,9 @@ static int _sp_exptmod_nct(const sp_int* b, const sp_int* e, const sp_int* m,
     }
 
 #ifndef WOLFSSL_SP_NO_MALLOC
-    FREE_DYN_SP_INT_ARRAY(t, NULL);
+    FREE_DYN_SP_INT_ARRAY_ZERO(t, (size_t)preCnt + 2, NULL);
 #else
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, (size_t)preCnt + 2, NULL);
 #endif
     return err;
 }
@@ -15410,7 +15509,7 @@ static int _sp_exptmod_nct(const sp_int* b, const sp_int* e, const sp_int* m,
         _sp_copy(t[0], r);
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
     return err;
 }
 #endif /* WOLFSSL_SP_FAST_NCT_EXPTMOD || !WOLFSSL_SP_SMALL */
@@ -15556,6 +15655,9 @@ int sp_div_2d(const sp_int* a, int e, sp_int* r, sp_int* rem)
 
                 /* Remove leading zeros from remainder. */
                 sp_clamp(rem);
+                if (rem->used == 0) {
+                    _sp_zero(rem);
+                }
             #ifdef WOLFSSL_SP_INT_NEGATIVE
                 rem->sign = MP_ZPOS;
             #endif
@@ -15644,6 +15746,9 @@ int sp_mod_2d(const sp_int* a, int e, sp_int* r)
                 r->dp[r->used - 1] &= ((sp_int_digit)1 << e) - 1;
             }
             sp_clamp(r);
+        }
+        if (r->used == 0) {
+            _sp_zero(r);
         }
     }
 
@@ -19164,6 +19269,7 @@ int sp_read_unsigned_bin(sp_int* a, const byte* in, word32 inSz)
         int i;
         int j = 0;
 
+        _sp_zero(a);
         a->used = (sp_size_t)((inSz + SP_WORD_OCTETS - 1) / SP_WORD_OCTETS);
 
     #if defined(BIG_ENDIAN_ORDER) && !defined(WOLFSSL_SP_INT_DIGIT_ALIGN)
@@ -20768,7 +20874,7 @@ static WC_INLINE int _sp_gcd(const sp_int* a, const sp_int* b, sp_int* r)
         _sp_copy(u, r);
     }
 
-    FREE_SP_INT_ARRAY(d, NULL);
+    FREE_SP_INT_ARRAY_ZERO(d, 3, NULL);
 
     return err;
 }
@@ -20902,7 +21008,7 @@ static int _sp_lcm(const sp_int* a, const sp_int* b, sp_int* r)
         }
     }
 
-    FREE_SP_INT_ARRAY(t, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
     return err;
 }
 

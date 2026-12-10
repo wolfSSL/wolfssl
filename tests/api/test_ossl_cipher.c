@@ -859,6 +859,7 @@ int test_wolfSSL_AES_cfb128_encrypt(void)
         ExpectIntEQ(AES_set_encrypt_key(key, sizeof(key)*8, &aesEnc), 0);
         XMEMCPY(iv, ivData, sizeof(iv));
         XMEMSET(out, 0, AES_BLOCK_SIZE);
+        num = 0;
         AES_cfb128_encrypt(msg, out, i, &aesEnc, iv, &num, AES_ENCRYPT);
         ExpectIntEQ(num, i % AES_BLOCK_SIZE);
         ExpectIntEQ(XMEMCMP(out, exp, i), 0);
@@ -873,6 +874,7 @@ int test_wolfSSL_AES_cfb128_encrypt(void)
         ExpectIntEQ(AES_set_encrypt_key(key, sizeof(key)*8, &aesDec), 0);
         XMEMCPY(iv, ivData, sizeof(iv));
         XMEMSET(out, 0, AES_BLOCK_SIZE);
+        num = 0;
         AES_cfb128_encrypt(exp, out, i, &aesDec, iv, &num, AES_DECRYPT);
         ExpectIntEQ(num, i % AES_BLOCK_SIZE);
         ExpectIntEQ(XMEMCMP(out, msg, i), 0);
@@ -884,6 +886,60 @@ int test_wolfSSL_AES_cfb128_encrypt(void)
         }
     #endif
     }
+
+    /* A num of 0 starts a new message after a partial block. */
+    ExpectIntEQ(AES_set_encrypt_key(key, sizeof(key)*8, &aesEnc), 0);
+    XMEMCPY(iv, ivData, sizeof(iv));
+    num = 0;
+    AES_cfb128_encrypt(msg, out, 5, &aesEnc, iv, &num, AES_ENCRYPT);
+    XMEMCPY(iv, ivData, sizeof(iv));
+    XMEMSET(out, 0, AES_BLOCK_SIZE);
+    num = 0;
+    AES_cfb128_encrypt(msg, out, sizeof(msg), &aesEnc, iv, &num, AES_ENCRYPT);
+    ExpectIntEQ(XMEMCMP(out, exp, sizeof(msg)), 0);
+
+    /* A NULL num also starts a new message. */
+    XMEMCPY(iv, ivData, sizeof(iv));
+    num = 0;
+    AES_cfb128_encrypt(msg, out, 5, &aesEnc, iv, &num, AES_ENCRYPT);
+    XMEMCPY(iv, ivData, sizeof(iv));
+    XMEMSET(out, 0, AES_BLOCK_SIZE);
+    AES_cfb128_encrypt(msg, out, sizeof(msg), &aesEnc, iv, NULL, AES_ENCRYPT);
+    ExpectIntEQ(XMEMCMP(out, exp, sizeof(msg)), 0);
+
+    /* A non-zero num continues the partial block on the same key. */
+    XMEMCPY(iv, ivData, sizeof(iv));
+    XMEMSET(out, 0, AES_BLOCK_SIZE);
+    num = 0;
+    AES_cfb128_encrypt(msg, out, 5, &aesEnc, iv, &num, AES_ENCRYPT);
+    ExpectIntEQ(num, 5);
+    AES_cfb128_encrypt(msg + 5, out + 5, sizeof(msg) - 5, &aesEnc, iv, &num,
+        AES_ENCRYPT);
+    ExpectIntEQ(num, 0);
+    ExpectIntEQ(XMEMCMP(out, exp, sizeof(msg)), 0);
+
+#ifdef HAVE_AES_DECRYPT
+    /* A partial decrypt must not carry key stream into the next encrypt. */
+    ExpectIntEQ(AES_set_encrypt_key(key, sizeof(key)*8, &aesDec), 0);
+    XMEMCPY(iv, ivData, sizeof(iv));
+    num = 0;
+    AES_cfb128_encrypt(exp, out, 1, &aesDec, iv, &num, AES_DECRYPT);
+    XMEMCPY(iv, ivData, sizeof(iv));
+    XMEMSET(out, 0, AES_BLOCK_SIZE);
+    num = 0;
+    AES_cfb128_encrypt(msg, out, sizeof(msg), &aesDec, iv, &num, AES_ENCRYPT);
+    ExpectIntEQ(XMEMCMP(out, exp, sizeof(msg)), 0);
+
+    /* A partial encrypt must not carry key stream into the next decrypt. */
+    XMEMCPY(iv, ivData, sizeof(iv));
+    num = 0;
+    AES_cfb128_encrypt(msg, out, 5, &aesDec, iv, &num, AES_ENCRYPT);
+    XMEMCPY(iv, ivData, sizeof(iv));
+    XMEMSET(out, 0, AES_BLOCK_SIZE);
+    num = 0;
+    AES_cfb128_encrypt(exp, out, sizeof(msg), &aesDec, iv, &num, AES_DECRYPT);
+    ExpectIntEQ(XMEMCMP(out, msg, sizeof(msg)), 0);
+#endif
 
     if (EXPECT_SUCCESS()) {
         /* test bad arguments */

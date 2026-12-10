@@ -199,6 +199,18 @@ static const byte const_byte_array[] = "A+Gd\0\0\0";
     #include <sys/wait.h>
     #include <signal.h>
 #endif
+/* fork() while another thread holds the SE05x port lock: needs threads, a
+ * process model and the port's pid check. */
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_PTHREADS) && \
+    !defined(SINGLE_THREADED) && defined(HAVE_GETPID) && \
+    !defined(WOLFSSL_NO_GETPID) && !defined(__STRICT_ANSI__) && \
+    (defined(__unix__) || defined(__linux__) || defined(__APPLE__))
+    #define WC_TEST_SE050_FORK
+    #include <unistd.h>
+    #include <sys/wait.h>
+    #include <signal.h>
+    #include <wolfssl/wolfcrypt/port/nxp/se050_port.h>
+#endif
 /* WOLF_CRYPTO_CB_SEED_ONLY_TEST: a NO_DEV_RANDOM crypto callback build
  * where the callback is the only seed source, so a missing devId fails. */
 #ifdef WOLF_CRYPTO_CB_SEED_ONLY_TEST
@@ -1038,6 +1050,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  srp_test(void);
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  random_test(void);
 #ifdef WC_TEST_RNG_AUTOLOCK
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  random_thread_test(void);
+#endif
+#ifdef WC_TEST_SE050_FORK
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  se050_fork_test(void);
 #endif
 #ifdef HAVE_WC_RNG_BANK
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  random_bank_test(void);
@@ -2938,6 +2953,12 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_FAIL("RNGTHRD  test failed!\n", ret);
     else
         TEST_PASS("RNGTHRD  test passed!\n");
+#endif
+#ifdef WC_TEST_SE050_FORK
+    if ((ret = se050_fork_test()) != 0)
+        TEST_FAIL("SE05XFRK test failed!\n", ret);
+    else
+        TEST_PASS("SE05XFRK test passed!\n");
 #endif
 #ifdef HAVE_WC_RNG_BANK
     if ((ret = random_bank_test()) != 0)
@@ -5248,6 +5269,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t flags_test(void)
         WCF(WC_PK_TYPE_ED448_MAKE_PUB),
         WCF(WC_PK_TYPE_ED448_CHECK_KEY),
         WCF(WC_PK_TYPE_ED448_KEYGEN),
+#if defined(WOLFSSL_HAVE_MLDSA) || defined(HAVE_FALCON) || defined(WOLFSSL_HAVE_SLHDSA)
+        WCF(WC_PK_TYPE_PQC_SIG_MAKE_PUB),
+#endif
         };
         lret = wcflags_check_distinct("wc_PkType", wc_PkType_tab,
             (int)(sizeof(wc_PkType_tab)/sizeof(wc_PkType_tab[0])));
@@ -33518,6 +33542,156 @@ out_free:
 
 #endif /* WC_TEST_RNG_AUTOLOCK */
 
+#ifdef WC_TEST_SE050_FORK
+struct se050_fork_holder_args {
+    int heldFd;   /* gets one byte once the lock is held */
+    int goFd;     /* the lock is let go at a byte or EOF here */
+    int ret;
+};
+
+/* Holds the SE05x port lock until told to let go, as a thread in the middle
+ * of an SE05x transaction would. */
+static THREAD_RETURN WOLFSSL_THREAD se050_fork_test_holder(void* arg)
+{
+    struct se050_fork_holder_args* a = (struct se050_fork_holder_args*)arg;
+    byte b = 1;
+
+    a->ret = wc_se050_lock();
+    if (a->ret == 0) {
+        if (write(a->heldFd, &b, 1) == 1) {
+            if (read(a->goFd, &b, 1) < 0)
+                a->ret = WC_TEST_RET_ENC_NC;
+        }
+        wc_se050_unlock();
+    }
+    close(a->heldFd);   /* EOF if the lock was never held */
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+
+/* fork() while another thread holds the SE05x port lock.  The child must be
+ * refused the parent's session at once: waiting for a lock whose holder does
+ * not exist in the child would never end, and using the session would
+ * interleave its APDUs with the parent's.  The parent's session must still
+ * work afterwards. */
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t se050_fork_test(void)
+{
+    struct se050_fork_holder_args h;
+    THREAD_TYPE holder = INVALID_THREAD_VAL;   /* joined only if started */
+    int started = 0;
+    int hfd[2] = { -1, -1 };
+    int gfd[2] = { -1, -1 };
+    int cfd[2] = { -1, -1 };
+    pid_t pid = -1;
+    int status = 0;
+    int rc;
+    byte b = 0;
+    wc_test_ret_t ret = 0;
+#if defined(WOLFSSL_SE050_HASH) && !defined(NO_SHA256)
+    static const byte abcHash[WC_SHA256_DIGEST_SIZE] = {
+        0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+        0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+        0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+        0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad
+    };
+    byte digest[WC_SHA256_DIGEST_SIZE];
+#endif
+
+    WOLFSSL_ENTER("se050_fork_test");
+
+    if (wc_se050_get_session() == NULL)
+        return 0;   /* no session for a child to inherit */
+
+    if ((pipe(hfd) != 0) || (pipe(gfd) != 0) || (pipe(cfd) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+
+    h.heldFd = hfd[1];
+    h.goFd = gfd[0];
+    h.ret = 0;
+    if (wolfSSL_NewThread(&holder, &se050_fork_test_holder, &h) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    started = 1;
+    hfd[1] = -1;   /* the holder closes it */
+    if (read(hfd[0], &b, 1) != 1)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+
+    pid = fork();
+    if (pid == 0) {
+        /* The lock's holder is not in this process.  The alarm turns a wait
+         * for it into a death, which the parent reads as EOF. */
+        byte res = 1;
+        (void)alarm(10);
+        rc = wc_se050_lock();
+        if (rc == 0)
+            wc_se050_unlock();
+        else if (rc == WC_NO_ERR_TRACE(BAD_STATE_E))
+            res = 0;
+#if defined(WOLFSSL_SE050_HASH) && !defined(NO_SHA256)
+        /* a SHA-256 on the SE05x must be refused as well */
+        if ((res == 0) && (wc_Sha256Hash((const byte*)"abc", 3, digest) == 0))
+            res = 2;
+#endif
+        if (write(cfd[1], &res, 1) != 1)
+            _exit(1);
+        _exit(0);
+    }
+    if (pid < 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    close(cfd[1]);
+    cfd[1] = -1;
+    if (read(cfd[0], &b, 1) != 1)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);   /* the child hung and died */
+    rc = (int)b;   /* 1: not refused, 2: the hash reached the SE05x */
+    if (rc != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_I(rc), done);
+    if (waitpid(pid, &status, 0) != pid)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    pid = -1;
+    if ((! WIFEXITED(status)) || (WEXITSTATUS(status) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+
+    /* let the holder go, then the parent's session must still serve */
+    close(gfd[1]);
+    gfd[1] = -1;
+    started = 0;
+    if (wolfSSL_JoinThread(holder) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+    if (h.ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(h.ret), done);
+    rc = wc_se050_lock();
+    if (rc != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(rc), done);
+    wc_se050_unlock();
+#if defined(WOLFSSL_SE050_HASH) && !defined(NO_SHA256)
+    rc = wc_Sha256Hash((const byte*)"abc", 3, digest);
+    if (rc != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(rc), done);
+    if (XMEMCMP(digest, abcHash, sizeof(abcHash)) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
+#endif
+
+done:
+    if (pid > 0) {
+        (void)kill(pid, SIGKILL);
+        (void)waitpid(pid, NULL, 0);
+    }
+    if (gfd[1] >= 0)
+        close(gfd[1]);   /* EOF lets the holder go */
+    if (started)
+        (void)wolfSSL_JoinThread(holder);
+    if (hfd[0] >= 0)
+        close(hfd[0]);
+    if (hfd[1] >= 0)
+        close(hfd[1]);
+    if (gfd[0] >= 0)
+        close(gfd[0]);
+    if (cfd[0] >= 0)
+        close(cfd[0]);
+    if (cfd[1] >= 0)
+        close(cfd[1]);
+    return ret;
+}
+#endif /* WC_TEST_SE050_FORK */
+
 #ifdef WC_RNG_HAVE_RBGC
 /* Post-init credited reseeds relabel RBGCStratum unless
  * WC_RNG_RBGC_STRATUM_IMMUTABLE (required for FIPS), wherein the stratum is
@@ -38750,6 +38924,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
         WC_DECLARE_VAR(bank, struct wc_rng_bank, 1, HEAP_HINT);
         struct wc_rng_bank_inst *inst = NULL;
         WC_RNG *root = NULL;
+        WC_RNG *member;
         WC_RNG child;
         int bank_inited = 0;
         int child_inited = 0;
@@ -38869,11 +39044,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
         }
         /* intact: the members are still in service */
-        if ((api_ret == 0) &&
-            (wc_RNG_GetStatus(WC_RNG_BANK_OFFSET_TO_RNG(bank, 0)) !=
-             WC_DRBG_OK))
-        {
-            api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
+        if (api_ret == 0) {
+            member = WC_RNG_BANK_OFFSET_TO_RNG(bank, 0);
+            if (wc_RNG_GetStatus(member) != WC_DRBG_OK)
+                api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
         }
 
         /* the child's release unpins the root; teardown then converges. */
@@ -38904,6 +39078,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
      * rather than at timeout (or never). */
     {
         WC_DECLARE_VAR(bank, struct wc_rng_bank, 1, HEAP_HINT);
+        WC_RNG *member;
         int bank_inited = 0;
 
         WC_CALLOC_VAR_EX(bank, struct wc_rng_bank, 1, HEAP_HINT,
@@ -38917,11 +39092,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
             api_ret = WC_TEST_RET_ENC_EC(api_ret);
         if (api_ret == 0)
             bank_inited = 1;
-        if ((api_ret == 0) &&
-            (wc_RNG_DRBG_GetRBGCStratum(WC_RNG_BANK_OFFSET_TO_RNG(bank, 0))
-             != 0))
-        {
-            api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
+        if (api_ret == 0) {
+            member = WC_RNG_BANK_OFFSET_TO_RNG(bank, 0);
+            if (wc_RNG_DRBG_GetRBGCStratum(member) != 0)
+                api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
         }
         if (api_ret == 0) {
             time_t ts1 = XTIME(0);
@@ -39080,11 +39254,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_lifecycle_test(void)
                 api_ret = WC_TEST_RET_ENC_EC(api_ret);
             }
         }
-        if ((api_ret == 0) &&
-            (wc_RNG_GetStatus(WC_RNG_BANK_OFFSET_TO_RNG(bank, 0)) !=
-             WC_DRBG_NOT_INIT))
-        {
-            api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
+        if (api_ret == 0) {
+            member = WC_RNG_BANK_OFFSET_TO_RNG(bank, 0);
+            if (wc_RNG_GetStatus(member) != WC_DRBG_NOT_INIT)
+                api_ret = WC_TEST_RET_ENC_EC(UNEXPECTED_STATE_E);
         }
 
         /* root recovered (the gate is free), then the member */
@@ -43995,6 +44168,25 @@ static wc_test_ret_t rsa_oaep_padding_test(RsaKey* key, WC_RNG* rng)
     #endif /* NO_SHA */
 #endif
 
+#if defined(WOLFSSL_SE050) && defined(WOLFSSL_NO_RSA_SW) && \
+    !defined(WC_RSA_PSS)
+    /* Hardware only with no software padding layer: the SE050 offers OAEP
+     * with SHA-1, MGF1-SHA1 and an empty label only, so other parameters
+     * must be refused rather than replaced. */
+    #ifndef NO_SHA256
+    ret = wc_RsaPublicEncrypt_ex(in, inLen, out, outSz, key, rng,
+              WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, NULL, 0);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    #endif
+    #ifndef NO_SHA
+    ret = wc_RsaPublicEncrypt_ex(in, inLen, out, outSz, key, rng,
+              WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA, WC_MGF1SHA1, in, inLen);
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
+    #endif
+    ret = 0;
+#else
     #ifndef NO_SHA256
     XMEMSET(plain, 0, plainSz);
     WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
@@ -44043,14 +44235,17 @@ static wc_test_ret_t rsa_oaep_padding_test(RsaKey* key, WC_RNG* rng)
     TEST_SLEEP();
 
 /* TODO: investigate why Cavium Nitrox doesn't detect decrypt error here */
-#if !defined(HAVE_CAVIUM) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
-    !defined(WOLFSSL_SE050)
-    /* Label is unused in SE050 so it won't detect decrypt error. */
+#if !defined(HAVE_CAVIUM) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
     idx = (word32)ret;
     WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
         wc_RsaPrivateDecrypt_ex(out, idx, plain, plainSz, key,
            WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256, in, inLen));
-    if (ret > 0) { /* in this case decrypt should fail */
+    /* in this case decrypt should fail */
+#ifdef WOLFSSL_RSA_DECRYPT_TO_0_LEN
+    if (ret > 0) {
+#else
+    if (ret >= 0) {
+#endif
         ERROR_OUT(WC_TEST_RET_ENC_NC, exit_rsa);
     }
     ret = 0;
@@ -44091,14 +44286,18 @@ static wc_test_ret_t rsa_oaep_padding_test(RsaKey* key, WC_RNG* rng)
         TEST_SLEEP();
 
 /* TODO: investigate why Cavium Nitrox doesn't detect decrypt error here */
-#if !defined(HAVE_CAVIUM) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
-    !defined(WOLFSSL_SE050)
+#if !defined(HAVE_CAVIUM) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
         idx = (word32)ret;
         WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
             wc_RsaPrivateDecrypt_ex(out, idx, plain, plainSz, key,
                 WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256, WC_MGF1SHA256,
                 in, inLen));
-        if (ret > 0) { /* should fail */
+        /* should fail */
+    #ifdef WOLFSSL_RSA_DECRYPT_TO_0_LEN
+        if (ret > 0) {
+    #else
+        if (ret >= 0) {
+    #endif
             ERROR_OUT(WC_TEST_RET_ENC_NC, exit_rsa);
         }
         ret = 0;
@@ -44136,6 +44335,7 @@ static wc_test_ret_t rsa_oaep_padding_test(RsaKey* key, WC_RNG* rng)
 #endif /* WOLFSSL_RSA_PUBLIC_ONLY */
     }
 #endif /* WOLFSSL_SHA512 */
+#endif /* WOLFSSL_SE050 && WOLFSSL_NO_RSA_SW && !WC_RSA_PSS */
 
     /* check using pkcsv15 padding with _ex API */
     XMEMSET(plain, 0, plainSz);
@@ -77705,16 +77905,62 @@ static wc_test_ret_t mldsa_param_test(int param, WC_RNG* rng)
     if (res != 1)
         ERROR_OUT(WC_TEST_RET_ENC_I(res), out);
 
-    /* A signature that carries no hints must still have every hint byte
-     * zero.  h[0] used to escape that check, so a stray byte there was
-     * accepted.  FIPS 204 Alg 21 step 8.  The hint area is the last
-     * omega + k bytes of the signature.  This wrecks sig, so it goes last. */
+    /* Hint checks, FIPS 204 Alg 21.  The hint area is the last omega + k
+     * bytes of the signature: omega hint indices, then k cumulative counts.
+     * These wreck sig, so they go last. */
     {
-        word32 hSz = (word32)(key->params->omega + key->params->k);
+        word32 omega = key->params->omega;
+        word32 k = key->params->k;
+        word32 hSz = omega + k;
         byte*  h = sig + sigLen - hSz;
+        word32 n = h[omega + k - 1];
+        word32 j;
+        int    tries = 0;
 
+        /* Hint indices within a polynomial must strictly increase.  Copy the
+         * last hint index into the next, unused, slot and add one to every
+         * cumulative count that ended at it.  The same hints are set, so
+         * without the ordering check the signature would verify.  Needs a
+         * hint to copy and a free slot: sign again if not. */
+        while ((n == 0) || (n == omega)) {
+            if (++tries > 10)
+                ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+            ret = wc_MlDsaKey_SignCtx(key, NULL, 0, sig, &sigLen,
+                msg, (word32)sizeof(msg), rng);
+            if (ret != 0)
+                ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+            n = h[omega + k - 1];
+        }
+
+        h[n] = h[n - 1];
+        for (j = 0; j < k; j++) {
+            if (h[omega + j] == n)
+                h[omega + j]++;
+        }
+
+        ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg,
+            (word32)sizeof(msg), &res);
+        if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E))
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+        /* A signature that carries no hints must still have every hint byte
+         * zero.  h[0] used to escape that check, so a stray byte there was
+         * accepted.  FIPS 204 Alg 21 step 8. */
         XMEMSET(h, 0, hSz);
         h[0] = 1;
+
+        ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg,
+            (word32)sizeof(msg), &res);
+        if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E))
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+        /* A repeated index is rejected at the start of the list too.  Two
+         * hints, both index 5, in the first polynomial; every cumulative
+         * count is 2. */
+        XMEMSET(h, 0, hSz);
+        XMEMSET(h + omega, 2, k);
+        h[0] = 5;
+        h[1] = 5;
 
         ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg,
             (word32)sizeof(msg), &res);
@@ -98653,6 +98899,28 @@ static wc_test_ret_t mp_test_param(mp_int* a, mp_int* b, mp_int* r, WC_RNG* rng)
     if (ret != WC_NO_ERR_TRACE(MP_VAL))
         return WC_TEST_RET_ENC_EC(ret);
 
+    /* Digit counts that are negative, too large or shorter than e. */
+    ret = mp_set(a, 0xfb);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_set(b, 0);
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(b, DIGIT_BIT);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_exptmod_ex(a, b, -1, a, r);
+    if (ret != WC_NO_ERR_TRACE(MP_VAL))
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_exptmod_ex(a, b, -0x7fffffff - 1, a, r);
+    if (ret != WC_NO_ERR_TRACE(MP_VAL))
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_exptmod_ex(a, b, 0x7fffffff, a, r);
+    if (ret != WC_NO_ERR_TRACE(MP_VAL))
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = mp_exptmod_ex(a, b, 1, a, r);
+    if (ret != WC_NO_ERR_TRACE(MP_VAL))
+        return WC_TEST_RET_ENC_EC(ret);
+
     ret = mp_exptmod_nct(NULL, NULL, NULL, NULL);
     if (ret != WC_NO_ERR_TRACE(MP_VAL))
         return WC_TEST_RET_ENC_EC(ret);
@@ -99837,6 +100105,37 @@ static wc_test_ret_t mp_test_div(mp_int* a, mp_int* d, mp_int* r, mp_int* rem,
     if (mp_cmp_d(d, 5) != MP_EQ)
         return WC_TEST_RET_ENC_NC;
     if (mp_cmp(rem, r) != MP_EQ)
+        return WC_TEST_RET_ENC_NC;
+
+    /* Top digit cleared by the first subtraction, then a trial quotient digit
+     * one too big: a = 2^DIGIT_BIT * d + 2^(2 * DIGIT_BIT - 1) + 1, where
+     * d = 2^(2 * DIGIT_BIT - 1) + 2. */
+    mp_zero(d);
+    ret = mp_set_bit(d, DIGIT_BIT * 2 - 1);
+    if (ret == MP_OKAY)
+        ret = mp_add_d(d, 2, d);
+    if (ret == MP_OKAY) {
+        mp_zero(a);
+        ret = mp_set_bit(a, DIGIT_BIT * 3 - 1);
+    }
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(a, DIGIT_BIT * 2 - 1);
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(a, DIGIT_BIT + 1);
+    if (ret == MP_OKAY)
+        ret = mp_set_bit(a, 0);
+    if (ret == MP_OKAY)
+        ret = mp_div(a, d, r, rem);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp(rem, d) != MP_LT)
+        return WC_TEST_RET_ENC_NC;
+    ret = mp_mul(r, d, r);
+    if (ret == MP_OKAY)
+        ret = mp_add(r, rem, r);
+    if (ret != MP_OKAY)
+        return WC_TEST_RET_ENC_EC(ret);
+    if (mp_cmp(r, a) != MP_EQ)
         return WC_TEST_RET_ENC_NC;
 
     return 0;
@@ -104337,7 +104636,8 @@ typedef struct {
 #ifdef WOLF_CRYPTO_CB_SHAKE_XOF
     int shakeAbsorbCount;  /* SHAKE absorb callback invocations */
     int shakeSqueezeCount; /* SHAKE squeeze callback invocations */
-    int shakeXofDecline;   /* when set, decline SHAKE absorb and squeeze */
+    int shakeResetCount;   /* SHAKE reset callback invocations */
+    int shakeXofDecline;   /* when set, decline SHAKE absorb, squeeze, reset */
 #endif
 #ifdef WOLF_CRYPTO_CB_COPY
     int hashCopyType;     /* hash type seen by last hash copy dispatch */
@@ -104386,6 +104686,14 @@ typedef struct {
 #if (defined(HAVE_PBKDF2) && !defined(NO_HMAC) && !defined(NO_PWDBASED))
     int pbkdf2Count;      /* PBKDF2 callback invocations */
     int pbkdf2Decline;    /* when set, decline so software fallback runs */
+#endif
+#ifdef WOLFSSL_AES_XTS
+    int xtsCount;         /* AES-XTS callback calls handled */
+    int xtsDeclineUpdate; /* when set, decline every other stream update */
+    int xtsUpdateSeen;    /* stream updates offered while declining */
+    int xtsDeclineAll;    /* when set, decline every XTS call */
+    int xtsPendingOp;     /* wc_AesXtsOp answered with WC_PENDING_E, or -1 */
+    XtsAes* xtsSoft;      /* when set, the device's own copy of the key */
 #endif
 #ifndef NO_DH
     int dhAgreeCount;      /* DH agree callback invocations */
@@ -107422,6 +107730,86 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
             }
         }
     #endif /* HAVE_AES_ECB */
+    #ifdef WOLFSSL_AES_XTS
+        if (info->cipher.type == WC_CIPHER_AES_XTS) {
+            XtsAes* xaes = info->cipher.aesxts.xaes;
+            int op = info->cipher.aesxts.op;
+            byte* out = info->cipher.aesxts.out;
+            const byte* in = info->cipher.aesxts.in;
+            word32 sz = info->cipher.aesxts.sz;
+            XtsAes* sw = (myCtx->xtsSoft != NULL) ? myCtx->xtsSoft : xaes;
+
+            if (op == myCtx->xtsPendingOp) {
+                return WC_NO_ERR_TRACE(WC_PENDING_E);
+            }
+            if (myCtx->xtsDeclineAll) {
+                return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+            }
+            if ((op == WC_AES_XTS_OP_UPDATE) && myCtx->xtsDeclineUpdate &&
+                    ((myCtx->xtsUpdateSeen++ & 1) == 0)) {
+                return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+            }
+
+            /* set devId to invalid, so software is used */
+            xaes->aes.devId = INVALID_DEVID;
+        #ifdef WC_AES_XTS_SUPPORT_SIMULTANEOUS_ENC_AND_DEC_KEYS
+            xaes->aes_decrypt.devId = INVALID_DEVID;
+        #endif
+            xaes->tweak.devId = INVALID_DEVID;
+
+            if (op == WC_AES_XTS_OP_ONESHOT) {
+                if (info->cipher.enc)
+                    ret = wc_AesXtsEncrypt(sw, out, in, sz,
+                        info->cipher.aesxts.i, info->cipher.aesxts.iSz);
+            #ifdef HAVE_AES_DECRYPT
+                else
+                    ret = wc_AesXtsDecrypt(sw, out, in, sz,
+                        info->cipher.aesxts.i, info->cipher.aesxts.iSz);
+            #endif
+            }
+        #ifdef WOLFSSL_AESXTS_STREAM
+            else if (op == WC_AES_XTS_OP_INIT) {
+                if (info->cipher.enc)
+                    ret = wc_AesXtsEncryptInit(sw, info->cipher.aesxts.i,
+                        info->cipher.aesxts.iSz, info->cipher.aesxts.stream);
+            #ifdef HAVE_AES_DECRYPT
+                else
+                    ret = wc_AesXtsDecryptInit(sw, info->cipher.aesxts.i,
+                        info->cipher.aesxts.iSz, info->cipher.aesxts.stream);
+            #endif
+            }
+            else if (op == WC_AES_XTS_OP_UPDATE) {
+                /* The caller keeps the byte count, so work on a copy. */
+                XtsAesStreamData st = *info->cipher.aesxts.stream;
+                int last = (sz % WC_AES_BLOCK_SIZE) != 0;
+
+                if (info->cipher.enc)
+                    ret = last ?
+                        wc_AesXtsEncryptFinal(sw, out, in, sz, &st) :
+                        wc_AesXtsEncryptUpdate(sw, out, in, sz, &st);
+            #ifdef HAVE_AES_DECRYPT
+                else
+                    ret = last ?
+                        wc_AesXtsDecryptFinal(sw, out, in, sz, &st) :
+                        wc_AesXtsDecryptUpdate(sw, out, in, sz, &st);
+            #endif
+                if (ret == 0) {
+                    XMEMCPY(info->cipher.aesxts.stream->tweak_block,
+                        st.tweak_block, WC_AES_BLOCK_SIZE);
+                }
+            }
+        #endif /* WOLFSSL_AESXTS_STREAM */
+
+            /* reset devId */
+            xaes->aes.devId = devIdArg;
+        #ifdef WC_AES_XTS_SUPPORT_SIMULTANEOUS_ENC_AND_DEC_KEYS
+            xaes->aes_decrypt.devId = devIdArg;
+        #endif
+            xaes->tweak.devId = devIdArg;
+            if (ret == 0)
+                myCtx->xtsCount++;
+        }
+    #endif /* WOLFSSL_AES_XTS */
     #ifdef HAVE_AES_KEYWRAP
         if (info->cipher.type == WC_CIPHER_AES_KEYWRAP) {
             int kwRet;
@@ -108180,6 +108568,10 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                     info->hash.outSz / WC_SHA3_128_BLOCK_SIZE);
                 myCtx->shakeSqueezeCount++;
             }
+            else if (info->hash.shakeOp == WC_SHAKE_OP_RESET) {
+                ret = wc_Shake128_Reset(info->hash.sha3);
+                myCtx->shakeResetCount++;
+            }
             else
 #endif
             {
@@ -108227,6 +108619,10 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                     info->hash.digest,
                     info->hash.outSz / WC_SHA3_256_BLOCK_SIZE);
                 myCtx->shakeSqueezeCount++;
+            }
+            else if (info->hash.shakeOp == WC_SHAKE_OP_RESET) {
+                ret = wc_Shake256_Reset(info->hash.sha3);
+                myCtx->shakeResetCount++;
             }
             else
 #endif
@@ -109375,14 +109771,18 @@ static wc_test_ret_t shake_cb_xof_test(myCryptoDevCtx* myCtx, int decline,
     int (*updateFn)(wc_Shake*, const byte*, word32),
     int (*absorbFn)(wc_Shake*, const byte*, word32),
     int (*squeezeFn)(wc_Shake*, byte*, word32),
+    int (*resetFn)(wc_Shake*),
     void (*freeFn)(wc_Shake*))
 {
     wc_test_ret_t ret = 0;
     int i;
     const int expectCount = decline ? 0 : 1;
+    /* A device that declines from the first operation leaves the whole stream
+     * to software. One that has handled the update has to finish. */
+    const word32 updateLen = decline ? 0 : 16;
     byte shakeIn[32];
-    byte cbOut[SHAKE_CB_XOF_BLOCKS * WC_SHA3_128_BLOCK_SIZE];
-    byte swOut[SHAKE_CB_XOF_BLOCKS * WC_SHA3_128_BLOCK_SIZE];
+    byte cbOut[2 * SHAKE_CB_XOF_BLOCKS * WC_SHA3_128_BLOCK_SIZE];
+    byte swOut[2 * SHAKE_CB_XOF_BLOCKS * WC_SHA3_128_BLOCK_SIZE];
     WC_DECLARE_VAR(shake, wc_Shake, 1, HEAP_HINT);
 
     WC_ALLOC_VAR_EX(shake, wc_Shake, 1, HEAP_HINT,
@@ -109393,6 +109793,7 @@ static wc_test_ret_t shake_cb_xof_test(myCryptoDevCtx* myCtx, int decline,
     XMEMSET(swOut, 0, sizeof(swOut));
     myCtx->shakeAbsorbCount = 0;
     myCtx->shakeSqueezeCount = 0;
+    myCtx->shakeResetCount = 0;
     myCtx->shakeXofDecline = decline;
 
     /* First pass uses the callback, second pass uses software. */
@@ -109404,11 +109805,10 @@ static wc_test_ret_t shake_cb_xof_test(myCryptoDevCtx* myCtx, int decline,
             ret = WC_TEST_RET_ENC_EC(ret);
             break;
         }
-        /* Update first so a declined absorb continues from device state. */
-        ret = updateFn(shake, shakeIn, (word32)sizeof(shakeIn) / 2);
+        ret = updateFn(shake, shakeIn, updateLen);
         if (ret == 0) {
-            ret = absorbFn(shake, shakeIn + sizeof(shakeIn) / 2,
-                (word32)sizeof(shakeIn) / 2);
+            ret = absorbFn(shake, shakeIn + updateLen,
+                (word32)sizeof(shakeIn) - updateLen);
         }
         if (ret != 0)
             ret = WC_TEST_RET_ENC_EC(ret);
@@ -109417,15 +109817,94 @@ static wc_test_ret_t shake_cb_xof_test(myCryptoDevCtx* myCtx, int decline,
             if (ret != 0)
                 ret = WC_TEST_RET_ENC_EC(ret);
         }
+        /* A reset starts a new stream on the same object. */
+        if (ret == 0) {
+            ret = resetFn(shake);
+            if (ret == 0)
+                ret = absorbFn(shake, shakeIn, 1);
+            if (ret == 0) {
+                ret = squeezeFn(shake, out + sizeof(cbOut) / 2,
+                    SHAKE_CB_XOF_BLOCKS);
+            }
+            if (ret != 0)
+                ret = WC_TEST_RET_ENC_EC(ret);
+        }
         freeFn(shake);
     }
-    myCtx->shakeXofDecline = 0;
 
-    if (ret == 0 && (myCtx->shakeAbsorbCount != expectCount ||
-            myCtx->shakeSqueezeCount != expectCount))
+    if (ret == 0 && (myCtx->shakeAbsorbCount != 2 * expectCount ||
+            myCtx->shakeSqueezeCount != 2 * expectCount ||
+            myCtx->shakeResetCount != expectCount))
         ret = WC_TEST_RET_ENC_NC;
     if (ret == 0 && XMEMCMP(cbOut, swOut, sizeof(cbOut)) != 0)
         ret = WC_TEST_RET_ENC_NC;
+
+    /* The device handles the update and then declines: there is no software
+     * state to continue from, so the stream fails until it is reset. */
+    if (ret == 0 && decline) {
+        ret = initFn(shake, HEAP_HINT, devId);
+        if (ret != 0) {
+            ret = WC_TEST_RET_ENC_EC(ret);
+        }
+        else {
+            ret = updateFn(shake, shakeIn, (word32)sizeof(shakeIn));
+            if (ret != 0)
+                ret = WC_TEST_RET_ENC_EC(ret);
+            if (ret == 0) {
+                ret = absorbFn(shake, shakeIn, (word32)sizeof(shakeIn));
+                ret = (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) ? 0 :
+                    WC_TEST_RET_ENC_NC;
+            }
+            if (ret == 0) {
+                ret = squeezeFn(shake, cbOut, 1);
+                ret = (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) ? 0 :
+                    WC_TEST_RET_ENC_NC;
+            }
+            if (ret == 0) {
+                ret = resetFn(shake);
+                if (ret == 0)
+                    ret = absorbFn(shake, shakeIn, 1);
+                if (ret == 0)
+                    ret = squeezeFn(shake, cbOut, SHAKE_CB_XOF_BLOCKS);
+                if (ret != 0)
+                    ret = WC_TEST_RET_ENC_EC(ret);
+            }
+            if (ret == 0 && XMEMCMP(cbOut, swOut + sizeof(swOut) / 2,
+                    sizeof(cbOut) / 2) != 0)
+                ret = WC_TEST_RET_ENC_NC;
+            freeFn(shake);
+        }
+    }
+    /* The device declines the first absorb and would take the squeeze: the
+     * stream stays in software until it is reset. */
+    if (ret == 0 && decline) {
+        ret = initFn(shake, HEAP_HINT, devId);
+        if (ret != 0) {
+            ret = WC_TEST_RET_ENC_EC(ret);
+        }
+        else {
+            ret = absorbFn(shake, shakeIn, (word32)sizeof(shakeIn));
+            myCtx->shakeXofDecline = 0;
+            if (ret == 0)
+                ret = squeezeFn(shake, cbOut, SHAKE_CB_XOF_BLOCKS);
+            if (ret != 0)
+                ret = WC_TEST_RET_ENC_EC(ret);
+            if (ret == 0 && (myCtx->shakeSqueezeCount != 0 ||
+                    XMEMCMP(cbOut, swOut, sizeof(cbOut) / 2) != 0))
+                ret = WC_TEST_RET_ENC_NC;
+            if (ret == 0) {
+                ret = resetFn(shake);
+                if (ret == 0)
+                    ret = absorbFn(shake, shakeIn, 1);
+                if (ret != 0)
+                    ret = WC_TEST_RET_ENC_EC(ret);
+                else if (myCtx->shakeAbsorbCount != 1)
+                    ret = WC_TEST_RET_ENC_NC;
+            }
+            freeFn(shake);
+        }
+    }
+    myCtx->shakeXofDecline = 0;
 
     WC_FREE_VAR_EX(shake, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     return ret;
@@ -110108,7 +110587,7 @@ static wc_test_ret_t cryptocb_sha3_variant_test(void)
     !defined(WC_TEST_NO_CRYPTOCB_SW_TEST)
 #define PQC_SHAKE_CB_TEST
 #define PQC_SHAKE_CB_TEST_DEVID 0x5348414b /* 'SHAK' */
-#define PQC_HASH_DEV_SLOTS      2
+#define PQC_HASH_DEV_SLOTS      4
 
 /* Emulated hash device keeping its own state per object, as hardware does. */
 typedef struct PqcHashDev {
@@ -110116,6 +110595,11 @@ typedef struct PqcHashDev {
     const void* obj[PQC_HASH_DEV_SLOTS];
     int         type[PQC_HASH_DEV_SLOTS];
     int         done;
+    int         absorb128; /* SHAKE-128 absorbs: one for each matrix entry */
+    int         squeeze;
+    int         reset;
+    int         dirty;     /* calls that found the caller's state written */
+    int         decline;
 #ifdef WOLF_CRYPTO_CB_FREE
     const void* watch[2];
     int         watchFreeType[2];
@@ -110125,6 +110609,10 @@ typedef struct PqcHashDev {
 static int pqcHashDevInit(wc_Sha3* st, int type)
 {
     switch (type) {
+    #ifdef WOLFSSL_SHAKE128
+        case WC_HASH_TYPE_SHAKE128:
+            return wc_InitShake128(st, HEAP_HINT, INVALID_DEVID);
+    #endif
         case WC_HASH_TYPE_SHAKE256:
             return wc_InitShake256(st, HEAP_HINT, INVALID_DEVID);
     #ifndef WOLFSSL_NOSHA3_256
@@ -110144,6 +110632,10 @@ static int pqcHashDevUpdate(wc_Sha3* st, int type, const byte* in,
     word32 inSz)
 {
     switch (type) {
+    #ifdef WOLFSSL_SHAKE128
+        case WC_HASH_TYPE_SHAKE128:
+            return wc_Shake128_Update(st, in, inSz);
+    #endif
         case WC_HASH_TYPE_SHAKE256:
             return wc_Shake256_Update(st, in, inSz);
     #ifndef WOLFSSL_NOSHA3_256
@@ -110162,6 +110654,10 @@ static int pqcHashDevUpdate(wc_Sha3* st, int type, const byte* in,
 static int pqcHashDevFinal(wc_Sha3* st, int type, byte* out, word32 outSz)
 {
     switch (type) {
+    #ifdef WOLFSSL_SHAKE128
+        case WC_HASH_TYPE_SHAKE128:
+            return wc_Shake128_Final(st, out, outSz);
+    #endif
         case WC_HASH_TYPE_SHAKE256:
             return wc_Shake256_Final(st, out, outSz);
     #ifndef WOLFSSL_NOSHA3_256
@@ -110177,6 +110673,65 @@ static int pqcHashDevFinal(wc_Sha3* st, int type, byte* out, word32 outSz)
     }
 }
 
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+static int pqcHashDevAbsorb(wc_Sha3* st, int type, const byte* in,
+    word32 inSz)
+{
+    #ifdef WOLFSSL_SHAKE128
+    if (type == WC_HASH_TYPE_SHAKE128)
+        return wc_Shake128_Absorb(st, in, inSz);
+    #endif
+    if (type == WC_HASH_TYPE_SHAKE256)
+        return wc_Shake256_Absorb(st, in, inSz);
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+}
+
+static int pqcHashDevSqueeze(wc_Sha3* st, int type, byte* out, word32 outSz)
+{
+    #ifdef WOLFSSL_SHAKE128
+    if ((type == WC_HASH_TYPE_SHAKE128) &&
+            ((outSz % WC_SHA3_128_BLOCK_SIZE) == 0)) {
+        return wc_Shake128_SqueezeBlocks(st, out,
+            outSz / WC_SHA3_128_BLOCK_SIZE);
+    }
+    #endif
+    if ((type == WC_HASH_TYPE_SHAKE256) &&
+            ((outSz % WC_SHA3_256_BLOCK_SIZE) == 0)) {
+        return wc_Shake256_SqueezeBlocks(st, out,
+            outSz / WC_SHA3_256_BLOCK_SIZE);
+    }
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+}
+
+#ifndef PSOC6_HASH_SHA3
+/* The device takes every call, so nothing may write the caller's state: a
+ * value there is hashing that went around the device. */
+static int pqcHashDevDirty(const wc_Sha3* sha3)
+{
+    word64 acc = sha3->i;
+    word32 i;
+
+    for (i = 0; i < (word32)(sizeof(sha3->s) / sizeof(sha3->s[0])); i++)
+        acc |= sha3->s[i];
+    for (i = 0; i < (word32)sizeof(sha3->t); i++)
+        acc |= sha3->t[i];
+    return acc != 0;
+}
+#endif
+#endif /* WOLF_CRYPTO_CB_SHAKE_XOF */
+
+static void pqcHashDevRelease(PqcHashDev* dev, const void* obj)
+{
+    int i;
+
+    for (i = 0; i < PQC_HASH_DEV_SLOTS; i++) {
+        if ((obj != NULL) && (dev->obj[i] == obj)) {
+            wc_Shake256_Free(&dev->state[i]);
+            dev->obj[i] = NULL;
+        }
+    }
+}
+
 /* Runs one hash call on the device state held for the calling object. */
 static int pqcHashDevOp(PqcHashDev* dev, wc_CryptoInfo* info)
 {
@@ -110184,6 +110739,21 @@ static int pqcHashDevOp(PqcHashDev* dev, wc_CryptoInfo* info)
     int i;
     int slot = -1;
     int type = info->hash.type;
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    int op = info->hash.shakeOp;
+#else
+    int op = WC_SHAKE_OP_NONE;
+#endif
+
+#if defined(WOLF_CRYPTO_CB_SHAKE_XOF) && !defined(PSOC6_HASH_SHA3)
+    if (pqcHashDevDirty(info->hash.sha3))
+        dev->dirty++;
+#endif
+    if (op == WC_SHAKE_OP_RESET) {
+        pqcHashDevRelease(dev, info->hash.sha3);
+        dev->reset++;
+        return 0;
+    }
 
     for (i = 0; (i < PQC_HASH_DEV_SLOTS) && (slot < 0); i++) {
         if (dev->obj[i] == (const void*)info->hash.sha3)
@@ -110206,17 +110776,38 @@ static int pqcHashDevOp(PqcHashDev* dev, wc_CryptoInfo* info)
         ret = WC_NO_ERR_TRACE(BAD_STATE_E);
     }
 
-    if ((ret == 0) && (info->hash.in != NULL)) {
-        ret = pqcHashDevUpdate(&dev->state[slot], type, info->hash.in,
+#ifdef WOLF_CRYPTO_CB_SHAKE_XOF
+    if ((ret == 0) && (op == WC_SHAKE_OP_ABSORB)) {
+        ret = pqcHashDevAbsorb(&dev->state[slot], type, info->hash.in,
             info->hash.inSz);
+        if ((ret == 0) && (type == WC_HASH_TYPE_SHAKE128))
+            dev->absorb128++;
     }
-    if ((ret == 0) && (info->hash.digest != NULL)) {
-        ret = pqcHashDevFinal(&dev->state[slot], type, info->hash.digest,
+    else if ((ret == 0) && (op == WC_SHAKE_OP_SQUEEZE)) {
+        ret = pqcHashDevSqueeze(&dev->state[slot], type, info->hash.digest,
             info->hash.outSz);
-        if (ret == 0)
+        if (ret == 0) {
+            dev->squeeze++;
             dev->done++;
+        }
     }
-    if ((ret != 0) || (info->hash.digest != NULL)) {
+    else
+#endif
+    {
+        if ((ret == 0) && (info->hash.in != NULL)) {
+            ret = pqcHashDevUpdate(&dev->state[slot], type, info->hash.in,
+                info->hash.inSz);
+        }
+        if ((ret == 0) && (info->hash.digest != NULL)) {
+            ret = pqcHashDevFinal(&dev->state[slot], type, info->hash.digest,
+                info->hash.outSz);
+            if (ret == 0)
+                dev->done++;
+        }
+    }
+    /* A squeeze leaves the stream open for more. */
+    if ((ret != 0) ||
+            ((op == WC_SHAKE_OP_NONE) && (info->hash.digest != NULL))) {
         wc_Shake256_Free(&dev->state[slot]);
         dev->obj[slot] = NULL;
     }
@@ -110229,8 +110820,13 @@ static int pqcHashDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
 
     (void)devIdArg;
 
+    if (dev->decline)
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     if (info->algo_type == WC_ALGO_TYPE_HASH) {
         if ((info->hash.type == WC_HASH_TYPE_SHAKE256) ||
+            #ifdef WOLFSSL_SHAKE128
+                (info->hash.type == WC_HASH_TYPE_SHAKE128) ||
+            #endif
                 (info->hash.type == WC_HASH_TYPE_SHA3_256) ||
                 (info->hash.type == WC_HASH_TYPE_SHA3_512)) {
             return pqcHashDevOp(dev, info);
@@ -110245,6 +110841,7 @@ static int pqcHashDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
             if ((dev->watch[i] != NULL) && (info->free.obj == dev->watch[i]))
                 dev->watchFreeType[i] = info->free.type;
         }
+        pqcHashDevRelease(dev, info->free.obj);
     }
 #endif
     return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
@@ -110337,6 +110934,10 @@ static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev)
 
     XMEMSET(rand, 0x3c, sizeof(rand));
     dev->done = 0;
+    dev->absorb128 = 0;
+    dev->squeeze = 0;
+    dev->reset = 0;
+    dev->dirty = 0;
 
     if (ret == 0) {
         ret = wc_MlKemKey_Init(sw, level, HEAP_HINT, INVALID_DEVID);
@@ -110372,6 +110973,14 @@ static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev)
     }
     if ((ret == 0) && (dev->done == 0))
         ret = WC_TEST_RET_ENC_NC;
+#if defined(WOLF_CRYPTO_CB_SHAKE_XOF) && defined(WOLFSSL_SHAKE128)
+    /* The matrix alone is k * k SHAKE-128 streams (k is 2, 3 or 4), and with
+     * the hashing all on the device nothing writes the key's own state. */
+    if ((ret == 0) && ((dev->absorb128 < (level + 2) * (level + 2)) ||
+            (dev->squeeze == 0) || (dev->reset == 0) || (dev->dirty != 0))) {
+        ret = WC_TEST_RET_ENC_NC;
+    }
+#endif
 
     if (hwInit) {
     #ifdef WOLF_CRYPTO_CB_FREE
@@ -110408,6 +111017,11 @@ static wc_test_ret_t cryptocb_pqc_mlkem_test(PqcHashDev* dev)
 #if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
     !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
     defined(WC_MLDSA_HAVE_NATIVE) && !defined(HAVE_FIPS)
+/* Rows times columns of matrix A for a parameter set. */
+#define PQC_MLDSA_MATRIX_SZ(level)                                          \
+    (((level) == WC_ML_DSA_44) ? (4 * 4) :                                  \
+     ((level) == WC_ML_DSA_65) ? (6 * 5) : (8 * 7))
+
 static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
 {
     wc_test_ret_t ret = 0;
@@ -110450,6 +111064,10 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
     XMEMSET(rnd, 0x29, sizeof(rnd));
     XMEMSET(msg, 0x5a, sizeof(msg));
     dev->done = 0;
+    dev->absorb128 = 0;
+    dev->squeeze = 0;
+    dev->reset = 0;
+    dev->dirty = 0;
 
     if (ret == 0) {
         ret = wc_MlDsaKey_Init(sw, HEAP_HINT, INVALID_DEVID);
@@ -110493,6 +111111,14 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
             (dev->done == 0))) {
         ret = WC_TEST_RET_ENC_NC;
     }
+#if defined(WOLF_CRYPTO_CB_SHAKE_XOF) && defined(WOLFSSL_SHAKE128)
+    /* Matrix A alone is k * l SHAKE-128 streams, and with the hashing all on
+     * the device nothing writes the key's own state. */
+    if ((ret == 0) && ((dev->absorb128 < PQC_MLDSA_MATRIX_SZ(level)) ||
+            (dev->squeeze == 0) || (dev->reset == 0) || (dev->dirty != 0))) {
+        ret = WC_TEST_RET_ENC_NC;
+    }
+#endif
 
     if (hwInit) {
     #ifdef WOLF_CRYPTO_CB_FREE
@@ -110522,6 +111148,57 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev)
 
 /* ML-KEM and ML-DSA must give the same results with their hashing on the
  * key's device as in software. */
+#if defined(WOLF_CRYPTO_CB_FIND) && defined(WOLF_CRYPTO_CB_SHAKE_XOF)
+static int pqcHashDevFindLeft = 0;
+
+static int pqcHashDevFind(int currentId, int algoType)
+{
+    (void)algoType;
+    if ((currentId == INVALID_DEVID) && (pqcHashDevFindLeft > 0)) {
+        pqcHashDevFindLeft--;
+        return PQC_SHAKE_CB_TEST_DEVID;
+    }
+    return currentId;
+}
+
+/* An object with no device id that the find callback routes to a device is
+ * held to the stream ownership rule too. */
+static wc_test_ret_t cryptocb_pqc_find_test(PqcHashDev* dev)
+{
+    wc_test_ret_t ret;
+    byte data[WC_SHA3_256_BLOCK_SIZE];
+    wc_Shake shake;
+
+    XMEMSET(data, 0x5a, sizeof(data));
+    ret = wc_InitShake256(&shake, HEAP_HINT, INVALID_DEVID);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+
+    wc_CryptoCb_SetDeviceFindCb(pqcHashDevFind);
+    pqcHashDevFindLeft = 1;
+    ret = wc_Shake256_Absorb(&shake, data, 1);
+    if (ret != 0)
+        ret = WC_TEST_RET_ENC_EC(ret);
+    if (ret == 0) {
+        dev->decline = 1;
+        pqcHashDevFindLeft = 1;
+        ret = wc_Shake256_SqueezeBlocks(&shake, data, 1);
+        ret = (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) ? 0 : WC_TEST_RET_ENC_NC;
+        dev->decline = 0;
+    }
+    pqcHashDevFindLeft = 0;
+#ifdef WOLFSSL_SWDEV
+    wc_CryptoCb_SetDeviceFindCb(wc_SwDev_FindCb);
+#else
+    wc_CryptoCb_SetDeviceFindCb(myCryptoCbFind);
+#endif
+    pqcHashDevRelease(dev, &shake);
+    wc_Shake256_Free(&shake);
+
+    return ret;
+}
+#endif
+
 static wc_test_ret_t cryptocb_pqc_shake_test(void)
 {
     wc_test_ret_t ret;
@@ -110550,6 +111227,11 @@ static wc_test_ret_t cryptocb_pqc_shake_test(void)
     defined(WC_MLDSA_HAVE_NATIVE) && !defined(HAVE_FIPS)
     if (ret == 0)
         ret = cryptocb_pqc_mldsa_test(dev);
+#endif
+
+#if defined(WOLF_CRYPTO_CB_FIND) && defined(WOLF_CRYPTO_CB_SHAKE_XOF)
+    if (ret == 0)
+        ret = cryptocb_pqc_find_test(dev);
 #endif
 
     wc_CryptoCb_UnRegisterDevice(PQC_SHAKE_CB_TEST_DEVID);
@@ -111104,6 +111786,266 @@ static wc_test_ret_t silabs_wrapped_aes_test(void)
 }
 #endif
 
+#if defined(WOLFSSL_AES_XTS) && defined(WOLFSSL_AES_128)
+#ifdef WOLFSSL_AESXTS_STREAM
+/* Init, two two-block updates and a final with the rest. */
+static int cryptocb_aes_xts_stream(XtsAes* xaes, int enc, byte* out,
+    const byte* in, word32 sz, const byte* tweak)
+{
+    XtsAesStreamData stream;
+    word32 half = 2 * WC_AES_BLOCK_SIZE;
+    int ret;
+
+#ifdef HAVE_AES_DECRYPT
+    if (!enc) {
+        ret = wc_AesXtsDecryptInit(xaes, tweak, WC_AES_BLOCK_SIZE, &stream);
+        if (ret == 0)
+            ret = wc_AesXtsDecryptUpdate(xaes, out, in, half, &stream);
+        if (ret == 0)
+            ret = wc_AesXtsDecryptUpdate(xaes, out + half, in + half, half,
+                &stream);
+        if (ret == 0)
+            ret = wc_AesXtsDecryptFinal(xaes, out + 2 * half, in + 2 * half,
+                sz - 2 * half, &stream);
+        return ret;
+    }
+#endif
+    (void)enc;
+    ret = wc_AesXtsEncryptInit(xaes, tweak, WC_AES_BLOCK_SIZE, &stream);
+    if (ret == 0)
+        ret = wc_AesXtsEncryptUpdate(xaes, out, in, half, &stream);
+    if (ret == 0)
+        ret = wc_AesXtsEncryptUpdate(xaes, out + half, in + half, half,
+            &stream);
+    if (ret == 0)
+        ret = wc_AesXtsEncryptFinal(xaes, out + 2 * half, in + 2 * half,
+            sz - 2 * half, &stream);
+    return ret;
+}
+#endif
+
+/* Keys as a device would hold them: no software key schedule. */
+static void cryptocb_aes_xts_unschedule(XtsAes* xaes)
+{
+    xaes->aes.rounds = 0;
+#ifdef WC_AES_XTS_SUPPORT_SIMULTANEOUS_ENC_AND_DEC_KEYS
+    xaes->aes_decrypt.rounds = 0;
+#endif
+    xaes->tweak.rounds = 0;
+}
+
+/* The device takes AES-XTS one-shot and streaming calls, with a key that has
+ * a software schedule and with one that does not. With the schedule, software
+ * continues a stream where the device declines an update. Without it, a
+ * decline is BAD_FUNC_ARG. A pending result is BAD_STATE_E. */
+static wc_test_ret_t cryptocb_aes_xts_test(myCryptoDevCtx* myCtx)
+{
+    WOLFSSL_SMALL_STACK_STATIC const byte key[2 * AES_128_KEY_SIZE] = {
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0xf0, 0xe1, 0xd2, 0xc3, 0xb4, 0xa5, 0x96, 0x87,
+        0x78, 0x69, 0x5a, 0x4b, 0x3c, 0x2d, 0x1e, 0x0f
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte tweak[WC_AES_BLOCK_SIZE] = {
+        0x9a, 0x78, 0x56, 0x34, 0x12, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    byte msg[5 * WC_AES_BLOCK_SIZE + 5];
+    byte ref[sizeof(msg)];
+    byte out[sizeof(msg)];
+#if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
+    XtsAes *xaes = NULL;
+    XtsAes *soft = NULL;
+#else
+    XtsAes xaes[1];
+    XtsAes soft[1];
+#endif
+#ifdef WOLFSSL_AESXTS_STREAM
+    XtsAesStreamData stream;
+#endif
+    int xaesSet = 0;
+    int softSet = 0;
+    int count;
+    wc_test_ret_t ret;
+    word32 j;
+
+    for (j = 0; j < (word32)sizeof(msg); j++)
+        msg[j] = (byte)j;
+
+#if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
+    xaes = WC_ALLOC_XTS(HEAP_HINT);
+    soft = WC_ALLOC_XTS(HEAP_HINT);
+    if ((xaes == NULL) || (soft == NULL))
+        ERROR_OUT(WC_TEST_RET_ENC_ERRNO, out);
+#endif
+
+    /* Software reference. */
+    ret = wc_AesXtsSetKey(soft, key, sizeof(key), AES_ENCRYPTION, HEAP_HINT,
+        INVALID_DEVID);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    softSet = 1;
+    ret = wc_AesXtsEncrypt(soft, ref, msg, sizeof(msg), tweak, sizeof(tweak));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+
+    /* Key with a software schedule. */
+    ret = wc_AesXtsSetKey(xaes, key, sizeof(key), AES_ENCRYPTION, HEAP_HINT,
+        devId);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    xaesSet = 1;
+
+    count = myCtx->xtsCount;
+    ret = wc_AesXtsEncrypt(xaes, out, msg, sizeof(msg), tweak, sizeof(tweak));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if ((myCtx->xtsCount != count + 1) || (XMEMCMP(out, ref, sizeof(ref)) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+    myCtx->xtsPendingOp = WC_AES_XTS_OP_ONESHOT;
+    ret = wc_AesXtsEncrypt(xaes, out, msg, sizeof(msg), tweak, sizeof(tweak));
+    myCtx->xtsPendingOp = -1;
+    if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+
+#ifdef WOLFSSL_AESXTS_STREAM
+    XMEMSET(out, 0, sizeof(out));
+    myCtx->xtsDeclineUpdate = 1;
+    myCtx->xtsUpdateSeen = 0;
+    ret = cryptocb_aes_xts_stream(xaes, 1, out, msg, sizeof(msg), tweak);
+    myCtx->xtsDeclineUpdate = 0;
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if ((myCtx->xtsUpdateSeen != 3) || (XMEMCMP(out, ref, sizeof(ref)) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+    myCtx->xtsPendingOp = WC_AES_XTS_OP_INIT;
+    ret = wc_AesXtsEncryptInit(xaes, tweak, sizeof(tweak), &stream);
+    myCtx->xtsPendingOp = -1;
+    if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+
+    ret = wc_AesXtsEncryptInit(xaes, tweak, sizeof(tweak), &stream);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    myCtx->xtsPendingOp = WC_AES_XTS_OP_UPDATE;
+    ret = wc_AesXtsEncryptUpdate(xaes, out, msg, WC_AES_BLOCK_SIZE, &stream);
+    myCtx->xtsPendingOp = -1;
+    if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if (stream.bytes_crypted_with_this_tweak != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+#endif
+
+    /* Key without a software schedule: the device uses its own copy. */
+    cryptocb_aes_xts_unschedule(xaes);
+    myCtx->xtsSoft = soft;
+    count = myCtx->xtsCount;
+    XMEMSET(out, 0, sizeof(out));
+    ret = wc_AesXtsEncrypt(xaes, out, msg, sizeof(msg), tweak, sizeof(tweak));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if ((myCtx->xtsCount != count + 1) || (XMEMCMP(out, ref, sizeof(ref)) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+#ifdef WOLFSSL_AESXTS_STREAM
+    XMEMSET(out, 0, sizeof(out));
+    ret = cryptocb_aes_xts_stream(xaes, 1, out, msg, sizeof(msg), tweak);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if (XMEMCMP(out, ref, sizeof(ref)) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+    myCtx->xtsDeclineUpdate = 1;
+    myCtx->xtsUpdateSeen = 0;
+    ret = cryptocb_aes_xts_stream(xaes, 1, out, msg, sizeof(msg), tweak);
+    myCtx->xtsDeclineUpdate = 0;
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#endif
+    myCtx->xtsDeclineAll = 1;
+    ret = wc_AesXtsEncrypt(xaes, out, msg, sizeof(msg), tweak, sizeof(tweak));
+    myCtx->xtsDeclineAll = 0;
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    myCtx->xtsSoft = NULL;
+
+#ifdef HAVE_AES_DECRYPT
+    wc_AesXtsFree(xaes);
+    xaesSet = 0;
+    wc_AesXtsFree(soft);
+    softSet = 0;
+    ret = wc_AesXtsSetKey(soft, key, sizeof(key), AES_DECRYPTION, HEAP_HINT,
+        INVALID_DEVID);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    softSet = 1;
+    ret = wc_AesXtsSetKey(xaes, key, sizeof(key), AES_DECRYPTION, HEAP_HINT,
+        devId);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    xaesSet = 1;
+
+    count = myCtx->xtsCount;
+    ret = wc_AesXtsDecrypt(xaes, out, ref, sizeof(ref), tweak, sizeof(tweak));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if ((myCtx->xtsCount != count + 1) || (XMEMCMP(out, msg, sizeof(msg)) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+#ifdef WOLFSSL_AESXTS_STREAM
+    XMEMSET(out, 0, sizeof(out));
+    myCtx->xtsDeclineUpdate = 1;
+    myCtx->xtsUpdateSeen = 0;
+    ret = cryptocb_aes_xts_stream(xaes, 0, out, ref, sizeof(ref), tweak);
+    myCtx->xtsDeclineUpdate = 0;
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if ((myCtx->xtsUpdateSeen != 3) || (XMEMCMP(out, msg, sizeof(msg)) != 0))
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+#endif
+
+    cryptocb_aes_xts_unschedule(xaes);
+    myCtx->xtsSoft = soft;
+    XMEMSET(out, 0, sizeof(out));
+    ret = wc_AesXtsDecrypt(xaes, out, ref, sizeof(ref), tweak, sizeof(tweak));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if (XMEMCMP(out, msg, sizeof(msg)) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+#ifdef WOLFSSL_AESXTS_STREAM
+    XMEMSET(out, 0, sizeof(out));
+    ret = cryptocb_aes_xts_stream(xaes, 0, out, ref, sizeof(ref), tweak);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    if (XMEMCMP(out, msg, sizeof(msg)) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+#endif
+    myCtx->xtsDeclineAll = 1;
+    ret = wc_AesXtsDecrypt(xaes, out, ref, sizeof(ref), tweak, sizeof(tweak));
+    myCtx->xtsDeclineAll = 0;
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+#endif /* HAVE_AES_DECRYPT */
+    ret = 0;
+
+out:
+    myCtx->xtsSoft = NULL;
+    myCtx->xtsPendingOp = -1;
+    myCtx->xtsDeclineAll = 0;
+    myCtx->xtsDeclineUpdate = 0;
+    if (xaesSet)
+        wc_AesXtsFree(xaes);
+    if (softSet)
+        wc_AesXtsFree(soft);
+#if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
+    WC_FREE_XTS(xaes, HEAP_HINT);
+    WC_FREE_XTS(soft, HEAP_HINT);
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_AES_XTS && WOLFSSL_AES_128 */
+
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
 {
     wc_test_ret_t ret = 0;
@@ -111194,6 +112136,14 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
 #if (defined(HAVE_PBKDF2) && !defined(NO_HMAC) && !defined(NO_PWDBASED))
     myCtx.pbkdf2Count = 0;
     myCtx.pbkdf2Decline = 0;
+#endif
+#ifdef WOLFSSL_AES_XTS
+    myCtx.xtsCount = 0;
+    myCtx.xtsDeclineUpdate = 0;
+    myCtx.xtsUpdateSeen = 0;
+    myCtx.xtsDeclineAll = 0;
+    myCtx.xtsPendingOp = -1;
+    myCtx.xtsSoft = NULL;
 #endif
 #ifndef NO_DH
     myCtx.dhAgreeCount = 0;
@@ -112506,6 +113456,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
     #ifdef WOLFSSL_AES_XTS
     if (ret == 0)
         ret = aes_xts_test();
+    #ifdef WOLFSSL_AES_128
+    if (ret == 0)
+        ret = cryptocb_aes_xts_test(&myCtx);
+    #endif
     #endif
     #if defined(HAVE_AESCCM) && defined(WOLFSSL_AES_128)
     if (ret == 0)
@@ -113057,13 +114011,15 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
 #ifdef WOLFSSL_SHAKE128
             ret = shake_cb_xof_test(&myCtx, decline, wc_InitShake128,
                 wc_Shake128_Update, wc_Shake128_Absorb,
-                wc_Shake128_SqueezeBlocks, wc_Shake128_Free);
+                wc_Shake128_SqueezeBlocks, wc_Shake128_Reset,
+                wc_Shake128_Free);
 #endif
 #ifdef WOLFSSL_SHAKE256
             if (ret == 0)
                 ret = shake_cb_xof_test(&myCtx, decline, wc_InitShake256,
                     wc_Shake256_Update, wc_Shake256_Absorb,
-                    wc_Shake256_SqueezeBlocks, wc_Shake256_Free);
+                    wc_Shake256_SqueezeBlocks, wc_Shake256_Reset,
+                    wc_Shake256_Free);
 #endif
         }
     }

@@ -403,32 +403,56 @@
         if (sha == NULL) {
             return BAD_FUNC_ARG;
         }
-        WC_SILABS_CLEAR_HASH_CTX(sha);
+        /* Only se050Ctx hashes, but Free and Copy read the other fields. */
+        XMEMSET(sha, 0, sizeof(*sha));
+        sha->heap = heap;
+    #ifdef WOLF_CRYPTO_CB
+        sha->devId = devId;
+    #else
         (void)devId;
+    #endif
 
         return se050_hash_init(&sha->se050Ctx, heap);
     }
 
     int wc_ShaUpdate(wc_Sha* sha, const byte* data, word32 len)
     {
+        if (sha == NULL) {
+            return BAD_FUNC_ARG;
+        }
         return se050_hash_update(&sha->se050Ctx, data, len);
-
     }
 
     int wc_ShaFinal(wc_Sha* sha, byte* hash)
     {
         int ret = 0;
+        if (sha == NULL || hash == NULL) {
+            return BAD_FUNC_ARG;
+        }
         ret = se050_hash_final(&sha->se050Ctx, hash, WC_SHA_DIGEST_SIZE,
                                kAlgorithm_SSS_SHA1);
         return ret;
     }
     int wc_ShaFinalRaw(wc_Sha* sha, byte* hash)
     {
-        int ret = 0;
-        ret = se050_hash_final(&sha->se050Ctx, hash, WC_SHA_DIGEST_SIZE,
-                               kAlgorithm_SSS_SHA1);
-        return ret;
+        if (sha == NULL || hash == NULL) {
+            return BAD_FUNC_ARG;
+        }
+        /* The SE05x hash only buffers the message: no state to read out.
+         * (settings.h defines WOLFSSL_NO_HASH_RAW, so nothing in wolfSSL
+         * calls this.) */
+        return NOT_COMPILED_IN;
     }
+#if defined(OPENSSL_EXTRA) || defined(HAVE_CURL)
+    int wc_ShaTransform(wc_Sha* sha, const unsigned char* data)
+    {
+        if (sha == NULL || data == NULL) {
+            return BAD_FUNC_ARG;
+        }
+        /* The SE05x hash keeps no digest state to transform. */
+        return NOT_COMPILED_IN;
+    }
+#endif
 
 #elif defined(WOLFSSL_HAVE_PSA) && !defined(WOLFSSL_PSA_NO_HASH)
 /* implemented in wolfcrypt/src/port/psa/psa_hash.c */
@@ -1541,7 +1565,7 @@ int wc_ShaCopy(wc_Sha* src, wc_Sha* dst)
 {
     int ret = 0;
 
-    if (src == NULL || dst == NULL)
+    if (src == NULL || dst == NULL || src == dst)
         return BAD_FUNC_ARG;
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_COPY)
