@@ -750,6 +750,34 @@ static void StoreCtxOverlayError(WOLFSSL_X509_STORE_CTX* ctx, int err)
     }
 }
 
+/* The trusted-stack issuer check replaced the CertManager verdict. Record
+ * that failure, and keep it when a later CRL error is waived. */
+static void StoreCtxIssuerSigDetail(WOLFSSL_X509_STORE_CTX* ctx, int sigRet,
+    int* savedField, int* savedCondition, word32* savedExtOid,
+    word32* savedExtSz)
+{
+    if (sigRet == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+        WOLFSSL_CERT_FAIL_SET(&ctx->error_fail, WC_CEV_FIELD_CHAIN,
+            WC_CEV_COND_CERT_UNTRUSTED_ROOT);
+    }
+    else if (sigRet == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) {
+        WOLFSSL_CERT_FAIL_SET(&ctx->error_fail, WC_CEV_FIELD_CHAIN,
+            WC_CEV_COND_CERT_NO_ISSUER);
+    }
+    else if ((sigRet == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) ||
+             (sigRet == WC_NO_ERR_TRACE(BAD_PADDING_E))) {
+        WOLFSSL_CERT_FAIL_SET(&ctx->error_fail, WC_CEV_FIELD_SIGNATURE,
+            WC_CEV_COND_CERT_SIG_INVALID);
+    }
+    else {
+        WOLFSSL_CERT_FAIL_CLEAR(&ctx->error_fail);
+    }
+    *savedField = ctx->error_fail.field;
+    *savedCondition = ctx->error_fail.condition;
+    *savedExtOid = 0;
+    *savedExtSz = 0;
+}
+
 /* Certificates already on the chain are below this one. Depth 0 is the
  * end entity. A later certificate is a signer. */
 static int StoreCtxRole(WOLFSSL_X509_STORE_CTX* ctx)
@@ -850,6 +878,11 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                 if (crlRet == WC_NO_ERR_TRACE(CRL_MISSING)) {
                     crlRet = 0;
                 }
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                /* The previous field belongs to the CertManager verdict. */
+                StoreCtxIssuerSigDetail(ctx, sigRet, &savedField,
+                    &savedCondition, &savedExtOid, &savedExtSz);
+#endif
             }
         }
         datesChecked = (ret == WOLFSSL_SUCCESS) ||

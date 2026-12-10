@@ -4373,6 +4373,11 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void)
     ExpectIntEQ(X509_verify_cert(ctx), 0);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
         X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_field(ctx), WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_condition(ctx),
+        WC_CEV_COND_CERT_NO_ISSUER);
+#endif
 
     /* An empty stack trusts nothing. */
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, svr, NULL), 1);
@@ -4380,6 +4385,11 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void)
     ExpectIntEQ(X509_verify_cert(ctx), 0);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
         X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_field(ctx), WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_condition(ctx),
+        WC_CEV_COND_CERT_NO_ISSUER);
+#endif
 
     /* Without a stack the store's CA is trusted again. */
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, svr, NULL), 1);
@@ -4393,6 +4403,11 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void)
     ExpectIntEQ(X509_verify_cert(ctx), 0);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
         X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_field(ctx), WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_condition(ctx),
+        WC_CEV_COND_CERT_UNTRUSTED_ROOT);
+#endif
     X509_STORE_CTX_free(ctx);
     ctx = NULL;
 
@@ -4416,6 +4431,11 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_replaces_store(void)
     /* No CA in the stack signed it. */
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
         X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_field(ctx), WC_CEV_FIELD_CHAIN);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error_condition(ctx),
+        WC_CEV_COND_CERT_NO_ISSUER);
+#endif
     /* With the real CA in the stack it verifies, before or after the
      * look-alike. */
     ExpectIntEQ(X509_STORE_CTX_init(ctx, eccStore, eccInt, NULL), 1);
