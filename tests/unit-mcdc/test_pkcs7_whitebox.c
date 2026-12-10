@@ -912,14 +912,36 @@ static void wb_digest_verify(void)
         WB_CHECK(ret == 0,
                 ":5881 both true, hashSz matches -> :5901 all true (copy path)");
     }
-    /* :5881 1st operand false (hashBuf==NULL), pkcs7->content==NULL ->
-     * BAD_FUNC_ARG at the else-if; :5901 1st operand false (hashBuf==NULL). */
+    /* :5881 1st operand false (hashBuf==NULL), pkcs7->content==NULL with a
+     * contentSz -> BAD_FUNC_ARG at the else-if (both operands true); :5901 1st
+     * operand false (hashBuf==NULL). */
     pkcs7.content = NULL;
+    pkcs7.contentSz = 1;
     pkcs7DigestSz = sizeof(pkcs7Digest);
     ret = wc_PKCS7_BuildSignedDataDigest(&pkcs7, NULL, 0, pkcs7Digest,
             &pkcs7DigestSz, &plainDigest, &plainDigestSz, NULL, 0, 0);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
             ":5881/:5901 1st operand false (hashBuf==NULL), content==NULL");
+    /* else-if 2nd operand false: content==NULL without a contentSz is empty
+     * content, which is hashed */
+    pkcs7.contentSz = 0;
+    pkcs7DigestSz = sizeof(pkcs7Digest);
+    ret = wc_PKCS7_BuildSignedDataDigest(&pkcs7, NULL, 0, pkcs7Digest,
+            &pkcs7DigestSz, &plainDigest, &plainDigestSz, NULL, 0, 0);
+    WB_CHECK(ret == 0, "else-if 2nd operand false, empty content hashed");
+    /* else-if 1st operand false: content set */
+    {
+        byte wbContent[1] = { 0x01 };
+
+        pkcs7.content   = wbContent;
+        pkcs7.contentSz = sizeof(wbContent);
+        pkcs7DigestSz = sizeof(pkcs7Digest);
+        ret = wc_PKCS7_BuildSignedDataDigest(&pkcs7, NULL, 0, pkcs7Digest,
+                &pkcs7DigestSz, &plainDigest, &plainDigestSz, NULL, 0, 0);
+        WB_CHECK(ret == 0, "else-if 1st operand false, content hashed");
+        pkcs7.content   = NULL;
+        pkcs7.contentSz = 0;
+    }
     /* :5901 3rd operand false: hashBuf valid but signedAttribSz>0 -- goes to
      * hash-over-signedAttrib path instead (needs signedAttrib!=NULL). */
     {
