@@ -1010,7 +1010,7 @@ static int dtls13_finished_send_error(int sendError)
     }
     ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
     ExpectIntEQ(writer.error, 0);
-    if (sendError == WOLFSSL_CBIO_ERR_WANT_WRITE) {
+    if (sendError == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE)) {
         ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_WRITE);
         ExpectIntEQ(ssl_c->keys.dtls_handshake_number, seq + 1);
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);

@@ -379,7 +379,8 @@ static void wb_decode_tls13_sigalg(void)
             }
         }
         input[1] = 0xff;
-        if (DecodeTls13SigAlg(input, &hashAlgo, &hsType) != INVALID_PARAMETER) {
+        if (DecodeTls13SigAlg(input, &hashAlgo, &hsType) !=
+                WC_NO_ERR_TRACE(INVALID_PARAMETER)) {
             WB_NOTE("unassigned TLS 1.3 signature scheme accepted");
             wb_fail = 1;
         }
@@ -1424,20 +1425,20 @@ static void wb_cert_chain_sigalgo(void)
      * SendTls13Certificate falls through to its own missing certificate
      * guard. */
     ssl->buffers.certificate = NULL;
-    if (SendTls13Certificate(ssl) != NO_CERT_ERROR) {
+    if (SendTls13Certificate(ssl) != WC_NO_ERR_TRACE(NO_CERT_ERROR)) {
         WB_NOTE("Certificate send accepted a missing leaf");
         wb_fail = 1;
     }
 
     ssl->buffers.certificate = &noBuffer;
-    if (SendTls13Certificate(ssl) != NO_CERT_ERROR) {
+    if (SendTls13Certificate(ssl) != WC_NO_ERR_TRACE(NO_CERT_ERROR)) {
         WB_NOTE("Certificate send accepted an empty leaf buffer");
         wb_fail = 1;
     }
 
     ssl->buffers.certificate = &leafSha256;
     ssl->buffers.certChainCnt = MAX_CHAIN_DEPTH + 1;
-    if (SendTls13Certificate(ssl) != MAX_CHAIN_ERROR) {
+    if (SendTls13Certificate(ssl) != WC_NO_ERR_TRACE(MAX_CHAIN_ERROR)) {
         WB_NOTE("Certificate send accepted too many chain entries");
         wb_fail = 1;
     }
@@ -2408,7 +2409,7 @@ static void wb_buffered_handshake_resume(void)
         ret = server ? wolfSSL_accept_TLSv13(ssl) : wolfSSL_connect_TLSv13(ssl);
         wb_retry_ssl = NULL;
         state = server ? ssl->options.acceptState : ssl->options.connectState;
-        if (ret != WOLFSSL_FATAL_ERROR ||
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
                 ssl->error != WC_NO_ERR_TRACE(WANT_WRITE) ||
                 state != cases[i].next || io.bytesSent != !suspended ||
                 ssl->buffers.outputBuffer.length != (word32)suspended) {
@@ -2478,7 +2479,8 @@ static void wb_handshake_version_allocation(void)
                                        wolfSSL_connect_TLSv13(ssl);
         mcdc_fa_disarm();
         mcdc_fa_restore();
-        if (ret != WOLFSSL_FATAL_ERROR || ssl->error != MEMORY_E ||
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
+                ssl->error != WC_NO_ERR_TRACE(MEMORY_E) ||
                 ssl->suites != NULL || ssl->version.minor != TLSv1_3_MINOR ||
                 ssl->options.connectState != CONNECT_BEGIN ||
                 ssl->options.acceptState != ACCEPT_BEGIN ||
@@ -2494,7 +2496,7 @@ static void wb_handshake_version_allocation(void)
             ret = entry[i] == EARLY_READ ?
                 wolfSSL_write_early_data(ssl, &data, 1, &transferred) :
                 wolfSSL_read_early_data(ssl, &data, 1, &transferred);
-            if (ret != SIDE_ERROR || transferred != 0) {
+            if (ret != WC_NO_ERR_TRACE(SIDE_ERROR) || transferred != 0) {
                 WB_NOTE("0-RTT accepted an operation for the opposite role");
                 wb_fail = 1;
             }
@@ -2917,7 +2919,8 @@ static void wb_accept_credentials(void)
 #endif
         ssl->buffers.certificate = oldCert;
         ssl->buffers.key = oldKey;
-        if (ret != WOLFSSL_FATAL_ERROR || ssl->error != cases[i].expected) {
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
+                ssl->error != cases[i].expected) {
             printf("  [wb] server credentials row %u: got %d, expected %d\n",
                 (unsigned)i, ssl->error, cases[i].expected);
             wb_fail = 1;
@@ -3014,7 +3017,8 @@ static void wb_first_peer_message(void)
     #endif
         ret = DoTls13HandShakeMsgType(ssl, msg, &idx, cases[i].type, size,
             idx + size);
-        if (ret != cases[i].expected || (ret == OUT_OF_ORDER_E &&
+        if (ret != cases[i].expected ||
+                (ret == WC_NO_ERR_TRACE(OUT_OF_ORDER_E) &&
                 (ssl->alert_history.last_tx.level != alert_fatal ||
                  ssl->alert_history.last_tx.code != unexpected_message))) {
             printf("  [wb] first peer message row %u: result %d, alert %d\n",
@@ -3128,7 +3132,8 @@ static void wb_hello_transcript_cache(void)
          * pre-existing transcript are the only inputs to cache cleanup. */
         hello[0] = cases[i].type;
         ret = DoTls13HandShakeMsgType(ssl, hello, &idx, hello[0], 0, idx);
-        if (ret != BUFFER_ERROR || ssl->options.cacheMessages != cases[i].keep
+        if (ret != WC_NO_ERR_TRACE(BUFFER_ERROR) ||
+                ssl->options.cacheMessages != cases[i].keep
                 || (ssl->hsHashes == NULL) != (cases[i].cache == NO_HASHES) ||
                 (ssl->hsHashes != NULL &&
                  (ssl->hsHashes->messages != NULL) != cases[i].keep) ||
@@ -3219,7 +3224,7 @@ static void wb_resume_intermediate_staple(WOLFSSL* ssl,
     ssl->fragOffset = start;
     ret = SendTls13Certificate(ssl);
     cached = ssl->buffers.certExts[1];
-    if (ret != WANT_WRITE || io.bytesSent != 0 ||
+    if (ret != WC_NO_ERR_TRACE(WANT_WRITE) || io.bytesSent != 0 ||
             ssl->fragOffset != start + WB_STAPLE_FRAGMENT || cached == NULL ||
             cached->length != encodedSz ||
             XMEMCMP(cached->buffer, encoded, encodedSz) != 0 ||
@@ -3238,7 +3243,7 @@ static void wb_resume_intermediate_staple(WOLFSSL* ssl,
     io.error = 0;
     ret = SendBuffered(ssl);
     io.error = WOLFSSL_CBIO_ERR_WANT_WRITE;
-    if (ret != 0 || SendTls13Certificate(ssl) != WANT_WRITE ||
+    if (ret != 0 || SendTls13Certificate(ssl) != WC_NO_ERR_TRACE(WANT_WRITE) ||
             ssl->buffers.certExts[1] != NULL ||
             !wb_queued_staple_bytes(ssl, 0, encoded + WB_STAPLE_PREFIX,
                 encodedSz - WB_STAPLE_PREFIX)) {
@@ -3958,9 +3963,9 @@ static void wb_server_psk_extension(void)
                 (unsigned)i, ret, cases[i].expected);
             wb_fail = 1;
         }
-        if (cases[i].expected == PSK_KEY_ERROR) {
+        if (cases[i].expected == WC_NO_ERR_TRACE(PSK_KEY_ERROR)) {
             ret = FindPsk(ssl, &psk, suite, &found);
-            if (ret != 0 || found != PSK_KEY_ERROR) {
+            if (ret != 0 || found != WC_NO_ERR_TRACE(PSK_KEY_ERROR)) {
                 WB_NOTE("server PSK negotiation did not propagate key error");
                 wb_fail = 1;
             }
@@ -4775,7 +4780,8 @@ static void wb_server_hello_without_supported_versions(void)
         ret = DoTls13ServerHello(ssl, hello, &idx, sizeof(hello), &type);
         wb_legacy_server_hello_ssl = NULL;
         if (ret != cases[i].expected ||
-                ssl->options.tls1_3 != (cases[i].expected == VERSION_ERROR)) {
+                ssl->options.tls1_3 !=
+                    (cases[i].expected == WC_NO_ERR_TRACE(VERSION_ERROR))) {
             printf("  [wb] ServerHello downgrade row %u: got %d, expected %d\n",
                 (unsigned)i, ret, cases[i].expected);
             wb_fail = 1;
