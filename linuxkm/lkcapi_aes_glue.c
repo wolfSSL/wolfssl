@@ -3606,7 +3606,7 @@ static int km_AesEcbEncrypt(struct skcipher_request *req)
     struct skcipher_walk     walk;
     unsigned int             nbytes = 0;
     int                      err;
-    Aes                     *aes;
+    Aes                     *aes_copy = NULL;
 
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
@@ -3617,14 +3617,14 @@ static int km_AesEcbEncrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 0 /* copy_p */, req->base.flags,
-                    &aes);
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags,
+                    &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
 
     while ((nbytes = walk.nbytes) != 0) {
-        err = wc_AesEcbEncrypt(aes, walk.dst.virt.addr, walk.src.virt.addr,
+        err = wc_AesEcbEncrypt(aes_copy, walk.dst.virt.addr, walk.src.virt.addr,
                                nbytes & (~(WC_AES_BLOCK_SIZE - 1)));
 
         if (unlikely(err)) {
@@ -3643,6 +3643,8 @@ out:
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
 
+    km_AesFree(&aes_copy);
+
     #ifdef WOLFKM_DEBUG_AES
     pr_info("info: exiting km_AesEcbEncrypt: err %d, cryptlen %d\n", err,
             req->cryptlen);
@@ -3658,7 +3660,7 @@ static int km_AesEcbDecrypt(struct skcipher_request *req)
     struct skcipher_walk     walk;
     unsigned int             nbytes = 0;
     int                      err;
-    Aes                     *aes;
+    Aes                     *aes_copy = NULL;
 
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
@@ -3669,14 +3671,14 @@ static int km_AesEcbDecrypt(struct skcipher_request *req)
         return err;
     }
 
-    err = km_AesGet(ctx, 1 /* decrypt_p */, 0 /* copy_p */, req->base.flags,
-                    &aes);
+    err = km_AesGet(ctx, 1 /* decrypt_p */, 1 /* copy_p */, req->base.flags,
+                    &aes_copy);
     if (unlikely(err)) {
         goto out;
     }
 
     while ((nbytes = walk.nbytes) != 0) {
-        err = wc_AesEcbDecrypt(aes, walk.dst.virt.addr, walk.src.virt.addr,
+        err = wc_AesEcbDecrypt(aes_copy, walk.dst.virt.addr, walk.src.virt.addr,
                                nbytes & (~(WC_AES_BLOCK_SIZE - 1)));
 
         if (unlikely(err)) {
@@ -3694,6 +3696,8 @@ out:
 
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
+
+    km_AesFree(&aes_copy);
 
     #ifdef WOLFKM_DEBUG_AES
     pr_info("info: exiting km_AesEcbDecrypt: err %d, cryptlen %d\n", err,
