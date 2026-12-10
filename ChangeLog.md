@@ -32,6 +32,16 @@
   `SSL_set1_sigalgs_cert_list()`) to send the TLS 1.3
   signature_algorithms_cert extension. An empty string clears the list.
   Requires `OPENSSL_EXTRA`. by @SparkiDev (PR 12259)
+* Added the RFC 8449 record_size_limit TLS extension for TLS 1.2 and TLS 1.3
+  (`--enable-recordsizelimit`, CMake `WOLFSSL_RECORDSIZELIMIT`, macro
+  `HAVE_RECORD_SIZE_LIMIT`), the byte-exact replacement for
+  max_fragment_length. `wolfSSL_CTX_UseRecordSizeLimit()` and
+  `wolfSSL_UseRecordSizeLimit()` set the largest record this end accepts, and
+  the records sent are sized to the limit the peer advertised. Record layer
+  compression and a record size limit cannot share a connection, so each is
+  refused while the other is in use. Over DTLS a record over the limit is
+  dropped, like other invalid records, rather than answered with
+  record_overflow. by @SparkiDev (PR 12258)
 
 ## Behavioral Changes
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
@@ -161,6 +171,16 @@
   Ed448's 0x0808), and an entry with no code point, such as
   `ECDSA-BRAINPOOL+SHA1`, fails the call instead of being dropped.
   by @SparkiDev (PR 12259)
+* **Behavioral change (`--enable-all` and `--enable-tlsx` advertise a record
+  size limit)**: both options now enable record_size_limit, and a build with
+  it advertises the protocol maximum by default, adding 6 bytes to every
+  ClientHello. When both peers send it, RFC 8449 has record_size_limit
+  override max_fragment_length. Session exports carry the negotiated limits,
+  in export format version 8; older versions import with no limit. Pass
+  `WOLFSSL_RECORD_SIZE_LIMIT_OFF` to `wolfSSL_UseRecordSizeLimit()` to stop
+  advertising one, or build with
+  `--disable-recordsizelimit` (CMake `-DWOLFSSL_RECORDSIZELIMIT=no`).
+  by @SparkiDev (PR 12258)
 
 ## Post-Quantum Cryptography (PQC)
 

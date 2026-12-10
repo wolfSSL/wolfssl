@@ -9283,7 +9283,77 @@ int SendTls13ServerHello(WOLFSSL* ssl, byte extMsgType)
     return ret;
 }
 
-/* handle generation of TLS 1.3 encrypted_extensions (8) */
+/* Encrypt a built EncryptedExtensions, CertificateRequest or NewSessionTicket
+ * into the output buffer, over several records when it is bigger than the
+ * peer accepts.
+ *
+ * Nothing is flushed here: after a WANT_WRITE the caller would be called again
+ * and rerun its key schedule. The caller updates its state, then flushes.
+ * DTLS 1.3 has its own fragmenting and sends straight away.
+ *
+ * ssl        The SSL/TLS object.
+ * output     The built message: record header, handshake header, then body.
+ * sendSz     Bytes available at output.
+ * msgSz      Bytes of message at output.
+ * type       Handshake message type.
+ * name       Message name for tracing.
+ * hashMsg    Whether the message goes into the transcript hash.
+ * asyncOkay  Whether encryption may complete asynchronously.
+ * returns 0 on success, otherwise failure.
+ */
+static int SendTls13HandshakeMsg(WOLFSSL* ssl, byte* output, int sendSz,
+                                 word32 msgSz, enum HandShakeType type,
+                                 const char* name, int hashMsg, int asyncOkay)
+{
+    int ret;
+
+#ifdef WOLFSSL_DTLS13
+    if (ssl->options.dtls) {
+    #if defined(WOLFSSL_CALLBACKS) || defined(OPENSSL_EXTRA)
+        if (ssl->hsInfoOn)
+            AddPacketName(ssl, name);
+        if (ssl->toInfoOn) {
+            ret = AddPacketInfo(ssl, name, handshake, output, sendSz,
+                                WRITE_PROTO, 0, ssl->heap);
+            if (ret != 0)
+                return ret;
+        }
+    #endif
+        ssl->options.buildingMsg = 0;
+        return Dtls13HandshakeSend(ssl, output, (word16)sendSz, (word16)msgSz,
+                                   type, hashMsg);
+    }
+#endif
+
+    ret = SendHandshakeMsgSplit(ssl, output, msgSz, type, name, hashMsg);
+    if (ret < 0)
+        return ret;
+    if (ret == 0) {
+        sendSz = BuildTls13Message(ssl, output, sendSz,
+                                   output + RECORD_HEADER_SZ,
+                                   (int)(msgSz - RECORD_HEADER_SZ), handshake,
+                                   hashMsg, 0, asyncOkay);
+        if (sendSz < 0)
+            return sendSz;
+
+    #if defined(WOLFSSL_CALLBACKS) || defined(OPENSSL_EXTRA)
+        if (ssl->hsInfoOn)
+            AddPacketName(ssl, name);
+        if (ssl->toInfoOn) {
+            ret = AddPacketInfo(ssl, name, handshake, output, sendSz,
+                                WRITE_PROTO, 0, ssl->heap);
+            if (ret != 0)
+                return ret;
+        }
+    #endif
+
+        ssl->buffers.outputBuffer.length += (word32)sendSz;
+    }
+    ssl->options.buildingMsg = 0;
+
+    return 0;
+}
+
 /* Send the rest of the extensions encrypted under the handshake key.
  * This message is always encrypted in TLS v1.3.
  * Only a server will send this message.
@@ -9444,47 +9514,14 @@ tls13_send_ee_build:
     }
     idx += length;
 
-#if defined(WOLFSSL_CALLBACKS) || defined(OPENSSL_EXTRA)
-    if (ssl->hsInfoOn)
-        AddPacketName(ssl, "EncryptedExtensions");
-    if (ssl->toInfoOn) {
-        ret = AddPacketInfo(ssl, "EncryptedExtensions", handshake, output,
-                      sendSz, WRITE_PROTO, 0, ssl->heap);
-        if (ret != 0)
-            return ret;
-    }
-#endif
-
-#ifdef WOLFSSL_DTLS13
-    if (ssl->options.dtls) {
-        ssl->options.buildingMsg = 0;
-        ret = Dtls13HandshakeSend(ssl, output, (word16)sendSz, (word16)idx,
-                                  encrypted_extensions, 1);
-
-        if (ret == 0)
-            ssl->options.serverState = SERVER_ENCRYPTED_EXTENSIONS_COMPLETE;
-
-        WOLFSSL_LEAVE("SendTls13EncryptedExtensions", ret);
-        WOLFSSL_END(WC_FUNC_ENCRYPTED_EXTENSIONS_SEND);
-
-        return ret;
-    }
-#endif /* WOLFSSL_DTLS13 */
-
     /* This handshake message is always encrypted. */
-    sendSz = BuildTls13Message(ssl, output, sendSz, output + RECORD_HEADER_SZ,
-                               (int)(idx - RECORD_HEADER_SZ),
-                               handshake, 1, 0, TLS13_HS_ASYNC_OKAY);
-    if (sendSz < 0)
-        return sendSz;
-
-    ssl->buffers.outputBuffer.length += (word32)sendSz;
-    ssl->options.buildingMsg = 0;
-    ssl->options.serverState = SERVER_ENCRYPTED_EXTENSIONS_COMPLETE;
-
-    if (!ssl->options.groupMessages)
-        ret = SendBuffered(ssl);
-
+    ret = SendTls13HandshakeMsg(ssl, output, sendSz, idx, encrypted_extensions,
+                                "EncryptedExtensions", 1, TLS13_HS_ASYNC_OKAY);
+    if (ret == 0) {
+        ssl->options.serverState = SERVER_ENCRYPTED_EXTENSIONS_COMPLETE;
+        if (!ssl->options.dtls && !ssl->options.groupMessages)
+            ret = SendBuffered(ssl);
+    }
 
     WOLFSSL_LEAVE("SendTls13EncryptedExtensions", ret);
     WOLFSSL_END(WC_FUNC_ENCRYPTED_EXTENSIONS_SEND);
@@ -9574,41 +9611,10 @@ static int SendTls13CertificateRequest(WOLFSSL* ssl, byte* reqCtx,
         return ret;
     i += reqSz;
 
-#ifdef WOLFSSL_DTLS13
-    if (ssl->options.dtls) {
-        ssl->options.buildingMsg = 0;
-        ret =
-            Dtls13HandshakeSend(ssl, output, (word16)sendSz, (word16)i,
-                                certificate_request, 1);
-
-        WOLFSSL_LEAVE("SendTls13CertificateRequest", ret);
-        WOLFSSL_END(WC_FUNC_CERTIFICATE_REQUEST_SEND);
-
-        return ret;
-
-    }
-#endif /* WOLFSSL_DTLS13 */
-
     /* Always encrypted. */
-    sendSz = BuildTls13Message(ssl, output, sendSz, output + RECORD_HEADER_SZ,
-                               (int)(i - RECORD_HEADER_SZ), handshake, 1, 0, 0);
-    if (sendSz < 0)
-        return sendSz;
-
-    #if defined(WOLFSSL_CALLBACKS) || defined(OPENSSL_EXTRA)
-        if (ssl->hsInfoOn)
-            AddPacketName(ssl, "CertificateRequest");
-        if (ssl->toInfoOn) {
-            ret = AddPacketInfo(ssl, "CertificateRequest", handshake, output,
-                          sendSz, WRITE_PROTO, 0, ssl->heap);
-            if (ret != 0)
-                return ret;
-        }
-    #endif
-
-    ssl->buffers.outputBuffer.length += (word32)sendSz;
-    ssl->options.buildingMsg = 0;
-    if (!ssl->options.groupMessages)
+    ret = SendTls13HandshakeMsg(ssl, output, sendSz, i, certificate_request,
+                                "CertificateRequest", 1, 0);
+    if ((ret == 0) && !ssl->options.dtls && !ssl->options.groupMessages)
         ret = SendBuffered(ssl);
 
     WOLFSSL_LEAVE("SendTls13CertificateRequest", ret);
@@ -10912,6 +10918,7 @@ static int SendTls13Certificate(WOLFSSL* ssl)
     word16 extSz[MAX_CERT_EXTENSIONS];
     word16 extIdx = 0;
     word32 maxFragment;
+    int    maxPlain;
     word32 totalextSz = 0;
     word32 len = 0;
     word32 idx = 0;
@@ -11089,7 +11096,24 @@ static int SendTls13Certificate(WOLFSSL* ssl)
     if (ssl->fragOffset != 0)
         length -= (ssl->fragOffset + headerSz);
 
-    maxFragment = (word32)wolfssl_local_GetMaxPlaintextSize(ssl);
+    maxPlain = wolfssl_local_GetMaxPlaintextSize(ssl);
+    if (maxPlain < 0)
+        return maxPlain;
+    maxFragment = (word32)maxPlain;
+
+    /* The first fragment must hold the fixed part (context and length
+     * fields) and, unless that is all there is, some certificate data. A
+     * record_size_limit of 64 with a long post-handshake request context
+     * leaves no room, so refuse. DTLS 1.3 fragments elsewhere. */
+    if ((ssl->fragOffset == 0) && !ssl->options.dtls &&
+            ((maxFragment < headerSz + HANDSHAKE_HEADER_SZ) ||
+             ((maxFragment == headerSz + HANDSHAKE_HEADER_SZ) &&
+              (payloadSz > headerSz)))) {
+        WOLFSSL_MSG_EX("Certificate header of %u does not fit the peer's "
+                       "record size limit", (unsigned int)headerSz);
+        WOLFSSL_ERROR_VERBOSE(BUFFER_E);
+        return BUFFER_E;
+    }
 
     extIdx = 0;
 
@@ -15330,12 +15354,6 @@ static int SendTls13NewSessionTicket(WOLFSSL* ssl)
     word16 extSz;
     int    genAltSessionID;
     word32 idx = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
-    word32 hsSz = 0;
-    word32 fragSz;
-    word32 fragOff;
-    word32 fragRoom = 0;
-    int    maxFrag = 0;
-    byte*  plain;
 
     WOLFSSL_START(WC_FUNC_NEW_SESSION_TICKET_SEND);
     WOLFSSL_ENTER("SendTls13NewSessionTicket");
@@ -15440,27 +15458,12 @@ static int SendTls13NewSessionTicket(WOLFSSL* ssl)
 
     sendSz = (int)(idx + length + MAX_MSG_EXTRA);
 
-    /* DTLS 1.3 fragments in Dtls13HandshakeSend(). Otherwise reserve room
-     * for the records ahead of the plaintext so neither overlaps. */
-    if (!ssl->options.dtls) {
-        maxFrag = wolfssl_local_GetMaxPlaintextSize(ssl);
-        if (maxFrag <= 0)
-            return BUFFER_E;
-        hsSz = HANDSHAKE_HEADER_SZ + length;
-        if (hsSz > (word32)maxFrag) {
-            fragRoom = hsSz + ((hsSz + (word32)maxFrag - 1) /
-                               (word32)maxFrag) *
-                       (RECORD_HEADER_SZ + MAX_MSG_EXTRA);
-            sendSz = (int)(fragRoom + idx + length);
-        }
-    }
-
     /* Check buffers are big enough and grow if needed. */
     if ((ret = CheckAvailableSize(ssl, sendSz)) != 0)
         return ret;
 
     /* Get position in output buffer to write new message to. */
-    output = GetOutputBuffer(ssl) + fragRoom;
+    output = GetOutputBuffer(ssl);
 
     /* Put the record and handshake headers on. */
     AddTls13Headers(output, length, session_ticket, ssl);
@@ -15509,8 +15512,7 @@ static int SendTls13NewSessionTicket(WOLFSSL* ssl)
     idx += EXTS_SZ;
 #endif
 
-    if (idx > WOLFSSL_MAX_16BIT ||
-        (fragRoom == 0 && sendSz > (int)WOLFSSL_MAX_16BIT)) {
+    if (idx > WOLFSSL_MAX_16BIT || sendSz > (int)WOLFSSL_MAX_16BIT) {
         return BAD_LENGTH_E;
     }
 
@@ -15524,43 +15526,17 @@ static int SendTls13NewSessionTicket(WOLFSSL* ssl)
     AddSession(ssl);
 #endif
 
+    /* This message is always encrypted, over several records when the peer
+     * limits the record size, and is not part of the transcript. */
+    ret = SendTls13HandshakeMsg(ssl, output, sendSz, idx, session_ticket,
+                                "NewSessionTicket", 0, 0);
+    if (ret != 0)
+        return ret;
 #ifdef WOLFSSL_DTLS13
+    /* Sent already. */
     if (ssl->options.dtls)
-        return Dtls13HandshakeSend(ssl, output, (word16)sendSz,
-                                   (word16)idx, session_ticket, 0);
-#endif /* WOLFSSL_DTLS13 */
-
-    if (fragRoom > 0) {
-        /* RFC 8446 Section 5.1: split across adjacent handshake records so
-         * each fits the negotiated maximum fragment length. */
-        plain = output + RECORD_HEADER_SZ;
-        for (fragOff = 0; fragOff < hsSz; fragOff += fragSz) {
-            fragSz = min(hsSz - fragOff, (word32)maxFrag);
-            output = GetOutputBuffer(ssl);
-            sendSz = BuildTls13Message(ssl, output,
-                                       (int)(RECORD_HEADER_SZ + fragSz +
-                                             MAX_MSG_EXTRA),
-                                       plain + fragOff, (int)fragSz,
-                                       handshake, 0, 0, 0);
-            if (sendSz < 0)
-                break;
-            ssl->buffers.outputBuffer.length += (word32)sendSz;
-        }
-        ForceZero(plain, hsSz);
-        if (sendSz < 0)
-            return sendSz;
-    }
-    else {
-        /* This message is always encrypted. */
-        sendSz = BuildTls13Message(ssl, output, sendSz,
-                                   output + RECORD_HEADER_SZ,
-                                   (word16)idx - RECORD_HEADER_SZ,
-                                   handshake, 0, 0, 0);
-        if (sendSz < 0)
-            return sendSz;
-
-        ssl->buffers.outputBuffer.length += sendSz;
-    }
+        return 0;
+#endif
 
     /* Always send as this is either directly after server's Finished or only
      * message after client's Finished.
@@ -17192,8 +17168,14 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
                             "Not advanced, more fragments to send");
             }
 #ifdef WOLFSSL_DTLS13
-            if (ssl->options.dtls)
+            if (ssl->options.dtls) {
                 ssl->dtls13SendingAckOrRtx = 0;
+                /* ACKs cut short by a flush to make room go now. */
+                if ((ssl->error = Dtls13SendPendingAcks(ssl)) < 0) {
+                    WOLFSSL_ERROR(ssl->error);
+                    return WOLFSSL_FATAL_ERROR;
+                }
+            }
 #endif /* WOLFSSL_DTLS13 */
 
         }
@@ -18553,8 +18535,14 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
             }
 
 #ifdef WOLFSSL_DTLS13
-            if (ssl->options.dtls)
+            if (ssl->options.dtls) {
                 ssl->dtls13SendingAckOrRtx = 0;
+                /* ACKs cut short by a flush to make room go now. */
+                if ((ssl->error = Dtls13SendPendingAcks(ssl)) < 0) {
+                    WOLFSSL_ERROR(ssl->error);
+                    return WOLFSSL_FATAL_ERROR;
+                }
+            }
 #endif /* WOLFSSL_DTLS13 */
 
         }

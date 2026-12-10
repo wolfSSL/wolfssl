@@ -1094,6 +1094,12 @@ static int DupSSL(WOLFSSL* dup, WOLFSSL* ssl)
     /* The negotiated limit applies to the records the writer sends. */
     dup->max_fragment = ssl->max_fragment;
 #endif
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    /* The writer has to respect the peer's limit. */
+    dup->recordSizeLimit = ssl->recordSizeLimit;
+    dup->peerRecordSizeLimit = ssl->peerRecordSizeLimit;
+    dup->recordSizeLimitSent = ssl->recordSizeLimitSent;
+#endif
 
     /* dup side now owns encrypt/write ciphers */
     XMEMSET(&ssl->encrypt, 0, sizeof(Ciphers));
@@ -4339,11 +4345,27 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
         return BAD_FUNC_ARG;
     }
 #endif
+#ifdef HAVE_RECORD_SIZE_LIMIT
+    /* Not with record_size_limit: deflate may expand past the limit. A limit
+     * the user set is refused; the default one is dropped. */
+    if (ssl->options.recordSizeLimitSet && (ssl->recordSizeLimit != 0)) {
+        WOLFSSL_MSG("Record size limit set, records cannot be compressed");
+        return BAD_FUNC_ARG;
+    }
+    /* Too late once advertised or negotiated. */
+    if ((TLSX_Find(ssl->extensions, TLSX_RECORD_SIZE_LIMIT) != NULL) ||
+            (ssl->peerRecordSizeLimit != 0) ||
+            (ssl->recordSizeLimitSent != 0)) {
+        WOLFSSL_MSG("Record size limit already advertised or negotiated");
+        return BAD_FUNC_ARG;
+    }
+    ssl->recordSizeLimit = 0;
+#endif
     ssl->options.usingCompression = 1;
     return WOLFSSL_SUCCESS;
 #else
     return NOT_COMPILED_IN;
-#endif
+#endif /* HAVE_LIBZ */
 }
 
 
@@ -6853,6 +6875,11 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         XFREE(ssl->alpn_peer_requested, ssl->heap, DYNAMIC_TYPE_ALPN);
         ssl->alpn_peer_requested = NULL;
         ssl->alpn_peer_requested_length = 0;
+    #endif
+    /* Negotiated state goes; the configured recordSizeLimit stays. */
+    #ifdef HAVE_RECORD_SIZE_LIMIT
+        ssl->peerRecordSizeLimit = 0;
+        ssl->recordSizeLimitSent = 0;
     #endif
 
     #if defined(HAVE_TLS_EXTENSIONS) && !defined(NO_TLS)
