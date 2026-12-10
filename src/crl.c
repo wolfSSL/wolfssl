@@ -808,9 +808,10 @@ static void CrlFailFromLoad(CrlErrSnap* snap, int error, int signerFound,
     int field = WC_CEV_FIELD_ENCODING;
     int condition = WC_CEV_COND_CRL_FORMAT;
 
-    /* The template parser returns ASN_PARSE_E for an inner and outer
-     * algorithm mismatch and records that fact on the decoded CRL. */
+    /* An inner and outer algorithm mismatch, or RSA-PSS parameters that
+     * differ, name the signature algorithm. */
     if ((error == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) ||
+            (error == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E)) ||
             ((error == WC_NO_ERR_TRACE(ASN_PARSE_E)) && (dcrl != NULL) &&
              dcrl->crlSigAlgMismatch)) {
         field = WC_CEV_FIELD_SIGALG;

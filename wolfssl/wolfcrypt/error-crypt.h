@@ -383,9 +383,16 @@ enum wolfCrypt_ErrorCodes {
     ASN_CERT_VALIDITY_E = -1048, /* Certificate validity is not two times */
     ASN_CERT_SIGALG_E   = -1049, /* Certificate signature algorithm parameters
                                   * are not allowed */
+    ASN_CERT_UNTRUSTED_ROOT_E = -1050, /* Self-issued certificate has no
+                                        * trusted issuer */
+    ASN_CERT_SIGALG_MISMATCH_E = -1051, /* Certificate signature algorithm
+                                         * parameters differ */
+    ASN_CERT_SIGALG_KEY_E = -1052, /* Certificate signature algorithm does not
+                                    * fit the issuer key */
+    ASN_CERT_ISSUER_NOT_CA_E = -1053, /* The issuer the peer sent is not a CA */
 
-    WC_SPAN2_LAST_E     = -1049, /* Update to indicate last used error code */
-    WC_LAST_E           = -1049, /* the last code used either here or in
+    WC_SPAN2_LAST_E     = -1053, /* Update to indicate last used error code */
+    WC_LAST_E           = -1053, /* the last code used either here or in
                                   * error-ssl.h */
 
     WC_SPAN2_MIN_CODE_E = -1999, /* Last usable code in span 2 */

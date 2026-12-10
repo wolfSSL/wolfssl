@@ -18199,7 +18199,8 @@ static void* GetChainVerifyCtx(const WOLFSSL* ssl)
     ((err) == WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E)) || \
     ((err) == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E)) || \
     ((err) == WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E)) || \
-    ((err) == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)))
+    ((err) == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)) || \
+    ((err) == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E)))
 
 void DoCertFatalAlert(WOLFSSL* ssl, int ret)
 {
@@ -18218,6 +18219,8 @@ void DoCertFatalAlert(WOLFSSL* ssl, int ret)
         alertWhy = certificate_expired;
     }
     else if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+             ret == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E) ||
+             ret == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E) ||
              ret == WC_NO_ERR_TRACE(RPK_UNTRUSTED_E) ||
              ret == WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E) ||
              ret == WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E)) {
@@ -18586,11 +18589,28 @@ static void StoreFillCertFail(WOLFSSL_X509_STORE_CTX* store, DecodedCert* cert,
         store->error_fail.field = WC_CEV_FIELD_SIGALG;
         store->error_fail.condition = WC_CEV_COND_CERT_FORMAT;
     }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E)) {
+        store->error_fail.field = WC_CEV_FIELD_SIGALG;
+        store->error_fail.condition = WC_CEV_COND_CERT_SIG_ALG_MISMATCH;
+    }
     else if (cert_err == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) {
-        /* The signature algorithm does not fit the issuer key. An inner
-         * and outer mismatch is recorded by the parser as field SIGALG. */
+        /* The two signature algorithm identifiers differ. The parser records
+         * that case on the certificate. This arm covers a result that arrived
+         * without that record. */
+        store->error_fail.field = WC_CEV_FIELD_SIGALG;
+        store->error_fail.condition = WC_CEV_COND_CERT_SIG_ALG_MISMATCH;
+    }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E)) {
         store->error_fail.field = WC_CEV_FIELD_SIGNATURE;
         store->error_fail.condition = WC_CEV_COND_CERT_SIG_ALG_KEY;
+    }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) {
+        store->error_fail.field = WC_CEV_FIELD_CHAIN;
+        store->error_fail.condition = WC_CEV_COND_CERT_UNTRUSTED_ROOT;
+    }
+    else if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E)) {
+        store->error_fail.field = WC_CEV_FIELD_CHAIN;
+        store->error_fail.condition = WC_CEV_COND_CERT_NOT_CA;
     }
     else if (cert_err == WC_NO_ERR_TRACE(NOT_CA_ERROR)) {
         /* A CA whose key usage omits keyCertSign. */
@@ -21551,7 +21571,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR) && \
     !defined(NO_STDIO_FILESYSTEM)
                     if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-                        ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+                        ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
+                        ret == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) {
+                        int parseRet = ret;
                         WOLFSSL_MSG("try to load certificate if hash dir is set");
                         /* Peer certs are parsed without their X509_NAMEs */
                         (void)GetCertX509Name(args->dCert, ASN_ISSUER, NULL);
@@ -21567,14 +21589,17 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                 &subjectHash, &alreadySigner);
                         }
                         else {
-                            ret = ASN_NO_SIGNER_E;
+                            ret = (parseRet ==
+                                    WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E))
+                                ? parseRet : ASN_NO_SIGNER_E;
                             WOLFSSL_ERROR_VERBOSE(ret);
                         }
                     }
 #endif
                 #ifdef WOLFSSL_ALT_CERT_CHAINS
                     foreignRoot = (ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E) ||
-                                   ret == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) &&
+                                   ret == WC_NO_ERR_TRACE(ASN_SIG_OID_E) ||
+                                   ret == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E)) &&
                                   SelfIssuedCaKeyDiffers(args->dCert);
                 #endif
                 #ifdef WOLFSSL_ASYNC_CRYPT
@@ -21605,13 +21630,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
                     if (ret == 0 && args->dCert->isCA == 0) {
                         WOLFSSL_MSG("Chain cert is not a CA, not adding as one");
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-                        /* Remember it. The certificate it signed has no CA
-                         * issuer, and the verify callback names that case. */
+                        /* The certificate it signed has no CA issuer. */
                         XMEMCPY(args->notCaHash, args->dCert->subjectHash,
                             KEYID_SIZE);
                         args->notCaSet = 1;
-#endif
                     }
                     else if (ret == 0 && ssl->options.verifyNone) {
                         WOLFSSL_MSG("Chain cert not verified by option, "
@@ -21840,6 +21862,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (ret != 0 && args->dCert->isCA) {
                         if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
                             ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
+                            ret == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E) ||
                             foreignRoot) {
                             if (!ssl->options.usingAltCertChain) {
                                 WOLFSSL_MSG_CERT_LOG(
@@ -21870,10 +21893,11 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                   "Consider enabling WOLFSSL_ALT_CERT_CHAINS"
                                   " to resolve ASN_NO_SIGNER_E");
                         }
-                        if (ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+                        if (ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
+                            ret == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) {
                             WOLFSSL_MSG_CERT(
                                   "Consider enabling WOLFSSL_ALT_CERT_CHAINS"
-                                  " to resolve ASN_SELF_SIGNED_E");
+                                  " to resolve a self-issued certificate");
                         }
                     } /* check alt-cert possible fixable error codes */
                     #endif
@@ -21884,7 +21908,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                      * for a CA cert to fail validation here, as we will verify
                      * the entire chain when we hit the peer (leaf) cert */
                     if ((ssl->ctx->doAppleNativeCertValidationFlag)
-                        && (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))) {
+                        && ((ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) ||
+                            (ret == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)))) {
 
                         WOLFSSL_MSG("Bypassing errors to allow for Apple native"
                                     " CA validation");
@@ -22091,7 +22116,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR) && \
     !defined(NO_STDIO_FILESYSTEM)
                     if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-                        ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+                        ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
+                        ret == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) {
                         int lastErr = ret; /* save error from last time */
                         WOLFSSL_MSG("try to load certificate if hash dir is set");
                         /* Peer certs are parsed without their X509_NAMEs */
@@ -22293,7 +22319,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                      * certificates using Apple's native trust APIs BEFORE
                      * calling the verify callback so the callback sees the
                      * correct validation result */
-                    if ((ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) &&
+                    if ((ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+                         ret == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) &&
                         (ssl->ctx->doAppleNativeCertValidationFlag)) {
                         if (DoAppleNativeCertValidation(ssl, args->certs,
                                                              args->totalCerts)) {
@@ -22307,6 +22334,24 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     }
                     #endif /* defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) */
+
+                    /* The issuer the peer sent is not a CA. Name that check.
+                     * The callback can still accept the certificate. */
+                    if ((ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) &&
+                            args->notCaSet && (args->dCert != NULL) &&
+                            (XMEMCMP(args->dCert->issuerHash, args->notCaHash,
+                                KEYID_SIZE) == 0)) {
+                        ret = ASN_CERT_ISSUER_NOT_CA_E;
+                        WOLFSSL_ERROR_VERBOSE(ret);
+                    #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+                        if ((ssl->peerVerifyRet == 0) ||
+                                (ssl->peerVerifyRet == (unsigned long)
+                            WOLFSSL_X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE)) {
+                            ssl->peerVerifyRet =
+                                (unsigned long)WOLFSSL_X509_V_ERR_INVALID_CA;
+                        }
+                    #endif
+                    }
 
                 #ifdef WOLFSSL_CHAIN_VERIFY_CB
                     /* The chain verify callback already accepted these
@@ -24599,6 +24644,7 @@ int SendFatalAlertOnly(WOLFSSL *ssl, int error)
     case WC_NO_ERR_TRACE(ASN_CERT_ISSUER_E):
     case WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E):
     case WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E):
+    case WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E):
     case WC_NO_ERR_TRACE(COMPRESSION_ERROR):
         why = decode_error;
         break;
@@ -32626,7 +32672,8 @@ int SendCertificateStatus(WOLFSSL* ssl)
 
             /* Let's not error out the connection if we can't verify our cert */
             if (ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
-                ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))
+                ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+                ret == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E))
                 ret = 0;
 
             if (response.buffer) {
@@ -32781,7 +32828,8 @@ int SendCertificateStatus(WOLFSSL* ssl)
 
             /* Let's not error out the connection if we can't verify our cert */
             if (ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
-                ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))
+                ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+                ret == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E))
                 ret = 0;
 
             break;

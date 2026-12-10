@@ -819,6 +819,18 @@ static const char* wc_GetErrorStringIdx(int error)
     case WC_SPAN2_TO_IDX(ASN_CERT_SIGALG_E):
         return "Certificate signature algorithm parameters are not allowed";
 
+    case WC_SPAN2_TO_IDX(ASN_CERT_UNTRUSTED_ROOT_E):
+        return "Self-issued certificate has no trusted issuer";
+
+    case WC_SPAN2_TO_IDX(ASN_CERT_SIGALG_MISMATCH_E):
+        return "Certificate signature algorithm parameters differ";
+
+    case WC_SPAN2_TO_IDX(ASN_CERT_SIGALG_KEY_E):
+        return "Certificate signature algorithm does not fit the issuer key";
+
+    case WC_SPAN2_TO_IDX(ASN_CERT_ISSUER_NOT_CA_E):
+        return "The issuer the peer sent is not a CA";
+
     default:
         return wc_unknown_error_str;
     }
@@ -1088,6 +1100,10 @@ static WC_MAYBE_UNUSED void wc_ErrorStringsCheck(int error)
     case ASN_CERT_ISSUER_E:
     case ASN_CERT_VALIDITY_E:
     case ASN_CERT_SIGALG_E:
+    case ASN_CERT_UNTRUSTED_ROOT_E:
+    case ASN_CERT_SIGALG_MISMATCH_E:
+    case ASN_CERT_SIGALG_KEY_E:
+    case ASN_CERT_ISSUER_NOT_CA_E:
     case MAX_CODE_E:
     case WC_SPAN1_MIN_CODE_E:
     case MIN_CODE_E:

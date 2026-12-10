@@ -409,6 +409,8 @@ int GetX509Error(int e)
         case WC_NO_ERR_TRACE(ASN_NO_SIGNER_E):
             /* get issuer error if no CA found locally */
             return WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY;
+        case WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E):
+            return WOLFSSL_X509_V_ERR_INVALID_CA;
         case WC_NO_ERR_TRACE(RPK_UNTRUSTED_E):
             /* RFC 7250 Raw Public Key not trusted out of band. Distinct from
              * the X.509 issuer-lookup error above so verify callbacks that
@@ -420,11 +422,13 @@ int GetX509Error(int e)
         case WC_NO_ERR_TRACE(IPADDR_MISMATCH):
             return WOLFSSL_X509_V_ERR_IP_ADDRESS_MISMATCH;
         case WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E):
+        case WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E):
             return WOLFSSL_X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT;
         case WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E):
         case WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E):
             return WOLFSSL_X509_V_ERR_PATH_LENGTH_EXCEEDED;
         case WC_NO_ERR_TRACE(ASN_SIG_OID_E):
+        case WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E):
         case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
         case WC_NO_ERR_TRACE(ASN_SIG_HASH_E):
         case WC_NO_ERR_TRACE(ASN_SIG_KEY_E):
@@ -871,7 +875,8 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
          * the CertManager is kept and still reported. */
         if (ctx->setTrustedSk != NULL && !issuerChecked &&
                 ret != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) &&
-                ret != WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+                ret != WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) &&
+                ret != WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) {
             int sigRet = X509StoreCheckIssuerSig(ctx->current_cert, issuer);
             if (sigRet != 0) {
                 ret = sigRet;
