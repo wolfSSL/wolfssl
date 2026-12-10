@@ -4073,10 +4073,16 @@ void SetupSession(WOLFSSL* ssl)
 #ifdef WOLFSSL_SESSION_ID_CTX
     /* If using compatibility layer then check for and copy over session context
      * id. */
-    if (ssl->sessionCtxSz > 0 && ssl->sessionCtxSz < ID_LEN) {
+    if (ssl->sessionCtxSz > 0 && ssl->sessionCtxSz <= ID_LEN) {
         XMEMCPY(ssl->session->sessionCtx, ssl->sessionCtx, ssl->sessionCtxSz);
         session->sessionCtxSz = ssl->sessionCtxSz;
     }
+#ifndef NO_WOLFSSL_SERVER
+    else if (ssl->options.side == WOLFSSL_SERVER_END &&
+            !ssl->options.resuming) {
+        session->sessionCtxSz = 0;
+    }
+#endif
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
     /* Bind the current SNI/ALPN to the session to verify on later resumption */

@@ -46724,6 +46724,30 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                     ssl->options.peerAuthGood = 0;
                 }
     #endif
+    #if defined(HAVE_SESSION_TICKET) && defined(OPENSSL_EXTRA)
+                /* Check the session context for ticket after the
+                 * SNI callback and before HandleTlsResumption. */
+                if (ssl->options.useTicket && ssl->options.resuming &&
+                    #ifdef HAVE_SECRET_CALLBACK
+                        ssl->ticketParseCb == NULL &&
+                    #endif
+                        ssl->sessionCtxSz > 0 &&
+                        (ssl->session->sessionCtxSz != ssl->sessionCtxSz ||
+                         XMEMCMP(ssl->session->sessionCtx, ssl->sessionCtx,
+                                 ssl->sessionCtxSz) != 0)) {
+                    WOLFSSL_MSG("Session context did not match, "
+                                "do full handshake");
+                    ssl->session->haveAltSessionID = 0;
+                #ifdef SESSION_CERTS
+                    ResetSessionCertChain(ssl);
+                #endif
+                #ifdef KEEP_PEER_CERT
+                    FreePeerCert(ssl);
+                #endif
+                    ssl->options.resuming = 0;
+                    ssl->options.peerAuthGood = 0;
+                }
+    #endif
 
                 i += totalExtSz;
 #else
@@ -48303,6 +48327,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif
 #ifdef HAVE_ALPN
         XMEMCPY(ssl->session->alpnHash, it->alpnHash, TICKET_BINDING_HASH_SZ);
+#endif
+#ifdef OPENSSL_EXTRA
+        ssl->session->sessionCtxSz = it->sessionCtxSz;
+        XMEMCPY(ssl->session->sessionCtx, it->sessionCtx, ID_LEN);
 #endif
         /* After the DupSession above, which would otherwise overwrite it. */
         ssl->session->peerAuthOk = it->peerAuthOk;

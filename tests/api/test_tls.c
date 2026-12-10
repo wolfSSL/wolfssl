@@ -6503,6 +6503,10 @@ static int test_unsolicited_cert_not_recorded(method_provider method_c,
 #ifdef TEST_UNSOLICITED_OLD_HELLO
     byte hello[TEST_OLD_HELLO_SZ];
 #endif
+#ifdef WOLFSSL_SESSION_ID_CTX
+    /* The longest context, ID_LEN bytes. */
+    static const unsigned char sidCtx[] = "staff-0123456789-0123456789-0123";
+#endif
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
@@ -6537,6 +6541,10 @@ static int test_unsolicited_cert_not_recorded(method_provider method_c,
                     WOLFSSL_SUCCESS);
 #endif
     wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+#ifdef WOLFSSL_SESSION_ID_CTX
+    ExpectIntEQ(wolfSSL_set_session_id_context(ssl_s, sidCtx, ID_LEN),
+                WOLFSSL_SUCCESS);
+#endif
     /* No conforming client sends these unasked, so ask for them directly.
      * The hash is normally taken from the CertificateRequest. */
     if (ssl_c != NULL) {
@@ -6581,6 +6589,10 @@ static int test_unsolicited_cert_not_recorded(method_provider method_c,
         if (useTicketExt)
             ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
         wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    #ifdef WOLFSSL_SESSION_ID_CTX
+        ExpectIntEQ(wolfSSL_set_session_id_context(ssl_s, sidCtx, ID_LEN),
+                    WOLFSSL_SUCCESS);
+    #endif
         if (!oldHello) {
             ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
             ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -6636,6 +6648,10 @@ static int test_unsolicited_cert_not_recorded(method_provider method_c,
             ExpectIntEQ(ssl_s->options.havePeerCert, 1);
             /* Asked for and verified this time, so it counts. */
             ExpectIntEQ(ssl_s->session->peerAuthOk, 1);
+        #ifdef WOLFSSL_SESSION_ID_CTX
+            /* The new session takes no context from the declined one. */
+            ExpectIntEQ(ssl_s->session->sessionCtxSz, 0);
+        #endif
         }
     }
 
@@ -6776,6 +6792,11 @@ int test_tls12_resume_ticket_client_auth_ok(void)
 #ifdef TEST_TLS12_TICKET_PEER_CERT
     WOLFSSL_X509* peer = NULL;
 #endif
+#ifdef OPENSSL_EXTRA
+    /* Same size as the CTX's context, and a prefix of it. */
+    const char* otherSidCtx[2] = { "admin", "sta" };
+    int i;
+#endif
     struct test_memio_ctx test_ctx;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
@@ -6788,6 +6809,10 @@ int test_tls12_resume_ticket_client_auth_ok(void)
                     WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
                 WOLFSSL_SUCCESS);
+#ifdef OPENSSL_EXTRA
+    ExpectIntEQ(wolfSSL_CTX_set_session_id_context(ctx_s,
+                    (const unsigned char*)"staff", 5), WOLFSSL_SUCCESS);
+#endif
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                     wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
     ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
@@ -6814,6 +6839,35 @@ int test_tls12_resume_ticket_client_auth_ok(void)
     peer = NULL;
 #endif
 
+#ifdef OPENSSL_EXTRA
+    /* The ticket does not resume under another session ID context. */
+    for (i = 0; i < 2; i++) {
+        wolfSSL_free(ssl_c2);
+        ssl_c2 = NULL;
+        wolfSSL_free(ssl_s2);
+        ssl_s2 = NULL;
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c2,
+                        &ssl_s2, wolfTLSv1_2_client_method,
+                        wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c2), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_session_id_context(ssl_s2,
+                        (const unsigned char*)otherSidCtx[i],
+                        (unsigned int)XSTRLEN(otherSidCtx[i])),
+                    WOLFSSL_SUCCESS);
+        /* No certificate is asked for, so none may be reported. */
+        wolfSSL_set_verify(ssl_s2, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s2), 0);
+    #ifdef TEST_TLS12_TICKET_PEER_CERT
+        ExpectNull(peer = wolfSSL_get_peer_certificate(ssl_s2));
+        wolfSSL_X509_free(peer);
+        peer = NULL;
+    #endif
+    }
+#endif
+
     wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
@@ -6821,6 +6875,146 @@ int test_tls12_resume_ticket_client_auth_ok(void)
     wolfSSL_free(ssl_s2);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && defined(OPENSSL_EXTRA) && defined(HAVE_SNI)
+/* Moves the connection to the CTX in arg, if any. */
+static int test_ticket_sni_switch_cb(WOLFSSL* ssl, int* ad, void* arg)
+{
+    (void)ad;
+    if (arg != NULL &&
+            wolfSSL_set_SSL_CTX(ssl, (WOLFSSL_CTX*)arg) != (WOLFSSL_CTX*)arg)
+        return fatal_return;
+    return 0;
+}
+
+#ifdef HAVE_SECRET_CALLBACK
+/* Supplies the master secret of the session in ctx. */
+static int test_ticket_secret_cb(WOLFSSL* ssl, void* secret, int* secretSz,
+    void* ctx)
+{
+    (void)ssl;
+    if (*secretSz < SECRET_LEN)
+        return -1;
+    XMEMCPY(secret, ((WOLFSSL_SESSION*)ctx)->masterSecret, SECRET_LEN);
+    *secretSz = SECRET_LEN;
+    return 0;
+}
+
+/* Accepts any ticket, as an EAP-FAST server does with a PAC-Opaque. */
+static int test_ticket_parse_cb(WOLFSSL* ssl, const unsigned char* data,
+    int len, void* ctx)
+{
+    (void)ssl;
+    (void)data;
+    (void)len;
+    (void)ctx;
+    return 1;
+}
+#endif
+#endif
+
+/* A TLS 1.2 ticket resumes only under its own session ID context, also after
+ * an SNI callback switches CTX. A ticketParseCb ticket still resumes. */
+int test_tls12_ticket_sid_ctx(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && defined(OPENSSL_EXTRA) && defined(HAVE_SNI)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL, *ctx_s2 = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    const char* host = "example.com";
+#ifdef HAVE_SECRET_CALLBACK
+    byte pac[32];
+
+    XMEMSET(pac, 0x5a, sizeof(pac));
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s2, NULL, NULL,
+                    NULL, wolfTLSv1_2_server_method), 0);
+#ifndef NO_DH
+    SetDHCtx(ctx_s2);
+#endif
+    ExpectIntEQ(wolfSSL_CTX_set_session_id_context(ctx_s,
+                    (const unsigned char*)"staff", 5), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_session_id_context(ctx_s2,
+                    (const unsigned char*)"admin", 5), WOLFSSL_SUCCESS);
+    /* Both handshakes send the same SNI, so the ticket's SNI binding holds. */
+    wolfSSL_CTX_set_servername_callback(ctx_s, test_ticket_sni_switch_cb);
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, host,
+                    (word16)XSTRLEN(host)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    /* The SNI callback now moves the connection to the "admin" CTX. */
+    ExpectIntEQ(wolfSSL_CTX_set_servername_arg(ctx_s, ctx_s2),
+                WOLFSSL_SUCCESS);
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, host,
+                    (word16)XSTRLEN(host)), WOLFSSL_SUCCESS);
+#ifdef HAVE_SECRET_CALLBACK
+    ExpectIntEQ(wolfSSL_set_session_secret_cb(ssl_s, test_ticket_secret_cb,
+                    sess), WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s), 0);
+
+#ifdef HAVE_SECRET_CALLBACK
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    /* EAP-FAST: an opaque PAC as the ticket, with the secret from the
+     * callbacks, resumes on the server with context "staff". */
+    ExpectIntEQ(wolfSSL_CTX_set_servername_arg(ctx_s, NULL), WOLFSSL_SUCCESS);
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_SessionTicket(ssl_c, pac, (word32)sizeof(pac)),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session_secret_cb(ssl_c, test_ticket_secret_cb,
+                    sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session_ticket_ext_cb(ssl_s, test_ticket_parse_cb,
+                    NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session_secret_cb(ssl_s, test_ticket_secret_cb,
+                    sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
+#endif
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_s2);
 #endif
     return EXPECT_RESULT();
 }
