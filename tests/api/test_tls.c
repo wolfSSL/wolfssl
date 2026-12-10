@@ -6099,6 +6099,11 @@ static int test_unsolicited_cert_not_recorded(method_provider method_c,
     if (useTicketExt)
         ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
     wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+#ifdef WOLFSSL_SESSION_ID_CTX
+    /* Only this first server has a session ID context. */
+    ExpectIntEQ(wolfSSL_set_session_id_context(ssl_s,
+                    (const unsigned char*)"staff", 5), WOLFSSL_SUCCESS);
+#endif
     /* No conforming client sends these unasked, so ask for them directly.
      * The hash is normally taken from the CertificateRequest. */
     if (ssl_c != NULL) {
@@ -6173,6 +6178,10 @@ static int test_unsolicited_cert_not_recorded(method_provider method_c,
         ExpectIntEQ(ssl_s->options.havePeerCert, 1);
         /* Asked for and verified this time, so it counts. */
         ExpectIntEQ(ssl_s->session->peerAuthOk, 1);
+    #ifdef WOLFSSL_SESSION_ID_CTX
+        /* The new session takes no context from the declined one. */
+        ExpectIntEQ(ssl_s->session->sessionCtxSz, 0);
+    #endif
     }
 
     wolfSSL_SESSION_free(sess);
@@ -6304,6 +6313,11 @@ int test_tls12_resume_ticket_client_auth_ok(void)
 #ifdef TEST_TLS12_TICKET_PEER_CERT
     WOLFSSL_X509* peer = NULL;
 #endif
+#ifdef OPENSSL_EXTRA
+    /* Same size as the CTX's context, and a prefix of it. */
+    const char* otherSidCtx[2] = { "admin", "sta" };
+    int i;
+#endif
     struct test_memio_ctx test_ctx;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
@@ -6316,6 +6330,10 @@ int test_tls12_resume_ticket_client_auth_ok(void)
                     WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
                 WOLFSSL_SUCCESS);
+#ifdef OPENSSL_EXTRA
+    ExpectIntEQ(wolfSSL_CTX_set_session_id_context(ctx_s,
+                    (const unsigned char*)"staff", 5), WOLFSSL_SUCCESS);
+#endif
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                     wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
     ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
@@ -6339,6 +6357,35 @@ int test_tls12_resume_ticket_client_auth_ok(void)
     /* The verified certificate stays with the resumed session. */
     ExpectNotNull(peer = wolfSSL_get_peer_certificate(ssl_s2));
     wolfSSL_X509_free(peer);
+#endif
+
+#ifdef OPENSSL_EXTRA
+    /* The ticket does not resume under another session ID context. */
+    for (i = 0; i < 2; i++) {
+        wolfSSL_free(ssl_c2);
+        ssl_c2 = NULL;
+        wolfSSL_free(ssl_s2);
+        ssl_s2 = NULL;
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c2,
+                        &ssl_s2, wolfTLSv1_2_client_method,
+                        wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c2), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_session_id_context(ssl_s2,
+                        (const unsigned char*)otherSidCtx[i],
+                        (unsigned int)XSTRLEN(otherSidCtx[i])),
+                    WOLFSSL_SUCCESS);
+        /* No certificate is asked for, so none may be reported. */
+        wolfSSL_set_verify(ssl_s2, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s2), 0);
+    #ifdef TEST_TLS12_TICKET_PEER_CERT
+        ExpectNull(peer = wolfSSL_get_peer_certificate(ssl_s2));
+        wolfSSL_X509_free(peer);
+        peer = NULL;
+    #endif
+    }
 #endif
 
     wolfSSL_SESSION_free(sess);

@@ -4077,6 +4077,12 @@ void SetupSession(WOLFSSL* ssl)
         XMEMCPY(ssl->session->sessionCtx, ssl->sessionCtx, ssl->sessionCtxSz);
         session->sessionCtxSz = ssl->sessionCtxSz;
     }
+#ifndef NO_WOLFSSL_SERVER
+    else if (ssl->options.side == WOLFSSL_SERVER_END &&
+            !ssl->options.resuming) {
+        session->sessionCtxSz = 0;
+    }
+#endif
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
     /* Bind the current SNI/ALPN to the session to verify on later resumption */
