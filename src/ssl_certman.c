@@ -954,7 +954,8 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
 #ifdef HAVE_CRL
     if (cm->crlEnabled && ((ret == 0) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
-            (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)))) {
+            (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)) ||
+            (cert->criticalExt != 0 && ret == cert->criticalExt))) {
         crlRet = CheckCertCRLFromCm(cm, cm->crl, cert, extraCa);
         if (crlRet != 0) {
             WOLFSSL_MSG("CheckCertCRL failed");
