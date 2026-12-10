@@ -8326,7 +8326,6 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
     WOLFSSL_LOCAL void ScrPeerCertFromSession(WOLFSSL* ssl);
 #endif
     WOLFSSL_LOCAL int IsDtlsNotSctpMode(WOLFSSL* ssl);
-    WOLFSSL_LOCAL int IsDtlsNotSrtpMode(WOLFSSL* ssl);
 
     WOLFSSL_LOCAL void WriteSEQ(WOLFSSL* ssl, int verifyOrder, byte* out);
 

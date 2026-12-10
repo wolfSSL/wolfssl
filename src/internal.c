@@ -875,20 +875,6 @@ int IsDtlsNotSctpMode(WOLFSSL* ssl)
     return ssl->options.dtls;
 #endif
 }
-
-#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_SERVER)
-/* Secure Real-time Transport Protocol */
-/* If SRTP is not enabled returns the state of the dtls option.
- * If SRTP is enabled returns dtls && !dtlsSrtpProfiles. */
-int IsDtlsNotSrtpMode(WOLFSSL* ssl)
-{
-#ifdef WOLFSSL_SRTP
-    return ssl->options.dtls && !ssl->dtlsSrtpProfiles;
-#else
-    return ssl->options.dtls;
-#endif
-}
-#endif /* !WOLFSSL_NO_TLS12 && !NO_WOLFSSL_SERVER */
 #endif /* WOLFSSL_DTLS */
 
 
@@ -45360,7 +45346,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef WOLFSSL_DTLS
         /* Update the ssl->options.dtlsStateful setting `if` statement in
          * wolfSSL_accept when changing this one. */
-        if (IsDtlsNotSctpMode(ssl) && IsDtlsNotSrtpMode(ssl) && !IsSCR(ssl) &&
+        if (IsDtlsNotSctpMode(ssl) && !IsSCR(ssl) &&
                 !ssl->options.dtlsStateful) {
             DtlsSetSeqNumForReply(ssl);
             ret = DoClientHelloStateless(ssl, input + *inOutIdx, helloSz, 0,

@@ -9924,6 +9924,49 @@ int test_dtls_cookie_flip_in_cb(void)
     return EXPECT_RESULT();
 }
 
+/* SRTP profiles do not exempt a DTLS 1.2 server from the cookie exchange: a
+ * ClientHello without a cookie gets a HelloVerifyRequest. */
+int test_dtls12_srtp_cookie_exchange(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SRTP) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    static const char profiles[] = "SRTP_AES128_CM_SHA1_80";
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_tlsext_use_srtp(ssl_c, profiles), 0);
+    ExpectIntEQ(wolfSSL_set_tlsext_use_srtp(ssl_s, profiles), 0);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_ctx.c_msg_count, 1);
+    ExpectIntGT(test_ctx.c_len, DTLS_RECORD_HEADER_SZ);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_ctx.c_buff[DTLS_RECORD_HEADER_SZ],
+            hello_verify_request);
+    }
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(wolfSSL_get_selected_srtp_profile(ssl_s));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* wolfSSL_set_accept_state() must not undo wolfSSL_disable_cookie(). The
  * cookie policy is armed once, when the object is created, and belongs to the
  * application from then on: InitSSL_Side() fills in the server cookie material
