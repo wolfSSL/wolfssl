@@ -27387,6 +27387,16 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         cert->selfSigned = cert->selfIssued && sigKeySz == cert->pubKeySize &&
             XMEMCMP(sigKey, cert->publicKey, cert->pubKeySize) == 0;
     }
+#ifdef WOLFSSL_CA_NO_SELF_SIG_VERIFY
+    /* A trusted CA without an AKID is taken as self signed, as OpenSSL does.
+     * Loading many roots, such as the system CAs, skips one signature check
+     * each. A key-rollover CA loaded as trusted becomes a trust anchor. */
+    else if (cert->selfIssued && type == CA_TYPE && !cert->extAuthKeyIdSet &&
+             (!cert->extKeyUsageSet ||
+              (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) != 0)) {
+        cert->selfSigned = 1;
+    }
+#endif
     /* A CA_TYPE root whose AKID names its own key skips the verify. Under
      * VERIFY_NAME the signature is checked outside this parse. */
     else if (cert->selfIssued && verify != VERIFY_NAME &&
