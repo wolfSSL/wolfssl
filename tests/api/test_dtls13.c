@@ -6889,6 +6889,9 @@ static THREAD_RETURN WOLFSSL_THREAD test_dtls13_ch_hs_worker(void* args)
             test_ch_hs_fail[tno]++;
     }
     XFREE(b, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#if defined(HAVE_ECC) && defined(FP_ECC) && defined(HAVE_THREAD_LS)
+    wc_ecc_fp_free();  /* free per thread cache */
+#endif
     WOLFSSL_RETURN_FROM_THREAD(0);
 }
 #endif
@@ -7362,6 +7365,9 @@ static THREAD_RETURN WOLFSSL_THREAD test_dtls13_cs_worker(void* args)
         wolfSSL_free(ssl_c);
     }
     wolfSSL_free(c1);
+#if defined(HAVE_ECC) && defined(FP_ECC) && defined(HAVE_THREAD_LS)
+    wc_ecc_fp_free();  /* free per thread cache */
+#endif
     WOLFSSL_RETURN_FROM_THREAD(0);
 }
 #endif
