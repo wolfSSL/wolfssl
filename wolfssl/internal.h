@@ -8668,6 +8668,8 @@ WOLFSSL_LOCAL int Dtls13SetEpochKeys(WOLFSSL* ssl, w64wrapper epochNumber,
     enum encrypt_side side);
 WOLFSSL_LOCAL int Dtls13GetSeq(WOLFSSL* ssl, int order, word32* seq,
     byte increment);
+WOLFSSL_LOCAL void wolfssl_local_Dtls13RtxRemoveEpoch(WOLFSSL* ssl,
+    w64wrapper epoch);
 WOLFSSL_LOCAL void Dtls13RtxRemoveRecord(WOLFSSL* ssl, w64wrapper epoch,
     w64wrapper seq);
 WOLFSSL_TEST_VIS int Dtls13DoScheduledWork(WOLFSSL* ssl);
