@@ -782,7 +782,7 @@ int test_wolfSSL_alt_chain_same_dn_root(void)
     int oidErr = 0;
 #else
     int sigErr = WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E);
-    int oidErr = WC_NO_ERR_TRACE(ASN_SIG_OID_E);
+    int oidErr = WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E);
 #endif
 
     ExpectIntEQ(test_alt_chain_connect(

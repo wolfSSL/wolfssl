@@ -843,9 +843,9 @@ static int cm_crl_merge(int ret, int crlRet)
  * a failed signature, weak key sizes, name, path length, key usage, unhandled
  * critical extensions, and revocation. This is an allowlist. Any other error,
  * such as a parse, algorithm, resource, or lock failure, fails closed.
- * With WOLFSSL_CERT_VERIFY_DETAIL the callback still runs when the parser
- * recorded which part failed, so the caller can read that detail. A non-zero
- * return does not accept a closed failure. */
+ * With WOLFSSL_CERT_VERIFY_DETAIL the callback still runs for a closed
+ * failure, so the caller can read the error. A non-zero return does not
+ * accept a closed failure. */
 static int cm_verify_err_overridable(int err)
 {
     switch (err) {
@@ -895,31 +895,12 @@ static int cm_verify_err_overridable(int err)
  * @param [in] extraCa   Signers to search besides the manager's. May be NULL.
  * @param [out] crlErr   CRL result, not merged into the return value. May be
  *                       NULL.
- * @param [out] storeCtx Store that receives the failing field. May be NULL.
+ * @param [out] storeCtx Store for the verify callback. May be NULL.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
  *          the wolfSSL build.
  */
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-/* Copy the parser's failing field onto the caller's store before the
- * decoded certificate is freed. */
-static void StoreCtxCopyCertFail(WOLFSSL_X509_STORE_CTX* ctx, DecodedCert* cert)
-{
-    if (ctx == NULL) {
-        return;
-    }
-    WOLFSSL_CERT_FAIL_CLEAR(&ctx->error_fail);
-    ctx->error_role = WC_CEV_ROLE_CANDIDATE;
-    if ((cert != NULL) && cert->certFailSet) {
-        ctx->error_fail = cert->certFail;
-        WOLFSSL_KEEP_ERROR_OID(ctx->error_extOidBuf, &ctx->error_fail,
-            cert->certFail.extOid, cert->certFail.extOidData,
-            cert->certFail.extOidSz);
-    }
-}
-#endif
-
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     Signer* extraCa, long sz, int format, int prev_err, int* crlErr,
     WOLFSSL_X509_STORE_CTX* storeCtx)
@@ -1013,12 +994,13 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     }
     /* Use callback to perform verification too if available.
      * A closed failure is shown once, then the original error is kept. */
-    if (cm->verifyCallback &&
-            ((!fatal)
+    /* A closed failure is shown when the detail option is on. The return
+     * does not accept it. */
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-             || (WC_VAR_OK(cert) && cert->certFailSet)
+    if (cm->verifyCallback) {
+#else
+    if (cm->verifyCallback && (!fatal)) {
 #endif
-            )) {
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         int savedRet = ret;
 #endif
@@ -1094,13 +1076,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     (void)crlRet;
 
     /* Dispose of allocated memory. */
-#ifdef WOLFSSL_CERT_VERIFY_DETAIL
-    if (storeCtx != NULL) {
-        StoreCtxCopyCertFail(storeCtx, WC_VAR_OK(cert) ? cert : NULL);
-    }
-#else
     (void)storeCtx;
-#endif
     FreeDecodedCert(cert);
     FreeDer(&der);
     WC_FREE_VAR_EX(cert, cm->heap, DYNAMIC_TYPE_DCERT);

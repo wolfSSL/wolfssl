@@ -50,7 +50,9 @@
   two signature algorithm identifiers differ. A certificate encoding that does
   not name one of these parts still returns `ASN_PARSE_E`. The callback return
   can accept `ASN_CERT_UNTRUSTED_ROOT_E` and `ASN_CERT_ISSUER_NOT_CA_E`. It
-  cannot accept the signature-algorithm codes above.
+    cannot accept the signature-algorithm codes above. The store keeps the
+  error code. It does not keep a field, a condition, a role, or an extension
+  OID for that failure.
 
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
