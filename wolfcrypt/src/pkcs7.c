@@ -9143,13 +9143,22 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                         avail += pkcs7->stream->maxLen -
                                  pkcs7->stream->totalRd;
                     }
+                    else {
+                        word32 overRd;
+
+                        /* cap on avail bytes to read */
+                        overRd = pkcs7->stream->totalRd - pkcs7->stream->maxLen;
+                        avail = (avail > overRd) ? avail - overRd : 0;
+                    }
                 }
                 else {
-                    word32 used = pkcs7->stream->totalRd +
-                                  (idx - stateIdx);
+                    word32 used;
+
+                    used = pkcs7->stream->totalRd + (idx - stateIdx);
                     avail = (used < pkcs7->stream->maxLen) ?
                             pkcs7->stream->maxLen - used : 0;
                 }
+
                 if ((word32)length > avail) {
                     ret = ASN_PARSE_E;
                 }
