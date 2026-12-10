@@ -21053,8 +21053,12 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
                     /* Restore state of date error for handling it. A cert
                      * skipped as not part of the path does not have its date
-                     * reported. */
-                    if (args->dCert != NULL && !skipAddCA)
+                     * reported. Nor does one that never chained to a signer:
+                     * if a no-signer error was waived (e.g. a cross-signed
+                     * copy accepted in its place), trust comes from elsewhere
+                     * and the discarded cert's validity window is moot. */
+                    if (args->dCert != NULL && !skipAddCA &&
+                            args->dCert->ca != NULL)
                         chainDateErr = args->dCert->badDate;
 
                     SetRevocationVerifyRet(ssl, ret);
