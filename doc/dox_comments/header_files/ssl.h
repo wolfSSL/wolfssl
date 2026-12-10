@@ -9063,8 +9063,11 @@ int  wolfSSL_get_chain_length(WOLFSSL_X509_CHAIN* chain, int idx);
     wolfSSL_get_chain_count() can be empty, so check
     wolfSSL_get_chain_length() before using the result.
 
-    The returned buffer is owned by the session and must not be modified. It
-    is valid until the session is freed or its peer chain is replaced.
+    The returned buffer is owned by the session. With dynamic session
+    certificates (WOLFSSL_DYNAMIC_SESSION_CERTS, the default in small stack
+    builds) it may be shared with other sessions, so it must not be modified,
+    and it is valid only until the session is freed or its peer chain is
+    replaced.
 
     \param chain pointer to a valid WOLFSSL_X509_CHAIN structure.
     \param idx index to start of chain.

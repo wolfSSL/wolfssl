@@ -20248,9 +20248,6 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                      word32 totalSz)
 {
     int ret = 0;
-#ifdef SESSION_CERTS
-    int chainRet;
-#endif
 #ifdef WOLFSSL_HAVE_HS_SUSPEND
     ProcPeerCertArgs* args = NULL;
     WOLFSSL_ASSERT_SIZEOF_GE(ssl->async->args, *args);
@@ -20497,10 +20494,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 args->certs[args->totalCerts].buffer = input + args->idx;
 
             #ifdef SESSION_CERTS
-                chainRet = AddSessionCertToChain(&ssl->session->chain,
+                ret = AddSessionCertToChain(&ssl->session->chain,
                     input + args->idx, certSz, ssl->session->heap, NULL);
-                if (chainRet != 0)
-                    ERROR_OUT(chainRet, exit_ppc);
+                if (ret != 0)
+                    goto exit_ppc;
             #endif /* SESSION_CERTS */
 
                 args->idx += certSz;
@@ -21153,10 +21150,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     #if defined(SESSION_CERTS) && defined(WOLFSSL_ALT_CERT_CHAINS)
                         /* if using alternate chain, store the cert used */
                         if (ssl->options.usingAltCertChain) {
-                            chainRet = AddSessionAltCertToChain(ssl->session,
+                            ret = AddSessionAltCertToChain(ssl->session,
                                 cert, (int)args->certIdx);
-                            if (chainRet != 0)
-                                ERROR_OUT(chainRet, exit_ppc);
+                            if (ret != 0)
+                                goto exit_ppc;
                         }
                     #endif /* SESSION_CERTS && WOLFSSL_ALT_CERT_CHAINS */
                         if (caIsTemp && !alreadySigner) {
@@ -21380,7 +21377,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     /* if using alternate chain, store the cert used */
                     if (ssl->options.usingAltCertChain) {
                         buffer* cert = &args->certs[args->certIdx];
-                        chainRet = AddSessionAltCertToChain(ssl->session,
+                        /* ret may hold a verify error to keep. */
+                        int chainRet = AddSessionAltCertToChain(ssl->session,
                             cert, (int)args->certIdx);
                         if (chainRet != 0)
                             ERROR_OUT(chainRet, exit_ppc);
