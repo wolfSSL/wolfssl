@@ -261,6 +261,53 @@ int test_wolfSSL_X509_verify(void)
     return EXPECT_RESULT();
 }
 
+int test_wolfSSL_X509_verify_RsaPssKeyParams(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_RSA) && defined(WC_RSA_PSS) && \
+    !defined(NO_FILESYSTEM) && defined(OPENSSL_EXTRA) && !defined(NO_SHA256)
+    WOLFSSL_X509* root = NULL;
+    WOLFSSL_X509* x509 = NULL;
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+
+    /* root-rsapss meets its own key's parameters; ca-rsapss is checked with
+     * the root's key and not its own. */
+    ExpectNotNull(root = wolfSSL_X509_load_certificate_file(
+        "./certs/rsapss/root-rsapss.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(pkey = wolfSSL_X509_get_pubkey(root));
+    ExpectIntEQ(wolfSSL_X509_verify(root, pkey), WOLFSSL_SUCCESS);
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+        "./certs/rsapss/ca-rsapss.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(wolfSSL_X509_verify(x509, pkey), WOLFSSL_SUCCESS);
+    wolfSSL_EVP_PKEY_free(pkey);
+    pkey = NULL;
+
+#if RSA_MAX_SIZE >= 3072
+    /* A key of another size is not the root's own and fails as usual. */
+    wolfSSL_X509_free(x509);
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+        "./certs/rsapss/ca-3072-rsapss.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(pkey = wolfSSL_X509_get_pubkey(x509));
+    ExpectIntEQ(wolfSSL_X509_verify(root, pkey),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    wolfSSL_EVP_PKEY_free(pkey);
+    pkey = NULL;
+#endif
+
+    /* A self-signature with a shorter salt than its own key allows fails. */
+    wolfSSL_X509_free(x509);
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+        "./certs/rsapss/root-rsapss-self-salt20.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(pkey = wolfSSL_X509_get_pubkey(x509));
+    ExpectIntEQ(wolfSSL_X509_verify(x509, pkey),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    wolfSSL_EVP_PKEY_free(pkey);
+    wolfSSL_X509_free(x509);
+    wolfSSL_X509_free(root);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Verify must use the verifying key's own ML-DSA level, not the leaf's. */
 int test_wolfSSL_X509_verify_mldsa_cross_level(void)
 {

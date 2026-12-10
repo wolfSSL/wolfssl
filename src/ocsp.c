@@ -1156,6 +1156,7 @@ int wolfSSL_OCSP_basic_verify(WOLFSSL_OCSP_BASICRESP* bs,
         flags |= WOLFSSL_OCSP_NOVERIFY;
 
     /* verify response signature */
+    SIG_CTX_SET_KEY_PSS(&cert->sigCtx, cert);
     ret = ConfirmSignature(
         &cert->sigCtx,
         bs->response, bs->responseSz,

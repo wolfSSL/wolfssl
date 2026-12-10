@@ -1545,27 +1545,16 @@ static void wb_get_cert_dates(void) { WB_NOTE("WOLFSSL_CERT_GEN/WOLFSSL_ALT_NAME
 /* ===========================================================================
  * Section 17b: GetCertKey() RSA-PSS SubjectPublicKeyInfo parameters
  *   :13940  srcIdx != maxIdx && source[srcIdx] == SEQUENCE|CONSTRUCTED
- *   :13969  hash != WC_HASH_TYPE_NONE && hash != sigHash
- *   :13973  mgf != -1 && mgf != sigMgf
  *
  * No corpus certificate carries id-RSASSA-PSS in its SubjectPublicKeyInfo
  * *with* parameters, so the whole block is white-box only. GetCertKey() is
  * file-static and takes a raw buffer plus cert->sigParamsIndex/Length, which
  * lets the signature parameters be planted ahead of the SPKI in the same
  * buffer and varied independently of the public key's own parameters.
- *
- * RESIDUALS: :13969 1st operand (hash != WC_HASH_TYPE_NONE) and :13973 1st
- * operand (mgf != -1) are constant true here. Both locals are handed to
- * DecodeRsaPssParams(), which assigns them on every path that returns 0 --
- * the sz==0 and NULL-tag early returns set WC_HASH_TYPE_SHA / WC_MGF1SHA1
- * (asn.c:8322-8331), and the template path sets both at :8349-:8350 before
- * parsing -- and :13959 returns on any non-zero result, so the
- * WC_HASH_TYPE_NONE / -1 initialisers cannot survive to the comparisons.
  * ========================================================================= */
 #if !defined(NO_RSA) && defined(WC_RSA_PSS) && defined(WOLFSSL_ASN_TEMPLATE)
 /* OBJECT IDENTIFIER content octets. */
 static const byte wbOidSha256[] = { 0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01 };
-static const byte wbOidSha384[] = { 0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x02 };
 static const byte wbOidRsaPss[] = { 0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A };
 
 /* RSASSA-PSS-params ::= SEQUENCE { [0] hashAlgorithm, [1] maskGenAlgorithm,
@@ -1639,8 +1628,7 @@ static void wb_get_cert_key_rsapss(void)
     DecodedCert cert;
     int ret;
 
-    WB_NOTE("GetCertKey(): RSA-PSS SPKI parameter matching [:13940,:13969,"
-            ":13973]");
+    WB_NOTE("GetCertKey(): RSA-PSS SPKI parameters [:13940]");
 
     /* Signature parameters: SHA-256 digest, MGF1-SHA-256, salt 32. */
     sigSz = wb_pss_params(sigParams, wbOidSha256, (word32)sizeof(wbOidSha256),
@@ -1672,7 +1660,7 @@ static void wb_get_cert_key_rsapss(void)
             ":13940 2nd operand false (BIT STRING follows the algorithm id)");
 
     /* (c) Public-key parameters identical to the signature parameters:
-     * :13940 both true, :13969 and :13973 2nd operand false. */
+     * :13940 both true. */
     {
         byte keyParams[128];
         word32 keySz = wb_pss_params(keyParams, wbOidSha256,
@@ -1686,44 +1674,7 @@ static void wb_get_cert_key_rsapss(void)
         idx = sigSz;
         ret = GetCertKey(&cert, src, &idx, sigSz + spkiSz);
         WB_CHECK(ret != WC_NO_ERR_TRACE(ASN_PARSE_E),
-                ":13940 both true, :13969/:13973 2nd operand false (matching "
-                "parameters)");
-    }
-
-    /* (d) Public-key digest SHA-384 against a SHA-256 signature:
-     * :13969 both operands true. */
-    {
-        byte keyParams[128];
-        word32 keySz = wb_pss_params(keyParams, wbOidSha384,
-                (word32)sizeof(wbOidSha384), wbOidSha256,
-                (word32)sizeof(wbOidSha256), 32);
-        spkiSz = wb_rsapss_spki(spki, keyParams, keySz, 1);
-        XMEMCPY(src + sigSz, spki, spkiSz);
-        XMEMSET(&cert, 0, sizeof(cert));
-        cert.sigParamsIndex = 0;
-        cert.sigParamsLength = sigSz;
-        idx = sigSz;
-        ret = GetCertKey(&cert, src, &idx, sigSz + spkiSz);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
-                ":13969 both operands true (digest mismatch)");
-    }
-
-    /* (e) Same digest, MGF1 digest SHA-384 against MGF1-SHA-256:
-     * :13969 2nd operand false, :13973 both operands true. */
-    {
-        byte keyParams[128];
-        word32 keySz = wb_pss_params(keyParams, wbOidSha256,
-                (word32)sizeof(wbOidSha256), wbOidSha384,
-                (word32)sizeof(wbOidSha384), 32);
-        spkiSz = wb_rsapss_spki(spki, keyParams, keySz, 1);
-        XMEMCPY(src + sigSz, spki, spkiSz);
-        XMEMSET(&cert, 0, sizeof(cert));
-        cert.sigParamsIndex = 0;
-        cert.sigParamsLength = sigSz;
-        idx = sigSz;
-        ret = GetCertKey(&cert, src, &idx, sigSz + spkiSz);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
-                ":13973 both operands true (MGF1 digest mismatch)");
+                ":13940 both true (matching parameters)");
     }
 }
 #else

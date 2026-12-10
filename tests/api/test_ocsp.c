@@ -937,6 +937,83 @@ int test_ocsp_basic_verify(void)
 }
 #endif /* HAVE_OCSP  && (OPENSSL_ALL || OPENSSL_EXTRA) */
 
+/* A response signed by ca-rsapss within its key's PSS parameters verifies;
+ * one signed with a shorter salt than the key allows fails. */
+int test_ocsp_rsapss_key_params(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_OCSP) && !defined(NO_SHA) && !defined(NO_RSA) && \
+    defined(WC_RSA_PSS) && !defined(NO_SHA256) && !defined(NO_FILESYSTEM)
+    struct test_conf conf;
+    byte* root = NULL;
+    byte* ca = NULL;
+    byte* leaf = NULL;
+    byte* good = NULL;
+    byte* bad = NULL;
+    size_t rootSz = 0;
+    size_t caSz = 0;
+    size_t leafSz = 0;
+    size_t goodSz = 0;
+    size_t badSz = 0;
+#if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
+    WOLF_STACK_OF(WOLFSSL_X509)* certs = NULL;
+    OcspResponse* response = NULL;
+    const unsigned char* ptr = NULL;
+#endif
+
+    ExpectIntEQ(load_file("./certs/rsapss/root-rsapss.der", &root, &rootSz),
+        0);
+    ExpectIntEQ(load_file("./certs/rsapss/ca-rsapss.der", &ca, &caSz), 0);
+    ExpectIntEQ(load_file("./certs/rsapss/server-rsapss.der", &leaf, &leafSz),
+        0);
+    ExpectIntEQ(load_file("./certs/rsapss/ocsp-resp-rsapss.der", &good,
+        &goodSz), 0);
+    ExpectIntEQ(load_file("./certs/rsapss/ocsp-resp-rsapss-salt20.der", &bad,
+        &badSz), 0);
+
+    conf.ca0 = root;
+    conf.ca0Sz = (int)rootSz;
+    conf.ca1 = ca;
+    conf.ca1Sz = (int)caSz;
+    conf.targetCert = leaf;
+    conf.targetCertSz = (int)leafSz;
+    conf.resp = good;
+    conf.respSz = (int)goodSz;
+    ExpectIntEQ(test_ocsp_response_with_cm(&conf, WOLFSSL_SUCCESS),
+        TEST_SUCCESS);
+    conf.resp = bad;
+    conf.respSz = (int)badSz;
+    ExpectIntEQ(test_ocsp_response_with_cm(&conf, OCSP_LOOKUP_FAIL),
+        TEST_SUCCESS);
+#if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
+    /* Same responses through wolfSSL_OCSP_basic_verify(), signer ca-rsapss. */
+    ExpectIntEQ(test_create_stack_of_x509(&certs, ca, (int)caSz),
+        TEST_SUCCESS);
+    ptr = good;
+    ExpectNotNull(response = wolfSSL_d2i_OCSP_RESPONSE(NULL, &ptr,
+        (int)goodSz));
+    ExpectIntEQ(wolfSSL_OCSP_basic_verify(response, certs, NULL,
+        WOLFSSL_OCSP_NOVERIFY), WOLFSSL_SUCCESS);
+    wolfSSL_OCSP_RESPONSE_free(response);
+    response = NULL;
+    ptr = bad;
+    ExpectNotNull(response = wolfSSL_d2i_OCSP_RESPONSE(NULL, &ptr,
+        (int)badSz));
+    ExpectIntEQ(wolfSSL_OCSP_basic_verify(response, certs, NULL,
+        WOLFSSL_OCSP_NOVERIFY), WOLFSSL_FAILURE);
+    wolfSSL_OCSP_RESPONSE_free(response);
+    wolfSSL_sk_X509_pop_free(certs, wolfSSL_X509_free);
+#endif
+
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ca, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(good, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(bad, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(HAVE_OCSP) && \
     !defined(NO_RSA) && !defined(NO_FILESYSTEM) && !defined(WOLFSSL_NO_TLS12) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \

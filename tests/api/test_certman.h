@@ -68,6 +68,7 @@ int test_wolfSSL_CRL_unknown_ext_cb_32_preferred(void);
 int test_wolfSSL_CertManagerCheckOCSPResponse(void);
 int test_various_pathlen_chains(void);
 int test_wolfSSL_CertManagerRejectMD5Cert(void);
+int test_wolfSSL_CertManager_RsaPssKeyParams(void);
 int test_wolfSSL_CertManagerRejectRPK(void);
 int test_wolfSSL_X509_V_ERR_strings(void);
 int test_wolfSSL_CertManagerNameConstraint_valid_chain(void);
@@ -127,6 +128,7 @@ int test_wolfSSL_trust_peer_cert_dates(void);
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerCheckOCSPResponse),  \
     TEST_DECL_GROUP("certman", test_various_pathlen_chains),                \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerRejectMD5Cert),      \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CertManager_RsaPssKeyParams),   \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerRejectRPK),          \
     TEST_DECL_GROUP("certman", test_wolfSSL_X509_V_ERR_strings),            \
     TEST_DECL_GROUP("certman",                                             \

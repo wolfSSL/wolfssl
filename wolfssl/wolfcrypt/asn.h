@@ -1802,9 +1802,23 @@ struct SignatureCtx {
     enum wc_HashType hash;
     int mgf;
     int saltLen;
+    byte keyPssHash;
+    byte keyPssMgf;
+    word16 keyPssSaltLen;
 #endif
 #endif
 };
+
+/* Restrict the next ConfirmSignature() call to the PSS parameters of k. */
+#if !defined(NO_RSA) && defined(WC_RSA_PSS)
+    #define SIG_CTX_SET_KEY_PSS(ctx, k) do {          \
+            (ctx)->keyPssHash = (k)->keyPssHash;       \
+            (ctx)->keyPssMgf = (k)->keyPssMgf;         \
+            (ctx)->keyPssSaltLen = (k)->keyPssSaltLen; \
+        } while (0)
+#else
+    #define SIG_CTX_SET_KEY_PSS(ctx, k) WC_DO_NOTHING
+#endif
 
 #define DOMAIN_COMPONENT_MAX 10
 
@@ -2404,6 +2418,11 @@ struct Signer {
 #endif
     const byte* publicKey;
     int     nameLen;
+#ifdef WC_RSA_PSS
+    byte    keyPssHash;              /* as in DecodedCert */
+    byte    keyPssMgf;
+    word16  keyPssSaltLen;
+#endif
     const char*
             name;                    /* common name */
 #ifndef IGNORE_NAME_CONSTRAINTS
@@ -2619,6 +2638,8 @@ WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
                                          DecodedCert* cert, int *isUnknownExt);
 WOLFSSL_LOCAL int CheckCertSignaturePubKey(const byte* cert, word32 certSz,
         void* heap, const byte* pubKey, word32 pubKeySz, int pubKeyOID);
+WOLFSSL_LOCAL int CheckCertSignatureSigner(const byte* cert, word32 certSz,
+        void* heap, Signer* signer);
 #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_SMALL_CERT_VERIFY)
     WOLFSSL_API int wc_CheckCertSignature(const byte* cert, word32 certSz,
                                           void* heap,
