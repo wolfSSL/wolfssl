@@ -1429,10 +1429,10 @@ int test_dtls13_key_update_want_write(void)
     return EXPECT_RESULT();
 }
 
-int test_dtls13_simultaneous_key_updates(void)
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13)
+static int simultaneous_key_updates(int delayAck)
 {
     EXPECT_DECLS;
-#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx io;
@@ -1461,6 +1461,24 @@ int test_dtls13_simultaneous_key_updates(void)
     ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
     ExpectIntEQ(ssl_c->dtls13WaitKeyUpdateAck, 1);
     ExpectIntEQ(ssl_s->dtls13WaitKeyUpdateAck, 1);
+    if (delayAck && EXPECT_SUCCESS()) {
+        int queued;
+
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+        TEST_DTLS13_PUMP(ssl_c);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+        TEST_DTLS13_PUMP(ssl_s);
+        ExpectTrue(w64Equal(ssl_s->dtls13PeerEpoch, next));
+        ExpectIntGT(io.c_msg_count, 0);
+        ExpectIntEQ(ssl_c->dtls13WaitKeyUpdateAck, 1);
+
+        /* Leave the server's ACK queued until the client retransmits. */
+        queued = io.s_msg_count;
+        if (wolfSSL_dtls13_use_quick_timeout(ssl_c))
+            ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntGT(io.s_msg_count, queued);
+    }
     for (i = 0; i < 4 && EXPECT_SUCCESS(); i++) {
         ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
         TEST_DTLS13_PUMP(ssl_c);
@@ -1492,6 +1510,16 @@ int test_dtls13_simultaneous_key_updates(void)
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_simultaneous_key_updates(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13)
+    ExpectIntEQ(simultaneous_key_updates(0), TEST_SUCCESS);
+    ExpectIntEQ(simultaneous_key_updates(1), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }
