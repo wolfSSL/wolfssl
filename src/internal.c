@@ -21484,6 +21484,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 #endif
                     {
                         /* Do verify callback. */
+                        args->leafCbErr = ret;
                         args->leafVerifyErr = ret =
                                 DoVerifyCallback(SSL_CM(ssl), ssl, ret, args);
 
@@ -21905,7 +21906,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             /* Give the callback a chance to decide date error separately. */
             if (ret == 0 && !UsingChainVerifyCb(ssl) && args->dCertInit &&
                     args->dCert != NULL && args->dCert->badDate != 0 &&
-                    leafPreCbRet != args->dCert->badDate) {
+                    leafPreCbRet != args->dCert->badDate &&
+                    args->leafCbErr != args->dCert->badDate) {
                 ret = DoVerifyCallback(SSL_CM(ssl), ssl, args->dCert->badDate,
                     args);
                 if (CrlErrWaived(ssl, ret))

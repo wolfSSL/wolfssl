@@ -3062,6 +3062,9 @@ typedef struct ProcPeerCertArgs {
     int    certIdx;
     int    lastErr;
     int    leafVerifyErr;
+    int    leafCbErr; /* error already shown to the leaf verify callback in
+                       * TLS_ASYNC_DO, so TLS_ASYNC_FINALIZE does not report
+                       * the same date error a second time */
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
     int    csr2ReqIdx; /* 1 + certIdx of the last status_request_v2 request */
 #endif

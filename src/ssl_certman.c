@@ -990,6 +990,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     if ((!fatal) && cm->verifyCallback) {
         WC_DECLARE_VAR(args, ProcPeerCertArgs, 1, 0);
         buffer certBuf;
+        int shownErr = 0;
 
     #ifdef WOLFSSL_SMALL_STACK
         /* Allocate memory for object to hold arguments for callback. */
@@ -1018,12 +1019,20 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
                 ret = crlRet;
                 crlRet = 0;
             }
-            /* Use callback to verify certificate. */
+            /* Use callback to verify certificate and avoid showing the error
+             * multiple times. */
+            shownErr = ret;
             ret = DoVerifyCallback(cm, NULL, ret, args);
             /* Waiving the date error must not waive the CRL result. */
             if ((ret == 0) && (crlRet != 0)) {
                 ret = DoVerifyCallback(cm, NULL, crlRet, args);
                 crlRet = 0;
+            }
+            /* Report the date error on its own when it was not the error
+             * already shown. */
+            if ((ret == 0) && (cert->badDate != 0) &&
+                    (shownErr != cert->badDate)) {
+                ret = DoVerifyCallback(cm, NULL, cert->badDate, args);
             }
         }
         WC_FREE_VAR_EX(args, cm->heap, DYNAMIC_TYPE_TMP_BUFFER);
