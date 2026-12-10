@@ -37957,12 +37957,13 @@ static int IsTls13CipherSuite(byte first, byte second)
 
     /* Copies the suites a ClientHello offers to out, when not NULL, and
      * returns their size. noTls13 leaves out the suites only TLS 1.3 can
-     * use. */
+     * use. Returns 0 when only the renegotiation SCSV is left. */
     word16 ClientHelloSuites(const WOLFSSL* ssl, const Suites* suites,
                              int noTls13, byte* out)
     {
         word16 i;
         word16 sz = 0;
+        int haveCipher = 0;
 
         (void)ssl;
         (void)noTls13;
@@ -37977,6 +37978,9 @@ static int IsTls13CipherSuite(byte first, byte second)
             if (noTls13 && IsTls13CipherSuite(first, second))
                 continue;
         #endif
+            if (first != CIPHER_BYTE ||
+                    second != TLS_EMPTY_RENEGOTIATION_INFO_SCSV)
+                haveCipher = 1;
             if (out != NULL) {
                 out[sz]     = first;
                 out[sz + 1] = second;
@@ -37984,7 +37988,7 @@ static int IsTls13CipherSuite(byte first, byte second)
             sz += SUITE_LEN;
         }
 
-        return sz;
+        return haveCipher ? sz : 0;
     }
 
 #ifndef WOLFSSL_NO_TLS12
