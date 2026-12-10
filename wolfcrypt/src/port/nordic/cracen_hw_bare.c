@@ -197,6 +197,7 @@ static int cm_run(wc_CracenDesc* in, int inCnt, wc_CracenDesc* out, int outCnt)
     return 0;
 }
 
+#ifdef WOLFSSL_CRACEN_TRNG
 static int cm_load_mask(word32 rnd)
 {
     wc_CracenDesc in[1];
@@ -207,6 +208,7 @@ static int cm_load_mask(word32 rnd)
     desc_set(&out[0], NULL, 0, 0);
     return cm_run(in, 1, out, 1);
 }
+#endif /* WOLFSSL_CRACEN_TRNG */
 
 /* BA431 checks ring oscillator samples with NIST SP 800-90B and AIS31 tests,
  * then conditions NB128BITBLOCKS raw blocks per output block with AES-CBC-MAC.

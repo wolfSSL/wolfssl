@@ -38,6 +38,8 @@ int test_wc_ecc_get_generator(void);
 int test_wc_ecc_size(void);
 int test_wc_ecc_params(void);
 int test_wc_ecc_signVerify_hash(void);
+int test_wc_ecc_cracen_hash_truncation(void);
+int test_wc_ecc_cracen_blind_k(void);
 int test_wc_ecc_deterministic_hash_type(void);
 int test_wc_ecc_shared_secret(void);
 int test_wc_ecc_order_wider_than_field(void);
@@ -115,6 +117,8 @@ int test_wc_ecc_fp_cache_curve_binding(void);
     TEST_DECL_GROUP("ecc", test_wc_ecc_size),                           \
     TEST_DECL_GROUP("ecc", test_wc_ecc_params),                         \
     TEST_DECL_GROUP("ecc", test_wc_ecc_signVerify_hash),                \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_cracen_hash_truncation),         \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_cracen_blind_k),                 \
     TEST_DECL_GROUP("ecc", test_wc_ecc_deterministic_hash_type),        \
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret),                  \
     TEST_DECL_GROUP("ecc", test_wc_ecc_order_wider_than_field),         \

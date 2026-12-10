@@ -33,6 +33,9 @@
 #ifdef WOLF_CRYPTO_CB
     #include <wolfssl/wolfcrypt/cryptocb.h>
 #endif
+#ifdef WOLFSSL_NRF54L_CRACEN
+    #include <wolfssl/wolfcrypt/port/nordic/cracen_cryptocb.h>
+#endif
 #include <tests/api/api.h>
 #include <tests/api/test_ed25519.h>
 
@@ -75,6 +78,71 @@ int test_wc_ed25519_make_key(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_ed25519_make_key */
+
+/* A key's private pool must supply CRACEN's SHA-512 scratch even when there
+ * is no global pool or native allocator to fall back to. */
+int test_wc_ed25519_cracen_heap(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_NRF54L_CRACEN) && defined(WOLFSSL_CRACEN_PK) && \
+    defined(WOLFSSL_CRACEN_HOST_EMULATE) && defined(WOLFSSL_SMALL_STACK) && \
+    defined(WOLFSSL_STATIC_MEMORY) && defined(WOLFSSL_NO_MALLOC) && \
+    defined(HAVE_ED25519) && defined(HAVE_ED25519_MAKE_KEY) && \
+    defined(HAVE_ED25519_SIGN) && defined(HAVE_ED25519_VERIFY) && \
+    !defined(WC_NO_RNG)
+    static byte pool[64 * 1024];
+    static const byte msg[] = "CRACEN key heap";
+    WOLFSSL_HEAP_HINT* heap = NULL;
+    void* globalHeap;
+    ed25519_key key;
+    WC_RNG rng;
+    byte pub[ED25519_PUB_KEY_SIZE];
+    byte sig[ED25519_SIG_SIZE];
+    word32 sigLen = (word32)sizeof(sig);
+    int verify = 0;
+    int registered;
+#ifndef WOLFSSL_STATIC_MEMORY_LEAN
+    WOLFSSL_MEM_STATS stats;
+#endif
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    globalHeap = wolfSSL_SetGlobalHeapHint(NULL);
+    ExpectIntEQ(wc_LoadStaticMemory(&heap, pool, sizeof(pool),
+        WOLFMEM_GENERAL, 1), 0);
+    registered = wc_CryptoCb_IsDeviceRegistered(WOLFSSL_CRACEN_DEVID);
+    if (!registered) {
+        ExpectIntEQ(wc_CracenInit(), 0);
+    }
+    ExpectIntEQ(wc_CracenPkReady(), 1);
+    ExpectIntEQ(wc_InitRng_ex(&rng, heap, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_ed25519_init_ex(&key, heap, WOLFSSL_CRACEN_DEVID), 0);
+
+    ExpectIntEQ(wc_ed25519_make_key(&rng, ED25519_KEY_SIZE, &key), 0);
+    ExpectIntEQ(wc_ed25519_make_public(&key, pub, sizeof(pub)), 0);
+    ExpectBufEQ(pub, key.p, sizeof(pub));
+    ExpectIntEQ(wc_ed25519_sign_msg(msg, sizeof(msg), sig, &sigLen, &key), 0);
+    ExpectIntEQ(sigLen, ED25519_SIG_SIZE);
+    ExpectIntEQ(wc_ed25519_verify_msg(sig, sigLen, msg, sizeof(msg), &verify,
+        &key), 0);
+    ExpectIntEQ(verify, 1);
+
+    wc_ed25519_free(&key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#ifndef WOLFSSL_STATIC_MEMORY_LEAN
+    if (heap != NULL) {
+        DoExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &stats), 1);
+        DoExpectIntEQ(stats.curAlloc, 0);
+    }
+#endif
+    if (!registered) {
+        wc_CracenCleanup();
+    }
+    wolfSSL_SetGlobalHeapHint(globalHeap);
+    wc_UnloadStaticMemory(heap);
+#endif
+    return EXPECT_RESULT();
+}
 
 /*
  * Testing wc_ed25519_init()
