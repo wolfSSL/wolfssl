@@ -6885,11 +6885,26 @@ static wc_test_ret_t sha_large_hash_test(wc_Sha* sha)
 #ifndef NO_UNALIGNED_MEMORY_TEST
     /* Unaligned memory access test */
     for (i = 1; i < 16; i++) {
-        ret = wc_ShaUpdate(sha, (byte*)large_input + i,
-            (word32)sizeof(large_input) - (word32)i);
+        byte hashU[WC_SHA_DIGEST_SIZE];
+        word32 n = (word32)sizeof(large_input) - 16;
+        int j;
+        for (j = 0; j < (int)sizeof(large_input); j++)
+            large_input[j] = (byte)(j & 0xFF);
+        ret = wc_ShaUpdate(sha, (byte*)large_input + i, 7);
+        if (ret == 0)
+            ret = wc_ShaUpdate(sha, (byte*)large_input + i + 7, n - 7);
+        if (ret == 0)
+            ret = wc_ShaFinal(sha, hashU);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
-        ret = wc_ShaFinal(sha, hash);
+        XMEMMOVE(large_input, large_input + i, n);
+        ret = wc_ShaUpdate(sha, (byte*)large_input, n);
+        if (ret == 0)
+            ret = wc_ShaFinal(sha, hash);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+        if (XMEMCMP(hash, hashU, WC_SHA_DIGEST_SIZE) != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), exit);
     }
 #endif
 exit:
@@ -7727,6 +7742,119 @@ exit:
 
     return ret;
 }
+
+#ifndef NO_WOLFSSL_SHA256_INTERLEAVE
+/* Copy after more than one block, then drive both contexts independently. */
+static wc_test_ret_t sha224_copy_update_test(wc_Sha224* sha,
+    wc_Sha224* shaCopy)
+{
+    wc_test_ret_t ret = 0;
+    byte hash[WC_SHA224_DIGEST_SIZE];
+    byte expectA[WC_SHA224_DIGEST_SIZE];
+    byte expectB[WC_SHA224_DIGEST_SIZE];
+    byte expectS[WC_SHA224_DIGEST_SIZE];
+    byte msg[WC_SHA224_BLOCK_SIZE + WC_SHA224_BLOCK_SIZE / 2];
+    const byte tailA[] = "original";
+    const byte tailB[] = "copy";
+    word32 tailASz = (word32)sizeof(tailA) - 1;
+    word32 tailBSz = (word32)sizeof(tailB) - 1;
+    int i;
+
+    for (i = 0; i < (int)sizeof(msg); i++)
+        msg[i] = (byte)i;
+
+    ret = wc_InitSha224_ex(sha, HEAP_HINT, devId);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_InitSha224_ex(shaCopy, HEAP_HINT, devId);
+    if (ret != 0) {
+        wc_Sha224Free(sha);
+        return WC_TEST_RET_ENC_EC(ret);
+    }
+
+    /* Reference digests of msg || tailA, msg || tailB and tailA alone. */
+    ret = wc_Sha224Update(sha, msg, (word32)sizeof(msg));
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, expectA);
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, msg, (word32)sizeof(msg));
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailB, tailBSz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, expectB);
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, expectS);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+
+    /* Copy, update both, then finalize both. */
+    ret = wc_Sha224Update(sha, msg, (word32)sizeof(msg));
+    if (ret == 0)
+        ret = wc_Sha224Copy(sha, shaCopy);
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Update(shaCopy, tailB, tailBSz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectA, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+    ret = wc_Sha224Final(shaCopy, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectB, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+    /* Copy, then finish the original before touching the copy. */
+    ret = wc_Sha224Update(sha, msg, (word32)sizeof(msg));
+    if (ret == 0)
+        ret = wc_Sha224Copy(sha, shaCopy);
+    if (ret == 0)
+        ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectA, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+    ret = wc_Sha224Update(shaCopy, tailB, tailBSz);
+    if (ret == 0)
+        ret = wc_Sha224Final(shaCopy, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectB, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+    /* Message that fits in the block buffer: finalizing the original resets
+     * its buffer, which must not change the copy's digest. */
+    ret = wc_Sha224Update(sha, tailA, tailASz);
+    if (ret == 0)
+        ret = wc_Sha224Copy(sha, shaCopy);
+    if (ret == 0)
+        ret = wc_Sha224Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectS, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+    ret = wc_Sha224Final(shaCopy, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, expectS, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+exit:
+    wc_Sha224Free(sha);
+    wc_Sha224Free(shaCopy);
+
+    return ret;
+}
+#endif /* !NO_WOLFSSL_SHA256_INTERLEAVE */
 #endif /* !HAVE_SELFTEST && (!HAVE_FIPS || FIPS_VERSION_GE(7, 0)) */
 
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
@@ -7796,6 +7924,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha224_test(void)
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7, 0))
     if ((ret = sha224_copy_test(&sha, &shaCopy)) != 0)
         return ret;
+# ifndef NO_WOLFSSL_SHA256_INTERLEAVE
+    if ((ret = sha224_copy_update_test(&sha, &shaCopy)) != 0)
+        return ret;
+# endif
 #endif
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
     !defined(HAVE_SELFTEST)
@@ -7991,11 +8123,26 @@ static wc_test_ret_t sha256_large_hash_test(wc_Sha256* sha)
 #ifndef NO_UNALIGNED_MEMORY_TEST
     /* Unaligned memory access test */
     for (i = 1; i < 16; i++) {
-        ret = wc_Sha256Update(sha, (byte*)large_input + i,
-            LARGE_HASH_TEST_INPUT_SZ - (word32)i);
+        byte hashU[WC_SHA256_DIGEST_SIZE];
+        word32 n = LARGE_HASH_TEST_INPUT_SZ - 16;
+        int j;
+        for (j = 0; j < LARGE_HASH_TEST_INPUT_SZ; j++)
+            large_input[j] = (byte)(j & 0xFF);
+        ret = wc_Sha256Update(sha, (byte*)large_input + i, 7);
+        if (ret == 0)
+            ret = wc_Sha256Update(sha, (byte*)large_input + i + 7, n - 7);
+        if (ret == 0)
+            ret = wc_Sha256Final(sha, hashU);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
-        ret = wc_Sha256Final(sha, hash);
+        XMEMMOVE(large_input, large_input + i, n);
+        ret = wc_Sha256Update(sha, (byte*)large_input, n);
+        if (ret == 0)
+            ret = wc_Sha256Final(sha, hash);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+        if (XMEMCMP(hash, hashU, WC_SHA256_DIGEST_SIZE) != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), exit);
     }
 #endif
 exit:

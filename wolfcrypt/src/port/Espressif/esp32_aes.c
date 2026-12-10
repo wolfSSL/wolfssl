@@ -45,6 +45,15 @@
 /* breadcrumb tag text for ESP_LOG() */
 static const char* TAG = "wolf_hw_aes";
 
+#if defined(WOLFSSL_ESP32_IDF_AES_LOCK)
+    #if defined(SOC_AES_GDMA)
+        #define ESP_AES_IDF_LOCK()    esp_crypto_sha_aes_lock_acquire()
+        #define ESP_AES_IDF_UNLOCK()  esp_crypto_sha_aes_lock_release()
+    #else
+        #define ESP_AES_IDF_LOCK()    esp_crypto_dma_lock_acquire()
+        #define ESP_AES_IDF_UNLOCK()  esp_crypto_dma_lock_release()
+    #endif
+#else
 /* mutex */
 static wolfSSL_Mutex aes_mutex;
 
@@ -53,6 +62,7 @@ static wolfSSL_Mutex aes_mutex;
 
 /* keep track as to whether esp aes is initialized */
 static int espaes_CryptHwMutexInit = 0;
+#endif
 
 #if defined(WOLFSSL_HW_METRICS)
     static unsigned long esp_aes_unsupported_length_usage_ct = 0;
@@ -70,6 +80,9 @@ static int esp_aes_hw_InUse(void)
 
     ESP_LOGV(TAG, "enter esp_aes_hw_InUse");
 
+#if defined(WOLFSSL_ESP32_IDF_AES_LOCK)
+    ESP_AES_IDF_LOCK();
+#else
     if (espaes_CryptHwMutexInit == 0) {
         ret = esp_CryptHwMutexInit(&aes_mutex);
         if (ret == ESP_OK) {
@@ -100,7 +113,7 @@ static int esp_aes_hw_InUse(void)
     else {
         ESP_LOGE(TAG, "aes engine lock failed.");
     }
-
+#endif /* WOLFSSL_ESP32_IDF_AES_LOCK */
 
     if (ret == ESP_OK) {
         /* Enable AES hardware */
@@ -139,7 +152,11 @@ static void esp_aes_hw_Leave( void )
     periph_module_disable(PERIPH_AES_MODULE);
 
     /* unlock */
+#if defined(WOLFSSL_ESP32_IDF_AES_LOCK)
+    ESP_AES_IDF_UNLOCK();
+#else
     esp_CryptHwMutexUnLock(&aes_mutex);
+#endif
 
     ESP_LOGV(TAG, "leave esp_aes_hw_Leave");
 } /* esp_aes_hw_Leave */
