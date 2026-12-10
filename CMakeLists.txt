@@ -1718,6 +1718,12 @@ if(WOLFSSL_AESGCM)
     endif()
 
     list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_AESGCM")
+
+    # EVP_CipherUpdate() needs streaming to output data as it goes
+    if(WOLFSSL_OPENSSLEXTRA AND NOT WOLFSSL_FIPS AND NOT WOLFSSL_CAAM AND
+       NOT WOLFSSL_XILINX)
+        list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_AESGCM_STREAM")
+    endif()
 endif()
 
 if(WOLFSSL_QUIC)

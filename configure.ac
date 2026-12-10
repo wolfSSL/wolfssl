@@ -14154,6 +14154,18 @@ if test "$ENABLED_AESXTS" = "yes"
 then
     AM_CCASFLAGS="$AM_CCASFLAGS -DWOLFSSL_AES_XTS"
 fi
+# EVP_CipherUpdate() needs AES-GCM streaming to output data as it goes. Without
+# it EVP_CipherFinal() outputs the whole message. The fixed size AES context of
+# mcapi has no room for the streaming state.
+if test "$ENABLED_OPENSSLEXTRA" = "yes" && test "$enable_aesgcm_stream" = "" &&
+   test "$ENABLED_AESGCM" != "no" && test "$ENABLED_FIPS" = "no" &&
+   test "$ENABLED_SELFTEST" = "no" && test "$ENABLED_CRYPTOCB_ONLY" != "yes" &&
+   test "$ENABLED_AFALG" = "no" && test "$ENABLED_DEVCRYPTO" = "no" &&
+   test "$ENABLED_CAAM" = "no" && test "$ENABLED_XILINX" = "no" &&
+   test "$ENABLED_MCAPI" = "no" && test "$HAVE_AESGCM_PORT" != "yes"
+then
+    ENABLED_AESGCM_STREAM=yes
+fi
 if test "$ENABLED_AESGCM_STREAM" != "no"
 then
     if test "$ENABLED_AESGCM" = "no"
