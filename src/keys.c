@@ -3793,7 +3793,7 @@ int SetKeysSide(WOLFSSL* ssl, enum encrypt_side side)
 
 
 /* TLS can call too */
-int StoreKeys(WOLFSSL* ssl, const byte* keyData, int side)
+void StoreKeys(WOLFSSL* ssl, const byte* keyData, int side)
 {
     size_t sz;
     int i = 0;
@@ -3880,7 +3880,7 @@ int StoreKeys(WOLFSSL* ssl, const byte* keyData, int side)
         }
 #endif /* HAVE_AEAD */
 
-        return 0;
+        return;
     }
 #endif /* WOLFSSL_MULTICAST */
 
@@ -3959,8 +3959,6 @@ int StoreKeys(WOLFSSL* ssl, const byte* keyData, int side)
         XMEMSET(keys->aead_exp_IV, 0, AEAD_MAX_EXP_SZ);
     }
 #endif
-
-    return 0;
 }
 
 #if !defined(NO_OLD_TLS) || defined(HAVE_EXTENDED_MASTER)
@@ -4067,7 +4065,7 @@ int DeriveKeys(WOLFSSL* ssl)
         }
 
         if (ret == 0)
-            ret = StoreKeys(ssl, keyData, PROVISION_CLIENT_SERVER);
+            StoreKeys(ssl, keyData, PROVISION_CLIENT_SERVER);
     }
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
