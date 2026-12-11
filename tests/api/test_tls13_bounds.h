@@ -24,9 +24,12 @@
 
 #include <tests/api/api_decl.h>
 
+int test_tls13_ch_legacy_version_below_ssl3(void);
 int test_tls13_ch_legacy_version_is_tls13(void);
 int test_tls13_ch_legacy_version_major_above_ssl3(void);
 int test_tls13_ch_legacy_version_below_tls12(void);
+int test_tls13_ch_legacy_downgrade_below_min(void);
+int test_tls13_ch_legacy_downgrade_major_above(void);
 int test_tls13_sh_legacy_version_below_tls12(void);
 int test_tls13_sh_legacy_version_major_mismatch(void);
 int test_tls13_server_cert_fragment_want_write(void);
@@ -42,9 +45,12 @@ int test_tls13_mutual_auth_rsa(void);
 int test_tls13_ffdhe_pms_too_small(void);
 
 #define TEST_TLS13_BOUNDS_DECLS                                             \
+    TEST_DECL_GROUP("tls13", test_tls13_ch_legacy_version_below_ssl3),      \
     TEST_DECL_GROUP("tls13", test_tls13_ch_legacy_version_is_tls13),        \
     TEST_DECL_GROUP("tls13", test_tls13_ch_legacy_version_major_above_ssl3),\
     TEST_DECL_GROUP("tls13", test_tls13_ch_legacy_version_below_tls12),     \
+    TEST_DECL_GROUP("tls13", test_tls13_ch_legacy_downgrade_below_min),     \
+    TEST_DECL_GROUP("tls13", test_tls13_ch_legacy_downgrade_major_above),   \
     TEST_DECL_GROUP("tls13", test_tls13_sh_legacy_version_below_tls12),     \
     TEST_DECL_GROUP("tls13", test_tls13_sh_legacy_version_major_mismatch),  \
     TEST_DECL_GROUP("tls13", test_tls13_server_cert_fragment_want_write),   \

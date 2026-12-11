@@ -157,6 +157,9 @@ int test_dtls13_update_keys_want_write(void);
 int test_dtls13_hrr_bad_major(void);
 int test_dtls13_hrr_bogus_minor(void);
 int test_dtls13_hrr_future_minor(void);
+int test_dtls13_ch_legacy_dtls_above_12(void);
+int test_dtls13_ch_legacy_below_ssl3(void);
+int test_dtls13_ch_legacy_non_dtls_major(void);
 
 #define TEST_DTLS13_DECLS                                                      \
     TEST_DECL_GROUP("dtls13", test_dtls13_bad_epoch_ch),                       \
@@ -283,6 +286,9 @@ int test_dtls13_hrr_future_minor(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_update_keys_want_write),            \
     TEST_DECL_GROUP("dtls13", test_dtls13_hrr_bad_major),                     \
     TEST_DECL_GROUP("dtls13", test_dtls13_hrr_bogus_minor),                   \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_legacy_dtls_above_12),           \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_legacy_below_ssl3),              \
+    TEST_DECL_GROUP("dtls13", test_dtls13_ch_legacy_non_dtls_major),          \
     TEST_DECL_GROUP("dtls13", test_dtls13_hrr_future_minor)
 
 #endif /* TESTS_API_DTLS13_H */

@@ -154,6 +154,60 @@ static int test_tls13b_ch_legacy_version(byte major, byte minor, int expErr)
     return EXPECT_RESULT();
 }
 
+/* Same as test_tls13b_ch_legacy_version, but replays the rewritten
+ * ClientHello to a downgrade-allowed server (the v23 method negotiates down
+ * to its configured minimum protocol) whose minimum protocol is minProto.
+ * That reaches the minDowngrade decision at tls13.c:8435, which the
+ * TLS-1.3-only server vectors never evaluate: those are refused at the
+ * downgrade-allowed check at :8429 first. */
+static int test_tls13b_ch_legacy_version_min(byte major, byte minor,
+    int minProto, int expErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte ch[TLS13B_CH_BUF_SZ];
+    int ch_sz = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfSSLv23_server_method), 0);
+
+    if (minProto != 0) {
+        ExpectIntEQ(wolfSSL_set_min_proto_version(ssl_s, minProto),
+            WOLFSSL_SUCCESS);
+    }
+
+    /* Client emits the ClientHello and then blocks on the reply. */
+    ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(test_tls13b_take_record(&test_ctx, 0, ch, (int)sizeof(ch),
+        &ch_sz), 0);
+    ExpectIntEQ(test_tls13b_set_legacy_version(ch, ch_sz, client_hello,
+        major, minor), 0);
+
+    test_memio_clear_buffer(&test_ctx, 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)ch,
+            ch_sz), 0);
+    }
+
+    ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        expErr);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+
 /* Run a TLS 1.3 handshake up to the server's first flight, rewrite the
  * ServerHello's legacy_version to major.minor, feed the client that single
  * record and require the given error.
@@ -506,6 +560,22 @@ int test_tls13_ch_legacy_version_is_tls13(void)
 #endif
 }
 
+/* tls13.c:8365 cond 0 true row - "args->pv.major < SSLv3_MAJOR". A legacy
+ * major below 3 is rejected before any protocol-specific handling. */
+int test_tls13_ch_legacy_version_below_ssl3(void)
+{
+#if defined(WOLFSSL_TLS13) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12)
+    return test_tls13b_ch_legacy_version(SSLv3_MAJOR - 1, TLSv1_2_MINOR,
+        WC_NO_ERR_TRACE(VERSION_ERROR));
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
 /* tls13.c:7645 cond 0 false row, and tls13.c:7652 cond 0 true row.
  * A legacy_version major of 4 is > SSLv3_MAJOR, so :7645 short-circuits false
  * on its first operand and :7652's first operand is true on its own. The
@@ -538,6 +608,48 @@ int test_tls13_ch_legacy_version_below_tls12(void)
     !defined(WOLFSSL_NO_TLS12)
     return test_tls13b_ch_legacy_version(SSLv3_MAJOR, TLSv1_MINOR,
         WC_NO_ERR_TRACE(VERSION_ERROR));
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* tls13.c:8435 cond 0/cond 1 true row - the minDowngrade gate for a TLS
+ * (non-DTLS) ClientHello. A legacy_version of 0x0301 forces the downgrade
+ * path at :8403; the v23 server allows downgrade (:8429 passes) and its
+ * minimum protocol is TLS 1.2, so :8435's "minor < minDowngrade" operand is
+ * true and the hello is refused with VERSION_ERROR. The existing vectors all
+ * use a TLS-1.3-only server, which is refused at :8429 before :8435 is ever
+ * evaluated. */
+int test_tls13_ch_legacy_downgrade_below_min(void)
+{
+#if defined(WOLFSSL_TLS13) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12)
+    return test_tls13b_ch_legacy_version_min(SSLv3_MAJOR, TLSv1_MINOR,
+        TLS1_2_VERSION, WC_NO_ERR_TRACE(VERSION_ERROR));
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* tls13.c:8435 cond 1 false row (cond 0 true). A legacy_version major of 4
+ * takes the :8395 branch, which rewrites the version to 0x0303 and flags the
+ * downgrade; with the server's minimum protocol at TLS 1.2 the rewritten
+ * minor (3) is not below minDowngrade, so :8435 passes and the hello is
+ * handed to the TLS 1.2 ClientHello handler, which takes it far enough for
+ * the server to queue its first flight. This vector pins the cond 1 false
+ * row; the partner above pins the cond 1 true row. */
+int test_tls13_ch_legacy_downgrade_major_above(void)
+{
+#if defined(WOLFSSL_TLS13) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12)
+    return test_tls13b_ch_legacy_version_min(SSLv3_MAJOR + 1,
+        TLSv1_2_MINOR, TLS1_2_VERSION, WOLFSSL_ERROR_WANT_READ);
 #else
     return TEST_SKIPPED;
 #endif
