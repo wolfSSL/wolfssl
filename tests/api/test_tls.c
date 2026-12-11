@@ -4871,6 +4871,113 @@ int test_tls_clear_resets_psk_flags(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    ((!defined(NO_PSK) && \
+      defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256)) || \
+     defined(BUILD_TLS_DH_anon_WITH_AES_128_CBC_SHA))
+/* Put a genuine server Certificate behind the ServerHello of a suite that
+ * sends none, and expect the client to refuse it. */
+static int test_tls12_server_cert_no_cert_suite_ex(const char* suite, int psk)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char cert[8192];
+    int certSz = 0;
+    const char* msg = NULL;
+    int msgSz = 0;
+    int i;
+
+    /* Copy the Certificate record out of an ordinary server flight */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), 1);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    for (i = 0; test_memio_get_message(&test_ctx, 1, &msg, &msgSz, i) == 0;
+            i++) {
+        if (msgSz > RECORD_HEADER_SZ && msg[RECORD_HEADER_SZ] == certificate) {
+            certSz = (int)sizeof(cert);
+            ExpectIntEQ(test_memio_copy_message(&test_ctx, 1, cert, &certSz,
+                            i), 0);
+        }
+    }
+    ExpectIntGT(certSz, 0);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    if (psk) {
+#if !defined(NO_PSK) && defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256)
+        wolfSSL_CTX_set_psk_client_callback(ctx_c, test_clear_psk_client_cb);
+        wolfSSL_CTX_set_psk_server_callback(ctx_s, test_clear_psk_server_cb);
+#endif
+    }
+    else {
+#ifdef BUILD_TLS_DH_anon_WITH_AES_128_CBC_SHA
+        ExpectIntEQ(wolfSSL_CTX_allow_anon_cipher(ctx_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_allow_anon_cipher(ctx_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_SetTmpDH_file(ctx_s, dhParamFile,
+                        CERT_FILETYPE), WOLFSSL_SUCCESS);
+#endif
+    }
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_c, suite), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_s, suite), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), 1);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    for (i = 0; test_memio_get_message(&test_ctx, 1, &msg, &msgSz, i) == 0;
+            i++) {
+        ExpectFalse(msgSz > RECORD_HEADER_SZ &&
+                    msg[RECORD_HEADER_SZ] == certificate);
+    }
+    /* i is now the message count, the index of the injected record */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, cert, certSz), 0);
+    ExpectIntEQ(test_memio_move_message(&test_ctx, 1, i, 1), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls12_server_cert_no_cert_suite(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+#if !defined(NO_PSK) && defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256)
+    ExpectIntEQ(test_tls12_server_cert_no_cert_suite_ex(
+                    "ECDHE-PSK-AES128-GCM-SHA256", 1), TEST_SUCCESS);
+#endif
+#ifdef BUILD_TLS_DH_anon_WITH_AES_128_CBC_SHA
+    ExpectIntEQ(test_tls12_server_cert_no_cert_suite_ex("ADH-AES128-SHA", 0),
+                TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /* wolfSSL_get_session() hands the application a pointer without taking a
  * reference, so a server reusing the object must not free the session out
  * from under it. */

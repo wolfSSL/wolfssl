@@ -68,6 +68,7 @@ int test_tls12_etm_failed_resumption(void);
 int test_tls12_resume_ticket_wrong_suite(void);
 int test_tls12_clear_resets_options(void);
 int test_tls_clear_resets_psk_flags(void);
+int test_tls12_server_cert_no_cert_suite(void);
 int test_tls12_clear_keeps_borrowed_session(void);
 int test_tls13_psk_clear_restores_verify_peer(void);
 int test_tls12_ticket_declined_no_id_resumption(void);
@@ -194,6 +195,7 @@ int test_tls_unset_fd_no_stdin_io(void);
         TEST_DECL_GROUP("tls", test_tls12_resume_ticket_wrong_suite),          \
         TEST_DECL_GROUP("tls", test_tls12_clear_resets_options),               \
         TEST_DECL_GROUP("tls", test_tls_clear_resets_psk_flags),               \
+        TEST_DECL_GROUP("tls", test_tls12_server_cert_no_cert_suite),          \
         TEST_DECL_GROUP("tls", test_tls12_clear_keeps_borrowed_session),       \
         TEST_DECL_GROUP("tls", test_tls13_psk_clear_restores_verify_peer),     \
         TEST_DECL_GROUP("tls", test_tls12_ticket_declined_no_id_resumption),   \
