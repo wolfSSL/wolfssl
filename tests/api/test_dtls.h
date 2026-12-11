@@ -149,6 +149,7 @@ int test_dtls_msg_from_other_peer(void);
 int test_dtls_ipv6_check(void);
 int test_dtls_no_extensions(void);
 int test_dtls_1_0_hvr_downgrade(void);
+int test_dtls12_hello_verify_request_out_of_order(void);
 int test_dtls_downgrade_scr_server(void);
 int test_dtls_downgrade_scr(void);
 int test_dtls_client_hello_timeout_downgrade(void);
@@ -321,6 +322,7 @@ int test_dtls_no_cookie_ch_pause(WOLFSSL* ssl, void* ctx);
         TEST_DECL_GROUP("dtls", test_dtls_ipv6_check),                         \
         TEST_DECL_GROUP("dtls", test_dtls_no_extensions),                      \
         TEST_DECL_GROUP("dtls", test_dtls_1_0_hvr_downgrade),                  \
+        TEST_DECL_GROUP("dtls", test_dtls12_hello_verify_request_out_of_order), \
         TEST_DECL_GROUP("dtls", test_dtls_downgrade_scr_server),               \
         TEST_DECL_GROUP("dtls", test_dtls_downgrade_scr),                      \
         TEST_DECL_GROUP("dtls", test_dtls_client_hello_timeout_downgrade),     \

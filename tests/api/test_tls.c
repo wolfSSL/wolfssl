@@ -243,6 +243,154 @@ int test_tls12_early_server_ccs(void)
     return EXPECT_RESULT();
 }
 
+/* A TLS client refuses a HelloVerifyRequest ahead of and after ServerHello */
+int test_tls12_hello_verify_request_out_of_order(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+    const byte hvr[] = {
+        0x16, 0x03, 0x03, 0x00, 0x07, /* handshake record */
+        0x03, 0x00, 0x00, 0x03, /* HelloVerifyRequest */
+        0xfe, 0xfd, /* server version */
+        0x00, /* cookie length */
+    };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int pos;
+
+    for (pos = 0; pos < 2; pos++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+        /* Put the record first, or right behind the ServerHello */
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+            (const char*)hvr, sizeof(hvr)), 0);
+        ExpectIntEQ(test_memio_move_message(&test_ctx, 1,
+            test_ctx.c_msg_count - 1, pos), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+            WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+    }
+
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+/* Send a record to the client before the server's first flight. Expect it to
+ * be ignored when expectErr is 0, otherwise expect that error. */
+static int test_early_hello_request_ex(method_provider method_c,
+    method_provider method_s, const byte* msg, int msgSz, int expectErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int flightSz = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    method_c, method_s), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    flightSz = test_ctx.s_len;
+
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, (const char*)msg,
+                    msgSz), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    if (expectErr == 0) {
+        /* No reply, no state, and the handshake still completes */
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_ctx.c_len, 0);
+        ExpectIntEQ(test_ctx.s_len, flightSz);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (ssl_c != NULL) {
+            ExpectIntEQ(ssl_c->msgsReceived.got_hello_request, 0);
+        }
+    }
+    else {
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), expectErr);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A client ignores an empty HelloRequest before its first handshake is done,
+ * and a server still refuses one. */
+int test_tls12_early_hello_request(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+    static const byte hr[] = {
+        0x16, 0x03, 0x03, 0x00, 0x04, /* handshake record */
+        0x00, 0x00, 0x00, 0x00, /* empty HelloRequest */
+    };
+    static const byte hrBody[] = {
+        0x16, 0x03, 0x03, 0x00, 0x05, /* handshake record */
+        0x00, 0x00, 0x00, 0x01, 0x00, /* HelloRequest with a body */
+    };
+#ifdef WOLFSSL_DTLS
+    static const byte dtlsHr[] = {
+        0x16, 0xfe, 0xfd, /* handshake record */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, /* epoch, sequence */
+        0x00, 0x0c, /* length */
+        0x00, 0x00, 0x00, 0x00, /* empty HelloRequest */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* seq, fragment */
+    };
+#endif
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    ExpectIntEQ(test_early_hello_request_ex(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, hr, (int)sizeof(hr), 0), TEST_SUCCESS);
+    ExpectIntEQ(test_early_hello_request_ex(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, hrBody, (int)sizeof(hrBody),
+        WC_NO_ERR_TRACE(BUFFER_ERROR)), TEST_SUCCESS);
+#ifdef WOLFSSL_DTLS
+    ExpectIntEQ(test_early_hello_request_ex(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method, dtlsHr, (int)sizeof(dtlsHr), 0),
+        TEST_SUCCESS);
+#endif
+
+    /* A HelloRequest ahead of the ClientHello */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)hr,
+                    (int)sizeof(hr)), 0);
+    ExpectIntEQ(test_memio_move_message(&test_ctx, 0,
+                    test_ctx.s_msg_count - 1, 0), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(SIDE_ERROR));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls13_unexpected_ccs(void)
 {
     EXPECT_DECLS;
@@ -4867,6 +5015,204 @@ int test_tls_clear_resets_psk_flags(void)
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    ((!defined(NO_PSK) && \
+      defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256)) || \
+     defined(BUILD_TLS_DH_anon_WITH_AES_128_CBC_SHA))
+/* Put a genuine server Certificate behind the ServerHello of a suite that
+ * sends none, and expect the client to refuse it. */
+static int test_tls12_server_cert_no_cert_suite_ex(const char* suite, int psk)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    char cert[8192];
+    int certSz = 0;
+    const char* msg = NULL;
+    int msgSz = 0;
+    int i;
+
+    /* Copy the Certificate record out of an ordinary server flight */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), 1);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    for (i = 0; test_memio_get_message(&test_ctx, 1, &msg, &msgSz, i) == 0;
+            i++) {
+        if (msgSz > RECORD_HEADER_SZ && msg[RECORD_HEADER_SZ] == certificate) {
+            certSz = (int)sizeof(cert);
+            ExpectIntEQ(test_memio_copy_message(&test_ctx, 1, cert, &certSz,
+                            i), 0);
+        }
+    }
+    ExpectIntGT(certSz, 0);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    if (psk) {
+#if !defined(NO_PSK) && defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256)
+        wolfSSL_CTX_set_psk_client_callback(ctx_c, test_clear_psk_client_cb);
+        wolfSSL_CTX_set_psk_server_callback(ctx_s, test_clear_psk_server_cb);
+#endif
+    }
+    else {
+#ifdef BUILD_TLS_DH_anon_WITH_AES_128_CBC_SHA
+        ExpectIntEQ(wolfSSL_CTX_allow_anon_cipher(ctx_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_allow_anon_cipher(ctx_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_SetTmpDH_file(ctx_s, dhParamFile,
+                        CERT_FILETYPE), WOLFSSL_SUCCESS);
+#endif
+    }
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_c, suite), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_s, suite), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), 1);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    for (i = 0; test_memio_get_message(&test_ctx, 1, &msg, &msgSz, i) == 0;
+            i++) {
+        ExpectFalse(msgSz > RECORD_HEADER_SZ &&
+                    msg[RECORD_HEADER_SZ] == certificate);
+    }
+    /* i is now the message count, the index of the injected record */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 1, cert, certSz), 0);
+    ExpectIntEQ(test_memio_move_message(&test_ctx, 1, i, 1), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_tls12_server_cert_no_cert_suite(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+#if !defined(NO_PSK) && defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256)
+    ExpectIntEQ(test_tls12_server_cert_no_cert_suite_ex(
+                    "ECDHE-PSK-AES128-GCM-SHA256", 1), TEST_SUCCESS);
+#endif
+#ifdef BUILD_TLS_DH_anon_WITH_AES_128_CBC_SHA
+    ExpectIntEQ(test_tls12_server_cert_no_cert_suite_ex("ADH-AES128-SHA", 0),
+                TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The server takes a client Certificate or ClientKeyExchange only in a full
+ * handshake, after it has sent ServerHelloDone. */
+int test_tls12_client_flight_state(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE)
+    static const byte cke[] = {
+        0x16, 0x03, 0x03, 0x00, 0x06, /* handshake record */
+        0x10, 0x00, 0x00, 0x02, 0x01, 0x04 /* ClientKeyExchange */
+    };
+    static const byte cert[] = {
+        0x16, 0x03, 0x03, 0x00, 0x07, /* handshake record */
+        0x0b, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00 /* empty Certificate */
+    };
+    static const struct {
+        int isCert;
+        int resume;
+        int afterFlight;
+    } cases[] = {
+        { 0, 0, 0 }, /* behind the ClientHello of a full handshake */
+        { 1, 0, 0 },
+        { 0, 1, 0 }, /* behind the ClientHello of a resumption */
+        { 0, 1, 1 }, /* after the server's abbreviated flight */
+        { 1, 1, 1 },
+    };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    const byte* msg;
+    int msgSz;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        msg = cases[i].isCert ? cert : cke;
+        msgSz = cases[i].isCert ? (int)sizeof(cert) : (int)sizeof(cke);
+
+        if (cases[i].resume) {
+            /* A new session each time, the fatal alert invalidates it */
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method),
+                0);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
+        }
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        if (cases[i].resume) {
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        if (cases[i].afterFlight) {
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                (const char*)msg, msgSz), 0);
+        }
+        else {
+            /* Both records are buffered before the server replies */
+            ExpectIntEQ(wolfSSL_inject(ssl_s, test_ctx.s_buff, test_ctx.s_len),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_inject(ssl_s, msg, msgSz), WOLFSSL_SUCCESS);
+            test_memio_clear_buffer(&test_ctx, 0);
+        }
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+            WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_SESSION_free(sess);
+        sess = NULL;
+    }
+
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }
