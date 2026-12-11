@@ -3216,10 +3216,6 @@ static int cm_check_chain_ca_dates(WOLFSSL_CERT_MANAGER* cm, Signer* ca,
         }
         if (ca->selfSigned)
             break;
-        /* Stop after the issuer this caller supplied. Other entries do
-         * not end the walk. */
-        if (entry != NULL && entry->linkOnly)
-            break;
         /* A handshake certificate for this key was verified by a different
          * issuer. Follow that issuer, not the cached certificate's. */
         if (entry != NULL && entry->haveIssuer) {
@@ -3329,7 +3325,6 @@ int wolfssl_local_SetChainCAValidity(WOLFSSL_CERT_MANAGER* cm,
         }
         else if (XMEMCMP(signer->validity, validity,
                 sizeof(*validity)) != 0) {
-            WOLFSSL_MSG("Updating dates of cached chain CA");
             XMEMCPY(signer->validity, validity, sizeof(*validity));
         }
     }
@@ -3469,10 +3464,12 @@ static int cm_store_chain_ca_renewal(WOLFSSL_CERT_MANAGER* cm,
         return retype ? 0 : ASN_NO_SIGNER_E;
     }
     if (signer->type != WOLFSSL_CHAIN_CA) {
-        /* The requested type is a chain CA. Keep a trust anchor or a
-         * user intermediate only when this is not that request. */
+        /* A renewal stores dates only on a chain CA. An explicit load
+         * may also replace a user CA, a user intermediate, or a
+         * temporary CA. */
         if (!retype || (signer->type != WOLFSSL_USER_CA &&
-                signer->type != WOLFSSL_USER_INTER)) {
+                signer->type != WOLFSSL_USER_INTER &&
+                signer->type != WOLFSSL_TEMP_CA)) {
             wc_UnLockMutex(&cm->caLock);
             XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
 #ifdef WOLFSSL_SIGNER_DER_CERT
@@ -3632,12 +3629,29 @@ static int cm_chain_ca_issuer_key_same(const Signer* cached,
 #endif
 }
 
+/* 1 when cert is another certificate for the cached chain CA, and the
+ * key that signed cert is not that CA's key. Call with caLock held. */
+static int cm_chain_ca_peer_match(const Signer* signer, const Signer* issuer,
+    const byte* keyHash, const DecodedCert* cert)
+{
+    if (signer == NULL || signer == issuer ||
+            signer->type != WOLFSSL_CHAIN_CA || signer->validity == NULL ||
+            !cm_signer_key_is(signer, keyHash) ||
+            !cm_chain_ca_same_subject(signer, cert))
+        return 0;
+    /* The holder of the cached CA's key must not extend that CA. */
+    if (issuer->pubKeySize == signer->pubKeySize &&
+            XMEMCMP(issuer->publicKey, signer->publicKey,
+                signer->pubKeySize) == 0)
+        return 0;
+    return 1;
+}
+
 /* Decide whether cert renews the CA cached from a peer's chain under hash.
- * The cached CA must be a WOLFSSL_CHAIN_CA with the same public key and other
- * dates. The issuer of the cached CA must have signed cert: cert names the
- * same issuer, and the key that verified it is not the key of the cached CA.
- * Without that, the holder of the cached CA's key could sign a new
- * certificate for it with later dates.
+ * The cached CA must be a WOLFSSL_CHAIN_CA with the same public key and the
+ * same subject. The issuer of the cached CA must have signed cert. The key
+ * that verified cert must not be the key of the cached CA. Same dates with
+ * a different authorization apply to this handshake only.
  *
  * @param [in] cm        Certificate manager.
  * @param [in] hash      Hash identifying the CA, as AddCA() files it.
@@ -3665,25 +3679,25 @@ int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
     if (wc_LockMutex(&cm->caLock) != 0)
         return BAD_MUTEX_E;
     signer = cm_find_signer_locked(cm, hash);
-    if (signer != NULL && signer != issuer &&
-            signer->type == WOLFSSL_CHAIN_CA && signer->validity != NULL &&
-            XMEMCMP(signer->validity, validity, sizeof(*validity)) != 0 &&
-            cm_signer_key_is(signer, keyHash) &&
-            cm_chain_ca_same_subject(signer, cert) &&
-            cm_chain_ca_issuer_key_same(signer, issuer) &&
-            !(issuer->pubKeySize == signer->pubKeySize &&
-              XMEMCMP(issuer->publicKey, signer->publicKey,
-                  signer->pubKeySize) == 0)
+    if (cm_chain_ca_peer_match(signer, issuer, keyHash, cert) &&
+            cm_chain_ca_issuer_key_same(signer, issuer)
         #if defined(HAVE_OCSP) || defined(HAVE_CRL) || \
             defined(WOLFSSL_AKID_NAME) || !defined(IGNORE_NAME_CONSTRAINTS)
             && XMEMCMP(signer->issuerNameHash, cert->issuerHash,
                 SIGNER_DIGEST_SIZE) == 0
         #endif
             ) {
+        int authSame;
+
         /* Dates and the rights they authorize come from one certificate.
-         * A tighter name constraint must not be left behind on the old
-         * signer when the new dates are stored. */
-        ret = cm_chain_ca_auth_same(signer, cert) ? 1 : 2;
+         * A different authorization stays on this handshake, including
+         * when the dates are unchanged. */
+        authSame = cm_chain_ca_auth_same(signer, cert);
+        if (!authSame)
+            ret = 2;
+        else if (XMEMCMP(signer->validity, validity,
+                sizeof(*validity)) != 0)
+            ret = 1;
 #if !defined(HAVE_OCSP) && !defined(HAVE_CRL) && \
     !defined(WOLFSSL_AKID_NAME) && defined(IGNORE_NAME_CONSTRAINTS)
         /* This build stores no issuer name and no issuer key. A
@@ -3733,13 +3747,7 @@ int wolfssl_local_IsChainCAPathDate(WOLFSSL_CERT_MANAGER* cm,
      * stay on this handshake. */
     (void)validity;
     signer = cm_find_signer_locked(cm, hash);
-    if (signer != NULL && signer != issuer &&
-            signer->type == WOLFSSL_CHAIN_CA && signer->validity != NULL &&
-            cm_signer_key_is(signer, keyHash) &&
-            cm_chain_ca_same_subject(signer, cert) &&
-            !(issuer->pubKeySize == signer->pubKeySize &&
-              XMEMCMP(issuer->publicKey, signer->publicKey,
-                  signer->pubKeySize) == 0) &&
+    if (cm_chain_ca_peer_match(signer, issuer, keyHash, cert) &&
             (XMEMCMP(signer->issuerNameHash, cert->issuerHash,
                  SIGNER_DIGEST_SIZE) != 0 ||
              !cm_chain_ca_issuer_key_same(signer, issuer))) {

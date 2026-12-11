@@ -19518,7 +19518,6 @@ static int AddChainCADate(WOLFSSL* ssl, const DecodedCert* cert,
         renew = wolfssl_local_IsChainCARenewal(SSL_CM(ssl), entry->hash,
             entry->keyHash, cert, &entry->validity);
         if (renew == 1 || renew == 2) {
-            WOLFSSL_MSG("Peer sent a renewed cached chain CA");
             /* renew == 2: an authorization field differs. The dates stay
              * on this handshake and the cached signer is left unchanged.
              * A waived renewal is not stored either. Children of this
@@ -19558,7 +19557,6 @@ static int AddChainCADate(WOLFSSL* ssl, const DecodedCert* cert,
             path = wolfssl_local_IsChainCAPathDate(SSL_CM(ssl), entry->hash,
                 entry->keyHash, cert, &entry->validity);
             if (path == 1) {
-                WOLFSSL_MSG("Peer sent a cross-signed cached chain CA");
                 /* The cross-sign can add a restriction the cached CA does
                  * not have. Children of this handshake use this certificate.
                  * An accepted date error does not store the dates. */
