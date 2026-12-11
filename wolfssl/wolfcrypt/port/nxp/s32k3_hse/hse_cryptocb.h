@@ -60,9 +60,8 @@ WC_HSE_API unsigned int wc_HSE_IsInitialized(void);
 
 /* Generic CryptoCB dispatcher for NXP S32K3 HSE (umbrella devId; routes RNG,
  * SEED, SHA-256 HASH/COPY/FREE, AES CBC/ECB/GCM CIPHER/SETKEY/FREE,
- * AES-CMAC/FREE, and KeyStore IMPORT_PLAIN/DELETE/GET_INFO under
- * WOLFSSL_S32K3_KEYSTORE using per-object id[WC_HSE_ID_MU]). Returns 0,
- * CRYPTOCB_UNAVAILABLE, or error. */
+ * AES-CMAC/FREE, ECC/ECDH/RSA PK, SHE, SETKEY, EXPORT_KEY, and KEYSTORE using
+ * per-object id[WC_HSE_ID_MU]). Returns 0, CRYPTOCB_UNAVAILABLE, or error. */
 WOLFSSL_API int wc_S32_CryptoCb(int devIdArg, wc_CryptoInfo* infoArg,
                                 void* ctx);
 

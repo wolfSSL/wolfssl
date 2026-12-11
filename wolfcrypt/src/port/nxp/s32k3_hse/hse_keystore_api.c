@@ -31,7 +31,8 @@
 #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/s32k3_hse_internal.h>
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
-    defined(WOLFSSL_S32K3_KEYSTORE)
+    defined(WOLFSSL_S32K3_ECC) || defined(WOLFSSL_S32K3_KEYSTORE) || \
+    (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC)
 #ifdef WC_HSE_PUBLIC
@@ -309,6 +310,6 @@ static uint32_t wc_HSE_ImportAesKey_AutoCh(wc_HSE_Context_t* hseCtx,
 #endif /* WC_HSE_PUBLIC */
 #endif /* WOLFSSL_S32K3_AES || WOLFSSL_S32K3_CMAC */
 
-#endif /* WOLFSSL_S32K3_AES || WOLFSSL_S32K3_CMAC || WOLFSSL_S32K3_KEYSTORE */
+#endif /* AES || CMAC || ECC || KEYSTORE || RSA */
 
 #endif /* WOLFSSL_S32 && WOLFSSL_S32K3 */

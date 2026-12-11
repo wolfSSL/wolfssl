@@ -43,6 +43,15 @@
 #ifdef WOLFSSL_S32K3_CMAC
     #include <wolfssl/wolfcrypt/cmac.h>
 #endif
+#if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
+    #include <wolfssl/wolfcrypt/ecc.h>
+#endif
+#if !defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)
+    #include <wolfssl/wolfcrypt/rsa.h>
+#endif
+#if defined(WOLFSSL_SHE) && defined(WOLFSSL_S32K3_SHE)
+    #include <wolfssl/wolfcrypt/wc_she.h>
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -194,12 +203,23 @@ enum WcHashAllocHse {
     #define WC_S32_CRYPTOCB_FREE wc_S32K3_CryptoCb_Free
 #endif
 
-#if defined(WOLF_CRYPTO_CB_SETKEY) && defined(WOLFSSL_S32K3_AES)
-    /* SetKey callback: RAM IMPORT sets SW_KEY & returns CRYPTOCB_UNAVAILABLE;
-     * SKIP_IMPORT ignores key bytes & returns 0. Errors: BAD_FUNC_ARG,
-     * MEMORY_E, acquire error, WC_HW_E, or WC_TIMEOUT_E. */
+#if defined(WOLF_CRYPTO_CB_SETKEY) && \
+    (defined(WOLFSSL_S32K3_AES) || \
+     (defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)) || \
+     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)))
+    /* SetKey callback (AES, ECC, RSA): AES RAM IMPORT sets SW_KEY & returns
+     * CRYPTOCB_UNAVAILABLE; ECC/RSA idLen == 0 returns CRYPTOCB_UNAVAILABLE;
+     * ECC IMPORT validates pubkey (wc_ecc_check_key), loads RAM slot &
+     * populates pubkey (+ priv/SW_KEY under KEEP_SW_PRIV); RSA IMPORT loads
+     * HSE slot and copies n/e into obj; SKIP_IMPORT validates keyType and
+     * bitlen (plus curve for ECC) via GET_KEY_INFO and clears stale public
+     * components (no EXPORT_KEY; public data is fetched lazily on export).
+     * Errors: BAD_FUNC_ARG, MEMORY_E, ECC_BAD_ARG_E, ECC_CURVE_OID_E,
+     * WC_KEY_SIZE_E, MP_VAL, wc_ecc_check_key errors, acq/HW/TIMEOUT. */
     WC_HSE_API int wc_S32K3_CryptoCb_SetKey(int devId, wc_CryptoInfo* info);
     #define WC_S32_CRYPTOCB_SETKEY wc_S32K3_CryptoCb_SetKey
+#else
+    #undef WC_S32_CRYPTOCB_SETKEY
 #endif
 #if defined(WOLF_CRYPTO_CB_KEYSTORE) && defined(WOLFSSL_S32K3_KEYSTORE)
     /* KeyStore callback: IMPORT_PLAIN (AES), DELETE, and GET_INFO over 7-byte
@@ -235,7 +255,6 @@ enum WcHashAllocHse {
     #endif
 #else
     #undef WC_S32_CRYPTOCB_AES
-    #undef WC_S32_CRYPTOCB_SETKEY
 #endif
 
 /* AES-CMAC CryptoCB and streaming/Fast-CMAC entry points. */
@@ -276,6 +295,114 @@ enum WcHashAllocHse {
     (defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC))
 WC_HSE_API int wc_s32k3_aes_free(Aes* aes);
 #endif
+
+/* Public Key (ECC / RSA) CryptoCB dispatcher and ECC / RSA entry points. */
+#if (defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)) || \
+    (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))
+    #if defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC)
+        /* PK CryptoCB (ECC keygen/sign/verify/ECDH/get-size/get-sig-size, RSA
+         * keygen/raw modexp/get-size; declines WC_PK_TYPE_RSA_PKCS so
+         * wolfCrypt performs PKCS#1 v1.5/OAEP/PSS padding; range-checks raw
+         * RSA inputs against key->n when populated and > 1 on decrypt). Fails
+         * closed on HSE-only ECC keys and on RSA private ops with empty SW d
+         * when RSA sign offload is disabled (MISSING_KEY). Returns 0,
+         * CRYPTOCB_UNAVAILABLE, BAD_FUNC_ARG, BUFFER_E, ECC_BAD_ARG_E,
+         * ECC_CURVE_OID_E, WC_KEY_SIZE_E, RSA_OUT_OF_RANGE_E, MP_VAL,
+         * NOT_COMPILED_IN, MISSING_KEY, MEMORY_E, acq/HW/TO, or SW keygen. */
+        WC_HSE_API int wc_S32K3_CryptoCb_Pk(wc_CryptoInfo* info);
+        #define WC_S32_CRYPTOCB_PK wc_S32K3_CryptoCb_Pk
+    #endif
+#else
+    #undef WC_S32_CRYPTOCB_PK
+#endif
+
+#if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
+    #if defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC)
+        /* Free host devCtx (preserves HSE key slots; call wc_HSE_EraseKey()
+         * explicitly if a RAM slot must be erased). Returns BAD_FUNC_ARG if
+         * key is NULL, otherwise 0. */
+        WC_HSE_API int wc_s32k3_ecc_free_ctx(ecc_key* key);
+        #if defined(WC_RETURN_ECDH_HSE_KEY_HANDLE) && \
+            defined(HAVE_ECC_DHE) && defined(WOLFSSL_S32K3_ECDH)
+        /* Key-handle ECDH (*outlen == 4, target RAM handle in out[0..3]; peer
+         * must share active S32K3 devId & 7B id; declines INVALID_DEVID or
+         * foreign devId). Acquires channel on private_key->id[MU]. Returns 0,
+         * BAD_FUNC_ARG, ECC_BAD_ARG_E (if both dp set & curves differ),
+         * MEMORY_E, CRYPTOCB_UNAVAILABLE, MISSING_KEY, acq err, WC_HW_E,
+         * WC_TIMEOUT_E. */
+        WC_HSE_API int wc_s32k3_ecc_shared_secret(ecc_key* private_key,
+                                                  ecc_key* public_key,
+                                                  byte* out, word32* outlen);
+        /* Caller-owned channel on private_key->id[MU]; same return codes. */
+        WC_HSE_API int wc_s32k3_ecc_shared_secret_ex(ecc_key* private_key,
+                                                     ecc_key* public_key,
+                                                     byte* out, word32* outlen,
+                                                     int8_t channel);
+        #endif
+    #endif
+#endif
+
+#if !defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)
+    #if defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC)
+        /* Pre-hashed RSASSA-PKCS1-v1.5 verify wrapper (requires VERIFY flag;
+         * acquires channel on key->id[MU]; declines non-HSE devId so foreign
+         * keys are untouched and wc_FreeRsaKey runs the CryptoCB FREE hook to
+         * release devCtx). hashLen must be 20, 28, 32, 48, or 64 bytes
+         * (verifies standard non-truncated SHA-1/SHA-2 DigestInfo encodings
+         * only). Always sets *result = 0 on entry (when non-NULL); returns 0
+         * with *result = 1 on match, or SIG_VERIFY_E with *result = 0 on
+         * VERIFY_FAILED. Errors: BAD_FUNC_ARG (NULL/zero args or unsupported
+         * hashLen), CRYPTOCB_UNAVAILABLE (non-HSE devId or idLen != 7),
+         * MISSING_KEY (failed slot binding), MEMORY_E, acq/HW/TIMEOUT.
+         * Under WC_HSE_ZERO_COPY_ENABLED, DMA-eligible sig/hash buffers stay
+         * HSE-owned after WC_TIMEOUT_E until channel reclaim completes. */
+        WC_HSE_API int wc_s32k3_rsa_verify_wrapper(const byte* sig,
+                                                   word32 sigLen,
+                                                   const byte* hash,
+                                                   word32 hashLen, RsaKey* key,
+                                                   int* result);
+        /* Free host devCtx (preserves HSE key slots; call wc_HSE_EraseKey()
+         * explicitly if a RAM or NVM slot must be erased). Returns
+         * BAD_FUNC_ARG if key is NULL, otherwise 0. */
+        WC_HSE_API int wc_s32k3_rsa_free_ctx(RsaKey* key);
+    #endif
+#endif /* !NO_RSA && WOLFSSL_S32K3_RSA */
+
+/* SHE (Secure Hardware Extension) CryptoCB entry point.
+ * Requires info->algo_type == WC_ALGO_TYPE_SHE and wc_SHE_Init_Id() with
+ * idLen == WC_HSE_ID_MIN_LEN (7) bytes: id[CATALOG] (NVM groups 0-4, with
+ * group 0 slot WC_S32K3_SHE_BOOT_MAC_SLOT for BOOT_MAC, or RAM group 0-4
+ * slot 0 = RAM_KEY where id[GROUP] selects auth-key sheGroupIndex),
+ * id[GROUP], id[SLOT], id[MU]; contexts without a 7-byte id return
+ * CRYPTOCB_UNAVAILABLE (SW fallback for M1-M5; GET_UID has no SW fallback
+ * unless WC_SHE_SW_DEFAULT is defined).
+ * - GENERATE_M1M2M3: derives target key ID from id[]; non-zero targetKeyId
+ *   and authKeyId are decoded from canonical WC_S32K3_SHE_*_ID (target must
+ *   match id[]; for RAM_KEY, authKeyId's group must match id[GROUP]; HSE
+ *   enforces the full cross-key authorization matrix on SHE_LOAD_KEY). flags
+ *   is NXP's 6-bit FID (WC_HSE_SHE_FLAG_*, NOT core 4-bit WC_SHE_FLAG_*).
+ *   M2P header and group KDF overrides are scoped to the call and restored.
+ * - GENERATE_M4M5: validates id[] slot against imported M1 target key ID
+ *   (and RAM_KEY non-zero group against KEY_1..50 authID; any non-zero
+ *   targetKeyId must match id[], returning BAD_FUNC_ARG on mismatch) and
+ *   requires wc_SHE_ImportM1M2M3() first (else BAD_STATE_E). Ignores
+ *   uid/authKeyId/newKey/counter, commits the imported M1-M3 into HSE via
+ *   quarantined SHE_LOAD_KEY, and returns HSE's M4/M5 proof (prefer
+ *   wc_SHE_LoadKey_Verify_Id()).
+ * - GET_UID: requires an id-bound context and ctx pointing to a 16-byte
+ *   challenge (BAD_FUNC_ARG if NULL); returns unauthenticated 15-byte UID
+ *   (SREG and MAC discarded).
+ * Returns 0, BAD_FUNC_ARG, BAD_STATE_E, WC_HW_E, WC_TIMEOUT_E, BAD_MUTEX_E,
+ * CRYPTOCB_UNAVAILABLE (GET_COUNTER, EXPORT_KEY, or non-7-byte id contexts),
+ * or software wc_SHE_GenerateM1M2M3() errors (e.g. MEMORY_E, AES/CMAC). */
+#if defined(WOLFSSL_SHE) && defined(WOLFSSL_S32K3_SHE)
+    #if defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC)
+        WC_HSE_API int wc_S32K3_CryptoCb_SHE(wc_CryptoInfo* info);
+        #define WC_S32_CRYPTOCB_SHE wc_S32K3_CryptoCb_SHE
+    #endif
+#else
+    #undef WC_S32_CRYPTOCB_SHE
+#endif /* WOLFSSL_SHE && WOLFSSL_S32K3_SHE */
 
 #ifdef __cplusplus
 }
