@@ -8840,6 +8840,16 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     }
 #endif
 
+    ssl->options.asyncState = TLS_ASYNC_VERIFY;
+    } /* case TLS_ASYNC_BUILD || TLS_ASYNC_DO */
+    FALL_THROUGH;
+
+    case TLS_ASYNC_VERIFY:
+    {
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(HAVE_SUPPORTED_CURVES)
+    TLSX* extension;
+#endif
+
     /* Verify the cipher suite is the same as what was chosen in HRR.
      * got_client_hello == 2 covers the stateful path.
      * cookieGood covers the stateless DTLS path. */
@@ -8855,18 +8865,11 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         ERROR_OUT(INVALID_PARAMETER, exit_dch);
     }
 
-    /* Advance state and proceed */
-    ssl->options.asyncState = TLS_ASYNC_VERIFY;
-    } /* case TLS_ASYNC_BUILD || TLS_ASYNC_DO */
-    FALL_THROUGH;
-
-    case TLS_ASYNC_VERIFY:
-    {
 #if defined(WOLFSSL_ASYNC_CRYPT) && defined(HAVE_SUPPORTED_CURVES)
     /* Check if the KeyShare calculations from the previous state are complete.
      * wolfSSL_AsyncPop advances ssl->options.asyncState so we may end up here
      * with a pending calculation. */
-    TLSX* extension = TLSX_Find(ssl->extensions, TLSX_KEY_SHARE);
+    extension = TLSX_Find(ssl->extensions, TLSX_KEY_SHARE);
     if (extension != NULL && extension->resp == 1) {
         KeyShareEntry* serverKSE = (KeyShareEntry*)extension->data;
         if (serverKSE != NULL &&
@@ -9016,7 +9019,6 @@ exit_dch:
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-        ssl->msgsReceived.got_client_hello = 0;
         return ret;
     }
 #endif
@@ -9030,11 +9032,6 @@ exit_dch:
     /* This ClientHello is done; a later one (HRR CH2, duplicate) must hash
      * itself afresh. */
     ssl->options.chHashInput = 0;
-    /* Replays skip the sanity check that re-sets got_client_hello; restore
-     * on completion (only from 0: an HRR second ClientHello counts to 2). */
-    if (ret == 0 && ssl->msgsReceived.got_client_hello == 0) {
-        ssl->msgsReceived.got_client_hello = 1;
-    }
 #endif
     WOLFSSL_END(WC_FUNC_CLIENT_HELLO_DO);
 
@@ -15642,13 +15639,7 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
                 return SIDE_ERROR;
             }
         #endif
-            /* A replay after a pend arrives with got_client_hello cleared
-             * (see exit_dch); a genuine duplicate arrives with it set. */
-            if (ssl->options.clientState >= CLIENT_HELLO_COMPLETE
-        #ifdef WOLFSSL_ASYNC_CRYPT
-                && ssl->msgsReceived.got_client_hello != 0
-        #endif
-                ) {
+            if (ssl->options.clientState >= CLIENT_HELLO_COMPLETE) {
                 WOLFSSL_MSG("ClientHello received out of order");
                 WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
                 return OUT_OF_ORDER_E;
@@ -16502,7 +16493,7 @@ int DoTls13HandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 #ifdef WOLFSSL_ASYNC_CRYPT
     /* A message being replayed after its own handler pended has already
      * passed its sanity check and advanced the got_* state on the first
-     * pass; the handler restores its cleared marker on completion. Consume
+     * pass; a handler that clears its marker restores it on completion. Consume
      * the one-shot marker here so only that replayed message skips the
      * check - messages dispatched after it (ssl->error may still read
      * WC_PENDING_E from a trailing key-schedule pend) are still checked. */
@@ -16511,8 +16502,8 @@ int DoTls13HandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 #endif
 
     /* Sanity check msg received. Skipped on a WC_PENDING_E resume (it
-     * would reject the replay against already-advanced state); handlers
-     * restore their cleared got_* markers on completion instead. */
+     * would reject the replay against already-advanced state); a handler
+     * that clears its got_* marker restores it on completion instead. */
     if (!skipSanity &&
             (ret = SanityCheckTls13MsgReceived(ssl, type)) != 0) {
         WOLFSSL_MSG("Sanity Check on handshake message type received failed");
