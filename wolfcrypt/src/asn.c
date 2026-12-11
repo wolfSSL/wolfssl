@@ -40444,8 +40444,9 @@ static int ParseCRL_RevokedCerts(RevokedCert* rcert, DecodedCRL* dcrl,
 }
 #endif /* WOLFSSL_ASN_TEMPLATE */
 
-/* A failure from before the signature comparison. The load callback must
- * not waive it as a bad signature. */
+/* A parameter, algorithm, memory, or buffer failure. The load callback
+ * must not waive it as a bad signature. A missing signature is a signature
+ * failure and stays ASN_CRL_CONFIRM_E. */
 static int CrlErrBeforeSignature(int err)
 {
     return (err == WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
@@ -40456,7 +40457,6 @@ static int CrlErrBeforeSignature(int err)
            (err == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E)) ||
            (err == WC_NO_ERR_TRACE(MEMORY_E)) ||
            (err == WC_NO_ERR_TRACE(BUFFER_E)) ||
-           (err == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
            (err == WC_NO_ERR_TRACE(NOT_COMPILED_IN));
 }
 
