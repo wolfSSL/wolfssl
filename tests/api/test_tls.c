@@ -6739,6 +6739,122 @@ int test_tls12_reuse_clears_use_ticket(void)
 #define TEST_CLEAR_BAD_CA  0x40 /* client does not trust the server */
 #define TEST_CLEAR_CA_NAMES 0x80 /* both sides list CA names */
 #define TEST_CLEAR_DHE     0x100 /* DHE-RSA suite */
+#if !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+#define TEST_CLEAR_ECDHE "ECDHE-RSA-AES128-GCM-SHA256"
+#endif
+#if defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
+    !defined(NO_ECC_SECP) && !defined(NO_RSA) && ECC_MIN_KEY_SZ <= 256 && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    (defined(WOLFSSL_TLS13) || defined(TEST_CLEAR_ECDHE))
+#define TEST_CLEAR_GROUPS  0x200 /* per-object group overrides */
+
+static int test_clear_set_groups(WOLFSSL* client, WOLFSSL* server)
+{
+    EXPECT_DECLS;
+    int p384 = WOLFSSL_ECC_SECP384R1;
+
+    ExpectIntEQ(wolfSSL_set_groups(client, &p384, 1), WOLFSSL_SUCCESS);
+#if defined(OPENSSL_EXTRA) || defined(HAVE_CURL)
+    ExpectIntEQ(wolfSSL_set1_curves_list(server, "P-384"), WOLFSSL_SUCCESS);
+#else
+    ExpectIntEQ(wolfSSL_set_groups(server, &p384, 1), WOLFSSL_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server override survives clearing even before the first handshake.
+ * A subsequent client offering only the context group must be refused. */
+static int test_clear_group_override(method_provider cm, method_provider sm)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int p256 = WOLFSSL_ECC_SECP256R1;
+    int p384 = WOLFSSL_ECC_SECP384R1;
+    int invalid[] = { WOLFSSL_ECC_SECP256R1, 0 };
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+#ifdef TEST_CLEAR_ECDHE
+    if (cm == wolfTLSv1_2_client_method)
+        test_ctx.c_ciphers = TEST_CLEAR_ECDHE;
+#endif
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, NULL,
+                    cm, sm), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_groups(ctx_s, &p256, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, &ssl_s,
+                    cm, sm), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_s, &p384, 1), WOLFSSL_SUCCESS);
+    /* Rejected changes must leave the original restriction intact. */
+    ExpectIntEQ(wolfSSL_set_groups(ssl_s, invalid, 2),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl_s, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    /* Clearing the temporary P-256 restriction restores client defaults. */
+    ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl_c, (word16)p256),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectStrEQ(wolfSSL_get_curve_name(ssl_c), "SECP384R1");
+
+#ifndef TEST_CLEAR_SERVER_UNLOADS_CREDS
+    #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
+    /* Successful shutdown clears the server automatically. */
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WOLFSSL_SUCCESS);
+    #else
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    #endif
+    /* Clearing drops the appended P-384 and keeps the configured P-256. */
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &p256, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl_c, (word16)p384),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    #ifdef WOLFSSL_TLS13
+    if (cm == wolfTLSv1_3_client_method) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(KEY_SHARE_ERROR));
+    }
+    else
+    #endif
+    {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(ECC_CURVE_ERROR));
+    }
+
+    /* The first peer narrows the working list to P-256. The next peer
+     * must still be able to use P-384 from the server's original list. */
+    {
+        int both[] = { WOLFSSL_ECC_SECP256R1, WOLFSSL_ECC_SECP384R1 };
+
+        ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_s, both, 2), WOLFSSL_SUCCESS);
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectStrEQ(wolfSSL_get_curve_name(ssl_c), "SECP256R1");
+        ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &p384, 1), WOLFSSL_SUCCESS);
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectStrEQ(wolfSSL_get_curve_name(ssl_c), "SECP384R1");
+    }
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
 
 /* Compare an object reused with wolfSSL_clear() against one that never
  * connected. Words that differ between two never-connected objects (pointers
@@ -6903,6 +7019,10 @@ static int test_clear_reuse(method_provider cm, method_provider sm, int flags)
     byte reuseS = 1;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+#if defined(TEST_CLEAR_GROUPS) && defined(TEST_CLEAR_ECDHE)
+    if ((flags & TEST_CLEAR_GROUPS) && cm == wolfTLSv1_2_client_method)
+        test_ctx.c_ciphers = TEST_CLEAR_ECDHE;
+#endif
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
                     cm, sm), 0);
     /* On the CTXs, so the never-connected objects are configured alike. */
@@ -6960,6 +7080,16 @@ static int test_clear_reuse(method_provider cm, method_provider sm, int flags)
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
                     cm, sm), 0);
     test_clear_cfg(ssl_c, ssl_s, flags);
+#ifdef TEST_CLEAR_GROUPS
+    if (flags & TEST_CLEAR_GROUPS) {
+        ExpectIntEQ(test_clear_set_groups(ssl_c, ssl_s), TEST_SUCCESS);
+    #ifdef WOLFSSL_TLS13
+        /* Force a HelloRetryRequest for the first connection only. */
+        if (cm == wolfTLSv1_3_client_method)
+            ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    #endif
+    }
+#endif
 
     if (flags & TEST_CLEAR_STOP_C) {
         test_memio_simulate_want_write(&test_ctx, 1, 1);
@@ -6995,9 +7125,18 @@ static int test_clear_reuse(method_provider cm, method_provider sm, int flags)
         err = wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR);
         ExpectTrue((err == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) ||
                    (err == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)));
+    #ifdef HAVE_SESSION_TICKET
+        if ((flags & TEST_CLEAR_TICKET) && (ssl_c != NULL))
+            ExpectIntEQ(ssl_c->expect_session_ticket, 1);
+    #endif
     }
     else {
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    #if defined(TEST_CLEAR_GROUPS) && defined(WOLFSSL_TLS13)
+        if ((flags & TEST_CLEAR_GROUPS) && cm == wolfTLSv1_3_client_method &&
+                ssl_s != NULL)
+            ExpectIntEQ(ssl_s->hrr_keyshare_group, WOLFSSL_ECC_SECP384R1);
+    #endif
         /* Fill what the accessors cache. */
     #if defined(OPENSSL_EXTRA) && defined(SESSION_CERTS)
         if (!(flags & TEST_CLEAR_PSK)) {
@@ -7043,6 +7182,12 @@ static int test_clear_reuse(method_provider cm, method_provider sm, int flags)
                     cm, sm), 0);
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &fresh_c2,
                     &fresh_s2, cm, sm), 0);
+#ifdef TEST_CLEAR_GROUPS
+    if (flags & TEST_CLEAR_GROUPS) {
+        ExpectIntEQ(test_clear_set_groups(fresh_c, fresh_s), TEST_SUCCESS);
+        ExpectIntEQ(test_clear_set_groups(fresh_c2, fresh_s2), TEST_SUCCESS);
+    }
+#endif
 #ifdef TEST_CLEAR_SERVER_UNLOADS_CREDS
     if ((ssl_s != NULL) && (ssl_s->buffers.key == NULL))
         reuseS = 0;
@@ -7077,6 +7222,10 @@ static int test_clear_reuse(method_provider cm, method_provider sm, int flags)
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         test_clear_cfg(NULL, next_s, flags & TEST_CLEAR_PSK);
         ExpectIntEQ(test_memio_do_handshake(ssl_c, next_s, 10, NULL), 0);
+#ifdef TEST_CLEAR_GROUPS
+        if (flags & TEST_CLEAR_GROUPS)
+            ExpectStrEQ(wolfSSL_get_curve_name(ssl_c), "SECP384R1");
+#endif
     }
 #ifdef OPENSSL_ALL
     if (cipherName != NULL) {
@@ -7285,6 +7434,20 @@ int test_tls_clear_resets_state(void)
 {
     EXPECT_DECLS;
 #ifdef HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES
+#ifdef TEST_CLEAR_GROUPS
+#ifdef TEST_CLEAR_ECDHE
+    ExpectIntEQ(test_clear_reuse(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, TEST_CLEAR_GROUPS), TEST_SUCCESS);
+    ExpectIntEQ(test_clear_group_override(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_TLS13
+    ExpectIntEQ(test_clear_reuse(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, TEST_CLEAR_GROUPS), TEST_SUCCESS);
+    ExpectIntEQ(test_clear_group_override(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method), TEST_SUCCESS);
+#endif
+#endif
 #ifndef WOLFSSL_NO_TLS12
     ExpectIntEQ(test_clear_reuse(wolfTLSv1_2_client_method,
         wolfTLSv1_2_server_method,
@@ -7336,6 +7499,13 @@ int test_tls_clear_resets_state(void)
     /* Apple native validation decides trust itself. */
     ExpectIntEQ(test_clear_reuse(wolfSSLv23_client_method,
         wolfSSLv23_server_method, TEST_CLEAR_BAD_CA), TEST_SUCCESS);
+#if !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    /* Verification fails after ServerHello but before NewSessionTicket. */
+    ExpectIntEQ(test_clear_reuse(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, TEST_CLEAR_BAD_CA | TEST_CLEAR_TICKET),
+        TEST_SUCCESS);
+#endif
 #endif
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
     !defined(NO_CERTS) && !defined(WOLFSSL_NO_TLS12) && \

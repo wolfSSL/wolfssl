@@ -508,7 +508,7 @@ int wolfSSL_CTX_UseTruncatedHMAC(WOLFSSL_CTX* ctx)
  * @return  1 when the named group is valid.
  * @return  0 otherwise.
  */
-static int isValidCurveGroup(word16 name)
+int wolfssl_local_IsValidCurveGroup(word16 name)
 {
     int ret;
 
@@ -597,19 +597,13 @@ int wolfSSL_UseSupportedCurve(WOLFSSL* ssl, word16 name)
 {
     int ret;
 
-    if ((ssl == NULL) || (!isValidCurveGroup(name))) {
-        ret = BAD_FUNC_ARG;
-    }
-    else {
-        ssl->options.userCurves = 1;
-        #if defined(NO_TLS)
-        ret = WOLFSSL_FAILURE;
-        #else
-        ret = TLSX_UseSupportedCurve(&ssl->extensions, name, ssl->heap,
-                                     ssl->options.side);
-        #endif /* NO_TLS */
-    }
+    if ((ssl == NULL) || (!wolfssl_local_IsValidCurveGroup(name)))
+        return BAD_FUNC_ARG;
 
+    ret = TLSX_UseSupportedCurve(&ssl->extensions, name, ssl->heap,
+                                 ssl->options.side);
+    if (ret == WOLFSSL_SUCCESS)
+        ssl->options.userCurves = 1;
     return ret;
 }
 
@@ -626,7 +620,7 @@ int wolfSSL_CTX_UseSupportedCurve(WOLFSSL_CTX* ctx, word16 name)
 {
     int ret;
 
-    if ((ctx == NULL) || (!isValidCurveGroup(name))) {
+    if ((ctx == NULL) || (!wolfssl_local_IsValidCurveGroup(name))) {
         ret = BAD_FUNC_ARG;
     }
     else {
@@ -661,7 +655,7 @@ static int wolfssl_validate_groups(const int* groups, int count, int* outGroups)
     int ret = WOLFSSL_SUCCESS;
 
     for (i = 0; i < count; i++) {
-        if (isValidCurveGroup((word16)groups[i])) {
+        if (wolfssl_local_IsValidCurveGroup((word16)groups[i])) {
             outGroups[i] = groups[i];
         }
         #ifdef HAVE_ECC
