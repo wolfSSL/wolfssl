@@ -406,7 +406,16 @@ int Dtls13ProcessBufferedMessages(WOLFSSL* ssl)
         if ((ret == 0 || ret == WC_NO_ERR_TRACE(WANT_WRITE)) ||
                         (msg->type == certificate_request &&
                          ssl->options.handShakeDone &&
-                         ret == WC_NO_ERR_TRACE(WC_PENDING_E))) {
+                         ret == WC_NO_ERR_TRACE(WC_PENDING_E))
+#ifdef WOLFSSL_ASYNC_CRYPT
+                        /* Handled; only its key schedule pends, and that
+                         * resumes through DoTls13MsgDerives(). */
+                        || (ret == WC_NO_ERR_TRACE(WC_PENDING_E) &&
+                            !ssl->options.asyncReplayMsg &&
+                            ssl->kdfMsgStep != TLS13_MSG_KDF_NONE &&
+                            ssl->kdfMsgType == msg->type)
+#endif
+                        ) {
             if (IsAtLeastTLSv1_3(ssl->version))
                 Dtls13MsgWasProcessed(ssl, (enum HandShakeType)msg->type);
             else if (downgraded)

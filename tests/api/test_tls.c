@@ -11029,6 +11029,11 @@ int test_tls13_chain_verify_cb_postauth(void)
     ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
         WC_NO_ERR_TRACE(CHAIN_VERIFY_WANT_E));
     ExpectIntEQ(cbCtx.calls, 1);
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    /* Suspended, the certificate is not yet verified. */
+    ExpectIntEQ(wolfSSL_get_verify_result(ssl_s),
+        WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION);
+#endif
 
     /* Only wolfSSL_read() resumes it: a write is refused, and the callback
      * is not asked. */

@@ -26586,6 +26586,15 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
         WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
         return OUT_OF_ORDER_E;
     }
+    /* Only a TLS stream proves the peer sent it between the two. */
+    if (!ssl->options.dtls && TLS13_PHA_CERT_UNPROVEN(ssl)) {
+        WOLFSSL_MSG("Received App data inside post-handshake authentication");
+        if (sniff == NO_SNIFF) {
+            SendAlert(ssl, alert_fatal, unexpected_message);
+        }
+        WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+        return OUT_OF_ORDER_E;
+    }
 
 
 #if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_TLS13_IGNORE_AEAD_LIMITS)
@@ -32306,9 +32315,14 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
     }
     else
 #endif
+    /* A client asked for a certificate is sent no data until its whole
+     * CertificateVerify is checked, which peerAuthGood alone does not say. */
     if (IsAtLeastTLSv1_3(ssl->version) &&
             ssl->options.side == WOLFSSL_SERVER_END &&
-            ssl->options.acceptState >= TLS13_ACCEPT_FINISHED_SENT) {
+            ssl->options.acceptState >= TLS13_ACCEPT_FINISHED_SENT &&
+            ssl->options.peerAuthGood &&
+            (ssl->options.handShakeDone || !ssl->options.havePeerCert ||
+             ssl->options.havePeerVerify)) {
         /* We can send data without waiting on peer finished msg */
         WOLFSSL_MSG("server sending data before receiving client finished");
     }
@@ -32833,7 +32847,19 @@ int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek)
                     return WOLFSSL_CBIO_ERR_WANT_READ;
                 }
             #endif
-                return err;
+            #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+                /* Data a datagram peer sent around its post-handshake flight
+                 * is read here; the round goes on with the next call. */
+                if (TLS13_PHA_CERT_UNPROVEN(ssl) &&
+                        ssl->error == WC_NO_ERR_TRACE(APP_DATA_READY) &&
+                        ssl->buffers.clearOutputBuffer.length > 0) {
+                    ssl->error = 0;
+                }
+                else
+            #endif
+                {
+                    return err;
+                }
             }
         }
     }

@@ -2452,6 +2452,17 @@ WOLFSSL_LOCAL int CheckCookieState(WOLFSSL* ssl);
     (((ssl)->options.havePeerCert && (ssl)->options.havePeerVerify && \
       !(ssl)->options.verifyNone) || \
      ((ssl)->options.resuming && (ssl)->session->peerAuthOk))
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(NO_WOLFSSL_SERVER)
+/* A post-handshake Certificate arrived and the round's Finished is not yet
+ * verified. Its own flag, as a suspended Certificate or a new request resets
+ * got_certificate, and got_finished is set before the check, which can pend. */
+#define TLS13_PHA_CERT_UNPROVEN(ssl) \
+    ((ssl)->options.tls1_3 && (ssl)->options.side == WOLFSSL_SERVER_END && \
+     (ssl)->options.handShakeDone && (ssl)->options.phaCertUnproven)
+#else
+#define TLS13_PHA_CERT_UNPROVEN(ssl) 0
+#endif
 WOLFSSL_LOCAL int ClientAuthRequired(const WOLFSSL* ssl, int usingPsk);
 WOLFSSL_LOCAL int  DoClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                              word32 helloSz);
@@ -6097,6 +6108,8 @@ struct Options {
                                            * extension */
     word16            verifyPostHandshake:1; /* Only send client cert req post
                                               * handshake, not also during */
+    word16            phaCertUnproven:1;  /* post-handshake Certificate whose
+                                           * Finished is not yet verified */
 #endif
 #if (defined(WOLFSSL_TLS13) || defined(WOLFSSL_DTLS)) && \
     !defined(NO_WOLFSSL_SERVER)

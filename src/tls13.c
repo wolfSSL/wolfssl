@@ -14171,6 +14171,9 @@ int DoTls13Finished(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         ssl->options.clientState = CLIENT_FINISHED_COMPLETE;
         ssl->options.handShakeState = HANDSHAKE_DONE;
         ssl->options.handShakeDone  = 1;
+    #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+        ssl->options.phaCertUnproven = 0;
+    #endif
     }
 #endif
 
@@ -15823,6 +15826,12 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
                 return DUPLICATE_MSG_E;
             }
             ssl->msgsReceived.got_certificate = 1;
+        #if defined(WOLFSSL_POST_HANDSHAKE_AUTH) && !defined(NO_WOLFSSL_SERVER)
+            if (ssl->options.side == WOLFSSL_SERVER_END &&
+                    ssl->options.handShakeDone) {
+                ssl->options.phaCertUnproven = 1;
+            }
+        #endif
 
             break;
 
@@ -18416,6 +18425,44 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
         ssl->error = SIDE_ERROR;
         WOLFSSL_ERROR(ssl->error);
         return WOLFSSL_FATAL_ERROR;
+    }
+
+    /* The client is not authenticated until the round's Finished. A suspended
+     * Certificate, which clears got_certificate, is resumed by wolfSSL_read()
+     * only. */
+    while (TLS13_PHA_CERT_UNPROVEN(ssl) && ssl->msgsReceived.got_certificate) {
+#if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_RW_THREADED)
+        /* An ACK a blocked send left queued goes out before waiting. */
+        if (ssl->options.dtls && ssl->buffers.outputBuffer.length > 0 &&
+                ssl->dtls13SendingAckOrRtx) {
+            if ((ssl->error = SendBuffered(ssl)) != 0) {
+                WOLFSSL_ERROR(ssl->error);
+                return WOLFSSL_FATAL_ERROR;
+            }
+            ssl->dtls13SendingAckOrRtx = 0;
+        }
+#endif
+        if ((ssl->error = ProcessReply(ssl)) < 0) {
+            WOLFSSL_ERROR(ssl->error);
+            return WOLFSSL_FATAL_ERROR;
+        }
+#if defined(WOLFSSL_DTLS13) && !defined(WOLFSSL_RW_THREADED)
+        /* As in ReceiveData(): threaded builds send from the write side. */
+        if (ssl->options.dtls) {
+            if ((ssl->error = Dtls13DoScheduledWork(ssl)) < 0) {
+                WOLFSSL_ERROR(ssl->error);
+                return WOLFSSL_FATAL_ERROR;
+            }
+        }
+#endif
+    }
+    /* Finish a key schedule the client's Finished left pending, whatever
+     * accept state its round left behind. */
+    if (ssl->options.handShakeDone && ssl->kdfMsgStep > 0) {
+        if ((ssl->error = DoTls13MsgDerives(ssl, ssl->kdfMsgType)) != 0) {
+            WOLFSSL_ERROR(ssl->error);
+            return WOLFSSL_FATAL_ERROR;
+        }
     }
 
     if (ssl->options.acceptState == TLS13_ACCEPT_BEGIN &&
