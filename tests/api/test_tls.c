@@ -8012,8 +8012,8 @@ static int test_tls12_resume_suite_declined_ex(int kind)
 /* A TLS 1.3 session on a client with TLS 1.3 masked off is declined and the
  * client does a TLS 1.2 full handshake. A TLS 1.3 server sends tickets without
  * being asked, so the session's ticket does not mean the application opted in
- * to TLS 1.2 tickets: the ClientHello requests one only when it did (optIn). */
-static int test_tls13_session_declined_ticket_ex(int optIn)
+ * to TLS 1.2 tickets: the ClientHello requests one only when requested. */
+static int test_tls13_session_declined_ticket_ex(int requestTicket)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_c2 = NULL, *ctx_s = NULL;
@@ -8044,7 +8044,7 @@ static int test_tls13_session_declined_ticket_ex(int optIn)
                     wolfSSLv23_server_method), 0);
     ExpectIntEQ(wolfSSL_set_options(ssl_c2, WOLFSSL_OP_NO_TLSv1_3) &
                 WOLFSSL_OP_NO_TLSv1_3, WOLFSSL_OP_NO_TLSv1_3);
-    if (optIn)
+    if (requestTicket)
         ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c2), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
@@ -8052,7 +8052,7 @@ static int test_tls13_session_declined_ticket_ex(int optIn)
     ExpectIntEQ(ssl_c2 != NULL ? ssl_c2->version.minor : 0, TLSv1_2_MINOR);
     /* The server issues a TLS 1.2 ticket only when the ClientHello asked. */
     ExpectNotNull(sess2 = wolfSSL_get1_session(ssl_c2));
-    if (optIn)
+    if (requestTicket)
         ExpectIntGT(sess2 != NULL ? sess2->ticketLen : 0, 0);
     else
         ExpectIntEQ(sess2 != NULL ? sess2->ticketLen : 1, 0);
@@ -8147,7 +8147,9 @@ static int test_tls12_resume_fixed_method_ex(int mode)
 #if defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
     !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
     !defined(XMALLOC_USER) && !defined(XMALLOC_OVERRIDE) && \
-    !defined(WOLFSSL_LINUXKM)
+    !defined(WOLFSSL_LINUXKM) && !defined(WOLFSSL_CHECK_MEM_ZERO)
+/* Memory-zero checking adds a header to the size seen by the allocator,
+ * preventing the sizeof(Suites) allocation match below. */
 #define RESUME_SUITES_ALLOC_FAIL
 #include <stdlib.h>
 /* Fails the allocation of a Suites object while armed. */
@@ -8211,7 +8213,7 @@ static int test_tls12_resume_declined_upgrade_ex(int failAlloc)
     ExpectNull(ssl_c2 != NULL ? ssl_c2->suites : (Suites*)1);
 
     if (failAlloc) {
-#ifdef RESUME_SUITES_ALLOC_FAIL
+#if defined(RESUME_SUITES_ALLOC_FAIL) && defined(USE_WOLFSSL_MEMORY)
         wolfSSL_Malloc_cb mc = NULL;
         wolfSSL_Free_cb fc = NULL;
         wolfSSL_Realloc_cb rc = NULL;
