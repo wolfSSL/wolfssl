@@ -2064,6 +2064,12 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     WOLFSSL_X509* cachePeer = NULL;
     WOLFSSL_X509* addPeer = NULL;
 #endif
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    WOLFSSL_X509_CHAIN cacheChain;
+    #ifdef WOLFSSL_ALT_CERT_CHAINS
+    WOLFSSL_X509_CHAIN cacheAltChain;
+    #endif
+#endif
 #ifdef HAVE_SESSION_TICKET
     byte*  cacheTicBuff = NULL;
     byte   ticBuffUsed = 0;
@@ -2293,6 +2299,15 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     #endif
     }
 #endif /* SESSION_CERTS */
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    /* Save the chains to release after unlocking the row */
+    cacheChain = cacheSession->chain;
+    cacheSession->chain.count = 0;
+    #ifdef WOLFSSL_ALT_CERT_CHAINS
+    cacheAltChain = cacheSession->altChain;
+    cacheSession->altChain.count = 0;
+    #endif
+#endif
 #if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA)
     /* Don't copy the peer cert into cache */
     addPeer = addSession->peer;
@@ -2386,6 +2401,12 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
         wolfSSL_X509_free(cachePeer);
         cachePeer = NULL; /* Make sure not use after this point */
     }
+#endif
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    FreeSessionCertChain(&cacheChain);
+    #ifdef WOLFSSL_ALT_CERT_CHAINS
+    FreeSessionCertChain(&cacheAltChain);
+    #endif
 #endif
 
     return ret;
@@ -4665,10 +4686,6 @@ void wolfSSL_FreeSession(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* session)
 
     WOLFSSL_MSG("wolfSSL_FreeSession full free");
 
-#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
-    FreeSessionCerts(session);
-#endif
-
 #ifdef HAVE_EX_DATA_CRYPTO
     if (session->ownExData) {
         crypto_ex_cb_free_data(session, crypto_ex_cb_ctx_session,
@@ -4685,6 +4702,9 @@ void wolfSSL_FreeSession(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* session)
         wolfSSL_X509_free(session->peer);
         session->peer = NULL;
     }
+#endif
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    FreeSessionCerts(session);
 #endif
 
 #ifdef HAVE_SESSION_TICKET
