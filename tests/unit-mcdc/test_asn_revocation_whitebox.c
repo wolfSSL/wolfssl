@@ -1717,6 +1717,46 @@ static void wb_parse_crl_extensions(void)
             "valid small CRL number (baseline)");
     FreeDecodedCRL(&dcrl);
 
+    /* The AKID and CRL number may appear in either order. The key
+     * identifier's raw offset must still point into the original input. */
+    {
+        static const byte oid[] = {0x55, 0x1d, 0x23};
+        static const byte keyId[] = {0x30, 0x05, 0x80, 0x03, 0x11, 0x22, 0x33};
+        static const byte number = 5;
+        int first, repeat;
+
+        for (first = 0; first <= 1; first++) {
+            for (repeat = 0; repeat <= 1; repeat++) {
+                InitDecodedCRL(&dcrl, NULL);
+                sz = 0;
+                if (!first)
+                    sz = wb_build_crl_number_ext(extList, &number, 1);
+                sz += wb_ext(extList + sz, oid, sizeof(oid), 0, 0,
+                    keyId, sizeof(keyId));
+                if (first)
+                    sz += wb_build_crl_number_ext(extList + sz, &number, 1);
+                if (repeat)
+                    sz += wb_ext(extList + sz, oid, sizeof(oid), 0, 0,
+                        keyId, sizeof(keyId));
+                ret = ParseCRL_Extensions(&dcrl, extList, 0, sz);
+#ifndef WOLFSSL_NO_ASN_STRICT
+                WB_CHECK(ret == (repeat ? WC_NO_ERR_TRACE(ASN_PARSE_E) : 0),
+                    "duplicate CRL authority key identifier");
+#else
+                WB_CHECK(ret == 0, "CRL extensions in permissive mode");
+#endif
+                WB_CHECK(dcrl.crlNumberSet, "CRL number beside AKID");
+#ifndef NO_SKID
+                WB_CHECK(dcrl.extAuthKeyIdSet && dcrl.extAuthKeyIdRawSz == 3 &&
+                    dcrl.extAuthKeyIdRawIdx <= sz - 3 &&
+                    XMEMCMP(extList + dcrl.extAuthKeyIdRawIdx, keyId + 4,
+                        3) == 0, "CRL raw authority key identifier");
+#endif
+                FreeDecodedCRL(&dcrl);
+            }
+        }
+    }
+
     /* CRL number content > CRL_MAX_NUM_SZ(20) bytes -> the inner check sets
      * ret = BUFFER_E, but ParseCRL_Extensions()'s own tail normalizes any
      * negative ret (other than ASN_CRIT_EXT_E) to ASN_PARSE_E before
