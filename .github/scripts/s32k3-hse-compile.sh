@@ -518,21 +518,34 @@ arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
     -Os -std=gnu99 -fno-common -c -DWOLFSSL_USER_SETTINGS \
     -I"$CFG" -I. -Wall -Werror -o /dev/null wolfcrypt/src/wc_port.c
 
-# 23. All-algorithm SHA + AES (CBC/ECB/Direct/GCM) + CMAC + KeyStore + zero-copy + public ABI
+# 23. All-algorithm SHA + AES (CBC/ECB/Direct/GCM) + CMAC + ECC/ECDH + RSA + SHE + KeyStore + zero-copy + public ABI
 write_settings '#define SINGLE_THREADED
+#undef NO_RSA
+#undef NO_ASN
+#define WOLFSSL_KEY_GEN
+#define HAVE_ECC
+#define ECC_SHAMIR
+#define HAVE_ECC_SIGN
+#define HAVE_ECC_VERIFY
+#define HAVE_ECC_DHE
+#define WOLFSSL_S32K3_ECDH
+#define WC_RETURN_ECDH_HSE_KEY_HANDLE
 #define HAVE_AESGCM
 #define HAVE_AES_ECB
 #define WOLFSSL_AES_DIRECT
 #define WC_AES_DIRECT_CRYPTO_CB
 #define WOLFSSL_CMAC
+#define WOLFSSL_SHE
 #define WOLF_CRYPTO_CB_KEYSTORE
 #define WOLFSSL_S32K3_KEYSTORE
 #define WOLFSSL_S32K3_HSE_PUBLIC
 #define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
 #define WC_HSE_DMA_REACHABLE_END 0x20444000U'
-build_leg "all-algos-cmac-gcm-keystore-zc-abi" "-DHAVE_VISIBILITY -fvisibility=hidden"
+build_leg "all-algos-ecc-rsa-she-keystore-zc-abi" "-DHAVE_VISIBILITY -fvisibility=hidden"
 for f in wolfcrypt/src/sha256.c wolfcrypt/src/aes.c \
-         wolfcrypt/src/cmac.c wolfcrypt/src/wc_keystore.c; do
+         wolfcrypt/src/cmac.c wolfcrypt/src/wc_keystore.c \
+         wolfcrypt/src/ecc.c wolfcrypt/src/rsa.c \
+         wolfcrypt/src/asn.c wolfcrypt/src/wc_she.c; do
     # shellcheck disable=SC2086
     arm-none-eabi-gcc $BASE_CF $CORE_W -DHAVE_VISIBILITY -fvisibility=hidden \
         -o /dev/null "$f"
@@ -564,6 +577,18 @@ required = {
     "wc_HSE_Cmac_OnePass_native",
     "wc_HSE_ImportAesKey",
     "wc_HSE_EraseKey",
+    "wc_HSE_LoadEccKeyPair",
+    "wc_HSE_EccSign",
+    "wc_HSE_EccVerify",
+    "wc_HSE_EccSharedSecret",
+    "wc_HSE_ImportRsaPrivateKey",
+    "wc_HSE_RsaSign",
+    "wc_HSE_RsaVerify",
+    "wc_HSE_SheGetId",
+    "wc_HSE_SheLoadKey",
+    "s32k3_she_source_cryptocb",
+    "s32k3_she_source_set_group_kdf",
+    "s32k3_she_source_slot_to_keyid",
     "wc_S32K3_CryptoCb_Sha",
     "wc_S32K3_CryptoCb_Aes",
     "wc_S32K3_CryptoCb_Cmac",
@@ -613,11 +638,21 @@ build_leg "aes-only-no-modes" ""
 write_settings '#define FREERTOS
 #include "FreeRTOS.h"
 #include "task.h"
+#undef NO_RSA
+#undef NO_ASN
+#define WOLFSSL_KEY_GEN
+#define HAVE_ECC
+#define HAVE_ECC_SIGN
+#define HAVE_ECC_VERIFY
+#define HAVE_ECC_DHE
+#define WOLFSSL_S32K3_ECDH
+#define WC_RETURN_ECDH_HSE_KEY_HANDLE
 #define HAVE_AESGCM
 #define HAVE_AES_ECB
 #define WOLFSSL_AES_DIRECT
 #define WC_AES_DIRECT_CRYPTO_CB
 #define WOLFSSL_CMAC
+#define WOLFSSL_SHE
 #define WOLF_CRYPTO_CB_KEYSTORE
 #define WOLFSSL_S32K3_KEYSTORE
 #define WOLFSSL_S32K3_RNG_MULTI_DEVID
@@ -627,20 +662,146 @@ write_settings '#define FREERTOS
 #define WC_HSE_DMA_REACHABLE_END 0x20444000U'
 build_leg "mt-all-algos-test-catalogs" ""
 
-# 26. Direct HAL compiled out when WC_HSE_PUBLIC is NOT defined
+# 25e. Hardened ECC/RSA + KEEP_SW_PRIV positive build
 write_settings '#define SINGLE_THREADED
+#undef WC_NO_HARDEN
+#undef NO_RSA
+#undef NO_ASN
+#define WOLFSSL_KEY_GEN
+#define ECC_TIMING_RESISTANT
+#define WC_RSA_BLINDING
+#define HAVE_ECC
+#define HAVE_ECC_SIGN
+#define HAVE_ECC_VERIFY
+#define HAVE_ECC_DHE
+#define WC_HSE_ECC_KEEP_SW_PRIV
+#define WC_HSE_RSA_KEEP_SW_PRIV'
+build_leg "hardened-keep-sw-priv" ""
+
+# 25f. NO_ASN ECDSA + sign/verify opt-outs + RSA verify-only
+write_settings '#define SINGLE_THREADED
+#undef NO_RSA
+#define HAVE_ECC
+#define HAVE_ECC_SIGN
+#define HAVE_ECC_VERIFY
+#define HAVE_ECC_DHE
+#define WOLFSSL_S32K3_DO_NOT_USE_ECDSA_SIGN
+#define WOLFSSL_S32K3_DO_NOT_USE_ECDSA_VERIFY
+#define WOLFSSL_S32K3_DO_NOT_USE_RSA_VERIFY
+#define WOLFSSL_RSA_VERIFY_ONLY'
+build_leg "no-asn-optout-rsa-verify-only" ""
+
+# 25g. Uncached SHE zero-copy with public HAL
+write_settings '#define SINGLE_THREADED
+#define WOLFSSL_AES_DIRECT
+#define WOLFSSL_CMAC
+#define WOLFSSL_SHE
+#define WOLFSSL_S32K3_HSE_PUBLIC
+#define WC_HSE_DISABLE_CACHE_MANAGEMENT
+#define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
+#define WC_HSE_DMA_REACHABLE_END 0x20444000U'
+build_leg "she-uncached-zc-public" ""
+
+# 26. ECC + RSA native keygen (RSA-4096) + WOLFSSL_RSA_PUBLIC_ONLY + standalone SHE source CB
+write_settings '#define SINGLE_THREADED
+#undef NO_RSA
+#undef NO_ASN
+#define WOLFSSL_KEY_GEN
+#define WOLFSSL_SP_4096
+#define RSA_MAX_SIZE 4096
+#define HAVE_ECC
+#define HAVE_ECC_SIGN
+#define HAVE_ECC_VERIFY
+#define HAVE_ECC_DHE
+#define WOLFSSL_S32K3_ECC_NATIVE_KEYGEN
+#define WOLFSSL_S32K3_RSA_NATIVE_KEYGEN'
+build_leg "ecc-rsa-native-keygen-4096" ""
+
+write_settings '#define SINGLE_THREADED
+#undef NO_RSA
+#undef NO_ASN
+#define WOLFSSL_RSA_PUBLIC_ONLY'
+build_leg "rsa-public-only" ""
+
+cat > "$CFG/she_src_user_settings.h" <<'EOF'
+#ifndef CI_SHE_SRC_ONLY_H
+#define CI_SHE_SRC_ONLY_H
+#define SINGLE_THREADED
+#define WOLFSSL_GENERAL_ALIGNMENT 4
+#define WOLFCRYPT_ONLY
+#define WOLFSSL_NO_SOCK
+#define NO_FILESYSTEM
+#define NO_WRITEV
+#define NO_MAIN_DRIVER
+#define NO_DEV_RANDOM
+#define HAVE_HASHDRBG
+#define WOLFSSL_SHA256
+#define WOLFSSL_AES_DIRECT
+#define WOLFSSL_CMAC
+#define WOLFSSL_SHE
+#define WOLFSSL_SHE_EXTENDED
+#define WOLFSSL_S32K3_SHE
+#define WOLF_CRYPTO_CB
+#define NO_RSA
+#define NO_DH
+#define NO_DSA
+#define NO_ASN
+#endif
+EOF
+echo "== leg: she-source-cb-bspfree =="
+mkdir -p "$CFG/she_src_cfg"
+cp "$CFG/she_src_user_settings.h" "$CFG/she_src_cfg/user_settings.h"
+arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
+    -Os -std=gnu99 -fno-common -c -DWOLFSSL_USER_SETTINGS -DBUILDING_WOLFSSL \
+    -I. -I"$CFG/she_src_cfg" $PORT_W -o /dev/null \
+    wolfcrypt/src/port/nxp/s32k3_hse/s32k3_she_source_cb.c
+
+echo "== leg: she-source-cb-bspfree-extkdf =="
+mkdir -p "$CFG/she_src_ext_cfg"
+sed 's/#endif/#define WC_S32K3_HSE_EXT_HEADER "ext_kdf.h"\n#endif/' \
+    "$CFG/she_src_user_settings.h" > "$CFG/she_src_ext_cfg/user_settings.h"
+cat > "$CFG/she_src_ext_cfg/ext_kdf.h" <<'EOF'
+#define WC_S32K3_SHE_EXT_KDF_ENC_C \
+    { { 0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01 }, \
+      { 0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02 }, \
+      { 0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x03,0x03 }, \
+      { 0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04 } }
+#define WC_S32K3_SHE_EXT_KDF_MAC_C \
+    { { 0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11,0x11 }, \
+      { 0x12,0x12,0x12,0x12,0x12,0x12,0x12,0x12,0x12,0x12,0x12,0x12,0x12,0x12,0x12,0x12 }, \
+      { 0x13,0x13,0x13,0x13,0x13,0x13,0x13,0x13,0x13,0x13,0x13,0x13,0x13,0x13,0x13,0x13 }, \
+      { 0x14,0x14,0x14,0x14,0x14,0x14,0x14,0x14,0x14,0x14,0x14,0x14,0x14,0x14,0x14,0x14 } }
+EOF
+arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
+    -Os -std=gnu99 -fno-common -c -DWOLFSSL_USER_SETTINGS -DBUILDING_WOLFSSL \
+    -I. -I"$CFG/she_src_ext_cfg" $PORT_W -o /dev/null \
+    wolfcrypt/src/port/nxp/s32k3_hse/s32k3_she_source_cb.c
+
+# 27. Direct HAL compiled out when WC_HSE_PUBLIC is NOT defined
+write_settings '#define SINGLE_THREADED
+#undef NO_RSA
+#undef NO_ASN
+#define WOLFSSL_KEY_GEN
+#define HAVE_ECC
+#define HAVE_ECC_SIGN
+#define HAVE_ECC_VERIFY
+#define HAVE_ECC_DHE
+#define WOLFSSL_S32K3_ECDH
+#define WC_RETURN_ECDH_HSE_KEY_HANDLE
 #define HAVE_AESGCM
 #define HAVE_AES_ECB
 #define WOLFSSL_AES_DIRECT
 #define WC_AES_DIRECT_CRYPTO_CB
 #define WOLFSSL_CMAC
+#define WOLFSSL_SHE
 #define WOLF_CRYPTO_CB_KEYSTORE
 #define WOLFSSL_S32K3_KEYSTORE
 #define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
 #define WC_HSE_DMA_REACHABLE_END 0x20444000U'
 build_leg "direct-hal-compiled-out-default" "-DHAVE_VISIBILITY -fvisibility=hidden"
 mkdir -p "$CFG/obj_nopub"
-for f in hse_hash_api.c hse_aes_api.c hse_cmac_api.c hse_keystore_api.c; do
+for f in hse_hash_api.c hse_aes_api.c hse_cmac_api.c hse_keystore_api.c \
+         hse_ecc_api.c hse_ecdh.c hse_rsa_api.c hse_she_api.c; do
     # shellcheck disable=SC2086
     arm-none-eabi-gcc $BASE_CF $PORT_W -DHAVE_VISIBILITY -fvisibility=hidden \
         -o "$CFG/obj_nopub/$f.o" "wolfcrypt/src/port/nxp/s32k3_hse/$f"
@@ -652,7 +813,7 @@ for f in hse_mu.c hse_hash.c; do
 done
 python3 - "$CFG/obj_nopub" <<'PY'
 import glob, subprocess, sys
-api_objs = sorted(glob.glob(sys.argv[1] + "/*_api.c.o"))
+api_objs = sorted(glob.glob(sys.argv[1] + "/*_api.c.o") + [sys.argv[1] + "/hse_ecdh.c.o"])
 out = subprocess.check_output(["arm-none-eabi-readelf", "-Ws"] + api_objs, text=True)
 defined = {
     p[7] for line in out.splitlines()
@@ -666,6 +827,11 @@ non_hidden = {
 }
 allowed = {
     "wc_HSE_Cmac_Update_Ex_ex",
+    "wc_HSE_EccSharedSecret_ex",
+    "wc_s32k3_ecc_shared_secret_ex",
+    "wc_s32k3_ecc_shared_secret",
+    "wc_s32k3_ecc_free_ctx",
+    "wc_s32k3_rsa_free_ctx",
 }
 if non_hidden:
     sys.exit(f"Internal HSE helpers leaked non-HIDDEN visibility: {sorted(non_hidden)}")
@@ -697,7 +863,7 @@ if leaked:
 print(f"Direct HAL compiled-out check OK (only internal helpers present: {sorted(defined)})")
 PY
 
-# 26b. Extension header algorithm selection (RNG-only via WC_S32K3_HSE_EXT_HEADER)
+# 27b. Extension header algorithm selection (RNG-only via WC_S32K3_HSE_EXT_HEADER)
 cat > "$CFG/ext_rng_only.h" <<'EOF'
 #define WOLFSSL_S32K3_TRNG
 EOF
@@ -708,8 +874,8 @@ arm-none-eabi-gcc $BASE_CF $PORT_W -x c -o /dev/null - <<'EOF'
 #ifndef WOLFSSL_S32K3_TRNG
 #error "Expected WOLFSSL_S32K3_TRNG from extension header"
 #endif
-#if defined(WOLFSSL_S32K3_SHA) || defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC)
-#error "Extension header RNG-only selection must not auto-enable SHA/AES/CMAC"
+#if defined(WOLFSSL_S32K3_SHA) || defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || defined(WOLFSSL_S32K3_ECC) || defined(WOLFSSL_S32K3_RSA) || defined(WOLFSSL_S32K3_SHE)
+#error "Extension header RNG-only selection must not auto-enable other algos"
 #endif
 int ext_rng_only_ok(void) { return 0; }
 EOF
@@ -737,8 +903,48 @@ write_settings '#define SINGLE_THREADED
 #define WC_HSE_DISABLE_TIMEOUT_QUARANTINE'
 build_leg "no-timeout-quarantine-st-polling" ""
 
-# 27. Negative #error config guards
+# 27c. SHE CryptoCB zero-copy opt-in + timeout quarantine disabled
+write_settings '#define SINGLE_THREADED
+#define WOLFSSL_S32K3_TRNG
+#define WOLFSSL_S32K3_SHE
+#define WOLFSSL_SHE
+#define WOLFSSL_SHE_EXTENDED
+#define WOLFSSL_AES_DIRECT
+#define WOLFSSL_CMAC
+#define WOLF_PRIVATE_KEY_ID
+#define WC_HSE_ZERO_COPY_ENABLED
+#define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
+#define WC_HSE_DMA_REACHABLE_END 0x20444000U
+#define WC_HSE_SHE_CRYPTOCB_ZERO_COPY
+#define WC_HSE_DISABLE_TIMEOUT_QUARANTINE'
+build_leg "she-zc-no-quarantine" ""
+arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
+  -Os -std=gnu99 -E -dM -DWOLFSSL_USER_SETTINGS -I. -I"$CFG" \
+  -x c -include wolfssl/wolfcrypt/settings.h /dev/null | grep -q 'WOLFSSL_S32K3_SHE'
+
+# 28. Negative #error config guards
 echo "== leg: negative-config-guards =="
+check_neg "ecdh-without-ecc" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_S32K3_ECDH\n#define WC_RETURN_ECDH_HSE_KEY_HANDLE' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_ecdh.c "WOLFSSL_S32K3_ECDH requires WOLFSSL_S32K3_ECC"
+check_neg "ecc-with-no-alloc" \
+  $'#define SINGLE_THREADED\n#define HAVE_ECC\n#define HAVE_ECC_DHE\n#define WOLFSSL_S32K3_ECC\n#define WC_HSE_NO_ALLOC' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_ecc.c "WOLFSSL_S32K3_ECC is incompatible with WC_HSE_NO_ALLOC"
+check_neg "ecc-keep-sw-native-keygen" \
+  $'#define SINGLE_THREADED\n#define HAVE_ECC\n#define HAVE_ECC_DHE\n#define WOLFSSL_S32K3_ECC_NATIVE_KEYGEN\n#define WC_HSE_ECC_KEEP_SW_PRIV' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_ecc.c "WC_HSE_ECC_KEEP_SW_PRIV needs"
+check_neg "rsa-with-no-alloc" \
+  $'#define SINGLE_THREADED\n#undef NO_RSA\n#undef NO_ASN\n#define WOLFSSL_S32K3_RSA\n#define WC_HSE_NO_ALLOC' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_rsa.c "WOLFSSL_S32K3_RSA is incompatible with WC_HSE_NO_ALLOC"
+check_neg "she-with-no-alloc" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_AES_DIRECT\n#define WOLFSSL_CMAC\n#define WOLFSSL_SHE\n#define WOLFSSL_S32K3_SHE\n#define WC_HSE_NO_ALLOC' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_she.c "WOLFSSL_S32K3_SHE is incompatible with WC_HSE_NO_ALLOC"
+check_neg "she-ext-kdf-half-defined" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_AES_DIRECT\n#define WOLFSSL_CMAC\n#define WOLFSSL_SHE\n#define WC_S32K3_SHE_EXT_KDF_ENC_C { {0},{0},{0},{0} }' \
+  wolfcrypt/src/port/nxp/s32k3_hse/s32k3_she_source_cb.c "Define both WC_S32K3_SHE_EXT_KDF_ENC_C and _MAC_C"
+check_neg "rsa-keep-sw-native-keygen" \
+  $'#define SINGLE_THREADED\n#undef NO_RSA\n#undef NO_ASN\n#define WOLFSSL_S32K3_RSA_NATIVE_KEYGEN\n#define WC_HSE_RSA_KEEP_SW_PRIV' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_rsa.c "WC_HSE_RSA_KEEP_SW_PRIV needs"
 check_neg "rng-class-typo" \
   $'#define SINGLE_THREADED\n#define WC_DEFAULT_RNG_CLASS PTG3_NUM' \
   wolfcrypt/src/port/nxp/s32k3_hse/hse_rng.c "Unsupported WC_DEFAULT_RNG_CLASS"

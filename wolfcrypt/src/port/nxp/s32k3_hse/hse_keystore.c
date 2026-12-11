@@ -35,14 +35,14 @@
 #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/s32k3_hse_internal.h>
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
-    defined(WOLFSSL_S32K3_KEYSTORE)
+    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_ECC) || \
+    (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))
 
 /* =============================================================================
  *  File-Scoped Macros & Helper Declarations
  * ===========================================================================*/
 
 #define WC_HSE_ERASE_KEY_OPT_NONE       0U
-
 #define WC_HSE_SETKEY_OBJ_FIELDS(type, obj, outId, outIdLen, outCtx, outHeap) \
     do {                                                                      \
         type* objPtr = (type*)(obj);                                          \
@@ -78,15 +78,23 @@ static int      wc_HSE_ResolveAndImport(
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_KEYSTORE) && \
     defined(WOLFSSL_S32K3_KEYSTORE)
+#ifdef WOLFSSL_S32K3_AES
 #define WC_HSE_KS_SUPPORTED_ATTRS \
     (WC_KEYSTORE_ATTR_EXPORTABLE | WC_KEYSTORE_ATTR_PERSISTENT)
 
-#ifdef WOLFSSL_S32K3_AES
 static WC_NO_INLINE int wc_HSE_KsRunImportPlainCb(const wc_CryptoInfo* info);
 #endif
+static word32   wc_HSE_KsMapKeyType(const wc_hseKeyInfo_t* keyInfo);
 static WC_NO_INLINE int wc_HSE_KsRunDeleteCb(const wc_CryptoInfo* info);
 static WC_NO_INLINE int wc_HSE_KsRunGetInfoCb(const wc_CryptoInfo* info);
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_KEYSTORE && WOLFSSL_S32K3_KEYSTORE */
+
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY) && \
+    ((defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)) || \
+     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)))
+static WC_NO_INLINE int wc_HSE_ExportKeyPrep(const wc_CryptoInfo* info,
+    wc_hseKeyHandle_t* outHandle, uint8_t* outMu, void** heap);
+#endif /* WOLF_CRYPTO_CB && EXPORT_KEY && (ECC || RSA) */
 
 /* =============================================================================
  *  Shared Key-Slot Helpers (WC_HSE_LOCAL)
@@ -385,6 +393,11 @@ uint32_t wc_HSE_ImportKey_ex(
         WC_HSE_INVALID_KEY_HANDLE;
     srvDesc->hseSrv.importKeyReq.keyContainer.authKeyHandle =
         WC_HSE_INVALID_KEY_HANDLE;
+    if (keyInfo->keyType == WC_HSE_KEY_TYPE_ECC_PAIR ||
+        keyInfo->keyType == WC_HSE_KEY_TYPE_ECC_PUB) {
+        srvDesc->hseSrv.importKeyReq.keyFormat.eccKeyFormat =
+            WC_HSE_KEY_FORMAT_ECC_PUB_RAW;
+    }
     part = hseBuf + sizeof(*keyInfo);
     for (i = 0U; i < WC_HSE_IMPORT_KEY_PARTS; i++) {
         if (keyLen[i] > 0U) {
@@ -445,13 +458,122 @@ uint32_t wc_HSE_ImportAesKey_Run(wc_HSE_Context_t* hseCtx,
 #endif
 #endif
 
+#if !defined(WC_HSE_NO_ALLOC) && \
+    (defined(WOLFSSL_S32K3_ECC) || \
+     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)))
+/* Only ECC public coordinates and RSA modulus/exponent are exported.
+ * A non-NULL native destination is an ECC public output. All other
+ * outputs follow the metadata in one isolated allocation. */
+uint32_t wc_HSE_ExportKey_ex(uint8_t mu, int8_t ch, uint32_t handle,
+    uint16_t pubCap, uint16_t expCap, uint8_t* native,
+    wc_HSE_PublicExport_t** result, void* heap)
+{
+    volatile wc_hseSrvDescriptor_t* desc;
+    wc_HSE_PublicExport_t* data;
+    uint8_t* pub = native;
+    uint32_t size = sizeof(*data);
+    uint32_t padded;
+    uint32_t rsp = WC_HSE_SRV_RSP_GENERAL_ERROR;
+    int ret;
+
+    if (wc_HSE_BadMuCh(mu, ch) || handle == WC_HSE_INVALID_KEY_HANDLE ||
+        pubCap == 0U || result == NULL) {
+        return WC_HSE_SRV_RSP_INVALID_PARAM;
+    }
+    if (native == NULL) {
+        size += (uint32_t)pubCap + expCap;
+    }
+    else {
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+        if (expCap != 0U || !wc_HSE_CanDma(native, pubCap)) {
+            return WC_HSE_SRV_RSP_INVALID_PARAM;
+        }
+#else
+        return WC_HSE_SRV_RSP_INVALID_PARAM;
+#endif
+    }
+    desc = wc_HSE_PrepareDescriptor_ex(WC_HSE_SRV_ID_EXPORT_KEY, mu, ch, heap);
+    if (desc == NULL) {
+        return WC_HSE_SRV_RSP_INVALID_PARAM;
+    }
+    data = (wc_HSE_PublicExport_t*)wc_HSE_DmaAlloc(size, heap, &padded);
+    if (data == NULL) {
+        wc_HSE_Cleanup_ex(desc, heap);
+        return WC_HSE_SRV_RSP_INVALID_PARAM;
+    }
+    data->pubLen = pubCap;
+    data->expLen = expCap;
+    if (native == NULL) {
+        pub = (uint8_t*)(data + 1);
+    }
+    else {
+        WC_HSE_CACHE_CLEAN(native, pubCap);
+    }
+    WC_HSE_CACHE_CLEAN(data, padded);
+    desc->hseSrv.exportKeyReq.targetKeyHandle = handle;
+    desc->hseSrv.exportKeyReq.pKeyInfo = WC_HSE_HOST_ADDR(&data->info);
+    desc->hseSrv.exportKeyReq.cipher.cipherKeyHandle =
+        WC_HSE_INVALID_KEY_HANDLE;
+    desc->hseSrv.exportKeyReq.keyContainer.authKeyHandle =
+        WC_HSE_INVALID_KEY_HANDLE;
+    desc->hseSrv.exportKeyReq.pKey[WC_HSE_IMPORT_KEY_PUB_IDX] =
+        WC_HSE_HOST_ADDR(pub);
+    desc->hseSrv.exportKeyReq.pKeyLen[WC_HSE_IMPORT_KEY_PUB_IDX] =
+        WC_HSE_HOST_ADDR(&data->pubLen);
+    if (expCap == 0U) {
+        desc->hseSrv.exportKeyReq.keyFormat.eccKeyFormat =
+            WC_HSE_KEY_FORMAT_ECC_PUB_RAW;
+    }
+    else {
+        desc->hseSrv.exportKeyReq.pKey[WC_HSE_IMPORT_KEY_EXP_IDX] =
+            WC_HSE_HOST_ADDR(pub + pubCap);
+        desc->hseSrv.exportKeyReq.pKeyLen[WC_HSE_IMPORT_KEY_EXP_IDX] =
+            WC_HSE_HOST_ADDR(&data->expLen);
+    }
+    ret = wc_HSE_SendServiceRequest(mu, ch, (wc_hseSrvDescriptor_t*)desc,
+                                    &rsp);
+    if (rsp == WC_HSE_SRV_RSP_TIMEOUT) {
+        uint32_t wipeLen = 0U;
+
+        if (native != NULL) {
+            wipeLen = pubCap;
+        }
+        wc_HSE_AbandonChannelUser_ex(mu, ch, desc, (uint8_t*)data, size,
+                                     heap, native, native, wipeLen);
+        return rsp;
+    }
+    wc_HSE_Cleanup_ex(desc, heap);
+    if (ret == 0) {
+        WC_HSE_CACHE_INVALIDATE(data, padded);
+        if (native != NULL) {
+            WC_HSE_CACHE_INVALIDATE(native, pubCap);
+        }
+        if (data->pubLen != 0U && data->pubLen <= pubCap &&
+            (expCap == 0U || (data->expLen != 0U && data->expLen <= expCap))) {
+            *result = data;
+            return WC_HSE_SRV_RSP_OK;
+        }
+        rsp = WC_HSE_SRV_RSP_GENERAL_ERROR;
+    }
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+    if (native != NULL) {
+        wc_HSE_WipeDmaOutput(native, pubCap);
+    }
+#endif
+    WC_HSE_BUFFER_CLEANUP_EX(data, size, heap);
+    return rsp;
+}
+#endif /* !WC_HSE_NO_ALLOC && (ECC || RSA) */
 /* =============================================================================
- *  CryptoCB SetKey Entry Point & Handlers
+ *  CryptoCB SetKey & ExportKey Entry Points
  * ===========================================================================*/
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_SETKEY) && \
-    defined(WOLFSSL_S32K3_AES)
-int wc_S32K3_CryptoCb_SetKey(int devId, wc_CryptoInfo* info)
+    (defined(WOLFSSL_S32K3_AES) || \
+     (defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)) || \
+     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)))
+#ifdef WOLFSSL_S32K3_AES
+static WC_NO_INLINE int wc_HSE_SetAesKeyCb(wc_CryptoInfo* info)
 {
     wc_hseKeyHandle_t handle;
     byte*             id = NULL;
@@ -459,25 +581,11 @@ int wc_S32K3_CryptoCb_SetKey(int devId, wc_CryptoInfo* info)
     void*             heap = NULL;
     word32            idLen = 0U;
     uint8_t           mu = WC_HSE_MU_DEFAULT;
-    uint8_t           hseKeyType;
     int               skipImport;
     int               ret;
 
-    (void)devId;
-    if (info == NULL || info->setkey.obj == NULL) {
-        return BAD_FUNC_ARG;
-    }
-
-    switch (info->setkey.type) {
-        case WC_SETKEY_AES:
-            WC_HSE_SETKEY_OBJ_FIELDS(Aes, info->setkey.obj,
-                                     id, idLen, devCtx, heap);
-            hseKeyType = WC_HSE_KEY_TYPE_AES;
-            break;
-        default:
-            return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
-    }
-
+    WC_HSE_SETKEY_OBJ_FIELDS(Aes, info->setkey.obj,
+                             id, idLen, devCtx, heap);
     if (idLen == 0U) {
         return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     }
@@ -487,11 +595,10 @@ int wc_S32K3_CryptoCb_SetKey(int devId, wc_CryptoInfo* info)
     }
 
     skipImport = (id[WC_HSE_ID_CTRL] & WC_HSE_CTRL_SKIP_IMPORT) != 0;
-    if (skipImport && hseKeyType == WC_HSE_KEY_TYPE_AES &&
+    if (info->setkey.type == WC_SETKEY_AES && skipImport &&
         !WC_HSE_AES_VALID_KEY_SZ(info->setkey.keySz)) {
         return BAD_FUNC_ARG;
     }
-
     id[WC_HSE_ID_CTRL] &= (byte)~WC_HSE_CTRL_SW_KEY;
 #ifdef HAVE_AESGCM
     if (info->setkey.type == WC_SETKEY_AES) {
@@ -507,7 +614,7 @@ int wc_S32K3_CryptoCb_SetKey(int devId, wc_CryptoInfo* info)
         return 0;
     }
 
-    ret = wc_HSE_ResolveAndImport(mu, handle, hseKeyType,
+    ret = wc_HSE_ResolveAndImport(mu, handle, WC_HSE_KEY_TYPE_AES,
                                   wc_HSE_IdGetFlags(id),
                                   (const byte*)info->setkey.key,
                                   info->setkey.keySz, heap);
@@ -519,7 +626,89 @@ int wc_S32K3_CryptoCb_SetKey(int devId, wc_CryptoInfo* info)
     id[WC_HSE_ID_CTRL] |= WC_HSE_CTRL_SW_KEY;
     return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
 }
-#endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_SETKEY && WOLFSSL_S32K3_AES */
+#endif
+
+int wc_S32K3_CryptoCb_SetKey(int devId, wc_CryptoInfo* info)
+{
+    (void)devId;
+    if (info == NULL || info->setkey.obj == NULL) {
+        return BAD_FUNC_ARG;
+    }
+
+    switch (info->setkey.type) {
+#ifdef WOLFSSL_S32K3_AES
+        case WC_SETKEY_AES:
+            return wc_HSE_SetAesKeyCb(info);
+#endif
+#if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
+        case WC_SETKEY_ECC_PRIV:
+        case WC_SETKEY_ECC_PUB:
+            return wc_s32k3_ecc_setkey((ecc_key*)info->setkey.obj,
+                (ecc_key*)info->setkey.key, WC_HSE_SETKEY_FROM_ID |
+                WC_HSE_SETKEY_FLAGS(info->setkey.type == WC_SETKEY_ECC_PRIV,
+                    0),
+                WC_HSE_MU_DEFAULT);
+#endif
+#if !defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)
+#ifndef WOLFSSL_RSA_PUBLIC_ONLY
+        case WC_SETKEY_RSA_PRIV:
+            return wc_s32k3_rsa_setkey((RsaKey*)info->setkey.obj,
+                (RsaKey*)info->setkey.key,
+                WC_HSE_SETKEY_FROM_ID | WC_HSE_SETKEY_PRIVATE,
+                WC_HSE_MU_DEFAULT);
+#endif
+        case WC_SETKEY_RSA_PUB:
+            return wc_s32k3_rsa_setkey((RsaKey*)info->setkey.obj,
+                (RsaKey*)info->setkey.key, WC_HSE_SETKEY_FROM_ID,
+                WC_HSE_MU_DEFAULT);
+#endif
+        default:
+            return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+}
+#endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_SETKEY && (AES || ECC || RSA) */
+
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY) && \
+    ((defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)) || \
+     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)))
+int wc_S32K3_CryptoCb_ExportKey(wc_CryptoInfo* info)
+{
+    wc_hseKeyHandle_t handle = WC_HSE_INVALID_KEY_HANDLE;
+    uint8_t mu = WC_HSE_MU_DEFAULT;
+    int8_t channel;
+    int ret;
+    void* heap = NULL;
+    void* out;
+    uint32_t rsp = WC_HSE_SRV_RSP_NOT_SUPPORTED;
+
+    if (info == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    out = info->export_key.out;
+    ret = wc_HSE_ExportKeyPrep(info, &handle, &mu, &heap);
+    if (ret != 0) {
+        return ret;
+    }
+    ret = wc_MU_AcquireChannel(mu, WC_HSE_CHANNEL_ANY, &channel);
+    if (ret != 0) {
+        return ret;
+    }
+#if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
+    if (info->export_key.type == WC_PK_TYPE_ECDSA_SIGN) {
+        rsp = wc_HSE_ExportEccPub_Run(mu, channel, handle, (ecc_key*)out,
+            NULL, heap);
+    }
+#endif
+#if !defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)
+    if (info->export_key.type == WC_PK_TYPE_RSA) {
+        rsp = wc_HSE_ExportRsaPub_Run(mu, channel, handle, (RsaKey*)out,
+            NULL, heap);
+    }
+#endif
+    wc_MU_ReleaseChannel(mu, channel);
+    return wc_HSE_MapRsp(rsp);
+}
+#endif /* WOLF_CRYPTO_CB && EXPORT_KEY && (ECC || RSA) */
 
 /* =============================================================================
  *  CryptoCB KeyStore Entry Point & Handlers
@@ -622,13 +811,48 @@ static WC_NO_INLINE int wc_HSE_KsRunDeleteCb(const wc_CryptoInfo* info)
     return wc_HSE_MapRsp(rsp);
 }
 
+static word32 wc_HSE_KsMapKeyType(const wc_hseKeyInfo_t* keyInfo)
+{
+    switch (keyInfo->keyType) {
+        case WC_HSE_KEY_TYPE_AES:
+            return WC_KEYSTORE_KEY_AES;
+#if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
+        case WC_HSE_KEY_TYPE_ECC_PAIR:
+        case WC_HSE_KEY_TYPE_ECC_PUB:
+            if ((keyInfo->keyFlags &
+                 (WC_HSE_KF_USAGE_SIGN | WC_HSE_KF_USAGE_VERIFY)) != 0U) {
+                return WC_KEYSTORE_KEY_ECC_SIGN;
+            }
+            if ((keyInfo->keyFlags & WC_HSE_KF_USAGE_EXCHANGE) != 0U) {
+                return WC_KEYSTORE_KEY_ECC_DH;
+            }
+            return WC_KEYSTORE_KEY_NONE;
+#endif
+#if !defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)
+        case WC_HSE_KEY_TYPE_RSA_PAIR:
+        case WC_HSE_KEY_TYPE_RSA_PUB:
+            if ((keyInfo->keyFlags &
+                 (WC_HSE_KF_USAGE_SIGN | WC_HSE_KF_USAGE_VERIFY)) != 0U) {
+                return WC_KEYSTORE_KEY_RSA_SIGN;
+            }
+            if ((keyInfo->keyFlags &
+                 (WC_HSE_KF_USAGE_ENCRYPT | WC_HSE_KF_USAGE_DECRYPT)) != 0U) {
+                return WC_KEYSTORE_KEY_RSA_ENC;
+            }
+            return WC_KEYSTORE_KEY_NONE;
+#endif
+        default:
+            return WC_KEYSTORE_KEY_NONE;
+    }
+}
+
 static WC_NO_INLINE int wc_HSE_KsRunGetInfoCb(const wc_CryptoInfo* info)
 {
     wc_hseKeyHandle_t handle;
     wc_hseKeyInfo_t   keyInfo;
     uint8_t           mu = WC_HSE_MU_DEFAULT;
     word32            wcAttrs = 0U;
-    word32            wcType = WC_KEYSTORE_KEY_NONE;
+    word32            wcType;
     int8_t            channel;
     int               ret;
     uint32_t          rsp;
@@ -659,9 +883,7 @@ static WC_NO_INLINE int wc_HSE_KsRunGetInfoCb(const wc_CryptoInfo* info)
         return wc_HSE_MapRsp(rsp);
     }
 
-    if (keyInfo.keyType == WC_HSE_KEY_TYPE_AES) {
-        wcType = WC_KEYSTORE_KEY_AES;
-    }
+    wcType = wc_HSE_KsMapKeyType(&keyInfo);
     if ((keyInfo.keyFlags & WC_HSE_KF_ACCESS_EXPORTABLE) != 0U) {
         wcAttrs |= WC_KEYSTORE_ATTR_EXPORTABLE;
     }
@@ -685,6 +907,75 @@ static WC_NO_INLINE int wc_HSE_KsRunGetInfoCb(const wc_CryptoInfo* info)
 /* =============================================================================
  *  Helper Functions
  * ===========================================================================*/
+
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY) && \
+    ((defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)) || \
+     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)))
+static WC_NO_INLINE int wc_HSE_ExportKeyPrep(const wc_CryptoInfo* info,
+    wc_hseKeyHandle_t* outHandle, uint8_t* outMu, void** heap)
+{
+    const byte* id;
+    int idLen;
+    const wc_HSE_Context_t* devCtx;
+    uint8_t failMarker;
+    int failRet;
+    int ret;
+
+    switch (info->export_key.type) {
+#if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
+        case WC_PK_TYPE_ECDSA_SIGN:
+        {
+            const ecc_key* src = (const ecc_key*)info->export_key.obj;
+
+            if (src == NULL || info->export_key.out == NULL) {
+                return BAD_FUNC_ARG;
+            }
+            *heap = src->heap;
+            id = src->id;
+            idLen = src->idLen;
+            devCtx = (const wc_HSE_Context_t*)src->devCtx;
+            failMarker = WC_HSE_ECC_CTX_FAILED;
+            failRet = WC_HW_E;
+            break;
+        }
+#endif
+#if !defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)
+        case WC_PK_TYPE_RSA:
+        {
+            const RsaKey* src = (const RsaKey*)info->export_key.obj;
+
+            if (src == NULL || info->export_key.out == NULL) {
+                return BAD_FUNC_ARG;
+            }
+            *heap = src->heap;
+            id = src->id;
+            idLen = src->idLen;
+            devCtx = (const wc_HSE_Context_t*)src->devCtx;
+            failMarker = WC_HSE_RSA_CTX_FAILED;
+            failRet = MISSING_KEY;
+            break;
+        }
+#endif
+        default:
+            return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    ret = wc_s32k3_pk_check_id(id, (word32)idLen, outHandle, outMu);
+    if (ret != 0) {
+        return ret;
+    }
+    if ((id[WC_HSE_ID_CTRL] & WC_HSE_CTRL_SW_KEY) != 0U) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (devCtx != NULL) {
+        if (devCtx->hseContextValid == failMarker) {
+            return failRet;
+        }
+        *outHandle = wc_hse_context_get_keyhandle(devCtx);
+    }
+    return 0;
+}
+
+#endif /* WOLF_CRYPTO_CB && EXPORT_KEY && (ECC || RSA) */
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_S32K3_AES) && \
     (defined(WOLF_CRYPTO_CB_SETKEY) || \
@@ -752,6 +1043,6 @@ static int wc_HSE_KeySelectDmaPath(int canZeroCopy, int mode)
 }
 #endif /* WC_HSE_ZERO_COPY_ENABLED */
 
-#endif /* WOLFSSL_S32K3_AES || WOLFSSL_S32K3_CMAC || WOLFSSL_S32K3_KEYSTORE */
+#endif /* AES || CMAC || KEYSTORE || ECC || RSA */
 
 #endif /* WOLFSSL_S32 && WOLFSSL_S32K3 */

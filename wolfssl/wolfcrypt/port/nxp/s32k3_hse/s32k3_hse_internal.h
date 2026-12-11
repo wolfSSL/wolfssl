@@ -40,6 +40,12 @@
 #ifdef WOLFSSL_S32K3_CMAC
     #include <wolfssl/wolfcrypt/cmac.h>
 #endif
+#if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
+    #include <wolfssl/wolfcrypt/ecc.h>
+#endif
+#if !defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)
+    #include <wolfssl/wolfcrypt/rsa.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -399,16 +405,23 @@ WC_HSE_LOCAL uint32_t wc_HSE_Hash_AutoChannel(
 WC_HSE_LOCAL int wc_HSE_MapRsp(uint32_t hseRsp);
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
-    defined(WOLFSSL_S32K3_KEYSTORE)
+    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_ECC) || \
+    (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)) || \
+    (defined(WOLFSSL_SHE) && defined(WOLFSSL_S32K3_SHE))
+WC_HSE_LOCAL int wc_HSE_BadMuCh(uint8_t muInstance, int8_t channel);
+
+/* Acquire a channel on WC_HSE_MU_DEFAULT (requires initialized HSE). */
+WC_HSE_LOCAL uint32_t wc_HSE_AcquireDefChannel(int8_t* outCh);
+#endif
+
+#if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
+    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_ECC) || \
+    (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))
 #define WC_HSE_IMPORT_KEY_PARTS         3U
 #define WC_HSE_IMPORT_KEY_PUB_IDX       0U /* RSA n / ECC pub / DH p */
 #define WC_HSE_IMPORT_KEY_EXP_IDX       1U /* RSA e / DH pub */
 #define WC_HSE_IMPORT_KEY_PRIV_IDX      2U /* Symmetric / ECC d / RSA d */
 
-WC_HSE_LOCAL int wc_HSE_BadMuCh(uint8_t muInstance, int8_t channel);
-
-/* Acquire a channel on WC_HSE_MU_DEFAULT (requires initialized HSE). */
-WC_HSE_LOCAL uint32_t wc_HSE_AcquireDefChannel(int8_t* outCh);
 /* Read full wc_hseKeyInfo_t for keyHandle into *pKeyInfo (hse_keystore.c). */
 WC_HSE_LOCAL uint32_t wc_HSE_GetKeyInfo_ex(uint8_t muInstance,
                                            int8_t requestedCh,
@@ -435,6 +448,21 @@ WC_HSE_LOCAL uint32_t wc_HSE_ImportKey_ex(
     const uint8_t* const pKey[WC_HSE_IMPORT_KEY_PARTS],
     const uint16_t keyLen[WC_HSE_IMPORT_KEY_PARTS],
     int dmaMode, void* heap);
+#if !defined(WC_HSE_NO_ALLOC) && \
+    (defined(WOLFSSL_S32K3_ECC) || \
+     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)))
+/* Success transfers the DMA buffer to the caller. Free it with the
+ * original capacities, never the returned (possibly shorter) lengths. */
+typedef struct {
+    wc_hseKeyInfo_t info;
+    uint16_t        pubLen;
+    uint16_t        expLen;
+} wc_HSE_PublicExport_t;
+
+WC_HSE_LOCAL uint32_t wc_HSE_ExportKey_ex(uint8_t mu, int8_t ch,
+    uint32_t handle, uint16_t pubCap, uint16_t expCap, uint8_t* native,
+    wc_HSE_PublicExport_t** result, void* heap);
+#endif
 #endif
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC)
@@ -521,6 +549,197 @@ WC_HSE_LOCAL uint32_t wc_HSE_Cmac_Run(
     uint32_t inputLen, uint8_t* pTag, uint32_t* pTagLen, int dmaMode,
     void* heap);
 #endif /* WOLFSSL_S32K3_CMAC */
+
+#if defined(WOLFSSL_S32K3_ECC) || \
+    (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))
+WC_HSE_LOCAL int wc_HSE_HashLenToAlgo(word32 hashLen, uint8_t* hseAlgo);
+#endif
+
+#if defined(WOLF_CRYPTO_CB) && \
+    (defined(WOLFSSL_S32K3_ECC) || \
+     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)))
+#define wc_S32K3_IsOwnDevId(devId) ((devId) == WOLFSSL_S32_DEVID)
+#endif
+
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY) && \
+    ((defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)) || \
+     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)))
+#define WC_S32_CRYPTOCB_EXPORT_KEY wc_S32K3_CryptoCb_ExportKey
+WC_HSE_LOCAL int wc_S32K3_CryptoCb_ExportKey(wc_CryptoInfo* info);
+#endif
+
+/* Internal automatic channel request outside the public int8_t range. */
+#define WC_HSE_PK_AUTO_CH     256
+
+/* Keep the private-key and skip-import flags in one dispatch argument. */
+#define WC_HSE_SETKEY_PRIVATE 1U
+#define WC_HSE_SETKEY_SKIP    2U
+#define WC_HSE_SETKEY_FROM_ID 4U
+#define WC_HSE_SETKEY_FLAGS(priv, skip) \
+    (((unsigned int)((priv) != 0) * WC_HSE_SETKEY_PRIVATE) | \
+     ((unsigned int)((skip) != 0) * WC_HSE_SETKEY_SKIP))
+
+#if defined(WOLF_CRYPTO_CB) && (defined(WOLFSSL_S32K3_ECC) || \
+    defined(WOLFSSL_S32K3_RSA))
+WC_HSE_LOCAL int wc_s32k3_pk_check_id(const byte* id, word32 idLen,
+    wc_hseKeyHandle_t* outHandle, uint8_t* outMu);
+#endif
+
+#if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
+#define WC_HSE_ECC_P256_BYTES           32U
+#define WC_HSE_ECC_P521_BYTES           66U
+#define WC_HSE_ECC_MAX_BYTES            WC_HSE_ECC_P521_BYTES
+#define WC_HSE_ECC_CTX_NONE             0U
+#define WC_HSE_ECC_CTX_FAILED           2U
+#define WC_HSE_ECC_MODE_BOUNCE          WC_HSE_DMA_MODE_BOUNCE
+#define WC_HSE_ECC_MODE_NATIVE          WC_HSE_DMA_MODE_NATIVE
+
+typedef struct {
+    const uint8_t* hash;
+    uint32_t       hashLen;
+    void*          sigA;     /* Bounce sig in/out OR native pSigR/pSigRIn */
+    uint32_t*      sigALen;  /* Bounce sigLen     OR native pSigRLen */
+    void*          sigB;     /* Native pSigS/pSigSIn (NULL for bounce) */
+    uint32_t*      sigBLen;  /* Native pSigSLen      (NULL for bounce) */
+    int*           verifyResult;
+    uint32_t       keyByteSize;
+    uint16_t       keyBitLen;
+    uint8_t        authDir;
+    int            dmaMode;
+} wc_HSE_EcdsaArgs_t;
+
+WC_HSE_LOCAL int      wc_HSE_EccKeyInfoToCurve(const wc_hseKeyInfo_t* ki,
+                                               int* wolfCurveId,
+                                               uint32_t* byteSize);
+WC_HSE_LOCAL int      wc_HSE_EccEnsurePub(ecc_key* key, WC_RNG* fallbackRng);
+WC_HSE_LOCAL uint32_t wc_HSE_EccLoadKey_Run(ecc_key* key, uint16_t keyFlags,
+    int isPair, void* heap, wc_HSE_Context_t* hseCtx, uint8_t muInstance,
+    int8_t requestedCh);
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+WC_HSE_LOCAL uint32_t wc_HSE_EccLoadRaw_Run(wc_HSE_Context_t* hseCtx,
+                                            uint8_t muInstance,
+                                            int8_t requestedCh,
+                                            const uint8_t* pPubKey,
+                                            uint32_t pubKeyLen,
+                                            const uint8_t* pPrivKey,
+                                            uint32_t privKeyLen,
+                                            uint16_t keyFlags,
+                                            int wolfCurveId, void* heap);
+#endif
+WC_HSE_LOCAL uint32_t wc_HSE_ExportEccPub_Run(uint8_t muInstance,
+                                              int8_t requestedCh,
+                                              uint32_t keyHandle,
+                                              ecc_key* keyOut,
+                                              uint8_t* keyTypeOut,
+                                              void* heap);
+WC_HSE_LOCAL uint32_t wc_HSE_GenerateEccKeyPairPub_ex(
+                          wc_HSE_Context_t* hseCtx, uint8_t muInstance,
+                          int8_t requestedCh, int wolfCurveId,
+                          uint16_t keyFlags, ecc_key* keyOut, void* heap);
+WC_HSE_LOCAL uint32_t wc_HSE_Ecdsa_Run(const wc_HSE_Context_t* hseCtx,
+                                       uint8_t muInstance,
+                                       int8_t requestedCh,
+                                       const wc_HSE_EcdsaArgs_t* args,
+                                       void* heap);
+WC_HSE_LOCAL uint32_t wc_HSE_EccQueryKeyBits_ex(
+                          const wc_HSE_Context_t* hseCtx,
+                          uint8_t muInstance, int8_t requestedCh,
+                          const ecc_key* key, uint32_t* keyByteSize,
+                          uint16_t* keyBitLen, void* heap);
+WC_HSE_LOCAL int      wc_s32k3_ecc_ensure_ctx(ecc_key* key);
+WC_HSE_LOCAL int      wc_s32k3_ecc_sw_check(const ecc_key* key);
+WC_HSE_LOCAL int      wc_s32k3_ecc_sw_pub_check(const ecc_key* key);
+#ifdef WOLF_CRYPTO_CB_SETKEY
+WC_HSE_LOCAL int wc_s32k3_ecc_setkey(ecc_key* obj, ecc_key* tmpKey,
+    unsigned int flags, uint8_t mu);
+
+#define wc_s32k3_ecc_setkey_ex(obj, tmp, priv, skip, mu) \
+    wc_s32k3_ecc_setkey((obj), (tmp), WC_HSE_SETKEY_FLAGS(priv, skip), (mu))
+#endif
+#if defined(WC_S32_CRYPTOCB_ECDSA_SIGN) || defined(WC_S32_CRYPTOCB_ECDSA_VERIFY)
+WC_HSE_LOCAL int      wc_s32k3_ecdsa_op_ex(const wc_CryptoInfo* info,
+                          ecc_key* key, uint8_t authDir, int8_t ch);
+#endif
+WC_HSE_LOCAL int      wc_s32k3_ecc_keygen_ex(WC_RNG* rng, ecc_key* key,
+                                             int size, int curveId);
+#endif /* HAVE_ECC && WOLFSSL_S32K3_ECC */
+
+#if !defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)
+#define WC_HSE_RSA_CTX_NONE             0U
+#define WC_HSE_RSA_CTX_FAILED           2U
+#define WC_HSE_RSA_MODE_AUTO            WC_HSE_DMA_MODE_AUTO
+#define WC_HSE_RSA_MODE_BOUNCE          WC_HSE_DMA_MODE_BOUNCE
+#define WC_HSE_RSA_MODE_NATIVE          WC_HSE_DMA_MODE_NATIVE
+
+typedef struct {
+    const uint8_t* input;
+    uint32_t       inputLen;
+    uint8_t*       output;
+    uint32_t*      outputLen;
+    int*           pResult;
+    uint8_t        sign;
+    uint8_t        dir;
+    uint8_t        hashAlgo;
+    int            dmaMode;
+} wc_HSE_RsaArgs_t;
+
+WC_HSE_LOCAL uint32_t wc_HSE_RsaLoadKey_Run(wc_HSE_Context_t* hseCtx,
+                                            uint8_t muInstance,
+                                            int8_t requestedCh,
+                                            RsaKey* key, uint16_t keyFlags,
+                                            int isPair, void* heap);
+WC_HSE_LOCAL uint32_t wc_HSE_ExportRsaPub_Run(uint8_t muInstance,
+                                              int8_t requestedCh,
+                                              uint32_t keyHandle,
+                                              RsaKey* keyOut,
+                                              uint8_t* keyTypeOut,
+                                              void* heap);
+WC_HSE_LOCAL uint32_t wc_HSE_GenerateRsaKeyPairPub_ex(
+                          wc_HSE_Context_t* hseCtx, uint8_t muInstance,
+                          int8_t requestedCh, uint32_t keyBitLen, long e,
+                          uint16_t keyFlags, RsaKey* keyOut, void* heap);
+WC_HSE_LOCAL uint32_t wc_HSE_RsaRun(const wc_HSE_Context_t* ctx,
+    uint8_t mu, int8_t ch, const wc_HSE_RsaArgs_t* args, void* heap);
+#ifdef WOLF_CRYPTO_CB_SETKEY
+WC_HSE_LOCAL int wc_s32k3_rsa_setkey(RsaKey* obj, RsaKey* tmpKey,
+    unsigned int flags, uint8_t mu);
+
+#define wc_s32k3_rsa_setkey_ex(obj, tmp, priv, skip, mu) \
+    wc_s32k3_rsa_setkey((obj), (tmp), WC_HSE_SETKEY_FLAGS(priv, skip), (mu))
+#endif
+WC_HSE_LOCAL int      wc_s32k3_rsa_check_in(const RsaKey* key,
+                                            const byte* in, word32 inLen,
+                                            int type, uint8_t mu,
+                                            int8_t ch);
+#if defined(WC_S32_CRYPTOCB_RSA_VERIFY) || defined(WC_S32_CRYPTOCB_RSA_SIGN)
+WC_HSE_LOCAL int      wc_s32k3_rsa_cipher_op_ex(const wc_CryptoInfo* info,
+                          int8_t ch, uint8_t cipherDir);
+#endif
+#if defined(WOLFSSL_KEY_GEN) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
+WC_HSE_LOCAL int      wc_s32k3_rsa_keygen_ex(WC_RNG* rng, RsaKey* key,
+                                             int size, long e);
+#endif
+#endif /* !NO_RSA && WOLFSSL_S32K3_RSA */
+
+/* --- Level 2: defined in hse_she.c (used by hse_she_api.c) --------------- */
+#if defined(WOLFSSL_SHE) && defined(WOLFSSL_S32K3_SHE)
+#define WC_HSE_SHE_MODE_AUTO    WC_HSE_DMA_MODE_AUTO
+#define WC_HSE_SHE_MODE_BOUNCE  WC_HSE_DMA_MODE_BOUNCE
+#define WC_HSE_SHE_MODE_NATIVE  WC_HSE_DMA_MODE_NATIVE
+
+WC_HSE_LOCAL uint32_t wc_HSE_SheGetId_Run(uint8_t muInstance,
+                                          int8_t requestedCh,
+                                          const byte* challenge, byte* uid,
+                                          byte* sreg, byte* mac,
+                                          int dmaMode, void* heap);
+WC_HSE_LOCAL uint32_t wc_HSE_SheLoadKey_Run(uint8_t muInstance,
+                                            int8_t requestedCh,
+                                            uint8_t sheGroupIndex,
+                                            const byte* m1, const byte* m2,
+                                            const byte* m3, byte* m4,
+                                            byte* m5, int dmaMode,
+                                            void* heap);
+#endif /* WOLFSSL_SHE && WOLFSSL_S32K3_SHE */
 
 #ifdef __cplusplus
 }

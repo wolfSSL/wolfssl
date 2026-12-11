@@ -172,6 +172,15 @@ static wc_HSE_AbandonedSlot_t
 #endif
 #endif /* WOLFSSL_S32K3_SHA || WOLFSSL_S32K3_CMAC */
 
+#if defined(WOLFSSL_S32K3_ECC) || \
+    (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))
+#define WC_HSE_HASH_LEN_SHA1    20U
+#define WC_HSE_HASH_LEN_SHA224  28U
+#define WC_HSE_HASH_LEN_SHA256  32U
+#define WC_HSE_HASH_LEN_SHA384  48U
+#define WC_HSE_HASH_LEN_SHA512  64U
+#endif /* WOLFSSL_S32K3_ECC || (!NO_RSA && WOLFSSL_S32K3_RSA) */
+
 /* =============================================================================
  *  Helper Declarations
  * ===========================================================================*/
@@ -1151,7 +1160,9 @@ int wc_HSE_IsChannelQuarantined(uint8_t muInstance, int8_t channel)
 }
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
-    defined(WOLFSSL_S32K3_KEYSTORE)
+    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_ECC) || \
+    (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)) || \
+    (defined(WOLFSSL_SHE) && defined(WOLFSSL_S32K3_SHE))
 int wc_HSE_BadMuCh(uint8_t muInstance, int8_t requestedCh)
 {
     return wc_HSE_IsInitialized() == 0U ||
@@ -1168,7 +1179,39 @@ uint32_t wc_HSE_AcquireDefChannel(int8_t* outCh)
     }
     return WC_HSE_SRV_RSP_OK;
 }
-#endif /* WOLFSSL_S32K3_AES || WOLFSSL_S32K3_CMAC || WOLFSSL_S32K3_KEYSTORE */
+#endif /* AES || CMAC || KEYSTORE || ECC || RSA || SHE */
+
+#if defined(WOLFSSL_S32K3_ECC) || \
+    (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))
+int wc_HSE_HashLenToAlgo(word32 hashLen, uint8_t* hseAlgo)
+{
+    if (hseAlgo == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    /* HSE signs/verifies pre-hashed digests (bInputIsHashed=1), so all five
+     * FIPS 180-4 digest lengths are supported regardless of SW SHA options. */
+    switch (hashLen) {
+        case WC_HSE_HASH_LEN_SHA1:
+            *hseAlgo = WC_HSE_HASH_ALGO_SHA_1;
+            break;
+        case WC_HSE_HASH_LEN_SHA224:
+            *hseAlgo = WC_HSE_HASH_ALGO_SHA2_224;
+            break;
+        case WC_HSE_HASH_LEN_SHA256:
+            *hseAlgo = WC_HSE_HASH_ALGO_SHA2_256;
+            break;
+        case WC_HSE_HASH_LEN_SHA384:
+            *hseAlgo = WC_HSE_HASH_ALGO_SHA2_384;
+            break;
+        case WC_HSE_HASH_LEN_SHA512:
+            *hseAlgo = WC_HSE_HASH_ALGO_SHA2_512;
+            break;
+        default:
+            return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    return 0;
+}
+#endif /* WOLFSSL_S32K3_ECC || (!NO_RSA && WOLFSSL_S32K3_RSA) */
 
 #ifdef WC_HSE_ZERO_COPY_ENABLED
 int wc_HSE_CanDmaIn(const void *p, uint32_t len)
@@ -1514,6 +1557,9 @@ static int wc_HSE_SrvUsesDflash(const wc_hseSrvDescriptor_t *pDescriptor)
 #endif
 #ifdef HSE_SRV_ID_SHE_LOAD_KEY
         case HSE_SRV_ID_SHE_LOAD_KEY:
+#endif
+#ifdef HSE_SRV_ID_SHE_GET_ID
+        case HSE_SRV_ID_SHE_GET_ID:
 #endif
 #ifdef HSE_SRV_ID_INCREMENT_COUNTER
         case HSE_SRV_ID_INCREMENT_COUNTER:
