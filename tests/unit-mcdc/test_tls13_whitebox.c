@@ -4663,7 +4663,7 @@ static word32 wb_write_server_hello(byte* out, int dtls, int retry, byte idSize,
     *p++ = dtls ? DTLSv1_3_MINOR : TLSv1_3_MINOR;
     if (selectPsk) {
         *p++ = 0;
-        *p++ = TLSX_PRE_SHARED_KEY;
+        *p++ = TLSXT_PRE_SHARED_KEY;
         *p++ = 0;
         *p++ = 2;
         *p++ = 0;
