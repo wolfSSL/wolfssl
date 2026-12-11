@@ -44676,16 +44676,28 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     }
 
     /* Refine list of supported cipher suites to those common to server and client.
+     * A list the user set is saved in suitesUser first, so that reusing the
+     * object restores it instead of keeping the refined list.
      *
      * ssl         SSL/TLS object.
      * peerSuites  The peer's advertised list of supported cipher suites.
+     * returns 0 on success, otherwise MEMORY_E.
      */
-    void sslRefineSuites(WOLFSSL* ssl, Suites* peerSuites)
+    int sslRefineSuites(WOLFSSL* ssl, Suites* peerSuites)
     {
         if (AllocateSuites(ssl) != 0)
-            return;
+            return MEMORY_E;
+        /* A second ClientHello finds the list already saved. */
+        if (ssl->suites->setSuites && (ssl->suitesUser == NULL)) {
+            ssl->suitesUser = (Suites*)XMALLOC(sizeof(Suites), ssl->heap,
+                                               DYNAMIC_TYPE_SUITES);
+            if (ssl->suitesUser == NULL)
+                return MEMORY_E;
+            XMEMCPY(ssl->suitesUser, ssl->suites, sizeof(Suites));
+        }
         refineSuites(ssl->suites, peerSuites, ssl->suites,
                 (byte)ssl->options.useClientOrder);
+        return 0;
     }
 
     static int CompareSuites(const WOLFSSL* ssl, const Suites* suites,

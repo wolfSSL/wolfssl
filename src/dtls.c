@@ -619,6 +619,14 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
                             suites->suites + i) != 0) {
                         continue;
                     }
+#ifdef WOLFSSL_PRIORITIZE_PSK
+                    /* DoClientTicketCheck() only checks the server's list
+                     * here, so the client must have offered the suite too. */
+                    if (FindSuite(suites, current->it->suite[0],
+                            current->it->suite[1]) < 0) {
+                        continue;
+                    }
+#endif
 
                     pskInfo->cipherSuite0 = current->it->suite[0];
                     pskInfo->cipherSuite  = current->it->suite[1];
@@ -649,6 +657,12 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
                 wc_MemZero_Check(psk_key, sizeof(psk_key));
             #endif
                 if (ret == 0 && found) {
+#ifdef WOLFSSL_PRIORITIZE_PSK
+                    /* FindPskSuite() only checks the server's list here, so
+                     * the client must have offered the suite too. */
+                    if (FindSuite(suites, foundSuite[0], foundSuite[1]) < 0)
+                        continue;
+#endif
                     pskInfo->cipherSuite0 = foundSuite[0];
                     pskInfo->cipherSuite  = foundSuite[1];
                     pskInfo->isValid      = 1;

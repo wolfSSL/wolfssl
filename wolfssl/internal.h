@@ -2727,7 +2727,7 @@ WOLFSSL_LOCAL void InitSuites(Suites* suites, ProtocolVersion pv, int keySz,
 
 void refineSuites(const Suites* sslSuites, const Suites* peerSuites,
         Suites* outSuites, byte useClientOrder);
-void sslRefineSuites(WOLFSSL* ssl, Suites* peerSuites);
+int sslRefineSuites(WOLFSSL* ssl, Suites* peerSuites);
 
 typedef struct TLSX TLSX;
 WOLFSSL_LOCAL int MatchSuite_ex(const WOLFSSL* ssl, Suites* peerSuites,

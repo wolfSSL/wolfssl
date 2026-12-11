@@ -7511,7 +7511,9 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
         return BUFFER_ERROR;
 
     /* Refine list for PSK processing. */
-    sslRefineSuites(ssl, clSuites);
+    ret = sslRefineSuites(ssl, clSuites);
+    if (ret != 0)
+        return ret;
 
     usePsk = PskModesUsable(ssl, clSuites);
     if (!usePsk) {
