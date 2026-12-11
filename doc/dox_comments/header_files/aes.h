@@ -2458,12 +2458,16 @@ int wc_AesGcmSetKey_ex(Aes* aes, const byte* key, word32 len, word32 kup);
     \brief This function initializes an AES GCM cipher with key and IV.
     It can be called with NULL key to only set the IV, or with NULL IV
     to only set the key. An IV given before the key is kept, and the first
-    wc_AesGcmInit() call after the key is set uses it.
+    wc_AesGcmInit() call after the key is set uses it, unless the IV is
+    managed with wc_AesGcmSetIV() or wc_AesGcmSetExtIV(). A managed IV is
+    used when no IV is given here. An IV given here is used for this stream
+    only and does not change the managed IV, and needs the key to be set.
 
     \return 0 On success.
     \return BAD_FUNC_ARG If aes is NULL, or if parameters are invalid.
     \return MISSING_KEY If an IV longer than WC_AES_BLOCK_SIZE is given and no
-    software GCM key is set, such as a key a crypto callback device owns.
+    software GCM key is set, such as a key a crypto callback device owns, or
+    if an IV is given with no GCM key set while the IV is managed.
     \return MEMORY_E If dynamic memory allocation fails.
 
     \param aes pointer to the AES structure to initialize
