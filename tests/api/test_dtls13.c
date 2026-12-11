@@ -7317,6 +7317,10 @@ static THREAD_RETURN WOLFSSL_THREAD test_dtls13_cs_rotator(void* args)
                 sizeof(test_cs_b)) != WOLFSSL_SUCCESS)
             test_cs_rot_bad++;
         test_cs_rotations += 2;
+        /* Yield between rounds: a rotator that never blocks starves the
+         * workers wherever threads are scheduled one at a time, as under
+         * valgrind. */
+        XSLEEP_MS(1);
     } while (!test_cs_get(&test_cs_done));
     WOLFSSL_RETURN_FROM_THREAD(0);
 }
