@@ -252,6 +252,78 @@ static int wb_signature_callbacks(WbFix* f)
 }
 #endif
 
+#if defined(HAVE_PK_CALLBACKS) && defined(HAVE_ECC) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#define WB_ECC_KEYGEN_CALLBACK
+typedef struct WbEccKeyGen {
+    int reply;
+    int returnParams;
+    unsigned int size;
+    int curve;
+} WbEccKeyGen;
+
+static int wb_keygen_callback(WOLFSSL* ssl, ecc_key* key, unsigned int keySz,
+    int curve, void* ctx)
+{
+    WbEccKeyGen* row = (WbEccKeyGen*)ctx;
+    (void)ssl;
+    row->size = keySz;
+    row->curve = curve;
+    if (row->reply == 0 && row->returnParams)
+        return wc_ecc_set_curve(key, 32, ECC_SECP256R1);
+    return row->reply;
+}
+
+static int wb_keygen_parameters(WbFix* f)
+{
+    WbEccKeyGen row;
+    ecc_key peer, emptyPeer;
+    int peerState, error, supply, failed = 0;
+    if (wc_ecc_get_curve_idx(ECC_SECP256R1) == ECC_CURVE_INVALID)
+        return 0;
+    if (wc_ecc_init(&peer) != 0)
+        return 1;
+    if (wc_ecc_set_curve(&peer, 32, ECC_SECP256R1) != 0) {
+        wc_ecc_free(&peer);
+        return 1;
+    }
+    XMEMSET(&emptyPeer, 0, sizeof(emptyPeer));
+    wb_reset(f);
+    wolfSSL_CTX_SetEccKeyGenCb(f->ctx, wb_keygen_callback);
+    wolfSSL_SetEccKeyGenCtx(f->ssl, &row);
+    for (peerState = 0; peerState < 3; peerState++) {
+        ecc_key* selectedPeer = peerState == 2 ? &peer :
+                                peerState == 1 ? &emptyPeer : NULL;
+        for (error = 0; error < 2; error++) {
+            for (supply = 0; supply < 2; supply++) {
+                ecc_key key;
+                if (wc_ecc_init(&key) != 0) {
+                    failed = 1;
+                    goto done;
+                }
+                f->ssl->ecdhCurveOID = 0;
+                f->ssl->eccTempKeySz = 48;
+                row.reply = error ? WC_NO_ERR_TRACE(WC_HW_E) : 0;
+                row.returnParams = supply;
+                row.size = 0;
+                row.curve = -1;
+                failed |= EccMakeKey(f->ssl, &key, selectedPeer) != row.reply;
+                failed |= row.size != (peerState == 2 ? 32U : 48U);
+                failed |= row.curve != (peerState == 2 ? ECC_SECP256R1 :
+                                                         ECC_CURVE_DEF);
+                failed |= f->ssl->ecdhCurveOID !=
+                    (word32)(supply && !error ? peer.dp->oidSum : 0);
+                wc_ecc_free(&key);
+            }
+        }
+    }
+done:
+    wc_ecc_free(&peer);
+    wb_reset(f);
+    return failed;
+}
+#endif
+
 /* ------------------------------------------------------------------ EcMakeKey
  *
  * Three guards, one per curve family, all of the same shape: reject when the
@@ -1175,6 +1247,13 @@ int main(void)
 #ifdef WB_PEER_VERIFY_CALLBACK
     if (wb_signature_callbacks(&f)) {
         puts("unexpected signature verification callback result");
+        failed = 1;
+    }
+#endif
+
+#ifdef WB_ECC_KEYGEN_CALLBACK
+    if (wb_keygen_parameters(&f)) {
+        puts("unexpected ECC key generation callback parameters");
         failed = 1;
     }
 #endif

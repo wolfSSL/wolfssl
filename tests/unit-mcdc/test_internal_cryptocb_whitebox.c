@@ -57,11 +57,9 @@
  * generating anything, and dp should still be NULL. It is not. _ecc_make_key_ex
  * calls wc_ecc_set_curve() before it consults the device, and set_curve either
  * fails -- making ret non-zero -- or assigns dp from the curve table. There is
- * no path that returns 0 with dp unset, so (T,F) does not exist and the second
- * operand has no independence pair in any configuration. The vectors below are
- * kept because they exercise the offload dispatch and because they are the
- * evidence for that claim; the operand itself is now an exclusion with the
- * argument written out.
+ * no path through this device callback that returns 0 with dp unset. The TLS
+ * EccKeyGenCb runs before software curve selection; the peer-key driver
+ * covers both outcomes there.
  *
  * VerifyRsaSign's NULL checks are here too. They are not fault injection --
  * they are a WOLFSSL_LOCAL entry point whose arguments are always non-NULL by
