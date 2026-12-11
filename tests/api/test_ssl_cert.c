@@ -7775,6 +7775,13 @@ int test_wolfSSL_dtls_api_more_guards(void)
 #endif
 
 #if !defined(NO_WOLFSSL_SERVER)
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret(NULL, NULL, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_set_cookie_secret_secondary(NULL, NULL, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_CTX_rotate_cookie_secret(NULL, NULL, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
     {
         byte secret[16];
 

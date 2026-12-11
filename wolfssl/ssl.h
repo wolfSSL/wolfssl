@@ -3258,6 +3258,7 @@ WOLFSSL_API void wolfSSL_set_shutdown(WOLFSSL* ssl, int opt);
 WOLFSSL_API int  wolfSSL_set_session_id_context(WOLFSSL* ssl, const unsigned char* id,
                                            unsigned int len);
 WOLFSSL_API void wolfSSL_set_connect_state(WOLFSSL* ssl);
+/* Not for switching sides: a client stays a client */
 WOLFSSL_API void wolfSSL_set_accept_state(WOLFSSL* ssl);
 WOLFSSL_API int  wolfSSL_session_reused(WOLFSSL* ssl);
 #ifdef OPENSSL_EXTRA
@@ -4212,6 +4213,15 @@ WOLFSSL_API void wolfSSL_SetFuzzerCb(WOLFSSL* ssl, CallbackFuzzer cbf, void* fCt
 WOLFSSL_API int   wolfSSL_DTLS_SetCookieSecret(WOLFSSL* ssl, const byte* secret, word32 secretSz);
 WOLFSSL_API int   wolfSSL_DTLS_SetCookieSecretSecondary(WOLFSSL* ssl,
     const byte* secret, word32 secretSz);
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+WOLFSSL_API int wolfSSL_CTX_set_cookie_secret(WOLFSSL_CTX* ctx,
+    const unsigned char* secret, unsigned int secretSz);
+WOLFSSL_API int wolfSSL_CTX_set_cookie_secret_secondary(WOLFSSL_CTX* ctx,
+    const unsigned char* secret, unsigned int secretSz);
+WOLFSSL_API int wolfSSL_CTX_rotate_cookie_secret(WOLFSSL_CTX* ctx,
+    const unsigned char* secret, unsigned int secretSz);
+#endif
 
 
 /* CA cache callbacks */
@@ -6756,6 +6766,10 @@ WOLFSSL_API const unsigned char* wolfSSL_dtls_cid_parse(const unsigned char* msg
 
 #ifdef WOLFSSL_DTLS_CH_FRAG
     WOLFSSL_API int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled);
+    WOLFSSL_API int wolfSSL_dtls13_allow_send_ch1_fragmented(WOLFSSL* ssl,
+        int enabled);
+    WOLFSSL_API int wolfSSL_CTX_dtls13_set_ch_pool_max_bytes(WOLFSSL_CTX* ctx,
+        size_t maxBytes);
 #endif
 #ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME
     WOLFSSL_API int wolfSSL_dtls13_no_hrr_on_resume(WOLFSSL *ssl, int enabled);

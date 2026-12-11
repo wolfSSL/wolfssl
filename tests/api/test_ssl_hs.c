@@ -298,7 +298,7 @@ int test_wolfSSL_state_string_long_states(void)
 
 /* Test wolfSSL_set_connect_state() and wolfSSL_set_accept_state().
  *
- * Each switches the side the object will act as.
+ * A client is only switched to a server in a hostap build.
  *
  * @return  TEST_SUCCESS on success.
  */
@@ -321,9 +321,16 @@ int test_wolfSSL_set_connect_accept_state(void)
     /* Created from a client method. */
     ExpectIntEQ(wolfSSL_is_server(ssl), 0);
 
-    /* Switch to acting as a server, then back. */
     wolfSSL_set_accept_state(ssl);
+#if defined(WOLFSSL_WPAS) || defined(WOLFSSL_WPAS_SMALL)
     ExpectIntEQ(wolfSSL_is_server(ssl), 1);
+#else
+    /* A client stays a client and cannot accept. */
+    ExpectIntEQ(wolfSSL_is_server(ssl), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(SIDE_ERROR));
+#endif
     wolfSSL_set_connect_state(ssl);
     ExpectIntEQ(wolfSSL_is_server(ssl), 0);
 
@@ -1186,6 +1193,7 @@ int test_wolfSSL_set_accept_state_static_ecc(void)
     EXPECT_DECLS;
 #if (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EXTRA) || \
      defined(WOLFSSL_WPAS_SMALL)) && \
+    (defined(WOLFSSL_WPAS) || defined(WOLFSSL_WPAS_SMALL)) && \
     defined(HAVE_ECC) && !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
@@ -1233,6 +1241,7 @@ int test_wolfSSL_set_accept_state_reinit(void)
 {
     EXPECT_DECLS;
 #if (defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)) \
+    && (defined(WOLFSSL_WPAS) || defined(WOLFSSL_WPAS_SMALL)) \
     && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) \
     && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && !defined(NO_TLS) \
     && !defined(WOLFSSL_NO_TLS12) && \
@@ -1721,6 +1730,7 @@ int test_wolfSSL_dh_ctx_params_reuse(void)
 
 #if (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EXTRA) || \
      defined(WOLFSSL_WPAS_SMALL)) && \
+    (defined(WOLFSSL_WPAS) || defined(WOLFSSL_WPAS_SMALL)) && \
     !defined(NO_DH) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
     !defined(NO_CERTS) && !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12) && \
     !defined(NO_WOLFSSL_CLIENT) && defined(USE_WOLFSSL_MEMORY) && \

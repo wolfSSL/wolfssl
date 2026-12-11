@@ -3194,6 +3194,23 @@ int InitSSL_Ctx(WOLFSSL_CTX* ctx, WOLFSSL_METHOD* method, void* heap)
     (void)ret;
 #endif
 
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    if (method->side != WOLFSSL_CLIENT_END &&
+            DtlsChPoolInit(&ctx->dtlsChPool) != 0) {
+        WOLFSSL_MSG("Bad mutex init");
+        WOLFSSL_ERROR_VERBOSE(BAD_MUTEX_E);
+        return BAD_MUTEX_E;
+    }
+#endif
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+    if (method->side != WOLFSSL_CLIENT_END) {
+        ret = CookieSecretCtxInit(ctx);
+        if (ret != 0)
+            return ret;
+    }
+#endif
+
 #ifndef NO_CERTS
     ctx->privateKeyDevId = INVALID_DEVID;
 #ifdef WOLFSSL_DUAL_ALG_CERTS
@@ -3713,6 +3730,14 @@ void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
     wolfSSL_local_FreeEchConfigs(ctx->echConfigs, ctx->heap);
     ctx->echConfigs = NULL;
+#endif
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+    /* No object holds a reference any more, so none reaches the pool */
+    DtlsChPoolFree(&ctx->dtlsChPool, ctx->heap);
+#endif
+#if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
+    !defined(NO_WOLFSSL_SERVER)
+    CookieSecretCtxFree(ctx);
 #endif
     (void)heapAtCTXInit;
 }
@@ -9398,18 +9423,17 @@ int InitSSL_DtlsServer(WOLFSSL* ssl)
                 return ret;
             }
         }
-    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG) && \
-        defined(WOLFSSL_HAVE_MLKEM)
+    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG)
         if (IsAtLeastTLSv1_3(ssl->version)) {
-            /* Allow large PQC ClientHellos to fragment independently of the
-             * cookie policy, including the first CH when cookies are off. */
+            /* Reassemble a fragmented ClientHello whatever the cookie policy: a
+             * post-quantum key share or a small MTU fragments the first too. */
             ret = wolfSSL_dtls13_allow_ch_frag(ssl, 1);
             if (ret != WOLFSSL_SUCCESS) {
                 WOLFSSL_MSG("DTLS1.3 CH frag error");
                 return ret;
             }
         }
-    #endif /* WOLFSSL_DTLS13 && WOLFSSL_DTLS_CH_FRAG && WOLFSSL_HAVE_MLKEM */
+    #endif /* WOLFSSL_DTLS13 && WOLFSSL_DTLS_CH_FRAG */
     }
 
     return 0;
@@ -10630,11 +10654,7 @@ void FreeSuites(WOLFSSL* ssl)
 static void FreeSSL_DtlsResources(WOLFSSL* ssl)
 {
     DtlsMsgPoolReset(ssl);
-    if (ssl->dtls_rx_msg_list != NULL) {
-        DtlsMsgListDelete(ssl->dtls_rx_msg_list, ssl->heap);
-        ssl->dtls_rx_msg_list = NULL;
-        ssl->dtls_rx_msg_list_sz = 0;
-    }
+    DtlsMsgRxListFree(ssl);
     XFREE(ssl->buffers.dtlsCtx.peer.sa, ssl->heap, DYNAMIC_TYPE_SOCKADDR);
     ssl->buffers.dtlsCtx.peer.sa = NULL;
 #ifdef WOLFSSL_RW_THREADED
@@ -11226,9 +11246,7 @@ void FreeHandshakeResources(WOLFSSL* ssl)
         /* DTLS_POOL (DTLSv1.3 flushes the queue autonomously) */
         if(!IsAtLeastTLSv1_3(ssl->version)) {
             DtlsMsgPoolReset(ssl);
-            DtlsMsgListDelete(ssl->dtls_rx_msg_list, ssl->heap);
-            ssl->dtls_rx_msg_list = NULL;
-            ssl->dtls_rx_msg_list_sz = 0;
+            DtlsMsgRxListFree(ssl);
         }
 #ifdef WOLFSSL_DTLS13
         if (ssl->dtls13ClientHello != NULL) {
@@ -11683,6 +11701,9 @@ void DtlsMsgDelete(DtlsMsg* item, void* heap)
             item->fragBucketList = next;
         }
         XFREE(item->raw, heap, DYNAMIC_TYPE_DTLS_FRAG);
+#ifdef WOLFSSL_DTLS_CH_FRAG
+        XFREE(item->peer.sa, heap, DYNAMIC_TYPE_SOCKADDR);
+#endif
         XFREE(item, heap, DYNAMIC_TYPE_DTLS_MSG);
     }
 }
@@ -11697,6 +11718,29 @@ void DtlsMsgListDelete(DtlsMsg* head, void* heap)
         DtlsMsgDelete(head, heap);
         head = next;
     }
+}
+
+/* The bytes msg retains: itself, its buckets with their payload and its peer
+ * key */
+static size_t DtlsMsgRetainedBytes(const DtlsMsg* msg)
+{
+    /* Buckets never overlap, so their payload adds up to bytesReceived; a
+     * complete message keeps its single bucket as raw. */
+    size_t bytes = sizeof(DtlsMsg) + msg->bytesReceived +
+        ((size_t)msg->fragBucketListCount + (msg->raw != NULL ? 1 : 0)) *
+            sizeof(DtlsFragBucket);
+#ifdef WOLFSSL_DTLS_CH_FRAG
+    bytes += msg->peer.bufSz;
+#endif
+    return bytes;
+}
+
+size_t DtlsMsgListRetainedBytes(const DtlsMsg* head)
+{
+    size_t bytes = 0;
+    for (; head != NULL; head = head->next)
+        bytes += DtlsMsgRetainedBytes(head);
+    return bytes;
 }
 
 static DtlsMsg* DtlsMsgListUnlink(DtlsMsg* head, DtlsMsg* item)
@@ -11724,12 +11768,19 @@ DtlsMsg* DtlsMsgListNextReady(WOLFSSL* ssl)
     return cur;
 }
 
+/* Take item out of the rx list; the list's counters follow */
+DtlsMsg* DtlsMsgRxListDetach(WOLFSSL* ssl, DtlsMsg* item)
+{
+    ssl->dtls_rx_msg_list = DtlsMsgListUnlink(ssl->dtls_rx_msg_list, item);
+    ssl->dtls_rx_msg_list_sz--;
+    ssl->dtls_rx_msg_list_bytes -= DtlsMsgRetainedBytes(item);
+    return item;
+}
+
 /* Take item out of the rx list and free it. */
 void DtlsMsgListRemove(WOLFSSL* ssl, DtlsMsg* item)
 {
-    ssl->dtls_rx_msg_list = DtlsMsgListUnlink(ssl->dtls_rx_msg_list, item);
-    DtlsMsgDelete(item, ssl->heap);
-    ssl->dtls_rx_msg_list_sz--;
+    DtlsMsgDelete(DtlsMsgRxListDetach(ssl, item), ssl->heap);
 }
 
 /* Drop stored messages the handshake already moved past. A retransmission
@@ -11746,8 +11797,9 @@ void DtlsMsgListPurge(WOLFSSL* ssl)
         DtlsMsg* next = cur->next;
         if (cur->seq < expected) {
             *prevNext = next;
-            DtlsMsgDelete(cur, ssl->heap);
             ssl->dtls_rx_msg_list_sz--;
+            ssl->dtls_rx_msg_list_bytes -= DtlsMsgRetainedBytes(cur);
+            DtlsMsgDelete(cur, ssl->heap);
         }
         else {
             prevNext = &cur->next;
@@ -11872,40 +11924,16 @@ static DtlsFragBucket* DtlsMsgCombineFragBuckets(DtlsMsg* msg,
         newBucket = *chosenBucket = tmp;
     }
 
+    /* Put what is held in place, next first since it is at the end. Use
+     * memmove since newBucket may be next or cur. */
     if (combineNext) {
-        /* Put next first since it will always be at the end. Use memmove since
-         * newBucket may be next. */
         XMEMMOVE(newBucket->buf + (next->m.m.offset - newOffset), next->buf,
                 next->m.m.sz);
-        /* memory after newOffsetEnd is already copied. Don't do extra work. */
-        newOffsetEnd = next->m.m.offset;
     }
-
-    if (newOffset == offset) {
-        /* data comes first */
-        if (newOffsetEnd <= offsetEnd) {
-            /* data encompasses cur. only copy data */
-            XMEMCPY(newBucket->buf, data,
-                    min(dataSz, newOffsetEnd - newOffset));
-        }
-        else {
-            /* data -> cur. memcpy as much possible as its faster. */
-            word32 skipInCur = offsetEnd - cur->m.m.offset;
-            XMEMMOVE(newBucket->buf + dataSz, cur->buf + skipInCur,
-                    cur->m.m.sz - skipInCur);
-            XMEMCPY(newBucket->buf, data, dataSz);
-        }
-    }
-    else {
-        /* cur -> data */
-        word32 curOffsetEnd = cur->m.m.offset + cur->m.m.sz;
-        if (newBucket != cur)
-            XMEMCPY(newBucket->buf, cur->buf, cur->m.m.sz);
-        XMEMCPY(newBucket->buf + cur->m.m.sz,
-                data + (curOffsetEnd - offset),
-                newOffsetEnd - curOffsetEnd);
-    }
-    /* FINALLY the newBucket is populated correctly */
+    XMEMMOVE(newBucket->buf + (cur->m.m.offset - newOffset), cur->buf,
+            cur->m.m.sz);
+    /* The fragment goes over whatever it covers */
+    XMEMCPY(newBucket->buf + (offset - newOffset), data, dataSz);
 
     /* All buckets up to and including next (if combining) have to be free'd */
     {
@@ -12003,8 +12031,11 @@ int DtlsMsgSet(DtlsMsg* msg, word32 seq, word16 epoch, const byte* data, byte ty
         return BAD_FUNC_ARG;
     }
 
-    if (msg->ready)
-        return 0; /* msg is already complete */
+    if (msg->ready) {
+        /* msg is already complete. The fragment goes over what it covers. */
+        XMEMCPY(msg->fullMsg + fragOffset, data, fragSz);
+        return 0;
+    }
 
     if (msg->type != no_shake) {
         /* msg is already populated with the correct seq, epoch, and type */
@@ -12048,7 +12079,8 @@ int DtlsMsgSet(DtlsMsg* msg, word32 seq, word16 epoch, const byte* data, byte ty
             word32 curEnd    = cur->m.m.offset + cur->m.m.sz;
 
             if (fragOffset >= curOffset && fragOffsetEnd <= curEnd) {
-                /* We already have this fragment */
+                /* We already have this range. The fragment goes over it. */
+                XMEMCPY(cur->buf + (fragOffset - curOffset), data, fragSz);
                 done = 1;
                 break;
             }
@@ -12061,12 +12093,8 @@ int DtlsMsgSet(DtlsMsg* msg, word32 seq, word16 epoch, const byte* data, byte ty
             if (cur == NULL) {
                 /* We reached the end of the list. data is after and disjointed
                  * from anything we have received so far. */
-                if (msg->fragBucketListCount >= DTLS_FRAG_POOL_SZ) {
-                    WOLFSSL_ERROR_VERBOSE(DTLS_TOO_MANY_FRAGMENTS_E);
-                    return DTLS_TOO_MANY_FRAGMENTS_E;
-                }
-                prev->m.m.next = DtlsMsgCreateFragBucket(fragOffset, data,
-                        fragSz, heap);
+                prev->m.m.next =
+                        DtlsMsgCreateFragBucket(fragOffset, data, fragSz, heap);
                 if (prev->m.m.next == NULL)
                     return MEMORY_ERROR;
                 msg->bytesReceived += fragSz;
@@ -12075,10 +12103,6 @@ int DtlsMsgSet(DtlsMsg* msg, word32 seq, word16 epoch, const byte* data, byte ty
             else if (fragOffsetEnd < cur->m.m.offset) {
                     /* Fragment is entirely before cur with a gap */
                     DtlsFragBucket** prev_next;
-                    if (msg->fragBucketListCount >= DTLS_FRAG_POOL_SZ) {
-                        WOLFSSL_ERROR_VERBOSE(DTLS_TOO_MANY_FRAGMENTS_E);
-                        return DTLS_TOO_MANY_FRAGMENTS_E;
-                    }
                     prev_next = prev != NULL
                             ? &prev->m.m.next : &msg->fragBucketList;
                     *prev_next = DtlsMsgCreateFragBucket(fragOffset, data,
@@ -12130,82 +12154,603 @@ DtlsMsg* DtlsMsgFind(DtlsMsg* head, word16 epoch, word32 seq)
     return head;
 }
 
-
-/* Returns 0 when the fragment was stored, negative when it was dropped. */
-int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq, const byte* data,
-        word32 dataSz, byte type, word32 fragOffset, word32 fragSz, void* heap)
+/* The retained bytes and buckets after the fragment is stored, not the peak
+ * while buckets merge. Sorted buckets neither overlap nor touch. An empty
+ * fragment of a message that has bytes is not stored. */
+static size_t DtlsMsgProjectedBytes(const DtlsMsg* msg, word32 offset,
+                                    word32 length, word32* buckets)
 {
-    /* See if seq exists in the list. If it isn't in the list, make
-     * a new item of size dataSz, copy fragSz bytes from data to msg->msg
-     * starting at offset fragOffset, and add fragSz to msg->fragSz. If
-     * the seq is in the list and it isn't full, copy fragSz bytes from
-     * data to msg->msg starting at offset fragOffset, and add fragSz to
-     * msg->fragSz. Insertions take into account data already in the list
-     * in case there are overlaps in the handshake message due to retransmit
-     * messages. The new item should be inserted into the list in its
-     * proper position.
-     *
-     * 1. Find seq in list, or where seq should go in list. If seq not in
-     *    list, create new item and insert into list. Either case, keep
-     *    pointer to item.
-     * 2. Copy the data from the message to the stored message where it
-     *    belongs without overlaps.
-     */
+    const DtlsFragBucket* frag;
+    word32 end = offset + length;
+    size_t bytes = DtlsMsgRetainedBytes(msg);
 
-    DtlsMsg* head = ssl->dtls_rx_msg_list;
-    byte encrypted = ssl->keys.decryptedCur == 1;
-    int ret = 0;
-    WOLFSSL_ENTER("DtlsMsgStore");
+    *buckets = msg->fragBucketListCount;
+    if (msg->ready || (length == 0 && msg->sz != 0))
+        return bytes;
+    for (frag = msg->fragBucketList; frag != NULL; frag = frag->m.m.next) {
+        word32 fragEnd = frag->m.m.offset + frag->m.m.sz;
+        if (fragEnd < offset)
+            continue;
+        if (frag->m.m.offset > end)
+            break;
+        offset = min(offset, frag->m.m.offset);
+        end = max(end, fragEnd);
+        bytes -= sizeof(DtlsFragBucket) + frag->m.m.sz;
+        (*buckets)--;
+    }
+    (*buckets)++;
+    return bytes + sizeof(DtlsFragBucket) + (end - offset);
+}
 
-    if (head != NULL) {
-        DtlsMsg* cur = DtlsMsgFind(head, epoch, seq);
-        if (cur == NULL) {
-            cur = DtlsMsgNew(dataSz, 0, heap);
-            if (cur == NULL) {
-                WOLFSSL_MSG("DtlsMsgNew allocation failed");
-                ret = MEMORY_E;
-                ssl->error = ret;
-            }
-            else {
-                ret = DtlsMsgSet(cur, seq, epoch, data, type,
-                             fragOffset, fragSz, heap, dataSz, encrypted);
-                if (ret < 0) {
-                    DtlsMsgDelete(cur, heap);
-                }
-                else {
-                    ssl->dtls_rx_msg_list_sz++;
-                    head = DtlsMsgInsert(head, cur);
-                }
-            }
-        }
-        else {
-            /* If this fails, the data is just dropped. */
-            ret = DtlsMsgSet(cur, seq, epoch, data, type, fragOffset,
-                    fragSz, heap, dataSz, encrypted);
+/* 0 when the receive list has room for current, or for a new entry, at
+ * projected retained bytes. DTLS_TOO_MANY_FRAGMENTS_E when it has not. */
+static int DtlsMsgRxAdmit(WOLFSSL* ssl, DtlsMsg* current, size_t projected)
+{
+    size_t old = current == NULL ? 0 : DtlsMsgRetainedBytes(current);
+    size_t limit = WOLFSSL_DTLS_RX_MAX_BYTES;
+
+    if (projected > limit ||
+            ssl->dtls_rx_msg_list_bytes - old > limit - projected)
+        return DTLS_TOO_MANY_FRAGMENTS_E;
+    return 0;
+}
+
+/* The receive list's counters follow every change to it */
+void DtlsMsgRxListInsert(WOLFSSL* ssl, DtlsMsg* msg)
+{
+    ssl->dtls_rx_msg_list = DtlsMsgInsert(ssl->dtls_rx_msg_list, msg);
+    ssl->dtls_rx_msg_list_sz++;
+    ssl->dtls_rx_msg_list_bytes += DtlsMsgRetainedBytes(msg);
+}
+
+void DtlsMsgRxListFree(WOLFSSL* ssl)
+{
+    DtlsMsgListDelete(ssl->dtls_rx_msg_list, ssl->heap);
+    ssl->dtls_rx_msg_list = NULL;
+    ssl->dtls_rx_msg_list_sz = 0;
+    ssl->dtls_rx_msg_list_bytes = 0;
+}
+
+#ifdef WOLFSSL_DTLS13
+/* Drop the plaintext messages of the receive list */
+void DtlsMsgRxListDropPlaintext(WOLFSSL* ssl)
+{
+    DtlsMsg* cur = ssl->dtls_rx_msg_list;
+
+    while (cur != NULL) {
+        DtlsMsg* next = cur->next;
+
+        if (cur->epoch == 0)
+            DtlsMsgListRemove(ssl, cur);
+        cur = next;
+    }
+}
+#endif
+
+/* Whether the fragment of fragSz bytes at offset agrees with every byte msg
+ * holds in its range. */
+static int DtlsMsgFragAgrees(const DtlsMsg* msg, word32 offset,
+                             const byte* data, word32 fragSz)
+{
+    const DtlsFragBucket* b;
+    word32 end = offset + fragSz;
+
+    if (msg->ready)
+        return XMEMCMP(msg->fullMsg + offset, data, fragSz) == 0;
+    for (b = msg->fragBucketList; b != NULL && b->m.m.offset < end;
+            b = b->m.m.next) {
+        word32 lo = max(offset, b->m.m.offset);
+        word32 hi = min(end, b->m.m.offset + b->m.m.sz);
+        if (lo < hi && XMEMCMP(b->buf + (lo - b->m.m.offset),
+                data + (lo - offset), hi - lo) != 0)
+            return 0;
+    }
+    return 1;
+}
+
+/* Free the plaintext message that least recently gained bytes. Never keep,
+ * the message the handshake waits for, or one from an authenticated epoch.
+ * Returns whether one was freed. */
+static int DtlsMsgRxListEvict(WOLFSSL* ssl, const DtlsMsg* keep)
+{
+    DtlsMsg* cur;
+    DtlsMsg* victim = NULL;
+    word32 victimAge = 0;
+
+    for (cur = ssl->dtls_rx_msg_list; cur != NULL; cur = cur->next) {
+        word32 age;
+
+        if (cur == keep || cur->epoch != 0 ||
+                cur->seq == ssl->keys.dtls_expected_peer_handshake_number)
+            continue;
+        /* The counter may have wrapped since the stamp. The difference is
+         * still the age. */
+        age = ssl->dtls_rx_msg_list_stamp - cur->stamp;
+        if (victim == NULL || age > victimAge) {
+            victim = cur;
+            victimAge = age;
         }
     }
-    else {
-        head = DtlsMsgNew(dataSz, 0, heap);
-        if (head == NULL) {
+    if (victim == NULL)
+        return 0;
+    DtlsMsgListRemove(ssl, victim);
+    return 1;
+}
+
+/* DtlsMsgStore() before its result is sorted into held, dropped or fatal.
+ * SEQUENCE_ERROR and DTLS_TOO_MANY_FRAGMENTS_E are returned only for a
+ * fragment from an authenticated record. */
+static int DtlsMsgStoreFrag(WOLFSSL* ssl, word16 epoch, word32 seq,
+        const byte* data, word32 dataSz, byte type, word32 fragOffset,
+        word32 fragSz, void* heap)
+{
+    DtlsMsg* cur;
+    size_t projected;
+    word32 buckets = 1;
+    int isNew;
+    int ret;
+
+    if (data == NULL || type == no_shake || fragOffset > dataSz ||
+            fragSz > dataSz - fragOffset)
+        return BAD_FUNC_ARG;
+
+    cur = DtlsMsgFind(ssl->dtls_rx_msg_list, epoch, seq);
+    if (cur != NULL && (cur->sz != dataSz || cur->type != type ||
+            !DtlsMsgFragAgrees(cur, fragOffset, data, fragSz))) {
+        /* An authenticated peer that contradicts itself is broken */
+        if (IsEncryptionOn(ssl, 0)) {
+            WOLFSSL_ERROR_VERBOSE(SEQUENCE_ERROR);
+            return SEQUENCE_ERROR;
+        }
+        /* The complete message the handshake is processing stays as it is */
+        if (cur->ready &&
+                cur->seq == ssl->keys.dtls_expected_peer_handshake_number)
+            return DTLS_MSG_STORE_DROPPED;
+        if (cur->sz != dataSz || cur->type != type) {
+            DtlsMsgListRemove(ssl, cur);
+            cur = NULL;
+        }
+    }
+    isNew = cur == NULL;
+
+    if (isNew)
+        projected = sizeof(DtlsMsg) + sizeof(DtlsFragBucket) + fragSz;
+    else
+        projected = DtlsMsgProjectedBytes(cur, fragOffset, fragSz, &buckets);
+    /* Every store walks the buckets, so their number is capped. A fragment
+     * touching what is held is always taken, so retransmissions complete. */
+    if (buckets > DTLS_FRAG_POOL_SZ)
+        return DTLS_MSG_STORE_DROPPED;
+    ret = DtlsMsgRxAdmit(ssl, cur, projected);
+    /* An authenticated peer stays within the budget. In the clear the least
+     * recently used plaintext messages make room. */
+    while (ret != 0 && !IsEncryptionOn(ssl, 0) &&
+            DtlsMsgRxListEvict(ssl, cur)) {
+        ret = DtlsMsgRxAdmit(ssl, cur, projected);
+    }
+    /* In the clear, a fragment that still has no room is dropped */
+    if (ret != 0)
+        return IsEncryptionOn(ssl, 0) ? ret : DTLS_MSG_STORE_DROPPED;
+    if (isNew) {
+        cur = DtlsMsgNew(dataSz, 0, heap);
+        if (cur == NULL) {
             WOLFSSL_MSG("DtlsMsgNew allocation failed");
             ret = MEMORY_E;
             ssl->error = ret;
         }
-        else if ((ret = DtlsMsgSet(head, seq, epoch, data, type, fragOffset,
-                    fragSz, heap, dataSz, encrypted)) < 0) {
-            DtlsMsgDelete(head, heap);
-            head = NULL;
-        }
-        else {
-            ssl->dtls_rx_msg_list_sz++;
-        }
     }
+    if (ret == 0) {
+        size_t before = isNew ? 0 : DtlsMsgRetainedBytes(cur);
+        word32 received = isNew ? 0 : cur->bytesReceived;
 
-    ssl->dtls_rx_msg_list = head;
-
+        ret = DtlsMsgSet(cur, seq, epoch, data, type, fragOffset, fragSz,
+                         heap, dataSz, ssl->keys.decryptedCur == 1);
+        /* Gaining bytes makes a message the most recently used */
+        if (ret == 0 && (isNew || cur->bytesReceived > received))
+            cur->stamp = ++ssl->dtls_rx_msg_list_stamp;
+        if (isNew) {
+            if (ret == 0)
+                DtlsMsgRxListInsert(ssl, cur);
+            else
+                DtlsMsgDelete(cur, heap);
+        }
+        else
+            ssl->dtls_rx_msg_list_bytes += DtlsMsgRetainedBytes(cur) - before;
+    }
     return ret;
 }
 
+/* Store a fragment of message seq in the receive list. Returns 0 when it is
+ * held, and DTLS_MSG_STORE_DROPPED when it is not and the connection goes
+ * on: the caller does not acknowledge the fragment, so its sender resends it.
+ * A negative error ends the connection: out of memory, or a peer whose
+ * records authenticate exceeding the list's budget or contradicting itself.
+ * A fragment contradicts the message held with another type, another length
+ * or other bytes where they overlap. From an authenticated record that is
+ * SEQUENCE_ERROR. In the clear the newest wins: the fragment replaces a
+ * message of another type or length, and its bytes go over the ones held.
+ * A fragment the list has no room for is DTLS_TOO_MANY_FRAGMENTS_E from an
+ * authenticated record. In the clear the least recently used plaintext
+ * messages are freed for it first, and it is dropped when that is not
+ * enough. */
+int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq, const byte* data,
+        word32 dataSz, byte type, word32 fragOffset, word32 fragSz, void* heap)
+{
+    int ret;
+
+    WOLFSSL_ENTER("DtlsMsgStore");
+    ret = DtlsMsgStoreFrag(ssl, epoch, seq, data, dataSz, type, fragOffset,
+        fragSz, heap);
+    /* Any failure but these drops the fragment */
+    switch (ret) {
+        case 0:
+        case WC_NO_ERR_TRACE(MEMORY_E):
+        case WC_NO_ERR_TRACE(MEMORY_ERROR):
+        case WC_NO_ERR_TRACE(DTLS_TOO_MANY_FRAGMENTS_E):
+        case WC_NO_ERR_TRACE(SEQUENCE_ERROR):
+            return ret;
+        default:
+            return DTLS_MSG_STORE_DROPPED;
+    }
+}
+
+#if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
+/* Whether msg is keyed on peer's bytes */
+static int DtlsMsgPeerEqual(const DtlsMsg* msg, const WOLFSSL_SOCKADDR* peer)
+{
+    return msg->peer.sz == peer->sz &&
+        XMEMCMP(msg->peer.sa, peer->sa, peer->sz) == 0;
+}
+
+/* Key msg on a copy of peer's bytes */
+static int DtlsMsgSetPeer(DtlsMsg* msg, const WOLFSSL_SOCKADDR* peer,
+                          void* heap)
+{
+    if (wolfssl_local_SockAddrSet(&msg->peer, peer->sa, peer->sz, heap) !=
+            WOLFSSL_SUCCESS)
+        return MEMORY_E;
+    return 0;
+}
+
+static int DtlsChPoolLock(DtlsChPool* pool)
+{
+#ifndef SINGLE_THREADED
+    return wc_LockMutex(&pool->lock);
+#else
+    (void)pool;
+    return 0;
+#endif
+}
+
+static void DtlsChPoolUnlock(DtlsChPool* pool)
+{
+#ifndef SINGLE_THREADED
+    wc_UnLockMutex(&pool->lock);
+#else
+    (void)pool;
+#endif
+}
+
+/* Put msg at the tail, the most recently progressed end, and count it. */
+static void DtlsChPoolAppend(DtlsChPool* pool, DtlsMsg* msg)
+{
+    msg->next = NULL;
+    msg->prev = pool->tail;
+    if (pool->tail != NULL)
+        pool->tail->next = msg;
+    else
+        pool->head = msg;
+    pool->tail = msg;
+    pool->bytes += DtlsMsgRetainedBytes(msg);
+}
+
+/* Take msg out of the list and the count. It leaves with no links. */
+static void DtlsChPoolRemove(DtlsChPool* pool, DtlsMsg* msg)
+{
+    if (msg->prev != NULL)
+        msg->prev->next = msg->next;
+    else
+        pool->head = msg->next;
+    if (msg->next != NULL)
+        msg->next->prev = msg->prev;
+    else
+        pool->tail = msg->prev;
+    msg->next = NULL;
+    msg->prev = NULL;
+    pool->bytes -= DtlsMsgRetainedBytes(msg);
+}
+
+/* Move msg from the pool to *gone, which the caller frees once unlocked. */
+static void DtlsChPoolDiscard(DtlsChPool* pool, DtlsMsg* msg, DtlsMsg** gone)
+{
+    DtlsChPoolRemove(pool, msg);
+    msg->next = *gone;
+    *gone = msg;
+}
+
+/* Peer's entry, or NULL. A peer that just progressed is near the tail. */
+static DtlsMsg* DtlsChPoolFind(const DtlsChPool* pool,
+                               const WOLFSSL_SOCKADDR* peer)
+{
+    DtlsMsg* msg = pool->tail;
+
+    while (msg != NULL && !DtlsMsgPeerEqual(msg, peer))
+        msg = msg->prev;
+    return msg;
+}
+
+/* Discard the least recently progressed entries, never keep, until room more
+ * bytes fit the budget. Returns 0, or DTLS_MSG_STORE_DROPPED when they do
+ * not fit and nothing is left to discard. */
+static int DtlsChPoolMakeRoom(DtlsChPool* pool, const DtlsMsg* keep,
+                              size_t room, DtlsMsg** gone)
+{
+    while (pool->bytes > pool->maxBytes ||
+            room > pool->maxBytes - pool->bytes) {
+        DtlsMsg* victim = pool->head;
+
+        if (victim != NULL && victim == keep)
+            victim = victim->next;
+        if (victim == NULL)
+            return DTLS_MSG_STORE_DROPPED;
+        DtlsChPoolDiscard(pool, victim, gone);
+    }
+    return 0;
+}
+
+int DtlsChPoolInit(DtlsChPool* pool)
+{
+    if (pool == NULL)
+        return BAD_FUNC_ARG;
+    XMEMSET(pool, 0, sizeof(*pool));
+    pool->maxBytes = WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES;
+#ifndef SINGLE_THREADED
+    if (wc_InitMutex(&pool->lock) != 0)
+        return BAD_MUTEX_E;
+#endif
+    pool->ready = 1;
+    return 0;
+}
+
+/* Free every entry and the lock, without locking: nothing else may use the
+ * pool. */
+void DtlsChPoolFree(DtlsChPool* pool, void* heap)
+{
+    if (pool == NULL || !pool->ready)
+        return;
+    pool->ready = 0;
+    DtlsMsgListDelete(pool->head, heap);
+    pool->head = NULL;
+    pool->tail = NULL;
+    pool->bytes = 0;
+#ifndef SINGLE_THREADED
+    wc_FreeMutex(&pool->lock);
+#endif
+}
+
+/* Set the budget and discard the least recently progressed entries down to
+ * it. */
+int DtlsChPoolSetMaxBytes(DtlsChPool* pool, void* heap, size_t maxBytes)
+{
+    DtlsMsg* gone = NULL;
+
+    if (pool == NULL || !pool->ready || maxBytes == 0)
+        return BAD_FUNC_ARG;
+    if (DtlsChPoolLock(pool) != 0)
+        return BAD_MUTEX_E;
+    pool->maxBytes = maxBytes;
+    (void)DtlsChPoolMakeRoom(pool, NULL, 0, &gone);
+    DtlsChPoolUnlock(pool);
+    DtlsMsgListDelete(gone, heap);
+    return 0;
+}
+
+/* Hand *msg, allocated with from, to an owner that frees it with to: rebuilt
+ * only when the heaps differ, without its peer key. On failure it is freed
+ * and *msg is NULL. */
+static int DtlsMsgAdopt(DtlsMsg** msg, void* from, void* to)
+{
+    DtlsMsg* m = *msg;
+    DtlsMsg* n;
+    int ret = 0;
+
+    XFREE(m->peer.sa, from, DYNAMIC_TYPE_SOCKADDR);
+    XMEMSET(&m->peer, 0, sizeof(m->peer));
+    if (from == to)
+        return 0;
+
+    n = DtlsMsgNew(m->sz, 0, to);
+    if (n == NULL)
+        ret = MEMORY_E;
+    else if (m->ready)
+        ret = DtlsMsgSet(n, m->seq, m->epoch, m->fullMsg, m->type, 0, m->sz,
+            to, m->sz, m->encrypted);
+    else {
+        const DtlsFragBucket* b;
+        for (b = m->fragBucketList; b != NULL && ret == 0; b = b->m.m.next)
+            ret = DtlsMsgSet(n, m->seq, m->epoch, b->buf, m->type,
+                b->m.m.offset, b->m.m.sz, to, m->sz, m->encrypted);
+    }
+    DtlsMsgDelete(m, from);
+    if (ret != 0) {
+        DtlsMsgDelete(n, to);
+        n = NULL;
+        ret = MEMORY_E;
+    }
+    *msg = n;
+    return ret;
+}
+
+/* The bytes msg holds from its start without a gap: its first bucket, since
+ * buckets that touch are merged */
+static word32 DtlsMsgHeadSz(const DtlsMsg* msg)
+{
+    const DtlsFragBucket* b = msg->fragBucketList;
+
+    return b != NULL && b->m.m.offset == 0 ? b->m.m.sz : 0;
+}
+
+/* Add a fragment to msg, an entry of the pool: a plaintext ClientHello */
+static int DtlsChPoolMsgSet(DtlsMsg* msg, word32 seq, const byte* data,
+        word32 dataSz, word32 fragOffset, word32 fragSz, void* heap)
+{
+    return DtlsMsgSet(msg, seq, 0, data, client_hello, fragOffset, fragSz,
+        heap, dataSz, 0);
+}
+
+/* DtlsChPoolStore() with the pool locked and the arguments checked. Entries
+ * that leave the pool to be freed go to *gone, the completed or verified one
+ * to *out. */
+static int DtlsChPoolStoreLocked(DtlsChPool* pool, void* heap,
+        const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
+        word32 dataSz, word32 fragOffset, word32 fragSz, DtlsMsg** gone,
+        DtlsMsg** out, const WOLFSSL* ssl, byte* isTls13)
+{
+    DtlsMsg* cur;
+    size_t fixed;
+    word32 headBefore = 0;
+    word32 headAfter;
+
+    /* An entry retains at most its metadata, the peer address, every bucket
+     * allowed and the message. A ClientHello the budget has no room for in
+     * that case is dropped before anything is discarded, so what a store
+     * adds always fits once the other entries are gone. */
+    fixed = sizeof(DtlsMsg) + DTLS_FRAG_POOL_SZ * sizeof(DtlsFragBucket);
+    if (fixed > pool->maxBytes || peer->sz > pool->maxBytes - fixed ||
+            (size_t)dataSz > pool->maxBytes - fixed - peer->sz)
+        return DTLS_MSG_STORE_DROPPED;
+
+    cur = DtlsChPoolFind(pool, peer);
+    /* An entry of another message, or one the fragment contradicts, is
+     * replaced */
+    if (cur != NULL && (cur->seq != seq || cur->sz != dataSz ||
+            !DtlsMsgFragAgrees(cur, fragOffset, data, fragSz))) {
+        DtlsChPoolDiscard(pool, cur, gone);
+        cur = NULL;
+    }
+
+    if (cur == NULL) {
+        cur = DtlsMsgNew(dataSz, 0, heap);
+        if (cur == NULL)
+            return DTLS_MSG_STORE_DROPPED;
+        /* Room for what the new entry retains */
+        if (DtlsMsgSetPeer(cur, peer, heap) != 0 ||
+                DtlsChPoolMsgSet(cur, seq, data, dataSz, fragOffset, fragSz,
+                    heap) != 0 ||
+                DtlsChPoolMakeRoom(pool, NULL, DtlsMsgRetainedBytes(cur),
+                    gone) != 0) {
+            DtlsMsgDelete(cur, heap);
+            return DTLS_MSG_STORE_DROPPED;
+        }
+        DtlsChPoolAppend(pool, cur);
+    }
+    else {
+        size_t before = DtlsMsgRetainedBytes(cur);
+        size_t after;
+        word32 received = cur->bytesReceived;
+        word32 buckets = 0;
+        int ret;
+
+        /* As for the receive list, one more gap than DTLS_FRAG_POOL_SZ
+         * buckets is refused, since every store walks them */
+        after = DtlsMsgProjectedBytes(cur, fragOffset, fragSz, &buckets);
+        if (buckets > DTLS_FRAG_POOL_SZ)
+            return DTLS_MSG_STORE_DROPPED;
+        /* Room for what the fragment adds to the entry, which is never
+         * discarded for it. A duplicate adds nothing. */
+        if (after > before &&
+                DtlsChPoolMakeRoom(pool, cur, after - before, gone) != 0)
+            return DTLS_MSG_STORE_DROPPED;
+        headBefore = DtlsMsgHeadSz(cur);
+        ret = DtlsChPoolMsgSet(cur, seq, data, dataSz, fragOffset, fragSz,
+            heap);
+        pool->bytes = pool->bytes - before + DtlsMsgRetainedBytes(cur);
+        if (ret != 0)
+            return DTLS_MSG_STORE_DROPPED;
+        /* New bytes refresh recency, duplicates do not */
+        if (cur->bytesReceived > received) {
+            DtlsChPoolRemove(pool, cur);
+            DtlsChPoolAppend(pool, cur);
+        }
+    }
+
+    /* A completed ClientHello leaves the pool, unchecked */
+    if (cur->ready) {
+        DtlsChPoolRemove(pool, cur);
+        *out = cur;
+        return 0;
+    }
+    /* The head grew. Checked with the lock held: another listener may
+     * change the entry once it is released. */
+    headAfter = DtlsMsgHeadSz(cur);
+    if (ssl != NULL && headAfter > headBefore) {
+        int verdict;
+
+        /* Lock order: the check runs under the pool lock and takes the
+         * context's cookie secret lock inside it, a leaf lock */
+        verdict = DoClientHelloStatelessHead(ssl, cur->fragBucketList->buf,
+            headAfter, cur->sz, isTls13);
+        if (verdict == 0) {
+            DtlsChPoolRemove(pool, cur);
+            *out = cur;
+        }
+        else if (verdict == WC_NO_ERR_TRACE(INVALID_PARAMETER)) {
+            DtlsChPoolDiscard(pool, cur, gone);
+            return INVALID_PARAMETER;
+        }
+    }
+    return 0;
+}
+
+/* Store a fragment of a plaintext ClientHello sent before its cookie
+ * verified. Returns 0 when held, DTLS_MSG_STORE_DROPPED when not, or
+ * BAD_FUNC_ARG.
+ * The pool is one list under one lock, the least recently progressed entry
+ * first. A peer has one entry, its newest ClientHello. The lock is taken
+ * once for all of a store. The entry the fragment replaces goes first. Then
+ * the least recently progressed entries of other peers are discarded until
+ * what the store adds fits the budget: a new entry, or what the fragment
+ * adds to the entry held. A fragment that adds nothing discards nothing.
+ * With ssl given, its cookie check runs on the entry's contiguous head, in
+ * place and with the pool locked, whenever the head grew. INVALID_PARAMETER
+ * frees the entry and is returned. Any other failed verdict keeps it pooled.
+ * An entry leaves the pool through *out, without its peer key and allocated
+ * with outHeap: ready when the fragment completed it, which is not checked,
+ * else its head verified and *isTls13 is what ClientHelloStatelessCommit()
+ * takes. One that cannot be handed over is freed and the fragment is not
+ * held. */
+int DtlsChPoolStore(DtlsChPool* pool, void* heap,
+        const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
+        word32 dataSz, word32 fragOffset, word32 fragSz, void* outHeap,
+        DtlsMsg** out, const WOLFSSL* ssl, byte* isTls13)
+{
+    DtlsMsg* gone = NULL;
+    int ret;
+
+    WOLFSSL_ENTER("DtlsChPoolStore");
+    if (out != NULL)
+        *out = NULL;
+    if (pool == NULL || !pool->ready || peer == NULL || out == NULL ||
+            data == NULL || fragOffset > dataSz ||
+            fragSz > dataSz - fragOffset || (ssl != NULL && isTls13 == NULL))
+        return BAD_FUNC_ARG;
+    /* No address is no key, and a whole message is processed at once */
+    if (peer->sz == 0 || (fragOffset == 0 && fragSz == dataSz))
+        return BAD_FUNC_ARG;
+
+    if (DtlsChPoolLock(pool) != 0)
+        return DTLS_MSG_STORE_DROPPED;
+    ret = DtlsChPoolStoreLocked(pool, heap, peer, seq, data, dataSz,
+        fragOffset, fragSz, &gone, out, ssl, isTls13);
+    DtlsChPoolUnlock(pool);
+    DtlsMsgListDelete(gone, heap);
+
+    if (*out != NULL && DtlsMsgAdopt(out, heap, outHeap) != 0)
+        return DTLS_MSG_STORE_DROPPED;
+    return ret;
+}
+
+#endif /* WOLFSSL_DTLS_CH_FRAG && !NO_WOLFSSL_SERVER */
 
 /* DtlsMsgInsert() is an in-order insert. */
 DtlsMsg* DtlsMsgInsert(DtlsMsg* head, DtlsMsg* item)
@@ -12822,6 +13367,42 @@ ProtocolVersion MakeDTLSv1_3(void)
      *   word32 LowResTimer(void);
      */
 #endif /* !NO_ASN_TIME */
+
+/* The time, in seconds, a cookie is issued at and its age is measured by.
+ * Real time where the build has it: LowResTimer() counts from boot on many
+ * ports, and servers that share a cookie secret must agree on the time.
+ * Without a clock (NO_ASN_TIME) the time is 0 and no cookie expires. */
+word32 CookieTime(void)
+{
+#ifdef NO_ASN_TIME
+    return 0;
+#elif !defined(NO_ASN) && !defined(HAVE_RTP_SYS)
+    return (word32)wc_Time(0);
+#else
+    /* No wc_Time(), or one that is always 0 */
+    return LowResTimer();
+#endif
+}
+
+/* Is a cookie issued at the given time, 4 byte big endian seconds, older
+ * than WOLFSSL_COOKIE_MAX_AGE? A time more than WOLFSSL_COOKIE_MAX_SKEW
+ * ahead of the clock is rejected too: the issuer may be another server,
+ * whose clock runs a little ahead. */
+int CookieExpired(const byte* issued)
+{
+#if WOLFSSL_COOKIE_MAX_AGE > 0 && !defined(NO_ASN_TIME)
+    word32 at;
+    word32 now = CookieTime();
+
+    ato32(issued, &at);
+    if (now < at)
+        return at - now > (word32)WOLFSSL_COOKIE_MAX_SKEW;
+    return now - at > (word32)WOLFSSL_COOKIE_MAX_AGE;
+#else
+    (void)issued;
+    return 0;
+#endif
+}
 
 
 #ifndef NO_TLS
@@ -14275,6 +14856,10 @@ int EarlySanityCheckMsgReceived(WOLFSSL* ssl, byte type, word32 msgSz)
     if (ret != 0
 #ifdef WOLFSSL_DTLS
             && ssl->options.dtls && ssl->options.dtlsStateful
+#endif
+#ifdef WOLFSSL_DTLS13
+            /* The caller discards the record */
+            && !Dtls13ShouldDropInvalidRecord(ssl)
 #endif
             )
         SendAlert(ssl, alert_fatal, unexpected_message);
@@ -24305,15 +24890,13 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
          * with newer and newer cookies.) */
         if (type != client_hello) {
             WOLFSSL_MSG("Current message is out of order");
-            if (ssl->dtls_rx_msg_list_sz >= DTLS_POOL_SZ) {
-                WOLFSSL_MSG("Reached rx msg limit error");
-                return DTLS_TOO_MANY_FRAGMENTS_E;
-            }
 
-            DtlsMsgStore(ssl, ssl->keys.curEpoch,
+            ret = DtlsMsgStore(ssl, ssl->keys.curEpoch,
                          ssl->keys.dtls_peer_handshake_number,
                          input + *inOutIdx, size, type,
                          fragOffset, fragSz, ssl->heap);
+            if (ret < 0)
+                return ret;
             *inOutIdx += fragSz;
             ret = 0;
             #ifndef WOLFSSL_DTLS_RESEND_ONLY_TIMEOUT
@@ -24373,15 +24956,12 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             return 0;
         }
 
-        if (ssl->dtls_rx_msg_list_sz >= DTLS_POOL_SZ) {
-            WOLFSSL_MSG("Reached rx msg limit error");
-            WOLFSSL_ERROR(DTLS_TOO_MANY_FRAGMENTS_E);
-            return DTLS_TOO_MANY_FRAGMENTS_E;
-        }
-        DtlsMsgStore(ssl, ssl->keys.curEpoch,
+        ret = DtlsMsgStore(ssl, ssl->keys.curEpoch,
                      ssl->keys.dtls_peer_handshake_number,
                      input + *inOutIdx, size, type,
                      fragOffset, fragSz, ssl->heap);
+        if (ret < 0)
+            return ret;
         *inOutIdx += fragSz;
         ret = 0;
         if (ssl->dtls_rx_msg_list != NULL)
@@ -24395,24 +24975,18 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 #ifdef WOLFSSL_ASYNC_CRYPT
         if (ssl->devId != INVALID_DEVID) {
             word32 idx = *inOutIdx;
-            if (ssl->dtls_rx_msg_list_sz >= DTLS_POOL_SZ) {
-                WOLFSSL_ERROR(BUFFER_ERROR);
-                return BUFFER_ERROR;
-            }
             if (idx + fragSz > totalSz)
                 return BUFFER_E;
             *inOutIdx = idx + fragSz;
             /* In async mode always store the message and process it with
              * DtlsMsgDrain because in case of a WC_PENDING_E it will be
              * easier this way. */
-            if (ssl->dtls_rx_msg_list_sz >= DTLS_POOL_SZ) {
-                WOLFSSL_MSG("Reached rx msg limit error");
-                return DTLS_TOO_MANY_FRAGMENTS_E;
-            }
-            DtlsMsgStore(ssl, ssl->keys.curEpoch,
+            ret = DtlsMsgStore(ssl, ssl->keys.curEpoch,
                          ssl->keys.dtls_peer_handshake_number,
                          input + idx, size, type,
                          fragOffset, fragSz, ssl->heap);
+            if (ret < 0)
+                return ret;
             ret = DtlsMsgDrain(ssl);
         }
         else
@@ -28720,7 +29294,6 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 
                         continue;
                     }
-
                     /* Only update the window once we enter stateful parsing */
                     if (ssl->options.dtlsStateful) {
 #ifdef WOLFSSL_DTLS_CID
@@ -45351,8 +45924,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (IsDtlsNotSctpMode(ssl) && !IsSCR(ssl) &&
                 !ssl->options.dtlsStateful) {
             DtlsSetSeqNumForReply(ssl);
-            ret = DoClientHelloStateless(ssl, input + *inOutIdx, helloSz, 0,
-                    NULL);
+            ret = DoClientHelloStateless(ssl, input + *inOutIdx, helloSz,
+                    helloSz);
             if (ret != 0 || !ssl->options.dtlsStateful) {
                 int alertType = TranslateErrorToAlert(ret);
                 if (alertType != invalid_alert) {
@@ -45376,14 +45949,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                     ret = 0;
                 return ret;
             }
-            if (ssl->chGoodCb != NULL) {
-                int cbret = ssl->chGoodCb(ssl, ssl->chGoodCtx);
-                if (cbret < 0) {
-                    ssl->error = cbret;
-                    WOLFSSL_MSG("ClientHello Good Cb don't continue error");
-                    return WOLFSSL_FATAL_ERROR;
-                }
-            }
+            ret = DtlsChGoodCb(ssl);
+            if (ret != 0)
+                return ret;
         }
         ssl->options.dtlsStateful = 1;
 #endif /* WOLFSSL_DTLS */
@@ -48035,7 +48603,7 @@ cleanup:
  * @param [in]  ctx     SSL context.
  * @param [in]  keyCtx  Context for session ticket encryption.
  * @return  0 on success.
- * @return  BAD_MUTEX_E when initializing mutex fails.
+ * @return  BAD_MUTEX_E when initializing the lock fails.
  */
 static int TicketEncCbCtx_Init(WOLFSSL_CTX* ctx, TicketEncCbCtx* keyCtx)
 {
@@ -48054,7 +48622,7 @@ static int TicketEncCbCtx_Init(WOLFSSL_CTX* ctx, TicketEncCbCtx* keyCtx)
 #endif
 
 #ifndef SINGLE_THREADED
-    ret = wc_InitMutex(&keyCtx->mutex);
+    ret = wc_InitRwLock(&keyCtx->lock);
 #endif
 
     return ret;
@@ -48063,7 +48631,7 @@ static int TicketEncCbCtx_Init(WOLFSSL_CTX* ctx, TicketEncCbCtx* keyCtx)
 /* Setup the session ticket encryption context for this.
  *
  * Initialize RNG, generate name, generate primary key and set primary key
- * expirary.
+ * expirary. Call with the write lock held.
  *
  * @param [in]  keyCtx  Context for session ticket encryption.
  * @param [in]  heap    Dynamic memory allocation hint.
@@ -48075,29 +48643,21 @@ static int TicketEncCbCtx_Setup(TicketEncCbCtx* keyCtx, void* heap, int devId)
 {
     int ret;
 
-#ifndef SINGLE_THREADED
-    ret = 0;
+    ret = wc_InitRng_ex(&keyCtx->rng, heap, devId);
+    if (ret == 0) {
+        ret = wc_RNG_GenerateBlock(&keyCtx->rng, keyCtx->name,
+                                   sizeof(keyCtx->name));
+    }
+    if (ret == 0) {
+        /* Mask of the bottom bit - used for index of key. */
+        keyCtx->name[WOLFSSL_TICKET_NAME_SZ - 1] &= 0xfe;
 
-    /* Check that key wasn't set up while waiting. */
-    if (keyCtx->expirary[0] == 0)
-#endif
-    {
-        ret = wc_InitRng_ex(&keyCtx->rng, heap, devId);
-        if (ret == 0) {
-            ret = wc_RNG_GenerateBlock(&keyCtx->rng, keyCtx->name,
-                                       sizeof(keyCtx->name));
-        }
-        if (ret == 0) {
-            /* Mask of the bottom bit - used for index of key. */
-            keyCtx->name[WOLFSSL_TICKET_NAME_SZ - 1] &= 0xfe;
-
-            /* Generate initial primary key. */
-            ret = wc_RNG_GenerateBlock(&keyCtx->rng, keyCtx->key[0],
-                                       WOLFSSL_TICKET_KEY_SZ);
-        }
-        if (ret == 0) {
-            keyCtx->expirary[0] = LowResTimer() + WOLFSSL_TICKET_KEY_LIFETIME;
-        }
+        /* Generate initial primary key. */
+        ret = wc_RNG_GenerateBlock(&keyCtx->rng, keyCtx->key[0],
+                                   WOLFSSL_TICKET_KEY_SZ);
+    }
+    if (ret == 0) {
+        keyCtx->expirary[0] = LowResTimer() + WOLFSSL_TICKET_KEY_LIFETIME;
     }
 
     return ret;
@@ -48122,7 +48682,7 @@ static void TicketEncCbCtx_Free(TicketEncCbCtx* keyCtx)
 #endif
 
 #ifndef SINGLE_THREADED
-    wc_FreeMutex(&keyCtx->mutex);
+    wc_FreeRwLock(&keyCtx->lock);
 #endif
     wc_FreeRng(&keyCtx->rng);
 }
@@ -48418,7 +48978,7 @@ static int TicketEncDec(byte* key, int keyLen, byte* iv, byte* aad, int aadSz,
  *
  * Generate a new key if the current ones are expired.
  * If the secondary key has not been used and the primary key has expired then
- * generate a new primary key.
+ * generate a new primary key. Call with the write lock held.
  *
  * @param [in]   Ticket encryption callback context.
  * @param [in]   Session ticket lifetime.
@@ -48470,6 +49030,119 @@ static int TicketEncCbCtx_ChooseKey(TicketEncCbCtx* keyCtx, int ticketHint,
     return ret;
 }
 
+/* Find a key valid for encryption, without generating one. Call with the key
+ * context locked. Returns its index, or -1. */
+static int TicketEncCbCtx_FindKey(const TicketEncCbCtx* keyCtx, int ticketHint)
+{
+    word32 now = LowResTimer();
+
+    /* Use a key while its encryption expirary isn't imminent. */
+    if (keyCtx->expirary[0] > now + ticketHint) {
+        return 0;
+    }
+    if (keyCtx->expirary[1] > now + ticketHint) {
+        return 1;
+    }
+    return -1;
+}
+
+/* Copy key keyIdx. Call with the key context locked. Encrypting: also return
+ * the key name. Decrypting: check the name and expiry first. */
+static int TicketEncCbCtx_CopyKey(const TicketEncCbCtx* keyCtx, int enc,
+                                  byte* key_name, int keyIdx, byte* key)
+{
+    if (enc) {
+        XMEMCPY(key_name, keyCtx->name, WOLFSSL_TICKET_NAME_SZ);
+    }
+    else {
+        /* Mask of last bit that is the key index. */
+        byte lastByte = key_name[WOLFSSL_TICKET_NAME_SZ - 1] & 0xfe;
+
+        /* For decryption, see if we know this key - check all but last byte. */
+        if (XMEMCMP(key_name, keyCtx->name, WOLFSSL_TICKET_NAME_SZ - 1) != 0) {
+            return WOLFSSL_TICKET_RET_FATAL;
+        }
+        /* Ensure last byte without index bit matches too. */
+        if (lastByte != keyCtx->name[WOLFSSL_TICKET_NAME_SZ - 1]) {
+            return WOLFSSL_TICKET_RET_FATAL;
+        }
+        /* Check expirary */
+        if (keyCtx->expirary[keyIdx] <= LowResTimer()) {
+            return WOLFSSL_TICKET_RET_REJECT;
+        }
+    }
+
+    XMEMCPY(key, keyCtx->key[keyIdx], WOLFSSL_TICKET_KEY_SZ);
+
+    return 0;
+}
+
+/* Get a copy of the key for a ticket, under the read lock. The write lock is
+ * taken only to set up the keys or generate one, and the state checked again
+ * under it: another thread may have done it. */
+static int TicketEncCbCtx_GetKey(WOLFSSL* ssl, TicketEncCbCtx* keyCtx,
+                                 int enc, byte* key_name, int* keyIdx,
+                                 byte* key)
+{
+    int ret = 0;
+    int found = 0;
+    WOLFSSL_CTX* ctx = keyCtx->ctx;
+
+#ifndef SINGLE_THREADED
+    if (wc_LockRwLock_Rd(&keyCtx->lock) != 0) {
+        WOLFSSL_MSG("Couldn't lock key context");
+        return WOLFSSL_TICKET_RET_REJECT;
+    }
+#endif
+    /* Keys are set up once the primary key has an expirary. */
+    if (keyCtx->expirary[0] != 0) {
+        if (enc) {
+            *keyIdx = TicketEncCbCtx_FindKey(keyCtx, ctx->ticketHint);
+        }
+        if (*keyIdx >= 0) {
+            ret = TicketEncCbCtx_CopyKey(keyCtx, enc, key_name, *keyIdx, key);
+            found = 1;
+        }
+    }
+#ifndef SINGLE_THREADED
+    wc_UnLockRwLock(&keyCtx->lock);
+#endif
+    if (found) {
+        return ret;
+    }
+
+#ifndef SINGLE_THREADED
+    if (wc_LockRwLock_Wr(&keyCtx->lock) != 0) {
+        WOLFSSL_MSG("Couldn't lock key context");
+        return WOLFSSL_TICKET_RET_REJECT;
+    }
+#endif
+    ret = 0;
+    /* Check again: another thread may have set up the keys or generated a
+     * key while no lock was held. */
+    if (keyCtx->expirary[0] == 0) {
+        /* Sets expirary of primary key in setup. */
+        ret = TicketEncCbCtx_Setup(keyCtx, ssl->ctx->heap, ssl->ctx->devId);
+    }
+    if ((ret == 0) && enc) {
+        *keyIdx = TicketEncCbCtx_FindKey(keyCtx, ctx->ticketHint);
+        if (*keyIdx < 0) {
+            ret = TicketEncCbCtx_ChooseKey(keyCtx, ctx->ticketHint, keyIdx);
+            if (ret != 0) {
+                ret = WOLFSSL_TICKET_RET_REJECT;
+            }
+        }
+    }
+    if (ret == 0) {
+        ret = TicketEncCbCtx_CopyKey(keyCtx, enc, key_name, *keyIdx, key);
+    }
+#ifndef SINGLE_THREADED
+    wc_UnLockRwLock(&keyCtx->lock);
+#endif
+
+    return ret;
+}
+
 /* Default Session Ticket encryption/decryption callback.
  *
  * Use ChaCha20-Poly1305, AES-GCM or SM4-GCM to encrypt/decrypt the ticket.
@@ -48489,6 +49162,8 @@ static int TicketEncCbCtx_ChooseKey(TicketEncCbCtx* keyCtx, int ticketHint,
  * that if one ticket is only valid for decryption, then the other will be
  * valid for encryption.
  * AAD = key_name | iv | ticket len (16-bits network order)
+ * The key is copied under the key context's lock. The ticket is encrypted or
+ * decrypted with the copy, outside the lock.
  *
  * @param [in]      ssl       SSL connection.
  * @param [in,out]  key_name  Name of key from client.
@@ -48516,11 +49191,11 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
 {
     int ret;
     TicketEncCbCtx* keyCtx = (TicketEncCbCtx*)userCtx;
-    WOLFSSL_CTX* ctx = keyCtx->ctx;
     word16 sLen = XHTONS((word16)inLen);
     byte aad[WOLFSSL_TICKET_NAME_SZ + WOLFSSL_TICKET_IV_SZ + sizeof(sLen)];
     int  aadSz = WOLFSSL_TICKET_NAME_SZ + WOLFSSL_TICKET_IV_SZ + sizeof(sLen);
     byte* p = aad;
+    byte key[WOLFSSL_TICKET_KEY_SZ];
     int keyIdx = 0;
 
     WOLFSSL_ENTER("DefTicketEncCb");
@@ -48530,29 +49205,7 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
         return BUFFER_E;
     }
 
-    /* Check we have setup the RNG, name and primary key. */
-    if (keyCtx->expirary[0] == 0) {
-#ifndef SINGLE_THREADED
-        /* Lock around access to expirary and key - stop initial key being
-         * generated twice at the same time. */
-        if (wc_LockMutex(&keyCtx->mutex) != 0) {
-            WOLFSSL_MSG("Couldn't lock key context mutex");
-            return WOLFSSL_TICKET_RET_REJECT;
-        }
-#endif
-        /* Sets expirary of primary key in setup. */
-        ret = TicketEncCbCtx_Setup(keyCtx, ssl->ctx->heap, ssl->ctx->devId);
-#ifndef SINGLE_THREADED
-        wc_UnLockMutex(&keyCtx->mutex);
-#endif
-        if (ret != 0)
-            return ret;
-    }
-
     if (enc) {
-        /* Return the name of the key - missing key index. */
-        XMEMCPY(key_name, keyCtx->name, WOLFSSL_TICKET_NAME_SZ);
-
         /* Generate a new IV into buffer to be returned.
          * Don't use the RNG in keyCtx as it's for generating private data. */
         ret = wc_RNG_GenerateBlock(ssl->rng, iv, WOLFSSL_TICKET_IV_SZ);
@@ -48561,105 +49214,47 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
         }
     }
     else {
-        /* Mask of last bit that is the key index. */
-        byte lastByte = key_name[WOLFSSL_TICKET_NAME_SZ - 1] & 0xfe;
-
-        /* For decryption, see if we know this key - check all but last byte. */
-        if (XMEMCMP(key_name, keyCtx->name, WOLFSSL_TICKET_NAME_SZ - 1) != 0) {
-            return WOLFSSL_TICKET_RET_FATAL;
-        }
-        /* Ensure last byte without index bit matches too. */
-        if (lastByte != keyCtx->name[WOLFSSL_TICKET_NAME_SZ - 1]) {
-            return WOLFSSL_TICKET_RET_FATAL;
-        }
-    }
-
-    /* Build AAD from: key name, iv, and length of ticket. */
-    XMEMCPY(p, keyCtx->name, WOLFSSL_TICKET_NAME_SZ);
-    p += WOLFSSL_TICKET_NAME_SZ;
-    XMEMCPY(p, iv, WOLFSSL_TICKET_IV_SZ);
-    p += WOLFSSL_TICKET_IV_SZ;
-    XMEMCPY(p, &sLen, sizeof(sLen));
-
-    /* Encrypt ticket. */
-    if (enc) {
-        word32 now;
-
-        now = LowResTimer();
-        /* As long as encryption expirary isn't imminent - no lock. */
-        if (keyCtx->expirary[0] > now + ctx->ticketHint) {
-            keyIdx = 0;
-        }
-        else if (keyCtx->expirary[1] > now + ctx->ticketHint) {
-            keyIdx = 1;
-        }
-        else {
-#ifndef SINGLE_THREADED
-            /* Lock around access to expirary and key - stop key being generated
-             * twice at the same time. */
-            if (wc_LockMutex(&keyCtx->mutex) != 0) {
-                WOLFSSL_MSG("Couldn't lock key context mutex");
-                return WOLFSSL_TICKET_RET_REJECT;
-            }
-#endif
-            ret = TicketEncCbCtx_ChooseKey(keyCtx, ctx->ticketHint, &keyIdx);
-#ifndef SINGLE_THREADED
-            wc_UnLockMutex(&keyCtx->mutex);
-#endif
-            if (ret != 0) {
-                return WOLFSSL_TICKET_RET_REJECT;
-            }
-        }
-        /* Set the name of the key to the index chosen. */
-        key_name[WOLFSSL_TICKET_NAME_SZ - 1] |= keyIdx;
-        /* Update AAD too. */
-        aad[WOLFSSL_TICKET_NAME_SZ - 1] |= keyIdx;
-
-        /* Encrypt ticket data. */
-        ret = TicketEncDec(keyCtx->key[keyIdx], WOLFSSL_TICKET_KEY_SZ, iv, aad,
-                           aadSz, ticket, inLen, ticket, outLen, mac, ssl->heap,
-                           1);
-        if (ret != 0) return WOLFSSL_TICKET_RET_REJECT;
-    }
-    /* Decrypt ticket. */
-    else {
         /* Get index of key from name. */
         keyIdx = key_name[WOLFSSL_TICKET_NAME_SZ - 1] & 0x1;
-        /* Update AAD with index. */
-        aad[WOLFSSL_TICKET_NAME_SZ - 1] |= keyIdx;
-
-#ifndef SINGLE_THREADED
-        /* Hold the lock over the key/expiry read so a concurrent regen can't swap the key mid-decrypt. */
-        if (wc_LockMutex(&keyCtx->mutex) != 0) {
-            WOLFSSL_MSG("Couldn't lock key context mutex");
-            return WOLFSSL_TICKET_RET_REJECT;
-        }
-#endif
-        /* Check expirary */
-        if (keyCtx->expirary[keyIdx] <= LowResTimer()) {
-#ifndef SINGLE_THREADED
-            wc_UnLockMutex(&keyCtx->mutex);
-#endif
-            return WOLFSSL_TICKET_RET_REJECT;
-        }
-
-        /* Decrypt ticket data. */
-        ret = TicketEncDec(keyCtx->key[keyIdx], WOLFSSL_TICKET_KEY_SZ, iv, aad,
-                           aadSz, ticket, inLen, ticket, outLen, mac, ssl->heap,
-                           0);
-#ifndef SINGLE_THREADED
-        wc_UnLockMutex(&keyCtx->mutex);
-#endif
-        if (ret != 0) {
-            return WOLFSSL_TICKET_RET_REJECT;
-        }
     }
 
-#ifndef WOLFSSL_TICKET_DECRYPT_NO_CREATE
-    if (!IsAtLeastTLSv1_3(ssl->version) && !enc)
-        return WOLFSSL_TICKET_RET_CREATE;
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Add("DefTicketEncCb key", key, sizeof(key));
 #endif
-    return WOLFSSL_TICKET_RET_OK;
+    ret = TicketEncCbCtx_GetKey(ssl, keyCtx, enc, key_name, &keyIdx, key);
+    if (ret == 0) {
+        if (enc) {
+            /* Set the name of the key to the index chosen. */
+            key_name[WOLFSSL_TICKET_NAME_SZ - 1] |= keyIdx;
+        }
+
+        /* Build AAD from: key name, iv, and length of ticket. The key name is
+         * the context's name with the key index. */
+        XMEMCPY(p, key_name, WOLFSSL_TICKET_NAME_SZ);
+        p += WOLFSSL_TICKET_NAME_SZ;
+        XMEMCPY(p, iv, WOLFSSL_TICKET_IV_SZ);
+        p += WOLFSSL_TICKET_IV_SZ;
+        XMEMCPY(p, &sLen, sizeof(sLen));
+
+        /* Encrypt/decrypt ticket data. */
+        ret = TicketEncDec(key, WOLFSSL_TICKET_KEY_SZ, iv, aad, aadSz, ticket,
+                           inLen, ticket, outLen, mac, ssl->heap, enc);
+        if (ret != 0) {
+            ret = WOLFSSL_TICKET_RET_REJECT;
+        }
+    }
+    ForceZero(key, sizeof(key));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(key, sizeof(key));
+#endif
+
+#ifndef WOLFSSL_TICKET_DECRYPT_NO_CREATE
+    if ((ret == WOLFSSL_TICKET_RET_OK) && !enc &&
+            !IsAtLeastTLSv1_3(ssl->version)) {
+        ret = WOLFSSL_TICKET_RET_CREATE;
+    }
+#endif
+    return ret;
 }
 
 #endif /* !WOLFSSL_NO_DEF_TICKET_ENC_CB */

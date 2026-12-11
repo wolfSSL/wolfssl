@@ -3798,6 +3798,9 @@ static void wb_client_hello_legacy_versions(void) { }
 
 #if defined(WB_HAVE_SSL_FIXTURE) && defined(WOLFSSL_SEND_HRR_COOKIE) && \
     !defined(NO_WOLFSSL_SERVER) && !defined(NO_SHA256) && !defined(HAVE_FIPS)
+/* Cookie data: the hash and the issue time */
+#define WB_HRR_COOKIE_DATA_SZ (WC_SHA256_DIGEST_SIZE + OPAQUE32_LEN)
+
 static void wb_hrr_cookie_hmac_errors(void)
 {
     static const struct {
@@ -3806,22 +3809,23 @@ static void wb_hrr_cookie_hmac_errors(void)
         int wrongMac;
         int expected;
     } cases[] = {
-        { 0, 0, 0, WC_SHA256_DIGEST_SIZE },
+        { 0, 0, 0, WB_HRR_COOKIE_DATA_SZ },
         { 0, 0, 1, HRR_COOKIE_ERROR },
         { 0, 1, 0, MEMORY_E },
 #ifdef WOLFSSL_DTLS13
-        { 1, 0, 0, WC_SHA256_DIGEST_SIZE },
+        { 1, 0, 0, WB_HRR_COOKIE_DATA_SZ },
         { 1, 0, 1, HRR_COOKIE_ERROR },
         { 1, 2, 0, MEMORY_E }
 #endif
     };
     byte primary[32] = { 0x11 };
     byte secondary[32] = { 0x22 };
-    byte cookie[2 * WC_SHA256_DIGEST_SIZE] = { 0x33 };
+    byte cookie[WB_HRR_COOKIE_DATA_SZ + WC_SHA256_DIGEST_SIZE] = { 0x33 };
     size_t i;
 
     if (wb_ctx_c == NULL)
         return;
+    c32toa(CookieTime(), cookie + WC_SHA256_DIGEST_SIZE);
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
         Hmac hmac;
@@ -3837,14 +3841,14 @@ static void wb_hrr_cookie_hmac_errors(void)
             ret = wc_HmacSetKey(&hmac, WC_SHA256,
                 cases[i].useSecondary ? secondary : primary, sizeof(primary));
             if (ret == 0)
-                ret = wc_HmacUpdate(&hmac, cookie, WC_SHA256_DIGEST_SIZE);
+                ret = wc_HmacUpdate(&hmac, cookie, WB_HRR_COOKIE_DATA_SZ);
             if (ret == 0)
-                ret = wc_HmacFinal(&hmac, cookie + WC_SHA256_DIGEST_SIZE);
+                ret = wc_HmacFinal(&hmac, cookie + WB_HRR_COOKIE_DATA_SZ);
             wc_HmacFree(&hmac);
         }
         if (ret == 0) {
             if (cases[i].wrongMac)
-                cookie[WC_SHA256_DIGEST_SIZE] ^= 1;
+                cookie[WB_HRR_COOKIE_DATA_SZ] ^= 1;
             ssl->specs.hash_size = WC_SHA256_DIGEST_SIZE;
             ssl->buffers.tls13CookieSecret.buffer = primary;
             ssl->buffers.tls13CookieSecret.length = sizeof(primary);
