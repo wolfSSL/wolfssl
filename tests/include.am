@@ -188,6 +188,7 @@ EXTRA_DIST += \
               tests/unit-mcdc/test_frodokem_mat_hash_fault_whitebox.c \
               tests/unit-mcdc/test_hpke_fault_whitebox.c \
               tests/unit-mcdc/test_hpke_whitebox.c \
+              tests/unit-mcdc/test_hqc_fault_whitebox.c \
               tests/unit-mcdc/test_integer_fault_whitebox.c \
               tests/unit-mcdc/test_integer_whitebox.c \
               tests/unit-mcdc/test_kdf_hash_fault_whitebox.c \
@@ -280,6 +281,7 @@ EXTRA_DIST += \
               tests/unit-mcdc/test_tsp_fault_whitebox.c \
               tests/unit-mcdc/test_tsp_whitebox.c \
               tests/unit-mcdc/test_wc_encrypt_whitebox.c \
+              tests/unit-mcdc/test_wc_hqc_whitebox.c \
               tests/unit-mcdc/test_wc_lms_impl_whitebox.c \
               tests/unit-mcdc/test_wc_lms_impl_whitebox_gap.c \
               tests/unit-mcdc/test_wc_mldsa_whitebox.c \

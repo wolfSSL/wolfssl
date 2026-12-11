@@ -2547,6 +2547,128 @@ else
     fi
 fi
 
+# HQC (experimental: no NIST standard document yet)
+AC_ARG_ENABLE([hqc],
+    [AS_HELP_STRING([--enable-hqc],[Enable HQC KEM, optionally with a comma-separated list of sub-options e.g. 1,3,no-make-key,small-mem,small,no-large-code,cache-h,no-cache-hek,lazy-hek,no-cache-y. Naming parameter sets (1, 3, 5) builds only those; otherwise all are built (requires --enable-experimental) (default: disabled)])],
+    [ ENABLED_HQC=$enableval ],
+    [ ENABLED_HQC=no ]
+    )
+
+AS_IF([ test "$ENABLED_HQC" != "no" && test "$ENABLED_EXPERIMENTAL" != "yes" ],[ AC_MSG_ERROR([hqc requires --enable-experimental.]) ])
+
+# Parameter sets: unset until named; see defaulting after the options.
+ENABLED_HQC_1=
+ENABLED_HQC_3=
+ENABLED_HQC_5=
+ENABLED_HQC_MAKE_KEY=yes
+ENABLED_HQC_ENCAPSULATE=yes
+ENABLED_HQC_DECAPSULATE=yes
+ENABLED_HQC_SMALL_MEM=no
+ENABLED_HQC_SMALL=no
+ENABLED_HQC_NO_LARGE_CODE=no
+ENABLED_HQC_CACHE_H=no
+ENABLED_HQC_CACHE_HEK=yes
+ENABLED_HQC_LAZY_HEK=no
+ENABLED_HQC_CACHE_Y=yes
+# Sub-options given as a comma-separated list to --enable-hqc, e.g.
+# --enable-hqc=1,3,no-make-key. "no-<option>" disables. Naming one or more
+# parameter sets (1, 3, 5) builds only those.
+case "$ENABLED_HQC" in
+yes|no)
+    ;;
+*)
+    hqc_opts="$ENABLED_HQC"
+    ENABLED_HQC=yes
+    for hqc_opt in $(echo "$hqc_opts" | tr ',' ' ')
+    do
+        case "$hqc_opt" in
+        yes)            ;;
+        1)              ENABLED_HQC_1=yes ;;
+        no-1)           ENABLED_HQC_1=no ;;
+        3)              ENABLED_HQC_3=yes ;;
+        no-3)           ENABLED_HQC_3=no ;;
+        5)              ENABLED_HQC_5=yes ;;
+        no-5)           ENABLED_HQC_5=no ;;
+        make-key)       ENABLED_HQC_MAKE_KEY=yes ;;
+        no-make-key)    ENABLED_HQC_MAKE_KEY=no ;;
+        encapsulate)    ENABLED_HQC_ENCAPSULATE=yes ;;
+        no-encapsulate) ENABLED_HQC_ENCAPSULATE=no ;;
+        decapsulate)    ENABLED_HQC_DECAPSULATE=yes ;;
+        no-decapsulate) ENABLED_HQC_DECAPSULATE=no ;;
+        small-mem)      ENABLED_HQC_SMALL_MEM=yes ;;
+        no-small-mem)   ENABLED_HQC_SMALL_MEM=no ;;
+        small)          ENABLED_HQC_SMALL=yes ;;
+        no-small)       ENABLED_HQC_SMALL=no ;;
+        no-large-code)  ENABLED_HQC_NO_LARGE_CODE=yes ;;
+        large-code)     ENABLED_HQC_NO_LARGE_CODE=no ;;
+        cache-h)        ENABLED_HQC_CACHE_H=yes ;;
+        no-cache-h)     ENABLED_HQC_CACHE_H=no ;;
+        cache-hek)      ENABLED_HQC_CACHE_HEK=yes ;;
+        no-cache-hek)   ENABLED_HQC_CACHE_HEK=no ;;
+        lazy-hek)       ENABLED_HQC_LAZY_HEK=yes ;;
+        no-lazy-hek)    ENABLED_HQC_LAZY_HEK=no ;;
+        cache-y)        ENABLED_HQC_CACHE_Y=yes ;;
+        no-cache-y)     ENABLED_HQC_CACHE_Y=no ;;
+        *) AC_MSG_ERROR([Unknown --enable-hqc option: $hqc_opt]) ;;
+        esac
+    done
+    ;;
+esac
+
+if test "$ENABLED_HQC" != "no"
+then
+    # When parameter sets are named, only those are built. Otherwise all are
+    # built except those removed with no-<set>.
+    if test "$ENABLED_HQC_1" = "yes" || test "$ENABLED_HQC_3" = "yes" || \
+       test "$ENABLED_HQC_5" = "yes"
+    then
+        hqc_set_default=no
+    else
+        hqc_set_default=yes
+    fi
+    test "$ENABLED_HQC_1" = "" && ENABLED_HQC_1=$hqc_set_default
+    test "$ENABLED_HQC_3" = "" && ENABLED_HQC_3=$hqc_set_default
+    test "$ENABLED_HQC_5" = "" && ENABLED_HQC_5=$hqc_set_default
+    # At least one parameter set must be enabled.
+    if test "$ENABLED_HQC_1" = "no" && \
+       test "$ENABLED_HQC_3" = "no" && \
+       test "$ENABLED_HQC_5" = "no"
+    then
+        AC_MSG_ERROR([hqc requires at least one of the 1, 3 or 5 parameter sets.])
+    fi
+    # At least one operation must be enabled.
+    if test "$ENABLED_HQC_MAKE_KEY" = "no" && \
+       test "$ENABLED_HQC_ENCAPSULATE" = "no" && \
+       test "$ENABLED_HQC_DECAPSULATE" = "no"
+    then
+        AC_MSG_ERROR([hqc requires at least one of make-key, encapsulate or decapsulate.])
+    fi
+    # h is only kept for encapsulation and decapsulation that are not small
+    # memory: otherwise cache-h has no effect (see wc_hqc.h).
+    if test "$ENABLED_HQC_CACHE_H" = "yes"
+    then
+        if test "$ENABLED_HQC_SMALL_MEM" = "yes" || \
+           (test "$ENABLED_HQC_ENCAPSULATE" = "no" && \
+            test "$ENABLED_HQC_DECAPSULATE" = "no")
+        then
+            AC_MSG_WARN([hqc cache-h has no effect with small-mem or without encapsulate and decapsulate: disabled.])
+            ENABLED_HQC_CACHE_H=no
+        fi
+    fi
+    # H(ek) is only calculated on first use when it is kept in the key.
+    if test "$ENABLED_HQC_LAZY_HEK" = "yes" && \
+       test "$ENABLED_HQC_CACHE_HEK" = "no"
+    then
+        AC_MSG_WARN([hqc lazy-hek has no effect with no-cache-hek: disabled.])
+        ENABLED_HQC_LAZY_HEK=no
+    fi
+else
+    # No parameter sets when HQC is not built (shown in the summary).
+    ENABLED_HQC_1=no
+    ENABLED_HQC_3=no
+    ENABLED_HQC_5=no
+fi
+
 # Dilithium
 #  - SHA3, Shake128 and Shake256
 AC_ARG_ENABLE([mldsa],
@@ -9057,6 +9179,11 @@ then
     ENABLED_SHAKE128=yes
     ENABLED_SHAKE256=yes
 fi
+if test "$ENABLED_HQC" != "no"
+then
+    ENABLED_SHA3=yes
+    ENABLED_SHAKE256=yes
+fi
 # The noise source conditions with SHA3-256, which wolfRand does not build.
 if test "$ENABLED_NOISESRC" != "no"
 then
@@ -13913,6 +14040,44 @@ AS_IF([test "x$ENABLED_FRODOKEM" = "xyes" && \
        test "x$ENABLED_FRODOKEM_DECAPSULATE" = "xno"],
       [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_FRODOKEM_NO_DECAPSULATE"])
 
+AS_IF([test "x$ENABLED_HQC" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HAVE_HQC"])
+# HQC parameter sets and operations excluded from the build.
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_1" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_1"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_3" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_3"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_5" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_NO_HQC_5"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_MAKE_KEY" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_MAKE_KEY"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_ENCAPSULATE" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_ENCAPSULATE"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_DECAPSULATE" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_DECAPSULATE"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_SMALL_MEM" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_MAKEKEY_SMALL_MEM -DWOLFSSL_HQC_ENCAPSULATE_SMALL_MEM"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_SMALL" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_SMALL"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_NO_LARGE_CODE" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_LARGE_CODE"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && test "x$ENABLED_HQC_CACHE_H" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_CACHE_H"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_CACHE_HEK" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_CACHE_HEK"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_LAZY_HEK" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_LAZY_HEK"])
+AS_IF([test "x$ENABLED_HQC" = "xyes" && \
+       test "x$ENABLED_HQC_CACHE_Y" = "xno"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_HQC_NO_CACHE_Y"])
+
 AS_IF([test "x$ENABLED_RPK" = "xyes"],
       [AM_CFLAGS="$AM_CFLAGS -DHAVE_RPK"])
 
@@ -14907,6 +15072,7 @@ AM_CONDITIONAL([BUILD_WC_XMSS],[test "x$ENABLED_XMSS" != "xno" || test "x$ENABLE
 AM_CONDITIONAL([BUILD_WC_SLHDSA],[test "x$ENABLED_SLHDSA" != "xno" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_WC_MLKEM],[test "x$ENABLED_MLKEM" != "xno" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_WC_FRODOKEM],[test "x$ENABLED_FRODOKEM" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
+AM_CONDITIONAL([BUILD_WC_HQC],[test "x$ENABLED_HQC" = "xyes" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_MLDSA],[test "x$ENABLED_MLDSA" != "xno" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_FALCON],[test "x$ENABLED_FALCON" != "xno" || test "x$ENABLED_USERSETTINGS" = "xyes"])
 AM_CONDITIONAL([BUILD_FALCON_ASM],[test "x$ENABLED_FALCON_ASM" = "xyes"])
@@ -15784,6 +15950,15 @@ echo "   * FrodoKEM-1344:              $ENABLED_FRODOKEM_1344"
 echo "   * FrodoKEM make key:          $ENABLED_FRODOKEM_MAKE_KEY"
 echo "   * FrodoKEM encapsulate:       $ENABLED_FRODOKEM_ENCAPSULATE"
 echo "   * FrodoKEM decapsulate:       $ENABLED_FRODOKEM_DECAPSULATE"
+echo "   * HQC (experimental):         $ENABLED_HQC"
+echo "   * HQC-1 / HQC-3 / HQC-5:      $ENABLED_HQC_1 / $ENABLED_HQC_3 / $ENABLED_HQC_5"
+echo "   * HQC small memory:           $ENABLED_HQC_SMALL_MEM"
+echo "   * HQC small code:             $ENABLED_HQC_SMALL"
+echo "   * HQC no large code:          $ENABLED_HQC_NO_LARGE_CODE"
+echo "   * HQC cache h in key:         $ENABLED_HQC_CACHE_H"
+echo "   * HQC cache H(ek) in key:     $ENABLED_HQC_CACHE_HEK"
+echo "   * HQC H(ek) on first use:     $ENABLED_HQC_LAZY_HEK"
+echo "   * HQC cache y in key:         $ENABLED_HQC_CACHE_Y"
 echo "   * ERR Queues per Thread:      $ENABLED_ERRORQUEUEPERTHREAD"
 echo "   * rwlock:                     $ENABLED_RWLOCK"
 echo "   * keylog export:              $ENABLED_KEYLOG_EXPORT"

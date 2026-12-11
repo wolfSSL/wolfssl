@@ -26838,18 +26838,18 @@ AES_GCMSIV_ctr_vaes PROC
         vmovdqu	OWORD PTR [rsp+64], xmm10
         vmovdqu	OWORD PTR [rsp+80], xmm11
         vbroadcasti128	ymm7, OWORD PTR [r10]
-        vbroadcasti128	ymm8, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_vaes+128]
-        vbroadcasti128	ymm9, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_vaes+32]
-        vbroadcasti128	ymm10, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_vaes+16]
+        vbroadcasti128	ymm8, OWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+128]
+        vbroadcasti128	ymm9, OWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+32]
+        vbroadcasti128	ymm10, OWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+16]
         xor	r11d, r11d
         cmp	r8d, 128
         mov	r12d, r8d
         jb	L_AES_GCMSIV_ctr_vaes_done_128
         and	r12d, 4294967168
-        vpaddd	ymm4, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes]
-        vpaddd	ymm5, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes+32]
-        vpaddd	ymm6, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes+64]
-        vpaddd	ymm7, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes+96]
+        vpaddd	ymm4, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes]
+        vpaddd	ymm5, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+32]
+        vpaddd	ymm6, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+64]
+        vpaddd	ymm7, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes+96]
 L_AES_GCMSIV_ctr_vaes_enc_128:
         ; 128 bytes of input
         lea	r13, QWORD PTR [rcx+r11]
@@ -26965,7 +26965,7 @@ L_AES_GCMSIV_ctr_vaes_enc_32:
         ; siv_aes_ctr_enc_32
         lea	r13, QWORD PTR [rcx+r11]
         lea	r14, QWORD PTR [rdx+r11]
-        vpaddd	ymm0, ymm7, [ptr_L_aes_gcmsiv_ctr_inc_vaes]
+        vpaddd	ymm0, ymm7, YMMWORD PTR [L_aes_gcmsiv_ctr_inc_vaes]
         vpaddd	ymm7, ymm7, ymm9
         ; aes_enc_block
         vbroadcasti128	ymm11, OWORD PTR [r9]
@@ -38106,9 +38106,9 @@ AES_GCMSIV_ctr_avx512 PROC
         vmovdqu	OWORD PTR [rsp+128], xmm14
         vmovdqu	OWORD PTR [rsp+144], xmm15
         vbroadcasti32x4	zmm7, OWORD PTR [r10]
-        vbroadcasti32x4	zmm8, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_avx512+256]
-        vbroadcasti32x4	zmm9, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_avx512+64]
-        vbroadcasti32x4	zmm10, OWORD PTR [ptr_L_aes_gcmsiv_ctr_inc_avx512+16]
+        vbroadcasti32x4	zmm8, OWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+256]
+        vbroadcasti32x4	zmm9, OWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+64]
+        vbroadcasti32x4	zmm10, OWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+16]
         xor	r11d, r11d
         cmp	r8d, 64
         jb	L_AES_GCMSIV_ctr_avx512_done_64
@@ -38136,10 +38136,10 @@ L_AES_GCMSIV_ctr_avx512_key_cached:
         mov	r12d, r8d
         jb	L_AES_GCMSIV_ctr_avx512_done_256
         and	r12d, 4294967040
-        vpaddd	zmm4, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512]
-        vpaddd	zmm5, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512+64]
-        vpaddd	zmm6, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512+128]
-        vpaddd	zmm7, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512+192]
+        vpaddd	zmm4, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512]
+        vpaddd	zmm5, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+64]
+        vpaddd	zmm6, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+128]
+        vpaddd	zmm7, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512+192]
 L_AES_GCMSIV_ctr_avx512_enc_256:
         ; 256 bytes of input
         lea	r13, QWORD PTR [rcx+r11]
@@ -38243,7 +38243,7 @@ L_AES_GCMSIV_ctr_avx512_enc_64:
         ; siv_ctr_enc_64
         lea	r13, QWORD PTR [rcx+r11]
         lea	r14, QWORD PTR [rdx+r11]
-        vpaddd	zmm0, zmm7, [ptr_L_aes_gcmsiv_ctr_inc_avx512]
+        vpaddd	zmm0, zmm7, ZMMWORD PTR [L_aes_gcmsiv_ctr_inc_avx512]
         vpaddd	zmm7, zmm7, zmm9
         ; aes_enc_block
         vpxorq	zmm0, zmm0, zmm12

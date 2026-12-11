@@ -460,6 +460,9 @@ static const byte const_byte_array[] = "A+Gd\0\0\0";
 #ifdef WOLFSSL_HAVE_FRODOKEM
     #include <wolfssl/wolfcrypt/wc_frodokem.h>
 #endif
+#ifdef WOLFSSL_HAVE_HQC
+    #include <wolfssl/wolfcrypt/wc_hqc.h>
+#endif
 #ifdef WOLFSSL_HAVE_MLDSA
     #include <wolfssl/wolfcrypt/wc_mldsa.h>
 #endif
@@ -1170,6 +1173,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t argon2_test(void);
 #ifdef WOLFSSL_HAVE_FRODOKEM
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  frodokem_test(void);
 #endif
+#ifdef WOLFSSL_HAVE_HQC
+    WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  hqc_test(void);
+#endif
 #ifdef WOLFSSL_HAVE_MLDSA
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  mldsa_test(void);
 #endif
@@ -1732,13 +1738,16 @@ static WC_MAYBE_UNUSED Aes* test_AesGcmNew(void* heap, int declaredDevId,
         #ifdef BENCH_EMBEDDED
             #error "openssl_pkey0_test() needs about 1MB of pool, far more \
 than BENCH_EMBEDDED implies: set WOLFSSL_STATIC_MEMORY_TEST_SZ explicitly"
-        #elif defined(WOLFSSL_HAVE_FRODOKEM) || defined(WOLFSSL_HAVE_MLDSA)
+        #elif defined(WOLFSSL_HAVE_FRODOKEM) || defined(WOLFSSL_HAVE_MLDSA) || \
+              defined(WOLFSSL_HAVE_HQC)
             static byte gTestMemory[2048*1024];
         #else
             static byte gTestMemory[1024*1024];
         #endif
-    #elif defined(WOLFSSL_HAVE_FRODOKEM)
-        /* FrodoKEM keys (~44 KB) and decaps matrices (~86 KB) are large. */
+    #elif defined(WOLFSSL_HAVE_FRODOKEM) || defined(WOLFSSL_HAVE_HQC)
+        /* FrodoKEM keys (~44 KB) and decaps matrices (~86 KB) are large. HQC
+         * keys (~8 KB) and decapsulation workspace (~43 KB for HQC-5) need
+         * the large buckets too. */
         static byte gTestMemory[1024*1024];
     #elif defined(WOLFSSL_HAVE_MLDSA)
         #if defined(WOLFSSL_MLDSA_VERIFY_SMALL_MEM) && \
@@ -3753,6 +3762,13 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_FAIL("FRODOKEM test failed!\n", ret);
     else
         TEST_PASS("FRODOKEM test passed!\n");
+#endif
+
+#ifdef WOLFSSL_HAVE_HQC
+    if ( (ret = hqc_test()) != 0)
+        TEST_FAIL("HQC      test failed!\n", ret);
+    else
+        TEST_PASS("HQC      test passed!\n");
 #endif
 
 #ifdef WOLFSSL_HAVE_MLDSA
@@ -75323,6 +75339,618 @@ out:
     return ret;
 }
 #endif /* WOLFSSL_HAVE_FRODOKEM */
+
+#ifdef WOLFSSL_HAVE_HQC
+#if !defined(WC_NO_RNG) && !defined(WOLFSSL_HQC_NO_ENCAPSULATE) && \
+    !defined(WOLFSSL_HQC_NO_DECAPSULATE)
+/* Random keys and messages are encapsulated and decapsulated. */
+#define WC_TEST_HQC_ROUND_TRIP
+#endif
+
+/* Known answer test vector for an HQC parameter set.
+ *
+ * Taken from the reference implementation's PQCkemKAT_32.rsp (HQC v5.1.0):
+ * count 0 for each parameter set, and for HQC-1 and HQC-5 a count whose
+ * decryption leaves a Reed-Solomon symbol error to correct. Public key and
+ * ciphertext are checked by their SHA3-256 hash to keep the vectors small.
+ * The implicit rejection secrets, when given, are those of the reference
+ * implementation for the ciphertext with bit 0 of its first byte flipped and
+ * for an all-zero ciphertext. The all-zero ciphertext needs no encapsulation,
+ * so decapsulation is checked in builds without it.
+ */
+typedef struct HqcTestVector {
+    /* Parameter set. */
+    int type;
+    /* KEM master seed: the private key. */
+    const byte* seed;
+    /* Encapsulation randomness: m || salt. */
+    const byte* encRand;
+    /* Length of the encapsulation randomness in bytes. */
+    word32 encRandLen;
+    /* SHA3-256 hash of the public key. */
+    const byte* pkHash;
+    /* SHA3-256 hash of the ciphertext. */
+    const byte* ctHash;
+    /* Shared secret. */
+    const byte* ss;
+    /* Implicit rejection secret K_bar for the modified ciphertext, or NULL
+     * to only check that it differs from the shared secret. */
+    const byte* ssReject;
+    /* Implicit rejection secret K_bar for an all-zero ciphertext, or NULL. */
+    const byte* ssZero;
+} HqcTestVector;
+
+/* Test one HQC parameter set.
+ *
+ * Checks the operations that are built:
+ *  - known answer key generation, with key generation or by decoding the
+ *    private key, and private key encode/decode,
+ *  - known answer encapsulation to the decoded public key,
+ *  - known answer decapsulation, the known implicit rejection secret of a
+ *    modified ciphertext and of an all-zero ciphertext,
+ *  - a random encapsulation and decapsulation round trip with the private key
+ *    encoded and decoded (with an RNG, encapsulation and decapsulation),
+ *  - rejection of a public key with bits set beyond n.
+ *
+ * @param [in] tv   Test vector for the parameter set.
+ * @param [in] rng  Random number generator. NULL without
+ *                  WC_TEST_HQC_ROUND_TRIP.
+ *
+ * @return  0 on success.
+ * @return  Encoded error otherwise.
+ */
+static wc_test_ret_t hqc_test_type(const HqcTestVector* tv, WC_RNG* rng)
+{
+    wc_test_ret_t ret = 0;
+    int err;
+    HqcKey* key = NULL;
+    HqcKey* pub = NULL;
+    int keyInit = 0;
+    int pubInit = 0;
+    byte* ct = NULL;
+    byte* pk = NULL;
+    byte sk[WC_HQC_MAX_PRIVATE_KEY_SIZE];
+#ifndef WOLFSSL_HQC_NO_ENCAPSULATE
+    byte ss[WC_HQC_SS_SZ];
+#endif
+#ifndef WOLFSSL_HQC_NO_DECAPSULATE
+    byte ss2[WC_HQC_SS_SZ];
+#endif
+    byte hash[WC_SHA3_256_DIGEST_SIZE];
+    word32 pkLen = 0;
+    word32 skLen = 0;
+    word32 ctLen = 0;
+    word32 ssLen = 0;
+
+    key = (HqcKey*)XMALLOC(sizeof(*key), HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    pub = (HqcKey*)XMALLOC(sizeof(*pub), HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    ct = (byte*)XMALLOC(WC_HQC_MAX_CIPHER_TEXT_SIZE, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    pk = (byte*)XMALLOC(WC_HQC_MAX_PUBLIC_KEY_SIZE, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if ((key == NULL) || (pub == NULL) || (ct == NULL) || (pk == NULL)) {
+        ERROR_OUT(WC_TEST_RET_ENC_ERRNO, out);
+    }
+
+    err = wc_HqcKey_Init(key, tv->type, HEAP_HINT, devId);
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    keyInit = 1;
+    err = wc_HqcKey_Init(pub, tv->type, HEAP_HINT, devId);
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    pubInit = 1;
+
+    err = wc_HqcKey_PublicKeySize(key, &pkLen);
+    if (err == 0) {
+        err = wc_HqcKey_PrivateKeySize(key, &skLen);
+    }
+    if (err == 0) {
+        err = wc_HqcKey_CipherTextSize(key, &ctLen);
+    }
+    if (err == 0) {
+        err = wc_HqcKey_SharedSecretSize(key, &ssLen);
+    }
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    if ((skLen != WC_HQC_SEED_SZ) || (ssLen != WC_HQC_SS_SZ)) {
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+
+    /* Known answer: key generation from the seed, or decoding the seed when
+     * key generation is not built. */
+#ifndef WOLFSSL_HQC_NO_MAKE_KEY
+    err = wc_HqcKey_MakeKeyWithRandom(key, tv->seed, WC_HQC_SEED_SZ);
+#else
+    err = wc_HqcKey_DecodePrivateKey(key, tv->seed, WC_HQC_SEED_SZ);
+#endif
+    if (err == 0) {
+        err = wc_HqcKey_EncodePublicKey(key, pk, pkLen);
+    }
+    if (err == 0) {
+        err = wc_Sha3_256Hash(pk, pkLen, hash);
+    }
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    if (XMEMCMP(hash, tv->pkHash, sizeof(hash)) != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+    err = wc_HqcKey_EncodePrivateKey(key, sk, skLen);
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    if (XMEMCMP(sk, tv->seed, skLen) != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+
+#ifndef WOLFSSL_HQC_NO_ENCAPSULATE
+    /* Known answer: encapsulation to the decoded public key. */
+    err = wc_HqcKey_DecodePublicKey(pub, pk, pkLen);
+    if (err == 0) {
+        err = wc_HqcKey_EncapsulateWithRandom(pub, ct, ss, tv->encRand,
+            (int)tv->encRandLen);
+    }
+    if (err == 0) {
+        err = wc_Sha3_256Hash(ct, ctLen, hash);
+    }
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    if (XMEMCMP(hash, tv->ctHash, sizeof(hash)) != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+    if (XMEMCMP(ss, tv->ss, sizeof(ss)) != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+
+#ifndef WOLFSSL_HQC_NO_DECAPSULATE
+    /* Known answer: decapsulation. */
+    err = wc_HqcKey_Decapsulate(key, ss2, ct, ctLen);
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    if (XMEMCMP(ss2, tv->ss, sizeof(ss2)) != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+
+    /* Known answer: modified ciphertext gives the implicit rejection secret
+     * K_bar = J(H(ek) || sigma || ct). */
+    ct[0] ^= 0x01;
+    err = wc_HqcKey_Decapsulate(key, ss2, ct, ctLen);
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    if ((tv->ssReject != NULL) &&
+            (XMEMCMP(ss2, tv->ssReject, sizeof(ss2)) != 0)) {
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+    if (XMEMCMP(ss2, tv->ss, sizeof(ss2)) == 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+#endif /* !WOLFSSL_HQC_NO_DECAPSULATE */
+#endif /* !WOLFSSL_HQC_NO_ENCAPSULATE */
+
+#ifndef WOLFSSL_HQC_NO_DECAPSULATE
+    /* Known answer: an all-zero ciphertext gives its implicit rejection
+     * secret, with the key decoded from the seed. */
+    if (tv->ssZero != NULL) {
+        XMEMSET(ct, 0, ctLen);
+        err = wc_HqcKey_DecodePrivateKey(pub, tv->seed, WC_HQC_SEED_SZ);
+        if (err == 0) {
+            err = wc_HqcKey_Decapsulate(pub, ss2, ct, ctLen);
+        }
+        if (err != 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+        }
+        if (XMEMCMP(ss2, tv->ssZero, sizeof(ss2)) != 0) {
+            ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+        }
+    }
+#endif
+
+#ifdef WC_TEST_HQC_ROUND_TRIP
+    /* Random round trip with the private key encoded and decoded. */
+#ifndef WOLFSSL_HQC_NO_MAKE_KEY
+    err = wc_HqcKey_MakeKey(key, rng);
+#else
+    err = wc_RNG_GenerateBlock(rng, sk, skLen);
+    if (err == 0) {
+        err = wc_HqcKey_DecodePrivateKey(key, sk, skLen);
+    }
+#endif
+    if (err == 0) {
+        err = wc_HqcKey_Encapsulate(key, ct, ss, rng);
+    }
+    if (err == 0) {
+        err = wc_HqcKey_EncodePrivateKey(key, sk, skLen);
+    }
+    if (err == 0) {
+        err = wc_HqcKey_DecodePrivateKey(pub, sk, skLen);
+    }
+    if (err == 0) {
+        err = wc_HqcKey_Decapsulate(pub, ss2, ct, ctLen);
+    }
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    if (XMEMCMP(ss, ss2, sizeof(ss)) != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+    }
+#else
+    (void)rng;
+#endif
+
+    /* Public key with a bit set beyond n is rejected. */
+    err = wc_HqcKey_EncodePublicKey(key, pk, pkLen);
+    if (err != 0) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+    pk[pkLen - 1] |= 0x80;
+    err = wc_HqcKey_DecodePublicKey(pub, pk, pkLen);
+    if (err != WC_NO_ERR_TRACE(PUBLIC_KEY_E)) {
+        ERROR_OUT(WC_TEST_RET_ENC_EC(err), out);
+    }
+
+out:
+    if (pubInit) {
+        wc_HqcKey_Free(pub);
+    }
+    if (keyInit) {
+        wc_HqcKey_Free(key);
+    }
+    XFREE(pk, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ct, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(pub, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(key, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+
+#if defined(USE_INTEL_SPEEDUP) && defined(WOLFSSL_X86_64_BUILD) && \
+    !defined(NO_AVX2_SUPPORT)
+#include <wolfssl/wolfcrypt/cpuid.h>
+#ifdef HAVE_CPUID_INTEL
+/* HQC's x86_64 assembly paths are chosen in each operation from the CPU
+ * features, so removing features with cpuid_clear_flag() reaches the paths
+ * this CPU would not otherwise choose. */
+#define WC_TEST_HQC_CPU_VARIANTS
+#endif
+#endif
+
+/* HQC test: known answer and round trip tests for each enabled parameter set.
+ *
+ * With the x86_64 assembly, the tests are run with the CPU's features and
+ * then again after removing one more feature each time, so that each other
+ * code path the CPU can run is tested:
+ *  - no GFNI: C Reed-Solomon with the other assembly,
+ *  - and no AVX-512BW: AVX-512F support expansion and fixed weight sampling,
+ *    VPCLMULQDQ on ymm multiplication, AVX2 for the rest,
+ *  - and no AVX-512: AVX2 kernels, VPCLMULQDQ on ymm, 4-way Keccak,
+ *  - and no VPCLMULQDQ: PCLMULQDQ multiplication,
+ *  - and no AVX2: the C code.
+ * Features are only ever cleared (cpuid_clear_flag()), after the first pass
+ * has detected the CPU, so no feature the CPU lacks is ever claimed. The
+ * features are put back with WC_CPUID_INITIALIZER, "not yet detected", so
+ * that the next read detects the real CPU again. Other algorithms only ever
+ * see a subset of the CPU's features while narrowed.
+ *
+ * Each build tests the operations it has: see hqc_test_type(). Only the
+ * random round trip needs an RNG, encapsulation and decapsulation.
+ *
+ * @return  0 on success.
+ * @return  Encoded error otherwise.
+ */
+WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hqc_test(void)
+{
+    wc_test_ret_t ret = 0;
+    /* Seed for count 0: the same for all parameter sets. */
+    WOLFSSL_SMALL_STACK_STATIC const byte seed[WC_HQC_SEED_SZ] = {
+        0x7c, 0x99, 0x35, 0xa0, 0xb0, 0x76, 0x94, 0xaa,
+        0x0c, 0x6d, 0x10, 0xe4, 0xdb, 0x6b, 0x1a, 0xdd,
+        0x2f, 0xd8, 0x1a, 0x25, 0xcc, 0xb1, 0x48, 0x03,
+        0x2d, 0xcd, 0x73, 0x99, 0x36, 0x73, 0x7f, 0x2d
+    };
+#ifdef WOLFSSL_WC_HQC_1
+    WOLFSSL_SMALL_STACK_STATIC const byte enc1[WC_HQC_1_ENC_RAND_SZ] = {
+        0x86, 0x26, 0xed, 0x79, 0xd4, 0x51, 0x14, 0x08,
+        0x00, 0xe0, 0x3b, 0x59, 0xb9, 0x56, 0xf8, 0x21,
+        0xef, 0xb3, 0xb2, 0x4d, 0xa2, 0xbc, 0xf2, 0xc8,
+        0x43, 0xff, 0x15, 0x80, 0xef, 0x5a, 0x1c, 0x1b
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte pkHash1[] = {
+        0x44, 0xcf, 0x4d, 0xdf, 0x5a, 0xc2, 0xe5, 0xc3,
+        0x3a, 0x4b, 0xac, 0x6a, 0x3e, 0xc2, 0x44, 0x00,
+        0x02, 0xc7, 0x5a, 0xb2, 0x29, 0x36, 0x69, 0xca,
+        0x97, 0xa0, 0x5b, 0xa9, 0xb8, 0x2f, 0xa8, 0x88
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ctHash1[] = {
+        0xf2, 0x1b, 0x3a, 0xb4, 0x5e, 0x4d, 0x45, 0x99,
+        0xee, 0xe6, 0xe5, 0xd0, 0xd7, 0xd4, 0x56, 0x30,
+        0xb5, 0x13, 0x87, 0xdf, 0xb4, 0x1b, 0x99, 0xc4,
+        0x4e, 0x7b, 0x0e, 0x22, 0x17, 0x1a, 0x52, 0x0d
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ss1[] = {
+        0x68, 0xe9, 0x99, 0xc2, 0x93, 0x1d, 0x37, 0x54,
+        0x0d, 0xbc, 0x4a, 0x29, 0x5c, 0x50, 0x5a, 0xc3,
+        0xfc, 0x77, 0x8a, 0x68, 0x91, 0x72, 0x76, 0xcc,
+        0x66, 0x70, 0x3b, 0x52, 0x17, 0x67, 0x8f, 0x48
+    };
+    /* K_bar for the ciphertext with ct[0] ^= 0x01. */
+    WOLFSSL_SMALL_STACK_STATIC const byte ssReject1[] = {
+        0x6b, 0xbe, 0x6a, 0xef, 0x59, 0xc4, 0x0e, 0xeb,
+        0x8a, 0x07, 0xb5, 0x4b, 0x84, 0xf9, 0xa6, 0x44,
+        0xa8, 0xa5, 0xa1, 0x96, 0x87, 0xdc, 0xfc, 0x99,
+        0xf9, 0x07, 0x03, 0x32, 0x57, 0x29, 0x46, 0x19
+    };
+    /* K_bar for an all-zero ciphertext. */
+    WOLFSSL_SMALL_STACK_STATIC const byte ssZero1[] = {
+        0x99, 0xbf, 0x71, 0xa9, 0x0b, 0x53, 0xe1, 0x69,
+        0x44, 0xe5, 0x50, 0xce, 0xec, 0x44, 0x5d, 0x7f,
+        0xac, 0x16, 0x59, 0x7c, 0x48, 0x90, 0x35, 0xcf,
+        0xf3, 0x2b, 0xa9, 0xe6, 0x01, 0x6e, 0xbf, 0x8f
+    };
+    /* Count 28: decryption corrects a Reed-Solomon symbol error. */
+    WOLFSSL_SMALL_STACK_STATIC const byte seed1b[WC_HQC_SEED_SZ] = {
+        0x2e, 0x88, 0x9f, 0x44, 0xe2, 0x89, 0x01, 0xe9,
+        0xac, 0x7c, 0xa6, 0xb2, 0xff, 0xfc, 0xb1, 0x24,
+        0xc8, 0x97, 0x94, 0x01, 0xb1, 0x70, 0x64, 0xd7,
+        0xe1, 0xd5, 0x1a, 0x7e, 0x3c, 0x3a, 0xdb, 0xfa
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte enc1b[WC_HQC_1_ENC_RAND_SZ] = {
+        0x0e, 0x14, 0x5e, 0x44, 0xaa, 0xe5, 0x2c, 0xfc,
+        0x60, 0x9e, 0x6f, 0x47, 0xfd, 0x7a, 0x6f, 0x6a,
+        0x42, 0x49, 0xa6, 0xa9, 0x8e, 0xbd, 0xd4, 0xf2,
+        0x71, 0x8d, 0xa7, 0xf4, 0x17, 0xfe, 0xd0, 0x2e
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte pkHash1b[] = {
+        0xa0, 0xe6, 0x4f, 0x93, 0x2d, 0x3d, 0xf3, 0xc2,
+        0x38, 0x69, 0x65, 0xd2, 0x78, 0x34, 0x19, 0xa5,
+        0xfb, 0xf0, 0x06, 0x0a, 0x98, 0x67, 0x36, 0x64,
+        0x7e, 0x00, 0x39, 0xc2, 0xfc, 0xe9, 0x4d, 0x38
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ctHash1b[] = {
+        0xac, 0x28, 0xf2, 0xbd, 0x91, 0xba, 0x8f, 0x57,
+        0x66, 0x73, 0x63, 0x4c, 0x05, 0xd0, 0x33, 0x47,
+        0xff, 0xf6, 0xde, 0x9a, 0x06, 0xf0, 0xd8, 0x34,
+        0x82, 0xf6, 0x03, 0xbc, 0x76, 0x76, 0x81, 0xf4
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ss1b[] = {
+        0x61, 0x86, 0x5c, 0x24, 0x34, 0x40, 0x02, 0x23,
+        0x2e, 0x4f, 0x7d, 0x72, 0x1c, 0x8a, 0xa6, 0xf4,
+        0xcd, 0x58, 0x2e, 0xb5, 0x53, 0x08, 0x2f, 0x96,
+        0xaf, 0x5c, 0x82, 0xbe, 0x0f, 0xa7, 0x43, 0xea
+    };
+#endif
+#ifdef WOLFSSL_WC_HQC_3
+    WOLFSSL_SMALL_STACK_STATIC const byte enc3[WC_HQC_3_ENC_RAND_SZ] = {
+        0x86, 0x26, 0xed, 0x79, 0xd4, 0x51, 0x14, 0x08,
+        0x00, 0xe0, 0x3b, 0x59, 0xb9, 0x56, 0xf8, 0x21,
+        0x0e, 0x55, 0x60, 0x67, 0x40, 0x7d, 0x13, 0xdc,
+        0x14, 0x7c, 0x03, 0xf7, 0xa5, 0xbe, 0xbb, 0xa4,
+        0x06, 0xc8, 0xfa, 0xe1, 0x87, 0x4d, 0x7f, 0x13
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte pkHash3[] = {
+        0x23, 0xb7, 0x2c, 0xc2, 0x01, 0x23, 0xd1, 0xa2,
+        0x79, 0xcf, 0xa0, 0xdf, 0x7b, 0x7b, 0x4f, 0x1a,
+        0x66, 0xc0, 0xd7, 0x4d, 0x2a, 0x2b, 0xa1, 0xc2,
+        0xe8, 0x8c, 0x39, 0x00, 0x3f, 0xa6, 0xb9, 0xb4
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ctHash3[] = {
+        0xcc, 0xd7, 0x0a, 0x4e, 0x35, 0xc3, 0x5a, 0xff,
+        0x88, 0x41, 0xd5, 0x71, 0x32, 0xe2, 0x8d, 0x5e,
+        0x6d, 0x1f, 0xab, 0xee, 0x4e, 0x3a, 0x8e, 0xa1,
+        0x15, 0x4f, 0x60, 0x57, 0x4f, 0xb1, 0x5f, 0x60
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ss3[] = {
+        0x8b, 0x7e, 0x78, 0x4f, 0xd0, 0xa7, 0x1a, 0xa2,
+        0xad, 0x8b, 0xa0, 0xbb, 0x60, 0x37, 0x87, 0x15,
+        0x82, 0x06, 0xaf, 0x84, 0xd0, 0xc6, 0x8a, 0x53,
+        0x34, 0xca, 0xda, 0x2f, 0x93, 0x0a, 0x41, 0x1f
+    };
+    /* K_bar for the ciphertext with ct[0] ^= 0x01. */
+    WOLFSSL_SMALL_STACK_STATIC const byte ssReject3[] = {
+        0xd2, 0x2b, 0x0a, 0x99, 0x02, 0x0f, 0x23, 0x6f,
+        0x45, 0xf6, 0xe3, 0xae, 0xf7, 0x02, 0xf2, 0x5d,
+        0x5f, 0xf5, 0x3d, 0x59, 0x2d, 0x57, 0x87, 0x86,
+        0x4b, 0xec, 0xfe, 0x32, 0xdf, 0x74, 0x18, 0xcf
+    };
+    /* K_bar for an all-zero ciphertext. */
+    WOLFSSL_SMALL_STACK_STATIC const byte ssZero3[] = {
+        0x14, 0x62, 0xa7, 0xf0, 0x48, 0xc5, 0x2f, 0x39,
+        0x6d, 0x23, 0xb5, 0x5d, 0xa3, 0x9b, 0xbf, 0x06,
+        0x90, 0x30, 0x63, 0xd2, 0x6e, 0x1b, 0x30, 0x32,
+        0x3b, 0x06, 0x5a, 0xa9, 0xba, 0xbd, 0x57, 0xc7
+    };
+#endif
+#ifdef WOLFSSL_WC_HQC_5
+    WOLFSSL_SMALL_STACK_STATIC const byte enc5[WC_HQC_5_ENC_RAND_SZ] = {
+        0x86, 0x26, 0xed, 0x79, 0xd4, 0x51, 0x14, 0x08,
+        0x00, 0xe0, 0x3b, 0x59, 0xb9, 0x56, 0xf8, 0x21,
+        0x0e, 0x55, 0x60, 0x67, 0x40, 0x7d, 0x13, 0xdc,
+        0x90, 0xfa, 0x9e, 0x8b, 0x87, 0x2b, 0xfb, 0x8f,
+        0x14, 0x7c, 0x03, 0xf7, 0xa5, 0xbe, 0xbb, 0xa4,
+        0x06, 0xc8, 0xfa, 0xe1, 0x87, 0x4d, 0x7f, 0x13
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte pkHash5[] = {
+        0x8a, 0x49, 0x5e, 0x85, 0xf8, 0x7f, 0x40, 0x69,
+        0x29, 0x3a, 0xcd, 0x79, 0x35, 0xea, 0xbe, 0xc4,
+        0x7a, 0xc6, 0xcd, 0xd6, 0x91, 0xc5, 0xfa, 0x47,
+        0x73, 0xa0, 0x07, 0xd6, 0x7f, 0xd6, 0x87, 0x96
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ctHash5[] = {
+        0xcc, 0x01, 0xc0, 0x0d, 0x5b, 0x2e, 0x0b, 0xb9,
+        0x5e, 0x76, 0x9a, 0x4e, 0x9c, 0xa0, 0xb7, 0x85,
+        0xda, 0x92, 0xe4, 0x81, 0x29, 0x96, 0xfb, 0x8a,
+        0x69, 0xac, 0x24, 0x17, 0xcb, 0xce, 0xc4, 0x37
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ss5[] = {
+        0x5f, 0x6e, 0xc4, 0x1a, 0x35, 0xaa, 0xd4, 0x1d,
+        0x43, 0x8c, 0x90, 0x96, 0xb9, 0x68, 0x38, 0xe4,
+        0x9b, 0x98, 0xcb, 0xc5, 0xb0, 0xd7, 0xd2, 0xa1,
+        0x83, 0x30, 0x57, 0x2f, 0x37, 0xbe, 0xeb, 0xb3
+    };
+    /* K_bar for the ciphertext with ct[0] ^= 0x01. */
+    WOLFSSL_SMALL_STACK_STATIC const byte ssReject5[] = {
+        0x21, 0x02, 0x4c, 0x8c, 0x99, 0x2e, 0x29, 0x59,
+        0xb8, 0x6d, 0x87, 0xc9, 0x4f, 0x97, 0x87, 0x89,
+        0xe9, 0x5a, 0x9e, 0xb5, 0xed, 0x08, 0xd7, 0x7a,
+        0xed, 0xb9, 0xf6, 0xdd, 0xeb, 0x24, 0xf5, 0x2d
+    };
+    /* K_bar for an all-zero ciphertext. */
+    WOLFSSL_SMALL_STACK_STATIC const byte ssZero5[] = {
+        0xbb, 0xbb, 0xbc, 0x8c, 0xd5, 0xe4, 0xff, 0xbf,
+        0x5a, 0x5c, 0x47, 0x86, 0xb3, 0xf5, 0xb7, 0x02,
+        0xce, 0x5c, 0x6c, 0x97, 0xbd, 0x36, 0x0d, 0xc8,
+        0xa1, 0x6f, 0x88, 0xe2, 0x39, 0x39, 0xc9, 0x6e
+    };
+    /* Count 22: decryption corrects a Reed-Solomon symbol error. */
+    WOLFSSL_SMALL_STACK_STATIC const byte seed5b[WC_HQC_SEED_SZ] = {
+        0xd5, 0x69, 0xb9, 0x35, 0xce, 0x01, 0x5c, 0x85,
+        0xf7, 0x92, 0xf8, 0xf7, 0xfb, 0x0d, 0x83, 0xc4,
+        0xf5, 0x3b, 0x49, 0x29, 0x59, 0x36, 0x1d, 0xd4,
+        0xf7, 0x5f, 0xb7, 0x64, 0xd6, 0x56, 0x45, 0x01
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte enc5b[WC_HQC_5_ENC_RAND_SZ] = {
+        0x76, 0xea, 0xe8, 0x4d, 0x11, 0xc4, 0x52, 0x83,
+        0x82, 0x82, 0x8f, 0x7a, 0x68, 0x9a, 0x0d, 0x5c,
+        0xff, 0x87, 0xb8, 0xca, 0x0b, 0xba, 0x97, 0xfe,
+        0xac, 0xb3, 0x9b, 0x93, 0x5a, 0x87, 0x88, 0xcb,
+        0x74, 0xf1, 0xd5, 0x2a, 0xf0, 0x9b, 0x12, 0xc3,
+        0x6e, 0xb0, 0x62, 0xea, 0x75, 0x28, 0x55, 0x0c
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte pkHash5b[] = {
+        0x40, 0xd6, 0xbf, 0xd8, 0x03, 0x12, 0x39, 0xae,
+        0xc8, 0xf2, 0xcb, 0x2f, 0x25, 0xc3, 0x88, 0x0f,
+        0x42, 0x97, 0xac, 0x21, 0xf6, 0x1e, 0x90, 0x71,
+        0x9d, 0x13, 0x45, 0x30, 0x6d, 0xf0, 0x97, 0xba
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ctHash5b[] = {
+        0x36, 0xf4, 0x4c, 0x5c, 0x00, 0x99, 0x28, 0x14,
+        0x3b, 0x8d, 0xff, 0x61, 0x10, 0x1d, 0xa2, 0x7f,
+        0xee, 0x13, 0x6e, 0x3e, 0x7f, 0x99, 0xfd, 0x10,
+        0xdf, 0x91, 0xdb, 0xb9, 0xe4, 0x87, 0xa8, 0xa5
+    };
+    WOLFSSL_SMALL_STACK_STATIC const byte ss5b[] = {
+        0xae, 0x4d, 0x3f, 0x17, 0x99, 0x0c, 0xd2, 0x59,
+        0xfa, 0x86, 0xf3, 0xcb, 0x5b, 0xf2, 0x63, 0x93,
+        0x68, 0xeb, 0xa9, 0x85, 0xf7, 0xae, 0x82, 0x48,
+        0x41, 0xf2, 0x8f, 0x43, 0x05, 0x4b, 0xaa, 0xd4
+    };
+#endif
+    HqcTestVector tv;
+#ifdef WC_TEST_HQC_ROUND_TRIP
+    WC_RNG rng;
+    WC_RNG* rngP = &rng;
+#else
+    WC_RNG* rngP = NULL;
+#endif
+#ifdef WC_TEST_HQC_CPU_VARIANTS
+    /* Feature removed before each pass: none for the first. */
+    static const cpuid_flags_t variant[] = {
+        (cpuid_flags_t)0,
+        (cpuid_flags_t)CPUID_GFNI,
+        (cpuid_flags_t)CPUID_AVX512_BW,
+        (cpuid_flags_t)CPUID_AVX512,
+        (cpuid_flags_t)CPUID_VPCLMULQDQ,
+        (cpuid_flags_t)CPUID_AVX2
+    };
+    size_t v;
+#endif
+
+    WOLFSSL_ENTER("hqc_test");
+
+#ifdef WC_TEST_HQC_ROUND_TRIP
+    ret = wc_InitRng_ex(&rng, HEAP_HINT, devId);
+    if (ret != 0) {
+        return WC_TEST_RET_ENC_EC(ret);
+    }
+#endif
+
+#ifdef WC_TEST_HQC_CPU_VARIANTS
+    for (v = 0; (ret == 0) && (v < sizeof(variant) / sizeof(variant[0]));
+            v++) {
+        if (variant[v] != 0) {
+            cpuid_clear_flag(variant[v]);
+        }
+#endif
+#ifdef WOLFSSL_WC_HQC_1
+    if (ret == 0) {
+        tv.type = WC_HQC_1;
+        tv.seed = seed;
+        tv.encRand = enc1;
+        tv.encRandLen = (word32)sizeof(enc1);
+        tv.pkHash = pkHash1;
+        tv.ctHash = ctHash1;
+        tv.ss = ss1;
+        tv.ssReject = ssReject1;
+        tv.ssZero = ssZero1;
+        ret = hqc_test_type(&tv, rngP);
+    }
+    if (ret == 0) {
+        tv.seed = seed1b;
+        tv.encRand = enc1b;
+        tv.encRandLen = (word32)sizeof(enc1b);
+        tv.pkHash = pkHash1b;
+        tv.ctHash = ctHash1b;
+        tv.ss = ss1b;
+        tv.ssReject = NULL;
+        tv.ssZero = NULL;
+        ret = hqc_test_type(&tv, rngP);
+    }
+#endif
+#ifdef WOLFSSL_WC_HQC_3
+    if (ret == 0) {
+        tv.type = WC_HQC_3;
+        tv.seed = seed;
+        tv.encRand = enc3;
+        tv.encRandLen = (word32)sizeof(enc3);
+        tv.pkHash = pkHash3;
+        tv.ctHash = ctHash3;
+        tv.ss = ss3;
+        tv.ssReject = ssReject3;
+        tv.ssZero = ssZero3;
+        ret = hqc_test_type(&tv, rngP);
+    }
+#endif
+#ifdef WOLFSSL_WC_HQC_5
+    if (ret == 0) {
+        tv.type = WC_HQC_5;
+        tv.seed = seed;
+        tv.encRand = enc5;
+        tv.encRandLen = (word32)sizeof(enc5);
+        tv.pkHash = pkHash5;
+        tv.ctHash = ctHash5;
+        tv.ss = ss5;
+        tv.ssReject = ssReject5;
+        tv.ssZero = ssZero5;
+        ret = hqc_test_type(&tv, rngP);
+    }
+    if (ret == 0) {
+        tv.seed = seed5b;
+        tv.encRand = enc5b;
+        tv.encRandLen = (word32)sizeof(enc5b);
+        tv.pkHash = pkHash5b;
+        tv.ctHash = ctHash5b;
+        tv.ss = ss5b;
+        tv.ssReject = NULL;
+        tv.ssZero = NULL;
+        ret = hqc_test_type(&tv, rngP);
+    }
+#endif
+#ifdef WC_TEST_HQC_CPU_VARIANTS
+    }
+    cpuid_select_flags((cpuid_flags_t)WC_CPUID_INITIALIZER);
+#endif
+
+#ifdef WC_TEST_HQC_ROUND_TRIP
+    wc_FreeRng(&rng);
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_HAVE_HQC */
 
 #ifdef WOLFSSL_HAVE_MLDSA
 /* Native core, or swdev (which declines sign/verify under NO_CTX). */

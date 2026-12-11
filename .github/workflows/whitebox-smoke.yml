@@ -81,6 +81,42 @@ jobs:
           CC: gcc
         run: ./tests/unit-mcdc/run-whitebox-smoke.sh .
 
+      # HQC is experimental and not in --enable-all, so the smoke run above
+      # only builds the HQC white-boxes' skip stubs. Build HQC twice - with
+      # the x86_64 assembly, and in C with H(ek) calculated on first use and
+      # y sampled in each decapsulation - and run both white-boxes against
+      # each build:
+      #  - test_wc_hqc_whitebox.c: Reed-Solomon error correction (GFNI
+      #    kernels when the runner has GFNI, and the C decoder),
+      #  - test_hqc_fault_whitebox.c: allocation and SHA-3 failures in every
+      #    operation, under ASan for leaks on the error paths.
+      # They exit 0 either way, as the MC/DC harness expects, and report a
+      # failed check in their closing "done (with failures)" line.
+      - name: Run the HQC white-boxes
+        run: |
+          set -o pipefail
+          for opts in "--enable-hqc --enable-intelasm" \
+                      "--enable-hqc=lazy-hek,no-cache-y"; do
+            make distclean
+            ./configure --enable-experimental --enable-cryptonly \
+                        --enable-static --disable-shared \
+                        CPPFLAGS=-DWOLFSSL_TEST_STATIC_BUILD $opts
+            make -j"$(nproc)" src/libwolfssl.la
+            cp src/.libs/libwolfssl.a hqc-wb.a
+            ar d hqc-wb.a "$(ar t hqc-wb.a | grep -E '_la-wc_hqc\.o$')"
+            for wb in test_wc_hqc_whitebox test_hqc_fault_whitebox; do
+              gcc -O1 -g -fsanitize=address,undefined \
+                  -fno-sanitize-recover=all -fno-omit-frame-pointer \
+                  -I. -Itests -DWOLFSSL_TEST_STATIC_BUILD -DHAVE_CONFIG_H \
+                  -DWOLFSSL_USE_OPTIONS_H \
+                  $(sed -n 's/^AM_CFLAGS *= *//p' Makefile | tr ' ' '\n' | \
+                    grep -E '^-m' | tr '\n' ' ') \
+                  -o hqc-wb "tests/unit-mcdc/$wb.c" hqc-wb.a -lm -lpthread
+              ./hqc-wb | tee hqc-wb.log
+              grep -q 'done (ok)' hqc-wb.log
+            done
+          done
+
   wolfentropy-latch:
     name: wolfEntropy latch white-box
     runs-on: ubuntu-24.04

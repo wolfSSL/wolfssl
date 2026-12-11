@@ -31,6 +31,7 @@ EXTRA_DIST += wolfcrypt/src/sha512_asm.asm
 EXTRA_DIST += wolfcrypt/src/sha3_asm.asm
 EXTRA_DIST += wolfcrypt/src/wc_mlkem_asm.asm
 EXTRA_DIST += wolfcrypt/src/wc_mldsa_asm.asm
+EXTRA_DIST += wolfcrypt/src/wc_hqc_asm.asm
 EXTRA_DIST += wolfcrypt/src/port/arm/armv8-aes-asm.asm
 EXTRA_DIST += wolfcrypt/src/port/arm/armv8-chacha-asm.asm
 EXTRA_DIST += wolfcrypt/src/port/arm/armv8-curve25519.asm

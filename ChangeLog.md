@@ -26,6 +26,19 @@
   curve equation need no curve arithmetic, so both are still done on the host.
   Both macros are documented in
   `wolfcrypt/src/port/nxp/README_SE050.md` and `IDE/CRYPTOCELL/README.md`. by @SparkiDev
+* Added the HQC key encapsulation mechanism (HQC-1, HQC-3 and HQC-5), which
+  NIST selected for standardization as a backup to ML-KEM. There is no NIST
+  standard document yet, so it is experimental: `--enable-hqc` requires
+  `--enable-experimental` and is not part of `--enable-all`. It follows the
+  HQC specification v5.1 and is byte-for-byte compatible with the reference
+  implementation v5.1.0 and liboqs. The `wc_HqcKey_*` API mirrors the ML-KEM
+  API; there are no ASN.1 key formats or TLS groups. With `--enable-intelasm`,
+  x86_64 assembly using PCLMULQDQ, VPCLMULQDQ, AVX2, AVX-512 and GFNI is chosen
+  at run time from the CPU's features. Sub-options of `--enable-hqc` select the
+  parameter sets and operations, smaller code or less dynamic memory, and what
+  is kept in the key object: `h` (`cache-h`), the hash of the public key, by
+  default calculated when the key is made or decoded (`no-cache-hek`,
+  `lazy-hek`), and the support of `y` (`no-cache-y`). by @SparkiDev
 
 * Added `wolfSSL_CTX_set1_sigalgs_cert_list()` and
   `wolfSSL_set1_sigalgs_cert_list()` (`SSL_CTX_set1_sigalgs_cert_list()` and

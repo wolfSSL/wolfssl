@@ -399,6 +399,9 @@ extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t argon2_test(void);
 #ifdef WOLFSSL_HAVE_FRODOKEM
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  frodokem_test(void);
 #endif
+#ifdef WOLFSSL_HAVE_HQC
+    extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  hqc_test(void);
+#endif
 #ifdef WOLFSSL_HAVE_MLDSA
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  mldsa_test(void);
 #endif

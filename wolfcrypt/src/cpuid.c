@@ -55,8 +55,10 @@
             new_cpuid_flags |= CPUID_MOVBE;
             new_cpuid_flags |= CPUID_BMI1;
             new_cpuid_flags |= CPUID_SSSE3;
+            new_cpuid_flags |= CPUID_PCLMULQDQ;
         #ifdef WOLFSSL_SGX_CPUID_AVX512_VAES
             new_cpuid_flags |= CPUID_VAES;
+            new_cpuid_flags |= CPUID_VPCLMULQDQ;
             new_cpuid_flags |= CPUID_AVX512 | CPUID_AVX512_BW;
             new_cpuid_flags |= CPUID_AVX512_VL;
             new_cpuid_flags |= CPUID_AVX512_IFMA;
@@ -237,6 +239,14 @@
             if (os_avx && cpuid_flag(7, 0, ECX, 9)) {
                 new_cpuid_flags |= CPUID_VAES;
             }
+            if (cpuid_flag(1, 0, ECX, 1)) {
+                new_cpuid_flags |= CPUID_PCLMULQDQ;
+            }
+            /* VPCLMULQDQ is VEX/EVEX encoded, so it needs the AVX state too. */
+            if (os_avx && cpuid_flag(7, 0, ECX, 10)) {
+                new_cpuid_flags |= CPUID_VPCLMULQDQ;
+            }
+            if (cpuid_flag(7, 0, ECX, 8)) { new_cpuid_flags |= CPUID_GFNI; }
             if (os_avx512) {
                 if (cpuid_flag(7, 0, EBX, 16)) { new_cpuid_flags |= CPUID_AVX512; }
                 if (cpuid_flag(7, 0, ECX,  1)) {
