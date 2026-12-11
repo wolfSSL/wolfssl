@@ -1163,6 +1163,10 @@ int wolfSSL_EVP_CipherUpdate(WOLFSSL_EVP_CIPHER_CTX *ctx,
 #endif
 #ifdef HAVE_CHACHA
         case WC_CHACHA20_TYPE:
+            if (ctx->chachaNeedIv) {
+                WOLFSSL_MSG("ChaCha20 key set after use needs a new IV");
+                return WOLFSSL_FAILURE;
+            }
             if (wc_Chacha_Process(&ctx->cipher.chacha, out, in, (word32)inl) !=
                     0) {
                 WOLFSSL_MSG("wc_ChaCha_Process failed");
@@ -7370,6 +7374,7 @@ void wolfSSL_EVP_init(void)
 #endif
 #ifdef HAVE_CHACHA
             ctx->chachaIvUsed = 0;
+            ctx->chachaNeedIv = 0;
 #endif
 #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
@@ -8030,6 +8035,7 @@ void wolfSSL_EVP_init(void)
             ctx->flags   = keepFlags;
 #ifdef HAVE_CHACHA
             ctx->chachaIvUsed = 0;
+            ctx->chachaNeedIv = 0;
 #endif
 #ifdef HAVE_WOLFSSL_EVP_CIPHER_CTX_IV
             /* Don't let a NULL-IV init reuse the previous cipher's IV. */
@@ -8905,10 +8911,10 @@ void wolfSSL_EVP_init(void)
                 WOLFSSL_MSG("wc_ChaCha20Poly1305_Init() failed");
                 return WOLFSSL_FAILURE;
             }
-            /* Nor is a state set up to decrypt under it used to encrypt. */
-            if ((ctx->key != NULL && iv != NULL) && !ivProvided &&
-                    ctx->chachaIvUsed && ctx->enc &&
-                    !ctx->cipher.chachaPoly.isEncrypt) {
+            /* Nor is a state set up to decrypt, or with another key, used to
+             * encrypt: data waits for a new IV. */
+            if (!ivProvided && ctx->chachaIvUsed && ctx->enc &&
+                    ((key != NULL) || !ctx->cipher.chachaPoly.isEncrypt)) {
                 ForceZero(&ctx->cipher.chachaPoly,
                     sizeof(ctx->cipher.chachaPoly));
             }
@@ -8926,10 +8932,9 @@ void wolfSSL_EVP_init(void)
             if (enc == 0 || enc == 1) {
                 ctx->enc    = (byte) enc;
             }
-            /* A new key starts the block in use over, so it needs a new IV. */
+            /* A new key starts the block in use over: data waits for an IV. */
             if (key != NULL && !ivProvided && ctx->chachaIvUsed && ctx->enc) {
-                WOLFSSL_MSG("ChaCha20 key set without a new IV after use");
-                return WOLFSSL_FAILURE;
+                ctx->chachaNeedIv = 1;
             }
             if (key != NULL && wc_Chacha_SetKey(&ctx->cipher.chacha, key,
                     (word32)ctx->keyLen) != 0) {
@@ -8938,6 +8943,7 @@ void wolfSSL_EVP_init(void)
             }
             if (ivProvided) {
                 ctx->chachaIvUsed = 0;
+                ctx->chachaNeedIv = 0;
             }
             /* ctx->iv cannot hold this IV when no 16 byte block cipher is
              * built in; the cipher state then keeps the IV it was given. A
