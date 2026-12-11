@@ -1274,7 +1274,7 @@ int main(void)
     wb_rej_uniform();
     if (wb_rejection_boundaries()) {
         printf("done (with failures)\n");
-        return 0;
+        return 1;
     }
     wb_transform();
     if (wb_fail) {

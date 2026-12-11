@@ -818,26 +818,27 @@ static int wb_fetch_deadlines(void)
 
 int main(void)
 {
+    int failed = 0;
+
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("wolfio white-box: wolfSSL_Init failed\n");
-        goto done;
+        return 1;
     }
 
-    if (wb_response_chunks() || wb_request_arguments() || wb_url_boundaries()) {
-        printf("done (with failures)\n");
-        goto done;
-    }
+    failed |= wb_response_chunks();
+    failed |= wb_request_arguments();
+    failed |= wb_url_boundaries();
 #if defined(WOLFSSL_HTTP_REVOCATION_FETCH) && defined(WOLFSSL_HTTP_SOCKET_TIMEOUT)
     if (wb_fetch_deadlines()) {
         puts("HTTP fetch deadlines: done (with failures)");
-        goto done;
+        failed = 1;
     }
 #endif
 #if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_CLIENT) && \
     !defined(WOLFSSL_NO_TLS12) && defined(MSG_DONTWAIT)
     if (wb_dtls_transport()) {
         puts("DTLS transport: done (with failures)");
-        goto done;
+        failed = 1;
     }
 #endif
 #if defined(HAVE_HTTP_CLIENT) && defined(HAVE_SOCKADDR) && \
@@ -845,7 +846,7 @@ int main(void)
     (defined(__unix__) || defined(__APPLE__))
     if (wb_local_tcp()) {
         puts("loopback TCP: done (with failures)");
-        goto done;
+        failed = 1;
     }
 #endif
     wb_http_response();
@@ -856,9 +857,10 @@ int main(void)
 
     printf("wolfio white-box: %d vectors driven\n", g_checks);
 
-done:
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    if (failed)
+        puts("wolfio white-box: done (with failures)");
+    return failed != 0;
 }
 
 #else /* !USE_WOLFSSL_IO */
