@@ -5882,8 +5882,10 @@ int wolfSSL_CTX_use_RSAPrivateKey(WOLFSSL_CTX* ctx, WOLFSSL_RSA* rsa)
  * the exact functionality of its OpenSSL counterpart. We don't support the
  * notion of an "OpenSSL directory". This function will attempt to load the
  * environment variables SSL_CERT_DIR and SSL_CERT_FILE, if either are
- * found, they will be loaded. They are ignored in a set-user-ID or
- * set-group-ID process. Otherwise, it will act as a wrapper around
+ * found, they will be loaded. They are ignored while the real and effective
+ * user or group IDs differ, and in a set-user-ID or set-group-ID process
+ * where the C library can tell (getauxval(AT_SECURE) or issetugid()).
+ * Otherwise, it will act as a wrapper around
  * our native wolfSSL_CTX_load_system_CA_certs function. This function does
  * conform to OpenSSL's return value conventions.
  *

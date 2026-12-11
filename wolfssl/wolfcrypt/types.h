@@ -1549,7 +1549,7 @@ WOLFSSL_API int wc_PackOctets(byte* out, word32 outSz, const byte* in,
                  defined(__NetBSD__) || defined(__OpenBSD__) || \
                  defined(__DragonFly__) || defined(__sun) || \
                  defined(__QNXNTO__))
-                /* getenv() that gives NULL in a privileged process. */
+                /* getenv() that gives NULL in a process seen as privileged. */
                 #define HAVE_WC_SECURE_GETENV
                 WOLFSSL_LOCAL char* wc_secure_getenv(const char* name);
                 WOLFSSL_TEST_VIS void wc_SecureGetenvSetRestricted(int on);

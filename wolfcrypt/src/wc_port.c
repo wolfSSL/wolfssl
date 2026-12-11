@@ -2217,8 +2217,9 @@ void wc_SecureGetenvSetRestricted(int on)
     secureGetenvRestricted = (on != 0);
 }
 
-/* getenv() for a variable that names a file to trust. Gives NULL in a process
- * with more privileges than the user that set its environment. */
+/* getenv() for a variable that names a file to trust. Gives NULL while the
+ * real and effective IDs differ, or after an exec that gave privileges when
+ * WC_SECURE_EXEC() can tell. */
 char* wc_secure_getenv(const char* name)
 {
     char* val = NULL;
