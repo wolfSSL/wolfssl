@@ -47477,8 +47477,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ssl->session->sessionIDSz= bogusIDSz;
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA) && \
     !defined(NO_SESSION_CACHE)
-            /* A stateful ticket only resumes on a cache hit. RFC 8446 Sect. 8:
-             * CheckPreSharedKeys() accepts 0-RTT once, then evicts. */
+            /* A stateful ticket only resumes on a cache hit, so its entry is
+             * there to evict when 0-RTT is accepted (RFC 8446 Sect. 8). */
             ssl->options.ticketCacheHit = 1;
 #endif
         }

@@ -2741,6 +2741,94 @@ static int test_quic_big_early_data(int verbose) {
            EXPECT_SUCCESS() ? pass : fail);
     return EXPECT_RESULT();
 }
+
+/* An HRR from the key share needs P-256 and a second group. */
+#if defined(HAVE_ECC) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 256 && (defined(HAVE_CURVE25519) || \
+    defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES))
+#define QUIC_TEST_HRR_GROUPS
+#endif
+
+#ifdef QUIC_TEST_HRR_GROUPS
+/* A server that sends an HRR rejects 0-RTT, so its QUIC stack never gets the
+ * 0-RTT read secret. The client resumes with 0-RTT and a key share for a
+ * group the server does not support. */
+static int test_quic_early_data_hrr(int verbose) {
+    EXPECT_DECLS;
+    WOLFSSL_CTX *     ctx_c = NULL;
+    WOLFSSL_CTX *     ctx_s = NULL;
+    QuicTestContext   tclient, tserver;
+    QuicConversation  conv;
+    const byte        early_data[] = "Nulla dies sine linea!";
+    int               ed_written = 0;
+    WOLFSSL_SESSION * session = NULL;
+#ifdef HAVE_CURVE25519
+    int               groups_c[] = { WOLFSSL_ECC_SECP256R1, WOLFSSL_ECC_X25519 };
+    int               groups_s[] = { WOLFSSL_ECC_X25519 };
+#else
+    int               groups_c[] = { WOLFSSL_ECC_SECP384R1,
+                                     WOLFSSL_ECC_SECP256R1 };
+    int               groups_s[] = { WOLFSSL_ECC_SECP256R1 };
+#endif
+
+    ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+    wolfSSL_CTX_UseSessionTicket(ctx_c);
+
+    ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectTrue(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+               WOLFSSL_FILETYPE_PEM));
+    ExpectTrue(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+               WOLFSSL_FILETYPE_PEM));
+
+    /* Get a ticket that allows 0-RTT. */
+    QuicTestContext_init(&tclient, ctx_c, "client", verbose);
+    QuicTestContext_init(&tserver, ctx_s, "server", verbose);
+    wolfSSL_set_quic_early_data_enabled(tserver.ssl, 1);
+    QuicConversation_init(&conv, &tclient, &tserver);
+    QuicConversation_do(&conv);
+    ExpectTrue(tclient.ticket_len > 0);
+    ExpectNotNull(session = wolfSSL_get1_session(tclient.ssl));
+    QuicTestContext_free(&tclient);
+    QuicTestContext_free(&tserver);
+
+    /* Resume with 0-RTT and a key share that draws an HRR. */
+    QuicTestContext_init(&tserver, ctx_s, "server", verbose);
+    QuicTestContext_init(&tclient, ctx_c, "client", verbose);
+    ExpectIntEQ(wolfSSL_set_groups(tserver.ssl, groups_s, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(tclient.ssl, groups_c, 2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseKeyShare(tclient.ssl, (word16)groups_c[0]),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(tclient.ssl, session), WOLFSSL_SUCCESS);
+    wolfSSL_set_quic_early_data_enabled(tserver.ssl, 1);
+    /* Offer 0-RTT; the data itself would travel in 0-RTT packets. */
+    ExpectIntEQ(wolfSSL_write_early_data(tclient.ssl, early_data, 0,
+                                         &ed_written), 0);
+    QuicConversation_init(&conv, &tclient, &tserver);
+    conv.accept_early_data = 1;
+    QuicConversation_do(&conv);
+    /* Two ClientHellos: the first was answered with an HRR. */
+    ExpectStrEQ(conv.rec_log, "ClientHello:ServerHello:ClientHello:ServerHello:"
+        "EncryptedExtension:Finished:Finished");
+    /* The client has 0-RTT keys, the server must not. */
+    ExpectIntGT(tclient.tx_secret_len[wolfssl_encryption_early_data], 0);
+    ExpectIntEQ(tserver.rx_secret_len[wolfssl_encryption_early_data], 0);
+    ExpectIntEQ(wolfSSL_get_early_data_status(tclient.ssl),
+                WOLFSSL_EARLY_DATA_REJECTED);
+    ExpectIntEQ(conv.early_data_len, 0);
+    ExpectIntEQ(wolfSSL_session_reused(tclient.ssl), 1);
+
+    QuicTestContext_free(&tclient);
+    QuicTestContext_free(&tserver);
+
+    wolfSSL_SESSION_free(session);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    printf("    test_quic_early_data_hrr: %s\n",
+           EXPECT_SUCCESS() ? pass : fail);
+    return EXPECT_RESULT();
+}
+#endif /* QUIC_TEST_HRR_GROUPS */
 #endif /* WOLFSSL_EARLY_DATA */
 
 static int new_session_cb(WOLFSSL *ssl, WOLFSSL_SESSION *session)
@@ -2950,6 +3038,9 @@ int QuicTest(void)
         goto leave;
     if ((ret = test_quic_early_data(verbose)) != TEST_SUCCESS) goto leave;
     if ((ret = test_quic_big_early_data(verbose)) != TEST_SUCCESS) goto leave;
+#ifdef QUIC_TEST_HRR_GROUPS
+    if ((ret = test_quic_early_data_hrr(verbose)) != TEST_SUCCESS) goto leave;
+#endif
 #endif /* WOLFSSL_EARLY_DATA */
     if ((ret = test_quic_session_export(verbose)) != TEST_SUCCESS) goto leave;
 #endif /* HAVE_SESSION_TICKET */
