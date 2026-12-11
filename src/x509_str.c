@@ -1182,6 +1182,76 @@ static int X509StoreCertPartialChainEnabled(WOLFSSL_X509_STORE_CTX* ctx)
     return 0;
 }
 
+#ifdef WOLFSSL_SYS_CA_CERTS
+/* Make a signer, for one link only, of an untrusted intermediate whose copy in
+ * the manager this verifier may not use. Its limit came from another path; this
+ * one is checked when the intermediate is verified up to its own anchor.
+ *
+ * @param [in]  ctx     X509 store context.
+ * @param [in]  issuer  Untrusted intermediate that is not self-signed.
+ * @param [out] out     Signer to free. NULL when the manager's copy is usable.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Other negative value when the intermediate cannot be decoded.
+ */
+static int X509StoreMakePathSigner(WOLFSSL_X509_STORE_CTX* ctx,
+        WOLFSSL_X509* issuer, Signer** out)
+{
+    int ret = 0;
+    byte side = ctx->sysCaSide;
+    DerBuffer* der = NULL;
+    Signer* s = NULL;
+    WC_DECLARE_VAR(cert, DecodedCert, 1, ctx->heap);
+
+    *out = NULL;
+    if (side == 0) {
+        side = WOLFSSL_CA_NO_SIDE;
+    }
+
+    WC_ALLOC_VAR_EX(cert, DecodedCert, 1, ctx->heap, DYNAMIC_TYPE_DCERT,
+        return MEMORY_E);
+    InitDecodedCert(cert, issuer->derCert->buffer, issuer->derCert->length,
+        ctx->heap);
+    /* Stores the key and name, which a signer takes over. */
+    ret = ParseCertEx(cert, CA_TYPE, NO_VERIFY, ctx->store->cm, NULL);
+#ifndef ALLOW_INVALID_CERTSIGN
+    /* Not a signer for AddCA() either. */
+    if ((ret == 0) && cert->isCA && cert->extKeyUsageSet &&
+            ((cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0)) {
+        ret = NOT_CA_ERROR;
+    }
+#endif
+    if ((ret == 0) && (!cert->selfSigned) &&
+            ((wolfSSL_local_CertManagerCaNoSides(ctx->store->cm, cert) &
+                side) != 0)) {
+        ret = AllocDer(&der, issuer->derCert->length, CA_TYPE, ctx->heap);
+        if (ret == 0) {
+            XMEMCPY(der->buffer, issuer->derCert->buffer,
+                issuer->derCert->length);
+            s = MakeSigner(ctx->heap);
+            if (s == NULL) {
+                ret = MEMORY_E;
+            }
+        }
+        if (ret == 0) {
+            ret = FillSigner(s, cert, WOLFSSL_TEMP_CA, der);
+        }
+        if (ret == 0) {
+            *out = s;
+            s = NULL;
+        }
+    }
+
+    if (s != NULL) {
+        FreeSigner(s, ctx->heap);
+    }
+    FreeDer(&der);
+    FreeDecodedCert(cert);
+    WC_FREE_VAR_EX(cert, ctx->heap, DYNAMIC_TYPE_DCERT);
+    return ret;
+}
+#endif
+
 /* Verifies certificate chain using WOLFSSL_X509_STORE_CTX
  * returns 1 on success or <= 0 on failure.
  */
@@ -1200,6 +1270,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     WOLF_STACK_OF(WOLFSSL_X509)* failedCerts = NULL;
     WOLF_STACK_OF(WOLFSSL_X509)* origTrustedSk = NULL;
     WOLFSSL_X509_STORE_CTX_verify_cb verifyCb;
+#ifdef WOLFSSL_SYS_CA_CERTS
+    Signer* pathSigner = NULL;
+#endif
     WOLFSSL_ENTER("wolfSSL_X509_verify_cert");
 
     if (ctx == NULL || ctx->store == NULL || ctx->store->cm == NULL
@@ -1360,9 +1433,28 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     &depth, origDepth);
                 continue;
             }
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            /* The manager keeps the copy it holds, which may be limited. */
+            if ((ctx->setTrustedSk == NULL) &&
+                    (X509StoreMakePathSigner(ctx, issuer, &pathSigner) == 0) &&
+                    (pathSigner != NULL)) {
+                pathSigner->next = ctx->extraCa;
+                ctx->extraCa = pathSigner;
+            }
+        #endif
             /* With a trusted stack, issuer was only picked if it signed the
              * cert, so no issuer check is needed here. */
             ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, verifyCb);
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            if (pathSigner != NULL) {
+                if (ctx->extraCa == pathSigner) {
+                    ctx->extraCa = pathSigner->next;
+                }
+                pathSigner->next = NULL;
+                FreeSigner(pathSigner, ctx->heap);
+                pathSigner = NULL;
+            }
+        #endif
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
                  * looking for another issuer: the decision is the

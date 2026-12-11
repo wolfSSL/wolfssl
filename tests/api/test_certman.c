@@ -6959,6 +6959,92 @@ int test_wolfSSL_sys_ca_no_side(void)
     return EXPECT_RESULT();
 }
 
+/* A path through an untrusted intermediate verifies when the copy the store
+ * holds is limited for this side, as long as the root allows it. */
+int test_wolfSSL_sys_ca_x509_held_intermediate(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    static const struct {
+        byte rootNoSides;
+        int untrusted;
+        int expected;
+    } cases[] = {
+        { 0, 1, 1 },
+        { WOLFSSL_CA_CLIENT_SIDE, 1, 0 },
+        { 0, 0, 0 },
+    };
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE_CTX* ctx = NULL;
+    WOLFSSL_X509* root = NULL;
+    WOLFSSL_X509* inter = NULL;
+    WOLFSSL_X509* leaf = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
+    Signer* s;
+    size_t i;
+    int j;
+
+    ExpectNotNull(root = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/root-ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(inter = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/intermediate1-ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(leaf = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/server1-cert.pem", WOLFSSL_FILETYPE_PEM));
+    for (i = 0; (i < XELEM_CNT(cases)) && !EXPECT_FAIL(); i++) {
+        ExpectNotNull(store = wolfSSL_X509_STORE_new());
+        ExpectNotNull(ctx = wolfSSL_X509_STORE_CTX_new());
+        ExpectNotNull(untrusted = wolfSSL_sk_X509_new_null());
+        if ((store != NULL) && (root != NULL) && (inter != NULL)) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(store->cm,
+                inter->derCert->buffer, (long)inter->derCert->length,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+            for (j = 0; j < CA_TABLE_SIZE; j++) {
+                for (s = store->cm->caTable[j]; s != NULL; s = s->next) {
+                    WOLFSSL_ATOMIC_STORE(s->sysCaNoSides,
+                        WOLFSSL_CA_CLIENT_SIDE);
+                }
+            }
+            ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(store->cm,
+                root->derCert->buffer, (long)root->derCert->length,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+            for (j = 0; j < CA_TABLE_SIZE; j++) {
+                for (s = store->cm->caTable[j]; s != NULL; s = s->next) {
+                    if (SIGNER_NO_SIDES(s) == 0) {
+                        WOLFSSL_ATOMIC_STORE(s->sysCaNoSides,
+                            cases[i].rootNoSides);
+                    }
+                }
+            }
+        }
+        if (cases[i].untrusted) {
+            ExpectIntGT(wolfSSL_sk_X509_push(untrusted, inter), 0);
+        }
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(ctx, store, leaf, untrusted),
+            WOLFSSL_SUCCESS);
+        if (ctx != NULL) {
+            ctx->sysCaSide = WOLFSSL_CA_CLIENT_SIDE;
+        }
+        ExpectIntEQ(wolfSSL_X509_verify_cert(ctx) == WOLFSSL_SUCCESS,
+            cases[i].expected);
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "case: %u\n", (unsigned)i);
+        }
+        wolfSSL_X509_STORE_CTX_free(ctx);
+        ctx = NULL;
+        wolfSSL_sk_X509_free(untrusted);
+        untrusted = NULL;
+        wolfSSL_X509_STORE_free(store);
+        store = NULL;
+    }
+    wolfSSL_X509_free(leaf);
+    wolfSSL_X509_free(inter);
+    wolfSSL_X509_free(root);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
     !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(HAVE_ECC)

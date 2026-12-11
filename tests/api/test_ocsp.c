@@ -8232,6 +8232,11 @@ int test_ocsp_staple_sys_ca_side(void)
         else {
             ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
                 TEST_SUCCESS);
+        #if defined(OPENSSL_EXTRA) && defined(KEEP_PEER_CERT) && \
+            defined(SESSION_CERTS)
+            /* The path the handshake verified is found again. */
+            ExpectNotNull(wolfSSL_get0_verified_chain(test_ctx.c_ssl));
+        #endif
         }
         ExpectIntEQ(test_ocsp_staple_sys_ca_count(test_ctx.c_ctx), 1);
         if (EXPECT_FAIL()) {
