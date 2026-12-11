@@ -101,20 +101,22 @@ static int wb_accept4(int sockfd, struct sockaddr* addr, socklen_t* addrlen,
 #endif /* WB_HAVE_ACCEPT4_HOOK */
 
 /* Same technique for what wc_secure_getenv() asks about the process: a test
- * run is never set-ID, so each rejection needs its answer replaced. */
-#if (defined(__linux__) || defined(__APPLE__)) && \
+ * run is never set-ID, so each rejection needs its answer replaced. Only
+ * what the build asks is hooked. */
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#if defined(HAVE_WC_SECURE_GETENV) && \
+    (defined(__linux__) || defined(__APPLE__)) && \
     !defined(WOLFSSL_LINUXKM) && !defined(WOLFSSL_KERNEL_MODE) && \
     !defined(WOLFSSL_ZEPHYR) && !defined(WOLFSSL_SGX)
 #define WB_HAVE_SECURE_EXEC_HOOK
 #include <sys/types.h>
 #include <unistd.h>
-#if defined(__linux__) && !defined(__UCLIBC__)
+#ifdef WC_SECURE_EXEC_AUXV
     #include <sys/auxv.h>
 #endif
 
 static int wb_uid_differs = 0;
 static int wb_gid_differs = 0;
-static int wb_secure_exec = 0;
 
 static uid_t wb_geteuid(void)
 {
@@ -124,13 +126,16 @@ static gid_t wb_getegid(void)
 {
     return wb_gid_differs ? (gid_t)(getgid() + 1) : getgid();
 }
-#if defined(__APPLE__)
+#if defined(WC_SECURE_EXEC_ISSETUGID) || defined(WC_SECURE_EXEC_AUXV)
+static int wb_secure_exec = 0;
+#endif
+#if defined(WC_SECURE_EXEC_ISSETUGID)
 static int wb_issetugid(void)
 {
     return wb_secure_exec;
 }
 #define issetugid wb_issetugid
-#elif !defined(__UCLIBC__)
+#elif defined(WC_SECURE_EXEC_AUXV)
 static unsigned long wb_getauxval(unsigned long type)
 {
     /* Only AT_SECURE, 23, is asked for. */
@@ -407,7 +412,7 @@ static int wb_init_cleanup_abort(void)
 }
 #endif
 
-#if defined(WB_HAVE_SECURE_EXEC_HOOK) && defined(HAVE_WC_SECURE_GETENV)
+#ifdef WB_HAVE_SECURE_EXEC_HOOK
 static void wb_secure_getenv_is(int set, const char* what)
 {
     if ((wc_secure_getenv("WOLFSSL_WB_ENV") != NULL) != set) {
