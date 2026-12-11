@@ -1,7 +1,7 @@
 # wolfSSL NXP Hardware Acceleration Ports
 
 wolfSSL supports hardware acceleration on NXP DCP, LTC (KSDK), LPC55S69,
-SE050, and the QorIQ SEC.
+SE050, QorIQ SEC, S32K3 HSE, and ELS/PKC.
 
 ## NXP LPC55S69
 
@@ -1166,6 +1166,399 @@ software through the callback.
 - Erratum ERR011450: with EEPROM Quick Write in use, KEY_11 is unusable.
 - Keys with the debugger-protection flag are unavailable while a debugger is
   attached.
+
+## NXP S32K3 HSE
+
+The Hardware Security Engine (HSE-B) is the security subsystem on NXP S32K3
+automotive Cortex-M7 microcontrollers, accessed by the host core over
+Messaging Unit (MU) channels. The port lives under
+`wolfcrypt/src/port/nxp/s32k3_hse/` and integrates through wolfCrypt's
+Crypto Callback (`WOLF_CRYPTO_CB`) interface.
+
+### Supported hardware
+
+Verified on real silicon:
+
+- S32K344 (NXP S32K3X4EVB-T172): Bare-metal, IRQ-driven MU0+MU1 -- 2.55.0
+- S32K388 (NXP S32K388EVB-Q289): FreeRTOS (6-task stress), polling MU0+MU1 --
+  2.49.0
+
+### What is offloaded
+
+This port provides the MU0/MU1 transport layer (with FIFO ticket-locked
+channel and stream pools, 32-byte D-cache-safe DMA bounce buffers, optional
+DMA-window validation, and D-flash interlocks) plus hardware RNG/SEED offload:
+
+- **`WC_ALGO_TYPE_SEED` (default):** Seeds and reseeds wolfSSL's software
+  Hash-DRBG (`WC_RNG`) from HSE. `WC_DEFAULT_RNG_CLASS` defaults to `PTG.3`
+  (AIS-31 / SP 800-90B: prediction resistance enabled, reseeded from the
+  hardware TRNG every 16 bytes) and can be overridden in `user_settings.h` to
+  `WC_HSE_RNG_CLASS_DRG4_NUM` (reseed per call) or `WC_HSE_RNG_CLASS_DRG3_NUM`
+  (fastest, prediction resistance disabled).
+- **`WC_ALGO_TYPE_RNG` (opt-in):** Define `WOLFSSL_S32K3_RNG_DIRECT` to route
+  `wc_RNG_GenerateBlock()` directly to HSE instead of wolfSSL's Hash-DRBG.
+- **Per-tuple runtime selection:** Registering the umbrella device also
+  registers six child devIds covering all `{DRG3, DRG4, PTG3} x {MU0, MU1}`
+  combinations so callers can pick an RNG class and MU instance per `WC_RNG`.
+
+### Building and required NXP headers
+
+There is no autoconf/CMake option for S32K3 HSE; add the port sources to
+your embedded project alongside wolfCrypt core sources (compile both
+`hse_mu_st.c` and `hse_mu_mt.c`, or only the one matching your
+`SINGLE_THREADED` / `WC_HSE_SINGLE_THREADED` mode):
+
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c`
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_dma.c`
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_mu_st.c`
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_mu_mt.c`
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_rng.c`
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_rng_api.c`
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_cryptocb.c`
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_util.c`
+
+Define `WOLFSSL_S32` and `WOLFSSL_S32K3` in `user_settings.h` and provide
+include paths for the required NXP headers (`CPU_S32K388` is detected
+automatically from the BSP/compiler defines to select S32K388 headers over the
+default S32K344 headers):
+
+- HSE interface: `hse_interface.h` (overridable via
+  `WC_HSE_PORT_INCLUDE_HEADERS_HSE_INTERFACE`, plus
+  `WC_HSE_PORT_INCLUDE_HEADERS_HSE_MU` for custom MU headers)
+- Device MU/FLASH registers: `S32K344_MU.h` / `S32K388_MU.h` and
+  `S32K344_FLASH.h` / `S32K388_FLASH.h` (overridable via
+  `WC_HSE_PORT_INCLUDE_HEADERS_S32K_MU`, `_S32K_FLASH`)
+- RTD peripheral headers: `Cache_Ip.h` (unless both `WC_HSE_CACHE_CLEAN` and
+  `WC_HSE_CACHE_INVALIDATE` are user-defined, or
+  `WC_HSE_DISABLE_CACHE_MANAGEMENT` is set) and `IntCtrl_Ip.h` (unless
+  `WC_HSE_DISABLE_IRQ`).
+
+#### Toolchain porting (non-GCC compilers)
+
+Default compiler intrinsics and attributes in `hse_port.h` assume GCC/Clang
+(ARM GCC on Cortex-M7). For other toolchains (IAR, GHS, Arm Compiler), override
+the `#ifndef`-guarded shims in `user_settings.h`:
+`WC_HSE_ALIGNED(n)`, `WC_HSE_NC_ATTR` (and `WC_HSE_NC_SECTION`),
+`WC_HSE_BARRIER_DSB()`, `WC_HSE_BARRIER_ISB()`, `WC_HSE_MEMORY_BARRIER()`,
+`WC_HSE_IRQ_SAVE_DISABLE(v)`, and `WC_HSE_IRQ_RESTORE(v)`.
+
+### Forced settings and device registration
+
+Defining `WOLFSSL_S32` and `WOLFSSL_S32K3` automatically sets:
+`WOLF_CRYPTO_CB`, `WOLF_CRYPTO_CB_CMD`, `WOLFSSL_CRYPT_HW_MUTEX 1`,
+`WC_USE_DEVID 9` (`WOLFSSL_S32_DEVID`, unless `WC_NO_DEFAULT_DEVID` is
+defined), and `WOLFSSL_S32K3_TRNG` (unless `WC_NO_RNG` is defined). By default
+only 1 CryptoCB slot (`WOLFSSL_S32_DEVID`) is registered; defining
+`WOLFSSL_S32K3_RNG_MULTI_DEVID` also registers the 6 per-tuple RNG child devIds
+(7 slots total). For application `user_settings.h`, also consider
+`MAX_CRYPTO_DEVID_CALLBACKS 16` (if enabling multi-devId / additional devices),
+`USE_WOLF_STRCASECMP` (bare-metal), and `WOLFSSL_STATIC_ALIGN 32` (with
+32-byte-aligned static buckets when using `WOLFSSL_STATIC_MEMORY`).
+
+By default `wolfCrypt_Init()` does **not** auto-register the HSE device;
+applications must register it (checking return codes) and pass an HSE devId
+to `wc_InitRng_ex()` so `WC_ALGO_TYPE_SEED` routes to HSE:
+
+```c
+#include <wolfssl/wolfcrypt/random.h>
+#include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_cryptocb.h>
+
+WC_RNG rng;
+byte   buf[32];
+int    ret;
+
+ret = wolfCrypt_Init();
+if (ret != 0) {
+    return ret;
+}
+ret = wc_S32K3_CryptoCb_RegisterDevice(WOLFSSL_S32_DEVID);
+if (ret != 0) {
+    /* e.g. WC_HW_E if HSE_STATUS_INIT_OK is not set (see HSE_INIT_TIMEOUT) */
+    return ret;
+}
+ret = wc_InitRng_ex(&rng, NULL, WOLFSSL_S32_DEVID);
+if (ret == 0) {
+    ret = wc_RNG_GenerateBlock(&rng, buf, sizeof(buf));
+    wc_FreeRng(&rng);
+}
+```
+
+- Plain `wc_InitRng(&rng)` passes `INVALID_DEVID` and does **not** invoke the
+  HSE CryptoCB. On bare-metal builds with `NO_DEV_RANDOM`, an unregistered
+  devId fails closed (`WC_HW_E` / `RNG_FAILURE_E`); without `NO_DEV_RANDOM`,
+  `wc_GenerateSeed()` may fall back to another platform seed source.
+- **TLS (`wolfSSL_CTX_new()` / `wolfSSL_new()`):** A new `WOLFSSL_CTX` also
+  defaults to `INVALID_DEVID`. Under `NO_DEV_RANDOM` (without
+  `WOLF_CRYPTO_CB_FIND`), `wolfSSL_new()` will fail in `wc_GenerateSeed()` with
+  `WC_HW_E` unless you bind the context to the HSE device first (or define
+  `WOLF_CRYPTO_CB_FIND` to route `INVALID_DEVID` automatically):
+
+```c
+WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+if (ctx != NULL) {
+    ret = wolfSSL_CTX_SetDevId(ctx, WOLFSSL_S32_DEVID);
+}
+```
+- Because `hse_settings.h` sets `WC_USE_DEVID` to `WOLFSSL_S32_DEVID`,
+  `wolfcrypt_test()`, benchmarks, and `wc_rng_new()` require the device to be
+  registered first (explicitly as above, or by defining
+  `WOLFSSL_S32K3_AUTO_REGISTER` so `wolfCrypt_Init()` attempts best-effort
+  registration and `wolfCrypt_Cleanup()` unregisters it; if HSE is not yet
+  ready, `wolfCrypt_Init()` logs and still succeeds so software crypto remains
+  usable). Calling
+  `wc_S32K3_CryptoCb_RegisterDevice(WOLFSSL_S32_DEVID)` when the umbrella devId
+  is already registered (for example after `WOLFSSL_S32K3_AUTO_REGISTER`)
+  returns `ALREADY_E` and leaves the existing registration and child devIds
+  intact and usable.
+
+#### CryptoCB devId map
+
+- `WOLFSSL_S32_DEVID` (default: `9`): Umbrella HSE callback (dispatches RNG/SEED
+  to compile-time `WC_DEFAULT_RNG_DEVID`; **1 CryptoCB slot by default**)
+
+When `WOLFSSL_S32K3_RNG_MULTI_DEVID` is defined (opt-in, off by default),
+registering `WOLFSSL_S32_DEVID` also registers 6 child devIds for runtime
+per-`WC_RNG` `(class, MU)` selection (7 slots total):
+
+- `WOLFSSL_S32K3_DEVID_RNG_DRG3_MU0` (default: `11`): HSE DRG.3 on MU0
+- `WOLFSSL_S32K3_DEVID_RNG_DRG3_MU1` (default: `12`): HSE DRG.3 on MU1
+- `WOLFSSL_S32K3_DEVID_RNG_DRG4_MU0` (default: `13`): HSE DRG.4 on MU0
+- `WOLFSSL_S32K3_DEVID_RNG_DRG4_MU1` (default: `14`): HSE DRG.4 on MU1
+- `WOLFSSL_S32K3_DEVID_RNG_PTG3_MU0` (default: `15`): HSE PTG.3 on MU0
+- `WOLFSSL_S32K3_DEVID_RNG_PTG3_MU1` (default: `16`): HSE PTG.3 on MU1
+
+All devId macros are `#ifndef`-guarded in `hse_settings.h`. `WOLFSSL_S32_DEVID`
+must not collide with any `WOLFSSL_S32K3_DEVID_RNG_*` value.
+
+### Configuration macros
+
+- `WC_HSE_NUM_MU_INSTANCES` (default: `2`): Number of MU instances (`1` or `2`
+  per `nxp-mcuxpresso/ele_hseb` `hse_b_config.h`; set `1` if MU1 is unused)
+- `WC_HSE_MU_NUM_CHANNELS` (default: `4`): Channels per MU instance (`4` per
+  `hal_nxp` `S32K344_MU.h` / `ele_hseb` `hse_b_config.h`; channel 0 is admin per
+  `ele_hseb` `hse_host.c` / `nxp-auto-linux` `hse-core.h`)
+- `WC_HSE_STREAMS_PER_MU` (default: `HSE_STREAM_COUNT`): Simultaneous HSE
+  streaming context slots per MU (`2` on HSE-B per `nxp-mcuxpresso/ele_hseb`
+  `hse_b_config.h`)
+- `WC_HSE_CACHE_LINE_BYTES` (default: `32U`): Cortex-M7 D-cache line size used
+  for DMA alignment and padding
+- `WC_DEFAULT_RNG_CLASS` (default: `WC_HSE_RNG_CLASS_PTG3_NUM`): Default RNG
+  class (`WC_HSE_RNG_CLASS_DRG3_NUM`, `WC_HSE_RNG_CLASS_DRG4_NUM`, or
+  `WC_HSE_RNG_CLASS_PTG3_NUM`)
+- `WC_DEFAULT_RNG_MU` (default: `0`): Default MU instance (`<
+  WC_HSE_NUM_MU_INSTANCES`)
+- `WOLFSSL_S32K3_RNG_DIRECT` (default: off): Route `WC_ALGO_TYPE_RNG` directly
+  to HSE (always bounces by default so internal wolfCrypt stack callers are
+  timeout-safe; define `WC_HSE_RNG_DIRECT_ZERO_COPY` alongside
+  `WC_HSE_DMA_REACHABLE_BASE`/`_END` to opt into zero-copy auto-dispatch when
+  `[BASE, END)` excludes thread stacks and callers check
+  `wc_HSE_IsPtrQuarantined()` on `WC_TIMEOUT_E`)
+- `WOLFSSL_S32K3_AUTO_REGISTER` (default: off): Best-effort register HSE during
+  `wolfCrypt_Init()` (does not fail `wolfCrypt_Init()` if HSE is not ready)
+- `WC_HSE_SINGLE_THREADED` (default: auto (`SINGLE_THREADED`)): Compile out FIFO
+  ticket locks and per-MU mutexes; serialize on `wolfSSL_CryptHwMutex`
+- `WC_HSE_DISABLE_IRQ` (default: off): Use polling instead of MU RX interrupts
+- `WC_HSE_MU_IRQ_PRIO` (default: `8U`): NVIC priority for `HSE_MU0_RX_IRQn` /
+  `HSE_MU1_RX_IRQn`
+- `HSE_INIT_TIMEOUT` (default: `60000U`): Poll iterations waiting for
+  `HSE_STATUS_INIT_OK` in `wc_HSE_TransportInit()` (~1 min at 1 ms sleeping
+  `XYIELD()`; override in ticks when `XYIELD()` sleeps, or set to `0` for a
+  single non-blocking check)
+- `HSE_MU_TIMEOUT` (default: `10000000U`): MU TX/RX polling and bounded MT
+  acquire iteration budget (override in ticks, e.g. `5000U`, when `XYIELD()`
+  sleeps)
+- `WC_HSE_MU_IRQ_TIMEOUT` (default: `20 * WC_HSE_MU_TIMEOUT`): Bounded IRQ-mode
+  RX wait iteration budget (scaled 20x vs APB polling for bare-metal spin loops;
+  override directly in RTOS ticks when `XYIELD()` sleeps)
+- `WC_HSE_RNG_INIT_TIMEOUT` (default: `WC_HSE_MU_TIMEOUT`): Poll iterations
+  waiting for `HSE_STATUS_RNG_INIT_OK` after `HSE_SRV_RSP_RNG_INIT_IN_PROGRESS`
+- `WC_HSE_DFLASH_TIMEOUT` (default: `WC_HSE_MU_TIMEOUT`): Poll iterations
+  waiting for Flash `MCRS.DONE`
+- `WC_HSE_RNG_RETRY_MAX` (default: `3`): Total attempts (`>= 1`) for transient
+  RNG-init/busy retries (`hse_srv_random.h`)
+- `WC_HSE_RNG_RETRY_SRV_USES_RNG` (default: built-in list): Override predicate
+  `(srvId)` selecting which HSE services retry on transient RNG errors
+- `WC_HSE_DFLASH_SRV_EXTRA` (default: unset): Additive predicate `(srvId)`
+  adding extra service IDs that wait on Flash `MCRS.DONE`
+- `WC_S32K3_HSE_EXT_HEADER` (default: unset): Optional explicit vendor
+  extension umbrella header included by `hse_settings.h` and `hse_port.h`
+- `WC_HSE_RNG_MAX_SIZE` (default: `512`): Max bytes per single HSE
+  `GET_RANDOM_NUM` request
+- `WC_HSE_MU_DEFAULT` (default: `0`): Default MU instance used by non-`_ex` HAL
+  wrappers
+- `WC_HSE_AUTO_SCAN_FIRST` / `_LAST` (default: `1` / `3`): Channel span scanned
+  by `WC_HSE_CHANNEL_ANY` (channel 0 is admin)
+- `WC_HSE_ENABLE_SHARED_MEM` (default: off): Place descriptors in static
+  `.non_cacheable_bss` instead of heap
+- `HSE_SHARED_MEM_ADDR` / `_CHUNK_SIZE` (default: `0x20440000UL` / `4096U`):
+  Compatibility constants for configurations naming a fixed shared-memory window
+- `WC_HSE_ADMIN_CHANNEL` (default: off): Allow MU channel 0 (admin) in
+  shared-memory mode
+- `WC_HSE_DMA_REACHABLE_BASE` / `_END` (default: unset): Enable
+  `wc_HSE_CanDma()` and true zero-copy DMA via `*_native[_ex]` and auto-mode
+  RNG HAL paths when caller buffers lie inside `[BASE, END)` (CryptoCB
+  `WC_ALGO_TYPE_SEED`, CryptoCB `WC_ALGO_TYPE_RNG`, and explicit bounce mode
+  always use port-owned quarantined bounce buffers)
+- `WC_HSE_NO_ALLOC` (default: off): Compile out heap output bounce path (all RNG
+  HAL and CryptoCB RNG/SEED APIs use static per-(MU, channel) `WC_HSE_NC_ATTR`
+  bounce slots sized by `WC_HSE_STATIC_BOUNCE_SIZE`, default `64U`, must be a
+  multiple of 32 bytes); pair with `WC_HSE_ENABLE_SHARED_MEM` for fully
+  heap-free RNG/SEED operation, since descriptors otherwise use `XMALLOC`
+- `WC_HSE_NO_DFLASH_WAIT` (default: off): Skip Flash `MCRS.DONE` wait before
+  NVM-touching HSE services
+- `WC_HSE_FLASH_MCRS_ADDR` / `_DONE` (default: `IP_FLASH->MCRS` /
+  `FLASH_MCRS_DONE_MASK`): Override Flash MCRS register address and DONE mask
+  (skips `S32K3xx_FLASH.h` when both are set)
+- `WC_HSE_FSR_HSE_STATUS_MASK` / `_SHIFT` / `_CHANNEL_MASK` (default:
+  `0xFFFF0000UL` / `16U` / `0x0000FFFFUL`): MUB `FSR` status/channel bitfield
+  masks
+- `IP_MU_1__MUB_BASE` (default: `0x404EC000UL`): Fallback MU1 MUB base address
+  used only if the selected S32K3 MU header omits it (override when targeting
+  other S32K3 derivatives via `WC_HSE_PORT_INCLUDE_HEADERS_S32K_MU`)
+- `MU_FSR_OFFSET` / `MU_TSR_OFFSET` / `MU_RSR_OFFSET` / `MU_TR_OFFSET` /
+  `MU_RR_OFFSET` (default: `0x104` / `0x124` / `0x12C` / `0x200` / `0x280`):
+  Override S32K3 MUB register offsets when targeting a different MU layout
+- `MU_REG_READ32` / `MU_REG_WRITE32` (default: volatile MMIO): Override 32-bit
+  MU register accessors (used by host mock-MU tests)
+- `WC_S32K3_MUTEX_LOCK` / `_UNLOCK` (default: no-op): Reserved mutex hook macros
+  for out-of-tree backends
+- `WC_HSE_CACHE_CLEAN` / `_INVALIDATE` (default: RTD `Cache_Ip_*`): Override
+  D-cache clean/invalidate shims for non-RTD BSPs (`Cache_Ip.h` is skipped when
+  both are user-defined)
+- `WC_HSE_DISABLE_CACHE_MANAGEMENT` (default: off): Make D-cache ops no-ops and
+  relax the `wc_HSE_CanDma()` 32B alignment check (**only valid when D-cache is
+  disabled or all DMA memory is non-cacheable**)
+- `WC_HSE_PUBLIC` / `WOLFSSL_S32K3_HSE_PUBLIC` (default: off): Export low-level
+  `wc_HSE_*` / `wc_MU_*` HAL APIs (hidden by default)
+- `XYIELD()` (default: `((void)0)`): Optional wait-loop yield hook (recommended
+  in mixed-priority RTOS builds; when using a sleeping yield such as
+  `vTaskDelay(1)` or `k_msleep(1)`, also set `HSE_INIT_TIMEOUT`,
+  `HSE_MU_TIMEOUT`, and `WC_HSE_MU_IRQ_TIMEOUT` in ticks)
+
+> Note: `hse_port.h` also carries reserved compatibility macros
+> (`WOLFSSL_S32K3_SHE`, `WC_HSE_NVM_SHE_GROUPS`, `WC_HSE_RAM_SHE_GROUPS`, and
+> `WC_HSE_RAM_AES_128_KEY_*`) for optional SHE/key-catalog backends; they have
+> no effect unless explicitly enabled. Out-of-tree extensions can plug in
+> settings and transport hooks explicitly via `WC_S32K3_HSE_EXT_HEADER`.
+
+#### Debugging switches
+
+Port debug traces route through wolfSSL's `WOLFSSL_MSG_EX` (enable
+`DEBUG_WOLFSSL` and call `wolfSSL_Debugging_ON()` / `wolfSSL_SetLoggingCb()`
+to emit them):
+`WOLFSSL_S32K3_DEBUG`, `WOLFSSL_HSE_DEBUG`, `WOLFSSL_HSE_SRVRSP_DEBUG`,
+`WOLFSSL_S32K3_DEBUG_CRYPTOCB`, `WOLFSSL_S32K3_WARN_SW_FALLBACK`,
+`S32K3_DEBUG_VERBOSE` (enables the three main debug flags), and
+`WOLFSSL_S32K3_NO_RNG_PRINT` (suppresses per-call CryptoCB RNG trace).
+`WOLFSSL_S32K3_DEBUG_TICKETS` (MT builds only) exposes ticket-lock and
+channel-saturation test counters under `WC_HSE_PUBLIC`.
+
+### Hardware, memory, and RTOS notes
+
+- **D-cache, heap placement, and DMA alignment:** The wolfSSL heap must reside
+  in HSE-reachable SRAM (e.g., `int_sram` at `0x20400000`), never DTCM
+  (`0x20000000`) or ITCM, which HSE DMA cannot access. Whenever D-cache
+  management is active (unless `WC_HSE_DISABLE_CACHE_MANAGEMENT` is defined),
+  internal bounce buffers, heap descriptors, and attribute buffers are 32-byte
+  cache-line aligned and padded (`WC_HSE_CACHE_LINE_BYTES = 32U`) so `DCIMVAC`
+  never touches neighboring heap metadata or ISR writes; under
+  `WOLFSSL_STATIC_MEMORY`, set `#define WOLFSSL_STATIC_ALIGN 32` in
+  `user_settings.h` (with 32-byte-aligned bucket sizes) to isolate static
+  buckets natively without extra over-allocation. When `WC_HSE_DMA_REACHABLE_BASE` / `_END` are set,
+  `wc_HSE_CanDma()` checks `[BASE, END)` (plus 32-byte pointer/length alignment
+  in multi-threaded builds or when `WC_HSE_STRICT_CACHE_ALIGN` is defined on
+  bare-metal); keep thread stacks outside `[BASE, END)` so transient stack
+  buffers always bounce. CryptoCB `WC_ALGO_TYPE_SEED`, CryptoCB
+  `WC_ALGO_TYPE_RNG`, and explicit bounce mode always DMA into port-owned
+  quarantined bounce buffers (heap, or static per-channel `WC_HSE_NC_ATTR`
+  slots under `WC_HSE_NO_ALLOC`).
+  Note: upstream `WC_ALGO_TYPE_SEED` carries no per-RNG `heap` hint, so under
+  `WOLFSSL_STATIC_MEMORY` + `WOLFSSL_NO_MALLOC` either configure a global
+  default static pool or pair `WC_HSE_NO_ALLOC` with `WC_HSE_ENABLE_SHARED_MEM`.
+- **Non-cacheable linker section:** Defining `WC_HSE_ENABLE_SHARED_MEM` (static
+  MU descriptors) and/or `WC_HSE_NO_ALLOC` (static per-channel bounce slots)
+  places those buffers in `WC_HSE_NC_SECTION` (default `".non_cacheable_bss"`).
+  Your linker script and MPU configuration must place that input section in
+  HSE-reachable non-cacheable RAM (for projects using NXP RTD linker scripts,
+  you can define `#define WC_HSE_NC_SECTION ".mcal_bss_no_cacheable"` instead
+  of adding a new `*(.non_cacheable_bss)` rule).
+- **MU1 activation and D-flash interlock:** MU1 must be enabled in HSE before
+  submitting requests to it (otherwise set `WC_HSE_NUM_MU_INSTANCES 1`). Before
+  sending NVM-touching HSE services (unless `WC_HSE_NO_DFLASH_WAIT` is defined),
+  the port polls `FLASH->MCRS.DONE` to avoid colliding with an already-running
+  data-flash write/erase; the application must also avoid starting a data-flash
+  write/erase while an HSE NVM request is in flight.
+- **Interrupts vs polling, MU ownership, and timeout recovery:** On first use,
+  `wc_HSE_TransportInit()` claims exclusive ownership of MU interrupt enable registers
+  (`TCR`, `GIER`, `RCR`) on all configured MUs (`0..WC_HSE_NUM_MU_INSTANCES-1`),
+  clearing them before (in default IRQ mode) installing `wc_HSE_MU0_IRQHandler`
+  / `wc_HSE_MU1_IRQHandler` at `WC_HSE_MU_IRQ_PRIO` (default `8U`) and enabling
+  the NVIC IRQ while leaving MU `RCR` masked until each channel is armed on
+  request submission. Callers must not invoke HSE services with
+  interrupts masked at or above `WC_HSE_MU_IRQ_PRIO`, and another HSE driver
+  sharing the same MU must use polling rather than MU RX/sys-event IRQs. The ISR
+  masks `RSR` with `RCR` so it never drains polled channels owned by another
+  driver (such as admin channel 0). Both IRQ mode (bounded by
+  `WC_HSE_MU_IRQ_TIMEOUT`) and polling mode (`WC_HSE_DISABLE_IRQ`, bounded by
+  `HSE_MU_TIMEOUT`) return `WC_HSE_SRV_RSP_TIMEOUT` on timeout without blindly
+  retrying. When an in-tree service call times out, the port quarantines that
+  `(mu, channel)` slot and parks its heap descriptor / DMA bounce buffer instead
+  of freeing them while HSE may still be performing DMA. Any subsequent request
+  submitted to a quarantined channel before re-acquisition is rejected without
+  sending (`wc_HSE_SendServiceRequest()` returns `-1` /
+  `WC_HSE_SRV_RSP_GENERAL_ERROR`, and `wc_HSE_PrepareDescriptor_ex()` returns
+  `NULL` in shared-memory or no-alloc mode so the static descriptor/bounce slot
+  is untouched); release and re-acquire the channel via `wc_MU_AcquireChannel()`
+  to recover.
+  Subsequent `wc_MU_AcquireChannel()` calls fail over to another clean channel
+  (`WC_HSE_CHANNEL_ANY`) and automatically drain the late response, zeroize,
+  flush D-cache back to SRAM, and free the parked buffers once HSE completes
+  (`wc_S32K3_CryptoCb_UnRegisterDevice()` also runs a best-effort reclaim
+  sweep). Any non-NULL `heap` hint passed to RNG/HAL functions must remain valid
+  until quarantined channels are reclaimed. CryptoCB `WC_ALGO_TYPE_SEED`,
+  CryptoCB `WC_ALGO_TYPE_RNG`, and all non-zero-copy RNG paths DMA exclusively
+  into port-owned quarantined bounce buffers (heap or, under `WC_HSE_NO_ALLOC`,
+  static per-channel `WC_HSE_NC_ATTR`) so timeouts never leave late HSE DMA
+  writing into caller-owned memory. Call `wc_HSE_ReclaimAbandoned()` (declared
+  in both `hse_cryptocb.h` and `hse_port.h`) to sweep and reclaim any completed
+  timed-out channels (works both while initialized and after `wc_HSE_TransportDeInit()`;
+  returns the count still quarantined, `0` = all timed-out HSE DMA drained and
+  wiped/freed), then `wc_HSE_IsPtrQuarantined(ptr)` to check whether a specific
+  non-NULL `heap` hint or zero-copy output buffer is still referenced by a
+  quarantined or mid-reclaim slot (`1` = still in use, `0` = safe to
+  free/destroy). When zero-copy is enabled (both
+  `WC_HSE_DMA_REACHABLE_BASE` and `WC_HSE_DMA_REACHABLE_END` defined),
+  DMA-eligible output buffers passed to `*_native[_ex]` or auto-mode RNG HAL
+  APIs (or `WOLFSSL_S32K3_RNG_DIRECT` when `WC_HSE_RNG_DIRECT_ZERO_COPY` is
+  explicitly enabled) are written directly by HSE: if a call returns
+  `WC_TIMEOUT_E` or `WC_HSE_SRV_RSP_TIMEOUT`, callers must not free, reuse, or
+  unwind that output
+  buffer until `wc_HSE_ReclaimAbandoned()` drains and wipes the timed-out chunk
+  and `wc_HSE_IsPtrQuarantined(buf) == 0` (or leave
+  `WC_HSE_DMA_REACHABLE_BASE`/`_END` unset if callers require bounce isolation
+  on timeout).
+- **Transport lifecycle:** `wc_S32K3_CryptoCb_RegisterDevice()` (or
+  `wolfCrypt_Init()` when `WOLFSSL_S32K3_AUTO_REGISTER` is set) initializes the
+  MU transport via `wc_HSE_TransportInit()`, and `wolfCrypt_Cleanup()` tears it down
+  (`wc_HSE_TransportDeInit()`, masking MU interrupts, running a best-effort reclaim
+  sweep, and freeing per-MU mutexes in multi-threaded builds); a subsequent
+  registration or `wc_HSE_TransportInit()` reinitializes it.
+- **Multi-threading:** When `SINGLE_THREADED` is not defined, each MU manages
+  its data channels (1..3) and streams (0..1) independently via FIFO ticket
+  locks (up to 64 queued waiters per MU per pool; returns `WC_HW_E` if full)
+  and per-MU mutexes, enabling up to 6 concurrent MU operations across
+  MU0 + MU1. `XYIELD()` defaults to a no-op; in RTOS builds with mixed task
+  priorities, define `XYIELD()` in `user_settings.h` (e.g. `vTaskDelay(1)` or
+  `k_msleep(1)`, paired with tick-scaled `HSE_INIT_TIMEOUT` / `HSE_MU_TIMEOUT` /
+  `WC_HSE_MU_IRQ_TIMEOUT`) so lower-priority ticket holders can make progress
+  under priority preemption.
+- **Symbol visibility:** Low-level `wc_HSE_*` and `wc_MU_*` APIs are compiled
+  as `WOLFSSL_LOCAL` and hidden from public headers unless `WC_HSE_PUBLIC`
+  (or `WOLFSSL_S32K3_HSE_PUBLIC`) is defined. Publicly exported symbols by
+  default are `wc_S32_CryptoCb`, `wc_S32K3_CryptoCb_RegisterDevice`,
+  `wc_S32K3_CryptoCb_UnRegisterDevice`, `wc_HSE_ReclaimAbandoned`,
+  `wc_HSE_IsPtrQuarantined`, and the MU IRQ handlers (unless
+  `WC_HSE_DISABLE_IRQ`).
 
 ## Support
 

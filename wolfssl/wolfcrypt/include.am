@@ -155,11 +155,21 @@ noinst_HEADERS+= \
                          wolfssl/wolfcrypt/libwolfssl_sources.h \
                          wolfssl/wolfcrypt/libwolfssl_sources_asm.h
 
+noinst_HEADERS+= wolfssl/wolfcrypt/port/nxp/s32k3_hse/s32k3_hse_internal.h
+
 # Installed unconditionally: settings.h includes nuvoton_settings.h whenever
 # WOLFSSL_NUVOTON_M2354 is set, so an installed tree needs it to preprocess.
 nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nuvoton/nuvoton_settings.h
 nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nuvoton/nuvoton_cryptocb.h
 nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nuvoton/nuvoton_key.h
+
+# Installed unconditionally: settings.h includes hse_settings.h whenever
+# WOLFSSL_S32K3 is set; hse_cryptocb.h, hse_port.h, and s32k3_hse_port.h are
+# the public application and HAL headers.
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_settings.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_cryptocb.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_port.h
+nobase_include_HEADERS+= wolfssl/wolfcrypt/port/nxp/s32k3_hse/s32k3_hse_port.h
 
 
 # Installed unconditionally: settings.h includes silabs_settings.h whenever

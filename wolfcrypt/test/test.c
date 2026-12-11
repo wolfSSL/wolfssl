@@ -564,6 +564,9 @@ static const byte const_byte_array[] = "A+Gd\0\0\0";
     #ifdef WOLFSSL_NXP_CSEC
         #include <wolfssl/wolfcrypt/port/nxp/csec_port.h>
     #endif
+    #ifdef WOLFSSL_S32K3
+        #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_cryptocb.h>
+    #endif
 #endif
 
 #ifdef WOLFSSL_TI_AM64X_R5
@@ -111228,6 +111231,9 @@ static wc_test_ret_t cryptoCbBusyUnregisterTest(void)
     int apiRet;
     int cleanupRet;
     int initRet;
+#if defined(WOLFSSL_S32K3) && !defined(WOLFSSL_S32K3_AUTO_REGISTER)
+    int s32WasReg = wc_CryptoCb_IsDeviceRegistered(WOLFSSL_S32_DEVID);
+#endif
 
     testCtx.busy = 1;
     apiRet = wc_CryptoCb_RegisterDevice(CRYPTOCB_BUSY_TEST_DEVID,
@@ -111274,6 +111280,14 @@ static wc_test_ret_t cryptoCbBusyUnregisterTest(void)
     if (ret == 0 && initRet != 0) {
         ret = WC_TEST_RET_ENC_EC(initRet);
     }
+#if defined(WOLFSSL_S32K3) && !defined(WOLFSSL_S32K3_AUTO_REGISTER)
+    if (s32WasReg && initRet == 0) {
+        apiRet = wc_S32K3_CryptoCb_RegisterDevice(WOLFSSL_S32_DEVID);
+        if (ret == 0 && apiRet != 0) {
+            ret = WC_TEST_RET_ENC_EC(apiRet);
+        }
+    }
+#endif
     return ret;
 }
 #endif /* WOLF_CRYPTO_CB_CMD */

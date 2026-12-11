@@ -1,0 +1,640 @@
+name: "NXP S32K3 HSE port"
+
+# Keeps the NXP S32K3 HSE-B crypto callback port compiling across all supported
+# build options, ABI visibility modes, and negative #error guards against the
+# public hal_nxp vendor headers (S32K344 MU/FLASH + HSE-B interface) and minimal
+# RTD header stubs. The port has no autotools option and is not built by any
+# other job: applications compile wolfcrypt/src/port/nxp/s32k3_hse/*.c into
+# their own S32 Design Studio / CMake project.
+#
+# Functional and hardware validation run on S32K344/S32K388 targets; see
+# wolfcrypt/src/port/nxp/README.md.
+
+# START OF COMMON SECTION
+on:
+  push:
+    branches: [ 'master', 'main', 'release/**' ]
+    paths:
+      - 'wolfcrypt/src/**'
+      - 'wolfssl/wolfcrypt/**'
+      - '.github/workflows/s32k3-hse-compile.yml'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ '**' ]
+    paths:
+      - 'wolfcrypt/src/**'
+      - 'wolfssl/wolfcrypt/**'
+      - '.github/workflows/s32k3-hse-compile.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+# END OF COMMON SECTION
+
+env:
+  # Pinned so an upstream hal_nxp change cannot break an unrelated PR.
+  HAL_NXP_REF: 629631dd65e0e4e4b04a3495ef58f878663c33db
+
+jobs:
+  compile:
+    name: Compile configurations (Cortex-M7)
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout wolfSSL
+
+      - name: Install the toolchain
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: gcc-arm-none-eabi
+          ghcr-debs-tag: ubuntu-24.04-embedded
+
+      - name: Checkout hal_nxp headers
+        run: |
+          set -e
+          git clone --filter=blob:none --no-checkout --sparse \
+            https://github.com/zephyrproject-rtos/hal_nxp \
+            "$GITHUB_WORKSPACE/hal_nxp"
+          cd "$GITHUB_WORKSPACE/hal_nxp"
+          git sparse-checkout set \
+            s32/drivers/s32k3/BaseNXP \
+            s32/drivers/s32ze/HSE/interface
+          git fetch --depth 1 origin "$HAL_NXP_REF"
+          git checkout "$HAL_NXP_REF"
+
+      - name: Compile S32K3 HSE port configurations
+        run: |
+          set -e
+          HAL="$GITHUB_WORKSPACE/hal_nxp"
+          STUBS="$GITHUB_WORKSPACE/rtd_stubs"
+          CFG="$GITHUB_WORKSPACE/cfg"
+          mkdir -p "$STUBS" "$CFG"
+
+          cat > "$STUBS/Cache_Ip.h" <<'EOF'
+          #ifndef CACHE_IP_H
+          #define CACHE_IP_H
+          #include "Std_Types.h"
+          typedef enum { CACHE_IP_CORE = 0 } Cache_Ip_Type;
+          typedef enum { CACHE_IP_DATA = 0 } Cache_Ip_BusType;
+          Std_ReturnType Cache_Ip_CleanByAddr(Cache_Ip_Type c, Cache_Ip_BusType b,
+                                              boolean enInv, uint32 addr, uint32 len);
+          Std_ReturnType Cache_Ip_InvalidateByAddr(Cache_Ip_Type c, Cache_Ip_BusType b,
+                                                   uint32 addr, uint32 len);
+          #endif
+          EOF
+
+          cat > "$STUBS/IntCtrl_Ip.h" <<'EOF'
+          #ifndef INTCTRL_IP_H
+          #define INTCTRL_IP_H
+          #include "Std_Types.h"
+          #include "S32K344_COMMON.h"
+          typedef void (*IntCtrl_Ip_IrqHandlerType)(void);
+          void IntCtrl_Ip_InstallHandler(IRQn_Type irq,
+                                         IntCtrl_Ip_IrqHandlerType handler,
+                                         IntCtrl_Ip_IrqHandlerType* oldHandler);
+          void IntCtrl_Ip_SetPriority(IRQn_Type irq, uint8 prio);
+          void IntCtrl_Ip_EnableIrq(IRQn_Type irq);
+          void IntCtrl_Ip_DisableIrq(IRQn_Type irq);
+          #endif
+          EOF
+
+          cat > "$STUBS/S32K388_MU.h" <<'EOF'
+          #ifndef S32K388_MU_STUB_H
+          #define S32K388_MU_STUB_H
+          #include "S32K344_MU.h"
+          #define WC_CI_S32K388_MU_INCLUDED 1
+          #endif
+          EOF
+
+          cat > "$STUBS/S32K388_FLASH.h" <<'EOF'
+          #ifndef S32K388_FLASH_STUB_H
+          #define S32K388_FLASH_STUB_H
+          #include "S32K344_FLASH.h"
+          #define WC_CI_S32K388_FLASH_INCLUDED 1
+          #endif
+          EOF
+
+          cat > "$STUBS/FreeRTOS.h" <<'EOF'
+          #ifndef FREERTOS_H
+          #define FREERTOS_H
+          #include <stddef.h>
+          #include <stdint.h>
+          typedef long BaseType_t;
+          typedef unsigned long UBaseType_t;
+          typedef uint32_t TickType_t;
+          typedef void* SemaphoreHandle_t;
+          typedef void* TaskHandle_t;
+          typedef SemaphoreHandle_t xSemaphoreHandle;
+          typedef TaskHandle_t xTaskHandle;
+          #define pdTRUE 1
+          #define pdFALSE 0
+          #define pdPASS 1
+          #define portMAX_DELAY ((TickType_t)0xFFFFFFFFUL)
+          #define configMINIMAL_STACK_SIZE 128
+          #define tskIDLE_PRIORITY 0
+          void* pvPortMalloc(size_t sz);
+          void  vPortFree(void* p);
+          #endif
+          EOF
+
+          cat > "$STUBS/semphr.h" <<'EOF'
+          #ifndef SEMPHR_H
+          #define SEMPHR_H
+          #include "FreeRTOS.h"
+          SemaphoreHandle_t xSemaphoreCreateMutex(void);
+          void vSemaphoreDelete(SemaphoreHandle_t s);
+          BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t t);
+          BaseType_t xSemaphoreGive(SemaphoreHandle_t s);
+          #endif
+          EOF
+
+          cat > "$STUBS/task.h" <<'EOF'
+          #ifndef TASK_H
+          #define TASK_H
+          #include "FreeRTOS.h"
+          typedef void (*TaskFunction_t)(void*);
+          BaseType_t xTaskCreate(TaskFunction_t fn, const char* name,
+                                 uint16_t stack, void* arg,
+                                 UBaseType_t prio, TaskHandle_t* out);
+          void vTaskDelete(TaskHandle_t t);
+          void taskYIELD(void);
+          void vTaskDelay(TickType_t ticks);
+          #endif
+          EOF
+
+          BASE_INC="-I. -I$CFG -isystem $STUBS"
+          BASE_INC="$BASE_INC -isystem $HAL/s32/drivers/s32k3/BaseNXP/header"
+          BASE_INC="$BASE_INC -isystem $HAL/s32/drivers/s32k3/BaseNXP/include"
+          BASE_INC="$BASE_INC -isystem $HAL/s32/drivers/s32ze/HSE/interface"
+          BASE_INC="$BASE_INC -isystem $HAL/s32/drivers/s32ze/HSE/interface/inc_common"
+          BASE_INC="$BASE_INC -isystem $HAL/s32/drivers/s32ze/HSE/interface/inc_services"
+          BASE_INC="$BASE_INC -isystem $HAL/s32/drivers/s32ze/HSE/interface/config"
+          BASE_INC="$BASE_INC -isystem $HAL/s32/drivers/s32ze/HSE/interface/inc_custom"
+
+          BASE_CF="-mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard"
+          BASE_CF="$BASE_CF -Os -std=gnu99 -fno-common -c"
+          BASE_CF="$BASE_CF -DCPU_S32K344 -DGCC -DWOLFSSL_USER_SETTINGS -DBUILDING_WOLFSSL $BASE_INC"
+          PORT_W="-Wall -Wextra -Wpedantic -Wconversion -Wunused-function -Werror"
+          CORE_W="-Wall -Wextra -Werror"
+
+          write_settings() {
+              extra_defs="$1"
+              cat > "$CFG/user_settings.h" <<EOF
+          #ifndef CI_S32K3_USER_SETTINGS_H
+          #define CI_S32K3_USER_SETTINGS_H
+          #define WOLFSSL_GENERAL_ALIGNMENT 4
+          #define WOLFCRYPT_ONLY
+          #define WOLFSSL_NO_SOCK
+          #define NO_FILESYSTEM
+          #define NO_WRITEV
+          #define NO_MAIN_DRIVER
+          #define NO_DEV_RANDOM
+          #define HAVE_HASHDRBG
+          #define WOLFSSL_SHA256
+          #define WOLFSSL_SMALL_STACK
+          #define WOLFSSL_SP_MATH_ALL
+          #define WC_NO_HARDEN
+          #define NO_RSA
+          #define NO_DH
+          #define NO_DSA
+          #define NO_ASN
+          #define WOLFSSL_S32
+          #define WOLFSSL_S32K3
+          $extra_defs
+          #endif
+          EOF
+          }
+
+          build_leg() {
+              leg_name="$1"
+              extra_flags="$2"
+              echo "== leg: $leg_name =="
+              for f in wolfcrypt/src/port/nxp/s32k3_hse/*.c; do
+                  # shellcheck disable=SC2086
+                  arm-none-eabi-gcc $BASE_CF $PORT_W $extra_flags -o /dev/null "$f"
+              done
+              for f in wolfcrypt/src/wc_port.c wolfcrypt/src/cryptocb.c \
+                       wolfcrypt/src/random.c wolfcrypt/src/memory.c; do
+                  # shellcheck disable=SC2086
+                  arm-none-eabi-gcc $BASE_CF $CORE_W $extra_flags -o /dev/null "$f"
+              done
+          }
+
+          check_neg() {
+              name="$1"
+              extra_defs="$2"
+              src="$3"
+              pattern="$4"
+              log="$CFG/neg_${name}.log"
+              write_settings "$extra_defs"
+              # shellcheck disable=SC2086
+              if arm-none-eabi-gcc $BASE_CF -Wall -Wextra -Werror -o /dev/null "$src" 2>"$log"; then
+                  echo "ERROR: negative guard '$name' unexpectedly compiled!" >&2
+                  exit 1
+              fi
+              if ! grep -q "$pattern" "$log"; then
+                  echo "ERROR: negative guard '$name' missing '$pattern':" >&2
+                  cat "$log" >&2
+                  exit 1
+              fi
+          }
+
+          # 1. Default MT + IRQ + hidden visibility ABI check + auto-TRNG
+          write_settings '#define FREERTOS
+          #include "FreeRTOS.h"
+          #include "task.h"'
+          build_leg "default-mt-irq-abi" "-DHAVE_VISIBILITY -fvisibility=hidden"
+          mkdir -p "$CFG/obj_def"
+          for f in wolfcrypt/src/port/nxp/s32k3_hse/*.c; do
+              # shellcheck disable=SC2086
+              arm-none-eabi-gcc $BASE_CF $PORT_W -DHAVE_VISIBILITY -fvisibility=hidden \
+                  -o "$CFG/obj_def/$(basename "$f").o" "$f"
+          done
+          python3 - "$CFG/obj_def" <<'PY'
+          import glob, subprocess, sys
+          objs = sorted(glob.glob(sys.argv[1] + "/*.o"))
+          out = subprocess.check_output(["arm-none-eabi-readelf", "-Ws"] + objs, text=True)
+          exported = {
+              p[7] for line in out.splitlines()
+              for p in [line.split()]
+              if len(p) >= 8 and p[4] == "GLOBAL" and p[5] == "DEFAULT" and p[6] != "UND"
+          }
+          expected = {
+              "wc_S32_CryptoCb",
+              "wc_S32K3_CryptoCb_RegisterDevice",
+              "wc_S32K3_CryptoCb_UnRegisterDevice",
+              "wc_HSE_ReclaimAbandoned",
+              "wc_HSE_IsPtrQuarantined",
+              "wc_HSE_MU_IRQHandler",
+              "wc_HSE_MU0_IRQHandler",
+              "wc_HSE_MU1_IRQHandler",
+          }
+          if exported != expected:
+              sys.exit(f"Default ABI mismatch: expected {sorted(expected)}, got {sorted(exported)}")
+          print(f"Default ABI visibility OK ({len(exported)} symbols)")
+          PY
+
+          # 2. Single-threaded + polling + no D-flash wait
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_HSE_DISABLE_IRQ
+          #define WC_HSE_NO_DFLASH_WAIT'
+          build_leg "single-threaded-polling" ""
+
+          # 3. Shared-memory descriptors (no admin channel)
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_HSE_ENABLE_SHARED_MEM'
+          build_leg "shared-mem" ""
+
+          # 4. Shared-memory descriptors + admin channel
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_HSE_ENABLE_SHARED_MEM
+          #define WC_HSE_ADMIN_CHANNEL'
+          build_leg "shared-mem-admin" ""
+
+          # 5. Zero-copy + WOLFSSL_S32K3_HSE_PUBLIC alias + public ABI check
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WOLFSSL_S32K3_HSE_PUBLIC
+          #define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
+          #define WC_HSE_DMA_REACHABLE_END 0x20444000U'
+          build_leg "zero-copy-public-abi" "-DHAVE_VISIBILITY -fvisibility=hidden"
+          mkdir -p "$CFG/obj_pub"
+          for f in wolfcrypt/src/port/nxp/s32k3_hse/*.c; do
+              # shellcheck disable=SC2086
+              arm-none-eabi-gcc $BASE_CF $PORT_W -DHAVE_VISIBILITY -fvisibility=hidden \
+                  -o "$CFG/obj_pub/$(basename "$f").o" "$f"
+          done
+          python3 - "$CFG/obj_pub" <<'PY'
+          import glob, subprocess, sys
+          objs = sorted(glob.glob(sys.argv[1] + "/*.o"))
+          out = subprocess.check_output(["arm-none-eabi-readelf", "-Ws"] + objs, text=True)
+          exported = {
+              p[7] for line in out.splitlines()
+              for p in [line.split()]
+              if len(p) >= 8 and p[4] == "GLOBAL" and p[5] == "DEFAULT" and p[6] != "UND"
+          }
+          required = {
+              "wc_S32_CryptoCb",
+              "wc_HSE_TransportInit",
+              "wc_HSE_TransportDeInit",
+              "wc_MU_AcquireChannel",
+              "wc_HSE_AbandonChannel",
+              "wc_HSE_GetRandomNumbers",
+              "wc_s32k3_trng",
+          }
+          missing = required - exported
+          if missing:
+              sys.exit(f"Public HAL ABI missing: {sorted(missing)}")
+          print(f"Public HAL ABI visibility OK ({len(exported)} symbols)")
+          PY
+
+          # 6. Zero-copy + WC_HSE_NO_ALLOC
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
+          #define WC_HSE_DMA_REACHABLE_END 0x20444000U
+          #define WC_HSE_NO_ALLOC'
+          build_leg "zero-copy-no-alloc" ""
+
+          # 7. Standalone WC_HSE_NO_ALLOC + WC_HSE_ENABLE_SHARED_MEM + static memory
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_HSE_NO_ALLOC
+          #define WC_HSE_ENABLE_SHARED_MEM
+          #define WC_HSE_DISABLE_IRQ
+          #define WOLFSSL_STATIC_MEMORY
+          #define WOLFSSL_STATIC_ALIGN 32'
+          build_leg "no-alloc-shared-mem-static-memory" ""
+
+          # 8. Single MU instance
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_HSE_NUM_MU_INSTANCES 1'
+          build_leg "single-mu" ""
+
+          # 9. MT + RNG_DIRECT (default bounce) + AUTO_REGISTER + DEBUG_TICKETS + XYIELD
+          write_settings '#define FREERTOS
+          #include "FreeRTOS.h"
+          #include "task.h"
+          #define XYIELD() vTaskDelay(1)
+          #define HSE_INIT_TIMEOUT 5000U
+          #define HSE_MU_TIMEOUT 5000U
+          #define WC_HSE_MU_IRQ_TIMEOUT 5000U
+          #define WOLFSSL_S32K3_TRNG
+          #define WOLFSSL_S32K3_RNG_DIRECT
+          #define WOLFSSL_S32K3_AUTO_REGISTER
+          #define WOLFSSL_S32K3_DEBUG_TICKETS
+          #define WOLFSSL_S32K3_NO_RNG_PRINT'
+          build_leg "mt-rng-direct-autoreg-tickets" ""
+
+          # 10. RNG_DIRECT explicit zero-copy + custom WC_HSE_STATIC_BOUNCE_SIZE
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WOLFSSL_S32K3_RNG_DIRECT
+          #define WC_HSE_RNG_DIRECT_ZERO_COPY
+          #define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
+          #define WC_HSE_DMA_REACHABLE_END 0x20444000U
+          #define WC_HSE_STATIC_BOUNCE_SIZE 128U'
+          build_leg "rng-direct-zero-copy-custom-bounce" ""
+
+          # 11. Debug WOLFSSL_MSG_EX traces + opt-in 7-slot WOLFSSL_S32K3_RNG_MULTI_DEVID
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WOLFSSL_S32K3_RNG_MULTI_DEVID
+          #define MAX_CRYPTO_DEVID_CALLBACKS 16
+          #define DEBUG_WOLFSSL
+          #define S32K3_DEBUG_VERBOSE
+          #define WOLFSSL_HSE_SRVRSP_DEBUG
+          #define WOLFSSL_S32K3_WARN_SW_FALLBACK
+          #define DEBUG_CRYPTOCB'
+          build_leg "debug-logging-multi-devid" ""
+
+          # 12. WC_NO_RNG (auto-disables TRNG cleanly)
+          write_settings '#define SINGLE_THREADED
+          #define WC_NO_RNG
+          #undef HAVE_HASHDRBG'
+          build_leg "no-rng" ""
+
+          # 13. Explicit WOLFSSL_S32K3_TRNG + WC_NO_RNG
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_NO_RNG
+          #undef HAVE_HASHDRBG'
+          build_leg "explicit-trng-with-no-rng" ""
+
+          # 14. MT + polling + shared-mem (S32K388 FreeRTOS style)
+          write_settings '#define FREERTOS
+          #include "FreeRTOS.h"
+          #include "task.h"
+          #define XYIELD() vTaskDelay(1)
+          #define HSE_INIT_TIMEOUT 5000U
+          #define HSE_MU_TIMEOUT 5000U
+          #define WC_HSE_MU_IRQ_TIMEOUT 5000U
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_HSE_DISABLE_IRQ
+          #define WC_HSE_ENABLE_SHARED_MEM'
+          build_leg "mt-polling-shared-mem" ""
+
+          # 15. Cache management disabled + zero-copy window
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_HSE_DISABLE_CACHE_MANAGEMENT
+          #define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
+          #define WC_HSE_DMA_REACHABLE_END 0x20444000U'
+          build_leg "no-cache-mgmt-zero-copy" ""
+
+          # 16. CPU_S32K388 header selection + DRG4/MU1
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG
+          #define WC_DEFAULT_RNG_CLASS WC_HSE_RNG_CLASS_DRG4_NUM
+          #define WC_DEFAULT_RNG_MU 1'
+          build_leg "cpu-s32k388-drg4-mu1" "-UCPU_S32K344 -DCPU_S32K388"
+          cat > "$CFG/s32k388_probe.c" <<'EOF'
+          #include <wolfssl/wolfcrypt/settings.h>
+          #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_port.h>
+          #ifndef WC_CI_S32K388_MU_INCLUDED
+          #error "CPU_S32K388 did not include S32K388_MU.h"
+          #endif
+          #ifndef WC_CI_S32K388_FLASH_INCLUDED
+          #error "CPU_S32K388 did not include S32K388_FLASH.h"
+          #endif
+          int s32k388_probe(void) { return 0; }
+          EOF
+          # shellcheck disable=SC2086
+          arm-none-eabi-gcc $BASE_CF -UCPU_S32K344 -DCPU_S32K388 \
+              -Wall -Wextra -Werror -o /dev/null "$CFG/s32k388_probe.c"
+
+          # 17. Multi-threaded wolfSSL + WC_HSE_SINGLE_THREADED
+          write_settings '#define FREERTOS
+          #include "FreeRTOS.h"
+          #include "task.h"
+          #define WC_HSE_SINGLE_THREADED
+          #define WOLFSSL_S32K3_TRNG'
+          build_leg "mt-hse-single-threaded" ""
+
+          # 18. Header overrides + custom cache shims (no Cache_Ip.h) + cast timeout
+          mkdir -p "$CFG/no_cache_ip"
+          printf '#error "Cache_Ip.h must not be included"\n' > "$CFG/no_cache_ip/Cache_Ip.h"
+          printf '#ifndef CUSTOM_HSE_MU_H\n#define CUSTOM_HSE_MU_H\n#endif\n' > "$CFG/custom_hse_mu.h"
+          write_settings '#define SINGLE_THREADED
+          #define WC_HSE_PORT_INCLUDE_HEADERS_HSE_INTERFACE "hse_interface.h"
+          #define WC_HSE_PORT_INCLUDE_HEADERS_HSE_MU "custom_hse_mu.h"
+          #define WC_HSE_PORT_INCLUDE_HEADERS_S32K_MU "S32K344_MU.h"
+          #define WC_HSE_PORT_INCLUDE_HEADERS_S32K_FLASH "S32K344_FLASH.h"
+          #define WC_HSE_CACHE_CLEAN(a, l) do { (void)(a); (void)(l); } while (0)
+          #define WC_HSE_CACHE_INVALIDATE(a, l) do { (void)(a); (void)(l); } while (0)
+          #define HSE_MU_TIMEOUT ((uint32_t)5000U)'
+          build_leg "header-overrides-custom-cache" "-I$CFG/no_cache_ip"
+
+          # 19. WOLFSSL_S32K3 alone (auto-derives WOLFSSL_S32) + MT + 1 MU
+          cat > "$CFG/user_settings.h" <<'EOF'
+          #ifndef CI_S32K3_ONLY_SETTINGS_H
+          #define CI_S32K3_ONLY_SETTINGS_H
+          #define WOLFSSL_GENERAL_ALIGNMENT 4
+          #define WOLFCRYPT_ONLY
+          #define WOLFSSL_NO_SOCK
+          #define NO_FILESYSTEM
+          #define NO_WRITEV
+          #define NO_MAIN_DRIVER
+          #define NO_DEV_RANDOM
+          #define HAVE_HASHDRBG
+          #define WOLFSSL_SHA256
+          #define WOLFSSL_SMALL_STACK
+          #define WC_NO_HARDEN
+          #define NO_RSA
+          #define NO_DH
+          #define NO_DSA
+          #define NO_ASN
+          #define FREERTOS
+          #include "FreeRTOS.h"
+          #include "task.h"
+          #define WOLFSSL_S32K3
+          #define WC_HSE_NUM_MU_INSTANCES 1
+          #endif
+          EOF
+          build_leg "s32k3-only-auto-s32-1mu" ""
+
+          # 20. Explicit WC_S32K3_HSE_EXT_HEADER (settings + port phases)
+          cat > "$CFG/ext_test.h" <<'EOF'
+          #if defined(_HSE_SETTINGS_H_) && !defined(WC_EXT_SETTINGS_RAN)
+          #define WC_EXT_SETTINGS_RAN 1
+          #endif
+          #if defined(_WC_HSE_PORT_H_) && !defined(WC_EXT_PORT_RAN)
+          #define WC_EXT_PORT_RAN 1
+          #endif
+          EOF
+          cat > "$CFG/ext_probe.c" <<'EOF'
+          #include <wolfssl/wolfcrypt/settings.h>
+          #ifndef WC_EXT_SETTINGS_RAN
+          #error "WC_S32K3_HSE_EXT_HEADER missing in settings phase"
+          #endif
+          #ifdef WC_EXT_PORT_RAN
+          #error "WC_EXT_PORT_RAN defined before port phase"
+          #endif
+          #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_port.h>
+          #ifndef WC_EXT_PORT_RAN
+          #error "WC_S32K3_HSE_EXT_HEADER missing in port phase"
+          #endif
+          int s32k3_ext_probe(void) { return WC_EXT_SETTINGS_RAN + WC_EXT_PORT_RAN; }
+          EOF
+          write_settings '#define SINGLE_THREADED
+          #define WC_S32K3_HSE_EXT_HEADER "ext_test.h"'
+          build_leg "ext-header-explicit" ""
+          # shellcheck disable=SC2086
+          arm-none-eabi-gcc $BASE_CF -Wall -Wextra -Werror -o /dev/null "$CFG/ext_probe.c"
+
+          # 21. Custom tunables + WC_NO_DEFAULT_DEVID + WC_HSE_MU_NUM_CHANNELS=2
+          write_settings '#define SINGLE_THREADED
+          #define WC_HSE_ADMIN_CHANNEL
+          #define WC_HSE_AUTO_SCAN_FIRST 0
+          #define WC_HSE_AUTO_SCAN_LAST 2
+          #define WC_HSE_MU_DEFAULT 1
+          #define WC_HSE_RNG_MAX_SIZE 256
+          #define WC_HSE_RNG_RETRY_MAX 1
+          #define WC_HSE_RNG_INIT_TIMEOUT 10000U
+          #define WC_HSE_DFLASH_TIMEOUT 10000U
+          #define WC_HSE_MU_IRQ_PRIO 6U
+          #define WC_HSE_STREAMS_PER_MU 1
+          #define WC_NO_DEFAULT_DEVID'
+          build_leg "custom-tunables-no-default-devid" ""
+          write_settings '#define SINGLE_THREADED
+          #define WC_HSE_MU_NUM_CHANNELS 2
+          #define WC_HSE_ENABLE_SHARED_MEM'
+          build_leg "custom-num-channels-2" ""
+
+          # 22. Assembly .S, C++ headers, stock test.c/benchmark.c, BSP-free wc_port.c
+          echo "== leg: asm-cpp-test-bspfree =="
+          cat > "$CFG/asm_check.S" <<'EOF'
+          #include <wolfssl/wolfcrypt/settings.h>
+          .text
+          .global s32k3_asm_probe
+          s32k3_asm_probe:
+              bx lr
+          EOF
+          write_settings '#define SINGLE_THREADED'
+          arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
+              -DWOLFSSL_USER_SETTINGS -I"$CFG" -I. -c "$CFG/asm_check.S" -o /dev/null
+          cat > "$CFG/cpp_check.cpp" <<'EOF'
+          #include <wolfssl/wolfcrypt/settings.h>
+          #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/s32k3_hse_port.h>
+          int s32k3_cpp_probe(void) { return 0; }
+          EOF
+          # shellcheck disable=SC2086
+          arm-none-eabi-g++ -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
+              -Os -fno-common -DCPU_S32K344 -DGCC -DWOLFSSL_USER_SETTINGS \
+              $BASE_INC -Wall -Wextra -Werror -c "$CFG/cpp_check.cpp" -o /dev/null
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_USER_CURRTIME
+          #define BENCH_EMBEDDED
+          #define NO_CRYPT_TEST_BENCHMARK'
+          # shellcheck disable=SC2086
+          arm-none-eabi-gcc $BASE_CF -Wall -o /dev/null wolfcrypt/test/test.c
+          # shellcheck disable=SC2086
+          arm-none-eabi-gcc $BASE_CF -Wall -o /dev/null wolfcrypt/benchmark/benchmark.c
+          write_settings '#define SINGLE_THREADED
+          #define WOLFSSL_S32K3_AUTO_REGISTER'
+          arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
+              -Os -std=gnu99 -fno-common -c -DWOLFSSL_USER_SETTINGS \
+              -I"$CFG" -I. -Wall -Werror -o /dev/null wolfcrypt/src/wc_port.c
+
+          # 23. Negative #error config guards
+          echo "== leg: negative-config-guards =="
+          check_neg "rng-class-typo" \
+            $'#define SINGLE_THREADED\n#define WC_DEFAULT_RNG_CLASS PTG3_NUM' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_rng.c "Unsupported WC_DEFAULT_RNG_CLASS"
+          check_neg "rng-mu-oob" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_NUM_MU_INSTANCES 1\n#define WC_DEFAULT_RNG_MU 1' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_rng.c "WC_DEFAULT_RNG_MU must be < WC_HSE_NUM_MU_INSTANCES"
+          check_neg "devid-collision" \
+            $'#define SINGLE_THREADED\n#define WOLFSSL_S32_DEVID 11' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_cryptocb.c "WOLFSSL_S32_DEVID must not collide"
+          check_neg "retry-max-zero" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_RNG_RETRY_MAX 0' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "WC_HSE_RNG_RETRY_MAX must be at least 1"
+          check_neg "hw-mutex-disabled-mt" \
+            $'#define FREERTOS\n#include "FreeRTOS.h"\n#include "task.h"\n#define WOLFSSL_CRYPT_HW_MUTEX 0' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "requires WOLFSSL_CRYPT_HW_MUTEX"
+          check_neg "num-mu-oob" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_NUM_MU_INSTANCES 3' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "WC_HSE_NUM_MU_INSTANCES must be 1 or 2"
+          check_neg "auto-scan-oob" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_AUTO_SCAN_FIRST 3\n#define WC_HSE_AUTO_SCAN_LAST 1' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "WC_HSE_AUTO_SCAN_FIRST"
+          check_neg "num-ch-too-small" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_ENABLE_SHARED_MEM\n#define WC_HSE_MU_NUM_CHANNELS 1' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "WC_HSE_MU_NUM_CHANNELS must be between 2 and 7"
+          check_neg "num-ch-too-large" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_MU_NUM_CHANNELS 8' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "WC_HSE_MU_NUM_CHANNELS must be between 2 and 7"
+          check_neg "num-ch-exceeds-mu-tr" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_MU_NUM_CHANNELS 5' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "WC_HSE_MU_NUM_CHANNELS exceeds MU_TR_COUNT"
+          check_neg "mu-default-oob" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_NUM_MU_INSTANCES 1\n#define WC_HSE_MU_DEFAULT 1\n#define WC_DEFAULT_RNG_MU 0' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "WC_HSE_MU_DEFAULT must be < WC_HSE_NUM_MU_INSTANCES"
+          check_neg "mu0-base-missing" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_PORT_INCLUDE_HEADERS_S32K_MU "custom_hse_mu.h"' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "IP_MU_0__MUB_BASE not defined"
+          check_neg "shared-mem-admin-scan" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_ENABLE_SHARED_MEM\n#define WC_HSE_AUTO_SCAN_FIRST 0' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "WC_HSE_AUTO_SCAN_FIRST must be at least 1"
+          check_neg "zc-without-bounds" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_ZERO_COPY_ENABLED' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_rng.c "WC_HSE_ZERO_COPY_ENABLED requires both"
+          check_neg "rng-direct-zc-no-bounds" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_RNG_DIRECT_ZERO_COPY' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_rng.c "WC_HSE_RNG_DIRECT_ZERO_COPY requires"
+          check_neg "static-bounce-unaligned" \
+            $'#define SINGLE_THREADED\n#define WC_HSE_NO_ALLOC\n#define WC_HSE_STATIC_BOUNCE_SIZE 48U' \
+            wolfcrypt/src/port/nxp/s32k3_hse/hse_dma.c "WC_HSE_STATIC_BOUNCE_SIZE must be a non-zero multiple"
+
+          echo "All S32K3 HSE Cortex-M7 compile configurations and guards passed!"

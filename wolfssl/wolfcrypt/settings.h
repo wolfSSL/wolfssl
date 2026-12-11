@@ -475,6 +475,13 @@
     #endif
 #endif
 
+/* NXP S32K3 HSE port: enable the crypto callback and map WC_USE_DEVID before
+ * the rest of settings.h and before the unmodified test and benchmark read it.
+ * This header is macro only and pulls in no BSP dependencies. */
+#if defined(WOLFSSL_S32K3)
+    #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/hse_settings.h>
+#endif
+
 /* SE Manager context members are embedded in the public Aes, ecc_key and
  * wc_Sha* structs. Both SiLabs ports need them, so gate those members on this
  * umbrella rather than on either port's own macro. */
