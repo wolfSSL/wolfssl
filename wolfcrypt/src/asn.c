@@ -81,7 +81,8 @@ ASN Options:
     disable checking of https://www.rfc-editor.org/rfc/rfc6960#section-4.2.2.2.
  * WOLFSSL_SMALL_CERT_VERIFY: Verify the certificate signature without using
     DecodedCert. Doubles up on some code but allows smaller dynamic memory
-    usage.
+    usage. The alternative signature of a dual-alg certificate is still
+    verified with DecodedCert.
  * WOLFSSL_NO_OCSP_DATE_CHECK: Disable date checks for OCSP responses. This
     may be required when the system's real-time clock is not very accurate.
     It is recommended to enforce the nonce check instead if possible.
@@ -13599,6 +13600,10 @@ void FreeDecodedCert(DecodedCert* cert)
     XFREE(cert->sce_tsip_encRsaKeyIdx, cert->heap, DYNAMIC_TYPE_RSA);
 #endif
     FreeSignatureCtx(&cert->sigCtx);
+#if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_ASYNC_CRYPT)
+    XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);
+    cert->altPreTbs = NULL;
+#endif
 }
 
 void wc_FreeDecodedCert(DecodedCert* cert)
@@ -26492,6 +26497,115 @@ static int GeneratePreTBSBuffer(DecodedCert* cert, byte** derOut)
     *derOut = der;
     return ret;
 }
+
+static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
+                               word32 keySz, word32 keyOID, byte keyTrusted)
+{
+    int    ret = 0;
+    byte*  der = NULL;
+    word32 derSz = 0;
+
+    if (!cert->extAltSigAlgSet || !cert->extAltSigValSet) {
+        return 0;
+    }
+
+#ifdef WOLFSSL_ASYNC_CRYPT
+    if (cert->altPreTbs != NULL) {
+        der = cert->altPreTbs;
+        derSz = cert->altPreTbsSz;
+    }
+    else
+#endif
+    {
+        ret = GeneratePreTBSBuffer(cert, &der);
+        if (ret > 0) {
+            derSz = (word32)ret;
+            ret = 0;
+        }
+    }
+    if (ret == 0) {
+        ret = ConfirmSignature(&cert->sigCtx, der, derSz, key, keySz,
+                keyOID, cert->altSigValDer, cert->altSigValLen,
+                cert->altSigAlgOID, NULL, 0, NULL);
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        /* Kept for the operation in flight. On re-entry it also means the
+         * native signature is already verified. */
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            cert->altPreTbs = der;
+            cert->altPreTbsSz = derSz;
+        }
+        else
+    #endif
+        {
+            XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
+        #ifdef WOLFSSL_ASYNC_CRYPT
+            cert->altPreTbs = NULL;
+        #endif
+        }
+    }
+
+    if (ret == 0) {
+        WOLFSSL_MSG("Alt signature has been verified!");
+        cert->altSigVerified = keyTrusted;
+    }
+    else if (ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
+        WOLFSSL_MSG("Confirm alternative signature failed");
+        WOLFSSL_ERROR_VERBOSE(ret);
+    }
+    return ret;
+}
+
+/* The caller does not resume this check, so no PK callback is used and, in
+ * async builds, no device. */
+static int ConfirmAltSignatureNoResume(DecodedCert* cert)
+{
+    int ret;
+#ifdef WOLFSSL_ASYNC_CRYPT
+    int devId = cert->sigCtx.devId;
+#endif
+#ifdef HAVE_PK_CALLBACKS
+  #ifdef HAVE_ECC
+    wc_CallbackEccVerify pkCbEcc = cert->sigCtx.pkCbEcc;
+  #endif
+  #ifndef NO_RSA
+    wc_CallbackRsaVerify pkCbRsa = cert->sigCtx.pkCbRsa;
+  #endif
+#endif
+
+#ifdef WOLFSSL_ASYNC_CRYPT
+    cert->sigCtx.devId = INVALID_DEVID;
+#endif
+#ifdef HAVE_PK_CALLBACKS
+  #ifdef HAVE_ECC
+    cert->sigCtx.pkCbEcc = NULL;
+  #endif
+  #ifndef NO_RSA
+    cert->sigCtx.pkCbRsa = NULL;
+  #endif
+#endif
+    ret = ConfirmAltSignature(cert, cert->ca->sapkiDer, cert->ca->sapkiLen,
+            cert->ca->sapkiOID, cert->ca->sapkiTrusted);
+#ifdef WOLFSSL_ASYNC_CRYPT
+    cert->sigCtx.devId = devId;
+#endif
+#ifdef HAVE_PK_CALLBACKS
+  #ifdef HAVE_ECC
+    cert->sigCtx.pkCbEcc = pkCbEcc;
+  #endif
+  #ifndef NO_RSA
+    cert->sigCtx.pkCbRsa = pkCbRsa;
+  #endif
+#endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+        FreeSignatureCtx(&cert->sigCtx);
+        XFREE(cert->altPreTbs, cert->heap, DYNAMIC_TYPE_DCERT);
+        cert->altPreTbs = NULL;
+        ret = ASN_SIG_CONFIRM_E;
+    }
+#endif
+    return ret;
+}
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
 
 #if defined(HAVE_RPK)
@@ -27268,7 +27382,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             #endif
                 /* try to confirm/verify signature */
-                if ((ret = ConfirmSignature(&cert->sigCtx,
+                if (
+                #if defined(WOLFSSL_DUAL_ALG_CERTS) && \
+                    defined(WOLFSSL_ASYNC_CRYPT)
+                    cert->altPreTbs == NULL &&
+                #endif
+                    (ret = ConfirmSignature(&cert->sigCtx,
                         cert->source + cert->certBegin,
                         cert->sigIndex - cert->certBegin,
                         cert->ca->publicKey, cert->ca->pubKeySize,
@@ -27291,38 +27410,36 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 sigKeySz = cert->ca->pubKeySize;
 
             #ifdef WOLFSSL_DUAL_ALG_CERTS
-                if ((ret == 0) && cert->extAltSigAlgSet &&
-                    cert->extAltSigValSet) {
-                    word32 derSz;
-                    byte*  der;
-
-                    ret = GeneratePreTBSBuffer(cert, &der);
-                    if (ret > 0) {
-                        derSz = (word32)ret;
-                        ret = ConfirmSignature(&cert->sigCtx, der, derSz,
-                                cert->ca->sapkiDer, cert->ca->sapkiLen,
-                                cert->ca->sapkiOID, cert->altSigValDer,
-                                cert->altSigValLen, cert->altSigAlgOID,
-                                NULL, 0, NULL);
-                        XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
-                    }
-
+                if (ret == 0) {
+                    ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
+                            cert->ca->sapkiLen, cert->ca->sapkiOID,
+                            cert->ca->sapkiTrusted);
                     if (ret != 0) {
-                        WOLFSSL_MSG("Confirm alternative signature failed");
-                        WOLFSSL_ERROR_VERBOSE(ret);
                         return ret;
-                    }
-                    else {
-                        WOLFSSL_MSG("Alt signature has been verified!");
                     }
                 }
             #endif /* WOLFSSL_DUAL_ALG_CERTS */
             }
+        #ifdef WOLFSSL_DUAL_ALG_CERTS
+            /* The caller checked the native signature only. */
+            else if (verify == VERIFY_NAME) {
+                if ((ret == 0) || (ret == cert->badDate)) {
+                    int altRet = ConfirmAltSignatureNoResume(cert);
+                    if (altRet != 0) {
+                        return altRet;
+                    }
+                }
+            }
+        #endif /* WOLFSSL_DUAL_ALG_CERTS */
         } /* cert->ca */
 #ifdef WOLFSSL_CERT_REQ
         else if (type == CERTREQ_TYPE) {
             /* try to confirm/verify signature */
-            if ((ret = ConfirmSignature(&cert->sigCtx,
+            if (
+            #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_ASYNC_CRYPT)
+                cert->altPreTbs == NULL &&
+            #endif
+                (ret = ConfirmSignature(&cert->sigCtx,
                     cert->source + cert->certBegin,
                     cert->sigIndex - cert->certBegin,
                     cert->publicKey, cert->pubKeySize,
@@ -27344,29 +27461,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             sigKeySz = cert->pubKeySize;
 
         #ifdef WOLFSSL_DUAL_ALG_CERTS
-            if ((ret == 0) && cert->extAltSigAlgSet &&
-                cert->extAltSigValSet) {
-                word32 derSz;
-                byte*  der;
-
-                ret = GeneratePreTBSBuffer(cert, &der);
-                if (ret > 0) {
-                    derSz = (word32)ret;
-                    ret = ConfirmSignature(&cert->sigCtx, der, derSz,
-                            cert->sapkiDer, cert->sapkiLen,
-                            cert->sapkiOID, cert->altSigValDer,
-                            cert->altSigValLen, cert->altSigAlgOID,
-                            NULL, 0, NULL);
-                    XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
-                }
-
+            if (ret == 0) {
+                ret = ConfirmAltSignature(cert, cert->sapkiDer, cert->sapkiLen,
+                        cert->sapkiOID, 0);
                 if (ret != 0) {
-                    WOLFSSL_MSG("Confirm alternative signature failed");
-                    WOLFSSL_ERROR_VERBOSE(ret);
                     return ret;
-                }
-                else {
-                    WOLFSSL_MSG("Alt signature has been verified!");
                 }
             }
         #endif /* WOLFSSL_DUAL_ALG_CERTS */
@@ -27400,7 +27499,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             XMEMCMP(sigKey, cert->publicKey, cert->pubKeySize) == 0;
     }
     /* A CA_TYPE root whose AKID names its own key skips the verify. Under
-     * VERIFY_NAME the signature is checked outside this parse. */
+     * VERIFY_NAME the native signature is checked outside this parse. */
     else if (cert->selfIssued && verify != VERIFY_NAME &&
              (type != CA_TYPE || !cert->extAuthKeyIdSet ||
              XMEMCMP(cert->extAuthKeyId, cert->extSubjKeyId,
@@ -27493,6 +27592,7 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
                 XMEMCPY(signer->sapkiDer, cert->sapkiDer, cert->sapkiLen);
                 signer->sapkiLen = cert->sapkiLen;
                 signer->sapkiOID = cert->sapkiOID;
+                signer->sapkiTrusted = cert->altSigVerified;
             }
         }
     }
