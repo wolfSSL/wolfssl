@@ -225,8 +225,14 @@ static int wolfAsync_DoSw(WC_ASYNC_DEV* asyncDev)
     #ifdef HAVE_AESGCM
         case ASYNC_SW_AES_GCM_ENCRYPT:
         {
+            Aes* aes = (Aes*)sw->aes.aes;
+            word32 reg[WC_AES_BLOCK_SIZE / sizeof(word32)];
+
+            /* GCM asm uses aes->reg as scratch, where the nonce counter of
+             * wc_AesGcmEncrypt_ex() lives. */
+            XMEMCPY(reg, aes->reg, sizeof(reg));
             ret = wc_AesGcmEncrypt(
-                (Aes*)sw->aes.aes,
+                aes,
                 sw->aes.out,
                 sw->aes.in,
                 sw->aes.sz,
@@ -237,6 +243,7 @@ static int wolfAsync_DoSw(WC_ASYNC_DEV* asyncDev)
                 sw->aes.authIn,
                 sw->aes.authInSz
             );
+            XMEMCPY(aes->reg, reg, sizeof(reg));
             break;
         }
         #ifdef HAVE_AES_DECRYPT
