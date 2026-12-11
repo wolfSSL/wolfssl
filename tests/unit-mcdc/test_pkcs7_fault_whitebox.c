@@ -574,11 +574,11 @@ static void wb_ktri_recipinfos(void)
     WB_NOTE("wc_PKCS7_KtriFakeCEK(): 2-operand OR guard baseline+pairs");
     {
         byte out[MAX_CONTENT_KEY_LEN];
-        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, out);
+        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, NULL, 0, out);
         WB_CHECK(ret == 0, "baseline (all false): random fake-CEK generation");
-        ret = wc_PKCS7_KtriFakeCEK(NULL, out);
+        ret = wc_PKCS7_KtriFakeCEK(NULL, NULL, 0, out);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "pkcs7==NULL true");
-        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, NULL);
+        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, NULL, 0, NULL);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "out==NULL true");
     }
 
