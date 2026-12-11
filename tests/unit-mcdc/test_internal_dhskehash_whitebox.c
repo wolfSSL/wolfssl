@@ -297,6 +297,9 @@ static int wb_dh_parameter_sources(WbFix* f)
                 f->ssl->buffers.serverDH_Priv.length = retained;
             }
             ret = SendServerKeyExchange(f->ssl);
+#ifdef WOLFSSL_ASYNC_IO
+            FreeAsyncCtx(f->ssl, 1);
+#endif
             if (complete ? (ret >= 0 || ret == WC_NO_ERR_TRACE(NO_DH_PARAMS)
                     || f->ssl->options.dhKeySz != sizeof(p)) :
                     ret != WC_NO_ERR_TRACE(NO_DH_PARAMS))

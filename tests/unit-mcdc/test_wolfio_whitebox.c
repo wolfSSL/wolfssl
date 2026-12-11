@@ -473,11 +473,14 @@ static int wb_local_tcp(void)
             WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
         goto done;
 #ifndef WOLFSSL_IPV6
-    /* The loopback reservation also prevents a wildcard bind to this port. */
     if (wolfIO_TcpBind(NULL, port) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
-            wolfIO_TcpBind(&client, 0) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
-            wolfIO_TcpBind(&client, port) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+            wolfIO_TcpBind(&client, 0) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
         goto done;
+#ifdef __linux__
+    /* Linux rejects a wildcard bind over this loopback reservation. */
+    if (wolfIO_TcpBind(&client, port) != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+        goto done;
+#endif
 #endif
 #ifdef HAVE_OCSP
     {
