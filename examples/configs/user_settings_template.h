@@ -431,6 +431,21 @@ extern "C" {
     /* P-RNG + HW RNG (P-RNG is ~8K) */
     #undef  HAVE_HASHDRBG
     #define HAVE_HASHDRBG
+
+    /* AES CTR_DRBG (SP 800-90A) as the default P-RNG instead of the hash
+     * DRBG.  Needs AES with CBC; not for FIPS builds.  AES-256 (256-bit
+     * strength) unless WOLFSSL_DRBG_CTR_AES128 is defined: faster, 128-bit
+     * strength.  With the C table AES it turns on WOLFSSL_AES_TOUCH_LINES
+     * (cache-timing resistant, much slower AES) for all AES in the build.
+     * See the CTR_DRBG notes in wolfssl/wolfcrypt/random.h. */
+    #if 0 /* AES CTR_DRBG */
+        #undef  WOLFSSL_DRBG_CTR
+        #define WOLFSSL_DRBG_CTR
+        #if 0 /* AES-128 */
+            #undef  WOLFSSL_DRBG_CTR_AES128
+            #define WOLFSSL_DRBG_CTR_AES128
+        #endif
+    #endif
 #else
     #undef  WC_NO_HASHDRBG
     #define WC_NO_HASHDRBG

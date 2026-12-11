@@ -37,6 +37,31 @@
     #define WC_RSA_BLINDING
     #define NO_MULTIBYTE_PRINT
 
+    #if 0 /* AES CTR_DRBG (NIST SP 800-90A) in place of the Hash_DRBG */
+        /* Set for the library and the applications alike: it changes the
+         * layout of WC_RNG.  Not available with FIPS. */
+        #define WOLFSSL_DRBG_CTR
+        /* CTR_DRBG makes the C table AES touch every cache line, which is
+         * much slower, so x64 uses AES-NI (the project files assemble
+         * aes_x86_64_asm.asm): the C AES is then only the fallback for
+         * CPUs without AES-NI.  32-bit and Arm builds keep the C AES, and
+         * all their AES becomes much slower.  Counter mode lets the DRBG
+         * encrypt many blocks in one call.  Both change the layout of Aes,
+         * so they are set for the applications too.  _WIN64 is set on
+         * ARM64 as well, and ARM64EC sets _M_X64: neither has AES-NI. */
+        #if defined(_M_X64) && !defined(_M_ARM64EC)
+            #define WOLFSSL_AESNI
+            /* aes.c only calls the aes_x86_64_asm.asm routines with this:
+             * without it, CBC decrypt calls AES_CBC_decrypt_AESNI_by8,
+             * which no assembly defines, and the link fails.  The
+             * WolfSSLIntelAsm build passes it on the command line too. */
+            #ifndef WOLFSSL_X86_64_BUILD
+                #define WOLFSSL_X86_64_BUILD
+            #endif
+        #endif
+        #define WOLFSSL_AES_COUNTER
+    #endif
+
     #define HAVE_CRL
     #define HAVE_CRL_MONITOR
 

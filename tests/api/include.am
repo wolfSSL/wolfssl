@@ -192,6 +192,7 @@ EXTRA_DIST += tests/api/test_wc_encrypt.h
 EXTRA_DIST += tests/api/test_coding.h
 EXTRA_DIST += tests/api/test_error.h
 EXTRA_DIST += tests/api/test_random.h
+EXTRA_DIST += tests/api/test_random_ctr_drbg_kats.h
 EXTRA_DIST += tests/api/test_wolfentropy.h
 EXTRA_DIST += tests/api/test_wolfevent.h
 EXTRA_DIST += tests/api/test_port.h

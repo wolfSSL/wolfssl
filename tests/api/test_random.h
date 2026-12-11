@@ -49,6 +49,10 @@ int test_wc_DrbgReworkDecisionCoverage(void);
 int test_wc_RngInitFlagsDecisionCoverage(void);
 int test_wc_RngExtrasDecisionCoverage(void);
 int test_wc_RngExtrasStateMachines(void);
+int test_wc_RNG_CtrDrbg_AtRest(void);
+int test_wc_RNG_CtrDrbgSelect(void);
+int test_wc_RNG_CtrDrbg_FailureState(void);
+int test_wc_RNG_HealthTest_CTR_CAVP(void);
 int test_wc_Entropy_Get(void);
 
 #define TEST_RANDOM_DECLS                                           \
@@ -77,6 +81,10 @@ int test_wc_Entropy_Get(void);
     TEST_DECL_GROUP("random", test_wc_Entropy_Get), \
     TEST_DECL_GROUP("random", test_wc_RngInitFlagsDecisionCoverage), \
     TEST_DECL_GROUP("random", test_wc_RngExtrasDecisionCoverage), \
-    TEST_DECL_GROUP("random", test_wc_RngExtrasStateMachines)
+    TEST_DECL_GROUP("random", test_wc_RngExtrasStateMachines), \
+    TEST_DECL_GROUP("random", test_wc_RNG_CtrDrbg_AtRest),          \
+    TEST_DECL_GROUP("random", test_wc_RNG_CtrDrbgSelect),           \
+    TEST_DECL_GROUP("random", test_wc_RNG_CtrDrbg_FailureState),    \
+    TEST_DECL_GROUP("random", test_wc_RNG_HealthTest_CTR_CAVP)
 
 #endif /* WOLFCRYPT_TEST_RANDOM_H */

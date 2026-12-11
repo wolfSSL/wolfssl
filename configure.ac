@@ -3628,9 +3628,10 @@ else
 fi
 
 # AES table cache-line touching (WOLFSSL_AES_TOUCH_LINES). aes.c turns it on
-# for RISC-V; "no" clears that default without the rest of --disable-harden.
+# for RISC-V, and settings.h for CTR_DRBG with the C table AES; "no" clears
+# those defaults without the rest of --disable-harden.
 AC_ARG_ENABLE([aes-touch-lines],
-    [AS_HELP_STRING([--enable-aes-touch-lines],[Touch every AES table cache line per lookup for cache-timing resistance (default: enabled on RISC-V, disabled elsewhere)])],
+    [AS_HELP_STRING([--enable-aes-touch-lines],[Touch every AES table cache line per lookup for cache-timing resistance; C table AES only, not the asm table AES (default: enabled on RISC-V, and with --enable-ctr-drbg for the C table AES; disabled elsewhere)])],
     [ENABLED_AES_TOUCH_LINES=$enableval],
     [ENABLED_AES_TOUCH_LINES=default])
 
@@ -4651,6 +4652,33 @@ if test "$ENABLED_QUIC" = "yes"
 then
     ENABLED_AESCTR=yes
 fi
+
+# AES CTR_DRBG (SP 800-90A) -- compile-time alternative to the Hash DRBGs.
+# When enabled it is the default DRBG.  "yes" uses AES-256, the 256-bit
+# strength of the Hash DRBGs (AES-128 only if AES-256 is not compiled in);
+# aes128 opts in to the faster AES-128 at 128-bit strength.
+AC_ARG_ENABLE([ctr-drbg],
+    [AS_HELP_STRING([--enable-ctr-drbg],[Enable AES CTR_DRBG as the default DRBG: yes (= aes256, 256-bit security strength), aes256, or aes128 (faster, 128-bit strength) (default: disabled)])],
+    [ ENABLED_CTR_DRBG=$enableval ],
+    [ ENABLED_CTR_DRBG=no ]
+    )
+case "$ENABLED_CTR_DRBG" in
+    no) ;;
+    yes|aes128|aes256)
+        # Output generation and the Update step use AES-CTR, the fastest
+        # path, unless --disable-aesctr was given explicitly: CTR_DRBG then
+        # builds its keystream a block at a time (AES-direct, ECB or CBC).
+        # Not with --disable-aes either, so that the CTR_DRBG check below,
+        # not AES-CTR's, reports the missing AES.
+        if test "$enable_aesctr" != "no" && test "$enable_aes" != "no"
+        then
+            ENABLED_AESCTR=yes
+        fi
+        ;;
+    *)
+        AC_MSG_ERROR([Invalid --enable-ctr-drbg value "$ENABLED_CTR_DRBG": use yes, aes128 or aes256.])
+        ;;
+esac
 
 # AES-OFB
 AC_ARG_ENABLE([aesofb],
@@ -9649,10 +9677,62 @@ then
     ENABLED_SHA512_DRBG=no
 fi
 
-# If both sub-options are off, treat hashdrbg as off
+# If both sub-options are off, treat hashdrbg as off -- unless CTR_DRBG, which
+# shares the DRBG framework (HAVE_HASHDRBG), is the build's DRBG.
 if test "x$ENABLED_SHA256_DRBG" != "xyes" && test "x$ENABLED_SHA512_DRBG" != "xyes"
 then
-    ENABLED_HASHDRBG=no
+    if test "x$ENABLED_CTR_DRBG" = "xno" || test "x$ENABLED_HASHDRBG" = "xno"
+    then
+        ENABLED_HASHDRBG=no
+    fi
+fi
+
+if test "x$ENABLED_CTR_DRBG" != "xno"
+then
+    if test "x$ENABLED_HASHDRBG" = "xno"
+    then
+        AC_MSG_ERROR([--enable-ctr-drbg needs the DRBG framework: drop --disable-hashdrbg (use --disable-sha256-drbg --disable-sha512-drbg for a CTR_DRBG-only build).])
+    fi
+    # Same policy as CMake: no FIPS build of any kind, fips-dev included.
+    if test "$ENABLED_FIPS" = "yes"
+    then
+        AC_MSG_ERROR([--enable-ctr-drbg is not part of any FIPS module.])
+    fi
+    if test "$ENABLED_SELFTEST" = "yes"
+    then
+        AC_MSG_ERROR([--enable-ctr-drbg is not part of the self-test module.])
+    fi
+    if test "$ENABLED_AES" = "no"
+    then
+        AC_MSG_ERROR([--enable-ctr-drbg requires AES.])
+    fi
+    if test "$ENABLED_AESCBC" = "no"
+    then
+        AC_MSG_ERROR([--enable-ctr-drbg requires AES-CBC (its derivation function); drop --disable-aescbc.])
+    fi
+    # settings.h turns on touch-lines for the C table AES (see there).
+    # Only report it where that is the AES used: not bitsliced AES, and not
+    # the asm backends -- AArch64 and 32-bit Arm with the crypto extensions,
+    # RISC-V and PowerPC (their table asm is not hardened by touch-lines; see
+    # the CTR_DRBG notes in wolfssl/wolfcrypt/random.h).  32-bit Arm asm
+    # without the crypto extensions (Thumb-2 included) is the exception:
+    # aes.c moves its AES to the C table core, which touch-lines hardens.
+    # --disable-harden defines WC_NO_CACHE_RESISTANT, which leaves it off.
+    if test "$ENABLED_AES_TOUCH_LINES" = "default" && test "$ENABLED_HARDEN" = "yes" &&
+       test "$ENABLED_AESBS" != "yes" &&
+       test "$ENABLED_ARMASM" = "no" && test "$ENABLED_RISCV_ASM" = "no" &&
+       test "$ENABLED_PPC32_ASM" = "no" && test "$ENABLED_PPC64_ASM" = "no"
+    then
+        ENABLED_AES_TOUCH_LINES="default (on for the C table AES: CTR_DRBG)"
+        AC_MSG_NOTICE([CTR_DRBG turns on AES touch-lines for the C table AES, for all AES in the build: much slower table AES (about 25x on x86_64), hardware AES unaffected. --disable-aes-touch-lines opts out.])
+    elif test "$ENABLED_AES_TOUCH_LINES" = "default" && test "$ENABLED_HARDEN" = "yes" &&
+         test "$ENABLED_AESBS" != "yes" &&
+         test "$ENABLED_ARMASM" != "no" && test "$ENABLED_ASM" = "yes" &&
+         test "$ENABLED_ARM_32" = "yes" && test "$ENABLED_ARMASM_CRYPTO" = "no"
+    then
+        ENABLED_AES_TOUCH_LINES="default (on: CTR_DRBG, C table AES in place of the Arm asm)"
+        AC_MSG_NOTICE([CTR_DRBG turns on AES touch-lines, which moves all AES in the build from the 32-bit Arm table asm to the C table AES with touch-lines: much slower AES. --disable-aes-touch-lines opts out and keeps the asm (not cache-timing hardened).])
+    fi
 fi
 
 # FIPS override: Hash DRBG is mandatory
@@ -9685,6 +9765,12 @@ then
     then
         AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DRBG_SHA512"
     fi
+    case "$ENABLED_CTR_DRBG" in
+        yes)    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DRBG_CTR" ;;
+        aes128) AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DRBG_CTR -DWOLFSSL_DRBG_CTR_AES128"
+                AC_MSG_WARN([--enable-ctr-drbg=aes128: every default WC_RNG gets 128-bit security strength, below the 256 bits of the Hash DRBGs.]) ;;
+        aes256) AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DRBG_CTR -DWOLFSSL_DRBG_CTR_AES256" ;;
+    esac
 else
     AM_CFLAGS="$AM_CFLAGS -DWC_NO_HASHDRBG"
 fi
@@ -15228,6 +15314,38 @@ AC_PATH_PROG([BOMTRACE3], [bomtrace3])
 AC_PATH_PROG([BOMSH_CREATE_BOM], [bomsh_create_bom.py])
 AC_PATH_PROG([BOMSH_SBOM], [bomsh_sbom.py])
 
+# --enable-ctr-drbg (=yes) takes AES-256 when it is compiled in, and AES-128
+# otherwise (random.h).  Whether AES-256 is compiled in is decided by the
+# preprocessor (NO_AES_256, AES_MAX_KEY_SIZE, user_settings.h), so ask it, with
+# the final flags.  The probe compiles only when the fallback is taken: a
+# build the probe cannot compile at all (a kernel module, say) gets no warning
+# rather than a wrong one.
+CTR_DRBG_AES128_FALLBACK=no
+if test "$ENABLED_HASHDRBG" = "yes" && test "$ENABLED_CTR_DRBG" = "yes"
+then
+    ctr_drbg_save_CFLAGS="$CFLAGS"
+    ctr_drbg_save_CPPFLAGS="$CPPFLAGS"
+    # As the library compiles, less the -include of .build_params, which
+    # make generates.
+    CFLAGS="`echo "$AM_CFLAGS" | sed 's|-include \./\.build_params||'` $CFLAGS"
+    CPPFLAGS="$AM_CPPFLAGS $CPPFLAGS -DBUILDING_WOLFSSL -I$srcdir -I."
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+        #include <wolfssl/wolfcrypt/settings.h>
+        #if !defined(WOLFSSL_DRBG_CTR) || defined(WOLFSSL_DRBG_CTR_AES128) || \
+            defined(WOLFSSL_DRBG_CTR_AES256) || defined(WOLFSSL_AES_256) || \
+            !defined(WOLFSSL_AES_128)
+            #error "no AES-128 fallback"
+        #endif
+        ]], [[]])],
+        [CTR_DRBG_AES128_FALLBACK=yes])
+    CFLAGS="$ctr_drbg_save_CFLAGS"
+    CPPFLAGS="$ctr_drbg_save_CPPFLAGS"
+    if test "$CTR_DRBG_AES128_FALLBACK" = "yes"
+    then
+        AC_MSG_WARN([--enable-ctr-drbg: AES-256 is not compiled in, so CTR_DRBG uses AES-128: every default WC_RNG gets 128-bit security strength, below the 256 bits of the Hash DRBGs.])
+    fi
+fi
+
 # FINAL
 AC_CONFIG_FILES([stamp-h], [echo timestamp > stamp-h])
 AC_CONFIG_FILES([Makefile
@@ -15571,6 +15689,18 @@ echo "   * XCHACHA:                    $ENABLED_XCHACHA"
 echo "   * Hash DRBG:                  $ENABLED_HASHDRBG"
 echo "   * SHA-256 Hash DRBG:          $ENABLED_SHA256_DRBG"
 echo "   * SHA-512 Hash DRBG:          $ENABLED_SHA512_DRBG"
+case "$ENABLED_CTR_DRBG" in
+    yes)        if test "$CTR_DRBG_AES128_FALLBACK" = "yes"
+                then
+                    CTR_DRBG_SUMMARY="yes (AES-128, 128-bit security strength: AES-256 is not compiled in)"
+                else
+                    CTR_DRBG_SUMMARY="yes (AES-256, 256-bit security strength; AES-128 only if AES-256 is not compiled in)"
+                fi ;;
+    aes256)     CTR_DRBG_SUMMARY="aes256 (AES-256, 256-bit security strength)" ;;
+    aes128)     CTR_DRBG_SUMMARY="aes128 (AES-128, 128-bit security strength)" ;;
+    *)          CTR_DRBG_SUMMARY="$ENABLED_CTR_DRBG" ;;
+esac
+echo "   * CTR DRBG (AES):             $CTR_DRBG_SUMMARY"
 echo "   * RNG lock:                   $ENABLED_RNG_AUTOLOCK"
 echo "   * RNG lock on by default:     $ENABLED_RNG_AUTOLOCK_DEFAULT"
 echo "   * RNG fork handlers:          $ENABLED_RNG_AUTOFORK"

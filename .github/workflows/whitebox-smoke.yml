@@ -17,6 +17,12 @@ name: White-box Smoke
 #
 # test_wolfentropy_whitebox.c latch vectors skip under --enable-all (wolfEntropy
 # off); wolfentropy-latch below builds thread,nofallback and requires them to run.
+#
+# ctr-drbg-alloc below is another exception: --enable-all has no CTR_DRBG, so
+# it builds one for test_random_ctr_fault_whitebox and requires that it pass
+# (WB_ONLY). Its two builds between them compile every allocation behind a
+# CTR_DRBG WC_RNG: the KAT state with WOLFSSL_SMALL_STACK, the health-test
+# scratch state with WOLFSSL_SMALL_STACK_CACHE.
 
 on:
   push:
@@ -135,3 +141,46 @@ jobs:
                    "$work/wb.log"; then
             echo "latch vectors did not run - configuration regressed"; exit 1
           fi
+
+  ctr-drbg-alloc:
+    name: CTR_DRBG allocation failures (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    # Room for the apt setup's worst case against a slow mirror.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: smallstack
+            config: --enable-smallstack
+          - name: smallstackcache
+            config: --enable-smallstackcache
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: autoconf automake libtool
+          ghcr-debs-tag: ubuntu-24.04-minimal
+
+      - name: Configure and build
+        run: |
+          ./autogen.sh
+          ./configure --enable-cryptonly --enable-ctr-drbg \
+                      ${{ matrix.config }} \
+                      --enable-static --disable-shared \
+                      CPPFLAGS=-DWOLFSSL_TEST_STATIC_BUILD
+          make -j"$(nproc)"
+          # Without CTR_DRBG the white-box builds a stub that passes
+          # having tested nothing.
+          if ! grep -q '^#define WOLFSSL_DRBG_CTR$' wolfssl/options.h; then
+            echo "::error::--enable-ctr-drbg did not define WOLFSSL_DRBG_CTR"
+            exit 1
+          fi
+
+      - name: Run the CTR_DRBG allocation-failure white-box
+        env:
+          CC: gcc
+          WB_ONLY: test_random_ctr_fault_whitebox
+        run: ./tests/unit-mcdc/run-whitebox-smoke.sh .

@@ -1171,7 +1171,7 @@ endif()
 # "default" is blanked below to keep the #cmakedefine in options.h.in from
 # seeing a true value when neither macro is emitted.
 set(WOLFSSL_AES_TOUCH_LINES "default" CACHE STRING
-    "Touch every AES table cache line per lookup for cache-timing resistance, one of default/yes/no (default: aes.c decides, on for RISC-V)")
+    "Touch every AES table cache line per lookup for cache-timing resistance, one of default/yes/no (default: on for RISC-V, and with WOLFSSL_CTR_DRBG for the C table AES)")
 set_property(CACHE WOLFSSL_AES_TOUCH_LINES PROPERTY STRINGS "default;yes;no")
 if(WOLFSSL_AES_TOUCH_LINES STREQUAL "yes")
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_AES_TOUCH_LINES")
@@ -1750,10 +1750,40 @@ if(WOLFSSL_AESGCMSIV)
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_AESGCM_SIV")
 endif()
 
+# AES CTR_DRBG (SP 800-90A) -- compile-time alternative to the Hash DRBGs.
+# When enabled it is the default DRBG.  "yes" uses AES-256, the 256-bit
+# strength of the Hash DRBGs (AES-128 only if AES-256 is not compiled in);
+# aes128 opts in to the faster AES-128 at 128-bit strength.
+# add_option() would turn any other value into yes or no by CMake's if()
+# rules (AES128 to no, 128 to yes), so reject it, as configure does.
+if(DEFINED WOLFSSL_CTR_DRBG)
+    string(TOLOWER "${WOLFSSL_CTR_DRBG}" _wolfssl_ctr_drbg)
+    if(NOT WOLFSSL_CTR_DRBG MATCHES "^(aes128|aes256)$" AND
+       NOT _wolfssl_ctr_drbg MATCHES "^(yes|no|on|off|true|false|1|0)$")
+        message(FATAL_ERROR "Invalid WOLFSSL_CTR_DRBG value '${WOLFSSL_CTR_DRBG}': use yes, no, aes128 or aes256.")
+    endif()
+endif()
+add_option("WOLFSSL_CTR_DRBG"
+    "Enable AES CTR_DRBG as the default DRBG: yes (= aes256, 256-bit security strength), aes256, or aes128 (faster, 128-bit strength) (default: disabled)"
+    "no" "yes;no;aes128;aes256")
+
 # AES-CTR
 add_option("WOLFSSL_AESCTR"
     "Enable wolfSSL AES-CTR support (default: disabled)"
     "no" "yes;no")
+
+if(NOT WOLFSSL_CTR_DRBG STREQUAL "no")
+    # CTR_DRBG output generation and Update use AES-CTR, the fastest path,
+    # unless WOLFSSL_AESCTR=no was given explicitly: CTR_DRBG then builds its
+    # keystream a block at a time (AES-direct, ECB or CBC).
+    # Not with WOLFSSL_AES=no either, so that the CTR_DRBG check, not
+    # AES-CTR's, reports the missing AES.
+    wolfssl_option_user_off(WOLFSSL_AESCTR _wolfssl_no_aesctr)
+    wolfssl_option_user_off(WOLFSSL_AES _wolfssl_no_aes)
+    if(NOT _wolfssl_no_aesctr AND NOT _wolfssl_no_aes)
+        override_cache(WOLFSSL_AESCTR "yes")
+    endif()
+endif()
 
 if(WOLFSSL_OPENVPN OR
    WOLFSSL_LIBSSH2 OR
@@ -2796,6 +2826,32 @@ else()
         override_cache(WOLFSSL_HASH_DRBG "yes")
     else()
         list(APPEND WOLFSSL_DEFINITIONS "-DWC_NO_HASHDRBG")
+    endif()
+endif()
+
+# CTR_DRBG shares the DRBG framework (HAVE_HASHDRBG).
+if(NOT WOLFSSL_CTR_DRBG STREQUAL "no")
+    if(NOT WOLFSSL_HASH_DRBG)
+        message(FATAL_ERROR "WOLFSSL_CTR_DRBG needs the DRBG framework: do not disable WOLFSSL_HASH_DRBG.")
+    endif()
+    if(WOLFSSL_FIPS)
+        message(FATAL_ERROR "WOLFSSL_CTR_DRBG is not part of any FIPS module.")
+    endif()
+    if(NOT WOLFSSL_AES)
+        message(FATAL_ERROR "WOLFSSL_CTR_DRBG requires AES.")
+    endif()
+    if(NOT WOLFSSL_AESCBC)
+        message(FATAL_ERROR "WOLFSSL_CTR_DRBG requires AES-CBC (its derivation function).")
+    endif()
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_DRBG_CTR")
+    if(WOLFSSL_AES_TOUCH_LINES STREQUAL "")
+        message(STATUS "CTR_DRBG turns on AES touch-lines for the C table AES (not bitsliced; 32-bit Arm asm without the crypto extensions is moved to the C table AES; the RISC-V, PowerPC and other Arm table asm is not hardened), for all AES in the build: much slower table AES (about 25x on x86_64), hardware AES unaffected. WOLFSSL_AES_TOUCH_LINES=no opts out.")
+    endif()
+    if(WOLFSSL_CTR_DRBG STREQUAL "aes128")
+        message(WARNING "WOLFSSL_CTR_DRBG=aes128: every default WC_RNG gets 128-bit security strength, below the 256 bits of the Hash DRBGs.")
+        list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_DRBG_CTR_AES128")
+    elseif(WOLFSSL_CTR_DRBG STREQUAL "aes256")
+        list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_DRBG_CTR_AES256")
     endif()
 endif()
 
@@ -5283,6 +5339,39 @@ foreach(DEF IN LISTS WOLFSSL_DEFINITIONS)
         # message("set(${CMAKE_MATCH_2} 1)")
     endif()
 endforeach()
+
+# WOLFSSL_CTR_DRBG=yes takes AES-256 when it is compiled in, and AES-128
+# otherwise (random.h).  Whether AES-256 is compiled in is decided by the
+# preprocessor (NO_AES_256, AES_MAX_KEY_SIZE), so ask it, with the final
+# definitions.  The probe compiles only when the fallback is taken: a build
+# the probe cannot compile at all gets no warning rather than a wrong one.
+if(WOLFSSL_CTR_DRBG STREQUAL "yes" AND NOT WOLFSSL_USER_SETTINGS)
+    set(CTR_DRBG_SAVED_DEFINITIONS "${CMAKE_REQUIRED_DEFINITIONS}")
+    set(CTR_DRBG_SAVED_INCLUDES "${CMAKE_REQUIRED_INCLUDES}")
+    set(CMAKE_REQUIRED_DEFINITIONS ${WOLFSSL_DEFINITIONS} -DBUILDING_WOLFSSL)
+    set(CMAKE_REQUIRED_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})
+    # not cached: the definitions can change between runs
+    unset(WOLFSSL_CTR_DRBG_AES128_FALLBACK CACHE)
+    check_c_source_compiles("
+        #include <wolfssl/wolfcrypt/settings.h>
+        #if !defined(WOLFSSL_DRBG_CTR) || !defined(WOLFSSL_AES_128)
+            #error no CTR_DRBG with AES-128
+        #endif
+        #if defined(WOLFSSL_DRBG_CTR_AES128) || defined(WOLFSSL_DRBG_CTR_AES256)
+            #error key size chosen
+        #endif
+        #ifdef WOLFSSL_AES_256
+            #error AES-256 is compiled in
+        #endif
+        int main(void) { return 0; }
+        " WOLFSSL_CTR_DRBG_AES128_FALLBACK)
+    set(CMAKE_REQUIRED_DEFINITIONS "${CTR_DRBG_SAVED_DEFINITIONS}")
+    set(CMAKE_REQUIRED_INCLUDES "${CTR_DRBG_SAVED_INCLUDES}")
+    if(WOLFSSL_CTR_DRBG_AES128_FALLBACK)
+        message(WARNING "WOLFSSL_CTR_DRBG=yes: AES-256 is not compiled in, so CTR_DRBG uses AES-128: every default WC_RNG gets 128-bit security strength, below the 256 bits of the Hash DRBGs.")
+    endif()
+    unset(WOLFSSL_CTR_DRBG_AES128_FALLBACK CACHE)
+endif()
 
 # If new build options are added please update the cmake/options.h.in
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/options.h.in ${OPTION_FILE})

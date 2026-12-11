@@ -60,6 +60,7 @@ affects the API variant's own coverage row.
 | file | target source | reaches |
 |---|---|---|
 | `test_aes_whitebox.c` | `wolfcrypt/src/aes.c` | `GHASH` / `GHASH_UPDATE` internal `ptr != NULL` guards (Class 1, 13 conds) and `_AesNew_common` cross-argument `BAD_FUNC_ARG` checks (Class 2, 6 conds) |
+| `test_random_ctr_fault_whitebox.c` | `wolfcrypt/src/random.c` | Every allocation failure behind a CTR_DRBG `WC_RNG` (`_InitRng`) and `wc_RNG_HealthTest_CTR_ex`, each checked for no leak, no double free and no pointer left for `wc_FreeRng`. Needs a `WOLFSSL_DRBG_CTR` build (it skips without one); the smoke workflow runs it with `WOLFSSL_SMALL_STACK` and with `WOLFSSL_SMALL_STACK_CACHE` |
 
 ### `test_aes_whitebox.c` - what it deliberately does **not** cover
 
