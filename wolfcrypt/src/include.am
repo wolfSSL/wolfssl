@@ -206,11 +206,20 @@ EXTRA_DIST += wolfcrypt/src/port/ti/ti-aes.c \
 # 128 KiB MAX_ARG_STRLEN limit on automake's distdir-am command line.
 # List individual files here for the new-file include.am detector.
 S32K3_HSE_DIST_FILES = \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_aes.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_aes_api.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_cmac.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_cmac_api.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_cryptocb.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_dma.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_hash.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_hash_api.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_keystore.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_keystore_api.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_mu_mt.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_mu_st.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_provision.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_rng.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_rng_api.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_util.c
