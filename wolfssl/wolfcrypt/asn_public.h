@@ -765,6 +765,13 @@ WOLFSSL_API int wc_MakeCRL_ex(const byte* issuerDer, word32 issuerSz,
                   struct RevokedCert* certs, const byte* crlNumber,
                   word32 crlNumberSz, int sigType, int version,
                   byte* output, word32 outputSz);
+WOLFSSL_API int wc_MakeCRL_ex2(const byte* issuerDer, word32 issuerSz,
+                  const byte* lastDate, byte lastDateFmt,
+                  const byte* nextDate, byte nextDateFmt,
+                  struct RevokedCert* certs, const byte* crlNumber,
+                  word32 crlNumberSz, const byte* authKeyId,
+                  word32 authKeyIdSz, int sigType, int version,
+                  byte* output, word32 outputSz);
 WOLFSSL_API int wc_SignCRL_ex(const byte* tbsBuf, int tbsSz, int sType,
                   byte* buf, word32 bufSz,
                   RsaKey* rsaKey, ecc_key* eccKey, WC_RNG* rng);

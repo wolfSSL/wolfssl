@@ -9365,3 +9365,158 @@ int test_dual_alg_alt_sig_pending_msg(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* Reason code and authority key id in a generated CRL. */
+int test_wc_MakeCRL_ex2(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_ASN) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_RSA) && !defined(NO_SHA256)
+    static const struct {
+        int reason;
+        int version;
+        int encoded;        /* 1 when encoded, 0 when left out, -1 on error */
+    } reasons[] = {
+        { -1, 2, 0 }, { 0, 2, 0 }, { 1, 2, 1 }, { 6, 2, 1 }, { 10, 2, 1 },
+        { 1, 1, 0 }, { 7, 2, -1 }, { 11, 2, -1 }, { -2, 2, -1 }
+    };
+    static const byte reasonExt[] = {
+        0x30, 0x0c, 0x30, 0x0a, 0x06, 0x03, 0x55, 0x1d, 0x15,
+        0x04, 0x03, 0x0a, 0x01
+    };
+    static const byte akidExt[] = {
+        0x30, 0x1f, 0x06, 0x03, 0x55, 0x1d, 0x23, 0x04, 0x18, 0x30, 0x16,
+        0x80, 0x14
+    };
+    static const byte crlNumExt[] = {
+        0x30, 0x0a, 0x06, 0x03, 0x55, 0x1d, 0x14, 0x04, 0x03, 0x02, 0x01, 0x05
+    };
+    /* Sizes are used without a pointer, and the other way around. */
+    static const struct {
+        int num;
+        word32 numSz;
+        int akid;
+        word32 akidSz;
+        int numEncoded;
+        int akidEncoded;
+    } exts[] = {
+        { 1, 1, 1, 20, 1, 1 },
+        { 0, 1, 1, 20, 0, 1 },
+        { 1, 0, 1, 20, 0, 1 },
+        { 1, 1, 0, 20, 1, 0 },
+        { 1, 1, 1, 0, 1, 0 },
+        { 0, 0, 0, 0, 0, 0 }
+    };
+    const byte issuer[] = { 0x30, 0x00 };       /* empty Name */
+    const byte thisUpdate[] = "260101000000Z";  /* Jan 1, 2026 */
+    const byte nextUpdate[] = "350101000000Z";  /* Jan 1, 2035 */
+    const byte crlNum[] = { 0x05 };
+    byte keyId[20];
+    byte tbs[256];
+    RevokedCert rc;
+    int plainSz = 0;
+    int tbsSz = 0;
+    int i;
+    word32 idx;
+
+    XMEMSET(keyId, 0xa5, sizeof(keyId));
+    XMEMSET(&rc, 0, sizeof(rc));
+    rc.serialNumber[0] = 0x42;
+    rc.serialSz = 1;
+    XMEMCPY(rc.revDate, thisUpdate, sizeof(thisUpdate) - 1);
+    rc.revDateFormat = ASN_UTC_TIME;
+
+    /* Without CRL extensions the reason code ends the TBS. */
+    for (i = 0; i < (int)(sizeof(reasons) / sizeof(*reasons)); i++) {
+        rc.reasonCode = -1;
+        ExpectIntGT(plainSz = wc_MakeCRL_ex(issuer, (word32)sizeof(issuer),
+            thisUpdate, ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, NULL, 0,
+            CTC_SHA256wRSA, reasons[i].version, NULL, 0), 0);
+        rc.reasonCode = reasons[i].reason;
+        tbsSz = wc_MakeCRL_ex(issuer, (word32)sizeof(issuer), thisUpdate,
+            ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, NULL, 0,
+            CTC_SHA256wRSA, reasons[i].version, tbs, (word32)sizeof(tbs));
+        if (reasons[i].encoded < 0) {
+            ExpectIntEQ(tbsSz, WC_NO_ERR_TRACE(ASN_PARSE_E));
+        }
+        else if (reasons[i].encoded == 0) {
+            ExpectIntEQ(tbsSz, plainSz);
+        }
+        else {
+            ExpectIntEQ(tbsSz, plainSz + (int)sizeof(reasonExt) + 1);
+            if (EXPECT_SUCCESS()) {
+                ExpectBufEQ(tbs + tbsSz - 1 - sizeof(reasonExt), reasonExt,
+                    sizeof(reasonExt));
+                ExpectIntEQ(tbs[tbsSz - 1], reasons[i].reason);
+            }
+        }
+    }
+
+    /* The CRL number then the authority key id end the TBS. */
+    rc.reasonCode = 1;
+    for (i = 0; i < (int)(sizeof(exts) / sizeof(*exts)); i++) {
+        ExpectIntGT(tbsSz = wc_MakeCRL_ex2(issuer, (word32)sizeof(issuer),
+            thisUpdate, ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc,
+            exts[i].num ? crlNum : NULL, exts[i].numSz,
+            exts[i].akid ? keyId : NULL, exts[i].akidSz, CTC_SHA256wRSA, 2,
+            NULL, 0), 0);
+        ExpectIntEQ(wc_MakeCRL_ex2(issuer, (word32)sizeof(issuer),
+            thisUpdate, ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc,
+            exts[i].num ? crlNum : NULL, exts[i].numSz,
+            exts[i].akid ? keyId : NULL, exts[i].akidSz, CTC_SHA256wRSA, 2,
+            tbs, (word32)tbsSz - 1), WC_NO_ERR_TRACE(BUFFER_E));
+        ExpectIntEQ(wc_MakeCRL_ex2(issuer, (word32)sizeof(issuer),
+            thisUpdate, ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc,
+            exts[i].num ? crlNum : NULL, exts[i].numSz,
+            exts[i].akid ? keyId : NULL, exts[i].akidSz, CTC_SHA256wRSA, 2,
+            tbs, (word32)sizeof(tbs)), tbsSz);
+        if (EXPECT_SUCCESS()) {
+            idx = (word32)tbsSz;
+            if (exts[i].akidEncoded) {
+                idx -= (word32)sizeof(keyId);
+                ExpectBufEQ(tbs + idx, keyId, sizeof(keyId));
+                idx -= (word32)sizeof(akidExt);
+                ExpectBufEQ(tbs + idx, akidExt, sizeof(akidExt));
+            }
+            if (exts[i].numEncoded) {
+                idx -= (word32)sizeof(crlNumExt);
+                ExpectBufEQ(tbs + idx, crlNumExt, sizeof(crlNumExt));
+            }
+            if (!exts[i].akidEncoded && !exts[i].numEncoded) {
+                ExpectIntEQ(tbs[idx - 1], rc.reasonCode);
+            }
+        }
+    }
+
+    /* A v1 CRL has no extensions. */
+    ExpectIntGT(plainSz = wc_MakeCRL_ex(issuer, (word32)sizeof(issuer),
+        thisUpdate, ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, NULL, 0,
+        CTC_SHA256wRSA, 1, NULL, 0), 0);
+    ExpectIntEQ(wc_MakeCRL_ex2(issuer, (word32)sizeof(issuer), thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), keyId, (word32)sizeof(keyId), CTC_SHA256wRSA,
+        1, NULL, 0), plainSz);
+
+    /* Sizes that could overflow the encoded length. */
+    ExpectIntGT(wc_MakeCRL_ex2(issuer, (word32)sizeof(issuer), thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, NULL, 0, keyId, 0xffff,
+        CTC_SHA256wRSA, 2, NULL, 0), 0);
+    ExpectIntEQ(wc_MakeCRL_ex2(issuer, (word32)sizeof(issuer), thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, NULL, 0, keyId, 0x10000,
+        CTC_SHA256wRSA, 2, NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_MakeCRL_ex2(issuer, (word32)sizeof(issuer), thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, NULL, 0, keyId,
+        0xffffffffU, CTC_SHA256wRSA, 2, NULL, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntGT(wc_MakeCRL_ex2(issuer, 0xffff, thisUpdate, ASN_UTC_TIME,
+        nextUpdate, ASN_UTC_TIME, &rc, NULL, 0, keyId, (word32)sizeof(keyId),
+        CTC_SHA256wRSA, 2, NULL, 0), 0);
+    ExpectIntEQ(wc_MakeCRL_ex2(issuer, 0x10000, thisUpdate, ASN_UTC_TIME,
+        nextUpdate, ASN_UTC_TIME, &rc, NULL, 0, keyId, (word32)sizeof(keyId),
+        CTC_SHA256wRSA, 2, NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_MakeCRL_ex2(issuer, 0xffffffffU, thisUpdate, ASN_UTC_TIME,
+        nextUpdate, ASN_UTC_TIME, &rc, NULL, 0, keyId, (word32)sizeof(keyId),
+        CTC_SHA256wRSA, 2, NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
+    return EXPECT_RESULT();
+}
