@@ -4929,6 +4929,9 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx,
     #endif /* WOLFSSL_DTLS13 */
             ret = HashOutput(ssl, output, (int)idx, 0);
 
+        /* A pending transcript hash cannot be resumed. */
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
+            ret = BAD_STATE_E;
         if (ret != 0)
             return ret;
         *step = PSK_BINDER_STEP_HASHED;
@@ -4994,6 +4997,8 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx,
 
         /* Hash binders to complete the hash of the ClientHello. */
         ret = HashRaw(ssl, output + idx, len);
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
+            ret = BAD_STATE_E;
         if (ret < 0)
             return ret;
         *step = PSK_BINDER_STEP_WRITTEN;
@@ -5666,6 +5671,9 @@ int SendTls13ClientHello(WOLFSSL* ssl)
             /* compute the outer hash */
             ret = HashOutput(ssl, args->output, (int)args->idx, 0);
         }
+        /* A pending transcript hash cannot be resumed. */
+        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
+            ret = BAD_STATE_E;
     }
     if (ret != 0)
         return ret;
