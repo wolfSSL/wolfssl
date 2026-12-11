@@ -6345,51 +6345,27 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     }
     else
 #endif /* WOLFSSL_TLS13_MIDDLEBOX_COMPAT */
-#if defined(WOLFSSL_QUIC) || defined(WOLFSSL_DTLS13)
-    if (0
-#ifdef WOLFSSL_QUIC
-        || WOLFSSL_IS_QUIC(ssl)
-#endif
+    {
 #ifdef WOLFSSL_DTLS13
-        || ssl->options.dtls
-#endif
-    ) {
-        /* RFC 9147 Section 5 / RFC 9001 Section 8.4: DTLS 1.3 and QUIC
-         * ServerHello must have empty legacy_session_id_echo. */
-        int requireEmptyEcho = 1;
+        if (ssl->options.dtls) {
+            /* RFC 9147 requires an empty echo. Older wolfSSL peers can echo
+             * the original ID when legacy compatibility is enabled. */
 #ifdef WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID
-        /* Compat: a wolfSSL <= 5.9.0 DTLS 1.3 server echoes the client's
-         * legacy_session_id back instead of omitting it. */
-        if (ssl->options.dtls)
-            requireEmptyEcho = 0;
+            if (args->sessIdSz == 0)
 #endif
-        if (requireEmptyEcho && args->sessIdSz != 0) {
-            WOLFSSL_MSG("args->sessIdSz != 0");
-            WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
-            return INVALID_PARAMETER;
+                sentIdSz = 0;
         }
-#ifdef WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID
-        /* An echoing wolfSSL <= 5.9.0 server must still send back what was
-         * sent (RFC 8446 Section 4.1.3), so don't accept an arbitrary value.
-         * An empty echo is the compliant server case and stays acceptable. */
-        if (!requireEmptyEcho && args->sessIdSz != 0 &&
-                (args->sessIdSz != sentIdSz ||
-                 XMEMCMP(ssl->session->sessionID, args->sessId,
-                         args->sessIdSz) != 0)) {
+#endif
+#ifdef WOLFSSL_QUIC
+        if (WOLFSSL_IS_QUIC(ssl))
+            sentIdSz = 0;
+#endif
+        if (args->sessIdSz != sentIdSz || (sentIdSz > 0 &&
+                XMEMCMP(ssl->session->sessionID, args->sessId, sentIdSz) != 0)) {
             WOLFSSL_MSG("Server sent different session id");
             WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
             return INVALID_PARAMETER;
         }
-#endif
-    }
-    else
-#endif /* WOLFSSL_QUIC || WOLFSSL_DTLS13 */
-    if (args->sessIdSz != sentIdSz || (args->sessIdSz > 0 &&
-        XMEMCMP(ssl->session->sessionID, args->sessId, args->sessIdSz) != 0))
-    {
-        WOLFSSL_MSG("Server sent different session id");
-        WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
-        return INVALID_PARAMETER;
     }
 
     ret = SetCipherSpecs(ssl);
@@ -8377,34 +8353,22 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif /* WOLFSSL_DTLS13 */
 
     if (!ssl->options.dtls) {
+        /* A higher major falls back to TLS 1.2. For major 3, RFC 8446
+         * permits rejecting a legacy_version of TLS 1.3 or later. */
+        if (args->pv.major > SSLv3_MAJOR || args->pv.minor >= TLSv1_3_MINOR) {
 #ifndef WOLFSSL_ALLOW_BAD_TLS_LEGACY_VERSION
-        /* Check for TLS 1.3 version (0x0304) in legacy version field. RFC 8446
-         * Section 4.2.1 allows this action:
-         *
-         * "Servers MAY abort the handshake upon receiving a ClientHello with
-         * legacy_version 0x0304 or later."
-         *
-         * Note that if WOLFSSL_ALLOW_BAD_TLS_LEGACY_VERSION is defined then the
-         * semantics of RFC 5246 Appendix E will be followed. A ServerHello with
-         * version 1.2 will be sent. The same is true if TLS 1.3 is not enabled.
-         */
-        if (args->pv.major == SSLv3_MAJOR && args->pv.minor >= TLSv1_3_MINOR) {
-            WOLFSSL_MSG("Legacy version field is TLS 1.3 or later. Aborting.");
-            ERROR_OUT(VERSION_ERROR, exit_dch);
-        }
-#endif /* WOLFSSL_ALLOW_BAD_TLS_LEGACY_VERSION */
-
-        /* Legacy protocol version cannot negotiate TLS 1.3 or higher. */
-        if (args->pv.major > SSLv3_MAJOR || (args->pv.major == SSLv3_MAJOR &&
-                                             args->pv.minor >= TLSv1_3_MINOR)) {
+            if (args->pv.major == SSLv3_MAJOR) {
+                WOLFSSL_MSG("Legacy version field is TLS 1.3 or later. Aborting.");
+                ERROR_OUT(VERSION_ERROR, exit_dch);
+            }
+#endif
             args->pv.major = SSLv3_MAJOR;
             args->pv.minor = TLSv1_2_MINOR;
             wantDowngrade = 1;
             ssl->version.minor = args->pv.minor;
         }
         /* Legacy version must be [ SSLv3_MAJOR, TLSv1_2_MINOR ] for TLS v1.3 */
-        else if (args->pv.major == SSLv3_MAJOR &&
-                 args->pv.minor < TLSv1_2_MINOR) {
+        else if (args->pv.minor < TLSv1_2_MINOR) {
             wantDowngrade = 1;
             ssl->version.minor = args->pv.minor;
         }
@@ -8510,10 +8474,8 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #ifdef WOLFSSL_DTLS13
     /* legacy_cookie */
     if (ssl->options.dtls) {
-        word32 rel = args->idx - args->begin;
         byte cookieLen;
-        if (rel > helloSz || helloSz - rel < OPAQUE8_LEN)
-            ERROR_OUT(BUFFER_ERROR, exit_dch);
+        /* DoTls13SupportedVersions validated the cookie length field. */
         /* https://www.rfc-editor.org/rfc/rfc9147.html#section-5.3 */
         cookieLen = input[args->idx++];
         if (cookieLen != 0) {
@@ -8961,7 +8923,7 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             if (ssl->options.dtls) {
 #ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME
                 /* We can skip cookie on resumption */
-                if (!ssl->options.dtls || !ssl->options.dtls13NoHrrOnResume ||
+                if (!ssl->options.dtls13NoHrrOnResume ||
                         !args->usingPSK)
 #endif
                     ERROR_OUT(BAD_HELLO, exit_dch);
@@ -11266,7 +11228,7 @@ static int SendTls13Certificate(WOLFSSL* ssl)
                 fragSz -= l;
                 offset += l;
 
-                if (extIdx != 0 && extIdx < MAX_CERT_EXTENSIONS &&
+                if (extIdx != 0 &&
                     ssl->buffers.certExts[extIdx] != NULL &&
                                 offset == entrySz) {
                     FreeDer(&ssl->buffers.certExts[extIdx]);
@@ -14135,8 +14097,11 @@ int DoTls13Finished(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 
     if (sniff == NO_SNIFF) {
         /* Actually check verify data. */
-        if (size > WC_MAX_DIGEST_SIZE ||
-                ConstantCompare(input + *inOutIdx, mac, size) != 0){
+        if (
+#ifdef WC_HASH_CUSTOM_MAX_DIGEST_SIZE
+            size > sizeof(mac) ||
+#endif
+            ConstantCompare(input + *inOutIdx, mac, size) != 0) {
             WOLFSSL_MSG("Verify finished error on hashes");
             SendAlert(ssl, alert_fatal, decrypt_error);
             WOLFSSL_ERROR_VERBOSE(VERIFY_FINISHED_ERROR);
