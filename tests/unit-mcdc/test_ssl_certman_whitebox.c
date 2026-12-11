@@ -169,11 +169,12 @@ static int wb_certman_alloc_errors(WOLFSSL_CERT_MANAGER* cm)
         wolfSSL_CertManagerUnloadCAs(cm) != WOLFSSL_SUCCESS)
         failed = 1;
 
-#ifdef PERSIST_CERT_CACHE
+#if defined(PERSIST_CERT_CACHE) && !defined(NO_TLS)
     /* Fail each allocation inside restore. MakeSigner() returning NULL,
-     * and a signer freed after a later allocation fails, are in this sweep. */
+     * and a signer freed after a later allocation fails, are in this sweep.
+     * wolfSSLv23_method() is available in a client-off build. */
     {
-        WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+        WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_method());
         byte* cache = NULL;
         int cacheSz;
         int used = 0;
@@ -197,7 +198,7 @@ static int wb_certman_alloc_errors(WOLFSSL_CERT_MANAGER* cm)
         if (cache != NULL && failed == 0) {
             mcdc_fa_install();
             for (n = 1; n <= 24; n++) {
-                WOLFSSL_CTX* dst = wolfSSL_CTX_new(wolfSSLv23_client_method());
+                WOLFSSL_CTX* dst = wolfSSL_CTX_new(wolfSSLv23_method());
                 int ret;
 
                 g_checks++;
@@ -214,7 +215,7 @@ static int wb_certman_alloc_errors(WOLFSSL_CERT_MANAGER* cm)
             }
             mcdc_fa_restore();
             {
-                WOLFSSL_CTX* dst = wolfSSL_CTX_new(wolfSSLv23_client_method());
+                WOLFSSL_CTX* dst = wolfSSL_CTX_new(wolfSSLv23_method());
 
                 g_checks++;
                 if (dst == NULL || wolfSSL_CTX_memrestore_cert_cache(dst,
