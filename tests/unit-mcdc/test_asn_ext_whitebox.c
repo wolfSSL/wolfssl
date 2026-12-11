@@ -2504,20 +2504,20 @@ static void wb_decode_cert_internal(void)
         int ret, crit, badDate;
 
         /* notBefore UTCTime content at DER offset 187 (asn1parse: "185:
-         * ... l=13 ... UTCTIME :260611214429Z", hl=2 -> content at
+         * ... l=13 ... UTCTIME :261211171916Z", hl=2 -> content at
          * 185+2=187), 13 bytes. Patch to a far-future date so
          * CheckDate(ASN_BEFORE) fails (not yet valid). UTCTime two-digit
          * years below 50 mean 20xx, so "49" is 2049. */
         XMEMCPY(beforeBad, orig, origSz);
-        WB_CHECK(XMEMCMP(beforeBad + 187, "260611214429Z", 13) == 0,
+        WB_CHECK(XMEMCMP(beforeBad + 187, "261211171916Z", 13) == 0,
                 "sanity: notBefore bytes at expected offset");
         XMEMCPY(beforeBad + 187, "490101000000Z", 13);
 
         /* notAfter UTCTime content at DER offset 202 (asn1parse: "200:
-         * ... l=13 ... UTCTIME :290307214429Z" -> 200+2=202). Patch to a
+         * ... l=13 ... UTCTIME :290906171916Z" -> 200+2=202). Patch to a
          * long-past date so CheckDate(ASN_AFTER) fails (expired). */
         XMEMCPY(afterBad, orig, origSz);
-        WB_CHECK(XMEMCMP(afterBad + 202, "290307214429Z", 13) == 0,
+        WB_CHECK(XMEMCMP(afterBad + 202, "290906171916Z", 13) == 0,
                 "sanity: notAfter bytes at expected offset");
         XMEMCPY(afterBad + 202, "180101000000Z", 13);
 
