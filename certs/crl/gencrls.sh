@@ -390,4 +390,40 @@ mv tmp extra-crls/akid_zero_octets.pem
 rm -f akid.cnf akid-ca.pem
 cp blank.index.txt demoCA/index.txt
 
+# v1 CRLs without a CRL number, ordered by thisUpdate when loaded.
+# -crl_lastupdate and -crl_nextupdate need OpenSSL 3.0 or later.
+echo "Step 42 CRLs without a CRL number"
+cat > nonum.cnf <<'EOF'
+[ ca ]
+default_ca = CA_default
+[ CA_default ]
+database = ./demoCA/index.txt
+default_md = sha256
+EOF
+openssl ca -config nonum.cnf -gencrl -keyfile ../ca-key.pem \
+    -cert ../ca-cert.pem -crl_lastupdate 19990101000000Z \
+    -crl_nextupdate 20491231235959Z -out extra-crls/crl_nonum_1999.pem
+check_result $?
+openssl ca -config nonum.cnf -revoke ../server-cert.pem \
+    -keyfile ../ca-key.pem -cert ../ca-cert.pem
+check_result $?
+openssl ca -config nonum.cnf -gencrl -keyfile ../ca-key.pem \
+    -cert ../ca-cert.pem -crl_lastupdate 20400101000000Z \
+    -crl_nextupdate 20491231235959Z -out extra-crls/crl_nonum_new.pem
+check_result $?
+openssl ca -config nonum.cnf -gencrl -keyfile ../ca-key.pem \
+    -cert ../ca-cert.pem -crl_lastupdate 20500101000000Z \
+    -crl_nextupdate 20510101000000Z -out extra-crls/crl_nonum_gt.pem
+check_result $?
+
+# metadata
+echo "Step 43"
+for f in 1999 new gt; do
+    openssl crl -in extra-crls/crl_nonum_$f.pem -text > tmp
+    check_result $?
+    mv tmp extra-crls/crl_nonum_$f.pem
+done
+rm -f nonum.cnf
+cp blank.index.txt demoCA/index.txt
+
 exit 0

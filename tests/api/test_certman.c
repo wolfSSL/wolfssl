@@ -4232,6 +4232,86 @@ int test_wolfSSL_CRL_unverified_no_evict(void)
     return EXPECT_RESULT();
 }
 
+int test_wolfSSL_CRL_no_number_update(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && defined(HAVE_CRL) && \
+    !defined(NO_RSA) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+    /* crl_nonum_* are v1 CRLs from ca-cert.pem with no CRL number. By
+     * thisUpdate: 1999 < crl.pem < new < gt. new and gt revoke
+     * server-cert.pem, crl.pem (number 2) and crl_reason.pem (1) too. */
+    const char* caCert = "./certs/ca-cert.pem";
+    const char* leaf = "./certs/server-cert.pem";
+    const char* crl1999 = "./certs/crl/extra-crls/crl_nonum_1999.pem";
+    const char* crlNew = "./certs/crl/extra-crls/crl_nonum_new.pem";
+    const char* crlGt = "./certs/crl/extra-crls/crl_nonum_gt.pem";
+    const char* crlNum2 = "./certs/crl/crl.pem";
+    const char* crlNum1 = "./certs/crl/crl_reason.pem";
+    const int pem = WOLFSSL_FILETYPE_PEM;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    /* Neither CRL has a number: the later thisUpdate wins. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, caCert, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+        WOLFSSL_SUCCESS);
+    /* UTCTime year 99 is 1999, so new (40) is the later one. */
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crl1999, pem),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, leaf, pem), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crlNew, pem),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, leaf, pem),
+        WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crlNew, pem),
+        WC_NO_ERR_TRACE(DUPE_ENTRY_E));
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crl1999, pem),
+        WC_NO_ERR_TRACE(DUPE_ENTRY_E));
+    /* GeneralizedTime 2050 is after UTCTime 2040. */
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crlGt, pem),
+        WOLFSSL_SUCCESS);
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* One CRL has a number and the other does not: the later thisUpdate
+     * wins whichever of the two has the number. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, caCert, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crl1999, pem),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crlNum2, pem),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crl1999, pem),
+        WC_NO_ERR_TRACE(DUPE_ENTRY_E));
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crlNew, pem),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crlNum2, pem),
+        WC_NO_ERR_TRACE(DUPE_ENTRY_E));
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, leaf, pem),
+        WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* Both CRLs have a number: the CRL number still decides. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, caCert, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crlNum2, pem),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, crlNum1, pem),
+        WC_NO_ERR_TRACE(DUPE_ENTRY_E));
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, leaf, pem), WOLFSSL_SUCCESS);
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_cert_critical_policy_constraints(void)
 {
     EXPECT_DECLS;

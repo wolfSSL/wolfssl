@@ -2205,7 +2205,7 @@ int wolfSSL_CertManagerGetCRLInfo(WOLFSSL_CERT_MANAGER* cm, CrlInfo* info,
 
 /* Set the callback to be called when a CRL entry has
  * been updated (new entry had the same issuer hash and
- * a newer CRL number).
+ * was newer by CRL number or, lacking one, thisUpdate).
  *
  * @param [in] cm  Certificate manager.
  * @param [in] cb  CRL update callback.

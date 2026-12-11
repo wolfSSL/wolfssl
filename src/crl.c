@@ -841,6 +841,8 @@ static void SetCrlInfo(CRL_Entry* entry, CrlInfo *info)
     info->crlNumberSet = entry->crlNumberSet;
     if (info->crlNumberSet)
         XMEMCPY(info->crlNumber, entry->crlNumber, sizeof(entry->crlNumber));
+    else
+        XMEMSET(info->crlNumber, 0, sizeof(info->crlNumber));
 }
 
 static void SetCrlInfoFromDecoded(DecodedCRL* entry, CrlInfo *info)
@@ -862,6 +864,8 @@ static void SetCrlInfoFromDecoded(DecodedCRL* entry, CrlInfo *info)
     info->crlNumberSet = entry->crlNumberSet;
     if (info->crlNumberSet)
         XMEMCPY(info->crlNumber, entry->crlNumber, sizeof(entry->crlNumber));
+    else
+        XMEMSET(info->crlNumber, 0, sizeof(info->crlNumber));
 }
 #endif
 
@@ -908,6 +912,65 @@ static int CompareCRLnumber(CRL_Entry* prev, CRL_Entry* curr)
     return ret;
 }
 
+/* Length of a CRL date written as YYYYMMDDHHMMSS */
+#define CRL_DATE_DIGITS (ASN_GENERALIZED_TIME_SIZE - 2)
+
+/* Write a UTCTime or GeneralizedTime date. */
+static int GetCRLdateDigits(const byte* date, byte format, byte* out)
+{
+    int ret = 0;
+    int i;
+
+    if (format == ASN_UTC_TIME) {
+        out[0] = (byte)((date[0] >= '5') ? '1' : '2');
+        out[1] = (byte)((date[0] >= '5') ? '9' : '0');
+        XMEMCPY(out + 2, date, ASN_UTC_TIME_SIZE - 2);
+    }
+    else if (format == ASN_GENERALIZED_TIME) {
+        XMEMCPY(out, date, CRL_DATE_DIGITS);
+    }
+    else {
+        ret = ASN_PARSE_E;
+    }
+
+    for (i = 0; (ret == 0) && (i < CRL_DATE_DIGITS); i++) {
+        if ((out[i] < '0') || (out[i] > '9')) {
+            ret = ASN_PARSE_E;
+        }
+    }
+
+    return ret;
+}
+
+/* Returns MP_GT, MP_EQ or MP_LT as newEntry's thisUpdate is later, equal or
+ * earlier than stored's, or ASN_PARSE_E if either date cannot be read. */
+static int CompareCRLlastDate(const CRL_Entry* newEntry,
+                              const CRL_Entry* stored)
+{
+    int ret;
+    int cmp;
+    byte newDate[CRL_DATE_DIGITS];
+    byte storedDate[CRL_DATE_DIGITS];
+
+    ret = GetCRLdateDigits(newEntry->lastDate, newEntry->lastDateFormat,
+                           newDate);
+    if (ret == 0) {
+        ret = GetCRLdateDigits(stored->lastDate, stored->lastDateFormat,
+                               storedDate);
+    }
+    if (ret == 0) {
+        cmp = XMEMCMP(newDate, storedDate, sizeof(newDate));
+        if (cmp > 0)
+            ret = MP_GT;
+        else if (cmp < 0)
+            ret = MP_LT;
+        else
+            ret = MP_EQ;
+    }
+
+    return ret;
+}
+
 /* Add or replace a decoded CRL, 0 on success */
 static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
                   const byte* buff, int verified)
@@ -950,7 +1013,10 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
                 return DUPE_ENTRY_E;
             }
 
-            ret = CompareCRLnumber(crle, curr);
+            if (crle->crlNumberSet && curr->crlNumberSet)
+                ret = CompareCRLnumber(crle, curr);
+            else
+                ret = CompareCRLlastDate(crle, curr);
             /* Error out if the CRL we're attempting to add isn't more
              * authoritative than the existing entry */
             if (ret == MP_LT || ret == MP_EQ) {
@@ -959,7 +1025,7 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
                 return DUPE_ENTRY_E;
             }
             else if (ret < 0) {
-                WOLFSSL_MSG("Error comparing CRL Numbers");
+                WOLFSSL_MSG("Error comparing CRLs");
                 wc_UnLockRwLock(&crl->crlLock);
                 return ret;
             }
