@@ -1833,7 +1833,10 @@ WOLFSSL_API void wolfSSL_CTX_SetCertCbCtx(WOLFSSL_CTX* ctx, void* userCtx);
  * because the handshake uses that key directly, and so is that key being
  * usable at all: one wolfSSL cannot decode fails with PEER_KEY_ERROR after the
  * callback accepted. Under secure renegotiation, a peer that renegotiates with
- * a different certificate still fails with SCR_DIFFERENT_CERT_E.
+ * a different certificate still fails with SCR_DIFFERENT_CERT_E. With
+ * WOLFSSL_DUAL_ALG_CERTS, a CKS of ALTERNATIVE or BOTH fails with
+ * PEER_KEY_ERROR unless WOLFSSL_VERIFY_NONE is set, as no alternative
+ * signature is verified to vouch for the peer's alternative key.
  *
  * Not supported with the callback: DTLS, raw public keys (RFC 7250) and
  * verifying a stapled OCSP response. Setting the callback on a context or

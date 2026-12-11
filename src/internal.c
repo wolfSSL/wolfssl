@@ -6223,6 +6223,9 @@ void FreePeerCert(WOLFSSL* ssl)
 int SetPeerCert(WOLFSSL* ssl, DecodedCert* dCert)
 {
     FreePeerCert(ssl);
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    ssl->options.peerAltKeyVerified = dCert->altSigVerified;
+#endif
 #ifdef WOLFSSL_DYNAMIC_PEER_CERT
     ssl->peerCert = wolfSSL_X509_new_ex(ssl->heap);
     if (ssl->peerCert == NULL)
@@ -17009,6 +17012,9 @@ int SetPeerCertDer(WOLFSSL* ssl, DecodedCert* dCert)
 #ifdef WOLFSSL_DYNAMIC_PEER_CERT
     if ((dCert->source != NULL) && (dCert->maxIdx > 0)) {
         FreePeerCert(ssl);
+    #ifdef WOLFSSL_DUAL_ALG_CERTS
+        ssl->options.peerAltKeyVerified = dCert->altSigVerified;
+    #endif
         if (AllocCopyDecodedDer(&ssl->peerCertDer, dCert->source,
                 dCert->maxIdx, dCert->srcIdx, ssl->heap) != 0) {
             return MEMORY_E;
@@ -18226,10 +18232,16 @@ void DoCrlCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
 }
 #endif
 
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    #define PEER_ALT_SIG_VERIFIED(c) ((c)->altSigVerified)
+#else
+    #define PEER_ALT_SIG_VERIFIED(c) 0
+#endif
+
 #ifndef NO_ASN
 /* Parse a chain certificate as a CA and return it as a filled signer. */
 static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
-                                          Signer** out)
+                                          int altSigVerified, Signer** out)
 {
     int ret = 0;
     WC_DECLARE_VAR(dCertAdd, DecodedCert, 1, 0);
@@ -18264,6 +18276,11 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
     SslWaivedCAsSplit(waivedTail);
     if (ret != 0)
         goto exit_mcs;
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    dCertAdd->altSigVerified = (altSigVerified != 0);
+#else
+    (void)altSigVerified;
+#endif
 
     if (!dCertAdd->isCA) {
         WOLFSSL_MSG("Chain cert is not a CA, not usable as a signer");
@@ -18335,12 +18352,14 @@ static int ProcessPeerCertIsDupWaivedCA(const WOLFSSL* ssl, const Signer* s)
 }
 
 /* Add a chain CA the verify callback accepted to the connection's list. */
-static int ProcessPeerCertAddWaivedCA(WOLFSSL* ssl, buffer* cert)
+static int ProcessPeerCertAddWaivedCA(WOLFSSL* ssl, buffer* cert,
+                                      int altSigVerified)
 {
     Signer* s = NULL;
     int ret;
 
-    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_TEMP_CA, &s);
+    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_TEMP_CA,
+        altSigVerified, &s);
     if (ret == 0 && s != NULL) {
         if (ProcessPeerCertIsDupWaivedCA(ssl, s)) {
             FreeSigner(s, SSL_CM(ssl)->heap);
@@ -19299,7 +19318,8 @@ static int SelfIssuedCaKeyDiffers(const DecodedCert* cert)
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
 /* Parse a chain certificate as a CA and add it to the pending signers list
  * for Certificate Status Request v2. */
-static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert)
+static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert,
+                                       int altSigVerified)
 {
     Signer* s = NULL;
     int ret;
@@ -19308,7 +19328,8 @@ static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert)
      * promotes this signer into the certificate manager, and the unload path
      * (wolfSSL_CertManagerUnloadIntermediateCerts()) selects entries by that
      * type. AddCA() records chain CAs the same way. */
-    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_CHAIN_CA, &s);
+    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_CHAIN_CA,
+        altSigVerified, &s);
     if (ret == 0 && s != NULL) {
         ret = TLSX_CSR2_AddPendingSigner(ssl->extensions, s);
         if (ret != 0)
@@ -20647,6 +20668,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     if (tp) {
                         WOLFSSL_MSG("Found matching trusted peer cert");
                         args->haveTrustPeer = 1;
+                    #ifdef WOLFSSL_DUAL_ALG_CERTS
+                        args->dCert->altSigVerified = 1;
+                    #endif
                     }
                     else {
                         /* no trusted peer cert */
@@ -21094,7 +21118,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                          * safe. */
                         skipAddCA = 1;
                         ret = ProcessPeerCertAddPendingCA(ssl,
-                                &args->certs[args->certIdx]);
+                                &args->certs[args->certIdx],
+                                PEER_ALT_SIG_VERIFIED(args->dCert));
                         /* A certificate turned away for not being a usable CA
                          * falls through to the shared error handling below so
                          * that it fails the handshake the same way a rejection
@@ -21118,7 +21143,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     #endif /* SESSION_CERTS && WOLFSSL_ALT_CERT_CHAINS */
                         if (caIsTemp && !alreadySigner) {
-                            ret = ProcessPeerCertAddWaivedCA(ssl, cert);
+                            ret = ProcessPeerCertAddWaivedCA(ssl, cert,
+                                PEER_ALT_SIG_VERIFIED(args->dCert));
                         }
                         else if (!caIsTemp && !alreadySigner) {
                             DerBuffer* add = NULL;
@@ -21131,12 +21157,20 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             /* CA already verified above in ParseCertRelative */
                             WOLFSSL_MSG("Adding CA from chain");
                             SSL_CM_WARNING(ssl);
-                            ret = AddCA(SSL_CM(ssl), &add, WOLFSSL_CHAIN_CA,
-                                NO_VERIFY);
+                            ret = AddCA_ex(SSL_CM(ssl), &add,
+                                WOLFSSL_CHAIN_CA, NO_VERIFY,
+                                PEER_ALT_SIG_VERIFIED(args->dCert));
                             if (ret == WOLFSSL_SUCCESS) {
                                 ret = 0;
                             }
                         }
+                    #ifdef WOLFSSL_DUAL_ALG_CERTS
+                        else if (!caIsTemp && args->dCert->altSigVerified) {
+                            /* The cached copy may lack this trust. */
+                            TrustSignerAltKey(SSL_CM(ssl), subjectHash,
+                                args->dCert);
+                        }
+                    #endif
                     }
                 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
                     /* A chain CA refused for its key usage fails the verify

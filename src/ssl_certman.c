@@ -2878,6 +2878,39 @@ int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash)
     return ret;
 }
 
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+/* Trusts the alternative key of the signer with hash when it is cert's. */
+void TrustSignerAltKey(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+                       const DecodedCert* cert)
+{
+    Signer* signers;
+    word32  row = HashSigner(hash);
+
+    if (cert->sapkiLen == 0) {
+        return;
+    }
+    if (wc_LockMutex(&cm->caLock) != 0) {
+        return;
+    }
+    for (signers = cm->caTable[row]; signers != NULL;
+            signers = signers->next) {
+    #ifndef NO_SKID
+        const byte* subjectHash = signers->subjectKeyIdHash;
+    #else
+        const byte* subjectHash = signers->subjectNameHash;
+    #endif
+
+        if (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0 &&
+                signers->sapkiLen == cert->sapkiLen &&
+                XMEMCMP(signers->sapkiDer, cert->sapkiDer,
+                    (size_t)cert->sapkiLen) == 0) {
+            signers->sapkiTrusted = 1;
+        }
+    }
+    wc_UnLockMutex(&cm->caLock);
+}
+#endif
+
 #ifdef WOLFSSL_TRUST_PEER_CERT
 /* use the first 32 bits of the digest as the table row */
 static WC_INLINE word32 TrustedPeerHashSigner(const byte* hash)
@@ -3217,7 +3250,8 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
 /* owns der, internal now uses too */
 /* type flag ids from user or from chain received during verify
    don't allow chain ones to be added w/o isCA extension */
-int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
+int AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify,
+             int altSigVerified)
 {
     int         ret = 0;
     Signer*     signer = NULL;
@@ -3249,6 +3283,11 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 
     WOLFSSL_MSG_CERT("\tParsing new CA");
     ret = ParseCert(cert, CA_TYPE, verify, cm);
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    cert->altSigVerified = (altSigVerified != 0);
+#else
+    (void)altSigVerified;
+#endif
 
     WOLFSSL_MSG("\tParsed new CA");
 #ifdef WOLFSSL_DEBUG_CERTS
@@ -3409,6 +3448,11 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 #endif
     else if (ret == 0 && AlreadySigner(cm, subjectHash)) {
         WOLFSSL_MSG("\tAlready have this CA, not adding again");
+    #ifdef WOLFSSL_DUAL_ALG_CERTS
+        if (cert->altSigVerified) {
+            TrustSignerAltKey(cm, subjectHash, cert);
+        }
+    #endif
         (void)ret;
     }
     else if (ret == 0) {
@@ -3477,6 +3521,11 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     WOLFSSL_LEAVE("AddCA", ret);
 
     return ret == 0 ? WOLFSSL_SUCCESS : ret;
+}
+
+int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
+{
+    return AddCA_ex(cm, pDer, type, verify, type == WOLFSSL_USER_CA);
 }
 
 /* Removes the CA with the passed in subject hash from the

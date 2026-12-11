@@ -472,6 +472,10 @@ int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
                                char *sapkiFile, char *altPrivFile,
                                char *serverKeyFile,
                                byte *caCertBuf, int caCertSz);
+int do_dual_alg_certgen_ex(byte **out, char *caKeyFile, char *sapkiFile,
+                           char *altPrivFile, char *serverKeyFile,
+                           byte *caCertBuf, int caCertSz, int isCA,
+                           const char *cn);
 #if defined(OPENSSL_EXTRA) && defined(XSNPRINTF) && defined(HAVE_ECC) && \
     defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_ASN1) && \
     defined(WOLFSSL_MLDSA_PRIVATE_KEY) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \

@@ -26499,7 +26499,7 @@ static int GeneratePreTBSBuffer(DecodedCert* cert, byte** derOut)
 }
 
 static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
-                               word32 keySz, word32 keyOID)
+                               word32 keySz, word32 keyOID, byte keyTrusted)
 {
     int    ret = 0;
     byte*  der = NULL;
@@ -26546,6 +26546,7 @@ static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
 
     if (ret == 0) {
         WOLFSSL_MSG("Alt signature has been verified!");
+        cert->altSigVerified = keyTrusted;
     }
     else if (ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
         WOLFSSL_MSG("Confirm alternative signature failed");
@@ -26583,7 +26584,7 @@ static int ConfirmAltSignatureNoResume(DecodedCert* cert)
   #endif
 #endif
     ret = ConfirmAltSignature(cert, cert->ca->sapkiDer, cert->ca->sapkiLen,
-            cert->ca->sapkiOID);
+            cert->ca->sapkiOID, cert->ca->sapkiTrusted);
 #ifdef WOLFSSL_ASYNC_CRYPT
     cert->sigCtx.devId = devId;
 #endif
@@ -27411,7 +27412,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             #ifdef WOLFSSL_DUAL_ALG_CERTS
                 if (ret == 0) {
                     ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
-                            cert->ca->sapkiLen, cert->ca->sapkiOID);
+                            cert->ca->sapkiLen, cert->ca->sapkiOID,
+                            cert->ca->sapkiTrusted);
                     if (ret != 0) {
                         return ret;
                     }
@@ -27461,7 +27463,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         #ifdef WOLFSSL_DUAL_ALG_CERTS
             if (ret == 0) {
                 ret = ConfirmAltSignature(cert, cert->sapkiDer, cert->sapkiLen,
-                        cert->sapkiOID);
+                        cert->sapkiOID, 0);
                 if (ret != 0) {
                     return ret;
                 }
@@ -27590,6 +27592,7 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
                 XMEMCPY(signer->sapkiDer, cert->sapkiDer, cert->sapkiLen);
                 signer->sapkiLen = cert->sapkiLen;
                 signer->sapkiOID = cert->sapkiOID;
+                signer->sapkiTrusted = cert->altSigVerified;
             }
         }
     }
