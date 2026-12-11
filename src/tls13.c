@@ -15775,12 +15775,11 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
                 return OUT_OF_ORDER_E;
             }
         #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
-            /* Server's authenticating with PSK must not send this. */
+            /* A server authenticating with plain PSK cannot send Certificate. */
             if (ssl->options.side == WOLFSSL_CLIENT_END &&
-                             ssl->options.serverState == SERVER_CERT_COMPLETE &&
-                             ssl->options.pskNegotiated
+                ssl->options.pskNegotiated
 #ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
-                             && !ssl->options.certWithExternPsk
+                && !ssl->options.certWithExternPsk
 #endif
                ) {
                 WOLFSSL_MSG("Certificate received while using PSK");
@@ -15865,7 +15864,6 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
              * must be called before wolfSSL_connect() so postHandshakeAuth
              * reflects whether the extension was offered. */
             if (ssl->options.serverState >= SERVER_FINISHED_COMPLETE &&
-                ssl->options.clientState == CLIENT_FINISHED_COMPLETE &&
                 !ssl->options.postHandshakeAuth) {
                 WOLFSSL_MSG("Post-handshake CertificateRequest received "
                             "without having sent post_handshake_auth "

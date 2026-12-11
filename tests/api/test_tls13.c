@@ -1465,6 +1465,8 @@ int test_tls13_cert_with_extern_psk_client_requires_cert(void)
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WC_NO_ERR_TRACE(NO_PEER_CERT));
     ExpectIntEQ(ssl_c->options.pskNegotiated, 1);
+    ExpectIntEQ(ssl_c->msgsReceived.got_certificate, 0);
+    ExpectIntEQ(ssl_c->msgsReceived.got_certificate_verify, 0);
 
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_c);

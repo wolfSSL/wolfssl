@@ -759,6 +759,26 @@ static void wb_sanity_check_certificate(void)
     wb_sc_reset();
     ssl->options.serverState = SERVER_ENCRYPTED_EXTENSIONS_COMPLETE; /* (T,F) */
     WB_SC(certificate);
+
+#if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
+    wb_sc_reset();
+    ssl->options.serverState = SERVER_ENCRYPTED_EXTENSIONS_COMPLETE;
+    ssl->options.pskNegotiated = 1;
+    if (SanityCheckTls13MsgReceived(ssl, certificate) !=
+            WC_NO_ERR_TRACE(SANITY_MSG_E) || ssl->msgsReceived.got_certificate) {
+        WB_NOTE("client accepted Certificate during a plain PSK handshake");
+        wb_fail = 1;
+    }
+#ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
+    ssl->options.certWithExternPsk = 1;
+    if (SanityCheckTls13MsgReceived(ssl, certificate) != 0 ||
+            !ssl->msgsReceived.got_certificate) {
+        WB_NOTE("client rejected Certificate with external PSK authentication");
+        wb_fail = 1;
+    }
+    ssl->options.certWithExternPsk = 0;
+#endif
+#endif
 #endif
 
 #ifndef NO_WOLFSSL_SERVER
@@ -805,18 +825,17 @@ static void wb_sanity_check_certificate_request(void)
     WB_SC(certificate_request);
 
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-    /* (T,F,F): the post-handshake window. Also the only way to reach the
-     * post_handshake_auth guard below with its first two operands true. */
+    /* After both Finished messages, the extension decides acceptance. */
     wb_sc_reset();
     ssl->options.serverState = SERVER_FINISHED_COMPLETE;
     ssl->options.clientState = CLIENT_FINISHED_COMPLETE;
-    ssl->options.postHandshakeAuth = 1;                     /* pha guard (T,T,F) */
+    ssl->options.postHandshakeAuth = 1;
     WB_SC(certificate_request);
 
     wb_sc_reset();
     ssl->options.serverState = SERVER_FINISHED_COMPLETE;
     ssl->options.clientState = CLIENT_FINISHED_COMPLETE;
-    ssl->options.postHandshakeAuth = 0;                     /* pha guard (T,T,T) */
+    ssl->options.postHandshakeAuth = 0;
     WB_SC(certificate_request);
 #endif
 
