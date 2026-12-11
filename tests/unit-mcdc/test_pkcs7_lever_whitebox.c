@@ -524,17 +524,18 @@ static void wb_authenv_mixed_lengths(void)
 static int wb_authenv_open(byte* msg, word32 msgSz, byte* out, word32 outSz)
 {
     wc_PKCS7* p = wc_PKCS7_New(NULL, INVALID_DEVID);
-    int ret = MEMORY_E;
-    if (p != NULL) {
-        ret = wc_PKCS7_InitWithCert(p, (byte*)client_cert_der_2048,
-                (word32)sizeof_client_cert_der_2048);
-        if (ret == 0)
-            ret = wc_PKCS7_SetKey(p, (byte*)client_key_der_2048,
-                    (word32)sizeof_client_key_der_2048);
-        if (ret == 0)
-            ret = wc_PKCS7_DecodeAuthEnvelopedData(p, msg, msgSz, out, outSz);
-        wc_PKCS7_Free(p);
-    }
+    int ret;
+
+    if (p == NULL)
+        return MEMORY_E;
+    ret = wc_PKCS7_InitWithCert(p, (byte*)client_cert_der_2048,
+            (word32)sizeof_client_cert_der_2048);
+    if (ret == 0)
+        ret = wc_PKCS7_SetKey(p, (byte*)client_key_der_2048,
+                (word32)sizeof_client_key_der_2048);
+    if (ret == 0)
+        ret = wc_PKCS7_DecodeAuthEnvelopedData(p, msg, msgSz, out, outSz);
+    wc_PKCS7_Free(p);
     return ret;
 }
 
