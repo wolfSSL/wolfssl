@@ -587,20 +587,19 @@ static void wb_rsa_null_args(WOLFSSL* ssl)
 }
 #endif
 
-#if !defined(NO_RSA) && defined(WC_RSA_PSS) && !defined(NO_SHA256) && \
+#endif /* MCDC_CRYPTOCB_WB */
+
+#if !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(NO_RSA) && \
+    defined(WC_RSA_PSS) && !defined(NO_SHA256) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_CERTS) && !defined(WOLFSSL_NO_TLS12) && !defined(NO_ASN) && \
     !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
     !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(HAVE_FIPS) && \
-    !defined(HAVE_SELFTEST)
+    !defined(HAVE_SELFTEST) && !defined(WOLFSSL_ASYNC_CRYPT)
+#define WB_RSA_SIGNATURES
 #ifndef USE_CERT_BUFFERS_2048
     #define USE_CERT_BUFFERS_2048
 #endif
 #include <wolfssl/certs_test.h>
-#endif
-
-#if !defined(NO_RSA) && defined(WC_RSA_PSS) && !defined(NO_SHA256) && \
-    !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
-    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(HAVE_FIPS) && \
-    !defined(HAVE_SELFTEST)
 #if !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_TLS13) && \
     !defined(NO_CERTS) && defined(WOLFSSL_SHA384)
 static int wb_rsa_signature_policy(WOLFSSL* ssl)
@@ -708,11 +707,18 @@ static int wb_rsa_pss(WOLFSSL_CTX* ctx)
     if (wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, &key,
             sizeof_client_key_der_2048) != 0)
         goto done;
+    if (VerifyRsaSign(ssl, NULL, 0, digest, sizeof(digest), rsa_sa_algo,
+            sha256_mac, &key, NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        VerifyRsaSign(ssl, signature, sizeof(signature), NULL, 0, rsa_sa_algo,
+            sha256_mac, &key, NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto done;
     XMEMSET(digest, 0x31, sizeof(digest));
     for (i = 0; i < sizeof(algorithms) / sizeof(algorithms[0]); i++) {
         int algo = algorithms[i];
         word32 sigLen = sizeof(signature);
         byte* recovered = NULL;
+        int mismatch = algo == rsa_sa_algo ? WC_NO_ERR_TRACE(RSA_SIGN_FAULT) :
+            WC_NO_ERR_TRACE(VERIFY_CERT_ERROR);
 
         if (RsaSign(ssl, digest, sizeof(digest), signature, &sigLen, algo,
                 sha256_mac, &key, NULL) != 0 || sigLen != sizeof(signature))
@@ -721,6 +727,12 @@ static int wb_rsa_pss(WOLFSSL_CTX* ctx)
         if (VerifyRsaSign(ssl, verify, sigLen, digest, sizeof(digest), algo,
                 sha256_mac, &key, NULL) != 0)
             goto done;
+        XMEMCPY(verify, signature, sigLen);
+        digest[0] ^= 1;
+        if (VerifyRsaSign(ssl, verify, sigLen, digest, sizeof(digest), algo,
+                sha256_mac, &key, NULL) != mismatch)
+            goto done;
+        digest[0] ^= 1;
         XMEMCPY(verify, signature, sigLen);
         if (RsaVerify(ssl, verify, sigLen, &recovered, algo, sha256_mac,
                 &key, NULL) <= 0 || recovered == NULL)
@@ -736,6 +748,7 @@ done:
 }
 #endif
 
+#ifdef MCDC_CRYPTOCB_WB
 int main(void)
 {
     int failed = 0;
@@ -793,10 +806,7 @@ int main(void)
     wb_rsa_recovered_plain(ssl);
 #endif
 
-#if !defined(NO_RSA) && defined(WC_RSA_PSS) && !defined(NO_SHA256) && \
-    !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
-    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(HAVE_FIPS) && \
-    !defined(HAVE_SELFTEST)
+#ifdef WB_RSA_SIGNATURES
     if (wb_rsa_pss(ctx)) {
         puts("internal cryptocb white-box: RSA-PSS round trip failed");
         failed = 1;
@@ -822,11 +832,24 @@ done:
 
 int main(void)
 {
-#ifdef WB_SESSION_TICKET
-    int failed;
+#if defined(WB_SESSION_TICKET) || defined(WB_RSA_SIGNATURES)
+    int failed = 0;
+#ifdef WB_RSA_SIGNATURES
+    WOLFSSL_CTX* ctx;
+#endif
     if (wolfSSL_Init() != WOLFSSL_SUCCESS)
         return 1;
+#ifdef WB_SESSION_TICKET
     failed = wb_session_tickets();
+#endif
+#ifdef WB_RSA_SIGNATURES
+    ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    if (ctx == NULL || wb_rsa_pss(ctx)) {
+        puts("RSA signature round trip failed");
+        failed = 1;
+    }
+    wolfSSL_CTX_free(ctx);
+#endif
     wolfSSL_Cleanup();
     return failed;
 #else
