@@ -948,6 +948,10 @@ int main(void)
         for (i = 0; i < XELEM_CNT(rows); i++) {
             XMEMSET(ssl, 0, sizeof(*ssl));
             ssl->ctx = ctx;
+#ifdef HAVE_MAX_FRAGMENT
+            /* As InitSSL() sets it: the record length limit is based on it. */
+            ssl->max_fragment = MAX_RECORD_SIZE;
+#endif
             ssl->keys.peerSeq[0].nextEpoch = rows[i].localEpoch;
             row.type = rows[i].type;
             row.pvMajor = rows[i].major;
