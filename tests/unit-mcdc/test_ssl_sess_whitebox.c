@@ -922,6 +922,57 @@ static int wb_minimum_versions(WOLFSSL_CTX* ctx)
 
 #if defined(BUILD_TLS_AES_128_GCM_SHA256) && !defined(WOLFSSL_NO_TLS12) && \
     !defined(WOLFSSL_LEANPSK)
+static int wb_negotiation_defaults(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    WOLFSSL_SESSION* session;
+    int requirePsk, haveMin, savedVersion, attached, server, failed = 0;
+    if (ssl == NULL)
+        return 1;
+    ssl->options.versionSet = 1;
+    for (requirePsk = 0; requirePsk < 2; requirePsk++) {
+        for (haveMin = 0; haveMin < 2; haveMin++) {
+            ssl->options.failNoPSK = (byte)requirePsk;
+            ssl->options.minVersionSet = (byte)haveMin;
+            ssl->options.downgrade = 1;
+            RestoreDowngrade(ssl);
+            failed |= ssl->options.downgrade !=
+                (!requirePsk && haveMin && ctx->method->downgrade);
+        }
+    }
+    session = ssl->session;
+    if (session == NULL) {
+        wolfSSL_free(ssl);
+        return 1;
+    }
+    ssl->options.failNoPSK = 0;
+    ssl->options.versionSet = 0;
+    ssl->options.downgrade = 1;
+    for (savedVersion = 0; savedVersion < 2; savedVersion++) {
+        for (attached = 0; attached < 2; attached++) {
+            for (server = 0; server < 2; server++) {
+                ssl->options.resuming = 1;
+                ssl->version = MakeTLSv1_3();
+                ssl->options.tls1_3 = 1;
+                ssl->options.side = server ? WOLFSSL_SERVER_END :
+                                             WOLFSSL_CLIENT_END;
+                session->version = MakeTLSv1_2();
+                if (!savedVersion)
+                    session->version.major = 0;
+                ssl->session = attached ? session : NULL;
+                failed |= SslReconcileVersion(ssl) != 0;
+                failed |= ssl->version.minor !=
+                    (savedVersion && attached && !server ? TLSv1_2_MINOR :
+                                                           TLSv1_3_MINOR);
+            }
+        }
+    }
+    ssl->options.side = WOLFSSL_CLIENT_END;
+    ssl->session = session;
+    wolfSSL_free(ssl);
+    return failed;
+}
+
 static int wb_version_cipher_list(WOLFSSL_CTX* ctx)
 {
     WOLFSSL* ssl = wolfSSL_new(ctx);
@@ -963,6 +1014,11 @@ static int wb_version_cipher_list(WOLFSSL_CTX* ctx)
         ssl->suites = NULL;
         ret |= ResetSuitesForVersion(ssl);
         ssl->suites = current;
+        user->setSuites = 0;
+        if (SslSuitesToSet(ssl) != user)
+            ret = -1;
+        ret |= ResetSuitesForVersion(ssl);
+        user->setSuites = 1;
         ret |= ResetSuitesForVersion(ssl);
         ssl->options.side = WOLFSSL_CLIENT_END;
         if (ret != 0 || current->suiteSz != 0)
@@ -1037,6 +1093,7 @@ int main(void)
 #endif
 #if defined(BUILD_TLS_AES_128_GCM_SHA256) && !defined(WOLFSSL_NO_TLS12) && \
     !defined(WOLFSSL_LEANPSK)
+    failed |= wb_negotiation_defaults(ctx);
     failed |= wb_version_cipher_list(ctx);
 #endif
 #ifndef NO_PSK
