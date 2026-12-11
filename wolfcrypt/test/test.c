@@ -117436,6 +117436,8 @@ static void print_fiducials(void) {
            fiducial1, fiducial2, fiducial3, fiducial4);
 }
 
+wc_static_assert(__LINE__ < (1L << WC_TEST_RET_ENC_LINENUM_BITS));
+
 #else /* NO_CRYPT_TEST && !WC_TEST_EXPORT_SUBTESTS */
     #ifndef NO_MAIN_DRIVER
         int main(void) { return 0; }
