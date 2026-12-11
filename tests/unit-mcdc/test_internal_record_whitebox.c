@@ -426,6 +426,203 @@ static int wb_reply_retry(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
     return 0;
 }
 
+#if !defined(NO_WOLFSSL_CLIENT) && \
+    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13))
+static int wb_alert_write(WOLFSSL* ssl, char* data, int length, void* context)
+{
+    (void)ssl;
+    (void)data;
+    (void)context;
+    return length;
+}
+
+#endif
+
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_CLIENT)
+static int wb_ccs13(WOLFSSL_CTX* ctx)
+{
+    enum {
+        SERVER = 1, HELLO = 2, DONE = 4, PROTECTED = 8, LIMIT = 16, DTLS = 32
+    };
+    static const struct {
+        unsigned flags;
+        byte size, value, ok, consumed, counted;
+    } cases[] = {
+        { 0,              1, 1, 1, 1, 1 },
+        { 0,              2, 1, 0, 0, 0 },
+        { 0,              1, 0, 0, 0, 0 },
+        { DONE,           1, 1, 0, 0, 0 },
+        { SERVER,         1, 1, 0, 1, 0 },
+        { SERVER | HELLO, 1, 1, 1, 1, 1 },
+        { PROTECTED,      1, 1, 0, 1, 1 },
+        { LIMIT,          1, 1, 0, 1, 0 },
+#ifdef WOLFSSL_DTLS13
+        { DTLS,           1, 1, 1, 1, 0 },
+#endif
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(cases); ++i) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        unsigned flags = cases[i].flags;
+        byte* savedBuffer;
+        byte input[3] = {0, 0, 0};
+        unsigned limit = (flags & LIMIT) ? WOLFSSL_MAX_TLS13_CCS_RECORDS : 0;
+        int ret, failed;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_alert_write;
+        ssl->version = MakeTLSv1_3();
+        ssl->options.tls1_3 = 1;
+        ssl->options.dtls = (flags & DTLS) != 0;
+        ssl->options.side = (flags & SERVER) ? WOLFSSL_SERVER_END :
+                                               WOLFSSL_CLIENT_END;
+        ssl->options.handShakeState = (flags & DONE) ? HANDSHAKE_DONE :
+                                                       NULL_STATE;
+        ssl->msgsReceived.got_client_hello = (flags & HELLO) != 0;
+        ssl->keys.decryptedCur = (flags & PROTECTED) != 0;
+        ssl->options.ccsIgnoredCount = (byte)limit;
+        ssl->curSize = cases[i].size;
+        ssl->buffers.inputBuffer.idx = 1;
+        savedBuffer = ssl->buffers.inputBuffer.buffer;
+        input[1] = cases[i].value;
+        ssl->buffers.inputBuffer.buffer = input;
+        ret = DoChangeCipherSpecTls13(ssl);
+        ssl->buffers.inputBuffer.buffer = savedBuffer;
+        failed = ret != (cases[i].ok ? 0 : WC_NO_ERR_TRACE(UNKNOWN_RECORD_TYPE))
+            || ssl->buffers.inputBuffer.idx != 1U + cases[i].consumed
+            || ssl->options.ccsIgnoredCount != limit + cases[i].counted
+            || (!cases[i].ok && ssl->alert_history.last_tx.code !=
+                                 unexpected_message);
+        wolfSSL_free(ssl);
+        if (failed)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+/* Compare both octets of the selected suite against the resumed session. */
+static int wb_client_resume(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        byte oldFirst, oldSecond, newFirst, newSecond, oldEMS, newEMS;
+        int expected;
+    } cases[] = {
+        { 0x00, 0x00, 0xc0, 0x2f, 0, 0, 0 },
+        { 0x00, 0x9c, 0x00, 0x9c, 1, 1, 0 },
+        { 0xc0, 0x2f, 0xc0, 0x2f, 0, 0, 0 },
+#ifndef NO_RESUME_SUITE_CHECK
+        { 0x00, 0x9c, 0xc0, 0x9c, 0, 0, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR) },
+        { 0xc0, 0x2f, 0xc0, 0x30, 0, 0, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR) },
+#endif
+        { 0xc0, 0x2f, 0xc0, 0x2f, 0, 1,
+            WC_NO_ERR_TRACE(EXT_MASTER_SECRET_NEEDED_E) },
+        { 0xc0, 0x2f, 0xc0, 0x2f, 1, 0,
+            WC_NO_ERR_TRACE(EXT_MASTER_SECRET_NEEDED_E) }
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(cases); ++i) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int failed;
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_alert_write;
+        ssl->version = MakeTLSv1_2();
+        ssl->options.tls1_3 = 0;
+        ssl->session->cipherSuite0 = cases[i].oldFirst;
+        ssl->session->cipherSuite = cases[i].oldSecond;
+        ssl->options.cipherSuite0 = cases[i].newFirst;
+        ssl->options.cipherSuite = cases[i].newSecond;
+        ssl->session->haveEMS = cases[i].oldEMS;
+        ssl->options.haveEMS = cases[i].newEMS;
+        failed = CheckResumptionConsistency(ssl) != cases[i].expected;
+        if (cases[i].expected != 0 && (ssl->alert_history.last_tx.level !=
+                alert_fatal || ssl->alert_history.last_tx.code !=
+                (cases[i].expected == WC_NO_ERR_TRACE(MATCH_SUITE_ERROR) ?
+                 illegal_parameter : handshake_failure)))
+            failed = 1;
+        wolfSSL_free(ssl);
+        if (failed)
+            return 1;
+    }
+    return 0;
+}
+
+static int wb_ccs12(WOLFSSL* ssl)
+{
+    static const struct {
+        byte available, size, value, duplicate, dtls, consumed;
+        int expected;
+    } rows[] = {
+        {0, 1, 1, 0, 0, 0, WC_NO_ERR_TRACE(LENGTH_ERROR)},
+        {1, 0, 1, 0, 0, 0, WC_NO_ERR_TRACE(LENGTH_ERROR)},
+        {1, 1, 0, 0, 0, 0, WC_NO_ERR_TRACE(LENGTH_ERROR)},
+        {2, 2, 1, 0, 0, 0, WC_NO_ERR_TRACE(LENGTH_ERROR)},
+        {1, 1, 1, 0, 0, 1, WC_NO_ERR_TRACE(OUT_OF_ORDER_E)},
+        {1, 1, 1, 1, 0, 1, WC_NO_ERR_TRACE(DUPLICATE_MSG_E)},
+#ifdef WOLFSSL_DTLS
+        {1, 1, 1, 0, 1, 1, 0},
+        {1, 1, 1, 1, 1, 1, 0},
+#endif
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(rows); ++i) {
+        byte data[3] = {0, 1, 0};
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        ssl->options.dtls = rows[i].dtls;
+        ssl->msgsReceived.got_change_cipher = rows[i].duplicate;
+        ssl->buffers.inputBuffer.buffer = data;
+        ssl->buffers.inputBuffer.idx = 1;
+        ssl->buffers.inputBuffer.length = 1U + rows[i].available;
+        ssl->curSize = rows[i].size;
+        data[1] = rows[i].value;
+        if (DoChangeCipherSpecTls12(ssl) != rows[i].expected ||
+                ssl->buffers.inputBuffer.idx != 1U + rows[i].consumed ||
+                ssl->keys.encryptionOn)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#ifdef WOLFSSL_EARLY_DATA
+static int wb_early_data_budget(WOLFSSL* ssl)
+{
+    static const struct {
+        byte used, limit, length, allowed;
+    } cases[] = {
+        { 0, 2, 1, 1 }, { 1, 2, 1, 1 }, { 2, 2, 0, 1 },
+        { 2, 2, 1, 0 }, { 3, 2, 0, 0 }, { 1, 2, 2, 0 }
+    };
+    size_t i;
+    for (i = 0; i < XELEM_CNT(cases); ++i) {
+        byte input[] = {0, 'a', 'b'};
+        word32 idx = 1;
+        int accepted = cases[i].allowed;
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->options.tls1_3 = 1;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.clientState = CLIENT_HELLO_COMPLETE;
+        ssl->earlyData = expecting_early_data;
+        ssl->earlyDataSz = cases[i].used;
+        ssl->options.maxEarlyDataSz = cases[i].limit;
+        ssl->curSize = cases[i].length;
+        if (DoApplicationData(ssl, input, &idx, SNIFF) !=
+                (accepted ? 0 : WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) ||
+                ssl->earlyDataSz != cases[i].used +
+                    (accepted ? (word32)cases[i].length : 0U) ||
+                idx != 1U + (accepted ? (word32)cases[i].length : 0U) ||
+                ssl->buffers.clearOutputBuffer.length !=
+                    (accepted ? (word32)cases[i].length : 0U))
+            return 1;
+    }
+    return 0;
+}
+#endif
+
 #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_EARLY_DATA)
 static int wb_application_epochs(WOLFSSL* ssl)
 {
@@ -673,6 +870,24 @@ int main(void)
         goto done;
     }
 
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+    if (wb_client_resume(ctx) || wb_ccs12(ssl)) {
+        puts("TLS 1.2 resumption or ChangeCipherSpec failed");
+        failed = 1;
+    }
+#endif
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_CLIENT)
+    if (wb_ccs13(ctx)) {
+        puts("TLS 1.3 compatibility ChangeCipherSpec failed");
+        failed = 1;
+    }
+#endif
+#ifdef WOLFSSL_EARLY_DATA
+    if (wb_early_data_budget(ssl)) {
+        puts("early data byte budget failed");
+        failed = 1;
+    }
+#endif
 #if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
     WOLFSSL_ALERT_COUNT_MAX > 2
     if (wb_received_alerts(ssl)) {
