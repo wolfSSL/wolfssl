@@ -1273,6 +1273,21 @@ static int ecc_shared_secret_inf_case(const char* qx, const char* qy,
 #if defined(WOLFSSL_PUBLIC_MP) && !defined(WOLFSSL_ECC_BLIND_K)
     ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen),
         WC_NO_ERR_TRACE(ECC_INF_E));
+#ifdef WC_ECC_NONBLOCK
+    /* The non-blocking generators must reject the identity too. */
+    {
+        ecc_nb_ctx_t nbCtx;
+        int ret;
+
+        XMEMSET(&nbCtx, 0, sizeof(nbCtx));
+        outlen = (word32)sizeof(out);
+        ExpectIntEQ(wc_ecc_set_nonblock(&key, &nbCtx), 0);
+        do {
+            ret = wc_ecc_shared_secret(&key, &pubKey, out, &outlen);
+        } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(ECC_INF_E));
+    }
+#endif
 #endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
@@ -1291,9 +1306,8 @@ static int ecc_shared_secret_inf_case(const char* qx, const char* qy,
  * A shared secret that computes to the point at infinity must be rejected
  * (SP 800-56Ar3 5.7.1.2), not returned as an all-zero secret. Both math
  * backends are covered because they detect the identity differently: the
- * software path checks the mapped point, while the single precision
- * generators report success and serialize the identity as an all-zero
- * x-coordinate, so it has to be caught from the output.
+ * software path checks the mapped point in wc_ecc_shared_secret(), while each
+ * single precision generator makes its own check.
  */
 int test_wc_ecc_shared_secret_at_infinity(void)
 {
@@ -1325,9 +1339,175 @@ int test_wc_ecc_shared_secret_at_infinity(void)
         "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
         "SECP256R1"), 1);
 #endif
+#if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 384) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_384)))
+    ExpectIntEQ(ecc_shared_secret_inf_case(
+        "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e08254"
+        "2a385502f25dbf55296c3a545e3872760ab7",
+        "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0"
+        "b8c00a60b1ce1d7e819d7a431d7c90ea0e5f",
+        "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f437"
+        "2ddf581a0db248b0a77aecec196accc52973",
+        "SECP384R1"), 1);
+#endif
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 521) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_521)))
+    ExpectIntEQ(ecc_shared_secret_inf_case(
+        "00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af60"
+        "6b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e"
+        "7e31c2e5bd66",
+        "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17"
+        "273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be"
+        "94769fd16650",
+        "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "fffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6f"
+        "b71e91386409",
+        "SECP521R1"), 1);
+#endif
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_ecc_shared_secret_at_infinity */
+
+#if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(WC_NO_RNG) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_SE050) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+#define TEST_ECC_SHARED_SECRET_X_ZERO
+
+/* Agree on a shared point whose x-coordinate is 0. The point is finite, so
+ * wc_ecc_shared_secret() must succeed and return an all-zero secret, not
+ * mistake it for the point at infinity. */
+static int ecc_shared_secret_x_zero_case(const char* qx, const char* qy,
+    const char* d, const char* curveName, word32 fieldSz)
+{
+    EXPECT_DECLS;
+    ecc_key key;
+    ecc_key pubKey;
+    WC_RNG  rng;
+    byte    out[MAX_ECC_BYTES];
+    byte    zero[MAX_ECC_BYTES];
+    byte    priv[MAX_ECC_BYTES];
+    word32  privSz;
+    word32  outlen = (word32)sizeof(out);
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&pubKey, 0, sizeof(pubKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(out, 0xff, sizeof(out));
+    XMEMSET(zero, 0, sizeof(zero));
+
+    PRIVATE_KEY_UNLOCK();
+
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_init(&pubKey), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    /* Import only the private scalar: the vectors give no matching public
+     * key, and the peer point belongs to pubKey. */
+    privSz = ecc_curve_param_to_bin(d, priv);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(priv, privSz, NULL, 0, &key,
+        wc_ecc_get_curve_id_from_name(curveName)), 0);
+    ExpectIntEQ(wc_ecc_import_raw(&pubKey, qx, qy, NULL, curveName), 0);
+    ExpectIntEQ(wc_ecc_check_key(&pubKey), 0);
+#if defined(ECC_TIMING_RESISTANT)
+    ExpectIntEQ(wc_ecc_set_rng(&key, &rng), 0);
+#endif
+
+    ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen), 0);
+    ExpectIntEQ(outlen, fieldSz);
+    ExpectBufEQ(out, zero, fieldSz);
+
+#ifdef WC_ECC_NONBLOCK
+    /* The non-blocking generators must tell x = 0 from the identity too. */
+    {
+        ecc_nb_ctx_t nbCtx;
+        int ret;
+
+        XMEMSET(&nbCtx, 0, sizeof(nbCtx));
+        XMEMSET(out, 0xff, sizeof(out));
+        outlen = (word32)sizeof(out);
+        ExpectIntEQ(wc_ecc_set_nonblock(&key, &nbCtx), 0);
+        do {
+            ret = wc_ecc_shared_secret(&key, &pubKey, out, &outlen);
+        } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+        ExpectIntEQ(ret, 0);
+        ExpectIntEQ(outlen, fieldSz);
+        ExpectBufEQ(out, zero, fieldSz);
+    }
+#endif
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    wc_ecc_free(&pubKey);
+    wc_ecc_free(&key);
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+    PRIVATE_KEY_LOCK();
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * A shared point with x = 0 is finite on P-256, P-384 and P-521. The single
+ * precision implementations encode it the same way as the point at infinity
+ * (all-zero x), so it must not be rejected with ECC_INF_E. Vectors are
+ * Wycheproof ecdh_secp*r1_test.json tcId 3, "shared secret has x-coordinate
+ * that satisfies x**2 = 0".
+ */
+int test_wc_ecc_shared_secret_x_zero(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_SHARED_SECRET_X_ZERO
+#if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 256) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)))
+    ExpectIntEQ(ecc_shared_secret_x_zero_case(
+        "58fd4168a87795603e2b04390285bdca6e57de6027fe211dd9d25e2212d29e62",
+        "080d36bd224d7405509295eed02a17150e03b314f96da37445b0d1d29377d12c",
+        "0a0d622a47e48f6bc1038ace438c6f528aa00ad2bd1da5f13ee46bf5f633d71a",
+        "SECP256R1", 32), 1);
+#endif
+#if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 384) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_384)))
+    ExpectIntEQ(ecc_shared_secret_x_zero_case(
+        "490e96d17f4c6ceccd45def408cea33e9704a5f1b01a3de2"
+        "eaaa3409fd160d78d395d6b3b003d71fd1f590fad95bf1c9",
+        "d8665efc2070d059aa847125c2f707435955535c7c5df6d6"
+        "c079ec806dce6b6849d337140db7ca50616f9456de1323c4",
+        "a2b6442a37f8a3759d2cb91df5eca75b14f5a6766da8035c"
+        "c1943b15a8e4ebb6025f373be334080f22ab821a3535a6a7",
+        "SECP384R1", 48), 1);
+#endif
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 521) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_521)))
+    ExpectIntEQ(ecc_shared_secret_x_zero_case(
+        "014c643329691ba27459a40dfe7c4ce17b3ea14d0cd7aa47b01f1315404d"
+        "b51436fbbfe6de0842e0f7e1265f6ff3aca28750677d3370b2fb2a6ef497"
+        "356f4b958112",
+        "01051b14178639a09a41465c72d3743436ee1c191ff7388a40140b34d531"
+        "7de5911ea03cdbb0329fdeb446695a3b92d437271a9f3c318b02dec4d473"
+        "908158140e97",
+        "00a2b6442a37f8a3759d2cb91df5eca75af6b89e27baf2f6cbf971dee505"
+        "8ffa9d8dac805c7bc72f3718489d6a9cb2787af8c93a17ddeb1a19211ab2"
+        "3604d47b7646",
+        "SECP521R1", 66), 1);
+#endif
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_shared_secret_x_zero */
 
 #if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && \
     (defined(HAVE_ECC384) || defined(HAVE_ECC521) || \
