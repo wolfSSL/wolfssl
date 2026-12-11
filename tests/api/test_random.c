@@ -529,8 +529,7 @@ int test_wc_RNG_TestSeed(void)
     (!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST))
     ExpectIntEQ(wc_RNG_TestSeed(NULL, sizeof(seed)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    /* SEED_BLOCK_SZ is at least four bytes in every DRBG configuration. */
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 4 && i < SEED_BLOCK_SZ; i++) {
         ExpectIntEQ(wc_RNG_TestSeed(seed, i), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
 #endif
