@@ -1735,7 +1735,7 @@ int wc_HashEccsiId(EccsiKey* key, enum wc_HashType hashType, const byte* id,
 /**
  * Set the identity hash for use with signing/verification.
  *
- * Verification also needs wc_HashEccsiId() to have calculated this hash on
+ * Verification needs this to be the hash wc_HashEccsiId() last calculated on
  * key - setting a hash does not make the PVT known.
  *
  * @param  [in]  key     ECCSI key.
@@ -2614,7 +2614,8 @@ static int eccsi_verify_calc_j_pub(EccsiKey* key, mp_int* hem, mp_int* r,
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when key, hash, msg, sig or ret is NULL.
  * @return  BAD_STATE_E when the curve or id hash has not been set (no key set),
- *          or the id hash was not calculated with wc_HashEccsiId() on key.
+ *          or the id hash is not the one wc_HashEccsiId() last calculated on
+ *          key.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  Other value when an an internal operation fails.
  */
@@ -2648,7 +2649,10 @@ int wc_VerifyEccsiHash(EccsiKey* key, enum wc_HashType hashType,
             (key->ecc.type != ECC_PUBLICKEY)) {
         err = BAD_STATE_E;
     }
-    if ((err == 0) && ((key->idHashSz == 0) || (key->idPvtSz == 0))) {
+    /* Only the hash calculated last has a known PVT. */
+    if ((err == 0) && ((key->idHashSz == 0) || (key->idPvtSz == 0) ||
+            (key->idHashSz != key->idPvtHashSz) ||
+            (XMEMCMP(key->idHash, key->idPvtHash, key->idHashSz) != 0))) {
         err = BAD_STATE_E;
     }
 
@@ -2694,11 +2698,9 @@ int wc_VerifyEccsiHash(EccsiKey* key, enum wc_HashType hashType,
      * HS is key->idHash, key->idHashSz - when computed with this PVT. */
     if (err == 0) {
         sz = (word32)key->ecc.dp->size;
-        /* The hash in use must be the one calculated with this PVT. */
+        /* The hash in use was calculated with this PVT. */
         pvtMatch = ((sz * 2 + 1) == key->idPvtSz) &&
-                   (XMEMCMP(sig + sz * 2, key->idPvt, sz * 2 + 1) == 0) &&
-                   (key->idHashSz == key->idPvtHashSz) &&
-                   (XMEMCMP(key->idHash, key->idPvtHash, key->idHashSz) == 0);
+                   (XMEMCMP(sig + sz * 2, key->idPvt, sz * 2 + 1) == 0);
     }
 
     /* Step 3: Compute HE = hash( HS | r | M ) */
