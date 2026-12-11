@@ -2790,9 +2790,9 @@ static void wb_build_fixtures(void)
         _s.isCA = 1; _s.pathLen = 1; _s.withSkid = 1;
         _s.keyUsage = KEYUSE_KEY_CERT_SIGN | KEYUSE_CRL_SIGN);
 
-    /* Same DN, different key: a self-issued CA that is not self-signed. No
-     * AKID, so the CA lookup falls through to the name-based one and finds
-     * wbRootA, and the path-length block takes its self-issued branch. */
+    /* Same DN as wbRootA, self-signed with another key. No AKID, so the CA
+     * lookup falls through to the name-based one and finds wbRootA, and the
+     * path-length block takes its self-issued branch. */
     WB_MK(wbRootADupRsa,
         _s.cn = "MCDC Root A"; _s.subjectKey = &wbKeyInter;
         _s.signKey = &wbKeyInter;

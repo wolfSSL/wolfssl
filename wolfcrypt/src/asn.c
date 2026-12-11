@@ -27177,7 +27177,10 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         if (type != CERT_TYPE && cert->isCA && cert->ca &&
             (!cert->extKeyUsageSet ||
              (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) != 0)) {
-            if (!cert->selfIssued) {
+            /* Self-issued by its own names and with respect to the CA found. */
+            if (!cert->selfIssued ||
+                    XMEMCMP(cert->subjectHash, cert->ca->subjectNameHash,
+                        KEYID_SIZE) != 0) {
                 /* RFC 5280 6.1.4(l): Non-self-issued cert decrements and
                  * checks the issuer's max_path_length. */
                 if (cert->ca->maxPathLen == 0) {
@@ -27446,7 +27449,9 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
          type != TRUSTED_PEER_TYPE && cert->ca != NULL &&
          /* RFC 5280 6.1.4: a self-issued cert that is not the last of the
           * path is not checked. What it issues still is. */
-         !(type == CHAIN_CERT_TYPE && cert->selfIssued)) {
+         !(type == CHAIN_CERT_TYPE && cert->selfIssued &&
+           XMEMCMP(cert->subjectHash, cert->ca->subjectNameHash,
+                   KEYID_SIZE) == 0)) {
         ncSigner = cert->ca;
         while (ncSigner != NULL) {
             if (!ConfirmNameConstraints(ncSigner, cert)) {
