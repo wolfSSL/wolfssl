@@ -1977,14 +1977,12 @@ int test_wc_RngInitFlagsDecisionCoverage(void)
     defined(WC_RNG_HAVE_ENTROPY_EPOCH)
 static wc_RNG_entropy_epoch_t test_random_epoch_handler(void *arg)
 {
-    (void)arg;
-    return 1;
+    return *(const wc_RNG_entropy_epoch_t*)arg;
 }
 
 static void test_random_epoch_inv_handler(word64 epoch, void *arg)
 {
-    (void)epoch;
-    (void)arg;
+    *(wc_RNG_entropy_epoch_t*)arg = epoch;
 }
 #endif
 
@@ -2006,15 +2004,26 @@ int test_wc_RngExtrasDecisionCoverage(void)
         void *arg;
         void *iarg;
 
+        wc_RNG_entropy_epoch_t source = 1;
+        wc_RNG_entropy_epoch_t notification = WC_RNG_ENTROPY_EPOCH_INVALID;
+        wc_RNG_entropy_epoch_t original = wc_RNG_get_global_entropy_epoch();
+
         /* extra_entropy_epoch_init: NULL-handler clause, the happy install,
          * and the already-installed clause. */
         ExpectIntEQ(wc_RNG_extra_entropy_epoch_init(NULL, NULL),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_RNG_extra_entropy_epoch_init(test_random_epoch_handler,
-                                                    NULL), 0);
+                                                    &source), 0);
         ExpectIntEQ(wc_RNG_extra_entropy_epoch_init(test_random_epoch_handler,
-                                                    NULL),
+                                                    &source),
                     WC_NO_ERR_TRACE(ALREADY_E));
+
+        ExpectTrue(wc_RNG_get_global_entropy_epoch() == original);
+        source++;
+        ExpectTrue(wc_RNG_get_global_entropy_epoch() == original + 1);
+        ExpectTrue(wc_RNG_get_global_entropy_epoch() == original + 1);
+        source = WC_RNG_ENTROPY_EPOCH_INVALID;
+        ExpectTrue(wc_RNG_get_global_entropy_epoch() == original + 1);
 
         /* extra_entropy_epoch_reset: the (handler == NULL) / (arg == NULL)
          * pair, then a clean restore to the no-handler state. */
@@ -2022,7 +2031,7 @@ int test_wc_RngExtrasDecisionCoverage(void)
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_RNG_extra_entropy_epoch_reset(&h, NULL),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(wc_RNG_extra_entropy_epoch_reset(&h, &arg), 0);
+        DoExpectIntEQ(wc_RNG_extra_entropy_epoch_reset(&h, &arg), 0);
         ExpectIntEQ(wc_RNG_extra_entropy_epoch_reset(&h, &arg),
                     WC_NO_ERR_TRACE(BAD_STATE_E));
 
@@ -2031,15 +2040,17 @@ int test_wc_RngExtrasDecisionCoverage(void)
         ExpectIntEQ(wc_RNG_entropy_epoch_extra_inv_init(NULL, NULL),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_RNG_entropy_epoch_extra_inv_init(
-                        test_random_epoch_inv_handler, NULL), 0);
+                        test_random_epoch_inv_handler, &notification), 0);
         ExpectIntEQ(wc_RNG_entropy_epoch_extra_inv_init(
-                        test_random_epoch_inv_handler, NULL),
+                        test_random_epoch_inv_handler, &notification),
                     WC_NO_ERR_TRACE(ALREADY_E));
+        original = wc_RNG_global_invalidate_entropy();
+        ExpectTrue(notification == original);
         ExpectIntEQ(wc_RNG_entropy_epoch_extra_inv_reset(NULL, &iarg),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_RNG_entropy_epoch_extra_inv_reset(&ih, NULL),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(wc_RNG_entropy_epoch_extra_inv_reset(&ih, &iarg), 0);
+        DoExpectIntEQ(wc_RNG_entropy_epoch_extra_inv_reset(&ih, &iarg), 0);
         ExpectIntEQ(wc_RNG_entropy_epoch_extra_inv_reset(&ih, &iarg),
                     WC_NO_ERR_TRACE(BAD_STATE_E));
     }
