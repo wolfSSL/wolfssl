@@ -2122,8 +2122,10 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
     /* The CA permits DNS:wolfssl.com and DNS:example.com, has a CN outside of
      * them and sets no path length, so it can issue an intermediate CA. */
     WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE* tsStore = NULL;
     WOLFSSL_X509_STORE_CTX* storeCtx = NULL;
     WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* trusted = NULL;
     WOLFSSL_EVP_PKEY* caKey = NULL;
     WOLFSSL_EVP_PKEY* subCaKey = NULL;
     WOLFSSL_X509* ca = NULL;
@@ -2211,6 +2213,23 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
     wolfSSL_X509_free(target);
     target = NULL;
 
+    /* Nor is that of a root given only in a trusted stack. */
+    ExpectNotNull(target = wolfSSL_X509_load_certificate_file(
+                "./certs/test/cert-ext-ncdns-chain.der",
+                WOLFSSL_FILETYPE_ASN1));
+    ExpectNotNull(trusted = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(trusted, ca), 0);
+    ExpectNotNull(tsStore = X509_STORE_new());
+    ExpectNotNull(storeCtx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, tsStore, target, NULL),
+                WOLFSSL_SUCCESS);
+    X509_STORE_CTX_trusted_stack(storeCtx, trusted);
+    ExpectIntEQ(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    X509_STORE_CTX_free(storeCtx);
+    storeCtx = NULL;
+    wolfSSL_X509_free(target);
+    target = NULL;
+
     /* The CN of the trusted root is not in its own constraints. */
     ExpectNotNull(storeCtx = X509_STORE_CTX_new());
     ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, ca, NULL),
@@ -2262,6 +2281,8 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
         wolfSSL_X509_free(subCa);
     }
     sk_X509_pop_free(untrusted, NULL);
+    wolfSSL_sk_X509_free(trusted);
+    X509_STORE_free(tsStore);
     X509_STORE_free(store);
     wolfSSL_X509_free(ca);
     wolfSSL_EVP_PKEY_free(subCaKey);

@@ -39,6 +39,7 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
                             WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig);
 static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
                                           WOLFSSL_X509* x509, int type);
+static int X509DerEquals(WOLFSSL_X509* cur, WOLFSSL_X509* x509);
 #endif
 
 /* Based on OpenSSL default max depth */
@@ -721,16 +722,20 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
     int crlRet = 0;
     int datesChecked = 0;
     int accepted = 0; /* callback accepted a cert that verified */
+    int isChainCert = 0;
     WOLFSSL_ENTER("X509StoreVerifyCert");
 
     *cbRejected = 0;
 
     if (ctx->current_cert != NULL && ctx->current_cert->derCert != NULL) {
+        /* A root found as its own issuer is not in its own constraints. */
+        isChainCert = (ctx->peerCertDepth > 0) ||
+            (ctx->current_cert != target) ||
+            X509DerEquals(ctx->current_cert, issuer);
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet,
-                    (ctx->peerCertDepth > 0) || (ctx->current_cert != target));
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet, isChainCert);
         /* Unless the CertManager found no signer, check that the issuer the
          * path continues with signed the cert, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one

@@ -891,6 +891,9 @@ static int cm_verify_err_overridable(int err)
  * @param [in] extraCa   Signers to search besides the manager's. May be NULL.
  * @param [out] crlErr   CRL result, not merged into the return value. May be
  *                       NULL.
+ * @param [in] isChainCert  Non-zero when the cert is not the end entity being
+ *                          verified, which exempts a CA's subject CN from DNS
+ *                          name constraints. 0 for the cert being verified.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
