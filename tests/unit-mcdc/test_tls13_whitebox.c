@@ -41,13 +41,14 @@
 /* Only the individual fixture under test bypasses these downstream steps. */
 #ifndef NO_WOLFSSL_SERVER
 static WOLFSSL* wb_retry_ssl;
+static int wb_retry_error = WC_NO_ERR_TRACE(WANT_WRITE);
 
 /* Pause immediately after the buffered flight, before the next handshake
  * state starts a new message or consumes the next datagram. */
 static int wb_retry_send_alert(WOLFSSL* ssl)
 {
     if (ssl == wb_retry_ssl)
-        return WC_NO_ERR_TRACE(WANT_WRITE);
+        return wb_retry_error;
     return RetrySendAlert(ssl);
 }
 #define RetrySendAlert wb_retry_send_alert
@@ -1105,6 +1106,46 @@ static void wb_sanity_check_hello_verify_request(void)
 static void wb_sanity_check_hello_verify_request(void) { }
 #endif
 
+#if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA) && \
+    !defined(NO_WOLFSSL_SERVER)
+static void wb_quic_finished_and_key_update(void)
+{
+    static const WOLFSSL_QUIC_METHOD method = { 0 };
+    static const struct {
+        byte quic, early;
+        int finishedResult, updateResult;
+    } cases[] = {
+        { 0, no_early_data, 0, 0 },
+        { 0, process_early_data, OUT_OF_ORDER_E, OUT_OF_ORDER_E },
+        { 1, no_early_data, 0, SANITY_MSG_E },
+        { 1, process_early_data, 0, SANITY_MSG_E }
+    };
+    WOLFSSL* ssl = wb_ssl_c;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        int finishRet, updateRet;
+
+        wb_sc_reset();
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.serverState = SERVER_FINISHED_COMPLETE;
+        ssl->options.clientState = CLIENT_HELLO_COMPLETE;
+        ssl->earlyData = cases[i].early;
+        ssl->quic.method = cases[i].quic ? &method : NULL;
+        finishRet = SanityCheckTls13MsgReceived(ssl, finished);
+        updateRet = SanityCheckTls13MsgReceived(ssl, key_update);
+        ssl->quic.method = NULL;
+        if (finishRet != cases[i].finishedResult ||
+                updateRet != cases[i].updateResult ||
+                ssl->msgsReceived.got_finished != (finishRet == 0)) {
+            printf("  [wb] QUIC/stream row %u: Finished %d, KeyUpdate %d\n",
+                (unsigned)i, finishRet, updateRet);
+            wb_fail = 1;
+        }
+    }
+}
+#endif
+
 static void wb_sanity_check_msgs(void)
 {
     if (wb_ssl_c == NULL) {
@@ -1116,6 +1157,10 @@ static void wb_sanity_check_msgs(void)
     wb_sanity_check_certificate();
     wb_sanity_check_certificate_request();
     wb_sanity_check_finished();
+#if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA) && \
+    !defined(NO_WOLFSSL_SERVER)
+    wb_quic_finished_and_key_update();
+#endif
     wb_sanity_check_hello_verify_request();
     wb_sc_reset();
 
@@ -3054,6 +3099,107 @@ static void wb_certificate_request_credentials(void) { }
 static void wb_certificate_request_contexts(void) { }
 #endif
 
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(NO_CERTS) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(WOLFSSL_NO_CLIENT_CERT_ERROR)
+static void wb_post_handshake_cert_response(void)
+{
+    static const byte request[] = {
+        1, 0x5a, 0, 8, 0, TLSX_SIGNATURE_ALGORITHMS, 0, 4, 0, 2,
+        NEW_SA_MAJOR, RSA_PSS_RSAE_SHA256_MINOR
+    };
+    static const struct {
+        byte dtls, closed;
+        int writeError, expected;
+    } cases[] = {
+        { 0, 0, WANT_WRITE, WANT_WRITE },
+        { 0, 0, SOCKET_ERROR_E, POST_HAND_AUTH_ERROR },
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        { 0, 0, WC_PENDING_E, WC_PENDING_E },
+    #endif
+        { 0, 1, 0, 0 },
+    #ifdef WOLFSSL_DTLS13
+        { 1, 0, WANT_WRITE, POST_HAND_AUTH_ERROR },
+        { 1, 0, SOCKET_ERROR_E, POST_HAND_AUTH_ERROR },
+        { 1, 1, 0, 0 },
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        { 1, 0, WC_PENDING_E, WC_PENDING_E },
+    #endif
+    #endif
+    };
+    WOLFSSL_CTX* dtlsCtx = NULL;
+    size_t i;
+
+    if (wb_ctx_c == NULL)
+        return;
+#ifdef WOLFSSL_DTLS13
+    dtlsCtx = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+    if (dtlsCtx == NULL) {
+        WB_NOTE("post-handshake response context allocation failed");
+        wb_fail = 1;
+        return;
+    }
+#endif
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        WOLFSSL* ssl = wolfSSL_new(cases[i].dtls ? dtlsCtx : wb_ctx_c);
+        byte msg[DTLS_HANDSHAKE_HEADER_SZ + sizeof(request)] = { 0 };
+        word32 idx = cases[i].dtls ? DTLS_HANDSHAKE_HEADER_SZ :
+            HANDSHAKE_HEADER_SZ;
+        word32 totalSz = idx + sizeof(request);
+        int ret;
+
+        if (ssl == NULL) {
+            WB_NOTE("post-handshake response fixture allocation failed");
+            wb_fail = 1;
+            break;
+        }
+        msg[0] = certificate_request;
+        msg[3] = sizeof(request);
+        if (cases[i].dtls)
+            msg[DTLS_HANDSHAKE_HEADER_SZ - 1] = sizeof(request);
+        XMEMCPY(msg + idx, request, sizeof(request));
+        ssl->options.tls1_3 = 1;
+        ssl->options.handShakeDone = 1;
+        ssl->options.handShakeState = HANDSHAKE_DONE;
+        ssl->options.connectState = FINISHED_DONE;
+        ssl->options.clientState = CLIENT_FINISHED_COMPLETE;
+        ssl->options.serverState = SERVER_FINISHED_COMPLETE;
+        ssl->options.postHandshakeAuth = 1;
+        ssl->options.sentNotify = cases[i].closed;
+    #ifdef WOLFSSL_DTLS13
+        ssl->options.dtlsStateful = cases[i].dtls;
+    #endif
+        wb_retry_error = cases[i].writeError;
+        wb_retry_ssl = ssl;
+        ret = DoTls13HandShakeMsgType(ssl, msg, &idx, certificate_request,
+            sizeof(request), totalSz);
+        wb_retry_ssl = NULL;
+        wb_retry_error = WC_NO_ERR_TRACE(WANT_WRITE);
+        if (ret != cases[i].expected || idx != totalSz ||
+                ssl->options.connectState != (cases[i].closed ?
+                    FINISHED_DONE : FIRST_REPLY_DONE) ||
+                (cases[i].closed && ssl->certReqCtx != NULL) ||
+                (!cases[i].closed && (ssl->certReqCtx == NULL ||
+                    ssl->certReqCtx->len != 1 || ssl->certReqCtx->ctx != 0x5a ||
+                    ssl->options.sendVerify != SEND_BLANK_CERT))
+            #ifdef WOLFSSL_DTLS13
+                || (cases[i].dtls && !cases[i].closed &&
+                    ssl->options.serverState != SERVER_FINISHED_ACKED)
+            #endif
+                ) {
+            printf("  [wb] post-handshake response row %u: result %d, "
+                "index %u, state %d\n", (unsigned)i, ret, (unsigned)idx,
+                ssl->options.connectState);
+            wb_fail = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(dtlsCtx);
+}
+#else
+static void wb_post_handshake_cert_response(void) { }
+#endif
+
 #if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_CERTS) && \
     !defined(NO_WOLFSSL_SERVER)
 static void wb_accept_credentials(void)
@@ -4871,25 +5017,34 @@ static word32 wb_write_server_hello(byte* out, int dtls, int retry, byte idSize,
 
 static void wb_server_hello_session_echo(void)
 {
+    enum { STREAM, DATAGRAM, QUIC };
+#ifdef WOLFSSL_QUIC
+    static const WOLFSSL_QUIC_METHOD quicMethod = { 0 };
+#endif
     static const struct {
-        byte dtls;
+        byte transport;
         byte sentSize;
         byte echoSize;
         byte echo;
         int expected;
     } cases[] = {
-        { 0, 0, 0, 0, EXT_MISSING },
-        { 0, 1, 0, 0, INVALID_PARAMETER },
-        { 0, 1, 1, 1, EXT_MISSING },
-        { 0, 1, 1, 2, INVALID_PARAMETER },
+        { STREAM, 0, 0, 0, EXT_MISSING },
+        { STREAM, 1, 0, 0, INVALID_PARAMETER },
+        { STREAM, 1, 1, 1, EXT_MISSING },
+        { STREAM, 1, 1, 2, INVALID_PARAMETER },
 #ifdef WOLFSSL_DTLS13
-        { 1, 0, 0, 0, EXT_MISSING },
-        { 1, 1, 0, 0, EXT_MISSING },
+        { DATAGRAM, 0, 0, 0, EXT_MISSING },
+        { DATAGRAM, 1, 0, 0, EXT_MISSING },
     #ifdef WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID
-        { 1, 1, 1, 1, EXT_MISSING },
+        { DATAGRAM, 1, 1, 1, EXT_MISSING },
     #else
-        { 1, 1, 1, 1, INVALID_PARAMETER },
+        { DATAGRAM, 1, 1, 1, INVALID_PARAMETER },
     #endif
+#endif
+#ifdef WOLFSSL_QUIC
+        { QUIC, 0, 0, 0, EXT_MISSING },
+        { QUIC, 1, 0, 0, EXT_MISSING },
+        { QUIC, 1, 1, 1, INVALID_PARAMETER },
 #endif
     };
     WOLFSSL_CTX* dtlsCtx = NULL;
@@ -4906,10 +5061,11 @@ static void wb_server_hello_session_echo(void)
     }
 #endif
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        WOLFSSL_CTX* ctx = cases[i].dtls ? dtlsCtx : wb_ctx_c;
+        int dtls = cases[i].transport == DATAGRAM;
+        WOLFSSL_CTX* ctx = dtls ? dtlsCtx : wb_ctx_c;
         WOLFSSL* ssl = wolfSSL_new(ctx);
         byte msg[HRR_MAX_HS_HEADER_SZ + VERSION_SZ + RAN_LEN + 13];
-        word32 idx = cases[i].dtls ? DTLS_HANDSHAKE_HEADER_SZ :
+        word32 idx = dtls ? DTLS_HANDSHAKE_HEADER_SZ :
             HANDSHAKE_HEADER_SZ;
         byte type = server_hello;
         word32 size;
@@ -4920,12 +5076,16 @@ static void wb_server_hello_session_echo(void)
             wb_fail = 1;
             break;
         }
+    #ifdef WOLFSSL_QUIC
+        if (cases[i].transport == QUIC)
+            ssl->quic.method = &quicMethod;
+    #endif
         ssl->options.resuming = cases[i].sentSize != 0;
         ssl->session->sessionIDSz = cases[i].sentSize;
         ssl->session->sessionID[0] = 1;
         ssl->options.tls13MiddleBoxCompat = 0;
         XMEMSET(msg, 0, sizeof(msg));
-        size = wb_write_server_hello(msg + idx, cases[i].dtls, 0,
+        size = wb_write_server_hello(msg + idx, dtls, 0,
             cases[i].echoSize, cases[i].echo, 0);
         /* A valid echo proceeds to the missing key_share/PSK check. */
         ret = DoTls13ServerHello(ssl, msg, &idx, size, &type);
@@ -4934,6 +5094,9 @@ static void wb_server_hello_session_echo(void)
                 (unsigned)i, ret, cases[i].expected);
             wb_fail = 1;
         }
+    #ifdef WOLFSSL_QUIC
+        ssl->quic.method = NULL;
+    #endif
         wolfSSL_free(ssl);
     }
     wolfSSL_CTX_free(dtlsCtx);
@@ -5493,6 +5656,7 @@ int main(void)
     wb_encrypted_extensions_early_data();
     wb_certificate_request_credentials();
     wb_certificate_request_contexts();
+    wb_post_handshake_cert_response();
     wb_accept_credentials();
     wb_first_peer_message();
     wb_hello_transcript_cache();
