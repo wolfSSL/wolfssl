@@ -425,6 +425,32 @@ static int wb_compare_crlnumber_failures(void)
 }
 #endif
 
+/* ---------------------------------------------------------- CrlNumberToBin */
+/* `if (len == 0 || sz > CRL_MAX_NUM_SZ)` -- crlNumber in a CRL_Entry is sized
+ * for CRL_MAX_NUM_SZ bytes, so a longer one only comes from a direct call. */
+#if defined(OPENSSL_EXTRA) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN)
+static int wb_crl_number_to_bin(void)
+{
+    char hex[CRL_MAX_NUM_HEX_STR_SZ + 1];
+    byte out[CRL_MAX_NUM_SZ];
+    word32 outSz = 0;
+    int failed = 0;
+
+    XMEMSET(hex, '1', sizeof(hex));
+    hex[sizeof(hex) - 1] = '\0';
+    if (CrlNumberToBin(hex, out, &outSz) != WC_NO_ERR_TRACE(BAD_STATE_E))
+        failed = 1;
+    hex[sizeof(hex) - 2] = '\0';
+    if (CrlNumberToBin(hex, out, &outSz) != WOLFSSL_SUCCESS ||
+            outSz != CRL_MAX_NUM_SZ)
+        failed = 1;
+    if (CrlNumberToBin("", out, &outSz) != WC_NO_ERR_TRACE(BAD_STATE_E))
+        failed = 1;
+    return failed;
+}
+#endif
+
 /* ------------------------------------------------------- FindRevokedSerial */
 /* `if (rc->serialSz == serialSz && XMEMCMP(rc->serial, serial, serialSz) == 0)`
  * -- both operands need a pair, and the second is only reachable when the
@@ -791,6 +817,13 @@ int main(void)
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_reject_unverified_crl())
         failed = 1;
+#endif
+#if defined(OPENSSL_EXTRA) && !defined(NO_ASN_TIME) && \
+    defined(WOLFSSL_CERT_GEN)
+    if (wb_crl_number_to_bin()) {
+        puts("crl white-box: CRL number conversion cases failed");
+        failed = 1;
+    }
 #endif
     wb_find_revoked();
     wb_buffer_store(cm);
