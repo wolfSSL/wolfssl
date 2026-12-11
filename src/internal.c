@@ -23143,6 +23143,16 @@ int DoHandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     }
 #endif
 
+#ifndef NO_WOLFSSL_CLIENT
+    if (ssl->options.side == WOLFSSL_CLIENT_END &&
+            !ssl->options.handShakeDone && type == hello_request &&
+            size == 0) {
+        WOLFSSL_MSG("Ignoring HelloRequest during the first handshake");
+        *inOutIdx = expectedIdx;
+        return 0;
+    }
+#endif
+
 #if !defined(NO_WOLFSSL_SERVER) && \
     defined(HAVE_SECURE_RENEGOTIATION) && \
     defined(HAVE_SERVER_RENEGOTIATION_INFO)

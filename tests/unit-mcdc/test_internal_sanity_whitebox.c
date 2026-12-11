@@ -440,6 +440,17 @@ static void wb_msgtype(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
                                      (word32)sizeof(input));
             g_calls++;
 
+            /* an empty HelloRequest, which a client before its first
+             * handshake is done skips */
+            if (kTypes[t] == hello_request) {
+                idx = 0;
+                ssl->options.side = (byte)rows[r].side;
+                ssl->options.handShakeDone = rows[r].handShakeDone;
+                (void)DoHandShakeMsgType(ssl, input, &idx, kTypes[t], 0,
+                                         (word32)sizeof(input));
+                g_calls++;
+            }
+
             /* and once with size past totalSz, which is the other half of
              * the `*inOutIdx + size > totalSz` pair */
             idx = 0;
