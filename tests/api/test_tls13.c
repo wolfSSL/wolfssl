@@ -8268,16 +8268,41 @@ int test_tls13_hrr_different_cs(void)
     return EXPECT_RESULT();
 }
 
-/* Server-side complement to test_tls13_hrr_different_cs: the client sends a
- * different cipher suite in CH2 than what the server selected in the HRR. */
-int test_tls13_ch2_different_cs(void)
-{
-    EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
     defined(BUILD_TLS_AES_256_GCM_SHA384) && \
-    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
-    defined(HAVE_ECC) && defined(HAVE_ECC384)
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && defined(HAVE_ECC) && \
+    (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 384
+#define TEST_TLS13_CH2_DIFFERENT_CS
+/* Call wolfSSL_accept() again while it reports WC_PENDING_E, polling the async
+ * device in between. Counts the pends in *pends. Returns the last error. */
+static int test_tls13_ch2_accept(WOLFSSL* ssl, int* pends)
+{
+    int err;
+
+    do {
+        if (wolfSSL_accept(ssl) == WOLFSSL_SUCCESS)
+            return 0;
+        err = wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR);
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        if (err == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            (*pends)++;
+            if (wolfSSL_AsyncPoll(ssl, WOLF_POLL_FLAG_CHECK_HW) < 0)
+                break;
+        }
+    #endif
+    } while ((err == WC_NO_ERR_TRACE(WC_PENDING_E)) && (*pends < 100000));
+
+    return err;
+}
+
+/* Server-side complement to test_tls13_hrr_different_cs: the client sends a
+ * different cipher suite in CH2 than what the server selected in the HRR.
+ * With an async device, the server key share for CH2 pends. */
+static int test_tls13_ch2_different_cs_once(int devId)
+{
+    EXPECT_DECLS;
     /*
      * First ClientHello: cipher suite TLS_AES_256_GCM_SHA384 (0x1302),
      * empty key_share, secp384r1 in supported_groups. This triggers the
@@ -8368,25 +8393,57 @@ int test_tls13_ch2_different_cs(void)
     WOLFSSL_CTX *ctx_s = NULL;
     WOLFSSL *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
+    int pends = 0;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s, NULL, &ssl_s,
             NULL, wolfTLSv1_3_server_method), 0);
+    if (devId != INVALID_DEVID) {
+        ExpectIntEQ(wolfSSL_SetDevId(ssl_s, devId), WOLFSSL_SUCCESS);
+    }
 
     /* Server reads CH1, sends HRR, then waits for CH2 */
     ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (char*)ch1,
             sizeof(ch1)), 0);
-    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_tls13_ch2_accept(ssl_s, &pends),
+            WOLFSSL_ERROR_WANT_READ);
 
     /* Server must reject CH2 because the cipher suite changed from the HRR */
     ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (char*)ch2,
             sizeof(ch2)), 0);
-    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), INVALID_PARAMETER);
+    pends = 0;
+    ExpectIntEQ(test_tls13_ch2_accept(ssl_s, &pends), INVALID_PARAMETER);
+    if (devId != INVALID_DEVID) {
+        ExpectIntGT(pends, 0);
+    }
 
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif /* TEST_TLS13_CH2_DIFFERENT_CS */
+
+int test_tls13_ch2_different_cs(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_CH2_DIFFERENT_CS
+    ExpectIntEQ(test_tls13_ch2_different_cs_once(INVALID_DEVID),
+            TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Same check when the server key share for CH2 pends on an async device. */
+int test_tls13_ch2_different_cs_async(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_TLS13_CH2_DIFFERENT_CS) && defined(WOLFSSL_ASYNC_CRYPT) && \
+    defined(WOLFSSL_ASYNC_CRYPT_SW)
+    int devId = INVALID_DEVID;
+
+    ExpectIntEQ(wolfAsync_DevOpen(&devId), 0);
+    ExpectIntEQ(test_tls13_ch2_different_cs_once(devId), TEST_SUCCESS);
+    wolfAsync_DevClose(&devId);
 #endif
     return EXPECT_RESULT();
 }
@@ -12692,10 +12749,9 @@ int test_tls13_pqc_hybrid_async_server_hrr(void)
 
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 30, NULL), 0);
     ExpectIntEQ(ssl_s->namedGroup, WOLFSSL_SECP256R1MLKEM768);
-    /* Prove the HelloRetryRequest path was actually taken. The server's
-     * got_client_hello is not checked: a ClientHello that suspends with
-     * WC_PENDING_E resets it so the resumed message is not a duplicate. */
+    /* Prove the HelloRetryRequest path was actually taken. */
     ExpectIntEQ(ssl_c->msgsReceived.got_hello_retry_request, 1);
+    ExpectIntEQ(ssl_s->msgsReceived.got_client_hello, 2);
 
     wolfAsync_SwForceSyncType(ASYNC_SW_NONE);
 
