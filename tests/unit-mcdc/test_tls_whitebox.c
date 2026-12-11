@@ -314,6 +314,350 @@ static void wb_ech_outer_extensions(void)
 }
 #endif
 
+#ifdef HAVE_SUPPORTED_CURVES
+static void wb_group_and_format_lists(void)
+{
+    SupportedCurves* groups = NULL;
+    PointFormats* formats = NULL;
+    static const byte expected[] = {5, 0, 1, 2, 3, 4};
+    byte wire[sizeof(expected) + 1];
+    byte i;
+
+    if (TLSX_SupportedCurve_New(NULL, WOLFSSL_ECC_SECP256R1, NULL) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        TLSX_SupportedCurve_Append(NULL, WOLFSSL_ECC_SECP384R1, NULL) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        TLSX_SupportedCurve_Append(&groups, WOLFSSL_ECC_SECP384R1, NULL) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        TLSX_SupportedCurve_New(&groups, WOLFSSL_ECC_SECP256R1, NULL) != 0 ||
+        TLSX_SupportedCurve_New(&groups, WOLFSSL_ECC_SECP384R1, NULL) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        TLSX_SupportedCurve_Append(&groups, WOLFSSL_ECC_SECP384R1, NULL) != 0 ||
+        TLSX_SupportedCurve_Append(&groups, WOLFSSL_ECC_SECP256R1, NULL) != 0 ||
+        groups->count != 2 || groups->name[0] != WOLFSSL_ECC_SECP256R1 ||
+        groups->name[1] != WOLFSSL_ECC_SECP384R1) {
+        WB_NOTE("supported group list failed");
+        wb_fail = 1;
+    }
+    TLSX_SupportedCurve_FreeAll(groups, NULL);
+
+    if (TLSX_PointFormat_Append(NULL, 0, NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG)
+        || TLSX_PointFormat_Append(&formats, 0, NULL) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG)
+        || TLSX_PointFormat_New(&formats, 0, NULL) != 0) {
+        WB_NOTE("point format list initialization failed");
+        wb_fail = 1;
+    }
+    else {
+        for (i = 1; i < sizeof(expected) - 1; i++) {
+            if (TLSX_PointFormat_Append(&formats, i, NULL) != 0) {
+                wb_fail = 1;
+                break;
+            }
+        }
+        if (TLSX_PointFormat_Append(&formats, 1, NULL) != 0 ||
+            TLSX_PointFormat_Write(formats, wire) != sizeof(expected) ||
+            XMEMCMP(wire, expected, sizeof(expected)) != 0) {
+            WB_NOTE("point format order after list growth failed");
+            wb_fail = 1;
+        }
+    }
+    TLSX_PointFormat_FreeAll(formats, NULL);
+}
+#endif
+
+#if defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CA_NAMES)
+static void wb_ca_list_append(void)
+{
+    /* RDN with a single commonName, encoded without the outer SEQUENCE. */
+    static const byte dn[] = {
+        0x31, 0x0a, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x01, 'A'
+    };
+    CertificateAuthority* head = NULL;
+    CertificateAuthority* tail = NULL;
+    byte copy[sizeof(dn)];
+
+    XMEMCPY(copy, dn, sizeof(copy));
+    if (TLSX_CertificateAuthorities_Add_ex(NULL, &tail, dn, sizeof(dn),
+            NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        TLSX_CertificateAuthorities_Add_ex(&head, &tail, NULL, sizeof(dn),
+            NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        TLSX_CertificateAuthorities_Add_ex(&head, &tail, dn, 0, NULL) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        TLSX_CertificateAuthorities_Add(&head, copy, sizeof(copy), NULL) != 0 ||
+        head == NULL ||
+        TLSX_CertificateAuthorities_Add_ex(&head, &tail, dn, sizeof(dn),
+            NULL) != 0 || tail == NULL || tail != head->next ||
+        TLSX_CertificateAuthorities_Add_ex(&head, &tail, dn, sizeof(dn),
+            NULL) != 0 || tail == NULL || tail != head->next->next ||
+        tail->next != NULL) {
+        WB_NOTE("certificate authority append failed");
+        wb_fail = 1;
+    }
+    if (head != NULL) {
+        copy[0] = 0;
+        if (head->dnSz != sizeof(dn) || XMEMCMP(head->dn, dn, sizeof(dn)) != 0)
+            wb_fail = 1;
+    }
+    TLSX_CertificateAuthorities_FreeAll(head, NULL);
+}
+#endif
+
+#ifdef HAVE_RPK
+static void wb_cert_type_preference(void)
+{
+    const byte cert[] = {WOLFSSL_CERT_TYPE_X509, WOLFSSL_CERT_TYPE_RPK};
+    const byte reversed[] = {WOLFSSL_CERT_TYPE_RPK, WOLFSSL_CERT_TYPE_X509};
+    byte type = 0xff;
+
+    if (IsCertTypeListed(cert[1], 0, cert) ||
+        IsCertTypeListed(cert[1], 2, NULL) ||
+        IsCertTypeListed(cert[1], 1, cert) ||
+        !IsCertTypeListed(cert[1], 2, cert) ||
+        IsCertTypeListed(cert[1], MAX_CLIENT_CERT_TYPE_CNT + 1, cert) ||
+        GetCommonItem(NULL, 2, reversed, 2, &type) ||
+        GetCommonItem(cert, 2, NULL, 2, &type) ||
+        GetCommonItem(cert, 1, reversed, 1, &type) || type != 0xff ||
+        !GetCommonItem(cert, 2, reversed, 2, &type) || type != cert[0] ||
+        !GetCommonItem(reversed, 2, cert, 2, &type) || type != reversed[0]) {
+        WB_NOTE("certificate type preference failed");
+        wb_fail = 1;
+    }
+}
+#endif
+
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT)
+static void wb_supported_versions(int dtls)
+{
+    static const struct {
+        unsigned long mask;
+        byte retry;
+        byte downgrade;
+        byte tls13;
+    } cases[] = {
+        {0, 0, 1, 1},
+        {0, 0, 0, 1},
+        {WOLFSSL_OP_NO_TLSv1_2, 0, 1, 1},
+        {WOLFSSL_OP_NO_TLSv1_3, 0, 1, 0},
+        {WOLFSSL_OP_NO_TLSv1_3, 1, 1, 1}
+    };
+    WOLFSSL_CTX* ctx;
+    WOLFSSL* ssl;
+    byte offer[5];
+    byte older = TLSv1_2_MINOR;
+    byte newer = TLSv1_3_MINOR;
+    size_t i;
+    int order;
+
+#ifdef WOLFSSL_DTLS13
+    if (dtls) {
+        ctx = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+        older = DTLSv1_2_MINOR;
+        newer = DTLSv1_3_MINOR;
+    }
+    else
+#endif
+        ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+    ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+    if (ssl == NULL) {
+        wb_fail = 1;
+        wolfSSL_CTX_free(ctx);
+        return;
+    }
+    offer[0] = 4;
+    offer[1] = offer[3] = ssl->version.major;
+    ssl->options.minDowngrade = older;
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        ssl->options.mask = cases[i].mask;
+        ssl->options.downgrade = cases[i].downgrade;
+        ssl->options.serverState = cases[i].retry ?
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE : NULL_STATE;
+        for (order = 0; order < 2; order++) {
+            TLSX* ext = NULL;
+            ProtocolVersion version = ssl->version;
+            Options opts;
+            int ret;
+
+            XMEMSET(&opts, 0, sizeof(opts));
+            offer[2] = order ? older : newer;
+            offer[4] = order ? newer : older;
+            ret = TLSX_SupportedVersions_Parse(ssl, offer, sizeof(offer),
+                client_hello, &version, &opts, &ext);
+            if (ret != 0 || version.minor != (cases[i].tls13 ? newer : older)
+                || opts.tls1_3 != cases[i].tls13 ||
+                (cases[i].tls13 && (ext == NULL || !ext->resp ||
+                    ext->type != TLSX_SUPPORTED_VERSIONS)) ||
+                (!cases[i].tls13 && ext != NULL)) {
+                printf("  [wb] supported versions row %u DTLS %d order %d"
+                       " failed\n", (unsigned)i, dtls, order);
+                wb_fail = 1;
+            }
+            TLSX_FreeAll(ext, ssl->heap);
+        }
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+}
+#endif
+
+#if defined(WOLFSSL_TLS13_COOKIE) && defined(WOLFSSL_SEND_HRR_COOKIE) && \
+    !defined(NO_WOLFSSL_CLIENT)
+static void wb_cookie_echo(void)
+{
+    static const byte cookie[] = {0, 3, 0xa2, 0x11, 0x7d};
+    static const byte messages[] = {client_hello, hello_retry_request,
+                                    server_hello};
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+    WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+    TLSX* ext;
+    size_t i;
+
+    if (ssl == NULL || TLSX_Cookie_Parse(ssl, cookie, sizeof(cookie),
+            client_hello) != WC_NO_ERR_TRACE(HRR_COOKIE_ERROR) ||
+        TLSX_Cookie_Parse(ssl, cookie, sizeof(cookie), server_hello) !=
+            WC_NO_ERR_TRACE(SANITY_MSG_E) ||
+        TLSX_Cookie_Parse(ssl, cookie, sizeof(cookie), hello_retry_request) !=
+            0 || !ssl->options.hrrSentCookie) {
+        WB_NOTE("retry cookie initialization failed");
+        wb_fail = 1;
+        goto out;
+    }
+    ext = TLSX_Find(ssl->extensions, TLSX_COOKIE);
+    if (ext == NULL || ext->data == NULL || ext->resp != 1) {
+        wb_fail = 1;
+        goto out;
+    }
+    for (i = 0; i < XELEM_CNT(messages); i++) {
+        byte wire[sizeof(cookie)] = {0};
+        word16 size = 0, end = 0;
+        int valid = messages[i] != server_hello;
+        int want = valid ? 0 : WC_NO_ERR_TRACE(SANITY_MSG_E);
+        if (TLSX_Cookie_GetSize((Cookie*)ext->data, messages[i], &size) !=
+                want ||
+            TLSX_Cookie_Write((Cookie*)ext->data, wire, messages[i], &end) !=
+                want || size != end || size != (valid ? sizeof(cookie) : 0) ||
+            (valid && XMEMCMP(wire, cookie, sizeof(cookie)) != 0)) {
+            WB_NOTE("retry cookie serialization failed");
+            wb_fail = 1;
+        }
+    }
+    if (TLSX_Cookie_Parse(ssl, cookie, sizeof(cookie), client_hello) != 0 ||
+            ext->resp != 0) {
+        WB_NOTE("retry cookie echo failed");
+        wb_fail = 1;
+    }
+out:
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+}
+#endif
+
+#if defined(HAVE_CRL) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+static void wb_leaf_crl_verdict(void)
+{
+    static const struct {
+        byte enabled, checked, answered;
+        int ocsp, crl, expected;
+    } cases[] = {
+        {0, 1, 0, 0, WC_NO_ERR_TRACE(CRL_CERT_REVOKED), 0},
+        {1, 0, 0, 0, WC_NO_ERR_TRACE(CRL_CERT_REVOKED), 0},
+        {1, 1, 0, 0, WC_NO_ERR_TRACE(CRL_CERT_REVOKED),
+            WC_NO_ERR_TRACE(CRL_CERT_REVOKED)},
+        {1, 1, 1, 0, WC_NO_ERR_TRACE(CRL_CERT_REVOKED), 0},
+        {1, 1, 0, WC_NO_ERR_TRACE(OCSP_CERT_UNKNOWN), 0, 0},
+        {1, 1, 0, WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL), 0,
+            WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL)},
+        {1, 1, 0, WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL),
+            WC_NO_ERR_TRACE(CRL_MISSING), WC_NO_ERR_TRACE(CRL_MISSING)},
+        {1, 1, 0, WC_NO_ERR_TRACE(OCSP_CERT_REVOKED),
+            WC_NO_ERR_TRACE(CRL_MISSING), WC_NO_ERR_TRACE(OCSP_CERT_REVOKED)}
+    };
+    static WOLFSSL ssl;
+    static WOLFSSL_CTX ctx;
+    static WOLFSSL_CERT_MANAGER cm;
+    size_t i;
+
+    ssl.ctx = &ctx;
+    ctx.cm = &cm;
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        cm.crlEnabled = cases[i].enabled;
+        ssl.deferredCrlDone = cases[i].checked;
+        ssl.deferredCrlRet = cases[i].crl;
+        if (TLSX_CSR_LeafCrlCheck(&ssl, cases[i].ocsp, cases[i].answered)
+                != cases[i].expected) {
+            printf("  [wb] OCSP/CRL verdict row %u failed\n", (unsigned)i);
+            wb_fail = 1;
+        }
+    }
+}
+#endif
+
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_WOLFSSL_SERVER)
+static int wb_status_cb(WOLFSSL* ssl, void* arg)
+{
+    (void)ssl;
+    (void)arg;
+    return WOLFSSL_OCSP_STATUS_CB_OK;
+}
+
+static void wb_status_response(void)
+{
+    static WOLFSSL ssl;
+    static WOLFSSL_CTX ctx;
+    static WOLFSSL_CERT_MANAGER cm;
+    static WOLFSSL_OCSP stapling;
+    static CertificateStatusRequest csr;
+    static byte response[] = {7, 8};
+    static const byte expected[] = {WOLFSSL_CSR_OCSP, 0, 0, 2, 7, 8};
+    byte wire[sizeof(expected)] = {0};
+
+    ssl.ctx = &ctx;
+    csr.status_type = WOLFSSL_CSR_OCSP;
+    if (TLSX_CSR_GetSize_ex(&csr, 0, 0) != 0 ||
+        TLSX_CSR_Write_ex(&csr, wire, 0, 0) != 0 ||
+        TLSX_CSR_WriteWithStatusCB(&csr, wire, 0) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto fail;
+    csr.ssl = &ssl;
+    if (TLSX_CSR_WriteWithStatusCB(&csr, wire, 0) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto fail;
+    ctx.cm = &cm;
+    if (TLSX_CSR_WriteWithStatusCB(&csr, wire, 0) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto fail;
+    cm.ocsp_stapling = &stapling;
+    if (TLSX_CSR_WriteWithStatusCB(&csr, wire, 0) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto fail;
+    stapling.statusCb = wb_status_cb;
+    ssl.version.major = SSLv3_MAJOR;
+    ssl.version.minor = TLSv1_3_MINOR;
+    ssl.ocspCsrResp[0].length = sizeof(response);
+    if (TLSX_CSR_WriteWithStatusCB(&csr, wire, 0) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto fail;
+    ssl.ocspCsrResp[0].buffer = response;
+    ssl.ocspCsrResp[0].length = 0;
+    if (TLSX_CSR_WriteWithStatusCB(&csr, wire, 0) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto fail;
+    ssl.ocspCsrResp[0].length = sizeof(response);
+    if (TLSX_CSR_GetSize_ex(&csr, 0, 0) != sizeof(expected) ||
+        TLSX_CSR_Write_ex(&csr, wire, 0, 0) != sizeof(expected) ||
+        XMEMCMP(wire, expected, sizeof(expected)) != 0)
+        goto fail;
+    return;
+fail:
+    WB_NOTE("certificate status response serialization failed");
+    wb_fail = 1;
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -326,10 +670,39 @@ int main(void)
     wb_use_alpn_null();
     wb_alpn_find_match_null_data();
     wb_sni_parse_rows();
+#if defined(HAVE_CRL) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+    wb_leaf_crl_verdict();
+#endif
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_WOLFSSL_SERVER)
+    wb_status_response();
+#endif
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    wb_supported_versions(0);
+#ifdef WOLFSSL_DTLS13
+    wb_supported_versions(1);
+#endif
+#endif
+#if defined(WOLFSSL_TLS13_COOKIE) && defined(WOLFSSL_SEND_HRR_COOKIE) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    wb_cookie_echo();
+#endif
+#ifdef HAVE_SUPPORTED_CURVES
+    wb_group_and_format_lists();
+#endif
+#if defined(WOLFSSL_TLS13) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CA_NAMES)
+    wb_ca_list_append();
+#endif
+#ifdef HAVE_RPK
+    wb_cert_type_preference();
+#endif
 #if defined(HAVE_ECH) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
     !defined(NO_WOLFSSL_CLIENT)
     wb_ech_outer_extensions();
 #endif
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
-    return 0;
+    return wb_fail != 0;
 }
