@@ -353,57 +353,95 @@ WOLFSSL_STACK* wolfSSL_PKCS7_get0_signers(PKCS7* pkcs7, WOLFSSL_STACK* certs,
     WOLFSSL_X509* x509 = NULL;
     WOLFSSL_STACK* signers = NULL;
     WOLFSSL_PKCS7* p7 = (WOLFSSL_PKCS7*)pkcs7;
-    byte* signerCert;
-    word32 signerCertSz;
+    const byte* signerCert = NULL;
+    word32 signerCertSz = 0;
 
     if (p7 == NULL)
         return NULL;
-
-    if (flags & PKCS7_NOINTERN) {
-        /* With this flag the signer must be in certs stack. A signer that is
-         * only embedded in the message is rejected. */
-        if (!wolfSSL_PKCS7_CertInStack(certs, p7->pkcs7.verifyCert,
-                                       p7->pkcs7.verifyCertSz)) {
-            WOLFSSL_MSG("PKCS7_NOINTERN: verified signer not in certs");
-            return NULL;
-        }
-    }
 
     /* Prefer the certificate that actually verified the signature. Falling
      * back to singleCert (cert[0]) would let an attacker that bundles a
      * trusted cert ahead of their own attacker cert have the trusted cert
      * reported as the signer even though it did not produce the signature.
      *
-     * Copy the chosen pointer into a local before passing its address to
-     * wolfSSL_d2i_X509; d2i_X509 advances *in by the DER length, and if
-     * we handed it the address of the struct field directly it would
-     * permanently corrupt the field, producing a heap-OOB read on the
-     * next use (pointer advanced, singleCertSz unchanged). */
+     * signerCert is a local copy of the chosen pointer because d2i_X509
+     * advances *in by the DER length; handing it the address of the struct
+     * field directly would permanently corrupt the field. */
     if (p7->pkcs7.verifyCert != NULL && p7->pkcs7.verifyCertSz > 0) {
+        if ((flags & PKCS7_NOINTERN) &&
+                !wolfSSL_PKCS7_CertInStack(certs, p7->pkcs7.verifyCert,
+                                           p7->pkcs7.verifyCertSz)) {
+            /* With this flag the signer must be in certs stack. A signer that
+             * is only embedded in the message is rejected. */
+            WOLFSSL_MSG("PKCS7_NOINTERN: verified signer not in certs");
+            return NULL;
+        }
         signerCert   = p7->pkcs7.verifyCert;
         signerCertSz = p7->pkcs7.verifyCertSz;
     }
     else {
-        /* not verified yet: use the cert the SignerInfo identifies */
-        int ret = wc_PKCS7_FindSignerCert(&p7->pkcs7, &signerCert,
-                                          &signerCertSz);
-        if (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) {
-            /* no SignerInfo identifier (degenerate bundle) */
-            signerCert   = p7->pkcs7.singleCert;
-            signerCertSz = p7->pkcs7.singleCertSz;
+        /* Not verified yet: take the certificate the SignerInfo identifies,
+         * looking in the supplied certs first and then, unless
+         * PKCS7_NOINTERN is set, in the certificates of the message. */
+        int ret = 0;
+        int i;
+        int num = (certs != NULL) ? wolfSSL_sk_X509_num(certs) : 0;
+
+        for (i = 0; i < num; i++) {
+            WOLFSSL_X509* cand = wolfSSL_sk_X509_value(certs, i);
+            const byte* der = NULL;
+            int derSz = 0;
+
+            if (cand != NULL)
+                der = wolfSSL_X509_get_der(cand, &derSz);
+            if (der == NULL || derSz <= 0)
+                continue;
+
+            ret = wc_PKCS7_CertMatchesSigner(&p7->pkcs7, der, (word32)derSz);
+            if (ret == 1) {
+                signerCert   = der;
+                signerCertSz = (word32)derSz;
+                break;
+            }
+            if (ret < 0)
+                break;
         }
-        else if (ret != 0) {
-            WOLFSSL_MSG("No certificate matches the SignerInfo");
+
+        if (signerCert == NULL && ret < 0 &&
+                ret != WC_NO_ERR_TRACE(BAD_STATE_E)) {
+            WOLFSSL_MSG("Error matching certs against the SignerInfo");
             return NULL;
         }
+
+        if (signerCert == NULL) {
+            if (flags & PKCS7_NOINTERN) {
+                WOLFSSL_MSG("PKCS7_NOINTERN: no cert in certs matches the "
+                            "SignerInfo");
+                return NULL;
+            }
+
+            ret = wc_PKCS7_FindSignerCert(&p7->pkcs7, (byte**)&signerCert,
+                                          &signerCertSz);
+            if (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) {
+                /* no SignerInfo identifier (degenerate bundle) */
+                signerCert   = p7->pkcs7.singleCert;
+                signerCertSz = p7->pkcs7.singleCertSz;
+            }
+            else if (ret != 0) {
+                WOLFSSL_MSG("No certificate matches the SignerInfo");
+                return NULL;
+            }
+        }
     }
+
+    if (signerCert == NULL || signerCertSz == 0)
+        return NULL;
 
     signers = wolfSSL_sk_X509_new_null();
     if (signers == NULL)
         return NULL;
 
-    if (wolfSSL_d2i_X509(&x509, (const byte**)&signerCert,
-                         signerCertSz) == NULL) {
+    if (wolfSSL_d2i_X509(&x509, &signerCert, (int)signerCertSz) == NULL) {
         wolfSSL_sk_X509_pop_free(signers, NULL);
         return NULL;
     }
