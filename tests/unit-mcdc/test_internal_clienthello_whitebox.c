@@ -559,6 +559,68 @@ static WOLFSSL_CTX* wb_server_ctx(WOLFSSL_METHOD* method)
 
 /* ---------------------------------------------------------------- main */
 
+#ifdef WOLFSSL_DTLS
+typedef struct WbCookie {
+    const byte* data;
+    byte size;
+    int sent;
+} WbCookie;
+
+static int wb_cookie_send(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    WbCookie* cookie = (WbCookie*)ctx;
+    const byte* rec = (const byte*)buf;
+    int hdr = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ;
+    (void)ssl;
+    if (cookie == NULL || sz != hdr + 3 + cookie->size ||
+            rec[0] != handshake || rec[DTLS_RECORD_HEADER_SZ] !=
+                hello_verify_request || rec[hdr] != DTLS_MAJOR ||
+            rec[hdr + 1] != DTLS_MINOR || rec[hdr + 2] != cookie->size ||
+            XMEMCMP(rec + hdr + 3, cookie->data, cookie->size) != 0)
+        return WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL);
+    cookie->sent++;
+    return sz;
+}
+
+static int wb_hello_verify_cookies(void)
+{
+    static const byte sizes[] = {0, 1, 16, 32, 255};
+    byte bytes[255];
+    WOLFSSL_CTX* ctx = wb_server_ctx(wolfDTLSv1_2_server_method());
+    size_t i;
+    int hasCookie;
+    int failed = ctx == NULL;
+    for (i = 0; i < sizeof(bytes); i++)
+        bytes[i] = (byte)i;
+    for (hasCookie = 0; hasCookie < 2 && !failed; hasCookie++) {
+        for (i = 0; i < XELEM_CNT(sizes); i++) {
+            WbCookie cookie;
+            WOLFSSL* ssl = wolfSSL_new(ctx);
+            int ret;
+            if (ssl == NULL) {
+                failed = 1;
+                break;
+            }
+            cookie.data = hasCookie ? bytes : NULL;
+            cookie.size = sizes[i];
+            cookie.sent = 0;
+            wolfSSL_SSLSetIOSend(ssl, wb_cookie_send);
+            wolfSSL_SetIOWriteCtx(ssl, &cookie);
+            ret = SendHelloVerifyRequest(ssl, cookie.data, cookie.size);
+            if (hasCookie && cookie.size)
+                failed = ret != 0 || cookie.sent != 1;
+            else
+                failed = ret != WC_NO_ERR_TRACE(COOKIE_ERROR) || cookie.sent;
+            wolfSSL_free(ssl);
+            if (failed)
+                break;
+        }
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 int main(void)
 {
     WOLFSSL_CTX* ctx = NULL;
@@ -649,6 +711,8 @@ int main(void)
     }
 
 #ifdef WOLFSSL_DTLS
+    if (wb_hello_verify_cookies())
+        puts("DTLS HelloVerifyRequest cookie cases completed with failures");
     for (dtls = 1; dtls < 2; dtls++)
         for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++)
             wb_hello(ctx, &rows[i], dtls, 0, 0, 0, 1, SSLv3_MINOR);

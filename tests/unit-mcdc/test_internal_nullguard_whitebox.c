@@ -684,6 +684,84 @@ static int wb_fragment_orders(void)
     return 0;
 }
 
+/* An incomplete bucket list must be discarded atomically. A retransmission
+ * then rebuilds the same message, including the DTLS handshake header. */
+static int wb_fragment_recovery(void)
+{
+    static const byte body[] = {11, 22, 33, 44};
+    static const byte header[] = {
+        finished, 0, 0, 4, 0x12, 0x34, 0, 0, 0, 0, 0, 4
+    };
+    static const struct { byte offset, size, split; } partial[] = {
+        {0, 1, 0}, {1, 3, 0}, {0, 1, 1}
+    };
+    DtlsMsg* msg;
+    size_t i;
+    for (i = 0; i < XELEM_CNT(partial); i++) {
+        int failed = 0;
+        msg = DtlsMsgNew(sizeof(body), 0, NULL);
+        if (msg == NULL)
+            return 1;
+        if (DtlsMsgSet(msg, 0x1234, 1, body + partial[i].offset, finished,
+                partial[i].offset, partial[i].size, NULL, sizeof(body), 1) ||
+            (partial[i].split && DtlsMsgSet(msg, 0x1234, 1, body + 3,
+                finished, 3, 1, NULL, sizeof(body), 1)) ||
+            DtlsMsgAssembleCompleteMessage(msg, NULL) !=
+                WC_NO_ERR_TRACE(BAD_STATE_E) || msg->ready ||
+            msg->bytesReceived != 0 || msg->fragBucketList != NULL ||
+            msg->fragBucketListCount != 0)
+            failed = 1;
+        if (!failed && (DtlsMsgSet(msg, 0x1234, 1, body, finished, 0,
+                sizeof(body), NULL, sizeof(body), 1) || !msg->ready ||
+            XMEMCMP(msg->fullMsg, body, sizeof(body)) != 0 ||
+            XMEMCMP(msg->raw + WC_OFFSETOF(DtlsFragBucket, buf) -
+                DTLS_HANDSHAKE_HEADER_SZ, header, sizeof(header)) != 0))
+            failed = 1;
+        DtlsMsgDelete(msg, NULL);
+        if (failed)
+            return 1;
+    }
+    return 0;
+}
+
+#if defined(WOLFSSL_DTLS_MTU) && defined(HAVE_MAX_FRAGMENT)
+static int wb_plaintext_limits(WbFix* f)
+{
+    static const word16 fragments[] = {
+        0, 512, 1024, 2048, 4096, MAX_RECORD_SIZE, MAX_RECORD_SIZE + 1
+    };
+    static const word16 mtu[] = {
+        DTLS_RECORD_HEADER_SZ, DTLS_RECORD_HEADER_SZ + 1,
+        DTLS_RECORD_HEADER_SZ + 511, DTLS_RECORD_HEADER_SZ + 512,
+        DTLS_RECORD_HEADER_SZ + 513, 1500, MAX_RECORD_SIZE + DTLS_RECORD_HEADER_SZ
+    };
+    size_t i, j;
+    int dtls;
+    wb_reset(f);
+    for (i = 0; i < XELEM_CNT(fragments); i++) {
+        int limit = fragments[i] == 0 || fragments[i] > MAX_RECORD_SIZE ?
+            MAX_RECORD_SIZE : fragments[i];
+        f->ssl->max_fragment = fragments[i];
+        if (wolfSSL_GetMaxFragSize(f->ssl) != limit)
+            return 1;
+        for (dtls = 0; dtls < 2; dtls++) {
+            f->ssl->options.dtls = (byte)dtls;
+            for (j = 0; j < XELEM_CNT(mtu); j++) {
+                int expected = limit;
+                int available = (int)mtu[j] - DTLS_RECORD_HEADER_SZ;
+                f->ssl->dtlsMtuSz = mtu[j];
+                if (dtls && available < expected)
+                    expected = available > 0 ? available :
+                        WC_NO_ERR_TRACE(DTLS_SIZE_ERROR);
+                if (wolfssl_local_GetMaxPlaintextSize(f->ssl) != expected)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
 static int wb_fragment_metadata(void)
 {
     static const byte body[2] = { 1, 2 };
@@ -2135,8 +2213,15 @@ int main(void)
         failed = 1;
     }
 #endif
-    if (wb_fragment_orders() || wb_fragment_metadata() ||
-        wb_retransmit_triggers(&f) || wb_dtls_drop_policy(&f)) {
+#if defined(WOLFSSL_DTLS_MTU) && defined(HAVE_MAX_FRAGMENT)
+    if (wb_plaintext_limits(&f)) {
+        puts("unexpected DTLS plaintext limit");
+        failed = 1;
+    }
+#endif
+    if (wb_fragment_orders() || wb_fragment_recovery() ||
+        wb_fragment_metadata() || wb_retransmit_triggers(&f) ||
+        wb_dtls_drop_policy(&f)) {
         puts("DTLS fragment or retransmission policy check failed");
         failed = 1;
     }
