@@ -406,19 +406,14 @@ extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t argon2_test(void);
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  falcon_test(void);
 #endif
 #if defined(WOLFSSL_HAVE_XMSS)
-    #if !defined(WOLFSSL_SMALL_STACK) && WOLFSSL_XMSS_MIN_HEIGHT <= 10
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  xmss_test_verify_only(void);
-    #endif
     #if !defined(WOLFSSL_XMSS_VERIFY_ONLY)
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  xmss_test(void);
     #endif
 #endif
 #if defined(WOLFSSL_HAVE_LMS)
-    #if !defined(WOLFSSL_SMALL_STACK)
-        #if (LMS_MAX_HEIGHT >= 10) && !defined(WOLFSSL_NO_LMS_SHA256_256)
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test_verify_only(void);
-        #endif
-    #endif
+    extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test_kat(void);
     #if !defined(WOLFSSL_LMS_VERIFY_ONLY)
     extern WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test(void);
     #endif

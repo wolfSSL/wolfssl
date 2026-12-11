@@ -1177,7 +1177,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t argon2_test(void);
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  falcon_test(void);
 #endif
 #if defined(WOLFSSL_HAVE_XMSS)
-    #if !defined(WOLFSSL_SMALL_STACK) && WOLFSSL_XMSS_MIN_HEIGHT <= 10
+    #if WOLFSSL_XMSS_MIN_HEIGHT <= 10
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  xmss_test_verify_only(void);
     #endif
     #if !defined(WOLFSSL_XMSS_VERIFY_ONLY)
@@ -1185,12 +1185,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t argon2_test(void);
     #endif
 #endif
 #if defined(WOLFSSL_HAVE_LMS)
-    #if !defined(WOLFSSL_SMALL_STACK) && (LMS_MAX_HEIGHT >= 10) && \
-        !defined(WOLFSSL_NO_LMS_SHA256_256)
+    #if (LMS_MAX_HEIGHT >= 10) && !defined(WOLFSSL_NO_LMS_SHA256_256)
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test_verify_only(void);
     #endif
-    #if !defined(WOLFSSL_SMALL_STACK) && \
-        (defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256))
+    #if defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256)
     WOLFSSL_TEST_SUBROUTINE wc_test_ret_t  lms_test_kat(void);
     #endif
     #if !defined(WOLFSSL_LMS_VERIFY_ONLY)
@@ -3773,7 +3771,7 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 
 #if defined(WOLFSSL_HAVE_XMSS) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_XMSS) || defined(WOLFSSL_SWDEV))
-    #if !defined(WOLFSSL_SMALL_STACK) && WOLFSSL_XMSS_MIN_HEIGHT <= 10 && \
+    #if WOLFSSL_XMSS_MIN_HEIGHT <= 10 && \
         defined(WC_XMSS_SHA256) && \
         WOLFSSL_WC_XMSS_MIN_HASH_SIZE <= 256 && \
         WOLFSSL_WC_XMSS_MAX_HASH_SIZE >= 256
@@ -3793,16 +3791,14 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 
 #if defined(WOLFSSL_HAVE_LMS) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_LMS) || defined(WOLFSSL_SWDEV))
-    #if !defined(WOLFSSL_SMALL_STACK) && (LMS_MAX_HEIGHT >= 10) && \
-        !defined(WOLFSSL_NO_LMS_SHA256_256)
+    #if (LMS_MAX_HEIGHT >= 10) && !defined(WOLFSSL_NO_LMS_SHA256_256)
     if ( (ret = lms_test_verify_only()) != 0)
         TEST_FAIL("LMS Vfy  test failed!\n", ret);
     else
         TEST_PASS("LMS Vfy  test passed!\n");
     #endif
 
-    #if !defined(WOLFSSL_SMALL_STACK) && \
-        (defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256))
+    #if defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256)
     if ( (ret = lms_test_kat()) != 0)
         TEST_FAIL("LMS KAT  test failed!\n", ret);
     else
@@ -81661,7 +81657,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test(void)
  * hash-size range includes the 32-byte sets AND that has SHA-256 compiled in:
  * NO_SHA256 or WOLFSSL_WC_XMSS_NO_SHA256 drops the SHA-2 sets without
  * narrowing the range. */
-#if defined(WOLFSSL_HAVE_XMSS) && !defined(WOLFSSL_SMALL_STACK) && \
+#if defined(WOLFSSL_HAVE_XMSS) && \
     defined(WC_XMSS_SHA256) && \
     WOLFSSL_XMSS_MIN_HEIGHT <= 10 && \
     WOLFSSL_WC_XMSS_MIN_HASH_SIZE <= 256 && \
@@ -82130,8 +82126,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test_verify_only(void)
 
     return ret;
 }
-#endif /* WOLFSSL_HAVE_XMSS && !WOLFSSL_SMALL_STACK &&
-        * WOLFSSL_XMSS_MIN_HEIGHT <= 10 */
+#endif /* WOLFSSL_HAVE_XMSS &&          */
+       /* WOLFSSL_XMSS_MIN_HEIGHT <= 10 */
 
 
 #if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_LMS_VERIFY_ONLY)
@@ -82420,7 +82416,7 @@ out:
 
 #endif /* if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_LMS_VERIFY_ONLY) */
 
-#if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_SMALL_STACK) && \
+#if defined(WOLFSSL_HAVE_LMS) && \
     (LMS_MAX_HEIGHT >= 10) && !defined(WOLFSSL_NO_LMS_SHA256_256)
 
 /* A simple LMS verify only test.
@@ -82765,9 +82761,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t lms_test_verify_only(void)
     return ret;
 }
 
-#endif /* if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_SMALL_STACK) */
+#endif /* if defined(WOLFSSL_HAVE_LMS) */
 
-#if defined(WOLFSSL_HAVE_LMS) && !defined(WOLFSSL_SMALL_STACK) && \
+#if defined(WOLFSSL_HAVE_LMS) && \
     (defined(WOLFSSL_LMS_SHA256_192) || defined(WOLFSSL_LMS_SHAKE256))
 
 /* Known-answer verify tests for the n = 24, w = 1 LM-OTS parameter sets
@@ -84151,8 +84147,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t lms_test_kat(void)
     return ret;
 }
 
-#endif /* WOLFSSL_HAVE_LMS && !WOLFSSL_SMALL_STACK &&
-        * (WOLFSSL_LMS_SHA256_192 || WOLFSSL_LMS_SHAKE256) */
+#endif /* WOLFSSL_HAVE_LMS &&                              */
+       /* (WOLFSSL_LMS_SHA256_192 || WOLFSSL_LMS_SHAKE256) */
 
 #if defined(WOLFSSL_HAVE_SLHDSA)
 
