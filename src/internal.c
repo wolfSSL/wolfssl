@@ -17972,9 +17972,12 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
     #ifdef OPENSSL_ALL
             if (ssl->ctx->verifyCertCb) {
                 /* Like in OpenSSL, the cert verify callback replaces the
-                 * verification and its result is final. The verify callback
-                 * is reached through X509_verify_cert(). Neither is called
-                 * when the client sent no cert. */
+                 * verification and its result is final. A return greater
+                 * than 0 waives the error it was given. That includes an
+                 * issuer purpose error from the CA walk, the same way a
+                 * purpose error on a CA the peer sent is waived. The
+                 * verify callback is reached through X509_verify_cert().
+                 * Neither is called when the client sent no cert. */
                 callVerifyCb = 0;
                 if (args->totalCerts == 0 &&
                         ssl->options.side == WOLFSSL_SERVER_END) {
@@ -18105,8 +18108,9 @@ static int DoVerifyCallbackHeldCrl(WOLFSSL* ssl, ProcPeerCertArgs* args,
  * that CA as its next cert, which is reported for itself. So the trust anchor
  * above the chain is reported, and so is the real issuer when the peer lists
  * another cert in its place. parseRet is the result of verifying the current
- * cert. With a cert verify callback, X509_verify_cert() reports the issuer
- * instead. */
+ * cert. This function returns before a cert verify callback. The
+ * purpose walk calls that callback with an issuer purpose error. A
+ * return greater than 0 waives it, as for a CA the peer sent. */
 static int DoVerifyCallbackIssuer(WOLFSSL* ssl, ProcPeerCertArgs* args,
     int parseRet)
 {

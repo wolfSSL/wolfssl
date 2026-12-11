@@ -4690,6 +4690,7 @@ static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
     return ret;
 }
 
+#ifndef NO_SKID
 /* Leaf signed by issuerKey. The authority key id comes from akidKey, so it
  * does not name the issuer's subject key id. */
 static int test_eku_gen_leaf_other_akid(byte* out, int outMax, RsaKey* leafKey,
@@ -4781,6 +4782,7 @@ static int test_eku_gen_leaf_foreign_skid(byte* out, int outMax,
 #endif
     return ret;
 }
+#endif /* !NO_SKID */
 
 #if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_AKID_NAME) && \
     (defined(HAVE_PKCS7) || defined(WOLFSSL_CERT_EXT))
