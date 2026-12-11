@@ -59,8 +59,13 @@
 
         if (aes == NULL || out == NULL || in == NULL)
             ret = BAD_FUNC_ARG;
-        else if (sz % WC_AES_BLOCK_SIZE != 0)
+        else if (sz % WC_AES_BLOCK_SIZE != 0) {
+#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
             ret = BAD_LENGTH_E;
+#else
+            ret = BAD_FUNC_ARG;
+#endif
+        }
 
         if (ret == 0 && aes->handle == NULL) {
             ret = kcapi_cipher_init(&aes->handle, WC_NAME_AESCBC, 0);
@@ -117,8 +122,13 @@
 
         if (aes == NULL || out == NULL || in == NULL)
             ret = BAD_FUNC_ARG;
-        else if (sz % WC_AES_BLOCK_SIZE != 0)
+        else if (sz % WC_AES_BLOCK_SIZE != 0) {
+#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
             ret = BAD_LENGTH_E;
+#else
+            ret = BAD_FUNC_ARG;
+#endif
+        }
 
         if (ret == 0 && aes->handle == NULL) {
             ret = kcapi_cipher_init(&aes->handle, WC_NAME_AESCBC, 0);
