@@ -223,6 +223,7 @@ struct PKCS7State {
     WC_BITFIELD hashCopied:1; /* hashCopy holds this message's caller hash */
     WC_BITFIELD emptyMismatch:1; /* empty eContent with caller content, seen
                                   * while provisionally degenerate */
+    WC_BITFIELD defEnd:1; /* maxLen is the end of a definite-length item */
 };
 
 
@@ -320,6 +321,7 @@ static void wc_PKCS7_ResetStream(wc_PKCS7* pkcs7)
         pkcs7->stream->cntIdfCnt    = 0;
         pkcs7->stream->stage7EndCnt = 0;
         pkcs7->stream->emptyMismatch = 0;
+        pkcs7->stream->defEnd       = 0;
         pkcs7->stream->currContIdx  = 0;
         pkcs7->stream->currContSz   = 0;
         pkcs7->stream->currContRmnSz= 0;
@@ -7845,6 +7847,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     word32  srcSz;
 #else
     word32 callerContentSz = 0;
+    byte   contentMismatch = 0; /* eContent does not match caller content */
 #endif
     word32 msgEnd = 0; /* end of the innermost definite-length item, 0 = none */
     byte* callerContent = NULL;
@@ -8056,7 +8059,8 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 ret = ASN_PARSE_E;
             if (ret == 0) {
             #ifndef NO_PKCS7_STREAM
-                if (length == 0)
+                /* only an indefinite length has end of contents octets */
+                if (length == 0 && pkiMsg[idx - 1] == ASN_INDEF_LENGTH)
                     pkcs7->stream->stage7EndCnt++;
             #endif
                 ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
@@ -8068,16 +8072,19 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 ret = ASN_PARSE_E;
             if (ret == 0) {
             #ifndef NO_PKCS7_STREAM
-                if (length == 0)
+                /* only an indefinite length has end of contents octets */
+                if (length == 0 && pkiMsg[idx - 1] == ASN_INDEF_LENGTH)
                     pkcs7->stream->stage7EndCnt++;
             #endif
                 ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
             }
         #ifndef NO_PKCS7_STREAM
             /* The SignedData fields end with the innermost definite length,
-             * which can be before the end of the ContentInfo. */
-            if (ret == 0 && !pkcs7->stream->indefLen) {
+             * which can be before the end of the ContentInfo. This also holds
+             * inside of an indefinite-length ContentInfo. */
+            if (ret == 0 && msgEnd != 0) {
                 pkcs7->stream->maxLen = msgEnd;
+                pkcs7->stream->defEnd = 1;
             }
         #endif
 
@@ -8584,14 +8591,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
              * malformed fails there with a real parse error.
              */
             pkcs7->stream->expected = (ASN_TAG_SZ + MAX_LENGTH_SZ) * 2;
-            if (!pkcs7->stream->indefLen) {
+            if (pkcs7->stream->defEnd) {
                 /* cap to what can actually still show up: bytes already
                  * buffered (stream->length) plus whatever the outer
                  * length still allows past totalRd. Matches the same
                  * (maxLen - totalRd) + length expression used at every
-                 * other stage in this function. For indefinite-length
-                 * (BER) bundles maxLen is only a running estimate, so
-                 * this cap does not apply. */
+                 * other stage in this function. Without a definite length
+                 * around the SignedData fields maxLen is only a running
+                 * estimate, so this cap does not apply. */
                 if (pkcs7->stream->totalRd >= pkcs7->stream->maxLen) {
                     if (pkcs7->stream->expected > pkcs7->stream->length) {
                         pkcs7->stream->expected = pkcs7->stream->length;
@@ -8713,13 +8720,20 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 content = pkcs7->content;
                 contentSz = pkcs7->contentSz;
             }
-            else if (pkcs7->content != NULL && !degenerate) {
+            else if (pkcs7->content != NULL) {
                 /* embedded eContent must match caller-supplied content */
                 if (pkcs7->contentSz != (word32)contentSz ||
                     (content != NULL && contentSz > 0 &&
                      XMEMCMP(content, pkcs7->content, (word32)contentSz) != 0)) {
-                    ret = SIG_VERIFY_E;
-                    break;
+                    /* An empty digestAlgorithms only suggests a bundle
+                     * without signers, which is rejected with
+                     * PKCS7_NO_SIGNER_E once signerInfos is seen to be empty.
+                     * Checked again there in case it is not. */
+                    if (!degenerate) {
+                        ret = SIG_VERIFY_E;
+                        break;
+                    }
+                    contentMismatch = 1;
                 }
             }
         #endif /* !NO_PKCS7_STREAM */
@@ -9211,7 +9225,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
 
         #ifndef NO_PKCS7_STREAM
             /* Check on octet length to avoid streaming stall in stage 7. */
-            if (ret == 0 && !pkcs7->stream->indefLen) {
+            if (ret == 0 && pkcs7->stream->defEnd) {
                 if (pkcs7->stream->length > 0) {
                     avail = pkcs7->stream->length - idx;
                     if (pkcs7->stream->totalRd < pkcs7->stream->maxLen) {
@@ -9244,7 +9258,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             if (ret == 0 && length == 0 && idx > 0 &&
                     pkiMsg2[idx - 1] == ASN_INDEF_LENGTH) {
             #ifndef NO_PKCS7_STREAM
-                if (!pkcs7->stream->indefLen && avail < ASN_INDEF_END_SZ) {
+                if (pkcs7->stream->defEnd && avail < ASN_INDEF_END_SZ) {
                     /* End of contents octets do not fit in the message. */
                     ret = BER_INDEF_E;
                 }
@@ -9299,6 +9313,12 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 /* There is a signer after all, so the empty eContent does
                  * not match the content from the caller. */
                 if (!degenerate && pkcs7->stream->emptyMismatch) {
+                    ret = SIG_VERIFY_E;
+                }
+            #else
+                /* There is a signer after all, so the eContent has to match
+                 * the content from the caller. */
+                if (!degenerate && contentMismatch) {
                     ret = SIG_VERIFY_E;
                 }
             #endif
