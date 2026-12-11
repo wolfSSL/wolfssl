@@ -278,6 +278,121 @@ done:
 
 #endif
 
+static int wb_closed_write(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    static const struct {
+        int error;
+        byte replace, recordError;
+    } rows[] = {
+        { 0, 1, 0 },
+        { WC_NO_ERR_TRACE(WANT_READ), 1, 0 },
+        { WOLFSSL_ERROR_WANT_READ, 1, 0 },
+        { WC_NO_ERR_TRACE(WANT_WRITE), 1, 0 },
+        { WC_NO_ERR_TRACE(VERIFY_MAC_ERROR), 0, 1 },
+        { WC_NO_ERR_TRACE(DECRYPT_ERROR), 0, 1 },
+        { WC_NO_ERR_TRACE(MEMORY_E), 0, 0 }
+    };
+    byte data = 1;
+    size_t i;
+    int dtls, fatal;
+
+    for (dtls = 0; dtls <= 1; dtls++) {
+#ifndef WOLFSSL_DTLS
+        if (dtls)
+            break;
+#endif
+        for (fatal = 0; fatal <= 1; fatal++) {
+            for (i = 0; i < XELEM_CNT(rows); i++) {
+                int ret, expected = rows[i].error;
+                XMEMSET(ssl, 0, sizeof(*ssl));
+                ssl->ctx = ctx;
+                ssl->options.handShakeDone = 1;
+                ssl->options.handShakeState = HANDSHAKE_DONE;
+                ssl->options.dtls = (byte)dtls;
+                ssl->options.sentNotify = !fatal;
+                ssl->options.fatalAlert = (byte)fatal;
+                ssl->error = rows[i].error;
+                if (rows[i].replace || (rows[i].recordError && dtls))
+                    expected = fatal ? WC_NO_ERR_TRACE(SOCKET_PEER_CLOSED_E) :
+                        WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E);
+#if defined(WOLFSSL_RW_THREADED) && defined(WOLFSSL_DTLS13)
+                if (dtls && wc_InitMutex(&ssl->dtls13Rtx.mutex) != 0)
+                    return 1;
+#endif
+                ret = SendData(ssl, &data, sizeof(data));
+#if defined(WOLFSSL_RW_THREADED) && defined(WOLFSSL_DTLS13)
+                if (dtls)
+                    wc_FreeMutex(&ssl->dtls13Rtx.mutex);
+#endif
+                if (ret != WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR) ||
+                        ssl->error != expected)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int wb_buffered_read(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    static const struct {
+        int error;
+        int tls, dtls;
+    } rows[] = {
+        { 0, 1, 1 },
+        { WC_NO_ERR_TRACE(WANT_READ), 1, 1 },
+        { WOLFSSL_ERROR_WANT_READ, 1, 1 },
+        { WC_NO_ERR_TRACE(SSL_SHUTDOWN_ALREADY_DONE_E), 1, 1 },
+        { WC_NO_ERR_TRACE(APP_DATA_READY), 1, 1 },
+        { WC_NO_ERR_TRACE(WANT_WRITE), 1, 1 },
+        { WC_NO_ERR_TRACE(VERIFY_MAC_ERROR), 0, 1 },
+        { WC_NO_ERR_TRACE(DECRYPT_ERROR), 0, 1 },
+        { WC_NO_ERR_TRACE(DTLS_SIZE_ERROR), 0, 1 },
+        { WC_NO_ERR_TRACE(MEMORY_E), 0, 0 }
+    };
+    byte pending[] = {1, 2, 3};
+    size_t i;
+    unsigned int sz;
+    int dtls, peek;
+
+    for (dtls = 0; dtls <= 1; dtls++) {
+#ifndef WOLFSSL_DTLS
+        if (dtls)
+            break;
+#endif
+        for (i = 0; i < XELEM_CNT(rows); i++) {
+            for (peek = 0; peek <= 1; peek++) {
+                for (sz = 0; sz <= sizeof(pending) + 1; sz++) {
+                    byte out[sizeof(pending) + 1];
+                    int allowed = dtls ? rows[i].dtls : rows[i].tls;
+                    unsigned int copied = sz < sizeof(pending) ? sz :
+                                                         sizeof(pending);
+                    unsigned int consumed = allowed && !peek ? copied : 0;
+                    int expected = allowed ? (int)copied : rows[i].error;
+                    XMEMSET(out, 0xee, sizeof(out));
+                    XMEMSET(ssl, 0, sizeof(*ssl));
+                    ssl->ctx = ctx;
+                    ssl->options.handShakeDone = 1;
+                    ssl->options.handShakeState = HANDSHAKE_DONE;
+                    ssl->options.dtls = (byte)dtls;
+                    ssl->error = rows[i].error;
+                    ssl->buffers.clearOutputBuffer.buffer = pending;
+                    ssl->buffers.clearOutputBuffer.length = sizeof(pending);
+                    if (ReceiveData(ssl, out, sz, peek) != expected ||
+                            ssl->buffers.clearOutputBuffer.length !=
+                                sizeof(pending) - consumed ||
+                            ssl->buffers.clearOutputBuffer.buffer !=
+                                pending + consumed ||
+                            XMEMCMP(out, pending, allowed ? copied : 0) != 0 ||
+                            out[allowed ? copied : 0] != 0xee)
+                        return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 /* Pending plaintext makes an allowed retry observable without socket I/O. */
 static int wb_reply_retry(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
 {
@@ -394,6 +509,14 @@ int main(void)
         goto done;
     }
 
+    if (wb_closed_write(ctx, ssl)) {
+        puts("write after alert failed");
+        failed = 1;
+    }
+    if (wb_buffered_read(ctx, ssl)) {
+        puts("buffered application read failed");
+        failed = 1;
+    }
     if (wb_reply_retry(ctx, ssl)) {
         puts("record processing retry state failed");
         failed = 1;

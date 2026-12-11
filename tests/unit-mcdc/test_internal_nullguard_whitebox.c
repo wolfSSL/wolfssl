@@ -795,6 +795,55 @@ static int wb_dtls_drop_policy(WbFix* f)
     return 0;
 }
 
+/* Track one received record at each distance from the next expected record.
+ * The reference window is indexed by distance, independent of word packing. */
+static int wb_replay_rollover(void)
+{
+    enum { width = DTLS_SEQ_BITS, wordBits = DTLS_WORD_BITS };
+    static const word32 nextLow[] = {
+        0, 1, width, 0xffffffffU - width,
+        0xfffffffeU, 0xffffffffU
+    };
+    static const int offsets[] = {
+        -width - 2, -width - 1, -width,
+        -wordBits, -2, -1, 0, 1, wordBits - 1,
+        wordBits, width - 1, width, width + 1
+    };
+    word32 window[WOLFSSL_DTLS_WINDOW_WORDS];
+    size_t i, j;
+    int bit;
+
+    for (i = 0; i < XELEM_CNT(nextLow); i++) {
+        for (j = 0; j < XELEM_CNT(offsets); j++) {
+            int delta = offsets[j];
+            int shift = delta < 0 ? 0 : delta + 1;
+            word32 lo = nextLow[i];
+            word16 hi = 7, curHi = hi;
+            word32 curLo = lo + (word32)delta;
+            if (delta < 0 && curLo > lo)
+                curHi--;
+            if (delta > 0 && curLo < lo)
+                curHi++;
+            XMEMSET(window, 0, sizeof(window));
+            for (bit = 0; bit < (int)DTLS_SEQ_BITS; bit += 3)
+                window[bit / DTLS_WORD_BITS] |= 1U << (bit % DTLS_WORD_BITS);
+            if (wolfSSL_DtlsUpdateWindow(curHi, curLo, &hi, &lo, window) != 1)
+                return 1;
+            if (lo != (delta < 0 ? nextLow[i] : curLo + 1) ||
+                    hi != (delta < 0 ? 7 : curHi + (curLo == 0xffffffffU)))
+                return 1;
+            for (bit = 0; bit < (int)DTLS_SEQ_BITS; bit++) {
+                int expected = (bit >= shift && (bit - shift) % 3 == 0) ||
+                               bit == shift - delta - 1;
+                word32 mask = 1U << (bit % DTLS_WORD_BITS);
+                if (!!(window[bit / DTLS_WORD_BITS] & mask) != expected)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static int wb_replay_windows(WbFix* f)
 {
     WOLFSSL_DTLS_PEERSEQ* peer;
@@ -2075,7 +2124,8 @@ int main(void)
     }
 #endif
 #ifdef WOLFSSL_DTLS
-    if (wb_replay_windows(&f) || wb_dtls_retire_flight(&f)) {
+    if (wb_replay_rollover() || wb_replay_windows(&f) ||
+            wb_dtls_retire_flight(&f)) {
         puts("DTLS replay window or flight retention failed");
         failed = 1;
     }
