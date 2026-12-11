@@ -44,6 +44,7 @@ int test_DecodeCertExtensions_empty_certpol_trailing(void);
 int test_DecodeExtensions_der_boolean(void);
 int test_ParseCRLEntryExtensions_der_boolean(void);
 int test_wc_PemToDer_trusted_cert(void);
+int test_wc_CheckPrivateKey_mlkem(void);
 int test_wc_PemPubKeyToDer(void);
 int test_wc_PemCertToDer(void);
 int test_ParseCertReq_dup_extension_request(void);
@@ -113,6 +114,7 @@ int test_wc_SignCert_hash_devId(void);
     TEST_DECL_GROUP("asn", test_DecodeExtensions_der_boolean),      \
     TEST_DECL_GROUP("asn", test_ParseCRLEntryExtensions_der_boolean), \
     TEST_DECL_GROUP("asn", test_wc_PemToDer_trusted_cert), \
+    TEST_DECL_GROUP("asn", test_wc_CheckPrivateKey_mlkem),          \
     TEST_DECL_GROUP("asn", test_wc_PemPubKeyToDer),                 \
     TEST_DECL_GROUP("asn", test_wc_PemCertToDer),                   \
     TEST_DECL_GROUP("asn", test_ParseCertReq_dup_extension_request), \

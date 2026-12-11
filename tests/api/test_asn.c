@@ -29,6 +29,10 @@
 #include <wolfssl/wolfcrypt/random.h>
 #include <wolfssl/wolfcrypt/rsa.h>
 
+#ifdef WOLFSSL_HAVE_MLKEM
+    #include <wolfssl/wolfcrypt/wc_mlkem.h>
+#endif
+
 /* A lone "." dNSName constraint base covers every DNS name, except with
  * OPENSSL_COMPATIBLE_DEFAULTS where it matches no name. */
 #ifdef OPENSSL_COMPATIBLE_DEFAULTS
@@ -2065,6 +2069,35 @@ int test_wolfssl_local_MatchUriNameConstraint(void)
     ExpectIntEQ(uriNC("https://www.ex_ample.com/",    ".ex_ample.com"), 1);
     ExpectIntEQ(uriNC("https://h~st.example.com/",    ".example.com"), 1);
     ExpectIntEQ(uriNC("https://h%7Est.example.com/",  ".example.com"), 1);
+    /* Every possible escaped octet in a DNS label. Check both the subtree
+     * match and the normalized exact host for all RFC 3986 unreserved bytes. */
+    {
+        static const char hex[] = "0123456789ABCDEF";
+        static const char unreserved[] =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+        char uri[] = "https://x%00y.example/";
+        char host[] = "x?y.example";
+        unsigned int octet;
+
+        for (octet = 0; octet < 256; octet++) {
+            size_t i;
+            int allowed = 0;
+            for (i = 0; i < sizeof(unreserved) - 1; i++) {
+                if (octet == (unsigned char)unreserved[i]) {
+                    allowed = 1;
+                    break;
+                }
+            }
+            uri[10] = hex[octet >> 4];
+            uri[11] = hex[octet & 15];
+            ExpectIntEQ(uriNC(uri, ".example"), allowed);
+            if (allowed) {
+                host[1] = (char)octet;
+                ExpectIntEQ(uriNC(uri, host), 1);
+            }
+        }
+    }
+
     /* An encoded host is limited to URI_HOST_MAX_SZ. */
     XMEMCPY(longUri, "https://%61", 11);
     XMEMSET(longUri + 11, 'a', 246);
@@ -2533,6 +2566,32 @@ int test_DecodeAltNames_dup_hw_module_name(void)
 
 #if defined(WOLFSSL_ASN_TEMPLATE) && !defined(HAVE_FIPS) && \
     !defined(HAVE_SELFTEST)
+    /* A third component is outside HardwareModuleName's two-field
+     * definition, whether appended inside its SEQUENCE or after its value. */
+    {
+        byte extended[sizeof(oneHwName) + 2];
+        int inside;
+        for (inside = 0; inside <= 1; inside++) {
+            XMEMCPY(extended, oneHwName, sizeof(oneHwName));
+            extended[sizeof(oneHwName)] = ASN_TAG_NULL;
+            extended[sizeof(oneHwName) + 1] = 0;
+            extended[1] += 2;  /* GeneralNames */
+            extended[3] += 2;  /* otherName */
+            if (inside) {
+                extended[15] += 2; /* explicit value */
+                extended[17] += 2; /* HardwareModuleName */
+            }
+            isUnknown = 0;
+            wc_InitDecodedCert(&cert, extended, sizeof(extended), NULL);
+            ExpectIntEQ(DecodeExtensionType(extended, sizeof(extended),
+                        ALT_NAMES_OID, 0, &cert, &isUnknown),
+                        WC_NO_ERR_TRACE(ASN_PARSE_E));
+            ExpectNull(cert.hwType);
+            ExpectNull(cert.hwSerialNum);
+            wc_FreeDecodedCert(&cert);
+        }
+    }
+
     /* Retain only the serial from the previously parsed hardware name. */
     wc_InitDecodedCert(&cert, oneHwName, (word32)sizeof(oneHwName), NULL);
     ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
@@ -8456,6 +8515,60 @@ int test_wc_SignCert_hash_devId(void)
     if (rngInit)
         wc_FreeRng(&rng);
     wc_CryptoCb_UnRegisterDevice(TEST_SIGNCERT_HASH_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+
+int test_wc_CheckPrivateKey_mlkem(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
+    !defined(WOLFSSL_MLKEM_NO_ASN1) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(NO_ASN) && (defined(HAVE_PKCS12) || !defined(NO_CHECK_PRIVATE_KEY))
+    static const struct {
+        const byte* der;
+        word32 derSz, pubSz;
+        enum Key_Sum oid;
+    } keys[] = {
+    #ifndef WOLFSSL_NO_ML_KEM_512
+        { mlkem512_key_der, sizeof_mlkem512_key_der,
+          WC_ML_KEM_512_PUBLIC_KEY_SIZE, ML_KEM_512k },
+    #endif
+    #ifndef WOLFSSL_NO_ML_KEM_768
+        { mlkem768_key_der, sizeof_mlkem768_key_der,
+          WC_ML_KEM_768_PUBLIC_KEY_SIZE, ML_KEM_768k },
+    #endif
+    #ifndef WOLFSSL_NO_ML_KEM_1024
+        { mlkem1024_key_der, sizeof_mlkem1024_key_der,
+          WC_ML_KEM_1024_PUBLIC_KEY_SIZE, ML_KEM_1024k },
+    #endif
+        { NULL, 0, 0, ANONk }
+    };
+    byte* pub;
+    size_t i;
+    for (i = 0; keys[i].der != NULL; i++) {
+        /* The DER fixtures contain expanded decapsulation keys. Their last
+         * three fields are the encapsulation key, H(ek), and the 32-byte z. */
+        const byte* der = keys[i].der;
+        word32 derSz = keys[i].derSz, pubSz = keys[i].pubSz;
+        ExpectIntGT(derSz, pubSz + 64);
+        if (derSz <= pubSz + 64)
+            continue;
+        pub = (byte*)XMALLOC(pubSz, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        ExpectNotNull(pub);
+        if (pub == NULL)
+            break;
+        XMEMCPY(pub, der + derSz - 64 - pubSz, pubSz);
+        ExpectIntEQ(wc_CheckPrivateKey(der, derSz, pub, pubSz, keys[i].oid,
+                    HEAP_HINT), 1);
+        ExpectIntEQ(wc_CheckPrivateKey(der, derSz, pub, pubSz - 1, keys[i].oid,
+                    HEAP_HINT), 0);
+        pub[pubSz - 1] ^= 1;
+        ExpectIntEQ(wc_CheckPrivateKey(der, derSz, pub, pubSz, keys[i].oid,
+                    HEAP_HINT), 0);
+        XFREE(pub, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    }
 #endif
     return EXPECT_RESULT();
 }
