@@ -6542,6 +6542,236 @@ int test_wc_PKCS7_GetEnvelopedDataKariRid(void)
 } /* END test_wc_PKCS7_GetEnvelopedDataKariRid() */
 
 
+#if defined(HAVE_PKCS7) && !defined(NO_PKCS7_ENCRYPTED_DATA) && \
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128)
+/* ORI recipient, AES-128-CBC */
+static const byte pkcs7_env32[] = {
+    0x30, 0x6c, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07,
+    0x03, 0xa0, 0x5f, 0x30, 0x5d, 0x02, 0x01, 0x03, 0x31, 0x0a, 0xa4, 0x08,
+    0x06, 0x03, 0x2a, 0x03, 0x04, 0x04, 0x01, 0x01, 0x30, 0x4c, 0x06, 0x09,
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01, 0x30, 0x1d, 0x06,
+    0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x02, 0x04, 0x10,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x80, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00
+};
+static const byte pkcs7_env17[] = {
+    0x30, 0x5d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07,
+    0x03, 0xa0, 0x50, 0x30, 0x4e, 0x02, 0x01, 0x03, 0x31, 0x0a, 0xa4, 0x08,
+    0x06, 0x03, 0x2a, 0x03, 0x04, 0x04, 0x01, 0x01, 0x30, 0x3d, 0x06, 0x09,
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01, 0x30, 0x1d, 0x06,
+    0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x02, 0x04, 0x10,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x80, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+static const byte pkcs7_enc32[] = {
+    0x30, 0x60, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07,
+    0x06, 0xa0, 0x53, 0x30, 0x51, 0x02, 0x01, 0x00, 0x30, 0x4c, 0x06, 0x09,
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01, 0x30, 0x1d, 0x06,
+    0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x02, 0x04, 0x10,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x80, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00
+};
+static const byte pkcs7_enc17[] = {
+    0x30, 0x51, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07,
+    0x06, 0xa0, 0x44, 0x30, 0x42, 0x02, 0x01, 0x00, 0x30, 0x3d, 0x06, 0x09,
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01, 0x30, 0x1d, 0x06,
+    0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x02, 0x04, 0x10,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x80, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+/* Acts like a cipher that ignores a trailing partial block. */
+static int pkcs7_ignore_tail_decrypt(wc_PKCS7* pkcs7, int encryptOID,
+    byte* iv, int ivSz, byte* aad, word32 aadSz, byte* authTag,
+    word32 authTagSz, byte* in, int inSz, byte* out, void* usrCtx)
+{
+    (void)pkcs7;
+    (void)encryptOID;
+    (void)iv;
+    (void)ivSz;
+    (void)aad;
+    (void)aadSz;
+    (void)authTag;
+    (void)authTagSz;
+    (void)in;
+    (void)usrCtx;
+
+    /* stale bytes that look like valid padding */
+    XMEMSET(out, 1, (size_t)inSz);
+    return 0;
+}
+
+static int pkcs7_fixed_key_ori(wc_PKCS7* pkcs7, byte* oriType,
+    word32 oriTypeSz, byte* oriValue, word32 oriValueSz, byte* decryptedKey,
+    word32* decryptedKeySz, void* ctx)
+{
+    (void)pkcs7;
+    (void)oriType;
+    (void)oriTypeSz;
+    (void)oriValue;
+    (void)oriValueSz;
+
+    if (ctx != NULL)
+        (*(int*)ctx)++;
+    XMEMSET(decryptedKey, 0, AES_128_KEY_SIZE);
+    *decryptedKeySz = AES_128_KEY_SIZE;
+    return 0;
+}
+
+static wc_PKCS7* pkcs7_ignore_tail_new(void)
+{
+    wc_PKCS7* pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId);
+
+    if (pkcs7 != NULL) {
+        (void)wc_PKCS7_SetDecodeEncryptedCb(pkcs7, pkcs7_ignore_tail_decrypt);
+        (void)wc_PKCS7_SetOriDecryptCb(pkcs7, pkcs7_fixed_key_ori);
+    }
+    return pkcs7;
+}
+#endif
+
+/*
+ * Encrypted content that is not a whole number of cipher blocks is rejected
+ * whatever the cipher does with it.
+ */
+int test_wc_PKCS7_DecodePartialBlock(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_PKCS7_ENCRYPTED_DATA) && \
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128)
+    wc_PKCS7* pkcs7 = NULL;
+    byte in[sizeof(pkcs7_env32)];
+    byte out[32];
+
+    ExpectNotNull(pkcs7 = pkcs7_ignore_tail_new());
+    XMEMCPY(in, pkcs7_env32, sizeof(pkcs7_env32));
+    ExpectIntEQ(wc_PKCS7_DecodeEnvelopedData(pkcs7, in,
+        (word32)sizeof(pkcs7_env32), out, (word32)sizeof(out)), 31);
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
+    ExpectNotNull(pkcs7 = pkcs7_ignore_tail_new());
+    XMEMCPY(in, pkcs7_env17, sizeof(pkcs7_env17));
+    ExpectIntEQ(wc_PKCS7_DecodeEnvelopedData(pkcs7, in,
+        (word32)sizeof(pkcs7_env17), out, (word32)sizeof(out)),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
+    ExpectNotNull(pkcs7 = pkcs7_ignore_tail_new());
+    XMEMCPY(in, pkcs7_enc32, sizeof(pkcs7_enc32));
+    ExpectIntEQ(wc_PKCS7_DecodeEncryptedData(pkcs7, in,
+        (word32)sizeof(pkcs7_enc32), out, (word32)sizeof(out)), 31);
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
+    ExpectNotNull(pkcs7 = pkcs7_ignore_tail_new());
+    XMEMCPY(in, pkcs7_enc17, sizeof(pkcs7_enc17));
+    ExpectIntEQ(wc_PKCS7_DecodeEncryptedData(pkcs7, in,
+        (word32)sizeof(pkcs7_enc17), out, (word32)sizeof(out)),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_PKCS7_DecodePartialBlock() */
+
+
+/*
+ * A rejected EncryptedData does not affect the next one decoded.
+ */
+int test_wc_PKCS7_DecodeEncryptedData_Reset(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_PKCS7_ENCRYPTED_DATA) && \
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128)
+    wc_PKCS7* pkcs7 = NULL;
+    byte in[sizeof(pkcs7_enc32) + 4];
+    byte out[32];
+
+    ExpectNotNull(pkcs7 = pkcs7_ignore_tail_new());
+
+    /* version 1 is found to be wrong only after decrypting */
+    XMEMCPY(in, pkcs7_enc32, sizeof(pkcs7_enc32));
+    in[19] = 1;
+    ExpectIntEQ(wc_PKCS7_DecodeEncryptedData(pkcs7, in,
+        (word32)sizeof(pkcs7_enc32), out, (word32)sizeof(out)),
+        WC_NO_ERR_TRACE(ASN_VERSION_E));
+    in[19] = 0;
+    ExpectIntEQ(wc_PKCS7_DecodeEncryptedData(pkcs7, in,
+        (word32)sizeof(pkcs7_enc32), out, (word32)sizeof(out)), 31);
+
+#ifndef NO_PKCS7_STREAM
+    /* outer SEQUENCE length larger than the stream buffer may grow to */
+    in[0] = 0x30;
+    in[1] = 0x84;
+    in[2] = 0x7f;
+    in[3] = 0xff;
+    in[4] = 0xf0;
+    in[5] = 0x00;
+    XMEMCPY(in + 6, pkcs7_enc32 + 2, sizeof(pkcs7_enc32) - 2);
+    ExpectIntEQ(wc_PKCS7_DecodeEncryptedData(pkcs7, in, (word32)sizeof(in),
+        out, (word32)sizeof(out)), WC_NO_ERR_TRACE(BUFFER_E));
+    XMEMCPY(in, pkcs7_enc32, sizeof(pkcs7_enc32));
+    ExpectIntEQ(wc_PKCS7_DecodeEncryptedData(pkcs7, in,
+        (word32)sizeof(pkcs7_enc32), out, (word32)sizeof(out)), 31);
+
+    /* input arriving a byte at a time still decodes */
+    {
+        word32 i;
+        int ret = WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E);
+
+        for (i = 0; i < (word32)sizeof(pkcs7_enc32) &&
+                ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E) &&
+                EXPECT_SUCCESS(); i++) {
+            ret = wc_PKCS7_DecodeEncryptedData(pkcs7, in + i, 1, out,
+                (word32)sizeof(out));
+        }
+        ExpectIntEQ(ret, 31);
+    }
+#endif
+    wc_PKCS7_Free(pkcs7);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_PKCS7_DecodeEncryptedData_Reset() */
+
+
+/*
+ * An OtherRecipientInfo longer than the RecipientInfos SET is rejected before
+ * the callback sees it.
+ */
+int test_wc_PKCS7_DecodeEnvelopedData_OriPastSet(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS7) && !defined(NO_PKCS7_ENCRYPTED_DATA) && \
+    !defined(NO_AES) && defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128)
+    wc_PKCS7* pkcs7 = NULL;
+    byte in[sizeof(pkcs7_env32)];
+    byte out[32];
+    int called = 0;
+
+    ExpectNotNull(pkcs7 = pkcs7_ignore_tail_new());
+    ExpectIntEQ(wc_PKCS7_SetOriDecryptCtx(pkcs7, &called), 0);
+    XMEMCPY(in, pkcs7_env32, sizeof(pkcs7_env32));
+    in[23]++;
+    ExpectIntEQ(wc_PKCS7_DecodeEnvelopedData(pkcs7, in,
+        (word32)sizeof(pkcs7_env32), out, (word32)sizeof(out)),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(called, 0);
+    wc_PKCS7_Free(pkcs7);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_PKCS7_DecodeEnvelopedData_OriPastSet() */
+
+
 /*
  * Testing wc_PKCS7_EncodeEncryptedData()
  */
