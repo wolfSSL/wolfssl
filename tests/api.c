@@ -1703,7 +1703,7 @@ static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
                                         byte *serverCert, word32 serverCertSz,
                                         byte *serverKey, word32 serverKeySz,
                                         int negative_test,
-                                        const char *altKeyFile)
+                                        const char *altKeyFile, int eccSignCb)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL;
@@ -1732,6 +1732,15 @@ static int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
         XFREE(altKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &cks, 1), WOLFSSL_SUCCESS);
     }
+#if defined(HAVE_PK_CALLBACKS) && defined(HAVE_ECC) && \
+    !defined(TEST_PK_PRIVKEY)
+    /* The callback decodes the key DER it is given as ECC, so it fails if
+     * handed the native RSA key in place of the alternative ECC key. */
+    if (eccSignCb)
+        wolfSSL_CTX_SetEccSignCb(ctx_s, myEccSign);
+#else
+    (void)eccSignCb;
+#endif
     if (negative_test) {
         ExpectTrue(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) != 0);
     }
@@ -2178,13 +2187,19 @@ static int test_dual_alg_support(void)
     ExpectNotNull(server);
     ExpectIntGT(serverSz, 0);
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL),
+                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0),
                 TEST_SUCCESS);
-    /* Same certificates, but the server signs with the alternative key only.
-     * The key then moves into buffers.key and must be freed once. */
+    /* Same certificates, but the server signs with the alternative key only. */
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPrivFile), TEST_SUCCESS);
+                altPrivFile, 0), TEST_SUCCESS);
+#if defined(HAVE_PK_CALLBACKS) && defined(HAVE_ECC) && \
+    !defined(TEST_PK_PRIVKEY)
+    /* As above, with an ECC sign callback signing with the key it is given. */
+    ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
+                server, serverSz, serverKey, (word32)serverKeySz, 0,
+                altPrivFile, 1), TEST_SUCCESS);
+#endif
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
     XFREE(server, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -2207,7 +2222,7 @@ static int test_dual_alg_support(void)
     ExpectIntGT(serverSz, 0);
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
                 server, serverSz, serverKey, (word32)serverKeySz, 0,
-                altPriv521File), TEST_SUCCESS);
+                altPriv521File, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
     XFREE(server, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -2234,11 +2249,11 @@ static int test_dual_alg_support(void)
     ExpectIntGT(serverSz, 0);
 #ifdef WOLFSSL_TRUST_PEER_CERT
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL),
+                server, serverSz, serverKey, (word32)serverKeySz, 0, NULL, 0),
                 TEST_SUCCESS);
 #else
     ExpectIntEQ(do_dual_alg_tls13_connection(root, rootSz,
-                server, serverSz, serverKey, (word32)serverKeySz, 1, NULL),
+                server, serverSz, serverKey, (word32)serverKeySz, 1, NULL, 0),
                 TEST_SUCCESS);
 #endif
 
@@ -2509,18 +2524,17 @@ static int test_dual_alg_ecdsa_mldsa(void)
     !defined(NO_BIO) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_ECC256) && \
     !defined(NO_SHA256)
-/* TLS 1.3 handshake in which the server signs CertificateVerify with both
- * keys of its dual-algorithm certificate (CKS BOTH), under one hybrid
- * SignatureScheme. */
-static int do_dual_alg_both_tls13_connection(byte* cert, int certSz,
-    const char* keyFile, const char* altKeyFile, int keySz, byte sigAlgo,
-    byte hashAlgo, int expectFail)
+/* TLS 1.3 handshake in which the client asks for cks and the server signs
+ * CertificateVerify with the keys of its dual-algorithm certificate that cks
+ * names. BOTH signs with both keys under one hybrid SignatureScheme. */
+static int do_dual_alg_cks_tls13_connection(byte* cert, int certSz,
+    const char* keyFile, const char* altKeyFile, byte cks, int keySz,
+    byte sigAlgo, byte hashAlgo, int expectFail, int eccSignCb)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
-    byte cks = WOLFSSL_CKS_SIGSPEC_BOTH;
     byte *key = NULL, *altKey = NULL;
     size_t keyLen = 0, altKeyLen = 0;
 
@@ -2535,6 +2549,12 @@ static int do_dual_alg_both_tls13_connection(byte* cert, int certSz,
     ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &cks, 1), WOLFSSL_SUCCESS);
     if (EXPECT_SUCCESS() && (keySz != 0))
         ssl_s->buffers.keySz = keySz;
+#if defined(HAVE_PK_CALLBACKS) && !defined(TEST_PK_PRIVKEY)
+    if (eccSignCb)
+        wolfSSL_CTX_SetEccSignCb(ctx_s, myEccSign);
+#else
+    (void)eccSignCb;
+#endif
     if (expectFail) {
         ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
         ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(SIG_VERIFY_E));
@@ -2593,8 +2613,13 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, keyFile,
-        altPrivFile, 0, ecc_dsa_sa_algo, sha256_mac, 0), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, keyFile,
+        altPrivFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, ecc_dsa_sa_algo, sha256_mac,
+        0, 0), TEST_SUCCESS);
+    /* As above, but the server signs with the ML-DSA key only. */
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, keyFile,
+        altPrivFile, WOLFSSL_CKS_SIGSPEC_ALTERNATIVE, 0, mldsa_44_sa_algo,
+        sha512_mac, 0, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 
@@ -2608,8 +2633,9 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, keyFile,
-        altPriv65File, 48, ecc_dsa_sa_algo, sha384_mac, 1), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, keyFile,
+        altPriv65File, WOLFSSL_CKS_SIGSPEC_BOTH, 48, ecc_dsa_sa_algo,
+        sha384_mac, 1, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 #endif
@@ -2621,8 +2647,15 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
-        keyFile, 0, mldsa_44_sa_algo, sha256_mac, 0), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, mldsa44KeyFile,
+        keyFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, mldsa_44_sa_algo, sha256_mac, 0,
+        0), TEST_SUCCESS);
+#if defined(HAVE_PK_CALLBACKS) && !defined(TEST_PK_PRIVKEY)
+    /* As above, with an ECC sign callback signing with the key it is given. */
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, mldsa44KeyFile,
+        keyFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, mldsa_44_sa_algo, sha256_mac, 0,
+        1), TEST_SUCCESS);
+#endif
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 
@@ -2635,8 +2668,9 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
-        ecc521PrivFile, 0, mldsa_44_sa_algo, sha256_mac, 1), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, mldsa44KeyFile,
+        ecc521PrivFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, mldsa_44_sa_algo,
+        sha256_mac, 1, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
 #endif

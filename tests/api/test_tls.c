@@ -8578,8 +8578,7 @@ int test_tls_cb_ctx_cert_load(void)
 #endif
 
 /* The buffers the SSL shares with its context are checked by pointer and by
- * chain count. The alternative key swapped in to sign is still the context's.
- */
+ * chain count. */
 int test_tls_ssl_ctx_certs_check(void)
 {
     EXPECT_DECLS;
@@ -8616,23 +8615,16 @@ int test_tls_ssl_ctx_certs_check(void)
     }
 
 #ifdef TEST_SSL_CTX_ALT_KEY
-    /* Same swap as SendTls13CertificateVerify with the alternative key. */
-    if (ssl != NULL) {
-        ssl->buffers.key = ssl->buffers.altKey;
-        ssl->buffers.weOwnKey = ssl->buffers.weOwnAltKey;
-        ssl->buffers.weOwnAltKey = 0;
-    }
-    ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl), 0);
+    /* Alternative key replaced in the CTX. */
+    ExpectIntEQ(wolfSSL_CTX_use_AltPrivateKey_file(ctx, eccKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl), WC_NO_ERR_TRACE(BAD_STATE_E));
 
-    /* A new alternative key on the SSL leaves the swapped key with the CTX. */
+    /* An alternative key the SSL owns is not checked against the CTX. */
     ExpectIntEQ(load_file("./certs/ecc-key.der", &altKey, &altKeySz), 0);
     ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl, altKey, (long)altKeySz,
         WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
     ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl), 0);
-
-    ExpectIntEQ(wolfSSL_CTX_use_AltPrivateKey_file(ctx, eccKeyFile,
-        CERT_FILETYPE), WOLFSSL_SUCCESS);
-    ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl), WC_NO_ERR_TRACE(BAD_STATE_E));
     XFREE(altKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
 
