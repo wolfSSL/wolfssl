@@ -702,6 +702,8 @@ int test_wc_curve25519_make_pub(void)
 #if !defined(WC_X25519_HYBRID_ONLY) && \
     defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_SHARED_SECRET)
 /* RFC 7748 sec 5.2 vector 2, scalar clamped as in sec 5 (little endian). */
+/* not yet used */
+#if 0
 static const byte x25519_k2[CURVE25519_KEYSIZE] = {
     0x48, 0x66, 0xe9, 0xd4, 0xd1, 0xb4, 0x67, 0x3c,
     0x5a, 0xd2, 0x26, 0x91, 0x95, 0x7d, 0x6a, 0xf5,
@@ -720,6 +722,7 @@ static const byte x25519_r2[CURVE25519_KEYSIZE] = {
     0x8b, 0x59, 0x5a, 0x68, 0x79, 0x9f, 0xa1, 0x52,
     0xe6, 0xf8, 0xf7, 0x64, 0x7a, 0xac, 0x79, 0x57
 };
+#endif /* 0 */
 #endif
 
 /*
