@@ -820,7 +820,12 @@ static const char* wc_GetErrorStringIdx(int error)
         return "Certificate signature algorithm parameters are not allowed";
 
     case WC_SPAN2_TO_IDX(ASN_CERT_UNTRUSTED_ROOT_E):
+#ifdef OPENSSL_EXTRA
+        /* OpenSSL applications match this phrase for a failed verify. */
+        return "certificate verify failed";
+#else
         return "Self-issued certificate has no trusted issuer";
+#endif
 
     case WC_SPAN2_TO_IDX(ASN_CERT_SIGALG_MISMATCH_E):
         return "Certificate signature algorithm parameters differ";
