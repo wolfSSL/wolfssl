@@ -15915,9 +15915,8 @@ static wc_test_ret_t des_cbc_test(Des* enc, Des* dec)
 /* TODO: these DES ports do not carry the IV forward in des->reg between CBC
  * calls, so split operations do not match a single call. Remove each guard
  * once its port chains the IV:
- *  - PIC32MZ: wc_Pic32DesCrypt only loads the IV into the SA.
- *  - Freescale LTC: LTC_DES_*Cbc takes the IV as const. */
-#if !defined(WOLFSSL_PIC32MZ_CRYPT) && !defined(FREESCALE_LTC_DES)
+ *  - PIC32MZ: wc_Pic32DesCrypt only loads the IV into the SA. */
+#if !defined(WOLFSSL_PIC32MZ_CRYPT)
     #define DES_CBC_SPLIT_TEST
 #endif
 
@@ -16210,10 +16209,8 @@ static wc_test_ret_t des3_cbc_test(Des3* enc, Des3* dec)
  * CBC calls, so split operations do not match a single call. Remove each
  * guard once its port chains the IV:
  *  - Cavium Octeon sync: IV is never read back from the hardware.
- *  - PIC32MZ: wc_Pic32DesCrypt only loads the IV into the SA.
- *  - Freescale LTC: LTC_DES3_*Cbc takes the IV as const. */
-#if !defined(HAVE_CAVIUM_OCTEON_SYNC) && !defined(WOLFSSL_PIC32MZ_CRYPT) && \
-    !defined(FREESCALE_LTC_DES)
+ *  - PIC32MZ: wc_Pic32DesCrypt only loads the IV into the SA. */
+#if !defined(HAVE_CAVIUM_OCTEON_SYNC) && !defined(WOLFSSL_PIC32MZ_CRYPT)
     #define DES3_CBC_SPLIT_TEST
 #endif
 
