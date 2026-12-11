@@ -9635,7 +9635,6 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf,
     word32 idx;
     word32 ext_bound; /* boundary index for the sequence of extensions */
     word32 oid;
-    word32 oidStart;
     byte tag;
 
     WOLFSSL_ENTER("ParseCRL_Extensions");
@@ -9677,7 +9676,6 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf,
         }
 
         oid = 0;
-        oidStart = idx;
         if (GetObjectId(buf, &idx, &oid, oidCrlExtType, sz) < 0) {
             WOLFSSL_MSG("\tfail: OBJECT ID");
             return ASN_PARSE_E;

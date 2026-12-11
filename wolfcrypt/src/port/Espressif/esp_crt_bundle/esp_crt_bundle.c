@@ -390,8 +390,12 @@ static CB_INLINE int cert_manager_load(int preverify,
     peer = store->current_cert;
     wolfSSL_X509_get_cert_items("peer", peer, &issuer, &subject);
 
-    /* It is the caller's responsibility to check conditions to add cert. */
-    if ((preverify == 0)  && (store->error == ASN_NO_SIGNER_E)) {
+    /* It is the caller's responsibility to check conditions to add cert.
+     * A self-issued certificate with no trusted issuer uses
+     * ASN_CERT_UNTRUSTED_ROOT_E. */
+    if ((preverify == 0) &&
+            ((store->error == ASN_NO_SIGNER_E) ||
+             (store->error == ASN_CERT_UNTRUSTED_ROOT_E))) {
         ESP_LOGCBI(TAG, "Confirmed call for ASN_NO_SIGNER_E");
     }
     else {
@@ -1102,9 +1106,11 @@ static CB_INLINE int wolfssl_ssl_conf_verify_cb(int preverify,
     }
 #endif
 
-    /* One possible condition is the error "Failed to find signer".
-     * This is where we search the bundle for a matching needed CA cert. */
-    if ((preverify == 0) && (store->error == ASN_NO_SIGNER_E)) {
+    /* No trusted issuer. Search the bundle for a matching CA.
+     * A self-issued certificate reports ASN_CERT_UNTRUSTED_ROOT_E. */
+    if ((preverify == 0) &&
+            ((store->error == ASN_NO_SIGNER_E) ||
+             (store->error == ASN_CERT_UNTRUSTED_ROOT_E))) {
         ESP_LOGCBW(TAG, "Setting _need_bundle_cert!");
         _need_bundle_cert = 1;
 
