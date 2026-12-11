@@ -43722,6 +43722,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     {
         int ret;
         word32 keySz = 0;
+        byte keyType = ssl->buffers.keyType;
 
         switch(ssl->options.sigAlgo) {
         #ifndef NO_RSA
@@ -43773,6 +43774,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             default:
                 ret = ALGO_ID_E;  /* unsupported type */
         } /* switch(ssl->specs.sig_algo) */
+        /* Key did not decode as sigAlgo: keep the type it was loaded as. */
+        if (ret != 0) {
+            ssl->buffers.keyType = keyType;
+        }
         return ret;
     }
     #endif /* HAVE_ECC || (HAVE_CURVE25519 || HAVE_CURVE448) &&
