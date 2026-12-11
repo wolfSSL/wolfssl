@@ -21,6 +21,13 @@ wolfSSL Inc. dual licenses its software: an open source license - GPLv3 for most
 3. Include your **location** (country, and state or region), and **details about your project and how you are using the library**.
 4. We will send you the agreement to review and sign.
 
+**Notes:**
+- Open your PR before emailing support and asking for the contributor agreement.
+- We do require a significant contribution for accepting a contributor
+agreement, meaning: a large PR, multiple medium PRs, etc. Please let us know if
+you plan to open more pull requests in the future, as this will weigh in our
+evaluation.
+
 The review and the agreement proceed independently, so starting both at once is the fastest path to a merge. The signed agreement needs to be on file before we can merge.
 
 The agreement is a short document that grants wolfSSL Inc. a copyright and patent license to your contribution; you otherwise keep all right, title, and interest in your own work, and anything we make available under any license also stays available under an FSF- or OSI-approved open source license. You sign either as an individual or on behalf of your employer, and we send you the full text to read before anything is signed.
