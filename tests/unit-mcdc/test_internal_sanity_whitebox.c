@@ -165,6 +165,8 @@ static void wb_call(WOLFSSL* ssl, byte type, int side, word32 msgs,
                     word32 opts, byte kea, byte staticEcdh)
 {
     ssl->options.side = (byte)side;
+    /* A server past ServerHelloDone, so the client flight checks are reached */
+    ssl->options.acceptState = SERVER_HELLO_DONE;
     wb_set_msgs(ssl, msgs);
     wb_set_opts(ssl, opts);
     ssl->specs.kea = kea;
