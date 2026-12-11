@@ -55,6 +55,7 @@
         #define WOLFSSL_NO_TLS12
     #endif
     #undef WOLFSSL_TLS13
+    #undef WOLFSSL_SEND_HRR_COOKIE
 #endif
 
 /* For the types */
