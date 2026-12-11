@@ -3755,7 +3755,7 @@ static void wb_client_hello_legacy_versions(void)
         { 1, DTLS_MAJOR, DTLS_MINOR, DTLSv1_2_MINOR, 0, VERSION_ERROR },
         { 1, DTLS_MAJOR, DTLS_MINOR, DTLS_MINOR,     1, MEMORY_E },
         { 1, DTLS_MAJOR, DTLSv1_2_MINOR, DTLS_MINOR, 0, BUFFER_ERROR },
-        { 1, SSLv3_MAJOR, DTLS_MINOR, DTLS_MINOR,    0, BUFFER_ERROR },
+        { 1, SSLv3_MAJOR, DTLS_MINOR, DTLS_MINOR,    0, VERSION_ERROR },
 #endif
     };
     size_t i;
