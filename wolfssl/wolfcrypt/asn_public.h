@@ -272,12 +272,31 @@ enum Ctc_Misc {
     WOLF_ENUM_DUMMY_LAST_ELEMENT(Ctc_Misc)
 };
 
+/* Default to on-demand session certificate DER in small-stack builds.
+ * Cache persistence requires inline DER. Legacy cache handles borrow
+ * certificate storage instead of owning a DER reference. Sessions share DER
+ * across heap hints, so exclude allocators that use them. Sharing needs the
+ * DER reference count below. */
+#if defined(SESSION_CERTS) && !defined(WOLFSSL_NO_DYNAMIC_SESSION_CERTS) && \
+    !defined(NO_CERTS) && !defined(NO_ASN) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(XMALLOC_USER) && !defined(XMALLOC_OVERRIDE) && \
+    !defined(PERSIST_SESSION_CACHE) && !defined(WOLFSSL_LINUXKM) && \
+    defined(NO_SESSION_CACHE_REF) && \
+    (defined(SINGLE_THREADED) || defined(WOLFSSL_ATOMIC_OPS)) && \
+    (defined(WOLFSSL_SMALL_STACK) || defined(WOLFSSL_DYNAMIC_SESSION_CERTS))
+    #define WOLFSSL_SESSION_CERTS_DYNAMIC
+#elif defined(WOLFSSL_DYNAMIC_SESSION_CERTS)
+    #error "WOLFSSL_DYNAMIC_SESSION_CERTS unsupported by this configuration"
+#endif
+
 /* DER buffers are reference counted when each SSL object has to keep the
  * certificate and key it was made with even if its CTX replaces them
  * (WOLFSSL_COPY_CERT, WOLFSSL_COPY_KEY). The SSL then holds a reference to the
  * CTX's buffer instead of a copy of it. The count needs atomic operations or a
  * single-threaded build; without either, each SSL gets a copy. */
-#if (defined(WOLFSSL_COPY_CERT) || defined(WOLFSSL_COPY_KEY)) && \
+#if (defined(WOLFSSL_COPY_CERT) || defined(WOLFSSL_COPY_KEY) || \
+     defined(WOLFSSL_SESSION_CERTS_DYNAMIC)) && \
     (defined(SINGLE_THREADED) || defined(WOLFSSL_ATOMIC_OPS)) && \
     !defined(NO_CERTS)
     #define WOLFSSL_DER_REFCOUNT

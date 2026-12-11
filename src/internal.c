@@ -16067,9 +16067,12 @@ int CheckIPAddr(DecodedCert* dCert, const char* ipasc, size_t ipascLen)
 }
 
 
-WC_MAYBE_UNUSED static void AddSessionCertToChain(WOLFSSL_X509_CHAIN* chain,
-    byte* certBuf, word32 certSz)
+#ifdef SESSION_CERTS
+WC_MAYBE_UNUSED static int AddSessionCertToChain(WOLFSSL_X509_CHAIN* chain,
+    const byte* certBuf, word32 certSz, void* heap, const x509_buffer* shared)
 {
+    (void)heap;
+    (void)shared;
     if (chain->count >= MAX_CHAIN_DEPTH) {
         WOLFSSL_MSG("Couldn't store chain cert for session");
     }
@@ -16082,19 +16085,57 @@ WC_MAYBE_UNUSED static void AddSessionCertToChain(WOLFSSL_X509_CHAIN* chain,
         chain->count++;
     }
     else {
+    #ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+        if (shared != NULL)
+            ShareSessionCert(&chain->certs[chain->count], shared);
+        else {
+            int ret = StoreSessionCert(&chain->certs[chain->count], certBuf,
+                certSz, heap);
+            if (ret != 0)
+                return ret;
+        }
+    #else
         chain->certs[chain->count].length = (int)certSz;
         XMEMCPY(chain->certs[chain->count].buffer, certBuf, certSz);
+    #endif
         chain->count++;
     }
+    return 0;
 }
 
-#ifdef SESSION_CERTS
+#ifdef WOLFSSL_ALT_CERT_CHAINS
+WC_MAYBE_UNUSED static int AddSessionAltCertToChain(WOLFSSL_SESSION* session,
+    const buffer* cert, int certIdx)
+{
+    const x509_buffer* shared = NULL;
+
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    /* The primary chain keeps the indexes from the certificate message. */
+    if (certIdx < session->chain.count)
+        shared = &session->chain.certs[certIdx];
+#else
+    (void)certIdx;
+#endif
+    return AddSessionCertToChain(&session->altChain, cert->buffer,
+        cert->length, session->heap, shared);
+}
+#endif
+
+WC_MAYBE_UNUSED static void ClearSessionCertChain(WOLFSSL_X509_CHAIN* chain)
+{
+#ifdef WOLFSSL_SESSION_CERTS_DYNAMIC
+    FreeSessionCertChain(chain);
+#else
+    chain->count = 0;
+#endif
+}
+
 /* Empty the session chain and drop the compatibility views built from it. */
 WC_MAYBE_UNUSED static void ResetSessionCertChain(WOLFSSL* ssl)
 {
-    ssl->session->chain.count = 0;
+    ClearSessionCertChain(&ssl->session->chain);
 #ifdef WOLFSSL_ALT_CERT_CHAINS
-    ssl->session->altChain.count = 0;
+    ClearSessionCertChain(&ssl->session->altChain);
 #endif
 #ifdef OPENSSL_EXTRA
     wolfSSL_X509_free(ssl->session->peer);
@@ -17830,9 +17871,9 @@ void CleanupStoreCtxCallback(WOLFSSL_X509_STORE_CTX* store,
 #ifdef SESSION_CERTS
     if ((ssl != NULL) && (store->discardSessionCerts)) {
         WOLFSSL_MSG("Verify callback requested discard sess certs");
-        ssl->session->chain.count = 0;
+        ClearSessionCertChain(&ssl->session->chain);
     #ifdef WOLFSSL_ALT_CERT_CHAINS
-        ssl->session->altChain.count = 0;
+        ClearSessionCertChain(&ssl->session->altChain);
     #endif
     }
 #endif /* SESSION_CERTS */
@@ -20446,8 +20487,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 args->certs[args->totalCerts].buffer = input + args->idx;
 
             #ifdef SESSION_CERTS
-                AddSessionCertToChain(&ssl->session->chain,
-                    input + args->idx, certSz);
+                ret = AddSessionCertToChain(&ssl->session->chain,
+                    input + args->idx, certSz, ssl->session->heap, NULL);
+                if (ret != 0)
+                    goto exit_ppc;
             #endif /* SESSION_CERTS */
 
                 args->idx += certSz;
@@ -21100,8 +21143,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     #if defined(SESSION_CERTS) && defined(WOLFSSL_ALT_CERT_CHAINS)
                         /* if using alternate chain, store the cert used */
                         if (ssl->options.usingAltCertChain) {
-                            AddSessionCertToChain(&ssl->session->altChain,
-                                cert->buffer, cert->length);
+                            ret = AddSessionAltCertToChain(ssl->session,
+                                cert, (int)args->certIdx);
+                            if (ret != 0)
+                                goto exit_ppc;
                         }
                     #endif /* SESSION_CERTS && WOLFSSL_ALT_CERT_CHAINS */
                         if (caIsTemp && !alreadySigner) {
@@ -21325,8 +21370,11 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     /* if using alternate chain, store the cert used */
                     if (ssl->options.usingAltCertChain) {
                         buffer* cert = &args->certs[args->certIdx];
-                        AddSessionCertToChain(&ssl->session->altChain,
-                            cert->buffer, cert->length);
+                        /* ret may hold a verify error to keep. */
+                        int chainRet = AddSessionAltCertToChain(ssl->session,
+                            cert, (int)args->certIdx);
+                        if (chainRet != 0)
+                            ERROR_OUT(chainRet, exit_ppc);
                     }
                 #endif /* SESSION_CERTS && WOLFSSL_ALT_CERT_CHAINS */
 
@@ -46907,7 +46955,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef SESSION_CERTS
             else if (ssl->session->chain.count > 0) {
                 /* Use peer certificate from session chain */
-                certDer = ssl->session->chain.certs[0].buffer;
+                certDer = SessionCertData(&ssl->session->chain.certs[0]);
                 certDerSz = ssl->session->chain.certs[0].length;
             }
 #endif
@@ -47403,7 +47451,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
          * cache by wolfSSL_DupSession before we got here. */
         FreePeerCert(ssl);
 #ifdef SESSION_CERTS
-        ssl->session->chain.count = 0;
+        ClearSessionCertChain(&ssl->session->chain);
 #endif
 
         if (peerCertLen > 0 && peerCertLen <= MAX_TICKET_PEER_CERT_SZ) {
@@ -47436,10 +47484,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             #endif
                 if (ret == 0) {
             #ifdef SESSION_CERTS
-                    AddSessionCertToChain(&ssl->session->chain,
-                                          it->peerCert, peerCertLen);
+                    ret = AddSessionCertToChain(&ssl->session->chain,
+                        it->peerCert, peerCertLen, ssl->session->heap, NULL);
             #endif
-                    ret = SetPeerCertDer(ssl, dCert);
+                    if (ret == 0)
+                        ret = SetPeerCertDer(ssl, dCert);
                     if (ret != 0) {
                         FreePeerCert(ssl);
                     }
@@ -47650,7 +47699,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             word32 certLen = sess->chain.certs[0].length;
             if (certLen <= MAX_TICKET_PEER_CERT_SZ) {
                 c16toa((word16)certLen, it->peerCertLen);
-                XMEMCPY(it->peerCert, sess->chain.certs[0].buffer, certLen);
+                if (certLen > 0) {
+                    XMEMCPY(it->peerCert, SessionCertData(&sess->chain.certs[0]),
+                        certLen);
+                }
             }
             else {
                 c16toa(0, it->peerCertLen);

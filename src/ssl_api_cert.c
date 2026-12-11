@@ -2406,7 +2406,7 @@ byte* wolfSSL_get_chain_cert(WOLFSSL_X509_CHAIN* chain, int idx)
     if ((chain != NULL) && (idx >= 0) && (idx < chain->count) &&
             (chain->certs[idx].length > 0)) {
         /* DER buffer of the certificate stored at the given index. */
-        cert = chain->certs[idx].buffer;
+        cert = (byte*)SessionCertData(&chain->certs[idx]);
     }
 
     return cert;
@@ -2444,7 +2444,7 @@ WOLFSSL_X509* wolfSSL_get_chain_X509(WOLFSSL_X509_CHAIN* chain, int idx)
             /* Pre-init with dynamicMemory=1 so DecodeToX509 skips its own
              * InitX509 (and we still own the buffer for X509_free). */
             InitX509(x509, 1, NULL);
-            if (DecodeToX509(x509, chain->certs[idx].buffer,
+            if (DecodeToX509(x509, SessionCertData(&chain->certs[idx]),
                              chain->certs[idx].length, NULL) != 0) {
                 WOLFSSL_MSG("Failed to decode cert");
                 wolfSSL_X509_free(x509);
@@ -2493,7 +2493,7 @@ int  wolfSSL_get_chain_cert_pem(WOLFSSL_X509_CHAIN* chain, int idx,
         }
     }
     if (ret == WOLFSSL_SUCCESS) {
-        int n = wc_DerToPem(chain->certs[idx].buffer,
+        int n = wc_DerToPem(SessionCertData(&chain->certs[idx]),
             (word32)chain->certs[idx].length, buf, (word32)inLen, CERT_TYPE);
         if (n < 0) {
             if (buf == NULL) {
@@ -2540,7 +2540,7 @@ int  wolfSSL_get_chain_cert_pem(WOLFSSL_X509_CHAIN* chain, int idx,
         if (buf == NULL) {
             word32 szNeeded = 0;
 
-            if (Base64_Encode(chain->certs[idx].buffer,
+            if (Base64_Encode(SessionCertData(&chain->certs[idx]),
                     (word32)chain->certs[idx].length, NULL,
                     &szNeeded) != WC_NO_ERR_TRACE(LENGTH_ONLY_E)) {
                 ret = WOLFSSL_FAILURE;
@@ -2564,7 +2564,7 @@ int  wolfSSL_get_chain_cert_pem(WOLFSSL_X509_CHAIN* chain, int idx,
 
         /* Space left for Base64 data after header and before footer. */
         *outLen = inLen - headerLen - footerLen;
-        if ((err = Base64_Encode(chain->certs[idx].buffer,
+        if ((err = Base64_Encode(SessionCertData(&chain->certs[idx]),
                 (word32)chain->certs[idx].length, buf + i,
                 (word32*)outLen)) < 0) {
             ret = err;
@@ -3081,7 +3081,7 @@ static WOLFSSL_X509* LoadPeerCert(WOLFSSL* ssl)
         #ifdef WOLFSSL_DYNAMIC_PEER_CERT
         WOLFSSL_X509* x509 = wolfSSL_X509_new_ex(ssl->heap);
         if ((x509 != NULL) && (DecodeToX509(x509,
-                ssl->session->chain.certs[0].buffer,
+                SessionCertData(&ssl->session->chain.certs[0]),
                 ssl->session->chain.certs[0].length, SSL_CM(ssl)) == 0)) {
             FreePeerCert(ssl);
             ssl->peerCert = x509;
@@ -3092,7 +3092,7 @@ static WOLFSSL_X509* LoadPeerCert(WOLFSSL* ssl)
             peer = NULL;
         }
         #else
-        if (DecodeToX509(peer, ssl->session->chain.certs[0].buffer,
+        if (DecodeToX509(peer, SessionCertData(&ssl->session->chain.certs[0]),
                 ssl->session->chain.certs[0].length, SSL_CM(ssl)) != 0) {
             peer = NULL;
         }
@@ -3277,7 +3277,8 @@ static int PushPeerCertToChain(WOLFSSL* ssl, int idx, WOLFSSL_STACK* sk)
             ret = MEMORY_E;
         }
         else {
-            ret = DecodeToX509(x509, ssl->session->chain.certs[idx].buffer,
+            ret = DecodeToX509(x509,
+                SessionCertData(&ssl->session->chain.certs[idx]),
                 ssl->session->chain.certs[idx].length, SSL_CM(ssl));
         }
     }
