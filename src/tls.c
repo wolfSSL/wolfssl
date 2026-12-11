@@ -618,7 +618,7 @@ int DeriveTlsKeys(WOLFSSL* ssl)
                      IsAtLeastTLSv1_2(ssl), ssl->specs.mac_algorithm,
                      ssl->heap, ssl->devId);
     if (ret == 0)
-        ret = StoreKeys(ssl, key_dig, PROVISION_CLIENT_SERVER);
+        StoreKeys(ssl, key_dig, PROVISION_CLIENT_SERVER);
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Add("DeriveTlsKeys key_dig", key_dig, MAX_PRF_DIG);

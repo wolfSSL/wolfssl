@@ -1926,10 +1926,10 @@ int Tls13DeriveRecordKeys(WOLFSSL* ssl, int provision)
     }
 
     /* Store keys and IVs but don't activate them. */
-    ret = StoreKeys(ssl, key_dig, provision);
+    StoreKeys(ssl, key_dig, provision);
 
 #ifdef WOLFSSL_DTLS13
-    if (ret == 0 && ssl->options.dtls)
+    if (ssl->options.dtls)
         ret = Dtls13DeriveSnKeys(ssl, provision);
 #endif
 
