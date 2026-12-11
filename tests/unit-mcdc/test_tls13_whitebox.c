@@ -145,6 +145,20 @@ static WOLFSSL* wb_legacy_server_hello_ssl;
 static WOLFSSL* wb_client_hello_hash_ssl;
 static int wb_client_hello_hash_calls;
 
+#ifndef NO_WOLFSSL_SERVER
+static WOLFSSL* wb_legacy_connect_ssl;
+static int wb_legacy_connect_calls;
+
+static int wb_legacy_connect(WOLFSSL* ssl)
+{
+    if (ssl != wb_legacy_connect_ssl)
+        return wolfSSL_connect(ssl);
+    ++wb_legacy_connect_calls;
+    return WC_NO_ERR_TRACE(WANT_READ);
+}
+#define wolfSSL_connect wb_legacy_connect
+#endif
+
 static int wb_send_legacy_client_hello(WOLFSSL* ssl)
 {
     if (ssl != wb_legacy_client_hello_ssl)
@@ -279,6 +293,7 @@ static int wb_pick_sig_algo(WOLFSSL* ssl, const byte* algorithms,
 #undef TLSX_GetRequestSize
 #undef TLSX_EarlyData_Use
 #undef wc_HmacInit
+#undef wolfSSL_connect
 #undef SendClientHello
 #undef DoServerHello
 #undef HashInput
@@ -2261,7 +2276,12 @@ static int wb_change_cipher_send(WOLFSSL* ssl, char* buf, int sz, void* ctx)
 static void wb_server_change_cipher_guards(void)
 {
     enum { CCS_SIZE = RECORD_HEADER_SZ + ENUM_LEN };
+    enum { STREAM, DATAGRAM, QUIC };
+#ifdef WOLFSSL_QUIC
+    static const WOLFSSL_QUIC_METHOD quicMethod = { 0 };
+#endif
     static const struct {
+        int transport;
         int compat;
         int sent;
         int grouped;
@@ -2270,14 +2290,23 @@ static void wb_server_change_cipher_guards(void)
         int result;
         int bytesSent;
         int queued;
+        int markedSent;
     } cases[] = {
-        { 1, 0, 0, 0, 0, 0, CCS_SIZE, 0 },
-        { 0, 0, 0, 0, 0, 0, 0, 0 },
-        { 1, 1, 0, 0, 0, 0, 0, 0 },
-        { 1, 0, 1, 0, 0, 0, 0, CCS_SIZE },
-        { 1, 0, 1, 1, 0, 0, CCS_SIZE, 0 },
-        { 1, 0, 0, 0, WOLFSSL_CBIO_ERR_WANT_WRITE, WANT_WRITE, 0, CCS_SIZE },
-        { 1, 0, 0, 0, WOLFSSL_CBIO_ERR_GENERAL, SOCKET_ERROR_E, 0, CCS_SIZE }
+        { STREAM, 1, 0, 0, 0, 0, 0, CCS_SIZE, 0, 1 },
+        { STREAM, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+        { STREAM, 1, 1, 0, 0, 0, 0, 0, 0, 1 },
+        { STREAM, 1, 0, 1, 0, 0, 0, 0, CCS_SIZE, 1 },
+        { STREAM, 1, 0, 1, 1, 0, 0, CCS_SIZE, 0, 1 },
+        { STREAM, 1, 0, 0, 0, WOLFSSL_CBIO_ERR_WANT_WRITE, WANT_WRITE,
+            0, CCS_SIZE, 1 },
+        { STREAM, 1, 0, 0, 0, WOLFSSL_CBIO_ERR_GENERAL, SOCKET_ERROR_E, 0,
+            CCS_SIZE, 0 },
+    #ifdef WOLFSSL_DTLS13
+        { DATAGRAM, 1, 0, 0, 0, 0, 0, 0, 0, 0 },
+    #endif
+    #ifdef WOLFSSL_QUIC
+        { QUIC, 1, 0, 0, 0, 0, 0, 0, 0, 0 },
+    #endif
     };
     size_t i;
 
@@ -2297,16 +2326,30 @@ static void wb_server_change_cipher_guards(void)
         io.bytesSent = 0;
         wolfSSL_SSLSetIOSend(ssl, wb_change_cipher_send);
         wolfSSL_SetIOWriteCtx(ssl, &io);
+    #ifdef WOLFSSL_DTLS13
+        ssl->options.dtls = cases[i].transport == DATAGRAM;
+    #endif
+    #ifdef WOLFSSL_QUIC
+        if (cases[i].transport == QUIC)
+            ssl->quic.method = &quicMethod;
+    #endif
         ssl->options.side = WOLFSSL_SERVER_END;
         ssl->options.tls13MiddleBoxCompat = cases[i].compat;
         ssl->options.sentChangeCipher = cases[i].sent;
         ssl->options.groupMessages = cases[i].grouped;
         ret = SendTls13ServerChangeCipher(ssl, cases[i].flush);
         if (ret != cases[i].result || io.bytesSent != cases[i].bytesSent ||
+                ssl->options.sentChangeCipher != cases[i].markedSent ||
                 ssl->buffers.outputBuffer.length != (word32)cases[i].queued) {
             WB_NOTE("server ChangeCipherSpec row returned unexpected output");
             wb_fail = 1;
         }
+    #ifdef WOLFSSL_QUIC
+        ssl->quic.method = NULL;
+    #endif
+    #ifdef WOLFSSL_DTLS13
+        ssl->options.dtls = 0;
+    #endif
         wolfSSL_free(ssl);
     }
 }
@@ -2443,6 +2486,147 @@ static void wb_buffered_handshake_resume(void)
 }
 #else
 static void wb_buffered_handshake_resume(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_NO_TLS12)
+static void wb_client_version_fallback(void)
+{
+    static const struct {
+        byte major, minor, downgrade, legacy;
+    } cases[] = {
+        { SSLv3_MAJOR, TLSv1_2_MINOR, 0, 0 },
+        { SSLv3_MAJOR, TLSv1_2_MINOR, 1, 1 },
+        { SSLv3_MAJOR, TLSv1_3_MINOR, 0, 0 },
+        { SSLv3_MAJOR, TLSv1_3_MINOR, 1, 0 },
+    #ifdef WOLFSSL_DTLS13
+        { DTLS_MAJOR, DTLSv1_2_MINOR, 0, 1 },
+        { DTLS_MAJOR, DTLSv1_2_MINOR, 1, 1 },
+        { DTLS_MAJOR, DTLSv1_3_MINOR, 0, 0 },
+        { DTLS_MAJOR, DTLSv1_3_MINOR, 1, 0 },
+    #endif
+    };
+    WOLFSSL_CTX* dtlsCtx = NULL;
+    size_t i;
+
+    if (wb_ctx_c == NULL)
+        return;
+#ifdef WOLFSSL_DTLS13
+    dtlsCtx = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+    if (dtlsCtx == NULL) {
+        WB_NOTE("DTLS version fallback context allocation failed");
+        wb_fail = 1;
+        return;
+    }
+#endif
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        WOLFSSL* ssl = wolfSSL_new(cases[i].major == DTLS_MAJOR ?
+            dtlsCtx : wb_ctx_c);
+        int ret;
+
+        if (ssl == NULL) {
+            WB_NOTE("client version fallback fixture allocation failed");
+            wb_fail = 1;
+            break;
+        }
+        ssl->options.connectState = FIRST_REPLY_DONE;
+        ssl->options.downgrade = cases[i].downgrade;
+        ssl->options.tls1_3 = 1;
+        ssl->version.major = cases[i].major;
+        ssl->version.minor = cases[i].minor;
+    #ifdef WOLFSSL_EARLY_DATA
+        ssl->earlyData = expecting_early_data;
+    #endif
+        wb_legacy_connect_calls = 0;
+        wb_legacy_connect_ssl = wb_retry_ssl = ssl;
+        ret = wolfSSL_connect_TLSv13(ssl);
+        wb_legacy_connect_ssl = wb_retry_ssl = NULL;
+        if (wb_legacy_connect_calls != cases[i].legacy ||
+                ssl->options.tls1_3 != !cases[i].legacy ||
+                ret != (cases[i].legacy ? WC_NO_ERR_TRACE(WANT_READ) :
+                    WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) ||
+                (!cases[i].legacy && ssl->error != WC_NO_ERR_TRACE(WANT_WRITE))
+            #ifdef WOLFSSL_EARLY_DATA
+                || ssl->earlyData != (cases[i].legacy ? no_early_data :
+                    expecting_early_data)
+            #endif
+                ) {
+            printf("  [wb] client version fallback row %u: legacy calls %d, "
+                "return %d, error %d\n", (unsigned)i, wb_legacy_connect_calls,
+                ret, ssl->error);
+            wb_fail = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(dtlsCtx);
+}
+#else
+static void wb_client_version_fallback(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(WB_HAVE_DECODE_SIGALG) && \
+    !defined(NO_SHA256) && \
+    (!defined(NO_WOLFSSL_SERVER) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+static void wb_certificate_verify_context(void)
+{
+    static const byte transcript[] = { 'a', 'b', 'c' };
+    static const byte digest[] = { /* SHA-256("abc") */
+        0xba,0x78,0x16,0xbf,0x8f,0x01,0xcf,0xea,0x41,0x41,0x40,0xde,0x5d,
+        0xae,0x22,0x23,0xb0,0x03,0x61,0xa3,0x96,0x17,0x7a,0x9c,0xb4,0x10,
+        0xff,0x61,0xf2,0x00,0x15,0xad
+    };
+    static const char labels[][34] = {
+        "TLS 1.3, client CertificateVerify", "TLS 1.3, server CertificateVerify"
+    };
+    static const struct {
+        int side, verify, label;
+    } cases[] = {
+        { WOLFSSL_CLIENT_END, 0, 0 }, { WOLFSSL_SERVER_END, 1, 0 },
+        { WOLFSSL_SERVER_END, 0, 1 }, { WOLFSSL_CLIENT_END, 1, 1 },
+        { WOLFSSL_NEITHER_END, 0, -1 }, { WOLFSSL_NEITHER_END, 1, -1 }
+    };
+    byte expected[64 + sizeof(labels[0]) + sizeof(digest)];
+    WOLFSSL* ssl;
+    size_t i;
+
+    if (wb_ctx_c == NULL)
+        return;
+    ssl = wolfSSL_new(wb_ctx_c);
+    if (ssl == NULL || ssl->hsHashes == NULL ||
+            wc_Sha256Update(&ssl->hsHashes->hashSha256, transcript,
+                sizeof(transcript)) != 0) {
+        WB_NOTE("CertificateVerify transcript setup failed");
+        wb_fail = 1;
+        wolfSSL_free(ssl);
+        return;
+    }
+    XMEMSET(expected, 0x20, 64);
+    XMEMCPY(expected + 64 + sizeof(labels[0]), digest, sizeof(digest));
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        byte data[MAX_SIG_DATA_SZ];
+        word16 len = 0;
+        int ret;
+
+        ssl->options.side = cases[i].side;
+        ssl->specs.mac_algorithm = cases[i].label < 0 ? no_mac : sha256_mac;
+        ret = CreateSigData(ssl, data, &len, cases[i].verify);
+        if (cases[i].label >= 0) {
+            XMEMCPY(expected + 64, labels[cases[i].label], sizeof(labels[0]));
+            if (ret == 0 && len == sizeof(expected) &&
+                    XMEMCMP(data, expected, sizeof(expected)) == 0)
+                continue;
+        }
+        else if (ret == WC_NO_ERR_TRACE(HASH_TYPE_E) && len == 0)
+            continue;
+        printf("  [wb] CertificateVerify context row %u: return %d, "
+            "length %u\n", (unsigned)i, ret, (unsigned)len);
+        wb_fail = 1;
+    }
+    ssl->options.side = WOLFSSL_CLIENT_END;
+    wolfSSL_free(ssl);
+}
+#else
+static void wb_certificate_verify_context(void) { }
 #endif
 
 #if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_WOLFSSL_SERVER) && \
@@ -5300,6 +5484,8 @@ int main(void)
     wb_dtls_record_padding();
     wb_server_change_cipher_guards();
     wb_buffered_handshake_resume();
+    wb_client_version_fallback();
+    wb_certificate_verify_context();
     wb_handshake_version_allocation();
     wb_server_hello_fields();
     wb_client_hello_session_versions();
