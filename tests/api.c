@@ -2529,7 +2529,7 @@ static int test_dual_alg_ecdsa_mldsa(void)
  * SignatureScheme. */
 static int do_dual_alg_both_tls13_connection(byte* cert, int certSz,
     const char* keyFile, const char* altKeyFile, int keySz, byte sigAlgo,
-    byte hashAlgo, int expectFail)
+    byte hashAlgo, int expectFail, int eccSignCb)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
@@ -2550,6 +2550,12 @@ static int do_dual_alg_both_tls13_connection(byte* cert, int certSz,
     ExpectIntEQ(wolfSSL_UseCKS(ssl_c, &cks, 1), WOLFSSL_SUCCESS);
     if (EXPECT_SUCCESS() && (keySz != 0))
         ssl_s->buffers.keySz = keySz;
+#if defined(HAVE_PK_CALLBACKS) && !defined(TEST_PK_PRIVKEY)
+    if (eccSignCb)
+        wolfSSL_CTX_SetEccSignCb(ctx_s, myEccSign);
+#else
+    (void)eccSignCb;
+#endif
     if (expectFail) {
         ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
         ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(SIG_VERIFY_E));
@@ -2609,7 +2615,7 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
     ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, keyFile,
-        altPrivFile, 0, ecc_dsa_sa_algo, sha256_mac, 0), TEST_SUCCESS);
+        altPrivFile, 0, ecc_dsa_sa_algo, sha256_mac, 0, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 
@@ -2624,7 +2630,7 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
     ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, keyFile,
-        altPriv65File, 48, ecc_dsa_sa_algo, sha384_mac, 1), TEST_SUCCESS);
+        altPriv65File, 48, ecc_dsa_sa_algo, sha384_mac, 1, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 #endif
@@ -2637,7 +2643,12 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
     ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
-        keyFile, 0, mldsa_44_sa_algo, sha256_mac, 0), TEST_SUCCESS);
+        keyFile, 0, mldsa_44_sa_algo, sha256_mac, 0, 0), TEST_SUCCESS);
+#if defined(HAVE_PK_CALLBACKS) && !defined(TEST_PK_PRIVKEY)
+    /* As above, with an ECC sign callback signing with the key it is given. */
+    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
+        keyFile, 0, mldsa_44_sa_algo, sha256_mac, 0, 1), TEST_SUCCESS);
+#endif
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 
@@ -2651,7 +2662,7 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
     ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
-        ecc521PrivFile, 0, mldsa_44_sa_algo, sha256_mac, 1), TEST_SUCCESS);
+        ecc521PrivFile, 0, mldsa_44_sa_algo, sha256_mac, 1, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
 #endif

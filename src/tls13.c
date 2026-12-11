@@ -11506,7 +11506,7 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
     #endif
     }
 #if defined(WOLFSSL_BLIND_PRIVATE_KEY) && defined(WOLFSSL_DUAL_ALG_CERTS)
-    if (args->useAltKey) {
+    if (args->useAltKey || args->altSigAlgo != 0) {
         wolfssl_priv_der_blind_toggle(ssl->buffers.altKey,
                                       ssl->buffers.altKeyMask);
         altKeyClear = 1;
@@ -11636,19 +11636,10 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
             #ifdef WOLFSSL_BLIND_PRIVATE_KEY
                 wolfssl_priv_der_blind_toggle(ssl->buffers.altKey,
                                               ssl->buffers.altKeyMask);
+                altKeyClear = 1;
             #endif
                 ret = DecodeAltPrivateKey(ssl, &ssl->hsAltType, &ssl->hsAltKey,
                                           &args->altSigLen);
-            #ifdef WOLFSSL_BLIND_PRIVATE_KEY
-                if (ret == 0) {
-                    ret = wolfssl_priv_der_blind(ssl->rng, ssl->buffers.altKey,
-                                                 &ssl->buffers.altKeyMask);
-                }
-                else {
-                    wolfssl_priv_der_blind_toggle(ssl->buffers.altKey,
-                                                  ssl->buffers.altKeyMask);
-                }
-            #endif
                 if (ret != 0)
                     goto exit_scv;
 
