@@ -2636,6 +2636,11 @@ int wc_VerifyEccsiHash(EccsiKey* key, enum wc_HashType hashType,
     word32 sz = 0;
     int pvtMatch = 0;
 
+    /* Not verified on any error, even for a caller that ignores it. */
+    if (verified != NULL) {
+        *verified = 0;
+    }
+
     if ((key == NULL) || (msg == NULL) || (sig == NULL) || (verified == NULL)) {
         err = BAD_FUNC_ARG;
     }
