@@ -891,6 +891,289 @@ int test_tls_set1_host_wildcard_flags(void)
     return EXPECT_RESULT();
 }
 
+/* Apple native cert validation is left out: it checks the host name and the
+ * extended key usage itself, as part of the chain, and fails them all as one
+ * ASN_NO_SIGNER_E before the leaf checks reported here run. */
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
+#define TEST_LEAF_ERR_DEPS
+
+/* The codes the verify callback sees: SetupStoreCtxCallback() maps them to
+ * X509_V_ERR_* only under OPENSSL_COMPATIBLE_DEFAULTS. */
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+    #define TEST_LEAF_ERR_DOMAIN   WOLFSSL_X509_V_ERR_HOSTNAME_MISMATCH
+    #define TEST_LEAF_ERR_EKU      WOLFSSL_X509_V_ERR_INVALID_PURPOSE
+    #define TEST_LEAF_ERR_REVOKED  WOLFSSL_X509_V_ERR_CERT_REVOKED
+    #define TEST_LEAF_ERR_NO_CRL   WOLFSSL_X509_V_ERR_UNABLE_TO_GET_CRL
+#else
+    #define TEST_LEAF_ERR_DOMAIN   WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH)
+    #define TEST_LEAF_ERR_EKU      WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)
+    #define TEST_LEAF_ERR_REVOKED  WC_NO_ERR_TRACE(CRL_CERT_REVOKED)
+    #define TEST_LEAF_ERR_NO_CRL   WC_NO_ERR_TRACE(CRL_MISSING)
+#endif
+#define TEST_LEAF_ERR_KEY_SIZE     WC_NO_ERR_TRACE(RSA_KEY_SIZE_E)
+
+#define TEST_LEAF_ERR_MAX 4
+
+/* What the application tolerates, and what it was told about. */
+static int test_leaf_err_waive[2];
+static int test_leaf_err_seen[TEST_LEAF_ERR_MAX + 1];
+static int test_leaf_err_seen_cnt;
+
+/* Stand in for an application that knowingly accepts one or two specific
+ * certificate errors and nothing else. */
+static int test_leaf_err_waive_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
+{
+    if (preverify)
+        return 1;
+    if (test_leaf_err_seen_cnt < TEST_LEAF_ERR_MAX)
+        test_leaf_err_seen[test_leaf_err_seen_cnt] = store->error;
+    test_leaf_err_seen_cnt++;
+    return (store->error == test_leaf_err_waive[0]) ||
+           (store->error == test_leaf_err_waive[1]);
+}
+
+/* Run a handshake whose client trusts certs/ca-cert.pem and verifies the
+ * server certificate cert with test_leaf_err_waive_cb() waiving waive0 and
+ * waive1.
+ *   domain  - passed to wolfSSL_check_domain_name() when not NULL.
+ *   host    - passed to X509_VERIFY_PARAM_set1_host() when not NULL.
+ *   crl     - 0: no CRL checks, 1: CRL checks with no CRL loaded,
+ *             2: CRL checks with certs/crl/crl.pem loaded.
+ *   minRsa  - minimum peer RSA key size in bits, 0 keeps the default.
+ *   expectErr - the handshake's error on the client, 0 for success.
+ *   seen    - the errors the callback must have been told about, in order,
+ *             ending with 0. */
+static int test_leaf_err_handshake(const char* cert, const char* key,
+    const char* domain, const char* host, int crl, short minRsa,
+    int waive0, int waive1, int expectErr, const int* seen)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int i;
+
+    test_leaf_err_waive[0] = waive0;
+    test_leaf_err_waive[1] = waive1;
+    test_leaf_err_seen_cnt = 0;
+    XMEMSET(test_leaf_err_seen, 0, sizeof(test_leaf_err_seen));
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, cert,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, key,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, test_leaf_err_waive_cb);
+
+    if (domain != NULL) {
+        ExpectIntEQ(wolfSSL_check_domain_name(ssl_c, domain), WOLFSSL_SUCCESS);
+    }
+#ifdef OPENSSL_EXTRA
+    if (host != NULL) {
+        ExpectIntEQ(wolfSSL_X509_VERIFY_PARAM_set1_host(
+            wolfSSL_get0_param(ssl_c), host, 0), WOLFSSL_SUCCESS);
+    }
+#else
+    ExpectNull(host);
+#endif
+#ifdef HAVE_CRL
+    if (crl != 0) {
+        ExpectIntEQ(wolfSSL_EnableCRL(ssl_c, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+    }
+    if (crl == 2) {
+        ExpectIntEQ(wolfSSL_LoadCRLFile(ssl_c, "./certs/crl/crl.pem",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    }
+#else
+    ExpectIntEQ(crl, 0);
+#endif
+    if (minRsa != 0) {
+        ExpectIntEQ(wolfSSL_SetMinRsaKey_Sz(ssl_c, minRsa), WOLFSSL_SUCCESS);
+    }
+
+    if (expectErr == 0) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR), expectErr);
+    }
+
+    /* Each error reached the callback on its own, in the order checked. */
+    for (i = 0; i < TEST_LEAF_ERR_MAX && seen[i] != 0; i++) {
+        ExpectIntEQ(test_leaf_err_seen[i], seen[i]);
+    }
+    ExpectIntEQ(test_leaf_err_seen_cnt, i);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_ALL) && !defined(IGNORE_KEY_EXTENSIONS)
+#define TEST_LEAF_ERR_CERT_VERIFY_CB
+
+typedef struct test_leaf_err_cert_verify_arg {
+    int accept;  /* verdict the callback gives */
+    int calls;   /* number of times it was called */
+} test_leaf_err_cert_verify_arg;
+
+/* Stand in for wolfSSL_CTX_set_cert_verify_callback(): a replacement for the
+ * verification of the whole certificate. */
+static int test_leaf_err_cert_verify_cb(WOLFSSL_X509_STORE_CTX* store,
+    void* arg)
+{
+    test_leaf_err_cert_verify_arg* cbArg = (test_leaf_err_cert_verify_arg*)arg;
+
+    (void)store;
+    cbArg->calls++;
+    return cbArg->accept;
+}
+
+/* A certificate with two leaf errors, a wrong purpose and a name mismatch,
+ * must still ask the cert verify callback once, as it replaces verification
+ * as a whole. */
+static int test_leaf_err_cert_verify(int accept)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    test_leaf_err_cert_verify_arg cbArg;
+
+    cbArg.accept = accept;
+    cbArg.calls = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s,
+        "./certs/client-ca-cert.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, "./certs/client-key.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, NULL);
+    wolfSSL_CTX_set_cert_verify_callback(ctx_c, test_leaf_err_cert_verify_cb,
+        &cbArg);
+    ExpectIntEQ(wolfSSL_check_domain_name(ssl_c, "other.example"),
+        WOLFSSL_SUCCESS);
+
+    if (accept) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    ExpectIntEQ(cbArg.calls, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#endif /* OPENSSL_ALL && !IGNORE_KEY_EXTENSIONS */
+#endif
+
+/* A verify callback that waives one error found on the peer's certificate must
+ * not waive another one with it: every error is reported to the callback on
+ * its own, and the checks after a waived error still run. */
+int test_tls_verify_cb_leaf_errors(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_LEAF_ERR_DEPS
+    const char* srvCert = "./certs/server-cert.pem";
+    const char* srvKey = "./certs/server-key.pem";
+    /* clientAuth only, CN " www.wolfssl.com", no SAN. */
+    const char* cliAuthCert = "./certs/client-ca-cert.pem";
+    const char* cliAuthKey = "./certs/client-key.pem";
+    const int none[] = { 0 };
+    const int domain[] = { TEST_LEAF_ERR_DOMAIN, 0 };
+    const int eku[] = { TEST_LEAF_ERR_EKU, 0 };
+    const int ekuDomain[] = { TEST_LEAF_ERR_EKU, TEST_LEAF_ERR_DOMAIN, 0 };
+    const int domainKey[] = { TEST_LEAF_ERR_DOMAIN, TEST_LEAF_ERR_KEY_SIZE, 0 };
+
+    /* Controls: a clean certificate, and a name mismatch alone. */
+    ExpectIntEQ(test_leaf_err_handshake(srvCert, srvKey, "example.com", NULL,
+        0, 0, 0, 0, 0, none), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_err_handshake(srvCert, srvKey, "other.example",
+        NULL, 0, 0, TEST_LEAF_ERR_DOMAIN, 0, 0, domain), TEST_SUCCESS);
+
+    /* The minimum key size is still enforced after a waived name mismatch. */
+    ExpectIntEQ(test_leaf_err_handshake(srvCert, srvKey, "other.example",
+        NULL, 0, 3072, TEST_LEAF_ERR_DOMAIN, 0,
+        WC_NO_ERR_TRACE(RSA_KEY_SIZE_E), domainKey), TEST_SUCCESS);
+
+#ifndef IGNORE_KEY_EXTENSIONS
+    /* A clientAuth-only certificate for another name. Waiving the name
+     * mismatch must not accept the wrong purpose. */
+    ExpectIntEQ(test_leaf_err_handshake(cliAuthCert, cliAuthKey,
+        "other.example", NULL, 0, 0, TEST_LEAF_ERR_DOMAIN, 0,
+        WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), eku), TEST_SUCCESS);
+    /* Waiving the wrong purpose must not accept the name mismatch. */
+    ExpectIntEQ(test_leaf_err_handshake(cliAuthCert, cliAuthKey,
+        "other.example", NULL, 0, 0, TEST_LEAF_ERR_EKU, 0,
+        WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH), ekuDomain), TEST_SUCCESS);
+    /* Waiving both, after being told about both, accepts it. */
+    ExpectIntEQ(test_leaf_err_handshake(cliAuthCert, cliAuthKey,
+        "other.example", NULL, 0, 0, TEST_LEAF_ERR_EKU, TEST_LEAF_ERR_DOMAIN,
+        0, ekuDomain), TEST_SUCCESS);
+#endif
+
+/* The CRL cases rely on a CRL check of certificates that name no CRL
+ * distribution point, which WOLFSSL_CRL_ALLOW_MISSING_CDP skips. */
+#if defined(HAVE_CRL) && !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    {
+        const int revoked[] = { TEST_LEAF_ERR_REVOKED, 0 };
+        const int revokedDomain[] = { TEST_LEAF_ERR_REVOKED,
+                                      TEST_LEAF_ERR_DOMAIN, 0 };
+
+        /* A revoked certificate for another name. Waiving the name mismatch
+         * must not accept the revocation. */
+        ExpectIntEQ(test_leaf_err_handshake("./certs/server-revoked-cert.pem",
+            "./certs/server-revoked-key.pem", "other.example", NULL, 2, 0,
+            TEST_LEAF_ERR_DOMAIN, 0, WC_NO_ERR_TRACE(CRL_CERT_REVOKED),
+            revoked), TEST_SUCCESS);
+        ExpectIntEQ(test_leaf_err_handshake("./certs/server-revoked-cert.pem",
+            "./certs/server-revoked-key.pem", "other.example", NULL, 2, 0,
+            TEST_LEAF_ERR_REVOKED, 0, WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH),
+            revokedDomain), TEST_SUCCESS);
+    }
+#ifdef OPENSSL_EXTRA
+    {
+        const int noCrl[] = { TEST_LEAF_ERR_NO_CRL, 0 };
+        const int noCrlDomain[] = { TEST_LEAF_ERR_NO_CRL,
+                                    TEST_LEAF_ERR_DOMAIN, 0 };
+
+        /* Soft-failing a missing CRL must not skip the set1_host() check. */
+        ExpectIntEQ(test_leaf_err_handshake(srvCert, srvKey, NULL,
+            "example.com", 1, 0, TEST_LEAF_ERR_NO_CRL, 0, 0, noCrl),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_leaf_err_handshake(srvCert, srvKey, NULL,
+            "other.example", 1, 0, TEST_LEAF_ERR_NO_CRL, 0,
+            WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH), noCrlDomain),
+            TEST_SUCCESS);
+    }
+#endif
+#endif /* HAVE_CRL && !WOLFSSL_CRL_ALLOW_MISSING_CDP */
+#ifdef TEST_LEAF_ERR_CERT_VERIFY_CB
+    ExpectIntEQ(test_leaf_err_cert_verify(1), TEST_SUCCESS);
+    ExpectIntEQ(test_leaf_err_cert_verify(0), TEST_SUCCESS);
+#endif
+#endif /* TEST_LEAF_ERR_DEPS */
+    return EXPECT_RESULT();
+}
+
 /* One macro per group test_tls_get_peer_tmp_key() can exercise, so that the
  * helper below is never compiled without a caller. */
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
