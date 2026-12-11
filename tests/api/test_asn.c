@@ -2874,11 +2874,20 @@ int test_wc_PemToDer_trusted_cert(void)
     ExpectBufEQ(der->buffer, encoded, sizeof(encoded));
     wc_FreeDer(&der);
 
+#ifdef WOLFSSL_ASN_TEMPLATE
     ExpectIntEQ(wc_PemToDer(trusted, sizeof(trusted) - 1, CERT_TYPE,
         &der, NULL, NULL, NULL), 0);
     ExpectNotNull(der);
     ExpectIntEQ(der->length, 5);
     ExpectBufEQ(der->buffer, encoded, 5);
+#else
+    /* The auxiliary data cannot be parsed, so it is not dropped. */
+    ExpectIntEQ(wc_PemToDer(trusted, sizeof(trusted) - 1, CERT_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(trusted, sizeof(trusted) - 1, CA_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+#endif
     wc_FreeDer(&der);
 #endif
     return EXPECT_RESULT();
@@ -3488,6 +3497,243 @@ int test_ParseCert_name_oid_extra_arc(void)
     ExpectNull(cert.subjectJC);
 #endif
     wc_FreeDecodedCert(&cert);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The X509_CERT_AUX after a certificate under the TRUSTED CERTIFICATE label
+ * is checked before it is dropped: a certificate trusted for no TLS purpose,
+ * or rejected for one, is refused for a certificate or CA load. */
+int test_wc_PemToDer_trusted_cert_aux(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PEM_TO_DER) && !defined(NO_CERTS) && !defined(NO_ASN) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    defined(WOLFSSL_ASN_TEMPLATE)
+    /* Placeholder certificate SEQUENCE { INTEGER 1 } followed by: */
+    /* trust { serverAuth } */
+    static const byte trustSA[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDDAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* reject [0] { serverAuth } */
+    static const byte rejectSA[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDKAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { emailProtection } */
+    static const byte trustEmail[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDDAKBggrBgEFBQcDBA==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { } */
+    static const byte trustNone[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwAjAA\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth } reject [0] { anyExtendedKeyUsage } */
+    static const byte rejectAny[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwFDAKBggrBgEFBQcDAaAGBgRVHSUA\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* Empty auxiliary data followed by a stray byte. */
+    static const byte trailing[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwAAA=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { OCTET STRING } */
+    static const byte notOid[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwBzAFBAMBAgM=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* reject { serverAuth with its last arc padded by 0x80 } */
+    static const byte rejectPadded[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDaALBgkrBgEFBQcDgAE=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* reject list under a primitive [0] tag */
+    static const byte primReject[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\nMAMCAQEwDIAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, alias, keyid and an empty other list */
+    static const byte allFields[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwFDAKBggrBgEFBQcDAQwBYQQBYqEA\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { sha256 } */
+    static const byte otherAlgo[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwHTAKBggrBgEFBQcDAaEPMA0GCWCGSAFlAwQCAQUA\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth } twice */
+    static const byte dupTrust[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwGDAKBggrBgEFBQcDATAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* reject [0] { emailProtection } before trust { serverAuth } */
+    static const byte rejectFirst[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwGKAKBggrBgEFBQcDBDAKBggrBgEFBQcDAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { INTEGER 1 } */
+    static const byte otherInt[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwETAKBggrBgEFBQcDAaEDAgEB\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { SEQUENCE { NULL } } */
+    static const byte otherNoOid[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwEjAKBggrBgEFBQcDAaEEMAIFAA==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { OID with an arc padded by 0x80 } */
+    static const byte otherPadded[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwFTAKBggrBgEFBQcDAaEHMAUGAyqAAQ==\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { sha256 with a truncated NULL } */
+    static const byte otherTrunc[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwHDAKBggrBgEFBQcDAaEOMAwGCWCGSAFlAwQCAQU=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    /* trust { serverAuth }, other [1] { sha256 with two NULLs } */
+    static const byte otherTwoParams[] =
+        "-----BEGIN TRUSTED CERTIFICATE-----\n"
+        "MAMCAQEwHzAKBggrBgEFBQcDAaERMA8GCWCGSAFlAwQCAQUABQA=\n"
+        "-----END TRUSTED CERTIFICATE-----\n";
+    const byte* badOrder[7];
+    word32 badOrderSz[7];
+    int b;
+    DerBuffer* der = NULL;
+
+    ExpectIntEQ(wc_PemToDer(trustSA, sizeof(trustSA) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), 0);
+    ExpectNotNull(der);
+    if (der != NULL) {
+        ExpectIntEQ(der->length, 5);
+    }
+    wc_FreeDer(&der);
+
+    ExpectIntEQ(wc_PemToDer(rejectSA, sizeof(rejectSA) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(rejectSA, sizeof(rejectSA) - 1, CERT_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(trustEmail, sizeof(trustEmail) - 1, CA_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(trustNone, sizeof(trustNone) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(rejectAny, sizeof(rejectAny) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(EXTKEYUSAGE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(trailing, sizeof(trailing) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(notOid, sizeof(notOid) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(rejectPadded, sizeof(rejectPadded) - 1, CA_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(primReject, sizeof(primReject) - 1, CA_TYPE,
+        &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(allFields, sizeof(allFields) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), 0);
+    if (der != NULL) {
+        ExpectIntEQ(der->length, 5);
+    }
+    wc_FreeDer(&der);
+    ExpectIntEQ(wc_PemToDer(otherAlgo, sizeof(otherAlgo) - 1, CA_TYPE, &der,
+        NULL, NULL, NULL), 0);
+    wc_FreeDer(&der);
+
+    /* Fields out of X509_CERT_AUX order, repeated, or an other list that is
+     * not AlgorithmIdentifiers. */
+    badOrder[0] = dupTrust;    badOrderSz[0] = (word32)sizeof(dupTrust) - 1;
+    badOrder[1] = rejectFirst; badOrderSz[1] = (word32)sizeof(rejectFirst) - 1;
+    badOrder[2] = otherInt;    badOrderSz[2] = (word32)sizeof(otherInt) - 1;
+    badOrder[3] = otherNoOid;  badOrderSz[3] = (word32)sizeof(otherNoOid) - 1;
+    badOrder[4] = otherPadded; badOrderSz[4] = (word32)sizeof(otherPadded) - 1;
+    badOrder[5] = otherTrunc;  badOrderSz[5] = (word32)sizeof(otherTrunc) - 1;
+    badOrder[6] = otherTwoParams;
+    badOrderSz[6] = (word32)sizeof(otherTwoParams) - 1;
+    for (b = 0; b < 7; b++) {
+        ExpectIntEQ(wc_PemToDer(badOrder[b], (long)badOrderSz[b], CA_TYPE,
+            &der, NULL, NULL, NULL), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        wc_FreeDer(&der);
+    }
+
+    /* The X509_AUX reader keeps the whole block. */
+    ExpectIntEQ(wc_PemToDer(rejectSA, sizeof(rejectSA) - 1,
+        TRUSTED_CERT_TYPE, &der, NULL, NULL, NULL), 0);
+    wc_FreeDer(&der);
+#endif
+#if defined(WOLFSSL_PEM_TO_DER) && defined(WOLFSSL_DER_TO_PEM) && \
+    !defined(NO_CERTS) && !defined(NO_ASN) && !defined(WOLFCRYPT_ONLY) && \
+    defined(HAVE_ECC) && !defined(NO_SHA256) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    defined(WOLFSSL_ASN_TEMPLATE)
+    {
+        /* trust { serverAuth }, then reject [0] { serverAuth } */
+        static const byte auxTrust[] = {
+            0x30, 0x0c, 0x30, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05,
+            0x05, 0x07, 0x03, 0x01
+        };
+        static const byte auxReject[] = {
+            0x30, 0x0c, 0xa0, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05,
+            0x05, 0x07, 0x03, 0x01
+        };
+        const byte* aux[2];
+        byte* blob = NULL;
+        byte* pem = NULL;
+        word32 certSz = (word32)sizeof_ca_ecc_cert_der_256;
+        int pemSz = 0;
+        int i;
+        WOLFSSL_CERT_MANAGER* cm = NULL;
+    #if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
+        WOLFSSL_BIO* bio = NULL;
+        WOLFSSL_X509* x509 = NULL;
+    #endif
+
+        aux[0] = auxTrust;
+        aux[1] = auxReject;
+        ExpectNotNull(blob = (byte*)XMALLOC(certSz + sizeof(auxTrust), NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectNotNull(pem = (byte*)XMALLOC(4096, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        for (i = 0; (i < 2) && EXPECT_SUCCESS(); i++) {
+            XMEMCPY(blob, ca_ecc_cert_der_256, certSz);
+            XMEMCPY(blob + certSz, aux[i], sizeof(auxTrust));
+            ExpectIntGT(pemSz = wc_DerToPemEx(blob,
+                certSz + (word32)sizeof(auxTrust), pem, 4096, NULL,
+                TRUSTED_CERT_TYPE), 0);
+            ExpectNotNull(cm = wolfSSL_CertManagerNew());
+            if (i == 0) {
+                ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, pem, pemSz,
+                    WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            }
+            else {
+                ExpectIntNE(wolfSSL_CertManagerLoadCABuffer(cm, pem, pemSz,
+                    WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+            }
+            wolfSSL_CertManagerFree(cm);
+            cm = NULL;
+        #if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
+            /* The X509 keeps no trust data, so the X509_AUX reader refuses
+             * the rejected certificate too. */
+            ExpectNotNull(bio = wolfSSL_BIO_new_mem_buf(pem, pemSz));
+            x509 = wolfSSL_PEM_read_bio_X509_AUX(bio, NULL, NULL, NULL);
+            if (i == 0) {
+                ExpectNotNull(x509);
+            }
+            else {
+                ExpectNull(x509);
+            }
+            wolfSSL_X509_free(x509);
+            x509 = NULL;
+            wolfSSL_BIO_free(bio);
+            bio = NULL;
+        #endif
+        }
+        XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE(blob, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
 #endif
     return EXPECT_RESULT();
 }
