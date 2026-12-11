@@ -3677,7 +3677,7 @@ int wolfSSL_CTX_use_certificate_chain_file_format(WOLFSSL_CTX* ctx,
  * @param [in]      der    DER encoding of the certificate.
  * @param [in]      derSz  Size of the encoding in bytes.
  * @param [in]      sides  Sides, as WOLFSSL_CA_*_SIDE bits, it is trusted for.
- * @return  1 when loaded.
+ * @return  1 when loaded for a side of the context.
  * @return  0 when not trusted for a side of the context, or not loaded.
  */
 static int SysCaLoad(WOLFSSL_CTX* ctx, const byte* der, word32 derSz,
@@ -3694,19 +3694,21 @@ static int SysCaLoad(WOLFSSL_CTX* ctx, const byte* der, word32 derSz,
     else if (ctx->method->side == WOLFSSL_SERVER_END) {
         want = WOLFSSL_CA_SERVER_SIDE;
     }
-    else if (noSides != 0) {
+    if ((noSides & want) != 0) {
         /* Nor may a verifier with no side tell which peers it is for. */
         noSides |= WOLFSSL_CA_NO_SIDE;
     }
 
-    if ((sides & want) == 0) {
-        WOLFSSL_MSG("Skipping system root not trusted for this side.");
+    if (sides == 0) {
+        WOLFSSL_MSG("Skipping system root not trusted for TLS.");
     }
     else if (AllocDer(&buf, derSz, CA_TYPE, ctx->heap) == 0) {
         XMEMCPY(buf->buffer, der, derSz);
-        /* Connections of a side it is not trusted for can't anchor to it. */
+        /* Kept for issuer lookups, such as for OCSP, when this context's
+         * connections can't anchor to it. */
         ret = (wolfSSL_local_AddCA_ex(ctx->cm, &buf, WOLFSSL_USER_CA,
-            GET_VERIFY_SETTING_CTX(ctx), (byte)noSides) == WOLFSSL_SUCCESS);
+            GET_VERIFY_SETTING_CTX(ctx), (byte)noSides) == WOLFSSL_SUCCESS) &&
+            ((sides & want) != 0);
     }
 
     return ret;
