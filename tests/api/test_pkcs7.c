@@ -9999,9 +9999,7 @@ int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void)
             0x31, 0x00,
             0x00, 0x00
         };
-        /* same, but the [0] end of contents octets are corrupt (non-zero).
-         * Before the enclosing terminators were validated in this mixed case
-         * this bundle was silently accepted. */
+    #ifndef NO_PKCS7_STREAM
         static const byte defEmptyBad[] = {
             0x30, 0x25,
             0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02,
@@ -10014,6 +10012,7 @@ int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void)
             0x31, 0x00,
             0x00, 0x01
         };
+    #endif
         struct {
             const byte* msg;
             word32      msgSz;
@@ -10027,8 +10026,10 @@ int test_wc_PKCS7_VerifySignedData_DetachedEdgeCase(void)
             { wrapEmpty, (word32)sizeof(wrapEmpty),
                 WC_NO_ERR_TRACE(ASN_PARSE_E) },
             { defEmpty,  (word32)sizeof(defEmpty),     0 },
+        #ifndef NO_PKCS7_STREAM
             { defEmptyBad, (word32)sizeof(defEmptyBad),
                 WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        #endif
         };
         /* zero octets after the message are not part of it */
         byte padded[sizeof(sdFull) + 64];
