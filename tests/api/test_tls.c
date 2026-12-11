@@ -243,6 +243,52 @@ int test_tls12_early_server_ccs(void)
     return EXPECT_RESULT();
 }
 
+/* A TLS client refuses a HelloVerifyRequest ahead of and after ServerHello */
+int test_tls12_hello_verify_request_out_of_order(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(WOLFSSL_NO_TLS12)
+    const byte hvr[] = {
+        0x16, 0x03, 0x03, 0x00, 0x07, /* handshake record */
+        0x03, 0x00, 0x00, 0x03, /* HelloVerifyRequest */
+        0xfe, 0xfd, /* server version */
+        0x00, /* cookie length */
+    };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int pos;
+
+    for (pos = 0; pos < 2; pos++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+        /* Put the record first, or right behind the ServerHello */
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+            (const char*)hvr, sizeof(hvr)), 0);
+        ExpectIntEQ(test_memio_move_message(&test_ctx, 1,
+            test_ctx.c_msg_count - 1, pos), 0);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+            WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+    }
+
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls13_unexpected_ccs(void)
 {
     EXPECT_DECLS;

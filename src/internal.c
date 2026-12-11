@@ -22525,6 +22525,11 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                 WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
                 return VERSION_ERROR;
             }
+            if (ssl->msgsReceived.got_server_hello) {
+                WOLFSSL_MSG("HelloVerifyRequest received after ServerHello");
+                WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                return OUT_OF_ORDER_E;
+            }
             ssl->msgsReceived.got_hello_verify_request = 1;
 
             break;
