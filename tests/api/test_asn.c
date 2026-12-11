@@ -9365,3 +9365,83 @@ int test_dual_alg_alt_sig_pending_msg(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* A CA without altSignatureValue fails to load, and a CSR with only
+ * subjectAltPublicKeyInfo fails verification. */
+int test_dual_alg_partial_alt_exts(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_ASN_DUAL_ALG) && !defined(NO_RSA)
+    char caKey[] = "./certs/ca-key.der";
+    char interKey[] = "./certs/server-key.der";
+    char altPub[] = "./certs/ecc-keyPub.der";
+    char alt[] = "./certs/ecc-key.der";
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte* root = NULL;
+    int rootSz = 0;
+    byte* inter = NULL;
+    int interSz = 0;
+#if defined(WOLFSSL_CERT_REQ) && defined(WOLFSSL_CERT_EXT) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY)
+    Cert req;
+    RsaKey key;
+    WC_RNG rng;
+    DecodedCert dc;
+    byte* der = NULL;
+    byte* keyDer = NULL;
+    size_t keyDerSz = 0;
+    byte* sapki = NULL;
+    size_t sapkiSz = 0;
+    word32 idx = 0;
+    int derSz = 0;
+    word32 derMax = 4096;
+#endif
+
+    ExpectIntGT(rootSz = do_dual_alg_root_certgen(&root, caKey, altPub, alt),
+        0);
+    ExpectIntGT(interSz = do_dual_alg_certgen_ex(&inter, caKey, altPub, alt,
+        interKey, root, rootSz,
+        DUAL_ALG_CERTGEN_CA | DUAL_ALG_CERTGEN_NO_ALT_SIG, "dual-alg-inter"),
+        0);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, inter, interSz,
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wolfSSL_CertManagerFree(cm);
+    XFREE(inter, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+#if defined(WOLFSSL_CERT_REQ) && defined(WOLFSSL_CERT_EXT) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY)
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(load_file(interKey, &keyDer, &keyDerSz), 0);
+    ExpectIntEQ(load_file(altPub, &sapki, &sapkiSz), 0);
+    ExpectNotNull(der = (byte*)XMALLOC(derMax, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_InitRsaKey(&key, NULL), 0);
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(keyDer, &idx, &key, (word32)keyDerSz),
+        0);
+    ExpectIntEQ(wc_InitCert(&req), 0);
+    XSTRNCPY(req.subject.commonName, "dual-alg-csr", CTC_NAME_SIZE);
+    req.sigType = CTC_SHA256wRSA;
+    ExpectIntEQ(wc_SetCustomExtension(&req, 0, "2.5.29.72", sapki,
+        (word32)sapkiSz), 0);
+    ExpectIntGT(wc_MakeCertReq(&req, der, derMax, &key, NULL), 0);
+    ExpectIntGT(derSz = wc_SignCert(req.bodySz, req.sigType, der,
+        derMax, &key, NULL, &rng), 0);
+
+    wc_InitDecodedCert(&dc, der, (word32)derSz, NULL);
+    ExpectIntEQ(wc_ParseCert(&dc, CERTREQ_TYPE, VERIFY, NULL),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    wc_FreeDecodedCert(&dc);
+
+    wc_FreeRsaKey(&key);
+    wc_FreeRng(&rng);
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(sapki, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(keyDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+#endif
+    return EXPECT_RESULT();
+}

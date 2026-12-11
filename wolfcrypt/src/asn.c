@@ -26646,15 +26646,29 @@ static int GeneratePreTBSBuffer(DecodedCert* cert, byte** derOut)
     return ret;
 }
 
-static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
-                               word32 keySz, word32 keyOID)
+/* X.509 (10/2019) 7.2.2 requires all three alternative algorithm extensions
+ * or none of them. */
+int wc_local_CheckAltExtSet(const DecodedCert* cert)
 {
-    int    ret = 0;
+    if ((cert->extSapkiSet != cert->extAltSigAlgSet) ||
+            (cert->extAltSigAlgSet != cert->extAltSigValSet)) {
+        WOLFSSL_MSG("Incomplete alternative algorithm extensions");
+        WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
+        return ASN_PARSE_E;
+    }
+    return 0;
+}
+
+static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
+                               word32 keySz, word32 keyOID, byte keyTrusted)
+{
+    int    ret;
     byte*  der = NULL;
     word32 derSz = 0;
 
-    if (!cert->extAltSigAlgSet || !cert->extAltSigValSet) {
-        return 0;
+    ret = wc_local_CheckAltExtSet(cert);
+    if ((ret != 0) || !cert->extAltSigValSet) {
+        return ret;
     }
 
 #ifdef WOLFSSL_ASYNC_CRYPT
@@ -26694,6 +26708,7 @@ static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
 
     if (ret == 0) {
         WOLFSSL_MSG("Alt signature has been verified!");
+        cert->altSigVerified = keyTrusted;
     }
     else if (ret != WC_NO_ERR_TRACE(WC_PENDING_E)) {
         WOLFSSL_MSG("Confirm alternative signature failed");
@@ -26735,14 +26750,15 @@ static int ConfirmAltSignatureNoResume(DecodedCert* cert)
   #endif
 #endif
     ret = ConfirmAltSignature(cert, cert->ca->sapkiDer, cert->ca->sapkiLen,
-            cert->ca->sapkiOID);
+            cert->ca->sapkiOID, cert->ca->sapkiTrusted);
 #if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_ASYNC_CRYPT_SW) && \
     !defined(HAVE_INTEL_QA) && !defined(HAVE_CAVIUM)
     /* A device found for INVALID_DEVID completes when called again. */
     while ((ret == WC_NO_ERR_TRACE(WC_PENDING_E)) &&
            (calls < WC_ALT_SIG_PENDING_MAX)) {
         ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
-                cert->ca->sapkiLen, cert->ca->sapkiOID);
+                cert->ca->sapkiLen, cert->ca->sapkiOID,
+                cert->ca->sapkiTrusted);
         calls++;
     }
 #endif
@@ -27578,7 +27594,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             #ifdef WOLFSSL_DUAL_ALG_CERTS
                 if (ret == 0) {
                     ret = ConfirmAltSignature(cert, cert->ca->sapkiDer,
-                            cert->ca->sapkiLen, cert->ca->sapkiOID);
+                            cert->ca->sapkiLen, cert->ca->sapkiOID,
+                            cert->ca->sapkiTrusted);
                     if (ret != 0) {
                         return ret;
                     }
@@ -27627,7 +27644,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         #ifdef WOLFSSL_DUAL_ALG_CERTS
             if (ret == 0) {
                 ret = ConfirmAltSignature(cert, cert->sapkiDer, cert->sapkiLen,
-                        cert->sapkiOID);
+                        cert->sapkiOID, 0);
                 if (ret != 0) {
                     return ret;
                 }
@@ -27768,6 +27785,7 @@ int wc_local_FillSigner(Signer* signer, DecodedCert* cert, int type,
                 XMEMCPY(signer->sapkiDer, cert->sapkiDer, cert->sapkiLen);
                 signer->sapkiLen = cert->sapkiLen;
                 signer->sapkiOID = cert->sapkiOID;
+                signer->sapkiTrusted = (byte)cert->altSigVerified;
             }
         }
     }

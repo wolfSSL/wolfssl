@@ -472,6 +472,12 @@ int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
                                char *sapkiFile, char *altPrivFile,
                                char *serverKeyFile,
                                byte *caCertBuf, int caCertSz);
+#define DUAL_ALG_CERTGEN_CA         0x1
+#define DUAL_ALG_CERTGEN_NO_ALT_SIG 0x2 /* altSignatureValue left out */
+int do_dual_alg_certgen_ex(byte **out, char *caKeyFile, char *sapkiFile,
+                           char *altPrivFile, char *serverKeyFile,
+                           byte *caCertBuf, int caCertSz, int flags,
+                           const char *cn);
 int do_dual_alg_tls13_connection(byte *caCert, word32 caCertSz,
                                  byte *serverCert, word32 serverCertSz,
                                  byte *serverKey, word32 serverKeySz,

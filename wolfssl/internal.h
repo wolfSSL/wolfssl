@@ -5195,6 +5195,9 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_LOCAL int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s);
     WOLFSSL_LOCAL
     int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify);
+    WOLFSSL_LOCAL
+    int AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type,
+                 int verify, int altSigVerified);
     WOLFSSL_LOCAL int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL
@@ -6167,6 +6170,9 @@ struct Options {
     word16            useClientOrder:1;   /* Use client's cipher order */
     word16            mutualAuth:1;       /* Mutual authentication is required */
     word16            peerAuthGood:1;     /* Any required peer auth done */
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    word16            peerAltKeyVerified:1; /* Peer sapki is trusted */
+#endif
 #if defined(WOLFSSL_TLS13) && (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
     word16            pskNegotiated:1;    /* Session Ticket/PSK negotiated. */
 #endif

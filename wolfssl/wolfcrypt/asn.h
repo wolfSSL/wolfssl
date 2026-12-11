@@ -2357,6 +2357,9 @@ struct DecodedCert {
     WC_BITFIELD extSapkiCrit:1;
     WC_BITFIELD extAltSigAlgCrit:1;
     WC_BITFIELD extAltSigValCrit:1;
+    /* A trusted key verified the alt signature, or the caller trusts the cert.
+     * A signer made from the cert trusts its alternative key. */
+    WC_BITFIELD altSigVerified:1;
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
 #ifdef WOLFSSL_ACME_OID
     /* id-pe-acmeIdentifier (TLS-ALPN-01 challenge cert) */
@@ -2460,6 +2463,7 @@ struct Signer {
     word32  sapkiOID; /* key type */
     byte*   sapkiDer;
     int     sapkiLen;
+    byte    sapkiTrusted; /* as in DecodedCert altSigVerified */
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
     byte type;
 
@@ -2694,6 +2698,9 @@ WOLFSSL_LOCAL Signer* findSignerByKeyHash(Signer *list, byte *hash);
 WOLFSSL_LOCAL Signer* findSignerByName(Signer *list, byte *hash);
 WOLFSSL_TEST_VIS int wc_local_FillSigner(Signer* signer, DecodedCert* cert,
     int type, DerBuffer *der);
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+WOLFSSL_LOCAL int wc_local_CheckAltExtSet(const DecodedCert* cert);
+#endif
 WOLFSSL_TEST_VIS Signer* wc_local_MakeSigner(void* heap);
 WOLFSSL_TEST_VIS void    wc_local_FreeSigner(Signer* signer, void* heap);
 WOLFSSL_LOCAL void    FreeSignerTable(Signer** table, int rows, void* heap);
