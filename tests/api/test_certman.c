@@ -6828,7 +6828,13 @@ int test_wolfSSL_sys_ca_side_switch(void)
         ExpectIntEQ(test_cm_ca_count(ctx_s->cm, WOLFSSL_CA_CLIENT_SIDE),
             cnt + 1);
     }
-    /* Until a chain through the root verifies them again. */
+    /* A chain through the root lets its own connection use them, but leaves
+     * their limit, here one that denies servers, to the others. */
+    if (ctx_s != NULL) {
+        test_cm_ca_limit(ctx_s->cm, WOLFSSL_CA_SERVER_SIDE);
+    }
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     ssl_c = NULL;
@@ -6844,8 +6850,8 @@ int test_wolfSSL_sys_ca_side_switch(void)
         WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     if (ctx_s != NULL) {
-        ExpectIntEQ(test_cm_ca_count(ctx_s->cm, WOLFSSL_CA_CLIENT_SIDE),
-            cnt - 1);
+        ExpectIntEQ(test_cm_ca_count(ctx_s->cm, WOLFSSL_CA_SERVER_SIDE),
+            cnt + 1);
     }
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
@@ -6860,12 +6866,16 @@ int test_wolfSSL_sys_ca_side_switch(void)
 #if defined(USE_WINDOWS_API) || \
     (defined(__APPLE__) && defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
      !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION))
-    /* A client context loads no system root that clients may not use. */
+    /* A client context anchors to no system root that clients may not use;
+     * it keeps a root trusted only for servers with no side allowed. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
     if (wolfSSL_CTX_load_system_CA_certs(ctx) == WOLFSSL_SUCCESS) {
         ExpectIntGT(test_cm_ca_count(ctx->cm, -1), 0);
-        ExpectIntEQ(test_cm_ca_count(ctx->cm, WOLFSSL_CA_CLIENT_SIDE), 0);
-        ExpectIntEQ(test_cm_ca_count(ctx->cm, WOLFSSL_CA_BOTH_SIDES), 0);
+        ExpectIntEQ(test_cm_ca_count(ctx->cm, 0) +
+            test_cm_ca_count(ctx->cm, WOLFSSL_CA_SERVER_SIDE) +
+            test_cm_ca_count(ctx->cm,
+                WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_NO_SIDE),
+            test_cm_ca_count(ctx->cm, -1));
     }
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
@@ -7156,7 +7166,8 @@ int test_wolfSSL_win_store_certs(void)
         { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_RSA | TEST_WIN_ECC, 0,
           TEST_WIN_USE_ANY, 0 },
         { 0, TEST_WIN_NONE, 0, TEST_WIN_USE_ANY, 0 },
-        /* A root Windows disabled or limited to other uses is not loaded. */
+        /* A root Windows disabled or limited to other uses is not loaded;
+         * one for the other side is kept, but not as an anchor. */
         { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_ECC, TEST_WIN_USE_NONE, 0 },
         { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_ECC, TEST_WIN_USE_OTHER,
           0 },
@@ -7231,15 +7242,14 @@ int test_wolfSSL_win_store_certs(void)
         ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
         /* A root trusted for one side is limited to it. */
         noSides = 0;
-        if ((cases[i].trusted & TEST_WIN_RSA) != 0) {
-            if (cases[i].rsaUse == TEST_WIN_USE_SERVER) {
-                noSides = WOLFSSL_CA_SERVER_SIDE;
-            }
-            else if (cases[i].rsaUse == TEST_WIN_USE_CLIENT) {
-                noSides = WOLFSSL_CA_CLIENT_SIDE;
-            }
+        if (cases[i].rsaUse == TEST_WIN_USE_SERVER) {
+            noSides = WOLFSSL_CA_SERVER_SIDE;
         }
-        if ((noSides != 0) && (cases[i].side == TEST_WIN_NEITHER)) {
+        else if (cases[i].rsaUse == TEST_WIN_USE_CLIENT) {
+            noSides = WOLFSSL_CA_CLIENT_SIDE;
+        }
+        if ((noSides != 0) && ((cases[i].side == TEST_WIN_NEITHER) ||
+                ((cases[i].trusted & TEST_WIN_RSA) == 0))) {
             noSides |= WOLFSSL_CA_NO_SIDE;
         }
         ExpectIntEQ(test_cm_ca_count(cm, 0),
