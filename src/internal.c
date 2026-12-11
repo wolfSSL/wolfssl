@@ -19088,6 +19088,11 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
         goto exit_mcs;
     }
 #endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    ret = wc_local_CheckAltExtSet(dCertAdd);
+    if (ret != 0)
+        goto exit_mcs;
+#endif
     /* The Extended Key Usage purpose check is deliberately not repeated here.
      * ProcessPeerCerts() applies it to this same certificate before offering it
      * to a signer, and AddCA() does not apply it either, so repeating it would

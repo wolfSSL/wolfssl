@@ -26800,15 +26800,29 @@ static int GeneratePreTBSBuffer(DecodedCert* cert, byte** derOut)
     return ret;
 }
 
+/* X.509 (10/2019) 7.2.2 requires all three alternative algorithm extensions
+ * or none of them. */
+int wc_local_CheckAltExtSet(const DecodedCert* cert)
+{
+    if ((cert->extSapkiSet != cert->extAltSigAlgSet) ||
+            (cert->extAltSigAlgSet != cert->extAltSigValSet)) {
+        WOLFSSL_MSG("Incomplete alternative algorithm extensions");
+        WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
+        return ASN_PARSE_E;
+    }
+    return 0;
+}
+
 static int ConfirmAltSignature(DecodedCert* cert, const byte* key,
                                word32 keySz, word32 keyOID)
 {
-    int    ret = 0;
+    int    ret;
     byte*  der = NULL;
     word32 derSz = 0;
 
-    if (!cert->extAltSigAlgSet || !cert->extAltSigValSet) {
-        return 0;
+    ret = wc_local_CheckAltExtSet(cert);
+    if ((ret != 0) || !cert->extAltSigValSet) {
+        return ret;
     }
 
 #ifdef WOLFSSL_ASYNC_CRYPT

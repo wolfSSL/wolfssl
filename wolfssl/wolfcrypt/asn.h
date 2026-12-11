@@ -2698,6 +2698,9 @@ WOLFSSL_LOCAL Signer* findSignerByKeyHash(Signer *list, byte *hash);
 WOLFSSL_LOCAL Signer* findSignerByName(Signer *list, byte *hash);
 WOLFSSL_TEST_VIS int wc_local_FillSigner(Signer* signer, DecodedCert* cert,
     int type, DerBuffer *der);
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+WOLFSSL_LOCAL int wc_local_CheckAltExtSet(const DecodedCert* cert);
+#endif
 WOLFSSL_TEST_VIS Signer* wc_local_MakeSigner(void* heap);
 WOLFSSL_TEST_VIS void    wc_local_FreeSigner(Signer* signer, void* heap);
 WOLFSSL_LOCAL void    FreeSignerTable(Signer** table, int rows, void* heap);
