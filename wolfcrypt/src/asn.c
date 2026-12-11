@@ -26461,20 +26461,41 @@ static int SignerFromPeerChain(const Signer* signer)
 #endif
 }
 
-/* A self-signed CA ends the ancestor walk only when the application loaded
- * it. One cached from a peer's chain is not a trust anchor. */
-static int SignerIsTrustAnchor(const Signer* signer)
+/* Whether the application loaded the CA, rather than it coming from a peer. */
+static int SignerFromApplication(const Signer* signer)
 {
-    if (!signer->selfSigned) {
-        return 0;
-    }
 #ifndef WOLFCRYPT_ONLY
     /* X509_verify_cert() holds its own intermediates as WOLFSSL_TEMP_CA. */
     if (SignerFromPeerChain(signer) || signer->type == WOLFSSL_TEMP_CA) {
         return 0;
     }
+#else
+    (void)signer;
 #endif
     return 1;
+}
+
+/* A self-signed CA ends the ancestor walk only when the application loaded
+ * it. One cached from a peer's chain is not a trust anchor. */
+static int SignerIsTrustAnchor(const Signer* signer)
+{
+    return signer->selfSigned && SignerFromApplication(signer);
+}
+
+/* Whether a certificate is a root the application loaded, and not one issued
+ * below it. A signer's selfSigned is not set when its AKID names its own key,
+ * so the names are compared. */
+static int CertIsLoadedRoot(const DecodedCert* cert)
+{
+    const Signer* ca = cert->ca;
+
+    return (ca != NULL) && cert->selfIssued && SignerFromApplication(ca) &&
+        (XMEMCMP(ca->issuerNameHash, ca->subjectNameHash,
+            SIGNER_DIGEST_SIZE) == 0) &&
+        (XMEMCMP(ca->subjectNameHash, cert->subjectHash,
+            SIGNER_DIGEST_SIZE) == 0) &&
+        (ca->pubKeySize == cert->pubKeySize) &&
+        (XMEMCMP(ca->publicKey, cert->publicKey, cert->pubKeySize) == 0);
 }
 #endif /* !IGNORE_NAME_CONSTRAINTS */
 
@@ -27467,7 +27488,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     }
 
 #ifndef IGNORE_NAME_CONSTRAINTS
-    if (type != CERT_TYPE) {
+    /* A root does not have to be in its own constraints. */
+    if ((type != CERT_TYPE) || CertIsLoadedRoot(cert)) {
         cert->isChainCert = 1;
     }
     /* Apply each ancestor CA's name constraints to this cert.

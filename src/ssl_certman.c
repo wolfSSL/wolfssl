@@ -2696,6 +2696,8 @@ int wolfSSL_CertManagerCheckOCSP(WOLFSSL_CERT_MANAGER* cm,
         {
             /* Initialize decoded certificate with buffer. */
             InitDecodedCert(cert, der, (word32)sz, NULL);
+            /* A status may be wanted for any certificate of a chain. */
+            cert->isChainCert = 1;
 
             /* Parse certificate and perform CRL checks. */
             ret = ParseCertRelative(cert, CERT_TYPE, VERIFY_OCSP, cm, NULL);

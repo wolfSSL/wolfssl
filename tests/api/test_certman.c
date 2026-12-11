@@ -2050,8 +2050,8 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
     defined(OPENSSL_EXTRA) && defined(WOLFSSL_CERT_GEN) && \
     defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_ALT_NAMES) && \
     !defined(NO_SHA256) && !defined(IGNORE_NAME_CONSTRAINTS)
-    /* The CA permits DNS:wolfssl.com and DNS:example.com and sets no path
-     * length, so it can issue an intermediate CA. */
+    /* The CA permits DNS:wolfssl.com and DNS:example.com, has a CN outside of
+     * them and sets no path length, so it can issue an intermediate CA. */
     WOLFSSL_X509_STORE* store = NULL;
     WOLFSSL_X509_STORE_CTX* storeCtx = NULL;
     WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
@@ -2061,8 +2061,14 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
     WOLFSSL_X509* subCa = NULL;
     WOLFSSL_X509* leaf = NULL;
     WOLFSSL_X509* target = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
     const unsigned char* pt;
+    const byte* der = NULL;
+    int derSz = 0;
     int pushed = 0;
+#ifdef HAVE_OCSP
+    WOLFSSL_OCSP_CERTID* certId = NULL;
+#endif
 
     pt = server_key_der_2048;
     ExpectNotNull(caKey = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL, &pt,
@@ -2131,7 +2137,44 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
         storeCtx->peerCertDepth = 1;
     }
     ExpectIntEQ(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    X509_STORE_CTX_free(storeCtx);
+    storeCtx = NULL;
+    wolfSSL_X509_free(target);
+    target = NULL;
 
+    /* The CN of the trusted root is not in its own constraints. */
+    ExpectNotNull(storeCtx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, ca, NULL),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectNotNull(der = wolfSSL_X509_get_der(ca, &derSz));
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, der, derSz,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der, derSz,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    /* An intermediate can't exempt its own name by signing itself. */
+    ExpectNotNull(target = test_nc_issue_cert(subCa, subCaKey, subCaKey,
+                "Intermediate-CA", NULL, 1));
+    ExpectNotNull(der = wolfSSL_X509_get_der(subCa, &derSz));
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, der, derSz,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectNotNull(der = wolfSSL_X509_get_der(target, &derSz));
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der, derSz,
+                WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+#ifdef HAVE_OCSP
+    /* The status of an intermediate can be looked up. */
+    ExpectNotNull(der = wolfSSL_X509_get_der(subCa, &derSz));
+    ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(cm, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, der, derSz),
+                WOLFSSL_SUCCESS);
+    ExpectNotNull(certId = wolfSSL_OCSP_cert_to_id(NULL, subCa, ca));
+    wolfSSL_OCSP_CERTID_free(certId);
+#endif
+
+    wolfSSL_CertManagerFree(cm);
     X509_STORE_CTX_free(storeCtx);
     wolfSSL_X509_free(target);
     wolfSSL_X509_free(leaf);

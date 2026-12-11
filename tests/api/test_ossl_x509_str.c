@@ -5039,13 +5039,7 @@ int test_wolfSSL_X509_STORE_load_locations(void)
     /* Test with env vars */
     ExpectIntEQ(setenv("SSL_CERT_FILE", client_pem_file, 1), 0);
     ExpectIntEQ(setenv("SSL_CERT_DIR", certs_path, 1), 0);
-#if defined(HAVE_WC_SECURE_GETENV) && !defined(WC_SECURE_EXEC_AUXV) && \
-    !defined(WC_SECURE_EXEC_ISSETUGID)
-    /* The variables are not read where a safe exec can't be told apart. */
-    ExpectIntNE(X509_STORE_set_default_paths(store), WOLFSSL_SUCCESS);
-#else
     ExpectIntEQ(X509_STORE_set_default_paths(store), WOLFSSL_SUCCESS);
-#endif
 #endif
 
 #if defined(OPENSSL_EXTRA) || defined(DEBUG_WOLFSSL_VERBOSE)
@@ -5099,13 +5093,8 @@ int test_wolfSSL_default_verify_paths_env(void)
     X509_STORE* store = NULL;
     char* prevFile = NULL;
     char* prevDir = NULL;
-#if defined(WC_SECURE_EXEC_AUXV) || defined(WC_SECURE_EXEC_ISSETUGID)
     /* A set-ID run of the tests is restricted without being told to be. */
     int always = (getuid() != geteuid()) || (getgid() != getegid());
-#else
-    /* Every process is restricted when an exec can't be told to be safe. */
-    int always = 1;
-#endif
     int forced;
     int restricted;
 

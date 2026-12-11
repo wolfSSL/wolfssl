@@ -109,7 +109,8 @@ EOF
 gen_cert
 rm -f ./certs/test/cert-ext-ncdns.cfg
 
-# Same constraints with no pathlen, so it can sit above an intermediate CA.
+# Same constraints with no pathlen, so it can sit above an intermediate CA, and
+# a CN outside of them.
 OUT=certs/test/cert-ext-ncdns-chain
 KEYFILE=certs/test/cert-ext-ncdns-chain-key.der
 CONFIG=certs/test/cert-ext-ncdns-chain.cfg
@@ -125,7 +126,7 @@ ST            = Queensland
 L             = Brisbane
 O             = wolfSSL Inc
 OU            = Engineering
-CN            = www.wolfssl.com
+CN            = Constrained-Root-CA
 
 [ v3_ca ]
 subjectKeyIdentifier = hash
