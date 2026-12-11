@@ -1456,6 +1456,11 @@ int test_wolfSSL_dual_alg_cks_parse_ext(void)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL*     ssl = NULL;
     byte         value;
+#ifdef HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES
+    struct test_memio_ctx test_ctx;
+    byte         cks[2] = { WOLFSSL_CKS_SIGSPEC_ALTERNATIVE,
+                            WOLFSSL_CKS_SIGSPEC_NATIVE };
+#endif
 #ifdef TEST_CKS_PARSE_SERVER
     byte         oversized[WOLFSSL_MAX_CKS_SIGSPEC_SZ + 1];
     byte         huge[64];
@@ -1469,6 +1474,26 @@ int test_wolfSSL_dual_alg_cks_parse_ext(void)
     value = WOLFSSL_CKS_SIGSPEC_EXTERNAL;
     ExpectIntEQ(TLSX_CKS_Parse(ssl, &value, 1, &ssl->extensions),
         WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    wolfSSL_free(ssl);
+    ssl = NULL;
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
+
+#ifdef HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES
+    /* A client that sent CKS {ALT, NATIVE} rejects a two-entry answer and
+     * accepts a one-entry one. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx, NULL, &ssl, NULL,
+        wolfTLSv1_3_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_UseCKS(ssl, cks, (word16)sizeof(cks)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(TLSX_CKS_Parse(ssl, cks, 2, &ssl->extensions),
+        WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(TLSX_CKS_Parse(ssl, cks, 1, &ssl->extensions), 0);
     wolfSSL_free(ssl);
     ssl = NULL;
     wolfSSL_CTX_free(ctx);
