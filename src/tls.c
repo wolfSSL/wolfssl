@@ -12734,11 +12734,43 @@ int TLSX_CKS_Set(WOLFSSL* ssl, TLSX** extensions)
     return ret;
 }
 
-int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
-                                 TLSX** extensions)
+/* Agrees the first value of list that the peer's CKS list holds. */
+static int TLSX_CKS_Select(WOLFSSL* ssl, byte* list, word16 listSz)
 {
     int ret;
     int i, j;
+
+    /* A server with no preference set uses theirs... */
+    if (list == NULL) {
+        ssl->sigSpec = ssl->peerSigSpec;
+        ssl->sigSpecSz = 1;
+        ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
+        TLSX_SetResponse(ssl, TLSX_CKS);
+        return ret;
+    }
+
+    /* ...otherwise, prioritize our preference. */
+    for (i = 0; i < listSz; i++) {
+        for (j = 0; j < ssl->peerSigSpecSz; j++) {
+            if (list[i] == ssl->peerSigSpec[j]) {
+                /* Got the match, set to this one. */
+                ssl->sigSpec = &list[i];
+                ssl->sigSpecSz = 1;
+                ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
+                TLSX_SetResponse(ssl, TLSX_CKS);
+                return ret;
+            }
+        }
+    }
+
+    /* No match found. Cannot continue. */
+    return MATCH_SUITE_ERROR;
+}
+
+int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
+                                 TLSX** extensions)
+{
+    int i;
 
     (void) extensions;
 
@@ -12783,14 +12815,6 @@ int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
         return 0;
     }
 
-    /* Extension data is valid, but if we are the server and we don't have an
-     * alt private key, do not respond with CKS extension. */
-    if (wolfSSL_is_server(ssl) && ssl->buffers.altKey == NULL) {
-        ssl->sigSpec = NULL;
-        ssl->sigSpecSz = 0;
-        return 0;
-    }
-
     /* sigSpec may point at the previous copy. */
     if (ssl->sigSpec == ssl->peerSigSpec) {
         ssl->sigSpec = NULL;
@@ -12806,47 +12830,45 @@ int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
     XMEMCPY(ssl->peerSigSpec, input, length);
     ssl->peerSigSpecSz = length;
 
-    /* A server with no preference set uses theirs... */
-    if (ssl->sigSpec == NULL) {
-        ssl->sigSpec = ssl->peerSigSpec;
-        ssl->sigSpecSz = 1;
-        ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
-        TLSX_SetResponse(ssl, TLSX_CKS);
-        return ret;
-    }
-
-    /* ...otherwise, prioritize our preference. */
-    for (i = 0; i < ssl->sigSpecSz; i++) {
-        for (j = 0; j < length; j++) {
-            if (ssl->sigSpec[i] == input[j]) {
-                /* Got the match, set to this one. */
-                ssl->sigSpec = &ssl->sigSpec[i];
-                ssl->sigSpecSz = 1;
-                ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
-                TLSX_SetResponse(ssl, TLSX_CKS);
-                return ret;
-            }
-        }
-    }
-
-    /* No match found. Cannot continue. */
-    return MATCH_SUITE_ERROR;
+    /* The SNI and certificate setup callbacks may still switch context. */
+    if (wolfSSL_is_server(ssl))
+        return 0;
+    return TLSX_CKS_Select(ssl, ssl->sigSpec, ssl->sigSpecSz);
 }
 
-/* Fails a client whose peer sent no CKS when its CKS list leaves out NATIVE. */
+/* Agrees a CKS value with the client's list once the context is settled. */
+int TLSX_CKS_Choose(WOLFSSL* ssl)
+{
+    if (ssl->peerSigSpec == NULL)
+        return 0;
+
+    /* Without an alt private key, do not respond with CKS extension. */
+    if (ssl->buffers.altKey == NULL) {
+        XFREE(ssl->peerSigSpec, ssl->heap, DYNAMIC_TYPE_TLSX);
+        ssl->peerSigSpec = NULL;
+        ssl->peerSigSpecSz = 0;
+        ssl->sigSpec = NULL;
+        ssl->sigSpecSz = 0;
+        /* Drop a reply queued for an earlier ClientHello. */
+        TLSX_Remove(&ssl->extensions, TLSX_CKS, ssl->heap);
+        return 0;
+    }
+    return TLSX_CKS_Select(ssl, ssl->sigSpecCfg, ssl->sigSpecCfgSz);
+}
+
+/* Fails when no CKS value was agreed and our CKS list leaves out NATIVE. */
 int TLSX_CKS_CheckNative(const WOLFSSL* ssl)
 {
     word16 i;
 
-    if (ssl->options.side != WOLFSSL_CLIENT_END || ssl->peerSigSpec != NULL ||
-            ssl->sigSpecCfg == NULL) {
+    if (ssl->peerSigSpec != NULL || ssl->sigSpecCfg == NULL) {
         return 0;
     }
     for (i = 0; i < ssl->sigSpecCfgSz; i++) {
         if (ssl->sigSpecCfg[i] == WOLFSSL_CKS_SIGSPEC_NATIVE)
             return 0;
     }
-    WOLFSSL_MSG("No CKS from the server and NATIVE not in our CKS list");
+    WOLFSSL_MSG("No CKS agreed with the peer and NATIVE not in our CKS list");
     WOLFSSL_ERROR_VERBOSE(MATCH_SUITE_ERROR);
     return MATCH_SUITE_ERROR;
 }

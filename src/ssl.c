@@ -10092,6 +10092,15 @@ WOLFSSL_CTX* wolfSSL_set_SSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     ssl->options.haveMlDsaSig     = ctx->haveMlDsaSig;
     ssl->options.haveSlhDsaSig    = ctx->haveSlhDsaSig;
 #endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    /* The CKS list goes with the alternative key. */
+    ssl->sigSpecCfg = ctx->sigSpec;
+    ssl->sigSpecCfgSz = ctx->sigSpecSz;
+    if (ssl->peerSigSpec == NULL) {
+        ssl->sigSpec = ctx->sigSpec;
+        ssl->sigSpecSz = ctx->sigSpecSz;
+    }
+#endif
 
 #ifdef WOLFSSL_SESSION_ID_CTX
     /* copy over application session context ID */

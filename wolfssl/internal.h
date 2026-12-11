@@ -4463,6 +4463,7 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_CKS_Parse(WOLFSSL* ssl, byte* input,
                                  word16 length, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_Set(WOLFSSL* ssl, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_CheckNative(const WOLFSSL* ssl);
+WOLFSSL_LOCAL int TLSX_CKS_Choose(WOLFSSL* ssl);
 #endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
 

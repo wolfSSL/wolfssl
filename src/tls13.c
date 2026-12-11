@@ -8802,6 +8802,10 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     if ((ret = CertSetupCbWrapper(ssl)) != 0)
         goto exit_dch;
 #endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    if ((ret = TLSX_CKS_Choose(ssl)) != 0)
+        goto exit_dch;
+#endif
 #ifndef NO_CERTS
     if (!args->usingPSK) {
         if ((ret = MatchSuite(ssl, ssl->clSuites)) < 0) {
@@ -12777,10 +12781,6 @@ static int DoTls13Certificate(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     }
 #endif /* WOLFSSL_DTLS13 */
 
-#ifdef WOLFSSL_DUAL_ALG_CERTS
-    if (ret == 0)
-        ret = TLSX_CKS_CheckNative(ssl);
-#endif
     if (ret == 0)
         ret = ProcessPeerCerts(ssl, input, inOutIdx, totalSz);
     if (ret == 0) {
