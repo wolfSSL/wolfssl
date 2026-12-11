@@ -222,8 +222,13 @@ enum WcHashAllocHse {
     #undef WC_S32_CRYPTOCB_SETKEY
 #endif
 #if defined(WOLF_CRYPTO_CB_KEYSTORE) && defined(WOLFSSL_S32K3_KEYSTORE)
-    /* KeyStore callback: IMPORT_PLAIN (AES), DELETE, and GET_INFO over 7-byte
-     * WOLF_PRIVATE_KEY_ID or 4-byte wc_hseKeyHandle_t. */
+    /* KeyStore callback over 7-byte WOLF_PRIVATE_KEY_ID or 4-byte
+     * wc_hseKeyHandle_t: IMPORT_PLAIN (AES and CMAC under WOLFSSL_S32K3_AES;
+     * HMAC and DERIVE under WOLFSSL_S32K3_KDF), DELETE, GET_INFO, plus DERIVE,
+     * DERIVE_KDF (optional const wc_HSE_KdfCtx_t* in ctx for RAM SHARED_SECRET
+     * scratch slots), and COPY under WOLFSSL_S32K3_KDF.
+     * Returns 0, CRYPTOCB_UNAVAILABLE, BAD_FUNC_ARG, WC_TIMEOUT_E, or
+     * WC_HW_E. */
     WC_HSE_API int wc_S32K3_CryptoCb_KeyStore(wc_CryptoInfo* info);
     #define WC_S32_CRYPTOCB_KEYSTORE wc_S32K3_CryptoCb_KeyStore
 #endif

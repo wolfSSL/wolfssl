@@ -1188,7 +1188,8 @@ Verified on real silicon:
 This port provides the MU0/MU1 transport layer (with FIFO ticket-locked
 channel and stream pools, 32-byte D-cache-safe DMA bounce buffers, optional
 DMA-window validation, and D-flash interlocks) plus hardware RNG/SEED,
-SHA-256, AES (CBC, ECB, GCM), AES-CMAC, ECC/ECDH, RSA-2048/4096, and SHE offload:
+SHA-256, AES (CBC, ECB, GCM), AES-CMAC, ECC/ECDH, RSA-2048/4096, SHE, KDF,
+and KeyStore Derive/Copy offload:
 
 - **`WC_ALGO_TYPE_SEED` (default):** Seeds and reseeds wolfSSL's Hash-DRBG
   (`WC_RNG`) from HSE. `WC_DEFAULT_RNG_CLASS` defaults to `PTG.3`
@@ -1253,6 +1254,12 @@ SHA-256, AES (CBC, ECB, GCM), AES-CMAC, ECC/ECDH, RSA-2048/4096, and SHE offload
   via `WOLFSSL_S32K3_SHE`. An optional pure-software source-side callback for
   off-device M1-M5 generation is provided in `s32k3_she_source_cb.c` /
   `s32k3_she_source_cb.h`.
+- **`WC_ALGO_TYPE_KEYSTORE` & KDF (`WOLFSSL_S32K3_KDF`,
+  `WOLFSSL_S32K3_KEYSTORE`):** Direct HSE KDF HAL (`wc_HSE_KdfExtract*`,
+  `wc_HSE_KdfHkdfExpand*`, `wc_HSE_KdfSp800_56cOneStep*`,
+  `wc_HSE_KeyDeriveCopyKey*`, `wc_HSE_ImportHmacKey*`) and KeyStore CryptoCB
+  (`ImportPlain`, `Derive`, `Copy`, `Delete`, `GetInfo`) over HSE key handles
+  and 7-byte `WOLF_PRIVATE_KEY_ID` references.
 - **Per-tuple runtime selection:** Registering the umbrella device also
   registers up to `WC_HSE_NUM_MU_INSTANCES` SHA child devIds (`{MU0, MU1}`)
   when `WOLFSSL_S32K3_SHA` is enabled, and `3 * WC_HSE_NUM_MU_INSTANCES` RNG
@@ -1285,6 +1292,8 @@ your embedded project alongside wolfCrypt core sources (compile both
 - `wolfcrypt/src/port/nxp/s32k3_hse/hse_rsa_api.c`
 - `wolfcrypt/src/port/nxp/s32k3_hse/hse_she.c`
 - `wolfcrypt/src/port/nxp/s32k3_hse/hse_she_api.c`
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_kdf.c`
+- `wolfcrypt/src/port/nxp/s32k3_hse/hse_kdf_api.c`
 - `wolfcrypt/src/port/nxp/s32k3_hse/hse_pk.c`
 - `wolfcrypt/src/port/nxp/s32k3_hse/hse_keystore.c`
 - `wolfcrypt/src/port/nxp/s32k3_hse/hse_keystore_api.c`
@@ -1339,9 +1348,13 @@ auto-enables `WOLFSSL_S32K3_TRNG` (unless `WC_NO_RNG` is defined),
 `WOLF_CRYPTO_CB_SETKEY`, `WOLF_CRYPTO_CB_EXPORT_KEY`, and
 `WOLF_PRIVATE_KEY_ID`), `WOLFSSL_S32K3_RSA` (unless `NO_RSA`,
 `WC_HSE_NO_ALLOC`, `WOLF_CRYPTO_CB_ONLY_RSA`, or `WOLFSSL_NO_RSA_SW` is
-defined), and `WOLFSSL_S32K3_SHE` (when `WOLFSSL_SHE`, AES-CBC, CMAC or
+defined), `WOLFSSL_S32K3_SHE` (when `WOLFSSL_SHE`, AES-CBC, CMAC or
 `HAVE_CMAC_KDF`, and an AES-direct or deriving mode are enabled and neither
-`NO_WC_SHE_IMPORT_M123` nor `WC_HSE_NO_ALLOC` is defined).
+`NO_WC_SHE_IMPORT_M123` nor `WC_HSE_NO_ALLOC` is defined), and
+`WOLFSSL_S32K3_KEYSTORE` (when `WOLF_CRYPTO_CB_KEYSTORE` is defined alongside
+any of `WOLFSSL_S32K3_AES`, `WOLFSSL_S32K3_ECC`, `WOLFSSL_S32K3_RSA`, or
+explicitly enabled `WOLFSSL_S32K3_KDF` without `WC_HSE_NO_ALLOC`).
+`WOLFSSL_S32K3_KDF` is explicit opt-in only and is never auto-enabled.
 Whenever `WOLFSSL_S32K3_SHA` is
 active, `WOLF_CRYPTO_CB_COPY` and `WOLFSSL_NO_HASH_RAW` are also forced.
 Whenever `WOLFSSL_S32K3_AES` is active, `WOLF_CRYPTO_CB_SETKEY` and
@@ -1361,10 +1374,14 @@ additive (it does not disable other auto-enabled offloads); define
 `WC_HSE_CATALOG_SHE` directly for catalog-only configs.
 Whenever `WOLFSSL_S32K3_RSA` is active, `WOLF_CRYPTO_CB_SETKEY`,
 `WOLF_CRYPTO_CB_EXPORT_KEY`, and `WOLF_PRIVATE_KEY_ID` are forced. Defining any
-individual non-SHE algorithm gate (including `WOLFSSL_S32K3_RSA`) clears
+individual non-SHE algorithm gate (including `WOLFSSL_S32K3_RSA` and
+`WOLFSSL_S32K3_KDF`; `WOLFSSL_S32K3_KEYSTORE` is additive) clears
 `WOLFSSL_S32K3_ENABLE_ALL_ALGORITHMS` so only the explicitly named gate(s) are
 enabled (combining explicit `WOLFSSL_S32K3_RSA` with `NO_RSA` disables RSA and
-does not re-enable other offloads). By default only the umbrella and SHA-256 MU
+does not re-enable other offloads). Whenever `WOLFSSL_S32K3_KEYSTORE` is
+active, `WOLF_CRYPTO_CB_KEYSTORE` and `WOLF_PRIVATE_KEY_ID` are forced (and
+both `WOLFSSL_S32K3_KDF` and `WOLFSSL_S32K3_KEYSTORE` are rejected with
+`#error` under `WC_HSE_NO_ALLOC`). By default only the umbrella and SHA-256 MU
 devIds are registered (3 slots); defining `WOLFSSL_S32K3_RNG_MULTI_DEVID` also
 registers the 6 per-tuple RNG child devIds (9 slots total — set
 `MAX_CRYPTO_DEVID_CALLBACKS 16` in `user_settings.h`). For application
@@ -2331,6 +2348,97 @@ if (ret == 0) {
   output buffers as uninitialized after timeout. `WOLFSSL_S32K3_SHE` is rejected with
   `#error` under `WC_HSE_NO_ALLOC`.
 
+#### KDF and KeyStore offload (`WOLFSSL_S32K3_KDF`, `WOLFSSL_S32K3_KEYSTORE`)
+
+- **Direct KDF HAL (`hse_kdf.c`, `hse_kdf_api.c`, `WC_HSE_PUBLIC`):** enabled
+  explicitly via `WOLFSSL_S32K3_KDF` and provides
+  `wc_HSE_KdfExtract[_ex]` (HMAC PRF extract step into a RAM `SHARED_SECRET`
+  slot), `wc_HSE_KdfHkdfExpand[_ex]` (RFC 5869 expand with
+  `infoLen <= 256` and `keyMatLen >= 16`), `wc_HSE_KdfSp800_56cOneStep[_ex]`
+  (hash PRF ConcatKDF),
+  `wc_HSE_KeyDeriveCopyKey[_ex]` (extracts a 4-byte-aligned `startOffset`,
+  `>= 128`-bit byte-multiple slice from a RAM `SHARED_SECRET` slot into a
+  RAM or NVM AES/CMAC/HMAC/SHARED_SECRET slot), and `wc_HSE_ImportHmacKey[_ex]`
+  (imports `WC_HSE_KDF_HMAC_MIN_LEN..WC_HSE_KDF_HMAC_MAX_LEN` bytes, default
+  `16..128`, into a RAM or NVM `HSE_KEY_TYPE_HMAC` slot, erasing existing slots
+  before re-import). Auto-channel non-`_ex` wrappers in `hse_kdf_api.c` are
+  compiled out unless `WC_HSE_PUBLIC` is defined, acquire/release a channel on
+  `WC_HSE_MU_DEFAULT`, and require prior `wc_HSE_TransportInit()` (or
+  `wc_S32K3_CryptoCb_RegisterDevice()`). All salt/info/key inputs are staged
+  via quarantined DMA bounce buffers (`WC_HSE_NO_ALLOC` is rejected with
+  `#error`).
+- **KeyStore CryptoCB (`hse_keystore.c`, `hse_keystore_api.c`,
+  `WC_ALGO_TYPE_KEYSTORE`):** handles `WC_KEYSTORE_IMPORT_PLAIN`
+  (`WC_KEYSTORE_KEY_AES` and `WC_KEYSTORE_KEY_CMAC`, 16/24/32 bytes under
+  `WOLFSSL_S32K3_AES`; `WC_KEYSTORE_KEY_DERIVE` / `WC_KEYSTORE_KEY_HMAC`,
+  `WC_HSE_KDF_HMAC_MIN_LEN..WC_HSE_KDF_HMAC_MAX_LEN` bytes under
+  `WOLFSSL_S32K3_KDF`, stored in a RAM or NVM
+  `HSE_KEY_TYPE_HMAC` slot; 7-byte `keyRef` bytes `[4..5]` HSE flags are
+  unioned with mapped `WC_KEYSTORE_ATTR_*` bits, falling back to per-type
+  default usage only when no usage bit is supplied),
+  `WC_KEYSTORE_DERIVE` / `WC_KEYSTORE_DERIVE_KDF`
+  (`WC_KDF_TYPE_HKDF_EXTRACT`, `WC_KDF_TYPE_HKDF_EXPAND`, two-step
+  `WC_KDF_TYPE_HKDF`, and `WC_KDF_TYPE_ONESTEP_HASH` over SHA-224/256/384/512;
+  `WC_HASH_TYPE_NONE` defaults to SHA-256), `WC_KEYSTORE_COPY`,
+  `WC_KEYSTORE_DELETE`, and `WC_KEYSTORE_GET_INFO` (decoding `AES` / `CMAC`
+  when `SIGN|VERIFY` without `ENCRYPT|DECRYPT`, `ECC_SIGN`/`ECC_DH`,
+  `RSA_SIGN`/`RSA_ENC`, `HMAC`, and `DERIVE` for `SHARED_SECRET` or `HMAC`
+  with `DERIVE`, reporting `EXPORTABLE`/`PERSISTENT`/`ENCRYPT`/`DECRYPT`
+  attributes).
+  - *Derive & Copy constraints:* `WC_KDF_TYPE_HKDF_EXTRACT` requires
+    `keyType == WC_KEYSTORE_KEY_DERIVE` (direct RAM `SHARED_SECRET` destination),
+    empty `deriv` (`derivSz == 0`), and `keySz == 0` or `keySz == hashDigestSz`.
+    `WC_KDF_TYPE_HKDF_EXPAND` and `WC_KDF_TYPE_ONESTEP_HASH` require empty
+    `salt` (`saltSz == 0`), `derivSz <= 256`, and `16 <= keySz <= 8191` bytes
+    (with `keySz <= 255 * HashLen` per RFC 5869 §2.3 for `HKDF_EXPAND` and
+    two-step `HKDF`, i.e., `7140` B for SHA-224 and `8160` B for SHA-256;
+    `AES`/`CMAC` targets also require `keySz` in `{16, 24, 32}`). Supported
+    derive/copy target key types are
+    `WC_KEYSTORE_KEY_AES` (ENCRYPT/DECRYPT default to both if neither is set),
+    `WC_KEYSTORE_KEY_CMAC`, `WC_KEYSTORE_KEY_HMAC`, and `WC_KEYSTORE_KEY_DERIVE`
+    (direct derivation into a RAM `SHARED_SECRET` slot, distinct from
+    `ImportPlain(WC_KEYSTORE_KEY_DERIVE)` which writes an `HSE_KEY_TYPE_HMAC`
+    slot). Because HSE's `hseKeyDeriveSrv_t` takes no `keyFlags` and firmware
+    hardcodes `SHARED_SECRET` slots to `HSE_KF_USAGE_DERIVE` only, direct
+    `WC_KEYSTORE_KEY_DERIVE` derivations reject any non-zero `attrs` or
+    non-`DERIVE` 7-byte destination `keyRef` flags with
+    `BAD_FUNC_ARG` (use `WC_KEYSTORE_COPY` or a copy-out derive target such as
+    `AES`/`CMAC`/`HMAC` to apply `EXPORTABLE`/`PERSISTENT`/`ENCRYPT`/`DECRYPT`).
+    `WC_KEYSTORE_COPY` requires a RAM `SHARED_SECRET` source handle, a RAM or
+    NVM destination handle, a 4-byte-aligned `startOffset <= UINT16_MAX`, and
+    `16 <= keySz <= 8191` (`{16, 24, 32}` for `AES`/`CMAC`).
+  - *References, scratch, and error mapping:* Unsupported operations,
+    unsupported KDF types, and unsupported `ImportPlain` key types return
+    `CRYPTOCB_UNAVAILABLE`; unsupported Derive/Copy target types, hashes,
+    lengths, attributes (including `WC_KEYSTORE_ATTR_ENCRYPT`/`DECRYPT` on
+    non-`AES` targets across `ImportPlain`, `Derive`, and `Copy`), or MU
+    mismatches return `BAD_FUNC_ARG` (across `ImportPlain`, copy-out `Derive`,
+    and `Copy`, any explicit non-zero HSE flags in bytes `[4..5]` of a 7-byte
+    destination `keyRef` are unioned with mapped generic `attrs` and override
+    the per-type default usage only when the combined flags contain a usage
+    bit, with `wc_KeyStore_GetInfo` reflecting the usage
+    flags stored by HSE); HSE responses
+    map to `0`, `WC_TIMEOUT_E`, or `WC_HW_E`. Key references accept either a
+    7-byte `WOLF_PRIVATE_KEY_ID` (carrying the MU instance in `id[3]`) or a
+    4-byte `wc_hseKeyHandle_t` (using `WC_HSE_MU_DEFAULT`); mismatched
+    effective source/destination MUs (including mixed 4B + 7B references)
+    return `BAD_FUNC_ARG`. Pass a `wc_HSE_KdfCtx_t` via `ctx` (or configure
+    `WC_HSE_KDF_SCRATCH_PRK_HANDLE` / `WC_HSE_KDF_SCRATCH_OKM_HANDLE`) when
+    two-step HKDF or copy-out to a non-`DERIVE` target slot requires RAM
+    `SHARED_SECRET` scratch slots; callers in multi-threaded builds must supply
+    distinct scratch handles per concurrent derivation (or serialize access).
+    Scratch handles must be distinct from `src`/`dst`, and the callback attempts
+    to erase successfully populated scratch slots before returning on
+    non-timeout paths (failing closed if scratch erasure
+    fails -- note that derivation or cleanup failures may leave material in
+    those slots, on a post-copy erase error the destination slot may
+    already be populated, and on `WC_TIMEOUT_E` scratch erasure is skipped while
+    the timed-out HSE request is still in flight: callers must wait until
+    `wc_HSE_ReclaimAbandoned()` returns `0` before erasing or reusing those
+    scratch handles).
+    `WC_KEYSTORE_ATTR_PERSISTENT` is rejected on RAM handles and
+    `WC_KEYSTORE_ATTR_UNWRAP_ONLY` is rejected with `BAD_FUNC_ARG`.
+
 #### CryptoCB devId map
 
 - `WOLFSSL_S32_DEVID` (default: `9`): Umbrella HSE callback (dispatches RNG/SEED
@@ -2486,6 +2594,25 @@ to a child devId (e.g. `10`).
 - `WOLFSSL_S32K3_SW_GEN_DEVID` (default: `WOLFSSL_S32_DEVID + 1` (`10`)):
   Default devId for optional pure-SW `s32k3_she_source_cryptocb` (`#error` if
   colliding with HSE devIds)
+- `WC_HSE_KDF_HMAC_MIN_LEN` / `_MAX_LEN` (default: `16U` / `128U`): Shared
+  minimum and maximum HMAC/derivation key byte lengths accepted by both
+  `wc_HSE_ImportHmacKey*` and KeyStore `WC_KEYSTORE_IMPORT_PLAIN` (`HMAC` /
+  `DERIVE`); enforced at compile time (`#error`) to satisfy
+  `1 <= WC_HSE_KDF_HMAC_MIN_LEN <= WC_HSE_KDF_HMAC_MAX_LEN <= 8191`
+- `WOLFSSL_S32K3_KDF` (default: off — explicit opt-in only): Enable HSE KDF HAL
+  (`hse_kdf.c`, `hse_kdf_api.c`: HKDF Extract/Expand, SP800-56C One-Step,
+  CopyKey, ImportHmacKey; `#error` with `WC_HSE_NO_ALLOC`; explicit gate clears
+  `WOLFSSL_S32K3_ENABLE_ALL_ALGORITHMS` like other explicit non-SHE algorithm
+  gates — combine with desired `WOLFSSL_S32K3_*` gates; auto-enables
+  `WOLFSSL_S32K3_KEYSTORE` when `WOLF_CRYPTO_CB_KEYSTORE` is defined)
+- `WOLFSSL_S32K3_KEYSTORE` (default: auto with `WOLF_CRYPTO_CB_KEYSTORE` and
+  `WOLFSSL_S32K3_AES`/`ECC`/`RSA`/`KDF`): Enable HSE `WC_ALGO_TYPE_KEYSTORE`
+  CryptoCB (`hse_keystore.c`; additive — does NOT clear
+  `WOLFSSL_S32K3_ENABLE_ALL_ALGORITHMS`; forces `WOLF_CRYPTO_CB_KEYSTORE` and
+  `WOLF_PRIVATE_KEY_ID`; `#error` with `WC_HSE_NO_ALLOC`)
+- `WC_HSE_KDF_SCRATCH_PRK_HANDLE` / `WC_HSE_KDF_SCRATCH_OKM_HANDLE` (default:
+  `WC_HSE_INVALID_KEY_HANDLE`): Optional default RAM `SHARED_SECRET` scratch
+  handles used by `wc_S32K3_CryptoCb_KeyStore` when `ctx == NULL`
 - `WC_HSE_CMAC_INPUT_MAX_SIZE` (default: `1792U`): Max bytes per HSE CMAC
   streaming update chunk (`>= 16`, multiple of 16)
 - `WC_HSE_FAST_CMAC_MAX_SIZE` (default: `255U`): Max message size for HSE Fast
@@ -2567,8 +2694,9 @@ to a child devId (e.g. `10`).
   HAL and CryptoCB RNG/SEED APIs use static per-(MU, channel) `WC_HSE_NC_ATTR`
   bounce slots sized by `WC_HSE_STATIC_BOUNCE_SIZE`, default `64U`, must be a
   multiple of 32 bytes; incompatible with `WOLFSSL_S32K3_SHA`,
-  `WOLFSSL_S32K3_CMAC`, `WOLFSSL_S32K3_ECC`, `WOLFSSL_S32K3_RSA`, and
-  `WOLFSSL_S32K3_SHE`, and with `WOLFSSL_S32K3_AES` unless
+  `WOLFSSL_S32K3_CMAC`, `WOLFSSL_S32K3_ECC`, `WOLFSSL_S32K3_RSA`,
+  `WOLFSSL_S32K3_SHE`, `WOLFSSL_S32K3_KDF`, and `WOLFSSL_S32K3_KEYSTORE`, and
+  with `WOLFSSL_S32K3_AES` unless
   `WC_HSE_DISABLE_CACHE_MANAGEMENT` and `WC_HSE_ZERO_COPY_ENABLED` are set;
   AES still allocates `devCtx`, and allocates descriptors unless
   `WC_HSE_ENABLE_SHARED_MEM` is set, while using static per-(MU, channel)

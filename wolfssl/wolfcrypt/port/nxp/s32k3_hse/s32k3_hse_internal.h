@@ -398,14 +398,27 @@ WC_HSE_LOCAL uint32_t wc_HSE_Hash_AutoChannel(
      WC_HSE_KEY_HANDLE_FIELD_MASK)
 #define WC_HSE_KEY_HANDLE_SLOT(h) \
     ((uint32_t)(h) & WC_HSE_KEY_HANDLE_FIELD_MASK)
+#define WC_HSE_KEY_HANDLE_RSVD_MASK     0xFF000000UL
+#define WC_HSE_IS_NON_RAM_HANDLE(h) \
+    ((((uint32_t)(h) & WC_HSE_KEY_HANDLE_RSVD_MASK) != 0UL) || \
+     (WC_HSE_KEY_HANDLE_CATALOG(h) != WC_HSE_KEY_CATALOG_ID_RAM))
+#define WC_HSE_IS_NON_WRITABLE_HANDLE(h) \
+    ((((uint32_t)(h) & WC_HSE_KEY_HANDLE_RSVD_MASK) != 0UL) || \
+     (WC_HSE_KEY_HANDLE_CATALOG(h) != WC_HSE_KEY_CATALOG_ID_RAM && \
+      WC_HSE_KEY_HANDLE_CATALOG(h) != WC_HSE_KEY_CATALOG_ID_NVM))
 #define WC_HSE_IS_INVALID_KEY_HANDLE(h) \
-    (((h) == WC_HSE_INVALID_KEY_HANDLE) || ((h) == 0U))
+    ((h) == 0UL || (h) == WC_HSE_INVALID_KEY_HANDLE || \
+     (((uint32_t)(h) & WC_HSE_KEY_HANDLE_RSVD_MASK) != 0UL) || \
+     (WC_HSE_KEY_HANDLE_CATALOG(h) != WC_HSE_KEY_CATALOG_ID_ROM && \
+      WC_HSE_KEY_HANDLE_CATALOG(h) != WC_HSE_KEY_CATALOG_ID_RAM && \
+      WC_HSE_KEY_HANDLE_CATALOG(h) != WC_HSE_KEY_CATALOG_ID_NVM))
 
 /* Map an HSE service response to 0, WC_TIMEOUT_E, or WC_HW_E (hse_util.c). */
 WC_HSE_LOCAL int wc_HSE_MapRsp(uint32_t hseRsp);
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
-    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_ECC) || \
+    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_KDF) || \
+    defined(WOLFSSL_S32K3_ECC) || \
     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)) || \
     (defined(WOLFSSL_SHE) && defined(WOLFSSL_S32K3_SHE))
 WC_HSE_LOCAL int wc_HSE_BadMuCh(uint8_t muInstance, int8_t channel);
@@ -415,7 +428,8 @@ WC_HSE_LOCAL uint32_t wc_HSE_AcquireDefChannel(int8_t* outCh);
 #endif
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
-    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_ECC) || \
+    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_KDF) || \
+    defined(WOLFSSL_S32K3_ECC) || \
     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))
 #define WC_HSE_IMPORT_KEY_PARTS         3U
 #define WC_HSE_IMPORT_KEY_PUB_IDX       0U /* RSA n / ECC pub / DH p */
@@ -740,6 +754,10 @@ WC_HSE_LOCAL uint32_t wc_HSE_SheLoadKey_Run(uint8_t muInstance,
                                             byte* m5, int dmaMode,
                                             void* heap);
 #endif /* WOLFSSL_SHE && WOLFSSL_S32K3_SHE */
+
+#if defined(WOLFSSL_S32K3_KDF) || defined(WOLFSSL_S32K3_KEYSTORE)
+#define WC_HSE_KDF_COPY_ALIGN_MASK    3U
+#endif /* WOLFSSL_S32K3_KDF || WOLFSSL_S32K3_KEYSTORE */
 
 #ifdef __cplusplus
 }

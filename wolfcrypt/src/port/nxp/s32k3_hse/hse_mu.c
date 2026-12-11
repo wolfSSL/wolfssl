@@ -1160,7 +1160,8 @@ int wc_HSE_IsChannelQuarantined(uint8_t muInstance, int8_t channel)
 }
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
-    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_ECC) || \
+    defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_KDF) || \
+    defined(WOLFSSL_S32K3_ECC) || \
     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)) || \
     (defined(WOLFSSL_SHE) && defined(WOLFSSL_S32K3_SHE))
 int wc_HSE_BadMuCh(uint8_t muInstance, int8_t requestedCh)
@@ -1179,7 +1180,7 @@ uint32_t wc_HSE_AcquireDefChannel(int8_t* outCh)
     }
     return WC_HSE_SRV_RSP_OK;
 }
-#endif /* AES || CMAC || KEYSTORE || ECC || RSA || SHE */
+#endif /* AES || CMAC || KEYSTORE || KDF || ECC || RSA || SHE */
 
 #if defined(WOLFSSL_S32K3_ECC) || \
     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))

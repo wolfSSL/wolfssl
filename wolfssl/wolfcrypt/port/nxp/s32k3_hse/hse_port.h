@@ -489,6 +489,7 @@ typedef enum {
 #define WC_HSE_SRV_ID_SYM_CIPHER               HSE_SRV_ID_SYM_CIPHER
 #define WC_HSE_SRV_ID_AEAD                     HSE_SRV_ID_AEAD
 #define WC_HSE_SRV_ID_KEY_DERIVE               HSE_SRV_ID_KEY_DERIVE
+#define WC_HSE_SRV_ID_KEY_DERIVE_COPY          HSE_SRV_ID_KEY_DERIVE_COPY
 #define WC_HSE_SRV_ID_IMPORT_EXPORT_STREAM_CTX \
     HSE_SRV_ID_IMPORT_EXPORT_STREAM_CTX
 #define WC_HSE_SRV_ID_EXPORT_KEY               HSE_SRV_ID_EXPORT_KEY
@@ -590,6 +591,7 @@ typedef enum {
 #ifndef WC_HSE_ECC_PUBLIC_KEY_MAX_SIZE
     #define WC_HSE_ECC_PUBLIC_KEY_MAX_SIZE  132U
 #endif
+#define WC_HSE_KEY_TYPE_HMAC               HSE_KEY_TYPE_HMAC
 #define WC_HSE_KEY_TYPE_SHARED_SECRET      HSE_KEY_TYPE_SHARED_SECRET
 #define WC_HSE_KEY128_BITS                 HSE_KEY128_BITS
 #define WC_HSE_KEY256_BITS                 HSE_KEY256_BITS
@@ -643,6 +645,7 @@ WC_HSE_API word16 wc_HSE_IdGetFlags(const byte* id);
 #define WC_HSE_KF_USAGE_VERIFY         HSE_KF_USAGE_VERIFY
 #define WC_HSE_KF_ACCESS_EXPORTABLE    HSE_KF_ACCESS_EXPORTABLE
 #define WC_HSE_KF_USAGE_EXCHANGE       HSE_KF_USAGE_EXCHANGE
+#define WC_HSE_KF_USAGE_DERIVE         HSE_KF_USAGE_DERIVE
 
 #define WC_HSE_KEY_HANDLE_CAT_SHIFT    16U
 #define WC_HSE_KEY_HANDLE_GRP_SHIFT    8U
@@ -1368,7 +1371,8 @@ WC_HSE_API uint32_t wc_HSE_ImportStreamContext_native_ex(
  *  Key Management & SYMMETRIC (AES-CBC / ECB / GCM / AEAD) HAL
  * ===========================================================================*/
 #if (defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
-     defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_ECC) || \
+     defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_KDF) || \
+     defined(WOLFSSL_S32K3_ECC) || \
      (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))) && \
     (defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC))
 /* Erase a key slot or query its bit length. _ex takes a caller-owned
@@ -1383,7 +1387,7 @@ WC_HSE_API uint32_t wc_HSE_GetKeyBitLen_ex(uint8_t muInstance,
                                            uint16_t* pKeyBitLen, void* heap);
 WC_HSE_API uint32_t wc_HSE_GetKeyBitLen(uint32_t keyHandle,
                                         uint16_t* pKeyBitLen);
-#endif /* (AES || CMAC || KEYSTORE || ECC || RSA) && (BUILDING || PUBLIC) */
+#endif /* (AES || CMAC || KEYSTORE || KDF || ECC || RSA) && (BLD || PUB) */
 
 #if (defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC)) && \
     (defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC))
@@ -2518,6 +2522,153 @@ WC_HSE_API uint32_t wc_HSE_SheLoadKey_native_ex(uint8_t muInstance,
                                                 byte* m5, void* heap);
 #endif
 #endif /* WOLFSSL_SHE && WOLFSSL_S32K3_SHE */
+
+/* =============================================================================
+ *  Key Derivation (KDF) HAL
+ * ===========================================================================*/
+#ifdef WOLFSSL_S32K3_KDF
+/* KDF algorithm / PRF / hash constants mapped from NXP HSE headers. */
+#define WC_HSE_KDF_ALGO_EXTRACT_STEP        HSE_KDF_ALGO_EXTRACT_STEP
+#define WC_HSE_KDF_ALGO_HKDF_EXPAND         HSE_KDF_ALGO_HKDF_EXPAND
+#define WC_HSE_KDF_ALGO_SP800_56C_ONE_STEP  HSE_KDF_ALGO_SP800_56C_ONE_STEP
+#define WC_HSE_KDF_PRF_HASH                 HSE_KDF_PRF_HASH
+#define WC_HSE_KDF_PRF_HMAC                 HSE_KDF_PRF_HMAC
+#define WC_HSE_KDF_SHA2_224                 HSE_KDF_SHA2_224
+#define WC_HSE_KDF_SHA2_256                 HSE_KDF_SHA2_256
+#define WC_HSE_KDF_SHA2_384                 HSE_KDF_SHA2_384
+#define WC_HSE_KDF_SHA2_512                 HSE_KDF_SHA2_512
+
+#define WC_HSE_KDF_MIN_KEY_MAT_LEN          16U
+#define WC_HSE_KDF_MAX_INFO_LEN             256U
+#ifndef WC_HSE_KDF_HMAC_MIN_LEN
+    #define WC_HSE_KDF_HMAC_MIN_LEN         16U
+#endif
+#ifndef WC_HSE_KDF_HMAC_MAX_LEN
+    #define WC_HSE_KDF_HMAC_MAX_LEN         128U
+#endif
+#if ((WC_HSE_KDF_HMAC_MIN_LEN) < 1) || \
+    ((WC_HSE_KDF_HMAC_MIN_LEN) > (WC_HSE_KDF_HMAC_MAX_LEN)) || \
+    ((WC_HSE_KDF_HMAC_MAX_LEN) > 8191U)
+    #error "WC_HSE_KDF_HMAC_MIN_LEN/MAX_LEN must satisfy 1 <= MIN <= MAX <= 8191"
+#endif
+
+typedef hseKdfCommonParams_t wc_hseKdfCommonParams_t;
+
+#if defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC)
+/* HSE Key Derivation HAL (direct key-handle APIs; WC_HSE_PUBLIC):
+ * - *_ex functions run on a caller-owned (muInstance, requestedCh) acquired
+ *   via wc_MU_AcquireChannel() and take an optional heap hint (must stay live
+ *   until channel reclaim after TIMEOUT); non-_ex wrappers acquire and release
+ *   a channel on WC_HSE_MU_DEFAULT and require prior wc_HSE_TransportInit().
+ * - Handle catalogs (reserved top byte must be 0): Extract/Expand/OneStep
+ *   srcKeyHandle accepts ROM, RAM, or NVM and targetKeyHandle requires RAM
+ *   SHARED_SECRET; CopyKey srcKeyHandle requires RAM SHARED_SECRET and
+ *   CopyKey / ImportHmacKey targetKeyHandle accepts RAM or NVM. Valid
+ *   hashAlgo values: WC_HSE_KDF_SHA2_{224,256,384,512}.
+ * - wc_HSE_KdfExtract[_ex]: HSE_KDF_ALGO_EXTRACT_STEP (HMAC PRF) from
+ *   srcKeyHandle + optional salt into RAM SHARED_SECRET targetKeyHandle.
+ * - wc_HSE_KdfHkdfExpand[_ex]: HSE_KDF_ALGO_HKDF_EXPAND (RFC 5869) from PRK
+ *   srcKeyHandle + optional info (<= 256 B) with 16 <= keyMatLen <=
+ *   min(UINT16_MAX, 255 * HashLen) into RAM SHARED_SECRET target.
+ * - wc_HSE_KdfSp800_56cOneStep[_ex]: HSE_KDF_ALGO_SP800_56C_ONE_STEP (HASH
+ *   PRF, ISO 15118-2 ConcatKDF) from srcKeyHandle + fixedInfo (<= 256 B) with
+ *   keyMatLen >= 16 into RAM SHARED_SECRET targetKeyHandle.
+ * - wc_HSE_KeyDeriveCopyKey[_ex]: HSE_SRV_ID_KEY_DERIVE_COPY extracting
+ *   keyBitLen (>= 128, multiple of 8) bits at startOffset (multiple of 4)
+ *   from a RAM SHARED_SECRET slot into RAM/NVM targetKeyHandle (keyType such
+ *   as AES/HMAC/SHARED_SECRET and keyFlags are forwarded directly to HSE
+ *   firmware for validation).
+ * - wc_HSE_ImportHmacKey[_ex]: imports raw HMAC/derivation key (length within
+ *   WC_HSE_KDF_HMAC_MIN_LEN..WC_HSE_KDF_HMAC_MAX_LEN, default 16..128 B) into
+ *   a RAM/NVM HSE_KEY_TYPE_HMAC slot (keyFlags forwarded to HSE firmware for
+ *   validation; erases existing slot first).
+ * - Returns WC_HSE_SRV_RSP_OK, INVALID_PARAM (bad args/MU/ch/alloc), TIMEOUT
+ *   (descriptor/bounce buffer quarantined until reclaim), HSE service rsp, or
+ *   wrapper GENERAL_ERROR / (uint32_t)acqRet. */
+WC_HSE_API uint32_t wc_HSE_KdfExtract_ex(uint8_t muInstance,
+                                         int8_t requestedCh,
+                                         wc_hseKeyHandle_t srcKeyHandle,
+                                         wc_hseKeyHandle_t targetKeyHandle,
+                                         uint8_t hashAlgo,
+                                         const uint8_t* pSalt,
+                                         uint32_t saltLen, void* heap);
+WC_HSE_API uint32_t wc_HSE_KdfExtract(wc_hseKeyHandle_t srcKeyHandle,
+                                      wc_hseKeyHandle_t targetKeyHandle,
+                                      uint8_t hashAlgo,
+                                      const uint8_t* pSalt, uint32_t saltLen);
+
+WC_HSE_API uint32_t wc_HSE_KdfHkdfExpand_ex(uint8_t muInstance,
+                                            int8_t requestedCh,
+                                            wc_hseKeyHandle_t srcKeyHandle,
+                                            wc_hseKeyHandle_t targetKeyHandle,
+                                            uint8_t hashAlgo,
+                                            const uint8_t* pInfo,
+                                            uint32_t infoLen,
+                                            uint16_t keyMatLen, void* heap);
+WC_HSE_API uint32_t wc_HSE_KdfHkdfExpand(wc_hseKeyHandle_t srcKeyHandle,
+                                         wc_hseKeyHandle_t targetKeyHandle,
+                                         uint8_t hashAlgo,
+                                         const uint8_t* pInfo,
+                                         uint32_t infoLen,
+                                         uint16_t keyMatLen);
+
+WC_HSE_API uint32_t wc_HSE_KdfSp800_56cOneStep_ex(
+    uint8_t muInstance, int8_t requestedCh, wc_hseKeyHandle_t srcKeyHandle,
+    wc_hseKeyHandle_t targetKeyHandle, uint8_t hashAlgo,
+    const uint8_t* pFixedInfo, uint32_t fixedInfoLen, uint16_t keyMatLen,
+    void* heap);
+WC_HSE_API uint32_t wc_HSE_KdfSp800_56cOneStep(
+    wc_hseKeyHandle_t srcKeyHandle, wc_hseKeyHandle_t targetKeyHandle,
+    uint8_t hashAlgo, const uint8_t* pFixedInfo, uint32_t fixedInfoLen,
+    uint16_t keyMatLen);
+
+WC_HSE_API uint32_t wc_HSE_KeyDeriveCopyKey_ex(
+    uint8_t muInstance, int8_t requestedCh, wc_hseKeyHandle_t srcKeyHandle,
+    uint16_t startOffset, wc_hseKeyHandle_t targetKeyHandle, uint8_t keyType,
+    uint16_t keyBitLen, uint16_t keyFlags, void* heap);
+WC_HSE_API uint32_t wc_HSE_KeyDeriveCopyKey(wc_hseKeyHandle_t srcKeyHandle,
+                                            uint16_t startOffset,
+                                            wc_hseKeyHandle_t targetKeyHandle,
+                                            uint8_t keyType,
+                                            uint16_t keyBitLen,
+                                            uint16_t keyFlags);
+
+WC_HSE_API uint32_t wc_HSE_ImportHmacKey_ex(uint8_t muInstance,
+                                            int8_t requestedCh,
+                                            wc_hseKeyHandle_t keyHandle,
+                                            const uint8_t* pKey,
+                                            uint32_t keyLen,
+                                            uint16_t keyFlags, void* heap);
+WC_HSE_API uint32_t wc_HSE_ImportHmacKey(wc_hseKeyHandle_t keyHandle,
+                                         const uint8_t* pKey, uint32_t keyLen,
+                                         uint16_t keyFlags);
+#endif /* BUILDING_WOLFSSL || WC_HSE_PUBLIC */
+#endif /* WOLFSSL_S32K3_KDF */
+
+#if defined(WOLFSSL_S32K3_KEYSTORE) && defined(WOLF_CRYPTO_CB_KEYSTORE)
+/* Optional scratch RAM HSE_KEY_TYPE_SHARED_SECRET handles passed via ctx to
+ * wc_KeyStore_Derive() / wc_KeyStore_DeriveKdf() when deriving into a
+ * non-shared-secret slot (e.g. AES/CMAC/HMAC) or running two-step HKDF
+ * (Extract + Expand) in a single call. Each required scratch handle must be a
+ * valid RAM SHARED_SECRET slot distinct from src, dst, and the other scratch
+ * handle. Scratch slots are erased before returning on normal completion; if
+ * derivation or cleanup fails or times out (WC_TIMEOUT_E to KeyStore callers;
+ * an OKM erase timeout skips PRK erase), one or both scratch slots may retain
+ * key material -- after any timeout wait for wc_HSE_ReclaimAbandoned() == 0
+ * before erasing or reusing scratch slots. MT callers must pass distinct
+ * per-call handles or serialize access. */
+typedef struct {
+    wc_hseKeyHandle_t prkScratchHandle; /* RAM SHARED_SECRET for HKDF PRK */
+    wc_hseKeyHandle_t okmScratchHandle; /* RAM SHARED_SECRET before CopyKey */
+} wc_HSE_KdfCtx_t;
+
+#ifndef WC_HSE_KDF_SCRATCH_PRK_HANDLE
+    #define WC_HSE_KDF_SCRATCH_PRK_HANDLE   WC_HSE_INVALID_KEY_HANDLE
+#endif
+#ifndef WC_HSE_KDF_SCRATCH_OKM_HANDLE
+    #define WC_HSE_KDF_SCRATCH_OKM_HANDLE   WC_HSE_INVALID_KEY_HANDLE
+#endif
+#endif /* WOLFSSL_S32K3_KEYSTORE && WOLF_CRYPTO_CB_KEYSTORE */
 
 #ifdef __cplusplus
 }

@@ -217,6 +217,8 @@ S32K3_HSE_DIST_FILES = \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_ecdh.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_hash.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_hash_api.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_kdf.c \
+              wolfcrypt/src/port/nxp/s32k3_hse/hse_kdf_api.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_keystore.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_keystore_api.c \
               wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c \

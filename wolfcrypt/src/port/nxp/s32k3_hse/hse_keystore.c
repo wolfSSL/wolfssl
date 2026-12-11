@@ -36,6 +36,7 @@
 
 #if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
     defined(WOLFSSL_S32K3_KEYSTORE) || defined(WOLFSSL_S32K3_ECC) || \
+    defined(WOLFSSL_S32K3_KDF) || \
     (!defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA))
 
 /* =============================================================================
@@ -67,9 +68,12 @@
 static int      wc_HSE_KeySelectDmaPath(int canZeroCopy, int mode);
 #endif /* WC_HSE_ZERO_COPY_ENABLED */
 
-#if defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_S32K3_AES) && \
-    (defined(WOLF_CRYPTO_CB_SETKEY) || \
-     (defined(WOLF_CRYPTO_CB_KEYSTORE) && defined(WOLFSSL_S32K3_KEYSTORE)))
+#if defined(WOLF_CRYPTO_CB) && \
+    ((defined(WOLFSSL_S32K3_AES) && defined(WOLF_CRYPTO_CB_SETKEY)) || \
+     (defined(WOLF_CRYPTO_CB_KEYSTORE) && \
+      defined(WOLFSSL_S32K3_KEYSTORE) && \
+      (defined(WOLFSSL_S32K3_AES) || \
+       defined(WOLFSSL_S32K3_KDF))))
 static int      wc_HSE_ResolveAndImport(
                     uint8_t mu, wc_hseKeyHandle_t handle, uint8_t hseKeyType,
                     uint16_t keyFlags, const byte* key, word32 keySz,
@@ -78,15 +82,77 @@ static int      wc_HSE_ResolveAndImport(
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_KEYSTORE) && \
     defined(WOLFSSL_S32K3_KEYSTORE)
-#ifdef WOLFSSL_S32K3_AES
+#if defined(WOLFSSL_S32K3_AES) || \
+    defined(WOLFSSL_S32K3_KDF)
 #define WC_HSE_KS_SUPPORTED_ATTRS \
-    (WC_KEYSTORE_ATTR_EXPORTABLE | WC_KEYSTORE_ATTR_PERSISTENT)
+    (WC_KEYSTORE_ATTR_EXPORTABLE | WC_KEYSTORE_ATTR_PERSISTENT | \
+     WC_KEYSTORE_ATTR_ENCRYPT | WC_KEYSTORE_ATTR_DECRYPT)
 
 static WC_NO_INLINE int wc_HSE_KsRunImportPlainCb(const wc_CryptoInfo* info);
 #endif
 static word32   wc_HSE_KsMapKeyType(const wc_hseKeyInfo_t* keyInfo);
 static WC_NO_INLINE int wc_HSE_KsRunDeleteCb(const wc_CryptoInfo* info);
 static WC_NO_INLINE int wc_HSE_KsRunGetInfoCb(const wc_CryptoInfo* info);
+#ifdef WOLFSSL_S32K3_KDF
+#define WC_HSE_KS_MIN_KEY_LEN           16U
+#define WC_HSE_KS_MAX_KEY_LEN           (UINT16_MAX / WC_HSE_BITS_PER_BYTE)
+#define WC_HSE_KS_HKDF_MAX_BLOCKS       255U
+#define WC_HSE_KS_AES_128_SZ            16U
+#define WC_HSE_KS_AES_192_SZ            24U
+#define WC_HSE_KS_AES_256_SZ            32U
+#define WC_HSE_KS_SHA224_SZ             28U
+#define WC_HSE_KS_SHA256_SZ             32U
+#define WC_HSE_KS_SHA384_SZ             48U
+#define WC_HSE_KS_SHA512_SZ             64U
+
+static int      wc_HSE_KsValidTargetSz(uint8_t hseKeyType, word32 keySz);
+
+typedef struct {
+    wc_hseKeyHandle_t srcHandle;
+    wc_hseKeyHandle_t dstHandle;
+    wc_hseKeyHandle_t prkScratch;
+    wc_hseKeyHandle_t okmScratch;
+    wc_hseKeyHandle_t deriveDst;
+    uint8_t           mu;
+    uint8_t           hseHash;
+    uint8_t           hseKeyType;
+    uint16_t          hseFlags;
+    word32            kdfType;
+    word32            keySz;
+    int               needCopy;
+} wc_HSE_KsDerivePlan_t;
+
+static int      wc_HSE_KsParseKeyPair(
+                    const byte* srcRef, word32 srcRefSz,
+                    const byte* dstRef, word32 dstRefSz,
+                    wc_hseKeyHandle_t* outSrc, wc_hseKeyHandle_t* outDst,
+                    uint8_t* outMu);
+static int      wc_HSE_KsIsSupportedKdf(word32 kdfType);
+static int      wc_HSE_KsMapHashType(
+                    int wcHashType, uint8_t* outHseHash, word32* outDigestSz);
+static int      wc_HSE_KsMapKeyTypeAndFlags(
+                    word32 wcKeyType, word32 wcAttrs, const byte* dstRef,
+                    word32 dstRefSz, uint8_t* outHseKeyType,
+                    uint16_t* outHseFlags);
+static void     wc_HSE_KsResolveScratch(
+                    const void* ctx, wc_hseKeyHandle_t* outPrk,
+                    wc_hseKeyHandle_t* outOkm);
+static int      wc_HSE_KsCheckDeriveInputs(
+                    const wc_CryptoInfo* info,
+                    const wc_HSE_KsDerivePlan_t* plan);
+static int      wc_HSE_KsValidateDerive(
+                    const wc_CryptoInfo* info, wc_HSE_KsDerivePlan_t* plan);
+static uint32_t wc_HSE_KsExecDerive(
+                    const wc_CryptoInfo* info,
+                    const wc_HSE_KsDerivePlan_t* plan, int8_t channel,
+                    int* erasePrk, int* eraseOkm);
+static uint32_t wc_HSE_KsEraseScratch(
+                    uint8_t mu, int8_t channel,
+                    const wc_HSE_KsDerivePlan_t* plan, int erasePrk,
+                    int eraseOkm);
+static WC_NO_INLINE int wc_HSE_KsRunCopyCb(const wc_CryptoInfo* info);
+static WC_NO_INLINE int wc_HSE_KsRunDeriveCb(const wc_CryptoInfo* info);
+#endif /* WOLFSSL_S32K3_KDF */
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_KEYSTORE && WOLFSSL_S32K3_KEYSTORE */
 
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY) && \
@@ -723,9 +789,17 @@ int wc_S32K3_CryptoCb_KeyStore(wc_CryptoInfo* info)
     }
 
     switch (info->keystore.type) {
-#ifdef WOLFSSL_S32K3_AES
+#if defined(WOLFSSL_S32K3_AES) || \
+    defined(WOLFSSL_S32K3_KDF)
         case WC_KEYSTORE_IMPORT_PLAIN:
             return wc_HSE_KsRunImportPlainCb(info);
+#endif
+#ifdef WOLFSSL_S32K3_KDF
+        case WC_KEYSTORE_DERIVE:
+        case WC_KEYSTORE_DERIVE_KDF:
+            return wc_HSE_KsRunDeriveCb(info);
+        case WC_KEYSTORE_COPY:
+            return wc_HSE_KsRunCopyCb(info);
 #endif
         case WC_KEYSTORE_DELETE:
             return wc_HSE_KsRunDeleteCb(info);
@@ -736,7 +810,21 @@ int wc_S32K3_CryptoCb_KeyStore(wc_CryptoInfo* info)
     }
 }
 
-#ifdef WOLFSSL_S32K3_AES
+#ifdef WOLFSSL_S32K3_KDF
+static int wc_HSE_KsValidTargetSz(uint8_t hseKeyType, word32 keySz)
+{
+    if (hseKeyType == WC_HSE_KEY_TYPE_AES) {
+        return (keySz == WC_HSE_KS_AES_128_SZ ||
+                keySz == WC_HSE_KS_AES_192_SZ ||
+                keySz == WC_HSE_KS_AES_256_SZ);
+    }
+    return (keySz >= WC_HSE_KS_MIN_KEY_LEN &&
+            keySz <= WC_HSE_KS_MAX_KEY_LEN);
+}
+#endif
+
+#if defined(WOLFSSL_S32K3_AES) || \
+    defined(WOLFSSL_S32K3_KDF)
 static WC_NO_INLINE int wc_HSE_KsRunImportPlainCb(const wc_CryptoInfo* info)
 {
     wc_hseKeyHandle_t handle;
@@ -744,11 +832,13 @@ static WC_NO_INLINE int wc_HSE_KsRunImportPlainCb(const wc_CryptoInfo* info)
     uint8_t           hseKeyType;
     word32            attrs = info->keystore.op.importPlain.attrs;
     uint16_t          keyFlags = 0U;
+    uint16_t          defaultUsage = 0U;
     uint16_t          usageMask = WC_HSE_KF_USAGE_ENCRYPT |
                                   WC_HSE_KF_USAGE_DECRYPT |
                                   WC_HSE_KF_USAGE_SIGN |
                                   WC_HSE_KF_USAGE_VERIFY |
-                                  WC_HSE_KF_USAGE_EXCHANGE;
+                                  WC_HSE_KF_USAGE_EXCHANGE |
+                                  WC_HSE_KF_USAGE_DERIVE;
 
     if (wc_HSE_KeyParseRef(info->keystore.op.importPlain.keyRef,
                            info->keystore.op.importPlain.keyRefSz,
@@ -757,14 +847,34 @@ static WC_NO_INLINE int wc_HSE_KsRunImportPlainCb(const wc_CryptoInfo* info)
     }
 
     switch (info->keystore.op.importPlain.keyType) {
+#ifdef WOLFSSL_S32K3_AES
         case WC_KEYSTORE_KEY_AES:
             hseKeyType = WC_HSE_KEY_TYPE_AES;
+            defaultUsage = WC_HSE_KF_USAGE_ENCRYPT | WC_HSE_KF_USAGE_DECRYPT;
             break;
+        case WC_KEYSTORE_KEY_CMAC:
+            hseKeyType = WC_HSE_KEY_TYPE_AES;
+            defaultUsage = WC_HSE_KF_USAGE_SIGN | WC_HSE_KF_USAGE_VERIFY;
+            break;
+#endif
+#ifdef WOLFSSL_S32K3_KDF
+        case WC_KEYSTORE_KEY_HMAC:
+            hseKeyType = WC_HSE_KEY_TYPE_HMAC;
+            defaultUsage = WC_HSE_KF_USAGE_SIGN | WC_HSE_KF_USAGE_VERIFY;
+            break;
+        case WC_KEYSTORE_KEY_DERIVE:
+            hseKeyType = WC_HSE_KEY_TYPE_HMAC;
+            defaultUsage = WC_HSE_KF_USAGE_DERIVE;
+            break;
+#endif
         default:
             return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     }
 
-    if ((attrs & ~(word32)WC_HSE_KS_SUPPORTED_ATTRS) != 0U) {
+    if ((attrs & ~(word32)WC_HSE_KS_SUPPORTED_ATTRS) != 0U ||
+        (info->keystore.op.importPlain.keyType != WC_KEYSTORE_KEY_AES &&
+         (attrs & (WC_KEYSTORE_ATTR_ENCRYPT |
+                   WC_KEYSTORE_ATTR_DECRYPT)) != 0U)) {
         return BAD_FUNC_ARG;
     }
     if ((attrs & WC_KEYSTORE_ATTR_PERSISTENT) != 0U &&
@@ -772,12 +882,18 @@ static WC_NO_INLINE int wc_HSE_KsRunImportPlainCb(const wc_CryptoInfo* info)
         return BAD_FUNC_ARG;
     }
     /* Union 7-byte HSE keyRef flags (bytes 4..5) with generic KeyStore attrs;
-     * fall back to ENCRYPT|DECRYPT only when no usage bit was supplied. */
+     * fall back to per-type default usage only when no usage bit is supplied. */
     if (info->keystore.op.importPlain.keyRefSz == (word32)WC_HSE_ID_MIN_LEN) {
         keyFlags = wc_HSE_IdGetFlags(info->keystore.op.importPlain.keyRef);
     }
+    if ((attrs & WC_KEYSTORE_ATTR_ENCRYPT) != 0U) {
+        keyFlags |= WC_HSE_KF_USAGE_ENCRYPT;
+    }
+    if ((attrs & WC_KEYSTORE_ATTR_DECRYPT) != 0U) {
+        keyFlags |= WC_HSE_KF_USAGE_DECRYPT;
+    }
     if ((keyFlags & usageMask) == 0U) {
-        keyFlags |= WC_HSE_KF_USAGE_ENCRYPT | WC_HSE_KF_USAGE_DECRYPT;
+        keyFlags |= defaultUsage;
     }
     if ((attrs & WC_KEYSTORE_ATTR_EXPORTABLE) != 0U) {
         keyFlags |= WC_HSE_KF_ACCESS_EXPORTABLE;
@@ -787,7 +903,7 @@ static WC_NO_INLINE int wc_HSE_KsRunImportPlainCb(const wc_CryptoInfo* info)
                                    info->keystore.op.importPlain.key,
                                    info->keystore.op.importPlain.keySz, NULL);
 }
-#endif /* WOLFSSL_S32K3_AES */
+#endif /* WOLFSSL_S32K3_AES || WOLFSSL_S32K3_KDF */
 
 static WC_NO_INLINE int wc_HSE_KsRunDeleteCb(const wc_CryptoInfo* info)
 {
@@ -815,7 +931,20 @@ static word32 wc_HSE_KsMapKeyType(const wc_hseKeyInfo_t* keyInfo)
 {
     switch (keyInfo->keyType) {
         case WC_HSE_KEY_TYPE_AES:
+            if ((keyInfo->keyFlags &
+                 (WC_HSE_KF_USAGE_SIGN | WC_HSE_KF_USAGE_VERIFY)) != 0U &&
+                (keyInfo->keyFlags &
+                 (WC_HSE_KF_USAGE_ENCRYPT | WC_HSE_KF_USAGE_DECRYPT)) == 0U) {
+                return WC_KEYSTORE_KEY_CMAC;
+            }
             return WC_KEYSTORE_KEY_AES;
+        case WC_HSE_KEY_TYPE_HMAC:
+            if ((keyInfo->keyFlags & WC_HSE_KF_USAGE_DERIVE) != 0U) {
+                return WC_KEYSTORE_KEY_DERIVE;
+            }
+            return WC_KEYSTORE_KEY_HMAC;
+        case WC_HSE_KEY_TYPE_SHARED_SECRET:
+            return WC_KEYSTORE_KEY_DERIVE;
 #if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
         case WC_HSE_KEY_TYPE_ECC_PAIR:
         case WC_HSE_KEY_TYPE_ECC_PUB:
@@ -890,6 +1019,12 @@ static WC_NO_INLINE int wc_HSE_KsRunGetInfoCb(const wc_CryptoInfo* info)
     if (WC_HSE_KEY_HANDLE_CATALOG(handle) == WC_HSE_KEY_CATALOG_ID_NVM) {
         wcAttrs |= WC_KEYSTORE_ATTR_PERSISTENT;
     }
+    if ((keyInfo.keyFlags & WC_HSE_KF_USAGE_ENCRYPT) != 0U) {
+        wcAttrs |= WC_KEYSTORE_ATTR_ENCRYPT;
+    }
+    if ((keyInfo.keyFlags & WC_HSE_KF_USAGE_DECRYPT) != 0U) {
+        wcAttrs |= WC_KEYSTORE_ATTR_DECRYPT;
+    }
 
     if (info->keystore.op.getInfo.keyType != NULL) {
         *info->keystore.op.getInfo.keyType = wcType;
@@ -902,6 +1037,419 @@ static WC_NO_INLINE int wc_HSE_KsRunGetInfoCb(const wc_CryptoInfo* info)
     }
     return 0;
 }
+
+#ifdef WOLFSSL_S32K3_KDF
+static int wc_HSE_KsParseKeyPair(const byte* srcRef, word32 srcRefSz,
+                                 const byte* dstRef, word32 dstRefSz,
+                                 wc_hseKeyHandle_t* outSrc,
+                                 wc_hseKeyHandle_t* outDst, uint8_t* outMu)
+{
+    uint8_t srcMu = WC_HSE_MU_DEFAULT;
+    uint8_t dstMu = WC_HSE_MU_DEFAULT;
+
+    if (wc_HSE_KeyParseRef(srcRef, srcRefSz, outSrc, &srcMu, NULL) != 0 ||
+        wc_HSE_KeyParseRef(dstRef, dstRefSz, outDst, &dstMu, NULL) != 0) {
+        return BAD_FUNC_ARG;
+    }
+    if (srcMu != dstMu) {
+        return BAD_FUNC_ARG;
+    }
+    *outMu = srcMu;
+    return 0;
+}
+
+static int wc_HSE_KsIsSupportedKdf(word32 kdfType)
+{
+    switch (kdfType) {
+        case WC_KDF_TYPE_HKDF_EXTRACT:
+        case WC_KDF_TYPE_HKDF_EXPAND:
+        case WC_KDF_TYPE_HKDF:
+        case WC_KDF_TYPE_ONESTEP_HASH:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static int wc_HSE_KsMapHashType(int wcHashType, uint8_t* outHseHash,
+                                word32* outDigestSz)
+{
+    switch (wcHashType) {
+        case WC_HASH_TYPE_SHA224:
+            *outHseHash = WC_HSE_KDF_SHA2_224;
+            *outDigestSz = WC_HSE_KS_SHA224_SZ;
+            return 0;
+        case WC_HASH_TYPE_NONE:
+        case WC_HASH_TYPE_SHA256:
+            *outHseHash = WC_HSE_KDF_SHA2_256;
+            *outDigestSz = WC_HSE_KS_SHA256_SZ;
+            return 0;
+        case WC_HASH_TYPE_SHA384:
+            *outHseHash = WC_HSE_KDF_SHA2_384;
+            *outDigestSz = WC_HSE_KS_SHA384_SZ;
+            return 0;
+        case WC_HASH_TYPE_SHA512:
+            *outHseHash = WC_HSE_KDF_SHA2_512;
+            *outDigestSz = WC_HSE_KS_SHA512_SZ;
+            return 0;
+        default:
+            return BAD_FUNC_ARG;
+    }
+}
+
+static int wc_HSE_KsMapKeyTypeAndFlags(word32 wcKeyType, word32 wcAttrs,
+                                       const byte* dstRef, word32 dstRefSz,
+                                       uint8_t* outHseKeyType,
+                                       uint16_t* outHseFlags)
+{
+    uint16_t flags = 0U;
+    uint16_t defaultUsage = 0U;
+    uint16_t usageMask = WC_HSE_KF_USAGE_ENCRYPT |
+                         WC_HSE_KF_USAGE_DECRYPT |
+                         WC_HSE_KF_USAGE_SIGN |
+                         WC_HSE_KF_USAGE_VERIFY |
+                         WC_HSE_KF_USAGE_EXCHANGE |
+                         WC_HSE_KF_USAGE_DERIVE;
+
+    if ((wcAttrs & ~(word32)WC_HSE_KS_SUPPORTED_ATTRS) != 0U ||
+        (wcKeyType != WC_KEYSTORE_KEY_AES &&
+         (wcAttrs & (WC_KEYSTORE_ATTR_ENCRYPT |
+                     WC_KEYSTORE_ATTR_DECRYPT)) != 0U)) {
+        return BAD_FUNC_ARG;
+    }
+
+    switch (wcKeyType) {
+        case WC_KEYSTORE_KEY_AES:
+            *outHseKeyType = WC_HSE_KEY_TYPE_AES;
+            defaultUsage = WC_HSE_KF_USAGE_ENCRYPT | WC_HSE_KF_USAGE_DECRYPT;
+            break;
+        case WC_KEYSTORE_KEY_CMAC:
+            *outHseKeyType = WC_HSE_KEY_TYPE_AES;
+            defaultUsage = WC_HSE_KF_USAGE_SIGN | WC_HSE_KF_USAGE_VERIFY;
+            break;
+        case WC_KEYSTORE_KEY_HMAC:
+            *outHseKeyType = WC_HSE_KEY_TYPE_HMAC;
+            defaultUsage = WC_HSE_KF_USAGE_SIGN | WC_HSE_KF_USAGE_VERIFY;
+            break;
+        case WC_KEYSTORE_KEY_DERIVE:
+            *outHseKeyType = WC_HSE_KEY_TYPE_SHARED_SECRET;
+            defaultUsage = WC_HSE_KF_USAGE_DERIVE;
+            break;
+        default:
+            return BAD_FUNC_ARG;
+    }
+
+    /* Union 7-byte HSE destination keyRef flags (bytes 4..5) with generic
+     * KeyStore attrs; fall back to per-type default usage only when no usage
+     * bit is supplied (matching ImportPlain). */
+    if (dstRef != NULL && dstRefSz == (word32)WC_HSE_ID_MIN_LEN) {
+        flags = wc_HSE_IdGetFlags(dstRef);
+    }
+    if ((wcAttrs & WC_KEYSTORE_ATTR_ENCRYPT) != 0U) {
+        flags |= WC_HSE_KF_USAGE_ENCRYPT;
+    }
+    if ((wcAttrs & WC_KEYSTORE_ATTR_DECRYPT) != 0U) {
+        flags |= WC_HSE_KF_USAGE_DECRYPT;
+    }
+    if ((flags & usageMask) == 0U) {
+        flags |= defaultUsage;
+    }
+    if ((wcAttrs & WC_KEYSTORE_ATTR_EXPORTABLE) != 0U) {
+        flags |= WC_HSE_KF_ACCESS_EXPORTABLE;
+    }
+
+    *outHseFlags = flags;
+    return 0;
+}
+
+static void wc_HSE_KsResolveScratch(const void* ctx,
+                                    wc_hseKeyHandle_t* outPrk,
+                                    wc_hseKeyHandle_t* outOkm)
+{
+    if (ctx != NULL) {
+        const wc_HSE_KdfCtx_t* kctx = (const wc_HSE_KdfCtx_t*)ctx;
+        *outPrk = kctx->prkScratchHandle;
+        *outOkm = kctx->okmScratchHandle;
+    }
+    else {
+        *outPrk = WC_HSE_KDF_SCRATCH_PRK_HANDLE;
+        *outOkm = WC_HSE_KDF_SCRATCH_OKM_HANDLE;
+    }
+    return;
+}
+
+static int wc_HSE_KsCheckDeriveInputs(const wc_CryptoInfo* info,
+                                      const wc_HSE_KsDerivePlan_t* plan)
+{
+    const byte* salt = info->keystore.op.derive.salt;
+    word32      saltSz = info->keystore.op.derive.saltSz;
+    const byte* deriv = info->keystore.op.derive.deriv;
+    word32      derivSz = info->keystore.op.derive.derivSz;
+
+    if ((salt == NULL && saltSz > 0U) || (deriv == NULL && derivSz > 0U)) {
+        return BAD_FUNC_ARG;
+    }
+    switch (plan->kdfType) {
+        case WC_KDF_TYPE_HKDF_EXTRACT:
+            if (plan->needCopy || derivSz > 0U) {
+                return BAD_FUNC_ARG;
+            }
+            return 0;
+        case WC_KDF_TYPE_HKDF:
+            if (derivSz > WC_HSE_KDF_MAX_INFO_LEN ||
+                WC_HSE_IS_NON_RAM_HANDLE(plan->prkScratch) ||
+                plan->prkScratch == plan->srcHandle ||
+                plan->prkScratch == plan->dstHandle ||
+                plan->prkScratch == plan->deriveDst) {
+                return BAD_FUNC_ARG;
+            }
+            return 0;
+        default:
+            if (saltSz > 0U || derivSz > WC_HSE_KDF_MAX_INFO_LEN) {
+                return BAD_FUNC_ARG;
+            }
+            return 0;
+    }
+}
+
+static int wc_HSE_KsValidateDerive(const wc_CryptoInfo* info,
+                                   wc_HSE_KsDerivePlan_t* plan)
+{
+    word32 hashDigestSz = 0U;
+
+    XMEMSET(plan, 0, sizeof(*plan));
+    plan->kdfType = info->keystore.op.derive.kdfType;
+    if (!wc_HSE_KsIsSupportedKdf(plan->kdfType)) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+    if (wc_HSE_KsParseKeyPair(info->keystore.op.derive.srcKeyRef,
+                              info->keystore.op.derive.srcKeyRefSz,
+                              info->keystore.op.derive.keyRef,
+                              info->keystore.op.derive.keyRefSz,
+                              &plan->srcHandle, &plan->dstHandle,
+                              &plan->mu) != 0) {
+        return BAD_FUNC_ARG;
+    }
+    if (wc_HSE_KsMapHashType(info->keystore.op.derive.hashType,
+                             &plan->hseHash, &hashDigestSz) != 0 ||
+        wc_HSE_KsMapKeyTypeAndFlags(info->keystore.op.derive.keyType,
+                                    info->keystore.op.derive.attrs,
+                                    info->keystore.op.derive.keyRef,
+                                    info->keystore.op.derive.keyRefSz,
+                                    &plan->hseKeyType, &plan->hseFlags) != 0) {
+        return BAD_FUNC_ARG;
+    }
+    if ((info->keystore.op.derive.attrs & WC_KEYSTORE_ATTR_PERSISTENT) != 0U &&
+        WC_HSE_KEY_HANDLE_CATALOG(plan->dstHandle) !=
+            WC_HSE_KEY_CATALOG_ID_NVM) {
+        return BAD_FUNC_ARG;
+    }
+
+    plan->keySz = info->keystore.op.derive.keySz;
+    plan->needCopy = (info->keystore.op.derive.keyType !=
+                      WC_KEYSTORE_KEY_DERIVE);
+    if (!plan->needCopy &&
+        (info->keystore.op.derive.attrs != 0U ||
+         plan->hseFlags != WC_HSE_KF_USAGE_DERIVE)) {
+        return BAD_FUNC_ARG;
+    }
+    plan->prkScratch = WC_HSE_INVALID_KEY_HANDLE;
+    plan->okmScratch = WC_HSE_INVALID_KEY_HANDLE;
+    if (plan->needCopy || plan->kdfType == WC_KDF_TYPE_HKDF) {
+        wc_HSE_KsResolveScratch(info->keystore.ctx, &plan->prkScratch,
+                                &plan->okmScratch);
+    }
+
+    if (plan->kdfType == WC_KDF_TYPE_HKDF_EXTRACT &&
+        plan->keySz != 0U && plan->keySz != hashDigestSz) {
+        return BAD_FUNC_ARG;
+    }
+    if (plan->kdfType != WC_KDF_TYPE_HKDF_EXTRACT &&
+        !wc_HSE_KsValidTargetSz(plan->hseKeyType, plan->keySz)) {
+        return BAD_FUNC_ARG;
+    }
+    if ((plan->kdfType == WC_KDF_TYPE_HKDF_EXPAND ||
+         plan->kdfType == WC_KDF_TYPE_HKDF) &&
+        plan->keySz > (WC_HSE_KS_HKDF_MAX_BLOCKS * hashDigestSz)) {
+        return BAD_FUNC_ARG;
+    }
+    if (plan->needCopy &&
+        (WC_HSE_IS_NON_WRITABLE_HANDLE(plan->dstHandle) ||
+         WC_HSE_IS_NON_RAM_HANDLE(plan->okmScratch) ||
+         plan->okmScratch == plan->srcHandle ||
+         plan->okmScratch == plan->dstHandle)) {
+        return BAD_FUNC_ARG;
+    }
+    if (!plan->needCopy && WC_HSE_IS_NON_RAM_HANDLE(plan->dstHandle)) {
+        return BAD_FUNC_ARG;
+    }
+    if (plan->needCopy) {
+        plan->deriveDst = plan->okmScratch;
+    }
+    else {
+        plan->deriveDst = plan->dstHandle;
+    }
+
+    return wc_HSE_KsCheckDeriveInputs(info, plan);
+}
+
+static uint32_t wc_HSE_KsExecDerive(const wc_CryptoInfo* info,
+                                    const wc_HSE_KsDerivePlan_t* plan,
+                                    int8_t channel, int* erasePrk,
+                                    int* eraseOkm)
+{
+    uint32_t rsp = WC_HSE_SRV_RSP_GENERAL_ERROR;
+
+    switch (plan->kdfType) {
+        case WC_KDF_TYPE_HKDF_EXTRACT:
+            rsp = wc_HSE_KdfExtract_ex(
+                plan->mu, channel, plan->srcHandle, plan->deriveDst,
+                plan->hseHash, info->keystore.op.derive.salt,
+                info->keystore.op.derive.saltSz, NULL);
+            break;
+        case WC_KDF_TYPE_HKDF_EXPAND:
+            rsp = wc_HSE_KdfHkdfExpand_ex(
+                plan->mu, channel, plan->srcHandle, plan->deriveDst,
+                plan->hseHash, info->keystore.op.derive.deriv,
+                info->keystore.op.derive.derivSz, (uint16_t)plan->keySz, NULL);
+            break;
+        case WC_KDF_TYPE_HKDF:
+            rsp = wc_HSE_KdfExtract_ex(
+                plan->mu, channel, plan->srcHandle, plan->prkScratch,
+                plan->hseHash, info->keystore.op.derive.salt,
+                info->keystore.op.derive.saltSz, NULL);
+            if (rsp == WC_HSE_SRV_RSP_OK) {
+                *erasePrk = 1;
+                rsp = wc_HSE_KdfHkdfExpand_ex(
+                    plan->mu, channel, plan->prkScratch, plan->deriveDst,
+                    plan->hseHash, info->keystore.op.derive.deriv,
+                    info->keystore.op.derive.derivSz, (uint16_t)plan->keySz,
+                    NULL);
+            }
+            break;
+        default:
+            rsp = wc_HSE_KdfSp800_56cOneStep_ex(
+                plan->mu, channel, plan->srcHandle, plan->deriveDst,
+                plan->hseHash, info->keystore.op.derive.deriv,
+                info->keystore.op.derive.derivSz, (uint16_t)plan->keySz, NULL);
+            break;
+    }
+
+    if (plan->needCopy && rsp == WC_HSE_SRV_RSP_OK) {
+        *eraseOkm = 1;
+        rsp = wc_HSE_KeyDeriveCopyKey_ex(
+            plan->mu, channel, plan->deriveDst, 0U, plan->dstHandle,
+            plan->hseKeyType, (uint16_t)(plan->keySz * WC_HSE_BITS_PER_BYTE),
+            plan->hseFlags, NULL);
+    }
+    return rsp;
+}
+
+static uint32_t wc_HSE_KsEraseScratch(uint8_t mu, int8_t channel,
+                                      const wc_HSE_KsDerivePlan_t* plan,
+                                      int erasePrk, int eraseOkm)
+{
+    uint32_t eraseRsp = WC_HSE_SRV_RSP_OK;
+    uint32_t prkRsp;
+
+    if (eraseOkm) {
+        eraseRsp = wc_HSE_EraseKey_ex(mu, channel, plan->okmScratch, NULL);
+    }
+    if (eraseRsp == WC_HSE_SRV_RSP_TIMEOUT || !erasePrk) {
+        return eraseRsp;
+    }
+    prkRsp = wc_HSE_EraseKey_ex(mu, channel, plan->prkScratch, NULL);
+    if (prkRsp == WC_HSE_SRV_RSP_TIMEOUT || eraseRsp == WC_HSE_SRV_RSP_OK) {
+        return prkRsp;
+    }
+    return eraseRsp;
+}
+
+static WC_NO_INLINE int wc_HSE_KsRunCopyCb(const wc_CryptoInfo* info)
+{
+    wc_hseKeyHandle_t srcHandle;
+    wc_hseKeyHandle_t dstHandle;
+    uint8_t           mu = WC_HSE_MU_DEFAULT;
+    uint8_t           hseKeyType;
+    uint16_t          hseFlags;
+    int8_t            channel;
+    int               ret;
+    uint32_t          rsp;
+
+    if (wc_HSE_KsParseKeyPair(info->keystore.op.copy.srcKeyRef,
+                              info->keystore.op.copy.srcKeyRefSz,
+                              info->keystore.op.copy.keyRef,
+                              info->keystore.op.copy.keyRefSz,
+                              &srcHandle, &dstHandle, &mu) != 0) {
+        return BAD_FUNC_ARG;
+    }
+    if (WC_HSE_IS_NON_RAM_HANDLE(srcHandle) ||
+        WC_HSE_IS_NON_WRITABLE_HANDLE(dstHandle) ||
+        info->keystore.op.copy.startOffset > UINT16_MAX ||
+        (info->keystore.op.copy.startOffset &
+         WC_HSE_KDF_COPY_ALIGN_MASK) != 0U) {
+        return BAD_FUNC_ARG;
+    }
+    if (wc_HSE_KsMapKeyTypeAndFlags(info->keystore.op.copy.keyType,
+                                    info->keystore.op.copy.attrs,
+                                    info->keystore.op.copy.keyRef,
+                                    info->keystore.op.copy.keyRefSz,
+                                    &hseKeyType, &hseFlags) != 0 ||
+        !wc_HSE_KsValidTargetSz(hseKeyType, info->keystore.op.copy.keySz)) {
+        return BAD_FUNC_ARG;
+    }
+    if ((info->keystore.op.copy.attrs & WC_KEYSTORE_ATTR_PERSISTENT) != 0U &&
+        WC_HSE_KEY_HANDLE_CATALOG(dstHandle) != WC_HSE_KEY_CATALOG_ID_NVM) {
+        return BAD_FUNC_ARG;
+    }
+
+    ret = wc_MU_AcquireChannel(mu, WC_HSE_CHANNEL_ANY, &channel);
+    if (ret != 0) {
+        return ret;
+    }
+    rsp = wc_HSE_KeyDeriveCopyKey_ex(
+        mu, channel, srcHandle, (uint16_t)info->keystore.op.copy.startOffset,
+        dstHandle, hseKeyType,
+        (uint16_t)(info->keystore.op.copy.keySz * WC_HSE_BITS_PER_BYTE),
+        hseFlags, NULL);
+    wc_MU_ReleaseChannel(mu, channel);
+    return wc_HSE_MapRsp(rsp);
+}
+
+static WC_NO_INLINE int wc_HSE_KsRunDeriveCb(const wc_CryptoInfo* info)
+{
+    wc_HSE_KsDerivePlan_t plan;
+    int                   erasePrk = 0;
+    int                   eraseOkm = 0;
+    int8_t                channel;
+    int                   ret;
+    uint32_t              rsp;
+    uint32_t              eraseRsp;
+
+    ret = wc_HSE_KsValidateDerive(info, &plan);
+    if (ret != 0) {
+        return ret;
+    }
+    ret = wc_MU_AcquireChannel(plan.mu, WC_HSE_CHANNEL_ANY, &channel);
+    if (ret != 0) {
+        return ret;
+    }
+
+    rsp = wc_HSE_KsExecDerive(info, &plan, channel, &erasePrk, &eraseOkm);
+    eraseRsp = WC_HSE_SRV_RSP_OK;
+    if (rsp != WC_HSE_SRV_RSP_TIMEOUT) {
+        eraseRsp = wc_HSE_KsEraseScratch(plan.mu, channel, &plan, erasePrk,
+                                         eraseOkm);
+    }
+    if (eraseRsp == WC_HSE_SRV_RSP_TIMEOUT ||
+        (rsp == WC_HSE_SRV_RSP_OK && eraseRsp != WC_HSE_SRV_RSP_OK)) {
+        rsp = eraseRsp;
+    }
+
+    wc_MU_ReleaseChannel(plan.mu, channel);
+    return wc_HSE_MapRsp(rsp);
+}
+#endif /* WOLFSSL_S32K3_KDF */
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_KEYSTORE && WOLFSSL_S32K3_KEYSTORE */
 
 /* =============================================================================
@@ -977,9 +1525,12 @@ static WC_NO_INLINE int wc_HSE_ExportKeyPrep(const wc_CryptoInfo* info,
 
 #endif /* WOLF_CRYPTO_CB && EXPORT_KEY && (ECC || RSA) */
 
-#if defined(WOLF_CRYPTO_CB) && defined(WOLFSSL_S32K3_AES) && \
-    (defined(WOLF_CRYPTO_CB_SETKEY) || \
-     (defined(WOLF_CRYPTO_CB_KEYSTORE) && defined(WOLFSSL_S32K3_KEYSTORE)))
+#if defined(WOLF_CRYPTO_CB) && \
+    ((defined(WOLFSSL_S32K3_AES) && defined(WOLF_CRYPTO_CB_SETKEY)) || \
+     (defined(WOLF_CRYPTO_CB_KEYSTORE) && \
+      defined(WOLFSSL_S32K3_KEYSTORE) && \
+      (defined(WOLFSSL_S32K3_AES) || \
+       defined(WOLFSSL_S32K3_KDF))))
 static int wc_HSE_ResolveAndImport(
     uint8_t mu, wc_hseKeyHandle_t handle, uint8_t hseKeyType,
     uint16_t keyFlags, const byte* key, word32 keySz, void* heap)
@@ -991,22 +1542,33 @@ static int wc_HSE_ResolveAndImport(
     int             ret;
     uint32_t        rsp;
 
-    if (key == NULL) {
+    if (key == NULL || WC_HSE_IS_NON_WRITABLE_HANDLE(handle)) {
         return BAD_FUNC_ARG;
     }
 
     switch (hseKeyType) {
+#ifdef WOLFSSL_S32K3_AES
         case WC_HSE_KEY_TYPE_AES:
             if (!WC_HSE_AES_VALID_KEY_SZ(keySz)) {
                 return BAD_FUNC_ARG;
             }
-            wc_HSE_KeySetupInfo(&keyInfo, parts, lens, hseKeyType,
-                                (uint16_t)(keySz * WC_HSE_BITS_PER_BYTE),
-                                keyFlags, key, (uint16_t)keySz);
             break;
+#endif
+#ifdef WOLFSSL_S32K3_KDF
+        case WC_HSE_KEY_TYPE_HMAC:
+            if (keySz < (WC_HSE_KDF_HMAC_MIN_LEN) ||
+                keySz > (WC_HSE_KDF_HMAC_MAX_LEN)) {
+                return BAD_FUNC_ARG;
+            }
+            break;
+#endif
         default:
             return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     }
+
+    wc_HSE_KeySetupInfo(&keyInfo, parts, lens, hseKeyType,
+                        (uint16_t)(keySz * WC_HSE_BITS_PER_BYTE),
+                        keyFlags, key, (uint16_t)keySz);
 
     ret = wc_MU_AcquireChannel(mu, WC_HSE_CHANNEL_ANY, &channel);
     if (ret != 0) {
@@ -1043,6 +1605,6 @@ static int wc_HSE_KeySelectDmaPath(int canZeroCopy, int mode)
 }
 #endif /* WC_HSE_ZERO_COPY_ENABLED */
 
-#endif /* AES || CMAC || KEYSTORE || ECC || RSA */
+#endif /* AES || CMAC || KEYSTORE || ECC || KDF || RSA */
 
 #endif /* WOLFSSL_S32 && WOLFSSL_S32K3 */
