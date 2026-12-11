@@ -6546,6 +6546,9 @@ static void sp_2048_mont_reduce_36(sp_digit* a, const sp_digit* m, sp_digit mp)
             mu = (sp_digit)(((sp_uint64)a[i] * (sp_uint64)mp) & 0x1ffffffffffffffL);
             sp_2048_mul_add_36(a+i, m, mu);
             a[i+1] += a[i] >> 57;
+            if ((i & 15) == 15) {
+                sp_2048_norm_36(a + i + 1);
+            }
         }
         mu = (sp_digit)(((sp_uint64)a[i] * (sp_uint64)mp) & 0x1fffffffffffffL);
         sp_2048_mul_add_36(a+i, m, mu);
@@ -6557,6 +6560,9 @@ static void sp_2048_mont_reduce_36(sp_digit* a, const sp_digit* m, sp_digit mp)
             mu = (sp_digit)(a[i] & 0x1ffffffffffffffL);
             sp_2048_mul_add_36(a+i, m, mu);
             a[i+1] += a[i] >> 57;
+            if ((i & 15) == 15) {
+                sp_2048_norm_36(a + i + 1);
+            }
         }
         mu = (sp_digit)(a[i] & 0x1fffffffffffffL);
         sp_2048_mul_add_36(a+i, m, mu);
@@ -6568,6 +6574,9 @@ static void sp_2048_mont_reduce_36(sp_digit* a, const sp_digit* m, sp_digit mp)
         mu = (sp_digit)(((sp_uint64)a[i] * (sp_uint64)mp) & 0x1ffffffffffffffL);
         sp_2048_mul_add_36(a+i, m, mu);
         a[i+1] += a[i] >> 57;
+        if ((i & 15) == 15) {
+            sp_2048_norm_36(a + i + 1);
+        }
     }
     mu = (sp_digit)(((sp_uint64)a[i] * (sp_uint64)mp) & 0x1fffffffffffffL);
     sp_2048_mul_add_36(a+i, m, mu);
@@ -15043,6 +15052,9 @@ static void sp_3072_mont_reduce_54(sp_digit* a, const sp_digit* m, sp_digit mp)
             mu = (sp_digit)(((sp_uint64)a[i] * (sp_uint64)mp) & 0x1ffffffffffffffL);
             sp_3072_mul_add_54(a+i, m, mu);
             a[i+1] += a[i] >> 57;
+            if ((i & 15) == 15) {
+                sp_3072_norm_54(a + i + 1);
+            }
         }
         mu = (sp_digit)(((sp_uint64)a[i] * (sp_uint64)mp) & 0x7ffffffffffffL);
         sp_3072_mul_add_54(a+i, m, mu);
@@ -15054,6 +15066,9 @@ static void sp_3072_mont_reduce_54(sp_digit* a, const sp_digit* m, sp_digit mp)
             mu = (sp_digit)(a[i] & 0x1ffffffffffffffL);
             sp_3072_mul_add_54(a+i, m, mu);
             a[i+1] += a[i] >> 57;
+            if ((i & 15) == 15) {
+                sp_3072_norm_54(a + i + 1);
+            }
         }
         mu = (sp_digit)(a[i] & 0x7ffffffffffffL);
         sp_3072_mul_add_54(a+i, m, mu);
@@ -15065,6 +15080,9 @@ static void sp_3072_mont_reduce_54(sp_digit* a, const sp_digit* m, sp_digit mp)
         mu = (sp_digit)(((sp_uint64)a[i] * (sp_uint64)mp) & 0x1ffffffffffffffL);
         sp_3072_mul_add_54(a+i, m, mu);
         a[i+1] += a[i] >> 57;
+        if ((i & 15) == 15) {
+            sp_3072_norm_54(a + i + 1);
+        }
     }
     mu = (sp_digit)(((sp_uint64)a[i] * (sp_uint64)mp) & 0x7ffffffffffffL);
     sp_3072_mul_add_54(a+i, m, mu);
@@ -40568,10 +40586,10 @@ static void sp_521_mont_reduce_9(sp_digit* a, const sp_digit* m, sp_digit mp)
     (void)mp;
 
     for (i = 0; i < 8; i++) {
-        a[i] += (sp_digit)(((a[8 + i] >> 57) + ((sp_uint64)a[8 + i + 1] << 1)) & 0x3ffffffffffffffL);
+        a[i] += (a[8 + i] >> 57) + (sp_digit)(((sp_uint64)a[8 + i + 1] << 1) & 0x3ffffffffffffffL);
     }
     a[8] &= 0x1ffffffffffffff;
-    a[8] += (sp_digit)(((a[16] >> 57) + ((sp_uint64)a[17] << 1)) & 0x3ffffffffffffffL);
+    a[8] += (a[16] >> 57) + (sp_digit)(((sp_uint64)a[17] << 1) & 0x3ffffffffffffffL);
 
     sp_521_norm_9(a);
 

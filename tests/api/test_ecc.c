@@ -1329,6 +1329,101 @@ int test_wc_ecc_shared_secret_at_infinity(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_shared_secret_at_infinity */
 
+/* Testing wc_ecc_shared_secret() on P-521 with peer points whose doubling
+ * makes the small SP multiply leave a digit one bit over its size. */
+int test_wc_ecc_shared_secret_p521_carry(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(WC_NO_RNG) && \
+    (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 521 && !defined(NO_ECC_SECP) && \
+    (!defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_521)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100)
+    /* x ordinate of [2](x, y) for each peer point below. */
+    static const byte secret58[] = {
+        0x01, 0xa9, 0x52, 0x87, 0xab, 0x8d, 0xc2, 0xcf, 0x67, 0xc8, 0x81,
+        0x18, 0x08, 0x31, 0xad, 0xe8, 0x50, 0x90, 0x83, 0x49, 0xc1, 0xf3,
+        0x34, 0x1b, 0x0e, 0xb7, 0x2f, 0xe5, 0x4c, 0xe4, 0x41, 0xa0, 0x8e,
+        0x03, 0x6b, 0x65, 0x4d, 0x63, 0xc2, 0xd8, 0x27, 0x6a, 0x14, 0x58,
+        0x21, 0xf3, 0x70, 0xde, 0xff, 0x0f, 0x38, 0x77, 0x3b, 0x25, 0x1b,
+        0x2e, 0x0f, 0xd4, 0x44, 0xc2, 0x85, 0x89, 0x14, 0x36, 0x3f, 0x83
+    };
+    static const byte secret25[] = {
+        0x00, 0x4d, 0xf2, 0x98, 0x49, 0x3f, 0xca, 0xf8, 0x77, 0x1d, 0x13,
+        0x14, 0x1c, 0x47, 0x76, 0xe2, 0x99, 0x0b, 0x74, 0xe4, 0x6e, 0xcc,
+        0x1c, 0x9c, 0x99, 0x35, 0x4c, 0x1f, 0xb9, 0xf9, 0xbc, 0xbc, 0x90,
+        0xe4, 0x99, 0x26, 0x32, 0x9d, 0xcb, 0xcf, 0x91, 0x4c, 0xeb, 0x86,
+        0xb8, 0xdd, 0xba, 0xf6, 0xc7, 0x15, 0x23, 0x71, 0x68, 0x64, 0x53,
+        0x82, 0xf8, 0x29, 0x8f, 0xb9, 0x54, 0xad, 0xb6, 0x31, 0xcb, 0xa6
+    };
+    static const struct {
+        const char* x;
+        const char* y;
+        const byte* secret;
+    } peers[] = {
+        { "01ffffffffffffffffffffffffffffe00000000000000000000000000000000000"
+          "000000000000000000000000000000000000000000000000000000000000000000",
+          "00d09dde5f6d186fffe98aee431cbe678c87e703e53a9fc5be383b21d2cd34d073"
+          "801d3c02e53e172edee13f3134ef8f0dd61d700a02f61a04fc3dc6cb7f23e5294d",
+          secret58 },
+        { "01ffffffffffffffffe00000000000000000000000000000000000000000000000"
+          "000000000000000000000000000000000000000000000000000000000000000000",
+          "00e1e99408ea44cc0b80956bdbedd57d406d94600c184734f62d9072bb73e33afd"
+          "ab55ad82c770864a3a3a2683927f8d8a404a12cbdab9789b6052a5fd41c38df423",
+          secret25 },
+    };
+    /* [2]G: the public key of private key 2. */
+    const char* qx =
+        "00433c219024277e7e682fcb288148c282747403279b1ccc06352c6e5505d769be"
+        "97b3b204da6ef55507aa104a3a35c5af41cf2fa364d60fd967f43e3933ba6d783d";
+    const char* qy =
+        "00f4bb8cc7f86db26700a7f3eceeeed3f0b5c6b5107c4da97740ab21a29906c42d"
+        "bbb3e377de9f251f6b93937fa99a3248f4eafcbe95edc0f4f71be356d661f41b02";
+    ecc_key key;
+    ecc_key peer;
+    WC_RNG  rng;
+    byte    secret[MAX_ECC_BYTES];
+    word32  secretSz;
+    int     i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    PRIVATE_KEY_UNLOCK();
+
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_import_raw_ex(&key, qx, qy, "02", ECC_SECP521R1), 0);
+#ifdef ECC_TIMING_RESISTANT
+    ExpectIntEQ(wc_ecc_set_rng(&key, &rng), 0);
+#endif
+
+    for (i = 0; i < (int)(sizeof(peers) / sizeof(peers[0])); i++) {
+        XMEMSET(&peer, 0, sizeof(peer));
+        ExpectIntEQ(wc_ecc_init(&peer), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&peer, peers[i].x, peers[i].y, NULL,
+            ECC_SECP521R1), 0);
+        secretSz = (word32)sizeof(secret);
+        ExpectIntEQ(wc_ecc_shared_secret(&key, &peer, secret, &secretSz), 0);
+        ExpectIntEQ(secretSz, (word32)sizeof(secret58));
+        ExpectBufEQ(secret, peers[i].secret, sizeof(secret58));
+        wc_ecc_free(&peer);
+    }
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    wc_ecc_free(&key);
+#ifdef FP_ECC
+    wc_ecc_fp_free();
+#endif
+    PRIVATE_KEY_LOCK();
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_shared_secret_p521_carry */
+
 #if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && !defined(WC_NO_RNG) && \
     (defined(HAVE_ECC384) || defined(HAVE_ECC521) || \
      defined(HAVE_ALL_CURVES)) && \
@@ -1909,6 +2004,18 @@ int test_wc_ecc_import_compressed_sqrt(void)
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x03
     };
+    /* 02 || x with x = 2^521 - 2^81: no square root, and squaring x makes
+     * the small 32-bit SP multiply leave a digit one bit over its size. */
+    static const byte p521NoRootCarry[] = {
+        0x02, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xfe, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00
+    };
+    ecc_point* pt = NULL;
 #endif
 
 #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && \
@@ -1952,6 +2059,11 @@ int test_wc_ecc_import_compressed_sqrt(void)
     ExpectIntEQ(test_ecc_import_compressed_no_root(ECC_SECP521R1, p521NoRoot,
         (word32)sizeof(p521NoRoot), p521Boundary, (word32)sizeof(p521Boundary)),
         TEST_SUCCESS);
+    ExpectNotNull(pt = wc_ecc_new_point());
+    ExpectIntEQ(wc_ecc_import_point_der_ex(p521NoRootCarry,
+        (word32)sizeof(p521NoRootCarry), wc_ecc_get_curve_idx(ECC_SECP521R1),
+        pt, 0), WC_NO_ERR_TRACE(MP_VAL));
+    wc_ecc_del_point(pt);
 #endif
 
 #ifdef FP_ECC
