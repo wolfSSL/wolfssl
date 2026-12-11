@@ -525,15 +525,13 @@ int test_wc_RNG_TestSeed(void)
     byte seed[32];
     byte i;
 
-#ifdef TEST_WC_RNG_TESTSEED_BAD_PARAMS
-    /* Doesn't handle NULL. */
+#if defined(TEST_WC_RNG_TESTSEED_BAD_PARAMS) || \
+    (!defined(HAVE_FIPS) && !defined(HAVE_SELFTEST))
     ExpectIntEQ(wc_RNG_TestSeed(NULL, sizeof(seed)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    /* Doesn't handle seed being less than SEED_BLOCK_SZ which is not public
-     * and is different for different configurations. */
+    /* SEED_BLOCK_SZ is at least four bytes in every DRBG configuration. */
     for (i = 0; i < 4; i++) {
-        ExpectIntEQ(wc_RNG_TestSeed(seed, i),
-            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_RNG_TestSeed(seed, i), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
 #endif
 
@@ -2156,6 +2154,11 @@ int test_wc_RngExtrasDecisionCoverage(void)
                                             HEAP_HINT, INVALID_DEVID, 0),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #if defined(HAVE_HASHDRBG)
+        /* A supplied personalization string passes the pointer check even
+         * when the independently validated seed is too short. */
+        ExpectIntEQ(wc_InitRngNonce_UserSeed(&r, seed, 1, nonce,
+                    sizeof(nonce), nonce, sizeof(nonce), HEAP_HINT,
+                    INVALID_DEVID, 0), WC_NO_ERR_TRACE(BAD_LENGTH_E));
         /* userSeedSz <= SEED_BLOCK_SZ is rejected (the health-test block
          * would be the whole seed); Hash_DRBG-only check. */
         XMEMSET(&r, 0, sizeof(r));
@@ -2236,6 +2239,10 @@ int test_wc_RngExtrasDecisionCoverage(void)
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_InitRng_ex(&r, HEAP_HINT, INVALID_DEVID), 0);
         ExpectIntEQ(wc_RNG_Pool_Current(&r, NULL),
+                    WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_RNG_Pool_Extract(&r, NULL, &n),
+                    WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_RNG_Pool_Extract(&r, out, NULL),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         (void)wc_RNG_Pool_Current(&r, &n);
         ExpectIntEQ(wc_FreeRng(&r), 0);
@@ -2330,6 +2337,8 @@ int test_wc_RngExtrasStateMachines(void)
         ExpectIntEQ(wc_InitRng_ex(&ns, HEAP_HINT, INVALID_DEVID), 0);
         ExpectIntEQ(wc_RNG_DRBG_NextSeedGenerate(NULL, 1),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_RNG_DRBG_NextSeedGenerate_Primary(&ns, 0),
+                    WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         (void)wc_RNG_DRBG_NextSeedGenerate(&ns, 1);
         ExpectIntEQ(wc_RNG_DRBG_NextSeedCurrent(NULL, &n),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -2344,7 +2353,9 @@ int test_wc_RngExtrasStateMachines(void)
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_RNG_DRBG_NextStirStore(&ns, NULL, sizeof(out)),
                     WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        (void)wc_RNG_DRBG_NextStirStore(&ns, out, sizeof(out));
+        ExpectIntEQ(wc_RNG_DRBG_NextStirStore(&ns, out, 0),
+                    WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_RNG_DRBG_NextStirStore(&ns, out, sizeof(out)), 0);
         (void)wc_RNG_DRBG_NextStirNow(NULL);
         (void)wc_RNG_DRBG_NextStirNow(&ns);
         /* Invalidate the entropy (purges the aperture) and produce again. */
@@ -2386,6 +2397,11 @@ int test_wc_RngExtrasStateMachines(void)
                         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
             ExpectIntEQ(wc_InitRngRBGC(&tmp, &tmp, 0),
                         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            ExpectIntEQ(wc_InitRngNonceRBGC(&tmp, &root, NULL, 1,
+                        NULL, 0, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            ExpectIntEQ(wc_InitRngNonceRBGC(&tmp, &root, out, sizeof(out),
+                        NULL, 0, 0), 0);
+            ExpectIntEQ(wc_FreeRng(&tmp), 0);
         }
 #ifndef WC_NO_CONSTRUCTORS
         ExpectIntEQ(wc_InitRngRBGC_New(&child, &root, child_flags), 0);
@@ -2393,6 +2409,8 @@ int test_wc_RngExtrasStateMachines(void)
             /* ReseedRBGC / StirRBGC guard clause: rng == NULL, root == NULL,
              * rng == root, and nonce-NULL-with-size (all before the lock
              * check, so no lease is needed). */
+            ExpectIntEQ(wc_RNG_DRBG_ReseedRBGC(child, NULL, NULL, 0),
+                        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
             ExpectIntEQ(wc_RNG_DRBG_ReseedRBGC(NULL, &root, NULL, 0),
                         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
             ExpectIntEQ(wc_RNG_DRBG_ReseedRBGC(&root, &root, NULL, 0),
@@ -2411,9 +2429,19 @@ int test_wc_RngExtrasStateMachines(void)
             /* NextSeedGenerate_RBGC: the root == NULL clause. */
             ExpectIntEQ(wc_RNG_DRBG_NextSeedGenerate_RBGC(child, NULL, 1),
                         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            ExpectIntEQ(wc_RNG_DRBG_NextSeedGenerate_RBGC(child, child, 1),
+                        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
             (void)wc_RNG_DRBG_NextSeedGenerate_RBGC(child, &root, 1);
 #endif
 #ifdef WC_RNG_HAVE_LOCK
+            if (wc_RNG_DRBG_Present(child)) {
+                ExpectIntEQ(wc_RNG_SetFlags(child, WC_RNG_FLAG_NO_PRIMARY_SEED),
+                            0);
+                /* A child may disable the primary source permanently. */
+                ExpectIntEQ(wc_RNG_ClearFlags(child,
+                            WC_RNG_FLAG_NO_PRIMARY_SEED),
+                            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            }
             ExpectIntEQ(wc_RNG_lock_put(child, 0), 0);
 #endif
             wc_rng_free(child);

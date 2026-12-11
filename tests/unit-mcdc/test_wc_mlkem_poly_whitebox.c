@@ -336,6 +336,44 @@ static void wb_rej_uniform(void)
     (void)mlkem_rej_uniform_c(p, 1, r, (unsigned int)sizeof(r));
 }
 
+/* Each lane either accepts q-1 or rejects q. Vary output capacity
+ * independently so the last free slot can fall on any accepted lane. */
+static int wb_rejection_boundaries(void)
+{
+    byte packed[8]; /* The 64-bit implementation loads two padding bytes. */
+    sword16 values[4], accepted[4], actual[4];
+    unsigned int mask, capacity, lane, count, want, got;
+
+    XMEMSET(packed, 0, sizeof(packed));
+    for (mask = 0; mask < 16; mask++) {
+        count = 0;
+        for (lane = 0; lane < 4; lane++) {
+            values[lane] = (sword16)((mask & (1U << lane)) ?
+                    MLKEM_Q - 1 - lane : MLKEM_Q + lane);
+            if (values[lane] < MLKEM_Q)
+                accepted[count++] = values[lane];
+        }
+        for (lane = 0; lane < 4; lane += 2) {
+            unsigned int j = lane / 2 * 3;
+            packed[j] = (byte)values[lane];
+            packed[j + 1] = (byte)((values[lane] >> 8) |
+                                   (values[lane + 1] << 4));
+            packed[j + 2] = (byte)(values[lane + 1] >> 4);
+        }
+        for (capacity = 0; capacity <= 4; capacity++) {
+            want = count < capacity ? count : capacity;
+            got = mlkem_rej_uniform_c(actual, capacity, packed, 6);
+            if (got != want || XMEMCMP(actual, accepted,
+                                       want * sizeof(*actual)) != 0) {
+                printf("rejection sampling failed at mask %u, capacity %u\n",
+                       mask, capacity);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /* mlkem_ntt / mlkem_invntt / mlkem_csubq_c: run the transform pipeline for
  * whichever code-size arm this TU was compiled with. */
 static void wb_transform(void)
@@ -938,6 +976,10 @@ int main(void)
 #if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_ARMASM)
     wb_cmp();
     wb_rej_uniform();
+    if (wb_rejection_boundaries()) {
+        printf("done (with failures)\n");
+        return 0;
+    }
     wb_transform();
     if (wb_fail) {
         /* Do not fail the harness variant on a behavioural surprise; the

@@ -4144,6 +4144,50 @@ static void wb_record_check(enum wb_check_result result, const char* name,
 }
 #endif
 
+#if defined(HAVE_ECC_DHE) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && defined(HAVE_ECC)
+/* The group comparison precedes the scalar multiplication. Inspect it
+ * directly so every domain parameter can be varied independently. */
+static int wb_custom_domains(void)
+{
+#ifdef WOLFSSL_ECC_CURVE_STATIC
+    #define WB_OID_INIT {0}
+#else
+    #define WB_OID_INIT NULL
+#endif
+    #define WB_DOMAIN(size, p, a, b, n, x, y, h) \
+        {size, ECC_CURVE_CUSTOM, "E17", p, a, b, n, x, y, WB_OID_INIT, 0, 0, h}
+    static const ecc_set_type source =
+        WB_DOMAIN(1, "11", "02", "02", "13", "05", "01", 1);
+    static const ecc_set_type peers[] = {
+        WB_DOMAIN(1, "11", "02", "02", "13", "05", "01", 1),
+        WB_DOMAIN(2, "11", "02", "02", "13", "05", "01", 1),
+        WB_DOMAIN(1, "11", "02", "02", "13", "05", "01", 2),
+        WB_DOMAIN(1, "17", "02", "02", "13", "05", "01", 1),
+        WB_DOMAIN(1, "11", "01", "02", "13", "05", "01", 1),
+        WB_DOMAIN(1, "11", "02", "01", "13", "05", "01", 1),
+        WB_DOMAIN(1, "11", "02", "02", "11", "05", "01", 1),
+        WB_DOMAIN(1, "11", "02", "02", "13", "06", "01", 1),
+        WB_DOMAIN(1, "11", "02", "02", "13", "05", "02", 1)
+    };
+    unsigned int i;
+#undef WB_DOMAIN
+#undef WB_OID_INIT
+    if (ecc_custom_curve_equal(NULL, &source) ||
+        ecc_custom_curve_equal(&source, NULL) ||
+        ecc_dp_param_eq(NULL, source.prime) ||
+        ecc_dp_param_eq(source.prime, NULL))
+        return 1;
+    for (i = 0; i < sizeof(peers) / sizeof(peers[0]); i++) {
+        if (ecc_custom_curve_equal(&source, &peers[i]) != (i == 0)) {
+            printf("custom curve comparison failed for peer %u\n", i);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 int main(void)
 {
 #if defined(HAVE_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
@@ -4158,6 +4202,9 @@ int main(void)
     printf("  HAVE_ECC off (or crypto-cb-only build); nothing to exercise\n");
     return 0;
 #else
+#if defined(HAVE_ECC_DHE) && defined(WOLFSSL_CUSTOM_CURVES)
+    failed |= wb_custom_domains();
+#endif
     wb_curve_load();
     wb_import_private_key_ex();
     wb_ctx_set_salt();
