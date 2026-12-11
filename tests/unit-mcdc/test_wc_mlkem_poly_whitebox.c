@@ -173,6 +173,84 @@ static unsigned int wb_rej_n_avx512_vbmi_vbmi2(sword16* p, unsigned int len,
 
 #endif /* USE_INTEL_SPEEDUP && !WC_SHA3_NO_ASM */
 
+#if defined(WOLFSSL_HAVE_MLKEM) && defined(USE_INTEL_SPEEDUP) && \
+    !defined(WC_MLKEM_NO_ASM) && !defined(WOLFSSL_X86_BUILD) && \
+    defined(WOLFSSL_MLKEM_HAVE_INTEL_AVX512) && !defined(WC_SHA3_NO_ASM) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && \
+    (!defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) || \
+     !defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM)) && \
+    (!defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
+     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE))
+#define WB_MLKEM_MATRIX_X8
+#include <wolfssl/wolfcrypt/sha3.h>
+
+static int wb_two_x4;
+
+/* The matrix orchestration is ordinary C. On AVX2 hosts, provide its eight
+ * independent SHAKE streams with two real four-way permutations. */
+static void wb_seed_x8(word64* state, byte* seed)
+{
+    if (wb_two_x4) {
+        XMEMCPY(state + 4 * 4, state + 4 * 8, 4 * sizeof(*state));
+        XMEMCPY(state + 25 * 4 + 4 * 4, state + 4 * 8 + 4, 4 * sizeof(*state));
+        sha3_128_blocksx4_seed_avx2(state, seed);
+        sha3_128_blocksx4_seed_avx2(state + 25 * 4, seed);
+    }
+    else
+        sha3_128_blocksx8_seed_avx512(state, seed);
+}
+
+static void wb_blocks_x8(word64* state)
+{
+    if (wb_two_x4) {
+        sha3_blocksx4_avx2(state);
+        sha3_blocksx4_avx2(state + 25 * 4);
+    }
+    else
+        sha3_blocksx8_avx512(state);
+}
+
+static void wb_read_x8(const word64* state, byte* out, word32 stride)
+{
+    if (wb_two_x4) {
+        mlkem_redistribute_21_rand_avx2(state, out, out + stride,
+            out + 2 * stride, out + 3 * stride);
+        out += 4 * stride;
+        mlkem_redistribute_21_rand_avx2(state + 25 * 4, out, out + stride,
+            out + 2 * stride, out + 3 * stride);
+    }
+    else
+        mlkem_redistribute_21_rand_x8_avx512(state, out, stride);
+}
+#define sha3_128_blocksx8_seed_avx512       wb_seed_x8
+#define sha3_blocksx8_avx512                wb_blocks_x8
+#define mlkem_redistribute_21_rand_x8_avx512 wb_read_x8
+#endif
+
+#if defined(WB_MLKEM_MATRIX_X8) && \
+    defined(WOLFSSL_MLKEM_HAVE_INTEL_AVX512_VBMI) && \
+    defined(WOLFSSL_MLKEM_HAVE_INTEL_AVX512_VBMI2)
+#define WB_MLKEM_SAMPLE_DISPATCH
+static int wb_identify_sampler;
+enum wb_sampler { WB_BASE, WB_VBMI, WB_VBMI2, WB_VBMI_AND_VBMI2 };
+
+/* In a dispatch probe each assembly entry returns its identity. The matrix
+ * and coefficient tests use the real sampler with the host's feature bits. */
+#define WB_SAMPLER(which, call) (wb_identify_sampler ? (unsigned)(which) : call)
+#define mlkem_rej_uniform_avx512(p, n, r, sz) \
+    WB_SAMPLER(WB_BASE, mlkem_rej_uniform_avx512(p, n, r, sz))
+#define mlkem_rej_uniform_avx512_vbmi(p, n, r, sz) \
+    WB_SAMPLER(WB_VBMI, mlkem_rej_uniform_avx512_vbmi(p, n, r, sz))
+#define mlkem_rej_uniform_avx512_vbmi2(p, n, r, sz) \
+    WB_SAMPLER(WB_VBMI2, mlkem_rej_uniform_avx512_vbmi2(p, n, r, sz))
+#define mlkem_rej_uniform_avx512_vbmi_vbmi2(p, n, r, sz) \
+    WB_SAMPLER(WB_VBMI_AND_VBMI2, \
+        mlkem_rej_uniform_avx512_vbmi_vbmi2(p, n, r, sz))
+#else
+#define WB_SAMPLER(which, call) (call)
+#endif
+
 #include <wolfcrypt/src/wc_mlkem_poly.c>
 
 #if defined(USE_INTEL_SPEEDUP) && !defined(WC_SHA3_NO_ASM)
@@ -240,27 +318,30 @@ static unsigned int wb_rej_n_avx2(sword16* p, unsigned int len, const byte* r,
 static unsigned int wb_rej_n_avx512(sword16* p, unsigned int len,
     const byte* r, unsigned int rLen)
 {
-    return wb_rej_trim(mlkem_rej_uniform_n_avx512(p, len, r, rLen), len);
+    return WB_SAMPLER(WB_BASE,
+        wb_rej_trim(mlkem_rej_uniform_n_avx512(p, len, r, rLen), len));
 }
 #ifdef WOLFSSL_MLKEM_HAVE_INTEL_AVX512_VBMI2
 static unsigned int wb_rej_n_avx512_vbmi2(sword16* p, unsigned int len,
     const byte* r, unsigned int rLen)
 {
-    return wb_rej_trim(mlkem_rej_uniform_n_avx512_vbmi2(p, len, r, rLen), len);
+    return WB_SAMPLER(WB_VBMI2,
+        wb_rej_trim(mlkem_rej_uniform_n_avx512_vbmi2(p, len, r, rLen), len));
 }
 #endif
 #ifdef WOLFSSL_MLKEM_HAVE_INTEL_AVX512_VBMI
 static unsigned int wb_rej_n_avx512_vbmi(sword16* p, unsigned int len,
     const byte* r, unsigned int rLen)
 {
-    return wb_rej_trim(mlkem_rej_uniform_n_avx512_vbmi(p, len, r, rLen), len);
+    return WB_SAMPLER(WB_VBMI,
+        wb_rej_trim(mlkem_rej_uniform_n_avx512_vbmi(p, len, r, rLen), len));
 }
 #ifdef WOLFSSL_MLKEM_HAVE_INTEL_AVX512_VBMI2
 static unsigned int wb_rej_n_avx512_vbmi_vbmi2(sword16* p, unsigned int len,
     const byte* r, unsigned int rLen)
 {
-    return wb_rej_trim(
-        mlkem_rej_uniform_n_avx512_vbmi_vbmi2(p, len, r, rLen), len);
+    return WB_SAMPLER(WB_VBMI_AND_VBMI2,
+        wb_rej_trim(mlkem_rej_uniform_n_avx512_vbmi_vbmi2(p, len, r, rLen), len));
 }
 #endif
 #endif
@@ -843,6 +924,221 @@ static void wb_leaf_sha3_rows(void)
     WB_NOTE("leaf sha3-block dispatch (mlkem_prf / eta2) rows exercised");
 }
 
+#if defined(WOLFSSL_MLKEM_HAVE_INTEL_AVX512_VBMI) && \
+    defined(SAVE_VECTOR_REGISTERS2_DOES_NOTHING) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+static int wb_packing_dispatch(void)
+{
+    static const struct {
+        cpuid_flags_t flags;
+        int needsSave;
+    } cases[] = {
+        {CPUID_AVX512 | CPUID_AVX512_BW | CPUID_AVX512_VBMI, 1},
+        {CPUID_AVX512 | CPUID_AVX512_BW, 1},
+        {CPUID_AVX512 | CPUID_AVX512_VBMI, 0},
+        {CPUID_AVX512_BW | CPUID_AVX512_VBMI, 0}
+    };
+    static sword16 poly[4 * MLKEM_N];
+    static byte wire[4 * WC_ML_KEM_POLY_SIZE];
+    cpuid_flags_t saved = cpuid_flags;
+    int savedIntr = wb_intr_ret;
+    size_t i;
+    int failed = 0;
+
+    /* With vector saves refused, every SIMD packer must return before its
+     * first instruction. Incomplete feature sets must take the portable path
+     * even when a save would fail. No AVX2 fallback is enabled in these rows. */
+    wb_intr_ret = WC_NO_ERR_TRACE(WC_HW_E);
+    if (SAVE_VECTOR_REGISTERS2() != wb_intr_ret) {
+        wb_intr_ret = savedIntr;
+        return 1;
+    }
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        int want = cases[i].needsSave ? wb_intr_ret : 0;
+        cpuid_flags = cases[i].flags;
+        XMEMSET(poly, 0, sizeof(poly));
+        XMEMSET(wire, 0x5a, sizeof(wire));
+        if (mlkem_to_bytes(wire, poly, 1) != want ||
+            wire[0] != (cases[i].needsSave ? 0x5a : 0) ||
+            mlkem_from_bytes(poly, wire, 1) != want)
+            failed = 1;
+#if !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+    !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
+#if defined(WOLFSSL_WC_ML_KEM_512) || defined(WOLFSSL_KYBER512) || \
+    defined(WOLFSSL_WC_ML_KEM_768) || defined(WOLFSSL_KYBER768)
+        if (mlkem_vec_compress_10(wire, poly, 1) != want ||
+            mlkem_compress_4(wire, poly) != want)
+            failed = 1;
+#ifndef WOLFSSL_MLKEM_NO_DECAPSULATE
+        if (mlkem_vec_decompress_10(poly, wire, 1) != want)
+            failed = 1;
+#endif
+#endif
+#if defined(WOLFSSL_WC_ML_KEM_1024) || defined(WOLFSSL_KYBER1024)
+        if (mlkem_compress_5(wire, poly) != want)
+            failed = 1;
+#ifndef WOLFSSL_MLKEM_NO_DECAPSULATE
+        if (mlkem_vec_decompress_11(poly, wire) != want)
+            failed = 1;
+#endif
+#endif
+#endif
+        if (failed) {
+            printf("  [wb] packing dispatch row %u failed\n", (unsigned)i);
+            break;
+        }
+    }
+    cpuid_flags = saved;
+    wb_intr_ret = savedIntr;
+    return failed;
+}
+#endif
+
+#ifdef WB_MLKEM_MATRIX_X8
+static int wb_matrix_continuations(void)
+{
+    /* Byte zero of rho; all other bytes are zero. Seed zero fills every
+     * polynomial in three SHAKE128 blocks. Each following seed leaves only
+     * the corresponding row-major polynomial short after those three blocks. */
+    static const struct {
+        unsigned int k;
+        byte seeds[17];
+        int (*generate)(sword16*, byte*, int);
+    } cases[] = {
+#if defined(WOLFSSL_WC_ML_KEM_512) || defined(WOLFSSL_KYBER512)
+        {2, {0, 7, 52, 13, 108}, mlkem_gen_matrix_k2_avx512},
+#endif
+#if defined(WOLFSSL_WC_ML_KEM_768) || defined(WOLFSSL_KYBER768)
+        {3, {0, 7, 52, 16, 13, 108, 211, 8, 168, 111},
+            mlkem_gen_matrix_k3_avx512},
+#endif
+#if defined(WOLFSSL_WC_ML_KEM_1024) || defined(WOLFSSL_KYBER1024)
+        {4, {0, 7, 52, 16, 34, 13, 108, 211, 157, 8, 168, 206, 81, 223,
+             189, 3, 236}, mlkem_gen_matrix_k4_avx512},
+#endif
+    };
+    static sword16 expected[16 * MLKEM_N], actual[16 * MLKEM_N];
+    byte seed[WC_ML_KEM_SYM_SZ] = {0};
+    MLKEM_PRF_T prf;
+    cpuid_flags_t flags = mlkem_poly_cpuid_flags();
+    size_t i;
+    unsigned int j;
+    int transposed;
+    int failed = 0;
+
+    if (!IS_INTEL_AVX2(flags))
+        return 0;
+    if (mlkem_prf_new(&prf, NULL, INVALID_DEVID) != 0)
+        return 1;
+    wb_two_x4 = !USE_INTEL_AVX512(flags);
+    for (i = 0; i < XELEM_CNT(cases) && !failed; i++) {
+        unsigned int polys = cases[i].k * cases[i].k;
+        for (j = 0; j <= polys && !failed; j++) {
+            seed[0] = cases[i].seeds[j];
+            for (transposed = 0; transposed <= 1; transposed++) {
+                if (mlkem_gen_matrix_c(&prf, expected, (int)cases[i].k, seed,
+                        transposed) != 0 ||
+                    cases[i].generate(actual, seed, transposed) != 0 ||
+                    XMEMCMP(expected, actual, polys * MLKEM_N *
+                            sizeof(actual[0])) != 0) {
+                    printf("  [wb] matrix k=%u seed=%u transpose=%d failed\n",
+                        cases[i].k, (unsigned)seed[0], transposed);
+                    failed = 1;
+                    break;
+                }
+            }
+        }
+    }
+    wb_two_x4 = 0;
+    mlkem_prf_free(&prf);
+    return failed;
+}
+#endif
+
+#ifdef WB_MLKEM_SAMPLE_DISPATCH
+static int wb_sampler_dispatch(void)
+{
+    static const struct {
+        cpuid_flags_t extra;
+        unsigned int sampler;
+    } cases[] = {
+        {0, WB_BASE},
+        {CPUID_AVX512_VBMI, WB_VBMI},
+        {CPUID_AVX512_VBMI2, WB_VBMI2},
+        {CPUID_AVX512_VBMI | CPUID_AVX512_VBMI2, WB_VBMI_AND_VBMI2}
+    };
+    cpuid_flags_t saved = cpuid_flags;
+    sword16 poly[MLKEM_N];
+    byte input[GEN_MATRIX_SIZE + 4] = {0};
+    size_t i;
+    int failed = 0;
+
+    wb_identify_sampler = 1;
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        cpuid_flags = CPUID_AVX512 | CPUID_AVX512_BW | cases[i].extra;
+        if (mlkem_rej_uniform_n_ins(poly, MLKEM_N, input, GEN_MATRIX_SIZE) !=
+                cases[i].sampler ||
+            mlkem_rej_uniform_ins(poly, MLKEM_N, input, XOF_BLOCK_SIZE) !=
+                cases[i].sampler) {
+            printf("  [wb] rejection sampler dispatch row %u failed\n",
+                    (unsigned)i);
+            failed = 1;
+        }
+    }
+    wb_identify_sampler = 0;
+    cpuid_flags = saved;
+    return failed;
+}
+#endif
+
+#if defined(WB_MLKEM_MATRIX_X8) && !defined(WOLF_CRYPTO_CB_FIND) && \
+    defined(SAVE_VECTOR_REGISTERS2_DOES_NOTHING)
+static int wb_noise_interruption(void)
+{
+    static sword16 expected[5 * MLKEM_N], noise[5 * MLKEM_N];
+    byte seed[WC_ML_KEM_SYM_SZ + 1] = {0};
+    MLKEM_PRF_T prf;
+    cpuid_flags_t saved = mlkem_poly_cpuid_flags();
+    int failed = 0;
+    int i, j;
+
+    if (!IS_INTEL_AVX2(saved))
+        return 0;
+    if (mlkem_prf_new(&prf, NULL, INVALID_DEVID) != 0)
+        return 1;
+    cpuid_flags = saved & (cpuid_flags_t)~CPUID_BMI2;
+    if (mlkem_get_noise_c(&prf, 2, expected, MLKEM_CBD_ETA2,
+            expected + 2 * MLKEM_N, MLKEM_CBD_ETA2, expected + 4 * MLKEM_N,
+            seed) != 0)
+        failed = 1;
+
+    /* With eta=2 each polynomial needs one SHAKE block. Interrupt the save
+     * for each block in turn and check the prefix already written. */
+    for (i = 0; i < 5 && !failed; i++) {
+        int ret;
+        for (j = 0; j < 5 * MLKEM_N; j++)
+            noise[j] = MLKEM_Q;
+        wb_intr_count = 0;
+        wb_intr_fail_from = i;
+        ret = mlkem_get_noise_c(&prf, 2, noise, MLKEM_CBD_ETA2,
+                noise + 2 * MLKEM_N, MLKEM_CBD_ETA2, noise + 4 * MLKEM_N,
+                seed);
+        wb_intr_fail_from = -1;
+        if (ret != 1)
+            failed = 1;
+        for (j = 0; j < 5 * MLKEM_N; j++) {
+            if (noise[j] != (j < i * MLKEM_N ? expected[j] : MLKEM_Q))
+                failed = 1;
+        }
+        if (failed)
+            printf("  [wb] interrupted noise polynomial %d failed\n", i);
+    }
+    cpuid_flags = saved;
+    mlkem_prf_free(&prf);
+    return failed;
+}
+#endif
+
 static void wb_dispatch_rows(void)
 {
     cpuid_flags_t saved_flags = cpuid_flags;
@@ -995,6 +1291,26 @@ int main(void)
     wb_get_noise_c_vec2_null();
     wb_dispatch_rows();
     wb_derive_secret_sw_rows();
+#if defined(WB_MLKEM_MATRIX_X8) && !defined(WOLF_CRYPTO_CB_FIND) && \
+    defined(SAVE_VECTOR_REGISTERS2_DOES_NOTHING)
+    if (wb_noise_interruption())
+        return 1;
+#endif
+#ifdef WB_MLKEM_SAMPLE_DISPATCH
+    if (wb_sampler_dispatch())
+        return 1;
+#endif
+#ifdef WB_MLKEM_MATRIX_X8
+    if (wb_matrix_continuations())
+        return 1;
+#endif
+#if defined(WOLFSSL_HAVE_MLKEM) && defined(USE_INTEL_SPEEDUP) && \
+    !defined(WOLFSSL_ARMASM) && defined(WOLFSSL_MLKEM_HAVE_INTEL_AVX512_VBMI) && \
+    defined(SAVE_VECTOR_REGISTERS2_DOES_NOTHING) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLKEM)
+    if (wb_packing_dispatch())
+        return 1;
+#endif
     printf("wc_mlkem_poly.c white-box: done\n");
     return 0;
 }
