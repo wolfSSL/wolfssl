@@ -1547,6 +1547,7 @@ AC_ARG_ENABLE([all],
 if test "$ENABLED_ALL" = "yes"
 then
     test "$enable_all_crypto" = "" && enable_all_crypto=yes
+    test "$enable_tls_build_config_check" = "" && enable_tls_build_config_check=yes
 
     test "$enable_all_osp" = "" && test "$KERNEL_MODE_DEFAULTS" != "yes" && enable_all_osp=yes
 
@@ -1817,6 +1818,7 @@ AC_ARG_ENABLE([all-crypto],
     )
 if test "$ENABLED_ALL_CRYPT" = "yes"
 then
+    test "$enable_wc_build_config_check" = "" && enable_wc_build_config_check=yes
     test "$enable_aesecb" = "" && enable_aesecb=yes
     test "$enable_aesgcm" = "" && enable_aesgcm=yes
     test "$enable_aesccm" = "" && enable_aesccm=yes
@@ -6852,6 +6854,38 @@ then
     else
         AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_CERT_WITH_EXTERN_PSK"
     fi
+fi
+
+# Run-time check that an application was compiled with the same wolfCrypt
+# build configuration as the library (wc_CheckBuildConfig()).
+AC_ARG_ENABLE([wc-build-config-check],
+    [AS_HELP_STRING([--enable-wc-build-config-check],[Enable the run-time check of application vs. library wolfCrypt build configuration (default: disabled, enabled by --enable-all-crypto)])],
+    [ ENABLED_WC_BUILD_CONFIG_CHECK=$enableval ],
+    [ ENABLED_WC_BUILD_CONFIG_CHECK=no ]
+    )
+
+if test "$ENABLED_WC_BUILD_CONFIG_CHECK" = "yes"
+then
+    AM_CFLAGS="$AM_CFLAGS -DWC_BUILD_CONFIG_CHECK"
+fi
+
+# The same for the TLS layer configuration (wolfSSL_CheckBuildConfig()).
+# Independent of the wolfCrypt check; there is no TLS layer to check in a
+# wolfCrypt-only build.
+AC_ARG_ENABLE([tls-build-config-check],
+    [AS_HELP_STRING([--enable-tls-build-config-check],[Enable the run-time check of application vs. library TLS layer build configuration (default: disabled, enabled by --enable-all)])],
+    [ ENABLED_TLS_BUILD_CONFIG_CHECK=$enableval ],
+    [ ENABLED_TLS_BUILD_CONFIG_CHECK=no ]
+    )
+
+if test "$ENABLED_TLS_BUILD_CONFIG_CHECK" = "yes" && test "$ENABLED_CRYPTONLY" = "yes"
+then
+    AC_MSG_NOTICE([--enable-tls-build-config-check has no TLS layer to check with --enable-cryptonly; disabled])
+    ENABLED_TLS_BUILD_CONFIG_CHECK=no
+fi
+if test "$ENABLED_TLS_BUILD_CONFIG_CHECK" = "yes"
+then
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_BUILD_CONFIG_CHECK"
 fi
 
 # ERROR STRINGS
@@ -15369,6 +15403,28 @@ for option in $AM_CPPFLAGS $CPPFLAGS $AM_CFLAGS $CFLAGS; do
     esac
 done
 
+# Fingerprint the options so that wc_CompareBuildConfig() can detect an
+# application compiled against a different options.h than the library.  The
+# library gets the same value through .build_params (-include'd above).
+case " $AM_CPPFLAGS $CPPFLAGS $AM_CFLAGS $CFLAGS " in
+*" -DWC_BUILD_CONFIG_CHECK "*|*" -DWC_BUILD_CONFIG_CHECK="*|\
+*" -DWOLFSSL_BUILD_CONFIG_CHECK "*|*" -DWOLFSSL_BUILD_CONFIG_CHECK="*)
+    if test "$ENABLED_USERSETTINGS" != "yes" &&
+       test -f "${output_objdir}/.build_params"
+    then
+        OPTIONS_HASH=$(cksum < $OPTION_FILE | awk '{ printf "0x%08xU", $1 }')
+        if test -n "$OPTIONS_HASH"
+        then
+            echo "#undef  WOLFSSL_OPTIONS_HASH" >> $OPTION_FILE
+            echo "#define WOLFSSL_OPTIONS_HASH $OPTIONS_HASH" >> $OPTION_FILE
+            echo "" >> $OPTION_FILE
+            echo "#define WOLFSSL_OPTIONS_HASH $OPTIONS_HASH" >> "${output_objdir}/.build_params" ||
+                AC_MSG_ERROR([Couldn't update ${output_objdir}/.build_params.])
+        fi
+    fi
+    ;;
+esac
+
 echo "" >> $OPTION_FILE
 echo "#ifdef __cplusplus" >> $OPTION_FILE
 echo "}" >> $OPTION_FILE
@@ -15636,6 +15692,8 @@ echo "   * hitch:                      $ENABLED_HITCH"
 echo "   * memcached:                  $ENABLED_MEMCACHED"
 echo "   * Mosquitto                   $ENABLED_MOSQUITTO"
 echo "   * ERROR_STRINGS:              $ENABLED_ERROR_STRINGS"
+echo "   * WC_BUILD_CONFIG_CHECK:      $ENABLED_WC_BUILD_CONFIG_CHECK"
+echo "   * WOLFSSL_BUILD_CONFIG_CHECK: $ENABLED_TLS_BUILD_CONFIG_CHECK"
 echo "   * DTLS:                       $ENABLED_DTLS"
 echo "   * DTLS v1.3:                  $ENABLED_DTLS13"
 echo "   * SCTP:                       $ENABLED_SCTP"

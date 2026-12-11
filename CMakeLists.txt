@@ -362,6 +362,7 @@ add_option(WOLFSSL_ALL
 if(WOLFSSL_ALL)
     default_option(WOLFSSL_ALL_CRYPTO "yes")
     default_option(WOLFSSL_ALL_OSP "yes")
+    default_option(WOLFSSL_TLS_BUILD_CONFIG_CHECK "yes")
 
     # WOLFSSL_HPKE is not in configure.ac's --enable-all list: it arrives
     # there because --enable-ech implies it.  CMake's ECH has no such
@@ -409,7 +410,8 @@ if(WOLFSSL_ALL_CRYPTO)
         WOLFSSL_PWDBASED WOLFSSL_RIPEMD WOLFSSL_RNG_BANK WOLFSSL_RSA_PSS
         WOLFSSL_SAKKE WOLFSSL_SEP WOLFSSL_SESSIONCERTS WOLFSSL_SHA224 WOLFSSL_SHA3
         WOLFSSL_SHA512 WOLFSSL_SHAKE128 WOLFSSL_SHAKE256 WOLFSSL_SIPHASH WOLFSSL_SRP
-        WOLFSSL_SUPPORTED_CURVES WOLFSSL_TLSX WOLFSSL_X963KDF WOLFSSL_XCHACHA)
+        WOLFSSL_SUPPORTED_CURVES WOLFSSL_TLSX WOLFSSL_WC_BUILD_CONFIG_CHECK
+        WOLFSSL_X963KDF WOLFSSL_XCHACHA)
         default_option(${_o} "yes")
     endforeach()
 
@@ -755,6 +757,31 @@ if(WOLFSSL_REPRODUCIBLE_BUILD)
     set(CMAKE_C_ARCHIVE_FINISH "<CMAKE_RANLIB> -D <TARGET>")
 endif()
 
+# Build introspection: wolfSSL_configure_args(), wolfSSL_global_cflags() and,
+# with WOLFSSL_WC_BUILD_CONFIG_CHECK, the names that describe a build
+# configuration mismatch. On by default, as with autotools, except for
+# reproducible builds.
+if(WOLFSSL_REPRODUCIBLE_BUILD)
+    set(WOLFSSL_INTROSPECTION_DEFAULT "no")
+else()
+    set(WOLFSSL_INTROSPECTION_DEFAULT "yes")
+endif()
+add_option("WOLFSSL_INTROSPECTION"
+    "Enable build introspection APIs (default: enabled unless reproducible build)"
+    "${WOLFSSL_INTROSPECTION_DEFAULT}" "yes;no")
+if(WOLFSSL_INTROSPECTION)
+    list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_WC_INTROSPECTION")
+endif()
+
+# Run-time check that an application was compiled with the same wolfCrypt
+# build configuration as the library: wc_CheckBuildConfig().
+add_option("WOLFSSL_WC_BUILD_CONFIG_CHECK"
+    "Enable the run-time check of application vs. library wolfCrypt build configuration (default: disabled, enabled by WOLFSSL_ALL_CRYPTO)"
+    "no" "yes;no")
+if(WOLFSSL_WC_BUILD_CONFIG_CHECK)
+    list(APPEND WOLFSSL_DEFINITIONS "-DWC_BUILD_CONFIG_CHECK")
+endif()
+
 add_option("WOLFSSL_INSTALL" "Create install target for WolfSSL project" "yes" "yes;no")
 
 # Support for forcing 32-bit mode
@@ -857,10 +884,20 @@ if(WOLFSSL_CRYPT_ONLY)
                WOLFSSL_PKCALLBACKS WOLFSSL_QUIC
                WOLFSSL_RENEGOTIATION_INDICATION WOLFSSL_SECURE_RENEGOTIATION
                WOLFSSL_SECURE_RENEGOTIATION_INFO
-               WOLFSSL_SNI WOLFSSL_SRTP WOLFSSL_TLSX)
+               WOLFSSL_SNI WOLFSSL_SRTP WOLFSSL_TLSX
+               WOLFSSL_TLS_BUILD_CONFIG_CHECK)
         force_option(${_o} "no")
     endforeach()
     message(STATUS "WOLFSSL_CRYPT_ONLY: TLS layer off, including its options")
+endif()
+
+# The same check for the TLS layer configuration: wolfSSL_CheckBuildConfig().
+# Independent of WOLFSSL_WC_BUILD_CONFIG_CHECK.
+add_option("WOLFSSL_TLS_BUILD_CONFIG_CHECK"
+    "Enable the run-time check of application vs. library TLS layer build configuration (default: disabled, enabled by WOLFSSL_ALL)"
+    "no" "yes;no")
+if(WOLFSSL_TLS_BUILD_CONFIG_CHECK)
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_BUILD_CONFIG_CHECK")
 endif()
 
 add_option("WOLFSSL_MCAST" "Enable DTLS multicast support (default: disabled)" "no" "yes;no")
@@ -3162,7 +3199,7 @@ add_option("WOLFSSL_PKCS11"
     "no" "yes;no")
 
 if(WOLFSSL_PKCS11 AND NOT WIN32)
-    list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_PKCS11 -DHAVE_WOLF_BIGINT")
+    list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_PKCS11" "-DHAVE_WOLF_BIGINT")
     list(APPEND WOLFSSL_LINK_LIBS ${CMAKE_DL_LIBS})
 endif()
 
@@ -3527,7 +3564,10 @@ if(WOLFSSL_TPM)
     override_cache(WOLFSSL_CERTEXT   "yes")
     override_cache(WOLFSSL_PKCS7     "yes")
     override_cache(WOLFSSL_AESCFB    "yes")
+    # WOLFSSL_PUBLIC_MP is turned into its definition above, so add that
+    # here too or options.h would claim it without the library having it.
     override_cache(WOLFSSL_PUBLIC_MP "yes")
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_PUBLIC_MP")
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_ALLOW_ENCODING_CA_FALSE")
 endif()
 
@@ -5246,9 +5286,6 @@ foreach(LINE IN LISTS OPTIONS_H_LINES)
     if(NOT MACRO_NAME MATCHES "^WOLF")
         continue()
     endif()
-    if(MACRO_NAME IN_LIST WOLFSSL_DECLARED_OPTIONS)
-        continue()
-    endif()
     if(NOT MACRO_NAME IN_LIST WOLFSSL_CACHE_VARS)
         continue()
     endif()
@@ -5262,6 +5299,21 @@ foreach(LINE IN LISTS OPTIONS_H_LINES)
         endif()
     endforeach()
     if(MACRO_IN_DEFS)
+        continue()
+    endif()
+    # A build option whose definition the build withheld (WOLFSSL_SHA3
+    # under WOLFSSL_32BIT, WOLFSSL_FRODOKEM_SHAKE without WOLFSSL_FRODOKEM,
+    # everything under WOLFSSL_USER_SETTINGS): leave the macro out of
+    # options.h, as the library is compiled without it. Only while
+    # options.h is generated: the option itself keeps its value for the
+    # link and install logic below (WOLFSSL_SYS_CA_CERTS links the Apple
+    # frameworks, say).
+    if(MACRO_NAME IN_LIST WOLFSSL_DECLARED_OPTIONS)
+        if(${MACRO_NAME})
+            message(STATUS "options.h: ${MACRO_NAME} is set but not "
+                "compiled in; leaving it undefined")
+            list(APPEND WOLFSSL_OPTIONS_H_WITHHELD ${MACRO_NAME})
+        endif()
         continue()
     endif()
     if(${MACRO_NAME})
@@ -5285,7 +5337,36 @@ foreach(DEF IN LISTS WOLFSSL_DEFINITIONS)
 endforeach()
 
 # If new build options are added please update the cmake/options.h.in
+# Withheld options (see above) read as off for options.h only.
+foreach(MACRO_NAME IN LISTS WOLFSSL_OPTIONS_H_WITHHELD)
+    set(WOLFSSL_OPTIONS_H_SAVED_${MACRO_NAME} "${${MACRO_NAME}}")
+    set(${MACRO_NAME} OFF)
+endforeach()
+set(WOLFSSL_OPTIONS_HASH_DEFINE "")
+if((WOLFSSL_WC_BUILD_CONFIG_CHECK OR WOLFSSL_TLS_BUILD_CONFIG_CHECK) AND
+   NOT WOLFSSL_USER_SETTINGS)
+    # Fingerprint options.h so that wc_CompareBuildConfig() can detect an
+    # application compiled against a different options.h than the library:
+    # configure it once without the hash, hash that, then configure the real
+    # header with the hash appended. The library gets the same value as a
+    # private definition.
+    set(OPTIONS_HASH_TMP "${CMAKE_CURRENT_BINARY_DIR}/options.h.hash-tmp")
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/options.h.in
+        ${OPTIONS_HASH_TMP})
+    file(SHA256 ${OPTIONS_HASH_TMP} OPTIONS_HASH_SHA256)
+    file(REMOVE ${OPTIONS_HASH_TMP})
+    string(SUBSTRING "${OPTIONS_HASH_SHA256}" 0 8 OPTIONS_HASH_HEX)
+    set(WOLFSSL_OPTIONS_HASH "0x${OPTIONS_HASH_HEX}U")
+    set(WOLFSSL_OPTIONS_HASH_DEFINE
+        "#undef  WOLFSSL_OPTIONS_HASH\n#define WOLFSSL_OPTIONS_HASH ${WOLFSSL_OPTIONS_HASH}")
+    target_compile_definitions(wolfssl PRIVATE
+        "WOLFSSL_OPTIONS_HASH=${WOLFSSL_OPTIONS_HASH}")
+endif()
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/options.h.in ${OPTION_FILE})
+foreach(MACRO_NAME IN LISTS WOLFSSL_OPTIONS_H_WITHHELD)
+    set(${MACRO_NAME} "${WOLFSSL_OPTIONS_H_SAVED_${MACRO_NAME}}")
+    unset(WOLFSSL_OPTIONS_H_SAVED_${MACRO_NAME})
+endforeach()
 
 set_target_properties(wolfssl
     PROPERTIES
@@ -5449,6 +5530,7 @@ if(WOLFSSL_EXAMPLES)
         tests/api/test_wc_encrypt.c
         tests/api/test_coding.c
         tests/api/test_error.c
+        tests/api/test_build_check.c
         tests/api/test_random.c
         tests/api/test_wolfentropy.c
         tests/api/test_wolfevent.c

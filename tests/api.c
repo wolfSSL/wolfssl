@@ -239,6 +239,11 @@
 #include <tests/api/test_wc_encrypt.h>
 #include <tests/api/test_coding.h>
 #include <tests/api/test_error.h>
+#include <tests/api/test_build_check.h>
+/* Also maps wolfCrypt_Init() and wolfSSL_Init() below to their checked
+ * variants, so every unit test run initializes through the build check. */
+#include <wolfssl/wolfcrypt/build_check.h>
+#include <wolfssl/build_check.h>
 #include <tests/api/test_random.h>
 #include <tests/api/test_wolfentropy.h>
 #include <tests/api/test_wolfevent.h>
@@ -49566,6 +49571,7 @@ TEST_CASE testCases[] = {
     TEST_CODING_DECLS,
     /* wolfCrypt error strings */
     TEST_ERROR_DECLS,
+    TEST_BUILD_CHECK_DECLS,
 
     /* RNG tests */
     TEST_RANDOM_DECLS,
