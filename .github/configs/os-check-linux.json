@@ -1,3 +1,6 @@
+{"base": {"runs_on": "ubuntu-24.04",
+  "extra_cflags": "-pedantic -Wdeclaration-after-statement -Wnull-dereference -Wno-overlength-strings -DTEST_LIBWOLFSSL_SOURCES_INCLUSION_SEQUENCE"},
+ "configs":
 [
 {"name": "all-static", "minutes": 8,
  "comment": "Static-only build, so configure defines WOLFSSL_TEST_STATIC_BUILD and the tests that call WOLFSSL_LOCAL functions directly are compiled and run.",
@@ -743,3 +746,4 @@
  "comment": "WOLFSSL_SP_TINY where no tiny code exists (64-bit words, assembly): it must build and behave as small.",
  "configure": ["--enable-sp=tiny", "--enable-sp-asm", "--enable-compkey", "--enable-eccsi"]}
 ]
+}

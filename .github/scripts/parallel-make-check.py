@@ -73,6 +73,10 @@
 #      {"name": "rsa", "configure": ["CPPFLAGS=-DWOLF_CRYPTO_CB_ONLY_RSA"]}
 #   ]}
 #
+# "base" may also set "runs_on", the runs-on of the CI job that runs the
+# file. It does not change the build here; check-workflows.py checks that
+# the job matches it.
+#
 # Driven by CI workflows, which keep their config lists next to the
 # invocation (see .github/workflows/smoke-test.yml), but also runnable
 # locally - copy the JSON block out of the workflow into a file:
@@ -239,6 +243,8 @@ def nproc() -> int:
 CONFIG_KEYS = {"name", "configure", "cc", "cflags", "extra_cflags",
                "ldflags", "minutes", "user_settings", "check", "prepare",
                "run", "comment", "build", "netns", "shards"}
+# Keys about the whole file, allowed only inside "base".
+FILE_KEYS = {"runs_on"}
 # List-valued keys are concatenated (base first) when merging "base" into a
 # config; every other key is a default the config overrides.
 MERGE_LIST_KEYS = ("configure", "prepare", "run")
@@ -279,10 +285,12 @@ def load_configs(opts: argparse.Namespace,
             error(f"{opts.json}: \"base\" must be an object")
         if "name" in base:
             error(f"{opts.json}: \"base\" must not set \"name\"")
-        unknown = set(base) - CONFIG_KEYS
+        unknown = set(base) - CONFIG_KEYS - FILE_KEYS
         if unknown:
             error(f"{opts.json}: unknown key(s) in \"base\": "
                   f"{' '.join(sorted(unknown))}")
+        if not isinstance(base.get("runs_on", ""), str):
+            error(f"{opts.json}: \"runs_on\" in \"base\" must be a string")
         for key in MERGE_LIST_KEYS:
             if key in base and not isinstance(base[key], list):
                 error(f"{opts.json}: \"{key}\" in \"base\" must be a list")

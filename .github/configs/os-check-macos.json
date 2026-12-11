@@ -1,3 +1,6 @@
+{"base": {"runs_on": "macos-latest", "cc": "",
+  "extra_cflags": "-pedantic -Wdeclaration-after-statement -Wnull-dereference -Wno-overlength-strings -DTEST_LIBWOLFSSL_SOURCES_INCLUSION_SEQUENCE"},
+ "configs":
 [
 {"name": "all-asn-template", "minutes": 3.0,
  "comment": "Broad key-crypto + Security.framework + opensslextra in one run (RSA, ECC, AES, SHA-2/3, ChaCha20-Poly1305, Curve25519/448, HMAC, sniffer, DTLS, OCSP, ...). Note: --enable-all does NOT enable cryptocb or SHE, so those have their own entries.",
@@ -29,3 +32,4 @@
  "comment": "Validates the configure-time auto-enable override and that the build compiles out the Security.framework code path cleanly - macOS is the only OS where sys-ca-certs is auto-on by default.",
  "configure": ["--disable-sys-ca-certs"]}
 ]
+}
