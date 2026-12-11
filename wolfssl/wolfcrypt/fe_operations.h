@@ -34,11 +34,7 @@
  * GCC -O3 on PPC64 and Clang -O1/-O2/-Os on x86_64, AArch64 and RV64).
  */
 #ifndef FE_CT_BARRIER
-    #if defined(__GNUC__) && !defined(WOLFSSL_NO_ASM_BARRIER)
-        #define FE_CT_BARRIER(v)    __asm__ __volatile__ ("" : "+r" (v))
-    #else
-        #define FE_CT_BARRIER(v)    (void)(v)
-    #endif
+    #define FE_CT_BARRIER(v) WC_BARRIER_DATA(&(v))
 #endif
 
 /* CURVED25519_X64, CURVED25519_128BIT, CURVED25519_ASM[_32BIT|_64BIT] and

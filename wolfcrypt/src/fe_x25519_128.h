@@ -32,11 +32,7 @@
  * fe_operations.h but not fe_x25519_128.h.
  */
 #ifndef FE_CT_BARRIER
-    #if defined(__GNUC__) && !defined(WOLFSSL_NO_ASM_BARRIER)
-        #define FE_CT_BARRIER(v)    __asm__ __volatile__ ("" : "+r" (v))
-    #else
-        #define FE_CT_BARRIER(v)    (void)(v)
-    #endif
+    #define FE_CT_BARRIER(v) WC_BARRIER_DATA(&(v))
 #endif
 
 void fe_init(void)
