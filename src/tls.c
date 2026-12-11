@@ -18059,7 +18059,8 @@ int TLSX_CustomExt_Parse(WOLFSSL* ssl, byte msgType, word16 type,
 int TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType, word32* pLength)
 {
     int ret = 0;
-    word16 length = 0;
+    word32 length = 0;
+    word16 extSz = 0;
     byte semaphore[SEMAPHORE_SIZE] = {0};
 
     if (!TLSX_SupportExtensions(ssl))
@@ -18143,7 +18144,7 @@ int TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType, word32* pLength)
     #endif
 #if defined(HAVE_ECH)
     if (!ssl->options.disableECH && msgType == client_hello) {
-        ret = TLSX_GetSizeWithEch(ssl, semaphore, msgType, &length);
+        ret = TLSX_GetSizeWithEch(ssl, semaphore, msgType, &extSz);
         if (ret != 0)
             return ret;
     }
@@ -18152,17 +18153,18 @@ int TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType, word32* pLength)
 #endif /* WOLFSSL_TLS13 */
     {
         if (ssl->extensions) {
-            ret = TLSX_GetSize(ssl->extensions, semaphore, msgType, &length);
+            ret = TLSX_GetSize(ssl->extensions, semaphore, msgType, &extSz);
             if (ret != 0)
                 return ret;
         }
         if (ssl->ctx && ssl->ctx->extensions) {
             ret = TLSX_GetSize(ssl->ctx->extensions, semaphore, msgType,
-                &length);
+                &extSz);
             if (ret != 0)
                 return ret;
         }
     }
+    length = extSz;
 
 #ifdef HAVE_EXTENDED_MASTER
     if (msgType == client_hello && ssl->options.haveEMS &&
@@ -18184,10 +18186,6 @@ int TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType, word32* pLength)
         ret = TLSX_CustomExt_BuildRequest(ssl, &customSz);
         if (ret != 0)
             return ret;
-        if ((word32)length + customSz > (WOLFSSL_MAX_16BIT - OPAQUE16_LEN)) {
-            WOLFSSL_MSG("TLSX_GetRequestSize extensions exceed word16");
-            return BUFFER_E;
-        }
         length += customSz;
     }
 #endif
@@ -18195,7 +18193,7 @@ int TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType, word32* pLength)
     /* The TLS extensions block length prefix is a 2-byte field, so any
      * accumulated total above 0xFFFF must be rejected rather than silently
      * truncating and producing a short, malformed handshake message. */
-    if (length > (word16)(WOLFSSL_MAX_16BIT - OPAQUE16_LEN)) {
+    if (length > (word32)(WOLFSSL_MAX_16BIT - OPAQUE16_LEN)) {
         WOLFSSL_MSG("TLSX_GetRequestSize extensions exceed word16");
         return BUFFER_E;
     }
@@ -18425,6 +18423,10 @@ int TLSX_WriteRequest(WOLFSSL* ssl, byte* output, byte msgType, word32* pOffset)
     if (msgType == client_hello && ssl->options.haveEMS &&
                   (!IsAtLeastTLSv1_3(ssl->version) || ssl->options.downgrade)) {
         WOLFSSL_MSG("EMS extension to write");
+        if ((word32)offset + HELLO_EXT_SZ > WOLFSSL_MAX_16BIT) {
+            WOLFSSL_MSG("TLSX_WriteRequest extensions exceed word16");
+            return BUFFER_E;
+        }
         c16toa(HELLO_EXT_EXTMS, output + offset);
         offset += HELLO_EXT_TYPE_SZ;
         c16toa(0, output + offset);
@@ -18437,6 +18439,10 @@ int TLSX_WriteRequest(WOLFSSL* ssl, byte* output, byte msgType, word32* pOffset)
      * TLSX_GetRequestSize, then release the cached buffer. */
     if (msgType == client_hello && ssl->customExtData != NULL) {
         WOLFSSL_MSG("Custom extensions to write");
+        if ((word32)offset + ssl->customExtSz > WOLFSSL_MAX_16BIT) {
+            WOLFSSL_MSG("TLSX_WriteRequest extensions exceed word16");
+            return BUFFER_E;
+        }
         XMEMCPY(output + offset, ssl->customExtData, ssl->customExtSz);
         offset += ssl->customExtSz;
         XFREE(ssl->customExtData, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
