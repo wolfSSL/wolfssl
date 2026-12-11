@@ -38266,7 +38266,7 @@ static int IsTls13CipherSuite(byte first, byte second)
         word32 size)
     {
         ProtocolVersion pv;
-        byte            cookieSz;
+        word32          cookieSz;
         word32          begin = *inOutIdx;
 
 #ifdef WOLFSSL_CALLBACKS
@@ -38296,10 +38296,14 @@ static int IsTls13CipherSuite(byte first, byte second)
                 return BUFFER_ERROR;
 
 #ifdef WOLFSSL_DTLS
-            if (cookieSz <= MAX_COOKIE_LEN) {
-                XMEMCPY(ssl->arrays->cookie, input + *inOutIdx, cookieSz);
-                ssl->arrays->cookieSz = cookieSz;
+            if (cookieSz > MAX_COOKIE_LEN) {
+                WOLFSSL_MSG("HelloVerifyRequest cookie exceeds "
+                            "WOLFSSL_COOKIE_LEN");
+                return COOKIE_ERROR;
             }
+
+            XMEMCPY(ssl->arrays->cookie, input + *inOutIdx, cookieSz);
+            ssl->arrays->cookieSz = (byte)cookieSz;
 #endif
             *inOutIdx += cookieSz;
         }

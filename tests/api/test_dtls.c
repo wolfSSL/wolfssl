@@ -8035,6 +8035,104 @@ int test_dtls_seq_num_downgrade(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+static int test_dtls12_hvr_cookie_len_case(byte cookieLen, int reject)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx io;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    enum {
+        hvrBody = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ,
+        hvrCookie = hvrBody + OPAQUE16_LEN + OPAQUE8_LEN,
+        chSessionIdLen = hvrBody + OPAQUE16_LEN + RAN_LEN
+    };
+    byte hvr[hvrCookie + 255];
+    const word32 bodyLen = OPAQUE16_LEN + OPAQUE8_LEN + (word32)cookieLen;
+    int i;
+    int ret;
+
+    XMEMSET(&io, 0, sizeof(io));
+    ExpectIntEQ(test_memio_setup(&io, &ctx, NULL, &ssl, NULL,
+        wolfDTLSv1_2_client_method, NULL), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGT(io.s_len, 0);
+    test_memio_clear_buffer(&io, 0);
+
+    /* Model a peer with its own cookie format. A wolfSSL server normally
+     * issues a fixed-size cookie, so build a complete HVR in memory. */
+    XMEMSET(hvr, 0, sizeof(hvr));
+    hvr[0] = handshake;
+    hvr[1] = DTLS_MAJOR;
+    hvr[2] = DTLSv1_2_MINOR;
+    c16toa((word16)(DTLS_HANDSHAKE_HEADER_SZ + bodyLen),
+        hvr + DTLS_RECORD_HEADER_SZ - OPAQUE16_LEN);
+    hvr[DTLS_RECORD_HEADER_SZ] = hello_verify_request;
+    c32to24(bodyLen, hvr + DTLS_RECORD_HEADER_SZ + 1);
+    c32to24(bodyLen, hvr + DTLS_RECORD_HEADER_SZ + 9);
+    hvr[hvrBody] = DTLS_MAJOR;
+    hvr[hvrBody + 1] = DTLSv1_2_MINOR;
+    hvr[hvrCookie - 1] = cookieLen;
+    for (i = 0; i < cookieLen; i++)
+        hvr[hvrCookie + i] = (byte)(i + 1);
+
+    ExpectIntEQ(test_memio_inject_message(&io, 1, (const char*)hvr,
+        hvrCookie + cookieLen), 0);
+    if (EXPECT_SUCCESS()) {
+        ret = wolfSSL_connect(ssl);
+        ExpectIntEQ(ret, WOLFSSL_FATAL_ERROR);
+        if (reject) {
+            ExpectIntEQ(wolfSSL_get_error(ssl, ret),
+                WC_NO_ERR_TRACE(COOKIE_ERROR));
+            /* Allow a fatal alert, but not a second ClientHello. */
+            if (io.s_len != 0) {
+                ExpectIntEQ(io.s_len, DTLS_RECORD_HEADER_SZ + ALERT_SIZE);
+                ExpectIntEQ(io.s_buff[0], alert);
+                ExpectIntEQ(io.s_buff[DTLS_RECORD_HEADER_SZ], alert_fatal);
+            }
+        }
+        else {
+            ExpectIntEQ(wolfSSL_get_error(ssl, ret), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntGT(io.s_len, chSessionIdLen);
+            if (EXPECT_SUCCESS()) {
+                int cookieOff = chSessionIdLen + 1 + io.s_buff[chSessionIdLen];
+
+                ExpectIntEQ(io.s_buff[0], handshake);
+                ExpectIntEQ(io.s_buff[DTLS_RECORD_HEADER_SZ], client_hello);
+                ExpectIntGE(io.s_len, cookieOff + 1 + cookieLen);
+                if (EXPECT_SUCCESS()) {
+                    ExpectIntEQ(io.s_buff[cookieOff], cookieLen);
+                    ExpectIntEQ(XMEMCMP(io.s_buff + cookieOff + 1,
+                        hvr + hvrCookie, cookieLen), 0);
+                }
+            }
+        }
+    }
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls12_hvr_cookie_len(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+    ExpectIntEQ(test_dtls12_hvr_cookie_len_case(MAX_COOKIE_LEN, 0),
+        TEST_SUCCESS);
+#if WOLFSSL_COOKIE_LEN < 255
+    ExpectIntEQ(test_dtls12_hvr_cookie_len_case(MAX_COOKIE_LEN + 1, 1),
+        TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /*-- old_seq_number (api.c lines 31953,32005) ---*/
 /* A reused record sequence number on an unauthenticated record is not a
  * replay: epoch 0 records are not counted in the replay window, so the flight
