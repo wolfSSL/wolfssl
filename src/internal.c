@@ -19685,8 +19685,16 @@ static int CheckSignerExtKeyUsage(const WOLFSSL* ssl, Signer* ca,
         /* Stop on missing parent, self-loop, or A->B->A cycle. */
         if (parent == NULL || parent == ca || parent == prev)
             break;
-        if (++depth >= WOLFSSL_MAX_CHAIN_DEPTH)
+        /* parent is the next CA. The leaf is depth 0. After the
+         * increment, depth + 1 is this CA. The callback needs that
+         * depth. */
+        if (++depth >= WOLFSSL_MAX_CHAIN_DEPTH) {
+            if (caDepth != NULL)
+                *caDepth = depth + 1;
+            if (caOut != NULL)
+                *caOut = parent;
             return MAX_CHAIN_ERROR;
+        }
         prev = ca;
         ca = parent;
     }
@@ -22481,8 +22489,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             #endif
                 if (ret != 0)
                     break;
-                /* A depth limit names no CA. Accepting it must not start
-                 * the same walk again. */
+                /* Accepting a chain-length error must not start the
+                 * walk again. */
                 if (ekuRet == WC_NO_ERR_TRACE(MAX_CHAIN_ERROR))
                     break;
                 /* This CA is accepted. Record the snapshot, then resolve
