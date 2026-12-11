@@ -447,7 +447,8 @@ static void wb_process_peer_cert_parse(WbFix* f)
     args.certs = certs;
     args.count = 1;
     args.certIdx = 0;
-    (void)ProcessPeerCertParse(f->ssl, &args, CERT_TYPE, VERIFY, &subjectHash,
+    /* The small verifier takes ownership of dCert during signature checks. */
+    (void)ProcessPeerCertParse(f->ssl, &args, CERT_TYPE, NO_VERIFY, &subjectHash,
                                &alreadySigner);
     g_calls++;
     if (args.dCertInit)
@@ -637,6 +638,185 @@ done:
     return failed;
 }
 
+#ifdef HAVE_RPK
+static int wb_peer_cert_format(WOLFSSL* ssl, const char* path, int raw)
+{
+    FILE* file;
+    byte der[2048];
+    buffer input;
+    DecodedCert cert;
+    ProcPeerCertArgs args;
+    int side, negotiated, chain;
+    int sides = 1;
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    sides++;
+#endif
+
+    file = fopen(path, "rb");
+    if (file == NULL)
+        return 1;
+    input.buffer = der;
+    input.length = (word32)fread(der, 1, sizeof(der), file);
+    fclose(file);
+    if (input.length == 0 || input.length == sizeof(der))
+        return 1;
+
+    for (side = 0; side < sides; side++) {
+        ssl->options.side = side ? WOLFSSL_SERVER_END : WOLFSSL_CLIENT_END;
+        for (negotiated = 0; negotiated < 2; negotiated++) {
+            ssl->options.rpkState.received_ServerCertTypeCnt = (byte)negotiated;
+            ssl->options.rpkState.received_ServerCertTypes[0] =
+                WOLFSSL_CERT_TYPE_RPK;
+            ssl->options.rpkState.sending_ClientCertTypeCnt = (byte)negotiated;
+            ssl->options.rpkState.sending_ClientCertTypes[0] =
+                WOLFSSL_CERT_TYPE_RPK;
+            /* An RPK has no chain. Check the X.509 intermediate separately. */
+            for (chain = 0; chain <= !raw; chain++) {
+                int ret;
+                int expected = raw == negotiated ? 0 :
+                    WC_NO_ERR_TRACE(UNSUPPORTED_CERTIFICATE);
+
+                XMEMSET(&args, 0, sizeof(args));
+                args.count = 1;
+                args.certs = &input;
+                args.dCert = &cert;
+                ret = ProcessPeerCertParse(ssl, &args, chain ?
+                    CHAIN_CERT_TYPE : CERT_TYPE, NO_VERIFY, NULL, NULL);
+                if (args.dCertInit)
+                    FreeDecodedCert(args.dCert);
+                if (ret != expected) {
+                    printf("peer format (server=%d raw=%d negotiated=%d "
+                           "chain=%d) returned %d, expected %d\n",
+                           side, raw, negotiated, chain, ret, expected);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(NO_SHA256) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(IGNORE_KEY_EXTENSIONS) && \
+    MAX_CHAIN_DEPTH >= 4
+#define WB_PEER_CERT_CHAIN
+static int wb_chain_entry(byte* message, word32* used, word32 capacity,
+                          const char* path)
+{
+    FILE* file;
+    size_t n;
+    word32 space;
+
+    if (*used + OPAQUE24_LEN >= capacity)
+        return 1;
+    space = capacity - *used - OPAQUE24_LEN;
+    file = fopen(path, "rb");
+    if (file == NULL)
+        return 1;
+    n = fread(message + *used + OPAQUE24_LEN, 1, space, file);
+    fclose(file);
+    if (n == 0 || n >= space)
+        return 1;
+    c32to24((word32)n, message + *used);
+    *used += OPAQUE24_LEN + (word32)n;
+    return 0;
+}
+
+static int wb_certificate_chain(void)
+{
+    static const char* const issuers[] = {
+        "./certs/intermediate/ca-int2-cert.der",
+        "./certs/intermediate/ca-int-cert.der",
+        "./certs/ca-cert.der"
+    };
+    static const char* const leaves[] = {
+        "./certs/intermediate/server-int-cert.der",
+        "./certs/intermediate/client-int-cert.der"
+    };
+    byte message[8192];
+    byte root[2048];
+    word32 rootSz = 0;
+    unsigned int leaf, count, scenario;
+    unsigned int scenarios = 2;
+    int failed = 0;
+
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
+    !defined(WOLFSSL_SMALL_CERT_VERIFY)
+    /* The small verifier looks up signatures in the CM. Multi-stapling
+     * instead holds these intermediate signers in the pending list. */
+    scenarios++;
+#endif
+    if (wb_chain_entry(root, &rootSz, sizeof(root), issuers[2]))
+        return 1;
+    /* Both leaves use the same intermediates and have opposite TLS EKUs. */
+    for (leaf = 0; leaf < 2; leaf++) {
+        word32 used = OPAQUE24_LEN;
+        if (wb_chain_entry(message, &used, sizeof(message), leaves[leaf]))
+            return 1;
+        for (count = 0; count <= 3; count++) {
+            if (count && wb_chain_entry(message, &used, sizeof(message),
+                    issuers[count - 1]))
+                return 1;
+            c32to24(used - OPAQUE24_LEN, message);
+            for (scenario = 0; scenario < scenarios; scenario++) {
+                const unsigned int role = scenario == 1;
+                WOLFSSL_CTX* ctx = wolfSSL_CTX_new(role ?
+                    wolfSSLv23_server_method() : wolfSSLv23_client_method());
+                WOLFSSL* ssl = NULL;
+                word32 idx = 0;
+                int ret;
+                if (ctx != NULL && wolfSSL_CTX_load_verify_buffer(ctx,
+                        root + OPAQUE24_LEN, rootSz - OPAQUE24_LEN,
+                        WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS &&
+                    (!role || (wolfSSL_CTX_use_certificate_file(ctx,
+                        "./certs/server-cert.der", WOLFSSL_FILETYPE_ASN1) ==
+                        WOLFSSL_SUCCESS && wolfSSL_CTX_use_PrivateKey_file(ctx,
+                        "./certs/server-key.der", WOLFSSL_FILETYPE_ASN1) ==
+                        WOLFSSL_SUCCESS))) {
+                    ssl = wolfSSL_new(ctx);
+                }
+                if (ssl == NULL) {
+                    wolfSSL_CTX_free(ctx);
+                    return 1;
+                }
+                ssl->version.minor = TLSv1_2_MINOR;
+#ifdef WOLFSSL_TLS13
+                ssl->options.tls1_3 = 0;
+#endif
+                wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER, NULL);
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+                if (scenario == 2) {
+                    if (wolfSSL_UseOCSPStaplingV2(ssl, WOLFSSL_CSR2_OCSP_MULTI,
+                            0) != WOLFSSL_SUCCESS)
+                        failed = 1;
+                    ssl->status_request_v2 = WOLFSSL_CSR2_OCSP_MULTI;
+                }
+#endif
+                ret = ProcessPeerCerts(ssl, message, &idx, used);
+                if (count < 2)
+                    failed |= ret != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
+                else if (role != leaf)
+                    failed |= ret != WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E);
+                else
+                    failed |= ret != 0 || idx != used ||
+                        !ssl->options.havePeerCert;
+                wolfSSL_free(ssl);
+                wolfSSL_CTX_free(ctx);
+                if (failed) {
+                    printf("peer chain (scenario=%u clientCert=%u issuers=%u) "
+                           "returned %d, index %u\n", scenario, leaf, count,
+                           ret, (unsigned int)idx);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
 static int wb_peer_key_policy(void)
 {
     int failed = wb_decode_peer_key("./certs/server-cert.der",
@@ -655,6 +835,151 @@ static int wb_peer_key_policy(void)
     failed |= wb_decode_peer_key("./certs/ed448/server-ed448.der",
         WC_NO_ERR_TRACE(ECC_KEY_SIZE_E));
 #endif
+#ifdef HAVE_RPK
+    {
+        WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+        WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+        if (ssl == NULL)
+            failed = 1;
+        else {
+            failed |= wb_peer_cert_format(ssl, "./certs/ca-cert.der", 0);
+            failed |= wb_peer_cert_format(ssl,
+                "./certs/rpk/server-cert-rpk.der", 1);
+            ssl->options.side = WOLFSSL_CLIENT_END;
+        }
+        wolfSSL_free(ssl);
+        wolfSSL_CTX_free(ctx);
+    }
+#endif
+#ifdef WB_PEER_CERT_CHAIN
+    failed |= wb_certificate_chain();
+#endif
+    return failed;
+}
+#endif
+
+#if !defined(NO_CERTS) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+static int wb_cert_request_context(WbFix* f)
+{
+    byte input[] = { 0xee, 1, 0x42 };
+    int done, size;
+    int failed = 0;
+
+    wb_reset(f);
+    f->ssl->options.side = WOLFSSL_SERVER_END;
+    for (done = 0; done < 2; done++) {
+        for (size = 0; size <= 1; size++) {
+            ProcPeerCertArgs args;
+            int expected = (done || size) ? WC_NO_ERR_TRACE(INVALID_CERT_CTX_E)
+                                         : 0;
+            int ret;
+            XMEMSET(&args, 0, sizeof(args));
+            args.idx = args.begin = 1;
+            f->ssl->options.handShakeState =
+                done ? HANDSHAKE_DONE : NULL_STATE;
+            input[1] = (byte)size;
+            ret = DoCertReqCtx(f->ssl, &args, input, 1U + (word32)size);
+            failed |= ret != expected;
+            if (ret == 0) {
+                failed |= args.idx != 2U + (word32)size || args.exts == NULL;
+                XFREE(args.exts, f->ssl->heap, DYNAMIC_TYPE_CERT_EXT);
+            }
+        }
+    }
+#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+    {
+        /* Equal length with different data, wrong length, and exact match. */
+        static const byte lengths[] = { 1, 2, 1 };
+        static const byte contents[] = { 0x24, 0x42, 0x42 };
+        CertReqCtx** tail = &f->ssl->certReqCtx;
+        ProcPeerCertArgs args;
+        unsigned int i;
+        int ret;
+        for (i = 0; i < sizeof(lengths); i++) {
+            *tail = (CertReqCtx*)XMALLOC(sizeof(CertReqCtx) + lengths[i],
+                f->ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            if (*tail == NULL)
+                break;
+            (*tail)->len = lengths[i];
+            (*tail)->ctx = contents[i];
+            (*tail)->next = NULL;
+            tail = &(*tail)->next;
+        }
+        XMEMSET(&args, 0, sizeof(args));
+        args.idx = args.begin = 1;
+        ret = DoCertReqCtx(f->ssl, &args, input, 2);
+        failed |= ret != 0 || args.idx != 3;
+        XFREE(args.exts, f->ssl->heap, DYNAMIC_TYPE_CERT_EXT);
+        for (i = 0; f->ssl->certReqCtx != NULL; i++) {
+            CertReqCtx* node = f->ssl->certReqCtx;
+            f->ssl->certReqCtx = node->next;
+            failed |= i >= 2 || node->len != lengths[i] ||
+                node->ctx != contents[i];
+            XFREE(node, f->ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+        failed |= i != 2;
+    }
+#endif
+    return failed;
+}
+#endif
+
+#if !defined(NO_CERTS) && defined(HAVE_CRL) && \
+    (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+static int wb_chain_crl_issuer(void)
+{
+    Signer ca;
+    XMEMSET(&ca, 0, sizeof(ca));
+    if (ChainCRLCheckPastIssuer(NULL) || ChainCRLCheckPastIssuer(&ca))
+        return 1;
+    ca.issuerNameHash[SIGNER_DIGEST_SIZE - 1] = 1;
+    return !ChainCRLCheckPastIssuer(&ca);
+}
+#endif
+
+#if !defined(NO_CERTS) && defined(HAVE_OCSP) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+static int wb_leaf_staple_policy(WbFix* f)
+{
+    /* RFC 6960 OCSPResponse with responseStatus unauthorized. */
+    byte unauthorized[] = { 0x30, 3, 0x0a, 1, 6 };
+    CertificateStatusRequest* csr;
+    TLSX ext;
+    unsigned int requests, hasResponse, required;
+    int failed = 0;
+
+    wb_reset(f);
+    csr = (CertificateStatusRequest*)XMALLOC(sizeof(*csr), f->ssl->heap,
+        DYNAMIC_TYPE_TLSX);
+    if (csr == NULL)
+        return 1;
+    XMEMSET(csr, 0, sizeof(*csr));
+    XMEMSET(&ext, 0, sizeof(ext));
+    ext.type = TLSX_STATUS_REQUEST;
+    ext.data = csr;
+    f->ssl->extensions = &ext;
+    csr->status_type = WOLFSSL_CSR_OCSP;
+    csr->responses[0].buffer = unauthorized;
+    for (requests = 0; requests <= 1; requests++) {
+        for (hasResponse = 0; hasResponse <= 1; hasResponse++) {
+            for (required = 0; required <= 1; required++) {
+                int expected = (requests && hasResponse) || required ?
+                    WC_NO_ERR_TRACE(BAD_CERTIFICATE_STATUS_ERROR) : 1;
+                csr->requests = (byte)requests;
+                csr->responses[0].length = hasResponse ?
+                    (word32)sizeof(unauthorized) : 0;
+                f->cm->ocspMustStaple = (byte)required;
+                failed |= ProcessPeerCertsChainOCSPStatusCheck(f->ssl) !=
+                    expected;
+            }
+        }
+    }
+    f->ssl->extensions = NULL;
+    XFREE(csr, f->ssl->heap, DYNAMIC_TYPE_TLSX);
     return failed;
 }
 #endif
@@ -723,6 +1048,32 @@ int main(void)
     !defined(NO_RSA) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_peer_key_policy()) {
         puts("internal peer-key white-box: unexpected peer key policy result");
+        failed = 1;
+    }
+#endif
+
+#if !defined(NO_CERTS) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    if (wb_cert_request_context(&f)) {
+        puts("internal peer-key white-box: unexpected request context");
+        failed = 1;
+    }
+#endif
+#if !defined(NO_CERTS) && defined(HAVE_CRL) && \
+    (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+    if (wb_chain_crl_issuer()) {
+        puts("internal peer-key white-box: unexpected CRL issuer decision");
+        failed = 1;
+    }
+#endif
+
+#if !defined(NO_CERTS) && defined(HAVE_OCSP) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+    if (wb_leaf_staple_policy(&f)) {
+        puts("internal peer-key white-box: unexpected OCSP staple decision");
         failed = 1;
     }
 #endif

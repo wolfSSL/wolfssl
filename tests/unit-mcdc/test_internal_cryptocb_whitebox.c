@@ -113,13 +113,216 @@
             mcdc_rsa_verify_inline((a), (b), (c), (d))
 #endif
 
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(WOLFSSL_ASYNC_CRYPT)
+#define WB_SESSION_TICKET
+#endif
+
+#if defined(WB_SESSION_TICKET) && defined(WOLFSSL_TLS13)
+    #define TimeNowInMilliseconds wb_ticket_time_ms
+#endif
+
 #include <src/internal.c>
 #if defined(MCDC_CRYPTOCB_WB) && !defined(NO_RSA)
     #undef wc_RsaSSL_VerifyInline
 #endif
 
+#if defined(WB_SESSION_TICKET) && defined(WOLFSSL_TLS13)
+    #undef TimeNowInMilliseconds
+    /* Later than the maximum ticket lifetime, even on a freshly booted host. */
+    #ifdef WOLFSSL_32BIT_MILLI_TIME
+        word32 wb_ticket_time_ms(void)
+    #else
+        sword64 wb_ticket_time_ms(void)
+    #endif
+    {
+        return 1000000000;
+    }
+#endif
+
 #include <stdio.h>
 #include <string.h>
+
+#ifdef WB_SESSION_TICKET
+enum wbTicketReply { WB_TICKET_NORMAL, WB_TICKET_SHORT, WB_TICKET_LONG,
+                     WB_TICKET_PLAINTEXT };
+static enum wbTicketReply wbTicketReply;
+
+static int wb_ticket_callback(WOLFSSL* ssl, byte* name, byte* iv, byte* mac,
+                int enc, byte* ticket, int inLen, int* outLen, void* ctx)
+{
+    if (wbTicketReply == WB_TICKET_SHORT) {
+        *outLen = (int)WOLFSSL_INTERNAL_TICKET_LEN - 1;
+        return WOLFSSL_TICKET_RET_OK;
+    }
+    if (wbTicketReply == WB_TICKET_LONG) {
+        (*outLen)++;
+        return WOLFSSL_TICKET_RET_OK;
+    }
+    if (wbTicketReply == WB_TICKET_PLAINTEXT)
+        return WOLFSSL_TICKET_RET_OK;
+    return DefTicketEncCb(ssl, name, iv, mac, enc, ticket, inLen, outLen, ctx);
+}
+
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_PSK_ONE_ID) && \
+    !defined(WOLFSSL_PRIORITIZE_PSK)
+static int wb_ticket_age(WOLFSSL* ssl)
+{
+    static const struct {
+        word32 age, timeout, report;
+        int valid;
+    } rows[] = {
+        { 5, 10, 5, 1 },
+        { 5, 1, 5, 0 },
+        { TLS13_MAX_TICKET_AGE + 1U, TLS13_MAX_TICKET_AGE + 10U,
+          TLS13_MAX_TICKET_AGE + 1U, 0 },
+        { 5, 10, 8, 0 },
+        { MAX_TICKET_AGE_DIFF + 5U, MAX_TICKET_AGE_DIFF + 10U, 0, 0 }
+    };
+    InternalTicket it;
+    PreSharedKey psk;
+    unsigned int i;
+    sword64 now = wb_ticket_time_ms();
+
+    XMEMSET(&it, 0, sizeof(it));
+    XMEMSET(&psk, 0, sizeof(psk));
+    psk.it = &it;
+    it.suite[0] = TLS13_BYTE;
+    it.suite[1] = TLS_AES_128_GCM_SHA256;
+    c32toa(321, it.ageAdd);
+    for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        sword64 seen = now - (sword64)rows[i].age * 1000;
+        int ret;
+#ifdef WOLFSSL_32BIT_MILLI_TIME
+        c32toa((word32)seen, it.timestamp);
+#else
+        c32toa((word32)(seen >> 32), it.timestamp);
+        c32toa((word32)seen, it.timestamp + OPAQUE32_LEN);
+#endif
+        psk.ticketAge = rows[i].report * 1000 + 321;
+        ret = DoClientTicketCheck(ssl, &psk, rows[i].timeout, it.suite);
+        if (ret != (rows[i].valid ? 0 : WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)))
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+static int wb_session_tickets(void)
+{
+    static byte wire[SESSION_TICKET_LEN + 1];
+    static const int createErrors[] = {
+        WC_NO_ERR_TRACE(BAD_TICKET_KEY_CB_SZ),
+        WC_NO_ERR_TRACE(BAD_TICKET_KEY_CB_SZ),
+        WC_NO_ERR_TRACE(BAD_TICKET_ENCRYPT)
+    };
+    WOLFSSL_CTX* ctx;
+    WOLFSSL* issuer = NULL;
+    WOLFSSL* peer = NULL;
+    InternalTicket* it = NULL;
+#ifdef WOLFSSL_TLS13
+    InternalTicket nonceTicket;
+#endif
+    word32 len;
+    int failed = 1, ret, v, versions = 1, expected, outLen;
+    unsigned int i;
+    byte secret[SECRET_LEN], name[WOLFSSL_TICKET_NAME_SZ];
+    byte iv[WOLFSSL_TICKET_IV_SZ], mac[WOLFSSL_TICKET_MAC_SZ];
+
+    ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    if (ctx == NULL)
+        goto done;
+    issuer = wolfSSL_new(ctx);
+    peer = wolfSSL_new(ctx);
+    if (issuer == NULL || peer == NULL)
+        goto done;
+    XMEMSET(secret, 0x37, sizeof(secret));
+    ctx->ticketEncCb = wb_ticket_callback;
+#ifdef WOLFSSL_TLS13
+    versions++;
+#endif
+    for (v = 0; v < versions; v++) {
+        issuer->version.minor = peer->version.minor =
+            v == 0 ? TLSv1_2_MINOR : TLSv1_3_MINOR;
+        issuer->options.tls1_3 = peer->options.tls1_3 = v != 0;
+        XMEMCPY(v ? issuer->session->masterSecret :
+                    issuer->arrays->masterSecret, secret, sizeof(secret));
+#ifdef WOLFSSL_TLS13
+        XMEMSET(&nonceTicket, 0, sizeof(nonceTicket));
+        nonceTicket.pv = issuer->version;
+        nonceTicket.ticketNonceLen = INTERNAL_TICKET_NONCE_SZ;
+        if (DoClientTicketCheckVersion(peer, &nonceTicket) != 0)
+            goto done;
+        nonceTicket.ticketNonceLen++;
+        if (DoClientTicketCheckVersion(peer, &nonceTicket) !=
+                (v ? WC_NO_ERR_TRACE(BAD_TICKET_ENCRYPT) : 0))
+            goto done;
+#endif
+        expected = WOLFSSL_TICKET_RET_OK;
+#ifndef WOLFSSL_TICKET_DECRYPT_NO_CREATE
+        if (v == 0)
+            expected = WOLFSSL_TICKET_RET_CREATE;
+#endif
+        for (i = 0; i < sizeof(createErrors) / sizeof(createErrors[0]); i++) {
+            wbTicketReply = (enum wbTicketReply)(WB_TICKET_SHORT + i);
+            if (CreateTicket(issuer) != createErrors[i] ||
+                    issuer->session->ticketLen != 0)
+                goto done;
+        }
+        wbTicketReply = WB_TICKET_NORMAL;
+        if (CreateTicket(issuer) != 0)
+            goto done;
+        len = issuer->session->ticketLen;
+        if (len < WOLFSSL_INTERNAL_TICKET_LEN + WOLFSSL_TICKET_FIXED_SZ ||
+                len > sizeof(wire))
+            goto done;
+        XMEMCPY(wire, issuer->session->ticket, len);
+        if (DoDecryptTicket(peer, wire, (word32)sizeof(wire), &it) !=
+                WOLFSSL_TICKET_RET_REJECT ||
+            DoDecryptTicket(peer, wire, 1, &it) != WOLFSSL_TICKET_RET_REJECT)
+            goto done;
+        for (i = WB_TICKET_SHORT; i <= WB_TICKET_LONG; i++) {
+            wbTicketReply = (enum wbTicketReply)i;
+            if (DoDecryptTicket(peer, wire, len, &it) !=
+                    WC_NO_ERR_TRACE(BAD_TICKET_KEY_CB_SZ))
+                goto done;
+        }
+        wbTicketReply = WB_TICKET_NORMAL;
+        if (DoClientTicket(peer, wire, ID_LEN) != WOLFSSL_TICKET_RET_REJECT)
+            goto done;
+        ret = DoClientTicket(peer, wire, len);
+        if (ret != expected ||
+                XMEMCMP(v ? peer->session->masterSecret :
+                            peer->arrays->masterSecret, secret, sizeof(secret)) != 0)
+            goto done;
+    }
+    /* A short plaintext can be encrypted. A short ciphertext cannot encode
+     * an internal ticket, so the default callback rejects it before opening. */
+    outLen = (int)sizeof(wire);
+    ret = DefTicketEncCb(peer, name, iv, mac, 1, wire, 16, &outLen,
+                         ctx->ticketEncCtx);
+    if (ret != WOLFSSL_TICKET_RET_OK ||
+            DefTicketEncCb(peer, name, iv, mac, 0, wire, 16, &outLen,
+                           ctx->ticketEncCtx) != WC_NO_ERR_TRACE(BUFFER_E))
+        goto done;
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_PSK_ONE_ID) && \
+    !defined(WOLFSSL_PRIORITIZE_PSK)
+    if (wb_ticket_age(peer))
+        goto done;
+#endif
+    failed = 0;
+done:
+    wbTicketReply = WB_TICKET_NORMAL;
+    wolfSSL_free(peer);
+    wolfSSL_free(issuer);
+    wolfSSL_CTX_free(ctx);
+    puts(failed ? "internal ticket lifecycle failed" :
+                  "internal ticket lifecycle passed");
+    return failed;
+}
+#endif /* WB_SESSION_TICKET */
 
 #ifdef MCDC_CRYPTOCB_WB
 
@@ -544,6 +747,9 @@ int main(void)
 #endif
 
     wolfSSL_Init();
+#ifdef WB_SESSION_TICKET
+    failed = wb_session_tickets();
+#endif
 
     XMEMSET(g_sig,  0xA5, sizeof(g_sig));
     XMEMSET(g_hash, 0x5A, sizeof(g_hash));
@@ -616,9 +822,18 @@ done:
 
 int main(void)
 {
+#ifdef WB_SESSION_TICKET
+    int failed;
+    if (wolfSSL_Init() != WOLFSSL_SUCCESS)
+        return 1;
+    failed = wb_session_tickets();
+    wolfSSL_Cleanup();
+    return failed;
+#else
     printf("internal cryptocb white-box: skipped "
            "(needs WOLF_CRYPTO_CB, no pk-callbacks, no async)\n");
     return 0;
+#endif
 }
 
 #endif

@@ -86,7 +86,7 @@ typedef struct {
     const char* what;
 } Rec;
 
-static void wb_record(const Rec* r, WOLFSSL* ssl)
+static int wb_record(const Rec* r, WOLFSSL* ssl)
 {
     RecordLayerHeader rh;
     word32 idx = 0;
@@ -128,6 +128,8 @@ static void wb_record(const Rec* r, WOLFSSL* ssl)
     ssl->options.connectState = r->connectState;
     ssl->options.acceptState = r->acceptState;
 #ifdef WOLFSSL_DTLS
+    if (r->dtls)
+        ssl->version.major = DTLS_MAJOR;
     ssl->options.dtls = r->dtls;
     ssl->keys.curEpoch = r->curEpoch;
     ssl->keys.dtls_epoch = r->dtlsEpoch;
@@ -136,8 +138,8 @@ static void wb_record(const Rec* r, WOLFSSL* ssl)
 #endif
 
     XMEMSET(&rh, 0, sizeof(rh));
-    (void)GetRecordHeader(ssl, &idx, &rh, &size);
     g_calls++;
+    return GetRecordHeader(ssl, &idx, &rh, &size);
 }
 
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
@@ -276,6 +278,93 @@ done:
 
 #endif
 
+/* Pending plaintext makes an allowed retry observable without socket I/O. */
+static int wb_reply_retry(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
+{
+    static const struct {
+        int error, retry, retryWithSocketErr;
+    } rows[] = {
+        { 0, 1, 1 },
+        { WC_NO_ERR_TRACE(WANT_READ), 1, 1 },
+        { WC_NO_ERR_TRACE(WANT_WRITE), 1, 1 },
+        { WC_NO_ERR_TRACE(APP_DATA_READY), 1, 1 },
+        { WC_NO_ERR_TRACE(SOCKET_ERROR_E), 0, 1 },
+        { WC_NO_ERR_TRACE(MEMORY_E), 0, 0 }
+    };
+    byte pending = 0x5a;
+    size_t i;
+    int allow;
+    XMEMSET(ssl, 0, sizeof(*ssl));
+    ssl->ctx = ctx;
+    ssl->buffers.clearOutputBuffer.buffer = &pending;
+    ssl->buffers.clearOutputBuffer.length = 1;
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        for (allow = 0; allow <= 1; allow++) {
+            int retry = allow ? rows[i].retryWithSocketErr : rows[i].retry;
+            ssl->error = rows[i].error;
+            if (DoProcessReplyEx(ssl, allow) !=
+                    (retry ? WC_NO_ERR_TRACE(APP_DATA_READY) : rows[i].error) ||
+                    ssl->buffers.clearOutputBuffer.length != 1)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_EARLY_DATA)
+static int wb_application_epochs(WOLFSSL* ssl)
+{
+    static const struct {
+        byte epoch, server, complete, accepted, hello, acknowledged;
+        byte delivered;
+        int result;
+    } rows[] = {
+        {0, 1, 0, 1, 1, 0, 0, WC_NO_ERR_TRACE(SANITY_MSG_E)},
+        {2, 1, 0, 1, 1, 0, 0, WC_NO_ERR_TRACE(SANITY_MSG_E)},
+        {1, 1, 0, 1, 1, 0, 1, 0},
+        {1, 1, 0, 0, 1, 0, 0, 0},
+        {1, 1, 0, 1, 0, 0, 0, 0},
+        {1, 0, 0, 0, 0, 0, 0, 0},
+        {3, 0, 0, 0, 0, 1, 0, 0},
+        {3, 1, 0, 1, 1, 1, 0, 0},
+        {3, 0, 1, 0, 0, 0, 1, 0},
+        {3, 1, 1, 0, 0, 0, 1, 0}
+    };
+    byte input[] = {0, 1, 2};
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        word32 idx = 1;
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->version.major = DTLS_MAJOR;
+        ssl->version.minor = DTLSv1_3_MINOR;
+        ssl->options.dtls = ssl->options.tls1_3 = 1;
+        ssl->options.handShakeDone = rows[i].complete;
+        ssl->options.side = rows[i].server ? WOLFSSL_SERVER_END :
+                                             WOLFSSL_CLIENT_END;
+        ssl->earlyData = rows[i].accepted ? expecting_early_data :
+                                            no_early_data;
+        ssl->options.clientState = rows[i].hello ? CLIENT_HELLO_COMPLETE :
+                                                   NULL_STATE;
+        ssl->options.maxEarlyDataSz = 2;
+        ssl->keys.curEpoch64 = w64From32(0, rows[i].epoch);
+        ssl->curSize = 2;
+        ssl->buffers.inputBuffer.length = sizeof(input);
+        if (DoApplicationData(ssl, input, &idx, SNIFF) != rows[i].result ||
+                idx != (rows[i].result == 0 ? sizeof(input) : 1U) ||
+                ssl->dtls13Rtx.sendAcks != rows[i].acknowledged ||
+                ssl->buffers.clearOutputBuffer.length !=
+                    (rows[i].delivered ? 2U : 0U) ||
+                (rows[i].delivered &&
+                    ssl->buffers.clearOutputBuffer.buffer != input + 1)) {
+            printf("application data epoch row %u failed\n", (unsigned)i);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 int main(void)
 {
     int failed = 0;
@@ -305,6 +394,60 @@ int main(void)
         goto done;
     }
 
+    if (wb_reply_retry(ctx, ssl)) {
+        puts("record processing retry state failed");
+        failed = 1;
+    }
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_EARLY_DATA)
+    if (wb_application_epochs(ssl))
+        failed = 1;
+#endif
+#ifdef WOLFSSL_DTLS
+    /* An initial alert may carry the peer's DTLS record version. Once the
+     * session is established a plaintext alert from an old epoch is dropped;
+     * a protected record is compared with the negotiated version instead. */
+    {
+        static const struct {
+            byte type, major, minor, finishedHs, epoch, localEpoch;
+            int expected;
+        } rows[] = {
+            { alert, DTLS_MAJOR, DTLS_MINOR, 0, 0, 0, 0 },
+            { alert, DTLS_MAJOR, DTLS_MINOR, 1, 0, 0,
+              WC_NO_ERR_TRACE(VERSION_ERROR) },
+            { alert, DTLS_MAJOR, DTLS_MINOR, 1, 0, 1,
+              WC_NO_ERR_TRACE(SEQUENCE_ERROR) },
+            { alert, DTLS_MAJOR, DTLSv1_2_MINOR, 1, 0, 1,
+              WC_NO_ERR_TRACE(SEQUENCE_ERROR) },
+            { alert, DTLS_MAJOR, DTLSv1_2_MINOR, 1, 1, 1, 0 },
+            { alert, DTLS_MAJOR, DTLS_MINOR, 1, 1, 1,
+              WC_NO_ERR_TRACE(VERSION_ERROR) },
+            { alert, SSLv3_MAJOR, DTLS_MINOR, 0, 0, 0,
+              WC_NO_ERR_TRACE(VERSION_ERROR) },
+            { handshake, DTLS_MAJOR, DTLS_MINOR, 0, 0, 0, 0 },
+            { application_data, DTLS_MAJOR, DTLSv1_2_MINOR, 1, 0, 1,
+              WC_NO_ERR_TRACE(SEQUENCE_ERROR) }
+        };
+        Rec row = base;
+        row.dtls = 1;
+        row.verMinor = DTLSv1_2_MINOR;
+        row.connectState = FIRST_REPLY_DONE;
+        for (i = 0; i < XELEM_CNT(rows); i++) {
+            XMEMSET(ssl, 0, sizeof(*ssl));
+            ssl->ctx = ctx;
+            ssl->keys.peerSeq[0].nextEpoch = rows[i].localEpoch;
+            row.type = rows[i].type;
+            row.pvMajor = rows[i].major;
+            row.pvMinor = rows[i].minor;
+            row.handShakeDone = rows[i].finishedHs;
+            row.curEpoch = rows[i].epoch;
+            row.dtlsEpoch = rows[i].localEpoch;
+            if (wb_record(&row, ssl) != rows[i].expected) {
+                printf("DTLS record header row %u failed\n", (unsigned)i);
+                failed = 1;
+            }
+        }
+    }
+#endif
     {
         /* Each row names the operand it exists to flip. A row is the baseline
          * with one field changed; where a decision needs two fields to be

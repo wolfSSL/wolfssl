@@ -453,6 +453,79 @@ static void wb_msgtype(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 
 /* ---------------------------------------------------------------- main */
 
+#ifndef NO_WOLFSSL_CLIENT
+static int wb_server_flight(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
+{
+    /* A server certificate is optional with PSK or anonymous suites. Only
+     * plain PSK with an empty identity hint can omit ServerKeyExchange. */
+    static const struct { byte kea; int needsCert, needsExchange; } rows[] = {
+        { rsa_kea, 1, 0 }, { diffie_hellman_kea, 1, 1 },
+#ifndef NO_PSK
+        { psk_kea, 0, 0 }, { dhe_psk_kea, 0, 1 }, { ecdhe_psk_kea, 0, 1 }
+#endif
+    };
+    Arrays arrays;
+    size_t i;
+    unsigned int mask;
+    XMEMSET(&arrays, 0, sizeof(arrays));
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        for (mask = 0; mask < 32; mask++) {
+            int cert = (mask & 1) != 0;
+            int exchange = (mask & 2) != 0;
+            int anon = (mask & 4) != 0;
+            int needExchange = rows[i].needsExchange;
+            int expected = 0;
+            XMEMSET(ssl, 0, sizeof(*ssl));
+            ssl->ctx = ctx;
+            ssl->options.side = WOLFSSL_CLIENT_END;
+            ssl->specs.kea = rows[i].kea;
+            ssl->msgsReceived.got_certificate = cert;
+            ssl->msgsReceived.got_server_key_exchange = exchange;
+            ssl->options.usingAnon_cipher = anon;
+            ssl->arrays = (mask & 8) ? &arrays : NULL;
+#ifndef NO_PSK
+            arrays.server_hint[0] = (mask & 16) ? 'h' : 0;
+            if (rows[i].kea == psk_kea)
+                needExchange = ssl->arrays == NULL || arrays.server_hint[0];
+#endif
+            if ((!cert && rows[i].needsCert && !anon) ||
+                (!exchange && needExchange))
+                expected = WC_NO_ERR_TRACE(OUT_OF_ORDER_E);
+            if (SanityCheckMsgReceived(ssl, server_hello_done) != expected) {
+                printf("server flight failed for row %u mask %u\n",
+                       (unsigned)i, mask);
+                ssl->arrays = NULL;
+                return 1;
+            }
+        }
+    }
+    ssl->arrays = NULL;
+    return 0;
+}
+#endif
+
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+static int wb_client_auth_flight(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
+{
+    unsigned int mask;
+    for (mask = 0; mask < 32; mask++) {
+        int expected = mask == 2 ? WC_NO_ERR_TRACE(OUT_OF_ORDER_E) : 0;
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        ssl->ctx = ctx;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->msgsReceived.got_client_hello = 1;
+        ssl->options.resuming = (mask & 1) != 0;
+        ssl->options.verifyPeer = (mask & 2) != 0;
+        ssl->options.usingPSK_cipher = (mask & 4) != 0;
+        ssl->options.usingAnon_cipher = (mask & 8) != 0;
+        ssl->msgsReceived.got_certificate = (mask & 16) != 0;
+        if (SanityCheckMsgReceived(ssl, client_key_exchange) != expected)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
 int main(void)
 {
     /* Every message type with an arm, plus one with none, for the default. */
@@ -498,6 +571,14 @@ int main(void)
             wb_sweep_type(ssl, kTypes[t], sides[s]);
 
     wb_sweep_baselines(ssl);
+#ifndef NO_WOLFSSL_CLIENT
+    if (wb_server_flight(ssl, ctx))
+        puts("server flight: done (with failures)");
+#endif
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    if (wb_client_auth_flight(ssl, ctx))
+        puts("client auth flight: done (with failures)");
+#endif
     wb_msgtype(ssl, ctx);
 
     printf("internal sanity white-box: %d SanityCheckMsgReceived calls\n",
