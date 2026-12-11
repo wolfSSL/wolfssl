@@ -40450,6 +40450,8 @@ static int ParseCRL_RevokedCerts(RevokedCert* rcert, DecodedCRL* dcrl,
 static int CrlErrBeforeSignature(int err)
 {
     return (err == WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
+           (err == WC_NO_ERR_TRACE(ASN_OBJECT_ID_E)) ||
+           (err == WC_NO_ERR_TRACE(ASN_EXPECT_0_E)) ||
            (err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)) ||
            (err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E)) ||
            (err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E)) ||

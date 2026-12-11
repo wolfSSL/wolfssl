@@ -762,12 +762,27 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         {
         int listRet = ret;
-#endif
+        int internalErr = (listRet == WC_NO_ERR_TRACE(MEMORY_E)) ||
+                          (listRet == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
+                          (listRet == WC_NO_ERR_TRACE(WC_PENDING_E));
+
+        /* A matching CRL that failed verification is reported as missing.
+         * Memory, a bad argument, and a pending result keep their code. */
+        if (!internalErr &&
+                (listRet != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))) {
+            ret = CRL_MISSING;
+        }
+#else
         if (ret != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) {
             ret = CRL_MISSING;
         }
+#endif
 
-        if (cm != NULL && cm->cbMissingCRL) {
+        if (
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                !internalErr &&
+#endif
+                (cm != NULL) && (cm->cbMissingCRL != NULL)) {
             char url[256];
 
             WOLFSSL_MSG("Issuing missing CRL callback");
@@ -785,14 +800,11 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
             cm->cbMissingCRL(url);
         }
 
-        /* A CRL for another issuer is not a missing CRL. A bad signature,
-         * a missing issuer, a missing cRLSign bit, and nextUpdate still are. */
+        /* A CRL for another issuer is not a missing CRL. A matching CRL
+         * that failed verification still reaches the callback. */
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
-        if (!((reportMissing == 0) &&
-                (ret == WC_NO_ERR_TRACE(CRL_MISSING)) &&
-                (listRet != WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) &&
-                (listRet != WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) &&
-                (listRet != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))) &&
+        if (!internalErr &&
+                !((reportMissing == 0) && (listRet == 0)) &&
                 (cm != NULL) && (cm->crlCb != NULL)) {
             if (cm->crlCb(ret, crl, cm, cm->crlCbCtx)) {
                 if (ret != 0)
