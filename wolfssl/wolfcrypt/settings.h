@@ -4173,6 +4173,11 @@
     #define WOLFSSL_SP_4096
 #endif
 
+/* Tiny is small wherever there is no tiny code: other sizes, 64-bit, asm */
+#if defined(WOLFSSL_SP_TINY) && !defined(WOLFSSL_SP_SMALL)
+    #define WOLFSSL_SP_SMALL
+#endif
+
 /* The x86_64 SP assembly 4096-bit multiply, and elsewhere the RSA private key
  * CRT and the non-small 4096-bit multiply, call the 2048-bit functions. */
 #if defined(WOLFSSL_SP_4096) && defined(WOLFSSL_SP_NO_2048)

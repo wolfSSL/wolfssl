@@ -3267,6 +3267,23 @@ if(WOLFSSL_SP_NO_TRANSPOSED_TABLE)
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_SP_NO_TRANSPOSED_TABLE")
 endif()
 
+# SP size-first P-256, as --enable-sp=tinyec256.  The tiny code is 32-bit C
+# (SP_WORD_SIZE=32); with 64-bit words the build is the small SP P-256.
+add_option("WOLFSSL_SP_TINY"
+    "Enable the size-first constant-time Single Precision P-256 (default: disabled)"
+    "no" "yes;no")
+if(WOLFSSL_SP_TINY)
+    if(WOLFSSL_FIPS OR "${WOLFSSL_ECC}" STREQUAL "nonblock")
+        message(FATAL_ERROR
+            "WOLFSSL_SP_TINY does not support FIPS or non-blocking ECC.")
+    endif()
+    if(WOLFSSL_ECC)
+        set(WOLFSSL_SP "yes")
+        list(APPEND WOLFSSL_DEFINITIONS
+            "-DWOLFSSL_SP_TINY" "-DWOLFSSL_HAVE_SP_ECC")
+    endif()
+endif()
+
 # Enable examples, used to disable examples
 if(WOLFSSL_LINUX_KM)
     set(EXAMPLES_DEFAULT "no")
