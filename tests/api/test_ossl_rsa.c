@@ -1349,6 +1349,25 @@ int test_wolfSSL_RSA_private_decrypt(void)
     RSA* rsa = NULL;
     unsigned char msg[2048/8];
     const unsigned char encMsg[2048/8] = { 0 };
+#if !defined(WOLFSSL_NO_MALLOC) && !defined(WC_NO_RNG)
+    static const unsigned char plain[] = "message";
+    static const int pads[][2] = {
+        { RSA_PKCS1_PADDING, 11 },
+    #if !defined(HAVE_FIPS) && !defined(WC_NO_RSA_OAEP) && !defined(NO_SHA)
+        { RSA_PKCS1_OAEP_PADDING, 42 },
+    #endif
+    };
+#ifdef USE_CERT_BUFFERS_1024
+    const unsigned char* der = client_key_der_1024;
+    long derSz = sizeof_client_key_der_1024;
+#else
+    const unsigned char* der = client_key_der_2048;
+    long derSz = sizeof_client_key_der_2048;
+#endif
+    unsigned char* dec = NULL;
+    int sz = 0;
+    size_t i;
+#endif
 
     ExpectNotNull(rsa = RSA_new());
 
@@ -1367,6 +1386,25 @@ int test_wolfSSL_RSA_private_decrypt(void)
         RSA_PKCS1_PADDING), -1);
 
     RSA_free(rsa);
+#if !defined(WOLFSSL_NO_MALLOC) && !defined(WC_NO_RNG)
+    /* A buffer of the longest message the padding allows gets the message. */
+    rsa = NULL;
+    ExpectNotNull(d2i_RSAPrivateKey(&rsa, &der, derSz));
+    ExpectIntGT(sz = RSA_size(rsa), 42);
+    for (i = 0; EXPECT_SUCCESS() && i < sizeof(pads) / sizeof(pads[0]);
+         i++) {
+        ExpectIntEQ(RSA_public_encrypt(sizeof(plain), plain, msg, rsa,
+            pads[i][0]), sz);
+        ExpectNotNull(dec = (unsigned char*)XMALLOC((size_t)(sz - pads[i][1]),
+            NULL, DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectIntEQ(RSA_private_decrypt(sz, msg, dec, rsa, pads[i][0]),
+            (int)sizeof(plain));
+        ExpectBufEQ(dec, plain, sizeof(plain));
+        XFREE(dec, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        dec = NULL;
+    }
+    RSA_free(rsa);
+#endif
 #endif
     return EXPECT_RESULT();
 }

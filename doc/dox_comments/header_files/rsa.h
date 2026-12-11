@@ -284,11 +284,13 @@ int  wc_RsaPrivateDecryptInline(byte* in, word32 inLen, byte** out,
     \return Success length of decrypted data.
     \return MEMORY_E -125, out of memory error
     \return BAD_FUNC_ARG -173, Bad function argument provided
+    \return RSA_BUFFER_E -131, out is too small for the decrypted data
 
     \param in The byte array to be decrypted.
     \param inLen The length of in.
     \param out The byte array for the decrypted data to be stored.
-    \param outLen The length of out.
+    \param outLen The length of out. Any byte of out up to this length may be
+    read and written.
     \param key The key to use for decryption.
 
     _Example_
@@ -1262,12 +1264,14 @@ int  wc_RsaPublicEncrypt_ex(const byte* in, word32 inLen, byte* out,
     \return MEMORY_E Returned if not enough memory on system to malloc a
     needed array.
     \return BAD_FUNC_ARG Returned if a bad argument was passed into the
-    function.
+    function, including a type of WC_RSA_PSS_PAD.
+    \return RSA_BUFFER_E Returned if out is too small for the decrypted msg.
 
     \param in pointer to the buffer for decryption
     \param inLen length of the buffer to decrypt
     \param out decrypted msg created
-    \param outLen length of buffer available to hold decrypted msg
+    \param outLen length of buffer available to hold decrypted msg. Any byte
+    of out up to this length may be read and written.
     \param key initialized RSA key struct
     \param type type of padding to use (WC_RSA_OAEP_PAD or WC_RSA_PKCSV15_PAD)
     \param hash type of hash to use (choices can be found in hash.h)
@@ -1320,7 +1324,7 @@ int  wc_RsaPrivateDecrypt_ex(const byte* in, word32 inLen,
     \return BAD_PADDING_E: Returned if an error happened during parsing past
     padding.
     \return BAD_FUNC_ARG: Returned if a bad argument was passed into the
-    function.
+    function, including a NULL out with a type of WC_RSA_PSS_PAD.
 
     \param in pointer to the buffer for decryption
     \param inLen length of the buffer to decrypt
