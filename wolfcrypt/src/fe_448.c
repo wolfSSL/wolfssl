@@ -2064,6 +2064,7 @@ void fe448_mul(sword32* r, const sword32* a, const sword32* b)
     r[13] = r2[13]          + r1[ 5] - r0[ 5] + r1[13];
     r[14] = r2[14]          + r1[ 6] - r0[ 6] + r1[14];
     r[15] = r2[15]          + r1[ 7] - r0[ 7] + r1[15];
+    fe448_reduce(r);
 }
 
 /* Square a field element. r = a * a
@@ -2219,6 +2220,7 @@ void fe448_sqr(sword32* r, const sword32* a)
     r[13] = r2[13]          + r1[ 5] - r0[ 5] + r1[13];
     r[14] = r2[14]          + r1[ 6] - r0[ 6] + r1[14];
     r[15] = r2[15]          + r1[ 7] - r0[ 7] + r1[15];
+    fe448_reduce(r);
 }
 
 /* Invert the field element. (r * a) mod (2^448 - 2^224 - 1) = 1
