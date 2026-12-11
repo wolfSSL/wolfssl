@@ -12642,20 +12642,19 @@ int TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
     return MATCH_SUITE_ERROR;
 }
 
-/* Fails a client whose peer sent no CKS when its CKS list leaves out NATIVE. */
+/* Fails when no CKS value was agreed and our CKS list leaves out NATIVE. */
 int TLSX_CKS_CheckNative(const WOLFSSL* ssl)
 {
     word16 i;
 
-    if (ssl->options.side != WOLFSSL_CLIENT_END || ssl->peerSigSpec != NULL ||
-            ssl->sigSpecCfg == NULL) {
+    if (ssl->peerSigSpec != NULL || ssl->sigSpecCfg == NULL) {
         return 0;
     }
     for (i = 0; i < ssl->sigSpecCfgSz; i++) {
         if (ssl->sigSpecCfg[i] == WOLFSSL_CKS_SIGSPEC_NATIVE)
             return 0;
     }
-    WOLFSSL_MSG("No CKS from the server and NATIVE not in our CKS list");
+    WOLFSSL_MSG("No CKS agreed with the peer and NATIVE not in our CKS list");
     WOLFSSL_ERROR_VERBOSE(MATCH_SUITE_ERROR);
     return MATCH_SUITE_ERROR;
 }

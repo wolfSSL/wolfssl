@@ -20540,6 +20540,15 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     SendAlert(ssl, alert_fatal, decode_error);
                 }
             }
+        #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_TLS13)
+            /* Without an agreed CKS value the peer signs natively. CKS is TLS
+             * 1.3 only, so a TLS 1.2 peer always does. */
+            if (args->count > 0) {
+                int cksRet = TLSX_CKS_CheckNative(ssl);
+                if (cksRet != 0)
+                    ERROR_OUT(cksRet, exit_ppc);
+            }
+        #endif
 
             args->dCertInit = 0;
         #ifndef WOLFSSL_SMALL_CERT_VERIFY
@@ -21954,11 +21963,6 @@ static int DoCertificate(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         ResetSessionCertChain(ssl);
     }
 #endif /* SESSION_CERTS */
-
-#if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_TLS13)
-    /* CKS is TLS 1.3 only, so a TLS 1.2 server signs with its native key. */
-    ret = TLSX_CKS_CheckNative(ssl);
-#endif
 
     if (ret == 0)
         ret = ProcessPeerCerts(ssl, input, inOutIdx, size);
