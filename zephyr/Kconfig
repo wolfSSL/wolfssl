@@ -848,6 +848,30 @@ config WOLFSSL_SMALL_STACK
 	  TLS handshake then needs about 2 KB of stack instead of about 5 KB,
 	  for a little more heap and run time.
 
+config WOLFSSL_USE_WOLF_MEMSET
+	bool "wolfSSL word-store memset for XMEMSET"
+	depends on WOLFSSL_BUILTIN && !WOLFSSL_HAS_SETTINGS_FILE && !WOLFCRYPT_FIPS
+	default y if PICOLIBC_SIZE_OPTIMIZATIONS || NEWLIB_LIBC_NANO || \
+		(PICOLIBC_USE_TOOLCHAIN && \
+		 (SIZE_OPTIMIZATIONS || SIZE_OPTIMIZATIONS_AGGRESSIVE))
+	help
+	  Define USE_WOLF_MEMSET: wolfSSL and wolfCrypt use wc_memset(), which
+	  stores whole words, instead of the C library memset(). The size
+	  optimized picolibc and newlib-nano memset() store one byte at a
+	  time, which slows down hashing and every other bulk clear.
+
+config WOLFSSL_USE_WOLF_MEMCPY
+	bool "wolfSSL word-copy memcpy for XMEMCPY"
+	depends on WOLFSSL_BUILTIN && !WOLFSSL_HAS_SETTINGS_FILE && !WOLFCRYPT_FIPS
+	default y if PICOLIBC_SIZE_OPTIMIZATIONS || NEWLIB_LIBC_NANO || \
+		(PICOLIBC_USE_TOOLCHAIN && \
+		 (SIZE_OPTIMIZATIONS || SIZE_OPTIMIZATIONS_AGGRESSIVE))
+	help
+	  Define USE_WOLF_MEMCPY: wolfSSL and wolfCrypt use wc_memcpy(), which
+	  copies whole words where alignment allows, instead of the C library
+	  memcpy(). Turn it off when the SoC or C library supplies an
+	  assembly memcpy().
+
 config WOLFCRYPT_SP_SMALL_STACK
 	bool "Single-precision math temporaries on the heap"
 	depends on WOLFSSL_BUILTIN && !WOLFSSL_HAS_SETTINGS_FILE && !WOLFCRYPT_FIPS
