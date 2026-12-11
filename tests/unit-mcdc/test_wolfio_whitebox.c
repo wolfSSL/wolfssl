@@ -289,6 +289,190 @@ static void wb_url_crlf(void)
     WB_NOTE(wolfIO_UrlHasCrlf("", (int)XSTRLEN("")));
 }
 
+/* Vary both the bytes already in the HTTP buffer and the maximum returned
+ * by a read. The callback must supply exactly the rest of the binary body. */
+static int wb_response_chunks(void)
+{
+    static const struct {
+        int prior, chunk, buffered, expected;
+    } errors[] = {
+        { 0, -1, 0, MEMORY_E }, { 0, 1, -1, MEMORY_E },
+        { -1, 1, 0, BUFFER_ERROR }, { WOLFIO_HTTP_MAX_BODY, 1, 0, BUFFER_ERROR },
+        { 0, 1, 2, WOLFSSL_FATAL_ERROR }, { 0, 0, 0, MEMORY_E }
+    };
+    char body[17];
+    int buffered, drip, ret, size;
+    size_t i;
+    byte* response;
+    MemSrc src;
+
+    for (i = 0; i < sizeof(body); i++)
+        body[i] = (char)i;
+    for (buffered = 0; buffered <= (int)sizeof(body); buffered++) {
+        for (drip = 1; drip <= (int)sizeof(body) - buffered + 1; drip++) {
+            XMEMSET(&src, 0, sizeof(src));
+            src.data = body;
+            src.pos = buffered;
+            src.len = (int)sizeof(body);
+            src.drip = drip;
+            response = NULL;
+            size = 0;
+            ret = wolfIO_HttpProcessResponseBuf(wb_mem_recv, &src, &response,
+                    &size, (int)sizeof(body), body, buffered,
+                    DYNAMIC_TYPE_TMP_BUFFER, NULL);
+            if (ret != 0 || size != (int)sizeof(body) || response == NULL ||
+                src.pos != src.len || XMEMCMP(response, body, sizeof(body))) {
+                printf("response body failed at prefix %d, read size %d\n",
+                       buffered, drip);
+                XFREE(response, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+                return 1;
+            }
+            XFREE(response, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+    }
+
+    for (i = 0; i < sizeof(errors) / sizeof(errors[0]); i++) {
+        size = errors[i].prior;
+        response = NULL;
+        ret = wolfIO_HttpProcessResponseBuf(wb_mem_recv, &src, &response,
+                &size, errors[i].chunk, body, errors[i].buffered,
+                DYNAMIC_TYPE_TMP_BUFFER, NULL);
+        if (ret != errors[i].expected || size != errors[i].prior ||
+            response != NULL) {
+            printf("response size guard failed for row %u\n", (unsigned)i);
+            XFREE(response, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Keep the backing storage fixed and move the parse limit across the host,
+ * port, and path. An embedded NUL terminates each component independently. */
+static int wb_url_boundaries(void)
+{
+    static const struct {
+        const char* url;
+        int length;
+        const char* host;
+        const char* path;
+        word16 port;
+    } rows[] = {
+        { "[::1]", 4, NULL, NULL, 0 },
+        { "[::1]", 5, "::1", "/", 80 },
+        { "[::1\0]", 6, NULL, NULL, 0 },
+        { "a\0b", 3, "a", "/", 80 },
+        { "a:12/xy", 3, "a", "/", 1 },
+        { "a:12/xy", 4, "a", "/", 12 },
+        { "a:12/xy", 5, "a", "/", 12 },
+        { "a:12/xy", 6, "a", "/x", 12 },
+        { "a:12/xy", 7, "a", "/xy", 12 },
+        { "a:12\0x", 6, "a", "/", 12 },
+        { "a:65535", 7, "a", "/", 65535 },
+        { "a:65535\0x", 9, "a", "/", 65535 },
+        { "a:65536", 7, NULL, NULL, 0 },
+        { "a:123456", 8, NULL, NULL, 0 },
+        { "a:-1", 4, NULL, NULL, 0 },
+        { "a/xy\0z", 6, "a", "/xy", 80 },
+        { "a/x\ry", 5, NULL, NULL, 0 },
+        { "a/x\ny", 5, NULL, NULL, 0 }
+    };
+    char host[MAX_URL_ITEM_SIZE], path[MAX_URL_ITEM_SIZE];
+    word16 port;
+    int ret;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        ret = wolfIO_DecodeUrl(rows[i].url, rows[i].length, host, path, &port);
+        if (rows[i].host == NULL) {
+            if (ret == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR))
+                continue;
+        }
+        else if (ret == 0 && XSTRCMP(host, rows[i].host) == 0 &&
+                 XSTRCMP(path, rows[i].path) == 0 && port == rows[i].port)
+            continue;
+        printf("URL boundary row %u returned %d\n", (unsigned)i, ret);
+        return 1;
+    }
+    return 0;
+}
+
+static int wb_request_arguments(void)
+{
+    static const struct {
+        const char *method, *host, *path, *type;
+        int pathLen, capacity, valid;
+    } rows[] = {
+        { "GET", "host", "/", "text/plain", 1, 128, 1 },
+        { NULL, "host", "/", "text/plain", 1, 128, 0 },
+        { "GET", NULL, "/", "text/plain", 1, 128, 0 },
+        { "GET", "host", NULL, "text/plain", 1, 128, 0 },
+        { "GET", "host", "/", NULL, 1, 128, 0 },
+        { "GET", "host", "/", "text/plain", -1, 128, 0 },
+        { "GET", "host", "/", "text/plain", 1, 0, 0 },
+        { "GET", "host", "/\r", "text/plain", 2, 128, 0 },
+        { "GET", "ho\nst", "/", "text/plain", 1, 128, 0 }
+    };
+    byte buf[128];
+    size_t i;
+    int ret;
+
+    for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        ret = wolfIO_HttpBuildRequest_ex(rows[i].method, rows[i].host,
+                rows[i].path, rows[i].pathLen, 0, rows[i].type, NULL,
+                buf, rows[i].capacity);
+        if (rows[i].valid ? ret <= 0 : ret != 0) {
+            printf("request argument row %u returned %d\n", (unsigned)i, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+#if defined(WOLFSSL_HTTP_REVOCATION_FETCH) && defined(WOLFSSL_HTTP_SOCKET_TIMEOUT)
+static int wb_fetch_deadlines(void)
+{
+    WolfIoHttpFetchCtx fetch;
+    word32 now;
+    int sp[2], deadline, interrupted, failed = 0;
+    const int limit = WOLFSSL_HTTP_FETCH_MAX_SEC + 120;
+
+    XMEMSET(&fetch, 0, sizeof(fetch));
+    for (deadline = 0; deadline <= 1; deadline++) {
+        fetch.timeoutSec = deadline ? limit : 0;
+        for (interrupted = 0; interrupted <= 1; interrupted++) {
+            int error = interrupted ? WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR) :
+                                      WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL);
+            if (wolfIO_HttpFetchRetry(&fetch, error) !=
+                    (deadline && interrupted))
+                return 1;
+        }
+    }
+
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sp) != 0)
+        return 1;
+    fetch.sfd = sp[0];
+    wolfIO_HttpFetchStart(&fetch);
+    now = fetch.startTime;
+    if (wolfIO_HttpFetchSetTimeout(&fetch, SO_RCVTIMEO) != 0)
+        failed = 1;
+    /* A fresh read cannot extend an expired total transfer deadline. */
+    fetch.startTime = now - (word32)limit;
+    if (wolfIO_HttpFetchSetTimeout(&fetch, SO_RCVTIMEO) !=
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT))
+        failed = 1;
+    /* The idle deadline can expire while the transfer is within its cap. */
+    fetch.timeoutSec = 1;
+    fetch.lastIoTime = fetch.startTime = now - 1;
+    if (wolfIO_HttpFetchSetTimeout(&fetch, SO_SNDTIMEO) !=
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_TIMEOUT))
+        failed = 1;
+    close(sp[0]);
+    close(sp[1]);
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------- main */
 
 int main(void)
@@ -298,6 +482,16 @@ int main(void)
         goto done;
     }
 
+    if (wb_response_chunks() || wb_request_arguments() || wb_url_boundaries()) {
+        printf("done (with failures)\n");
+        goto done;
+    }
+#if defined(WOLFSSL_HTTP_REVOCATION_FETCH) && defined(WOLFSSL_HTTP_SOCKET_TIMEOUT)
+    if (wb_fetch_deadlines()) {
+        puts("HTTP fetch deadlines: done (with failures)");
+        goto done;
+    }
+#endif
     wb_http_response();
     wb_http_request();
     wb_sockets();
