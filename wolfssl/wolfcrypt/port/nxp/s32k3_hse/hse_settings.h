@@ -102,9 +102,10 @@
     #endif
 #endif
 
-/* Algorithm selection: define WOLFSSL_S32K3 for all supported HSE algos
- * (TRNG/SEED, SHA-256, AES, CMAC, ECC, RSA, SHE), or WOLFSSL_S32K3_* gates.
- * WOLFSSL_S32K3_ENABLE_ALL_ALGORITHMS is internal, not for users. */
+/* Algorithm selection: define WOLFSSL_S32K3 for default HSE algos
+ * (TRNG/SEED, SHA-256, AES, CMAC, ECC, RSA, SHE), or WOLFSSL_S32K3_* gates
+ * (WOLFSSL_S32K3_KDF is explicit opt-in). WOLFSSL_S32K3_ENABLE_ALL_ALGORITHMS
+ * is internal, not for users. */
 
 /* Optional vendor extension umbrella header for out-of-tree settings (explicit
  * opt-in via WC_S32K3_HSE_EXT_HEADER only). Included before explicit algorithm
@@ -173,6 +174,13 @@
     #endif
 #endif
 
+#ifdef WOLFSSL_S32K3_KDF
+    #undef WOLFSSL_S32K3_KDF
+    #define WOLFSSL_S32K3_KDF
+    #ifdef WOLFSSL_S32K3_ENABLE_ALL_ALGORITHMS
+        #undef WOLFSSL_S32K3_ENABLE_ALL_ALGORITHMS
+    #endif
+#endif
 #ifdef WOLFSSL_S32K3_SHE
     #undef WOLFSSL_S32K3_SHE
     #define WOLFSSL_S32K3_SHE
@@ -283,6 +291,12 @@
  * SHE buffers fail WC_HSE_STRICT_CACHE_ALIGN without bounce allocation. */
 #if defined(WOLFSSL_S32K3_SHE) && defined(WC_HSE_NO_ALLOC)
     #error "WOLFSSL_S32K3_SHE is incompatible with WC_HSE_NO_ALLOC"
+#endif
+
+/* Reject KDF + WC_HSE_NO_ALLOC: staging uses DMA bounce buffers for
+ * timeout safety. */
+#if defined(WOLFSSL_S32K3_KDF) && defined(WC_HSE_NO_ALLOC)
+    #error "WOLFSSL_S32K3_KDF is incompatible with WC_HSE_NO_ALLOC"
 #endif
 
 /* Auto-enable All Algorithms (if none explicitly enabled) */
@@ -506,7 +520,7 @@
 #endif
 
 #if (defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_ECC) || \
-     defined(WOLFSSL_S32K3_RSA)) && \
+     defined(WOLFSSL_S32K3_RSA) || defined(WOLFSSL_S32K3_KDF)) && \
     defined(WOLF_CRYPTO_CB_KEYSTORE) && !defined(WC_HSE_NO_ALLOC) && \
     !defined(WOLFSSL_S32K3_KEYSTORE)
     #define WOLFSSL_S32K3_KEYSTORE
