@@ -243,6 +243,10 @@ int test_tls13_chain_verify_cb_rpk(void);
 int test_tls13_cks_hrr_reparse(void);
 int test_tls13_cks_alt_key_reuse(void);
 int test_tls13_cks_alt_key_ctx_check(void);
+int test_tls13_cks_unsolicited(void);
+int test_tls13_cks_native_fallback(void);
+int test_tls13_cks_clear_restores_list(void);
+int test_tls13_cks_server_no_peer_cks(void);
 int test_tls13_update_keys_want_write(void);
 int test_tls13_AEAD_limit_KeyUpdate_want_write(void);
 int test_tls13_exporter_suite_decision_coverage(void);
@@ -461,6 +465,10 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_cks_hrr_reparse), \
     TEST_DECL_GROUP("tls13", test_tls13_cks_alt_key_reuse), \
     TEST_DECL_GROUP("tls13", test_tls13_cks_alt_key_ctx_check), \
+    TEST_DECL_GROUP("tls13", test_tls13_cks_unsolicited), \
+    TEST_DECL_GROUP("tls13", test_tls13_cks_native_fallback), \
+    TEST_DECL_GROUP("tls13", test_tls13_cks_clear_restores_list), \
+    TEST_DECL_GROUP("tls13", test_tls13_cks_server_no_peer_cks), \
     TEST_DECL_GROUP("tls13", test_tls13_update_keys_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_AEAD_limit_KeyUpdate_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_exporter_suite_decision_coverage), \

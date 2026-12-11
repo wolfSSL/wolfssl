@@ -12551,6 +12551,17 @@ int TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
 
     (void) extensions;
 
+    /* RFC 8446 4.2: a client aborts on an extension it did not offer. */
+    if (!wolfSSL_is_server(ssl) &&
+            TLSX_CheckUnsupportedExtension(ssl, TLSX_CKS)) {
+        WOLFSSL_MSG("CKS extension was not offered");
+        return TLSX_HandleUnsupportedExtension(ssl);
+    }
+
+    /* The server answers with the one entry it chose. */
+    if (!wolfSSL_is_server(ssl) && length != 1)
+        return BUFFER_ERROR;
+
     /* Validating the input. A well-formed CKS list carries at most one of each
      * valid specifier, so reject anything longer than WOLFSSL_MAX_CKS_SIGSPEC_SZ
      * to bound the peerSigSpec allocation below. */
@@ -12604,13 +12615,12 @@ int TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
     XMEMCPY(ssl->peerSigSpec, input, length);
     ssl->peerSigSpecSz = length;
 
-    /* If there is no preference set, use theirs... */
+    /* A server with no preference set uses theirs... */
     if (ssl->sigSpec == NULL) {
-        ret = wolfSSL_UseCKS(ssl, ssl->peerSigSpec, 1);
-        if (ret == WOLFSSL_SUCCESS) {
-            ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
-            TLSX_SetResponse(ssl, TLSX_CKS);
-        }
+        ssl->sigSpec = ssl->peerSigSpec;
+        ssl->sigSpecSz = 1;
+        ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
+        TLSX_SetResponse(ssl, TLSX_CKS);
         return ret;
     }
 
@@ -12619,17 +12629,34 @@ int TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
         for (j = 0; j < length; j++) {
             if (ssl->sigSpec[i] == input[j]) {
                 /* Got the match, set to this one. */
-                ret = wolfSSL_UseCKS(ssl, &ssl->sigSpec[i], 1);
-                if (ret == WOLFSSL_SUCCESS) {
-                    ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
-                    TLSX_SetResponse(ssl, TLSX_CKS);
-                }
+                ssl->sigSpec = &ssl->sigSpec[i];
+                ssl->sigSpecSz = 1;
+                ret = TLSX_UseCKS(&ssl->extensions, ssl, ssl->heap);
+                TLSX_SetResponse(ssl, TLSX_CKS);
                 return ret;
             }
         }
     }
 
     /* No match found. Cannot continue. */
+    return MATCH_SUITE_ERROR;
+}
+
+/* Fails a client whose peer sent no CKS when its CKS list leaves out NATIVE. */
+int TLSX_CKS_CheckNative(const WOLFSSL* ssl)
+{
+    word16 i;
+
+    if (ssl->options.side != WOLFSSL_CLIENT_END || ssl->peerSigSpec != NULL ||
+            ssl->sigSpecCfg == NULL) {
+        return 0;
+    }
+    for (i = 0; i < ssl->sigSpecCfgSz; i++) {
+        if (ssl->sigSpecCfg[i] == WOLFSSL_CKS_SIGSPEC_NATIVE)
+            return 0;
+    }
+    WOLFSSL_MSG("No CKS from the server and NATIVE not in our CKS list");
+    WOLFSSL_ERROR_VERBOSE(MATCH_SUITE_ERROR);
     return MATCH_SUITE_ERROR;
 }
 #endif /* WOLFSSL_DUAL_ALG_CERTS */

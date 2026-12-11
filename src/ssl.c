@@ -6854,6 +6854,14 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->alpn_peer_requested = NULL;
         ssl->alpn_peer_requested_length = 0;
     #endif
+    #ifdef WOLFSSL_DUAL_ALG_CERTS
+        /* The negotiated CKS value and the peer's list are per handshake. */
+        XFREE(ssl->peerSigSpec, ssl->heap, DYNAMIC_TYPE_TLSX);
+        ssl->peerSigSpec = NULL;
+        ssl->peerSigSpecSz = 0;
+        ssl->sigSpec = ssl->sigSpecCfg;
+        ssl->sigSpecSz = ssl->sigSpecCfgSz;
+    #endif
 
     #if defined(HAVE_TLS_EXTENSIONS) && !defined(NO_TLS)
         TLSX_FreeAll(ssl->extensions, ssl->heap);

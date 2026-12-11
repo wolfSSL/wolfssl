@@ -11557,6 +11557,16 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
 #endif
             int doStream = 0;
 
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+            if (ssl->peerSigSpec == NULL) {
+                /* The peer did not respond. We didn't send CKS or they don't
+                 * support it. Either way, we do not need to handle dual
+                 * key/sig case. */
+                ssl->sigSpec = NULL;
+                ssl->sigSpecSz = 0;
+            }
+#endif /* WOLFSSL_DUAL_ALG_CERTS */
+
             /* Decode the private key first so the output buffer can be sized
              * to the actual signature length rather than the worst-case
              * WC_MAX_CERT_VERIFY_SZ (very large when SLH-DSA is enabled). */
@@ -11617,14 +11627,6 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
             }
 
 #ifdef WOLFSSL_DUAL_ALG_CERTS
-            if (ssl->peerSigSpec == NULL) {
-                /* The peer did not respond. We didn't send CKS or they don't
-                 * support it. Either way, we do not need to handle dual
-                 * key/sig case. */
-                ssl->sigSpec = NULL;
-                ssl->sigSpecSz = 0;
-            }
-
             if (ssl->sigSpec != NULL &&
                 *ssl->sigSpec == WOLFSSL_CKS_SIGSPEC_BOTH) {
                 /* The native was already decoded. Decode the alternative now
@@ -12762,6 +12764,10 @@ static int DoTls13Certificate(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     }
 #endif /* WOLFSSL_DTLS13 */
 
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    if (ret == 0)
+        ret = TLSX_CKS_CheckNative(ssl);
+#endif
     if (ret == 0)
         ret = ProcessPeerCerts(ssl, input, inOutIdx, totalSz);
     if (ret == 0) {
@@ -17777,6 +17783,8 @@ int wolfSSL_UseCKS(WOLFSSL* ssl, byte *sigSpec, word16 sigSpecSz)
 
     ssl->sigSpec = sigSpec;
     ssl->sigSpecSz = sigSpecSz;
+    ssl->sigSpecCfg = sigSpec;
+    ssl->sigSpecCfgSz = sigSpecSz;
     return WOLFSSL_SUCCESS;
 }
 

@@ -20527,6 +20527,173 @@ int test_tls13_cks_alt_key_ctx_check(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DUAL_ALG_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(TEST_HAVE_SECP256R1) && defined(USE_CERT_BUFFERS_256)
+#define TEST_TLS13_CKS_ENFORCE
+
+/* Runs one handshake and checks the client's error, expErr 0 for success.
+ * forcedCks makes the server answer with that CKS value even when not asked. */
+static int test_tls13_cks_handshake(method_provider method_c,
+    method_provider method_s, byte* cks, word16 cksSz, byte* forcedCks,
+    int expErr)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        method_c, method_s), 0);
+    if (cks != NULL) {
+        ExpectIntEQ(wolfSSL_UseCKS(ssl_c, cks, cksSz), WOLFSSL_SUCCESS);
+    }
+    if (forcedCks != NULL) {
+        ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl_s, ecc_key_der_256,
+            sizeof_ecc_key_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(TLSX_CKS_Parse(ssl_s, forcedCks, 1, &ssl_s->extensions),
+            0);
+    }
+    if (expErr == 0) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    }
+    else {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(ssl_c->error, expErr);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A client that sent no CKS gets CKS = ALTERNATIVE from the server and has to
+ * abort with UNSUPPORTED_EXTENSION (RFC 8446 4.2). */
+int test_tls13_cks_unsolicited(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_CKS_ENFORCE
+    byte alt = WOLFSSL_CKS_SIGSPEC_ALTERNATIVE;
+
+    ExpectIntEQ(test_tls13_cks_handshake(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, NULL, 0, &alt,
+        WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION)), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The server has no alternative key and sends no CKS. A client list of {BOTH}
+ * fails with MATCH_SUITE_ERROR in TLS 1.3 and TLS 1.2, while {BOTH, NATIVE}
+ * connects in both. */
+int test_tls13_cks_native_fallback(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_CKS_ENFORCE
+    byte both[1] = { WOLFSSL_CKS_SIGSPEC_BOTH };
+    byte bothNative[2] = { WOLFSSL_CKS_SIGSPEC_BOTH,
+                           WOLFSSL_CKS_SIGSPEC_NATIVE };
+
+    ExpectIntEQ(test_tls13_cks_handshake(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, both, (word16)sizeof(both), NULL,
+        WC_NO_ERR_TRACE(MATCH_SUITE_ERROR)), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_cks_handshake(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, bothNative, (word16)sizeof(bothNative),
+        NULL, 0), TEST_SUCCESS);
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntEQ(test_tls13_cks_handshake(wolfSSLv23_client_method,
+        wolfTLSv1_2_server_method, both, (word16)sizeof(both), NULL,
+        WC_NO_ERR_TRACE(MATCH_SUITE_ERROR)), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_cks_handshake(wolfSSLv23_client_method,
+        wolfTLSv1_2_server_method, bothNative, (word16)sizeof(bothNative),
+        NULL, 0), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A client whose CTX list is {ALTERNATIVE, NATIVE} takes CKS = ALTERNATIVE
+ * from a server whose certificate has no alt key and fails, then
+ * wolfSSL_clear() restores the list. */
+int test_tls13_cks_clear_restores_list(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_CKS_ENFORCE
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte cks[2] = { WOLFSSL_CKS_SIGSPEC_ALTERNATIVE,
+                    WOLFSSL_CKS_SIGSPEC_NATIVE };
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_UseCKS(ctx_c, cks, (word16)sizeof(cks)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        NULL, NULL), 0);
+    ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl_s, ecc_key_der_256,
+        sizeof_ecc_key_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(PEER_KEY_ERROR));
+    ExpectIntEQ(ssl_c->sigSpecSz, 1);
+
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    ExpectNull(ssl_c->peerSigSpec);
+    ExpectPtrEq(ssl_c->sigSpec, cks);
+    ExpectIntEQ(ssl_c->sigSpecSz, sizeof(cks));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server whose list is {ALTERNATIVE} signs with its native key and accepts
+ * a client certificate when the client sent no CKS. */
+int test_tls13_cks_server_no_peer_cks(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_TLS13_CKS_ENFORCE) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte alt[1] = { WOLFSSL_CKS_SIGSPEC_ALTERNATIVE };
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseCKS(ssl_s, alt, (word16)sizeof(alt)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A TLS 1.3 ECDSA SignatureScheme names a curve as well as a hash
  * (RFC 8446 4.4.3), so the receiver must check the peer key's curve against
  * the announced scheme. Both directions are covered: the server's
