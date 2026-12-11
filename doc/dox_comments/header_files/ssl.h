@@ -17968,6 +17968,83 @@ int wolfSSL_NoKeyShares(WOLFSSL* ssl);
 /*!
     \ingroup Setup
 
+    \brief Sets the TLS 1.3 CKS signature specifiers for dual-algorithm
+    (X9.146) certificates, most preferred first. Each entry is
+    WOLFSSL_CKS_SIGSPEC_NATIVE, WOLFSSL_CKS_SIGSPEC_ALTERNATIVE or
+    WOLFSSL_CKS_SIGSPEC_BOTH. A client sends the list in its ClientHello. A
+    server with an alternative private key answers with the first entry of
+    its list that the client offered, or the client's first entry when it
+    has no list, and fails with MATCH_SUITE_ERROR when none matches. A
+    server without an alternative private key agrees no CKS value, and one
+    that agrees none signs with its native key. When no CKS value was agreed
+    and the list does not contain WOLFSSL_CKS_SIGSPEC_NATIVE, the handshake
+    fails with MATCH_SUITE_ERROR once the peer presents a certificate, in
+    TLS 1.3 or TLS 1.2. A resumed session is not checked again. After
+    wolfSSL_set_SSL_CTX(), a server checks the new context's list, though it
+    chose its CKS reply with the old one. With OPENSSL_EXTRA,
+    wolfSSL_get_error() reports MATCH_SUITE_ERROR as WOLFSSL_ERROR_SYSCALL.
+    The list is not copied and has to stay valid for the life of ssl.
+    Requires WOLFSSL_DUAL_ALG_CERTS and WOLFSSL_TLS13.
+
+    \param [in,out] ssl a pointer to a WOLFSSL structure, created using
+    wolfSSL_new().
+    \param [in] sigSpec the list of signature specifiers.
+    \param [in] sigSpecSz the number of entries in sigSpec.
+
+    \return BAD_FUNC_ARG if ssl or sigSpec is NULL, sigSpecSz is 0 or the
+    method does not support TLS 1.3.
+    \return WOLFSSL_SUCCESS if successful.
+
+    _Example_
+    \code
+    static byte cks[2] = { WOLFSSL_CKS_SIGSPEC_BOTH,
+                           WOLFSSL_CKS_SIGSPEC_NATIVE };
+    WOLFSSL* ssl;
+    ...
+    if (wolfSSL_UseCKS(ssl, cks, sizeof(cks)) != WOLFSSL_SUCCESS) {
+        // failed to set the CKS list
+    }
+    \endcode
+
+    \sa wolfSSL_CTX_UseCKS
+*/
+int wolfSSL_UseCKS(WOLFSSL* ssl, byte *sigSpec, word16 sigSpecSz);
+
+/*!
+    \ingroup Setup
+
+    \brief Sets the CKS list that each WOLFSSL created from ctx starts with.
+    wolfSSL_set_SSL_CTX() gives a WOLFSSL this list too, replacing one set
+    with wolfSSL_UseCKS(). The list is used as with wolfSSL_UseCKS() and has
+    to stay valid for the life of ctx and of every WOLFSSL using it.
+    Requires WOLFSSL_DUAL_ALG_CERTS and WOLFSSL_TLS13.
+
+    \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created using
+    wolfSSL_CTX_new().
+    \param [in] sigSpec the list of signature specifiers.
+    \param [in] sigSpecSz the number of entries in sigSpec.
+
+    \return BAD_FUNC_ARG if ctx or sigSpec is NULL, sigSpecSz is 0 or the
+    method does not support TLS 1.3.
+    \return WOLFSSL_SUCCESS if successful.
+
+    _Example_
+    \code
+    static byte cks[1] = { WOLFSSL_CKS_SIGSPEC_BOTH };
+    WOLFSSL_CTX* ctx;
+    ...
+    if (wolfSSL_CTX_UseCKS(ctx, cks, sizeof(cks)) != WOLFSSL_SUCCESS) {
+        // failed to set the CKS list
+    }
+    \endcode
+
+    \sa wolfSSL_UseCKS
+*/
+int wolfSSL_CTX_UseCKS(WOLFSSL_CTX* ctx, byte *sigSpec, word16 sigSpecSz);
+
+/*!
+    \ingroup Setup
+
     \brief This function is used to indicate
     that the application is a server and will only support the TLS 1.3
     protocol. This function allocates memory for and initializes a new

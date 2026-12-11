@@ -9868,6 +9868,8 @@ int InitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
 #ifdef WOLFSSL_DUAL_ALG_CERTS
     ssl->sigSpec = ctx->sigSpec;
     ssl->sigSpecSz = ctx->sigSpecSz;
+    ssl->sigSpecCfg = ctx->sigSpec;
+    ssl->sigSpecCfgSz = ctx->sigSpecSz;
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
 #ifdef HAVE_OCSP
 #if defined(WOLFSSL_TLS13) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
@@ -20538,6 +20540,15 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     SendAlert(ssl, alert_fatal, decode_error);
                 }
             }
+        #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_TLS13)
+            /* Without an agreed CKS value the peer signs natively. CKS is TLS
+             * 1.3 only, so a TLS 1.2 peer always does. */
+            if (args->count > 0) {
+                int cksRet = TLSX_CKS_CheckNative(ssl);
+                if (cksRet != 0)
+                    ERROR_OUT(cksRet, exit_ppc);
+            }
+        #endif
 
             args->dCertInit = 0;
         #ifndef WOLFSSL_SMALL_CERT_VERIFY
@@ -21937,7 +21948,7 @@ exit_ppc:
 static int DoCertificate(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                                                 word32 size)
 {
-    int ret;
+    int ret = 0;
 
     WOLFSSL_START(WC_FUNC_CERTIFICATE_DO);
     WOLFSSL_ENTER("DoCertificate");
@@ -21953,7 +21964,8 @@ static int DoCertificate(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     }
 #endif /* SESSION_CERTS */
 
-    ret = ProcessPeerCerts(ssl, input, inOutIdx, size);
+    if (ret == 0)
+        ret = ProcessPeerCerts(ssl, input, inOutIdx, size);
 
 #ifdef OPENSSL_EXTRA
     /* the certificate is not processed yet if it only suspended */
