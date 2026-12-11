@@ -891,13 +891,17 @@ static int cm_verify_err_overridable(int err)
  * @param [in] extraCa   Signers to search besides the manager's. May be NULL.
  * @param [out] crlErr   CRL result, not merged into the return value. May be
  *                       NULL.
+ * @param [in] type      CERT_TYPE, or CHAIN_CERT_TYPE for a certificate that
+ *                       is not the last of its path. Path length is not
+ *                       checked for CHAIN_CERT_TYPE: the caller checks it over
+ *                       the whole path.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
  *          the wolfSSL build.
  */
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
-    Signer* extraCa, long sz, int format, int prev_err, int* crlErr)
+    Signer* extraCa, long sz, int format, int prev_err, int* crlErr, int type)
 {
     int ret = 0;
     int crlRet = 0;
@@ -948,7 +952,16 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
 
         /* Parse DER into decoded certificate fields and verify signature
          * against a known CA. */
-        ret = ParseCertRelative(cert, CERT_TYPE, VERIFY, cm, extraCa);
+        ret = ParseCertRelative(cert, type, VERIFY, cm, extraCa);
+        /* Only a CHAIN_CERT_TYPE parse checks path length, and that check
+         * returns before the signature and the other checks. Verify again
+         * without it. Only a cert that is not self-issued fails it, and as
+         * CERT_TYPE such a cert gets the same name constraint checks. */
+        if (ret == WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E)) {
+            FreeDecodedCert(cert);
+            InitDecodedCert(cert, buff, (word32)sz, cm->heap);
+            ret = ParseCertRelative(cert, CERT_TYPE, VERIFY, cm, extraCa);
+        }
      }
 
 #ifdef HAVE_CRL
@@ -1091,7 +1104,8 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL,
+            CERT_TYPE);
     }
 
     return ret;

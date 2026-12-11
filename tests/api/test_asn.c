@@ -8459,3 +8459,68 @@ int test_wc_SignCert_hash_devId(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if !defined(NO_ASN) && !defined(NO_CERTS) && defined(HAVE_ECC) && \
+    !defined(NO_FILESYSTEM) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(IGNORE_NAME_CONSTRAINTS) && !defined(NO_TLS) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(NO_WOLFSSL_SERVER)) && \
+    (!defined(WOLFSSL_X509_TINY) || defined(WOLFSSL_X509_TINY_NAME_CONSTRAINTS))
+#define TEST_NC_SELF_ISSUED
+#define TEST_NC_DIR "./certs/test-self-issued/"
+
+/* Parse the first cert of a PEM file against cm. Returns the wc_ParseCert()
+ * result, or a negative value that is not a parse error on a read failure. */
+static int test_nc_parse_file(const char* file, int type,
+    WOLFSSL_CERT_MANAGER* cm)
+{
+    int ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    XFILE fp = XBADFILE;
+    byte pem[2048];
+    byte der[2048];
+    int pemSz = 0;
+    int derSz = 0;
+    DecodedCert cert;
+
+    fp = XFOPEN(file, "rb");
+    if (fp != XBADFILE) {
+        pemSz = (int)XFREAD(pem, 1, sizeof(pem), fp);
+        XFCLOSE(fp);
+    }
+    if (pemSz > 0) {
+        derSz = wc_CertPemToDer(pem, pemSz, der, (int)sizeof(der), CERT_TYPE);
+    }
+    if (derSz > 0) {
+        wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+        ret = wc_ParseCert(&cert, type, VERIFY, cm);
+        wc_FreeDecodedCert(&cert);
+    }
+    return ret;
+}
+#endif
+
+/* RFC 5280 6.1.4: name constraints skip a self-issued cert, unless it is the
+ * last cert of the path. */
+int test_ParseCert_nc_self_issued(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_NC_SELF_ISSUED
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+        TEST_NC_DIR "nc-root.pem", NULL), WOLFSSL_SUCCESS);
+
+    /* Self-issued and in the chain: not checked. */
+    ExpectIntEQ(test_nc_parse_file(TEST_NC_DIR "nc-final-chain.pem",
+        CHAIN_CERT_TYPE, cm), 0);
+    /* The same cert as the last one of the path. */
+    ExpectIntEQ(test_nc_parse_file(TEST_NC_DIR "nc-final-chain.pem",
+        CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    /* In the chain, but not self-issued. */
+    ExpectIntEQ(test_nc_parse_file(TEST_NC_DIR "nc-sub.pem",
+        CHAIN_CERT_TYPE, cm), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}

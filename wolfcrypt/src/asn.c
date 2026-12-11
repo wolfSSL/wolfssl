@@ -27443,7 +27443,10 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
      * (see wolfssl_cm_get_certs_der). */
     if ((verify == VERIFY || verify == VERIFY_OCSP ||
          verify == VERIFY_NAME || verify == VERIFY_SKIP_DATE) &&
-         type != TRUSTED_PEER_TYPE && cert->ca != NULL) {
+         type != TRUSTED_PEER_TYPE && cert->ca != NULL &&
+         /* RFC 5280 6.1.4: a self-issued cert that is not the last of the
+          * path is not checked. What it issues still is. */
+         !(type == CHAIN_CERT_TYPE && cert->selfIssued)) {
         ncSigner = cert->ca;
         while (ncSigner != NULL) {
             if (!ConfirmNameConstraints(ncSigner, cert)) {

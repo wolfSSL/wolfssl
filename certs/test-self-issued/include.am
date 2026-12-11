@@ -18,4 +18,9 @@ EXTRA_DIST += certs/test-self-issued/generate_certs.sh \
              certs/test-self-issued/pl-ok1-chain.pem \
              certs/test-self-issued/pl-over0-chain.pem \
              certs/test-self-issued/pl-over1-chain.pem \
-             certs/test-self-issued/pl-sipl0-chain.pem
+             certs/test-self-issued/pl-sipl0-chain.pem \
+             certs/test-self-issued/nc-root.pem \
+             certs/test-self-issued/nc-sub.pem \
+             certs/test-self-issued/nc-ok-chain.pem \
+             certs/test-self-issued/nc-bad-chain.pem \
+             certs/test-self-issued/nc-final-chain.pem

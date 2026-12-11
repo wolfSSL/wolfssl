@@ -32,6 +32,19 @@
 #     pl-over1-chain.pem     - ICA pathlen:1 -> SI -> CA -> CA -> leaf
 #                              (invalid)
 #     pl-sipl0-chain.pem     - ICA -> SI pathlen:0 -> CA -> leaf (invalid)
+#   nc-root.pem              - Trusted root that permits only the dNSName
+#                              example.com
+#   nc-sub.pem               - CA for other.test, issued by nc-root.pem
+#   nc-*-chain.pem           - Server chains (leaf first) under nc-root.pem
+#                              whose leaf key is ../ecc-key.pem. "SI" is a
+#                              self-issued CA for other.test with a new key.
+#                              RFC 5280 6.1.4 only exempts a self-issued cert
+#                              from name constraints when it is not the last
+#                              cert of the path:
+#     nc-ok-chain.pem        - SI -> leaf for example.com (valid)
+#     nc-bad-chain.pem       - SI -> leaf for other.test (invalid)
+#     nc-final-chain.pem     - Self-issued CA for other.test as the last
+#                              cert (invalid)
 
 set -e
 
@@ -65,14 +78,14 @@ KID_EXT="subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid"
 NOKID_EXT="subjectKeyIdentifier=none\nauthorityKeyIdentifier=none"
 EE_EXT="basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectAltName=DNS:example.com"
 
-echo "[1/5] Trusted root"
+echo "[1/6] Trusted root"
 genkey root
 openssl req -x509 -new -key "$TMP/root.key" -days "$DAYS" -sha256 \
     -subj "/O=wolfSSL Test/CN=Self-Issued Test Root" -set_serial 1 \
     -addext "basicConstraints=critical,CA:TRUE" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" -out root.pem
 
-echo "[2/5] Chain with a self-issued intermediate"
+echo "[2/6] Chain with a self-issued intermediate"
 ICA="/O=wolfSSL Test/CN=Self-Issued Test ICA"
 genkey ica
 genkey ica-rekey
@@ -87,7 +100,7 @@ issue ica-pathlen0.pem "/O=wolfSSL Test/CN=Self-Issued Test ICA pathlen 0" \
 issue leaf.pem "/O=wolfSSL Test/CN=example.com" leaf ica-pathlen0.pem ica0 5 \
     "$EE_EXT\n$KID_EXT"
 
-echo "[3/5] Forged self-issued CAs signed by an undisclosed key"
+echo "[3/6] Forged self-issued CAs signed by an undisclosed key"
 FORGED="/O=wolfSSL Test/CN=Forged Self-Issued CA"
 FORGEDN="/O=wolfSSL Test/CN=Forged Self-Issued CA No KID"
 genkey hidden
@@ -109,7 +122,7 @@ issue forged-nokid-ca.pem "$FORGEDN" forged "$TMP/hidden-nokid.pem" hidden 14 \
 issue forged-nokid-leaf.pem "/O=wolfSSL Test/CN=example.com" leaf \
     forged-nokid-ca.pem forged 15 "$EE_EXT\n$NOKID_EXT"
 
-echo "[4/5] Untrusted self-signed root"
+echo "[4/6] Untrusted self-signed root"
 genkey untrusted
 openssl req -x509 -new -key "$TMP/untrusted.key" -days "$DAYS" -sha256 \
     -subj "/O=wolfSSL Test/CN=Untrusted Self-Signed Root" -set_serial 16 \
@@ -118,7 +131,7 @@ openssl req -x509 -new -key "$TMP/untrusted.key" -days "$DAYS" -sha256 \
 issue untrusted-leaf.pem "/O=wolfSSL Test/CN=example.com" leaf \
     untrusted-root.pem untrusted 17 "$EE_EXT\n$KID_EXT"
 
-echo "[5/5] Path length chains with self-issued intermediates"
+echo "[5/6] Path length chains with self-issued intermediates"
 cp ../ecc-key.pem "$TMP/plleaf.key"
 PL="/O=wolfSSL Test/CN=Self-Issued PL"
 for k in plica0 plica1 plica plsi0 plsi1 plsipl0 plsub0 plsub1 plsub2 plsubd; do
@@ -155,5 +168,31 @@ plchain over0 plsub0 30 "$TMP/plsub0.pem" "$TMP/plsi0.pem" "$TMP/plica0.pem"
 plchain over1 plsub2 31 "$TMP/plsub2.pem" "$TMP/plsub1.pem" "$TMP/plsi1.pem" \
     "$TMP/plica1.pem"
 plchain sipl0 plsubd 32 "$TMP/plsubd.pem" "$TMP/plsipl0.pem" "$TMP/plica.pem"
+
+echo "[6/6] Name constraints with self-issued certs"
+NC="/O=wolfSSL Test/CN=Self-Issued NC Root"
+NC_SAN="subjectAltName=DNS:other.test"
+genkey ncroot
+genkey ncsi
+genkey ncsub
+openssl req -x509 -new -key "$TMP/ncroot.key" -days "$DAYS" -sha256 \
+    -subj "$NC" -set_serial 33 \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -addext "nameConstraints=critical,permitted;DNS:example.com" \
+    -out nc-root.pem
+issue "$TMP/ncsi.pem" "$NC" ncsi nc-root.pem ncroot 34 \
+    "$CA_EXT\n$KID_EXT\n$NC_SAN"
+issue nc-sub.pem "/O=wolfSSL Test/CN=Self-Issued NC Sub" ncsub nc-root.pem \
+    ncroot 35 "$CA_EXT\n$KID_EXT\n$NC_SAN"
+issue "$TMP/ncok.pem" "/O=wolfSSL Test/CN=example.com" plleaf "$TMP/ncsi.pem" \
+    ncsi 36 "$EE_EXT\n$KID_EXT"
+issue "$TMP/ncbad.pem" "/O=wolfSSL Test/CN=other.test" plleaf \
+    "$TMP/ncsi.pem" ncsi 37 \
+    "basicConstraints=CA:FALSE\n$KID_EXT\n$NC_SAN"
+issue nc-final-chain.pem "$NC" plleaf nc-root.pem ncroot 38 \
+    "$CA_EXT\n$KID_EXT\n$NC_SAN"
+cat "$TMP/ncok.pem" "$TMP/ncsi.pem" > nc-ok-chain.pem
+cat "$TMP/ncbad.pem" "$TMP/ncsi.pem" > nc-bad-chain.pem
 
 echo "Done"

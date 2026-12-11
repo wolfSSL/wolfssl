@@ -45,8 +45,11 @@ int test_wolfSSL_X509_STORE_CTX_verify_cb_check_id(void);
 int test_X509_verify_cert_untrusted_inter(void);
 int test_X509_verify_cert_self_issued_pathlen(void);
 int test_X509_verify_cert_self_issued_forged(void);
+int test_X509_verify_cert_self_issued_trusted_stack(void);
 int test_X509_verify_cert_self_issued_pathlen_budget(void);
 int test_self_issued_pathlen_tls(void);
+int test_X509_verify_cert_self_issued_name_constraints(void);
+int test_self_issued_name_constraints_tls(void);
 int test_X509_verify_cert_ca_no_keycertsign(void);
 int test_X509_verify_cert_selfsigned_anchor_no_keycertsign(void);
 int test_X509_verify_cert_stale_temp_ca(void);
@@ -125,8 +128,13 @@ int test_wolfSSL_CTX_set_cert_store(void);
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                                     test_X509_verify_cert_self_issued_forged), \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
+                             test_X509_verify_cert_self_issued_trusted_stack), \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
                             test_X509_verify_cert_self_issued_pathlen_budget), \
     TEST_DECL_GROUP("ossl_x509_store", test_self_issued_pathlen_tls),          \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                      test_X509_verify_cert_self_issued_name_constraints),     \
+    TEST_DECL_GROUP("ossl_x509_store", test_self_issued_name_constraints_tls), \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                                   test_X509_verify_cert_ca_no_keycertsign),    \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
