@@ -92,6 +92,13 @@
 
 #include "mcdc_fault_hash.h"
 
+/* SIMD signing hashes directly in vector registers. Exercise its interrupt
+ * return paths in the same sweep as the portable SHAKE calls. */
+#if defined(USE_INTEL_SPEEDUP) && defined(SAVE_VECTOR_REGISTERS2_DOES_NOTHING)
+    #undef SAVE_VECTOR_REGISTERS2
+    #define SAVE_VECTOR_REGISTERS2() (mcdc_fh_hit() ? MCDC_FH_ERR : 0)
+#endif
+
 /* wc_mldsa.c is #included AFTER the interposers are installed. */
 #include <wolfcrypt/src/wc_mldsa.c>
 
@@ -385,6 +392,21 @@ static void wb_sweep_makepub(void)
     }
     wc_MlDsaKey_Free(&key);
     pub[pubSz - 1] ^= 0x01;
+
+    /* A private key with an inconsistent t0 or tr cannot yield a public key. */
+    for (pass = 0; pass < 2; pass++) {
+        word32 index = pass == 0 ? privSz - 1 : MLDSA_PUB_SEED_SZ + MLDSA_K_SZ;
+
+        priv[index] ^= 1;
+        ret = wb_makepub_key(&key, priv, privSz, NULL, 0);
+        if (ret != 0 || wc_MlDsaKey_MakePublicKey(&key) !=
+                WC_NO_ERR_TRACE(PUBLIC_KEY_E) || key.pubKeySet) {
+            WB_NOTE("inconsistent private key during public key derivation");
+            wb_fail = 1;
+        }
+        wc_MlDsaKey_Free(&key);
+        priv[index] ^= 1;
+    }
 
     /* Pass 0 derives the public key; pass 1 checks an already-set one. */
     for (pass = 0; pass < 2; pass++) {

@@ -8350,6 +8350,8 @@ int test_mldsa_make_public_key(void)
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
         ExpectIntEQ(wc_MlDsaKey_Init(key, NULL, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_MlDsaKey_MakePublicKey(key),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_MlDsaKey_SetParams(key, MLDSA_TEST_ANY_LEVEL), 0);
 
         /* Private key not set yet. */
