@@ -1006,16 +1006,16 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
 
             ret = CompareCRLnumber(crle, curr);
             /* A stored CRL that already failed verification has a negative
-             * value. The compare result stays MP_LT, and the duplicate gate
-             * allows that case. A newer CRL that is still waiting is checked
-             * once a signer is available. A missing signer leaves it waiting.
-             * A failed check stores a negative value, and only then does the
-             * older CRL replace it. Two CRLs that are both waiting keep
-             * number order. The same number is still a duplicate. */
-            if ((ret == MP_LT) && (curr->verified < 0)) {
+             * value. An older CRL, or the same number, replaces it. A stored
+             * CRL that is still waiting is checked once a signer is available.
+             * A missing signer leaves it waiting. A failed check lets the
+             * incoming verified CRL replace it, including the same number.
+             * Two CRLs that are both waiting keep number order. */
+            if (((ret == MP_LT) || (ret == MP_EQ)) && (curr->verified < 0)) {
                 failedStored = 1;
             }
-            else if ((ret == MP_LT) && (crle->verified > 0) &&
+            else if (((ret == MP_LT) || (ret == MP_EQ)) &&
+                    (crle->verified > 0) &&
                     (curr->verified == 0) && (crl->cm != NULL)) {
                 int verifyRet = VerifyCRLE(crl, curr, crl->cm, NULL, 1);
 

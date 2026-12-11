@@ -6266,13 +6266,15 @@ int test_wolfSSL_CertParseError(void)
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/serial-empty.der",
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E));
+#ifndef NO_RSA
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/subject-malformed.der",
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/validity-extra.der",
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
-#ifdef HAVE_ECC
+#endif
+#if defined(HAVE_ECC) && !defined(WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED)
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/ecc-sigalg-null.der",
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
@@ -6363,6 +6365,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.overridable, 0);
     }
+#ifndef NO_RSA
     if (cm != NULL) {
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
@@ -6383,6 +6386,7 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.ok, 0);
         ExpectIntEQ(verifyDetail.overridable, 0);
     }
+#endif
     /* A wrong extension OID tag returns before the OID bytes are stored.
      * The fixture key is RSA. This case runs when RSA is present. */
 #ifndef NO_RSA
@@ -6396,8 +6400,9 @@ int test_wolfSSL_CertVerifyDetail(void)
         ExpectIntEQ(verifyDetail.overridable, 0);
     }
 #endif /* NO_RSA */
-    /* ECDSA and EdDSA reject a NULL after the signature algorithm. */
-#ifdef HAVE_ECC
+    /* ECDSA and EdDSA reject a NULL after the signature algorithm.
+     * WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED accepts that NULL. */
+#if defined(HAVE_ECC) && !defined(WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED)
     if (cm != NULL) {
         XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,

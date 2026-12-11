@@ -40444,11 +40444,29 @@ static int ParseCRL_RevokedCerts(RevokedCert* rcert, DecodedCRL* dcrl,
 }
 #endif /* WOLFSSL_ASN_TEMPLATE */
 
+/* A failure from before the signature comparison. The load callback must
+ * not waive it as a bad signature. */
+static int CrlErrBeforeSignature(int err)
+{
+    return (err == WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
+           (err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)) ||
+           (err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E)) ||
+           (err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E)) ||
+           (err == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) ||
+           (err == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E)) ||
+           (err == WC_NO_ERR_TRACE(MEMORY_E)) ||
+           (err == WC_NO_ERR_TRACE(BUFFER_E)) ||
+           (err == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
+           (err == WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+}
+
 int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
                         word32 tbsSz, const byte* signature, word32 sigSz,
                         word32 signatureOID, const byte* sigParams,
                         int sigParamsSz, Signer *ca, void* heap)
 {
+    int ret;
+
     /* try to confirm/verify signature */
     /* Enforced by default (RFC 5280 4.2.1.3 / 5.2: a CRL issuer MUST assert
      * cRLSign). IGNORE_KEY_EXTENSIONS is a deliberate, RFC-non-conformant
@@ -40462,15 +40480,19 @@ int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
 #endif /* IGNORE_KEY_EXTENSIONS */
 
     InitSignatureCtx(sigCtx, heap, INVALID_DEVID);
-    if (ConfirmSignature(sigCtx, toBeSigned, tbsSz, ca->publicKey,
+    ret = ConfirmSignature(sigCtx, toBeSigned, tbsSz, ca->publicKey,
                          ca->pubKeySize, ca->keyOID, signature, sigSz,
-                         signatureOID, sigParams, (word32)sigParamsSz, NULL) != 0) {
-        WOLFSSL_MSG("CRL Confirm signature failed");
-        WOLFSSL_ERROR_VERBOSE(ASN_CRL_CONFIRM_E);
-        return ASN_CRL_CONFIRM_E;
+                         signatureOID, sigParams, (word32)sigParamsSz, NULL);
+    if (ret == 0) {
+        return 0;
     }
-
-    return 0;
+    /* Malformed parameters never reach the signature comparison. */
+    if (CrlErrBeforeSignature(ret)) {
+        return ret;
+    }
+    WOLFSSL_MSG("CRL Confirm signature failed");
+    WOLFSSL_ERROR_VERBOSE(ASN_CRL_CONFIRM_E);
+    return ASN_CRL_CONFIRM_E;
 }
 
 #ifdef WOLFSSL_ASN_TEMPLATE

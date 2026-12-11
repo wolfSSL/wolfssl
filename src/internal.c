@@ -17917,6 +17917,30 @@ static int StoreCtxCallVerifyCb(VerifyCallback verifyCb, int ok,
     return ret;
 }
 
+/* The issuer the peer sent is not a CA. Call this after the Apple native
+ * check, which still sees ASN_NO_SIGNER_E. The callback can accept it. */
+static void NoteIssuerNotCa(WOLFSSL* ssl, ProcPeerCertArgs* args, int* ret)
+{
+    if ((ret == NULL) || (*ret != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) ||
+            (args == NULL) || (!args->notCaSet) || (args->dCert == NULL) ||
+            (XMEMCMP(args->dCert->issuerHash, args->notCaHash,
+                KEYID_SIZE) != 0)) {
+        return;
+    }
+    *ret = ASN_CERT_ISSUER_NOT_CA_E;
+    WOLFSSL_ERROR_VERBOSE(*ret);
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    if ((ssl != NULL) &&
+            ((ssl->peerVerifyRet == 0) ||
+             (ssl->peerVerifyRet == (unsigned long)
+                WOLFSSL_X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE))) {
+        ssl->peerVerifyRet = (unsigned long)WOLFSSL_X509_V_ERR_INVALID_CA;
+    }
+#else
+    (void)ssl;
+#endif
+}
+
 /* Callback is issued for certificate presented in TLS Certificate (11) packet.
  * The intermediates are done first then peer leaf cert last. Use the
  * store->error_depth member to determine index (0=peer, >1 intermediates)
@@ -17986,6 +18010,11 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
         /* A report-only call shows the failure. The return stays unused. */
         store->error_overridable = (args->verifyReportOnly == 0);
+        /* The alert stays bad_certificate. The return cannot accept a
+         * signature algorithm that does not fit the issuer key. */
+        if (cert_err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E)) {
+            store->error_overridable = 0;
+        }
 #endif
 
     #ifndef NO_WOLFSSL_CM_VERIFY
@@ -21167,6 +21196,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                 #endif /* defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) */
 
+                    NoteIssuerNotCa(ssl, args, &ret);
                     SetRevocationVerifyRet(ssl, ret);
                     /* Do verify callback */
                     preCbRet = ret;
@@ -21576,23 +21606,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                     #endif /* defined(__APPLE__) && defined(WOLFSSL_SYS_CA_CERTS) */
 
-                    /* The issuer the peer sent is not a CA. Name that check.
-                     * The callback can still accept the certificate. */
-                    if ((ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) &&
-                            args->notCaSet && (args->dCert != NULL) &&
-                            (XMEMCMP(args->dCert->issuerHash, args->notCaHash,
-                                KEYID_SIZE) == 0)) {
-                        ret = ASN_CERT_ISSUER_NOT_CA_E;
-                        WOLFSSL_ERROR_VERBOSE(ret);
-                    #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
-                        if ((ssl->peerVerifyRet == 0) ||
-                                (ssl->peerVerifyRet == (unsigned long)
-                            WOLFSSL_X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE)) {
-                            ssl->peerVerifyRet =
-                                (unsigned long)WOLFSSL_X509_V_ERR_INVALID_CA;
-                        }
-                    #endif
-                    }
+                    /* The leaf uses the same issuer check as an intermediate. */
+                    NoteIssuerNotCa(ssl, args, &ret);
 
                 #ifdef WOLFSSL_CHAIN_VERIFY_CB
                     /* The chain verify callback already accepted these
