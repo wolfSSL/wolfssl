@@ -95,6 +95,163 @@ static void wb_reset(WbFix* f)
         f->ssl->rng = &f->rng;
 }
 
+#if defined(HAVE_PK_CALLBACKS) && (defined(HAVE_CURVE25519) || \
+    defined(HAVE_CURVE448))
+static int wb_callback_key_selection(WbFix* f)
+{
+    WOLFSSL* ssl = f->ssl;
+    int side, attached, present;
+    int failed = 0;
+#ifdef HAVE_CURVE25519
+    curve25519_key x25519;
+    curve25519_key* selected25519 = NULL;
+#endif
+#ifdef HAVE_CURVE448
+    curve448_key x448;
+    curve448_key* selected448 = NULL;
+#endif
+#ifdef HAVE_CURVE25519
+    if (wc_curve25519_init(&x25519) != 0)
+        return 1;
+    failed |= X25519GetKey(NULL, &selected25519) != WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    failed |= X25519GetKey(ssl, NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#endif
+#ifdef HAVE_CURVE448
+    XMEMSET(&x448, 0, sizeof(x448));
+    failed |= X448GetKey(NULL, &selected448) != WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    failed |= X448GetKey(ssl, NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#endif
+    wb_reset(f);
+    for (side = 0; side < 2; side++) {
+        ssl->options.side = side ? WOLFSSL_SERVER_END : WOLFSSL_CLIENT_END;
+        for (attached = 0; attached < 2; attached++) {
+            for (present = 0; present < 2; present++) {
+                int expected = 0;
+                if (side && !present)
+                    expected = WC_NO_ERR_TRACE(NO_PRIVATE_KEY);
+                else if (!attached || !present)
+                    expected = WC_NO_ERR_TRACE(NO_PEER_KEY);
+                ssl->eccTempKeyPresent = (byte)present;
+#ifdef HAVE_CURVE25519
+                ssl->peerX25519Key = !side && attached ? &x25519 : NULL;
+                ssl->peerX25519KeyPresent = (byte)present;
+                ssl->eccTempKey = side && attached ? (ecc_key*)&x25519 : NULL;
+                selected25519 = NULL;
+                failed |= X25519GetKey(ssl, &selected25519) != expected;
+                failed |= selected25519 != (expected == 0 ? &x25519 : NULL);
+#endif
+#ifdef HAVE_CURVE448
+                ssl->peerX448Key = !side && attached ? &x448 : NULL;
+                ssl->peerX448KeyPresent = (byte)present;
+                ssl->eccTempKey = side && attached ? (ecc_key*)&x448 : NULL;
+                selected448 = NULL;
+                failed |= X448GetKey(ssl, &selected448) != expected;
+                failed |= selected448 != (expected == 0 ? &x448 : NULL);
+#endif
+            }
+        }
+    }
+#ifdef HAVE_CURVE25519
+    {
+        curve25519_key noParams;
+        XMEMSET(&noParams, 0, sizeof(noParams));
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        ssl->peerX25519Key = &noParams;
+        ssl->peerX25519KeyPresent = 1;
+        selected25519 = NULL;
+        failed |= X25519GetKey(ssl, &selected25519) != WC_NO_ERR_TRACE(NO_PEER_KEY);
+        failed |= selected25519 != NULL;
+    }
+    wc_curve25519_free(&x25519);
+#endif
+    wb_reset(f);
+    return failed;
+}
+#endif
+
+#if defined(HAVE_PK_CALLBACKS) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    (defined(HAVE_ECC) || defined(HAVE_ED25519_VERIFY) || \
+     defined(HAVE_ED448_VERIFY))
+#define WB_PEER_VERIFY_CALLBACK
+typedef struct WbVerifyResult {
+    int status;
+    int valid;
+    const byte* key;
+    word32 keySz;
+    int calls;
+} WbVerifyResult;
+
+static int wb_verify_callback(WOLFSSL* ssl, const byte* sig, word32 sigSz,
+    const byte* msg, word32 msgSz, const byte* key, word32 keySz, int* valid,
+    void* ctx)
+{
+    WbVerifyResult* row = (WbVerifyResult*)ctx;
+    (void)ssl;
+    if (row == NULL || key != row->key || keySz != row->keySz ||
+            sig == NULL || sigSz != 1 || msg == NULL || msgSz != 32)
+        return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    row->calls++;
+    *valid = row->valid;
+    return row->status;
+}
+
+static int wb_signature_callbacks(WbFix* f)
+{
+    WbVerifyResult row;
+    byte sig = 1, msg[32] = {0}, keyDer[] = {1, 2, 3};
+    buffer keyInfo;
+    int error, valid, withKey, failed = 0;
+    wb_reset(f);
+    keyInfo.buffer = keyDer;
+    keyInfo.length = sizeof(keyDer);
+#ifdef HAVE_ECC
+    wolfSSL_CTX_SetEccVerifyCb(f->ctx, wb_verify_callback);
+    wolfSSL_SetEccVerifyCtx(f->ssl, &row);
+#endif
+#ifdef HAVE_ED25519_VERIFY
+    wolfSSL_CTX_SetEd25519VerifyCb(f->ctx, wb_verify_callback);
+    wolfSSL_SetEd25519VerifyCtx(f->ssl, &row);
+#endif
+#ifdef HAVE_ED448_VERIFY
+    wolfSSL_CTX_SetEd448VerifyCb(f->ctx, wb_verify_callback);
+    wolfSSL_SetEd448VerifyCtx(f->ssl, &row);
+#endif
+    for (withKey = 0; withKey < 2; withKey++) {
+        buffer* info = withKey ? &keyInfo : NULL;
+        row.key = withKey ? keyDer : NULL;
+        row.keySz = withKey ? sizeof(keyDer) : 0;
+        for (error = 0; error < 2; error++) {
+            for (valid = 0; valid < 2; valid++) {
+                int expected = error || !valid ?
+                    WC_NO_ERR_TRACE(VERIFY_SIGN_ERROR) : 0;
+                row.status = error ? WC_NO_ERR_TRACE(WC_HW_E) : 0;
+                row.valid = valid;
+#ifdef HAVE_ECC
+                row.calls = 0;
+                failed |= EccVerify(f->ssl, &sig, 1, msg, sizeof(msg),
+                    NULL, info) != (error ? row.status : expected);
+                failed |= row.calls != 1;
+#endif
+#ifdef HAVE_ED25519_VERIFY
+                row.calls = 0;
+                failed |= Ed25519Verify(f->ssl, &sig, 1, msg, sizeof(msg),
+                    NULL, info) != expected;
+                failed |= row.calls != 1;
+#endif
+#ifdef HAVE_ED448_VERIFY
+                row.calls = 0;
+                failed |= Ed448Verify(f->ssl, &sig, 1, msg, sizeof(msg),
+                    NULL, info) != expected;
+                failed |= row.calls != 1;
+#endif
+            }
+        }
+    }
+    wb_reset(f);
+    return failed;
+}
+#endif
+
 /* ------------------------------------------------------------------ EcMakeKey
  *
  * Three guards, one per curve family, all of the same shape: reject when the
@@ -1006,6 +1163,21 @@ int main(void)
         printf("internal peer-key white-box: out of memory\n");
         goto done;
     }
+
+#if defined(HAVE_PK_CALLBACKS) && (defined(HAVE_CURVE25519) || \
+    defined(HAVE_CURVE448))
+    if (wb_callback_key_selection(&f)) {
+        puts("unexpected X25519 or X448 callback key selection");
+        failed = 1;
+    }
+#endif
+
+#ifdef WB_PEER_VERIFY_CALLBACK
+    if (wb_signature_callbacks(&f)) {
+        puts("unexpected signature verification callback result");
+        failed = 1;
+    }
+#endif
 
     /* A real RNG: the all-valid partner for the EcMakeKey guards has to
      * generate an ephemeral key, and there is no other way to reach the
