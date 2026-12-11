@@ -33668,6 +33668,242 @@ static int test_wc_MakeCRL_max_crlnum(void)
     return EXPECT_RESULT();
 }
 
+/* Reason code and authority key id in a generated CRL, and both, along with the
+ * CRL number, kept when the CRL is loaded and signed again. */
+static int test_wc_MakeCRL_ex2(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_ASN) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_ASN_TIME) && !defined(NO_SKID) && !defined(NO_SHA256)
+    const char* caCertDerFile = "./certs/ca-cert.der";
+    const char* caKeyDerFile  = "./certs/ca-key.der";
+    static const struct {
+        int reason;
+        int version;
+        int expected;       /* reason decoded, or -2 when encoding fails */
+    } reasons[] = {
+        { -1, 2, -1 }, { 0, 2, -1 }, { 1, 2, 1 }, { 6, 2, 6 }, { 10, 2, 10 },
+        { 1, 1, -1 }, { 7, 2, -2 }, { 11, 2, -2 }, { -2, 2, -2 }
+    };
+    const byte thisUpdate[] = "260101000000Z";  /* Jan 1, 2026 */
+    const byte nextUpdate[] = "350101000000Z";  /* Jan 1, 2035 */
+    const byte crlNum[] = { 0x05 };
+    byte certBuf[4096];
+    byte keyBuf[4096];
+    byte issuerDer[512];
+    byte tbs[1024];
+    byte der[2048];
+    byte* issuerPtr = issuerDer;
+    byte* newDer = NULL;
+    const unsigned char* p = NULL;
+    int certSz = 0;
+    int keySz = 0;
+    int issuerDerSz = 0;
+    int tbsSz = 0;
+    int plainSz = 0;
+    int derSz = 0;
+    int newDerSz = 0;
+    int rngInit = 0;
+    int rsaKeyInit = 0;
+    int i;
+    word32 idx = 0;
+    XFILE f = XBADFILE;
+    WC_RNG rng;
+    RsaKey rsaKey;
+    RevokedCert rc;
+    WOLFSSL_X509* ca = NULL;
+    WOLFSSL_X509_CRL* crl = NULL;
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte skid[KEYID_SIZE];
+    int skidSz = (int)sizeof(skid);
+
+    ExpectTrue((f = XFOPEN(caCertDerFile, "rb")) != XBADFILE);
+    if (f != XBADFILE) {
+        ExpectIntGT(certSz = (int)XFREAD(certBuf, 1, sizeof(certBuf), f), 0);
+        XFCLOSE(f);
+        f = XBADFILE;
+    }
+    ExpectTrue((f = XFOPEN(caKeyDerFile, "rb")) != XBADFILE);
+    if (f != XBADFILE) {
+        ExpectIntGT(keySz = (int)XFREAD(keyBuf, 1, sizeof(keyBuf), f), 0);
+        XFCLOSE(f);
+        f = XBADFILE;
+    }
+
+    /* The CRL issuer name and key id come from the CA. */
+    p = certBuf;
+    ExpectNotNull(ca = wolfSSL_d2i_X509(NULL, &p, certSz));
+    ExpectIntGT(issuerDerSz = wolfSSL_i2d_X509_NAME(
+        wolfSSL_X509_get_subject_name(ca), NULL), 0);
+    ExpectIntLE(issuerDerSz, (int)sizeof(issuerDer));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(wolfSSL_i2d_X509_NAME(wolfSSL_X509_get_subject_name(ca),
+            &issuerPtr), 0);
+    }
+    ExpectNotNull(wolfSSL_X509_get_subjectKeyID(ca, skid, &skidSz));
+    ExpectIntGT(skidSz, 0);
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) {
+        rngInit = 1;
+    }
+    ExpectIntEQ(wc_InitRsaKey(&rsaKey, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+        rsaKeyInit = 1;
+    }
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(keyBuf, &idx, &rsaKey, (word32)keySz),
+        0);
+
+    XMEMSET(&rc, 0, sizeof(rc));
+    rc.serialNumber[0] = 0x42;
+    rc.serialSz = 1;
+    XMEMCPY(rc.revDate, thisUpdate, sizeof(thisUpdate) - 1);
+    rc.revDateFormat = ASN_UTC_TIME;
+
+    for (i = 0; EXPECT_SUCCESS() &&
+                i < (int)(sizeof(reasons) / sizeof(*reasons)); i++) {
+        rc.reasonCode = reasons[i].reason;
+        tbsSz = wc_MakeCRL_ex(issuerDer, (word32)issuerDerSz, thisUpdate,
+            ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+            (word32)sizeof(crlNum), CTC_SHA256wRSA, reasons[i].version, NULL,
+            0);
+        if (reasons[i].expected == -2) {
+            ExpectIntEQ(tbsSz, WC_NO_ERR_TRACE(ASN_PARSE_E));
+            continue;
+        }
+        ExpectIntGT(tbsSz, 0);
+        ExpectIntEQ(wc_MakeCRL_ex(issuerDer, (word32)issuerDerSz, thisUpdate,
+            ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+            (word32)sizeof(crlNum), CTC_SHA256wRSA, reasons[i].version, tbs,
+            (word32)sizeof(tbs)), tbsSz);
+        ExpectIntGT(derSz = wc_SignCRL_ex(tbs, tbsSz, CTC_SHA256wRSA, der,
+            (word32)sizeof(der), &rsaKey, NULL, &rng), 0);
+        p = der;
+        ExpectNotNull(crl = d2i_X509_CRL(NULL, &p, derSz));
+        if (crl != NULL && crl->crlList != NULL) {
+            ExpectIntEQ(crl->crlList->totalCerts, 1);
+            if (crl->crlList->totalCerts == 1) {
+                ExpectIntEQ(crl->crlList->certs->reasonCode,
+                    reasons[i].expected);
+            }
+            ExpectIntEQ(crl->crlList->extAuthKeyIdSet, 0);
+        }
+        wolfSSL_X509_CRL_free(crl);
+        crl = NULL;
+    }
+
+    /* A v1 CRL has no extensions. */
+    rc.reasonCode = 1;
+    ExpectIntGT(plainSz = wc_MakeCRL_ex(issuerDer, (word32)issuerDerSz,
+        thisUpdate, ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), CTC_SHA256wRSA, 1, NULL, 0), 0);
+    ExpectIntEQ(wc_MakeCRL_ex2(issuerDer, (word32)issuerDerSz, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, (word32)skidSz, CTC_SHA256wRSA, 1, NULL,
+        0), plainSz);
+
+    /* No authority key id without both a pointer and a size. */
+    ExpectIntGT(plainSz = wc_MakeCRL_ex(issuerDer, (word32)issuerDerSz,
+        thisUpdate, ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), CTC_SHA256wRSA, 2, NULL, 0), 0);
+    ExpectIntEQ(wc_MakeCRL_ex2(issuerDer, (word32)issuerDerSz, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), NULL, (word32)skidSz, CTC_SHA256wRSA, 2, NULL,
+        0), plainSz);
+    ExpectIntEQ(wc_MakeCRL_ex2(issuerDer, (word32)issuerDerSz, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, 0, CTC_SHA256wRSA, 2, NULL, 0), plainSz);
+
+    /* Sizes that could overflow the encoded length. */
+    ExpectIntGT(wc_MakeCRL_ex2(issuerDer, (word32)issuerDerSz, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, 0xffff, CTC_SHA256wRSA, 2,
+        NULL, 0), 0);
+    ExpectIntEQ(wc_MakeCRL_ex2(issuerDer, (word32)issuerDerSz, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, 0x10000, CTC_SHA256wRSA, 2,
+        NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_MakeCRL_ex2(issuerDer, (word32)issuerDerSz, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, 0xffffffffU, CTC_SHA256wRSA, 2,
+        NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntGT(wc_MakeCRL_ex2(issuerDer, 0xffff, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, (word32)skidSz, CTC_SHA256wRSA, 2,
+        NULL, 0), 0);
+    ExpectIntEQ(wc_MakeCRL_ex2(issuerDer, 0x10000, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, (word32)skidSz, CTC_SHA256wRSA, 2,
+        NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_MakeCRL_ex2(issuerDer, 0xffffffffU, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, (word32)skidSz, CTC_SHA256wRSA, 2,
+        NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* CRL number, authority key id and reason code. */
+    ExpectIntGT(tbsSz = wc_MakeCRL_ex2(issuerDer, (word32)issuerDerSz,
+        thisUpdate, ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, (word32)skidSz, CTC_SHA256wRSA, 2, NULL,
+        0), 0);
+    ExpectIntEQ(wc_MakeCRL_ex2(issuerDer, (word32)issuerDerSz, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, (word32)skidSz, CTC_SHA256wRSA, 2, tbs,
+        (word32)tbsSz - 1), WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_MakeCRL_ex2(issuerDer, (word32)issuerDerSz, thisUpdate,
+        ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), skid, (word32)skidSz, CTC_SHA256wRSA, 2, tbs,
+        (word32)sizeof(tbs)), tbsSz);
+    ExpectIntGT(derSz = wc_SignCRL_ex(tbs, tbsSz, CTC_SHA256wRSA, der,
+        (word32)sizeof(der), &rsaKey, NULL, &rng), 0);
+
+    /* The signer is found by the authority key id. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, certBuf, certSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, der, derSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    /* Signing a loaded CRL again gives the same TBS, so the same DER as RSA
+     * PKCS#1 v1.5 is deterministic. Done twice to check the key id is still
+     * found in the re-encoded TBS. */
+    p = der;
+    ExpectNotNull(crl = d2i_X509_CRL(NULL, &p, derSz));
+    if (crl != NULL && crl->crlList != NULL) {
+        ExpectIntEQ(crl->crlList->extAuthKeyIdSet, 1);
+        ExpectIntEQ(crl->crlList->certs->reasonCode, 1);
+    }
+    p = keyBuf;
+    ExpectNotNull(pkey = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL, &p,
+        keySz));
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(wolfSSL_X509_CRL_sign(crl, pkey, wolfSSL_EVP_sha256()),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(newDerSz = wolfSSL_i2d_X509_CRL(crl, &newDer), derSz);
+        if (newDer != NULL) {
+            ExpectBufEQ(newDer, der, derSz);
+        }
+        XFREE(newDer, NULL, DYNAMIC_TYPE_OPENSSL);
+        newDer = NULL;
+    }
+
+    wolfSSL_EVP_PKEY_free(pkey);
+    wolfSSL_X509_CRL_free(crl);
+    wolfSSL_CertManagerFree(cm);
+    wolfSSL_X509_free(ca);
+    if (rsaKeyInit) {
+        wc_FreeRsaKey(&rsaKey);
+    }
+    if (rngInit) {
+        wc_FreeRng(&rng);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Guard on the union of the caller test-body guards so this helper is only
  * compiled when at least one caller references it (avoids -Wunused-function
  * under -Werror). */
@@ -49906,6 +50142,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_sk_X509_CRL_encode),
     TEST_DECL(test_wolfSSL_X509_CRL_sign_large),
     TEST_DECL(test_wc_MakeCRL_max_crlnum),
+    TEST_DECL(test_wc_MakeCRL_ex2),
     TEST_DECL(test_wc_SignCRL_mldsa),
     TEST_DECL(test_wc_SignCRL_slhdsa),
     TEST_DECL(test_wc_SignCRL_ed25519),
