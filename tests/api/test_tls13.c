@@ -2878,8 +2878,10 @@ int test_tls13_cipher_suites(void)
     ExpectIntEQ(ssl->options.cipherSuite0, TLS13_BYTE);
     ExpectIntEQ(ssl->options.cipherSuite, TLS_AES_128_GCM_SHA256);
     /* The configured list is kept to restore when the object is reused. */
-    ExpectNotNull(ssl->suitesUser);
-    if (ssl->suitesUser != NULL) {
+    if (ssl != NULL) {
+        ExpectNotNull(ssl->suitesUser);
+    }
+    if ((ssl != NULL) && (ssl->suitesUser != NULL)) {
         ExpectIntEQ(ssl->suitesUser->suiteSz, 4);
         ExpectIntEQ(ssl->suitesUser->suites[1], TLS_AES_256_GCM_SHA384);
         ExpectIntEQ(ssl->suitesUser->suites[3], TLS_AES_128_GCM_SHA256);
