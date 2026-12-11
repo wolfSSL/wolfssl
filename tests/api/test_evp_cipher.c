@@ -3416,6 +3416,16 @@ int test_wolfssl_EVP_chacha_iv_before_key(void)
     ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
                 sizeof(plainText)), WOLFSSL_SUCCESS);
     ExpectBufEQ(cipherText, expected, sizeof(expected));
+    /* A reset context takes a key alone, as a new one does. */
+    ExpectIntEQ(EVP_CIPHER_CTX_reset(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20(), key, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, iv, 1),
+                WOLFSSL_SUCCESS);
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectBufEQ(cipherText, expected, sizeof(expected));
     EVP_CIPHER_CTX_free(ctx);
     ctx = NULL;
 
@@ -3503,6 +3513,19 @@ int test_wolfssl_EVP_chacha_iv_before_key(void)
                 WOLFSSL_SUCCESS);
     ExpectIntEQ(EVP_DecryptFinal_ex(ctx, decrypted, &outSz), WOLFSSL_SUCCESS);
     ExpectBufEQ(decrypted, plainText, sizeof(plainText));
+    /* Nor is a state set up to decrypt under it used to encrypt. */
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 0),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &outSz, aad, sizeof(aad)),
+                WOLFSSL_FAILURE);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_FAILURE);
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, cipherText, &outSz),
+                WOLFSSL_FAILURE);
+    ExpectBufNE(cipherText, expected, sizeof(expected));
     EVP_CIPHER_CTX_free(ctx);
 #endif
 #endif

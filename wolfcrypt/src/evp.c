@@ -7368,6 +7368,9 @@ void wolfSSL_EVP_init(void)
 #ifdef HAVE_WOLFSSL_EVP_CIPHER_CTX_IV
             ctx->ivSz       = 0;
 #endif
+#ifdef HAVE_CHACHA
+            ctx->chachaIvUsed = 0;
+#endif
 #if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA) || \
     defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
             XFREE(ctx->authBuffer, NULL, DYNAMIC_TYPE_OPENSSL);
@@ -8025,6 +8028,9 @@ void wolfSSL_EVP_init(void)
             /* only first EVP_CipherInit invoke. ctx->cipherType is set below */
             XMEMSET(&ctx->cipher, 0, sizeof(ctx->cipher));
             ctx->flags   = keepFlags;
+#ifdef HAVE_CHACHA
+            ctx->chachaIvUsed = 0;
+#endif
 #ifdef HAVE_WOLFSSL_EVP_CIPHER_CTX_IV
             /* Don't let a NULL-IV init reuse the previous cipher's IV. */
             if (iv == NULL)
@@ -8898,6 +8904,13 @@ void wolfSSL_EVP_init(void)
                         ctx->key, iv, ctx->enc) != 0) {
                 WOLFSSL_MSG("wc_ChaCha20Poly1305_Init() failed");
                 return WOLFSSL_FAILURE;
+            }
+            /* Nor is a state set up to decrypt under it used to encrypt. */
+            if ((ctx->key != NULL && iv != NULL) && !ivProvided &&
+                    ctx->chachaIvUsed && ctx->enc &&
+                    !ctx->cipher.chachaPoly.isEncrypt) {
+                ForceZero(&ctx->cipher.chachaPoly,
+                    sizeof(ctx->cipher.chachaPoly));
             }
         }
 #endif
