@@ -21743,21 +21743,28 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             }
                         }
                     #ifdef WOLFSSL_SYS_CA_CERTS
-                        else if (caIsTemp || statusPending) {
-                            /* Only this connection gets the sides this path's
-                             * issuer allows: its stapled status is unknown. */
-                            if ((args->dCert->ca != NULL) &&
-                                    ((wolfSSL_local_CertManagerCaNoSides(
+                        /* The manager may hold this CA already, found by key
+                         * even when alreadySigner was not. */
+                        if ((ret == 0) && (alreadySigner || !caIsTemp)) {
+                            if (caIsTemp || statusPending) {
+                                /* Only this connection gets the sides this
+                                 * path's issuer allows: its stapled status is
+                                 * unknown. */
+                                if ((args->dCert->ca != NULL) &&
+                                        ((wolfSSL_local_CertManagerCaNoSides(
                                         SSL_CM(ssl), args->dCert) &
-                                    WOLFSSL_CA_SIDE(ssl->options.side)) != 0)) {
-                                ret = ProcessPeerCertAddWaivedCA(ssl, cert,
+                                        WOLFSSL_CA_SIDE(ssl->options.side)) !=
+                                        0)) {
+                                    ret = ProcessPeerCertAddWaivedCA(ssl, cert,
+                                        SIGNER_NO_SIDES(args->dCert->ca));
+                                }
+                            }
+                            else {
+                                /* This path's issuer may allow more sides. */
+                                wolfSSL_local_CertManagerLiftCaSides(
+                                    SSL_CM(ssl), args->dCert,
                                     SIGNER_NO_SIDES(args->dCert->ca));
                             }
-                        }
-                        else {
-                            /* This path's issuer may allow more sides. */
-                            wolfSSL_local_CertManagerLiftCaSides(SSL_CM(ssl),
-                                args->dCert, SIGNER_NO_SIDES(args->dCert->ca));
                         }
                     #endif
                     }

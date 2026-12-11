@@ -3530,9 +3530,9 @@ int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
     else if (ret == 0 && AlreadySigner(cm, subjectHash)) {
         WOLFSSL_MSG("\tAlready have this CA, not adding again");
     #ifdef WOLFSSL_SYS_CA_CERTS
-        /* Trusting it again lifts the sides a load before denied. A chain CA
-         * is added only once its issuer verified it. */
-        if ((type == WOLFSSL_USER_CA) || (type == WOLFSSL_CHAIN_CA)) {
+        /* Trusting it again lifts the sides a load before denied. For a chain
+         * CA the caller decides, as its stapled status may still be unknown. */
+        if (type == WOLFSSL_USER_CA) {
             wolfSSL_local_CertManagerLiftCaSides(cm, cert, noSides);
         }
     #endif
