@@ -9380,7 +9380,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             /* In case of indefinite length used in the bundle, terminating
              * zero's should exist at the end of the bundle.
              */
-            if (pkcs7->stream->indefLen == 1) {
+            if (pkcs7->stream->stage7EndCnt > 0) {
                 pkcs7->stream->expected = (word32)length +
                     (word32)pkcs7->stream->stage7EndCnt * ASN_INDEF_END_SZ;
             }
@@ -9493,7 +9493,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
         #ifndef NO_PKCS7_STREAM
             /* make sure that terminating zero's follow */
             if ((ret == WC_NO_ERR_TRACE(PKCS7_SIGNEEDS_CHECK) || ret >= 0) &&
-                    pkcs7->stream->indefLen == 1) {
+                    pkcs7->stream->stage7EndCnt > 0) {
                 word32 endSz = (word32)pkcs7->stream->stage7EndCnt *
                     ASN_INDEF_END_SZ;
                 if (idx + endSz > pkiMsg2Sz) {
