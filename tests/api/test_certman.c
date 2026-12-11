@@ -2038,6 +2038,75 @@ static WOLFSSL_X509* test_nc_issue_cert(WOLFSSL_X509* issuer,
     wolfSSL_X509_free(tmpl);
     return x509;
 }
+
+#if defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE)
+/* <signer> answers for <subject>, and the answer is checked against <store>. */
+static int test_nc_ocsp_basic_verify(WOLFSSL_CERT_MANAGER* cm,
+    WOLFSSL_X509_STORE* store, WOLF_STACK_OF(WOLFSSL_X509)* certs,
+    WOLFSSL_X509* signer, const byte* key, word32 keySz,
+    WOLFSSL_X509* subject)
+{
+    EXPECT_DECLS;
+    DecodedCert dSigner;
+    DecodedCert dSubject;
+    OcspRequest* req = NULL;
+    OcspResponder* responder = NULL;
+    OcspResponse* resp = NULL;
+    const byte* signerDer = NULL;
+    const byte* subjectDer = NULL;
+    const unsigned char* p = NULL;
+    byte* respDer = NULL;
+    word32 respSz = 0;
+    int signerDerSz = 0;
+    int subjectDerSz = 0;
+    int reqSz = 0;
+    byte reqBuf[1024];
+    char name[WC_ASN_NAME_MAX];
+    word32 nameSz = sizeof(name);
+    byte serial[EXTERNAL_SERIAL_SIZE];
+    word32 serialSz = sizeof(serial);
+
+    XMEMSET(&dSigner, 0, sizeof(dSigner));
+    XMEMSET(&dSubject, 0, sizeof(dSubject));
+    ExpectNotNull(signerDer = wolfSSL_X509_get_der(signer, &signerDerSz));
+    ExpectNotNull(subjectDer = wolfSSL_X509_get_der(subject, &subjectDerSz));
+    wc_InitDecodedCert(&dSigner, signerDer, (word32)signerDerSz, NULL);
+    wc_InitDecodedCert(&dSubject, subjectDer, (word32)subjectDerSz, NULL);
+    ExpectIntEQ(wc_ParseCert(&dSigner, CERT_TYPE, 0, NULL), 0);
+    ExpectIntEQ(wc_ParseCert(&dSubject, CERT_TYPE, 0, cm), 0);
+
+    ExpectNotNull(req = wc_OcspRequest_new(NULL));
+    ExpectIntEQ(wc_InitOcspRequest(req, &dSubject, 0, NULL), 0);
+    ExpectIntGT(reqSz = wc_EncodeOcspRequest(req, reqBuf, sizeof(reqBuf)), 0);
+
+    ExpectNotNull(responder = wc_OcspResponder_new(NULL, 0));
+    ExpectIntEQ(wc_OcspResponder_AddSigner(responder, signerDer,
+        (word32)signerDerSz, key, keySz, NULL, 0), 0);
+    ExpectIntEQ(wc_GetDecodedCertSubject(&dSigner, name, &nameSz), 0);
+    ExpectIntEQ(wc_GetDecodedCertSerial(&dSubject, serial, &serialSz), 0);
+    ExpectIntEQ(wc_OcspResponder_SetCertStatus(responder, name, nameSz,
+        serial, serialSz, CERT_GOOD, 0, WC_CRL_REASON_UNSPECIFIED, 3600), 0);
+    ExpectIntEQ(wc_OcspResponder_WriteResponse(responder, reqBuf,
+        (word32)reqSz, NULL, &respSz), 0);
+    ExpectNotNull(respDer = (byte*)XMALLOC(respSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_OcspResponder_WriteResponse(responder, reqBuf,
+        (word32)reqSz, respDer, &respSz), 0);
+
+    p = respDer;
+    ExpectNotNull(resp = wolfSSL_d2i_OCSP_RESPONSE(NULL, &p, (int)respSz));
+    ExpectIntEQ(wolfSSL_OCSP_basic_verify(resp, certs, store, 0),
+        WOLFSSL_SUCCESS);
+
+    wolfSSL_OCSP_RESPONSE_free(resp);
+    XFREE(respDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_OcspResponder_free(responder);
+    wc_OcspRequest_free(req);
+    wc_FreeDecodedCert(&dSubject);
+    wc_FreeDecodedCert(&dSigner);
+    return EXPECT_RESULT();
+}
+#endif
 #endif
 
 /* The CN host name check follows the cert's place in the chain, not its CA
@@ -2172,6 +2241,11 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
                 WOLFSSL_SUCCESS);
     ExpectNotNull(certId = wolfSSL_OCSP_cert_to_id(NULL, subCa, ca));
     wolfSSL_OCSP_CERTID_free(certId);
+#endif
+#if defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE)
+    /* An intermediate may sign the OCSP responses for what it issued. */
+    ExpectIntEQ(test_nc_ocsp_basic_verify(cm, store, untrusted, subCa,
+        client_key_der_2048, sizeof_client_key_der_2048, leaf), TEST_SUCCESS);
 #endif
 
     wolfSSL_CertManagerFree(cm);
