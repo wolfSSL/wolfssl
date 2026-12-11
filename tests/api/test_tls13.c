@@ -19291,6 +19291,129 @@ int test_tls13_ticket_nonce_server_reuse(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE)
+/* Offer sess to a server of ctx_s. Returns 1 when the server resumed it, 0
+ * when it did a full handshake and -1 on failure. */
+static int test_tls13_stateful_ticket_offer(WOLFSSL_CTX* ctx_c,
+    WOLFSSL_CTX* ctx_s, WOLFSSL_SESSION* sess)
+{
+    struct test_memio_ctx test_ctx;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    int ret;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ret = test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method);
+    if (ret == 0 && wolfSSL_set_session(ssl_c, sess) != WOLFSSL_SUCCESS)
+        ret = -1;
+    if (ret == 0)
+        ret = test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+    if (ret == 0)
+        ret = wolfSSL_session_reused(ssl_s) ? 1 : 0;
+    else
+        ret = -1;
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return ret;
+}
+
+#ifdef HAVE_EXT_CACHE
+static int test_tls13_stateful_ticket_get_calls;
+
+/* External cache that counts lookups and never finds a session. */
+static WOLFSSL_SESSION* test_tls13_stateful_ticket_get_cb(WOLFSSL* ssl,
+        const byte* id, int idLen, int* ref)
+{
+    (void)ssl;
+    (void)id;
+    (void)idLen;
+    test_tls13_stateful_ticket_get_calls++;
+    *ref = 0;
+    return NULL;
+}
+#endif
+#endif
+
+/* A server context with the session cache off, or with internal lookups off,
+ * must not resume a stateful TLS 1.3 ticket another context cached. */
+int test_tls13_stateful_ticket_cache_mode(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    defined(WOLFSSL_TICKET_HAVE_ID) && !defined(NO_SESSION_CACHE)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL_CTX* ctx_s_off = NULL;
+#ifdef HAVE_EXT_CACHE
+    WOLFSSL_CTX* ctx_s_no_lookup = NULL;
+#endif
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    word32 ticketSz = 0;
+    char buf[64];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectTrue(wolfSSL_set_options(ssl_s, WOLFSSL_OP_NO_TICKET) != 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    /* Let the client read the NewSessionTicket. */
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_get_SessionTicket(ssl_c, NULL, &ticketSz),
+        WC_NO_ERR_TRACE(LENGTH_ONLY_E));
+    ExpectIntEQ(ticketSz, ID_LEN);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s_off, NULL, NULL,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_session_cache_mode(ctx_s_off,
+        WOLFSSL_SESS_CACHE_OFF), WOLFSSL_SUCCESS);
+#ifdef HAVE_EXT_CACHE
+    wolfSSL_CTX_sess_set_get_cb(ctx_s_off, test_tls13_stateful_ticket_get_cb);
+    test_tls13_stateful_ticket_get_calls = 0;
+#endif
+    ExpectIntEQ(test_tls13_stateful_ticket_offer(ctx_c, ctx_s_off, sess), 0);
+#ifdef HAVE_EXT_CACHE
+    ExpectIntEQ(test_tls13_stateful_ticket_get_calls, 0);
+
+    /* The external cache misses, so the server does a full handshake. */
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s_no_lookup, NULL,
+        NULL, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_session_cache_mode(ctx_s_no_lookup,
+        WOLFSSL_SESS_CACHE_SERVER | WOLFSSL_SESS_CACHE_NO_INTERNAL_LOOKUP),
+        WOLFSSL_SUCCESS);
+    wolfSSL_CTX_sess_set_get_cb(ctx_s_no_lookup,
+        test_tls13_stateful_ticket_get_cb);
+    test_tls13_stateful_ticket_get_calls = 0;
+    ExpectIntEQ(test_tls13_stateful_ticket_offer(ctx_c, ctx_s_no_lookup,
+        sess), 0);
+    ExpectIntEQ(test_tls13_stateful_ticket_get_calls, 1);
+    wolfSSL_CTX_free(ctx_s_no_lookup);
+#endif
+
+    /* The session is still cached: the issuing context resumes it. */
+    ExpectIntEQ(test_tls13_stateful_ticket_offer(ctx_c, ctx_s, sess), 1);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_s_off);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* An X25519 handshake under TLS_AES_256_GCM_SHA384, where preMasterSz is 32
  * and the handshake secret 48 bytes, must leave none of it in preMasterSecret.
  */
