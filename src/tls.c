@@ -10587,13 +10587,6 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
                                           word32 kemSsSz)
 {
     int ret = 0;
-
-    /* Used only when the module joins X25519 with ML-KEM. */
-    (void)group;
-    (void)kemFirst;
-    (void)kemSs;
-    (void)kemSsSz;
-
 #ifdef HAVE_CURVE25519
     curve25519_key* key = (curve25519_key*)keyShareEntry->key;
     const byte* peerPub = keyShareEntry->ke;
@@ -10601,6 +10594,12 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
 #ifndef WOLFSSL_X25519_NO_MASK_PEER
     byte maskedPub[CURVE25519_KEYSIZE];
 #endif
+
+    /* Used only when the module joins X25519 with ML-KEM. */
+    (void)group;
+    (void)kemFirst;
+    (void)kemSs;
+    (void)kemSsSz;
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     if (keyShareEntry->lastRet == 0) /* don't enter here if WC_PENDING_E */
@@ -10735,15 +10734,19 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
     }
     XFREE(keyShareEntry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
     keyShareEntry->ke = NULL;
-#else
+#else /* !HAVE_CURVE25519 */
     (void)ssl;
     (void)keyShareEntry;
     (void)ssOutput;
     (void)ssOutSz;
+    (void)group;
+    (void)kemFirst;
+    (void)kemSs;
+    (void)kemSsSz;
 
     ret = PEER_KEY_ERROR;
     WOLFSSL_ERROR_VERBOSE(ret);
-#endif /* HAVE_CURVE25519 */
+#endif /* !HAVE_CURVE25519 */
 
     return ret;
 }

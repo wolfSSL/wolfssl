@@ -2461,6 +2461,14 @@ int test_wc_ecc_import_compressed_sqrt(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_import_compressed_sqrt */
 
+#ifdef WOLFSSL_ECC_CURVE_STATIC
+    /* oid is ecc_oid_t[10] in this layout */
+    #define TEST_ECC_CUSTOM_SET_TAIL {0}, 0, 0, 1
+#else
+    /* oid is const ecc_oid_t* */
+    #define TEST_ECC_CUSTOM_SET_TAIL NULL, 0, 0, 1
+#endif
+
 /* Custom curves with p = 1 mod 8: a prime whose least non-residue is 23
  * decompresses, and a perfect-square modulus is refused. */
 int test_wc_ecc_import_compressed_custom(void)
@@ -2483,7 +2491,7 @@ int test_wc_ecc_import_compressed_custom(void)
         "931CE83420946C77FB67C035C250A3D8A057B88F434FFAF9D598ABF639657C40",
         "4E034F15CCF7EAEF092AE2A3B064C32B3249EADC7BD0B1492CFE0B60C1D128DD",
         "05E651506201A64E692AB516D01BD64B64D78B72FEC5F68A663AAE55D464E866",
-        0, 0, 0, 1
+        TEST_ECC_CUSTOM_SET_TAIL
     };
     static const byte lnr23G[] = {
         0x02,
@@ -2505,7 +2513,7 @@ int test_wc_ecc_import_compressed_custom(void)
         "8236F50CFBFFB0314218733852BA59173C6961B7456BD24D58D1671119CBDB01",
         "17A8FCBC0FCCE79C67D8E6FC43B92C454136CE93F92B3EA2A9E84DA9E757F3B7",
         "17A8FCBC0FCCE79C67D8E6FC43B92C454136CE93F92B3EA2A9E84DA9E757F3B7",
-        0, 0, 0, 1
+        TEST_ECC_CUSTOM_SET_TAIL
     };
     static const byte squareG[] = {
         0x02,
