@@ -8052,6 +8052,108 @@ static int test_ocsp_staple_sys_ca_ctx_ready(WOLFSSL_CTX* ctx)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13)
+static byte test_ocsp_staple_sys_ca_chain[4096];
+static int test_ocsp_staple_sys_ca_chain_sz;
+
+/* Builds the server's chain with intermediate1 issued again without an AKID,
+ * which leaves it the key id of the copy the client holds. */
+static int test_ocsp_staple_sys_ca_no_akid_chain(void)
+{
+    EXPECT_DECLS;
+    Cert c;
+    RsaKey rootKey;
+    RsaKey intKey;
+    WC_RNG rng;
+    DecodedCert dOrig;
+    DecodedCert dNew;
+    byte* leaf = NULL;
+    byte* inter = NULL;
+    byte* root = NULL;
+    byte* key = NULL;
+    size_t leafSz = 0;
+    size_t interSz = 0;
+    size_t rootSz = 0;
+    size_t keySz = 0;
+    byte* out = test_ocsp_staple_sys_ca_chain;
+    word32 outSz = (word32)sizeof(test_ocsp_staple_sys_ca_chain);
+    word32 idx = 0;
+    int sz = 0;
+
+    XMEMSET(&rootKey, 0, sizeof(rootKey));
+    XMEMSET(&intKey, 0, sizeof(intKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&dOrig, 0, sizeof(dOrig));
+    XMEMSET(&dNew, 0, sizeof(dNew));
+    test_ocsp_staple_sys_ca_chain_sz = 0;
+    ExpectIntEQ(load_file("./certs/ocsp/server1-cert.der", &leaf, &leafSz), 0);
+    ExpectIntEQ(load_file("./certs/ocsp/intermediate1-ca-cert.der", &inter,
+        &interSz), 0);
+    ExpectIntEQ(load_file("./certs/ocsp/root-ca-cert.der", &root, &rootSz), 0);
+    ExpectIntEQ(load_file("./certs/ocsp/root-ca-key.der", &key, &keySz), 0);
+    ExpectIntLT((int)leafSz, (int)outSz / 2);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_InitRsaKey(&rootKey, NULL), 0);
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(key, &idx, &rootKey, (word32)keySz), 0);
+    wc_InitDecodedCert(&dOrig, inter, (word32)interSz, NULL);
+    ExpectIntEQ(wc_ParseCert(&dOrig, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ(wc_InitRsaKey(&intKey, NULL), 0);
+    idx = 0;
+    ExpectIntEQ(wc_RsaPublicKeyDecode(dOrig.publicKey, &idx, &intKey,
+        dOrig.pubKeySize), 0);
+
+    ExpectIntEQ(wc_InitCert(&c), 0);
+    ExpectIntEQ(wc_SetSubjectBuffer(&c, inter, (int)interSz), 0);
+    ExpectIntEQ(wc_SetIssuerBuffer(&c, root, (int)rootSz), 0);
+    ExpectIntEQ(wc_SetSubjectKeyIdFromPublicKey_ex(&c, RSA_TYPE, &intKey), 0);
+    ExpectIntEQ(wc_SetKeyUsage(&c, "keyCertSign,cRLSign"), 0);
+    if (EXPECT_SUCCESS()) {
+        c.isCA = 1;
+        c.sigType = CTC_SHA256wRSA;
+        XMEMCPY(c.serial, dOrig.serial, (size_t)dOrig.serialSz);
+        c.serialSz = dOrig.serialSz;
+        XMEMCPY(out, leaf, leafSz);
+        out += leafSz;
+        outSz -= (word32)leafSz;
+    }
+    ExpectIntGT(wc_MakeCert(&c, out, outSz, &intKey, NULL, &rng), 0);
+    ExpectIntGT(sz = wc_SignCert(c.bodySz, c.sigType, out, outSz, &rootKey,
+        NULL, &rng), 0);
+
+    wc_InitDecodedCert(&dNew, out, (word32)sz, NULL);
+    ExpectIntEQ(wc_ParseCert(&dNew, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ(dNew.extAuthKeyIdSet, 0);
+    ExpectBufEQ(dNew.extSubjKeyId, dOrig.extSubjKeyId, KEYID_SIZE);
+    if (EXPECT_SUCCESS()) {
+        test_ocsp_staple_sys_ca_chain_sz = (int)leafSz + sz;
+    }
+
+    wc_FreeDecodedCert(&dNew);
+    wc_FreeDecodedCert(&dOrig);
+    wc_FreeRsaKey(&intKey);
+    wc_FreeRsaKey(&rootKey);
+    wc_FreeRng(&rng);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(inter, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+
+static int test_ocsp_staple_sys_ca_no_akid_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    ExpectIntEQ(test_ocsp_srv_ctx_ready(ctx), TEST_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_chain_buffer_format(ctx,
+        test_ocsp_staple_sys_ca_chain, test_ocsp_staple_sys_ca_chain_sz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+#endif
+
 /* A chain CA whose stapled status is not checked yet verifies this connection
  * only: the side limit of the copy that other connections use stays. */
 int test_ocsp_staple_sys_ca_side(void)
@@ -8064,18 +8166,25 @@ int test_ocsp_staple_sys_ca_side(void)
         const char* desc;
         int useV2;
         int bad;
+        int noAkid;
     } params[] = {
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13)
         { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
-          "TLS 1.3, good staples", 0, 0 },
+          "TLS 1.3, good staples", 0, 0, 0 },
         { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
-          "TLS 1.3, bad staple for the intermediate", 0, 1 },
+          "TLS 1.3, bad staple for the intermediate", 0, 1, 0 },
+    #if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT)
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+          "TLS 1.3, intermediate without an AKID, good staples", 0, 0, 1 },
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+          "TLS 1.3, intermediate without an AKID, bad staple", 0, 1, 1 },
+    #endif
 #endif
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(WOLFSSL_NO_TLS12)
         { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
-          "TLS 1.2 ocsp_multi, good staples", 1, 0 },
+          "TLS 1.2 ocsp_multi, good staples", 1, 0, 0 },
         { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
-          "TLS 1.2 ocsp_multi, bad staple for the intermediate", 1, 1 },
+          "TLS 1.2 ocsp_multi, bad staple for the intermediate", 1, 1, 0 },
 #endif
     };
 
@@ -8089,6 +8198,13 @@ int test_ocsp_staple_sys_ca_side(void)
         test_ctx.s_cb.keyPemFile = "./certs/ocsp/server1-key.pem";
         test_ocsp_srv_status_cb = test_ocsp_staple_sys_ca_status_cb;
         test_ctx.s_cb.ctx_ready = test_ocsp_srv_ctx_ready;
+        if (params[i].noAkid) {
+        #if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+            defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13)
+            ExpectIntEQ(test_ocsp_staple_sys_ca_no_akid_chain(), TEST_SUCCESS);
+            test_ctx.s_cb.ctx_ready = test_ocsp_staple_sys_ca_no_akid_ready;
+        #endif
+        }
         test_ctx.c_cb.method = params[i].client_meth;
         test_ctx.c_cb.caPemFile = "./certs/ocsp/root-ca-cert.pem";
         test_ctx.c_cb.ctx_ready = test_ocsp_staple_sys_ca_ctx_ready;
