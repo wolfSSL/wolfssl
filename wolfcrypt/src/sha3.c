@@ -29,6 +29,9 @@
  * WOLFSSL_SHAKE256:         Enable SHAKE256 XOF                   default: off
  * SHA3_BY_SPEC:             Use specification Keccak-f order      default: off
  * WC_SHA3_NO_ASM:           Disable SHA-3 assembly optimizations  default: off
+ * WC_SHA3_NO_IL:            AArch32 without NEON: keep the standard lane
+ *                           layout and BlockSha3 rather than the
+ *                           bit-interleaved, lazy-rotation Keccak      default: off
  * WC_SHA3_FAULT_HARDEN:     Harden SHA-3 against fault attacks    default: off
  * WC_SHA3_USER_BLOCK:       Name of a user function that replaces the
  *                           Keccak-f[1600] permutation, e.g. to drive a
@@ -1036,6 +1039,51 @@ void BlockSha3(word64* s)
 }
 #endif
 
+/* AArch32 without NEON, ARMv6+: the objects hold the bit-interleaved state of
+ * the lazy-rotation Keccak (see WC_SHA3_IL in sha3.h) rather than 25 standard
+ * lanes. Only this file touches an object's state on such targets, and lanes
+ * are converted only as they are absorbed or squeezed. */
+#if defined(WC_SHA3_IL) && !defined(WC_SHA3_FAULT_HARDEN) && \
+    !defined(WOLFSSL_WIDE_BYTE) && !defined(SHA3_FUNC_PTR)
+#define SHA3_OBJ_IL
+
+/* XOR n standard-layout lanes into the interleaved state. The conversion
+ * reads whole words, so unaligned data is copied into the free t buffer
+ * first: only called when no partial block is held there.
+ *
+ * sha3  wc_Sha3 object holding state.
+ * in    Lanes to absorb.
+ * n     Number of lanes.
+ */
+static void Sha3IlXorLanes(wc_Sha3* sha3, const byte* in, word32 n)
+{
+    if ((((wc_ptr_t)in) & 3) != 0) {
+        XMEMCPY(sha3->t, in, n * 8);
+        in = sha3->t;
+    }
+    sha3_il_xor_arm32((word32*)sha3->s, (const word32*)in, n);
+}
+
+/* Output the first len bytes of the state in the standard layout.
+ *
+ * sha3  wc_Sha3 object holding state.
+ * out   Output buffer.
+ * len   Number of bytes: at most a block.
+ */
+static void Sha3IlOut(wc_Sha3* sha3, byte* out, word32 len)
+{
+    if (((((wc_ptr_t)out) & 3) == 0) && ((len & 7) == 0)) {
+        sha3_il_get_arm32((word32*)out, (const word32*)sha3->s, len / 8);
+    }
+    else {
+        sha3_il_get_arm32((word32*)sha3->t, (const word32*)sha3->s,
+            (len + 7) / 8);
+        XMEMCPY(out, sha3->t, len);
+        ForceZero(sha3->t, (len + 7) & ~(word32)7);
+    }
+}
+#endif
+
 /* Update the SHA-3 hash state with message data.
  *
  * sha3  wc_Sha3 object holding state.
@@ -1113,7 +1161,9 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
         sha3->i += i;
 
         if (sha3->i == blockSz) {
-    #if !defined(BIG_ENDIAN_ORDER) && !defined(WC_SHA3_FAULT_HARDEN) && \
+    #ifdef SHA3_OBJ_IL
+            Sha3IlXorLanes(sha3, sha3->t, p);
+    #elif !defined(BIG_ENDIAN_ORDER) && !defined(WC_SHA3_FAULT_HARDEN) && \
         !defined(WOLFSSL_WIDE_BYTE)
             xorbuf(sha3->s, sha3->t, blockSz);
     #else
@@ -1133,6 +1183,8 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
     #endif
         #ifdef SHA3_FUNC_PTR
             (*sha3_block)(sha3->s);
+        #elif defined(SHA3_OBJ_IL)
+            sha3_il_block_arm32((word32*)sha3->s);
         #else
             BlockSha3(sha3->s);
         #endif
@@ -1152,7 +1204,9 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
     total_check += blocks * p;
 #endif
     for (; blocks > 0; blocks--) {
-#if !defined(BIG_ENDIAN_ORDER) && !defined(WC_SHA3_FAULT_HARDEN) && \
+#ifdef SHA3_OBJ_IL
+        Sha3IlXorLanes(sha3, data, p);
+#elif !defined(BIG_ENDIAN_ORDER) && !defined(WC_SHA3_FAULT_HARDEN) && \
     !defined(WOLFSSL_WIDE_BYTE)
         xorbuf(sha3->s, data, blockSz);
 #else
@@ -1171,6 +1225,8 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
 #endif
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(sha3->s);
+    #elif defined(SHA3_OBJ_IL)
+        sha3_il_block_arm32((word32*)sha3->s);
     #else
         BlockSha3(sha3->s);
     #endif
@@ -1257,7 +1313,27 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     }
 #endif
 
-#if !defined(BIG_ENDIAN_ORDER) && !defined(WC_SHA3_FAULT_HARDEN) && \
+#ifdef SHA3_OBJ_IL
+    /* SHA3-256 emits the FIPS 202 0x06 pad; the non-approved legacy
+     * Keccak-256 0x01 pad is excluded from a certifiable build (FIPS 202 6.1). */
+#if defined(WOLFSSL_HASH_FLAGS) && !defined(WOLFSSL_NO_KECCAK256)
+    if ((p == WC_SHA3_256_COUNT) && (sha3->flags & WC_HASH_SHA3_KECCAK256)) {
+        padChar = 0x01;
+    }
+#endif
+    /* The held data and the start of the padding, out to the end of their
+     * lane: only those lanes need converting. */
+    {
+        word32 lanes = sha3->i / 8 + 1;
+
+        sha3->t[sha3->i] = padChar;
+        XMEMSET(sha3->t + sha3->i + 1, 0, lanes * 8 - sha3->i - 1);
+        Sha3IlXorLanes(sha3, sha3->t, lanes);
+        /* The padding's final 1: bit 63 of the block's last lane, an odd
+         * bit - the top bit of that lane's odd word. */
+        ((word32*)sha3->s)[2 * (p - 1) + 1] ^= (word32)0x80000000;
+    }
+#elif !defined(BIG_ENDIAN_ORDER) && !defined(WC_SHA3_FAULT_HARDEN) && \
     !defined(WOLFSSL_WIDE_BYTE)
     xorbuf(sha3->s, sha3->t, sha3->i);
     /* SHA3-256 emits the FIPS 202 0x06 pad; the non-approved legacy
@@ -1304,10 +1380,14 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     for (j = 0; l - j >= rate; j += rate) {
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(sha3->s);
+    #elif defined(SHA3_OBJ_IL)
+        sha3_il_block_arm32((word32*)sha3->s);
     #else
         BlockSha3(sha3->s);
     #endif
-    #if defined(BIG_ENDIAN_ORDER)
+    #if defined(SHA3_OBJ_IL)
+        Sha3IlOut(sha3, hash + j, rate);
+    #elif defined(BIG_ENDIAN_ORDER)
         ByteReverseWords64((word64*)(hash + j), sha3->s, rate);
     #elif defined(WOLFSSL_WIDE_BYTE)
         Sha3SqueezeBytes(hash + j, sha3->s, rate);
@@ -1318,10 +1398,14 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     if (j != l) {
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(sha3->s);
+    #elif defined(SHA3_OBJ_IL)
+        sha3_il_block_arm32((word32*)sha3->s);
     #else
         BlockSha3(sha3->s);
     #endif
-    #if defined(BIG_ENDIAN_ORDER)
+    #if defined(SHA3_OBJ_IL)
+        Sha3IlOut(sha3, hash + j, l - j);
+    #elif defined(BIG_ENDIAN_ORDER)
         ByteReverseWords64(sha3->s, sha3->s, rate);
         XMEMCPY(hash + j, sha3->s, l - j);
     #elif defined(WOLFSSL_WIDE_BYTE)
@@ -2605,10 +2689,14 @@ int wc_Shake128_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     for (; (blockCnt > 0); blockCnt--) {
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(shake->s);
+    #elif defined(SHA3_OBJ_IL)
+        sha3_il_block_arm32((word32*)shake->s);
     #else
         BlockSha3(shake->s);
     #endif
-    #if defined(BIG_ENDIAN_ORDER)
+    #if defined(SHA3_OBJ_IL)
+        Sha3IlOut(shake, out, WC_SHA3_128_COUNT * 8);
+    #elif defined(BIG_ENDIAN_ORDER)
         ByteReverseWords64((word64*)out, shake->s, WC_SHA3_128_COUNT * 8);
     #elif defined(WOLFSSL_WIDE_BYTE)
         Sha3SqueezeBytes(out, shake->s, WC_SHA3_128_COUNT * 8);
@@ -2953,10 +3041,14 @@ int wc_Shake256_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     for (; (blockCnt > 0); blockCnt--) {
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(shake->s);
+    #elif defined(SHA3_OBJ_IL)
+        sha3_il_block_arm32((word32*)shake->s);
     #else
         BlockSha3(shake->s);
     #endif
-    #if defined(BIG_ENDIAN_ORDER)
+    #if defined(SHA3_OBJ_IL)
+        Sha3IlOut(shake, out, WC_SHA3_256_COUNT * 8);
+    #elif defined(BIG_ENDIAN_ORDER)
         ByteReverseWords64((word64*)out, shake->s, WC_SHA3_256_COUNT * 8);
     #elif defined(WOLFSSL_WIDE_BYTE)
         Sha3SqueezeBytes(out, shake->s, WC_SHA3_256_COUNT * 8);
