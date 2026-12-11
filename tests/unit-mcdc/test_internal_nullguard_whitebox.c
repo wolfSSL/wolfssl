@@ -1039,17 +1039,20 @@ static void wb_parse_cipher_list(WbFix* f)
     pv.minor = TLSv1_2_MINOR;
 
     /* operand 0 */
-    (void)ParseCipherList(NULL, "DEFAULT", pv, 0, WOLFSSL_CLIENT_END);
+    (void)ParseCipherList(NULL, "DEFAULT", pv, 0, WOLFSSL_CLIENT_END,
+        NULL);
     g_calls++;
 
     /* operand 1 */
     XMEMSET(f->suites, 0, sizeof(*f->suites));
-    (void)ParseCipherList(f->suites, NULL, pv, 0, WOLFSSL_CLIENT_END);
+    (void)ParseCipherList(f->suites, NULL, pv, 0, WOLFSSL_CLIENT_END,
+        NULL);
     g_calls++;
 
     /* false partner: "DEFAULT" takes the wolfSSL-default early return, which
      * fills the caller-owned Suites and returns 1 without parsing a list. */
-    (void)ParseCipherList(f->suites, "DEFAULT", pv, 0, WOLFSSL_CLIENT_END);
+    (void)ParseCipherList(f->suites, "DEFAULT", pv, 0, WOLFSSL_CLIENT_END,
+        NULL);
     g_calls++;
 }
 

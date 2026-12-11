@@ -9337,6 +9337,142 @@ int test_wolfSSL_alert_type_string(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_TLS)
+/* Check that a parsed cipher list starts with the suite s0/s1, holds no
+ * suite twice and, on the client, ends with exactly one renegotiation SCSV
+ * when that is compiled in.
+ * WC_MAYBE_UNUSED: each caller is gated on a specific suite and side, so some
+ * builds compile this helper without a caller. */
+static WC_MAYBE_UNUSED int test_cipher_list_merged_ok(const Suites* suites,
+    byte s0, byte s1, int client)
+{
+    EXPECT_DECLS;
+    int i;
+    int j;
+    int scsv = 0;
+
+    ExpectNotNull(suites);
+    if (suites == NULL)
+        return EXPECT_RESULT();
+    /* One suite is valid: a generated suite equal to the named one is
+     * dropped, and there may be no SCSV. */
+    ExpectIntGE(suites->suiteSz, 2);
+    ExpectIntEQ(suites->suiteSz % 2, 0);
+    ExpectIntEQ(suites->suites[0], s0);
+    ExpectIntEQ(suites->suites[1], s1);
+    for (i = 0; i + 1 < suites->suiteSz; i += 2) {
+        if (suites->suites[i] == CIPHER_BYTE &&
+                suites->suites[i + 1] == TLS_EMPTY_RENEGOTIATION_INFO_SCSV) {
+            scsv++;
+        }
+        for (j = i + 2; j + 1 < suites->suiteSz; j += 2) {
+            ExpectFalse(suites->suites[i] == suites->suites[j] &&
+                        suites->suites[i + 1] == suites->suites[j + 1]);
+        }
+    }
+#ifdef HAVE_RENEGOTIATION_INDICATION
+    if (client) {
+        ExpectIntEQ(scsv, 1);
+        ExpectIntEQ(suites->suites[suites->suiteSz - 2], CIPHER_BYTE);
+        ExpectIntEQ(suites->suites[suites->suiteSz - 1],
+                    TLS_EMPTY_RENEGOTIATION_INFO_SCSV);
+    }
+    else
+#endif
+    {
+        ExpectIntEQ(scsv, 0);
+    }
+    (void)client;
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Explicitly named suites combined with a keyword that adds the default
+ * suites ("A:ALL", "A:DEFAULT") must keep the named suites, in order, ahead
+ * of the defaults, without listing any suite twice. RFC 8446 Section 4.1.2:
+ * cipher_suites is in descending order of client preference. */
+int test_tls_cipher_list_explicit_with_defaults(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+
+#ifndef NO_WOLFSSL_CLIENT
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+
+#if !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    /* One explicit TLS 1.2 suite before ALL, on the CTX and on the SSL. */
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx,
+                "ECDHE-RSA-AES128-GCM-SHA256:ALL"), WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(test_cipher_list_merged_ok(WOLFSSL_SUITES(ssl), ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 1), TEST_SUCCESS);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl,
+                "ECDHE-RSA-AES128-GCM-SHA256:DEFAULT"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_cipher_list_merged_ok(WOLFSSL_SUITES(ssl), ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 1), TEST_SUCCESS);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+
+#if defined(BUILD_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+    /* Two explicit suites keep their configured order. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl,
+                "ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384:ALL"),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_cipher_list_merged_ok(WOLFSSL_SUITES(ssl), ECC_BYTE,
+                TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 1), TEST_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(WOLFSSL_SUITES(ssl)->suites[2], ECC_BYTE);
+        ExpectIntEQ(WOLFSSL_SUITES(ssl)->suites[3],
+                    TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384);
+    }
+    wolfSSL_free(ssl);
+    ssl = NULL;
+#endif
+#endif
+
+#if defined(WOLFSSL_TLS13) && defined(BUILD_TLS_AES_128_GCM_SHA256)
+    /* A TLS 1.3 suite named before DEFAULT goes first in the ClientHello. */
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl,
+                "TLS13-AES128-GCM-SHA256:DEFAULT"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_cipher_list_merged_ok(WOLFSSL_SUITES(ssl), TLS13_BYTE,
+                TLS_AES_128_GCM_SHA256, 1), TEST_SUCCESS);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+#endif
+
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif /* !NO_WOLFSSL_CLIENT */
+
+#if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    /* Server side: same merge, and no renegotiation SCSV in the list. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx,
+                "ECDHE-RSA-AES128-GCM-SHA256:ALL"), WOLFSSL_SUCCESS);
+    if (ctx != NULL) {
+        ExpectIntEQ(test_cipher_list_merged_ok(ctx->suites, ECC_BYTE,
+                    TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 0), TEST_SUCCESS);
+    }
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
+
+    (void)ssl;
+    (void)ctx;
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_get_shared_ciphers(void)
 {
     EXPECT_DECLS;
