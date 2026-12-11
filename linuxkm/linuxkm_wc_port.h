@@ -1191,16 +1191,21 @@
         struct Signer;
         struct WOLFSSL_CERT_MANAGER;
         struct Signer *GetCA(struct WOLFSSL_CERT_MANAGER *cm,
-                             unsigned char *hash);
+                             const unsigned char *hash,
+                             const unsigned char *nameHash);
         #ifndef NO_SKID
             struct Signer *GetCAByName(struct WOLFSSL_CERT_MANAGER *cm,
                                        unsigned char *hash);
             struct Signer *GetCAByNameSkip(struct WOLFSSL_CERT_MANAGER *cm,
                                            unsigned char *hash,
                                            const struct Signer *skip);
+            struct Signer *GetIssuerCAByAkid(struct WOLFSSL_CERT_MANAGER *cm,
+                                             const unsigned char *akid,
+                                             const unsigned char *issuerHash);
             #ifdef HAVE_OCSP
                 struct Signer* GetCAByKeyHash(struct WOLFSSL_CERT_MANAGER *cm,
-                                              const unsigned char* keyHash);
+                                              const unsigned char* keyHash,
+                                              const unsigned char* nameHash);
             #endif /* HAVE_OCSP */
             #ifdef WOLFSSL_AKID_NAME
                 #ifdef WOLFSSL_API_PREFIX_MAP
@@ -1578,6 +1583,7 @@
         #ifndef NO_SKID
         typeof(GetCAByName) *GetCAByName;
         typeof(GetCAByNameSkip) *GetCAByNameSkip;
+        typeof(GetIssuerCAByAkid) *GetIssuerCAByAkid;
         #ifdef HAVE_OCSP
         typeof(GetCAByKeyHash) *GetCAByKeyHash;
         #endif /* HAVE_OCSP */
@@ -1876,6 +1882,7 @@
         #ifndef NO_SKID
             #define GetCAByName WC_PIE_INDIRECT_SYM(GetCAByName)
             #define GetCAByNameSkip WC_PIE_INDIRECT_SYM(GetCAByNameSkip)
+            #define GetIssuerCAByAkid WC_PIE_INDIRECT_SYM(GetIssuerCAByAkid)
             #ifdef HAVE_OCSP
                 #define GetCAByKeyHash WC_PIE_INDIRECT_SYM(GetCAByKeyHash)
             #endif /* HAVE_OCSP */

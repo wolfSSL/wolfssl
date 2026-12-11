@@ -27,7 +27,8 @@
 #include <wolfssl/ssl.h>
 #include <wolfssl/internal.h>
 
-Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
+Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+              const byte* nameHash)
 {
     return NULL;
 }
@@ -39,6 +40,12 @@ Signer* GetCAByName(WOLFSSL_CERT_MANAGER* cm, byte* hash)
 
 Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
     const Signer* skip)
+{
+    return NULL;
+}
+
+Signer* GetIssuerCAByAkid(WOLFSSL_CERT_MANAGER* cm, const byte* akid,
+    const byte* issuerHash)
 {
     return NULL;
 }

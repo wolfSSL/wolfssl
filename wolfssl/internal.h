@@ -5231,10 +5231,13 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_LOCAL int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s);
     WOLFSSL_LOCAL
     int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify);
-    WOLFSSL_LOCAL int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
-    WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
+    WOLFSSL_LOCAL int RemoveCA(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+        const byte* nameHash, int type);
+    WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+        const byte* nameHash, int type);
     WOLFSSL_LOCAL
-    int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash);
+    int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+                      const byte* nameHash);
 #ifdef WOLFSSL_TRUST_PEER_CERT
     WOLFSSL_LOCAL
     int AddTrustedPeer(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int verify);
@@ -8320,7 +8323,8 @@ WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
 
 
     #ifndef GetCA
-        WOLFSSL_LOCAL Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash);
+        WOLFSSL_LOCAL Signer* GetCA(WOLFSSL_CERT_MANAGER* cm,
+                                    const byte* hash, const byte* nameHash);
     #endif
     #if defined(WOLFSSL_AKID_NAME) && !defined(WC_SYM_RELOC_TABLES)
         /* note WOLFSSL_API_PREFIX_MAPping is in asn.h, and if
@@ -8331,9 +8335,13 @@ WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
                 const byte* issuer, word32 issuerSz, const byte* serial,
                 word32 serialSz);
     #endif
+    #if !defined(NO_SKID) && !defined(GetIssuerCAByAkid)
+        WOLFSSL_LOCAL Signer* GetIssuerCAByAkid(WOLFSSL_CERT_MANAGER* cm,
+                const byte* akid, const byte* issuerHash);
+    #endif
     #if defined(HAVE_OCSP) && !defined(GetCAByKeyHash)
         WOLFSSL_LOCAL Signer* GetCAByKeyHash(WOLFSSL_CERT_MANAGER* cm,
-                const byte* keyHash);
+                const byte* keyHash, const byte* nameHash);
     #endif
     #if !defined(NO_SKID) && !defined(GetCAByName)
         WOLFSSL_LOCAL Signer* GetCAByName(WOLFSSL_CERT_MANAGER* cm,

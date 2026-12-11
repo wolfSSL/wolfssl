@@ -18945,6 +18945,21 @@ static int ProcessPeerCertIsWaivedCA(WOLFSSL* ssl, const Signer* ca)
 
     return 0;
 }
+
+#ifdef WOLFSSL_SMALL_CERT_VERIFY
+/* Is key the public key of ca? */
+static int ProcessPeerCertCaHasKey(const Signer* ca, const byte* key,
+    word32 keySz)
+{
+    if (ca->publicKey == NULL) {
+        return 0;
+    }
+    if (ca->pubKeySize != keySz) {
+        return 0;
+    }
+    return XMEMCMP(ca->publicKey, key, keySz) == 0;
+}
+#endif
 #endif /* !NO_ASN */
 
 static void FreeProcPeerCertArgs(WOLFSSL* ssl, void* pArgs)
@@ -19430,11 +19445,28 @@ PRAGMA_GCC_DIAG_POP
         else
     #endif
             subjectHash = args->dCert->subjectHash;
-        alreadySigner = AlreadySigner(SSL_CM(ssl), subjectHash);
+        alreadySigner = AlreadySigner(SSL_CM(ssl), subjectHash,
+            args->dCert->subjectHash);
     }
 
 #ifdef WOLFSSL_SMALL_CERT_VERIFY
-    /* The check above searched the cert manager only; redo it on the key. */
+    /* wc_CheckCertSignature_ex() and ParseCertRelative() look up the issuer
+     * separately and may not pick the same CA. The CA recorded as issuer, whose
+     * constraints are applied, must be the one whose key verified the
+     * signature. A waived CA recorded as issuer is checked again below.
+     * sigCaKey is NULL when the signature was not checked above (verify was
+     * not VERIFY). */
+    if (sigRet == 0 && sigCaKey != NULL && args->dCert->ca != NULL) {
+        if (!ProcessPeerCertCaHasKey(args->dCert->ca, sigCaKey, sigCaKeySz)) {
+            WOLFSSL_MSG("Issuer found does not hold the key that verified the "
+                        "signature");
+            sigRet = ASN_SIG_CONFIRM_E;
+            WOLFSSL_ERROR_VERBOSE(sigRet);
+        }
+    }
+
+    /* wc_CheckCertSignature_ex() searched the cert manager only; redo the
+     * check on the key of a waived CA. */
     if (sigRet != 0 && args->dCert->ca != NULL &&
             args->dCert->ca->publicKey != NULL &&
             ProcessPeerCertIsWaivedCA(ssl, args->dCert->ca)) {

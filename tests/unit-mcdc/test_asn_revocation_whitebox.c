@@ -2010,7 +2010,7 @@ static void wb_parse_crl_extensions(void) { WB_NOTE("HAVE_CRL/ASN_TEMPLATE off; 
 #if defined(HAVE_CRL) && !defined(WOLFCRYPT_ONLY) && defined(WOLFSSL_ASN_TEMPLATE)
 /* ------------------------------------------------------------------------- *
  * Section 12b: PaseCRL_CheckSignature() AKID/issuer-hash CA lookup
- * [:37330,:37338] (called directly; it is file-static). A real CertManager
+ * [:37338] (called directly; it is file-static). A real CertManager
  * loaded with ca_cert_der_2048 provides a genuine Signer, so GetCA()'s AKID
  * lookup and GetCAByName()'s issuer-hash lookup both have something to find;
  * VerifyCRL_Signature() itself is never reached with a valid signature here
@@ -2028,7 +2028,7 @@ static void wb_parse_crl_check_signature(void)
     static const byte tbsBuf[4] = { 0x30, 0x02, 0x05, 0x00 };
 
     WB_NOTE("PaseCRL_CheckSignature(): GetCA()/GetCAByName() CA-lookup "
-            "decisions [:37330,:37338]");
+            "decisions [:37338]");
 
     cm = wolfSSL_CertManagerNew();
     if (cm == NULL) {
@@ -2054,27 +2054,23 @@ static void wb_parse_crl_check_signature(void)
             DecodedCRL dcrl;
 
             /* extAuthKeyIdSet==0: the AKID GetCA() lookup is skipped, so ca
-             * stays NULL going into :37330 -> 1st operand false. Falls to
-             * GetCAByName() with a matching issuerHash, which finds the
-             * signer: :37338 1st operand true (ca!=NULL), 2nd operand false
-             * (extAuthKeyIdSet==0) -> ca kept, ret stays 0 into
-             * VerifyCRL_Signature(). */
+             * stays NULL. Falls to GetCAByName() with a matching issuerHash,
+             * which finds the signer: :37338 1st operand true (ca!=NULL),
+             * 2nd operand false (extAuthKeyIdSet==0) -> ca kept, ret stays 0
+             * into VerifyCRL_Signature(). */
             InitDecodedCRL(&dcrl, NULL);
             dcrl.extAuthKeyIdSet = 0;
             XMEMCPY(dcrl.issuerHash, matchingIssuerHash, SIGNER_DIGEST_SIZE);
             ret = PaseCRL_CheckSignature(&dcrl, NULL, 0, tbsBuf, cm);
             WB_CHECK(ret != WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E),
-                    ":37330 1st operand false (no AKID); :37338 both true "
-                    "-> false via 2nd operand (extAuthKeyIdSet==0)");
+                    "no AKID; :37338 1st true, false via 2nd operand "
+                    "(extAuthKeyIdSet==0)");
 
             /* extAuthKeyIdSet==1 with extAuthKeyId set to the signer's own
-             * subjectKeyIdHash -> GetCA() finds it: :37330 1st operand true.
-             * issuerHash deliberately mismatched -> XMEMCMP!=0 -> :37330
-             * both true -> ca reset to NULL. GetCAByName() is then tried
-             * with the same mismatched hash and finds nothing, so ca stays
-             * NULL and :37338 is never reached this call (its "false"
-             * side -- ca==NULL -- is exercised by the malformed-cert-style
-             * failure below instead). */
+             * subjectKeyIdHash but issuerHash deliberately mismatched ->
+             * GetCA() matches on both and finds nothing. GetCAByName() is
+             * then tried with the same mismatched hash and finds nothing,
+             * so ca stays NULL. */
             InitDecodedCRL(&dcrl, NULL);
             dcrl.extAuthKeyIdSet = 1;
             XMEMCPY(dcrl.extAuthKeyId, signer->subjectKeyIdHash,
@@ -2082,19 +2078,15 @@ static void wb_parse_crl_check_signature(void)
             XMEMCPY(dcrl.issuerHash, mismatchIssuerHash, SIGNER_DIGEST_SIZE);
             ret = PaseCRL_CheckSignature(&dcrl, NULL, 0, tbsBuf, cm);
             WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E),
-                    ":37330 both true (AKID hit, issuerHash mismatch -> ca "
-                    "reset); GetCAByName() on the mismatched hash also "
-                    "fails -> ASN_CRL_NO_SIGNER_E");
+                    "AKID matches but issuerHash does not -> no CA; "
+                    "GetCAByName() on the mismatched hash also fails -> "
+                    "ASN_CRL_NO_SIGNER_E");
 
             /* extAuthKeyIdSet==1 with extAuthKeyId AND issuerHash both
-             * matching the same signer -> :37330 1st operand true, XMEMCMP
-             * 2nd operand false (matches) -> ca is kept (not reset); the
-             * outer "if (ca == NULL)" is then false, so :37338 is skipped
-             * on this call -- its ca!=NULL,extAuthKeyIdSet==1 combination is
-             * not otherwise reachable (that pairing never resets ca, so the
-             * GetCAByName() branch guarding :37338 never runs), which is
-             * fine: :37338 only needs its OWN two operands independently
-             * paired, both already exercised above. */
+             * matching the same signer -> GetCA() finds it; the outer
+             * "if (ca == NULL)" is then false, so :37338 is skipped on this
+             * call, which is fine: :37338 only needs its OWN two operands
+             * independently paired, both exercised by the other cases. */
             InitDecodedCRL(&dcrl, NULL);
             dcrl.extAuthKeyIdSet = 1;
             XMEMCPY(dcrl.extAuthKeyId, signer->subjectKeyIdHash,
@@ -2102,13 +2094,12 @@ static void wb_parse_crl_check_signature(void)
             XMEMCPY(dcrl.issuerHash, matchingIssuerHash, SIGNER_DIGEST_SIZE);
             ret = PaseCRL_CheckSignature(&dcrl, NULL, 0, tbsBuf, cm);
             WB_CHECK(ret != WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E),
-                    ":37330 1st true, 2nd false (AKID hit, issuerHash "
-                    "matches -> ca kept, VerifyCRL_Signature() reached)");
+                    "AKID and issuerHash match -> ca found, "
+                    "VerifyCRL_Signature() reached");
 
             /* extAuthKeyIdSet==1 with a bogus extAuthKeyId (GetCA() via AKID
-             * finds nothing, so ca is still NULL going into the ":37330"
-             * check -- 1st operand false, decision false, ca untouched) but
-             * a matching issuerHash (GetCAByName() finds the signer) ->
+             * finds nothing, so ca is still NULL) but a matching
+             * issuerHash (GetCAByName() finds the signer) ->
              * :37338 1st operand true (ca!=NULL) AND 2nd operand true
              * (extAuthKeyIdSet==1) -> both true -> ca reset to NULL ("CA
              * SKID doesn't match AKID") -> ASN_CRL_NO_SIGNER_E. This is the

@@ -124,9 +124,14 @@ ASN Options:
  *  DO NOT enable this unless required for interoperability.
  * WOLFSSL_ASN_EXTRA: Make more ASN.1 APIs available regardless of internal
  *  usage.
- * WOLFSSL_ALLOW_AKID_SKID_MATCH: By default cert issuer is found using hash
- * of cert subject hash with signers subject hash. This option allows fallback
- * to using AKID and SKID matching.
+ * WOLFSSL_ALLOW_AKID_SKID_MATCH: By default a cert's issuer is a CA with both
+ *  the cert's issuer name and, when the cert has an AKID, that AKID as its
+ *  SKID. This option allows falling back to a CA in the certificate manager
+ *  found by the AKID alone, whatever its name and the key identifier's
+ *  length. CAs loaded by the application are looked at first, and ones
+ *  cached from peers' chains only when none of those has the SKID. When the
+ *  CAs looked at hold different keys, none is taken. Extra CAs passed in for
+ *  one verification are not searched by the AKID alone.
  *
  * Certificate Generation/Parsing:
  * WOLFSSL_CERT_REQ:         Enable certificate request (CSR) support
@@ -25713,11 +25718,14 @@ int wc_GetDecodedCertSerial(const struct DecodedCert* cert, byte* buf,
 
 /* dummy functions, there is no certificate manager in a wolfCrypt only
  * build, so no CA can be found */
-Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash);
-Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
+Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+              const byte* nameHash);
+Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+              const byte* nameHash)
 {
     (void)cm;
     (void)hash;
+    (void)nameHash;
 
     return NULL;
 }
@@ -25740,6 +25748,18 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
     (void)cm;
     (void)hash;
     (void)skip;
+
+    return NULL;
+}
+
+Signer* GetIssuerCAByAkid(WOLFSSL_CERT_MANAGER* cm, const byte* akid,
+    const byte* issuerHash);
+Signer* GetIssuerCAByAkid(WOLFSSL_CERT_MANAGER* cm, const byte* akid,
+    const byte* issuerHash)
+{
+    (void)cm;
+    (void)akid;
+    (void)issuerHash;
 
     return NULL;
 }
@@ -25769,7 +25789,7 @@ static Signer* GetCABySubjectAndPubKey(DecodedCert* cert,
 {
     Signer* ca = NULL;
     if (cert->extSubjKeyIdSet)
-        ca = GetCA(cm, cert->extSubjKeyId);
+        ca = GetCA(cm, cert->extSubjKeyId, cert->subjectHash);
     if (ca == NULL)
         ca = GetCAByName(cm, cert->subjectHash);
     if (ca) {
@@ -25881,11 +25901,13 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     /* X509 ASN.1 template longer than Certificate Request template. */
     DECL_ASNGETDATA(dataASN, x509CertASN_Length);
     WC_DECLARE_VAR(sigCtx, SignatureCtx, 1, 0);
-    byte hash[KEYID_SIZE];
+    byte nameHash[KEYID_SIZE];
+    int nameRet;
     Signer* ca = NULL;
     int ret = 0;
     word32 idx = 0;
 #ifndef NO_SKID
+    byte hash[KEYID_SIZE];
     int extAuthKeyIdSet = 0;
 #endif
     const byte* tbs = NULL;
@@ -26037,17 +26059,27 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
                 heap);
         }
 
-        /* Get the CA by hash one was found. */
-        if (extAuthKeyIdSet) {
-            ca = GetCA(cm, hash);
-        }
-        if (ca == NULL)
 #endif
-        {
+        /* Hash of issuer name. */
+        nameRet = CalcHashId_ex(caName, caNameLen, nameHash,
+            HashIdAlg(sigOID));
+#ifndef NO_SKID
+        /* Get the CA by key identifier and issuer name if one was found. */
+        if (extAuthKeyIdSet) {
+            if (nameRet == 0) {
+                ca = GetIssuerCAByAkid(cm, hash, nameHash);
+            }
+        }
+#endif
+        if (ca == NULL) {
             /* Try hash of issuer name. */
-            ret = CalcHashId_ex(caName, caNameLen, hash, HashIdAlg(sigOID));
+            ret = nameRet;
             if (ret == 0) {
-                ca = GetCAByName(cm, hash);
+            #ifndef NO_SKID
+                ca = GetCAByName(cm, nameHash);
+            #else
+                ca = GetCA(cm, nameHash, NULL);
+            #endif
             }
         }
 
@@ -26356,14 +26388,8 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
 
 #ifndef NO_SKID
     if (cert->authKeyIdSet) {
-        signer = GetCA(cm, cert->authKeyIdHash);
-    #ifndef WOLFSSL_ALLOW_AKID_SKID_MATCH
-        if (signer != NULL &&
-                XMEMCMP(signer->subjectNameHash, cert->issuerNameHash,
-                        SIGNER_DIGEST_SIZE) != 0) {
-            signer = NULL;
-        }
-    #endif
+        signer = GetIssuerCAByAkid(cm, cert->authKeyIdHash,
+            cert->issuerNameHash);
         /* AKID is authoritative; do not fall back to name when AKID
          * is set (could substitute a same-DN sibling). */
     }
@@ -26372,7 +26398,7 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
         signer = GetCAByNameSkip(cm, cert->issuerNameHash, cert);
     }
 #else
-    signer = GetCA(cm, cert->issuerNameHash);
+    signer = GetCA(cm, cert->issuerNameHash, NULL);
 #endif
 
     if (signer == NULL && extraCAList != NULL) {
@@ -26558,6 +26584,74 @@ static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert)
     }
 
     return ret;
+}
+
+/* Find the CA in cm that issued cert, as certificate verification takes it.
+ * With an AKID, the CA it points at is taken (see GetIssuerCAByAkid()), or with
+ * WOLFSSL_AKID_NAME the one its issuer and serial name. A CA found by name
+ * alone is only taken when the cert has no AKID. extraCAList is not searched.
+ *
+ * ParseCertRelative() and the X509_STORE issuer lookup both use this, so that
+ * they settle on the same CA.
+ *
+ * @param [in] cert    Decoded certificate.
+ * @param [in] cm      Certificate manager.
+ * @param [in] verify  Verification mode the cert is parsed with.
+ * @return  The CA found.
+ * @return  NULL when no CA is found.
+ */
+Signer* FindCertIssuerCA(DecodedCert* cert, WOLFSSL_CERT_MANAGER* cm,
+    int verify)
+{
+    Signer* ca = NULL;
+
+#ifndef NO_SKID
+    if (cert->extAuthKeyIdSet) {
+        ca = GetIssuerCAByAkid(cm, cert->extAuthKeyId, cert->issuerHash);
+    #ifdef WOLFSSL_AKID_NAME
+        if (ca == NULL) {
+            ca = GetCAByAKID(cm, cert->extAuthKeyIdIssuer,
+                cert->extAuthKeyIdIssuerSz, cert->extAuthKeyIdIssuerSN,
+                cert->extAuthKeyIdIssuerSNSz);
+        }
+    #endif
+    }
+    if (ca == NULL && cert->extSubjKeyIdSet && verify != VERIFY_OCSP) {
+        ca = GetCA(cm, cert->extSubjKeyId, cert->issuerHash);
+    }
+    if (ca != NULL && XMEMCMP(cert->issuerHash, ca->subjectNameHash,
+            KEYID_SIZE) != 0) {
+    #ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+        /* if hash of cert subject does not match hash of issuer
+         * then try with AKID/SKID if available. Both are stored as
+         * SIGNER_DIGEST_SIZE bytes, hashed when not that long. */
+        if (cert->extAuthKeyIdSet &&
+            XMEMCMP(cert->extAuthKeyId, ca->subjectKeyIdHash,
+                    SIGNER_DIGEST_SIZE) == 0) {
+            WOLFSSL_MSG("Cert AKID matches CA SKID");
+        }
+        else
+    #endif
+        {
+            WOLFSSL_MSG("Cert subject hash does not match issuer hash");
+            ca = NULL;
+        }
+    }
+    if (ca == NULL) {
+        ca = GetCAByName(cm, cert->issuerHash);
+        /* If AKID is available then this CA doesn't have the public
+         * key required */
+        if (ca && cert->extAuthKeyIdSet) {
+            WOLFSSL_MSG("CA SKID doesn't match AKID");
+            ca = NULL;
+        }
+    }
+#else
+    (void)verify;
+    ca = GetCA(cm, cert->issuerHash, NULL);
+#endif /* !NO_SKID */
+
+    return ca;
 }
 
 int ParseCertRelative(DecodedCert* cert, int type, int verify,
@@ -27021,53 +27115,9 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
 
         if (!cert->selfIssued || (verify != NO_VERIFY && type != CA_TYPE &&
                                                    type != TRUSTED_PEER_TYPE)) {
-            cert->ca = NULL;
-    #ifndef NO_SKID
-            if (cert->ca == NULL && cert->extAuthKeyIdSet) {
-                cert->ca = GetCA(cm, cert->extAuthKeyId);
-        #ifdef WOLFSSL_AKID_NAME
-                if (cert->ca == NULL) {
-                    cert->ca = GetCAByAKID(cm, cert->extAuthKeyIdIssuer,
-                        cert->extAuthKeyIdIssuerSz, cert->extAuthKeyIdIssuerSN,
-                        cert->extAuthKeyIdIssuerSNSz);
-                }
-        #endif
-            }
-            if (cert->ca == NULL && cert->extSubjKeyIdSet
-                                 && verify != VERIFY_OCSP) {
-                cert->ca = GetCA(cm, cert->extSubjKeyId);
-            }
-            if (cert->ca != NULL && XMEMCMP(cert->issuerHash,
-                    cert->ca->subjectNameHash, KEYID_SIZE) != 0) {
-            #ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
-                /* if hash of cert subject does not match hash of issuer
-                 * then try with AKID/SKID if available */
-                if (cert->extAuthKeyIdSet && cert->extAuthKeyIdSz > 0 &&
-                    cert->extAuthKeyIdSz ==
-                        (word32)sizeof(cert->ca->subjectKeyIdHash) &&
-                    XMEMCMP(cert->extAuthKeyId, cert->ca->subjectKeyIdHash,
-                            cert->extAuthKeyIdSz) == 0) {
-                    WOLFSSL_MSG("Cert AKID matches CA SKID");
-                }
-                else
-            #endif
-                {
-                    WOLFSSL_MSG("Cert subject hash does not match issuer hash");
-                    cert->ca = NULL;
-                }
-            }
-            if (cert->ca == NULL) {
-                cert->ca = GetCAByName(cm, cert->issuerHash);
-                /* If AKID is available then this CA doesn't have the public
-                 * key required */
-                if (cert->ca && cert->extAuthKeyIdSet) {
-                    WOLFSSL_MSG("CA SKID doesn't match AKID");
-                    cert->ca = NULL;
-                }
-            }
-
+            cert->ca = FindCertIssuerCA(cert, cm, verify);
+    #if !defined(NO_SKID) && defined(WOLFSSL_NO_TRUSTED_CERTS_VERIFY)
             /* OCSP Only: alt lookup using subject and pub key w/o sig check */
-        #ifdef WOLFSSL_NO_TRUSTED_CERTS_VERIFY
             if (cert->ca == NULL && verify == VERIFY_OCSP) {
                 cert->ca = GetCABySubjectAndPubKey(cert, cm);
                 if (cert->ca) {
@@ -27075,11 +27125,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                     goto exit_pcr;
                 }
             }
-        #endif /* WOLFSSL_NO_TRUSTED_CERTS_VERIFY */
-    #else
-            if (cert->ca == NULL)
-                cert->ca = GetCA(cm, cert->issuerHash);
-    #endif /* !NO_SKID */
+    #endif
 
             if (cert->ca == NULL && extraCAList != NULL) {
         #ifndef NO_SKID
@@ -38717,7 +38763,7 @@ static Signer *OcspFindSigner(OcspResponse *resp, WOLFSSL_CERT_MANAGER *cm)
 #ifndef NO_SKID
         s = GetCAByName(cm, resp->responderId.nameHash);
 #else
-        s = GetCA(cm, resp->responderId.nameHash);
+        s = GetCA(cm, resp->responderId.nameHash, NULL);
 #endif
         if (s)
             return s;
@@ -38730,7 +38776,11 @@ static Signer *OcspFindSigner(OcspResponse *resp, WOLFSSL_CERT_MANAGER *cm)
         byte keyHash[KEYID_SIZE];
         XMEMSET(keyHash, 0, KEYID_SIZE);
         XMEMCPY(keyHash, resp->responderId.keyHash, OCSP_RESPONDER_ID_KEY_SZ);
-        s = GetCAByKeyHash(cm, keyHash);
+        /* CAs with distinct names may hold the same key: prefer the one that
+         * issued the certificate, as a responder that signs its own
+         * responses. */
+        s = GetCAByKeyHash(cm, keyHash,
+            (resp->single != NULL) ? resp->single->issuerHash : NULL);
         if (s)
             return s;
     }
@@ -40383,13 +40433,8 @@ static int PaseCRL_CheckSignature(DecodedCRL* dcrl, const byte* sigParams,
      * wolfssl/wolfcrypt/settings.h */
 #ifndef NO_SKID
     if (dcrl->extAuthKeyIdSet) {
-        /* more unique than issuerHash */
-        ca = GetCA(cm, dcrl->extAuthKeyId);
-    }
-    /* Check issuerHash matched CA's subjectNameHash. */
-    if ((ca != NULL) && (XMEMCMP(dcrl->issuerHash, ca->subjectNameHash,
-            KEYID_SIZE) != 0)) {
-        ca = NULL;
+        /* more unique than issuerHash, but must also match issuerHash */
+        ca = GetCA(cm, dcrl->extAuthKeyId, dcrl->issuerHash);
     }
     if (ca == NULL) {
         ca = GetCAByName(cm, dcrl->issuerHash); /* last resort */
@@ -40401,7 +40446,7 @@ static int PaseCRL_CheckSignature(DecodedCRL* dcrl, const byte* sigParams,
         }
     }
 #else
-    ca = GetCA(cm, dcrl->issuerHash);
+    ca = GetCA(cm, dcrl->issuerHash, NULL);
 #endif /* !NO_SKID */
     WOLFSSL_MSG("About to verify CRL signature");
 

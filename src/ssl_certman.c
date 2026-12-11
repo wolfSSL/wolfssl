@@ -662,7 +662,12 @@ int wolfSSL_CertManagerLoadCABufferType(WOLFSSL_CERT_MANAGER* cm,
                 if (ret) {
                     ret = WOLFSSL_FATAL_ERROR;
                 } else {
-                    ret = SetCAType(cm, dCert->extSubjKeyId, type);
+                #ifndef NO_SKID
+                    ret = SetCAType(cm, dCert->extSubjKeyId,
+                        dCert->subjectHash, type);
+                #else
+                    ret = SetCAType(cm, dCert->subjectHash, NULL, type);
+                #endif
                 }
             }
 
@@ -2841,41 +2846,33 @@ static WC_INLINE word32 HashSigner(const byte* hash)
 }
 
 
-/* does CA already exist on signer list */
-int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, byte* hash)
+/* Does signer match the table key hash (the SKID hash, or the subject name
+ * hash with NO_SKID) and, when nameHash is not NULL, the subject name hash?
+ * A key identifier can be shared by CAs with distinct subject names, so the
+ * key identifier alone may not pick out a single CA. */
+static int SignerMatches(const Signer* signer, const byte* hash,
+                         const byte* nameHash)
 {
-    Signer* signers;
-    int     ret = 0;
-    word32  row;
-
-    if (cm == NULL || hash == NULL) {
-        return ret;
+#ifndef NO_SKID
+    const byte* subjectHash = signer->subjectKeyIdHash;
+#else
+    const byte* subjectHash = signer->subjectNameHash;
+#endif
+    if (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) != 0) {
+        return 0;
     }
-
-    row = HashSigner(hash);
-
-    if (wc_LockMutex(&cm->caLock) != 0) {
-        return ret;
+    if (nameHash == NULL) {
+        return 1;
     }
-    signers = cm->caTable[row];
-    while (signers) {
-        byte* subjectHash;
+    return XMEMCMP(nameHash, signer->subjectNameHash,
+                   SIGNER_DIGEST_SIZE) == 0;
+}
 
-    #ifndef NO_SKID
-        subjectHash = signers->subjectKeyIdHash;
-    #else
-        subjectHash = signers->subjectNameHash;
-    #endif
-
-        if (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) {
-            ret = 1; /* success */
-            break;
-        }
-        signers = signers->next;
-    }
-    wc_UnLockMutex(&cm->caLock);
-
-    return ret;
+/* does CA already exist on signer list */
+int AlreadySigner(WOLFSSL_CERT_MANAGER* cm, const byte* hash,
+                  const byte* nameHash)
+{
+    return GetCA(cm, hash, nameHash) != NULL;
 }
 
 #ifdef WOLFSSL_TRUST_PEER_CERT
@@ -2951,8 +2948,11 @@ TrustedPeerCert* GetTrustedPeer(WOLFSSL_CERT_MANAGER* cm, DecodedCert* cert)
 }
 #endif /* WOLFSSL_TRUST_PEER_CERT */
 
-/* return CA if found, otherwise NULL */
-Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
+/* return CA if found, otherwise NULL
+ * hash is the SKID hash (subject name hash with NO_SKID). When nameHash is
+ * not NULL the CA's subject name hash must match it too. Several CAs may share
+ * a SKID: with nameHash NULL the one added last is returned. */
+Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, const byte* hash, const byte* nameHash)
 {
     Signer* ret = NULL;
     Signer* signers;
@@ -2968,13 +2968,7 @@ Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
 
     signers = cm->caTable[row];
     while (signers) {
-        byte* subjectHash;
-        #ifndef NO_SKID
-            subjectHash = signers->subjectKeyIdHash;
-        #else
-            subjectHash = signers->subjectNameHash;
-        #endif
-        if (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) {
+        if (SignerMatches(signers, hash, nameHash)) {
             ret = signers;
             break;
         }
@@ -2985,10 +2979,129 @@ Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
     return ret;
 }
 
+#ifndef NO_SKID
+#ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+/* Do the two CAs hold the same public key? */
+static int SignerSameKey(const Signer* a, const Signer* b)
+{
+    if (a->pubKeySize != b->pubKeySize) {
+        return 0;
+    }
+    return XMEMCMP(a->publicKey, b->publicKey, a->pubKeySize) == 0;
+}
+
+/* Take signer as the pick, unless it holds another key than the pick so far:
+ * then which CA signed cannot be told, and no CA is picked. */
+static void SkidOnlyPick(Signer** pick, int* ambiguous, Signer* signer)
+{
+    if (*ambiguous) {
+        return;
+    }
+    if (*pick != NULL) {
+        if (!SignerSameKey(*pick, signer)) {
+            *pick = NULL;
+            *ambiguous = 1;
+            return;
+        }
+    }
+    *pick = signer;
+}
+
+/* Find a CA by SKID hash alone, whatever its subject name. Several CAs may
+ * share a SKID. When they all hold the same key, the one added first is
+ * returned, so a CA added later does not take its place. When they hold
+ * different keys, none is returned: which one signed cannot be told from the
+ * SKID, and the choice must not depend on load order.
+ *
+ * CAs loaded by the application are looked at first. CAs cached from peers'
+ * chains (WOLFSSL_CHAIN_CA) or added for one verification (WOLFSSL_TEMP_CA)
+ * are only looked at when no CA loaded by the application has the SKID, so
+ * that what peers sent before does not change how a cert is resolved. */
+static Signer* GetCABySkidOnly(WOLFSSL_CERT_MANAGER* cm, const byte* hash)
+{
+    Signer* loaded = NULL;
+    Signer* cached = NULL;
+    int loadedAmbiguous = 0;
+    int cachedAmbiguous = 0;
+    Signer* signers;
+
+    if (cm == NULL) {
+        return NULL;
+    }
+    if (hash == NULL) {
+        return NULL;
+    }
+    if (wc_LockMutex(&cm->caLock) != 0) {
+        return NULL;
+    }
+
+    /* The row is newest first: the last pick is the CA added first. */
+    for (signers = cm->caTable[HashSigner(hash)]; signers != NULL;
+            signers = signers->next) {
+        if (!SignerMatches(signers, hash, NULL)) {
+            continue;
+        }
+        if (signers->type == WOLFSSL_CHAIN_CA) {
+            SkidOnlyPick(&cached, &cachedAmbiguous, signers);
+        }
+        else if (signers->type == WOLFSSL_TEMP_CA) {
+            SkidOnlyPick(&cached, &cachedAmbiguous, signers);
+        }
+        else {
+            SkidOnlyPick(&loaded, &loadedAmbiguous, signers);
+        }
+    }
+    wc_UnLockMutex(&cm->caLock);
+
+    if (loadedAmbiguous) {
+        return NULL;
+    }
+    if (loaded != NULL) {
+        return loaded;
+    }
+    return cached;
+}
+#endif /* WOLFSSL_ALLOW_AKID_SKID_MATCH */
+
+/* Find the CA that an Authority Key Identifier points at. Several CAs may
+ * share a key identifier, so the one whose subject name hash is issuerHash is
+ * taken. With WOLFSSL_ALLOW_AKID_SKID_MATCH, when none has that name, a CA
+ * with the key identifier alone is taken (see GetCABySkidOnly()).
+ *
+ * Every lookup of a certificate's issuer by its AKID in the certificate
+ * manager uses this, so that they all settle on the same CA. Searches of the
+ * extra CAs passed to ParseCertRelative() match the AKID and name inline,
+ * without the WOLFSSL_ALLOW_AKID_SKID_MATCH fallback.
+ *
+ * @param [in] cm          Certificate manager.
+ * @param [in] akid        Hash of the Authority Key Identifier.
+ * @param [in] issuerHash  Hash of the issuer name.
+ * @return  The CA found.
+ * @return  NULL when no CA matches.
+ */
+Signer* GetIssuerCAByAkid(WOLFSSL_CERT_MANAGER* cm, const byte* akid,
+    const byte* issuerHash)
+{
+    Signer* ca = GetCA(cm, akid, issuerHash);
+#ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+    if (ca == NULL) {
+        ca = GetCABySkidOnly(cm, akid);
+    }
+#endif
+    return ca;
+}
+#endif /* !NO_SKID */
+
 #if defined(HAVE_OCSP)
-Signer* GetCAByKeyHash(WOLFSSL_CERT_MANAGER* cm, const byte* keyHash)
+/* Find a CA by the hash of its public key. Several CAs, with distinct subject
+ * names, may hold the same key: when nameHash is not NULL, the one with that
+ * subject name hash is preferred. Otherwise, or when none has that name, the
+ * first one found is returned. */
+Signer* GetCAByKeyHash(WOLFSSL_CERT_MANAGER* cm, const byte* keyHash,
+    const byte* nameHash)
 {
     Signer* ret = NULL;
+    Signer* first = NULL;
     Signer* signers;
     int row;
 
@@ -2996,10 +3109,11 @@ Signer* GetCAByKeyHash(WOLFSSL_CERT_MANAGER* cm, const byte* keyHash)
         return NULL;
 
     /* try lookup using keyHash as subjKeyID first */
-    ret = GetCA(cm, (byte*)keyHash);
+    ret = GetCA(cm, keyHash, nameHash);
     if (ret != NULL && XMEMCMP(ret->subjectKeyHash, keyHash, KEYID_SIZE) == 0) {
         return ret;
     }
+    ret = NULL;
 
     /* if we can't find the cert, we have to scan the full table */
     if (wc_LockMutex(&cm->caLock) != 0)
@@ -3009,7 +3123,18 @@ Signer* GetCAByKeyHash(WOLFSSL_CERT_MANAGER* cm, const byte* keyHash)
     for (row = 0; row < CA_TABLE_SIZE && ret == NULL; row++) {
         for (signers = cm->caTable[row]; signers != NULL;
                 signers = signers->next) {
-            if (XMEMCMP(signers->subjectKeyHash, keyHash, KEYID_SIZE) == 0) {
+            if (XMEMCMP(signers->subjectKeyHash, keyHash, KEYID_SIZE) != 0) {
+                continue;
+            }
+            if (first == NULL) {
+                first = signers;
+            }
+            if (nameHash == NULL) {
+                ret = signers;
+                break;
+            }
+            if (XMEMCMP(signers->subjectNameHash, nameHash,
+                    SIGNER_DIGEST_SIZE) == 0) {
                 ret = signers;
                 break;
             }
@@ -3017,6 +3142,9 @@ Signer* GetCAByKeyHash(WOLFSSL_CERT_MANAGER* cm, const byte* keyHash)
     }
 
     wc_UnLockMutex(&cm->caLock);
+    if (ret == NULL) {
+        ret = first;
+    }
     return ret;
 }
 #endif
@@ -3196,7 +3324,7 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
     subjectHash = s->subjectNameHash;
 #endif
 
-    if (AlreadySigner(cm, subjectHash)) {
+    if (AlreadySigner(cm, subjectHash, s->subjectNameHash)) {
         FreeSigner(s, cm->heap);
         return 0;
     }
@@ -3407,7 +3535,8 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
         ret = NOT_CA_ERROR;
     }
 #endif
-    else if (ret == 0 && AlreadySigner(cm, subjectHash)) {
+    else if (ret == 0 && AlreadySigner(cm, subjectHash,
+                                       cert->subjectHash)) {
         WOLFSSL_MSG("\tAlready have this CA, not adding again");
         (void)ret;
     }
@@ -3479,9 +3608,11 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     return ret == 0 ? WOLFSSL_SUCCESS : ret;
 }
 
-/* Removes the CA with the passed in subject hash from the
-   cert manager's CA cert store. */
-int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
+/* Removes the CA of the passed in type that matches the key and subject name
+   (see SignerMatches()) from the cert manager's CA cert store. Several CAs may
+   share a SKID: with nameHash NULL, the first one found is removed. */
+int RemoveCA(WOLFSSL_CERT_MANAGER* cm, const byte* hash, const byte* nameHash,
+             int type)
 {
     Signer* current;
     Signer** prev;
@@ -3502,16 +3633,8 @@ int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
     current = cm->caTable[row];
     prev = &cm->caTable[row];
     while (current) {
-        byte* subjectHash;
-
-    #ifndef NO_SKID
-        subjectHash = current->subjectKeyIdHash;
-    #else
-        subjectHash = current->subjectNameHash;
-    #endif
-
         if ((current->type == type) &&
-            (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0)) {
+            SignerMatches(current, hash, nameHash)) {
             *prev = current->next;
             FreeSigner(current, cm->heap);
             ret = WOLFSSL_SUCCESS;
@@ -3527,9 +3650,9 @@ int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
     return ret;
 }
 
-/* Sets the CA with the passed in subject hash
-   to the provided type. */
-int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
+/* Sets the type of the CA matching the key and subject name. */
+int SetCAType(WOLFSSL_CERT_MANAGER* cm, const byte* hash, const byte* nameHash,
+              int type)
 {
     Signer* current;
     int     ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
@@ -3549,15 +3672,7 @@ int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
     }
     current = cm->caTable[row];
     while (current) {
-        byte* subjectHash;
-
-    #ifndef NO_SKID
-        subjectHash = current->subjectKeyIdHash;
-    #else
-        subjectHash = current->subjectNameHash;
-    #endif
-
-        if (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) {
+        if (SignerMatches(current, hash, nameHash)) {
             current->type = (byte)type;
             ret = WOLFSSL_SUCCESS;
             break;

@@ -4612,6 +4612,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     word32        extIdx = 0;
     word32        extEndIdx = 0;
     int           extAuthKeyIdSet = 0;
+    byte          nameHash[KEYID_SIZE];
 #endif
     int           ret = 0;
     word32        localIdx;
@@ -4855,13 +4856,20 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     }
 
     if (ret == 0 && pubKey == NULL) {
-        if (extAuthKeyIdSet)
-            ca = GetCA(cm, hash);
+        /* Hash of issuer name. */
+        int nameRet = CalcHashId_ex(cert + issuerIdx, issuerSz, nameHash,
+            HashIdAlg(signatureOID));
+
+        /* Get the CA by key identifier and issuer name if one was found. */
+        if (extAuthKeyIdSet) {
+            if (nameRet == 0) {
+                ca = GetIssuerCAByAkid(cm, hash, nameHash);
+            }
+        }
         if (ca == NULL) {
-            ret = CalcHashId_ex(cert + issuerIdx, issuerSz, hash,
-                HashIdAlg(signatureOID));
+            ret = nameRet;
             if (ret == 0)
-                ca = GetCAByName(cm, hash);
+                ca = GetCAByName(cm, nameHash);
         }
     }
 #else
@@ -4869,7 +4877,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         ret = CalcHashId_ex(cert + issuerIdx, issuerSz, hash,
             HashIdAlg(signatureOID));
         if (ret == 0)
-            ca = GetCA(cm, hash);
+            ca = GetCA(cm, hash, NULL);
     }
 #endif /* !NO_SKID */
     if (ca == NULL && pubKey == NULL)
@@ -9843,11 +9851,8 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
        wolfssl/wolfcrypt/settings.h */
 #ifndef NO_SKID
     if (dcrl->extAuthKeyIdSet) {
-        ca = GetCA(cm, dcrl->extAuthKeyId); /* more unique than issuerHash */
-    }
-    if (ca != NULL && XMEMCMP(dcrl->issuerHash, ca->subjectNameHash,
-            KEYID_SIZE) != 0) {
-        ca = NULL;
+        /* more unique than issuerHash, but must also match issuerHash */
+        ca = GetCA(cm, dcrl->extAuthKeyId, dcrl->issuerHash);
     }
     if (ca == NULL) {
         ca = GetCAByName(cm, dcrl->issuerHash); /* last resort */
@@ -9859,7 +9864,7 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         }
     }
 #else
-    ca = GetCA(cm, dcrl->issuerHash);
+    ca = GetCA(cm, dcrl->issuerHash, NULL);
 #endif /* !NO_SKID */
     WOLFSSL_MSG("About to verify CRL signature");
 

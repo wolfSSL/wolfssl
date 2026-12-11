@@ -154,3 +154,8 @@ EXTRA_DIST += \
          certs/test/alt-chain-forged-ca/realRoot-cert.pem \
          certs/test/alt-chain-forged-ca/leaf-key.pem \
          certs/test/alt-chain-forged-ca/server-chain.pem
+
+# The whole directory, not each file: every entry in EXTRA_DIST adds its path
+# to the one shell command "make dist" runs, which is near the kernel's
+# 128 KiB limit for a single argument.
+EXTRA_DIST += certs/test/shared-skid
