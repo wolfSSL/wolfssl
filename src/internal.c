@@ -44687,14 +44687,12 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
      *
      * ssl         SSL/TLS object.
      * peerSuites  The peer's advertised list of supported cipher suites.
-     * returns 0 on success, otherwise MEMORY_E or MEMORY_ERROR.
+     * returns 0 on success, otherwise MEMORY_E.
      */
     int sslRefineSuites(WOLFSSL* ssl, Suites* peerSuites)
     {
-        int ret = AllocateSuites(ssl);
-
-        if (ret != 0)
-            return ret;
+        if (AllocateSuites(ssl) != 0)
+            return MEMORY_E;
         /* A second ClientHello finds the list already saved. */
         if (ssl->suites->setSuites && (ssl->suitesUser == NULL)) {
             ssl->suitesUser = (Suites*)XMALLOC(sizeof(Suites), ssl->heap,

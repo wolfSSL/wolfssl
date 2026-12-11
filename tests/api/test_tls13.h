@@ -33,6 +33,7 @@ int test_tls13_cipher_suites(void);
 int test_tls13_cipher_list_no_tls13_ctx(void);
 int test_tls13_bad_psk_binder(void);
 int test_tls13_psk_suite_selection(void);
+int test_dtls13_psk_suite_selection(void);
 int test_tls13_rpk_handshake(void);
 int test_tls13_rpk_handshake_no_negotiation(void);
 int test_tls13_rpk_unnegotiated_not_overridable(void);
@@ -258,6 +259,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_cipher_list_no_tls13_ctx), \
     TEST_DECL_GROUP("tls13", test_tls13_bad_psk_binder),        \
     TEST_DECL_GROUP("tls13", test_tls13_psk_suite_selection),   \
+    TEST_DECL_GROUP("dtls13", test_dtls13_psk_suite_selection), \
     TEST_DECL_GROUP("tls13", test_tls13_rpk_handshake),         \
     TEST_DECL_GROUP("tls13", test_tls13_rpk_handshake_no_negotiation), \
     TEST_DECL_GROUP("tls13", test_tls13_rpk_unnegotiated_not_overridable), \

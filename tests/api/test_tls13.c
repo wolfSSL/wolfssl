@@ -3103,10 +3103,12 @@ static unsigned int test_psk_suites_server_cb(WOLFSSL* ssl, const char* id,
 /* Each row connects a PSK client offering clientCs to a server with
  * serverCs, set on the object or the context, whose PSK is bound to
  * pskSuite. With hrr set the client sends no key share, so the server refines
- * its list again for the second ClientHello and must keep the saved copy. When reuseCs is set, the server
- * is then cleared and must accept a certificate client offering only
- * reuseCs. */
-static int test_psk_suites_run(void)
+ * its list again for the second ClientHello (TLS only: DTLS answers the first
+ * one statelessly) and must keep the saved copy. With abandon set the client
+ * stops once the server has chosen the PSK. When reuseCs is set, the server is
+ * then cleared and must accept a certificate client offering only reuseCs. */
+static int test_psk_suites_run(method_provider method_c,
+    method_provider method_s)
 {
     EXPECT_DECLS;
     static const struct {
@@ -3117,20 +3119,25 @@ static int test_psk_suites_run(void)
         int expectPsk;
         const char* reuseCs;
         int hrr;
+        int abandon;
     } rows[] = {
         /* The PSK handshake must not narrow the list for the next one. */
         { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1,
-          TEST_PSK_AES256, 0 },
+          TEST_PSK_AES256, 0, 0 },
         /* Same, read from the context's list with no list on the object. */
         { 1, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1,
-          TEST_PSK_AES256, 0 },
+          TEST_PSK_AES256, 0, 0 },
+        /* A handshake given up after the PSK was chosen, as when the peer
+         * goes away: the list must still be restored on reuse. */
+        { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1,
+          TEST_PSK_AES256, 0, 1 },
         /* PSK suite in the server's list only: declined. */
-        { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES256, 0, NULL, 0 },
+        { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES256, 0, NULL, 0, 0 },
         /* PSK suite in the client's list only: declined. */
-        { 0, TEST_PSK_AES128, TEST_PSK_BOTH, TEST_PSK_AES256, 0, NULL, 0 },
+        { 0, TEST_PSK_AES128, TEST_PSK_BOTH, TEST_PSK_AES256, 0, NULL, 0, 0 },
         /* The list saved on the first ClientHello is kept over the second.
          * Not reused: wolfSSL_clear() keeps the HelloRetryRequest group. */
-        { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1, NULL, 1 }
+        { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1, NULL, 1, 0 }
     };
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
@@ -3138,6 +3145,8 @@ static int test_psk_suites_run(void)
     WOLFSSL *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
     size_t i;
+    int r;
+    int rounds;
 
     for (i = 0; i < XELEM_CNT(rows); i++) {
         test_psk_suites_server_suite = rows[i].pskSuite;
@@ -3145,7 +3154,7 @@ static int test_psk_suites_run(void)
         if (rows[i].onCtx) {
             test_ctx.s_ciphers = rows[i].serverCs;
             ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
-                NULL, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+                NULL, method_c, method_s), 0);
             wolfSSL_CTX_set_psk_server_tls13_callback(ctx_s,
                 test_psk_suites_server_cb);
             /* Not test_memio_setup: its SetDH() gives the object a list. */
@@ -3157,19 +3166,35 @@ static int test_psk_suites_run(void)
         }
         else {
             ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
-                &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+                &ssl_s, method_c, method_s), 0);
             ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, rows[i].serverCs),
                 WOLFSSL_SUCCESS);
             wolfSSL_set_psk_server_tls13_callback(ssl_s,
                 test_psk_suites_server_cb);
         }
+        /* Without OPENSSL_EXTRA the suites are otherwise freed when the
+         * handshake completes, leaving nothing to restore. */
+        if (!rows[i].abandon)
+            ExpectIntEQ(wolfSSL_KeepHandshakeResources(ssl_s), 0);
         wolfSSL_set_psk_client_tls13_callback(ssl_c,
             test_psk_suites_client_cb);
         ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, rows[i].clientCs),
             WOLFSSL_SUCCESS);
         if (rows[i].hrr)
             ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
-        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (rows[i].abandon) {
+            /* Stop once the server has sent its flight; DTLS first answers
+             * with a stateless HelloRetryRequest. */
+            rounds = ((ssl_s != NULL) && wolfSSL_dtls(ssl_s)) ? 2 : 1;
+            for (r = 0; r < rounds; r++) {
+                ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+                ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+            }
+            ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 0);
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
         if ((ssl_c != NULL) && (ssl_s != NULL) && rows[i].hrr) {
             ExpectIntEQ(ssl_c->msgsReceived.got_hello_retry_request, 1);
             ExpectNotNull(ssl_s->suitesUser);
@@ -3194,7 +3219,7 @@ static int test_psk_suites_run(void)
             test_memio_clear_buffer(&test_ctx, 0);
             test_memio_clear_buffer(&test_ctx, 1);
             ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c,
-                NULL, wolfTLSv1_3_client_method, NULL), 0);
+                NULL, method_c, NULL), 0);
             ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, rows[i].reuseCs),
                 WOLFSSL_SUCCESS);
             ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -3224,7 +3249,20 @@ int test_tls13_psk_suite_selection(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_TLS13_PSK_SUITES
-    ExpectIntEQ(test_psk_suites_run(), TEST_SUCCESS);
+    ExpectIntEQ(test_psk_suites_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The same over DTLS 1.3, where the stateless cookie pass also picks a
+ * suite and must agree with the stateful one. */
+int test_dtls13_psk_suite_selection(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_TLS13_PSK_SUITES) && defined(WOLFSSL_DTLS13)
+    ExpectIntEQ(test_psk_suites_run(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }
