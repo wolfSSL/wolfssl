@@ -480,6 +480,170 @@ static int wb_application_epochs(WOLFSSL* ssl)
 }
 #endif
 
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    WOLFSSL_ALERT_COUNT_MAX > 2
+static int wb_received_alerts(WOLFSSL* ssl)
+{
+    static const struct {
+        byte tls13, decrypted, level, code, closes;
+    } cases[] = {
+        {0, 0, alert_warning, user_canceled, 0},
+        {0, 0, alert_fatal,   user_canceled, 1},
+        {0, 0, alert_warning, close_notify, 0},
+        {0, 0, alert_fatal,   close_notify, 1},
+        {1, 1, alert_warning, user_canceled, 0},
+        {1, 1, alert_fatal,   user_canceled, 0},
+        {1, 0, alert_fatal,   user_canceled, 1},
+        {1, 1, alert_warning, internal_error, 1},
+        {1, 1, alert_fatal,   internal_error, 1},
+        {1, 1, alert_warning, close_notify, 0}
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        byte input[] = {0, 0, alert_warning, close_notify};
+        word32 idx = 0;
+        int code = 0;
+
+        XMEMSET(ssl, 0, sizeof(*ssl));
+        input[0] = cases[i].level;
+        input[1] = cases[i].code;
+        ssl->options.tls1_3 = cases[i].tls13;
+        ssl->version = cases[i].tls13 ? MakeTLSv1_3() : MakeTLSv1_2();
+        ssl->keys.decryptedCur = cases[i].decrypted;
+        ssl->curSize = ALERT_SIZE;
+        ssl->buffers.inputBuffer.length = sizeof(input);
+        if (DoAlert(ssl, input, &idx, &code) != cases[i].level ||
+                idx != ALERT_SIZE || code != cases[i].code ||
+                ssl->alert_history.last_rx.code != code ||
+                ssl->alert_history.last_rx.level != cases[i].level ||
+                ssl->options.fatalAlert != cases[i].closes ||
+                ssl->options.isClosed != cases[i].closes ||
+                ssl->options.closeNotify != (code == close_notify))
+            return 1;
+        /* An authenticated user_canceled is advisory in TLS 1.3, even
+         * at fatal level. The following close_notify still takes effect. */
+        if (cases[i].tls13 && cases[i].decrypted && code == user_canceled &&
+                (DoAlert(ssl, input, &idx, &code) != alert_warning ||
+                 idx != sizeof(input) || code != close_notify ||
+                 !ssl->options.closeNotify || ssl->options.fatalAlert))
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+typedef struct {
+    int sendError;
+    int alertCount;
+    byte level;
+    byte code;
+} WbAlertIo;
+
+static int wb_send_datagram(WOLFSSL* ssl, char* data, int size, void* context)
+{
+    WbAlertIo* io = (WbAlertIo*)context;
+    byte* record = (byte*)data;
+
+    (void)ssl;
+    if (io->sendError != 0)
+        return io->sendError;
+    if (size == DTLS_RECORD_HEADER_SZ + ALERT_SIZE && record[0] == alert) {
+        io->alertCount++;
+        io->level = record[DTLS_RECORD_HEADER_SZ];
+        io->code = record[DTLS_RECORD_HEADER_SZ + 1];
+    }
+    return size;
+}
+
+static int wb_pending_alerts(void)
+{
+    static const struct {
+        byte oldLevel, newLevel;
+        int full, sendError;
+        byte retained, wireCount;
+    } cases[] = {
+        {alert_warning, alert_warning, 0, WOLFSSL_CBIO_ERR_WANT_WRITE, 0, 2},
+        {alert_warning, alert_warning, 1, WOLFSSL_CBIO_ERR_WANT_WRITE, 1, 1},
+        {alert_warning, alert_fatal,   1, WOLFSSL_CBIO_ERR_WANT_WRITE, 0, 1},
+        {alert_fatal,   alert_warning, 1, WOLFSSL_CBIO_ERR_WANT_WRITE, 0, 2},
+        {alert_fatal,   alert_warning, 1, WOLFSSL_CBIO_ERR_GENERAL,    1, 1},
+        {alert_fatal,   alert_fatal,   1, WOLFSSL_CBIO_ERR_GENERAL,    1, 1}
+    };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+    int failed = 0;
+    size_t i;
+
+    if (ctx == NULL)
+        return 1;
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        WbAlertIo io = {0, 0, 0, 0};
+        byte oldCode = cases[i].oldLevel == alert_warning ?
+            user_canceled : handshake_failure;
+        byte newCode = cases[i].newLevel == alert_warning ?
+            close_notify : internal_error;
+        byte level = cases[i].retained ? cases[i].oldLevel : cases[i].newLevel;
+        byte code = cases[i].retained ? oldCode : newCode;
+        int expected = cases[i].sendError ==
+            WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL) ?
+            WC_NO_ERR_TRACE(SOCKET_ERROR_E) : WC_NO_ERR_TRACE(WANT_WRITE);
+        int ret;
+
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        wolfSSL_SSLSetIOSend(ssl, wb_send_datagram);
+        wolfSSL_SetIOWriteCtx(ssl, &io);
+        if (cases[i].full) {
+            /* Queue one datagram that must be flushed to make room for an
+             * alert. An alert blocked here is still pending serialization. */
+            int mtu = MAX_MTU;
+#if defined(WOLFSSL_DTLS_MTU) || defined(WOLFSSL_SCTP)
+            mtu = ssl->dtlsMtuSz;
+#endif
+            if (CheckAvailableSize(ssl, mtu) != 0) {
+                wolfSSL_free(ssl);
+                failed = 1;
+                break;
+            }
+            XMEMSET(ssl->buffers.outputBuffer.buffer, 0, (size_t)mtu);
+            AddRecordHeader(ssl->buffers.outputBuffer.buffer,
+                (word16)(mtu - DTLS_RECORD_HEADER_SZ), application_data, ssl,
+                CUR_ORDER);
+            DtlsSEQIncrement(ssl, CUR_ORDER);
+            ssl->buffers.outputBuffer.length = (word32)mtu;
+        }
+        io.sendError = cases[i].sendError;
+        ssl->pendingAlert.level = cases[i].oldLevel;
+        ssl->pendingAlert.code = oldCode;
+        ret = SendAlert(ssl, cases[i].newLevel, newCode);
+        if (ret != expected || ssl->pendingAlert.level != level ||
+                ssl->pendingAlert.code != code || io.alertCount != 0)
+            failed = 1;
+
+        /* Release backpressure and check the alert encoded on the wire. */
+        io.sendError = 0;
+        if (SendBuffered(ssl) != 0 || RetrySendAlert(ssl) != 0 ||
+                io.alertCount != cases[i].wireCount ||
+                io.level != level || io.code != code ||
+                ssl->pendingAlert.level != alert_none ||
+                RetrySendAlert(ssl) != 0)
+            failed = 1;
+        if (failed)
+            printf("pending DTLS alert row %u failed\n", (unsigned)i);
+        wolfSSL_free(ssl);
+        if (failed)
+            break;
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 int main(void)
 {
     int failed = 0;
@@ -509,6 +673,18 @@ int main(void)
         goto done;
     }
 
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    WOLFSSL_ALERT_COUNT_MAX > 2
+    if (wb_received_alerts(ssl)) {
+        puts("received alert history or closure state failed");
+        failed = 1;
+    }
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_pending_alerts())
+        failed = 1;
+#endif
     if (wb_closed_write(ctx, ssl)) {
         puts("write after alert failed");
         failed = 1;
