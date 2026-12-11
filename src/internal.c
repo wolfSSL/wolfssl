@@ -18883,7 +18883,8 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
         goto exit_mcs;
 #ifdef WOLFSSL_SYS_CA_CERTS
     /* It keeps the side limit of its issuer. */
-    s->sysCaNoSides = noSides & WOLFSSL_CA_BOTH_SIDES;
+    WOLFSSL_ATOMIC_STORE(s->sysCaNoSides,
+        (unsigned int)(noSides & WOLFSSL_CA_ALL_SIDES));
 #else
     (void)noSides;
 #endif
@@ -21283,6 +21284,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 #endif
                     int preCbRet;
                     int caIsTemp = 0;
+                #ifdef WOLFSSL_SYS_CA_CERTS
+                    int statusPending = 0;
+                #endif
 
                     /* select last certificate */
                     args->certIdx = args->count - 1;
@@ -21397,6 +21401,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                                 args->csr2ReqIdx = args->certIdx + 1;
                             }
                             addToPendingCAs = 1;
+                        #ifdef WOLFSSL_SYS_CA_CERTS
+                            statusPending = 1;
+                        #endif
                         #ifdef HAVE_CRL
                             ocspStapleDeferred = 1;
                         #endif
@@ -21413,6 +21420,9 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                              */
                             ocspRet = TLSX_CSR_InitRequest_ex(ssl->extensions,
                                     args->dCert, ssl->heap, args->certIdx);
+                        #ifdef WOLFSSL_SYS_CA_CERTS
+                            statusPending = 1;
+                        #endif
                         #ifdef HAVE_CRL
                             ocspStapleDeferred = 1;
                         #endif
@@ -21733,12 +21743,18 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             }
                         }
                     #ifdef WOLFSSL_SYS_CA_CERTS
-                        else if (!caIsTemp
-                        #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
-                                /* Not before its stapled status is known. */
-                                && !addToPendingCAs
-                        #endif
-                                ) {
+                        else if (caIsTemp || statusPending) {
+                            /* Only this connection gets the sides this path's
+                             * issuer allows: its stapled status is unknown. */
+                            if ((args->dCert->ca != NULL) &&
+                                    ((wolfSSL_local_CertManagerCaNoSides(
+                                        SSL_CM(ssl), args->dCert) &
+                                    WOLFSSL_CA_SIDE(ssl->options.side)) != 0)) {
+                                ret = ProcessPeerCertAddWaivedCA(ssl, cert,
+                                    SIGNER_NO_SIDES(args->dCert->ca));
+                            }
+                        }
+                        else {
                             /* This path's issuer may allow more sides. */
                             wolfSSL_local_CertManagerLiftCaSides(SSL_CM(ssl),
                                 args->dCert, SIGNER_NO_SIDES(args->dCert->ca));

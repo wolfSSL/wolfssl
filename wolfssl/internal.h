@@ -5228,11 +5228,8 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                           word32 inSz, word16 sz);
 
 #ifdef WOLFSSL_SYS_CA_CERTS
-/* Sides of a connection, as the bits of a signer's sysCaNoSides. */
-#define WOLFSSL_CA_CLIENT_SIDE  0x1
-#define WOLFSSL_CA_SERVER_SIDE  0x2
-#define WOLFSSL_CA_BOTH_SIDES   (WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_SERVER_SIDE)
-#define SIGNER_NO_SIDES(s)      (((s) != NULL) ? (byte)(s)->sysCaNoSides : 0)
+#define SIGNER_NO_SIDES(s)      (((s) != NULL) ? \
+    (byte)WOLFSSL_ATOMIC_LOAD((s)->sysCaNoSides) : 0)
 #define WOLFSSL_CA_SIDE(side)   (byte)(((side) == WOLFSSL_CLIENT_END) ? \
     WOLFSSL_CA_CLIENT_SIDE : WOLFSSL_CA_SERVER_SIDE)
 #else
@@ -5246,6 +5243,8 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_LOCAL int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm,
         DerBuffer** pDer, int type, int verify, byte noSides);
 #ifdef WOLFSSL_SYS_CA_CERTS
+    WOLFSSL_LOCAL byte wolfSSL_local_CertManagerCaNoSides(
+        WOLFSSL_CERT_MANAGER* cm, const DecodedCert* cert);
     WOLFSSL_LOCAL void wolfSSL_local_CertManagerLiftCaSides(
         WOLFSSL_CERT_MANAGER* cm, const DecodedCert* cert, byte noSides);
 #endif

@@ -3685,6 +3685,7 @@ static int SysCaLoad(WOLFSSL_CTX* ctx, const byte* der, word32 derSz,
 {
     int ret = 0;
     int want = WOLFSSL_CA_BOTH_SIDES;
+    int noSides = WOLFSSL_CA_BOTH_SIDES & ~sides;
     DerBuffer* buf = NULL;
 
     if (ctx->method->side == WOLFSSL_CLIENT_END) {
@@ -3693,17 +3694,19 @@ static int SysCaLoad(WOLFSSL_CTX* ctx, const byte* der, word32 derSz,
     else if (ctx->method->side == WOLFSSL_SERVER_END) {
         want = WOLFSSL_CA_SERVER_SIDE;
     }
+    else if (noSides != 0) {
+        /* Nor may a verifier with no side tell which peers it is for. */
+        noSides |= WOLFSSL_CA_NO_SIDE;
+    }
 
-    /* A context with no fixed side takes only roots trusted for both. */
-    if ((sides & want) != want) {
+    if ((sides & want) == 0) {
         WOLFSSL_MSG("Skipping system root not trusted for this side.");
     }
     else if (AllocDer(&buf, derSz, CA_TYPE, ctx->heap) == 0) {
         XMEMCPY(buf->buffer, der, derSz);
         /* Connections of a side it is not trusted for can't anchor to it. */
         ret = (wolfSSL_local_AddCA_ex(ctx->cm, &buf, WOLFSSL_USER_CA,
-            GET_VERIFY_SETTING_CTX(ctx),
-            (byte)(WOLFSSL_CA_BOTH_SIDES & ~sides)) == WOLFSSL_SUCCESS);
+            GET_VERIFY_SETTING_CTX(ctx), (byte)noSides) == WOLFSSL_SUCCESS);
     }
 
     return ret;
@@ -3743,6 +3746,11 @@ static int WinCertRootSides(PCCERT_CONTEXT cert, void* heap)
             else {
                 for (i = 0; i < usage->cUsageIdentifier; i++) {
                     if (XSTRCMP(usage->rgpszUsageIdentifier[i],
+                            szOID_ANY_ENHANCED_KEY_USAGE) == 0) {
+                        serverAuth = 1;
+                        clientAuth = 1;
+                    }
+                    else if (XSTRCMP(usage->rgpszUsageIdentifier[i],
                             szOID_PKIX_KP_SERVER_AUTH) == 0) {
                         serverAuth = 1;
                     }

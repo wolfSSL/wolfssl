@@ -26632,11 +26632,25 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     Signer* ncParent = NULL;
     Signer* ncPrev = NULL;
 #endif
+#ifdef WOLFSSL_SYS_CA_CERTS
+    byte sysCaSide = 0;
+#endif
     (void)extraCAList;
 
     if (cert == NULL) {
         return BAD_FUNC_ARG;
     }
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+    sysCaSide = cert->sysCaSide;
+    /* A CA being added is not verified here, and the issuer of an OCSP
+     * responder was already checked as that of the certificate asked about. */
+    if ((sysCaSide == 0) && (verify != NO_VERIFY) &&
+            (verify != VERIFY_OCSP_CERT) && (type != CA_TYPE) &&
+            (type != TRUSTED_PEER_TYPE)) {
+        sysCaSide = WOLFSSL_CA_NO_SIDE;
+    }
+#endif
 
     /* TRUSTED CERTIFICATE blobs (RFC/OpenSSL "TRUSTED CERTIFICATE") carry
      * auxiliary trust data after the certificate. Permit that trailing data and
@@ -27134,7 +27148,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         #ifdef WOLFSSL_SYS_CA_CERTS
             /* A CA trusted for the other side only is not a signer here. */
             if ((cert->ca != NULL) &&
-                    ((cert->ca->sysCaNoSides & cert->sysCaSide) != 0)) {
+                    ((WOLFSSL_ATOMIC_LOAD(cert->ca->sysCaNoSides) &
+                        sysCaSide) != 0)) {
                 cert->ca = NULL;
             }
         #endif
@@ -27165,7 +27180,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
 
         #ifdef WOLFSSL_SYS_CA_CERTS
             if ((cert->ca != NULL) &&
-                    ((cert->ca->sysCaNoSides & cert->sysCaSide) != 0)) {
+                    ((WOLFSSL_ATOMIC_LOAD(cert->ca->sysCaNoSides) &
+                        sysCaSide) != 0)) {
                 WOLFSSL_MSG("CA not trusted for this side");
                 cert->ca = NULL;
             }

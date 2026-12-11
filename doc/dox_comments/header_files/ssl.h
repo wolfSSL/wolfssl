@@ -12435,7 +12435,8 @@ void* wolfSSL_GetRsaDecCtx(WOLFSSL* ssl);
     \brief This function registers a callback with the SSL context
     (WOLFSSL_CTX) to be called when a new CA certificate is loaded
     into wolfSSL.  The callback is given a buffer with the DER-encoded
-    certificate.
+    certificate.  It is not told when a system root is trusted by the
+    operating system for only one side of a connection.
 
     \return none No return.
 

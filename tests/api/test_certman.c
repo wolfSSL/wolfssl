@@ -6601,6 +6601,7 @@ int test_wolfSSL_mac_trust_settings(void)
       !defined(WOLFSSL_NO_CLIENT_AUTH) && \
       !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
       (defined(WOLFSSL_PEM_TO_DER) || defined(USE_WINDOWS_API) || \
+       defined(PERSIST_CERT_CACHE) || \
        (defined(__APPLE__) && defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
         !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)))) || \
      (defined(USE_WINDOWS_API) && defined(HAVE_ECC)))
@@ -6613,7 +6614,7 @@ static int test_cm_ca_count(WOLFSSL_CERT_MANAGER* cm, int noSides)
 
     for (i = 0; (cm != NULL) && (i < CA_TABLE_SIZE); i++) {
         for (s = cm->caTable[i]; s != NULL; s = s->next) {
-            if ((noSides < 0) || (s->sysCaNoSides == noSides)) {
+            if ((noSides < 0) || (SIGNER_NO_SIDES(s) == noSides)) {
                 cnt++;
             }
         }
@@ -6638,9 +6639,19 @@ static void test_cm_ca_limit(WOLFSSL_CERT_MANAGER* cm, byte noSides)
 
     for (i = 0; (cm != NULL) && (i < CA_TABLE_SIZE); i++) {
         for (s = cm->caTable[i]; s != NULL; s = s->next) {
-            s->sysCaNoSides = noSides;
+            WOLFSSL_ATOMIC_STORE(s->sysCaNoSides, noSides);
         }
     }
+}
+
+static int test_sys_ca_cb_calls = 0;
+
+static void test_sys_ca_cache_cb(unsigned char* der, int sz, int type)
+{
+    (void)der;
+    (void)sz;
+    (void)type;
+    test_sys_ca_cb_calls++;
 }
 
 #if defined(OPENSSL_EXTRA) && defined(SESSION_CERTS) && \
@@ -6709,9 +6720,11 @@ int test_wolfSSL_sys_ca_side_switch(void)
         ExpectIntEQ(wolfSSL_CTX_Unload_trust_peers(ctx_s), WOLFSSL_SUCCESS);
     #endif
         if (ctx_s != NULL) {
-            /* The server verifies clients: only a server's CA is usable. */
-            test_cm_ca_limit(ctx_s->cm, (side == WOLFSSL_SERVER_END) ?
-                WOLFSSL_CA_CLIENT_SIDE : WOLFSSL_CA_SERVER_SIDE);
+            /* The server verifies clients: only a server's CA is usable.
+             * That verifiers with no side can't use it makes no difference. */
+            test_cm_ca_limit(ctx_s->cm, WOLFSSL_CA_NO_SIDE |
+                ((side == WOLFSSL_SERVER_END) ? WOLFSSL_CA_CLIENT_SIDE :
+                WOLFSSL_CA_SERVER_SIDE));
         }
     #ifdef OPENSSL_ALL
         if (i >= 2) {
@@ -6796,12 +6809,16 @@ int test_wolfSSL_sys_ca_side_switch(void)
         test_cm_ca_limit(ctx_s->cm, WOLFSSL_CA_CLIENT_SIDE);
         cnt = test_cm_ca_count(ctx_s->cm, -1);
     }
+    test_sys_ca_cb_calls = 0;
+    wolfSSL_CTX_SetCACb(ctx_s, test_sys_ca_cache_cb);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     if (ctx_s != NULL) {
         ExpectIntEQ(test_cm_ca_count(ctx_s->cm, -1), cnt + 2);
         ExpectIntEQ(test_cm_ca_count(ctx_s->cm, WOLFSSL_CA_CLIENT_SIDE),
             cnt + 2);
     }
+    /* The application hears of a CA with a side limit too. */
+    ExpectIntEQ(test_sys_ca_cb_calls, 2);
     /* Trusting the root again lifts its limit; the chain CAs keep theirs. */
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, caCertFile, NULL),
         WOLFSSL_SUCCESS);
@@ -6851,10 +6868,16 @@ int test_wolfSSL_sys_ca_side_switch(void)
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
 #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)
-    /* A context with no fixed side loads only roots trusted for both. */
+    /* With no fixed side, a verifier that does not know its side can't use a
+     * root trusted for one. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_method()));
     if (wolfSSL_CTX_load_system_CA_certs(ctx) == WOLFSSL_SUCCESS) {
-        ExpectIntEQ(test_cm_ca_count(ctx->cm, 0),
+        ExpectIntGT(test_cm_ca_count(ctx->cm, -1), 0);
+        ExpectIntEQ(test_cm_ca_count(ctx->cm, 0) +
+            test_cm_ca_count(ctx->cm,
+                WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_NO_SIDE) +
+            test_cm_ca_count(ctx->cm,
+                WOLFSSL_CA_SERVER_SIDE | WOLFSSL_CA_NO_SIDE),
             test_cm_ca_count(ctx->cm, -1));
     }
     wolfSSL_CTX_free(ctx);
@@ -6862,6 +6885,74 @@ int test_wolfSSL_sys_ca_side_switch(void)
 #endif
 #endif
     (void)ctx;
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A CA limited to one side does not verify for a verifier that does not know
+ * its side when it was loaded for both, and saved CAs keep their limit. */
+int test_wolfSSL_sys_ca_no_side(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    static const struct {
+        byte noSides;
+        int expected;
+    } cases[] = {
+        { 0, WOLFSSL_SUCCESS },
+        { WOLFSSL_CA_SERVER_SIDE, WOLFSSL_SUCCESS },
+        { WOLFSSL_CA_CLIENT_SIDE, WOLFSSL_SUCCESS },
+        { WOLFSSL_CA_SERVER_SIDE | WOLFSSL_CA_NO_SIDE,
+          WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) },
+        { WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_NO_SIDE,
+          WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) },
+    };
+    WOLFSSL_CTX* ctx = NULL;
+    size_t i;
+#ifdef PERSIST_CERT_CACHE
+    WOLFSSL_CTX* restored = NULL;
+    byte* cache = NULL;
+    int cacheSz = 0;
+    int used = 0;
+    int cnt = 0;
+#endif
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    for (i = 0; (ctx != NULL) && (i < XELEM_CNT(cases)); i++) {
+        test_cm_ca_limit(ctx->cm, cases[i].noSides);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(ctx->cm, svrCertFile,
+            CERT_FILETYPE), cases[i].expected);
+    #ifdef PERSIST_CERT_CACHE
+        cnt = test_cm_ca_count(ctx->cm, -1);
+        ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+        ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz,
+            &used), WOLFSSL_SUCCESS);
+        ExpectIntEQ(used, cacheSz);
+        ExpectNotNull(restored = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache,
+            cacheSz), WOLFSSL_SUCCESS);
+        if (restored != NULL) {
+            ExpectIntEQ(test_cm_ca_count(restored->cm, cases[i].noSides), cnt);
+            ExpectIntEQ(test_cm_ca_count(restored->cm, -1), cnt);
+            ExpectIntEQ(wolfSSL_CertManagerVerify(restored->cm, svrCertFile,
+                CERT_FILETYPE), cases[i].expected);
+        }
+        wolfSSL_CTX_free(restored);
+        restored = NULL;
+        XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        cache = NULL;
+    #endif
+    }
+    wolfSSL_CTX_free(ctx);
 #endif
     return EXPECT_RESULT();
 }
@@ -6881,6 +6972,11 @@ int test_wolfSSL_sys_ca_side_switch(void)
 #define TEST_WIN_USE_CLIENT  3
 #define TEST_WIN_USE_BOTH    4
 #define TEST_WIN_USE_OTHER   5
+#define TEST_WIN_USE_ANY_EKU 6
+/* Side of the test context. */
+#define TEST_WIN_CLIENT      0
+#define TEST_WIN_SERVER      1
+#define TEST_WIN_NEITHER     2
 
 /* Restrict the uses Windows allows a certificate of a store.
  * Returns 1 on success and 0 on failure. */
@@ -6900,6 +6996,9 @@ static int test_win_cert_set_use(PCCERT_CONTEXT cert, int use)
     }
     if (use == TEST_WIN_USE_OTHER) {
         ids[usage.cUsageIdentifier++] = (LPSTR)szOID_PKIX_KP_CODE_SIGNING;
+    }
+    if (use == TEST_WIN_USE_ANY_EKU) {
+        ids[usage.cUsageIdentifier++] = (LPSTR)szOID_ANY_ENHANCED_KEY_USAGE;
     }
     if ((use != TEST_WIN_USE_ANY) &&
             ((cert == NULL) || !CertSetEnhancedKeyUsage(cert, &usage))) {
@@ -6953,8 +7052,8 @@ int test_wolfSSL_win_store_certs(void)
         int trusted;
         /* Uses Windows allows the RSA root. */
         int rsaUse;
-        /* Whether the context is a server's. */
-        int server;
+        /* Side of the context. */
+        int side;
     } cases[] = {
         { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_NONE,
           TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_USE_ANY, 0 },
@@ -6978,11 +7077,23 @@ int test_wolfSSL_win_store_certs(void)
         { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_SERVER, 0 },
         { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_CLIENT, 0 },
         { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_BOTH, 0 },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY_EKU, 0 },
     #ifndef NO_WOLFSSL_SERVER
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY_EKU, 1 },
         { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_CLIENT, 1 },
         { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_SERVER, 1 },
         { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY, 1 },
         { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_NONE, 1 },
+    #endif
+    #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)
+        /* With no fixed side, a root trusted for either is loaded. */
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_SERVER,
+          TEST_WIN_NEITHER },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_CLIENT,
+          TEST_WIN_NEITHER },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_BOTH,
+          TEST_WIN_NEITHER },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_OTHER, TEST_WIN_NEITHER },
     #endif
     };
     WOLFSSL_CTX* ctx = NULL;
@@ -7003,8 +7114,14 @@ int test_wolfSSL_win_store_certs(void)
 
     for (i = 0; EXPECT_SUCCESS() && (i < (int)XELEM_CNT(cases)); i++) {
     #ifndef NO_WOLFSSL_SERVER
-        if (cases[i].server) {
+        if (cases[i].side == TEST_WIN_SERVER) {
             ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+        }
+        else
+    #endif
+    #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)
+        if (cases[i].side == TEST_WIN_NEITHER) {
+            ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_method()));
         }
         else
     #endif
@@ -7034,6 +7151,9 @@ int test_wolfSSL_win_store_certs(void)
                 noSides = WOLFSSL_CA_CLIENT_SIDE;
             }
         }
+        if ((noSides != 0) && (cases[i].side == TEST_WIN_NEITHER)) {
+            noSides |= WOLFSSL_CA_NO_SIDE;
+        }
         ExpectIntEQ(test_cm_ca_count(cm, 0),
             test_cm_ca_count(cm, -1) - ((noSides != 0) ? 1 : 0));
         if (noSides != 0) {
@@ -7041,7 +7161,8 @@ int test_wolfSSL_win_store_certs(void)
         }
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-cert.der",
             WOLFSSL_FILETYPE_ASN1),
-            ((cases[i].trusted & TEST_WIN_RSA) != 0) ? WOLFSSL_SUCCESS :
+            (((cases[i].trusted & TEST_WIN_RSA) != 0) &&
+                ((noSides & WOLFSSL_CA_NO_SIDE) == 0)) ? WOLFSSL_SUCCESS :
             WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-ecc.der",
             WOLFSSL_FILETYPE_ASN1),

@@ -1256,7 +1256,7 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* file,
 #if defined(PERSIST_CERT_CACHE)
 
 /* Version of layout of cache of CA certificates. */
-#define WOLFSSL_CACHE_CERT_VERSION 1
+#define WOLFSSL_CACHE_CERT_VERSION 3
 
 /* CA certificates cache information. */
 typedef struct {
@@ -1280,13 +1280,6 @@ typedef struct {
 */
 
 
-#ifdef WOLFSSL_SYS_CA_CERTS
-/* The cache has no room for a side limit, so such a CA is not kept in it. */
-#define CM_SIGNER_PERSISTS(s)  ((s)->sysCaNoSides == 0)
-#else
-#define CM_SIGNER_PERSISTS(s)  1
-#endif
-
 /* Return number of bytes of memory needed to persist this signer.
  *
  * Assumes we have locked CA table.
@@ -1297,7 +1290,8 @@ typedef struct {
 static WC_INLINE int cm_get_signer_memory(Signer* signer)
 {
     int sz = sizeof(signer->pubKeySize) + sizeof(signer->keyOID)
-           + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash);
+           + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash)
+           + 1;   /* Side limit. */
 
 #if !defined(NO_SKID)
         sz += (int)sizeof(signer->subjectKeyIdHash);
@@ -1325,9 +1319,7 @@ static WC_INLINE int cm_get_cert_cache_row_memory(Signer* row)
     /* Each signer in row. */
     while (row != NULL) {
         /* Add in size of this signer. */
-        if (CM_SIGNER_PERSISTS(row)) {
-            sz += cm_get_signer_memory(row);
-        }
+        sz += cm_get_signer_memory(row);
         row = row->next;
     }
 
@@ -1381,9 +1373,7 @@ static WC_INLINE void cm_set_cert_header_Columns(WOLFSSL_CERT_MANAGER* cm,
         /* Each entry in row. */
         while (row != NULL) {
             /* Update count. */
-            if (CM_SIGNER_PERSISTS(row)) {
-                ++count;
-            }
+            ++count;
             row = row->next;
         }
         /* Store row count. */
@@ -1425,7 +1415,8 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
         byte*   publicKey;
         byte*   start = current + idx;  /* for end checks on this signer */
         int     minSz = sizeof(signer->pubKeySize) + sizeof(signer->keyOID) +
-                      sizeof(signer->nameLen) + sizeof(signer->subjectNameHash);
+                      sizeof(signer->nameLen) +
+                      sizeof(signer->subjectNameHash) + 1;
         #ifndef NO_SKID
                 minSz += (int)sizeof(signer->subjectKeyIdHash);
         #endif
@@ -1507,6 +1498,20 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             idx += SIGNER_DIGEST_SIZE;
         #endif
 
+            /* Copy in the sides that may not anchor to it. */
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            WOLFSSL_ATOMIC_STORE(signer->sysCaNoSides,
+                (unsigned int)(current[idx] & WOLFSSL_CA_ALL_SIDES));
+        #else
+            if (current[idx] != 0) {
+                WOLFSSL_MSG("Side limit of a cached CA not supported");
+                ret = CACHE_MATCH_ERROR;
+            }
+        #endif
+            idx++;
+        }
+
+        if (ret == 0) {
             /* Make next Signer the head of the row. */
             signer->next = cm->caTable[row];
             /* Add Signer to start of row. */
@@ -1549,10 +1554,6 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
     list  = cm->caTable[row];
     /* Each certificate in row. */
     while (list != NULL) {
-        if (!CM_SIGNER_PERSISTS(list)) {
-            list = list->next;
-            continue;
-        }
         /* Public key size. */
         XMEMCPY(current + added, &list->pubKeySize, sizeof(list->pubKeySize));
         added += (int)sizeof(list->pubKeySize);
@@ -1582,6 +1583,10 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
         XMEMCPY(current + added, list->subjectKeyIdHash,SIGNER_DIGEST_SIZE);
         added += SIGNER_DIGEST_SIZE;
     #endif
+
+        /* Sides that may not anchor to it. */
+        current[added] = SIGNER_NO_SIDES(list);
+        added++;
 
         /* Next certificate in row. */
         list = list->next;
@@ -3244,6 +3249,60 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 }
 
 #ifdef WOLFSSL_SYS_CA_CERTS
+/* Find the signer of the same name and key as a CA certificate.
+ *
+ * Assumes we have locked CA table.
+ *
+ * @param [in] cm    Certificate manager.
+ * @param [in] cert  Decoded certificate of the CA.
+ * @return  Signer, or NULL when the CA is not in the table.
+ */
+static Signer* cm_find_same_ca(WOLFSSL_CERT_MANAGER* cm,
+    const DecodedCert* cert)
+{
+    Signer* s;
+    const byte* hash;
+
+#ifndef NO_SKID
+    hash = cert->extSubjKeyId;
+#else
+    hash = cert->subjectHash;
+#endif
+    for (s = cm->caTable[HashSigner(hash)]; s != NULL; s = s->next) {
+        if ((XMEMCMP(s->subjectNameHash, cert->subjectHash,
+                SIGNER_DIGEST_SIZE) == 0) && (s->publicKey != NULL) &&
+                (s->pubKeySize == cert->pubKeySize) &&
+                (XMEMCMP(s->publicKey, cert->publicKey,
+                cert->pubKeySize) == 0)) {
+            break;
+        }
+    }
+
+    return s;
+}
+
+/* Get the sides that may not anchor to an existing CA.
+ *
+ * @param [in] cm    Certificate manager.
+ * @param [in] cert  Decoded certificate of the CA.
+ * @return  Sides as WOLFSSL_CA_*_SIDE bits. 0 for none or no such CA.
+ */
+byte wolfSSL_local_CertManagerCaNoSides(WOLFSSL_CERT_MANAGER* cm,
+    const DecodedCert* cert)
+{
+    byte ret = 0;
+    Signer* s;
+
+    if ((cm != NULL) && (cert != NULL) && (cert->publicKey != NULL) &&
+            (wc_LockMutex(&cm->caLock) == 0)) {
+        s = cm_find_same_ca(cm, cert);
+        ret = SIGNER_NO_SIDES(s);
+        wc_UnLockMutex(&cm->caLock);
+    }
+
+    return ret;
+}
+
 /* Keep only the sides both an existing CA and a new trust of it deny.
  *
  * @param [in] cm       Certificate manager.
@@ -3254,25 +3313,13 @@ void wolfSSL_local_CertManagerLiftCaSides(WOLFSSL_CERT_MANAGER* cm,
     const DecodedCert* cert, byte noSides)
 {
     Signer* s;
-    const byte* hash;
 
     if ((cm != NULL) && (cert != NULL) && (cert->publicKey != NULL) &&
             (wc_LockMutex(&cm->caLock) == 0)) {
-    #ifndef NO_SKID
-        hash = cert->extSubjKeyId;
-    #else
-        hash = cert->subjectHash;
-    #endif
-        for (s = cm->caTable[HashSigner(hash)]; s != NULL; s = s->next) {
-            /* Only the same name and key is the same CA. */
-            if ((XMEMCMP(s->subjectNameHash, cert->subjectHash,
-                    SIGNER_DIGEST_SIZE) == 0) && (s->publicKey != NULL) &&
-                    (s->pubKeySize == cert->pubKeySize) &&
-                    (XMEMCMP(s->publicKey, cert->publicKey,
-                    cert->pubKeySize) == 0)) {
-                s->sysCaNoSides &= noSides;
-                break;
-            }
+        s = cm_find_same_ca(cm, cert);
+        if (s != NULL) {
+            WOLFSSL_ATOMIC_STORE(s->sysCaNoSides,
+                (unsigned int)(SIGNER_NO_SIDES(s) & noSides));
         }
         wc_UnLockMutex(&cm->caLock);
     }
@@ -3500,7 +3547,8 @@ int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
     if (ret == 0 && signer != NULL) {
         ret = FillSigner(signer, cert, type, der);
     #ifdef WOLFSSL_SYS_CA_CERTS
-        signer->sysCaNoSides = noSides & WOLFSSL_CA_BOTH_SIDES;
+        WOLFSSL_ATOMIC_STORE(signer->sysCaNoSides,
+            (unsigned int)(noSides & WOLFSSL_CA_ALL_SIDES));
     #else
         (void)noSides;
     #endif
@@ -3541,8 +3589,7 @@ int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
             signer->next = cm->caTable[row];
             cm->caTable[row] = signer;   /* takes ownership */
             wc_UnLockMutex(&cm->caLock);
-            /* The callback can't keep a side limit. */
-            if (cm->caCacheCallback && (noSides == 0))
+            if (cm->caCacheCallback)
                 cm->caCacheCallback(der->buffer, (int)der->length, type);
         }
         else {
