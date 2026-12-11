@@ -6816,6 +6816,7 @@ static void test_cm_ca_limit(WOLFSSL_CERT_MANAGER* cm, byte noSides)
     }
 }
 
+#ifdef WOLFSSL_PEM_TO_DER
 static int test_sys_ca_cb_calls = 0;
 
 static void test_sys_ca_cache_cb(unsigned char* der, int sz, int type)
@@ -6825,6 +6826,7 @@ static void test_sys_ca_cache_cb(unsigned char* der, int sz, int type)
     (void)type;
     test_sys_ca_cb_calls++;
 }
+#endif
 
 #if defined(OPENSSL_EXTRA) && defined(SESSION_CERTS) && \
     defined(KEEP_PEER_CERT)
