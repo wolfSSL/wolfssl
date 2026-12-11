@@ -4100,6 +4100,9 @@ typedef struct PointFormats {
     byte format[WC_FLEXIBLE_ARRAY_SIZE];   /* Point formats */
 } PointFormats;
 
+WOLFSSL_LOCAL int TLSX_SetSupportedGroups(WOLFSSL* ssl, const word16* groups,
+    word16 count);
+WOLFSSL_LOCAL int wolfssl_local_IsValidCurveGroup(word16 name);
 WOLFSSL_LOCAL int TLSX_SupportedCurve_Copy(TLSX* src, TLSX** dst, void* heap);
 WOLFSSL_LOCAL int TLSX_UseSupportedCurve(TLSX** extensions, word16 name,
                                                           void* heap, int side);
@@ -6174,6 +6177,7 @@ struct Options {
 #endif /* WOLFSSL_DTLS */
 #if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_SUPPORTED_CURVES)
     word16            userCurves:1;       /* indicates user called wolfSSL_UseSupportedCurve */
+    word16            groupsSet:1;        /* group[] overrides the context */
     word16            peerNoUncompPF:1;   /* peer sent ec_point_formats without
                                            * the uncompressed (0) format */
 #endif
@@ -7388,7 +7392,7 @@ struct WOLFSSL {
 #if defined(WOLFSSL_TLS13) || defined(HAVE_FFDHE)
     word16          namedGroup;
 #endif
-#ifdef WOLFSSL_TLS13
+#if defined(WOLFSSL_TLS13) || defined(HAVE_SUPPORTED_CURVES)
     word16          group[WOLFSSL_MAX_GROUP_COUNT];
     byte            numGroups;
 #endif

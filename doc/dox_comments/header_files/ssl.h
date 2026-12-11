@@ -14839,7 +14839,10 @@ int wolfSSL_CTX_UseOCSPStaplingV2(WOLFSSL_CTX* ctx,
     Supported Elliptic Curves Extension in the SSL object passed in the 'ssl'
     parameter. It means that the supported curves enabled will be sent on
     ClientHello by wolfSSL clients. This function can be called more than
-    one time to enable multiple curves.
+    one time to enable multiple curves for the current connection.
+    wolfSSL_clear() discards these additions, as does wolfSSL_shutdown()
+    when it automatically clears the object. Use wolfSSL_set_groups() to
+    configure a list that survives reuse.
 
     \return SSL_SUCCESS upon success.
     \return BAD_FUNC_ARG is the error that will be returned in one of these
@@ -17550,7 +17553,8 @@ int  wolfSSL_CTX_set1_groups_list(WOLFSSL_CTX *ctx, const char *list);
     curves and KEMs) to allow on a wolfSSL session in order of preference. The
     list format and the set of recognized group names are identical to those
     documented for wolfSSL_CTX_set1_groups_list(); refer to that function for
-    the full token tables and required build options.
+    the full token tables and required build options. The list remains in
+    effect after wolfSSL_clear() and successful wolfSSL_shutdown() calls.
 
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param [in] list a string that is a colon separated list of key exchange
@@ -17765,7 +17769,8 @@ int  wolfSSL_CTX_set_groups(WOLFSSL_CTX* ctx, int* groups,
     curves and KEMs) to allow on a wolfSSL session in order of preference. The
     array format and the set of recognized identifiers are identical to those
     documented for wolfSSL_CTX_set_groups(); refer to that function for the
-    full identifier table and required build options.
+    full identifier table and required build options. The list remains in
+    effect after wolfSSL_clear() and successful wolfSSL_shutdown() calls.
 
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param [in] groups a list of key-exchange groups by identifier.

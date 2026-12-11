@@ -6775,6 +6775,9 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->options.hrrSentCookie = 0;
     #endif
         ssl->options.hrrSentKeyShare = 0;
+        ssl->hrr_keyshare_group = 0;
+        ssl->options.hrrCipherSuite0 = 0;
+        ssl->options.hrrCipherSuite = 0;
         ssl->options.sentChangeCipher = 0;
         ssl->options.ccsIgnoredCount = 0;
         /* Matches InitSSL_Tls13Options(); the server clears it again when the
@@ -6981,6 +6984,9 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->options.startedETMRead = 0;
         ssl->options.startedETMWrite = 0;
       #endif
+      #if !defined(NO_WOLFSSL_CLIENT) && defined(HAVE_SESSION_TICKET)
+        ssl->expect_session_ticket = 0;
+      #endif
       #if defined(HAVE_SECURE_RENEGOTIATION) \
        || defined(HAVE_SERVER_RENEGOTIATION_INFO)
         ssl->secure_renegotiation = NULL;
@@ -7122,6 +7128,15 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->decrypt.state = CIPHER_STATE_BEGIN;
         InitCipherSpecs(&ssl->specs);
 
+    #if defined(HAVE_SUPPORTED_CURVES) && !defined(NO_TLS)
+        /* Only explicit set_groups overrides survive clear. */
+        if (!ssl->options.groupsSet)
+            ssl->options.userCurves = ssl->ctx->userCurves;
+        else if (TLSX_SetSupportedGroups(ssl, ssl->group, ssl->numGroups)
+                != WOLFSSL_SUCCESS) {
+            return WOLFSSL_FAILURE;
+        }
+    #endif
         if (InitSSL_Suites(ssl) != WOLFSSL_SUCCESS)
             return WOLFSSL_FAILURE;
 

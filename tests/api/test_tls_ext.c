@@ -4553,8 +4553,11 @@ int test_TLSX_SupportedCurve_append(void)
                     WOLFSSL_SUCCESS);
     }
 
-    if (ssl != NULL)
+    /* Additions affect only the working extension. */
+    if (ssl != NULL) {
+        ExpectIntEQ(ssl->numGroups, 0);
         extension = TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS);
+    }
     ExpectNotNull(extension);
     if (extension != NULL)
         curves = (SupportedCurves*)extension->data;
@@ -4564,6 +4567,28 @@ int test_TLSX_SupportedCurve_append(void)
                 curves == NULL ? 0 : (int)curves->cap);
     for (i = 0; (curves != NULL) && (i < addedCnt); i++) {
         ExpectIntEQ(curves->name[i], added[i]);
+    }
+
+    ExpectIntEQ(wolfSSL_clear(ssl), WOLFSSL_SUCCESS);
+    if (ssl != NULL) {
+        ExpectIntEQ(ssl->options.userCurves, 0);
+        ExpectNull(TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS));
+    }
+
+    /* A temporary override must leave the context list available on reuse. */
+    if (addedCnt >= 2) {
+        wolfSSL_free(ssl);
+        ssl = NULL;
+        ExpectIntEQ(wolfSSL_CTX_UseSupportedCurve(ctx, added[0]),
+                    WOLFSSL_SUCCESS);
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl, added[1]), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_clear(ssl), WOLFSSL_SUCCESS);
+        if (ssl != NULL) {
+            ExpectIntEQ(ssl->options.userCurves, 1);
+            ExpectNull(TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS));
+            ExpectNotNull(TLSX_Find(ctx->extensions, TLSX_SUPPORTED_GROUPS));
+        }
     }
 
     wolfSSL_free(ssl);
