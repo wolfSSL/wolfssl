@@ -115115,8 +115115,18 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
     if (ret == 0)
         ret = aes_xts_test();
     #ifdef WOLFSSL_AES_128
-    if (ret == 0)
+    if (ret == 0) {
         ret = cryptocb_aes_xts_test(&myCtx);
+#ifdef HAVE_FIPS
+        /* Currently, FIPS configurations do not allow crypto callback usage --
+         * thus it is an error if cryptocb_aes_xts_test() succeeds in a FIPS
+         * build. */
+        if (ret == 0)
+            ret = FIPS_NOT_ALLOWED_E;
+        else
+            ret = 0;
+#endif
+    }
     #endif
     #endif
     #if defined(HAVE_AESCCM) && defined(WOLFSSL_AES_128)
