@@ -12634,6 +12634,9 @@ int test_dtls13_hrr_future_minor(void)
     return test_dtls13_hrr_version_round(2);
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE)
 /* Drive a DTLS 1.3 client far enough to emit its ClientHello, rewrite the
  * ClientHello's legacy_version to major.minor, replay it to a DTLS 1.3
  * server and report the server's reaction from wolfSSL_accept().
@@ -12708,6 +12711,7 @@ cleanup:
     wolfSSL_CTX_free(ctx_s);
     return EXPECT_RESULT();
 }
+#endif /* CH legacy-version round fixture */
 
 /* tls13.c:8372 - the DTLS 1.3 legacy-version gate in
  * DoTls13ClientHello(): "ssl->options.dtls && args->pv.major == DTLS_MAJOR
@@ -12721,6 +12725,9 @@ cleanup:
 int test_dtls13_ch_legacy_dtls_above_12(void)
 {
     EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE)
     int accRet = 0;
     int accErr = 0;
 
@@ -12728,6 +12735,7 @@ int test_dtls13_ch_legacy_dtls_above_12(void)
         DTLSv1_2_MINOR + 1, 0, &accRet, &accErr), TEST_SUCCESS);
     ExpectIntEQ(accRet, -1);
     ExpectIntEQ(accErr, WC_NO_ERR_TRACE(VERSION_ERROR));
+#endif
     return EXPECT_RESULT();
 }
 
@@ -12737,6 +12745,9 @@ int test_dtls13_ch_legacy_dtls_above_12(void)
 int test_dtls13_ch_legacy_below_ssl3(void)
 {
     EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE)
     int accRet = 0;
     int accErr = 0;
 
@@ -12744,6 +12755,7 @@ int test_dtls13_ch_legacy_below_ssl3(void)
         TLSv1_2_MINOR, 0, &accRet, &accErr), TEST_SUCCESS);
     ExpectIntEQ(accRet, -1);
     ExpectIntEQ(accErr, WC_NO_ERR_TRACE(VERSION_ERROR));
+#endif
     return EXPECT_RESULT();
 }
 
@@ -12755,6 +12767,9 @@ int test_dtls13_ch_legacy_below_ssl3(void)
 int test_dtls13_ch_legacy_non_dtls_major(void)
 {
     EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE)
     int accRet = 0;
     int accErr = 0;
 
@@ -12762,5 +12777,6 @@ int test_dtls13_ch_legacy_non_dtls_major(void)
         TLSv1_2_MINOR, 0, &accRet, &accErr), TEST_SUCCESS);
     ExpectIntEQ(accRet, -1);
     ExpectIntEQ(accErr, WOLFSSL_ERROR_WANT_READ);
+#endif
     return EXPECT_RESULT();
 }
