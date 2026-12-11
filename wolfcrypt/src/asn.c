@@ -36713,6 +36713,25 @@ int wc_Ed25519PublicKeyDecode(const byte* input, word32* inOutIdx,
 }
 #endif /* HAVE_ED25519 && HAVE_ED25519_KEY_IMPORT */
 
+/* Byte order of X25519 and X448 key values in PKCS#8 and SubjectPublicKeyInfo
+ * DER/PEM.
+ *
+ * RFC 8410 carries the RFC 7748 encoding of the key values, which is
+ * little-endian. This is the default.
+ *
+ * Releases before 7.0.0 read and wrote these values byte reversed
+ * (big-endian). Define WOLFSSL_X25519_X448_LEGACY_DER to keep that behavior,
+ * for example to load keys stored by an older release. Keys encoded this way
+ * do not interoperate with other RFC 8410 implementations.
+ */
+#ifdef WOLFSSL_X25519_X448_LEGACY_DER
+    #define WC_X25519_DER_ENDIAN    EC25519_BIG_ENDIAN
+    #define WC_X448_DER_ENDIAN      EC448_BIG_ENDIAN
+#else
+    #define WC_X25519_DER_ENDIAN    EC25519_LITTLE_ENDIAN
+    #define WC_X448_DER_ENDIAN      EC448_LITTLE_ENDIAN
+#endif
+
 #if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_IMPORT)
 int wc_Curve25519PrivateKeyDecode(const byte* input, word32* inOutIdx,
                                curve25519_key* key, word32 inSz)
@@ -36728,7 +36747,8 @@ int wc_Curve25519PrivateKeyDecode(const byte* input, word32* inOutIdx,
     ret = DecodeAsymKey(input, inOutIdx, inSz, privKey, &privKeyLen,
         NULL, NULL, X25519k);
     if (ret == 0) {
-        ret = wc_curve25519_import_private(privKey, privKeyLen, key);
+        ret = wc_curve25519_import_private_ex(privKey, privKeyLen, key,
+            WC_X25519_DER_ENDIAN);
     }
     return ret;
 }
@@ -36750,7 +36770,8 @@ int wc_Curve25519PublicKeyDecode(const byte* input, word32* inOutIdx,
     ret = DecodeAsymKeyPublic(input, inOutIdx, inSz,
         pubKey, &pubKeyLen, X25519k);
     if (ret == 0) {
-        ret = wc_curve25519_import_public(pubKey, pubKeyLen, key);
+        ret = wc_curve25519_import_public_ex(pubKey, pubKeyLen, key,
+            WC_X25519_DER_ENDIAN);
     }
     return ret;
 }
@@ -36780,12 +36801,13 @@ int wc_Curve25519KeyDecode(const byte* input, word32* inOutIdx,
         /* Successfully decoded private key */
         if (pubKeyLen > 0) {
             /* Have both private and public */
-            ret = wc_curve25519_import_private_raw(privKey, privKeyLen,
-                                                   pubKey, pubKeyLen, key);
+            ret = wc_curve25519_import_private_raw_ex(privKey, privKeyLen,
+                pubKey, pubKeyLen, key, WC_X25519_DER_ENDIAN);
         }
         else {
             /* Private only */
-            ret = wc_curve25519_import_private(privKey, privKeyLen, key);
+            ret = wc_curve25519_import_private_ex(privKey, privKeyLen, key,
+                WC_X25519_DER_ENDIAN);
         }
     }
     else {
@@ -36796,7 +36818,8 @@ int wc_Curve25519KeyDecode(const byte* input, word32* inOutIdx,
                                   pubKey, &pubKeyLen, X25519k);
         if (ret == 0) {
             /* Successfully decoded public key */
-            ret = wc_curve25519_import_public(pubKey, pubKeyLen, key);
+            ret = wc_curve25519_import_public_ex(pubKey, pubKeyLen, key,
+                WC_X25519_DER_ENDIAN);
         }
     }
 
@@ -37010,7 +37033,8 @@ int wc_Curve25519PrivateKeyToDer(curve25519_key* key, byte* output,
         return BAD_FUNC_ARG;
     }
 
-    ret = wc_curve25519_export_private_raw(key, privKey, &privKeyLen);
+    ret = wc_curve25519_export_private_raw_ex(key, privKey, &privKeyLen,
+        WC_X25519_DER_ENDIAN);
     if (ret == 0) {
         ret = SetAsymKeyDer(privKey, privKeyLen, NULL, 0, output, outLen,
             X25519k);
@@ -37031,7 +37055,8 @@ int wc_Curve25519PublicKeyToDer(curve25519_key* key, byte* output, word32 outLen
         return BAD_FUNC_ARG;
     }
 
-    ret = wc_curve25519_export_public(key, pubKey, &pubKeyLen);
+    ret = wc_curve25519_export_public_ex(key, pubKey, &pubKeyLen,
+        WC_X25519_DER_ENDIAN);
     if (ret == 0) {
         ret = SetAsymKeyDerPublic(pubKey, pubKeyLen, output, outLen,
             X25519k, withAlg);
@@ -37058,14 +37083,16 @@ int wc_Curve25519KeyToDer(curve25519_key* key, byte* output, word32 outLen,
     /* Check what we have in the key structure */
     if (key->privSet) {
         /* Export private key to buffer */
-        ret = wc_curve25519_export_private_raw(key, privKey, &privKeyLen);
+        ret = wc_curve25519_export_private_raw_ex(key, privKey, &privKeyLen,
+            WC_X25519_DER_ENDIAN);
         if (ret != 0) {
             return ret;
         }
 
         if (key->pubSet) {
             /* Export public key if available */
-            ret = wc_curve25519_export_public(key, pubKey, &pubKeyLen);
+            ret = wc_curve25519_export_public_ex(key, pubKey, &pubKeyLen,
+                WC_X25519_DER_ENDIAN);
             if (ret != 0) {
                 return ret;
             }
@@ -37083,7 +37110,8 @@ int wc_Curve25519KeyToDer(curve25519_key* key, byte* output, word32 outLen,
     }
     else if (key->pubSet) {
         /* Export public key only */
-        ret = wc_curve25519_export_public(key, pubKey, &pubKeyLen);
+        ret = wc_curve25519_export_public_ex(key, pubKey, &pubKeyLen,
+            WC_X25519_DER_ENDIAN);
         if (ret == 0) {
             ret = SetAsymKeyDerPublic(pubKey, pubKeyLen,
                                       output, outLen, X25519k, withAlg);
@@ -37166,7 +37194,8 @@ int wc_Curve448PrivateKeyDecode(const byte* input, word32* inOutIdx,
     ret = DecodeAsymKey(input, inOutIdx, inSz, privKey, &privKeyLen,
         NULL, NULL, X448k);
     if (ret == 0) {
-        ret = wc_curve448_import_private(privKey, privKeyLen, key);
+        ret = wc_curve448_import_private_ex(privKey, privKeyLen, key,
+            WC_X448_DER_ENDIAN);
     }
     return ret;
 }
@@ -37188,7 +37217,8 @@ int wc_Curve448PublicKeyDecode(const byte* input, word32* inOutIdx,
     ret = DecodeAsymKeyPublic(input, inOutIdx, inSz,
         pubKey, &pubKeyLen, X448k);
     if (ret == 0) {
-        ret = wc_curve448_import_public(pubKey, pubKeyLen, key);
+        ret = wc_curve448_import_public_ex(pubKey, pubKeyLen, key,
+            WC_X448_DER_ENDIAN);
     }
     return ret;
 }
@@ -37238,7 +37268,8 @@ int wc_Curve448PrivateKeyToDer(curve448_key* key, byte* output, word32 outLen)
         return BAD_FUNC_ARG;
     }
 
-    ret = wc_curve448_export_private_raw(key, privKey, &privKeyLen);
+    ret = wc_curve448_export_private_raw_ex(key, privKey, &privKeyLen,
+        WC_X448_DER_ENDIAN);
     if (ret == 0) {
         ret = SetAsymKeyDer(privKey, privKeyLen, NULL, 0, output, outLen,
             X448k);
@@ -37258,7 +37289,8 @@ int wc_Curve448PublicKeyToDer(curve448_key* key, byte* output, word32 outLen,
         return BAD_FUNC_ARG;
     }
 
-    ret = wc_curve448_export_public(key, pubKey, &pubKeyLen);
+    ret = wc_curve448_export_public_ex(key, pubKey, &pubKeyLen,
+        WC_X448_DER_ENDIAN);
     if (ret == 0) {
         ret = SetAsymKeyDerPublic(pubKey, pubKeyLen, output, outLen,
             X448k, withAlg);

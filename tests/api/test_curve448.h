@@ -37,6 +37,7 @@ int test_wc_curve448_init(void);
 int test_wc_curve448_size(void);
 int test_wc_Curve448PrivateKeyToDer(void);
 int test_wc_Curve448PrivateKeyToDer_oneasymkey_version(void);
+int test_wc_Curve448KeyDecode_rfc8410(void);
 int test_wc_curve448_make_pub_argchecks(void);
 int test_wc_curve448_check_public_le(void);
 int test_wc_curve448_check_public_be(void);
@@ -60,6 +61,7 @@ int test_wc_curve448_cryptocb(void);
     TEST_DECL_GROUP("curve448", test_wc_curve448_size),                     \
     TEST_DECL_GROUP("curve448", test_wc_Curve448PrivateKeyToDer),           \
     TEST_DECL_GROUP("curve448", test_wc_Curve448PrivateKeyToDer_oneasymkey_version), \
+    TEST_DECL_GROUP("curve448", test_wc_Curve448KeyDecode_rfc8410),         \
     TEST_DECL_GROUP("curve448", test_wc_curve448_make_pub_argchecks),       \
     TEST_DECL_GROUP("curve448", test_wc_curve448_check_public_le),          \
     TEST_DECL_GROUP("curve448", test_wc_curve448_check_public_be),          \
