@@ -3258,6 +3258,7 @@ WOLFSSL_API void wolfSSL_set_shutdown(WOLFSSL* ssl, int opt);
 WOLFSSL_API int  wolfSSL_set_session_id_context(WOLFSSL* ssl, const unsigned char* id,
                                            unsigned int len);
 WOLFSSL_API void wolfSSL_set_connect_state(WOLFSSL* ssl);
+/* Not for switching sides: a client stays a client */
 WOLFSSL_API void wolfSSL_set_accept_state(WOLFSSL* ssl);
 WOLFSSL_API int  wolfSSL_session_reused(WOLFSSL* ssl);
 #ifdef OPENSSL_EXTRA

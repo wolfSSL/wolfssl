@@ -1584,6 +1584,11 @@ int wolfSSL_accept_ex(WOLFSSL* ssl, HandShakeCallBack hsCb,
  * Resets the handshake state and cipher suites. Must be called before the
  * handshake starts.
  *
+ * Do not use this to switch sides. A client stays a client and
+ * wolfSSL_accept() fails with SIDE_ERROR. hostap builds (WOLFSSL_WPAS,
+ * WOLFSSL_WPAS_SMALL) still switch a TLS client to a server, only to stay
+ * compatible with hostap.
+ *
  * @param [in, out] ssl  SSL/TLS object.
  */
 void wolfSSL_set_accept_state(WOLFSSL* ssl)
@@ -1594,6 +1599,19 @@ void wolfSSL_set_accept_state(WOLFSSL* ssl)
         return;
     }
 
+    if (ssl->options.side == WOLFSSL_CLIENT_END) {
+    #if defined(WOLFSSL_WPAS) || defined(WOLFSSL_WPAS_SMALL)
+        /* Kept for compatibility: hostap makes its TLS servers from a client
+         * context */
+        if (ssl->options.dtls)
+    #endif
+        {
+            WOLFSSL_MSG("A client cannot be set to be a server");
+            return;
+        }
+    }
+
+#if defined(WOLFSSL_WPAS) || defined(WOLFSSL_WPAS_SMALL)
     if (ssl->options.side == WOLFSSL_CLIENT_END) {
         #ifdef HAVE_ECC
         WC_DECLARE_VAR(key, ecc_key, 1, 0);
@@ -1664,6 +1682,7 @@ void wolfSSL_set_accept_state(WOLFSSL* ssl)
         }
         #endif
     }
+#endif
 
     if (InitSSL_Side(ssl, WOLFSSL_SERVER_END) != WOLFSSL_SUCCESS) {
         WOLFSSL_MSG("Error initializing server side");

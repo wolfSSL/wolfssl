@@ -4815,6 +4815,7 @@ int test_tls13_accept_state_dh_copy(void)
     EXPECT_DECLS;
 #if (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EXTRA) || \
      defined(WOLFSSL_WPAS_SMALL)) && \
+    (defined(WOLFSSL_WPAS) || defined(WOLFSSL_WPAS_SMALL)) && \
     defined(WOLFSSL_TLS13) && !defined(NO_DH) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_WOLFSSL_CLIENT)

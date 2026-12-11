@@ -12314,6 +12314,45 @@ int test_dtls_cookie_policy_set_side(void)
     return EXPECT_RESULT();
 }
 
+/* wolfSSL_set_accept_state() never turns a DTLS client into a server: the
+ * object stays a client and cannot accept. */
+int test_dtls_set_accept_state_client(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && \
+    (defined(OPENSSL_EXTRA) || defined(WOLFSSL_EXTRA) || \
+     defined(WOLFSSL_WPAS_SMALL))
+    static const method_provider methods[] = {
+        wolfDTLS_client_method,
+    #ifndef WOLFSSL_NO_TLS12
+        wolfDTLSv1_2_client_method,
+    #endif
+    #ifdef WOLFSSL_DTLS13
+        wolfDTLSv1_3_client_method,
+    #endif
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(methods) && EXPECT_SUCCESS(); i++) {
+        WOLFSSL_CTX* ctx = NULL;
+        WOLFSSL* ssl = NULL;
+
+        ExpectNotNull(ctx = wolfSSL_CTX_new(methods[i]()));
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        wolfSSL_set_accept_state(ssl);
+        if (ssl != NULL)
+            ExpectIntEQ(ssl->options.side, WOLFSSL_CLIENT_END);
+        ExpectIntEQ(wolfSSL_accept(ssl), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(SIDE_ERROR));
+        wolfSSL_free(ssl);
+        wolfSSL_CTX_free(ctx);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A general-purpose object has not chosen a side yet. The cookie entry points
  * that predate the policy pair accepted one, and must keep accepting it: the
  * policy it is given survives the promotion to the server side. */

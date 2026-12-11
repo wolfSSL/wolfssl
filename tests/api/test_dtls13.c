@@ -1383,7 +1383,8 @@ int test_dtls13_allow_ch_frag_api(void)
 
     /* On by default */
     ExpectIntEQ(ssl_s->options.dtls13ChFrag, 1);
-    ExpectNotNull(off = test_dtls13_server_no_pool(ctx_s));
+    ExpectNotNull(off = wolfSSL_new(ctx_s));
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(off, 0), WOLFSSL_SUCCESS);
     ExpectIntEQ(off != NULL ? off->options.dtls13ChFrag : -1, 0);
     ExpectIntEQ(ssl_s->options.dtls13ChFrag, 1);
 
