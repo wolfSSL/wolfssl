@@ -184,8 +184,8 @@ static void wb_build(Frame* f, const Hello* h, int dtls, const WOLFSSL* ssl,
             fr_u8(&ext, rsa_sa_algo);
         }
         if (h->extReneg) {
-            fr_u16(&ext, TLSX_RENEGOTIATION_INFO);
             int len = h->extReneg == 2 ? TLS_FINISHED_SZ : 0;
+            fr_u16(&ext, TLSX_RENEGOTIATION_INFO);
             fr_u16(&ext, (word16)(1 + len));
             fr_u8(&ext, (byte)len);
             fr_fill(&ext, 0x37, len);

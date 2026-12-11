@@ -4597,6 +4597,7 @@ int test_wc_CheckCertSignature_ex(void)
     EXPECT_DECLS;
 #if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_RSA) && \
     !defined(NO_SHA256) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
     defined(USE_CERT_BUFFERS_2048) && \
     (!defined(WOLFSSL_MIN_RSA_BITS) || WOLFSSL_MIN_RSA_BITS <= 2048) && \
     (defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA))

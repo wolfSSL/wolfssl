@@ -1143,7 +1143,7 @@ static int wb_stir_deposits(void)
     return 0;
 }
 
-#if defined(WC_RNG_HAVE_RBGC) && !defined(HAVE_FIPS)
+#if defined(WC_RNG_HAVE_RBGC) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
 static int wb_seed_sources(void)
 {
     /* The primary source is stratum 0. Switching between it and a DRBG
@@ -1426,7 +1426,7 @@ int main(void)
         return 0;
     }
 #ifdef WC_RNG_HAVE_NEXT_SEED
-#if defined(WC_RNG_HAVE_RBGC) && !defined(HAVE_FIPS)
+#if defined(WC_RNG_HAVE_RBGC) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_seed_sources()) {
         printf("seed sources: done (with failures)\n");
         return 0;
