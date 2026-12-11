@@ -16961,10 +16961,10 @@ int GetFormattedTime_ex(void* currTime, byte* buf, word32 len, byte format)
             return BUFFER_E;
         }
     #ifdef WC_XSNPRINTF_IS_C89_FALLBACK
-        /* XSNPRINTF can't truncate: the year has to fit in 2 digits. */
-        if ((year < 0) || (year > 99)) {
+        /* XSNPRINTF can't truncate: check that the year, with its sign,
+         * leaves room for MMDDhhmmssZ and a NUL. */
+        if (wc_c89_int_fmt_len(year) >= len - 11)
             return BUFFER_E;
-        }
     #endif
         ret = XSNPRINTF((char*)buf, len,
                         "%02d%02d%02d%02d%02d%02dZ", year, mon, day,
@@ -16983,10 +16983,10 @@ int GetFormattedTime_ex(void* currTime, byte* buf, word32 len, byte format)
             return BUFFER_E;
         }
     #ifdef WC_XSNPRINTF_IS_C89_FALLBACK
-        /* XSNPRINTF can't truncate: the year has to fit in 4 digits. */
-        if ((year < 0) || (year > 9999)) {
+        /* XSNPRINTF can't truncate: check that the year, with its sign,
+         * leaves room for MMDDhhmmssZ and a NUL. */
+        if (wc_c89_int_fmt_len(year) >= len - 11)
             return BUFFER_E;
-        }
     #endif
         ret = XSNPRINTF((char*)buf, len,
                         "%4d%02d%02d%02d%02d%02dZ", year, mon, day,

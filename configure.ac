@@ -255,6 +255,12 @@ then
     eval "ac_cv_func_${as_decl_name}=no"
     _mask_varname=HAVE_`eval "echo '${as_decl_name}'" | tr 'a-z' 'A-Z'`
     sed --in-place "s~^#define ${_mask_varname} 1$~~" confdefs.h
+    # snprintf() that links but is hidden by the dialect (e.g. -std=c89) is
+    # still reachable -- see XSNPRINTF setup in types.h.
+    if test "${as_decl_name}" = "snprintf"
+    then
+        AM_CFLAGS="$AM_CFLAGS -DWC_HAVE_UNDECLARED_SNPRINTF"
+    fi
 fi
 ], [[
 #ifdef HAVE_STDIO_H

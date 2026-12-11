@@ -1299,13 +1299,18 @@ enum {
                     (defined(__GLIBC__) && \
                      (defined(__USE_ISOC99) || defined(__USE_UNIX98)))
                     #define XSNPRINTF snprintf
-                #elif defined(__has_builtin)
-                    #if __has_builtin(__builtin_snprintf)
+                #elif defined(WC_HAVE_UNDECLARED_SNPRINTF)
+                    /* snprintf() is known to link, but isn't declared in this
+                     * dialect -- reach it through the compiler builtin.
+                     */
+                    #if defined(__has_builtin)
+                        #if __has_builtin(__builtin_snprintf)
+                            #define XSNPRINTF __builtin_snprintf
+                        #endif
+                    #elif defined(__GNUC__) && (__GNUC__ >= 4) && \
+                        !defined(__ARMCC_VERSION)
                         #define XSNPRINTF __builtin_snprintf
                     #endif
-                #elif defined(__GNUC__) && (__GNUC__ >= 4) && \
-                    !defined(__ARMCC_VERSION)
-                    #define XSNPRINTF __builtin_snprintf
                 #endif
 
                 #ifndef XSNPRINTF
@@ -1382,6 +1387,19 @@ enum {
                         }
 
                         return ret;
+                    }
+                    static WC_INLINE
+                    word32 wc_c89_int_fmt_len(int i) {
+                        unsigned int u = (unsigned int)i;
+                        word32 len = 1;
+                        if (i < 0) {
+                            u = 0U - u;
+                            ++len;
+                        }
+                        for (; u >= 10; u /= 10) {
+                            ++len;
+                        }
+                        return len;
                     }
                     #define XSNPRINTF wc_c89_snprintf
                     #define WC_XSNPRINTF_IS_C89_FALLBACK

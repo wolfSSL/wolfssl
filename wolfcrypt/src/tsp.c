@@ -834,9 +834,11 @@ int wc_TspTstInfo_SetGenTimeAsTime(TspTstInfo* tstInfo, time_t t, byte* buf,
         }
     }
 #ifdef WC_XSNPRINTF_IS_C89_FALLBACK
-    /* XSNPRINTF can't truncate: the year has to fit in 4 digits. */
+    /* XSNPRINTF can't truncate: check that the year, with its sign, leaves
+     * room for MMDDhhmmssZ and a NUL. */
     if ((ret == 0) &&
-            ((ts->tm_year < -1900) || (ts->tm_year > 9999 - 1900))) {
+        (wc_c89_int_fmt_len(ts->tm_year + 1900) >= bufSz - 11))
+    {
         ret = ASN_TIME_E;
     }
 #endif
