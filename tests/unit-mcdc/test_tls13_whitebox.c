@@ -3104,26 +3104,28 @@ static void wb_certificate_request_contexts(void) { }
     !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(WOLFSSL_NO_CLIENT_CERT_ERROR)
 static void wb_post_handshake_cert_response(void)
 {
+    enum { STREAM, DATAGRAM, DATAGRAM_ACKED };
     static const byte request[] = {
         1, 0x5a, 0, 8, 0, TLSX_SIGNATURE_ALGORITHMS, 0, 4, 0, 2,
         NEW_SA_MAJOR, RSA_PSS_RSAE_SHA256_MINOR
     };
     static const struct {
-        byte dtls, closed;
+        byte transport, closed;
         int writeError, expected;
     } cases[] = {
-        { 0, 0, WANT_WRITE, WANT_WRITE },
-        { 0, 0, SOCKET_ERROR_E, POST_HAND_AUTH_ERROR },
+        { STREAM, 0, WANT_WRITE, WANT_WRITE },
+        { STREAM, 0, SOCKET_ERROR_E, POST_HAND_AUTH_ERROR },
     #ifdef WOLFSSL_ASYNC_CRYPT
-        { 0, 0, WC_PENDING_E, WC_PENDING_E },
+        { STREAM, 0, WC_PENDING_E, WC_PENDING_E },
     #endif
-        { 0, 1, 0, 0 },
+        { STREAM, 1, 0, 0 },
     #ifdef WOLFSSL_DTLS13
-        { 1, 0, WANT_WRITE, POST_HAND_AUTH_ERROR },
-        { 1, 0, SOCKET_ERROR_E, POST_HAND_AUTH_ERROR },
-        { 1, 1, 0, 0 },
+        { DATAGRAM, 0, WANT_WRITE, POST_HAND_AUTH_ERROR },
+        { DATAGRAM_ACKED, 0, WANT_WRITE, POST_HAND_AUTH_ERROR },
+        { DATAGRAM, 0, SOCKET_ERROR_E, POST_HAND_AUTH_ERROR },
+        { DATAGRAM, 1, 0, 0 },
     #ifdef WOLFSSL_ASYNC_CRYPT
-        { 1, 0, WC_PENDING_E, WC_PENDING_E },
+        { DATAGRAM, 0, WC_PENDING_E, WC_PENDING_E },
     #endif
     #endif
     };
@@ -3141,9 +3143,10 @@ static void wb_post_handshake_cert_response(void)
     }
 #endif
     for (i = 0; i < XELEM_CNT(cases); i++) {
-        WOLFSSL* ssl = wolfSSL_new(cases[i].dtls ? dtlsCtx : wb_ctx_c);
+        int dtls = cases[i].transport != STREAM;
+        WOLFSSL* ssl = wolfSSL_new(dtls ? dtlsCtx : wb_ctx_c);
         byte msg[DTLS_HANDSHAKE_HEADER_SZ + sizeof(request)] = { 0 };
-        word32 idx = cases[i].dtls ? DTLS_HANDSHAKE_HEADER_SZ :
+        word32 idx = dtls ? DTLS_HANDSHAKE_HEADER_SZ :
             HANDSHAKE_HEADER_SZ;
         word32 totalSz = idx + sizeof(request);
         int ret;
@@ -3155,7 +3158,7 @@ static void wb_post_handshake_cert_response(void)
         }
         msg[0] = certificate_request;
         msg[3] = sizeof(request);
-        if (cases[i].dtls)
+        if (dtls)
             msg[DTLS_HANDSHAKE_HEADER_SZ - 1] = sizeof(request);
         XMEMCPY(msg + idx, request, sizeof(request));
         ssl->options.tls1_3 = 1;
@@ -3167,7 +3170,9 @@ static void wb_post_handshake_cert_response(void)
         ssl->options.postHandshakeAuth = 1;
         ssl->options.sentNotify = cases[i].closed;
     #ifdef WOLFSSL_DTLS13
-        ssl->options.dtlsStateful = cases[i].dtls;
+        ssl->options.dtlsStateful = dtls;
+        if (cases[i].transport == DATAGRAM_ACKED)
+            ssl->options.serverState = SERVER_FINISHED_ACKED;
     #endif
         wb_retry_error = cases[i].writeError;
         wb_retry_ssl = ssl;
@@ -3183,7 +3188,7 @@ static void wb_post_handshake_cert_response(void)
                     ssl->certReqCtx->len != 1 || ssl->certReqCtx->ctx != 0x5a ||
                     ssl->options.sendVerify != SEND_BLANK_CERT))
             #ifdef WOLFSSL_DTLS13
-                || (cases[i].dtls && !cases[i].closed &&
+                || (dtls && !cases[i].closed &&
                     ssl->options.serverState != SERVER_FINISHED_ACKED)
             #endif
                 ) {
