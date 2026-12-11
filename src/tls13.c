@@ -7614,9 +7614,12 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
         if (extEarlyData != NULL) {
             /* Check if accepting early data and first PSK.
              * RFC 9973: early_data is not compatible with
-             * cert_with_extern_psk, so skip key derivation in that case. */
+             * cert_with_extern_psk, so do not accept it in that case. */
             if (ssl->earlyData != no_early_data && first
                 && ssl->options.maxEarlyDataSz > 0
+                /* An HRR rejects 0-RTT. */
+                && ssl->options.serverState !=
+                                            SERVER_HELLO_RETRY_REQUEST_COMPLETE
     #ifdef HAVE_SESSION_TICKET
                 /* RFC 8446 section 8.2: freshly started servers should
                  * reject 0-RTT. Tickets minted before this ctx was created
@@ -7627,28 +7630,14 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
                 && !hasCertWithExternPsk
     #endif
     #if defined(HAVE_SESSION_TICKET) && !defined(NO_SESSION_CACHE)
-                /* RFC 8446 section 8: accept 0-RTT once per ticket. Consuming
-                 * the cache entry is what bounds the replay, so only accept
-                 * when the entry was really evicted. Best effort. */
+                /* RFC 8446 section 8: accept 0-RTT once per ticket. */
                 && ssl->options.ticketCacheHit
-                && wolfSSL_SSL_CTX_remove_session(ssl->ctx, ssl->session) == 1
     #endif
             ) {
                 extEarlyData->resp = 1;
     #if defined(HAVE_SESSION_TICKET) && !defined(NO_SESSION_CACHE)
                 WOLFSSL_MSG("Accepting early data for a cached ticket session");
     #endif
-
-                /* Derive early data decryption key. */
-                ret = DeriveTls13Keys(ssl, early_data_key, DECRYPT_SIDE_ONLY,
-                                                                             1);
-                if (ret != 0)
-                    return ret;
-                if ((ret = SetKeysSide(ssl, DECRYPT_SIDE_ONLY)) != 0)
-                    return ret;
-
-                ssl->keys.encryptionOn = 1;
-                ssl->earlyData = process_early_data;
             }
             else
                 extEarlyData->resp = 0;
@@ -7776,6 +7765,40 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
     WOLFSSL_LEAVE("CheckPreSharedKeys", ret);
 
     return 0;
+}
+
+static void ResetPskNegotiated(WOLFSSL* ssl)
+{
+    ssl->options.pskNegotiated = 0;
+    ssl->options.resuming = 0;
+    ssl->options.peerAuthGood = 0;
+    ssl->options.usingPSK_cipher = 0;
+    ssl->arrays->psk_keySz = 0;
+    ForceZero(ssl->arrays->psk_key, sizeof(ssl->arrays->psk_key));
+    ssl->arrays->client_identity[0] = '\0';
+#ifdef HAVE_SESSION_TICKET
+    /* Undo DoClientTicketFinalize(). */
+    ssl->session->haveAltSessionID = 0;
+    ForceZero(ssl->session->altSessionID,
+              sizeof(ssl->session->altSessionID));
+    ssl->session->peerAuthOk = 0;
+    ssl->session->isPSK = 0;
+#ifdef HAVE_EX_DATA
+    /* Drop the borrowed ex_data copy of the cached session. */
+    if (!ssl->session->ownExData) {
+        XMEMSET(&ssl->session->ex_data, 0, sizeof(ssl->session->ex_data));
+        ssl->session->ownExData = 1;
+    }
+#endif
+#ifndef NO_CERTS
+#ifdef SESSION_CERTS
+    wolfssl_local_ResetSessionCertChain(ssl);
+#endif
+#ifdef KEEP_PEER_CERT
+    FreePeerCert(ssl);
+#endif
+#endif /* !NO_CERTS */
+#endif /* HAVE_SESSION_TICKET */
 }
 #endif /* HAVE_SESSION_TICKET || !NO_PSK */
 
@@ -8233,6 +8256,9 @@ typedef struct Dch13Args {
     word32          idx;
     word32          begin;
     int             usingPSK;
+#if defined(WOLFSSL_EARLY_DATA) && defined(WOLFSSL_ASYNC_CRYPT)
+    byte            ticketEvicted;
+#endif
 } Dch13Args;
 
 static void FreeDch13Args(WOLFSSL* ssl, void* pArgs)
@@ -8736,6 +8762,9 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif
 #if (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
                                                     defined(HAVE_TLS_EXTENSIONS)
+    /* After an HRR, the first ClientHello's PSK is still set. Clear it. */
+    if (ssl->options.pskNegotiated)
+        ResetPskNegotiated(ssl);
     ret = CheckPreSharedKeys(ssl, input + args->begin, helloSz, ssl->clSuites,
         &args->usingPSK);
     if (ret != 0)
@@ -8818,6 +8847,16 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     }
 #endif
 
+    ssl->options.asyncState = TLS_ASYNC_VERIFY;
+    } /* case TLS_ASYNC_BUILD || TLS_ASYNC_DO */
+    FALL_THROUGH;
+
+    case TLS_ASYNC_VERIFY:
+    {
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(HAVE_SUPPORTED_CURVES)
+    TLSX* extension;
+#endif
+
     /* Verify the cipher suite is the same as what was chosen in HRR.
      * got_client_hello == 2 covers the stateful path.
      * cookieGood covers the stateless DTLS path. */
@@ -8833,18 +8872,11 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         ERROR_OUT(INVALID_PARAMETER, exit_dch);
     }
 
-    /* Advance state and proceed */
-    ssl->options.asyncState = TLS_ASYNC_VERIFY;
-    } /* case TLS_ASYNC_BUILD || TLS_ASYNC_DO */
-    FALL_THROUGH;
-
-    case TLS_ASYNC_VERIFY:
-    {
 #if defined(WOLFSSL_ASYNC_CRYPT) && defined(HAVE_SUPPORTED_CURVES)
     /* Check if the KeyShare calculations from the previous state are complete.
      * wolfSSL_AsyncPop advances ssl->options.asyncState so we may end up here
      * with a pending calculation. */
-    TLSX* extension = TLSX_Find(ssl->extensions, TLSX_KEY_SHARE);
+    extension = TLSX_Find(ssl->extensions, TLSX_KEY_SHARE);
     if (extension != NULL && extension->resp == 1) {
         KeyShareEntry* serverKSE = (KeyShareEntry*)extension->data;
         if (serverKSE != NULL &&
@@ -8921,9 +8953,6 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif /* !NO_CERTS */
     }
 
-    /* Advanced only after the derive: earlier would let the accept loop
-     * proceed on an unfinished early secret. */
-    ssl->options.clientState = CLIENT_HELLO_COMPLETE;
     break;
     } /* case TLS_ASYNC_FINALIZE */
     default:
@@ -8986,7 +9015,53 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         DtlsCIDOnExtensionsParsed(ssl);
 #endif /* WOLFSSL_DTLS_CID */
 
+#ifdef WOLFSSL_EARLY_DATA
+    /* Install the early data key unless the key share or cookie check is
+     * sending an HRR. */
+    if (ret == 0) {
+        TLSX* extEarlyData = TLSX_Find(ssl->extensions, TLSX_EARLY_DATA);
 
+        if (extEarlyData != NULL && extEarlyData->resp) {
+            if (ssl->options.serverState ==
+                                          SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
+                WOLFSSL_MSG("Rejecting early data: sending HelloRetryRequest");
+                extEarlyData->resp = 0;
+            }
+    #if defined(HAVE_SESSION_TICKET) && !defined(NO_SESSION_CACHE)
+            /* RFC 8446 section 8: 0-RTT is allowed only when the ticket's cache
+             * entry is evicted. */
+            else if (
+        #ifdef WOLFSSL_ASYNC_CRYPT
+                    /* An async replay re-enters here after the eviction. */
+                    !args->ticketEvicted &&
+        #endif
+                    wolfSSL_SSL_CTX_remove_session(ssl->ctx,
+                                                   ssl->session) != 1) {
+                WOLFSSL_MSG("Rejecting early data: ticket entry not evicted");
+                extEarlyData->resp = 0;
+            }
+    #endif
+            else {
+    #if defined(HAVE_SESSION_TICKET) && !defined(NO_SESSION_CACHE) && \
+        defined(WOLFSSL_ASYNC_CRYPT)
+                args->ticketEvicted = 1;
+    #endif
+                ret = DeriveTls13Keys(ssl, early_data_key, DECRYPT_SIDE_ONLY,
+                                                                             1);
+                if (ret == 0)
+                    ret = SetKeysSide(ssl, DECRYPT_SIDE_ONLY);
+                if (ret == 0) {
+                    ssl->keys.encryptionOn = 1;
+                    ssl->earlyData = process_early_data;
+                }
+            }
+        }
+    }
+#endif /* WOLFSSL_EARLY_DATA */
+
+    /* Advanced only after the derives. */
+    if (ret == 0)
+        ssl->options.clientState = CLIENT_HELLO_COMPLETE;
 
 exit_dch:
 
@@ -8994,7 +9069,6 @@ exit_dch:
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-        ssl->msgsReceived.got_client_hello = 0;
         return ret;
     }
 #endif
@@ -9008,11 +9082,6 @@ exit_dch:
     /* This ClientHello is done; a later one (HRR CH2, duplicate) must hash
      * itself afresh. */
     ssl->options.chHashInput = 0;
-    /* Replays skip the sanity check that re-sets got_client_hello; restore
-     * on completion (only from 0: an HRR second ClientHello counts to 2). */
-    if (ret == 0 && ssl->msgsReceived.got_client_hello == 0) {
-        ssl->msgsReceived.got_client_hello = 1;
-    }
 #endif
     WOLFSSL_END(WC_FUNC_CLIENT_HELLO_DO);
 
@@ -15599,13 +15668,7 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
                 return SIDE_ERROR;
             }
         #endif
-            /* A replay after a pend arrives with got_client_hello cleared
-             * (see exit_dch); a genuine duplicate arrives with it set. */
-            if (ssl->options.clientState >= CLIENT_HELLO_COMPLETE
-        #ifdef WOLFSSL_ASYNC_CRYPT
-                && ssl->msgsReceived.got_client_hello != 0
-        #endif
-                ) {
+            if (ssl->options.clientState >= CLIENT_HELLO_COMPLETE) {
                 WOLFSSL_MSG("ClientHello received out of order");
                 WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
                 return OUT_OF_ORDER_E;
@@ -16461,7 +16524,7 @@ int DoTls13HandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 #ifdef WOLFSSL_ASYNC_CRYPT
     /* A message being replayed after its own handler pended has already
      * passed its sanity check and advanced the got_* state on the first
-     * pass; the handler restores its cleared marker on completion. Consume
+     * pass; a handler that clears its marker restores it on completion. Consume
      * the one-shot marker here so only that replayed message skips the
      * check - messages dispatched after it (ssl->error may still read
      * WC_PENDING_E from a trailing key-schedule pend) are still checked. */
@@ -16470,8 +16533,8 @@ int DoTls13HandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 #endif
 
     /* Sanity check msg received. Skipped on a WC_PENDING_E resume (it
-     * would reject the replay against already-advanced state); handlers
-     * restore their cleared got_* markers on completion instead. */
+     * would reject the replay against already-advanced state); a handler
+     * that clears its got_* marker restores it on completion instead. */
     if (!skipSanity &&
             (ret = SanityCheckTls13MsgReceived(ssl, type)) != 0) {
         WOLFSSL_MSG("Sanity Check on handshake message type received failed");

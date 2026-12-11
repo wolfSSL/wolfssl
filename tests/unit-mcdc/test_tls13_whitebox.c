@@ -4140,11 +4140,11 @@ static void wb_init_ticket(InternalTicket* ticket, WOLFSSL* ssl)
 }
 
 #ifdef WB_TICKET_EARLY_DATA
-/* Only the first eligible PSK may supply 0-RTT keys. Losing the cache
- * entry at eviction also declines 0-RTT while allowing resumption. */
+/* Only the first eligible PSK may be accepted for 0-RTT. Accepting it
+ * neither evicts the cache entry nor installs the early data key. */
 static void wb_ticket_early_data(const byte* binder)
 {
-    enum { ELIGIBLE, DISABLED, ZERO_LIMIT, SECOND_ID, CACHE_MISS, CACHE_LOST,
+    enum { ELIGIBLE, DISABLED, ZERO_LIMIT, SECOND_ID, CACHE_MISS,
         DHE_SHARE, MISSING_SHARE, REQUIRE_DHE };
     int state;
 
@@ -4223,7 +4223,7 @@ static void wb_ticket_early_data(const byte* binder)
         ssl->options.onlyPskDheKe = (state == REQUIRE_DHE);
         wb_evict_session = ssl->session;
         wb_evict_calls = 0;
-        wb_evict_result = (state != CACHE_LOST);
+        wb_evict_result = 1;
         ret = TLSX_PreSharedKey_WriteBinders((PreSharedKey*)keys.data,
             hello + HANDSHAKE_HEADER_SZ, client_hello, &binderSz);
         if (ret == 0) {
@@ -4235,10 +4235,9 @@ static void wb_ticket_early_data(const byte* binder)
         if (ret != (state == REQUIRE_DHE ? PSK_KEY_ERROR : 0) ||
                 used != (state == DHE_SHARE ? 2 : 1) ||
                 !psk.chosen || unknown.chosen ||
-                wb_evict_calls != (acceptEarly || state == CACHE_LOST) ||
-                early.resp != acceptEarly ||
-                ssl->keys.encryptionOn != acceptEarly ||
-                (ssl->earlyData == process_early_data) != acceptEarly ||
+                wb_evict_calls != 0 || early.resp != acceptEarly ||
+                ssl->keys.encryptionOn ||
+                ssl->earlyData == process_early_data ||
                 (state == DHE_SHARE && ssl->namedGroup != keyShare.group)) {
             printf("  [wb] ticket early data row %d: result %d, PSK %d, "
                 "evictions %d, accepted %d\n", state, ret, used, wb_evict_calls,

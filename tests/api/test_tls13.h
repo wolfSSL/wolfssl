@@ -58,6 +58,7 @@ int test_tls13_early_data_group_write_retry(void);
 int test_tls13_same_ch(void);
 int test_tls13_hrr_different_cs(void);
 int test_tls13_ch2_different_cs(void);
+int test_tls13_ch2_different_cs_async(void);
 int test_tls13_hrr_server_suite(void);
 int test_tls13_sg_missing(void);
 int test_tls13_ks_missing(void);
@@ -114,6 +115,10 @@ int test_tls13_0rtt_ticket_ex_data_overlap(void);
 int test_tls13_early_data_bad_record_mac(void);
 int test_tls13_0rtt_fresh_start(void);
 int test_tls13_0rtt_fresh_start_check_args(void);
+int test_tls13_early_data_hrr(void);
+int test_tls13_early_data_hrr_cookie(void);
+int test_tls13_early_data_concurrent_replay(void);
+int test_tls13_hrr_declined_ticket_peer_cert(void);
 int test_tls13_corrupted_finished(void);
 int test_tls13_certificate_verify_bad_sigalgo(void);
 int test_tls13_peerauth_failsafe(void);
@@ -282,6 +287,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_same_ch),               \
     TEST_DECL_GROUP("tls13", test_tls13_hrr_different_cs),      \
     TEST_DECL_GROUP("tls13", test_tls13_ch2_different_cs),      \
+    TEST_DECL_GROUP("tls13", test_tls13_ch2_different_cs_async), \
     TEST_DECL_GROUP("tls13", test_tls13_hrr_server_suite),       \
     TEST_DECL_GROUP("tls13", test_tls13_sg_missing),            \
     TEST_DECL_GROUP("tls13", test_tls13_ks_missing),            \
@@ -337,6 +343,10 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_early_data_bad_record_mac), \
     TEST_DECL_GROUP("tls13", test_tls13_0rtt_fresh_start), \
     TEST_DECL_GROUP("tls13", test_tls13_0rtt_fresh_start_check_args), \
+    TEST_DECL_GROUP("tls13", test_tls13_early_data_hrr), \
+    TEST_DECL_GROUP("tls13", test_tls13_early_data_hrr_cookie), \
+    TEST_DECL_GROUP("tls13", test_tls13_early_data_concurrent_replay), \
+    TEST_DECL_GROUP("tls13", test_tls13_hrr_declined_ticket_peer_cert), \
     TEST_DECL_GROUP("tls13", test_tls13_unknown_ext_rejected),  \
     TEST_DECL_GROUP("tls13", test_tls13_hrr_recognized_ext_downgrade), \
     TEST_DECL_GROUP("tls13", test_tls13_corrupted_finished),     \

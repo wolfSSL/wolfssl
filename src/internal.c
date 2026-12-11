@@ -16097,7 +16097,7 @@ WC_MAYBE_UNUSED static void AddSessionCertToChain(WOLFSSL_X509_CHAIN* chain,
 
 #ifdef SESSION_CERTS
 /* Empty the session chain and drop the compatibility views built from it. */
-WC_MAYBE_UNUSED static void ResetSessionCertChain(WOLFSSL* ssl)
+void wolfssl_local_ResetSessionCertChain(WOLFSSL* ssl)
 {
     ssl->session->chain.count = 0;
 #ifdef WOLFSSL_ALT_CERT_CHAINS
@@ -20405,7 +20405,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             /* Replace any earlier or resumed chain; an empty post-handshake
              * answer keeps the one the handshake verified. */
             if (listSz > 0) {
-                ResetSessionCertChain(ssl);
+                wolfssl_local_ResetSessionCertChain(ssl);
             }
         #endif
 
@@ -21949,7 +21949,7 @@ static int DoCertificate(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     if (!IsHsSuspendErr(ssl->error))
 #endif
     {
-        ResetSessionCertChain(ssl);
+        wolfssl_local_ResetSessionCertChain(ssl);
     }
 #endif /* SESSION_CERTS */
 
@@ -37925,7 +37925,7 @@ static int IsTls13CipherSuite(byte first, byte second)
         ForceZero(session->masterSecret, SECRET_LEN);
         session->isSetup = 0;
     #ifdef SESSION_CERTS
-        ResetSessionCertChain(ssl);
+        wolfssl_local_ResetSessionCertChain(ssl);
     #endif
     #ifdef HAVE_SESSION_TICKET
         return SetSessionTicket(session, NULL, 0);
@@ -46789,7 +46789,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef SESSION_CERTS
         /* Drop the declined session's peer before the full handshake. */
         if (ret != 0)
-            ResetSessionCertChain(ssl);
+            wolfssl_local_ResetSessionCertChain(ssl);
 #endif /* SESSION_CERTS */
         return ret;
     }
@@ -47472,13 +47472,18 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
              * all the cipher material we need in `it` */
             WOLFSSL_MSG("Copying in session from passed in arg");
             (void)wolfSSL_DupSession(sess, ssl->session, 1);
+#ifdef HAVE_EX_DATA
+            /* The internal cache owns the ex_data here. */
+            if (sess->type == WOLFSSL_SESSION_TYPE_CACHE)
+                ssl->session->ownExData = 0;
+#endif
             /* Restore the fake ID */
             XMEMCPY(ssl->session->sessionID, bogusID, ID_LEN);
             ssl->session->sessionIDSz= bogusIDSz;
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA) && \
     !defined(NO_SESSION_CACHE)
-            /* A stateful ticket only resumes on a cache hit. RFC 8446 Sect. 8:
-             * CheckPreSharedKeys() accepts 0-RTT once, then evicts. */
+            /* A stateful ticket only resumes on a cache hit, so its entry is
+             * there to evict when 0-RTT is accepted (RFC 8446 Sect. 8). */
             ssl->options.ticketCacheHit = 1;
 #endif
         }
