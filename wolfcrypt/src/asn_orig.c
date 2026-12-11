@@ -577,6 +577,7 @@ exit_dc:
 
     if (ret == 0) {
         XMEMMOVE(input, input + inOutIdx, (size_t)length);
+        ForceZero(input + length, inOutIdx);
         ret = length;
     }
 
@@ -1913,6 +1914,12 @@ static int ParseDsaKey(const byte* source, word32* srcIdx, word32 maxIdx,
 static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
                        const byte* input, word32* inOutIdx, word32 maxIdx)
 {
+    static const byte emailOid[] = {
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x01
+    };
+    static const byte pilotOidBase[] = {
+        0x09, 0x92, 0x26, 0x89, 0x93, 0xf2, 0x2c, 0x64, 0x01
+    };
     int    length;  /* length of all distinguished names */
     int    dummy;
     int    ret;
@@ -2027,7 +2034,7 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
         XMEMCPY(joint, &input[srcIdx], sizeof(joint));
 
         /* v1 name types */
-        if (joint[0] == 0x55 && joint[1] == 0x04) {
+        if (oidSz == 3 && joint[0] == 0x55 && joint[1] == 0x04) {
             srcIdx += 3;
             id = joint[2];
             if (GetHeader(input, &b, &srcIdx, &strLen, maxIdx, 1) < 0) {
@@ -2370,7 +2377,8 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
         #endif /* WOLFSSL_CERT_EXT */
         }
     #ifdef WOLFSSL_CERT_EXT
-        else if ((srcIdx + ASN_JOI_PREFIX_SZ + 2 <= (word32)maxIdx) &&
+        else if ((oidSz == ASN_JOI_PREFIX_SZ + 1) &&
+                 (srcIdx + ASN_JOI_PREFIX_SZ + 2 <= (word32)maxIdx) &&
                  (0 == XMEMCMP(&input[srcIdx], ASN_JOI_PREFIX,
                                ASN_JOI_PREFIX_SZ)) &&
                  ((input[srcIdx+ASN_JOI_PREFIX_SZ] == ASN_JOI_C) ||
@@ -2436,16 +2444,35 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
             byte email = FALSE;
             byte pilot = FALSE;
 
-            if (joint[0] == 0x2a && joint[1] == 0x86) {  /* email id hdr 42.134.* */
+            /* emailAddress 1.2.840.113549.1.9.1 */
+            if (oidSz == (int)sizeof(emailOid) &&
+                    XMEMCMP(&input[srcIdx], emailOid, sizeof(emailOid)) == 0) {
                 id = ASN_EMAIL_NAME;
                 email = TRUE;
             }
 
-            if (joint[0] == 0x9  && joint[1] == 0x92) { /* uid id hdr 9.146.* */
+            /* pilot attribute type 0.9.2342.19200300.100.1.* */
+            if (oidSz == (int)sizeof(pilotOidBase) + 1 &&
+                    XMEMCMP(&input[srcIdx], pilotOidBase,
+                            sizeof(pilotOidBase)) == 0) {
                 /* last value of OID is the type of pilot attribute */
-                id    = input[srcIdx + (word32)oidSz - 1];
-                if (id == 0x01)
-                    id = ASN_USER_ID;
+                switch (input[srcIdx + (word32)oidSz - 1]) {
+                    case 1:
+                        id = ASN_USER_ID;
+                        break;
+                    case 3:
+                        id = ASN_RFC822_MAILBOX;
+                        break;
+                    case 5:
+                        id = ASN_FAVOURITE_DRINK;
+                        break;
+                    case 25:
+                        id = ASN_DOMAIN_COMPONENT;
+                        break;
+                    default:
+                        id = 0;
+                        break;
+                }
                 pilot = TRUE;
             }
 
@@ -2531,15 +2558,6 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
                         defined(OPENSSL_EXTRA_X509_SMALL)) \
                         && !defined(WOLFCRYPT_ONLY)
                         nid = WC_NID_favouriteDrink;
-                    #endif /* OPENSSL_EXTRA */
-                        break;
-                    case ASN_CONTENT_TYPE:
-                        copy = WOLFSSL_CONTENT_TYPE;
-                        copyLen = sizeof(WOLFSSL_CONTENT_TYPE) - 1;
-                    #if (defined(OPENSSL_EXTRA) || \
-                        defined(OPENSSL_EXTRA_X509_SMALL)) \
-                        && !defined(WOLFCRYPT_ONLY)
-                        nid = WC_NID_pkcs9_contentType;
                     #endif /* OPENSSL_EXTRA */
                         break;
                     default:

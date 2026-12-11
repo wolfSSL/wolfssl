@@ -564,3 +564,275 @@ int test_wolfSSL_OBJ_find_sigid_algs(void)
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
     return EXPECT_RESULT();
 }
+
+/* Each OBJECT IDENTIFIER encoding must give its own dotted text: an arc that
+ * overflows 32 bits, a non-minimal arc and an unterminated arc are refused
+ * rather than decoded to the text of another OID. */
+int test_wolfSSL_OBJ_obj2txt_non_canonical(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_ASN)
+    /* 2.5.29.19 (basicConstraints) */
+    static const byte bc[] = { 0x06, 0x03, 0x55, 0x1d, 0x13 };
+    /* 2.5.29.4294967295 - largest arc that fits */
+    static const byte maxArc[] = {
+        0x06, 0x07, 0x55, 0x1d, 0x8f, 0xff, 0xff, 0xff, 0x7f
+    };
+    /* 2.5.29.4294967315 - wraps to 19 in 32 bits */
+    static const byte overflow[] = {
+        0x06, 0x07, 0x55, 0x1d, 0x90, 0x80, 0x80, 0x80, 0x13
+    };
+    /* 2.5.29.19 with a leading 0x80 octet */
+    static const byte padded[] = { 0x06, 0x04, 0x55, 0x1d, 0x80, 0x13 };
+    /* 2.5.29.19 followed by an unterminated arc */
+    static const byte unterminated[] = {
+        0x06, 0x04, 0x55, 0x1d, 0x13, 0x81
+    };
+    /* 1.2 followed by sixteen .127 arcs: 67 characters of text */
+    static const byte longText[] = {
+        0x06, 0x11, 0x2a, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+        0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f
+    };
+    /* 1.3.6.1.5.5.7.3.1.1 - serverAuth with one more arc */
+    static const byte saChild[] = {
+        0x06, 0x09, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01, 0x01
+    };
+    const byte* bad[3];
+    word32 badSz[3];
+    char buf[80];
+    ASN1_OBJECT* obj = NULL;
+    const unsigned char* p;
+    int i;
+
+    p = bc;
+    ExpectNotNull(obj = d2i_ASN1_OBJECT(NULL, &p, (long)sizeof(bc)));
+    ExpectIntEQ(OBJ_obj2txt(buf, (int)sizeof(buf), obj, 1), 9);
+    ExpectStrEQ(buf, "2.5.29.19");
+    ASN1_OBJECT_free(obj);
+    obj = NULL;
+
+    p = maxArc;
+    ExpectNotNull(obj = d2i_ASN1_OBJECT(NULL, &p, (long)sizeof(maxArc)));
+    ExpectIntEQ(OBJ_obj2txt(buf, (int)sizeof(buf), obj, 1), 17);
+    ExpectStrEQ(buf, "2.5.29.4294967295");
+    ASN1_OBJECT_free(obj);
+    obj = NULL;
+
+    bad[0] = overflow;     badSz[0] = (word32)sizeof(overflow);
+    bad[1] = padded;       badSz[1] = (word32)sizeof(padded);
+    bad[2] = unterminated; badSz[2] = (word32)sizeof(unterminated);
+    for (i = 0; i < 3; i++) {
+        p = bad[i];
+        obj = d2i_ASN1_OBJECT(NULL, &p, (long)badSz[i]);
+        if (obj != NULL) {
+            ExpectIntLE(OBJ_obj2txt(buf, (int)sizeof(buf), obj, 1), 0);
+            ASN1_OBJECT_free(obj);
+            obj = NULL;
+        }
+    }
+
+    /* Text and NUL that exactly fit. One byte less truncates the copy but
+     * returns the whole length, so the caller can tell. */
+    p = bc;
+    ExpectNotNull(obj = d2i_ASN1_OBJECT(NULL, &p, (long)sizeof(bc)));
+    ExpectIntEQ(OBJ_obj2txt(buf, 10, obj, 1), 9);
+    ExpectStrEQ(buf, "2.5.29.19");
+    ExpectIntEQ(OBJ_obj2txt(buf, 9, obj, 1), 9);
+    ExpectStrEQ(buf, "2.5.29.1");
+    ASN1_OBJECT_free(obj);
+    obj = NULL;
+
+    /* Text longer than MAX_OID_STRING_SZ. */
+    p = longText;
+    ExpectNotNull(obj = d2i_ASN1_OBJECT(NULL, &p, (long)sizeof(longText)));
+    ExpectIntEQ(OBJ_obj2txt(buf, (int)sizeof(buf), obj, 1), 67);
+    ExpectIntEQ((int)XSTRLEN(buf), 67);
+    ExpectIntEQ(XSTRNCMP(buf, "1.2.127.127.", 12), 0);
+    ExpectIntEQ(OBJ_obj2txt(buf, 20, obj, 1), 67);
+    ExpectIntEQ((int)XSTRLEN(buf), 19);
+    ASN1_OBJECT_free(obj);
+    obj = NULL;
+
+    /* A truncated numeric string is not looked up as a name. */
+    p = saChild;
+    ExpectNotNull(obj = d2i_ASN1_OBJECT(NULL, &p, (long)sizeof(saChild)));
+    ExpectIntEQ(OBJ_obj2txt(buf, 18, obj, 0), 17);
+    ExpectStrEQ(buf, "1.3.6.1.5.5.7.3.1");
+    ExpectIntEQ(OBJ_obj2txt(buf, (int)sizeof(buf), obj, 0), 19);
+    ExpectStrEQ(buf, "1.3.6.1.5.5.7.3.1.1");
+    ASN1_OBJECT_free(obj);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The first subidentifier holds the first two arcs and may be more than one
+ * byte long. */
+int test_wolfSSL_OBJ_obj2txt_first_arcs(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_ASN)
+    static const struct {
+        byte oid[8];
+        word32 oidSz;
+        const char* text;   /* NULL when the encoding is invalid */
+    } vec[] = {
+        { { 0x2a }, 1, "1.2" },
+        { { 0x77 }, 1, "2.39" },
+        { { 0x81, 0x00, 0x01 }, 3, "2.48.1" },
+        { { 0x81, 0x34, 0x04, 0x06 }, 4, "2.100.4.6" },
+        { { 0x81, 0x80, 0x01, 0x05 }, 4, "2.16305.5" },
+        { { 0x8f, 0xff, 0xff, 0xff, 0x7f, 0x01 }, 6, "2.4294967215.1" },
+        { { 0x90, 0x80, 0x80, 0x80, 0x00, 0x01 }, 6, NULL },
+        { { 0x80, 0x2a, 0x01 }, 3, NULL },
+        { { 0x81, 0x81 }, 2, NULL }
+    };
+    char buf[80];
+    ASN1_OBJECT* obj = NULL;
+    const unsigned char* p;
+    size_t i;
+#if defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_CERT_GEN)
+    unsigned char der[10];
+    unsigned char* pDer;
+#endif
+
+    for (i = 0; i < sizeof(vec) / sizeof(vec[0]); i++) {
+        p = vec[i].oid;
+        ExpectNotNull(obj = c2i_ASN1_OBJECT(NULL, &p, (long)vec[i].oidSz));
+        if (vec[i].text != NULL) {
+            ExpectIntEQ(OBJ_obj2txt(buf, (int)sizeof(buf), obj, 1),
+                (int)XSTRLEN(vec[i].text));
+            ExpectStrEQ(buf, vec[i].text);
+        }
+        else {
+            ExpectIntLE(OBJ_obj2txt(buf, (int)sizeof(buf), obj, 1), 0);
+        }
+        ASN1_OBJECT_free(obj);
+        obj = NULL;
+
+#if defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_CERT_GEN)
+        /* atoi() can't portably read an arc above INT_MAX */
+        if ((vec[i].text != NULL) && (vec[i].oid[0] < 0x8f)) {
+            pDer = der;
+            ExpectNotNull(obj = OBJ_txt2obj(vec[i].text, 1));
+            ExpectIntEQ(i2d_ASN1_OBJECT(obj, &pDer), (int)vec[i].oidSz + 2);
+            ExpectIntEQ(XMEMCMP(der + 2, vec[i].oid, vec[i].oidSz), 0);
+            ASN1_OBJECT_free(obj);
+            obj = NULL;
+        }
+#endif
+    }
+#if defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_CERT_GEN)
+    ExpectNull(OBJ_txt2obj("0.40.1", 1));
+    ExpectNull(OBJ_txt2obj("1.40.1", 1));
+    ExpectNull(OBJ_txt2obj("3.1.1", 1));
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_ASN) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY) && \
+    !defined(XMALLOC_USER) && !defined(XMALLOC_OVERRIDE) && \
+    !defined(HAVE_IO_POOL) && !defined(WOLFSSL_TELIT_M2MB) && \
+    !defined(WOLFSSL_CHECK_MEM_ZERO) && !defined(WOLFSSL_MEMORY_LOG)
+#define TEST_OBJ2TXT_NO_MALLOC
+
+static void* obj2txtFailMalloc(size_t size)
+{
+    (void)size;
+    return NULL;
+}
+#endif
+
+/* Numeric text that fits the caller's buffer, or the internal one, is
+ * decoded without allocating. */
+int test_wolfSSL_OBJ_obj2txt_no_malloc(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_OBJ2TXT_NO_MALLOC) && defined(USE_WOLFSSL_MEMORY)
+    /* 1.3 followed by nineteen .1 arcs: 41 characters of text */
+    static const byte oid[] = {
+        0x06, 0x14, 0x2b, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01
+    };
+    char buf[42];
+    ASN1_OBJECT* obj = NULL;
+    const unsigned char* p = oid;
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int swapped = 0;
+    int full = 0;
+    int truncated = 0;
+
+    ExpectNotNull(obj = d2i_ASN1_OBJECT(NULL, &p, (long)sizeof(oid)));
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_SetAllocators(obj2txtFailMalloc, prevF, prevR),
+            0);
+        swapped = EXPECT_SUCCESS();
+    }
+    if (swapped) {
+        full = OBJ_obj2txt(buf, (int)sizeof(buf), obj, 1);
+        truncated = OBJ_obj2txt(buf, (int)sizeof(buf) - 1, obj, 1);
+        (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+    }
+    ExpectIntEQ(full, 41);
+    ExpectIntEQ(truncated, 41);
+    ExpectIntEQ((int)XSTRLEN(buf), 40);
+    ASN1_OBJECT_free(obj);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* An extension whose OID has no text form is not added as a custom
+ * extension with an unset OID string. */
+int test_wolfSSL_X509_add_ext_custom_bad_oid(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_ASN) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_CUSTOM_OID)
+    /* 2.5.29 followed by an unterminated arc */
+    static const byte badOid[] = { 0x55, 0x1d, 0x81 };
+    /* 1.2 followed by sixteen .127 arcs: too long for the stored text */
+    static const byte longOid[] = {
+        0x2a, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+        0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f
+    };
+    static const byte val[] = { 0x05, 0x00 };
+    const unsigned char* p = badOid;
+    WOLFSSL_ASN1_OBJECT* obj = NULL;
+    WOLFSSL_ASN1_STRING* data = NULL;
+    WOLFSSL_X509_EXTENSION* ext = NULL;
+    WOLFSSL_X509* x509 = NULL;
+
+    ExpectNotNull(obj = wolfSSL_c2i_ASN1_OBJECT(NULL, &p,
+        (long)sizeof(badOid)));
+    ExpectNotNull(data = wolfSSL_ASN1_STRING_new());
+    ExpectIntEQ(wolfSSL_ASN1_STRING_set(data, val, (int)sizeof(val)),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(ext = wolfSSL_X509_EXTENSION_create_by_OBJ(NULL, obj, 0,
+        data));
+    ExpectNotNull(x509 = wolfSSL_X509_new());
+
+    ExpectIntEQ(wolfSSL_X509_add_ext(x509, ext, -1), WOLFSSL_FAILURE);
+    wolfSSL_X509_EXTENSION_free(ext);
+    ext = NULL;
+    wolfSSL_ASN1_OBJECT_free(obj);
+    obj = NULL;
+
+    p = longOid;
+    ExpectNotNull(obj = wolfSSL_c2i_ASN1_OBJECT(NULL, &p,
+        (long)sizeof(longOid)));
+    ExpectNotNull(ext = wolfSSL_X509_EXTENSION_create_by_OBJ(NULL, obj, 0,
+        data));
+    ExpectIntEQ(wolfSSL_X509_add_ext(x509, ext, -1), WOLFSSL_FAILURE);
+
+    wolfSSL_X509_free(x509);
+    wolfSSL_X509_EXTENSION_free(ext);
+    wolfSSL_ASN1_STRING_free(data);
+    wolfSSL_ASN1_OBJECT_free(obj);
+#endif
+    return EXPECT_RESULT();
+}

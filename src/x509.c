@@ -1346,6 +1346,7 @@ static int wolfssl_x509_add_custom_ext(WOLFSSL_X509 *x509,
     char *oid = NULL;
     byte *val = NULL;
     int err = 0;
+    int oidSz;
 
     if ((ext->obj == NULL) || (ext->value.length == 0) ||
         (ext->value.data == NULL)) {
@@ -1371,7 +1372,9 @@ static int wolfssl_x509_add_custom_ext(WOLFSSL_X509 *x509,
 
     if (err == 0) {
         XMEMCPY(val, ext->value.data, ext->value.length);
-        if (wolfSSL_OBJ_obj2txt(oid, MAX_OID_STRING_SZ, ext->obj, 1) < 0) {
+        oidSz = wolfSSL_OBJ_obj2txt(oid, MAX_OID_STRING_SZ, ext->obj, 1);
+        /* Text that did not fit is truncated and may name another OID. */
+        if ((oidSz <= 0) || (oidSz >= MAX_OID_STRING_SZ)) {
             err = 1;
         }
     }

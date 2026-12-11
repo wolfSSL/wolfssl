@@ -32,6 +32,10 @@ int test_wolfSSL_OBJ_txt2obj(void);
 int test_wolfSSL_OBJ_ln(void);
 int test_wolfSSL_OBJ_sn(void);
 int test_wolfSSL_OBJ_find_sigid_algs(void);
+int test_wolfSSL_OBJ_obj2txt_non_canonical(void);
+int test_wolfSSL_OBJ_obj2txt_first_arcs(void);
+int test_wolfSSL_OBJ_obj2txt_no_malloc(void);
+int test_wolfSSL_X509_add_ext_custom_bad_oid(void);
 
 #define TEST_OSSL_OBJ_DECLS                                 \
     TEST_DECL_GROUP("ossl_obj", test_OBJ_NAME_do_all),      \
@@ -41,7 +45,11 @@ int test_wolfSSL_OBJ_find_sigid_algs(void);
     TEST_DECL_GROUP("ossl_obj", test_wolfSSL_OBJ_txt2obj),  \
     TEST_DECL_GROUP("ossl_obj", test_wolfSSL_OBJ_ln),       \
     TEST_DECL_GROUP("ossl_obj", test_wolfSSL_OBJ_sn),       \
-    TEST_DECL_GROUP("ossl_obj", test_wolfSSL_OBJ_find_sigid_algs)
+    TEST_DECL_GROUP("ossl_obj", test_wolfSSL_OBJ_find_sigid_algs), \
+    TEST_DECL_GROUP("ossl_obj", test_wolfSSL_OBJ_obj2txt_non_canonical), \
+    TEST_DECL_GROUP("ossl_obj", test_wolfSSL_OBJ_obj2txt_first_arcs), \
+    TEST_DECL_GROUP("ossl_obj", test_wolfSSL_OBJ_obj2txt_no_malloc), \
+    TEST_DECL_GROUP("ossl_obj", test_wolfSSL_X509_add_ext_custom_bad_oid)
 
 #endif /* WOLFCRYPT_TEST_OSSL_OBJ_H */
 
