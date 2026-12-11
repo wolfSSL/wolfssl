@@ -1673,7 +1673,8 @@ static void wb_decode_name_constraints(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS;
 
 /* ------------------------------------------------------------------------- *
  * Section 16: DecodePolicyOID() (global function).
- *   :21240  out==NULL || in==NULL || outSz<4 || inSz<2
+ *   :21240  in==NULL || (out!=NULL && outSz<4) || inSz<1; out==NULL only
+ *           asks for the length
  *   :21272  w<0 || (word32)w>outSz-outIdx     (output-buffer overflow guard)
  * ------------------------------------------------------------------------- */
 static void wb_decode_policy_oid(void)
@@ -1684,14 +1685,14 @@ static void wb_decode_policy_oid(void)
     static const byte oidBytes[] = { 0x55, 0x1D, 0x20, 0x00 };
 
     WB_NOTE("DecodePolicyOID(): bad-args OR [:21240]");
-    WB_CHECK(DecodePolicyOID(NULL, sizeof(out), oidBytes, sizeof(oidBytes))
-                == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "out==NULL");
+    WB_CHECK(DecodePolicyOID(NULL, 0, oidBytes, sizeof(oidBytes)) == 11,
+            "out==NULL (length only)");
     WB_CHECK(DecodePolicyOID(out, sizeof(out), NULL, sizeof(oidBytes))
                 == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "in==NULL");
     WB_CHECK(DecodePolicyOID(out, 3, oidBytes, sizeof(oidBytes))
                 == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "outSz<4");
-    WB_CHECK(DecodePolicyOID(out, sizeof(out), oidBytes, 1)
-                == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "inSz<2");
+    WB_CHECK(DecodePolicyOID(out, sizeof(out), oidBytes, 0)
+                == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "inSz<1");
     ret = DecodePolicyOID(out, sizeof(out), oidBytes, sizeof(oidBytes));
     WB_CHECK(ret > 0 && strcmp(out, "2.5.29.32.0") == 0,
             "all args valid (all 4 operands false)");
@@ -1704,7 +1705,8 @@ static void wb_decode_policy_oid(void)
          * the ".29" segment fits exactly (XSNPRINTF returns 3, remaining is
          * 3) and outIdx then equals outSz, so the loop exits on its own
          * condition and the overflow guard is never true -- that row only
-         * supplies the guard's FALSE side.
+         * supplies the guard's FALSE side. The text is then incomplete, so
+         * BUFFER_E is still returned.
          *
          * outSz == 5 is the size that trips it: "2.5" leaves 2 bytes, the
          * ".29" segment needs 3, XSNPRINTF returns 3 > 2 and the guard's
@@ -1718,7 +1720,8 @@ static void wb_decode_policy_oid(void)
 
         ret = DecodePolicyOID(tiny6, sizeof(tiny6), oidBytes,
                 sizeof(oidBytes));
-        WB_CHECK(ret > 0, ":21326 2nd operand false (segment fits exactly)");
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E),
+                ":21326 2nd operand false (segment fits exactly)");
 
         ret = DecodePolicyOID(tiny5, sizeof(tiny5), oidBytes,
                 sizeof(oidBytes));

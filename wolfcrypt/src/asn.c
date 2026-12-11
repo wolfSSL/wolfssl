@@ -9783,7 +9783,9 @@ int ToTraditionalInline(const byte* input, word32* inOutIdx, word32 sz)
 int ToTraditional_ex(byte* input, word32 sz, word32* algId)
 {
     word32 inOutIdx = 0;
+    word32 endIdx = 0;
     int    length;
+    int    seqLen;
 
     if (input == NULL)
         return BAD_FUNC_ARG;
@@ -9795,7 +9797,16 @@ int ToTraditional_ex(byte* input, word32 sz, word32* algId)
     if ((word32)length + inOutIdx > sz)
         return BUFFER_E;
 
+    if (GetSequence(input, &endIdx, &seqLen, sz) < 0)
+        return ASN_PARSE_E;
+    endIdx += (word32)seqLen;
+    if ((word32)length + inOutIdx > endIdx)
+        return ASN_PARSE_E;
+
     XMEMMOVE(input, input + inOutIdx, (size_t)length);
+    /* Wipe the rest of the PKCS #8 object, attributes after the key included,
+     * but not what follows it. */
+    ForceZero(input + length, endIdx - (word32)length);
 
     return length;
 }
@@ -11413,6 +11424,7 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
     int ret;
     int length;
     word32 inOutIdx = 0;
+    word32 usedSz = 0;
 
     if (input == NULL || password == NULL) {
         return BAD_FUNC_ARG;
@@ -11426,6 +11438,7 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
                 passwordSz);
         if (ret > 0) {
             XMEMMOVE(input, input + inOutIdx, (size_t)ret);
+            usedSz = inOutIdx + (word32)ret;
         }
     }
 
@@ -11440,6 +11453,10 @@ int wc_DecryptPKCS8Key(byte* input, word32 sz, const char* password,
         else {
             ret = (int)inOutIdx + length;
         }
+    }
+    if (ret > 0) {
+        /* Wipe the padding and what the move left behind. */
+        ForceZero(input + ret, usedSz - (word32)ret);
     }
 
     return ret;
@@ -11692,6 +11709,7 @@ int DecryptContent(byte* input, word32 sz, const char* password, int passwordSz)
     if (ret == 0) {
         /* Copy the decrypted key into the input (inline). */
         XMEMMOVE(input, key, keySz);
+        ForceZero(input + keySz, (word32)(key - input));
         ret = (int)keySz;
     }
 
@@ -23395,61 +23413,80 @@ static int DecodeNameConstraints(const byte* input, word32 sz,
     defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
 
 /* Decode ITU-T X.690 OID format to a string representation
- * return string length */
+ * return string length. With out NULL, only the length is returned. */
 int DecodePolicyOID(char *out, word32 outSz, const byte *in, word32 inSz)
 {
     word32 val, inIdx = 0, outIdx = 0;
     int w = 0;
     int cnt = 0;
-    char arc[12];
+    int first = 1;
+    char arc[16];
 
-    if (out == NULL || in == NULL || outSz < 4 || inSz < 2)
+    if (in == NULL || (out != NULL && outSz < 4) || inSz < 1)
         return BAD_FUNC_ARG;
     if (inSz >= ASN_LONG_LENGTH)
         return BAD_FUNC_ARG;
 
-    /* The first byte expands into b/40 dot b%40. */
-    val = in[inIdx++];
-
-    w = XSNPRINTF(arc, sizeof(arc), "%u.%u", val / 40, val % 40);
-    if (w < 0 || (word32)w > outSz) {
-        w = BUFFER_E;
-        goto exit;
-    }
-    XMEMCPY(out, arc, (size_t)w);
-    outIdx += (word32)w;
     val = 0;
 
-    while ((inIdx < inSz) && (outIdx < outSz)) {
+    while ((inIdx < inSz) && (out == NULL || outIdx < outSz)) {
         /* extract the next OID digit from in to val */
         /* first bit is used to set if value is coded on 1 or multiple bytes */
         if (in[inIdx] & 0x80) {
-            if (cnt == 4) {
+            /* Leading 0x80 is not minimal (X.690 8.19.2). */
+            if ((cnt == 4) || ((cnt == 0) && (in[inIdx] == 0x80))) {
                 w = ASN_OBJECT_ID_E;
                 goto exit;
             }
             val += in[inIdx] & 0x7F;
+            if (val > (WOLFSSL_MAX_32BIT >> 7)) {
+                w = ASN_OBJECT_ID_E;
+                goto exit;
+            }
             val <<= 7;
             cnt++;
         }
         else {
             /* write val as text into out */
             val += in[inIdx];
-            w = XSNPRINTF(arc, sizeof(arc), ".%u", val);
-            if (w < 0 || (word32)w > outSz - outIdx) {
+            if (first) {
+                /* The first subidentifier holds the first two arcs, of which
+                 * the first is at most 2. */
+                word32 root = (val < 80) ? (val / 40) : 2;
+
+                w = XSNPRINTF(arc, sizeof(arc), "%u.%u", root,
+                    val - (root * 40));
+                first = 0;
+            }
+            else {
+                w = XSNPRINTF(arc, sizeof(arc), ".%u", val);
+            }
+            if (w < 0 || (out != NULL && (word32)w > outSz - outIdx)) {
                 w = BUFFER_E;
                 goto exit;
             }
-            XMEMCPY(out + outIdx, arc, (size_t)w);
+            if (out != NULL) {
+                XMEMCPY(out + outIdx, arc, (size_t)w);
+            }
             outIdx += (word32)w;
             val = 0;
             cnt = 0;
         }
         inIdx++;
     }
-    if (outIdx == outSz)
-        outIdx--;
-    out[outIdx] = 0;
+    /* Last arc not terminated. */
+    if (cnt != 0) {
+        w = ASN_OBJECT_ID_E;
+        goto exit;
+    }
+    /* Truncated text could name another OID. */
+    if ((inIdx < inSz) || (out != NULL && outIdx == outSz)) {
+        w = BUFFER_E;
+        goto exit;
+    }
+    if (out != NULL) {
+        out[outIdx] = 0;
+    }
 
     w = (int)outIdx;
 
@@ -25332,6 +25369,14 @@ static int DecodeCertReqAttrValue(DecodedCert* cert, int* criticalExt,
          * PKCS#9: RFC 2985, 5.4.2 - Extension request
          */
         case EXTENSION_REQUEST_OID:
+            /* Single-valued attribute (RFC 2985, 5.4.2): a second one would
+             * be merged into the decoded fields while only it is referenced.
+             */
+            if (cert->extensions != NULL) {
+                WOLFSSL_MSG("Repeated extensionRequest attribute");
+                ret = ASN_PARSE_E;
+                break;
+            }
             /* Store references to all extensions. */
             cert->extensions    = input;
             cert->extensionsSz  = (int)maxIdx;
@@ -26803,6 +26848,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                         cert->srcIdx += (word32)len;
                         break;
                     case EXTENSION_REQUEST_OID:
+                        if (cert->extensions != NULL) {
+                            WOLFSSL_MSG("Repeated extensionRequest attribute");
+                            WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
+                            return ASN_PARSE_E;
+                        }
                         /* save extensions */
                         cert->extensions    = &cert->source[cert->srcIdx];
                         cert->extensionsSz  = len;
@@ -27882,8 +27932,34 @@ int ShareDer(DerBuffer** pDer, DerBuffer* src)
     return ret;
 }
 
+/* Whether a DER buffer of this type only ever holds public data. */
+static int DerTypeIsPublic(int type)
+{
+    switch (type) {
+        case CERT_TYPE:
+        case CA_TYPE:
+        case CHAIN_CERT_TYPE:
+        case TRUSTED_PEER_TYPE:
+        case TRUSTED_CERT_TYPE:
+        case ACERT_TYPE:
+        case CERTREQ_TYPE:
+        case CRL_TYPE:
+        case PKCS7_TYPE:
+        case PUBLICKEY_TYPE:
+        case RSA_PUBLICKEY_TYPE:
+        case ECC_PUBLICKEY_TYPE:
+        case DH_PARAM_TYPE:
+        case DSA_PARAM_TYPE:
+        case X942_PARAM_TYPE:
+        case ECC_PARAM_TYPE:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 /* Gives up *pDer and sets it to NULL. The buffer is freed, and zeroed first if
- * "zero" is set or it is a private key, when this was its last holder. */
+ * "zero" is set or it may hold a private key, when this was its last holder. */
 static void FreeDerEx(DerBuffer** pDer, int zero)
 {
     if (pDer && *pDer) {
@@ -27902,9 +27978,8 @@ static void FreeDerEx(DerBuffer** pDer, int zero)
         wolfSSL_RefFree(&der->ref);
     #endif
 
-        /* ForceZero private keys */
-        if ((zero || (der->type == PRIVATEKEY_TYPE) ||
-             (der->type == ALT_PRIVATEKEY_TYPE)) && der->buffer != NULL) {
+        /* ForceZero anything that may hold a private key. */
+        if ((zero || !DerTypeIsPublic(der->type)) && der->buffer != NULL) {
             ForceZero(der->buffer, der->length);
         }
         der->buffer = NULL;
@@ -35622,7 +35697,7 @@ int wc_SetDatesBuffer(Cert* cert, const byte* der, int derSz)
 /* Encode OID string representation to ITU-T X.690 format */
 int EncodePolicyOID(byte *out, word32 *outSz, const char *in, void* heap)
 {
-    word32 idx = 0, nb_val;
+    word32 idx = 0, nb_val, root = 0;
     char *token, *str, *ptr;
     word32 len;
     /* NULL when str is the stack buffer, so XFREE below is then a no-op */
@@ -35664,26 +35739,22 @@ int EncodePolicyOID(byte *out, word32 *outSz, const char *in, void* heap)
                 return ASN_OBJECT_ID_E;
             }
 
-            out[idx] = (byte)(40 * val);
-        }
-        else if (nb_val == 1) {
-            if (val > 127) {
-                XFREE(strAlloc, heap, DYNAMIC_TYPE_TMP_BUFFER);
-                return ASN_OBJECT_ID_E;
-            }
-
-            if (idx > *outSz) {
-                XFREE(strAlloc, heap, DYNAMIC_TYPE_TMP_BUFFER);
-                return BUFFER_E;
-            }
-
-            out[idx] = (byte)(out[idx] + val);
-            ++idx;
+            root = val;
         }
         else {
             word32  tb = 0;
             int     i = 0;
             byte    oid[MAX_OID_SZ];
+
+            if (nb_val == 1) {
+                /* The first subidentifier holds the first two arcs. */
+                if ((root < 2 && val > 39) ||
+                        val > WOLFSSL_MAX_32BIT - (root * 40)) {
+                    XFREE(strAlloc, heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    return ASN_OBJECT_ID_E;
+                }
+                val += root * 40;
+            }
 
             while (val >= 128) {
                 word32 x = val % 128;
