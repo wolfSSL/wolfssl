@@ -1478,15 +1478,32 @@ int test_wc_Eccsi_VerifyHashPvt(void)
     ExpectIntEQ(wc_SetEccsiHash(&ver, hashB, hashSz), 0);
     verified = 1;
     ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
-        (word32)sizeof(msg), sigB, sigBSz, &verified), 0);
+        (word32)sizeof(msg), sigB, sigBSz, &verified),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectIntEQ(verified, 0);
     /* Nor does setting only the start of the first. */
     ExpectIntEQ(wc_SetEccsiHash(&ver, hashA, (byte)(hashSz - 1)), 0);
     verified = 1;
     ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
-        (word32)sizeof(msg), sigA, sigASz, &verified), 0);
+        (word32)sizeof(msg), sigA, sigASz, &verified),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectIntEQ(verified, 0);
     ExpectIntEQ(wc_SetEccsiHash(&ver, hashA, hashSz), 0);
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified), 0);
+    ExpectIntEQ(verified, 1);
+
+    /* Only the hash calculated last keeps its PVT. */
+    ExpectIntEQ(wc_HashEccsiId(&ver, WC_HASH_TYPE_SHA256, (byte*)mailB,
+        (word32)XSTRLEN(mailB), pvtB, hashB, &hashSz), 0);
+    ExpectIntEQ(wc_SetEccsiHash(&ver, hashA, hashSz), 0);
+    verified = 1;
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verified, 0);
+    ExpectIntEQ(wc_HashEccsiId(&ver, WC_HASH_TYPE_SHA256, (byte*)mailA,
+        (word32)XSTRLEN(mailA), pvtA, hashA, &hashSz), 0);
     ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
         (word32)sizeof(msg), sigA, sigASz, &verified), 0);
     ExpectIntEQ(verified, 1);
