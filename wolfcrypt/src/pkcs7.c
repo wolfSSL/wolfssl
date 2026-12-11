@@ -7849,6 +7849,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     word32 callerContentSz = 0;
     byte   contentMismatch = 0; /* eContent does not match caller content */
 #endif
+    int indefEndCnt = 0; /* enclosing indefinite wrappers to terminate */
     word32 msgEnd = 0; /* end of the innermost definite-length item, 0 = none */
     byte* callerContent = NULL;
     byte  restoreContent = 1;
@@ -8058,11 +8059,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                         NO_USER_CHECK) < 0)
                 ret = ASN_PARSE_E;
             if (ret == 0) {
-            #ifndef NO_PKCS7_STREAM
                 /* only an indefinite length has end of contents octets */
-                if (length == 0 && pkiMsg[idx - 1] == ASN_INDEF_LENGTH)
+                if (length == 0 && pkiMsg[idx - 1] == ASN_INDEF_LENGTH) {
+                #ifndef NO_PKCS7_STREAM
                     pkcs7->stream->stage7EndCnt++;
-            #endif
+                #else
+                    indefEndCnt++;
+                #endif
+                }
                 ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
             }
 
@@ -8071,11 +8075,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                         NO_USER_CHECK) < 0)
                 ret = ASN_PARSE_E;
             if (ret == 0) {
-            #ifndef NO_PKCS7_STREAM
                 /* only an indefinite length has end of contents octets */
-                if (length == 0 && pkiMsg[idx - 1] == ASN_INDEF_LENGTH)
+                if (length == 0 && pkiMsg[idx - 1] == ASN_INDEF_LENGTH) {
+                #ifndef NO_PKCS7_STREAM
                     pkcs7->stream->stage7EndCnt++;
-            #endif
+                #else
+                    indefEndCnt++;
+                #endif
+                }
                 ret = wc_PKCS7_SignedDataEnd(pkiMsg, idx, length, &msgEnd);
             }
         #ifndef NO_PKCS7_STREAM
@@ -9491,11 +9498,12 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             }
 
         #ifndef NO_PKCS7_STREAM
+            indefEndCnt = pkcs7->stream->stage7EndCnt;
+        #endif
             /* make sure that terminating zero's follow */
             if ((ret == WC_NO_ERR_TRACE(PKCS7_SIGNEEDS_CHECK) || ret >= 0) &&
-                    pkcs7->stream->stage7EndCnt > 0) {
-                word32 endSz = (word32)pkcs7->stream->stage7EndCnt *
-                    ASN_INDEF_END_SZ;
+                    indefEndCnt > 0) {
+                word32 endSz = (word32)indefEndCnt * ASN_INDEF_END_SZ;
                 if (idx + endSz > pkiMsg2Sz) {
                     ret = ASN_PARSE_E;
                 }
@@ -9509,7 +9517,6 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                     }
                 }
             }
-        #endif /* NO_PKCS7_STREAM */
 
             if (ret < 0)
                 break;
