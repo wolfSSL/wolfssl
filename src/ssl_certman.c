@@ -321,10 +321,13 @@ static WC_INLINE int wolfssl_cm_get_certs_der(WOLFSSL_CERT_MANAGER* cm,
     for (row = 0; row < CA_TABLE_SIZE; row++) {
         /* Get signer information of CAs in a row. */
         signers = cm->caTable[row];
-        /* Count each signer in row that has a DER certificate buffer. */
+        /* Count each signer in row that has a DER certificate buffer. A side
+         * limit can't go with a copy, so a limited CA is not given out. */
         while ((signers != NULL) && (signers->derCert != NULL) &&
                 (signers->derCert->buffer != NULL)) {
-            ++numCerts;
+            if (SIGNER_NO_SIDES(signers) == 0) {
+                ++numCerts;
+            }
             signers = signers->next;
         }
     }
@@ -355,9 +358,15 @@ static WC_INLINE int wolfssl_cm_get_certs_der(WOLFSSL_CERT_MANAGER* cm,
         signers = cm->caTable[row];
         /* Copy each DER certificate buffer of signers in a row. */
         while ((signers != NULL) && (signers->derCert != NULL) &&
-                (signers->derCert->buffer != NULL)) {
+                (signers->derCert->buffer != NULL) && (i < numCerts)) {
+            int ret;
+
+            if (SIGNER_NO_SIDES(signers) != 0) {
+                signers = signers->next;
+                continue;
+            }
             /* Allocate memory to hold DER certificate buffer. */
-            int ret = AllocDer(&certBuffers[i], signers->derCert->length,
+            ret = AllocDer(&certBuffers[i], signers->derCert->length,
                 CA_TYPE, cm->heap);
             if (ret < 0) {
                 err = 1;

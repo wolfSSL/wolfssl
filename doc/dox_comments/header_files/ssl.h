@@ -12436,7 +12436,8 @@ void* wolfSSL_GetRsaDecCtx(WOLFSSL* ssl);
     (WOLFSSL_CTX) to be called when a new CA certificate is loaded
     into wolfSSL.  The callback is given a buffer with the DER-encoded
     certificate.  It is not told when a system root is trusted by the
-    operating system for only one side of a connection.
+    operating system for only one side of a connection, and loading such a
+    certificate again as a trusted CA trusts it for both sides.
 
     \return none No return.
 

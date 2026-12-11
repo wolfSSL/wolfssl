@@ -26643,10 +26643,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
 
 #ifdef WOLFSSL_SYS_CA_CERTS
     sysCaSide = cert->sysCaSide;
-    /* A CA being added is not verified here, and the issuer of an OCSP
-     * responder was already checked as that of the certificate asked about. */
+    /* A CA being added is not verified here, a revocation check only looks the
+     * issuer up, and the issuer of an OCSP responder was already checked. */
     if ((sysCaSide == 0) && (verify != NO_VERIFY) &&
-            (verify != VERIFY_OCSP_CERT) && (type != CA_TYPE) &&
+            (verify != VERIFY_OCSP_CERT) && (verify != VERIFY_CRL) &&
+            (verify != VERIFY_OCSP) && (type != CA_TYPE) &&
             (type != TRUSTED_PEER_TYPE)) {
         sysCaSide = WOLFSSL_CA_NO_SIDE;
     }

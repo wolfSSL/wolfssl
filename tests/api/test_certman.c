@@ -6644,6 +6644,25 @@ static void test_cm_ca_limit(WOLFSSL_CERT_MANAGER* cm, byte noSides)
     }
 }
 
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT) && \
+    defined(HAVE_ECC)
+/* The CA at a position in the order the table is walked. */
+static Signer* test_cm_ca_at(WOLFSSL_CERT_MANAGER* cm, int n)
+{
+    int i;
+    Signer* s;
+
+    for (i = 0; (cm != NULL) && (i < CA_TABLE_SIZE); i++) {
+        for (s = cm->caTable[i]; s != NULL; s = s->next) {
+            if (n-- == 0) {
+                return s;
+            }
+        }
+    }
+    return NULL;
+}
+#endif
+
 #ifdef WOLFSSL_PEM_TO_DER
 static int test_sys_ca_cb_calls = 0;
 
@@ -6926,6 +6945,17 @@ int test_wolfSSL_sys_ca_no_side(void)
     };
     WOLFSSL_CTX* ctx = NULL;
     size_t i;
+#if defined(HAVE_CRL) || defined(HAVE_OCSP)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+#endif
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT)
+    WOLFSSL_STACK* sk = NULL;
+#ifdef HAVE_ECC
+    Signer* s = NULL;
+    const byte* der = NULL;
+    int derSz = 0;
+#endif
+#endif
 #ifdef PERSIST_CERT_CACHE
     WOLFSSL_CTX* restored = NULL;
     byte* cache = NULL;
@@ -6937,10 +6967,43 @@ int test_wolfSSL_sys_ca_no_side(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, caCertFile, NULL),
         WOLFSSL_SUCCESS);
+#if defined(HAVE_CRL) || defined(HAVE_OCSP)
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
+#endif
+#ifdef HAVE_CRL
+    ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
+#ifdef HAVE_OCSP
+    ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(cm, 0), WOLFSSL_SUCCESS);
+#endif
     for (i = 0; (ctx != NULL) && (i < XELEM_CNT(cases)); i++) {
         test_cm_ca_limit(ctx->cm, cases[i].noSides);
         ExpectIntEQ(wolfSSL_CertManagerVerify(ctx->cm, svrCertFile,
             CERT_FILETYPE), cases[i].expected);
+    #if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT)
+        /* A copy can't keep the limit, so a limited CA is not given out. */
+        sk = wolfSSL_CertManagerGetCerts(ctx->cm);
+        ExpectIntEQ((sk == NULL) ? 0 : wolfSSL_sk_X509_num(sk),
+            (cases[i].noSides == 0) ? 1 : 0);
+        wolfSSL_sk_X509_pop_free(sk, NULL);
+        sk = NULL;
+    #endif
+    #if defined(HAVE_CRL) || defined(HAVE_OCSP)
+        /* A revocation check only looks the issuer up. */
+        test_cm_ca_limit(cm, cases[i].noSides);
+    #endif
+    #ifdef HAVE_CRL
+        ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
+    #endif
+    #ifdef HAVE_OCSP
+        ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
+    #endif
     #ifdef PERSIST_CERT_CACHE
         cnt = test_cm_ca_count(ctx->cm, -1);
         ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
@@ -6964,6 +7027,31 @@ int test_wolfSSL_sys_ca_no_side(void)
         cache = NULL;
     #endif
     }
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT) && \
+    defined(HAVE_ECC)
+    /* With the first CA walked limited, the one given out is the other. */
+    test_cm_ca_limit(ctx->cm, 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, caEccCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(test_cm_ca_at(ctx->cm, 0));
+    ExpectNotNull(s = test_cm_ca_at(ctx->cm, 1));
+    if (EXPECT_SUCCESS()) {
+        WOLFSSL_ATOMIC_STORE(test_cm_ca_at(ctx->cm, 0)->sysCaNoSides,
+            WOLFSSL_CA_SERVER_SIDE);
+    }
+    ExpectNotNull(sk = wolfSSL_CertManagerGetCerts(ctx->cm));
+    ExpectIntEQ(wolfSSL_sk_X509_num(sk), 1);
+    ExpectNotNull(der = wolfSSL_X509_get_der(wolfSSL_sk_X509_value(sk, 0),
+        &derSz));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(derSz, (int)s->derCert->length);
+        ExpectBufEQ(der, s->derCert->buffer, s->derCert->length);
+    }
+    wolfSSL_sk_X509_pop_free(sk, NULL);
+#endif
+#if defined(HAVE_CRL) || defined(HAVE_OCSP)
+    wolfSSL_CertManagerFree(cm);
+#endif
     wolfSSL_CTX_free(ctx);
 #endif
     return EXPECT_RESULT();
