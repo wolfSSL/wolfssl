@@ -59,7 +59,6 @@
  * Rules, as for the sibling drivers:
  *   - options.h FIRST, or the smoke build compiles this with the feature
  *     macros undefined and it silently becomes a no-op that still exits 0.
- *   - main() ALWAYS returns 0; a non-zero exit discards the whole variant.
  *   - Bail paths print, so "covered nothing" differs from "nothing to say".
  */
 
@@ -526,6 +525,202 @@ static int wb_client_auth_flight(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 }
 #endif
 
+#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_CLIENT)
+typedef struct {
+    int writes;
+    int bytes;
+    int wouldBlock;
+} WbFlightSink;
+
+static int wb_capture_flight(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    WbFlightSink* sink = (WbFlightSink*)ctx;
+    (void)ssl;
+    (void)buf;
+    ++sink->writes;
+    if (sink->wouldBlock)
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    sink->bytes += sz;
+    return sz;
+}
+
+static int wb_resend_flight(WOLFSSL_CTX* ctx)
+{
+    enum { HEADER_SZ = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ };
+    static const struct {
+        byte server, firstOnly, group, block, writes, records;
+    } cases[] = {
+        { 0, 0, 0, 0, 2, 2 },
+        { 0, 1, 0, 0, 2, 2 },
+        { 0, 0, 1, 0, 1, 2 },
+#ifndef NO_WOLFSSL_SERVER
+        { 1, 1, 0, 0, 1, 1 },
+        { 1, 0, 0, 0, 2, 2 },
+        { 1, 1, 1, 0, 1, 1 },
+        { 1, 1, 0, 1, 1, 0 },
+#endif
+    };
+    size_t i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        WbFlightSink sink;
+        byte record[HEADER_SZ + 3];
+        int n, ret = 0, expectedBytes = 0;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->options.side = cases[i].server ? WOLFSSL_SERVER_END :
+                                              WOLFSSL_CLIENT_END;
+        ssl->options.acceptState = SERVER_HELLO_DONE;
+        ssl->options.connectState = CLIENT_HELLO_SENT;
+        ssl->options.groupMessages = cases[i].group;
+        ssl->CBIOSend = wb_capture_flight;
+        ssl->IOCB_WriteCtx = &sink;
+        XMEMSET(&sink, 0, sizeof(sink));
+        sink.wouldBlock = cases[i].block;
+        for (n = 0; n < 2; ++n) {
+            /* Empty PSK hint and ServerHelloDone, or empty client certificate
+             * list and a zero-length PSK identity. */
+            enum HandShakeType type = cases[i].server ?
+                (n == 0 ? server_key_exchange : server_hello_done) :
+                (n == 0 ? certificate : client_key_exchange);
+            word32 sz = cases[i].server ? (n == 0 ? 2 : 0) : (n == 0 ? 3 : 2);
+            XMEMSET(record, 0, sizeof(record));
+            AddHeaders(record, sz, (byte)type, ssl);
+            ret = DtlsMsgPoolSave(ssl, record, HEADER_SZ + sz, type);
+            if (ret != 0)
+                break;
+            if (n < cases[i].records)
+                expectedBytes += HEADER_SZ + (int)sz;
+        }
+        if (ret == 0)
+            ret = DtlsMsgPoolSend(ssl, cases[i].firstOnly);
+        wolfSSL_free(ssl);
+        if (ret != (cases[i].block ? WC_NO_ERR_TRACE(WANT_WRITE) : 0) ||
+                sink.writes != cases[i].writes || sink.bytes != expectedBytes) {
+            printf("DTLS retransmit row %u failed (ret %d, writes %d, "
+                   "bytes %d)\n", (unsigned)i, ret, sink.writes, sink.bytes);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#ifndef NO_WOLFSSL_CLIENT
+/* Finished authenticates the incoming flight before publishing the session. */
+static int wb_finished(WOLFSSL_CTX* ctx)
+{
+    enum {
+        SERVER = 1, RESUME = 2, RENEW = 4, EMPTY = 8, PASSIVE = 16,
+        WRONG_HASH = 32, ECH_REJECTED = 64
+    };
+    static const struct {
+        unsigned flags;
+        byte published, complete, discarded;
+    } cases[] = {
+        { 0,                             1, 1, 0 },
+        { PASSIVE,                       0, 1, 0 },
+        { RESUME,                        0, 0, 0 },
+#ifndef NO_WOLFSSL_SERVER
+        { SERVER,                        0, 0, 0 },
+        { SERVER | RESUME,               0, 1, 0 },
+#endif
+        { WRONG_HASH,                    0, 0, 0 },
+#ifdef HAVE_SESSION_TICKET
+        { RENEW | RESUME,                1, 0, 0 },
+        { RENEW | RESUME | EMPTY,        0, 0, 0 },
+        { RENEW | WRONG_HASH,            0, 0, 1 },
+#ifndef NO_WOLFSSL_SERVER
+        { SERVER | RENEW | WRONG_HASH,   0, 0, 0 },
+#endif
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
+        { RENEW | ECH_REJECTED,                0, 1, 0 },
+        { RENEW | WRONG_HASH | ECH_REJECTED,   0, 0, 0 },
+#endif
+#endif
+    };
+    size_t i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        static const byte verify[TLS_FINISHED_SZ] = { 0x43, 0x75, 0xc3 };
+        unsigned flags = cases[i].flags;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte input[1 + TLS_FINISHED_SZ];
+        word32 idx = 1;
+        int ret, failed;
+#if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
+        WOLFSSL_EchConfig config;
+        WOLFSSL_EchConfig* savedConfig;
+#endif
+
+        if (ssl == NULL)
+            return 1;
+        ssl->options.tls = 1;
+        ssl->options.side = (flags & SERVER) ? WOLFSSL_SERVER_END :
+                                               WOLFSSL_CLIENT_END;
+        ssl->options.resuming = (flags & RESUME) != 0;
+        ssl->options.sessionCacheOff = 1;
+        ssl->arrays->sessionIDSz = 1;
+        ssl->arrays->sessionID[0] = 0xa5;
+        ssl->session->sessionIDSz = 0;
+        XMEMCPY(&ssl->hsHashes->verifyHashes, verify, sizeof(verify));
+        input[0] = 0;
+        XMEMCPY(input + 1, verify, sizeof(verify));
+        if (flags & WRONG_HASH)
+            input[1] ^= 1;
+#ifdef HAVE_SESSION_TICKET
+        ssl->msgsReceived.got_session_ticket = (flags & RENEW) != 0;
+        if (!(flags & EMPTY) && SetSessionTicket(ssl->session, verify, 1) != 0) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
+        savedConfig = ssl->echConfigs;
+        if (flags & ECH_REJECTED) {
+            XMEMSET(&config, 0, sizeof(config));
+            ssl->echConfigs = &config;
+            ssl->options.disableECH = 0;
+            ssl->options.echAccepted = 0;
+        }
+#endif
+#endif
+#ifdef WOLFSSL_DTLS
+        ssl->keys.dtls_handshake_number = 7;
+        ssl->keys.dtls_expected_peer_handshake_number = 8;
+#endif
+        ret = DoFinished(ssl, input, &idx, sizeof(verify), sizeof(input),
+                (flags & PASSIVE) ? SNIFF : NO_SNIFF);
+        failed = (ret != ((flags & WRONG_HASH) ?
+                    WC_NO_ERR_TRACE(VERIFY_FINISHED_ERROR) : 0)) ||
+                 idx != ((flags & WRONG_HASH) ? 1 : sizeof(input)) ||
+                 ssl->options.handShakeDone != cases[i].complete ||
+                 ssl->session->sessionIDSz != cases[i].published ||
+                 (cases[i].published && ssl->session->sessionID[0] != 0xa5);
+#ifdef HAVE_SESSION_TICKET
+        if (ssl->session->ticketLen != ((flags & EMPTY) || cases[i].discarded ?
+                                        0 : 1))
+            failed = 1;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
+        ssl->echConfigs = savedConfig;
+#endif
+#endif
+#ifdef WOLFSSL_DTLS
+        if (ssl->options.dtls &&
+                (ssl->keys.dtls_handshake_number != (cases[i].complete ? 0 : 7)
+                 || ssl->keys.dtls_expected_peer_handshake_number !=
+                    (cases[i].complete ? 0 : 8)))
+            failed = 1;
+#endif
+        wolfSSL_free(ssl);
+        if (failed) {
+            printf("Finished row %u failed (ret %d)\n", (unsigned)i, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 int main(void)
 {
     /* Every message type with an arm, plus one with none, for the default. */
@@ -540,6 +735,7 @@ int main(void)
     WOLFSSL* ssl = NULL;
     size_t t;
     int s;
+    int failed = 0;
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         printf("internal sanity white-box: wolfSSL_Init failed\n");
@@ -580,6 +776,27 @@ int main(void)
         puts("client auth flight: done (with failures)");
 #endif
     wb_msgtype(ssl, ctx);
+#ifndef NO_WOLFSSL_CLIENT
+    {
+        WOLFSSL_CTX* tlsCtx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+        if (tlsCtx == NULL || wb_finished(tlsCtx)) {
+            puts("TLS Finished: done (with failures)");
+            failed = 1;
+        }
+        wolfSSL_CTX_free(tlsCtx);
+    }
+#ifdef WOLFSSL_DTLS
+    {
+        WOLFSSL_CTX* dtlsCtx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+        if (dtlsCtx == NULL || wb_finished(dtlsCtx) ||
+                wb_resend_flight(dtlsCtx)) {
+            puts("DTLS flights: done (with failures)");
+            failed = 1;
+        }
+        wolfSSL_CTX_free(dtlsCtx);
+    }
+#endif
+#endif
 
     printf("internal sanity white-box: %d SanityCheckMsgReceived calls\n",
            g_calls);
@@ -591,7 +808,7 @@ done:
     if (ctx != NULL)
         wolfSSL_CTX_free(ctx);
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return failed;
 }
 
 #else
