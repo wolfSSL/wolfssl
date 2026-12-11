@@ -231,6 +231,24 @@ static WC_INLINE int IntelQaBigIntToFlatBuffer(WC_BIGINT* src,
     return 0;
 }
 
+#ifdef HAVE_ECC
+static WC_INLINE int IntelQaBigIntToFlatBufferCopy(WC_BIGINT* src,
+    CpaFlatBuffer* dst, void* heap)
+{
+    int ret;
+
+    if (src == NULL || src->buf == NULL || dst == NULL) {
+        return BAD_FUNC_ARG;
+    }
+
+    ret = IntelQaAllocFlatBuffer(dst, (int)src->len, heap);
+    if (ret == 0)
+        XMEMCPY(dst->pData, src->buf, src->len);
+
+    return ret;
+}
+#endif
+
 static WC_INLINE int IntelQaFlatBufferToBigInt(CpaFlatBuffer* src,
     WC_BIGINT* dst)
 {
@@ -425,6 +443,7 @@ int IntelQaHardwareStart(const char* process_name, int limitDevAccess)
         printf("IntelQA: Could not start qae mem for user space (status %d)\n",
                                                                         status);
         printf("\tHas the qaeMemDrv.ko module been loaded?\n");
+        g_initCount--;
         return ASYNC_INIT_E;
     }
 
@@ -2441,6 +2460,12 @@ static int IntelQaSymCipher(WC_ASYNC_DEV* dev, byte* out, const byte* in,
         (authTag == NULL || authTagSz == 0)) {
         return BAD_FUNC_ARG;
     }
+    /* tag append and AAD round-up must not wrap the 32-bit lengths */
+    if ((authTag != NULL && authTagSz > WOLFSSL_MAX_32BIT - inOutSz) ||
+        (authIn != NULL &&
+            authInSz > WOLFSSL_MAX_32BIT - (AES_BLOCK_SIZE - 1))) {
+        return BAD_FUNC_ARG;
+    }
 
     /* get meta size */
     status = cpaCyBufferListGetMetaSize(dev->qat.handle, numBuffers, &metaSize);
@@ -3828,6 +3853,12 @@ static void IntelQaEcdhFree(WC_ASYNC_DEV* dev)
             }
             opData->h.pData = NULL;
         }
+        if (opData->a.pData)
+            XFREE(opData->a.pData, dev->heap, DYNAMIC_TYPE_ASYNC_NUMA);
+        if (opData->b.pData)
+            XFREE(opData->b.pData, dev->heap, DYNAMIC_TYPE_ASYNC_NUMA);
+        if (opData->q.pData)
+            XFREE(opData->q.pData, dev->heap, DYNAMIC_TYPE_ASYNC_NUMA);
         XMEMSET(opData, 0, sizeof(CpaCyEcdhPointMultiplyOpData));
     }
 
@@ -3922,19 +3953,26 @@ int IntelQaEcdh(WC_ASYNC_DEV* dev, WC_BIGINT* k, WC_BIGINT* xG,
     ret = IntelQaBigIntToFlatBuffer(k, &opData->k);
     ret += IntelQaBigIntToFlatBuffer(xG, &opData->xg);
     ret += IntelQaBigIntToFlatBuffer(yG, &opData->yg);
-    if (a != NULL && a->buf == NULL) {
-        /* The Koblitz curves can have a zero param "a" */
-        ret += IntelQaAllocFlatBuffer(&opData->a, k->len, dev->heap);
-        XMEMSET(opData->a.pData, 0, k->len);
-    }
-    else {
-        ret += IntelQaBigIntToFlatBuffer(a, &opData->a);
-    }
-    ret += IntelQaBigIntToFlatBuffer(b, &opData->b);
-    ret += IntelQaBigIntToFlatBuffer(q, &opData->q);
     if (ret != 0) {
         ret = BAD_FUNC_ARG; goto exit;
     }
+    /* the caller may free the curve parameters while the request is pending,
+     * so the device gets its own copies */
+    if (a != NULL && a->buf == NULL) {
+        /* The Koblitz curves can have a zero param "a" */
+        ret = IntelQaAllocFlatBuffer(&opData->a, k->len, dev->heap);
+        if (ret == 0)
+            XMEMSET(opData->a.pData, 0, k->len);
+    }
+    else {
+        ret = IntelQaBigIntToFlatBufferCopy(a, &opData->a, dev->heap);
+    }
+    if (ret == 0)
+        ret = IntelQaBigIntToFlatBufferCopy(b, &opData->b, dev->heap);
+    if (ret == 0)
+        ret = IntelQaBigIntToFlatBufferCopy(q, &opData->q, dev->heap);
+    if (ret != 0)
+        goto exit;
 
     /* setup cofactor */
     /* for this point multiply the cofactor should not be used,

@@ -404,6 +404,7 @@ int IntelQaHardwareStart(const char* process_name, int limitDevAccess)
         QLOG("IntelQA: Could not start qae mem for user space (status %d)\n"
                 "\tHas the qaeMemDrv.ko module been loaded?\n",
                 status);
+        g_initCount--;
         return ASYNC_INIT_E;
     }
 
@@ -948,6 +949,12 @@ static int IntelQaSymCipher(IntelQaDev* dev, byte* out, const byte* in,
     }
     if (hashAlgorithm != CPA_CY_SYM_HASH_NONE &&
         (authTag == NULL || authTagSz == 0)) {
+        return BAD_FUNC_ARG;
+    }
+    /* tag append and AAD round-up must not wrap the 32-bit lengths */
+    if ((authTag != NULL && authTagSz > WOLFSSL_MAX_32BIT - inOutSz) ||
+        (authIn != NULL &&
+            authInSz > WOLFSSL_MAX_32BIT - (WC_AES_BLOCK_SIZE - 1))) {
         return BAD_FUNC_ARG;
     }
 
@@ -1672,6 +1679,12 @@ static void* _qaeMemAlloc(size_t size, void* heap, int type
     int isNuma;
     int alignment = ALIGNMENT_BASE;
     word16 page_offset = QAE_NOT_NUMA_PAGE;
+
+    /* aligned size plus header must fit the 32-bit NUMA allocator size */
+    if (size > (size_t)WOLFSSL_MAX_32BIT - WOLF_HEADER_ALIGN -
+            sizeof(qaeMemHeader)) {
+        return NULL;
+    }
 
     /* make sure all allocations are aligned */
     if ((size % WOLF_HEADER_ALIGN) != 0) {

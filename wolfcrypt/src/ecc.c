@@ -5552,7 +5552,7 @@ static int wc_ecc_shared_secret_gen_async(ecc_key* private_key,
     if (err == MP_OKAY) {
         err = wc_ecc_curve_load(private_key->dp, &curve,
             (ECC_CURVE_FIELD_PRIME | ECC_CURVE_FIELD_AF |
-             ECC_CURVE_FIELD_ORDER));
+             ECC_CURVE_FIELD_BF));
     }
 
     if (err != MP_OKAY) {
@@ -5591,8 +5591,6 @@ static int wc_ecc_shared_secret_gen_async(ecc_key* private_key,
                 private_key->e->raw.buf, &private_key->e->raw.len,
                 &curve->prime->raw);
     #else
-        if (err == MP_OKAY)
-            err = wc_ecc_curve_load(private_key->dp, &curve, ECC_CURVE_FIELD_BF);
         if (err == MP_OKAY)
             err = IntelQaEcdh(&private_key->asyncDev,
                 &ecc_get_k(private_key)->raw, &point->x->raw, &point->y->raw,
