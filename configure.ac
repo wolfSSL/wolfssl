@@ -4333,7 +4333,7 @@ AC_ARG_WITH([mcux-sdk],
 
 AC_ARG_WITH([els-pkc-platform],
     [AS_HELP_STRING([--with-els-pkc-platform=SOC],
-        [els_pkc platform layer to build against (default: rw61x)])],
+        [els_pkc platform layer to build against: rw61x (default) or mcxn])],
     [ AS_CASE([$withval],
         [no|yes], [ AC_MSG_ERROR([--with-els-pkc-platform needs a platform name, e.g. --with-els-pkc-platform=rw61x]) ],
                   [ els_pkc_platform=$withval ])
@@ -4396,6 +4396,16 @@ then
             # The register map is chosen by part number; override with
             # -UCPU_RW612ETA2I -DCPU_<part> in CPPFLAGS.
             AM_CPPFLAGS="$AM_CPPFLAGS -DCPU_RW612ETA2I"
+        ],
+        [mcxn], [
+            # MCX N947, the part on the FRDM-MCXN947; for an N946 or an
+            # N5xx part, point these at its own device directory.
+            CPPFLAGS="$CPPFLAGS -I$mcux_sdk_dir/devices/MCX/MCXN/MCXN947"
+            CPPFLAGS="$CPPFLAGS -I$mcux_sdk_dir/devices/MCX/MCXN/MCXN947/drivers"
+            CPPFLAGS="$CPPFLAGS -I$mcux_sdk_dir/devices/MCX/MCXN/periph"
+            # Override with -UCPU_MCXN947VDF_cm33_core0 -DCPU_<part> in
+            # CPPFLAGS.
+            AM_CPPFLAGS="$AM_CPPFLAGS -DCPU_MCXN947VDF_cm33_core0"
         ],
         [ AC_MSG_WARN([no known MCUXpresso device header layout for els_pkc platform "$els_pkc_platform"; pass the SoC include paths in CPPFLAGS and the part number in CFLAGS]) ])
 
