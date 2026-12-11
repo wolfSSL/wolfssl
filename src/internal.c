@@ -15141,6 +15141,45 @@ static int GetDtlsRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
 }
 #endif /* WOLFSSL_DTLS */
 
+/* Largest record length accepted in a received record header.
+ *
+ * An unprotected record carries a TLSPlaintext, whose length MUST NOT exceed
+ * 2^14 (or the negotiated max fragment length): RFC 8446 Section 5.1 and
+ * RFC 5246 Section 6.2.1. Record protection adds expansion on top of the
+ * plaintext: MAC/tag, explicit IV, inner content type and padding, plus
+ * compression for TLS 1.2 and below. The allowance MAX_MSG_EXTRA covers all of
+ * that except for CBC padding, which can be up to 255 bytes plus the length
+ * byte (RFC 5246 Section 6.2.3.2). The tighter plaintext limits are applied
+ * again once the record has been decrypted. */
+static word32 MaxRecordLength(const WOLFSSL* ssl)
+{
+    word32 maxLen;
+    word32 extra;
+
+#ifdef HAVE_MAX_FRAGMENT
+    maxLen = ssl->max_fragment;
+#else
+    maxLen = MAX_RECORD_SIZE;
+#endif
+
+    if (IsEncryptionOn(ssl, 0) <= 0)
+        return maxLen;
+
+    extra = MAX_MSG_EXTRA;
+#ifndef WOLFSSL_AEAD_ONLY
+    if (!IsAtLeastTLSv1_3(ssl->version) && ssl->specs.cipher_type == block) {
+        word32 blockExtra = (word32)ssl->specs.iv_size +
+                            (word32)ssl->specs.hash_size + MAX_PAD_SIZE;
+        if (blockExtra > extra)
+            extra = blockExtra;
+    }
+#endif
+    if (ssl->options.usingCompression)
+        extra += MAX_COMP_EXTRA;
+
+    return maxLen + extra;
+}
+
 /* do all verify and sanity checks on record header */
 static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
                            RecordLayerHeader* rh, word16 *size)
@@ -15244,21 +15283,11 @@ static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
     }
 
     /* record layer length check */
-#ifdef HAVE_MAX_FRAGMENT
-    if (*size > (ssl->max_fragment + MAX_MSG_EXTRA +
-            (ssl->options.usingCompression ? MAX_COMP_EXTRA : 0))) {
-        WOLFSSL_MSG_EX("Record length %d exceeds max fragment size", *size);
-        WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
-        return LENGTH_ERROR;
-    }
-#else
-    if (*size > (MAX_RECORD_SIZE + MAX_MSG_EXTRA +
-            (ssl->options.usingCompression ? MAX_COMP_EXTRA : 0))) {
+    if ((word32)*size > MaxRecordLength(ssl)) {
         WOLFSSL_MSG_EX("Record length %d exceeds max record size", *size);
         WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
         return LENGTH_ERROR;
     }
-#endif
 
     if (*size == 0 && rh->type != application_data) {
         WOLFSSL_MSG("0 length, non-app data record.");
