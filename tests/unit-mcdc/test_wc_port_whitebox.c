@@ -463,5 +463,6 @@ int main(void)
     failed = wb_init_cleanup_abort();
 #endif
     printf("  [wb] failures: %d\n", wb_fail);
+    printf("done (%s)\n", wb_fail ? "with failures" : "ok");
     return failed;
 }
