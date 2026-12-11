@@ -247,6 +247,43 @@ static int wb_session_nonce_copy(void)
         goto done;
     }
 
+    /* A cache lookup supplies ticket and nonce buffers under the row lock.
+     * An undersized ticket buffer must leave the nonce buffer untouched. */
+    {
+        static const byte ticket[] = { 0x31, 0x32 };
+        byte* buffer = (byte*)XMALLOC(sizeof(ticket), output->heap,
+            DYNAMIC_TYPE_SESSION_TICK);
+
+        if (buffer == NULL) {
+            failed = 1;
+            goto done;
+        }
+        output->ticket = buffer;
+        output->ticketLenAlloc = 1;
+        if (SetSessionTicket(input, ticket, sizeof(ticket)) != 0) {
+            failed = 1;
+            goto done;
+        }
+        XMEMSET(buffer, 0xcc, sizeof(ticket));
+        XMEMSET(prealloc, 0xdd, sizeof(prealloc));
+        capacity = sizeof(prealloc);
+        used = 0;
+        ret = wolfSSL_DupSessionEx(input, output, 1, 0, prealloc,
+            &capacity, &used);
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) || used ||
+                output->ticketLen != 0 || buffer[0] != 0xcc ||
+                prealloc[0] != 0xdd)
+            failed = 1;
+        output->ticketLenAlloc = sizeof(ticket);
+        ret = wolfSSL_DupSessionEx(input, output, 1, 0, prealloc,
+            &capacity, &used);
+        if (ret != WOLFSSL_SUCCESS || !used || output->ticket != buffer ||
+                output->ticketLen != sizeof(ticket) ||
+                XMEMCMP(buffer, ticket, sizeof(ticket)) != 0 ||
+                XMEMCMP(prealloc, nonce, sizeof(nonce)) != 0)
+            failed = 1;
+    }
+
     capacity = sizeof(prealloc);
     used = 0;
     if (wolfSSL_DupSessionEx(input, output, 1, 0, NULL, &capacity, &used) !=
@@ -504,6 +541,26 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
         XMEMCMP(secret, source->masterSecret, sizeof(secret)) != 0)
         goto done;
 
+    /* The alternate ID can resume a cached session even without a TLS
+     * session ID. Preserve the connection's wire ID on an in-place lookup. */
+    ssl->options.haveSessionId = 0;
+    ssl->session->haveAltSessionID = 0;
+    if (GetSessionFromCache(ssl, destination, 0) !=
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+        goto done;
+    ssl->session->haveAltSessionID = 1;
+    XMEMCPY(ssl->session->altSessionID, id, sizeof(id));
+    XMEMSET(ssl->session->sessionID, 0x32, ID_LEN);
+    ssl->session->sessionIDSz = 1;
+    if (GetSessionFromCache(ssl, destination, 0) != WOLFSSL_SUCCESS ||
+            XMEMCMP(destination->masterSecret, source->masterSecret,
+                SECRET_LEN) != 0 ||
+            GetSessionFromCache(ssl, ssl->session, 0) != WOLFSSL_SUCCESS ||
+            ssl->session->sessionIDSz != 1 || ssl->session->sessionID[0] != 0x32)
+        goto done;
+    ssl->session->haveAltSessionID = 0;
+    ssl->options.haveSessionId = 1;
+
     if (wolfSSL_SESSION_up_ref(source) != WOLFSSL_SUCCESS)
         goto done;
     secondRef = source;
@@ -723,6 +780,65 @@ done:
 }
 #endif
 
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_resume_version(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    WOLFSSL_SESSION* sess = wolfSSL_SESSION_new();
+    int failed = 1;
+
+    if (ssl == NULL || sess == NULL)
+        goto done;
+    sess->side = WOLFSSL_CLIENT_END;
+    sess->bornOn = LowResTimer();
+    sess->timeout = 3600;
+    sess->version = MakeTLSv1_2();
+    ssl->version = MakeTLSv1_2();
+
+    if (CheckSessionMatch(NULL, sess) || CheckSessionMatch(ssl, NULL) ||
+            !CheckSessionMatch(ssl, sess) ||
+            wolfSSL_SetSession(ssl, sess) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+        goto done;
+    sess->isSetup = 1;
+    if (wolfSSL_SetSession(NULL, sess) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
+            wolfSSL_SetSession(ssl, NULL) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
+            wolfSSL_SetSession(ssl, sess) != WOLFSSL_SUCCESS)
+        goto done;
+    sess->version = MakeTLSv1_3();
+    if (CheckSessionMatch(ssl, sess))
+        goto done;
+
+#if !defined(MCDC_FA_UNAVAILABLE) && !defined(WOLFSSL_NO_MALLOC)
+    {
+        Suites* saved = ssl->suites;
+        int ret;
+
+        /* An allocation failure while raising the offered version must
+         * restore the previous version and clear the resume flag. */
+        ssl->suites = NULL;
+        mcdc_fa_install();
+        mcdc_fa_arm_only(1);
+        ret = wolfSSL_SetSession(ssl, sess);
+        mcdc_fa_restore();
+        XFREE(ssl->suites, ssl->heap, DYNAMIC_TYPE_SUITES);
+        ssl->suites = saved;
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
+                ssl->version.minor != TLSv1_2_MINOR || ssl->options.resuming)
+            goto done;
+    }
+#endif
+    if (wolfSSL_SetSession(ssl, sess) != WOLFSSL_SUCCESS ||
+            ssl->version.minor != TLSv1_3_MINOR || !ssl->options.resuming)
+        goto done;
+    failed = 0;
+done:
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
 /* Keep older-version entries, remove newer-only entries, and preserve
  * explicit entries outside either version's defaults. */
 static int wb_filter_suites(void)
@@ -873,7 +989,8 @@ static int wb_psk_arrays(WOLFSSL_CTX* ctx)
         return 1;
     if (wolfSSL_get_psk_identity(NULL) != NULL ||
         wolfSSL_get_psk_identity_hint(NULL) != NULL ||
-        wolfSSL_use_psk_identity_hint(NULL, "identity") != WOLFSSL_FAILURE ||
+        wolfSSL_use_psk_identity_hint(NULL, "identity") !=
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
         wolfSSL_use_psk_identity_hint(ssl, "identity") != WOLFSSL_SUCCESS)
         goto done;
     hint = wolfSSL_get_psk_identity_hint(ssl);
@@ -884,7 +1001,8 @@ static int wb_psk_arrays(WOLFSSL_CTX* ctx)
     wolfSSL_FreeArrays(ssl);
     if (wolfSSL_get_psk_identity(ssl) == NULL &&
         wolfSSL_get_psk_identity_hint(ssl) == NULL &&
-        wolfSSL_use_psk_identity_hint(ssl, "new") == WOLFSSL_FAILURE)
+        wolfSSL_use_psk_identity_hint(ssl, "new") ==
+            WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 0;
 done:
     wolfSSL_free(ssl);
@@ -1028,6 +1146,13 @@ int main(void)
         }
     }
 
+#if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_resume_version(ctx)) {
+        puts("ssl_sess white-box: unexpected resume version result");
+        failed = 1;
+    }
+#endif
     if (wb_session_copy_guards()) {
         puts("ssl_sess white-box: unexpected session copy guard result");
         failed = 1;
