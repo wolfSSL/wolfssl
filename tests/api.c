@@ -50167,7 +50167,7 @@ TEST_CASE testCases[] = {
 
 #if defined(HAVE_CERT_CHAIN_VALIDATION) && \
     !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION)
-    TEST_DECL(test_wolfSSL_CertRsaPss),
+    TEST_DECL_GROUP("certman", test_wolfSSL_CertRsaPss),
 #endif
     TEST_DECL(test_wolfSSL_CertManagerVerifyBuffer_internal_err),
     TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CTX_load_verify_locations_ex),
@@ -50565,6 +50565,7 @@ TEST_CASE testCases[] = {
         test_ocsp_ctx_stapling_v2_nonce_per_connection),
     TEST_DECL_GROUP("ocsp", test_ocsp_ancestor_responder_rejected),
     TEST_DECL_GROUP("ocsp", test_ocsp_forged_responder_cert_rejected),
+    TEST_DECL_GROUP("ocsp", test_ocsp_rsapss_key_params),
     TEST_DECL_GROUP("ocsp", test_ocsp_responder_keyhash_binding),
     TEST_DECL_GROUP("ocsp", test_ocsp_response_parsing),
     TEST_DECL_GROUP("ocsp", test_http_connect_blocking_mode),

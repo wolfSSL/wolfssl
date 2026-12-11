@@ -227,4 +227,68 @@ rm -f ecc-leaf-rsapss.csr ecc-leaf.ext ca-rsapss.srl
 echo "End of section"
 echo "---------------------------------------------------------------------"
 
+############################################################
+###### leaves that test the PSS key parameter binding ######
+############################################################
+# ecc-leaf-rsapss-*.pem, crl-rsapss-salt20.pem, ocsp-resp-rsapss-salt20.der and
+# root-rsapss-self-salt20.pem are signed outside ca-rsapss's key parameters
+# through a plain RSA twin of it. Needs OpenSSL 3.0 or later.
+echo "Updating PSS key parameter leaves"
+echo ""
+pss_clean() {
+    rm -f pss-leaf.csr pss-leaf.ext pss-crl.cnf pss-index.txt* pss-crlnumber* \
+        pss-ocsp.req \
+        ca-rsapss-twin.pem ca-rsapss-twin-priv.pem ca-rsapss-twin-priv.pem.bak
+}
+trap pss_clean EXIT
+cat > pss-leaf.ext <<EOF
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
+EOF
+openssl req -new -key client-rsapss-priv.pem -subj "/CN=client-rsapss-by-rsa" -out pss-leaf.csr
+check_result $? "Generate request"
+openssl x509 -req -in pss-leaf.csr -days 3650 -extfile pss-leaf.ext -CA ../ca-cert.pem -CAkey ../ca-key.pem -sha256 -set_serial 0x5053 -out client-rsapss-by-rsa.pem
+check_result $? "Generate certificate"
 
+openssl rsa -in ca-rsapss-priv.pem -traditional -out ca-rsapss-twin-priv.pem
+check_result $? "Convert CA key"
+sed -i.bak 's/RSA-PSS PRIVATE KEY/RSA PRIVATE KEY/' ca-rsapss-twin-priv.pem
+check_result $? "Relabel CA key"
+openssl x509 -in ca-rsapss.pem -key ca-rsapss-twin-priv.pem -out ca-rsapss-twin.pem
+check_result $? "Generate twin CA"
+openssl x509 -new -subj "/CN=rsapss-self-salt20" -key ca-rsapss-twin-priv.pem -force_pubkey ca-rsapss-key.pem -days 3650 -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_mgf1_md:sha256 -sigopt rsa_pss_saltlen:20 -set_serial 0x5054 -out root-rsapss-self-salt20.pem
+check_result $? "Generate self-issued certificate"
+openssl req -new -key ../ecc-key.pem -subj "/CN=localhost" -out pss-leaf.csr
+check_result $? "Generate request"
+for leaf in sha384:sha384:sha256:32 mgf384:sha256:sha384:32 salt20:sha256:sha256:20
+do
+    IFS=: read -r name md mgf salt <<< "$leaf"
+    openssl x509 -req -in pss-leaf.csr -days 3650 -extfile pss-leaf.ext -CA ca-rsapss-twin.pem -CAkey ca-rsapss-twin-priv.pem -$md -sigopt rsa_padding_mode:pss -sigopt rsa_mgf1_md:$mgf -sigopt rsa_pss_saltlen:$salt -set_serial 03 -out ecc-leaf-rsapss-$name.pem
+    check_result $? "Generate certificate"
+done
+
+cat > pss-crl.cnf <<EOF
+[ ca ]
+default_ca = pss
+[ pss ]
+database = pss-index.txt
+crlnumber = pss-crlnumber
+default_md = sha256
+default_crl_days = 3650
+EOF
+: > pss-index.txt
+echo 01 > pss-crlnumber
+openssl ca -config pss-crl.cnf -gencrl -keyfile ca-rsapss-twin-priv.pem -cert ca-rsapss-twin.pem -sigopt rsa_padding_mode:pss -sigopt rsa_mgf1_md:sha256 -sigopt rsa_pss_saltlen:20 -out crl-rsapss-salt20.pem
+check_result $? "Generate CRL"
+
+serial=$(openssl x509 -in server-rsapss.pem -noout -serial | cut -d= -f2)
+subj=$(openssl x509 -in server-rsapss.pem -noout -subject -nameopt compat | sed 's/^subject=//')
+printf 'V\t991231235959Z\t\t%s\tunknown\t%s\n' "$serial" "$subj" > pss-index.txt
+openssl ocsp -issuer ca-rsapss.pem -cert server-rsapss.pem -no_nonce -reqout pss-ocsp.req
+check_result $? "Generate OCSP request"
+openssl ocsp -index pss-index.txt -CA ca-rsapss.pem -rsigner ca-rsapss.pem -rkey ca-rsapss-priv.pem -reqin pss-ocsp.req -resp_no_certs -ndays 3650 -respout ocsp-resp-rsapss.der
+check_result $? "Generate OCSP response"
+openssl ocsp -index pss-index.txt -CA ca-rsapss.pem -rsigner ca-rsapss-twin.pem -rkey ca-rsapss-twin-priv.pem -rsigopt rsa_padding_mode:pss -rsigopt rsa_mgf1_md:sha256 -rsigopt rsa_pss_saltlen:20 -reqin pss-ocsp.req -resp_no_certs -ndays 3650 -respout ocsp-resp-rsapss-salt20.der
+check_result $? "Generate OCSP response"
+echo "End of section"
+echo "---------------------------------------------------------------------"

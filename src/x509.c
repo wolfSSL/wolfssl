@@ -10023,6 +10023,27 @@ WOLFSSL_X509* wolfSSL_d2i_X509_REQ_bio(WOLFSSL_BIO* bio, WOLFSSL_X509** x509)
 #endif /* OPENSSL_EXTRA */
 
 #ifdef OPENSSL_EXTRA
+#ifdef WC_RSA_PSS
+static int verifyX509OwnPssKey(WOLFSSL_X509* x509, const byte* der, int derSz,
+    const byte* pubKey, int pubKeySz, int type)
+{
+    int ret;
+    WC_DECLARE_VAR(signer, Signer, 1, 0);
+
+    WC_CALLOC_VAR_EX(signer, Signer, 1, x509->heap, DYNAMIC_TYPE_SIGNER,
+        return MEMORY_E);
+    signer->publicKey = pubKey;
+    signer->pubKeySize = (word32)pubKeySz;
+    signer->keyOID = (word32)type;
+    signer->keyPssHash = x509->keyPssHash;
+    signer->keyPssMgf = x509->keyPssMgf;
+    signer->keyPssSaltLen = x509->keyPssSaltLen;
+    ret = CheckCertSignatureSigner(der, (word32)derSz, x509->heap, signer);
+    WC_FREE_VAR_EX(signer, x509->heap, DYNAMIC_TYPE_SIGNER);
+    return ret;
+}
+#endif
+
 /* Use the public key to verify the signature. Note: this only verifies
  * the certificate signature.
  * returns WOLFSSL_SUCCESS on successful signature verification */
@@ -10104,6 +10125,13 @@ static int verifyX509orX509REQ(WOLFSSL_X509* x509, WOLFSSL_EVP_PKEY* pkey,
     if (req)
         ret = CheckCSRSignaturePubKey(der, (word32)derSz, x509->heap,
                 (unsigned char*)pubKey, pubKeySz, type);
+    else
+#endif
+#ifdef WC_RSA_PSS
+    /* A cert checked with its own key is bound by that key's RSA-PSS limits. */
+    if ((x509->keyPssHash != 0) && (pubKeySz == (int)x509->pubKey.length) &&
+            (XMEMCMP(pubKey, x509->pubKey.buffer, (size_t)pubKeySz) == 0))
+        ret = verifyX509OwnPssKey(x509, der, derSz, pubKey, pubKeySz, type);
     else
 #endif
         ret = CheckCertSignaturePubKey(der, (word32)derSz, x509->heap,

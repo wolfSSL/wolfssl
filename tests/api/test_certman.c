@@ -5697,6 +5697,97 @@ cleanup:
     return EXPECT_RESULT();
 }
 
+/* A PSS subject key under a non-PSS CA verifies; signatures outside the PSS
+ * signer's key parameters fail. */
+int test_wolfSSL_CertManager_RsaPssKeyParams(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_RSA) && defined(WC_RSA_PSS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_CM_VERIFY) && \
+    !defined(NO_ASN_TIME) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(NO_SHA256) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH) || \
+     defined(OPENSSL_EXTRA))
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    DecodedCert cert;
+    byte*  pem = NULL;
+    size_t pemSz = 0;
+    byte   der[2048];
+    int    derSz = 0;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+        WOLFSSL_SUCCESS);
+    /* PSS key restricted to SHA-256, signed with sha256WithRSAEncryption. */
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/rsapss/client-rsapss-by-rsa.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+        "./certs/rsapss/root-rsapss.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+        "./certs/rsapss/ca-rsapss.pem", NULL), WOLFSSL_SUCCESS);
+#if defined(HAVE_ECC) && defined(WOLFSSL_SHA384) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    /* Signed by ca-rsapss within its key's parameters, then with the hash,
+     * the MGF hash and the salt length outside them. */
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/rsapss/ecc-leaf-rsapss.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/rsapss/ecc-leaf-rsapss-sha384.pem", WOLFSSL_FILETYPE_PEM),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/rsapss/ecc-leaf-rsapss-mgf384.pem", WOLFSSL_FILETYPE_PEM),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/rsapss/ecc-leaf-rsapss-salt20.pem", WOLFSSL_FILETYPE_PEM),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_SMALL_CERT_VERIFY)
+    /* wc_CheckCertSignature(), used by WOLFSSL_SMALL_CERT_VERIFY, rejects the
+     * salt-20 leaf. */
+    ExpectIntEQ(load_file("./certs/rsapss/ecc-leaf-rsapss-salt20.pem", &pem,
+        &pemSz), 0);
+    ExpectIntGT(derSz = wc_CertPemToDer(pem, (int)pemSz, der, (int)sizeof(der),
+        CERT_TYPE), 0);
+    ExpectIntEQ(wc_CheckCertSignature(der, (word32)derSz, NULL, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    pem = NULL;
+#endif
+#endif /* HAVE_ECC && WOLFSSL_SHA384 && P-256 */
+#ifdef HAVE_CRL
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm,
+        "./certs/rsapss/crl-rsapss-salt20.pem", WOLFSSL_FILETYPE_PEM),
+        WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
+#endif
+    wolfSSL_CertManagerFree(cm);
+
+    /* A self-issued cert signed with a shorter salt than its own key allows
+     * parses but is not self-signed; root-rsapss is. */
+    ExpectIntEQ(load_file("./certs/rsapss/root-rsapss-self-salt20.pem", &pem,
+        &pemSz), 0);
+    ExpectIntGT(derSz = wc_CertPemToDer(pem, (int)pemSz, der, (int)sizeof(der),
+        CERT_TYPE), 0);
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    pem = NULL;
+    wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ(cert.selfSigned, 0);
+    wc_FreeDecodedCert(&cert);
+    ExpectIntEQ(load_file("./certs/rsapss/root-rsapss.pem", &pem, &pemSz), 0);
+    ExpectIntGT(derSz = wc_CertPemToDer(pem, (int)pemSz, der, (int)sizeof(der),
+        CERT_TYPE), 0);
+    XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_InitDecodedCert(&cert, der, (word32)derSz, NULL);
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
+    ExpectIntEQ(cert.selfSigned, 1);
+    wc_FreeDecodedCert(&cert);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Regression: a Raw Public Key (RFC 7250), a bare SubjectPublicKeyInfo, has no
  * issuer and no signature, so it can never chain to a CA. With HAVE_RPK the
  * parser recognises it as a certificate form; it must not be reported as
