@@ -2524,18 +2524,17 @@ static int test_dual_alg_ecdsa_mldsa(void)
     !defined(NO_BIO) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_ECC256) && \
     !defined(NO_SHA256)
-/* TLS 1.3 handshake in which the server signs CertificateVerify with both
- * keys of its dual-algorithm certificate (CKS BOTH), under one hybrid
- * SignatureScheme. */
-static int do_dual_alg_both_tls13_connection(byte* cert, int certSz,
-    const char* keyFile, const char* altKeyFile, int keySz, byte sigAlgo,
-    byte hashAlgo, int expectFail, int eccSignCb)
+/* TLS 1.3 handshake in which the client asks for cks and the server signs
+ * CertificateVerify with the keys of its dual-algorithm certificate that cks
+ * names. BOTH signs with both keys under one hybrid SignatureScheme. */
+static int do_dual_alg_cks_tls13_connection(byte* cert, int certSz,
+    const char* keyFile, const char* altKeyFile, byte cks, int keySz,
+    byte sigAlgo, byte hashAlgo, int expectFail, int eccSignCb)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
-    byte cks = WOLFSSL_CKS_SIGSPEC_BOTH;
     byte *key = NULL, *altKey = NULL;
     size_t keyLen = 0, altKeyLen = 0;
 
@@ -2614,8 +2613,13 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, keyFile,
-        altPrivFile, 0, ecc_dsa_sa_algo, sha256_mac, 0, 0), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, keyFile,
+        altPrivFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, ecc_dsa_sa_algo, sha256_mac,
+        0, 0), TEST_SUCCESS);
+    /* As above, but the server signs with the ML-DSA key only. */
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, keyFile,
+        altPrivFile, WOLFSSL_CKS_SIGSPEC_ALTERNATIVE, 0, mldsa_44_sa_algo,
+        sha512_mac, 0, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 
@@ -2629,8 +2633,9 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, keyFile,
-        altPriv65File, 48, ecc_dsa_sa_algo, sha384_mac, 1, 0), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, keyFile,
+        altPriv65File, WOLFSSL_CKS_SIGSPEC_BOTH, 48, ecc_dsa_sa_algo,
+        sha384_mac, 1, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
 #endif
@@ -2642,12 +2647,14 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
-        keyFile, 0, mldsa_44_sa_algo, sha256_mac, 0, 0), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, mldsa44KeyFile,
+        keyFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, mldsa_44_sa_algo, sha256_mac, 0,
+        0), TEST_SUCCESS);
 #if defined(HAVE_PK_CALLBACKS) && !defined(TEST_PK_PRIVKEY)
     /* As above, with an ECC sign callback signing with the key it is given. */
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
-        keyFile, 0, mldsa_44_sa_algo, sha256_mac, 0, 1), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, mldsa44KeyFile,
+        keyFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, mldsa_44_sa_algo, sha256_mac, 0,
+        1), TEST_SUCCESS);
 #endif
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     root = NULL;
@@ -2661,8 +2668,9 @@ static int test_dual_alg_both_ecdsa_mldsa(void)
     }
     ExpectNotNull(root);
     ExpectIntGT(rootSz, 0);
-    ExpectIntEQ(do_dual_alg_both_tls13_connection(root, rootSz, mldsa44KeyFile,
-        ecc521PrivFile, 0, mldsa_44_sa_algo, sha256_mac, 1, 0), TEST_SUCCESS);
+    ExpectIntEQ(do_dual_alg_cks_tls13_connection(root, rootSz, mldsa44KeyFile,
+        ecc521PrivFile, WOLFSSL_CKS_SIGSPEC_BOTH, 0, mldsa_44_sa_algo,
+        sha256_mac, 1, 0), TEST_SUCCESS);
     XFREE(root, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
 #endif
