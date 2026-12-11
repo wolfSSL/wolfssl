@@ -122,7 +122,8 @@ typedef struct {
  * version of this driver did, and why it measured almost nothing. Reading
  * ssl->suites is the difference between a frame that is refused at the door
  * and one that gets deep enough for its one forged field to matter. */
-static void wb_build(Frame* f, const Hello* h, int dtls, const WOLFSSL* ssl)
+static void wb_build(Frame* f, const Hello* h, int dtls, const WOLFSSL* ssl,
+                     int scsv, word16 suiteId)
 {
     fr_reset(f);
     fr_u8(f, h->major);
@@ -138,22 +139,29 @@ static void wb_build(Frame* f, const Hello* h, int dtls, const WOLFSSL* ssl)
     }
 
     {
-        int have = (ssl->suites != NULL) ? ssl->suites->suiteSz / 2 : 0;
+        const Suites* suites = WOLFSSL_SUITES(ssl);
+        int have = suites != NULL ? suites->suiteSz / 2 : 0;
         int n = h->nSuites;
         int i;
 
-        if (!h->suiteBogus && n > have)
+        if (suiteId != 0)
+            n = 1;
+        else if (!h->suiteBogus && n > have)
             n = have;
-        fr_u16(f, (word16)(n * 2));
+        fr_u16(f, (word16)(n * 2 + (scsv != 0 ? 2 : 0)));
         for (i = 0; i < n; i++) {
-            if (h->suiteBogus) {
+            if (suiteId != 0)
+                fr_u16(f, suiteId);
+            else if (h->suiteBogus) {
                 fr_u8(f, 0x00); fr_u8(f, (byte)(0xF0 + i));
             }
             else {
-                fr_u8(f, ssl->suites->suites[i * 2]);
-                fr_u8(f, ssl->suites->suites[i * 2 + 1]);
+                fr_u8(f, suites->suites[i * 2]);
+                fr_u8(f, suites->suites[i * 2 + 1]);
             }
         }
+        if (scsv != 0)
+            fr_u16(f, (word16)scsv);
     }
 
     {
@@ -168,10 +176,19 @@ static void wb_build(Frame* f, const Hello* h, int dtls, const WOLFSSL* ssl)
     {
         Frame ext;
         fr_reset(&ext);
+        if (suiteId != 0) {
+            fr_u16(&ext, TLSX_SIGNATURE_ALGORITHMS);
+            fr_u16(&ext, 4);
+            fr_u16(&ext, 2);
+            fr_u8(&ext, sha256_mac);
+            fr_u8(&ext, rsa_sa_algo);
+        }
         if (h->extReneg) {
             fr_u16(&ext, TLSX_RENEGOTIATION_INFO);
-            fr_u16(&ext, 1);
-            fr_u8(&ext, 0);                    /* empty renegotiated_connection */
+            int len = h->extReneg == 2 ? TLS_FINISHED_SZ : 0;
+            fr_u16(&ext, (word16)(1 + len));
+            fr_u8(&ext, (byte)len);
+            fr_fill(&ext, 0x37, len);
         }
         if (h->extTicket) {
             fr_u16(&ext, TLSX_SESSION_TICKET);
@@ -228,7 +245,7 @@ static void wb_hello(WOLFSSL_CTX* ctx, const Hello* h, int dtls,
     }
 #endif
 
-    wb_build(&f, h, dtls, ssl);
+    wb_build(&f, h, dtls, ssl, 0, 0);
     {
         int r = DoClientHello(ssl, f.buf, &idx, f.len);
         if (getenv("WB_TRACE"))
@@ -238,6 +255,306 @@ static void wb_hello(WOLFSSL_CTX* ctx, const Hello* h, int dtls,
     g_calls++;
 
     wolfSSL_free(ssl);
+}
+
+#if defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) || \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256)
+/* Offer one configured TLS 1.2 suite and assert the resulting server state. */
+static int wb_negotiated_options(WOLFSSL_CTX* ctx, int dtls)
+{
+    static const struct {
+        const char* name;
+        byte suite;
+        int blockCipher;
+    } suites[] = {
+#ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        { "ECDHE-RSA-AES128-GCM-SHA256", TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+          0 },
+#endif
+#ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
+        { "ECDHE-RSA-AES128-SHA256", TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256, 1 },
+#endif
+    };
+    Hello hello;
+    Frame frame;
+    unsigned int s, mask;
+    int failed = 0;
+
+    XMEMSET(&hello, 0, sizeof(hello));
+    hello.major = dtls ? DTLS_MAJOR : SSLv3_MAJOR;
+    hello.minor = dtls ? DTLSv1_2_MINOR : TLSv1_2_MINOR;
+    hello.compNo = 1;
+    hello.nSuites = 1;
+    for (s = 0; s < XELEM_CNT(suites); s++) {
+        for (mask = 0; mask < 64; mask++) {
+            word32 idx = 0;
+            WOLFSSL* ssl = wolfSSL_new(ctx);
+            int ret;
+            int usingCompression = (mask & 1) != 0;
+            int disableEtm = (mask & 8) != 0;
+            int disableEms = (mask & 32) != 0;
+
+            if (ssl == NULL)
+                return 1;
+            wolfSSL_SSLSetIOSend(ssl, wb_send_sink);
+            ssl->version.major = hello.major;
+            ssl->version.minor = hello.minor;
+            ssl->options.tls1_3 = 0;
+#ifdef WOLFSSL_DTLS
+            ssl->options.dtlsStateful = dtls != 0;
+#endif
+            ssl->options.usingCompression = (byte)usingCompression;
+            hello.compZlib = (mask & 2) != 0;
+            hello.extEtm = (mask & 4) != 0;
+            hello.extEms = (mask & 16) != 0;
+#ifdef HAVE_ENCRYPT_THEN_MAC
+            ssl->options.disallowEncThenMac = (byte)disableEtm;
+#endif
+#ifdef HAVE_EXTENDED_MASTER
+            ssl->options.disableEMS = (byte)disableEms;
+#endif
+            (void)disableEtm;
+            (void)disableEms;
+            if (wolfSSL_set_cipher_list(ssl, suites[s].name) != WOLFSSL_SUCCESS)
+                failed = 1;
+            wb_build(&frame, &hello, dtls, ssl, 0,
+                    (word16)((ECC_BYTE << 8) | suites[s].suite));
+            ret = DoClientHello(ssl, frame.buf, &idx, frame.len);
+            g_calls++;
+            if (ret != 0 || idx != frame.len ||
+                    ssl->options.clientState != CLIENT_HELLO_COMPLETE ||
+                    ssl->options.cipherSuite0 != ECC_BYTE ||
+                    ssl->options.cipherSuite != suites[s].suite ||
+                    ssl->options.usingCompression !=
+                            (usingCompression && hello.compZlib))
+                failed = 1;
+#if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
+            if (ssl->options.encThenMac !=
+                    (hello.extEtm && !disableEtm && suites[s].blockCipher))
+                failed = 1;
+#endif
+#ifdef HAVE_EXTENDED_MASTER
+            if (ssl->options.haveEMS != (hello.extEms && !disableEms))
+                failed = 1;
+#endif
+            wolfSSL_free(ssl);
+            if (failed) {
+                printf("TLS 1.2 suite %s DTLS %d options %u ret %d\n",
+                       suites[s].name, dtls, mask, ret);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(WOLFSSL_TLS13) && defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+/* The fallback signal compares the offer with the effective server maximum
+ * before negotiation lowers it. DTLS orders minor versions in reverse. */
+static int wb_fallback_policy(WOLFSSL_CTX* ctx, int dtls)
+{
+    Hello hello;
+    Frame frame;
+    int higher, floor, scsv;
+
+    XMEMSET(&hello, 0, sizeof(hello));
+    hello.major = dtls ? DTLS_MAJOR : SSLv3_MAJOR;
+    hello.minor = dtls ? DTLSv1_2_MINOR : TLSv1_2_MINOR;
+    hello.compNo = 1;
+    hello.nSuites = 1;
+    for (higher = 0; higher <= 1; higher++) {
+        for (floor = 0; floor <= higher; floor++) {
+            for (scsv = 0; scsv <= 1; scsv++) {
+                WOLFSSL* ssl = wolfSSL_new(ctx);
+                word32 idx = 0;
+                byte high = dtls ? DTLSv1_3_MINOR : TLSv1_3_MINOR;
+                int expected, ret;
+
+                if (ssl == NULL)
+                    return 1;
+                wolfSSL_SSLSetIOSend(ssl, wb_send_sink);
+                ssl->version.major = hello.major;
+                ssl->version.minor = higher ? high : hello.minor;
+                ssl->options.downgrade = 1;
+                ssl->options.minDowngrade = floor ? high : hello.minor;
+#ifdef WOLFSSL_DTLS
+                ssl->options.dtlsStateful = dtls != 0;
+#endif
+                if (wolfSSL_set_cipher_list(ssl, "ECDHE-RSA-AES128-GCM-SHA256")
+                        != WOLFSSL_SUCCESS) {
+                    wolfSSL_free(ssl);
+                    return 1;
+                }
+                wb_build(&frame, &hello, dtls, ssl,
+                        scsv ? TLS_FALLBACK_SCSV << 8 : 0,
+                        (ECC_BYTE << 8) | TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256);
+                ret = DoClientHello(ssl, frame.buf, &idx, frame.len);
+                g_calls++;
+                expected = higher && (floor || scsv) ?
+                        WC_NO_ERR_TRACE(VERSION_ERROR) : 0;
+                if (ret != expected || (ret == 0 &&
+                        (ssl->version.minor != hello.minor || idx != frame.len))
+                        || (ret != 0 && ssl->alert_history.last_tx.code !=
+                        (floor ? wolfssl_alert_protocol_version :
+                                 inappropriate_fallback))) {
+                    printf("fallback DTLS %d higher %d floor %d SCSV %d "
+                           "returned %d alert %d\n", dtls, higher, floor, scsv,
+                           ret, ssl->alert_history.last_tx.code);
+                    wolfSSL_free(ssl);
+                    return 1;
+                }
+                wolfSSL_free(ssl);
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(HAVE_SECURE_RENEGOTIATION) && \
+    defined(HAVE_SERVER_RENEGOTIATION_INFO) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+static int wb_renegotiation_options(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        byte configured, enabled, verifySet, scsv, info;
+        int expected;
+    } rows[] = {
+        { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 1, 0, 0 },
+        { 1, 0, 0, 0, 0, 0 }, { 1, 0, 0, 1, 0, 0 },
+        { 1, 1, 0, 0, 0, 0 }, { 1, 1, 0, 1, 0, 0 },
+        { 1, 1, 1, 1, 0, SECURE_RENEGOTIATION_E },
+        { 1, 1, 1, 0, 0, SECURE_RENEGOTIATION_E },
+        { 1, 1, 1, 0, 2, 0 }
+    };
+    Hello hello;
+    Frame frame;
+    unsigned int i;
+
+    XMEMSET(&hello, 0, sizeof(hello));
+    hello.major = SSLv3_MAJOR;
+    hello.minor = TLSv1_2_MINOR;
+    hello.sessionIdLen = 8;
+    hello.compNo = 1;
+    hello.nSuites = 1;
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        word32 idx = 0;
+        int ret, bad;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->version.major = hello.major;
+        ssl->version.minor = hello.minor;
+        ssl->options.tls1_3 = 0;
+        wolfSSL_SSLSetIOSend(ssl, wb_send_sink);
+        if (wolfSSL_set_cipher_list(ssl, "ECDHE-RSA-AES128-GCM-SHA256") !=
+                WOLFSSL_SUCCESS || (rows[i].configured &&
+                wolfSSL_UseSecureRenegotiation(ssl) != WOLFSSL_SUCCESS)) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        if (rows[i].configured) {
+            ssl->secure_renegotiation->enabled = rows[i].enabled;
+            ssl->secure_renegotiation->verifySet = rows[i].verifySet;
+            ssl->options.handShakeDone = rows[i].verifySet;
+            XMEMSET(ssl->secure_renegotiation->client_verify_data, 0x37,
+                    TLS_FINISHED_SZ);
+        }
+        hello.extReneg = rows[i].info;
+        wb_build(&frame, &hello, 0, ssl,
+                rows[i].scsv ? TLS_EMPTY_RENEGOTIATION_INFO_SCSV : 0,
+                (ECC_BYTE << 8) | TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256);
+        ret = DoClientHello(ssl, frame.buf, &idx, frame.len);
+        g_calls++;
+        bad = ret != rows[i].expected || ssl->arrays->sessionIDSz !=
+                (rows[i].verifySet ? 0 : hello.sessionIdLen);
+        if (ret == 0 && rows[i].info)
+            bad |= !ssl->secure_renegotiation->renegInfoSeen;
+        wolfSSL_free(ssl);
+        if (bad) {
+            printf("TLS 1.2 renegotiation case %u returned %d (expected %d)\n",
+                   i, ret, rows[i].expected);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+/* Keep the floor at the current version. A disabled version must stop with
+ * protocol_version before suite matching. A GREASE-only offer lets us observe
+ * successful version selection without requiring obsolete ciphers. */
+static int wb_masked_versions(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        byte minor;
+        unsigned long option;
+    } versions[] = {
+        { SSLv3_MINOR, WOLFSSL_OP_NO_SSLv3 },
+        { TLSv1_MINOR, WOLFSSL_OP_NO_TLSv1 },
+        { TLSv1_1_MINOR, WOLFSSL_OP_NO_TLSv1_1 },
+        { TLSv1_2_MINOR, WOLFSSL_OP_NO_TLSv1_2 }
+    };
+    Hello hello;
+    Frame frame;
+    unsigned int mask, v, bit;
+
+    XMEMSET(&hello, 0, sizeof(hello));
+    hello.major = SSLv3_MAJOR;
+    hello.compNo = 1;
+    for (v = 0; v < XELEM_CNT(versions); v++) {
+        hello.minor = versions[v].minor;
+        for (mask = 0; mask < (1U << XELEM_CNT(versions)); mask++) {
+            word32 idx = 0;
+            WOLFSSL* ssl = wolfSSL_new(ctx);
+            int ret, expected;
+
+            if (ssl == NULL)
+                return 1;
+            wolfSSL_SSLSetIOSend(ssl, wb_send_sink);
+            ssl->version.major = hello.major;
+            ssl->version.minor = hello.minor;
+            ssl->options.tls1_3 = 0;
+            ssl->options.downgrade = 1;
+            ssl->options.minDowngrade = hello.minor;
+            ssl->options.mask = 0;
+            for (bit = 0; bit < XELEM_CNT(versions); bit++) {
+                if (mask & (1U << bit))
+                    ssl->options.mask |= versions[bit].option;
+            }
+            wb_build(&frame, &hello, 0, ssl, 0, 0xaaaa);
+            ret = DoClientHello(ssl, frame.buf, &idx, frame.len);
+            g_calls++;
+            expected = (mask & (1U << v)) ? WC_NO_ERR_TRACE(VERSION_ERROR) :
+                                            WC_NO_ERR_TRACE(MATCH_SUITE_ERROR);
+            if (ret != expected || ssl->version.minor != hello.minor ||
+                    (ret == WC_NO_ERR_TRACE(VERSION_ERROR) &&
+                     ssl->alert_history.last_tx.code !=
+                        wolfssl_alert_protocol_version)) {
+                printf("TLS version %u mask %u got %d expected %d\n",
+                       (unsigned int)hello.minor, mask, ret, expected);
+                wolfSSL_free(ssl);
+                return 1;
+            }
+            wolfSSL_free(ssl);
+        }
+    }
+    return 0;
+}
+
+static WOLFSSL_CTX* wb_server_ctx(WOLFSSL_METHOD* method)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(method);
+    if (ctx != NULL && (wolfSSL_CTX_use_certificate_file(ctx,
+            "certs/server-cert.pem", WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS ||
+            wolfSSL_CTX_use_PrivateKey_file(ctx, "certs/server-key.pem",
+                    WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)) {
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+    return ctx;
 }
 
 /* ---------------------------------------------------------------- main */
@@ -305,18 +622,9 @@ int main(void)
     /* A server CTX with a real certificate: wolfSSL_new returns NULL for a
      * server with no certificate loaded, and a NULL ssl is how an earlier
      * white-box in this campaign silently covered nothing while exiting 0. */
-    ctx = wolfSSL_CTX_new(wolfSSLv23_server_method());
+    ctx = wb_server_ctx(wolfSSLv23_server_method());
     if (ctx == NULL) {
-        printf("internal clienthello white-box: CTX_new failed\n");
-        goto done;
-    }
-    if (wolfSSL_CTX_use_certificate_file(ctx, "certs/server-cert.pem",
-                                         WOLFSSL_FILETYPE_PEM)
-            != WOLFSSL_SUCCESS ||
-        wolfSSL_CTX_use_PrivateKey_file(ctx, "certs/server-key.pem",
-                                        WOLFSSL_FILETYPE_PEM)
-            != WOLFSSL_SUCCESS) {
-        printf("internal clienthello white-box: no server credentials, "
+        printf("internal clienthello white-box: server credentials unavailable, "
                "nothing driven\n");
         goto done;
     }
@@ -348,6 +656,36 @@ int main(void)
     (void)dtls;
 #endif
 
+#if defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) || \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256)
+    if (wb_negotiated_options(ctx, 0))
+        printf("negotiated TLS 1.2 options completed with failures\n");
+#ifdef WOLFSSL_DTLS
+    {
+        WOLFSSL_CTX* dctx = wb_server_ctx(wolfDTLSv1_2_server_method());
+        if (dctx == NULL ||
+#if defined(WOLFSSL_DTLS13) && defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+                wb_fallback_policy(dctx, 1) ||
+#endif
+                wb_negotiated_options(dctx, 1))
+            printf("negotiated DTLS 1.2 options completed with failures\n");
+        wolfSSL_CTX_free(dctx);
+    }
+#endif
+#endif
+
+#if defined(HAVE_SECURE_RENEGOTIATION) && \
+    defined(HAVE_SERVER_RENEGOTIATION_INFO) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    if (wb_renegotiation_options(ctx))
+        printf("renegotiation option cases completed with failures\n");
+#endif
+#if defined(WOLFSSL_TLS13) && defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    if (wb_fallback_policy(ctx, 0))
+        printf("fallback policy cases completed with failures\n");
+#endif
+    if (wb_masked_versions(ctx))
+        printf("version mask cases completed with failures\n");
     printf("internal clienthello white-box: %d forged hellos\n", g_calls);
 
 done:
