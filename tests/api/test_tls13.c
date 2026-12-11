@@ -8380,6 +8380,203 @@ int test_tls13_early_data_concurrent_replay(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(OPENSSL_ALL) && \
+    defined(KEEP_PEER_CERT) && !defined(NO_CERT_IN_TICKET) && \
+    defined(HAVE_EX_DATA_CRYPTO) && !defined(NO_SESSION_CACHE) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+#define TEST_TLS13_HRR_DECLINED_TICKET
+static int test_tls13_hrr_ticket_ex_data_idx = -1;
+static int test_tls13_hrr_ticket_ex_data_marker;
+
+static void test_tls13_hrr_ticket_ex_data_free_cb(void* parent, void* ptr,
+        WOLFSSL_CRYPTO_EX_DATA* a, int idx, long argl, void* argp)
+{
+    (void)parent;
+    (void)ptr;
+    (void)a;
+    (void)idx;
+    (void)argl;
+    (void)argp;
+}
+
+/* Resume through an HRR, first with the ticket declined by the second
+ * ClientHello, then with it selected again. stateful uses ID-only tickets,
+ * early offers 0-RTT in the first ClientHello. */
+static int test_tls13_hrr_declined_ticket_once(int stateful, int early)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    WOLFSSL_X509 *peer = NULL;
+    struct test_memio_ctx test_ctx;
+    byte readBuf[16];
+    byte ticketId[ID_LEN];
+    void* exData;
+    int decline;
+#ifdef WOLFSSL_EARLY_DATA
+    const char earlyMsg[] = "0-RTT";
+    int written = 0;
+    int earlyRead = 0;
+#endif
+
+    XMEMSET(ticketId, 0, sizeof(ticketId));
+
+    /* Full handshake with a client certificate, to get a ticket for it. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    if (stateful) {
+        (void)wolfSSL_CTX_set_options(ctx_s, WOLFSSL_OP_NO_TICKET);
+        (void)wolfSSL_set_options(ssl_s, WOLFSSL_OP_NO_TICKET);
+    }
+#ifdef WOLFSSL_EARLY_DATA
+    if (early) {
+        ExpectIntGE(wolfSSL_CTX_set_max_early_data(ctx_s, MAX_EARLY_DATA_SZ),
+            0);
+        ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, MAX_EARLY_DATA_SZ), 0);
+    }
+#endif
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, sizeof(readBuf)), -1);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    ExpectIntEQ(wolfSSL_SESSION_set_ex_data(wolfSSL_get_session(ssl_s),
+        test_tls13_hrr_ticket_ex_data_idx,
+        &test_tls13_hrr_ticket_ex_data_marker), WOLFSSL_SUCCESS);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    /* Declined first: a stateful resumption moves the ex_data off the
+     * cache entry of the original ticket. */
+    for (decline = 1; decline >= 0 && !EXPECT_FAIL(); decline--) {
+        /* No key share, so the server takes the ticket and sends an HRR. */
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+        ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_EARLY_DATA
+        if (early) {
+            ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, MAX_EARLY_DATA_SZ),
+                0);
+            ExpectIntEQ(test_tls13_early_data_write_until_write_ok(ssl_c,
+                earlyMsg, (int)sizeof(earlyMsg), &written),
+                (int)sizeof(earlyMsg));
+            (void)test_tls13_early_data_read_until_write_ok(ssl_s, readBuf,
+                (int)sizeof(readBuf), &earlyRead);
+            ExpectIntEQ(earlyRead, 0);
+        }
+        else
+#endif
+        {
+            ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(ssl_s->options.serverState,
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE);
+        ExpectIntEQ(ssl_s->options.pskNegotiated, 1);
+        ExpectNotNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+        wolfSSL_X509_free(peer);
+        peer = NULL;
+        ExpectPtrEq(wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
+            test_tls13_hrr_ticket_ex_data_idx),
+            &test_tls13_hrr_ticket_ex_data_marker);
+        ExpectIntEQ(ssl_s->session->haveAltSessionID, 1);
+        XMEMCPY(ticketId, ssl_s->session->altSessionID, ID_LEN);
+
+        /* The second ClientHello reports a ticket age a minute too high, as
+         * after a clock step on the client, so the server declines it. */
+        if (decline && ssl_c != NULL) {
+            ssl_c->session->ticketSeen -= 60000;
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+#ifdef WOLFSSL_EARLY_DATA
+        if (early) {
+            /* The server stops after its Finished for early data. */
+            ExpectIntEQ(test_tls13_early_data_read_until_write_ok(ssl_s,
+                readBuf, (int)sizeof(readBuf), &earlyRead), 0);
+            ExpectIntEQ(earlyRead, 0);
+            ExpectTrue(wolfSSL_is_init_finished(ssl_s));
+        }
+#endif
+        peer = wolfSSL_get_peer_certificate(ssl_s);
+        exData = wolfSSL_SESSION_get_ex_data(wolfSSL_get_session(ssl_s),
+            test_tls13_hrr_ticket_ex_data_idx);
+        if (!decline) {
+            ExpectIntEQ(ssl_s->options.pskNegotiated, 1);
+            ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
+            ExpectNotNull(peer);
+            ExpectPtrEq(exData, &test_tls13_hrr_ticket_ex_data_marker);
+            /* A stateful or 0-RTT ticket is reissued under a new ID. */
+            if (!stateful && !early) {
+                ExpectBufEQ(ssl_s->session->altSessionID, ticketId, ID_LEN);
+            }
+        }
+        else {
+            ExpectIntEQ(ssl_s->options.pskNegotiated, 0);
+            ExpectIntEQ(wolfSSL_session_reused(ssl_s), 0);
+            ExpectNull(peer);
+            ExpectIntEQ(ssl_s->session->peerAuthOk, 0);
+            ExpectNull(exData);
+            ExpectBufNE(ssl_s->session->altSessionID, ticketId, ID_LEN);
+        }
+        wolfSSL_X509_free(peer);
+        peer = NULL;
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A ticket accepted from the ClientHello before an HRR and declined in the
+ * one after it must leave no peer certificate, auth state or ex_data. */
+int test_tls13_hrr_declined_ticket_peer_cert(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_HRR_DECLINED_TICKET
+    if (test_tls13_hrr_ticket_ex_data_idx < 0) {
+        test_tls13_hrr_ticket_ex_data_idx = wolfSSL_SESSION_get_ex_new_index(
+            0, NULL, NULL, NULL, test_tls13_hrr_ticket_ex_data_free_cb);
+    }
+    ExpectIntGE(test_tls13_hrr_ticket_ex_data_idx, 0);
+    ExpectIntEQ(test_tls13_hrr_declined_ticket_once(0, 0), TEST_SUCCESS);
+#ifdef SESSION_CERTS
+    /* A stateful ticket takes the peer cert from the session cert chain. */
+    ExpectIntEQ(test_tls13_hrr_declined_ticket_once(1, 0), TEST_SUCCESS);
+#ifdef WOLFSSL_EARLY_DATA
+    /* Stateful only: the server never finds the cache entry of a stateless
+     * ticket that carries a client cert, so it never accepts its 0-RTT. */
+    ExpectIntEQ(test_tls13_hrr_declined_ticket_once(1, 1), TEST_SUCCESS);
+#endif
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 
 /* Check that the client won't send the same CH after a HRR. An HRR without
  * a KeyShare or a Cookie extension will trigger the error. */

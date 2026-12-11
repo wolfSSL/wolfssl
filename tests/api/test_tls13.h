@@ -118,6 +118,7 @@ int test_tls13_0rtt_fresh_start_check_args(void);
 int test_tls13_early_data_hrr(void);
 int test_tls13_early_data_hrr_cookie(void);
 int test_tls13_early_data_concurrent_replay(void);
+int test_tls13_hrr_declined_ticket_peer_cert(void);
 int test_tls13_corrupted_finished(void);
 int test_tls13_certificate_verify_bad_sigalgo(void);
 int test_tls13_peerauth_failsafe(void);
@@ -345,6 +346,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_early_data_hrr), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_hrr_cookie), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_concurrent_replay), \
+    TEST_DECL_GROUP("tls13", test_tls13_hrr_declined_ticket_peer_cert), \
     TEST_DECL_GROUP("tls13", test_tls13_unknown_ext_rejected),  \
     TEST_DECL_GROUP("tls13", test_tls13_hrr_recognized_ext_downgrade), \
     TEST_DECL_GROUP("tls13", test_tls13_corrupted_finished),     \

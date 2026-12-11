@@ -7766,6 +7766,40 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
 
     return 0;
 }
+
+static void ResetPskNegotiated(WOLFSSL* ssl)
+{
+    ssl->options.pskNegotiated = 0;
+    ssl->options.resuming = 0;
+    ssl->options.peerAuthGood = 0;
+    ssl->options.usingPSK_cipher = 0;
+    ssl->arrays->psk_keySz = 0;
+    ForceZero(ssl->arrays->psk_key, sizeof(ssl->arrays->psk_key));
+    ssl->arrays->client_identity[0] = '\0';
+#ifdef HAVE_SESSION_TICKET
+    /* Undo DoClientTicketFinalize(). */
+    ssl->session->haveAltSessionID = 0;
+    ForceZero(ssl->session->altSessionID,
+              sizeof(ssl->session->altSessionID));
+    ssl->session->peerAuthOk = 0;
+    ssl->session->isPSK = 0;
+#ifdef HAVE_EX_DATA
+    /* Drop the borrowed ex_data copy of the cached session. */
+    if (!ssl->session->ownExData) {
+        XMEMSET(&ssl->session->ex_data, 0, sizeof(ssl->session->ex_data));
+        ssl->session->ownExData = 1;
+    }
+#endif
+#ifndef NO_CERTS
+#ifdef SESSION_CERTS
+    wolfssl_local_ResetSessionCertChain(ssl);
+#endif
+#ifdef KEEP_PEER_CERT
+    FreePeerCert(ssl);
+#endif
+#endif /* !NO_CERTS */
+#endif /* HAVE_SESSION_TICKET */
+}
 #endif /* HAVE_SESSION_TICKET || !NO_PSK */
 
 #if defined(WOLFSSL_SEND_HRR_COOKIE)
@@ -8728,6 +8762,9 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif
 #if (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
                                                     defined(HAVE_TLS_EXTENSIONS)
+    /* After an HRR, the first ClientHello's PSK is still set. Clear it. */
+    if (ssl->options.pskNegotiated)
+        ResetPskNegotiated(ssl);
     ret = CheckPreSharedKeys(ssl, input + args->begin, helloSz, ssl->clSuites,
         &args->usingPSK);
     if (ret != 0)
