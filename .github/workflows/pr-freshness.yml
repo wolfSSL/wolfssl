@@ -25,10 +25,9 @@ permissions:
   statuses: write
 # END OF COMMON SECTION
 
-# The limit is set only by the PR_BEHIND_LIMIT repository secret. Change it in
-# Settings > Secrets and variables > Actions > Repository secrets.
+# A PR is marked stale once it is this many commits behind master.
 env:
-  PR_BEHIND_LIMIT: ${{ secrets.PR_BEHIND_LIMIT }}
+  PR_BEHIND_LIMIT: 400
 
 jobs:
   sweep:

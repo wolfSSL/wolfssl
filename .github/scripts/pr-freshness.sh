@@ -14,7 +14,7 @@ REMOTE="${PR_FRESHNESS_REMOTE:-https://github.com/$REPO}"
 WORK="${RUNNER_TEMP:-$(mktemp -d)}/pr-freshness.git"
 
 if [[ ! "$LIMIT" =~ ^[1-9][0-9]*$ ]]; then
-    echo "::error::Set the PR_BEHIND_LIMIT repository secret to a positive whole number (Settings > Secrets and variables > Actions)"
+    echo "::error::PR_BEHIND_LIMIT must be a positive whole number"
     exit 2
 fi
 
