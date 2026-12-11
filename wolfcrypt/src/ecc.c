@@ -80,6 +80,7 @@ Possible ECC enable options:
  *                      can be used to set the deterministic signing flag in the
  *                      ecc key structure.
  *                      int wc_ecc_set_deterministic(ecc_key* key, byte flag)
+ *                      NOTE: RFC6979 Section 3.2 step h(3) is not implemented.
  *                                                              default: off
  *
  * WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT: RFC6979 lists a variant that uses the
