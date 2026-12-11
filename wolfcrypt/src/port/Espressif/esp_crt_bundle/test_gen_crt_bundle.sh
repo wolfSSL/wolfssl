@@ -31,6 +31,7 @@ PY=${1:-python3}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 FAILED=0
+PYENV=
 
 # Number of certificates in the given PEM files.
 pem_count() {
@@ -43,7 +44,8 @@ run_mode() {
     EXPECT=$2
     shift 2
     rm -f "$WORK/x509_crt_bundle_wolfssl"
-    if ! (cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@"); then
+    # shellcheck disable=SC2086 # PYENV is empty or one VAR=value word
+    if ! (cd "$WORK" && env $PYENV "$PY" "$DIR/gen_crt_bundle.py" -q "$@"); then
         echo "FAIL $NAME: gen_crt_bundle.py exited non-zero"
         FAILED=1
         return
@@ -76,8 +78,9 @@ next(rows)
 print(len({row[1] for row in rows if row}))' "$CSV")
 
 # The roots excluded on purpose (see README.md) must not be in any input.
-# The old Firmaprofesional root shares its name with the current one; the
-# host test's order check catches a duplicate name instead.
+# The old Firmaprofesional root shares its name with the current one;
+# gen_crt_bundle.py fails on such a duplicate subject (tested below), and the
+# host test's order check is a second safeguard.
 for pem in "$ALL" "$LOCAL" "$DEPRECATED"; do
     openssl crl2pkcs7 -nocrl -certfile "$pem" |
         openssl pkcs7 -print_certs -noout
@@ -114,14 +117,36 @@ run_mode "CMN" $(( N_CMN + N_LOCAL )) \
 run_mode "CMN+DEPRECATED" $(( N_CMN + N_LOCAL + N_DEPRECATED )) \
     --input "$ALL" "$LOCAL" "$DEPRECATED" --filter "$CSV"
 
-# reject <name> <gen_crt_bundle.py args...>: generation must fail rather than
-# drop roots.
+# Bundles include roots with serial number 0, which cryptography warns about.
+# Generation must still work when warnings are errors.
+PYENV=PYTHONWARNINGS=error
+run_mode "FULL+DEPRECATED (warnings as errors)" \
+    $(( N_ALL + N_LOCAL + N_DEPRECATED )) \
+    --input "$ALL" "$LOCAL" "$DEPRECATED"
+PYENV=
+
+# reject <name> [--expect <message>] <gen_crt_bundle.py args...>: generation
+# must fail rather than drop roots, with an InputError (exit 2) rather than a
+# traceback, and print <message> when given.
 reject() {
     NAME=$1
     shift
-    if (cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@") \
-            > /dev/null 2>&1; then
+    EXPECT_MSG=
+    if [ "$1" = "--expect" ]; then
+        EXPECT_MSG=$2
+        shift 2
+    fi
+    OUT=$(cd "$WORK" && "$PY" "$DIR/gen_crt_bundle.py" -q "$@" 2>&1)
+    RC=$?
+    if [ "$RC" -eq 0 ]; then
         echo "FAIL $NAME was accepted"
+        FAILED=1
+    elif [ "$RC" -ne 2 ]; then
+        echo "FAIL $NAME: exit $RC, expected an InputError (2): $OUT"
+        FAILED=1
+    elif [ -n "$EXPECT_MSG" ] &&
+            ! printf '%s\n' "$OUT" | grep -qF -- "$EXPECT_MSG"; then
+        echo "FAIL $NAME failed without \"$EXPECT_MSG\": $OUT"
         FAILED=1
     else
         echo "ok   rejected: $NAME"
@@ -131,11 +156,86 @@ reject() {
 # One name that matches nothing, next to all the real ones.
 { cat "$CSV"; printf 'nobody,No Such Root CA\n'; } > "$WORK/bad.csv"
 reject "unmatched filter name" --input "$ALL" --filter "$WORK/bad.csv"
+{ cat "$CSV"; printf 'nobody\n'; } > "$WORK/short.csv"
+reject "one-column filter row" --input "$ALL" --filter "$WORK/short.csv"
+# Blank lines in the filter file are skipped.
+{ cat "$CSV"; printf '\n'; } > "$WORK/blank.csv"
+run_mode "CMN, filter with a blank line" $(( N_CMN + N_LOCAL )) \
+    --input "$ALL" "$LOCAL" --filter "$WORK/blank.csv"
 : > "$WORK/empty.pem"
 reject "PEM input with no certificate" --input "$ALL" "$WORK/empty.pem"
 # Only an empty cacrt_local.pem is allowed, not one with an unreadable cert.
 mkdir "$WORK/local"
 sed 's/^-----BEGIN CERTIFICATE-----$/& /' "$ALL" > "$WORK/local/cacrt_local.pem"
 reject "unreadable cacrt_local.pem" --input "$ALL" "$WORK/local/cacrt_local.pem"
+# The callback finds a root by its subject: a repeated cert is dropped, but
+# two different certs with one subject (here the self-signed test root and
+# its cross-sign) must fail.
+run_mode "FULL with a repeated input" $(( N_ALL + N_LOCAL )) \
+    --input "$ALL" "$LOCAL" "$ALL"
+reject "two certificates with one subject" \
+    --expect "Duplicate certificate subject" \
+    --input "$DIR/test/certs/test_roots.pem" "$DIR/test/certs/x_cross_only.pem"
+
+# Subjects the sort key cannot render as wolfSSL does: a givenName (wolfSSL
+# renders it only with WOLFSSL_CERT_NAME_ALL) and a BMPString CN (wolfSSL
+# copies the bytes; cryptography decodes them). Both must be refused, not
+# sorted wrong.
+openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/rk.key"
+openssl req -x509 -new -key "$WORK/rk.key" -subj "/GN=x/CN=gn" -days 1 \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -out "$WORK/gn_root.pem" 2>/dev/null
+printf '[req]\ndistinguished_name=dn\nprompt=no\nstring_mask=pkix\n[dn]\nCN=bmp@x\n' \
+    > "$WORK/bmp.cnf"
+openssl req -x509 -new -key "$WORK/rk.key" -config "$WORK/bmp.cnf" -days 1 \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -out "$WORK/bmp_root.pem" 2>/dev/null
+reject "givenName subject" \
+    --expect "does not render as wolfSSL does" \
+    --input "$ALL" "$WORK/gn_root.pem"
+reject "BMPString subject" \
+    --expect "does not render as wolfSSL does" \
+    --input "$ALL" "$WORK/bmp_root.pem"
+# A subject past WC_ASN_NAME_MAX: GetRDN() would drop RDNs, so refuse it.
+# Six 60-byte OUs, since a single attribute is capped at 64 bytes.
+OU60=$(printf 'o%.0s' $(seq 1 60))
+LONG="/OU=$OU60/OU=$OU60/OU=$OU60/OU=$OU60/OU=$OU60/OU=$OU60/CN=long"
+openssl req -x509 -new -key "$WORK/rk.key" -subj "$LONG" -days 1 \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -out "$WORK/long_root.pem" 2>/dev/null
+reject "subject longer than wolfSSL keeps" \
+    --expect "longer than wolfSSL keeps" \
+    --input "$ALL" "$WORK/long_root.pem"
+# A pilot attribute (arc 2) that wolfSSL's GetRDN() does not know fails the
+# whole cert, so the root could never be found. openssl cannot write one, so
+# build the cert with the cryptography package the generator already needs.
+"$PY" - "$WORK/pilot_root.pem" <<'EOF'
+import datetime, sys
+from cryptography import x509
+from cryptography.x509.oid import NameOID, ObjectIdentifier
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+key = ec.generate_private_key(ec.SECP256R1())
+name = x509.Name([
+    x509.NameAttribute(ObjectIdentifier('0.9.2342.19200300.100.1.2'), 'p'),
+    x509.NameAttribute(NameOID.COMMON_NAME, 'pilot'),
+])
+now = datetime.datetime(2026, 1, 1)
+cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+        .public_key(key.public_key()).serial_number(1)
+        .not_valid_before(now).not_valid_after(now.replace(year=2126))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None),
+                       critical=True)
+        .add_extension(x509.KeyUsage(False, False, False, False, False,
+                                     True, True, False, False), critical=True)
+        .sign(key, hashes.SHA256()))
+open(sys.argv[1], 'wb').write(cert.public_bytes(serialization.Encoding.PEM))
+EOF
+reject "pilot attribute wolfSSL does not parse" \
+    --expect "does not parse" \
+    --input "$ALL" "$WORK/pilot_root.pem"
 
 exit $FAILED
