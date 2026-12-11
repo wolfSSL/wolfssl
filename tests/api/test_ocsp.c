@@ -7974,3 +7974,163 @@ int test_ocsp_check_validity(void)
     return TEST_SKIPPED;
 }
 #endif
+
+#if defined(HAVE_OCSP) && defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
+    !defined(NO_RSA) && !defined(NO_SHA) && \
+    ((defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13)) || \
+     (defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
+      !defined(WOLFSSL_NO_TLS12)))
+static int test_ocsp_staple_sys_ca_bad;
+
+/* Staples the leaf, and the intermediate with its own status or another's. */
+static int test_ocsp_staple_sys_ca_status_cb(WOLFSSL* ssl, void* arg)
+{
+    (void)arg;
+    if (test_ocsp_set_staple(ssl, resp_server1_cert,
+            (int)sizeof(resp_server1_cert), 0) != WOLFSSL_OCSP_STATUS_CB_OK) {
+        return WOLFSSL_OCSP_STATUS_CB_ALERT_FATAL;
+    }
+    if (test_ocsp_staple_sys_ca_bad) {
+        return test_ocsp_set_staple(ssl, resp_server1_cert,
+            (int)sizeof(resp_server1_cert), 1);
+    }
+    return test_ocsp_set_staple(ssl, resp_intermediate1_cert,
+        (int)sizeof(resp_intermediate1_cert), 1);
+}
+
+/* Count the CAs that a client may not anchor to. */
+static int test_ocsp_staple_sys_ca_count(WOLFSSL_CTX* ctx)
+{
+    int cnt = 0;
+    int i;
+    Signer* s;
+
+    for (i = 0; (ctx != NULL) && (i < CA_TABLE_SIZE); i++) {
+        for (s = ctx->cm->caTable[i]; s != NULL; s = s->next) {
+            if ((SIGNER_NO_SIDES(s) & WOLFSSL_CA_CLIENT_SIDE) != 0) {
+                cnt++;
+            }
+        }
+    }
+
+    return cnt;
+}
+
+/* Keep clients from anchoring to the intermediate. The root, which also issued
+ * the OCSP responder, is for clients only, as a context with no side loads. */
+static int test_ocsp_staple_sys_ca_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+    int i;
+    Signer* s;
+
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, WOLFSSL_OCSP_NO_NONCE),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/ocsp/intermediate1-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    for (i = 0; i < CA_TABLE_SIZE; i++) {
+        for (s = ctx->cm->caTable[i]; s != NULL; s = s->next) {
+            WOLFSSL_ATOMIC_STORE(s->sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
+        }
+    }
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/ocsp/root-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    for (i = 0; i < CA_TABLE_SIZE; i++) {
+        for (s = ctx->cm->caTable[i]; s != NULL; s = s->next) {
+            if (SIGNER_NO_SIDES(s) == 0) {
+                WOLFSSL_ATOMIC_STORE(s->sysCaNoSides,
+                    WOLFSSL_CA_SERVER_SIDE | WOLFSSL_CA_NO_SIDE);
+            }
+        }
+    }
+    ExpectIntEQ(test_ocsp_staple_sys_ca_count(ctx), 1);
+
+    return EXPECT_RESULT();
+}
+
+/* A chain CA whose stapled status is not checked yet verifies this connection
+ * only: the side limit of the copy that other connections use stays. */
+int test_ocsp_staple_sys_ca_side(void)
+{
+    EXPECT_DECLS;
+    size_t i;
+    struct {
+        method_provider client_meth;
+        method_provider server_meth;
+        const char* desc;
+        int useV2;
+        int bad;
+    } params[] = {
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13)
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+          "TLS 1.3, good staples", 0, 0 },
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+          "TLS 1.3, bad staple for the intermediate", 0, 1 },
+#endif
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && !defined(WOLFSSL_NO_TLS12)
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+          "TLS 1.2 ocsp_multi, good staples", 1, 0 },
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+          "TLS 1.2 ocsp_multi, bad staple for the intermediate", 1, 1 },
+#endif
+    };
+
+    for (i = 0; i < XELEM_CNT(params) && !EXPECT_FAIL(); i++) {
+        struct test_ssl_memio_ctx test_ctx;
+
+        test_ocsp_staple_sys_ca_bad = params[i].bad;
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_ctx.s_cb.method = params[i].server_meth;
+        test_ctx.s_cb.certPemFile = "./certs/ocsp/server1-chain-noroot.pem";
+        test_ctx.s_cb.keyPemFile = "./certs/ocsp/server1-key.pem";
+        test_ocsp_srv_status_cb = test_ocsp_staple_sys_ca_status_cb;
+        test_ctx.s_cb.ctx_ready = test_ocsp_srv_ctx_ready;
+        test_ctx.c_cb.method = params[i].client_meth;
+        test_ctx.c_cb.caPemFile = "./certs/ocsp/root-ca-cert.pem";
+        test_ctx.c_cb.ctx_ready = test_ocsp_staple_sys_ca_ctx_ready;
+        ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+
+        if (params[i].useV2) {
+        #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+            ExpectIntEQ(wolfSSL_UseOCSPStaplingV2(test_ctx.c_ssl,
+                WOLFSSL_CSR2_OCSP_MULTI, 0), WOLFSSL_SUCCESS);
+        #endif
+        }
+        else {
+        #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+            ExpectIntEQ(wolfSSL_UseOCSPStapling(test_ctx.c_ssl,
+                WOLFSSL_CSR_OCSP, 0), WOLFSSL_SUCCESS);
+        #endif
+        }
+
+        if (params[i].bad) {
+            ExpectIntNE(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+                TEST_SUCCESS);
+            ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
+                WC_NO_ERR_TRACE(BAD_CERTIFICATE_STATUS_ERROR));
+        }
+        else {
+            ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(test_ocsp_staple_sys_ca_count(test_ctx.c_ctx), 1);
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "case: %s\n", params[i].desc);
+        }
+
+        test_ssl_memio_cleanup(&test_ctx);
+    }
+
+    test_ocsp_srv_status_cb = NULL;
+    return EXPECT_RESULT();
+}
+#else
+int test_ocsp_staple_sys_ca_side(void)
+{
+    return TEST_SKIPPED;
+}
+#endif

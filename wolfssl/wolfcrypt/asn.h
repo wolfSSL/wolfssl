@@ -2374,6 +2374,16 @@ struct DecodedCert {
 /* Signer and CRL hashes come from CalcHashId*(). */
 #define SIGNER_DIGEST_SIZE KEYID_SIZE
 
+#ifdef WOLFSSL_SYS_CA_CERTS
+/* Verifiers that a signer's sysCaNoSides keeps from anchoring to it. */
+#define WOLFSSL_CA_CLIENT_SIDE  0x1
+#define WOLFSSL_CA_SERVER_SIDE  0x2
+#define WOLFSSL_CA_NO_SIDE      0x4  /* one that does not know its side */
+#define WOLFSSL_CA_BOTH_SIDES   \
+    (WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_SERVER_SIDE)
+#define WOLFSSL_CA_ALL_SIDES    (WOLFSSL_CA_BOTH_SIDES | WOLFSSL_CA_NO_SIDE)
+#endif
+
 /* CA Signers */
 /* if change layout change PERSIST_CERT_CACHE functions too */
 struct Signer {
@@ -2405,9 +2415,6 @@ struct Signer {
     WC_BITFIELD authKeyIdSet:1;      /* true when authKeyIdHash holds the
                                       * AKID extension's keyId */
 #endif
-#endif
-#ifdef WOLFSSL_SYS_CA_CERTS
-    WC_BITFIELD sysCaNoSides:2;      /* sides that may not anchor to it */
 #endif
     const byte* publicKey;
     int     nameLen;
@@ -2459,6 +2466,10 @@ struct Signer {
     byte type;
 
     Signer* next;
+#ifdef WOLFSSL_SYS_CA_CERTS
+    /* WOLFSSL_CA_*_SIDE bits. Atomic as a lift can race a verifier. */
+    wolfSSL_Atomic_Uint sysCaNoSides;
+#endif
 };
 
 

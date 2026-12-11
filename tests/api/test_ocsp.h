@@ -61,6 +61,7 @@ int test_ocsp_leaf_staple_crl_would_block(void);
 int test_ocsp_acked_no_leaf_staple_ocsp(void);
 int test_ocsp_unstapled_chain_crl(void);
 int test_ocsp_unstapled_chain_crl_would_block(void);
+int test_ocsp_staple_sys_ca_side(void);
 int test_crl_get_crl_cb_would_block(void);
 int test_ocsp_multi_fallback_no_cdp(void);
 int test_ocsp_multi_fallback_waived_leaf(void);
