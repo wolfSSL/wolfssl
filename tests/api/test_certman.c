@@ -2239,7 +2239,13 @@ int test_wolfSSL_X509_STORE_NameConstraint_DNS_CN(void)
     ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(cm, 0), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, der, derSz),
                 WOLFSSL_SUCCESS);
+#if defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)
+    /* These builds hash OCSP ids with SM3. */
+    ExpectNotNull(certId = wolfSSL_OCSP_cert_to_id(wolfSSL_EVP_sm3(), subCa,
+                ca));
+#else
     ExpectNotNull(certId = wolfSSL_OCSP_cert_to_id(NULL, subCa, ca));
+#endif
     wolfSSL_OCSP_CERTID_free(certId);
 #endif
 #if defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE)
