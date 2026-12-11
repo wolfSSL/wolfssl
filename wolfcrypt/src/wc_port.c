@@ -2205,8 +2205,8 @@ char* wc_strdup_ex(const char *src, int memType) {
     /* Set by an exec that changed IDs, even once they are equal again. */
     #define WC_SECURE_EXEC() (issetugid() != 0)
 #else
-    /* An exec that gave privileges can't be told from one that did not. */
-    #define WC_SECURE_EXEC() 1
+    /* Nothing to ask: only the IDs tell that an exec gave privileges. */
+    #define WC_SECURE_EXEC() 0
 #endif
 
 static int secureGetenvRestricted = 0;
