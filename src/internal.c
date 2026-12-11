@@ -19932,7 +19932,15 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
             args->fatal = (TLSX_CSR_InitRequest_ex(
                                 ssl->extensions, args->dCert,
                                 ssl->heap, args->certIdx) != 0);
-            doLookup = 0;
+            /* Only a verified TLS 1.3 staple answers the leaf. In TLS 1.2
+             * renegotiation status_request is the client's request for the
+             * server's own staple, so a server keeps its own checks. */
+            if (ssl->options.side != WOLFSSL_SERVER_END
+#ifdef WOLFSSL_TLS13
+                    || ssl->options.tls1_3
+#endif
+                    )
+                doLookup = 0;
         #ifdef HAVE_CRL
             stapleDeferred = 1;
         #endif
@@ -20012,9 +20020,15 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
     #if defined(HAVE_CRL) && (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
                               defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
     /* Take the verdict now, while the DecodedCert backing it is alive. On
-     * TLS 1.3 only once a staple or a lookup answered for the leaf. */
+     * TLS 1.3 only once a staple or a lookup answered for the leaf. A
+     * server reaches here through post-handshake authentication, where the
+     * peer's staple says nothing about the server's own revocation data. */
     if (stapleDeferred && SSL_CM(ssl)->crlEnabled &&
-            ssl->options.side == WOLFSSL_CLIENT_END
+            (ssl->options.side == WOLFSSL_CLIENT_END
+#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+                || ssl->options.side == WOLFSSL_SERVER_END
+#endif
+                )
         #ifdef WOLFSSL_TLS13
             && (!ssl->options.tls1_3 || !doLookup)
         #endif
@@ -20061,8 +20075,10 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
             WOLFSSL_ERROR_VERBOSE(ret);
             SetRevocationVerifyRet(ssl, ret);
         }
-        /* TLS 1.3 has no ServerHelloDone to hold the rest for. */
-        else if (!ssl->options.tls1_3
+        /* TLS 1.3 has no ServerHelloDone to hold the rest for, and only the
+         * client merges a deferred verdict into its later CSR pass. */
+        else if (ssl->options.side == WOLFSSL_CLIENT_END
+                && !ssl->options.tls1_3
         #ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
                 /* Skipped here, so the verdict is a success no CRL gave. */
                 && args->dCert->extCrlInfo != NULL
@@ -20070,6 +20086,13 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
                 ) {
             ssl->deferredCrlRet = crlRet;
             ssl->deferredCrlDone = 1;
+        }
+        else if (ssl->options.side == WOLFSSL_SERVER_END && crlRet != 0) {
+            /* A server has no later CSR pass to merge a verdict into. */
+            ret = crlRet;
+            args->fatal = 0;
+            WOLFSSL_ERROR_VERBOSE(ret);
+            SetRevocationVerifyRet(ssl, ret);
         }
     }
     #endif
