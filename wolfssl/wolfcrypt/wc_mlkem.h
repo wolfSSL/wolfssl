@@ -46,6 +46,8 @@
 #if FIPS_VERSION3_GE(7,0,0)
     extern const unsigned int wolfCrypt_FIPS_mlkem_ro_sanity[2];
     WOLFSSL_LOCAL int wolfCrypt_FIPS_MLKEM_sanity(void);
+    extern const unsigned int wolfCrypt_FIPS_mlkem_poly_ro_sanity[2];
+    WOLFSSL_LOCAL int wolfCrypt_FIPS_MLKEM_POLY_sanity(void);
 #endif
 
 #ifdef WOLFSSL_KYBER_NO_MAKE_KEY

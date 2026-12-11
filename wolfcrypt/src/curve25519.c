@@ -39,6 +39,13 @@
 
 #ifdef HAVE_CURVE25519
 
+#if FIPS_VERSION3_GE(7,0,0)
+    #if defined(USE_WINDOWS_API) && defined(_MSC_VER)
+        #pragma code_seg(".fipsA$nj")
+        #pragma const_seg(".fipsB$nj")
+    #endif
+#endif
+
 #include <wolfssl/wolfcrypt/curve25519.h>
 #include <wolfssl/wolfcrypt/ge_operations.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
@@ -48,6 +55,15 @@
 #else
     #define WOLFSSL_MISC_INCLUDED
     #include <wolfcrypt/src/misc.c>
+#endif
+
+#if FIPS_VERSION3_GE(7,0,0)
+    const unsigned int wolfCrypt_FIPS_curve25519_ro_sanity[2] =
+                                                     { 0x1a2b3c4d, 0x00000024 };
+    int wolfCrypt_FIPS_CURVE25519_sanity(void)
+    {
+        return 0;
+    }
 #endif
 
 #if defined(FREESCALE_LTC_ECC)
