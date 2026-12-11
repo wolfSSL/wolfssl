@@ -4592,6 +4592,52 @@ static int unk_ext16_cb_ex(const word16* oid, word32 oidSz, int crit,
 }
 #endif
 
+int test_wc_CheckCertSignature_ex(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && !defined(WOLFCRYPT_ONLY) && \
+    defined(USE_CERT_BUFFERS_2048) && \
+    (!defined(WOLFSSL_MIN_RSA_BITS) || WOLFSSL_MIN_RSA_BITS <= 2048) && \
+    (defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA))
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    const byte* caKey = server_cert_der_2048;
+    word32 caKeySz = 1;
+    byte changed[sizeof_server_cert_der_2048];
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wc_CheckCertSignature_ex(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm, &caKey, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_CheckCertSignature_ex(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm, &caKey, &caKeySz),
+        WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+    ExpectNull(caKey);
+    ExpectIntEQ(caKeySz, 0);
+
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, ca_cert_der_2048,
+        sizeof_ca_cert_der_2048, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CheckCertSignature(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm), 0);
+    ExpectIntEQ(wc_CheckCertSignature_ex(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm, &caKey, &caKeySz), 0);
+    ExpectNotNull(caKey);
+    ExpectIntGT(caKeySz, 0);
+    ExpectIntEQ(wc_CheckCertSigPubKey(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, caKey, caKeySz, RSAk), 0);
+
+    /* A rejected signature must clear the previously returned signer key. */
+    XMEMCPY(changed, server_cert_der_2048, sizeof(changed));
+    changed[sizeof(changed) - 1] ^= 1;
+    ExpectIntLT(wc_CheckCertSignature_ex(changed, sizeof(changed), NULL, cm,
+        &caKey, &caKeySz), 0);
+    ExpectNull(caKey);
+    ExpectIntEQ(caKeySz, 0);
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_ParseCertRelative_DecisionCoverage(void)
 {
     EXPECT_DECLS;

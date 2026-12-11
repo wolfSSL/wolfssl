@@ -3546,6 +3546,43 @@ static void wb_serial_and_der_helpers(void)
 #endif
 }
 
+static void wb_authority_key_identifier_lookup(void)
+{
+#if defined(WOLFSSL_ASN_TEMPLATE) && !defined(NO_CERTS) && !defined(NO_SKID) && \
+    (defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA))
+    static const byte extensions[] = {
+        /* A BasicConstraints extension followed by AuthorityKeyIdentifier. */
+        0x30, 0x09, 0x06, 0x03, 0x55, 0x1d, 0x13, 0x04, 0x02, 0x30, 0x00,
+        0x30, 0x0e, 0x06, 0x03, 0x55, 0x1d, 0x23, 0x04, 0x07, 0x30, 0x05,
+        0x80, 0x03, 0x01, 0x02, 0x03
+    };
+    /* Authority identified by issuer and serial, without a key identifier. */
+    static const byte issuerSerial[] = {
+        0x30, 0x11, 0x06, 0x03, 0x55, 0x1d, 0x23, 0x04, 0x0a, 0x30, 0x08,
+        0xa1, 0x03, 0x82, 0x01, 'a', 0x82, 0x01, 0x01
+    };
+    byte hash[KEYID_SIZE], expected[KEYID_SIZE];
+    int set = 0;
+
+    WB_CHECK(CalcHashId(extensions + sizeof(extensions) - 3, 3,
+             expected) == 0, "hash fixture key identifier");
+    WB_CHECK(GetAKIHash(extensions, sizeof(extensions), CTC_SHA256wRSA,
+             hash, &set, NULL) == 0 && set &&
+             XMEMCMP(hash, expected, sizeof(hash)) == 0,
+             "find key identifier after an unrelated extension");
+    set = 0;
+    WB_CHECK(GetAKIHash(issuerSerial, sizeof(issuerSerial), CTC_SHA256wRSA,
+             hash, &set, NULL) == 0 && !set,
+             "issuer and serial do not supply a key identifier");
+    WB_CHECK(GetAKIHash(extensions, extensions[1] + 2, CTC_SHA256wRSA,
+             hash, &set, NULL)
+             == 0 && !set, "no authority key identifier extension");
+    WB_CHECK(GetAKIHash(extensions, sizeof(extensions) - 1, CTC_SHA256wRSA,
+             hash, &set, NULL) < 0 && !set,
+             "reject incomplete extension without returning a key identifier");
+#endif
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -3576,6 +3613,7 @@ int main(void)
     wb_set_algo_id();
     wb_decode_dsa_asn1_sig();
     wb_parse_cert_relative_matrix();
+    wb_authority_key_identifier_lookup();
     wb_parse_cert_relative_bad_date();
     wb_parse_cert_relative_zero_serial();
     wb_fixture_parse_matrix();
