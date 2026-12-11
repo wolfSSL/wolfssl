@@ -90,6 +90,7 @@ void* wolfSSL_dtls_create_peer(int port, char* ip)
         return NULL;
     }
 
+    XMEMSET(addr, 0, sizeof(*addr));
     addr->sin_family = AF_INET;
     addr->sin_port = XHTONS((word16)port);
     if (XINET_PTON(AF_INET, ip, &addr->sin_addr) < 1) {

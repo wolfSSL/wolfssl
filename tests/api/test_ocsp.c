@@ -499,7 +499,7 @@ static volatile sig_atomic_t test_http_signal_count;
 static void test_http_signal_handler(int sig)
 {
     (void)sig;
-    test_http_signal_count++;
+    test_http_signal_count = test_http_signal_count + 1;
 }
 
 static THREAD_RETURN WOLFSSL_THREAD test_http_drip_server(void* arg)

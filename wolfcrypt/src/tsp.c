@@ -833,6 +833,15 @@ int wc_TspTstInfo_SetGenTimeAsTime(TspTstInfo* tstInfo, time_t t, byte* buf,
             ret = ASN_TIME_E;
         }
     }
+#ifdef WC_XSNPRINTF_IS_C89_FALLBACK
+    /* XSNPRINTF can't truncate: check that the year, with its sign, leaves
+     * room for MMDDhhmmssZ and a NUL. */
+    if ((ret == 0) &&
+        (wc_c89_int_fmt_len(ts->tm_year + 1900) >= bufSz - 11))
+    {
+        ret = ASN_TIME_E;
+    }
+#endif
     if (ret == 0) {
         /* Format as a GeneralizedTime string of RFC 3161. */
         n = XSNPRINTF((char*)buf, bufSz, "%04d%02d%02d%02d%02d%02dZ",

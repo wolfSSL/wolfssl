@@ -1660,6 +1660,9 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
 #ifndef XVSNPRINTF
     #define XVSNPRINTF vsnprintf
 #endif
+#ifndef XVSPRINTF
+    #define XVSPRINTF  vsprintf
+#endif
 #ifndef XFPUTS
     #define XFPUTS     fputs
 #endif
@@ -1690,14 +1693,24 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
 /* MIN/MAX MACRO SECTION */
 /* Windows API defines its own min() macro. */
 #if defined(USE_WINDOWS_API)
-    #if defined(min) || defined(WOLFSSL_MYSQL_COMPATIBLE)
-        #undef  WOLFSSL_HAVE_MIN
-        #define WOLFSSL_HAVE_MIN
-    #endif /* min */
-    #if defined(max) || defined(WOLFSSL_MYSQL_COMPATIBLE)
-        #undef  WOLFSSL_HAVE_MAX
-        #define WOLFSSL_HAVE_MAX
-    #endif /* max */
+    /* Windows min/max are not CT and reevaluate arguments -- mask them out for
+     * the library, unless explicitly requested to keep.
+     * WC_USE_WINDOWS_NATIVE_MINMAX also allows user-supplied min/max. */
+    #if defined(BUILDING_WOLFSSL) && !defined(WC_USE_WINDOWS_NATIVE_MINMAX)
+        #undef min
+        #undef WOLFSSL_HAVE_MIN
+        #undef max
+        #undef WOLFSSL_HAVE_MAX
+    #else
+        #if defined(min) || defined(WOLFSSL_MYSQL_COMPATIBLE)
+            #undef  WOLFSSL_HAVE_MIN
+            #define WOLFSSL_HAVE_MIN
+        #endif /* min */
+        #if defined(max) || defined(WOLFSSL_MYSQL_COMPATIBLE)
+            #undef  WOLFSSL_HAVE_MAX
+            #define WOLFSSL_HAVE_MAX
+        #endif /* max */
+    #endif
 #endif /* USE_WINDOWS_API */
 
 #ifdef __QNXNTO__

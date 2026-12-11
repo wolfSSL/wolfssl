@@ -2170,7 +2170,9 @@ int test_wc_RsaFeatureCoverage(void)
         WC_MGF1SHA256, NULL, 0);
     ExpectIntGT(cipherLen, 0);
     if (cipherLen > 0) {
-        int n = wc_RsaPrivateDecrypt_ex(cipher, (word32)cipherLen, plain,
+        int n;
+        XMEMSET(plain, 0, sizeof(msg));
+        n = wc_RsaPrivateDecrypt_ex(cipher, (word32)cipherLen, plain,
             sizeof(plain), &key, WC_RSA_OAEP_PAD, WC_HASH_TYPE_SHA256,
             WC_MGF1SHA256, NULL, 0);
         ExpectIntEQ(n, (int)sizeof(msg));

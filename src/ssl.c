@@ -4089,7 +4089,7 @@ int wolfSSL_Cleanup(void)
 #endif
 
 #ifdef OPENSSL_EXTRA
-    wolfssl_rand_cleanup();
+    wolfssl_local_rand_cleanup();
 #endif
 
     if (wolfCrypt_Cleanup() != 0) {
