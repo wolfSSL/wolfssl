@@ -646,6 +646,27 @@ int wc_ExportEccsiKey(EccsiKey* key, byte* data, word32* sz)
     return err;
 }
 
+#ifdef WOLFCRYPT_ECCSI_CLIENT
+/*
+ * Stop verifying with the hash of identity when a KPAK other than the one it
+ * was calculated with is about to be imported.
+ *
+ * @param  [in]  key   ECCSI key.
+ * @param  [in]  kpak  New KPAK: x and y ordinates, each key size bytes.
+ */
+static void eccsi_forget_id_pvt(EccsiKey* key, const byte* kpak)
+{
+    word32 sz = (word32)sizeof(key->data);
+
+    if ((key->idPvtSz != 0) &&
+            ((eccsi_encode_point(&key->ecc.pubkey, (word32)key->ecc.dp->size,
+                key->data, &sz, 1) != 0) ||
+             (XMEMCMP(key->data, kpak, sz) != 0))) {
+        key->idPvtSz = 0;
+    }
+}
+#endif
+
 /*
  * Import the ECCSI key as encoded public/private ECC key.
  *
@@ -703,6 +724,11 @@ int wc_ImportEccsiKey(EccsiKey* key, const byte* data, word32 sz)
     if ((err == 0) && (sz != (word32)key->ecc.dp->size * 3)) {
         err = BUFFER_E;
     }
+#ifdef WOLFCRYPT_ECCSI_CLIENT
+    if (err == 0) {
+        eccsi_forget_id_pvt(key, data + key->ecc.dp->size);
+    }
+#endif
 
     if (err == 0) {
         /* Decode key */
@@ -1301,6 +1327,10 @@ int wc_ImportEccsiPublicKey(EccsiKey* key, const byte* data, word32 sz,
     if ((key == NULL) || (data == NULL)) {
         err = BAD_FUNC_ARG;
     }
+    if ((err == 0) && ((sz == (word32)key->ecc.dp->size * 2) ||
+            (sz == (word32)key->ecc.dp->size * 2 + 1))) {
+        eccsi_forget_id_pvt(key, data + (sz & 1));
+    }
 
     if (err == 0) {
         /* Read the public key. */
@@ -1736,7 +1766,7 @@ int wc_HashEccsiId(EccsiKey* key, enum wc_HashType hashType, const byte* id,
  * Set the identity hash for use with signing/verification.
  *
  * Verification needs this to be the hash wc_HashEccsiId() last calculated on
- * key - setting a hash does not make the PVT known.
+ * key with its current KPAK - setting a hash does not make the PVT known.
  *
  * @param  [in]  key     ECCSI key.
  * @param  [in]  hash    Buffer with hash of identity.
@@ -2615,7 +2645,7 @@ static int eccsi_verify_calc_j_pub(EccsiKey* key, mp_int* hem, mp_int* r,
  * @return  BAD_FUNC_ARG when key, hash, msg, sig or ret is NULL.
  * @return  BAD_STATE_E when the curve or id hash has not been set (no key set),
  *          or the id hash is not the one wc_HashEccsiId() last calculated on
- *          key.
+ *          key with its current KPAK.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  Other value when an an internal operation fails.
  */

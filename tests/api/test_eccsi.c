@@ -1378,6 +1378,7 @@ int test_wc_Eccsi_VerifyHashPvt(void)
 #if defined(WOLFCRYPT_HAVE_ECCSI) && defined(WOLFCRYPT_ECCSI_KMS) && \
     defined(WOLFCRYPT_ECCSI_CLIENT)
     EccsiKey kms;
+    EccsiKey kms2;
     EccsiKey ver;
     WC_RNG rng;
     mp_int sskA;
@@ -1400,6 +1401,10 @@ int test_wc_Eccsi_VerifyHashPvt(void)
     char mailB[] = "b@wolfssl.com";
     byte pubKey[32 * 2];
     word32 pubKeySz = (word32)sizeof(pubKey);
+    byte pubKey2[32 * 2];
+    word32 pubKey2Sz = (word32)sizeof(pubKey2);
+    byte key2[32 * 3];
+    word32 key2Sz = (word32)sizeof(key2);
     byte hashA[WC_MAX_DIGEST_SIZE];
     byte hashB[WC_MAX_DIGEST_SIZE];
     byte hashSz = 0;
@@ -1411,6 +1416,7 @@ int test_wc_Eccsi_VerifyHashPvt(void)
     int verified = 0;
 
     XMEMSET(&kms, 0, sizeof(kms));
+    XMEMSET(&kms2, 0, sizeof(kms2));
     XMEMSET(&ver, 0, sizeof(ver));
     XMEMSET(&rng, 0, sizeof(rng));
     XMEMSET(hashA, 0, sizeof(hashA));
@@ -1431,6 +1437,7 @@ int test_wc_Eccsi_VerifyHashPvt(void)
     ExpectNotNull(pvtA = wc_ecc_new_point());
     ExpectNotNull(pvtB = wc_ecc_new_point());
     ExpectIntEQ(wc_InitEccsiKey(&kms, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_InitEccsiKey(&kms2, HEAP_HINT, INVALID_DEVID), 0);
     ExpectIntEQ(wc_InitEccsiKey(&ver, HEAP_HINT, INVALID_DEVID), 0);
     ExpectIntEQ(wc_MakeEccsiKey(&kms, &rng), 0);
     ExpectIntEQ(wc_ExportEccsiPublicKey(&kms, pubKey, &pubKeySz, 1), 0);
@@ -1508,6 +1515,33 @@ int test_wc_Eccsi_VerifyHashPvt(void)
         (word32)sizeof(msg), sigA, sigASz, &verified), 0);
     ExpectIntEQ(verified, 1);
 
+    /* Importing the same KPAK again keeps the hash, another one does not. */
+    ExpectIntEQ(wc_ImportEccsiPublicKey(&ver, pubKey, pubKeySz, 1), 0);
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified), 0);
+    ExpectIntEQ(verified, 1);
+    ExpectIntEQ(wc_MakeEccsiKey(&kms2, &rng), 0);
+    ExpectIntEQ(wc_ExportEccsiPublicKey(&kms2, pubKey2, &pubKey2Sz, 1), 0);
+    ExpectIntEQ(wc_ImportEccsiPublicKey(&ver, pubKey2, pubKey2Sz, 1), 0);
+    verified = 1;
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verified, 0);
+    ExpectIntEQ(wc_ImportEccsiPublicKey(&ver, pubKey, pubKeySz, 1), 0);
+    ExpectIntEQ(wc_HashEccsiId(&ver, WC_HASH_TYPE_SHA256, (byte*)mailA,
+        (word32)XSTRLEN(mailA), pvtA, hashA, &hashSz), 0);
+    ExpectIntEQ(wc_ExportEccsiKey(&kms2, key2, &key2Sz), 0);
+    ExpectIntEQ(wc_ImportEccsiKey(&ver, key2, key2Sz), 0);
+    verified = 1;
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verified, 0);
+    ExpectIntEQ(wc_ImportEccsiPublicKey(&ver, pubKey, pubKeySz, 1), 0);
+    ExpectIntEQ(wc_HashEccsiId(&ver, WC_HASH_TYPE_SHA256, (byte*)mailA,
+        (word32)XSTRLEN(mailA), pvtA, hashA, &hashSz), 0);
+
     /* A pair made up to hold with the hash of A, PVT' = [(y - KSAK) / HS]G
      * and SSK' = y, signs over another PVT: that signature is not verified. */
     ExpectNotNull(g = wc_ecc_new_point());
@@ -1543,6 +1577,7 @@ int test_wc_Eccsi_VerifyHashPvt(void)
     ExpectIntEQ(verified, 0);
 
     wc_FreeEccsiKey(&ver);
+    wc_FreeEccsiKey(&kms2);
     wc_FreeEccsiKey(&kms);
     wc_ecc_del_point(pvtF);
     wc_ecc_del_point(g);
