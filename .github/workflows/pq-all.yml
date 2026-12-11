@@ -89,7 +89,8 @@ jobs:
       # It is kept out of this file on purpose: GitHub caps a single `run:`
       # step at 21000 characters, and an inlined heredoc is what silently
       # pushed os-check.yml past that cap - the whole file then failed to
-      # load and every run reported zero jobs.
+      # load and every run reported zero jobs. The file's "base" names this
+      # job's runs-on.
       # "minutes" is the expected duration driving longest-first scheduling:
       # take it from the Minutes column of a previous run's step summary, or
       # omit it for a new config (defaults to 1) and refresh later. The list

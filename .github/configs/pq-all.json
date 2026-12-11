@@ -1,3 +1,5 @@
+{"base": {"runs_on": "ubuntu-24.04"},
+ "configs":
 [
 {"name": "all-pq-small-smallstack-noasm", "minutes": 35.7,
  "configure": ["--disable-intelasm", "--enable-smallstack",
@@ -528,3 +530,4 @@
  "configure": ["--enable-cryptonly", "--enable-mldsa",
   "CPPFLAGS=-DWOLFSSL_MLDSA_ALLOW_WEAK_PREHASH"]}
 ]
+}
