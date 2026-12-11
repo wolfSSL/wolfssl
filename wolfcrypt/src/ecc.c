@@ -5345,6 +5345,15 @@ int wc_ecc_shared_secret_gen_sync(ecc_key* private_key, ecc_point* point,
                                ecc_sets[private_key->idx].id == ECC_SM2P256V1) {
         err = sp_ecc_secret_gen_sm2_256(k, point, out, outlen,
                                                              private_key->heap);
+        if ((err == MP_OKAY) && checkInf) {
+            /* The SM2 generator (wolfsm) serializes the identity as an
+             * all-zero x-coordinate and reports success, so recognize it from
+             * the output, SP 800-56Ar3 5.7.1.2. ConstantIsZero scans the whole
+             * buffer so the check does not branch on the secret. */
+            if (ConstantIsZero(out, *outlen)) {
+                err = ECC_INF_E;
+            }
+        }
     }
     else
 #endif
@@ -5507,16 +5516,13 @@ int wc_ecc_shared_secret_gen_sync(ecc_key* private_key, ecc_point* point,
     }
 #endif
 
-#ifdef WOLFSSL_HAVE_SP_ECC
-    if ((err == MP_OKAY) && checkInf) {
-        /* The single precision implementations above serialize the point at
-         * infinity as an all-zero x-coordinate and report success, so the
-         * identity has to be recognized from the output. SP 800-56Ar3 5.7.1.2
-         * requires an error and stop in that case. ConstantIsZero scans the
-         * whole buffer so the check does not branch on the secret. */
-        if (ConstantIsZero(out, *outlen)) {
-            err = ECC_INF_E;
-        }
+#if defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SE050)
+    /* The single precision generators return ECC_INF_E for the identity,
+     * SP 800-56Ar3 5.7.1.2, after writing its all-zero x-coordinate. A key-id
+     * handle computes the identity by design (see checkInf): keep that
+     * output. */
+    if (!checkInf && (err == WC_NO_ERR_TRACE(ECC_INF_E))) {
+        err = MP_OKAY;
     }
 #endif
 

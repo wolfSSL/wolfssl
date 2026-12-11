@@ -79516,6 +79516,7 @@ static void sp_256_to_bin_8(sp_digit* r, byte* a)
  *
  * @return  MP_OKAY on success.
  * @return  BUFFER_E when the buffer is too small for output size.
+ * @return  ECC_INF_E when the shared point is the point at infinity.
  * @return  MEMORY_E when memory allocation fails.
  */
 int sp_ecc_secret_gen_256(const mp_int* priv, const ecc_point* pub, byte* out,
@@ -79539,6 +79540,12 @@ int sp_ecc_secret_gen_256(const mp_int* priv, const ecc_point* pub, byte* out,
     if (err == MP_OKAY) {
         sp_256_to_bin_8(point->x, out);
         *outLen = 32;
+        /* SP 800-56Ar3 5.7.1.2: the shared point must not be the
+         * identity. Mapping makes it x = y = 0, which no point on the
+         * curve has - a point with x = 0 alone is a valid secret. */
+        if (sp_256_iszero_8(point->x) & sp_256_iszero_8(point->y)) {
+            err = ECC_INF_E;
+        }
     }
 
     SP_FREE_VAR(k, heap, DYNAMIC_TYPE_ECC);
@@ -79574,6 +79581,7 @@ typedef struct sp_ecc_sec_gen_256_ctx {
  * @return  MP_OKAY on success.
  * @return  FP_WOULDBLOCK while more work remains.
  * @return  BUFFER_E when the buffer is too small for output size.
+ * @return  ECC_INF_E when the shared point is the point at infinity.
  * @return  MEMORY_E when memory allocation fails.
  */
 int sp_ecc_secret_gen_256_nb(sp_ecc_ctx_t* sp_ctx, const mp_int* priv,
@@ -79601,6 +79609,13 @@ int sp_ecc_secret_gen_256_nb(sp_ecc_ctx_t* sp_ctx, const mp_int* priv,
             if (err == MP_OKAY) {
                 sp_256_to_bin_8(ctx->point.x, out);
                 *outLen = 32;
+                /* SP 800-56Ar3 5.7.1.2: the shared point must not be the
+                 * identity. Mapping makes it x = y = 0, which no point on the
+                 * curve has - a point with x = 0 alone is a valid secret. */
+                if (sp_256_iszero_8(ctx->point.x) &
+                        sp_256_iszero_8(ctx->point.y)) {
+                    err = ECC_INF_E;
+                }
             }
             break;
     }
@@ -98205,6 +98220,7 @@ static void sp_384_to_bin_12(sp_digit* r, byte* a)
  *
  * @return  MP_OKAY on success.
  * @return  BUFFER_E when the buffer is too small for output size.
+ * @return  ECC_INF_E when the shared point is the point at infinity.
  * @return  MEMORY_E when memory allocation fails.
  */
 int sp_ecc_secret_gen_384(const mp_int* priv, const ecc_point* pub, byte* out,
@@ -98228,6 +98244,12 @@ int sp_ecc_secret_gen_384(const mp_int* priv, const ecc_point* pub, byte* out,
     if (err == MP_OKAY) {
         sp_384_to_bin_12(point->x, out);
         *outLen = 48;
+        /* SP 800-56Ar3 5.7.1.2: the shared point must not be the
+         * identity. Mapping makes it x = y = 0, which no point on the
+         * curve has - a point with x = 0 alone is a valid secret. */
+        if (sp_384_iszero_12(point->x) & sp_384_iszero_12(point->y)) {
+            err = ECC_INF_E;
+        }
     }
 
     SP_FREE_VAR(k, heap, DYNAMIC_TYPE_ECC);
@@ -98263,6 +98285,7 @@ typedef struct sp_ecc_sec_gen_384_ctx {
  * @return  MP_OKAY on success.
  * @return  FP_WOULDBLOCK while more work remains.
  * @return  BUFFER_E when the buffer is too small for output size.
+ * @return  ECC_INF_E when the shared point is the point at infinity.
  * @return  MEMORY_E when memory allocation fails.
  */
 int sp_ecc_secret_gen_384_nb(sp_ecc_ctx_t* sp_ctx, const mp_int* priv,
@@ -98290,6 +98313,13 @@ int sp_ecc_secret_gen_384_nb(sp_ecc_ctx_t* sp_ctx, const mp_int* priv,
             if (err == MP_OKAY) {
                 sp_384_to_bin_12(ctx->point.x, out);
                 *outLen = 48;
+                /* SP 800-56Ar3 5.7.1.2: the shared point must not be the
+                 * identity. Mapping makes it x = y = 0, which no point on the
+                 * curve has - a point with x = 0 alone is a valid secret. */
+                if (sp_384_iszero_12(ctx->point.x) &
+                        sp_384_iszero_12(ctx->point.y)) {
+                    err = ECC_INF_E;
+                }
             }
             break;
     }
@@ -126504,6 +126534,7 @@ static void sp_521_to_bin_17(sp_digit* r, byte* a)
  *
  * @return  MP_OKAY on success.
  * @return  BUFFER_E when the buffer is too small for output size.
+ * @return  ECC_INF_E when the shared point is the point at infinity.
  * @return  MEMORY_E when memory allocation fails.
  */
 int sp_ecc_secret_gen_521(const mp_int* priv, const ecc_point* pub, byte* out,
@@ -126527,6 +126558,12 @@ int sp_ecc_secret_gen_521(const mp_int* priv, const ecc_point* pub, byte* out,
     if (err == MP_OKAY) {
         sp_521_to_bin_17(point->x, out);
         *outLen = 66;
+        /* SP 800-56Ar3 5.7.1.2: the shared point must not be the
+         * identity. Mapping makes it x = y = 0, which no point on the
+         * curve has - a point with x = 0 alone is a valid secret. */
+        if (sp_521_iszero_17(point->x) & sp_521_iszero_17(point->y)) {
+            err = ECC_INF_E;
+        }
     }
 
     SP_FREE_VAR(k, heap, DYNAMIC_TYPE_ECC);
@@ -126562,6 +126599,7 @@ typedef struct sp_ecc_sec_gen_521_ctx {
  * @return  MP_OKAY on success.
  * @return  FP_WOULDBLOCK while more work remains.
  * @return  BUFFER_E when the buffer is too small for output size.
+ * @return  ECC_INF_E when the shared point is the point at infinity.
  * @return  MEMORY_E when memory allocation fails.
  */
 int sp_ecc_secret_gen_521_nb(sp_ecc_ctx_t* sp_ctx, const mp_int* priv,
@@ -126589,6 +126627,13 @@ int sp_ecc_secret_gen_521_nb(sp_ecc_ctx_t* sp_ctx, const mp_int* priv,
             if (err == MP_OKAY) {
                 sp_521_to_bin_17(ctx->point.x, out);
                 *outLen = 66;
+                /* SP 800-56Ar3 5.7.1.2: the shared point must not be the
+                 * identity. Mapping makes it x = y = 0, which no point on the
+                 * curve has - a point with x = 0 alone is a valid secret. */
+                if (sp_521_iszero_17(ctx->point.x) &
+                        sp_521_iszero_17(ctx->point.y)) {
+                    err = ECC_INF_E;
+                }
             }
             break;
     }
