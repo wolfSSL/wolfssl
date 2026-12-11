@@ -11861,3 +11861,258 @@ int test_tls_unset_fd_no_stdin_io(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* Non-blocking math stretches the handshake to thousands of rounds. */
+#if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CRYPT_SW) && \
+    defined(WC_ASYNC_ENABLE_AES) && \
+    !defined(WC_ECC_NONBLOCK) && !defined(WOLFSSL_SP_NONBLOCK) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    ((!defined(WOLFSSL_NO_TLS12) && \
+      defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)) || \
+     (defined(WOLFSSL_TLS13) && defined(BUILD_TLS_AES_128_GCM_SHA256)))
+#define TEST_TLS_ASYNC_SW_RW
+
+#if !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+/* Record header, then in the clear: the explicit nonce, the text and zeros
+ * in place of the AES-GCM tag. */
+static const byte test_tls12_forged[] = {
+    0x17, 0x03, 0x03, 0x00, 0x1e,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+    'f', 'o', 'r', 'g', 'e', 'd',
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+#endif
+#if defined(WOLFSSL_TLS13) && defined(BUILD_TLS_AES_128_GCM_SHA256)
+/* Record header, then in the clear: the text, the inner content type
+ * (application_data) and zeros in place of the AES-GCM tag. */
+static const byte test_tls13_forged[] = {
+    0x17, 0x03, 0x03, 0x00, 0x17,
+    'f', 'o', 'r', 'g', 'e', 'd', 0x17,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+#endif
+
+typedef struct {
+    method_provider client;
+    method_provider server;
+    const char* suite;
+    const byte* forged;
+    int forgedSz;
+} TestTlsAsyncVersion;
+
+static const TestTlsAsyncVersion test_tls_async_versions[] = {
+#if !defined(WOLFSSL_NO_TLS12) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method,
+      "ECDHE-RSA-AES128-GCM-SHA256",
+      test_tls12_forged, (int)sizeof(test_tls12_forged) },
+#endif
+#if defined(WOLFSSL_TLS13) && defined(BUILD_TLS_AES_128_GCM_SHA256)
+    { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method,
+      "TLS13-AES128-GCM-SHA256",
+      test_tls13_forged, (int)sizeof(test_tls13_forged) },
+#endif
+};
+
+/* Connect with the async simulator on both sides, then read any session
+ * tickets so the next record is the one tested. */
+static int test_tls_async_sw_connect(struct test_memio_ctx* test_ctx,
+    const TestTlsAsyncVersion* ver, int devId, WOLFSSL_CTX** ctx_c,
+    WOLFSSL_CTX** ctx_s, WOLFSSL** ssl_c, WOLFSSL** ssl_s)
+{
+    EXPECT_DECLS;
+    char buf[16];
+
+    XMEMSET(test_ctx, 0, sizeof(*test_ctx));
+    ExpectIntEQ(test_memio_setup(test_ctx, ctx_c, ctx_s, ssl_c, ssl_s,
+                    ver->client, ver->server), 0);
+    ExpectIntEQ(wolfSSL_SetDevId(*ssl_c, devId), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetDevId(*ssl_s, devId), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(*ssl_c, ver->suite), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(*ssl_s, ver->suite), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(*ssl_c, *ssl_s, 40, NULL), 0);
+    ExpectIntEQ(test_async_read_retry(*ssl_c, buf, (int)sizeof(buf)),
+                WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(*ssl_c, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A read during a suspended write must wait for the write, then refuse a
+ * forged record and deliver genuine ones. */
+int test_tls_async_read_pending_write(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS_ASYNC_SW_RW
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    const TestTlsAsyncVersion* ver;
+    int devId = INVALID_DEVID;
+    /* Large enough for the simulator to suspend AES-GCM. */
+    char msg[512];
+    char buf[sizeof(msg)];
+    size_t i;
+    int forge;
+    int err;
+
+    XMEMSET(msg, 'w', sizeof(msg));
+    ExpectIntEQ(wolfAsync_DevOpen(&devId), 0);
+
+    for (i = 0; i < XELEM_CNT(test_tls_async_versions); i++) {
+        ver = &test_tls_async_versions[i];
+        for (forge = 1; forge >= 0; forge--) {
+            ExpectIntEQ(test_tls_async_sw_connect(&test_ctx, ver, devId,
+                            &ctx_c, &ctx_s, &ssl_c, &ssl_s), TEST_SUCCESS);
+
+            /* Suspend the client's write and complete its encryption,
+             * without retrying the write. */
+            ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+                        WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                        WC_NO_ERR_TRACE(WC_PENDING_E));
+            ExpectIntGE(wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW), 0);
+
+            if (forge) {
+                ExpectIntEQ(test_memio_inject_message(&test_ctx, 1,
+                                (const char*)ver->forged, ver->forgedSz), 0);
+            }
+            else {
+                /* One record decrypted synchronously, one that pends. */
+                ExpectIntEQ(wolfSSL_write(ssl_s, "hello", 5), 5);
+                ExpectIntEQ(test_async_write_retry(ssl_s, msg,
+                                (int)sizeof(msg)), (int)sizeof(msg));
+            }
+
+            /* The pending event is the write's, so nothing is read yet. */
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+                        WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                        WC_NO_ERR_TRACE(WC_PENDING_E));
+
+            /* The write finishes and its record is the next the server
+             * reads. */
+            ExpectIntEQ(test_async_write_retry(ssl_c, msg, (int)sizeof(msg)),
+                        (int)sizeof(msg));
+            XMEMSET(buf, 0, sizeof(buf));
+            ExpectIntEQ(test_async_read_retry(ssl_s, buf, (int)sizeof(buf)),
+                        (int)sizeof(msg));
+            ExpectBufEQ(buf, msg, sizeof(msg));
+
+            /* Now the record is decrypted and authenticated. */
+            if (forge) {
+                ExpectIntEQ(test_async_read_retry(ssl_c, buf,
+                                (int)sizeof(buf)), WOLFSSL_FATAL_ERROR);
+                /* ssl->error: OPENSSL_EXTRA maps it to WOLFSSL_ERROR_SSL. */
+                err = (ssl_c != NULL) ? ssl_c->error : 0;
+                ExpectTrue((err == WC_NO_ERR_TRACE(VERIFY_MAC_ERROR)) ||
+                           (err == WC_NO_ERR_TRACE(AES_GCM_AUTH_E)) ||
+                           (err == WC_NO_ERR_TRACE(DECRYPT_ERROR)));
+            }
+            else {
+                XMEMSET(buf, 0, sizeof(buf));
+                ExpectIntEQ(test_async_read_retry(ssl_c, buf,
+                                (int)sizeof(buf)), 5);
+                ExpectBufEQ(buf, "hello", 5);
+                ExpectIntEQ(test_async_read_retry(ssl_c, buf,
+                                (int)sizeof(buf)), (int)sizeof(msg));
+                ExpectBufEQ(buf, msg, sizeof(msg));
+            }
+
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
+            wolfSSL_CTX_free(ctx_s);
+            ctx_s = NULL;
+        }
+    }
+
+    wolfAsync_DevClose(&devId);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A write during a suspended read must wait for the read, then both records
+ * go through intact. */
+int test_tls_async_write_pending_read(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS_ASYNC_SW_RW
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    int devId = INVALID_DEVID;
+    /* Under the simulator's AES-GCM threshold, so it is not suspended. */
+    const char small[] = "0123456789abcdef";
+    /* Both large enough for the simulator to suspend AES-GCM. */
+    char reply[600];
+    char msg[1500];
+    char buf[sizeof(msg)];
+    size_t i;
+
+    XMEMSET(reply, 's', sizeof(reply));
+    XMEMSET(msg, 'c', sizeof(msg));
+    ExpectIntEQ(wolfAsync_DevOpen(&devId), 0);
+
+    for (i = 0; i < XELEM_CNT(test_tls_async_versions); i++) {
+        ExpectIntEQ(test_tls_async_sw_connect(&test_ctx,
+                        &test_tls_async_versions[i], devId, &ctx_c, &ctx_s,
+                        &ssl_c, &ssl_s), TEST_SUCCESS);
+
+        /* A completed write leaves its build arguments behind. */
+        ExpectIntEQ(wolfSSL_write(ssl_c, small, (int)sizeof(small)),
+                    (int)sizeof(small));
+        ExpectIntEQ(test_async_read_retry(ssl_s, buf, (int)sizeof(buf)),
+                    (int)sizeof(small));
+
+        /* Suspend the client's read and complete its decryption, without
+         * retrying the read. */
+        ExpectIntEQ(test_async_write_retry(ssl_s, reply, (int)sizeof(reply)),
+                    (int)sizeof(reply));
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+                    WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                    WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntGE(wolfSSL_AsyncPoll(ssl_c, WOLF_POLL_FLAG_CHECK_HW), 0);
+
+        /* The pending event is the read's, so nothing is written yet. */
+        ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+                    WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                    WC_NO_ERR_TRACE(WC_PENDING_E));
+
+        /* The read finishes, then the write goes out unchanged. */
+        XMEMSET(buf, 0, sizeof(buf));
+        ExpectIntEQ(test_async_read_retry(ssl_c, buf, (int)sizeof(buf)),
+                    (int)sizeof(reply));
+        ExpectBufEQ(buf, reply, sizeof(reply));
+        ExpectIntEQ(test_async_write_retry(ssl_c, msg, (int)sizeof(msg)),
+                    (int)sizeof(msg));
+        XMEMSET(buf, 0, sizeof(buf));
+        ExpectIntEQ(test_async_read_retry(ssl_s, buf, (int)sizeof(buf)),
+                    (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+
+    wolfAsync_DevClose(&devId);
+#endif
+    return EXPECT_RESULT();
+}

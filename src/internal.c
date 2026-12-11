@@ -25842,6 +25842,10 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input, word16 sz)
     int ret = 0;
 
 #ifdef WOLFSSL_ASYNC_CRYPT
+    if (wolfssl_local_AsyncSlotBusy(ssl, &ssl->decrypt)) {
+        WOLFSSL_MSG("Other async operation pending, finish it before reading");
+        return WC_PENDING_E;
+    }
     ret = wolfSSL_AsyncPop(ssl, &ssl->decrypt.state);
     if (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E)) {
         /* check for still pending */
@@ -29747,6 +29751,11 @@ int BuildMessage(WOLFSSL* ssl, byte* output, int outSz, const byte* input,
         }
         args = &ssl->async->buildArgs;
 
+        if (wolfssl_local_AsyncSlotBusy(ssl, &ssl->encrypt)) {
+            WOLFSSL_MSG("Other async operation pending, finish it before "
+                        "writing");
+            return WC_PENDING_E;
+        }
         ret = wolfSSL_AsyncPop(ssl, &ssl->options.buildMsgState);
         if (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E)) {
             /* Check for error */
@@ -50024,6 +50033,29 @@ int wolfSSL_AsyncPop(WOLFSSL* ssl, byte* state)
     return ret;
 }
 
+/* Returns 1 when ssl->asyncDev holds an event that is not one of the cipher's
+ * own devices, otherwise 0. */
+int wolfssl_local_AsyncSlotBusy(const WOLFSSL* ssl, const Ciphers* cipher)
+{
+    int own = 0;
+
+    (void)cipher;
+#ifdef BUILD_DES3
+    if ((cipher->des3 != NULL) && (ssl->asyncDev == &cipher->des3->asyncDev))
+        own = 1;
+#endif
+#if defined(BUILD_AES) || defined(BUILD_AESGCM)
+    if ((cipher->aes != NULL) && (ssl->asyncDev == &cipher->aes->asyncDev))
+        own = 1;
+#endif
+#ifdef WOLFSSL_SM4
+    if ((cipher->sm4 != NULL) && (ssl->asyncDev == &cipher->sm4->asyncDev))
+        own = 1;
+#endif
+
+    return (ssl->asyncDev != NULL) && !own;
+}
+
 int wolfSSL_AsyncInit(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev, word32 flags)
 {
     int ret;
@@ -50051,6 +50083,11 @@ int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev)
 
     if (ssl == NULL || asyncDev == NULL) {
         return BAD_FUNC_ARG;
+    }
+    if (ssl->asyncDev != NULL) {
+        WOLFSSL_MSG("Async event already pending, not queuing another");
+        WOLFSSL_ERROR_VERBOSE(BAD_STATE_E);
+        return BAD_STATE_E;
     }
 
     /* grab event pointer */
