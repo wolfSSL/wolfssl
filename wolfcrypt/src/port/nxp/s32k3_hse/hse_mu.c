@@ -20,7 +20,8 @@
  */
 
 /* Low-level Messaging Unit (MU) transport, IRQ/polling response handling,
- * D-flash wait, and core HSE bring-up/attribute queries for NXP S32K3 HSE. */
+ * D-flash wait, core HSE bring-up/attribute queries, and stream context
+ * export/import for NXP S32K3 HSE. */
 
 #include <wolfssl/wolfcrypt/libwolfssl_sources.h>
 
@@ -86,29 +87,21 @@ static const uint16_t s_muIntRegOffset[WC_MU_INT_TYPE_COUNT] = {
 };
 
 #ifndef WC_HSE_DISABLE_IRQ
-/* Per-(mu, ch) IRQ completion flag (1=ready, 0=idle). Only this core's task
- * and ISR touch it, so no cache op is performed on it. */
-typedef struct {
-    volatile uint8_t flags[WC_HSE_MU_NUM_CHANNELS];
-    uint8_t          _pad[WC_HSE_CACHE_LINE_BYTES - WC_HSE_MU_NUM_CHANNELS];
-} WC_HSE_ALIGNED(WC_HSE_CACHE_LINE_BYTES) wc_HSE_SignalFlagRow_t;
-
-/* Per-(mu, ch) response slot - ISR drains RR here before setting the flag. */
+/* CPU-only RX state. Keep each MU isolated from its neighbors. The ISR
+ * stores the reply before publishing the corresponding completion flag. */
 typedef struct {
     volatile uint32_t resp[WC_HSE_MU_NUM_CHANNELS];
-    uint8_t           _pad[WC_HSE_CACHE_LINE_BYTES -
-                          (WC_HSE_MU_NUM_CHANNELS * sizeof(uint32_t))];
-} WC_HSE_ALIGNED(WC_HSE_CACHE_LINE_BYTES) wc_HSE_ChannelResponseRow_t;
+    volatile uint8_t flags[WC_HSE_MU_NUM_CHANNELS];
+} WC_HSE_ALIGNED(WC_HSE_CACHE_LINE_BYTES) wc_HSE_RxRow_t;
+
+wc_static_assert((sizeof(wc_HSE_RxRow_t) % WC_HSE_CACHE_LINE_BYTES) == 0U);
 
 typedef struct {
     IRQn_Type                 irqn;
     IntCtrl_Ip_IrqHandlerType handler;
 } wc_HSE_MuIrqMap_t;
 
-static struct {
-    wc_HSE_SignalFlagRow_t      flags[WC_HSE_NUM_MU_INSTANCES];
-    wc_HSE_ChannelResponseRow_t resp[WC_HSE_NUM_MU_INSTANCES];
-} s_muRx;
+static wc_HSE_RxRow_t s_muRx[WC_HSE_NUM_MU_INSTANCES];
 
 static const wc_HSE_MuIrqMap_t s_muIrqs[WC_HSE_NUM_MU_INSTANCES] = {
     { HSE_MU0_RX_IRQn, &wc_HSE_MU0_IRQHandler }
@@ -117,14 +110,12 @@ static const wc_HSE_MuIrqMap_t s_muIrqs[WC_HSE_NUM_MU_INSTANCES] = {
 #endif
 };
 
-#define WC_HSE_RX_FLAG(mu, ch)              (s_muRx.flags[(mu)].flags[(ch)])
-#define WC_HSE_RX_RESP(mu, ch)              (s_muRx.resp[(mu)].resp[(ch)])
-#define WC_HSE_MU_RX_PRE_ARM(mu, ch, mask)  wc_HSE_MuRxPreArm(mu, ch, mask)
+#define WC_HSE_RX_FLAG(mu, ch)              (s_muRx[(mu)].flags[(ch)])
+#define WC_HSE_RX_RESP(mu, ch)              (s_muRx[(mu)].resp[(ch)])
 #define WC_HSE_MU_RX_INIT()                 wc_HSE_MuRxInit()
 #define WC_HSE_MU_RX_DEINIT()               wc_HSE_MuRxDeInit()
 #else
 /* Polling mode: responses are read directly from RSR/RR, no IRQ to arm. */
-#define WC_HSE_MU_RX_PRE_ARM(mu, ch, mask)  ((void)0)
 #define WC_HSE_MU_RX_INIT()                 ((void)0)
 #define WC_HSE_MU_RX_DEINIT()               ((void)0)
 #endif /* !WC_HSE_DISABLE_IRQ */
@@ -137,10 +128,13 @@ static const wc_HSE_MuIrqMap_t s_muIrqs[WC_HSE_NUM_MU_INSTANCES] = {
 #endif /* !WC_HSE_NO_DFLASH_WAIT */
 
 static volatile unsigned int s_hseInitialized = 0U;
-
+#ifndef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
 /* Per-(MU, channel) quarantine record for timed-out requests whose DMA
  * descriptor and bounce/attribute buffer may still be owned by HSE until
  * the late response is drained in wc_MU_AcquireChannel(). */
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+#define WC_HSE_MAX_EXTRA_USER_PTRS  6U
+#endif
 typedef struct {
     volatile wc_hseSrvDescriptor_t* desc;
     uint8_t*    buf;
@@ -149,47 +143,89 @@ typedef struct {
     const void* userBuf;
     uint8_t*    userWipe;
     uint32_t    userWipeLen;
+    const void* userBuf2;
+    uint8_t*    userWipe2;
+    uint32_t    userWipeLen2;
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+    const void* extraUserBufs[WC_HSE_MAX_EXTRA_USER_PTRS];
+#endif
+    int8_t      streamId;
     uint8_t     active;
 } wc_HSE_AbandonedSlot_t;
-
 static wc_HSE_AbandonedSlot_t
     s_abandoned[WC_HSE_NUM_MU_INSTANCES][WC_HSE_MU_NUM_CHANNELS];
+#endif
+
+#if defined(WOLFSSL_S32K3_SHA) || defined(WOLFSSL_S32K3_CMAC)
+#define WC_HSE_STREAM_CTX_ALIGN_SZ \
+    WC_HSE_CACHE_ALIGN_UP(WC_MAX_STREAMING_CONTEXT_SIZE)
+#if defined(WC_HSE_ZERO_COPY_ENABLED) && \
+    (!defined(WC_HSE_STRICT_CACHE_ALIGN) || \
+     (((WC_MAX_STREAMING_CONTEXT_SIZE) % (WC_HSE_CACHE_LINE_BYTES)) == 0U))
+    #define WC_HSE_STREAM_CTX_NATIVE_OK     1
+    #define WC_HSE_STREAM_CTX_IS_BOUNCE(p)  ((p) != WC_HSE_DMA_PATH_NATIVE)
+    #define WC_HSE_STREAM_CTX_IS_NATIVE(p)  ((p) == WC_HSE_DMA_PATH_NATIVE)
+#else
+    #define WC_HSE_STREAM_CTX_NATIVE_OK     0
+    #define WC_HSE_STREAM_CTX_IS_BOUNCE(p)  ((void)(p), 1)
+    #define WC_HSE_STREAM_CTX_IS_NATIVE(p)  ((void)(p), 0)
+#endif
+#endif /* WOLFSSL_S32K3_SHA || WOLFSSL_S32K3_CMAC */
 
 /* =============================================================================
  *  Helper Declarations
  * ===========================================================================*/
 
 static uint32_t wc_MU_GetChannelBase(uint8_t muInstance, int8_t channel);
-static int      wc_HSE_WaitRegBitsSet(uint32_t regAddr, uint32_t mask,
-                                      uint32_t timeout);
+static WC_NO_INLINE int wc_HSE_WaitRegBitsSet(uint32_t regAddr,
+                                               uint32_t mask,
+                                               uint32_t timeout);
+#ifndef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
 static int      wc_HSE_MuRxTryDrain(uint8_t muInstance, int8_t channel,
                                     uint32_t muBase, uint32_t mask);
-static uint32_t wc_HSE_MuRxWait(uint8_t muInstance, int8_t channel,
-                                uint32_t muBase);
+#endif
 #ifndef WC_HSE_DISABLE_IRQ
-static WC_INLINE void wc_HSE_MuRxPreArm(uint8_t muInstance, int8_t channel,
-                                        uint32_t chMask);
 static void     wc_HSE_MuRxInit(void);
 static void     wc_HSE_MuRxDeInit(void);
 #endif
-static int      wc_MU_WaitTxReady(uint32_t muBase, uint32_t chMask);
 static int      wc_HSE_SrvUsesRng(uint32_t srvId);
-static int      wc_HSE_RNG_retry(uint8_t muInstance, uint32_t response,
-                                 uint32_t srvId);
+static WC_NO_INLINE int wc_HSE_RNG_retry(uint8_t muInstance,
+                                          uint32_t response,
+                                          uint32_t srvId);
 #ifndef WC_HSE_NO_DFLASH_WAIT
 static int      wc_HSE_SrvUsesDflash(const wc_hseSrvDescriptor_t *pDescriptor);
-static int      wc_HSE_WaitDflashIfNeeded(
+static WC_NO_INLINE int wc_HSE_WaitDflashIfNeeded(
                     const wc_hseSrvDescriptor_t *pDescriptor);
 #endif
 static uint32_t wc_HSE_GetAttrOnChannel(int8_t channel, uint16_t attrId,
                                         void* outBuf, uint32_t outLen,
                                         uint8_t* attrBuf, uint32_t paddedSize);
 static uint32_t wc_HSE_GetAttr(uint16_t attrId, void* outBuf, uint32_t outLen);
+#ifndef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
 static int      wc_HSE_LockQueryMu(uint8_t mu);
 static void     wc_HSE_UnlockQueryMu(uint8_t mu, int locked);
 static void     wc_HSE_ReclaimAllPostDeInit(void);
 static int      wc_HSE_MuHasQuarantinedPtr(uint8_t mu, const void* ptr);
+#endif
 static void     wc_HSE_DisableAllMuInterrupts(void);
+#if defined(WOLFSSL_S32K3_SHA) || defined(WOLFSSL_S32K3_CMAC)
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+static int      wc_HSE_StreamCtxSelectBounce(const void* ctxPtr, int mode);
+#endif
+static void     wc_HSE_StreamCtxFinishOut(uint8_t* outCtx,
+                                          const uint8_t* ownedBuf, int sendRet,
+                                          int dmaPath);
+static WC_NO_INLINE void wc_HSE_StreamCtxAbandon(
+    uint8_t muInstance, int8_t requestedCh,
+    volatile wc_hseSrvDescriptor_t* srvDesc, uint8_t* ownedBuf, void* heap,
+    const void* ctxPtr, uint8_t* outCtx, int dmaPath);
+#ifdef WC_HSE_PUBLIC
+static uint32_t wc_HSE_StreamCtxAutoChannel(uint8_t operation,
+                                            uint8_t streamId,
+                                            const uint8_t* inCtx,
+                                            uint8_t* outCtx);
+#endif
+#endif /* WOLFSSL_S32K3_SHA || WOLFSSL_S32K3_CMAC */
 
 /* =============================================================================
  *  Callable Functions
@@ -216,12 +252,13 @@ WC_NO_INLINE void wc_HSE_MU_IRQHandler(uint8_t muInstance)
 
     wc_MU_DisableInterrupts(muInstance, WC_MU_INT_RESPONSE, rsr);
     for (ch = 0; ch < WC_HSE_MU_NUM_CHANNELS; ch++) {
-        if ((rsr & WC_MU_CH_MASK(ch)) != 0UL) {
+        if ((rsr & 1U) != 0U) {
             WC_HSE_RX_RESP(muInstance, ch) =
                 WC_MU_REG_READ32(WC_MU_RR_ADDR(muBase, ch));
             WC_HSE_BARRIER_DSB();
             WC_HSE_RX_FLAG(muInstance, ch) = 1;
         }
+        rsr >>= 1;
     }
     return;
 }
@@ -268,29 +305,37 @@ int wc_HSE_ValidateChannelAcquire(uint8_t muInstance, int8_t requestedCh,
 /* Drain/reclaim a timed-out channel (caller holds CryptHwMutex or s_mu_mutex).
  * Marks the static slot WC_HSE_SLOT_RECLAIMING and stores channel in
  * *reclaimedChOut for deferred free outside the mutex (zero stack copy).
- * When not quarantined, checks wc_MU_IsChannelClean if checkClean != 0, else
+ * When not quarantined, checks TX/RX status if checkClean != 0, else
  * returns 1. Returns 1 if usable/reclaimed, 0 if still busy. */
 int wc_HSE_TryReclaimAbandoned(uint8_t muInstance, int8_t channel,
                                int8_t* reclaimedChOut, int checkClean)
 {
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    (void)reclaimedChOut;
+    if (checkClean) {
+        return (int)wc_MU_IsChannelClean(muInstance, channel);
+    }
+    return 1;
+#else
     wc_HSE_AbandonedSlot_t* slot = &s_abandoned[muInstance][channel];
     uint32_t muBase;
     uint32_t mask;
 
-    if (slot->active == WC_HSE_SLOT_INACTIVE) {
-        if (checkClean) {
-            return (int)wc_MU_IsChannelClean(muInstance, channel);
-        }
+    if (slot->active == WC_HSE_SLOT_INACTIVE && !checkClean) {
         return 1;
     }
-    if (slot->active != WC_HSE_SLOT_ACTIVE) {
+    if (slot->active != WC_HSE_SLOT_INACTIVE &&
+        slot->active != WC_HSE_SLOT_ACTIVE) {
         return 0;
     }
 
-    muBase = wc_MU_GetBaseAddr(muInstance);
+    muBase = wc_MU_GetChannelBase(muInstance, channel);
     mask   = WC_MU_CH_MASK(channel);
-    if (!WC_MU_TX_IDLE(muBase, mask)) {
+    if (muBase == 0U || !WC_MU_TX_IDLE(muBase, mask)) {
         return 0;
+    }
+    if (slot->active == WC_HSE_SLOT_INACTIVE) {
+        return !WC_MU_RX_READY(muBase, mask);
     }
 
     if (!wc_HSE_MuRxTryDrain(muInstance, channel, muBase, mask)) {
@@ -300,31 +345,58 @@ int wc_HSE_TryReclaimAbandoned(uint8_t muInstance, int8_t channel,
     slot->active    = WC_HSE_SLOT_RECLAIMING;
     *reclaimedChOut = channel;
     return 1;
+#endif
+}
+
+#ifdef WC_HSE_USE_RTD_CACHE_IP
+/* Share the five-argument RTD call across descriptor and payload paths. */
+WC_NO_INLINE void wc_HSE_CleanRange(const void* ptr, uint32_t len)
+{
+    WC_HSE_CACHE_CLEAN(ptr, len);
+}
+#endif
+
+WC_NO_INLINE void wc_HSE_WipeDmaOutput(uint8_t* ptr, uint32_t len)
+{
+    if (ptr == NULL || len == 0U) {
+        return;
+    }
+    wc_ForceZero(ptr, len);
+    wc_HSE_CleanRange(ptr, len);
+    return;
 }
 
 void wc_HSE_FreeReclaimed(uint8_t muInstance, int8_t reclaimedCh)
 {
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    (void)muInstance;
+    (void)reclaimedCh;
+    return;
+#else
     wc_HSE_AbandonedSlot_t* slot;
-    int locked;
+    int     locked;
+    int8_t  reclaimedStream;
 
-    if (muInstance >= WC_HSE_NUM_MU_INSTANCES || reclaimedCh < 0 ||
-        (uint8_t)reclaimedCh >= WC_HSE_MU_NUM_CHANNELS) {
+    if (WC_HSE_INVALID_MU_CH(muInstance, reclaimedCh)) {
         return;
     }
     /* Slot is in WC_HSE_SLOT_RECLAIMING: no other writer can touch it until we
      * zero it under s_mu_mutex below; concurrent ptr-quarantine queries only
      * read it while active != 0. */
-    slot = &s_abandoned[muInstance][reclaimedCh];
+    slot            = &s_abandoned[muInstance][reclaimedCh];
+    reclaimedStream = slot->streamId;
     wc_HSE_Cleanup_ex(slot->desc, slot->heap);
     wc_HSE_DmaFree(slot->buf, slot->bufOrigSize, slot->heap);
-    if (slot->userWipeLen > 0U) {
-        wc_ForceZero(slot->userWipe, slot->userWipeLen);
-        WC_HSE_CACHE_CLEAN(slot->userWipe, slot->userWipeLen);
-    }
+    wc_HSE_WipeDmaOutput(slot->userWipe, slot->userWipeLen);
+    wc_HSE_WipeDmaOutput(slot->userWipe2, slot->userWipeLen2);
     locked = WC_HSE_LOCK_MU_IF_INIT(muInstance);
     wc_ForceZero(slot, sizeof(*slot));
     WC_HSE_UNLOCK_MU(muInstance, locked);
+    if (reclaimedStream != WC_HSE_STREAM_NONE) {
+        WC_HSE_RELEASE_STREAM_RECLAIMED(muInstance, reclaimedStream);
+    }
     return;
+#endif
 }
 
 void wc_HSE_AbandonChannel(uint8_t muInstance, int8_t channel)
@@ -339,10 +411,20 @@ void wc_HSE_AbandonChannelUser_ex(uint8_t muInstance, int8_t channel,
                                   void* heap, const void* userBuf,
                                   uint8_t* userWipe, uint32_t userWipeLen)
 {
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    (void)muInstance;
+    (void)channel;
+    (void)userBuf;
+    wc_HSE_Cleanup_ex(srvDesc, heap);
+    wc_HSE_DmaFree(dmaBuf, dmaBufOrigSize, heap);
+    wc_HSE_WipeDmaOutput(userWipe, userWipeLen);
+    return;
+#else
     wc_HSE_AbandonedSlot_t* slot;
     int locked;
 
-    if (wc_MU_GetChannelBase(muInstance, channel) == 0U) {
+    if ((uint8_t)channel >= WC_HSE_MU_NUM_CHANNELS ||
+        wc_MU_GetBaseAddr(muInstance) == 0U) {
         return;
     }
     locked = WC_HSE_LOCK_MU_IF_INIT(muInstance);
@@ -355,12 +437,138 @@ void wc_HSE_AbandonChannelUser_ex(uint8_t muInstance, int8_t channel,
         slot->userBuf     = userBuf;
         slot->userWipe    = userWipe;
         slot->userWipeLen = userWipeLen;
+        slot->userBuf2    = NULL;
+        slot->userWipe2   = NULL;
+        slot->userWipeLen2 = 0U;
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+        XMEMSET(slot->extraUserBufs, 0, sizeof(slot->extraUserBufs));
+#endif
+        slot->streamId    = WC_HSE_STREAM_NONE;
         WC_HSE_MEMORY_BARRIER();
         slot->active      = WC_HSE_SLOT_ACTIVE;
     }
     WC_HSE_UNLOCK_MU(muInstance, locked);
     return;
+#endif
 }
+
+void wc_HSE_AbandonSetUser2(uint8_t muInstance, int8_t channel,
+                            const void* userBuf2, uint8_t* userWipe2,
+                            uint32_t userWipeLen2)
+{
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    (void)muInstance;
+    (void)channel;
+    (void)userBuf2;
+    wc_HSE_WipeDmaOutput(userWipe2, userWipeLen2);
+    return;
+#else
+    wc_HSE_AbandonedSlot_t* slot;
+    int locked;
+
+    if (wc_MU_GetChannelBase(muInstance, channel) == 0U ||
+        (userBuf2 == NULL && (userWipe2 == NULL || userWipeLen2 == 0U))) {
+        return;
+    }
+    locked = WC_HSE_LOCK_MU_IF_INIT(muInstance);
+    slot = &s_abandoned[muInstance][channel];
+    if (slot->active == WC_HSE_SLOT_ACTIVE) {
+        slot->userBuf2     = userBuf2;
+        slot->userWipe2    = userWipe2;
+        slot->userWipeLen2 = userWipeLen2;
+    }
+    WC_HSE_UNLOCK_MU(muInstance, locked);
+    return;
+#endif
+}
+
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+void wc_HSE_AbandonAddUser(uint8_t muInstance, int8_t channel,
+                           const void* userPtr)
+{
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    (void)muInstance;
+    (void)channel;
+    (void)userPtr;
+    return;
+#else
+    wc_HSE_AbandonedSlot_t* slot;
+    uint32_t i;
+    int locked;
+
+    if (userPtr == NULL || wc_MU_GetChannelBase(muInstance, channel) == 0U) {
+        return;
+    }
+    locked = WC_HSE_LOCK_MU_IF_INIT(muInstance);
+    slot = &s_abandoned[muInstance][channel];
+    if (slot->active == WC_HSE_SLOT_ACTIVE && slot->userBuf != NULL &&
+        slot->userBuf != userPtr && slot->userBuf2 != userPtr) {
+        for (i = 0U; i < WC_HSE_MAX_EXTRA_USER_PTRS; i++) {
+            if (slot->extraUserBufs[i] == userPtr) {
+                break;
+            }
+            if (slot->extraUserBufs[i] == NULL) {
+                slot->extraUserBufs[i] = userPtr;
+                break;
+            }
+        }
+    }
+    WC_HSE_UNLOCK_MU(muInstance, locked);
+    return;
+#endif
+}
+#endif /* WC_HSE_ZERO_COPY_ENABLED */
+
+void wc_HSE_AbandonSetStream(uint8_t muInstance, int8_t channel,
+                             int8_t streamId)
+{
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    (void)muInstance;
+    (void)channel;
+    (void)streamId;
+    return;
+#else
+    wc_HSE_AbandonedSlot_t* slot;
+    int locked;
+
+    if (wc_MU_GetChannelBase(muInstance, channel) == 0U ||
+        !WC_HSE_VALID_STREAM_ID(streamId)) {
+        return;
+    }
+    locked = WC_HSE_LOCK_MU_IF_INIT(muInstance);
+    slot = &s_abandoned[muInstance][channel];
+    if (slot->active == WC_HSE_SLOT_ACTIVE) {
+        slot->streamId = streamId;
+    }
+    WC_HSE_UNLOCK_MU(muInstance, locked);
+    return;
+#endif
+}
+
+#ifndef WC_HSE_SINGLE_THREADED
+void wc_HSE_RestoreAbandonedStreams(uint8_t muInstance,
+                                    volatile uint8_t* claims)
+{
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    (void)muInstance;
+    (void)claims;
+    return;
+#else
+    int8_t ch;
+
+    if (muInstance >= (uint8_t)WC_HSE_NUM_MU_INSTANCES || claims == NULL) {
+        return;
+    }
+    for (ch = 0; ch < (int8_t)WC_HSE_MU_NUM_CHANNELS; ch++) {
+        if (s_abandoned[muInstance][ch].active != WC_HSE_SLOT_INACTIVE &&
+            WC_HSE_VALID_STREAM_ID(s_abandoned[muInstance][ch].streamId)) {
+            claims[s_abandoned[muInstance][ch].streamId] = WC_HSE_SLOT_ACTIVE;
+        }
+    }
+    return;
+#endif
+}
+#endif
 
 void wc_HSE_AbandonChannel_ex(uint8_t muInstance, int8_t channel,
                               volatile wc_hseSrvDescriptor_t *srvDesc,
@@ -374,6 +582,9 @@ void wc_HSE_AbandonChannel_ex(uint8_t muInstance, int8_t channel,
 
 unsigned int wc_HSE_ReclaimAbandoned(void)
 {
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    return 0U;
+#else
     unsigned int pending = 0U;
     uint8_t      mu;
     int8_t       ch;
@@ -394,10 +605,17 @@ unsigned int wc_HSE_ReclaimAbandoned(void)
         wc_HSE_UnlockQueryMu(mu, locked);
     }
     return pending;
+#endif
 }
 
 int wc_HSE_IsPtrQuarantined(const void* ptr)
 {
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    if (ptr == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    return 0;
+#else
     uint8_t mu;
 
     if (ptr == NULL) {
@@ -409,7 +627,30 @@ int wc_HSE_IsPtrQuarantined(const void* ptr)
         }
     }
     return 0;
+#endif
 }
+
+#if defined(WC_HSE_PUBLIC) && \
+    (defined(WOLFSSL_S32K3_SHA) || defined(WOLFSSL_S32K3_CMAC))
+/* Requests with no separate DMA buffer transfer descriptor ownership
+ * to the quarantine on timeout, just like data-bearing requests. */
+uint32_t wc_HSE_SendDescriptor(uint8_t mu, int8_t channel,
+    volatile wc_hseSrvDescriptor_t* desc, void* heap)
+{
+    uint32_t response;
+
+    (void)wc_HSE_SendServiceRequest(mu, channel,
+                                    (wc_hseSrvDescriptor_t*)desc, &response);
+    if (response == WC_HSE_SRV_RSP_TIMEOUT) {
+        wc_HSE_AbandonChannelUser_ex(mu, channel, desc, NULL, 0U, heap,
+                                     NULL, NULL, 0U);
+    }
+    else {
+        wc_HSE_Cleanup_ex(desc, heap);
+    }
+    return response;
+}
+#endif
 
 void wc_HSE_CleanupOrAbandon_ex(uint8_t muInstance, int8_t channel,
                                 volatile wc_hseSrvDescriptor_t *srvDesc,
@@ -431,7 +672,7 @@ volatile wc_hseSrvDescriptor_t*
     wc_HSE_PrepareDescriptor_ex(uint32_t serviceId, uint8_t muInstance,
                                 int8_t channel, void* heap)
 {
-#if defined(WC_HSE_ENABLE_SHARED_MEM) || defined(WC_HSE_NO_ALLOC)
+#ifdef WC_HSE_CHECK_DESC_QUARANTINE
     if (wc_MU_GetChannelBase(muInstance, channel) != 0U) {
         WC_HSE_MEMORY_BARRIER();
         if (s_abandoned[muInstance][channel].active) {
@@ -455,10 +696,10 @@ uint8_t wc_MU_ReadChannelBit(uint8_t muInstance, int8_t channel,
 
 uint8_t wc_MU_IsChannelClean(uint8_t muInstance, int8_t channel)
 {
-    uint32_t muBase = wc_MU_GetChannelBase(muInstance, channel);
+    uint32_t muBase = wc_MU_GetBaseAddr(muInstance);
     uint32_t mask;
 
-    if (muBase == 0U) {
+    if (muBase == 0U || (uint8_t)channel >= WC_HSE_MU_NUM_CHANNELS) {
         return 0;
     }
     mask = WC_MU_CH_MASK(channel);
@@ -499,28 +740,54 @@ void wc_MU_SetInterruptMask(uint8_t muInstance,
     return;
 }
 
+static WC_NO_INLINE int wc_MU_TxIdle(uint32_t muBase, uint32_t mask)
+{
+    return WC_MU_TX_IDLE(muBase, mask);
+}
+
 int wc_MU_SendRequest(uint8_t muInstance, int8_t channel,
                       wc_hseSrvDescriptor_t *pDescriptor)
 {
     uint32_t muBase = wc_MU_GetChannelBase(muInstance, channel);
     uint32_t chMask;
+    uint32_t count = 0U;
 
     if (muBase == 0U || pDescriptor == NULL) {
         return -1;
     }
+#ifndef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
     WC_HSE_MEMORY_BARRIER();
     if (s_abandoned[muInstance][channel].active) {
         return -1;
     }
+#endif
     chMask = WC_MU_CH_MASK(channel);
 
-    if (wc_MU_WaitTxReady(muBase, chMask) != 0) {
-        WOLFSSL_HSE_DEBUG_PRINTF(
-            "ERROR: MU Transmit timeout on channel %d\n", channel);
-        return -1;
+    /* Wait for TX empty and channel idle before reuse or retry. */
+    while (!wc_MU_TxIdle(muBase, chMask)) {
+        count++;
+        if (count >= WC_HSE_MU_TIMEOUT) {
+            WOLFSSL_HSE_DEBUG_PRINTF(
+                "ERROR: MU Transmit timeout on channel %d\n", channel);
+            return -1;
+        }
+        WC_HSE_YIELD();
     }
 
-    WC_HSE_MU_RX_PRE_ARM(muInstance, channel, chMask);
+#ifndef WC_HSE_DISABLE_IRQ
+    {
+        uint32_t primask;
+
+        /* The channel is validated. Arm its response IRQ before writing TR
+         * so an immediate response cannot race the flag reset. */
+        WC_HSE_RX_FLAG(muInstance, channel) = 0;
+        WC_HSE_BARRIER_DSB();
+        WC_HSE_IRQ_SAVE_DISABLE(primask);
+        WC_MU_REG_SET_BITS(muBase + WC_MU_RCR_OFFSET, chMask);
+        WC_HSE_IRQ_RESTORE(primask);
+        WC_HSE_BARRIER_DSB();
+    }
+#endif
     WC_MU_REG_WRITE32(WC_MU_TR_ADDR(muBase, channel),
                       (uint32_t)(uintptr_t)pDescriptor);
 
@@ -531,10 +798,35 @@ uint32_t wc_MU_ReceiveResponse(uint8_t muInstance, int8_t channel)
 {
     uint32_t muBase = wc_MU_GetChannelBase(muInstance, channel);
 
+#ifndef WC_HSE_DISABLE_IRQ
+    uint32_t count = 0U;
+#endif
+
     if (muBase == 0U) {
         return WC_HSE_SRV_RSP_GENERAL_ERROR;
     }
-    return wc_HSE_MuRxWait(muInstance, channel, muBase);
+#ifndef WC_HSE_DISABLE_IRQ
+    while (WC_HSE_RX_FLAG(muInstance, channel) == 0) {
+        count++;
+        if (count >= WC_HSE_MU_IRQ_TIMEOUT) {
+            WOLFSSL_HSE_DEBUG_PRINTF(
+                "ERROR: MU IRQ Receive timeout on channel %d\n", channel);
+            return WC_HSE_SRV_RSP_TIMEOUT;
+        }
+        WC_HSE_YIELD();
+    }
+    WC_HSE_RX_FLAG(muInstance, channel) = 0;
+    return WC_HSE_RX_RESP(muInstance, channel);
+#else
+    if (wc_HSE_WaitRegBitsSet(muBase + WC_MU_RSR_OFFSET,
+                              WC_MU_CH_MASK(channel),
+                              WC_HSE_MU_TIMEOUT) != 0) {
+        WOLFSSL_HSE_DEBUG_PRINTF(
+            "ERROR: MU Receive timeout on channel %d\n", channel);
+        return WC_HSE_SRV_RSP_TIMEOUT;
+    }
+    return WC_MU_REG_READ32(WC_MU_RR_ADDR(muBase, channel));
+#endif
 }
 
 uint16_t wc_HSE_MU_GetHseStatus(uint8_t muInstance)
@@ -547,10 +839,9 @@ uint16_t wc_HSE_MU_GetHseStatus(uint8_t muInstance)
     return WC_HSE_FSR_GET_STATUS(WC_MU_REG_READ32(muBase + WC_MU_FSR_OFFSET));
 }
 
-int wc_HSE_SendServiceRequest(uint8_t muInstance,
-                              int8_t  requestedCh,
-                              wc_hseSrvDescriptor_t *pDescriptor,
-                              uint32_t *pResponse)
+WC_NO_INLINE int wc_HSE_SendServiceRequest(uint8_t muInstance,
+    int8_t requestedCh, wc_hseSrvDescriptor_t* pDescriptor,
+    uint32_t* pResponse)
 {
     int retry;
 
@@ -563,6 +854,7 @@ int wc_HSE_SendServiceRequest(uint8_t muInstance,
         s_hseInitialized == 0U) {
         return -1;
     }
+#ifndef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
     /* Fail closed if this channel is quarantined after a prior timeout so a
      * retry on a still-held channel cannot match a stale response or alias
      * in-flight HSE DMA. */
@@ -570,6 +862,7 @@ int wc_HSE_SendServiceRequest(uint8_t muInstance,
     if (s_abandoned[muInstance][requestedCh].active) {
         return -1;
     }
+#endif
 
     retry = 0;
     do {
@@ -583,7 +876,7 @@ int wc_HSE_SendServiceRequest(uint8_t muInstance,
         /* Always maintain the cache. External callers passing cacheable
          * descriptors must ensure WC_HSE_CACHE_LINE_BYTES alignment and
          * line-isolated storage (see hse_port.h). */
-        WC_HSE_CACHE_CLEAN(pDescriptor, sizeof(wc_hseSrvDescriptor_t));
+        wc_HSE_CleanRange(pDescriptor, sizeof(wc_hseSrvDescriptor_t));
         WC_HSE_MEMORY_BARRIER();
 
         *pResponse = WC_HSE_SRV_RSP_GENERAL_ERROR;
@@ -703,18 +996,215 @@ void wc_HSE_TransportDeInit(void)
     return;
 }
 
+#if defined(WOLFSSL_S32K3_SHA) || defined(WOLFSSL_S32K3_CMAC)
+#ifdef WC_HSE_PUBLIC
+uint32_t wc_HSE_ExportStreamContext_ex(uint8_t muInstance, int8_t requestedCh,
+                                       uint8_t streamId,
+                                       uint8_t* pStreamContext, void* heap)
+{
+    return wc_HSE_StreamCtxRun(muInstance, requestedCh,
+                               WC_HSE_EXPORT_STREAMING_CONTEXT, streamId,
+                               NULL, pStreamContext, WC_HSE_DMA_MODE_AUTO,
+                               heap);
+}
+
+uint32_t wc_HSE_ExportStreamContext(uint8_t streamId, uint8_t* pStreamContext)
+{
+    return wc_HSE_StreamCtxAutoChannel(WC_HSE_EXPORT_STREAMING_CONTEXT,
+                                       streamId, NULL, pStreamContext);
+}
+
+uint32_t wc_HSE_ExportStreamContext_alloc_ex(uint8_t muInstance,
+                                             int8_t requestedCh,
+                                             uint8_t streamId,
+                                             uint8_t* pStreamContext,
+                                             void* heap)
+{
+    return wc_HSE_StreamCtxRun(muInstance, requestedCh,
+                               WC_HSE_EXPORT_STREAMING_CONTEXT, streamId,
+                               NULL, pStreamContext, WC_HSE_DMA_MODE_BOUNCE,
+                               heap);
+}
+#endif /* WC_HSE_PUBLIC */
+
+#if defined(WC_HSE_PUBLIC) && defined(WC_HSE_ZERO_COPY_ENABLED)
+uint32_t wc_HSE_ExportStreamContext_native_ex(uint8_t muInstance,
+                                              int8_t requestedCh,
+                                              uint8_t streamId,
+                                              uint8_t* pStreamContext,
+                                              void* heap)
+{
+    return wc_HSE_StreamCtxRun(muInstance, requestedCh,
+                               WC_HSE_EXPORT_STREAMING_CONTEXT, streamId,
+                               NULL, pStreamContext, WC_HSE_DMA_MODE_NATIVE,
+                               heap);
+}
+#endif /* WC_HSE_PUBLIC && WC_HSE_ZERO_COPY_ENABLED */
+
+#ifdef WC_HSE_PUBLIC
+uint32_t wc_HSE_ImportStreamContext_ex(uint8_t muInstance, int8_t requestedCh,
+                                       uint8_t streamId,
+                                       const uint8_t* pStreamContext,
+                                       void* heap)
+{
+    return wc_HSE_StreamCtxRun(muInstance, requestedCh,
+                               WC_HSE_IMPORT_STREAMING_CONTEXT, streamId,
+                               pStreamContext, NULL, WC_HSE_DMA_MODE_AUTO,
+                               heap);
+}
+
+uint32_t wc_HSE_ImportStreamContext(uint8_t streamId,
+                                    const uint8_t* pStreamContext)
+{
+    return wc_HSE_StreamCtxAutoChannel(WC_HSE_IMPORT_STREAMING_CONTEXT,
+                                       streamId, pStreamContext, NULL);
+}
+
+uint32_t wc_HSE_ImportStreamContext_alloc_ex(uint8_t muInstance,
+                                             int8_t requestedCh,
+                                             uint8_t streamId,
+                                             const uint8_t* pStreamContext,
+                                             void* heap)
+{
+    return wc_HSE_StreamCtxRun(muInstance, requestedCh,
+                               WC_HSE_IMPORT_STREAMING_CONTEXT, streamId,
+                               pStreamContext, NULL, WC_HSE_DMA_MODE_BOUNCE,
+                               heap);
+}
+#endif /* WC_HSE_PUBLIC */
+
+#if defined(WC_HSE_PUBLIC) && defined(WC_HSE_ZERO_COPY_ENABLED)
+uint32_t wc_HSE_ImportStreamContext_native_ex(uint8_t muInstance,
+                                              int8_t requestedCh,
+                                              uint8_t streamId,
+                                              const uint8_t* pStreamContext,
+                                              void* heap)
+{
+    return wc_HSE_StreamCtxRun(muInstance, requestedCh,
+                               WC_HSE_IMPORT_STREAMING_CONTEXT, streamId,
+                               pStreamContext, NULL, WC_HSE_DMA_MODE_NATIVE,
+                               heap);
+}
+#endif /* WC_HSE_PUBLIC && WC_HSE_ZERO_COPY_ENABLED */
+#endif /* WOLFSSL_S32K3_SHA || WOLFSSL_S32K3_CMAC */
+
+#if defined(WOLFSSL_S32K3_SHA) || defined(WOLFSSL_S32K3_AES) || \
+    defined(WOLFSSL_S32K3_CMAC)
+int wc_HSE_AcquireStreamChannel(uint8_t mu, int needStream,
+                                int8_t* outCh, int8_t* outStreamId)
+{
+    int ret = 0;
+
+    *outStreamId = WC_HSE_STREAM_NONE;
+    if (s_hseInitialized == 0U) {
+        return WC_HW_E;
+    }
+    if (needStream) {
+        ret = wc_HSE_AcquireStream(mu, outStreamId);
+    }
+    if (ret != 0) {
+        return ret;
+    }
+    ret = wc_MU_AcquireChannel(mu, WC_HSE_CHANNEL_ANY, outCh);
+    if (ret != 0 && needStream) {
+        wc_HSE_ReleaseStream(mu, *outStreamId);
+        *outStreamId = WC_HSE_STREAM_NONE;
+    }
+    return ret;
+}
+
+void wc_HSE_ReleaseStreamChannel(uint8_t mu, int needStream,
+                                 int8_t ch, int8_t streamId, int opRet)
+{
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    (void)opRet;
+    wc_MU_ReleaseChannel(mu, ch);
+    if (needStream) {
+        wc_HSE_ReleaseStream(mu, streamId);
+    }
+#else
+    if (needStream && opRet == WC_TIMEOUT_E) {
+        wc_HSE_AbandonSetStream(mu, ch, streamId);
+    }
+    wc_MU_ReleaseChannel(mu, ch);
+    if (needStream && opRet != WC_TIMEOUT_E) {
+        wc_HSE_ReleaseStream(mu, streamId);
+    }
+#endif
+    return;
+}
+#endif /* WOLFSSL_S32K3_SHA || WOLFSSL_S32K3_AES || WOLFSSL_S32K3_CMAC */
+
+int wc_HSE_IsChannelQuarantined(uint8_t muInstance, int8_t channel)
+{
+#ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+    (void)muInstance;
+    (void)channel;
+    return 0;
+#else
+    if (wc_MU_GetChannelBase(muInstance, channel) == 0U) {
+        return 0;
+    }
+    WC_HSE_MEMORY_BARRIER();
+    return (s_abandoned[muInstance][channel].active != WC_HSE_SLOT_INACTIVE);
+#endif
+}
+
+#if defined(WOLFSSL_S32K3_AES) || defined(WOLFSSL_S32K3_CMAC) || \
+    defined(WOLFSSL_S32K3_KEYSTORE)
+int wc_HSE_BadMuCh(uint8_t muInstance, int8_t requestedCh)
+{
+    return wc_HSE_IsInitialized() == 0U ||
+           WC_HSE_INVALID_MU_CH(muInstance, requestedCh);
+}
+
+uint32_t wc_HSE_AcquireDefChannel(int8_t* outCh)
+{
+    int acqRet;
+
+    acqRet = wc_MU_AcquireChannel(WC_HSE_MU_DEFAULT, WC_HSE_CHANNEL_ANY, outCh);
+    if (acqRet != 0) {
+        return (uint32_t)acqRet;
+    }
+    return WC_HSE_SRV_RSP_OK;
+}
+#endif /* WOLFSSL_S32K3_AES || WOLFSSL_S32K3_CMAC || WOLFSSL_S32K3_KEYSTORE */
+
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+int wc_HSE_CanDmaIn(const void *p, uint32_t len)
+{
+    uintptr_t base = (uintptr_t)(uint32_t)WC_HSE_DMA_REACHABLE_BASE;
+    uintptr_t end  = (uintptr_t)(uint32_t)WC_HSE_DMA_REACHABLE_END;
+    uintptr_t off;
+
+    if (end <= base) {
+        return 0;
+    }
+    off = (uintptr_t)p - base;
+    return (off <= (end - base)) &&
+           ((uintptr_t)len <= ((end - base) - off));
+}
+#endif /* WC_HSE_ZERO_COPY_ENABLED */
+
 /* =============================================================================
  *  Helper Functions
  * ===========================================================================*/
 
 static uint32_t wc_MU_GetChannelBase(uint8_t muInstance, int8_t channel)
 {
-    if ((uint8_t)channel >= WC_HSE_MU_NUM_CHANNELS) {
+    /* Resolve both indices in one frame on the send and receive paths. */
+    if (WC_HSE_INVALID_MU_CH(muInstance, channel)) {
         return 0U;
     }
-    return wc_MU_GetBaseAddr(muInstance);
+#if WC_HSE_NUM_MU_INSTANCES >= 2
+    if (muInstance != 0U) {
+        return IP_MU_1__MUB_BASE;
+    }
+#endif
+    return IP_MU_0__MUB_BASE;
 }
 
+#ifndef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
 static int wc_HSE_LockQueryMu(uint8_t mu)
 {
 #ifdef WC_HSE_SINGLE_THREADED
@@ -773,32 +1263,51 @@ static int wc_HSE_MuHasQuarantinedPtr(uint8_t mu, const void* ptr)
 
     for (ch = 0; ch < (int8_t)WC_HSE_MU_NUM_CHANNELS; ch++) {
         const wc_HSE_AbandonedSlot_t* slot = &s_abandoned[mu][ch];
-        if (slot->active && (slot->heap == ptr || slot->userBuf == ptr)) {
+        if (!slot->active) {
+            continue;
+        }
+        if (slot->heap == ptr || slot->userBuf == ptr ||
+            slot->userBuf2 == ptr) {
             found = 1;
             break;
         }
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+        {
+            uint32_t i;
+            for (i = 0U; i < WC_HSE_MAX_EXTRA_USER_PTRS; i++) {
+                if (slot->extraUserBufs[i] == ptr) {
+                    found = 1;
+                    break;
+                }
+            }
+            if (found) {
+                break;
+            }
+        }
+#endif
     }
     wc_HSE_UnlockQueryMu(mu, locked);
     return found;
 }
+#endif /* !WC_HSE_DISABLE_TIMEOUT_QUARANTINE */
 
 /* Poll a 32-bit MMIO register until any bit in mask sets, yielding each lap. */
-static int wc_HSE_WaitRegBitsSet(uint32_t regAddr, uint32_t mask,
-                                 uint32_t timeout)
+static WC_NO_INLINE int wc_HSE_WaitRegBitsSet(uint32_t regAddr,
+                                               uint32_t mask,
+                                               uint32_t timeout)
 {
-    uint32_t count = 0;
-
     while ((WC_MU_REG_READ32(regAddr) & mask) == 0UL) {
-        count++;
-        if (count >= timeout) {
+        if (timeout <= 1U) {
             return -1;
         }
+        timeout--;
         WC_HSE_YIELD();
     }
     return 0;
 }
 
 #ifndef WC_HSE_DISABLE_IRQ
+#ifndef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
 static int wc_HSE_MuRxTryDrain(uint8_t muInstance, int8_t channel,
                                uint32_t muBase, uint32_t mask)
 {
@@ -821,43 +1330,15 @@ static int wc_HSE_MuRxTryDrain(uint8_t muInstance, int8_t channel,
     WC_HSE_IRQ_RESTORE(primask);
     return drained;
 }
+#endif
 
-static WC_INLINE void wc_HSE_MuRxPreArm(uint8_t muInstance, int8_t channel,
-                                        uint32_t chMask)
-{
-    /* Pre-arm the IRQ wait before writing TR to prevent a missed-edge race. */
-    WC_HSE_RX_FLAG(muInstance, channel) = 0;
-    WC_HSE_BARRIER_DSB();
-    wc_MU_EnableInterrupts(muInstance, WC_MU_INT_RESPONSE, chMask);
-    WC_HSE_BARRIER_DSB();
-    return;
-}
-
-static uint32_t wc_HSE_MuRxWait(uint8_t muInstance, int8_t channel,
-                                uint32_t muBase)
-{
-    uint32_t count = 0;
-
-    (void)muBase;
-    while (WC_HSE_RX_FLAG(muInstance, channel) == 0) {
-        count++;
-        if (count >= WC_HSE_MU_IRQ_TIMEOUT) {
-            WOLFSSL_HSE_DEBUG_PRINTF(
-                "ERROR: MU IRQ Receive timeout on channel %d\n", channel);
-            return WC_HSE_SRV_RSP_TIMEOUT;
-        }
-        WC_HSE_YIELD();
-    }
-    WC_HSE_RX_FLAG(muInstance, channel) = 0;
-    return WC_HSE_RX_RESP(muInstance, channel);
-}
 
 static void wc_HSE_MuRxInit(void)
 {
     uint8_t mu;
 
     /* Install handlers, set NVIC priority, and enable the NVIC vector while
-     * leaving MU RCR masked; wc_HSE_MuRxPreArm() unmasks each channel only
+     * leaving MU RCR masked; wc_MU_SendRequest() unmasks each channel only
      * when wolfSSL submits a request on an acquired channel. */
     for (mu = 0; mu < WC_HSE_NUM_MU_INSTANCES; mu++) {
         IntCtrl_Ip_InstallHandler(s_muIrqs[mu].irqn, s_muIrqs[mu].handler,
@@ -876,15 +1357,19 @@ static void wc_HSE_MuRxDeInit(void)
     for (mu = 0; mu < WC_HSE_NUM_MU_INSTANCES; mu++) {
         IntCtrl_Ip_DisableIrq(s_muIrqs[mu].irqn);
         for (ch = 0; ch < (int8_t)WC_HSE_MU_NUM_CHANNELS; ch++) {
-            if (!s_abandoned[mu][ch].active) {
+#ifndef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
+            if (!s_abandoned[mu][ch].active)
+#endif
+            {
                 WC_HSE_RX_FLAG(mu, ch) = 0;
             }
         }
+        wc_ForceZero((void*)s_muRx[mu].resp, sizeof(s_muRx[mu].resp));
     }
-    wc_ForceZero((void*)s_muRx.resp, sizeof(s_muRx.resp));
     return;
 }
 #else /* WC_HSE_DISABLE_IRQ (polling mode) */
+#ifndef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
 static int wc_HSE_MuRxTryDrain(uint8_t muInstance, int8_t channel,
                                uint32_t muBase, uint32_t mask)
 {
@@ -895,38 +1380,9 @@ static int wc_HSE_MuRxTryDrain(uint8_t muInstance, int8_t channel,
     }
     return 0;
 }
+#endif
 
-static uint32_t wc_HSE_MuRxWait(uint8_t muInstance, int8_t channel,
-                                uint32_t muBase)
-{
-    (void)muInstance;
-    if (wc_HSE_WaitRegBitsSet(muBase + WC_MU_RSR_OFFSET,
-                              WC_MU_CH_MASK(channel),
-                              WC_HSE_MU_TIMEOUT) != 0) {
-        WOLFSSL_HSE_DEBUG_PRINTF(
-            "ERROR: MU Receive timeout on channel %d\n", channel);
-        return WC_HSE_SRV_RSP_TIMEOUT;
-    }
-    return WC_MU_REG_READ32(WC_MU_RR_ADDR(muBase, channel));
-}
 #endif /* !WC_HSE_DISABLE_IRQ */
-
-/* Wait for both TX register empty (TSR) and channel not busy (FSR) before
- * submitting, which is required when reusing a channel across multi-chunk
- * calls or transient retries. */
-static int wc_MU_WaitTxReady(uint32_t muBase, uint32_t chMask)
-{
-    uint32_t count = 0;
-
-    while (!WC_MU_TX_IDLE(muBase, chMask)) {
-        count++;
-        if (count >= WC_HSE_MU_TIMEOUT) {
-            return -1;
-        }
-        WC_HSE_YIELD();
-    }
-    return 0;
-}
 
 static int wc_HSE_SrvUsesRng(uint32_t srvId)
 {
@@ -957,8 +1413,9 @@ static int wc_HSE_SrvUsesRng(uint32_t srvId)
 #endif
 }
 
-static int wc_HSE_RNG_retry(uint8_t muInstance, uint32_t response,
-                            uint32_t srvId)
+static WC_NO_INLINE int wc_HSE_RNG_retry(uint8_t muInstance,
+                                          uint32_t response,
+                                          uint32_t srvId)
 {
     if (!wc_HSE_SrvUsesRng(srvId)) {
         return 0;
@@ -1120,7 +1577,8 @@ static int wc_HSE_SrvUsesDflash(const wc_hseSrvDescriptor_t *pDescriptor)
     return 0;
 }
 
-static int wc_HSE_WaitDflashIfNeeded(const wc_hseSrvDescriptor_t *pDescriptor)
+static WC_NO_INLINE int wc_HSE_WaitDflashIfNeeded(
+    const wc_hseSrvDescriptor_t *pDescriptor)
 {
     if (!wc_HSE_SrvUsesDflash(pDescriptor)) {
         return 0;
@@ -1143,8 +1601,8 @@ static uint32_t wc_HSE_GetAttrOnChannel(int8_t channel, uint16_t attrId,
     uint32_t response = WC_HSE_SRV_RSP_INVALID_PARAM;
     int      sendRet;
 
-    srvDesc = wc_HSE_PrepareDescriptor_ex(WC_HSE_SRV_ID_GET_ATTR,
-                                          WC_HSE_MU_DEFAULT, channel, NULL);
+    srvDesc = WC_HSE_PREPARE_DESC(WC_HSE_SRV_ID_GET_ATTR,
+                                 WC_HSE_MU_DEFAULT, channel, NULL);
     if (srvDesc == NULL) {
         wc_HSE_DmaFree(attrBuf, outLen, NULL);
         return response;
@@ -1154,7 +1612,7 @@ static uint32_t wc_HSE_GetAttrOnChannel(int8_t channel, uint16_t attrId,
     srvDesc->hseSrv.getAttrReq.attrLen = outLen;
     srvDesc->hseSrv.getAttrReq.pAttr   = (HOST_ADDR)(uintptr_t)attrBuf;
 
-    WC_HSE_CACHE_CLEAN(attrBuf, paddedSize);
+    wc_HSE_CleanRange(attrBuf, paddedSize);
     sendRet = wc_HSE_SendServiceRequest(WC_HSE_MU_DEFAULT, channel,
                                         (wc_hseSrvDescriptor_t*)srvDesc,
                                         &response);
@@ -1215,5 +1673,169 @@ static void wc_HSE_DisableAllMuInterrupts(void)
     }
     return;
 }
+
+#if defined(WOLFSSL_S32K3_SHA) || defined(WOLFSSL_S32K3_CMAC)
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+/* Select stream-ctx DMA path: BOUNCE, NATIVE, or INVALID. */
+static int wc_HSE_StreamCtxSelectBounce(const void* ctxPtr, int mode)
+{
+    if (mode == WC_HSE_DMA_MODE_BOUNCE) {
+        return WC_HSE_DMA_PATH_BOUNCE;
+    }
+#if WC_HSE_STREAM_CTX_NATIVE_OK
+    if (wc_HSE_CanDma(ctxPtr, WC_MAX_STREAMING_CONTEXT_SIZE)) {
+        return WC_HSE_DMA_PATH_NATIVE;
+    }
+#else
+    (void)ctxPtr;
+#endif
+    if (mode == WC_HSE_DMA_MODE_NATIVE) {
+        return WC_HSE_DMA_PATH_INVALID;
+    }
+    return WC_HSE_DMA_PATH_BOUNCE;
+}
+#endif /* WC_HSE_ZERO_COPY_ENABLED */
+
+/* Finalize an Export stream-ctx output buffer after a non-timeout reply. */
+static void wc_HSE_StreamCtxFinishOut(uint8_t* outCtx, const uint8_t* ownedBuf,
+                                      int sendRet, int dmaPath)
+{
+    if (outCtx == NULL) {
+        return;
+    }
+    if (sendRet != 0 && WC_HSE_STREAM_CTX_IS_NATIVE(dmaPath)) {
+        wc_HSE_WipeDmaOutput(outCtx, WC_MAX_STREAMING_CONTEXT_SIZE);
+    }
+    if (sendRet != 0) {
+        return;
+    }
+    if (WC_HSE_STREAM_CTX_IS_BOUNCE(dmaPath)) {
+        WC_HSE_CACHE_INVALIDATE(ownedBuf, WC_HSE_STREAM_CTX_ALIGN_SZ);
+        XMEMCPY(outCtx, ownedBuf, WC_MAX_STREAMING_CONTEXT_SIZE);
+    }
+    else {
+        WC_HSE_CACHE_INVALIDATE(outCtx, WC_MAX_STREAMING_CONTEXT_SIZE);
+    }
+    return;
+}
+
+static WC_NO_INLINE void wc_HSE_StreamCtxAbandon(uint8_t muInstance,
+    int8_t requestedCh, volatile wc_hseSrvDescriptor_t* srvDesc,
+    uint8_t* ownedBuf, void* heap, const void* ctxPtr, uint8_t* outCtx,
+    int dmaPath)
+{
+    uint32_t ownedSz = 0U;
+    uint32_t wipeLen = 0U;
+
+    if (WC_HSE_STREAM_CTX_IS_BOUNCE(dmaPath)) {
+        ownedSz = WC_MAX_STREAMING_CONTEXT_SIZE;
+        ctxPtr = NULL;
+        outCtx = NULL;
+    }
+    else if (outCtx != NULL) {
+        wipeLen = WC_MAX_STREAMING_CONTEXT_SIZE;
+    }
+    wc_HSE_AbandonChannelUser_ex(muInstance, requestedCh, srvDesc,
+        ownedBuf, ownedSz, heap, ctxPtr, outCtx, wipeLen);
+    return;
+}
+
+/* Stream contexts use a single fixed-size DMA buffer. */
+uint32_t wc_HSE_StreamCtxRun(uint8_t muInstance, int8_t requestedCh,
+                             uint8_t operation, uint8_t streamId,
+                             const uint8_t* inCtx, uint8_t* outCtx,
+                             int mode, void* heap)
+{
+    volatile wc_hseSrvDescriptor_t* srvDesc;
+    const void* ctxPtr = inCtx;
+    const void* dmaPtr;
+    uint8_t* ownedBuf = NULL;
+    uint32_t response = WC_HSE_SRV_RSP_GENERAL_ERROR;
+    int dmaPath = WC_HSE_DMA_PATH_BOUNCE;
+    int sendRet;
+
+    if (outCtx != NULL) {
+        ctxPtr = outCtx;
+    }
+    if (ctxPtr == NULL || streamId >= (uint8_t)WC_HSE_STREAMS_PER_MU ||
+        wc_MU_GetChannelBase(muInstance, requestedCh) == 0U) {
+        return WC_HSE_SRV_RSP_INVALID_PARAM;
+    }
+    if (s_hseInitialized == 0U ||
+        wc_HSE_IsChannelQuarantined(muInstance, requestedCh)) {
+        return WC_HSE_SRV_RSP_GENERAL_ERROR;
+    }
+#ifdef WC_HSE_ZERO_COPY_ENABLED
+    dmaPath = wc_HSE_StreamCtxSelectBounce(ctxPtr, mode);
+    if (dmaPath == WC_HSE_DMA_PATH_INVALID) {
+        return WC_HSE_SRV_RSP_INVALID_PARAM;
+    }
+#else
+    (void)mode;
+#endif
+
+    srvDesc = WC_HSE_PREPARE_DESC(
+        WC_HSE_SRV_ID_IMPORT_EXPORT_STREAM_CTX, muInstance, requestedCh, heap);
+    if (srvDesc == NULL) {
+        return WC_HSE_SRV_RSP_INVALID_PARAM;
+    }
+    if (WC_HSE_STREAM_CTX_IS_BOUNCE(dmaPath)) {
+        uint32_t padded;
+
+        ownedBuf = (uint8_t*)wc_HSE_DmaAlloc(WC_MAX_STREAMING_CONTEXT_SIZE,
+                                             heap, &padded);
+        if (ownedBuf == NULL) {
+            wc_HSE_Cleanup_ex(srvDesc, heap);
+            return WC_HSE_SRV_RSP_INVALID_PARAM;
+        }
+        if (inCtx != NULL) {
+            XMEMCPY(ownedBuf, inCtx, WC_MAX_STREAMING_CONTEXT_SIZE);
+        }
+        wc_HSE_CleanRange(ownedBuf, padded);
+        dmaPtr = ownedBuf;
+    }
+    else {
+        dmaPtr = ctxPtr;
+        wc_HSE_CleanRange(dmaPtr, WC_MAX_STREAMING_CONTEXT_SIZE);
+    }
+
+    srvDesc->hseSrv.importExportStreamCtx.operation = operation;
+    srvDesc->hseSrv.importExportStreamCtx.streamId = streamId;
+    srvDesc->hseSrv.importExportStreamCtx.pStreamContext =
+        WC_HSE_HOST_ADDR(dmaPtr);
+    sendRet = wc_HSE_SendServiceRequest(muInstance, requestedCh,
+                                        (wc_hseSrvDescriptor_t*)srvDesc,
+                                        &response);
+    if (response == WC_HSE_SRV_RSP_TIMEOUT) {
+        wc_HSE_StreamCtxAbandon(muInstance, requestedCh, srvDesc, ownedBuf,
+            heap, ctxPtr, outCtx, dmaPath);
+        return response;
+    }
+    wc_HSE_StreamCtxFinishOut(outCtx, ownedBuf, sendRet, dmaPath);
+    wc_HSE_Cleanup_ex(srvDesc, heap);
+    wc_HSE_DmaFree(ownedBuf, WC_MAX_STREAMING_CONTEXT_SIZE, heap);
+    return response;
+}
+
+#ifdef WC_HSE_PUBLIC
+static uint32_t wc_HSE_StreamCtxAutoChannel(uint8_t operation,
+                                            uint8_t streamId,
+                                            const uint8_t* inCtx,
+                                            uint8_t* outCtx)
+{
+    int8_t channel;
+    uint32_t ret;
+
+    if (wc_MU_AcquireChannel(WC_HSE_MU_DEFAULT, WC_HSE_CHANNEL_ANY,
+                             &channel) != 0) {
+        return WC_HSE_SRV_RSP_GENERAL_ERROR;
+    }
+    ret = wc_HSE_StreamCtxRun(WC_HSE_MU_DEFAULT, channel, operation, streamId,
+                              inCtx, outCtx, WC_HSE_DMA_MODE_AUTO, NULL);
+    wc_MU_ReleaseChannel(WC_HSE_MU_DEFAULT, channel);
+    return ret;
+}
+#endif /* WC_HSE_PUBLIC */
+#endif /* WOLFSSL_S32K3_SHA || WOLFSSL_S32K3_CMAC */
 
 #endif /* WOLFSSL_S32 && WOLFSSL_S32K3 */
