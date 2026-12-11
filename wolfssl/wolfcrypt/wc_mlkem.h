@@ -645,6 +645,12 @@ int mlkem_hash512(wc_Sha3* hash, const byte* data1, word32 data1Len,
 WOLFSSL_LOCAL
 int mlkem_derive_secret(MLKEM_PRF_T* prf, const byte* z, const byte* ct,
     word32 ctSz, byte* ss);
+#ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
+WOLFSSL_LOCAL
+int mlkem_gen_noise_matrix_derive_secret(MLKEM_PRF_T* prf, sword16* vec1,
+    sword16* vec2, sword16* poly, byte* r, sword16* a, int k, byte* seed,
+    int transposed, const byte* z, const byte* ct, word32 ctSz, byte* ss);
+#endif
 
 WOLFSSL_LOCAL
 int mlkem_prf_reset(MLKEM_PRF_T* prf);
