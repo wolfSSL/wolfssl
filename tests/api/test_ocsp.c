@@ -4600,6 +4600,224 @@ int test_ocsp_leaf_staple_crl_would_block(void)
        /* HAVE_SSL_MEMIO_TESTS_DEPENDENCIES && */
        /* !WOLFSSL_CRL_ALLOW_MISSING_CDP && !NO_RSA && !NO_SHA */
 
+/* A client staple must not switch off the server's own CRL check during
+ * post-handshake authentication (F-19138). The client authenticates after
+ * the handshake with the lab leaf (serial 0x05) that the server's CRL
+ * lists as revoked, and staples a valid 'good' OCSP response for that same
+ * certificate. ProcessPeerCertLeafRevocation() treats the presented staple
+ * as the leaf's answer (doLookup = 0), and the deferred CRL verdict that
+ * replaces the lookup was gated to the client side, so the server skipped
+ * its CRL check and accepted the revoked certificate.
+ *
+ * Control arm: the same setup with the staple withheld - the server finds
+ * nothing stapled, looks the leaf up after all, and must refuse on the CRL
+ * either way. */
+#if defined(HAVE_OCSP) && defined(HAVE_CRL) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
+    !defined(NO_RSA) && !defined(NO_SHA)
+
+static int test_ocsp_pha_staple_crl_revoked_has_staple;
+
+static int test_ocsp_pha_staple_crl_revoked_null_io_cb(void* ioCtx,
+    const char* url, int urlSz, unsigned char* request, int requestSz,
+    unsigned char** response)
+{
+    (void)ioCtx;
+    (void)url;
+    (void)urlSz;
+    (void)request;
+    (void)requestSz;
+    *response = NULL;
+    return 0;
+}
+
+static void test_ocsp_pha_staple_crl_revoked_null_free_cb(void* ioCtx,
+    unsigned char* response)
+{
+    (void)ioCtx;
+    (void)response;
+}
+
+static int test_ocsp_pha_staple_crl_revoked_status_cb(WOLFSSL* ssl, void* ctx)
+{
+    (void)ctx;
+    if (!test_ocsp_pha_staple_crl_revoked_has_staple) {
+        return WOLFSSL_OCSP_STATUS_CB_NOACK;
+    }
+    return test_ocsp_set_staple(ssl, resp_server1_cert,
+        (int)sizeof(resp_server1_cert), 0);
+}
+
+static int test_ocsp_pha_staple_crl_revoked_cli_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    /* Authenticate post-handshake with the lab leaf (serial 0x05, issued
+     * by intermediate1), offering status_request from the CTX so that
+     * SetupOcspResp() rebuilds the extension during the PHA round. */
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx,
+        "./certs/ocsp/server1-chain-noroot.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx,
+        "./certs/ocsp/server1-key.pem", WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_allow_post_handshake_auth(ctx), 0);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_tlsext_status_cb(ctx,
+        test_ocsp_pha_staple_crl_revoked_status_cb), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseOCSPStapling(ctx, WOLFSSL_CSR_OCSP, 0),
+        WOLFSSL_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+
+static int test_ocsp_pha_staple_crl_revoked_srv_ctx_ready(WOLFSSL_CTX* ctx)
+{
+    EXPECT_DECLS;
+
+    /* Trust the lab root; the intermediate is needed to verify the CRL
+     * loaded below, which its issuer signs. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/ocsp/root-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+        "./certs/ocsp/intermediate1-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECK),
+        WOLFSSL_SUCCESS);
+    /* Revokes serial 0x05, the certificate the client authenticates with
+     * after the handshake. */
+    ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx,
+        "./certs/ocsp/intermediate1-ca-crl-revoked.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    /* Stapling enabled: the server then answers the client's offered
+     * status_request, which is what lets it accept the staple the client
+     * carries in its post-handshake Certificate. The server's own staple
+     * stays empty; the client does not verify it. */
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_SetOCSP_Cb(ctx,
+        test_ocsp_pha_staple_crl_revoked_null_io_cb,
+        test_ocsp_pha_staple_crl_revoked_null_free_cb, NULL),
+        WOLFSSL_SUCCESS);
+
+    return EXPECT_RESULT();
+}
+
+int test_ocsp_pha_staple_crl_revoked(void)
+{
+    EXPECT_DECLS;
+    size_t i;
+    struct {
+        const char* desc;
+        int staple;
+    } params[] = {
+        { "no staple: the server looks the leaf up and refuses", 0 },
+        { "good staple over a revoked leaf: the CRL still refuses", 1 },
+    };
+
+    for (i = 0; i < XELEM_CNT(params) && !EXPECT_FAIL(); i++) {
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_ALERT_HISTORY h;
+        const char msg[] = "ping";
+        char buf[8];
+
+        test_ocsp_pha_staple_crl_revoked_has_staple = params[i].staple;
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+        /* --- Client CTX: the lab leaf as PHA certificate ----------- */
+        ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+            "./certs/ca-cert.pem", 0), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_ocsp_pha_staple_crl_revoked_cli_ctx_ready(ctx_c),
+            TEST_SUCCESS);
+        wolfSSL_SetIORecv(ctx_c, test_memio_read_cb);
+        wolfSSL_SetIOSend(ctx_c, test_memio_write_cb);
+
+        /* --- Server CTX: a CRL over the lab leaf -------------------- */
+        ExpectNotNull(ctx_s = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s,
+            "./certs/server-cert.pem", WOLFSSL_FILETYPE_PEM),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s,
+            "./certs/server-key.pem", WOLFSSL_FILETYPE_PEM),
+            WOLFSSL_SUCCESS);
+        wolfSSL_CTX_set_verify(ctx_s, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectIntEQ(test_ocsp_pha_staple_crl_revoked_srv_ctx_ready(ctx_s),
+            TEST_SUCCESS);
+        wolfSSL_SetIORecv(ctx_s, test_memio_read_cb);
+        wolfSSL_SetIOSend(ctx_s, test_memio_write_cb);
+
+        ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+        wolfSSL_SetIOReadCtx(ssl_c, &test_ctx);
+        wolfSSL_SetIOWriteCtx(ssl_c, &test_ctx);
+        ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+        wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
+        wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
+
+        /* The initial handshake requests no client certificate. */
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+        /* Post-handshake authentication: the server demands a certificate
+         * and the client answers with the revoked lab leaf. */
+        wolfSSL_set_verify(ssl_s,
+            WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+        ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg) - 1),
+            (int)sizeof(msg) - 1);
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf) - 1),
+            (int)sizeof(msg) - 1);
+        ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg) - 1),
+            (int)sizeof(msg) - 1);
+
+        /* The client's PHA reply - Certificate with the rebuilt staple,
+         * CertificateVerify and Finished - is where the server's CRL
+         * verdict lands: the revoked leaf must fail the handshake whether
+         * or not a staple answered for it. */
+        ExpectIntNE(wolfSSL_read(ssl_s, buf, sizeof(buf) - 1),
+            (int)sizeof(msg) - 1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, 0),
+            WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+        XMEMSET(&h, 0, sizeof(h));
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_tx.level, alert_fatal);
+        ExpectIntEQ(h.last_tx.code, certificate_revoked);
+
+        /* The client learns of the refusal from the alert. */
+        ExpectIntNE(wolfSSL_read(ssl_c, buf, sizeof(buf) - 1),
+            (int)sizeof(msg) - 1);
+        XMEMSET(&h, 0, sizeof(h));
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_rx.level, alert_fatal);
+        ExpectIntEQ(h.last_rx.code, certificate_revoked);
+
+        if (EXPECT_FAIL())
+            fprintf(stderr, "case: %s\n", params[i].desc);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+
+    return EXPECT_RESULT();
+}
+
+#else
+int test_ocsp_pha_staple_crl_revoked(void)
+{
+    return TEST_SKIPPED;
+}
+#endif /* HAVE_OCSP && HAVE_CRL && WOLFSSL_TLS13 && */
+       /* HAVE_CERTIFICATE_STATUS_REQUEST && */
+       /* HAVE_SSL_MEMIO_TESTS_DEPENDENCIES && */
+       /* WOLFSSL_POST_HANDSHAKE_AUTH && */
+       /* !WOLFSSL_CRL_ALLOW_MISSING_CDP && !NO_RSA && !NO_SHA */
+
 #if defined(HAVE_OCSP) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
