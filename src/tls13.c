@@ -3194,6 +3194,9 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
                      * at CIPHER_STATE_DO for the caller to re-invoke. */
                     return ret;
                 #else
+                #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                    ret = wolfSSL_AsyncCipherWaitCheck(asyncDev, ret);
+                #endif
                     ret = wc_AsyncWait(ret, asyncDev, event_flags);
                 #endif
                 }
@@ -3206,7 +3209,14 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
                 #endif
                     /* Else stay at CIPHER_STATE_DO: the retry must re-invoke
                      * the callback or the record goes out unencrypted. */
-                    return wolfSSL_AsyncPush(ssl, asyncDev);
+                    ret = wolfSSL_AsyncPush(ssl, asyncDev);
+                #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                        ret = wolfSSL_AsyncCipherPollCheck(ssl,
+                            &ssl->encrypt.state);
+                    }
+                #endif
+                    return ret;
                 }
             }
         #endif
@@ -3566,6 +3576,9 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
                  * so the resume must not run the AEAD again: advance past
                  * it now (the pop does not, the event is CALL_AGAIN). */
                 ssl->decrypt.state = CIPHER_STATE_END;
+            #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+                ret = wolfSSL_AsyncCipherPollCheck(ssl, &ssl->decrypt.state);
+            #endif
             #else
                 /* Crypto callback re-invocation: leave the state at
                  * CIPHER_STATE_DO so the retry re-enters the AEAD;

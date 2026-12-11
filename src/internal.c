@@ -25342,6 +25342,9 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
 #ifdef WOLFSSL_ASYNC_CRYPT
     /* if async is not okay, then block */
     if (ret == WC_NO_ERR_TRACE(WC_PENDING_E) && !asyncOkay) {
+    #ifdef WOLFSSL_ASYNC_CIPHER_POLL
+        ret = wolfSSL_AsyncCipherWaitCheck(asyncDev, ret);
+    #endif
         ret = wc_AsyncWait(ret, asyncDev, event_flags);
     }
 #endif
@@ -25457,6 +25460,8 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
                 ssl->encrypt.state = CIPHER_STATE_BEGIN;
                 WOLFSSL_ERROR_VERBOSE(ASYNC_OP_E);
                 return ASYNC_OP_E;
+            #elif defined(WOLFSSL_ASYNC_CIPHER_POLL)
+                return wolfSSL_AsyncCipherPollCheck(ssl, &ssl->encrypt.state);
             #else
                 return ret;
             #endif
@@ -25968,6 +25973,8 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input, word16 sz)
                 ssl->decrypt.state = CIPHER_STATE_BEGIN;
                 WOLFSSL_ERROR_VERBOSE(ASYNC_OP_E);
                 return ASYNC_OP_E;
+            #elif defined(WOLFSSL_ASYNC_CIPHER_POLL)
+                return wolfSSL_AsyncCipherPollCheck(ssl, &ssl->decrypt.state);
             #else
                 return ret;
             #endif
@@ -50071,6 +50078,75 @@ int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev)
 
     return ret;
 }
+
+#ifdef WOLFSSL_ASYNC_CIPHER_POLL
+/* Whether a record cipher op that pends on asyncDev is completed by the poll.
+ *
+ * The record layer resumes a pended record cipher at CIPHER_STATE_END and
+ * uses the output buffer as filled, and a blocking caller waits in
+ * wc_AsyncWait(), so only wc_CryptoCb_Poll() can finish the op. That happens
+ * only when the object's async device was routed to poll completion
+ * (cryptocbDevId set in wolfAsync_DevCtxInit). An op that pends on an
+ * unrouted device (for example a device found by WOLF_CRYPTO_CB_FIND for an
+ * object initialized with INVALID_DEVID, or a PK record processing callback)
+ * is never completed: wolfSSL_AsyncPop() would drop its event and the record
+ * would be used without the cipher, or its tag check, ever running, and
+ * wc_AsyncWait() would never return. Such ops must fail closed instead.
+ */
+static int AsyncCipherPollRouted(const WC_ASYNC_DEV* asyncDev)
+{
+    return (asyncDev != NULL) && (asyncDev->cryptocbDevId != INVALID_DEVID);
+}
+
+/* Check a record cipher op that just pended and was queued with
+ * wolfSSL_AsyncPush() (see AsyncCipherPollRouted).
+ *
+ * ssl    The SSL object holding the pended op (ssl->asyncDev).
+ * state  The cipher state to rewind to CIPHER_STATE_BEGIN on failure.
+ * Returns WC_PENDING_E when the op will complete at poll time. Otherwise
+ * takes the event off the CTX queue and returns ASYNC_OP_E, or
+ * BAD_MUTEX_E if the queue could not be locked.
+ */
+int wolfSSL_AsyncCipherPollCheck(WOLFSSL* ssl, byte* state)
+{
+    int ret;
+
+    if (AsyncCipherPollRouted(ssl->asyncDev)) {
+        return WC_PENDING_E;
+    }
+
+    WOLFSSL_MSG("Pended record cipher has no poll completion");
+    *state = CIPHER_STATE_BEGIN;
+    /* The queue is shared by every connection on the CTX: remove the event
+     * under its lock. */
+    ret = AsyncDetachEvent(ssl);
+    if (ret == 0) {
+        ret = ASYNC_OP_E;
+    }
+    WOLFSSL_ERROR_VERBOSE(ret);
+    return ret;
+}
+
+/* Check a record cipher op that just pended, before a blocking caller waits
+ * on it with wc_AsyncWait() (see AsyncCipherPollRouted). The op was not
+ * queued, so there is nothing to remove.
+ *
+ * asyncDev  The async device the op pended on.
+ * ret       The result of the cipher call.
+ * Returns ret unless it is WC_PENDING_E on a device the poll does not
+ * complete, in which case returns ASYNC_OP_E.
+ */
+int wolfSSL_AsyncCipherWaitCheck(const WC_ASYNC_DEV* asyncDev, int ret)
+{
+    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E) &&
+            !AsyncCipherPollRouted(asyncDev)) {
+        WOLFSSL_MSG("Blocking record cipher has no poll completion");
+        ret = ASYNC_OP_E;
+        WOLFSSL_ERROR_VERBOSE(ret);
+    }
+    return ret;
+}
+#endif /* WOLFSSL_ASYNC_CIPHER_POLL */
 
 #endif /* WOLFSSL_ASYNC_CRYPT */
 
