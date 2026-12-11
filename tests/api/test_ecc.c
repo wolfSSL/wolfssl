@@ -1306,9 +1306,8 @@ static int ecc_shared_secret_inf_case(const char* qx, const char* qy,
  * A shared secret that computes to the point at infinity must be rejected
  * (SP 800-56Ar3 5.7.1.2), not returned as an all-zero secret. Both math
  * backends are covered because they detect the identity differently: the
- * software path checks the mapped point, while the single precision
- * generators report success and serialize the identity as an all-zero
- * x-coordinate, so it has to be caught from the output.
+ * software path checks the mapped point in wc_ecc_shared_secret(), while each
+ * single precision generator makes its own check.
  */
 int test_wc_ecc_shared_secret_at_infinity(void)
 {
@@ -1339,6 +1338,35 @@ int test_wc_ecc_shared_secret_at_infinity(void)
         "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
         "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
         "SECP256R1"), 1);
+#endif
+#if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 384) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_384)))
+    ExpectIntEQ(ecc_shared_secret_inf_case(
+        "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e08254"
+        "2a385502f25dbf55296c3a545e3872760ab7",
+        "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0"
+        "b8c00a60b1ce1d7e819d7a431d7c90ea0e5f",
+        "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f437"
+        "2ddf581a0db248b0a77aecec196accc52973",
+        "SECP384R1"), 1);
+#endif
+#if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    (ECC_MIN_KEY_SZ <= 521) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_521)))
+    ExpectIntEQ(ecc_shared_secret_inf_case(
+        "00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af60"
+        "6b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e"
+        "7e31c2e5bd66",
+        "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17"
+        "273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be"
+        "94769fd16650",
+        "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "fffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6f"
+        "b71e91386409",
+        "SECP521R1"), 1);
 #endif
 #endif
     return EXPECT_RESULT();
