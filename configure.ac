@@ -6712,6 +6712,19 @@ AC_ARG_ENABLE([ed448-stream],
     [ ENABLED_ED448_STREAM=no ]
     )
 
+# X25519/X448 PKCS#8 and SubjectPublicKeyInfo key values in the byte-reversed
+# (big-endian) order used before 7.0.0, instead of RFC 8410 (little-endian).
+AC_ARG_ENABLE([x25519-x448-legacy-der],
+    [AS_HELP_STRING([--enable-x25519-x448-legacy-der],[Encode and decode X25519/X448 DER keys in the byte-reversed order of releases before 7.0.0, not RFC 8410 order (default: disabled)])],
+    [ ENABLED_X25519_X448_LEGACY_DER=$enableval ],
+    [ ENABLED_X25519_X448_LEGACY_DER=no ]
+    )
+
+if test "$ENABLED_X25519_X448_LEGACY_DER" = "yes"
+then
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_X25519_X448_LEGACY_DER"
+fi
+
 # FP ECC, Fixed Point cache ECC
 AC_ARG_ENABLE([fpecc],
     [AS_HELP_STRING([--enable-fpecc],[Enable Fixed Point cache ECC (default: disabled)])],
@@ -15566,6 +15579,7 @@ echo "   * ED25519 streaming:          $ENABLED_ED25519_STREAM"
 echo "   * CURVE448:                   $ENABLED_CURVE448"
 echo "   * ED448:                      $ENABLED_ED448"
 echo "   * ED448 streaming:            $ENABLED_ED448_STREAM"
+echo "   * X25519/X448 legacy DER:     $ENABLED_X25519_X448_LEGACY_DER"
 echo "   * LMS:                        $ENABLED_LMS"
 echo "   * XMSS:                       $ENABLED_XMSS"
 echo "   * SLH-DSA                     $ENABLED_SLHDSA"

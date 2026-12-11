@@ -2185,6 +2185,16 @@ if(WOLFSSL_CURVE448)
     set(WOLFSSL_FE448 "yes")
 endif()
 
+# X25519/X448 PKCS#8 and SubjectPublicKeyInfo key values in the byte-reversed
+# (big-endian) order used before 7.0.0, instead of RFC 8410 (little-endian).
+add_option("WOLFSSL_X25519_X448_LEGACY_DER"
+    "Encode and decode X25519/X448 DER keys in the byte-reversed order of releases before 7.0.0, not RFC 8410 order (default: disabled)"
+    "no" "yes;no")
+
+if(WOLFSSL_X25519_X448_LEGACY_DER)
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_X25519_X448_LEGACY_DER")
+endif()
+
 # ED448
 set(WOLFSSL_ED448_SMALL "no")
 add_option("WOLFSSL_ED448"

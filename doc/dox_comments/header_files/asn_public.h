@@ -2625,6 +2625,12 @@ int wc_EccPublicKeyToDer_ex(ecc_key* key, byte* output,
     \brief This function decodes a Curve25519 private key (only) from a DER
     encoded buffer
 
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
+
     \return 0 Success
     \return BAD_FUNC_ARG Returns if input, inOutIdx or key is null
     \return ASN_PARSE_E Returns if there is an error parsing the DER encoded
@@ -2664,6 +2670,12 @@ int wc_Curve25519PrivateKeyDecode(const byte* input, word32* inOutIdx,
     \brief This function decodes a Curve25519 public key (only) from a DER
     encoded buffer.
 
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
+
     \return 0 Success
     \return BAD_FUNC_ARG Returns if input, inOutIdx or key is null
     \return ASN_PARSE_E Returns if there is an error parsing the DER encoded
@@ -2701,6 +2713,12 @@ int wc_Curve25519PublicKeyDecode(const byte* input, word32* inOutIdx,
 
     \brief This function decodes a Curve25519 key from a DER encoded buffer. It
     can decode either a private key, a public key, or both.
+
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
 
     \return 0 Success
     \return BAD_FUNC_ARG Returns if input, inOutIdx or key is null
@@ -2740,6 +2758,12 @@ int wc_Curve25519KeyDecode(const byte* input, word32* inOutIdx,
     \brief This function encodes a Curve25519 private key to DER format. If the
     input key structure contains a public key, it will be ignored.
 
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
+
     \return >0 Success, length of DER encoding
     \return BAD_FUNC_ARG Returns if key or output is null
     \return MEMORY_E Returns if there is an allocation failure
@@ -2771,6 +2795,12 @@ int wc_Curve25519PrivateKeyToDer(curve25519_key* key, byte* output,
 
     \brief This function encodes a Curve25519 public key to DER format. If the
     input key structure contains a private key, it will be ignored.
+
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
 
     \return >0 Success, length of DER encoding
     \return BAD_FUNC_ARG Returns if key or output is null
@@ -2804,6 +2834,12 @@ int wc_Curve25519PublicKeyToDer(curve25519_key* key, byte* output, word32 outLen
 
     \brief This function encodes a Curve25519 key to DER format. It can encode
     either a private key, a public key, or both.
+
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
 
     \return >0 Success, length of DER encoding
     \return BAD_FUNC_ARG Returns if key or output is null
@@ -3154,6 +3190,12 @@ int wc_Ed448PublicKeyToDer(const ed448_key* key, byte* output,
     \ingroup Curve448
     \brief Decodes Curve448 private key from DER format.
 
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
+
     \return 0 on success
     \return negative on error
 
@@ -3178,6 +3220,12 @@ int wc_Curve448PrivateKeyDecode(const byte* input, word32* inOutIdx,
 /*!
     \ingroup Curve448
     \brief Decodes Curve448 public key from DER format.
+
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
 
     \return 0 on success
     \return negative on error
@@ -3204,6 +3252,12 @@ int wc_Curve448PublicKeyDecode(const byte* input, word32* inOutIdx,
     \ingroup Curve448
     \brief Encodes Curve448 private key to DER format.
 
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
+
     \return Size on success
     \return negative on error
 
@@ -3227,6 +3281,12 @@ int wc_Curve448PrivateKeyToDer(curve448_key* key, byte* output,
 /*!
     \ingroup Curve448
     \brief Encodes Curve448 public key to DER format.
+
+    The key values are in RFC 8410 byte order, which is the little-endian
+    RFC 7748 encoding. Releases before 7.0.0 used the reverse byte order;
+    build with WOLFSSL_X25519_X448_LEGACY_DER
+    (--enable-x25519-x448-legacy-der) to keep that order, for example to
+    load keys stored by an older release.
 
     \return Size on success
     \return negative on error
