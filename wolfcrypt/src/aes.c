@@ -7350,14 +7350,24 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         int size;
         volatile int v;
 
-        if ((pi == NULL) || (po == NULL))
+        if ((aes == NULL) || (pi == NULL) || (po == NULL))
             return BAD_FUNC_ARG;    /*wrong pointer*/
 
 #ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
         if (sz % WC_AES_BLOCK_SIZE) {
             return BAD_LENGTH_E;
         }
+#else
+        /* As in software, a partial block is rejected on decrypt and ignored
+         * on encrypt. */
+        if ((descHeader == SEC_DESC_AES_CBC_DECRYPT) &&
+                (sz % WC_AES_BLOCK_SIZE)) {
+            return BAD_FUNC_ARG;
+        }
+        sz -= sz % WC_AES_BLOCK_SIZE;
 #endif
+        if (sz == 0)
+            return 0;
 
         if (wc_LockMutex(&Mutex_AesSEC) != 0)
             return BAD_MUTEX_E;
@@ -7460,13 +7470,19 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         word32 keySize;
         status_t status;
         byte *iv, *enc_key;
-        word32 blocks = (sz / WC_AES_BLOCK_SIZE);
+        word32 blocks;
 
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 #ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
         if (sz % WC_AES_BLOCK_SIZE) {
             return BAD_LENGTH_E;
         }
 #endif
+        /* As in software, only whole blocks are encrypted and a trailing
+         * partial block is ignored. */
+        blocks = sz / WC_AES_BLOCK_SIZE;
         if (blocks == 0)
             return 0;
 
@@ -7487,7 +7503,8 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
 
         /* store iv for next call */
         if (status == kStatus_Success) {
-            XMEMCPY(iv, out + sz - WC_AES_BLOCK_SIZE, WC_AES_BLOCK_SIZE);
+            XMEMCPY(iv, out + (blocks - 1) * WC_AES_BLOCK_SIZE,
+                WC_AES_BLOCK_SIZE);
         }
 
         return (status == kStatus_Success) ? 0 : -1;
@@ -7500,15 +7517,21 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         status_t status;
         byte* iv, *dec_key;
         byte temp_block[WC_AES_BLOCK_SIZE];
-        word32 blocks = (sz / WC_AES_BLOCK_SIZE);
 
-#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
-        if (sz % WC_AES_BLOCK_SIZE) {
-            return BAD_LENGTH_E;
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
         }
-#endif
-        if (blocks == 0)
+        if (sz == 0) {
             return 0;
+        }
+        /* As in software, a partial block is rejected */
+        if (sz % WC_AES_BLOCK_SIZE) {
+#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
+            return BAD_LENGTH_E;
+#else
+            return BAD_FUNC_ARG;
+#endif
+        }
 
         iv      = (byte*)aes->reg;
         dec_key = (byte*)aes->key;
@@ -7524,7 +7547,7 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         status = wolfSSL_CryptHwMutexLock();
         if (status != 0)
             return status;
-        status = LTC_AES_DecryptCbc(LTC_BASE, in, out, blocks * WC_AES_BLOCK_SIZE,
+        status = LTC_AES_DecryptCbc(LTC_BASE, in, out, sz,
             iv, dec_key, keySize, kLTC_EncryptKey);
         wolfSSL_CryptHwMutexUnLock();
 
@@ -7546,6 +7569,9 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         word32 blocks = (sz / WC_AES_BLOCK_SIZE);
         int ret;
 
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 #ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
         if (sz % WC_AES_BLOCK_SIZE) {
             return BAD_LENGTH_E;
@@ -7583,13 +7609,20 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
         byte temp_block[WC_AES_BLOCK_SIZE];
         word32 blocks = (sz / WC_AES_BLOCK_SIZE);
 
-#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
-        if (sz % WC_AES_BLOCK_SIZE) {
-            return BAD_LENGTH_E;
+        if (aes == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
         }
-#endif
-        if (blocks == 0)
+        if (sz == 0) {
             return 0;
+        }
+        /* As in software, a partial block is rejected */
+        if (sz % WC_AES_BLOCK_SIZE) {
+#ifdef WOLFSSL_AES_CBC_LENGTH_CHECKS
+            return BAD_LENGTH_E;
+#else
+            return BAD_FUNC_ARG;
+#endif
+        }
 
         iv = (byte*)aes->reg;
 

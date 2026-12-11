@@ -608,6 +608,11 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         volatile int v;
         int err = 0;
 
+        if (out == NULL || in == NULL)
+            return BAD_FUNC_ARG;
+        if (sz % DES_BLOCK_SIZE != 0)
+            return BAD_LENGTH_E;
+
         if (wc_LockMutex(&Mutex_DesSEC) != 0)
             return BAD_MUTEX_E;
 
@@ -691,18 +696,27 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
 
     int wc_Des_CbcEncrypt(Des* des, byte* out, const byte* in, word32 sz)
     {
+        if (des == NULL)
+            return BAD_FUNC_ARG;
+
         return wc_Des_Cbc(out, in, sz, (byte *)des->key, (byte *)des->reg,
                           SEC_DESC_DES_CBC_ENCRYPT);
     }
 
     int wc_Des_CbcDecrypt(Des* des, byte* out, const byte* in, word32 sz)
     {
+        if (des == NULL)
+            return BAD_FUNC_ARG;
+
         return wc_Des_Cbc(out, in, sz, (byte *)des->key, (byte *)des->reg,
                           SEC_DESC_DES_CBC_DECRYPT);
     }
 
     int wc_Des3_CbcEncrypt(Des3* des3, byte* out, const byte* in, word32 sz)
     {
+        if (des3 == NULL)
+            return BAD_FUNC_ARG;
+
         return wc_Des_Cbc(out, in, sz, (byte *)des3->key, (byte *)des3->reg,
                           SEC_DESC_DES3_CBC_ENCRYPT);
     }
@@ -710,6 +724,9 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
 
     int wc_Des3_CbcDecrypt(Des3* des3, byte* out, const byte* in, word32 sz)
     {
+        if (des3 == NULL)
+            return BAD_FUNC_ARG;
+
         return wc_Des_Cbc(out, in, sz, (byte *)des3->key, (byte *)des3->reg,
                           SEC_DESC_DES3_CBC_DECRYPT);
     }
@@ -733,24 +750,70 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
 
     }
 
+    /* Allocate the buffers shared with the SEC on first use */
+    static int wc_Des_InitSEC(void)
+    {
+    #if defined (HAVE_THREADX)
+        int s1, s2, s3, s4, s5;
+        int ret = WC_NO_ERR_TRACE(MEMORY_E);
+        void *pDesc = NULL, *pIn = NULL, *pOut = NULL, *pKey = NULL,
+             *pIV = NULL;
+
+        if (desBuffIn != NULL)
+            return 0;
+
+        s5 = tx_byte_allocate(&mp_ncached, &pDesc,
+                              sizeof(SECdescriptorType), TX_NO_WAIT);
+        s1 = tx_byte_allocate(&mp_ncached, &pIn,
+                              DES_BUFFER_SIZE, TX_NO_WAIT);
+        s2 = tx_byte_allocate(&mp_ncached, &pOut,
+                              DES_BUFFER_SIZE, TX_NO_WAIT);
+        /* Don't know des or des3 to be used. Allocate larger buffers */
+        s3 = tx_byte_allocate(&mp_ncached, &pKey,
+                              DES3_KEYLEN, TX_NO_WAIT);
+        s4 = tx_byte_allocate(&mp_ncached, &pIV,
+                              DES3_IVLEN, TX_NO_WAIT);
+
+        if (!(s1 || s2 || s3 || s4 || s5)) {
+            ret = wc_InitMutex(&Mutex_DesSEC);
+        }
+        if (ret != 0) {
+            if (s5 == TX_SUCCESS)
+                tx_byte_release(pDesc);
+            if (s1 == TX_SUCCESS)
+                tx_byte_release(pIn);
+            if (s2 == TX_SUCCESS)
+                tx_byte_release(pOut);
+            if (s3 == TX_SUCCESS)
+                tx_byte_release(pKey);
+            if (s4 == TX_SUCCESS)
+                tx_byte_release(pIV);
+            return ret;
+        }
+        secDesc = (volatile SECdescriptorType*)pDesc;
+        desBuffOut = (unsigned char*)pOut;
+        secKey = (byte*)pKey;
+        secIV = (byte*)pIV;
+        desBuffIn = (unsigned char*)pIn;
+
+        return 0;
+    #else
+        #warning "Allocate non-Cache buffers"
+        return wc_InitMutex(&Mutex_DesSEC);
+    #endif
+    }
+
     int wc_Des_SetKey(Des* des, const byte* key, const byte* iv, int dir)
     {
-        if(desBuffIn == NULL) {
-        #if defined (HAVE_THREADX)
-            int s1, s2, s3, s4, s5;
-            s5 = tx_byte_allocate(&mp_ncached,(void *)&secDesc,
-                                                         sizeof(SECdescriptorType), TX_NO_WAIT);
-            s1 = tx_byte_allocate(&mp_ncached,(void *)&desBuffIn,  DES_BUFFER_SIZE, TX_NO_WAIT);
-            s2 = tx_byte_allocate(&mp_ncached,(void *)&desBuffOut, DES_BUFFER_SIZE, TX_NO_WAIT);
-            /* Don't know des or des3 to be used. Allocate larger buffers */
-            s3 = tx_byte_allocate(&mp_ncached,(void *)&secKey,     DES3_KEYLEN,TX_NO_WAIT);
-            s4 = tx_byte_allocate(&mp_ncached,(void *)&secIV,      DES3_IVLEN,  TX_NO_WAIT);
-        #else
-            #warning "Allocate non-Cache buffers"
-        #endif
+        int ret;
 
-            InitMutex(&Mutex_DesSEC);
+        if (des == NULL || key == NULL) {
+            return BAD_FUNC_ARG;
         }
+
+        ret = wc_Des_InitSEC();
+        if (ret != 0)
+            return ret;
 
         XMEMCPY(des->key, key, DES_KEYLEN);
         setParity((byte *)des->key, DES_KEYLEN);
@@ -765,25 +828,15 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
 
     int wc_Des3_SetKey(Des3* des3, const byte* key, const byte* iv, int dir)
     {
+        int ret;
+
         if (des3 == NULL || key == NULL) {
             return BAD_FUNC_ARG;
         }
 
-        if (desBuffIn == NULL) {
-        #if defined (HAVE_THREADX)
-            int s1, s2, s3, s4, s5;
-            s5 = tx_byte_allocate(&mp_ncached,(void *)&secDesc,
-                                                         sizeof(SECdescriptorType), TX_NO_WAIT);
-            s1 = tx_byte_allocate(&mp_ncached,(void *)&desBuffIn,  DES_BUFFER_SIZE, TX_NO_WAIT);
-            s2 = tx_byte_allocate(&mp_ncached,(void *)&desBuffOut, DES_BUFFER_SIZE, TX_NO_WAIT);
-            s3 = tx_byte_allocate(&mp_ncached,(void *)&secKey,     DES3_KEYLEN,TX_NO_WAIT);
-            s4 = tx_byte_allocate(&mp_ncached,(void *)&secIV,      DES3_IVLEN,  TX_NO_WAIT);
-        #else
-            #warning "Allocate non-Cache buffers"
-        #endif
-
-            InitMutex(&Mutex_DesSEC);
-        }
+        ret = wc_Des_InitSEC();
+        if (ret != 0)
+            return ret;
 
         XMEMCPY(des3->key[0], key, DES3_KEYLEN);
         setParity((byte *)des3->key[0], DES3_KEYLEN);
@@ -842,59 +895,87 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         return ret;
     }
 
-    int wc_Des_CbcEncrypt(Des* des, byte* out, const byte* in, word32 sz)
+    /* key2 and key3 are NULL for single DES */
+    static int wc_Des_LtcCbc(byte* out, const byte* in, word32 sz, byte* iv,
+        const byte* key1, const byte* key2, const byte* key3, int dir)
     {
         status_t status;
-        status = LTC_DES_EncryptCbc(LTC_BASE, in, out, sz, (byte*)des->reg, (byte*)des->key);
-        if (status == kStatus_Success)
+        int ret;
+        byte nextIv[DES_BLOCK_SIZE];
+
+        if (sz % DES_BLOCK_SIZE != 0)
+            return BAD_LENGTH_E;
+        if (sz == 0)
             return 0;
-        else
+
+        /* in may alias out, so save the last ciphertext block first */
+        if (dir == DES_DECRYPTION)
+            XMEMCPY(nextIv, in + sz - DES_BLOCK_SIZE, DES_BLOCK_SIZE);
+
+        ret = wolfSSL_CryptHwMutexLock();
+        if (ret != 0)
+            return ret;
+        if (dir == DES_ENCRYPTION) {
+            if (key2 == NULL)
+                status = LTC_DES_EncryptCbc(LTC_BASE, in, out, sz, iv, key1);
+            else
+                status = LTC_DES3_EncryptCbc(LTC_BASE, in, out, sz, iv, key1,
+                    key2, key3);
+        }
+        else {
+            if (key2 == NULL)
+                status = LTC_DES_DecryptCbc(LTC_BASE, in, out, sz, iv, key1);
+            else
+                status = LTC_DES3_DecryptCbc(LTC_BASE, in, out, sz, iv, key1,
+                    key2, key3);
+        }
+        wolfSSL_CryptHwMutexUnLock();
+
+        if (status != kStatus_Success)
             return -1;
+
+        /* store iv for next call */
+        if (dir == DES_ENCRYPTION)
+            XMEMCPY(nextIv, out + sz - DES_BLOCK_SIZE, DES_BLOCK_SIZE);
+        XMEMCPY(iv, nextIv, DES_BLOCK_SIZE);
+
+        return 0;
+    }
+
+    int wc_Des_CbcEncrypt(Des* des, byte* out, const byte* in, word32 sz)
+    {
+        if (des == NULL || out == NULL || in == NULL)
+            return BAD_FUNC_ARG;
+
+        return wc_Des_LtcCbc(out, in, sz, (byte*)des->reg, (byte*)des->key,
+            NULL, NULL, DES_ENCRYPTION);
     }
 
     int wc_Des_CbcDecrypt(Des* des, byte* out, const byte* in, word32 sz)
     {
-        status_t status;
-        status = LTC_DES_DecryptCbc(LTC_BASE, in, out, sz, (byte*)des->reg, (byte*)des->key);
-        if (status == kStatus_Success)
-            return 0;
-        else
-            return -1;
+        if (des == NULL || out == NULL || in == NULL)
+            return BAD_FUNC_ARG;
+
+        return wc_Des_LtcCbc(out, in, sz, (byte*)des->reg, (byte*)des->key,
+            NULL, NULL, DES_DECRYPTION);
     }
 
     int wc_Des3_CbcEncrypt(Des3* des, byte* out, const byte* in, word32 sz)
     {
-        status_t status;
-        status = LTC_DES3_EncryptCbc(LTC_BASE,
-                                 in,
-                                 out,
-                                 sz,
-                                 (byte*)des->reg,
-                                 (byte*)des->key[0],
-                                 (byte*)des->key[1],
-                                 (byte*)des->key[2]);
-        if (status == kStatus_Success)
-            return 0;
-        else
-            return -1;
+        if (des == NULL || out == NULL || in == NULL)
+            return BAD_FUNC_ARG;
+
+        return wc_Des_LtcCbc(out, in, sz, (byte*)des->reg, (byte*)des->key[0],
+            (byte*)des->key[1], (byte*)des->key[2], DES_ENCRYPTION);
     }
 
     int wc_Des3_CbcDecrypt(Des3* des, byte* out, const byte* in, word32 sz)
     {
-        status_t status;
-        status = LTC_DES3_DecryptCbc(LTC_BASE,
-                                 in,
-                                 out,
-                                 sz,
-                                 (byte*)des->reg,
-                                 (byte*)des->key[0],
-                                 (byte*)des->key[1],
-                                 (byte*)des->key[2]);
-        if (status == kStatus_Success)
-            return 0;
-        else
-            return -1;
+        if (des == NULL || out == NULL || in == NULL)
+            return BAD_FUNC_ARG;
 
+        return wc_Des_LtcCbc(out, in, sz, (byte*)des->reg, (byte*)des->key[0],
+            (byte*)des->key[1], (byte*)des->key[2], DES_DECRYPTION);
     }
 
 #elif defined(FREESCALE_MMCAU)
@@ -986,6 +1067,10 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         byte *iv;
         byte temp_block[DES_BLOCK_SIZE];
 
+        if (des == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
+
         iv = (byte*)des->reg;
 
     #ifdef FREESCALE_MMCAU_CLASSIC
@@ -1035,6 +1120,10 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         int ret = 0;
         byte* iv;
         byte temp_block[DES_BLOCK_SIZE];
+
+        if (des == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 
         iv = (byte*)des->reg;
 
@@ -1087,6 +1176,10 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
 
         byte *iv;
         byte temp_block[DES_BLOCK_SIZE];
+
+        if (des == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 
         iv = (byte*)des->reg;
 
@@ -1142,6 +1235,10 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
 
         byte* iv;
         byte temp_block[DES_BLOCK_SIZE];
+
+        if (des == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 
         iv = (byte*)des->reg;
 
@@ -1199,6 +1296,9 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         int ret = 0;
         byte temp_block[DES_BLOCK_SIZE];
 
+        if (des == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 
     #ifdef FREESCALE_MMCAU_CLASSIC
         if ((wc_ptr_t)out % WOLFSSL_MMCAU_ALIGNMENT) {
@@ -1241,6 +1341,10 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         int len = sz;
         int ret = 0;
         byte temp_block[DES_BLOCK_SIZE];
+
+        if (des == NULL || out == NULL || in == NULL) {
+            return BAD_FUNC_ARG;
+        }
 
     #ifdef FREESCALE_MMCAU_CLASSIC
         if ((wc_ptr_t)out % WOLFSSL_MMCAU_ALIGNMENT) {

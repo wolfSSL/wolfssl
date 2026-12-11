@@ -1060,9 +1060,10 @@ WOLFSSL_LOCAL void wolfSSL_RefWithMutexDec_IfEquals(wolfSSL_RefWithMutex* ref,
 #endif
 
 
-/* Enable crypt HW mutex for Freescale MMCAU, PIC32MZ, STM32, MAX3266X,
+/* Enable crypt HW mutex for Freescale MMCAU or LTC, PIC32MZ, STM32, MAX3266X,
  * RTL8735B, NXP CASPER, NXP HashCrypt or NXP CSEc */
-#if defined(FREESCALE_MMCAU) || defined(WOLFSSL_MICROCHIP_PIC32MZ) || \
+#if defined(FREESCALE_MMCAU) || defined(FREESCALE_LTC) || \
+    defined(WOLFSSL_MICROCHIP_PIC32MZ) || \
     defined(STM32_CRYPTO) || defined(STM32_HASH) || defined(STM32_RNG) || \
     defined(WOLFSSL_MAX3266X) || defined(WOLFSSL_MAX3266X_OLD) || \
     defined(WOLFSSL_RTL8735B_HUK) || defined(WOLFSSL_SEC_QORIQ) || \
