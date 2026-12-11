@@ -119,113 +119,6 @@ static void wb_sweep_version(ProtocolVersion pv, const char* what)
     (void)kFlagName;
 }
 
-/* ------------------------------------------- PSK common-suite helpers */
-
-static int g_fail;
-
-#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
-    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
-
-/* Server [AES256, AES128, CHACHA] and client [AES128, AES256, CCM]: two
- * suites in common, one only in each list. */
-static void wb_suites_init(Suites* ours, Suites* peer)
-{
-    static const byte kOurs[] = {
-        TLS13_BYTE, TLS_AES_256_GCM_SHA384,
-        TLS13_BYTE, TLS_AES_128_GCM_SHA256,
-        TLS13_BYTE, TLS_CHACHA20_POLY1305_SHA256
-    };
-    static const byte kPeer[] = {
-        TLS13_BYTE, TLS_AES_128_GCM_SHA256,
-        TLS13_BYTE, TLS_AES_256_GCM_SHA384,
-        TLS13_BYTE, TLS_AES_128_CCM_SHA256
-    };
-
-    XMEMSET(ours, 0, sizeof(*ours));
-    XMEMSET(peer, 0, sizeof(*peer));
-    XMEMCPY(ours->suites, kOurs, sizeof(kOurs));
-    ours->suiteSz = (word16)sizeof(kOurs);
-    XMEMCPY(peer->suites, kPeer, sizeof(kPeer));
-    peer->suiteSz = (word16)sizeof(kPeer);
-}
-
-#ifndef WOLFSSL_PSK_ONE_ID
-/* Walks NextCommonSuite to the end and checks it yields the suites at
- * offsets want[] of the preferred list, in that order, then stops at its
- * end. */
-static void wb_next_common(const Suites* ours, const Suites* peer,
-    byte useClientOrder, const word16* want, int wantCnt, const char* what)
-{
-    const Suites* pref = useClientOrder ? peer : ours;
-    const byte* suite;
-    word16 idx = 0;
-    int i;
-
-    for (i = 0; i <= wantCnt; i++) {
-        suite = NextCommonSuite(ours, peer, useClientOrder, &idx);
-        if ((i < wantCnt) ? (suite != &pref->suites[want[i]]) :
-                            (suite != NULL)) {
-            printf("  [wb] NextCommonSuite %s: step %d wrong\n", what, i);
-            g_fail = 1;
-            return;
-        }
-    }
-    if (idx != pref->suiteSz) {
-        printf("  [wb] NextCommonSuite %s: idx %u, expected %u\n", what,
-            (unsigned)idx, (unsigned)pref->suiteSz);
-        g_fail = 1;
-    }
-}
-#endif
-
-static void wb_common_suites(void)
-{
-    Suites ours;
-    Suites peer;
-#ifndef WOLFSSL_PSK_ONE_ID
-    static const word16 kServerOrder[] = { 0, 2 };  /* AES256, AES128 */
-    static const word16 kClientOrder[] = { 0, 2 };  /* AES128, AES256 */
-    Suites empty;
-    word16 idx = 0;
-#endif
-#if defined(WOLFSSL_PSK_ONE_ID) || defined(WOLFSSL_PRIORITIZE_PSK)
-    static const byte kAes256[] = { TLS13_BYTE, TLS_AES_256_GCM_SHA384 };
-    static const byte kChaCha[] = { TLS13_BYTE,
-                                    TLS_CHACHA20_POLY1305_SHA256 };
-    static const byte kCcm[] = { TLS13_BYTE, TLS_AES_128_CCM_SHA256 };
-#endif
-
-    wb_suites_init(&ours, &peer);
-
-#ifndef WOLFSSL_PSK_ONE_ID
-    wb_next_common(&ours, &peer, 0, kServerOrder, 2, "server order");
-    wb_next_common(&ours, &peer, 1, kClientOrder, 2, "client order");
-
-    XMEMSET(&empty, 0, sizeof(empty));
-    if (NextCommonSuite(&empty, &peer, 0, &idx) != NULL || idx != 0) {
-        printf("  [wb] NextCommonSuite: empty list gave a suite\n");
-        g_fail = 1;
-    }
-    /* Each missing argument on its own, the others valid. */
-    if (NextCommonSuite(NULL, &peer, 0, &idx) != NULL ||
-            NextCommonSuite(&ours, NULL, 0, &idx) != NULL ||
-            NextCommonSuite(&ours, &peer, 0, NULL) != NULL || idx != 0) {
-        printf("  [wb] NextCommonSuite: NULL argument gave a suite\n");
-        g_fail = 1;
-    }
-#endif
-
-#if defined(WOLFSSL_PSK_ONE_ID) || defined(WOLFSSL_PRIORITIZE_PSK)
-    if (IsSuiteInBoth(&ours, &peer, kAes256) != 1 ||
-            IsSuiteInBoth(&ours, &peer, kChaCha) != 0 ||
-            IsSuiteInBoth(&ours, &peer, kCcm) != 0) {
-        printf("  [wb] IsSuiteInBoth: wrong answer\n");
-        g_fail = 1;
-    }
-#endif
-}
-#endif
-
 /* ---------------------------------------------------------- main */
 
 int main(void)
@@ -264,13 +157,6 @@ int main(void)
 #endif
 
     printf("internal suites white-box: %d InitSuites calls\n", g_calls);
-
-#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
-    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
-    wb_common_suites();
-#endif
-    printf("internal suites white-box: done (%s)\n",
-        g_fail ? "with failures" : "ok");
 
 done:
     wolfSSL_Cleanup();

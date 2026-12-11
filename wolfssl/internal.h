@@ -2724,6 +2724,10 @@ WOLFSSL_LOCAL void InitSuites(Suites* suites, ProtocolVersion pv, int keySz,
                               word16 haveAES128, word16 haveSHA1,
                               word16 haveRC4, int side);
 
+void refineSuites(const Suites* sslSuites, const Suites* peerSuites,
+        Suites* outSuites, byte useClientOrder);
+int sslRefineSuites(WOLFSSL* ssl, Suites* peerSuites);
+
 typedef struct TLSX TLSX;
 WOLFSSL_LOCAL int MatchSuite_ex(const WOLFSSL* ssl, Suites* peerSuites,
                                 CipherSuite* cs, TLSX* extensions);
@@ -7975,8 +7979,7 @@ WOLFSSL_LOCAL void DoClientTicketFinalize(WOLFSSL* ssl, InternalTicket* it,
 
 #ifdef WOLFSSL_TLS13
 WOLFSSL_LOCAL int DoClientTicketCheck(const WOLFSSL* ssl,
-        const PreSharedKey* psk, sword64 timeout, const byte* suite,
-        const Suites* peerSuites);
+        const PreSharedKey* psk, sword64 timeout, const byte* suite);
 WOLFSSL_LOCAL void CleanupClientTickets(PreSharedKey* psk);
 WOLFSSL_LOCAL int DoClientTicket_ex(const WOLFSSL* ssl, PreSharedKey* psk,
                                     int retainSess);
@@ -8365,18 +8368,6 @@ WOLFSSL_LOCAL word32  LowResTimer(void);
 
 WOLFSSL_LOCAL int FindSuiteSSL(const WOLFSSL* ssl, byte* suite);
 WOLFSSL_LOCAL int FindSuite(const Suites* suites, byte first, byte second);
-#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
-    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
-    (defined(WOLFSSL_PSK_ONE_ID) || defined(WOLFSSL_PRIORITIZE_PSK))
-WOLFSSL_LOCAL int IsSuiteInBoth(const Suites* ours,
-    const Suites* peer, const byte* suite);
-#endif
-#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
-    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
-    !defined(WOLFSSL_PSK_ONE_ID)
-WOLFSSL_LOCAL const byte* NextCommonSuite(const Suites* ours,
-    const Suites* peer, byte useClientOrder, word16* idx);
-#endif
 
 #if !defined(NO_RSA) && defined(WC_RSA_PSS)
 WOLFSSL_LOCAL int CheckPeerRsaSigAlgo(const WOLFSSL* ssl, byte sigAlgo,
@@ -8851,8 +8842,8 @@ WOLFSSL_LOCAL int tlsShowSecrets(WOLFSSL* ssl, void* secret,
 
 #if defined(WOLFSSL_TLS13) && !defined(NO_PSK)
 WOLFSSL_LOCAL int FindPskSuite(const WOLFSSL* ssl, PreSharedKey* psk,
-        byte* psk_key, word32* psk_keySz, const byte* suite,
-        const Suites* peerSuites, int* found, byte* foundSuite);
+        byte* psk_key, word32* psk_keySz, const byte* suite, int* found,
+        byte* foundSuite);
 #endif
 
 WOLFSSL_LOCAL int wolfSSL_GetHmacType_ex(CipherSpecs* specs);

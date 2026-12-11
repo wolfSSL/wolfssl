@@ -3948,14 +3948,12 @@ static void wb_server_psk_extension(void)
         int expectedFound = cases[i].found;
 
 #if defined(WOLFSSL_PSK_ONE_ID) || defined(WOLFSSL_PRIORITIZE_PSK)
-        if (expectedFound &&
-                FindSuite(WOLFSSL_SUITES(ssl), suite[0], suite[1]) < 0)
+        if (expectedFound && !FindSuiteSSL(ssl, suite))
             expectedFound = 0;
 #endif
         wb_server_psk_suite = cases[i].name;
         wb_server_psk_size = cases[i].keySize;
-        ret = FindPskSuite(ssl, &psk, key, &keySize, suite,
-            WOLFSSL_SUITES(ssl), &found,
+        ret = FindPskSuite(ssl, &psk, key, &keySize, suite, &found,
             cases[i].provideOutput ? actual : NULL);
         if (ret != cases[i].expected || found != expectedFound ||
                 keySize != cases[i].keySize ||
@@ -3966,7 +3964,7 @@ static void wb_server_psk_extension(void)
             wb_fail = 1;
         }
         if (cases[i].expected == WC_NO_ERR_TRACE(PSK_KEY_ERROR)) {
-            ret = FindPsk(ssl, &psk, suite, WOLFSSL_SUITES(ssl), &found);
+            ret = FindPsk(ssl, &psk, suite, &found);
             if (ret != 0 || found != WC_NO_ERR_TRACE(PSK_KEY_ERROR)) {
                 WB_NOTE("server PSK negotiation did not propagate key error");
                 wb_fail = 1;
@@ -3989,12 +3987,10 @@ static void wb_server_psk_extension(void)
         wb_server_psk_size = 32;
         for (i = 0; i < XELEM_CNT(offers); i++) {
             int err = 0;
-            int found = FindPsk(ssl, &psk, offers[i], WOLFSSL_SUITES(ssl),
-                &err);
+            int found = FindPsk(ssl, &psk, offers[i], &err);
             int expected = (i == 0);
 
-            if ((FindSuite(WOLFSSL_SUITES(ssl), offers[i][0],
-                    offers[i][1]) >= 0) != expected) {
+            if (FindSuiteSSL(ssl, offers[i]) != expected) {
                 WB_NOTE("server PSK cipher list matched the wrong suite");
                 wb_fail = 1;
             }
@@ -4349,7 +4345,7 @@ static void wb_ticket_bindings(void)
         wb_sni_hash_failure = cases[i].state == SNI_HASH_ERROR ? ssl : NULL;
         wb_alpn_hash_failure = cases[i].state == ALPN_HASH_ERROR ? ssl : NULL;
         ret = DoPreSharedKeys(ssl, transcript + HANDSHAKE_HEADER_SZ, 0,
-            ticket.suite, WOLFSSL_SUITES(ssl), &used, &first);
+            ticket.suite, &used, &first);
         wb_sni_hash_failure = wb_alpn_hash_failure = NULL;
         ssl->extensions = saved;
         if (ret != cases[i].expected || used != (cases[i].state == VALID_BINDER)

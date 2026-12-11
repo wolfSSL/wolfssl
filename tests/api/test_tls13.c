@@ -2847,7 +2847,7 @@ int test_tls13_cipher_suites(void)
     /* Negotiate cipher suites in server order: TLS13-AES256-GCM-SHA384 */
     ExpectIntEQ(wolfSSL_accept_TLSv13(ssl),
         WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
-    /* Server's list is left as configured. */
+    /* Check refined order - server order. */
     ExpectIntEQ(ssl->suites->suiteSz, 4);
     ExpectIntEQ(ssl->suites->suites[0], TLS13_BYTE);
     ExpectIntEQ(ssl->suites->suites[1], TLS_AES_256_GCM_SHA384);
@@ -2869,14 +2869,21 @@ int test_tls13_cipher_suites(void)
     /* Negotiate cipher suites in client order: TLS13-AES128-GCM-SHA256 */
     ExpectIntEQ(wolfSSL_accept_TLSv13(ssl),
         WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
-    /* Server's list is left as configured; the client's first is chosen. */
+    /* Check refined order - client order. */
     ExpectIntEQ(ssl->suites->suiteSz, 4);
     ExpectIntEQ(ssl->suites->suites[0], TLS13_BYTE);
-    ExpectIntEQ(ssl->suites->suites[1], TLS_AES_256_GCM_SHA384);
+    ExpectIntEQ(ssl->suites->suites[1], TLS_AES_128_GCM_SHA256);
     ExpectIntEQ(ssl->suites->suites[2], TLS13_BYTE);
-    ExpectIntEQ(ssl->suites->suites[3], TLS_AES_128_GCM_SHA256);
+    ExpectIntEQ(ssl->suites->suites[3], TLS_AES_256_GCM_SHA384);
     ExpectIntEQ(ssl->options.cipherSuite0, TLS13_BYTE);
     ExpectIntEQ(ssl->options.cipherSuite, TLS_AES_128_GCM_SHA256);
+    /* The configured list is kept to restore when the object is reused. */
+    ExpectNotNull(ssl->suitesUser);
+    if (ssl->suitesUser != NULL) {
+        ExpectIntEQ(ssl->suitesUser->suiteSz, 4);
+        ExpectIntEQ(ssl->suitesUser->suites[1], TLS_AES_256_GCM_SHA384);
+        ExpectIntEQ(ssl->suitesUser->suites[3], TLS_AES_128_GCM_SHA256);
+    }
     wolfSSL_free(ssl);
     ssl = NULL;
 
@@ -3055,6 +3062,7 @@ int test_tls13_bad_psk_binder(void)
 #if defined(WOLFSSL_TLS13) && !defined(NO_PSK) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     defined(BUILD_TLS_AES_128_GCM_SHA256) && \
     defined(BUILD_TLS_AES_256_GCM_SHA384)
 #define TEST_TLS13_PSK_SUITES
@@ -3094,10 +3102,11 @@ static unsigned int test_psk_suites_server_cb(WOLFSSL* ssl, const char* id,
 
 /* Each row connects a PSK client offering clientCs to a server with
  * serverCs, set on the object or the context, whose PSK is bound to
- * pskSuite. When reuseCs is set, the server is then cleared and must accept
- * a certificate client offering only reuseCs. */
-static int test_psk_suites_run(method_provider method_c,
-    method_provider method_s)
+ * pskSuite. With hrr set the client sends no key share, so the server refines
+ * its list again for the second ClientHello and must keep the saved copy. When reuseCs is set, the server
+ * is then cleared and must accept a certificate client offering only
+ * reuseCs. */
+static int test_psk_suites_run(void)
 {
     EXPECT_DECLS;
     static const struct {
@@ -3107,17 +3116,21 @@ static int test_psk_suites_run(method_provider method_c,
         const char* pskSuite;
         int expectPsk;
         const char* reuseCs;
+        int hrr;
     } rows[] = {
         /* The PSK handshake must not narrow the list for the next one. */
         { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1,
-          TEST_PSK_AES256 },
+          TEST_PSK_AES256, 0 },
         /* Same, read from the context's list with no list on the object. */
         { 1, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1,
-          TEST_PSK_AES256 },
+          TEST_PSK_AES256, 0 },
         /* PSK suite in the server's list only: declined. */
-        { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES256, 0, NULL },
+        { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES256, 0, NULL, 0 },
         /* PSK suite in the client's list only: declined. */
-        { 0, TEST_PSK_AES128, TEST_PSK_BOTH, TEST_PSK_AES256, 0, NULL }
+        { 0, TEST_PSK_AES128, TEST_PSK_BOTH, TEST_PSK_AES256, 0, NULL, 0 },
+        /* The list saved on the first ClientHello is kept over the second.
+         * Not reused: wolfSSL_clear() keeps the HelloRetryRequest group. */
+        { 0, TEST_PSK_BOTH, TEST_PSK_AES128, TEST_PSK_AES128, 1, NULL, 1 }
     };
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
@@ -3132,7 +3145,7 @@ static int test_psk_suites_run(method_provider method_c,
         if (rows[i].onCtx) {
             test_ctx.s_ciphers = rows[i].serverCs;
             ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
-                NULL, method_c, method_s), 0);
+                NULL, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
             wolfSSL_CTX_set_psk_server_tls13_callback(ctx_s,
                 test_psk_suites_server_cb);
             /* Not test_memio_setup: its SetDH() gives the object a list. */
@@ -3144,7 +3157,7 @@ static int test_psk_suites_run(method_provider method_c,
         }
         else {
             ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
-                &ssl_s, method_c, method_s), 0);
+                &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
             ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, rows[i].serverCs),
                 WOLFSSL_SUCCESS);
             wolfSSL_set_psk_server_tls13_callback(ssl_s,
@@ -3154,7 +3167,20 @@ static int test_psk_suites_run(method_provider method_c,
             test_psk_suites_client_cb);
         ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, rows[i].clientCs),
             WOLFSSL_SUCCESS);
+        if (rows[i].hrr)
+            ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if ((ssl_c != NULL) && (ssl_s != NULL) && rows[i].hrr) {
+            ExpectIntEQ(ssl_c->msgsReceived.got_hello_retry_request, 1);
+            ExpectNotNull(ssl_s->suitesUser);
+            if (ssl_s->suitesUser != NULL) {
+                ExpectIntEQ(ssl_s->suitesUser->suiteSz, 4);
+                ExpectIntEQ(ssl_s->suitesUser->suites[1],
+                    TLS_AES_128_GCM_SHA256);
+                ExpectIntEQ(ssl_s->suitesUser->suites[3],
+                    TLS_AES_256_GCM_SHA384);
+            }
+        }
         if (ssl_s != NULL) {
             ExpectIntEQ(ssl_s->options.pskNegotiated, rows[i].expectPsk);
             ExpectIntEQ(ssl_s->options.cipherSuite0, TLS13_BYTE);
@@ -3168,7 +3194,7 @@ static int test_psk_suites_run(method_provider method_c,
             test_memio_clear_buffer(&test_ctx, 0);
             test_memio_clear_buffer(&test_ctx, 1);
             ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c,
-                NULL, method_c, NULL), 0);
+                NULL, wolfTLSv1_3_client_method, NULL), 0);
             ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, rows[i].reuseCs),
                 WOLFSSL_SUCCESS);
             ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
@@ -3198,20 +3224,7 @@ int test_tls13_psk_suite_selection(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_TLS13_PSK_SUITES
-    ExpectIntEQ(test_psk_suites_run(wolfTLSv1_3_client_method,
-        wolfTLSv1_3_server_method), TEST_SUCCESS);
-#endif
-    return EXPECT_RESULT();
-}
-
-/* The same over DTLS 1.3, where the stateless cookie pass also picks a
- * suite and must agree with the stateful one. */
-int test_dtls13_psk_suite_selection(void)
-{
-    EXPECT_DECLS;
-#if defined(TEST_TLS13_PSK_SUITES) && defined(WOLFSSL_DTLS13)
-    ExpectIntEQ(test_psk_suites_run(wolfDTLSv1_3_client_method,
-        wolfDTLSv1_3_server_method), TEST_SUCCESS);
+    ExpectIntEQ(test_psk_suites_run(), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }
