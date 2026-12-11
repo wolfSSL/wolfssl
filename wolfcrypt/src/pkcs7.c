@@ -13186,11 +13186,47 @@ int wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
 }
 
 #ifndef NO_RSA
+#if !defined(NO_HMAC) && !defined(NO_SHA256)
+wc_static_assert(MAX_CONTENT_KEY_LEN == WC_SHA256_DIGEST_SIZE);
+
+/* HMAC-SHA256 of the encrypted key, keyed with the private key. The private
+ * key stays in software, as the RSA operation may be on a device. */
+static int wc_PKCS7_KtriKeyedCEK(wc_PKCS7* pkcs7, const byte* encryptedKey,
+                                 word32 encryptedKeySz, byte* out)
+{
+    static const byte label[] = "wolfSSL PKCS7 KTRI fallback CEK";
+    int ret;
+    WC_DECLARE_VAR(hmac, Hmac, 1, pkcs7->heap);
+
+    WC_ALLOC_VAR_EX(hmac, Hmac, 1, pkcs7->heap, DYNAMIC_TYPE_HMAC,
+                    return MEMORY_E);
+    ret = wc_HmacInit(hmac, pkcs7->heap, INVALID_DEVID);
+    if (ret == 0) {
+        ret = wc_HmacSetKey(hmac, WC_SHA256, pkcs7->privateKey,
+                            pkcs7->privateKeySz);
+        if (ret == 0) {
+            ret = wc_HmacUpdate(hmac, label, (word32)sizeof(label));
+        }
+        if (ret == 0) {
+            ret = wc_HmacUpdate(hmac, encryptedKey, encryptedKeySz);
+        }
+        if (ret == 0) {
+            ret = wc_HmacFinal(hmac, out);
+        }
+        wc_HmacFree(hmac);
+    }
+    WC_FREE_VAR_EX(hmac, pkcs7->heap, DYNAMIC_TYPE_HMAC);
+
+    return ret;
+}
+#endif
+
 /* Bleichenbacher padding-oracle mitigation for PKCS#7/CMS KTRI: produce a
- * MAX_CONTENT_KEY_LEN-byte random CEK to substitute for the real one when
- * the RSA unwrap fails. Called unconditionally so the work is in the timing
- * path regardless of RSA padding validity. */
-static int wc_PKCS7_KtriFakeCEK(wc_PKCS7* pkcs7, byte* out)
+ * MAX_CONTENT_KEY_LEN-byte CEK to substitute for the real one when the RSA
+ * unwrap fails. Called unconditionally so the work is in the timing path
+ * regardless of RSA padding validity. */
+static int wc_PKCS7_KtriFakeCEK(wc_PKCS7* pkcs7, const byte* encryptedKey,
+                                word32 encryptedKeySz, byte* out)
 {
     int ret;
     WC_RNG* rng = NULL;
@@ -13200,6 +13236,18 @@ static int wc_PKCS7_KtriFakeCEK(wc_PKCS7* pkcs7, byte* out)
     if (pkcs7 == NULL || out == NULL) {
         return BAD_FUNC_ARG;
     }
+
+#if !defined(NO_HMAC) && !defined(NO_SHA256)
+    if (pkcs7->privateKey != NULL && pkcs7->privateKeySz > 0 &&
+            encryptedKey != NULL) {
+        /* The same encrypted key then always gives the same CEK, as it does
+         * when the padding is valid. */
+        return wc_PKCS7_KtriKeyedCEK(pkcs7, encryptedKey, encryptedKeySz, out);
+    }
+#else
+    (void)encryptedKey;
+    (void)encryptedKeySz;
+#endif
 
     /* Prefer a caller-provided RNG to avoid paying a DRBG init/reseed cost
      * on every decrypt (and to keep the timing envelope flatter on FIPS /
@@ -13257,6 +13305,7 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
 #endif
 
     byte* encryptedKey = NULL;
+    const byte* encryptedKeyMsg = NULL;
 
 #ifdef WOLFSSL_SMALL_STACK
     mp_int* serialNum  = NULL;
@@ -13489,8 +13538,10 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                 return MEMORY_E;
             XMEMSET(encryptedKey, 0, (word32)encryptedKeySz);
 
-            if (*recipFound == 1)
-                XMEMCPY(encryptedKey, &pkiMsg[*idx], (word32)encryptedKeySz);
+            if (*recipFound == 1) {
+                encryptedKeyMsg = &pkiMsg[*idx];
+                XMEMCPY(encryptedKey, encryptedKeyMsg, (word32)encryptedKeySz);
+            }
             *idx += (word32)encryptedKeySz;
 
             /* If this is not the correct recipient then do not try to decode
@@ -13612,7 +13663,10 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                 wc_MemZero_Add("wc_PKCS7_DecryptKtri fakeKey", fakeKey,
                                sizeof(fakeKey));
             #endif
-                fakeRet = wc_PKCS7_KtriFakeCEK(pkcs7, fakeKey);
+                /* encryptedKey may have been decrypted in place. */
+                fakeRet = wc_PKCS7_KtriFakeCEK(pkcs7, encryptedKeyMsg,
+                                               (word32)encryptedKeySz,
+                                               fakeKey);
 
                 if (fakeRet != 0) {
                     /* Fallback generation failed (e.g. RNG error).

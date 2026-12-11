@@ -1613,7 +1613,7 @@ int test_wc_PKCS7_EnvelopedData_KTRI_RSA_PSS(void)
  * Bleichenbacher padding-oracle regression: wc_PKCS7_DecryptKtri must not
  * return a distinguishable error when RSA PKCS#1 v1.5 unwrap of the
  * encrypted CEK fails vs. when it succeeds with a wrong key. The
- * mitigation substitutes a random CEK on RSA failure
+ * mitigation substitutes a CEK derived from the private key on RSA failure
  * so content decryption fails indistinguishably. This test corrupts the
  * encryptedKey in a valid EnvelopedData and asserts the error matches
  * content corruption rather than surfacing an RSA/recipient-level code.
@@ -1640,6 +1640,13 @@ static int pkcs7_ktri_bad_pad_case(int encryptOID, byte* rsaCert,
     int    badContentRet = 0;
     byte   savedKeyByte = 0;
     byte   savedContentByte = 0;
+#if !defined(NO_HMAC) && !defined(NO_SHA256)
+    byte   first[WC_AES_BLOCK_SIZE];
+    int    firstRet = -1;
+    int    repeatRet = -1;
+    int    v;
+    int    n;
+#endif
     word32 i;
     word32 encryptedKeyOff = 0;
     static const byte rsaEncOid[] = {
@@ -1725,6 +1732,44 @@ static int pkcs7_ktri_bad_pad_case(int encryptOID, byte* rsaCert,
     pkcs7 = NULL;
     encrypted[encryptedSz - 17] = savedContentByte;
 
+#if !defined(NO_HMAC) && !defined(NO_SHA256)
+    /* Case 3: a message with a corrupted RSA ciphertext gives the same
+     * result every time it is decoded. Use an encoding that decodes so
+     * that the content can be compared too. */
+    XMEMSET(first, 0, sizeof(first));
+    encrypted[encryptedKeyOff + 16] ^= 0xA5;
+    for (v = 0; EXPECT_SUCCESS() && (firstRet <= 0) && (v < 256); v++) {
+        encrypted[encryptedSz - 17] = (byte)v;
+        /* Repeat the first encoding, that fails, and the one that decodes. */
+        for (n = 0; EXPECT_SUCCESS() && ((n == 0) || (v == 0) ||
+                                         (firstRet > 0)) && (n < 4); n++) {
+            ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+            ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, rsaCert, rsaCertSz), 0);
+            if (pkcs7 != NULL) {
+                pkcs7->privateKey   = rsaPrivKey;
+                pkcs7->privateKeySz = rsaPrivKeySz;
+            }
+            repeatRet = wc_PKCS7_DecodeEnvelopedData(pkcs7, encrypted,
+                            (word32)encryptedSz, decoded, decodedCap);
+            wc_PKCS7_Free(pkcs7);
+            pkcs7 = NULL;
+            if (n == 0) {
+                firstRet = repeatRet;
+                if (firstRet >= (int)sizeof(first)) {
+                    XMEMCPY(first, decoded, sizeof(first));
+                }
+            }
+            ExpectIntEQ(repeatRet, firstRet);
+            if (firstRet >= (int)sizeof(first)) {
+                ExpectBufEQ(decoded, first, sizeof(first));
+            }
+        }
+    }
+    ExpectIntGT(firstRet, 0);
+    encrypted[encryptedKeyOff + 16] = savedKeyByte;
+    encrypted[encryptedSz - 17] = savedContentByte;
+#endif
+
     /* Case 2 must always fail: the CBC-chain corruption deterministically
      * invalidates the PKCS#7 padding. */
     ExpectIntLT(badContentRet, 0);
@@ -1733,8 +1778,8 @@ static int pkcs7_ktri_bad_pad_case(int encryptOID, byte* rsaCert,
     ExpectIntNE(badKeyRet, WC_NO_ERR_TRACE(RSA_PAD_E));
     ExpectIntNE(badKeyRet, WC_NO_ERR_TRACE(RSA_BUFFER_E));
     ExpectIntNE(badKeyRet, WC_NO_ERR_TRACE(BAD_PADDING_E));
-    /* Case 1 (bad RSA key) decrypts content with a random fake CEK,
-     * producing fully random plaintext.  With ~1/256 probability the
+    /* Case 1 (bad RSA key) decrypts content with a substituted CEK that is
+     * fixed for the corrupted ciphertext.  For ~1/256 of ciphertexts the
      * PKCS#7 padding accidentally looks valid, causing a positive
      * garbage-length return instead of an error.  This does not leak
      * RSA key information, so it is acceptable.  When both cases do
@@ -7869,9 +7914,9 @@ int test_wc_PKCS7_BER(void)
          * KTRI key unwrap fails with WC_KEY_SIZE_E. When the Bleichenbacher
          * padding-oracle mitigation is compiled in (needs HMAC + SHA-256), that
          * failure is deliberately hidden: wc_PKCS7_DecryptKtri() substitutes a
-         * randomly-seeded fake CEK and lets content decryption proceed so the
-         * RSA error is not observable to the caller. The outcome is therefore
-         * non-deterministic - the DES3 content decrypts to random data that
+         * fake CEK and lets content decryption proceed so the RSA error is
+         * not observable to the caller. The outcome is therefore
+         * unpredictable - the DES3 content decrypts to random data that
          * almost always trips a later length/padding check (BUFFER_E), but on
          * rare seeds forms a valid-looking structure and the decode "succeeds"
          * (ret >= 0). Without the mitigation the raw WC_KEY_SIZE_E is returned.
