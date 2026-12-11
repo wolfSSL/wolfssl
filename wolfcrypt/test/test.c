@@ -2192,11 +2192,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t nist_sp80056c_kdf_test(void)
 
     for (i = 0; i < sizeof(vctors) / sizeof(vctors[0]); i++) {
         v = &vctors[i];
-        ret = wc_KDA_KDF_onestep(v->z, v->zSz, v->fixedInfo, v->fixedInfoSz,
+        ret = wc_KDA_KDF_onestep_ex(v->z, v->zSz, v->fixedInfo, v->fixedInfoSz,
             v->derivedKeySz, v->hashType, output,
             /* use derivedKeySz to force the function to use a temporary buff
                for the last block */
-            v->derivedKeySz);
+            v->derivedKeySz, HEAP_HINT, devId);
         if (ret != 0)
             return WC_TEST_RET_ENC_EC(ret);
         if (XMEMCMP(output, v->derivedKey, v->derivedKeySz) != 0)
@@ -91451,8 +91451,12 @@ typedef struct keystoreCbCtx {
     word32 lastFormat;
     word32 lastAttrs;
     word32 lastKdfType;
+    int    lastHashType;
+    const byte* lastSalt;
+    word32 lastSaltSz;
     const byte* lastDeriv;
     word32 lastDerivSz;
+    word32 lastStartOffset;
     word32 lastKeyType;
     word32 lastKeySz;
     word32 getInfoSaw;    /* which optional getInfo outputs were offered */
@@ -91510,6 +91514,7 @@ static int keystoreTestCb(int cbDevId, wc_CryptoInfo* info, void* ctx)
             c->lastOtherRefSz = info->keystore.op.exportWrapped.wrapKeyRefSz;
             break;
         case WC_KEYSTORE_DERIVE:
+        case WC_KEYSTORE_DERIVE_KDF:
             c->lastKeyRef    = info->keystore.op.derive.keyRef;
             c->lastKeyRefSz  = info->keystore.op.derive.keyRefSz;
             c->lastSrcKeyRef = info->keystore.op.derive.srcKeyRef;
@@ -91518,8 +91523,21 @@ static int keystoreTestCb(int cbDevId, wc_CryptoInfo* info, void* ctx)
             c->lastKeySz     = info->keystore.op.derive.keySz;
             c->lastAttrs     = info->keystore.op.derive.attrs;
             c->lastKdfType   = info->keystore.op.derive.kdfType;
+            c->lastHashType  = info->keystore.op.derive.hashType;
+            c->lastSalt      = info->keystore.op.derive.salt;
+            c->lastSaltSz    = info->keystore.op.derive.saltSz;
             c->lastDeriv     = info->keystore.op.derive.deriv;
             c->lastDerivSz   = info->keystore.op.derive.derivSz;
+            break;
+        case WC_KEYSTORE_COPY:
+            c->lastKeyRef      = info->keystore.op.copy.keyRef;
+            c->lastKeyRefSz    = info->keystore.op.copy.keyRefSz;
+            c->lastSrcKeyRef   = info->keystore.op.copy.srcKeyRef;
+            c->lastOtherRefSz  = info->keystore.op.copy.srcKeyRefSz;
+            c->lastKeyType     = info->keystore.op.copy.keyType;
+            c->lastKeySz       = info->keystore.op.copy.keySz;
+            c->lastStartOffset = info->keystore.op.copy.startOffset;
+            c->lastAttrs       = info->keystore.op.copy.attrs;
             break;
         case WC_KEYSTORE_DELETE:
             c->lastKeyRef = info->keystore.op.deleteKey.keyRef;
@@ -91639,6 +91657,42 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t keystore_cb_test(void)
         ret = WC_TEST_RET_ENC_NC; goto out;
     }
 
+    ret = wc_KeyStore_DeriveKdf(ksDevId, kref, (word32)sizeof(kref),
+            WC_KEYSTORE_KEY_AES, AES_256_KEY_SIZE, sref,
+            (word32)sizeof(sref), WC_KDF_TYPE_HKDF, WC_HASH_TYPE_SHA256,
+            blob, (word32)sizeof(blob), dd, (word32)sizeof(dd),
+            WC_KEYSTORE_ATTR_DECRYPT, callerCtx);
+    if (ret != 0 || ctx.lastOp != WC_KEYSTORE_DERIVE_KDF ||
+        ctx.lastKeyRef != kref || ctx.lastKeyRefSz != (word32)sizeof(kref) ||
+        ctx.lastSrcKeyRef != sref ||
+        ctx.lastOtherRefSz != (word32)sizeof(sref) ||
+        ctx.lastKeyType != WC_KEYSTORE_KEY_AES ||
+        ctx.lastKeySz != AES_256_KEY_SIZE ||
+        ctx.lastKdfType != WC_KDF_TYPE_HKDF ||
+        ctx.lastHashType != WC_HASH_TYPE_SHA256 ||
+        ctx.lastSalt != blob || ctx.lastSaltSz != (word32)sizeof(blob) ||
+        ctx.lastDeriv != dd || ctx.lastDerivSz != (word32)sizeof(dd) ||
+        ctx.lastAttrs != WC_KEYSTORE_ATTR_DECRYPT ||
+        ctx.lastCallerCtx != callerCtx) {
+        ret = WC_TEST_RET_ENC_NC; goto out;
+    }
+
+    /* Keep keySz (32), startOffset (8), and attrs (16) numerically distinct. */
+    ret = wc_KeyStore_Copy(ksDevId, kref, (word32)sizeof(kref),
+            WC_KEYSTORE_KEY_AES, AES_256_KEY_SIZE, sref,
+            (word32)sizeof(sref), 8, WC_KEYSTORE_ATTR_DECRYPT, callerCtx);
+    if (ret != 0 || ctx.lastOp != WC_KEYSTORE_COPY ||
+        ctx.lastKeyRef != kref || ctx.lastKeyRefSz != (word32)sizeof(kref) ||
+        ctx.lastSrcKeyRef != sref ||
+        ctx.lastOtherRefSz != (word32)sizeof(sref) ||
+        ctx.lastKeyType != WC_KEYSTORE_KEY_AES ||
+        ctx.lastKeySz != AES_256_KEY_SIZE ||
+        ctx.lastStartOffset != 8 ||
+        ctx.lastAttrs != WC_KEYSTORE_ATTR_DECRYPT ||
+        ctx.lastCallerCtx != callerCtx) {
+        ret = WC_TEST_RET_ENC_NC; goto out;
+    }
+
     ret = wc_KeyStore_Delete(ksDevId, kref, (word32)sizeof(kref), NULL);
     if (ret != 0 || ctx.lastOp != WC_KEYSTORE_DELETE) {
         ret = WC_TEST_RET_ENC_NC; goto out;
@@ -91680,7 +91734,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t keystore_cb_test(void)
         ret = WC_TEST_RET_ENC_NC; goto out;
     }
 
-    if (ctx.calls != 11) {
+    if (ctx.calls != 13) {
         ret = WC_TEST_RET_ENC_NC; goto out;
     }
 
@@ -106706,6 +106760,10 @@ typedef struct {
 #if !defined(NO_HMAC) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     int hmacOneShotCount; /* one-shot HMAC callback invocations */
 #endif
+#if defined(WC_KDF_NIST_SP_800_56C) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    int onestepKdfCount;  /* SP 800-56C one-step KDF callback invocations */
+#endif
 #if (defined(HAVE_PBKDF2) && !defined(NO_HMAC) && !defined(NO_PWDBASED))
     int pbkdf2Count;      /* PBKDF2 callback invocations */
     int pbkdf2Decline;    /* when set, decline so software fallback runs */
@@ -111629,6 +111687,22 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
            NULL, INVALID_DEVID);
         }
     #endif /* HAVE_CMAC_KDF */
+    #if defined(WC_KDF_NIST_SP_800_56C) && \
+        (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+        if (info->kdf.type == WC_KDF_TYPE_ONESTEP_HASH) {
+            /* Redirect to software implementation for testing */
+            ret = wc_KDA_KDF_onestep_ex(
+                info->kdf.onestep_hash.z, info->kdf.onestep_hash.zSz,
+                info->kdf.onestep_hash.fixedInfo,
+                info->kdf.onestep_hash.fixedInfoSz,
+                info->kdf.onestep_hash.outSz,
+                (enum wc_HashType)info->kdf.onestep_hash.hashType,
+                info->kdf.onestep_hash.out, info->kdf.onestep_hash.outSz,
+                info->kdf.onestep_hash.heap, INVALID_DEVID);
+            if (ret == 0)
+                myCtx->onestepKdfCount++;
+        }
+    #endif /* WC_KDF_NIST_SP_800_56C */
     #if (defined(HAVE_PBKDF2) && !defined(NO_HMAC) && !defined(NO_PWDBASED))
         if (info->kdf.type == WC_KDF_TYPE_PBKDF2) {
             if (myCtx->pbkdf2Decline) {
@@ -114174,6 +114248,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
 #if !defined(NO_HMAC) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     myCtx.hmacOneShotCount = 0;
 #endif
+#if defined(WC_KDF_NIST_SP_800_56C) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    myCtx.onestepKdfCount = 0;
+#endif
 #if (defined(HAVE_PBKDF2) && !defined(NO_HMAC) && !defined(NO_PWDBASED))
     myCtx.pbkdf2Count = 0;
     myCtx.pbkdf2Decline = 0;
@@ -115648,6 +115726,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
         ret = hkdf_cryptocb_async_test(&myCtx);
 #endif
 #endif
+#if defined(WC_KDF_NIST_SP_800_56C) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    if (ret == 0)
+        ret = nist_sp80056c_kdf_test();
+    if (ret == 0 && myCtx.onestepKdfCount == 0)
+        ret = WC_TEST_RET_ENC_NC;
+#endif /* WC_KDF_NIST_SP_800_56C */
 #if defined(HAVE_CMAC_KDF)
     if (ret == 0)
         ret = nist_sp80056c_twostep_cmac();

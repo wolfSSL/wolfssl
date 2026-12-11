@@ -264,6 +264,8 @@ int wc_KeyStore_ExportWrapped(int devId,
     \param deriv derivation data
     \param derivSz length of deriv in bytes, often fixed by the hardware
     \param attrs WC_KEYSTORE_ATTR_* requested for the key being created
+    (callers requiring enforced ENCRYPT/DECRYPT restrictions should confirm the
+    resulting attributes via wc_KeyStore_GetInfo())
     \param ctx read-only caller context passed through to the device
 
     _Example_
@@ -276,11 +278,115 @@ int wc_KeyStore_ExportWrapped(int devId,
     \endcode
 
     \sa wc_KeyStore_GetInfo
+    \sa wc_KeyStore_DeriveKdf
+    \sa wc_KeyStore_Copy
 */
 int wc_KeyStore_Derive(int devId,
     const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
     const byte* srcKeyRef, word32 srcKeyRefSz,
     word32 kdfType, const byte* deriv, word32 derivSz,
+    word32 attrs, const void* ctx);
+
+/*!
+    \ingroup Crypto
+    \brief Derive a new stored key using a parameterized KDF (such as HKDF or
+    NIST SP 800-56C One-Step) without key material touching host RAM.
+
+    \return 0 on success
+    \return CRYPTOCB_UNAVAILABLE if no registered device handles the operation
+    \return BAD_FUNC_ARG if keyRef or srcKeyRef is NULL, keyRefSz or
+    srcKeyRefSz is zero, or salt/info is NULL with a non-zero length
+
+    \param devId crypto callback device ID
+    \param keyRef opaque reference naming where the derived key should land
+    \param keyRefSz length of keyRef in bytes
+    \param keyType what the derived key is for, from enum wc_KeyStoreKeyType
+    \param keySz size in bytes of the key to create, or 0 if unused (e.g.
+    HKDF-Extract)
+    \param srcKeyRef opaque reference naming the source key
+    \param srcKeyRefSz length of srcKeyRef in bytes
+    \param kdfType derivation function, from enum wc_KdfType
+    \param hashType hash algorithm, from enum wc_HashType (WC_HASH_TYPE_NONE
+    for the device default)
+    \param salt optional KDF salt buffer (may be NULL when saltSz is 0;
+    backends may reject non-zero saltSz on KDFs that do not accept salt, such
+    as HKDF-Expand or One-Step hash)
+    \param saltSz length of salt in bytes
+    \param info optional KDF info or fixedInfo buffer delivered via the
+    callback's deriv/derivSz fields (may be NULL when infoSz is 0; backends may
+    reject non-zero infoSz on HKDF-Extract)
+    \param infoSz length of info in bytes
+    \param attrs WC_KEYSTORE_ATTR_* requested for the key being created
+    (callers requiring enforced ENCRYPT/DECRYPT restrictions should confirm the
+    resulting attributes via wc_KeyStore_GetInfo())
+    \param ctx read-only backend-specific caller context (NULL when unused)
+
+    _Example_
+    \code
+    ret = wc_KeyStore_DeriveKdf(devId, dstRef, sizeof(dstRef),
+                                WC_KEYSTORE_KEY_AES, AES_128_KEY_SIZE,
+                                srcRef, sizeof(srcRef),
+                                WC_KDF_TYPE_HKDF, WC_HASH_TYPE_SHA256,
+                                salt, sizeof(salt), info, sizeof(info),
+                                WC_KEYSTORE_ATTR_ENCRYPT |
+                                WC_KEYSTORE_ATTR_DECRYPT, ctx);
+    \endcode
+
+    \sa wc_KeyStore_Derive
+    \sa wc_KeyStore_Copy
+*/
+int wc_KeyStore_DeriveKdf(int devId,
+    const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
+    const byte* srcKeyRef, word32 srcKeyRefSz,
+    word32 kdfType, int hashType,
+    const byte* salt, word32 saltSz,
+    const byte* info, word32 infoSz,
+    word32 attrs, const void* ctx);
+
+/*!
+    \ingroup Crypto
+    \brief Copy or extract keySz bytes starting at startOffset in srcKeyRef
+    (such as a derived shared-secret slot) into the destination slot keyRef
+    with the requested keyType and attrs.
+
+    \return 0 on success
+    \return CRYPTOCB_UNAVAILABLE if no registered device handles the operation
+    \return BAD_FUNC_ARG if keyRef or srcKeyRef is NULL, keyRefSz or
+    srcKeyRefSz is zero, or keySz > 0 and startOffset + keySz overflows word32
+
+    \param devId crypto callback device ID
+    \param keyRef opaque reference naming the destination slot
+    \param keyRefSz length of keyRef in bytes
+    \param keyType what the destination key is for, from enum wc_KeyStoreKeyType
+    \param keySz size in bytes of the key to create (0 requests a backend
+    default where supported; backends may require explicit bounds and reject
+    unsupported sizes with BAD_FUNC_ARG)
+    \param srcKeyRef opaque reference naming the source key or shared secret
+    \param srcKeyRefSz length of srcKeyRef in bytes
+    \param startOffset byte offset within the source key material (when
+    keySz > 0, startOffset + keySz must fit in word32; when keySz == 0 the
+    wrapper skips the range check and backends enforce alignment or range
+    limits)
+    \param attrs WC_KEYSTORE_ATTR_* requested for the destination key (callers
+    requiring enforced ENCRYPT/DECRYPT restrictions should confirm the
+    resulting attributes via wc_KeyStore_GetInfo())
+    \param ctx read-only caller context passed through to the device
+
+    _Example_
+    \code
+    ret = wc_KeyStore_Copy(devId, aesRef, sizeof(aesRef),
+                           WC_KEYSTORE_KEY_AES, AES_128_KEY_SIZE,
+                           okmRef, sizeof(okmRef), 0,
+                           WC_KEYSTORE_ATTR_ENCRYPT | WC_KEYSTORE_ATTR_DECRYPT,
+                           NULL);
+    \endcode
+
+    \sa wc_KeyStore_DeriveKdf
+    \sa wc_KeyStore_GetInfo
+*/
+int wc_KeyStore_Copy(int devId,
+    const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
+    const byte* srcKeyRef, word32 srcKeyRefSz, word32 startOffset,
     word32 attrs, const void* ctx);
 
 /*!

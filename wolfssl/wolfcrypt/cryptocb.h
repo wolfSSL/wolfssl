@@ -220,7 +220,9 @@ enum wc_KeyStoreType {
     WC_KEYSTORE_EXPORT_WRAPPED = 4, /* slot -> wrapped blob           */
     WC_KEYSTORE_DERIVE         = 5, /* slot -> slot, never in RAM     */
     WC_KEYSTORE_DELETE         = 6, /* destroy a stored key           */
-    WC_KEYSTORE_GET_INFO       = 7  /* what is in this slot?          */
+    WC_KEYSTORE_GET_INFO       = 7, /* what is in this slot?          */
+    WC_KEYSTORE_COPY           = 8, /* copy/extract slot -> slot      */
+    WC_KEYSTORE_DERIVE_KDF     = 9  /* parameterized KDF slot -> slot */
 };
 
 /* What a stored key is for. Also fixes the plaintext encoding: raw bytes for a
@@ -259,6 +261,10 @@ enum wc_KeyWrapFormat {
 #define WC_KEYSTORE_ATTR_EXPORTABLE   0x0001 /* may later be wrapped out    */
 #define WC_KEYSTORE_ATTR_UNWRAP_ONLY  0x0002 /* KWK may unwrap, never wrap  */
 #define WC_KEYSTORE_ATTR_PERSISTENT   0x0004 /* survives reset, if supported */
+#define WC_KEYSTORE_ATTR_ENCRYPT      0x0008 /* key may encrypt (if neither
+                                              * ENCRYPT nor DECRYPT is set,
+                                              * backend default applies)    */
+#define WC_KEYSTORE_ATTR_DECRYPT      0x0010 /* key may decrypt             */
 #endif /* WOLF_CRYPTO_CB_KEYSTORE */
 
 /* SHAKE ops in hash.shakeOp. WC_SHAKE_OP_NONE is an update (hash.in set)
@@ -1137,7 +1143,8 @@ typedef struct wc_CryptoInfo {
                 word32*     blobSz;        /* in: capacity, out: written */
                 word32      format;
             } exportWrapped;
-            struct {                       /* WC_KEYSTORE_DERIVE */
+            struct {                       /* WC_KEYSTORE_DERIVE /
+                                            * WC_KEYSTORE_DERIVE_KDF */
                 const byte* keyRef;        /* opaque: where it should land */
                 word32      keyRefSz;
                 word32      keyType;       /* enum wc_KeyStoreKeyType */
@@ -1146,9 +1153,23 @@ typedef struct wc_CryptoInfo {
                 const byte* srcKeyRef;     /* opaque: the derivation key */
                 word32      srcKeyRefSz;
                 word32      kdfType;       /* enum wc_KdfType */
-                const byte* deriv;         /* derivation data */
+                const byte* deriv;         /* derivation data / info */
                 word32      derivSz;       /* size is algorithm-specific */
+                int         hashType;      /* enum wc_HashType;
+                                            * WC_HASH_TYPE_NONE = default */
+                const byte* salt;          /* optional KDF salt */
+                word32      saltSz;
             } derive;
+            struct {                       /* WC_KEYSTORE_COPY */
+                const byte* keyRef;        /* opaque: destination slot */
+                word32      keyRefSz;
+                word32      keyType;       /* enum wc_KeyStoreKeyType */
+                word32      keySz;         /* bytes; 0 = device's own default */
+                word32      attrs;         /* WC_KEYSTORE_ATTR_* */
+                const byte* srcKeyRef;     /* opaque: source key/secret slot */
+                word32      srcKeyRefSz;
+                word32      startOffset;   /* byte offset in source key */
+            } copy;
             struct {                       /* WC_KEYSTORE_DELETE */
                 const byte* keyRef;
                 word32      keyRefSz;
@@ -1164,6 +1185,7 @@ typedef struct wc_CryptoInfo {
     } keystore;
 #endif /* WOLF_CRYPTO_CB_KEYSTORE */
 #if defined(HAVE_HKDF) || defined(HAVE_CMAC_KDF) || \
+    defined(WC_KDF_NIST_SP_800_56C) || \
     (defined(HAVE_PBKDF2) && !defined(NO_HMAC) && !defined(NO_PWDBASED))
     struct {
         int type; /* enum wc_KdfType */
@@ -1212,6 +1234,18 @@ typedef struct wc_CryptoInfo {
                 word32      outSz;   /* Desired size of out key material. */
             } twostep_cmac;
         #endif /* HAVE_CMAC_KDf */
+        #ifdef WC_KDF_NIST_SP_800_56C
+            struct {                 /* NIST SP 800-56C one-step hash KDF */
+                int         hashType; /* enum wc_HashType */
+                const byte* z;        /* shared secret */
+                word32      zSz;
+                const byte* fixedInfo; /* optional (NULL if fixedInfoSz==0) */
+                word32      fixedInfoSz;
+                byte*       out;      /* derived key material */
+                word32      outSz;    /* desired derivedSecretSz */
+                void*       heap;     /* optional heap hint */
+            } onestep_hash;
+        #endif /* WC_KDF_NIST_SP_800_56C */
         #if (defined(HAVE_PBKDF2) && !defined(NO_HMAC) && !defined(NO_PWDBASED))
             struct {                   /* PBKDF2 (PKCS#5 v2.0) */
                 byte*       output;    /* derived key out, kLen bytes */
@@ -1229,7 +1263,8 @@ typedef struct wc_CryptoInfo {
         };
     #endif
     } kdf;
-#endif /* HAVE_HKDF || HAVE_CMAC_KDF || (HAVE_PBKDF2 && !NO_HMAC) */
+#endif /* HAVE_HKDF || HAVE_CMAC_KDF || WC_KDF_NIST_SP_800_56C ||
+        * (HAVE_PBKDF2 && !NO_HMAC && !NO_PWDBASED) */
 #ifdef HAVE_ANONYMOUS_INLINE_AGGREGATES
     };
 #endif
@@ -1711,6 +1746,14 @@ WOLFSSL_LOCAL int wc_CryptoCb_Kdf_TwostepCmac(const byte * salt, word32 saltSz,
                                               byte* output, word32 outputSz,
                                               int devId);
 #endif /* HAVE_CMAC_KDF */
+#ifdef WC_KDF_NIST_SP_800_56C
+WOLFSSL_LOCAL int wc_CryptoCb_Kdf_Onestep(int hashType,
+                                          const byte* z, word32 zSz,
+                                          const byte* fixedInfo,
+                                          word32 fixedInfoSz,
+                                          byte* output, word32 outputSz,
+                                          void* heap, int devId);
+#endif /* WC_KDF_NIST_SP_800_56C */
 
 #ifndef WC_NO_RNG
 WOLFSSL_TEST_VIS int wc_CryptoCb_RandomBlock(WC_RNG* rng, byte* out, word32 sz);
@@ -1799,6 +1842,17 @@ WOLFSSL_LOCAL int wc_CryptoCb_KeyStoreDerive(int devId,
     const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
     const byte* srcKeyRef, word32 srcKeyRefSz,
     word32 kdfType, const byte* deriv, word32 derivSz,
+    word32 attrs, const void* ctx);
+WOLFSSL_LOCAL int wc_CryptoCb_KeyStoreDeriveKdf(int devId,
+    const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
+    const byte* srcKeyRef, word32 srcKeyRefSz,
+    word32 kdfType, int hashType,
+    const byte* salt, word32 saltSz,
+    const byte* info, word32 infoSz,
+    word32 attrs, const void* ctx);
+WOLFSSL_LOCAL int wc_CryptoCb_KeyStoreCopy(int devId,
+    const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
+    const byte* srcKeyRef, word32 srcKeyRefSz, word32 startOffset,
     word32 attrs, const void* ctx);
 WOLFSSL_LOCAL int wc_CryptoCb_KeyStoreDelete(int devId,
     const byte* keyRef, word32 keyRefSz, const void* ctx);
