@@ -2470,6 +2470,63 @@ static int sp_2048_mod_36(sp_digit* r, const sp_digit* a, const sp_digit* m)
     return sp_2048_div_36(a, m, NULL, r);
 }
 
+/* Calculate R^2 mod m, where R = 2^1024, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 72 digits.
+ * @param [in]  m   Modulus. Must be odd and 1024 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_2048_mont_rr_36(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_2048_mont_norm_36(r, m);
+    /* r = 2^1 in Montgomery form. */
+    for (j = 0; j < 1; j++) {
+        for (i = 0; i < 36; i++) {
+            r[i] += r[i];
+        }
+        sp_2048_norm_36(r);
+        n = sp_2048_cmp_36(r, m);
+        sp_2048_cond_sub_36(r, r, m, (sp_digit)~(n >> 31));
+        sp_2048_norm_36(r);
+    }
+    /* Each squaring doubles the power: r = 2^1024 in Montgomery form. */
+    for (i = 0; i < 10; i++) {
+        sp_2048_mont_sqr_36(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 72 digits.
+ * @param [in]  a   Number to convert. 72 digits long.
+ * @param [in]  m   Modulus. Must be odd and 1024 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 72 digits.
+ */
+static void sp_2048_mont_from_double_36(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_2048_mont_rr_36(t, m, mp);
+    sp_2048_mont_sqr_36(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 72U);
+    sp_2048_mont_reduce_36(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_2048_mont_mul_36(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -2549,15 +2606,12 @@ static int sp_2048_mod_exp_36(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_36(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_36(t[1], a, m);
+            sp_2048_mont_from_double_36(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 36U);
+            sp_2048_mul_36(t[1], a, norm);
+            err = sp_2048_mod_36(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_2048_mul_36(t[1], t[1], norm);
-        err = sp_2048_mod_36(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -2646,11 +2700,7 @@ static int sp_2048_mod_exp_36(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_36(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_36(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_2048_mul_36(t[0], t[0], norm);
-                err = sp_2048_mod_36(t[0], t[0], m);
-            }
+            sp_2048_mont_from_double_36(t[0], a, m, mp, sq);
         }
         else {
             sp_2048_mul_36(t[0], a, norm);
@@ -2732,11 +2782,7 @@ static int sp_2048_mod_exp_36(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_36(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_36(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_2048_mul_36(t[1], t[1], norm);
-                err = sp_2048_mod_36(t[1], t[1], m);
-            }
+            sp_2048_mont_from_double_36(t[1], a, m, mp, t[2]);
         }
         else {
             sp_2048_mul_36(t[1], a, norm);
@@ -2827,11 +2873,7 @@ static int sp_2048_mod_exp_36(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_36(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_36(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_2048_mul_36(t[1], t[1], norm);
-                err = sp_2048_mod_36(t[1], t[1], m);
-            }
+            sp_2048_mont_from_double_36(t[1], a, m, mp, t[2]);
         }
         else {
             sp_2048_mul_36(t[1], a, norm);
@@ -2945,11 +2987,7 @@ static int sp_2048_mod_exp_36(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_36(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_36(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_2048_mul_36(t[1], t[1], norm);
-                err = sp_2048_mod_36(t[1], t[1], m);
-            }
+            sp_2048_mont_from_double_36(t[1], a, m, mp, t[2]);
         }
         else {
             sp_2048_mul_36(t[1], a, norm);
@@ -3794,6 +3832,63 @@ static int sp_2048_mod_72(sp_digit* r, const sp_digit* a, const sp_digit* m)
 #if (defined(WOLFSSL_HAVE_SP_RSA) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || defined(WOLFSSL_HAVE_SP_DH)
 #if (defined(WOLFSSL_HAVE_SP_RSA) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || \
                                                      defined(WOLFSSL_HAVE_SP_DH)
+/* Calculate R^2 mod m, where R = 2^2048, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 144 digits.
+ * @param [in]  m   Modulus. Must be odd and 2048 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_2048_mont_rr_72(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_2048_mont_norm_72(r, m);
+    /* r = 2^1 in Montgomery form. */
+    for (j = 0; j < 1; j++) {
+        for (i = 0; i < 72; i++) {
+            r[i] += r[i];
+        }
+        sp_2048_norm_72(r);
+        n = sp_2048_cmp_72(r, m);
+        sp_2048_cond_sub_72(r, r, m, (sp_digit)~(n >> 31));
+        sp_2048_norm_72(r);
+    }
+    /* Each squaring doubles the power: r = 2^2048 in Montgomery form. */
+    for (i = 0; i < 11; i++) {
+        sp_2048_mont_sqr_72(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 144 digits.
+ * @param [in]  a   Number to convert. 144 digits long.
+ * @param [in]  m   Modulus. Must be odd and 2048 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 144 digits.
+ */
+static void sp_2048_mont_from_double_72(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_2048_mont_rr_72(t, m, mp);
+    sp_2048_mont_sqr_72(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 144U);
+    sp_2048_mont_reduce_72(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_2048_mont_mul_72(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -3873,15 +3968,12 @@ static int sp_2048_mod_exp_72(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_72(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_72(t[1], a, m);
+            sp_2048_mont_from_double_72(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 72U);
+            sp_2048_mul_72(t[1], a, norm);
+            err = sp_2048_mod_72(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_2048_mul_72(t[1], t[1], norm);
-        err = sp_2048_mod_72(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -3970,11 +4062,7 @@ static int sp_2048_mod_exp_72(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_72(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_72(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_2048_mul_72(t[0], t[0], norm);
-                err = sp_2048_mod_72(t[0], t[0], m);
-            }
+            sp_2048_mont_from_double_72(t[0], a, m, mp, sq);
         }
         else {
             sp_2048_mul_72(t[0], a, norm);
@@ -4056,11 +4144,7 @@ static int sp_2048_mod_exp_72(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_72(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_72(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_2048_mul_72(t[1], t[1], norm);
-                err = sp_2048_mod_72(t[1], t[1], m);
-            }
+            sp_2048_mont_from_double_72(t[1], a, m, mp, t[2]);
         }
         else {
             sp_2048_mul_72(t[1], a, norm);
@@ -4151,11 +4235,7 @@ static int sp_2048_mod_exp_72(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_72(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_72(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_2048_mul_72(t[1], t[1], norm);
-                err = sp_2048_mod_72(t[1], t[1], m);
-            }
+            sp_2048_mont_from_double_72(t[1], a, m, mp, t[2]);
         }
         else {
             sp_2048_mul_72(t[1], a, norm);
@@ -4269,11 +4349,7 @@ static int sp_2048_mod_exp_72(sp_digit* r, const sp_digit* a,
         sp_2048_mont_norm_72(norm, m);
 
         if (reduceA != 0) {
-            err = sp_2048_mod_72(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_2048_mul_72(t[1], t[1], norm);
-                err = sp_2048_mod_72(t[1], t[1], m);
-            }
+            sp_2048_mont_from_double_72(t[1], a, m, mp, t[2]);
         }
         else {
             sp_2048_mul_72(t[1], a, norm);
@@ -4854,6 +4930,34 @@ int sp_RsaPublic_2048_nb(sp_rsa_ctx_t* sp_ctx, const byte* in, word32 inLen,
 
 #ifndef WOLFSSL_RSA_PUBLIC_ONLY
 #if !defined(SP_RSA_PRIVATE_EXP_D) && !defined(RSA_LOW_MEM)
+/* Multiply two numbers modulo m in constant time. (r = a * b mod m)
+ *
+ * Numbers are not in Montgomery form. No division is used as m is secret.
+ *
+ * @param [out] r  Result, fully reduced. Must have space for 72 digits.
+ * @param [in]  a  First number to multiply.
+ * @param [in]  b  Second number to multiply.
+ * @param [in]  m  Modulus. Must be odd and 1024 bits long.
+ * @param [out] t  Temporary. Must have space for 72 digits.
+ */
+static void sp_2048_mulmod_ct_36(sp_digit* r, const sp_digit* a,
+        const sp_digit* b, const sp_digit* m, sp_digit* t)
+{
+    sp_digit mp;
+    sp_digit n;
+
+    sp_2048_mont_setup(m, &mp);
+    /* t = R^2 mod m */
+    sp_2048_mont_rr_36(t, m, mp);
+    /* r = a * b / R mod m */
+    sp_2048_mont_mul_36(r, a, b, m, mp);
+    /* r = (a * b / R) * R^2 / R = a * b mod m */
+    sp_2048_mont_mul_36(r, r, t, m, mp);
+    n = sp_2048_cmp_36(r, m);
+    sp_2048_cond_sub_36(r, r, m, (sp_digit)~(n >> 31));
+    sp_2048_norm_36(r);
+}
+
 #endif /* !SP_RSA_PRIVATE_EXP_D && !RSA_LOW_MEM */
 /* RSA private key operation.
  *
@@ -4873,7 +4977,8 @@ int sp_RsaPublic_2048_nb(sp_rsa_ctx_t* sp_ctx, const byte* in, word32 inLen,
  *
  * @return  0 on success.
  * @return  MP_TO_E when the outLen is too small.
- * @return  MP_READ_E when an array is too long.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
 int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
@@ -5018,6 +5123,11 @@ int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 1024 ||
+                mp_count_bits(qm) != 1024) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 36 * 8, NULL, DYNAMIC_TYPE_RSA);
@@ -5047,8 +5157,7 @@ int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
         sp_2048_norm_36(tmpa);
 
         sp_2048_from_mp(qi, 36, qim);
-        sp_2048_mul_36(tmpa, tmpa, qi);
-        err = sp_2048_mod_36(tmpa, tmpa, p);
+        sp_2048_mulmod_ct_36(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -5098,6 +5207,11 @@ int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 1024 ||
+                mp_count_bits(qm) != 1024) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 36 * 13, NULL, DYNAMIC_TYPE_RSA);
@@ -5130,8 +5244,7 @@ int sp_RsaPrivate_2048(const byte* in, word32 inLen, const mp_int* dm,
         sp_2048_cond_add_36(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[35] >> 31));
         sp_2048_cond_add_36(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[35] >> 31));
         sp_2048_norm_36(tmpa);
-        sp_2048_mul_36(tmpa, tmpa, qi);
-        err = sp_2048_mod_36(tmpa, tmpa, p);
+        sp_2048_mulmod_ct_36(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -7091,6 +7204,63 @@ static int sp_3072_mod_53(sp_digit* r, const sp_digit* a, const sp_digit* m)
     return sp_3072_div_53(a, m, NULL, r);
 }
 
+/* Calculate R^2 mod m, where R = 2^1536, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 106 digits.
+ * @param [in]  m   Modulus. Must be odd and 1536 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_3072_mont_rr_53(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_3072_mont_norm_53(r, m);
+    /* r = 2^3 in Montgomery form. */
+    for (j = 0; j < 3; j++) {
+        for (i = 0; i < 53; i++) {
+            r[i] += r[i];
+        }
+        sp_3072_norm_53(r);
+        n = sp_3072_cmp_53(r, m);
+        sp_3072_cond_sub_53(r, r, m, (sp_digit)~(n >> 31));
+        sp_3072_norm_53(r);
+    }
+    /* Each squaring doubles the power: r = 2^1536 in Montgomery form. */
+    for (i = 0; i < 9; i++) {
+        sp_3072_mont_sqr_53(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 106 digits.
+ * @param [in]  a   Number to convert. 106 digits long.
+ * @param [in]  m   Modulus. Must be odd and 1536 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 106 digits.
+ */
+static void sp_3072_mont_from_double_53(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_3072_mont_rr_53(t, m, mp);
+    sp_3072_mont_sqr_53(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 106U);
+    sp_3072_mont_reduce_53(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_3072_mont_mul_53(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -7170,15 +7340,12 @@ static int sp_3072_mod_exp_53(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_53(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_53(t[1], a, m);
+            sp_3072_mont_from_double_53(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 53U);
+            sp_3072_mul_53(t[1], a, norm);
+            err = sp_3072_mod_53(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_3072_mul_53(t[1], t[1], norm);
-        err = sp_3072_mod_53(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -7267,11 +7434,7 @@ static int sp_3072_mod_exp_53(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_53(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_53(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_53(t[0], t[0], norm);
-                err = sp_3072_mod_53(t[0], t[0], m);
-            }
+            sp_3072_mont_from_double_53(t[0], a, m, mp, sq);
         }
         else {
             sp_3072_mul_53(t[0], a, norm);
@@ -7353,11 +7516,7 @@ static int sp_3072_mod_exp_53(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_53(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_53(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_53(t[1], t[1], norm);
-                err = sp_3072_mod_53(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_53(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_53(t[1], a, norm);
@@ -7448,11 +7607,7 @@ static int sp_3072_mod_exp_53(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_53(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_53(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_53(t[1], t[1], norm);
-                err = sp_3072_mod_53(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_53(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_53(t[1], a, norm);
@@ -7566,11 +7721,7 @@ static int sp_3072_mod_exp_53(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_53(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_53(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_53(t[1], t[1], norm);
-                err = sp_3072_mod_53(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_53(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_53(t[1], a, norm);
@@ -8189,6 +8340,63 @@ static int sp_3072_mod_106(sp_digit* r, const sp_digit* a, const sp_digit* m)
 }
 
 #if (defined(WOLFSSL_HAVE_SP_RSA) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || defined(WOLFSSL_HAVE_SP_DH)
+/* Calculate R^2 mod m, where R = 2^3072, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 212 digits.
+ * @param [in]  m   Modulus. Must be odd and 3072 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_3072_mont_rr_106(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_3072_mont_norm_106(r, m);
+    /* r = 2^3 in Montgomery form. */
+    for (j = 0; j < 3; j++) {
+        for (i = 0; i < 106; i++) {
+            r[i] += r[i];
+        }
+        sp_3072_norm_106(r);
+        n = sp_3072_cmp_106(r, m);
+        sp_3072_cond_sub_106(r, r, m, (sp_digit)~(n >> 31));
+        sp_3072_norm_106(r);
+    }
+    /* Each squaring doubles the power: r = 2^3072 in Montgomery form. */
+    for (i = 0; i < 10; i++) {
+        sp_3072_mont_sqr_106(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 212 digits.
+ * @param [in]  a   Number to convert. 212 digits long.
+ * @param [in]  m   Modulus. Must be odd and 3072 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 212 digits.
+ */
+static void sp_3072_mont_from_double_106(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_3072_mont_rr_106(t, m, mp);
+    sp_3072_mont_sqr_106(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 212U);
+    sp_3072_mont_reduce_106(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_3072_mont_mul_106(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -8268,15 +8476,12 @@ static int sp_3072_mod_exp_106(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_106(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_106(t[1], a, m);
+            sp_3072_mont_from_double_106(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 106U);
+            sp_3072_mul_106(t[1], a, norm);
+            err = sp_3072_mod_106(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_3072_mul_106(t[1], t[1], norm);
-        err = sp_3072_mod_106(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -8365,11 +8570,7 @@ static int sp_3072_mod_exp_106(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_106(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_106(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_106(t[0], t[0], norm);
-                err = sp_3072_mod_106(t[0], t[0], m);
-            }
+            sp_3072_mont_from_double_106(t[0], a, m, mp, sq);
         }
         else {
             sp_3072_mul_106(t[0], a, norm);
@@ -8451,11 +8652,7 @@ static int sp_3072_mod_exp_106(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_106(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_106(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_106(t[1], t[1], norm);
-                err = sp_3072_mod_106(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_106(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_106(t[1], a, norm);
@@ -8546,11 +8743,7 @@ static int sp_3072_mod_exp_106(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_106(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_106(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_106(t[1], t[1], norm);
-                err = sp_3072_mod_106(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_106(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_106(t[1], a, norm);
@@ -8664,11 +8857,7 @@ static int sp_3072_mod_exp_106(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_106(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_106(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_106(t[1], t[1], norm);
-                err = sp_3072_mod_106(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_106(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_106(t[1], a, norm);
@@ -9247,6 +9436,34 @@ int sp_RsaPublic_3072_nb(sp_rsa_ctx_t* sp_ctx, const byte* in, word32 inLen,
 
 #ifndef WOLFSSL_RSA_PUBLIC_ONLY
 #if !defined(SP_RSA_PRIVATE_EXP_D) && !defined(RSA_LOW_MEM)
+/* Multiply two numbers modulo m in constant time. (r = a * b mod m)
+ *
+ * Numbers are not in Montgomery form. No division is used as m is secret.
+ *
+ * @param [out] r  Result, fully reduced. Must have space for 106 digits.
+ * @param [in]  a  First number to multiply.
+ * @param [in]  b  Second number to multiply.
+ * @param [in]  m  Modulus. Must be odd and 1536 bits long.
+ * @param [out] t  Temporary. Must have space for 106 digits.
+ */
+static void sp_3072_mulmod_ct_53(sp_digit* r, const sp_digit* a,
+        const sp_digit* b, const sp_digit* m, sp_digit* t)
+{
+    sp_digit mp;
+    sp_digit n;
+
+    sp_3072_mont_setup(m, &mp);
+    /* t = R^2 mod m */
+    sp_3072_mont_rr_53(t, m, mp);
+    /* r = a * b / R mod m */
+    sp_3072_mont_mul_53(r, a, b, m, mp);
+    /* r = (a * b / R) * R^2 / R = a * b mod m */
+    sp_3072_mont_mul_53(r, r, t, m, mp);
+    n = sp_3072_cmp_53(r, m);
+    sp_3072_cond_sub_53(r, r, m, (sp_digit)~(n >> 31));
+    sp_3072_norm_53(r);
+}
+
 #endif /* !SP_RSA_PRIVATE_EXP_D && !RSA_LOW_MEM */
 /* RSA private key operation.
  *
@@ -9266,7 +9483,8 @@ int sp_RsaPublic_3072_nb(sp_rsa_ctx_t* sp_ctx, const byte* in, word32 inLen,
  *
  * @return  0 on success.
  * @return  MP_TO_E when the outLen is too small.
- * @return  MP_READ_E when an array is too long.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
 int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
@@ -9411,6 +9629,11 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 1536 ||
+                mp_count_bits(qm) != 1536) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 53 * 8, NULL, DYNAMIC_TYPE_RSA);
@@ -9440,8 +9663,7 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
         sp_3072_norm_53(tmpa);
 
         sp_3072_from_mp(qi, 53, qim);
-        sp_3072_mul_53(tmpa, tmpa, qi);
-        err = sp_3072_mod_53(tmpa, tmpa, p);
+        sp_3072_mulmod_ct_53(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -9491,6 +9713,11 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 1536 ||
+                mp_count_bits(qm) != 1536) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 53 * 13, NULL, DYNAMIC_TYPE_RSA);
@@ -9523,8 +9750,7 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
         sp_3072_cond_add_53(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[52] >> 31));
         sp_3072_cond_add_53(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[52] >> 31));
         sp_3072_norm_53(tmpa);
-        sp_3072_mul_53(tmpa, tmpa, qi);
-        err = sp_3072_mod_53(tmpa, tmpa, p);
+        sp_3072_mulmod_ct_53(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -12060,6 +12286,63 @@ static int sp_3072_mod_56(sp_digit* r, const sp_digit* a, const sp_digit* m)
     return sp_3072_div_56(a, m, NULL, r);
 }
 
+/* Calculate R^2 mod m, where R = 2^1536, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 112 digits.
+ * @param [in]  m   Modulus. Must be odd and 1536 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_3072_mont_rr_56(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_3072_mont_norm_56(r, m);
+    /* r = 2^3 in Montgomery form. */
+    for (j = 0; j < 3; j++) {
+        for (i = 0; i < 56; i++) {
+            r[i] += r[i];
+        }
+        sp_3072_norm_56(r);
+        n = sp_3072_cmp_56(r, m);
+        sp_3072_cond_sub_56(r, r, m, (sp_digit)~(n >> 31));
+        sp_3072_norm_56(r);
+    }
+    /* Each squaring doubles the power: r = 2^1536 in Montgomery form. */
+    for (i = 0; i < 9; i++) {
+        sp_3072_mont_sqr_56(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 112 digits.
+ * @param [in]  a   Number to convert. 112 digits long.
+ * @param [in]  m   Modulus. Must be odd and 1536 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 112 digits.
+ */
+static void sp_3072_mont_from_double_56(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_3072_mont_rr_56(t, m, mp);
+    sp_3072_mont_sqr_56(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 112U);
+    sp_3072_mont_reduce_56(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_3072_mont_mul_56(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -12139,15 +12422,12 @@ static int sp_3072_mod_exp_56(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_56(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_56(t[1], a, m);
+            sp_3072_mont_from_double_56(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 56U);
+            sp_3072_mul_56(t[1], a, norm);
+            err = sp_3072_mod_56(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_3072_mul_56(t[1], t[1], norm);
-        err = sp_3072_mod_56(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -12236,11 +12516,7 @@ static int sp_3072_mod_exp_56(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_56(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_56(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_56(t[0], t[0], norm);
-                err = sp_3072_mod_56(t[0], t[0], m);
-            }
+            sp_3072_mont_from_double_56(t[0], a, m, mp, sq);
         }
         else {
             sp_3072_mul_56(t[0], a, norm);
@@ -12322,11 +12598,7 @@ static int sp_3072_mod_exp_56(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_56(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_56(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_56(t[1], t[1], norm);
-                err = sp_3072_mod_56(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_56(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_56(t[1], a, norm);
@@ -12417,11 +12689,7 @@ static int sp_3072_mod_exp_56(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_56(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_56(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_56(t[1], t[1], norm);
-                err = sp_3072_mod_56(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_56(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_56(t[1], a, norm);
@@ -12535,11 +12803,7 @@ static int sp_3072_mod_exp_56(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_56(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_56(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_56(t[1], t[1], norm);
-                err = sp_3072_mod_56(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_56(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_56(t[1], a, norm);
@@ -13240,6 +13504,63 @@ static int sp_3072_mod_112(sp_digit* r, const sp_digit* a, const sp_digit* m)
 #if (defined(WOLFSSL_HAVE_SP_RSA) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || defined(WOLFSSL_HAVE_SP_DH)
 #if (defined(WOLFSSL_HAVE_SP_RSA) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || \
                                                      defined(WOLFSSL_HAVE_SP_DH)
+/* Calculate R^2 mod m, where R = 2^3072, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 224 digits.
+ * @param [in]  m   Modulus. Must be odd and 3072 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_3072_mont_rr_112(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_3072_mont_norm_112(r, m);
+    /* r = 2^3 in Montgomery form. */
+    for (j = 0; j < 3; j++) {
+        for (i = 0; i < 112; i++) {
+            r[i] += r[i];
+        }
+        sp_3072_norm_112(r);
+        n = sp_3072_cmp_112(r, m);
+        sp_3072_cond_sub_112(r, r, m, (sp_digit)~(n >> 31));
+        sp_3072_norm_112(r);
+    }
+    /* Each squaring doubles the power: r = 2^3072 in Montgomery form. */
+    for (i = 0; i < 10; i++) {
+        sp_3072_mont_sqr_112(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 224 digits.
+ * @param [in]  a   Number to convert. 224 digits long.
+ * @param [in]  m   Modulus. Must be odd and 3072 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 224 digits.
+ */
+static void sp_3072_mont_from_double_112(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_3072_mont_rr_112(t, m, mp);
+    sp_3072_mont_sqr_112(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 224U);
+    sp_3072_mont_reduce_112(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_3072_mont_mul_112(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -13319,15 +13640,12 @@ static int sp_3072_mod_exp_112(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_112(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_112(t[1], a, m);
+            sp_3072_mont_from_double_112(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 112U);
+            sp_3072_mul_112(t[1], a, norm);
+            err = sp_3072_mod_112(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_3072_mul_112(t[1], t[1], norm);
-        err = sp_3072_mod_112(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -13416,11 +13734,7 @@ static int sp_3072_mod_exp_112(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_112(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_112(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_112(t[0], t[0], norm);
-                err = sp_3072_mod_112(t[0], t[0], m);
-            }
+            sp_3072_mont_from_double_112(t[0], a, m, mp, sq);
         }
         else {
             sp_3072_mul_112(t[0], a, norm);
@@ -13502,11 +13816,7 @@ static int sp_3072_mod_exp_112(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_112(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_112(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_112(t[1], t[1], norm);
-                err = sp_3072_mod_112(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_112(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_112(t[1], a, norm);
@@ -13597,11 +13907,7 @@ static int sp_3072_mod_exp_112(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_112(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_112(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_112(t[1], t[1], norm);
-                err = sp_3072_mod_112(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_112(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_112(t[1], a, norm);
@@ -13715,11 +14021,7 @@ static int sp_3072_mod_exp_112(sp_digit* r, const sp_digit* a,
         sp_3072_mont_norm_112(norm, m);
 
         if (reduceA != 0) {
-            err = sp_3072_mod_112(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_3072_mul_112(t[1], t[1], norm);
-                err = sp_3072_mod_112(t[1], t[1], m);
-            }
+            sp_3072_mont_from_double_112(t[1], a, m, mp, t[2]);
         }
         else {
             sp_3072_mul_112(t[1], a, norm);
@@ -14188,6 +14490,34 @@ int sp_RsaPublic_3072(const byte* in, word32 inLen, const mp_int* em,
 
 #ifndef WOLFSSL_RSA_PUBLIC_ONLY
 #if !defined(SP_RSA_PRIVATE_EXP_D) && !defined(RSA_LOW_MEM)
+/* Multiply two numbers modulo m in constant time. (r = a * b mod m)
+ *
+ * Numbers are not in Montgomery form. No division is used as m is secret.
+ *
+ * @param [out] r  Result, fully reduced. Must have space for 112 digits.
+ * @param [in]  a  First number to multiply.
+ * @param [in]  b  Second number to multiply.
+ * @param [in]  m  Modulus. Must be odd and 1536 bits long.
+ * @param [out] t  Temporary. Must have space for 112 digits.
+ */
+static void sp_3072_mulmod_ct_56(sp_digit* r, const sp_digit* a,
+        const sp_digit* b, const sp_digit* m, sp_digit* t)
+{
+    sp_digit mp;
+    sp_digit n;
+
+    sp_3072_mont_setup(m, &mp);
+    /* t = R^2 mod m */
+    sp_3072_mont_rr_56(t, m, mp);
+    /* r = a * b / R mod m */
+    sp_3072_mont_mul_56(r, a, b, m, mp);
+    /* r = (a * b / R) * R^2 / R = a * b mod m */
+    sp_3072_mont_mul_56(r, r, t, m, mp);
+    n = sp_3072_cmp_56(r, m);
+    sp_3072_cond_sub_56(r, r, m, (sp_digit)~(n >> 31));
+    sp_3072_norm_56(r);
+}
+
 #endif /* !SP_RSA_PRIVATE_EXP_D && !RSA_LOW_MEM */
 /* RSA private key operation.
  *
@@ -14207,7 +14537,8 @@ int sp_RsaPublic_3072(const byte* in, word32 inLen, const mp_int* em,
  *
  * @return  0 on success.
  * @return  MP_TO_E when the outLen is too small.
- * @return  MP_READ_E when an array is too long.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
 int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
@@ -14352,6 +14683,11 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 1536 ||
+                mp_count_bits(qm) != 1536) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 56 * 8, NULL, DYNAMIC_TYPE_RSA);
@@ -14381,8 +14717,7 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
         sp_3072_norm_56(tmpa);
 
         sp_3072_from_mp(qi, 56, qim);
-        sp_3072_mul_56(tmpa, tmpa, qi);
-        err = sp_3072_mod_56(tmpa, tmpa, p);
+        sp_3072_mulmod_ct_56(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -14432,6 +14767,11 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 1536 ||
+                mp_count_bits(qm) != 1536) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 56 * 13, NULL, DYNAMIC_TYPE_RSA);
@@ -14464,8 +14804,7 @@ int sp_RsaPrivate_3072(const byte* in, word32 inLen, const mp_int* dm,
         sp_3072_cond_add_56(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[54] >> 31));
         sp_3072_cond_add_56(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[54] >> 31));
         sp_3072_norm_56(tmpa);
-        sp_3072_mul_56(tmpa, tmpa, qi);
-        err = sp_3072_mod_56(tmpa, tmpa, p);
+        sp_3072_mulmod_ct_56(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -16205,6 +16544,63 @@ static int sp_4096_mod_71(sp_digit* r, const sp_digit* a, const sp_digit* m)
     return sp_4096_div_71(a, m, NULL, r);
 }
 
+/* Calculate R^2 mod m, where R = 2^2048, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 142 digits.
+ * @param [in]  m   Modulus. Must be odd and 2048 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_4096_mont_rr_71(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_4096_mont_norm_71(r, m);
+    /* r = 2^1 in Montgomery form. */
+    for (j = 0; j < 1; j++) {
+        for (i = 0; i < 71; i++) {
+            r[i] += r[i];
+        }
+        sp_4096_norm_71(r);
+        n = sp_4096_cmp_71(r, m);
+        sp_4096_cond_sub_71(r, r, m, (sp_digit)~(n >> 31));
+        sp_4096_norm_71(r);
+    }
+    /* Each squaring doubles the power: r = 2^2048 in Montgomery form. */
+    for (i = 0; i < 11; i++) {
+        sp_4096_mont_sqr_71(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 142 digits.
+ * @param [in]  a   Number to convert. 142 digits long.
+ * @param [in]  m   Modulus. Must be odd and 2048 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 142 digits.
+ */
+static void sp_4096_mont_from_double_71(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_4096_mont_rr_71(t, m, mp);
+    sp_4096_mont_sqr_71(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 142U);
+    sp_4096_mont_reduce_71(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_4096_mont_mul_71(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -16284,15 +16680,12 @@ static int sp_4096_mod_exp_71(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_71(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_71(t[1], a, m);
+            sp_4096_mont_from_double_71(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 71U);
+            sp_4096_mul_71(t[1], a, norm);
+            err = sp_4096_mod_71(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_4096_mul_71(t[1], t[1], norm);
-        err = sp_4096_mod_71(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -16381,11 +16774,7 @@ static int sp_4096_mod_exp_71(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_71(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_71(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_71(t[0], t[0], norm);
-                err = sp_4096_mod_71(t[0], t[0], m);
-            }
+            sp_4096_mont_from_double_71(t[0], a, m, mp, sq);
         }
         else {
             sp_4096_mul_71(t[0], a, norm);
@@ -16467,11 +16856,7 @@ static int sp_4096_mod_exp_71(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_71(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_71(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_71(t[1], t[1], norm);
-                err = sp_4096_mod_71(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_71(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_71(t[1], a, norm);
@@ -16562,11 +16947,7 @@ static int sp_4096_mod_exp_71(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_71(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_71(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_71(t[1], t[1], norm);
-                err = sp_4096_mod_71(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_71(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_71(t[1], a, norm);
@@ -16680,11 +17061,7 @@ static int sp_4096_mod_exp_71(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_71(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_71(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_71(t[1], t[1], norm);
-                err = sp_4096_mod_71(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_71(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_71(t[1], a, norm);
@@ -17304,6 +17681,63 @@ static int sp_4096_mod_142(sp_digit* r, const sp_digit* a, const sp_digit* m)
 }
 
 #if (defined(WOLFSSL_HAVE_SP_RSA) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || defined(WOLFSSL_HAVE_SP_DH)
+/* Calculate R^2 mod m, where R = 2^4096, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 284 digits.
+ * @param [in]  m   Modulus. Must be odd and 4096 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_4096_mont_rr_142(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_4096_mont_norm_142(r, m);
+    /* r = 2^1 in Montgomery form. */
+    for (j = 0; j < 1; j++) {
+        for (i = 0; i < 142; i++) {
+            r[i] += r[i];
+        }
+        sp_4096_norm_142(r);
+        n = sp_4096_cmp_142(r, m);
+        sp_4096_cond_sub_142(r, r, m, (sp_digit)~(n >> 31));
+        sp_4096_norm_142(r);
+    }
+    /* Each squaring doubles the power: r = 2^4096 in Montgomery form. */
+    for (i = 0; i < 12; i++) {
+        sp_4096_mont_sqr_142(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 284 digits.
+ * @param [in]  a   Number to convert. 284 digits long.
+ * @param [in]  m   Modulus. Must be odd and 4096 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 284 digits.
+ */
+static void sp_4096_mont_from_double_142(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_4096_mont_rr_142(t, m, mp);
+    sp_4096_mont_sqr_142(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 284U);
+    sp_4096_mont_reduce_142(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_4096_mont_mul_142(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -17383,15 +17817,12 @@ static int sp_4096_mod_exp_142(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_142(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_142(t[1], a, m);
+            sp_4096_mont_from_double_142(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 142U);
+            sp_4096_mul_142(t[1], a, norm);
+            err = sp_4096_mod_142(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_4096_mul_142(t[1], t[1], norm);
-        err = sp_4096_mod_142(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -17480,11 +17911,7 @@ static int sp_4096_mod_exp_142(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_142(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_142(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_142(t[0], t[0], norm);
-                err = sp_4096_mod_142(t[0], t[0], m);
-            }
+            sp_4096_mont_from_double_142(t[0], a, m, mp, sq);
         }
         else {
             sp_4096_mul_142(t[0], a, norm);
@@ -17566,11 +17993,7 @@ static int sp_4096_mod_exp_142(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_142(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_142(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_142(t[1], t[1], norm);
-                err = sp_4096_mod_142(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_142(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_142(t[1], a, norm);
@@ -17661,11 +18084,7 @@ static int sp_4096_mod_exp_142(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_142(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_142(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_142(t[1], t[1], norm);
-                err = sp_4096_mod_142(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_142(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_142(t[1], a, norm);
@@ -17779,11 +18198,7 @@ static int sp_4096_mod_exp_142(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_142(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_142(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_142(t[1], t[1], norm);
-                err = sp_4096_mod_142(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_142(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_142(t[1], a, norm);
@@ -18362,6 +18777,34 @@ int sp_RsaPublic_4096_nb(sp_rsa_ctx_t* sp_ctx, const byte* in, word32 inLen,
 
 #ifndef WOLFSSL_RSA_PUBLIC_ONLY
 #if !defined(SP_RSA_PRIVATE_EXP_D) && !defined(RSA_LOW_MEM)
+/* Multiply two numbers modulo m in constant time. (r = a * b mod m)
+ *
+ * Numbers are not in Montgomery form. No division is used as m is secret.
+ *
+ * @param [out] r  Result, fully reduced. Must have space for 142 digits.
+ * @param [in]  a  First number to multiply.
+ * @param [in]  b  Second number to multiply.
+ * @param [in]  m  Modulus. Must be odd and 2048 bits long.
+ * @param [out] t  Temporary. Must have space for 142 digits.
+ */
+static void sp_4096_mulmod_ct_71(sp_digit* r, const sp_digit* a,
+        const sp_digit* b, const sp_digit* m, sp_digit* t)
+{
+    sp_digit mp;
+    sp_digit n;
+
+    sp_4096_mont_setup(m, &mp);
+    /* t = R^2 mod m */
+    sp_4096_mont_rr_71(t, m, mp);
+    /* r = a * b / R mod m */
+    sp_4096_mont_mul_71(r, a, b, m, mp);
+    /* r = (a * b / R) * R^2 / R = a * b mod m */
+    sp_4096_mont_mul_71(r, r, t, m, mp);
+    n = sp_4096_cmp_71(r, m);
+    sp_4096_cond_sub_71(r, r, m, (sp_digit)~(n >> 31));
+    sp_4096_norm_71(r);
+}
+
 #endif /* !SP_RSA_PRIVATE_EXP_D && !RSA_LOW_MEM */
 /* RSA private key operation.
  *
@@ -18381,7 +18824,8 @@ int sp_RsaPublic_4096_nb(sp_rsa_ctx_t* sp_ctx, const byte* in, word32 inLen,
  *
  * @return  0 on success.
  * @return  MP_TO_E when the outLen is too small.
- * @return  MP_READ_E when an array is too long.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
 int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
@@ -18526,6 +18970,11 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 2048 ||
+                mp_count_bits(qm) != 2048) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 71 * 8, NULL, DYNAMIC_TYPE_RSA);
@@ -18555,8 +19004,7 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
         sp_4096_norm_71(tmpa);
 
         sp_4096_from_mp(qi, 71, qim);
-        sp_4096_mul_71(tmpa, tmpa, qi);
-        err = sp_4096_mod_71(tmpa, tmpa, p);
+        sp_4096_mulmod_ct_71(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -18606,6 +19054,11 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 2048 ||
+                mp_count_bits(qm) != 2048) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 71 * 13, NULL, DYNAMIC_TYPE_RSA);
@@ -18638,8 +19091,7 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
         sp_4096_cond_add_71(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[70] >> 31));
         sp_4096_cond_add_71(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[70] >> 31));
         sp_4096_norm_71(tmpa);
-        sp_4096_mul_71(tmpa, tmpa, qi);
-        err = sp_4096_mod_71(tmpa, tmpa, p);
+        sp_4096_mulmod_ct_71(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -21118,6 +21570,63 @@ static int sp_4096_mod_81(sp_digit* r, const sp_digit* a, const sp_digit* m)
     return sp_4096_div_81(a, m, NULL, r);
 }
 
+/* Calculate R^2 mod m, where R = 2^2048, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 162 digits.
+ * @param [in]  m   Modulus. Must be odd and 2048 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_4096_mont_rr_81(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_4096_mont_norm_81(r, m);
+    /* r = 2^1 in Montgomery form. */
+    for (j = 0; j < 1; j++) {
+        for (i = 0; i < 81; i++) {
+            r[i] += r[i];
+        }
+        sp_4096_norm_81(r);
+        n = sp_4096_cmp_81(r, m);
+        sp_4096_cond_sub_81(r, r, m, (sp_digit)~(n >> 31));
+        sp_4096_norm_81(r);
+    }
+    /* Each squaring doubles the power: r = 2^2048 in Montgomery form. */
+    for (i = 0; i < 11; i++) {
+        sp_4096_mont_sqr_81(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 162 digits.
+ * @param [in]  a   Number to convert. 162 digits long.
+ * @param [in]  m   Modulus. Must be odd and 2048 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 162 digits.
+ */
+static void sp_4096_mont_from_double_81(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_4096_mont_rr_81(t, m, mp);
+    sp_4096_mont_sqr_81(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 162U);
+    sp_4096_mont_reduce_81(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_4096_mont_mul_81(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -21197,15 +21706,12 @@ static int sp_4096_mod_exp_81(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_81(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_81(t[1], a, m);
+            sp_4096_mont_from_double_81(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 81U);
+            sp_4096_mul_81(t[1], a, norm);
+            err = sp_4096_mod_81(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_4096_mul_81(t[1], t[1], norm);
-        err = sp_4096_mod_81(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -21294,11 +21800,7 @@ static int sp_4096_mod_exp_81(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_81(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_81(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_81(t[0], t[0], norm);
-                err = sp_4096_mod_81(t[0], t[0], m);
-            }
+            sp_4096_mont_from_double_81(t[0], a, m, mp, sq);
         }
         else {
             sp_4096_mul_81(t[0], a, norm);
@@ -21380,11 +21882,7 @@ static int sp_4096_mod_exp_81(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_81(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_81(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_81(t[1], t[1], norm);
-                err = sp_4096_mod_81(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_81(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_81(t[1], a, norm);
@@ -21475,11 +21973,7 @@ static int sp_4096_mod_exp_81(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_81(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_81(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_81(t[1], t[1], norm);
-                err = sp_4096_mod_81(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_81(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_81(t[1], a, norm);
@@ -21593,11 +22087,7 @@ static int sp_4096_mod_exp_81(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_81(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_81(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_81(t[1], t[1], norm);
-                err = sp_4096_mod_81(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_81(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_81(t[1], a, norm);
@@ -22285,6 +22775,63 @@ static int sp_4096_mod_162(sp_digit* r, const sp_digit* a, const sp_digit* m)
 #if (defined(WOLFSSL_HAVE_SP_RSA) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || defined(WOLFSSL_HAVE_SP_DH)
 #if (defined(WOLFSSL_HAVE_SP_RSA) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)) || \
                                                      defined(WOLFSSL_HAVE_SP_DH)
+/* Calculate R^2 mod m, where R = 2^4096, in constant time.
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   R^2 mod m. Must have space for 324 digits.
+ * @param [in]  m   Modulus. Must be odd and 4096 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ */
+static void sp_4096_mont_rr_162(sp_digit* r, const sp_digit* m,
+        sp_digit mp)
+{
+    int i;
+    int j;
+    sp_digit n;
+
+    /* r = 1 in Montgomery form. */
+    sp_4096_mont_norm_162(r, m);
+    /* r = 2^1 in Montgomery form. */
+    for (j = 0; j < 1; j++) {
+        for (i = 0; i < 162; i++) {
+            r[i] += r[i];
+        }
+        sp_4096_norm_162(r);
+        n = sp_4096_cmp_162(r, m);
+        sp_4096_cond_sub_162(r, r, m, (sp_digit)~(n >> 31));
+        sp_4096_norm_162(r);
+    }
+    /* Each squaring doubles the power: r = 2^4096 in Montgomery form. */
+    for (i = 0; i < 12; i++) {
+        sp_4096_mont_sqr_162(r, r, m, mp);
+    }
+}
+
+/* Reduce a double length number and convert to Montgomery form in constant
+ * time. (r = a * R mod m)
+ *
+ * No division is used as m is secret.
+ *
+ * @param [out] r   Result. Must have space for 324 digits.
+ * @param [in]  a   Number to convert. 324 digits long.
+ * @param [in]  m   Modulus. Must be odd and 4096 bits long.
+ * @param [in]  mp  Montgomery multiplier.
+ * @param [out] t   Temporary. Must have space for 324 digits.
+ */
+static void sp_4096_mont_from_double_162(sp_digit* r,
+        const sp_digit* a, const sp_digit* m, sp_digit mp, sp_digit* t)
+{
+    /* t = R^3 mod m */
+    sp_4096_mont_rr_162(t, m, mp);
+    sp_4096_mont_sqr_162(t, t, m, mp);
+    /* r = a / R mod m */
+    XMEMCPY(r, a, sizeof(sp_digit) * 324U);
+    sp_4096_mont_reduce_162(r, m, mp);
+    /* r = (a / R) * R^3 / R = a * R mod m */
+    sp_4096_mont_mul_162(r, r, t, m, mp);
+}
+
 #if !defined(WC_NO_HARDEN) && !defined(WC_NO_CACHE_RESISTANT) && \
     !defined(WOLFSSL_SP_LADDER_MODEXP) && \
     (!defined(WOLFSSL_SP_SMALL) || defined(WOLFSSL_SP_FAST_MODEXP))
@@ -22364,15 +22911,12 @@ static int sp_4096_mod_exp_162(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_162(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_162(t[1], a, m);
+            sp_4096_mont_from_double_162(t[1], a, m, mp, t[2]);
         }
         else {
-            XMEMCPY(t[1], a, sizeof(sp_digit) * 162U);
+            sp_4096_mul_162(t[1], a, norm);
+            err = sp_4096_mod_162(t[1], t[1], m);
         }
-    }
-    if (err == MP_OKAY) {
-        sp_4096_mul_162(t[1], t[1], norm);
-        err = sp_4096_mod_162(t[1], t[1], m);
     }
 
     if (err == MP_OKAY) {
@@ -22461,11 +23005,7 @@ static int sp_4096_mod_exp_162(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_162(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_162(t[0], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_162(t[0], t[0], norm);
-                err = sp_4096_mod_162(t[0], t[0], m);
-            }
+            sp_4096_mont_from_double_162(t[0], a, m, mp, sq);
         }
         else {
             sp_4096_mul_162(t[0], a, norm);
@@ -22547,11 +23087,7 @@ static int sp_4096_mod_exp_162(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_162(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_162(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_162(t[1], t[1], norm);
-                err = sp_4096_mod_162(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_162(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_162(t[1], a, norm);
@@ -22642,11 +23178,7 @@ static int sp_4096_mod_exp_162(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_162(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_162(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_162(t[1], t[1], norm);
-                err = sp_4096_mod_162(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_162(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_162(t[1], a, norm);
@@ -22760,11 +23292,7 @@ static int sp_4096_mod_exp_162(sp_digit* r, const sp_digit* a,
         sp_4096_mont_norm_162(norm, m);
 
         if (reduceA != 0) {
-            err = sp_4096_mod_162(t[1], a, m);
-            if (err == MP_OKAY) {
-                sp_4096_mul_162(t[1], t[1], norm);
-                err = sp_4096_mod_162(t[1], t[1], m);
-            }
+            sp_4096_mont_from_double_162(t[1], a, m, mp, t[2]);
         }
         else {
             sp_4096_mul_162(t[1], a, norm);
@@ -23233,6 +23761,34 @@ int sp_RsaPublic_4096(const byte* in, word32 inLen, const mp_int* em,
 
 #ifndef WOLFSSL_RSA_PUBLIC_ONLY
 #if !defined(SP_RSA_PRIVATE_EXP_D) && !defined(RSA_LOW_MEM)
+/* Multiply two numbers modulo m in constant time. (r = a * b mod m)
+ *
+ * Numbers are not in Montgomery form. No division is used as m is secret.
+ *
+ * @param [out] r  Result, fully reduced. Must have space for 162 digits.
+ * @param [in]  a  First number to multiply.
+ * @param [in]  b  Second number to multiply.
+ * @param [in]  m  Modulus. Must be odd and 2048 bits long.
+ * @param [out] t  Temporary. Must have space for 162 digits.
+ */
+static void sp_4096_mulmod_ct_81(sp_digit* r, const sp_digit* a,
+        const sp_digit* b, const sp_digit* m, sp_digit* t)
+{
+    sp_digit mp;
+    sp_digit n;
+
+    sp_4096_mont_setup(m, &mp);
+    /* t = R^2 mod m */
+    sp_4096_mont_rr_81(t, m, mp);
+    /* r = a * b / R mod m */
+    sp_4096_mont_mul_81(r, a, b, m, mp);
+    /* r = (a * b / R) * R^2 / R = a * b mod m */
+    sp_4096_mont_mul_81(r, r, t, m, mp);
+    n = sp_4096_cmp_81(r, m);
+    sp_4096_cond_sub_81(r, r, m, (sp_digit)~(n >> 31));
+    sp_4096_norm_81(r);
+}
+
 #endif /* !SP_RSA_PRIVATE_EXP_D && !RSA_LOW_MEM */
 /* RSA private key operation.
  *
@@ -23252,7 +23808,8 @@ int sp_RsaPublic_4096(const byte* in, word32 inLen, const mp_int* em,
  *
  * @return  0 on success.
  * @return  MP_TO_E when the outLen is too small.
- * @return  MP_READ_E when an array is too long.
+ * @return  MP_READ_E when an array is too long, or p or q is not half the
+ *                    modulus size.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
 int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
@@ -23397,6 +23954,11 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 2048 ||
+                mp_count_bits(qm) != 2048) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 81 * 8, NULL, DYNAMIC_TYPE_RSA);
@@ -23426,8 +23988,7 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
         sp_4096_norm_81(tmpa);
 
         sp_4096_from_mp(qi, 81, qim);
-        sp_4096_mul_81(tmpa, tmpa, qi);
-        err = sp_4096_mod_81(tmpa, tmpa, p);
+        sp_4096_mulmod_ct_81(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -23477,6 +24038,11 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
         else if (mp_iseven(qm)) {
             err = MP_VAL;
         }
+        else if (mp_count_bits(pm) != 2048 ||
+                mp_count_bits(qm) != 2048) {
+            /* Montgomery constants need the top bit of p and q set. */
+            err = MP_READ_E;
+        }
     }
 
     SP_ALLOC_VAR(sp_digit, a, 81 * 13, NULL, DYNAMIC_TYPE_RSA);
@@ -23509,8 +24075,7 @@ int sp_RsaPrivate_4096(const byte* in, word32 inLen, const mp_int* dm,
         sp_4096_cond_add_81(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[78] >> 31));
         sp_4096_cond_add_81(tmpa, tmpa, p, 0 - ((sp_int_digit)tmpa[78] >> 31));
         sp_4096_norm_81(tmpa);
-        sp_4096_mul_81(tmpa, tmpa, qi);
-        err = sp_4096_mod_81(tmpa, tmpa, p);
+        sp_4096_mulmod_ct_81(tmpa, tmpa, qi, p, a);
     }
 
     if (err == MP_OKAY) {
@@ -31184,6 +31749,13 @@ static void sp_256_mont_inv_order_9(sp_digit* r, const sp_digit* a,
 #define SP_ECC_MAX_SIG_GEN  64
 #endif
 
+/* R^2 mod order of the curve P256: converts to Montgomery form with a
+ * Montgomery multiplication. */
+static const sp_digit p256_rr_order[9] = {
+    0x1e79eea2,0x192264ad,0x0f5be9a0,0x12f33893,0x1ec59469,0x191c95b5,
+    0x1880a116,0x129e7b2a,0x0066e12d
+};
+
 /* Calculate second signature value S from R, k and private value.
  *
  * s = (r * x + e) / k
@@ -31196,46 +31768,51 @@ static void sp_256_mont_inv_order_9(sp_digit* r, const sp_digit* a,
  * @param [out] tmp  Temporary storage for intermediate numbers.
  *
  * @return  MP_OKAY on success.
- * @return  MEMORY_E when memory allocation fails.
  */
 static int sp_256_calc_s_9(sp_digit* s, const sp_digit* r, sp_digit* k,
     sp_digit* x, const sp_digit* e, sp_digit* tmp)
 {
-    int err;
     sp_digit carry;
     sp_int32 c;
     sp_digit* kInv = k;
 
-    /* Conv k to Montgomery form (mod order) */
-        sp_256_mul_9(k, k, p256_norm_order);
-    err = sp_256_mod_9(k, k, p256_order);
-    if (err == MP_OKAY) {
-        sp_256_norm_9(k);
+    /* Conv k to Montgomery form (mod order) with a Montgomery multiplication:
+     * k = k * R^2 / R = k * R mod order. Constant time - division is not. */
+    sp_256_mont_mul_order_9(k, k, p256_rr_order);
+    sp_256_norm_9(k);
 
-        /* kInv = 1/k mod order */
-            sp_256_mont_inv_order_9(kInv, k, tmp);
-        sp_256_norm_9(kInv);
+    /* kInv = 1/k mod order */
+    sp_256_mont_inv_order_9(kInv, k, tmp);
+    sp_256_norm_9(kInv);
 
-        /* s = r * x + e */
-            sp_256_mul_9(x, x, r);
-        err = sp_256_mod_9(x, x, p256_order);
-    }
-    if (err == MP_OKAY) {
-        sp_256_norm_9(x);
-        carry = sp_256_add_9(s, e, x);
-        sp_256_cond_sub_9(s, s, p256_order, 0 - carry);
-        sp_256_norm_9(s);
-        c = sp_256_cmp_9(s, p256_order);
-        sp_256_cond_sub_9(s, s, p256_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_256_norm_9(s);
+    /* s = r * x + e
+     * x = (x * R^2 / R) * r / R = x * r mod order */
+    sp_256_mont_mul_order_9(x, x, p256_rr_order);
+    sp_256_mont_mul_order_9(x, x, r);
+    sp_256_norm_9(x);
+    /* Montgomery reduction may leave x at or above the order. */
+    c = sp_256_cmp_9(x, p256_order);
+    sp_256_cond_sub_9(x, x, p256_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_256_norm_9(x);
+    carry = sp_256_add_9(s, e, x);
+    sp_256_cond_sub_9(s, s, p256_order, 0 - carry);
+    sp_256_norm_9(s);
+    c = sp_256_cmp_9(s, p256_order);
+    sp_256_cond_sub_9(s, s, p256_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_256_norm_9(s);
 
-        /* s = s * k^-1 mod order */
-            sp_256_mont_mul_order_9(s, s, kInv);
-        sp_256_norm_9(s);
-    }
+    /* s = s * k^-1 mod order */
+    sp_256_mont_mul_order_9(s, s, kInv);
+    sp_256_norm_9(s);
+    /* Montgomery reduction may leave s at or above the order. */
+    c = sp_256_cmp_9(s, p256_order);
+    sp_256_cond_sub_9(s, s, p256_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_256_norm_9(s);
 
-    return err;
+    return MP_OKAY;
 }
 
 /* Sign the hash using the private key.
@@ -31444,13 +32021,10 @@ int sp_ecc_sign_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
     }
     case 4: /* KMODORDER */
         /* Conv k to Montgomery form (mod order) */
-        sp_256_mul_9(ctx->k, ctx->k, p256_norm_order);
-        err = sp_256_mod_9(ctx->k, ctx->k, p256_order);
-        if (err == MP_OKAY) {
-            sp_256_norm_9(ctx->k);
-            XMEMSET(&ctx->mont_inv_order_ctx, 0, sizeof(ctx->mont_inv_order_ctx));
-            ctx->state = 5;
-        }
+        sp_256_mont_mul_order_9(ctx->k, ctx->k, p256_rr_order);
+        sp_256_norm_9(ctx->k);
+        XMEMSET(&ctx->mont_inv_order_ctx, 0, sizeof(ctx->mont_inv_order_ctx));
+        ctx->state = 5;
         break;
     case 5: /* KINV */
         /* kInv = 1/k mod order */
@@ -31465,19 +32039,24 @@ int sp_ecc_sign_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         ctx->state = 7;
         break;
     case 7: /* R */
-        /* s = r * x + e */
-        sp_256_mul_9(ctx->x, ctx->x, ctx->r);
+        /* s = r * x + e
+         * x = (x * R^2 / R) * r / R = x * r mod order */
+        sp_256_mont_mul_order_9(ctx->x, ctx->x, p256_rr_order);
         ctx->state = 8;
         break;
     case 8: /* S1 */
-        err = sp_256_mod_9(ctx->x, ctx->x, p256_order);
-        if (err == MP_OKAY)
-            ctx->state = 9;
+        sp_256_mont_mul_order_9(ctx->x, ctx->x, ctx->r);
+        ctx->state = 9;
         break;
     case 9: /* S2 */
     {
         sp_digit carry;
         sp_int32 c;
+        sp_256_norm_9(ctx->x);
+        /* Montgomery reduction may leave x at or above the order. */
+        c = sp_256_cmp_9(ctx->x, p256_order);
+        sp_256_cond_sub_9(ctx->x, ctx->x, p256_order,
+            (sp_digit)0 - (sp_digit)(c >= 0));
         sp_256_norm_9(ctx->x);
         carry = sp_256_add_9(ctx->s, ctx->e, ctx->x);
         sp_256_cond_sub_9(ctx->s, ctx->s,
@@ -31490,6 +32069,11 @@ int sp_ecc_sign_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
 
         /* s = s * k^-1 mod order */
         sp_256_mont_mul_order_9(ctx->s, ctx->s, ctx->kInv);
+        sp_256_norm_9(ctx->s);
+        /* Montgomery reduction may leave s at or above the order. */
+        c = sp_256_cmp_9(ctx->s, p256_order);
+        sp_256_cond_sub_9(ctx->s, ctx->s, p256_order,
+            (sp_digit)0 - (sp_digit)(c >= 0));
         sp_256_norm_9(ctx->s);
 
         /* Check that signature is usable. */
@@ -39076,6 +39660,14 @@ static void sp_384_mont_inv_order_15(sp_digit* r, const sp_digit* a,
 #define SP_ECC_MAX_SIG_GEN  64
 #endif
 
+/* R^2 mod order of the curve P384: converts to Montgomery form with a
+ * Montgomery multiplication. */
+static const sp_digit p384_rr_order[15] = {
+    0x1b409a9,0x066c906,0x24192d3,0x3977c6a,0x3ff3d81,0x32e0a51,0x3e483af,
+    0x07316f0,0x1174aab,0x1750352,0x2826689,0x2c16de8,0x1bf213f,0x3804ace,
+    0x000c84e
+};
+
 /* Calculate second signature value S from R, k and private value.
  *
  * s = (r * x + e) / k
@@ -39088,46 +39680,51 @@ static void sp_384_mont_inv_order_15(sp_digit* r, const sp_digit* a,
  * @param [out] tmp  Temporary storage for intermediate numbers.
  *
  * @return  MP_OKAY on success.
- * @return  MEMORY_E when memory allocation fails.
  */
 static int sp_384_calc_s_15(sp_digit* s, const sp_digit* r, sp_digit* k,
     sp_digit* x, const sp_digit* e, sp_digit* tmp)
 {
-    int err;
     sp_digit carry;
     sp_int32 c;
     sp_digit* kInv = k;
 
-    /* Conv k to Montgomery form (mod order) */
-        sp_384_mul_15(k, k, p384_norm_order);
-    err = sp_384_mod_15(k, k, p384_order);
-    if (err == MP_OKAY) {
-        sp_384_norm_15(k);
+    /* Conv k to Montgomery form (mod order) with a Montgomery multiplication:
+     * k = k * R^2 / R = k * R mod order. Constant time - division is not. */
+    sp_384_mont_mul_order_15(k, k, p384_rr_order);
+    sp_384_norm_15(k);
 
-        /* kInv = 1/k mod order */
-            sp_384_mont_inv_order_15(kInv, k, tmp);
-        sp_384_norm_15(kInv);
+    /* kInv = 1/k mod order */
+    sp_384_mont_inv_order_15(kInv, k, tmp);
+    sp_384_norm_15(kInv);
 
-        /* s = r * x + e */
-            sp_384_mul_15(x, x, r);
-        err = sp_384_mod_15(x, x, p384_order);
-    }
-    if (err == MP_OKAY) {
-        sp_384_norm_15(x);
-        carry = sp_384_add_15(s, e, x);
-        sp_384_cond_sub_15(s, s, p384_order, 0 - carry);
-        sp_384_norm_15(s);
-        c = sp_384_cmp_15(s, p384_order);
-        sp_384_cond_sub_15(s, s, p384_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_384_norm_15(s);
+    /* s = r * x + e
+     * x = (x * R^2 / R) * r / R = x * r mod order */
+    sp_384_mont_mul_order_15(x, x, p384_rr_order);
+    sp_384_mont_mul_order_15(x, x, r);
+    sp_384_norm_15(x);
+    /* Montgomery reduction may leave x at or above the order. */
+    c = sp_384_cmp_15(x, p384_order);
+    sp_384_cond_sub_15(x, x, p384_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_384_norm_15(x);
+    carry = sp_384_add_15(s, e, x);
+    sp_384_cond_sub_15(s, s, p384_order, 0 - carry);
+    sp_384_norm_15(s);
+    c = sp_384_cmp_15(s, p384_order);
+    sp_384_cond_sub_15(s, s, p384_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_384_norm_15(s);
 
-        /* s = s * k^-1 mod order */
-            sp_384_mont_mul_order_15(s, s, kInv);
-        sp_384_norm_15(s);
-    }
+    /* s = s * k^-1 mod order */
+    sp_384_mont_mul_order_15(s, s, kInv);
+    sp_384_norm_15(s);
+    /* Montgomery reduction may leave s at or above the order. */
+    c = sp_384_cmp_15(s, p384_order);
+    sp_384_cond_sub_15(s, s, p384_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_384_norm_15(s);
 
-    return err;
+    return MP_OKAY;
 }
 
 /* Sign the hash using the private key.
@@ -39336,13 +39933,10 @@ int sp_ecc_sign_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
     }
     case 4: /* KMODORDER */
         /* Conv k to Montgomery form (mod order) */
-        sp_384_mul_15(ctx->k, ctx->k, p384_norm_order);
-        err = sp_384_mod_15(ctx->k, ctx->k, p384_order);
-        if (err == MP_OKAY) {
-            sp_384_norm_15(ctx->k);
-            XMEMSET(&ctx->mont_inv_order_ctx, 0, sizeof(ctx->mont_inv_order_ctx));
-            ctx->state = 5;
-        }
+        sp_384_mont_mul_order_15(ctx->k, ctx->k, p384_rr_order);
+        sp_384_norm_15(ctx->k);
+        XMEMSET(&ctx->mont_inv_order_ctx, 0, sizeof(ctx->mont_inv_order_ctx));
+        ctx->state = 5;
         break;
     case 5: /* KINV */
         /* kInv = 1/k mod order */
@@ -39357,19 +39951,24 @@ int sp_ecc_sign_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         ctx->state = 7;
         break;
     case 7: /* R */
-        /* s = r * x + e */
-        sp_384_mul_15(ctx->x, ctx->x, ctx->r);
+        /* s = r * x + e
+         * x = (x * R^2 / R) * r / R = x * r mod order */
+        sp_384_mont_mul_order_15(ctx->x, ctx->x, p384_rr_order);
         ctx->state = 8;
         break;
     case 8: /* S1 */
-        err = sp_384_mod_15(ctx->x, ctx->x, p384_order);
-        if (err == MP_OKAY)
-            ctx->state = 9;
+        sp_384_mont_mul_order_15(ctx->x, ctx->x, ctx->r);
+        ctx->state = 9;
         break;
     case 9: /* S2 */
     {
         sp_digit carry;
         sp_int32 c;
+        sp_384_norm_15(ctx->x);
+        /* Montgomery reduction may leave x at or above the order. */
+        c = sp_384_cmp_15(ctx->x, p384_order);
+        sp_384_cond_sub_15(ctx->x, ctx->x, p384_order,
+            (sp_digit)0 - (sp_digit)(c >= 0));
         sp_384_norm_15(ctx->x);
         carry = sp_384_add_15(ctx->s, ctx->e, ctx->x);
         sp_384_cond_sub_15(ctx->s, ctx->s,
@@ -39382,6 +39981,11 @@ int sp_ecc_sign_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
 
         /* s = s * k^-1 mod order */
         sp_384_mont_mul_order_15(ctx->s, ctx->s, ctx->kInv);
+        sp_384_norm_15(ctx->s);
+        /* Montgomery reduction may leave s at or above the order. */
+        c = sp_384_cmp_15(ctx->s, p384_order);
+        sp_384_cond_sub_15(ctx->s, ctx->s, p384_order,
+            (sp_digit)0 - (sp_digit)(c >= 0));
         sp_384_norm_15(ctx->s);
 
         /* Check that signature is usable. */
@@ -47076,6 +47680,14 @@ static void sp_521_mont_inv_order_21(sp_digit* r, const sp_digit* a,
 #define SP_ECC_MAX_SIG_GEN  64
 #endif
 
+/* R^2 mod order of the curve P521: converts to Montgomery form with a
+ * Montgomery multiplication. */
+static const sp_digit p521_rr_order[21] = {
+    0x1070851,0x19eed0e,0x0a3381a,0x1a69880,0x1a3b8f1,0x1590eb0,0x1cbcdbc,
+    0x1ccb6f5,0x1566936,0x0abdb86,0x0cff3ba,0x072b3de,0x11b586a,0x1a8ab79,
+    0x11492d0,0x16c701e,0x110e0f4,0x075fd18,0x19a5b5a,0x101c8d1,0x002047a
+};
+
 /* Calculate second signature value S from R, k and private value.
  *
  * s = (r * x + e) / k
@@ -47088,46 +47700,51 @@ static void sp_521_mont_inv_order_21(sp_digit* r, const sp_digit* a,
  * @param [out] tmp  Temporary storage for intermediate numbers.
  *
  * @return  MP_OKAY on success.
- * @return  MEMORY_E when memory allocation fails.
  */
 static int sp_521_calc_s_21(sp_digit* s, const sp_digit* r, sp_digit* k,
     sp_digit* x, const sp_digit* e, sp_digit* tmp)
 {
-    int err;
     sp_digit carry;
     sp_int32 c;
     sp_digit* kInv = k;
 
-    /* Conv k to Montgomery form (mod order) */
-        sp_521_mul_21(k, k, p521_norm_order);
-    err = sp_521_mod_21(k, k, p521_order);
-    if (err == MP_OKAY) {
-        sp_521_norm_21(k);
+    /* Conv k to Montgomery form (mod order) with a Montgomery multiplication:
+     * k = k * R^2 / R = k * R mod order. Constant time - division is not. */
+    sp_521_mont_mul_order_21(k, k, p521_rr_order);
+    sp_521_norm_21(k);
 
-        /* kInv = 1/k mod order */
-            sp_521_mont_inv_order_21(kInv, k, tmp);
-        sp_521_norm_21(kInv);
+    /* kInv = 1/k mod order */
+    sp_521_mont_inv_order_21(kInv, k, tmp);
+    sp_521_norm_21(kInv);
 
-        /* s = r * x + e */
-            sp_521_mul_21(x, x, r);
-        err = sp_521_mod_21(x, x, p521_order);
-    }
-    if (err == MP_OKAY) {
-        sp_521_norm_21(x);
-        carry = sp_521_add_21(s, e, x);
-        sp_521_cond_sub_21(s, s, p521_order, 0 - carry);
-        sp_521_norm_21(s);
-        c = sp_521_cmp_21(s, p521_order);
-        sp_521_cond_sub_21(s, s, p521_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
-        sp_521_norm_21(s);
+    /* s = r * x + e
+     * x = (x * R^2 / R) * r / R = x * r mod order */
+    sp_521_mont_mul_order_21(x, x, p521_rr_order);
+    sp_521_mont_mul_order_21(x, x, r);
+    sp_521_norm_21(x);
+    /* Montgomery reduction may leave x at or above the order. */
+    c = sp_521_cmp_21(x, p521_order);
+    sp_521_cond_sub_21(x, x, p521_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_521_norm_21(x);
+    carry = sp_521_add_21(s, e, x);
+    sp_521_cond_sub_21(s, s, p521_order, 0 - carry);
+    sp_521_norm_21(s);
+    c = sp_521_cmp_21(s, p521_order);
+    sp_521_cond_sub_21(s, s, p521_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_521_norm_21(s);
 
-        /* s = s * k^-1 mod order */
-            sp_521_mont_mul_order_21(s, s, kInv);
-        sp_521_norm_21(s);
-    }
+    /* s = s * k^-1 mod order */
+    sp_521_mont_mul_order_21(s, s, kInv);
+    sp_521_norm_21(s);
+    /* Montgomery reduction may leave s at or above the order. */
+    c = sp_521_cmp_21(s, p521_order);
+    sp_521_cond_sub_21(s, s, p521_order,
+        (sp_digit)0 - (sp_digit)(c >= 0));
+    sp_521_norm_21(s);
 
-    return err;
+    return MP_OKAY;
 }
 
 /* Sign the hash using the private key.
@@ -47346,13 +47963,10 @@ int sp_ecc_sign_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
     }
     case 4: /* KMODORDER */
         /* Conv k to Montgomery form (mod order) */
-        sp_521_mul_21(ctx->k, ctx->k, p521_norm_order);
-        err = sp_521_mod_21(ctx->k, ctx->k, p521_order);
-        if (err == MP_OKAY) {
-            sp_521_norm_21(ctx->k);
-            XMEMSET(&ctx->mont_inv_order_ctx, 0, sizeof(ctx->mont_inv_order_ctx));
-            ctx->state = 5;
-        }
+        sp_521_mont_mul_order_21(ctx->k, ctx->k, p521_rr_order);
+        sp_521_norm_21(ctx->k);
+        XMEMSET(&ctx->mont_inv_order_ctx, 0, sizeof(ctx->mont_inv_order_ctx));
+        ctx->state = 5;
         break;
     case 5: /* KINV */
         /* kInv = 1/k mod order */
@@ -47367,19 +47981,24 @@ int sp_ecc_sign_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         ctx->state = 7;
         break;
     case 7: /* R */
-        /* s = r * x + e */
-        sp_521_mul_21(ctx->x, ctx->x, ctx->r);
+        /* s = r * x + e
+         * x = (x * R^2 / R) * r / R = x * r mod order */
+        sp_521_mont_mul_order_21(ctx->x, ctx->x, p521_rr_order);
         ctx->state = 8;
         break;
     case 8: /* S1 */
-        err = sp_521_mod_21(ctx->x, ctx->x, p521_order);
-        if (err == MP_OKAY)
-            ctx->state = 9;
+        sp_521_mont_mul_order_21(ctx->x, ctx->x, ctx->r);
+        ctx->state = 9;
         break;
     case 9: /* S2 */
     {
         sp_digit carry;
         sp_int32 c;
+        sp_521_norm_21(ctx->x);
+        /* Montgomery reduction may leave x at or above the order. */
+        c = sp_521_cmp_21(ctx->x, p521_order);
+        sp_521_cond_sub_21(ctx->x, ctx->x, p521_order,
+            (sp_digit)0 - (sp_digit)(c >= 0));
         sp_521_norm_21(ctx->x);
         carry = sp_521_add_21(ctx->s, ctx->e, ctx->x);
         sp_521_cond_sub_21(ctx->s, ctx->s,
@@ -47392,6 +48011,11 @@ int sp_ecc_sign_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
 
         /* s = s * k^-1 mod order */
         sp_521_mont_mul_order_21(ctx->s, ctx->s, ctx->kInv);
+        sp_521_norm_21(ctx->s);
+        /* Montgomery reduction may leave s at or above the order. */
+        c = sp_521_cmp_21(ctx->s, p521_order);
+        sp_521_cond_sub_21(ctx->s, ctx->s, p521_order,
+            (sp_digit)0 - (sp_digit)(c >= 0));
         sp_521_norm_21(ctx->s);
 
         /* Check that signature is usable. */
