@@ -12780,3 +12780,45 @@ int test_dtls13_ch_legacy_non_dtls_major(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
+    defined(WOLFSSL_DTLS_CH_FRAG)
+/* wolfSSL_dtls13_allow_ch_frag() refuses a NULL ssl and a client-side ssl
+ * before it enables server-side CH fragmentation. The CH-frag handshakes
+ * only ever enable it on the server, so those two rejection paths were
+ * never exercised. Drive all three guard outcomes directly. A DTLS 1.3
+ * server needs full context setup (cookie secrets) before wolfSSL_new, so
+ * build the pair with the shared memio helper and skip the handshake. */
+int test_dtls13_allow_ch_frag_arg_checks(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+
+    /* cond0 true: a NULL ssl is refused before the side check. */
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(NULL, 1), WOLFSSL_FAILURE);
+    /* cond1 true: a client-side ssl may not enable server-side CH frag. */
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_c, 1), WOLFSSL_FAILURE);
+    /* cond0 false + cond1 false: the server-side ssl enables it. */
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+
+    return EXPECT_RESULT();
+}
+#else
+int test_dtls13_allow_ch_frag_arg_checks(void)
+{
+    return TEST_SKIPPED;
+}
+#endif
