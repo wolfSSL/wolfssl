@@ -12558,6 +12558,10 @@ int TLSX_CKS_Parse(WOLFSSL* ssl, byte* input, word16 length,
         return TLSX_HandleUnsupportedExtension(ssl);
     }
 
+    /* The server answers with the one entry it chose. */
+    if (!wolfSSL_is_server(ssl) && length != 1)
+        return BUFFER_ERROR;
+
     /* Validating the input. A well-formed CKS list carries at most one of each
      * valid specifier, so reject anything longer than WOLFSSL_MAX_CKS_SIGSPEC_SZ
      * to bound the peerSigSpec allocation below. */
