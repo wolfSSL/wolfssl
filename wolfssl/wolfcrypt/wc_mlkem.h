@@ -488,6 +488,9 @@ struct MlKemKey {
     sword16* a;
 #endif
 #endif
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    word32 fipsTainted; /* WC_FIPS_TAINT_* cause bits (types.h) */
+#endif
 };
 
 #ifndef WC_MLKEMKEY_TYPE_DEFINED

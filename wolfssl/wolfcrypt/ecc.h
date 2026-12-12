@@ -681,6 +681,9 @@ struct ecc_key {
     byte    dhuk_is_ccb;
 #endif
 #endif
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    word32 fipsTainted; /* WC_FIPS_TAINT_* cause bits (types.h) */
+#endif
 };
 
 #ifndef WOLFSSL_ECC_BLIND_K

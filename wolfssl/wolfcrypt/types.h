@@ -3127,4 +3127,30 @@ enum Max_ASN {
     #include <wolfssl/wolfcrypt/wc_compat.h>
 #endif
 
+
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+/* WC_FIPS_TAINT_* bit flags for the key objects' fipsTainted member: why
+ * the object's SSP is outside the approved envelope.  Causes only --
+ * provenance and exposure classes -- never an event log: a bit is set at
+ * non-approved establishment or by an enumerated exposure-class operation
+ * (one that may have compromised the SSP's secrecy), is consulted by the
+ * SSP-bearing service wrappers (which succeed with the WC_FIPS_NOT_APPROVED
+ * indication -- never a refusal), is never consulted by services whose own
+ * approval status does not depend on the SSP (verification, public-key
+ * export), and is cleared only at re-genesis (init, or key generation by an
+ * approved method).  Every new bit must name a provenance or exposure class
+ * with its own written justification. */
+#define WC_FIPS_TAINT_NONE     0x00000000U /* no recorded cause: the
+                                            * initializer, the cleared state,
+                                            * and the no-taint comparand */
+#define WC_FIPS_TAINT_GENESIS  0x00000001U /* established by a non-approved
+                                            * method (caller-supplied seed or
+                                            * randomness, sub-strength key
+                                            * admitted by override) */
+#define WC_FIPS_TAINT_EXPOSURE 0x00000002U /* secrecy possibly compromised by
+                                            * a caller-controlled secret
+                                            * intermediate (e.g. a staged
+                                            * ECDSA k) */
+#endif /* WC_FIPS_HAVE_TAINT_TRACKING */
+
 #endif /* WOLF_CRYPT_TYPES_H */
