@@ -12843,6 +12843,8 @@ static int _ecc_import_private_key_ex(const byte* priv, word32 privSz,
                                       ecc_key* key, int curve_id)
 {
     int ret;
+    word32 maxSz;
+
     if (key == NULL || priv == NULL) {
         return BAD_FUNC_ARG;
     }
@@ -12872,22 +12874,22 @@ static int _ecc_import_private_key_ex(const byte* priv, word32 privSz,
         key->type = ECC_PRIVATEKEY_ONLY;
     }
 
-    if (ret == 0) {
-        word32 maxSz = ecc_order_size(key->dp);
-    #if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
-        /* A CAAM black key carries its MAC after the scalar. */
-        maxSz += WC_CAAM_MAC_SZ;
-    #endif
-        /* RFC 5915 sec 3: the private key is ceiling(log2(n)/8) octets. */
-        if ((privSz == 0) || (privSz > maxSz)) {
-            ret = BAD_FUNC_ARG;
-        }
-    }
-
     if (ret != 0) {
         ecc_forcezero_k(key);
         key->type = 0;
         return ret;
+    }
+
+    maxSz = ecc_order_size(key->dp);
+#if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
+    /* A CAAM black key carries its MAC after the scalar. */
+    maxSz += WC_CAAM_MAC_SZ;
+#endif
+    /* RFC 5915 sec 3: the private key is ceiling(log2(n)/8) octets. A
+     * rejected scalar was never read, so an imported public key stays. */
+    if ((privSz == 0) || (privSz > maxSz)) {
+        key->type = (pub != NULL) ? ECC_PUBLICKEY : 0;
+        return BAD_FUNC_ARG;
     }
 
 #if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
