@@ -5634,6 +5634,271 @@ int test_wolfSSL_small_cert_verify_sig_error(void)
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    !defined(NO_ASN_TIME_CHECK) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS)
+
+#define TEST_CDE_CERT_BUF_SZ (2 * FOURK_BUF)
+
+/* SetupStoreCtxCallback() stores GetX509Error() under
+ * OPENSSL_COMPATIBLE_DEFAULTS. Other builds pass the error through. */
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+    #define TEST_CDE_DATE_E  WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED
+    #define TEST_CDE_EKU_E   WOLFSSL_X509_V_ERR_INVALID_PURPOSE
+#else
+    #define TEST_CDE_DATE_E  WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)
+    #define TEST_CDE_EKU_E   WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)
+#endif
+
+/* One expired chain CA scenario. */
+typedef struct test_cde_case {
+    int expired;
+    int badEku;
+    int useCb;
+    int waiveDate; /* callback accepts the date error */
+    int waiveEku;  /* callback accepts the key usage error */
+    int expectRet; /* expected handshake result */
+    int dateCalls; /* expected callbacks carrying the date error */
+    int ekuCalls;  /* expected callbacks carrying the key usage error */
+} test_cde_case;
+
+/* What the verify callback is to waive and what it was shown. */
+static struct {
+    int waiveDate;
+    int waiveEku;
+    int dateCalls;
+    int ekuCalls;
+    int dateDepth;
+    int dateAfterEku;
+    int okAtDepth1;
+} test_cde_cb_state;
+
+static int test_cde_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
+{
+    if (store->error == TEST_CDE_DATE_E) {
+        test_cde_cb_state.dateCalls++;
+        test_cde_cb_state.dateDepth = store->error_depth;
+        test_cde_cb_state.dateAfterEku = (test_cde_cb_state.ekuCalls > 0);
+        return test_cde_cb_state.waiveDate;
+    }
+    if (store->error == TEST_CDE_EKU_E) {
+        test_cde_cb_state.ekuCalls++;
+        return test_cde_cb_state.waiveEku;
+    }
+    if (preverify == 1 && store->error_depth == 1)
+        test_cde_cb_state.okAtDepth1++;
+    return preverify;
+}
+
+#undef TEST_CDE_DATE_E
+#undef TEST_CDE_EKU_E
+
+/* Build a certificate signed by the given issuer. Returns the DER length, or
+ * < 0 on failure. */
+static int test_cde_gen_cert(byte* out, int outMax, RsaKey* subjKey,
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng,
+    const char* cn, int isCA, int expired, const char* eku)
+{
+    static const byte notBefore[] = { ASN_UTC_TIME, 13,
+        '1', '9', '0', '1', '0', '1', '0', '0', '0', '0', '0', '0', 'Z' };
+    static const byte notAfter[]  = { ASN_UTC_TIME, 13,
+        '2', '0', '0', '1', '0', '1', '0', '0', '0', '0', '0', '0', 'Z' };
+    Cert cert;
+    int  ret = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = isCA;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (expired) {
+        XMEMCPY(cert.beforeDate, notBefore, sizeof(notBefore));
+        cert.beforeDateSz = (int)sizeof(notBefore);
+        XMEMCPY(cert.afterDate, notAfter, sizeof(notAfter));
+        cert.afterDateSz = (int)sizeof(notAfter);
+    }
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, subjKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetAuthKeyIdFromCert(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert, isCA ?
+            "keyCertSign,cRLSign" : "digitalSignature,keyEncipherment") != 0)
+        ret = -1;
+    if (ret == 0 && eku != NULL && wc_SetExtKeyUsage(&cert, eku) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, subjKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            issuerKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+
+/* Build the chain root => intermediate => leaf for one scenario and verify. */
+static int test_cde_case_run(byte* chainDer, byte* interDer, RsaKey* caKey,
+    RsaKey* interKey, RsaKey* leafKey, WC_RNG* rng, const test_cde_case* tc)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int interSz = 0;
+    int leafSz = 0;
+    int hsRet = -1;
+
+    ExpectIntGT((interSz = test_cde_gen_cert(interDer, TEST_CDE_CERT_BUF_SZ,
+        interKey, ca_cert_der_2048, (int)sizeof_ca_cert_der_2048, caKey, rng,
+        "Date Chain CA", 1, tc->expired,
+        tc->badEku ? "emailProtection" : NULL)), 0);
+    /* The leaf comes first in the chain the server sends. */
+    ExpectIntGT((leafSz = test_cde_gen_cert(chainDer, TEST_CDE_CERT_BUF_SZ,
+        leafKey, interDer, interSz, interKey, rng, "Date Chain Leaf", 0, 0,
+        "serverAuth")), 0);
+    ExpectIntLE(leafSz + interSz, 2 * TEST_CDE_CERT_BUF_SZ);
+    if (EXPECT_SUCCESS())
+        XMEMCPY(chainDer + leafSz, interDer, (size_t)interSz);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup_ex(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method,
+        (byte*)ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+        chainDer, leafSz + interSz,
+        (byte*)client_key_der_2048, (int)sizeof_client_key_der_2048), 0);
+
+    XMEMSET(&test_cde_cb_state, 0, sizeof(test_cde_cb_state));
+    test_cde_cb_state.waiveDate = tc->waiveDate;
+    test_cde_cb_state.waiveEku = tc->waiveEku;
+    test_cde_cb_state.dateDepth = -1;
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER,
+        tc->useCb ? test_cde_cb : NULL);
+
+    if (EXPECT_SUCCESS()) {
+        if (test_memio_do_handshake(ssl_c, ssl_s, 10, NULL) == 0)
+            hsRet = 0;
+        else
+            hsRet = wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR);
+    }
+    ExpectIntEQ(hsRet, tc->expectRet);
+    ExpectIntEQ(test_cde_cb_state.dateCalls, tc->dateCalls);
+    ExpectIntEQ(test_cde_cb_state.ekuCalls, tc->ekuCalls);
+    if (tc->dateCalls > 0) {
+        ExpectIntEQ(test_cde_cb_state.dateDepth, 1);
+        ExpectIntEQ(test_cde_cb_state.dateAfterEku, tc->ekuCalls > 0);
+    }
+    if (tc->expired)
+        ExpectIntEQ(test_cde_cb_state.okAtDepth1, 0);
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    if (tc->expired && !tc->badEku && tc->useCb) {
+        ExpectIntEQ(wolfSSL_get_verify_result(ssl_c),
+            WOLFSSL_X509_V_ERR_CERT_HAS_EXPIRED);
+    }
+    if (!tc->expired) {
+        /* A waived key usage error on a chain CA is still the first error
+         * recorded. */
+        ExpectIntEQ(wolfSSL_get_verify_result(ssl_c), tc->badEku ?
+            WOLFSSL_X509_V_ERR_INVALID_PURPOSE : WOLFSSL_X509_V_OK);
+    }
+#endif
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_c);
+
+    return EXPECT_RESULT();
+}
+#endif /* chain CA date error dependencies */
+
+/* Test that a date error on a chain CA is reported to the verify callback on
+ * its own, after the CA's other checks have run.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_chain_ca_date_error(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
+    !defined(NO_ASN_TIME_CHECK) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS)
+    static const test_cde_case cases[] = {
+        /* A chain with nothing wrong verifies. */
+        { 0, 0, 1, 0, 0, 0, 0, 0 },
+        /* An expired CA is refused without a callback. */
+        { 1, 0, 0, 0, 0, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E), 0, 0 },
+        /* The callback is shown the date error and may refuse it. */
+        { 1, 0, 1, 0, 0, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E), 1, 0 },
+        /* Or waive it, when nothing else is wrong with the CA. */
+        { 1, 0, 1, 1, 0, 0, 1, 0 },
+        /* Edge case callback waving errors. */
+        { 1, 1, 1, 1, 0, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E), 0, 1 },
+        { 1, 1, 1, 0, 1, WC_NO_ERR_TRACE(ASN_AFTER_DATE_E), 1, 1 },
+        { 1, 1, 1, 1, 1, 0, 1, 1 },
+        { 0, 1, 1, 0, 1, 0, 0, 1 },
+    };
+    byte* chainDer = NULL;
+    byte* interDer = NULL;
+    WC_RNG rng;
+    RsaKey caKey;
+    RsaKey interKey;
+    RsaKey leafKey;
+    int rngInit = 0;
+    int caInit = 0;
+    int interInit = 0;
+    int leafInit = 0;
+    word32 idx;
+    size_t i;
+
+    ExpectNotNull(chainDer = (byte*)XMALLOC(2 * TEST_CDE_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(interDer = (byte*)XMALLOC(TEST_CDE_CERT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectIntEQ(wc_InitRsaKey(&caKey, NULL), 0);
+    if (EXPECT_SUCCESS()) caInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(ca_key_der_2048, &idx, &caKey,
+        (word32)sizeof_ca_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&interKey, NULL), 0);
+    if (EXPECT_SUCCESS()) interInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &interKey,
+        (word32)sizeof_server_key_der_2048), 0);
+    ExpectIntEQ(wc_InitRsaKey(&leafKey, NULL), 0);
+    if (EXPECT_SUCCESS()) leafInit = 1;
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, &leafKey,
+        (word32)sizeof_client_key_der_2048), 0);
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_cde_case_run(chainDer, interDer, &caKey, &interKey,
+            &leafKey, &rng, &cases[i]), TEST_SUCCESS);
+    }
+
+    if (rngInit)   wc_FreeRng(&rng);
+    if (caInit)    wc_FreeRsaKey(&caKey);
+    if (interInit) wc_FreeRsaKey(&interKey);
+    if (leafInit)  wc_FreeRsaKey(&leafKey);
+    XFREE(interDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(chainDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
     defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
     defined(WOLFSSL_ALT_NAMES) && defined(USE_CERT_BUFFERS_2048) && \
     defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
