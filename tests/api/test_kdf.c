@@ -226,6 +226,14 @@ int test_wc_KdfDecisionCoverage(void)
         ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_ex(okm, sizeof(okm), prk,
             sizeof(prk), big, 50, big, 50, big, 50, WC_SHA256, HEAP_HINT,
             INVALID_DEVID), WC_NO_ERR_TRACE(BUFFER_E));
+        /* A length that would wrap the sum, and a NULL label with a length. */
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_ex(okm, sizeof(okm), prk,
+            sizeof(prk), big, WOLFSSL_MAX_32BIT - 3, NULL, 0, NULL, 0,
+            WC_SHA256, HEAP_HINT, INVALID_DEVID),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_ex(okm, sizeof(okm), prk,
+            sizeof(prk), big, 6, NULL, 5, NULL, 0, WC_SHA256, HEAP_HINT,
+            INVALID_DEVID), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
 #endif /* HAVE_HKDF && !NO_HMAC && !NO_SHA256 */
 
@@ -266,6 +274,13 @@ int test_wc_KdfDecisionCoverage(void)
         ExpectIntEQ(wc_SSH_KDF(WC_SHA, 'A', key, sizeof(key), k, sizeof(k),
             h, sizeof(h), sessionId, 0),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+        /* kSz plus the mpint pad byte must fit the uint32 length field. */
+        k[0] = 0x80;
+        ExpectIntEQ(wc_SSH_KDF(WC_SHA, 'A', key, sizeof(key), k,
+            WOLFSSL_MAX_32BIT, h, sizeof(h), sessionId, sizeof(sessionId)),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        k[0] = 0x01;
 
         /* wc_HmacSizeByType() itself rejects the hashId (ret <= 0),
          * independent of _HashInit()'s own switch below. */
