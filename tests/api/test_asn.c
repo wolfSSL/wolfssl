@@ -8565,3 +8565,146 @@ int test_wc_SignCert_hash_devId(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    defined(HAVE_ECC) && !defined(NO_CERTS) && !defined(NO_ASN_TIME) && \
+    !defined(NO_SHA256)
+#define TEST_CA_SELF_SIGNED
+
+#define TEST_CA_AKID_NONE    0
+#define TEST_CA_AKID_KEYID   1
+#define TEST_CA_AKID_ISSUER  2
+
+/* Build a CA named "SelfIssuedCA" signed by signKey, with the subject key
+ * subjKey, Key Usage ku and the AKID form akid. Returns the DER size. */
+static int test_asn_make_self_issued_ca(WC_RNG* rng, ecc_key* signKey,
+    ecc_key* subjKey, word16 ku, int akid, byte* der, word32 derSz)
+{
+#ifdef WOLFSSL_AKID_NAME
+    /* AuthorityKeyIdentifier with only authorityCertIssuer (a dNSName) and
+     * authorityCertSerialNumber 1. */
+    static const byte akidIssuerSerial[] = {
+        0x30, 0x0b, 0xa1, 0x06, 0x82, 0x04, 'r', 'o', 'o', 't',
+        0x82, 0x01, 0x01
+    };
+#endif
+    static const byte keyId[] = { 0x01, 0x02, 0x03, 0x04 };
+    Cert cert;
+    int ret;
+
+    ret = wc_InitCert(&cert);
+    if (ret == 0) {
+        (void)XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE);
+        (void)XSTRNCPY(cert.subject.commonName, "SelfIssuedCA",
+            CTC_NAME_SIZE);
+        XMEMCPY(&cert.issuer, &cert.subject, sizeof(cert.issuer));
+        cert.selfSigned = 0;
+        cert.isCA = 1;
+        cert.sigType = CTC_SHA256wECDSA;
+        cert.keyUsage = ku;
+        if (akid == TEST_CA_AKID_KEYID) {
+            XMEMCPY(cert.akid, keyId, sizeof(keyId));
+            cert.akidSz = (int)sizeof(keyId);
+        }
+    #ifdef WOLFSSL_AKID_NAME
+        else if (akid == TEST_CA_AKID_ISSUER) {
+            XMEMCPY(cert.akid, akidIssuerSerial, sizeof(akidIssuerSerial));
+            cert.akidSz = (int)sizeof(akidIssuerSerial);
+            cert.rawAkid = 1;
+        }
+    #endif
+        ret = wc_MakeCert(&cert, der, derSz, NULL, subjKey, rng);
+    }
+    if (ret >= 0) {
+        ret = wc_SignCert(cert.bodySz, cert.sigType, der, derSz, NULL,
+            signKey, rng);
+    }
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+
+    return ret;
+}
+
+/* Parse der as a trusted CA and return its selfSigned flag, or -1. */
+static int test_asn_ca_self_signed(const byte* der, int derSz)
+{
+    DecodedCert dc;
+    int ret;
+
+    wc_InitDecodedCert(&dc, der, (word32)derSz, NULL);
+    ret = wc_ParseCert(&dc, CA_TYPE, NO_VERIFY, NULL);
+    if (ret == 0) {
+        ret = dc.selfSigned ? 1 : 0;
+    }
+    else {
+        ret = -1;
+    }
+    wc_FreeDecodedCert(&dc);
+
+    return ret;
+}
+#endif /* TEST_CA_SELF_SIGNED */
+
+/* selfSigned of a self-issued CA parsed as trusted. A key-rollover CA (signed
+ * by another key) is self signed only when WOLFSSL_CA_NO_SELF_SIG_VERIFY is
+ * defined, it has no AKID extension at all, and Key Usage allows
+ * keyCertSign. */
+int test_wc_ParseCert_CaSelfSigned(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CA_SELF_SIGNED
+    const word16 caKu = KEYUSE_KEY_CERT_SIGN | KEYUSE_CRL_SIGN;
+    WC_RNG rng;
+    ecc_key rKey;
+    ecc_key kKey;
+    byte der[1024];
+    int derSz = 0;
+#ifdef WOLFSSL_CA_NO_SELF_SIG_VERIFY
+    const int noAkidRollover = 1;
+#else
+    const int noAkidRollover = 0;
+#endif
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&rKey, 0, sizeof(rKey));
+    XMEMSET(&kKey, 0, sizeof(kKey));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&rKey), 0);
+    ExpectIntEQ(wc_ecc_init(&kKey), 0);
+    ExpectIntEQ(wc_ecc_make_key(&rng, 32, &rKey), 0);
+    ExpectIntEQ(wc_ecc_make_key(&rng, 32, &kKey), 0);
+
+    /* Signed by its own key: self signed either way. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &kKey, &kKey,
+        caKu, TEST_CA_AKID_NONE, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 1);
+
+    /* Key rollover, no AKID. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        caKu, TEST_CA_AKID_NONE, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), noAkidRollover);
+
+    /* Key rollover, no AKID, Key Usage without keyCertSign. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        KEYUSE_DIGITAL_SIG, TEST_CA_AKID_NONE, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 0);
+
+    /* Key rollover, AKID with a keyIdentifier. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        caKu, TEST_CA_AKID_KEYID, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 0);
+
+#ifdef WOLFSSL_AKID_NAME
+    /* Key rollover, AKID with only issuer and serial number. */
+    ExpectIntGT(derSz = test_asn_make_self_issued_ca(&rng, &rKey, &kKey,
+        caKu, TEST_CA_AKID_ISSUER, der, (word32)sizeof(der)), 0);
+    ExpectIntEQ(test_asn_ca_self_signed(der, derSz), 0);
+#endif
+
+    wc_ecc_free(&kKey);
+    wc_ecc_free(&rKey);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}

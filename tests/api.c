@@ -32042,8 +32042,19 @@ static int test_NameConstraints_RolloverCa(void)
 
         ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafIn, leafInSz,
             WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafOut, leafOutSz,
-            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+    #ifdef WOLFSSL_CA_NO_SELF_SIG_VERIFY
+        /* K without an AKID is taken as self signed and ends the walk. */
+        if (!withAkid) {
+            ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafOut,
+                leafOutSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
+        else
+    #endif
+        {
+            ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafOut,
+                leafOutSz, WOLFSSL_FILETYPE_ASN1),
+                WC_NO_ERR_TRACE(ASN_NAME_INVALID_E));
+        }
 
         wolfSSL_CertManagerFree(cm);
         cm = NULL;
