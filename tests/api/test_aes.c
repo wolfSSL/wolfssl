@@ -3524,6 +3524,13 @@ int test_wc_AesGcmEncryptDecrypt(void)
             iv, 0, resultT, sizeof(resultT), a, sizeof(a)),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     #endif
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* NULL AAD with a length. */
+    ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, sizeof(enc)/sizeof(byte), iv,
+        sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), NULL, sizeof(a)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 #endif /* HAVE_AES_DECRYPT */
 
     wc_AesFree(&aes);
@@ -6489,6 +6496,14 @@ int test_wc_AesXtsEncryptDecrypt(void)
         tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_AesXtsEncrypt(&aes, enc, NULL, sizeof(vector), tweak,
         tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* The tweak must be present and exactly one block. */
+    ExpectIntEQ(wc_AesXtsEncrypt(&aes, enc, vector, sizeof(vector), NULL,
+        tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_AesXtsEncrypt(&aes, enc, vector, sizeof(vector), vector,
+        tweakLen + 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesXtsFree(&aes);
     /* END wc_AesXtsEncrypt */
 
@@ -6501,6 +6516,11 @@ int test_wc_AesXtsEncryptDecrypt(void)
         tweak, tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_AesXtsDecrypt(&aes, dec, NULL, sizeof(enc)/sizeof(byte),
         tweak, tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    ExpectIntEQ(wc_AesXtsDecrypt(&aes, dec, enc, sizeof(enc)/sizeof(byte),
+        NULL, tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesXtsFree(&aes);
 #endif /* HAVE_AES_DECRYPT */
 #endif
