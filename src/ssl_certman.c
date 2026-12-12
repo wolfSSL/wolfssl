@@ -321,10 +321,13 @@ static WC_INLINE int wolfssl_cm_get_certs_der(WOLFSSL_CERT_MANAGER* cm,
     for (row = 0; row < CA_TABLE_SIZE; row++) {
         /* Get signer information of CAs in a row. */
         signers = cm->caTable[row];
-        /* Count each signer in row that has a DER certificate buffer. */
+        /* Count each signer in row that has a DER certificate buffer. A side
+         * limit can't go with a copy, so a limited CA is not given out. */
         while ((signers != NULL) && (signers->derCert != NULL) &&
                 (signers->derCert->buffer != NULL)) {
-            ++numCerts;
+            if (SIGNER_NO_SIDES(signers) == 0) {
+                ++numCerts;
+            }
             signers = signers->next;
         }
     }
@@ -355,9 +358,15 @@ static WC_INLINE int wolfssl_cm_get_certs_der(WOLFSSL_CERT_MANAGER* cm,
         signers = cm->caTable[row];
         /* Copy each DER certificate buffer of signers in a row. */
         while ((signers != NULL) && (signers->derCert != NULL) &&
-                (signers->derCert->buffer != NULL)) {
+                (signers->derCert->buffer != NULL) && (i < numCerts)) {
+            int ret;
+
+            if (SIGNER_NO_SIDES(signers) != 0) {
+                signers = signers->next;
+                continue;
+            }
             /* Allocate memory to hold DER certificate buffer. */
-            int ret = AllocDer(&certBuffers[i], signers->derCert->length,
+            ret = AllocDer(&certBuffers[i], signers->derCert->length,
                 CA_TYPE, cm->heap);
             if (ret < 0) {
                 err = 1;
@@ -897,7 +906,8 @@ static int cm_verify_err_overridable(int err)
  *          the wolfSSL build.
  */
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
-    Signer* extraCa, long sz, int format, int prev_err, int* crlErr)
+    Signer* extraCa, long sz, int format, int prev_err, int* crlErr,
+    byte caSide)
 {
     int ret = 0;
     int crlRet = 0;
@@ -945,6 +955,11 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     if (ret == 0) {
         /* Create a decoded certificate with DER buffer. */
         InitDecodedCert(cert, buff, (word32)sz, cm->heap);
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        cert->sysCaSide = caSide;
+    #else
+        (void)caSide;
+    #endif
 
         /* Parse DER into decoded certificate fields and verify signature
          * against a known CA. */
@@ -1091,7 +1106,7 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL, 0);
     }
 
     return ret;
@@ -1250,7 +1265,7 @@ int wolfSSL_CertManagerLoadCA(WOLFSSL_CERT_MANAGER* cm, const char* file,
 #if defined(PERSIST_CERT_CACHE)
 
 /* Version of layout of cache of CA certificates. */
-#define WOLFSSL_CACHE_CERT_VERSION 1
+#define WOLFSSL_CACHE_CERT_VERSION 3
 
 /* CA certificates cache information. */
 typedef struct {
@@ -1284,7 +1299,8 @@ typedef struct {
 static WC_INLINE int cm_get_signer_memory(Signer* signer)
 {
     int sz = sizeof(signer->pubKeySize) + sizeof(signer->keyOID)
-           + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash);
+           + sizeof(signer->nameLen)    + sizeof(signer->subjectNameHash)
+           + 1;   /* Side limit. */
 
 #if !defined(NO_SKID)
         sz += (int)sizeof(signer->subjectKeyIdHash);
@@ -1408,7 +1424,8 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
         byte*   publicKey;
         byte*   start = current + idx;  /* for end checks on this signer */
         int     minSz = sizeof(signer->pubKeySize) + sizeof(signer->keyOID) +
-                      sizeof(signer->nameLen) + sizeof(signer->subjectNameHash);
+                      sizeof(signer->nameLen) +
+                      sizeof(signer->subjectNameHash) + 1;
         #ifndef NO_SKID
                 minSz += (int)sizeof(signer->subjectKeyIdHash);
         #endif
@@ -1490,6 +1507,20 @@ static WC_INLINE int cm_restore_cert_row(WOLFSSL_CERT_MANAGER* cm,
             idx += SIGNER_DIGEST_SIZE;
         #endif
 
+            /* Copy in the sides that may not anchor to it. */
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            WOLFSSL_ATOMIC_STORE(signer->sysCaNoSides,
+                (unsigned int)(current[idx] & WOLFSSL_CA_ALL_SIDES));
+        #else
+            if (current[idx] != 0) {
+                WOLFSSL_MSG("Side limit of a cached CA not supported");
+                ret = CACHE_MATCH_ERROR;
+            }
+        #endif
+            idx++;
+        }
+
+        if (ret == 0) {
             /* Make next Signer the head of the row. */
             signer->next = cm->caTable[row];
             /* Add Signer to start of row. */
@@ -1561,6 +1592,10 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
         XMEMCPY(current + added, list->subjectKeyIdHash,SIGNER_DIGEST_SIZE);
         added += SIGNER_DIGEST_SIZE;
     #endif
+
+        /* Sides that may not anchor to it. */
+        current[added] = SIGNER_NO_SIDES(list);
+        added++;
 
         /* Next certificate in row. */
         list = list->next;
@@ -3219,6 +3254,100 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
    don't allow chain ones to be added w/o isCA extension */
 int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 {
+    return wolfSSL_local_AddCA_ex(cm, pDer, type, verify, 0);
+}
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+/* Find the signer of the same name and key as a CA certificate.
+ *
+ * Assumes we have locked CA table.
+ *
+ * @param [in] cm    Certificate manager.
+ * @param [in] cert  Decoded certificate of the CA.
+ * @return  Signer, or NULL when the CA is not in the table.
+ */
+static Signer* cm_find_same_ca(WOLFSSL_CERT_MANAGER* cm,
+    const DecodedCert* cert)
+{
+    Signer* s;
+    const byte* hash;
+
+#ifndef NO_SKID
+    hash = cert->extSubjKeyId;
+#else
+    hash = cert->subjectHash;
+#endif
+    for (s = cm->caTable[HashSigner(hash)]; s != NULL; s = s->next) {
+        if ((XMEMCMP(s->subjectNameHash, cert->subjectHash,
+                SIGNER_DIGEST_SIZE) == 0) && (s->publicKey != NULL) &&
+                (s->pubKeySize == cert->pubKeySize) &&
+                (XMEMCMP(s->publicKey, cert->publicKey,
+                cert->pubKeySize) == 0)) {
+            break;
+        }
+    }
+
+    return s;
+}
+
+/* Get the sides that may not anchor to an existing CA.
+ *
+ * @param [in] cm    Certificate manager.
+ * @param [in] cert  Decoded certificate of the CA.
+ * @return  Sides as WOLFSSL_CA_*_SIDE bits. 0 for none or no such CA.
+ */
+byte wolfSSL_local_CertManagerCaNoSides(WOLFSSL_CERT_MANAGER* cm,
+    const DecodedCert* cert)
+{
+    byte ret = 0;
+    Signer* s;
+
+    if ((cm != NULL) && (cert != NULL) && (cert->publicKey != NULL) &&
+            (wc_LockMutex(&cm->caLock) == 0)) {
+        s = cm_find_same_ca(cm, cert);
+        ret = SIGNER_NO_SIDES(s);
+        wc_UnLockMutex(&cm->caLock);
+    }
+
+    return ret;
+}
+
+/* Keep only the sides both an existing CA and a new trust of it deny.
+ *
+ * @param [in] cm       Certificate manager.
+ * @param [in] cert     Decoded certificate of the CA.
+ * @param [in] noSides  Sides the new trust denies, as WOLFSSL_CA_*_SIDE bits.
+ */
+void wolfSSL_local_CertManagerLiftCaSides(WOLFSSL_CERT_MANAGER* cm,
+    const DecodedCert* cert, byte noSides)
+{
+    Signer* s;
+
+    if ((cm != NULL) && (cert != NULL) && (cert->publicKey != NULL) &&
+            (wc_LockMutex(&cm->caLock) == 0)) {
+        s = cm_find_same_ca(cm, cert);
+        if (s != NULL) {
+            WOLFSSL_ATOMIC_STORE(s->sysCaNoSides,
+                (unsigned int)(SIGNER_NO_SIDES(s) & noSides));
+        }
+        wc_UnLockMutex(&cm->caLock);
+    }
+}
+#endif
+
+/* Add a CA that connections of some sides may not use as a trust anchor.
+ *
+ * @param [in] cm       Certificate manager.
+ * @param [in] pDer     DER encoding of the CA certificate. Freed.
+ * @param [in] type     Type of CA: WOLFSSL_USER_CA, WOLFSSL_CHAIN_CA, ...
+ * @param [in] verify   Whether to verify the certificate.
+ * @param [in] noSides  Sides, as WOLFSSL_CA_*_SIDE bits, that may not use it.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  Negative on failure.
+ */
+int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
+    int type, int verify, byte noSides)
+{
     int         ret = 0;
     Signer*     signer = NULL;
     word32      row = 0;
@@ -3409,6 +3538,13 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
 #endif
     else if (ret == 0 && AlreadySigner(cm, subjectHash)) {
         WOLFSSL_MSG("\tAlready have this CA, not adding again");
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        /* Trusting it again lifts the sides a load before denied. For a chain
+         * CA the caller decides, as its stapled status may still be unknown. */
+        if (type == WOLFSSL_USER_CA) {
+            wolfSSL_local_CertManagerLiftCaSides(cm, cert, noSides);
+        }
+    #endif
         (void)ret;
     }
     else if (ret == 0) {
@@ -3419,6 +3555,12 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     }
     if (ret == 0 && signer != NULL) {
         ret = FillSigner(signer, cert, type, der);
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        WOLFSSL_ATOMIC_STORE(signer->sysCaNoSides,
+            (unsigned int)(noSides & WOLFSSL_CA_ALL_SIDES));
+    #else
+        (void)noSides;
+    #endif
 
         if (ret == 0){
         #ifndef NO_SKID
@@ -3474,7 +3616,7 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
     FreeDer(pDer);
     WOLFSSL_MSG("\t\tOK Freeing der CA");
 
-    WOLFSSL_LEAVE("AddCA", ret);
+    WOLFSSL_LEAVE("wolfSSL_local_AddCA_ex", ret);
 
     return ret == 0 ? WOLFSSL_SUCCESS : ret;
 }

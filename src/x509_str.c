@@ -121,22 +121,34 @@ static int x509ParseCertCM(DecodedCert* cert, const byte* der, word32 derSz,
     return ParseCertRelative(cert, CERT_TYPE, 0, cm, NULL);
 }
 
+#ifdef WOLFSSL_SYS_CA_CERTS
+    #define X509STORE_CA_SIDE(ctx)  ((ctx)->sysCaSide)
+#else
+    #define X509STORE_CA_SIDE(ctx)  0
+#endif
+
 /**
  * Find the issuing cert of the input cert. On a self-signed cert, which the
  * CertManager resolves to itself, no issuer is returned.
  * @param issuer The issuer x509 struct is returned here
  * @param cm     The cert manager that is queried for the issuer
  * @param x      This cert's issuer will be queried in cm
+ * @param side   WOLFSSL_CA_* side asking, 0 for none. A CA that system trust
+ *               limits for it is not its issuer.
  * @return       WOLFSSL_SUCCESS on success
  *               WOLFSSL_FAILURE when no issuer is found
  *               WOLFSSL_FATAL_ERROR on a decoding or allocation error
  */
 static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
-        WOLFSSL_X509 *x)
+        WOLFSSL_X509 *x, byte side)
 {
     int ret = WOLFSSL_SUCCESS;
     Signer* ca = NULL;
     WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+
+#ifndef WOLFSSL_SYS_CA_CERTS
+    (void)side;
+#endif
 
     if (cm == NULL || x == NULL || x->derCert == NULL) {
         WOLFSSL_MSG("No cert DER buffer or NULL cm. Defining "
@@ -170,6 +182,13 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
                       cert->pubKeySize) == 0))) {
             ca = NULL;
         }
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        /* As in ParseCertRelative(), the side asking may not use this CA. */
+        if ((ca != NULL) && ((SIGNER_NO_SIDES(ca) &
+                ((side != 0) ? side : WOLFSSL_CA_NO_SIDE)) != 0)) {
+            ca = NULL;
+        }
+    #endif
     }
     FreeDecodedCert(cert);
 
@@ -255,6 +274,9 @@ int wolfSSL_X509_STORE_CTX_init(WOLFSSL_X509_STORE_CTX* ctx,
 #endif
         ctx->peerCertDepth = 0;
         ctx->extraCa = NULL;
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        ctx->sysCaSide = 0;
+    #endif
         if (ctx->chain != NULL) {
             wolfSSL_sk_X509_pop_free(ctx->chain, NULL);
             ctx->chain = NULL;
@@ -729,7 +751,13 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet,
+                #ifdef WOLFSSL_SYS_CA_CERTS
+                    ctx->sysCaSide
+                #else
+                    0
+                #endif
+                    );
         /* Unless the CertManager found no signer, check that the issuer the
          * path continues with signed the cert, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one
@@ -1173,6 +1201,79 @@ static int X509StoreCertPartialChainEnabled(WOLFSSL_X509_STORE_CTX* ctx)
     return 0;
 }
 
+#ifdef WOLFSSL_SYS_CA_CERTS
+/* Make a signer, for one link only, of an untrusted intermediate whose copy in
+ * the manager this verifier may not use. Its limit came from another path; this
+ * one is checked when the intermediate is verified up to its own anchor.
+ *
+ * A CA from the caller's trusted stack gets one too, even when self-issued.
+ *
+ * @param [in]  ctx     X509 store context.
+ * @param [in]  issuer  Untrusted intermediate, or the caller's anchor.
+ * @param [in]  anchor  Whether issuer is in the caller's trusted stack.
+ * @param [out] out     Signer to free. NULL when the manager's copy is usable.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Other negative value when the intermediate cannot be decoded.
+ */
+static int X509StoreMakePathSigner(WOLFSSL_X509_STORE_CTX* ctx,
+        WOLFSSL_X509* issuer, int anchor, Signer** out)
+{
+    int ret = 0;
+    byte side = ctx->sysCaSide;
+    DerBuffer* der = NULL;
+    Signer* s = NULL;
+    WC_DECLARE_VAR(cert, DecodedCert, 1, ctx->heap);
+
+    *out = NULL;
+    if (side == 0) {
+        side = WOLFSSL_CA_NO_SIDE;
+    }
+
+    WC_ALLOC_VAR_EX(cert, DecodedCert, 1, ctx->heap, DYNAMIC_TYPE_DCERT,
+        return MEMORY_E);
+    InitDecodedCert(cert, issuer->derCert->buffer, issuer->derCert->length,
+        ctx->heap);
+    /* Stores the key and name, which a signer takes over. */
+    ret = ParseCertEx(cert, CA_TYPE, NO_VERIFY, ctx->store->cm, NULL);
+#ifndef ALLOW_INVALID_CERTSIGN
+    /* Not a signer for AddCA() either. */
+    if ((ret == 0) && cert->isCA && cert->extKeyUsageSet &&
+            ((cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) == 0)) {
+        ret = NOT_CA_ERROR;
+    }
+#endif
+    if ((ret == 0) && (anchor || !cert->selfIssued) &&
+            ((wolfSSL_local_CertManagerCaNoSides(ctx->store->cm, cert) &
+                side) != 0)) {
+        ret = AllocDer(&der, issuer->derCert->length, CA_TYPE, ctx->heap);
+        if (ret == 0) {
+            XMEMCPY(der->buffer, issuer->derCert->buffer,
+                issuer->derCert->length);
+            s = MakeSigner(ctx->heap);
+            if (s == NULL) {
+                ret = MEMORY_E;
+            }
+        }
+        if (ret == 0) {
+            ret = FillSigner(s, cert, WOLFSSL_TEMP_CA, der);
+        }
+        if (ret == 0) {
+            *out = s;
+            s = NULL;
+        }
+    }
+
+    if (s != NULL) {
+        FreeSigner(s, ctx->heap);
+    }
+    FreeDer(&der);
+    FreeDecodedCert(cert);
+    WC_FREE_VAR_EX(cert, ctx->heap, DYNAMIC_TYPE_DCERT);
+    return ret;
+}
+#endif
+
 /* Verifies certificate chain using WOLFSSL_X509_STORE_CTX
  * returns 1 on success or <= 0 on failure.
  */
@@ -1191,6 +1292,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     WOLF_STACK_OF(WOLFSSL_X509)* failedCerts = NULL;
     WOLF_STACK_OF(WOLFSSL_X509)* origTrustedSk = NULL;
     WOLFSSL_X509_STORE_CTX_verify_cb verifyCb;
+#ifdef WOLFSSL_SYS_CA_CERTS
+    Signer* pathSigner = NULL;
+#endif
     WOLFSSL_ENTER("wolfSSL_X509_verify_cert");
 
     if (ctx == NULL || ctx->store == NULL || ctx->store->cm == NULL
@@ -1351,9 +1455,29 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     &depth, origDepth);
                 continue;
             }
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            /* The manager keeps the copy it holds, which may be limited. */
+            if ((X509StoreMakePathSigner(ctx, issuer,
+                    (ctx->setTrustedSk != NULL) &&
+                    X509StoreCertIsTrusted(ctx, issuer, origTrustedSk),
+                    &pathSigner) == 0) && (pathSigner != NULL)) {
+                pathSigner->next = ctx->extraCa;
+                ctx->extraCa = pathSigner;
+            }
+        #endif
             /* With a trusted stack, issuer was only picked if it signed the
              * cert, so no issuer check is needed here. */
             ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, verifyCb);
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            if (pathSigner != NULL) {
+                if (ctx->extraCa == pathSigner) {
+                    ctx->extraCa = pathSigner->next;
+                }
+                pathSigner->next = NULL;
+                FreeSigner(pathSigner, ctx->heap);
+                pathSigner = NULL;
+            }
+        #endif
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
                  * looking for another issuer: the decision is the
@@ -1407,7 +1531,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             else {
     #ifdef WOLFSSL_SIGNER_DER_CERT
                 if (x509GetIssuerFromCM(&issuer, ctx->store->cm,
-                        ctx->current_cert) ==
+                        ctx->current_cert, X509STORE_CA_SIDE(ctx)) ==
                         WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) {
                     ret = WOLFSSL_FATAL_ERROR;
                     goto exit;
@@ -2122,7 +2246,8 @@ int wolfSSL_X509_STORE_CTX_get1_issuer(WOLFSSL_X509 **issuer,
     }
 
 #ifdef WOLFSSL_SIGNER_DER_CERT
-    ret = x509GetIssuerFromCM(issuer, ctx->store->cm, x);
+    ret = x509GetIssuerFromCM(issuer, ctx->store->cm, x,
+        X509STORE_CA_SIDE(ctx));
 #else
     ret = X509StoreGetIssuerEx(issuer, ctx->store->trusted, x);
     if ((ret == WOLFSSL_SUCCESS) && (*issuer != NULL)) {

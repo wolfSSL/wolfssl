@@ -18283,6 +18283,9 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
     store->peerCertDepth = args->certIdx;
     /* An X509_verify_cert() from the callback resolves the chain as we do. */
     store->extraCa = (ssl != NULL) ? ssl->waivedCAs : NULL;
+#ifdef WOLFSSL_SYS_CA_CERTS
+    store->sysCaSide = (ssl != NULL) ? WOLFSSL_CA_SIDE(ssl->options.side) : 0;
+#endif
 #endif
     store->discardSessionCerts = 0;
     store->domain = domain;
@@ -18809,7 +18812,7 @@ void DoCrlCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
 #ifndef NO_ASN
 /* Parse a chain certificate as a CA and return it as a filled signer. */
 static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
-                                          Signer** out)
+                                          byte noSides, Signer** out)
 {
     int ret = 0;
     WC_DECLARE_VAR(dCertAdd, DecodedCert, 1, 0);
@@ -18878,6 +18881,13 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
     ret = FillSigner(s, dCertAdd, type, derBuffer);
     if (ret != 0)
         goto exit_mcs;
+#ifdef WOLFSSL_SYS_CA_CERTS
+    /* It keeps the side limit of its issuer. */
+    WOLFSSL_ATOMIC_STORE(s->sysCaNoSides,
+        (unsigned int)(noSides & WOLFSSL_CA_ALL_SIDES));
+#else
+    (void)noSides;
+#endif
 
     *out = s;
     s = NULL;
@@ -18915,12 +18925,14 @@ static int ProcessPeerCertIsDupWaivedCA(const WOLFSSL* ssl, const Signer* s)
 }
 
 /* Add a chain CA the verify callback accepted to the connection's list. */
-static int ProcessPeerCertAddWaivedCA(WOLFSSL* ssl, buffer* cert)
+static int ProcessPeerCertAddWaivedCA(WOLFSSL* ssl, buffer* cert,
+                                      byte noSides)
 {
     Signer* s = NULL;
     int ret;
 
-    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_TEMP_CA, &s);
+    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_TEMP_CA, noSides,
+        &s);
     if (ret == 0 && s != NULL) {
         if (ProcessPeerCertIsDupWaivedCA(ssl, s)) {
             FreeSigner(s, SSL_CM(ssl)->heap);
@@ -19384,6 +19396,10 @@ PRAGMA_GCC_DIAG_POP
 #endif
     /* Parse Certificate */
     extraSigners = SslWaivedCAsJoin(ssl, extraSigners, &waivedTail);
+#ifdef WOLFSSL_SYS_CA_CERTS
+    /* A system root can be trusted to verify the peers of one side only. */
+    args->dCert->sysCaSide = WOLFSSL_CA_SIDE(ssl->options.side);
+#endif
 
     ret = ParseCertRelative(args->dCert, certType, verify, SSL_CM(ssl), extraSigners);
 #ifdef KEEP_PEER_CERT
@@ -19879,7 +19895,8 @@ static int SelfIssuedCaKeyDiffers(const DecodedCert* cert)
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
 /* Parse a chain certificate as a CA and add it to the pending signers list
  * for Certificate Status Request v2. */
-static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert)
+static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert,
+                                       byte noSides)
 {
     Signer* s = NULL;
     int ret;
@@ -19888,7 +19905,8 @@ static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert)
      * promotes this signer into the certificate manager, and the unload path
      * (wolfSSL_CertManagerUnloadIntermediateCerts()) selects entries by that
      * type. AddCA() records chain CAs the same way. */
-    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_CHAIN_CA, &s);
+    ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_CHAIN_CA, noSides,
+        &s);
     if (ret == 0 && s != NULL) {
         ret = TLSX_CSR2_AddPendingSigner(ssl->extensions, s);
         if (ret != 0)
@@ -21668,7 +21686,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                          * safe. */
                         skipAddCA = 1;
                         ret = ProcessPeerCertAddPendingCA(ssl,
-                                &args->certs[args->certIdx]);
+                                &args->certs[args->certIdx],
+                                SIGNER_NO_SIDES(args->dCert->ca));
                         /* A certificate turned away for not being a usable CA
                          * falls through to the shared error handling below so
                          * that it fails the handshake the same way a rejection
@@ -21692,7 +21711,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         }
                     #endif /* SESSION_CERTS && WOLFSSL_ALT_CERT_CHAINS */
                         if (caIsTemp && !alreadySigner) {
-                            ret = ProcessPeerCertAddWaivedCA(ssl, cert);
+                            ret = ProcessPeerCertAddWaivedCA(ssl, cert,
+                                SIGNER_NO_SIDES(args->dCert->ca));
                         }
                         else if (!caIsTemp && !alreadySigner) {
                             DerBuffer* add = NULL;
@@ -21705,12 +21725,27 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             /* CA already verified above in ParseCertRelative */
                             WOLFSSL_MSG("Adding CA from chain");
                             SSL_CM_WARNING(ssl);
-                            ret = AddCA(SSL_CM(ssl), &add, WOLFSSL_CHAIN_CA,
-                                NO_VERIFY);
+                            /* It keeps the side limit of its issuer. */
+                            ret = wolfSSL_local_AddCA_ex(SSL_CM(ssl), &add,
+                                WOLFSSL_CHAIN_CA, NO_VERIFY,
+                                SIGNER_NO_SIDES(args->dCert->ca));
                             if (ret == WOLFSSL_SUCCESS) {
                                 ret = 0;
                             }
                         }
+                    #ifdef WOLFSSL_SYS_CA_CERTS
+                        /* The manager may hold this CA already, found by key
+                         * even when alreadySigner was not. Its limit stays:
+                         * only this connection gets what this path allows. */
+                        if ((ret == 0) && (alreadySigner || !caIsTemp) &&
+                                (args->dCert->ca != NULL) &&
+                                ((wolfSSL_local_CertManagerCaNoSides(
+                                SSL_CM(ssl), args->dCert) &
+                                WOLFSSL_CA_SIDE(ssl->options.side)) != 0)) {
+                            ret = ProcessPeerCertAddWaivedCA(ssl, cert,
+                                SIGNER_NO_SIDES(args->dCert->ca));
+                        }
+                    #endif
                     }
                 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
                     /* A chain CA refused for its key usage fails the verify
@@ -47991,6 +48026,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             if (dCert != NULL) {
                 int verify = ssl->options.verifyPeer ? VERIFY : NO_VERIFY;
                 InitDecodedCert(dCert, it->peerCert, peerCertLen, ssl->heap);
+            #ifdef WOLFSSL_SYS_CA_CERTS
+                dCert->sysCaSide = WOLFSSL_CA_SIDE(ssl->options.side);
+            #endif
                 /* Re-verify against the current trust store so that CA
                  * removal since ticket issue is enforced. */
                 ret = ParseCertRelative(dCert, CERT_TYPE, verify,

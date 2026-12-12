@@ -2217,6 +2217,13 @@ const char** wolfSSL_get_system_CA_dirs(word32* num);
     The platforms supported and tested are: Linux (Debian, Ubuntu,
     Gentoo, Fedora, RHEL), Windows 10/11, Android, macOS, and iOS.
 
+    On Windows and macOS, a root the system trusts for only one side of a
+    connection is loaded with that limit. A check made outside a connection,
+    such as wolfSSL_CertManagerVerify() or wolfSSL_X509_verify_cert() on a new
+    store context, takes the side of the context that loaded the roots. A
+    context for the other side should therefore not share its certificate
+    store, for example through wolfSSL_CTX_set_cert_store().
+
     \return WOLFSSL_SUCCESS on success.
     \return WOLFSSL_BAD_PATH if no system CA certs were loaded.
     \return WOLFSSL_FAILURE for other failure types (e.g. Windows cert store
@@ -12435,7 +12442,9 @@ void* wolfSSL_GetRsaDecCtx(WOLFSSL* ssl);
     \brief This function registers a callback with the SSL context
     (WOLFSSL_CTX) to be called when a new CA certificate is loaded
     into wolfSSL.  The callback is given a buffer with the DER-encoded
-    certificate.
+    certificate.  It is not told when a system root is trusted by the
+    operating system for only one side of a connection, and loading such a
+    certificate again as a trusted CA trusts it for both sides.
 
     \return none No return.
 
@@ -15868,6 +15877,10 @@ int wolfSSL_SESSION_get_master_key_length(const WOLFSSL_SESSION* ses);
 
     \brief This is a setter function for the WOLFSSL_X509_STORE
     structure in ctx.
+
+    System roots loaded with wolfSSL_CTX_load_system_CA_certs() keep the
+    side limits of the context that loaded them, so share such a store only
+    between contexts for the same side.
 
     \return none No return.
 

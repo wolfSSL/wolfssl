@@ -2227,6 +2227,7 @@ typedef struct test_verified_chain_case {
     const char* trustCerts[3];  /* trusted by the client besides caCertFile */
     const char* expected[5];    /* the verified chain, leaf first */
     int trustUnverified;        /* load trustCerts with verification off */
+    int limitRoot;              /* system trust limits caCertFile to servers */
 } test_verified_chain_case;
 
 /* Run one handshake and compare the verified chain with the expected one. */
@@ -2245,10 +2246,21 @@ static int test_verified_chain_case_run(const test_verified_chain_case* tc)
     int derSz = 0;
     int sent;
     int i;
+#ifdef WOLFSSL_SYS_CA_CERTS
+    Signer* s;
+#endif
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+#ifdef WOLFSSL_SYS_CA_CERTS
+    /* Only the CAs of the setup are held yet. */
+    for (i = 0; tc->limitRoot && (ctx_c != NULL) && (i < CA_TABLE_SIZE); i++) {
+        for (s = ctx_c->cm->caTable[i]; s != NULL; s = s->next) {
+            WOLFSSL_ATOMIC_STORE(s->sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
+        }
+    }
+#endif
 
     /* The server's certificates as one DER chain, its own first. */
     ExpectNotNull(chainDer = (byte*)XMALLOC((size_t)chainMax, NULL,
@@ -2320,13 +2332,13 @@ int test_wolfSSL_get0_verified_chain_path(void)
         { "unrelated CA sent, trusted", "./certs/server-key.pem",
           { "./certs/server-cert.pem", "./certs/ca-ecc-cert.pem", NULL },
           { "./certs/ca-ecc-cert.pem", NULL },
-          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0 },
+          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0, 0 },
     #ifdef WOLFSSL_ALT_CERT_CHAINS
         /* The handshake skips the CA it cannot verify. */
         { "unrelated CA sent, untrusted", "./certs/server-key.pem",
           { "./certs/server-cert.pem", "./certs/ca-ecc-cert.pem", NULL },
           { NULL },
-          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0 },
+          { "./certs/server-cert.pem", "./certs/ca-cert.pem", NULL }, 0, 0 },
     #endif
     #endif
         { "path ends at a trusted intermediate", "./certs/server-key.pem",
@@ -2336,7 +2348,18 @@ int test_wolfSSL_get0_verified_chain_path(void)
           { "./certs/intermediate/server-int-cert.pem",
             "./certs/intermediate/ca-int2-cert.pem",
             "./certs/intermediate/ca-int-cert.pem",
-            "./certs/ca-cert.pem", NULL }, 0 },
+            "./certs/ca-cert.pem", NULL }, 0, 0 },
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        /* The client may not use the root, so it is not added above. */
+        { "trusted intermediate under a root limited to servers",
+          "./certs/server-key.pem",
+          { "./certs/intermediate/server-int-cert.pem", NULL },
+          { "./certs/intermediate/ca-int-cert.pem",
+            "./certs/intermediate/ca-int2-cert.pem", NULL },
+          { "./certs/intermediate/server-int-cert.pem",
+            "./certs/intermediate/ca-int2-cert.pem",
+            "./certs/intermediate/ca-int-cert.pem", NULL }, 0, 1 },
+    #endif
     #ifdef HAVE_ECC
         /* ca-ecc-same-dn has the name of ca-int-ecc's issuer, another key. */
         { "root with the issuer's name but another key",
@@ -2347,7 +2370,7 @@ int test_wolfSSL_get0_verified_chain_path(void)
             "./certs/intermediate/ca-ecc-same-dn-cert.pem", NULL },
           { "./certs/intermediate/server-int-ecc-cert.pem",
             "./certs/intermediate/ca-int2-ecc-cert.pem",
-            "./certs/intermediate/ca-int-ecc-cert.pem", NULL }, 1 },
+            "./certs/intermediate/ca-int-ecc-cert.pem", NULL }, 1, 0 },
     #endif
     };
     size_t i;

@@ -50596,6 +50596,7 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ocsp", test_ocsp_acked_no_leaf_staple_ocsp),
     TEST_DECL_GROUP("ocsp", test_ocsp_unstapled_chain_crl),
     TEST_DECL_GROUP("ocsp", test_ocsp_unstapled_chain_crl_would_block),
+    TEST_DECL_GROUP("ocsp", test_ocsp_staple_sys_ca_side),
     TEST_DECL_GROUP("ocsp", test_crl_get_crl_cb_would_block),
     TEST_DECL_GROUP("ocsp", test_ocsp_multi_fallback_no_cdp),
     TEST_DECL_GROUP("ocsp", test_ocsp_multi_fallback_waived_leaf),

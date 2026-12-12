@@ -3064,7 +3064,7 @@ WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr);
+                                     int prev_err, int* crlErr, byte caSide);
 
 
 #ifndef NO_CERTS
@@ -5227,10 +5227,28 @@ WOLFSSL_LOCAL
 int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                           word32 inSz, word16 sz);
 
+#ifdef WOLFSSL_SYS_CA_CERTS
+#define SIGNER_NO_SIDES(s)      (((s) != NULL) ? \
+    (byte)WOLFSSL_ATOMIC_LOAD((s)->sysCaNoSides) : 0)
+#define WOLFSSL_CA_SIDE(side)   (byte)(((side) == WOLFSSL_CLIENT_END) ? \
+    WOLFSSL_CA_CLIENT_SIDE : WOLFSSL_CA_SERVER_SIDE)
+#else
+#define SIGNER_NO_SIDES(s)      0
+#define WOLFSSL_CA_SIDE(side)   0
+#endif
+
 #ifndef NO_CERTS
     WOLFSSL_LOCAL int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s);
     WOLFSSL_LOCAL
     int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify);
+    WOLFSSL_LOCAL int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm,
+        DerBuffer** pDer, int type, int verify, byte noSides);
+#ifdef WOLFSSL_SYS_CA_CERTS
+    WOLFSSL_LOCAL byte wolfSSL_local_CertManagerCaNoSides(
+        WOLFSSL_CERT_MANAGER* cm, const DecodedCert* cert);
+    WOLFSSL_LOCAL void wolfSSL_local_CertManagerLiftCaSides(
+        WOLFSSL_CERT_MANAGER* cm, const DecodedCert* cert, byte noSides);
+#endif
     WOLFSSL_LOCAL int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL
@@ -5249,6 +5267,16 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                                                     const byte* derCert,
                                                     int derLen);
 #endif /* WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION */
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(__APPLE__) && \
+    defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+WOLFSSL_TEST_VIS int wolfSSL_local_MacTrustSettingsIsRoot(
+    const void* const* settings, int cnt, int side);
+#endif
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API)
+WOLFSSL_TEST_VIS int wolfSSL_local_WinLoadStoreCerts(WOLFSSL_CTX* ctx,
+    void* roots, void* disallowed, byte* loaded);
+#endif
 
 /* All cipher suite related info
  * Keep as a constant size (no ifdefs) for session export */

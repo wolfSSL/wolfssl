@@ -36,6 +36,22 @@
 #include <tests/utils.h>
 #include <testsuite/utils.h>
 
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(__APPLE__) && \
+    defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    #include <Security/SecTrustSettings.h>
+    #include <Security/SecPolicy.h>
+    #include <AvailabilityMacros.h>
+    /* The use of a policy can be read from OS X 10.7. */
+    #if MAC_OS_X_VERSION_MIN_REQUIRED >= 1070
+        #define TEST_MAC_TRUST_SETTINGS
+    #endif
+#endif
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API)
+    #include <windows.h>
+    #include <wincrypt.h>
+#endif
+
 int test_wolfSSL_CertManagerAPI(void)
 {
     EXPECT_DECLS;
@@ -6247,6 +6263,1158 @@ int test_certman_decision_coverage(void)
     (void)SetCAType(cm, hash, 0);
 
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_MAC_TRUST_SETTINGS
+/* Policy of a trust setting: none, for TLS server certificates, for TLS
+ * client certificates, for another use, and a value that is not a policy. */
+#define TEST_MAC_ANY        0
+#define TEST_MAC_SRV        1
+#define TEST_MAC_CLI        2
+#define TEST_MAC_OTHER      3
+#define TEST_MAC_BAD        4
+#define TEST_MAC_SRV_ID     5
+#define TEST_MAC_CLI_ID     6
+/* Result of a trust setting, when not one of the system's values. */
+#define TEST_MAC_NO_RESULT  (-1)
+#define TEST_MAC_BAD_RESULT (-2)
+#define TEST_MAC_ROOT       ((int)kSecTrustSettingsResultTrustRoot)
+#define TEST_MAC_AS_ROOT    ((int)kSecTrustSettingsResultTrustAsRoot)
+#define TEST_MAC_DENY       ((int)kSecTrustSettingsResultDeny)
+#define TEST_MAC_UNSPEC     ((int)kSecTrustSettingsResultUnspecified)
+/* Other usage constraints of a trust setting. */
+#define TEST_MAC_HOST       0x01
+#define TEST_MAC_APP        0x02
+#define TEST_MAC_NO_SIGN    0x04
+#define TEST_MAC_BAD_USE    0x08
+
+typedef struct TestMacSetting {
+    int policy;
+    int result;
+    int extra;
+} TestMacSetting;
+
+static void test_mac_setting_num(CFMutableDictionaryRef dict, CFStringRef key,
+    SInt32 val)
+{
+    CFNumberRef num = CFNumberCreate(NULL, kCFNumberSInt32Type, &val);
+
+    if (num != NULL) {
+        CFDictionarySetValue(dict, key, num);
+        CFRelease(num);
+    }
+}
+
+/* Add the usage constraints dictionary of a trust setting to an array. */
+static void test_mac_setting_add(CFMutableArrayRef settings,
+    const TestMacSetting* setting)
+{
+    SecPolicyRef policy = NULL;
+    CFMutableDictionaryRef dict = CFDictionaryCreateMutable(NULL, 0,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+
+    if (dict != NULL) {
+        if (setting->policy == TEST_MAC_SRV) {
+            policy = SecPolicyCreateSSL(true, NULL);
+        }
+        else if (setting->policy == TEST_MAC_CLI) {
+            policy = SecPolicyCreateSSL(false, NULL);
+        }
+        else if (setting->policy == TEST_MAC_SRV_ID) {
+            policy = SecPolicyCreateWithProperties(
+                CFSTR("1.2.840.113635.100.1.3.1"), NULL);
+            /* The identifier of a side is not known before macOS 15.4. */
+            if (policy == NULL) {
+                policy = SecPolicyCreateSSL(true, NULL);
+            }
+        }
+        else if (setting->policy == TEST_MAC_CLI_ID) {
+            policy = SecPolicyCreateWithProperties(
+                CFSTR("1.2.840.113635.100.1.3.2"), NULL);
+            if (policy == NULL) {
+                policy = SecPolicyCreateSSL(false, NULL);
+            }
+        }
+        else if (setting->policy == TEST_MAC_OTHER) {
+            policy = SecPolicyCreateBasicX509();
+        }
+        else if (setting->policy == TEST_MAC_BAD) {
+            CFDictionarySetValue(dict, kSecTrustSettingsPolicy, CFSTR("ssl"));
+        }
+        if (policy != NULL) {
+            CFDictionarySetValue(dict, kSecTrustSettingsPolicy, policy);
+            CFRelease(policy);
+        }
+
+        if (setting->result == TEST_MAC_BAD_RESULT) {
+            CFDictionarySetValue(dict, kSecTrustSettingsResult, CFSTR("1"));
+        }
+        else if (setting->result != TEST_MAC_NO_RESULT) {
+            test_mac_setting_num(dict, kSecTrustSettingsResult,
+                (SInt32)setting->result);
+        }
+
+        if (setting->extra & TEST_MAC_HOST) {
+            CFDictionarySetValue(dict, kSecTrustSettingsPolicyString,
+                CFSTR("www.example.com"));
+        }
+        if (setting->extra & TEST_MAC_APP) {
+            CFDictionarySetValue(dict, kSecTrustSettingsApplication,
+                CFSTR("application"));
+        }
+        if (setting->extra & TEST_MAC_NO_SIGN) {
+            test_mac_setting_num(dict, kSecTrustSettingsKeyUsage,
+                (SInt32)kSecTrustSettingsKeyUseSignature);
+        }
+        if (setting->extra & TEST_MAC_BAD_USE) {
+            CFDictionarySetValue(dict, kSecTrustSettingsKeyUsage, CFSTR("8"));
+        }
+
+        CFArrayAppendValue(settings, dict);
+        CFRelease(dict);
+    }
+}
+#endif
+
+/* The trust settings of the user, admin and system domains decide whether a
+ * certificate is loaded as a root for the peers that a context verifies. */
+int test_wolfSSL_mac_trust_settings(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_MAC_TRUST_SETTINGS) && defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(__APPLE__) && defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    static const struct {
+        /* Settings in each domain, or -1 for a domain that has none. */
+        int cnt[3];
+        TestMacSetting setting[3][2];
+        /* Whether a root for a client, a server and an either side context. */
+        int client;
+        int server;
+        int either;
+    } cases[] = {
+        /* No usage constraints is a root for every use. */
+        { {  0, -1, -1 }, { { { 0, 0, 0 } } }, 1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_NO_RESULT, 0 } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_AS_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_UNSPEC, 0 } } },
+          0, 0, 0 },
+        /* A client verifies server certificates and a server verifies client
+         * certificates. Either side contexts verify both. */
+        { {  1, -1, -1 }, { { { TEST_MAC_SRV, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        { {  1, -1, -1 }, { { { TEST_MAC_CLI, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_SRV, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_CLI, TEST_MAC_AS_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  2, -1, -1 }, { { { TEST_MAC_SRV, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_CLI, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        /* A policy made from the identifier of a side is for that side. */
+        { {  1, -1, -1 }, { { { TEST_MAC_SRV_ID, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        { {  1, -1, -1 }, { { { TEST_MAC_CLI_ID, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_SRV_ID, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_CLI_ID, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        { {  1,  1,  0 }, { { { TEST_MAC_SRV_ID, TEST_MAC_DENY, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          0, 1, 0 },
+        { {  1,  1,  0 }, { { { TEST_MAC_CLI_ID, TEST_MAC_DENY, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 0, 0 },
+        /* Settings combine in any order: a denial wins, then a root. */
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_UNSPEC, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_UNSPEC, 0 } } },
+          1, 1, 1 },
+        /* Settings for other uses neither trust nor deny. */
+        { {  1, -1, -1 }, { { { TEST_MAC_OTHER, TEST_MAC_ROOT, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_OTHER, TEST_MAC_DENY, 0 },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_SRV, TEST_MAC_ROOT,
+                                TEST_MAC_HOST } } },
+          0, 0, 0 },
+        /* A denial for a host name or application is taken for every peer,
+         * and a root for one for none. */
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_DENY, TEST_MAC_HOST },
+                              { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } } },
+          0, 0, 0 },
+        { {  1, -1,  0 }, { { { TEST_MAC_ANY, TEST_MAC_DENY,
+                                TEST_MAC_HOST } } },
+          0, 0, 0 },
+        { {  1, -1,  0 }, { { { TEST_MAC_ANY, TEST_MAC_DENY,
+                                TEST_MAC_APP } } },
+          0, 0, 0 },
+        { {  1, -1,  0 }, { { { TEST_MAC_SRV, TEST_MAC_DENY,
+                                TEST_MAC_HOST } } },
+          0, 1, 0 },
+        { {  1, -1,  0 }, { { { TEST_MAC_OTHER, TEST_MAC_DENY,
+                                TEST_MAC_HOST } } },
+          1, 1, 1 },
+        { {  1, -1,  0 }, { { { TEST_MAC_ANY, TEST_MAC_DENY,
+                                TEST_MAC_HOST | TEST_MAC_NO_SIGN } } },
+          1, 1, 1 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT,
+                                TEST_MAC_APP } } },
+          0, 0, 0 },
+        { {  1, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT,
+                                TEST_MAC_NO_SIGN } } },
+          0, 0, 0 },
+        /* A setting that can't be read denies. */
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_BAD, TEST_MAC_ROOT, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_BAD, TEST_MAC_ROOT,
+                                TEST_MAC_HOST } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_OTHER, TEST_MAC_BAD_RESULT, 0 } } },
+          0, 0, 0 },
+        { {  2, -1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 },
+                              { TEST_MAC_OTHER, TEST_MAC_ROOT,
+                                TEST_MAC_BAD_USE } } },
+          0, 0, 0 },
+        /* The first domain with a setting that applies overrides the rest. */
+        { { -1, -1, -1 }, { { { 0, 0, 0 } } }, 0, 0, 0 },
+        { { -1, -1,  0 }, { { { 0, 0, 0 } } }, 1, 1, 1 },
+        { {  1, -1,  0 }, { { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 },
+        { { -1,  1,  0 }, { { { 0, 0, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 },
+        { {  1,  1, -1 }, { { { TEST_MAC_ANY, TEST_MAC_ROOT, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          1, 1, 1 },
+        { {  1, -1,  0 }, { { { TEST_MAC_OTHER, TEST_MAC_DENY, 0 } } },
+          1, 1, 1 },
+        { {  1, -1,  0 }, { { { TEST_MAC_ANY, TEST_MAC_UNSPEC, 0 } } },
+          1, 1, 1 },
+        { {  1,  1,  0 }, { { { TEST_MAC_SRV, TEST_MAC_ROOT, 0 } },
+                            { { TEST_MAC_ANY, TEST_MAC_DENY, 0 } } },
+          1, 0, 0 },
+        { {  1,  1,  0 }, { { { TEST_MAC_SRV, TEST_MAC_DENY, 0 } },
+                            { { TEST_MAC_CLI, TEST_MAC_DENY, 0 } } },
+          0, 0, 0 }
+    };
+    const void* settings[3];
+    CFMutableArrayRef domain;
+    CFMutableArrayRef notSettings = NULL;
+    size_t i;
+    int d;
+    int j;
+
+    for (i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        for (d = 0; d < 3; d++) {
+            domain = NULL;
+            if (cases[i].cnt[d] >= 0) {
+                ExpectNotNull(domain = CFArrayCreateMutable(NULL, 0,
+                    &kCFTypeArrayCallBacks));
+            }
+            for (j = 0; (domain != NULL) && (j < cases[i].cnt[d]); j++) {
+                test_mac_setting_add(domain, &cases[i].setting[d][j]);
+            }
+            if (domain != NULL) {
+                ExpectIntEQ((int)CFArrayGetCount(domain), cases[i].cnt[d]);
+            }
+            settings[d] = domain;
+        }
+
+        ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+            WOLFSSL_CLIENT_END), cases[i].client);
+        ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+            WOLFSSL_SERVER_END), cases[i].server);
+        ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+            WOLFSSL_NEITHER_END), cases[i].either);
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "trust settings case %d failed\n", (int)i);
+            i = sizeof(cases) / sizeof(*cases);
+        }
+
+        for (d = 0; d < 3; d++) {
+            if (settings[d] != NULL) {
+                CFRelease((CFTypeRef)settings[d]);
+            }
+        }
+    }
+
+    /* No settings, and things that are not settings, are not trust. */
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(NULL, 3,
+        WOLFSSL_CLIENT_END), 0);
+    ExpectNotNull(notSettings = CFArrayCreateMutable(NULL, 0,
+        &kCFTypeArrayCallBacks));
+    settings[0] = notSettings;
+    settings[1] = NULL;
+    settings[2] = NULL;
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 0,
+        WOLFSSL_CLIENT_END), 0);
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+        WOLFSSL_CLIENT_END), 1);
+    if (notSettings != NULL) {
+        CFArrayAppendValue(notSettings, CFSTR("setting"));
+    }
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+        WOLFSSL_CLIENT_END), 0);
+    settings[0] = CFSTR("settings");
+    settings[2] = notSettings;
+    ExpectIntEQ(wolfSSL_local_MacTrustSettingsIsRoot(settings, 3,
+        WOLFSSL_CLIENT_END), 0);
+    if (notSettings != NULL) {
+        CFRelease(notSettings);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_SYS_CA_CERTS) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_RSA) && \
+    ((defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+      !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_TLS12) && \
+      !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+      !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
+      (defined(WOLFSSL_PEM_TO_DER) || defined(USE_WINDOWS_API) || \
+       defined(PERSIST_CERT_CACHE) || \
+       (defined(__APPLE__) && defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+        !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)))) || \
+     (defined(USE_WINDOWS_API) && defined(HAVE_ECC)))
+/* Count the CAs of a certificate manager with a side limit, or all for -1. */
+static int test_cm_ca_count(WOLFSSL_CERT_MANAGER* cm, int noSides)
+{
+    int cnt = 0;
+    int i;
+    Signer* s;
+
+    for (i = 0; (cm != NULL) && (i < CA_TABLE_SIZE); i++) {
+        for (s = cm->caTable[i]; s != NULL; s = s->next) {
+            if ((noSides < 0) || (SIGNER_NO_SIDES(s) == noSides)) {
+                cnt++;
+            }
+        }
+    }
+
+    return cnt;
+}
+
+#endif
+
+#if defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+/* Limit every CA of a certificate manager to the sides given. */
+static void test_cm_ca_limit(WOLFSSL_CERT_MANAGER* cm, byte noSides)
+{
+    int i;
+    Signer* s;
+
+    for (i = 0; (cm != NULL) && (i < CA_TABLE_SIZE); i++) {
+        for (s = cm->caTable[i]; s != NULL; s = s->next) {
+            WOLFSSL_ATOMIC_STORE(s->sysCaNoSides, noSides);
+        }
+    }
+}
+
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT) && \
+    defined(HAVE_ECC)
+/* The CA at a position in the order the table is walked. */
+static Signer* test_cm_ca_at(WOLFSSL_CERT_MANAGER* cm, int n)
+{
+    int i;
+    Signer* s;
+
+    for (i = 0; (cm != NULL) && (i < CA_TABLE_SIZE); i++) {
+        for (s = cm->caTable[i]; s != NULL; s = s->next) {
+            if (n-- == 0) {
+                return s;
+            }
+        }
+    }
+    return NULL;
+}
+#endif
+
+#ifdef WOLFSSL_PEM_TO_DER
+static int test_sys_ca_cb_calls = 0;
+
+static void test_sys_ca_cache_cb(unsigned char* der, int sz, int type)
+{
+    (void)der;
+    (void)sz;
+    (void)type;
+    test_sys_ca_cb_calls++;
+}
+#endif
+
+#if defined(OPENSSL_EXTRA) && defined(SESSION_CERTS) && \
+    defined(KEEP_PEER_CERT)
+/* Accept the peer whatever the verification found. */
+static int test_sys_ca_accept_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
+{
+    (void)preverify;
+    (void)store;
+    return 1;
+}
+#endif
+
+#ifdef OPENSSL_ALL
+/* Leave the verification to X509_verify_cert(). */
+static int test_sys_ca_verify_cert_cb(WOLFSSL_X509_STORE_CTX* store, void* arg)
+{
+    (void)arg;
+    return wolfSSL_X509_verify_cert(store);
+}
+#endif
+#endif
+
+/* A connection does not anchor to a CA that system trust limits to the other
+ * side, and a CA added from a chain keeps the limit of its issuer. */
+int test_wolfSSL_sys_ca_side_switch(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx = NULL;
+    int side;
+    int runs = 2;
+    int i;
+    int err;
+#ifdef WOLFSSL_PEM_TO_DER
+    int cnt = 0;
+#endif
+
+#ifdef OPENSSL_ALL
+    /* Again with a cert verify callback that uses X509_verify_cert(). */
+    runs = 4;
+#endif
+    for (i = 0; i < runs; i++) {
+        side = ((i & 1) == 0) ? WOLFSSL_SERVER_END : WOLFSSL_CLIENT_END;
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile,
+            NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+            WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    #ifdef WOLFSSL_TRUST_PEER_CERT
+        /* The CA, not a trusted peer, is to verify the client. */
+        ExpectIntEQ(wolfSSL_CTX_Unload_trust_peers(ctx_s), WOLFSSL_SUCCESS);
+    #endif
+        if (ctx_s != NULL) {
+            /* The server verifies clients: only a server's CA is usable.
+             * That verifiers with no side can't use it makes no difference. */
+            test_cm_ca_limit(ctx_s->cm, WOLFSSL_CA_NO_SIDE |
+                ((side == WOLFSSL_SERVER_END) ? WOLFSSL_CA_CLIENT_SIDE :
+                WOLFSSL_CA_SERVER_SIDE));
+        }
+    #ifdef OPENSSL_ALL
+        if (i >= 2) {
+            wolfSSL_CTX_set_cert_verify_callback(ctx_s,
+                test_sys_ca_verify_cert_cb, NULL);
+        }
+    #endif
+        if (side == WOLFSSL_SERVER_END) {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        else {
+            /* As if the server had no such CA. */
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            if (i < 2) {
+                err = wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR);
+                ExpectTrue((err == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E)) ||
+                    (err == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)));
+            }
+        }
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "side switch run %d failed\n", i);
+        }
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+        ssl_c = NULL;
+        ssl_s = NULL;
+        ctx_c = NULL;
+        ctx_s = NULL;
+    }
+
+#if defined(OPENSSL_EXTRA) && defined(SESSION_CERTS) && \
+    defined(KEEP_PEER_CERT)
+    /* A client accepted by a callback has no chain to a CA for clients. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_certificate_file(ssl_c, cliCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile, CERT_FILETYPE),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, test_sys_ca_accept_cb);
+#ifdef WOLFSSL_TRUST_PEER_CERT
+    ExpectIntEQ(wolfSSL_CTX_Unload_trust_peers(ctx_s), WOLFSSL_SUCCESS);
+#endif
+    if (ctx_s != NULL) {
+        test_cm_ca_limit(ctx_s->cm, WOLFSSL_CA_SERVER_SIDE);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNull(wolfSSL_get0_verified_chain(ssl_s));
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    ssl_c = NULL;
+    ssl_s = NULL;
+    ctx_c = NULL;
+    ctx_s = NULL;
+#endif
+
+#ifdef WOLFSSL_PEM_TO_DER
+    /* The intermediate CAs of the client's chain are kept for servers only. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_c,
+        "./certs/intermediate/client-chain.pem"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile, CERT_FILETYPE),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+#ifdef WOLFSSL_TRUST_PEER_CERT
+    ExpectIntEQ(wolfSSL_CTX_Unload_trust_peers(ctx_s), WOLFSSL_SUCCESS);
+#endif
+    if (ctx_s != NULL) {
+        test_cm_ca_limit(ctx_s->cm, WOLFSSL_CA_CLIENT_SIDE);
+        cnt = test_cm_ca_count(ctx_s->cm, -1);
+    }
+    test_sys_ca_cb_calls = 0;
+    wolfSSL_CTX_SetCACb(ctx_s, test_sys_ca_cache_cb);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ctx_s != NULL) {
+        ExpectIntEQ(test_cm_ca_count(ctx_s->cm, -1), cnt + 2);
+        ExpectIntEQ(test_cm_ca_count(ctx_s->cm, WOLFSSL_CA_CLIENT_SIDE),
+            cnt + 2);
+    }
+    /* The application hears of a CA with a side limit too. */
+    ExpectIntEQ(test_sys_ca_cb_calls, 2);
+    /* Trusting the root again lifts its limit; the chain CAs keep theirs. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    if (ctx_s != NULL) {
+        ExpectIntEQ(test_cm_ca_count(ctx_s->cm, WOLFSSL_CA_CLIENT_SIDE),
+            cnt + 1);
+    }
+    /* A chain through the root lets its own connection use them, but leaves
+     * their limit, here one that denies servers, to the others. */
+    if (ctx_s != NULL) {
+        test_cm_ca_limit(ctx_s->cm, WOLFSSL_CA_SERVER_SIDE);
+    }
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    ssl_c = NULL;
+    ssl_s = NULL;
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        NULL, NULL), 0);
+    ExpectIntEQ(wolfSSL_use_certificate_chain_file(ssl_c,
+        "./certs/intermediate/client-chain.pem"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_c, cliKeyFile, CERT_FILETYPE),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (ctx_s != NULL) {
+        ExpectIntEQ(test_cm_ca_count(ctx_s->cm, WOLFSSL_CA_SERVER_SIDE),
+            cnt + 1);
+    }
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    ssl_c = NULL;
+    ssl_s = NULL;
+    ctx_c = NULL;
+    ctx_s = NULL;
+#endif
+
+#if defined(USE_WINDOWS_API) || \
+    (defined(__APPLE__) && defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+     !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION))
+    /* A client context anchors to no system root that clients may not use;
+     * it keeps a root trusted only for servers with no side allowed. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    if (wolfSSL_CTX_load_system_CA_certs(ctx) == WOLFSSL_SUCCESS) {
+        ExpectIntGT(test_cm_ca_count(ctx->cm, -1), 0);
+        ExpectIntEQ(test_cm_ca_count(ctx->cm, 0) +
+            test_cm_ca_count(ctx->cm, WOLFSSL_CA_SERVER_SIDE) +
+            test_cm_ca_count(ctx->cm,
+                WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_NO_SIDE),
+            test_cm_ca_count(ctx->cm, -1));
+    }
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)
+    /* With no fixed side, a verifier that does not know its side can't use a
+     * root trusted for one. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_method()));
+    if (wolfSSL_CTX_load_system_CA_certs(ctx) == WOLFSSL_SUCCESS) {
+        ExpectIntGT(test_cm_ca_count(ctx->cm, -1), 0);
+        ExpectIntEQ(test_cm_ca_count(ctx->cm, 0) +
+            test_cm_ca_count(ctx->cm,
+                WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_NO_SIDE) +
+            test_cm_ca_count(ctx->cm,
+                WOLFSSL_CA_SERVER_SIDE | WOLFSSL_CA_NO_SIDE),
+            test_cm_ca_count(ctx->cm, -1));
+    }
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#endif
+#endif
+    (void)ctx;
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A CA limited to one side does not verify for a verifier that does not know
+ * its side when it was loaded for both, and saved CAs keep their limit. */
+int test_wolfSSL_sys_ca_no_side(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SYS_CA_CERTS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    static const struct {
+        byte noSides;
+        int expected;
+    } cases[] = {
+        { 0, WOLFSSL_SUCCESS },
+        { WOLFSSL_CA_SERVER_SIDE, WOLFSSL_SUCCESS },
+        { WOLFSSL_CA_CLIENT_SIDE, WOLFSSL_SUCCESS },
+        { WOLFSSL_CA_SERVER_SIDE | WOLFSSL_CA_NO_SIDE,
+          WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) },
+        { WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_NO_SIDE,
+          WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) },
+    };
+    WOLFSSL_CTX* ctx = NULL;
+    size_t i;
+#if defined(HAVE_CRL) || defined(HAVE_OCSP)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+#endif
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT)
+    WOLFSSL_STACK* sk = NULL;
+#ifdef HAVE_ECC
+    Signer* first = NULL;
+    Signer* s = NULL;
+    const byte* der = NULL;
+    int derSz = 0;
+#endif
+#endif
+#ifdef PERSIST_CERT_CACHE
+    WOLFSSL_CTX* restored = NULL;
+    byte* cache = NULL;
+    int cacheSz = 0;
+    int used = 0;
+    int cnt = 0;
+#endif
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
+#if defined(HAVE_CRL) || defined(HAVE_OCSP)
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, caCertFile, NULL),
+        WOLFSSL_SUCCESS);
+#endif
+#ifdef HAVE_CRL
+    ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
+#ifdef HAVE_OCSP
+    ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(cm, 0), WOLFSSL_SUCCESS);
+#endif
+    for (i = 0; (ctx != NULL) && (i < XELEM_CNT(cases)); i++) {
+        test_cm_ca_limit(ctx->cm, cases[i].noSides);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(ctx->cm, svrCertFile,
+            CERT_FILETYPE), cases[i].expected);
+    #if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT)
+        /* A copy can't keep the limit, so a limited CA is not given out. */
+        sk = wolfSSL_CertManagerGetCerts(ctx->cm);
+        ExpectIntEQ((sk == NULL) ? 0 : wolfSSL_sk_X509_num(sk),
+            (cases[i].noSides == 0) ? 1 : 0);
+        wolfSSL_sk_X509_pop_free(sk, NULL);
+        sk = NULL;
+    #endif
+    #if defined(HAVE_CRL) || defined(HAVE_OCSP)
+        /* A revocation check only looks the issuer up. */
+        test_cm_ca_limit(cm, cases[i].noSides);
+    #endif
+    #ifdef HAVE_CRL
+        ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
+    #endif
+    #ifdef HAVE_OCSP
+        ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
+    #endif
+    #ifdef PERSIST_CERT_CACHE
+        cnt = test_cm_ca_count(ctx->cm, -1);
+        ExpectIntGT(cacheSz = wolfSSL_CTX_get_cert_cache_memsize(ctx), 0);
+        ExpectNotNull(cache = (byte*)XMALLOC((size_t)cacheSz, NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+        ExpectIntEQ(wolfSSL_CTX_memsave_cert_cache(ctx, cache, cacheSz,
+            &used), WOLFSSL_SUCCESS);
+        ExpectIntEQ(used, cacheSz);
+        ExpectNotNull(restored = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(restored, cache,
+            cacheSz), WOLFSSL_SUCCESS);
+        if (restored != NULL) {
+            ExpectIntEQ(test_cm_ca_count(restored->cm, cases[i].noSides), cnt);
+            ExpectIntEQ(test_cm_ca_count(restored->cm, -1), cnt);
+            ExpectIntEQ(wolfSSL_CertManagerVerify(restored->cm, svrCertFile,
+                CERT_FILETYPE), cases[i].expected);
+        }
+        wolfSSL_CTX_free(restored);
+        restored = NULL;
+        XFREE(cache, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        cache = NULL;
+    #endif
+    }
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT) && \
+    defined(HAVE_ECC)
+    /* With the first CA walked limited, the one given out is the other. */
+    if (ctx != NULL) {
+        test_cm_ca_limit(ctx->cm, 0);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, caEccCertFile,
+            NULL), WOLFSSL_SUCCESS);
+        ExpectNotNull(first = test_cm_ca_at(ctx->cm, 0));
+        ExpectNotNull(s = test_cm_ca_at(ctx->cm, 1));
+        if ((first != NULL) && (s != NULL)) {
+            WOLFSSL_ATOMIC_STORE(first->sysCaNoSides, WOLFSSL_CA_SERVER_SIDE);
+        }
+        ExpectNotNull(sk = wolfSSL_CertManagerGetCerts(ctx->cm));
+    }
+    ExpectIntEQ(wolfSSL_sk_X509_num(sk), 1);
+    ExpectNotNull(der = wolfSSL_X509_get_der(wolfSSL_sk_X509_value(sk, 0),
+        &derSz));
+    if (EXPECT_SUCCESS() && (s != NULL)) {
+        ExpectIntEQ(derSz, (int)s->derCert->length);
+        ExpectBufEQ(der, s->derCert->buffer, s->derCert->length);
+    }
+    wolfSSL_sk_X509_pop_free(sk, NULL);
+#endif
+#if defined(HAVE_CRL) || defined(HAVE_OCSP)
+    wolfSSL_CertManagerFree(cm);
+#endif
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A path through an untrusted intermediate verifies when the copy the store
+ * holds is limited for this side, as long as the root allows it or the caller
+ * trusts the root itself. */
+int test_wolfSSL_sys_ca_x509_held_intermediate(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    static const struct {
+        byte rootNoSides;
+        int untrusted;
+        int trustRoot;
+        int expected;
+    } cases[] = {
+        { 0, 1, 0, 1 },
+        { WOLFSSL_CA_CLIENT_SIDE, 1, 0, 0 },
+        { 0, 0, 0, 0 },
+        { WOLFSSL_CA_CLIENT_SIDE, 1, 1, 1 },
+    };
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE_CTX* ctx = NULL;
+    WOLFSSL_X509* root = NULL;
+    WOLFSSL_X509* inter = NULL;
+    WOLFSSL_X509* leaf = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* trusted = NULL;
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    WOLFSSL_X509* issuer = NULL;
+#endif
+    Signer* s;
+    size_t i;
+    int j;
+
+    ExpectNotNull(root = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/root-ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(inter = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/intermediate1-ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(leaf = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/server1-cert.pem", WOLFSSL_FILETYPE_PEM));
+    for (i = 0; (i < XELEM_CNT(cases)) && !EXPECT_FAIL(); i++) {
+        ExpectNotNull(store = wolfSSL_X509_STORE_new());
+        ExpectNotNull(ctx = wolfSSL_X509_STORE_CTX_new());
+        ExpectNotNull(untrusted = wolfSSL_sk_X509_new_null());
+        if ((store != NULL) && (root != NULL) && (inter != NULL)) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(store->cm,
+                inter->derCert->buffer, (long)inter->derCert->length,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+            for (j = 0; j < CA_TABLE_SIZE; j++) {
+                for (s = store->cm->caTable[j]; s != NULL; s = s->next) {
+                    WOLFSSL_ATOMIC_STORE(s->sysCaNoSides,
+                        WOLFSSL_CA_CLIENT_SIDE);
+                }
+            }
+            ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(store->cm,
+                root->derCert->buffer, (long)root->derCert->length,
+                WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+            for (j = 0; j < CA_TABLE_SIZE; j++) {
+                for (s = store->cm->caTable[j]; s != NULL; s = s->next) {
+                    if (SIGNER_NO_SIDES(s) == 0) {
+                        WOLFSSL_ATOMIC_STORE(s->sysCaNoSides,
+                            cases[i].rootNoSides);
+                    }
+                }
+            }
+        }
+        if (cases[i].untrusted) {
+            ExpectIntGT(wolfSSL_sk_X509_push(untrusted, inter), 0);
+        }
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(ctx, store, leaf, untrusted),
+            WOLFSSL_SUCCESS);
+        if (cases[i].trustRoot) {
+            ExpectNotNull(trusted = wolfSSL_sk_X509_new_null());
+            ExpectIntGT(wolfSSL_sk_X509_push(trusted, root), 0);
+            wolfSSL_X509_STORE_CTX_trusted_stack(ctx, trusted);
+        }
+        if (ctx != NULL) {
+            ctx->sysCaSide = WOLFSSL_CA_CLIENT_SIDE;
+        }
+        ExpectIntEQ(wolfSSL_X509_verify_cert(ctx) == WOLFSSL_SUCCESS,
+            cases[i].expected);
+    #ifdef WOLFSSL_SIGNER_DER_CERT
+        /* The store names the root as an issuer only where it is usable. */
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_get1_issuer(&issuer, ctx, inter) ==
+            WOLFSSL_SUCCESS,
+            (cases[i].rootNoSides & WOLFSSL_CA_CLIENT_SIDE) == 0);
+        wolfSSL_X509_free(issuer);
+        issuer = NULL;
+    #endif
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "case: %u\n", (unsigned)i);
+        }
+        wolfSSL_X509_STORE_CTX_free(ctx);
+        ctx = NULL;
+        wolfSSL_sk_X509_free(trusted);
+        trusted = NULL;
+        wolfSSL_sk_X509_free(untrusted);
+        untrusted = NULL;
+        wolfSSL_X509_STORE_free(store);
+        store = NULL;
+    }
+    wolfSSL_X509_free(leaf);
+    wolfSSL_X509_free(inter);
+    wolfSSL_X509_free(root);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(HAVE_ECC)
+/* Certificates of a test store. */
+#define TEST_WIN_RSA    0x1
+#define TEST_WIN_ECC    0x2
+/* No test store. */
+#define TEST_WIN_NONE   (-1)
+/* Uses Windows allows the RSA root: any, none, or the TLS ones listed. */
+#define TEST_WIN_USE_ANY     0
+#define TEST_WIN_USE_NONE    1
+#define TEST_WIN_USE_SERVER  2
+#define TEST_WIN_USE_CLIENT  3
+#define TEST_WIN_USE_BOTH    4
+#define TEST_WIN_USE_OTHER   5
+#define TEST_WIN_USE_ANY_EKU 6
+/* Side of the test context. */
+#define TEST_WIN_CLIENT      0
+#define TEST_WIN_SERVER      1
+#define TEST_WIN_NEITHER     2
+
+/* Restrict the uses Windows allows a certificate of a store.
+ * Returns 1 on success and 0 on failure. */
+static int test_win_cert_set_use(PCCERT_CONTEXT cert, int use)
+{
+    int ret = 1;
+    LPSTR ids[2];
+    CERT_ENHKEY_USAGE usage;
+
+    usage.cUsageIdentifier = 0;
+    usage.rgpszUsageIdentifier = ids;
+    if ((use == TEST_WIN_USE_SERVER) || (use == TEST_WIN_USE_BOTH)) {
+        ids[usage.cUsageIdentifier++] = (LPSTR)szOID_PKIX_KP_SERVER_AUTH;
+    }
+    if ((use == TEST_WIN_USE_CLIENT) || (use == TEST_WIN_USE_BOTH)) {
+        ids[usage.cUsageIdentifier++] = (LPSTR)szOID_PKIX_KP_CLIENT_AUTH;
+    }
+    if (use == TEST_WIN_USE_OTHER) {
+        ids[usage.cUsageIdentifier++] = (LPSTR)szOID_PKIX_KP_CODE_SIGNING;
+    }
+    if (use == TEST_WIN_USE_ANY_EKU) {
+        ids[usage.cUsageIdentifier++] = (LPSTR)szOID_ANY_ENHANCED_KEY_USAGE;
+    }
+    if ((use != TEST_WIN_USE_ANY) &&
+            ((cert == NULL) || !CertSetEnhancedKeyUsage(cert, &usage))) {
+        ret = 0;
+    }
+
+    return ret;
+}
+
+/* Make a certificate store in memory that holds the certificates asked for. */
+static int test_win_store_new(HCERTSTORE* store, int certs, const byte* rsa,
+    size_t rsaSz, const byte* ecc, size_t eccSz, int rsaUse)
+{
+    EXPECT_DECLS;
+    PCCERT_CONTEXT cert = NULL;
+
+    ExpectNotNull(*store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0,
+        NULL));
+    if ((certs & TEST_WIN_RSA) != 0) {
+        ExpectTrue(CertAddEncodedCertificateToStore(*store, X509_ASN_ENCODING,
+            rsa, (DWORD)rsaSz, CERT_STORE_ADD_ALWAYS, &cert));
+        ExpectIntEQ(test_win_cert_set_use(cert, rsaUse), 1);
+        if (cert != NULL) {
+            (void)CertFreeCertificateContext(cert);
+        }
+    }
+    if ((certs & TEST_WIN_ECC) != 0) {
+        ExpectTrue(CertAddEncodedCertificateToStore(*store, X509_ASN_ENCODING,
+            ecc, (DWORD)eccSz, CERT_STORE_ADD_ALWAYS, NULL));
+    }
+
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Only the certificates of a Windows trust anchor store that are not in the
+ * store of distrusted certificates, and that Windows allows to verify the TLS
+ * peers of the context's side, are loaded. */
+int test_wolfSSL_win_store_certs(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(HAVE_ECC)
+    static const struct {
+        /* Certificates in the trust anchor store. */
+        int roots;
+        /* Certificates in the store of distrusted certificates. */
+        int disallowed;
+        /* Certificates expected to be loaded. */
+        int trusted;
+        /* Uses Windows allows the RSA root. */
+        int rsaUse;
+        /* Side of the context. */
+        int side;
+    } cases[] = {
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_NONE,
+          TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_RSA | TEST_WIN_ECC,
+          TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_ECC, TEST_WIN_RSA,
+          TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_RSA, TEST_WIN_ECC,
+          TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_ECC, TEST_WIN_RSA, TEST_WIN_ECC, TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_ECC, TEST_WIN_ECC, 0, TEST_WIN_USE_ANY, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, TEST_WIN_RSA | TEST_WIN_ECC, 0,
+          TEST_WIN_USE_ANY, 0 },
+        { 0, TEST_WIN_NONE, 0, TEST_WIN_USE_ANY, 0 },
+        /* A root Windows disabled or limited to other uses is not loaded;
+         * one for the other side is kept, but not as an anchor. */
+        { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_ECC, TEST_WIN_USE_NONE, 0 },
+        { TEST_WIN_RSA | TEST_WIN_ECC, 0, TEST_WIN_ECC, TEST_WIN_USE_OTHER,
+          0 },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_NONE, 0 },
+        /* A client verifies servers and a server verifies clients. */
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_SERVER, 0 },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_CLIENT, 0 },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_BOTH, 0 },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY_EKU, 0 },
+    #ifndef NO_WOLFSSL_SERVER
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY_EKU, 1 },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_CLIENT, 1 },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_SERVER, 1 },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_ANY, 1 },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_NONE, 1 },
+    #endif
+    #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)
+        /* With no fixed side, a root trusted for either is loaded. */
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_SERVER,
+          TEST_WIN_NEITHER },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_CLIENT,
+          TEST_WIN_NEITHER },
+        { TEST_WIN_RSA, 0, TEST_WIN_RSA, TEST_WIN_USE_BOTH,
+          TEST_WIN_NEITHER },
+        { TEST_WIN_RSA, 0, 0, TEST_WIN_USE_OTHER, TEST_WIN_NEITHER },
+    #endif
+    };
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    HCERTSTORE roots = NULL;
+    HCERTSTORE disallowed = NULL;
+    byte* rsa = NULL;
+    byte* ecc = NULL;
+    size_t rsaSz = 0;
+    size_t eccSz = 0;
+    byte loaded = 0;
+    byte noSides;
+    BOOL closed;
+    int i;
+
+    ExpectIntEQ(load_file("./certs/ca-cert.der", &rsa, &rsaSz), 0);
+    ExpectIntEQ(load_file("./certs/ca-ecc-cert.der", &ecc, &eccSz), 0);
+
+    for (i = 0; EXPECT_SUCCESS() && (i < (int)XELEM_CNT(cases)); i++) {
+    #ifndef NO_WOLFSSL_SERVER
+        if (cases[i].side == TEST_WIN_SERVER) {
+            ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+        }
+        else
+    #endif
+    #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_EITHER_SIDE)
+        if (cases[i].side == TEST_WIN_NEITHER) {
+            ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_method()));
+        }
+        else
+    #endif
+        {
+            ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        }
+        ExpectIntEQ(test_win_store_new(&roots, cases[i].roots, rsa, rsaSz,
+            ecc, eccSz, cases[i].rsaUse), TEST_SUCCESS);
+        if (cases[i].disallowed != TEST_WIN_NONE) {
+            ExpectIntEQ(test_win_store_new(&disallowed, cases[i].disallowed,
+                rsa, rsaSz, ecc, eccSz, TEST_WIN_USE_ANY), TEST_SUCCESS);
+        }
+
+        loaded = 0;
+        ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(ctx, roots, disallowed,
+            &loaded), 1);
+        ExpectIntEQ(loaded, cases[i].trusted != 0);
+
+        ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+        /* A root trusted for one side is limited to it. */
+        noSides = 0;
+        if (cases[i].rsaUse == TEST_WIN_USE_SERVER) {
+            noSides = WOLFSSL_CA_SERVER_SIDE;
+        }
+        else if (cases[i].rsaUse == TEST_WIN_USE_CLIENT) {
+            noSides = WOLFSSL_CA_CLIENT_SIDE;
+        }
+        if ((noSides != 0) && ((cases[i].side == TEST_WIN_NEITHER) ||
+                ((cases[i].trusted & TEST_WIN_RSA) == 0))) {
+            noSides |= WOLFSSL_CA_NO_SIDE;
+        }
+        ExpectIntEQ(test_cm_ca_count(cm, 0),
+            test_cm_ca_count(cm, -1) - ((noSides != 0) ? 1 : 0));
+        if (noSides != 0) {
+            ExpectIntEQ(test_cm_ca_count(cm, noSides), 1);
+        }
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-cert.der",
+            WOLFSSL_FILETYPE_ASN1),
+            (((cases[i].trusted & TEST_WIN_RSA) != 0) &&
+                ((noSides & WOLFSSL_CA_NO_SIDE) == 0)) ? WOLFSSL_SUCCESS :
+            WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-ecc.der",
+            WOLFSSL_FILETYPE_ASN1),
+            ((cases[i].trusted & TEST_WIN_ECC) != 0) ? WOLFSSL_SUCCESS :
+            WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "Windows store case %d failed\n", i);
+        }
+
+        /* Closed whether or not an expectation failed. */
+        if (disallowed != NULL) {
+            closed = CertCloseStore(disallowed, 0);
+            disallowed = NULL;
+            ExpectTrue(closed);
+        }
+        if (roots != NULL) {
+            closed = CertCloseStore(roots, 0);
+            roots = NULL;
+            ExpectTrue(closed);
+        }
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+
+    /* Nothing is loaded without a context, a store or a result. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(test_win_store_new(&roots, TEST_WIN_RSA, rsa, rsaSz, ecc,
+        eccSz, TEST_WIN_USE_ANY), TEST_SUCCESS);
+    loaded = 0;
+    ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(NULL, roots, NULL, &loaded),
+        0);
+    ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(ctx, NULL, NULL, &loaded), 0);
+    ExpectIntEQ(wolfSSL_local_WinLoadStoreCerts(ctx, roots, NULL, NULL), 0);
+    ExpectIntEQ(loaded, 0);
+    if (roots != NULL) {
+        closed = CertCloseStore(roots, 0);
+        ExpectTrue(closed);
+    }
+    wolfSSL_CTX_free(ctx);
+
+    XFREE(rsa, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ecc, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
 }
