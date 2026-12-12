@@ -135,21 +135,37 @@
     #define LKCAPI_FIPS_APPROVED_MODE_GATES
 #endif
 
-/* Success from a caller-seeded PQ keygen service: FIPS v7 returns the
- * WC_FIPS_NOT_APPROVED indicator (CallerSeedResult() in fips.c), and the
- * LKCAPI calling contract has no ride for it.  Inside the registration
- * claim -- same pid, task context -- the call is this module's own KAT
- * work and the indicator is absorbed; any other caller gets the honest
- * FIPS_UNAPPROVED_E refusal.  The in_task() conjunct is load-bearing:
- * an interrupt handler that fires on top of the registering task would
- * otherwise match its pid and see self-test semantics for a runtime
- * call.  (Registration is always a regular task -- an insmod -- by
- * design and structural constraint, so in_task() can never wrongly
- * refuse the claimant.)  This can't mask a failure: the indicator is
- * the only positive return from these services.
+/* A WC_FIPS_NOT_APPROVED indicator from a module service (caller-seeded
+ * keygen via CallerSeedResult(), an SSP-bearing op on a fipsTainted key,
+ * a non-approved algorithm per IG C.N) has no ride in the LKCAPI calling
+ * contract, and is absorbed only inside the two sanctioned self-test
+ * contexts, which the two-leg predicate recognizes exactly:
+ *
+ *   - the crypto manager's larval test window (CRYPTO_ALG_TESTED still
+ *     clear on the alg, in-kernel since 2.6.28): testmgr runs in its own
+ *     cryptomgr_test kthread, so this leg pivots on the alg's lifecycle,
+ *     not the caller's pid.  Every runtime lookup waits on the larval
+ *     until the flag is set, so this leg can never leak absorption to a
+ *     runtime caller.
+ *
+ *   - this module's own KAT work: same pid as the registration claim,
+ *     task context.  The KATs run after their alg registers (TESTED may
+ *     already be set), so the window leg doesn't cover them.  The
+ *     in_task() conjunct is load-bearing: an interrupt handler that
+ *     fires on top of the registering task would otherwise match its
+ *     pid and see self-test semantics for a runtime call.  (The
+ *     module's own KAT work is always a regular task -- the insmod --
+ *     by design; the kernel's testmgr work is not, which is why the
+ *     window leg exists.)
+ *
+ * Any other caller gets the honest FIPS_UNAPPROVED_E refusal.  This
+ * can't mask a failure: the indicator is the only positive return from
+ * these services.  LKCAPI_ABSORB_INDICATOR_SELFTEST() is the pid-leg-
+ * only form, for the module's internal KAT helpers (no tfm at hand,
+ * always the registering task).
  */
 #ifdef LKCAPI_FIPS_APPROVED_MODE_GATES
-    #define LKCAPI_ABSORB_SEED_INDICATOR(err)              \
+    #define LKCAPI_ABSORB_INDICATOR_SELFTEST(err)          \
         do {                                               \
             if ((err) == WC_FIPS_NOT_APPROVED) {           \
                 int lkcapi_asi_pid_ =                      \
@@ -165,8 +181,19 @@
                     (err) = FIPS_UNAPPROVED_E;             \
             }                                              \
         } while (0)
+    #define LKCAPI_ABSORB_INDICATOR_TFM(err, base_tfm)     \
+        do {                                               \
+            if ((err) == WC_FIPS_NOT_APPROVED) {           \
+                if (! ((base_tfm)->__crt_alg->cra_flags &  \
+                       CRYPTO_ALG_TESTED))                 \
+                    (err) = 0;                             \
+                else                                       \
+                    LKCAPI_ABSORB_INDICATOR_SELFTEST(err); \
+            }                                              \
+        } while (0)
 #else
-    #define LKCAPI_ABSORB_SEED_INDICATOR(err) WC_DO_NOTHING
+    #define LKCAPI_ABSORB_INDICATOR_SELFTEST(err) WC_DO_NOTHING
+    #define LKCAPI_ABSORB_INDICATOR_TFM(err, base_tfm) WC_DO_NOTHING
 #endif
 
 /* Map a wolfCrypt return to the errno an LKCAPI op callback reports,
