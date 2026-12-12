@@ -964,6 +964,16 @@ int test_wc_ecc_deterministic_hash_type(void)
     byte    sig[ECC_BUFSIZE];
     word32  sigLen;
 
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* FIPS 186-5 sec 6.3: the v7.1 wrapper refuses a digest whose length
+     * disagrees with the staged deterministic hashType (EcdsaDetAllowed(),
+     * fips.c), before the generic code's ECC_PRIV_KEY_E is reached. */
+    const int detLenMismatchRet = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#else
+    const int detLenMismatchRet = WC_NO_ERR_TRACE(ECC_PRIV_KEY_E);
+#endif
+
     XMEMSET(&key, 0, sizeof(ecc_key));
     XMEMSET(&rng, 0, sizeof(WC_RNG));
     XMEMSET(digest, 0x5c, sizeof(digest));
@@ -981,13 +991,13 @@ int test_wc_ecc_deterministic_hash_type(void)
     /* SHA-256 hash type with a SHA-384 sized digest. */
     sigLen = (word32)sizeof(sig);
     ExpectIntEQ(wc_ecc_sign_hash(digest, WC_SHA384_DIGEST_SIZE, sig, &sigLen,
-        &rng, &key), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+        &rng, &key), detLenMismatchRet);
 
     /* SHA-384 hash type with a SHA-256 sized digest. */
     ExpectIntEQ(wc_ecc_set_deterministic_ex(&key, 1, WC_HASH_TYPE_SHA384), 0);
     sigLen = (word32)sizeof(sig);
     ExpectIntEQ(wc_ecc_sign_hash(digest, WC_SHA256_DIGEST_SIZE, sig, &sigLen,
-        &rng, &key), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
+        &rng, &key), detLenMismatchRet);
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     wc_ecc_free(&key);

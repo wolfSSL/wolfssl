@@ -93,7 +93,12 @@ int test_wc_PBKDF1DecisionCoverage(void)
 #else
     #define PBKDF1_DERIVE_OK 0
 #endif
-#if !defined(NO_MD5) && defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS)
+#if !defined(NO_MD5) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
+    /* The v7 indicator module admits MD5 inside PBKDF1: the service is
+     * already non-approved as a whole (see PBKDF1_DERIVE_OK above). */
+    const int md5Ret = PBKDF1_DERIVE_OK;
+#elif !defined(NO_MD5) && defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS)
     const int md5Ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
 #elif !defined(NO_MD5)
     const int md5Ret = 0;
@@ -136,7 +141,8 @@ int test_wc_PBKDF1DecisionCoverage(void)
                     2, WC_HASH_TYPE_NONE, HEAP_HINT), 0);
 
 #ifndef NO_MD5
-    /* MD5 is outside the FIPS module, so the module refuses it */
+    /* MD5 is outside the FIPS module: refused pre-indicator, admitted
+     * under the v7 indicator (PBKDF1 is non-approved as a whole). */
     ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
                     passwd, (int)sizeof(passwd), salt, (int)sizeof(salt),
                     2, WC_MD5, HEAP_HINT), md5Ret);
