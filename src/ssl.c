@@ -5250,6 +5250,7 @@ int SslReconcileVersion(WOLFSSL* ssl)
     byte maxMinor;
     int minor = -1;
     int resuming = 0;
+    int declined = 0;
 
     if (SslHandshakeStarted(ssl))
         return 0;
@@ -5257,29 +5258,30 @@ int SslReconcileVersion(WOLFSSL* ssl)
     resuming = ssl->options.resuming && ssl->session != NULL &&
         ssl->session->version.major != 0 &&
         ssl->options.side != WOLFSSL_SERVER_END;
-    if (!ssl->options.downgrade) {
-        /* A session version the options rule out gives way to the SSL's own
-         * version. */
-        if (resuming && ssl->version.minor != maxMinor) {
-            if (SslAllowedMinor(ssl, ssl->version.minor) == ssl->version.minor)
-                minor = ssl->version.minor;
-            else if (SslAllowedMinor(ssl, maxMinor) == maxMinor)
-                minor = maxMinor;
-        }
-        else if (!SslFixedVersionMasked(ssl))
-            minor = ssl->version.minor;
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12)
+    /* Decline a session whose cipher suite the ClientHello would not offer
+     * (RFC 5246 7.4.1.2). */
+    if (resuming && !IsAtLeastTLSv1_3(ssl->session->version) &&
+            !ResumeSuiteOffered(ssl, WOLFSSL_SUITES(ssl))) {
+        WOLFSSL_MSG("Session cipher suite not offered; full handshake");
+        resuming = 0;
+        declined = 1;
     }
-    else {
-        /* DTLS minors count down. */
-        if (resuming && (ssl->version.major == DTLS_MAJOR ?
-                ssl->session->version.minor >= maxMinor :
-                ssl->session->version.minor <= maxMinor) &&
-                SslAllowedMinor(ssl, ssl->session->version.minor) ==
-                ssl->session->version.minor) {
-            maxMinor = ssl->session->version.minor;
-        }
+#endif
+    /* The session's version when the options allow it, otherwise the SSL's
+     * own. DTLS minors count down. */
+    if (resuming && (ssl->version.major == DTLS_MAJOR ?
+            ssl->session->version.minor >= maxMinor :
+            ssl->session->version.minor <= maxMinor) &&
+            SslAllowedMinor(ssl, ssl->session->version.minor) ==
+            ssl->session->version.minor) {
+        minor = ssl->session->version.minor;
+    }
+    else if (ssl->options.downgrade)
         minor = SslAllowedMinor(ssl, maxMinor);
-    }
+    else if (!SslFixedVersionMasked(ssl))
+        minor = ssl->version.minor;
     /* A TLS server alerts when it answers the ClientHello. */
     if (minor < 0 && ssl->options.side == WOLFSSL_SERVER_END &&
             ssl->version.major != DTLS_MAJOR) {
@@ -5290,7 +5292,9 @@ int SslReconcileVersion(WOLFSSL* ssl)
         WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
         return VERSION_ERROR;
     }
-    if (resuming && ssl->session->version.minor != minor) {
+    if (resuming && ssl->session->version.minor != minor)
+        declined = 1;
+    if (declined) {
         ssl->options.resuming = 0;
     #ifdef HAVE_EXTENDED_MASTER
         ssl->options.haveEMS = !ssl->options.disableEMS;
@@ -5307,9 +5311,22 @@ int SslReconcileVersion(WOLFSSL* ssl)
         }
     #endif
     }
-    /* A TLS 1.3 session set before the version was capped leaves it set. */
+    /* options.tls1_3 selects the TLS 1.3 handshake in wolfSSL_connect(). */
     if (!IsAtLeastTLSv1_3(ssl->version))
         ssl->options.tls1_3 = 0;
+    else if (resuming && !declined)
+        ssl->options.tls1_3 = 1;
+#if defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS)
+    /* A declined TLS 1.2 ticket session requests a new ticket. TLS 1.3
+     * servers send one unasked. */
+    if (ret == 0 && declined && ssl->session->ticketLen > 0 &&
+            !IsAtLeastTLSv1_3(ssl->session->version) &&
+            !IsAtLeastTLSv1_3(ssl->version)) {
+        ret = TLSX_UseSessionTicket(&ssl->extensions, NULL, ssl->heap);
+        ret = (ret == WOLFSSL_SUCCESS) ? 0 : ret;
+    }
+#endif
     return ret;
 }
 
