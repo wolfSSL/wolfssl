@@ -1536,6 +1536,7 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
     u8 *                 assoc = NULL;
     u8 *                 assocmem = NULL;
     Aes                  *aes_copy = NULL;
+    unsigned int         noio_flags;
 #if WC_LINUXKM_GCM_SVR_BATCH > 0
     unsigned int svr_batch_left = 0;
 #endif
@@ -1565,9 +1566,21 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
      * so the walk would hand back walk.iv == req->iv anyway -- use the
      * request IV directly.
      */
+    /* Allocations by the wolfCrypt calls below -- the context copy here, the
+     * stream state in wc_AesGcmInit(), and any future additions -- go through
+     * the generic heap hook, which selects GFP_KERNEL in any blockable
+     * context, without regard to the request flags.  Reclaim entered from
+     * this handler must not issue I/O: for a caller in an encrypted device's
+     * own I/O path, such as dm-crypt's kcryptd, that I/O can recurse into the
+     * device being encrypted.  Scope PF_MEMALLOC_NOIO over the handler so
+     * that the page allocator strips __GFP_IO from every allocation herein,
+     * matching the GFP_NOIO policy of wc_linuxkm_alloc_for_req().
+     */
+    noio_flags = memalloc_noio_save();
+
     err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
-        return err;
+        goto out_nowalk;
     }
 
 #ifdef LINUXKM_LKCAPI_REGISTER_AESGCM_RFC4106
@@ -1768,6 +1781,8 @@ out:
         (void)skcipher_walk_done(&walk, err);
 
 out_nowalk:
+
+    memalloc_noio_restore(noio_flags);
 
     km_AesFree(&aes_copy);
 
