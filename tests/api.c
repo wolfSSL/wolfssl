@@ -1284,8 +1284,8 @@ static int test_wolfSSL_Method_Allocators(void)
 
 /* To better understand this, please see the X9.146 example in wolfssl-examples
  * repo. */
-static int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
-                                    char *sapkiFile, char *altPrivFile)
+int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
+                             char *sapkiFile, char *altPrivFile)
 {
     EXPECT_DECLS;
     FILE* file = NULL;
@@ -1400,6 +1400,7 @@ static int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
                 0);
     *out = outBuf;
 
+    wc_ecc_free(&altCaKey);
     wc_FreeRsaKey(&caKey);
     wc_FreeRng(&rng);
     wc_FreeDecodedCert(&preTBS);
@@ -1413,9 +1414,9 @@ static int do_dual_alg_root_certgen(byte **out, char *caKeyFile,
     !defined(NO_BIO)
 /* do_dual_alg_root_certgen() with ECC as the base algorithm and ML-DSA as the
  * alternative one, or the reverse when mldsaNative is set. */
-static int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
-                                          char *sapkiFile, char *altPrivFile,
-                                          int level, int mldsaNative)
+int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
+                                   char *sapkiFile, char *altPrivFile,
+                                   int level, int mldsaNative)
 {
     EXPECT_DECLS;
     FILE* file = NULL;
@@ -1560,10 +1561,10 @@ static int do_dual_alg_root_certgen_mldsa(byte **out, char *caKeyFile,
 }
 #endif /* HAVE_ECC && WOLFSSL_HAVE_MLDSA && ... */
 
-static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
-                                      char *sapkiFile, char *altPrivFile,
-                                      char *serverKeyFile,
-                                      byte *caCertBuf, int caCertSz)
+int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
+                               char *sapkiFile, char *altPrivFile,
+                               char *serverKeyFile,
+                               byte *caCertBuf, int caCertSz)
 {
     EXPECT_DECLS;
     FILE* file = NULL;
@@ -1593,6 +1594,12 @@ static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     RsaKey serverKey;
     ecc_key altCaKey;
     word32 idx = 0;
+    /* SubjectKeyIdentifier: OCTET STRING of 20 bytes */
+    static const byte skid[] = {
+        0x04, 0x14,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a,
+        0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14
+    };
 
     XMEMSET(&rng, 0, sizeof(WC_RNG));
     XMEMSET(&caKey, 0, sizeof(RsaKey));
@@ -1664,6 +1671,8 @@ static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     newCert.sigType = CTC_SHA256wRSA;
     newCert.isCA    = 0;
     ExpectIntEQ(wc_SetIssuerBuffer(&newCert, caCertBuf, caCertSz), 0);
+    ExpectIntEQ(wc_SetCustomExtension(&newCert, 0, "2.5.29.14", skid,
+                sizeof(skid)), 0);
     ExpectIntEQ(wc_SetCustomExtension(&newCert, 0, "2.5.29.72", sapkiBuf,
                 sapkiSz), 0);
     ExpectIntEQ(wc_SetCustomExtension(&newCert, 0, "2.5.29.73", altSigAlgBuf,
@@ -1692,6 +1701,7 @@ static int do_dual_alg_server_certgen(byte **out, char *caKeyFile,
     ExpectIntGT(outSz = wc_SignCert(newCert.bodySz, newCert.sigType, outBuf,
                 outSz, &caKey, NULL, &rng), 0);
     *out = outBuf;
+    wc_ecc_free(&altCaKey);
     wc_FreeRsaKey(&caKey);
     wc_FreeRsaKey(&serverKey);
     wc_FreeRng(&rng);
