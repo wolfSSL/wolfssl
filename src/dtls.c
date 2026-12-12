@@ -1490,6 +1490,7 @@ int TLSX_ConnectionID_Parse(WOLFSSL* ssl, const byte* input, word16 length,
 {
     CIDInfo* info;
     byte cidSz;
+    byte txSz;
     TLSX* ext;
 
     ext = TLSX_Find(ssl->extensions, TLSX_CONNECTION_ID);
@@ -1539,13 +1540,12 @@ int TLSX_ConnectionID_Parse(WOLFSSL* ssl, const byte* input, word16 length,
             !IsSCR(ssl))
             return BAD_STATE_E;
 
-        /* Should not be null if negotiated */
-        if (info->tx == NULL)
-            return BAD_STATE_E;
+        /* A negotiated zero-length CID leaves tx NULL */
+        txSz = (info->tx != NULL) ? info->tx->length : 0;
 
         /* For now we don't support changing the CID on a rehandshake */
-        if (cidSz != info->tx->length ||
-                XMEMCMP(info->tx->id, input + OPAQUE8_LEN, cidSz) != 0)
+        if (cidSz != txSz || (txSz > 0 &&
+                XMEMCMP(info->tx->id, input + OPAQUE8_LEN, cidSz) != 0))
             return DTLS_CID_ERROR;
     }
     else if (cidSz > 0) {

@@ -1893,6 +1893,841 @@ int test_helloRequest_no_renegotiation_option(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_EXTENDED_MASTER) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+/* first and second say whether the client offers extended master secret in the
+ * handshake and in the renegotiation. */
+static int test_scr_ems_ex(method_provider client_method,
+    method_provider server_method, int first, int second)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    WOLFSSL_ALERT_HISTORY history;
+    byte data;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&history, 0, sizeof(history));
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client_method, server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+    if (!first) {
+        ExpectIntEQ(wolfSSL_DisableExtendedMasterSecret(ssl_c),
+            WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_s->options.haveEMS, first);
+        /* The API is closed to an established connection. */
+        ssl_c->options.disableEMS = !second;
+        ssl_c->options.haveEMS = (second != 0);
+    }
+
+    ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+    if (first && !second) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+            WC_NO_ERR_TRACE(EXT_MASTER_SECRET_NEEDED_E));
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &history),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(history.last_tx.level, alert_fatal);
+        ExpectIntEQ(history.last_tx.code, handshake_failure);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_s->options.haveEMS, second);
+        }
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A renegotiation negotiates extended master secret again. It can add the
+ * extension to the connection but not take it away. */
+int test_scr_ems(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_EXTENDED_MASTER) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    int first;
+    int second;
+
+    for (first = 0; first <= 1; first++) {
+        for (second = 0; second <= 1; second++) {
+            ExpectIntEQ(test_scr_ems_ex(wolfTLSv1_2_client_method,
+                wolfTLSv1_2_server_method, first, second), TEST_SUCCESS);
+        #ifdef WOLFSSL_DTLS
+            ExpectIntEQ(test_scr_ems_ex(wolfDTLSv1_2_client_method,
+                wolfDTLSv1_2_server_method, first, second), TEST_SUCCESS);
+        #endif
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+/* Take an extension out of the list an object sends or answers from. */
+static TLSX* scr_ext_unlink(WOLFSSL* ssl, TLSX_Type type)
+{
+    TLSX** next = &ssl->extensions;
+    TLSX* ext = TLSX_Find(ssl->extensions, type);
+
+    while (ext != NULL && *next != ext)
+        next = &(*next)->next;
+    if (ext != NULL) {
+        *next = ext->next;
+        ext->next = NULL;
+    }
+
+    return ext;
+}
+
+/* Offer type in the handshake, and in the renegotiation only if keep is set.
+ * err is what the server must refuse the renegotiation with, or 0. */
+static int test_scr_offered_ext_ex(method_provider client_method,
+    method_provider server_method, TLSX_Type type, int keep, int err)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    WOLFSSL_ALERT_HISTORY history;
+    TLSX* dropped = NULL;
+    TLSX* ext = NULL;
+#ifdef HAVE_RPK
+    static const char certTypes[] = {
+        WOLFSSL_CERT_TYPE_RPK, WOLFSSL_CERT_TYPE_X509
+    };
+#endif
+#ifdef HAVE_ALPN
+    char* protocol = NULL;
+    word16 protocolSz = 0;
+#endif
+#ifdef HAVE_MAX_FRAGMENT
+    byte big[4096];
+#endif
+#ifdef WOLFSSL_SRTP
+    word16 srtpProfiles = 0;
+#endif
+#ifdef HAVE_RPK
+    RpkConfig rpkConfig;
+    RpkState rpkState;
+#endif
+    byte data;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&history, 0, sizeof(history));
+#ifdef HAVE_RPK
+    XMEMSET(&rpkConfig, 0, sizeof(rpkConfig));
+    XMEMSET(&rpkState, 0, sizeof(rpkState));
+#endif
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client_method, server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+    switch ((int)type) {
+    #ifdef HAVE_SESSION_TICKET
+        case TLSX_SESSION_TICKET:
+            ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+            break;
+    #endif
+    #ifdef HAVE_ALPN
+        case TLSX_APPLICATION_LAYER_PROTOCOL:
+            ExpectIntEQ(wolfSSL_UseALPN(ssl_c, (char*)"h2", 2,
+                WOLFSSL_ALPN_FAILED_ON_MISMATCH), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_UseALPN(ssl_s, (char*)"h2", 2,
+                WOLFSSL_ALPN_FAILED_ON_MISMATCH), WOLFSSL_SUCCESS);
+            break;
+    #endif
+    #ifdef HAVE_SNI
+        case TLSX_SERVER_NAME:
+            ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME,
+                "example.com", 11), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME,
+                "example.com", 11), WOLFSSL_SUCCESS);
+            break;
+    #endif
+    #ifdef HAVE_MAX_FRAGMENT
+        case TLSX_MAX_FRAGMENT_LENGTH:
+            ExpectIntEQ(wolfSSL_UseMaxFragment(ssl_c, WOLFSSL_MFL_2_11),
+                WOLFSSL_SUCCESS);
+            break;
+    #endif
+    #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+        case TLSX_STATUS_REQUEST:
+            ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_c),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_UseOCSPStapling(ssl_c, WOLFSSL_CSR_OCSP, 0),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_s),
+                WOLFSSL_SUCCESS);
+            break;
+    #endif
+    #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+        case TLSX_STATUS_REQUEST_V2:
+            ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_c),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_UseOCSPStaplingV2(ssl_c, WOLFSSL_CSR2_OCSP, 0),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_s),
+                WOLFSSL_SUCCESS);
+            break;
+    #endif
+    #ifdef WOLFSSL_SRTP
+        case TLSX_USE_SRTP:
+            ExpectIntEQ(wolfSSL_set_tlsext_use_srtp(ssl_c,
+                "SRTP_AES128_CM_SHA1_80"), 0);
+            ExpectIntEQ(wolfSSL_set_tlsext_use_srtp(ssl_s,
+                "SRTP_AES128_CM_SHA1_80"), 0);
+            break;
+    #endif
+    #ifdef HAVE_RPK
+        case TLSX_SERVER_CERTIFICATE_TYPE:
+            ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_c, certTypes, 2),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_set_server_cert_type(ssl_s, certTypes + 1, 1),
+                WOLFSSL_SUCCESS);
+            break;
+    #endif
+    #ifdef WOLFSSL_DTLS_CID
+        case TLSX_CONNECTION_ID:
+            ExpectIntEQ(wolfSSL_dtls_cid_use(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_dtls_cid_set(ssl_c, (byte*)"client", 6),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_dtls_cid_use(ssl_s), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_dtls_cid_set(ssl_s, (byte*)"server", 6),
+                WOLFSSL_SUCCESS);
+            break;
+    #endif
+        default:
+            break;
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+#ifdef HAVE_TRUNCATED_HMAC
+    /* The client side does not accept the answer, so only set the server. */
+    if (EXPECT_SUCCESS() && type == TLSX_TRUNCATED_HMAC) {
+        ssl_s->truncated_hmac = 1;
+    }
+    else
+#endif
+    /* The server answered it the first time. */
+    if (EXPECT_SUCCESS()) {
+        ExpectNotNull(ext = TLSX_Find(ssl_s->extensions, type));
+        if (ext != NULL) {
+            ExpectIntEQ(ext->resp, 1);
+        }
+        if (!keep) {
+            ExpectNotNull(dropped = scr_ext_unlink(ssl_c, type));
+        #ifdef WOLFSSL_SRTP
+            srtpProfiles = ssl_c->dtlsSrtpProfiles;
+            if (type == TLSX_USE_SRTP)
+                ssl_c->dtlsSrtpProfiles = 0;
+        #endif
+        #ifdef HAVE_RPK
+            rpkConfig = ssl_c->options.rpkConfig;
+            rpkState = ssl_c->options.rpkState;
+            if (type == TLSX_SERVER_CERTIFICATE_TYPE) {
+                ssl_c->options.rpkConfig.preferred_ServerCertTypeCnt = 0;
+                ssl_c->options.rpkState.sending_ServerCertTypeCnt = 0;
+                /* Offering this one takes a raw public key on the client. */
+                ssl_s->options.rpkState.sending_ClientCertTypeCnt = 1;
+                ssl_s->options.rpkState.received_ClientCertTypeCnt = 1;
+            }
+        #endif
+        }
+    }
+
+    /* wolfSSL_Rehandshake() would put the session ticket extension back. */
+    ExpectIntEQ(wolfSSL_SecureResume(ssl_c),
+        WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+    if (err != 0) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), err);
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &history),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(history.last_tx.level, alert_fatal);
+        ExpectIntEQ(history.last_tx.code, handshake_failure);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectNotNull(ext = TLSX_Find(ssl_s->extensions, type));
+            if (ext != NULL) {
+                ExpectIntEQ(ext->resp, keep);
+            }
+        #ifdef HAVE_SESSION_TICKET
+            if (type == TLSX_SESSION_TICKET) {
+                ExpectIntEQ(ssl_s->options.createTicket, keep);
+                ExpectIntEQ(ssl_s->options.useTicket, keep);
+            }
+        #endif
+        #ifdef HAVE_ALPN
+            if (type == TLSX_APPLICATION_LAYER_PROTOCOL) {
+                ExpectIntEQ(ssl_s->alpn_peer_requested != NULL, keep);
+                ExpectIntEQ(wolfSSL_ALPN_GetProtocol(ssl_s, &protocol,
+                    &protocolSz) == WOLFSSL_SUCCESS, keep);
+                ExpectIntEQ(protocolSz, keep ? 2 : 0);
+            }
+        #endif
+        #ifdef HAVE_MAX_FRAGMENT
+            if (type == TLSX_MAX_FRAGMENT_LENGTH) {
+                ExpectIntEQ(ssl_c->max_fragment, keep ? 2048 : MAX_RECORD_SIZE);
+                ExpectIntEQ(ssl_s->max_fragment, keep ? 2048 : MAX_RECORD_SIZE);
+                XMEMSET(big, 0xA5, sizeof(big));
+                ExpectIntEQ(wolfSSL_write(ssl_c, big, (int)sizeof(big)),
+                    (int)sizeof(big));
+                ExpectIntEQ(wolfSSL_read(ssl_s, big, (int)sizeof(big)),
+                    keep ? 2048 : (int)sizeof(big));
+                if (keep) {
+                    ExpectIntEQ(wolfSSL_read(ssl_s, big, (int)sizeof(big)),
+                        2048);
+                }
+                ExpectIntEQ(wolfSSL_write(ssl_s, big, (int)sizeof(big)),
+                    (int)sizeof(big));
+                ExpectIntEQ(wolfSSL_read(ssl_c, big, (int)sizeof(big)),
+                    keep ? 2048 : (int)sizeof(big));
+                if (keep) {
+                    ExpectIntEQ(wolfSSL_read(ssl_c, big, (int)sizeof(big)),
+                        2048);
+                }
+            }
+        #endif
+        #ifdef WOLFSSL_SRTP
+            if (type == TLSX_USE_SRTP) {
+                ExpectIntEQ(wolfSSL_get_selected_srtp_profile(ssl_s) != NULL,
+                    keep);
+                ExpectIntEQ(wolfSSL_get_selected_srtp_profile(ssl_c) != NULL,
+                    keep);
+            }
+        #endif
+        #ifdef HAVE_RPK
+            if (type == TLSX_SERVER_CERTIFICATE_TYPE) {
+                ExpectIntEQ(ssl_s->options.rpkState.sending_ServerCertTypeCnt,
+                    keep);
+                ExpectIntEQ(
+                    ssl_s->options.rpkState.received_ServerCertTypeCnt != 0,
+                    keep);
+                ExpectIntEQ(ssl_s->options.rpkState.sending_ClientCertTypeCnt,
+                    0);
+                ExpectIntEQ(ssl_s->options.rpkState.received_ClientCertTypeCnt,
+                    0);
+                ExpectIntEQ(ssl_c->options.rpkState.received_ServerCertTypeCnt,
+                    keep);
+            }
+        #endif
+        #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+            if (type == TLSX_STATUS_REQUEST) {
+                ExpectIntEQ(ssl_s->status_request != 0, keep);
+            }
+        #endif
+        #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+            if (type == TLSX_STATUS_REQUEST_V2) {
+                ExpectIntEQ(ssl_s->status_request_v2 != 0, keep);
+            }
+        #endif
+        }
+    }
+
+    if (dropped != NULL) {
+        dropped->next = ssl_c->extensions;
+        ssl_c->extensions = dropped;
+    }
+
+    /* Offering it again later gets it answered again. */
+    if (EXPECT_SUCCESS() && dropped != NULL && err == 0) {
+    #ifdef WOLFSSL_SRTP
+        ssl_c->dtlsSrtpProfiles = srtpProfiles;
+    #endif
+    #ifdef HAVE_RPK
+        ssl_c->options.rpkConfig = rpkConfig;
+        ssl_c->options.rpkState = rpkState;
+    #endif
+        ExpectIntEQ(wolfSSL_SecureResume(ssl_c),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectNotNull(ext = TLSX_Find(ssl_s->extensions, type));
+        if (ext != NULL) {
+            ExpectIntEQ(ext->resp, 1);
+        }
+    #ifdef HAVE_SESSION_TICKET
+        if (type == TLSX_SESSION_TICKET) {
+            ExpectIntEQ(ssl_s->options.createTicket, 1);
+            ExpectIntEQ(ssl_s->options.useTicket, 1);
+        }
+    #endif
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* The ServerHello of a renegotiation answers only what the new ClientHello
+ * offered (RFC 5246 7.4.1.4), not what an earlier one did. */
+int test_scr_offered_ext(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    static const TLSX_Type types[] = {
+    #ifdef HAVE_SESSION_TICKET
+        TLSX_SESSION_TICKET,
+    #endif
+    #ifdef HAVE_ALPN
+        TLSX_APPLICATION_LAYER_PROTOCOL,
+    #endif
+    #ifdef HAVE_SNI
+        TLSX_SERVER_NAME,
+    #endif
+    #ifdef HAVE_MAX_FRAGMENT
+        TLSX_MAX_FRAGMENT_LENGTH,
+    #endif
+    #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+        TLSX_STATUS_REQUEST,
+    #endif
+    #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+        TLSX_STATUS_REQUEST_V2,
+    #endif
+    #ifdef HAVE_RPK
+        TLSX_SERVER_CERTIFICATE_TYPE,
+    #endif
+        TLSX_RENEGOTIATION_INFO
+    };
+    size_t i;
+    int keep;
+
+    /* The last entry only keeps the array from being empty. */
+    for (i = 0; i < XELEM_CNT(types) - 1; i++) {
+        for (keep = 0; keep <= 1; keep++) {
+            ExpectIntEQ(test_scr_offered_ext_ex(wolfTLSv1_2_client_method,
+                wolfTLSv1_2_server_method, types[i], keep, 0), TEST_SUCCESS);
+        }
+    }
+
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_SRTP)
+    for (keep = 0; keep <= 1; keep++) {
+        ExpectIntEQ(test_scr_offered_ext_ex(wolfDTLSv1_2_client_method,
+            wolfDTLSv1_2_server_method, TLSX_USE_SRTP, keep, 0), TEST_SUCCESS);
+    }
+#endif
+
+    /* The record layer cannot stop using these mid-connection. */
+#ifdef HAVE_TRUNCATED_HMAC
+    ExpectIntEQ(test_scr_offered_ext_ex(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, TLSX_TRUNCATED_HMAC, 0,
+        WC_NO_ERR_TRACE(EXT_MISSING)), TEST_SUCCESS);
+#endif
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_CID)
+    ExpectIntEQ(test_scr_offered_ext_ex(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method, TLSX_CONNECTION_ID, 0,
+        WC_NO_ERR_TRACE(EXT_MISSING)), TEST_SUCCESS);
+    ExpectIntEQ(test_scr_offered_ext_ex(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method, TLSX_CONNECTION_ID, 1, 0), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SNI) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+static int scr_sni_cb(WOLFSSL* ssl, int* ret, void* arg)
+{
+    (void)ssl;
+    (void)ret;
+    (void)arg;
+    return 0;
+}
+#endif
+
+/* What a server asks of the server name holds for a renegotiation too. */
+int test_scr_sni(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SNI) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    enum { SAME, ABSENT, CHANGED };
+    static const char* const offers[] = { "example.com", NULL, "changed.com" };
+    static const struct {
+        const char* name;    /* the server's own, NULL if it has a callback */
+        byte        options;
+        byte        onCtx;   /* set on the context, not the connection */
+        byte        offer;   /* what the first renegotiation offers */
+        byte        status;  /* what the server makes of that */
+        int         err;     /* or what it refuses it with */
+        int         alert;
+    } cases[] = {
+        { "example.com", WOLFSSL_SNI_ABORT_ON_ABSENCE, 0, SAME,
+          WOLFSSL_SNI_REAL_MATCH, 0, 0 },
+        { "example.com", WOLFSSL_SNI_ABORT_ON_ABSENCE, 0, ABSENT, 0,
+          WC_NO_ERR_TRACE(SNI_ABSENT_ERROR), handshake_failure },
+        { "example.com", WOLFSSL_SNI_ABORT_ON_ABSENCE, 1, SAME,
+          WOLFSSL_SNI_REAL_MATCH, 0, 0 },
+        { "example.com", WOLFSSL_SNI_ABORT_ON_ABSENCE, 1, ABSENT, 0,
+          WC_NO_ERR_TRACE(SNI_ABSENT_ERROR), handshake_failure },
+        { "example.com", 0, 0, CHANGED, 0,
+          WC_NO_ERR_TRACE(UNKNOWN_SNI_HOST_NAME_E), unrecognized_name },
+        { "example.com", WOLFSSL_SNI_CONTINUE_ON_MISMATCH, 0, CHANGED,
+          WOLFSSL_SNI_NO_MATCH, 0, 0 },
+        { "other.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 0, SAME,
+          WOLFSSL_SNI_FAKE_MATCH, 0, 0 },
+        { "other.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 0, ABSENT,
+          WOLFSSL_SNI_NO_MATCH, 0, 0 },
+        { "other.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 1, CHANGED,
+          WOLFSSL_SNI_FAKE_MATCH, 0, 0 },
+        { "example.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 0, CHANGED,
+          WOLFSSL_SNI_FAKE_MATCH, 0, 0 },
+        { "example.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 1, CHANGED,
+          WOLFSSL_SNI_FAKE_MATCH, 0, 0 },
+        { "changed.com", WOLFSSL_SNI_ANSWER_ON_MISMATCH, 0, CHANGED,
+          WOLFSSL_SNI_REAL_MATCH, 0, 0 },
+        { NULL, 0, 0, SAME, WOLFSSL_SNI_FORCE_KEEP, 0, 0 },
+        { NULL, 0, 0, ABSENT, WOLFSSL_SNI_NO_MATCH, 0, 0 },
+        { NULL, 0, 0, CHANGED, WOLFSSL_SNI_FORCE_KEEP, 0, 0 },
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+        WOLFSSL_ALERT_HISTORY history;
+        const char* offer = offers[cases[i].offer];
+        TLSX* dropped = NULL;
+        TLSX* ext = NULL;
+        void* name = NULL;
+        byte first = 0;
+        byte data;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&history, 0, sizeof(history));
+
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, offers[SAME],
+            11), WOLFSSL_SUCCESS);
+        if (cases[i].name == NULL) {
+            wolfSSL_CTX_set_servername_callback(ctx_s, scr_sni_cb);
+        }
+        else if (cases[i].onCtx) {
+            ExpectIntEQ(wolfSSL_CTX_UseSNI(ctx_s, WOLFSSL_SNI_HOST_NAME,
+                cases[i].name, (word16)XSTRLEN(cases[i].name)),
+                WOLFSSL_SUCCESS);
+            wolfSSL_CTX_SNI_SetOptions(ctx_s, WOLFSSL_SNI_HOST_NAME,
+                cases[i].options);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME,
+                cases[i].name, (word16)XSTRLEN(cases[i].name)),
+                WOLFSSL_SUCCESS);
+            wolfSSL_SNI_SetOptions(ssl_s, WOLFSSL_SNI_HOST_NAME,
+                cases[i].options);
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntNE(first = wolfSSL_SNI_Status(ssl_s, WOLFSSL_SNI_HOST_NAME),
+            WOLFSSL_SNI_NO_MATCH);
+
+        if (EXPECT_SUCCESS() && cases[i].offer == ABSENT) {
+            ExpectNotNull(dropped = scr_ext_unlink(ssl_c, TLSX_SERVER_NAME));
+        }
+        else {
+            ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, offer,
+                11), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+        if (cases[i].err != 0) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), cases[i].err);
+            ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &history),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(history.last_tx.level, alert_fatal);
+            ExpectIntEQ(history.last_tx.code, cases[i].alert);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_SNI_Status(ssl_s, WOLFSSL_SNI_HOST_NAME),
+                cases[i].status);
+            ExpectIntEQ(wolfSSL_SNI_GetRequest(ssl_s, WOLFSSL_SNI_HOST_NAME,
+                &name), cases[i].status != WOLFSSL_SNI_NO_MATCH ? 11 : 0);
+            if (cases[i].status != WOLFSSL_SNI_NO_MATCH && name != NULL) {
+                ExpectStrEQ((char*)name, offer);
+            }
+            if (EXPECT_SUCCESS()) {
+                ExpectNotNull(ext = TLSX_Find(ssl_s->extensions,
+                    TLSX_SERVER_NAME));
+                if (ext != NULL) {
+                    ExpectIntEQ(ext->resp,
+                        cases[i].status == WOLFSSL_SNI_REAL_MATCH ||
+                        cases[i].status == WOLFSSL_SNI_FAKE_MATCH);
+                }
+            }
+        }
+
+        if (dropped != NULL) {
+            dropped->next = ssl_c->extensions;
+            ssl_c->extensions = dropped;
+        }
+        /* The first name gets the result it had at first. */
+        if (cases[i].err == 0) {
+            ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME,
+                offers[SAME], 11), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+            ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_SNI_GetRequest(ssl_s, WOLFSSL_SNI_HOST_NAME,
+                &name), 11);
+            ExpectIntEQ(wolfSSL_SNI_Status(ssl_s, WOLFSSL_SNI_HOST_NAME),
+                first);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A connection that uses Encrypt-Then-MAC cannot renegotiate it away, whichever
+ * side stops using it (RFC 7366 3.1). */
+int test_scr_encrypt_then_mac(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    enum { SCR_KEEP, SCR_CLIENT_DROPS, SCR_SERVER_DROPS, SCR_NEVER,
+    #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+           SCR_AFTER_AEAD,
+    #endif
+           SCR_NUM };
+    static const struct {
+        method_provider client_method;
+        method_provider server_method;
+    } methods[] = {
+        { wolfTLSv1_2_client_method, wolfTLSv1_2_server_method },
+    #ifdef WOLFSSL_DTLS
+        { wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method },
+    #endif
+    };
+    size_t run;
+
+    for (run = 0; run < XELEM_CNT(methods) * SCR_NUM && EXPECT_SUCCESS();
+            run++) {
+        int i = (int)(run % SCR_NUM);
+        size_t m = run / SCR_NUM;
+        int used = (i != SCR_NEVER);
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+        WOLFSSL* refuses = NULL;
+        WOLFSSL_ALERT_HISTORY history;
+        TLSX* dropped = NULL;
+        byte data;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&history, 0, sizeof(history));
+        test_ctx.c_ciphers = test_ctx.s_ciphers = "ECDHE-RSA-AES128-SHA256";
+    #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        if (i == SCR_AFTER_AEAD) {
+            used = 0;
+            test_ctx.c_ciphers = "ECDHE-RSA-AES128-GCM-SHA256";
+            test_ctx.s_ciphers =
+                "ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-SHA256";
+        }
+    #endif
+
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, methods[m].client_method, methods[m].server_method), 0);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+        if (i == SCR_NEVER) {
+            ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_s, 0),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_c->options.startedETMWrite, used);
+            ExpectIntEQ(ssl_s->options.startedETMWrite, used);
+        }
+
+    #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        if (i == SCR_AFTER_AEAD && EXPECT_SUCCESS()) {
+            /* Stand in for having used a block cipher before this one. */
+            ssl_c->options.usedEncThenMac = 1;
+            ssl_s->options.usedEncThenMac = 1;
+            /* Renegotiating the AEAD cipher does not forget that. */
+            ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+            ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(ssl_c->options.usedEncThenMac, 1);
+            ExpectIntEQ(ssl_s->options.usedEncThenMac, 1);
+            /* A renegotiation offers and accepts the suite in use. */
+            ssl_c->options.cipherSuite = TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256;
+            ssl_s->options.cipherSuite = TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256;
+            i = SCR_CLIENT_DROPS;
+        }
+    #endif
+        if (i == SCR_CLIENT_DROPS) {
+            refuses = ssl_s;
+            ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_c, 0),
+                WOLFSSL_SUCCESS);
+            if (EXPECT_SUCCESS()) {
+                ExpectNotNull(dropped = scr_ext_unlink(ssl_c,
+                    TLSX_ENCRYPT_THEN_MAC));
+            }
+        }
+        else if (i == SCR_SERVER_DROPS) {
+            refuses = ssl_c;
+            ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_s, 0),
+                WOLFSSL_SUCCESS);
+            /* Stand in for a server that does not keep to the rule. */
+            if (EXPECT_SUCCESS())
+                ssl_s->options.usedEncThenMac = 0;
+        }
+
+        ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+        if (i != SCR_CLIENT_DROPS) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        }
+        if (refuses != NULL) {
+            if (i == SCR_SERVER_DROPS) {
+                ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+                    WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+            }
+            ExpectIntEQ(wolfSSL_get_error(refuses, -1),
+                WC_NO_ERR_TRACE(EXT_MISSING));
+            ExpectIntEQ(wolfSSL_get_alert_history(refuses, &history),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(history.last_tx.level, alert_fatal);
+            ExpectIntEQ(history.last_tx.code, handshake_failure);
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            if (EXPECT_SUCCESS()) {
+                ExpectIntEQ(ssl_c->options.startedETMWrite, used);
+                ExpectIntEQ(ssl_s->options.startedETMWrite, used);
+            }
+        }
+
+        if (dropped != NULL) {
+            dropped->next = ssl_c->extensions;
+            ssl_c->extensions = dropped;
+        }
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The server keeps one status_request_v2 selection, however often the
+ * connection renegotiates. */
+int test_scr_status_request_v2(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    TLSX* ext = NULL;
+    CertificateStatusRequestItemV2* item;
+    byte data;
+    int count;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseOCSPStaplingV2(ssl_c, WOLFSSL_CSR2_OCSP, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    for (i = 0; i < 4 && EXPECT_SUCCESS(); i++) {
+        ext = NULL;
+        if (i > 0) {
+            ExpectIntEQ(wolfSSL_Rehandshake(ssl_c),
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+            ExpectIntEQ(wolfSSL_read(ssl_s, &data, 1), -1);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        if (EXPECT_SUCCESS()) {
+            ExpectNotNull(ext = TLSX_Find(ssl_s->extensions,
+                TLSX_STATUS_REQUEST_V2));
+        }
+        count = 0;
+        if (ext != NULL) {
+            for (item = (CertificateStatusRequestItemV2*)ext->data;
+                    item != NULL; item = item->next) {
+                count++;
+            }
+            ExpectIntEQ(ext->resp, 1);
+        }
+        ExpectIntEQ(count, 1);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A client that advertises renegotiation_info only for the RFC 5746 initial
  * handshake check (the default, with no wolfSSL_UseSecureRenegotiation() opt-in)
  * must still refuse a server-initiated renegotiation rather than perform one,

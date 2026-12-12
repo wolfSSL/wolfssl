@@ -22962,6 +22962,10 @@ int DoFinished(WOLFSSL* ssl, const byte* input, word32* inOutIdx, word32 size,
         ssl->cbmode = WOLFSSL_CB_MODE_WRITE;
         ssl->options.clientState = CLIENT_FINISHED_COMPLETE;
 #endif
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_MAX_FRAGMENT)
+        if (sniff == NO_SNIFF && !ssl->options.resuming && IsSCR(ssl))
+            TLSX_EndRenegotiation(ssl);
+#endif
         /* The server is authenticated only now, so this is the first point at
          * which the session may be cached (a full handshake, or a resumption
          * that renewed the ticket, from RFC 5246 Section 7.2.2). */
@@ -30963,6 +30967,10 @@ int SendFinished(WOLFSSL* ssl)
         /* Client side is cached by DoFinished(), which is the first point at
          * which the server Finished has been verified. */
         if (ssl->options.side == WOLFSSL_SERVER_END) {
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_MAX_FRAGMENT)
+            if (IsSCR(ssl))
+                TLSX_EndRenegotiation(ssl);
+#endif
             /* Mark the handshake done before the info callback so the
              * callback (e.g. on WOLFSSL_CB_HANDSHAKE_DONE) can use APIs that
              * require a completed handshake, such as
@@ -32518,6 +32526,33 @@ int IsSCR(WOLFSSL* ssl)
 #endif /* HAVE_SECURE_RENEGOTIATION */
     return 0;
 }
+
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_TLS_EXTENSIONS) && \
+    defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY) && \
+    !defined(WOLFSSL_NO_TLS12)
+/* Once a connection has used Encrypt-Then-MAC no renegotiation may select a
+ * block cipher without it, even after an AEAD cipher (RFC 7366 3.1). Call when
+ * the cipher suite and extensions are settled. */
+static int CheckScrEncryptThenMac(WOLFSSL* ssl)
+{
+    if (!IsSCR(ssl))
+        ssl->options.usedEncThenMac = 0;
+
+    if (ssl->specs.cipher_type == block) {
+        if (ssl->options.encThenMac) {
+            ssl->options.usedEncThenMac = 1;
+        }
+        else if (ssl->options.usedEncThenMac) {
+            WOLFSSL_MSG("Renegotiation dropped Encrypt-Then-MAC");
+            SendAlert(ssl, alert_fatal, handshake_failure);
+            WOLFSSL_ERROR_VERBOSE(EXT_MISSING);
+            return EXT_MISSING;
+        }
+    }
+
+    return 0;
+}
+#endif
 
 
 #ifdef HAVE_SECURE_RENEGOTIATION
@@ -39250,6 +39285,13 @@ static int IsTls13CipherSuite(byte first, byte second)
 
         *inOutIdx = i;
 
+#ifdef HAVE_ENCRYPT_THEN_MAC
+        ssl->options.encThenMac = 0;
+#endif
+#ifdef HAVE_SECURE_RENEGOTIATION
+        if (IsSCR(ssl))
+            TLSX_ResetResponses(ssl);
+#endif
 #ifdef HAVE_TLS_EXTENSIONS
         if ( (i - begin) < helloSz) {
             if (TLSX_SupportExtensions(ssl)) {
@@ -39412,6 +39454,11 @@ static int IsTls13CipherSuite(byte first, byte second)
 #endif /* HAVE_SECRET_CALLBACK */
 
         ret = CompleteServerHello(ssl);
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_TLS_EXTENSIONS) && \
+    defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
+        if (ret == 0)
+            ret = CheckScrEncryptThenMac(ssl);
+#endif
 
         WOLFSSL_LEAVE("DoServerHello", ret);
         WOLFSSL_END(WC_FUNC_SERVER_HELLO_DO);
@@ -45908,6 +45955,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         byte            lesserVersion;
         byte            maxMinor;
         byte            preMaskMinor;
+#ifdef HAVE_EXTENDED_MASTER
+        byte            keepEMS;
+#endif
 
         WOLFSSL_START(WC_FUNC_CLIENT_HELLO_DO);
         WOLFSSL_ENTER("DoClientHello");
@@ -45959,6 +46009,17 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         /* Reset to sane value for SCR */
         ssl->options.resuming = 0;
         ssl->arrays->sessionIDSz = 0;
+#ifdef HAVE_EXTENDED_MASTER
+        keepEMS = (byte)(IsSCR(ssl) && ssl->options.haveEMS);
+        ssl->options.haveEMS = 0;
+#endif
+#ifdef HAVE_ENCRYPT_THEN_MAC
+        ssl->options.encThenMac = 0;
+#endif
+#ifdef HAVE_SECURE_RENEGOTIATION
+        if (IsSCR(ssl))
+            TLSX_ResetResponses(ssl);
+#endif
 #ifdef HAVE_SESSION_TICKET
         /* Only this ClientHello may set them, in TLSX_SessionTicket_Parse(),
          * which ignores the extension during SCR - so an SCR hello inherits
@@ -46607,7 +46668,22 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ret = SECURE_RENEGOTIATION_E;
             goto out;
         }
+        if (IsSCR(ssl) && (ret = TLSX_CheckRenegotiation(ssl)) != 0) {
+            SendAlert(ssl, alert_fatal, handshake_failure);
+            goto out;
+        }
 #endif /* HAVE_SECURE_RENEGOTIATION */
+
+#ifdef HAVE_EXTENDED_MASTER
+        /* Going on without it would downgrade the connection. RFC 7627 5.2 lets
+         * the server abort. */
+        if (keepEMS && !ssl->options.haveEMS) {
+            WOLFSSL_MSG("Renegotiation ClientHello dropped EMS");
+            SendAlert(ssl, alert_fatal, handshake_failure);
+            ret = EXT_MASTER_SECRET_NEEDED_E;
+            goto out;
+        }
+#endif
 
 #ifdef WOLFSSL_DTLS_CID
         if (ssl->options.useDtlsCID)
@@ -46640,6 +46716,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 }
                 else
                     ssl->options.encThenMac = 0;
+            #ifdef HAVE_SECURE_RENEGOTIATION
+                ret = CheckScrEncryptThenMac(ssl);
+                if (ret != 0)
+                    goto out;
+            #endif
             }
 #endif
             if (ssl->options.clientState == CLIENT_KEYEXCHANGE_COMPLETE) {
@@ -46698,6 +46779,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         }
         else
             ssl->options.encThenMac = 0;
+    #ifdef HAVE_SECURE_RENEGOTIATION
+        if (ret == 0)
+            ret = CheckScrEncryptThenMac(ssl);
+    #endif
 #endif
 
 #ifdef WOLFSSL_DTLS

@@ -3833,6 +3833,16 @@ WOLFSSL_LOCAL int   TLSX_WriteResponse(WOLFSSL *ssl, byte* output, byte msgType,
                                         word16* pOffset);
 #endif
 
+#ifdef HAVE_SECURE_RENEGOTIATION
+WOLFSSL_LOCAL void  TLSX_ResetResponses(WOLFSSL* ssl);
+#endif
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_WOLFSSL_SERVER)
+WOLFSSL_LOCAL int   TLSX_CheckRenegotiation(WOLFSSL* ssl);
+#endif
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_MAX_FRAGMENT)
+WOLFSSL_LOCAL void  TLSX_EndRenegotiation(WOLFSSL* ssl);
+#endif
+
 WOLFSSL_LOCAL int   TLSX_ParseVersion(WOLFSSL* ssl, const byte* input,
                                       word16 length, byte msgType, int* found);
 WOLFSSL_LOCAL int TLSX_SupportedVersions_Parse(const WOLFSSL* ssl,
@@ -3878,6 +3888,10 @@ typedef struct SNI {
     byte                       status;  /* Matching result  */
 #ifndef NO_WOLFSSL_SERVER
     byte                       options; /* Behavior options */
+#ifdef HAVE_SECURE_RENEGOTIATION
+    byte                       kept;    /* Not matched, only kept for the app */
+    struct SNI*                own;     /* Server's name, if not host_name */
+#endif
 #endif
     /* Ignore "nonstandard extension used : zero-sized array in struct/union"
      * MSVC warning */
@@ -6322,6 +6336,14 @@ struct Options {
 #endif
 #ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
     word16            ownCertSigAlgo:1;   /* ssl list overrides ctx list */
+#endif
+#if defined(HAVE_MAX_FRAGMENT) && defined(HAVE_SECURE_RENEGOTIATION)
+    word16            gotMaxFragment:1;   /* The peer's last hello had a
+                                           * max_fragment_length */
+#endif
+#if defined(HAVE_ENCRYPT_THEN_MAC) && defined(HAVE_SECURE_RENEGOTIATION)
+    word16            usedEncThenMac:1;   /* Encrypt-Then-MAC was negotiated on
+                                           * this connection */
 #endif
 #ifdef WOLFSSL_DTLS
     byte              haveMcast;          /* using multicast ? */

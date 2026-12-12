@@ -491,6 +491,78 @@ int test_dtls12_one_sided_connection_id(void)
     return EXPECT_RESULT();
 }
 
+/* A zero-length connection ID is a negotiated one (RFC 9146 3): a renegotiation
+ * can offer it again, but cannot replace it. */
+int test_dtls12_scr_empty_cid(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS) && \
+    defined(WOLFSSL_DTLS_CID) && defined(HAVE_SECURE_RENEGOTIATION) && \
+    !defined(WOLFSSL_NO_TLS12)
+    static const struct {
+        byte client;    /* the client sets a connection ID */
+        byte server;    /* the server sets a connection ID */
+        byte change;    /* the client sets one before the renegotiation */
+    } params[] = {
+        { 0, 1, 0 }, { 1, 0, 0 }, { 0, 0, 0 }, { 0, 1, 1 }
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(params) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+        unsigned char cid[] = { 1, 2, 3, 4 };
+        byte buf[8];
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_dtls_cid_use(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_dtls_cid_use(ssl_s), WOLFSSL_SUCCESS);
+        if (params[i].client) {
+            ExpectIntEQ(wolfSSL_dtls_cid_set(ssl_c, cid, sizeof(cid)),
+                WOLFSSL_SUCCESS);
+        }
+        if (params[i].server) {
+            ExpectIntEQ(wolfSSL_dtls_cid_set(ssl_s, cid, sizeof(cid)),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (params[i].change) {
+            ExpectIntEQ(wolfSSL_dtls_cid_set(ssl_c, cid, sizeof(cid)),
+                WOLFSSL_SUCCESS);
+        }
+
+        ExpectIntEQ(wolfSSL_Rehandshake(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+        if (params[i].change) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WC_NO_ERR_TRACE(DTLS_CID_ERROR));
+        }
+        else {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_write(ssl_c, "hi", 2), 2);
+            ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 2);
+            ExpectIntEQ(wolfSSL_write(ssl_s, "ok", 2), 2);
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 2);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 
 /** Test DTLS 1.3 behavior when server hits WANT_WRITE during HRR
  * The test sets up a DTLS 1.3 connection where the server is forced to
