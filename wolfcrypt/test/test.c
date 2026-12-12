@@ -59994,7 +59994,7 @@ static wc_test_ret_t ecc_test_nonblock_dhe(int curveId, word32 curveSz,
             ret = WC_TEST_RET_ENC_EC(ret);
     }
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
-    fprintf(stderr, "ECC non-block key gen: %d times\n", count);
+    printf("ECC non-block key gen: %d times\n", count);
 #endif
     (void)count;
     if (ret == 0) {
@@ -60020,7 +60020,7 @@ static wc_test_ret_t ecc_test_nonblock_dhe(int curveId, word32 curveSz,
             ret = WC_TEST_RET_ENC_EC(ret);
     }
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
-    fprintf(stderr, "ECC non-block shared secret: %d times\n", count);
+    printf("ECC non-block shared secret: %d times\n", count);
 #endif
     if (ret == 0) {
         PRIVATE_KEY_UNLOCK();
@@ -81350,10 +81350,10 @@ static wc_test_ret_t xmss_test_param(const char* param, word32 exp_pkSz,
     bufSz = sigSz;
 
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
-    fprintf(stderr, "param: %s\n", param);
-    fprintf(stderr, "pkSz:  %d\n", pkSz);
-    fprintf(stderr, "skSz:  %d\n", skSz);
-    fprintf(stderr, "sigSz: %d\n", sigSz);
+    printf("param: %s\n", param);
+    printf("pkSz:  %d\n", pkSz);
+    printf("skSz:  %d\n", skSz);
+    printf("sigSz: %d\n", sigSz);
 #endif
 
     /* Allocate the secret key buffer used by the software write/read
@@ -82047,9 +82047,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test_verify_only(void)
     if (ret != 0) { return WC_TEST_RET_ENC_EC(ret); }
 
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
-    fprintf(stderr, "param: %s\n", param);
-    fprintf(stderr, "pkSz:  %d\n", pkSz);
-    fprintf(stderr, "sigSz: %d\n", sigSz);
+    printf("param: %s\n", param);
+    printf("pkSz:  %d\n", pkSz);
+    printf("sigSz: %d\n", sigSz);
 #endif
 
     if (sigSz != sizeof(xmss_sig)) {
@@ -113558,7 +113558,14 @@ static wc_test_ret_t cryptocb_aes_xts_test(myCryptoDevCtx* myCtx)
     ret = wc_AesXtsEncrypt(xaes, out, msg, sizeof(msg), tweak, sizeof(tweak));
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-    if ((myCtx->xtsCount != count + 1) || (XMEMCMP(out, ref, sizeof(ref)) != 0))
+    if (myCtx->xtsCount != count + 1) {
+#ifdef HAVE_FIPS
+        ERROR_OUT(WC_TEST_RET_ENC_EC(WC_NO_ERR_TRACE(FIPS_NOT_ALLOWED_E)), out);
+#else
+        ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+#endif
+    }
+    if (XMEMCMP(out, ref, sizeof(ref)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
 
     myCtx->xtsPendingOp = WC_AES_XTS_OP_ONESHOT;
@@ -115121,10 +115128,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
         /* Currently, FIPS configurations do not allow crypto callback usage --
          * thus it is an error if cryptocb_aes_xts_test() succeeds in a FIPS
          * build. */
-        if (ret == 0)
-            ret = FIPS_NOT_ALLOWED_E;
-        else
+        if (WC_TEST_RET_DEC_EC(ret) == WC_NO_ERR_TRACE(FIPS_NOT_ALLOWED_E))
             ret = 0;
+        else
+            ret = WC_TEST_RET_ENC_EC(FIPS_NOT_ALLOWED_E);
 #endif
     }
     #endif
@@ -117446,7 +117453,9 @@ static void print_fiducials(void) {
            fiducial1, fiducial2, fiducial3, fiducial4);
 }
 
+#ifndef WC_TEST_RET_HAVE_CUSTOM_MACROS
 wc_static_assert(__LINE__ < (1L << WC_TEST_RET_ENC_LINENUM_BITS));
+#endif
 
 #else /* NO_CRYPT_TEST && !WC_TEST_EXPORT_SUBTESTS */
     #ifndef NO_MAIN_DRIVER
