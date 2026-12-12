@@ -951,10 +951,17 @@ struct Aes;
      * advisory SA0076), so the header buffer it reads must be zero padded
      * up to a word, even where STM_CRYPT_HEADER_WIDTH is 1 and the header
      * size itself is expressed in bytes.
+     * The Standard Peripheral Library CRYP_AES_GCM writes it a whole block
+     * at a time, so there it is zero padded up to a block, which also keeps
+     * the padding out of the hardware GHASH.
      * Unlike STM_CRYPT_HEADER_WIDTH, this is only ever used in ordinary C
      * arithmetic and never in a preprocessor #if, so sizeof() is safe. */
     #ifndef STM_CRYPT_HEADER_PAD_WIDTH
-        #define STM_CRYPT_HEADER_PAD_WIDTH sizeof(word32)
+        #if !defined(WOLFSSL_STM32_CUBEMX) && !defined(WOLFSSL_STM32_BARE)
+            #define STM_CRYPT_HEADER_PAD_WIDTH 16
+        #else
+            #define STM_CRYPT_HEADER_PAD_WIDTH sizeof(word32)
+        #endif
     #endif
 
     /* CRYPT_AES_GCM starts the IV with 2 */

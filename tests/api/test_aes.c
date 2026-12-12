@@ -5996,10 +5996,10 @@ int test_wc_GmacUpdate(void)
 int test_wc_AesGcmDecrypt_WipeOnAuthFail(void)
 {
     EXPECT_DECLS;
-/* Only the software, AES-NI and Arm lanes wipe; the offload back ends and the
- * ACVP harness build return the computed plaintext.  A FIPS build before v7,
- * and a --enable-selftest build, compile an older boundary aes.c that has no
- * wipe. */
+/* Only the software, AES-NI, Arm and STM32 (CubeMX / StdPeriph) lanes wipe;
+ * the other offload back ends and the ACVP harness build return the computed
+ * plaintext.  A FIPS build before v7, and a --enable-selftest build, compile
+ * an older boundary aes.c that has no wipe. */
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
     !defined(HAVE_SELFTEST) && \
     !defined(NO_AES) && defined(HAVE_AESGCM) && defined(HAVE_AES_DECRYPT) && \
@@ -6007,7 +6007,6 @@ int test_wc_AesGcmDecrypt_WipeOnAuthFail(void)
     !defined(WOLFSSL_KCAPI) && !defined(WOLFSSL_DEVCRYPTO_AES) && \
     !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
     !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_STM32_BARE) && \
-    !defined(STM32_CRYPTO_AES_GCM) && \
     !defined(WOLFSSL_RISCV_ASM) && \
     !defined(WOLFSSL_RISCV_VECTOR_CRYPTO_ASM) && \
     !defined(FREESCALE_LTC_AES_GCM) && !defined(ACVP_VECTOR_TESTING) && \
@@ -6066,6 +6065,24 @@ int test_wc_AesGcmDecrypt_WipeOnAuthFail(void)
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, NULL, NULL, 0, iv, sizeof(iv),
         tag, sizeof(tag), NULL, 0), WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
     tag[0] ^= 0x01;
+
+    /* Partial last block decrypted in place: the payload is zeroed and the
+     * bytes after it are left alone. */
+    ExpectIntEQ(wc_AesGcmEncrypt(&aes, ct, pt, WC_AES_BLOCK_SIZE + 5, iv,
+        sizeof(iv), tag, sizeof(tag), NULL, 0), 0);
+    tag[0] ^= 0x01;
+    XMEMCPY(dec, ct, sizeof(dec));
+    ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, dec, WC_AES_BLOCK_SIZE + 5, iv,
+        sizeof(iv), tag, sizeof(tag), NULL, 0),
+        WC_NO_ERR_TRACE(AES_GCM_AUTH_E));
+    ExpectBufEQ(dec, zeros, WC_AES_BLOCK_SIZE + 5);
+    ExpectBufEQ(dec + WC_AES_BLOCK_SIZE + 5, ct + WC_AES_BLOCK_SIZE + 5,
+        sizeof(dec) - (WC_AES_BLOCK_SIZE + 5));
+    tag[0] ^= 0x01;
+    XMEMCPY(dec, ct, sizeof(dec));
+    ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, dec, WC_AES_BLOCK_SIZE + 5, iv,
+        sizeof(iv), tag, sizeof(tag), NULL, 0), 0);
+    ExpectBufEQ(dec, pt, WC_AES_BLOCK_SIZE + 5);
     wc_AesFree(&aes);
 #endif
     return EXPECT_RESULT();
