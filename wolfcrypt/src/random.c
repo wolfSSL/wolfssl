@@ -8430,6 +8430,18 @@ int wc_FreeRng(WC_RNG* rng)
 #endif /* WC_RNG_HAVE_LOCK */
 
 #ifdef HAVE_HASHDRBG
+#if !defined(NO_SHA256) || defined(WOLFSSL_DRBG_SHA512)
+/* BAD_FUNC_ARG for a NULL buffer with a length, or a length over the maximum.
+ * SP 800-90A Rev. 1 sec 9.1 step 3, sec 9.2 step 3, sec 9.3.1 step 4. */
+static WARN_UNUSED_RESULT int DrbgInputCheck(const byte* in, word32 inSz)
+{
+    if ((in == NULL && inSz > 0) || inSz > WC_DRBG_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+    return 0;
+}
+#endif /* !NO_SHA256 || WOLFSSL_DRBG_SHA512 */
+
 /* The original wc_RNG_HealthTest{,_ex} entry points operate on the SHA-256
  * Hash_DRBG (DRBG_internal). Gate them out under NO_SHA256; SHA-512-only
  * builds use wc_RNG_HealthTest_SHA512_ex declared further down. */
@@ -8529,6 +8541,14 @@ int wc_RNG_HealthTest_ex(int reseed, const byte* nonce, word32 nonceSz,
 #ifndef WOLFSSL_SMALL_STACK
     DRBG_internal  drbg_var;
 #endif
+
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedA, seedASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedB, seedBSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_internal*)XMALLOC(sizeof(DRBG_internal), heap,
@@ -9043,11 +9063,19 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed,
         return BAD_FUNC_ARG;
     }
 
-    /* SP 800-90A Rev. 1 sec 9.1 step 3 */
-    if ((persoString == NULL && persoStringSz > 0) ||
-        persoStringSz > WC_DRBG_SHA512_MAX_PERSO_SZ) {
-        return BAD_FUNC_ARG;
-    }
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(persoString, persoStringSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedA, seedASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedB, seedBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalA, additionalASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalB, additionalBSz);
+    if (ret != 0)
+        return ret;
 
     if (outputSz != RNG_HEALTH_TEST_CHECK_SIZE_SHA512) {
         return BAD_FUNC_ARG;
@@ -9113,6 +9141,12 @@ int wc_RNG_HealthTest_SHA512(int reseed,
 #ifndef WOLFSSL_SMALL_STACK
     DRBG_SHA512_internal  drbg_var;
 #endif
+
+    ret = DrbgInputCheck(seedA, seedASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedB, seedBSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_SHA512_internal*)XMALLOC(sizeof(DRBG_SHA512_internal), NULL,
@@ -9192,6 +9226,24 @@ int wc_RNG_HealthTest_SHA256_ex(
     if (entropyA == NULL || output == NULL || outputSz == 0) {
         return BAD_FUNC_ARG;
     }
+
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(persoString, persoStringSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyA, entropyASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyB, entropyBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyC, entropyCsz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalA, additionalASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalB, additionalBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalReseed, additionalReseedSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_internal*)XMALLOC(sizeof(DRBG_internal), heap,
@@ -9301,6 +9353,24 @@ int wc_RNG_HealthTest_SHA512_ex2(
     if (entropyA == NULL || output == NULL || outputSz == 0) {
         return BAD_FUNC_ARG;
     }
+
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(persoString, persoStringSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyA, entropyASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyB, entropyBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyC, entropyCsz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalA, additionalASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalB, additionalBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalReseed, additionalReseedSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_SHA512_internal*)XMALLOC(sizeof(DRBG_SHA512_internal), heap,

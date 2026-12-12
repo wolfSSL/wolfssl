@@ -1239,6 +1239,15 @@ int test_wc_RNG_HealthTest_SHA256_Ext(void)
         addA, sizeof(addA), addB, sizeof(addB),
         addReseed, sizeof(addReseed), output, sizeof(output),
         HEAP_HINT, INVALID_DEVID), 0);
+
+    /* A NULL input with a length is rejected. */
+    ExpectIntEQ(wc_RNG_HealthTest_SHA256_ex(0, NULL, sizeof(nonce), NULL, 0,
+        entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0, NULL, 0,
+        NULL, 0, output, sizeof(output), HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_RNG_HealthTest_ex(0, NULL, sizeof(nonce),
+        entropyA, sizeof(entropyA), NULL, 0, output, sizeof(output),
+        HEAP_HINT, INVALID_DEVID), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif
     return EXPECT_RESULT();
 }
@@ -1352,9 +1361,17 @@ int test_wc_RNG_HealthTest_SHA512_Ext(void)
         output, sizeof(output), HEAP_HINT, INVALID_DEVID),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_RNG_HealthTest_SHA512_ex(0, NULL, 0,
-        perso, WC_DRBG_SHA512_MAX_PERSO_SZ + 1,
+        perso, WC_DRBG_MAX_INPUT_SZ + 1,
         entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0,
         output, sizeof(output), HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_RNG_HealthTest_SHA512_ex2(0, NULL, 0, NULL, 0,
+        entropyA, sizeof(entropyA), NULL, 0, NULL, 0,
+        NULL, sizeof(addA), NULL, 0, NULL, 0,
+        output, sizeof(output), HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_RNG_HealthTest_SHA512(0, entropyA, sizeof(entropyA),
+        NULL, sizeof(entropyB), output, sizeof(output)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     /* Isolate the "XSz > 0" half of each "X != NULL && XSz > 0" leaf, same
