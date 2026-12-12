@@ -51,6 +51,8 @@ int test_mp_zero_result_low_digit(void);
 int test_mp_div_neg_zero_sign(void);
 int test_mp_exptmod_ex_stale_digits(void);
 int test_mp_exptmod_nct_even_wide_base(void);
+int test_mp_exptmod_ex_fixed_len(void);
+int test_mp_invmod_zeroize(void);
 
 #define TEST_WOLFMATH_DECLS                             \
     TEST_DECL_GROUP("wolfmath", test_mp_get_digit_count),  \
@@ -79,6 +81,8 @@ int test_mp_exptmod_nct_even_wide_base(void);
     TEST_DECL_GROUP("wolfmath", test_mp_zero_result_low_digit), \
     TEST_DECL_GROUP("wolfmath", test_mp_div_neg_zero_sign), \
     TEST_DECL_GROUP("wolfmath", test_mp_exptmod_ex_stale_digits), \
-    TEST_DECL_GROUP("wolfmath", test_mp_exptmod_nct_even_wide_base)
+    TEST_DECL_GROUP("wolfmath", test_mp_exptmod_nct_even_wide_base), \
+    TEST_DECL_GROUP("wolfmath", test_mp_exptmod_ex_fixed_len), \
+    TEST_DECL_GROUP("wolfmath", test_mp_invmod_zeroize)
 
 #endif /* WOLFCRYPT_TEST_WOLFMATH_H */

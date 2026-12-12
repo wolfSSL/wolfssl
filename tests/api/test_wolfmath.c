@@ -684,17 +684,21 @@ int test_mp_exptmod_even_2k(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_PUBLIC_MP) && defined(USE_INTEGER_HEAP_MATH) && \
+#if defined(WOLFSSL_PUBLIC_MP) && (defined(USE_INTEGER_HEAP_MATH) || \
+    (defined(USE_FAST_MATH) && defined(WOLFSSL_SMALL_STACK) && \
+     !defined(ALT_ECC_SIZE) && !defined(HAVE_WOLF_BIGINT))) && \
     defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
     !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC)
 /* Allocators that record each live buffer's size and, on free, count the
  * buffers that still hold non-zero bytes. Reallocation always moves the
  * buffer, as realloc() does when it cannot grow it in place, and checks the
- * old one in the same way. */
+ * old one in the same way. When mp_clear_only_sz is set, only buffers of that
+ * size are recorded. */
 #define MP_CLEAR_TRACK_MAX 8
 static void*  mp_clear_ptr[MP_CLEAR_TRACK_MAX];
 static size_t mp_clear_sz[MP_CLEAR_TRACK_MAX];
 static int    mp_clear_dirty = 0;
+static size_t mp_clear_only_sz = 0;
 
 static void mp_clear_track(void* p, size_t sz)
 {
@@ -743,7 +747,7 @@ static void mp_clear_untrack(void* p)
 static void* mp_clear_malloc(size_t sz)
 {
     void* p = malloc(sz);
-    if (p != NULL)
+    if ((p != NULL) && ((mp_clear_only_sz == 0) || (sz == mp_clear_only_sz)))
         mp_clear_track(p, sz);
     return p;
 }
@@ -2382,3 +2386,174 @@ int test_mp_exptmod_nct_even_wide_base(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_exptmod_nct_even_wide_base */
+
+/*
+ * Testing mp_exptmod_ex with short exponents processed as a fixed number of
+ * digits, against moduli of sizes that have size specific implementations.
+ */
+int test_mp_exptmod_ex_fixed_len(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PUBLIC_MP) && (!defined(NO_DSA) || !defined(NO_DH)) && \
+    (defined(USE_FAST_MATH) || defined(USE_INTEGER_HEAP_MATH) || \
+     defined(WOLFSSL_SP_MATH_ALL)) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    static const int modBits[] = { 1024, 2048 };
+    /* Exponent: 2^bit + 3, read from 32 bytes as a DSA nonce is. */
+    static const int expBit[] = { 0, 1, 64, 159, 255 };
+    byte buf[32];
+    mp_int g;
+    mp_int x;
+    mp_int p;
+    mp_int y;
+    mp_int want;
+    int i;
+    int j;
+    int digits = (int)((sizeof(buf) * 8 + DIGIT_BIT - 1) / DIGIT_BIT);
+#ifdef SP_INT_BITS
+    int maxBits = SP_INT_BITS;
+#elif defined(USE_FAST_MATH)
+    int maxBits = FP_MAX_BITS / 2;
+#else
+    int maxBits = 2048;
+#endif
+
+    XMEMSET(&g, 0, sizeof(g));
+    XMEMSET(&x, 0, sizeof(x));
+    XMEMSET(&p, 0, sizeof(p));
+    XMEMSET(&y, 0, sizeof(y));
+    XMEMSET(&want, 0, sizeof(want));
+    ExpectIntEQ(mp_init_multi(&g, &x, &p, &y, &want, NULL), MP_OKAY);
+
+    for (i = 0; i < (int)(sizeof(modBits) / sizeof(*modBits)); i++) {
+        if (modBits[i] > maxBits) {
+            continue;
+        }
+        /* p = 2^bits - 189: odd and bits long. */
+        ExpectIntEQ(mp_set(&p, 1), MP_OKAY);
+        ExpectIntEQ(mp_mul_2d(&p, modBits[i], &p), MP_OKAY);
+        ExpectIntEQ(mp_sub_d(&p, 189, &p), MP_OKAY);
+        ExpectIntEQ(mp_count_bits(&p), modBits[i]);
+        /* g = 2^(bits - 2) + 5 */
+        ExpectIntEQ(mp_set(&g, 1), MP_OKAY);
+        ExpectIntEQ(mp_mul_2d(&g, modBits[i] - 2, &g), MP_OKAY);
+        ExpectIntEQ(mp_add_d(&g, 5, &g), MP_OKAY);
+
+        for (j = 0; j < (int)(sizeof(expBit) / sizeof(*expBit)); j++) {
+            XMEMSET(buf, 0, sizeof(buf));
+            buf[sizeof(buf) - 1 - (expBit[j] / 8)] |=
+                (byte)(1 << (expBit[j] % 8));
+            buf[sizeof(buf) - 1] += 3;
+            ExpectIntEQ(mp_read_unsigned_bin(&x, buf, (word32)sizeof(buf)),
+                MP_OKAY);
+
+            ExpectIntEQ(mp_exptmod(&g, &x, &p, &want), MP_OKAY);
+            ExpectIntEQ(mp_exptmod_ex(&g, &x, digits, &p, &y), MP_OKAY);
+            ExpectIntEQ(mp_cmp(&y, &want), MP_EQ);
+        }
+
+        /* x = 3, with the digits above x.used left from a larger value. */
+        XMEMSET(buf, 0xff, sizeof(buf));
+        ExpectIntEQ(mp_read_unsigned_bin(&x, buf, (word32)sizeof(buf)),
+            MP_OKAY);
+        ExpectIntEQ(mp_set(&x, 3), MP_OKAY);
+        ExpectIntEQ(mp_exptmod(&g, &x, &p, &want), MP_OKAY);
+        ExpectIntEQ(mp_exptmod_ex(&g, &x, digits, &p, &y), MP_OKAY);
+        ExpectIntEQ(mp_cmp(&y, &want), MP_EQ);
+    }
+
+    mp_clear(&g);
+    mp_clear(&x);
+    mp_clear(&p);
+    mp_clear(&y);
+    mp_clear(&want);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_exptmod_ex_fixed_len */
+
+/*
+ * Testing that fast math mp_invmod(), mp_lcm(), mp_gcd() and mp_toradix()
+ * wipe their temporaries before freeing them. They hold the modulus, values
+ * derived from it and the result.
+ */
+int test_mp_invmod_zeroize(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_PUBLIC_MP) && defined(USE_FAST_MATH) && \
+    defined(WOLFSSL_SMALL_STACK) && \
+    !defined(ALT_ECC_SIZE) && !defined(HAVE_WOLF_BIGINT) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
+    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC)
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    mp_int a;
+    mp_int m;
+    mp_int r;
+    mp_int t;
+    char   str[48];
+
+    XMEMSET(&a, 0, sizeof(a));
+    XMEMSET(&m, 0, sizeof(m));
+    XMEMSET(&r, 0, sizeof(r));
+    XMEMSET(&t, 0, sizeof(t));
+    XMEMSET(mp_clear_ptr, 0, sizeof(mp_clear_ptr));
+    mp_clear_dirty = 0;
+    ExpectIntEQ(mp_init_multi(&a, &m, &r, &t, NULL, NULL), MP_OKAY);
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
+    ExpectIntEQ(wolfSSL_SetAllocators(mp_clear_malloc, mp_clear_free,
+        mp_clear_realloc), 0);
+
+    /* Even modulus: m = 2^129. */
+    ExpectIntEQ(mp_set(&a, 5), MP_OKAY);
+    ExpectIntEQ(mp_set(&m, 1), MP_OKAY);
+    ExpectIntEQ(mp_mul_2d(&m, 129, &m), MP_OKAY);
+    mp_clear_only_sz = sizeof(fp_int) * 8;
+    ExpectIntEQ(mp_invmod(&a, &m, &r), MP_OKAY);
+    ExpectIntEQ(mp_clear_dirty, 0);
+    ExpectIntEQ(mp_mulmod(&a, &r, &m, &t), MP_OKAY);
+    ExpectIntEQ(mp_cmp_d(&t, 1), MP_EQ);
+
+    /* Odd modulus: m = 2^129 + 1. */
+    ExpectIntEQ(mp_add_d(&m, 1, &m), MP_OKAY);
+    mp_clear_only_sz = sizeof(fp_int) * 6;
+    ExpectIntEQ(mp_invmod(&a, &m, &r), MP_OKAY);
+    ExpectIntEQ(mp_clear_dirty, 0);
+    ExpectIntEQ(mp_mulmod(&a, &r, &m, &t), MP_OKAY);
+    ExpectIntEQ(mp_cmp_d(&t, 1), MP_EQ);
+
+    /* Decimal digits come from single digit divisions with a quotient. */
+    mp_clear_only_sz = sizeof(fp_int);
+    ExpectIntEQ(mp_toradix(&m, str, MP_RADIX_DEC), MP_OKAY);
+    ExpectIntEQ(mp_clear_dirty, 0);
+    ExpectStrEQ(str, "680564733841876926926749214863536422913");
+
+#ifdef WOLFSSL_KEY_GEN
+    /* gcd(12, 18) = 6 */
+    ExpectIntEQ(mp_set(&a, 12), MP_OKAY);
+    ExpectIntEQ(mp_set(&m, 18), MP_OKAY);
+    mp_clear_only_sz = sizeof(fp_int) * 3;
+    ExpectIntEQ(mp_gcd(&a, &m, &r), MP_OKAY);
+    ExpectIntEQ(mp_clear_dirty, 0);
+    ExpectIntEQ(mp_cmp_d(&r, 6), MP_EQ);
+
+    /* lcm(12, 18) = 36 */
+    ExpectIntEQ(mp_set(&a, 12), MP_OKAY);
+    ExpectIntEQ(mp_set(&m, 18), MP_OKAY);
+    mp_clear_only_sz = sizeof(fp_int) * 2;
+    ExpectIntEQ(mp_lcm(&a, &m, &r), MP_OKAY);
+    ExpectIntEQ(mp_clear_dirty, 0);
+    ExpectIntEQ(mp_cmp_d(&r, 36), MP_EQ);
+#endif
+
+    mp_clear_only_sz = 0;
+    (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+    mp_clear(&a);
+    mp_clear(&m);
+    mp_clear(&r);
+    mp_clear(&t);
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_invmod_zeroize */
