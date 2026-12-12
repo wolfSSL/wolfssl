@@ -67,8 +67,15 @@
  */
 
 #if defined(WOLFSSL_HAVE_XMSS)
-    #if defined(LINUXKM_LKCAPI_REGISTER_ALL) &&       \
+    /* Under the FIPS v7 approved-mode gates, XMSS verification is a
+     * non-approved service (IG C.N Additional Comment 5), so every
+     * runtime verify would be refused; per the doctrine in
+     * lkcapi_glue.c, refused services are not registered by default.
+     * An explicit LINUXKM_LKCAPI_REGISTER_XMSS is still honored, with
+     * the runtime refusal surfaced as -EOPNOTSUPP. */
+    #if defined(LINUXKM_LKCAPI_REGISTER_ALL) &&        \
         !defined(LINUXKM_LKCAPI_DONT_REGISTER_XMSS) && \
+        !defined(LKCAPI_FIPS_APPROVED_MODE_GATES) &&   \
         !defined(LINUXKM_LKCAPI_REGISTER_XMSS)
         #define LINUXKM_LKCAPI_REGISTER_XMSS
     #endif
@@ -462,6 +469,10 @@ static int km_xmss_verify_common(struct km_xmss_ctx *ctx,
                ctx->is_xmssmt ? WOLFKM_XMSSMT_DRIVER : WOLFKM_XMSS_DRIVER,
                err);
         #endif
+        /* A refused non-approved service must not be mistakable for a
+         * forged signature. */
+        if (err == WC_NO_ERR_TRACE(FIPS_UNAPPROVED_E))
+            return -EOPNOTSUPP;
         return lkcapi_wc_errno(err, -EBADMSG);
     }
     return 0;
