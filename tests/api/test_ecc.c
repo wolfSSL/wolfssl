@@ -3266,6 +3266,228 @@ int test_wc_ecc_rs_to_sig(void)
 } /* END test_wc_ecc_rs_to_sig */
 
 /*
+ * Sign with a supplied nonce k and check the exact (r, s) produced. The
+ * expected signature is also checked with wc_ecc_verify_hash() so the vector
+ * is exercised even when WOLFSSL_ECDSA_SET_K is not defined.
+ */
+#if defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(NO_ASN) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_SE050) && \
+    !defined(WOLFSSL_KCAPI_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_QNX_CAAM) && !defined(WOLFSSL_IMXRT1170_CAAM) && \
+    ((!defined(NO_ECC256) && (ECC_MIN_KEY_SZ <= 256) && \
+      (!defined(WOLFSSL_SP_MATH) || \
+       (defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)))) || \
+     (defined(HAVE_ECC384) && (ECC_MIN_KEY_SZ <= 384) && \
+      (!defined(WOLFSSL_SP_MATH) || \
+       (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_384)))))
+#define TEST_ECC_SIGN_K_BOUNDARIES
+#endif
+
+#ifdef TEST_ECC_SIGN_K_BOUNDARIES
+static int test_ecc_sign_k_case(int curveId, const char* qx, const char* qy,
+    const char* d, const byte* hash, word32 hashSz, const byte* k,
+    word32 kSz, const char* r, const char* s)
+{
+    EXPECT_DECLS;
+    ecc_key key;
+    byte    expSig[ECC_MAX_SIG_SIZE];
+    word32  expSigSz = (word32)sizeof(expSig);
+    int     verify = 0;
+#if defined(HAVE_ECC_SIGN) && defined(WOLFSSL_ECDSA_SET_K) && \
+    !defined(WC_NO_RNG)
+    WC_RNG  rng;
+    byte    sig[ECC_MAX_SIG_SIZE];
+    word32  sigSz = (word32)sizeof(sig);
+#endif
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(expSig, 0, sizeof(expSig));
+
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_import_raw_ex(&key, qx, qy, d, curveId), 0);
+    ExpectIntEQ(wc_ecc_rs_to_sig(r, s, expSig, &expSigSz), 0);
+    ExpectIntEQ(wc_ecc_verify_hash(expSig, expSigSz, hash, hashSz, &verify,
+        &key), 0);
+    ExpectIntEQ(verify, 1);
+
+#if defined(HAVE_ECC_SIGN) && defined(WOLFSSL_ECDSA_SET_K) && \
+    !defined(WC_NO_RNG)
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(sig, 0, sizeof(sig));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_sign_set_k(k, kSz, &key), 0);
+    ExpectIntEQ(wc_ecc_sign_hash(hash, hashSz, sig, &sigSz, &rng, &key), 0);
+    ExpectIntEQ(sigSz, expSigSz);
+    ExpectBufEQ(sig, expSig, expSigSz);
+    verify = 0;
+    ExpectIntEQ(wc_ecc_verify_hash(sig, sigSz, hash, hashSz, &verify, &key),
+        0);
+    ExpectIntEQ(verify, 1);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#else
+    (void)k;
+    (void)kSz;
+#endif
+
+    wc_ecc_free(&key);
+    return EXPECT_RESULT();
+}
+#endif /* TEST_ECC_SIGN_K_BOUNDARIES */
+
+/*
+ * ECDSA with supplied boundary nonces k = 1, 2, n-1 and n-2 on P-256 and
+ * P-384. k and n-k give the same r with s values that are negations of each
+ * other modulo n, exercising the order inversion of k at both ends of the
+ * range.
+ * Expected signatures were computed independently in Python.
+ */
+int test_wc_ecc_sign_k_boundaries(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_SIGN_K_BOUNDARIES
+    static const byte k1[] = { 0x01 };
+    static const byte k2[] = { 0x02 };
+#if !defined(NO_ECC256) && (ECC_MIN_KEY_SZ <= 256) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)))
+    static const byte p256Hash[] = {
+        0xf9, 0xfa, 0x27, 0x8d, 0x09, 0x13, 0x4b, 0x45,
+        0x17, 0x17, 0x76, 0x3d, 0xed, 0x2e, 0x16, 0x51,
+        0x04, 0x35, 0xb2, 0x0b, 0xcd, 0xc8, 0x3e, 0x85,
+        0x1a, 0x7b, 0x4b, 0xa5, 0xbe, 0xbb, 0x77, 0x0b
+    };
+    static const byte p256KNm1[] = {
+        0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84,
+        0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x50
+    };
+    static const byte p256KNm2[] = {
+        0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84,
+        0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x4f
+    };
+    const char* p256Qx =
+        "6f6f944388f67ce4541163ff228969f84bb6d7d31a78ea985151091ded818f70";
+    const char* p256Qy =
+        "7c31b1c85868a76e112c8db2550d47776df89d62e99804777cbb6d447047c3e0";
+    const char* p256D =
+        "cb7c78920899c353d339eaa1ecebef435bd0dcef3309e543986044ef2392c2bb";
+#endif
+#if defined(HAVE_ECC384) && (ECC_MIN_KEY_SZ <= 384) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_384)))
+    static const byte p384Hash[] = {
+        0xac, 0xa3, 0xb1, 0xbe, 0x5b, 0x30, 0xa6, 0x6e,
+        0xbe, 0xc5, 0x3a, 0x99, 0xcb, 0x75, 0x6a, 0x9f,
+        0x12, 0xf8, 0xd6, 0xe2, 0x10, 0x6f, 0xf1, 0x5c,
+        0xba, 0x40, 0x7d, 0xe3, 0xed, 0x9d, 0x1f, 0xd2,
+        0xc0, 0x8f, 0x99, 0x09, 0x5c, 0x43, 0xa4, 0xcf,
+        0x04, 0xd3, 0x0a, 0xaf, 0x25, 0x7b, 0x7c, 0x00
+    };
+    static const byte p384KNm1[] = {
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xc7, 0x63, 0x4d, 0x81, 0xf4, 0x37, 0x2d, 0xdf,
+        0x58, 0x1a, 0x0d, 0xb2, 0x48, 0xb0, 0xa7, 0x7a,
+        0xec, 0xec, 0x19, 0x6a, 0xcc, 0xc5, 0x29, 0x72
+    };
+    static const byte p384KNm2[] = {
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xc7, 0x63, 0x4d, 0x81, 0xf4, 0x37, 0x2d, 0xdf,
+        0x58, 0x1a, 0x0d, 0xb2, 0x48, 0xb0, 0xa7, 0x7a,
+        0xec, 0xec, 0x19, 0x6a, 0xcc, 0xc5, 0x29, 0x71
+    };
+    const char* p384Qx =
+        "3ae897e7ee7b1cbcd8523f2d17a27275f8de2c3a3735d220"
+        "36d46cb3b825727b072d3fba4ed2a314ef83d73d566af3b2";
+    const char* p384Qy =
+        "9b921d55495d54270352fac7001d11756198a3d169c1d7d5"
+        "4f36039d114442572618ed54a38dfe73c5c5b1b601d999bb";
+    const char* p384D =
+        "f6fdd14d8e2da5fef9cd78e740f6b09429f4830558ea387c"
+        "a176efad09aa511478af99b97a6e5f2dfb5bcb6d12330d51";
+#endif
+
+#if !defined(NO_ECC256) && (ECC_MIN_KEY_SZ <= 256) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)))
+    /* P-256 */
+    /* k = 1 */
+    ExpectIntEQ(test_ecc_sign_k_case(ECC_SECP256R1, p256Qx, p256Qy, p256D,
+        p256Hash, (word32)sizeof(p256Hash), k1, (word32)sizeof(k1),
+        "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
+        "f5c3f235c484ba7791a5bc3472627e5e168b3894da95111d337b1628aa94d9d3"),
+        TEST_SUCCESS);
+    /* k = 2 */
+    ExpectIntEQ(test_ecc_sign_k_case(ECC_SECP256R1, p256Qx, p256Qy, p256D,
+        p256Hash, (word32)sizeof(p256Hash), k2, (word32)sizeof(k2),
+        "7cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc47669978",
+        "6d6edbebea492864970acdc4dee630fa4c8b5ed271e1ec3dd685a41686369ea4"),
+        TEST_SUCCESS);
+    /* k = n-1 */
+    ExpectIntEQ(test_ecc_sign_k_case(ECC_SECP256R1, p256Qx, p256Qy, p256D,
+        p256Hash, (word32)sizeof(p256Hash), p256KNm1, (word32)sizeof(p256KNm1),
+        "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
+        "0a3c0dc93b7b45896e5a43cb8d9d81a1a65bc218cc828d67c03eb49a51ce4b7e"),
+        TEST_SUCCESS);
+    /* k = n-2 */
+    ExpectIntEQ(test_ecc_sign_k_case(ECC_SECP256R1, p256Qx, p256Qy, p256D,
+        p256Hash, (word32)sizeof(p256Hash), p256KNm2, (word32)sizeof(p256KNm2),
+        "7cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc47669978",
+        "9291241315b6d79c68f5323b2119cf05705b9bdb3535b2471d3426ac762c86ad"),
+        TEST_SUCCESS);
+#endif
+#if defined(HAVE_ECC384) && (ECC_MIN_KEY_SZ <= 384) && \
+    (!defined(WOLFSSL_SP_MATH) || \
+     (defined(WOLFSSL_HAVE_SP_ECC) && defined(WOLFSSL_SP_384)))
+    /* P-384 */
+    /* k = 1 */
+    ExpectIntEQ(test_ecc_sign_k_case(ECC_SECP384R1, p384Qx, p384Qy, p384D,
+        p384Hash, (word32)sizeof(p384Hash), k1, (word32)sizeof(k1),
+        "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b98"
+        "59f741e082542a385502f25dbf55296c3a545e3872760ab7",
+        "80f5f04d5b425ceff67cd14bfb51e1707e3e64cb70bae13d"
+        "23a0ce0c510aee0b1e6f276991577d4faea9ba83e2998644"),
+        TEST_SUCCESS);
+    /* k = 2 */
+    ExpectIntEQ(test_ecc_sign_k_case(ECC_SECP384R1, p384Qx, p384Qy, p384D,
+        p384Hash, (word32)sizeof(p384Hash), k2, (word32)sizeof(k2),
+        "08d999057ba3d2d969260045c55b97f089025959a6f434d6"
+        "51d207d19fb96e9e4fe0e86ebe0e64f85b96a9c75295df61",
+        "5a04570047829164ff153ce54e12805ea044a1824f028262"
+        "984afd6ca8364d06b0ce6aa46e22d0a1c979bc78ae095be8"),
+        TEST_SUCCESS);
+    /* k = n-1 */
+    ExpectIntEQ(test_ecc_sign_k_case(ECC_SECP384R1, p384Qx, p384Qy, p384D,
+        p384Hash, (word32)sizeof(p384Hash), p384KNm1, (word32)sizeof(p384KNm1),
+        "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b98"
+        "59f741e082542a385502f25dbf55296c3a545e3872760ab7",
+        "7f0a0fb2a4bda31009832eb404ae1e8f81c19b348f451ec2"
+        "a3c27f75a32c3fd439aae648b7592a2b3e425ee6ea2ba32f"),
+        TEST_SUCCESS);
+    /* k = n-2 */
+    ExpectIntEQ(test_ecc_sign_k_case(ECC_SECP384R1, p384Qx, p384Qy, p384D,
+        p384Hash, (word32)sizeof(p384Hash), p384KNm2, (word32)sizeof(p384KNm2),
+        "08d999057ba3d2d969260045c55b97f089025959a6f434d6"
+        "51d207d19fb96e9e4fe0e86ebe0e64f85b96a9c75295df61",
+        "a5fba8ffb87d6e9b00eac31ab1ed7fa15fbb5e7db0fd7d9d"
+        "2f1850154c00e0d8a74ba30dda8dd6d923725cf21ebbcd8b"),
+        TEST_SUCCESS);
+#endif
+#endif /* TEST_ECC_SIGN_K_BOUNDARIES */
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_sign_k_boundaries */
+
+/*
  * A private scalar must be in [1, n-1] (SP 800-56Ar3 5.6.2.1.2). The check is
  * cheap - no scalar multiply - so it runs on every import, not just under
  * WOLFSSL_VALIDATE_ECC_IMPORT: these cases hold in a default build too.
