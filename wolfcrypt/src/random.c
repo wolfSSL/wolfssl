@@ -730,6 +730,16 @@ static int RngReseedNow(WC_RNG* rng, const byte* addIn, word32 addInSz);
     #define WC_RNG_GETPID() 0
 #endif
 
+/* BAD_FUNC_ARG for a NULL buffer with a length, or a length over the maximum.
+ * SP 800-90A Rev. 1 sec 9.1 step 3, sec 9.2 step 3, sec 9.3.1 step 4. */
+static WARN_UNUSED_RESULT int DrbgInputCheck(const byte* in, word32 inSz)
+{
+    if ((in == NULL && inSz > 0) || inSz > WC_DRBG_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+    return 0;
+}
+
 /* Start NIST DRBG code */
 #ifdef HAVE_HASHDRBG
 
@@ -1687,8 +1697,11 @@ int wc_RNG_DRBG_Reseed_AddIn(WC_RNG* rng, const byte* seed, word32 seedSz,
     /* Hash_df() skips a NULL input regardless of its stated length, so
      * without this the caller's additional input would be dropped and
      * success reported.  Matches _InitRng() and ReseedRBGC(). */
-    if ((addIn == NULL) && (addInSz > 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(seed, seedSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
 
 #if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
     /* When build settings forbid updating the RBGC stratum, we must refuse
@@ -3043,10 +3056,15 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_Stir_AddIn_local(WC_RNG* rng,
                                         const byte* seed, word32 seedSz,
                                         const byte *addIn, word32 addInSz)
 {
+    int ret;
+
     if (rng == NULL || seed == NULL)
         return BAD_FUNC_ARG;
-    if ((addIn == NULL) && (addInSz != 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(seed, seedSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
 
     if (rng->status != WC_DRBG_OK)
         return RNG_FAILURE_E;
@@ -3058,7 +3076,7 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_Stir_AddIn_local(WC_RNG* rng,
     }
 
     {
-        int ret = Hash_DRBG_StirGenerate(rng, seed, seedSz);
+        ret = Hash_DRBG_StirGenerate(rng, seed, seedSz);
         if ((ret == 0) && (addIn != NULL) && (addInSz > 0)) {
             /* Second chunk as its own specified generate: additional
              * input is per-call, and chunking beats concatenation
@@ -3252,6 +3270,10 @@ int wc_RNG_TestSeed(const byte* seed, word32 seedSz)
 
     if (seed == NULL || seedSz < SEED_BLOCK_SZ) {
         return BAD_FUNC_ARG;
+    }
+    ret = DrbgInputCheck(seed, seedSz);
+    if (ret != 0) {
+        return ret;
     }
 
     /* SP800-90B 4.4.1 - Repetition Count Test (RCT)
@@ -3534,12 +3556,13 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
 
     if (rng == NULL)
         return BAD_FUNC_ARG;
-    if (userSeed == NULL && userSeedSz != 0)
-        return BAD_FUNC_ARG;
-    if (nonce == NULL && nonceSz != 0)
-        return BAD_FUNC_ARG;
-    if (perso == NULL && persoSz != 0)
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(userSeed, userSeedSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(perso, persoSz);
+    if (ret != 0)
+        return ret;
     if ((userSeedSz > 0) && (seedRng != NULL))
         return BAD_FUNC_ARG;
 
@@ -6723,8 +6746,9 @@ static int RngReseedNow(WC_RNG* rng, const byte* addIn, word32 addInSz)
 
     if (rng == NULL)
         return BAD_FUNC_ARG;
-    if ((addIn == NULL) && (addInSz > 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
     ret = rng_lock_required_check(rng);
     if (ret != 0)
         return ret;
@@ -8430,18 +8454,6 @@ int wc_FreeRng(WC_RNG* rng)
 #endif /* WC_RNG_HAVE_LOCK */
 
 #ifdef HAVE_HASHDRBG
-#if !defined(NO_SHA256) || defined(WOLFSSL_DRBG_SHA512)
-/* BAD_FUNC_ARG for a NULL buffer with a length, or a length over the maximum.
- * SP 800-90A Rev. 1 sec 9.1 step 3, sec 9.2 step 3, sec 9.3.1 step 4. */
-static WARN_UNUSED_RESULT int DrbgInputCheck(const byte* in, word32 inSz)
-{
-    if ((in == NULL && inSz > 0) || inSz > WC_DRBG_MAX_INPUT_SZ) {
-        return BAD_FUNC_ARG;
-    }
-    return 0;
-}
-#endif /* !NO_SHA256 || WOLFSSL_DRBG_SHA512 */
-
 /* The original wc_RNG_HealthTest{,_ex} entry points operate on the SHA-256
  * Hash_DRBG (DRBG_internal). Gate them out under NO_SHA256; SHA-512-only
  * builds use wc_RNG_HealthTest_SHA512_ex declared further down. */
