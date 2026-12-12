@@ -9402,6 +9402,9 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed,
     ret = DrbgInputCheck(nonce, nonceSz);
     if (ret == 0)
         ret = DrbgInputCheck(persoString, persoStringSz);
+    /* SP 800-90A Rev. 1 sec 9.1 step 3: cap the personalization string. */
+    if ((ret == 0) && (persoStringSz > WC_DRBG_SHA512_MAX_PERSO_SZ))
+        ret = BAD_FUNC_ARG;
     if (ret == 0)
         ret = DrbgInputCheck(seedA, seedASz);
     if (ret == 0)

@@ -1410,7 +1410,7 @@ int test_wc_RNG_HealthTest_SHA512_Ext(void)
         output, sizeof(output), HEAP_HINT, INVALID_DEVID),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_RNG_HealthTest_SHA512_ex(0, NULL, 0,
-        perso, WC_DRBG_MAX_INPUT_SZ + 1,
+        perso, WC_DRBG_SHA512_MAX_PERSO_SZ + 1,
         entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0,
         output, sizeof(output), HEAP_HINT, INVALID_DEVID),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
