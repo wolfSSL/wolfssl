@@ -1290,6 +1290,9 @@ int test_wc_RsaPublicEncryptDecrypt(void)
         ExpectIntEQ(test_rsa_check_pattern(plain, plainLen), 1);
     #endif
     }
+    /* A ciphertext shorter than the modulus is rejected. */
+    ExpectIntEQ(wc_RsaPrivateDecrypt(cipher, cipherLenResult - 1, plain,
+        plainLen, &key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif /* !HAVE_SELFTEST && (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) */
 
     /* Each length puts the message at the front of out. */
@@ -1524,6 +1527,11 @@ int test_wc_RsaSSL_SignVerify(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_RsaSSL_Verify(out, idx, plain, plainSz, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* A signature shorter than the modulus is rejected. */
+    ExpectIntEQ(wc_RsaSSL_Verify(out, idx - 1, plain, plainSz, &key),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
     WC_FREE_VAR(in, NULL);
     WC_FREE_VAR(out, NULL);
