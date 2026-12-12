@@ -1,3 +1,6 @@
+{"base": {"runs_on": "ubuntu-24.04",
+  "extra_cflags": "-Werror -Wdeclaration-after-statement"},
+ "configs":
 [
   {"name": "sanitize-asan", "configure": ["--enable-all"],
    "cflags": "-fsanitize=address -fno-omit-frame-pointer -g -O1",
@@ -19,3 +22,4 @@
   {"name": "all-Og", "configure": ["--enable-all"], "extra_cflags": "-Werror -Wdeclaration-after-statement -Og", "check": false},
   {"name": "savesession", "configure": ["--enable-savesession"], "check": false}
 ]
+}

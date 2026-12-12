@@ -140,7 +140,7 @@ jobs:
       # extra_cflags: the ASan configs opt out, since AddressSanitizer finds
       # what the warning set would already have errored on (UBSAN excluded -
       # current master has known left-shift UB in auto-generated SP math).
-      # --extra-cflags passes these as EXTRA_CFLAGS, which Makefile.am
+      # The "base" extra_cflags go in as EXTRA_CFLAGS, which Makefile.am
       # appends to AM_CFLAGS, so wolfSSL's own warning set (-Wall -Wextra
       # -Wmaybe-uninitialized ...) stays in force alongside them. A make-time
       # CFLAGS= would replace that set instead and silently drop it, and most
@@ -161,14 +161,14 @@ jobs:
       # .github/configs/smoke-test.json rather than inline here: GitHub caps
       # a single `run:` step at 21000 characters, and an inlined heredoc is
       # what silently pushed os-check.yml past that cap - the whole file then
-      # failed to load and every run reported zero jobs.
+      # failed to load and every run reported zero jobs. Its "base" sets the
+      # build flags and names this job's runs-on.
       - name: Build and make check all configs (parallel, out-of-tree)
         if: steps.merge_check.outputs.skip != 'true'
         run: |
           .github/scripts/parallel-make-check.py ${{ github.event_name == 'schedule' && '--build-only' || '' }} \
             --timeout=23 \
             --deadline=30 \
-            --extra-cflags="-Werror -Wdeclaration-after-statement" \
             --private-dir=certs .github/configs/smoke-test.json
 
       # Seed (master pushes + the weekday cron) writes the master-scoped

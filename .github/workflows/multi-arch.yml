@@ -72,7 +72,8 @@ jobs:
       # The list is kept out of this file on purpose: GitHub caps a single
       # `run:` step at 21000 characters, and an inlined heredoc is what
       # silently pushed os-check.yml past that cap - the whole file then
-      # failed to load and every run reported zero jobs.
+      # failed to load and every run reported zero jobs. Its "base" names
+      # this job's runs-on.
       - name: Build all configs (parallel, out-of-tree)
         run: |
           .github/scripts/parallel-make-check.py \

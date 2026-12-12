@@ -1,3 +1,5 @@
+{"base": {"runs_on": "ubuntu-22.04"},
+ "configs":
 [
 {"name": "arm64-o0", "minutes": 4,
  "cc": "ccache aarch64-linux-gnu-gcc",
@@ -398,3 +400,4 @@
  "check": false,
  "run": [["env", "QEMU_LD_PREFIX=/usr/arm-linux-gnueabihf", "./wolfcrypt/test/testwolfcrypt"]]}
 ]
+}
