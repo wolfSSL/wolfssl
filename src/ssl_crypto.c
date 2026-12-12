@@ -42,8 +42,9 @@
             word32 wcuSz = (wcuLeft > WC_MAX_INPUT_SZ) ? WC_MAX_INPUT_SZ :  \
                 wcuLeft;                                                    \
             (ret) = upd((ctx), wcuIn, wcuSz);                               \
-            wcuIn += wcuSz;                                                 \
             wcuLeft -= wcuSz;                                               \
+            if (((ret) == 0) && (wcuLeft > 0))                              \
+                wcuIn += wcuSz;                                             \
         } while (((ret) == 0) && (wcuLeft > 0));                            \
     } while (0)
 
