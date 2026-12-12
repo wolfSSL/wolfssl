@@ -2569,6 +2569,40 @@ void wolfSSL_CTX_sess_set_get_cb(WOLFSSL_CTX* ctx,
     WOLFSSL_SESSION*(*f)(WOLFSSL* ssl, const unsigned char*, int, int*));
 
 /*!
+    \ingroup Setup
+
+    \brief この関数は、セッションが削除される際にwolfSSLが呼び出すコールバックを登録します。外部セッションキャッシュを管理するアプリケーションは、このコールバックで自身のコピーを削除できます。互換レイヤのSSL_CTX_sess_set_remove_cb()に相当します。
+
+    \return none 戻り値はありません。
+
+    \param ctx wolfSSL_CTX_new()で作成されたSSLコンテキストへのポインタ。
+    \param f 削除コールバック。既に登録されているコールバックを解除する場合はNULLを指定します。コールバックには、WOLFSSL_CTXまたはNULLと、削除されるセッションが渡されます。内部キャッシュ内のセッションは、追加された時点で登録されていたコールバックを保持します。そのため、NULLを設定しても、既にキャッシュされているセッションに対する呼び出しは止まりません。wolfSSLは、キャッシュされたセッションが置き換えられた時、期限切れと判明した時、フラッシュされた時、またはwolfSSL_SSL_CTX_remove_session()で削除された時、およびwolfSSL_Cleanup()がキャッシュを空にする時にこのコールバックを呼び出します。コールバックはセッションキャッシュのロックを保持した状態で呼び出されることがあるため、コールバック内でwolfSSL_SSL_CTX_remove_session()やwolfSSL_CTX_flush_sessions()を呼び出してはいけません。
+
+    \note 内部セッションキャッシュはすべてのWOLFSSL_CTXで共有されており、どのWOLFSSL_CTXがセッションを追加したかを記録していません。セッションが内部キャッシュから削除される際、コールバックにはWOLFSSL_CTXの代わりにNULLが渡されます。wolfSSL_SSL_CTX_remove_session()は、セッションが内部キャッシュにない場合(例えばWOLFSSL_SESS_CACHE_NO_INTERNAL_STOREを指定した場合)に、引数のctxを渡します。コンテキストごとの状態を必要とするコールバックは、NULLを処理する必要があります。
+
+    _Example_
+    \code
+    void myRemoveSession(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* session)
+    {
+        unsigned int idLen = 0;
+        const unsigned char* id = wolfSSL_SESSION_get_id(session, &idLen);
+
+        // セッションが内部キャッシュから削除される際、ctxはNULLです。
+        (void)ctx;
+        myCacheDelete(id, idLen);
+    }
+    ...
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(method);
+    wolfSSL_CTX_sess_set_remove_cb(ctx, myRemoveSession);
+    \endcode
+
+    \sa wolfSSL_CTX_sess_set_get_cb
+    \sa wolfSSL_CTX_set_session_cache_mode
+*/
+void wolfSSL_CTX_sess_set_remove_cb(WOLFSSL_CTX* ctx,
+    void (*f)(WOLFSSL_CTX* ctx, WOLFSSL_SESSION*));
+
+/*!
     \brief この関数は、セッションシークレットコールバック関数を設定します。SessionSecretCb型は次のシグネチャを持ちます:int (*SessionSecretCb)(WOLFSSL* ssl, void* secret, int* secretSz, void* ctx)。WOLFSSL構造体のsessionSecretCbメンバが、パラメータcbに設定されます。
 
     \return SSL_SUCCESS 関数の実行がエラーを返さなかった場合に返されます。
