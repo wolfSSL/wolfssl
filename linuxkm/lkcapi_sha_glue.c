@@ -1612,6 +1612,24 @@ WC_MAYBE_UNUSED static int km_hmac_init(struct shash_desc *desc) {
     return 0;
 }
 
+/* A WC_FIPS_NOT_APPROVED from HMAC update/final proves a sub-strength key
+ * admitted inside the crypto-manager test window above -- the only path that
+ * establishes a tainted Hmac (GENESIS): a full-strength setkey clears the
+ * mark, and a short key outside the window is refused -- so the indication
+ * is absorbed here to complete that window's success contract.  (The
+ * manager's tests run in the cryptomgr kthread, so the registering-pid
+ * gate in LKCAPI_ABSORB_SEED_INDICATOR() can't be used for this.) */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_TAINT) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define KM_HMAC_ABSORB_TAINT(ret)          \
+        do {                                   \
+            if ((ret) == WC_FIPS_NOT_APPROVED) \
+                (ret) = 0;                     \
+        } while (0)
+#else
+    #define KM_HMAC_ABSORB_TAINT(ret) WC_DO_NOTHING
+#endif
+
 WC_MAYBE_UNUSED static int km_hmac_update(struct shash_desc *desc, const u8 *data,
                           unsigned int len)
 {
@@ -1619,6 +1637,7 @@ WC_MAYBE_UNUSED static int km_hmac_update(struct shash_desc *desc, const u8 *dat
 
     int ret = wc_HmacUpdate(&ctx->node->wc_hmac, data, len);
 
+    KM_HMAC_ABSORB_TAINT(ret);
     if (ret == 0)
         return 0;
     else {
@@ -1632,6 +1651,7 @@ WC_MAYBE_UNUSED static int km_hmac_final(struct shash_desc *desc, u8 *out) {
 
     int ret = wc_HmacFinal(&ctx->node->wc_hmac, out);
 
+    KM_HMAC_ABSORB_TAINT(ret);
     km_hmac_free_tstate(desc);
 
     if (ret == 0)
@@ -1647,6 +1667,7 @@ WC_MAYBE_UNUSED static int km_hmac_finup(struct shash_desc *desc, const u8 *data
 
     int ret = wc_HmacUpdate(&ctx->node->wc_hmac, data, len);
 
+    KM_HMAC_ABSORB_TAINT(ret);
     if (ret != 0) {
         km_hmac_free_tstate(desc);
         return lkcapi_wc_errno_ex(ret, -EIO, -EINVAL);
@@ -1678,8 +1699,11 @@ WC_MAYBE_UNUSED static int km_hmac_digest(struct shash_desc *desc, const u8 *dat
         return lkcapi_wc_errno(ret, -EINVAL);
     }
     ret = wc_HmacUpdate(h, data, len);
-    if (ret == 0)
+    KM_HMAC_ABSORB_TAINT(ret);
+    if (ret == 0) {
         ret = wc_HmacFinal(h, out);
+        KM_HMAC_ABSORB_TAINT(ret);
+    }
 
     wc_HmacFree(h);
 #if defined(HAVE_FIPS) && FIPS_VERSION3_LT(6,0,0)

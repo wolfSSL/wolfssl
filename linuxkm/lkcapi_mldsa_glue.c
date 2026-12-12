@@ -500,6 +500,10 @@ static int km_mldsa_set_priv(struct mldsa_tfm_type *tfm, const void *key,
             PRIVATE_KEY_UNLOCK();
             err = wc_MlDsaKey_ExportPrivRaw(tmp_key, ctx->priv, &out_len);
             PRIVATE_KEY_LOCK();
+            /* The key is caller-seeded (GENESIS taint), so the private
+             * export is indicated; same admission policy as the keygen
+             * above. */
+            LKCAPI_ABSORB_SEED_INDICATOR(err);
         }
         if ((err == 0) && (out_len != priv_len))
             err = WC_NO_ERR_TRACE(WC_FAILURE);
