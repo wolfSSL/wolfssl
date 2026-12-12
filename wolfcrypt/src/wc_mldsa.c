@@ -12810,51 +12810,145 @@ static int mldsa_make_key(wc_MlDsaKey* key, WC_RNG* rng)
  */
 #define WC_MLDSA_SIGN_NTT16
 
-/* Whether to sign with the 16-bit NTT: AVX2 without AVX-512.
+/* 16-bit NTT functions to sign with. Both produce the same NTT-domain order,
+ * so either reads what the other wrote. */
+#define MLDSA_NTT16_AVX2        1
+#define MLDSA_NTT16_AVX512      2
+
+/* Whether to sign with the 16-bit NTT, and which functions to use.
  *
- * @return  1 when the 16-bit NTT is used, 0 otherwise.
+ * @return  MLDSA_NTT16_AVX512 or MLDSA_NTT16_AVX2 when the 16-bit NTT is used,
+ *          0 otherwise.
  */
 static WC_INLINE int mldsa_sign_ntt16(void)
 {
 #ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512
     if (USE_INTEL_AVX512(mldsa_cpuid_flags())) {
-        return 0;
+        return MLDSA_NTT16_AVX512;
     }
 #endif
-    return IS_INTEL_AVX2(mldsa_cpuid_flags()) ? 1 : 0;
+    return IS_INTEL_AVX2(mldsa_cpuid_flags()) ? MLDSA_NTT16_AVX2 : 0;
 }
 
 /* Transform the challenge polynomial to the 16-bit NTT domain.
  *
- * @param [out] r  c in the 16-bit NTT domain.
- * @param [in]  c  Challenge polynomial.
+ * @param [out] r      c in the 16-bit NTT domain.
+ * @param [in]  c      Challenge polynomial.
+ * @param [in]  use16  Functions to use: MLDSA_NTT16_AVX2/AVX512.
  * @return  0 on success.
  */
-static int mldsa_ntt16(sword16* r, const sword32* c)
+static int mldsa_ntt16(sword16* r, const sword32* c, int use16)
 {
     int ret = SAVE_VECTOR_REGISTERS2();
 
     if (ret == 0) {
-        wc_mldsa_ntt16_avx2(r, c);
+    #ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512
+        if (use16 == MLDSA_NTT16_AVX512) {
+            wc_mldsa_ntt16_avx512(r, c);
+        }
+        else
+    #endif
+        {
+            (void)use16;
+            wc_mldsa_ntt16_avx2(r, c);
+        }
         RESTORE_VECTOR_REGISTERS();
     }
     return ret;
 }
 
-/* Multiply in the 16-bit NTT domain and transform back: r = c * s.
+/* Transform polynomial i of a vector with small coefficients to the 16-bit
+ * NTT domain, its 16-bit form left in the first half of its space.
  *
- * @param [out] r  Product, centered, with 32-bit coefficients.
- * @param [in]  c  Challenge polynomial in the 16-bit NTT domain.
- * @param [in]  s  Polynomial in the 16-bit NTT domain (first half).
+ * With AVX-512 the polynomials are transformed in pairs, for the cost of one:
+ * for an even i polynomial i + 1 is transformed too, so for an odd i it is
+ * already done.
+ *
+ * @param [in, out] r      Polynomial i of the vector.
+ * @param [in]      i      Index of the polynomial in the vector.
+ * @param [in]      n      Number of polynomials in the vector.
+ * @param [in]      use16  Functions to use: MLDSA_NTT16_AVX2/AVX512.
  * @return  0 on success.
  */
-static int mldsa_mul_invntt16(sword32* r, const sword16* c, const sword32* s)
+static int mldsa_vec_ntt16(sword32* r, byte i, byte n, int use16)
 {
-    int ret = SAVE_VECTOR_REGISTERS2();
+    int ret = 0;
 
-    if (ret == 0) {
-        wc_mldsa_mul_invntt16_avx2(r, c, (const sword16*)s);
-        RESTORE_VECTOR_REGISTERS();
+#ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512
+    if (use16 == MLDSA_NTT16_AVX512) {
+        if ((i & 1) == 0) {
+            ret = SAVE_VECTOR_REGISTERS2();
+            if (ret == 0) {
+                if (i + 1 < n) {
+                    wc_mldsa_ntt16_x2_avx512((sword16*)r, r,
+                        (sword16*)(r + MLDSA_N), r + MLDSA_N);
+                }
+                else {
+                    wc_mldsa_ntt16_avx512((sword16*)r, r);
+                }
+                RESTORE_VECTOR_REGISTERS();
+            }
+        }
+    }
+    else
+#endif
+    {
+        (void)i;
+        (void)n;
+        ret = mldsa_ntt16((sword16*)r, r, use16);
+    }
+    return ret;
+}
+
+/* Multiply in the 16-bit NTT domain and transform back: r[i] = c * s[i].
+ *
+ * With AVX-512 the products are calculated in pairs, for the cost of one: for
+ * an even i the product for i + 1 is calculated too, so for an odd i it is
+ * already there.
+ *
+ * @param [out] r      Vector of products, centered, with 32-bit coefficients.
+ * @param [in]  c      Challenge polynomial in the 16-bit NTT domain.
+ * @param [in]  s      Vector in the 16-bit NTT domain (first halves).
+ * @param [in]  i      Index of the product wanted.
+ * @param [in]  n      Number of polynomials in the vectors.
+ * @param [in]  use16  Functions to use: MLDSA_NTT16_AVX2/AVX512.
+ * @return  0 on success.
+ */
+static int mldsa_vec_mul_invntt16(sword32* r, const sword16* c,
+    const sword32* s, byte i, byte n, int use16)
+{
+    int ret = 0;
+
+#ifdef WOLFSSL_MLDSA_HAVE_INTEL_AVX512
+    if (use16 == MLDSA_NTT16_AVX512) {
+        if ((i & 1) == 0) {
+            ret = SAVE_VECTOR_REGISTERS2();
+            if (ret == 0) {
+                if (i + 1 < n) {
+                    wc_mldsa_mul_invntt16_x2_avx512(r + i * MLDSA_N,
+                        r + (i + 1) * MLDSA_N, c,
+                        (const sword16*)(s + i * MLDSA_N),
+                        (const sword16*)(s + (i + 1) * MLDSA_N));
+                }
+                else {
+                    wc_mldsa_mul_invntt16_avx512(r + i * MLDSA_N, c,
+                        (const sword16*)(s + i * MLDSA_N));
+                }
+                RESTORE_VECTOR_REGISTERS();
+            }
+        }
+    }
+    else
+#endif
+    {
+        (void)n;
+        (void)use16;
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            wc_mldsa_mul_invntt16_avx2(r + i * MLDSA_N, c,
+                (const sword16*)(s + i * MLDSA_N));
+            RESTORE_VECTOR_REGISTERS();
+        }
     }
     return ret;
 }
@@ -12868,7 +12962,8 @@ static int mldsa_mul_invntt16(sword32* r, const sword16* c, const sword32* s)
  *
  * @param [in, out]  r      Vector of polynomials to transform.
  * @param [in]       l      Dimension of polynomial.
- * @param [in]       ntt16  Use the 16-bit NTT.
+ * @param [in]       ntt16  16-bit NTT functions to use (MLDSA_NTT16_*), or 0
+ *                          for the 32-bit NTT.
  * @return  0 on success.
  */
 static int mldsa_vec_ntt_priv(sword32* r, byte l, int ntt16)
@@ -12879,7 +12974,7 @@ static int mldsa_vec_ntt_priv(sword32* r, byte l, int ntt16)
     for (i = 0; (ret == 0) && (i < l); i++) {
     #ifdef WC_MLDSA_SIGN_NTT16
         if (ntt16) {
-            ret = mldsa_ntt16((sword16*)r, r);
+            ret = mldsa_vec_ntt16(r, (byte)i, l, ntt16);
         }
         else
     #endif
@@ -12904,7 +12999,8 @@ static int mldsa_vec_ntt_priv(sword32* r, byte l, int ntt16)
  * @param [out]     s1   Vector of polynomials s1.
  * @param [out]     s2   Vector of polynomials s2.
  * @param [out]     t0   Vector of polynomials t0.
- * @param [in]      ntt16  Put s1 and s2 in the 16-bit NTT domain.
+ * @param [in]      ntt16  Put s1 and s2 in the 16-bit NTT domain with these
+ *                         functions (MLDSA_NTT16_*), or 0 for the 32-bit one.
  */
 static int mldsa_make_priv_vecs(wc_MlDsaKey* key, sword32* s1,
     sword32* s2, sword32* t0, int ntt16)
@@ -13282,7 +13378,7 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                      * 32-bit NTT needed by ct0. */
                 #ifdef WC_MLDSA_SIGN_NTT16
                     if (use16) {
-                        ret = mldsa_ntt16(c16, c);
+                        ret = mldsa_ntt16(c16, c, use16);
                     }
                     else
                 #endif
@@ -13294,8 +13390,8 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                         /* Step 20: cs2 = NTT-1(c o s2) */
                     #ifdef WC_MLDSA_SIGN_NTT16
                         if (use16) {
-                            ret = mldsa_mul_invntt16(cs2 + i * MLDSA_N, c16,
-                                s2 + i * MLDSA_N);
+                            ret = mldsa_vec_mul_invntt16(cs2, c16, s2, i,
+                                params->k, use16);
                         }
                         else
                     #endif
@@ -13319,8 +13415,8 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
                         /* Step 19: cs1 = NTT-1(c o s1) */
                     #ifdef WC_MLDSA_SIGN_NTT16
                         if (use16) {
-                            ret = mldsa_mul_invntt16(z + i * MLDSA_N, c16,
-                                s1 + i * MLDSA_N);
+                            ret = mldsa_vec_mul_invntt16(z, c16, s1, i,
+                                params->l, use16);
                         }
                         else
                     #endif

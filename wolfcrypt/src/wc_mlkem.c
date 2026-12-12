@@ -1285,16 +1285,12 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
     }
     if (ret == 0) {
 #ifndef WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM
-        /* Generate noise using PRF.
+        /* Generate noise using PRF and the matrix A.
          * Alg 13: Steps 8-15: generate s and e
-         */
-        ret = mlkem_get_noise(&key->prf, k, s, e, NULL, sigma);
-    }
-    if (ret == 0) {
-        /* Generate the matrix A.
          * Alg 13: Steps 3-7
          */
-        ret = mlkem_gen_matrix(&key->prf, a, k, rho, 0);
+        ret = mlkem_gen_noise_matrix(&key->prf, s, e, NULL, sigma, a, k, rho,
+            0);
     }
     if (ret == 0) {
         /* Generate key pair from random data.
@@ -1813,13 +1809,12 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
         ret = mlkem_prf_reset(&key->prf);
     }
     if (ret == 0) {
+    #ifdef WOLFSSL_MLKEM_CACHE_A
         /* Generate noise using PRF.
          * Steps 9-17: generate y, e_1, e_2
-         * Generated with the matrix when J(z || c) is derived too.
-         */
-        if (jct == NULL) {
-            ret = mlkem_get_noise(&key->prf, (int)k, y, e1, e2, r);
-        }
+         * Without the cached matrix, it is generated with the matrix. */
+        ret = mlkem_get_noise(&key->prf, (int)k, y, e1, e2, r);
+    #endif
     }
     #ifdef WOLFSSL_MLKEM_CACHE_A
     if ((ret == 0) && ((key->flags & MLKEM_FLAG_A_SET) == 0)) {
@@ -1863,9 +1858,17 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
     else
 #endif
     if (ret == 0) {
+    #ifndef WOLFSSL_MLKEM_CACHE_A
+        /* Generate the noise and transposed matrix.
+         *   Steps 9-17: generate y, e_1, e_2
+         *   Step 4-8: generate matrix A_hat */
+        ret = mlkem_gen_noise_matrix(&key->prf, y, e1, e2, r, a, (int)k,
+            key->pubSeed, 1);
+    #else
         /* Generate the transposed matrix.
          *   Step 4-8: generate matrix A_hat */
         ret = mlkem_gen_matrix(&key->prf, a, (int)k, key->pubSeed, 1);
+    #endif
     }
     if (ret == 0) {
         /* Assign remaining allocated dynamic memory to pointers.
