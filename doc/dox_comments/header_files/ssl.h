@@ -17040,6 +17040,79 @@ int  wolfSSL_update_keys(WOLFSSL* ssl);
 /*!
     \ingroup IO
 
+    \brief Sends TLS v1.3 cover traffic: an application data record with no
+    content and paddingSz bytes of padding (RFC 8446, Section 5.4). The peer
+    discards it. An integrity-only (NULL cipher) suite gives no cover. Call
+    only after the handshake. DTLS v1.3 and QUIC are not supported.
+
+    A wolfSSL peer fails the connection with EMPTY_RECORD_LIMIT_E on the
+    WOLFSSL_MAX_EMPTY_RECORDS-th empty record in a row, so send at most
+    WOLFSSL_MAX_EMPTY_RECORDS - 1 between records that carry data.
+
+    \param [in,out] ssl a pointer to a WOLFSSL structure, created using
+    wolfSSL_new().
+    \param [in] paddingSz number of padding bytes, 0 to the maximum send
+    fragment size (16384, or less with wolfSSL_set_max_send_fragment()). With
+    a negotiated maximum fragment length the limit is one less than it, as
+    it also bounds the content type (RFC 8446, Section 5.4).
+
+    \return WOLFSSL_SUCCESS if successful.
+    \return WOLFSSL_ERROR_WANT_WRITE if the transport would block. Call again
+    with the same paddingSz when it is writable, as for wolfSSL_write(). A
+    record already queued is sent, not built a second time.
+    \return NOT_COMPILED_IN if built with WOLFSSL_THREADED_CRYPT.
+    \return BAD_FUNC_ARG if ssl is NULL, paddingSz is out of range, or not
+    using stream TLS v1.3.
+    \return BAD_STATE_E if application data cannot be sent now: the
+    handshake or a post-handshake exchange is in progress or blocked, a
+    received post-handshake message is waiting to resume, a wolfSSL_write()
+    has not been retried after WANT_WRITE, or an async build is suspended.
+    Also at the AEAD limit once the key update limit is reached: no more
+    records can be sent under these keys.
+    \return SSL_SHUTDOWN_ALREADY_DONE_E if wolfSSL_shutdown() sent, or failed
+    to send, close_notify.
+    \return WRITE_DUP_WRITE_E on the read side of a wolfSSL_write_dup() pair.
+    \return SOCKET_PEER_CLOSED_E if a fatal alert was sent or received, or the
+    peer closed the connection. A transport close seen by a read, with no
+    alert, does not stop the record being sent, as for wolfSSL_write().
+    \return other negative values on failure, including an error the read
+    side of a wolfSSL_write_dup() pair hit.
+
+    The record is sent the way wolfSSL_write() sends data: an owed alert,
+    KeyUpdate response or AEAD limit KeyUpdate goes first. Do not pass the
+    result to wolfSSL_get_error(). SSL_SHUTDOWN_ALREADY_DONE_E and
+    SOCKET_PEER_CLOSED_E are final, as is BAD_STATE_E at the AEAD limit
+    once the key update limit is reached. After any other BAD_STATE_E,
+    finish the pending
+    exchange first: call wolfSSL_write() (with the same data if a write is
+    pending, otherwise zero length and a non-NULL buffer) when
+    wolfSSL_want_write() returns 1 or wolfSSL_get_error() reports
+    WC_PENDING_E, and wolfSSL_read() when it reports OCSP_WANT_READ or
+    CHAIN_VERIFY_WANT_E. On success an earlier WOLFSSL_ERROR_ZERO_RETURN from
+    wolfSSL_read() stays.
+
+    _Example_
+    \code
+    int ret;
+    WOLFSSL* ssl;
+    ...
+    do {
+        ret = wolfSSL_send_cover_traffic(ssl, 256);
+        // on WOLFSSL_ERROR_WANT_WRITE, wait for the socket to be writable
+    } while (ret == WOLFSSL_ERROR_WANT_WRITE);
+    if (ret != WOLFSSL_SUCCESS) {
+        // not sent
+    }
+    \endcode
+
+    \sa wolfSSL_write
+    \sa wolfSSL_set_max_send_fragment
+*/
+int  wolfSSL_send_cover_traffic(WOLFSSL* ssl, int paddingSz);
+
+/*!
+    \ingroup IO
+
     \brief This function is called on a TLS v1.3 client or server wolfSSL to
     determine whether a rollover of keys is in progress. When
     wolfSSL_update_keys() is called, a KeyUpdate message is sent and the
