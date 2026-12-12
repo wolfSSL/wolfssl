@@ -463,11 +463,21 @@
 /* Software implementation */
 #ifdef USE_SHA_SOFTWARE_IMPL
 
-static WC_INLINE void AddLength(wc_Sha* sha, word32 len)
+/* FIPS 180-4 Figure 1: a message is under 2^64 bits, so under 2^61 bytes and
+ * the high word of the byte count stays under 2^29. */
+#define SHA_MSG_HI_LIMIT ((word32)1 << 29)
+
+static WC_INLINE int AddLength(wc_Sha* sha, word32 len)
 {
-    word32 tmp = sha->loLen;
-    if ((sha->loLen += len) < tmp)
-        sha->hiLen++;                       /* carry low to high */
+    word32 lo = sha->loLen + len;
+    word32 hi = sha->hiLen + ((lo < sha->loLen) ? 1 : 0);
+
+    if ((len > WC_MAX_INPUT_SZ) || (hi >= SHA_MSG_HI_LIMIT)) {
+        return BAD_FUNC_ARG;
+    }
+    sha->loLen = lo;
+    sha->hiLen = hi;
+    return 0;
 }
 
 /* AArch64 assembly block transforms - wolfcrypt/src/port/arm/armv8-sha1-asm.S,
@@ -917,7 +927,10 @@ int wc_ShaUpdate(wc_Sha* sha, const byte* data, word32 len)
     }
 
     /* add length for final */
-    AddLength(sha, len);
+    ret = AddLength(sha, len);
+    if (ret != 0) {
+        return ret;
+    }
 
     local = (byte*)sha->buffer;
 

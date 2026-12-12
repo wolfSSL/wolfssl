@@ -58,6 +58,23 @@ int test_wc_Sha256Update(void)
     EXPECT_DECLS;
 #ifndef NO_SHA256
     DIGEST_UPDATE_TEST(wc_Sha256, Sha256);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        wc_Sha256 sha256;
+        byte      data[1] = { 0 };
+
+        /* Over the per-call maximum, then past 2^61 - 1 message bytes. */
+        ExpectIntEQ(wc_InitSha256(&sha256), 0);
+        ExpectIntEQ(wc_Sha256Update(&sha256, data, WC_MAX_INPUT_SZ + 1),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        sha256.hiLen = WOLFSSL_MAX_32BIT >> 3;
+        sha256.loLen = WOLFSSL_MAX_32BIT;
+        ExpectIntEQ(wc_Sha256Update(&sha256, data, 1),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        wc_Sha256Free(&sha256);
+    }
+#endif
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_Sha256Update() */

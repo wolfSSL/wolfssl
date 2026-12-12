@@ -2215,11 +2215,21 @@ static WC_MAYBE_UNUSED int _Transform_Sha512(wc_Sha512* sha512)
 #endif
 
 
-static WC_INLINE void AddLength(wc_Sha512* sha512, word32 len)
+/* FIPS 180-4 Figure 1: a message is under 2^128 bits, so under 2^125 bytes and
+ * the high word of the byte count stays under 2^61. */
+#define SHA512_MSG_HI_LIMIT ((word64)1 << 61)
+
+static WC_INLINE int AddLength(wc_Sha512* sha512, word32 len)
 {
-    word64 tmp = sha512->loLen;
-    if ( (sha512->loLen += len) < tmp)
-        sha512->hiLen++;                       /* carry low to high */
+    word64 lo = sha512->loLen + len;
+    word64 hi = sha512->hiLen + ((lo < sha512->loLen) ? 1 : 0);
+
+    if ((len > WC_MAX_INPUT_SZ) || (hi >= SHA512_MSG_HI_LIMIT)) {
+        return BAD_FUNC_ARG;
+    }
+    sha512->loLen = lo;
+    sha512->hiLen = hi;
+    return 0;
 }
 
 static WC_INLINE int Sha512Update(wc_Sha512* sha512, const byte* data, word32 len)
@@ -2235,7 +2245,9 @@ static WC_INLINE int Sha512Update(wc_Sha512* sha512, const byte* data, word32 le
     if (len == 0)
         return 0;
 
-    AddLength(sha512, len);
+    ret = AddLength(sha512, len);
+    if (ret != 0)
+        return ret;
 
     if (sha512->buffLen > 0) {
         word32 add = min(len, WC_SHA512_BLOCK_SIZE - sha512->buffLen);

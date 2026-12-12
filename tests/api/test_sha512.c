@@ -58,6 +58,23 @@ int test_wc_Sha512Update(void)
     EXPECT_DECLS;
 #ifdef WOLFSSL_SHA512
     DIGEST_UPDATE_TEST(wc_Sha512, Sha512);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        wc_Sha512 sha512;
+        byte      data[1] = { 0 };
+
+        /* Over the per-call maximum, then past 2^125 - 1 message bytes. */
+        ExpectIntEQ(wc_InitSha512(&sha512), 0);
+        ExpectIntEQ(wc_Sha512Update(&sha512, data, WC_MAX_INPUT_SZ + 1),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        sha512.hiLen = ~(word64)0 >> 3;
+        sha512.loLen = ~(word64)0;
+        ExpectIntEQ(wc_Sha512Update(&sha512, data, 1),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        wc_Sha512Free(&sha512);
+    }
+#endif
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_Sha512Update() */
