@@ -652,6 +652,22 @@ int mlkem_gen_noise_matrix_derive_secret(MLKEM_PRF_T* prf, sword16* vec1,
     int transposed, const byte* z, const byte* ct, word32 ctSz, byte* ss);
 #endif
 
+/* Noise and matrix generated together: key generation and encapsulation
+ * without the small memory implementations, and decapsulation's
+ * re-encryption. */
+#if (!defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
+     !defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM)) || \
+    ((!defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+      !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)) && \
+     !defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM))
+    #define MLKEM_GEN_NOISE_MATRIX
+#endif
+#ifdef MLKEM_GEN_NOISE_MATRIX
+WOLFSSL_LOCAL
+int mlkem_gen_noise_matrix(MLKEM_PRF_T* prf, sword16* vec1, sword16* vec2,
+    sword16* poly, byte* r, sword16* a, int k, byte* seed, int transposed);
+#endif
+
 WOLFSSL_LOCAL
 int mlkem_prf_reset(MLKEM_PRF_T* prf);
 WOLFSSL_LOCAL

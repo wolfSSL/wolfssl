@@ -3921,6 +3921,422 @@ static int mlkem_gen_matrix_j_avx2(sword16* a, unsigned int k, byte* seed,
 #endif /* !WOLFSSL_NO_ML_KEM && !WOLFSSL_MLKEM_NO_DECAPSULATE &&
         * !WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM */
 
+#if defined(WOLFSSL_MLKEM_HAVE_INTEL_AVX512) && defined(MLKEM_GEN_NOISE_MATRIX)
+#if !defined(WOLFSSL_NO_ML_KEM) && !defined(WOLFSSL_MLKEM_NO_DECAPSULATE) && \
+    !defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM)
+/* J(z || c) can be derived in the eight-way schedule. */
+#define MLKEM_J8_HAVE_J
+#endif
+
+/* Bytes kept per noise stream in the eight-way schedule: room for the two
+ * blocks of an eta3 stream. */
+#define MLKEM_J8_NOISE_STRIDE   (2 * SHA3_256_BYTES)
+/* Noise buffer: up to 2k + 1 streams, and room for the samplers to read 25
+ * words of the last block. */
+#define MLKEM_J8_NOISE_SZ \
+    ((2 * WC_ML_KEM_MAX_K + 1) * MLKEM_J8_NOISE_STRIDE + 25 * 8)
+#ifdef WOLFSSL_SMALL_STACK
+/* Bytes of J's input, when it is derived here. */
+#ifdef MLKEM_J8_HAVE_J
+    #define MLKEM_J8_J_IN_SZ    (MLKEM_J_MAX_BLOCKS * SHA3_256_BYTES)
+#else
+    #define MLKEM_J8_J_IN_SZ    0
+#endif
+/* Bytes of the one allocation: state, rand, J's input and the noise. */
+#define MLKEM_J8_ALLOC_SZ \
+    (sizeof(word64) * 25 * 8 + 8 * GEN_MATRIX_SIZE + 4 + MLKEM_J8_J_IN_SZ + \
+     MLKEM_J8_NOISE_SZ)
+#endif
+
+/* Start a SHAKE-256 noise stream, PRF(r, n), in one lane of the eight-way
+ * state.
+ *
+ * @param  [in, out]  state  Eight-way Keccak state.
+ * @param  [in]       l      Lane.
+ * @param  [in]       rW     Noise seed as words.
+ * @param  [in]       n      Noise stream number.
+ */
+static void mlkem_j8_noise_lane(word64* state, unsigned int l,
+    const word64* rW, unsigned int n)
+{
+    unsigned int i;
+
+    for (i = 0; i < 25; i++) {
+        state[8 * i + l] = 0;
+    }
+    for (i = 0; i < 4; i++) {
+        state[8 * i + l] = rW[i];
+    }
+    state[8 * 4 + l] = 0x1f00 + n;
+    state[8 * (WC_SHA3_256_COUNT - 1) + l] = W64LIT(0x8000000000000000);
+}
+
+/* One single-state Keccak permutation.
+ *
+ * @param  [in, out]  s  Keccak state.
+ */
+static void mlkem_j8_block(word64* s)
+{
+    if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+        sha3_block_bmi2(s);
+    }
+    else if (SHA3_USE_AVX2(mlkem_poly_cpuid_flags())) {
+        /* Vector registers already saved by caller. */
+        sha3_block_avx2(s);
+    }
+    else {
+        BlockSha3(s);
+    }
+}
+
+/* Generate the noise and the matrix (or transpose), and optionally derive the
+ * implicit rejection secret J(z || c), with the eight-way Keccak.
+ *
+ * Each round is up to GEN_MATRIX_NBLOCKS eight-way permutations. With J,
+ * lane 0 absorbs it while it lasts. The other lanes generate the next matrix
+ * polynomials and, once the matrix is started, the noise streams. Noise for
+ * key generation is s[i] (n = i) and e[i] (n = k + i), all eta1. Noise for
+ * encryption is y[i] (n = i, eta1), e_1[i] (n = k + i) and e_2 (n = 2k). A
+ * noise stream is one SHAKE-256 block (two with eta1 = 3, ML-KEM-512), so a
+ * lane runs several in a round. When a single matrix stream or J is all that
+ * is left, it is finished on a single-state copy of its lane:
+ *                key generation     encryption         decapsulation
+ *   ML-KEM-512:  3 eight-way        3 eight-way        3 eight-way + 3 single
+ *                (was 5)            (was 5)            (was 5 + 6)
+ *   ML-KEM-768:  -                  -                  6 eight-way + 3 single
+ *                                                      (was 4 + 12)
+ *   ML-KEM-1024: -                  -                  9 eight-way + 3 single
+ *                                                      (was 7 + 13)
+ * A matrix stream that needs more blocks is finished on a single-state copy
+ * of its lane.
+ *
+ * FIPS 203, Algorithm 13: K-PKE.KeyGen(d), Steps 3-15,
+ * FIPS 203, Algorithm 14: K-PKE.Encrypt(ek_PKE,m,r), Steps 4-17 and
+ * FIPS 203, Algorithm 18: ML-KEM.Decaps_internal(dk,c), Step 7
+ *
+ * @param  [out]  a           Matrix of uniform integers.
+ * @param  [in]   k           Number of dimensions. k x k polynomials.
+ * @param  [in]   seed        Bytes to seed XOF generation.
+ * @param  [in]   transposed  Whether A or A^T is generated.
+ * @param  [in]   z           Implicit rejection value. Not used without ct.
+ * @param  [in]   ct          Cipher text. NULL when J is not derived.
+ * @param  [in]   ctSz        Length of cipher text in bytes.
+ * @param  [out]  ss          J(z || c), WC_ML_KEM_SS_SZ bytes.
+ * @param  [out]  vec1        s or y: eta1 = 3 when k is 2, otherwise 2.
+ * @param  [out]  vec2        e (eta1) when poly is NULL, otherwise e_1
+ *                            (eta2 = 2).
+ * @param  [out]  poly        e_2, eta2 = 2. NULL for key generation.
+ * @param  [in]   r           Seed for the noise: WC_ML_KEM_SYM_SZ bytes.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails. Only possible when
+ *          WOLFSSL_SMALL_STACK is defined.
+ */
+static int mlkem_gen_matrix_j_avx512(sword16* a, unsigned int k, byte* seed,
+    int transposed, const byte* z, const byte* ct, word32 ctSz, byte* ss,
+    sword16* vec1, sword16* vec2, sword16* poly, const byte* r)
+{
+#ifdef MLKEM_J8_HAVE_J
+    unsigned int jBlocks = (ct != NULL) ? MLKEM_J_BLOCKS(ctSz) : 0;
+    unsigned int jLen = jBlocks * SHA3_256_BYTES;
+#else
+    unsigned int jBlocks = 0;
+#endif
+    unsigned int streams = k * k;
+    unsigned int nStreams = (poly != NULL) ? (2 * k + 1) : (2 * k);
+    /* Blocks in an eta1 stream: eta1 = 3 takes two. */
+    unsigned int eta1Blocks = (k == 2) ? 2 : 1;
+    /* Streams up to here are eta1: y, or s and e. */
+    unsigned int eta1Streams = (poly != NULL) ? k : (2 * k);
+    unsigned int next = 0;
+    unsigned int nNext = 0;
+    unsigned int t = 0;
+    unsigned int blk;
+    unsigned int i;
+    unsigned int l;
+    int ls[8];
+    /* Noise stream running in each lane, and its blocks done. */
+    int ns[8];
+    unsigned int nb[8];
+    word64 seedW[4];
+    word64 rW[4];
+    word64 one[25];
+#ifdef WOLFSSL_SMALL_STACK
+    byte* rand = NULL;
+    word64* state = NULL;
+#ifdef MLKEM_J8_HAVE_J
+    byte* jIn = NULL;
+#endif
+    byte* noise = NULL;
+#else
+    byte rand[8 * GEN_MATRIX_SIZE + 4];
+    word64 state[25 * 8];
+#ifdef MLKEM_J8_HAVE_J
+    byte jIn[MLKEM_J_MAX_BLOCKS * SHA3_256_BYTES];
+#endif
+    byte noise[MLKEM_J8_NOISE_SZ];
+#endif
+
+#ifndef MLKEM_J8_HAVE_J
+    (void)z;
+    (void)ct;
+    (void)ctSz;
+    (void)ss;
+#endif
+
+#ifdef WOLFSSL_SMALL_STACK
+    /* One allocation: state first for its alignment. */
+    state = (word64*)XMALLOC(MLKEM_J8_ALLOC_SZ, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (state == NULL) {
+        return MEMORY_E;
+    }
+    rand = (byte*)(state + 25 * 8);
+#ifdef MLKEM_J8_HAVE_J
+    jIn = rand + 8 * GEN_MATRIX_SIZE + 4;
+#endif
+    noise = rand + 8 * GEN_MATRIX_SIZE + 4 + MLKEM_J8_J_IN_SZ;
+#endif
+
+    /* Loading 64 bits, only using 48 bits. Loading 4 bytes more than used. */
+    rand[8 * GEN_MATRIX_SIZE + 0] = 0xff;
+    rand[8 * GEN_MATRIX_SIZE + 1] = 0xff;
+    rand[8 * GEN_MATRIX_SIZE + 2] = 0xff;
+    rand[8 * GEN_MATRIX_SIZE + 3] = 0xff;
+
+#ifdef MLKEM_J8_HAVE_J
+    if (jBlocks > 0) {
+        /* J input: z || c, padded for SHAKE-256 (domain 0x1f, final bit). */
+        XMEMCPY(jIn, z, WC_ML_KEM_SYM_SZ);
+        XMEMCPY(jIn + WC_ML_KEM_SYM_SZ, ct, ctSz);
+        XMEMSET(jIn + WC_ML_KEM_SYM_SZ + ctSz, 0,
+            jLen - (WC_ML_KEM_SYM_SZ + ctSz));
+        jIn[WC_ML_KEM_SYM_SZ + ctSz] = 0x1f;
+        jIn[jLen - 1] |= 0x80;
+    }
+#endif
+    /* The samplers may read past the last noise block. */
+    XMEMSET(noise, 0, MLKEM_J8_NOISE_SZ);
+
+    readUnalignedWords64(seedW, seed, 4);
+    readUnalignedWords64(rW, r, 4);
+    XMEMSET(state, 0, sizeof(word64) * 25 * 8);
+
+    /* Eight-way rounds while there is matrix or noise to generate. A noise
+     * stream only starts when it fits in the round, so none is left running
+     * at the end of one. */
+    while ((next < streams) || (nNext < nStreams)) {
+        /* Lane 0 is J's until it is absorbed. */
+        unsigned int first = (t < jBlocks) ? 1 : 0;
+
+        for (l = 0; l < 8; l++) {
+            ls[l] = -1;
+            ns[l] = -1;
+            nb[l] = 0;
+            if (l < first) {
+                continue;
+            }
+            if (next < streams) {
+                /* Start the next matrix polynomial. */
+                ls[l] = (int)next;
+                for (i = 0; i < 25; i++) {
+                    state[8 * i + l] = 0;
+                }
+                for (i = 0; i < 4; i++) {
+                    state[8 * i + l] = seedW[i];
+                }
+                if (!transposed) {
+                    state[8 * 4 + l] = (word32)(0x1f0000 +
+                        ((next / k) << 8) + (next % k));
+                }
+                else {
+                    state[8 * 4 + l] = (word32)(0x1f0000 +
+                        ((next % k) << 8) + (next / k));
+                }
+                state[8 * 20 + l] = W64LIT(0x8000000000000000);
+                next++;
+            }
+            else if (nNext < nStreams) {
+                /* Start the next noise stream. */
+                ns[l] = (int)nNext++;
+                mlkem_j8_noise_lane(state, l, rW, (unsigned int)ns[l]);
+            }
+        }
+
+        for (blk = 0; blk < GEN_MATRIX_NBLOCKS; blk++) {
+            unsigned int busy = 0;
+            unsigned int last = 0;
+
+        #ifdef MLKEM_J8_HAVE_J
+            if (first) {
+                /* Lane 0: absorb the next block of z || c. */
+                for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+                    state[8 * i] ^= readUnalignedWord64(
+                        jIn + t * SHA3_256_BYTES + i * 8);
+                }
+            }
+        #endif
+            sha3_blocksx8_avx512(state);
+            for (l = 0; l < 8; l++) {
+                unsigned int nLen;
+                byte* np;
+
+                if (ns[l] < 0) {
+                    continue;
+                }
+                /* Keep this block of the noise stream. */
+                np = noise + (unsigned int)ns[l] * MLKEM_J8_NOISE_STRIDE +
+                     nb[l] * SHA3_256_BYTES;
+                for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+                    writeUnalignedWord64(np + i * 8, state[8 * i + l]);
+                }
+                nLen = ((unsigned int)ns[l] < eta1Streams) ? eta1Blocks : 1;
+                if (++nb[l] < nLen) {
+                    continue;
+                }
+                /* Stream done: start the next if it fits in the round. */
+                ns[l] = -1;
+                if (nNext < nStreams) {
+                    nLen = (nNext < eta1Streams) ? eta1Blocks : 1;
+                    if (blk + nLen < GEN_MATRIX_NBLOCKS) {
+                        ns[l] = (int)nNext++;
+                        nb[l] = 0;
+                        mlkem_j8_noise_lane(state, l, rW, (unsigned int)ns[l]);
+                    }
+                }
+            }
+        #ifdef MLKEM_J8_HAVE_J
+            if (first && (++t == jBlocks)) {
+                /* J(z || c): first bytes of lane 0. */
+                for (i = 0; i < WC_ML_KEM_SS_SZ / 8; i++) {
+                    writeUnalignedWord64(ss + i * 8, state[8 * i]);
+                }
+                first = 0;
+            }
+        #endif
+            /* Output of a J, noise or idle lane is scratch. */
+            mlkem_redistribute_21_rand_x8_avx512(state,
+                rand + blk * SHA3_128_BYTES, GEN_MATRIX_SIZE);
+
+            /* Lanes still running into the next block of this round. */
+            for (l = 0; l < 8; l++) {
+                if ((ls[l] >= 0) || (ns[l] >= 0)) {
+                    busy++;
+                    last = l;
+                }
+            }
+            if ((blk + 1 == GEN_MATRIX_NBLOCKS) || first) {
+                continue;
+            }
+            if (busy == 0) {
+                /* Nothing left for this round. */
+                break;
+            }
+            if ((busy == 1) && (ls[last] >= 0)) {
+                /* Only one matrix stream left running: finish its blocks
+                 * alone. All matrix streams have started, as a round with
+                 * one left gives every free lane a matrix stream. Noise not
+                 * yet started, if any, starts in the next round. */
+                for (i = 0; i < 25; i++) {
+                    one[i] = state[8 * i + last];
+                }
+                for (blk++; blk < GEN_MATRIX_NBLOCKS; blk++) {
+                    mlkem_j8_block(one);
+                    XMEMCPY(rand + last * GEN_MATRIX_SIZE +
+                        blk * SHA3_128_BYTES, one, SHA3_128_BYTES);
+                }
+                /* Any more blocks continue from this state. */
+                for (i = 0; i < 25; i++) {
+                    state[8 * i + last] = one[i];
+                }
+                break;
+            }
+        }
+
+        /* Sample each lane's polynomial. */
+        for (l = 0; l < 8; l++) {
+            sword16* p;
+            unsigned int ctr;
+
+            if (ls[l] < 0) {
+                continue;
+            }
+            p = a + (unsigned int)ls[l] * MLKEM_N;
+            ctr = mlkem_rej_uniform_n_ins(p, MLKEM_N,
+                rand + l * GEN_MATRIX_SIZE, GEN_MATRIX_SIZE);
+            if (ctr < MLKEM_N) {
+                /* Too many rejected: continue this stream alone. */
+                for (i = 0; i < 25; i++) {
+                    one[i] = state[8 * i + l];
+                }
+                while (ctr < MLKEM_N) {
+                    mlkem_j8_block(one);
+                    XMEMCPY(rand + l * GEN_MATRIX_SIZE, one, SHA3_128_BYTES);
+                    ctr += mlkem_rej_uniform_ins(p + ctr, MLKEM_N - ctr,
+                        rand + l * GEN_MATRIX_SIZE, XOF_BLOCK_SIZE);
+                }
+            }
+        }
+    }
+
+#ifdef MLKEM_J8_HAVE_J
+    if (t < jBlocks) {
+        /* Only J left: finish it on a single state. */
+        for (i = 0; i < 25; i++) {
+            one[i] = state[8 * i];
+        }
+        for (; t < jBlocks; t++) {
+            for (i = 0; i < WC_SHA3_256_COUNT; i++) {
+                one[i] ^= readUnalignedWord64(jIn + t * SHA3_256_BYTES +
+                    i * 8);
+            }
+            mlkem_j8_block(one);
+        }
+        for (i = 0; i < WC_ML_KEM_SS_SZ / 8; i++) {
+            writeUnalignedWord64(ss + i * 8, one[i]);
+        }
+    }
+#endif
+
+    /* Sample the noise. */
+    for (i = 0; i < nStreams; i++) {
+        sword16* p;
+
+        if (i < k) {
+            p = vec1 + i * MLKEM_N;
+        }
+        else if (i < 2 * k) {
+            p = vec2 + (i - k) * MLKEM_N;
+        }
+        else {
+            p = poly;
+        }
+        if ((k == 2) && (i < eta1Streams)) {
+            mlkem_cbd_eta3_ins(p, noise + i * MLKEM_J8_NOISE_STRIDE);
+        }
+        else {
+            mlkem_cbd_eta2_ins(p, noise + i * MLKEM_J8_NOISE_STRIDE);
+        }
+    }
+
+    /* z, J and the noise are secret; the J and noise lanes' output went
+     * through rand. */
+#ifdef MLKEM_J8_HAVE_J
+    if (jBlocks > 0) {
+        ForceZero(jIn, jLen);
+    }
+#endif
+    ForceZero(state, sizeof(word64) * 25 * 8);
+    ForceZero(one, sizeof(one));
+    ForceZero(rand, 8 * GEN_MATRIX_SIZE);
+    ForceZero(noise, MLKEM_J8_NOISE_SZ);
+    ForceZero(rW, sizeof(rW));
+
+    /* rand, jIn and noise are in state's allocation. */
+    WC_FREE_VAR_EX(state, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return 0;
+}
+#endif /* WOLFSSL_MLKEM_HAVE_INTEL_AVX512 && MLKEM_GEN_NOISE_MATRIX */
+
 #elif defined(MLKEM_ASM_BLOCKSX3)
 #if defined(WOLFSSL_KYBER512) || defined(WOLFSSL_WC_ML_KEM_512)
 #if !defined(WOLFSSL_MLKEM_NO_MAKE_KEY) || \
@@ -4578,8 +4994,9 @@ int mlkem_derive_secret(wc_Shake* prf, const byte* z, const byte* ct,
  * the implicit rejection secret J(z || c).
  *
  * The same as mlkem_get_noise(), mlkem_gen_matrix() and then
- * mlkem_derive_secret(); with AVX2 the matrix and J are hashed in the same
- * four-way Keccak calls, and with ML-KEM-512 the noise too.
+ * mlkem_derive_secret(); with AVX-512 the noise, matrix and J are hashed in
+ * the same eight-way Keccak calls. With AVX2 the matrix and J are hashed in
+ * the same four-way Keccak calls, and with ML-KEM-512 the noise too.
  *
  * @param [in, out]  prf         XOF and SHAKE-256 object.
  * @param [out]      vec1       y.
@@ -4607,11 +5024,22 @@ int mlkem_gen_noise_matrix_derive_secret(MLKEM_PRF_T* prf, sword16* vec1,
     int ret = 0;
 
 #if defined(USE_INTEL_SPEEDUP) && !defined(WC_SHA3_NO_ASM)
-    if (MLKEM_XOF_SW_ONLY(prf) && MLKEM_PRF_SW_ONLY(prf) &&
     #ifdef WOLFSSL_MLKEM_HAVE_INTEL_AVX512
-            !USE_INTEL_AVX512(mlkem_poly_cpuid_flags()) &&
+    /* MLKEM_XOF_SW_ONLY() is 1 or the same as MLKEM_PRF_SW_ONLY(). */
+    if (MLKEM_PRF_SW_ONLY(prf) &&
+            USE_INTEL_AVX512(mlkem_poly_cpuid_flags())) {
+        /* Noise, matrix and J in one eight-way schedule. */
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            ret = mlkem_gen_matrix_j_avx512(a, (unsigned int)k, seed,
+                transposed, z, ct, ctSz, ss, vec1, vec2, poly, r);
+            RESTORE_VECTOR_REGISTERS();
+        }
+        return ret;
+    }
     #endif
-            IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {
+    /* AVX-512 with a software PRF has already returned. */
+    if (MLKEM_PRF_SW_ONLY(prf) && IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {
         /* Only ML-KEM-512 leaves lanes free for the noise. */
         int noiseHere = 0;
     #ifdef WOLFSSL_WC_ML_KEM_512
@@ -4645,6 +5073,57 @@ int mlkem_gen_noise_matrix_derive_secret(MLKEM_PRF_T* prf, sword16* vec1,
 #endif /* !WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM */
 #endif /* !WOLFSSL_MLKEM_NO_DECAPSULATE */
 #endif
+
+#ifdef MLKEM_GEN_NOISE_MATRIX
+/* Generate noise and the matrix (or transpose).
+ *
+ * The same as mlkem_get_noise() and then mlkem_gen_matrix(); with AVX-512
+ * and ML-KEM-512 they are hashed in the same eight-way Keccak calls: the
+ * matrix leaves half the lanes free. ML-KEM-768 would save one single-state
+ * permutation, no more than the generic schedule costs, and ML-KEM-1024's
+ * matrix fills whole eight-way rounds already.
+ *
+ * @param [in, out]  prf         XOF and SHAKE-256 object.
+ * @param [out]      vec1        s or y.
+ * @param [out]      vec2        e or e_1.
+ * @param [out]      poly        e_2. NULL for key generation.
+ * @param [in, out]  r           Noise seed: WC_ML_KEM_SYM_SZ bytes and one
+ *                               more for the stream number.
+ * @param [out]      a           Matrix of uniform integers.
+ * @param [in]       k           Number of dimensions. k x k polynomials.
+ * @param [in]       seed        Bytes to seed XOF generation.
+ * @param [in]       transposed  Whether A or A^T is generated.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation failed.
+ * @return  Other negative value when a hash error occurred.
+ */
+int mlkem_gen_noise_matrix(MLKEM_PRF_T* prf, sword16* vec1, sword16* vec2,
+    sword16* poly, byte* r, sword16* a, int k, byte* seed, int transposed)
+{
+    int ret = 0;
+
+#if defined(USE_INTEL_SPEEDUP) && !defined(WC_SHA3_NO_ASM) && \
+    defined(WOLFSSL_MLKEM_HAVE_INTEL_AVX512)
+    /* MLKEM_XOF_SW_ONLY() is 1 or the same as MLKEM_PRF_SW_ONLY(). */
+    if ((k == 2) && MLKEM_PRF_SW_ONLY(prf) &&
+            USE_INTEL_AVX512(mlkem_poly_cpuid_flags())) {
+        ret = SAVE_VECTOR_REGISTERS2();
+        if (ret == 0) {
+            ret = mlkem_gen_matrix_j_avx512(a, (unsigned int)k, seed,
+                transposed, NULL, NULL, 0, NULL, vec1, vec2, poly, r);
+            RESTORE_VECTOR_REGISTERS();
+        }
+        return ret;
+    }
+#endif
+
+    ret = mlkem_get_noise(prf, k, vec1, vec2, poly, r);
+    if (ret == 0) {
+        ret = mlkem_gen_matrix(prf, a, k, seed, transposed);
+    }
+    return ret;
+}
+#endif /* MLKEM_GEN_NOISE_MATRIX */
 
 #if !defined(WOLFSSL_ARMASM) || \
     (defined(__aarch64__) && defined(MLKEM_HASH_CB_SWITCH))

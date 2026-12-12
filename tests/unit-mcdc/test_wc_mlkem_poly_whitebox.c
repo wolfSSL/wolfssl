@@ -932,6 +932,265 @@ static void wb_derive_secret_sw_rows(void)
 #endif
 }
 
+/* ------------------------------------------------------------------------- *
+ * AVX-512 noise, matrix and J(z || c) schedule.
+ *
+ * mlkem_gen_matrix_j_avx512() is only reached with the k, cipher text sizes
+ * and stream counts of the three ML-KEM parameter sets, and with those some
+ * rows of its round logic never happen:
+ *   - while ((next < streams) || (nNext < nStreams)): a round with only noise
+ *     left needs more matrix streams than one eight-way round takes, then
+ *     noise: k = 4 without J.
+ *   - if (first && (++t == jBlocks)): J finishing inside the eight-way rounds
+ *     needs a cipher text shorter than any ML-KEM one.
+ *   - if ((busy == 1) && (ls[last] >= 0)): one matrix lane left running needs
+ *     k = 3 without J; one noise lane left running needs k = 4 with e_2.
+ * So the function is called directly, for every k with and without J, and
+ * each result is checked against the separate noise, matrix and J functions.
+ *
+ * Its two callers choose it only for a software PRF and XOF. A PRF with a
+ * device ID shows the other side; no device is registered, so SHAKE falls
+ * back to software and the results must match.
+ *
+ * ML-KEM-512 key generation and encapsulation no longer use the AVX-512 k = 2
+ * matrix generator, so the rejection-sampling lane rows of its top-up loop
+ * are driven with direct calls.
+ * ------------------------------------------------------------------------- */
+#if defined(WOLFSSL_HAVE_MLKEM) && defined(USE_INTEL_SPEEDUP) && \
+    !defined(WC_SHA3_NO_ASM) && !defined(WOLFSSL_ARMASM) && \
+    defined(WOLFSSL_MLKEM_HAVE_INTEL_AVX512) && \
+    defined(MLKEM_GEN_NOISE_MATRIX) && defined(WOLFSSL_WC_ML_KEM_512) && \
+    defined(WOLFSSL_WC_ML_KEM_768) && defined(WOLFSSL_WC_ML_KEM_1024)
+
+#define WB_J8_MAX_K     4
+
+static sword16 wb_j8_a[2][WB_J8_MAX_K * WB_J8_MAX_K * MLKEM_N];
+static sword16 wb_j8_v1[2][WB_J8_MAX_K * MLKEM_N];
+static sword16 wb_j8_v2[2][WB_J8_MAX_K * MLKEM_N];
+static sword16 wb_j8_p[2][MLKEM_N];
+static byte    wb_j8_ct[WC_ML_KEM_MAX_CIPHER_TEXT_SIZE];
+
+/* Compare the two result sets of k polynomials each, and e_2 when there is
+ * one. */
+static int wb_j8_same(unsigned int k, int hasPoly)
+{
+    return (XMEMCMP(wb_j8_a[0], wb_j8_a[1],
+                k * k * MLKEM_N * sizeof(sword16)) == 0) &&
+           (XMEMCMP(wb_j8_v1[0], wb_j8_v1[1],
+                k * MLKEM_N * sizeof(sword16)) == 0) &&
+           (XMEMCMP(wb_j8_v2[0], wb_j8_v2[1],
+                k * MLKEM_N * sizeof(sword16)) == 0) &&
+           ((!hasPoly) || (XMEMCMP(wb_j8_p[0], wb_j8_p[1],
+                MLKEM_N * sizeof(sword16)) == 0));
+}
+
+/* Noise and matrix from the separate functions, into result set 1. */
+static int wb_j8_ref(MLKEM_PRF_T* prf, unsigned int k, byte* seed,
+    int transposed, const byte* r, int hasPoly)
+{
+    byte rs[WC_ML_KEM_SYM_SZ + 1];
+    int  ret;
+
+    XMEMCPY(rs, r, WC_ML_KEM_SYM_SZ);
+    rs[WC_ML_KEM_SYM_SZ] = 0;
+    ret = mlkem_get_noise(prf, (int)k, wb_j8_v1[1], wb_j8_v2[1],
+        hasPoly ? wb_j8_p[1] : NULL, rs);
+    if (ret == 0) {
+        ret = mlkem_gen_matrix(prf, wb_j8_a[1], (int)k, seed, transposed);
+    }
+    return ret;
+}
+
+static void wb_j8_direct_rows(MLKEM_PRF_T* prf)
+{
+    static const word32 ctSzs[3] = {
+        WC_ML_KEM_512_CIPHER_TEXT_SIZE, WC_ML_KEM_768_CIPHER_TEXT_SIZE,
+        WC_ML_KEM_1024_CIPHER_TEXT_SIZE
+    };
+    byte         seed[WC_ML_KEM_SYM_SZ + 2];
+    byte         r[WC_ML_KEM_SYM_SZ + 1];
+    unsigned int k;
+    int          t;
+    int          mode;
+
+    XMEMSET(seed, 0x6b, sizeof(seed));
+    XMEMSET(r, 0x2d, sizeof(r));
+    for (k = 2; k <= WB_J8_MAX_K; k++) {
+        for (t = 0; t <= 1; t++) {
+            /* 0: key generation (s, e), 1: encryption (y, e_1, e_2). */
+            for (mode = 0; mode <= 1; mode++) {
+                int hasPoly = (mode == 1);
+                int ret;
+
+                ret = mlkem_gen_matrix_j_avx512(wb_j8_a[0], k, seed, t, NULL,
+                    NULL, 0, NULL, wb_j8_v1[0], wb_j8_v2[0],
+                    hasPoly ? wb_j8_p[0] : NULL, r);
+                if (ret == 0) {
+                    ret = wb_j8_ref(prf, k, seed, t, r, hasPoly);
+                }
+                if ((ret != 0) || (!wb_j8_same(k, hasPoly))) {
+                    WB_NOTE("mlkem_gen_matrix_j_avx512: noise/matrix differ");
+                    wb_fail = 1;
+                }
+            }
+#ifdef MLKEM_J8_HAVE_J
+            {
+                /* J with two short cipher texts, of two and three blocks,
+                 * and the real one. mlkem_derive_secret(), the reference,
+                 * takes at least 104 bytes. */
+                word32 sizes[3];
+                byte   z[WC_ML_KEM_SYM_SZ];
+                byte   ss[2][WC_ML_KEM_SS_SZ];
+                int    i;
+
+                sizes[0] = 104;
+                sizes[1] = 240;
+                sizes[2] = ctSzs[k - 2];
+                XMEMSET(z, 0x3c, sizeof(z));
+                XMEMSET(wb_j8_ct, 0xa5, sizeof(wb_j8_ct));
+                for (i = 0; i < 3; i++) {
+                    int ret;
+
+                    ret = mlkem_gen_matrix_j_avx512(wb_j8_a[0], k, seed, t,
+                        z, wb_j8_ct, sizes[i], ss[0], wb_j8_v1[0],
+                        wb_j8_v2[0], wb_j8_p[0], r);
+                    if (ret == 0) {
+                        ret = wb_j8_ref(prf, k, seed, t, r, 1);
+                    }
+                    if (ret == 0) {
+                        ret = mlkem_derive_secret(prf, z, wb_j8_ct, sizes[i],
+                            ss[1]);
+                    }
+                    if ((ret != 0) || (!wb_j8_same(k, 1)) ||
+                            (XMEMCMP(ss[0], ss[1], WC_ML_KEM_SS_SZ) != 0)) {
+                        WB_NOTE("mlkem_gen_matrix_j_avx512: J differs");
+                        wb_fail = 1;
+                    }
+                }
+            }
+#endif
+        }
+    }
+}
+
+/* mlkem_gen_noise_matrix() and mlkem_gen_noise_matrix_derive_secret() with a
+ * software PRF (eight-way schedule) and a PRF with a device ID (separate
+ * functions). */
+static void wb_j8_devid_rows(MLKEM_PRF_T* prf)
+{
+#if defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_FIND)
+    byte         seed[WC_ML_KEM_SYM_SZ + 2];
+    byte         r[2][WC_ML_KEM_SYM_SZ + 1];
+    unsigned int k;
+    int          i;
+    int          ret = 0;
+
+    XMEMSET(seed, 0x19, sizeof(seed));
+    for (i = 0; (ret == 0) && (i < 2); i++) {
+        XMEMSET(r[i], 0x77, sizeof(r[i]));
+        prf->devId = (i == 0) ? INVALID_DEVID : 0;
+        ret = mlkem_gen_noise_matrix(prf, wb_j8_v1[i], wb_j8_v2[i], NULL,
+            r[i], wb_j8_a[i], WC_ML_KEM_512_K, seed, 0);
+    }
+    prf->devId = INVALID_DEVID;
+    if ((ret != 0) || (!wb_j8_same(WC_ML_KEM_512_K, 0))) {
+        WB_NOTE("mlkem_gen_noise_matrix: software and devId PRF differ");
+        wb_fail = 1;
+    }
+
+#ifdef MLKEM_J8_HAVE_J
+    for (k = 2; k <= WB_J8_MAX_K; k++) {
+        static const word32 ctSzs[3] = {
+            WC_ML_KEM_512_CIPHER_TEXT_SIZE, WC_ML_KEM_768_CIPHER_TEXT_SIZE,
+            WC_ML_KEM_1024_CIPHER_TEXT_SIZE
+        };
+        byte z[WC_ML_KEM_SYM_SZ];
+        byte ss[2][WC_ML_KEM_SS_SZ];
+
+        XMEMSET(z, 0x3c, sizeof(z));
+        XMEMSET(wb_j8_ct, 0x5a, sizeof(wb_j8_ct));
+        for (i = 0; (ret == 0) && (i < 2); i++) {
+            XMEMSET(r[i], 0x77, sizeof(r[i]));
+            prf->devId = (i == 0) ? INVALID_DEVID : 0;
+            ret = mlkem_gen_noise_matrix_derive_secret(prf, wb_j8_v1[i],
+                wb_j8_v2[i], wb_j8_p[i], r[i], wb_j8_a[i], (int)k, seed, 1,
+                z, wb_j8_ct, ctSzs[k - 2], ss[i]);
+        }
+        prf->devId = INVALID_DEVID;
+        if ((ret != 0) || (!wb_j8_same(k, 1)) ||
+                (XMEMCMP(ss[0], ss[1], WC_ML_KEM_SS_SZ) != 0)) {
+            WB_NOTE("mlkem_gen_noise_matrix_derive_secret: software and "
+                    "devId PRF differ");
+            wb_fail = 1;
+        }
+    }
+#else
+    (void)k;
+#endif
+#else
+    (void)prf;
+#endif
+}
+
+/* Rejection-sampling lane rows of the AVX-512 k = 2 matrix generator: lane s
+ * of its four is reported one sample short, so its top-up loop sees exactly
+ * that lane true. The missing sample comes from the lane's next block, so the
+ * matrix is not compared. A lane can come up short with a seed too, which
+ * hides the rows of the lanes after it, so several seeds are used. */
+static void wb_k2_lane_rows(MLKEM_PRF_T* prf)
+{
+    byte seed[WC_ML_KEM_SYM_SZ + 2];
+    int  v;
+    int  s;
+    int  ret = 0;
+
+    for (v = 0; (ret == 0) && (v < 8); v++) {
+        XMEMSET(seed, 0x40 + v, sizeof(seed));
+        for (s = 0; (ret == 0) && (s < 4); s++) {
+            wb_rej_ix = 0;
+            wb_rej_lane = s;
+            ret = mlkem_gen_matrix(prf, wb_j8_a[0], WC_ML_KEM_512_K, seed, 0);
+        }
+    }
+    wb_rej_lane = -1;
+    wb_rej_ix = 0;
+    if (ret != 0) {
+        WB_NOTE("mlkem_gen_matrix k = 2: short lane rows failed");
+        wb_fail = 1;
+    }
+}
+
+static void wb_j8_rows(void)
+{
+    cpuid_flags_t saved_flags = cpuid_flags;
+    MLKEM_PRF_T   prf;
+
+    wb_set_flags(0);
+    if (!USE_INTEL_AVX512(cpuid_flags)) {
+        cpuid_flags = saved_flags;
+        WB_NOTE("no AVX-512 on this host; eight-way schedule rows skipped");
+        return;
+    }
+    if (mlkem_prf_new(&prf, NULL, INVALID_DEVID) != 0) {
+        cpuid_flags = saved_flags;
+        WB_NOTE("mlkem_prf_new failed");
+        wb_fail = 1;
+        return;
+    }
+    wb_j8_direct_rows(&prf);
+    wb_j8_devid_rows(&prf);
+    wb_k2_lane_rows(&prf);
+    mlkem_prf_free(&prf);
+    cpuid_flags = saved_flags;
+    WB_NOTE("AVX-512 noise, matrix and J schedule rows exercised");
+}
+#else
+static void wb_j8_rows(void)
+{
+    WB_NOTE("no AVX-512 noise, matrix and J schedule here; rows skipped");
+}
+#endif
+
 int main(void)
 {
     printf("wc_mlkem_poly.c white-box MC/DC supplement\n");
@@ -953,6 +1212,7 @@ int main(void)
     wb_get_noise_c_vec2_null();
     wb_dispatch_rows();
     wb_derive_secret_sw_rows();
+    wb_j8_rows();
     printf("wc_mlkem_poly.c white-box: done\n");
     return 0;
 }
