@@ -1392,7 +1392,7 @@ int test_wc_RNG_HealthTest_SHA512_Ext(void)
         NULL, 0, HEAP_HINT, INVALID_DEVID),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
-    /* Personalization string: NULL with a length, and over the maximum. */
+    /* SHA512_ex: personalization string NULL with a length, then too long. */
     ExpectIntEQ(wc_RNG_HealthTest_SHA512_ex(0, NULL, 0, NULL, sizeof(perso),
         entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0,
         output, sizeof(output), HEAP_HINT, INVALID_DEVID),
@@ -1402,6 +1402,7 @@ int test_wc_RNG_HealthTest_SHA512_Ext(void)
         entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0,
         output, sizeof(output), HEAP_HINT, INVALID_DEVID),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* SHA512_ex2: additional input NULL with a length, then output too long. */
     ExpectIntEQ(wc_RNG_HealthTest_SHA512_ex2(0, NULL, 0, NULL, 0,
         entropyA, sizeof(entropyA), NULL, 0, NULL, 0,
         NULL, sizeof(addA), NULL, 0, NULL, 0,
@@ -1411,6 +1412,7 @@ int test_wc_RNG_HealthTest_SHA512_Ext(void)
         entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0, NULL, 0,
         NULL, 0, output, RNG_MAX_BLOCK_LEN + 1, HEAP_HINT, INVALID_DEVID),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* SHA512: seedB NULL with a length. */
     ExpectIntEQ(wc_RNG_HealthTest_SHA512(0, entropyA, sizeof(entropyA),
         NULL, sizeof(entropyB), output, sizeof(output)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -2010,6 +2012,11 @@ int test_wc_DrbgReworkDecisionCoverage(void)
                                        sizeof(nonce)), 0);
     ExpectIntEQ(wc_RNG_DRBG_Stir_AddIn(&rng, seed, sizeof(seed), nonce, 0),
         0);
+    /* Seed and additional input over the DRBG input maximum. */
+    ExpectIntEQ(wc_RNG_DRBG_Stir_AddIn(&rng, seed, WC_DRBG_MAX_INPUT_SZ + 1,
+        nonce, sizeof(nonce)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_RNG_DRBG_Reseed_Now(&rng, nonce, WC_DRBG_MAX_INPUT_SZ + 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     /* wc_RNG_DRBG_Stir: valid seed only (no nonce chunk). */
     ExpectIntEQ(wc_RNG_DRBG_Stir(&rng, seed, sizeof(seed)), 0);
