@@ -43405,7 +43405,7 @@ static wc_test_ret_t rsa_even_mod_test(WC_RNG* rng, RsaKey* key)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa_even_mod);
     }
 
-    ret = wc_RsaSSL_Verify(out, outSz, tmp, inLen, key);
+    ret = wc_RsaSSL_Verify(out, outSz, tmp, outSz, key);
     if (ret != WC_NO_ERR_TRACE(MP_VAL) &&
         ret != WC_NO_ERR_TRACE(MP_EXPTMOD_E))
     {
@@ -44707,6 +44707,19 @@ static wc_test_ret_t rsa_pkcs1_test(RsaKey* key, WC_RNG* rng,
         ERROR_OUT(WC_TEST_RET_ENC_NC, exit_rsa_pkcs1);
     }
     TEST_SLEEP();
+
+#if defined(WOLFSSL_NO_MALLOC) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    /* An output buffer shorter than the message must not be written past. */
+    if (devId == INVALID_DEVID) {
+        XMEMSET(plain, 0xa5, plainSz);
+        ret = wc_RsaPrivateDecrypt(out, idx, plain, inLen - 1, key);
+        if (ret != WC_NO_ERR_TRACE(RSA_BUFFER_E))
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa_pkcs1);
+        if (plain[inLen - 1] != 0xa5 || plain[plainSz - 1] != 0xa5)
+            ERROR_OUT(WC_TEST_RET_ENC_NC, exit_rsa_pkcs1);
+        ret = 0;
+    }
+#endif
 
     WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
         wc_RsaPrivateDecryptInline(out, idx, &res, key));

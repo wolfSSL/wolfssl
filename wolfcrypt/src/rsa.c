@@ -4408,6 +4408,11 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
                                                    rsa_type, key, rng,
                                                    pad_type != WC_RSA_OAEP_PAD);
 #else
+        /* The whole decrypted block goes to out, not just the message. */
+        if (outPtr == NULL && outLen < inLen) {
+            ret = RSA_BUFFER_E;
+            break;
+        }
         ret = wc_RsaFunction_ex(in, inLen, out, &key->dataLen, rsa_type, key,
                                               rng, pad_type != WC_RSA_OAEP_PAD);
 #endif
@@ -4481,7 +4486,7 @@ static int RsaPrivateDecryptEx(const byte* in, word32 inLen, byte* out,
                 else
 #endif
                 {
-                    XMEMCPY(out, pad, (size_t)ret);
+                    XMEMMOVE(out, pad, (size_t)ret);
                 }
             }
             else {

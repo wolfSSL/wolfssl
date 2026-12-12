@@ -4878,6 +4878,26 @@
     #define WOLFSSL_HAVE_MAX
 #endif /* WOLFSSL_BSDKM */
 
+/* configure and CMake detect getpid(), a user_settings.h build has no such
+ * step. Without it the RNG can't tell it is in a forked child. Set here so the
+ * library and the application agree on the size of WC_RNG. */
+#if defined(WOLFSSL_USER_SETTINGS) && !defined(HAVE_GETPID) && \
+    !defined(WOLFSSL_NO_GETPID) && \
+    (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || \
+     defined(__NetBSD__) || defined(__OpenBSD__) || \
+     defined(__DragonFly__) || defined(__sun) || defined(_AIX) || \
+     defined(__QNX__) || defined(__CYGWIN__)) && \
+    (!defined(__STDC_HOSTED__) || (__STDC_HOSTED__ != 0)) && \
+    !defined(WOLFSSL_SGX) && !defined(WOLFSSL_ZEPHYR)
+    #ifdef __has_include
+        #if __has_include(<unistd.h>)
+            #define HAVE_GETPID
+        #endif
+    #else
+        #define HAVE_GETPID
+    #endif
+#endif
+
 /* Common setup for kernel mode builds, also compatible with user library via
  * WOLFSSL_KERNEL_MODE_DEFAULTS.
  */
