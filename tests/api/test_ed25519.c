@@ -304,6 +304,18 @@ int test_wc_ed25519_import_public(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_ed25519_import_public(in, inlen - 1, &pubKey),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        /* The uncompressed form is exactly 0x04, x and y. */
+        byte longer[2 * ED25519_PUB_KEY_SIZE + 2];
+
+        XMEMSET(longer, 0, sizeof(longer));
+        longer[0] = 0x04;
+        ExpectIntEQ(wc_ed25519_import_public_ex(longer, sizeof(longer),
+            &pubKey, 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    }
+#endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     wc_ed25519_free(&pubKey);
