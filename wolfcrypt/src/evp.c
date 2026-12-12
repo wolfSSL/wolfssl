@@ -12106,14 +12106,12 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
         if (data == NULL)
             return WOLFSSL_FAILURE;
 
-        /* The underlying update functions take a word32 length. Feed the data
-         * in chunks so the whole of sz is hashed instead of sz mod 2^32.
-         * Detect the narrowing by round-tripping rather than comparing against
-         * a constant, so this holds for any width of size_t. */
+        /* wolfCrypt takes at most WC_MAX_INPUT_SZ bytes in one call, so feed
+         * the data in chunks of that size. */
         do {
-            word32 chunk = (word32)sz;
-            if ((size_t)chunk != sz)
-                chunk = WC_MAX_UINT_OF(word32);
+            word32 chunk = WC_MAX_INPUT_SZ;
+            if (sz < WC_MAX_INPUT_SZ)
+                chunk = (word32)sz;
 
         #ifndef NO_HMAC
             if (ctx->isHMAC) {
