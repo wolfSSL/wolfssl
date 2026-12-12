@@ -12539,20 +12539,21 @@ int  wolfSSL_set1_sigalgs_list(WOLFSSL* ssl, const char* list);
     | ML_KEM_768  |
     | ML_KEM_1024 |
 
-    ML-KEM ハイブリッドグループは、上記に加えて HAVE_ECC、および WOLFSSL_WC_MLKEM、さらに WOLFSSL_PQC_HYBRIDS（"extra" セットには WOLFSSL_EXTRA_PQC_HYBRIDS）が必要です:
+    ML-KEM ハイブリッドグループは、上記に加えて使用する曲線のビルドオプション（HAVE_ECC、HAVE_CURVE25519 または HAVE_CURVE448）、さらに WOLFSSL_PQC_HYBRIDS（"extra" セットには WOLFSSL_EXTRA_PQC_HYBRIDS）が必要です。MLKEM1024X448 は FIPS ビルドでは使用できません:
 
     | 名前                | 必要なハイブリッドフラグ   |
     | ------------------- | -------------------------- |
     | SecP256r1MLKEM768   | WOLFSSL_PQC_HYBRIDS        |
     | SecP384r1MLKEM1024  | WOLFSSL_PQC_HYBRIDS        |
     | X25519MLKEM768      | WOLFSSL_PQC_HYBRIDS        |
+    | MLKEM1024X448       | WOLFSSL_PQC_HYBRIDS        |
     | SecP256r1MLKEM512   | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | SecP384r1MLKEM768   | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | SecP521r1MLKEM1024  | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | X25519MLKEM512      | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | X448MLKEM768        | WOLFSSL_EXTRA_PQC_HYBRIDS  |
 
-    レガシー Kyber グループ（WOLFSSL_MLKEM_KYBER が必要。ハイブリッドはさらに HAVE_ECC と、WOLFSSL_WC_MLKEM が必要）:
+    レガシー Kyber グループ（WOLFSSL_MLKEM_KYBER が必要。ハイブリッドはさらに使用する曲線のビルドオプションが必要）:
 
     | 名前                  |
     | --------------------- |
@@ -12718,7 +12719,7 @@ int  wolfSSL_preferred_group(WOLFSSL* ssl);
     | WOLFSSL_FFDHE_6144 | ffdhe6144   |
     | WOLFSSL_FFDHE_8192 | ffdhe8192   |
 
-    ML-KEM（耐量子）グループ（HAVE_PQC、WOLFSSL_HAVE_MLKEM、!WOLFSSL_NO_ML_KEM が必要）:
+    ML-KEM（耐量子）グループ（WOLFSSL_HAVE_MLKEM かつ !WOLFSSL_NO_ML_KEM が必要）:
 
     | 識別子             |
     | ------------------ |
@@ -12726,20 +12727,21 @@ int  wolfSSL_preferred_group(WOLFSSL* ssl);
     | WOLFSSL_ML_KEM_768 |
     | WOLFSSL_ML_KEM_1024|
 
-    ML-KEM ハイブリッドグループは、上記に加えて HAVE_ECC、および WOLFSSL_WC_MLKEM、さらに WOLFSSL_PQC_HYBRIDS（"extra" セットには WOLFSSL_EXTRA_PQC_HYBRIDS）が必要です:
+    ML-KEM ハイブリッドグループは、上記に加えて使用する曲線のビルドオプション（HAVE_ECC、HAVE_CURVE25519 または HAVE_CURVE448）、さらに WOLFSSL_PQC_HYBRIDS（"extra" セットには WOLFSSL_EXTRA_PQC_HYBRIDS）が必要です。MLKEM1024X448 は FIPS ビルドでは使用できません:
 
     | 識別子                           | 必要なハイブリッドフラグ   |
     | -------------------------------- | -------------------------- |
     | WOLFSSL_SECP256R1MLKEM768        | WOLFSSL_PQC_HYBRIDS        |
     | WOLFSSL_X25519MLKEM768           | WOLFSSL_PQC_HYBRIDS        |
     | WOLFSSL_SECP384R1MLKEM1024       | WOLFSSL_PQC_HYBRIDS        |
+    | WOLFSSL_MLKEM1024X448            | WOLFSSL_PQC_HYBRIDS        |
     | WOLFSSL_SECP256R1MLKEM512        | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | WOLFSSL_SECP384R1MLKEM768        | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | WOLFSSL_SECP521R1MLKEM1024       | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | WOLFSSL_X25519MLKEM512           | WOLFSSL_EXTRA_PQC_HYBRIDS  |
     | WOLFSSL_X448MLKEM768             | WOLFSSL_EXTRA_PQC_HYBRIDS  |
 
-    レガシー Kyber グループ（HAVE_PQC と WOLFSSL_MLKEM_KYBER が必要。ハイブリッドはさらに HAVE_ECC と、WOLFSSL_WC_MLKEM が必要）:
+    レガシー Kyber グループ（WOLFSSL_MLKEM_KYBER が必要。ハイブリッドはさらに使用する曲線のビルドオプションが必要）:
 
     | 識別子                      |
     | --------------------------- |
