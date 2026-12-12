@@ -583,7 +583,7 @@ WC_RNG* wolfssl_make_rng(WC_RNG* rng, int* local)
 #if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
     defined(KEEP_PEER_CERT) && !defined(NO_CERTS)
 static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
-        WOLFSSL_X509 *x);
+        WOLFSSL_X509 *x, byte side);
 #endif
 
 #define WOLFSSL_SSL_API_CERT_INCLUDED
