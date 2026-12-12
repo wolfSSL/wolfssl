@@ -11268,13 +11268,88 @@ int test_dtls13_min_rtx_interval(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
+    defined(HAVE_ECC)
+/* Give a fresh client a non-empty legacy_session_id. RFC 9147 Section 5.3
+ * lets a client send the ID of a session a pre-DTLS 1.3 server set, and a
+ * wolfSSL client resuming a DTLS 1.3 ticket sent the ticket-derived one before
+ * it learned not to. GetTls13SessionId() sends it only when resuming. With no
+ * ticket to offer, the handshake is still full. */
+static void test_dtls13_force_session_id(WOLFSSL* ssl)
+{
+    if (ssl == NULL)
+        return;
+    XMEMSET(ssl->session->sessionID, 0x42, ID_LEN);
+    ssl->session->sessionIDSz = ID_LEN;
+    ssl->options.resuming = 1;
+}
+#endif
+
 /*-- no_session_id_echo (test_dtls.c lines 2965,3044) ---*/
 int test_dtls13_no_session_id_echo(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
-    defined(HAVE_SESSION_TICKET) && defined(HAVE_ECC) && \
-    !defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID)
+    defined(HAVE_ECC) && !defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    /* Pin to SECP256R1 to avoid a PQ-induced key-share HRR */
+    int groups[] = { WOLFSSL_ECC_SECP256R1 };
+    /* DTLS Record Header (13) + DTLS Handshake Header (12) +
+     * ProtocolVersion (2) + Random (32): the legacy_session_id length byte
+     * of a ClientHello, and of a ServerHello its echo. */
+    int idIdx = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
+        OPAQUE16_LEN + RAN_LEN;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
+    /* Disable HRR cookie so the server directly sends a ServerHello */
+    ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+    test_dtls13_force_session_id(ssl_c);
+
+    /* Client sends a ClientHello with a non-empty legacy_session_id */
+    ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGE(test_ctx.s_len, idIdx + 1 + ID_LEN);
+    ExpectIntEQ(test_ctx.s_buff[DTLS_RECORD_HEADER_SZ], client_hello);
+    ExpectIntEQ(test_ctx.s_buff[idIdx], ID_LEN);
+
+    /* Server processes ClientHello and sends ServerHello + flight */
+    ExpectIntEQ(wolfSSL_negotiate(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* The ServerHello on the wire does not echo it */
+    ExpectIntGE(test_ctx.c_len, idIdx + 1);
+    ExpectIntEQ(test_ctx.c_buff[0], handshake);
+    ExpectIntEQ(test_ctx.c_buff[DTLS_RECORD_HEADER_SZ], server_hello);
+    ExpectIntEQ(test_ctx.c_buff[idIdx], 0);
+
+    /* Complete the handshake */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A DTLS 1.3 client resuming a DTLS 1.3 session sends an empty
+ * legacy_session_id (RFC 9147 Section 5.3). The session's ID is the client's
+ * own, taken from its ticket, and no pre-DTLS 1.3 server set it. A server that
+ * rebuilds its transcript from the cookie and puts the client's ID in the
+ * HelloRetryRequest it hashes, although the one it sent echoed none, as
+ * OpenSSL 4.1 does, derives other handshake keys and the resumption fails. */
+int test_dtls13_resume_empty_session_id(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    defined(HAVE_ECC)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
@@ -11282,64 +11357,40 @@ int test_dtls13_no_session_id_echo(void)
     char readBuf[1];
     /* Pin to SECP256R1 to avoid a PQ-induced key-share HRR */
     int groups[] = { WOLFSSL_ECC_SECP256R1 };
+    int idIdx = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
+        OPAQUE16_LEN + RAN_LEN;
 
-    /* First connection: complete a DTLS 1.3 handshake to get a session */
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
     ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
-
-    /* Read to process any NewSessionTicket */
+    /* Read to process the NewSessionTicket */
     ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, sizeof(readBuf)), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
-
     ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
-
-    /* Ensure the session has a non-empty session ID so the ClientHello
-     * will have a populated legacy_session_id field (which is legal per
-     * RFC 9147). */
-    if (sess != NULL && sess->sessionIDSz == 0) {
-        sess->sessionIDSz = ID_LEN;
-        XMEMSET(sess->sessionID, 0x42, ID_LEN);
-    }
+    /* The session holds the ticket-derived ID (SetTicket()) */
+    ExpectIntEQ(sess->sessionIDSz, ID_LEN);
 
     wolfSSL_free(ssl_c); ssl_c = NULL;
     wolfSSL_free(ssl_s); ssl_s = NULL;
-    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
-    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
 
-    /* Second connection: set the session on the client so the ClientHello
-     * contains a non-empty legacy_session_id. Verify the server does NOT
-     * echo it in the ServerHello. */
+    /* Resume with the cookie exchange on, as against OpenSSL's s_server. The
+     * contexts are kept: the server's holds the ticket key. */
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
-    /* Disable HRR cookie so the server directly sends a ServerHello */
-    ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
 
-    /* Client sends ClientHello (with non-empty legacy_session_id) */
     ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGE(test_ctx.s_len, idIdx + 1);
+    ExpectIntEQ(test_ctx.s_buff[DTLS_RECORD_HEADER_SZ], client_hello);
+    ExpectIntEQ(test_ctx.s_buff[idIdx], 0);
 
-    /* Server processes ClientHello and sends ServerHello + flight */
-    ExpectIntEQ(wolfSSL_negotiate(ssl_s), -1);
-    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
-
-    /* Verify the ServerHello on the wire.
-     * Layout: DTLS Record Header (13) + DTLS Handshake Header (12) +
-     *         ProtocolVersion (2) + Random (32) = offset 59 for
-     *         legacy_session_id_echo length byte. */
-    ExpectIntGE(test_ctx.c_len, 60);
-    ExpectIntEQ(test_ctx.c_buff[0], handshake);
-    ExpectIntEQ(test_ctx.c_buff[DTLS_RECORD_HEADER_SZ], server_hello);
-    ExpectIntEQ(test_ctx.c_buff[DTLS_RECORD_HEADER_SZ +
-        DTLS_HANDSHAKE_HEADER_SZ + OPAQUE16_LEN + RAN_LEN], 0);
-
-    /* Complete the handshake */
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
 
     wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);
@@ -11355,40 +11406,12 @@ int test_dtls13_5_9_0_compat(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
-    defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID) && \
-    defined(HAVE_ECC)
+    defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID) && defined(HAVE_ECC)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
-    WOLFSSL_SESSION *sess = NULL;
-    char readBuf[1];
     /* Pin to SECP256R1 to avoid a PQ-induced key-share HRR */
     int groups[] = { WOLFSSL_ECC_SECP256R1 };
-
-    /* --- initial connection: get a real session to carry the session ID --- */
-    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
-    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
-    ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
-    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
-
-    /* drain any NewSessionTicket before calling get1_session */
-    ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, sizeof(readBuf)), -1);
-    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
-
-    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
-
-    /* Force a non-zero session ID - simulates a wolfSSL <=v5.9.0 client that
-     * mistakenly sends 32 bytes as legacy_session_id in DTLS 1.3. */
-    if (sess != NULL && sess->sessionIDSz == 0) {
-        sess->sessionIDSz = ID_LEN;
-        XMEMSET(sess->sessionID, 0x42, ID_LEN);
-    }
-
-    wolfSSL_free(ssl_c); ssl_c = NULL;
-    wolfSSL_free(ssl_s); ssl_s = NULL;
-    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
-    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
 
     /* --- sub-test 1: direct ServerHello (HRR cookie disabled) ---
      * Exercises DoTls13ClientHello (change 1) and
@@ -11396,9 +11419,9 @@ int test_dtls13_5_9_0_compat(void)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
-    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+    test_dtls13_force_session_id(ssl_c);
 
     /* Client sends CH1 with non-empty legacy_session_id */
     ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
@@ -11436,8 +11459,8 @@ int test_dtls13_5_9_0_compat(void)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
-    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 1), WOLFSSL_SUCCESS);
+    test_dtls13_force_session_id(ssl_c);
 
     /* Client sends CH1 */
     ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
@@ -11457,7 +11480,6 @@ int test_dtls13_5_9_0_compat(void)
     /* Complete the handshake - Finished MAC validates RestartHandshakeHashWithCookie */
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
-    wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
@@ -11467,17 +11489,14 @@ int test_dtls13_5_9_0_compat(void)
 }
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
-    defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID) && \
-    defined(HAVE_ECC)
-/* Drive a compat-build resumption up to the point where the server's
+    defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID) && defined(HAVE_ECC)
+/* Drive a compat-build handshake up to the point where the server's
  * ServerHello is sitting in the client's inbound buffer, echoing the session
  * ID the client sent. Returns 0 on success. */
 static int compat_echo_setup(struct test_memio_ctx* test_ctx,
-    WOLFSSL_CTX** ctx_c, WOLFSSL_CTX** ctx_s, WOLFSSL** ssl_c, WOLFSSL** ssl_s,
-    WOLFSSL_SESSION** sess)
+    WOLFSSL_CTX** ctx_c, WOLFSSL_CTX** ctx_s, WOLFSSL** ssl_c, WOLFSSL** ssl_s)
 {
     EXPECT_DECLS;
-    char readBuf[1];
     int groups[] = { WOLFSSL_ECC_SECP256R1 };
     int echoIdx = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
         OPAQUE16_LEN + RAN_LEN;
@@ -11486,27 +11505,9 @@ static int compat_echo_setup(struct test_memio_ctx* test_ctx,
     ExpectIntEQ(test_memio_setup(test_ctx, ctx_c, ctx_s, ssl_c, ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
     ExpectIntEQ(wolfSSL_set_groups(*ssl_c, groups, 1), WOLFSSL_SUCCESS);
-    ExpectIntEQ(test_memio_do_handshake(*ssl_c, *ssl_s, 10, NULL), 0);
-
-    ExpectIntEQ(wolfSSL_read(*ssl_c, readBuf, sizeof(readBuf)), -1);
-    ExpectIntEQ(wolfSSL_get_error(*ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
-    ExpectNotNull(*sess = wolfSSL_get1_session(*ssl_c));
-
-    /* A DTLS 1.3 client carries a ticket-derived session ID (SetTicket), so
-     * the ClientHello legacy_session_id is non-empty. */
-    ExpectIntEQ((*sess)->sessionIDSz, ID_LEN);
-
-    wolfSSL_free(*ssl_c); *ssl_c = NULL;
-    wolfSSL_free(*ssl_s); *ssl_s = NULL;
-    wolfSSL_CTX_free(*ctx_c); *ctx_c = NULL;
-    wolfSSL_CTX_free(*ctx_s); *ctx_s = NULL;
-
-    XMEMSET(test_ctx, 0, sizeof(*test_ctx));
-    ExpectIntEQ(test_memio_setup(test_ctx, ctx_c, ctx_s, ssl_c, ssl_s,
-        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
-    ExpectIntEQ(wolfSSL_set_session(*ssl_c, *sess), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_set_groups(*ssl_c, groups, 1), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_disable_hrr_cookie(*ssl_s), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS())
+        test_dtls13_force_session_id(*ssl_c);
 
     ExpectIntEQ(wolfSSL_negotiate(*ssl_c), -1);
     ExpectIntEQ(wolfSSL_get_error(*ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
@@ -11531,17 +11532,15 @@ int test_dtls13_5_9_0_compat_bad_echo(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
-    defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID) && \
-    defined(HAVE_ECC)
+    defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID) && defined(HAVE_ECC)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
-    WOLFSSL_SESSION *sess = NULL;
     int echoIdx = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
         OPAQUE16_LEN + RAN_LEN;
 
-    ExpectIntEQ(compat_echo_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-        &sess), 0);
+    ExpectIntEQ(compat_echo_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s),
+        0);
 
     /* Corrupt the echo so it no longer matches what the client sent. */
     if (EXPECT_SUCCESS())
@@ -11551,7 +11550,6 @@ int test_dtls13_5_9_0_compat_bad_echo(void)
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
         WC_NO_ERR_TRACE(INVALID_PARAMETER));
 
-    wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
@@ -11567,12 +11565,10 @@ int test_dtls13_5_9_0_compat_empty_echo(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_DTLS13) && \
-    defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID) && \
-    defined(HAVE_ECC)
+    defined(WOLFSSL_DTLS13_ECHO_LEGACY_SESSION_ID) && defined(HAVE_ECC)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
-    WOLFSSL_SESSION *sess = NULL;
     int echoIdx = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
         OPAQUE16_LEN + RAN_LEN;
     /* DTLS record header: ... | length(2) at the end. */
@@ -11584,8 +11580,8 @@ int test_dtls13_5_9_0_compat_empty_echo(void)
     word32 hsLen, fragLen;
     word16 recLen;
 
-    ExpectIntEQ(compat_echo_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
-        &sess), 0);
+    ExpectIntEQ(compat_echo_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s),
+        0);
 
     if (EXPECT_SUCCESS()) {
         byte* b = test_ctx.c_buff;
@@ -11616,7 +11612,6 @@ int test_dtls13_5_9_0_compat_empty_echo(void)
     ExpectIntEQ(wolfSSL_negotiate(ssl_c), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
 
-    wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
