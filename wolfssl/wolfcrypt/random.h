@@ -215,10 +215,6 @@
 
 #ifdef WOLFSSL_DRBG_SHA512
     #define DRBG_SHA512_SEED_LEN (888/8)  /* 111 bytes per SP 800-90A Table 2 */
-
-    /* Personalization string maximum in bytes; SP 800-90A Rev. 1 sec 10.1
-     * Table 2 allows up to 2^35 bits. */
-    #define WC_DRBG_SHA512_MAX_PERSO_SZ 0x7FFFFFFFU
 #endif
 
 /* CTR_DRBG (SP 800-90A 10.2.1) using AES, with the derivation function.
@@ -319,6 +315,10 @@
     /* seedlen = keylen + outlen (SP 800-90A Table 3) */
     #define WC_DRBG_CTR_SEED_LEN     (WC_DRBG_CTR_KEY_SZ + WC_DRBG_CTR_BLOCK_SZ)
 #endif /* WOLFSSL_DRBG_CTR */
+
+/* Implementation maximum in bytes for entropy, nonce, personalization and
+ * additional input; SP 800-90A Rev. 1 sec 10.1 Table 2 allows 2^35 bits. */
+#define WC_DRBG_MAX_INPUT_SZ 0x7FFFFFFFU
 
 
 #if !defined(CUSTOM_RAND_TYPE)
