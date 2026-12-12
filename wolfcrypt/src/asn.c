@@ -41108,13 +41108,22 @@ static int EncodeCrlSerial(const byte* sn, word32 snSz, byte* output,
 }
 
 /* Encode a single revoked certificate entry.
- * Returns length written to output.
+ * The reason code extension requires a v2 CRL. RFC 5280 5.3.1: it should be
+ * absent instead of using unspecified (0).
+ * Returns length written to output, 0 on failure.
  */
-static word32 EncodeRevokedCert(byte* output, const RevokedCert* rc)
+static word32 EncodeRevokedCert(byte* output, const RevokedCert* rc,
+                                int version)
 {
+    /* Extensions with a CRL Reason (2.5.29.21), reason value comes last. */
+    static const byte reasonExt[] = {
+        0x30, 0x0c, 0x30, 0x0a, 0x06, 0x03, 0x55, 0x1d, 0x15,
+        0x04, 0x03, 0x0a, 0x01
+    };
     int tmpSnSz;
     word32 idx = 0;
     word32 snSz, dateSz, seqSz;
+    word32 extSz = 0;
     byte snBuf[MAX_SN_SZ];
     byte dateBuf[MAX_DATE_SIZE + 2]; /* tag + length + data */
     byte seqBuf[MAX_SEQ_SZ];
@@ -41131,8 +41140,18 @@ static word32 EncodeRevokedCert(byte* output, const RevokedCert* rc)
     if (dateSz == 0)
         return 0;
 
+    if (version >= 2 && rc->reasonCode != -1 && rc->reasonCode != 0) {
+        /* Valid reasons are 1 to 10, 7 is not used. */
+        if (rc->reasonCode < 0 || rc->reasonCode > 10 ||
+                rc->reasonCode == 7) {
+            WOLFSSL_MSG("Invalid CRL reason code");
+            return 0;
+        }
+        extSz = (word32)sizeof(reasonExt) + 1;
+    }
+
     /* Wrap in SEQUENCE */
-    seqSz = SetSequence(snSz + dateSz, seqBuf);
+    seqSz = SetSequence(snSz + dateSz + extSz, seqBuf);
 
     if (output != NULL) {
         XMEMCPY(output + idx, seqBuf, seqSz);
@@ -41141,9 +41160,14 @@ static word32 EncodeRevokedCert(byte* output, const RevokedCert* rc)
         idx += snSz;
         XMEMCPY(output + idx, dateBuf, dateSz);
         idx += dateSz;
+        if (extSz > 0) {
+            XMEMCPY(output + idx, reasonExt, sizeof(reasonExt));
+            idx += (word32)sizeof(reasonExt);
+            output[idx++] = (byte)rc->reasonCode;
+        }
     }
     else {
-        idx = seqSz + snSz + dateSz;
+        idx = seqSz + snSz + dateSz + extSz;
     }
 
     return idx;
@@ -41195,6 +41219,54 @@ static word32 EncodeCrlNumberExt(byte* output, const byte* crlNum,
     return idx;
 }
 
+/* Encode the Authority Key Identifier extension with only a key identifier.
+ * The key identifier is the last field of the encoding.
+ * Returns length written to output.
+ */
+static word32 EncodeCrlAuthKeyIdExt(byte* output, const byte* keyId,
+                                    word32 keyIdSz)
+{
+    word32 idx = 0;
+    word32 idHdrSz, seqSz, octetSz, extSeqSz;
+    byte idHdrBuf[MAX_SEQ_SZ];
+    byte seqBuf[MAX_SEQ_SZ];
+    byte octetBuf[MAX_OCTET_STR_SZ];
+    byte extSeqBuf[MAX_SEQ_SZ];
+
+    /* Authority Key Identifier OID: 2.5.29.35 */
+    static const byte akidOid[] = { 0x06, 0x03, 0x55, 0x1d, 0x23 };
+
+    /* keyIdentifier [0] IMPLICIT OCTET STRING */
+    idHdrBuf[0] = ASN_CONTEXT_SPECIFIC | ASN_AUTHKEYID_KEYID;
+    idHdrSz = 1 + SetLength(keyIdSz, idHdrBuf + 1);
+
+    seqSz = SetSequence(idHdrSz + keyIdSz, seqBuf);
+    octetSz = SetOctetString(seqSz + idHdrSz + keyIdSz, octetBuf);
+    extSeqSz = SetSequence((word32)sizeof(akidOid) + octetSz + seqSz +
+                           idHdrSz + keyIdSz, extSeqBuf);
+
+    if (output != NULL) {
+        XMEMCPY(output + idx, extSeqBuf, extSeqSz);
+        idx += extSeqSz;
+        XMEMCPY(output + idx, akidOid, sizeof(akidOid));
+        idx += (word32)sizeof(akidOid);
+        XMEMCPY(output + idx, octetBuf, octetSz);
+        idx += octetSz;
+        XMEMCPY(output + idx, seqBuf, seqSz);
+        idx += seqSz;
+        XMEMCPY(output + idx, idHdrBuf, idHdrSz);
+        idx += idHdrSz;
+        XMEMCPY(output + idx, keyId, keyIdSz);
+        idx += keyIdSz;
+    }
+    else {
+        idx = extSeqSz + (word32)sizeof(akidOid) + octetSz + seqSz + idHdrSz +
+              keyIdSz;
+    }
+
+    return idx;
+}
+
 /* Build CRL TBSCertList from fields.
  * issuerDer: DER-encoded issuer Name
  * issuerSz: size of issuer DER
@@ -41202,6 +41274,9 @@ static word32 EncodeCrlNumberExt(byte* output, const byte* crlNum,
  * nextDate/nextDateFmt: nextUpdate time and format
  * certs: linked list of revoked certificates (may be NULL)
  * crlNumber/crlNumberSz: CRL number extension data (may be NULL)
+ * authKeyId/authKeyIdSz: issuer's subject key identifier for the Authority Key
+ *                        Identifier extension (may be NULL). Must match the
+ *                        issuer's certificate.
  * sigType: signature algorithm type (e.g., CTC_SHA256wRSA)
  * version: CRL version (1 or 2; 2 required for extensions)
  * output: buffer to write TBS (NULL to calculate size)
@@ -41209,16 +41284,19 @@ static word32 EncodeCrlNumberExt(byte* output, const byte* crlNum,
  *
  * Returns: size of TBS on success, negative error code on failure
  */
-int wc_MakeCRL_ex(const byte* issuerDer, word32 issuerSz,
-                  const byte* lastDate, byte lastDateFmt,
-                  const byte* nextDate, byte nextDateFmt,
-                  RevokedCert* certs, const byte* crlNumber, word32 crlNumberSz,
-                  int sigType, int version, byte* output, word32 outputSz)
+int wc_MakeCRL_ex2(const byte* issuerDer, word32 issuerSz,
+                   const byte* lastDate, byte lastDateFmt,
+                   const byte* nextDate, byte nextDateFmt,
+                   RevokedCert* certs, const byte* crlNumber,
+                   word32 crlNumberSz, const byte* authKeyId,
+                   word32 authKeyIdSz, int sigType, int version, byte* output,
+                   word32 outputSz)
 {
     word32 idx = 0;
     word32 tbsContentSz = 0;
     word32 versionSz = 0, algoSz = 0, lastDateSz = 0, nextDateSz = 0;
     word32 revokedSz = 0, extSz = 0, extSeqSz = 0, extCtxSz = 0;
+    word32 extsSz = 0;
     word32 tbsSeqSz;
     byte tbsSeqBuf[MAX_SEQ_SZ];
     byte versionBuf[MAX_VERSION_SZ];
@@ -41231,6 +41309,9 @@ int wc_MakeCRL_ex(const byte* issuerDer, word32 issuerSz,
     RevokedCert* rc;
 
     if (issuerDer == NULL || issuerSz == 0 || lastDate == NULL)
+        return BAD_FUNC_ARG;
+    /* Limit sizes so that the encoded length can't overflow. */
+    if (issuerSz > WOLFSSL_MAX_16BIT || authKeyIdSz > WOLFSSL_MAX_16BIT)
         return BAD_FUNC_ARG;
 
     /* Version: only include if v2 (version = 2 means value 1 in ASN.1) */
@@ -41258,7 +41339,7 @@ int wc_MakeCRL_ex(const byte* issuerDer, word32 issuerSz,
         word32 contentSz = 0;
         /* First pass: calculate size */
         for (rc = certs; rc != NULL; rc = rc->next) {
-            word32 entrySz = EncodeRevokedCert(NULL, rc);
+            word32 entrySz = EncodeRevokedCert(NULL, rc, version);
             if (entrySz == 0)
                 return ASN_PARSE_E;
             contentSz += entrySz;
@@ -41266,15 +41347,20 @@ int wc_MakeCRL_ex(const byte* issuerDer, word32 issuerSz,
         revokedSz = SetSequence(contentSz, revokedSeqBuf) + contentSz;
     }
 
-    /* crlExtensions (optional) - CRL Number */
-    if (crlNumber != NULL && crlNumberSz > 0 && version >= 2) {
-        word32 crlNumExtSz = EncodeCrlNumberExt(NULL, crlNumber, crlNumberSz);
-        if (crlNumExtSz > 0) {
-            extSeqSz = SetSequence(crlNumExtSz, extSeqBuf);
+    /* crlExtensions (optional) - CRL Number, Authority Key Identifier */
+    if (version >= 2) {
+        if (crlNumber != NULL && crlNumberSz > 0) {
+            extsSz += EncodeCrlNumberExt(NULL, crlNumber, crlNumberSz);
+        }
+        if (authKeyId != NULL && authKeyIdSz > 0) {
+            extsSz += EncodeCrlAuthKeyIdExt(NULL, authKeyId, authKeyIdSz);
+        }
+        if (extsSz > 0) {
+            extSeqSz = SetSequence(extsSz, extSeqBuf);
             /* Context tag [0] EXPLICIT */
             extCtxBuf[0] = (ASN_CONSTRUCTED | ASN_CONTEXT_SPECIFIC | 0);
-            extCtxSz = 1 + SetLength(extSeqSz + crlNumExtSz, extCtxBuf + 1);
-            extSz = extCtxSz + extSeqSz + crlNumExtSz;
+            extCtxSz = 1 + SetLength(extSeqSz + extsSz, extCtxBuf + 1);
+            extSz = extCtxSz + extSeqSz + extsSz;
         }
     }
 
@@ -41328,27 +41414,47 @@ int wc_MakeCRL_ex(const byte* issuerDer, word32 issuerSz,
     if (revokedSz > 0) {
         word32 contentSz = 0;
         for (rc = certs; rc != NULL; rc = rc->next) {
-            contentSz += EncodeRevokedCert(NULL, rc);
+            contentSz += EncodeRevokedCert(NULL, rc, version);
         }
         idx += SetSequence(contentSz, output + idx);
         for (rc = certs; rc != NULL; rc = rc->next) {
-            idx += EncodeRevokedCert(output + idx, rc);
+            idx += EncodeRevokedCert(output + idx, rc, version);
         }
     }
 
     /* crlExtensions (optional) */
     if (extSz > 0) {
-        word32 crlNumExtSz = EncodeCrlNumberExt(NULL, crlNumber, crlNumberSz);
         /* Context tag [0] */
-        output[idx++] = (ASN_CONSTRUCTED | ASN_CONTEXT_SPECIFIC | 0);
-        idx += SetLength(extSeqSz + crlNumExtSz, output + idx);
+        XMEMCPY(output + idx, extCtxBuf, extCtxSz);
+        idx += extCtxSz;
         /* Extensions SEQUENCE */
-        idx += SetSequence(crlNumExtSz, output + idx);
+        XMEMCPY(output + idx, extSeqBuf, extSeqSz);
+        idx += extSeqSz;
         /* CRL Number extension */
-        idx += EncodeCrlNumberExt(output + idx, crlNumber, crlNumberSz);
+        if (crlNumber != NULL && crlNumberSz > 0) {
+            idx += EncodeCrlNumberExt(output + idx, crlNumber, crlNumberSz);
+        }
+        /* Authority Key Identifier extension */
+        if (authKeyId != NULL && authKeyIdSz > 0) {
+            idx += EncodeCrlAuthKeyIdExt(output + idx, authKeyId, authKeyIdSz);
+        }
     }
 
     return (int)idx;
+}
+
+/* Build CRL TBSCertList from fields, without an Authority Key Identifier.
+ * See wc_MakeCRL_ex2().
+ */
+int wc_MakeCRL_ex(const byte* issuerDer, word32 issuerSz,
+                  const byte* lastDate, byte lastDateFmt,
+                  const byte* nextDate, byte nextDateFmt,
+                  RevokedCert* certs, const byte* crlNumber, word32 crlNumberSz,
+                  int sigType, int version, byte* output, word32 outputSz)
+{
+    return wc_MakeCRL_ex2(issuerDer, issuerSz, lastDate, lastDateFmt, nextDate,
+                          nextDateFmt, certs, crlNumber, crlNumberSz, NULL, 0,
+                          sigType, version, output, outputSz);
 }
 
 /* Sign a CRL TBS with an RSA or ECC key and produce the complete CRL DER.
