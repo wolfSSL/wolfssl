@@ -369,6 +369,9 @@ static int km_mlkem_set_secret(struct crypto_kpp *tfm, const void *buffer,
             PRIVATE_KEY_UNLOCK();
             err = wc_MlKemKey_EncodePrivateKey(wc_key, ctx->dk, dk_len);
             PRIVATE_KEY_LOCK();
+            /* The key is caller-seeded (GENESIS taint), so the dk stash
+             * is indicated; same admission policy as the keygen above. */
+            LKCAPI_ABSORB_SEED_INDICATOR(err);
         }
         if (err == 0)
             ctx->dk_set = 1;
@@ -1068,6 +1071,8 @@ static int linuxkm_test_mlkem_driver(const char * driver, int type)
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlKemKey_Decapsulate(wc_key, ss_a, ct, ct_len);
     PRIVATE_KEY_LOCK();
+    /* wc_key is caller-seeded (GENESIS taint): absorb the indication. */
+    LKCAPI_ABSORB_SEED_INDICATOR(ret);
     if (ret != 0) {
         pr_err("error: wc_MlKemKey_Decapsulate returned: %d\n", ret);
         test_rc = BAD_FUNC_ARG;
@@ -1163,6 +1168,8 @@ static int linuxkm_test_mlkem_driver(const char * driver, int type)
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlKemKey_Decapsulate(wc_key, ss_a, ct, ct_len);
     PRIVATE_KEY_LOCK();
+    /* wc_key is caller-seeded (GENESIS taint): absorb the indication. */
+    LKCAPI_ABSORB_SEED_INDICATOR(ret);
     if (ret != 0) {
         test_rc = BAD_FUNC_ARG;
         goto test_mlkem_end;
