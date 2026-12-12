@@ -50,6 +50,19 @@
     #include <wolfssl/wolfcrypt/cryptocb.h>
 #endif
 
+#ifdef WOLFSSL_DEBUG_TLS
+    /* Key schedule secrets are only dumped when SHOW_SECRETS is defined. */
+    #ifdef SHOW_SECRETS
+        #define WC_KDF_DEBUG_SECRET(name, buf, sz) \
+            do { WOLFSSL_MSG(name); WOLFSSL_BUFFER(buf, sz); } while (0)
+    #elif defined(XVSNPRINTF) && !defined(NO_WOLFSSL_MSG_EX)
+        #define WC_KDF_DEBUG_SECRET(name, buf, sz) \
+            WOLFSSL_MSG_EX(name " (%lu bytes)", (unsigned long)(sz))
+    #else
+        #define WC_KDF_DEBUG_SECRET(name, buf, sz) WOLFSSL_MSG(name)
+    #endif
+#endif
+
 #if FIPS_VERSION3_GE(6,0,0)
     const unsigned int wolfCrypt_FIPS_kdf_ro_sanity[2] =
                                                      { 0x1a2b3c4d, 0x00000009 };
@@ -312,8 +325,7 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
     }
 
 #ifdef WOLFSSL_DEBUG_TLS
-    WOLFSSL_MSG("  secret");
-    WOLFSSL_BUFFER(secret, secLen);
+    WC_KDF_DEBUG_SECRET("  secret", secret, secLen);
     WOLFSSL_MSG("  label");
     WOLFSSL_BUFFER(label, labLen);
     WOLFSSL_MSG("  seed");
@@ -359,8 +371,7 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
     }
 
 #ifdef WOLFSSL_DEBUG_TLS
-    WOLFSSL_MSG("  digest");
-    WOLFSSL_BUFFER(digest, digLen);
+    WC_KDF_DEBUG_SECRET("  digest", digest, digLen);
     WOLFSSL_MSG_EX("hash_type %d", hash_type);
 #endif
 
@@ -425,10 +436,8 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
         }
 
 #ifdef WOLFSSL_DEBUG_TLS
-        WOLFSSL_MSG("  Salt");
-        WOLFSSL_BUFFER(salt, saltLen);
-        WOLFSSL_MSG("  IKM");
-        WOLFSSL_BUFFER(localIkm, ikmLen);
+        WC_KDF_DEBUG_SECRET("  Salt", salt, saltLen);
+        WC_KDF_DEBUG_SECRET("  IKM", localIkm, ikmLen);
 #endif
 
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || \
@@ -442,8 +451,7 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
 #endif
 
 #ifdef WOLFSSL_DEBUG_TLS
-        WOLFSSL_MSG("  PRK");
-        WOLFSSL_BUFFER(prk, len);
+        WC_KDF_DEBUG_SECRET("  PRK", prk, len);
 #endif
 
         return ret;
@@ -508,8 +516,7 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
     #endif
 
 #ifdef WOLFSSL_DEBUG_TLS
-        WOLFSSL_MSG("  PRK");
-        WOLFSSL_BUFFER(prk, prkLen);
+        WC_KDF_DEBUG_SECRET("  PRK", prk, prkLen);
         WOLFSSL_MSG("  Info");
         WOLFSSL_BUFFER(data, idx);
         WOLFSSL_MSG_EX("  Digest %d", digest);
@@ -526,8 +533,7 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
 #endif
 
 #ifdef WOLFSSL_DEBUG_TLS
-        WOLFSSL_MSG("  OKM");
-        WOLFSSL_BUFFER(okm, okmLen);
+        WC_KDF_DEBUG_SECRET("  OKM", okm, okmLen);
 #endif
 
         ForceZero(data, idx);
@@ -596,8 +602,7 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
     #endif
 
 #ifdef WOLFSSL_DEBUG_TLS
-        WOLFSSL_MSG("  PRK");
-        WOLFSSL_BUFFER(prk, prkLen);
+        WC_KDF_DEBUG_SECRET("  PRK", prk, prkLen);
         WOLFSSL_MSG("  Info");
         WOLFSSL_BUFFER(data, idx);
         WOLFSSL_MSG_EX("  Digest %d", digest);
@@ -606,8 +611,7 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
         ret = wc_HKDF_Expand(digest, prk, prkLen, data, idx, okm, okmLen);
 
 #ifdef WOLFSSL_DEBUG_TLS
-        WOLFSSL_MSG("  OKM");
-        WOLFSSL_BUFFER(okm, okmLen);
+        WC_KDF_DEBUG_SECRET("  OKM", okm, okmLen);
 #endif
 
         ForceZero(data, idx);

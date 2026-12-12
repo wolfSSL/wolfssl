@@ -235,7 +235,8 @@ enum PKCS11_TYPE_FORMATS {
     PKCS11_FMT_STRING,
     PKCS11_FMT_NUMBER,
     PKCS11_FMT_DATA,
-    PKCS11_FMT_POINTER
+    PKCS11_FMT_POINTER,
+    PKCS11_FMT_SECRET
 };
 /* Information for logging a template item. */
 static struct PKCS11_TYPE_STR {
@@ -250,7 +251,7 @@ static struct PKCS11_TYPE_STR {
     { CKA_TOKEN,            "CKA_TOKEN",              PKCS11_FMT_BOOLEAN    },
     { CKA_PRIVATE,          "CKA_PRIVATE",            PKCS11_FMT_BOOLEAN    },
     { CKA_LABEL,            "CKA_LABEL",              PKCS11_FMT_STRING     },
-    { CKA_VALUE,            "CKA_VALUE",              PKCS11_FMT_DATA       },
+    { CKA_VALUE,            "CKA_VALUE",              PKCS11_FMT_SECRET     },
     { CKA_OBJECT_ID,        "CKA_OBJECT_ID",          PKCS11_FMT_POINTER    },
     { CKA_KEY_TYPE,         "CKA_KEY_TYPE",           PKCS11_FMT_KEY_TYPE   },
     { CKA_ID,               "CKA_ID",                 PKCS11_FMT_DATA       },
@@ -263,13 +264,13 @@ static struct PKCS11_TYPE_STR {
     { CKA_MODULUS_BITS,     "CKA_MODULUS_BITS",       PKCS11_FMT_NUMBER     },
     { CKA_MODULUS,          "CKA_MODULUS",            PKCS11_FMT_DATA       },
     { CKA_PUBLIC_EXPONENT,  "CKA_PUBLIC_EXPONENT",    PKCS11_FMT_DATA       },
-    { CKA_PRIVATE_EXPONENT, "CKA_PRIVATE_EXPONENT",   PKCS11_FMT_DATA       },
-    { CKA_PRIME_1,          "CKA_PRIME_1",            PKCS11_FMT_DATA       },
-    { CKA_PRIME_2,          "CKA_PRIME_2",            PKCS11_FMT_DATA       },
-    { CKA_EXPONENT_1,       "CKA_EXPONENT_1",         PKCS11_FMT_DATA       },
-    { CKA_EXPONENT_2,       "CKA_EXPONENT_2",         PKCS11_FMT_DATA       },
+    { CKA_PRIVATE_EXPONENT, "CKA_PRIVATE_EXPONENT",   PKCS11_FMT_SECRET     },
+    { CKA_PRIME_1,          "CKA_PRIME_1",            PKCS11_FMT_SECRET     },
+    { CKA_PRIME_2,          "CKA_PRIME_2",            PKCS11_FMT_SECRET     },
+    { CKA_EXPONENT_1,       "CKA_EXPONENT_1",         PKCS11_FMT_SECRET     },
+    { CKA_EXPONENT_2,       "CKA_EXPONENT_2",         PKCS11_FMT_SECRET     },
     { CKA_VALUE_LEN,        "CKA_VALUE_LEN",          PKCS11_FMT_NUMBER     },
-    { CKA_COEFFICIENT,      "CKA_COEFFICIENT",        PKCS11_FMT_DATA       },
+    { CKA_COEFFICIENT,      "CKA_COEFFICIENT",        PKCS11_FMT_SECRET     },
     { CKA_EXTRACTABLE,      "CKA_EXTRACTABLE",        PKCS11_FMT_BOOLEAN    },
     { CKA_COPYABLE,         "CKA_COPYABLE",           PKCS11_FMT_BOOLEAN    },
     { CKA_EC_PARAMS,        "CKA_EC_PARAMS",          PKCS11_FMT_DATA       },
@@ -322,6 +323,11 @@ static void pkcs11_dump_template(const char* name, CK_ATTRIBUTE* templ,
         if (j == PKCS11_TYPE_STR_CNT) {
             XSNPRINTF(type, sizeof(type), "%08lxUL", templ[i].type);
         }
+#ifdef SHOW_SECRETS
+        if (format == PKCS11_FMT_SECRET) {
+            format = PKCS11_FMT_DATA;
+        }
+#endif
 
         switch (format) {
         case PKCS11_FMT_BOOLEAN:
@@ -494,6 +500,16 @@ static void pkcs11_dump_template(const char* name, CK_ATTRIBUTE* templ,
         case PKCS11_FMT_POINTER:
             XSNPRINTF(line, sizeof(line), "%25s: %p %ld", type, templ[i].pValue,
                       templ[i].ulValueLen);
+            WOLFSSL_MSG(line);
+            break;
+        case PKCS11_FMT_SECRET:
+            if (templ[i].ulValueLen == CK_UNAVAILABLE_INFORMATION) {
+                XSNPRINTF(line, sizeof(line), "%25s: unavailable", type);
+            }
+            else {
+                XSNPRINTF(line, sizeof(line), "%25s: %lu (not shown)", type,
+                          (unsigned long)templ[i].ulValueLen);
+            }
             WOLFSSL_MSG(line);
             break;
         }

@@ -1512,7 +1512,7 @@ int wc_PKCS12_parse_ex(WC_PKCS12* pkcs12, const char* psw,
             data = buf;
             idx = 0;
 
-        #ifdef WOLFSSL_DEBUG_PKCS12
+        #if defined(WOLFSSL_DEBUG_PKCS12) && defined(SHOW_SECRETS)
             {
                 byte* p;
                 for (printf("\tData = "), p = (byte*)buf;
@@ -1520,6 +1520,8 @@ int wc_PKCS12_parse_ex(WC_PKCS12* pkcs12, const char* psw,
                     printf("%02X", *p), p++);
                 printf("\n");
             }
+        #elif defined(WOLFSSL_DEBUG_PKCS12)
+            printf("\tData size = %u\n", contentSz);
         #endif
         }
         else { /* type DATA */
@@ -1603,14 +1605,16 @@ int wc_PKCS12_parse_ex(WC_PKCS12* pkcs12, const char* psw,
                         }
                     }
 
-                #ifdef WOLFSSL_DEBUG_PKCS12
+                #if defined(WOLFSSL_DEBUG_PKCS12) && defined(SHOW_SECRETS)
                     {
                         byte* p;
                         for (printf("\tKey = "), p = (byte*)*pkey;
-                            p < (byte*)*pkey + size;
+                            p < (byte*)*pkey + *pkeySz;
                             printf("%02X", *p), p++);
                         printf("\n");
                     }
+                #elif defined(WOLFSSL_DEBUG_PKCS12)
+                    printf("\tKey size = %u\n", *pkeySz);
                 #endif
                     idx += (word32)size;
                     break;
@@ -1682,14 +1686,16 @@ int wc_PKCS12_parse_ex(WC_PKCS12* pkcs12, const char* psw,
                         }
                         idx += (word32)size;
 
-                    #ifdef WOLFSSL_DEBUG_PKCS12
+                    #if defined(WOLFSSL_DEBUG_PKCS12) && defined(SHOW_SECRETS)
                         {
                             byte* p;
-                            for (printf("\tKey = "), p = (byte*)k;
-                                p < (byte*)k + ret;
+                            for (printf("\tKey = "), p = (byte*)*pkey;
+                                p < (byte*)*pkey + *pkeySz;
                                 printf("%02X", *p), p++);
                             printf("\n");
                         }
+                    #elif defined(WOLFSSL_DEBUG_PKCS12)
+                        printf("\tKey size = %d\n", size);
                     #endif
                     }
                     break;
@@ -2497,7 +2503,7 @@ static byte* PKCS12_create_key_content(WC_PKCS12* pkcs12, int nidKey,
     XMEMMOVE(keyBuf + tmpSz, keyBuf + MAX_SEQ_SZ, keyBufSz);
     keyBufSz += tmpSz;
 
-    #ifdef WOLFSSL_DEBUG_PKCS12
+    #if defined(WOLFSSL_DEBUG_PKCS12) && defined(SHOW_SECRETS)
     {
         word32 i;
         printf("(size %u) Key Bag = ", keyBufSz);
@@ -2505,6 +2511,8 @@ static byte* PKCS12_create_key_content(WC_PKCS12* pkcs12, int nidKey,
             printf("%02X", keyBuf[i]);
         printf("\n");
     }
+    #elif defined(WOLFSSL_DEBUG_PKCS12)
+    printf("(size %u) Key Bag\n", keyBufSz);
     #endif
     ret = wc_PKCS12_encrypt_content(pkcs12, rng, NULL, keyCiSz,
             NULL, keyBufSz, algo, pass, (int)passSz, iter, WC_PKCS12_DATA);
@@ -2532,7 +2540,7 @@ static byte* PKCS12_create_key_content(WC_PKCS12* pkcs12, int nidKey,
     }
     *keyCiSz = (word32)ret;
 
-    #ifdef WOLFSSL_DEBUG_PKCS12
+    #if defined(WOLFSSL_DEBUG_PKCS12) && defined(SHOW_SECRETS)
     {
         word32 i;
         printf("(size %u) Key Content Info = ", *keyCiSz);
@@ -2540,6 +2548,8 @@ static byte* PKCS12_create_key_content(WC_PKCS12* pkcs12, int nidKey,
             printf("%02X", keyCi[i]);
         printf("\n");
     }
+    #elif defined(WOLFSSL_DEBUG_PKCS12)
+    printf("(size %u) Key Content Info\n", *keyCiSz);
     #endif
 
     (void)heap;
