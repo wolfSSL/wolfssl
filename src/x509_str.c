@@ -1187,15 +1187,18 @@ static int X509StoreCertPartialChainEnabled(WOLFSSL_X509_STORE_CTX* ctx)
  * the manager this verifier may not use. Its limit came from another path; this
  * one is checked when the intermediate is verified up to its own anchor.
  *
+ * A CA from the caller's trusted stack gets one too, even when self-issued.
+ *
  * @param [in]  ctx     X509 store context.
- * @param [in]  issuer  Untrusted intermediate that is not self-signed.
+ * @param [in]  issuer  Untrusted intermediate, or the caller's anchor.
+ * @param [in]  anchor  Whether issuer is in the caller's trusted stack.
  * @param [out] out     Signer to free. NULL when the manager's copy is usable.
  * @return  0 on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  Other negative value when the intermediate cannot be decoded.
  */
 static int X509StoreMakePathSigner(WOLFSSL_X509_STORE_CTX* ctx,
-        WOLFSSL_X509* issuer, Signer** out)
+        WOLFSSL_X509* issuer, int anchor, Signer** out)
 {
     int ret = 0;
     byte side = ctx->sysCaSide;
@@ -1221,7 +1224,7 @@ static int X509StoreMakePathSigner(WOLFSSL_X509_STORE_CTX* ctx,
         ret = NOT_CA_ERROR;
     }
 #endif
-    if ((ret == 0) && (!cert->selfSigned) &&
+    if ((ret == 0) && (anchor || !cert->selfIssued) &&
             ((wolfSSL_local_CertManagerCaNoSides(ctx->store->cm, cert) &
                 side) != 0)) {
         ret = AllocDer(&der, issuer->derCert->length, CA_TYPE, ctx->heap);
@@ -1435,9 +1438,10 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             }
         #ifdef WOLFSSL_SYS_CA_CERTS
             /* The manager keeps the copy it holds, which may be limited. */
-            if ((ctx->setTrustedSk == NULL) &&
-                    (X509StoreMakePathSigner(ctx, issuer, &pathSigner) == 0) &&
-                    (pathSigner != NULL)) {
+            if ((X509StoreMakePathSigner(ctx, issuer,
+                    (ctx->setTrustedSk != NULL) &&
+                    X509StoreCertIsTrusted(ctx, issuer, origTrustedSk),
+                    &pathSigner) == 0) && (pathSigner != NULL)) {
                 pathSigner->next = ctx->extraCa;
                 ctx->extraCa = pathSigner;
             }

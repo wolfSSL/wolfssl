@@ -7058,7 +7058,8 @@ int test_wolfSSL_sys_ca_no_side(void)
 }
 
 /* A path through an untrusted intermediate verifies when the copy the store
- * holds is limited for this side, as long as the root allows it. */
+ * holds is limited for this side, as long as the root allows it or the caller
+ * trusts the root itself. */
 int test_wolfSSL_sys_ca_x509_held_intermediate(void)
 {
     EXPECT_DECLS;
@@ -7068,11 +7069,13 @@ int test_wolfSSL_sys_ca_x509_held_intermediate(void)
     static const struct {
         byte rootNoSides;
         int untrusted;
+        int trustRoot;
         int expected;
     } cases[] = {
-        { 0, 1, 1 },
-        { WOLFSSL_CA_CLIENT_SIDE, 1, 0 },
-        { 0, 0, 0 },
+        { 0, 1, 0, 1 },
+        { WOLFSSL_CA_CLIENT_SIDE, 1, 0, 0 },
+        { 0, 0, 0, 0 },
+        { WOLFSSL_CA_CLIENT_SIDE, 1, 1, 1 },
     };
     WOLFSSL_X509_STORE* store = NULL;
     WOLFSSL_X509_STORE_CTX* ctx = NULL;
@@ -7080,6 +7083,7 @@ int test_wolfSSL_sys_ca_x509_held_intermediate(void)
     WOLFSSL_X509* inter = NULL;
     WOLFSSL_X509* leaf = NULL;
     WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* trusted = NULL;
     Signer* s;
     size_t i;
     int j;
@@ -7121,6 +7125,11 @@ int test_wolfSSL_sys_ca_x509_held_intermediate(void)
         }
         ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(ctx, store, leaf, untrusted),
             WOLFSSL_SUCCESS);
+        if (cases[i].trustRoot) {
+            ExpectNotNull(trusted = wolfSSL_sk_X509_new_null());
+            ExpectIntGT(wolfSSL_sk_X509_push(trusted, root), 0);
+            wolfSSL_X509_STORE_CTX_trusted_stack(ctx, trusted);
+        }
         if (ctx != NULL) {
             ctx->sysCaSide = WOLFSSL_CA_CLIENT_SIDE;
         }
@@ -7131,6 +7140,8 @@ int test_wolfSSL_sys_ca_x509_held_intermediate(void)
         }
         wolfSSL_X509_STORE_CTX_free(ctx);
         ctx = NULL;
+        wolfSSL_sk_X509_free(trusted);
+        trusted = NULL;
         wolfSSL_sk_X509_free(untrusted);
         untrusted = NULL;
         wolfSSL_X509_STORE_free(store);
