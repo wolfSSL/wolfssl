@@ -6311,11 +6311,12 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_ReseedRBGC_local(
 #endif
     WC_RNG_PID_ARG my_pid = WC_RNG_GETPID();
 
-    if ((rng == NULL) || (root == NULL) || (rng == root) ||
-        ((nonce == NULL) && (nonceSz > 0)))
-    {
+    if ((rng == NULL) || (root == NULL) || (rng == root)) {
         return BAD_FUNC_ARG;
     }
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WC_RNG_RBGC_STRATUM_IMMUTABLE
     if (credited && (rng->RBGCStratum == 0))
@@ -7360,8 +7361,9 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedNow_AddIn_local(
     if (rng == NULL)
         return BAD_FUNC_ARG;
 
-    if ((addIn == NULL) && (addInSz != 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
 
     ret = rng_lock_required_check(rng);
     if (ret != 0)
@@ -7627,7 +7629,8 @@ int wc_RNG_DRBG_NextStirStore(WC_RNG* rng, const byte *addIn, word32 addInSz)
 {
     WC_ATOMIC_INT_ARG cur;
 
-    if ((rng == NULL) || (addIn == NULL) || (addInSz == 0))
+    if ((rng == NULL) || (addIn == NULL) || (addInSz == 0) ||
+        (addInSz > WC_DRBG_MAX_INPUT_SZ))
         return BAD_FUNC_ARG;
 
     /* Note, rng need not be locked -- that's the whole point of the
