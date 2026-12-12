@@ -82,6 +82,7 @@ PKCS7_SIGNED* wolfSSL_PKCS7_SIGNED_new(void)
             return NULL;
         }
     }
+    ((WOLFSSL_PKCS7*)pkcs7)->type = SIGNED_DATA;
     return pkcs7;
 }
 
@@ -106,7 +107,9 @@ void wolfSSL_PKCS7_SIGNED_free(PKCS7_SIGNED* p7)
 
 /**
  * Convert DER/ASN.1 encoded signedData structure to internal PKCS7
- * structure. Note, does not support detached content.
+ * structure. An attached signature is verified while decoding. A detached
+ * signature is only decoded; verify it with wolfSSL_PKCS7_verify() and the
+ * content.
  *
  * p7 - pointer to set to address of newly created PKCS7 structure on return
  * in - pointer to pointer of DER/ASN.1 data
@@ -182,18 +185,67 @@ PKCS7* wolfSSL_d2i_PKCS7_ex(PKCS7** p7, const unsigned char** in, int len,
     pkcs7 = (WOLFSSL_PKCS7*)wolfSSL_d2i_PKCS7_only(p7, in, len, content,
             contentSz);
     if (pkcs7 != NULL) {
-        if (wc_PKCS7_VerifySignedData(&pkcs7->pkcs7, pkcs7->data, pkcs7->len)
+        if (wc_PKCS7_DecodeSignedData(&pkcs7->pkcs7, pkcs7->data, pkcs7->len)
                                                                          != 0) {
-            WOLFSSL_MSG("wc_PKCS7_VerifySignedData failed");
+            WOLFSSL_MSG("wc_PKCS7_DecodeSignedData failed");
             wolfSSL_PKCS7_free((PKCS7*)pkcs7);
             if (p7 != NULL) {
                 *p7 = NULL;
             }
             return NULL;
         }
+        pkcs7->type = SIGNED_DATA;
     }
 
     return (PKCS7*)pkcs7;
+}
+
+#if defined(HAVE_SMIME) && !defined(NO_BIO)
+/* Returns 1 if the ContentInfo in der has the SignedData content type. */
+static int wolfssl_PKCS7_IsSignedData(const byte* der, word32 derSz)
+{
+    word32 idx = 0;
+    word32 oid = 0;
+    int len;
+
+    if (GetSequence(der, &idx, &len, derSz) < 0)
+        return 0;
+    if (GetObjectId(der, &idx, &oid, oidIgnoreType, derSz) < 0)
+        return 0;
+    return oid == SIGNED_DATA;
+}
+#endif
+
+/* Returns 1 if the PKCS7 is a SignedData structure, otherwise 0. */
+int wolfSSL_PKCS7_type_is_signed(PKCS7* pkcs7)
+{
+    WOLFSSL_PKCS7* p7 = (WOLFSSL_PKCS7*)pkcs7;
+
+    if (p7 == NULL)
+        return 0;
+
+    return p7->type == SIGNED_DATA;
+}
+
+/* Returns 1 if the decoded SignedData carries no content (detached
+ * signature), otherwise 0. Returns 0 for anything but SignedData. */
+int wolfSSL_PKCS7_get_detached(PKCS7* pkcs7)
+{
+    WOLFSSL_PKCS7* p7 = (WOLFSSL_PKCS7*)pkcs7;
+
+    if (p7 == NULL)
+        return 0;
+    if (p7->type != SIGNED_DATA)
+        return 0;
+
+    return p7->pkcs7.detached != 0;
+}
+
+/* Returns 1 if the PKCS7 is a detached SignedData, otherwise 0. */
+int wolfSSL_PKCS7_is_detached(PKCS7* pkcs7)
+{
+    return wolfSSL_PKCS7_type_is_signed(pkcs7) &&
+           wolfSSL_PKCS7_get_detached(pkcs7);
 }
 
 
@@ -301,47 +353,95 @@ WOLFSSL_STACK* wolfSSL_PKCS7_get0_signers(PKCS7* pkcs7, WOLFSSL_STACK* certs,
     WOLFSSL_X509* x509 = NULL;
     WOLFSSL_STACK* signers = NULL;
     WOLFSSL_PKCS7* p7 = (WOLFSSL_PKCS7*)pkcs7;
-    byte* signerCert;
-    word32 signerCertSz;
+    const byte* signerCert = NULL;
+    word32 signerCertSz = 0;
 
     if (p7 == NULL)
         return NULL;
-
-    if (flags & PKCS7_NOINTERN) {
-        /* With this flag the signer must be in certs stack. A signer that is
-         * only embedded in the message is rejected. */
-        if (!wolfSSL_PKCS7_CertInStack(certs, p7->pkcs7.verifyCert,
-                                       p7->pkcs7.verifyCertSz)) {
-            WOLFSSL_MSG("PKCS7_NOINTERN: verified signer not in certs");
-            return NULL;
-        }
-    }
 
     /* Prefer the certificate that actually verified the signature. Falling
      * back to singleCert (cert[0]) would let an attacker that bundles a
      * trusted cert ahead of their own attacker cert have the trusted cert
      * reported as the signer even though it did not produce the signature.
      *
-     * Copy the chosen pointer into a local before passing its address to
-     * wolfSSL_d2i_X509; d2i_X509 advances *in by the DER length, and if
-     * we handed it the address of the struct field directly it would
-     * permanently corrupt the field, producing a heap-OOB read on the
-     * next use (pointer advanced, singleCertSz unchanged). */
+     * signerCert is a local copy of the chosen pointer because d2i_X509
+     * advances *in by the DER length; handing it the address of the struct
+     * field directly would permanently corrupt the field. */
     if (p7->pkcs7.verifyCert != NULL && p7->pkcs7.verifyCertSz > 0) {
+        if ((flags & PKCS7_NOINTERN) &&
+                !wolfSSL_PKCS7_CertInStack(certs, p7->pkcs7.verifyCert,
+                                           p7->pkcs7.verifyCertSz)) {
+            /* With this flag the signer must be in certs stack. A signer that
+             * is only embedded in the message is rejected. */
+            WOLFSSL_MSG("PKCS7_NOINTERN: verified signer not in certs");
+            return NULL;
+        }
         signerCert   = p7->pkcs7.verifyCert;
         signerCertSz = p7->pkcs7.verifyCertSz;
     }
     else {
-        signerCert   = p7->pkcs7.singleCert;
-        signerCertSz = p7->pkcs7.singleCertSz;
+        /* Not verified yet: take the certificate the SignerInfo identifies,
+         * looking in the supplied certs first and then, unless
+         * PKCS7_NOINTERN is set, in the certificates of the message. */
+        int ret = 0;
+        int i;
+        int num = (certs != NULL) ? wolfSSL_sk_X509_num(certs) : 0;
+
+        for (i = 0; i < num; i++) {
+            WOLFSSL_X509* cand = wolfSSL_sk_X509_value(certs, i);
+            const byte* der = NULL;
+            int derSz = 0;
+
+            if (cand != NULL)
+                der = wolfSSL_X509_get_der(cand, &derSz);
+            if (der == NULL || derSz <= 0)
+                continue;
+
+            ret = wc_PKCS7_CertMatchesSigner(&p7->pkcs7, der, (word32)derSz);
+            if (ret == 1) {
+                signerCert   = der;
+                signerCertSz = (word32)derSz;
+                break;
+            }
+            if (ret < 0)
+                break;
+        }
+
+        if (signerCert == NULL && ret < 0 &&
+                ret != WC_NO_ERR_TRACE(BAD_STATE_E)) {
+            WOLFSSL_MSG("Error matching certs against the SignerInfo");
+            return NULL;
+        }
+
+        if (signerCert == NULL) {
+            if (flags & PKCS7_NOINTERN) {
+                WOLFSSL_MSG("PKCS7_NOINTERN: no cert in certs matches the "
+                            "SignerInfo");
+                return NULL;
+            }
+
+            ret = wc_PKCS7_FindSignerCert(&p7->pkcs7, (byte**)&signerCert,
+                                          &signerCertSz);
+            if (ret == WC_NO_ERR_TRACE(BAD_STATE_E)) {
+                /* no SignerInfo identifier (degenerate bundle) */
+                signerCert   = p7->pkcs7.singleCert;
+                signerCertSz = p7->pkcs7.singleCertSz;
+            }
+            else if (ret != 0) {
+                WOLFSSL_MSG("No certificate matches the SignerInfo");
+                return NULL;
+            }
+        }
     }
+
+    if (signerCert == NULL || signerCertSz == 0)
+        return NULL;
 
     signers = wolfSSL_sk_X509_new_null();
     if (signers == NULL)
         return NULL;
 
-    if (wolfSSL_d2i_X509(&x509, (const byte**)&signerCert,
-                         signerCertSz) == NULL) {
+    if (wolfSSL_d2i_X509(&x509, &signerCert, (int)signerCertSz) == NULL) {
         wolfSSL_sk_X509_pop_free(signers, NULL);
         return NULL;
     }
@@ -388,12 +488,14 @@ PKCS7* wolfSSL_d2i_PKCS7_bio(WOLFSSL_BIO* bio, PKCS7** p7)
     /* pkcs7->len may change if using b64 for example */
     pkcs7->len = ret;
 
-    if (wc_PKCS7_VerifySignedData(&pkcs7->pkcs7, pkcs7->data, pkcs7->len)
+    /* same decode as wolfSSL_d2i_PKCS7_ex(), accepts detached SignedData */
+    if (wc_PKCS7_DecodeSignedData(&pkcs7->pkcs7, pkcs7->data, pkcs7->len)
                                                                          != 0) {
-        WOLFSSL_MSG("wc_PKCS7_VerifySignedData failed");
+        WOLFSSL_MSG("wc_PKCS7_DecodeSignedData failed");
         wolfSSL_PKCS7_free((PKCS7*)pkcs7);
         return NULL;
     }
+    pkcs7->type = SIGNED_DATA;
 
     if (p7 != NULL)
         *p7 = (PKCS7*)pkcs7;
@@ -960,6 +1062,11 @@ int wolfSSL_PKCS7_verify(PKCS7* pkcs7, WOLFSSL_STACK* certs,
 
         p7->pkcs7.content = mem;
         p7->pkcs7.contentSz = (word32)memSz;
+    }
+    else if (wolfSSL_PKCS7_get_detached(pkcs7)) {
+        /* a detached signature needs its content in indata */
+        WOLFSSL_MSG("PKCS7_verify: detached SignedData without indata");
+        return WOLFSSL_FAILURE;
     }
     else {
         /* No detached content supplied: drop any leftover content pointer a
@@ -1588,6 +1695,10 @@ PKCS7* wolfSSL_SMIME_read_PKCS7(WOLFSSL_BIO* in, WOLFSSL_BIO** bcont)
     }
     pkcs7 = wolfSSL_d2i_PKCS7_only(NULL, (const unsigned char**)&out,
         (int)outLen, bcontMem, (word32)bcontMemSz);
+    if (pkcs7 != NULL && wolfssl_PKCS7_IsSignedData(outHead, outLen)) {
+        /* not decoded here, only the content type is set */
+        ((WOLFSSL_PKCS7*)pkcs7)->type = SIGNED_DATA;
+    }
 
     wc_MIME_free_hdrs(allHdrs);
     XFREE(outHead, NULL, DYNAMIC_TYPE_PKCS7);

@@ -7490,6 +7490,9 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             XMEMCPY(pkcs7->stream->content, pkcs7->content, pkcs7->contentSz);
             pkcs7->stream->contentSz = pkcs7->contentSz;
         }
+        /* drop the content copy left by a previous verify */
+        XFREE(pkcs7->contentDynamic, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
+        pkcs7->contentDynamic = NULL;
         return 0;
     }
 
@@ -7758,7 +7761,7 @@ static void wc_PKCS7_DropVerifyContent(wc_PKCS7* pkcs7, int keepSz)
  */
 static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     word32 hashSz, byte* in, word32 inSz,
-    byte* in2, word32 in2Sz)
+    byte* in2, word32 in2Sz, int parseOnly)
 {
     word32 idx, maxIdx = inSz, outerContentType = 0, contentTypeSz = 0, totalSz = 0;
     int length = 0, version = 0, ret = 0;
@@ -7776,6 +7779,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     byte certSetOverflow = 0;
     byte detached = 0;
     byte hasEContent = 0;
+    byte skipVerify = 0;
     byte tag = 0;
     word16 contentIsPkcs7Type = 0;
     byte noDegenerate = 0;
@@ -9226,6 +9230,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
             pkiMsg2Sz = (pkcs7->stream->length > 0)? pkcs7->stream->length:
                                                                         srcSz;
             degenerate = pkcs7->stream->degenerate;
+            detached   = pkcs7->stream->detached;
 
             /* restore content */
             content   = pkcs7->stream->content;
@@ -9234,6 +9239,20 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
 
             ret = wc_PKCS7_ParseSignerInfo(pkcs7, pkiMsg2, pkiMsg2Sz, &idx,
                     degenerate, &signedAttrib, &signedAttribSz);
+
+            /* Decode only: a detached bundle without its content cannot be
+             * verified yet, the caller verifies once the content is known. */
+            if (ret == 0) {
+                pkcs7->detached = (detached != 0);
+            #ifndef NO_PKCS7_STREAM
+                /* content stays NULL for supplied content of size 0 */
+                callerContent = pkcs7->stream->callerContent;
+            #endif
+                if (parseOnly && detached && callerContent == NULL &&
+                        hashBuf == NULL) {
+                    skipVerify = 1;
+                }
+            }
 
             /* parse out the signature if present and verify it */
             if (ret == 0 && length > 0 && degenerate == 0) {
@@ -9271,7 +9290,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 }
             #endif
 
-                if (ret == 0) {
+                if (ret == 0 && !skipVerify) {
                 #if !defined(NO_PKCS7_STREAM) && defined(ASN_BER_TO_DER)
                     byte streamHash[WC_MAX_DIGEST_SIZE];
 
@@ -9431,12 +9450,105 @@ int wc_PKCS7_VerifySignedData_ex(wc_PKCS7* pkcs7, const byte* hashBuf,
     word32 pkiMsgFootSz)
 {
     return PKCS7_VerifySignedData(pkcs7, hashBuf, hashSz,
-        pkiMsgHead, pkiMsgHeadSz, pkiMsgFoot, pkiMsgFootSz);
+        pkiMsgHead, pkiMsgHeadSz, pkiMsgFoot, pkiMsgFootSz, 0);
 }
 
 int wc_PKCS7_VerifySignedData(wc_PKCS7* pkcs7, byte* pkiMsg, word32 pkiMsgSz)
 {
-    return PKCS7_VerifySignedData(pkcs7, NULL, 0, pkiMsg, pkiMsgSz, NULL, 0);
+    return PKCS7_VerifySignedData(pkcs7, NULL, 0, pkiMsg, pkiMsgSz, NULL, 0, 0);
+}
+
+/* Decode SignedData. Attached content is verified; a detached bundle without
+ * content is only parsed (pkcs7->detached set) for a later verify call. */
+int wc_PKCS7_DecodeSignedData(wc_PKCS7* pkcs7, byte* pkiMsg, word32 pkiMsgSz)
+{
+    if (pkcs7 == NULL)
+        return BAD_FUNC_ARG;
+
+    /* no stale value on a failed decode */
+    pkcs7->detached = 0;
+
+    return PKCS7_VerifySignedData(pkcs7, NULL, 0, pkiMsg, pkiMsgSz, NULL, 0, 1);
+}
+
+/* Check whether a DER certificate is the one the SignerIdentifier of the
+ * parsed SignerInfo selects (RFC 5652 Section 5.3). The certificate may come
+ * from the bundle or from the caller. A match does not mean the signature
+ * was verified.
+ *
+ * Returns 1 on a match, 0 when the certificate does not match or does not
+ * parse, BAD_STATE_E when no SignerIdentifier was parsed (e.g. a degenerate
+ * bundle), or another negative value on error. */
+int wc_PKCS7_CertMatchesSigner(wc_PKCS7* pkcs7, const byte* der, word32 derSz)
+{
+#if !defined(NO_RSA) || defined(HAVE_ECC) || defined(WC_PKCS7_MLDSA_VERIFY) \
+    || defined(WC_PKCS7_SLHDSA_VERIFY)
+    int match;
+    WC_DECLARE_VAR(dCert, DecodedCert, 1, 0);
+
+    if (pkcs7 == NULL || der == NULL || derSz == 0)
+        return BAD_FUNC_ARG;
+
+    if (pkcs7->signerInfo == NULL || pkcs7->signerInfo->sid == NULL ||
+            pkcs7->signerInfo->sidSz == 0) {
+        return BAD_STATE_E;
+    }
+
+    WC_ALLOC_VAR_EX(dCert, DecodedCert, 1, pkcs7->heap, DYNAMIC_TYPE_DCERT,
+        { return MEMORY_E; });
+
+    InitDecodedCert(dCert, der, derSz, pkcs7->heap);
+    match = (ParseCert(dCert, CA_TYPE, NO_VERIFY, 0) == 0) &&
+            wc_PKCS7_CertMatchesSignerInfo(pkcs7, dCert);
+    FreeDecodedCert(dCert);
+
+    WC_FREE_VAR_EX(dCert, pkcs7->heap, DYNAMIC_TYPE_DCERT);
+    return match;
+#else
+    (void)pkcs7;
+    (void)der;
+    (void)derSz;
+    return NOT_COMPILED_IN;
+#endif
+}
+
+/* Find the certificate in the bundle that the SignerIdentifier of the parsed
+ * SignerInfo selects (RFC 5652 Section 5.3). Unlike verifyCert, a match does
+ * not mean the signature was verified.
+ *
+ * Returns 0 and sets cert/certSz on a match, ASN_NO_SIGNER_E when no
+ * certificate in the bundle matches, BAD_STATE_E when no SignerIdentifier was
+ * parsed (e.g. a degenerate bundle). */
+int wc_PKCS7_FindSignerCert(wc_PKCS7* pkcs7, byte** cert, word32* certSz)
+{
+    int i;
+
+    if (pkcs7 == NULL || cert == NULL || certSz == NULL)
+        return BAD_FUNC_ARG;
+
+    if (pkcs7->signerInfo == NULL || pkcs7->signerInfo->sid == NULL ||
+            pkcs7->signerInfo->sidSz == 0) {
+        return BAD_STATE_E;
+    }
+
+    for (i = 0; i < MAX_PKCS7_CERTS; i++) {
+        int match;
+
+        if (pkcs7->cert[i] == NULL || pkcs7->certSz[i] == 0)
+            continue;
+
+        match = wc_PKCS7_CertMatchesSigner(pkcs7, pkcs7->cert[i],
+                                           pkcs7->certSz[i]);
+        if (match < 0)
+            return match;
+        if (match) {
+            *cert   = pkcs7->cert[i];
+            *certSz = pkcs7->certSz[i];
+            return 0;
+        }
+    }
+
+    return ASN_NO_SIGNER_E;
 }
 
 

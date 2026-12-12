@@ -2003,7 +2003,7 @@ static int wb_stage7_signature(word32 inSz)
     p->stream->indefLen  = 0;
     wc_PKCS7_ChangeState(p, WC_PKCS7_VERIFY_STAGE7);
 
-    ret = PKCS7_VerifySignedData(p, NULL, 0, wbStage7Si, inSz, NULL, 0);
+    ret = PKCS7_VerifySignedData(p, NULL, 0, wbStage7Si, inSz, NULL, 0, 0);
     wc_PKCS7_Free(p);
     return ret;
 }

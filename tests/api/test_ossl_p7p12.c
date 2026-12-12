@@ -421,7 +421,7 @@ int test_wolfSSL_PKCS7_sign(void)
         ExpectIntGT((outLen = i2d_PKCS7(p7, &out)), 0);
         ExpectNotNull(out);
 
-        /* verify with wolfCrypt, d2i_PKCS7 does not support detached content */
+        /* verify with wolfCrypt */
         ExpectNotNull(p7Ver = wc_PKCS7_New(HEAP_HINT, testDevId));
         if (p7Ver != NULL) {
             p7Ver->content = data;
@@ -453,10 +453,16 @@ int test_wolfSSL_PKCS7_sign(void)
         p7Ver = NULL;
     #endif /* !NO_PKCS7_STREAM */
 
-        /* verify expected failure (NULL return) from d2i_PKCS7, it does not
-         * yet support detached content */
+        /* d2i_PKCS7 decodes the detached bundle, PKCS7_verify is then given
+         * the content */
         tmpPtr = out;
-        ExpectNull(p7Ver = d2i_PKCS7(NULL, (const byte**)&tmpPtr, outLen));
+        ExpectNotNull(p7Ver = d2i_PKCS7(NULL, (const byte**)&tmpPtr, outLen));
+        ExpectIntEQ(PKCS7_is_detached(p7Ver), 1);
+        BIO_free(inBio);
+        inBio = NULL;
+        ExpectNotNull(inBio = BIO_new_mem_buf(data, sizeof(data)));
+        ExpectIntEQ(PKCS7_verify(p7Ver, NULL, NULL, inBio, NULL,
+                                 PKCS7_BINARY | PKCS7_NOVERIFY), 1);
         PKCS7_free(p7Ver);
         p7Ver = NULL;
 
@@ -479,7 +485,7 @@ int test_wolfSSL_PKCS7_sign(void)
         ExpectIntEQ(PKCS7_final(p7, inBio, flags), 1);
         ExpectIntGT((outLen = i2d_PKCS7(p7, &out)), 0);
 
-        /* verify with wolfCrypt, d2i_PKCS7 does not support detached content */
+        /* verify with wolfCrypt */
         ExpectNotNull(p7Ver = wc_PKCS7_New(HEAP_HINT, testDevId));
         if (p7Ver != NULL) {
             p7Ver->content = data;
@@ -752,6 +758,261 @@ int test_wolfSSL_PKCS7_verify_signer_forgery(void)
     PKCS7_free(p7);
     X509_STORE_free(store);
     X509_free(caCert);
+    BIO_free(caBio);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* d2i_PKCS7() decodes a detached SignedData so that PKCS7_verify() can be
+ * handed the content afterwards, as with OpenSSL. An attached SignedData is
+ * still verified while decoding. */
+int test_wolfSSL_PKCS7_d2i_detached(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_ALL) && defined(HAVE_PKCS7) && !defined(NO_BIO) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    const char* signerCertFile = "./certs/server-cert.pem";
+    const char* signerKeyFile  = "./certs/server-key.pem";
+    const char* caFile         = "./certs/ca-cert.pem";
+    byte  content[] = "Detached content to verify.";
+
+    WOLFSSL_BIO* certBio = NULL;
+    WOLFSSL_BIO* keyBio = NULL;
+    WOLFSSL_BIO* caBio = NULL;
+    WOLFSSL_BIO* signBio = NULL;
+    WOLFSSL_BIO* inBio = NULL;
+    X509* signCert = NULL;
+    EVP_PKEY* signKey = NULL;
+    X509* caCert = NULL;
+    X509_STORE* store = NULL;
+    PKCS7* p7 = NULL;
+    PKCS7* p7Dec = NULL;
+    PKCS7* p7Other = NULL;
+    WOLFSSL_BIO* derBio = NULL;
+    PKCS7* p7List[2];
+    int    p7Idx = 0;
+    WOLFSSL_STACK* signers = NULL;
+    WOLFSSL_STACK* extraCerts = NULL;
+    WOLFSSL_STACK* signerSk = NULL;
+    wc_PKCS7* raw = NULL;
+    WC_RNG rng;
+    int rngInit = 0;
+    byte* certDer = NULL;
+    int certDerSz = 0;
+    byte* keyDer = NULL;
+    int keyDerSz = 0;
+    byte noCertsMsg[4096];
+    int noCertsMsgSz = 0;
+    byte* der = NULL;
+    int derSz = 0;
+    const byte* p = NULL;
+    int i;
+
+    ExpectNotNull(certBio = BIO_new_file(signerCertFile, "r"));
+    ExpectNotNull(keyBio = BIO_new_file(signerKeyFile, "r"));
+    ExpectNotNull(caBio = BIO_new_file(caFile, "r"));
+    ExpectNotNull(signCert = PEM_read_bio_X509(certBio, NULL, 0, NULL));
+    ExpectNotNull(signKey = PEM_read_bio_PrivateKey(keyBio, NULL, 0, NULL));
+    ExpectNotNull(caCert = PEM_read_bio_X509(caBio, NULL, 0, NULL));
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, caCert), 1);
+
+    /* detached signature, with the CA cert also bundled */
+    ExpectNotNull(extraCerts = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(extraCerts, caCert), 0);
+    ExpectNotNull(signBio = BIO_new(BIO_s_mem()));
+    ExpectIntGT(BIO_write(signBio, content, sizeof(content)), 0);
+    ExpectNotNull(p7 = PKCS7_sign(signCert, signKey, extraCerts, signBio,
+                                  PKCS7_BINARY | PKCS7_DETACHED));
+    ExpectIntGT((derSz = i2d_PKCS7(p7, &der)), 0);
+    ExpectNotNull(der);
+
+    /* decodes without the content */
+    p = der;
+    ExpectNotNull(p7Dec = d2i_PKCS7(NULL, &p, derSz));
+    ExpectTrue(p == der + derSz);
+    ExpectIntEQ(PKCS7_type_is_signed(p7Dec), 1);
+    ExpectIntEQ(PKCS7_get_detached(p7Dec), 1);
+    ExpectIntEQ(PKCS7_is_detached(p7Dec), 1);
+
+    /* PKCS7_is_detached() evaluates its argument once */
+    p7List[0] = p7Dec;
+    p7List[1] = NULL;
+    ExpectIntEQ(PKCS7_is_detached(p7List[p7Idx++]), 1);
+    ExpectIntEQ(p7Idx, 1);
+
+    /* the certificate the SignerInfo identifies is reported as the signer
+     * right after decoding, whatever its position in the bundle */
+    ExpectNotNull(signers = PKCS7_get0_signers(p7Dec, NULL, 0));
+    ExpectIntEQ(sk_X509_num(signers), 1);
+    ExpectIntEQ(X509_cmp(sk_X509_value(signers, 0), signCert), 0);
+    sk_X509_pop_free(signers, X509_free);
+    signers = NULL;
+
+    /* PKCS7_NOINTERN before a verify: the signer must come from certs */
+    ExpectNotNull(signerSk = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(signerSk, caCert), 0);
+    ExpectIntGT(sk_X509_push(signerSk, signCert), 0);
+    ExpectNull(PKCS7_get0_signers(p7Dec, NULL, PKCS7_NOINTERN));
+    ExpectNull(PKCS7_get0_signers(p7Dec, extraCerts, PKCS7_NOINTERN));
+    ExpectNotNull(signers = PKCS7_get0_signers(p7Dec, signerSk,
+                                               PKCS7_NOINTERN));
+    ExpectIntEQ(sk_X509_num(signers), 1);
+    ExpectIntEQ(X509_cmp(sk_X509_value(signers, 0), signCert), 0);
+    sk_X509_pop_free(signers, X509_free);
+    signers = NULL;
+
+    /* verify with the content supplied through the BIO (a copy that is freed
+     * with the BIO, so a retry cannot read it afterwards) */
+    ExpectNotNull(inBio = BIO_new(BIO_s_mem()));
+    ExpectIntGT(BIO_write(inBio, content, sizeof(content)), 0);
+    ExpectIntEQ(PKCS7_verify(p7Dec, NULL, store, inBio, NULL, PKCS7_BINARY),
+                1);
+    BIO_free(inBio);
+    inBio = NULL;
+
+    /* retrying without indata is rejected, and a retry with it still works */
+    ExpectIntEQ(PKCS7_verify(p7Dec, NULL, store, NULL, NULL, PKCS7_BINARY),
+                WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectNotNull(inBio = BIO_new_mem_buf(content, sizeof(content)));
+    ExpectIntEQ(PKCS7_verify(p7Dec, NULL, store, inBio, NULL, PKCS7_BINARY),
+                1);
+    BIO_free(inBio);
+    inBio = NULL;
+
+    /* wrong content still fails */
+    ExpectNotNull(inBio = BIO_new_mem_buf("bogus content", 13));
+    ExpectIntEQ(PKCS7_verify(p7Dec, NULL, store, inBio, NULL, PKCS7_BINARY),
+                WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    BIO_free(inBio);
+    inBio = NULL;
+
+    PKCS7_free(p7Dec);
+    p7Dec = NULL;
+
+    /* d2i_PKCS7_bio() decodes the detached bundle the same way */
+    ExpectNotNull(derBio = BIO_new_mem_buf(der, derSz));
+    ExpectNotNull(p7Dec = d2i_PKCS7_bio(derBio, NULL));
+    ExpectIntEQ(PKCS7_type_is_signed(p7Dec), 1);
+    ExpectIntEQ(PKCS7_is_detached(p7Dec), 1);
+    ExpectNotNull(inBio = BIO_new_mem_buf(content, sizeof(content)));
+    ExpectIntEQ(PKCS7_verify(p7Dec, NULL, store, inBio, NULL, PKCS7_BINARY),
+                1);
+    BIO_free(inBio);
+    inBio = NULL;
+    BIO_free(derBio);
+    derBio = NULL;
+    PKCS7_free(p7Dec);
+    p7Dec = NULL;
+    PKCS7_free(p7);
+    p7 = NULL;
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    der = NULL;
+    BIO_free(signBio);
+    signBio = NULL;
+
+    /* Detached bundle that omits the signer certificate: before a verify,
+     * the signer is the supplied certificate the SignerInfo identifies. */
+    ExpectIntGT((certDerSz = i2d_X509(signCert, &certDer)), 0);
+    ExpectIntGT((keyDerSz = i2d_PrivateKey(signKey, &keyDer)), 0);
+    if (wc_InitRng(&rng) == 0)
+        rngInit = 1;
+    ExpectIntEQ(rngInit, 1);
+    ExpectNotNull(raw = wc_PKCS7_New(NULL, INVALID_DEVID));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(raw, certDer, (word32)certDerSz), 0);
+    ExpectIntEQ(wc_PKCS7_SetNoCerts(raw, 1), 0);
+    ExpectIntEQ(wc_PKCS7_SetDetached(raw, 1), 0);
+    if (raw != NULL) {
+        raw->content      = content;
+        raw->contentSz    = (word32)sizeof(content);
+        raw->contentOID   = DATA;
+        raw->hashOID      = SHA256h;
+        raw->encryptOID   = RSAk;
+        raw->privateKey   = keyDer;
+        raw->privateKeySz = (word32)keyDerSz;
+        raw->rng          = &rng;
+    }
+    ExpectIntGT((noCertsMsgSz = wc_PKCS7_EncodeSignedData(raw, noCertsMsg,
+                                    (word32)sizeof(noCertsMsg))), 0);
+    wc_PKCS7_Free(raw);
+    raw = NULL;
+
+    p = noCertsMsg;
+    ExpectNotNull(p7Dec = d2i_PKCS7(NULL, &p, noCertsMsgSz));
+    ExpectIntEQ(PKCS7_is_detached(p7Dec), 1);
+    ExpectNull(PKCS7_get0_signers(p7Dec, NULL, 0));
+    ExpectNull(PKCS7_get0_signers(p7Dec, extraCerts, 0));
+    ExpectNotNull(signers = PKCS7_get0_signers(p7Dec, signerSk, 0));
+    ExpectIntEQ(sk_X509_num(signers), 1);
+    ExpectIntEQ(X509_cmp(sk_X509_value(signers, 0), signCert), 0);
+    sk_X509_pop_free(signers, X509_free);
+    signers = NULL;
+    ExpectNotNull(signers = PKCS7_get0_signers(p7Dec, signerSk,
+                                               PKCS7_NOINTERN));
+    ExpectIntEQ(sk_X509_num(signers), 1);
+    ExpectIntEQ(X509_cmp(sk_X509_value(signers, 0), signCert), 0);
+    sk_X509_pop_free(signers, X509_free);
+    signers = NULL;
+    PKCS7_free(p7Dec);
+    p7Dec = NULL;
+
+    /* attached signature: verified while decoding, as before */
+    ExpectNotNull(signBio = BIO_new(BIO_s_mem()));
+    ExpectIntGT(BIO_write(signBio, content, sizeof(content)), 0);
+    ExpectNotNull(p7 = PKCS7_sign(signCert, signKey, NULL, signBio,
+                                  PKCS7_BINARY));
+    ExpectIntGT((derSz = i2d_PKCS7(p7, &der)), 0);
+    ExpectNotNull(der);
+    p = der;
+    ExpectNotNull(p7Dec = d2i_PKCS7(NULL, &p, derSz));
+    ExpectIntEQ(PKCS7_type_is_signed(p7Dec), 1);
+    ExpectIntEQ(PKCS7_get_detached(p7Dec), 0);
+    ExpectIntEQ(PKCS7_is_detached(p7Dec), 0);
+    PKCS7_free(p7Dec);
+    p7Dec = NULL;
+
+    /* PKCS7_get_detached() reports 0 for anything but SignedData */
+    ExpectIntEQ(PKCS7_get_detached(NULL), 0);
+    ExpectIntEQ(PKCS7_is_detached(NULL), 0);
+    ExpectNotNull(p7Other = PKCS7_new());
+    if (p7Other != NULL) {
+        ((WOLFSSL_PKCS7*)p7Other)->pkcs7.detached = 1;
+    }
+    ExpectIntEQ(PKCS7_type_is_signed(p7Other), 0);
+    ExpectIntEQ(PKCS7_get_detached(p7Other), 0);
+    ExpectIntEQ(PKCS7_is_detached(p7Other), 0);
+    PKCS7_free(p7Other);
+    p7Other = NULL;
+
+    /* tampered attached content is rejected by d2i_PKCS7() */
+    if (der != NULL) {
+        for (i = 0; i + (int)sizeof(content) <= derSz; i++) {
+            if (XMEMCMP(der + i, content, sizeof(content)) == 0) {
+                der[i] ^= 0x01;
+                break;
+            }
+        }
+        ExpectTrue(i + (int)sizeof(content) <= derSz);
+    }
+    p = der;
+    ExpectNull(d2i_PKCS7(NULL, &p, derSz));
+
+    PKCS7_free(p7);
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_PKCS7_Free(raw);
+    if (rngInit)
+        wc_FreeRng(&rng);
+    XFREE(certDer, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(keyDer, NULL, DYNAMIC_TYPE_OPENSSL);
+    sk_X509_free(signerSk);
+    sk_X509_free(extraCerts);
+    X509_STORE_free(store);
+    X509_free(caCert);
+    X509_free(signCert);
+    EVP_PKEY_free(signKey);
+    BIO_free(signBio);
+    BIO_free(certBio);
+    BIO_free(keyBio);
     BIO_free(caBio);
 #endif
     return EXPECT_RESULT();
@@ -1401,6 +1662,10 @@ int test_wolfSSL_PKCS7_SIGNED_new(void)
 
     ExpectNotNull(pkcs7 = PKCS7_SIGNED_new());
     ExpectIntEQ(pkcs7->contentOID, SIGNED_DATA);
+    ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
+    /* Nothing decoded yet, so not a detached signature. */
+    ExpectIntEQ(PKCS7_get_detached(pkcs7), 0);
+    ExpectIntEQ(PKCS7_is_detached(pkcs7), 0);
 
     PKCS7_SIGNED_free(pkcs7);
 #endif
@@ -1621,6 +1886,7 @@ int test_wolfSSL_SMIME_read_PKCS7(void)
     ExpectIntEQ(wolfSSL_BIO_set_fp(bio, smimeTestFile, BIO_CLOSE), SSL_SUCCESS);
     pkcs7 = wolfSSL_SMIME_read_PKCS7(bio, &bcont);
     ExpectNotNull(pkcs7);
+    ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
     ExpectIntEQ(wolfSSL_PKCS7_verify(pkcs7, NULL, NULL, bcont, NULL,
         PKCS7_NOVERIFY), SSL_SUCCESS);
     if (smimeTestFile != XBADFILE) {
@@ -1638,6 +1904,7 @@ int test_wolfSSL_SMIME_read_PKCS7(void)
     ExpectIntEQ(wolfSSL_BIO_set_fp(bio, smimeTestFile, BIO_CLOSE), SSL_SUCCESS);
     pkcs7 = wolfSSL_SMIME_read_PKCS7(bio, &bcont);
     ExpectNotNull(pkcs7);
+    ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
     ExpectIntEQ(wolfSSL_PKCS7_verify(pkcs7, NULL, NULL, bcont, NULL,
         PKCS7_NOVERIFY), SSL_SUCCESS);
     if (smimeTestFile != XBADFILE) {
@@ -1656,6 +1923,7 @@ int test_wolfSSL_SMIME_read_PKCS7(void)
     ExpectIntEQ(wolfSSL_BIO_set_fp(bio, smimeTestFile, BIO_CLOSE), SSL_SUCCESS);
     pkcs7 = wolfSSL_SMIME_read_PKCS7(bio, &bcont);
     ExpectNotNull(pkcs7); /* can read in the unverified smime bundle */
+    ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
     ExpectIntEQ(wolfSSL_PKCS7_verify(pkcs7, NULL, NULL, bcont, NULL,
         PKCS7_NOVERIFY), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     if (smimeTestFile != XBADFILE) {
