@@ -2178,6 +2178,9 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
      * out      The output keying material.
      * returns 0 on success, otherwise failure.
      */
+    /* RFC 5869 sec 2.3: HKDF-Expand outputs at most 255 hash blocks. */
+    #define HKDF_MAX_BLOCKS 255
+
     int wc_HKDF_Expand_ex(int type, const byte* inKey, word32 inKeySz,
                        const byte* info, word32 infoSz, byte* out, word32 outSz,
                        void* heap, int devId)
@@ -2202,9 +2205,9 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
 
         hashSz = (word32)ret;
 
-        /* RFC 5869 states that the length of output keying material in
-         * octets must be L <= 255*HashLen or N = ceil(L/HashLen) */
-        if (outSz/hashSz + ((outSz % hashSz) != 0) > 255)
+        /* RFC 5869 sec 2.3: L <= 255*HashLen, so N = ceil(L/HashLen) is at
+         * most HKDF_MAX_BLOCKS. */
+        if (outSz/hashSz + ((outSz % hashSz) != 0) > HKDF_MAX_BLOCKS)
             return BAD_FUNC_ARG;
 
 #ifdef WOLF_CRYPTO_CB
