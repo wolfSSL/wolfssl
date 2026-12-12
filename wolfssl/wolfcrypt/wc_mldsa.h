@@ -1196,6 +1196,15 @@ WOLFSSL_LOCAL void wc_mldsa_mul_vec_5_avx512(sword32* r, const sword32* a,
     const sword32* b);
 WOLFSSL_LOCAL void wc_mldsa_mul_vec_7_avx512(sword32* r, const sword32* a,
     const sword32* b);
+/* 16-bit NTT modulo 769 for c*s1 and c*s2 when signing. The x2 forms do two
+ * polynomials for the cost of one. */
+WOLFSSL_LOCAL void wc_mldsa_ntt16_avx512(sword16* r, const sword32* a);
+WOLFSSL_LOCAL void wc_mldsa_ntt16_x2_avx512(sword16* rA, const sword32* aA,
+    sword16* rB, const sword32* aB);
+WOLFSSL_LOCAL void wc_mldsa_mul_invntt16_avx512(sword32* r, const sword16* a,
+    const sword16* b);
+WOLFSSL_LOCAL void wc_mldsa_mul_invntt16_x2_avx512(sword32* rA, sword32* rB,
+    const sword16* a, const sword16* bA, const sword16* bB);
 
 WOLFSSL_LOCAL void wc_mldsa_decompose_q88_avx512(const sword32* r, sword32* r0,
     sword32* r1);
