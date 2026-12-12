@@ -242,6 +242,7 @@
 #include <tests/api/test_random.h>
 #include <tests/api/test_wolfentropy.h>
 #include <tests/api/test_wolfevent.h>
+#include <tests/api/test_iotsafe.h>
 #include <tests/api/test_port.h>
 #include <tests/api/test_compress.h>
 #include <tests/api/test_wolfmath.h>
@@ -49605,6 +49606,7 @@ TEST_CASE testCases[] = {
     TEST_RANDOM_DECLS,
     TEST_WOLFENTROPY_DECLS,
     TEST_WOLFEVENT_DECLS,
+    TEST_IOTSAFE_DECLS,
     TEST_PORT_DECLS,
     TEST_COMPRESS_DECLS,
 

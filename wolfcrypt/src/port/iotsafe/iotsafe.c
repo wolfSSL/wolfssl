@@ -187,7 +187,8 @@ static int expect_tok(const char *cmd, int size, const char *tok, char **repl)
         ret = 1;
     }
     while (ret > 0) {
-        ret = csim_read(csim_read_buf, MAXBUF);
+        /* last byte stays zero to terminate the string */
+        ret = csim_read(csim_read_buf, MAXBUF - 1);
 #ifdef DEBUG_IOTSAFE
         if (ret > 0)
             printf("<<< %s\n", csim_read_buf);
@@ -436,20 +437,17 @@ static int expect_csim_response(const char *cmd, word32 size, char **reply)
             payload++;
         }
     }
-    ret -= 2;
-    if (ret >= 4) {
-        endstr = XSTRSTR(payload, "9000\"");
-        if (endstr == NULL) {
-            endstr = XSTRSTR(payload, "\"");
-        }
-        if (endstr) {
-            *endstr = 0;
-            ret = (int)XSTRLEN(payload);
-        }
+    endstr = XSTRSTR(payload, "9000\"");
+    if (endstr == NULL) {
+        endstr = XSTRSTR(payload, "\"");
     }
-    payload[ret] = '\0';
+    /* no closing quote: the response did not fit in the parser buffer */
+    if (endstr == NULL) {
+        return -1;
+    }
+    *endstr = '\0';
     *reply = payload;
-    return ret;
+    return (int)XSTRLEN(payload);
 }
 
 /* Internal initialization function.
@@ -666,13 +664,17 @@ static int iotsafe_parse_public_key(char* resp, int len, ecc_key *key)
         WOLFSSL_MSG("IoT safe Error in rkey response");
         return MISSING_KEY;
     }
-    ktype = search_tlv(rkey + 4, IOTSAFE_TAG_ECC_KEY_FIELD_SZ,
+    ktype = search_tlv(rkey + 4,
+            (int)min(IOTSAFE_TAG_ECC_KEY_FIELD_SZ,
+                     (word32)(resp + len - rkey) - 4),
             IOTSAFE_TAG_ECC_KEY_TYPE);
     if (ktype == NULL) {
         WOLFSSL_MSG("IoT safe Error in ktype response");
         return MISSING_KEY;
     }
-    payload_str = search_tlv(ktype + 4, IOTSAFE_TAG_ECC_KEY_TYPE_SZ,
+    payload_str = search_tlv(ktype + 4,
+            (int)min(IOTSAFE_TAG_ECC_KEY_TYPE_SZ,
+                     (word32)(resp + len - ktype) - 4),
             IOTSAFE_TAG_ECC_KEY_XY);
     if (payload_str == NULL) {
         WOLFSSL_MSG("IoT safe: Error in payload response");
