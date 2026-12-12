@@ -6951,6 +6951,7 @@ int test_wolfSSL_sys_ca_no_side(void)
 #if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT)
     WOLFSSL_STACK* sk = NULL;
 #ifdef HAVE_ECC
+    Signer* first = NULL;
     Signer* s = NULL;
     const byte* der = NULL;
     int derSz = 0;
@@ -7030,20 +7031,21 @@ int test_wolfSSL_sys_ca_no_side(void)
 #if defined(OPENSSL_EXTRA) && defined(WOLFSSL_SIGNER_DER_CERT) && \
     defined(HAVE_ECC)
     /* With the first CA walked limited, the one given out is the other. */
-    test_cm_ca_limit(ctx->cm, 0);
-    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, caEccCertFile, NULL),
-        WOLFSSL_SUCCESS);
-    ExpectNotNull(test_cm_ca_at(ctx->cm, 0));
-    ExpectNotNull(s = test_cm_ca_at(ctx->cm, 1));
-    if (EXPECT_SUCCESS()) {
-        WOLFSSL_ATOMIC_STORE(test_cm_ca_at(ctx->cm, 0)->sysCaNoSides,
-            WOLFSSL_CA_SERVER_SIDE);
+    if (ctx != NULL) {
+        test_cm_ca_limit(ctx->cm, 0);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, caEccCertFile,
+            NULL), WOLFSSL_SUCCESS);
+        ExpectNotNull(first = test_cm_ca_at(ctx->cm, 0));
+        ExpectNotNull(s = test_cm_ca_at(ctx->cm, 1));
+        if ((first != NULL) && (s != NULL)) {
+            WOLFSSL_ATOMIC_STORE(first->sysCaNoSides, WOLFSSL_CA_SERVER_SIDE);
+        }
+        ExpectNotNull(sk = wolfSSL_CertManagerGetCerts(ctx->cm));
     }
-    ExpectNotNull(sk = wolfSSL_CertManagerGetCerts(ctx->cm));
     ExpectIntEQ(wolfSSL_sk_X509_num(sk), 1);
     ExpectNotNull(der = wolfSSL_X509_get_der(wolfSSL_sk_X509_value(sk, 0),
         &derSz));
-    if (EXPECT_SUCCESS()) {
+    if (EXPECT_SUCCESS() && (s != NULL)) {
         ExpectIntEQ(derSz, (int)s->derCert->length);
         ExpectBufEQ(der, s->derCert->buffer, s->derCert->length);
     }
