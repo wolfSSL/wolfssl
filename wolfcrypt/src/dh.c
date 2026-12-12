@@ -1140,6 +1140,7 @@ static int CheckDhLN(word32 modLen, word32 divLen)
 
     return ret;
 }
+#endif /* !WOLFSSL_NO_DH186 */
 
 
 /* Create DH private key
@@ -1156,7 +1157,7 @@ static int CheckDhLN(word32 modLen, word32 divLen)
 static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
                                 word32* privSz)
 {
-    word32 qSz, pSz, cSz;
+    word32 nSz, pSz, cSz;
     int err;
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
     mp_int* tmpQ = NULL;
@@ -1185,19 +1186,11 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
         return WC_KEY_SIZE_E;
     }
 
-    qSz = (word32)mp_unsigned_bin_size(&key->q);
-    pSz = (word32)mp_unsigned_bin_size(&key->p);
-
-    /* verify (L,N) pair bit lengths */
-    /* Trusted primes don't need to be checked. */
-    if (!key->trustedGroup &&
-            CheckDhLN(pSz * WOLFSSL_BIT_SIZE, qSz * WOLFSSL_BIT_SIZE) != 0) {
-        WOLFSSL_MSG("DH param sizes do not match SP 800-56A requirements");
-        return BAD_FUNC_ARG;
-    }
+    /* The key is below q, and 2^N for a much larger N overflows tmpQ. */
+    nSz = min(*privSz, (word32)mp_unsigned_bin_size(&key->q));
 
     /* generate extra 64 bits so that bias from mod function is negligible */
-    cSz = *privSz + (64 / WOLFSSL_BIT_SIZE);
+    cSz = nSz + (64 / WOLFSSL_BIT_SIZE);
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_NO_MALLOC)
     cBuf = (byte*)XMALLOC(cSz, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
     if (cBuf == NULL) {
@@ -1260,7 +1253,7 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
 
     /* tmpQ: M = min(2^N,q) - 1 */
     if (err == MP_OKAY)
-        err = mp_2expt(tmpQ, (int)*privSz * 8);
+        err = mp_2expt(tmpQ, (int)nSz * 8);
 
     if (err == MP_OKAY) {
         if (mp_cmp(tmpQ, &key->q) == MP_GT) {
@@ -1302,7 +1295,27 @@ static int GeneratePrivateDh186(DhKey* key, WC_RNG* rng, byte* priv,
 
     return err;
 }
-#endif /* WOLFSSL_NO_DH186 */
+
+/* Generate the private key with q? Yes for an SP 800-56A (L,N) pair, and when a
+ * short exponent of sz bytes could be above q. */
+static int DhKeyGenNeedsQ(DhKey* key, word32 qSz, word32 sz)
+{
+    int ret = (sz >= qSz);
+
+#ifndef WOLFSSL_NO_DH186
+    if (CheckDhLN((word32)mp_unsigned_bin_size(&key->p) * WOLFSSL_BIT_SIZE,
+            qSz * WOLFSSL_BIT_SIZE) == 0) {
+        ret = 1;
+    }
+#else
+    (void)key;
+#endif
+
+    return ret;
+}
+
+/* Smallest q in bytes to accept with p: N of 160, or 224 from L of 2048. */
+#define DH_MIN_Q_SZ(pSz) (((pSz) >= 256U) ? 28U : 20U)
 #endif /* !WC_NO_RNG */
 
 static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
@@ -1311,6 +1324,7 @@ static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
 #ifndef WC_NO_RNG
     int ret = 0;
     word32 sz = 0;
+    word32 qSz;
 
     /* reject primes below the minimum allowed size */
     if (mp_count_bits(&key->p) < DH_MIN_SIZE) {
@@ -1323,7 +1337,7 @@ static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
     }
     else
 #ifndef WOLFSSL_NO_DH186
-    if (mp_iszero(&key->q) == MP_NO) {
+    if (key->trustedGroup && (mp_iszero(&key->q) == MP_NO)) {
 
         /* q param available, use NIST SP 800-56Ar3, "5.6.1.1.3 Key Pair
          * Generation Using Extra Random Bits" */
@@ -1360,6 +1374,22 @@ static int GeneratePrivateDh(DhKey* key, WC_RNG* rng, byte* priv,
             #else
                 return BAD_FUNC_ARG;
             #endif
+        }
+
+        if (mp_iszero(&key->q) == MP_NO) {
+            qSz = (word32)mp_unsigned_bin_size(&key->q);
+            if (!key->trustedGroup && (qSz <
+                    DH_MIN_Q_SZ((word32)mp_unsigned_bin_size(&key->p)))) {
+                WOLFSSL_MSG("DH q too small for p");
+                return BAD_FUNC_ARG;
+            }
+            if (DhKeyGenNeedsQ(key, qSz, sz)) {
+                /* *privSz bounds the key, so it can't be a weaker size. */
+                if (*privSz < min(sz, qSz)) {
+                    return WC_KEY_SIZE_E;
+                }
+                return GeneratePrivateDh186(key, rng, priv, privSz);
+            }
         }
 
         if (sz > *privSz)
@@ -2387,8 +2417,10 @@ static int wc_DhAgree_Sync(DhKey* key, byte* agree, word32* agreeSz,
         if (ct) {
             int bits;
 
-            /* x is mod q but if q not available, use p (> q). */
-            if (mp_iszero(&key->q) == MP_NO) {
+            /* x is mod q but if q not available, or x was made without it and
+             * is longer, use p (> q). */
+            if ((mp_iszero(&key->q) == MP_NO) &&
+                    (privSz <= (word32)mp_unsigned_bin_size(&key->q))) {
                 bits = mp_count_bits(&key->q);
             }
             else {
@@ -2789,10 +2821,12 @@ static int _DhSetKey(DhKey* key, const byte* p, word32 pSz, const byte* g,
             }
         }
 
-        /* Free p and g from wc_InitDhKey() or an earlier load before
-         * re-init; q is freed below only when a new q is set. */
+        /* Free p, g and q from wc_InitDhKey() or an earlier load before
+         * re-init; an old q does not belong to the new p and g. */
         mp_clear(&key->p);
         mp_clear(&key->g);
+        mp_clear(&key->q);
+        key->trustedGroup = 0;
         if (mp_init(&key->p) != MP_OKAY)
             ret = MP_INIT_E;
     }
@@ -2898,7 +2932,6 @@ static int _DhSetKey(DhKey* key, const byte* p, word32 pSz, const byte* g,
     }
 
     if (ret == 0 && q != NULL) {
-        mp_clear(&key->q);
         if (mp_init(&key->q) != MP_OKAY)
             ret = MP_INIT_E;
     }
