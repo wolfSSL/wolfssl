@@ -241,12 +241,23 @@ static int Tls13HelloAsyncPop(WOLFSSL* ssl, byte* state)
     int x25519 = (ssl->asyncDev != NULL) &&
         (ssl->asyncDev->marker == WOLFSSL_ASYNC_MARKER_X25519);
 #endif
+#ifdef WOLFSSL_HAVE_MLKEM
+    int mlkem = (ssl->asyncDev != NULL) &&
+        (ssl->asyncDev->marker == WOLFSSL_ASYNC_MARKER_MLKEM);
+#endif
     int ret = wolfSSL_AsyncPop(ssl, state);
 
 #ifdef HAVE_CURVE25519
     if (x25519 && (ret == WC_NO_ERR_TRACE(ECC_OUT_OF_RANGE_E))) {
         ret = ECC_PEERKEY_ERROR;
         WOLFSSL_ERROR_VERBOSE(ret);
+    }
+#endif
+#ifdef WOLFSSL_HAVE_MLKEM
+    /* A local ML-KEM failure that completed in the poll. */
+    if (mlkem && (ret < 0) && (ret != WC_NO_ERR_TRACE(WC_PENDING_E)) &&
+            (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E))) {
+        SendAlert(ssl, alert_fatal, internal_error);
     }
 #endif
     return ret;
@@ -8812,10 +8823,10 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         KeyShareEntry* serverKSE = (KeyShareEntry*)extension->data;
         if (serverKSE != NULL &&
             serverKSE->lastRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-    #if defined(WOLFSSL_HAVE_MLKEM)
-            if (WOLFSSL_NAMED_GROUP_IS_PQC_HYBRID(serverKSE->group)) {
-                ret = TLSX_KeyShare_HandlePqcHybridKeyServer(ssl, serverKSE,
-                        serverKSE->ke, serverKSE->keLen);
+    #if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE)
+            if (WOLFSSL_NAMED_GROUP_IS_PQC(serverKSE->group) ||
+                    WOLFSSL_NAMED_GROUP_IS_PQC_HYBRID(serverKSE->group)) {
+                ret = TLSX_KeyShare_Setup(ssl, NULL);
             }
             else
     #endif
@@ -12058,10 +12069,9 @@ static int SendTls13CertificateVerify(WOLFSSL* ssl)
         #endif /* HAVE_FALCON */
         #if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN)
             if (ssl->hsType == DYNAMIC_TYPE_MLDSA) {
-                ret = wc_MlDsaKey_SignCtx((wc_MlDsaKey*)ssl->hsKey, NULL, 0,
-                                          sigOut, &args->sigLen,
-                                          args->sigData, args->sigDataSz,
-                                          ssl->rng);
+                ret = MlDsaSign(ssl, args->sigData, args->sigDataSz,
+                                sigOut, &args->sigLen,
+                                (wc_MlDsaKey*)ssl->hsKey);
                 args->length = args->sigLen;
             }
         #endif /* WOLFSSL_HAVE_MLDSA */
@@ -13648,13 +13658,12 @@ static int DoTls13CertificateVerify(WOLFSSL* ssl, byte* input,
                  (ssl->options.peerSigAlgo == mldsa_65_sa_algo) ||
                  (ssl->options.peerSigAlgo == mldsa_87_sa_algo)) &&
                 (ssl->peerMlDsaKeyPresent)) {
-                int res = 0;
                 WOLFSSL_MSG("Doing ML-DSA peer cert verify");
-                ret = wc_MlDsaKey_VerifyCtx(ssl->peerMlDsaKey, sig, args->sigSz,
-                                            NULL, 0, args->sigData,
-                                            args->sigDataSz, &res);
+                ret = MlDsaVerify(ssl, sig, args->sigSz,
+                                  args->sigData, args->sigDataSz,
+                                  ssl->peerMlDsaKey);
 
-                if ((ret >= 0) && (res == 1)) {
+                if (ret == 0) {
                     /* CLIENT/SERVER: data verified with public key from
                      * certificate. */
                     ssl->options.peerAuthGood = 1;
@@ -13663,9 +13672,8 @@ static int DoTls13CertificateVerify(WOLFSSL* ssl, byte* input,
                             (void**)&ssl->peerMlDsaKey);
                     ssl->peerMlDsaKeyPresent = 0;
                 }
-                else if ((ret >= 0) && (res == 0)) {
+                else if (ret == WC_NO_ERR_TRACE(SIG_VERIFY_E)) {
                     WOLFSSL_MSG("ML-DSA signature verification failed");
-                    ret = SIG_VERIFY_E;
                 }
             }
         #endif /* WOLFSSL_HAVE_MLDSA */
