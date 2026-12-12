@@ -620,6 +620,12 @@ static inline int wc_linuxkm_sg_span_is_mappable(struct scatterlist *sg,
     #define WC_LINUXKM_ECB_COPY_P 0
 #endif
 
+/* Note, when copy_p, km_AesGet() allocates, so callers must call it before
+ * starting a walk -- on kernels that map eagerly at walk init, the walk
+ * returns holding an atomic kmap, and an allocation that blocks while the
+ * mapping is held is unsound.  See the analogous ordering constraint in
+ * km_AesCbcCrypt_blk().
+ */
 static WC_MAYBE_UNUSED int km_AesGet(struct km_AesCtx *ctx, int decrypt_p, int copy_p,
                      u32 req_flags, Aes **aes) {
     Aes *ret;
@@ -997,14 +1003,14 @@ static int km_AesCbcEncrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
-    err = skcipher_walk_virt(&walk, req, false);
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         return err;
     }
 
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
+    err = skcipher_walk_virt(&walk, req, false);
     if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     err = wc_AesSetIV(aes_copy, walk.iv);
@@ -1039,6 +1045,8 @@ out:
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
 
+out_nowalk:
+
     km_AesFree(&aes_copy);
 
     #ifdef WOLFKM_DEBUG_AES
@@ -1061,15 +1069,15 @@ static int km_AesCbcDecrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
-    err = skcipher_walk_virt(&walk, req, false);
-
+    err = km_AesGet(ctx, 1 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
     if (unlikely(err)) {
         return err;
     }
 
-    err = km_AesGet(ctx, 1 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
+    err = skcipher_walk_virt(&walk, req, false);
+
     if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     err = wc_AesSetIV(aes_copy, walk.iv);
@@ -1104,6 +1112,8 @@ out:
 
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
+
+out_nowalk:
 
     km_AesFree(&aes_copy);
 
@@ -1164,17 +1174,17 @@ static int km_AesCfbEncrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
+    if (unlikely(err)) {
+        return err;
+    }
+
     err = skcipher_walk_virt(&walk, req, false);
 
     if (unlikely(err)) {
         pr_err("%s: skcipher_walk_virt failed: %d\n",
                crypto_tfm_alg_driver_name(crypto_skcipher_tfm(tfm)), err);
-        return err;
-    }
-
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
-    if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     err = wc_AesSetIV(aes_copy, walk.iv);
@@ -1214,6 +1224,8 @@ out:
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
 
+out_nowalk:
+
     km_AesFree(&aes_copy);
 
     #ifdef WOLFKM_DEBUG_AES
@@ -1235,17 +1247,17 @@ static int km_AesCfbDecrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
+    err = km_AesGet(ctx, 1 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
+    if (unlikely(err)) {
+        return err;
+    }
+
     err = skcipher_walk_virt(&walk, req, false);
 
     if (unlikely(err)) {
         pr_err("%s: skcipher_walk_virt failed: %d\n",
                crypto_tfm_alg_driver_name(crypto_skcipher_tfm(tfm)), err);
-        return err;
-    }
-
-    err = km_AesGet(ctx, 1 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
-    if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     err = wc_AesSetIV(aes_copy, walk.iv);
@@ -1285,6 +1297,8 @@ out:
 
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
+
+out_nowalk:
 
     km_AesFree(&aes_copy);
 
@@ -1542,6 +1556,51 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
         scatterwalk_map_and_copy(authTag, req->src,
                                  req->assoclen + req->cryptlen - tfm->authsize,
                                  tfm->authsize, 0);
+    }
+
+    /* Allocate the context copy, and let wc_AesGcmInit() allocate its stream
+     * state, before starting the walk -- on kernels that map eagerly at walk
+     * init, the walk returns holding an atomic kmap, and an allocation that
+     * blocks while the mapping is held is unsound.  The aead alignmask is 0,
+     * so the walk would hand back walk.iv == req->iv anyway -- use the
+     * request IV directly.
+     */
+    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, req->base.flags, &aes_copy);
+    if (unlikely(err)) {
+        return err;
+    }
+
+#ifdef LINUXKM_LKCAPI_REGISTER_AESGCM_RFC4106
+    if (rfc4106_p) {
+        byte rfc4106_iv[12];
+
+        if (unlikely(assoclen != 16 && assoclen != 20)) {
+            err = -EINVAL;
+            goto out_nowalk;
+        }
+        assoclen -= 8;
+
+        XMEMCPY(rfc4106_iv, ctx->rfc4106_nonce, 4);
+        XMEMCPY(rfc4106_iv + 4, req->iv, 8);
+        err = wc_AesGcmInit(aes_copy, NULL /*key*/, 0 /*keylen*/, rfc4106_iv,
+                            GCM_NONCE_MID_SZ);
+    }
+    else
+#else
+    (void)rfc4106_p;
+#endif /* LINUXKM_LKCAPI_REGISTER_AESGCM_RFC4106 */
+    {
+        err = wc_AesGcmInit(aes_copy, NULL /*key*/, 0 /*keylen*/, req->iv,
+                            GCM_NONCE_MID_SZ);
+    }
+    if (unlikely(err)) {
+        pr_err("%s: wc_AesGcmInit failed: %d\n",
+               crypto_tfm_alg_driver_name(crypto_aead_tfm(tfm)), err);
+        err = -EINVAL;
+        goto out_nowalk;
+    }
+
+    if (decrypt_p) {
         err = skcipher_walk_aead_decrypt(&walk, req, WC_LINUXKM_GCM_WALK_ATOMIC);
     }
     else {
@@ -1553,42 +1612,7 @@ static int AesGcmCrypt_1(struct aead_request *req, int decrypt_p, int rfc4106_p)
                crypto_tfm_alg_driver_name(crypto_aead_tfm(tfm)),
                decrypt_p ? "skcipher_walk_aead_decrypt" : "skcipher_walk_aead_encrypt",
                err);
-        return err;
-    }
-
-    err = km_AesGet(ctx, decrypt_p, 1 /* copy_p */, req->base.flags, &aes_copy);
-    if (unlikely(err)) {
-        goto out;
-    }
-
-#ifdef LINUXKM_LKCAPI_REGISTER_AESGCM_RFC4106
-    if (rfc4106_p) {
-        byte rfc4106_iv[12];
-
-        if (unlikely(assoclen != 16 && assoclen != 20)) {
-            err = -EINVAL;
-            goto out;
-        }
-        assoclen -= 8;
-
-        XMEMCPY(rfc4106_iv, ctx->rfc4106_nonce, 4);
-        XMEMCPY(rfc4106_iv + 4, walk.iv, 8);
-        err = wc_AesGcmInit(aes_copy, NULL /*key*/, 0 /*keylen*/, rfc4106_iv,
-                            GCM_NONCE_MID_SZ);
-    }
-    else
-#else
-    (void)rfc4106_p;
-#endif /* LINUXKM_LKCAPI_REGISTER_AESGCM_RFC4106 */
-    {
-        err = wc_AesGcmInit(aes_copy, NULL /*key*/, 0 /*keylen*/, walk.iv,
-                            GCM_NONCE_MID_SZ);
-    }
-    if (unlikely(err)) {
-        pr_err("%s: wc_AesGcmInit failed: %d\n",
-               crypto_tfm_alg_driver_name(crypto_aead_tfm(tfm)), err);
-        err = -EINVAL;
-        goto out;
+        goto out_nowalk;
     }
 
     if (req->src->length >= assoclen && req->src->length) {
@@ -1742,6 +1766,8 @@ out:
 
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
+
+out_nowalk:
 
     km_AesFree(&aes_copy);
 
@@ -3264,17 +3290,17 @@ static int km_AesCtrEncrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
+    if (unlikely(err)) {
+        return err;
+    }
+
     err = skcipher_walk_virt(&walk, req, false);
 
     if (unlikely(err)) {
         pr_err("%s: skcipher_walk_virt failed: %d\n",
                crypto_tfm_alg_driver_name(crypto_skcipher_tfm(tfm)), err);
-        return err;
-    }
-
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
-    if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     err = wc_AesSetIV(aes_copy, walk.iv);
@@ -3314,6 +3340,8 @@ out:
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
 
+out_nowalk:
+
     km_AesFree(&aes_copy);
 
     #ifdef WOLFKM_DEBUG_AES
@@ -3335,18 +3363,18 @@ static int km_AesCtrDecrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
+    /* CTR uses the same schedule for encrypt and decrypt. */
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
+    if (unlikely(err)) {
+        return err;
+    }
+
     err = skcipher_walk_virt(&walk, req, false);
 
     if (unlikely(err)) {
         pr_err("%s: skcipher_walk_virt failed: %d\n",
                crypto_tfm_alg_driver_name(crypto_skcipher_tfm(tfm)), err);
-        return err;
-    }
-
-    /* CTR uses the same schedule for encrypt and decrypt. */
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
-    if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     err = wc_AesSetIV(aes_copy, walk.iv);
@@ -3387,6 +3415,8 @@ out:
 
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
+
+out_nowalk:
 
     km_AesFree(&aes_copy);
 
@@ -3444,17 +3474,17 @@ static int km_AesOfbEncrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
+    if (unlikely(err)) {
+        return err;
+    }
+
     err = skcipher_walk_virt(&walk, req, false);
 
     if (unlikely(err)) {
         pr_err("%s: skcipher_walk_virt failed: %d\n",
                crypto_tfm_alg_driver_name(crypto_skcipher_tfm(tfm)), err);
-        return err;
-    }
-
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
-    if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     err = wc_AesSetIV(aes_copy, walk.iv);
@@ -3494,6 +3524,8 @@ out:
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
 
+out_nowalk:
+
     km_AesFree(&aes_copy);
 
     #ifdef WOLFKM_DEBUG_AES
@@ -3515,18 +3547,18 @@ static int km_AesOfbDecrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
+    /* OFB uses the same schedule for encrypt and decrypt. */
+    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
+    if (unlikely(err)) {
+        return err;
+    }
+
     err = skcipher_walk_virt(&walk, req, false);
 
     if (unlikely(err)) {
         pr_err("%s: skcipher_walk_virt failed: %d\n",
                crypto_tfm_alg_driver_name(crypto_skcipher_tfm(tfm)), err);
-        return err;
-    }
-
-    /* OFB uses the same schedule for encrypt and decrypt. */
-    err = km_AesGet(ctx, 0 /* decrypt_p */, 1 /* copy_p */, req->base.flags, &aes_copy);
-    if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     err = wc_AesSetIV(aes_copy, walk.iv);
@@ -3566,6 +3598,8 @@ out:
 
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
+
+out_nowalk:
 
     km_AesFree(&aes_copy);
 
@@ -3624,16 +3658,16 @@ static int km_AesEcbEncrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
-    err = skcipher_walk_virt(&walk, req, false);
-
+    err = km_AesGet(ctx, 0 /* decrypt_p */, WC_LINUXKM_ECB_COPY_P /* copy_p */,
+                    req->base.flags, &aes);
     if (unlikely(err)) {
         return err;
     }
 
-    err = km_AesGet(ctx, 0 /* decrypt_p */, WC_LINUXKM_ECB_COPY_P /* copy_p */,
-                    req->base.flags, &aes);
+    err = skcipher_walk_virt(&walk, req, false);
+
     if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     while ((nbytes = walk.nbytes) != 0) {
@@ -3655,6 +3689,8 @@ out:
 
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
+
+out_nowalk:
 
 #if WC_LINUXKM_ECB_COPY_P
     km_AesFree(&aes);
@@ -3680,16 +3716,16 @@ static int km_AesEcbDecrypt(struct skcipher_request *req)
     tfm = crypto_skcipher_reqtfm(req);
     ctx = crypto_skcipher_ctx(tfm);
 
-    err = skcipher_walk_virt(&walk, req, false);
-
+    err = km_AesGet(ctx, 1 /* decrypt_p */, WC_LINUXKM_ECB_COPY_P /* copy_p */,
+                    req->base.flags, &aes);
     if (unlikely(err)) {
         return err;
     }
 
-    err = km_AesGet(ctx, 1 /* decrypt_p */, WC_LINUXKM_ECB_COPY_P /* copy_p */,
-                    req->base.flags, &aes);
+    err = skcipher_walk_virt(&walk, req, false);
+
     if (unlikely(err)) {
-        goto out;
+        goto out_nowalk;
     }
 
     while ((nbytes = walk.nbytes) != 0) {
@@ -3711,6 +3747,8 @@ out:
 
     if (err && walk.nbytes)
         (void)skcipher_walk_done(&walk, err);
+
+out_nowalk:
 
 #if WC_LINUXKM_ECB_COPY_P
     km_AesFree(&aes);
