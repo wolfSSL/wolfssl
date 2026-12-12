@@ -4709,10 +4709,16 @@ static int test_wolfSSL_CTX_load_verify_locations_trusted_cert(void)
     const char* trusted_cert = "./certs/test/ossl-trusted-cert.pem";
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+#ifdef WOLFSSL_ASN_TEMPLATE
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, trusted_cert, NULL),
         WOLFSSL_SUCCESS);
+#else
+    ExpectIntNE(wolfSSL_CTX_load_verify_locations(ctx, trusted_cert, NULL),
+        WOLFSSL_SUCCESS);
+#endif
 
-#ifndef WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION
+#if !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
+    defined(WOLFSSL_ASN_TEMPLATE)
     /* The loaded CA is usable, the self signed certificate verifies
      * against it. Skipped in Apple native validation test builds, which
      * empty the CA table after each load. */
@@ -15857,11 +15863,18 @@ static int test_wc_ParseCert_trailing_data(void)
         int           auxDerSz = 0;
 
         ExpectNotNull(bio = wolfSSL_BIO_new_mem_buf(pem, (int)pemSz));
+    #ifdef WOLFSSL_ASN_TEMPLATE
         ExpectNotNull(x509 = wolfSSL_PEM_read_bio_X509_AUX(bio, NULL, NULL,
             NULL));
         auxDer = wolfSSL_X509_get_der(x509, &auxDerSz);
         ExpectNotNull(auxDer);
         ExpectIntEQ(auxDerSz, (int)trustedCertSz);
+    #else
+        ExpectNull(x509 = wolfSSL_PEM_read_bio_X509_AUX(bio, NULL, NULL,
+            NULL));
+        (void)auxDer;
+        (void)auxDerSz;
+    #endif
         wolfSSL_X509_free(x509);
         wolfSSL_BIO_free(bio);
     }

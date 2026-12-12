@@ -6804,6 +6804,22 @@ WOLFSSL_X509* wolfSSL_X509_load_certificate_file(const char* fname, int format)
 }
 #endif /* !NO_FILESYSTEM */
 
+#ifdef WOLFSSL_PEM_TO_DER
+/* The X509 keeps only the certificate, so refuse one whose trust data
+ * excludes TLS use rather than drop the restriction. */
+static int x509_check_trusted_cert_aux(const DerBuffer* der)
+{
+    word32 idx = 0;
+    int certLen;
+
+    if (GetSequence(der->buffer, &idx, &certLen, der->length) < 0) {
+        return ASN_PARSE_E;
+    }
+    return wc_local_CheckTrustedCertAux(der->buffer, idx + (word32)certLen,
+        der->length, der->heap);
+}
+#endif
+
 static WOLFSSL_X509* loadX509orX509REQFromBuffer(
     const unsigned char* buf, int sz, int format, int type,
     wc_pem_password_cb *cb, void *u)
@@ -6825,6 +6841,9 @@ static WOLFSSL_X509* loadX509orX509REQFromBuffer(
 
     #ifdef WOLFSSL_PEM_TO_DER
         ret = PemToDer(buf, sz, type, &der, NULL, &info, NULL);
+        if ((ret == 0) && (type == TRUSTED_CERT_TYPE)) {
+            ret = x509_check_trusted_cert_aux(der);
+        }
         if (ret != 0) {
             FreeDer(&der);
         }

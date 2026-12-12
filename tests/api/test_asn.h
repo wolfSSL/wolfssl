@@ -52,6 +52,7 @@ int test_wc_FreeDer_wipes_pkcs8_tail(void);
 int test_ParseCert_pkcs9_not_email(void);
 int test_ParseCert_pilot_name_attrs(void);
 int test_ParseCert_name_oid_extra_arc(void);
+int test_wc_PemToDer_trusted_cert_aux(void);
 int test_ParseCert_validity_length_overrun(void);
 int test_DecodeCertPolicy_tooMany(void);
 int test_ParseCert_SM3wSM2_short_pubkey(void);
@@ -121,6 +122,7 @@ int test_wc_SignCert_hash_devId(void);
     TEST_DECL_GROUP("asn", test_ParseCert_pkcs9_not_email), \
     TEST_DECL_GROUP("asn", test_ParseCert_pilot_name_attrs), \
     TEST_DECL_GROUP("asn", test_ParseCert_name_oid_extra_arc), \
+    TEST_DECL_GROUP("asn", test_wc_PemToDer_trusted_cert_aux), \
     TEST_DECL_GROUP("asn", test_ParseCert_validity_length_overrun), \
     TEST_DECL_GROUP("asn", test_DecodeCertPolicy_tooMany),          \
     TEST_DECL_GROUP("asn", test_ParseCert_SM3wSM2_short_pubkey),    \
