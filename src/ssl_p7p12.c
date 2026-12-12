@@ -921,8 +921,8 @@ int wolfSSL_PKCS7_verify(PKCS7* pkcs7, WOLFSSL_STACK* certs,
     int retVal = WOLFSSL_FAILURE;
     unsigned char* mem = NULL;
     unsigned char* inBuf = NULL;
-    unsigned char emptyContent[1];
-    int memSz = 0;
+    int memSz   = 0;
+    int emptyIn = 0;
     WOLFSSL_PKCS7* p7 = (WOLFSSL_PKCS7*)pkcs7;
     int contTypeLen;
     WOLFSSL_X509* signer = NULL;
@@ -951,11 +951,13 @@ int wolfSSL_PKCS7_verify(PKCS7* pkcs7, WOLFSSL_STACK* certs,
             mem = inBuf;
         }
 
-        /* Empty content was still supplied: keep it non-NULL so wolfCrypt
-         * does not treat it as absent. */
+        /* wolfCrypt takes content of size 0 as a NULL pointer, the same as
+         * no content. Note that empty content was supplied, to check it
+         * against any embedded content after the verify. */
         if (mem == NULL || memSz == 0) {
-            mem = emptyContent;
-            memSz = 0;
+            mem     = NULL;
+            memSz   = 0;
+            emptyIn = 1;
         }
 
         p7->pkcs7.content = mem;
@@ -973,6 +975,11 @@ int wolfSSL_PKCS7_verify(PKCS7* pkcs7, WOLFSSL_STACK* certs,
     ret = wc_PKCS7_VerifySignedData(&p7->pkcs7, p7->data, p7->len);
     if (ret != 0)
         goto cleanup;
+
+    if (emptyIn && p7->pkcs7.contentSz != 0) {
+        WOLFSSL_MSG("PKCS7 embedded content does not match empty content");
+        goto cleanup;
+    }
 
     /* Reject a degenerate (certs-only) PKCS#7 with no verified signer. Such an
      * object has empty signerInfos, so wc_PKCS7_VerifySignedData() succeeds
