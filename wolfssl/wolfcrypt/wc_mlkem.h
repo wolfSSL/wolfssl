@@ -477,6 +477,9 @@ struct MlKemKey {
     sword16* a;
 #endif
 #endif
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    byte fipsNotApproved; /* set by a non-approved service on this object */
+#endif
 };
 
 #ifndef WC_MLKEMKEY_TYPE_DEFINED

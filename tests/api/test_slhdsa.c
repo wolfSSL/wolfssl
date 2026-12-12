@@ -678,7 +678,7 @@ int test_wc_slhdsa_make_key(void)
         ExpectBufEQ(key.sk, sk_seed, n);
         ExpectBufEQ(key.sk + n, sk_prf, n);
         ExpectBufEQ(key.sk + 2 * n, pk_seed, n);
-        ExpectIntEQ(wc_SlhDsaKey_CheckKey(&key), 0);
+        ExpectIntEQ(wc_SlhDsaKey_CheckKey(&key), MARKED_OK);
 
         /* Reordered in-key aliases must all be read before any write. */
         ExpectIntEQ(wc_SlhDsaKey_MakeKeyWithRandom(&key, key.sk + n, n,
@@ -686,7 +686,7 @@ int test_wc_slhdsa_make_key(void)
         ExpectBufEQ(key.sk, sk_prf, n);
         ExpectBufEQ(key.sk + n, pk_seed, n);
         ExpectBufEQ(key.sk + 2 * n, sk_seed, n);
-        ExpectIntEQ(wc_SlhDsaKey_CheckKey(&key), 0);
+        ExpectIntEQ(wc_SlhDsaKey_CheckKey(&key), MARKED_OK);
         wc_SlhDsaKey_Free(&key);
     }
 #endif
@@ -1344,7 +1344,9 @@ int test_wc_slhdsa_sign_hash(void)
             hash, TEST_SLHDSA_PH_SZ, TEST_SLHDSA_PH, sig, &sigLen, addRnd),
             SEED_OK);
         ExpectIntEQ(wc_SlhDsaKey_VerifyHash(&key, ctx, sizeof(ctx), hash,
-            TEST_SLHDSA_PH_SZ, TEST_SLHDSA_PH, sig, sigLen), 0);
+            TEST_SLHDSA_PH_SZ, TEST_SLHDSA_PH, sig, sigLen), MARKED_OK);
+        /* A new key clears the mark the caller's addRnd set. */
+        ExpectIntEQ(wc_SlhDsaKey_MakeKey(&key, &rng), 0);
     }
 
 #ifdef WOLFSSL_SHA512
@@ -1472,7 +1474,9 @@ int test_wc_slhdsa_sign_msg(void)
     ExpectIntEQ(wc_SlhDsaKey_SignMsgWithRandom(&key, mprime, sizeof(mprime),
         sig, &sigLen, addRnd), SEED_OK);
     ExpectIntEQ(wc_SlhDsaKey_VerifyMsg(&key, mprime, sizeof(mprime), sig,
-        sigLen), 0);
+        sigLen), MARKED_OK);
+    /* A new key clears the mark the caller's addRnd set. */
+    ExpectIntEQ(wc_SlhDsaKey_MakeKey(&key, &rng), 0);
 
     /* VerifyMsg NULL-arg checks. */
     ExpectIntEQ(wc_SlhDsaKey_VerifyMsg(NULL, mprime, sizeof(mprime), sig,
@@ -1596,18 +1600,18 @@ int test_wc_slhdsa_sign_addrnd(void)
      * must be identical. */
     sigExtLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignDeterministic(&key, ctx, (byte)sizeof(ctx),
-        msg, (word32)sizeof(msg) - 1, sigExt, &sigExtLen), 0);
+        msg, (word32)sizeof(msg) - 1, sigExt, &sigExtLen), MARKED_OK);
     sigIntLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignMsgDeterministic(&key, mprime, idx, sigInt,
-        &sigIntLen), 0);
+        &sigIntLen), MARKED_OK);
     ExpectIntEQ(sigIntLen, sigExtLen);
     ExpectBufEQ(sigInt, sigExt, sigExtLen);
 
     /* Both must verify through their own interface. */
     ExpectIntEQ(wc_SlhDsaKey_Verify(&key, ctx, (byte)sizeof(ctx), msg,
-        (word32)sizeof(msg) - 1, sigExt, sigExtLen), 0);
+        (word32)sizeof(msg) - 1, sigExt, sigExtLen), MARKED_OK);
     ExpectIntEQ(wc_SlhDsaKey_VerifyMsg(&key, mprime, idx, sigInt, sigIntLen),
-        0);
+        MARKED_OK);
 
     /* A different addRnd must change the signature. This is what proves the
      * value is honoured rather than replaced with fresh randomness. */
@@ -1617,7 +1621,7 @@ int test_wc_slhdsa_sign_addrnd(void)
     ExpectIntEQ(sigIntLen, sigExtLen);
     ExpectIntNE(XMEMCMP(sigInt, sigExt, sigExtLen), 0);
     ExpectIntEQ(wc_SlhDsaKey_Verify(&key, ctx, (byte)sizeof(ctx), msg,
-        (word32)sizeof(msg) - 1, sigInt, sigIntLen), 0);
+        (word32)sizeof(msg) - 1, sigInt, sigIntLen), MARKED_OK);
 
     /* The same explicit addRnd on the internal interface reproduces it. */
     sigExtLen = WC_SLHDSA_MAX_SIG_LEN;

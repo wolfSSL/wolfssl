@@ -680,6 +680,9 @@ struct ecc_key {
     byte    dhuk_is_ccb;
 #endif
 #endif
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    byte fipsNotApproved; /* set by a non-approved service on this object */
+#endif
 };
 
 #ifndef WOLFSSL_ECC_BLIND_K

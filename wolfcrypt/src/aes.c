@@ -187,6 +187,17 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
     #define WC_AES_GCM_WIPE_H(aes) WC_DO_NOTHING
 #endif
 
+/* A plain AES key drops the GCM key. Only streaming builds can refuse GCM
+ * without one, so only they wipe H. */
+#ifdef WOLFSSL_AESGCM_STREAM
+    #define WC_AES_GCM_DROP_KEY(aes) do { \
+            WC_AES_GCM_UNKEY(aes); \
+            WC_AES_GCM_WIPE_H(aes); \
+        } while (0)
+#else
+    #define WC_AES_GCM_DROP_KEY(aes) WC_DO_NOTHING
+#endif
+
 #if defined(__aarch64__) && defined(WOLFSSL_ARMASM)
     #define WC_AES_ARM64_SVR_BEGIN() SAVE_VECTOR_REGISTERS(return _svr_ret;)
     #define WC_AES_ARM64_SVR_END()   RESTORE_VECTOR_REGISTERS()
@@ -5430,6 +5441,7 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
         }
     #endif
 
+        WC_AES_GCM_DROP_KEY(aes);
         return AesSetKey(aes, userKey, keylen, iv, dir);
     }
 
@@ -5563,6 +5575,7 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
         }
     #endif
 
+        WC_AES_GCM_DROP_KEY(aes);
         return AesSetKey(aes, userKey, keylen, iv, dir);
     }
 
@@ -5975,6 +5988,7 @@ static void AesSetKey_C(Aes* aes, const byte* key, word32 keySz, int dir)
             return BAD_FUNC_ARG;
 
         aes->keyInstalled = 0;
+        WC_AES_GCM_DROP_KEY(aes);
         ret = AesSetKeyLocal_body(aes, userKey, keylen, iv, dir, checkKeyLen,
             &devOwned);
         if (ret == 0) {
@@ -12220,6 +12234,19 @@ static int AES_GCM_encrypt_ASM(Aes* aes, byte* out, const byte* in,
 #endif
 #endif /* WOLFSSL_RISCV_ASM */
 
+/* One-shot GCM needs the key schedule and the H from wc_AesGcmSetKey(). */
+static int AesGcmKeyReady(const Aes* aes)
+{
+    if (!WC_AES_KEY_IS_SET(aes))
+        return 0;
+#if defined(WOLFSSL_AESGCM_STREAM) && !defined(WOLF_CRYPTO_CB_ONLY_AES)
+    if (!aes->gcmKeySet)
+        return 0;
+#endif
+    (void)aes;
+    return 1;
+}
+
 /* Software AES - GCM Encrypt */
 int wc_AesGcmEncrypt(Aes* aes, byte* out, const byte* in, word32 sz,
                    const byte* iv, word32 ivSz,
@@ -12268,7 +12295,7 @@ int wc_AesGcmEncrypt(Aes* aes, byte* out, const byte* in, word32 sz,
 #endif
 
     /* Software/HW key schedule (and hash subkey H) required from here on. */
-    if (!WC_AES_KEY_IS_SET(aes)) {
+    if (!AesGcmKeyReady(aes)) {
         WOLFSSL_MSG("AES key not set");
         return MISSING_KEY;
     }
@@ -13197,7 +13224,7 @@ int wc_AesGcmDecrypt(Aes* aes, byte* out, const byte* in, word32 sz,
 #endif
 
     /* Software/HW key schedule (and hash subkey H) required from here on. */
-    if (!WC_AES_KEY_IS_SET(aes)) {
+    if (!AesGcmKeyReady(aes)) {
         WOLFSSL_MSG("AES key not set");
         return MISSING_KEY;
     }

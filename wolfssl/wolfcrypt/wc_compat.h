@@ -90,6 +90,19 @@
     #endif
 
     #ifdef WOLFSSL_AESGCM_STREAM
+    /* A step the module completed but reports as not approved: note it and
+     * go on, so the indicator reaches the caller with the output. */
+    static WC_INLINE int wc_AesGcm_compat_shim_step(int ret, int* notApproved)
+    {
+    #ifdef WC_HAVE_FIPS_INDICATOR
+        if (ret == WC_FIPS_NOT_APPROVED) {
+            *notApproved = 1;
+            ret = 0;
+        }
+    #endif
+        (void)notApproved;
+        return ret;
+    }
 
     static WC_INLINE int wc_AesGcmEncrypt_compat_shim(Aes* aes, byte* out, const byte* in, word32 sz,
                        const byte* iv, word32 ivSz,
@@ -97,17 +110,23 @@
                        const byte* authIn, word32 authInSz)
     {
         int ret;
+        int notApproved = 0;
 
     #if FIPS_VERSION3_EQ(6,0,0)
         /* FIPS v6 doesn't robustly validate authTagSz in wc_AesGcmEncryptFinal(). */
         if (authTagSz < WOLFSSL_MIN_AUTH_TAG_SZ)
             return BAD_FUNC_ARG;
     #endif
-        ret = wc_AesGcmInit(aes, NULL /* key */, 0 /* len */, iv, ivSz);
-        if (ret == 0)
-            ret = wc_AesGcmEncryptUpdate(aes, out, in, sz, authIn, authInSz);
-        if (ret == 0)
-            ret = wc_AesGcmEncryptFinal(aes, authTag, authTagSz);
+        ret = wc_AesGcm_compat_shim_step(wc_AesGcmInit(aes, NULL /* key */,
+            0 /* len */, iv, ivSz), &notApproved);
+        if (ret == 0) {
+            ret = wc_AesGcm_compat_shim_step(wc_AesGcmEncryptUpdate(aes, out,
+                in, sz, authIn, authInSz), &notApproved);
+        }
+        if (ret == 0) {
+            ret = wc_AesGcm_compat_shim_step(wc_AesGcmEncryptFinal(aes,
+                authTag, authTagSz), &notApproved);
+        }
         if ((ret != 0) && (ret != WC_NO_ERR_TRACE(WC_PENDING_E))) {
             /* Match the native one-shot's failure contract: no ciphertext and no
              * tag escape a failed operation, whichever stage failed.  On the
@@ -121,6 +140,10 @@
                              ? WC_AES_BLOCK_SIZE
                              : authTagSz);
         }
+    #ifdef WC_HAVE_FIPS_INDICATOR
+        if ((ret == 0) && (notApproved != 0))
+            ret = WC_FIPS_NOT_APPROVED;
+    #endif
         return ret;
     }
 

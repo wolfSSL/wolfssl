@@ -537,6 +537,9 @@ int wc_MlKemKey_Init(MlKemKey* key, int type, void* heap, int devId)
         /* A zeroed object reads as WC_ML_KEM_512, so record the difference
          * here rather than inferring it from the type. */
         key->flags = (type == WC_ML_KEM_TYPE_UNSET) ? 0 : MLKEM_FLAG_TYPE_SET;
+    #if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+        key->fipsNotApproved = 0;
+    #endif
     #ifdef WC_MLKEM_NONBLOCK
         key->nb = NULL;
     #endif
