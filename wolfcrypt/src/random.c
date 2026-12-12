@@ -9043,6 +9043,12 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed,
         return BAD_FUNC_ARG;
     }
 
+    /* SP 800-90A Rev. 1 sec 9.1 step 3 */
+    if ((persoString == NULL && persoStringSz > 0) ||
+        persoStringSz > WC_DRBG_SHA512_MAX_PERSO_SZ) {
+        return BAD_FUNC_ARG;
+    }
+
     if (outputSz != RNG_HEALTH_TEST_CHECK_SIZE_SHA512) {
         return BAD_FUNC_ARG;
     }

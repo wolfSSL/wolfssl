@@ -226,6 +226,10 @@
 
 #ifdef WOLFSSL_DRBG_SHA512
     #define DRBG_SHA512_SEED_LEN (888/8)  /* 111 bytes per SP 800-90A Table 2 */
+
+    /* Personalization string maximum in bytes; SP 800-90A Rev. 1 sec 10.1
+     * Table 2 allows up to 2^35 bits. */
+    #define WC_DRBG_SHA512_MAX_PERSO_SZ 0x7FFFFFFFU
 #endif
 
 

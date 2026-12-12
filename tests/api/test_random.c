@@ -1346,6 +1346,17 @@ int test_wc_RNG_HealthTest_SHA512_Ext(void)
         NULL, 0, HEAP_HINT, INVALID_DEVID),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
+    /* Personalization string: NULL with a length, and over the maximum. */
+    ExpectIntEQ(wc_RNG_HealthTest_SHA512_ex(0, NULL, 0, NULL, sizeof(perso),
+        entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0,
+        output, sizeof(output), HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_RNG_HealthTest_SHA512_ex(0, NULL, 0,
+        perso, WC_DRBG_SHA512_MAX_PERSO_SZ + 1,
+        entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0,
+        output, sizeof(output), HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
     /* Isolate the "XSz > 0" half of each "X != NULL && XSz > 0" leaf, same
      * reasoning as the SHA-256 case above: Hash512_df's inC (perso) and
      * Hash512_DRBG_Generate's additional-input leaf via
