@@ -464,6 +464,12 @@ int ecc_blind_k_rng(ecc_key* key, WC_RNG* rng)
     }
     if (ret == 0) {
         ret = mp_rand(key->kb, ECC_BLIND_K_DIGITS(key), rng);
+    #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR)
+        /* A non-approved indication is a success for a blinding draw
+         * (see RsaFunctionPrivate()). */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+    #endif
         if (ret == 0) {
             ret = mp_grow(key->k, ECC_BLIND_K_DIGITS(key));
         }
