@@ -12885,9 +12885,10 @@ static int _ecc_import_private_key_ex(const byte* priv, word32 privSz,
     /* A CAAM black key carries its MAC after the scalar. */
     maxSz += WC_CAAM_MAC_SZ;
 #endif
-    /* RFC 5915 sec 3: the private key is ceiling(log2(n)/8) octets. A
-     * rejected scalar was never read, so an imported public key stays. */
+    /* RFC 5915 sec 3: the private key is ceiling(log2(n)/8) octets. On
+     * rejection wipe any old scalar and keep an imported public key. */
     if ((privSz == 0) || (privSz > maxSz)) {
+        ecc_forcezero_k(key);
         key->type = (pub != NULL) ? ECC_PUBLICKEY : 0;
         return BAD_FUNC_ARG;
     }

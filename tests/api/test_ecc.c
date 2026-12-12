@@ -2139,6 +2139,15 @@ int test_wc_ecc_import_private_key(void)
     ExpectIntEQ(wc_ecc_import_private_key(privKey, privKeySz + 1, x963Key,
         x963KeySz, &keyImp), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(keyImp.type, ECC_PUBLICKEY);
+
+    /* The rejection also wipes the scalar of a key that held one. */
+    ExpectIntEQ(wc_ecc_export_private_only(&key, privKey, &privKeySz), 0);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(privKey, privKeySz, NULL, 0,
+        &keyImp, key.dp->id), 0);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(privKey, privKeySz + 1, NULL, 0,
+        &keyImp, key.dp->id), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(keyImp.type, 0);
+    ExpectIntEQ(mp_iszero(ecc_get_k_raw(&keyImp)), MP_YES);
 #endif
     PRIVATE_KEY_LOCK();
 
