@@ -463,7 +463,12 @@
     #define NO_WOLFSSL_ESP32_CRYPT_RSA_PRI
 #endif /* CONFIG_IDF_TARGET Check */
 
+/* The ESP32-C3 DTLS client sketch is past the 1280 KB application
+ * partition when debug traces are in the image. This board builds
+ * without those traces. */
+#if !defined(CONFIG_IDF_TARGET_ESP32C3) && !defined(ARDUINO_ESP32C3_DEV)
 #define DEBUG_WOLFSSL
+#endif
 /* Debug options:
 
 #define ESP_VERIFY_MEMBLOCK

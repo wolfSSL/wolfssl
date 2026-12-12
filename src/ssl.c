@@ -6581,6 +6581,12 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
 #ifndef NO_CERTS
         /* Trust for the previous peer must not carry into the next. */
         SslWaivedCAsFree(ssl);
+#ifdef WOLFSSL_CHAIN_CA_DATES
+        /* A failed handshake can leave renewed dates here. A later
+         * resumption has no Certificate message to drop them, and
+         * Finished would store them. */
+        wolfssl_local_FreeChainCADates(ssl);
+#endif
 #endif
 
         if (!keepResults) {
