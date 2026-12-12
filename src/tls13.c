@@ -10524,22 +10524,19 @@ static word32 AddCertExt(WOLFSSL* ssl, byte* cert, word32 len, word16 extSz,
             return i;
     }
     copySz = len + extSz - idx - i;
+    /* Put out as much of the extensions' data as will fit in fragment. */
+    if (copySz > fragSz - i)
+        copySz = fragSz - i;
 
     if (extSz == OPAQUE16_LEN) {
-        if (copySz <= fragSz) {
-            /* Empty extension */
-            output[i++] = 0;
-            output[i++] = 0;
-        }
+        /* Empty extension, may be split across fragments like any other. */
+        XMEMSET(output + i, 0, copySz);
     }
     else {
         byte* certExts = ssl->buffers.certExts[extIdx]->buffer + idx + i - len;
-        /* Put out as much of the extensions' data as will fit in fragment. */
-        if (copySz > fragSz - i)
-            copySz = fragSz - i;
         XMEMCPY(output + i, certExts, copySz);
-        i += copySz;
     }
+    i += copySz;
 
     return i;
 }
