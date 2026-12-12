@@ -447,6 +447,7 @@ int wc_MakeEccsiKey(EccsiKey* key, WC_RNG* rng)
 
     if (err == 0) {
         key->idHashSz = 0;
+        key->idPvtSz = 0;
         err = wc_ecc_make_key_ex(rng, key->ecc.dp->size, &key->ecc,
                 key->ecc.dp->id);
 #ifdef WOLFSSL_ASYNC_CRYPT
@@ -645,6 +646,27 @@ int wc_ExportEccsiKey(EccsiKey* key, byte* data, word32* sz)
     return err;
 }
 
+#ifdef WOLFCRYPT_ECCSI_CLIENT
+/*
+ * Stop verifying with the hash of identity when a KPAK other than the one it
+ * was calculated with is about to be imported.
+ *
+ * @param  [in]  key   ECCSI key.
+ * @param  [in]  kpak  New KPAK: x and y ordinates, each key size bytes.
+ */
+static void eccsi_forget_id_pvt(EccsiKey* key, const byte* kpak)
+{
+    word32 sz = (word32)sizeof(key->data);
+
+    if ((key->idPvtSz != 0) &&
+            ((eccsi_encode_point(&key->ecc.pubkey, (word32)key->ecc.dp->size,
+                key->data, &sz, 1) != 0) ||
+             (XMEMCMP(key->data, kpak, sz) != 0))) {
+        key->idPvtSz = 0;
+    }
+}
+#endif
+
 /*
  * Import the ECCSI key as encoded public/private ECC key.
  *
@@ -702,6 +724,11 @@ int wc_ImportEccsiKey(EccsiKey* key, const byte* data, word32 sz)
     if ((err == 0) && (sz != (word32)key->ecc.dp->size * 3)) {
         err = BUFFER_E;
     }
+#ifdef WOLFCRYPT_ECCSI_CLIENT
+    if (err == 0) {
+        eccsi_forget_id_pvt(key, data + key->ecc.dp->size);
+    }
+#endif
 
     if (err == 0) {
         /* Decode key */
@@ -1300,6 +1327,10 @@ int wc_ImportEccsiPublicKey(EccsiKey* key, const byte* data, word32 sz,
     if ((key == NULL) || (data == NULL)) {
         err = BAD_FUNC_ARG;
     }
+    if ((err == 0) && ((sz == (word32)key->ecc.dp->size * 2) ||
+            (sz == (word32)key->ecc.dp->size * 2 + 1))) {
+        eccsi_forget_id_pvt(key, data + (sz & 1));
+    }
 
     if (err == 0) {
         /* Read the public key. */
@@ -1367,6 +1398,38 @@ static int eccsi_mulmod_base_add(EccsiKey* key, const mp_int* n,
     (void)mp;
     (void)map;
 #endif
+
+    return err;
+}
+
+/*
+ * Scalar multiply the base point of the curve by a secret scalar.
+ *
+ * The base point of the key is replaced with the result, in affine form.
+ *
+ * @param  [in]   key  ECCSI key.
+ * @param  [in]   n    MP integer representing scalar to multiply by.
+ * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Other -ve value when an internal operation fails.
+ */
+static int eccsi_mulmod_base_secret(EccsiKey* key, const mp_int* n)
+{
+    int err;
+    EccsiKeyParams* params = &key->params;
+
+    params->haveBase = 0;
+#if defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256)
+    if ((key->ecc.idx != ECC_CUSTOM_IDX) &&
+            (ecc_sets[key->ecc.idx].id == ECC_SECP256R1)) {
+        err = sp_ecc_mulmod_base_256(n, params->base, 1, key->heap);
+    }
+    else
+#endif
+    {
+        err = wc_ecc_mulmod(n, params->base, params->base, &params->a,
+                &params->prime, 1);
+    }
 
     return err;
 }
@@ -1556,28 +1619,24 @@ int wc_ValidateEccsiPair(EccsiKey* key, enum wc_HashType hashType,
                 &hashSz);
     }
 
-    /* Step 3: Validate that KPAK = [SSK]G - [HS]PVT */
+    /* Step 3: Validate that [SSK]G = KPAK + [HS]PVT */
     if (err == 0) {
         err = mp_read_unsigned_bin(hs, key->data, hashSz);
     }
-    /* [HS]PVT */
+    /* [HS]PVT + KPAK */
     if (err == 0) {
-        err = eccsi_mulmod_point(key, hs, pvt, res, 0);
+        err = eccsi_mulmod_point_add(key, hs, pvt, &key->ecc.pubkey, res, mp,
+                1);
     }
-    /* -[HS]PVT */
+    /* [SSK]G - only the secret scalar is used in this multiplication. */
     if (err == 0) {
-        err = mp_sub(&params->prime, res->y, res->y);
-    }
-    /* [SSK]G + -[HS]PVT */
-    if (err == 0) {
-        err = eccsi_mulmod_base_add(key, ssk, res, res, mp, 1);
+        err = eccsi_mulmod_base_secret(key, ssk);
     }
     if (valid != NULL) {
         *valid = (err == 0);
         if (err == 0) {
-            ecc_point* kpak = &key->ecc.pubkey;
-            /* Compare KPAK and [SSK]G + -[HS]PVT */
-            *valid = (wc_ecc_cmp_point(res, kpak) == MP_EQ);
+            /* Compare [SSK]G and KPAK + [HS]PVT */
+            *valid = (wc_ecc_cmp_point(res, params->base) == MP_EQ);
         }
     }
 
@@ -1653,6 +1712,7 @@ int wc_HashEccsiId(EccsiKey* key, enum wc_HashType hashType, const byte* id,
     int err = 0;
     int dgstSz = -1;
     int curveSz = -1;
+    word32 pvtSz = 0;
 
     if ((key == NULL) || (id == NULL) || (pvt == NULL) || (hash == NULL) ||
             (hashSz == NULL)) {
@@ -1686,8 +1746,17 @@ int wc_HashEccsiId(EccsiKey* key, enum wc_HashType hashType, const byte* id,
         err = eccsi_compute_hs(key, hashType, id, idSz, pvt, hash, hashSz);
     }
     if (err == 0) {
+        key->idPvtSz = 0;
+        pvtSz = (word32)sizeof(key->idPvt);
+        err = wc_ecc_export_point_der(wc_ecc_get_curve_idx(key->ecc.dp->id),
+            pvt, key->idPvt, &pvtSz);
+    }
+    if (err == 0) {
         XMEMCPY(key->idHash, hash, *hashSz);
+        XMEMCPY(key->idPvtHash, hash, *hashSz);
         key->idHashSz = *hashSz;
+        key->idPvtSz = (byte)pvtSz;
+        key->idPvtHashSz = *hashSz;
     }
 
     return err;
@@ -1695,6 +1764,9 @@ int wc_HashEccsiId(EccsiKey* key, enum wc_HashType hashType, const byte* id,
 
 /**
  * Set the identity hash for use with signing/verification.
+ *
+ * Verification needs this to be the hash wc_HashEccsiId() last calculated on
+ * key with its current KPAK - setting a hash does not make the PVT known.
  *
  * @param  [in]  key     ECCSI key.
  * @param  [in]  hash    Buffer with hash of identity.
@@ -2559,8 +2631,8 @@ static int eccsi_verify_calc_j_pub(EccsiKey* key, mp_int* hem, mp_int* r,
  * RFC 6507, Section 5.2.2
  *
  * Must have imported KPAK using wc_ImportEccsiPublicKey() before calling.\n
- * Use wc_HashEccsiId() to calculate the hash and wc_SetEccsiHash() to set
- * the identity hash to use.
+ * Use wc_HashEccsiId() on this key to calculate the hash with the PVT of the
+ * signer. A signature with any other PVT is not verified.
  *
  * @param  [in]   key       ECCSI key.
  * @param  [in]   hashType  Type of hash algorithm. e.g. WC_SHA256
@@ -2571,7 +2643,9 @@ static int eccsi_verify_calc_j_pub(EccsiKey* key, mp_int* hem, mp_int* r,
  * @param  [out]  verified  1 when the signature was verified and 0 otherwise.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when key, hash, msg, sig or ret is NULL.
- * @return  BAD_STATE_E when the curve or id hash has not been set (no key set).
+ * @return  BAD_STATE_E when the curve or id hash has not been set (no key set),
+ *          or the id hash is not the one wc_HashEccsiId() last calculated on
+ *          key with its current KPAK.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  Other value when an an internal operation fails.
  */
@@ -2590,6 +2664,13 @@ int wc_VerifyEccsiHash(EccsiKey* key, enum wc_HashType hashType,
     ecc_point* j = NULL;
     mp_digit mp = 0;
     EccsiKeyParams* params = NULL;
+    word32 sz = 0;
+    int pvtMatch = 0;
+
+    /* Not verified on any error, even for a caller that ignores it. */
+    if (verified != NULL) {
+        *verified = 0;
+    }
 
     if ((key == NULL) || (msg == NULL) || (sig == NULL) || (verified == NULL)) {
         err = BAD_FUNC_ARG;
@@ -2598,7 +2679,10 @@ int wc_VerifyEccsiHash(EccsiKey* key, enum wc_HashType hashType,
             (key->ecc.type != ECC_PUBLICKEY)) {
         err = BAD_STATE_E;
     }
-    if ((err == 0) && (key->idHashSz == 0)) {
+    /* Only the hash calculated last has a known PVT. */
+    if ((err == 0) && ((key->idHashSz == 0) || (key->idPvtSz == 0) ||
+            (key->idHashSz != key->idPvtHashSz) ||
+            (XMEMCMP(key->idHash, key->idPvtHash, key->idHashSz) != 0))) {
         err = BAD_STATE_E;
     }
 
@@ -2641,7 +2725,13 @@ int wc_VerifyEccsiHash(EccsiKey* key, enum wc_HashType hashType,
     }
 
     /* Step 2: Compute HS = hash( G | KPAK | ID | PVT )
-     * HS is key->idHash, key->idHashSz */
+     * HS is key->idHash, key->idHashSz - when computed with this PVT. */
+    if (err == 0) {
+        sz = (word32)key->ecc.dp->size;
+        /* The hash in use was calculated with this PVT. */
+        pvtMatch = ((sz * 2 + 1) == key->idPvtSz) &&
+                   (XMEMCMP(sig + sz * 2, key->idPvt, sz * 2 + 1) == 0);
+    }
 
     /* Step 3: Compute HE = hash( HS | r | M ) */
     if (err == 0) {
@@ -2702,7 +2792,7 @@ int wc_VerifyEccsiHash(EccsiKey* key, enum wc_HashType hashType,
     }
 
     if (verified != NULL) {
-        *verified = ((err == 0) && (mp_cmp(jx, r) == MP_EQ));
+        *verified = ((err == 0) && pvtMatch && (mp_cmp(jx, r) == MP_EQ));
     }
 
     return err;

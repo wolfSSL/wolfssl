@@ -87734,7 +87734,7 @@ static wc_test_ret_t eccsi_sign_verify_test(EccsiKey* priv, EccsiKey* pub, WC_RN
         return WC_TEST_RET_ENC_EC(ret);
     if (hashSz != 32)
         return WC_TEST_RET_ENC_NC;
-    ret = wc_HashEccsiId(priv, WC_HASH_TYPE_SHA256, id, idSz, pvt, hashPub,
+    ret = wc_HashEccsiId(pub, WC_HASH_TYPE_SHA256, id, idSz, pvt, hashPub,
             &hashSz);
     if (ret != 0)
         return WC_TEST_RET_ENC_EC(ret);
@@ -87780,7 +87780,7 @@ static wc_test_ret_t eccsi_sign_verify_test(EccsiKey* priv, EccsiKey* pub, WC_RN
         return WC_TEST_RET_ENC_EC(ret);
     ret = wc_VerifyEccsiHash(pub, WC_HASH_TYPE_SHA256, msg, msgSz, sig, sigSz,
             &verified);
-    if (ret != 0)
+    if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
         return WC_TEST_RET_ENC_EC(ret);
     if (verified)
         return WC_TEST_RET_ENC_NC;
