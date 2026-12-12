@@ -20892,7 +20892,7 @@ int wc_AesXtsDecryptInit(XtsAes* xaes, const byte* i, word32 iSz,
     int ret;
     Aes *aes;
 
-    if (xaes == NULL) {
+    if ((xaes == NULL) || (i == NULL) || (stream == NULL)) {
         return BAD_FUNC_ARG;
     }
 

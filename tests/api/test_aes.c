@@ -6791,6 +6791,12 @@ int test_wc_AesXtsStream(void)
     ExpectIntEQ(wc_AesXtsDecryptFinal(&aes, dec, expEnc, sizeof(expEnc),
         &xtsStream), 0);
     ExpectBufEQ(dec, vector, sizeof(vector));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* With a decryption key set, a NULL tweak is still rejected. */
+    ExpectIntEQ(wc_AesXtsDecryptInit(&aes, NULL, tweakLen, &xtsStream),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesXtsFree(&aes);
 
     /* --- Stream decrypt: Init + Update(2 blocks) + Final(1 block) --- */
