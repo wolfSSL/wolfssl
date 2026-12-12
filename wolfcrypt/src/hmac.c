@@ -2167,6 +2167,9 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
             INVALID_DEVID);
     }
 
+    /* RFC 5869 sec 2.3: HKDF-Expand outputs at most 255 hash blocks. */
+    #define HKDF_MAX_BLOCKS 255
+
     /* HMAC-KDF-Expand.
      * RFC 5869 - HMAC-based Extract-and-Expand Key Derivation Function (HKDF).
      *
@@ -2178,9 +2181,6 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
      * out      The output keying material.
      * returns 0 on success, otherwise failure.
      */
-    /* RFC 5869 sec 2.3: HKDF-Expand outputs at most 255 hash blocks. */
-    #define HKDF_MAX_BLOCKS 255
-
     int wc_HKDF_Expand_ex(int type, const byte* inKey, word32 inKeySz,
                        const byte* info, word32 infoSz, byte* out, word32 outSz,
                        void* heap, int devId)
