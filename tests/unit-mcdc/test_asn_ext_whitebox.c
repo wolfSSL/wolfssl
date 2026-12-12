@@ -1123,6 +1123,150 @@ static void wb_confirm_name_constraints(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS
 #endif
 
 /* ------------------------------------------------------------------------- *
+ * Section 8a: ConfirmSubjectEmails(), the walk over every subject RDN.
+ * ------------------------------------------------------------------------- */
+#ifndef IGNORE_NAME_CONSTRAINTS
+static const byte wbEmailOid[] = {
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x01
+};
+
+/* Write SET { SEQUENCE { OID oid, val } } to out, val being raw bytes. */
+static word32 wb_mk_rdn(byte* out, const byte* oid, byte oidSz,
+        const char* val, byte valSz)
+{
+    word32 i = 0;
+
+    out[i++] = ASN_SET | ASN_CONSTRUCTED;
+    out[i++] = (byte)(4 + oidSz + valSz);
+    out[i++] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+    out[i++] = (byte)(2 + oidSz + valSz);
+    out[i++] = ASN_OBJECT_ID;
+    out[i++] = oidSz;
+    XMEMCPY(out + i, oid, oidSz);
+    i += oidSz;
+    XMEMCPY(out + i, val, valSz);
+    return i + valSz;
+}
+
+static int wb_subject_emails(Signer* signer, const byte* raw, word32 rawSz)
+{
+    DecodedCert cert;
+
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.subjectRaw = raw;
+    cert.subjectRawLen = (int)rawSz;
+    return ConfirmSubjectEmails(signer, &cert);
+}
+
+static void wb_confirm_subject_emails(void)
+{
+    /* pkcs9 contentType: the same length as emailAddress. */
+    static const byte ctOid[] = {
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x03
+    };
+    static const byte cnOid[] = { 0x55, 0x04, 0x03 };
+    static const byte notSet[] = { 0x04, 0x00 };
+    static const byte notSeq[] = { 0x31, 0x02, 0x04, 0x00 };
+    static const byte notOid[] = { 0x31, 0x04, 0x30, 0x02, 0x04, 0x00 };
+    const char* good = "\x16\x0a" "a@good.com";
+    const char* evil = "\x16\x0a" "a@evil.com";
+    const char* other = "\x16\x0b" "a@other.com";
+    Signer signer;
+    DecodedCert cert;
+    byte raw[64];
+    word32 sz;
+
+    XMEMSET(&signer, 0, sizeof(signer));
+    signer.permittedNames = wb_mk_base(NULL, "good.com", 8, ASN_RFC822_TYPE);
+    signer.excludedNames = wb_mk_base(NULL, "evil.com", 8, ASN_RFC822_TYPE);
+
+    WB_NOTE("ConfirmSubjectEmails(): emailAddress OID match");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 1,
+            "permitted emailAddress (both true)");
+    sz = wb_mk_rdn(raw, ctOid, sizeof(ctOid), evil, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 1,
+            "other OID of the same length (2nd operand false)");
+    sz = wb_mk_rdn(raw, cnOid, sizeof(cnOid), evil, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 1,
+            "shorter OID (1st operand false)");
+
+    WB_NOTE("ConfirmSubjectEmails(): excluded and permitted subtrees");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), evil, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0, "excluded email");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), other, 13);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "email outside the permitted subtree");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), evil, 12);
+    sz += wb_mk_rdn(raw + sz, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "excluded email before a permitted one");
+
+    WB_NOTE("ConfirmSubjectEmails(): value tag and length");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 0);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "no value tag (1st operand true)");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 1);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "no value length (2nd operand true)");
+
+    WB_NOTE("ConfirmSubjectEmails(): BIT STRING value");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid),
+            "\x03\x0b\x00" "a@good.com", 13);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 1,
+            "BIT STRING with content (both true)");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), "\x03\x00", 2);
+    WB_CHECK(wb_subject_emails(&signer, raw, sz) == 0,
+            "empty BIT STRING (2nd operand false)");
+
+    WB_NOTE("ConfirmSubjectEmails(): RDN without its SET header");
+    /* raw + 2 skips the SET header wb_mk_rdn() writes. */
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw + 2, sz - 2) == 1,
+            "bare SEQUENCE with a permitted email");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    sz += wb_mk_rdn(raw + sz, wbEmailOid, sizeof(wbEmailOid), evil, 12);
+    WB_CHECK(wb_subject_emails(&signer, raw + 2, sz - 2) == 0,
+            "bare SEQUENCE then a SET with an excluded email");
+
+    WB_NOTE("ConfirmSubjectEmails(): malformed RDNs");
+    WB_CHECK(wb_subject_emails(&signer, notSet, sizeof(notSet)) == 0,
+            "RDN is neither a SET nor a SEQUENCE");
+    WB_CHECK(wb_subject_emails(&signer, notSeq, sizeof(notSeq)) == 0,
+            "attribute is not a SEQUENCE");
+    WB_CHECK(wb_subject_emails(&signer, notOid, sizeof(notOid)) == 0,
+            "attribute type is not an OID");
+
+    WB_NOTE("ConfirmNameConstraints(): subject emails checked");
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.subjectRaw = raw;
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), evil, 12);
+    cert.subjectRawLen = (int)sz;
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 0,
+            "excluded rfc822Name subtree, excluded email (all true)");
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), good, 12);
+    cert.subjectRawLen = (int)sz;
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 1,
+            "subjectRaw with a permitted email (3rd operand false)");
+    XMEMSET(&signer, 0, sizeof(signer));
+    signer.permittedNames = wb_mk_base(NULL, "good.com", 8, ASN_RFC822_TYPE);
+    sz = wb_mk_rdn(raw, wbEmailOid, sizeof(wbEmailOid), other, 13);
+    cert.subjectRawLen = (int)sz;
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 0,
+            "permitted rfc822Name subtree only, email outside it");
+    /* No rfc822Name subtree: the subject is not walked at all. */
+    XMEMSET(&signer, 0, sizeof(signer));
+    signer.permittedNames = wb_mk_base(NULL, "good.com", 8, ASN_DNS_TYPE);
+    cert.subjectRaw = notSet;
+    cert.subjectRawLen = (int)sizeof(notSet);
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 1,
+            "no rfc822Name subtree, subject not walked (1st operand false)");
+}
+#else
+static void wb_confirm_subject_emails(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS; skipped"); }
+#endif
+
+/* ------------------------------------------------------------------------- *
  * Section 9: DecodeGeneralName() URI empty/malformed-hier-part check
  * [:19695]  if (i == 0 || i == len)
  * Gated the same as the source: strict URI validation only runs when
@@ -3324,6 +3468,7 @@ int main(void)
     wb_match_other_name();
     wb_permitted_excluded_lists();
     wb_confirm_name_constraints();
+    wb_confirm_subject_emails();
     wb_decode_general_name_uri();
     wb_decode_basic_ca_constraint();
     wb_decode_auth_info();
