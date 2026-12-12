@@ -494,7 +494,7 @@ static int km_mldsa_set_priv(struct mldsa_tfm_type *tfm, const void *key,
         /* Seed form: expand, then normalize the context to the raw
          * private key, and install the derived public key too. */
         err = wc_MlDsaKey_MakeKeyFromSeed(tmp_key, (const byte *)key);
-        LKCAPI_ABSORB_SEED_INDICATOR(err);
+        LKCAPI_ABSORB_INDICATOR_TFM(err, &tfm->base);
         if (err == 0) {
             out_len = priv_len;
             PRIVATE_KEY_UNLOCK();
@@ -503,7 +503,7 @@ static int km_mldsa_set_priv(struct mldsa_tfm_type *tfm, const void *key,
             /* The key is caller-seeded (GENESIS taint), so the private
              * export is indicated; same admission policy as the keygen
              * above. */
-            LKCAPI_ABSORB_SEED_INDICATOR(err);
+            LKCAPI_ABSORB_INDICATOR_TFM(err, &tfm->base);
         }
         if ((err == 0) && (out_len != priv_len))
             err = WC_NO_ERR_TRACE(WC_FAILURE);

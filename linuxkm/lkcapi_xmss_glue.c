@@ -409,6 +409,7 @@ static unsigned int km_xmss_max_size(struct crypto_akcipher *tfm)
  * verification failure, per the in-tree ML-DSA convention), or
  * -EINVAL. */
 static int km_xmss_verify_common(struct km_xmss_ctx *ctx,
+                                struct crypto_tfm *base_tfm,
                                 const byte *sig, word32 sig_len,
                                 const byte *msg, word32 msg_len)
 {
@@ -447,12 +448,13 @@ static int km_xmss_verify_common(struct km_xmss_ctx *ctx,
     /* FIPS v7: XMSS / XMSS^MT verification is a non-approved service
      * (FIPS 140-3 IG C.N Additional Comment 5 -- no CAVP test or vendor
      * affirmation), so a valid signature arrives as the
-     * WC_FIPS_NOT_APPROVED indicator.  Inside the registration claim
-     * that is this driver's own self-test and the indicator is
+     * WC_FIPS_NOT_APPROVED indicator.  Inside the sanctioned self-test
+     * contexts (the crypto manager's larval test window, or this
+     * driver's own KATs in the registration claim) the indicator is
      * absorbed; a runtime caller gets the honest FIPS_UNAPPROVED_E
      * refusal (the LKCAPI calling contract has no ride for the
      * indicator). */
-    LKCAPI_ABSORB_SEED_INDICATOR(err);
+    LKCAPI_ABSORB_INDICATOR_TFM(err, base_tfm);
 
     if (err) {
         #ifdef WOLFKM_DEBUG_XMSS
@@ -492,8 +494,9 @@ static int km_xmss_verify(struct crypto_sig *tfm,
     if ((src == NULL) || ((digest == NULL) && (dlen != 0)))
         return -EINVAL;
 
-    err = km_xmss_verify_common(ctx, (const byte *)src, (word32)slen,
-                               (const byte *)digest, (word32)dlen);
+    err = km_xmss_verify_common(ctx, &tfm->base, (const byte *)src,
+                               (word32)slen, (const byte *)digest,
+                               (word32)dlen);
 
     #ifdef WOLFKM_DEBUG_XMSS
     pr_info("info: exiting km_xmss_verify dlen %d, slen %d, err %d\n",
@@ -574,7 +577,8 @@ static int km_xmss_verify(struct akcipher_request *req)
 
     scatterwalk_map_and_copy(sig, req->src, 0, sig_len + msg_len, 0);
 
-    err = km_xmss_verify_common(ctx, sig, sig_len, msg, msg_len);
+    err = km_xmss_verify_common(ctx, &tfm->base, sig, sig_len, msg,
+                                msg_len);
 
     free(sig);
 
