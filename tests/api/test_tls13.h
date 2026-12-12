@@ -253,6 +253,7 @@ int test_tls13_AEAD_limit_KeyUpdate_want_write(void);
 int test_tls13_exporter_suite_decision_coverage(void);
 int test_tls13_sigalgs_cert_offered(void);
 int test_tls13_sigalgs_cert_pha(void);
+int test_tls13_msg_callback_server_hello(void);
 
 #define TEST_TLS13_DECLS                                        \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
@@ -484,6 +485,7 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_new_session_ticket_max_fragment), \
     TEST_DECL_GROUP("tls13", test_tls13_psk_cb_no_cipher_name), \
     TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_offered), \
-    TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_pha)
+    TEST_DECL_GROUP("tls13", test_tls13_sigalgs_cert_pha), \
+    TEST_DECL_GROUP("tls13", test_tls13_msg_callback_server_hello)
 
 #endif /* WOLFCRYPT_TEST_TLS13_H */
