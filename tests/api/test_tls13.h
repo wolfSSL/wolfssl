@@ -182,6 +182,16 @@ int test_tls13_KeyUpdate_deferred_want_write_resume(void);
 int test_tls13_early_data_group_want_write(void);
 int test_tls13_KeyUpdate_limit_writedup(void);
 int test_tls13_extension_trailing_data_alert(void);
+int test_tls13_empty_alert_record(void);
+int test_tls_wrong_size_alert_record(void);
+int test_tls13_empty_handshake_record(void);
+int test_tls13_sh_no_key_exchange_alert(void);
+int test_tls13_interleaved_records(void);
+int test_tls13_unoffered_suite_alert(void);
+int test_tls13_cert_context_mismatch_alert(void);
+int test_tls13_bad_client_key_share_alert(void);
+int test_tls13_app_data_before_finished(void);
+int test_tls13_early_data_hrr_skip_limit(void);
 int test_tls13_early_data_AEAD_limit(void);
 int test_tls13_early_data_AEAD_limit_partial(void);
 int test_tls13_early_data_AEAD_limit_exact(void);
@@ -414,6 +424,16 @@ int test_tls13_sigalgs_cert_pha(void);
     TEST_DECL_GROUP("tls13", test_tls13_early_data_group_want_write), \
     TEST_DECL_GROUP("tls13", test_tls13_KeyUpdate_limit_writedup), \
     TEST_DECL_GROUP("tls13", test_tls13_extension_trailing_data_alert), \
+    TEST_DECL_GROUP("tls13", test_tls13_empty_alert_record), \
+    TEST_DECL_GROUP("tls13", test_tls_wrong_size_alert_record), \
+    TEST_DECL_GROUP("tls13", test_tls13_empty_handshake_record), \
+    TEST_DECL_GROUP("tls13", test_tls13_sh_no_key_exchange_alert), \
+    TEST_DECL_GROUP("tls13", test_tls13_interleaved_records), \
+    TEST_DECL_GROUP("tls13", test_tls13_unoffered_suite_alert), \
+    TEST_DECL_GROUP("tls13", test_tls13_cert_context_mismatch_alert), \
+    TEST_DECL_GROUP("tls13", test_tls13_bad_client_key_share_alert), \
+    TEST_DECL_GROUP("tls13", test_tls13_app_data_before_finished), \
+    TEST_DECL_GROUP("tls13", test_tls13_early_data_hrr_skip_limit), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_AEAD_limit), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_AEAD_limit_partial), \
     TEST_DECL_GROUP("tls13", test_tls13_early_data_AEAD_limit_exact), \

@@ -2633,6 +2633,164 @@ int test_tls12_bad_cv_sig_alg(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_EXTRA_ALERTS)
+static int test_tls12_ccs_send_fails(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    (void)ssl;
+    (void)buf;
+    (void)sz;
+    (void)ctx;
+    return WOLFSSL_CBIO_ERR_GENERAL;
+}
+#endif
+
+/* RFC 5246 Section 7.1: a ChangeCipherSpec that is malformed or not expected
+ * is answered with a fatal unexpected_message alert in builds that opt in to
+ * the extra alerts. */
+int test_tls12_bad_ccs_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_EXTRA_ALERTS)
+    static const byte ccs[] = { 0x14, 0x03, 0x03, 0x00, 0x01, 0x01 };
+    static const byte longCcs[] = { 0x14, 0x03, 0x03, 0x00, 0x02, 0x01, 0x01 };
+    int i;
+
+    /* 0: no ClientKeyExchange before it, 1: two bytes long, 2: between the
+     * fragments of the ClientHello, 3: a second one after the handshake,
+     * 4: as 1 with a transport that fails to send the alert. */
+    for (i = 0; i < 5 && !EXPECT_FAIL(); i++) {
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        WOLFSSL_ALERT_HISTORY h;
+        struct test_memio_ctx test_ctx;
+        byte rec[128];
+        int recSz = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&h, 0, sizeof(h));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+        if (i == 3) {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        }
+        if (i < 2 || i == 4) {
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        }
+
+        if (i == 2) {
+            ExpectIntGT(test_ctx.s_len, 5 + 16);
+            if (EXPECT_SUCCESS()) {
+                /* A record with the first 16 bytes of the ClientHello. */
+                XMEMCPY(rec, test_ctx.s_buff, 5 + 16);
+                rec[3] = 0;
+                rec[4] = 16;
+                test_memio_clear_buffer(&test_ctx, 0);
+            }
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+                (const char*)rec, 5 + 16), 0);
+        }
+        if (i == 1 || i == 4) {
+            recSz = (int)sizeof(longCcs);
+            XMEMCPY(rec, longCcs, sizeof(longCcs));
+        }
+        else if (i == 3) {
+            if (EXPECT_SUCCESS()) {
+                recSz = BuildMessage(ssl_c, rec, (int)sizeof(rec),
+                    ccs + sizeof(ccs) - 1, 1, change_cipher_spec, 0, 0, 0,
+                    CUR_ORDER);
+            }
+        }
+        else {
+            recSz = (int)sizeof(ccs);
+            XMEMCPY(rec, ccs, sizeof(ccs));
+        }
+        ExpectIntGT(recSz, 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)rec,
+            recSz), 0);
+
+        if (i == 4 && ssl_s != NULL) {
+            wolfSSL_SSLSetIOSend(ssl_s, test_tls12_ccs_send_fails);
+        }
+        if (i == 3) {
+            ExpectIntEQ(wolfSSL_read(ssl_s, rec, (int)sizeof(rec)), -1);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        }
+        if (i == 4) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+                WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+        }
+        else {
+            ExpectIntNE(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+        }
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_tx.code, unexpected_message);
+        ExpectIntEQ(h.last_tx.level, alert_fatal);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Records are easy to forge over DTLS, so a malformed ChangeCipherSpec is not
+ * answered with an alert. */
+int test_dtls12_bad_ccs_no_alert(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+    /* Two bytes long, in epoch 0 and ahead of the records sent so far. */
+    static const byte longCcs[] = {
+        change_cipher_spec, DTLS_MAJOR, DTLSv1_2_MINOR, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x02, 0x01, 0x01
+    };
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_ALERT_HISTORY h;
+    struct test_memio_ctx test_ctx;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&h, 0, sizeof(h));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    /* The cookie exchange, then the server's first flight. */
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    }
+
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (const char*)longCcs,
+        (int)sizeof(longCcs)), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(LENGTH_ERROR));
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.code, -1);
+    ExpectIntEQ(test_ctx.c_len, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_tls12_no_null_compression(void)
 {
     EXPECT_DECLS;
