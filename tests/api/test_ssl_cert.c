@@ -4793,12 +4793,22 @@ typedef struct test_eku_case {
                                 * depth 2 */
     int overrideCb;            /* verify callback installed on the verifying
                                 * side: 0 none, 1 accepts every error,
-                                * 2 waives only the purpose error */
+                                * 2 waives only the purpose error,
+                                * 3 waives the first CA purpose error,
+                                * 4 waives only a key-usage error,
+                                * 5 waives only a hostname mismatch,
+                                * 6 waives a purpose error only for the leaf,
+                                * 7 records which certificate the purpose
+                                * error is reported for,
+                                * 8 uses the cert verify callback and rejects
+                                * the issuer purpose error */
     int verifyDepth;           /* verify depth pinned on the verifying side,
                                 * 0 leaves the default in place */
     int expectRet;             /* expected handshake result */
     const char* keyUsage;      /* Key Usage on the CA under test, NULL uses
                                 * keyCertSign,cRLSign */
+    int leafOnly;              /* peer sends only the leaf; with extraLevel
+                                * the middle CA is also loaded to verify */
 } test_eku_case;
 
 /* Stand in for an application that knowingly accepts a rejected certificate. */
@@ -4818,6 +4828,130 @@ static int test_eku_purpose_only_cb(int preverify,
     if (store->error == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
         || store->error == WOLFSSL_X509_V_ERR_INVALID_PURPOSE
+#endif
+        ) {
+        return 1;
+    }
+    return preverify;
+}
+
+/* Number of CA purpose errors this callback has accepted. */
+static int test_eku_purpose_accepts;
+
+/* Accept the first CA purpose error. A later report for another CA fails.
+ * The leaf is depth 0, so an issuer error reported as the leaf is rejected. */
+static int test_eku_depth_purpose_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    if (preverify)
+        return 1;
+    if (store->error_depth > 0 &&
+            (store->error == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+             || store->error == WOLFSSL_X509_V_ERR_INVALID_PURPOSE
+#endif
+            )) {
+        if (test_eku_purpose_accepts == 0) {
+            test_eku_purpose_accepts = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Accept a purpose error only for the leaf. An issuer reported at its own
+ * depth must still fail the handshake. */
+static int test_eku_leaf_purpose_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    if (preverify)
+        return 1;
+    if (store->error_depth == 0 &&
+            (store->error == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+             || store->error == WOLFSSL_X509_V_ERR_INVALID_PURPOSE
+#endif
+            )) {
+        return 1;
+    }
+    return 0;
+}
+
+/* 1 when a purpose error was reported for the issuer certificate.
+ * -1 when that report carried the leaf certificate instead. */
+static int test_eku_seen_issuer_cn;
+#ifdef OPENSSL_ALL
+static int test_eku_cert_verify_saw;
+
+/* Cert verify callback. Accept a certificate that verified. Reject the
+ * issuer purpose error, and record that this callback saw it. */
+static int test_eku_cert_verify_cb(WOLFSSL_X509_STORE_CTX* store, void* arg)
+{
+    (void)arg;
+    if (store->error_depth > 0 &&
+            (store->error == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+             || store->error == WOLFSSL_X509_V_ERR_INVALID_PURPOSE
+#endif
+            ))
+        test_eku_cert_verify_saw = 1;
+
+    return store->error == 0;
+}
+#endif
+
+/* Record the certificate shown for an issuer purpose error. */
+static int test_eku_issuer_cert_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
+{
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    WOLFSSL_X509* cert;
+    char* cn;
+#endif
+
+    if (preverify)
+        return 1;
+    if (store->error_depth > 0 &&
+            (store->error == WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E)
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+             || store->error == WOLFSSL_X509_V_ERR_INVALID_PURPOSE
+#endif
+            )) {
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        cert = wolfSSL_X509_STORE_CTX_get_current_cert(store);
+        cn = (cert != NULL) ? wolfSSL_X509_get_subjectCN(cert) : NULL;
+        if (cn != NULL && XSTRCMP(cn, "EKU Intermediate") == 0)
+            test_eku_seen_issuer_cn = 1;
+        else if (cn != NULL && XSTRCMP(cn, "EKU Leaf") == 0)
+            test_eku_seen_issuer_cn = -1;
+#ifndef WOLFSSL_SIGNER_DER_CERT
+        else if (cert == NULL)
+            test_eku_seen_issuer_cn = 1;
+#endif
+#else
+        (void)store;
+#endif
+    }
+    return 0;
+}
+
+/* Accept a key-usage error and nothing else. A restricted issuer reported
+ * after that error must still fail the handshake. */
+static int test_eku_keyuse_only_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    if (store->error == WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E))
+        return 1;
+    return preverify;
+}
+
+/* Accept a hostname mismatch and nothing else. A restricted issuer reported
+ * after that mismatch must still fail the handshake. */
+static int test_eku_host_only_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    if (store->error == WC_NO_ERR_TRACE(DOMAIN_NAME_MISMATCH)
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        || store->error == WOLFSSL_X509_V_ERR_HOSTNAME_MISMATCH
 #endif
         ) {
         return 1;
@@ -4886,10 +5020,93 @@ static int test_eku_gen_ca(byte* out, int outMax, RsaKey* subjKey,
     return ret;
 }
 
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID) && \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+/* Build a CA signed by issuerKey. The issuer name comes from nameDer and the
+ * authority key id comes from akidDer. Those two certificates differ, so the
+ * issuer name does not name the key that signed this certificate. With
+ * IGNORE_NAME_CONSTRAINTS the issuer walk checks only the direct issuer, so
+ * this certificate is not used. */
+static int test_eku_gen_ca_split_issuer(byte* out, int outMax, RsaKey* subjKey,
+    const byte* nameDer, int nameDerSz, const byte* akidDer, int akidDerSz,
+    RsaKey* issuerKey, WC_RNG* rng, const char* extKeyUsage, const char* cn)
+{
+    Cert cert;
+    int  ret = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 1;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, subjKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert, "keyCertSign,cRLSign") != 0)
+        ret = -1;
+    if (ret == 0 && extKeyUsage != NULL &&
+            wc_SetExtKeyUsage(&cert, extKeyUsage) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetAuthKeyIdFromCert(&cert, akidDer, akidDerSz) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetIssuerBuffer(&cert, nameDer, nameDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, subjKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            issuerKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_ALLOW_AKID_SKID_MATCH && !NO_SKID && !IGNORE_NAME_CONSTRAINTS */
+
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+/* Self-signed CA whose authority key id equals its subject key id.
+ * CA_TYPE parsing skips the signature check for that shape, so the signer
+ * is not marked self-signed. Returns the DER length, or < 0 on failure. */
+static int test_eku_gen_self_akid_ca(byte* out, int outMax, RsaKey* key,
+    WC_RNG* rng, const char* extKeyUsage, const char* cn)
+{
+    Cert cert;
+    int  ret = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 1;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, key, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetAuthKeyIdFromPublicKey(&cert, key, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert, "keyCertSign,cRLSign") != 0)
+        ret = -1;
+    if (ret == 0 && extKeyUsage != NULL &&
+            wc_SetExtKeyUsage(&cert, extKeyUsage) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, key, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            key, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+#endif /* !NO_SKID && !IGNORE_NAME_CONSTRAINTS */
+
 /* Build a TLS leaf signed by the given CA. The leaf carries both serverAuth
  * and clientAuth so only the issuing CA's purpose is tested. */
 static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
-    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng)
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng,
+    const char* keyUsage)
 {
     Cert cert;
     int  ret = 0;
@@ -4905,8 +5122,8 @@ static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
         ret = -1;
     if (ret == 0 && wc_SetAuthKeyIdFromCert(&cert, issuerDer, issuerDerSz) != 0)
         ret = -1;
-    if (ret == 0 &&
-            wc_SetKeyUsage(&cert, "digitalSignature,keyEncipherment") != 0)
+    if (ret == 0 && wc_SetKeyUsage(&cert, (keyUsage != NULL) ? keyUsage :
+            "digitalSignature,keyEncipherment") != 0)
         ret = -1;
     if (ret == 0 && wc_SetExtKeyUsage(&cert, "serverAuth,clientAuth") != 0)
         ret = -1;
@@ -4923,6 +5140,230 @@ static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
     return ret;
 }
 
+#ifndef NO_SKID
+/* Leaf signed by issuerKey. The authority key id comes from akidKey, so it
+ * does not name the issuer's subject key id. */
+static int test_eku_gen_leaf_other_akid(byte* out, int outMax, RsaKey* leafKey,
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, RsaKey* akidKey,
+    WC_RNG* rng)
+{
+    Cert cert;
+    int  ret = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA    = 0;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, "EKU Leaf", CTC_NAME_SIZE - 1);
+    if (wc_SetSubjectKeyIdFromPublicKey(&cert, leafKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetAuthKeyIdFromPublicKey(&cert, akidKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert,
+            "digitalSignature,keyEncipherment") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, "serverAuth,clientAuth") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, leafKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            issuerKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+
+/* Leaf signed by issuerKey. It has no authority key id. Its subject
+ * key id is the subject key id of skidDer, so a lookup by that id can
+ * find a CA that did not issue this certificate. */
+static int test_eku_gen_leaf_foreign_skid(byte* out, int outMax,
+    RsaKey* leafKey, const byte* issuerDer, int issuerDerSz,
+    RsaKey* issuerKey, const byte* skidDer, int skidDerSz, RsaKey* skidKey,
+    WC_RNG* rng)
+{
+    Cert cert;
+    DecodedCert dec;
+    int ret = 0;
+    int parsed = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    wc_InitDecodedCert(&dec, skidDer, (word32)skidDerSz, NULL);
+    parsed = 1;
+    if (wc_ParseCert(&dec, CA_TYPE, NO_VERIFY, NULL) != 0)
+        ret = -1;
+    cert.isCA    = 0;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, "EKU Leaf", CTC_NAME_SIZE - 1);
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    if (ret == 0 && dec.extSubjKeyIdSrc != NULL && dec.extSubjKeyIdSz > 0 &&
+            dec.extSubjKeyIdSz <= CTC_MAX_SKID_SIZE) {
+        XMEMCPY(cert.skid, dec.extSubjKeyIdSrc, dec.extSubjKeyIdSz);
+        cert.skidSz = (int)dec.extSubjKeyIdSz;
+    }
+    else
+#endif
+    if (ret == 0 && wc_SetSubjectKeyIdFromPublicKey(&cert, skidKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert,
+            "digitalSignature,keyEncipherment") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, "serverAuth,clientAuth") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, leafKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            issuerKey, NULL, rng);
+    if (parsed)
+        wc_FreeDecodedCert(&dec);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+#endif /* !NO_SKID */
+
+#if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_AKID_NAME) && \
+    (defined(HAVE_PKCS7) || defined(WOLFSSL_CERT_EXT))
+/* Authority key id: a key id that matches no CA, plus the issuer name
+ * and serial that do. The stored issuer name is the content of the
+ * name. The hash covers the name tag and length as well. */
+static int test_eku_der_len(byte* p, int n, int len)
+{
+    if (len < 128) {
+        p[n++] = (byte)len;
+    }
+    else if (len < 256) {
+        p[n++] = 0x81;
+        p[n++] = (byte)len;
+    }
+    else {
+        return -1;
+    }
+    return n;
+}
+
+static int test_eku_put_name_akid(Cert* cert, const byte* name, int nameSz,
+    const byte* serial, int serialSz)
+{
+    byte* p = cert->akid;
+    int n = 0;
+    int nameHdr;
+    int gn;
+    int gnHdr;
+    int issuer;
+    int body;
+    int bodyHdr;
+    byte keyId[KEYID_SIZE];
+
+    if (name == NULL || nameSz <= 0 || serial == NULL || serialSz <= 0 ||
+            serialSz > 32)
+        return -1;
+    nameHdr = (nameSz < 128) ? 1 : 2;
+    gn = 1 + nameHdr + nameSz;
+    gnHdr = (gn < 128) ? 1 : 2;
+    issuer = 1 + gnHdr + gn;
+    body = (2 + (int)sizeof(keyId)) + issuer + (2 + serialSz);
+    bodyHdr = (body < 128) ? 1 : 2;
+    if (1 + bodyHdr + body > (int)sizeof(cert->akid))
+        return -1;
+    XMEMSET(keyId, 0xA5, sizeof(keyId));
+    p[n++] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+    n = test_eku_der_len(p, n, body);
+    p[n++] = ASN_CONTEXT_SPECIFIC | 0;
+    p[n++] = (byte)sizeof(keyId);
+    XMEMCPY(p + n, keyId, sizeof(keyId));
+    n += (int)sizeof(keyId);
+    p[n++] = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED | 1;
+    n = test_eku_der_len(p, n, gn);
+    p[n++] = ASN_CONTEXT_SPECIFIC | ASN_CONSTRUCTED | 4;
+    n = test_eku_der_len(p, n, nameSz);
+    XMEMCPY(p + n, name, (size_t)nameSz);
+    n += nameSz;
+    p[n++] = ASN_CONTEXT_SPECIFIC | 2;
+    p[n++] = (byte)serialSz;
+    XMEMCPY(p + n, serial, (size_t)serialSz);
+    n += serialSz;
+    cert->akidSz = n;
+    cert->rawAkid = 1;
+    return 0;
+}
+
+static int test_eku_gen_leaf_akid_name(byte* out, int outMax, RsaKey* leafKey,
+    const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng)
+{
+    Cert cert;
+    DecodedCert dec;
+    byte nameDer[256];
+    int nameDerSz = 0;
+    int ret = 0;
+    int parsed = 0;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    wc_InitDecodedCert(&dec, issuerDer, (word32)issuerDerSz, NULL);
+    parsed = 1;
+    if (wc_ParseCert(&dec, CA_TYPE, NO_VERIFY, NULL) != 0)
+        ret = -1;
+    cert.isCA    = 0;
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, "EKU Leaf", CTC_NAME_SIZE - 1);
+    if (ret == 0 && wc_SetSubjectKeyIdFromPublicKey(&cert, leafKey, NULL) != 0)
+        ret = -1;
+    if (ret == 0 && dec.issuerRaw != NULL && dec.issuerRawLen > 0 &&
+            dec.issuerRawLen < 250) {
+        nameDer[0] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+        if (dec.issuerRawLen < 128) {
+            nameDer[1] = (byte)dec.issuerRawLen;
+            XMEMCPY(nameDer + 2, dec.issuerRaw, (size_t)dec.issuerRawLen);
+            nameDerSz = 2 + dec.issuerRawLen;
+        }
+        else {
+            nameDer[1] = 0x81;
+            nameDer[2] = (byte)dec.issuerRawLen;
+            XMEMCPY(nameDer + 3, dec.issuerRaw, (size_t)dec.issuerRawLen);
+            nameDerSz = 3 + dec.issuerRawLen;
+        }
+        if (test_eku_put_name_akid(&cert, nameDer, nameDerSz, dec.serial,
+                dec.serialSz) != 0)
+            ret = -1;
+    }
+    else if (ret == 0)
+        ret = -1;
+    if (ret == 0 && wc_SetKeyUsage(&cert,
+            "digitalSignature,keyEncipherment") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetExtKeyUsage(&cert, "serverAuth,clientAuth") != 0)
+        ret = -1;
+    if (ret == 0 && wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        ret = -1;
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outMax, leafKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+            issuerKey, NULL, rng);
+    if (parsed)
+        wc_FreeDecodedCert(&dec);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_AKID_NAME && (HAVE_PKCS7 || WOLFSSL_CERT_EXT) */
+
 /* Run a memio handshake in which one side presents the given chain and the
  * peer verifies it against rootDer. When clientPresents is set the client sends
  * the chain and the server verifies it, which is the client authentication
@@ -4930,9 +5371,10 @@ static int test_eku_gen_leaf(byte* out, int outMax, RsaKey* leafKey,
  * verifying side, so the chain CA is already a known signer when it arrives.
  * The handshake result and the compatibility-layer verify result are returned
  * through hsRet and verifyRet. */
-static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
+static int test_eku_chain_handshake_ex(const byte* chainDer, int chainSz,
     const byte* rootDer, int rootSz, const byte* pinnedDer, int pinnedSz,
-    const test_eku_case* tc, int* hsRet, long* verifyRet)
+    const byte* pinned2Der, int pinned2Sz, const test_eku_case* tc,
+    int* hsRet, long* verifyRet, int caType)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX* ctx_c = NULL;
@@ -4948,6 +5390,20 @@ static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
         verifyCb = test_eku_override_cb;
     else if (tc->overrideCb == 2)
         verifyCb = test_eku_purpose_only_cb;
+    else if (tc->overrideCb == 3) {
+        test_eku_purpose_accepts = 0;
+        verifyCb = test_eku_depth_purpose_cb;
+    }
+    else if (tc->overrideCb == 4)
+        verifyCb = test_eku_keyuse_only_cb;
+    else if (tc->overrideCb == 5)
+        verifyCb = test_eku_host_only_cb;
+    else if (tc->overrideCb == 6)
+        verifyCb = test_eku_leaf_purpose_cb;
+    else if (tc->overrideCb == 7) {
+        test_eku_seen_issuer_cn = 0;
+        verifyCb = test_eku_issuer_cert_cb;
+    }
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     /* The server always presents the generated chain so a single set of
@@ -4983,10 +5439,38 @@ static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
     if (tc->verifyDepth > 0)
         wolfSSL_set_verify_depth(verifySsl, tc->verifyDepth);
 #endif
+#ifdef OPENSSL_ALL
+    if (tc->overrideCb == 8) {
+        test_eku_cert_verify_saw = 0;
+        wolfSSL_CTX_set_cert_verify_callback(verifyCtx,
+            test_eku_cert_verify_cb, NULL);
+    }
+#endif
+    if (tc->overrideCb == 5) {
+        /* The leaf common name is "EKU Leaf". This name does not match, so
+         * the hostname check fails before the deferred purpose error. */
+        ExpectIntEQ(wolfSSL_check_domain_name(verifySsl, "wrong.example"),
+            WOLFSSL_SUCCESS);
+    }
 
     if (pinnedDer != NULL) {
-        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(verifyCtx, pinnedDer,
-            (long)pinnedSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        if (caType == WOLFSSL_USER_INTER) {
+            WOLFSSL_CERT_MANAGER* cm;
+
+            cm = wolfSSL_CTX_GetCertManager(verifyCtx);
+            ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(cm, pinnedDer,
+                (long)pinnedSz, WOLFSSL_FILETYPE_ASN1, 0,
+                WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS, WOLFSSL_USER_INTER),
+                WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(verifyCtx, pinnedDer,
+                (long)pinnedSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
+    }
+    if (pinned2Der != NULL) {
+        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(verifyCtx, pinned2Der,
+            (long)pinned2Sz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
     }
 
     /* The harness only reports pass or fail, so read the reason from the side
@@ -5008,6 +5492,15 @@ static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
     wolfSSL_CTX_free(ctx_c);
 
     return EXPECT_RESULT();
+}
+
+static int test_eku_chain_handshake(const byte* chainDer, int chainSz,
+    const byte* rootDer, int rootSz, const byte* pinnedDer, int pinnedSz,
+    const byte* pinned2Der, int pinned2Sz, const test_eku_case* tc,
+    int* hsRet, long* verifyRet)
+{
+    return test_eku_chain_handshake_ex(chainDer, chainSz, rootDer, rootSz,
+        pinnedDer, pinnedSz, pinned2Der, pinned2Sz, tc, hsRet, verifyRet, 0);
 }
 
 /* Build the chain for one scenario, run the handshake and check both the
@@ -5052,24 +5545,28 @@ static int test_eku_chain_case(const test_eku_fixture* f,
     }
 
     ExpectIntGT((leafSz = test_eku_gen_leaf(f->chainDer, TEST_EKU_CERT_BUF_SZ,
-        f->leafKey, leafIssuerDer, leafIssuerSz, leafIssuerKey, f->rng)), 0);
+        f->leafKey, leafIssuerDer, leafIssuerSz, leafIssuerKey, f->rng,
+        NULL)), 0);
     /* The chain buffer holds the leaf first, then its issuers in order. */
     ExpectIntLE(leafSz + caSz + midSz, TEST_EKU_CERT_BUF_SZ);
 
     if (EXPECT_SUCCESS()) {
         chainSz = leafSz;
-        if (tc->extraLevel) {
+        if (tc->extraLevel && !tc->leafOnly) {
             XMEMCPY(f->chainDer + chainSz, f->midDer, (size_t)midSz);
             chainSz += midSz;
         }
-        XMEMCPY(f->chainDer + chainSz, f->interDer, (size_t)caSz);
-        chainSz += caSz;
+        if (!tc->leafOnly) {
+            XMEMCPY(f->chainDer + chainSz, f->interDer, (size_t)caSz);
+            chainSz += caSz;
+        }
         if (tc->selfSignedCa) {
             rootDer = f->interDer;
             rootSz = caSz;
         }
         ExpectIntEQ(test_eku_chain_handshake(f->chainDer, chainSz,
-            rootDer, rootSz, tc->pinCa ? f->interDer : NULL, caSz, tc,
+            rootDer, rootSz, tc->pinCa ? f->interDer : NULL, caSz,
+            (tc->leafOnly && tc->extraLevel) ? f->midDer : NULL, midSz, tc,
             &hsRet, &verifyRet), TEST_SUCCESS);
     }
 
@@ -5110,54 +5607,98 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     defined(USE_CERT_BUFFERS_2048) && !defined(IGNORE_KEY_EXTENSIONS)
     static const test_eku_case cases[] = {
         /* eku, selfSigned, selfIssued, clientPresents, pinCa, extraLevel,
-         * overrideCb, verifyDepth, expected handshake result, keyUsage. */
+         * overrideCb, verifyDepth, expected handshake result, keyUsage,
+         * leafOnly. */
 
         /* Server authentication: a CA restricted to code signing, or to
          * client authentication, must be refused. */
         { "codeSigning",  0, 0, 0, 0, 0, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
+                                          NULL, 0 },
         { "clientAuth",   0, 0, 0, 0, 0, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
+                                          NULL, 0 },
         /* A CA that carries the purpose, or leaves it unrestricted, must not
          * be over-rejected. */
-        { "serverAuth",   0, 0, 0, 0, 0, 0, 0, 0, NULL },
-        { NULL,           0, 0, 0, 0, 0, 0, 0, 0, NULL },
-        { "any",          0, 0, 0, 0, 0, 0, 0, 0, NULL },
+        { "serverAuth",   0, 0, 0, 0, 0, 0, 0, 0, NULL, 0 },
+        { NULL,           0, 0, 0, 0, 0, 0, 0, 0, NULL, 0 },
+        { "any",          0, 0, 0, 0, 0, 0, 0, 0, NULL, 0 },
         /* The rule applies to a CA the certificate manager already holds, not
          * only to one seen for the first time. */
         { "codeSigning",  0, 0, 0, 1, 0, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "serverAuth",   0, 0, 0, 1, 0, 0, 0, 0, NULL },
+                                          NULL, 0 },
+        { "serverAuth",   0, 0, 0, 1, 0, 0, 0, 0, NULL, 0 },
+        /* The peer sends only the leaf, so the CA comes from the certificate
+         * manager. The result must match the case where the CA is sent. */
+        { "codeSigning",  0, 0, 0, 1, 0, 0, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
+        { "clientAuth",   0, 0, 0, 1, 0, 0, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
+        { "serverAuth",   0, 0, 0, 1, 0, 0, 0, 0, NULL, 1 },
+        { NULL,           0, 0, 0, 1, 0, 0, 0, 0, NULL, 1 },
+        { "any",          0, 0, 0, 1, 0, 0, 0, 0, NULL, 1 },
+        { "codeSigning",  0, 0, 0, 1, 0, 1, 0, 0, NULL, 1 },
+        { "codeSigning",  0, 0, 0, 1, 0, 2, 0, 0, NULL, 1 },
+#ifdef OPENSSL_ALL
+        /* The cert verify callback is asked about the CA the peer
+         * omitted. Rejecting that purpose error fails the handshake. */
+        { "codeSigning",  0, 0, 0, 1, 0, 8, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
+#endif
+        { "codeSigning",  1, 0, 0, 0, 0, 0, 0, 0, NULL, 1 },
+#ifndef IGNORE_NAME_CONSTRAINTS
+        /* The CA under test is above the middle CA and neither is sent. */
+        { "codeSigning",  0, 0, 0, 1, 1, 0, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
+        { "serverAuth",   0, 0, 0, 1, 1, 0, 0, 0, NULL, 1 },
+#endif
         /* A self-signed trust anchor is exempt: here it is the anchor test,
          * not the Extended Key Usage, that decides. */
-        { "codeSigning",  1, 0, 0, 0, 0, 0, 0, 0, NULL },
+        { "codeSigning",  1, 0, 0, 0, 0, 0, 0, 0, NULL, 0 },
         /* A self-issued CA key rollover certificate is not an anchor. It
          * carries the anchor's issuer and subject names, so DecodedCert's
          * selfIssued flag is set, but it holds a different key and is signed
          * by the anchor. The Extended Key Usage must still be enforced. */
         { "codeSigning",  0, 1, 0, 0, 0, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "serverAuth",   0, 1, 0, 0, 0, 0, 0, 0, NULL },
+                                          NULL, 0 },
+        { "serverAuth",   0, 1, 0, 0, 0, 0, 0, 0, NULL, 0 },
         /* Key Usage, not Extended Key Usage: the same rollover certificate
          * cannot sign the leaf when its Key Usage omits keyCertSign. */
 #ifndef ALLOW_INVALID_CERTSIGN
         { "serverAuth",   0, 1, 0, 0, 0, 0, 0,
                                           WC_NO_ERR_TRACE(NOT_CA_ERROR),
-                                          "digitalSignature" },
+                                          "digitalSignature", 0 },
 #endif
         /* Enforcement is not limited to the CA directly above the leaf: here
          * the CA under test issues "EKU Middle CA", which issues the leaf. */
         { "codeSigning",  0, 0, 0, 0, 1, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "serverAuth",   0, 0, 0, 0, 1, 0, 0, 0, NULL },
+                                          NULL, 0 },
+        { "serverAuth",   0, 0, 0, 0, 1, 0, 0, 0, NULL, 0 },
         /* An application that installs a verify callback keeps the last word,
          * as it does for every other chain error. */
-        { "codeSigning",  0, 0, 0, 0, 0, 1, 0, 0, NULL },
+        { "codeSigning",  0, 0, 0, 0, 0, 1, 0, 0, NULL, 0 },
+        /* The purpose error is accepted for the CA the peer sent. The issuer
+         * walk does not report that CA again. */
+        { "codeSigning",  0, 0, 0, 0, 0, 3, 0, 0, NULL, 0 },
+        /* The CA the peer did not send is reported at the issuer depth. A
+         * callback that accepts a CA purpose error accepts this report. */
+        { "codeSigning",  0, 0, 0, 1, 0, 3, 0, 0, NULL, 1 },
+        /* A callback that accepts the purpose error only for the leaf does
+         * not accept the issuer. */
+        { "codeSigning",  0, 0, 0, 1, 0, 6, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
+        /* The purpose error for a CA the peer did not send names that CA. */
+        { "codeSigning",  0, 0, 0, 1, 0, 7, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
 #ifdef OPENSSL_EXTRA
         /* The purpose check must not stand in for the checks that run before
          * it. With the depth limit pinned below the chain, a callback that
@@ -5165,29 +5706,43 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
          * rejection, whether or not the CA under test carries the purpose. */
         { "serverAuth",   0, 0, 0, 0, 1, 2, 1,
                                           WC_NO_ERR_TRACE(MAX_CHAIN_ERROR),
-                                          NULL },
+                                          NULL, 0 },
         { "codeSigning",  0, 0, 0, 0, 1, 2, 1,
                                           WC_NO_ERR_TRACE(MAX_CHAIN_ERROR),
-                                          NULL },
+                                          NULL, 0 },
 #endif
 #ifndef WOLFSSL_NO_CLIENT_AUTH
         /* Client authentication: the server applies the same rule with the
          * clientAuth purpose. */
         { "codeSigning",  0, 0, 1, 0, 0, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
+                                          NULL, 0 },
         { "serverAuth",   0, 0, 1, 0, 0, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "clientAuth",   0, 0, 1, 0, 0, 0, 0, 0, NULL },
-        { NULL,           0, 0, 1, 0, 0, 0, 0, 0, NULL },
-        { "any",          0, 0, 1, 0, 0, 0, 0, 0, NULL },
+                                          NULL, 0 },
+        { "clientAuth",   0, 0, 1, 0, 0, 0, 0, 0, NULL, 0 },
+        { NULL,           0, 0, 1, 0, 0, 0, 0, 0, NULL, 0 },
+        { "any",          0, 0, 1, 0, 0, 0, 0, 0, NULL, 0 },
+        { "codeSigning",  0, 0, 1, 1, 0, 0, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
+        { "serverAuth",   0, 0, 1, 1, 0, 0, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
+        { "clientAuth",   0, 0, 1, 1, 0, 0, 0, 0, NULL, 1 },
+        { NULL,           0, 0, 1, 1, 0, 0, 0, 0, NULL, 1 },
+#ifndef IGNORE_NAME_CONSTRAINTS
+        { "codeSigning",  0, 0, 1, 1, 1, 0, 0,
+                                          WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
+                                          NULL, 1 },
+        { "clientAuth",   0, 0, 1, 1, 1, 0, 0, 0, NULL, 1 },
+#endif
         /* The rollover shape is rejected in the client authentication
          * direction too. */
         { "serverAuth",   0, 1, 1, 0, 0, 0, 0,
                                           WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E),
-                                          NULL },
-        { "clientAuth",   0, 1, 1, 0, 0, 0, 0, 0, NULL },
+                                          NULL, 0 },
+        { "clientAuth",   0, 1, 1, 0, 0, 0, 0, 0, NULL, 0 },
 #endif
     };
     test_eku_fixture fixture;
@@ -5244,6 +5799,396 @@ int test_wolfSSL_chain_ca_ext_key_usage(void)
     for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
         ExpectIntEQ(test_eku_chain_case(&fixture, &cases[i]), TEST_SUCCESS);
     }
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+    /* The issuer purpose error is reported with that CA, not the leaf. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_eku_seen_issuer_cn, 1);
+    }
+#endif
+#ifdef OPENSSL_ALL
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_eku_cert_verify_saw, 1);
+    }
+#endif
+
+    /* A purpose error accepted on a certificate that is not the issuer must
+     * not waive the CertManager CA that did issue the leaf. The peer sends
+     * the leaf and a codeSigning CA that reuses the issuer key. The real
+     * issuer is pinned, has a different subject, and is also codeSigning. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case decoy;
+        int caSz = 0;
+        int decoySz = 0;
+        int leafSz = 0;
+        int chainSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&decoy, 0, sizeof(decoy));
+        /* Accept the decoy's purpose error. The decoy reuses the issuer key,
+         * so the subject key id matches the pinned CA. The subject name does
+         * not. The issuer walk reports the pinned CA at the issuer depth, and
+         * that second report is rejected. */
+        decoy.overrideCb = 3;
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((decoySz = test_eku_gen_ca(fixture.midDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Decoy", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            chainSz = leafSz;
+            XMEMCPY(fixture.chainDer + chainSz, fixture.midDer,
+                (size_t)decoySz);
+            chainSz += decoySz;
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, chainSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &decoy, &hsRet, &verifyRet),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+
+#ifndef IGNORE_NAME_CONSTRAINTS
+    /* Accepting the first cached issuer must not waive its parent. The peer
+     * sends only the leaf. Both cached CAs are restricted to code signing.
+     * The parent lookup is absent when name constraints are ignored, so
+     * this case does not run in that build. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case two;
+        int upperSz = 0;
+        int lowerSz = 0;
+        int leafSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&two, 0, sizeof(two));
+        two.overrideCb = 3;
+        two.leafOnly = 1;
+        ExpectIntGT((upperSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Upper", 0, NULL)), 0);
+        ExpectIntGT((lowerSz = test_eku_gen_ca(fixture.midDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.midKey, fixture.interDer, upperSz,
+            fixture.intKey, fixture.rng, "codeSigning", "EKU Lower", 0,
+            NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.midDer, lowerSz,
+            fixture.midKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, leafSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.midDer, lowerSz, fixture.interDer, upperSz, &two,
+                &hsRet, &verifyRet), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif /* !IGNORE_NAME_CONSTRAINTS */
+
+    /* A leaf key-usage error must not skip the issuer purpose check. The
+     * callback accepts the key-usage error and rejects the purpose error. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case leafKu;
+        int caSz = 0;
+        int leafSz = 0;
+        int chainSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&leafKu, 0, sizeof(leafKu));
+        leafKu.overrideCb = 4;
+        leafKu.leafOnly = 1;
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng, "keyEncipherment")), 0);
+        if (EXPECT_SUCCESS()) {
+            chainSz = leafSz;
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, chainSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &leafKu, &hsRet, &verifyRet),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+
+    /* A hostname mismatch must not replace an issuer purpose error. The
+     * callback accepts only the mismatch. The pinned issuer is codeSigning
+     * and the peer sends only the leaf. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case host;
+        int caSz = 0;
+        int leafSz = 0;
+        int chainSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&host, 0, sizeof(host));
+        host.overrideCb = 5;
+        host.leafOnly = 1;
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            chainSz = leafSz;
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, chainSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &host, &hsRet, &verifyRet),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    /* A trusted root whose authority key id equals its subject key id is not
+     * marked self-signed. It is still the trust anchor, so its Extended Key
+     * Usage does not reject the chain. The peer sends the leaf and the
+     * intermediate. The root stays in the certificate manager. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case akidRoot;
+        int rootGenSz = 0;
+        int caSz = 0;
+        int leafSz = 0;
+        int chainSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&akidRoot, 0, sizeof(akidRoot));
+        ExpectIntGT((rootGenSz = test_eku_gen_self_akid_ca(fixture.midDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.caKey, fixture.rng, "codeSigning",
+            "EKU AKID Root")), 0);
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, fixture.midDer, rootGenSz,
+            fixture.caKey, fixture.rng, "serverAuth", "EKU Intermediate", 0,
+            NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            chainSz = leafSz;
+            XMEMCPY(fixture.chainDer + chainSz, fixture.interDer, (size_t)caSz);
+            chainSz += caSz;
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, chainSz,
+                fixture.midDer, rootGenSz, NULL, 0, NULL, 0, &akidRoot,
+                &hsRet, &verifyRet), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, 0);
+    }
+#endif
+
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    /* A purpose error accepted for one certificate must not waive a different
+     * certificate that has the same subject, the same key and the same
+     * subject key id. The two differ by serial. The signer keeps the DER, so
+     * the fingerprint separates them. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case same;
+        int caSz = 0;
+        int decoySz = 0;
+        int leafSz = 0;
+        int chainSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&same, 0, sizeof(same));
+        same.overrideCb = 3;
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Same", 0, NULL)), 0);
+        ExpectIntGT((decoySz = test_eku_gen_ca(fixture.midDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Same", 0, NULL)), 0);
+        if (caSz == decoySz) {
+            ExpectIntNE(XMEMCMP(fixture.interDer, fixture.midDer,
+                (size_t)caSz), 0);
+        }
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            chainSz = leafSz;
+            XMEMCPY(fixture.chainDer + chainSz, fixture.midDer,
+                (size_t)decoySz);
+            chainSz += decoySz;
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, chainSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &same, &hsRet, &verifyRet),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif
+
+#if defined(WOLFSSL_ALLOW_AKID_SKID_MATCH) && !defined(NO_SKID) && \
+    !defined(IGNORE_NAME_CONSTRAINTS)
+    /* The middle CA names the root as its issuer and carries the parent's
+     * subject key id. The parent is codeSigning. The walk must follow that
+     * key id and reject the parent. IGNORE_NAME_CONSTRAINTS checks only the
+     * direct issuer, which allows both TLS purposes, so this case does not
+     * run in that build. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case akid;
+        int parentSz = 0;
+        int midSz = 0;
+        int leafSz = 0;
+        int chainSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&akid, 0, sizeof(akid));
+        akid.leafOnly = 1;
+        ExpectIntGT((parentSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((midSz = test_eku_gen_ca_split_issuer(fixture.midDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.midKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.interDer, parentSz,
+            fixture.intKey, fixture.rng, "serverAuth,clientAuth",
+            "EKU Middle CA")), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.midDer, midSz,
+            fixture.midKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            chainSz = leafSz;
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, chainSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, parentSz, fixture.midDer, midSz, &akid,
+                &hsRet, &verifyRet), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif
+
+    /* A self-signed CA loaded as a user intermediate is a trust anchor.
+     * Its Extended Key Usage does not reject the leaf. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case userInter;
+        int caSz = 0;
+        int leafSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&userInter, 0, sizeof(userInter));
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, NULL, 0, fixture.intKey,
+            fixture.rng, "codeSigning", "EKU User Inter", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng, NULL)), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_eku_chain_handshake_ex(fixture.chainDer, leafSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &userInter, &hsRet,
+                &verifyRet, WOLFSSL_USER_INTER), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, 0);
+    }
+
+#ifndef NO_SKID
+    /* The leaf's authority key id names a key that is not loaded. The
+     * leaf and the CA share a subject key id, which is the parser's
+     * fallback. The CA is codeSigning, so the handshake fails. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case skid;
+        int caSz = 0;
+        int leafSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&skid, 0, sizeof(skid));
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf_other_akid(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.leafKey, fixture.midKey, fixture.rng)), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, leafSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &skid, &hsRet, &verifyRet),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif
+
+#ifndef NO_SKID
+    /* The leaf has no authority key id. Its subject key id is the
+     * root's, and the names differ. The issuer is the codeSigning CA.
+     * Keeping the root would accept the leaf. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case foreign;
+        int caSz = 0;
+        int leafSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&foreign, 0, sizeof(foreign));
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf_foreign_skid(
+            fixture.chainDer, TEST_EKU_CERT_BUF_SZ, fixture.leafKey,
+            fixture.interDer, caSz, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng)), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, leafSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &foreign, &hsRet,
+                &verifyRet), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif
+
+#if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_AKID_NAME) && \
+    (defined(HAVE_PKCS7) || defined(WOLFSSL_CERT_EXT))
+    /* The original ASN parser reads only the key id. It does not
+     * supply the issuer name this case needs. The key id misses. The
+     * issuer name and serial in the authority key id name the loaded
+     * CA. That CA is codeSigning. */
+    if (EXPECT_SUCCESS()) {
+        test_eku_case akidName;
+        int caSz = 0;
+        int leafSz = 0;
+        int hsRet = -1;
+        long verifyRet = -1;
+
+        XMEMSET(&akidName, 0, sizeof(akidName));
+        ExpectIntGT((caSz = test_eku_gen_ca(fixture.interDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.intKey, ca_cert_der_2048,
+            (int)sizeof_ca_cert_der_2048, fixture.caKey, fixture.rng,
+            "codeSigning", "EKU Intermediate", 0, NULL)), 0);
+        ExpectIntGT((leafSz = test_eku_gen_leaf_akid_name(fixture.chainDer,
+            TEST_EKU_CERT_BUF_SZ, fixture.leafKey, fixture.interDer, caSz,
+            fixture.intKey, fixture.rng)), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(test_eku_chain_handshake(fixture.chainDer, leafSz,
+                ca_cert_der_2048, (int)sizeof_ca_cert_der_2048,
+                fixture.interDer, caSz, NULL, 0, &akidName, &hsRet,
+                &verifyRet), TEST_SUCCESS);
+        }
+        ExpectIntEQ(hsRet, WC_NO_ERR_TRACE(EXTKEYUSE_AUTH_E));
+    }
+#endif
 
     if (rngInit)  wc_FreeRng(&rng);
     if (caInit)   wc_FreeRsaKey(&caKey);

@@ -2261,6 +2261,7 @@ struct DecodedCert {
     WC_BITFIELD extNetscapeCertTypeSet:1;  /* Netscape certificate type seen */
 #endif
     WC_BITFIELD selfSigned:1;          /* Own key verified the signature */
+    WC_BITFIELD akidNamesSelf:1;       /* CA whose AKID names its own SKID */
 #if defined(WOLFSSL_SEP) || defined(WOLFSSL_CERT_EXT)
     WC_BITFIELD extCertPolicySet:1;
 #endif
@@ -2379,6 +2380,9 @@ struct Signer {
     byte    extKeyUsage;
     word16  maxPathLen;
     WC_BITFIELD selfSigned:1;        /* Own key verified the signature */
+    WC_BITFIELD extExtKeyUsageSet:1; /* EKU extension present */
+    /* Same bitfield word as selfSigned, so sizeof(Signer) is unchanged. */
+    WC_BITFIELD akidNamesSelf:1;     /* AKID names this CA's own SKID */
 #ifndef IGNORE_NAME_CONSTRAINTS
     /*!
      * \brief Mirrors DecodedCert::extNameConstraintCrit and
@@ -2689,6 +2693,10 @@ WOLFSSL_LOCAL int wc_GetPubX509(DecodedCert* cert, int verify, int* badDate);
 WOLFSSL_LOCAL const byte* OidFromId(word32 id, word32 type, word32* oidSz);
 WOLFSSL_LOCAL Signer* findSignerByKeyHash(Signer *list, byte *hash);
 WOLFSSL_LOCAL Signer* findSignerByName(Signer *list, byte *hash);
+#ifndef IGNORE_NAME_CONSTRAINTS
+WOLFSSL_LOCAL Signer* wolfssl_local_FindSignerByAkidOrName(
+    WOLFSSL_CERT_MANAGER* cm, Signer* extraCAList, Signer* cert);
+#endif
 WOLFSSL_TEST_VIS int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der);
 WOLFSSL_TEST_VIS Signer* MakeSigner(void* heap);
 WOLFSSL_TEST_VIS void    FreeSigner(Signer* signer, void* heap);
