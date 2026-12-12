@@ -42,14 +42,6 @@
  * helpers below, rather than typed-out byte arrays) plus a few real
  * certificate/key buffers borrowed from existing test fixtures.
  *
- * NOTE on HAVE_OCSP_RESPONDER: the asn suite's config_base
- * (configs/asn/user_settings.base.h) never defines HAVE_OCSP_RESPONDER, so
- * EncodeCertID/EncodeSingleResponse/EncodeResponseData/EncodeBasicOcspResponse/
- * OcspResponseEncode are compiled out for every variant of this module and
- * the uncovered-condition report carries no lines inside them -- this file does not attempt to
- * cover that side and never needs it to build test input (all decode-side
- * buffers below are constructed by hand instead of via a round trip).
- *
  * Coverage is unioned by source line:col with the tests/api asn/ocsp run in
  * the per-module suite; every pair below is completed *within this file*
  * (masking MC/DC is computed per binary, then ORed across binaries by key).
@@ -1725,6 +1717,46 @@ static void wb_parse_crl_extensions(void)
             "valid small CRL number (baseline)");
     FreeDecodedCRL(&dcrl);
 
+    /* The AKID and CRL number may appear in either order. The key
+     * identifier's raw offset must still point into the original input. */
+    {
+        static const byte oid[] = {0x55, 0x1d, 0x23};
+        static const byte keyId[] = {0x30, 0x05, 0x80, 0x03, 0x11, 0x22, 0x33};
+        static const byte number = 5;
+        int first, repeat;
+
+        for (first = 0; first <= 1; first++) {
+            for (repeat = 0; repeat <= 1; repeat++) {
+                InitDecodedCRL(&dcrl, NULL);
+                sz = 0;
+                if (!first)
+                    sz = wb_build_crl_number_ext(extList, &number, 1);
+                sz += wb_ext(extList + sz, oid, sizeof(oid), 0, 0,
+                    keyId, sizeof(keyId));
+                if (first)
+                    sz += wb_build_crl_number_ext(extList + sz, &number, 1);
+                if (repeat)
+                    sz += wb_ext(extList + sz, oid, sizeof(oid), 0, 0,
+                        keyId, sizeof(keyId));
+                ret = ParseCRL_Extensions(&dcrl, extList, 0, sz);
+#ifndef WOLFSSL_NO_ASN_STRICT
+                WB_CHECK(ret == (repeat ? WC_NO_ERR_TRACE(ASN_PARSE_E) : 0),
+                    "duplicate CRL authority key identifier");
+#else
+                WB_CHECK(ret == 0, "CRL extensions in permissive mode");
+#endif
+                WB_CHECK(dcrl.crlNumberSet, "CRL number beside AKID");
+#ifndef NO_SKID
+                WB_CHECK(dcrl.extAuthKeyIdSet && dcrl.extAuthKeyIdRawSz == 3 &&
+                    dcrl.extAuthKeyIdRawIdx <= sz - 3 &&
+                    XMEMCMP(extList + dcrl.extAuthKeyIdRawIdx, keyId + 4,
+                        3) == 0, "CRL raw authority key identifier");
+#endif
+                FreeDecodedCRL(&dcrl);
+            }
+        }
+    }
+
     /* CRL number content > CRL_MAX_NUM_SZ(20) bytes -> the inner check sets
      * ret = BUFFER_E, but ParseCRL_Extensions()'s own tail normalizes any
      * negative ret (other than ASN_CRIT_EXT_E) to ASN_PARSE_E before
@@ -2823,11 +2855,204 @@ static void wb_get_revoked_cleanup(void)
 }
 #endif
 
+#if defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(NO_SHA256)
+/* The responder caches several hashes of the same issuer. The returned
+ * pointer is owned by that cache and its size identifies the chosen hash. */
+static void wb_ocsp_issuer_hash(void)
+{
+    static const byte abc[] = { 'a', 'b', 'c' };
+    static const byte expected[] = {
+        0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+        0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+        0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+        0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad
+    };
+    AsnHashes hashes;
+    const byte* digest;
+    int sz = 0;
+
+    WB_CHECK(AsnHashesHash(NULL, abc, sizeof(abc)) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing issuer hash cache");
+    WB_CHECK(AsnHashesHash(&hashes, NULL, sizeof(abc)) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing issuer hash input");
+    WB_CHECK(AsnHashesHash(&hashes, abc, sizeof(abc)) == 0,
+             "calculate issuer hashes");
+    WB_CHECK(AsnHashesGetHash(NULL, SHA256h, &sz) == NULL,
+             "missing cache for digest lookup");
+    WB_CHECK(AsnHashesGetHash(&hashes, SHA256h, NULL) == NULL,
+             "missing digest length");
+    digest = AsnHashesGetHash(&hashes, SHA256h, &sz);
+    WB_CHECK(digest == hashes.sha256 && sz == (int)sizeof(expected) &&
+             XMEMCMP(digest, expected, sizeof(expected)) == 0,
+             "SHA-256 issuer digest");
+}
+
+static void wb_ocsp_response_encoding(void)
+{
+    static const byte date[] = "20300101000000Z";
+    static const byte nonce[] = { 1, 2, 3 };
+    static const int statuses[] = { CERT_GOOD, CERT_UNKNOWN, CERT_REVOKED };
+    static const byte unauthorized[] = { 0x30, 3, 0x0a, 1, 6 };
+    OcspEntry entry;
+    OcspResponse response;
+    CertStatus status;
+    byte der[512];
+    int ret, next, useNonce;
+    size_t i;
+    word32 sz, required;
+
+    XMEMSET(&entry, 0, sizeof(entry));
+    XMEMSET(&response, 0, sizeof(response));
+    XMEMSET(&status, 0, sizeof(status));
+    entry.hashAlgoOID = SHA256h;
+    entry.status = &status;
+    status.serialSz = 1;
+    status.serial[0] = 0x80;
+    status.thisDateFormat = ASN_GENERALIZED_TIME;
+    status.thisDateSz = sizeof(date) - 1;
+    XMEMCPY(status.thisDate, date, sizeof(date) - 1);
+    status.nextDateFormat = ASN_GENERALIZED_TIME;
+    XMEMCPY(status.nextDate, date, sizeof(date) - 1);
+    status.revocationDateSz = sizeof(date) - 1;
+    XMEMCPY(status.revocationDate, date, sizeof(date) - 1);
+    response.single = &entry;
+    response.responderIdType = OCSP_RESPONDER_ID_KEY;
+    response.producedDateSz = sizeof(date) - 1;
+    XMEMCPY(response.producedDate, date, sizeof(date) - 1);
+    response.nonce = nonce;
+
+    /* Sizing and writing must agree for each status and optional field. */
+    for (i = 0; i < sizeof(statuses) / sizeof(statuses[0]); i++) {
+        status.status = statuses[i];
+        for (next = 0; next < 2; next++) {
+            status.nextDateSz = next ? sizeof(date) - 1 : 0;
+            for (useNonce = 0; useNonce < 2; useNonce++) {
+                response.nonceSz = useNonce ? sizeof(nonce) : 0;
+                required = sizeof(der);
+                ret = EncodeResponseData(&response, NULL, &required);
+                WB_CHECK(ret == 0 && required > 1 && required < sizeof(der),
+                         "OCSP ResponseData sizing");
+                if (ret != 0 || required <= 1 || required >= sizeof(der))
+                    return;
+                sz = required - 1;
+                WB_CHECK(EncodeResponseData(&response, der, &sz) ==
+                         WC_NO_ERR_TRACE(BUFFER_E), "short ResponseData buffer");
+                sz = required;
+                der[sz] = 0x5a;
+                ret = EncodeResponseData(&response, der, &sz);
+                WB_CHECK(ret == 0 && sz == required && der[sz] == 0x5a &&
+                         der[0] == (ASN_SEQUENCE | ASN_CONSTRUCTED),
+                         "exact ResponseData buffer");
+            }
+        }
+    }
+
+    /* Change one field of a well-formed SingleResponse at a time. */
+    sz = sizeof(der);
+    WB_CHECK(EncodeSingleResponse(NULL, der, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing OCSP entry");
+    entry.status = NULL;
+    WB_CHECK(EncodeSingleResponse(&entry, der, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing certificate status");
+    WB_CHECK(EncodeCertID(&entry, der, &sz) == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+             "CertID requires certificate status");
+    entry.status = &status;
+    status.next = &status;
+    WB_CHECK(EncodeSingleResponse(&entry, der, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "multiple statuses for one entry");
+    status.next = NULL;
+    status.thisDateSz = 0;
+    WB_CHECK(EncodeSingleResponse(&entry, der, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing thisUpdate");
+    status.thisDateSz = MAX_DATE_SIZE + 1;
+    WB_CHECK(EncodeSingleResponse(&entry, der, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "oversized thisUpdate");
+    status.thisDateSz = sizeof(date) - 1;
+    status.thisDateFormat = ASN_UTC_TIME;
+    WB_CHECK(EncodeSingleResponse(&entry, der, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "thisUpdate requires GeneralizedTime");
+    status.thisDateFormat = ASN_GENERALIZED_TIME;
+    status.nextDateSz = MAX_DATE_SIZE + 1;
+    WB_CHECK(EncodeSingleResponse(&entry, der, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "oversized nextUpdate");
+    status.nextDateSz = sizeof(date) - 1;
+    status.nextDateFormat = ASN_UTC_TIME;
+    WB_CHECK(EncodeSingleResponse(&entry, der, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "nextUpdate requires GeneralizedTime");
+    status.nextDateSz = 0;
+    WB_CHECK(EncodeSingleResponse(&entry, NULL, NULL, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing output size");
+    WB_CHECK(EncodeSingleResponse(&entry, NULL, &sz, NULL) == 0,
+             "absent nextUpdate ignores its format");
+    status.revocationDateSz = 0;
+    WB_CHECK(EncodeSingleResponse(&entry, NULL, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing revocation time");
+    status.revocationDateSz = MAX_DATE_SIZE + 1;
+    WB_CHECK(EncodeSingleResponse(&entry, NULL, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "oversized revocation time");
+    WB_CHECK(EncodeCertID(NULL, der, &sz) == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+             "missing CertID");
+    WB_CHECK(EncodeCertID(&entry, der, NULL) == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+             "missing CertID size");
+    status.serialSz = 0;
+    WB_CHECK(EncodeCertID(&entry, der, &sz) == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+             "missing serial number");
+
+    WB_CHECK(EncodeResponseData(NULL, der, &sz) == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+             "missing ResponseData");
+    WB_CHECK(EncodeResponseData(&response, der, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing ResponseData size");
+    status.serialSz = 1;
+    status.status = CERT_GOOD;
+    response.producedDateSz = 0;
+    WB_CHECK(EncodeResponseData(&response, der, &sz) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing producedAt");
+    response.producedDateSz = MAX_DATE_SIZE;
+    WB_CHECK(EncodeResponseData(&response, der, &sz) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "oversized producedAt");
+
+    WB_CHECK(EncodeOcspRespExtensions(NULL, der, &sz) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing extension source");
+    WB_CHECK(EncodeOcspRespExtensions(&response, der, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing extension size");
+    sz = 0;
+    WB_CHECK(EncodeOcspRespExtensions(&response, der, &sz) ==
+             WC_NO_ERR_TRACE(BUFFER_E), "short extension buffer");
+    WB_CHECK(EncodeCertID(&entry, der, &sz) == WC_NO_ERR_TRACE(BUFFER_E),
+             "short CertID buffer");
+    WB_CHECK(EncodeSingleResponse(&entry, der, &sz, NULL) ==
+             WC_NO_ERR_TRACE(BUFFER_E), "short SingleResponse buffer");
+
+    /* An unsuccessful response contains only the RFC 6960 status. */
+    response.responseStatus = OCSP_UNAUTHORIZED;
+    WB_CHECK(OcspResponseEncode(NULL, der, &sz, NULL, NULL, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing OCSP response");
+    WB_CHECK(OcspResponseEncode(&response, der, NULL, NULL, NULL, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing OCSP response size");
+    sz = 0;
+    ret = OcspResponseEncode(&response, NULL, &sz, NULL, NULL, NULL);
+    WB_CHECK(ret == 0 && sz == sizeof(unauthorized), "OCSP error sizing");
+    sz = sizeof(unauthorized) - 1;
+    WB_CHECK(OcspResponseEncode(&response, der, &sz, NULL, NULL, NULL) ==
+             WC_NO_ERR_TRACE(BUFFER_E), "short OCSP error buffer");
+    sz = sizeof(unauthorized);
+    ret = OcspResponseEncode(&response, der, &sz, NULL, NULL, NULL);
+    WB_CHECK(ret == 0 && sz == sizeof(unauthorized) &&
+             XMEMCMP(der, unauthorized, sz) == 0, "unauthorized OCSP response");
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("asn.c revocation (OCSP/CRL) white-box MC/DC supplement\n");
 
+#if defined(HAVE_OCSP_RESPONDER) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    !defined(NO_SHA256)
+    wb_ocsp_issuer_hash();
+    wb_ocsp_response_encoding();
+#endif
     wb_ocsp_decode_certid();
     wb_decode_single_response_dates();
     wb_decode_ocsp_resp_extensions();

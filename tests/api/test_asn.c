@@ -29,6 +29,10 @@
 #include <wolfssl/wolfcrypt/random.h>
 #include <wolfssl/wolfcrypt/rsa.h>
 
+#ifdef WOLFSSL_HAVE_MLKEM
+    #include <wolfssl/wolfcrypt/wc_mlkem.h>
+#endif
+
 /* A lone "." dNSName constraint base covers every DNS name, except with
  * OPENSSL_COMPATIBLE_DEFAULTS where it matches no name. */
 #ifdef OPENSSL_COMPATIBLE_DEFAULTS
@@ -2065,6 +2069,35 @@ int test_wolfssl_local_MatchUriNameConstraint(void)
     ExpectIntEQ(uriNC("https://www.ex_ample.com/",    ".ex_ample.com"), 1);
     ExpectIntEQ(uriNC("https://h~st.example.com/",    ".example.com"), 1);
     ExpectIntEQ(uriNC("https://h%7Est.example.com/",  ".example.com"), 1);
+    /* Every possible escaped octet in a DNS label. Check both the subtree
+     * match and the normalized exact host for all RFC 3986 unreserved bytes. */
+    {
+        static const char hex[] = "0123456789ABCDEF";
+        static const char unreserved[] =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+        char uri[] = "https://x%00y.example/";
+        char host[] = "x?y.example";
+        unsigned int octet;
+
+        for (octet = 0; octet < 256; octet++) {
+            size_t i;
+            int allowed = 0;
+            for (i = 0; i < sizeof(unreserved) - 1; i++) {
+                if (octet == (unsigned char)unreserved[i]) {
+                    allowed = 1;
+                    break;
+                }
+            }
+            uri[10] = hex[octet >> 4];
+            uri[11] = hex[octet & 15];
+            ExpectIntEQ(uriNC(uri, ".example"), allowed);
+            if (allowed) {
+                host[1] = (char)octet;
+                ExpectIntEQ(uriNC(uri, host), 1);
+            }
+        }
+    }
+
     /* An encoded host is limited to URI_HOST_MAX_SZ. */
     XMEMCPY(longUri, "https://%61", 11);
     XMEMSET(longUri + 11, 'a', 246);
@@ -2533,6 +2566,32 @@ int test_DecodeAltNames_dup_hw_module_name(void)
 
 #if defined(WOLFSSL_ASN_TEMPLATE) && !defined(HAVE_FIPS) && \
     !defined(HAVE_SELFTEST)
+    /* A third component is outside HardwareModuleName's two-field
+     * definition, whether appended inside its SEQUENCE or after its value. */
+    {
+        byte extended[sizeof(oneHwName) + 2];
+        int inside;
+        for (inside = 0; inside <= 1; inside++) {
+            XMEMCPY(extended, oneHwName, sizeof(oneHwName));
+            extended[sizeof(oneHwName)] = ASN_TAG_NULL;
+            extended[sizeof(oneHwName) + 1] = 0;
+            extended[1] += 2;  /* GeneralNames */
+            extended[3] += 2;  /* otherName */
+            if (inside) {
+                extended[15] += 2; /* explicit value */
+                extended[17] += 2; /* HardwareModuleName */
+            }
+            isUnknown = 0;
+            wc_InitDecodedCert(&cert, extended, sizeof(extended), NULL);
+            ExpectIntEQ(DecodeExtensionType(extended, sizeof(extended),
+                        ALT_NAMES_OID, 0, &cert, &isUnknown),
+                        WC_NO_ERR_TRACE(ASN_PARSE_E));
+            ExpectNull(cert.hwType);
+            ExpectNull(cert.hwSerialNum);
+            wc_FreeDecodedCert(&cert);
+        }
+    }
+
     /* Retain only the serial from the previously parsed hardware name. */
     wc_InitDecodedCert(&cert, oneHwName, (word32)sizeof(oneHwName), NULL);
     ExpectIntEQ(DecodeExtensionType(oneHwName, (word32)sizeof(oneHwName),
@@ -4532,6 +4591,53 @@ static int unk_ext16_cb_ex(const word16* oid, word32 oidSz, int crit,
     return unk_ext16_cb(oid, oidSz, crit, der, derSz);
 }
 #endif
+
+int test_wc_CheckCertSignature_ex(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
+    defined(USE_CERT_BUFFERS_2048) && \
+    (!defined(WOLFSSL_MIN_RSA_BITS) || WOLFSSL_MIN_RSA_BITS <= 2048) && \
+    (defined(WOLFSSL_SMALL_CERT_VERIFY) || defined(OPENSSL_EXTRA))
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    const byte* caKey = server_cert_der_2048;
+    word32 caKeySz = 1;
+    byte changed[sizeof_server_cert_der_2048];
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wc_CheckCertSignature_ex(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm, &caKey, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_CheckCertSignature_ex(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm, &caKey, &caKeySz),
+        WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+    ExpectNull(caKey);
+    ExpectIntEQ(caKeySz, 0);
+
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, ca_cert_der_2048,
+        sizeof_ca_cert_der_2048, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wc_CheckCertSignature(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm), 0);
+    ExpectIntEQ(wc_CheckCertSignature_ex(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, cm, &caKey, &caKeySz), 0);
+    ExpectNotNull(caKey);
+    ExpectIntGT(caKeySz, 0);
+    ExpectIntEQ(wc_CheckCertSigPubKey(server_cert_der_2048,
+        sizeof_server_cert_der_2048, NULL, caKey, caKeySz, RSAk), 0);
+
+    /* A rejected signature must clear the previously returned signer key. */
+    XMEMCPY(changed, server_cert_der_2048, sizeof(changed));
+    changed[sizeof(changed) - 1] ^= 1;
+    ExpectIntLT(wc_CheckCertSignature_ex(changed, sizeof(changed), NULL, cm,
+        &caKey, &caKeySz), 0);
+    ExpectNull(caKey);
+    ExpectIntEQ(caKeySz, 0);
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
 
 int test_ParseCertRelative_DecisionCoverage(void)
 {

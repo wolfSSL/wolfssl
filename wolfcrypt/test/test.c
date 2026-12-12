@@ -29405,6 +29405,28 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t puf_test(void)
     if (wc_PufZeroize(NULL) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         return WC_TEST_RET_ENC_NC;
 
+    if (wc_PufDeriveKey(NULL, info, sizeof(info), key1, sizeof(key1))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufReconstruct(&ctx, NULL, WC_PUF_HELPER_BYTES)
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufGetIdentity(NULL, id1, sizeof(id1))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufGetIdentity(&ctx, NULL, sizeof(id1))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufGetHelperData(&ctx, NULL, WC_PUF_HELPER_BYTES)
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufSetTestData(NULL, testSram, sizeof(testSram))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+    if (wc_PufSetTestData(&ctx, NULL, sizeof(testSram))
+            != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return WC_TEST_RET_ENC_NC;
+
     /* too-small identity buffer */
     if (wc_PufGetIdentity(&ctx, id1, WC_PUF_ID_SZ - 1)
             != WC_NO_ERR_TRACE(PUF_IDENTITY_E))
@@ -29424,17 +29446,26 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t puf_test(void)
      * This also catches a build-system mismatch where the library and the
      * including application disagree on the selected profile. */
     {
-        int pm = 0, pn = 0, pk = 0, pt = 0, pnc = 0;
-        ret = wc_PufGetParams(&pm, &pn, &pk, &pt, &pnc);
-        if (ret != 0)
-            return WC_TEST_RET_ENC_EC(ret);
-        if (pm != WC_PUF_BCH_M || pn != WC_PUF_BCH_N || pk != WC_PUF_BCH_K ||
-                pt != WC_PUF_BCH_T || pnc != WC_PUF_NUM_CODEWORDS)
-            return WC_TEST_RET_ENC_NC;
-        /* every output is optional, but an all-NULL call is a usage error */
-        if (wc_PufGetParams(NULL, NULL, NULL, NULL, NULL)
-                != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
-            return WC_TEST_RET_ENC_NC;
+        static const int expected[] = { WC_PUF_BCH_M, WC_PUF_BCH_N,
+            WC_PUF_BCH_K, WC_PUF_BCH_T, WC_PUF_NUM_CODEWORDS };
+        unsigned int mask, i;
+        int value[5];
+        int* output[5];
+
+        for (mask = 0; mask < 32; mask++) {
+            for (i = 0; i < 5; i++) {
+                value[i] = -1;
+                output[i] = (mask & (1U << i)) ? &value[i] : NULL;
+            }
+            ret = wc_PufGetParams(output[0], output[1], output[2],
+                                  output[3], output[4]);
+            if (ret != (mask ? 0 : WC_NO_ERR_TRACE(BAD_FUNC_ARG)))
+                return WC_TEST_RET_ENC_NC;
+            for (i = 0; i < 5; i++) {
+                if (value[i] != (output[i] ? expected[i] : -1))
+                    return WC_TEST_RET_ENC_NC;
+            }
+        }
     }
 
     /* ---- Test 8: new accessors and the checked reconstruct path ---- */

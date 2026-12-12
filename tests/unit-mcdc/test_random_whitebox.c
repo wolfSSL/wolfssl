@@ -333,6 +333,22 @@ static void wb_hash_drbg_generate_reseed(void)
         return;
     }
 
+    if (Hash_DRBG_Init(&drbg, &drbg_ctr, NULL, sizeof(seed), nonce,
+                       sizeof(nonce), NULL, 0) != DRBG_FAILURE ||
+        Hash_DRBG_Init(&drbg, NULL, seed, sizeof(seed), nonce,
+                       sizeof(nonce), NULL, 0) != DRBG_FAILURE ||
+        Hash_DRBG_Generate(&drbg, NULL, out, sizeof(out), NULL, 0)
+                       != DRBG_FAILURE) {
+        WB_NOTE("SHA-256 DRBG accepted an absent seed or counter");
+        wb_fail = 1;
+    }
+#ifndef WOLFSSL_SMALL_STACK_CACHE
+    if (Hash_DRBG_Generate(NULL, &drbg_ctr, out, sizeof(out), NULL, 0)
+            != DRBG_FAILURE) {
+        WB_NOTE("SHA-256 generate accepted an absent DRBG");
+        wb_fail = 1;
+    }
+#endif
     /* False side: reseedCtr below the interval -> generate proceeds. */
     drbg_ctr = 1;
     ret = Hash_DRBG_Generate(&drbg, &drbg_ctr, out, (word32)sizeof(out), NULL, 0);
@@ -483,6 +499,13 @@ static void wb_hash512_drbg_generate_reseed(void)
         return;
     }
 
+    if (Hash512_DRBG_Init(&drbg, &drbg_ctr, NULL, sizeof(seed), nonce,
+                          sizeof(nonce), NULL, 0) != DRBG_FAILURE ||
+        Hash512_DRBG_Init(&drbg, NULL, seed, sizeof(seed), nonce,
+                          sizeof(nonce), NULL, 0) != DRBG_FAILURE) {
+        WB_NOTE("SHA-512 DRBG accepted an absent seed or counter");
+        wb_fail = 1;
+    }
     drbg_ctr = 1;                       /* false side */
     ret = Hash512_DRBG_Generate(&drbg, &drbg_ctr, out, (word32)sizeof(out), NULL, 0);
     if (ret != DRBG_SUCCESS) {
@@ -851,23 +874,498 @@ static void wb_init_rng_seed_rng(void)
 { WB_NOTE("HAVE_HASHDRBG/NO_SHA256 off; seedRng row skipped"); }
 #endif
 
-static void wb_reseed_source_failure(void)
+#if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+static int wb_seed_inputs(void)
 {
-#if defined(HAVE_HASHDRBG) && !defined(NO_SHA256)
-    /* ReseedSourceFailure: entropy repetition or proportion error --
-     * direct calls show each operand's true/false pair. */
-    if (ReseedSourceFailure(WC_NO_ERR_TRACE(ENTROPY_RT_E)) !=
-            WC_NO_ERR_TRACE(ENTROPY_RT_E))
-        wb_fail++;
-    if (ReseedSourceFailure(WC_NO_ERR_TRACE(ENTROPY_APT_E)) !=
-            WC_NO_ERR_TRACE(ENTROPY_APT_E))
-        wb_fail++;
-    if (ReseedSourceFailure(DRBG_FAILURE) != DRBG_FAILURE)
-        wb_fail++;
-#else
-    WB_NOTE("HAVE_HASHDRBG/NO_SHA256 off; ReseedSourceFailure rows skipped");
+    byte seed[MAX_SEED_SZ];
+    WC_RNG rng;
+    unsigned int i;
+    int ret;
+    XMEMSET(&rng, 0, sizeof(rng));
+    for (i = 0; i < sizeof(seed); i++)
+        seed[i] = (byte)i;
+    if (_InitRng(&rng, NULL, 0, NULL, 0, NULL, 1, NULL, INVALID_DEVID,
+                 NULL, 0) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return 1;
+    /* User seed and seed RNG are mutually exclusive. The constructor
+     * rejects this combination before it consults the supplied source. */
+    if (_InitRng(&rng, NULL, 0, NULL, 0, seed, sizeof(seed), NULL,
+                 INVALID_DEVID, &rng, 0) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        return 1;
+    for (i = 1; i <= SEED_BLOCK_SZ; i++) {
+        if (_InitRng(&rng, NULL, 0, NULL, 0, seed, i, NULL, INVALID_DEVID,
+                     NULL, 0) != WC_NO_ERR_TRACE(BAD_LENGTH_E))
+            return 1;
+    }
+    ret = _InitRng(&rng, NULL, 0, NULL, 0, seed, sizeof(seed), NULL,
+                   INVALID_DEVID, NULL, 0);
+#ifdef HAVE_INTEL_RDRAND
+    if (ret == WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E) &&
+            IS_INTEL_RDRAND(intel_flags))
+        return 0;
 #endif
+    return ret != 0 || wc_FreeRng(&rng) != 0;
 }
+
+#if defined(WC_RNG_HAVE_LOCK) && !defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
+static int wb_reseed_floor(void)
+{
+    static const struct {
+        unsigned int shortSeed, exhausted, invalidated;
+        int expected;
+    } rows[] = {
+        { 1, 0, 0, 0 }, { 1, 1, 0, BAD_LENGTH_E },
+        { 1, 0, 1, BAD_LENGTH_E }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }
+    };
+    WC_RNG rng;
+    byte seed[WC_DRBG_SEED_SZ];
+    unsigned int j;
+    size_t i;
+    int failed = 0;
+    for (j = 0; j < sizeof(seed); j++)
+        seed[j] = (byte)(j + 1);
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+    if (wc_RNG_DRBG_Present(&rng)) {
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            word32 len = (word32)sizeof(seed) - rows[i].shortSeed;
+            int ret;
+            rng.reseedCtr = rows[i].exhausted ? WC_RESEED_INTERVAL : 1;
+            WOLFSSL_ATOMIC_STORE(rng.lock, rows[i].invalidated ?
+                                 WC_RNG_LOCK_ENTROPY_INVALIDATED : 0);
+            ret = wc_RNG_DRBG_Reseed(&rng, seed, len);
+            if (ret != rows[i].expected) {
+                printf("reseed floor returned %d at row %u\n",
+                       ret, (unsigned)i);
+                failed = 1;
+            }
+            if (!!(WOLFSSL_ATOMIC_LOAD(rng.lock) &
+                   WC_RNG_LOCK_ENTROPY_INVALIDATED) !=
+                (rows[i].invalidated && ret != 0)) {
+                printf("reseed floor failed at row %u\n", (unsigned)i);
+                failed = 1;
+            }
+        }
+        /* The static entry repeats the floor check for its internal callers.
+         * A ready full seed must be able to discharge the obligation that
+         * made the shorter one fail. */
+        WOLFSSL_ATOMIC_STORE(rng.lock, WC_RNG_LOCK_ENTROPY_INVALIDATED);
+        for (j = 0; j < 2; j++) {
+            int ret = Hash_DRBG_Reseed(&rng, seed, sizeof(seed) - 1 + j,
+                    NULL, 0, 0,
+#ifdef WC_RNG_HAVE_ENTROPY_EPOCH
+                    current_entropy_epoch(),
+#endif
+                    WC_RNG_GETPID());
+            if (ret != (j == 0 ? WC_NO_ERR_TRACE(BAD_LENGTH_E) : 0))
+                failed = 1;
+        }
+    }
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+
+static int wb_generate_verdicts(void)
+{
+    static const struct {
+        int input, withRunway, exhausted;
+        int liveWithRunway, liveExhausted;
+    } rows[] = {
+        { BUSY_E, BUSY_E, BUSY_E, 1, 1 },
+        { MEMORY_E, MEMORY_E, MEMORY_E, 1, 1 },
+        { ENTROPY_RT_E, ENTROPY_RT_E, ENTROPY_RT_E, 1, 0 },
+        { ENTROPY_APT_E, ENTROPY_APT_E, ENTROPY_APT_E, 1, 0 },
+        { ENTROPY_RT_PERMANENT_E, ENTROPY_RT_PERMANENT_E,
+            ENTROPY_RT_PERMANENT_E, 0, 0 },
+        { ENTROPY_APT_PERMANENT_E, ENTROPY_APT_PERMANENT_E,
+            ENTROPY_APT_PERMANENT_E, 0, 0 },
+        { BAD_STATE_E, BAD_STATE_E, RNG_FAILURE_E, 1, 0 },
+        { DRBG_NEED_RESEED, NEEDS_RECOVERY_E, RNG_FAILURE_E, 1, 0 }
+    };
+    static const int preserved[] = {
+        BUSY_E, NOT_READY_E, NEEDS_RECOVERY_E, RAN_BLOCK_E, ENTROPY_RT_E,
+        ENTROPY_APT_E, ENTROPY_RT_PERMANENT_E, ENTROPY_APT_PERMANENT_E
+    };
+    WC_RNG rng;
+    int failed = 0;
+    size_t i;
+    int exhausted;
+
+    for (i = 0; i < sizeof(preserved) / sizeof(preserved[0]); i++) {
+        if (ReseedSourceFailure(preserved[i]) != preserved[i])
+            return 1;
+    }
+    if (ReseedSourceFailure(DRBG_FAILURE) != DRBG_FAILURE)
+        return 1;
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+    /* Hardware RNGs do not have a hash DRBG or a reseed counter policy. */
+    if (wc_RNG_DRBG_Present(&rng)) {
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            for (exhausted = 0; exhausted <= 1; exhausted++) {
+                int expected = exhausted ? rows[i].exhausted : rows[i].withRunway;
+                int live = exhausted ? rows[i].liveExhausted :
+                                       rows[i].liveWithRunway;
+                rng.status = DRBG_OK;
+                rng.reseedCtr = WC_RESEED_INTERVAL - (unsigned)(!exhausted);
+                if (RngGenerateFailure(&rng, rows[i].input) != expected ||
+                        rng.status != (live ? DRBG_OK : DRBG_FAILED)) {
+                    printf("generate verdict failed for %d, exhausted=%d\n",
+                           rows[i].input, exhausted);
+                    failed = 1;
+                }
+            }
+        }
+        rng.status = DRBG_OK;
+    }
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+
+#if defined(WC_RNG_HAVE_NEXT_SEED) && defined(HAVE_HASHDRBG)
+static int wb_seed_purge(void)
+{
+    static const struct {
+        int initial, final, ret;
+    } states[] = {
+        { WC_DRBG_NEXT_SEED_EMPTY, WC_DRBG_NEXT_SEED_EMPTY, 0 },
+        { WC_DRBG_NEXT_SEED_READY, WC_DRBG_NEXT_SEED_EMPTY, 0 },
+        { WC_DRBG_NEXT_SEED_PRODUCING, WC_DRBG_NEXT_SEED_PURGED, 0 },
+        { WC_DRBG_NEXT_SEED_CONSUMING, WC_DRBG_NEXT_SEED_PURGED, 0 },
+        { WC_DRBG_NEXT_SEED_PURGED, WC_DRBG_NEXT_SEED_PURGED, ALREADY_E },
+        { WC_DRBG_NEXT_SEED_TORNDOWN, WC_DRBG_NEXT_SEED_TORNDOWN, ALREADY_E }
+    };
+    WC_RNG rng;
+    byte seed[WC_DRBG_SEED_BUF_SIZE];
+    byte expected[sizeof(seed)];
+    size_t i;
+    int fill, ret;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    rng.nextSeed = seed;
+    for (i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
+        XMEMSET(seed, 0xa5, sizeof(seed));
+        XMEMSET(expected, states[i].initial == WC_DRBG_NEXT_SEED_READY ?
+                0 : 0xa5, sizeof(expected));
+        WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, states[i].initial);
+        ret = NextSeedPurge(&rng);
+        if (ret != states[i].ret ||
+            WOLFSSL_ATOMIC_LOAD(rng.nextSeedLen) != states[i].final ||
+            XMEMCMP(seed, expected, sizeof(seed)) != 0) {
+            printf("seed purge failed for state %d\n", states[i].initial);
+            return 1;
+        }
+    }
+
+    /* A parked fill owns no bytes after purge, even beyond its fill offset. */
+    XMEMSET(expected, 0, sizeof(expected));
+    for (fill = 1; fill <= (int)sizeof(seed); fill++) {
+        XMEMSET(seed, 0xa5, sizeof(seed));
+        WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, fill);
+        if (NextSeedPurge(&rng) != 0 ||
+            WOLFSSL_ATOMIC_LOAD(rng.nextSeedLen) != WC_DRBG_NEXT_SEED_EMPTY ||
+            XMEMCMP(seed, expected, sizeof(seed)) != 0) {
+            printf("seed purge failed for fill %d\n", fill);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(WC_RNG_HAVE_NEXT_SEED) && defined(HAVE_HASHDRBG) && \
+    !defined(CUSTOM_RAND_GENERATE_BLOCK)
+/* An accumulator appends until full, then folds subsequent bytes over its
+ * beginning. Exercise deposits which stop before, on and after every split. */
+static int wb_stir_deposits(void)
+{
+    WC_RNG rng;
+    byte first[WC_RNG_NEXT_STIR_LEN];
+    byte second[WC_RNG_NEXT_STIR_LEN + 1];
+    byte expected[WC_RNG_NEXT_STIR_LEN];
+    unsigned int prefix, size, i, copied, folded;
+    int state;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    for (i = 0; i < sizeof(first); i++)
+        first[i] = (byte)(i + 1);
+    for (i = 0; i < sizeof(second); i++)
+        second[i] = (byte)(0x80 + i);
+    for (prefix = 0; prefix <= sizeof(first); prefix++) {
+        for (size = 1; size <= sizeof(second); size++) {
+            WOLFSSL_ATOMIC_STORE(rng.nextStirLen, WC_DRBG_NEXT_SEED_EMPTY);
+            XMEMSET(rng.nextStir, 0, sizeof(rng.nextStir));
+            XMEMSET(expected, 0, sizeof(expected));
+            if (prefix > 0) {
+                if (wc_RNG_DRBG_NextStirStore(&rng, first, prefix) != 0)
+                    return 1;
+                XMEMCPY(expected, first, prefix);
+            }
+            if (wc_RNG_DRBG_NextStirStore(&rng, second, size) != 0)
+                return 1;
+            copied = size < sizeof(first) - prefix ? size :
+                     (unsigned int)sizeof(first) - prefix;
+            XMEMCPY(expected + prefix, second, copied);
+            folded = size - copied;
+            for (i = 0; i < folded && i < sizeof(expected); i++)
+                expected[i] ^= second[copied + i];
+            state = (prefix + copied == sizeof(first)) ?
+                    WC_DRBG_NEXT_SEED_READY : (int)(prefix + copied);
+            if (WOLFSSL_ATOMIC_LOAD(rng.nextStirLen) != state ||
+                    XMEMCMP(rng.nextStir, expected, sizeof(expected)) != 0) {
+                printf("stir deposit failed for prefix %u, size %u\n",
+                       prefix, size);
+                return 1;
+            }
+        }
+    }
+
+    /* A purge owns and wipes a parked or ready buffer. Active consumption
+     * and teardown already own the bytes, so their contents must survive. */
+    {
+        static const int states[] = {
+            1, WC_DRBG_NEXT_SEED_READY, WC_DRBG_NEXT_SEED_CONSUMING,
+            WC_DRBG_NEXT_SEED_TORNDOWN
+        };
+        for (i = 0; i < sizeof(states) / sizeof(*states); i++) {
+            WOLFSSL_ATOMIC_STORE(rng.nextStirLen, states[i]);
+            XMEMSET(rng.nextStir, 0xa5, sizeof(rng.nextStir));
+            XMEMSET(expected, i < 2 ? 0 : 0xa5, sizeof(expected));
+            NextStirPurge(&rng);
+            if (WOLFSSL_ATOMIC_LOAD(rng.nextStirLen) !=
+                    (i < 2 ? WC_DRBG_NEXT_SEED_EMPTY : states[i]) ||
+                    XMEMCMP(rng.nextStir, expected, sizeof(expected)) != 0)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+#if defined(WC_RNG_HAVE_RBGC) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+static int wb_seed_sources(void)
+{
+    /* The primary source is stratum 0. Switching between it and a DRBG
+     * source discards a partial fill; two DRBG fills keep the higher stratum. */
+    static const struct {
+        int initial, previousStratum, sourceStratum, length, stratum;
+    } rows[] = {
+        { 0, 0, -1, 1, 0 }, { 2, 0, -1, 3, 0 }, { 2, 1, -1, 1, 0 },
+        { 0, 0, 0, 1, 1 }, { 2, 0, 0, 1, 1 }, { 2, 1, 0, 3, 1 },
+#ifndef WC_RNG_NO_RBGC_RESEED
+        { 2, 1, 1, 3, 2 }, { 2, 3, 1, 3, 3 },
+#endif
+    };
+    WC_RNG rng, source;
+    int failed = 0;
+    size_t i;
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&source, 0, sizeof(source));
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+    if (wc_InitRng(&source) != 0) {
+        (void)wc_FreeRng(&rng);
+        return 1;
+    }
+    if (wc_RNG_DRBG_Present(&rng) && wc_RNG_DRBG_Present(&source)) {
+        rng.RBGCStratum = 4;
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            int ret;
+            source.RBGCStratum = rows[i].sourceStratum < 0 ?
+                                 0 : rows[i].sourceStratum;
+            rng.nextSeedRBGCStratum = rows[i].previousStratum;
+            WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, rows[i].initial);
+            ret = wc_RNG_DRBG_NextSeedGenerate_local(&rng,
+                    rows[i].sourceStratum < 0 ? NULL : &source, 1);
+            if (ret != 0 ||
+                    WOLFSSL_ATOMIC_LOAD(rng.nextSeedLen) != rows[i].length ||
+                    rng.nextSeedRBGCStratum != rows[i].stratum) {
+                printf("banked seed source row %u returned %d\n",
+                       (unsigned)i, ret);
+                failed = 1;
+            }
+        }
+        rng.RBGCStratum = source.RBGCStratum = 0;
+    }
+    if (wc_FreeRng(&source) != 0)
+        failed = 1;
+    if (wc_FreeRng(&rng) != 0)
+        failed = 1;
+    return failed;
+}
+#endif
+
+static int wb_seed_claims(void)
+{
+    static const struct {
+        int state, generate, busyOnFree;
+    } rows[] = {
+        { WC_DRBG_NEXT_SEED_PRODUCING, BUSY_E, 1 },
+        { WC_DRBG_NEXT_SEED_CONSUMING, ALREADY_E, 1 },
+        { WC_DRBG_NEXT_SEED_PURGED, BUSY_E, 1 },
+        { WC_DRBG_NEXT_SEED_TORNDOWN, BUSY_E, 0 },
+        { WC_DRBG_NEXT_SEED_READY, ALREADY_E, 0 }
+    };
+    WC_RNG rng;
+    size_t i;
+    int failed = 0;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    if (wc_InitRng(&rng) != 0)
+        return 1;
+    if (wc_RNG_DRBG_Present(&rng)) {
+        if (wc_RNG_DRBG_NextSeedGenerate_local(NULL, NULL, 1) !=
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+            failed = 1;
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            int ret;
+            WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, rows[i].state);
+            ret = wc_RNG_DRBG_NextSeedGenerate_local(&rng, NULL, 1);
+            if (ret != rows[i].generate)
+                failed = 1;
+            if (rows[i].busyOnFree) {
+                ret = wc_FreeRng(&rng);
+                if (ret == 0) {
+                    WB_NOTE("teardown released a claimed seed buffer");
+                    return 1;
+                }
+                if (ret != WC_NO_ERR_TRACE(BUSY_E))
+                    failed = 1;
+            }
+            if (WOLFSSL_ATOMIC_LOAD(rng.nextSeedLen) != rows[i].state)
+                failed = 1;
+        }
+        WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, WC_DRBG_NEXT_SEED_EMPTY);
+    }
+    return wc_FreeRng(&rng) != 0 || failed;
+}
+#endif
+
+#if defined(WC_RNG_HAVE_LOCK) && defined(HAVE_GETPID) && \
+    !defined(WOLFSSL_NO_GETPID)
+static int wb_stale_lease(void)
+{
+    /* The observed word belongs to the contender. The actual word may
+     * already have been released or marked by a different contender. */
+    static const struct {
+        unsigned int observed, actual, final;
+        int ret;
+    } rows[] = {
+        { WC_RNG_LOCK_HELD, 0, 0, 0 },
+        { WC_RNG_LOCK_HELD, WC_RNG_LOCK_HELD | WC_RNG_LOCK_ORPHANED |
+          WC_RNG_LOCK_ENTROPY_INVALIDATED, WC_RNG_LOCK_HELD |
+          WC_RNG_LOCK_ORPHANED | WC_RNG_LOCK_ENTROPY_INVALIDATED,
+          OBJECT_ORPHANED_E },
+        { WC_RNG_LOCK_HELD, WC_RNG_LOCK_HELD,
+          WC_RNG_LOCK_HELD | WC_RNG_LOCK_ORPHANED |
+          WC_RNG_LOCK_ENTROPY_INVALIDATED, OBJECT_ORPHANED_E },
+        { WC_RNG_LOCK_HELD | WC_RNG_LOCK_ENTROPY_INVALIDATED,
+          WC_RNG_LOCK_HELD | WC_RNG_LOCK_ENTROPY_INVALIDATED,
+          WC_RNG_LOCK_HELD | WC_RNG_LOCK_ORPHANED |
+          WC_RNG_LOCK_ENTROPY_INVALIDATED, OBJECT_ORPHANED_E }
+    };
+    WC_RNG rng;
+    size_t i;
+    for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        WC_RNG_lock_arg_t observed = rows[i].observed;
+        XMEMSET(&rng, 0, sizeof(rng));
+        rng.pid = 0;
+        WOLFSSL_ATOMIC_STORE(rng.lock, rows[i].actual);
+        if (RngLockOrphanCheck(&rng, &observed) != rows[i].ret ||
+                WOLFSSL_ATOMIC_LOAD(rng.lock) != rows[i].final) {
+            printf("stale lease failed at row %u\n", (unsigned)i);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(WC_RNG_HAVE_LOCK) && defined(WC_RNG_HAVE_NEXT_SEED)
+static int wb_upgrade_lease(void)
+{
+    WC_RNG rng;
+    unsigned int mask, last = 3;
+#ifdef WC_RNG_HAVE_ENTROPY_EPOCH
+    last |= 4;
+#endif
+#if defined(HAVE_GETPID) && !defined(WOLFSSL_NO_GETPID)
+    last |= 8;
+#endif
+    for (mask = 0; mask <= last; mask++) {
+        int ret, canAcquire;
+        if ((mask & ~last) != 0)
+            continue;
+        XMEMSET(&rng, 0, sizeof(rng));
+        WOLFSSL_ATOMIC_STORE(rng.lock, WC_RNG_LOCK_ENTROPY_INVALIDATED);
+        if (mask & 1)
+            rng.flags = WC_RNG_FLAG_UPGRADE_FROM_NEXT_SEED;
+        WOLFSSL_ATOMIC_STORE(rng.nextSeedLen, (mask & 2) ?
+                             WC_DRBG_NEXT_SEED_READY : WC_DRBG_NEXT_SEED_EMPTY);
+#ifdef WC_RNG_HAVE_ENTROPY_EPOCH
+        rng.entropy_epoch = current_entropy_epoch() + ((mask & 4) == 0);
+#endif
+#if defined(HAVE_GETPID) && !defined(WOLFSSL_NO_GETPID)
+        rng.pid = (mask & 8) ? getpid() : 0;
+#endif
+        canAcquire = mask == last;
+        ret = wc_RNG_lock_get(&rng, 0);
+        if (ret != (canAcquire ? 0 : WC_NO_ERR_TRACE(NEEDS_RECOVERY_E)) ||
+                !!(WOLFSSL_ATOMIC_LOAD(rng.lock) & WC_RNG_LOCK_HELD) !=
+                canAcquire)
+            return 1;
+        if (canAcquire && wc_RNG_lock_put(&rng, 0) !=
+                WC_NO_ERR_TRACE(NEEDS_RECOVERY_E))
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#if defined(WC_RNG_HAVE_POOL)
+static int wb_pool_extract(void)
+{
+    WC_RNG rng;
+    byte pool[7], out[sizeof(pool)], expected[sizeof(pool)];
+    unsigned int tail, used, request, i;
+    word32 received, remaining;
+    XMEMSET(&rng, 0, sizeof(rng));
+    rng.pool = pool;
+    rng.poolSize = (word16)sizeof(pool);
+    /* Both laps of the ring: the reader's span can wrap the byte array or
+     * the logical cursor. Readers may also ask for more than is published. */
+    for (tail = 0; tail < 2 * sizeof(pool); tail++) {
+        for (used = 1; used <= sizeof(pool); used++) {
+            for (request = 1; request <= sizeof(out); request++) {
+                unsigned int head = (tail + used) % (2 * sizeof(pool));
+                unsigned int take = request < used ? request : used;
+                WOLFSSL_ATOMIC_STORE(rng.poolHead, WC_RNG_POOL_STATE_LIVE |
+                                     WC_RNG_POOL_PACK(head, 0));
+                WOLFSSL_ATOMIC_STORE(rng.poolTail, WC_RNG_POOL_PACK(tail, 0));
+                XMEMSET(out, 0xff, sizeof(out));
+                for (i = 0; i < sizeof(pool); i++)
+                    pool[i] = expected[i] = (byte)(i + 1);
+                received = request;
+                if (wc_RNG_Pool_Extract(&rng, out, &received) != 0 ||
+                    received != take || wc_RNG_Pool_Current(&rng, &remaining)
+                    != 0 || remaining != used - take)
+                    return 1;
+                for (i = 0; i < sizeof(out); i++) {
+                    unsigned int pos = (tail + i) % sizeof(pool);
+                    if (out[i] != (i < take ? expected[pos] : 0xff))
+                        return 1;
+                    if (i < take)
+                        expected[pos] = 0;
+                }
+                if (XMEMCMP(pool, expected, sizeof(pool)) != 0)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+#endif
 
 int main(void)
 {
@@ -877,6 +1375,31 @@ int main(void)
     printf("  WC_NO_RNG defined; nothing to exercise\n");
     return 0;
 #else
+#if defined(WC_RNG_HAVE_NEXT_SEED) && defined(HAVE_HASHDRBG)
+    if (wb_seed_purge()) {
+        printf("done (with failures)\n");
+        return 0;
+    }
+#endif
+#if defined(WC_RNG_HAVE_LOCK) && defined(HAVE_GETPID) && \
+    !defined(WOLFSSL_NO_GETPID)
+    if (wb_stale_lease()) {
+        printf("stale lease: done (with failures)\n");
+        return 0;
+    }
+#endif
+#if defined(WC_RNG_HAVE_LOCK) && defined(WC_RNG_HAVE_NEXT_SEED)
+    if (wb_upgrade_lease()) {
+        printf("upgrade lease: done (with failures)\n");
+        return 0;
+    }
+#endif
+#ifdef WC_RNG_HAVE_POOL
+    if (wb_pool_extract()) {
+        printf("pool extract: done (with failures)\n");
+        return 0;
+    }
+#endif
     wb_hash_gen_outsz();
     wb_array_add();
     wb_hash512_gen_outsz();
@@ -891,7 +1414,30 @@ int main(void)
     wb_hash512_gen_alloc_guard();
     wb_stir_nonce_local();
     wb_init_rng_seed_rng();
-    wb_reseed_source_failure();
+#if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
+#if defined(WC_RNG_HAVE_LOCK) && !defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
+    if (wb_reseed_floor()) {
+        printf("reseed floor: done (with failures)\n");
+        return 0;
+    }
+#endif
+    if (wb_seed_inputs() || wb_generate_verdicts()) {
+        printf("generate verdicts: done (with failures)\n");
+        return 0;
+    }
+#ifdef WC_RNG_HAVE_NEXT_SEED
+#if defined(WC_RNG_HAVE_RBGC) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    if (wb_seed_sources()) {
+        printf("seed sources: done (with failures)\n");
+        return 0;
+    }
+#endif
+    if (wb_seed_claims() || wb_stir_deposits()) {
+        printf("seed claims: done (with failures)\n");
+        return 0;
+    }
+#endif
+#endif
     printf("done (%s)\n", wb_fail ? "with skips" : "ok");
     /* Setup failures are surfaced as skips, not test failures: the
      * suite treats a nonzero exit as a failed variant and discards its

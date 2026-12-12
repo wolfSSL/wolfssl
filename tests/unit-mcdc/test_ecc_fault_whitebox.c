@@ -762,6 +762,78 @@ static void wb_fp_argguards(wb_fp_ctx* c)
     WB_NOTE("wc_ecc_mulmod_ex/_ex2 NULL-argument operands done");
 }
 
+/* The P-256 fixture supplies a known order. A modulus with the same byte
+ * length but a different value must fail the table lookup. */
+static int wb_fp_order(wb_fp_ctx* c)
+{
+    int ret;
+    int ok;
+
+    ok = fp_ecc_get_order(&c->prime, &c->mu) == MP_OKAY &&
+         mp_cmp(&c->mu, &c->order) == MP_EQ;
+    if (mp_sub_d(&c->prime, 2, &c->mu) != MP_OKAY)
+        return 0;
+    ok &= fp_ecc_get_order(&c->mu, &c->k1) == WC_NO_ERR_TRACE(ECC_BAD_ARG_E);
+    mcdc_fm_arm(1);
+    ret = fp_ecc_get_order(&c->prime, &c->k1);
+    mcdc_fm_disarm();
+    return ok && ret == MCDC_FM_ERR;
+}
+
+static int wb_fp_scalar_guards(wb_fp_ctx* c)
+{
+    int i, ret;
+    int ok = 1;
+    const int bad = WC_NO_ERR_TRACE(ECC_BAD_ARG_E);
+    const int range = WC_NO_ERR_TRACE(ECC_OUT_OF_RANGE_E);
+
+    /* A zero scalar is accepted by both entry points and maps to infinity. */
+    if (mp_set(&c->k, 0) != MP_OKAY)
+        return 0;
+    for (i = 0; i <= 4; i++) {
+        ret = normal_ecc_mulmod(i == 0 ? NULL : &c->k,
+                i == 1 ? NULL : c->G, i == 2 ? NULL : c->R, &c->a,
+                i == 3 ? NULL : &c->prime, NULL, 1, NULL);
+        ok &= ret == (i == 4 ? MP_OKAY : bad);
+    }
+    if (mp_mul_2(&c->order, &c->k) != MP_OKAY ||
+            mp_mul_2(&c->k, &c->k) != MP_OKAY)
+        return 0;
+    ok &= normal_ecc_mulmod(&c->k, c->G, c->R, &c->a, &c->prime, NULL,
+                            1, NULL) == range;
+    ok &= wc_ecc_mulmod_ex2(&c->k, c->G, c->R, &c->a, &c->prime, &c->order,
+                            NULL, 1, NULL) == range;
+    if (mp_set(&c->k, 1) != MP_OKAY || mp_set(&c->k1, 1) != MP_OKAY)
+        return 0;
+#ifdef ECC_SHAMIR
+    for (i = 0; i <= 6; i++) {
+        ret = ecc_mul2add(i == 0 ? NULL : c->G, i == 1 ? NULL : &c->k,
+                i == 2 ? NULL : c->B, i == 3 ? NULL : &c->k1,
+                i == 4 ? NULL : c->R, &c->a, i == 5 ? NULL : &c->prime,
+                NULL);
+        ok &= ret == (i == 6 ? MP_OKAY : bad);
+    }
+#endif
+#if defined(WOLFSSL_SP_INT_NEGATIVE) || defined(USE_FAST_MATH) || \
+    defined(USE_INTEGER_HEAP_MATH)
+    if (mp_sub_d(&c->k, 2, &c->k) != MP_OKAY)
+        return 0;
+    ok &= normal_ecc_mulmod(&c->k, c->G, c->R, &c->a, &c->prime, NULL,
+                            1, NULL) == range;
+    ok &= wc_ecc_mulmod_ex(&c->k, c->G, c->R, &c->a, &c->prime, 1,
+                           NULL) == range;
+    ok &= wc_ecc_mulmod_ex2(&c->k, c->G, c->R, &c->a, &c->prime, &c->order,
+                            NULL, 1, NULL) == range;
+#ifdef ECC_SHAMIR
+    ok &= ecc_mul2add(c->G, &c->k, c->B, &c->k1, c->R, &c->a,
+                      &c->prime, NULL) == range;
+    ok &= ecc_mul2add(c->G, &c->k1, c->B, &c->k, c->R, &c->a,
+                      &c->prime, NULL) == range;
+#endif
+#endif
+    return ok;
+}
+
 static void wb_fp_cache_suite(void)
 {
     wb_fp_ctx c;
@@ -780,6 +852,14 @@ static void wb_fp_cache_suite(void)
     wb_fp_no_slot(&c);
     wb_fp_slot0_preserved(&c);
     wb_fp_argguards(&c);
+    if (!wb_fp_order(&c)) {
+        WB_NOTE("fixed-point curve order lookup failed");
+        wb_bad = 1;
+    }
+    if (!wb_fp_scalar_guards(&c)) {
+        WB_NOTE("fixed-point scalar argument check failed");
+        wb_bad = 1;
+    }
 
     wc_ecc_fp_free();
     wb_fp_lock_all(0);

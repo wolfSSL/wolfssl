@@ -95,6 +95,298 @@ static void wb_reset(WbFix* f)
     f->ssl->version.minor = TLSv1_2_MINOR;
 }
 
+#ifndef NO_WOLFSSL_CLIENT
+/* Check negotiated version and downgrade floor separately from the mask
+ * that disables individual stream versions. A hole in the mask is a valid
+ * stopping point even when older versions are disabled too. */
+static int wb_client_versions(WbFix* f)
+{
+    static const byte versions[] = { SSLv3_MINOR, TLSv1_MINOR, TLSv1_1_MINOR,
+                                     TLSv1_2_MINOR };
+    static const unsigned long disabled[] = { WOLFSSL_OP_NO_SSLv3,
+        WOLFSSL_OP_NO_TLSv1, WOLFSSL_OP_NO_TLSv1_1, WOLFSSL_OP_NO_TLSv1_2 };
+    int start, mask, floor, i, selected, ret;
+    ProtocolVersion peer;
+    wb_reset(f);
+    peer.major = SSLv3_MAJOR;
+    for (start = 0; start < 4; start++) {
+        for (mask = 0; mask < 16; mask++) {
+            for (floor = 0; floor <= start; floor++) {
+                f->ssl->options.mask = 0;
+                for (i = 0; i < 4; i++) {
+                    if (mask & (1 << i))
+                        f->ssl->options.mask |= disabled[i];
+                }
+                f->ssl->options.downgrade = 1;
+                f->ssl->options.minDowngrade = versions[floor];
+                f->ssl->version.minor = versions[start];
+                peer.minor = versions[start];
+                selected = start;
+                while (selected >= floor && (mask & (1 << selected)))
+                    selected--;
+                ret = CheckVersion(f->ssl, peer);
+                if (selected < floor ? ret != WC_NO_ERR_TRACE(VERSION_ERROR) :
+                        ret != 0 || f->ssl->version.minor != versions[selected]) {
+                    printf("version check failed: start %d, mask %d, floor %d\n",
+                           start, mask, floor);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+static int wb_session_id_match(WbFix* f)
+{
+    unsigned int mask;
+    wb_reset(f);
+    f->ssl->session = f->session;
+    f->ssl->arrays = f->arrays;
+    XMEMSET(f->arrays, 0, sizeof(*f->arrays));
+    XMEMSET(f->session, 0, sizeof(*f->session));
+    for (mask = 0; mask < 16; mask++) {
+        f->ssl->options.haveSessionId = (mask & 1) != 0;
+        f->arrays->sessionIDSz = (mask & 2) ? ID_LEN : ID_LEN - 1;
+        f->session->sessionIDSz = (mask & 4) ? ID_LEN : ID_LEN - 1;
+        f->session->sessionID[ID_LEN - 1] = (byte)((mask & 8) == 0);
+        if (DSH_CheckSessionId(f->ssl) != (mask == 15))
+            return 1;
+    }
+    return 0;
+}
+#endif
+
+#if defined(WOLFSSL_CHAIN_VERIFY_CB) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+static int wb_chain_stapling_policy(WbFix* f)
+{
+    WOLFSSL_METHOD method;
+    TLSX extension;
+    unsigned int mask;
+    wb_reset(f);
+    XMEMSET(&method, 0, sizeof(method));
+    XMEMSET(&extension, 0, sizeof(extension));
+    method.version = f->ssl->version;
+    f->ctx->method = &method;
+    extension.type = TLSX_STATUS_REQUEST;
+
+    for (mask = 0; mask < 32; mask++) {
+        int client = (mask & 1) != 0;
+        int manager = (mask & 2) != 0;
+        int mustStaple = (mask & 4) != 0;
+        int onContext = (mask & 8) != 0;
+        int onConnection = (mask & 16) != 0;
+        int contextReject = client && ((manager && mustStaple) || onContext);
+        int connectionReject = contextReject || (client && onConnection);
+        method.side = client ? WOLFSSL_CLIENT_END : WOLFSSL_SERVER_END;
+        f->ssl->options.side = method.side;
+        f->ctx->cm = manager ? f->cm : NULL;
+        f->cm->ocspMustStaple = mustStaple;
+        f->ctx->extensions = onContext ? &extension : NULL;
+        f->ssl->extensions = onConnection ? &extension : NULL;
+        if (ChainVerifyCbCheckCtx(f->ctx) != (contextReject ?
+                    WC_NO_ERR_TRACE(CHAIN_VERIFY_UNSUPPORTED_E) : 0) ||
+            ChainVerifyCbCheckSsl(f->ssl) != (connectionReject ?
+                    WC_NO_ERR_TRACE(CHAIN_VERIFY_UNSUPPORTED_E) : 0)) {
+            wb_reset(f);
+            return 1;
+        }
+    }
+    wb_reset(f);
+    return 0;
+}
+#endif
+
+#if defined(WOLFSSL_CHAIN_VERIFY_CB) && defined(HAVE_RPK)
+static int wb_chain_cert_types(WbFix* f)
+{
+    unsigned int side, types, counts;
+    wb_reset(f);
+    for (side = 0; side < 2; side++) {
+        f->ssl->options.side = side ? WOLFSSL_SERVER_END : WOLFSSL_CLIENT_END;
+        for (types = 0; types < 4; types++) {
+            f->ssl->options.rpkState.received_ServerCertTypes[0] = (types & 1) ?
+                    WOLFSSL_CERT_TYPE_RPK : WOLFSSL_CERT_TYPE_X509;
+            f->ssl->options.rpkState.sending_ClientCertTypes[0] = (types & 2) ?
+                    WOLFSSL_CERT_TYPE_RPK : WOLFSSL_CERT_TYPE_X509;
+            for (counts = 0; counts < 4; counts++) {
+                int negotiated = ((types & counts) & (side ? 2 : 1)) != 0;
+                f->ssl->options.rpkState.received_ServerCertTypeCnt =
+                        (counts & 1) != 0;
+                f->ssl->options.rpkState.sending_ClientCertTypeCnt =
+                        (counts & 2) != 0;
+                if (ChainVerifyCbCheckSsl(f->ssl) != (negotiated ?
+                          WC_NO_ERR_TRACE(CHAIN_VERIFY_UNSUPPORTED_E) : 0))
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(HAVE_ECC) && defined(WOLFSSL_TLS13) && !defined(NO_CERTS)
+static int wb_cert_signature_schemes(WbFix* f)
+{
+    static const struct {
+        word32 oid;
+        byte signature;
+        byte tls12, tls13;
+    } curves[] = {
+        { ECC_SECP256R1_OID, ecc_dsa_sa_algo, 1, 1 },
+        { ECC_SECP384R1_OID, ecc_dsa_sa_algo, 1, 1 },
+        { ECC_SECP521R1_OID, ecc_dsa_sa_algo, 1, 1 },
+        { ECC_SECP224R1_OID, ecc_dsa_sa_algo, 1, 0 },
+#ifdef HAVE_ED25519
+        { ECC_ED25519_OID, ed25519_sa_algo, 1, 1 },
+#endif
+#ifdef HAVE_ED448
+        { ECC_ED448_OID, ed448_sa_algo, 1, 1 },
+#endif
+#ifdef WOLFSSL_HAVE_MLDSA
+        { CTC_ML_DSA_44, mldsa_44_sa_algo, 0, 1 },
+        { CTC_ML_DSA_65, mldsa_65_sa_algo, 0, 1 },
+        { CTC_ML_DSA_87, mldsa_87_sa_algo, 0, 1 },
+#endif
+#ifdef HAVE_FALCON
+        { CTC_FALCON_LEVEL1, falcon_level1_sa_algo, 0, 1 },
+        { CTC_FALCON_LEVEL5, falcon_level5_sa_algo, 0, 1 },
+#endif
+    };
+    size_t i;
+    int tls13;
+    wb_reset(f);
+    for (i = 0; i < XELEM_CNT(curves); i++) {
+        f->ssl->pkCurveOID = curves[i].oid;
+        f->ssl->options.sigAlgo = curves[i].signature;
+        for (tls13 = 0; tls13 <= 1; tls13++) {
+            f->ssl->version.minor = tls13 ? TLSv1_3_MINOR : TLSv1_2_MINOR;
+            if (MatchSigAlgo(f->ssl, sha256_mac, curves[i].signature) !=
+                        (tls13 ? curves[i].tls13 : curves[i].tls12) ||
+                    MatchSigAlgo(f->ssl, sha256_mac, anonymous_sa_algo))
+                return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#if !defined(NO_PSK) && !defined(NO_WOLFSSL_SERVER)
+static unsigned int wb_psk_length;
+
+static unsigned int wb_server_psk(WOLFSSL* ssl, const char* identity,
+                                  unsigned char* key, unsigned int capacity)
+{
+    (void)ssl;
+    (void)identity;
+    if (wb_psk_length <= capacity)
+        XMEMSET(key, 0x5a, wb_psk_length);
+    return wb_psk_length;
+}
+
+static int wb_alert_write(WOLFSSL* ssl, char* buf, int len, void* ctx)
+{
+    (void)ssl;
+    (void)buf;
+    (void)ctx;
+    return len;
+}
+
+static int wb_psk_key_lengths(void)
+{
+    static const struct {
+        unsigned int length;
+        int valid;
+    } rows[] = {
+        { 0, 0 }, { 1, 1 }, { MAX_PSK_KEY_LEN, 1 },
+        { MAX_PSK_KEY_LEN + 1, 0 }, { (unsigned)WC_NO_ERR_TRACE(USE_HW_PSK), 1 }
+    };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_server_method());
+    size_t i;
+    int failed = 0;
+
+    if (ctx == NULL)
+        return 1;
+    wolfSSL_CTX_set_psk_server_callback(ctx, wb_server_psk);
+    wolfSSL_CTX_SetIOSend(ctx, wb_alert_write);
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        wb_psk_length = rows[i].length;
+        if (AddPSKtoPreMasterSecret(ssl) != !rows[i].valid ||
+                ssl->arrays->psk_keySz != rows[i].length ||
+                ssl->options.peerAuthGood != rows[i].valid)
+            failed = 1;
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
+#ifndef NO_WOLFSSL_SERVER
+/* Choose two suite IDs sharing the first byte and two sharing the second.
+ * Their intersection must preserve the order of the preferred endpoint. */
+static int wb_suite_intersection(WbFix* f)
+{
+    static const byte ids[][2] = {
+        { 0x13, 1 }, { 0x13, 2 }, { 0xc0, 1 }, { 0xc0, 2 }
+    };
+    Suites* peer = (Suites*)XMALLOC(sizeof(Suites), NULL, DYNAMIC_TYPE_SUITES);
+    unsigned int localMask, peerMask, i, j;
+    int order, ret = 0;
+    byte expected[sizeof(ids)];
+    if (peer == NULL)
+        return 1;
+    XMEMSET(peer, 0, sizeof(*peer));
+    for (localMask = 0; localMask < 16; localMask++) {
+        for (peerMask = 0; peerMask < 16; peerMask++) {
+            peer->suiteSz = 0;
+            for (i = 4; i > 0; i--) {
+                if (peerMask & (1U << (i - 1))) {
+                    XMEMCPY(peer->suites + peer->suiteSz, ids[i - 1], 2);
+                    peer->suiteSz += 2;
+                }
+            }
+            for (order = 0; order <= 1; order++) {
+                word16 size = 0;
+                f->suites->suiteSz = 0;
+                for (i = 0; i < 4; i++) {
+                    if (localMask & (1U << i)) {
+                        XMEMCPY(f->suites->suites + f->suites->suiteSz, ids[i], 2);
+                        f->suites->suiteSz += 2;
+                    }
+                    j = order ? 3 - i : i;
+                    if ((localMask & peerMask) & (1U << j)) {
+                        XMEMCPY(expected + size, ids[j], 2);
+                        size += 2;
+                    }
+                }
+                refineSuites(f->suites, peer, f->suites, (byte)order);
+                if (f->suites->suiteSz != size ||
+                        XMEMCMP(expected, f->suites->suites, size) != 0) {
+                    ret = 1;
+                    goto done;
+                }
+            }
+        }
+    }
+    refineSuites(f->suites, NULL, f->suites, 0);
+    if (f->suites->suiteSz != 0)
+        ret = 1;
+    f->suites->suiteSz = 2;
+    refineSuites(NULL, peer, f->suites, 0);
+    if (f->suites->suiteSz != 0)
+        ret = 1;
+done:
+    XFREE(peer, NULL, DYNAMIC_TYPE_SUITES);
+    return ret;
+}
+#endif
+
 /* Protocol classifiers also see legacy version numbers supplied by callers. */
 static int wb_protocol_classifiers(WbFix* f)
 {
@@ -185,6 +477,81 @@ static int wb_rsa_pss_scheme_encoding(void)
     return 0;
 }
 
+#if !defined(NO_CERTS)
+static int wb_rsa_pss_selection(WbFix* f)
+{
+    static const struct {
+        byte hash;
+        word16 minimum;
+    } hashes[] = {
+        {sha256_mac, 66},
+#ifdef WOLFSSL_SHA384
+        {sha384_mac, 98},
+#endif
+#ifdef WOLFSSL_SHA512
+        {sha512_mac, 130},
+#endif
+    };
+    static const byte schemes[] = {
+        rsa_sa_algo, rsa_pss_sa_algo, rsa_pss_pss_algo
+    };
+    static const byte peer[] = {rsa_pss_sa_algo, pss_sha256};
+    size_t i, j;
+    int restricted, side, tls13, list, expected;
+
+    wb_reset(f);
+    for (i = 0; i < XELEM_CNT(hashes); i++) {
+        for (j = 0; j < XELEM_CNT(schemes); j++) {
+            f->ssl->options.sigAlgo = schemes[j];
+            for (restricted = 0; restricted <= 1; restricted++) {
+                byte sig = restricted ? rsa_pss_pss_algo : rsa_pss_sa_algo;
+                f->ssl->useRsaPss = (byte)restricted;
+                f->ssl->buffers.keySz = hashes[i].minimum - 1;
+                if (MatchSigAlgo(f->ssl, hashes[i].hash, sig))
+                    return 1;
+                f->ssl->buffers.keySz++;
+                if (!MatchSigAlgo(f->ssl, hashes[i].hash, sig))
+                    return 1;
+                f->ssl->buffers.keySz = 0;
+                if (!MatchSigAlgo(f->ssl, hashes[i].hash, sig))
+                    return 1;
+            }
+        }
+    }
+
+    /* A TLS 1.2 server without a peer list defaults to PKCS#1 v1.5,
+     * which a restricted key cannot sign. */
+    f->ssl->specs.sig_algo = rsa_sa_algo;
+    f->ssl->buffers.keyType = rsa_sa_algo;
+    for (tls13 = 0; tls13 <= 1; tls13++) {
+#ifndef WOLFSSL_TLS13
+        if (tls13)
+            break;
+#endif
+        f->ssl->version.minor = tls13 ? TLSv1_3_MINOR : TLSv1_2_MINOR;
+        for (side = 0; side <= 1; side++) {
+            f->ssl->options.side = side ? WOLFSSL_SERVER_END :
+                                          WOLFSSL_CLIENT_END;
+            for (restricted = 0; restricted <= 1; restricted++) {
+                f->ssl->useRsaPss = (byte)restricted;
+                for (list = 0; list <= 1; list++) {
+                    if (list)
+                        expected = restricted ? 0 :
+                            WC_NO_ERR_TRACE(MATCH_SUITE_ERROR);
+                    else
+                        expected = restricted && side && !tls13 ?
+                            WC_NO_ERR_TRACE(MATCH_SUITE_ERROR) : 0;
+                    if (PickHashSigAlgo(f->ssl, peer, list ? sizeof(peer) : 0,
+                            0) != expected)
+                        return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
 static int wb_rsa_pss_constraints(WbFix* f)
 {
     static const struct {
@@ -272,6 +639,397 @@ static int wb_handshake_hash_copy(WbFix* f)
 #endif
 
 #ifdef WOLFSSL_DTLS
+/* A handshake message fits in any three contiguous fragments. Every
+ * partition and arrival order must reconstruct the same authenticated body. */
+static int wb_fragment_orders(void)
+{
+    static const byte body[] = { 2, 4, 6, 8, 10, 12, 14, 16 };
+    static const byte order[][3] = {
+        {0, 1, 2}, {0, 2, 1}, {1, 0, 2},
+        {1, 2, 0}, {2, 0, 1}, {2, 1, 0}
+    };
+    unsigned int a, b, row, i, offsets[4];
+    int ret;
+    DtlsMsg* msg;
+
+    offsets[0] = 0;
+    offsets[3] = sizeof(body);
+    for (a = 1; a < sizeof(body) - 1; a++) {
+        offsets[1] = a;
+        for (b = a + 1; b < sizeof(body); b++) {
+            offsets[2] = b;
+            for (row = 0; row < sizeof(order) / sizeof(order[0]); row++) {
+                msg = DtlsMsgNew(sizeof(body), 0, NULL);
+                if (msg == NULL)
+                    return 1;
+                ret = 0;
+                for (i = 0; i < 3 && ret == 0; i++) {
+                    unsigned int j = order[row][i];
+                    ret = DtlsMsgSet(msg, 3, 1, body + offsets[j], finished,
+                            offsets[j], offsets[j + 1] - offsets[j], NULL,
+                            sizeof(body), 1);
+                }
+                if (ret != 0 || !msg->ready || !msg->encrypted ||
+                        msg->bytesReceived != sizeof(body) ||
+                        XMEMCMP(msg->fullMsg, body, sizeof(body)) != 0) {
+                    printf("fragment assembly failed at %u,%u order %u\n",
+                           a, b, row);
+                    DtlsMsgDelete(msg, NULL);
+                    return 1;
+                }
+                DtlsMsgDelete(msg, NULL);
+            }
+        }
+    }
+    return 0;
+}
+
+/* An incomplete bucket list must be discarded atomically. A retransmission
+ * then rebuilds the same message, including the DTLS handshake header. */
+static int wb_fragment_recovery(void)
+{
+    static const byte body[] = {11, 22, 33, 44};
+    static const byte header[] = {
+        finished, 0, 0, 4, 0x12, 0x34, 0, 0, 0, 0, 0, 4
+    };
+    static const struct { byte offset, size, split; } partial[] = {
+        {0, 1, 0}, {1, 3, 0}, {0, 1, 1}
+    };
+    DtlsMsg* msg;
+    size_t i;
+    for (i = 0; i < XELEM_CNT(partial); i++) {
+        int failed = 0;
+        msg = DtlsMsgNew(sizeof(body), 0, NULL);
+        if (msg == NULL)
+            return 1;
+        if (DtlsMsgSet(msg, 0x1234, 1, body + partial[i].offset, finished,
+                partial[i].offset, partial[i].size, NULL, sizeof(body), 1) ||
+            (partial[i].split && DtlsMsgSet(msg, 0x1234, 1, body + 3,
+                finished, 3, 1, NULL, sizeof(body), 1)) ||
+            DtlsMsgAssembleCompleteMessage(msg, NULL) !=
+                WC_NO_ERR_TRACE(BAD_STATE_E) || msg->ready ||
+            msg->bytesReceived != 0 || msg->fragBucketList != NULL ||
+            msg->fragBucketListCount != 0)
+            failed = 1;
+        if (!failed && (DtlsMsgSet(msg, 0x1234, 1, body, finished, 0,
+                sizeof(body), NULL, sizeof(body), 1) || !msg->ready ||
+            XMEMCMP(msg->fullMsg, body, sizeof(body)) != 0 ||
+            XMEMCMP(msg->raw + WC_OFFSETOF(DtlsFragBucket, buf) -
+                DTLS_HANDSHAKE_HEADER_SZ, header, sizeof(header)) != 0))
+            failed = 1;
+        DtlsMsgDelete(msg, NULL);
+        if (failed)
+            return 1;
+    }
+    return 0;
+}
+
+#if defined(WOLFSSL_DTLS_MTU) && defined(HAVE_MAX_FRAGMENT)
+static int wb_plaintext_limits(WbFix* f)
+{
+    static const word16 fragments[] = {
+        0, 512, 1024, 2048, 4096, MAX_RECORD_SIZE, MAX_RECORD_SIZE + 1
+    };
+    static const word16 mtu[] = {
+        DTLS_RECORD_HEADER_SZ, DTLS_RECORD_HEADER_SZ + 1,
+        DTLS_RECORD_HEADER_SZ + 511, DTLS_RECORD_HEADER_SZ + 512,
+        DTLS_RECORD_HEADER_SZ + 513, 1500, MAX_RECORD_SIZE + DTLS_RECORD_HEADER_SZ
+    };
+    size_t i, j;
+    int dtls;
+    wb_reset(f);
+    for (i = 0; i < XELEM_CNT(fragments); i++) {
+        int limit = fragments[i] == 0 || fragments[i] > MAX_RECORD_SIZE ?
+            MAX_RECORD_SIZE : fragments[i];
+        f->ssl->max_fragment = fragments[i];
+        if (wolfSSL_GetMaxFragSize(f->ssl) != limit)
+            return 1;
+        for (dtls = 0; dtls < 2; dtls++) {
+            f->ssl->options.dtls = (byte)dtls;
+            for (j = 0; j < XELEM_CNT(mtu); j++) {
+                int expected = limit;
+                int available = (int)mtu[j] - DTLS_RECORD_HEADER_SZ;
+                f->ssl->dtlsMtuSz = mtu[j];
+                if (dtls && available < expected)
+                    expected = available > 0 ? available :
+                        WC_NO_ERR_TRACE(DTLS_SIZE_ERROR);
+                if (wolfssl_local_GetMaxPlaintextSize(f->ssl) != expected)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
+static int wb_fragment_metadata(void)
+{
+    static const byte body[2] = { 1, 2 };
+    DtlsMsg* msg = DtlsMsgNew(sizeof(body), 0, NULL);
+    int ret = 1;
+
+    if (msg == NULL)
+        return 1;
+    if (DtlsMsgSet(NULL, 2, 1, body, finished, 0, 1, NULL, 2, 1) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        DtlsMsgSet(msg, 2, 1, NULL, finished, 0, 1, NULL, 2, 1) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        DtlsMsgSet(msg, 2, 1, body, no_shake, 0, 1, NULL, 2, 1) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        DtlsMsgSet(msg, 2, 1, body, finished, 0, 1, NULL, 1, 1) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        DtlsMsgSet(msg, 2, 1, body, finished, 0, 3, NULL, 2, 1) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        DtlsMsgSet(msg, 2, 1, body, finished, 2, 1, NULL, 2, 1) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto done;
+    if (DtlsMsgSet(msg, 2, 1, body, finished, 0, 0, NULL, 2, 1) != 0 ||
+            msg->bytesReceived != 0 || msg->fragBucketList != NULL)
+        goto done;
+    if (DtlsMsgSet(msg, 2, 1, body, finished, 0, 1, NULL, 2, 1) != 0)
+        goto done;
+    if (DtlsMsgSet(msg, 2, 1, body, certificate, 0, 1, NULL, 2, 1) !=
+            WC_NO_ERR_TRACE(SEQUENCE_ERROR) ||
+        DtlsMsgSet(msg, 2, 0, body, finished, 0, 1, NULL, 2, 1) !=
+            WC_NO_ERR_TRACE(SEQUENCE_ERROR) ||
+        DtlsMsgSet(msg, 1, 1, body, finished, 0, 1, NULL, 2, 1) !=
+            WC_NO_ERR_TRACE(SEQUENCE_ERROR))
+        goto done;
+    /* A duplicate contributes no bytes. The plaintext final fragment makes
+     * the reassembled message ineligible to be treated as encrypted. */
+    if (DtlsMsgSet(msg, 2, 1, body, finished, 0, 1, NULL, 2, 1) != 0 ||
+            msg->bytesReceived != 1 ||
+        DtlsMsgSet(msg, 2, 1, body + 1, finished, 1, 1, NULL, 2, 0) != 0 ||
+            !msg->ready || msg->encrypted)
+        goto done;
+    ret = 0;
+done:
+    DtlsMsgDelete(msg, NULL);
+    return ret;
+}
+
+static int wb_retransmit_triggers(WbFix* f)
+{
+    /* Bit 0 selects a client receiver, bits 1 and 2 a server without and
+     * with client authentication respectively. Only the first fragment can
+     * trigger a retransmission of the previous flight. */
+    static const struct { byte type, receivers; } rows[] = {
+        { hello_request, 1 }, { server_hello, 1 }, { client_hello, 6 },
+        { certificate, 4 }, { client_key_exchange, 2 }, { finished, 0 }
+    };
+    size_t i;
+    int receiver, fragment;
+    wb_reset(f);
+    for (receiver = 0; receiver < 3; receiver++) {
+        f->ssl->options.side = receiver ? WOLFSSL_SERVER_END : WOLFSSL_CLIENT_END;
+        f->ssl->options.verifyPeer = receiver == 2;
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            for (fragment = 0; fragment < 2; fragment++) {
+                int expected = !fragment && (rows[i].receivers & (1 << receiver));
+                if (VerifyForDtlsMsgPoolSend(f->ssl, rows[i].type,
+                                             (word32)fragment) != expected)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int wb_dtls_drop_policy(WbFix* f)
+{
+    static const struct { int error, drop; } rows[] = {
+        { 0, 0 }, { WC_NO_ERR_TRACE(MEMORY_E), 0 },
+          { WC_NO_ERR_TRACE(SEQUENCE_ERROR), 1 },
+        { WC_NO_ERR_TRACE(DTLS_CID_ERROR), 1 },
+          { WC_NO_ERR_TRACE(DTLS_PARTIAL_RECORD_READ), 1 },
+        { WC_NO_ERR_TRACE(UNKNOWN_RECORD_TYPE), 1 },
+          { WC_NO_ERR_TRACE(LENGTH_ERROR), 1 }
+    };
+    unsigned int bits;
+    size_t i;
+    wb_reset(f);
+    f->ssl->options.dtls = 1;
+    f->ssl->version.major = DTLS_MAJOR;
+    f->ssl->version.minor = DTLSv1_2_MINOR;
+    f->ssl->keys.curEpoch = 1;
+    f->ssl->options.side = WOLFSSL_CLIENT_END;
+    f->ssl->curRL.type = handshake;
+    for (bits = 0; bits < 8; bits++) {
+        int established = (bits & 1) != 0;
+        int encrypted = (bits & 2) != 0;
+        int retained = (bits & 4) != 0;
+        f->ssl->options.handShakeDone = established;
+        f->ssl->options.dtlsHsRetain = retained;
+        f->ssl->keys.encryptionOn = encrypted;
+        f->ssl->decrypt.setup = encrypted;
+        for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+            int expected = rows[i].drop ||
+                    (established && (rows[i].error != 0 ||
+                                     (!encrypted && !retained)));
+            if (DtlsShouldDrop(f->ssl, rows[i].error) != expected)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+/* Track one received record at each distance from the next expected record.
+ * The reference window is indexed by distance, independent of word packing. */
+static int wb_replay_rollover(void)
+{
+    enum { width = DTLS_SEQ_BITS, wordBits = DTLS_WORD_BITS };
+    static const word32 nextLow[] = {
+        0, 1, width, 0xffffffffU - width,
+        0xfffffffeU, 0xffffffffU
+    };
+    static const int offsets[] = {
+        -width - 2, -width - 1, -width,
+        -wordBits, -2, -1, 0, 1, wordBits - 1,
+        wordBits, width - 1, width, width + 1
+    };
+    word32 window[WOLFSSL_DTLS_WINDOW_WORDS];
+    size_t i, j;
+    int bit;
+
+    for (i = 0; i < XELEM_CNT(nextLow); i++) {
+        for (j = 0; j < XELEM_CNT(offsets); j++) {
+            int delta = offsets[j];
+            int shift = delta < 0 ? 0 : delta + 1;
+            word32 lo = nextLow[i];
+            word16 hi = 7, curHi = hi;
+            word32 curLo = lo + (word32)delta;
+            if (delta < 0 && curLo > lo)
+                curHi--;
+            if (delta > 0 && curLo < lo)
+                curHi++;
+            XMEMSET(window, 0, sizeof(window));
+            for (bit = 0; bit < (int)DTLS_SEQ_BITS; bit += 3)
+                window[bit / DTLS_WORD_BITS] |= 1U << (bit % DTLS_WORD_BITS);
+            if (wolfSSL_DtlsUpdateWindow(curHi, curLo, &hi, &lo, window) != 1)
+                return 1;
+            if (lo != (delta < 0 ? nextLow[i] : curLo + 1) ||
+                    hi != (delta < 0 ? 7 : curHi + (curLo == 0xffffffffU)))
+                return 1;
+            for (bit = 0; bit < (int)DTLS_SEQ_BITS; bit++) {
+                int expected = (bit >= shift && (bit - shift) % 3 == 0) ||
+                               bit == shift - delta - 1;
+                word32 mask = 1U << (bit % DTLS_WORD_BITS);
+                if (!!(window[bit / DTLS_WORD_BITS] & mask) != expected)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int wb_replay_windows(WbFix* f)
+{
+    WOLFSSL_DTLS_PEERSEQ* peer;
+    unsigned int epoch, age;
+    word32* window;
+    wb_reset(f);
+    peer = &f->ssl->keys.peerSeq[0];
+    peer->nextEpoch = 2;
+    peer->nextSeq_lo = 2 * DTLS_SEQ_BITS;
+    peer->prevSeq_lo = 3 * DTLS_SEQ_BITS;
+    for (epoch = 1; epoch <= 2; epoch++) {
+        word32 next = epoch == 2 ? peer->nextSeq_lo : peer->prevSeq_lo;
+        window = epoch == 2 ? peer->window : peer->prevWindow;
+        f->ssl->keys.curEpoch = (word16)epoch;
+        for (age = 1; age <= DTLS_SEQ_BITS; age++) {
+            word32 index = (age - 1) / DTLS_WORD_BITS;
+            word32 bit = (word32)1 << ((age - 1) % DTLS_WORD_BITS);
+            f->ssl->keys.curSeq_lo = next - age;
+            if (!_DtlsCheckWindow(f->ssl))
+                return 1;
+            window[index] = bit;
+            if (_DtlsCheckWindow(f->ssl))
+                return 1;
+            window[index] = 0;
+        }
+        f->ssl->keys.curSeq_lo = next - DTLS_SEQ_BITS - 1;
+        if (_DtlsCheckWindow(f->ssl))
+            return 1;
+        f->ssl->keys.curSeq_lo = next;
+        if (!_DtlsCheckWindow(f->ssl))
+            return 1;
+    }
+    f->ssl->keys.curSeq_hi = 3;
+    if (_DtlsCheckWindow(f->ssl))
+        return 1;
+    f->ssl->keys.curSeq_hi = 0;
+    peer->nextSeq_hi = 3;
+    return _DtlsCheckWindow(f->ssl) != 0;
+}
+
+static int wb_dtls_retire_flight(WbFix* f)
+{
+    /* Earliest peer handshake milestone at which this flight can be retired. */
+    static const struct { int side, type, milestone; } rows[] = {
+        { WOLFSSL_CLIENT_END, client_hello, SERVER_HELLODONE_COMPLETE },
+        { WOLFSSL_SERVER_END, hello_request, CLIENT_HELLO_COMPLETE },
+        { WOLFSSL_SERVER_END, server_hello, CLIENT_FINISHED_COMPLETE },
+        { WOLFSSL_SERVER_END, server_hello_done, CLIENT_FINISHED_COMPLETE }
+    };
+    DtlsMsg msg;
+    size_t i;
+    int delta;
+    wb_reset(f);
+    XMEMSET(&msg, 0, sizeof(msg));
+    f->ssl->keys.dtls_epoch = 2;
+    msg.epoch = 1;
+    for (i = 0; i < XELEM_CNT(rows); i++) {
+        f->ssl->options.side = rows[i].side;
+        msg.type = (byte)rows[i].type;
+        for (delta = -1; delta <= 0; delta++) {
+            if (rows[i].side == WOLFSSL_CLIENT_END)
+                f->ssl->options.serverState = rows[i].milestone + delta;
+            else
+                f->ssl->options.clientState = rows[i].milestone + delta;
+            if (VerifyForTxDtlsMsgDelete(f->ssl, &msg) != (delta == 0))
+                return 1;
+        }
+        msg.type = finished;
+        if (VerifyForTxDtlsMsgDelete(f->ssl, &msg))
+            return 1;
+    }
+    msg.epoch = 0;
+    return VerifyForTxDtlsMsgDelete(f->ssl, &msg) != 1;
+}
+
+#ifdef HAVE_SECURE_RENEGOTIATION
+static int wb_renegotiation_epochs(WbFix* f)
+{
+    SecureRenegotiation scr;
+    unsigned int present, pending, send, recv;
+    wb_reset(f);
+    XMEMSET(&scr, 0, sizeof(scr));
+    for (present = 0; present < 2; present++) {
+        f->ssl->secure_renegotiation = present ? &scr : NULL;
+        for (pending = 0; pending < 3; pending++) {
+            scr.tmp_keys.dtls_epoch = (word16)pending;
+            for (send = 0; send < 3; send++) {
+                f->ssl->keys.dtls_epoch = (word16)send;
+                for (recv = 0; recv < 3; recv++) {
+                    int active = present && pending != 0;
+                    f->ssl->keys.curEpoch = (word16)recv;
+                    if (IsDtlsMsgSCRKeys(f->ssl) != (active && recv == pending) ||
+                        DtlsUseSCRKeys(f->ssl) != (active && send == pending) ||
+                        DtlsCheckOrder(f->ssl, CUR_ORDER) != CUR_ORDER ||
+                        DtlsCheckOrder(f->ssl, PREV_ORDER) !=
+                            (present && pending > send ? CUR_ORDER : PREV_ORDER)) {
+                        f->ssl->secure_renegotiation = NULL;
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    f->ssl->secure_renegotiation = NULL;
+    return 0;
+}
+#endif
+
 static int wb_dtls_message_list(void)
 {
     DtlsMsg first, middle, last, absent;
@@ -1380,6 +2138,42 @@ int main(void)
     }
 #endif
 
+#ifndef NO_WOLFSSL_CLIENT
+    if (wb_client_versions(&f) || wb_session_id_match(&f)) {
+        puts("client version or session ID check failed");
+        failed = 1;
+    }
+#endif
+#if defined(WOLFSSL_CHAIN_VERIFY_CB) && defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+    if (wb_chain_stapling_policy(&f)) {
+        puts("chain verification stapling policy check failed");
+        failed = 1;
+    }
+#endif
+#if defined(WOLFSSL_CHAIN_VERIFY_CB) && defined(HAVE_RPK)
+    if (wb_chain_cert_types(&f)) {
+        puts("chain verification certificate type check failed");
+        failed = 1;
+    }
+#endif
+#if defined(HAVE_ECC) && defined(WOLFSSL_TLS13) && !defined(NO_CERTS)
+    if (wb_cert_signature_schemes(&f)) {
+        puts("certificate signature scheme check failed");
+        failed = 1;
+    }
+#endif
+#if !defined(NO_PSK) && !defined(NO_WOLFSSL_SERVER)
+    if (wb_psk_key_lengths()) {
+        puts("server PSK key length check failed");
+        failed = 1;
+    }
+#endif
+#ifndef NO_WOLFSSL_SERVER
+    if (wb_suite_intersection(&f)) {
+        puts("cipher suite intersection failed");
+        failed = 1;
+    }
+#endif
     if (wb_protocol_classifiers(&f)) {
         puts("internal null-guard white-box: protocol classification failed");
         failed = 1;
@@ -1390,6 +2184,12 @@ int main(void)
     }
 #if !defined(NO_RSA) && defined(WC_RSA_PSS) && !defined(NO_SHA256) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+#ifndef NO_CERTS
+    if (wb_rsa_pss_selection(&f)) {
+        puts("RSA-PSS signing key selection failed");
+        failed = 1;
+    }
+#endif
     if (wb_rsa_pss_scheme_encoding() || wb_rsa_pss_constraints(&f)) {
         puts("internal null-guard white-box: RSA-PSS constraint check failed");
         failed = 1;
@@ -1402,6 +2202,29 @@ int main(void)
     }
 #endif
 #ifdef WOLFSSL_DTLS
+    if (wb_replay_rollover() || wb_replay_windows(&f) ||
+            wb_dtls_retire_flight(&f)) {
+        puts("DTLS replay window or flight retention failed");
+        failed = 1;
+    }
+#ifdef HAVE_SECURE_RENEGOTIATION
+    if (wb_renegotiation_epochs(&f)) {
+        puts("DTLS renegotiation epoch check failed");
+        failed = 1;
+    }
+#endif
+#if defined(WOLFSSL_DTLS_MTU) && defined(HAVE_MAX_FRAGMENT)
+    if (wb_plaintext_limits(&f)) {
+        puts("unexpected DTLS plaintext limit");
+        failed = 1;
+    }
+#endif
+    if (wb_fragment_orders() || wb_fragment_recovery() ||
+        wb_fragment_metadata() || wb_retransmit_triggers(&f) ||
+        wb_dtls_drop_policy(&f)) {
+        puts("DTLS fragment or retransmission policy check failed");
+        failed = 1;
+    }
     if (wb_dtls_message_list() || wb_dtls_prev_sequence_limit(&f)) {
         puts("internal null-guard white-box: DTLS message bookkeeping failed");
         failed = 1;

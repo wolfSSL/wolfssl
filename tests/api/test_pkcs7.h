@@ -25,6 +25,7 @@
 #include <tests/api/api_decl.h>
 
 int test_wc_PKCS7_New(void);
+int test_wc_PKCS7_PadData(void);
 int test_wc_PKCS7_Init(void);
 int test_wc_PKCS7_InitWithCert(void);
 int test_wc_PKCS7_InitWithCert_guardrails(void);
@@ -130,6 +131,7 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
 
 #define TEST_PKCS7_DECLS                                        \
     TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_New),                \
+    TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_PadData),            \
     TEST_DECL_GROUP("pkcs7", test_wc_PKCS7_Init)
 
 #if defined(HAVE_PKCS7) && defined(WC_RSA_PSS) && !defined(NO_RSA) && \

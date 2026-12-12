@@ -3310,6 +3310,31 @@ static void wb_set_dns_entry(void)
 }
 #endif
 
+#ifdef WOLFSSL_ASN_TEMPLATE
+/* A GeneralName otherName contains exactly one OID and its explicit value.
+ * Check every prefix, including a complete value at a nonzero offset. */
+static void wb_other_name_bounds(void)
+{
+    byte other[] = { 0xff, ASN_OBJECT_ID, 1, 0x2a, 0xa0, 3,
+                     ASN_UTF8STRING, 1, 'x', 0 };
+    word32 len;
+    int ret;
+
+    for (len = 0; len < sizeof(other); len++) {
+        ret = CheckOtherNameForm(other, 1, len);
+        WB_CHECK(ret == (len == 8 ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E)),
+                 "otherName must exactly fill the input range");
+    }
+    other[1] = ASN_OCTET_STRING;
+    WB_CHECK(CheckOtherNameForm(other, 1, 8) == WC_NO_ERR_TRACE(ASN_PARSE_E),
+             "otherName requires an object identifier");
+    other[1] = ASN_OBJECT_ID;
+    other[2] = 0;
+    WB_CHECK(CheckOtherNameForm(other, 1, 8) == WC_NO_ERR_TRACE(ASN_PARSE_E),
+             "otherName requires a nonempty object identifier");
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -3318,6 +3343,9 @@ int main(void)
 
     wb_match_base_name();
     wb_match_dir_attr();
+#ifdef WOLFSSL_ASN_TEMPLATE
+    wb_other_name_bounds();
+#endif
     wb_uri_host_helpers();
     wb_match_dns_wildcard();
     wb_match_ip_subnet();

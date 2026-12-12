@@ -827,6 +827,11 @@ static void wb_encodesigned_shapes(void)
     ret = PKCS7_EncodeSigned(&p, NULL, 0, out, &outSz, NULL, NULL);
     WB_CHECK(ret > 0, "baseline SignedData encode (:3538/:3555/:3649 false)");
 
+    WB_CHECK(PKCS7_EncodeSigned(&p, NULL, 0, out, NULL, NULL, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing output size");
+    WB_CHECK(PKCS7_EncodeSigned(&p, hash, 0, out, &outSz, NULL, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "provided empty digest");
+
     WB_NOTE("PKCS7_EncodeSigned() pre-calculated hash matrix [:3649]");
     /* hashBuf != NULL with a size that does not match hashOID -> BUFFER_E */
     outSz = (word32)sizeof(out);
@@ -2091,11 +2096,361 @@ static void wb_encode_content_stream_pad(void)
 }
 #endif
 
+#if defined(WOLF_CRYPTO_CB) && (!defined(NO_RSA) || defined(HAVE_ECC))
+/* With a device-managed private key, the public key supplies its metadata. */
+static void wb_device_public_keys(void)
+{
+    wc_PKCS7 p;
+    int device;
+    int ret;
+#ifndef NO_RSA
+    RsaKey rsa;
+#endif
+#ifdef HAVE_ECC
+    ecc_key ecc;
+#endif
+
+    XMEMSET(&p, 0, sizeof(p));
+    for (device = 0; device <= 1; device++) {
+        p.devId = device ? 42 : INVALID_DEVID;
+#ifndef NO_RSA
+        p.privateKey = (byte*)client_keypub_der_2048;
+        p.privateKeySz = (word32)sizeof_client_keypub_der_2048;
+        ret = wc_PKCS7_ImportRSA(&p, &rsa);
+        WB_CHECK(ret == (device ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E)),
+                 "RSA public key accepted only for device-backed import");
+        if (ret == 0)
+            WB_CHECK(wc_RsaEncryptSize(&rsa) == 256, "RSA public modulus size");
+        wc_FreeRsaKey(&rsa);
+#endif
+#ifdef HAVE_ECC
+        p.privateKey = (byte*)ecc_clikeypub_der_256;
+        p.privateKeySz = (word32)sizeof_ecc_clikeypub_der_256;
+        ret = wc_PKCS7_ImportECC(&p, &ecc);
+        WB_CHECK(ret == (device ? 0 : WC_NO_ERR_TRACE(ASN_PARSE_E)),
+                 "ECC public key accepted only for device-backed import");
+        if (ret == 0)
+            WB_CHECK(wc_ecc_size(&ecc) == 32, "ECC public curve size");
+        wc_ecc_free(&ecc);
+#endif
+    }
+}
+#endif
+
+/* A caller-owned byte on either side of an owned range must survive a
+ * verify reset. Use adjacent slices of one array for reproducible bounds. */
+static void wb_content_ownership(void)
+{
+    byte data[9] = {0};
+    wc_PKCS7 p;
+    unsigned int offset, size, pos;
+#ifndef NO_PKCS7_STREAM
+    PKCS7State stream;
+#endif
+
+    XMEMSET(&p, 0, sizeof(p));
+    WB_CHECK(!wc_PKCS7_InBuf(NULL, data, sizeof(data)), "NULL candidate");
+    WB_CHECK(!wc_PKCS7_InBuf(data, NULL, 0), "absent buffer");
+    for (offset = 0; offset < sizeof(data); offset++) {
+        for (size = 0; size <= sizeof(data) - offset; size++) {
+            for (pos = 0; pos <= sizeof(data); pos++) {
+                if (wc_PKCS7_InBuf(data + pos, data + offset, size) !=
+                        (pos >= offset && pos < offset + size)) {
+                    printf("range mismatch at %u + %u for %u\n",
+                           offset, size, pos);
+                    wb_fail = 1;
+                    return;
+                }
+            }
+        }
+    }
+
+    p.contentDynamic = data;
+    p.contentDynamicSz = 2;
+    WB_CHECK(wc_PKCS7_InOwnedBuf(&p, data), "owned dynamic content");
+    WB_CHECK(!wc_PKCS7_InOwnedBuf(&p, data + 2), "external content");
+#ifndef NO_PKCS7_STREAM
+    XMEMSET(&stream, 0, sizeof(stream));
+    p.stream = &stream;
+    stream.content = data + 3;
+    stream.contentBufSz = 2;
+    WB_CHECK(wc_PKCS7_InOwnedBuf(&p, data + 4), "owned stream content");
+    WB_CHECK(!wc_PKCS7_InOwnedBuf(&p, data + 5), "past stream content");
+#endif
+#ifdef ASN_BER_TO_DER
+    p.der = data + 6;
+    p.derSz = 2;
+    WB_CHECK(wc_PKCS7_InOwnedBuf(&p, data + 6), "owned DER");
+    WB_CHECK(!wc_PKCS7_InOwnedBuf(&p, data + 8), "past DER");
+#endif
+}
+
+/* Verify may free prior output. Reject it as either input span before
+ * touching the caller's context. A fresh message accepts the same hash and
+ * footer shape and proceeds to parsing. */
+static void wb_verify_input_sources(void)
+{
+    byte external[] = { ASN_SEQUENCE | ASN_CONSTRUCTED };
+    byte digest[WC_MAX_DIGEST_SIZE] = {0};
+    wc_PKCS7 p;
+    unsigned int head, foot, hash;
+    byte* inputs[] = { NULL, external, NULL };
+
+    for (head = 1; head < 3; head++) {
+        for (foot = 0; foot < 3; foot++) {
+            for (hash = 0; hash < 4; hash++) {
+                word32 hashSz = hash & 1;
+                const byte* hashBuf = hash >= 2 ? digest : NULL;
+                int ret;
+
+                /* A new context keeps stream state independent across rows. */
+                XMEMSET(&p, 0, sizeof(p));
+                p.contentDynamic = (byte*)XMALLOC(1, NULL, DYNAMIC_TYPE_PKCS7);
+                WB_CHECK(p.contentDynamic != NULL, "allocate owned verify input");
+                if (p.contentDynamic == NULL)
+                    return;
+                *p.contentDynamic = external[0];
+                p.contentDynamicSz = 1;
+                inputs[2] = p.contentDynamic;
+                ret = wc_PKCS7_VerifySignedData_ex(&p, hashBuf, hashSz,
+                        inputs[head], 1, inputs[foot], foot == 0 ? 0 : 1);
+                if (head == 2 || foot == 2 || (hashBuf == NULL && hashSz)) {
+                    WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
+                             "verify input rejection");
+                }
+                else {
+                    WB_CHECK(ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG) && ret < 0,
+                             "external verify input reached parser");
+                }
+                wc_PKCS7_Free(&p);
+            }
+        }
+    }
+    XMEMSET(&p, 0, sizeof(p));
+    WB_CHECK(wc_PKCS7_VerifySignedData_ex(&p, digest, 1, external, 1, NULL, 1) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "missing footer with nonzero size");
+}
+
+static void wb_verify_content_reset(void)
+{
+    byte external = 0;
+    wc_PKCS7 p;
+    int source, keep;
+
+    for (source = 0; source < 3; source++) {
+        for (keep = 0; keep < 2; keep++) {
+            XMEMSET(&p, 0, sizeof(p));
+            p.contentDynamic = (byte*)XMALLOC(4, NULL, DYNAMIC_TYPE_PKCS7);
+            WB_CHECK(p.contentDynamic != NULL, "allocate verify content");
+            if (p.contentDynamic == NULL)
+                return;
+            p.contentDynamicSz = 4;
+            p.contentSz = 1;
+            p.content = source == 0 ? p.contentDynamic + 1 : &external;
+            if (source == 1)
+                p.verifyContent = p.content;
+            wc_PKCS7_DropVerifyContent(&p, keep);
+            WB_CHECK(p.contentDynamic == NULL && p.contentDynamicSz == 0 &&
+                     p.verifyContent == NULL, "reset releases verified content");
+            WB_CHECK(p.content == (source == 2 ? &external : NULL) &&
+                     p.contentSz == (word32)(keep || source == 2),
+                     "reset preserves caller content and requested length");
+        }
+    }
+}
+
+#ifdef ASN_BER_TO_DER
+/* A converted BER message may back both content and certificate views. */
+static void wb_verify_der_reset(void)
+{
+    byte external = 0;
+    byte prefix = ASN_CONSTRUCTED | ASN_SEQUENCE;
+    int ret;
+    wc_PKCS7 p;
+    int content, cert, keep;
+
+    for (content = 0; content < 2; content++) {
+        for (cert = 0; cert < 3; cert++) {
+            for (keep = 0; keep < 2; keep++) {
+                XMEMSET(&p, 0, sizeof(p));
+                p.der = (byte*)XMALLOC(4, NULL, DYNAMIC_TYPE_PKCS7);
+                WB_CHECK(p.der != NULL, "allocate converted DER");
+                if (p.der == NULL)
+                    return;
+                p.derSz = 4;
+                p.content = content ? p.der : &external;
+                p.contentSz = 1;
+                p.singleCert = cert == 1 ? p.der + 1 : &external;
+                p.cert[MAX_PKCS7_CERTS - 1] = cert == 2 ? p.der + 2 : &external;
+                p.singleCertSz = p.certSz[MAX_PKCS7_CERTS - 1] = 1;
+                ret = wc_PKCS7_VerifySignedData_ex(&p, &external, 1, &prefix, 1,
+                        keep ? &external : NULL, (word32)keep);
+#ifndef NO_PKCS7_STREAM
+                WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E),
+                         "wait for the rest of the header");
+#else
+                WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                         "reject partial header");
+#endif
+                WB_CHECK(p.der == NULL && p.derSz == 0, "DER released");
+                WB_CHECK(p.content == (content ? NULL : &external) &&
+                         p.contentSz == (word32)(!content || keep),
+                         "release converted content");
+                WB_CHECK(p.singleCert == (cert ? NULL : &external) &&
+                         p.cert[MAX_PKCS7_CERTS - 1] == p.singleCert &&
+                         p.singleCertSz == (word32)!cert &&
+                         p.certSz[MAX_PKCS7_CERTS - 1] == (word32)!cert,
+                         "release converted certificate references");
+                wc_PKCS7_Free(&p);
+            }
+        }
+    }
+}
+#endif
+
+/* The set end is exclusive and an indefinite set has no fixed end. */
+static void wb_recipient_set_bounds(void)
+{
+    word32 end, pos;
+    int len;
+
+    for (end = 0; end <= 6; end++) {
+        for (pos = 0; pos <= 7; pos++) {
+            for (len = 0; len <= 7; len++) {
+                if (wc_PKCS7_RecipientPastSet(pos, len, end) !=
+                        (end != 0 && pos + (word32)len > end)) {
+                    printf("recipient bound %u, offset %u, length %d\n",
+                           end, pos, len);
+                    wb_fail = 1;
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#ifndef NO_PKCS7_STREAM
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM)
+/* Resume at the tag header. An allowed length requests the next chunk. */
+static void wb_auth_tag_lengths(void)
+{
+    static const struct {
+        word32 oid;
+        byte min, step;
+    } ciphers[] = {
+#ifdef HAVE_AESGCM
+        { AES128GCMb, 12, 1 }, { AES192GCMb, 12, 1 }, { AES256GCMb, 12, 1 },
+#endif
+#ifdef HAVE_AESCCM
+        { AES128CCMb, 8, 2 }, { AES192CCMb, 8, 2 }, { AES256CCMb, 8, 2 },
+#endif
+    };
+    wc_PKCS7 p;
+    byte prefix[2] = { ASN_OCTET_STRING, 0 };
+    byte out = 0xff;
+    unsigned int cipher;
+    byte len;
+    int valid, ret;
+
+    for (cipher = 0; cipher < sizeof(ciphers) / sizeof(ciphers[0]); cipher++) {
+        for (len = 4; len <= WC_AES_BLOCK_SIZE; len++) {
+            XMEMSET(&p, 0, sizeof(p));
+            if (wc_PKCS7_CreateStream(&p) != 0) {
+                WB_CHECK(0, "allocate authenticated envelope stream");
+                return;
+            }
+            p.state = WC_PKCS7_AUTHENV_ATRBEND;
+            p.stream->expected = sizeof(prefix);
+            p.stream->icvSz = len;
+            wc_PKCS7_StreamStoreVar(&p, ciphers[cipher].oid, 0, 0);
+            prefix[1] = len;
+            ret = wc_PKCS7_DecodeAuthEnvelopedData(&p, prefix, sizeof(prefix),
+                    &out, sizeof(out));
+            valid = len >= ciphers[cipher].min && len >= WOLFSSL_MIN_AUTH_TAG_SZ
+                    && len % ciphers[cipher].step == 0;
+            if (ret != (valid ? WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E)
+                              : WC_NO_ERR_TRACE(ASN_PARSE_E)) || out != 0xff) {
+                printf("unexpected tag result for OID %u, length %u: %d\n",
+                       ciphers[cipher].oid, (unsigned int)len, ret);
+                wb_fail = 1;
+            }
+            wc_PKCS7_Free(&p);
+        }
+    }
+}
+#endif
+
+static void wb_recipient_retry(void)
+{
+    static const struct {
+        word32 buffered, consumed, oldEnd, remain, max;
+        int ret;
+        word32 pos, saved, tmp, end, left, total, newMax;
+    } rows[] = {
+        /* Input cursor starts at 2; totalRd includes earlier chunks. */
+        {0, 4, 8, 6, 8, 0, 4, 4, 4, 8, 4, 9, 9},
+        {0, 4, 8, 6, 9, 0, 4, 4, 4, 8, 4, 9, 9},
+        /* Retain or drain buffered bytes, with and without a known end. */
+        {4, 2, 8, 5, 6, 0, 0, 0, 0, 3, 3, 7, 7},
+        {4, 2, 0, 5, 8, 0, 0, 0, 0, 0, 3, 7, 8},
+        {4, 4, 8, 5, 8, 0, 2, 2, 2, 3, 1, 7, 8},
+        {4, 2, 8, 2, 8, 0, 1, 0, 0, 1, 0, 7, 8},
+        {4, 5, 8, 5, 6, BUFFER_E, 5, 5, 0, 8, 5, 7, 6}
+    };
+    wc_PKCS7 p;
+    PKCS7State stream;
+    byte buffer[4] = {0};
+    unsigned int i;
+    word32 pos, saved, tmp, end, keySz;
+    int ret;
+
+    XMEMSET(&p, 0, sizeof(p));
+    p.stream = &stream;
+    for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        XMEMSET(&stream, 0, sizeof(stream));
+        stream.buffer = buffer;
+        stream.length = rows[i].buffered;
+        stream.idx = 2;
+        stream.totalRd = 7;
+        stream.maxLen = rows[i].max;
+        stream.recipientRemain = rows[i].remain;
+        pos = rows[i].consumed;
+        end = rows[i].oldEnd;
+        saved = tmp = keySz = 0;
+        ret = wc_PKCS7_RecipientRetry(&p, &pos, &saved, &tmp, &keySz, 16, &end);
+        if (ret != rows[i].ret || pos != rows[i].pos ||
+            saved != rows[i].saved || tmp != rows[i].tmp || end != rows[i].end ||
+            stream.recipientRemain != rows[i].left ||
+            stream.totalRd != rows[i].total || stream.maxLen != rows[i].newMax ||
+            keySz != 16) {
+            printf("recipient retry failed at row %u\n", i);
+            wb_fail = 1;
+        }
+    }
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("pkcs7.c white-box MC/DC argument-chain supplement\n");
 
+#if defined(WOLF_CRYPTO_CB) && (!defined(NO_RSA) || defined(HAVE_ECC))
+    wb_device_public_keys();
+#endif
+    wb_content_ownership();
+    wb_verify_content_reset();
+#ifdef ASN_BER_TO_DER
+    wb_verify_der_reset();
+#endif
+    wb_verify_input_sources();
+    wb_recipient_set_bounds();
+#ifndef NO_PKCS7_STREAM
+    wb_recipient_retry();
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM)
+    wb_auth_tag_lengths();
+#endif
+#endif
     wb_sign_helper_args();
     wb_signed_attrib_flags();
     wb_signerinfo_binding();

@@ -450,6 +450,30 @@ static void wb_to_traditional_inline_ex2(void)
 
     WB_NOTE("ToTraditionalInline_ex2(): ED25519k/X25519k/ED448k/X448k/DHk "
             "NULL-or-curve legality [:9195,:9204,:9213,:9222,:9231]");
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_ASN1)
+    {
+        static const word32 oids[] = { ML_KEM_512k, ML_KEM_768k, ML_KEM_1024k };
+        size_t i;
+        for (i = 0; i < XELEM_CNT(oids); i++) {
+            word32 oidSz = 0;
+            const byte* oid = OidFromId(oids[i], oidKeyType, &oidSz);
+            int kind;
+
+            if (oid == NULL)
+                continue;
+            for (kind = 0; kind < 3; kind++) {
+                sz = wb_build_pkcs8_algo_der(der, 0, oid, (byte)oidSz,
+                    kind == 2 ? curveOid : NULL, (byte)sizeof(curveOid),
+                    kind == 1);
+                idx = 0;
+                ret = ToTraditionalInline_ex2(der, &idx, sz, &algId, &eccOid);
+                WB_CHECK(kind == 0 ? ret == 1 && algId == oids[i] &&
+                    idx + 1 == sz : ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                    "ML-KEM AlgorithmIdentifier requires absent parameters");
+            }
+        }
+    }
+#endif
 #ifdef HAVE_ED25519
     sz = wb_build_pkcs8_algo_der(der, 0, ed25519Oid, sizeof(ed25519Oid), NULL, 0, 0);
     idx = 0;
@@ -2769,6 +2793,70 @@ static void wb_curve448_decode_guards(void)
 static void wb_curve448_decode_guards(void) { WB_NOTE("HAVE_CURVE448(_KEY_IMPORT) off; skipped"); }
 #endif
 
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_ASN1) && \
+    !defined(WOLFSSL_NO_ML_KEM) && !defined(NO_CERTS) && \
+    defined(WC_ENABLE_ASYM_KEY_IMPORT) && !defined(WOLFSSL_NO_MALLOC) && \
+    (defined(HAVE_PKCS12) || !defined(NO_CHECK_PRIVATE_KEY))
+static void wb_mlkem_cert_key_pairs(void)
+{
+    static const struct {
+        const byte* cert;
+        word32 certSz;
+        const byte* key;
+        word32 keySz;
+        enum Key_Sum oid;
+    } vectors[] = {
+#ifndef WOLFSSL_NO_ML_KEM_512
+        {mlkem512_cert_der, sizeof_mlkem512_cert_der, mlkem512_key_der,
+            sizeof_mlkem512_key_der, ML_KEM_512k},
+#endif
+#ifndef WOLFSSL_NO_ML_KEM_768
+        {mlkem768_cert_der, sizeof_mlkem768_cert_der, mlkem768_key_der,
+            sizeof_mlkem768_key_der, ML_KEM_768k},
+#endif
+#ifndef WOLFSSL_NO_ML_KEM_1024
+        {mlkem1024_cert_der, sizeof_mlkem1024_cert_der, mlkem1024_key_der,
+            sizeof_mlkem1024_key_der, ML_KEM_1024k},
+#endif
+    };
+    byte spki[MLKEM_MAX_PUB_KEY_DER_SIZE];
+    size_t i, j;
+
+    for (i = 0; i < XELEM_CNT(vectors); i++) {
+        const byte* pub = NULL;
+        word32 pubSz = 0, spkiSz = sizeof(spki), idx = 0;
+        int oid = ANONk;
+        int ret = wc_GetSubjectPubKeyInfoDerFromCert(vectors[i].cert,
+            vectors[i].certSz, spki, &spkiSz);
+
+        if (ret == 0)
+            ret = DecodeAsymKeyPublic_Assign(spki, &idx, spkiSz, &pub,
+                &pubSz, &oid);
+        if (ret != 0 || oid != (int)vectors[i].oid || pubSz == 0 ||
+                pubSz > spkiSz || pub != spki + (spkiSz - pubSz)) {
+            WB_CHECK(0, "ML-KEM certificate public key or parameter set");
+            continue;
+        }
+        for (j = 0; j < XELEM_CNT(vectors); j++) {
+            ret = wc_CheckPrivateKey(vectors[j].key, vectors[j].keySz,
+                pub, pubSz, vectors[i].oid, NULL);
+            WB_CHECK(i == j ? ret == 1 : ret <= 0,
+                "ML-KEM private key must match the certificate parameter set");
+        }
+        ret = wc_CheckPrivateKey(vectors[i].key, vectors[i].keySz, pub,
+            pubSz - 1, vectors[i].oid, NULL);
+        WB_CHECK(ret == 0, "ML-KEM public key length mismatch");
+        /* The public key occupies the final bytes of this SPKI. */
+        spki[spkiSz - 1] ^= 1;
+        ret = wc_CheckPrivateKey(vectors[i].key, vectors[i].keySz, pub,
+            pubSz, vectors[i].oid, NULL);
+        WB_CHECK(ret == 0, "ML-KEM public key contents mismatch");
+    }
+}
+#else
+static void wb_mlkem_cert_key_pairs(void) { }
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -2783,6 +2871,7 @@ int main(void)
     wb_to_traditional_inline_ex2();
     wb_get_pkcs8_traditional_offset();
     wb_create_pkcs8_key();
+    wb_mlkem_cert_key_pairs();
     wb_check_private_key();
     wb_check_private_key_cert();
     wb_get_key_oid();

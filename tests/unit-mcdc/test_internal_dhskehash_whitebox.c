@@ -46,7 +46,7 @@
  * Rules, as for the sibling drivers:
  *   - options.h FIRST, or the smoke build compiles this with the feature
  *     macros undefined and it silently becomes a no-op that still exits 0.
- *   - main() ALWAYS returns 0; a non-zero exit discards the whole variant.
+ *   - The private-key source checks fail the variant on unexpected results.
  *   - Each target carries the SAME preprocessor guard that encloses it in
  *     internal.c.
  */
@@ -262,11 +262,236 @@ static void wb_get_dh_public_key(WbFix* f)
 #endif /* HAVE_FFDHE */
 #endif /* !NO_DH */
 
+#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_DH) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_ASYNC_CRYPT)
+static int wb_dh_parameter_sources(WbFix* f)
+{
+    byte p[] = { 0x01, 0x07 };
+    byte g = 2;
+    unsigned int mask;
+    unsigned int retained;
+    int failures = 0;
+
+    /* With no RNG installed, a complete P/G pair reaches key setup but
+     * cannot generate a key. An incomplete pair must stop at NO_DH_PARAMS. */
+    for (mask = 0; mask < 16; mask++) {
+        for (retained = 0; retained <= sizeof(p); retained++) {
+            int complete = (mask & 3) == 3 || (mask & 12) == 12;
+            int ret;
+
+            wb_reset(f);
+            f->ssl->specs.kea = diffie_hellman_kea;
+            f->ssl->buffers.serverDH_P.buffer = (mask & 1) ? p : NULL;
+            f->ssl->buffers.serverDH_P.length = sizeof(p);
+            f->ssl->buffers.serverDH_G.buffer = (mask & 2) ? &g : NULL;
+            f->ssl->buffers.serverDH_G.length = sizeof(g);
+            f->ctx->serverDH_P.buffer = (mask & 4) ? p : NULL;
+            f->ctx->serverDH_P.length = sizeof(p);
+            f->ctx->serverDH_G.buffer = (mask & 8) ? &g : NULL;
+            f->ctx->serverDH_G.length = sizeof(g);
+            if (retained != 0) {
+                f->ssl->buffers.serverDH_Priv.buffer = (byte*)XMALLOC(retained,
+                    NULL, DYNAMIC_TYPE_PRIVATE_KEY);
+                if (f->ssl->buffers.serverDH_Priv.buffer == NULL)
+                    return failures + 1;
+                f->ssl->buffers.serverDH_Priv.length = retained;
+            }
+            ret = SendServerKeyExchange(f->ssl);
+#ifdef WOLFSSL_ASYNC_IO
+            FreeAsyncCtx(f->ssl, 1);
+#endif
+            if (complete ? (ret >= 0 || ret == WC_NO_ERR_TRACE(NO_DH_PARAMS)
+                    || f->ssl->options.dhKeySz != sizeof(p)) :
+                    ret != WC_NO_ERR_TRACE(NO_DH_PARAMS))
+                failures++;
+            if (f->ssl->buffers.weOwnDH) {
+                XFREE(f->ssl->buffers.serverDH_P.buffer, NULL,
+                      DYNAMIC_TYPE_PUBLIC_KEY);
+                XFREE(f->ssl->buffers.serverDH_G.buffer, NULL,
+                      DYNAMIC_TYPE_PUBLIC_KEY);
+            }
+            XFREE(f->ssl->buffers.serverDH_Pub.buffer, NULL,
+                  DYNAMIC_TYPE_PUBLIC_KEY);
+            XFREE(f->ssl->buffers.serverDH_Priv.buffer, NULL,
+                  DYNAMIC_TYPE_PRIVATE_KEY);
+            g_calls++;
+        }
+    }
+    return failures;
+}
+#endif
+
+#if !defined(NO_WOLFSSL_CLIENT) && defined(HAVE_ECC) && defined(HAVE_PK_CALLBACKS)
+static int wb_shared_secret(WOLFSSL* ssl, ecc_key* peer, byte* pub,
+    word32* pubSz, byte* out, word32* outSz, int side, void* ctx)
+{
+    (void)ssl;
+    (void)peer;
+    (void)pub;
+    (void)pubSz;
+    (void)out;
+    (void)outSz;
+    (void)side;
+    (void)ctx;
+    return NOT_COMPILED_IN;
+}
+
+static int wb_static_peer_key(WbFix* f)
+{
+    ecc_key peer;
+    unsigned int mask;
+    int failures = 0;
+
+    /* Only the certificate-side key exists. With a shared-secret callback
+     * the static ECDH path can finish without generating an ephemeral key. */
+    XMEMSET(&peer, 0, sizeof(peer));
+    for (mask = 0; mask < 16; mask++) {
+        int ret;
+        wb_reset(f);
+        f->ctx->EccSharedSecretCb = wb_shared_secret;
+        f->ssl->specs.kea = (mask & 1) ? ecc_diffie_hellman_kea : ecdhe_psk_kea;
+        f->ssl->specs.static_ecdh = (mask & 2) != 0;
+        f->ssl->peerEccDsaKey = (mask & 4) ? &peer : NULL;
+        f->ssl->peerEccDsaKeyPresent = (mask & 8) != 0;
+        ret = EcMakeKey(f->ssl);
+        if (ret != (mask == 15 ? 0 : WC_NO_ERR_TRACE(NO_PEER_KEY)))
+            failures++;
+        g_calls++;
+    }
+    return failures;
+}
+#endif
+
+#if !defined(NO_CERTS) && defined(WOLF_PRIVATE_KEY_ID) && !defined(NO_RSA)
+#ifdef HAVE_PK_CALLBACKS
+static int wb_device_sign(WOLFSSL* ssl, const byte* in, unsigned int inSz,
+    byte* out, word32* outSz, const byte* key, unsigned int keySz, void* ctx)
+{
+    (void)ssl;
+    (void)in;
+    (void)inSz;
+    (void)out;
+    (void)outSz;
+    (void)key;
+    (void)keySz;
+    (void)ctx;
+    return NOT_COMPILED_IN;
+}
+#endif
+
+static int wb_private_key_sources(WbFix* f)
+{
+    static const byte algorithms[] = {
+        0, rsa_sa_algo, ecc_dsa_sa_algo, ed25519_sa_algo, ed448_sa_algo
+    };
+    DerBuffer der;
+    byte invalid[] = { 0x05, 0x00 }; /* DER NULL, a TLV of the wrong type. */
+    unsigned int i;
+    int mode;
+    int failures = 0;
+    int modes = 2;
+
+#ifdef HAVE_PK_CALLBACKS
+    modes++;
+#endif
+    for (mode = 0; mode < modes; mode++) {
+        word32 sigLen = 0;
+        int ret;
+
+        wb_reset(f);
+        f->ssl->devId = mode == 1 ? 17 : INVALID_DEVID;
+#ifdef HAVE_PK_CALLBACKS
+        if (mode == 2)
+            f->ctx->RsaSignCb = wb_device_sign;
+#endif
+        f->ssl->buffers.keyType = rsa_sa_algo;
+        f->ssl->buffers.keySz = 256;
+        ret = DecodePrivateKey(f->ssl, &sigLen);
+        if (mode == 0 ? ret != WC_NO_ERR_TRACE(NO_PRIVATE_KEY) :
+                (ret != 0 || sigLen != 256))
+            failures++;
+        g_calls++;
+
+        XMEMSET(&der, 0, sizeof(der));
+        der.buffer = invalid;
+        der.length = sizeof(invalid);
+        f->ssl->buffers.key = &der;
+        f->ssl->buffers.keyDevId = INVALID_DEVID;
+        for (i = 0; i < sizeof(algorithms); i++) {
+            f->ssl->buffers.keyType = algorithms[i];
+            sigLen = 0;
+            ret = DecodePrivateKey(f->ssl, &sigLen);
+            if (ret >= 0 || sigLen != 0)
+                failures++;
+            FreeKey(f->ssl, f->ssl->hsType, &f->ssl->hsKey);
+            g_calls++;
+        }
+    }
+    return failures;
+}
+
+#ifndef NO_CHECK_PRIVATE_KEY
+static int wb_device_key_names(WbFix* f)
+{
+    static const struct {
+        byte algorithm;
+        int type;
+    } cases[] = {
+        { rsa_sa_algo, DYNAMIC_TYPE_RSA },
+        { ecc_dsa_sa_algo, DYNAMIC_TYPE_ECC },
+        { ed25519_sa_algo, DYNAMIC_TYPE_ED25519 },
+        { ed448_sa_algo, DYNAMIC_TYPE_ED448 },
+#ifndef WOLFSSL_NO_FALCON_LEVEL1
+        { falcon_level1_sa_algo, DYNAMIC_TYPE_FALCON },
+#endif
+#ifndef WOLFSSL_NO_FALCON_LEVEL5
+        { falcon_level5_sa_algo, DYNAMIC_TYPE_FALCON },
+#endif
+        { mldsa_44_sa_algo, DYNAMIC_TYPE_MLDSA },
+        { mldsa_65_sa_algo, DYNAMIC_TYPE_MLDSA },
+        { mldsa_87_sa_algo, DYNAMIC_TYPE_MLDSA }
+    };
+    byte name[] = "test-key";
+    DerBuffer der;
+    unsigned int i;
+    int label;
+    int failures = 0;
+
+    XMEMSET(&der, 0, sizeof(der));
+    der.buffer = name;
+    der.length = sizeof(name) - 1;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        for (label = 0; label <= 1; label++) {
+            word32 sigLen = 0;
+            int ret;
+
+            wb_reset(f);
+            f->ssl->buffers.key = &der;
+            f->ssl->buffers.keyType = cases[i].algorithm;
+            f->ssl->buffers.keyDevId = 17;
+            f->ssl->buffers.keyId = !label;
+            f->ssl->buffers.keyLabel = label;
+            f->ssl->buffers.keySz = 256;
+            ret = DecodePrivateKey(f->ssl, &sigLen);
+            if (f->ssl->hsType != (word32)cases[i].type ||
+                    (ret == 0 && (sigLen == 0 || f->ssl->hsKey == NULL)) ||
+                    (ret != 0 && ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN)))
+                failures++;
+            FreeKey(f->ssl, f->ssl->hsType, &f->ssl->hsKey);
+            g_calls++;
+        }
+    }
+    return failures;
+}
+#endif
+#endif
+
 /* ---------------------------------------------------------------------- main */
 
 int main(void)
 {
     WbFix f;
+    int failures = 0;
 
     XMEMSET(&f, 0, sizeof(f));
 
@@ -295,13 +520,29 @@ int main(void)
     wb_get_dh_public_key(&f);
 #endif
 
+#if !defined(NO_WOLFSSL_SERVER) && !defined(NO_DH) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_ASYNC_CRYPT)
+    failures += wb_dh_parameter_sources(&f);
+#endif
+#if !defined(NO_WOLFSSL_CLIENT) && defined(HAVE_ECC) && defined(HAVE_PK_CALLBACKS)
+    failures += wb_static_peer_key(&f);
+#endif
+#if !defined(NO_CERTS) && defined(WOLF_PRIVATE_KEY_ID) && !defined(NO_RSA)
+    failures += wb_private_key_sources(&f);
+#ifndef NO_CHECK_PRIVATE_KEY
+    failures += wb_device_key_names(&f);
+#endif
+#endif
+    if (failures != 0)
+        printf("internal key-exchange and private-key failures: %d\n", failures);
+
     printf("internal dh/ske-hash white-box: %d static-guard calls\n", g_calls);
 
 done:
     XFREE(f.ctx, NULL, DYNAMIC_TYPE_CTX);
     XFREE(f.ssl, NULL, DYNAMIC_TYPE_SSL);
     wolfSSL_Cleanup();
-    return 0;   /* always 0: a non-zero exit discards the variant */
+    return failures != 0;
 }
 
 #else

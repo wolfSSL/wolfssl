@@ -4272,6 +4272,28 @@ static int myEciesApiCryptoCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
     }
     return ret;
 }
+
+/* A device completing the whole ECIES operation leaves protocol bookkeeping
+ * to wolfCrypt. The mock returns an empty result or the injected error. */
+static int test_ecc_ecies_device_result(int devId, wc_CryptoInfo* info,
+                                       void* context)
+{
+    word32* outSz;
+    int result = *(int*)context;
+
+    (void)devId;
+    if (info->algo_type != WC_ALGO_TYPE_PK)
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    if (info->pk.type == WC_PK_TYPE_ECIES_ENCRYPT)
+        outSz = info->pk.eciesencrypt.outSz;
+    else if (info->pk.type == WC_PK_TYPE_ECIES_DECRYPT)
+        outSz = info->pk.eciesdecrypt.outSz;
+    else
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    if (result == 0)
+        *outSz = 0;
+    return result;
+}
 #endif
 
 /*
@@ -4304,6 +4326,7 @@ int test_wc_ecc_ecies_cryptocb(void)
     int         i;
     int         registered = 0;
     int         cbInvoked  = 0;
+    int         deviceRet = WC_NO_ERR_TRACE(WC_HW_E);
 
     XMEMSET(&rng, 0, sizeof(rng));
     XMEMSET(&cliKey, 0, sizeof(cliKey));
@@ -4366,6 +4389,59 @@ int test_wc_ecc_ecies_cryptocb(void)
     ExpectIntEQ(cbInvoked, 1);
     ExpectIntEQ(plainSz, sizeof(msg));
     ExpectIntEQ(XMEMCMP(plain, msg, sizeof(msg)), 0);
+
+    /* The peer replies in the opposite direction. Re-entry must advance
+     * only once, whether the callback changes the server or client state. */
+    outSz = sizeof(out);
+    plainSz = sizeof(plain);
+    ExpectIntEQ(wc_ecc_encrypt(&srvKey, &cliKey, msg, sizeof(msg), out,
+        &outSz, srvCtx), 0);
+    ExpectIntEQ(wc_ecc_decrypt(&cliKey, &srvKey, out, outSz, plain,
+        &plainSz, cliCtx), 0);
+    ExpectIntEQ(plainSz, sizeof(msg));
+    ExpectBufEQ(plain, msg, sizeof(msg));
+
+    if (registered) {
+        wc_CryptoCb_UnRegisterDevice(cbDevId);
+        registered = 0;
+    }
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(cbDevId, test_ecc_ecies_device_result,
+        &deviceRet), 0);
+    if (EXPECT_SUCCESS())
+        registered = 1;
+    ExpectIntEQ(wc_ecc_ctx_reset(cliCtx, &rng), 0);
+    ExpectIntEQ(wc_ecc_ctx_reset(srvCtx, &rng), 0);
+    ExpectNotNull(tmpSalt = wc_ecc_ctx_get_own_salt(cliCtx));
+    if (tmpSalt != NULL)
+        XMEMCPY(cliSalt, tmpSalt, sizeof(cliSalt));
+    ExpectNotNull(tmpSalt = wc_ecc_ctx_get_own_salt(srvCtx));
+    if (tmpSalt != NULL)
+        XMEMCPY(srvSalt, tmpSalt, sizeof(srvSalt));
+    ExpectIntEQ(wc_ecc_ctx_set_peer_salt(cliCtx, srvSalt), 0);
+    ExpectIntEQ(wc_ecc_ctx_set_peer_salt(srvCtx, cliSalt), 0);
+
+    /* A device failure leaves both sides able to retry. Once the device
+     * succeeds the library consumes that operation, even though the device
+     * itself would accept a duplicate. */
+    outSz = sizeof(out);
+    plainSz = sizeof(plain);
+    ExpectIntEQ(wc_ecc_encrypt(&cliKey, &srvKey, msg, sizeof(msg), out,
+        &outSz, cliCtx), deviceRet);
+    ExpectIntEQ(wc_ecc_decrypt(&srvKey, &cliKey, msg, sizeof(msg), plain,
+        &plainSz, srvCtx), deviceRet);
+    deviceRet = 0;
+    ExpectIntEQ(wc_ecc_encrypt(&cliKey, &srvKey, msg, sizeof(msg), out,
+        &outSz, cliCtx), 0);
+    ExpectIntEQ(outSz, 0);
+    ExpectIntEQ(wc_ecc_decrypt(&srvKey, &cliKey, msg, sizeof(msg), plain,
+        &plainSz, srvCtx), 0);
+    ExpectIntEQ(plainSz, 0);
+    outSz = sizeof(out);
+    plainSz = sizeof(plain);
+    ExpectIntEQ(wc_ecc_encrypt(&cliKey, &srvKey, msg, sizeof(msg), out,
+        &outSz, cliCtx), WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(wc_ecc_decrypt(&srvKey, &cliKey, msg, sizeof(msg), plain,
+        &plainSz, srvCtx), WC_NO_ERR_TRACE(BAD_STATE_E));
 
     wc_ecc_ctx_free(srvCtx);
     wc_ecc_ctx_free(cliCtx);
