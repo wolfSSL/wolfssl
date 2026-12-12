@@ -3684,6 +3684,12 @@ int wolfSSL_i2d_ECPrivateKey(const WOLFSSL_EC_KEY *key, unsigned char **out)
         WOLFSSL_MSG("SetECKeyInternal error");
         err = 1;
     }
+    /* As OpenSSL: no private key, no encoding. */
+    if ((!err) && (((ecc_key*)key->internal)->type != ECC_PRIVATEKEY) &&
+            (((ecc_key*)key->internal)->type != ECC_PRIVATEKEY_ONLY)) {
+        WOLFSSL_MSG("wolfSSL_i2d_ECPrivateKey no private key");
+        err = 1;
+    }
 
     /* Calculate the length of the private key DER encoding using internal EC
      * key. */
@@ -3943,8 +3949,16 @@ static int wolfssl_ec_key_to_pubkey_der(WOLFSSL_EC_KEY* key,
 
     (void)heap;
 
-    /* Calculate encoded size to allocate. */
-    sz = wc_EccPublicKeyDerSize((ecc_key*)key->internal, 1);
+    /* No public key to encode: older wolfCrypt encodes a zero point. */
+    if ((((ecc_key*)key->internal)->type != ECC_PUBLICKEY) &&
+            (((ecc_key*)key->internal)->type != ECC_PRIVATEKEY)) {
+        WOLFSSL_MSG("No EC public key");
+        sz = 0;
+    }
+    else {
+        /* Calculate encoded size to allocate. */
+        sz = wc_EccPublicKeyDerSize((ecc_key*)key->internal, 1);
+    }
     if (sz <= 0) {
         WOLFSSL_MSG("wc_EccPublicKeyDerSize failed");
         sz = 0;
@@ -4281,6 +4295,12 @@ int wolfSSL_PEM_write_mem_ECPrivateKey(WOLFSSL_EC_KEY* ec,
             ret = 0;
         }
     }
+    /* As OpenSSL: no private key, no encoding. */
+    if ((ret == 1) && (((ecc_key*)ec->internal)->type != ECC_PRIVATEKEY) &&
+            (((ecc_key*)ec->internal)->type != ECC_PRIVATEKEY_ONLY)) {
+        WOLFSSL_MSG("No EC private key");
+        ret = 0;
+    }
 
     if (ret == 1) {
         /* Calculate maximum size of DER encoding.
@@ -4592,7 +4612,9 @@ int SetECKeyInternal(WOLFSSL_EC_KEY* eckey)
             /* Set group (idx of curve and corresponding domain parameters). */
             key->idx = eckey->group->curve_idx;
             key->dp = &ecc_sets[key->idx];
-            pubSet = (eckey->pub_key != NULL);
+            /* An empty point is no public key. */
+            pubSet = (eckey->pub_key != NULL) &&
+                !wolfSSL_EC_POINT_is_at_infinity(eckey->group, eckey->pub_key);
         }
         /* Set public key (point). */
         if ((ret == 1) && pubSet) {

@@ -102,6 +102,9 @@ typedef struct WOLFSSL_RSA {
     WOLFSSL_BIGNUM* iqmp;           /* u = (1 / q) mod p */
     void* heap;                     /* Heap used for memory allocations. */
     void* internal;                 /* wolfCrypt RSA key. */
+#if defined(WOLFSSL_ASYNC_CRYPT) || defined(WOLF_CRYPTO_CB)
+    int devId;                      /* Device for the blinding RNG. */
+#endif
 #if defined(OPENSSL_EXTRA)
     const WOLFSSL_RSA_METHOD* meth; /* RSA method. */
 #endif

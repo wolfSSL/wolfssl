@@ -179,6 +179,35 @@ static int Base64_CheckTrailingNulls(const byte* in, word32 inLen)
     return (acc == 0) ? 0 : ASN_INPUT_E;
 }
 
+/* Call Base64_SkipNewline() only for a space, CR or LF, as for any other
+ * character it does nothing and the call is the whole cost.
+ *
+ * @param [in]      in     Base64 encoded data.
+ * @param [in, out] inLen  Length of data remaining.
+ * @param [in, out] outJ   Index into data.
+ * @return  0 when the next character is ready to use.
+ * @return  BUFFER_E when there is no data left.
+ * @return  Whatever Base64_SkipNewline() returns otherwise.
+ */
+static WC_INLINE int Base64_SkipNewlineCheck(const byte* in, word32* inLen,
+    word32* outJ)
+{
+    if (*inLen == 0) {
+        /* The answer Base64_SkipNewline() gives for an empty remainder. */
+        return BUFFER_E;
+    }
+    else {
+        byte curChar = in[*outJ];
+
+        if ((curChar != ' ') && (curChar != '\r') && (curChar != '\n')) {
+            /* Nothing to skip, and nothing for it to change. */
+            return 0;
+        }
+    }
+
+    return Base64_SkipNewline(in, inLen, outJ);
+}
+
 #ifndef BASE64_NO_TABLE
 
 int Base64_Decode_nonCT(const byte* in, word32 inLen, byte* out, word32* outLen)
@@ -197,7 +226,7 @@ int Base64_Decode_nonCT(const byte* in, word32 inLen, byte* out, word32* outLen)
         byte b1, b2, b3;
         byte e1, e2, e3, e4;
 
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
+        if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
             if (ret == WC_NO_ERR_TRACE(BUFFER_E)) {
                 /* Running out of buffer here is not an error */
                 break;
@@ -210,17 +239,17 @@ int Base64_Decode_nonCT(const byte* in, word32 inLen, byte* out, word32* outLen)
         }
         j++;
         inLen--;
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
+        if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
             return ret;
         }
         e2 = in[j++];
         inLen--;
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
+        if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
             return ret;
         }
         e3 = in[j++];
         inLen--;
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
+        if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
             return ret;
         }
         e4 = in[j++];
@@ -286,7 +315,7 @@ int Base64_Decode_nonCT(const byte* in, word32 inLen, byte* out, word32* outLen)
             }
             break;
         }
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
+        if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
             if (ret == WC_NO_ERR_TRACE(BUFFER_E)) {
                 /* Running out of buffer here is not an error */
                 break;
@@ -309,10 +338,16 @@ int Base64_Decode_nonCT(const byte* in, word32 inLen, byte* out, word32* outLen)
 
 #endif /* !BASE64_NO_TABLE */
 
-int Base64_Decode(const byte* in, word32 inLen, byte* out, word32* outLen)
+/* Decode base64. With inConsumed NULL the input must be a complete encoding.
+ * Otherwise it is a stream: a trailing partial group is not an error, and
+ * inConsumed is set to the input used so the caller can resume.
+ */
+static int Base64_Decode_impl(const byte* in, word32 inLen, byte* out,
+    word32* outLen, word32* inConsumed)
 {
     word32 i = 0;
     word32 j = 0;
+    word32 inLenOrig = inLen;
     int ret;
 
     if ((in == NULL && inLen > 0) || out == NULL || outLen == NULL)
@@ -323,8 +358,11 @@ int Base64_Decode(const byte* in, word32 inLen, byte* out, word32* outLen)
         int pad4 = 0;
         byte b1, b2, b3;
         byte e1, e2, e3, e4;
+        /* Start of this group: where a stream resumes if it is partial. */
+        word32 groupJ = j;
+        word32 groupInLen = inLen;
 
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
+        if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
             if (ret == WC_NO_ERR_TRACE(BUFFER_E)) {
                 /* Running out of buffer here is not an error */
                 break;
@@ -337,17 +375,35 @@ int Base64_Decode(const byte* in, word32 inLen, byte* out, word32* outLen)
         }
         j++;
         inLen--;
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
+        if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
+            if ((ret == WC_NO_ERR_TRACE(BUFFER_E)) && (inConsumed != NULL)) {
+                /* Group cut short by the end of the chunk. */
+                j = groupJ;
+                inLen = groupInLen;
+                break;
+            }
             return ret;
         }
         e2 = in[j++];
         inLen--;
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
+        if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
+            if ((ret == WC_NO_ERR_TRACE(BUFFER_E)) && (inConsumed != NULL)) {
+                /* Group cut short by the end of the chunk. */
+                j = groupJ;
+                inLen = groupInLen;
+                break;
+            }
             return ret;
         }
         e3 = in[j++];
         inLen--;
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
+        if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
+            if ((ret == WC_NO_ERR_TRACE(BUFFER_E)) && (inConsumed != NULL)) {
+                /* Group cut short by the end of the chunk. */
+                j = groupJ;
+                inLen = groupInLen;
+                break;
+            }
             return ret;
         }
         e4 = in[j++];
@@ -393,38 +449,62 @@ int Base64_Decode(const byte* in, word32 inLen, byte* out, word32* outLen)
             break;
     }
 
-    /* If there is still input available, and it's not whitespace or nulls, then
-     * the input is invalid.
-     */
-    while (inLen > 0) {
-        word32 cur_j = j;
-        if (in[j] == 0) {
-            ret = Base64_CheckTrailingNulls(in + j, inLen);
-            if (ret != 0) {
-                WOLFSSL_MSG("Bad Base64 Decode data after null");
-                return ret;
-            }
-            break;
+    if (inConsumed != NULL) {
+        /* Streaming: what is left is a partial group, not bad input. A NUL
+         * ends the input, so all after it counts as used. */
+        if ((inLen > 0) && (in[j] == 0)) {
+            inLen = 0;
         }
-        if ((ret = Base64_SkipNewline(in, &inLen, &j)) != 0) {
-            if (ret == WC_NO_ERR_TRACE(BUFFER_E)) {
-                /* Running out of buffer here is not an error */
+        *inConsumed = inLenOrig - inLen;
+    }
+    else {
+        /* If there is still input available, and it's not whitespace or nulls,
+         * then the input is invalid.
+         */
+        while (inLen > 0) {
+            word32 cur_j = j;
+            if (in[j] == 0) {
+                ret = Base64_CheckTrailingNulls(in + j, inLen);
+                if (ret != 0) {
+                    WOLFSSL_MSG("Bad Base64 Decode data after null");
+                    return ret;
+                }
                 break;
             }
-            return ret;
+            if ((ret = Base64_SkipNewlineCheck(in, &inLen, &j)) != 0) {
+                if (ret == WC_NO_ERR_TRACE(BUFFER_E)) {
+                    /* Running out of buffer here is not an error */
+                    break;
+                }
+                return ret;
+            }
+            if (j == cur_j)
+                return ASN_INPUT_E;
         }
-        if (j == cur_j)
-            return ASN_INPUT_E;
     }
 
-    /* If the output buffer has a room for an extra byte, add a null terminator */
-    if (*outLen > i)
+    /* If the output buffer has a room for an extra byte, add a null terminator.
+     * Not when streaming: the output is only the decoded data. */
+    if ((inConsumed == NULL) && (*outLen > i))
         out[i]= '\0';
 
     /* Note, *outLen won't reflect the optional terminating null. */
     *outLen = i;
 
     return 0;
+}
+
+int Base64_Decode(const byte* in, word32 inLen, byte* out, word32* outLen)
+{
+    return Base64_Decode_impl(in, inLen, out, outLen, NULL);
+}
+
+int Base64_Decode_ex(const byte* in, word32 inLen, byte* out, word32* outLen,
+    word32* inConsumed)
+{
+    if (inConsumed == NULL)
+        return BAD_FUNC_ARG;
+    return Base64_Decode_impl(in, inLen, out, outLen, inConsumed);
 }
 
 #ifdef BASE64_NO_TABLE
@@ -533,6 +613,57 @@ static int CEscape(int escaped, byte e, byte* out, word32* i, word32 maxSz,
 }
 
 
+/* Encode for WC_STD_ENC and WC_NO_NL_ENC without a CEscape() call per output
+ * byte. The caller has checked the output fits. Returns the bytes written. */
+static word32 Base64_EncodePlain(const byte* in, word32 inLen, byte* out,
+                                 int addNl)
+{
+    /* Number of 4-character groups that make up one output line. */
+    const word32 perLine = BASE64_LINE_SZ / 4;
+    word32 i = 0;   /* output index */
+    word32 j = 0;   /* input index */
+    word32 g = 0;   /* groups written to the current line so far */
+
+    while (inLen > 2) {
+        byte b1 = in[j++];
+        byte b2 = in[j++];
+        byte b3 = in[j++];
+
+        /* Indices are 6 bits, so always inside base64Encode[]. */
+        out[i++] = base64Encode[b1 >> 2];
+        out[i++] = base64Encode[((b1 & 0x3) << 4) | (b2 >> 4)];
+        out[i++] = base64Encode[((b2 & 0xF) << 2) | (b3 >> 6)];
+        out[i++] = base64Encode[b3 & 0x3F];
+
+        inLen -= 3;
+
+        /* Break the line, unless this was the last of the data. */
+        if (addNl && (++g == perLine) && (inLen > 0)) {
+            out[i++] = '\n';
+            g = 0;
+        }
+    }
+
+    /* Trailing one or two bytes, padded out to a full group. */
+    if (inLen > 0) {
+        int  twoBytes = (inLen == 2);
+        byte b1 = in[j++];
+        byte b2 = (byte)(twoBytes ? in[j] : 0);
+
+        out[i++] = base64Encode[b1 >> 2];
+        out[i++] = base64Encode[((b1 & 0x3) << 4) | (b2 >> 4)];
+        out[i++] = (byte)(twoBytes ? base64Encode[(b2 & 0xF) << 2] : '=');
+        out[i++] = '=';
+    }
+
+    if (addNl) {
+        out[i++] = '\n';
+    }
+
+    return i;
+}
+
+
 /* internal worker, handles both escaped and normal line endings.
    If out buffer is NULL, will return sz needed in outLen */
 static int DoBase64_Encode(const byte* in, word32 inLen, byte* out,
@@ -569,6 +700,24 @@ static int DoBase64_Encode(const byte* in, word32 inLen, byte* out,
      * make sure we have enough if no escapes are in input
      * Also need to ensure outLen valid before dereference */
     if (!outLen || (outSz > *outLen && !getSzOnly)) return BAD_FUNC_ARG;
+
+    /* Unescaped output is exactly outSz bytes, checked above, so needs no
+     * per-character bound checks. Not for empty input (a line ending with
+     * outSz 0), or a line size that is not a multiple of 4 (outSz is then
+     * wrong). */
+    if ((escaped != WC_ESC_NL_ENC) && !getSzOnly && (inLen > 0) &&
+            ((BASE64_LINE_SZ % 4) == 0)) {
+        i = Base64_EncodePlain(in, inLen, out, escaped != WC_NO_NL_ENC);
+
+        if (i != outSz)
+            return ASN_INPUT_E;
+        /* Null terminate when the buffer has room, as below. */
+        if (*outLen > i)
+            out[i] = '\0';
+        *outLen = i;
+
+        return 0;
+    }
 
     while (inLen > 2) {
         byte b1 = in[j++];

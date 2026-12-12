@@ -691,8 +691,18 @@ WOLFSSL_EVP_PKEY* wolfSSL_EVP_PKEY_new_raw_private_key(int type,
                 break;
             }
         #ifdef WOLFSSL_CURVE25519_BLINDING
-            /* Use the EVP_PKEY's RNG for scalar blinding on shared-secret. */
-            (void)wc_curve25519_set_rng(cKey, &pkey->rng);
+            /* Use the EVP_PKEY's RNG for scalar blinding on shared-secret,
+             * seeding it now as it is set up on first use. */
+            {
+                WC_RNG* blindRng = EvpPkeyRng(pkey);
+
+                if ((blindRng == NULL) ||
+                        (wc_curve25519_set_rng(cKey, blindRng) != 0)) {
+                    wc_curve25519_free(cKey);
+                    XFREE(cKey, pkey->heap, DYNAMIC_TYPE_CURVE25519);
+                    break;
+                }
+            }
         #endif
             /* Raw X25519 keys are little-endian (RFC 7748). */
             if (wc_curve25519_import_private_ex(priv, (word32)len, cKey,

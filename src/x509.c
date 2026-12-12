@@ -15023,12 +15023,18 @@ static WOLFSSL_X509 *loadX509orX509REQFromPemBio(WOLFSSL_BIO *bp,
         }
 
         /* Check for the expected footer OR alternate footer (for
-         * TRUSTED_CERT_TYPE) */
-        if (i > footerSz &&
+         * TRUSTED_CERT_TYPE).
+         *
+         * The byte just read has to be the last character of the footer for
+         * the bytes before it to be the footer, so test that first. It keeps
+         * the whole comparison off every other byte of the input, which in a
+         * file carrying text alongside the PEM block is most of it. */
+        if (i > footerSz && pem[i-1] == (unsigned char)footer[footerSz-1] &&
             XMEMCMP((char *)&pem[i-footerSz], footer, footerSz) == 0) {
             foundFooter = 1;
         }
         else if (i > altFooterSz && altFooter != NULL &&
+            pem[i-1] == (unsigned char)altFooter[altFooterSz-1] &&
             XMEMCMP((char *)&pem[i-altFooterSz], altFooter, altFooterSz) == 0) {
             foundFooter = 1;
         }

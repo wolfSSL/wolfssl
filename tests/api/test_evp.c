@@ -615,6 +615,147 @@ int test_wolfSSL_EVP_DecodeUpdate(void)
 #endif /* OPENSSL && WOLFSSL_BASE_DECODE */
     return EXPECT_RESULT();
 }
+/* A chunk ending in a partial group: the decoder hands the group back to be
+ * finished by the next call. The stream must decode with nothing lost or
+ * repeated. */
+int test_wolfSSL_EVP_DecodeUpdate_partial_group(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_BASE64_DECODE)
+    /* "abcdefghi" encodes to 12 characters with no padding. */
+    static const char plain[] = "abcdefghi";
+    static const struct {
+        const char* chunk1;     /* ends mid group, with the whitespace */
+        const char* chunk2;     /* the rest of the encoding */
+        int         firstOutl;  /* bytes the first call can already produce */
+        int         held;       /* base64 characters left in the context */
+    } cases[] = {
+        /* Held back on their own: nothing is decodable yet. */
+        { "Y\n\n\n",     "WJjZGVmZ2hp", 0, 1 },
+        { "YW\n\n",      "JjZGVmZ2hp",  0, 2 },
+        { "YWJ\n",       "jZGVmZ2hp",   0, 3 },
+        /* The same, after one whole group the call does decode. */
+        { "YWJjZ\n\n\n", "GVmZ2hp",     3, 1 },
+        { "YWJjZG\n\n",  "VmZ2hp",      3, 2 },
+        { "YWJjZGV\n",   "mZ2hp",       3, 3 }
+    };
+    size_t c;
+
+    for (c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        EVP_ENCODE_CTX* ctx = NULL;
+        unsigned char   out[64];
+        int             used = 0;
+        int             outl = 0;
+
+        XMEMSET(out, 0, sizeof(out));
+        ExpectNotNull(ctx = EVP_ENCODE_CTX_new());
+        EVP_DecodeInit(ctx);
+
+        /* Four bytes or more, so the bulk decoder runs. */
+        ExpectIntGE((int)XSTRLEN(cases[c].chunk1), 4);
+
+        /* 0 and 1 both report success; 0 only asks the caller to finalize. */
+        ExpectIntGE(EVP_DecodeUpdate(ctx, out, &outl,
+            (const unsigned char*)cases[c].chunk1,
+            (int)XSTRLEN(cases[c].chunk1)), 0);
+        ExpectIntEQ(outl, cases[c].firstOutl);
+        ExpectIntEQ(ctx->remaining, cases[c].held);
+        used = outl;
+
+        outl = 0;
+        ExpectIntGE(EVP_DecodeUpdate(ctx, out + used, &outl,
+            (const unsigned char*)cases[c].chunk2,
+            (int)XSTRLEN(cases[c].chunk2)), 0);
+        used += outl;
+
+        /* Nothing held over: the two chunks are a whole number of groups. */
+        ExpectIntEQ(ctx->remaining, 0);
+        ExpectIntEQ(used, (int)XSTRLEN(plain));
+        ExpectIntEQ(XMEMCMP(out, plain, XSTRLEN(plain)), 0);
+
+        EVP_ENCODE_CTX_free(ctx);
+        ctx = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A whitespace-only chunk must not clear characters already buffered, which
+ * used to lose a group while reporting success. Chunks have at most one line
+ * ending: two is a separate defect (F-14258). */
+int test_wolfSSL_EVP_DecodeUpdate_whitespace_chunk(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_BASE64_DECODE)
+    static const struct {
+        const char* chunk1;  /* leaves 1-3 characters buffered */
+        const char* ws;      /* a chunk with nothing but whitespace in it */
+        const char* chunk3;  /* the rest of the encoding */
+        const char* plain;   /* what the whole stream has to decode to */
+        int         held;    /* characters buffered after chunk1 */
+    } cases[] = {
+        { "Y",   "\n",     "WJjZGVmZ2hp", "abcdefghi", 1 },
+        { "YW",  "\n",     "JjZGVmZ2hp",  "abcdefghi", 2 },
+        { "YWJ", "\n",     "jZGVmZ2hp",   "abcdefghi", 3 },
+        { "YW",  "\r\n",   "JjZGVmZ2hp",  "abcdefghi", 2 },
+        /* Four bytes, so the bulk decoder is handed the whitespace as well. */
+        { "YW",  " \r\n ", "JjZGVmZ2hp",  "abcdefghi", 2 },
+        { "YW",  "  ",     "JjZGVmZ2hp",  "abcdefghi", 2 },
+        /* The padded case as reported. */
+        { "VG",  "\n",     "g=",          "Th",        2 }
+    };
+    size_t c;
+
+    for (c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        EVP_ENCODE_CTX* ctx = NULL;
+        unsigned char   out[64];
+        int             plainLen = (int)XSTRLEN(cases[c].plain);
+        int             used = 0;
+        int             outl = 0;
+
+        XMEMSET(out, 0, sizeof(out));
+        ExpectNotNull(ctx = EVP_ENCODE_CTX_new());
+        EVP_DecodeInit(ctx);
+
+        /* Buffer a partial group. */
+        ExpectIntGE(EVP_DecodeUpdate(ctx, out, &outl,
+            (const unsigned char*)cases[c].chunk1,
+            (int)XSTRLEN(cases[c].chunk1)), 0);
+        ExpectIntEQ(outl, 0);
+        ExpectIntEQ(ctx->remaining, cases[c].held);
+        ExpectIntEQ(XMEMCMP(ctx->data, cases[c].chunk1,
+            (size_t)cases[c].held), 0);
+
+        /* The whitespace call must not disturb what is buffered. */
+        outl = 0;
+        ExpectIntGE(EVP_DecodeUpdate(ctx, out, &outl,
+            (const unsigned char*)cases[c].ws,
+            (int)XSTRLEN(cases[c].ws)), 0);
+        ExpectIntEQ(outl, 0);
+        ExpectIntEQ(ctx->remaining, cases[c].held);
+        ExpectIntEQ(XMEMCMP(ctx->data, cases[c].chunk1,
+            (size_t)cases[c].held), 0);
+
+        /* Finish the stream: nothing may be missing or repeated. */
+        outl = 0;
+        ExpectIntGE(EVP_DecodeUpdate(ctx, out + used, &outl,
+            (const unsigned char*)cases[c].chunk3,
+            (int)XSTRLEN(cases[c].chunk3)), 0);
+        used += outl;
+        outl = 0;
+        ExpectIntGE(EVP_DecodeFinal(ctx, out + used, &outl), 0);
+        used += outl;
+
+        ExpectIntEQ(used, plainLen);
+        ExpectIntEQ(XMEMCMP(out, cases[c].plain, (size_t)plainLen), 0);
+
+        EVP_ENCODE_CTX_free(ctx);
+        ctx = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_EVP_DecodeFinal(void)
 {
     int res = TEST_SKIPPED;
@@ -627,3 +768,142 @@ int test_wolfSSL_EVP_DecodeFinal(void)
     return res;
 }
 
+
+/* EVP_DecodeUpdate() writes only the decoded data: nothing past it, into an
+ * output buffer of exactly 3 bytes per 4 characters. */
+int test_wolfSSL_EVP_DecodeUpdate_exact_out(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_BASE64_DECODE)
+    static const char* const enc[] = { "YWJj", "YWJjZGVm", "YWJjZGVmZ2hp" };
+    static const char plain[] = "abcdefghi";
+    size_t c;
+
+    for (c = 0; c < sizeof(enc) / sizeof(enc[0]); c++) {
+        EVP_ENCODE_CTX* ctx = NULL;
+        int             inl = (int)XSTRLEN(enc[c]);
+        int             outSz = inl / 4 * 3;
+        unsigned char   out[12 + 4];
+        int             outl = 0;
+        int             total = 0;
+        int             k;
+
+        /* Guard bytes after the outSz bytes the caller has. */
+        XMEMSET(out, 0xA5, sizeof(out));
+        ExpectNotNull(ctx = EVP_ENCODE_CTX_new());
+        EVP_DecodeInit(ctx);
+        ExpectIntGE(EVP_DecodeUpdate(ctx, out, &outl,
+            (const unsigned char*)enc[c], inl), 0);
+        total = outl;
+        for (k = outSz; k < (int)sizeof(out); k++) {
+            ExpectIntEQ(out[k], 0xA5);
+        }
+        ExpectIntEQ(EVP_DecodeFinal(ctx, out + total, &outl), 1);
+        total += outl;
+        ExpectIntEQ(total, outSz);
+        ExpectBufEQ(out, plain, outSz);
+        EVP_ENCODE_CTX_free(ctx);
+    }
+    /* An unpadded group split across updates, completed from the held
+     * characters: as OpenSSL, exactly 3 bytes are written. */
+    for (c = 1; c < 4; c++) {
+        EVP_ENCODE_CTX* ctx = NULL;
+        unsigned char   out[3 + 4];
+        int             outl = 0;
+        int             k;
+
+        XMEMSET(out, 0xA5, sizeof(out));
+        ExpectNotNull(ctx = EVP_ENCODE_CTX_new());
+        EVP_DecodeInit(ctx);
+        ExpectIntGE(EVP_DecodeUpdate(ctx, out, &outl,
+            (const unsigned char*)enc[0], (int)c), 0);
+        ExpectIntEQ(outl, 0);
+        ExpectIntGE(EVP_DecodeUpdate(ctx, out, &outl,
+            (const unsigned char*)enc[0] + c, (int)(4 - c)), 0);
+        ExpectIntEQ(outl, 3);
+        ExpectBufEQ(out, plain, 3);
+        for (k = 3; k < (int)sizeof(out); k++) {
+            ExpectIntEQ(out[k], 0xA5);
+        }
+        EVP_ENCODE_CTX_free(ctx);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/*
+ * EVP_EncodeUpdate() output must not depend on how the input is split: each
+ * size is fed in every chunking and compared with a single call.
+ */
+int test_wolfSSL_EVP_EncodeUpdate_chunked(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_BASE64_ENCODE)
+    static const int totals[] = { 1, 47, 48, 49, 95, 96, 97, 144, 145, 200 };
+    byte   in[256];
+    byte   whole[512];
+    byte   piece[512];
+    int    wholeLen = 0;
+    size_t t;
+    int    i;
+
+    for (i = 0; i < (int)sizeof(in); i++) {
+        in[i] = (byte)(i * 7 + 3);
+    }
+
+    for (t = 0; t < sizeof(totals) / sizeof(totals[0]); t++) {
+        int total = totals[t];
+        int chunk;
+
+        /* Reference: the whole input in one call. */
+        {
+            EVP_ENCODE_CTX* ctx = NULL;
+            int outl = 0;
+
+            ExpectNotNull(ctx = EVP_ENCODE_CTX_new());
+            EVP_EncodeInit(ctx);
+            ExpectIntEQ(EVP_EncodeUpdate(ctx, whole, &outl, in, total), 1);
+            wholeLen = outl;
+            outl = 0;
+            EVP_EncodeFinal(ctx, whole + wholeLen, &outl);
+            wholeLen += outl;
+            EVP_ENCODE_CTX_free(ctx);
+            ExpectIntGT(wholeLen, 0);
+        }
+
+        /* Every chunk size has to reproduce it exactly. */
+        for (chunk = 1; chunk <= total; chunk++) {
+            EVP_ENCODE_CTX* ctx = NULL;
+            int used = 0;
+            int off  = 0;
+
+            XMEMSET(piece, 0xEE, sizeof(piece));
+            ExpectNotNull(ctx = EVP_ENCODE_CTX_new());
+            EVP_EncodeInit(ctx);
+
+            while (off < total) {
+                int n = chunk;
+                int outl = 0;
+
+                if (n > total - off) {
+                    n = total - off;
+                }
+                ExpectIntEQ(EVP_EncodeUpdate(ctx, piece + used, &outl,
+                    in + off, n), 1);
+                used += outl;
+                off  += n;
+            }
+            {
+                int outl = 0;
+                EVP_EncodeFinal(ctx, piece + used, &outl);
+                used += outl;
+            }
+            EVP_ENCODE_CTX_free(ctx);
+
+            ExpectIntEQ(used, wholeLen);
+            ExpectIntEQ(XMEMCMP(piece, whole, (size_t)wholeLen), 0);
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
