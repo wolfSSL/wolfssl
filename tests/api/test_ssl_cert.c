@@ -6661,6 +6661,100 @@ int test_wolfSSL_clear_peer_cert_key(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    defined(HAVE_ECC) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
+#define RSA_OVER_ECC_CTX      0
+#define RSA_OVER_ECC_OBJ      1
+#define RSA_KEY_OVER_ECC_OBJ  2
+
+/* RSA credentials set over ECC ones on a TLS 1.2 server, either reloaded on
+ * the context or set on the object. The server must not pick an ECDSA suite.
+ * With only the RSA key set on the object the certificate is still ECC, so the
+ * handshake fails, and the key must keep the type it was loaded as. */
+static int test_rsa_over_ecc_server_case(int mode)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+        "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256"),
+        WOLFSSL_SUCCESS);
+
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, eccCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, eccKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    if (mode == RSA_OVER_ECC_CTX) {
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_s, svrCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+    }
+    ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+    wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
+    wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
+    if (mode == RSA_OVER_ECC_OBJ) {
+        ExpectIntEQ(wolfSSL_use_certificate_file(ssl_s, svrCertFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+    }
+    if (mode != RSA_OVER_ECC_CTX) {
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, svrKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+    }
+
+    if (mode == RSA_KEY_OVER_ECC_OBJ) {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (ssl_s != NULL) {
+            ExpectIntEQ(ssl_s->buffers.keyType, rsa_sa_algo);
+        }
+    }
+    else {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectStrEQ(wolfSSL_get_cipher_name(ssl_s),
+            "ECDHE-RSA-AES128-GCM-SHA256");
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Test that a TLS 1.2 server with RSA credentials set over ECC ones signs
+ * with RSA, and that a failed key decode leaves the key type alone.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_rsa_over_ecc_server(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    defined(HAVE_ECC) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
+    ExpectIntEQ(test_rsa_over_ecc_server_case(RSA_OVER_ECC_CTX),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_rsa_over_ecc_server_case(RSA_OVER_ECC_OBJ),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_rsa_over_ecc_server_case(RSA_KEY_OVER_ECC_OBJ),
+        TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test that a session chain holding MAX_CHAIN_DEPTH certificates still names
  * its peer.
  *
