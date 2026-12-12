@@ -32,6 +32,8 @@ int test_wolfSSL_RSA_sign_sha3(void);
 int test_wolfSSL_RSA_get0_key(void);
 int test_wolfSSL_RSA_meth(void);
 int test_wolfSSL_RSA_verify(void);
+int test_wolfSSL_RSA_threads(void);
+int test_wolfSSL_RSA_threads_first_use(void);
 int test_wolfSSL_RSA_sign(void);
 int test_wolfSSL_RSA_sign_ex(void);
 int test_wolfSSL_RSA_public_decrypt(void);
@@ -57,6 +59,8 @@ int test_wolfSSL_PEM_write_mem_RSAPrivateKey(void);
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_get0_key),                 \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_meth),                     \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_verify),                   \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_threads),                  \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_threads_first_use),        \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_sign),                     \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_sign_ex),                  \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_public_decrypt),           \

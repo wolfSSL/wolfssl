@@ -150,6 +150,46 @@ int wolfSSL_RSA_meth_set(WOLFSSL_RSA_METHOD *meth, void* p)
  */
 
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+#ifdef OPENSSL_EXTRA
+/* wolfCrypt keeps per-operation state in the RsaKey, so threads sharing one
+ * RSA object take turns using it. Returns 1 when locked, 0 on failure. */
+int wolfssl_local_rsa_lock(WOLFSSL_RSA* rsa)
+{
+#ifndef SINGLE_THREADED
+    if (wc_LockMutex(&rsa->opMutex) != 0) {
+        WOLFSSL_ERROR_MSG("RSA lock failure");
+        return 0;
+    }
+#else
+    (void)rsa;
+#endif
+    return 1;
+}
+
+void wolfssl_local_rsa_unlock(WOLFSSL_RSA* rsa)
+{
+#ifndef SINGLE_THREADED
+    (void)wc_UnLockMutex(&rsa->opMutex);
+#else
+    (void)rsa;
+#endif
+}
+
+/* Set the wolfCrypt RSA key from the external values if not done yet, under
+ * the lock as another thread may be using the key. Returns 1 on success. */
+static int wolfssl_rsa_set_internal(WOLFSSL_RSA* rsa)
+{
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
+
+    if (wolfssl_local_rsa_lock(rsa)) {
+        ret = rsa->inSet ? 1 : SetRsaInternal(rsa);
+        wolfssl_local_rsa_unlock(rsa);
+    }
+
+    return ret;
+}
+#endif /* OPENSSL_EXTRA */
+
 /* Dispose of RSA key and allocated data.
  *
  * Cannot use rsa after this call.
@@ -180,6 +220,9 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
 
         /* Dispose of allocated reference counting data. */
         wolfSSL_RefFree(&rsa->ref);
+    #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+        wc_FreeMutex(&rsa->opMutex);
+    #endif
 
     #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
         wolfSSL_CRYPTO_cleanup_ex_data(&rsa->ex_data);
@@ -242,6 +285,10 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
     RsaKey* key = NULL;
     int err = 0;
     int rsaKeyInited = 0;
+    int refInited = 0;
+#if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+    int mutexInited = 0;
+#endif
 
     WOLFSSL_ENTER("wolfSSL_RSA_new");
 
@@ -272,10 +319,22 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
 
         /* Initialize reference counting. */
         wolfSSL_RefInit(&rsa->ref, &err);
+        refInited = (err == 0);
 #ifdef WOLFSSL_REFCNT_ERROR_RETURN
     }
     if (!err) {
 #endif
+    #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+        if (wc_InitMutex(&rsa->opMutex) != 0) {
+            WOLFSSL_ERROR_MSG("wolfSSL_RSA_new mutex init failure");
+            err = 1;
+        }
+        else {
+            mutexInited = 1;
+        }
+    }
+    if (!err) {
+    #endif
         /* Initialize wolfCrypt RSA key. */
         if (wc_InitRsaKey_ex(key, heap, devId) != 0) {
             WOLFSSL_ERROR_MSG("InitRsaKey WOLFSSL_RSA failure");
@@ -327,6 +386,14 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
         /* No failure after RNG allocation - no need to free RNG. */
         if (rsaKeyInited) {
             wc_FreeRsaKey(key);
+        }
+    #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+        if (mutexInited) {
+            wc_FreeMutex(&rsa->opMutex);
+        }
+    #endif
+        if (refInited) {
+            wolfSSL_RefFree(&rsa->ref);
         }
         XFREE(key, heap, DYNAMIC_TYPE_RSA);
         XFREE(rsa, heap, DYNAMIC_TYPE_RSA);
@@ -810,8 +877,8 @@ static int wolfSSL_RSA_To_Der_ex(WOLFSSL_RSA* rsa, byte** outBuf, int publicKey,
         ret = BAD_FUNC_ARG;
     }
     /* Push external RSA data into internal RSA key if not set. */
-    if ((ret == 1) && (!rsa->inSet)) {
-        ret = SetRsaInternal(rsa);
+    if (ret == 1) {
+        ret = wolfssl_rsa_set_internal(rsa);
     }
     /* wc_RsaKeyToPublicDer encode regardless of values. */
     if ((ret == 1) && publicKey && (mp_iszero(&((RsaKey*)rsa->internal)->n) ||
@@ -1320,7 +1387,7 @@ int wolfSSL_PEM_write_mem_RSAPrivateKey(WOLFSSL_RSA* rsa,
     }
 
     /* Set the RSA key data into the wolfCrypt RSA key if not done so. */
-    if ((ret == 1) && (!rsa->inSet) && (SetRsaInternal(rsa) != 1)) {
+    if ((ret == 1) && (wolfssl_rsa_set_internal(rsa) != 1)) {
         ret = 0;
     }
 
@@ -1945,6 +2012,20 @@ const WOLFSSL_RSA_METHOD* wolfSSL_RSA_get_method(const WOLFSSL_RSA *rsa)
     return (rsa != NULL) ? rsa->meth : NULL;
 }
 
+/* Get the size in bytes of the RSA key. The caller holds the RSA lock. */
+static int wolfssl_rsa_size(WOLFSSL_RSA* rsa)
+{
+    int ret = 0;
+
+    /* Make sure we have set the RSA values into wolfCrypt RSA key. */
+    if (rsa->inSet || (SetRsaInternal(rsa) == 1)) {
+        /* Get key size in bytes using wolfCrypt RSA key. */
+        ret = wc_RsaEncryptSize((RsaKey*)rsa->internal);
+    }
+
+    return ret;
+}
+
 /* Get the size in bytes of the RSA key.
  *
  * Return compliant with OpenSSL
@@ -1959,12 +2040,10 @@ int wolfSSL_RSA_size(const WOLFSSL_RSA* rsa)
 
     WOLFSSL_ENTER("wolfSSL_RSA_size");
 
-    if (rsa != NULL) {
-        /* Make sure we have set the RSA values into wolfCrypt RSA key. */
-        if (rsa->inSet || (SetRsaInternal((WOLFSSL_RSA*)rsa) == 1)) {
-            /* Get key size in bytes using wolfCrypt RSA key. */
-            ret = wc_RsaEncryptSize((RsaKey*)rsa->internal);
-        }
+    /* Setting the wolfCrypt key here races other threads using the key. */
+    if ((rsa != NULL) && wolfssl_local_rsa_lock((WOLFSSL_RSA*)rsa)) {
+        ret = wolfssl_rsa_size((WOLFSSL_RSA*)rsa);
+        wolfssl_local_rsa_unlock((WOLFSSL_RSA*)rsa);
     }
 
     return ret;
@@ -2372,6 +2451,7 @@ int wolfSSL_RSA_set_ex_data_with_cleanup(WOLFSSL_RSA *rsa, int idx, void *data,
 int wolfSSL_RSA_check_key(const WOLFSSL_RSA* rsa)
 {
     int ret = 1;
+    int locked = 0;
 
     WOLFSSL_ENTER("wolfSSL_RSA_check_key");
 
@@ -2382,9 +2462,18 @@ int wolfSSL_RSA_check_key(const WOLFSSL_RSA* rsa)
 
     /* Constant RSA - assume internal data has been set. */
 
+    if (ret == 1) {
+        locked = wolfssl_local_rsa_lock((WOLFSSL_RSA*)rsa);
+        if (!locked) {
+            ret = 0;
+        }
+    }
     /* Check wolfCrypt RSA key. */
     if ((ret == 1) && (wc_CheckRsaKey((RsaKey*)rsa->internal) != 0)) {
         ret = 0;
+    }
+    if (locked) {
+        wolfssl_local_rsa_unlock((WOLFSSL_RSA*)rsa);
     }
 
     WOLFSSL_LEAVE("wolfSSL_RSA_check_key", ret);
@@ -3119,6 +3208,7 @@ int wolfSSL_RSA_sign_mgf(int hashAlg, const unsigned char* hash,
     WOLFSSL_RSA* rsa, int flag, int padding, int mgf1Hash, int saltLen)
 {
     int     ret        = 1;
+    int     locked     = 0;
     word32  outLen     = 0;
     int     signSz     = 0;
     WC_RNG* rng        = NULL;
@@ -3147,6 +3237,12 @@ int wolfSSL_RSA_sign_mgf(int hashAlg, const unsigned char* hash,
         ret = 0;
     }
 
+    if (ret == 1) {
+        locked = wolfssl_local_rsa_lock(rsa);
+        if (!locked) {
+            ret = 0;
+        }
+    }
     /* Set wolfCrypt RSA key data from external if not already done. */
     if ((ret == 1) && (!rsa->inSet) && (SetRsaInternal(rsa) != 1)) {
         ret = 0;
@@ -3217,7 +3313,7 @@ int wolfSSL_RSA_sign_mgf(int hashAlg, const unsigned char* hash,
             mgf1 = wc_OidGetHash((int)nid2oid(mgf1Hash, oidHashType));
             /* handle compat layer salt special cases */
             saltLen = rsa_pss_calc_salt(saltLen, wc_HashGetDigestSize(hType),
-                wolfSSL_RSA_size(rsa));
+                wolfssl_rsa_size(rsa));
 
             /* Create RSA PSS signature. */
             if ((signSz = wc_RsaPSS_Sign_ex(encodedSig, encSz, sigRet, outLen,
@@ -3265,6 +3361,9 @@ int wolfSSL_RSA_sign_mgf(int hashAlg, const unsigned char* hash,
         wc_FreeRng(tmpRng);
     }
     WC_FREE_VAR_EX(tmpRng, NULL, DYNAMIC_TYPE_RNG);
+    if (locked) {
+        wolfssl_local_rsa_unlock(rsa);
+    }
     WC_FREE_VAR_EX(encodedSig, NULL, DYNAMIC_TYPE_SIGNATURE);
 
     WOLFSSL_LEAVE("wolfSSL_RSA_sign_mgf", ret);
@@ -3323,6 +3422,7 @@ int wolfSSL_RSA_verify_mgf(int hashAlg, const unsigned char* hash,
     WOLFSSL_RSA* rsa, int padding, int mgf1Hash, int saltLen)
 {
     int              ret    = 1;
+    int              locked = 0;
 #ifdef WOLFSSL_SMALL_STACK
     unsigned char*   encodedSig = NULL;
 #else
@@ -3344,6 +3444,12 @@ int wolfSSL_RSA_verify_mgf(int hashAlg, const unsigned char* hash,
     }
 
     if (ret == 1) {
+        locked = wolfssl_local_rsa_lock(rsa);
+        if (!locked) {
+            ret = 0;
+        }
+    }
+    if (ret == 1) {
         /* Allocate memory for decrypted signature. */
         sigDec = (unsigned char *)XMALLOC(sigLen, NULL,
             DYNAMIC_TYPE_TMP_BUFFER);
@@ -3364,7 +3470,7 @@ int wolfSSL_RSA_verify_mgf(int hashAlg, const unsigned char* hash,
 
         /* handle compat layer salt special cases */
         saltLen = rsa_pss_calc_salt(saltLen, wc_HashGetDigestSize(hType),
-            wolfSSL_RSA_size(rsa));
+            wolfssl_rsa_size(rsa));
 
         verLen = wc_RsaPSS_Verify_ex((byte*)sig, sigLen, sigDec, sigLen,
             hType, wc_hash2mgf(mgf1), saltLen, key);
@@ -3377,6 +3483,7 @@ int wolfSSL_RSA_verify_mgf(int hashAlg, const unsigned char* hash,
             }
             else {
                 /* Success! Free resources and return early */
+                wolfssl_local_rsa_unlock(rsa);
                 XFREE(sigDec, NULL, DYNAMIC_TYPE_TMP_BUFFER);
                 return WOLFSSL_SUCCESS;
             }
@@ -3439,6 +3546,9 @@ int wolfSSL_RSA_verify_mgf(int hashAlg, const unsigned char* hash,
         }
     }
 
+    if (locked) {
+        wolfssl_local_rsa_unlock(rsa);
+    }
     /* Dispose of any allocated data. */
     WC_FREE_VAR_EX(encodedSig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(sigDec, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -3467,6 +3577,7 @@ int wolfSSL_RSA_public_encrypt(int len, const unsigned char* from,
     unsigned char* to, WOLFSSL_RSA* rsa, int padding)
 {
     int ret = 0;
+    int locked = 0;
     int initTmpRng = 0;
     WC_RNG *rng = NULL;
 #ifdef WOLFSSL_SMALL_STACK
@@ -3522,6 +3633,12 @@ int wolfSSL_RSA_public_encrypt(int len, const unsigned char* from,
     #endif
     }
 
+    if (ret == 0) {
+        locked = wolfssl_local_rsa_lock(rsa);
+        if (!locked) {
+            ret = WOLFSSL_FATAL_ERROR;
+        }
+    }
     /* Set wolfCrypt RSA key data from external if not already done. */
     if ((ret == 0) && (!rsa->inSet) && (SetRsaInternal(rsa) != 1)) {
         ret = WOLFSSL_FATAL_ERROR;
@@ -3529,7 +3646,7 @@ int wolfSSL_RSA_public_encrypt(int len, const unsigned char* from,
 
     if (ret == 0) {
         /* Calculate maximum length of encrypted data. */
-        outLen = wolfSSL_RSA_size(rsa);
+        outLen = wolfssl_rsa_size(rsa);
         if (outLen == 0) {
             WOLFSSL_ERROR_MSG("Bad RSA size");
             ret = WOLFSSL_FATAL_ERROR;
@@ -3561,6 +3678,9 @@ int wolfSSL_RSA_public_encrypt(int len, const unsigned char* from,
     }
     WC_FREE_VAR_EX(tmpRng, NULL, DYNAMIC_TYPE_RNG);
 
+    if (locked) {
+        wolfssl_local_rsa_unlock(rsa);
+    }
     /* wolfCrypt error means return -1. */
     if (ret <= 0) {
         ret = WOLFSSL_FATAL_ERROR;
@@ -3585,6 +3705,7 @@ int wolfSSL_RSA_private_decrypt(int len, const unsigned char* from,
     unsigned char* to, WOLFSSL_RSA* rsa, int padding)
 {
     int ret = 0;
+    int locked = 0;
 #if !defined(HAVE_FIPS)
     int mgf = WC_MGF1NONE;
     enum wc_HashType hash = WC_HASH_TYPE_NONE;
@@ -3630,6 +3751,12 @@ int wolfSSL_RSA_private_decrypt(int len, const unsigned char* from,
     #endif
     }
 
+    if (ret == 0) {
+        locked = wolfssl_local_rsa_lock(rsa);
+        if (!locked) {
+            ret = WOLFSSL_FATAL_ERROR;
+        }
+    }
     /* Set wolfCrypt RSA key data from external if not already done. */
     if ((ret == 0) && (!rsa->inSet) && (SetRsaInternal(rsa) != 1)) {
         ret = WOLFSSL_FATAL_ERROR;
@@ -3637,7 +3764,7 @@ int wolfSSL_RSA_private_decrypt(int len, const unsigned char* from,
 
     if (ret == 0) {
         /* Calculate maximum length of decrypted data. */
-        outLen = wolfSSL_RSA_size(rsa);
+        outLen = wolfssl_rsa_size(rsa);
         if (outLen == 0) {
             WOLFSSL_ERROR_MSG("Bad RSA size");
             ret = WOLFSSL_FATAL_ERROR;
@@ -3656,6 +3783,9 @@ int wolfSSL_RSA_private_decrypt(int len, const unsigned char* from,
     #endif
     }
 
+    if (locked) {
+        wolfssl_local_rsa_unlock(rsa);
+    }
     /* wolfCrypt error means return -1. */
     if (ret <= 0) {
         ret = WOLFSSL_FATAL_ERROR;
@@ -3678,6 +3808,7 @@ int wolfSSL_RSA_public_decrypt(int len, const unsigned char* from,
     unsigned char* to, WOLFSSL_RSA* rsa, int padding)
 {
     int ret = 0;
+    int locked = 0;
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
     int pad_type = WC_RSA_NO_PAD;
 #endif
@@ -3715,6 +3846,12 @@ int wolfSSL_RSA_public_decrypt(int len, const unsigned char* from,
     #endif
     }
 
+    if (ret == 0) {
+        locked = wolfssl_local_rsa_lock(rsa);
+        if (!locked) {
+            ret = WOLFSSL_FATAL_ERROR;
+        }
+    }
     /* Set wolfCrypt RSA key data from external if not already done. */
     if ((ret == 0) && (!rsa->inSet) && (SetRsaInternal(rsa) != 1)) {
         ret = WOLFSSL_FATAL_ERROR;
@@ -3722,7 +3859,7 @@ int wolfSSL_RSA_public_decrypt(int len, const unsigned char* from,
 
     if (ret == 0) {
         /* Calculate maximum length of encrypted data. */
-        outLen = wolfSSL_RSA_size(rsa);
+        outLen = wolfssl_rsa_size(rsa);
         if (outLen == 0) {
             WOLFSSL_ERROR_MSG("Bad RSA size");
             ret = WOLFSSL_FATAL_ERROR;
@@ -3742,6 +3879,9 @@ int wolfSSL_RSA_public_decrypt(int len, const unsigned char* from,
     #endif
     }
 
+    if (locked) {
+        wolfssl_local_rsa_unlock(rsa);
+    }
     /* wolfCrypt error means return -1. */
     if (ret <= 0) {
         ret = WOLFSSL_FATAL_ERROR;
@@ -3766,6 +3906,7 @@ int wolfSSL_RSA_private_encrypt(int len, const unsigned char* from,
     unsigned char* to, WOLFSSL_RSA* rsa, int padding)
 {
     int ret = 0;
+    int locked = 0;
     int initTmpRng = 0;
     WC_RNG *rng = NULL;
 #ifdef WOLFSSL_SMALL_STACK
@@ -3798,6 +3939,12 @@ int wolfSSL_RSA_private_encrypt(int len, const unsigned char* from,
         }
     }
 
+    if (ret == 0) {
+        locked = wolfssl_local_rsa_lock(rsa);
+        if (!locked) {
+            ret = WOLFSSL_FATAL_ERROR;
+        }
+    }
     /* Set wolfCrypt RSA key data from external if not already done. */
     if ((ret == 0) && (!rsa->inSet) && (SetRsaInternal(rsa) != 1)) {
         ret = WOLFSSL_FATAL_ERROR;
@@ -3816,11 +3963,11 @@ int wolfSSL_RSA_private_encrypt(int len, const unsigned char* from,
          * Size of output buffer must be size of RSA key. */
         if (padding == WC_RSA_PKCS1_PADDING) {
             ret = wc_RsaSSL_Sign(from, (word32)len, to,
-                (word32)wolfSSL_RSA_size(rsa), (RsaKey*)rsa->internal, rng);
+                (word32)wolfssl_rsa_size(rsa), (RsaKey*)rsa->internal, rng);
         }
     #ifdef WC_RSA_NO_PADDING
         else if (padding == WC_RSA_NO_PAD) {
-            word32 outLen = (word32)wolfSSL_RSA_size(rsa);
+            word32 outLen = (word32)wolfssl_rsa_size(rsa);
             ret = wc_RsaFunction(from, (word32)len, to, &outLen,
                     RSA_PRIVATE_ENCRYPT, (RsaKey*)rsa->internal, rng);
             if (ret == 0)
@@ -3835,6 +3982,9 @@ int wolfSSL_RSA_private_encrypt(int len, const unsigned char* from,
     }
     WC_FREE_VAR_EX(tmpRng, NULL, DYNAMIC_TYPE_RNG);
 
+    if (locked) {
+        wolfssl_local_rsa_unlock(rsa);
+    }
     /* wolfCrypt error means return -1. */
     if (ret <= 0) {
         ret = WOLFSSL_FATAL_ERROR;
