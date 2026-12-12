@@ -1403,6 +1403,8 @@ int test_wc_Eccsi_VerifyHashPvt(void)
     word32 pubKeySz = (word32)sizeof(pubKey);
     byte pubKey2[32 * 2];
     word32 pubKey2Sz = (word32)sizeof(pubKey2);
+    byte pubKeyX[32 * 2 + 1];
+    word32 pubKeyXSz = (word32)sizeof(pubKeyX);
     byte key2[32 * 3];
     word32 key2Sz = (word32)sizeof(key2);
     byte hashA[WC_MAX_DIGEST_SIZE];
@@ -1517,6 +1519,15 @@ int test_wc_Eccsi_VerifyHashPvt(void)
 
     /* Importing the same KPAK again keeps the hash, another one does not. */
     ExpectIntEQ(wc_ImportEccsiPublicKey(&ver, pubKey, pubKeySz, 1), 0);
+    ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
+        (word32)sizeof(msg), sigA, sigASz, &verified), 0);
+    ExpectIntEQ(verified, 1);
+    /* So does the same KPAK as an uncompressed point, and a bad length. */
+    ExpectIntEQ(wc_ExportEccsiPublicKey(&kms, pubKeyX, &pubKeyXSz, 0), 0);
+    ExpectIntEQ(wc_ImportEccsiPublicKey(&ver, pubKeyX, pubKeyXSz, 1), 0);
+    ExpectIntEQ(wc_ImportEccsiPublicKey(&ver, pubKey, pubKeySz - 1, 1),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    verified = 0;
     ExpectIntEQ(wc_VerifyEccsiHash(&ver, WC_HASH_TYPE_SHA256, msg,
         (word32)sizeof(msg), sigA, sigASz, &verified), 0);
     ExpectIntEQ(verified, 1);
