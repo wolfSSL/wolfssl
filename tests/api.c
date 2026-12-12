@@ -30589,7 +30589,8 @@ static int test_PathLenSelfIssued(void)
         FOURK_BUF, NULL, &rootKey, &rng), 0);
 
     /* Step 2: Create self-issued intermediate (same subject DN as root,
-     * different key, signed by root) - this should be blocked by pathLen=0 */
+     * different key, signed by root). Self-issued, so it does not count
+     * against the root's pathLen=0 (RFC 5280 6.1.4 (l)). */
     ExpectIntEQ(wc_InitCert(&cert), 0);
     cert.selfSigned = 0;
     cert.isCA       = 1;
@@ -30629,16 +30630,13 @@ static int test_PathLenSelfIssued(void)
     ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, rootDer, rootDerSz,
         WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
 
-    /* Step 5: Parse the self-issued intermediate as a chain cert.
-     * This simulates TLS chain verification where the intermediate is
-     * received as part of the certificate chain.
-     * Root CA has pathLen=0, so it should NOT be allowed to sign any
-     * intermediate CA (including self-issued ones).
-     * BUG: wolfSSL sets selfIssued=1 for this cert (issuer==subject DN),
-     * which causes the pathLen enforcement to be entirely skipped. */
+    /* Step 5: Parse the self-issued intermediate as a chain cert, as in TLS
+     * chain verification. RFC 5280 6.1.4(l) does not count a self-issued
+     * cert against the root's pathLen=0, so it is accepted, but it inherits
+     * the budget of 0 and so cannot issue a CA that is not self-issued. */
     wc_InitDecodedCert(&decodedCert, icaDer, (word32)icaDerSz, NULL);
-    ExpectIntEQ(wc_ParseCert(&decodedCert, CHAIN_CERT_TYPE, VERIFY,
-        cm), WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E));
+    ExpectIntEQ(wc_ParseCert(&decodedCert, CHAIN_CERT_TYPE, VERIFY, cm), 0);
+    ExpectIntEQ(decodedCert.maxPathLen, 0);
     wc_FreeDecodedCert(&decodedCert);
 
     /* Step 6: Parse the trust anchor itself as a chain cert.

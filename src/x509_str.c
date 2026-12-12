@@ -36,7 +36,8 @@ static int X509StoreGetIssuerEx(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK *certs, WOLFSSL_X509 *x);
 static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK *certs, WOLFSSL_X509 *x,
-                            WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig);
+                            WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig,
+                            int selfTrusted);
 static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
                                           WOLFSSL_X509* x509, int type);
 #endif
@@ -109,9 +110,6 @@ void wolfSSL_X509_STORE_CTX_free(WOLFSSL_X509_STORE_CTX* ctx)
 
 #ifdef OPENSSL_EXTRA
 
-#if (defined(SESSION_CERTS) && defined(KEEP_PEER_CERT)) || \
-    defined(WOLFSSL_SIGNER_DER_CERT)
-
 /* Decode a cert like the CertManager does, with its unknown extension
  * callback. */
 static int x509ParseCertCM(DecodedCert* cert, const byte* der, word32 derSz,
@@ -122,22 +120,23 @@ static int x509ParseCertCM(DecodedCert* cert, const byte* der, word32 derSz,
 }
 
 /**
- * Find the issuing cert of the input cert. On a self-signed cert, which the
- * CertManager resolves to itself, no issuer is returned.
- * @param issuer The issuer x509 struct is returned here
+ * Find the CertManager signer that issued the input cert. A self-issued cert
+ * may be signed by another key: only a signer with the cert's own key is the
+ * cert itself, which is not returned.
+ * @param ca     The signer is returned here. It is owned by cm.
  * @param cm     The cert manager that is queried for the issuer
  * @param x      This cert's issuer will be queried in cm
  * @return       WOLFSSL_SUCCESS on success
  *               WOLFSSL_FAILURE when no issuer is found
  *               WOLFSSL_FATAL_ERROR on a decoding or allocation error
  */
-static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
-        WOLFSSL_X509 *x)
+static int x509GetIssuerSignerFromCM(Signer** ca, WOLFSSL_CERT_MANAGER* cm,
+        WOLFSSL_X509* x)
 {
     int ret = WOLFSSL_SUCCESS;
-    Signer* ca = NULL;
     WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
 
+    *ca = NULL;
     if (cm == NULL || x == NULL || x->derCert == NULL) {
         WOLFSSL_MSG("No cert DER buffer or NULL cm. Defining "
                     "WOLFSSL_SIGNER_DER_CERT could solve the issue");
@@ -155,33 +154,61 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
     else {
     #ifndef NO_SKID
         if (cert->extAuthKeyIdSet)
-            ca = GetCA(cm, cert->extAuthKeyId);
-        if (ca == NULL)
-            ca = GetCAByName(cm, cert->issuerHash);
+            *ca = GetCA(cm, cert->extAuthKeyId);
+        if (*ca == NULL)
+            *ca = GetCAByName(cm, cert->issuerHash);
     #else /* NO_SKID */
-        ca = GetCA(cm, cert->issuerHash);
+        *ca = GetCA(cm, cert->issuerHash);
     #endif /* NO SKID */
-        /* A self-issued cert may be signed by another key. Only a CA with the
-         * cert's own key is the cert itself. */
-        if (ca != NULL && cert->selfIssued &&
-                (ca->publicKey == NULL ||
-                 (ca->pubKeySize == cert->pubKeySize &&
-                  XMEMCMP(ca->publicKey, cert->publicKey,
+        if (*ca != NULL && cert->selfIssued &&
+                ((*ca)->publicKey == NULL ||
+                 ((*ca)->pubKeySize == cert->pubKeySize &&
+                  XMEMCMP((*ca)->publicKey, cert->publicKey,
                       cert->pubKeySize) == 0))) {
-            ca = NULL;
+            *ca = NULL;
         }
     }
     FreeDecodedCert(cert);
+    WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
 
-    if (ret == WOLFSSL_SUCCESS && ca == NULL)
+    if (ret == WOLFSSL_SUCCESS && *ca == NULL)
         ret = WOLFSSL_FAILURE;
+    return ret;
+}
+
+#if (defined(SESSION_CERTS) && defined(KEEP_PEER_CERT)) || \
+    defined(WOLFSSL_SIGNER_DER_CERT)
+
+/**
+ * Find the issuing cert of the input cert. On a self-signed cert, which the
+ * CertManager resolves to itself, no issuer is returned.
+ * @param issuer The issuer x509 struct is returned here
+ * @param cm     The cert manager that is queried for the issuer
+ * @param x      This cert's issuer will be queried in cm
+ * @return       WOLFSSL_SUCCESS on success
+ *               WOLFSSL_FAILURE when no issuer is found
+ *               WOLFSSL_FATAL_ERROR on a decoding or allocation error
+ */
+static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
+        WOLFSSL_X509 *x)
+{
+    int ret;
+    Signer* ca = NULL;
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+#endif
+
+    ret = x509GetIssuerSignerFromCM(&ca, cm, x);
+    if (ret != WOLFSSL_SUCCESS)
+        return ret;
 
 #ifdef WOLFSSL_SIGNER_DER_CERT
     /* populate issuer with Signer DER. A signer restored from a cert cache
      * (cm_restore_cert_row()) carries no DER, so fall back to the empty
      * certificate below rather than dereferencing NULL. */
-    if (ret == WOLFSSL_SUCCESS && ca->derCert != NULL &&
-            ca->derCert->buffer != NULL) {
+    if (ca->derCert != NULL && ca->derCert->buffer != NULL) {
+        WC_ALLOC_VAR_EX(cert, DecodedCert, 1, NULL, DYNAMIC_TYPE_DCERT,
+            return WOLFSSL_FATAL_ERROR);
         if (x509ParseCertCM(cert, ca->derCert->buffer, ca->derCert->length,
                 cm) != 0) {
             ret = WOLFSSL_FATAL_ERROR;
@@ -202,17 +229,14 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
         return ret;
     }
 #endif
-    WC_FREE_VAR_EX(cert, NULL, DYNAMIC_TYPE_DCERT);
 
-    if (ret == WOLFSSL_SUCCESS) {
-        /* Create an empty certificate as CA doesn't have a certificate. */
-        *issuer = (WOLFSSL_X509 *)XMALLOC(sizeof(WOLFSSL_X509), 0,
-            DYNAMIC_TYPE_OPENSSL);
-        if (*issuer == NULL)
-            return WOLFSSL_FATAL_ERROR;
+    /* Create an empty certificate as CA doesn't have a certificate. */
+    *issuer = (WOLFSSL_X509 *)XMALLOC(sizeof(WOLFSSL_X509), 0,
+        DYNAMIC_TYPE_OPENSSL);
+    if (*issuer == NULL)
+        return WOLFSSL_FATAL_ERROR;
 
-        InitX509((*issuer), 1, NULL);
-    }
+    InitX509((*issuer), 1, NULL);
 
     return ret;
 }
@@ -704,6 +728,11 @@ static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
  * caller sets <issuerChecked>: it already checked that <issuer> signed the
  * cert, or the cert is itself an accepted trust anchor.
  *
+ * <leaf> is the certificate the path is built for. Any other certificate is
+ * verified as an intermediate, and so is <leaf> when it is an intermediate of
+ * the peer's chain, from a handshake's verify callback. Path length is left to
+ * X509StoreCheckPathLen(), which checks it once over the whole path.
+ *
  * <cbRejected> is an out-parameter, never NULL. It is set to 1 when the
  * application's per-context verify callback explicitly rejected a certificate
  * the verification itself accepted, and to 0 otherwise. The rejection is
@@ -715,7 +744,7 @@ static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
  * partial-chain fallback in wolfSSL_X509_verify_cert(). */
 static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         WOLFSSL_X509* issuer, int issuerChecked, int* cbRejected,
-        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
+        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb, const WOLFSSL_X509* leaf)
 {
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
     int crlRet = 0;
@@ -729,7 +758,9 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet,
+                    (ctx->current_cert != leaf || ctx->peerCertDepth > 0) ?
+                        CHAIN_CERT_TYPE : CERT_TYPE);
         /* Unless the CertManager found no signer, check that the issuer the
          * path continues with signed the cert, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one
@@ -871,8 +902,16 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
     return WOLFSSL_SUCCESS;
 }
 
+static int X509StoreCertIsTrusted(WOLFSSL_X509_STORE_CTX* ctx,
+        WOLFSSL_X509* x509, WOLF_STACK_OF(WOLFSSL_X509)* origTrustedSk);
+
+/* Add the certs of <from> to <to> as untrusted candidates. A self-signed cert
+ * is skipped, and so is one the caller trusts, which the trusted search must
+ * find: as an untrusted candidate it could fail and be passed over there. */
 static int addAllButSelfSigned(WOLF_STACK_OF(WOLFSSL_X509)*to,
-                               WOLF_STACK_OF(WOLFSSL_X509)*from, int *numAdded)
+                               WOLF_STACK_OF(WOLFSSL_X509)*from, int *numAdded,
+                               WOLFSSL_X509_STORE_CTX* ctx,
+                               WOLF_STACK_OF(WOLFSSL_X509)* origTrustedSk)
 {
     int ret = WOLFSSL_SUCCESS;
     int i = 0;
@@ -881,7 +920,9 @@ static int addAllButSelfSigned(WOLF_STACK_OF(WOLFSSL_X509)*to,
 
     for (i = 0; i < wolfSSL_sk_X509_num(from); i++) {
         x = wolfSSL_sk_X509_value(from, i);
-        if (wolfSSL_X509_NAME_cmp(&x->issuer, &x->subject) != 0) {
+        /* Keep self-issued intermediates: RFC 5280 6.1.4 (l) needs them. */
+        if (!x->isSelfSigned &&
+                !X509StoreCertIsTrusted(ctx, x, origTrustedSk)) {
             if (wolfSSL_sk_X509_push(to, x) <= 0) {
                 ret = WOLFSSL_FAILURE;
                 goto exit;
@@ -900,7 +941,9 @@ exit:
 /* In a handshake the peer's intermediates are known only to the CertManager.
  * With a trusted stack set the CertManager may not anchor the path, so add
  * the peer's certificates above the current one to <to> as untrusted
- * candidates. Self-signed ones are skipped, as addAllButSelfSigned() does. */
+ * candidates. Self-signed ones are skipped, as addAllButSelfSigned() does: a
+ * self-issued one that is not self-signed is kept, RFC 5280 6.1.4 (l) needs
+ * it. The peer's certs are new objects, never one the caller trusts. */
 static int X509StoreAddPeerChain(WOLFSSL_X509_STORE_CTX* ctx,
         WOLF_STACK_OF(WOLFSSL_X509)* to)
 {
@@ -916,7 +959,7 @@ static int X509StoreAddPeerChain(WOLFSSL_X509_STORE_CTX* ctx,
     for (i = ctx->peerCertDepth + 1;
             ret == WOLFSSL_SUCCESS && i < wolfSSL_sk_X509_num(peer); i++) {
         x = wolfSSL_sk_X509_value(peer, i);
-        if (x != NULL && wolfSSL_X509_NAME_cmp(&x->issuer, &x->subject) != 0) {
+        if (x != NULL && !x->isSelfSigned) {
             if (wolfSSL_sk_X509_push(to, x) <= 0) {
                 ret = WOLFSSL_FAILURE;
             }
@@ -1062,15 +1105,19 @@ static int X509StoreCertIsTrusted(WOLFSSL_X509_STORE_CTX* ctx,
  * assembled in ctx->chain.
  *
  * wolfSSL_X509_verify_cert() authenticates each certificate individually via
- * the CertManager, which parses every certificate as CERT_TYPE.  The issuer
- * pathLen check in ParseCertRelative() is gated on a non-CERT_TYPE certificate
- * type (it is reached on the TLS handshake path via CHAIN_CERT_TYPE), so the
- * OpenSSL-compatibility path never enforced it.  Re-create that check here over
- * the completed path so that a CA asserting pathlen:N cannot issue more than N
- * subordinate intermediate CAs.
+ * the CertManager, intermediates as CHAIN_CERT_TYPE. The issuer pathLen check
+ * in ParseCertRelative() only sees the issuer's own budget there, not the
+ * path's, so when it fails CM_VerifyBuffer_ex() verifies the certificate again
+ * as CERT_TYPE, without it. Path length is enforced only here, once over the
+ * completed path, where a verify callback can override it, so that a CA
+ * asserting pathlen:N cannot issue more than N subordinate intermediate CAs.
  *
  * ctx->chain is ordered leaf first (index 0) up to the trust anchor (highest
- * index).  Walk from the trust anchor down toward the leaf, tracking the
+ * index). Without WOLFSSL_SIGNER_DER_CERT, an anchor that is only in the
+ * CertManager is not on ctx->chain: the top cert is then an intermediate, and
+ * the anchor's budget is taken from its Signer. A top cert the caller trusts
+ * is the anchor itself, so its issuer's budget does not apply.
+ * Walk from the trust anchor down toward the leaf, tracking the
  * remaining number of non-self-issued intermediate certificates permitted.
  * The budget is only enforced once some CA in the path actually asserts a
  * pathLenConstraint; an explicit "haveConstraint" flag tracks that, so every
@@ -1080,55 +1127,78 @@ static int X509StoreCertIsTrusted(WOLFSSL_X509_STORE_CTX* ctx,
  * the constraint.
  *
  * Returns WOLFSSL_SUCCESS if the path satisfies every pathLenConstraint, or
- * WOLFSSL_FAILURE (with ctx->error set) on the first violation. */
+ * WOLFSSL_FAILURE (with ctx->error set) on the first violation or on a
+ * decoding or allocation error. */
 static int X509StoreCheckPathLen(WOLFSSL_X509_STORE_CTX* ctx,
-        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
+        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb,
+        WOLF_STACK_OF(WOLFSSL_X509)* origTrustedSk)
 {
     int num;
     int i;
+    int last;
     word32 maxPathLen = 0;
     byte haveConstraint = 0;
-    WOLFSSL_X509* anchor;
+    WOLFSSL_X509* top;
+    Signer* ca = NULL;
 
     if (ctx == NULL || ctx->chain == NULL)
         return WOLFSSL_SUCCESS;
 
-    num = wolfSSL_sk_X509_num(ctx->chain);
     /* A pathLen violation requires at least one intermediate between the leaf
-     * (index 0) and the trust anchor, i.e. a chain of three or more. */
-    if (num < 3)
+     * (index 0) and the trust anchor. */
+    num = wolfSSL_sk_X509_num(ctx->chain);
+    if (num < 2)
+        return WOLFSSL_SUCCESS;
+    top = wolfSSL_sk_X509_value(ctx->chain, num - 1);
+    if (top == NULL)
         return WOLFSSL_SUCCESS;
 
     /* The trust anchor (top of chain) is not part of the prospective
      * certification path (RFC 5280 sec. 6.1): it does not consume path-length
      * budget, and the loop below runs from num-2 down to 1 so the anchor is
-     * never processed as an intermediate. A self-signed anchor that asserts its
-     * own pathLenConstraint does still bound the path, matching
-     * ParseCertRelative()'s trust-anchor handling, so seed the budget from
-     * it. */
-    anchor = wolfSSL_sk_X509_value(ctx->chain, num - 1);
-    if (anchor != NULL && anchor->isCa && anchor->basicConstPlSet) {
-        maxPathLen = (word32)anchor->pathLength;
+     * never processed as an intermediate. */
+    last = num - 2;
+    /* A top cert that is not self-signed and not trusted by the caller was
+     * verified against an anchor only in the CertManager. A trusted stack
+     * never takes its anchor from there. */
+    if (!top->isSelfSigned && ctx->setTrustedSk == NULL &&
+            !X509StoreCertIsTrusted(ctx, top, origTrustedSk)) {
+        if (x509GetIssuerSignerFromCM(&ca, ctx->store->cm, top) ==
+                WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) {
+            wolfSSL_X509_STORE_CTX_set_error(ctx,
+                WOLFSSL_X509_V_ERR_UNSPECIFIED);
+            return WOLFSSL_FAILURE;
+        }
+    }
+    if (ca != NULL) {
+        /* The Signer has no flag for a set pathLenConstraint. Without one,
+         * maxPathLen is WOLFSSL_MAX_PATH_LEN, which bounds nothing. */
+        maxPathLen = (word32)ca->maxPathLen;
+        haveConstraint = 1;
+        last = num - 1;
+    }
+    /* A self-signed anchor that asserts its own pathLenConstraint does still
+     * bound the path, matching ParseCertRelative()'s trust-anchor handling,
+     * so seed the budget from it. */
+    else if (top->isCa && top->basicConstPlSet) {
+        maxPathLen = (word32)top->pathLength;
         haveConstraint = 1;
     }
 
-    for (i = num - 2; i >= 1; i--) {
+    for (i = last; i >= 1; i--) {
         WOLFSSL_X509* cert = wolfSSL_sk_X509_value(ctx->chain, i);
-        int selfIssued;
 
         if (cert == NULL)
             continue;
-
-        selfIssued =
-            (wolfSSL_X509_NAME_cmp(&cert->issuer, &cert->subject) == 0);
 
         /* RFC 5280 sec. 6.1.4 (l): a non-self-issued *CA* certificate consumes
          * one unit of the issuer's remaining path length budget. Gate on isCa
          * to match ParseCertRelative() (wolfcrypt/src/asn.c) and the (m) step
          * below, so a non-CA intermediate tolerated via verify_cb does not
          * trigger a false PATH_LENGTH_EXCEEDED. Only meaningful once a CA above
-         * has asserted a constraint (haveConstraint). */
-        if (!selfIssued && cert->isCa && haveConstraint) {
+         * has asserted a constraint (haveConstraint). isSelfIssued compares
+         * the DER names, not the text form, which can truncate. */
+        if (!cert->isSelfIssued && cert->isCa && haveConstraint) {
             if (maxPathLen == 0) {
                 SetupStoreCtxError_ex(ctx,
                     WOLFSSL_X509_V_ERR_PATH_LENGTH_EXCEEDED, i);
@@ -1240,7 +1310,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     }
     /* Add the intermediates provided on init to the list of untrusted
      * intermediates to be used. */
-    ret = addAllButSelfSigned(certsToUse, ctx->ctxIntermediates, NULL);
+    ret = addAllButSelfSigned(certsToUse, ctx->ctxIntermediates, NULL, ctx,
+        origTrustedSk);
     if (ret != WOLFSSL_SUCCESS) {
         goto exit;
     }
@@ -1290,10 +1361,14 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
         /* Try to find an untrusted issuer first. Skip certs already on the
          * path so an issuer cycle (A <- B <- A) ends the search instead of
          * running until the depth budget is spent. current_cert is not on
-         * ctx->chain yet, so a self-issued terminus is still found. */
+         * ctx->chain yet, so a self-signed terminus is still found.
+         * certsToUse also holds untrusted certs, so current_cert may only end
+         * the path without being self-signed if the trusted stack has it. */
         ret = X509StoreGetIssuerSkip(&issuer, certsToUse,
                                      ctx->current_cert, ctx->chain,
-                                     ctx->setTrustedSk != NULL);
+                                     ctx->setTrustedSk != NULL,
+                                     X509StoreCertInStack(ctx->setTrustedSk,
+                                         ctx->current_cert));
         if (ret == WOLFSSL_SUCCESS) {
             if (ctx->current_cert == issuer) {
                 ret = X509StoreChainPush(ctx->chain, ctx->current_cert);
@@ -1353,7 +1428,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             }
             /* With a trusted stack, issuer was only picked if it signed the
              * cert, so no issuer check is needed here. */
-            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, verifyCb);
+            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, verifyCb,
+                orig);
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
                  * looking for another issuer: the decision is the
@@ -1402,7 +1478,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
              * not sign the cert is passed over as well. */
             if (ctx->setTrustedSk != NULL) {
                 X509StoreGetIssuerSkip(&issuer,
-                    ctx->setTrustedSk, ctx->current_cert, failedCerts, 1);
+                    ctx->setTrustedSk, ctx->current_cert, failedCerts, 1, 1);
             }
             else {
     #ifdef WOLFSSL_SIGNER_DER_CERT
@@ -1417,7 +1493,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 }
     #else
                 X509StoreGetIssuerSkip(&issuer,
-                    ctx->store->trusted, ctx->current_cert, failedCerts, 0);
+                    ctx->store->trusted, ctx->current_cert, failedCerts, 0, 0);
     #endif
             }
             if (issuer != NULL &&
@@ -1433,7 +1509,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             issuerChecked = X509StoreCertPartialChainEnabled(ctx) &&
                 X509StoreCertIsTrusted(ctx, ctx->current_cert, origTrustedSk);
             ret = X509StoreVerifyCert(ctx, issuer, issuerChecked, &cbRejected,
-                verifyCb);
+                verifyCb, orig);
             if (cbRejected) {
                 /* An application veto is final.  The partial-chain fallback
                  * below must not accept the chain here and clear ctx->error:
@@ -1460,7 +1536,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                      * it is the anchor, so stop here rather than falling
                      * through to the "finish building the chain" push below,
                      * which would add ctx->current_cert to ctx->chain a
-                     * second time.  Mirrors the self-issued terminus break
+                     * second time.  Mirrors the self-signed terminus break
                      * above; the depth>0/done==0 success path accepts it. */
                     break;
                 } else {
@@ -1519,7 +1595,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     goto exit;
                 }
                 ret = X509StoreVerifyCert(ctx, NULL, 1, &cbRejected,
-                    verifyCb);
+                    verifyCb, orig);
                 if (cbRejected) {
                     ret = WOLFSSL_FAILURE;
                     goto exit;
@@ -1547,7 +1623,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
      * does not enforce the issuer's BasicConstraints pathLenConstraint on this
      * API path, so check it over the assembled path before reporting success. */
     if (ret == WOLFSSL_SUCCESS) {
-        ret = X509StoreCheckPathLen(ctx, verifyCb);
+        ret = X509StoreCheckPathLen(ctx, verifyCb, origTrustedSk);
     }
 
     /* Enforce hostname / IP verification from X509_VERIFY_PARAM if set.
@@ -2140,11 +2216,13 @@ int wolfSSL_X509_STORE_CTX_get1_issuer(WOLFSSL_X509 **issuer,
  * and the scan continues, so a rejected same-subject cert does not hide a
  * genuine issuer further down the stack. With `checkSig`, a candidate must
  * also have signed x, so that a CA with the same name and key id but another
- * key is passed over too. Like OpenSSL without X509_V_FLAG_CHECK_SS_SIGNATURE,
- * x itself is accepted as its own issuer without checking its signature. */
+ * key is passed over too. x may be its own issuer only when it is self-signed
+ * or, with `selfTrusted`, when the caller trusts x itself: like OpenSSL
+ * without X509_V_FLAG_CHECK_SS_SIGNATURE, its signature is then not checked. */
 static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK * certs, WOLFSSL_X509 *x,
-                            WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig)
+                            WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig,
+                            int selfTrusted)
 {
     int i;
 
@@ -2156,6 +2234,10 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
             WOLFSSL_X509* cand = wolfSSL_sk_X509_value(certs, i);
 
             if (X509StoreCertInStack(skip, cand))
+                continue;
+            /* Only a self-signed cert may end the path as its own issuer,
+             * unless the caller trusts it. */
+            if (cand == x && !x->isSelfSigned && !selfTrusted)
                 continue;
             if (wolfSSL_X509_check_issued(cand, x) == WOLFSSL_X509_V_OK &&
                     (!checkSig || cand == x ||
@@ -2172,7 +2254,7 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
 static int X509StoreGetIssuerEx(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK * certs, WOLFSSL_X509 *x)
 {
-    return X509StoreGetIssuerSkip(issuer, certs, x, NULL, 0);
+    return X509StoreGetIssuerSkip(issuer, certs, x, NULL, 0, 0);
 }
 
 #endif
@@ -2592,8 +2674,8 @@ int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
                                                 && x509->derCert != NULL) {
         /* Mimic the openssl behavior, must be self signed to be considered
          * trusted, addCA() internals will do additional checks for
-         * CA=TRUE */
-        if (wolfSSL_X509_NAME_cmp(&x509->issuer, &x509->subject) == 0) {
+         * CA=TRUE. Self-issued is decided by DER names. */
+        if (x509->isSelfIssued) {
             result = X509StoreAddCa(store, x509, WOLFSSL_USER_CA);
             if (result == WOLFSSL_SUCCESS && store->trusted != NULL) {
                 result = wolfSSL_X509_up_ref(x509);

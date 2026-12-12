@@ -27177,7 +27177,10 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
         if (type != CERT_TYPE && cert->isCA && cert->ca &&
             (!cert->extKeyUsageSet ||
              (cert->extKeyUsage & KEYUSE_KEY_CERT_SIGN) != 0)) {
-            if (!cert->selfIssued) {
+            /* Self-issued by its own names and with respect to the CA found. */
+            if (!cert->selfIssued ||
+                    XMEMCMP(cert->subjectHash, cert->ca->subjectNameHash,
+                        KEYID_SIZE) != 0) {
                 /* RFC 5280 6.1.4(l): Non-self-issued cert decrements and
                  * checks the issuer's max_path_length. */
                 if (cert->ca->maxPathLen == 0) {
@@ -27197,40 +27200,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             }
             else {
-                /* RFC 5280 6.1.4(l): Self-issued certs do NOT decrement
-                 * max_path_length, but the issuer's constraint still
-                 * applies. A self-issued cert from a CA with maxPathLen=0
-                 * cannot act as an intermediate CA. */
-                if (cert->publicKey != NULL &&
-                        cert->ca->publicKey != NULL &&
-                        cert->pubKeySize > 0 &&
-                        cert->pubKeySize == cert->ca->pubKeySize &&
-                        XMEMCMP(cert->publicKey, cert->ca->publicKey,
-                                cert->pubKeySize) == 0) {
-                    /* Exclude the trust anchor itself from step (l). Per
-                     * RFC 5280 6.1, when the trust anchor is supplied as a
-                     * self-signed certificate it "is not included as part
-                     * of the prospective certification path" */
-
-                    /* Trust anchor: honor issuer's constraint */
-                    cert->maxPathLen = (word16)min(cert->ca->maxPathLen,
-                                           cert->maxPathLen);
-                }
-                else if (cert->ca->maxPathLen == 0) {
-                    cert->maxPathLen = 0;
-                    if (verify != NO_VERIFY) {
-                        WOLFSSL_MSG("\tSelf-issued cert, maxPathLen is 0");
-                        WOLFSSL_MSG("\tmaxPathLen status: ERROR");
-                        WOLFSSL_ERROR_VERBOSE(ASN_PATHLEN_INV_E);
-                        return ASN_PATHLEN_INV_E;
-                    }
-                }
-                else {
-                    /* Self-issued: honor issuer's constraint without
-                     * decrementing. */
-                    cert->maxPathLen = (word16)min(cert->ca->maxPathLen,
-                                           cert->maxPathLen);
-                }
+                /* RFC 5280 6.1.4(l): a self-issued cert neither checks nor
+                 * decrements max_path_length, even when it is 0. It keeps
+                 * the issuer's budget, so the next CA that is not
+                 * self-issued fails if that budget is 0. */
+                cert->maxPathLen = (word16)min(cert->ca->maxPathLen,
+                                       cert->maxPathLen);
             }
         }
 
@@ -27471,7 +27446,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
      * (see wolfssl_cm_get_certs_der). */
     if ((verify == VERIFY || verify == VERIFY_OCSP ||
          verify == VERIFY_NAME || verify == VERIFY_SKIP_DATE) &&
-         type != TRUSTED_PEER_TYPE && cert->ca != NULL) {
+         type != TRUSTED_PEER_TYPE && cert->ca != NULL &&
+         /* RFC 5280 6.1.4: a self-issued cert that is not the last of the
+          * path is not checked. What it issues still is. */
+         !(type == CHAIN_CERT_TYPE && cert->selfIssued &&
+           XMEMCMP(cert->subjectHash, cert->ca->subjectNameHash,
+                   KEYID_SIZE) == 0)) {
         ncSigner = cert->ca;
         while (ncSigner != NULL) {
             if (!ConfirmNameConstraints(ncSigner, cert)) {

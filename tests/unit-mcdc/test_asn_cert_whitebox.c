@@ -1896,8 +1896,8 @@ static void wb_decode_dsa_asn1_sig(void) { WB_NOTE("NO_DSA/HAVE_SELFTEST; Decode
  *   (a) leaf certificate, CertManager holding its issuing CA
  *       -> cert->ca found, issuer hashes match;
  *   (b) the self-signed root itself, same CertManager
- *       -> selfIssued paths, trust-anchor comparison in the path-length
- *          block;
+ *       -> selfIssued paths, including the self-issued branch of the
+ *          path-length block;
  *   (c) leaf certificate with NO CertManager
  *       -> every cert->ca lookup returns NULL.
  * Return values are deliberately not asserted: the point is which decisions
@@ -2655,7 +2655,7 @@ static void wb_zero_serial_csr(void)
 static WbFix wbRootA;        /* self-signed CA, pathLen 1, keyCertSign      */
 static WbFix wbRootADupRsa;  /* same DN as wbRootA, different RSA key       */
 #ifdef HAVE_ECC
-static WbFix wbRootADupEcc;  /* same DN as wbRootA, ECC key (size differs)  */
+static WbFix wbRootADupEcc;  /* same DN as wbRootA, ECC key                 */
 #endif
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
 static WbFix wbRolloverRsa;
@@ -2790,10 +2790,9 @@ static void wb_build_fixtures(void)
         _s.isCA = 1; _s.pathLen = 1; _s.withSkid = 1;
         _s.keyUsage = KEYUSE_KEY_CERT_SIGN | KEYUSE_CRL_SIGN);
 
-    /* Same DN, different key of the same size: exercises the trust-anchor
-     * public-key comparison in the path-length block on its "same length,
-     * different bytes" arm. No AKID, so the CA lookup falls through to the
-     * name-based one and keeps the match. */
+    /* Same DN as wbRootA, self-signed with another key. No AKID, so the CA
+     * lookup falls through to the name-based one and finds wbRootA, and the
+     * path-length block takes its self-issued branch. */
     WB_MK(wbRootADupRsa,
         _s.cn = "MCDC Root A"; _s.subjectKey = &wbKeyInter;
         _s.signKey = &wbKeyInter;
@@ -2802,7 +2801,7 @@ static void wb_build_fixtures(void)
 
 #ifdef HAVE_ECC
     if (wbEccOk) {
-        /* Same DN again, but an ECC key: different public-key *length*. */
+        /* Same DN again, with an ECC key. */
         WB_MK(wbRootADupEcc,
             _s.cn = "MCDC Root A"; _s.subjectKey = NULL;
             _s.subjectEcc = &wbKeyEcc;
@@ -3057,7 +3056,7 @@ static void wb_fixture_parse_matrix(void)
 
     WB_NOTE("ParseCertRelative(): manufactured-fixture sweep "
             "[:24444,:24450,:24464,:24476,:24508,:24522,:24545,:24583,"
-            ":24610,:24861]");
+            ":24861]");
 
     wb_build_fixtures();
     if (!wbFixturesOk) {
@@ -3142,10 +3141,10 @@ static void wb_fixture_parse_matrix(void)
     wb_parse_one(&wbLeafNoAkid, CERT_TYPE, VERIFY_OCSP, cm, NULL);
 
     /* ---- path-length block: CA with and without a keyUsage extension,
-     *      and the self-issued trust-anchor public-key comparison
-     *      [:24583,:24610]. A self-signed certificate only gets a CA
-     *      lookup at all when the type is neither CA_TYPE nor
-     *      TRUSTED_PEER_TYPE, hence CHAIN_CERT_TYPE here. */
+     *      and the self-issued branch [:24583]. A self-signed
+     *      certificate only gets a CA lookup at all when the type is
+     *      neither CA_TYPE nor TRUSTED_PEER_TYPE, hence CHAIN_CERT_TYPE
+     *      here. */
     wb_parse_one(&wbInterNoKU, CA_TYPE, VERIFY, cm, NULL);
     wb_parse_one(&wbInterNoKU, CHAIN_CERT_TYPE, VERIFY, cm, NULL);
     wb_parse_one(&wbInter, CA_TYPE, VERIFY, cm, NULL);
@@ -3367,11 +3366,11 @@ static void wb_fixture_parse_matrix(void)
             FreeSigner(interSigner, NULL);
         }
 
-        /* ---- issuer known, but with no public key attached [:24610].
+        /* ---- issuer known, but with no public key attached.
          * A Signer only carries a public key when the DecodedCert it was
          * filled from owned one; the trust store always supplies one, so
-         * the "issuer has no key" operand of the trust-anchor comparison
-         * is otherwise never false. Borrowing the root's own Signer and
+         * the "key == NULL" operand of ConfirmSignature()'s argument check
+         * is otherwise never true. Borrowing the root's own Signer and
          * detaching its key for the duration of one parse reproduces that
          * state exactly, with the pointer put back before the Signer is
          * released so ownership is unchanged. */
@@ -3380,8 +3379,7 @@ static void wb_fixture_parse_matrix(void)
             word32      savedSz  = rootSigner->pubKeySize;
 
             /* Baseline: the same certificate against the same issuer with
-             * the key still attached, so the accepting vector for this
-             * decision is in this binary too. */
+             * the key still attached. */
             wb_parse_one(&wbRootA, CHAIN_CERT_TYPE, VERIFY, cm, rootSigner);
 
             rootSigner->publicKey  = NULL;
