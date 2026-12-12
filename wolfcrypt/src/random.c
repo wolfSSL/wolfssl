@@ -1694,9 +1694,8 @@ int wc_RNG_DRBG_Reseed_AddIn(WC_RNG* rng, const byte* seed, word32 seedSz,
         return BAD_FUNC_ARG;
     }
 
-    /* Hash_df() skips a NULL input regardless of its stated length, so
-     * without this the caller's additional input would be dropped and
-     * success reported.  Matches _InitRng() and ReseedRBGC(). */
+    /* Hash_df() would skip a NULL input whatever its length, so NULL with a
+     * length is refused, as is a length over WC_DRBG_MAX_INPUT_SZ. */
     ret = DrbgInputCheck(seed, seedSz);
     if (ret == 0)
         ret = DrbgInputCheck(addIn, addInSz);
@@ -3268,12 +3267,9 @@ int wc_RNG_TestSeed(const byte* seed, word32 seedSz)
     int rctFailed = 0;
     int aptFailed = 0;
 
-    if (seed == NULL || seedSz < SEED_BLOCK_SZ) {
+    if (seed == NULL || seedSz < SEED_BLOCK_SZ ||
+        seedSz > WC_DRBG_MAX_INPUT_SZ) {
         return BAD_FUNC_ARG;
-    }
-    ret = DrbgInputCheck(seed, seedSz);
-    if (ret != 0) {
-        return ret;
     }
 
     /* SP800-90B 4.4.1 - Repetition Count Test (RCT)
