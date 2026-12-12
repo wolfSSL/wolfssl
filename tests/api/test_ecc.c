@@ -5399,6 +5399,77 @@ int test_wc_ecc_verify_hash_ex_nonblock_resume_r(void)
     return EXPECT_RESULT();
 }
 
+/* A non-blocking ECDH that is abandoned must not let the next shared secret
+ * skip the peer point check, after wc_ecc_set_nonblock() resets the context
+ * or turns non-blocking mode off. */
+int test_wc_ecc_shared_secret_nonblock_reset(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && defined(WC_ECC_NONBLOCK) && \
+    defined(WOLFSSL_HAVE_SP_ECC) && !defined(WOLFSSL_SP_NO_256) && \
+    defined(WOLFSSL_PUBLIC_MP) && !defined(WC_NO_RNG) && \
+    !defined(NO_ECC_SECP) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    ecc_key      key;
+    ecc_key      peer;
+    WC_RNG       rng;
+    ecc_nb_ctx_t nbCtx;
+    ecc_point*   bad = NULL;
+    byte         out[MAX_ECC_BYTES];
+    word32       outLen;
+    int          ret;
+    int          i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&peer, 0, sizeof(peer));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&nbCtx, 0, sizeof(nbCtx));
+
+    ret = wc_ecc_init(&key);
+    ExpectIntEQ(ret, 0);
+    ret = wc_ecc_init(&peer);
+    ExpectIntEQ(ret, 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, KEY32, &key, ECC_SECP256R1), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, KEY32, &peer, ECC_SECP256R1), 0);
+#ifdef ECC_TIMING_RESISTANT
+    ExpectIntEQ(wc_ecc_set_rng(&key, &rng), 0);
+#endif
+
+    /* bad is the peer's point with y changed, so it is not on the curve. */
+    ExpectNotNull(bad = wc_ecc_new_point());
+    ExpectIntEQ(wc_ecc_copy_point(&peer.pubkey, bad), 0);
+    ExpectIntEQ(mp_add_d(bad->y, 1, bad->y), MP_OKAY);
+    outLen = (word32)sizeof(out);
+    ExpectIntNE(wc_ecc_shared_secret_ex(&key, bad, out, &outLen), 0);
+
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(wc_ecc_set_nonblock(&key, &nbCtx), 0);
+
+        /* Start with the valid peer point and abandon the operation. */
+        outLen = (word32)sizeof(out);
+        ret = wc_ecc_shared_secret_ex(&key, &peer.pubkey, out, &outLen);
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+
+        /* Reset the context, or turn non-blocking mode off. */
+        ExpectIntEQ(wc_ecc_set_nonblock(&key, (i == 0) ? &nbCtx : NULL), 0);
+
+        /* The point that is not on the curve is still rejected. */
+        outLen = (word32)sizeof(out);
+        do {
+            ret = wc_ecc_shared_secret_ex(&key, bad, out, &outLen);
+        } while (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK));
+        ExpectIntNE(ret, 0);
+    }
+
+    wc_ecc_del_point(bad);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    wc_ecc_free(&peer);
+    wc_ecc_free(&key);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Testing wc_ecc_mulmod()
  */

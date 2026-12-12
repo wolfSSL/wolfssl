@@ -18721,6 +18721,9 @@ int wc_ecc_set_nonblock(ecc_key *key, ecc_nb_ctx_t* ctx)
         XMEMSET(ctx, 0, sizeof(ecc_nb_ctx_t));
     }
     key->nb_ctx = ctx;
+    /* An operation in progress was abandoned with its context. Start the next
+     * one from the beginning, so that its checks are not skipped. */
+    key->state = ECC_STATE_NONE;
     return 0;
 }
 #endif /* WC_ECC_NONBLOCK */

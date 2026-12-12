@@ -84,6 +84,7 @@ int test_wc_ecc_pointFns(void);
 int test_wc_ecc_shared_secret_ssh(void);
 int test_wc_ecc_verify_hash_ex(void);
 int test_wc_ecc_verify_hash_ex_nonblock_resume_r(void);
+int test_wc_ecc_shared_secret_nonblock_reset(void);
 int test_wc_ecc_mulmod(void);
 int test_wc_ecc_mulmod_unreduced(void);
 int test_wc_ecc_mulmod_k_len(void);
@@ -167,6 +168,7 @@ int test_wc_ecc_fp_cache_curve_binding(void);
     TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_ssh),              \
     TEST_DECL_GROUP("ecc", test_wc_ecc_verify_hash_ex),                 \
     TEST_DECL_GROUP("ecc", test_wc_ecc_verify_hash_ex_nonblock_resume_r), \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_shared_secret_nonblock_reset),   \
     TEST_DECL_GROUP("ecc", test_wc_ecc_mulmod),                         \
     TEST_DECL_GROUP("ecc", test_wc_ecc_mulmod_unreduced),               \
     TEST_DECL_GROUP("ecc", test_wc_ecc_mulmod_k_len),                   \
