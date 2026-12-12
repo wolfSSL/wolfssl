@@ -228,6 +228,10 @@ int wc_RsaDirect(const byte* in, word32 inLen, byte* out, word32* outSz,
     key to use for encryption
     \param rng The RNG structure with which to generate random block padding
 
+    \note This function uses PKCS#1 v1.5 encryption padding
+    (RSAES-PKCS1-v1_5, RFC 8017). For RSA-OAEP use wc_RsaPublicEncrypt_ex()
+    and wc_RsaPrivateDecrypt_ex() with WC_RSA_OAEP_PAD.
+
     _Example_
     \code
     RsaKey pub;
@@ -266,6 +270,12 @@ int  wc_RsaPublicEncrypt(const byte* in, word32 inLen, byte* out,
     \param out The byte array for the decrypted data to be stored.
     \param key The key to use for decryption.
 
+    \note This function uses PKCS#1 v1.5 encryption padding
+    (RSAES-PKCS1-v1_5, RFC 8017). For RSA-OAEP use wc_RsaPublicEncrypt_ex()
+    and wc_RsaPrivateDecrypt_ex() with WC_RSA_OAEP_PAD.
+    Do not reveal to a peer whether decryption failed, as that gives a
+    Bleichenbacher padding oracle.
+
     _Example_
     \code
     none
@@ -290,6 +300,12 @@ int  wc_RsaPrivateDecryptInline(byte* in, word32 inLen, byte** out,
     \param out The byte array for the decrypted data to be stored.
     \param outLen The length of out.
     \param key The key to use for decryption.
+
+    \note This function uses PKCS#1 v1.5 encryption padding
+    (RSAES-PKCS1-v1_5, RFC 8017). For RSA-OAEP use wc_RsaPublicEncrypt_ex()
+    and wc_RsaPrivateDecrypt_ex() with WC_RSA_OAEP_PAD.
+    Do not reveal to a peer whether decryption failed, as that gives a
+    Bleichenbacher padding oracle.
 
     _Example_
     \code
@@ -324,6 +340,10 @@ int  wc_RsaPrivateDecrypt(const byte* in, word32 inLen, byte* out,
     \param outLen The length of out.
     \param key The key to use for encryption.
     \param RNG The RNG struct to use for random number purposes.
+
+    \note This function uses PKCS#1 v1.5 signature padding
+    (RSASSA-PKCS1-v1_5, RFC 8017). For RSA-PSS use wc_RsaPSS_Sign() and
+    wc_RsaPSS_VerifyCheck().
 
     _Example_
     \code
@@ -363,6 +383,10 @@ int  wc_RsaSSL_Sign(const byte* in, word32 inLen, byte* out,
     \param out Pointer to a pointer for decrypted information.
     \param key RsaKey to use.
 
+    \note This function uses PKCS#1 v1.5 signature padding
+    (RSASSA-PKCS1-v1_5, RFC 8017). For RSA-PSS use wc_RsaPSS_Sign() and
+    wc_RsaPSS_VerifyCheck().
+
     _Example_
     \code
     RsaKey key;
@@ -400,6 +424,10 @@ int  wc_RsaSSL_VerifyInline(byte* in, word32 inLen, byte** out,
     \param out The byte array for the decrypted data to be stored.
     \param outLen The length of out.
     \param key The key to use for verification.
+
+    \note This function uses PKCS#1 v1.5 signature padding
+    (RSASSA-PKCS1-v1_5, RFC 8017). For RSA-PSS use wc_RsaPSS_Sign() and
+    wc_RsaPSS_VerifyCheck().
 
     _Example_
     \code
