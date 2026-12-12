@@ -3351,6 +3351,219 @@ int test_wolfssl_EVP_chacha20_poly1305(void)
     return EXPECT_RESULT();
 }
 
+/* An IV given before the key is the one the cipher runs with, and an IV that
+ * data ran under is not started over by an initialisation without one. */
+int test_wolfssl_EVP_chacha_iv_before_key(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CHACHA)
+    byte key[CHACHA_MAX_KEY_SZ];
+    byte iv[WOLFSSL_EVP_CHACHA_IV_BYTES];
+    byte iv2[WOLFSSL_EVP_CHACHA_IV_BYTES];
+    byte plainText[] = {0xDE, 0xAD, 0xBE, 0xEF};
+    byte expected[sizeof(plainText)];
+    byte cipherText[sizeof(plainText)];
+    EVP_CIPHER_CTX* ctx = NULL;
+    int outSz;
+#ifdef HAVE_POLY1305
+    byte expected2[sizeof(plainText)];
+    byte decrypted[sizeof(plainText)];
+    byte aad[] = {0xAA, 0XBB, 0xCC, 0xDD, 0xEE, 0xFF};
+    byte expectedTag[CHACHA20_POLY1305_AEAD_AUTHTAG_SIZE];
+    byte tag[CHACHA20_POLY1305_AEAD_AUTHTAG_SIZE];
+#endif
+
+    XMEMSET(key, 0x4b, sizeof(key));
+    XMEMSET(iv, 0x49, sizeof(iv));
+    XMEMSET(iv2, 0x32, sizeof(iv2));
+    XMEMSET(expected, 0, sizeof(expected));
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20(), key, iv, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, expected, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20(), NULL, iv, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, key, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectBufEQ(cipherText, expected, sizeof(expected));
+    /* Initialising again with no IV goes on with the key stream. */
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectBufNE(cipherText, expected, sizeof(expected));
+    /* A new key alone would start the block over: data waits for an IV. */
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, key, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20(), key, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, iv2, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, key, iv2, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectBufNE(cipherText, expected, sizeof(expected));
+    /* A new IV starts over. */
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, iv, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectBufEQ(cipherText, expected, sizeof(expected));
+    /* A reset context takes a key alone, as a new one does. */
+    ExpectIntEQ(EVP_CIPHER_CTX_reset(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20(), key, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, iv, 1),
+                WOLFSSL_SUCCESS);
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectBufEQ(cipherText, expected, sizeof(expected));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+#ifdef HAVE_POLY1305
+    XMEMSET(expected, 0, sizeof(expected));
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    XMEMSET(expectedTag, 0, sizeof(expectedTag));
+    XMEMSET(tag, 0, sizeof(tag));
+
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20_poly1305(), key, iv,
+                1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &outSz, aad, sizeof(aad)),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, expected, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, expected, &outSz), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG,
+                CHACHA20_POLY1305_AEAD_AUTHTAG_SIZE, expectedTag),
+                WOLFSSL_SUCCESS);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20_poly1305(), NULL, iv,
+                1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, key, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &outSz, aad, sizeof(aad)),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, cipherText, &outSz), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG,
+                CHACHA20_POLY1305_AEAD_AUTHTAG_SIZE, tag), WOLFSSL_SUCCESS);
+    ExpectBufEQ(cipherText, expected, sizeof(expected));
+    ExpectBufEQ(tag, expectedTag, sizeof(expectedTag));
+
+    /* The nonce is not encrypted under again without a new one. */
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &outSz, aad, sizeof(aad)),
+                WOLFSSL_FAILURE);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, key, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_FAILURE);
+    ExpectBufNE(cipherText, expected, sizeof(expected));
+    /* A new nonce encrypts. */
+    XMEMSET(expected2, 0, sizeof(expected2));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, iv2, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, expected2, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, expected2, &outSz), WOLFSSL_SUCCESS);
+    ExpectBufNE(expected2, expected, sizeof(expected));
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* A new key in the middle of a message waits for a new nonce too. */
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20_poly1305(), key, iv,
+                1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &outSz, aad, sizeof(aad)),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, key, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_FAILURE);
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, cipherText, &outSz),
+                WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, iv2, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, cipherText, &outSz), WOLFSSL_SUCCESS);
+    EVP_CIPHER_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Decrypting again under a kept nonce is allowed. */
+    ExpectNotNull((ctx = EVP_CIPHER_CTX_new()));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, EVP_chacha20_poly1305(), key, iv,
+                0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, NULL, &outSz, aad, sizeof(aad)),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, decrypted, &outSz, expected,
+                sizeof(expected)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG,
+                CHACHA20_POLY1305_AEAD_AUTHTAG_SIZE, expectedTag),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptFinal_ex(ctx, decrypted, &outSz), WOLFSSL_SUCCESS);
+    ExpectBufEQ(decrypted, plainText, sizeof(plainText));
+    XMEMSET(decrypted, 0, sizeof(decrypted));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 0),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, NULL, &outSz, aad, sizeof(aad)),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptUpdate(ctx, decrypted, &outSz, expected,
+                sizeof(expected)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG,
+                CHACHA20_POLY1305_AEAD_AUTHTAG_SIZE, expectedTag),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_DecryptFinal_ex(ctx, decrypted, &outSz), WOLFSSL_SUCCESS);
+    ExpectBufEQ(decrypted, plainText, sizeof(plainText));
+    /* Nor is a state set up to decrypt under it used to encrypt. */
+    XMEMSET(cipherText, 0, sizeof(cipherText));
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 0),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_EVP_CipherInit(ctx, NULL, NULL, NULL, 1),
+                WOLFSSL_SUCCESS);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, NULL, &outSz, aad, sizeof(aad)),
+                WOLFSSL_FAILURE);
+    ExpectIntEQ(EVP_EncryptUpdate(ctx, cipherText, &outSz, plainText,
+                sizeof(plainText)), WOLFSSL_FAILURE);
+    ExpectIntEQ(EVP_EncryptFinal_ex(ctx, cipherText, &outSz),
+                WOLFSSL_FAILURE);
+    ExpectBufNE(cipherText, expected, sizeof(expected));
+    EVP_CIPHER_CTX_free(ctx);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_evp_cipher_aria_gcm_iv_required(void)
 {
     EXPECT_DECLS;

@@ -787,6 +787,10 @@ struct WOLFSSL_EVP_CIPHER_CTX {
     WC_BITFIELD authMsgDone:1;  /* ... and it succeeded */
 #endif
 #endif
+#ifdef HAVE_CHACHA
+    WC_BITFIELD chachaIvUsed:1;   /* Data ran under the kept ChaCha IV */
+    WC_BITFIELD chachaNeedIv:1;   /* ChaCha key set after use: data waits */
+#endif
 };
 
 struct WOLFSSL_EVP_PKEY_CTX {

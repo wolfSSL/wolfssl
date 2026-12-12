@@ -310,6 +310,45 @@ int wc_fspsm_RsaVerifyTLS(WOLFSSL* ssl, byte* sig, uint32_t sigSz,
 
     return ret;
 }
+/* Convert a DER ECDSA signature into the raw r || s form the SCE takes, each
+ * right aligned in half of the HW_SCE_ECDSA_DATA_BYTE_SIZE bytes of out. */
+WOLFSSL_LOCAL int fspsm_EccSigDerToRaw(const byte* sig, word32 sigSz, byte* out)
+{
+    int          ret;
+    const word32 rs_size = HW_SCE_ECDSA_DATA_BYTE_SIZE / 2;
+    byte         r[HW_SCE_ECDSA_DATA_BYTE_SIZE / 2 + 1];
+    byte         s[HW_SCE_ECDSA_DATA_BYTE_SIZE / 2 + 1];
+    word32       rLen = (word32)sizeof(r);
+    word32       sLen = (word32)sizeof(s);
+    word32       rIdx = 0;
+    word32       sIdx = 0;
+
+    if (sig == NULL || out == NULL) {
+        return BAD_FUNC_ARG;
+    }
+
+    ret = wc_ecc_sig_to_rs(sig, sigSz, r, &rLen, s, &sLen);
+    if (ret == 0) {
+        while (rIdx < rLen && r[rIdx] == 0) {
+            rIdx++;
+        }
+        while (sIdx < sLen && s[sIdx] == 0) {
+            sIdx++;
+        }
+        if ((rLen - rIdx) > rs_size || (sLen - sIdx) > rs_size) {
+            ret = ASN_PARSE_E;
+        }
+    }
+    if (ret == 0) {
+        XMEMSET(out, 0, HW_SCE_ECDSA_DATA_BYTE_SIZE);
+        XMEMCPY(&out[rs_size - (rLen - rIdx)], &r[rIdx], rLen - rIdx);
+        XMEMCPY(&out[HW_SCE_ECDSA_DATA_BYTE_SIZE - (sLen - sIdx)], &s[sIdx],
+                sLen - sIdx);
+    }
+
+    return ret;
+}
+
 /* Callback for Ecc Verify */
 int wc_fspsm_EccVerifyTLS(WOLFSSL* ssl, const uint8_t* sig,
         uint32_t sigSz,  const uint8_t* hash, uint32_t hashSz,
@@ -317,9 +356,6 @@ int wc_fspsm_EccVerifyTLS(WOLFSSL* ssl, const uint8_t* sig,
 {
     int ret = WOLFSSL_FAILURE;
     uint8_t *sigforSCE;
-    const byte rs_size = HW_SCE_ECDSA_DATA_BYTE_SIZE/2;
-    byte offset = 0x3;
-    (void) sigSz;
     (void) hash;
     (void) hashSz;
     (void) key;
@@ -343,30 +379,11 @@ int wc_fspsm_EccVerifyTLS(WOLFSSL* ssl, const uint8_t* sig,
     /* initialization */
     XMEMSET(sigforSCE, 0, HW_SCE_ECDSA_DATA_BYTE_SIZE);
 
-    /* r */
-    if (sig[offset] == 0x20) {
-        XMEMCPY(sigforSCE, &sig[offset+1], rs_size);
-
-        offset = 0x25;
-        /* s */
-        if (sig[offset] == 0x20) {
-          XMEMCPY(&sigforSCE[rs_size], &sig[offset+1], rs_size);
-        }
-        else {
-          XMEMCPY(&sigforSCE[rs_size], &sig[offset+2], rs_size);
-        }
-    }
-    else {
-        XMEMCPY(sigforSCE, &sig[offset+2], rs_size);
-
-        offset = 0x26;
-        /* s */
-        if (sig[offset] == rs_size) {
-          XMEMCPY(&sigforSCE[rs_size], &sig[offset+1], rs_size);
-        }
-        else {
-          XMEMCPY(&sigforSCE[rs_size], &sig[offset+2], rs_size);
-        }
+    ret = fspsm_EccSigDerToRaw(sig, sigSz, sigforSCE);
+    if (ret != 0) {
+        XFREE(sigforSCE, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        *result = 0;
+        return ret;
     }
 
     ret = fspsm_ServerKeyExVerify(2, ssl, sigforSCE, 64, ctx);
@@ -1043,9 +1060,6 @@ int wc_fspsm_tls_CertVerify(
     int ret;
     uint8_t *sigforSCE;
     uint8_t *pSig;
-    const byte rs_size = 0x20;
-    byte offset = 0x3;
-    (void)sigSz;
 
     sigforSCE = NULL;
     pSig = NULL;
@@ -1073,27 +1087,10 @@ int wc_fspsm_tls_CertVerify(
       /* initialization */
       XMEMSET(sigforSCE, 0, HW_SCE_ECDSA_DATA_BYTE_SIZE);
 
-      if (signature[offset] == 0x20) {
-        XMEMCPY(sigforSCE, &signature[offset+1], rs_size);
-
-        offset = 0x25;
-        if (signature[offset] == 0x20) {
-          XMEMCPY(&sigforSCE[rs_size], &signature[offset+1], rs_size);
-        }
-        else {
-          XMEMCPY(&sigforSCE[rs_size], &signature[offset+2], rs_size);
-        }
-      }
-      else {
-        XMEMCPY(sigforSCE, &signature[offset+2], rs_size);
-        offset = 0x26;
-
-        if (signature[offset] == rs_size) {
-          XMEMCPY(&sigforSCE[rs_size], &signature[offset+1], rs_size);
-        }
-        else {
-          XMEMCPY(&sigforSCE[rs_size], &signature[offset+2], rs_size);
-        }
+      ret = fspsm_EccSigDerToRaw(signature, sigSz, sigforSCE);
+      if (ret != 0) {
+        XFREE(sigforSCE, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        return ret;
       }
       pSig = sigforSCE;
     }

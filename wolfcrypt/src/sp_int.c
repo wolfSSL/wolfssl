@@ -9385,6 +9385,16 @@ static int _sp_div(const sp_int* a, const sp_int* d, sp_int* r, sp_int* rem,
         }
     }
 
+    /* Zeroize the temporaries - not the caller's remainder and quotient. */
+    sp_clear(sd);
+    sp_clear(trial);
+    if (sa != rem) {
+        sp_clear(sa);
+    }
+    if (tr != r) {
+        sp_clear(tr);
+    }
+
     FREE_SP_INT_ARRAY(td, NULL);
     return err;
 }
@@ -9502,15 +9512,17 @@ static int _sp_mod(const sp_int* a, const sp_int* m, sp_int* r)
         _sp_init_size(t, (sp_size_t)(a->used + 1));
         /* Use divide to calculate remainder and don't get quotient. */
         err = sp_div(a, m, NULL, t);
-    }
-    if (err == MP_OKAY) {
-        /* Make remainder positive and copy into result. */
-        if ((!sp_iszero(t)) && (t->sign != m->sign)) {
-            err = sp_add(t, m, r);
+        if (err == MP_OKAY) {
+            /* Make remainder positive and copy into result. */
+            if ((!sp_iszero(t)) && (t->sign != m->sign)) {
+                err = sp_add(t, m, r);
+            }
+            else {
+                _sp_copy(t, r);
+            }
         }
-        else {
-            _sp_copy(t, r);
-        }
+        /* Zeroize the copy of the remainder. */
+        sp_clear(t);
     }
     FREE_SP_INT(t, NULL);
 
@@ -9651,6 +9663,7 @@ static int _sp_mul_nxn(const sp_int* a, const sp_int* b, sp_int* r)
         }
         r->dp[k] = l;
         XMEMCPY(r->dp, t, a->used * sizeof(sp_int_digit));
+        ForceZero(t, (word32)a->used * (word32)sizeof(sp_int_digit));
         r->used = (sp_size_t)(k + 1);
     }
 
@@ -9726,6 +9739,7 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
         t[k] = l;
         r->used = (sp_size_t)(k + 1);
         XMEMCPY(r->dp, t, r->used * sizeof(sp_int_digit));
+        ForceZero(t, (word32)r->used * (word32)sizeof(sp_int_digit));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -9807,6 +9821,7 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
         t[k] = (sp_int_digit)l;
         r->used = (sp_size_t)(k + 1);
         XMEMCPY(r->dp, t, r->used * sizeof(sp_int_digit));
+        ForceZero(t, (word32)r->used * (word32)sizeof(sp_int_digit));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -9931,6 +9946,7 @@ static int _sp_mul_4(const sp_int* a, const sp_int* b, sp_int* r)
         r->dp[7] = (sp_int_digit)w[0];
 
         r->used = 8;
+        ForceZero(w, 16 * (word32)sizeof(sp_int_word));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -9997,6 +10013,7 @@ static int _sp_mul_4(const sp_int* a, const sp_int* b, sp_int* r)
     r->dp[6] = l;
     r->dp[7] = h;
     XMEMCPY(r->dp, t, 4 * sizeof(sp_int_digit));
+    ForceZero(t, 4 * (word32)sizeof(sp_int_digit));
     r->used = 8;
 
     return MP_OKAY;
@@ -10099,6 +10116,7 @@ static int _sp_mul_6(const sp_int* a, const sp_int* b, sp_int* r)
     r->dp[10] = l;
     r->dp[11] = h;
     XMEMCPY(r->dp, t, 6 * sizeof(sp_int_digit));
+    ForceZero(t, 6 * (word32)sizeof(sp_int_digit));
     r->used = 12;
 
     return MP_OKAY;
@@ -10245,6 +10263,7 @@ static int _sp_mul_8(const sp_int* a, const sp_int* b, sp_int* r)
     r->dp[14] = l;
     r->dp[15] = h;
     XMEMCPY(r->dp, t, 8 * sizeof(sp_int_digit));
+    ForceZero(t, 8 * (word32)sizeof(sp_int_digit));
     r->used = 16;
 
     return MP_OKAY;
@@ -10503,6 +10522,7 @@ static int _sp_mul_12(const sp_int* a, const sp_int* b, sp_int* r)
     r->dp[22] = l;
     r->dp[23] = h;
     XMEMCPY(r->dp, t, 12 * sizeof(sp_int_digit));
+    ForceZero(t, 12 * (word32)sizeof(sp_int_digit));
     r->used = 24;
 
     return MP_OKAY;
@@ -10922,6 +10942,7 @@ static int _sp_mul_16(const sp_int* a, const sp_int* b, sp_int* r)
         r->dp[30] = l;
         r->dp[31] = h;
         XMEMCPY(r->dp, t, 16 * sizeof(sp_int_digit));
+        ForceZero(t, 16 * (word32)sizeof(sp_int_digit));
         r->used = 32;
     }
 
@@ -11727,6 +11748,7 @@ static int _sp_mul_24(const sp_int* a, const sp_int* b, sp_int* r)
         r->dp[46] = l;
         r->dp[47] = h;
         XMEMCPY(r->dp, t, 24 * sizeof(sp_int_digit));
+        ForceZero(t, 24 * (word32)sizeof(sp_int_digit));
         r->used = 48;
     }
 
@@ -11752,6 +11774,7 @@ static int _sp_mul_24(const sp_int* a, const sp_int* b, sp_int* r)
 static int _sp_mul_32(const sp_int* a, const sp_int* b, sp_int* r)
 {
     int err = MP_OKAY;
+    int alloced = 0;
     unsigned int i;
     sp_int_digit l;
     sp_int_digit h;
@@ -11775,6 +11798,7 @@ static int _sp_mul_32(const sp_int* a, const sp_int* b, sp_int* r)
         z1 = z[0];
         z2 = z[1];
         z0 = r;
+        alloced = 1;
 
         XMEMCPY(a1->dp, &a->dp[16], sizeof(sp_int_digit) * 16);
         a1->used = 16;
@@ -11901,6 +11925,13 @@ static int _sp_mul_32(const sp_int* a, const sp_int* b, sp_int* r)
         r->used = 64;
     }
 
+    if (alloced) {
+        /* Zeroize the half products and sums. */
+        ForceZero(a1->dp, a1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(b1->dp, b1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z1->dp, z1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z2->dp, z2->size * (word32)sizeof(sp_int_digit));
+    }
     FREE_SP_INT_ARRAY(z, NULL);
     FREE_SP_INT_ARRAY(t, NULL);
     return err;
@@ -11922,6 +11953,7 @@ static int _sp_mul_32(const sp_int* a, const sp_int* b, sp_int* r)
 static int _sp_mul_48(const sp_int* a, const sp_int* b, sp_int* r)
 {
     int err = MP_OKAY;
+    int alloced = 0;
     unsigned int i;
     sp_int_digit l;
     sp_int_digit h;
@@ -11945,6 +11977,7 @@ static int _sp_mul_48(const sp_int* a, const sp_int* b, sp_int* r)
         z1 = z[0];
         z2 = z[1];
         z0 = r;
+        alloced = 1;
 
         XMEMCPY(a1->dp, &a->dp[24], sizeof(sp_int_digit) * 24);
         a1->used = 24;
@@ -12071,6 +12104,13 @@ static int _sp_mul_48(const sp_int* a, const sp_int* b, sp_int* r)
         r->used = 96;
     }
 
+    if (alloced) {
+        /* Zeroize the half products and sums. */
+        ForceZero(a1->dp, a1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(b1->dp, b1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z1->dp, z1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z2->dp, z2->size * (word32)sizeof(sp_int_digit));
+    }
     FREE_SP_INT_ARRAY(z, NULL);
     FREE_SP_INT_ARRAY(t, NULL);
     return err;
@@ -12092,6 +12132,7 @@ static int _sp_mul_48(const sp_int* a, const sp_int* b, sp_int* r)
 static int _sp_mul_64(const sp_int* a, const sp_int* b, sp_int* r)
 {
     int err = MP_OKAY;
+    int alloced = 0;
     unsigned int i;
     sp_int_digit l;
     sp_int_digit h;
@@ -12115,6 +12156,7 @@ static int _sp_mul_64(const sp_int* a, const sp_int* b, sp_int* r)
         z1 = z[0];
         z2 = z[1];
         z0 = r;
+        alloced = 1;
 
         XMEMCPY(a1->dp, &a->dp[32], sizeof(sp_int_digit) * 32);
         a1->used = 32;
@@ -12241,6 +12283,13 @@ static int _sp_mul_64(const sp_int* a, const sp_int* b, sp_int* r)
         r->used = 128;
     }
 
+    if (alloced) {
+        /* Zeroize the half products and sums. */
+        ForceZero(a1->dp, a1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(b1->dp, b1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z1->dp, z1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z2->dp, z2->size * (word32)sizeof(sp_int_digit));
+    }
     FREE_SP_INT_ARRAY(z, NULL);
     FREE_SP_INT_ARRAY(t, NULL);
     return err;
@@ -12262,6 +12311,7 @@ static int _sp_mul_64(const sp_int* a, const sp_int* b, sp_int* r)
 static int _sp_mul_96(const sp_int* a, const sp_int* b, sp_int* r)
 {
     int err = MP_OKAY;
+    int alloced = 0;
     unsigned int i;
     sp_int_digit l;
     sp_int_digit h;
@@ -12285,6 +12335,7 @@ static int _sp_mul_96(const sp_int* a, const sp_int* b, sp_int* r)
         z1 = z[0];
         z2 = z[1];
         z0 = r;
+        alloced = 1;
 
         XMEMCPY(a1->dp, &a->dp[48], sizeof(sp_int_digit) * 48);
         a1->used = 48;
@@ -12411,6 +12462,13 @@ static int _sp_mul_96(const sp_int* a, const sp_int* b, sp_int* r)
         r->used = 192;
     }
 
+    if (alloced) {
+        /* Zeroize the half products and sums. */
+        ForceZero(a1->dp, a1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(b1->dp, b1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z1->dp, z1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z2->dp, z2->size * (word32)sizeof(sp_int_digit));
+    }
     FREE_SP_INT_ARRAY(z, NULL);
     FREE_SP_INT_ARRAY(t, NULL);
     return err;
@@ -12650,9 +12708,11 @@ static int _sp_mulmod_tmp(const sp_int* a, const sp_int* b, const sp_int* m,
         /* Multiply and reduce. */
         if (err == MP_OKAY) {
             err = sp_mul(a, b, t);
-        }
-        if (err == MP_OKAY) {
-            err = sp_mod(t, m, r);
+            if (err == MP_OKAY) {
+                err = sp_mod(t, m, r);
+            }
+            /* Zeroize the unreduced product. */
+            sp_clear(t);
         }
 
         /* Dispose of an allocated SP int. */
@@ -15920,6 +15980,12 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
         r->dp[k * 2 - 1] = l;
         XMEMCPY(r->dp, t, (size_t)(((a->used + 1) / 2) * 2 + 1) *
             sizeof(sp_int_digit));
+    #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+        ForceZero(t, (word32)(((a->used + 1) / 2) * 2 + 1) *
+            (word32)sizeof(sp_int_digit));
+    #else
+        ForceZero(t, (word32)sizeof(t));
+    #endif
     }
 
     if (err == MP_OKAY) {
@@ -16027,6 +16093,7 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
         t[k] = (sp_int_digit)l;
         r->used = (sp_size_t)(k + 1);
         XMEMCPY(r->dp, t, r->used * sizeof(sp_int_digit));
+        ForceZero(t, (word32)r->used * (word32)sizeof(sp_int_digit));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -16139,6 +16206,7 @@ static int _sp_sqr_4(const sp_int* a, sp_int* r)
         r->dp[7] = (sp_int_digit)w[0];
 
         r->used = 8;
+        ForceZero(w, 10 * (word32)sizeof(sp_int_word));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -16198,6 +16266,7 @@ static int _sp_sqr_4(const sp_int* a, sp_int* r)
     r->dp[6] = l;
     r->dp[7] = h;
     XMEMCPY(r->dp, t, 4 * sizeof(sp_int_digit));
+    ForceZero(t, 4 * (word32)sizeof(sp_int_digit));
     r->used = 8;
 
     return MP_OKAY;
@@ -16292,6 +16361,7 @@ static int _sp_sqr_6(const sp_int* a, sp_int* r)
     r->dp[10] = l;
     r->dp[11] = h;
     XMEMCPY(r->dp, t, 6 * sizeof(sp_int_digit));
+    ForceZero(t, 6 * (word32)sizeof(sp_int_digit));
     r->used = 12;
 
     return MP_OKAY;
@@ -16421,6 +16491,7 @@ static int _sp_sqr_8(const sp_int* a, sp_int* r)
     r->dp[14] = l;
     r->dp[15] = h;
     XMEMCPY(r->dp, t, 8 * sizeof(sp_int_digit));
+    ForceZero(t, 8 * (word32)sizeof(sp_int_digit));
     r->used = 16;
 
     return MP_OKAY;
@@ -16632,6 +16703,7 @@ static int _sp_sqr_12(const sp_int* a, sp_int* r)
     r->dp[22] = l;
     r->dp[23] = h;
     XMEMCPY(r->dp, t, 12 * sizeof(sp_int_digit));
+    ForceZero(t, 12 * (word32)sizeof(sp_int_digit));
     r->used = 24;
 
     return MP_OKAY;
@@ -16958,6 +17030,7 @@ static int _sp_sqr_16(const sp_int* a, sp_int* r)
         r->dp[30] = l;
         r->dp[31] = h;
         XMEMCPY(r->dp, t, 16 * sizeof(sp_int_digit));
+        ForceZero(t, 16 * (word32)sizeof(sp_int_digit));
         r->used = 32;
     }
 
@@ -17530,6 +17603,7 @@ static int _sp_sqr_24(const sp_int* a, sp_int* r)
         r->dp[46] = l;
         r->dp[47] = h;
         XMEMCPY(r->dp, t, 24 * sizeof(sp_int_digit));
+        ForceZero(t, 24 * (word32)sizeof(sp_int_digit));
         r->used = 48;
     }
 
@@ -17554,6 +17628,7 @@ static int _sp_sqr_24(const sp_int* a, sp_int* r)
 static int _sp_sqr_32(const sp_int* a, sp_int* r)
 {
     int err = MP_OKAY;
+    int alloced = 0;
     unsigned int i;
     sp_int_digit l;
     sp_int_digit h;
@@ -17572,6 +17647,7 @@ static int _sp_sqr_32(const sp_int* a, sp_int* r)
         z1 = z[0];
         z2 = z[1];
         z0 = r;
+        alloced = 1;
 
         XMEMCPY(a1->dp, &a->dp[16], sizeof(sp_int_digit) * 16);
         a1->used = 16;
@@ -17671,6 +17747,12 @@ static int _sp_sqr_32(const sp_int* a, sp_int* r)
         r->used = 64;
     }
 
+    if (alloced) {
+        /* Zeroize the half products and sums. */
+        ForceZero(a1->dp, 16 * (word32)sizeof(sp_int_digit));
+        ForceZero(z1->dp, z1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z2->dp, z2->size * (word32)sizeof(sp_int_digit));
+    }
     FREE_SP_INT_ARRAY(z, NULL);
     FREE_SP_INT(a1, NULL);
     return err;
@@ -17691,6 +17773,7 @@ static int _sp_sqr_32(const sp_int* a, sp_int* r)
 static int _sp_sqr_48(const sp_int* a, sp_int* r)
 {
     int err = MP_OKAY;
+    int alloced = 0;
     unsigned int i;
     sp_int_digit l;
     sp_int_digit h;
@@ -17709,6 +17792,7 @@ static int _sp_sqr_48(const sp_int* a, sp_int* r)
         z1 = z[0];
         z2 = z[1];
         z0 = r;
+        alloced = 1;
 
         XMEMCPY(a1->dp, &a->dp[24], sizeof(sp_int_digit) * 24);
         a1->used = 24;
@@ -17808,6 +17892,12 @@ static int _sp_sqr_48(const sp_int* a, sp_int* r)
         r->used = 96;
     }
 
+    if (alloced) {
+        /* Zeroize the half products and sums. */
+        ForceZero(a1->dp, 24 * (word32)sizeof(sp_int_digit));
+        ForceZero(z1->dp, z1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z2->dp, z2->size * (word32)sizeof(sp_int_digit));
+    }
     FREE_SP_INT_ARRAY(z, NULL);
     FREE_SP_INT(a1, NULL);
     return err;
@@ -17828,6 +17918,7 @@ static int _sp_sqr_48(const sp_int* a, sp_int* r)
 static int _sp_sqr_64(const sp_int* a, sp_int* r)
 {
     int err = MP_OKAY;
+    int alloced = 0;
     unsigned int i;
     sp_int_digit l;
     sp_int_digit h;
@@ -17846,6 +17937,7 @@ static int _sp_sqr_64(const sp_int* a, sp_int* r)
         z1 = z[0];
         z2 = z[1];
         z0 = r;
+        alloced = 1;
 
         XMEMCPY(a1->dp, &a->dp[32], sizeof(sp_int_digit) * 32);
         a1->used = 32;
@@ -17945,6 +18037,12 @@ static int _sp_sqr_64(const sp_int* a, sp_int* r)
         r->used = 128;
     }
 
+    if (alloced) {
+        /* Zeroize the half products and sums. */
+        ForceZero(a1->dp, 32 * (word32)sizeof(sp_int_digit));
+        ForceZero(z1->dp, z1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z2->dp, z2->size * (word32)sizeof(sp_int_digit));
+    }
     FREE_SP_INT_ARRAY(z, NULL);
     FREE_SP_INT(a1, NULL);
     return err;
@@ -17965,6 +18063,7 @@ static int _sp_sqr_64(const sp_int* a, sp_int* r)
 static int _sp_sqr_96(const sp_int* a, sp_int* r)
 {
     int err = MP_OKAY;
+    int alloced = 0;
     unsigned int i;
     sp_int_digit l;
     sp_int_digit h;
@@ -17983,6 +18082,7 @@ static int _sp_sqr_96(const sp_int* a, sp_int* r)
         z1 = z[0];
         z2 = z[1];
         z0 = r;
+        alloced = 1;
 
         XMEMCPY(a1->dp, &a->dp[48], sizeof(sp_int_digit) * 48);
         a1->used = 48;
@@ -18082,6 +18182,12 @@ static int _sp_sqr_96(const sp_int* a, sp_int* r)
         r->used = 192;
     }
 
+    if (alloced) {
+        /* Zeroize the half products and sums. */
+        ForceZero(a1->dp, 48 * (word32)sizeof(sp_int_digit));
+        ForceZero(z1->dp, z1->size * (word32)sizeof(sp_int_digit));
+        ForceZero(z2->dp, z2->size * (word32)sizeof(sp_int_digit));
+    }
     FREE_SP_INT_ARRAY(z, NULL);
     FREE_SP_INT(a1, NULL);
     return err;
@@ -18305,9 +18411,11 @@ static int _sp_sqrmod(const sp_int* a, const sp_int* m, sp_int* r)
         /* Square and reduce. */
         if (err == MP_OKAY) {
             err = sp_sqr(a, t);
-        }
-        if (err == MP_OKAY) {
-            err = sp_mod(t, m, r);
+            if (err == MP_OKAY) {
+                err = sp_mod(t, m, r);
+            }
+            /* Zeroize the unreduced square. */
+            sp_clear(t);
         }
 
         /* Dispose of an allocated SP int. */
