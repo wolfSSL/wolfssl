@@ -3528,6 +3528,7 @@ void wolfSSL_local_FreeEchConfigs(WOLFSSL_EchConfig* configs, void* heap)
  * wolfSSL_CTX_load_static_memory after CTX creation, which means variables
  * allocated in InitSSL_Ctx were allocated from heap and should be free'd with
  * a NULL heap hint. */
+
 void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
 {
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
@@ -17463,6 +17464,7 @@ int CopyDecodedToX509(WOLFSSL_X509* x509, DecodedCert* dCert)
 #endif /* !IGNORE_NAME_CONSTRAINTS */
 
     x509->isCa = dCert->isCA;
+    x509->selfSigned = dCert->selfSigned;
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
     x509->basicConstCrit = dCert->extBasicConstCrit;
     x509->pathLength = dCert->pathLength;
@@ -17505,6 +17507,9 @@ int CopyDecodedToX509(WOLFSSL_X509* x509, DecodedCert* dCert)
         ret = copyRet;
     x509->keyUsageSet = dCert->extKeyUsageSet;
     x509->keyUsageCrit = dCert->extKeyUsageCrit;
+    /* Recorded whether or not the extension named a KeyPurposeId: an empty
+     * extendedKeyUsage permits nothing and must not read as absent. */
+    x509->extKeyUsageSet = dCert->extExtKeyUsageSet;
     if (dCert->extExtKeyUsageSrc != NULL && dCert->extExtKeyUsageSz > 0) {
         x509->extKeyUsageSrc = (byte*)XMALLOC(dCert->extExtKeyUsageSz,
                 x509->heap, DYNAMIC_TYPE_X509_EXT);
@@ -17522,6 +17527,7 @@ int CopyDecodedToX509(WOLFSSL_X509* x509, DecodedCert* dCert)
     }
     #ifndef IGNORE_NETSCAPE_CERT_TYPE
     x509->nsCertType = dCert->nsCertType;
+    x509->nsCertTypeSet = dCert->extNetscapeCertTypeSet;
     #endif
     #ifdef WOLFSSL_SEP
         x509->certPolicySet = dCert->extCertPolicySet;
@@ -34334,6 +34340,9 @@ const char* wolfSSL_ERR_reason_error_string(unsigned long e)
     case SSL_SHUTDOWN_ALREADY_DONE_E:
         return "Shutdown has already occurred";
 
+    case CLIENT_HELLO_CB_E:
+        return "ClientHello callback failed handshake";
+
     case TLS13_SECRET_CB_E:
         return "TLS1.3 Secret Callback Error";
 
@@ -45391,6 +45400,12 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
 #ifdef OLD_HELLO_ALLOWED
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_SERVER)
+    /* Defined below, after this function. */
+    static int DoClientHelloCb(WOLFSSL* ssl, const byte* exts, word16 extsSz);
+#endif
+
     /* process old style client hello, deprecate? */
     int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                               word32 inSz, word16 sz)
@@ -45563,6 +45578,19 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         *inOutIdx = idx;
 
         ssl->options.haveSessionId = 1;
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_SERVER)
+        /* An SSLv2 format ClientHello reaches the callback too, or a client
+         * could skip the application's policy by sending this format.  It
+         * carries no extensions, so the callback is given none. */
+        if (ssl->ctx->chCb != NULL) {
+            if ((ret = DoClientHelloCb(ssl, NULL, 0)) != 0) {
+                return ret;
+            }
+        }
+#endif
+
         /* DoClientHello uses same resume code */
         if (ssl->options.resuming) {  /* let's try */
             WOLFSSL_SESSION* session;
@@ -45893,6 +45921,36 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         ssl->version.minor = minor;
         ssl->options.tls1_3 = 0;
         return ResetSuitesForVersion(ssl);
+    }
+#endif
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_SERVER)
+    /* Hand the ClientHello to the application before its extensions are
+     * processed, so it can pick a context.  exts may be NULL, as extensions
+     * are optional in a TLS 1.2 ClientHello.  Returns 0 to carry on, or
+     * CLIENT_HELLO_CB_E after sending the alert the callback asked for. */
+    static int DoClientHelloCb(WOLFSSL* ssl, const byte* exts, word16 extsSz)
+    {
+        int ret = 0;
+        int chAlert = handshake_failure;
+
+        ssl->chExts = exts;
+        ssl->chExtsSz = extsSz;
+        ret = ssl->ctx->chCb(ssl, &chAlert, ssl->ctx->chCbArg);
+        ssl->chExts = NULL;
+        ssl->chExtsSz = 0;
+
+        if (ret != WOLFSSL_CLIENT_HELLO_SUCCESS) {
+            WOLFSSL_MSG("ClientHello callback failed handshake");
+            SendAlert(ssl, alert_fatal, chAlert);
+            ret = CLIENT_HELLO_CB_E;
+        }
+        else {
+            ret = 0;
+        }
+
+        return ret;
     }
 #endif
 
@@ -46471,6 +46529,18 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 }
 
 #ifdef HAVE_TLS_EXTENSIONS
+#if defined(OPENSSL_EXTRA) && !defined(NO_WOLFSSL_SERVER)
+                /* Here the extension block is length checked but none of it
+                 * applied, which is where OpenSSL calls the callback from.  It
+                 * has to precede TLSX_Parse() so an application that swaps the
+                 * context gets the SNI and ALPN decisions taken against it. */
+                if (ssl->ctx->chCb != NULL) {
+                    if ((ret = DoClientHelloCb(ssl, input + i,
+                            totalExtSz)) != 0) {
+                        goto out;
+                    }
+                }
+#endif
                 /* tls extensions */
                 if ((ret = TLSX_Parse(ssl, input + i, totalExtSz, client_hello,
                                                                 ssl->clSuites)))
@@ -46592,9 +46662,47 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif
                 *inOutIdx = i;
             }
-            else
+            else {
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_SERVER)
+                /* An SSLv3 ClientHello, whose extensions this code will not
+                 * parse, still has to reach the callback or a client could
+                 * skip the application's policy by offering that version.
+                 * The block is length checked here instead; this branch
+                 * ignores extensions rather than rejecting a malformed one, so
+                 * one that does not fit is reported as carrying none. */
+                if (ssl->ctx->chCb != NULL) {
+                    const byte* chExts = NULL;
+                    word16 chExtsSz = 0;
+
+                    if ((word32)(i - begin) + OPAQUE16_LEN <= helloSz) {
+                        ato16(&input[i], &chExtsSz);
+                        if ((word32)(i - begin) + OPAQUE16_LEN + chExtsSz <=
+                                helloSz) {
+                            chExts = input + i + OPAQUE16_LEN;
+                        }
+                        else {
+                            chExtsSz = 0;
+                        }
+                    }
+                    if ((ret = DoClientHelloCb(ssl, chExts, chExtsSz)) != 0) {
+                        goto out;
+                    }
+                }
+#endif
                 *inOutIdx = begin + helloSz; /* skip extensions */
+            }
         }
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_WOLFSSL_SERVER)
+        else if (ssl->ctx->chCb != NULL) {
+            /* Extensions are optional; the callback still runs without
+             * them, as in OpenSSL. */
+            if ((ret = DoClientHelloCb(ssl, NULL, 0)) != 0) {
+                goto out;
+            }
+        }
+#endif
 
 #ifdef HAVE_SECURE_RENEGOTIATION
         /* renegotiation_info MUST be present on a renegotiation (RFC 5746 3.7). */

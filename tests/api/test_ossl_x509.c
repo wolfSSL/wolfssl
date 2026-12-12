@@ -29,6 +29,8 @@
 #endif
 
 #include <wolfssl/ssl.h>
+#include <wolfssl/openssl/x509v3.h>
+#include <wolfssl/openssl/pem.h>
 #include <wolfssl/internal.h>
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_x509.h>
@@ -746,11 +748,21 @@ int test_wolfSSL_X509(void)
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, x509, NULL), SSL_SUCCESS);
     ExpectIntEQ(X509_verify_cert(ctx), SSL_SUCCESS);
 
-#ifndef NO_WOLFSSL_STUB
-    ExpectStrEQ(X509_get_default_cert_file_env(), "");
-    ExpectStrEQ(X509_get_default_cert_file(), "");
-    ExpectStrEQ(X509_get_default_cert_dir_env(), "");
+    /* The environment variable names wolfSSL_CTX_load_system_CA_certs()
+     * reads, which are the same names OpenSSL reports. */
+    ExpectStrEQ(X509_get_default_cert_file_env(), "SSL_CERT_FILE");
+    ExpectStrEQ(X509_get_default_cert_dir_env(), "SSL_CERT_DIR");
+#if defined(WOLFSSL_SYS_CA_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(_WIN32) && !defined(USE_WINDOWS_API) && !defined(__APPLE__)
+    /* First of the system CA directories wolfSSL would search. */
+    ExpectNotNull(X509_get_default_cert_dir());
+    ExpectIntGT(XSTRLEN(X509_get_default_cert_dir()), 0);
+#else
     ExpectStrEQ(X509_get_default_cert_dir(), "");
+#endif
+#ifndef NO_WOLFSSL_STUB
+    /* wolfSSL has no single compiled-in CA bundle path. */
+    ExpectStrEQ(X509_get_default_cert_file(), "");
 #endif
 
     ExpectNull(wolfSSL_X509_get_der(NULL, NULL));
@@ -2654,6 +2666,749 @@ int test_wolfSSL_X509_cmp(void)
     wolfSSL_X509_free(empty);
     wolfSSL_X509_free(cert2);
     wolfSSL_X509_free(cert1);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wolfSSL_X509_check_purpose(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM)
+    WOLFSSL_X509* serverOnly = NULL;
+    WOLFSSL_X509* both = NULL;
+    WOLFSSL_X509* ca = NULL;
+    WOLFSSL_X509* inter = NULL;
+    WOLFSSL_X509* anyEku = NULL;
+    WOLFSSL_X509* nsType = NULL;
+    WOLFSSL_X509* nsCaOnly = NULL;
+    WOLFSSL_X509* nsZeroMask = NULL;
+    WOLFSSL_X509* codeSign = NULL;
+    WOLFSSL_X509* tsa = NULL;
+    WOLFSSL_X509* tsaBadKu = NULL;
+    WOLFSSL_X509* tsaExtraEku = NULL;
+    WOLFSSL_X509* emptyEku = NULL;
+    WOLFSSL_X509* v1Root = NULL;
+    WOLFSSL_X509* v1Borrowed = NULL;
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    WOLFSSL_X509* nsSetZero = NULL;
+#endif
+#ifdef OPENSSL_ALL
+    WOLFSSL_X509* built = NULL;
+    WOLFSSL_X509_EXTENSION* ekuExt = NULL;
+    WOLFSSL_ASN1_OBJECT* ekuObj = NULL;
+    WOLFSSL_ASN1_STRING* ekuStr = NULL;
+#endif
+#ifdef HAVE_ECC
+    WOLFSSL_X509* v1SelfIssued = NULL;
+#endif
+
+    /* leaf-cert.pem: EKU serverAuth, keyUsage digitalSignature +
+     * keyEncipherment. */
+    ExpectNotNull(serverOnly = wolfSSL_X509_load_certificate_file(
+        "./certs/intermediate/untrusted_anchor/leaf-cert.pem",
+        WOLFSSL_FILETYPE_PEM));
+    /* server-cert.pem: serverAuth + clientAuth. */
+    ExpectNotNull(both = wolfSSL_X509_load_certificate_file(svrCertFile,
+        WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(caCertFile,
+        WOLFSSL_FILETYPE_PEM));
+    /* ca-int-cert.pem: keyUsage but no extendedKeyUsage. */
+    ExpectNotNull(inter = wolfSSL_X509_load_certificate_file(
+        "./certs/intermediate/ca-int-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* any-eku-cert.pem: extendedKeyUsage of anyExtendedKeyUsage. */
+    ExpectNotNull(anyEku = wolfSSL_X509_load_certificate_file(
+        "./certs/any-eku-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* ns-cert-type-cert.pem: netscape-cert-type SSL client, EKU both TLS
+     * roles. */
+    ExpectNotNull(nsType = wolfSSL_X509_load_certificate_file(
+        "./certs/ns-cert-type-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* ns-ca-only-cert.pem: a netscape-cert-type of SSL CA and nothing else,
+     * so only the type can say whether it is a CA. */
+    ExpectNotNull(nsCaOnly = wolfSSL_X509_load_certificate_file(
+        "./certs/ns-ca-only-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* ns-zero-mask-cert.pem: a present netscape-cert-type encoding no bits,
+     * so it permits nothing; its keyUsage would allow the leaf roles. */
+    ExpectNotNull(nsZeroMask = wolfSSL_X509_load_certificate_file(
+        "./certs/ns-zero-mask-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* code-sign-cert.pem: the one shape satisfying the code signing rule - a
+     * critical keyUsage of digitalSignature and an EKU of codeSigning. */
+    ExpectNotNull(codeSign = wolfSSL_X509_load_certificate_file(
+        "./certs/code-sign-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* tsa-cert.pem: the RFC 3161 2.3 shape - a critical EKU of timeStamping
+     * and a critical keyUsage of digitalSignature. */
+    ExpectNotNull(tsa = wolfSSL_X509_load_certificate_file(
+        "./certs/tsa-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* tsa-bad-ku-cert.pem: the same EKU, but keyUsage keyEncipherment. */
+    ExpectNotNull(tsaBadKu = wolfSSL_X509_load_certificate_file(
+        "./certs/tsa-bad-ku-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* tsa-extra-eku-cert.pem: timeStamping plus an unrecognized OID. */
+    ExpectNotNull(tsaExtraEku = wolfSSL_X509_load_certificate_file(
+        "./certs/tsa-extra-eku-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* empty-eku-cert.pem: a present extendedKeyUsage holding no
+     * KeyPurposeId, so it permits nothing. */
+    ExpectNotNull(emptyEku = wolfSSL_X509_load_certificate_file(
+        "./certs/empty-eku-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* v1-root-cert.pem: version 1, so no extensions, and self-signed - its
+     * RSA signature matches its own RSA key. */
+    ExpectNotNull(v1Root = wolfSSL_X509_load_certificate_file(
+        "./certs/v1-root-cert.pem", WOLFSSL_FILETYPE_PEM));
+    /* v1-borrowed-name-cert.pem: the same shape, key and signature
+     * algorithm, but signed by a different RSA key. */
+    ExpectNotNull(v1Borrowed = wolfSSL_X509_load_certificate_file(
+        "./certs/v1-borrowed-name-cert.pem", WOLFSSL_FILETYPE_PEM));
+#ifdef HAVE_ECC
+    /* v1-self-issued-cert.pem: self-issued only - an RSA key under an ECDSA
+     * signature, so it cannot have signed itself.  Parsing needs ECDSA. */
+    ExpectNotNull(v1SelfIssued = wolfSSL_X509_load_certificate_file(
+        "./certs/v1-self-issued-cert.pem", WOLFSSL_FILETYPE_PEM));
+#endif
+
+    /* How OpenVPN's --ns-cert-type check reads the answer; the old
+     * constant-0 macro made both 0, so it could never pass. */
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_SSL_SERVER, 0), 1);
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_SSL_CLIENT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(both, X509_PURPOSE_SSL_SERVER, 0), 1);
+    ExpectIntEQ(X509_check_purpose(both, X509_PURPOSE_SSL_CLIENT, 0), 1);
+
+    /* An absent extension constrains nothing: ca-cert.pem carries no
+     * keyUsage, so even CRL signing is allowed. */
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_CRL_SIGN, 0), 1);
+    /* leaf-cert.pem does carry keyUsage, and it has no cRLSign bit. */
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_CRL_SIGN, 0), 0);
+    /* Nor emailProtection in its extendedKeyUsage. */
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_SMIME_SIGN, 0), 0);
+
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_ANY, 0), 1);
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_OCSP_HELPER, 0),
+        1);
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_ANY, 0), 1);
+
+    /* The two extensions are checked independently, so a certificate can
+     * satisfy one requirement and fail the other.
+     *
+     * leaf-cert.pem: extendedKeyUsage serverAuth, keyUsage
+     *                digitalSignature + keyEncipherment
+     * ca-int-cert.pem: no extendedKeyUsage at all, keyUsage
+     *                  digitalSignature + keyCertSign + cRLSign
+     * ca-cert.pem: extendedKeyUsage serverAuth + clientAuth, no keyUsage */
+
+    /* Netscape's server role wants encipherment, which the leaf has. */
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_NS_SSL_SERVER, 0),
+        1);
+    /* The intermediate has no encipherment bit, though its absent EKU
+     * constrains nothing. */
+    ExpectIntEQ(X509_check_purpose(inter, X509_PURPOSE_NS_SSL_SERVER, 0), 0);
+    /* But its keyUsage does allow CRL signing, unlike the leaf's. */
+    ExpectIntEQ(X509_check_purpose(inter, X509_PURPOSE_CRL_SIGN, 0), 1);
+    /* With no EKU to object, the TLS roles come down to keyUsage. */
+    ExpectIntEQ(X509_check_purpose(inter, X509_PURPOSE_SSL_SERVER, 0), 1);
+    ExpectIntEQ(X509_check_purpose(inter, X509_PURPOSE_SSL_CLIENT, 0), 1);
+    /* With no extendedKeyUsage, S/MIME falls to keyUsage, which allows
+     * signing but not encipherment. */
+    ExpectIntEQ(X509_check_purpose(inter, X509_PURPOSE_SMIME_SIGN, 0), 1);
+    ExpectIntEQ(X509_check_purpose(inter, X509_PURPOSE_SMIME_ENCRYPT, 0), 0);
+    /* ca-cert.pem has no keyUsage, so only its extendedKeyUsage decides:
+     * both TLS roles pass, S/MIME does not. */
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_SSL_CLIENT, 0), 1);
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_SMIME_ENCRYPT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_NS_SSL_SERVER, 0), 1);
+
+    /* -1 asks only that the extensions be readable, as hostap and sssd call
+     * it; OpenSSL answers 1. */
+    ExpectIntEQ(X509_check_purpose(serverOnly, -1, 0), 1);
+    ExpectIntEQ(X509_check_purpose(ca, -1, -1), 1);
+
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_SSL_SERVER, 1), 1);
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_SSL_SERVER, 1), 0);
+
+    /* anyExtendedKeyUsage does not stand in for a specific role: OpenSSL's
+     * xku_reject() treats it as its own bit.  Verified against OpenSSL 3.5. */
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_SSL_SERVER, 0), 0);
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_SSL_CLIENT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_NS_SSL_SERVER, 0), 0);
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_SMIME_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_SMIME_ENCRYPT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_ANY, 0), 1);
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_OCSP_HELPER, 0), 1);
+    /* CRL signing consults only keyUsage, and there is no cRLSign bit. */
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_CRL_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_SSL_SERVER, 1), 0);
+    /* The OCSP helper role constrains no leaf, but a CA has to be valid -
+     * verified against OpenSSL 3.5. */
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_OCSP_HELPER, 1), 0);
+
+    /* With ca set the extendedKeyUsage is checked first, so a valid CA whose
+     * EKU excludes the role is still refused.  ca-cert names the TLS roles. */
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_SSL_SERVER, 1), 1);
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_SSL_CLIENT, 1), 1);
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_SMIME_SIGN, 1), 0);
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_SMIME_ENCRYPT, 1), 0);
+    /* Roles with no extendedKeyUsage of their own just need a valid CA. */
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_CRL_SIGN, 1), 1);
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_OCSP_HELPER, 1), 1);
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_TIMESTAMP_SIGN, 1), 1);
+    /* Any Purpose constrains nothing, for a CA as much as a leaf. */
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_ANY, 1), 1);
+
+    /* Code signing, every value taken from OpenSSL 3.5.  The leaf rule is
+     * the CA/Browser Forum baseline as OpenSSL applies it; none of these
+     * certificates name code signing, and a CA for the role is just a CA. */
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_CODE_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(ca, X509_PURPOSE_CODE_SIGN, 1), 1);
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_CODE_SIGN, 0), 0);
+    /* anyExtendedKeyUsage is explicitly disqualifying for this role. */
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_CODE_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_CODE_SIGN, 1), 0);
+
+    /* A certificate that does satisfy the code signing rule.  Every value
+     * here was taken from OpenSSL 3.5. */
+    ExpectIntEQ(X509_check_purpose(codeSign, X509_PURPOSE_CODE_SIGN, 0), 1);
+    /* It is not a CA, so it cannot be one for the role either. */
+    ExpectIntEQ(X509_check_purpose(codeSign, X509_PURPOSE_CODE_SIGN, 1), 0);
+    /* Its EKU names code signing alone, so other roles are refused. */
+    ExpectIntEQ(X509_check_purpose(codeSign, X509_PURPOSE_SSL_CLIENT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(codeSign, X509_PURPOSE_SSL_SERVER, 0), 0);
+    ExpectIntEQ(X509_check_purpose(codeSign, X509_PURPOSE_SMIME_SIGN, 0), 0);
+    /* Its keyUsage has no cRLSign bit. */
+    ExpectIntEQ(X509_check_purpose(codeSign, X509_PURPOSE_CRL_SIGN, 0), 0);
+    /* The roles that constrain nothing on a leaf still allow it. */
+    ExpectIntEQ(X509_check_purpose(codeSign, X509_PURPOSE_ANY, 0), 1);
+    ExpectIntEQ(X509_check_purpose(codeSign, X509_PURPOSE_OCSP_HELPER, 0), 1);
+
+    /* Timestamp signing.  RFC 3161 2.3 asks for a critical extendedKeyUsage
+     * of id-kp-timeStamping alone and a keyUsage, when present, allowing
+     * only signing uses - the checks Tsp_CheckSignerCert() makes.  Values
+     * from OpenSSL 3.5 except the one noted below. */
+    ExpectIntEQ(X509_check_purpose(tsa, X509_PURPOSE_TIMESTAMP_SIGN, 0), 1);
+    /* Its EKU names timeStamping alone, so other roles are refused. */
+    ExpectIntEQ(X509_check_purpose(tsa, X509_PURPOSE_SSL_SERVER, 0), 0);
+    ExpectIntEQ(X509_check_purpose(tsa, X509_PURPOSE_SSL_CLIENT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(tsa, X509_PURPOSE_SMIME_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(tsa, X509_PURPOSE_CODE_SIGN, 0), 0);
+    /* A keyUsage of digitalSignature alone has no cRLSign bit. */
+    ExpectIntEQ(X509_check_purpose(tsa, X509_PURPOSE_CRL_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(tsa, X509_PURPOSE_ANY, 0), 1);
+    ExpectIntEQ(X509_check_purpose(tsa, X509_PURPOSE_OCSP_HELPER, 0), 1);
+    /* It is CA:FALSE, so it cannot be a CA for the role either. */
+    ExpectIntEQ(X509_check_purpose(tsa, X509_PURPOSE_TIMESTAMP_SIGN, 1), 0);
+
+    /* keyEncipherment is not a signing use, so the right EKU is not
+     * enough. */
+    ExpectIntEQ(X509_check_purpose(tsaBadKu, X509_PURPOSE_TIMESTAMP_SIGN, 0),
+        0);
+
+    /* timeStamping plus an unrecognized OID is more than RFC 3161 allows.
+     * The one value OpenSSL 3.5 answers differently - it reports 1, comparing
+     * only the bits it knows, where the KeyPurposeId count refuses it here as
+     * it does in Tsp_CheckSignerCert(). */
+    ExpectIntEQ(X509_check_purpose(tsaExtraEku, X509_PURPOSE_TIMESTAMP_SIGN,
+        0), 0);
+    ExpectIntEQ(X509_check_purpose(tsaExtraEku, X509_PURPOSE_ANY, 0), 1);
+
+    /* anyExtendedKeyUsage is neither critical nor timeStamping only. */
+    ExpectIntEQ(X509_check_purpose(anyEku, X509_PURPOSE_TIMESTAMP_SIGN, 0), 0);
+
+    /* A present extendedKeyUsage holding no KeyPurposeId permits nothing and
+     * has to be told from an absent one.  RFC 5280 4.2.1.12 gives it a
+     * SIZE (1..MAX), so the encoding is illegal, but reading it as absent
+     * would accept the signing roles on keyUsage alone.  From OpenSSL 3.5. */
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_SSL_CLIENT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_SSL_SERVER, 0), 0);
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_SMIME_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_NS_SSL_SERVER, 0),
+        0);
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_SMIME_ENCRYPT, 0),
+        0);
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_CODE_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_TIMESTAMP_SIGN, 0),
+        0);
+    /* CRL signing consults only keyUsage, and digitalSignature alone has no
+     * cRLSign bit. */
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_CRL_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_ANY, 0), 1);
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_OCSP_HELPER, 0), 1);
+    /* It is CA:FALSE, so it is not a CA for any role. */
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_SSL_SERVER, 1), 0);
+    ExpectIntEQ(X509_check_purpose(emptyEku, X509_PURPOSE_ANY, 1), 1);
+
+    /* Only a netscape type says this is a CA.  OpenSSL reports how it
+     * decided rather than a plain 1.  Values from OpenSSL 3.5. */
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    /* The type named the SSL CA role, so the TLS roles accept it. */
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_SSL_CLIENT, 1), 1);
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_SSL_SERVER, 1), 1);
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_NS_SSL_SERVER, 1),
+        1);
+    /* It did not name the S/MIME CA role, so those are refused. */
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_SMIME_SIGN, 1), 0);
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_SMIME_ENCRYPT, 1),
+        0);
+    /* The roles that just need a CA get the value saying how it was
+     * decided. */
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_CRL_SIGN, 1), 5);
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_OCSP_HELPER, 1), 5);
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_TIMESTAMP_SIGN, 1),
+        5);
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_ANY, 1), 1);
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_CODE_SIGN, 1), 5);
+
+    /* A present netscape type naming nothing refuses every purpose that
+     * consults it, as OpenSSL's ns_reject() does; an absent one would have
+     * allowed these. */
+    ExpectIntEQ(X509_check_purpose(nsZeroMask, X509_PURPOSE_SSL_CLIENT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(nsZeroMask, X509_PURPOSE_SSL_SERVER, 0), 0);
+    ExpectIntEQ(X509_check_purpose(nsZeroMask, X509_PURPOSE_NS_SSL_SERVER, 0),
+        0);
+    ExpectIntEQ(X509_check_purpose(nsZeroMask, X509_PURPOSE_SMIME_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(nsZeroMask, X509_PURPOSE_SMIME_ENCRYPT, 0),
+        0);
+    ExpectIntEQ(X509_check_purpose(nsZeroMask, X509_PURPOSE_ANY, 0), 1);
+    /* As a leaf the netscape type decides, and it names no leaf role. */
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_SSL_CLIENT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_SSL_SERVER, 0), 0);
+    ExpectIntEQ(X509_check_purpose(nsCaOnly, X509_PURPOSE_CRL_SIGN, 0), 1);
+#endif
+
+    /* Consulted after the key usages, which here allow both TLS roles, so
+     * the type alone separates them: it names the client role. */
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    ExpectIntEQ(X509_check_purpose(nsType, X509_PURPOSE_SSL_CLIENT, 0), 1);
+    ExpectIntEQ(X509_check_purpose(nsType, X509_PURPOSE_SSL_SERVER, 0), 0);
+    ExpectIntEQ(X509_check_purpose(nsType, X509_PURPOSE_NS_SSL_SERVER, 0), 0);
+    /* OpenSSL accepts an SSL client type for S/MIME, for certificates that
+     * set only that bit. */
+    ExpectIntEQ(X509_check_purpose(nsType, X509_PURPOSE_SMIME_SIGN, 0), 0);
+    /* CRL signing consults no netscape type, and there is no cRLSign bit. */
+    ExpectIntEQ(X509_check_purpose(nsType, X509_PURPOSE_CRL_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(nsType, X509_PURPOSE_ANY, 0), 1);
+#endif
+
+    /* Version 1 certificates, every value taken from OpenSSL 3.5.  OpenSSL
+     * takes one for a CA root when it has no basicConstraints and looks
+     * self-signed - matching names and a signature algorithm that goes with
+     * the key, without verifying the signature - and reports that it decided
+     * so rather than a plain 1.  wolfSSL answers from the self-signature the
+     * parse checked, so it is stricter.  As leaves, with no keyUsage or
+     * extendedKeyUsage, these are indistinguishable. */
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_SSL_CLIENT, 0), 1);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_CRL_SIGN, 0), 1);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_ANY, 0), 1);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_TIMESTAMP_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_CODE_SIGN, 0), 0);
+#ifdef HAVE_ECC
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_SSL_CLIENT, 0),
+        1);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_CRL_SIGN, 0), 1);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_ANY, 0), 1);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued,
+        X509_PURPOSE_TIMESTAMP_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_CODE_SIGN, 0),
+        0);
+#endif
+
+    /* As a CA the self-signed one is a version 1 root; the TLS roles report
+     * a plain 1, as no extendedKeyUsage limits them. */
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_SSL_CLIENT, 1), 1);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_SSL_SERVER, 1), 1);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_NS_SSL_SERVER, 1), 1);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_SMIME_SIGN, 1), 3);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_SMIME_ENCRYPT, 1), 3);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_CRL_SIGN, 1), 3);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_OCSP_HELPER, 1), 3);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_TIMESTAMP_SIGN, 1), 3);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_CODE_SIGN, 1), 3);
+    ExpectIntEQ(X509_check_purpose(v1Root, X509_PURPOSE_ANY, 1), 1);
+
+#ifdef HAVE_ECC
+    /* The self-issued one is not: its ECDSA signature could not have come
+     * from its own RSA key, and nothing else says it is a CA. */
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_SSL_CLIENT, 1),
+        0);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_SSL_SERVER, 1),
+        0);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued,
+        X509_PURPOSE_NS_SSL_SERVER, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_SMIME_SIGN, 1),
+        0);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued,
+        X509_PURPOSE_SMIME_ENCRYPT, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_CRL_SIGN, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_OCSP_HELPER, 1),
+        0);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued,
+        X509_PURPOSE_TIMESTAMP_SIGN, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_CODE_SIGN, 1),
+        0);
+    /* Any Purpose constrains nothing, so it accepts it as it accepts
+     * anything. */
+    ExpectIntEQ(X509_check_purpose(v1SelfIssued, X509_PURPOSE_ANY, 1), 1);
+#endif
+
+    /* Nor is the borrowed-name one, which is where wolfSSL is deliberately
+     * stricter: its names match and its signature algorithm goes with its
+     * key, all OpenSSL's check_ca() asks, so OpenSSL 3.5 answers 3 for it
+     * just as for v1-root-cert.pem and sets EXFLAG_SS on both.  Here the
+     * signature came from another key.  As a leaf it is indistinguishable
+     * from the other two. */
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_SSL_CLIENT, 0), 1);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_ANY, 0), 1);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_CODE_SIGN, 0), 0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_SSL_CLIENT, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_SSL_SERVER, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed,
+        X509_PURPOSE_NS_SSL_SERVER, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_SMIME_SIGN, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed,
+        X509_PURPOSE_SMIME_ENCRYPT, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_CRL_SIGN, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_OCSP_HELPER, 1),
+        0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed,
+        X509_PURPOSE_TIMESTAMP_SIGN, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_CODE_SIGN, 1), 0);
+    ExpectIntEQ(X509_check_purpose(v1Borrowed, X509_PURPOSE_ANY, 1), 1);
+
+    /* A NULL certificate is an error; an unknown purpose is a refusal, as
+     * OpenSSL answers and as a caller testing for truth needs. */
+    ExpectIntEQ(X509_check_purpose(NULL, X509_PURPOSE_SSL_SERVER, 0), -1);
+    /* An extendedKeyUsage of serverAuth does not name timeStamping. */
+    ExpectIntEQ(X509_check_purpose(serverOnly, X509_PURPOSE_TIMESTAMP_SIGN,
+        0), 0);
+    ExpectIntEQ(X509_check_purpose(serverOnly, 999, 0), 0);
+
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    /* A zero Netscape certificate type mask is an absent extension, not one
+     * permitting nothing: the encoder writes none for a zero value. */
+    ExpectNotNull(nsSetZero = wolfSSL_X509_new());
+    ExpectIntEQ(wolfSSL_X509_set_ns_cert_type(nsSetZero, 0), 1);
+    ExpectIntEQ(X509_check_purpose(nsSetZero, X509_PURPOSE_SSL_CLIENT, 0), 1);
+    /* A mask that does name roles still refuses the ones it leaves out. */
+    ExpectIntEQ(wolfSSL_X509_set_ns_cert_type(nsSetZero, WC_NS_SSL_SERVER), 1);
+    ExpectIntEQ(X509_check_purpose(nsSetZero, X509_PURPOSE_SSL_CLIENT, 0), 0);
+    ExpectIntEQ(X509_check_purpose(nsSetZero, X509_PURPOSE_SSL_SERVER, 0), 1);
+#endif /* !IGNORE_NETSCAPE_CERT_TYPE */
+
+#ifdef OPENSSL_ALL
+    /* An extendedKeyUsage set through X509_add_ext() arrives as a bitmask
+     * with no KeyPurposeId list, so the count that rules out a second purpose
+     * comes from the bits.  Left at zero, this could never be a signer. */
+    {
+        /* id-ce-extKeyUsage, then an OCTET STRING holding the one byte mask. */
+        const byte ekuObjData[] = { 0x06, 0x03, 0x55, 0x1d, 0x25 };
+        const byte tsEkuData[] = { 0x04, 0x01, EXTKEYUSE_TIMESTAMP };
+        const byte* p;
+
+        ExpectNotNull(built = wolfSSL_X509_new());
+        p = ekuObjData;
+        ExpectNotNull(ekuObj = wolfSSL_d2i_ASN1_OBJECT(NULL, &p,
+            (long)sizeof(ekuObjData)));
+        if (ekuObj != NULL) {
+            ekuObj->type = WC_NID_ext_key_usage;
+        }
+        p = tsEkuData;
+        ExpectNotNull(ekuStr = wolfSSL_d2i_ASN1_OCTET_STRING(NULL, &p,
+            (long)sizeof(tsEkuData)));
+        ExpectNotNull(ekuExt = wolfSSL_X509_EXTENSION_new());
+        ExpectIntEQ(wolfSSL_X509_EXTENSION_set_object(ekuExt, ekuObj), 1);
+        ExpectIntEQ(wolfSSL_X509_EXTENSION_set_data(ekuExt, ekuStr), 1);
+        ExpectIntEQ(wolfSSL_X509_EXTENSION_set_critical(ekuExt, 1), 1);
+        ExpectIntEQ(wolfSSL_X509_add_ext(built, ekuExt, -1), 1);
+
+        /* Present even though it arrived as a bitmask with no KeyPurposeId
+         * list, which is all the presence readers used to look at. */
+        ExpectIntEQ(wolfSSL_X509_ext_isSet_by_NID(built,
+            WC_NID_ext_key_usage), 1);
+        ExpectIntEQ((int)(X509_get_extension_flags(built) & EXFLAG_XKUSAGE),
+            EXFLAG_XKUSAGE);
+
+        /* RFC 3161 2.3 is satisfied: critical, timeStamping, and nothing
+         * else. */
+        ExpectIntEQ(X509_check_purpose(built, X509_PURPOSE_TIMESTAMP_SIGN, 0),
+            1);
+        /* The same extension names no other purpose. */
+        ExpectIntEQ(X509_check_purpose(built, X509_PURPOSE_SSL_SERVER, 0), 0);
+        ExpectIntEQ(X509_check_purpose(built, X509_PURPOSE_SSL_CLIENT, 0), 0);
+    }
+#endif
+
+    wolfSSL_X509_free(serverOnly);
+    wolfSSL_X509_free(both);
+    wolfSSL_X509_free(ca);
+    wolfSSL_X509_free(inter);
+    wolfSSL_X509_free(anyEku);
+    wolfSSL_X509_free(nsType);
+    wolfSSL_X509_free(nsCaOnly);
+    wolfSSL_X509_free(nsZeroMask);
+    wolfSSL_X509_free(codeSign);
+    wolfSSL_X509_free(tsa);
+    wolfSSL_X509_free(tsaBadKu);
+    wolfSSL_X509_free(tsaExtraEku);
+    wolfSSL_X509_free(emptyEku);
+    wolfSSL_X509_free(v1Root);
+    wolfSSL_X509_free(v1Borrowed);
+#ifndef IGNORE_NETSCAPE_CERT_TYPE
+    wolfSSL_X509_free(nsSetZero);
+#endif
+#ifdef OPENSSL_ALL
+    wolfSSL_X509_free(built);
+    wolfSSL_X509_EXTENSION_free(ekuExt);
+    wolfSSL_ASN1_OBJECT_free(ekuObj);
+    wolfSSL_ASN1_STRING_free(ekuStr);
+#endif
+#ifdef HAVE_ECC
+    wolfSSL_X509_free(v1SelfIssued);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wolfSSL_CTX_set0_tmp_dh_pkey(void)
+{
+    EXPECT_DECLS;
+#if (defined(OPENSSL_ALL) || defined(WOLFSSL_QT) || \
+     defined(WOLFSSL_OPENSSH)) && \
+    !defined(NO_DH) && defined(WOLFSSL_DH_EXTRA) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_BIO) && !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_BIO* bio = NULL;
+    WOLFSSL_DH* dh = NULL;
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+
+    ExpectNotNull(bio = wolfSSL_BIO_new_file(dhParamFile, "rb"));
+    ExpectNotNull(dh = wolfSSL_PEM_read_bio_DHparams(bio, NULL, NULL, NULL));
+    wolfSSL_BIO_free(bio);
+    bio = NULL;
+
+    ExpectNotNull(pkey = wolfSSL_EVP_PKEY_new());
+    ExpectIntEQ(wolfSSL_EVP_PKEY_assign(pkey, WC_EVP_PKEY_DH, dh), 1);
+    if (EXPECT_SUCCESS()) {
+        /* the key owns dh now */
+        dh = NULL;
+    }
+
+    /* The context takes ownership of the key on success, so the test must
+     * not free it afterwards. */
+    ExpectIntEQ(wolfSSL_CTX_set0_tmp_dh_pkey(ctx, pkey), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS()) {
+        pkey = NULL;
+    }
+
+    /* Bad arguments leave ownership with the caller. */
+    ExpectIntEQ(wolfSSL_CTX_set0_tmp_dh_pkey(NULL, NULL), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_CTX_set0_tmp_dh_pkey(ctx, NULL), WOLFSSL_FAILURE);
+
+    /* A key that holds no DH parameters is refused, and stays the
+     * caller's. */
+    {
+        WOLFSSL_EVP_PKEY* empty = NULL;
+        ExpectNotNull(empty = wolfSSL_EVP_PKEY_new());
+        ExpectIntEQ(wolfSSL_CTX_set0_tmp_dh_pkey(ctx, empty),
+            WOLFSSL_FAILURE);
+        wolfSSL_EVP_PKEY_free(empty);
+    }
+
+    wolfSSL_EVP_PKEY_free(pkey);
+    wolfSSL_DH_free(dh);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM)
+static int get1PeerCertClientCb(WOLFSSL* ssl)
+{
+    /* Called after the handshake, so the peer certificate is available. */
+    X509* first = NULL;
+    X509* second = NULL;
+    WOLFSSL_X509_NAME* name = NULL;
+    int ok = TEST_FAIL;
+
+    first = SSL_get1_peer_certificate(ssl);
+    if (first == NULL) {
+        return TEST_FAIL;
+    }
+
+    /* A get1: each call hands the caller its own reference to release.
+     * Whether it is a fresh object or another reference is an implementation
+     * detail, so only the contents are compared, never the pointers. */
+    second = SSL_get1_peer_certificate(ssl);
+    if (second != NULL) {
+        name = wolfSSL_X509_get_subject_name(first);
+        if (name != NULL &&
+                wolfSSL_X509_NAME_cmp(name,
+                    wolfSSL_X509_get_subject_name(second)) == 0) {
+            ok = TEST_SUCCESS;
+        }
+    }
+
+    /* Both have to be released. */
+    X509_free(first);
+    X509_free(second);
+
+    return ok;
+}
+#endif
+
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM)
+/* The server side asks for the client's certificate, which only arrives when
+ * client authentication was requested. */
+static int get1PeerCertServerCtxCb(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    return TEST_SUCCESS;
+}
+
+static int get1PeerCertServerCb(WOLFSSL* ssl)
+{
+    X509* cert = SSL_get1_peer_certificate(ssl);
+
+    if (cert == NULL) {
+        return TEST_FAIL;
+    }
+    /* Owned by the caller here too. */
+    X509_free(cert);
+
+    return TEST_SUCCESS;
+}
+#endif
+
+/* SSL_get1_peer_certificate is the OpenSSL 3.0 spelling of
+ * SSL_get_peer_certificate; both hand the caller a certificate to free. */
+int test_wolfSSL_SSL_get1_peer_certificate(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    test_ssl_cbf client_cb;
+    test_ssl_cbf server_cb;
+
+    XMEMSET(&client_cb, 0, sizeof(client_cb));
+    XMEMSET(&server_cb, 0, sizeof(server_cb));
+    client_cb.on_result = get1PeerCertClientCb;
+    ExpectIntEQ(test_wolfSSL_client_server_nofail_memio(&client_cb,
+        &server_cb, NULL), TEST_SUCCESS);
+
+    /* The other direction: a server reading the client's certificate. */
+    XMEMSET(&client_cb, 0, sizeof(client_cb));
+    XMEMSET(&server_cb, 0, sizeof(server_cb));
+    server_cb.ctx_ready = get1PeerCertServerCtxCb;
+    server_cb.on_result = get1PeerCertServerCb;
+    ExpectIntEQ(test_wolfSSL_client_server_nofail_memio(&client_cb,
+        &server_cb, NULL), TEST_SUCCESS);
+
+    /* Before a handshake there is no peer certificate to hand back. */
+    {
+        WOLFSSL_CTX* ctx = NULL;
+        WOLFSSL* ssl = NULL;
+
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        ExpectNull(SSL_get1_peer_certificate(ssl));
+        ExpectNull(SSL_get1_peer_certificate(NULL));
+        wolfSSL_free(ssl);
+        wolfSSL_CTX_free(ctx);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if (defined(OPENSSL_ALL) || defined(WOLFSSL_QT) || \
+     defined(WOLFSSL_OPENSSH)) && \
+    !defined(NO_DH) && defined(WOLFSSL_DH_EXTRA) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_BIO) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_AES) && defined(WOLFSSL_AES_128)
+/* Hand the server its DH parameters through an EVP_PKEY, then insist on a
+ * DHE suite so the handshake can only succeed if those parameters were
+ * actually installed. */
+static int set0DhPkeyServerCb(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL_BIO* bio = NULL;
+    WOLFSSL_DH* dh = NULL;
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+    int ret = TEST_FAIL;
+
+    bio = wolfSSL_BIO_new_file(dhParamFile, "rb");
+    if (bio == NULL) {
+        return TEST_FAIL;
+    }
+    dh = wolfSSL_PEM_read_bio_DHparams(bio, NULL, NULL, NULL);
+    wolfSSL_BIO_free(bio);
+    if (dh == NULL) {
+        return TEST_FAIL;
+    }
+
+    pkey = wolfSSL_EVP_PKEY_new();
+    if (pkey == NULL) {
+        wolfSSL_DH_free(dh);
+        return TEST_FAIL;
+    }
+    if (wolfSSL_EVP_PKEY_assign(pkey, WC_EVP_PKEY_DH, dh) != 1) {
+        wolfSSL_DH_free(dh);
+        wolfSSL_EVP_PKEY_free(pkey);
+        return TEST_FAIL;
+    }
+    /* the key owns dh now */
+
+    if (wolfSSL_CTX_set0_tmp_dh_pkey(ctx, pkey) == WOLFSSL_SUCCESS) {
+        /* the ctx owns pkey now */
+        ret = TEST_SUCCESS;
+    }
+    else {
+        wolfSSL_EVP_PKEY_free(pkey);
+    }
+
+    if (ret == TEST_SUCCESS) {
+        if (wolfSSL_CTX_set_cipher_list(ctx, "DHE-RSA-AES128-SHA") !=
+                WOLFSSL_SUCCESS) {
+            ret = TEST_FAIL;
+        }
+    }
+
+    return ret;
+}
+
+static int set0DhPkeyClientCb(WOLFSSL_CTX* ctx)
+{
+    if (wolfSSL_CTX_set_cipher_list(ctx, "DHE-RSA-AES128-SHA") !=
+            WOLFSSL_SUCCESS) {
+        return TEST_FAIL;
+    }
+    return TEST_SUCCESS;
+}
+#endif
+
+/* The parameters handed over by SSL_CTX_set0_tmp_dh_pkey are the ones the
+ * server actually uses, not merely stored. */
+int test_wolfSSL_CTX_set0_tmp_dh_pkey_handshake(void)
+{
+    EXPECT_DECLS;
+#if (defined(OPENSSL_ALL) || defined(WOLFSSL_QT) || \
+     defined(WOLFSSL_OPENSSH)) && \
+    !defined(NO_DH) && defined(WOLFSSL_DH_EXTRA) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_BIO) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_AES) && defined(WOLFSSL_AES_128)
+    test_ssl_cbf client_cb;
+    test_ssl_cbf server_cb;
+
+    XMEMSET(&client_cb, 0, sizeof(client_cb));
+    XMEMSET(&server_cb, 0, sizeof(server_cb));
+    client_cb.method = wolfTLSv1_2_client_method;
+    server_cb.method = wolfTLSv1_2_server_method;
+    client_cb.ctx_ready = set0DhPkeyClientCb;
+    server_cb.ctx_ready = set0DhPkeyServerCb;
+
+    /* Only a DHE suite is offered, so a handshake proves the server had
+     * usable DH parameters. */
+    ExpectIntEQ(test_wolfSSL_client_server_nofail_memio(&client_cb,
+        &server_cb, NULL), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }

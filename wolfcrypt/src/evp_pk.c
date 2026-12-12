@@ -77,6 +77,9 @@ static int d2i_make_pkey(WOLFSSL_EVP_PKEY** out, const unsigned char* mem,
         pkey->type = WC_EVP_PKEY_NONE;
         pkey->pkcs8HeaderSz = 0;
         pkey->save_type = 0;
+        /* What follows is an encoding, not raw key bytes, whatever this object
+         * held before. */
+        pkey->isRaw = 0;
     #ifdef HAVE_ECC
         pkey->pkey_curve = 0;
     #endif
@@ -327,15 +330,13 @@ static int d2iTryEd25519Key(WOLFSSL_EVP_PKEY** out, const unsigned char* mem,
     }
 
 #ifdef HAVE_ED25519_MAKE_KEY
-    /* A PKCS#8 v1 PrivateKeyInfo carries only the private seed, so the
-     * decoded key has no public part.  Derive it (deterministic from the
-     * seed; wc_ed25519_make_public also stores it in the key) so the
-     * resulting EVP_PKEY is complete and callers can later export/embed the
-     * public key.  Best-effort: on failure the key is left private-only. */
+    /* A PKCS#8 v1 PrivateKeyInfo carries only the seed, so derive the public
+     * part into the key's own buffer - the released FIPS modules fill only
+     * the buffer passed in, yet mark the key as holding a public key.
+     * Best-effort: on failure the key is left private-only. */
     if (priv && !edKey->pubKeySet) {
-        byte pub[ED25519_PUB_KEY_SIZE];
-
-        if (wc_ed25519_make_public(edKey, pub, sizeof(pub)) != 0) {
+        if (wc_ed25519_make_public(edKey, edKey->p, ED25519_PUB_KEY_SIZE)
+                != 0) {
             WOLFSSL_MSG("wc_ed25519_make_public failed; "
                         "EVP_PKEY has no public part");
         }
@@ -431,6 +432,224 @@ static int d2iTryEd448Key(WOLFSSL_EVP_PKEY** out, const unsigned char* mem,
     return ret;
 }
 #endif /* HAVE_ED448 */
+
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_IMPORT)
+/**
+ * Try to make an X25519 EVP PKEY from data.
+ *
+ * @param [in, out] out    On in, an EVP PKEY or NULL.
+ *                         On out, an EVP PKEY or NULL.
+ * @param [in]      mem    Memory containing key data.
+ * @param [in]      memSz  Size of key data in bytes.
+ * @param [in]      priv   1 means private key, 0 means public key.
+ * @param [in]      prePopulated  1 means *out already holds the input bytes
+ *                         so the d2i_make_pkey allocate/copy is skipped.
+ * @return  1 on success.
+ * @return  0 when input was recognized as this key type but object
+ *            creation/import failed.
+ * @return  WOLFSSL_FATAL_ERROR when input is not this key type.
+ */
+static int d2iTryX25519Key(WOLFSSL_EVP_PKEY** out, const unsigned char* mem,
+    long memSz, int priv, int prePopulated)
+{
+    curve25519_key* cKey = NULL;
+    word32 keyIdx = 0;
+    int isCurveKey;
+    int ret = 1;
+    void* heap = NULL;
+
+    if (*out != NULL) {
+        heap = (*out)->heap;
+    }
+
+    cKey = (curve25519_key*)XMALLOC(sizeof(curve25519_key), heap,
+        DYNAMIC_TYPE_CURVE25519);
+    if (cKey == NULL) {
+        return 0;
+    }
+    if (wc_curve25519_init_ex(cKey, heap, INVALID_DEVID) != 0) {
+        XFREE(cKey, heap, DYNAMIC_TYPE_CURVE25519);
+        return 0;
+    }
+
+    /* Decode data as an X25519 key in DER form (SubjectPublicKeyInfo for
+     * public keys, PKCS#8 PrivateKeyInfo for private keys).  Imported here
+     * rather than by wc_Curve25519PrivateKeyDecode(), which takes the scalar
+     * big-endian, where RFC 8410 carries the little-endian value of RFC 7748.
+     * The decode hands back where the key sits, which an RFC 5958 v2 key's
+     * length does not give away. */
+    if (priv) {
+        const byte* privKey = NULL;
+        const byte* pubKey = NULL;
+        word32 privKeyLen = 0;
+        word32 pubKeyLen = 0;
+        /* Matched against the algorithm OID by the decode below, which
+         * fails when the data is another key type. */
+        int keyType = X25519k;
+
+        /* Required even though only the private key is wanted: a v2
+         * OneAsymmetricKey carries a public key the decode must report. */
+        isCurveKey = (DecodeAsymKey_Assign(mem, &keyIdx, (word32)memSz, NULL,
+            NULL, &privKey, &privKeyLen, &pubKey, &pubKeyLen, &keyType) == 0);
+        if (isCurveKey) {
+            isCurveKey = (wc_curve25519_import_private_ex(privKey, privKeyLen,
+                cKey, EC25519_LITTLE_ENDIAN) == 0);
+        }
+    }
+    else {
+        const byte* pubKey = NULL;
+        word32 pubKeyLen = 0;
+        /* Matched against the algorithm OID by the decode below, which
+         * fails when the data is another key type. */
+        int keyType = X25519k;
+
+        isCurveKey = (DecodeAsymKeyPublic_Assign(mem, &keyIdx, (word32)memSz,
+            &pubKey, &pubKeyLen, &keyType) == 0);
+        if (isCurveKey) {
+            isCurveKey = (wc_curve25519_import_public_ex(pubKey, pubKeyLen,
+                cKey, EC25519_LITTLE_ENDIAN) == 0);
+        }
+        if (isCurveKey) {
+            /* Cache the whole SubjectPublicKeyInfo, taking the length from
+             * the slice handed back: the two ASN backends leave the index in
+             * different places. */
+            keyIdx = (word32)(pubKey - mem) + pubKeyLen;
+        }
+    }
+
+    if (!isCurveKey) {
+        wc_curve25519_free(cKey);
+        XFREE(cKey, heap, DYNAMIC_TYPE_CURVE25519);
+        return WOLFSSL_FATAL_ERROR;
+    }
+
+    /* Copy the consumed DER into pkey->pkey.ptr, unless the caller
+     * pre-filled the EVP PKEY with the input bytes (d2i_evp_pkey()). */
+    if (!prePopulated) {
+        ret = d2i_make_pkey(out, mem, keyIdx, priv, WC_EVP_PKEY_X25519);
+    }
+    if (ret == 1) {
+        (*out)->ownCurve25519 = 1;
+        (*out)->curve25519 = cKey;
+    #ifdef WOLFSSL_CURVE25519_BLINDING
+        /* As the raw key constructor does: without an RNG the blinded code
+         * cannot derive a public key or a shared secret. */
+        (void)wc_curve25519_set_rng(cKey, &(*out)->rng);
+    #endif
+    }
+    else {
+        wc_curve25519_free(cKey);
+        XFREE(cKey, heap, DYNAMIC_TYPE_CURVE25519);
+    }
+
+    return ret;
+}
+#endif /* HAVE_CURVE25519 && HAVE_CURVE25519_KEY_IMPORT */
+
+#if defined(HAVE_CURVE448) && defined(HAVE_CURVE448_KEY_IMPORT)
+/**
+ * Try to make an X448 EVP PKEY from data.
+ *
+ * @param [in, out] out    On in, an EVP PKEY or NULL.
+ *                         On out, an EVP PKEY or NULL.
+ * @param [in]      mem    Memory containing key data.
+ * @param [in]      memSz  Size of key data in bytes.
+ * @param [in]      priv   1 means private key, 0 means public key.
+ * @param [in]      prePopulated  1 means *out already holds the input bytes
+ *                         so the d2i_make_pkey allocate/copy is skipped.
+ * @return  1 on success.
+ * @return  0 when input was recognized as this key type but object
+ *            creation/import failed.
+ * @return  WOLFSSL_FATAL_ERROR when input is not this key type.
+ */
+static int d2iTryX448Key(WOLFSSL_EVP_PKEY** out, const unsigned char* mem,
+    long memSz, int priv, int prePopulated)
+{
+    curve448_key* cKey = NULL;
+    word32 keyIdx = 0;
+    int isCurveKey;
+    int ret = 1;
+    void* heap = NULL;
+
+    if (*out != NULL) {
+        heap = (*out)->heap;
+    }
+
+    cKey = (curve448_key*)XMALLOC(sizeof(curve448_key), heap,
+        DYNAMIC_TYPE_CURVE448);
+    if (cKey == NULL) {
+        return 0;
+    }
+    if (wc_curve448_init(cKey) != 0) {
+        XFREE(cKey, heap, DYNAMIC_TYPE_CURVE448);
+        return 0;
+    }
+
+    /* Decode data as an X448 key in DER form (SubjectPublicKeyInfo for public
+     * keys, PKCS#8 PrivateKeyInfo for private keys).  Imported with an
+     * explicit endianness, as RFC 8410 carries the little-endian value of
+     * RFC 7748.  The decode hands back where the key sits, which an RFC 5958
+     * v2 key's length does not give away. */
+    if (priv) {
+        const byte* privKey = NULL;
+        const byte* pubKey = NULL;
+        word32 privKeyLen = 0;
+        word32 pubKeyLen = 0;
+        /* Matched against the algorithm OID by the decode below, which
+         * fails when the data is another key type. */
+        int keyType = X448k;
+
+        /* Required even though only the private key is wanted: a v2
+         * OneAsymmetricKey carries a public key the decode must report. */
+        isCurveKey = (DecodeAsymKey_Assign(mem, &keyIdx, (word32)memSz, NULL,
+            NULL, &privKey, &privKeyLen, &pubKey, &pubKeyLen, &keyType) == 0);
+        if (isCurveKey) {
+            isCurveKey = (wc_curve448_import_private_ex(privKey, privKeyLen,
+                cKey, EC448_LITTLE_ENDIAN) == 0);
+        }
+    }
+    else {
+        const byte* pubKey = NULL;
+        word32 pubKeyLen = 0;
+        /* Matched against the algorithm OID by the decode below, which
+         * fails when the data is another key type. */
+        int keyType = X448k;
+
+        isCurveKey = (DecodeAsymKeyPublic_Assign(mem, &keyIdx, (word32)memSz,
+            &pubKey, &pubKeyLen, &keyType) == 0);
+        if (isCurveKey) {
+            isCurveKey = (wc_curve448_import_public_ex(pubKey, pubKeyLen,
+                cKey, EC448_LITTLE_ENDIAN) == 0);
+        }
+        if (isCurveKey) {
+            /* Cache the whole SubjectPublicKeyInfo, taking the length from
+             * the slice handed back: the two ASN backends leave the index in
+             * different places. */
+            keyIdx = (word32)(pubKey - mem) + pubKeyLen;
+        }
+    }
+
+    if (!isCurveKey) {
+        wc_curve448_free(cKey);
+        XFREE(cKey, heap, DYNAMIC_TYPE_CURVE448);
+        return WOLFSSL_FATAL_ERROR;
+    }
+
+    if (!prePopulated) {
+        ret = d2i_make_pkey(out, mem, keyIdx, priv, WC_EVP_PKEY_X448);
+    }
+    if (ret == 1) {
+        (*out)->ownCurve448 = 1;
+        (*out)->curve448 = cKey;
+    }
+    else {
+        wc_curve448_free(cKey);
+        XFREE(cKey, heap, DYNAMIC_TYPE_CURVE448);
+    }
+
+    return ret;
+}
+#endif /* HAVE_CURVE448 && HAVE_CURVE448_KEY_IMPORT */
 
 /* Create a new EVP_PKEY from raw Ed25519 or Ed448 key material.
  *
@@ -587,6 +806,358 @@ WOLFSSL_EVP_PKEY* wolfSSL_EVP_PKEY_new_raw_public_key(int type,
     return pkey;
 }
 
+/* Raw key forms exist only for the curves below; without any of them the
+ * getters have nothing to report. */
+#if (defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_EXPORT)) || \
+    (defined(HAVE_ED448) && defined(HAVE_ED448_KEY_EXPORT)) || \
+    (defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_EXPORT)) || \
+    (defined(HAVE_CURVE448) && defined(HAVE_CURVE448_KEY_EXPORT))
+    #define WOLFSSL_EVP_HAVE_RAW_KEYS
+#endif
+
+#ifdef WOLFSSL_EVP_HAVE_RAW_KEYS
+/* Copy a raw key out to the caller's buffer, honouring OpenSSL's
+ * query-then-fetch protocol.
+ *
+ * With out NULL, *outLen receives the size needed; otherwise it is the buffer
+ * size on entry and the size written on exit.
+ *
+ * Returns 1 on success, 0 when the buffer is too small.
+ */
+static int wolfssl_evp_pkey_raw_out(const byte* raw, word32 rawLen,
+    unsigned char* out, size_t* outLen)
+{
+    if (out == NULL) {
+        *outLen = (size_t)rawLen;
+        return 1;
+    }
+    if (*outLen < (size_t)rawLen) {
+        WOLFSSL_MSG("buffer too small for raw key");
+        *outLen = (size_t)rawLen;
+        return 0;
+    }
+    XMEMCPY(out, raw, rawLen);
+    *outLen = (size_t)rawLen;
+    return 1;
+}
+#endif /* WOLFSSL_EVP_HAVE_RAW_KEYS */
+
+#ifdef WOLFSSL_EVP_HAVE_RAW_KEYS
+/* Decide whether pkey->pkey.ptr holds the raw key rather than a DER encoding,
+ * which the two raw constructors record in isRaw.  It matters because
+ * wolfCrypt clamps an X25519/X448 scalar on import.
+ */
+static int wolfssl_evp_pkey_raw_cached(const WOLFSSL_EVP_PKEY* pkey)
+{
+    return pkey->isRaw && (pkey->pkey.ptr != NULL) && (pkey->pkey_sz > 0);
+}
+
+#if (defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_EXPORT) && \
+     defined(HAVE_CURVE25519_KEY_IMPORT)) || \
+    (defined(HAVE_CURVE448) && defined(HAVE_CURVE448_KEY_EXPORT) && \
+     defined(HAVE_CURVE448_KEY_IMPORT))
+/* Copy the private scalar out of the cached encoding of a decoded key.
+ *
+ * Exporting the key gives the clamped scalar where OpenSSL reports the one
+ * stored, so take it from the encoding, whose cached length is the whole DER
+ * and so is not covered by wolfssl_evp_pkey_raw_cached().
+ *
+ * @param [in]  pkey     Key holding the cached encoding.
+ * @param [in]  keyType  Expected key type, X25519k or X448k.
+ * @param [out] out      Buffer for the scalar, rawLen bytes.
+ * @param [in]  rawLen   Scalar length for the curve.
+ * @return  1 when the scalar was copied out, 0 when it was not available.
+ */
+static int wolfssl_evp_pkey_orig_scalar(const WOLFSSL_EVP_PKEY* pkey,
+    int keyType, byte* out, word32 rawLen)
+{
+    const byte* privKey = NULL;
+    const byte* pubKey = NULL;
+    word32 privKeyLen = 0;
+    word32 pubKeyLen = 0;
+    word32 idx = 0;
+    int type = keyType;
+
+    if ((pkey->pkey.ptr == NULL) || (pkey->pkey_sz <= 0)) {
+        return 0;
+    }
+    if (DecodeAsymKey_Assign((const byte*)pkey->pkey.ptr, &idx,
+            (word32)pkey->pkey_sz, NULL, NULL, &privKey, &privKeyLen,
+            &pubKey, &pubKeyLen, &type) != 0) {
+        return 0;
+    }
+    if ((privKey == NULL) || (privKeyLen != rawLen)) {
+        return 0;
+    }
+
+    XMEMCPY(out, privKey, rawLen);
+    return 1;
+}
+#endif
+#endif /* WOLFSSL_EVP_HAVE_RAW_KEYS */
+
+int wolfSSL_EVP_PKEY_get_raw_private_key(const WOLFSSL_EVP_PKEY* pkey,
+    unsigned char* priv, size_t* len)
+{
+#ifdef WOLFSSL_EVP_HAVE_RAW_KEYS
+    int ret = 0;
+    byte buf[128];
+    word32 bufLen = (word32)sizeof(buf);
+#endif
+
+    WOLFSSL_ENTER("wolfSSL_EVP_PKEY_get_raw_private_key");
+
+    if (pkey == NULL || len == NULL) {
+        return 0;
+    }
+
+#ifndef WOLFSSL_EVP_HAVE_RAW_KEYS
+    (void)priv;
+    WOLFSSL_MSG("build has no key type with a raw form");
+    return 0;
+#else
+
+    switch (pkey->type) {
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_EXPORT)
+        case WC_EVP_PKEY_ED25519:
+            if (pkey->ed25519 == NULL) {
+                break;
+            }
+            /* The released FIPS modules copy the private key buffer without
+             * checking that it holds a key, so a key built from a public key
+             * alone would answer with zeros. */
+            if (!pkey->ed25519->privKeySet) {
+                WOLFSSL_MSG("ed25519 key has no private key to report");
+                break;
+            }
+            if (wolfssl_evp_pkey_raw_cached(pkey)) {
+                ret = wolfssl_evp_pkey_raw_out((const byte*)pkey->pkey.ptr,
+                    (word32)pkey->pkey_sz, priv, len);
+                break;
+            }
+            if (wc_ed25519_export_private_only(pkey->ed25519, buf, &bufLen)
+                    != 0) {
+                WOLFSSL_MSG("wc_ed25519_export_private_only failed");
+                break;
+            }
+            ret = wolfssl_evp_pkey_raw_out(buf, bufLen, priv, len);
+            break;
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_EXPORT)
+        case WC_EVP_PKEY_ED448:
+            if (pkey->ed448 == NULL) {
+                break;
+            }
+            /* As for Ed25519 above: the released FIPS modules do not check
+             * that the key has a private part before copying it out. */
+            if (!pkey->ed448->privKeySet) {
+                WOLFSSL_MSG("ed448 key has no private key to report");
+                break;
+            }
+            if (wolfssl_evp_pkey_raw_cached(pkey)) {
+                ret = wolfssl_evp_pkey_raw_out((const byte*)pkey->pkey.ptr,
+                    (word32)pkey->pkey_sz, priv, len);
+                break;
+            }
+            if (wc_ed448_export_private_only(pkey->ed448, buf, &bufLen) != 0) {
+                WOLFSSL_MSG("wc_ed448_export_private_only failed");
+                break;
+            }
+            ret = wolfssl_evp_pkey_raw_out(buf, bufLen, priv, len);
+            break;
+#endif
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_EXPORT)
+        case WC_EVP_PKEY_X25519:
+            if (pkey->curve25519 == NULL) {
+                break;
+            }
+            /* The cached path skips the export, and
+             * wolfSSL_EVP_PKEY_new_raw_public_key() caches a raw encoding
+             * holding no private key. */
+            if (!pkey->curve25519->privSet) {
+                WOLFSSL_MSG("x25519 key has no private key to report");
+                break;
+            }
+            if (wolfssl_evp_pkey_raw_cached(pkey)) {
+                ret = wolfssl_evp_pkey_raw_out((const byte*)pkey->pkey.ptr,
+                    (word32)pkey->pkey_sz, priv, len);
+                break;
+            }
+            /* Raw X25519 keys are little-endian (RFC 7748). */
+            if (wc_curve25519_export_private_raw_ex(pkey->curve25519, buf,
+                    &bufLen, EC25519_LITTLE_ENDIAN) != 0) {
+                WOLFSSL_MSG("wc_curve25519_export_private_raw_ex failed");
+                break;
+            }
+        #ifdef HAVE_CURVE25519_KEY_IMPORT
+            /* The export above clamped the scalar; prefer the bytes the key
+             * was decoded from, which is what OpenSSL reports. */
+            (void)wolfssl_evp_pkey_orig_scalar(pkey, X25519k, buf, bufLen);
+        #endif
+            ret = wolfssl_evp_pkey_raw_out(buf, bufLen, priv, len);
+            break;
+#endif
+#if defined(HAVE_CURVE448) && defined(HAVE_CURVE448_KEY_EXPORT)
+        case WC_EVP_PKEY_X448:
+            if (pkey->curve448 == NULL) {
+                break;
+            }
+            /* As for X25519 above: a key imported from a raw public key has
+             * a cached raw encoding but no private part. */
+            if (!pkey->curve448->privSet) {
+                WOLFSSL_MSG("x448 key has no private key to report");
+                break;
+            }
+            if (wolfssl_evp_pkey_raw_cached(pkey)) {
+                ret = wolfssl_evp_pkey_raw_out((const byte*)pkey->pkey.ptr,
+                    (word32)pkey->pkey_sz, priv, len);
+                break;
+            }
+            if (wc_curve448_export_private_raw_ex(pkey->curve448, buf, &bufLen,
+                    EC448_LITTLE_ENDIAN) != 0) {
+                WOLFSSL_MSG("wc_curve448_export_private_raw_ex failed");
+                break;
+            }
+        #ifdef HAVE_CURVE448_KEY_IMPORT
+            /* The export above clamped the scalar; prefer the bytes the key
+             * was decoded from, which is what OpenSSL reports. */
+            (void)wolfssl_evp_pkey_orig_scalar(pkey, X448k, buf, bufLen);
+        #endif
+            ret = wolfssl_evp_pkey_raw_out(buf, bufLen, priv, len);
+            break;
+#endif
+        default:
+            WOLFSSL_MSG("key type has no raw private form");
+            break;
+    }
+
+    ForceZero(buf, sizeof(buf));
+
+    return ret;
+#endif /* WOLFSSL_EVP_HAVE_RAW_KEYS */
+}
+
+/* Get the raw public key of a key type that has one, from the cached raw
+ * encoding when there is one and from the key object otherwise.
+ *
+ * Returns 1 on success, 0 otherwise.
+ */
+int wolfSSL_EVP_PKEY_get_raw_public_key(const WOLFSSL_EVP_PKEY* pkey,
+    unsigned char* pub, size_t* len)
+{
+#ifdef WOLFSSL_EVP_HAVE_RAW_KEYS
+    int ret = 0;
+    byte buf[128];
+    word32 bufLen = (word32)sizeof(buf);
+#endif
+
+    WOLFSSL_ENTER("wolfSSL_EVP_PKEY_get_raw_public_key");
+
+    if (pkey == NULL || len == NULL) {
+        return 0;
+    }
+
+#ifndef WOLFSSL_EVP_HAVE_RAW_KEYS
+    (void)pub;
+    WOLFSSL_MSG("build has no key type with a raw form");
+    return 0;
+#else
+
+    switch (pkey->type) {
+#if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_EXPORT)
+        case WC_EVP_PKEY_ED25519:
+            if (pkey->ed25519 == NULL) {
+                break;
+            }
+    #ifdef HAVE_ED25519_MAKE_KEY
+            /* Derive into the key's own buffer rather than scratch: the
+             * released FIPS modules fill only the buffer passed in. */
+            if (pkey->ed25519->privKeySet && (!pkey->ed25519->pubKeySet)) {
+                if (wc_ed25519_make_public(pkey->ed25519, pkey->ed25519->p,
+                        ED25519_PUB_KEY_SIZE) != 0) {
+                    WOLFSSL_MSG("wc_ed25519_make_public failed");
+                    break;
+                }
+            }
+    #endif
+            /* The released FIPS modules copy the public key buffer without
+             * checking that it holds a key, and a build without
+             * HAVE_ED25519_MAKE_KEY can still hold a private only key. */
+            if (!pkey->ed25519->pubKeySet) {
+                WOLFSSL_MSG("ed25519 key has no public key to report");
+                break;
+            }
+            bufLen = (word32)sizeof(buf);
+            if (wc_ed25519_export_public(pkey->ed25519, buf, &bufLen) != 0) {
+                WOLFSSL_MSG("wc_ed25519_export_public failed");
+                break;
+            }
+            ret = wolfssl_evp_pkey_raw_out(buf, bufLen, pub, len);
+            break;
+#endif
+#if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_EXPORT)
+        case WC_EVP_PKEY_ED448:
+            if (pkey->ed448 == NULL) {
+                break;
+            }
+            /* Derive into the key's own buffer rather than scratch: the
+             * released FIPS modules fill only the buffer passed in. */
+            if (pkey->ed448->privKeySet && (!pkey->ed448->pubKeySet)) {
+                if (wc_ed448_make_public(pkey->ed448, pkey->ed448->p,
+                        ED448_PUB_KEY_SIZE) != 0) {
+                    WOLFSSL_MSG("wc_ed448_make_public failed");
+                    break;
+                }
+            }
+            /* As for Ed25519 above: the released FIPS modules do not check
+             * that the key has a public part before copying it out. */
+            if (!pkey->ed448->pubKeySet) {
+                WOLFSSL_MSG("ed448 key has no public key to report");
+                break;
+            }
+            bufLen = (word32)sizeof(buf);
+            if (wc_ed448_export_public(pkey->ed448, buf, &bufLen) != 0) {
+                WOLFSSL_MSG("wc_ed448_export_public failed");
+                break;
+            }
+            ret = wolfssl_evp_pkey_raw_out(buf, bufLen, pub, len);
+            break;
+#endif
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_EXPORT)
+        case WC_EVP_PKEY_X25519:
+            if (pkey->curve25519 == NULL) {
+                break;
+            }
+            if (wc_curve25519_export_public_ex(pkey->curve25519, buf, &bufLen,
+                    EC25519_LITTLE_ENDIAN) != 0) {
+                WOLFSSL_MSG("wc_curve25519_export_public_ex failed");
+                break;
+            }
+            ret = wolfssl_evp_pkey_raw_out(buf, bufLen, pub, len);
+            break;
+#endif
+#if defined(HAVE_CURVE448) && defined(HAVE_CURVE448_KEY_EXPORT)
+        case WC_EVP_PKEY_X448:
+            if (pkey->curve448 == NULL) {
+                break;
+            }
+            if (wc_curve448_export_public_ex(pkey->curve448, buf, &bufLen,
+                    EC448_LITTLE_ENDIAN) != 0) {
+                WOLFSSL_MSG("wc_curve448_export_public_ex failed");
+                break;
+            }
+            ret = wolfssl_evp_pkey_raw_out(buf, bufLen, pub, len);
+            break;
+#endif
+        default:
+            WOLFSSL_MSG("key type has no raw public form");
+            break;
+    }
+
+    return ret;
+#endif /* WOLFSSL_EVP_HAVE_RAW_KEYS */
+}
+
 /* Private-key counterpart to wolfSSL_EVP_PKEY_new_raw_public_key. The raw
  * input is the 32-byte seed (Ed25519) or 57-byte seed (Ed448).
  */
@@ -622,9 +1193,6 @@ WOLFSSL_EVP_PKEY* wolfSSL_EVP_PKEY_new_raw_private_key(int type,
     #if defined(HAVE_ED25519) && defined(HAVE_ED25519_KEY_IMPORT)
         case WC_EVP_PKEY_ED25519: {
             ed25519_key* edKey;
-        #ifdef HAVE_ED25519_MAKE_KEY
-            byte edPub[ED25519_PUB_KEY_SIZE];
-        #endif
             if (len != ED25519_KEY_SIZE) {
                 break;
             }
@@ -638,11 +1206,11 @@ WOLFSSL_EVP_PKEY* wolfSSL_EVP_PKEY_new_raw_private_key(int type,
                 break;
             }
         #ifdef HAVE_ED25519_MAKE_KEY
-            /* The raw input is the seed alone, so the imported key has no
-             * public half.  Derive it (wc_ed25519_make_public stores it in the
-             * key) so a key built this way is interchangeable with one decoded
-             * from PKCS#8: i2d_PUBKEY, EVP_PKEY_cmp and signing all need it. */
-            if (wc_ed25519_make_public(edKey, edPub, sizeof(edPub)) != 0) {
+            /* The raw input is the seed alone, so derive the public half
+             * into the key's own buffer, which the released FIPS modules do
+             * not fill: i2d_PUBKEY, EVP_PKEY_cmp and signing all need it. */
+            if (wc_ed25519_make_public(edKey, edKey->p, ED25519_PUB_KEY_SIZE)
+                    != 0) {
                 wolfSSL_ED25519_free(edKey);
                 break;
             }
@@ -1474,6 +2042,18 @@ static WOLFSSL_EVP_PKEY* d2i_evp_pkey_try(WOLFSSL_EVP_PKEY** out,
     }
     else
 #endif /* HAVE_ED448 && HAVE_ED448_KEY_IMPORT */
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_IMPORT)
+    if (d2iTryX25519Key(&pkey, *in, inSz, priv, 0) >= 0) {
+        found = 1;
+    }
+    else
+#endif /* HAVE_CURVE25519 && HAVE_CURVE25519_KEY_IMPORT */
+#if defined(HAVE_CURVE448) && defined(HAVE_CURVE448_KEY_IMPORT)
+    if (d2iTryX448Key(&pkey, *in, inSz, priv, 0) >= 0) {
+        found = 1;
+    }
+    else
+#endif /* HAVE_CURVE448 && HAVE_CURVE448_KEY_IMPORT */
 #ifdef HAVE_FALCON
     if (d2iTryFalconKey(&pkey, *in, inSz, priv) >= 0) {
         found = 1;
@@ -1719,6 +2299,12 @@ static WOLFSSL_EVP_PKEY* d2i_evp_pkey(int type, WOLFSSL_EVP_PKEY** out,
             #ifdef HAVE_ED448
                 || (type == WC_EVP_PKEY_ED448 && algId != ED448k)
             #endif
+            #ifdef HAVE_CURVE25519
+                || (type == WC_EVP_PKEY_X25519 && algId != X25519k)
+            #endif
+            #ifdef HAVE_CURVE448
+                || (type == WC_EVP_PKEY_X448 && algId != X448k)
+            #endif
             #ifdef WOLFSSL_HAVE_MLDSA
                 || (type == WC_EVP_PKEY_DILITHIUM &&
                     algId != ML_DSA_44k && algId != ML_DSA_65k &&
@@ -1852,13 +2438,31 @@ static WOLFSSL_EVP_PKEY* d2i_evp_pkey(int type, WOLFSSL_EVP_PKEY** out,
 #endif /* HAVE_ED25519 */
 #if defined(HAVE_ED448) && defined(HAVE_ED448_KEY_IMPORT)
         case WC_EVP_PKEY_ED448:
-            /* See WC_EVP_PKEY_ED25519 case above. */
+            /* local already holds the input bytes: prePopulated=1. */
             if (d2iTryEd448Key(&local, p, local->pkey_sz, priv, 1) != 1) {
                 wolfSSL_EVP_PKEY_free(local);
                 return NULL;
             }
             break;
 #endif /* HAVE_ED448 */
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_IMPORT)
+        case WC_EVP_PKEY_X25519:
+            /* local already holds the input bytes: prePopulated=1. */
+            if (d2iTryX25519Key(&local, p, local->pkey_sz, priv, 1) != 1) {
+                wolfSSL_EVP_PKEY_free(local);
+                return NULL;
+            }
+            break;
+#endif /* HAVE_CURVE25519 && HAVE_CURVE25519_KEY_IMPORT */
+#if defined(HAVE_CURVE448) && defined(HAVE_CURVE448_KEY_IMPORT)
+        case WC_EVP_PKEY_X448:
+            /* local already holds the input bytes: prePopulated=1. */
+            if (d2iTryX448Key(&local, p, local->pkey_sz, priv, 1) != 1) {
+                wolfSSL_EVP_PKEY_free(local);
+                return NULL;
+            }
+            break;
+#endif /* HAVE_CURVE448 && HAVE_CURVE448_KEY_IMPORT */
 #if defined(WOLFSSL_HAVE_MLDSA)
         case WC_EVP_PKEY_DILITHIUM:
             /* local already holds the input bytes: prePopulated=1. */

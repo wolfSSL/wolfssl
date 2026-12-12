@@ -3400,6 +3400,68 @@ int wolfSSL_CTX_load_verify_locations(WOLFSSL_CTX* ctx, const char* file,
     return WS_RETURN_CODE(ret, 0);
 }
 
+#ifdef OPENSSL_EXTRA
+/* Load CA certificates from a file: the file half of
+ * wolfSSL_CTX_load_verify_locations(), as OpenSSL split it in 1.1.1.
+ *
+ * @param [in, out] ctx   SSL/TLS context.
+ * @param [in]      file  Name of file containing PEM CA certificates.
+ * @return  1 on success.
+ * @return  0 on failure.
+ */
+int wolfSSL_CTX_load_verify_file(WOLFSSL_CTX* ctx, const char* file)
+{
+    WOLFSSL_ENTER("wolfSSL_CTX_load_verify_file");
+
+    /* The compat variant tolerates a bad certificate in the file, as OpenSSL
+     * does.  WS_RC() so a loader error code does not reach a caller writing
+     * if (!SSL_CTX_load_verify_file()) as a non-zero success. */
+    return WS_RC(wolfSSL_CTX_load_verify_locations_compat(ctx, file, NULL));
+}
+
+#ifndef NO_WOLFSSL_DIR
+/* Load CA certificates from every file in a directory: the directory half of
+ * wolfSSL_CTX_load_verify_locations(), as OpenSSL split it in 1.1.1.
+ *
+ * @param [in, out] ctx   SSL/TLS context.
+ * @param [in]      path  Directory containing PEM CA certificate files.
+ * @return  1 on success.
+ * @return  0 on failure.
+ */
+int wolfSSL_CTX_load_verify_dir(WOLFSSL_CTX* ctx, const char* path)
+{
+    int ret;
+
+    WOLFSSL_ENTER("wolfSSL_CTX_load_verify_dir");
+
+    if ((ctx == NULL) || (path == NULL)) {
+        return WOLFSSL_FAILURE;
+    }
+
+    /* Tolerate certificates that cannot be used, as
+     * wolfSSL_CTX_load_verify_locations_compat() does, but call the loader
+     * directly: that wrapper reduces everything to 1 or 0, which cannot tell
+     * an empty directory from an unreadable one. */
+    ret = wolfSSL_CTX_load_verify_locations_ex(ctx, NULL, path,
+        WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS | WOLFSSL_LOAD_FLAG_IGNORE_ERR);
+
+    /* OpenSSL registers the directory rather than reading it, so a missing,
+     * empty or unreadable one still reports success and callers such as
+     * mosquitto's capath handling treat a 0 as fatal.  "Nothing loaded" and
+     * BAD_PATH_ERROR therefore pass.  Anything else is a resource failure
+     * where no certificate can be loaded, and reporting success would leave
+     * the caller trusting an empty store. */
+    if ((ret != 1) && (ret != 0) &&
+            (ret != WC_NO_ERR_TRACE(BAD_PATH_ERROR))) {
+        WOLFSSL_MSG("CA directory load failed");
+        return WOLFSSL_FAILURE;
+    }
+
+    return WOLFSSL_SUCCESS;
+}
+#endif /* !NO_WOLFSSL_DIR */
+#endif /* OPENSSL_EXTRA */
+
 /* Load a file and/or files in path, with OpenSSL-compatible semantics.
  *
  * No c_rehash.
@@ -6388,6 +6450,47 @@ long wolfSSL_CTX_set_tmp_dh(WOLFSSL_CTX* ctx, WOLFSSL_DH* dh)
     }
     return ret;
 }
+
+/* Guarded to match wolfSSL_EVP_PKEY_get0_DH(), which this wraps. */
+#if (defined(OPENSSL_ALL) || defined(WOLFSSL_QT) || \
+     defined(WOLFSSL_OPENSSH)) && \
+    !defined(NO_DH) && defined(WOLFSSL_DH_EXTRA) && !defined(NO_FILESYSTEM)
+/* Set the Diffie-Hellman parameters to use, from an EVP_PKEY.
+ *
+ * Per the "set0" contract the context takes ownership of dhpkey on success
+ * and the caller keeps it on failure, as in OpenSSL.
+ *
+ * Returns WOLFSSL_SUCCESS on success, WOLFSSL_FAILURE otherwise.
+ */
+int wolfSSL_CTX_set0_tmp_dh_pkey(WOLFSSL_CTX* ctx, WOLFSSL_EVP_PKEY* dhpkey)
+{
+    WOLFSSL_DH* dh;
+
+    WOLFSSL_ENTER("wolfSSL_CTX_set0_tmp_dh_pkey");
+
+    if (ctx == NULL || dhpkey == NULL) {
+        return WOLFSSL_FAILURE;
+    }
+
+    /* Borrowed from the key, so it must not be freed here. */
+    dh = wolfSSL_EVP_PKEY_get0_DH(dhpkey);
+    if (dh == NULL) {
+        WOLFSSL_MSG("EVP_PKEY does not hold DH parameters");
+        return WOLFSSL_FAILURE;
+    }
+
+    if (wolfSSL_CTX_set_tmp_dh(ctx, dh) != WOLFSSL_SUCCESS) {
+        return WOLFSSL_FAILURE;
+    }
+
+    /* wolfSSL_CTX_set_tmp_dh() copied the parameters, so the ownership just
+     * taken is discharged by freeing the key. */
+    wolfSSL_EVP_PKEY_free(dhpkey);
+
+    return WOLFSSL_SUCCESS;
+}
+#endif /* (OPENSSL_ALL || WOLFSSL_QT || WOLFSSL_OPENSSH) && !NO_DH &&
+        * WOLFSSL_DH_EXTRA && !NO_FILESYSTEM */
 
 #endif /* OPENSSL_EXTRA */
 
