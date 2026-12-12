@@ -740,6 +740,15 @@
     #define FIPS_NO_WRAPPERS
 #endif
 
+/* SSP taint tracking: the key objects carry a fipsTainted member with
+ * WC_FIPS_TAINT_* provenance/exposure cause bits (types.h) in all FIPS
+ * v7.0.0+ module pairings; the service layer attests actual use with
+ * WC_HAVE_FIPS_TAINT (fips.h). */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    !defined(WC_FIPS_HAVE_TAINT_TRACKING)
+    #define WC_FIPS_HAVE_TAINT_TRACKING
+#endif
+
 /* FIPS <v7.1 excludes RNG extras. */
 #if defined(HAVE_FIPS) && FIPS_VERSION3_LT(7,1,0) && \
     (defined(WC_RNG_EXTRAS) || \

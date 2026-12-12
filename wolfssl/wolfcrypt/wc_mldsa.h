@@ -823,6 +823,9 @@ struct wc_MlDsaKey {
     byte h[MLDSA_VERIFY_BLOCK_SZ];
 #endif /* WOLFSSL_MLDSA_VERIFY_NO_MALLOC &&
         * WOLFSSL_MLDSA_VERIFY_SMALL_MEM */
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    word32 fipsTainted; /* WC_FIPS_TAINT_* cause bits (types.h) */
+#endif
 };
 
 #ifndef WC_MLDSAKEY_TYPE_DEFINED
