@@ -2755,6 +2755,32 @@ static int wc_PKCS7_GetSignSize(wc_PKCS7* pkcs7)
     return ret;
 }
 
+#ifdef HAVE_ECC
+/* Lengths that hold an ECDSA signature: OCTET STRING, SignerInfo, SignerInfos,
+ * SignedData, [0] and ContentInfo. A longer one can add a byte to each. */
+#define WC_PKCS7_SIG_LEN_FIELDS 6
+
+/* Bytes a size query adds for a signer whose signature is made again, of any
+ * length up to the largest for its key, when the data is encoded. */
+static word32 wc_PKCS7_SigSizeSlack(wc_PKCS7* pkcs7, word32 sigSz)
+{
+    int maxSz;
+    word32 slack = 0;
+
+    if (pkcs7->publicKeyOID != ECDSAk) {
+        return 0;
+    }
+    maxSz = wc_PKCS7_GetSignSize(pkcs7);
+    if (maxSz <= 0) {
+        slack = ECC_MAX_PAD_SZ;
+    }
+    else if ((word32)maxSz > sigSz) {
+        slack = (word32)maxSz - sigSz;
+    }
+    return slack + WC_PKCS7_SIG_LEN_FIELDS;
+}
+#endif
+
 
 /* Number of default ("canned") signed attributes that
  * wc_PKCS7_BuildSignedAttributes() will emit for the current
@@ -4583,9 +4609,7 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
     ) {
         if (*outputSz == 0) {
         #ifdef HAVE_ECC
-            if (pkcs7->publicKeyOID == ECDSAk) {
-                totalSz += ECC_MAX_PAD_SZ; /* signatures size can vary */
-            }
+            totalSz += wc_PKCS7_SigSizeSlack(pkcs7, esd->encContentDigestSz);
         #endif
             *outputSz = totalSz;
             idx = (int)totalSz;
