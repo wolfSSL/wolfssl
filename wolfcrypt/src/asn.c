@@ -28784,6 +28784,202 @@ int wc_DerToPemEx(const byte* der, word32 derSz, byte* output, word32 outSz,
 
 #ifdef WOLFSSL_PEM_TO_DER
 
+#ifdef WOLFSSL_ASN_TEMPLATE
+/* ASN.1 template for OpenSSL X509_CERT_AUX. The contents of the lists are
+ * walked by the caller. */
+static const ASNItem trustAuxASN[] = {
+/* SEQ    */    { 0, ASN_SEQUENCE, 1, 1, 0 },
+                                     /* trust - SEQUENCE OF OID */
+/* TRUST  */        { 1, ASN_SEQUENCE, 1, 0, 1 },
+                                     /* reject - [0] SEQUENCE OF OID */
+/* REJECT */        { 1, ASN_CONTEXT_SPECIFIC | 0, 1, 0, 1 },
+/* ALIAS  */        { 1, ASN_UTF8STRING, 0, 0, 1 },
+/* KEYID  */        { 1, ASN_OCTET_STRING, 0, 0, 1 },
+                                     /* other - [1] SEQUENCE OF AlgoId */
+/* OTHER  */        { 1, ASN_CONTEXT_SPECIFIC | 1, 1, 0, 1 },
+};
+enum {
+    TRUSTAUXASN_IDX_SEQ = 0,
+    TRUSTAUXASN_IDX_TRUST,
+    TRUSTAUXASN_IDX_REJECT,
+    TRUSTAUXASN_IDX_ALIAS,
+    TRUSTAUXASN_IDX_KEYID,
+    TRUSTAUXASN_IDX_OTHER
+};
+
+/* Number of items in ASN.1 template for X509_CERT_AUX. */
+#define trustAuxASN_Length (sizeof(trustAuxASN) / sizeof(ASNItem))
+
+/* Whether an OID is serverAuth, clientAuth or anyExtendedKeyUsage. */
+static int TrustAuxOidIsTls(const byte* oid, word32 oidSz)
+{
+    static const byte ekuKpBase[] = {
+        0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03
+    };
+    static const byte ekuAny[] = { 0x55, 0x1d, 0x25, 0x00 };
+
+    if ((oidSz == sizeof(ekuKpBase) + 1) &&
+            (XMEMCMP(oid, ekuKpBase, sizeof(ekuKpBase)) == 0) &&
+            ((oid[sizeof(ekuKpBase)] == 1) || (oid[sizeof(ekuKpBase)] == 2))) {
+        return 1;
+    }
+    return (oidSz == sizeof(ekuAny)) && (XMEMCMP(oid, ekuAny, oidSz) == 0);
+}
+
+/* Whether every subidentifier of an OID is minimally encoded and the last one
+ * is terminated (X.690 8.19.2). */
+static int TrustAuxOidIsMinimal(const byte* oid, word32 oidSz)
+{
+    word32 i;
+
+    if ((oidSz == 0) || ((oid[oidSz - 1] & 0x80) != 0)) {
+        return 0;
+    }
+    for (i = 0; i < oidSz; i++) {
+        if ((oid[i] == 0x80) && ((i == 0) || ((oid[i - 1] & 0x80) == 0))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Look for a TLS purpose in the contents of a SEQUENCE OF OBJECT IDENTIFIER.
+ *
+ * @return  1 when the list names a TLS purpose and 0 when it does not.
+ * @return  ASN_PARSE_E when the list is malformed.
+ */
+static int TrustAuxListHasTls(const byte* list, word32 listSz)
+{
+    int ret = 0;
+    int len;
+    word32 idx = 0;
+
+    while (idx < listSz) {
+        if ((GetASNObjectId(list, &idx, &len, listSz) < 0) ||
+                !TrustAuxOidIsMinimal(list + idx, (word32)len)) {
+            return ASN_PARSE_E;
+        }
+        if (TrustAuxOidIsTls(list + idx, (word32)len)) {
+            ret = 1;
+        }
+        idx += (word32)len;
+    }
+    return ret;
+}
+
+/* Check the contents of a SEQUENCE OF AlgorithmIdentifier. */
+static int TrustAuxCheckAlgoList(const byte* list, word32 listSz)
+{
+    int len;
+    word32 idx = 0;
+    byte tag;
+
+    while (idx < listSz) {
+        word32 algoEnd;
+
+        if (GetSequence(list, &idx, &len, listSz) < 0) {
+            return ASN_PARSE_E;
+        }
+        algoEnd = idx + (word32)len;
+        if ((GetASNObjectId(list, &idx, &len, algoEnd) < 0) ||
+                !TrustAuxOidIsMinimal(list + idx, (word32)len)) {
+            return ASN_PARSE_E;
+        }
+        idx += (word32)len;
+        /* At most one parameters value, filling the rest of the item. */
+        if (idx < algoEnd) {
+            if ((GetASNTag(list, &idx, &tag, algoEnd) < 0) ||
+                    (GetLength(list, &idx, &len, algoEnd) < 0) ||
+                    (idx + (word32)len != algoEnd)) {
+                return ASN_PARSE_E;
+            }
+        }
+        idx = algoEnd;
+    }
+    return 0;
+}
+#endif /* WOLFSSL_ASN_TEMPLATE */
+
+/* Check the OpenSSL X509_CERT_AUX that follows the certificate in a TRUSTED
+ * CERTIFICATE block. Only the certificate is kept, so one whose trust list
+ * names no TLS purpose, or whose reject list names one, is refused rather
+ * than loaded without the restriction.
+ *
+ * @param [in] input   Decoded block.
+ * @param [in] idx     Index of the data after the certificate.
+ * @param [in] maxIdx  Length of the decoded block.
+ * @param [in] heap    Dynamic memory allocation hint.
+ * @return  0 when there is no auxiliary data or it allows TLS use.
+ * @return  EXTKEYUSAGE_E when the trust settings exclude TLS use.
+ * @return  ASN_PARSE_E when the auxiliary data is malformed.
+ * @return  MEMORY_E on dynamic memory allocation failure.
+ * @return  NOT_COMPILED_IN when there is auxiliary data and the build has no
+ *          ASN.1 template support to parse it.
+ */
+int wc_local_CheckTrustedCertAux(const byte* input, word32 idx, word32 maxIdx,
+    void* heap)
+{
+#ifdef WOLFSSL_ASN_TEMPLATE
+    DECL_ASNGETDATA(dataASN, trustAuxASN_Length);
+    int ret = 0;
+    int trustTls = 1;
+    int rejectTls = 0;
+    const byte* list;
+    word32 listSz;
+
+    if (idx == maxIdx) {
+        return 0;
+    }
+
+    CALLOC_ASNGETDATA(dataASN, trustAuxASN_Length, ret, heap);
+
+    if (ret == 0) {
+        /* Any failure, and anything after the sequence, is malformed data. */
+        if ((GetASN_Items(trustAuxASN, dataASN, trustAuxASN_Length, 1, input,
+                &idx, maxIdx) < 0) || (idx != maxIdx)) {
+            ret = ASN_PARSE_E;
+        }
+    }
+    /* An absent trust list allows every purpose. An empty one allows none. */
+    if ((ret == 0) && (dataASN[TRUSTAUXASN_IDX_TRUST].tag != 0)) {
+        GetASN_GetConstRef(&dataASN[TRUSTAUXASN_IDX_TRUST], &list, &listSz);
+        trustTls = TrustAuxListHasTls(list, listSz);
+        if (trustTls < 0) {
+            ret = trustTls;
+        }
+    }
+    if ((ret == 0) && (dataASN[TRUSTAUXASN_IDX_REJECT].tag != 0)) {
+        GetASN_GetConstRef(&dataASN[TRUSTAUXASN_IDX_REJECT], &list, &listSz);
+        rejectTls = TrustAuxListHasTls(list, listSz);
+        if (rejectTls < 0) {
+            ret = rejectTls;
+        }
+    }
+    if ((ret == 0) && (dataASN[TRUSTAUXASN_IDX_OTHER].tag != 0)) {
+        GetASN_GetConstRef(&dataASN[TRUSTAUXASN_IDX_OTHER], &list, &listSz);
+        ret = TrustAuxCheckAlgoList(list, listSz);
+    }
+    if ((ret == 0) && (rejectTls || !trustTls)) {
+        WOLFSSL_MSG("TRUSTED CERTIFICATE trust settings exclude TLS use");
+        WOLFSSL_ERROR_VERBOSE(EXTKEYUSAGE_E);
+        ret = EXTKEYUSAGE_E;
+    }
+
+    (void)heap;
+    FREE_ASNGETDATA(dataASN, heap);
+    return ret;
+#else
+    (void)input;
+    (void)heap;
+
+    if (idx == maxIdx) {
+        return 0;
+    }
+    WOLFSSL_MSG("TRUSTED CERTIFICATE trust settings need the ASN.1 template");
+    return NOT_COMPILED_IN;
+#endif
+}
+
 /* Remove PEM header/footer, convert to ASN1, store any encrypted data
    info->consumed tracks of PEM bytes consumed in case multiple parts */
 int PemToDer(const unsigned char* buff, long longSz, int type,
@@ -29117,10 +29313,16 @@ int PemToDer(const unsigned char* buff, long longSz, int type,
 
     /* A certificate found under the TRUSTED CERTIFICATE label carries
      * auxiliary trust data after it. Keep only the certificate, so it parses
-     * like one loaded from a CERTIFICATE block. */
+     * like one loaded from a CERTIFICATE block, once the trust data has been
+     * checked to allow TLS use. */
     if ((header == BEGIN_TRUSTED_CERT) && (type != TRUSTED_CERT_TYPE)) {
         idx = 0;
         if (GetSequence(der->buffer, &idx, &certLen, der->length) >= 0) {
+            ret = wc_local_CheckTrustedCertAux(der->buffer,
+                idx + (word32)certLen, der->length, heap);
+            if (ret != 0) {
+                return ret;
+            }
             der->length = idx + (word32)certLen;
         }
     }
