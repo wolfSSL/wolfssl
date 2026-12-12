@@ -2104,7 +2104,8 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         const  byte* localSalt;  /* either points to user input or tmp */
         word32 hashSz;
 
-        if (out == NULL || (inKey == NULL && inKeySz > 0)) {
+        if (out == NULL || (inKey == NULL && inKeySz > 0) ||
+                (salt == NULL && saltSz > 0)) {
             return BAD_FUNC_ARG;
         }
 

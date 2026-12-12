@@ -3793,6 +3793,19 @@ static int wc_RsaFunction_ex(const byte* in, word32 inLen, byte* out,
     }
 #endif
 
+    /* RFC 8017 sec 7.1.2, 7.2.2, 8.1.2 and 8.2.2 step 1: a ciphertext or
+     * signature is exactly the modulus length. */
+    if ((type == RSA_PRIVATE_DECRYPT) || (type == RSA_PUBLIC_DECRYPT)) {
+        ret = wc_RsaEncryptSize(key);
+        if (ret < 0) {
+            return ret;
+        }
+        if (inLen != (word32)ret) {
+            return BAD_FUNC_ARG;
+        }
+        ret = 0;
+    }
+
 #if !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(TEST_UNPAD_CONSTANT_TIME) && \
     !defined(NO_RSA_BOUNDS_CHECK)
     if (type == RSA_PRIVATE_DECRYPT) {

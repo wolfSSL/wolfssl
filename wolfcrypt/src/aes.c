@@ -13192,7 +13192,8 @@ int wc_AesGcmDecrypt(Aes* aes, byte* out, const byte* in, word32 sz,
     /* If the sz is non-zero, both in and out must be set. If sz is 0,
      * in and out are don't cares, as this is is the GMAC case. */
     if (aes == NULL || iv == NULL || (sz != 0 && (in == NULL || out == NULL)) ||
-        authTag == NULL || ivSz == 0)
+        authTag == NULL || ivSz == 0 ||
+        ((authInSz > 0) && (authIn == NULL)))
     {
         return BAD_FUNC_ARG;
     }
@@ -20091,7 +20092,7 @@ int wc_AesXtsEncrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
 
     Aes *aes;
 
-    if (xaes == NULL || out == NULL || in == NULL) {
+    if (xaes == NULL || out == NULL || in == NULL || i == NULL) {
         return BAD_FUNC_ARG;
     }
 
@@ -20112,7 +20113,7 @@ int wc_AesXtsEncrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
         return BAD_FUNC_ARG;
     }
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+    if (iSz != WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
@@ -20264,7 +20265,7 @@ int wc_AesXtsEncryptInit(XtsAes* xaes, const byte* i, word32 iSz,
         return BAD_FUNC_ARG;
     }
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+    if (iSz != WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
@@ -20728,7 +20729,7 @@ int wc_AesXtsDecrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
     int ret;
     Aes *aes;
 
-    if (xaes == NULL || out == NULL || in == NULL) {
+    if (xaes == NULL || out == NULL || in == NULL || i == NULL) {
         return BAD_FUNC_ARG;
     }
 
@@ -20753,7 +20754,7 @@ int wc_AesXtsDecrypt(XtsAes* xaes, byte* out, const byte* in, word32 sz,
         return BAD_FUNC_ARG;
     }
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+    if (iSz != WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 
@@ -20891,7 +20892,7 @@ int wc_AesXtsDecryptInit(XtsAes* xaes, const byte* i, word32 iSz,
     int ret;
     Aes *aes;
 
-    if (xaes == NULL) {
+    if ((xaes == NULL) || (i == NULL) || (stream == NULL)) {
         return BAD_FUNC_ARG;
     }
 
@@ -20908,7 +20909,7 @@ int wc_AesXtsDecryptInit(XtsAes* xaes, const byte* i, word32 iSz,
         return BAD_FUNC_ARG;
     }
 
-    if (iSz < WC_AES_BLOCK_SIZE) {
+    if (iSz != WC_AES_BLOCK_SIZE) {
         return BAD_FUNC_ARG;
     }
 

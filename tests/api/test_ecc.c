@@ -2131,6 +2131,12 @@ int test_wc_ecc_import_private_key(void)
     ExpectIntEQ(wc_ecc_import_private_key(privKey, privKeySz, NULL, 0,
         &keyImp), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
     ExpectIntEQ(keyImp.type, 0);
+
+    /* A private key longer than the curve order is rejected. */
+    wc_ecc_free(&keyImp);
+    ExpectIntEQ(wc_ecc_init(&keyImp), 0);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(privKey, privKeySz + 1, NULL, 0,
+        &keyImp, ECC_SECP384R1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif
     PRIVATE_KEY_LOCK();
 

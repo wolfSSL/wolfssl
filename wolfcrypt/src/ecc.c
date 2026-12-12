@@ -12872,6 +12872,18 @@ static int _ecc_import_private_key_ex(const byte* priv, word32 privSz,
         key->type = ECC_PRIVATEKEY_ONLY;
     }
 
+    if (ret == 0) {
+        word32 maxSz = ecc_order_size(key->dp);
+    #if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
+        /* A CAAM black key carries its MAC after the scalar. */
+        maxSz += WC_CAAM_MAC_SZ;
+    #endif
+        /* RFC 5915 sec 3: the private key is ceiling(log2(n)/8) octets. */
+        if ((privSz == 0) || (privSz > maxSz)) {
+            ret = BAD_FUNC_ARG;
+        }
+    }
+
     if (ret != 0) {
         ecc_forcezero_k(key);
         key->type = 0;
