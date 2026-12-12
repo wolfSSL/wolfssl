@@ -1256,6 +1256,12 @@ int test_wc_RNG_HealthTest_SHA256_Ext(void)
         addReseed, sizeof(addReseed), output, sizeof(output),
         HEAP_HINT, INVALID_DEVID), 0);
 
+    /* Output over the per-request maximum is rejected. */
+    ExpectIntEQ(wc_RNG_HealthTest_SHA256_ex(0, NULL, 0, NULL, 0,
+        entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0, NULL, 0,
+        NULL, 0, output, RNG_MAX_BLOCK_LEN + 1, HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
     /* A NULL input with a length is rejected. */
     ExpectIntEQ(wc_RNG_HealthTest_SHA256_ex(0, NULL, sizeof(nonce), NULL, 0,
         entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0, NULL, 0,
@@ -1385,6 +1391,10 @@ int test_wc_RNG_HealthTest_SHA512_Ext(void)
         entropyA, sizeof(entropyA), NULL, 0, NULL, 0,
         NULL, sizeof(addA), NULL, 0, NULL, 0,
         output, sizeof(output), HEAP_HINT, INVALID_DEVID),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_RNG_HealthTest_SHA512_ex2(0, NULL, 0, NULL, 0,
+        entropyA, sizeof(entropyA), NULL, 0, NULL, 0, NULL, 0, NULL, 0,
+        NULL, 0, output, RNG_MAX_BLOCK_LEN + 1, HEAP_HINT, INVALID_DEVID),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_RNG_HealthTest_SHA512(0, entropyA, sizeof(entropyA),
         NULL, sizeof(entropyB), output, sizeof(output)),

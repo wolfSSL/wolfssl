@@ -9235,7 +9235,9 @@ int wc_RNG_HealthTest_SHA256_ex(
     DRBG_internal  drbg_var;
 #endif
 
-    if (entropyA == NULL || output == NULL || outputSz == 0) {
+    /* SP 800-90A Rev. 1 sec 10.1 Table 2: at most 2^19 bits per request. */
+    if (entropyA == NULL || output == NULL || outputSz == 0 ||
+        outputSz > RNG_MAX_BLOCK_LEN) {
         return BAD_FUNC_ARG;
     }
 
@@ -9362,7 +9364,9 @@ int wc_RNG_HealthTest_SHA512_ex2(
     DRBG_SHA512_internal  drbg_var;
 #endif
 
-    if (entropyA == NULL || output == NULL || outputSz == 0) {
+    /* SP 800-90A Rev. 1 sec 10.1 Table 2: at most 2^19 bits per request. */
+    if (entropyA == NULL || output == NULL || outputSz == 0 ||
+        outputSz > RNG_MAX_BLOCK_LEN) {
         return BAD_FUNC_ARG;
     }
 
