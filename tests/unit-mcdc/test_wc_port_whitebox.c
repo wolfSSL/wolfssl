@@ -27,7 +27,8 @@
  * which needs a haystack shorter than the needle and an empty haystack.
  *
  * This file also interposes accept4() for wc_accept_cloexec(), see the
- * block immediately below and the note above wb_cloexec_wrappers().
+ * block immediately below and the note above wb_cloexec_wrappers(), and the
+ * process IDs for wc_secure_getenv().
  */
 
 /* ---- accept4() macro interposition -------------------------------------- *
@@ -98,6 +99,53 @@ static int wb_accept4(int sockfd, struct sockaddr* addr, socklen_t* addrlen,
 
 #define accept4 wb_accept4
 #endif /* WB_HAVE_ACCEPT4_HOOK */
+
+/* Same technique for what wc_secure_getenv() asks about the process: a test
+ * run is never set-ID, so each rejection needs its answer replaced. Only
+ * what the build asks is hooked. */
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#if defined(HAVE_WC_SECURE_GETENV) && \
+    (defined(__linux__) || defined(__APPLE__)) && \
+    !defined(WOLFSSL_LINUXKM) && !defined(WOLFSSL_KERNEL_MODE) && \
+    !defined(WOLFSSL_ZEPHYR) && !defined(WOLFSSL_SGX)
+#define WB_HAVE_SECURE_EXEC_HOOK
+#include <sys/types.h>
+#include <unistd.h>
+#ifdef WC_SECURE_EXEC_AUXV
+    #include <sys/auxv.h>
+#endif
+
+static int wb_uid_differs = 0;
+static int wb_gid_differs = 0;
+
+static uid_t wb_geteuid(void)
+{
+    return wb_uid_differs ? (uid_t)(getuid() + 1) : getuid();
+}
+static gid_t wb_getegid(void)
+{
+    return wb_gid_differs ? (gid_t)(getgid() + 1) : getgid();
+}
+#if defined(WC_SECURE_EXEC_ISSETUGID) || defined(WC_SECURE_EXEC_AUXV)
+static int wb_secure_exec = 0;
+#endif
+#if defined(WC_SECURE_EXEC_ISSETUGID)
+static int wb_issetugid(void)
+{
+    return wb_secure_exec;
+}
+#define issetugid wb_issetugid
+#elif defined(WC_SECURE_EXEC_AUXV)
+static unsigned long wb_getauxval(unsigned long type)
+{
+    /* Only AT_SECURE, 23, is asked for. */
+    return (type == 23) ? (unsigned long)wb_secure_exec : 0;
+}
+#define getauxval wb_getauxval
+#endif
+#define geteuid wb_geteuid
+#define getegid wb_getegid
+#endif /* WB_HAVE_SECURE_EXEC_HOOK */
 
 #include <wolfcrypt/src/wc_port.c>
 
@@ -364,6 +412,49 @@ static int wb_init_cleanup_abort(void)
 }
 #endif
 
+#ifdef WB_HAVE_SECURE_EXEC_HOOK
+static void wb_secure_getenv_is(int set, const char* what)
+{
+    if ((wc_secure_getenv("WOLFSSL_WB_ENV") != NULL) != set) {
+        printf("  [wb] FAIL: secure getenv, %s\n", what);
+        wb_fail++;
+    }
+}
+
+/* Each operand of wc_secure_getenv()'s guard rejects on its own. */
+static void wb_secure_getenv(void)
+{
+    (void)setenv("WOLFSSL_WB_ENV", "1", 1);
+    wb_secure_getenv_is(1, "no extra privileges");
+
+    wb_uid_differs = 1;
+    wb_secure_getenv_is(0, "user IDs differ");
+    wb_uid_differs = 0;
+
+    wb_gid_differs = 1;
+    wb_secure_getenv_is(0, "group IDs differ");
+    wb_gid_differs = 0;
+
+#if defined(WC_SECURE_EXEC_AUXV) || defined(WC_SECURE_EXEC_ISSETUGID)
+    wb_secure_exec = 1;
+    wb_secure_getenv_is(0, "exec gave privileges");
+    wb_secure_exec = 0;
+#endif
+
+    wc_SecureGetenvSetRestricted(1);
+    wb_secure_getenv_is(0, "restricted for testing");
+    wc_SecureGetenvSetRestricted(0);
+
+    wb_secure_getenv_is(1, "back to no extra privileges");
+    (void)unsetenv("WOLFSSL_WB_ENV");
+}
+#else
+static void wb_secure_getenv(void)
+{
+    WB_NOTE("wc_secure_getenv() not in this build; skipped");
+}
+#endif
+
 int main(void)
 {
     int failed = 0;
@@ -372,9 +463,11 @@ int main(void)
     printf("wc_port white-box\n");
     wb_strnstr();
     wb_cloexec_wrappers();
+    wb_secure_getenv();
 #if defined(WOLF_CRYPTO_CB) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     failed = wb_init_cleanup_abort();
 #endif
     printf("  [wb] failures: %d\n", wb_fail);
+    printf("done (%s)\n", wb_fail ? "with failures" : "ok");
     return failed;
 }

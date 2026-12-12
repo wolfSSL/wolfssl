@@ -912,6 +912,8 @@ WOLFSSL_OCSP_CERTID* wolfSSL_OCSP_cert_to_id(
 
     InitDecodedCert(cert, subject->derCert->buffer,
                     subject->derCert->length, NULL);
+    /* An id may be wanted for any certificate of a chain. */
+    cert->isChainCert = 1;
     if (ParseCertRelative(cert, CERT_TYPE, VERIFY_OCSP, cm, NULL) != 0) {
         FreeDecodedCert(cert);
         goto out;
@@ -1108,6 +1110,8 @@ static int OcspVerifySigner(WOLFSSL_OCSP_BASICRESP *resp, DecodedCert *cert,
         return MEMORY_E);
 
     InitDecodedCert(c, cert->source, cert->maxIdx, NULL);
+    /* The signer may be the CA that issued the certificate in question. */
+    c->isChainCert = 1;
     if (ParseCertRelative(c, CERT_TYPE, VERIFY, st->cm, NULL) != 0) {
         ret = ASN_OCSP_CONFIRM_E;
         goto err;

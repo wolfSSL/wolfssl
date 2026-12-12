@@ -1542,9 +1542,36 @@ WOLFSSL_API int wc_PackOctets(byte* out, word32 outSz, const byte* in,
         #else
             #include <stdlib.h>
             #define XGETENV getenv
+            #if !defined(XSECURE_GETENV) && !defined(WOLFSSL_LINUXKM) && \
+                !defined(WOLFSSL_BSDKM) && !defined(WOLFSSL_ZEPHYR) && \
+                (defined(__linux__) || defined(__ANDROID__) || \
+                 defined(__APPLE__) || defined(__FreeBSD__) || \
+                 defined(__NetBSD__) || defined(__OpenBSD__) || \
+                 defined(__DragonFly__) || defined(__sun) || \
+                 defined(__QNXNTO__))
+                /* getenv() that gives NULL in a process seen as privileged. */
+                #define HAVE_WC_SECURE_GETENV
+                WOLFSSL_LOCAL char* wc_secure_getenv(const char* name);
+                WOLFSSL_TEST_VIS void wc_SecureGetenvSetRestricted(int on);
+                #define XSECURE_GETENV wc_secure_getenv
+                /* How an exec that gave the process privileges is detected.
+                 * With neither, only the user and group IDs are compared. */
+                #if !defined(__linux__) && !defined(__ANDROID__) && \
+                    !defined(__QNXNTO__)
+                    #define WC_SECURE_EXEC_ISSETUGID
+                #elif !defined(__QNXNTO__) && !defined(__UCLIBC__) && \
+                    (!defined(__ANDROID__) || (__ANDROID_API__ >= 18)) && \
+                    (!defined(__GLIBC__) || (__GLIBC__ > 2) || \
+                     (__GLIBC_MINOR__ >= 16))
+                    #define WC_SECURE_EXEC_AUXV
+                #endif
+            #endif
         #endif
     #endif
 #endif /* !NO_FILESYSTEM && !NO_STDIO_FILESYSTEM */
+#if defined(XGETENV) && !defined(XSECURE_GETENV)
+    #define XSECURE_GETENV XGETENV
+#endif
 
 #ifndef CTYPE_USER
     #ifndef NO_CTYPE_H

@@ -5052,6 +5052,108 @@ int test_wolfSSL_X509_STORE_load_locations(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_WC_SECURE_GETENV) && \
+    (defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && \
+     (_POSIX_C_SOURCE >= 200112L))) && \
+    !defined(NO_GETENV) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_DIR) && !defined(NO_RSA) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+/* Copy the value of an environment variable that is set. */
+static char* test_env_dup(const char* name)
+{
+    const char* val = getenv(name);
+    size_t len;
+    char* ret = NULL;
+
+    if (val != NULL) {
+        len = XSTRLEN(val) + 1;
+        ret = (char*)XMALLOC(len, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        if (ret != NULL) {
+            XMEMCPY(ret, val, len);
+        }
+    }
+    return ret;
+}
+#endif
+
+/* SSL_CERT_FILE names the trusted certificates only when the process has no
+ * more privileges than the user that set its environment. */
+int test_wolfSSL_default_verify_paths_env(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_WC_SECURE_GETENV) && \
+    (defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && \
+     (_POSIX_C_SOURCE >= 200112L))) && \
+    !defined(NO_GETENV) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_DIR) && !defined(NO_RSA) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    const char caFile[] = "./certs/ca-cert.pem";
+    const char svrFile[] = "./certs/server-cert.pem";
+    SSL_CTX* ctx = NULL;
+    X509_STORE* store = NULL;
+    char* prevFile = NULL;
+    char* prevDir = NULL;
+    /* A set-ID run of the tests is restricted without being told to be. */
+    int always = (getuid() != geteuid()) || (getgid() != getegid());
+    int forced;
+    int restricted;
+
+    /* Keep what other tests have set. */
+    if (getenv("SSL_CERT_FILE") != NULL) {
+        ExpectNotNull(prevFile = test_env_dup("SSL_CERT_FILE"));
+    }
+    if (getenv("SSL_CERT_DIR") != NULL) {
+        ExpectNotNull(prevDir = test_env_dup("SSL_CERT_DIR"));
+    }
+
+    ExpectIntEQ(setenv("SSL_CERT_FILE", caFile, 1), 0);
+    ExpectIntEQ(unsetenv("SSL_CERT_DIR"), 0);
+
+    for (forced = 1; forced >= 0; forced--) {
+        wc_SecureGetenvSetRestricted(forced);
+        restricted = forced || always;
+
+        ExpectNotNull(ctx = SSL_CTX_new(wolfSSLv23_client_method()));
+        if (restricted) {
+            /* The system certificates, or none, are used instead. */
+            (void)wolfSSL_CTX_set_default_verify_paths(ctx);
+            ExpectIntNE(wolfSSL_CertManagerVerify(
+                wolfSSL_CTX_GetCertManager(ctx), svrFile,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_CTX_set_default_verify_paths(ctx),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CertManagerVerify(
+                wolfSSL_CTX_GetCertManager(ctx), svrFile,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        }
+        SSL_CTX_free(ctx);
+        ctx = NULL;
+
+        ExpectNotNull(store = X509_STORE_new());
+        ExpectIntEQ(X509_STORE_set_default_paths(store),
+            restricted ? WOLFSSL_FAILURE : WOLFSSL_SUCCESS);
+        X509_STORE_free(store);
+        store = NULL;
+    }
+    wc_SecureGetenvSetRestricted(0);
+
+    if (prevFile != NULL) {
+        (void)setenv("SSL_CERT_FILE", prevFile, 1);
+    }
+    else {
+        (void)unsetenv("SSL_CERT_FILE");
+    }
+    if (prevDir != NULL) {
+        (void)setenv("SSL_CERT_DIR", prevDir, 1);
+    }
+    XFREE(prevFile, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(prevDir, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_X509_STORE_get0_objects(void)
 {
     EXPECT_DECLS;

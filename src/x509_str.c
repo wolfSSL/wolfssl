@@ -39,6 +39,7 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
                             WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig);
 static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
                                           WOLFSSL_X509* x509, int type);
+static int X509DerEquals(WOLFSSL_X509* cur, WOLFSSL_X509* x509);
 #endif
 
 /* Based on OpenSSL default max depth */
@@ -714,22 +715,27 @@ static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
  * into a retry with another issuer, and must not be cleared by the
  * partial-chain fallback in wolfSSL_X509_verify_cert(). */
 static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
-        WOLFSSL_X509* issuer, int issuerChecked, int* cbRejected,
-        WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
+        WOLFSSL_X509* target, WOLFSSL_X509* issuer, int issuerChecked,
+        int* cbRejected, WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
 {
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
     int crlRet = 0;
     int datesChecked = 0;
     int accepted = 0; /* callback accepted a cert that verified */
+    int isChainCert = 0;
     WOLFSSL_ENTER("X509StoreVerifyCert");
 
     *cbRejected = 0;
 
     if (ctx->current_cert != NULL && ctx->current_cert->derCert != NULL) {
+        /* A root found as its own issuer is not in its own constraints. */
+        isChainCert = (ctx->peerCertDepth > 0) ||
+            (ctx->current_cert != target) ||
+            X509DerEquals(ctx->current_cert, issuer);
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet, isChainCert);
         /* Unless the CertManager found no signer, check that the issuer the
          * path continues with signed the cert, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one
@@ -1353,7 +1359,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             }
             /* With a trusted stack, issuer was only picked if it signed the
              * cert, so no issuer check is needed here. */
-            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, verifyCb);
+            ret = X509StoreVerifyCert(ctx, orig, issuer, 1, &cbRejected,
+                verifyCb);
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
                  * looking for another issuer: the decision is the
@@ -1432,8 +1439,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
              * the verify callback sees it and can veto it. */
             issuerChecked = X509StoreCertPartialChainEnabled(ctx) &&
                 X509StoreCertIsTrusted(ctx, ctx->current_cert, origTrustedSk);
-            ret = X509StoreVerifyCert(ctx, issuer, issuerChecked, &cbRejected,
-                verifyCb);
+            ret = X509StoreVerifyCert(ctx, orig, issuer, issuerChecked,
+                &cbRejected, verifyCb);
             if (cbRejected) {
                 /* An application veto is final.  The partial-chain fallback
                  * below must not accept the chain here and clear ctx->error:
@@ -1518,7 +1525,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     ret = WOLFSSL_FATAL_ERROR;
                     goto exit;
                 }
-                ret = X509StoreVerifyCert(ctx, NULL, 1, &cbRejected,
+                ret = X509StoreVerifyCert(ctx, orig, NULL, 1, &cbRejected,
                     verifyCb);
                 if (cbRejected) {
                     ret = WOLFSSL_FAILURE;
@@ -2886,8 +2893,10 @@ int wolfSSL_X509_STORE_set_default_paths(WOLFSSL_X509_STORE *str)
 
     WOLFSSL_ENTER("wolfSSL_X509_STORE_set_default_paths");
 
-    certFile = wc_strdup_ex(XGETENV("SSL_CERT_FILE"), DYNAMIC_TYPE_TMP_BUFFER);
-    certDir = wc_strdup_ex(XGETENV("SSL_CERT_DIR"), DYNAMIC_TYPE_TMP_BUFFER);
+    certFile = wc_strdup_ex(XSECURE_GETENV("SSL_CERT_FILE"),
+        DYNAMIC_TYPE_TMP_BUFFER);
+    certDir = wc_strdup_ex(XSECURE_GETENV("SSL_CERT_DIR"),
+        DYNAMIC_TYPE_TMP_BUFFER);
 
     ret = wolfSSL_X509_STORE_load_locations(str, certFile, certDir);
 

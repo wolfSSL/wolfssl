@@ -2318,6 +2318,7 @@ struct DecodedCert {
                                          * GetCertX509Name() to build them
                                          * when needed. */
 #endif
+    WC_BITFIELD isChainCert:1;          /* Not the end entity of its chain */
 #ifdef WC_ASN_UNKNOWN_EXT_CB
     wc_UnknownExtCallback     unknownExtCallback;
     wc_UnknownExtCallback32   unknownExtCallback32;
