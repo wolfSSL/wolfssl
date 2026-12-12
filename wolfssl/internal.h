@@ -5969,6 +5969,10 @@ typedef struct Buffers {
      * wolfSSL_ResourceFree(). */
     buffer          decompBuffer;
 #endif
+#ifdef WOLFSSL_ASYNC_CRYPT
+    word32          asyncPlainSz;          /* plain text bytes of a record
+                                              suspended by WC_PENDING_E  */
+#endif
 } Buffers;
 
 #ifndef NO_DH
@@ -7906,6 +7910,18 @@ struct WOLFSSL {
     byte  hsHmacStep;
 #endif
 };
+
+/* A record whose async encrypt is pending still lives, uncommitted, in the
+ * output buffer, so nothing may build over, move or free that buffer. */
+static WC_INLINE int AsyncRecordSuspended(const WOLFSSL* ssl)
+{
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_THREADED_CRYPT)
+    return ssl->buffers.asyncPlainSz != 0;
+#else
+    (void)ssl;
+    return 0;
+#endif
+}
 
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
 #define WOLFSSL_SECLEVEL_STR "@SECLEVEL="

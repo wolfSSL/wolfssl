@@ -14146,6 +14146,32 @@ void ShrinkInputBuffer(WOLFSSL* ssl, int forcedFree)
     ssl->buffers.inputBuffer.length = (word32)usedLength;
 }
 
+#ifdef WOLFSSL_TLS13
+/* Send the KeyUpdate response the read side left for the write side. */
+static int SendDataKeyUpdate(WOLFSSL* ssl)
+{
+    int ret = 0;
+
+    /* RFC 9846 Section 4.7.3: at the key update limit, ignore the request
+     * rather than fail the write. */
+    if (Tls13KeyUpdateLimitReached(ssl)) {
+        WOLFSSL_MSG("Key update limit reached; ignoring update_requested");
+        ssl->options.sendKeyUpdate = 0;
+    #ifndef WOLFSSL_RW_THREADED
+        ssl->keys.keyUpdateRespond = 0;
+    #endif
+    }
+    else {
+        /* For TLS, SendTls13KeyUpdate() clears the flag itself and sends the
+         * KeyUpdate as a response. */
+        if (ssl->options.dtls)
+            ssl->options.sendKeyUpdate = 0;
+        ret = SendTls13KeyUpdate(ssl);
+    }
+    return ret;
+}
+#endif
+
 /* return 0 when all buffered output is sent, WANT_WRITE to call again (also
  * when an interrupted send keeps failing past the retry limit),
  * SEND_OOB_READ_E, SOCKET_ERROR_E on error, or BAD_FUNC_ARG if ssl is null */
@@ -14513,6 +14539,10 @@ int CheckAvailableSize(WOLFSSL *ssl, int size)
     if (size < 0) {
         WOLFSSL_MSG("CheckAvailableSize() called with negative number");
         return BAD_FUNC_ARG;
+    }
+    if (AsyncRecordSuspended(ssl)) {
+        WOLFSSL_MSG("Output buffer holds a suspended record, retry the write");
+        return BAD_STATE_E;
     }
 
 #ifdef WOLFSSL_DTLS
@@ -32902,7 +32932,8 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 
 #ifdef WOLFSSL_RW_THREADED
 #ifdef WOLFSSL_DTLS13
-    if (ssl->options.dtls) {
+    /* Work a read scheduled waits for a suspended record to go out first. */
+    if (ssl->options.dtls && !AsyncRecordSuspended(ssl)) {
         /* Dtls13DoScheduledWork(ssl) may return WANT_WRITE */
         if ((error = Dtls13DoScheduledWork(ssl)) < 0) {
             ssl->error = error;
@@ -32962,25 +32993,9 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 #ifdef WOLFSSL_TLS13
     /* A KeyUpdate response the read side left for the write side to send. It
      * goes out ahead of the application data, once the output buffer is
-     * flushed. */
-    if (ssl->options.sendKeyUpdate) {
-        /* RFC 9846 Section 4.7.3: at the key update limit, ignore the
-         * request rather than fail the write. */
-        if (Tls13KeyUpdateLimitReached(ssl)) {
-            WOLFSSL_MSG("Key update limit reached; ignoring update_requested");
-            ssl->options.sendKeyUpdate = 0;
-        #ifndef WOLFSSL_RW_THREADED
-            ssl->keys.keyUpdateRespond = 0;
-        #endif
-            ret = 0;
-        }
-        else {
-            /* For TLS, SendTls13KeyUpdate() clears the flag itself and sends
-             * the KeyUpdate as a response. */
-            if (ssl->options.dtls)
-                ssl->options.sendKeyUpdate = 0;
-            ret = SendTls13KeyUpdate(ssl);
-        }
+     * flushed and any record built before the request has resumed. */
+    if (ssl->options.sendKeyUpdate && !AsyncRecordSuspended(ssl)) {
+        ret = SendDataKeyUpdate(ssl);
         /* Output is flushed, so a WANT_WRITE here means the message is
          * queued. */
         if (ret == WC_NO_ERR_TRACE(WANT_WRITE)) {
@@ -32991,6 +33006,23 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
             return WOLFSSL_FATAL_ERROR;
         }
     }
+#endif
+
+#ifdef WOLFSSL_ASYNC_CRYPT
+    /* The retry must cover the records sent so far and the suspended one. */
+    if (ssl->buffers.asyncPlainSz != 0 && (word32)sz <
+            ssl->buffers.prevSent + ssl->buffers.asyncPlainSz) {
+        WOLFSSL_MSG("error: write() after WC_PENDING_E with short size");
+        return (ssl->error = BAD_FUNC_ARG);
+    }
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_DTLS_SIZE_CHECK)
+    /* A DTLS write is one datagram, so its retry cannot grow either. */
+    if (ssl->buffers.asyncPlainSz != 0 && ssl->options.dtls &&
+            (word32)sz - ssl->buffers.prevSent != ssl->buffers.asyncPlainSz) {
+        WOLFSSL_MSG("error: DTLS write() after WC_PENDING_E with new size");
+        return (ssl->error = BAD_FUNC_ARG);
+    }
+#endif
 #endif
 
     /* The record the last write queued has been sent, by this call's flush or
@@ -33088,6 +33120,22 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
                 return WOLFSSL_FATAL_ERROR;
             }
         }
+    #ifdef WOLFSSL_RW_THREADED
+        /* The read side may ask meanwhile, or while a record was suspended:
+         * the response goes ahead of the next record. */
+        if (ssl->options.sendKeyUpdate && !AsyncRecordSuspended(ssl) &&
+                (sent != (word32)sz)) {
+            ret = SendDataKeyUpdate(ssl);
+            if (ret == WC_NO_ERR_TRACE(WANT_WRITE)) {
+                ssl->buffers.prevSent = sent;
+                ssl->buffers.plainSz = 0;
+            }
+            if (ret != 0) {
+                ssl->error = ret;
+                return WOLFSSL_FATAL_ERROR;
+            }
+        }
+    #endif
 #endif /* WOLFSSL_TLS13 */
 
 #ifdef WOLFSSL_DTLS13
@@ -33136,6 +33184,11 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
             ssl->error = BAD_FUNC_ARG;
             return WOLFSSL_FATAL_ERROR;
         }
+#ifdef WOLFSSL_ASYNC_CRYPT
+        /* A suspended record resumes in place at the size it was built. */
+        if (ssl->buffers.asyncPlainSz != 0)
+            buffSz = (int)ssl->buffers.asyncPlainSz;
+#endif
 #if defined(WOLFSSL_DTLS)
         if (ssl->options.dtls) {
             int mtu;
@@ -33181,8 +33234,10 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
             outputSz = wolfssl_local_GetRecordSize(ssl, buffSz + compExtra, 1);
         }
 
-        /* check for available size, it does also DTLS MTU checks */
-        if ((ret = CheckAvailableSize(ssl, outputSz)) != 0)
+        /* check for available size, it does also DTLS MTU checks. A suspended
+         * record resumes in the space it was built in. */
+        if (!AsyncRecordSuspended(ssl) &&
+                (ret = CheckAvailableSize(ssl, outputSz)) != 0)
             return (ssl->error = ret);
 
         /* get output buffer */
@@ -33254,12 +33309,24 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 #endif
         }
         if (sendSz < 0) {
+        #if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_THREADED_CRYPT)
+            if (sendSz == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                /* Earlier records were sent; this one is resumed on retry. */
+                ssl->buffers.prevSent = sent;
+                ssl->buffers.plainSz = 0;
+                ssl->buffers.asyncPlainSz = (word32)plainSz;
+            }
+            else {
+                ssl->buffers.asyncPlainSz = 0;
+            }
+        #endif
             /* Preserve the reason for wolfSSL_get_error(). */
             ssl->error = sendSz;
             return BUILD_MSG_ERROR;
         }
 
 #ifdef WOLFSSL_ASYNC_CRYPT
+        ssl->buffers.asyncPlainSz = 0;
         FreeAsyncCtx(ssl, 0);
 #endif
 #ifdef WOLFSSL_THREADED_CRYPT
@@ -33390,6 +33457,16 @@ int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek)
         return error;
     }
 
+    /* Finish a write whose record is suspended first: a reply cannot be built
+     * over that record, and a decrypt would take its async event. Data that is
+     * decrypted already needs neither. */
+    if (AsyncRecordSuspended(ssl) &&
+            (ssl->buffers.clearOutputBuffer.length == 0 ||
+             ssl_in_handshake(ssl, 0))) {
+        ssl->error = WC_PENDING_E;
+        return WC_PENDING_E;
+    }
+
 #ifdef WOLFSSL_EARLY_DATA
     if (ssl->options.side == WOLFSSL_SERVER_END &&
           ssl->earlyData > early_data_ext && ssl->earlyData < done_early_data) {
@@ -33414,7 +33491,8 @@ int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek)
 
 #ifdef HAVE_SECURE_RENEGOTIATION
 startScr:
-    if (ssl->secure_renegotiation && ssl->secure_renegotiation->startScr) {
+    if (ssl->secure_renegotiation && ssl->secure_renegotiation->startScr &&
+            !AsyncRecordSuspended(ssl)) {
         int ret;
         WOLFSSL_MSG("Need to start scr, server requested");
         ret = wolfSSL_Rehandshake(ssl);
@@ -33524,6 +33602,21 @@ startScr:
     return size;
 }
 
+/* A fatal alert ends the connection: no close_notify and no more data. */
+static void SendAlertMarkFatal(WOLFSSL* ssl)
+{
+    int mark = 1;
+
+#ifdef WOLFSSL_DTLS
+    /* Mark as closed in dtls only once we enter stateful mode. */
+    mark = !ssl->options.dtls || ssl->options.dtlsStateful;
+#endif
+    if (mark) {
+        ssl->options.isClosed = 1;  /* Don't send close_notify */
+        ssl->options.fatalAlert = 1;
+    }
+}
+
 static int SendAlert_ex(WOLFSSL* ssl, int severity, int type)
 {
     byte input[ALERT_SIZE];
@@ -33570,6 +33663,15 @@ static int SendAlert_ex(WOLFSSL* ssl, int severity, int type)
         return 0;
     }
 #endif
+
+    /* Not recorded as pending either, so the write can still resume, but a
+     * fatal alert ends the connection all the same. */
+    if (AsyncRecordSuspended(ssl)) {
+        WOLFSSL_MSG("Alert not sent, a record is suspended in output buffer");
+        if (severity == alert_fatal)
+            SendAlertMarkFatal(ssl);
+        return BAD_STATE_E;
+    }
 
     ssl->pendingAlert.code = type;
     ssl->pendingAlert.level = severity;
@@ -33623,16 +33725,8 @@ static int SendAlert_ex(WOLFSSL* ssl, int severity, int type)
     input[1] = (byte)type;
     ssl->alert_history.last_tx.code = type;
     ssl->alert_history.last_tx.level = severity;
-    if (severity == alert_fatal) {
-#ifdef WOLFSSL_DTLS
-        /* Mark as closed in dtls only once we enter stateful mode. */
-        if (!ssl->options.dtls || ssl->options.dtlsStateful)
-#endif
-        {
-            ssl->options.isClosed = 1;  /* Don't send close_notify */
-            ssl->options.fatalAlert = 1;
-        }
-    }
+    if (severity == alert_fatal)
+        SendAlertMarkFatal(ssl);
 
     /* send encrypted alert if encryption is on - can be a rehandshake over
      * an existing encrypted channel.

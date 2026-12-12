@@ -6906,6 +6906,9 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->buffers.plainSz = 0;
         ssl->pendingAlert.code = 0;
         ssl->pendingAlert.level = alert_none;
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        ssl->buffers.asyncPlainSz = 0;
+    #endif
         /* Recycling the object for a new connection must not carry the
          * previous connection's key material along with it. A freshly
          * created object has all of this zeroed. */
