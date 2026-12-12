@@ -4600,6 +4600,16 @@ static int test_wolfSSL_CTX_load_verify_locations(void)
         t = p[0]; p[0] = 0xff;
         ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache, cacheSz),
             WC_NO_ERR_TRACE(CACHE_MATCH_ERROR));
+        p[0] = t; p++;
+        /* signerFormat. One field differs from this build. */
+        t = p[0]; p[0] = t + 1;
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache, cacheSz),
+            WC_NO_ERR_TRACE(CACHE_MATCH_ERROR));
+        p[0] = t; p++;
+        /* signerOpts */
+        t = p[0]; p[0] = t + 1;
+        ExpectIntEQ(wolfSSL_CTX_memrestore_cert_cache(ctx, cache, cacheSz),
+            WC_NO_ERR_TRACE(CACHE_MATCH_ERROR));
         p[0] = t;
     }
 
