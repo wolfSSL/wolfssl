@@ -10751,6 +10751,20 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
 #ifndef HAVE_ECC_VERIFY_HELPER
 
 #ifndef WOLFSSL_SE050
+#if (defined(WOLFSSL_ATECC508A) || defined(WOLFSSL_ATECC608A)) && \
+    !defined(WOLFSSL_MICROCHIP_TA100)
+    /* ATECC508A/608A hardware only supports SECP256R1. */
+    if (key->dp->id != ECC_SECP256R1) {
+        return NOT_COMPILED_IN;
+    }
+#endif
+    /* R and S must each fit in their half of sigRS, at the key size. */
+    if (keySz > (word32)sizeof(sigRS) / 2 ||
+            (word32)mp_unsigned_bin_size(r) > keySz ||
+            (word32)mp_unsigned_bin_size(s) > keySz) {
+        return ECC_BAD_ARG_E;
+    }
+
     /* Extract R and S with front zero padding (if required),
      * SE050 does this in port layer  */
     XMEMSET(sigRS, 0, sizeof(sigRS));
@@ -18304,13 +18318,13 @@ out:
         if (mp_cmp_d(t1, 1) == MP_EQ)
             break;
         res = mp_exptmod(t1, two, prime, t1);
-        if ((res == MP_OKAY) && (mp_cmp_d(M,i) == MP_EQ)) {
+        if (res == MP_OKAY)
+          i++;
+        if ((res == MP_OKAY) && (mp_cmp_d(M, i) != MP_GT)) {
           /* This is to clamp the loop in case 'prime' is not really prime */
           res = MP_VAL;
           break;
         }
-        if (res == MP_OKAY)
-          i++;
       }
       if (res == MP_OKAY && i == 0) {
         res = mp_copy(R, ret);

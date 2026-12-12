@@ -16558,3 +16558,68 @@ int test_wc_CryptoCb_AesSetKeyDirect_DevKey(void)
 }
 
 #endif
+
+/*----------------------------------------------------------------------------*
+ | CryptoCB: wc_AesFree wipes the key when the device handles the free
+ *----------------------------------------------------------------------------*/
+
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_FREE) && \
+    !defined(NO_AES) && defined(WOLFSSL_AES_128) && \
+    defined(TEST_AES_SW_KEY) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+
+#include <wolfssl/wolfcrypt/cryptocb.h>
+
+#define TEST_CRYPTOCB_AES_FREE_DEVID 0x41465245 /* "AFRE" */
+
+/* Device that handles the free and needs the key while doing so. */
+static int test_CryptoCb_AesFree_Cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+
+    if (info->algo_type == WC_ALGO_TYPE_FREE &&
+            info->free.algo == WC_ALGO_TYPE_CIPHER &&
+            info->free.type == WC_CIPHER_AES) {
+        XMEMCPY(ctx, ((Aes*)info->free.obj)->devKey, AES_128_KEY_SIZE);
+        return 0;
+    }
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+
+int test_wc_CryptoCb_AesFree(void)
+{
+    EXPECT_DECLS;
+    static const byte key[AES_128_KEY_SIZE] = {
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10
+    };
+    byte seen[AES_128_KEY_SIZE];
+    Aes aes;
+    byte left = 0;
+    word32 i;
+
+    XMEMSET(seen, 0, sizeof(seen));
+    XMEMSET(&aes, 0, sizeof(aes));
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_CRYPTOCB_AES_FREE_DEVID,
+        test_CryptoCb_AesFree_Cb, seen), 0);
+    ExpectIntEQ(wc_AesInit(&aes, NULL, TEST_CRYPTOCB_AES_FREE_DEVID), 0);
+    ExpectIntEQ(wc_AesSetKey(&aes, key, sizeof(key), NULL, AES_ENCRYPTION), 0);
+    wc_AesFree(&aes);
+    ExpectBufEQ(seen, key, sizeof(key));
+    for (i = 0; i < (word32)sizeof(aes); i++)
+        left |= ((const byte*)&aes)[i];
+    ExpectIntEQ(left, 0);
+
+    wc_CryptoCb_UnRegisterDevice(TEST_CRYPTOCB_AES_FREE_DEVID);
+
+    return EXPECT_RESULT();
+}
+
+#else
+
+int test_wc_CryptoCb_AesFree(void)
+{
+    return TEST_SKIPPED;
+}
+
+#endif
