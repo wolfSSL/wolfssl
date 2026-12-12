@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/github-script@v8
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
             const pr = context.payload.pull_request;
@@ -29,7 +29,7 @@ jobs:
             const text = [pr.title, pr.body, data.body_html].join('\n');
             const rules = [
               { label: 'zd',
-                re: /\bzd\s*#?\s*\d{4,6}\b|zendesk\.com\/agent\/tickets\/\d+/i },
+                re: /\bzd(?:\s*#)?\s*\d{4,6}\b|zendesk\.com\/agent\/tickets\/\d+/i },
               { label: 'fenrir', re: /\bF-\d{3,6}\b/ },
               { label: 'gh',
                 re: /data-hovercard-url="\/wolfSSL\/wolfssl\/issues\/\d+\// },
@@ -37,12 +37,25 @@ jobs:
             const have = new Set(pr.labels.map(l => l.name));
             const add = rules.filter(r => r.re.test(text) && !have.has(r.label))
                              .map(r => r.label);
-            if (add.length > 0) {
+            if (add.length === 0) {
+              return;
+            }
+            const events = await github.paginate(github.rest.issues.listEvents, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              per_page: 100,
+            });
+            const removed = new Set(events
+              .filter(e => e.event === 'unlabeled' && e.label)
+              .map(e => e.label.name));
+            const todo = add.filter(l => !removed.has(l));
+            if (todo.length > 0) {
               await github.rest.issues.addLabels({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: pr.number,
-                labels: add,
+                labels: todo,
               });
-              core.info(`Added labels: ${add.join(', ')}`);
+              core.info(`Added labels: ${todo.join(', ')}`);
             }
