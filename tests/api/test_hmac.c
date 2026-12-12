@@ -1482,10 +1482,9 @@ int test_wc_Tls13_HKDF_Extract_ZeroLenIkm(void)
         ExpectBufEQ(sentinel, filled, (word32)len);
         ExpectBufEQ(prkNull, prkOther, (word32)len);
 
-        /* A NULL salt stays valid whatever saltLen says. */
+        /* A NULL salt with a length is rejected. */
         ExpectIntEQ(wc_Tls13_HKDF_Extract(prkOther, NULL, 5, NULL, 0,
-            digests[i]), 0);
-        ExpectBufEQ(prkNull, prkOther, (word32)len);
+            digests[i]), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
 
 #if defined(WOLFSSL_SM3) && defined(HAVE_FIPS)

@@ -670,14 +670,15 @@ int wc_HKDF_Expand_ex(
 
     \return 0 Returned upon successfully generating a key with the given inputs
     \return BAD_FUNC_ARG Returned if an invalid hash type is given (see digest
-    param), if prk is NULL, or if ikm is NULL and ikmLen is not 0
+    param), if prk is NULL, if salt is NULL and saltLen is not 0, or if ikm is
+    NULL and ikmLen is not 0
     \return MEMORY_E Returned if there is an error allocating memory
     \return HMAC_MIN_KEYLEN_E May be returned when using a FIPS implementation
     and the key length specified is shorter than the minimum acceptable FIPS
     standard
 
     \param prk     Generated pseudorandom key
-    \param salt    salt. May be NULL, in which case saltLen is ignored
+    \param salt    salt. May be NULL only when saltLen is 0
     \param saltLen length of the salt
     \param ikm     input keying material. May be NULL when ikmLen is 0
     \param ikmLen  length of the input keying material. 0 substitutes a digest
@@ -718,7 +719,8 @@ int wc_Tls13_HKDF_Extract(
 
     \return 0 Returned upon successfully generating a key with the given inputs
     \return BAD_FUNC_ARG Returned if an invalid hash type is given (see digest
-    param), if prk is NULL, or if ikm is NULL and ikmLen is not 0
+    param), if prk is NULL, if salt is NULL and saltLen is not 0, or if ikm is
+    NULL and ikmLen is not 0
     \return MEMORY_E Returned if there is an error allocating memory
     \return HMAC_MIN_KEYLEN_E May be returned when using a FIPS implementation
     and the key length specified is shorter than the minimum acceptable FIPS
@@ -730,8 +732,7 @@ int wc_Tls13_HKDF_Extract(
     WOLFSSL_ASYNC_CRYPT builds.
 
     \param prk     Generated pseudorandom key
-    \param salt    Salt. May be NULL; saltLen is then ignored unless a crypto
-    callback handles the request
+    \param salt    Salt. May be NULL only when saltLen is 0
     \param saltLen Length of the salt
     \param ikm     Input keying material. May be NULL when ikmLen is 0
     \param ikmLen  Length of the input keying material. 0 substitutes a digest
