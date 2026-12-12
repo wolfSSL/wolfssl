@@ -3220,6 +3220,12 @@ WOLFSSL_TEST_VIS void CookieSecretsClear(CookieSecrets* cs);
 #endif
 
 #ifdef WOLFSSL_DTLS
+#if defined(WOLFSSL_DTLS_CID) && defined(OPENSSL_EXTRA) && !defined(NO_BIO) && \
+    defined(WOLFSSL_HAVE_BIO_ADDR) && defined(USE_WOLFSSL_IO)
+    /* A datagram BIO tells who sent the records in the input buffer. */
+    #define WOLFSSL_DTLS_SENDER
+#endif
+
 typedef struct WOLFSSL_DTLS_CTX {
 #ifdef WOLFSSL_RW_THREADED
     /* Protect peer access after the handshake */
@@ -3247,6 +3253,10 @@ typedef struct WOLFSSL_DTLS_CTX {
                         * different sockets of different types. */
 #ifdef WOLFSSL_DTLS_CID
     byte processingPendingRecord:1;
+#endif
+#ifdef WOLFSSL_DTLS_SENDER
+    byte senderKnown:1; /* sender is set, to nothing for an unnamed one */
+    WOLFSSL_SOCKADDR sender; /* who sent the records in the input buffer */
 #endif
 } WOLFSSL_DTLS_CTX;
 #endif
@@ -3330,11 +3340,22 @@ struct WOLFSSL_BIO {
 #if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
     wolfSSL_Ref  ref;
 #endif
+#ifdef WOLFSSL_HAVE_BIO_ADDR
+    word32       peer_addr_sz;  /* exact length of a peer_addr a read or
+                                 * wolfSSL set, or 0 */
+    byte         readEmpty;     /* the last read through this BIO took an empty
+                                 * datagram off the socket */
+#endif
 };
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
 
 #if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(OPENSSL_EXTRA)
 WOLFSSL_LOCAL socklen_t wolfSSL_BIO_ADDR_size(const WOLFSSL_BIO_ADDR *addr);
+#endif
+#if defined(OPENSSL_EXTRA) && !defined(NO_BIO)
+union WOLFSSL_BIO_ADDR;
+WOLFSSL_LOCAL int wolfssl_local_BIO_write_to(WOLFSSL_BIO* bio,
+    const void* data, int len, union WOLFSSL_BIO_ADDR* to, word32 toSz);
 #endif
 
 #if defined(WOLFSSL_TLS13) && defined(HAVE_NULL_CIPHER) && defined(WOLFSSL_SHA384)
@@ -8455,6 +8476,11 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
                                                  void* peer,
                                                  unsigned int peerSz,
                                                  void* heap);
+#ifdef WOLFSSL_DTLS_SENDER
+    WOLFSSL_LOCAL int  wolfssl_local_DtlsForgetSender(WOLFSSL* ssl);
+    WOLFSSL_LOCAL int  wolfssl_local_DtlsFromPendingPeer(
+                                             const WOLFSSL_DTLS_CTX* dtlsCtx);
+#endif
     WOLFSSL_LOCAL int  DtlsMsgPoolSend(WOLFSSL* ssl, int sendOnlyFirstPacket);
     WOLFSSL_LOCAL void DtlsMsgDestroyFragBucket(DtlsFragBucket* fragBucket, void* heap);
     WOLFSSL_LOCAL int GetDtlsHandShakeHeader(WOLFSSL *ssl, const byte *input,

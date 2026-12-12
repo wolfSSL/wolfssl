@@ -441,6 +441,14 @@ int wolfSSL_inject(WOLFSSL* ssl, const void* data, int sz)
         }
     }
 
+#ifdef WOLFSSL_DTLS_SENDER
+    /* The caller does not say who sent this. */
+    if ((ret == WOLFSSL_SUCCESS) && ssl->options.dtls && (usedLength == 0) &&
+            (wolfssl_local_DtlsForgetSender(ssl) != 0)) {
+        ret = WOLFSSL_FATAL_ERROR;
+    }
+#endif
+
     if (ret == WOLFSSL_SUCCESS) {
         XMEMCPY(in->buffer + in->length, data, (size_t)sz);
         in->length += (word32)sz;
