@@ -9235,8 +9235,19 @@ static int crypto_ex_cb_new(CRYPTO_EX_cb_ctx** dst, long ctx_l, void* ctx_ptr,
         WOLFSSL_CRYPTO_EX_new* new_func, WOLFSSL_CRYPTO_EX_dup* dup_func,
         WOLFSSL_CRYPTO_EX_free* free_cb)
 {
-    CRYPTO_EX_cb_ctx* new_ctx = (CRYPTO_EX_cb_ctx*)XMALLOC(
-            sizeof(CRYPTO_EX_cb_ctx), NULL, DYNAMIC_TYPE_OPENSSL);
+    CRYPTO_EX_cb_ctx* new_ctx;
+    int cnt = 0;
+
+    /* Each callback uses one index, so cap the list at MAX_EX_DATA. */
+    while (*dst != NULL) {
+        dst = &(*dst)->next;
+        cnt++;
+    }
+    if (cnt >= MAX_EX_DATA)
+        return WOLFSSL_FATAL_ERROR;
+
+    new_ctx = (CRYPTO_EX_cb_ctx*)XMALLOC(sizeof(CRYPTO_EX_cb_ctx), NULL,
+            DYNAMIC_TYPE_OPENSSL);
     if (new_ctx == NULL)
         return WOLFSSL_FATAL_ERROR;
     new_ctx->ctx_l = ctx_l;
@@ -9245,9 +9256,6 @@ static int crypto_ex_cb_new(CRYPTO_EX_cb_ctx** dst, long ctx_l, void* ctx_ptr,
     new_ctx->free_func = free_cb;
     new_ctx->dup_func = dup_func;
     new_ctx->next = NULL;
-    /* Push to end of list */
-    while (*dst != NULL)
-        dst = &(*dst)->next;
     *dst = new_ctx;
     return 0;
 }
@@ -9272,20 +9280,30 @@ void crypto_ex_cb_setup_new_data(void *new_obj, CRYPTO_EX_cb_ctx* cb_ctx,
     }
 }
 
+/* Only slots with a dup callback are written into out. */
 int crypto_ex_cb_dup_data(const WOLFSSL_CRYPTO_EX_DATA *in,
         WOLFSSL_CRYPTO_EX_DATA *out, CRYPTO_EX_cb_ctx* cb_ctx)
 {
     int idx = 0;
-    for (; cb_ctx != NULL; idx++, cb_ctx = cb_ctx->next) {
+
+    for (; cb_ctx != NULL && idx < MAX_EX_DATA;
+            idx++, cb_ctx = cb_ctx->next) {
         if (cb_ctx->dup_func != NULL) {
             void* ptr = wolfSSL_CRYPTO_get_ex_data(in, idx);
-            if (!cb_ctx->dup_func(out, in,
-                    &ptr, idx,
-                    cb_ctx->ctx_l, cb_ctx->ctx_ptr)) {
+            if (!cb_ctx->dup_func(out, in, &ptr, idx, cb_ctx->ctx_l,
+                    cb_ctx->ctx_ptr)) {
                 return WOLFSSL_FAILURE;
             }
-            wolfSSL_CRYPTO_set_ex_data(out, idx, ptr);
+            if (wolfSSL_CRYPTO_set_ex_data(out, idx, ptr) !=
+                    WOLFSSL_SUCCESS) {
+                return WOLFSSL_FAILURE;
+            }
         }
+    }
+    /* More callbacks than MAX_EX_DATA means the list is corrupt. */
+    if (cb_ctx != NULL) {
+        WOLFSSL_MSG("More ex_data callbacks than MAX_EX_DATA");
+        return WOLFSSL_FAILURE;
     }
     return WOLFSSL_SUCCESS;
 }

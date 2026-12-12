@@ -1180,10 +1180,6 @@ static int SessionTicketNoncePrealloc(byte** buf, byte* len, void *heap)
 }
 #endif /* HAVE_SESSION_TICKET && WOLFSSL_TLS13 */
 
-static int wolfSSL_DupSessionEx(const WOLFSSL_SESSION* input,
-    WOLFSSL_SESSION* output, int avoidSysCalls, int transferExData,
-    byte* ticketNonceBuf, byte* ticketNonceLen, byte* preallocUsed);
-
 /* Client entries sit one row over so both sides of a connection never share
  * a row. */
 static word32 SessionCacheRow(const byte* id, int side, int* error)
@@ -1345,6 +1341,7 @@ static int GetSessionFromCache(WOLFSSL* ssl, WOLFSSL_SESSION* output,
         int copy = 1;
         int found = 0;
         WOLFSSL_SESSION* extSess;
+        enum SessionDupExData exDataMode = SESSION_DUP_EX_DATA_TRANSFER;
         /* Attempt to retrieve the session from the external cache. */
         WOLFSSL_MSG("Calling external session cache");
         extSess = ssl->ctx->get_sess_cb(ssl, (byte*)id, ID_LEN, &copy);
@@ -1354,11 +1351,13 @@ static int GetSessionFromCache(WOLFSSL* ssl, WOLFSSL_SESSION* output,
             WOLFSSL_MSG("Session found in external cache");
             found = 1;
 
-            error = wolfSSL_DupSession(extSess, output, 0);
 #ifdef HAVE_EX_DATA
-            extSess->ownExData = 1;
-            output->ownExData = 0;
+            /* The internal cache entry owns the ex_data when it is on. */
+            if (!ssl->options.internalCacheOff)
+                exDataMode = SESSION_DUP_EX_DATA_CLEAR;
 #endif
+            error = wolfSSL_DupSession(extSess, output, 0, exDataMode,
+                    NULL, NULL, NULL);
             /* We want to restore the bogus ID for TLS compatibility */
             if (ssl->session->haveAltSessionID &&
                     output == ssl->session) {
@@ -1474,15 +1473,14 @@ static int GetSessionFromCache(WOLFSSL* ssl, WOLFSSL_SESSION* output,
         error = WOLFSSL_FAILURE;
 
     if (error == WOLFSSL_SUCCESS) {
+        /* The cache session stays the only owner of the ex_data. */
 #if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_TLS13)
-        error = wolfSSL_DupSessionEx(sess, output, 1, 1,
+        error = wolfSSL_DupSession(sess, output, 1, SESSION_DUP_EX_DATA_CLEAR,
             preallocNonce, &preallocNonceLen, &preallocNonceUsed);
 #else
-        error = wolfSSL_DupSession(sess, output, 1);
+        error = wolfSSL_DupSession(sess, output, 1, SESSION_DUP_EX_DATA_CLEAR,
+            NULL, NULL, NULL);
 #endif /* HAVE_SESSION_TICKET && WOLFSSL_TLS13 */
-#ifdef HAVE_EX_DATA
-        output->ownExData = !sess->ownExData; /* Session may own ex_data */
-#endif
         TlsSessionCacheUnlockRow(row);
     }
 
@@ -1646,7 +1644,9 @@ int wolfSSL_SetSession(WOLFSSL* ssl, WOLFSSL_SESSION* session)
                 ret = WOLFSSL_FAILURE;
         }
         else {
-            ret = wolfSSL_DupSession(session, ssl->session, 0);
+            /* Keep the cache entry the sole owner of the ex_data */
+            ret = wolfSSL_DupSession(session, ssl->session, 0,
+                    SESSION_DUP_EX_DATA_CLEAR, NULL, NULL, NULL);
             if (ret != WOLFSSL_SUCCESS)
                 WOLFSSL_MSG("Session duplicate failed");
         }
@@ -2025,6 +2025,14 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     int i;
     int overwrite = 0;
     word32 cacheGen = 0;
+#ifdef HAVE_EX_DATA
+    /* The entry's ex_data, kept across an overwrite. */
+    WOLFSSL_CRYPTO_EX_DATA cacheExData;
+    /* addSession's ex_data, released after the row is unlocked. */
+    WOLFSSL_CRYPTO_EX_DATA addExData;
+    byte keepCacheExData = 0;
+    byte releaseAddExData = 0;
+#endif
     (void)ctx;
     (void)sessionIndex;
     (void)useTicket;
@@ -2161,25 +2169,32 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     cacheSession = &sessRow->Sessions[idx];
 #endif
 
-#ifdef HAVE_EX_DATA_CRYPTO
+    /* Before the ex_data free so the remove callback sees live ex_data. */
+    if (!overwrite)
+        EvictSessionFromCache(cacheSession);
+
+#ifdef HAVE_EX_DATA
     if (overwrite) {
-        /* Figure out who owns the ex_data */
-        if (cacheSession->ownExData) {
-            /* Prioritize cacheSession copy */
-            XMEMCPY(&addSession->ex_data, &cacheSession->ex_data,
-                    sizeof(WOLFSSL_CRYPTO_EX_DATA));
+        /* An owning entry keeps its ex_data. */
+        if (cacheSession->ownExData && addSession != cacheSession) {
+            XMEMCPY(&cacheExData, &cacheSession->ex_data, sizeof(cacheExData));
+            keepCacheExData = 1;
         }
         /* else will be copied in wolfSSL_DupSession call */
     }
     else if (cacheSession->ownExData) {
+        /* Free the evicted entry's ex_data as wolfSSL_FreeSession does. */
+    #ifdef HAVE_EX_DATA_CRYPTO
         crypto_ex_cb_free_data(cacheSession, crypto_ex_cb_ctx_session,
                                &cacheSession->ex_data);
+    #endif
+    #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+        wolfSSL_CRYPTO_cleanup_ex_data(&cacheSession->ex_data);
+    #endif
+        XMEMSET(&cacheSession->ex_data, 0, sizeof(cacheSession->ex_data));
         cacheSession->ownExData = 0;
     }
 #endif
-
-    if (!overwrite)
-        EvictSessionFromCache(cacheSession);
 
     cacheSession->type = WOLFSSL_SESSION_TYPE_CACHE;
     cacheSession->cacheRow = row;
@@ -2242,16 +2257,28 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
 #if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_TLS13) &&                  \
     defined(WOLFSSL_TICKET_NONCE_MALLOC) &&                                   \
     (!defined(HAVE_FIPS) || (defined(FIPS_VERSION_GE) && FIPS_VERSION_GE(5,3)))
-    ret = (wolfSSL_DupSessionEx(addSession, cacheSession, 1, 1, preallocNonce,
-                                &preallocNonceLen, &preallocNonceUsed)
+    ret = (wolfSSL_DupSession(addSession, cacheSession, 1,
+                              SESSION_DUP_EX_DATA_TRANSFER, preallocNonce,
+                              &preallocNonceLen, &preallocNonceUsed)
            == WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
 #else
-    ret = (wolfSSL_DupSession(addSession, cacheSession, 1)
+    ret = (wolfSSL_DupSession(addSession, cacheSession, 1,
+                              SESSION_DUP_EX_DATA_TRANSFER, NULL, NULL, NULL)
            == WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
 #endif /* HAVE_SESSION_TICKET && WOLFSSL_TLS13 && WOLFSSL_TICKET_NONCE_MALLOC
           && FIPS_VERSION_GE(5,3)*/
 #if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA)
     addSession->peer = addPeer;
+#endif
+#ifdef HAVE_EX_DATA
+    if (keepCacheExData) {
+        /* The copy overwrote the entry's ex_data: restore it. */
+        XMEMCPY(&cacheSession->ex_data, &cacheExData, sizeof(cacheExData));
+    }
+    else if (ret != 0 && addSession != cacheSession) {
+        /* addSession still owns these pointers. */
+        XMEMSET(&cacheSession->ex_data, 0, sizeof(cacheSession->ex_data));
+    }
 #endif
 
     if (ret == 0) {
@@ -2272,9 +2299,15 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
             cacheSession->rem_sess_cb = ctx->rem_sess_cb;
 #endif
 #ifdef HAVE_EX_DATA
-        /* The session in cache now owns the ex_data */
-        addSession->ownExData = 0;
+        if (keepCacheExData && addSession->ownExData) {
+            /* The entry kept its own: addSession's is now unused. */
+            XMEMCPY(&addExData, &addSession->ex_data, sizeof(addExData));
+            releaseAddExData = 1;
+        }
+        /* The cache entry now owns the ex_data */
         cacheSession->ownExData = 1;
+        XMEMSET(&addSession->ex_data, 0, sizeof(WOLFSSL_CRYPTO_EX_DATA));
+        addSession->ownExData = 0;
 #endif
 #if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_TLS13) &&                  \
     defined(WOLFSSL_TICKET_NONCE_MALLOC) &&                                    \
@@ -2288,16 +2321,46 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
 #endif /* HAVE_SESSION_TICKET && WOLFSSL_TLS13 && WOLFSSL_TICKET_NONCE_MALLOC
         * && FIPS_VERSION_GE(5,3)*/
     }
+    else {
 #ifdef HAVE_SESSION_TICKET
-    else if (ticBuffUsed) {
-        /* Error occurred. Need to clean up the ticket buffer. */
-        cacheSession->ticket = cacheSession->staticTicket;
-        cacheSession->ticketLenAlloc = 0;
-        cacheSession->ticketLen = 0;
-    }
+        if (ticBuffUsed) {
+            /* Error occurred. Need to clean up the ticket buffer. */
+            cacheSession->ticket = cacheSession->staticTicket;
+            cacheSession->ticketLenAlloc = 0;
+            cacheSession->ticketLen = 0;
+            /* No longer in the entry: free it below. */
+            ticBuffUsed = 0;
+        }
 #endif
+        if (addSession != cacheSession) {
+            /* The remove callback must see the ID the entry is cached under. */
+            XMEMCPY(cacheSession->sessionID, id, ID_LEN);
+            cacheSession->sessionIDSz = ID_LEN;
+            /* Evict the partial entry so it is never found or resumed. */
+            EvictSessionFromCache(cacheSession);
+            cacheSession->cacheGen = ++sessRow->cacheGen;
+        }
+    }
     SESSION_ROW_UNLOCK(sessRow);
     cacheSession = NULL; /* Can't access after unlocked */
+
+#ifdef HAVE_EX_DATA
+    /* Free outside the row lock so a free callback may use the cache. */
+    if (releaseAddExData) {
+        /* addSession owns the data again so the callbacks' parent matches. */
+        XMEMCPY(&addSession->ex_data, &addExData, sizeof(addExData));
+        addSession->ownExData = 1;
+    #ifdef HAVE_EX_DATA_CRYPTO
+        crypto_ex_cb_free_data(addSession, crypto_ex_cb_ctx_session,
+                               &addSession->ex_data);
+    #endif
+    #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
+        wolfSSL_CRYPTO_cleanup_ex_data(&addSession->ex_data);
+    #endif
+        XMEMSET(&addSession->ex_data, 0, sizeof(addSession->ex_data));
+        addSession->ownExData = 0;
+    }
+#endif
 
 #ifndef NO_CLIENT_CACHE
     if (ret == 0 && clientCacheEntry != NULL) {
@@ -2474,8 +2537,8 @@ int wolfSSL_GetSessionAtIndex(int idx, WOLFSSL_SESSION* session)
         /* Must not alias the ticket, peer cert and ex_data the cache owns and
          * frees on overwrite or eviction. The caller keeps this copy, so it
          * does not take over the cache's ex_data either. */
-        result = wolfSSL_DupSessionEx(cacheSession, session, 0, 0, NULL, NULL,
-            NULL);
+        result = wolfSSL_DupSession(cacheSession, session, 0,
+            SESSION_DUP_EX_DATA_KEEP, NULL, NULL, NULL);
     }
     else {
         result = WOLFSSL_FAILURE;
@@ -2726,41 +2789,84 @@ WOLFSSL_SESSION* wolfSSL_GetSession(WOLFSSL* ssl, byte* masterSecret,
 
 #endif /* NO_SESSION_CACHE */
 
+#if defined(HAVE_EX_DATA) && !defined(NO_SESSION_CACHE)
+/* Find the cache entry that owns session's ex_data. Returns 1 with the row
+ * locked, 0 if not found, or -1 on error. */
+static int SessionExDataCacheFind(const WOLFSSL_SESSION* session, byte write,
+        WOLFSSL_SESSION** found, SessionRow** rowOut)
+{
+    int row;
+    int i;
+    int error = 0;
+    SessionRow* sessRow;
+    const byte* id;
+
+    *found = NULL;
+    *rowOut = NULL;
+
+    id = session->sessionID;
+    if (session->haveAltSessionID)
+        id = session->altSessionID;
+    else if (session->sessionIDSz != ID_LEN) {
+        /* Only full length IDs are cached. */
+        WOLFSSL_MSG("No full length session ID, no cache entry");
+        return 0;
+    }
+
+    row = (int)SessionCacheRow(id, session->side, &error);
+    if (error != 0) {
+        WOLFSSL_MSG("Hash session failed");
+        return -1;
+    }
+
+    sessRow = &SessionCache[row];
+    if (write)
+        error = SESSION_ROW_WR_LOCK(sessRow);
+    else
+        error = SESSION_ROW_RD_LOCK(sessRow);
+    if (error != 0) {
+        WOLFSSL_MSG("Session row lock failed");
+        return -1;
+    }
+
+    for (i = 0; i < SESSIONS_PER_ROW && i < sessRow->totalCount; i++) {
+        WOLFSSL_SESSION* cacheSession;
+#ifdef SESSION_CACHE_DYNAMIC_MEM
+        cacheSession = sessRow->Sessions[i];
+#else
+        cacheSession = &sessRow->Sessions[i];
+#endif
+        if (cacheSession && cacheSession->sessionIDSz == ID_LEN &&
+                XMEMCMP(id, cacheSession->sessionID, ID_LEN) == 0
+                && session->side == cacheSession->side
+                && (IsAtLeastTLSv1_3(session->version) ==
+                    IsAtLeastTLSv1_3(cacheSession->version))
+                /* Skip entries that gave their ex_data away. */
+                && cacheSession->ownExData
+            ) {
+            *found = cacheSession;
+            *rowOut = sessRow;
+            return 1;
+        }
+    }
+    SESSION_ROW_UNLOCK(sessRow);
+    return 0;
+}
+#endif /* HAVE_EX_DATA && !NO_SESSION_CACHE */
+
 #if !defined(NO_TLS) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_SERVER)
 #if defined(HAVE_EX_DATA) && !defined(NO_SESSION_CACHE)
-/* Does freeing a session's ex_data call anything? Only then can two cache
- * entries holding the same ex_data free it twice. */
-static int SessionExDataHasFree(void)
-{
-#ifdef HAVE_EX_DATA_CLEANUP_HOOKS
-    return 1;
-#elif defined(HAVE_EX_DATA_CRYPTO)
-    const CRYPTO_EX_cb_ctx* cb;
-
-    for (cb = crypto_ex_cb_ctx_session; cb != NULL; cb = cb->next) {
-        if (cb->free_func != NULL)
-            return 1;
-    }
-    return 0;
-#else
-    return 0;
-#endif
-}
-
-/* Move ex_data ownership from the cache entry of ssl->session to the
- * session. When the entry is gone or no longer owns it, another owner holds
- * the ex_data, so drop the stale copy and own an empty one. */
+/* Move the cache entry's ex_data into ssl->session so it keeps one owner.
+ * If no entry owns it, the session starts empty. */
 static void SessionTakeExData(WOLFSSL* ssl)
 {
     WOLFSSL_SESSION* session = ssl->session;
     WOLFSSL_SESSION* sess = NULL;
-    const byte* id;
-    word32 row = 0;
+    SessionRow* sessRow = NULL;
     int taken = 0;
 
-    if (session->ownExData || SslSessionCacheOff(ssl, session) ||
-            !SessionExDataHasFree()) {
+    if (session->ownExData || SslSessionCacheOff(ssl, session)) {
         return;
     }
 #ifdef HAVE_EXT_CACHE
@@ -2768,20 +2874,14 @@ static void SessionTakeExData(WOLFSSL* ssl)
         return;
 #endif
 
-    id = session->sessionID;
-    if (session->haveAltSessionID)
-        id = session->altSessionID;
-
-    if (TlsSessionCacheGetAndWrLock(id, &sess, &row, ssl->options.side) == 0 &&
-            sess != NULL) {
-        if (sess->ownExData) {
-            XMEMCPY(&session->ex_data, &sess->ex_data,
-                    sizeof(WOLFSSL_CRYPTO_EX_DATA));
-            XMEMSET(&sess->ex_data, 0, sizeof(WOLFSSL_CRYPTO_EX_DATA));
-            sess->ownExData = 0;
-            taken = 1;
-        }
-        TlsSessionCacheUnlockRow(row);
+    /* Row is write locked on success. */
+    if (SessionExDataCacheFind(session, 1, &sess, &sessRow) == 1) {
+        XMEMCPY(&session->ex_data, &sess->ex_data,
+                sizeof(WOLFSSL_CRYPTO_EX_DATA));
+        XMEMSET(&sess->ex_data, 0, sizeof(WOLFSSL_CRYPTO_EX_DATA));
+        sess->ownExData = 0;
+        taken = 1;
+        SESSION_ROW_UNLOCK(sessRow);
     }
     if (!taken)
         XMEMSET(&session->ex_data, 0, sizeof(WOLFSSL_CRYPTO_EX_DATA));
@@ -2789,9 +2889,8 @@ static void SessionTakeExData(WOLFSSL* ssl)
 }
 #endif /* HAVE_EX_DATA && !NO_SESSION_CACHE */
 
-/* Give ssl->session a new random ID to cache it under. The entry for the old
- * ID may own the ex_data the session holds a copy of. Move it to the session
- * first so the entry added for the new ID is the only owner. */
+/* Give ssl->session a new random ID to cache it under. Take the ex_data from
+ * the old entry first so it keeps one owner. */
 int SessionNewAltId(WOLFSSL* ssl)
 {
     byte id[ID_LEN];
@@ -3559,75 +3658,36 @@ long wolfSSL_SESSION_set_time(WOLFSSL_SESSION *ses, long t)
 static void SESSION_ex_data_cache_update(WOLFSSL_SESSION* session, int idx,
         void* data, byte get, void** getRet, int* setRet)
 {
-    int row;
-    int i;
-    int error = 0;
     SessionRow* sessRow = NULL;
-    const byte* id;
+    WOLFSSL_SESSION* cacheSession = NULL;
     byte foundCache = 0;
+    int ret;
 
     if (getRet != NULL)
         *getRet = NULL;
     if (setRet != NULL)
         *setRet = WOLFSSL_FAILURE;
 
-    id = session->sessionID;
-    if (session->haveAltSessionID)
-        id = session->altSessionID;
-    else if (session->sessionIDSz != ID_LEN) {
-        WOLFSSL_MSG("Incorrect sessionIDSz");
+    /* Row is locked on success. */
+    ret = SessionExDataCacheFind(session, (byte)!get, &cacheSession, &sessRow);
+    if (ret < 0)
         return;
-    }
-
-    row = (int)SessionCacheRow(id, session->side, &error);
-    if (error != 0) {
-        WOLFSSL_MSG("Hash session failed");
-        return;
-    }
-
-    sessRow = &SessionCache[row];
-    if (get)
-        error = SESSION_ROW_RD_LOCK(sessRow);
-    else
-        error = SESSION_ROW_WR_LOCK(sessRow);
-    if (error != 0) {
-        WOLFSSL_MSG("Session row lock failed");
-        return;
-    }
-
-    for (i = 0; i < SESSIONS_PER_ROW && i < sessRow->totalCount; i++) {
-        WOLFSSL_SESSION* cacheSession;
-#ifdef SESSION_CACHE_DYNAMIC_MEM
-        cacheSession = sessRow->Sessions[i];
-#else
-        cacheSession = &sessRow->Sessions[i];
-#endif
-        if (cacheSession && cacheSession->sessionIDSz == ID_LEN &&
-                XMEMCMP(id, cacheSession->sessionID, ID_LEN) == 0
-                && session->side == cacheSession->side
-                && (IsAtLeastTLSv1_3(session->version) ==
-                    IsAtLeastTLSv1_3(cacheSession->version))
-                /* An entry that gave its ex_data to a reissued ticket no
-                 * longer holds this session's ex_data. */
-                && cacheSession->ownExData
-            ) {
-            if (get) {
-                if (getRet) {
-                    *getRet = wolfSSL_CRYPTO_get_ex_data(
-                        &cacheSession->ex_data, idx);
-                }
+    if (ret == 1) {
+        if (get) {
+            if (getRet) {
+                *getRet = wolfSSL_CRYPTO_get_ex_data(
+                    &cacheSession->ex_data, idx);
             }
-            else {
-                if (setRet) {
-                    *setRet = wolfSSL_CRYPTO_set_ex_data(
-                        &cacheSession->ex_data, idx, data);
-                }
-            }
-            foundCache = 1;
-            break;
         }
+        else {
+            if (setRet) {
+                *setRet = wolfSSL_CRYPTO_set_ex_data(
+                    &cacheSession->ex_data, idx, data);
+            }
+        }
+        SESSION_ROW_UNLOCK(sessRow);
+        foundCache = 1;
     }
-    SESSION_ROW_UNLOCK(sessRow);
     /* If we don't have a session in cache then clear the ex_data and
      * own it */
     if (!foundCache) {
@@ -4247,19 +4307,20 @@ int wolfSSL_SESSION_up_ref(WOLFSSL_SESSION* session)
  *                      sessions from cache. When a cache row is locked, we
  *                      don't want to block other threads with long running
  *                      system calls.
- * @param transferExData If true, the output takes over the input's ex_data.
- *                      Set false when the caller keeps the output and the
- *                      input's ex_data stays owned elsewhere, e.g. the cache.
+ * @param exDataMode    How to handle ex_data, see enum SessionDupExData.
+ *                      TRANSFER into a non-cache output may lock the owning
+ *                      cache entry's row, so the caller must not hold it.
  * @param ticketNonceBuf If not null and @avoidSysCalls is true, the copy of the
  *                      ticketNonce will happen in this pre allocated buffer
  * @param ticketNonceLen @ticketNonceBuf len as input, used length on output
- * @param ticketNonceUsed if @ticketNonceBuf was used to copy the ticket nonce
+ * @param preallocUsed  Set if @ticketNonceBuf was used to copy the ticket nonce
  * @return              WOLFSSL_SUCCESS on success
  *                      WOLFSSL_FAILURE on failure
  */
-static int wolfSSL_DupSessionEx(const WOLFSSL_SESSION* input,
-    WOLFSSL_SESSION* output, int avoidSysCalls, int transferExData,
-    byte* ticketNonceBuf, byte* ticketNonceLen, byte* preallocUsed)
+int wolfSSL_DupSession(const WOLFSSL_SESSION* input,
+    WOLFSSL_SESSION* output, int avoidSysCalls,
+    enum SessionDupExData exDataMode, byte* ticketNonceBuf,
+    byte* ticketNonceLen, byte* preallocUsed)
 {
 #ifdef HAVE_SESSION_TICKET
     word16 ticLenAlloc = 0;
@@ -4273,7 +4334,7 @@ static int wolfSSL_DupSessionEx(const WOLFSSL_SESSION* input,
     int ret = WOLFSSL_SUCCESS;
 
     (void)avoidSysCalls;
-    (void)transferExData;
+    (void)exDataMode;
     (void)ticketNonceBuf;
     (void)ticketNonceLen;
     (void)preallocUsed;
@@ -4285,6 +4346,16 @@ static int wolfSSL_DupSessionEx(const WOLFSSL_SESSION* input,
         WOLFSSL_MSG("input or output are null or same");
         return WOLFSSL_FAILURE;
     }
+
+#ifdef HAVE_EX_DATA
+    if (exDataMode == SESSION_DUP_EX_DATA_CLEAR) {
+        /* Clear first so it holds on every return path. */
+        XMEMSET(&output->ex_data, 0, sizeof(WOLFSSL_CRYPTO_EX_DATA));
+        output->ownExData = 0;
+    }
+    /* The copy below overwrites ex_data: save the output's. */
+    XMEMCPY(&exData, &output->ex_data, sizeof(exData));
+#endif
 
 #ifdef HAVE_SESSION_TICKET
     if (output->ticket != output->staticTicket) {
@@ -4322,13 +4393,6 @@ static int wolfSSL_DupSessionEx(const WOLFSSL_SESSION* input,
         wolfSSL_X509_free(output->peer);
         output->peer = NULL;
     }
-#endif
-
-#ifdef HAVE_EX_DATA
-    /* ex_data sits after the heap member so the copy below carries over the
-     * input's pointers. Stash the output's to put them back. */
-    if (!transferExData)
-        XMEMCPY(&exData, &output->ex_data, sizeof(exData));
 #endif
 
     XMEMCPY((byte*)output + copyOffset, (byte*)input + copyOffset,
@@ -4494,42 +4558,55 @@ static int wolfSSL_DupSessionEx(const WOLFSSL_SESSION* input,
         output->peer = NULL;
 #endif
 
-#ifdef HAVE_EX_DATA_CRYPTO
-    if (ret == WOLFSSL_SUCCESS && transferExData &&
-            input->type != WOLFSSL_SESSION_TYPE_CACHE &&
-            output->type != WOLFSSL_SESSION_TYPE_CACHE) {
-        /* Not called with cache as that passes ownership of ex_data */
-        ret = crypto_ex_cb_dup_data(&input->ex_data, &output->ex_data,
-                                    crypto_ex_cb_ctx_session);
-    }
-#endif
-
 #ifdef HAVE_EX_DATA
-    if (!transferExData)
+    /* A non-owning output starts empty and owns what it gets. */
+    if (exDataMode == SESSION_DUP_EX_DATA_TRANSFER &&
+            output->type != WOLFSSL_SESSION_TYPE_CACHE &&
+            !output->ownExData) {
+        XMEMSET(&exData, 0, sizeof(exData));
+        output->ownExData = 1;
+    }
+    /* Only a cache entry output keeps the input's pointers. */
+    if (exDataMode != SESSION_DUP_EX_DATA_TRANSFER ||
+            output->type != WOLFSSL_SESSION_TYPE_CACHE) {
         XMEMCPY(&output->ex_data, &exData, sizeof(exData));
-#endif
+    }
+#ifdef HAVE_EX_DATA_CRYPTO
+    /* Copy through the dup callbacks only, so no pointer gets two owners. */
+    if (ret == WOLFSSL_SUCCESS &&
+            exDataMode == SESSION_DUP_EX_DATA_TRANSFER &&
+            output->type != WOLFSSL_SESSION_TYPE_CACHE) {
+        /* Dup from the owning cache entry, under its row lock. */
+#ifndef NO_SESSION_CACHE
+        if (input->type == WOLFSSL_SESSION_TYPE_CACHE || !input->ownExData) {
+            WOLFSSL_SESSION* cacheSess = NULL;
+            SessionRow* sessRow = NULL;
+            int found;
+
+            /* Row is read locked on success. */
+            found = SessionExDataCacheFind(input, 0, &cacheSess, &sessRow);
+            if (found == 1) {
+                ret = crypto_ex_cb_dup_data(&cacheSess->ex_data,
+                        &output->ex_data, crypto_ex_cb_ctx_session);
+                SESSION_ROW_UNLOCK(sessRow);
+            }
+            else if (found < 0) {
+                WOLFSSL_MSG("Session cache lookup for ex_data failed");
+                ret = WOLFSSL_FAILURE;
+            }
+            /* No owner found: nothing to copy. */
+        }
+        else
+#endif /* !NO_SESSION_CACHE */
+        {
+            ret = crypto_ex_cb_dup_data(&input->ex_data, &output->ex_data,
+                    crypto_ex_cb_ctx_session);
+        }
+    }
+#endif /* HAVE_EX_DATA_CRYPTO */
+#endif /* HAVE_EX_DATA */
 
     return ret;
-}
-
-/**
- * Deep copy the contents from input to output.
- * @param input         The source of the copy.
- * @param output        The destination of the copy.
- * @param avoidSysCalls If true, then system calls will be avoided or an error
- *                      will be returned if it is not possible to proceed
- *                      without a system call. This is useful for fetching
- *                      sessions from cache. When a cache row is locked, we
- *                      don't want to block other threads with long running
- *                      system calls.
- * @return              WOLFSSL_SUCCESS on success
- *                      WOLFSSL_FAILURE on failure
- */
-int wolfSSL_DupSession(const WOLFSSL_SESSION* input, WOLFSSL_SESSION* output,
-        int avoidSysCalls)
-{
-    return wolfSSL_DupSessionEx(input, output, avoidSysCalls, 1, NULL, NULL,
-        NULL);
 }
 
 WOLFSSL_SESSION* wolfSSL_SESSION_dup(WOLFSSL_SESSION* session)
@@ -4551,7 +4628,8 @@ WOLFSSL_SESSION* wolfSSL_SESSION_dup(WOLFSSL_SESSION* session)
 
     copy = wolfSSL_NewSession(session->heap);
     if (copy != NULL &&
-            wolfSSL_DupSession(session, copy, 0) != WOLFSSL_SUCCESS) {
+            wolfSSL_DupSession(session, copy, 0, SESSION_DUP_EX_DATA_TRANSFER,
+                               NULL, NULL, NULL) != WOLFSSL_SUCCESS) {
         wolfSSL_FreeSession(NULL, copy);
         copy = NULL;
     }

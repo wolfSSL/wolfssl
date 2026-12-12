@@ -129,13 +129,17 @@ static int wb_session_copy_guards(void)
         failed = 1;
         goto done;
     }
-    if (wolfSSL_DupSession(NULL, output, 0) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+    if (wolfSSL_DupSession(NULL, output, 0, SESSION_DUP_EX_DATA_TRANSFER, NULL,
+            NULL, NULL) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
-    if (wolfSSL_DupSession(input, NULL, 0) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+    if (wolfSSL_DupSession(input, NULL, 0, SESSION_DUP_EX_DATA_TRANSFER, NULL,
+            NULL, NULL) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
-    if (wolfSSL_DupSession(input, input, 0) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+    if (wolfSSL_DupSession(input, input, 0, SESSION_DUP_EX_DATA_TRANSFER, NULL,
+            NULL, NULL) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
-    if (wolfSSL_DupSession(input, output, 0) != WOLFSSL_SUCCESS)
+    if (wolfSSL_DupSession(input, output, 0, SESSION_DUP_EX_DATA_TRANSFER,
+            NULL, NULL, NULL) != WOLFSSL_SUCCESS)
         failed = 1;
 
 done:
@@ -178,20 +182,22 @@ static int wb_session_ticket_copy(void)
         }
     }
 
-    if (wolfSSL_DupSession(input, output, 1) !=
-        WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+    if (wolfSSL_DupSession(input, output, 1, SESSION_DUP_EX_DATA_TRANSFER,
+            NULL, NULL, NULL) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
     if (SetSessionTicket(output, ticket, length - 1) != 0)
         failed = 1;
-    if (wolfSSL_DupSession(input, output, 1) !=
-        WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+    if (wolfSSL_DupSession(input, output, 1, SESSION_DUP_EX_DATA_TRANSFER,
+            NULL, NULL, NULL) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
 
-    if (wolfSSL_DupSession(input, output, 0) != WOLFSSL_SUCCESS ||
+    if (wolfSSL_DupSession(input, output, 0, SESSION_DUP_EX_DATA_TRANSFER,
+                NULL, NULL, NULL) != WOLFSSL_SUCCESS ||
             output->ticket == input->ticket || output->ticketLen != length ||
             XMEMCMP(output->ticket, ticket, length) != 0)
         failed = 1;
-    if (wolfSSL_DupSession(input, output, 1) != WOLFSSL_SUCCESS ||
+    if (wolfSSL_DupSession(input, output, 1, SESSION_DUP_EX_DATA_TRANSFER,
+                NULL, NULL, NULL) != WOLFSSL_SUCCESS ||
             output->ticketLen != length)
         failed = 1;
 
@@ -249,26 +255,30 @@ static int wb_session_nonce_copy(void)
 
     capacity = sizeof(prealloc);
     used = 0;
-    if (wolfSSL_DupSessionEx(input, output, 1, 0, NULL, &capacity, &used) !=
-            WC_NO_ERR_TRACE(WOLFSSL_FAILURE) || used)
+    if (wolfSSL_DupSession(input, output, 1, SESSION_DUP_EX_DATA_KEEP, NULL,
+            &capacity, &used) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) || used)
         failed = 1;
     capacity = sizeof(prealloc) - 1;
-    if (wolfSSL_DupSessionEx(input, output, 1, 0, prealloc, &capacity, &used)
-            != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) || used)
+    if (wolfSSL_DupSession(input, output, 1, SESSION_DUP_EX_DATA_KEEP,
+            prealloc, &capacity, &used) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
+            used)
         failed = 1;
     capacity = sizeof(prealloc);
-    if (wolfSSL_DupSessionEx(input, output, 1, 0, prealloc, &capacity, &used)
-            != WOLFSSL_SUCCESS || !used || capacity != sizeof(nonce) ||
+    if (wolfSSL_DupSession(input, output, 1, SESSION_DUP_EX_DATA_KEEP,
+            prealloc, &capacity, &used) != WOLFSSL_SUCCESS || !used ||
+            capacity != sizeof(nonce) ||
             XMEMCMP(prealloc, nonce, sizeof(nonce)) != 0)
         failed = 1;
 
     mcdc_fa_install();
     mcdc_fa_arm_only(1);
-    ret = wolfSSL_DupSession(input, output, 0);
+    ret = wolfSSL_DupSession(input, output, 0, SESSION_DUP_EX_DATA_TRANSFER,
+            NULL, NULL, NULL);
     mcdc_fa_restore();
     if (ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         failed = 1;
-    if (wolfSSL_DupSession(input, output, 0) != WOLFSSL_SUCCESS ||
+    if (wolfSSL_DupSession(input, output, 0, SESSION_DUP_EX_DATA_TRANSFER,
+                NULL, NULL, NULL) != WOLFSSL_SUCCESS ||
             output->ticketNonce.data == NULL ||
             output->ticketNonce.data == input->ticketNonce.data ||
             output->ticketNonce.len != sizeof(nonce) ||
