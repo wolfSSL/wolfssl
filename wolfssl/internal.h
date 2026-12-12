@@ -26,6 +26,7 @@
 
 #include <wolfssl/wolfcrypt/types.h>
 #include <wolfssl/ssl.h>
+
 #include <wolfssl/wolfio.h>
 #ifdef HAVE_CRL
     #include <wolfssl/crl.h>
@@ -3064,7 +3065,8 @@ WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr);
+                                     int prev_err, int* crlErr,
+                                     WOLFSSL_X509_STORE_CTX* storeCtx);
 
 
 #ifndef NO_CERTS
@@ -3121,6 +3123,14 @@ typedef struct ProcPeerCertArgs {
 #endif
 #ifdef OPENSSL_ALL
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
+#endif
+    /* Subject of a certificate the peer sent that is not a CA. A later
+     * missing issuer whose hash matches this subject is that certificate. */
+    byte   notCaHash[KEYID_SIZE];
+    byte   notCaSet;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+    /* 1 when this verify callback call only reports the failure. */
+    byte   verifyReportOnly;
 #endif
 } ProcPeerCertArgs;
 WOLFSSL_LOCAL int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,

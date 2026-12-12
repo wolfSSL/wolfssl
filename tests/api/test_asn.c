@@ -2797,6 +2797,27 @@ int test_DecodeExtensions_der_boolean(void)
         BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
     wc_FreeDecodedCert(&cert);
 #endif
+    /* cA TRUE and a negative pathLen INTEGER. The error stays ASN_PARSE_E.
+     * The condition names the negative integer. */
+    {
+        static const byte negPath[] = {
+            0x30, 0x06, 0x01, 0x01, 0xFF, 0x02, 0x01, 0x80
+        };
+        /* Positive 128. The 7-bit limit rejects it. That is not condition 35. */
+        static const byte bigPath[] = {
+            0x30, 0x07, 0x01, 0x01, 0xFF, 0x02, 0x02, 0x00, 0x80
+        };
+
+        wc_InitDecodedCert(&cert, negPath, (word32)sizeof(negPath), NULL);
+        ExpectIntEQ(DecodeExtensionType(negPath, (word32)sizeof(negPath),
+            BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        wc_FreeDecodedCert(&cert);
+
+        wc_InitDecodedCert(&cert, bigPath, (word32)sizeof(bigPath), NULL);
+        ExpectIntEQ(DecodeExtensionType(bigPath, (word32)sizeof(bigPath),
+            BASIC_CA_OID, 0, &cert, &isUnknown), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        wc_FreeDecodedCert(&cert);
+    }
 #endif
     return EXPECT_RESULT();
 }
@@ -3593,10 +3614,16 @@ int test_ParseCert_validity_length_overrun(void)
     ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
     wc_FreeDecodedCert(&cert);
 
-    /* The overrunning validity length must be rejected. */
+    /* The overrunning validity length is rejected. The template parser
+     * names the validity field. The original parser returns ASN_PARSE_E. */
     wc_InitDecodedCert(&cert, overrunCert, (word32)sizeof(overrunCert), NULL);
+#ifdef WOLFSSL_ASN_TEMPLATE
+    ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
+        WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
+#else
     ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
         WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
     wc_FreeDecodedCert(&cert);
 #endif
     return EXPECT_RESULT();
@@ -4880,7 +4907,7 @@ int test_SerialNumber0_RootCA(void)
         /* Test 2: End-entity cert with serial 0 should be rejected during
          * verify */
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm, eeSerial0File,
-                    WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(ASN_PARSE_E));
+                    WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E));
 
         /* Test 3: Normal end-entity cert signed by root CA with serial 0
          * should verify successfully */
@@ -7569,7 +7596,7 @@ int test_ParseCert_multi_valued_rdn(void)
     /* Negative: same certificate with the subject RDN's SET length reduced
      * so its third AttributeTypeAndValue sits after the SET ends, where
      * RDNSequence requires a SET. Parsing must stop at the SET boundary and
-     * reject it, not absorb the stray attribute into the RDN.
+     * reject it as a bad subject, not absorb the stray attribute into the RDN.
      *
      * Template parser only. The original parser retries an
      * AttributeTypeAndValue that lacks a SET header as a bare SEQUENCE, so
@@ -7584,7 +7611,7 @@ int test_ParseCert_multi_valued_rdn(void)
         bad[MV_RDN_SET_LEN_IDX] = 0x23;
         wc_InitDecodedCert(&cert, bad, (word32)sizeof(bad), NULL);
         ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
-            WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
         wc_FreeDecodedCert(&cert);
 
         /* Negative: first AttributeTypeAndValue SEQUENCE extended to hold
@@ -7596,7 +7623,7 @@ int test_ParseCert_multi_valued_rdn(void)
         bad[MV_RDN_AVA_LEN_IDX] = 0x09 + 2 + 0x16;
         wc_InitDecodedCert(&cert, bad, (word32)sizeof(bad), NULL);
         ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL),
-            WC_NO_ERR_TRACE(ASN_PARSE_E));
+            WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
         wc_FreeDecodedCert(&cert);
     }
 #endif

@@ -3367,6 +3367,10 @@ struct DecodedCRL {
     WC_BITFIELD extAuthKeyIdSet:1;       /* Auth key identifier set indicator */
 #endif
     WC_BITFIELD crlNumberSet:1;          /* CRL number set indicator */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+    WC_BITFIELD crlSignerFound:1;        /* Issuer CA was found. */
+    WC_BITFIELD crlSigChecked:1;         /* VerifyCRL_Signature ran. */
+#endif
 #ifdef WC_ASN_UNKNOWN_EXT_CB
     wc_UnknownExtCallback     unknownExtCallback;
     wc_UnknownExtCallback32   unknownExtCallback32;

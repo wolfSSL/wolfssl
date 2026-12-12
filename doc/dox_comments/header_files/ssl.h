@@ -4089,7 +4089,20 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     \brief This function sets the verification method for remote peers and
     also allows a verify callback to be registered with the SSL context.
     The verify callback will be called only when a verification failure has
-    occurred.  If no verify callback is desired, the NULL pointer can be used
+    occurred. With --enable-cert-verify-detail, a certificate that fails to
+    parse is also reported. When that failure is ASN_PARSE_E,
+    ASN_CERT_SERIAL_E, ASN_CERT_SUBJECT_E, ASN_CERT_ISSUER_E,
+    ASN_CERT_VALIDITY_E, ASN_CERT_SIGALG_E, ASN_CERT_SIGALG_MISMATCH_E,
+    ASN_CERT_SIGALG_KEY_E, BUFFER_E, or
+    MEMORY_E, the callback return does not accept the certificate. A
+    self-issued certificate with no trusted issuer returns
+    ASN_CERT_UNTRUSTED_ROOT_E, except in an OPENSSL_ALL or WOLFSSL_QT build,
+    which returns ASN_SELF_SIGNED_E. An issuer the peer sent that is not a CA
+    returns ASN_CERT_ISSUER_NOT_CA_E. The callback return can
+    accept ASN_CERT_UNTRUSTED_ROOT_E and ASN_CERT_ISSUER_NOT_CA_E. The error
+    code is the failure. If no
+    verify callback is desired, the NULL
+    pointer can be used
     for verify_callback. The verification mode of peer certificates is a
     logically OR’d list of flags.  The possible flag values include:
     SSL_VERIFY_NONE Client mode: the client will not verify the certificate
@@ -7036,6 +7049,27 @@ unsigned int wolfSSL_X509_VERIFY_PARAM_get_hostflags(
 */
 int wolfSSL_X509_check_ip(WOLFSSL_X509 *x, const unsigned char *chk,
     size_t chklen, unsigned int flags);
+
+/*!
+    \ingroup CertsKeys
+
+    \brief Whether a non-zero return from this callback can accept the
+    certificate. 1 when the return is kept. 0 when this call only reports
+    the failure. Available with --enable-cert-verify-detail.
+
+    \return 1 when the return can accept the certificate.
+    \return 0 when the call is report-only, or when ctx is NULL.
+
+    \param ctx certificate store context from the verify callback.
+
+    _Example_
+    \code
+    int overridable = wolfSSL_X509_STORE_CTX_get_error_overridable(ctx);
+    \endcode
+
+    \sa wolfSSL_X509_STORE_CTX_get_error
+*/
+int wolfSSL_X509_STORE_CTX_get_error_overridable(WOLFSSL_X509_STORE_CTX* ctx);
 
 /*!
     \ingroup CertsKeys
@@ -13059,6 +13093,39 @@ int wolfSSL_CertManagerLoadCRLBuffer(WOLFSSL_CERT_MANAGER* cm,
 */
 int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
                                  CbMissingCRL cb);
+
+/*!
+    \ingroup CertManager
+    \brief This function sets the CRL error callback. The callback runs when
+    a certificate is checked against a CRL and the check fails. With
+    --enable-cert-verify-detail it also runs when a CRL fails while it is
+    loaded. A non-zero return then accepts a failed signature, a missing
+    signer, or a past nextUpdate. A bad encoding stays a failure. The
+    callback receives the error code.
+
+    \return SSL_SUCCESS returned upon successful execution of the function.
+    \return BAD_FUNC_ARG returned if the WOLFSSL_CERT_MANAGER structure is NULL.
+
+    \param cm the certificate manager.
+    \param cb the CRL error callback. NULL clears it.
+    \param ctx pointer passed to the callback.
+
+    _Example_
+    \code
+    int crl_err(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, void* ctx)
+    {
+        (void)cm;
+        (void)ctx;
+        (void)crl;
+        return 0;
+    }
+    wolfSSL_CertManagerSetCRL_ErrorCb(cm, crl_err, NULL);
+    \endcode
+
+    \sa wolfSSL_CertManagerLoadCRL
+*/
+int wolfSSL_CertManagerSetCRL_ErrorCb(WOLFSSL_CERT_MANAGER* cm,
+                                      crlErrorCb cb, void* ctx);
 
 /*!
     \ingroup CertManager

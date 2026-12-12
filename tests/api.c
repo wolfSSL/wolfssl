@@ -15697,9 +15697,9 @@ static int test_wc_CheckCertSigPubKey(void)
     ExpectIntEQ(wc_CheckCertSigPubKey(cert_der, cert_dersz, NULL, keyDer, 0,
         RSAk), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
-    /* Wrong algo. */
+    /* Wrong key type for the certificate signature algorithm. */
     ExpectIntEQ(wc_CheckCertSigPubKey(cert_der, cert_dersz, NULL, keyDer,
-        keyDerSz, ECDSAk), WC_NO_ERR_TRACE(ASN_SIG_OID_E));
+        keyDerSz, ECDSAk), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E));
 
     wc_FreeDecodedCert(&decoded);
     if (cert_der != NULL)
@@ -30436,7 +30436,9 @@ static int test_wc_ParseCert_Error(void)
     DecodedCert decodedCert;
     int i;
 
-    /* Certificate data */
+    /* A failure inside the serial number returns ASN_CERT_SERIAL_E from
+     * the template parser. The original parser returns ASN_PARSE_E.
+     * A failure before that field returns ASN_PARSE_E. */
     const byte c0[] = { 0x30, 0x04, 0x30, 0x02, 0x02, 0x80, 0x00, 0x00};
     const byte c1[] = { 0x30, 0x04, 0x30, 0x04, 0x02, 0x80, 0x00, 0x00};
     const byte c2[] = { 0x30, 0x06, 0x30, 0x04, 0x02, 0x80, 0x00, 0x00};
@@ -30453,11 +30455,17 @@ static int test_wc_ParseCert_Error(void)
 
     #define INIT_TEST_DATA(i,x,y) \
         t[i].c = x; t[i].cSz = sizeof(x); t[i].expRet = y
-    INIT_TEST_DATA(0, c0, WC_NO_ERR_TRACE(ASN_PARSE_E) );
+#ifdef WOLFSSL_ASN_TEMPLATE
+    #define BAD_SERIAL_E WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E)
+#else
+    #define BAD_SERIAL_E WC_NO_ERR_TRACE(ASN_PARSE_E)
+#endif
+    INIT_TEST_DATA(0, c0, BAD_SERIAL_E);
     INIT_TEST_DATA(1, c1, WC_NO_ERR_TRACE(ASN_PARSE_E) );
-    INIT_TEST_DATA(2, c2, WC_NO_ERR_TRACE(ASN_PARSE_E) );
-    INIT_TEST_DATA(3, c3, WC_NO_ERR_TRACE(ASN_PARSE_E) );
+    INIT_TEST_DATA(2, c2, BAD_SERIAL_E);
+    INIT_TEST_DATA(3, c3, BAD_SERIAL_E);
     INIT_TEST_DATA(4, c4, WC_NO_ERR_TRACE(ASN_PARSE_E) );
+    #undef BAD_SERIAL_E
     #undef INIT_TEST_DATA
 
     for (i = 0; i < tSz; i++) {
@@ -44139,7 +44147,8 @@ static int test_override_alt_cert_chain_cert_cb(int preverify,
     }
 #ifndef WOLFSSL_ALT_CERT_CHAINS
     else if ((store->error == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-              store->error == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)
+              store->error == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
+              store->error == WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
     defined(HAVE_WEBSERVER)
             || store->error == WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY

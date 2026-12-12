@@ -34,6 +34,26 @@
   Requires `OPENSSL_EXTRA`. by @SparkiDev (PR 12259)
 
 ## Behavioral Changes
+* Certificate parsing returns a specific error for an empty or zero serial
+  number (`ASN_CERT_SERIAL_E`), a subject name that does not parse
+  (`ASN_CERT_SUBJECT_E`), an issuer name that does not parse
+  (`ASN_CERT_ISSUER_E`), validity content that is not two times
+  (`ASN_CERT_VALIDITY_E`), and signature-algorithm parameters that are not
+  allowed (`ASN_CERT_SIGALG_E`). A self-issued certificate with no trusted
+  issuer returns `ASN_CERT_UNTRUSTED_ROOT_E`. An `OPENSSL_ALL` or `WOLFSSL_QT`
+  build still returns `ASN_SELF_SIGNED_E` for that certificate. An issuer the
+  peer sent that is not a CA returns `ASN_CERT_ISSUER_NOT_CA_E`. RSA-PSS
+  parameters that differ return `ASN_CERT_SIGALG_MISMATCH_E`. A signature
+  algorithm that does not fit the issuer key returns `ASN_CERT_SIGALG_KEY_E`.
+  These codes are returned in every build. `ASN_NO_SIGNER_E` remains the
+  result when no issuer is found. `ASN_SIG_OID_E` remains the result when the
+  two signature algorithm identifiers differ. A certificate encoding that does
+  not name one of these parts still returns `ASN_PARSE_E`. The callback return
+  can accept `ASN_CERT_UNTRUSTED_ROOT_E` and `ASN_CERT_ISSUER_NOT_CA_E`. It
+    cannot accept the signature-algorithm codes above. The store keeps the
+  error code. It does not keep a field, a condition, a role, or an extension
+  OID for that failure.
+
 * **Behavioral change (built-in OCSP and CRL HTTP fetches now time out)**:
   in Unix, macOS and Windows builds with `HAVE_HTTP_CLIENT` plus `HAVE_OCSP`
   or `HAVE_CRL_IO`, and without `NO_ASN_TIME`, `EmbedOcspLookup()` and

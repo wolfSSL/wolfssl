@@ -721,7 +721,7 @@ int test_wolfSSL_CertManagerGetCerts(void)
         WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E));
 #else
     ExpectIntEQ(ret = wolfSSL_CertManagerVerifyBuffer(cm, der, derSz,
-        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_NO_SIGNER_E));
+        WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E));
 #endif
 
     ExpectIntEQ(WOLFSSL_SUCCESS, wolfSSL_CertManagerLoadCA(cm,
@@ -6247,6 +6247,731 @@ int test_certman_decision_coverage(void)
     (void)SetCAType(cm, hash, 0);
 
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The specific certificate parse codes are returned in every build. */
+int test_wolfSSL_CertParseError(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) && \
+    defined(WOLFSSL_ASN_TEMPLATE)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/serial-empty.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E));
+#ifndef NO_RSA
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/subject-malformed.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/validity-extra.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
+#endif
+#if defined(HAVE_ECC) && !defined(WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED)
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ecc-sigalg-null.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+#endif
+#ifdef WC_RSA_PSS
+#ifndef NO_RSA
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/rsa-sigalg-params.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+#endif
+#ifdef HAVE_ECC
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ecc-sigalg-params.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+#endif
+#endif
+        wolfSSL_CertManagerFree(cm);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
+/* Detail the verify callback reads for one certificate check. */
+static struct {
+    int calls;
+    int ok;
+    int overridable;
+    int accept;
+} verifyDetail;
+
+static int verifyDetailCb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
+{
+    verifyDetail.calls++;
+    verifyDetail.ok = ok;
+    verifyDetail.overridable =
+        wolfSSL_X509_STORE_CTX_get_error_overridable(ctx);
+    if (verifyDetail.accept)
+        return 1;
+    return ok;
+}
+
+/* The date case is the only caller. A PQC-only build has no RSA or ECC
+ * certificate to expire, and a build with no PEM decoder or no certificate
+ * time check has no date case, so this function stays out of those builds. */
+#if !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_ASN_TIME) && \
+    !defined(NO_ASN_TIME_CHECK) && \
+    (!defined(NO_RSA) || defined(HAVE_ECC))
+static time_t verifyDetailAfterExpiry(time_t* t)
+{
+    time_t now = (time_t)2145916800; /* 2038-01-01, after the test cert. */
+
+    if (t != NULL)
+        *t = now;
+    return now;
+}
+#endif
+#endif
+
+int test_wolfSSL_CertVerifyDetail(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL)
+        wolfSSL_CertManagerSetVerify(cm, verifyDetailCb);
+
+    /* An empty serial, a bad subject, and extra validity content each
+     * return their own code. The field says which part failed. Returning
+     * ok keeps the failure. The template parser records the field. */
+#ifdef WOLFSSL_ASN_TEMPLATE
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/serial-empty.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#ifndef NO_RSA
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/subject-malformed.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+    /* Two valid times and one extra value. The extra value is inside
+     * validity, so the field is validity. */
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/validity-extra.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#endif
+    /* A wrong extension OID tag returns before the OID bytes are stored.
+     * The fixture key is RSA. This case runs when RSA is present. */
+#ifndef NO_RSA
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ext-bad-oid-tag.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_OBJECT_ID_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#endif /* NO_RSA */
+    /* ECDSA and EdDSA reject a NULL after the signature algorithm.
+     * WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED accepts that NULL. */
+#if defined(HAVE_ECC) && !defined(WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED)
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ecc-sigalg-null.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#endif
+    /* A SEQUENCE parameter is rejected on an algorithm that is not RSA-PSS.
+     * The template item exists when RSA-PSS is built. */
+#ifdef WC_RSA_PSS
+#ifndef NO_RSA
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/rsa-sigalg-params.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#endif
+#ifdef HAVE_ECC
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/ecc-sigalg-params.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#endif
+#endif /* WC_RSA_PSS */
+#endif /* WOLFSSL_ASN_TEMPLATE */
+    /* The mismatch certificate is RSA. Without RSA the key fails first. */
+#ifndef NO_RSA
+    if (cm != NULL) {
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/test/cert-detail/sigalg-mismatch.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_SIG_OID_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.overridable, 0);
+    }
+#endif
+
+    /* Returning ok keeps the date failure. Returning non-zero accepts it.
+     * Apple native validation uses the system trust store, so this CA is
+     * absent there. A build with no RSA uses the ECC certificate. */
+#if !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_ASN_TIME) && \
+    !defined(NO_ASN_TIME_CHECK) && \
+    (!defined(NO_RSA) || defined(HAVE_ECC))
+    if (cm != NULL) {
+#ifndef NO_RSA
+        const char* caCert = "./certs/ca-cert.pem";
+        const char* peerCert = "./certs/server-cert.pem";
+#else
+        const char* caCert = "./certs/ca-ecc-cert.pem";
+        const char* peerCert = "./certs/server-ecc.pem";
+#endif
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, caCert, NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wc_SetTimeCb(verifyDetailAfterExpiry), 0);
+
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, peerCert,
+            WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(ASN_AFTER_DATE_E));
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 1);
+
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        verifyDetail.accept = 1;
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, peerCert,
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        ExpectIntEQ(verifyDetail.calls, 1);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, 1);
+
+        wc_SetTimeCb(NULL);
+    }
+#endif
+
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION) && \
+    defined(WOLFSSL_PEM_TO_DER) && defined(WOLFSSL_CERT_VERIFY_DETAIL)
+static int verifyDetailDepth0(WOLFSSL_CTX* ctx)
+{
+    wolfSSL_CTX_set_verify_depth(ctx, 0);
+    return TEST_SUCCESS;
+}
+#endif
+
+/* The chain, key-size, empty Certificate, and chain-length conditions. */
+int test_wolfSSL_CertVerifyDetail_tls(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && defined(WOLFSSL_PEM_TO_DER) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
+    /* Apple native validation uses the system trust store for this chain.
+     * These cases check wolfSSL's own verifier. */
+#ifndef WOLFSSL_APPLE_NATIVE_CERT_VALIDATION
+    struct {
+        const char* file;
+        int minRsa;
+        int depth0;
+        int error;
+        int overridable;
+    } cases[] = {
+        /* The peer sent the issuer. That certificate is not a CA. */
+        { "./certs/test/cert-detail/chain-signer-not-ca.pem", 0, 0,
+          WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E), 1 },
+#ifndef ALLOW_INVALID_CERTSIGN
+        /* The issuer is a CA and its key usage omits keyCertSign.
+         * ALLOW_INVALID_CERTSIGN accepts this certificate. The return
+         * does not accept this failure. */
+        { "./certs/test/cert-detail/chain-signer-no-certsign.pem", 0, 0,
+          WC_NO_ERR_TRACE(NOT_CA_ERROR), 0 },
+#endif
+#ifdef WOLFSSL_ASN_TEMPLATE
+        /* The issuer name does not decode. The callback still runs.
+         * The return does not accept the parse failure. */
+        { "./certs/test/cert-detail/chain-subject-malformed.pem", 0, 0,
+          WC_NO_ERR_TRACE(ASN_CERT_SUBJECT_E), 0 },
+#endif
+        /* Every key is 2048 bits. Ask for more. The CA is checked first. */
+        { "./certs/test/cert-detail/chain-good.pem", 4096, 0,
+          WC_NO_ERR_TRACE(RSA_KEY_SIZE_E), 1 },
+    #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        { "./certs/test/cert-detail/chain-good.pem", 0, 1,
+          WC_NO_ERR_TRACE(MAX_CHAIN_ERROR), 1 },
+    #endif
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        test_ssl_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        test_ctx.s_cb.certPemFile = cases[i].file;
+        test_ctx.s_cb.keyPemFile = "./certs/server-key.pem";
+        if (cases[i].depth0)
+            test_ctx.c_cb.ctx_ready = verifyDetailDepth0;
+        ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+        if (test_ctx.c_ssl != NULL) {
+            wolfSSL_set_verify(test_ctx.c_ssl, WOLFSSL_VERIFY_PEER,
+                verifyDetailCb);
+            if (cases[i].minRsa != 0) {
+                ExpectIntEQ(wolfSSL_SetMinRsaKey_Sz(test_ctx.c_ssl,
+                    (short)cases[i].minRsa), WOLFSSL_SUCCESS);
+            }
+        }
+        if (test_ctx.s_ssl != NULL)
+            wolfSSL_set_verify(test_ctx.s_ssl, WOLFSSL_VERIFY_NONE, NULL);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntNE(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+                TEST_SUCCESS);
+        }
+        /* A successful intermediate may be reported too. The failure is
+         * the last call. */
+        ExpectIntGT(verifyDetail.calls, 0);
+        ExpectIntEQ(verifyDetail.ok, 0);
+        ExpectIntEQ(verifyDetail.overridable, cases[i].overridable);
+        if (test_ctx.c_ssl != NULL) {
+            ExpectIntEQ(wolfSSL_get_error(test_ctx.c_ssl, 0),
+                cases[i].error);
+        }
+        test_ssl_memio_cleanup(&test_ctx);
+    }
+#endif
+
+    /* A server that requires a client certificate and gets none. */
+    {
+        test_ssl_memio_ctx test_ctx;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        XMEMSET(&verifyDetail, 0, sizeof(verifyDetail));
+        test_ctx.c_cb.certPemFile = "";
+        test_ctx.c_cb.keyPemFile = "";
+        ExpectIntEQ(test_ssl_memio_setup(&test_ctx), TEST_SUCCESS);
+        if (test_ctx.s_ssl != NULL) {
+            wolfSSL_set_verify(test_ctx.s_ssl,
+                WOLFSSL_VERIFY_PEER | WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                verifyDetailCb);
+        }
+        if (EXPECT_SUCCESS()) {
+            ExpectIntNE(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
+                TEST_SUCCESS);
+        }
+        /* An empty Certificate has no certificate for the callback.
+         * The error is still NO_PEER_CERT. */
+        ExpectIntEQ(verifyDetail.calls, 0);
+        if (test_ctx.s_ssl != NULL) {
+            ExpectIntEQ(wolfSSL_get_error(test_ctx.s_ssl, 0),
+                WC_NO_ERR_TRACE(NO_PEER_CERT));
+        }
+        test_ssl_memio_cleanup(&test_ctx);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
+/* Detail the CRL error callback reads. accept makes a non-zero return. */
+static struct {
+    int calls;
+    int err;
+    int accept;
+} crlDetail;
+
+static int crlDetailCb(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm,
+    void* ctx)
+{
+    (void)crl;
+    (void)cm;
+    (void)ctx;
+    crlDetail.calls++;
+    crlDetail.err = ret;
+    return crlDetail.accept ? 1 : 0;
+}
+
+#endif
+
+int test_wolfSSL_CrlVerifyDetail(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+    }
+
+    /* A CRL rejected while it is loaded. */
+    if (cm != NULL) {
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm,
+            "./certs/test/cert-detail/crl-malformed.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(crlDetail.calls, 1);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_PARSE_E));
+    }
+
+#if !defined(IGNORE_KEY_EXTENSIONS) && !defined(NO_RSA)
+    /* The issuer is an RSA certificate and its key usage omits cRLSign. */
+    if (cm != NULL) {
+        XFILE caFile = XBADFILE;
+        byte caBuf[2048];
+        long caSz = 0;
+
+        ExpectTrue((caFile = XFOPEN(
+            "./certs/test/cert-detail/ca-no-crlsign.der", "rb")) != XBADFILE);
+        if (caFile != XBADFILE) {
+            caSz = (long)XFREAD(caBuf, 1, sizeof(caBuf), caFile);
+            XFCLOSE(caFile);
+        }
+        ExpectIntGT(caSz, 0);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, caBuf, caSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm,
+            "./certs/test/cert-detail/crl-signer-no-crlsign.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
+        ExpectIntEQ(crlDetail.calls, 1);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
+    }
+#endif
+
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_wolfSSL_CrlLoadWaiver(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_ASN_TIME) && \
+    !defined(WOLFSSL_NO_CRL_DATE_CHECK) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && defined(WOLFSSL_PEM_TO_DER) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte crlBuf[1024];
+    long crlSz = 0;
+    XFILE crlFile = XBADFILE;
+
+    /* 2026-12-01. The server certificate and crl.der are both current. */
+    test_cm_crl_out_of_date_now = (time_t)1796083200L;
+    ExpectIntEQ(wc_SetTimeCb(test_cm_crl_out_of_date_time_cb), 0);
+
+    /* No issuer yet. A non-zero return keeps the CRL unverified. Loading
+     * the issuer afterwards makes the use-time check verify the signature. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        crlDetail.accept = 1;
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.der",
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(crlDetail.calls, 1);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
+        ExpectIntEQ(crlDetail.calls, 1);
+    }
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* A bad signature is kept, then reported again when the CRL is used. */
+    ExpectTrue((crlFile = XFOPEN("./certs/crl/crl.der", "rb")) != XBADFILE);
+    if (crlFile != XBADFILE) {
+        crlSz = (long)XFREAD(crlBuf, 1, sizeof(crlBuf), crlFile);
+        XFCLOSE(crlFile);
+    }
+    ExpectIntGT(crlSz, 1);
+    ExpectIntLT(crlSz, (long)sizeof(crlBuf));
+    if ((crlSz > 1) && (crlSz < (long)sizeof(crlBuf)))
+        crlBuf[crlSz - 1] ^= 0x01;
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        crlDetail.accept = 1;
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, crlBuf, (int)crlSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(crlDetail.calls, 1);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
+        ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
+        /* The use-time check runs the signature again. Its return is
+         * CRL_MISSING. The detail still names the bad signature. */
+        ExpectIntEQ(crlDetail.calls, 2);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_MISSING));
+    }
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* An expired nextUpdate is kept, then reported again at use.
+     * The CA is loaded while it is still current. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+        test_cm_crl_out_of_date_now = (time_t)TEST_CM_CRL_AFTER_NEXTUPDATE;
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        crlDetail.accept = 1;
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.der",
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(crlDetail.calls, 1);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+        (void)wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048);
+        ExpectIntEQ(crlDetail.calls, 2);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+    }
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* A non-zero return does not keep a malformed CRL. */
+    test_cm_crl_out_of_date_now = (time_t)1796083200L;
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        crlDetail.accept = 1;
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm,
+            "./certs/test/cert-detail/crl-malformed.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(crlDetail.calls, 1);
+        /* The malformed CRL was not stored. A zero return keeps the miss. */
+        crlDetail.accept = 0;
+        ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(CRL_MISSING));
+    }
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* A non-zero return does not keep an unknown critical entry extension.
+     * The OID is still reported. Both parsers compile this test. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+            "./certs/crl/extra-crls/claim-root.pem", NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        crlDetail.accept = 1;
+        ExpectIntNE(wolfSSL_CertManagerLoadCRLFile(cm,
+            "./certs/crl/extra-crls/crl_critical_entry.pem",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        ExpectIntEQ(crlDetail.calls, 1);
+#ifdef WOLFSSL_ASN_TEMPLATE
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRIT_EXT_E));
+#else
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
+    }
+    wolfSSL_CertManagerFree(cm);
+    wc_SetTimeCb(NULL);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && defined(WOLFSSL_CERT_VERIFY_DETAIL)
+/* The first callback loads a second CRL. After that load, the getters
+ * show the outer failure again. */
+static struct {
+    int calls;
+    int outerErr;
+    int innerErr;
+} crlNest;
+
+static int crlNestCb(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm,
+    void* ctx)
+{
+    (void)crl;
+    (void)ctx;
+    crlNest.calls++;
+    if (crlNest.calls == 1) {
+        crlNest.outerErr = ret;
+        (void)wolfSSL_CertManagerLoadCRLFile(cm,
+            "./certs/test/cert-detail/crl-malformed.der",
+            WOLFSSL_FILETYPE_ASN1);
+    }
+    else {
+        crlNest.innerErr = ret;
+    }
+    return 0;
+}
+#endif
+
+int test_wolfSSL_CrlNestedDetail(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && defined(WOLFSSL_CERT_VERIFY_DETAIL)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    XMEMSET(&crlNest, 0, sizeof(crlNest));
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlNestCb, NULL),
+            WOLFSSL_SUCCESS);
+        /* No CA yet, so the outer error is a missing signer. The callback
+         * loads a malformed CRL, which is a different error. */
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.der",
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
+    }
+    ExpectIntEQ(crlNest.calls, 2);
+    ExpectIntEQ(crlNest.outerErr, WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E));
+    ExpectIntEQ(crlNest.innerErr, WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntNE(crlNest.outerErr, crlNest.innerErr);
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
+/* A success callback must see error 0. Returning 1 accepts the certificate. */
+static struct {
+    int okWithError;
+} storeDetail;
+
+static int storeDetailCb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
+{
+    if (ok && (wolfSSL_X509_STORE_CTX_get_error(ctx) != 0))
+        storeDetail.okWithError++;
+    return 1;
+}
+#endif
+
+int test_wolfSSL_StoreVerifyDetail(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA) && \
+    defined(WOLFSSL_CERT_VERIFY_DETAIL)
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE_CTX* ctx = NULL;
+    WOLFSSL_X509* ca = NULL;
+    WOLFSSL_X509* cert = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
+
+    XMEMSET(&storeDetail, 0, sizeof(storeDetail));
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file("./certs/ca-cert.pem",
+        WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(cert = wolfSSL_X509_load_certificate_file(
+        "./certs/server-cert.pem", WOLFSSL_FILETYPE_PEM));
+    if (store != NULL && ca != NULL)
+        ExpectIntEQ(wolfSSL_X509_STORE_add_cert(store, ca), WOLFSSL_SUCCESS);
+    ExpectNotNull(ctx = wolfSSL_X509_STORE_CTX_new());
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(ctx, store, cert, NULL),
+        WOLFSSL_SUCCESS);
+    if (ctx != NULL && ctx->param != NULL) {
+        /* May 26, 2000. The server certificate is not yet valid. */
+        ctx->param->check_time = (time_t)959320800;
+        wolfSSL_X509_VERIFY_PARAM_set_flags(ctx->param, WOLFSSL_USE_CHECK_TIME);
+        wolfSSL_X509_STORE_CTX_set_verify_cb(ctx, storeDetailCb);
+    }
+    /* The callback accepts the date failure. The issuer success callback
+     * must not still describe that date failure. With NO_ASN_TIME the
+     * date check is absent, so only the reuse checks below remain. */
+    ExpectIntEQ(wolfSSL_X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+#ifndef NO_ASN_TIME
+    ExpectIntEQ(storeDetail.okWithError, 0);
+#endif
+
+    /* Reuse the context for the trusted self-signed CA. Init clears the
+     * date detail, including when verification does not enter the per-cert
+     * helper. */
+    ExpectNotNull(untrusted = wolfSSL_sk_X509_new_null());
+    if (untrusted != NULL && ca != NULL)
+        ExpectIntGT(wolfSSL_sk_X509_push(untrusted, ca), 0);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(ctx, store, ca, untrusted),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error(ctx), 0);
+
+    wolfSSL_X509_STORE_CTX_free(ctx);
+    wolfSSL_sk_X509_free(untrusted);
+    wolfSSL_X509_free(cert);
+    wolfSSL_X509_free(ca);
+    wolfSSL_X509_STORE_free(store);
 #endif
     return EXPECT_RESULT();
 }

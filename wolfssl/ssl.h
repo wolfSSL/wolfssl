@@ -751,6 +751,11 @@ struct WOLFSSL_X509_STORE_CTX {
                                   * accepted, set by the handshake. Not owned
                                   * by this ctx. */
 #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+    /* 1 when a non-zero callback return can accept this certificate.
+     * 0 when this call only reports the failure. */
+    int   error_overridable;
+#endif
 };
 
 
@@ -2100,6 +2105,13 @@ WOLFSSL_API const char* wolfSSL_ERR_lib_error_string(unsigned long e);
 
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error(WOLFSSL_X509_STORE_CTX* ctx);
 WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_depth(WOLFSSL_X509_STORE_CTX* ctx);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+/* 1 when a non-zero callback return can accept this certificate.
+ * 0 when this call only reports the failure, or when ctx is NULL.
+ * Requires --enable-cert-verify-detail. */
+WOLFSSL_API int   wolfSSL_X509_STORE_CTX_get_error_overridable(
+    WOLFSSL_X509_STORE_CTX* ctx);
+#endif
 /* -------- EXTRAS BEGIN -------- */
 
 #ifdef WOLFSSL_CERT_SETUP_CB

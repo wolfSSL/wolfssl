@@ -283,6 +283,9 @@ int wolfSSL_X509_STORE_CTX_init(WOLFSSL_X509_STORE_CTX* ctx,
         ctx->verify_cb = NULL;
         ctx->error = 0;
         ctx->error_depth = 0;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+        ctx->error_overridable = 1;
+#endif
         ctx->discardSessionCerts = 0;
 
         if (ctx->param == NULL) {
@@ -404,6 +407,8 @@ int GetX509Error(int e)
         case WC_NO_ERR_TRACE(ASN_NO_SIGNER_E):
             /* get issuer error if no CA found locally */
             return WOLFSSL_X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY;
+        case WC_NO_ERR_TRACE(ASN_CERT_ISSUER_NOT_CA_E):
+            return WOLFSSL_X509_V_ERR_INVALID_CA;
         case WC_NO_ERR_TRACE(RPK_UNTRUSTED_E):
             /* RFC 7250 Raw Public Key not trusted out of band. Distinct from
              * the X.509 issuer-lookup error above so verify callbacks that
@@ -415,11 +420,13 @@ int GetX509Error(int e)
         case WC_NO_ERR_TRACE(IPADDR_MISMATCH):
             return WOLFSSL_X509_V_ERR_IP_ADDRESS_MISMATCH;
         case WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E):
+        case WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E):
             return WOLFSSL_X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT;
         case WC_NO_ERR_TRACE(ASN_PATHLEN_INV_E):
         case WC_NO_ERR_TRACE(ASN_PATHLEN_SIZE_E):
             return WOLFSSL_X509_V_ERR_PATH_LENGTH_EXCEEDED;
         case WC_NO_ERR_TRACE(ASN_SIG_OID_E):
+        case WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E):
         case WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E):
         case WC_NO_ERR_TRACE(ASN_SIG_HASH_E):
         case WC_NO_ERR_TRACE(ASN_SIG_KEY_E):
@@ -604,7 +611,7 @@ static int X509StoreCheckCtxCrls(WOLFSSL_X509_STORE_CTX* ctx)
             /* Use the store's cm to verify the CRL. The caller-owned crl is
              * not modified. */
             ret = CheckCertCRLFromCm(ctx->store->cm, crl, cert,
-                    ctx->extraCa);
+                    ctx->extraCa, 0);
             if (ret == 0)
                 found = 1;
             else if (ret == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))
@@ -729,7 +736,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
-                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet);
+                    WOLFSSL_FILETYPE_ASN1, 0, &crlRet, ctx);
         /* Unless the CertManager found no signer, check that the issuer the
          * path continues with signed the cert, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one
@@ -737,7 +744,8 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
          * the CertManager is kept and still reported. */
         if (ctx->setTrustedSk != NULL && !issuerChecked &&
                 ret != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) &&
-                ret != WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+                ret != WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) &&
+                ret != WC_NO_ERR_TRACE(ASN_CERT_UNTRUSTED_ROOT_E)) {
             int sigRet = X509StoreCheckIssuerSig(ctx->current_cert, issuer);
             if (sigRet != 0) {
                 ret = sigRet;
@@ -863,8 +871,13 @@ static int X509StoreVerifyIssuer(WOLFSSL_X509_STORE_CTX* ctx,
     ctx->current_cert = issuer;
     ctx->error = WOLFSSL_X509_V_OK;
     ctx->error_depth = depth;
-    if (X509StoreCallVerifyCb(ctx, verifyCb, 1) != 1)
+    /* A success report for the issuer must not carry the previous
+     * certificate's failure. */
+    if (X509StoreCallVerifyCb(ctx, verifyCb, 1) != 1) {
+        /* The rejection belongs to the issuer. The previous certificate's
+         * detail stays cleared until that certificate is checked again. */
         return WOLFSSL_FAILURE;
+    }
     ctx->current_cert = cur;
     ctx->error = err;
     ctx->error_depth = errDepth;
@@ -1199,6 +1212,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     }
 
     verifyCb = X509StoreGetVerifyCb(ctx);
+    /* A trusted self-signed certificate can succeed without the per-cert
+     * helper that clears the detail. Drop a previous failure first. */
 
     /* Chain building mutates the working stack: caller-supplied intermediates
      * are appended and X509VerifyCertSetupRetry moves failed certs out of it.
@@ -1313,6 +1328,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 /* error depth is current depth + 1 */
                 SetupStoreCtxError_ex(ctx, WOLFSSL_X509_V_ERR_INVALID_CA,
                                 (ctx->chain) ? (int)(ctx->chain->num + 1) : 1);
+                /* The issuer the peer sent is not a CA. Name it before the
+                 * callback, so a rejection does not keep an earlier result. */
                 if (verifyCb != NULL) {
                     ret = X509StoreCallVerifyCb(ctx, verifyCb, 0);
                     if (ret != WOLFSSL_SUCCESS) {
@@ -1571,6 +1588,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 ctx->error = WOLFSSL_X509_V_ERR_HOSTNAME_MISMATCH;
                 ctx->error_depth = 0;
                 ctx->current_cert = orig;
+                /* A waived path length or date stays on the context until
+                 * this check. Clear it so the callback sees this mismatch. */
                 if (verifyCb == NULL ||
                         X509StoreCallVerifyCb(ctx, verifyCb, 0) != 1) {
                     ret = WOLFSSL_FAILURE;
@@ -1704,6 +1723,16 @@ int wolfSSL_X509_STORE_CTX_get_ex_new_index(long idx, void* arg,
             return ctx->error_depth;
         return WOLFSSL_FATAL_ERROR;
     }
+
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+    int wolfSSL_X509_STORE_CTX_get_error_overridable(
+        WOLFSSL_X509_STORE_CTX* ctx)
+    {
+        if (ctx != NULL)
+            return ctx->error_overridable;
+        return 0;
+    }
+#endif /* WOLFSSL_CERT_VERIFY_DETAIL */
 
 #ifdef OPENSSL_EXTRA
     void wolfSSL_X509_STORE_CTX_set_verify_cb(WOLFSSL_X509_STORE_CTX *ctx,

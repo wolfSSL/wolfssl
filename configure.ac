@@ -1591,6 +1591,7 @@ then
     test "$enable_session_ticket" = "" && enable_session_ticket=yes
     test "$enable_earlydata" = "" && enable_earlydata=yes
     test "$enable_rpk" = "" && enable_rpk=yes
+    test "$enable_cert_verify_detail" = "" && enable_cert_verify_detail=yes
 
     if test "$KERNEL_MODE_DEFAULTS" != "yes"
     then
@@ -6353,6 +6354,17 @@ if test "$ENABLED_OPENVPN" = "yes" || test "$ENABLED_OPENSSH" = "yes" || \
    test "$ENABLED_OPENLDAP" = "yes" || test "$ENABLED_HITCH" = "yes"
 then
     ENABLED_CERTGEN=yes
+fi
+
+# Certificate failure detail on the verify callback and the CRL callback.
+AC_ARG_ENABLE([cert-verify-detail],
+    [AS_HELP_STRING([--enable-cert-verify-detail],[Report the failing certificate field through the verify callback (default: disabled)])],
+    [ ENABLED_CERT_VERIFY_DETAIL=$enableval ],
+    [ ENABLED_CERT_VERIFY_DETAIL=no ]
+    )
+if test "$ENABLED_CERT_VERIFY_DETAIL" = "yes"
+then
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_CERT_VERIFY_DETAIL"
 fi
 
 # CERT REQUEST GENERATION
