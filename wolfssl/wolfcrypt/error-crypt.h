@@ -376,9 +376,11 @@ enum wolfCrypt_ErrorCodes {
                                       * (SP800-90B 4.3 req 2) */
     ENTROPY_APT_PERMANENT_E = -1044, /* Permanent Adaptive Proportion Test
                                       * failure (SP800-90B 4.3 req 2) */
+    RSA_FAULT_E         = -1045, /* RSA private operation result failed
+                                  * the public key check */
 
-    WC_SPAN2_LAST_E     = -1044, /* Update to indicate last used error code */
-    WC_LAST_E           = -1044, /* the last code used either here or in
+    WC_SPAN2_LAST_E     = -1045, /* Update to indicate last used error code */
+    WC_LAST_E           = -1045, /* the last code used either here or in
                                   * error-ssl.h */
 
     WC_SPAN2_MIN_CODE_E = -1999, /* Last usable code in span 2 */
