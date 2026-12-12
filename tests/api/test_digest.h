@@ -20,6 +20,18 @@
  */
 
 
+/* Builds that hash in software, so the update length checks and the byte
+ * counters (hiLen, loLen) are the ones the tests look at. */
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(WOLFSSL_NO_HASH_RAW) && !defined(WOLFSSL_DEVCRYPTO) && \
+    !defined(FREESCALE_LTC_SHA) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_IMXRT_DCP) && !defined(PSOC6_HASH_SHA1) && \
+    !defined(PSOC6_HASH_SHA2) && !defined(STM32_HASH_SHA3) && \
+    !defined(PSOC6_HASH_SHA3)
+    #define TEST_DIGEST_SW_LEN_CHECKS
+#endif
+
 #define DIGEST_INIT_TEST(type, name)                                           \
 do {                                                                           \
     type dgst;                                                                 \

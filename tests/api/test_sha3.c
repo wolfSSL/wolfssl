@@ -142,8 +142,7 @@ int test_wc_Sha3_Update(void)
     #ifndef WOLFSSL_NOSHA3_512
     DIGEST_ALT_UPDATE_TEST(wc_Sha3, Sha3_512);
     #endif
-    #if !defined(WOLFSSL_NOSHA3_256) && !defined(HAVE_SELFTEST) && \
-        (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    #if !defined(WOLFSSL_NOSHA3_256) && defined(TEST_DIGEST_SW_LEN_CHECKS)
     {
         wc_Sha3 sha3;
         byte    data[1] = { 0 };

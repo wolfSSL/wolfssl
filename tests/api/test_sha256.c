@@ -58,8 +58,7 @@ int test_wc_Sha256Update(void)
     EXPECT_DECLS;
 #ifndef NO_SHA256
     DIGEST_UPDATE_TEST(wc_Sha256, Sha256);
-#if !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+#ifdef TEST_DIGEST_SW_LEN_CHECKS
     {
         wc_Sha256 sha256;
         byte      data[1] = { 0 };
