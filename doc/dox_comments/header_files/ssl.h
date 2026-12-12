@@ -15064,6 +15064,8 @@ int wolfSSL_set_SessionTicket_cb(WOLFSSL* ssl,
     TLS v1.3.
     \return SIDE_ERROR returned if not a server.
     \return NOT_READY_ERROR returned if the handshake has not completed.
+    \return WRITE_DUP_WRITE_E returned on the read side of a write duplicate.
+    \return BAD_STATE_E returned on the write side of a write duplicate.
     \return WOLFSSL_FATAL_ERROR returned if creating or sending message fails.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
