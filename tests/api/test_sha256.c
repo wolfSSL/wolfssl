@@ -533,3 +533,36 @@ int test_wc_Sha224_Flags(void)
     return EXPECT_RESULT();
 }
 
+/* Test that wc_Sha224Free() releases the message buffer kept by
+ * wc_Sha224_Grow() when WOLFSSL_HASH_KEEP is defined. */
+int test_wc_Sha224Free_HashKeep(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SHA224) && defined(WOLFSSL_HASH_KEEP) && \
+    defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    WOLFSSL_HEAP_HINT* heap = NULL;
+    byte mem[4096];
+    WOLFSSL_MEM_STATS before;
+    WOLFSSL_MEM_STATS after;
+    wc_Sha224 sha224;
+    byte in[WC_SHA224_BLOCK_SIZE];
+
+    XMEMSET(&sha224, 0, sizeof(sha224));
+    XMEMSET(in, 0xAA, sizeof(in));
+
+    ExpectIntEQ(wc_LoadStaticMemory(&heap, mem, sizeof(mem),
+        WOLFMEM_GENERAL | WOLFMEM_TRACK_STATS, 1), 0);
+    ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &before), 1);
+
+    ExpectIntEQ(wc_InitSha224_ex(&sha224, heap, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_Sha224_Grow(&sha224, in, (int)sizeof(in)), 0);
+    wc_Sha224Free(&sha224);
+
+    /* Free must release the buffer that Grow allocated from the pool. */
+    ExpectIntEQ(wolfSSL_GetMemStats(heap->memory, &after), 1);
+    ExpectIntEQ(after.curAlloc, before.curAlloc);
+
+    wc_UnloadStaticMemory(heap);
+#endif
+    return EXPECT_RESULT();
+}

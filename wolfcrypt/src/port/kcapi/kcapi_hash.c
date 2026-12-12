@@ -281,6 +281,10 @@ int wc_InitSha224_ex(wc_Sha224* sha, void* heap, int devId)
         return BAD_ALIGN_E;
     }
 #endif
+    /* Only the kcapi context hashes, but Free reads the other fields,
+     * such as the kept message buffer. */
+    XMEMSET(sha, 0, sizeof(*sha));
+    sha->heap = heap;
     return KcapiHashInit(&sha->kcapi, heap, devId, WC_NAME_SHA224);
 }
 
@@ -343,6 +347,10 @@ int wc_InitSha256_ex(wc_Sha256* sha, void* heap, int devid)
         return BAD_ALIGN_E;
     }
 #endif
+    /* Only the kcapi context hashes, but Free reads the other fields,
+     * such as the kept message buffer. */
+    XMEMSET(sha, 0, sizeof(*sha));
+    sha->heap = heap;
     return KcapiHashInit(&sha->kcapi, heap, devid, WC_NAME_SHA256);
 }
 
