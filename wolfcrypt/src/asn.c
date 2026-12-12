@@ -25016,8 +25016,12 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         cert->sigIndex = dataASN[X509CERTASN_IDX_SIGALGO_SEQ].offset;
         GetASN_GetConstRef(&dataASN[X509CERTASN_IDX_SIGNATURE],
                 &cert->signature, &cert->sigLength);
+        if (GetASNItem_UnusedBits(dataASN[X509CERTASN_IDX_SIGNATURE]) != 0) {
+            WOLFSSL_ERROR_VERBOSE(ASN_EXPECT_0_E);
+            ret = ASN_EXPECT_0_E;
+        }
         /* Make sure 'signature' and 'signatureAlgorithm' are the same. */
-        if (dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum
+        else if (dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum
                 != cert->signatureOID) {
             WOLFSSL_ERROR_VERBOSE(ASN_SIG_OID_E);
             ret = ASN_SIG_OID_E;
@@ -25593,6 +25597,11 @@ static int DecodeCertReq(DecodedCert* cert, int* criticalExt)
         cert->sigIndex = dataASN[CERTREQASN_IDX_INFO_SIGALGO_SEQ].offset;
         GetASN_GetConstRef(&dataASN[CERTREQASN_IDX_INFO_SIGNATURE],
                 &cert->signature, &cert->sigLength);
+        if (GetASNItem_UnusedBits(dataASN[CERTREQASN_IDX_INFO_SIGNATURE])
+                != 0) {
+            WOLFSSL_ERROR_VERBOSE(ASN_EXPECT_0_E);
+            ret = ASN_EXPECT_0_E;
+        }
     }
 
     FREE_ASNGETDATA(dataASN, cert->heap);
@@ -26010,8 +26019,12 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
             }
         #endif
             GetASN_GetConstRef(&dataASN[X509CERTASN_IDX_SIGNATURE], &sig, &sigSz);
+            if (GetASNItem_UnusedBits(dataASN[X509CERTASN_IDX_SIGNATURE])
+                    != 0) {
+                ret = ASN_EXPECT_0_E;
+            }
         #ifdef WC_RSA_PSS
-            if (tbsParamsSz != sigParamsSz) {
+            else if (tbsParamsSz != sigParamsSz) {
                 ret = ASN_PARSE_E;
             }
             else if ((tbsParamsSz > 0) && (sigOID != CTC_RSASSAPSS)) {
@@ -26059,6 +26072,10 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         #endif
             GetASN_GetConstRef(&dataASN[CERTREQASN_IDX_INFO_SIGNATURE], &sig,
                     &sigSz);
+            if (GetASNItem_UnusedBits(dataASN[CERTREQASN_IDX_INFO_SIGNATURE])
+                    != 0) {
+                ret = ASN_EXPECT_0_E;
+            }
         }
 #endif
     }
@@ -39079,6 +39096,10 @@ static int DecodeBasicOcspResponse(const byte* source, word32* ioIndex,
         resp->sigOID = dataASN[OCSPBASICRESPASN_IDX_SIGALGO_OID].data.oid.sum;
         GetASN_GetRef(&dataASN[OCSPBASICRESPASN_IDX_SIGNATURE], &resp->sig,
                 &resp->sigSz);
+        if (GetASNItem_UnusedBits(dataASN[OCSPBASICRESPASN_IDX_SIGNATURE])
+                != 0) {
+            ret = ASN_EXPECT_0_E;
+        }
     }
     resp->certSz = 0;
 #ifndef WOLFSSL_NO_OCSP_OPTIONAL_CERTS
@@ -40907,6 +40928,10 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
     if ((ret == 0) && (dataASN[CRLASN_IDX_SIGALGO_OID].data.oid.sum !=
             dataASN[CRLASN_IDX_TBS_SIGALGO_OID].data.oid.sum)) {
         ret = ASN_PARSE_E;
+    }
+    if ((ret == 0) &&
+            (GetASNItem_UnusedBits(dataASN[CRLASN_IDX_SIGNATURE]) != 0)) {
+        ret = ASN_EXPECT_0_E;
     }
     if (ret == 0) {
         /* Store version */
@@ -43752,6 +43777,11 @@ int ParseX509Acert(DecodedAcert* acert, int verify)
     acert->sigIndex = dataASN[ACERT_IDX_SIGALGO_SEQ].offset;
     GetASN_GetConstRef(&dataASN[ACERT_IDX_SIGNATURE],
                        &acert->signature, &acert->sigLength);
+    if (GetASNItem_UnusedBits(dataASN[ACERT_IDX_SIGNATURE]) != 0) {
+        FREE_ASNGETDATA(dataASN, acert->heap);
+        WOLFSSL_ERROR_VERBOSE(ASN_EXPECT_0_E);
+        return ASN_EXPECT_0_E;
+    }
 
     /* Make sure 'signature' and 'signatureAlgorithm' are the same. */
     if (dataASN[ACERT_IDX_SIGALGO_OID].data.oid.sum != acert->signatureOID) {
@@ -44028,8 +44058,11 @@ int VerifyX509Acert(const byte* der, word32 derSz,
 
     GetASN_GetConstRef(&dataASN[ACERT_IDX_SIGNATURE], &sig, &sigSz);
 
+    if (GetASNItem_UnusedBits(dataASN[ACERT_IDX_SIGNATURE]) != 0) {
+        ret = ASN_EXPECT_0_E;
+    }
     #ifdef WC_RSA_PSS
-    if (acParamsSz != sigParamsSz) {
+    else if (acParamsSz != sigParamsSz) {
         ret = ASN_PARSE_E;
     }
     else if ((acParamsSz > 0) && (sigOID != CTC_RSASSAPSS)) {

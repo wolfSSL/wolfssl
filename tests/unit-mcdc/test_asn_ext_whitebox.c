@@ -3045,6 +3045,71 @@ static void wb_decode_cert_req_version(void)
 static void wb_decode_cert_req_version(void) { WB_NOTE("WOLFSSL_CERT_REQ off; skipped"); }
 #endif
 
+#if defined(WOLFSSL_CERT_REQ) && !defined(NO_RSA)
+/* CheckCSRSignaturePubKey() is only reached with a request the API already
+ * decoded, so the signature unused-bits check needs the raw DER here. */
+static void wb_csr_sig_unused_bits(void)
+{
+    static byte csr[4096];
+    static byte key[1024];
+    size_t sz = 0;
+    word32 idx = 0, keySz = 0, keyOID = 0;
+    int len = 0, k, ret;
+    byte tag = 0;
+    DecodedCert cert;
+    int crit = 0;
+
+    if (wb_load_file("./certs/csr.signed.der", csr, sizeof(csr), &sz) != 0) {
+        WB_NOTE("certs/csr.signed.der unavailable; skipped");
+        return;
+    }
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.source = csr;
+    cert.maxIdx = (word32)sz;
+    ret = DecodeCertReq(&cert, &crit);
+    WB_CHECK(ret == 0 && cert.pubKeySize <= sizeof(key), "csr decodes");
+    if (ret == 0 && cert.pubKeySize <= sizeof(key)) {
+        XMEMCPY(key, cert.publicKey, cert.pubKeySize);
+        keySz = cert.pubKeySize;
+        keyOID = cert.keyOID;
+    }
+    FreeDecodedCert(&cert);
+    if (keySz == 0)
+        return;
+
+    ret = CheckCSRSignaturePubKey(csr, (word32)sz, NULL, key, keySz,
+            (int)keyOID);
+    WB_CHECK(ret == 0, "csr signature verifies");
+
+    ret = GetSequence(csr, &idx, &len, (word32)sz);
+    for (k = 0; ret >= 0 && k < 2; k++) {
+        if (GetASNTag(csr, &idx, &tag, (word32)sz) < 0 ||
+                GetLength(csr, &idx, &len, (word32)sz) < 0)
+            ret = -1;
+        else
+            idx += (word32)len;
+    }
+    if (ret >= 0 && (GetASNTag(csr, &idx, &tag, (word32)sz) < 0 ||
+            tag != ASN_BIT_STRING ||
+            GetLength(csr, &idx, &len, (word32)sz) < 2 || csr[idx] != 0))
+        ret = -1;
+    WB_CHECK(ret >= 0, "sanity: signature BIT STRING found");
+    if (ret < 0)
+        return;
+    csr[idx] = 1;
+    csr[idx + (word32)len - 1] &= 0xfe;
+    ret = CheckCSRSignaturePubKey(csr, (word32)sz, NULL, key, keySz,
+            (int)keyOID);
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_EXPECT_0_E),
+            "csr signature with unused bits rejected");
+}
+#else
+static void wb_csr_sig_unused_bits(void)
+{
+    WB_NOTE("WOLFSSL_CERT_REQ or RSA off; skipped");
+}
+#endif
+
 /* ------------------------------------------------------------------------- *
  * Section 26: ParseCert() RSA public key store [:23263-:23267]
  * (best-effort -- see file-header RESIDUAL note for operands 2/3).
@@ -3343,6 +3408,7 @@ int main(void)
     wb_decode_cert_internal();
     wb_decode_cert_req_attributes();
     wb_decode_cert_req_version();
+    wb_csr_sig_unused_bits();
     wb_parse_cert_rsa_pubkey();
     wb_get_decoded_cert_accessors();
     wb_ext_error_propagation();
