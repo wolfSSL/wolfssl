@@ -12262,7 +12262,8 @@ int wc_AesGcmEncrypt(Aes* aes, byte* out, const byte* in, word32 sz,
     if (aes == NULL || iv == NULL || ivSz == 0 ||
         (sz != 0 && (in == NULL || out == NULL)) ||
         authTag == NULL ||
-        ((authInSz > 0) && (authIn == NULL)))
+        ((authInSz > 0) && (authIn == NULL)) || sz > WC_MAX_INPUT_SZ ||
+        authInSz > WC_MAX_INPUT_SZ || ivSz > WC_MAX_INPUT_SZ)
     {
         return BAD_FUNC_ARG;
     }
@@ -13193,7 +13194,8 @@ int wc_AesGcmDecrypt(Aes* aes, byte* out, const byte* in, word32 sz,
      * in and out are don't cares, as this is is the GMAC case. */
     if (aes == NULL || iv == NULL || (sz != 0 && (in == NULL || out == NULL)) ||
         authTag == NULL || ivSz == 0 ||
-        ((authInSz > 0) && (authIn == NULL)))
+        ((authInSz > 0) && (authIn == NULL)) || sz > WC_MAX_INPUT_SZ ||
+        authInSz > WC_MAX_INPUT_SZ || ivSz > WC_MAX_INPUT_SZ)
     {
         return BAD_FUNC_ARG;
     }
@@ -15466,7 +15468,7 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
     /* Check validity of parameters. */
     if ((aes == NULL) || ((len > 0) && (key == NULL)) ||
             ((ivSz == 0) && (iv != NULL)) ||
-            ((ivSz > 0) && (iv == NULL))) {
+            ((ivSz > 0) && (iv == NULL)) || (ivSz > WC_MAX_INPUT_SZ)) {
         ret = BAD_FUNC_ARG;
     }
 #ifdef WC_AESGCM_IV_LOCK
@@ -15702,7 +15704,8 @@ int wc_AesGcmEncryptUpdate(Aes* aes, byte* out, const byte* in, word32 sz,
 
     /* Check validity of parameters. */
     if ((aes == NULL) || ((authInSz > 0) && (authIn == NULL)) || ((sz > 0) &&
-            ((out == NULL) || (in == NULL)))) {
+            ((out == NULL) || (in == NULL))) || (sz > WC_MAX_INPUT_SZ) ||
+            (authInSz > WC_MAX_INPUT_SZ)) {
         ret = BAD_FUNC_ARG;
     }
 
@@ -15913,7 +15916,8 @@ int wc_AesGcmDecryptUpdate(Aes* aes, byte* out, const byte* in, word32 sz,
 
     /* Check validity of parameters. */
     if ((aes == NULL) || ((authInSz > 0) && (authIn == NULL)) || ((sz > 0) &&
-            ((out == NULL) || (in == NULL)))) {
+            ((out == NULL) || (in == NULL))) || (sz > WC_MAX_INPUT_SZ) ||
+            (authInSz > WC_MAX_INPUT_SZ)) {
         ret = BAD_FUNC_ARG;
     }
 
@@ -16803,7 +16807,8 @@ int wc_AesCcmEncrypt(Aes* aes, byte* out, const byte* in, word32 inSz,
     /* sanity check on arguments */
     if (aes == NULL || (inSz != 0 && (in == NULL || out == NULL)) ||
         nonce == NULL || authTag == NULL || nonceSz < CCM_NONCE_MIN_SZ ||
-        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE)
+        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE ||
+        inSz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ)
         return BAD_FUNC_ARG;
 
     /* Sanity check on authIn to prevent segfault in xorbuf() where
@@ -16977,7 +16982,8 @@ int  wc_AesCcmDecrypt(Aes* aes, byte* out, const byte* in, word32 inSz,
     /* sanity check on arguments */
     if (aes == NULL || (inSz != 0 && (in == NULL || out == NULL)) ||
         nonce == NULL || authTag == NULL || nonceSz < CCM_NONCE_MIN_SZ ||
-        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE)
+        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE ||
+        inSz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ)
         return BAD_FUNC_ARG;
 
     /* Sanity check on authIn to prevent segfault in xorbuf() where

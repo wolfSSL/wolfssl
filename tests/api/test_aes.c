@@ -3530,6 +3530,13 @@ int test_wc_AesGcmEncryptDecrypt(void)
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, sizeof(enc)/sizeof(byte), iv,
         sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), NULL, sizeof(a)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* Over the per-call maximum. */
+    ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, WC_MAX_INPUT_SZ + 1, iv,
+        sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_AesGcmEncrypt(&aes, enc, vector, WC_MAX_INPUT_SZ + 1, iv,
+        sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif
 #endif /* HAVE_AES_DECRYPT */
 
@@ -5180,6 +5187,16 @@ int test_wc_AesGcmStream(void)
     ExpectBufEQ(plain, in, sizeof(in));
 #endif
 
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* Over the per-call maximum. */
+    ExpectIntEQ(wc_AesGcmInit(aesEnc, NULL, 0, iv, WC_MAX_INPUT_SZ + 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_AesGcmEncryptUpdate(aesEnc, out, in, WC_MAX_INPUT_SZ + 1,
+        NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_AesGcmDecryptUpdate(aesDec, plain, out, WC_MAX_INPUT_SZ + 1,
+        NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesFree(aesEnc);
     wc_AesFree(aesDec);
     wc_FreeRng(rng);
@@ -5896,6 +5913,18 @@ int test_wc_AesCcmEncryptDecrypt(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     #endif
 
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* Over the per-call maximum. */
+    ExpectIntEQ(wc_AesCcmEncrypt(&aes, cipherOut, plainT, WC_MAX_INPUT_SZ + 1,
+        iv, sizeof(iv), authTag, sizeof(authTag), authIn, sizeof(authIn)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#ifdef HAVE_AES_DECRYPT
+    ExpectIntEQ(wc_AesCcmDecrypt(&aes, plainOut, cipherOut,
+        WC_MAX_INPUT_SZ + 1, iv, sizeof(iv), authTag, sizeof(authTag), authIn,
+        sizeof(authIn)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
+#endif
     wc_AesFree(&aes);
 #endif  /* HAVE_AESCCM */
     return EXPECT_RESULT();
