@@ -114,6 +114,9 @@
 #include <wolfssl/wolfcrypt/sha3.h>
 #include <wolfssl/wolfcrypt/cpuid.h>
 #include <wolfssl/wolfcrypt/memory.h>
+#ifdef WOLF_CRYPTO_CB
+    #include <wolfssl/wolfcrypt/cryptocb.h>
+#endif
 
 #ifdef NO_INLINE
     #include <wolfssl/wolfcrypt/misc.h>
@@ -2699,13 +2702,14 @@ int mlkem_decapsulate(const sword16* s, sword16* w, sword16* u,
 
 /* Whether the hashing may run on a Keccak state of its own. A crypto callback
  * device has to see it, which then goes through the SHA-3 API on the key's
- * objects and leaves the batched Keccak lanes unused. */
+ * objects and leaves the batched Keccak lanes unused. The check is per
+ * algorithm type, so a hash device that declines SHAKE still takes the API
+ * path. */
 #if !defined(WOLF_CRYPTO_CB)
     #define MLKEM_PRF_SW_ONLY(prf)      1
-#elif defined(WOLF_CRYPTO_CB_FIND)
-    #define MLKEM_PRF_SW_ONLY(prf)      0
 #else
-    #define MLKEM_PRF_SW_ONLY(prf)      ((prf)->devId == INVALID_DEVID)
+    #define MLKEM_PRF_SW_ONLY(prf)      \
+        (!wc_CryptoCb_HasHashDevice((prf)->devId))
 #endif
 /* Absorb and squeeze reach the device only with SHAKE XOF dispatch. */
 #ifdef WOLF_CRYPTO_CB_SHAKE_XOF
@@ -3161,7 +3165,7 @@ static int mlkem_gen_matrix_k3_avx2(sword16* a, byte* seed, int transposed)
     state[20] = W64LIT(0x8000000000000000);
     for (i = 0; i < GEN_MATRIX_SIZE; i += SHA3_128_BYTES) {
 #ifndef WC_SHA3_NO_ASM
-        if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+        if (SHA3_USE_BMI2(mlkem_poly_cpuid_flags())) {
             sha3_block_bmi2(state);
         }
         else if (IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {
@@ -3184,7 +3188,7 @@ static int mlkem_gen_matrix_k3_avx2(sword16* a, byte* seed, int transposed)
     ctr0 = mlkem_rej_uniform_n_ins(a, MLKEM_N, rand, GEN_MATRIX_SIZE);
     while (ctr0 < MLKEM_N) {
 #ifndef WC_SHA3_NO_ASM
-        if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+        if (SHA3_USE_BMI2(mlkem_poly_cpuid_flags())) {
             sha3_block_bmi2(state);
         }
         else if (IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {
@@ -3305,7 +3309,7 @@ static int mlkem_gen_matrix_k3_avx512(sword16* a, byte* seed, int transposed)
     state[20] = W64LIT(0x8000000000000000);
     for (i = 0; i < GEN_MATRIX_SIZE; i += SHA3_128_BYTES) {
 #ifndef WC_SHA3_NO_ASM
-        if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+        if (SHA3_USE_BMI2(mlkem_poly_cpuid_flags())) {
             sha3_block_bmi2(state);
         }
         else if (IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {
@@ -3328,7 +3332,7 @@ static int mlkem_gen_matrix_k3_avx512(sword16* a, byte* seed, int transposed)
     ctr[0] = mlkem_rej_uniform_n_ins(a, MLKEM_N, rand, GEN_MATRIX_SIZE);
     while (ctr[0] < MLKEM_N) {
 #ifndef WC_SHA3_NO_ASM
-        if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+        if (SHA3_USE_BMI2(mlkem_poly_cpuid_flags())) {
             sha3_block_bmi2(state);
         }
         else if (IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {
@@ -3864,7 +3868,7 @@ static int mlkem_gen_matrix_j_avx2(sword16* a, unsigned int k, byte* seed,
                     one[i] = state[4 * i + l];
                 }
                 while (ctr < MLKEM_N) {
-                    if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+                    if (SHA3_USE_BMI2(mlkem_poly_cpuid_flags())) {
                         sha3_block_bmi2(one);
                     }
                     else if (SHA3_USE_AVX2(mlkem_poly_cpuid_flags())) {
@@ -3892,7 +3896,7 @@ static int mlkem_gen_matrix_j_avx2(sword16* a, unsigned int k, byte* seed,
         }
         one[4] = 0x1f00 + MLKEM_J_NOISE_E2_N;
         one[WC_SHA3_256_COUNT - 1] = W64LIT(0x8000000000000000);
-        if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+        if (SHA3_USE_BMI2(mlkem_poly_cpuid_flags())) {
             sha3_block_bmi2(one);
         }
         else if (SHA3_USE_AVX2(mlkem_poly_cpuid_flags())) {
@@ -4401,7 +4405,7 @@ static int mlkem_prf(wc_Shake* shake256, byte* out, unsigned int outLen,
 
         /* Perform a block operation on the state for next block of output. */
 #ifndef WC_SHA3_NO_ASM
-        if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+        if (SHA3_USE_BMI2(mlkem_poly_cpuid_flags())) {
             sha3_block_bmi2(state);
         }
         else if (IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {
@@ -4464,7 +4468,7 @@ int mlkem_kdf(const byte* seed, int seedLen, byte* out, int outLen)
     state[WC_SHA3_256_COUNT - 1] = W64LIT(0x8000000000000000);
 
 #ifndef WC_SHA3_NO_ASM
-    if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+    if (SHA3_USE_BMI2(mlkem_poly_cpuid_flags())) {
         sha3_block_bmi2(state);
     }
     else if (IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {
@@ -5779,7 +5783,7 @@ static int mlkem_get_noise_eta2_avx2(MLKEM_PRF_T* prf, sword16* p,
 
     /* Perform a block operation on the state for next block of output. */
 #ifndef WC_SHA3_NO_ASM
-    if (IS_INTEL_BMI2(mlkem_poly_cpuid_flags())) {
+    if (SHA3_USE_BMI2(mlkem_poly_cpuid_flags())) {
         sha3_block_bmi2(state);
     }
     else if (IS_INTEL_AVX2(mlkem_poly_cpuid_flags())) {

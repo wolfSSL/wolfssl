@@ -510,7 +510,7 @@ static WC_INLINE int mldsa_sha3_block(word64* s)
     cpuid_flags_t f = mldsa_cpuid_flags();
 
 #ifndef WOLFSSL_SHA3_AVX2
-    if (IS_INTEL_BMI2(f)) {
+    if (SHA3_USE_BMI2(f)) {
         sha3_block_bmi2(s);
     }
     else
@@ -523,7 +523,7 @@ static WC_INLINE int mldsa_sha3_block(word64* s)
         }
     }
 #ifdef WOLFSSL_SHA3_AVX2
-    else if (IS_INTEL_BMI2(f)) {
+    else if (SHA3_USE_BMI2(f)) {
         sha3_block_bmi2(s);
     }
 #endif
@@ -551,7 +551,7 @@ static WC_INLINE int mldsa_sha3_block_n(word64* s, const byte* data, word32 n)
     cpuid_flags_t f = mldsa_cpuid_flags();
 
 #ifndef WOLFSSL_SHA3_AVX2
-    if (IS_INTEL_BMI2(f)) {
+    if (SHA3_USE_BMI2(f)) {
         sha3_block_n_bmi2(s, data, n, WC_SHA3_256_COUNT * 8);
     }
     else
@@ -564,7 +564,7 @@ static WC_INLINE int mldsa_sha3_block_n(word64* s, const byte* data, word32 n)
         }
     }
 #ifdef WOLFSSL_SHA3_AVX2
-    else if (IS_INTEL_BMI2(f)) {
+    else if (SHA3_USE_BMI2(f)) {
         sha3_block_n_bmi2(s, data, n, WC_SHA3_256_COUNT * 8);
     }
 #endif
@@ -789,13 +789,13 @@ static WC_INLINE int mldsa_block_sha3(word64* state)
 
 /* Whether a SHAKE object may be driven on its state directly. A crypto
  * callback device has to see the hashing, which then goes through the SHAKE
- * API and leaves the batched Keccak lanes unused. */
+ * API and leaves the batched Keccak lanes unused. The check is per algorithm
+ * type, so a hash device that declines SHAKE still takes the API path. */
 #if !defined(WOLF_CRYPTO_CB)
     #define MLDSA_SHAKE_SW_ONLY(shake)  1
-#elif defined(WOLF_CRYPTO_CB_FIND)
-    #define MLDSA_SHAKE_SW_ONLY(shake)  0
 #else
-    #define MLDSA_SHAKE_SW_ONLY(shake)  ((shake)->devId == INVALID_DEVID)
+    #define MLDSA_SHAKE_SW_ONLY(shake)  \
+        (!wc_CryptoCb_HasHashDevice((shake)->devId))
 #endif
 /* Absorb and squeeze reach the device only with SHAKE XOF dispatch. */
 #ifdef WOLF_CRYPTO_CB_SHAKE_XOF
@@ -11941,7 +11941,10 @@ static void mldsa_shake_wipe(wc_Shake* shake)
     shake->i = 0;
     #ifdef WOLF_CRYPTO_CB
     /* A device holding the stream has to drop it too. */
-    if (!MLDSA_SHAKE_SW_ONLY(shake)) {
+    #ifndef WOLF_CRYPTO_CB_FIND
+    if (shake->devId != INVALID_DEVID)
+    #endif
+    {
         /* The free callback sees the type the object was created with. */
         shake->hashType = WC_HASH_TYPE_SHAKE256;
         if (wc_Shake256_Reset(shake) != 0)

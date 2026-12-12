@@ -592,7 +592,7 @@ static int slhdsakey_hash_shake_3(wc_Shake* shake, const byte* data1,
         RESTORE_VECTOR_REGISTERS();
     }
     /* Check availability of BMI2 instructions. */
-    else if (IS_INTEL_BMI2(cpuid_flags)) {
+    else if (SHA3_USE_BMI2(cpuid_flags)) {
         /* Process the state using BMI2 instructions. */
         sha3_block_bmi2(state);
     }
@@ -711,7 +711,7 @@ static int slhdsakey_hash_shake_4(wc_Shake* shake, const byte* data1,
         RESTORE_VECTOR_REGISTERS();
     }
     /* Check availability of BMI2 instructions. */
-    else if (IS_INTEL_BMI2(cpuid_flags)) {
+    else if (SHA3_USE_BMI2(cpuid_flags)) {
         /* Process the state using BMI2 instructions. */
         sha3_block_bmi2(state);
     }

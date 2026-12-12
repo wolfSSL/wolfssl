@@ -1365,6 +1365,13 @@ static void wb_dispatch_rows(void)
         { CPUID_INTEL, CPUID_BMI2,                 0 },  /* AVX512, no BMI2  */
         { CPUID_INTEL, CPUID_BMI2,                 1 },  /* ditto, refuse    */
         { CPUID_INTEL, CPUID_AVX2,                 0 },  /* AVX512, no AVX2  */
+        /* The single-state Keccak needs BMI1 and BMI2: BMI1 alone dropped. */
+        { CPUID_INTEL, CPUID_BMI1,                 0 },
+        { CPUID_INTEL, CPUID_AVX512 | CPUID_AVX512_BW |
+                       CPUID_AVX512_VBMI | CPUID_BMI1, 0 }, /* AVX2 no BMI1  */
+        { CPUID_INTEL, CPUID_AVX512 | CPUID_AVX512_BW |
+                       CPUID_AVX512_VBMI | CPUID_BMI1 |
+                       CPUID_AVX2,                 0 },  /* C, no BMI1       */
         { CPUID_INTEL, CPUID_AVX512,               0 },  /* F clear          */
         { CPUID_INTEL, CPUID_AVX512_VBMI,          0 },  /* no VBMI          */
 #if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
@@ -1409,21 +1416,28 @@ static void wb_dispatch_rows(void)
      * being declined, and the inner NTT/mul dispatches get the accepted row
      * that a blanket refusal can never give them.  Several periods are used
      * because which call index an outer dispatch lands on depends on how much
-     * hashing the level did before it. */
+     * hashing the level did before it.  Each period runs again with BMI1
+     * cleared, as on a BMI host the single-state Keccak takes the BMI2 block
+     * and its AVX2 save is never made. */
     {
         static const long periods[][2] = {
             { 2, 0 }, { 2, 1 }, { 3, 0 }, { 3, 1 }, { 3, 2 }
         };
+        const unsigned nPer = sizeof(periods) / sizeof(periods[0]);
         unsigned p;
 
-        for (p = 0; p < sizeof(periods) / sizeof(periods[0]); p++) {
+        for (p = 0; p < 2 * nPer; p++) {
             cpuid_flags = WC_CPUID_INITIALIZER;
             (void)cpuid_get_flags_ex(&cpuid_flags);
             cpuid_flags |= (cpuid_flags_t)CPUID_INTEL;
+            if (p >= nPer) {
+                cpuid_flags &= (cpuid_flags_t)~(CPUID_BMI1 |
+                                                CPUID_SLOW_AVX2_SHA3);
+            }
             wb_intr_ret = 0;
             wb_intr_ix  = 0;
-            wb_intr_mod = periods[p][0];
-            wb_intr_res = periods[p][1];
+            wb_intr_mod = periods[p % nPer][0];
+            wb_intr_res = periods[p % nPer][1];
 
             for (t = 0; t < sizeof(wb_dsa_levels) / sizeof(wb_dsa_levels[0]);
                     t++) {
@@ -1437,11 +1451,13 @@ static void wb_dispatch_rows(void)
 #if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
     /* A refusal during setup masks all later errors. Sweep one save at a
      * time with the AVX2 path selected so errors inside per-polynomial
-     * loops can reach the enclosing loop guards. */
+     * loops can reach the enclosing loop guards. BMI1 is cleared so the
+     * single-state Keccak takes the AVX2 block and its saves are swept too. */
     cpuid_flags = WC_CPUID_INITIALIZER;
     (void)cpuid_get_flags_ex(&cpuid_flags);
+    cpuid_flags |= (cpuid_flags_t)CPUID_INTEL;
     cpuid_flags &= (cpuid_flags_t)~(CPUID_AVX512 | CPUID_AVX512_BW |
-        CPUID_AVX512_VBMI);
+        CPUID_AVX512_VBMI | CPUID_BMI1 | CPUID_SLOW_AVX2_SHA3);
     wb_intr_ret = 0;
     if (IS_INTEL_AVX2(cpuid_flags)) {
         for (t = 0; wb_dsa_levels[t] != 0; t++) {
