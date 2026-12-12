@@ -45736,6 +45736,28 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ssl->options.resuming = 0;
             return ret;
         }
+#ifdef SESSION_CERTS
+        if (!session->peerAuthOk)
+            ResetSessionCertChain(ssl);
+#endif
+#ifdef OPENSSL_EXTRA
+        if (ssl->sessionCtxSz > 0 &&
+                (session->sessionCtxSz != ssl->sessionCtxSz ||
+                 XMEMCMP(session->sessionCtx, ssl->sessionCtx,
+                         ssl->sessionCtxSz) != 0)) {
+            WOLFSSL_MSG("Session context did not match, do full handshake");
+            ssl->session->haveAltSessionID = 0;
+        #ifdef SESSION_CERTS
+            ResetSessionCertChain(ssl);
+        #endif
+        #ifdef KEEP_PEER_CERT
+            FreePeerCert(ssl);
+        #endif
+            ssl->options.resuming = 0;
+            ssl->options.peerAuthGood = 0;
+            return ret;
+        }
+#endif
         if (ClientAuthRequired(ssl, CipherRequires(session->cipherSuite0,
                     session->cipherSuite, REQUIRES_PSK)) &&
                 !session->peerAuthOk) {
@@ -47982,7 +48004,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         ssl->session->chain.count = 0;
 #endif
 
-        if (peerCertLen > 0 && peerCertLen <= MAX_TICKET_PEER_CERT_SZ) {
+        if (peerCertLen > 0 && peerCertLen <= MAX_TICKET_PEER_CERT_SZ &&
+                it->peerAuthOk) {
             int ret;
             DecodedCert* dCert;
 
@@ -48090,9 +48113,17 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef HAVE_ALPN
         XMEMCPY(ssl->session->alpnHash, it->alpnHash, TICKET_BINDING_HASH_SZ);
 #endif
+#ifdef OPENSSL_EXTRA
+        ssl->session->sessionCtxSz = it->sessionCtxSz;
+        XMEMCPY(ssl->session->sessionCtx, it->sessionCtx, ID_LEN);
+#endif
         /* After the DupSession above, which would otherwise overwrite it. */
         ssl->session->peerAuthOk = it->peerAuthOk;
         ssl->session->isPSK = it->isPSK;
+#ifdef SESSION_CERTS
+        if (!it->peerAuthOk)
+            ResetSessionCertChain(ssl);
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         ssl->session->scrPeerCertState = it->scrPeerCertState;
         XMEMCPY(ssl->session->scrPeerCertHash, it->scrPeerCertHash,

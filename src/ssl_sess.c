@@ -2255,6 +2255,11 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
 #endif
 
     if (ret == 0) {
+#if defined(SESSION_CERTS) && !defined(NO_WOLFSSL_SERVER)
+        if (cacheSession->side == WOLFSSL_SERVER_END &&
+                !cacheSession->peerAuthOk)
+            cacheSession->chain.count = 0;
+#endif
         if (!overwrite) {
             /* Increment the totalCount and the nextIdx */
             if (sessRow->totalCount < SESSIONS_PER_ROW)
@@ -4072,6 +4077,12 @@ void SetupSession(WOLFSSL* ssl)
         XMEMCPY(ssl->session->sessionCtx, ssl->sessionCtx, ssl->sessionCtxSz);
         session->sessionCtxSz = ssl->sessionCtxSz;
     }
+#ifndef NO_WOLFSSL_SERVER
+    else if (ssl->options.side == WOLFSSL_SERVER_END &&
+            !ssl->options.resuming) {
+        session->sessionCtxSz = 0;
+    }
+#endif
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
     /* Bind the current SNI/ALPN to the session to verify on later resumption */
