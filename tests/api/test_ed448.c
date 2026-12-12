@@ -1675,6 +1675,61 @@ int test_wc_Ed448FeatureCoverage(void)
     ExpectIntEQ(wc_ed448_verify_msg_final(sig, sigLen, NULL, &key),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+    /* Fail-closed streaming state. Re-sign to get a known-good signature. */
+    sigLen = sizeof(sig);
+    ExpectIntEQ(wc_ed448_sign_msg(msg, msgLen, sig, &sigLen, &key, NULL, 0), 0);
+
+    /* another operation on the key between init and final ends the stream. */
+    ExpectIntEQ(wc_ed448_verify_msg_init(sig, sigLen, &key, (byte)Ed448, NULL,
+        0), 0);
+    ExpectIntEQ(wc_ed448_verify_msg_update(msg, 4, &key), 0);
+    verify = 0;
+    ExpectIntEQ(wc_ed448_verify_msg(sig, sigLen, msg, msgLen, &verify, &key,
+        NULL, 0), 0);
+    ExpectIntEQ(verify, 1);
+    verify = 1;
+    ExpectIntEQ(wc_ed448_verify_msg_final(sig, sigLen, &verify, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verify, 0);
+
+    /* update and final with no stream open return BAD_STATE_E. */
+    ExpectIntEQ(wc_ed448_verify_msg_update(msg, msgLen, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    verify = 1;
+    ExpectIntEQ(wc_ed448_verify_msg_final(sig, sigLen, &verify, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verify, 0);
+
+    /* final with an R different from the one init hashed is rejected. */
+    ExpectIntEQ(wc_ed448_verify_msg_init(sig, sigLen, &key, (byte)Ed448, NULL,
+        0), 0);
+    sig[0] ^= 0xFF;
+    verify = 1;
+#ifndef WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG
+    ExpectIntEQ(wc_ed448_verify_msg_final(sig, sizeof(sig), &verify, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+#else
+    ExpectIntEQ(wc_ed448_verify_msg_final(sig, sizeof(sig), &verify, &key),
+        WC_NO_ERR_TRACE(SIG_VERIFY_E));
+#endif
+    ExpectIntEQ(verify, 0);
+    sig[0] ^= 0xFF;
+
+    /* a rejected re-init ends the stream that was open before it. */
+    ExpectIntEQ(wc_ed448_verify_msg_init(sig, sigLen, &key, (byte)Ed448, NULL,
+        0), 0);
+    ExpectIntEQ(wc_ed448_verify_msg_update(msg, msgLen, &key), 0);
+    ExpectIntEQ(wc_ed448_verify_msg_init(sig, sigLen - 1, &key, (byte)Ed448,
+        NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_ed448_verify_msg_update(msg, msgLen, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    verify = 1;
+    ExpectIntEQ(wc_ed448_verify_msg_final(sig, sigLen, &verify, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verify, 0);
+#endif
+
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     wc_ed448_free(&key);
 #endif

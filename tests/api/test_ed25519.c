@@ -1280,17 +1280,14 @@ int test_wc_ed25519_verify_streaming(void)
     ExpectIntEQ(wc_ed25519_verify_msg_final(sig, sigLen - 1, &verify_ok,
         &key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
-    /* S order-boundary loop lives in ed25519_verify_msg_final_with_sha
-     * (NOT init -- init only checks the top-3-bits non-canonical form),
-     * and runs before ed25519_hash_final() touches the sha state, so it
-     * can be reached by calling wc_ed25519_verify_msg_final() directly on
-     * a freshly-init'd key without a prior init/update pair.
-     *
-     * S == order exactly: the "not larger, not smaller, loop runs off the
-     * end" (i == -1) equal-all-bytes rejection. */
+    /* S order-boundary loop in ed25519_verify_msg_final_with_sha. A stream is
+     * opened first (its R matches badSig, which only changes S) so final
+     * reaches the order check, not the open-stream guard. S == order here. */
     XMEMCPY(badSig, sig, sizeof(badSig));
     XMEMCPY(badSig + (ED25519_SIG_SIZE / 2), order, sizeof(order));
     verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
     ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
         &verify_ok, &key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(verify_ok, 0);
@@ -1301,6 +1298,8 @@ int test_wc_ed25519_verify_streaming(void)
     XMEMCPY(badSig + (ED25519_SIG_SIZE / 2), order, sizeof(order));
     badSig[ED25519_SIG_SIZE - 1] = (byte)(order[sizeof(order) - 1] + 1);
     verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
     ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
         &verify_ok, &key), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(verify_ok, 0);
@@ -1319,6 +1318,58 @@ int test_wc_ed25519_verify_streaming(void)
     ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
         &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
     ExpectIntEQ(verify_ok, 0);
+
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+    /* Fail-closed streaming state: update and final with no stream open
+     * return BAD_STATE_E rather than touching a decoupled hash. */
+    ExpectIntEQ(wc_ed25519_verify_msg_update(msg, sizeof(msg), &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_final(sig, sigLen, &verify_ok, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verify_ok, 0);
+
+    /* final with an R different from the one init hashed is rejected. */
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
+    XMEMCPY(badSig, sig, sizeof(badSig));
+    badSig[0] ^= 0xFF;
+    verify_ok = 1;
+#ifndef WOLFSSL_NO_EDDSA_CHECK_STREAM_SIG
+    ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
+        &verify_ok, &key), WC_NO_ERR_TRACE(BAD_STATE_E));
+#else
+    ExpectIntEQ(wc_ed25519_verify_msg_final(badSig, sizeof(badSig),
+        &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+#endif
+    ExpectIntEQ(verify_ok, 0);
+
+    /* another operation on the key between init and final ends the stream. */
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
+    ExpectIntEQ(wc_ed25519_verify_msg_update(msg, 4, &key), 0);
+    verify_ok = 0;
+    ExpectIntEQ(wc_ed25519_verify_msg(sig, sigLen, msg, sizeof(msg),
+        &verify_ok, &key), 0);
+    ExpectIntEQ(verify_ok, 1);
+    verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_final(sig, sigLen, &verify_ok, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verify_ok, 0);
+
+    /* a rejected re-init ends the stream that was open before it. */
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen, &key, (byte)Ed25519,
+        NULL, 0), 0);
+    ExpectIntEQ(wc_ed25519_verify_msg_update(msg, sizeof(msg), &key), 0);
+    ExpectIntEQ(wc_ed25519_verify_msg_init(sig, sigLen - 1, &key,
+        (byte)Ed25519, NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_ed25519_verify_msg_update(msg, sizeof(msg), &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    verify_ok = 1;
+    ExpectIntEQ(wc_ed25519_verify_msg_final(sig, sigLen, &verify_ok, &key),
+        WC_NO_ERR_TRACE(BAD_STATE_E));
+    ExpectIntEQ(verify_ok, 0);
+#endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     wc_ed25519_free(&key);

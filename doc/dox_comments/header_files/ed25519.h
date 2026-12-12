@@ -1219,9 +1219,12 @@ int wc_ed25519_verify_msg_update(const byte* msgSegment,
     \brief Finalizes streaming verification.
 
     \return 0 on success
-    \return negative on failure
+    \return BAD_STATE_E when no streaming verify is open on the key, or the R
+    of sig is not the one given to wc_ed25519_verify_msg_init()
+    \return negative on other failures
 
-    \param sig Signature buffer
+    \param sig Signature buffer, the same signature given to
+    wc_ed25519_verify_msg_init()
     \param sigLen Signature length
     \param res Verification result pointer
     \param key Ed25519 key
