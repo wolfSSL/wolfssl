@@ -98,6 +98,7 @@
   cache rows and columns, so an image written by a build with different
   dimensions is rejected with `CACHE_MATCH_ERROR` instead of being copied in.
   A saved cache from an older release cannot be restored by this one.
+* **BREAKING (RFC 5958)**: The `publicKey` field of PKCS#8 v2 private keys (`OneAsymmetricKey`) for Ed25519, Ed448, X25519, ML-DSA and Falcon is a BIT STRING and now carries its unused-bits byte, so keys written by wolfSSL load in ring and other conformant parsers, and wolfSSL reads theirs. X25519 key values are still stored in reversed byte order, a separate bug (issue #11673), so a conformant X25519 PKCS#8 key pair now decodes without error but loads as a different key, where it previously failed with `BUFFER_E`. Keys written by earlier wolfSSL still decode, but earlier wolfSSL cannot read keys written by this release. To write keys that every version reads, use `wc_Ed25519PrivateKeyToDer` and the other `*PrivateKeyToDer` functions, which omit `publicKey`. `WC_MLDSA_44/65/87_BOTH_KEY_DER_SIZE` and `CURVE25519_MAX_KEY_TO_DER_SZ` each grow by one byte, so applications that size buffers from them must be recompiled. A non-empty `publicKey` that matches neither form is now rejected with `ASN_PARSE_E`; an empty one is still treated as absent. by @MarkAtwood (PR 11674)
 
 * **Behavioral change (CryptoCell RSA honours the padding scheme)**: the
   CryptoCell arms in `RsaPublicEncryptEx()`/`RsaPrivateDecryptEx()` chose the
@@ -116,6 +117,14 @@
   regardless.  Verified on CryptoCell, where it was an implicit-declaration
   compile error; the ATECC508A/608A gating is identical, and on the TA100 the
   helper was declared without a definition, so that build failed at link.
+
+* **Behavioral change (SE050 Ed25519 sign requires both key halves)**:
+  `se050_ed25519_sign_msg()` now returns `BAD_FUNC_ARG` for a software key
+  (`keyIdSet == 0`) that is missing its public or its private half, matching
+  the host sign path.  Such a key previously reached the hardware, where a
+  missing public half surfaced as `WC_HW_E` from
+  `sss_se05x_key_store_set_ecc_keypair()`.  `wolfcrypt/test/test.c` drops its
+  SE050 `WC_HW_E` arm accordingly and expects `BAD_FUNC_ARG` on every build.
 
 * **Behavioral change (`X509_get0_pubkey()` returns a borrowed key)**:
   `wolfSSL_X509_get_pubkey()` now returns the public key cached on the
