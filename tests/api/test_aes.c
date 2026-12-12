@@ -82,6 +82,14 @@
     #define WC_TEST_AES_TAG_OFFLOADED
 #endif
 
+/* The per-call length caps are checked in aes.c, so ports with their own GCM
+ * or CCM, and the Freescale LTC arms, skip those tests. */
+#if !defined(WC_TEST_AES_TAG_OFFLOADED) && !defined(FREESCALE_LTC) && \
+    !defined(FREESCALE_LTC_AES_GCM) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    #define TEST_AES_SW_LEN_CHECKS
+#endif
+
 #if defined(HAVE_SELFTEST) || (defined(HAVE_FIPS_VERSION) && \
     (HAVE_FIPS_VERSION <= 2))
     #define GCM_NONCE_MAX_SZ    16
@@ -3488,6 +3496,12 @@ int test_wc_AesGcmEncryptDecrypt(void)
 #else
     (void)longIV;
 #endif /* Old FIPS */
+#ifdef TEST_AES_SW_LEN_CHECKS
+    /* Over the per-call maximum. */
+    ExpectIntEQ(wc_AesGcmEncrypt(&aes, enc, vector, WC_MAX_INPUT_SZ + 1, iv,
+        sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     /* END wc_AesGcmEncrypt */
 
 #ifdef HAVE_AES_DECRYPT
@@ -3530,11 +3544,10 @@ int test_wc_AesGcmEncryptDecrypt(void)
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, sizeof(enc)/sizeof(byte), iv,
         sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), NULL, sizeof(a)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
+#ifdef TEST_AES_SW_LEN_CHECKS
     /* Over the per-call maximum. */
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, WC_MAX_INPUT_SZ + 1, iv,
-        sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
-        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    ExpectIntEQ(wc_AesGcmEncrypt(&aes, enc, vector, WC_MAX_INPUT_SZ + 1, iv,
         sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif
@@ -5187,8 +5200,7 @@ int test_wc_AesGcmStream(void)
     ExpectBufEQ(plain, in, sizeof(in));
 #endif
 
-#if !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+#ifdef TEST_AES_SW_LEN_CHECKS
     /* Over the per-call maximum. */
     ExpectIntEQ(wc_AesGcmInit(aesEnc, NULL, 0, iv, WC_MAX_INPUT_SZ + 1),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -5913,8 +5925,7 @@ int test_wc_AesCcmEncryptDecrypt(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     #endif
 
-#if !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+#ifdef TEST_AES_SW_LEN_CHECKS
     /* Over the per-call maximum. */
     ExpectIntEQ(wc_AesCcmEncrypt(&aes, cipherOut, plainT, WC_MAX_INPUT_SZ + 1,
         iv, sizeof(iv), authTag, sizeof(authTag), authIn, sizeof(authIn)),
@@ -6774,6 +6785,12 @@ int test_wc_AesXtsStream(void)
     ExpectIntEQ(wc_AesXtsEncryptFinal(&aes, enc, vector, sizeof(vector),
         &xtsStream), 0);
     ExpectBufEQ(enc, expEnc, sizeof(expEnc));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* The tweak is exactly one block. */
+    ExpectIntEQ(wc_AesXtsEncryptInit(&aes, vector, tweakLen + 1, &xtsStream),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesXtsFree(&aes);
 
     /* --- Stream encrypt: Init + Update(2 blocks) + Final(1 block) --- */
@@ -6822,8 +6839,10 @@ int test_wc_AesXtsStream(void)
     ExpectBufEQ(dec, vector, sizeof(vector));
 #if !defined(HAVE_SELFTEST) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
-    /* With a decryption key set, a NULL tweak is still rejected. */
+    /* With a decryption key set, a NULL or longer tweak is still rejected. */
     ExpectIntEQ(wc_AesXtsDecryptInit(&aes, NULL, tweakLen, &xtsStream),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_AesXtsDecryptInit(&aes, vector, tweakLen + 1, &xtsStream),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif
     wc_AesXtsFree(&aes);

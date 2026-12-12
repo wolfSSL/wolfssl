@@ -54,8 +54,7 @@ int test_wc_ShaUpdate(void)
     EXPECT_DECLS;
 #ifndef NO_SHA
     DIGEST_UPDATE_TEST(wc_Sha, Sha);
-#if !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+#ifdef TEST_DIGEST_SW_LEN_CHECKS
     {
         wc_Sha sha;
         byte   data[1] = { 0 };

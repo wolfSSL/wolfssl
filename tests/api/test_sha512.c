@@ -58,8 +58,7 @@ int test_wc_Sha512Update(void)
     EXPECT_DECLS;
 #ifdef WOLFSSL_SHA512
     DIGEST_UPDATE_TEST(wc_Sha512, Sha512);
-#if !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+#ifdef TEST_DIGEST_SW_LEN_CHECKS
     {
         wc_Sha512 sha512;
         byte      data[1] = { 0 };
