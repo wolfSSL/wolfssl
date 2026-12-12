@@ -222,7 +222,9 @@ static void mp_expt_untrack(void* p)
 static void* mp_expt_malloc(size_t sz)
 {
     int i;
-    void* p = malloc(sz);
+    /* Zero-filled, so that the scan in mp_expt_untrack() never reads
+     * uninitialized bytes from a buffer the library only partly wrote. */
+    void* p = calloc(1, sz);
 
     for (i = 0; (p != NULL) && (i < MP_EXPT_TRACK_MAX); i++) {
         if (mp_expt_ptr[i] == NULL) {
