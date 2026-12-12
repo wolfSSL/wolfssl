@@ -613,6 +613,9 @@ int wc_ed448_sign_msg_ex(const byte* in, word32 inLen, byte* out,
     if (ret == 0) {
         ret = ed448_check_type(type);
     }
+    if (ret == 0) {
+        ret = CheckSigCtxLen(contextLen);
+    }
     if ((ret == 0) && (type == Ed448ph) && (inLen != ED448_PREHASH_SIZE)) {
         ret = BAD_LENGTH_E;
     }
@@ -910,6 +913,9 @@ static int ed448_verify_msg_init_with_sha(const byte* sig, word32 sigLen,
         return BAD_FUNC_ARG;
     }
     ret = ed448_check_type(type);
+    if (ret == 0) {
+        ret = CheckSigCtxLen(contextLen);
+    }
     if (ret != 0) {
         return ret;
     }

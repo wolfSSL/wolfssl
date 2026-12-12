@@ -39,6 +39,7 @@ masking and clearing memory logic.
 #define WOLF_CRYPT_MISC_C
 
 #include <wolfssl/wolfcrypt/misc.h>
+#include <wolfssl/wolfcrypt/error-crypt.h>
 
 /* inlining these functions is a huge speed increase and a small size decrease,
    because the functions are smaller than function call setup/cleanup, e.g.,
@@ -857,6 +858,17 @@ WC_MISC_STATIC WC_INLINE int ConstantCompare(const byte* a, const byte* b,
 #endif
 }
 #endif
+
+/* BAD_FUNC_ARG when a signature context is over WC_MAX_SIG_CTX_SZ. The word32
+ * parameter keeps the check real where a byte is wider than 8 bits, e.g. on
+ * WOLFSSL_WIDE_BYTE targets such as the TI C2000 (CHAR_BIT 16). */
+WC_MISC_STATIC WC_INLINE int CheckSigCtxLen(word32 ctxLen)
+{
+    if (ctxLen > WC_MAX_SIG_CTX_SZ) {
+        return BAD_FUNC_ARG;
+    }
+    return 0;
+}
 
 
 #if defined(WOLFSSL_NO_CT_OPS) && (!defined(NO_RSA) || !defined(WOLFCRYPT_ONLY)) \

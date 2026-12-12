@@ -537,6 +537,10 @@ enum {
 #define WOLFSSL_MAX_16BIT 0xffffU
 #define WOLFSSL_MAX_32BIT 0xffffffffU
 
+/* Signature context string maximum in bytes: FIPS 204 Algorithm 2, FIPS 205
+ * Algorithm 22, FIPS 186-5 sec 7.6 and RFC 8032 sec 5.1. */
+#define WC_MAX_SIG_CTX_SZ 255U
+
 #ifndef WC_STATIC_STRUCT_INITIALIZER
     /* Note, don't use this to dynamically initialize structs on the stack.
      * On some targets/toolchains/configs, that pattern is an implicit

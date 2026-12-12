@@ -653,6 +653,10 @@ int wc_ed25519_sign_msg_ex(const byte* in, word32 inLen, byte* out,
     if ((type != Ed25519ctx) && (type != Ed25519ph) && (contextLen != 0)) {
         return BAD_FUNC_ARG;
     }
+    ret = CheckSigCtxLen(contextLen);
+    if (ret != 0) {
+        return ret;
+    }
     /* An empty message may be passed as (NULL, 0); canonicalize it to a
      * readable stand-in so that downstream consumers -- hash updates and
      * crypto callbacks -- never see a NULL pointer. */
@@ -1007,6 +1011,10 @@ static int ed25519_verify_msg_init_with_sha(const byte* sig, word32 sigLen,
     if (sig == NULL || key == NULL ||
         (context == NULL && contextLen != 0)) {
         return BAD_FUNC_ARG;
+    }
+    ret = CheckSigCtxLen(contextLen);
+    if (ret != 0) {
+        return ret;
     }
 
     /* check on basics needed to verify signature */

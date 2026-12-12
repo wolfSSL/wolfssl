@@ -1138,6 +1138,19 @@ int test_wc_ed25519_sign_verify_ctx_ph(void)
     sigLen = sizeof(sig);
     ExpectIntEQ(wc_ed25519ph_sign_hash(hash, sizeof(hash), sig, &sigLen,
         &key, ctx, sizeof(ctx)), 0);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        /* The context maximum is accepted. */
+        byte ctxMax[WC_MAX_SIG_CTX_SZ];
+        byte sigMax[ED25519_SIG_SIZE];
+        word32 sigMaxLen = sizeof(sigMax);
+
+        XMEMSET(ctxMax, 0x02, sizeof(ctxMax));
+        ExpectIntEQ(wc_ed25519ph_sign_hash(hash, sizeof(hash), sigMax,
+            &sigMaxLen, &key, ctxMax, sizeof(ctxMax)), 0);
+    }
+#endif
     verify_ok = 0;
     ExpectIntEQ(wc_ed25519ph_verify_hash(sig, sigLen, hash, sizeof(hash),
         &verify_ok, &key, ctx, sizeof(ctx)), 0);

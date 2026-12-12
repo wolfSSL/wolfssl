@@ -1278,6 +1278,7 @@ int test_mldsa_sign_vfy(void)
     byte* sig = NULL;
     word32 sigLen;
     byte ctx[10];
+    byte ctxMax[WC_MAX_SIG_CTX_SZ];
     int res;
 
     key = (wc_MlDsaKey*)XMALLOC(sizeof(*key), NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -1291,6 +1292,7 @@ int test_mldsa_sign_vfy(void)
     XMEMSET(&rng, 0, sizeof(WC_RNG));
     XMEMSET(msg, 0xAA, sizeof(msg));
     XMEMSET(ctx, 0x01, sizeof(ctx));
+    XMEMSET(ctxMax, 0x02, sizeof(ctxMax));
 
     ExpectIntEQ(wc_InitRng(&rng), 0);
 
@@ -1303,6 +1305,10 @@ int test_mldsa_sign_vfy(void)
     ExpectIntEQ(wc_MlDsaKey_SignCtx(key, ctx, sizeof(ctx), sig, &sigLen, msg, sizeof(msg), &rng), 0);
     ExpectIntEQ(wc_MlDsaKey_VerifyCtx(key, sig, sigLen, ctx, sizeof(ctx), msg, sizeof(msg), &res), 0);
     ExpectIntEQ(res, 1);
+
+    /* The context maximum is accepted. */
+    sigLen = MLDSA_MAX_SIG_SIZE;
+    ExpectIntEQ(wc_MlDsaKey_SignCtx(key, ctxMax, sizeof(ctxMax), sig, &sigLen, msg, sizeof(msg), &rng), 0);
 
     sigLen = MLDSA_MAX_SIG_SIZE;
     ExpectIntEQ(wc_MlDsaKey_SignCtxHash(key, ctx, sizeof(ctx), sig, &sigLen, msg, sizeof(msg), WC_HASH_TYPE_SHA3_512, &rng), 0);
