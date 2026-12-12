@@ -3203,6 +3203,14 @@ static int RsaFunctionPrivate(mp_int* tmp, RsaKey* key, WC_RNG* rng)
     if (ret == 0) {
         /* blind */
         ret = mp_rand(rnd, mp_get_digit_count(&key->n), rng);
+    #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR)
+        /* A non-approved indication is a success for a blinding draw:
+         * the drawn value never leaves the module, and the self-tests'
+         * fixed-seed blinding instance (fips_test.c KatBlindRng_Init())
+         * is user-stratum by construction. */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+    #endif
     }
     /* rndi = 1/rnd mod n
      *
@@ -3213,6 +3221,10 @@ static int RsaFunctionPrivate(mp_int* tmp, RsaKey* key, WC_RNG* rng)
      * independent of rnd. */
     if (ret == 0) {
         ret = mp_rand(mask, mp_get_digit_count(&key->n), rng);
+    #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR)
+        if (ret == WC_FIPS_NOT_APPROVED) /* as above */
+            ret = 0;
+    #endif
     }
     if (ret == 0) {
         if (mp_mulmod(rnd, mask, &key->n, rndi) != MP_OKAY) {

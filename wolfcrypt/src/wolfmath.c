@@ -165,9 +165,32 @@ int mp_get_rand_digit(WC_RNG* rng, mp_digit* d)
     return wc_RNG_GenerateBlock(rng, (byte*)d, sizeof(mp_digit));
 }
 
+/* In a FIPS build with the approved-service indicator, a generate on a
+ * user-stratum (caller-seeded) instance succeeds with ret ==
+ * WC_FIPS_NOT_APPROVED (fips.c UserStratumResult()).  mp_rand()
+ * surfaces the same contract (fips.h): ret < 0 error, 0 approved
+ * success, WC_FIPS_NOT_APPROVED non-approved success with a valid
+ * result.  Internally the indication is folded to success so the
+ * digit mask-down and the top-digit fixup still run, and re-surfaced
+ * at return; callers decide -- a blinding draw tolerates it (the
+ * drawn value never leaves the module), anything that can mint an
+ * SSP must not. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR)
+    #define MP_RAND_FOLD_INDICATION(ret, indicated)    \
+        do {                                           \
+            if ((ret) == WC_FIPS_NOT_APPROVED) {       \
+                (indicated) = 1;                       \
+                (ret) = MP_OKAY;                       \
+            }                                          \
+        } while (0)
+#else
+    #define MP_RAND_FOLD_INDICATION(ret, indicated) do {} while (0)
+#endif
+
 int mp_rand(mp_int* a, int digits, WC_RNG* rng)
 {
     int ret = 0;
+    int indicated = 0;
     int cnt = digits * (int)sizeof(mp_digit);
 
     if (rng == NULL) {
@@ -202,6 +225,7 @@ int mp_rand(mp_int* a, int digits, WC_RNG* rng)
     /* fill the data with random bytes */
     if (ret == MP_OKAY) {
         ret = wc_RNG_GenerateBlock(rng, (byte*)a->dp, (word32)cnt);
+        MP_RAND_FOLD_INDICATION(ret, indicated);
     }
     if (ret == MP_OKAY) {
 #ifdef USE_INTEGER_HEAP_MATH
@@ -214,12 +238,19 @@ int mp_rand(mp_int* a, int digits, WC_RNG* rng)
         /* ensure top digit is not zero */
         while ((ret == MP_OKAY) && (a->dp[a->used - 1] == 0)) {
             ret = mp_get_rand_digit(rng, &a->dp[a->used - 1]);
+            MP_RAND_FOLD_INDICATION(ret, indicated);
 #ifdef USE_INTEGER_HEAP_MATH
             a->dp[a->used - 1] &= MP_MASK;
 #endif
         }
     }
 
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR)
+    if ((ret == MP_OKAY) && indicated)
+        ret = WC_FIPS_NOT_APPROVED;
+#else
+    (void)indicated;
+#endif
     return ret;
 }
 #endif /* !WC_NO_RNG */
