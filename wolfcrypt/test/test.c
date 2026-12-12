@@ -1433,9 +1433,20 @@ static wc_test_ret_t keyid_test(void);
  * non-approved indicator (same definition as tests/api/api.h). */
 #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
     FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
-    #define SEED_OK  WC_FIPS_NOT_APPROVED
+    #define WC_FIPS_SEEDED_BUT_OK  WC_FIPS_NOT_APPROVED
 #else
-    #define SEED_OK  0
+    #define WC_FIPS_SEEDED_BUT_OK  0
+#endif
+
+/* Success on a key whose SSP carries the taint mark (fipsTainted;
+ * provenance/exposure, wolfssl/wolfcrypt/types.h): the SSP-bearing services
+ * succeed with the indicator; verification and public-key export do not
+ * consult the mark. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_TAINT) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define WC_FIPS_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define WC_FIPS_TAINTED_BUT_OK  0
 #endif
 
 void wc_test_render_error_message(const char* msg, wc_test_ret_t es)
@@ -12814,10 +12825,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
 
         ret = wc_HmacUpdate(&hmac, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
-        if (ret != 0)
+        if (ret != ((i == 1) ? WC_FIPS_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_HmacFinal(&hmac, hash);
-        if (ret != 0)
+        if (ret != ((i == 1) ? WC_FIPS_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
         if (XMEMCMP(hash, test_hmac[i].output, WC_SHA_DIGEST_SIZE) != 0)
@@ -12837,10 +12848,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0))
         ret = wc_HmacUpdate(hmac_copy, (byte*)test_hmac[i].input,
                    (word32)test_hmac[i].inLen);
-        if (ret != 0)
+        if (ret != ((i == 1) ? WC_FIPS_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_HmacFinal(hmac_copy, hash);
-        if (ret != 0)
+        if (ret != ((i == 1) ? WC_FIPS_TAINTED_BUT_OK : 0))
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
         if (XMEMCMP(hash, test_hmac[i].output, WC_SHA_DIGEST_SIZE) != 0)
@@ -57568,11 +57579,13 @@ static wc_test_ret_t ecc_test_sign_vectors(WC_RNG* rng)
         if (ret == 0)
             ret = wc_ecc_sign_hash(hash, sizeof(hash), sig, &sigSz, rng, key);
     } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
-    /* The staged k was consumed by the first signature, so this second
-     * signature uses a fresh random k and must succeed without the
-     * WC_FIPS_NOT_APPROVED indicator. */
-    if (ret != 0)
+    /* The staged k was consumed by the first signature, but staging a
+     * caller-chosen k marked the key (WC_FIPS_TAINT_EXPOSURE), so this
+     * second signature with a fresh random k is still reported
+     * non-approved. */
+    if (ret != WC_FIPS_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    ret = 0;
     TEST_SLEEP();
 
 done:
@@ -70961,7 +70974,7 @@ static wc_test_ret_t mlkem512_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber512enc_rand,
         sizeof(kyber512enc_rand));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = 0;
 
@@ -71030,7 +71043,7 @@ static wc_test_ret_t mlkem512_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber512enc_rand,
         sizeof(kyber512enc_rand));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     if (XMEMCMP(ct, ml_kem_512_ct, sizeof(ml_kem_512_ct)) != 0)
@@ -72436,7 +72449,7 @@ static wc_test_ret_t mlkem768_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber768enc_rand,
         sizeof(kyber768enc_rand));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = 0;
 
@@ -72505,7 +72518,7 @@ static wc_test_ret_t mlkem768_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber768enc_rand,
         sizeof(kyber768enc_rand));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     if (XMEMCMP(ct, ml_kem_768_ct, sizeof(ml_kem_768_ct)) != 0)
@@ -74314,7 +74327,7 @@ static wc_test_ret_t mlkem1024_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber1024enc_rand,
         sizeof(kyber1024enc_rand));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = 0;
 
@@ -74383,7 +74396,7 @@ static wc_test_ret_t mlkem1024_kat(void)
 #ifndef WOLFSSL_MLKEM_NO_ENCAPSULATE
     ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, kyber1024enc_rand,
         sizeof(kyber1024enc_rand));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     if (XMEMCMP(ct, ml_kem_1024_ct, sizeof(ml_kem_1024_ct)) != 0)
@@ -74565,7 +74578,7 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
             goto out_seed;
         }
         ret = wc_MlKemKey_MakeKeyWithRandom(key, seed, (int)sizeof(seed));
-        if (ret == SEED_OK) {
+        if (ret == WC_FIPS_SEEDED_BUT_OK) {
             ret = wc_MlKemKey_PrivateKeySize(key, &expandedSz);
             if (ret != 0)
                 ret = WC_TEST_RET_ENC_EC(ret);
@@ -74587,6 +74600,10 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
         ret = wc_MlKemKey_EncodePrivateKey(key, expanded, expandedSz);
         PRIVATE_KEY_LOCK();
         wc_MlKemKey_Free(key);
+        /* the key was established from the caller's seed, so its private
+         * export carries the taint indication */
+        if (ret == WC_FIPS_TAINTED_BUT_OK)
+            ret = 0;
         if (ret != 0) {
             ret = WC_TEST_RET_ENC_EC(ret);
             goto out_seed;
@@ -75456,10 +75473,10 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     /* Same key twice; a's public key hash is not computed yet. */
     ret = wc_MlKemKey_MakeKeyWithRandom(a, rnd, sizeof(rnd));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_MakeKeyWithRandom(b, rnd, sizeof(rnd));
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_PublicKeySize(b, &pubSz);
     if (ret != 0)
@@ -75479,7 +75496,8 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlKemKey_Decapsulate(a, ssA, ct, ctSz);
     PRIVATE_KEY_LOCK();
-    if (ret != 0)
+    /* a's SSP was established from caller randomness: taint-indicated */
+    if (ret != WC_FIPS_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (XMEMCMP(ss, ssA, sizeof(ss)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -75802,19 +75820,20 @@ out:
         else if ((ret == 0) && (yields < 1))                               \
             ret = WC_TEST_RET_ENC_NC;                                      \
     } while (0)
-/* Variants of the above for caller-seeded calls, which return SEED_OK. */
+/* Variants of the above for caller-seeded calls, which return
+ * WC_FIPS_SEEDED_BUT_OK. */
 #define NB_STEP_SEEDED(call)                                               \
     do {                                                                   \
         if (ret == 0) {                                                    \
             rc = (call);                                                   \
-            if (rc != SEED_OK)                                             \
+            if (rc != WC_FIPS_SEEDED_BUT_OK)                               \
                 ret = WC_TEST_RET_ENC_EC(rc);                              \
         }                                                                  \
     } while (0)
 #define NB_RUN_SEEDED(call)                                                \
     do {                                                                   \
         NB_DRIVE(call);                                                    \
-        if ((ret == 0) && (rc != SEED_OK))                                 \
+        if ((ret == 0) && (rc != WC_FIPS_SEEDED_BUT_OK))                   \
             ret = WC_TEST_RET_ENC_EC(rc);                                  \
         else if ((ret == 0) && (yields < 1))                               \
             ret = WC_TEST_RET_ENC_NC;                                      \
@@ -76340,7 +76359,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t mlkem_test(void)
     #else
         ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, encap_rand,
                                                 sizeof(encap_rand));
-        if (ret == SEED_OK)
+        if (ret == WC_FIPS_SEEDED_BUT_OK)
             ret = 0;
     #endif
         if (ret != 0)
@@ -81480,11 +81499,12 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlDsaKey_MakeKeyFromSeed(freshKey, mldsa_kat_key_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #ifdef WOLFSSL_MLDSA_CHECK_KEY
+    /* seed-established key: SSP-bearing services carry the taint mark */
     ret = wc_MlDsaKey_CheckKey(freshKey);
-    if (ret != 0)
+    if (ret != WC_FIPS_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #endif
 #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
@@ -81517,7 +81537,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     ret = wc_MlDsaKey_SignCtxWithSeed(freshKey, NULL, 0, freshSig,
         &freshSigLen, mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg),
         mldsa_kat_sig_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (expDigest != NULL) {
         ret = wc_InitShake256(&shake, HEAP_HINT, INVALID_DEVID);
@@ -81544,12 +81564,12 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
 
     /* Fill the caches from another key before regenerating. */
     ret = wc_MlDsaKey_MakeKeyFromSeed(key, mldsa_kat_sig_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     sigLen = (word32)sigSz;
     ret = wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen,
         mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), mldsa_kat_sig_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #ifndef WOLFSSL_MLDSA_NO_VERIFY
     ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, mldsa_kat_msg,
@@ -81570,12 +81590,12 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
 #endif
 
     ret = wc_MlDsaKey_MakeKeyFromSeed(key, mldsa_kat_key_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     sigLen = (word32)sigSz;
     ret = wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen,
         mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), mldsa_kat_sig_seed);
-    if (ret != SEED_OK)
+    if (ret != WC_FIPS_SEEDED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if ((sigLen != freshSigLen) || (XMEMCMP(sig, freshSig, sigLen) != 0))
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -81599,7 +81619,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
         sigLen = (word32)sigSz;
         ret = wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen,
             mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), mldsa_kat_sig_seed);
-        if (ret != SEED_OK)
+        if (ret != WC_FIPS_SEEDED_BUT_OK)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         if ((sigLen != freshSigLen) || (XMEMCMP(sig, freshSig, sigLen) != 0))
             ERROR_OUT(WC_TEST_RET_ENC_I(i), out);
@@ -81617,7 +81637,8 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlDsaKey_ExportPrivRaw(freshKey, ownPriv, &ownPrivLen);
     PRIVATE_KEY_LOCK();
-    if (ret != 0)
+    /* seed-established key: private export carries the taint indication */
+    if (ret != WC_FIPS_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlDsaKey_ImportKey(key, ownPriv, ownPrivLen, otherPub,
         otherPubLen);
@@ -83151,7 +83172,7 @@ static wc_test_ret_t mldsa_nonblock_match_test_level(int level)
             (word32)sizeof(msg), seed));
         NB_DRIVE(wc_MlDsaKey_SignCtxWithSeed(nbKey, NULL, 0, nbSig, &nbSigLen,
             msg, (word32)sizeof(msg), seed));
-        if ((ret == 0) && (rc != SEED_OK))
+        if ((ret == 0) && (rc != WC_FIPS_SEEDED_BUT_OK))
             ret = WC_TEST_RET_ENC_EC(rc);
         if (ret == 0) {
             if ((minYields < 0) || (yields < minYields))
@@ -86924,7 +86945,7 @@ static wc_test_ret_t slhdsa_keygen_kat(enum SlhDsaParam param,
 
     ret = wc_SlhDsaKey_MakeKeyWithRandom(key,
         sk_seed, sk_seed_sz, sk_prf, sk_prf_sz, pk_seed, pk_seed_sz);
-    if (ret != SEED_OK) {
+    if (ret != WC_FIPS_SEEDED_BUT_OK) {
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     }
     ret = 0;
@@ -88826,7 +88847,7 @@ wc_test_ret_t slhdsa_test(void)
         sk_seed_shake128s, (word32)sizeof(sk_seed_shake128s),
         sk_prf_shake128s, (word32)sizeof(sk_prf_shake128s),
         pk_seed_shake128s, (word32)sizeof(pk_seed_shake128s));
-    if (ret != SEED_OK) {
+    if (ret != WC_FIPS_SEEDED_BUT_OK) {
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     }
     ret = 0;
@@ -88883,7 +88904,7 @@ wc_test_ret_t slhdsa_test(void)
     ret = wc_SlhDsaKey_SignWithRandom(key, ctx, 0, msg, (word32)sizeof(msg),
         sig, &outLen, pk_seed_shake128s);
     PRIVATE_KEY_LOCK();
-    if (ret != SEED_OK) {
+    if (ret != WC_FIPS_SEEDED_BUT_OK) {
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     }
     ret = 0;
@@ -111471,7 +111492,7 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                     ret = wc_SlhDsaKey_MakeKeyWithRandom(sk, seed, n,
                         seed + n, n, seed + 2 * n, n);
                     /* The callback contract has no indicator ride. */
-                    if (ret == SEED_OK)
+                    if (ret == WC_FIPS_SEEDED_BUT_OK)
                         ret = 0;
                 }
                 else {
@@ -111500,7 +111521,7 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                             info->pk.pqc_sign.out,
                             info->pk.pqc_sign.outlen,
                             addRnd);
-                        if (ret == SEED_OK)
+                        if (ret == WC_FIPS_SEEDED_BUT_OK)
                             ret = 0;
                     }
                     else {
@@ -111525,7 +111546,7 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                             info->pk.pqc_sign.out,
                             info->pk.pqc_sign.outlen,
                             addRnd);
-                        if (ret == SEED_OK)
+                        if (ret == WC_FIPS_SEEDED_BUT_OK)
                             ret = 0;
                     }
                     else {
@@ -111556,7 +111577,7 @@ static int myCryptoDevCb(int devIdArg, wc_CryptoInfo* info, void* ctx)
                     info->pk.pqc_sign.out,
                     info->pk.pqc_sign.outlen,
                     info->pk.pqc_sign.addRnd);
-                if (ret == SEED_OK)
+                if (ret == WC_FIPS_SEEDED_BUT_OK)
                     ret = 0;
                 sk->devId = devIdArg;
                 myCtx->exampleVar++;
@@ -115388,12 +115409,12 @@ static wc_test_ret_t cryptocb_pqc_mlkem_encap(MlKemKey* sw, MlKemKey* hw,
     XMEMSET(rand, 0x6b, sizeof(rand));
     ret = wc_MlKemKey_EncapsulateWithRandom(sw, ctSw, ssSw, rand,
         (int)sizeof(rand));
-    if (ret == SEED_OK)
+    if (ret == WC_FIPS_SEEDED_BUT_OK)
         ret = 0;
     if (ret == 0) {
         ret = wc_MlKemKey_EncapsulateWithRandom(hw, ctHw, ssHw, rand,
             (int)sizeof(rand));
-        if (ret == SEED_OK)
+        if (ret == WC_FIPS_SEEDED_BUT_OK)
             ret = 0;
     }
     if (ret != 0)
@@ -115618,22 +115639,22 @@ static wc_test_ret_t cryptocb_pqc_mldsa_test(PqcHashDev* dev, int swDevId,
             ret = wc_MlDsaKey_SetParams(hw, (byte)level);
         if (ret == 0)
             ret = wc_MlDsaKey_MakeKeyFromSeed(sw, seed);
-        if (ret == SEED_OK)
+        if (ret == WC_FIPS_SEEDED_BUT_OK)
             ret = 0;
         if (ret == 0)
             ret = wc_MlDsaKey_MakeKeyFromSeed(hw, seed);
-        if (ret == SEED_OK)
+        if (ret == WC_FIPS_SEEDED_BUT_OK)
             ret = 0;
         if (ret == 0) {
             ret = wc_MlDsaKey_SignCtxWithSeed(sw, NULL, 0, sigSw, &sigSzSw,
                 msg, sizeof(msg), rnd);
-            if (ret == SEED_OK)
+            if (ret == WC_FIPS_SEEDED_BUT_OK)
                 ret = 0;
         }
         if (ret == 0) {
             ret = wc_MlDsaKey_SignCtxWithSeed(hw, NULL, 0, sigHw, &sigSzHw,
                 msg, sizeof(msg), rnd);
-            if (ret == SEED_OK)
+            if (ret == WC_FIPS_SEEDED_BUT_OK)
                 ret = 0;
         }
         if (ret == 0) {
