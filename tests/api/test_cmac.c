@@ -130,6 +130,12 @@ int test_wc_CmacUpdate(void)
     /* in == NULL && inSz == 0: independence pair for the inSz != 0 operand
      * of (cmac == NULL) || (in == NULL && inSz != 0) -- a no-op success. */
     ExpectIntEQ(wc_CmacUpdate(&cmac, NULL, 0), 0);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* Over the per-call maximum. */
+    ExpectIntEQ(wc_CmacUpdate(&cmac, in, WC_MAX_INPUT_SZ + 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesFree(&cmac.aes);
 #endif
     return EXPECT_RESULT();
