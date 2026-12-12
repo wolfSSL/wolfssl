@@ -76,6 +76,9 @@ RSA keys can be used to encrypt, decrypt, sign and verify data.
  * WOLFSSL_RSA_DECRYPT_TO_0_LEN: Allow RSA decrypt result of 0     default: off
  *                           length (empty plaintext)
  * NO_RSA_BOUNDS_CHECK:     Disable RSA bounds checking on input    default: off
+ * WC_RSA_NO_FAULT_CHECK:   Skip the public key check of the        default: off
+ *                           private operation result. With the check
+ *                           on, private keys need a public exponent.
  * SHOW_GEN:                Show key generation progress dots        default: off
  *
  * Padding:
@@ -2962,6 +2965,21 @@ static int wc_RsaFunctionSync(const byte* in, word32 inLen, byte* out,
 
 #else
 #if !defined(WOLF_CRYPTO_CB_ONLY_RSA) && !defined(WOLFSSL_NO_RSA_SW)
+#if !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    !defined(WC_RSA_NO_FAULT_CHECK) && !defined(TEST_UNPAD_CONSTANT_TIME)
+#define WC_RSA_CHECK_PRIVATE
+/* All-ones when a and b are equal, else zero. */
+static byte RsaEqualMask(mp_int* a, mp_int* b)
+{
+    volatile byte mask = ctMaskEq(mp_cmp(a, b), MP_EQ);
+
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+    mask &= ctMaskEq(mp_cmp(b, a), MP_EQ);
+#endif
+    return mask;
+}
+#endif
+
 #ifdef WOLFSSL_HAVE_SP_RSA
 static int RsaFunction_SP(const byte* in, word32 inLen, byte* out,
     word32* outLen, int type, RsaKey* key, WC_RNG* rng)
@@ -3074,10 +3092,221 @@ static int RsaFunction_SP(const byte* in, word32 inLen, byte* out,
     /* SP not able to do operation. */
     return WC_KEY_SIZE_E;
 }
+
+#ifdef WC_RSA_CHECK_PRIVATE
+/* Calculate r = a^e mod n, where a is less than n.
+ * The public key operation is not constant time with respect to a. */
+static int RsaExpE_SP(mp_int* a, mp_int* r, int pubOp, word32 len, RsaKey* key,
+    WC_RNG* rng)
+{
+    int ret;
+
+    if (pubOp && (mp_count_bits(&key->e) <= 32) &&
+            (len <= WC_BITS_TO_BYTES(RSA_MAX_SIZE))) {
+        WC_DECLARE_VAR(buf, byte, WC_BITS_TO_BYTES(RSA_MAX_SIZE), key->heap);
+
+        WC_ALLOC_VAR_EX(buf, byte, WC_BITS_TO_BYTES(RSA_MAX_SIZE), key->heap,
+            DYNAMIC_TYPE_RSA_BUFFER, return MEMORY_E);
+        ret = mp_to_unsigned_bin_len(a, buf, (int)len);
+        if (ret == 0) {
+            ret = RsaFunction_SP(buf, len, buf, &len, RSA_PUBLIC_DECRYPT, key,
+                rng);
+        }
+        if (ret == 0) {
+            ret = mp_read_unsigned_bin(r, buf, len);
+        }
+        ForceZero(buf, WC_BITS_TO_BYTES(RSA_MAX_SIZE));
+        WC_FREE_VAR_EX(buf, key->heap, DYNAMIC_TYPE_RSA_BUFFER);
+        return ret;
+    }
+
+    switch (mp_count_bits(&key->n)) {
+#ifndef WOLFSSL_SP_NO_2048
+        case 2048:
+            return sp_ModExp_2048(a, &key->e, &key->n, r);
+#endif
+#ifndef WOLFSSL_SP_NO_3072
+        case 3072:
+            return sp_ModExp_3072(a, &key->e, &key->n, r);
+#endif
+#ifdef WOLFSSL_SP_4096
+        case 4096:
+            return sp_ModExp_4096(a, &key->e, &key->n, r);
+#endif
+        default:
+            return WC_KEY_SIZE_E;
+    }
+}
+
+/* Restricted SP math only has the Montgomery functions with SP DH. */
+#if defined(WC_RSA_BLINDING) && !defined(WC_NO_RNG) && \
+    (!defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_MATH_ALL) || \
+     defined(WOLFSSL_HAVE_SP_DH))
+#define WC_RSA_SP_BLIND_CHECK
+/* Blind the secret result and the input it is checked against:
+ *   r = r * v mod n, c = c * v^e mod n, for a random v. */
+static int RsaBlindCheck_SP(mp_int* r, mp_int* c, word32 len, RsaKey* key,
+    WC_RNG* rng)
+{
+    int ret = 0;
+    mp_digit mp = 0;
+    DECL_MP_INT_SIZE_DYN(v, mp_bitsused(&key->n), RSA_MAX_SIZE);
+
+    NEW_MP_INT_SIZE(v, mp_bitsused(&key->n), key->heap, DYNAMIC_TYPE_RSA);
+#ifdef MP_INT_SIZE_CHECK_NULL
+    if (v == NULL) {
+        return MEMORY_E;
+    }
+#endif
+
+    if (INIT_MP_INT_SIZE(v, mp_bitsused(&key->n)) != MP_OKAY) {
+        ret = MP_INIT_E;
+    }
+    if (ret == 0) {
+        ret = mp_rand(v, mp_get_digit_count(&key->n), rng);
+    }
+    if ((ret == 0) && (mp_montgomery_setup(&key->n, &mp) != MP_OKAY)) {
+        ret = MP_MULMOD_E;
+    }
+#ifndef USE_INTEGER_HEAP_MATH
+    /* Multiply all digits so the time doesn't depend on leading zeros. */
+    if (ret == 0) {
+        r->used = key->n.used;
+    }
+#endif
+    /* Reducing both divides both by the Montgomery radix. */
+    if ((ret == 0) && ((mp_mul(r, v, r) != MP_OKAY) ||
+            (mp_montgomery_reduce_ct(r, &key->n, mp) != MP_OKAY) ||
+            (mp_montgomery_reduce_ct(v, &key->n, mp) != MP_OKAY))) {
+        ret = MP_MULMOD_E;
+    }
+    if (ret == 0) {
+        ret = RsaExpE_SP(v, v, 1, len, key, rng);
+    }
+    if ((ret == 0) && (mp_mulmod(c, v, &key->n, c) != MP_OKAY)) {
+        ret = MP_MULMOD_E;
+    }
+
+    mp_forcezero(v);
+    FREE_MP_INT_SIZE(v, key->heap, DYNAMIC_TYPE_RSA);
+    return ret;
+}
+#endif
+
+/* Calculate r = res^e mod n. The result of a decrypt is secret, so it is
+ * blinded, along with c, or a constant time exponentiation is used. */
+static int RsaCheckExp_SP(const byte* res, word32 resLen, mp_int* r, mp_int* c,
+    int type, RsaKey* key, WC_RNG* rng)
+{
+    int ret;
+    int pubOp = (type == RSA_PRIVATE_ENCRYPT);
+
+    ret = mp_read_unsigned_bin(r, res, resLen);
+#ifdef WC_RSA_SP_BLIND_CHECK
+    if ((ret == 0) && !pubOp) {
+        ret = RsaBlindCheck_SP(r, c, resLen, key, rng);
+        pubOp = 1;
+    }
+#else
+    (void)c;
+#endif
+    if (ret == 0) {
+        ret = RsaExpE_SP(r, r, pubOp, resLen, key, rng);
+    }
+    return ret;
+}
+
+/* Private operation, then check that out^e mod n is the input. A fault in one
+ * CRT half gives a result that reveals a factor of n, so on mismatch the output
+ * is masked to zero without a branch. */
+static int RsaPrivateChecked_SP(const byte* in, word32 inLen, byte* out,
+    word32* outLen, int type, RsaKey* key, WC_RNG* rng)
+{
+    int ret = 0;
+    byte mask;
+    word32 i;
+    DECL_MP_INT_SIZE_DYN(c, mp_bitsused(&key->n), RSA_MAX_SIZE);
+    DECL_MP_INT_SIZE_DYN(r, mp_bitsused(&key->n), RSA_MAX_SIZE);
+
+    if (MP_BITS_OVER_MAX(mp_bitsused(&key->n), RSA_MAX_SIZE)) {
+        return WC_KEY_SIZE_E;
+    }
+
+    NEW_MP_INT_SIZE(c, mp_bitsused(&key->n), key->heap, DYNAMIC_TYPE_RSA);
+    NEW_MP_INT_SIZE(r, mp_bitsused(&key->n), key->heap, DYNAMIC_TYPE_RSA);
+#ifdef MP_INT_SIZE_CHECK_NULL
+    if ((c == NULL) || (r == NULL)) {
+        FREE_MP_INT_SIZE(r, key->heap, DYNAMIC_TYPE_RSA);
+        FREE_MP_INT_SIZE(c, key->heap, DYNAMIC_TYPE_RSA);
+        return MEMORY_E;
+    }
+#endif
+
+    if ((INIT_MP_INT_SIZE(c, mp_bitsused(&key->n)) != MP_OKAY) ||
+            (INIT_MP_INT_SIZE(r, mp_bitsused(&key->n)) != MP_OKAY)) {
+        ret = MP_INIT_E;
+    }
+    /* Callers operate in place so keep the input. It has no more bits than n
+     * so one subtraction reduces it. */
+    if ((ret == 0) && (mp_read_unsigned_bin(c, in, inLen) != MP_OKAY)) {
+        ret = MP_READ_E;
+    }
+    if ((ret == 0) && (mp_cmp(c, &key->n) != MP_LT) &&
+            (mp_sub(c, &key->n, c) != MP_OKAY)) {
+        ret = MP_SUB_E;
+    }
+
+    if (ret == 0) {
+        ret = RsaFunction_SP(in, inLen, out, outLen, type, key, rng);
+    }
+    if (ret == 0) {
+        ret = RsaCheckExp_SP(out, *outLen, r, c, type, key, rng);
+        mask = (byte)(RsaEqualMask(c, r) & ctMaskEq(ret, 0));
+        for (i = 0; i < *outLen; i++) {
+            out[i] &= mask;
+        }
+        if ((ret == 0) && (mask != 0xff)) {
+            WOLFSSL_MSG("RSA private operation result failed public key check");
+            ret = RSA_FAULT_E;
+        }
+    }
+
+    mp_forcezero(r);
+    mp_forcezero(c);
+    FREE_MP_INT_SIZE(r, key->heap, DYNAMIC_TYPE_RSA);
+    FREE_MP_INT_SIZE(c, key->heap, DYNAMIC_TYPE_RSA);
+    return ret;
+}
+#endif /* WC_RSA_CHECK_PRIVATE */
 #endif
 
 #if !defined(WOLFSSL_SP_MATH)
 #if !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY)
+#ifdef WC_RSA_CHECK_PRIVATE
+/* Check that tmp^e mod n is c. A fault in one CRT half gives a result that
+ * reveals a factor of n, so on mismatch tmp is masked to zero without a branch.
+ * Not constant time: tmp must still be blinded. */
+static int RsaCheckPrivate(mp_int* tmp, mp_int* c, mp_int* r, RsaKey* key)
+{
+    int ret = 0;
+    byte mask;
+    int i;
+
+    if (mp_exptmod_nct(tmp, &key->e, &key->n, r) != MP_OKAY) {
+        ret = MP_EXPTMOD_E;
+    }
+    mask = (byte)(RsaEqualMask(c, r) & ctMaskEq(ret, 0));
+    for (i = 0; i < (int)tmp->used; i++) {
+        tmp->dp[i] &= (mp_digit)0 - (mp_digit)(mask & 1);
+    }
+    if ((ret == 0) && (mask != 0xff)) {
+        WOLFSSL_MSG("RSA private operation result failed public key check");
+        ret = RSA_FAULT_E;
+    }
+    return ret;
+}
+#endif
+
 static int RsaFunctionPrivate(mp_int* tmp, RsaKey* key, WC_RNG* rng)
 {
     int    ret = 0;
@@ -3085,6 +3314,9 @@ static int RsaFunctionPrivate(mp_int* tmp, RsaKey* key, WC_RNG* rng)
     mp_digit mp = 0;
     DECL_MP_INT_SIZE_DYN(rnd, mp_bitsused(&key->n), RSA_MAX_SIZE);
     DECL_MP_INT_SIZE_DYN(rndi, mp_bitsused(&key->n), RSA_MAX_SIZE);
+    DECL_MP_INT_SIZE_DYN(mask, mp_bitsused(&key->n), RSA_MAX_SIZE);
+#elif defined(WC_RSA_CHECK_PRIVATE)
+    DECL_MP_INT_SIZE_DYN(rnd, mp_bitsused(&key->n), RSA_MAX_SIZE);
     DECL_MP_INT_SIZE_DYN(mask, mp_bitsused(&key->n), RSA_MAX_SIZE);
 #endif /* WC_RSA_BLINDING && !WC_NO_RNG */
 
@@ -3167,7 +3399,28 @@ static int RsaFunctionPrivate(mp_int* tmp, RsaKey* key, WC_RNG* rng)
             ret = MP_MULMOD_E;
         }
     }
+#elif defined(WC_RSA_CHECK_PRIVATE)
+    NEW_MP_INT_SIZE(rnd, mp_bitsused(&key->n), key->heap, DYNAMIC_TYPE_RSA);
+    NEW_MP_INT_SIZE(mask, mp_bitsused(&key->n), key->heap, DYNAMIC_TYPE_RSA);
+#ifdef MP_INT_SIZE_CHECK_NULL
+    if ((rnd == NULL) || (mask == NULL)) {
+        FREE_MP_INT_SIZE(rnd, key->heap, DYNAMIC_TYPE_RSA);
+        FREE_MP_INT_SIZE(mask, key->heap, DYNAMIC_TYPE_RSA);
+        return MEMORY_E;
+    }
+#endif
+    if ((INIT_MP_INT_SIZE(rnd, mp_bitsused(&key->n)) != MP_OKAY) ||
+            (INIT_MP_INT_SIZE(mask, mp_bitsused(&key->n)) != MP_OKAY)) {
+        ret = MP_INIT_E;
+    }
 #endif /* WC_RSA_BLINDING && !WC_NO_RNG */
+
+#ifdef WC_RSA_CHECK_PRIVATE
+    /* Keep the input to check the result against. */
+    if ((ret == 0) && (mp_mod(tmp, &key->n, mask) != MP_OKAY)) {
+        ret = MP_MOD_E;
+    }
+#endif
 
 #ifdef RSA_LOW_MEM      /* half as much memory but twice as slow */
     if (ret == 0) {
@@ -3248,6 +3501,12 @@ static int RsaFunctionPrivate(mp_int* tmp, RsaKey* key, WC_RNG* rng)
     }
 #endif   /* RSA_LOW_MEM */
 
+#ifdef WC_RSA_CHECK_PRIVATE
+    if (ret == 0) {
+        ret = RsaCheckPrivate(tmp, mask, rnd, key);
+    }
+#endif
+
 #if defined(WC_RSA_BLINDING) && !defined(WC_NO_RNG)
     /* Multiply result (tmp) by blinding invertor (rndi).
      * Use Montgomery form to make operation more constant time.
@@ -3286,6 +3545,11 @@ static int RsaFunctionPrivate(mp_int* tmp, RsaKey* key, WC_RNG* rng)
     mp_memzero_check(rndi);
     mp_memzero_check(mask);
 #endif
+#elif defined(WC_RSA_CHECK_PRIVATE)
+    mp_forcezero(mask);
+    mp_forcezero(rnd);
+    FREE_MP_INT_SIZE(mask, key->heap, DYNAMIC_TYPE_RSA);
+    FREE_MP_INT_SIZE(rnd, key->heap, DYNAMIC_TYPE_RSA);
 #endif /* WC_RSA_BLINDING && !WC_NO_RNG */
     return ret;
 }
@@ -3356,6 +3620,11 @@ static int RsaFunctionSync(const byte* in, word32 inLen, byte* out,
             ret = MP_TO_E;
         }
     }
+#ifdef WC_RSA_CHECK_PRIVATE
+    else if (ret == WC_NO_ERR_TRACE(RSA_FAULT_E)) {
+        XMEMSET(out, 0, *outLen);
+    }
+#endif
 #ifdef WOLFSSL_RSA_CHECK_D_ON_DECRYPT
     if ((ret == 0) && (type == RSA_PRIVATE_DECRYPT)) {
         mp_sub(&key->n, &key->p, tmp);
@@ -3420,7 +3689,20 @@ static int wc_RsaFunctionSync(const byte* in, word32 inLen, byte* out,
     }
 #endif
 
+#ifdef WC_RSA_CHECK_PRIVATE
+    if ((type == RSA_PRIVATE_DECRYPT || type == RSA_PRIVATE_ENCRYPT) &&
+            mp_iszero(&key->e)) {
+        WOLFSSL_MSG("Public exponent needed to check private operation");
+        return BAD_FUNC_ARG;
+    }
+#endif
+
 #ifdef WOLFSSL_HAVE_SP_RSA
+#ifdef WC_RSA_CHECK_PRIVATE
+    if (type == RSA_PRIVATE_DECRYPT || type == RSA_PRIVATE_ENCRYPT)
+        ret = RsaPrivateChecked_SP(in, inLen, out, outLen, type, key, rng);
+    else
+#endif
     ret = RsaFunction_SP(in, inLen, out, outLen, type, key, rng);
     if (ret != WC_NO_ERR_TRACE(WC_KEY_SIZE_E))
         return ret;

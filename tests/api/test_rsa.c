@@ -1409,6 +1409,211 @@ int test_wc_RsaSSL_SignVerify(void)
     return EXPECT_RESULT();
 } /* END test_wc_RsaSSL_SignVerify */
 
+#if !defined(NO_RSA) && (defined(USE_CERT_BUFFERS_1024) || \
+        defined(USE_CERT_BUFFERS_2048)) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    !defined(WC_RSA_NO_FAULT_CHECK) && !defined(WOLF_CRYPTO_CB_ONLY_RSA) && \
+    !defined(WOLFSSL_NO_RSA_SW) && \
+    !defined(TEST_UNPAD_CONSTANT_TIME) && !defined(WOLFSSL_XILINX_CRYPT) && \
+    !defined(WOLFSSL_AFALG_XILINX_RSA) && !defined(WOLFSSL_KCAPI_RSA) && \
+    !defined(HAVE_SELFTEST)
+/* Skip a DER tag and length; return the length and leave pos at the value. */
+static word32 test_rsa_der_hdr(const byte* der, word32* pos)
+{
+    word32 len = der[*pos + 1];
+    word32 cnt;
+
+    *pos += 2;
+    if (len & 0x80) {
+        cnt = len & 0x7f;
+        len = 0;
+        while (cnt-- > 0) {
+            len = (len << 8) | der[(*pos)++];
+        }
+    }
+    return len;
+}
+#endif
+
+/*
+ * A key with corrupted private exponents must fail to sign or decrypt rather
+ * than output a faulty result, which with CRT would reveal a factor of n.
+ */
+int test_wc_RsaPrivate_CrtFault(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_RSA) && (defined(USE_CERT_BUFFERS_1024) || \
+        defined(USE_CERT_BUFFERS_2048)) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    !defined(WC_RSA_NO_FAULT_CHECK) && !defined(WOLF_CRYPTO_CB_ONLY_RSA) && \
+    !defined(WOLFSSL_NO_RSA_SW) && \
+    !defined(TEST_UNPAD_CONSTANT_TIME) && !defined(WOLFSSL_XILINX_CRYPT) && \
+    !defined(WOLFSSL_AFALG_XILINX_RSA) && !defined(WOLFSSL_KCAPI_RSA) && \
+    !defined(HAVE_SELFTEST)
+    RsaKey key;
+    WC_RNG rng;
+    byte   der[FOURK_BUF];
+    byte   in[] = { 0x01, 0x02, 0x03, 0x04 };
+    byte   out[256];
+    byte   ct[256];
+    byte   zero[sizeof(out)];
+    byte*  plain = NULL;
+    word32 derSz;
+    word32 pos = 0;
+    word32 idx = 0;
+    word32 len;
+    int    outSz = 0;
+    int    i;
+
+#ifdef USE_CERT_BUFFERS_1024
+    derSz = (word32)sizeof_client_key_der_1024;
+    XMEMCPY(der, client_key_der_1024, derSz);
+#else
+    derSz = (word32)sizeof_client_key_der_2048;
+    XMEMCPY(der, client_key_der_2048, derSz);
+#endif
+    /* RSAPrivateKey: SEQUENCE { version, n, e, d, p, q, dP, dQ, qInv } */
+    (void)test_rsa_der_hdr(der, &pos);
+    for (i = 0; i < 7; i++) {
+        len = test_rsa_der_hdr(der, &pos);
+        pos += len;
+        /* dP is used with CRT and d without. */
+        if ((i == 3) || (i == 6)) {
+            der[pos - 1] ^= 0x01;
+        }
+    }
+    ExpectIntLT(pos, derSz);
+
+    XMEMSET(&key, 0, sizeof(RsaKey));
+    XMEMSET(&rng, 0, sizeof(WC_RNG));
+    XMEMSET(zero, 0, sizeof(zero));
+
+    ExpectIntEQ(wc_InitRsaKey(&key, HEAP_HINT), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(der, &idx, &key, derSz), 0);
+    ExpectIntGT(outSz = wc_RsaEncryptSize(&key), 0);
+    ExpectIntLE(outSz, (int)sizeof(out));
+
+    XMEMSET(out, 0xff, sizeof(out));
+    ExpectIntEQ(wc_RsaSSL_Sign(in, sizeof(in), out, sizeof(out), &key, &rng),
+        WC_NO_ERR_TRACE(RSA_FAULT_E));
+    ExpectBufEQ(out, zero, outSz);
+#if defined(WC_RSA_PSS) && !defined(NO_SHA256)
+    XMEMSET(out, 0xff, sizeof(out));
+    ExpectIntEQ(wc_RsaPSS_Sign(zero, WC_SHA256_DIGEST_SIZE, out, sizeof(out),
+        WC_HASH_TYPE_SHA256, WC_MGF1SHA256, &key, &rng),
+        WC_NO_ERR_TRACE(RSA_FAULT_E));
+    ExpectBufEQ(out, zero, outSz);
+#endif
+
+    ExpectIntEQ(wc_RsaPublicEncrypt(in, sizeof(in), ct, sizeof(ct), &key,
+        &rng), outSz);
+#ifdef WC_RSA_BLINDING
+    ExpectIntEQ(wc_RsaSetRNG(&key, &rng), 0);
+#endif
+    XMEMSET(out, 0xff, sizeof(out));
+    ExpectIntEQ(wc_RsaPrivateDecrypt(ct, (word32)outSz, out, sizeof(out), &key),
+        WC_NO_ERR_TRACE(RSA_FAULT_E));
+    ExpectIntEQ(wc_RsaPrivateDecryptInline(ct, (word32)outSz, &plain, &key),
+        WC_NO_ERR_TRACE(RSA_FAULT_E));
+    ExpectBufEQ(ct, zero, outSz);
+
+    DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_RsaPrivate_CrtFault */
+
+/*
+ * The private operation result is checked with the public exponent. One of over
+ * 64 bits, which sp_RsaPublic_*() does not support, must work and zero must be
+ * rejected.
+ */
+int test_wc_RsaPrivate_PubExp(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_RSA) && !defined(USE_CERT_BUFFERS_1024) && \
+    defined(USE_CERT_BUFFERS_2048) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    !defined(WC_RSA_NO_FAULT_CHECK) && !defined(WOLF_CRYPTO_CB_ONLY_RSA) && \
+    !defined(WOLFSSL_NO_RSA_SW) && !defined(RSA_LOW_MEM) && \
+    !defined(TEST_UNPAD_CONSTANT_TIME) && !defined(WOLFSSL_XILINX_CRYPT) && \
+    !defined(WOLFSSL_AFALG_XILINX_RSA) && !defined(WOLFSSL_KCAPI_RSA) && \
+    !defined(HAVE_SELFTEST) && !defined(SP_RSA_PRIVATE_EXP_D)
+    /* A 65-bit e and the CRT exponents for it with client_key_der_2048. */
+    static const byte bigE[] = {
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01
+    };
+    static const byte dP[] = {
+        0xa6, 0x93, 0xcc, 0x44, 0x66, 0x37, 0xc9, 0x69, 0x58, 0xfe, 0xd4, 0x58,
+        0x41, 0xff, 0xaa, 0x06, 0x69, 0xb7, 0x09, 0xb9, 0xa1, 0xcf, 0xc0, 0x78,
+        0xbd, 0xca, 0xc5, 0x1c, 0x4f, 0xaf, 0xba, 0xcf, 0xf3, 0x1f, 0x62, 0x47,
+        0xbe, 0xd8, 0x21, 0xb9, 0xad, 0x29, 0x99, 0xa7, 0x22, 0x6f, 0x23, 0x7c,
+        0x60, 0x70, 0x59, 0x90, 0x6f, 0x7b, 0x7b, 0x60, 0x9c, 0x38, 0xc3, 0x1f,
+        0x37, 0xc2, 0xc4, 0x3d, 0xd0, 0x6e, 0x6a, 0xc9, 0xda, 0xe5, 0xae, 0xc3,
+        0xfc, 0x3d, 0x22, 0x59, 0xab, 0x03, 0x46, 0x01, 0xa0, 0xb5, 0xeb, 0x81,
+        0x74, 0xb2, 0x0e, 0x0c, 0xb0, 0xfa, 0x2b, 0x10, 0xda, 0xc1, 0x84, 0x77,
+        0x00, 0xdc, 0x47, 0xf6, 0x80, 0x11, 0xaa, 0x8f, 0x01, 0xa4, 0x95, 0x29,
+        0x98, 0x3c, 0x79, 0x44, 0x38, 0xbe, 0xa6, 0x1d, 0xca, 0x24, 0x55, 0x51,
+        0x64, 0x04, 0xa5, 0x9c, 0x0d, 0xff, 0x12, 0x29
+    };
+    static const byte dQ[] = {
+        0xc5, 0xbb, 0x93, 0x07, 0x22, 0x06, 0x27, 0x43, 0xb5, 0x29, 0xb2, 0x30,
+        0xb6, 0x11, 0x24, 0x9b, 0x9f, 0x8e, 0x8e, 0xad, 0xca, 0x44, 0x1e, 0x4c,
+        0x92, 0xa2, 0x1b, 0x51, 0x9f, 0xf1, 0x09, 0xc0, 0xdd, 0xff, 0xe9, 0xb9,
+        0x18, 0x40, 0x85, 0x86, 0x1a, 0xf3, 0xf1, 0x2d, 0xb9, 0xae, 0xf3, 0x87,
+        0x84, 0x1b, 0x0c, 0x64, 0xbd, 0xb9, 0xaa, 0xd3, 0xc9, 0xc4, 0xd0, 0x7f,
+        0xc1, 0xb2, 0x55, 0xc9, 0xe9, 0x91, 0xc0, 0x06, 0x31, 0x03, 0x10, 0x97,
+        0xcb, 0x88, 0xd7, 0x36, 0x33, 0x79, 0xf5, 0xb6, 0x8a, 0x27, 0x2c, 0x66,
+        0x35, 0xc2, 0x72, 0xc3, 0xad, 0x77, 0x00, 0xf0, 0x2c, 0x10, 0x89, 0x45,
+        0x24, 0x03, 0x2e, 0xbc, 0xd1, 0xfd, 0x3c, 0x9d, 0x8a, 0xa1, 0xe4, 0xa8,
+        0xa2, 0xd4, 0xe8, 0x12, 0xba, 0x0f, 0xfc, 0x90, 0xc5, 0x21, 0x03, 0x44,
+        0x73, 0x8b, 0x0e, 0x6f, 0x95, 0xcc, 0xe4, 0x9b
+    };
+    static const byte zeroE[] = { 0x00 };
+    const byte* der = client_key_der_2048;
+    const byte* val[9];
+    word32 len[9];
+    word32 pos = 0;
+    RsaKey key;
+    WC_RNG rng;
+    byte   in[] = { 0x01, 0x02, 0x03, 0x04 };
+    byte   out[256];
+    int    i;
+
+    /* RSAPrivateKey: SEQUENCE { version, n, e, d, p, q, dP, dQ, qInv } */
+    (void)test_rsa_der_hdr(der, &pos);
+    for (i = 0; i < 9; i++) {
+        len[i] = test_rsa_der_hdr(der, &pos);
+        val[i] = der + pos;
+        pos += len[i];
+    }
+
+    XMEMSET(&key, 0, sizeof(RsaKey));
+    XMEMSET(&rng, 0, sizeof(WC_RNG));
+
+    ExpectIntEQ(wc_InitRsaKey(&key, HEAP_HINT), 0);
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    /* d is for the original e but is not used with CRT. */
+    ExpectIntEQ(wc_RsaPrivateKeyDecodeRaw(val[1], len[1], bigE, sizeof(bigE),
+        val[3], len[3], val[8], len[8], val[4], len[4], val[5], len[5],
+        dP, sizeof(dP), dQ, sizeof(dQ), &key), 0);
+    ExpectIntEQ(wc_RsaSSL_Sign(in, sizeof(in), out, sizeof(out), &key, &rng),
+        (int)sizeof(out));
+    DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
+
+    ExpectIntEQ(wc_InitRsaKey(&key, HEAP_HINT), 0);
+    ExpectIntEQ(wc_RsaPrivateKeyDecodeRaw(val[1], len[1], zeroE, sizeof(zeroE),
+        val[3], len[3], val[8], len[8], val[4], len[4], val[5], len[5],
+        dP, sizeof(dP), dQ, sizeof(dQ), &key), 0);
+    ExpectIntEQ(wc_RsaSSL_Sign(in, sizeof(in), out, sizeof(out), &key, &rng),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    DoExpectIntEQ(wc_FreeRsaKey(&key), 0);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_RsaPrivate_PubExp */
+
 /*
  * Testing wc_RsaEncryptSize()
  */
