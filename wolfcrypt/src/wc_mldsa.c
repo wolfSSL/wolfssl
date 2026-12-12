@@ -19706,7 +19706,7 @@ int wc_MlDsaKey_PrivateKeyDecode(wc_MlDsaKey* key, const byte* input,
         }
     }
 
-    if ((ret == 0) && (pubKey == NULL) && (pubKeyLen == 0)) {
+    if ((ret == 0) && (seed == NULL) && (pubKey == NULL) && (pubKeyLen == 0)) {
         /* Check if the public key is included in the private key. */
     #if defined(WOLFSSL_MLDSA_FIPS204_DRAFT)
         if (key->params == NULL) {
@@ -19753,25 +19753,63 @@ int wc_MlDsaKey_PrivateKeyDecode(wc_MlDsaKey* key, const byte* input,
     }
 
     if (ret == 0) {
-        /* Generate a key pair if seed exists and decoded key pair is ignored */
-        if (seedLen != 0) {
+        /* A seed was decoded: the seed-only choice or the RFC 9881 'both'
+         * choice. Test the pointer, not the length, so that a 'both'
+         * encoding carrying a 0-byte seed is rejected instead of falling
+         * through to the raw expanded key import below. */
+        if (seed != NULL) {
 #ifndef WOLFSSL_MLDSA_NO_MAKE_KEY
-            /* The seed is the source of truth and any expanded key alongside
-             * it is discarded, so both build modes derive the same key. */
             if (seedLen == MLDSA_SEED_SZ) {
-            #ifdef WC_MLDSA_NONBLOCK
-                /* A decode runs to completion: abandon what is in flight on
-                 * the key being replaced and expand the seed blocking. */
-                wc_MlDsaNonBlock* nb = key->nb;
+                int keyExpanded = 0;
 
-                mldsa_nb_release(key);
-                key->nb = NULL;
-            #endif
-                /* runPct 0: this is an import, not a generation. */
-                ret = mldsa_key_from_seed_dev(key, seed, 0);
-            #ifdef WC_MLDSA_NONBLOCK
-                key->nb = nb;
-            #endif
+                /* In the 'both' choice, the expandedKey alongside the seed
+                 * must be exactly the expanded private key size for the
+                 * level. Check before expanding so a malformed length is
+                 * rejected without deriving a key. */
+                if (privKey != NULL) {
+                    int expectedPrivLen = wc_MlDsaKey_Size(key);
+
+                    if ((expectedPrivLen <= 0) ||
+                        (privKeyLen != (word32)expectedPrivLen)) {
+                        ret = ASN_PARSE_E;
+                    }
+                }
+                if (ret == 0) {
+                #ifdef WC_MLDSA_NONBLOCK
+                    /* A decode runs to completion: abandon what is in flight
+                     * on the key being replaced and expand the seed
+                     * blocking. */
+                    wc_MlDsaNonBlock* nb = key->nb;
+
+                    mldsa_nb_release(key);
+                    key->nb = NULL;
+                #endif
+                    /* runPct 0: this is an import, not a generation. */
+                    ret = mldsa_key_from_seed_dev(key, seed, 0);
+                #ifdef WC_MLDSA_NONBLOCK
+                    key->nb = nb;
+                #endif
+                    if (ret == 0) {
+                        keyExpanded = 1;
+                    }
+                }
+                if ((ret == 0) && (privKey != NULL) && key->prvKeySet) {
+                    /* RFC 9881 Section 8.2: when the expandedKey is checked
+                     * against the seed it must agree, mirroring
+                     * wc_MlKemKey_PrivateKeyDecode(). */
+                    if (ConstantCompare(key->k, privKey,
+                                        (int)privKeyLen) != 0) {
+                        WOLFSSL_MSG("ML-DSA seed and expandedKey disagree");
+                        ret = ASN_PARSE_E;
+                    }
+                }
+                if ((ret != 0) && keyExpanded) {
+                    /* The seed was expanded before it could be checked, so
+                     * scrub it: a failed decode must not leave a usable
+                     * private key behind. */
+                    mldsa_wipe_priv(key);
+                    key->pubKeySet = 0;
+                }
             }
             else {
                 ret = ASN_PARSE_E;
