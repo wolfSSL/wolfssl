@@ -31639,12 +31639,6 @@ static const word64 p256_order_minus_2[4] = {
     0xffffffff00000000U
 };
 #endif /* WOLFSSL_SP_SMALL || WOLFSSL_SP_NONBLOCK */
-#if !defined(WOLFSSL_SP_SMALL) && defined(HAVE_ECC_SIGN)
-/* The low half of the order-2 of the P256 curve. */
-static const sp_int_digit p256_order_low[2] = {
-    0xf3b9cac2fc63254fU,0xbce6faada7179e84U
-};
-#endif /* !WOLFSSL_SP_SMALL && HAVE_ECC_SIGN */
 
 /* Square number mod the order of P256 curve. (r = a * a mod order)
  *
@@ -31735,6 +31729,9 @@ static int sp_256_mont_inv_order_5_nb(sp_ecc_ctx_t* sp_ctx, sp_digit* r, const s
 /* Invert the number, in Montgomery form, modulo the order of the P256 curve.
  * (r = 1 / a mod order)
  *
+ * When not WOLFSSL_SP_SMALL, uses a fixed addition chain for order-2 and
+ * td must have space for 13 numbers of 2 * 5 digits.
+ *
  * @param [out] r   Inverse result.
  * @param [in]  a   Number to invert.
  * @param [out] td  Temporary data.
@@ -31755,84 +31752,122 @@ static void sp_256_mont_inv_order_5(sp_digit* r, const sp_digit* a,
     }
     XMEMCPY(r, t, sizeof(sp_digit) * 5U);
 #else
-    sp_digit* t = td;
-    sp_digit* t2 = td + 2 * 5;
-    sp_digit* t3 = td + 4 * 5;
-    int i;
+    sp_digit* t0 = td;
+    sp_digit* t1 = td + 1 * 2 * 5;
+    sp_digit* t2 = td + 2 * 2 * 5;
+    sp_digit* t3 = td + 3 * 2 * 5;
+    sp_digit* t4 = td + 4 * 2 * 5;
+    sp_digit* t5 = td + 5 * 2 * 5;
+    sp_digit* t6 = td + 6 * 2 * 5;
+    sp_digit* t7 = td + 7 * 2 * 5;
+    sp_digit* t8 = td + 8 * 2 * 5;
+    sp_digit* t9 = td + 9 * 2 * 5;
+    sp_digit* t10 = td + 10 * 2 * 5;
+    sp_digit* t11 = td + 11 * 2 * 5;
+    sp_digit* t12 = td + 12 * 2 * 5;
 
-    /* t = a^2 */
-    sp_256_mont_sqr_order_5(t, a);
-    /* t = a^3 = t * a */
-    sp_256_mont_mul_order_5(t, t, a);
-    /* t2= a^c = t ^ 2 ^ 2 */
-    sp_256_mont_sqr_n_order_5(t2, t, 2);
-    /* t3= a^f = t2 * t */
-    sp_256_mont_mul_order_5(t3, t2, t);
-    /* t2= a^f0 = t3 ^ 2 ^ 4 */
-    sp_256_mont_sqr_n_order_5(t2, t3, 4);
-    /* t = a^ff = t2 * t3 */
-    sp_256_mont_mul_order_5(t, t2, t3);
-    /* t2= a^ff00 = t ^ 2 ^ 8 */
-    sp_256_mont_sqr_n_order_5(t2, t, 8);
-    /* t = a^ffff = t2 * t */
-    sp_256_mont_mul_order_5(t, t2, t);
-    /* t2= a^ffff0000 = t ^ 2 ^ 16 */
-    sp_256_mont_sqr_n_order_5(t2, t, 16);
-    /* t = a^ffffffff = t2 * t */
-    sp_256_mont_mul_order_5(t, t2, t);
-    /* t2= a^ffffffff0000000000000000 = t ^ 2 ^ 64  */
-    sp_256_mont_sqr_n_order_5(t2, t, 64);
-    /* t2= a^ffffffff00000000ffffffff = t2 * t */
-    sp_256_mont_mul_order_5(t2, t2, t);
-    /* t2= a^ffffffff00000000ffffffff00000000 = t2 ^ 2 ^ 32  */
-    sp_256_mont_sqr_n_order_5(t2, t2, 32);
-    /* t2= a^ffffffff00000000ffffffffffffffff = t2 * t */
-    sp_256_mont_mul_order_5(t2, t2, t);
-    /* t2= a^ffffffff00000000ffffffffffffffffbce6 */
-    sp_256_mont_sqr_order_5(t2, t2);
-    sp_256_mont_mul_order_5(t2, t2, a);
-    sp_256_mont_sqr_n_order_5(t2, t2, 5);
-    sp_256_mont_mul_order_5(t2, t2, t3);
-    for (i=121; i>=112; i--) {
-        sp_256_mont_sqr_order_5(t2, t2);
-        if ((p256_order_low[i / 64] & ((sp_int_digit)1 << (i % 64))) != 0) {
-            sp_256_mont_mul_order_5(t2, t2, a);
-        }
-    }
-    /* t2= a^ffffffff00000000ffffffffffffffffbce6f */
-    sp_256_mont_sqr_n_order_5(t2, t2, 4);
-    sp_256_mont_mul_order_5(t2, t2, t3);
-    /* t2= a^ffffffff00000000ffffffffffffffffbce6faada7179e84 */
-    for (i=107; i>=64; i--) {
-        sp_256_mont_sqr_order_5(t2, t2);
-        if ((p256_order_low[i / 64] & ((sp_int_digit)1 << (i % 64))) != 0) {
-            sp_256_mont_mul_order_5(t2, t2, a);
-        }
-    }
-    /* t2= a^ffffffff00000000ffffffffffffffffbce6faada7179e84f */
-    sp_256_mont_sqr_n_order_5(t2, t2, 4);
-    sp_256_mont_mul_order_5(t2, t2, t3);
-    /* t2= a^ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2 */
-    for (i=59; i>=32; i--) {
-        sp_256_mont_sqr_order_5(t2, t2);
-        if ((p256_order_low[i / 64] & ((sp_int_digit)1 << (i % 64))) != 0) {
-            sp_256_mont_mul_order_5(t2, t2, a);
-        }
-    }
-    /* t2= a^ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2f */
-    sp_256_mont_sqr_n_order_5(t2, t2, 4);
-    sp_256_mont_mul_order_5(t2, t2, t3);
-    /* t2= a^ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63254 */
-    for (i=27; i>=0; i--) {
-        sp_256_mont_sqr_order_5(t2, t2);
-        if ((p256_order_low[i / 64] & ((sp_int_digit)1 << (i % 64))) != 0) {
-            sp_256_mont_mul_order_5(t2, t2, a);
-        }
-    }
-    /* t2= a^ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632540 */
-    sp_256_mont_sqr_n_order_5(t2, t2, 4);
-    /* r = a^ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63254f */
-    sp_256_mont_mul_order_5(r, t2, t3);
+    /* t0 = a^2 */
+    sp_256_mont_sqr_order_5(t0, a);
+    /* t0 = a^4 = t0 ^ 2 */
+    sp_256_mont_sqr_order_5(t0, t0);
+    /* t0 = a^5 = t0 * a */
+    sp_256_mont_mul_order_5(t0, t0, a);
+    /* t1 = a^a = t0 ^ 2 */
+    sp_256_mont_sqr_order_5(t1, t0);
+    /* t1 = a^14 = t1 ^ 2 */
+    sp_256_mont_sqr_order_5(t1, t1);
+    /* t0 = a^19 = t1 * t0 */
+    sp_256_mont_mul_order_5(t0, t1, t0);
+    /* t2 = a^32 = t0 ^ 2 */
+    sp_256_mont_sqr_order_5(t2, t0);
+    /* t3 = a^64 = t2 ^ 2 */
+    sp_256_mont_sqr_order_5(t3, t2);
+    /* t3 = a^65 = t3 * a */
+    sp_256_mont_mul_order_5(t3, t3, a);
+    /* t4 = a^97 = t3 * t2 */
+    sp_256_mont_mul_order_5(t4, t3, t2);
+    /* t5 = a^12e = t4 ^ 2 */
+    sp_256_mont_sqr_order_5(t5, t4);
+    /* t5 = a^25c = t5 ^ 2 */
+    sp_256_mont_sqr_order_5(t5, t5);
+    /* t6 = a^2f3 = t5 * t4 */
+    sp_256_mont_mul_order_5(t6, t5, t4);
+    /* t7 = a^307 = t6 * t1 */
+    sp_256_mont_mul_order_5(t7, t6, t1);
+    /* t5 = a^54f = t6 * t5 */
+    sp_256_mont_mul_order_5(t5, t6, t5);
+    /* t8 = a^a9e = t5 ^ 2 */
+    sp_256_mont_sqr_order_5(t8, t5);
+    /* t8 = a^153c = t8 ^ 2 */
+    sp_256_mont_sqr_order_5(t8, t8);
+    /* t8 = a^2a78 = t8 ^ 2 */
+    sp_256_mont_sqr_order_5(t8, t8);
+    /* t8 = a^54f0 = t8 ^ 2 */
+    sp_256_mont_sqr_order_5(t8, t8);
+    /* t9 = a^5555 = t8 * t3 */
+    sp_256_mont_mul_order_5(t9, t8, t3);
+    /* t8 = a^57e3 = t8 * t6 */
+    sp_256_mont_mul_order_5(t8, t8, t6);
+    /* t10 = a^aaaa = t9 ^ 2 */
+    sp_256_mont_sqr_order_5(t10, t9);
+    /* t10 = a^ffff = t10 * t9 */
+    sp_256_mont_mul_order_5(t10, t10, t9);
+    /* t11 = a^ffff0000 = t10 ^ 2 ^ 16 */
+    sp_256_mont_sqr_n_order_5(t11, t10, 16);
+    /* t11 = a^ffffffff = t11 * t10 */
+    sp_256_mont_mul_order_5(t11, t11, t10);
+    /* t12 = a^ffffffff0000000000000000 = t11 ^ 2 ^ 64 */
+    sp_256_mont_sqr_n_order_5(t12, t11, 64);
+    /* t12 = a^ffffffff00000000ffffffff = t12 * t11 */
+    sp_256_mont_mul_order_5(t12, t12, t11);
+    /* t12 = t12 ^ 2 ^ 32 * a^ffffffff */
+    sp_256_mont_sqr_n_order_5(t12, t12, 32);
+    sp_256_mont_mul_order_5(t12, t12, t11);
+    /* t12 = t12 ^ 2 ^ 11 * a^54f */
+    sp_256_mont_sqr_n_order_5(t12, t12, 11);
+    sp_256_mont_mul_order_5(t12, t12, t5);
+    /* t12 = t12 ^ 2 ^ 5 * a^307 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 5);
+    sp_256_mont_mul_order_5(t12, t12, t7);
+    /* t12 = t12 ^ 2 ^ 4 * a^ffff */
+    sp_256_mont_sqr_n_order_5(t12, t12, 4);
+    sp_256_mont_mul_order_5(t12, t12, t10);
+    /* t12 = t12 ^ 2 ^ 15 * a^5555 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 15);
+    sp_256_mont_mul_order_5(t12, t12, t9);
+    /* t12 = t12 ^ 2 ^ 5 * a^307 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 5);
+    sp_256_mont_mul_order_5(t12, t12, t7);
+    /* t12 = t12 ^ 2 ^ 13 * a^2f3 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 13);
+    sp_256_mont_mul_order_5(t12, t12, t6);
+    /* t12 = t12 ^ 2 ^ 7 * a^65 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 7);
+    sp_256_mont_mul_order_5(t12, t12, t3);
+    /* t12 = t12 ^ 2 ^ 4 * a^32 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 4);
+    sp_256_mont_mul_order_5(t12, t12, t2);
+    /* t12 = t12 ^ 2 ^ 8 * a^2f3 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 8);
+    sp_256_mont_mul_order_5(t12, t12, t6);
+    /* t12 = t12 ^ 2 ^ 9 * a^14 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 9);
+    sp_256_mont_mul_order_5(t12, t12, t1);
+    /* t12 = t12 ^ 2 ^ 6 * a^57e3 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 6);
+    sp_256_mont_mul_order_5(t12, t12, t8);
+    /* t12 = t12 ^ 2 ^ 6 * a^97 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 6);
+    sp_256_mont_mul_order_5(t12, t12, t4);
+    /* t12 = t12 ^ 2 ^ 14 * a^57e3 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 14);
+    sp_256_mont_mul_order_5(t12, t12, t8);
+    /* t12 = t12 ^ 2 ^ 8 * a^19 */
+    sp_256_mont_sqr_n_order_5(t12, t12, 8);
+    sp_256_mont_mul_order_5(t12, t12, t0);
+    /* r = t12 ^ 2 ^ 13 * a^54f */
+    sp_256_mont_sqr_n_order_5(t12, t12, 13);
+    sp_256_mont_mul_order_5(r, t12, t5);
 #endif /* WOLFSSL_SP_SMALL */
 }
 
@@ -31910,6 +31945,14 @@ static int sp_256_calc_s_5(sp_digit* s, const sp_digit* r, sp_digit* k,
     return MP_OKAY;
 }
 
+/* Number of digits in buffer of sp_ecc_sign_256(): e, x, k, r and temporaries
+ * for sp_256_mont_inv_order_5(). */
+#ifndef WOLFSSL_SP_SMALL
+#define SP_256_SIGN_DIGITS_5    ((4 + 13) * 2 * 5)
+#else
+#define SP_256_SIGN_DIGITS_5    (7 * 2 * 5)
+#endif
+
 /* Sign the hash using the private key.
  *   e = [hash, 256 bits] from binary
  *   r = (k.G)->x mod order
@@ -31932,7 +31975,7 @@ static int sp_256_calc_s_5(sp_digit* s, const sp_digit* r, sp_digit* k,
 int sp_ecc_sign_256(const byte* hash, word32 hashLen, WC_RNG* rng,
     const mp_int* priv, mp_int* rm, mp_int* sm, mp_int* km, void* heap)
 {
-    SP_DECL_VAR(sp_digit, e, 7 * 2 * 5);
+    SP_DECL_VAR(sp_digit, e, SP_256_SIGN_DIGITS_5);
     SP_DECL_VAR(sp_point_256, point, 1);
     sp_digit* x = NULL;
     sp_digit* k = NULL;
@@ -31945,7 +31988,7 @@ int sp_ecc_sign_256(const byte* hash, word32 hashLen, WC_RNG* rng,
 
     (void)heap;
 
-    SP_ALLOC_VAR(sp_digit, e, 7 * 2 * 5, heap, DYNAMIC_TYPE_ECC);
+    SP_ALLOC_VAR(sp_digit, e, SP_256_SIGN_DIGITS_5, heap, DYNAMIC_TYPE_ECC);
     SP_ALLOC_VAR(sp_point_256, point, 1, heap, DYNAMIC_TYPE_ECC);
     if (err == MP_OKAY) {
         x = e + 2 * 5;
@@ -32012,7 +32055,7 @@ int sp_ecc_sign_256(const byte* hash, word32 hashLen, WC_RNG* rng,
     }
 
     SP_ZEROFREE_VAR(sp_point_256, point, 1, heap, DYNAMIC_TYPE_ECC);
-    SP_ZEROFREE_VAR(sp_digit, e, 7 * 2 * 5, heap, DYNAMIC_TYPE_ECC);
+    SP_ZEROFREE_VAR(sp_digit, e, SP_256_SIGN_DIGITS_5, heap, DYNAMIC_TYPE_ECC);
 
     return err;
 }
@@ -39007,12 +39050,6 @@ static const word64 p384_order_minus_2[6] = {
     0xffffffffffffffffU,0xffffffffffffffffU,0xffffffffffffffffU
 };
 #endif /* WOLFSSL_SP_SMALL || WOLFSSL_SP_NONBLOCK */
-#if !defined(WOLFSSL_SP_SMALL) && defined(HAVE_ECC_SIGN)
-/* The low half of the order-2 of the P384 curve. */
-static const word64 p384_order_low[3] = {
-    0xecec196accc52971U,0x581a0db248b0a77aU,0xc7634d81f4372ddfU
-};
-#endif /* !WOLFSSL_SP_SMALL && HAVE_ECC_SIGN */
 
 /* Square number mod the order of P384 curve. (r = a * a mod order)
  *
@@ -39103,6 +39140,9 @@ static int sp_384_mont_inv_order_7_nb(sp_ecc_ctx_t* sp_ctx, sp_digit* r, const s
 /* Invert the number, in Montgomery form, modulo the order of the P384 curve.
  * (r = 1 / a mod order)
  *
+ * When not WOLFSSL_SP_SMALL, uses a fixed addition chain for order-2 and
+ * td must have space for 17 numbers of 2 * 7 digits.
+ *
  * @param [out] r   Inverse result.
  * @param [in]  a   Number to invert.
  * @param [out] td  Temporary data.
@@ -39123,51 +39163,165 @@ static void sp_384_mont_inv_order_7(sp_digit* r, const sp_digit* a,
     }
     XMEMCPY(r, t, sizeof(sp_digit) * 7U);
 #else
-    sp_digit* t = td;
-    sp_digit* t2 = td + 2 * 7;
-    sp_digit* t3 = td + 4 * 7;
-    int i;
+    sp_digit* t0 = td;
+    sp_digit* t1 = td + 1 * 2 * 7;
+    sp_digit* t2 = td + 2 * 2 * 7;
+    sp_digit* t3 = td + 3 * 2 * 7;
+    sp_digit* t4 = td + 4 * 2 * 7;
+    sp_digit* t5 = td + 5 * 2 * 7;
+    sp_digit* t6 = td + 6 * 2 * 7;
+    sp_digit* t7 = td + 7 * 2 * 7;
+    sp_digit* t8 = td + 8 * 2 * 7;
+    sp_digit* t9 = td + 9 * 2 * 7;
+    sp_digit* t10 = td + 10 * 2 * 7;
+    sp_digit* t11 = td + 11 * 2 * 7;
+    sp_digit* t12 = td + 12 * 2 * 7;
+    sp_digit* t13 = td + 13 * 2 * 7;
+    sp_digit* t14 = td + 14 * 2 * 7;
+    sp_digit* t15 = td + 15 * 2 * 7;
+    sp_digit* t16 = td + 16 * 2 * 7;
 
-    /* t = a^2 */
-    sp_384_mont_sqr_order_7(t, a);
-    /* t = a^3 = t * a */
-    sp_384_mont_mul_order_7(t, t, a);
-    /* t2= a^c = t ^ 2 ^ 2 */
-    sp_384_mont_sqr_n_order_7(t2, t, 2);
-    /* t = a^f = t2 * t */
-    sp_384_mont_mul_order_7(t, t2, t);
-    /* t2= a^f0 = t ^ 2 ^ 4 */
-    sp_384_mont_sqr_n_order_7(t2, t, 4);
-    /* t = a^ff = t2 * t */
-    sp_384_mont_mul_order_7(t, t2, t);
-    /* t2= a^ff00 = t ^ 2 ^ 8 */
-    sp_384_mont_sqr_n_order_7(t2, t, 8);
-    /* t3= a^ffff = t2 * t */
-    sp_384_mont_mul_order_7(t3, t2, t);
-    /* t2= a^ffff0000 = t3 ^ 2 ^ 16 */
-    sp_384_mont_sqr_n_order_7(t2, t3, 16);
-    /* t = a^ffffffff = t2 * t3 */
-    sp_384_mont_mul_order_7(t, t2, t3);
-    /* t2= a^ffffffff0000 = t ^ 2 ^ 16  */
-    sp_384_mont_sqr_n_order_7(t2, t, 16);
-    /* t = a^ffffffffffff = t2 * t3 */
-    sp_384_mont_mul_order_7(t, t2, t3);
-    /* t2= a^ffffffffffff000000000000 = t ^ 2 ^ 48  */
-    sp_384_mont_sqr_n_order_7(t2, t, 48);
-    /* t= a^fffffffffffffffffffffffff = t2 * t */
-    sp_384_mont_mul_order_7(t, t2, t);
-    /* t2= a^ffffffffffffffffffffffff000000000000000000000000 */
-    sp_384_mont_sqr_n_order_7(t2, t, 96);
-    /* t2= a^ffffffffffffffffffffffffffffffffffffffffffffffff = t2 * t */
-    sp_384_mont_mul_order_7(t2, t2, t);
-    for (i=191; i>=1; i--) {
-        sp_384_mont_sqr_order_7(t2, t2);
-        if ((p384_order_low[i / 64] & ((sp_int_digit)1 << (i % 64))) != 0) {
-            sp_384_mont_mul_order_7(t2, t2, a);
-        }
-    }
+    /* t0 = a^2 */
+    sp_384_mont_sqr_order_7(t0, a);
+    /* t1 = a^3 = t0 * a */
+    sp_384_mont_mul_order_7(t1, t0, a);
+    /* t2 = a^6 = t1 ^ 2 */
+    sp_384_mont_sqr_order_7(t2, t1);
+    /* t2 = a^c = t2 ^ 2 */
     sp_384_mont_sqr_order_7(t2, t2);
-    sp_384_mont_mul_order_7(r, t2, a);
+    /* t3 = a^d = t2 * a */
+    sp_384_mont_mul_order_7(t3, t2, a);
+    /* t2 = a^19 = t3 * t2 */
+    sp_384_mont_mul_order_7(t2, t3, t2);
+    /* t4 = a^32 = t2 ^ 2 */
+    sp_384_mont_sqr_order_7(t4, t2);
+    /* t2 = a^4b = t4 * t2 */
+    sp_384_mont_mul_order_7(t2, t4, t2);
+    /* t4 = a^7d = t2 * t4 */
+    sp_384_mont_mul_order_7(t4, t2, t4);
+    /* t5 = a^96 = t2 ^ 2 */
+    sp_384_mont_sqr_order_7(t5, t2);
+    /* t5 = a^12c = t5 ^ 2 */
+    sp_384_mont_sqr_order_7(t5, t5);
+    /* t5 = a^12d = t5 * a */
+    sp_384_mont_mul_order_7(t5, t5, a);
+    /* t6 = a^25a = t5 ^ 2 */
+    sp_384_mont_sqr_order_7(t6, t5);
+    /* t7 = a^4b4 = t6 ^ 2 */
+    sp_384_mont_sqr_order_7(t7, t6);
+    /* t7 = a^968 = t7 ^ 2 */
+    sp_384_mont_sqr_order_7(t7, t7);
+    /* t6 = a^bc2 = t7 * t6 */
+    sp_384_mont_mul_order_7(t6, t7, t6);
+    /* t6 = a^c3f = t6 * t4 */
+    sp_384_mont_mul_order_7(t6, t6, t4);
+    /* t8 = a^187e = t6 ^ 2 */
+    sp_384_mont_sqr_order_7(t8, t6);
+    /* t8 = a^21e6 = t8 * t7 */
+    sp_384_mont_mul_order_7(t8, t8, t7);
+    /* t8 = a^43cc = t8 ^ 2 */
+    sp_384_mont_sqr_order_7(t8, t8);
+    /* t8 = a^8798 = t8 ^ 2 */
+    sp_384_mont_sqr_order_7(t8, t8);
+    /* t6 = a^93d7 = t8 * t6 */
+    sp_384_mont_mul_order_7(t6, t8, t6);
+    /* t8 = a^11b6f = t6 * t8 */
+    sp_384_mont_mul_order_7(t8, t6, t8);
+    /* t9 = a^127ae = t6 ^ 2 */
+    sp_384_mont_sqr_order_7(t9, t6);
+    /* t9 = a^24f5c = t9 ^ 2 */
+    sp_384_mont_sqr_order_7(t9, t9);
+    /* t9 = a^36acb = t9 * t8 */
+    sp_384_mont_mul_order_7(t9, t9, t8);
+    /* t10 = a^6d596 = t9 ^ 2 */
+    sp_384_mont_sqr_order_7(t10, t9);
+    /* t11 = a^dab2c = t10 ^ 2 */
+    sp_384_mont_sqr_order_7(t11, t10);
+    /* t12 = a^ec69b = t11 * t8 */
+    sp_384_mont_mul_order_7(t12, t11, t8);
+    /* t11 = a^1c71c7 = t12 * t11 */
+    sp_384_mont_mul_order_7(t11, t12, t11);
+    /* t13 = a^38e38e = t11 ^ 2 */
+    sp_384_mont_sqr_order_7(t13, t11);
+    /* t13 = a^71c71c = t13 ^ 2 */
+    sp_384_mont_sqr_order_7(t13, t13);
+    /* t13 = a^e38e38 = t13 ^ 2 */
+    sp_384_mont_sqr_order_7(t13, t13);
+    /* t14 = a^ffffff = t13 * t11 */
+    sp_384_mont_mul_order_7(t14, t13, t11);
+    /* t15 = a^ffffff000000 = t14 ^ 2 ^ 24 */
+    sp_384_mont_sqr_n_order_7(t15, t14, 24);
+    /* t15 = a^ffffffffffff = t15 * t14 */
+    sp_384_mont_mul_order_7(t15, t15, t14);
+    /* t16 = t15 ^ 2 ^ 48 * a^ffffffffffff */
+    sp_384_mont_sqr_n_order_7(t16, t15, 48);
+    sp_384_mont_mul_order_7(t16, t16, t15);
+    /* t15 = t16 ^ 2 ^ 96 * a^ffffffffffffffffffffffff */
+    sp_384_mont_sqr_n_order_7(t15, t16, 96);
+    sp_384_mont_mul_order_7(t15, t15, t16);
+    /* t15 = t15 ^ 2 ^ 2 * a^3 */
+    sp_384_mont_sqr_n_order_7(t15, t15, 2);
+    sp_384_mont_mul_order_7(t15, t15, t1);
+    /* t15 = t15 ^ 2 ^ 23 * a^ec69b */
+    sp_384_mont_sqr_n_order_7(t15, t15, 23);
+    sp_384_mont_mul_order_7(t15, t15, t12);
+    /* t15 = t15 ^ 2 ^ 13 * a^7d */
+    sp_384_mont_sqr_n_order_7(t15, t15, 13);
+    sp_384_mont_mul_order_7(t15, t15, t4);
+    /* t15 = t15 ^ 2 ^ 12 * a^2 */
+    sp_384_mont_sqr_n_order_7(t15, t15, 12);
+    sp_384_mont_mul_order_7(t15, t15, t0);
+    /* t15 = t15 ^ 2 ^ 11 * a^6d596 */
+    sp_384_mont_sqr_n_order_7(t15, t15, 11);
+    sp_384_mont_mul_order_7(t15, t15, t10);
+    /* t15 = t15 ^ 2 ^ 3 * a^12d */
+    sp_384_mont_sqr_n_order_7(t15, t15, 3);
+    sp_384_mont_mul_order_7(t15, t15, t5);
+    /* t15 = t15 ^ 2 ^ 5 * a^4b */
+    sp_384_mont_sqr_n_order_7(t15, t15, 5);
+    sp_384_mont_mul_order_7(t15, t15, t2);
+    /* t15 = t15 ^ 2 ^ 10 * a^d */
+    sp_384_mont_sqr_n_order_7(t15, t15, 10);
+    sp_384_mont_mul_order_7(t15, t15, t3);
+    /* t15 = t15 ^ 2 ^ 24 * a^6d596 */
+    sp_384_mont_sqr_n_order_7(t15, t15, 24);
+    sp_384_mont_mul_order_7(t15, t15, t10);
+    /* t15 = t15 ^ 2 ^ 10 * a^7d */
+    sp_384_mont_sqr_n_order_7(t15, t15, 10);
+    sp_384_mont_mul_order_7(t15, t15, t4);
+    /* t15 = t15 ^ 2 ^ 4 * a^e38e38 */
+    sp_384_mont_sqr_n_order_7(t15, t15, 4);
+    sp_384_mont_mul_order_7(t15, t15, t13);
+    /* t15 = t15 ^ 2 ^ 12 * a^93d7 */
+    sp_384_mont_sqr_n_order_7(t15, t15, 12);
+    sp_384_mont_mul_order_7(t15, t15, t6);
+    /* t15 = t15 ^ 2 ^ 6 * a^ec69b */
+    sp_384_mont_sqr_n_order_7(t15, t15, 6);
+    sp_384_mont_mul_order_7(t15, t15, t12);
+    /* t15 = t15 ^ 2 ^ 8 * a^11b6f */
+    sp_384_mont_sqr_n_order_7(t15, t15, 8);
+    sp_384_mont_mul_order_7(t15, t15, t8);
+    /* t15 = t15 ^ 2 ^ 4 * a^4b */
+    sp_384_mont_sqr_n_order_7(t15, t15, 4);
+    sp_384_mont_mul_order_7(t15, t15, t2);
+    /* t15 = t15 ^ 2 ^ 6 * a^968 */
+    sp_384_mont_sqr_n_order_7(t15, t15, 6);
+    sp_384_mont_mul_order_7(t15, t15, t7);
+    /* t15 = t15 ^ 2 ^ 15 * a^36acb */
+    sp_384_mont_sqr_n_order_7(t15, t15, 15);
+    sp_384_mont_mul_order_7(t15, t15, t9);
+    /* t15 = t15 ^ 2 ^ 7 * a^ffffff */
+    sp_384_mont_sqr_n_order_7(t15, t15, 7);
+    sp_384_mont_mul_order_7(t15, t15, t14);
+    /* t15 = t15 ^ 2 ^ 9 * a^d */
+    sp_384_mont_sqr_n_order_7(t15, t15, 9);
+    sp_384_mont_mul_order_7(t15, t15, t3);
+    /* t15 = t15 ^ 2 ^ 4 * a^1c71c7 */
+    sp_384_mont_sqr_n_order_7(t15, t15, 4);
+    sp_384_mont_mul_order_7(t15, t15, t11);
+    /* r = t15 ^ 2 ^ 4 * a */
+    sp_384_mont_sqr_n_order_7(t15, t15, 4);
+    sp_384_mont_mul_order_7(r, t15, a);
 #endif /* WOLFSSL_SP_SMALL */
 }
 
@@ -39245,6 +39399,14 @@ static int sp_384_calc_s_7(sp_digit* s, const sp_digit* r, sp_digit* k,
     return MP_OKAY;
 }
 
+/* Number of digits in buffer of sp_ecc_sign_384(): e, x, k, r and temporaries
+ * for sp_384_mont_inv_order_7(). */
+#ifndef WOLFSSL_SP_SMALL
+#define SP_384_SIGN_DIGITS_7    ((4 + 17) * 2 * 7)
+#else
+#define SP_384_SIGN_DIGITS_7    (7 * 2 * 7)
+#endif
+
 /* Sign the hash using the private key.
  *   e = [hash, 384 bits] from binary
  *   r = (k.G)->x mod order
@@ -39267,7 +39429,7 @@ static int sp_384_calc_s_7(sp_digit* s, const sp_digit* r, sp_digit* k,
 int sp_ecc_sign_384(const byte* hash, word32 hashLen, WC_RNG* rng,
     const mp_int* priv, mp_int* rm, mp_int* sm, mp_int* km, void* heap)
 {
-    SP_DECL_VAR(sp_digit, e, 7 * 2 * 7);
+    SP_DECL_VAR(sp_digit, e, SP_384_SIGN_DIGITS_7);
     SP_DECL_VAR(sp_point_384, point, 1);
     sp_digit* x = NULL;
     sp_digit* k = NULL;
@@ -39280,7 +39442,7 @@ int sp_ecc_sign_384(const byte* hash, word32 hashLen, WC_RNG* rng,
 
     (void)heap;
 
-    SP_ALLOC_VAR(sp_digit, e, 7 * 2 * 7, heap, DYNAMIC_TYPE_ECC);
+    SP_ALLOC_VAR(sp_digit, e, SP_384_SIGN_DIGITS_7, heap, DYNAMIC_TYPE_ECC);
     SP_ALLOC_VAR(sp_point_384, point, 1, heap, DYNAMIC_TYPE_ECC);
     if (err == MP_OKAY) {
         x = e + 2 * 7;
@@ -39347,7 +39509,7 @@ int sp_ecc_sign_384(const byte* hash, word32 hashLen, WC_RNG* rng,
     }
 
     SP_ZEROFREE_VAR(sp_point_384, point, 1, heap, DYNAMIC_TYPE_ECC);
-    SP_ZEROFREE_VAR(sp_digit, e, 7 * 2 * 7, heap, DYNAMIC_TYPE_ECC);
+    SP_ZEROFREE_VAR(sp_digit, e, SP_384_SIGN_DIGITS_7, heap, DYNAMIC_TYPE_ECC);
 
     return err;
 }
