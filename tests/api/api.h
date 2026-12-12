@@ -43,9 +43,20 @@
  * wrappers whose fips.h defines WC_HAVE_FIPS_INDICATOR, and 0 otherwise. */
 #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
     FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
-    #define SEED_OK  WC_FIPS_NOT_APPROVED
+    #define WC_FIPS_SEEDED_BUT_OK  WC_FIPS_NOT_APPROVED
 #else
-    #define SEED_OK  0
+    #define WC_FIPS_SEEDED_BUT_OK  0
+#endif
+
+/* Success on a key whose SSP carries the taint mark (fipsTainted;
+ * provenance/exposure cause bits, wolfssl/wolfcrypt/types.h): SSP-bearing
+ * services succeed with the indicator; verification and public-key export
+ * do not consult the mark, and nothing is refused. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_TAINT) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define WC_FIPS_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define WC_FIPS_TAINTED_BUT_OK  0
 #endif
 
 /* Old FIPS headers don't allow comparisons with WC_MIN_DIGEST_SIZE_FOR_SIGN by
