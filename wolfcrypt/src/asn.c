@@ -23874,6 +23874,28 @@ static int DecodeSubjAltPubKeyInfo(const byte* input, int sz, DecodedCert* cert)
                            subjAltPubKeyInfoASN_Length, 1, input, &idx,
                            (word32)sz);
     }
+#ifdef WC_RSA_PSS
+    if (ret == 0) {
+        if (dataASN[ALT_SPUBKEYINFO_ALGO_OID].data.oid.sum == RSAPSSk) {
+            /* RFC 4055 3.1: RSASSA-PSS key parameters are absent or a
+             * SEQUENCE. */
+            if ((dataASN[ALT_SPUBKEYINFO_ALGO_NULL].tag != 0) ||
+                    (dataASN[ALT_SPUBKEYINFO_ALGO_CURVEID].tag != 0)) {
+                ret = ASN_PARSE_E;
+            }
+            else if (dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ].tag != 0) {
+                enum wc_HashType hash;
+                int mgf;
+                int saltLen;
+
+                ret = DecodeRsaPssParams(
+                    GetASNItem_Addr(dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ], input),
+                    GetASNItem_Length(dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ],
+                        input), &hash, &mgf, &saltLen);
+            }
+        }
+    }
+#endif
 
     if (ret == 0) {
         /* dataASN[ALT_SPUBKEYINFO_SEQ].data.u8 */
@@ -23887,6 +23909,55 @@ static int DecodeSubjAltPubKeyInfo(const byte* input, int sz, DecodedCert* cert)
     WOLFSSL_LEAVE("DecodeSubjAltPubKeyInfo", ret);
     return ret;
 }
+
+#ifdef WC_RSA_PSS
+/* RFC 4055 3.3: the parameters of an RSASSA-PSS key bind its signatures. */
+static int CheckAltSigPssKey(word32 keyOID, const byte* sapki, int sapkiSz,
+    const byte* sigParams, word32 sigParamsSz, void* heap)
+{
+    int ret = 0;
+    word32 idx = 0;
+    enum wc_HashType hash = WC_HASH_TYPE_NONE;
+    enum wc_HashType sigHash = WC_HASH_TYPE_NONE;
+    int mgf = 0;
+    int sigMgf = 0;
+    int saltLen = 0;
+    int sigSaltLen = 0;
+    DECL_ASNGETDATA(dataASN, subjAltPubKeyInfoASN_Length);
+
+    (void)heap;
+    if (keyOID != RSAPSSk) {
+        return 0;
+    }
+
+    CALLOC_ASNGETDATA(dataASN, subjAltPubKeyInfoASN_Length, ret, heap);
+    if (ret == 0) {
+        GetASN_OID(&dataASN[ALT_SPUBKEYINFO_ALGO_OID], oidKeyType);
+        GetASN_OID(&dataASN[ALT_SPUBKEYINFO_ALGO_CURVEID], oidCurveType);
+        ret = GetASN_Items(subjAltPubKeyInfoASN, dataASN,
+                           subjAltPubKeyInfoASN_Length, 1, sapki, &idx,
+                           (word32)sapkiSz);
+    }
+    if ((ret == 0) && (dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ].tag != 0)) {
+        ret = DecodeRsaPssParams(
+            GetASNItem_Addr(dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ], sapki),
+            GetASNItem_Length(dataASN[ALT_SPUBKEYINFO_ALGO_P_SEQ], sapki),
+            &hash, &mgf, &saltLen);
+        if (ret == 0) {
+            ret = DecodeRsaPssParams(sigParams, sigParamsSz, &sigHash,
+                &sigMgf, &sigSaltLen);
+        }
+        if ((ret == 0) && ((hash != sigHash) || (mgf != sigMgf) ||
+                (saltLen > sigSaltLen))) {
+            WOLFSSL_MSG("RSA PSS: alt signature parameters not allowed by key");
+            ret = ASN_SIG_CONFIRM_E;
+        }
+    }
+
+    FREE_ASNGETDATA(dataASN, heap);
+    return ret;
+}
+#endif
 
 /* The alternative signature algorithm extension holds the same thing as a
  * as a signature algorithm identifier. */
@@ -23940,6 +24011,33 @@ static int DecodeAltSigAlg(const byte* input, int sz, DecodedCert* cert)
         cert->altSigAlgDer = (byte *)input;
         cert->altSigAlgLen = sz;
         cert->altSigAlgOID = dataASN[ALTSIG_ALGOID_OID].data.oid.sum;
+    #ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
+        if (IsSigAlgoNoParams(cert->altSigAlgOID) &&
+                (dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0)) {
+            ret = ASN_PARSE_E;
+        }
+    #endif
+    #ifdef WC_RSA_PSS
+        if (cert->altSigAlgOID != CTC_RSASSAPSS) {
+            if (dataASN[ALTSIG_ALGOID_PARAMS].tag != 0) {
+                ret = ASN_PARSE_E;
+            }
+        }
+        /* RFC 4055 3.1: the parameters of a PSS signature are a SEQUENCE. */
+        else if ((dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0) ||
+                 (dataASN[ALTSIG_ALGOID_PARAMS].tag == 0)) {
+            ret = ASN_PARSE_E;
+        }
+        else {
+            cert->altSigParams = GetASNItem_Addr(
+                dataASN[ALTSIG_ALGOID_PARAMS], input);
+            cert->altSigParamsSz = GetASNItem_Length(
+                dataASN[ALTSIG_ALGOID_PARAMS], input);
+        }
+    #endif
+        if (ret != 0) {
+            WOLFSSL_ERROR_VERBOSE(ret);
+        }
     }
 
     FREE_ASNGETDATA(dataASN, cert->heap);
@@ -27353,7 +27451,20 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                                 cert->ca->sapkiDer, cert->ca->sapkiLen,
                                 cert->ca->sapkiOID, cert->altSigValDer,
                                 cert->altSigValLen, cert->altSigAlgOID,
-                                NULL, 0, NULL);
+                            #ifdef WC_RSA_PSS
+                                cert->altSigParams, cert->altSigParamsSz,
+                            #else
+                                NULL, 0,
+                            #endif
+                                NULL);
+                    #ifdef WC_RSA_PSS
+                        if (ret == 0) {
+                            ret = CheckAltSigPssKey(cert->ca->sapkiOID,
+                                cert->ca->sapkiDer, cert->ca->sapkiLen,
+                                cert->altSigParams, cert->altSigParamsSz,
+                                cert->heap);
+                        }
+                    #endif
                         XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
                     }
 
@@ -27406,7 +27517,19 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                             cert->sapkiDer, cert->sapkiLen,
                             cert->sapkiOID, cert->altSigValDer,
                             cert->altSigValLen, cert->altSigAlgOID,
-                            NULL, 0, NULL);
+                        #ifdef WC_RSA_PSS
+                            cert->altSigParams, cert->altSigParamsSz,
+                        #else
+                            NULL, 0,
+                        #endif
+                            NULL);
+                #ifdef WC_RSA_PSS
+                    if (ret == 0) {
+                        ret = CheckAltSigPssKey(cert->sapkiOID, cert->sapkiDer,
+                            cert->sapkiLen, cert->altSigParams,
+                            cert->altSigParamsSz, cert->heap);
+                    }
+                #endif
                     XFREE(der, cert->heap, DYNAMIC_TYPE_DCERT);
                 }
 

@@ -8459,3 +8459,399 @@ int test_wc_SignCert_hash_devId(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WC_RSA_PSS) && \
+    defined(TEST_SIGN_CERT_BOUNDS_RSA) && !defined(NO_CERTS) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY)
+#define TEST_DUAL_ALG_PSS
+
+/* Header of a BIT STRING holding a 2048-bit signature. */
+#define DUAL_ALG_SIG_HDR_SZ 5
+#define DUAL_ALG_SIG_SZ     256
+
+/* id-RSASSA-PSS with SHA-256, MGF1-SHA-256 and a 32 byte salt */
+static const byte dualAlgPss256[] = {
+    0x30, 0x41, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+    0x0a, 0x30, 0x34, 0xa0, 0x0f, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48,
+    0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0xa1, 0x1c, 0x30, 0x1a,
+    0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08, 0x30,
+    0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01,
+    0x05, 0x00, 0xa2, 0x03, 0x02, 0x01, 0x20
+};
+/* Where the SHA-2 OIDs and the salt length end in dualAlgPss256. */
+#define DUAL_ALG_PSS_HASH_IDX 29
+#define DUAL_ALG_PSS_MGF_IDX  59
+#define DUAL_ALG_PSS_SALT_IDX 66
+/* The RSAPublicKey BIT STRING in client_keypub_der_2048. */
+#define DUAL_ALG_RSA_KEY_IDX  19
+#define DUAL_ALG_RSA_KEY_SZ   275
+#define DUAL_ALG_SPKI_SZ      (4 + sizeof(dualAlgPss256) + DUAL_ALG_RSA_KEY_SZ)
+
+#ifdef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
+    #define DUAL_ALG_ECDSA_NULL_RET 0
+#else
+    #define DUAL_ALG_ECDSA_NULL_RET WC_NO_ERR_TRACE(ASN_PARSE_E)
+#endif
+
+static int test_dual_alg_pss_encode(Cert* cert, RsaKey* key, WC_RNG* rng,
+    int req, byte* der)
+{
+    int ret = WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+
+    if (!req) {
+        ret = wc_MakeSelfCert(cert, der, SIGN_CERT_SCRATCH_SZ, key, rng);
+    }
+#ifdef WOLFSSL_CERT_REQ
+    else {
+        ret = wc_MakeCertReq(cert, der, SIGN_CERT_SCRATCH_SZ, key, NULL);
+        if (ret > 0) {
+            ret = wc_SignCert(cert->bodySz, cert->sigType, der,
+                SIGN_CERT_SCRATCH_SZ, key, NULL, rng);
+        }
+    }
+#endif
+
+    return ret;
+}
+
+/* Make a self-signed dual-alg CA, or a CSR when req is set, for alternative key
+ * sapki (NULL: client key), signed with PSS-SHA256 when sign is set. */
+static int test_dual_alg_pss_make(RsaKey* key, WC_RNG* rng, int req,
+    const byte* alg, int algSz, const byte* sapki, int sapkiSz, int sign,
+    byte tamper, byte* der)
+{
+    Cert*        cert;
+    DecodedCert* dc;
+    byte*        preTbs;
+    byte         digest[WC_SHA256_DIGEST_SIZE];
+    byte         altSig[DUAL_ALG_SIG_HDR_SZ + DUAL_ALG_SIG_SZ] = {
+        ASN_BIT_STRING, 0x82, 0x01, 0x01, 0x00
+    };
+    int          ret = 0;
+
+    XMEMSET(altSig + DUAL_ALG_SIG_HDR_SZ, 0x42, DUAL_ALG_SIG_SZ);
+    cert = (Cert*)XMALLOC(sizeof(Cert), HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    dc = (DecodedCert*)XMALLOC(sizeof(DecodedCert), HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    preTbs = (byte*)XMALLOC(SIGN_CERT_SCRATCH_SZ, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if ((cert == NULL) || (dc == NULL) || (preTbs == NULL)) {
+        ret = MEMORY_E;
+    }
+    if (ret == 0) {
+        ret = wc_InitCert(cert);
+    }
+    if (ret == 0) {
+        XSTRNCPY(cert->subject.commonName, "dual-alg-pss", CTC_NAME_SIZE);
+        XMEMCPY(cert->beforeDate, "\x18\x0f" "20250101000000Z", 17);
+        cert->beforeDateSz = 17;
+        XMEMCPY(cert->afterDate, "\x18\x0f" "20491231235959Z", 17);
+        cert->afterDateSz = 17;
+        cert->serial[0] = 0x01;
+        cert->serialSz = 1;
+        cert->sigType = CTC_SHA256wRSA;
+        cert->isCA = 1;
+        if (sapki == NULL) {
+            sapki = client_keypub_der_2048;
+            sapkiSz = (int)sizeof_client_keypub_der_2048;
+        }
+        cert->sapkiDer = (byte*)sapki;
+        cert->sapkiLen = sapkiSz;
+        cert->altSigAlgDer = (byte*)alg;
+        cert->altSigAlgLen = algSz;
+        if (!sign) {
+            cert->altSigValDer = altSig;
+            cert->altSigValLen = (int)sizeof(altSig);
+        }
+        ret = test_dual_alg_pss_encode(cert, key, rng, req, der);
+    }
+    if ((ret > 0) && sign) {
+        wc_InitDecodedCert(dc, der, (word32)ret, NULL);
+        ret = wc_ParseCert(dc, req ? CERTREQ_TYPE : CERT_TYPE, NO_VERIFY,
+            NULL);
+        if (ret == 0) {
+            ret = wc_GeneratePreTBS(dc, preTbs, SIGN_CERT_SCRATCH_SZ);
+        }
+        wc_FreeDecodedCert(dc);
+        if (ret > 0) {
+            ret = wc_Sha256Hash(preTbs, (word32)ret, digest);
+        }
+        else if (ret == 0) {
+            ret = BUFFER_E;
+        }
+        if (ret == 0) {
+            ret = wc_RsaPSS_Sign_ex(digest, sizeof(digest),
+                altSig + DUAL_ALG_SIG_HDR_SZ, DUAL_ALG_SIG_SZ,
+                WC_HASH_TYPE_SHA256, WC_MGF1SHA256, WC_SHA256_DIGEST_SIZE, key,
+                rng);
+        }
+        if (ret == DUAL_ALG_SIG_SZ) {
+            altSig[sizeof(altSig) - 1] ^= tamper;
+            cert->altSigValDer = altSig;
+            cert->altSigValLen = (int)sizeof(altSig);
+            ret = test_dual_alg_pss_encode(cert, key, rng, req, der);
+        }
+        else if (ret >= 0) {
+            ret = BUFFER_E;
+        }
+    }
+
+    XFREE(preTbs, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(dc, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(cert, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+
+static int test_dual_alg_pss_parse(byte* der, int derSz, int type, int verify,
+    WOLFSSL_CERT_MANAGER* cm)
+{
+    DecodedCert* dc;
+    int          ret;
+
+    if (derSz <= 0)
+        return derSz;
+    dc = (DecodedCert*)XMALLOC(sizeof(DecodedCert), HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (dc == NULL)
+        return MEMORY_E;
+    wc_InitDecodedCert(dc, der, (word32)derSz, NULL);
+    ret = wc_ParseCert(dc, type, verify, cm);
+    wc_FreeDecodedCert(dc);
+    XFREE(dc, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    return ret;
+}
+
+/* Parse result of a cert with alg as the alternative signature algorithm. */
+static int test_dual_alg_pss_alg(RsaKey* key, WC_RNG* rng, const byte* alg,
+    int algSz, byte* der)
+{
+    return test_dual_alg_pss_parse(der,
+        test_dual_alg_pss_make(key, rng, 0, alg, algSz, NULL, 0, 0, 0, der),
+        CERT_TYPE, NO_VERIFY, NULL);
+}
+
+/* SubjectPublicKeyInfo of the client key with keyAlg as its algorithm. */
+static int test_dual_alg_pss_spki(byte* spki, const byte* keyAlg, int keyAlgSz)
+{
+    int sz = keyAlgSz + DUAL_ALG_RSA_KEY_SZ;
+
+    spki[0] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+    spki[1] = 0x82;
+    spki[2] = (byte)(sz >> 8);
+    spki[3] = (byte)sz;
+    XMEMCPY(spki + 4, keyAlg, (size_t)keyAlgSz);
+    XMEMCPY(spki + 4 + keyAlgSz, client_keypub_der_2048 + DUAL_ALG_RSA_KEY_IDX,
+        DUAL_ALG_RSA_KEY_SZ);
+    return 4 + sz;
+}
+
+/* Parse result of a cert with keyAlg on its alternative key. */
+static int test_dual_alg_pss_key_alg(RsaKey* key, WC_RNG* rng,
+    const byte* keyAlg, int keyAlgSz, byte* der)
+{
+    byte spki[DUAL_ALG_SPKI_SZ];
+    int  sz = test_dual_alg_pss_spki(spki, keyAlg, keyAlgSz);
+
+    return test_dual_alg_pss_parse(der,
+        test_dual_alg_pss_make(key, rng, 0, dualAlgPss256,
+            (int)sizeof(dualAlgPss256), spki, sz, 0, 0, der),
+        CERT_TYPE, NO_VERIFY, NULL);
+}
+
+/* Make and verify a CSR with keyAlg on its alternative key or, when req is
+ * clear, a cert with keyAlg against a CA with caAlg on its alternative key. */
+static int test_dual_alg_pss_key(RsaKey* key, WC_RNG* rng, int req,
+    const byte* caAlg, int caAlgSz, const byte* keyAlg, int keyAlgSz,
+    byte* der)
+{
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte spki[DUAL_ALG_SPKI_SZ];
+    int  sz;
+    int  ret = 0;
+
+    if (!req) {
+        sz = test_dual_alg_pss_spki(spki, caAlg, caAlgSz);
+        ret = test_dual_alg_pss_make(key, rng, 0, dualAlgPss256,
+            (int)sizeof(dualAlgPss256), spki, sz, 1, 0, der);
+        if (ret > 0) {
+            cm = wolfSSL_CertManagerNew();
+            if ((cm == NULL) || (wolfSSL_CertManagerLoadCABuffer(cm, der, ret,
+                    WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS)) {
+                ret = WOLFSSL_FATAL_ERROR;
+            }
+        }
+    }
+    if (ret >= 0) {
+        sz = test_dual_alg_pss_spki(spki, keyAlg, keyAlgSz);
+        ret = test_dual_alg_pss_parse(der,
+            test_dual_alg_pss_make(key, rng, req, dualAlgPss256,
+                (int)sizeof(dualAlgPss256), spki, sz, 1, 0, der),
+            req ? CERTREQ_TYPE : CERT_TYPE, VERIFY, cm);
+    }
+    wolfSSL_CertManagerFree(cm);
+    return ret;
+}
+#endif
+
+/* A PSS alternative signature verifies on a cert and a CSR, and fails when
+ * tampered or outside a PSS key's parameters. Bad parameters fail to parse. */
+int test_dual_alg_pss_alt_sig(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DUAL_ALG_PSS
+    /* sha256WithRSAEncryption, NULL and SEQUENCE parameters */
+    static const byte rsaNull[] = {
+        0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+        0x0b, 0x05, 0x00
+    };
+    static const byte rsaSeq[] = {
+        0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+        0x0b, 0x30, 0x00
+    };
+    /* id-RSASSA-PSS with no, NULL, NULL then SEQUENCE, bad SEQUENCE and curve
+     * OID parameters */
+    static const byte pssNone[] = {
+        0x30, 0x0b, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+        0x0a
+    };
+    static const byte pssNull[] = {
+        0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+        0x0a, 0x05, 0x00
+    };
+    static const byte pssNullSeq[] = {
+        0x30, 0x0f, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+        0x0a, 0x05, 0x00, 0x30, 0x00
+    };
+    static const byte pssBadSeq[] = {
+        0x30, 0x11, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+        0x0a, 0x30, 0x04, 0xa2, 0x02, 0x05, 0x00
+    };
+    static const byte pssCurve[] = {
+        0x30, 0x15, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+        0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
+    };
+#ifdef HAVE_ECC
+    /* ecdsa-with-SHA256, no parameters and NULL */
+    static const byte ecdsaNone[] = {
+        0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02
+    };
+    static const byte ecdsaNull[] = {
+        0x30, 0x0c, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02,
+        0x05, 0x00
+    };
+#endif
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    WC_RNG rng;
+    RsaKey* key = NULL;
+    byte*  ca = NULL;
+    byte*  der = NULL;
+    word32 idx = 0;
+    int    caSz = 0;
+    int    derSz = 0;
+    int    rngInit = 0;
+    int    keyInit = 0;
+    byte   keyAlg[sizeof(dualAlgPss256)];
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) rngInit = 1;
+    ExpectNotNull(key = (RsaKey*)XMALLOC(sizeof(RsaKey), HEAP_HINT,
+        DYNAMIC_TYPE_RSA));
+    ExpectIntEQ(wc_InitRsaKey_ex(key, HEAP_HINT, testDevId), 0);
+    if (EXPECT_SUCCESS()) keyInit = 1;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, key,
+        sizeof_client_key_der_2048), 0);
+    ExpectNotNull(ca = (byte*)XMALLOC(SIGN_CERT_SCRATCH_SZ, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(der = (byte*)XMALLOC(SIGN_CERT_SCRATCH_SZ, HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+
+    if (EXPECT_SUCCESS()) {
+        caSz = test_dual_alg_pss_make(key, &rng, 0, dualAlgPss256,
+            (int)sizeof(dualAlgPss256), NULL, 0, 1, 0, ca);
+    }
+    ExpectIntGT(caSz, 0);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, ca, caSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_dual_alg_pss_parse(ca, caSz, CERT_TYPE, VERIFY, cm), 0);
+    if (EXPECT_SUCCESS()) {
+        derSz = test_dual_alg_pss_make(key, &rng, 0, dualAlgPss256,
+            (int)sizeof(dualAlgPss256), NULL, 0, 1, 0x01, der);
+    }
+    ExpectIntEQ(test_dual_alg_pss_parse(der, derSz, CERT_TYPE, VERIFY, cm),
+        WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+#ifdef WOLFSSL_CERT_REQ
+    if (EXPECT_SUCCESS()) {
+        derSz = test_dual_alg_pss_make(key, &rng, 1, dualAlgPss256,
+            (int)sizeof(dualAlgPss256), NULL, 0, 1, 0, der);
+    }
+    ExpectIntEQ(test_dual_alg_pss_parse(der, derSz, CERTREQ_TYPE, VERIFY,
+        NULL), 0);
+#endif
+
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_dual_alg_pss_alg(key, &rng, rsaNull,
+            (int)sizeof(rsaNull), der), 0);
+        ExpectIntEQ(test_dual_alg_pss_alg(key, &rng, rsaSeq,
+            (int)sizeof(rsaSeq), der), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(test_dual_alg_pss_alg(key, &rng, pssNone,
+            (int)sizeof(pssNone), der), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(test_dual_alg_pss_alg(key, &rng, pssNullSeq,
+            (int)sizeof(pssNullSeq), der), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    #ifdef HAVE_ECC
+        ExpectIntEQ(test_dual_alg_pss_alg(key, &rng, ecdsaNone,
+            (int)sizeof(ecdsaNone), der), 0);
+        ExpectIntEQ(test_dual_alg_pss_alg(key, &rng, ecdsaNull,
+            (int)sizeof(ecdsaNull), der), DUAL_ALG_ECDSA_NULL_RET);
+    #endif
+    }
+
+    /* Signed with SHA-256, MGF1-SHA-256 and a 32 byte salt. Only the
+     * issuer's alternative key restricts the signature. */
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(keyAlg, dualAlgPss256, sizeof(keyAlg));
+        keyAlg[DUAL_ALG_PSS_SALT_IDX] = 0x30;
+        ExpectIntEQ(test_dual_alg_pss_key(key, &rng, 0, dualAlgPss256,
+            (int)sizeof(dualAlgPss256), keyAlg, (int)sizeof(keyAlg), der), 0);
+        ExpectIntEQ(test_dual_alg_pss_key(key, &rng, 0, keyAlg,
+            (int)sizeof(keyAlg), dualAlgPss256, (int)sizeof(dualAlgPss256),
+            der), WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    #ifdef WOLFSSL_CERT_REQ
+        ExpectIntEQ(test_dual_alg_pss_key(key, &rng, 1, NULL, 0, keyAlg,
+            (int)sizeof(keyAlg), der), WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    #endif
+    #ifdef WOLFSSL_SHA384
+        XMEMCPY(keyAlg, dualAlgPss256, sizeof(keyAlg));
+        keyAlg[DUAL_ALG_PSS_HASH_IDX] = 0x02;
+        ExpectIntEQ(test_dual_alg_pss_key(key, &rng, 0, keyAlg,
+            (int)sizeof(keyAlg), dualAlgPss256, (int)sizeof(dualAlgPss256),
+            der), WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+        keyAlg[DUAL_ALG_PSS_HASH_IDX] = 0x01;
+        keyAlg[DUAL_ALG_PSS_MGF_IDX] = 0x02;
+        ExpectIntEQ(test_dual_alg_pss_key(key, &rng, 0, keyAlg,
+            (int)sizeof(keyAlg), dualAlgPss256, (int)sizeof(dualAlgPss256),
+            der), WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
+    #endif
+        ExpectIntEQ(test_dual_alg_pss_key(key, &rng, 0, pssNone,
+            (int)sizeof(pssNone), pssNone, (int)sizeof(pssNone), der), 0);
+        ExpectIntEQ(test_dual_alg_pss_key_alg(key, &rng, pssNull,
+            (int)sizeof(pssNull), der), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(test_dual_alg_pss_key_alg(key, &rng, pssBadSeq,
+            (int)sizeof(pssBadSeq), der), WC_NO_ERR_TRACE(ASN_PARSE_E));
+        ExpectIntEQ(test_dual_alg_pss_key_alg(key, &rng, pssCurve,
+            (int)sizeof(pssCurve), der), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    }
+
+    wolfSSL_CertManagerFree(cm);
+    XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ca, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    if (keyInit)
+        wc_FreeRsaKey(key);
+    XFREE(key, HEAP_HINT, DYNAMIC_TYPE_RSA);
+    if (rngInit)
+        wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
