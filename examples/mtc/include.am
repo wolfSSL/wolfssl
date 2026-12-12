@@ -1,0 +1,14 @@
+# vim:ft=automake
+# included from Top Level Makefile.am
+# All paths should be given relative to the root
+
+if BUILD_EXAMPLE_MTC
+noinst_PROGRAMS += examples/mtc/mtc_client
+
+examples_mtc_mtc_client_SOURCES      = examples/mtc/mtc_client.c
+examples_mtc_mtc_client_LDADD        = src/libwolfssl@LIBSUFFIX@.la $(LIB_STATIC_ADD)
+examples_mtc_mtc_client_DEPENDENCIES = src/libwolfssl@LIBSUFFIX@.la
+endif
+
+EXTRA_DIST += examples/mtc/mtc_client.c \
+              examples/mtc/README.md

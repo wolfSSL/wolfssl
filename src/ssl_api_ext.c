@@ -1894,6 +1894,134 @@ int wolfSSL_RequireExtendedMasterSecret(WOLFSSL* ssl)
 
 #endif /* HAVE_EXTENDED_MASTER */
 
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+
+/* Request a trust anchor, by ID, in the trust_anchors extension of the
+ * ClientHello made with the context.
+ *
+ * @param [in] ctx   SSL/TLS context object.
+ * @param [in] id    Binary form of the trust anchor ID: the contents octets of
+ *                   a RELATIVE-OID.
+ * @param [in] idSz  Length of id in bytes. At most
+ *                   WOLFSSL_TRUST_ANCHOR_ID_MAX_SZ.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  BAD_FUNC_ARG when ctx is NULL or id is not a valid trust anchor ID.
+ * @return  SIDE_ERROR when ctx is for a server.
+ * @return  Negative value on other errors.
+ */
+int wolfSSL_CTX_UseTrustAnchorId(WOLFSSL_CTX* ctx, const unsigned char* id,
+    unsigned int idSz)
+{
+    int ret;
+
+    if (ctx == NULL) {
+        ret = BAD_FUNC_ARG;
+    }
+    else if ((ctx->method != NULL) &&
+             (ctx->method->side == WOLFSSL_SERVER_END)) {
+        ret = SIDE_ERROR;
+    }
+    else {
+        ret = TLSX_UseTrustAnchorId(&ctx->extensions, id, idSz, ctx->heap);
+        if (ret == 0) {
+            ret = WOLFSSL_SUCCESS;
+        }
+    }
+
+    return ret;
+}
+
+/* Request a trust anchor, by ID, in the trust_anchors extension of the
+ * ClientHello. When any are set on the object, those set on the context are
+ * not sent.
+ *
+ * @param [in] ssl   SSL/TLS object.
+ * @param [in] id    Binary form of the trust anchor ID: the contents octets of
+ *                   a RELATIVE-OID.
+ * @param [in] idSz  Length of id in bytes. At most
+ *                   WOLFSSL_TRUST_ANCHOR_ID_MAX_SZ.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  BAD_FUNC_ARG when ssl is NULL or id is not a valid trust anchor ID.
+ * @return  SIDE_ERROR when ssl is a server.
+ * @return  Negative value on other errors.
+ */
+int wolfSSL_UseTrustAnchorId(WOLFSSL* ssl, const unsigned char* id,
+    unsigned int idSz)
+{
+    int ret;
+
+    if (ssl == NULL) {
+        ret = BAD_FUNC_ARG;
+    }
+    else if (ssl->options.side == WOLFSSL_SERVER_END) {
+        ret = SIDE_ERROR;
+    }
+    else {
+        ret = TLSX_UseTrustAnchorId(&ssl->extensions, id, idSz, ssl->heap);
+        if (ret == 0) {
+            ret = WOLFSSL_SUCCESS;
+        }
+    }
+
+    return ret;
+}
+
+/* Whether the server indicated that the certificate it sent matched a trust
+ * anchor ID in the ClientHello: an empty trust_anchors extension in the first
+ * CertificateEntry.
+ *
+ * A server may send a matching certificate without saying so.
+ *
+ * @param [in] ssl  SSL/TLS object.
+ * @return  1 when the server indicated a match.
+ * @return  0 otherwise, or when ssl is NULL.
+ */
+int wolfSSL_TrustAnchorIdMatched(const WOLFSSL* ssl)
+{
+    return (ssl != NULL) && ssl->options.trustAnchorMatched;
+}
+
+/* Get a trust anchor ID from the server's AvailableTrustAnchorList, sent in
+ * EncryptedExtensions. The IDs are in the server's order of preference.
+ *
+ * The list is kept when the handshake then fails, so that the client can
+ * retry with one ID it trusts (Section 5.6 of
+ * draft-ietf-tls-trust-anchor-ids).
+ *
+ * @param [in]  ssl   SSL/TLS object.
+ * @param [in]  idx   Index of the ID, from 0.
+ * @param [out] id    Binary form of the trust anchor ID. Valid until the
+ *                    next handshake or until ssl is freed.
+ * @param [out] idSz  Length of the ID in bytes.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE when the server sent fewer than idx + 1 IDs.
+ * @return  BAD_FUNC_ARG when ssl, id or idSz is NULL.
+ */
+int wolfSSL_GetAvailableTrustAnchorId(const WOLFSSL* ssl, unsigned int idx,
+    const unsigned char** id, unsigned int* idSz)
+{
+    word32 i = 0;
+
+    if ((ssl == NULL) || (id == NULL) || (idSz == NULL)) {
+        return BAD_FUNC_ARG;
+    }
+
+    /* The list was checked when it was received. */
+    while (i < ssl->availTrustAnchorsSz) {
+        if (idx == 0) {
+            *id = ssl->availTrustAnchors + i + OPAQUE8_LEN;
+            *idSz = ssl->availTrustAnchors[i];
+            return WOLFSSL_SUCCESS;
+        }
+        i += (word32)OPAQUE8_LEN + ssl->availTrustAnchors[i];
+        idx--;
+    }
+
+    return WOLFSSL_FAILURE;
+}
+
+#endif /* WOLFSSL_TRUST_ANCHOR_IDS */
+
 #endif /* !NO_TLS */
 /* ---- OpenSSL-compatibility TLS extension APIs (moved from ssl.c) ---- */
 

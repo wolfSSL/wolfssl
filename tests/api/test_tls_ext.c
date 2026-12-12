@@ -5580,3 +5580,438 @@ int test_wolfSSL_CertificateAuthority_cert_cb(void)
 #endif
     return EXPECT_RESULT();
 }
+
+/* ---- Trust Anchor Identifiers (draft-ietf-tls-trust-anchor-ids) --------- */
+
+#if defined(WOLFSSL_TRUST_ANCHOR_IDS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+/* 32473.1, 32473.2 and 32473.3 */
+static const byte taId1[] = { 0x81, 0xfd, 0x59, 0x01 };
+static const byte taId2[] = { 0x81, 0xfd, 0x59, 0x02 };
+static const byte taId3[] = { 0x81, 0xfd, 0x59, 0x03 };
+#endif
+
+int test_wolfSSL_UseTrustAnchorId(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TRUST_ANCHOR_IDS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl = NULL;
+    WOLFSSL* ssl_s = NULL;
+    const unsigned char* id = NULL;
+    unsigned int idSz = 0;
+    byte longId[WOLFSSL_TRUST_ANCHOR_ID_MAX_SZ + 1];
+    /* Not minimal: component starting with a zero digit. */
+    static const byte badLead[] = { 0x80, 0x01 };
+    static const byte badInner[] = { 0x01, 0x80, 0x01 };
+    /* Last component not terminated. */
+    static const byte badEnd[] = { 0x01, 0x81 };
+    /* Components may be arbitrarily large. */
+    static const byte bigComponent[] = {
+        0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f
+    };
+
+    XMEMSET(longId, 0x01, sizeof(longId));
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx, &ctx_s, &ssl, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+
+    ExpectIntEQ(wolfSSL_CTX_UseTrustAnchorId(NULL, taId1, sizeof(taId1)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(NULL, taId1, sizeof(taId1)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, NULL, sizeof(taId1)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, taId1, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, longId, sizeof(longId)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, badLead, sizeof(badLead)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, badInner, sizeof(badInner)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, badEnd, sizeof(badEnd)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, taId1, sizeof(taId1)),
+        WOLFSSL_SUCCESS);
+    /* Already requested. */
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, taId1, sizeof(taId1)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, bigComponent,
+        sizeof(bigComponent)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl, longId, sizeof(longId) - 1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseTrustAnchorId(ctx, taId2, sizeof(taId2)),
+        WOLFSSL_SUCCESS);
+
+    /* Nothing from a server yet. */
+    ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(NULL), 0);
+    ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl), 0);
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(NULL, 0, &id, &idSz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl, 0, NULL, &idSz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl, 0, &id, NULL),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl, 0, &id, &idSz),
+        WOLFSSL_FAILURE);
+
+    /* Client only. */
+    ExpectIntEQ(wolfSSL_CTX_UseTrustAnchorId(ctx_s, taId1, sizeof(taId1)),
+        WC_NO_ERR_TRACE(SIDE_ERROR));
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl_s, taId1, sizeof(taId1)),
+        WC_NO_ERR_TRACE(SIDE_ERROR));
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_TRUST_ANCHOR_IDS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+/* Find an extension in the ClientHello record at the start of buf. Returns
+ * the offset of its data, setting *sz, or -1 when it is not there. */
+static int ta_find_ch_ext(const byte* buf, int bufSz, word16 type, word16* sz)
+{
+    int i = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
+    int end;
+
+    if ((bufSz < i) || (buf[0] != handshake) ||
+            (buf[RECORD_HEADER_SZ] != client_hello)) {
+        return -1;
+    }
+    /* legacy_version, random, legacy_session_id */
+    i += VERSION_SZ + RAN_LEN;
+    if (i >= bufSz)
+        return -1;
+    i += 1 + buf[i];
+    /* cipher_suites */
+    if (i + 2 > bufSz)
+        return -1;
+    i += 2 + ((buf[i] << 8) | buf[i + 1]);
+    /* legacy_compression_methods */
+    if (i >= bufSz)
+        return -1;
+    i += 1 + buf[i];
+    /* extensions */
+    if (i + 2 > bufSz)
+        return -1;
+    end = i + 2 + ((buf[i] << 8) | buf[i + 1]);
+    i += 2;
+    if (end > bufSz)
+        return -1;
+    while (i + 4 <= end) {
+        word16 t = (word16)((buf[i] << 8) | buf[i + 1]);
+        word16 l = (word16)((buf[i + 2] << 8) | buf[i + 3]);
+
+        if (t == type) {
+            *sz = l;
+            return i + 4;
+        }
+        i += 4 + l;
+    }
+    return -1;
+}
+#endif
+
+/* The RequestedTrustAnchorList in the ClientHello, and a handshake with a
+ * server that ignores it. */
+int test_tls13_trust_anchors_client_hello(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TRUST_ANCHOR_IDS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    const unsigned char* id = NULL;
+    unsigned int idSz = 0;
+    word16 sz = 0;
+    int off;
+    /* RequestedTrustAnchorList: 32473.1, 32473.2 */
+    static const byte ctxList[] = {
+        0x00, 0x0a, 0x04, 0x81, 0xfd, 0x59, 0x01, 0x04, 0x81, 0xfd, 0x59, 0x02
+    };
+    /* RequestedTrustAnchorList: 32473.3 */
+    static const byte sslList[] = {
+        0x00, 0x05, 0x04, 0x81, 0xfd, 0x59, 0x03
+    };
+
+    /* IDs on the context. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_UseTrustAnchorId(ctx_c, taId1, sizeof(taId1)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseTrustAnchorId(ctx_c, taId2, sizeof(taId2)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGE(off = ta_find_ch_ext(test_ctx.s_buff, test_ctx.s_len,
+        TLSXT_TRUST_ANCHORS, &sz), 0);
+    ExpectIntEQ(sz, sizeof(ctxList));
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(test_ctx.s_buff + off, ctxList, sizeof(ctxList));
+    }
+    /* The server doesn't answer: the handshake completes without it. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl_c), 0);
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl_c, 0, &id, &idSz),
+        WOLFSSL_FAILURE);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    /* IDs on the object replace those on the context. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl_c, taId3, sizeof(taId3)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntGE(off = ta_find_ch_ext(test_ctx.s_buff, test_ctx.s_len,
+        TLSXT_TRUST_ANCHORS, &sz), 0);
+    ExpectIntEQ(sz, sizeof(sslList));
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(test_ctx.s_buff + off, sslList, sizeof(sslList));
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+#ifndef WOLFSSL_NO_TLS12
+    /* Not sent when TLS 1.3 can't be negotiated. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl_c, taId1, sizeof(taId1)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(ta_find_ch_ext(test_ctx.s_buff, test_ctx.s_len,
+        TLSXT_TRUST_ANCHORS, &sz), -1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* trust_anchors in the server's EncryptedExtensions and Certificate, and in
+ * messages where it isn't allowed. */
+int test_TLSX_TrustAnchors_parse(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TRUST_ANCHOR_IDS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl = NULL;
+    WOLFSSL* ssl_s = NULL;
+    const unsigned char* id = NULL;
+    unsigned int idSz = 0;
+    /* AvailableTrustAnchorList: 32473.1.1.1.10, 32473.1 */
+    static const byte ee[] = {
+        0xca, 0x34, 0x00, 0x10, 0x00, 0x0e,
+        0x08, 0x81, 0xfd, 0x59, 0x01, 0x01, 0x01, 0x0a, 0x00,
+        0x04, 0x81, 0xfd, 0x59, 0x01
+    };
+    static const byte eeLandmark[] = {
+        0x81, 0xfd, 0x59, 0x01, 0x01, 0x01, 0x0a, 0x00
+    };
+    static const byte eeEmpty[] = { 0xca, 0x34, 0x00, 0x02, 0x00, 0x00 };
+    static const byte eeShort[] = { 0xca, 0x34, 0x00, 0x01, 0x00 };
+    static const byte eeBadLen[] = {
+        0xca, 0x34, 0x00, 0x07, 0x00, 0x06, 0x04, 0x81, 0xfd, 0x59, 0x01
+    };
+    static const byte eeZeroId[] = {
+        0xca, 0x34, 0x00, 0x03, 0x00, 0x01, 0x00
+    };
+    static const byte eeOverrun[] = {
+        0xca, 0x34, 0x00, 0x06, 0x00, 0x04, 0x04, 0x81, 0xfd, 0x59
+    };
+    static const byte eeDup[] = {
+        0xca, 0x34, 0x00, 0x07, 0x00, 0x05, 0x04, 0x81, 0xfd, 0x59, 0x01,
+        0xca, 0x34, 0x00, 0x07, 0x00, 0x05, 0x04, 0x81, 0xfd, 0x59, 0x01
+    };
+    static const byte certEmpty[] = { 0xca, 0x34, 0x00, 0x00 };
+    static const byte certData[] = { 0xca, 0x34, 0x00, 0x01, 0x00 };
+    /* RequestedTrustAnchorList, as a server receives it. */
+    static const byte ch[] = {
+        0xca, 0x34, 0x00, 0x07, 0x00, 0x05, 0x04, 0x81, 0xfd, 0x59, 0x01
+    };
+    byte eeLong[6 + 1 + WOLFSSL_TRUST_ANCHOR_ID_MAX_SZ + 1];
+
+    /* One 33-byte ID. */
+    eeLong[0] = 0xca;
+    eeLong[1] = 0x34;
+    eeLong[2] = 0x00;
+    eeLong[3] = (byte)(sizeof(eeLong) - 4);
+    eeLong[4] = 0x00;
+    eeLong[5] = (byte)(sizeof(eeLong) - 6);
+    eeLong[6] = WOLFSSL_TRUST_ANCHOR_ID_MAX_SZ + 1;
+    XMEMSET(eeLong + 7, 0x01, WOLFSSL_TRUST_ANCHOR_ID_MAX_SZ + 1);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx, &ctx_s, &ssl, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+
+    /* Not requested: the responses are unsolicited. */
+    ExpectIntEQ(TLSX_Parse(ssl, ee, (word16)sizeof(ee), encrypted_extensions,
+        NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+    if (ssl != NULL) {
+        ssl->options.certEntryFirst = 1;
+    }
+    ExpectIntEQ(TLSX_Parse(ssl, certEmpty, (word16)sizeof(certEmpty),
+        certificate, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+
+    /* Requested on the context. */
+    ExpectIntEQ(wolfSSL_CTX_UseTrustAnchorId(ctx, taId1, sizeof(taId1)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(TLSX_Parse(ssl, ee, (word16)sizeof(ee), encrypted_extensions,
+        NULL), 0);
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl, 0, &id, &idSz),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(idSz, sizeof(eeLandmark));
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(id, eeLandmark, sizeof(eeLandmark));
+    }
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl, 1, &id, &idSz),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(idSz, sizeof(taId1));
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(id, taId1, sizeof(taId1));
+    }
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl, 2, &id, &idSz),
+        WOLFSSL_FAILURE);
+
+    /* Malformed lists. */
+    ExpectIntEQ(TLSX_Parse(ssl, eeEmpty, (word16)sizeof(eeEmpty),
+        encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(TLSX_Parse(ssl, eeShort, (word16)sizeof(eeShort),
+        encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(TLSX_Parse(ssl, eeBadLen, (word16)sizeof(eeBadLen),
+        encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(TLSX_Parse(ssl, eeZeroId, (word16)sizeof(eeZeroId),
+        encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(TLSX_Parse(ssl, eeOverrun, (word16)sizeof(eeOverrun),
+        encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(TLSX_Parse(ssl, eeLong, (word16)sizeof(eeLong),
+        encrypted_extensions, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
+    /* The malformed lists left the good one in place. */
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl, 1, &id, &idSz),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(TLSX_Parse(ssl, eeDup, (word16)sizeof(eeDup),
+        encrypted_extensions, NULL), WC_NO_ERR_TRACE(DUPLICATE_TLS_EXT_E));
+
+    /* Certificate: empty and in the first entry only. */
+    ExpectIntEQ(TLSX_Parse(ssl, certData, (word16)sizeof(certData),
+        certificate, NULL), WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl), 0);
+    if (ssl != NULL) {
+        ssl->options.certEntryFirst = 0;
+    }
+    ExpectIntEQ(TLSX_Parse(ssl, certEmpty, (word16)sizeof(certEmpty),
+        certificate, NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+    ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl), 0);
+    if (ssl != NULL) {
+        ssl->options.certEntryFirst = 1;
+    }
+    ExpectIntEQ(TLSX_Parse(ssl, certEmpty, (word16)sizeof(certEmpty),
+        certificate, NULL), 0);
+    ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl), 1);
+
+    /* Not allowed in other messages. */
+    ExpectIntEQ(TLSX_Parse(ssl, ch, (word16)sizeof(ch), server_hello, NULL),
+        WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+    ExpectIntEQ(TLSX_Parse(ssl, ch, (word16)sizeof(ch), session_ticket,
+        NULL), WC_NO_ERR_TRACE(EXT_NOT_ALLOWED));
+
+    /* A server checks a request and otherwise ignores it, and doesn't accept
+     * the extension in a client's Certificate. */
+    ExpectIntEQ(TLSX_Parse(ssl_s, eeZeroId, (word16)sizeof(eeZeroId),
+        client_hello, (Suites*)WOLFSSL_SUITES(ssl_s)),
+        WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(TLSX_Parse(ssl_s, ch, (word16)sizeof(ch), client_hello,
+        (Suites*)WOLFSSL_SUITES(ssl_s)), 0);
+    if (ssl_s != NULL) {
+        ssl_s->options.certEntryFirst = 1;
+    }
+    ExpectIntEQ(TLSX_Parse(ssl_s, certEmpty, (word16)sizeof(certEmpty),
+        certificate, NULL), WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* What the server said in one handshake is forgotten at the next
+ * ClientHello. */
+int test_tls13_trust_anchors_reset(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TRUST_ANCHOR_IDS) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    const unsigned char* id = NULL;
+    unsigned int idSz = 0;
+    static const byte ee[] = {
+        0xca, 0x34, 0x00, 0x07, 0x00, 0x05, 0x04, 0x81, 0xfd, 0x59, 0x01
+    };
+    static const byte certEmpty[] = { 0xca, 0x34, 0x00, 0x00 };
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseTrustAnchorId(ssl_c, taId1, sizeof(taId1)),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(TLSX_Parse(ssl_c, ee, (word16)sizeof(ee),
+        encrypted_extensions, NULL), 0);
+    if (ssl_c != NULL) {
+        ssl_c->options.certEntryFirst = 1;
+    }
+    ExpectIntEQ(TLSX_Parse(ssl_c, certEmpty, (word16)sizeof(certEmpty),
+        certificate, NULL), 0);
+    ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl_c), 1);
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl_c, 0, &id, &idSz),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_TrustAnchorIdMatched(ssl_c), 0);
+    ExpectIntEQ(wolfSSL_GetAvailableTrustAnchorId(ssl_c, 0, &id, &idSz),
+        WOLFSSL_FAILURE);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}

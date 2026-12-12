@@ -1030,6 +1030,10 @@ extern "C" {
 #cmakedefine WOLFSSL_TLS_OCSP_MULTI
 #undef WOLFSSL_TSP
 #cmakedefine WOLFSSL_TSP
+#undef WOLFSSL_MTC
+#cmakedefine WOLFSSL_MTC
+#undef WOLFSSL_TRUST_ANCHOR_IDS
+#cmakedefine WOLFSSL_TRUST_ANCHOR_IDS
 #undef WOLFSSL_VERBOSE_ERRORS
 #cmakedefine WOLFSSL_VERBOSE_ERRORS
 

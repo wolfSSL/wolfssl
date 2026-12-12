@@ -95,6 +95,8 @@ tests_unit_test_SOURCES += tests/api/test_x509.c
 tests_unit_test_SOURCES += tests/api/test_asn.c
 # Time-Stamp Protocol (RFC 3161)
 tests_unit_test_SOURCES += tests/api/test_tsp.c
+# Merkle Tree Certificates
+tests_unit_test_SOURCES += tests/api/test_mtc.c
 # PKCS#7
 tests_unit_test_SOURCES += tests/api/test_pkcs7.c
 # PKCS#12
@@ -237,6 +239,7 @@ EXTRA_DIST += tests/api/test_session.h
 EXTRA_DIST += tests/api/test_x509.h
 EXTRA_DIST += tests/api/test_asn.h
 EXTRA_DIST += tests/api/test_tsp.h
+EXTRA_DIST += tests/api/test_mtc.h
 EXTRA_DIST += tests/api/test_pkcs7.h
 EXTRA_DIST += tests/api/test_pkcs12.h
 EXTRA_DIST += tests/api/test_pwdbased.h

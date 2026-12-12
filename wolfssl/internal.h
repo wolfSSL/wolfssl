@@ -41,6 +41,9 @@
     #include <wolfssl/wolfcrypt/asn.h>
     #include <wolfssl/wolfcrypt/pkcs12.h>
 #endif
+#ifdef WOLFSSL_MTC
+    #include <wolfssl/wolfcrypt/mtc.h>
+#endif
 #ifndef NO_MD5
     #include <wolfssl/wolfcrypt/md5.h>
 #endif
@@ -3513,6 +3516,12 @@ typedef struct Keys {
 typedef struct Options Options;
 
 
+#if defined(WOLFSSL_TRUST_ANCHOR_IDS) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(NO_TLS) && \
+    (!defined(WOLFSSL_TLS13) || !defined(HAVE_TLS_EXTENSIONS))
+    #error "WOLFSSL_TRUST_ANCHOR_IDS requires TLS 1.3"
+#endif
+
 /** TLS Extensions - RFC 6066 */
 #ifdef HAVE_TLS_EXTENSIONS
 
@@ -3551,6 +3560,11 @@ typedef struct Options Options;
 #define TLSXT_RENEGOTIATION_INFO         0xff01
 #define TLSXT_KEY_QUIC_TP_PARAMS_DRAFT   0xffa5 /* from */
                                                 /* draft-ietf-quic-tls-27 */
+#ifndef TLSXT_TRUST_ANCHORS
+    /* draft-ietf-tls-trust-anchor-ids: the codepoint is still TBD. 0xca34 is
+     * the experimental codepoint in use by deployments. */
+    #define TLSXT_TRUST_ANCHORS          0xca34
+#endif
 
 typedef enum {
 #ifdef HAVE_SNI
@@ -3605,6 +3619,9 @@ typedef enum {
     #endif
     #ifdef HAVE_ECH
     TLSX_ECH                        = TLSXT_ECH,
+    #endif
+    #ifdef WOLFSSL_TRUST_ANCHOR_IDS
+    TLSX_TRUST_ANCHORS              = TLSXT_TRUST_ANCHORS,
     #endif
 #endif
 #if defined(WOLFSSL_DTLS_CID)
@@ -4500,6 +4517,10 @@ WOLFSSL_TEST_VIS int TLSX_CKS_Parse(WOLFSSL* ssl, byte* input,
                                  word16 length, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_Set(WOLFSSL* ssl, TLSX** extensions);
 WOLFSSL_LOCAL int TLSX_CKS_CheckNative(const WOLFSSL* ssl);
+#endif
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+WOLFSSL_LOCAL int TLSX_UseTrustAnchorId(TLSX** extensions, const byte* id,
+        word32 idSz, void* heap);
 #endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
 
@@ -6323,6 +6344,12 @@ struct Options {
 #ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
     word16            ownCertSigAlgo:1;   /* ssl list overrides ctx list */
 #endif
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+    word16            trustAnchorMatched:1; /* Server's certificate matched a
+                                             * requested trust anchor ID */
+    word16            certEntryFirst:1;   /* Parsing the first CertificateEntry
+                                           * of a TLS 1.3 Certificate */
+#endif
 #ifdef WOLFSSL_DTLS
     byte              haveMcast;          /* using multicast ? */
 #endif
@@ -7863,6 +7890,12 @@ struct WOLFSSL {
     word16 sigSpecCfgSz;
     byte *peerSigSpec;     /* This pointer always owns the memory. */
     word16 peerSigSpecSz;
+#endif
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+    /* Contents of the server's AvailableTrustAnchorList, from
+     * EncryptedExtensions. */
+    byte*  availTrustAnchors;
+    word16 availTrustAnchorsSz;
 #endif
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
     int secLevel; /* The security level of system-wide crypto policy. */
