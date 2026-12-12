@@ -5234,6 +5234,7 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_CA_CLIENT_SIDE : WOLFSSL_CA_SERVER_SIDE)
 #else
 #define SIGNER_NO_SIDES(s)      0
+#define WOLFSSL_CA_SIDE(side)   0
 #endif
 
 #ifndef NO_CERTS

@@ -121,22 +121,34 @@ static int x509ParseCertCM(DecodedCert* cert, const byte* der, word32 derSz,
     return ParseCertRelative(cert, CERT_TYPE, 0, cm, NULL);
 }
 
+#ifdef WOLFSSL_SYS_CA_CERTS
+    #define X509STORE_CA_SIDE(ctx)  ((ctx)->sysCaSide)
+#else
+    #define X509STORE_CA_SIDE(ctx)  0
+#endif
+
 /**
  * Find the issuing cert of the input cert. On a self-signed cert, which the
  * CertManager resolves to itself, no issuer is returned.
  * @param issuer The issuer x509 struct is returned here
  * @param cm     The cert manager that is queried for the issuer
  * @param x      This cert's issuer will be queried in cm
+ * @param side   WOLFSSL_CA_* side asking, 0 for none. A CA that system trust
+ *               limits for it is not its issuer.
  * @return       WOLFSSL_SUCCESS on success
  *               WOLFSSL_FAILURE when no issuer is found
  *               WOLFSSL_FATAL_ERROR on a decoding or allocation error
  */
 static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
-        WOLFSSL_X509 *x)
+        WOLFSSL_X509 *x, byte side)
 {
     int ret = WOLFSSL_SUCCESS;
     Signer* ca = NULL;
     WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+
+#ifndef WOLFSSL_SYS_CA_CERTS
+    (void)side;
+#endif
 
     if (cm == NULL || x == NULL || x->derCert == NULL) {
         WOLFSSL_MSG("No cert DER buffer or NULL cm. Defining "
@@ -170,6 +182,13 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
                       cert->pubKeySize) == 0))) {
             ca = NULL;
         }
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        /* As in ParseCertRelative(), the side asking may not use this CA. */
+        if ((ca != NULL) && ((SIGNER_NO_SIDES(ca) &
+                ((side != 0) ? side : WOLFSSL_CA_NO_SIDE)) != 0)) {
+            ca = NULL;
+        }
+    #endif
     }
     FreeDecodedCert(cert);
 
@@ -1512,7 +1531,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             else {
     #ifdef WOLFSSL_SIGNER_DER_CERT
                 if (x509GetIssuerFromCM(&issuer, ctx->store->cm,
-                        ctx->current_cert) ==
+                        ctx->current_cert, X509STORE_CA_SIDE(ctx)) ==
                         WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) {
                     ret = WOLFSSL_FATAL_ERROR;
                     goto exit;
@@ -2227,7 +2246,8 @@ int wolfSSL_X509_STORE_CTX_get1_issuer(WOLFSSL_X509 **issuer,
     }
 
 #ifdef WOLFSSL_SIGNER_DER_CERT
-    ret = x509GetIssuerFromCM(issuer, ctx->store->cm, x);
+    ret = x509GetIssuerFromCM(issuer, ctx->store->cm, x,
+        X509STORE_CA_SIDE(ctx));
 #else
     ret = X509StoreGetIssuerEx(issuer, ctx->store->trusted, x);
     if ((ret == WOLFSSL_SUCCESS) && (*issuer != NULL)) {

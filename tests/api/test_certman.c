@@ -7086,6 +7086,9 @@ int test_wolfSSL_sys_ca_x509_held_intermediate(void)
     WOLFSSL_X509* leaf = NULL;
     WOLF_STACK_OF(WOLFSSL_X509)* untrusted = NULL;
     WOLF_STACK_OF(WOLFSSL_X509)* trusted = NULL;
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    WOLFSSL_X509* issuer = NULL;
+#endif
     Signer* s;
     size_t i;
     int j;
@@ -7137,6 +7140,14 @@ int test_wolfSSL_sys_ca_x509_held_intermediate(void)
         }
         ExpectIntEQ(wolfSSL_X509_verify_cert(ctx) == WOLFSSL_SUCCESS,
             cases[i].expected);
+    #ifdef WOLFSSL_SIGNER_DER_CERT
+        /* The store names the root as an issuer only where it is usable. */
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_get1_issuer(&issuer, ctx, inter) ==
+            WOLFSSL_SUCCESS,
+            (cases[i].rootNoSides & WOLFSSL_CA_CLIENT_SIDE) == 0);
+        wolfSSL_X509_free(issuer);
+        issuer = NULL;
+    #endif
         if (EXPECT_FAIL()) {
             fprintf(stderr, "case: %u\n", (unsigned)i);
         }
