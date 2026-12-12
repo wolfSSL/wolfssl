@@ -3435,6 +3435,77 @@ int test_wc_ecc_import_raw(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_import_raw */
 
+/* The curve name must match a table entry exactly, not as a prefix. */
+int test_wc_ecc_import_raw_curve_name(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && !defined(NO_ECC256) && \
+    defined(HAVE_ECC_KEY_IMPORT) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    ecc_key     key;
+    const char* qx =
+        "bb33ac4c27504ac64aa504c33cde9f36db722dce94ea2bfacb2009392c16e861";
+    const char* qy =
+        "02e9af4dd302939a315b9792217ff0cf18da9111023486e82058330b803489d8";
+    const char* d  =
+        "45b66902739c6c85a1385b72e8e8c7acc4038d533504fa6c28dc348de1a8098c";
+
+    XMEMSET(&key, 0, sizeof(ecc_key));
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+
+    ExpectIntEQ(wc_ecc_import_raw(&key, qx, qy, d, ""),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_ecc_import_raw(&key, qx, qy, d, "SECP"),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_ecc_import_raw(&key, qx, qy, d, "SECP256"),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_ecc_import_raw(&key, qx, qy, d, "SECP256R1X"),
+        WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(wc_ecc_import_raw(&key, qx, qy, d, "SECP256R1"), 0);
+
+    wc_ecc_free(&key);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A custom curve may have an order far shorter than its prime; deriving the
+ * public key must not overrun the order-1 temporary. */
+int test_wc_ecc_custom_curve_short_order(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(WOLFSSL_CUSTOM_CURVES) && \
+    !defined(WOLFSSL_ECC_CURVE_STATIC) && defined(HAVE_ECC_KEY_IMPORT) && \
+    (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(NO_ECC_MAKE_PUB) && \
+    !defined(WOLFSSL_NO_ECC_SW) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    ecc_key key;
+    ecc_set_type dp;
+    const ecc_set_type* p521 = NULL;
+    const byte d[] = { 0x02 };
+    int idx = -1;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&dp, 0, sizeof(dp));
+    ExpectIntGE(idx = wc_ecc_get_curve_idx(ECC_SECP521R1), 0);
+    ExpectNotNull(p521 = wc_ecc_get_curve_params(idx));
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    if (p521 != NULL) {
+        /* P-521 prime and base point with a 64-bit order */
+        XMEMCPY(&dp, p521, sizeof(dp));
+        dp.id = ECC_CURVE_CUSTOM;
+        dp.order = "FFFFFFFFFFFFFFC5";
+    }
+    ExpectIntEQ(wc_ecc_set_custom_curve(&key, &dp), 0);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(d, sizeof(d), NULL, 0, &key,
+        ECC_CURVE_CUSTOM), 0);
+    ExpectIntEQ(wc_ecc_make_pub(&key, NULL), 0);
+
+    wc_ecc_free(&key);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wc_ecc_import_unsigned(void)
 {
     EXPECT_DECLS;

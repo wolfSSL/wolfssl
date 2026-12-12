@@ -63,6 +63,8 @@ int test_wc_ecc_export_private_only(void);
 int test_wc_ecc_export_private_only_fixed_width(void);
 int test_wc_ecc_rs_to_sig(void);
 int test_wc_ecc_import_raw(void);
+int test_wc_ecc_import_raw_curve_name(void);
+int test_wc_ecc_custom_curve_short_order(void);
 int test_wc_ecc_import_privkey_range(void);
 int test_wc_ecc_import_unsigned(void);
 int test_wc_ecc_sig_size(void);
@@ -146,6 +148,8 @@ int test_wc_ecc_fp_cache_curve_binding(void);
     TEST_DECL_GROUP("ecc", test_wc_ecc_export_private_only_fixed_width), \
     TEST_DECL_GROUP("ecc", test_wc_ecc_rs_to_sig),                      \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_raw),                     \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_import_raw_curve_name),          \
+    TEST_DECL_GROUP("ecc", test_wc_ecc_custom_curve_short_order),       \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_privkey_range),           \
     TEST_DECL_GROUP("ecc", test_wc_ecc_import_unsigned),                \
     TEST_DECL_GROUP("ecc", test_wc_ecc_sig_size),                       \

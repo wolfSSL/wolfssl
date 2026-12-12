@@ -4290,14 +4290,17 @@ static int ecc_check_order_minus_1(const mp_int* k, ecc_point* tG, ecc_point* R,
    mp_int* modulus, mp_int* order)
 {
     int err;
-    DECL_MP_INT_SIZE_DYN(t, mp_bitsused(order), MAX_ECC_BITS_USE);
+    /* t holds both order - 1 and modulus - y */
+    int tBits = (mp_bitsused(order) > mp_bitsused(modulus)) ?
+        mp_bitsused(order) : mp_bitsused(modulus);
+    DECL_MP_INT_SIZE_DYN(t, tBits, MAX_ECC_BITS_USE);
 
-    if (MP_BITS_OVER_MAX(mp_bitsused(order), MAX_ECC_BITS_USE) ||
-            MP_BITS_OVER_MAX(mp_bitsused(modulus), MAX_ECC_BITS_USE)) {
+    (void)tBits;
+    if (MP_BITS_OVER_MAX(tBits, MAX_ECC_BITS_USE)) {
         return WC_KEY_SIZE_E;
     }
 
-    NEW_MP_INT_SIZE(t, mp_bitsused(modulus), NULL, DYNAMIC_TYPE_ECC);
+    NEW_MP_INT_SIZE(t, tBits, NULL, DYNAMIC_TYPE_ECC);
 #ifdef MP_INT_SIZE_CHECK_NULL
     if (t == NULL) {
         err = MEMORY_E;
@@ -4305,7 +4308,7 @@ static int ecc_check_order_minus_1(const mp_int* k, ecc_point* tG, ecc_point* R,
     else
 #endif
     {
-        err = INIT_MP_INT_SIZE(t, mp_bitsused(modulus));
+        err = INIT_MP_INT_SIZE(t, tBits);
     }
     if (err == MP_OKAY) {
         /* Check for k == order - 1. Result will be 0 point which is not correct
@@ -13911,8 +13914,11 @@ int wc_ecc_import_raw(ecc_key* key, const char* qx, const char* qy,
 
     /* set curve type and index */
     for (x = 0; ecc_sets[x].size != 0; x++) {
-        if (XSTRNCMP(ecc_sets[x].name, curveName,
-                     XSTRLEN(curveName)) == 0) {
+        if (
+        #ifndef WOLFSSL_ECC_CURVE_STATIC
+            ecc_sets[x].name &&
+        #endif
+                XSTRCMP(ecc_sets[x].name, curveName) == 0) {
             break;
         }
     }
