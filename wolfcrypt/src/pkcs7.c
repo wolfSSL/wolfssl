@@ -9259,6 +9259,15 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                     ret = ASN_PARSE_E;
                 }
             }
+        #else
+            /* Bound the definite-length signerInfos SET by the end of the
+             * enclosing SignedData. */
+            if (ret == 0 && !hasFooter && msgEnd > 0 &&
+                    !(length == 0 && idx > 0 &&
+                        pkiMsg2[idx - 1] == ASN_INDEF_LENGTH) &&
+                    idx + (word32)length > msgEnd) {
+                ret = ASN_PARSE_E;
+            }
         #endif
 
             /* An indefinite-length signerInfos is only accepted when empty. */

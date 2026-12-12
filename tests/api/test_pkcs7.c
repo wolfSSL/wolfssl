@@ -9704,12 +9704,60 @@ int test_wc_PKCS7_VerifySignedData_DegenerateMinimal(void)
     };
     word32 derSz = (word32)sizeof(der);
 
+    WOLFSSL_SMALL_STACK_STATIC byte derAppended[] = {
+        /* outer ContentInfo SEQUENCE (97 bytes content) */
+        0x30, 0x61,
+        /* contentType OID signedData */
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02,
+        /* [0] EXPLICIT (84 bytes content) */
+        0xA0, 0x54,
+        /* SignedData SEQUENCE (82 bytes content) */
+        0x30, 0x52,
+        /* version INTEGER 1 */
+        0x02, 0x01, 0x01,
+        /* digestAlgorithms SET (empty - degenerate) */
+        0x31, 0x00,
+        /* encapContentInfo SEQUENCE (75 bytes content) */
+        0x30, 0x4B,
+        /* eContentType OID 1.2.840.113549.1.7.1 (data) */
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01,
+        /* eContent [0] EXPLICIT (62 bytes content) */
+        0xA0, 0x3E,
+        /* OCTET STRING (60 bytes content) */
+        0x04, 0x3C,
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F,
+        0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
+        0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
+        0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+        0x38, 0x39, 0x3A, 0x3B,
+        /* signerInfos SET appended */
+        0x31, 0x00
+    };
+    word32 derAppendedSz = (word32)sizeof(derAppended);
+
     /* single-shot call */
     ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
     ExpectIntEQ(wc_PKCS7_Init(pkcs7, HEAP_HINT, INVALID_DEVID), 0);
     ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
     ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, der, derSz),
             WC_NO_ERR_TRACE(PKCS7_NO_SIGNER_E));
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
+    /* Reject malformed bundle */
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_Init(pkcs7, HEAP_HINT, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+#ifndef NO_PKCS7_STREAM
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, derAppended, derAppendedSz),
+            WC_NO_ERR_TRACE(BUFFER_E));
+#else
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, derAppended, derAppendedSz),
+            WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
     wc_PKCS7_Free(pkcs7);
     pkcs7 = NULL;
 
@@ -9721,6 +9769,10 @@ int test_wc_PKCS7_VerifySignedData_DegenerateMinimal(void)
      * stalling on WC_PKCS7_WANT_READ_E forever. */
     EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_once(der, derSz,
             1, WC_NO_ERR_TRACE(PKCS7_NO_SIGNER_E), 0));
+
+    /* the appended signerInfos SET is rejected at every chunk size too */
+    EXPECT_TEST(test_wc_PKCS7_VerifySignedData_ChunkSweep_once(derAppended,
+            derAppendedSz, 1, PKCS7_SWEEP_ANY_ERR, 0));
 #endif /* !NO_PKCS7_STREAM */
 
 #endif /* HAVE_PKCS7 */
