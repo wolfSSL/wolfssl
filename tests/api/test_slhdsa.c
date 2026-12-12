@@ -1612,10 +1612,11 @@ int test_wc_slhdsa_sign_addrnd(void)
      * must be identical. */
     sigExtLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignDeterministic(&key, ctx, (byte)sizeof(ctx),
-        msg, (word32)sizeof(msg) - 1, sigExt, &sigExtLen), 0);
+        msg, (word32)sizeof(msg) - 1, sigExt, &sigExtLen),
+        WC_FIPS_TAINTED_BUT_OK);
     sigIntLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignMsgDeterministic(&key, mprime, idx, sigInt,
-        &sigIntLen), 0);
+        &sigIntLen), WC_FIPS_TAINTED_BUT_OK);
     ExpectIntEQ(sigIntLen, sigExtLen);
     ExpectBufEQ(sigInt, sigExt, sigExtLen);
 
