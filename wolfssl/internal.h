@@ -2055,8 +2055,10 @@ WOLFSSL_LOCAL int NamedGroupIsPqcHybrid(int group);
 
 /* minimum Downgrade Minor version */
 #ifndef WOLFSSL_MIN_DOWNGRADE
-    #ifndef NO_OLD_TLS
+    #if !defined(NO_OLD_TLS) && defined(WOLFSSL_ALLOW_TLSV10)
         #define WOLFSSL_MIN_DOWNGRADE TLSv1_MINOR
+    #elif !defined(NO_OLD_TLS)
+        #define WOLFSSL_MIN_DOWNGRADE TLSv1_1_MINOR
     #else
         #define WOLFSSL_MIN_DOWNGRADE TLSv1_2_MINOR
     #endif
@@ -2722,6 +2724,7 @@ struct Suites {
     byte   suites[WOLFSSL_MAX_SUITE_SZ];
     byte   hashSigAlgo[WOLFSSL_MAX_SIGALGO]; /* sig/algo to offer */
     byte   setSuites:1;             /* user set suites from default */
+    byte   setHashSigAlgo:1;        /* user set sigalgs */
 };
 
 typedef struct CipherSuite {
@@ -2742,6 +2745,14 @@ WOLFSSL_TEST_VIS void InitSuitesHashSigAlgo(byte* hashSigAlgo, int have,
                                        word16* len);
 WOLFSSL_LOCAL int AllocateCtxSuites(WOLFSSL_CTX* ctx);
 WOLFSSL_LOCAL int InitCtxSuitesWithMutex(WOLFSSL_CTX* ctx);
+WOLFSSL_LOCAL void RefreshCtxSuites(WOLFSSL_CTX* ctx);
+/* A default list has the PSK suites without a PSK callback, as OpenSSL does.
+ * A client offers them and a server picks them only with PSK. */
+#if defined(OPENSSL_EXTRA) && !defined(NO_PSK)
+    #define DEFAULT_SUITES_PSK(havePSK) ((havePSK) | 1)
+#else
+    #define DEFAULT_SUITES_PSK(havePSK) (havePSK)
+#endif
 WOLFSSL_LOCAL int AllocateSuites(WOLFSSL* ssl);
 WOLFSSL_LOCAL void InitSuites(Suites* suites, ProtocolVersion pv, int keySz,
                               word16 haveRSA, word16 havePSK, word16 haveDH,
@@ -4890,6 +4901,10 @@ struct WOLFSSL_CTX {
     short       minMlDsaKeySz;    /* minimum ML-DSA key size */
 #endif
     unsigned long     mask;             /* store SSL_OP_ flags */
+#ifdef OPENSSL_EXTRA
+    unsigned long     minProtoMask;     /* mask bits the minimum added */
+    unsigned long     maxProtoMask;     /* mask bits the maximum added */
+#endif
 #if defined(OPENSSL_EXTRA) || defined(HAVE_CURL)
     word32            disabledCurves;   /* curves disabled by user */
 #endif
@@ -6061,8 +6076,9 @@ struct Options {
     void*             psk_ctx;
 #endif /* NO_PSK */
     unsigned long     mask; /* store SSL_OP_ flags */
-#ifdef WOLFSSL_DTLS
-    unsigned long     dtlsMaxMask; /* mask bits the DTLS maximum added */
+#ifdef OPENSSL_EXTRA
+    unsigned long     minProtoMask; /* mask bits the minimum added */
+    unsigned long     maxProtoMask; /* mask bits the maximum added */
 #endif
 #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || defined(WOLFSSL_WPAS_SMALL)
     word16            minProto:1; /* sets min to min available */
@@ -8373,6 +8389,8 @@ WOLFSSL_LOCAL word32 MacSize(const WOLFSSL* ssl);
 #ifndef NO_WOLFSSL_CLIENT
     WOLFSSL_LOCAL int HaveUniqueSessionObj(WOLFSSL* ssl);
     WOLFSSL_LOCAL int ResetSessionForFullHandshake(WOLFSSL* ssl);
+    WOLFSSL_LOCAL word16 ClientHelloSuites(const WOLFSSL* ssl,
+        const Suites* suites, int noTls13, byte* out);
     WOLFSSL_LOCAL int SendClientHello(WOLFSSL* ssl);
     WOLFSSL_LOCAL int DoHelloVerifyRequest(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         word32 size);

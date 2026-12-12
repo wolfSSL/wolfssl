@@ -11782,6 +11782,24 @@ int test_tls_hmac_inner_cid_decision_coverage(void)
     return EXPECT_RESULT();
 } /* END test_tls_hmac_inner_cid_decision_coverage */
 
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    defined(USE_WOLFSSL_IO) && (defined(__unix__) || defined(__APPLE__)) && \
+    !defined(WOLFSSL_LEANPSK) && !defined(HAVE_VALGRIND) && !defined(NO_PSK)
+/* TLS 1.3 calls this to build the ClientHello. */
+static unsigned int test_unset_fd_psk_client_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int id_max_len,
+    unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    (void)hint;
+    if ((id_max_len == 0) || (key_max_len < 16))
+        return 0;
+    XSTRNCPY(identity, "Client_identity", id_max_len);
+    XMEMSET(key, 0x11, 16);
+    return 16;
+}
+#endif
+
 int test_tls_unset_fd_no_stdin_io(void)
 {
     EXPECT_DECLS;
@@ -11806,6 +11824,10 @@ int test_tls_unset_fd_no_stdin_io(void)
     ExpectIntGE(savedStdin = dup(0), 0);
     ExpectIntEQ(dup2(sv[0], 0), 0);
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+#ifndef NO_PSK
+    /* PSK only builds offer no suite without a PSK callback */
+    wolfSSL_CTX_set_psk_client_callback(ctx, test_unset_fd_psk_client_cb);
+#endif
 
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     ExpectPtrEq(wolfSSL_GetIOReadCtx(ssl), &ssl->rfd);
@@ -11850,6 +11872,314 @@ int test_tls_unset_fd_no_stdin_io(void)
         close(wr[1]);
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if !defined(NO_PSK) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+static unsigned int test_tls_refresh_psk_client_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int id_max_len,
+    unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    (void)hint;
+    (void)identity;
+    (void)id_max_len;
+    (void)key;
+    (void)key_max_len;
+    return 0;
+}
+#endif
+
+/* A PSK callback rebuilds the CTX suites only when they were derived. */
+int test_tls_ctx_psk_refresh_suites(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_PSK) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    word16 suiteSz = 0;
+
+    /* Suites not derived yet */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    wolfSSL_CTX_set_psk_client_callback(ctx, test_tls_refresh_psk_client_cb);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Derived suites are rebuilt */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    wolfSSL_free(ssl);
+    ssl = NULL;
+    wolfSSL_CTX_set_psk_client_callback(ctx, test_tls_refresh_psk_client_cb);
+    ExpectNotNull(ctx->suites);
+    if (EXPECT_SUCCESS())
+        ExpectIntGT(ctx->suites->suiteSz, 0);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Suites set by the user are kept */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, "ALL"), WOLFSSL_SUCCESS);
+    ExpectNotNull(ctx->suites);
+    if (EXPECT_SUCCESS())
+        suiteSz = ctx->suites->suiteSz;
+    wolfSSL_CTX_set_psk_client_callback(ctx, test_tls_refresh_psk_client_cb);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ctx->suites->suiteSz, suiteSz);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* An SSL min above the SSL max drops the max. */
+int test_tls_ssl_min_above_max(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_TLS13) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_min_proto_version(ssl, TLS1_2_VERSION),
+        WOLFSSL_SUCCESS);
+    /* No max to drop */
+    wolfSSL_set_options(ssl, WOLFSSL_OP_NO_TLSv1_3);
+    ExpectIntEQ(wolfSSL_set_min_proto_version(ssl, TLS1_3_VERSION),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    wolfSSL_clear_options(ssl, WOLFSSL_OP_NO_TLSv1_3);
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, TLS1_2_VERSION),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_min_proto_version(ssl, TLS1_3_VERSION),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_options(ssl) & WOLFSSL_OP_NO_TLSv1_3, 0);
+    wolfSSL_free(ssl);
+    ssl = NULL;
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+#ifdef WOLFSSL_DTLS13
+    /* Not for DTLS */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfDTLS_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, DTLS1_2_VERSION),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_min_proto_version(ssl, DTLS1_3_VERSION),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if !defined(NO_PSK) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(BUILD_TLS_DHE_PSK_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+/* Sends a TLS 1.2 ClientHello with a PSK and a certificate suite listed and
+ * returns its length in len. */
+static int test_tls12_client_hello_psk_suites_send(int psk, int* len)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_c,
+        "DHE-PSK-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256"),
+        WOLFSSL_SUCCESS);
+    if (psk) {
+        wolfSSL_CTX_set_psk_client_callback(ctx_c,
+            test_tls_refresh_psk_client_cb);
+    }
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    *len = test_ctx.s_len;
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A TLS 1.2 ClientHello offers PSK suites only with PSK. */
+int test_tls12_client_hello_psk_suites(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_PSK) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(BUILD_TLS_DHE_PSK_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    int noPskLen = 0;
+    int pskLen = 0;
+
+    ExpectIntEQ(test_tls12_client_hello_psk_suites_send(0, &noPskLen),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls12_client_hello_psk_suites_send(1, &pskLen),
+        TEST_SUCCESS);
+    /* the PSK suite is the one more suite */
+    ExpectIntEQ(pskLen, noPskLen + 2);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_PSK) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    defined(BUILD_TLS_DHE_PSK_WITH_AES_128_GCM_SHA256)
+static int test_tls_count_psk_suites(const Suites* suites)
+{
+    int cnt = 0;
+    word16 i;
+    const char* name;
+
+    for (i = 0; i + 1 < suites->suiteSz; i += 2) {
+        name = wolfSSL_get_cipher_name_from_suite(suites->suites[i],
+            suites->suites[i + 1]);
+        if (name != NULL && XSTRSTR(name, "PSK") != NULL)
+            cnt++;
+    }
+    return cnt;
+}
+#endif
+
+/* "!PSK" in a cipher list leaves out the PSK suites. */
+int test_tls_cipher_list_not_psk(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_PSK) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    defined(BUILD_TLS_DHE_PSK_WITH_AES_128_GCM_SHA256)
+    WOLFSSL_CTX* ctx = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    wolfSSL_CTX_set_psk_client_callback(ctx, test_tls_refresh_psk_client_cb);
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, "HIGH:!PSK"),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(ctx->suites);
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(test_tls_count_psk_suites(ctx->suites), 0);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    /* without "!PSK" they are listed */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx, "HIGH:!aNULL"),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(ctx->suites);
+    if (EXPECT_SUCCESS())
+        ExpectIntGT(test_tls_count_psk_suites(ctx->suites), 0);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12)
+/* Pins the client or the server to TLS 1.2 with wolfSSL_SetVersion(), sets
+ * an SSL max on it and checks TLS 1.2 is negotiated. */
+static int test_tls_ssl_max_pinned(int server, int max)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL* ssl = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ssl = server ? ssl_s : ssl_c;
+    ExpectIntEQ(wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, max), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectStrEQ(wolfSSL_get_version(ssl_c), "TLSv1.2");
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* An SSL max leaves a version pinned with wolfSSL_SetVersion() pinned. */
+int test_tls_ssl_max_keeps_pinned_version(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12)
+    ExpectIntEQ(test_tls_ssl_max_pinned(0, TLS1_3_VERSION), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_ssl_max_pinned(0, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_ssl_max_pinned(1, TLS1_3_VERSION), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Dropping an SSL max for a higher min does not lift the ctx max, and lifts
+ * a wolfSSL_SetVersion() maximum. */
+int test_tls_ssl_min_above_ctx_max(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    long opts = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_set_max_proto_version(ctx_c, TLS1_2_VERSION),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    opts = wolfSSL_get_options(ssl_c);
+    ExpectIntEQ(wolfSSL_set_min_proto_version(ssl_c, TLS1_3_VERSION),
+        WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+    ExpectIntEQ(wolfSSL_get_options(ssl_c), opts);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetMinVersion(ssl_c, WOLFSSL_TLSV1_2),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_3), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl_c, TLS1_2_VERSION),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_min_proto_version(ssl_c, TLS1_3_VERSION),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectStrEQ(wolfSSL_get_version(ssl_c), "TLSv1.3");
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }
