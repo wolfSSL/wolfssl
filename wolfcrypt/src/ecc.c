@@ -12880,11 +12880,14 @@ static int _ecc_import_private_key_ex(const byte* priv, word32 privSz,
         return ret;
     }
 
-    maxSz = ecc_order_size(key->dp);
-#if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
-    /* A CAAM black key carries its MAC after the scalar. */
-    maxSz += WC_CAAM_MAC_SZ;
-#endif
+    maxSz = 0;
+    if (key->dp != NULL) {
+        maxSz = ecc_order_size(key->dp);
+    #if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
+        /* A CAAM black key carries its MAC after the scalar. */
+        maxSz += WC_CAAM_MAC_SZ;
+    #endif
+    }
     /* RFC 5915 sec 3: the private key is ceiling(log2(n)/8) octets. On
      * rejection wipe any old scalar and keep an imported public key. */
     if ((privSz == 0) || (privSz > maxSz)) {
