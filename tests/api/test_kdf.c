@@ -883,9 +883,24 @@ int test_wc_KdfFeatureCoverage(void)
         byte label[5] = { 'l','a','b','e','l' };
         byte info[4] = {0};
 
+        static byte big[WOLFSSL_MAX_8BIT] = {0};
+
         ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_Alloc(okm, sizeof(okm), prk,
             sizeof(prk), protocol, sizeof(protocol), label, sizeof(label),
             info, sizeof(info), WC_SHA256, HEAP_HINT), 0);
+        /* RFC 8446 sec 7.1 maximums are accepted, one byte over is not. */
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_Alloc(okm, sizeof(okm), prk,
+            sizeof(prk), protocol, sizeof(protocol), big,
+            WOLFSSL_MAX_8BIT - sizeof(protocol), big, WOLFSSL_MAX_8BIT,
+            WC_SHA256, HEAP_HINT), 0);
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_Alloc(okm, sizeof(okm), prk,
+            sizeof(prk), protocol, sizeof(protocol), big,
+            WOLFSSL_MAX_8BIT - sizeof(protocol) + 1, info, sizeof(info),
+            WC_SHA256, HEAP_HINT), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        ExpectIntEQ(wc_Tls13_HKDF_Expand_Label_Alloc(okm, sizeof(okm), prk,
+            sizeof(prk), protocol, sizeof(protocol), NULL, sizeof(label),
+            info, sizeof(info), WC_SHA256, HEAP_HINT),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
 #endif
 
