@@ -3496,8 +3496,10 @@ int test_wc_AesGcmEncryptDecrypt(void)
 #else
     (void)longIV;
 #endif /* Old FIPS */
-#ifdef TEST_AES_SW_LEN_CHECKS
-    /* Over the per-call maximum. */
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (!defined(HAVE_FIPS) || defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED))
+    /* Over the per-call maximum. In FIPS builds this test's call goes to the
+     * wc_compat.h shim, which wipes sz bytes of out on failure. */
     ExpectIntEQ(wc_AesGcmEncrypt(&aes, enc, vector, WC_MAX_INPUT_SZ + 1, iv,
         sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
