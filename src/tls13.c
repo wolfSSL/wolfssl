@@ -9088,6 +9088,9 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                 }
             }
         }
+        /* EncryptedExtensions echoes early_data only when resp is set. */
+        if (extEarlyData != NULL && !extEarlyData->resp)
+            ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_REJECTED;
     }
 #endif /* WOLFSSL_EARLY_DATA */
 

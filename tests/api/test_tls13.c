@@ -8300,6 +8300,8 @@ static int test_tls13_early_data_hrr_once(int cookie)
     ExpectIntEQ(earlyRead, 0);
     ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c),
                 WOLFSSL_EARLY_DATA_REJECTED);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s),
+                WOLFSSL_EARLY_DATA_REJECTED);
     ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
     /* The server stops after its Finished for early data; none arrives. */
     ExpectFalse(wolfSSL_is_init_finished(ssl_s));
@@ -8441,11 +8443,15 @@ int test_tls13_early_data_concurrent_replay(void)
             (int)sizeof(buf), &earlyRead);
     ExpectNull(test_tls13_early_data_replay_ssl);
     ExpectIntEQ(test_tls13_early_data_replay_read, (int)sizeof(earlyMsg));
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_r),
+                WOLFSSL_EARLY_DATA_ACCEPTED);
     ExpectIntEQ(earlyRead, 0);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
 
     /* The first connection completes in 1-RTT without the early data. */
     ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c),
+                WOLFSSL_EARLY_DATA_REJECTED);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s),
                 WOLFSSL_EARLY_DATA_REJECTED);
     ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
     ExpectIntEQ(test_tls13_early_data_read_until_write_ok(ssl_s, buf,
