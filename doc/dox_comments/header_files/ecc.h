@@ -1301,6 +1301,8 @@ int wc_ecc_import_x963(const byte* in, word32 inLen, ecc_key* key);
     the ecc_key
     \return MP_TO_E may be returned if there is an error processing the ecc_key
     \return MP_MEM may be returned if there is an error processing the ecc_key
+    \return BAD_FUNC_ARG Returned if privSz is 0 or longer than the curve
+    order (RFC 5915 sec 3), including a key padded with leading zero bytes
 
     \param priv pointer to the buffer containing the raw private key
     \param privSz size of the private key buffer
@@ -3096,6 +3098,8 @@ int wc_ecc_import_x963_ex(const byte* in, word32 inLen,
     \brief Imports private key with curve ID.
 
     \return 0 on success
+    \return BAD_FUNC_ARG Returned if privSz is 0 or longer than the curve
+    order (RFC 5915 sec 3), including a key padded with leading zero bytes
     \return negative on error
 
     \param priv Private key buffer
