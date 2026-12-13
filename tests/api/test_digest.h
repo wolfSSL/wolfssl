@@ -24,7 +24,7 @@
  * counters (hiLen, loLen) are the ones the tests look at. */
 #if !defined(HAVE_SELFTEST) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
-    !defined(WOLFSSL_NO_HASH_RAW) && !defined(WOLFSSL_DEVCRYPTO) && \
+    !defined(WOLFSSL_NO_HASH_RAW) && !defined(WOLFSSL_DEVCRYPTO_HASH) && \
     !defined(FREESCALE_LTC_SHA) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
     !defined(WOLFSSL_IMXRT_DCP) && !defined(PSOC6_HASH_SHA1) && \
     !defined(PSOC6_HASH_SHA2) && !defined(PSOC6_HASH_SHA3) && \
