@@ -2212,6 +2212,76 @@ int test_wolfSSL_X509V3_EXT_print(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_FILESYSTEM) && defined(OPENSSL_EXTRA) && !defined(NO_RSA) && \
+    !defined(NO_ASN) && (defined(WOLFSSL_CERT_EXT) || defined(WOLFSSL_SEP)) && \
+    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY) && \
+    !defined(XMALLOC_USER) && !defined(XMALLOC_OVERRIDE) && \
+    !defined(HAVE_IO_POOL) && !defined(WOLFSSL_TELIT_M2MB) && \
+    !defined(WOLFSSL_CHECK_MEM_ZERO) && !defined(WOLFSSL_MEMORY_LOG)
+#define TEST_CERTPOL_MALLOC_FAIL
+
+static wolfSSL_Malloc_cb certPolPrevMalloc = NULL;
+static int certPolMallocLeft = -1;
+
+/* Fails the one allocation made when certPolMallocLeft reaches zero. */
+static void* certPolFailMalloc(size_t size)
+{
+    if (certPolMallocLeft >= 0 && certPolMallocLeft-- == 0)
+        return NULL;
+    if (certPolPrevMalloc != NULL)
+        return certPolPrevMalloc(size);
+    return malloc(size);
+}
+#endif
+
+/* wolfSSL_X509_get_ext_d2i(NID_certificate_policies) with each allocation
+ * failing in turn: the result is either NULL or the full stack, and nothing
+ * built before the failure leaks (caught by the memory checkers). */
+int test_wolfSSL_X509_get_ext_d2i_certpol_malloc_fail(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CERTPOL_MALLOC_FAIL
+    WOLFSSL_X509* x509 = NULL;
+    WOLF_STACK_OF(WOLFSSL_ASN1_OBJECT)* sk = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int crit = 0;
+    int full = 0;
+    int i;
+
+    /* Six certificate policies. */
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+        "./certs/fpki-certpol-cert.der", WOLFSSL_FILETYPE_ASN1));
+
+    ExpectNotNull(sk = (WOLF_STACK_OF(WOLFSSL_ASN1_OBJECT)*)
+        wolfSSL_X509_get_ext_d2i(x509, NID_certificate_policies, &crit, NULL));
+    ExpectIntGT(full = wolfSSL_sk_num(sk), 1);
+    wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
+    sk = NULL;
+
+    ExpectIntEQ(wolfSSL_GetAllocators(&certPolPrevMalloc, &prevF, &prevR), 0);
+    for (i = 0; EXPECT_SUCCESS() && i < 2 * full + 4; i++) {
+        certPolMallocLeft = i;
+        ExpectIntEQ(wolfSSL_SetAllocators(certPolFailMalloc, prevF, prevR), 0);
+        sk = (WOLF_STACK_OF(WOLFSSL_ASN1_OBJECT)*)wolfSSL_X509_get_ext_d2i(
+            x509, NID_certificate_policies, &crit, NULL);
+        (void)wolfSSL_SetAllocators(certPolPrevMalloc, prevF, prevR);
+        certPolMallocLeft = -1;
+        if (sk != NULL) {
+            /* No partial stack. */
+            ExpectIntEQ(wolfSSL_sk_num(sk), full);
+            wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
+            sk = NULL;
+        }
+    }
+    certPolPrevMalloc = NULL;
+
+    wolfSSL_X509_free(x509);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Test retrieving Name Constraints extension via X509_get_ext_d2i.
  * Tests basic retrieval of permitted and excluded subtrees, stack operations
