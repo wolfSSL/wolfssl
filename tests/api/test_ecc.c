@@ -2149,7 +2149,7 @@ int test_wc_ecc_import_private_key(void)
     ExpectIntEQ(wc_ecc_import_private_key_ex(privKey, privKeySz + 1, NULL, 0,
         &keyImp, key.dp->id), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(keyImp.type, 0);
-    ExpectIntEQ(mp_iszero(ecc_get_k_raw(&keyImp)), MP_YES);
+    ExpectIntEQ(ecc_get_k_raw(&keyImp)->used, 0);
 #endif
 #endif
     PRIVATE_KEY_LOCK();
