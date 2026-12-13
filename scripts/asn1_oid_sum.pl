@@ -514,6 +514,8 @@ my @upn = ( 1, 3, 6, 1, 4, 1, 311, 20, 2, 3 );
 my @subj_alt_pub_key_info = ( 2, 5, 29, 72 );
 my @alt_sig_alg = ( 2, 5, 29, 73 );
 my @alt_sig_val = ( 2, 5, 29, 74 );
+# draft-ietf-plants-merkle-tree-certs id-pe-mtcCertificationAuthority-SHA256
+my @mtc_ca_sha256 = ( 1, 3, 6, 1, 5, 5, 7, 1, 38 );
 
 my @exts = (
     { name => "BASIC_CA",               oid => \@basic_ca               },
@@ -536,6 +538,8 @@ my @exts = (
     { name => "TLS_FEATURE",            oid => \@tls_feature            },
     { name => "ACME_IDENTIFIER",        oid => \@acme_identifier,
       guard => "WOLFSSL_ACME_OID" },
+    { name => "MTC_CA_SHA256",          oid => \@mtc_ca_sha256,
+      guard => "WOLFSSL_MTC" },
     { name => "DNS_SRV",                oid => \@dns_srv                },
     { name => "NETSCAPE_CT",            oid => \@netscape_ct            },
     { name => "OCSP_NOCHECK",           oid => \@ocsp_nocheck           },
@@ -1161,6 +1165,8 @@ my @ctc_sha3_384_rsa = ( 2, 16, 840, 1, 101, 3, 4, 3, 15 );
 my @ctc_sha3_512_rsa = ( 2, 16, 840, 1, 101, 3, 4, 3, 16 );
 my @ctc_rsassapss = ( 1, 2, 840, 113549, 1, 1, 10 );
 my @ctc_sm3_sm2 = ( 1, 2, 156, 10197, 1, 501 );
+# draft-ietf-plants-merkle-tree-certs id-alg-mtcProof
+my @ctc_mtc_proof = ( 1, 3, 6, 1, 5, 5, 7, 6, 67 );
 
 my @sig_types = (
     { name => "CTC_SHAwDSA",                oid => \@ctc_sha_dsa            },
@@ -1188,6 +1194,8 @@ my @sig_types = (
     { name => "CTC_RSASSAPSS",              oid => \@rsa_pss,
                                             same => 1                       },
     { name => "CTC_SM3wSM2",                oid => \@ctc_sm3_sm2            },
+    { name => "CTC_MTC_PROOF",              oid => \@ctc_mtc_proof,
+                                            guard => "WOLFSSL_MTC"          },
     { name => "CTC_ED25519",                oid => \@ed25519,
                                             same => 1                       },
     { name => "CTC_ED448",                  oid => \@ed448,

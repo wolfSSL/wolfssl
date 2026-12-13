@@ -1,0 +1,4 @@
+# Trusted subtrees of CA 32473.1: landmark 1 of log 1.
+# <log number> <start> <end> <subtree hash, hex>
+1 0 8 723114c48b3a51edb3308031804fbe7ab90ee03aa772f669419019a965876205
+1 8 13 9d19d82a10ef70dbcaa0baaa1a7e7fce30ba42d5dd25e32435db2dcd7a7145a2

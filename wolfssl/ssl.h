@@ -4784,6 +4784,30 @@ WOLFSSL_API void wolfSSL_CTX_SetPerformTlsRecordProcessingCb(WOLFSSL_CTX* ctx,
     WOLFSSL_API int wolfSSL_CertManagerLoadCABuffer(WOLFSSL_CERT_MANAGER* cm,
         const unsigned char* buff, long sz, int format);
 
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+    /* Merkle Tree Certificates (draft-ietf-plants-merkle-tree-certs) -
+     * configuration of a Merkle Tree CA loaded as a trusted CA certificate.
+     * One CA certificate per CA ID can be loaded. A saved cert cache
+     * (PERSIST_CERT_CACHE) leaves Merkle Tree CAs out. */
+    WOLFSSL_API int wolfSSL_CertManagerMtcAddCosigner(WOLFSSL_CERT_MANAGER* cm,
+        const unsigned char* caId, unsigned int caIdSz,
+        const unsigned char* cosignerId, unsigned int cosignerIdSz,
+        const unsigned char* spki, unsigned int spkiSz, int sigOID);
+    WOLFSSL_API int wolfSSL_CertManagerMtcSetPolicy(WOLFSSL_CERT_MANAGER* cm,
+        const unsigned char* caId, unsigned int caIdSz, int requireCaCosigner,
+        unsigned int quorum);
+    WOLFSSL_API int wolfSSL_CertManagerMtcAddTrustedSubtree(
+        WOLFSSL_CERT_MANAGER* cm, const unsigned char* caId,
+        unsigned int caIdSz, unsigned int logNumber, word64 start, word64 end,
+        const unsigned char* hash, unsigned int hashSz);
+    WOLFSSL_API int wolfSSL_CertManagerMtcClearTrustedSubtrees(
+        WOLFSSL_CERT_MANAGER* cm, const unsigned char* caId,
+        unsigned int caIdSz);
+    WOLFSSL_API int wolfSSL_CertManagerMtcAddRevokedRange(
+        WOLFSSL_CERT_MANAGER* cm, const unsigned char* caId,
+        unsigned int caIdSz, word64 first, word64 last);
+#endif
+
     WOLFSSL_API int wolfSSL_CertManagerUnloadCAs(WOLFSSL_CERT_MANAGER* cm);
     WOLFSSL_API int wolfSSL_CertManagerUnloadTypeCerts(
                                 WOLFSSL_CERT_MANAGER* cm, byte type);
@@ -5455,6 +5479,32 @@ WOLFSSL_API int wolfSSL_CTX_add_client_custom_ext(WOLFSSL_CTX* ctx,
         wolfSSL_custom_ext_free_cb free_cb, void* add_arg,
         wolfSSL_custom_ext_parse_cb parse_cb, void* parse_arg);
 #endif /* OPENSSL_EXTRA && HAVE_TLS_EXTENSIONS */
+
+#if defined(WOLFSSL_TRUST_ANCHOR_IDS) && defined(WOLFSSL_TLS13)
+/* TLS Trust Anchor Identifiers (draft-ietf-tls-trust-anchor-ids), client
+ * side: the trust_anchors extension. */
+
+/* Maximum length of a trust anchor ID in its binary form. */
+#define WOLFSSL_TRUST_ANCHOR_ID_MAX_SZ 32
+
+/* Request a trust anchor in the ClientHello. id is the binary form of the
+ * trust anchor ID: the contents octets of a RELATIVE-OID, e.g.
+ * { 0x81, 0xfd, 0x59, 0x01 } for 32473.1. Only sent when TLS 1.3 may be
+ * negotiated. IDs set on the WOLFSSL replace those set on the WOLFSSL_CTX. */
+WOLFSSL_API int wolfSSL_CTX_UseTrustAnchorId(WOLFSSL_CTX* ctx,
+        const unsigned char* id, unsigned int idSz);
+WOLFSSL_API int wolfSSL_UseTrustAnchorId(WOLFSSL* ssl,
+        const unsigned char* id, unsigned int idSz);
+/* 1 when the server indicated that its certificate matched a requested trust
+ * anchor, 0 otherwise. */
+WOLFSSL_API int wolfSSL_TrustAnchorIdMatched(const WOLFSSL* ssl);
+/* Get the idx'th trust anchor ID in the server's AvailableTrustAnchorList,
+ * in the server's order of preference. Available after EncryptedExtensions,
+ * including when the handshake then fails, so a client can retry with an ID
+ * it trusts. */
+WOLFSSL_API int wolfSSL_GetAvailableTrustAnchorId(const WOLFSSL* ssl,
+        unsigned int idx, const unsigned char** id, unsigned int* idSz);
+#endif /* WOLFSSL_TRUST_ANCHOR_IDS && WOLFSSL_TLS13 */
 
 /* TLS Extended Master Secret Extension */
 WOLFSSL_API int wolfSSL_DisableExtendedMasterSecret(WOLFSSL* ssl);

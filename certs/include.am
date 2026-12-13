@@ -192,3 +192,7 @@ include certs/acert/include.am
 include certs/mldsa/include.am
 include certs/mlkem/include.am
 include certs/frodokem/include.am
+# certs/mtc is one directory entry with no include.am fragment: each listed
+# file and each fragment adds to automake's one distdir shell argument,
+# which is at the kernel's 128 KiB limit in an out-of-tree "make dist".
+EXTRA_DIST += certs/mtc

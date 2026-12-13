@@ -1669,6 +1669,10 @@ static WC_INLINE word16 TLSX_ToSemaphore(word16 type)
         case TLSX_CKS:
             return 66;
 #endif
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+        case TLSX_TRUST_ANCHORS: /* 0xca34 */
+            return 67;
+#endif
         default:
             if (type > SEMAPHORE_MAX_DIRECT_TYPE) {
                 /* This message SHOULD only happens during the adding of
@@ -8605,6 +8609,246 @@ static int TLSX_CA_Names_Parse(WOLFSSL *ssl, const byte* input,
 #define CAN_PARSE(ssl, input, length, isRequest) 0
 
 #endif
+
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+/******************************************************************************/
+/* Trust Anchor Identifiers - draft-ietf-tls-trust-anchor-ids                 */
+/******************************************************************************/
+
+/* Client side only. The client sends the IDs of the trust anchors it supports
+ * in a RequestedTrustAnchorList. The server may answer with:
+ *   - an AvailableTrustAnchorList in EncryptedExtensions: the IDs of the
+ *     certification paths it has, as a hint for retrying (Section 5.6),
+ *   - an empty trust_anchors extension in the first CertificateEntry: the
+ *     path it sent matched a requested ID (Section 5.5).
+ * Both are recorded for the application.
+ */
+
+/* Requested trust anchor IDs. list holds the contents of the
+ * RequestedTrustAnchorList: each ID as an opaque TrustAnchorID<1..32>. */
+typedef struct TrustAnchorIds {
+    byte*  list;
+    word16 listSz;
+} TrustAnchorIds;
+
+/* A trust anchor ID is the contents octets of the DER encoding of a
+ * RELATIVE-OID: one or more base-128 components, each minimally encoded.
+ * Components may be arbitrarily large. */
+static int TLSX_TrustAnchorId_IsValid(const byte* id, word32 idSz)
+{
+    word32 i;
+    int componentStart = 1;
+
+    if ((id == NULL) || (idSz == 0) || (idSz > WOLFSSL_TRUST_ANCHOR_ID_MAX_SZ))
+        return 0;
+    for (i = 0; i < idSz; i++) {
+        /* A leading 0x80 is a zero digit: not minimal. */
+        if (componentStart && (id[i] == 0x80))
+            return 0;
+        componentStart = ((id[i] & 0x80) == 0);
+    }
+    /* The last byte must end a component. */
+    return componentStart;
+}
+
+static void TLSX_TrustAnchorIds_Free(TrustAnchorIds* ta, void* heap)
+{
+    if (ta != NULL) {
+        XFREE(ta->list, heap, DYNAMIC_TYPE_TLSX);
+        XFREE(ta, heap, DYNAMIC_TYPE_TLSX);
+    }
+    (void)heap;
+}
+
+/* Size of the RequestedTrustAnchorList. */
+static word16 TLSX_TrustAnchorIds_GetSize(const TrustAnchorIds* ta)
+{
+    return (word16)(OPAQUE16_LEN + ta->listSz);
+}
+
+/* Write the RequestedTrustAnchorList. */
+static word16 TLSX_TrustAnchorIds_Write(const TrustAnchorIds* ta,
+    byte* output)
+{
+    c16toa(ta->listSz, output);
+    if (ta->listSz > 0)
+        XMEMCPY(output + OPAQUE16_LEN, ta->list, ta->listSz);
+    return (word16)(OPAQUE16_LEN + ta->listSz);
+}
+
+/* Add a trust anchor ID to the list requested in the ClientHello. Adding an
+ * ID already in the list does nothing.
+ *
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when id is not a valid trust anchor ID.
+ * @return  BUFFER_E when the list would be too long.
+ * @return  MEMORY_E on allocation failure.
+ */
+int TLSX_UseTrustAnchorId(TLSX** extensions, const byte* id, word32 idSz,
+    void* heap)
+{
+    TLSX* extension;
+    TrustAnchorIds* ta;
+    byte* list;
+    word32 i;
+    int ret;
+
+    if ((extensions == NULL) || !TLSX_TrustAnchorId_IsValid(id, idSz))
+        return BAD_FUNC_ARG;
+
+    extension = TLSX_Find(*extensions, TLSX_TRUST_ANCHORS);
+    if (extension == NULL) {
+        ta = (TrustAnchorIds*)XMALLOC(sizeof(TrustAnchorIds), heap,
+            DYNAMIC_TYPE_TLSX);
+        if (ta == NULL)
+            return MEMORY_E;
+        XMEMSET(ta, 0, sizeof(TrustAnchorIds));
+        ret = TLSX_Push(extensions, TLSX_TRUST_ANCHORS, ta, heap);
+        if (ret != 0) {
+            TLSX_TrustAnchorIds_Free(ta, heap);
+            return ret;
+        }
+    }
+    else {
+        ta = (TrustAnchorIds*)extension->data;
+    }
+
+    for (i = 0; i < ta->listSz; i += (word32)OPAQUE8_LEN + ta->list[i]) {
+        if ((ta->list[i] == idSz) &&
+                (XMEMCMP(ta->list + i + OPAQUE8_LEN, id, idSz) == 0)) {
+            return 0;
+        }
+    }
+    /* The list and its length must fit in the extension data. */
+    if ((word32)OPAQUE16_LEN + ta->listSz + OPAQUE8_LEN + idSz >
+            WOLFSSL_MAX_16BIT) {
+        return BUFFER_E;
+    }
+
+    list = (byte*)XMALLOC((size_t)ta->listSz + OPAQUE8_LEN + idSz, heap,
+        DYNAMIC_TYPE_TLSX);
+    if (list == NULL)
+        return MEMORY_E;
+    if (ta->listSz > 0)
+        XMEMCPY(list, ta->list, ta->listSz);
+    list[ta->listSz] = (byte)idSz;
+    XMEMCPY(list + ta->listSz + OPAQUE8_LEN, id, idSz);
+    XFREE(ta->list, heap, DYNAMIC_TYPE_TLSX);
+    ta->list = list;
+    ta->listSz = (word16)(ta->listSz + OPAQUE8_LEN + idSz);
+    (void)heap;
+    return 0;
+}
+
+/* Forget what the server said about trust anchors in a previous handshake. */
+static void TLSX_TrustAnchors_ResetPeer(WOLFSSL* ssl)
+{
+    XFREE(ssl->availTrustAnchors, ssl->heap, DYNAMIC_TYPE_TLSX);
+    ssl->availTrustAnchors = NULL;
+    ssl->availTrustAnchorsSz = 0;
+    ssl->options.trustAnchorMatched = 0;
+}
+
+/* Check a list of trust anchor IDs: the contents of a
+ * RequestedTrustAnchorList or AvailableTrustAnchorList. */
+static int TLSX_TrustAnchors_CheckList(const byte* list, word16 listSz)
+{
+    word32 i = 0;
+
+    while (i < listSz) {
+        word32 idSz = list[i];
+
+        if ((idSz == 0) || (idSz > WOLFSSL_TRUST_ANCHOR_ID_MAX_SZ) ||
+                (idSz > (word32)listSz - i - OPAQUE8_LEN)) {
+            return BUFFER_ERROR;
+        }
+        i += OPAQUE8_LEN + idSz;
+    }
+    return 0;
+}
+
+/* Parse a trust_anchors extension.
+ *
+ * ClientHello and CertificateRequest: a RequestedTrustAnchorList. Checked and
+ *   otherwise ignored: certificates are not selected by it.
+ * EncryptedExtensions: an AvailableTrustAnchorList, kept for the application.
+ * Certificate: empty, and only in the first CertificateEntry.
+ *
+ * Only a TLS 1.3 client that requested trust anchors accepts the responses.
+ */
+static int TLSX_TrustAnchors_Parse(WOLFSSL* ssl, const byte* input,
+    word16 length, byte msgType)
+{
+    word16 listSz = 0;
+    int ret = 0;
+
+    switch (msgType) {
+        case client_hello:
+        case certificate_request:
+        case encrypted_extensions:
+            if (length < OPAQUE16_LEN)
+                return BUFFER_ERROR;
+            ato16(input, &listSz);
+            if (listSz != length - OPAQUE16_LEN)
+                return BUFFER_ERROR;
+            /* AvailableTrustAnchorList<1..2^16-1> */
+            if ((msgType == encrypted_extensions) && (listSz == 0))
+                return BUFFER_ERROR;
+            ret = TLSX_TrustAnchors_CheckList(input + OPAQUE16_LEN, listSz);
+            break;
+        case certificate:
+            if (length != 0)
+                return BUFFER_ERROR;
+            break;
+        default:
+            WOLFSSL_ERROR_VERBOSE(EXT_NOT_ALLOWED);
+            return EXT_NOT_ALLOWED;
+    }
+    if ((ret != 0) || (msgType == client_hello) ||
+            (msgType == certificate_request)) {
+        return ret;
+    }
+
+    /* A response: the server's EncryptedExtensions or Certificate. */
+    if ((ssl->options.side != WOLFSSL_CLIENT_END) ||
+            !IsAtLeastTLSv1_3(ssl->version) ||
+            ((TLSX_Find(ssl->extensions, TLSX_TRUST_ANCHORS) == NULL) &&
+             ((ssl->ctx == NULL) ||
+              (TLSX_Find(ssl->ctx->extensions, TLSX_TRUST_ANCHORS) == NULL)))) {
+        WOLFSSL_MSG("Unsolicited trust_anchors extension");
+        SendAlert(ssl, alert_fatal, unsupported_extension);
+        WOLFSSL_ERROR_VERBOSE(UNSUPPORTED_EXTENSION);
+        return UNSUPPORTED_EXTENSION;
+    }
+
+    if (msgType == encrypted_extensions) {
+        byte* avail = (byte*)XMALLOC(listSz, ssl->heap, DYNAMIC_TYPE_TLSX);
+
+        if (avail == NULL)
+            return MEMORY_E;
+        XMEMCPY(avail, input + OPAQUE16_LEN, listSz);
+        XFREE(ssl->availTrustAnchors, ssl->heap, DYNAMIC_TYPE_TLSX);
+        ssl->availTrustAnchors = avail;
+        ssl->availTrustAnchorsSz = listSz;
+    }
+    else {
+        if (!ssl->options.certEntryFirst) {
+            WOLFSSL_MSG("trust_anchors not in the first CertificateEntry");
+            WOLFSSL_ERROR_VERBOSE(EXT_NOT_ALLOWED);
+            return EXT_NOT_ALLOWED;
+        }
+        ssl->options.trustAnchorMatched = 1;
+    }
+    return 0;
+}
+
+#define TA_FREE(ta, heap)           TLSX_TrustAnchorIds_Free((ta), (heap))
+#define TA_GET_SIZE(ta)             TLSX_TrustAnchorIds_GetSize(ta)
+#define TA_WRITE(ta, output)        TLSX_TrustAnchorIds_Write((ta), (output))
+#define TA_PARSE(ssl, input, length, msgType) \
+    TLSX_TrustAnchors_Parse((ssl), (input), (length), (msgType))
+
+#endif /* WOLFSSL_TRUST_ANCHOR_IDS */
 
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
 /******************************************************************************/
@@ -16196,6 +16440,12 @@ void TLSX_FreeAll(TLSX* list, void* heap)
                 /* nothing to do */
                 break;
 #endif
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+            case TLSX_TRUST_ANCHORS:
+                WOLFSSL_MSG("Trust Anchors extension free");
+                TA_FREE((TrustAnchorIds*)extension->data, heap);
+                break;
+#endif
             default:
                 break;
         }
@@ -16257,6 +16507,13 @@ static int TLSX_GetSize(TLSX* list, byte* semaphore, byte msgType,
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DUAL_ALG_CERTS)
             case TLSX_CKS:
                 length += ((WOLFSSL*)extension->data)->sigSpecSz ;
+                break;
+#endif
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+            case TLSX_TRUST_ANCHORS:
+                /* Only requests are sent. */
+                if (isRequest)
+                    length += TA_GET_SIZE((TrustAnchorIds*)extension->data);
                 break;
 #endif
 #ifdef HAVE_SNI
@@ -16526,6 +16783,15 @@ static int TLSX_Write(TLSX* list, byte* output, byte* semaphore,
                 WOLFSSL_MSG("CKS extension to write");
                 offset += CKS_WRITE(((WOLFSSL*)extension->data),
                                     output + offset);
+                break;
+#endif
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+            case TLSX_TRUST_ANCHORS:
+                WOLFSSL_MSG("Trust Anchors extension to write");
+                if (isRequest) {
+                    offset += TA_WRITE((TrustAnchorIds*)extension->data,
+                                       output + offset);
+                }
                 break;
 #endif
 #ifdef HAVE_SNI
@@ -17772,6 +18038,9 @@ static int TLSX_CustomExt_IsKnown(word16 ext_type)
         case TLSXT_CKS:
         case TLSXT_RENEGOTIATION_INFO:
         case TLSXT_KEY_QUIC_TP_PARAMS_DRAFT:
+    #ifdef WOLFSSL_TRUST_ANCHOR_IDS
+        case TLSXT_TRUST_ANCHORS:
+    #endif
             return 1;
         default:
             return 0;
@@ -18126,6 +18395,9 @@ int TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType, word32* pLength)
         #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
             TURN_ON(semaphore, TLSX_ToSemaphore(TLSX_POST_HANDSHAKE_AUTH));
         #endif
+        #ifdef WOLFSSL_TRUST_ANCHOR_IDS
+            TURN_ON(semaphore, TLSX_ToSemaphore(TLSX_TRUST_ANCHORS));
+        #endif
         }
     #endif
     #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_CA_NAMES)
@@ -18373,7 +18645,13 @@ int TLSX_WriteRequest(WOLFSSL* ssl, byte* output, byte msgType, word32* pOffset)
             TURN_ON(semaphore,
                     TLSX_ToSemaphore(TLSX_CKS));
         #endif
+        #ifdef WOLFSSL_TRUST_ANCHOR_IDS
+            TURN_ON(semaphore, TLSX_ToSemaphore(TLSX_TRUST_ANCHORS));
+        #endif
         }
+    #endif
+    #ifdef WOLFSSL_TRUST_ANCHOR_IDS
+        TLSX_TrustAnchors_ResetPeer(ssl);
     #endif
     #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_CA_NAMES)
         if (!IsAtLeastTLSv1_3(ssl->version) || !HasAnyCANames(ssl)) {
@@ -19101,6 +19379,9 @@ WOLFSSL_TEST_VIS int TLSX_Parse(WOLFSSL* ssl, const byte* input, word16 length,
         #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DUAL_ALG_CERTS)
             || (type == TLSX_CKS)
         #endif
+        #ifdef WOLFSSL_TRUST_ANCHOR_IDS
+            || (type == TLSX_TRUST_ANCHORS)
+        #endif
             )
         {
             /* Detect duplicate recognized extensions. */
@@ -19316,6 +19597,15 @@ WOLFSSL_TEST_VIS int TLSX_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                                      &ssl->extensions);
             break;
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
+#ifdef WOLFSSL_TRUST_ANCHOR_IDS
+            case TLSX_TRUST_ANCHORS:
+                WOLFSSL_MSG("Trust Anchors extension received");
+            #ifdef WOLFSSL_DEBUG_TLS
+                WOLFSSL_BUFFER(input + offset, size);
+            #endif
+                ret = TA_PARSE(ssl, input + offset, size, msgType);
+                break;
+#endif /* WOLFSSL_TRUST_ANCHOR_IDS */
             case TLSX_EC_POINT_FORMATS:
                 WOLFSSL_MSG("Point Formats extension received");
             #ifdef WOLFSSL_DEBUG_TLS

@@ -3066,6 +3066,17 @@ add_option(WOLFSSL_PKCS7 ${WOLFSSL_PKCS7_HELP_STRING} "no" "yes;no")
 set(WOLFSSL_TSP_HELP_STRING "Enable RFC 3161 Time-Stamp Protocol (default: disabled)")
 add_option(WOLFSSL_TSP ${WOLFSSL_TSP_HELP_STRING} "no" "yes;no")
 
+set(WOLFSSL_MTC_HELP_STRING "Enable Merkle Tree Certificates verification (relying party) (default: disabled)")
+add_option(WOLFSSL_MTC ${WOLFSSL_MTC_HELP_STRING} "no" "yes;no")
+
+# Servers use trust_anchors to choose Merkle Tree certificates, so it is on by
+# default with MTC.
+if(WOLFSSL_MTC AND WOLFSSL_TLS13)
+    default_option(WOLFSSL_TRUST_ANCHOR_IDS "yes")
+endif()
+set(WOLFSSL_TRUST_ANCHOR_IDS_HELP_STRING "Enable the TLS 1.3 trust_anchors extension, client side (default: enabled with MTC)")
+add_option(WOLFSSL_TRUST_ANCHOR_IDS ${WOLFSSL_TRUST_ANCHOR_IDS_HELP_STRING} "no" "yes;no")
+
 set(WOLFSSL_TPM_HELP_STRING "Enable wolfTPM options (default: disabled)")
 add_option(WOLFSSL_TPM ${WOLFSSL_TPM_HELP_STRING} "no" "yes;no")
 
@@ -3575,6 +3586,17 @@ if(WOLFSSL_AESCFB)
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_AES_CFB")
 endif()
 
+
+if(WOLFSSL_MTC)
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_MTC")
+endif()
+
+if(WOLFSSL_TRUST_ANCHOR_IDS)
+    if(NOT WOLFSSL_TLS13)
+        message(FATAL_ERROR "WOLFSSL_TRUST_ANCHOR_IDS requires WOLFSSL_TLS13")
+    endif()
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_TRUST_ANCHOR_IDS")
+endif()
 
 if(WOLFSSL_TSP)
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_TSP")
@@ -5396,6 +5418,17 @@ if(WOLFSSL_EXAMPLES)
                  PROPERTY RUNTIME_OUTPUT_DIRECTORY
                  ${WOLFSSL_OUTPUT_BASE}/examples/echoserver)
 
+    if(WOLFSSL_MTC AND NOT WIN32)
+        # Build Merkle Tree Certificates client example
+        add_executable(mtc_client
+            ${CMAKE_CURRENT_SOURCE_DIR}/examples/mtc/mtc_client.c)
+        target_link_libraries(mtc_client wolfssl)
+        target_compile_definitions(mtc_client PRIVATE ${WOLFSSL_DEFINITIONS})
+        set_property(TARGET mtc_client
+                     PROPERTY RUNTIME_OUTPUT_DIRECTORY
+                     ${WOLFSSL_OUTPUT_BASE}/examples/mtc)
+    endif()
+
     if(NOT WIN32 AND NOT WOLFSSL_SINGLE_THREADED)
         # Build TLS benchmark example
         add_executable(tls_bench
@@ -5494,6 +5527,7 @@ if(WOLFSSL_EXAMPLES)
         tests/api/test_pkcs7.c
         tests/api/test_pkcs12.c
         tests/api/test_tsp.c
+        tests/api/test_mtc.c
         tests/api/test_ossl_tsp.c
         tests/api/test_pwdbased.c
         tests/api/test_ossl_asn1.c

@@ -1274,6 +1274,29 @@ typedef struct {
 */
 
 
+/* Whether a signer is saved in the cache.
+ *
+ * A Merkle Tree CA isn't saved: its relying party configuration isn't, and
+ * restored without it the signer would be an ordinary CA whose cosigner key
+ * signs certificates directly. Load its CA certificate again after restoring.
+ *
+ * @param [in] signer  Signer entry in CA table.
+ * @return  1 when saved.
+ * @return  0 when not.
+ */
+static WC_INLINE int cm_signer_persisted(const Signer* signer)
+{
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+    if (signer->mtc != NULL) {
+        return 0;
+    }
+#else
+    (void)signer;
+#endif
+    return 1;
+}
+
+
 /* Return number of bytes of memory needed to persist this signer.
  *
  * Assumes we have locked CA table.
@@ -1312,7 +1335,9 @@ static WC_INLINE int cm_get_cert_cache_row_memory(Signer* row)
     /* Each signer in row. */
     while (row != NULL) {
         /* Add in size of this signer. */
-        sz += cm_get_signer_memory(row);
+        if (cm_signer_persisted(row)) {
+            sz += cm_get_signer_memory(row);
+        }
         row = row->next;
     }
 
@@ -1366,7 +1391,9 @@ static WC_INLINE void cm_set_cert_header_Columns(WOLFSSL_CERT_MANAGER* cm,
         /* Each entry in row. */
         while (row != NULL) {
             /* Update count. */
-            ++count;
+            if (cm_signer_persisted(row)) {
+                ++count;
+            }
             row = row->next;
         }
         /* Store row count. */
@@ -1531,7 +1558,10 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
     /* Get the row - a linked list. */
     list  = cm->caTable[row];
     /* Each certificate in row. */
-    while (list != NULL) {
+    for (; list != NULL; list = list->next) {
+        if (!cm_signer_persisted(list)) {
+            continue;
+        }
         /* Public key size. */
         XMEMCPY(current + added, &list->pubKeySize, sizeof(list->pubKeySize));
         added += (int)sizeof(list->pubKeySize);
@@ -1561,9 +1591,6 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
         XMEMCPY(current + added, list->subjectKeyIdHash,SIGNER_DIGEST_SIZE);
         added += SIGNER_DIGEST_SIZE;
     #endif
-
-        /* Next certificate in row. */
-        list = list->next;
     }
 
     return added;
@@ -3214,6 +3241,11 @@ int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s)
     return 0;
 }
 
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+static wc_MtcCa* cm_find_mtc_ca(WOLFSSL_CERT_MANAGER* cm, const byte* caId,
+    word32 caIdSz);
+#endif
+
 /* owns der, internal now uses too */
 /* type flag ids from user or from chain received during verify
    don't allow chain ones to be added w/o isCA extension */
@@ -3452,11 +3484,28 @@ int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify)
         }
     #endif /* TSIP or SCE */
 
-        if (ret == 0 && wc_LockMutex(&cm->caLock) == 0) {
-            signer->next = cm->caTable[row];
-            cm->caTable[row] = signer;   /* takes ownership */
+        if (ret != 0) {
+            /* Keep the error from filling in the signer. */
+            WOLFSSL_MSG("\tFailed to fill in signer");
+        }
+        else if (wc_LockMutex(&cm->caLock) == 0) {
+        #if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+            /* A Merkle Tree CA's configuration is found by its CA ID, so only
+             * one Merkle Tree CA with a CA ID is loaded. Checked with the
+             * lock held so two can't be added at once. */
+            if ((signer->mtc != NULL) && (cm_find_mtc_ca(cm,
+                    signer->mtc->caId, signer->mtc->caIdSz) != NULL)) {
+                WOLFSSL_MSG("\tMerkle Tree CA with this CA ID already loaded");
+                ret = DUPE_ENTRY_E;
+            }
+            else
+        #endif
+            {
+                signer->next = cm->caTable[row];
+                cm->caTable[row] = signer;   /* takes ownership */
+            }
             wc_UnLockMutex(&cm->caLock);
-            if (cm->caCacheCallback)
+            if ((ret == 0) && cm->caCacheCallback)
                 cm->caCacheCallback(der->buffer, (int)der->length, type);
         }
         else {
@@ -3570,6 +3619,259 @@ int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type)
 
     return ret;
 }
+
+#if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE)
+/******************************************************************************
+ * Merkle Tree Certificates - relying party configuration of a Merkle Tree CA
+ * loaded as a trusted CA certificate (draft-ietf-plants-merkle-tree-certs 7).
+ ******************************************************************************/
+
+/* Find the configuration of a Merkle Tree CA by its CA ID. AddCA() loads at
+ * most one Merkle Tree CA with a CA ID, so this is the only one.
+ *
+ * Call with the CA lock held so that the signer can't be removed.
+ *
+ * @param [in] cm      Certificate manager.
+ * @param [in] caId    Binary CA ID.
+ * @param [in] caIdSz  Length of CA ID.
+ * @return  Configuration on success.
+ * @return  NULL when no loaded CA has the CA ID.
+ */
+static wc_MtcCa* cm_find_mtc_ca(WOLFSSL_CERT_MANAGER* cm, const byte* caId,
+    word32 caIdSz)
+{
+    int row;
+
+    for (row = 0; row < CA_TABLE_SIZE; row++) {
+        Signer* signer;
+
+        for (signer = cm->caTable[row]; signer != NULL;
+                signer = signer->next) {
+            if ((signer->mtc != NULL) && (signer->mtc->caIdSz == caIdSz) &&
+                    (XMEMCMP(signer->mtc->caId, caId, caIdSz) == 0)) {
+                return signer->mtc;
+            }
+        }
+    }
+    return NULL;
+}
+
+/* Operation on a Merkle Tree CA's configuration. */
+enum {
+    CM_MTC_ADD_COSIGNER,
+    CM_MTC_SET_POLICY,
+    CM_MTC_ADD_SUBTREE,
+    CM_MTC_CLEAR_SUBTREES,
+    CM_MTC_ADD_REVOKED
+};
+
+/* Arguments of an operation on a Merkle Tree CA's configuration. */
+typedef struct CmMtcOp {
+    int          op;
+    const byte*  id;
+    word32       idSz;
+    const byte*  data;
+    word32       dataSz;
+    word32       num;
+    word64       first;
+    word64       last;
+    int          flag;
+} CmMtcOp;
+
+/* Find the Merkle Tree CA and apply an operation to its configuration.
+ *
+ * @param [in] cm      Certificate manager.
+ * @param [in] caId    Binary CA ID.
+ * @param [in] caIdSz  Length of CA ID.
+ * @param [in] mop     Operation and its arguments.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  BAD_FUNC_ARG when cm or caId is NULL.
+ * @return  ASN_NO_SIGNER_E when no loaded CA is a Merkle Tree CA with the ID.
+ * @return  BAD_MUTEX_E when locking fails.
+ * @return  Other negative value from the operation on failure.
+ */
+static int cm_mtc_op(WOLFSSL_CERT_MANAGER* cm, const byte* caId,
+    word32 caIdSz, const CmMtcOp* mop)
+{
+    wc_MtcCa* mtc;
+    int ret;
+
+    if ((cm == NULL) || (caId == NULL) || (caIdSz == 0)) {
+        return BAD_FUNC_ARG;
+    }
+    if (wc_LockMutex(&cm->caLock) != 0) {
+        return BAD_MUTEX_E;
+    }
+    mtc = cm_find_mtc_ca(cm, caId, caIdSz);
+    if (mtc == NULL) {
+        WOLFSSL_MSG("No Merkle Tree CA loaded with CA ID");
+        ret = ASN_NO_SIGNER_E;
+    }
+    else {
+        switch (mop->op) {
+            case CM_MTC_ADD_COSIGNER:
+                ret = wc_MtcCa_AddCosigner(mtc, mop->id, mop->idSz, mop->data,
+                    mop->dataSz, mop->num);
+                break;
+            case CM_MTC_SET_POLICY:
+                ret = wc_MtcCa_SetPolicy(mtc, mop->flag, mop->num);
+                break;
+            case CM_MTC_ADD_SUBTREE:
+                ret = wc_MtcCa_AddTrustedSubtree(mtc, mop->num, mop->first,
+                    mop->last, mop->data, mop->dataSz);
+                break;
+            case CM_MTC_CLEAR_SUBTREES:
+                ret = wc_MtcCa_ClearTrustedSubtrees(mtc);
+                break;
+            case CM_MTC_ADD_REVOKED:
+                ret = wc_MtcCa_AddRevokedRange(mtc, mop->first, mop->last);
+                break;
+            default:
+                ret = BAD_FUNC_ARG;
+                break;
+        }
+    }
+    wc_UnLockMutex(&cm->caLock);
+
+    return (ret == 0) ? WOLFSSL_SUCCESS : ret;
+}
+
+/* Trust an additional cosigner of a Merkle Tree CA, e.g. a witness or mirror.
+ *
+ * @param [in] cm            Certificate manager.
+ * @param [in] caId          Binary CA ID of a loaded Merkle Tree CA.
+ * @param [in] caIdSz        Length of CA ID.
+ * @param [in] cosignerId    Binary trust anchor ID of the cosigner.
+ * @param [in] cosignerIdSz  Length of cosigner ID.
+ * @param [in] spki          DER encoded SubjectPublicKeyInfo of the cosigner.
+ * @param [in] spkiSz        Length of SubjectPublicKeyInfo.
+ * @param [in] sigOID        Signature algorithm, e.g. CTC_ML_DSA_44.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  Negative value on failure.
+ */
+int wolfSSL_CertManagerMtcAddCosigner(WOLFSSL_CERT_MANAGER* cm,
+    const unsigned char* caId, unsigned int caIdSz,
+    const unsigned char* cosignerId, unsigned int cosignerIdSz,
+    const unsigned char* spki, unsigned int spkiSz, int sigOID)
+{
+    CmMtcOp mop;
+
+    WOLFSSL_ENTER("wolfSSL_CertManagerMtcAddCosigner");
+
+    XMEMSET(&mop, 0, sizeof(mop));
+    mop.op = CM_MTC_ADD_COSIGNER;
+    mop.id = cosignerId;
+    mop.idSz = cosignerIdSz;
+    mop.data = spki;
+    mop.dataSz = spkiSz;
+    mop.num = (word32)sigOID;
+    return cm_mtc_op(cm, caId, caIdSz, &mop);
+}
+
+/* Set the cosigner policy of a Merkle Tree CA.
+ *
+ * @param [in] cm                 Certificate manager.
+ * @param [in] caId               Binary CA ID of a loaded Merkle Tree CA.
+ * @param [in] caIdSz             Length of CA ID.
+ * @param [in] requireCaCosigner  Whether the CA cosigner's signature is
+ *                                required.
+ * @param [in] quorum             Number of other trusted cosigners whose
+ *                                signatures are required.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  Negative value on failure.
+ */
+int wolfSSL_CertManagerMtcSetPolicy(WOLFSSL_CERT_MANAGER* cm,
+    const unsigned char* caId, unsigned int caIdSz, int requireCaCosigner,
+    unsigned int quorum)
+{
+    CmMtcOp mop;
+
+    WOLFSSL_ENTER("wolfSSL_CertManagerMtcSetPolicy");
+
+    XMEMSET(&mop, 0, sizeof(mop));
+    mop.op = CM_MTC_SET_POLICY;
+    mop.flag = requireCaCosigner;
+    mop.num = quorum;
+    return cm_mtc_op(cm, caId, caIdSz, &mop);
+}
+
+/* Trust a subtree of a Merkle Tree CA's log, e.g. a landmark subtree, so that
+ * landmark-relative certificates are accepted. The subtree must have been
+ * checked against the cosigner requirements (Section 7.4).
+ *
+ * @param [in] cm         Certificate manager.
+ * @param [in] caId       Binary CA ID of a loaded Merkle Tree CA.
+ * @param [in] caIdSz     Length of CA ID.
+ * @param [in] logNumber  Log number of the log.
+ * @param [in] start      Start of the subtree.
+ * @param [in] end        End of the subtree.
+ * @param [in] hash       Hash of the subtree.
+ * @param [in] hashSz     Length of hash.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  Negative value on failure.
+ */
+int wolfSSL_CertManagerMtcAddTrustedSubtree(WOLFSSL_CERT_MANAGER* cm,
+    const unsigned char* caId, unsigned int caIdSz, unsigned int logNumber,
+    word64 start, word64 end, const unsigned char* hash, unsigned int hashSz)
+{
+    CmMtcOp mop;
+
+    WOLFSSL_ENTER("wolfSSL_CertManagerMtcAddTrustedSubtree");
+
+    XMEMSET(&mop, 0, sizeof(mop));
+    mop.op = CM_MTC_ADD_SUBTREE;
+    mop.num = logNumber;
+    mop.first = start;
+    mop.last = end;
+    mop.data = hash;
+    mop.dataSz = hashSz;
+    return cm_mtc_op(cm, caId, caIdSz, &mop);
+}
+
+/* Remove all trusted subtrees of a Merkle Tree CA.
+ *
+ * @param [in] cm      Certificate manager.
+ * @param [in] caId    Binary CA ID of a loaded Merkle Tree CA.
+ * @param [in] caIdSz  Length of CA ID.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  Negative value on failure.
+ */
+int wolfSSL_CertManagerMtcClearTrustedSubtrees(WOLFSSL_CERT_MANAGER* cm,
+    const unsigned char* caId, unsigned int caIdSz)
+{
+    CmMtcOp mop;
+
+    WOLFSSL_ENTER("wolfSSL_CertManagerMtcClearTrustedSubtrees");
+
+    XMEMSET(&mop, 0, sizeof(mop));
+    mop.op = CM_MTC_CLEAR_SUBTREES;
+    return cm_mtc_op(cm, caId, caIdSz, &mop);
+}
+
+/* Revoke the serial numbers [first, last] of a Merkle Tree CA (Section 7.5).
+ *
+ * @param [in] cm      Certificate manager.
+ * @param [in] caId    Binary CA ID of a loaded Merkle Tree CA.
+ * @param [in] caIdSz  Length of CA ID.
+ * @param [in] first   First revoked serial number.
+ * @param [in] last    Last revoked serial number.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  Negative value on failure.
+ */
+int wolfSSL_CertManagerMtcAddRevokedRange(WOLFSSL_CERT_MANAGER* cm,
+    const unsigned char* caId, unsigned int caIdSz, word64 first, word64 last)
+{
+    CmMtcOp mop;
+
+    WOLFSSL_ENTER("wolfSSL_CertManagerMtcAddRevokedRange");
+
+    XMEMSET(&mop, 0, sizeof(mop));
+    mop.op = CM_MTC_ADD_REVOKED;
+    mop.first = first;
+    mop.last = last;
+    return cm_mtc_op(cm, caId, caIdSz, &mop);
+}
+#endif /* WOLFSSL_MTC && WOLFSSL_ASN_TEMPLATE */
 
 #endif /* NO_CERTS */
 
