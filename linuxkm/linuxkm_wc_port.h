@@ -761,9 +761,10 @@
         /* for task_stack_page() */
         #include <linux/sched/task_stack.h>
     #endif
-    #if __has_include(<linux/sched/mm.h>)
+    #if __has_include(<linux/sched/mm.h>) || (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0))
         /* for memalloc_noio_save() and memalloc_noio_restore() -- on kernels
          * without this header they come in through <linux/sched.h> above.
+         * This header was added by upstream 6e84f31522f and related.
          */
         #include <linux/sched/mm.h>
     #endif
