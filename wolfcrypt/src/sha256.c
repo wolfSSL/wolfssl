@@ -3414,7 +3414,10 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
     #if defined(WOLFSSL_KCAPI_HASH)
         KcapiHashFree(&sha224->kcapi);
     #endif
-    #if defined(WOLFSSL_RENESAS_RX64_HASH)
+    #if defined(WOLFSSL_RENESAS_RX64_HASH) || defined(WOLFSSL_HASH_KEEP) || \
+        (defined(WOLFSSL_RENESAS_RSIP) && \
+        (WOLFSSL_RENESAS_RZFSP_VER >= 220) && \
+        !defined(NO_WOLFSSL_RENESAS_FSPSM_HASH))
         if (sha224->msg != NULL) {
             ForceZero(sha224->msg, sha224->len);
             XFREE(sha224->msg, sha224->heap, DYNAMIC_TYPE_TMP_BUFFER);
