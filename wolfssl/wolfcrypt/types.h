@@ -541,9 +541,9 @@ enum {
  * Algorithm 22, FIPS 186-5 sec 7.6 and RFC 8032 sec 5.1. */
 #define WC_MAX_SIG_CTX_SZ 255U
 
-/* Most input bytes the module takes in one call; larger inputs are split
- * across calls. */
-#define WC_MAX_INPUT_SZ 0x7FFFFFFFU
+/* Most input bytes the module takes in one call: the largest value a word32
+ * length can exceed. Larger inputs are split across calls. */
+#define WC_MAX_INPUT_SZ 0xFFFFFFFEU
 
 #ifndef WC_STATIC_STRUCT_INITIALIZER
     /* Note, don't use this to dynamically initialize structs on the stack.
