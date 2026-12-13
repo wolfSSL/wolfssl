@@ -337,6 +337,12 @@ int test_wc_Md5HmacUpdate(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_HmacUpdate(&hmac, NULL, (word32)a.inLen),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(WOLFSSL_KCAPI_HMAC) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* Over the per-call maximum; MD5 itself has no cap. */
+    ExpectIntEQ(wc_HmacUpdate(&hmac, (byte*)a.input, WC_MAX_INPUT_SZ + 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
     ExpectIntEQ(wc_HmacUpdate(&hmac, (byte*)a.input, 0), 0);
 

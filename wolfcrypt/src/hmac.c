@@ -1201,7 +1201,8 @@ int wc_HmacUpdate(Hmac* hmac, const byte* msg, word32 length)
 {
     int ret = 0;
 
-    if (hmac == NULL || (msg == NULL && length > 0)) {
+    if (hmac == NULL || (msg == NULL && length > 0) ||
+        length > WC_MAX_INPUT_SZ) {
         return BAD_FUNC_ARG;
     }
     if (length == 0) {
