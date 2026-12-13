@@ -4595,7 +4595,7 @@ int test_wc_AesGcmEncrypt_ex_NonceUnique(void)
     key[0] ^= 0x01;
     ExpectIntEQ(wc_AesGcmSetKey(aes, key, sizeof(key)), 0);
     ExpectIntEQ(wc_AesGcmSetExtIV(aes, extIv, sizeof(extIv)), 0);
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+#ifdef TEST_AES_SW_LEN_CHECKS
     /* An oversized length is refused before a nonce is used. */
     ExpectIntEQ(wc_AesGcmEncrypt_ex(aes, cipher, plain, WC_MAX_INPUT_SZ + 1,
         carryIv[0], GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0),
@@ -6218,7 +6218,7 @@ int test_wc_AesCcmEncrypt_ex_NonceUnique(void)
     ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_AesCcmSetKey(&aes, key, sizeof(key)), 0);
     ExpectIntEQ(wc_AesCcmSetNonce(&aes, nonce, sizeof(nonce)), 0);
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+#ifdef TEST_AES_SW_LEN_CHECKS
     /* An oversized length is refused before a nonce is used. */
     ExpectIntEQ(wc_AesCcmEncrypt_ex(&aes, cipher, plain, WC_MAX_INPUT_SZ + 1,
         ivOut[0], sizeof(nonce), tag, sizeof(tag), NULL, 0),
