@@ -7496,7 +7496,7 @@ int test_wolfSSL_DTLS_rx_contradiction(void)
     ExpectIntEQ(msg->type, certificate);
     ExpectIntEQ(msg->bytesReceived, 20);
     ExpectIntEQ(msg->fragBucketListCount, 1);
-    if (msg->fragBucketList != NULL)
+    if (EXPECT_SUCCESS() && (msg->fragBucketList != NULL))
         ExpectBufEQ(msg->fragBucketList->buf, t, 20);
     dfbr_set_auth(ssl, 0);
     dfbr_free_list(ssl);
