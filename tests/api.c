@@ -33848,7 +33848,8 @@ static int test_wc_SignCRL_mldsa(void)
     !defined(NO_ASN) && defined(WOLFSSL_HAVE_MLDSA) && \
     defined(TEST_MLDSA_HAVE_IMPL) && \
     defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
-    !defined(WOLFSSL_MLDSA_NO_ASN1)
+    !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && !defined(WOLFSSL_MLDSA_NO_ASN1)
     static const struct {
         const char* certDer;
         const char* keyPem;
