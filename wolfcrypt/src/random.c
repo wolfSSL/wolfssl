@@ -730,6 +730,16 @@ static int RngReseedNow(WC_RNG* rng, const byte* addIn, word32 addInSz);
     #define WC_RNG_GETPID() 0
 #endif
 
+/* BAD_FUNC_ARG for a NULL buffer with a length, or a length over the maximum.
+ * SP 800-90A Rev. 1 sec 9.1 step 3, sec 9.2 step 3, sec 9.3.1 step 4. */
+static WARN_UNUSED_RESULT int DrbgInputCheck(const byte* in, word32 inSz)
+{
+    if ((in == NULL && inSz > 0) || inSz > WC_DRBG_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+    return 0;
+}
+
 /* Start NIST DRBG code */
 #ifdef HAVE_HASHDRBG
 
@@ -1684,11 +1694,13 @@ int wc_RNG_DRBG_Reseed_AddIn(WC_RNG* rng, const byte* seed, word32 seedSz,
         return BAD_FUNC_ARG;
     }
 
-    /* Hash_df() skips a NULL input regardless of its stated length, so
-     * without this the caller's additional input would be dropped and
-     * success reported.  Matches _InitRng() and ReseedRBGC(). */
-    if ((addIn == NULL) && (addInSz > 0))
-        return BAD_FUNC_ARG;
+    /* Hash_df() would skip a NULL input whatever its length, so NULL with a
+     * length is refused, as is a length over WC_DRBG_MAX_INPUT_SZ. */
+    ret = DrbgInputCheck(seed, seedSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
 
 #if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
     /* When build settings forbid updating the RBGC stratum, we must refuse
@@ -3043,10 +3055,15 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_Stir_AddIn_local(WC_RNG* rng,
                                         const byte* seed, word32 seedSz,
                                         const byte *addIn, word32 addInSz)
 {
+    int ret;
+
     if (rng == NULL || seed == NULL)
         return BAD_FUNC_ARG;
-    if ((addIn == NULL) && (addInSz != 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(seed, seedSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
 
     if (rng->status != WC_DRBG_OK)
         return RNG_FAILURE_E;
@@ -3058,7 +3075,7 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_Stir_AddIn_local(WC_RNG* rng,
     }
 
     {
-        int ret = Hash_DRBG_StirGenerate(rng, seed, seedSz);
+        ret = Hash_DRBG_StirGenerate(rng, seed, seedSz);
         if ((ret == 0) && (addIn != NULL) && (addInSz > 0)) {
             /* Second chunk as its own specified generate: additional
              * input is per-call, and chunking beats concatenation
@@ -3250,7 +3267,8 @@ int wc_RNG_TestSeed(const byte* seed, word32 seedSz)
     int rctFailed = 0;
     int aptFailed = 0;
 
-    if (seed == NULL || seedSz < SEED_BLOCK_SZ) {
+    if (seed == NULL || seedSz < SEED_BLOCK_SZ ||
+        seedSz > WC_DRBG_MAX_INPUT_SZ) {
         return BAD_FUNC_ARG;
     }
 
@@ -3534,12 +3552,13 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
 
     if (rng == NULL)
         return BAD_FUNC_ARG;
-    if (userSeed == NULL && userSeedSz != 0)
-        return BAD_FUNC_ARG;
-    if (nonce == NULL && nonceSz != 0)
-        return BAD_FUNC_ARG;
-    if (perso == NULL && persoSz != 0)
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(userSeed, userSeedSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(perso, persoSz);
+    if (ret != 0)
+        return ret;
     if ((userSeedSz > 0) && (seedRng != NULL))
         return BAD_FUNC_ARG;
 
@@ -6292,11 +6311,12 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_ReseedRBGC_local(
 #endif
     WC_RNG_PID_ARG my_pid = WC_RNG_GETPID();
 
-    if ((rng == NULL) || (root == NULL) || (rng == root) ||
-        ((nonce == NULL) && (nonceSz > 0)))
-    {
+    if ((rng == NULL) || (root == NULL) || (rng == root)) {
         return BAD_FUNC_ARG;
     }
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WC_RNG_RBGC_STRATUM_IMMUTABLE
     if (credited && (rng->RBGCStratum == 0))
@@ -6723,8 +6743,9 @@ static int RngReseedNow(WC_RNG* rng, const byte* addIn, word32 addInSz)
 
     if (rng == NULL)
         return BAD_FUNC_ARG;
-    if ((addIn == NULL) && (addInSz > 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
     ret = rng_lock_required_check(rng);
     if (ret != 0)
         return ret;
@@ -7340,8 +7361,9 @@ static WARN_UNUSED_RESULT int wc_RNG_DRBG_NextSeedNow_AddIn_local(
     if (rng == NULL)
         return BAD_FUNC_ARG;
 
-    if ((addIn == NULL) && (addInSz != 0))
-        return BAD_FUNC_ARG;
+    ret = DrbgInputCheck(addIn, addInSz);
+    if (ret != 0)
+        return ret;
 
     ret = rng_lock_required_check(rng);
     if (ret != 0)
@@ -7607,7 +7629,8 @@ int wc_RNG_DRBG_NextStirStore(WC_RNG* rng, const byte *addIn, word32 addInSz)
 {
     WC_ATOMIC_INT_ARG cur;
 
-    if ((rng == NULL) || (addIn == NULL) || (addInSz == 0))
+    if ((rng == NULL) || (addIn == NULL) || (addInSz == 0) ||
+        (addInSz > WC_DRBG_MAX_INPUT_SZ))
         return BAD_FUNC_ARG;
 
     /* Note, rng need not be locked -- that's the whole point of the
@@ -8530,6 +8553,14 @@ int wc_RNG_HealthTest_ex(int reseed, const byte* nonce, word32 nonceSz,
     DRBG_internal  drbg_var;
 #endif
 
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedA, seedASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedB, seedBSz);
+    if (ret != 0)
+        return ret;
+
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_internal*)XMALLOC(sizeof(DRBG_internal), heap,
         DYNAMIC_TYPE_RNG);
@@ -9043,6 +9074,20 @@ int wc_RNG_HealthTest_SHA512_ex(int reseed,
         return BAD_FUNC_ARG;
     }
 
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(persoString, persoStringSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedA, seedASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedB, seedBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalA, additionalASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalB, additionalBSz);
+    if (ret != 0)
+        return ret;
+
     if (outputSz != RNG_HEALTH_TEST_CHECK_SIZE_SHA512) {
         return BAD_FUNC_ARG;
     }
@@ -9107,6 +9152,12 @@ int wc_RNG_HealthTest_SHA512(int reseed,
 #ifndef WOLFSSL_SMALL_STACK
     DRBG_SHA512_internal  drbg_var;
 #endif
+
+    ret = DrbgInputCheck(seedA, seedASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(seedB, seedBSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_SHA512_internal*)XMALLOC(sizeof(DRBG_SHA512_internal), NULL,
@@ -9183,9 +9234,29 @@ int wc_RNG_HealthTest_SHA256_ex(
     DRBG_internal  drbg_var;
 #endif
 
-    if (entropyA == NULL || output == NULL || outputSz == 0) {
+    /* SP 800-90A Rev. 1 sec 10.1 Table 2: at most 2^19 bits per request. */
+    if (entropyA == NULL || output == NULL || outputSz == 0 ||
+        outputSz > RNG_MAX_BLOCK_LEN) {
         return BAD_FUNC_ARG;
     }
+
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(persoString, persoStringSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyA, entropyASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyB, entropyBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyC, entropyCsz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalA, additionalASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalB, additionalBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalReseed, additionalReseedSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_internal*)XMALLOC(sizeof(DRBG_internal), heap,
@@ -9292,9 +9363,29 @@ int wc_RNG_HealthTest_SHA512_ex2(
     DRBG_SHA512_internal  drbg_var;
 #endif
 
-    if (entropyA == NULL || output == NULL || outputSz == 0) {
+    /* SP 800-90A Rev. 1 sec 10.1 Table 2: at most 2^19 bits per request. */
+    if (entropyA == NULL || output == NULL || outputSz == 0 ||
+        outputSz > RNG_MAX_BLOCK_LEN) {
         return BAD_FUNC_ARG;
     }
+
+    ret = DrbgInputCheck(nonce, nonceSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(persoString, persoStringSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyA, entropyASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyB, entropyBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(entropyC, entropyCsz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalA, additionalASz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalB, additionalBSz);
+    if (ret == 0)
+        ret = DrbgInputCheck(additionalReseed, additionalReseedSz);
+    if (ret != 0)
+        return ret;
 
 #ifdef WOLFSSL_SMALL_STACK
     drbg = (DRBG_SHA512_internal*)XMALLOC(sizeof(DRBG_SHA512_internal), heap,
