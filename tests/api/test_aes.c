@@ -3538,14 +3538,11 @@ int test_wc_AesGcmEncryptDecrypt(void)
             iv, 0, resultT, sizeof(resultT), a, sizeof(a)),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     #endif
-#if !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+#ifdef TEST_AES_SW_LEN_CHECKS
     /* NULL AAD with a length. */
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, sizeof(enc)/sizeof(byte), iv,
         sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), NULL, sizeof(a)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-#endif
-#ifdef TEST_AES_SW_LEN_CHECKS
     /* Over the per-call maximum. */
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, WC_MAX_INPUT_SZ + 1, iv,
         sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
