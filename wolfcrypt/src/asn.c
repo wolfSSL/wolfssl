@@ -7788,7 +7788,7 @@ int EncodeObjectId(const word16* in, word32 inSz, byte* out, word32* outSz)
 /* Decode DER encoded form of OID into word16 OID dot separated.
  *
  * Each arc is stored as a word16, so arc values larger than 65535 are
- * truncated. Use DecodeObjectId32() in new code.
+ * truncated. Use wc_local_DecodeObjectId32() in new code.
  *
  * @param [in]      in     Byte array containing OID.
  * @param [in]      inSz   Size of OID in bytes.
@@ -7801,7 +7801,8 @@ int EncodeObjectId(const word16* in, word32 inSz, byte* out, word32* outSz)
  *          are required to hold the two arcs encoded in the first byte.
  * @return  ASN_OBJECT_ID_E when an arc is encoded in more than 4 bytes.
  */
-int DecodeObjectId(const byte* in, word32 inSz, word16* out, word32* outSz)
+int wc_local_DecodeObjectId(const byte* in, word32 inSz, word16* out,
+    word32* outSz)
 {
     int x = 0, y = 0;
     word32 t = 0;
@@ -7853,7 +7854,7 @@ int DecodeObjectId(const byte* in, word32 inSz, word16* out, word32* outSz)
 
 /* Decode DER encoded form of OID into word32 OID dot separated.
  *
- * Same as DecodeObjectId() but outputs to a word32 array so that OID
+ * Same as wc_local_DecodeObjectId() but outputs to a word32 array so that OID
  * arc values larger than a word16 are not truncated.
  *
  * @param [in]      in     Byte array containing OID.
@@ -7867,7 +7868,8 @@ int DecodeObjectId(const byte* in, word32 inSz, word16* out, word32* outSz)
  *          are required to hold the two arcs encoded in the first byte.
  * @return  ASN_OBJECT_ID_E when an arc value does not fit in a word32.
  */
-int DecodeObjectId32(const byte* in, word32 inSz, word32* out, word32* outSz)
+int wc_local_DecodeObjectId32(const byte* in, word32 inSz, word32* out,
+    word32* outSz)
 {
     int x = 0, y = 0;
     word32 t = 0, cnt = 0;
@@ -8003,7 +8005,7 @@ static int DumpOID(const byte* oidData, word32 oidSz, word32 oid,
         word32 decOid[MAX_OID_SZ];
         word32 decOidSz = MAX_OID_SZ;
         /* Decode the OID into dotted form. */
-        ret = DecodeObjectId32(oidData, oidSz, decOid, &decOidSz);
+        ret = wc_local_DecodeObjectId32(oidData, oidSz, decOid, &decOidSz);
         if (ret == 0) {
             printf("  Decoded (Sz %u): ", decOidSz);
             for (i=0; i<decOidSz; i++) {
@@ -8012,7 +8014,7 @@ static int DumpOID(const byte* oidData, word32 oidSz, word32 oid,
             printf("\n");
         }
         else {
-            printf("DecodeObjectId32 failed: %d\n", ret);
+            printf("wc_local_DecodeObjectId32 failed: %d\n", ret);
         }
     }
     #endif /* HAVE_OID_DECODING */
@@ -15581,7 +15583,7 @@ static int GenerateDNSEntryRIDString(DNS_entry* entry, void* heap)
     #endif
         {
             /* Decode OBJECT_ID into dotted form array. */
-            ret = DecodeObjectId32((const byte*)(entry->name),
+            ret = wc_local_DecodeObjectId32((const byte*)(entry->name),
                     (word32)entry->len, tmpName, &tmpSize);
 
             if (ret == 0) {
@@ -20363,8 +20365,9 @@ int wolfssl_local_MatchBaseName(int type, const char* name, int nameSz,
     }
 
     if (type == ASN_DNS_TYPE) {
-        /* MatchDomainName treats one trailing dot as the absolute-FQDN marker.
-         * Apply the same normalization before enforcing DNS name constraints.
+        /* wolfssl_local_MatchDomainName treats one trailing dot as the
+         * absolute-FQDN marker. Apply the same normalization before enforcing
+         * DNS name constraints.
          */
         if (name[nameSz - 1] == '.') {
             nameSz--;
@@ -20852,10 +20855,10 @@ static void PrevDnsLabel(const char* s, int end, int* outStart,
 /* Match a wildcard DNS SAN against a DNS name-constraint subtree.
  *
  * A wildcard SAN denotes the set of names its '*'(s) can expand to. Because a
- * '*' never crosses a label boundary (see MatchDomainName), every expansion
- * has the same number of labels and only the content of '*'-bearing labels
- * varies. Matching is therefore done label-by-label from the right against the
- * constraint base.
+ * '*' never crosses a label boundary (see wolfssl_local_MatchDomainName), every
+ * expansion has the same number of labels and only the content of '*'-bearing
+ * labels varies. Matching is therefore done label-by-label from the right
+ * against the constraint base.
  *
  * permitted != 0: containment. Accept only if EVERY expansion stays inside the
  *   subtree, i.e. each of the right-most base-length labels of the name is
@@ -20882,8 +20885,9 @@ int wolfssl_local_MatchDnsConstraintWildcard(const char* name, int nameSz,
         return 0;
     }
 
-    /* MatchDomainName treats one trailing dot as the absolute-FQDN marker.
-     * Apply the same normalization before label-wise constraint matching.
+    /* wolfssl_local_MatchDomainName treats one trailing dot as the
+     * absolute-FQDN marker. Apply the same normalization before label-wise
+     * constraint matching.
      */
     if (name[nameSz - 1] == '.') {
         nameSz--;
@@ -21263,8 +21267,8 @@ static int NameConstraintListHasType(Base_entry* list, byte nameType)
  * must stay subject to DNS constraints. Any CN made only of letters, digits,
  * "-._*:" and bytes >= 0x80 qualifies: that covers single-label names such as
  * "localhost", wildcards, IP literals and UTF-8 U-labels, all of which
- * MatchDomainName can match byte for byte. A CN holding any other byte, such
- * as the space in "John Doe", is not a host name. */
+ * wolfssl_local_MatchDomainName can match byte for byte. A CN holding any other
+ * byte, such as the space in "John Doe", is not a host name. */
 static int CnMayBeHostName(const char* cn, int cnLen)
 {
     int i;
@@ -21753,9 +21757,9 @@ static int DecodeGeneralName(const byte* input, word32* inOutIdx, byte tag,
      * An embedded NUL makes a dNSName an invalid presented identifier
      * (RFC 6125 Sec. 6.3 / RFC 9525 Sec. 6.3), not a malformed certificate.
      * Store it so its presence still suppresses Subject CN fallback, but
-     * length-based matching in MatchDomainName never matches a NUL-free
-     * reference hostname. The result is DOMAIN_NAME_MISMATCH at verification
-     * time rather than ASN_PARSE_E at parse time. */
+     * length-based matching in wolfssl_local_MatchDomainName never matches a
+     * NUL-free reference hostname. The result is DOMAIN_NAME_MISMATCH at
+     * verification time rather than ASN_PARSE_E at parse time. */
     if (tag == (ASN_CONTEXT_SPECIFIC | ASN_DNS_TYPE)) {
         ret = SetDNSEntry(cert->heap, WC_DNS_POOL(cert),
                 (const char*)(input + idx), len, ASN_DNS_TYPE,
@@ -24018,9 +24022,9 @@ static int DecodeAltSigVal(const byte* input, int sz, DecodedCert* cert)
  * @return  MEMORY_E on dynamic memory allocation failure.
  * @return  Other negative values on error.
  */
-WOLFSSL_TEST_VIS int DecodeExtensionType(const byte* input, word32 length,
-                                         word32 oid, byte critical,
-                                         DecodedCert* cert, int *isUnknownExt)
+WOLFSSL_TEST_VIS int wc_local_DecodeExtensionType(const byte* input,
+    word32 length, word32 oid, byte critical, DecodedCert* cert,
+    int *isUnknownExt)
 {
     int ret = 0;
     word32 idx = 0;
@@ -24469,15 +24473,15 @@ static int DecodeCertExtensions(DecodedCert* cert)
             word32 length = dataASN[CERTEXTASN_IDX_VAL].length;
 
             /* Decode the extension by type. */
-            ret = DecodeExtensionType(input + idx, length, oid, critical, cert,
-                                      &isUnknownExt);
+            ret = wc_local_DecodeExtensionType(input + idx, length, oid,
+                                               critical, cert, &isUnknownExt);
 #ifdef WC_ASN_UNKNOWN_EXT_CB
             if (isUnknownExt) {
                 if (cert->unknownExtCallback32Ex != NULL ||
                         cert->unknownExtCallback32 != NULL) {
                     word32 decOid[MAX_OID_SZ];
                     word32 decOidSz = MAX_OID_SZ;
-                    ret = DecodeObjectId32(
+                    ret = wc_local_DecodeObjectId32(
                             dataASN[CERTEXTASN_IDX_OID].data.oid.data,
                             dataASN[CERTEXTASN_IDX_OID].data.oid.length,
                             decOid, &decOidSz);
@@ -24485,7 +24489,8 @@ static int DecodeCertExtensions(DecodedCert* cert)
                         /* Should never get here as the extension was
                          * successfully decoded earlier.
                          * Something might be corrupted. */
-                        WOLFSSL_MSG("DecodeObjectId32() failed. Corruption?");
+                        WOLFSSL_MSG(
+                            "wc_local_DecodeObjectId32() failed. Corruption?");
                         WOLFSSL_ERROR(ret);
                     }
 
@@ -24518,7 +24523,7 @@ static int DecodeCertExtensions(DecodedCert* cert)
                         cert->unknownExtCallback != NULL) {
                     word16 decOid[MAX_OID_SZ];
                     word32 decOidSz = MAX_OID_SZ;
-                    ret = DecodeObjectId(
+                    ret = wc_local_DecodeObjectId(
                             dataASN[CERTEXTASN_IDX_OID].data.oid.data,
                             dataASN[CERTEXTASN_IDX_OID].data.oid.length,
                             decOid, &decOidSz);
@@ -24526,7 +24531,8 @@ static int DecodeCertExtensions(DecodedCert* cert)
                         /* Should never get here as the extension was
                          * successfully decoded earlier.
                          * Something might be corrupted. */
-                        WOLFSSL_MSG("DecodeObjectId() failed. Corruption?");
+                        WOLFSSL_MSG(
+                            "wc_local_DecodeObjectId() failed. Corruption?");
                         WOLFSSL_ERROR(ret);
                     }
 
@@ -27523,7 +27529,8 @@ exit_pcr:
     return ret;
 }
 
-int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
+int wc_local_FillSigner(Signer* signer, DecodedCert* cert, int type,
+    DerBuffer *der)
 {
     int ret = 0;
 
@@ -27631,7 +27638,7 @@ int FillSigner(Signer* signer, DecodedCert* cert, int type, DerBuffer *der)
 }
 
 /* Create and init an new signer */
-Signer* MakeSigner(void* heap)
+Signer* wc_local_MakeSigner(void* heap)
 {
     Signer* signer = (Signer*) XMALLOC(sizeof(Signer), heap,
                                        DYNAMIC_TYPE_SIGNER);
@@ -27652,19 +27659,21 @@ Signer* MakeSigner(void* heap)
  *                          On out, pointer is no longer valid.
  * @param [in]      heap    Dynamic memory hint.
  */
-void FreeSigner(Signer* signer, void* heap)
+void wc_local_FreeSigner(Signer* signer, void* heap)
 {
     (void)signer;
     (void)heap;
 
-    /* this cast is safe because signer->name is only set in FillSigner()
-     * from cert->subjectCN, and only if cert->subjectCNStored, in which case
-     * cert->subjectCN is set to NULL, imparting ownership to the Signer object.
+    /* this cast is safe because signer->name is only set in
+     * wc_local_FillSigner() from cert->subjectCN, and only if
+     * cert->subjectCNStored, in which case cert->subjectCN is set to NULL,
+     * imparting ownership to the Signer object.
      */
     XFREE((void *)(wc_ptr_t)signer->name, heap, DYNAMIC_TYPE_SUBJECT_CN);
-    /* this cast is safe because signer->publicKey is only set in FillSigner()
-     * from cert->publicKey, and only if cert->pubKeyStored, in which case
-     * cert->publicKey is set to NULL, imparting ownership to the Signer object.
+    /* this cast is safe because signer->publicKey is only set in
+     * wc_local_FillSigner() from cert->publicKey, and only if
+     * cert->pubKeyStored, in which case cert->publicKey is set to NULL,
+     * imparting ownership to the Signer object.
      */
     XFREE((void*)(wc_ptr_t)signer->publicKey, heap, DYNAMIC_TYPE_PUBLIC_KEY);
 #ifdef WOLFSSL_DUAL_ALG_CERTS
@@ -27700,7 +27709,7 @@ void FreeSignerTable(Signer** table, int rows, void* heap)
         Signer* signer = table[i];
         while (signer) {
             Signer* next = signer->next;
-            FreeSigner(signer, heap);
+            wc_local_FreeSigner(signer, heap);
             signer = next;
         }
         table[i] = NULL;
@@ -27718,7 +27727,7 @@ void FreeSignerTableType(Signer** table, int rows, byte type, void* heap)
         while (signer) {
             if (signer->type == type) {
                 *next = signer->next;
-                FreeSigner(signer, heap);
+                wc_local_FreeSigner(signer, heap);
                 signer = *next;
             }
             else {
@@ -40360,9 +40369,9 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                 /* Validate the OID encoding before decoding it. GetLength()
                  * returns 0 (not an error) for a zero-length item, and an OID
                  * whose last content octet has bit 8 set encodes no complete
-                 * sub-identifier. In either case DecodeObjectId32() returns 0
-                 * with *outSz == 0, having written nothing to decOid, which
-                 * would hand the callback an uninitialized OID buffer. */
+                 * sub-identifier. In either case wc_local_DecodeObjectId32()
+                 * returns 0 with *outSz == 0, having written nothing to decOid,
+                 * which would hand the callback an uninitialized OID buffer. */
                 if (GetASN_ObjectId(buff, oidContent, oidLen) != 0) {
                     return ASN_PARSE_E;
                 }
@@ -40375,10 +40384,10 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                     /* Redundant given the check above, but it makes
                      * "the callback never sees uninitialized stack" true
                      * by construction rather than by reasoning about
-                     * DecodeObjectId32's internals. */
+                     * wc_local_DecodeObjectId32's internals. */
                     XMEMSET(decOid, 0, sizeof(decOid));
-                    cbRet = DecodeObjectId32(buff + oidContent, (word32)oidLen,
-                        decOid, &decOidSz);
+                    cbRet = wc_local_DecodeObjectId32(buff + oidContent,
+                        (word32)oidLen, decOid, &decOidSz);
                     if (cbRet == 0 && dcrl->unknownExtCallback32 != NULL) {
                         cbRet = dcrl->unknownExtCallback32(decOid, decOidSz,
                             critical, buff + valIdx, (word32)valLen);
@@ -40405,10 +40414,10 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                     /* Redundant given the check above, but it makes
                      * "the callback never sees uninitialized stack" true
                      * by construction rather than by reasoning about
-                     * DecodeObjectId's internals. */
+                     * wc_local_DecodeObjectId's internals. */
                     XMEMSET(decOid, 0, sizeof(decOid));
-                    cbRet = DecodeObjectId(buff + oidContent, (word32)oidLen,
-                        decOid, &decOidSz);
+                    cbRet = wc_local_DecodeObjectId(buff + oidContent,
+                        (word32)oidLen, decOid, &decOidSz);
                     if (cbRet == 0 && dcrl->unknownExtCallback != NULL) {
                         cbRet = dcrl->unknownExtCallback(decOid, decOidSz,
                             critical, buff + valIdx, (word32)valLen);
@@ -40889,7 +40898,7 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf, word32 idx,
                             dcrl->unknownExtCallback32 != NULL) {
                         word32 decOid[MAX_OID_SZ] = {0};
                         word32 decOidSz = MAX_OID_SZ;
-                        ret = DecodeObjectId32(
+                        ret = wc_local_DecodeObjectId32(
                             dataASN[CERTEXTASN_IDX_OID].data.oid.data,
                             dataASN[CERTEXTASN_IDX_OID].data.oid.length,
                             decOid, &decOidSz);
@@ -40922,7 +40931,7 @@ static int ParseCRL_Extensions(DecodedCRL* dcrl, const byte* buf, word32 idx,
                              dcrl->unknownExtCallback != NULL) {
                         word16 decOid[MAX_OID_SZ] = {0};
                         word32 decOidSz = MAX_OID_SZ;
-                        ret = DecodeObjectId(
+                        ret = wc_local_DecodeObjectId(
                             dataASN[CERTEXTASN_IDX_OID].data.oid.data,
                             dataASN[CERTEXTASN_IDX_OID].data.oid.length,
                             decOid, &decOidSz);
@@ -42402,7 +42411,7 @@ static void PrintObjectIdNum(XFILE file, unsigned char* oid, word32 len)
     word32 i;
 
     /* Decode OBJECT_ID into dotted form array. */
-    if (DecodeObjectId32(oid, len, dotted_nums, &num) == 0) {
+    if (wc_local_DecodeObjectId32(oid, len, dotted_nums, &num) == 0) {
         /* Print out each number of dotted form. */
         for (i = 0; i < num; i++) {
             XFPRINTF(file, "%lu", (unsigned long)dotted_nums[i]);

@@ -5016,7 +5016,7 @@ int wc_ecc_get_curve_id_from_oid(const byte* oid, word32 len)
 #ifdef HAVE_OID_DECODING
     /* in elements, not bytes */
     decOidSz = (word32)(sizeof(decOid) / sizeof(decOid[0]));
-    ret = DecodeObjectId(oid, len, decOid, &decOidSz);
+    ret = wc_local_DecodeObjectId(oid, len, decOid, &decOidSz);
     if (ret != 0) {
         return ret;
     }

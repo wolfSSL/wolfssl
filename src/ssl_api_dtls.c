@@ -1460,7 +1460,7 @@ int wolfSSL_dtls_retransmit(WOLFSSL* ssl)
         int result;
 #ifdef WOLFSSL_DTLS13
         if (IsAtLeastTLSv1_3(ssl->version))
-            result = Dtls13DoScheduledWork(ssl);
+            result = wolfssl_local_Dtls13DoScheduledWork(ssl);
         else
 #endif
             result = DtlsMsgPoolSend(ssl, 0);
@@ -1639,10 +1639,10 @@ int wolfSSL_dtls13_do_scheduled_work(WOLFSSL* ssl)
     /* An earlier call may have left a record only partly written. Retry it
      * first: the request that produced it has already been consumed, so
      * nothing else would send it, and every other caller of
-     * Dtls13DoScheduledWork() pairs it with this same flush. Only a record
-     * this API built is retried here, which is what dtls13SendingAckOrRtx
-     * marks, so a partly written application record is left to the
-     * wolfSSL_write() the caller has to repeat anyway. */
+     * wolfssl_local_Dtls13DoScheduledWork() pairs it with this same flush. Only
+     * a record this API built is retried here, which is what
+     * dtls13SendingAckOrRtx marks, so a partly written application record is
+     * left to the wolfSSL_write() the caller has to repeat anyway. */
     if (ssl->buffers.outputBuffer.length > 0 && ssl->dtls13SendingAckOrRtx) {
         ret = SendBuffered(ssl);
         if (ret != 0) {
@@ -1653,7 +1653,7 @@ int wolfSSL_dtls13_do_scheduled_work(WOLFSSL* ssl)
         ssl->dtls13SendingAckOrRtx = 0;
     }
 
-    ret = Dtls13DoScheduledWork(ssl);
+    ret = wolfssl_local_Dtls13DoScheduledWork(ssl);
     if (ret < 0) {
         ssl->error = ret;
         WOLFSSL_ERROR(ret);
@@ -1666,8 +1666,8 @@ int wolfSSL_dtls13_do_scheduled_work(WOLFSSL* ssl)
     /* Answer a KeyUpdate the peer requested. The read path defers this the
      * same way, and SendData() is otherwise the only thing that clears it.
      * Skip it while one of ours is still unacknowledged: DTLS must not have
-     * two KeyUpdates in flight, and Dtls13DoScheduledWork() above may have
-     * just started one. */
+     * two KeyUpdates in flight, and wolfssl_local_Dtls13DoScheduledWork() above
+     * may have just started one. */
     if (ssl->options.sendKeyUpdate && Dtls13CanSendKeyUpdate(ssl)) {
         /* Drop the request before sending, as SendData() does. DTLS commits
          * the record to the retransmit queue and consumes the handshake
@@ -1891,7 +1891,8 @@ void CookieSecretCtxFree(WOLFSSL_CTX* ctx)
 /* The secrets a cookie of type uses. An own primary rules the context out for
  * the type; an own secondary wins over the context's. Both of the context's
  * are read under one lock. COOKIE_ERROR: no primary anywhere. */
-int CookieSecretGet(const WOLFSSL* ssl, int type, CookieSecrets* cs)
+int wolfssl_local_CookieSecretGet(const WOLFSSL* ssl, int type,
+    CookieSecrets* cs)
 {
     const buffer* own = NULL;
     const buffer* ownSec = NULL;
@@ -1928,7 +1929,7 @@ int CookieSecretGet(const WOLFSSL* ssl, int type, CookieSecrets* cs)
 #endif
     ctxCs = &ssl->ctx->cookieSecret;
     if (CookieSecretLockRd(ctxCs) != 0) {
-        CookieSecretsClear(cs);
+        wolfssl_local_CookieSecretsClear(cs);
         return BAD_MUTEX_E;
     }
     if (ctxCs->keySz[0] != 0) {
@@ -1949,14 +1950,14 @@ int CookieSecretGet(const WOLFSSL* ssl, int type, CookieSecrets* cs)
     CookieSecretUnlock(ctxCs);
     if (cs->pri == NULL) {
         WOLFSSL_MSG("No cookie secret on the object or its context");
-        CookieSecretsClear(cs);
+        wolfssl_local_CookieSecretsClear(cs);
         return COOKIE_ERROR;
     }
     return 0;
 }
 
 /* Erase the copies of the context's keys */
-void CookieSecretsClear(CookieSecrets* cs)
+void wolfssl_local_CookieSecretsClear(CookieSecrets* cs)
 {
     ForceZero(cs->key, sizeof(cs->key));
 #ifdef WOLFSSL_CHECK_MEM_ZERO

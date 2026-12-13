@@ -660,7 +660,7 @@ static void wb_cookie_rows(WOLFSSL* ssl)
     XMEMSET(hash, 0x11, sizeof(hash));
 
     /* -- isTls13 = 1 :307 -- */
-    /* no secrets: TlsCheckCookie -> COOKIE_ERROR. The length is
+    /* no secrets: wolfssl_local_TlsCheckCookie -> COOKIE_ERROR. The length is
      * big-endian on the wire; ato16 reads it that way. */
     ch.cookieExt.elements = cookie;
     cookie[0] = 0;

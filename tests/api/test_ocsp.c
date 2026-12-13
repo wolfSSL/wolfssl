@@ -7129,7 +7129,7 @@ static int test_ocsp_ctx_request_drop_io_cb(void* ioCtx, const char* url,
     int urlSz, unsigned char* req, int reqSz, unsigned char** respBuf)
 {
     if (test_ocsp_ctx_request_drop_ctx != NULL) {
-        FreeCtxOcspRequestCache(test_ocsp_ctx_request_drop_ctx);
+        wolfssl_local_FreeCtxOcspRequestCache(test_ocsp_ctx_request_drop_ctx);
     }
     return test_ocsp_ctx_request_cache_io_cb(ioCtx, url, urlSz, req, reqSz,
         respBuf);

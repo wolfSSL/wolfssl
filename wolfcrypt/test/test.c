@@ -41346,8 +41346,8 @@ static wc_test_ret_t cert_no_malloc_test(void)
 
 #if !defined(NO_ASN_TIME) && !defined(NO_RSA) && defined(WOLFSSL_TEST_CERT) && \
     !defined(NO_FILESYSTEM)
-/* Test that FillSigner clears pubKeyStored/subjectCNStored after transferring
- * ownership, so a second call doesn't copy stale NULL pointers. */
+/* Test that wc_local_FillSigner clears pubKeyStored/subjectCNStored after
+ * transferring ownership, so a second call doesn't copy stale NULL pointers. */
 static wc_test_ret_t fill_signer_twice_test(void)
 {
     WC_DECLARE_VAR(cert, DecodedCert, 1, HEAP_HINT);
@@ -41380,8 +41380,8 @@ static wc_test_ret_t fill_signer_twice_test(void)
     if (bytes == 0)
         ERROR_OUT(WC_TEST_RET_ENC_ERRNO, done);
 
-    /* Create a DerBuffer for FillSigner (needed when WOLFSSL_SIGNER_DER_CERT
-     * is defined). */
+    /* Create a DerBuffer for wc_local_FillSigner (needed when
+     * WOLFSSL_SIGNER_DER_CERT is defined). */
     ret = AllocDer(&der, (word32)bytes, CERT_TYPE, HEAP_HINT);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
@@ -41397,12 +41397,13 @@ static wc_test_ret_t fill_signer_twice_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
 
-    /* First FillSigner: transfers publicKey and subjectCN ownership. */
-    signer1 = MakeSigner(HEAP_HINT);
+    /* First wc_local_FillSigner: transfers publicKey and subjectCN
+     * ownership. */
+    signer1 = wc_local_MakeSigner(HEAP_HINT);
     if (signer1 == NULL)
         ERROR_OUT(WC_TEST_RET_ENC_ERRNO, done);
 
-    ret = FillSigner(signer1, cert, CA_TYPE, der);
+    ret = wc_local_FillSigner(signer1, cert, CA_TYPE, der);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
 
@@ -41411,13 +41412,14 @@ static wc_test_ret_t fill_signer_twice_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
 
-    /* After FillSigner, cert->publicKey should be NULL. */
+    /* After wc_local_FillSigner, cert->publicKey should be NULL. */
     if (cert->publicKey != NULL) {
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
 
     /* BUG CHECK: pubKeyStored should have been cleared to 0.
-     * If it is still set, a second FillSigner would copy a NULL pointer. */
+     * If it is still set, a second wc_local_FillSigner would copy a NULL
+     * pointer. */
     if (cert->pubKeyStored != 0) {
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
@@ -41427,12 +41429,13 @@ static wc_test_ret_t fill_signer_twice_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_NC, done);
     }
 
-    /* Second FillSigner on the same cert should not copy NULL pointers. */
-    signer2 = MakeSigner(HEAP_HINT);
+    /* Second wc_local_FillSigner on the same cert should not copy NULL
+     * pointers. */
+    signer2 = wc_local_MakeSigner(HEAP_HINT);
     if (signer2 == NULL)
         ERROR_OUT(WC_TEST_RET_ENC_ERRNO, done);
 
-    ret = FillSigner(signer2, cert, CA_TYPE, der);
+    ret = wc_local_FillSigner(signer2, cert, CA_TYPE, der);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
 
@@ -41445,9 +41448,9 @@ done:
     FreeDecodedCert(cert);
     WC_FREE_VAR_EX(cert, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
     if (signer1 != NULL)
-        FreeSigner(signer1, HEAP_HINT);
+        wc_local_FreeSigner(signer1, HEAP_HINT);
     if (signer2 != NULL)
-        FreeSigner(signer2, HEAP_HINT);
+        wc_local_FreeSigner(signer2, HEAP_HINT);
     FreeDer(&der);
     XFREE(tmp, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 

@@ -1343,32 +1343,36 @@ static int wb_context_credential_ownership(WbFix* f)
     f->ssl->buffers.certChain = f->ctx->certChain = &chain;
     f->ssl->buffers.key = f->ctx->privateKey = &key;
     f->ssl->buffers.certChainCnt = f->ctx->certChainCnt = 1;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
         failed = 1;
 
     f->ctx->certificate = NULL;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != WC_NO_ERR_TRACE(BAD_STATE_E))
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) !=
+            WC_NO_ERR_TRACE(BAD_STATE_E))
         failed = 1;
     f->ssl->buffers.weOwnCert = 1;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
         failed = 1;
 
     f->ctx->certChain = NULL;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != WC_NO_ERR_TRACE(BAD_STATE_E))
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) !=
+            WC_NO_ERR_TRACE(BAD_STATE_E))
         failed = 1;
     f->ctx->certChain = &chain;
     f->ctx->certChainCnt = 2;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != WC_NO_ERR_TRACE(BAD_STATE_E))
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) !=
+            WC_NO_ERR_TRACE(BAD_STATE_E))
         failed = 1;
     f->ssl->buffers.weOwnCertChain = 1;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
         failed = 1;
 
     f->ctx->privateKey = NULL;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != WC_NO_ERR_TRACE(BAD_STATE_E))
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) !=
+            WC_NO_ERR_TRACE(BAD_STATE_E))
         failed = 1;
     f->ssl->buffers.weOwnKey = 1;
-    if (CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
         failed = 1;
 
     wb_reset(f);

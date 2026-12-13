@@ -3196,7 +3196,7 @@ int InitSSL_Ctx(WOLFSSL_CTX* ctx, WOLFSSL_METHOD* method, void* heap)
 
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     if (method->side != WOLFSSL_CLIENT_END &&
-            DtlsChPoolInit(&ctx->dtlsChPool) != 0) {
+            wolfssl_local_DtlsChPoolInit(&ctx->dtlsChPool) != 0) {
         WOLFSSL_MSG("Bad mutex init");
         WOLFSSL_ERROR_VERBOSE(BAD_MUTEX_E);
         return BAD_MUTEX_E;
@@ -3733,7 +3733,7 @@ void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
 #endif
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
     /* No object holds a reference any more, so none reaches the pool */
-    DtlsChPoolFree(&ctx->dtlsChPool, ctx->heap);
+    wolfssl_local_DtlsChPoolFree(&ctx->dtlsChPool, ctx->heap);
 #endif
 #if (defined(WOLFSSL_DTLS) || defined(WOLFSSL_SEND_HRR_COOKIE)) && \
     !defined(NO_WOLFSSL_SERVER)
@@ -8598,7 +8598,7 @@ static int IsStaleCtxDer(const DerBuffer* der, byte weOwn,
 
 /* Check the CTX still has the buffers the SSL points to but does not own.
  * Returns BAD_STATE_E when the CTX replaced one. */
-int CheckSSL_CTX_CertsAndKeys(const WOLFSSL* ssl)
+int wolfssl_local_CheckSSL_CTX_CertsAndKeys(const WOLFSSL* ssl)
 {
     const WOLFSSL_CTX* ctx = ssl->ctx;
     int stale = 0;
@@ -11735,7 +11735,7 @@ static size_t DtlsMsgRetainedBytes(const DtlsMsg* msg)
     return bytes;
 }
 
-size_t DtlsMsgListRetainedBytes(const DtlsMsg* head)
+size_t wolfssl_local_DtlsMsgListRetainedBytes(const DtlsMsg* head)
 {
     size_t bytes = 0;
     for (; head != NULL; head = head->next)
@@ -11757,7 +11757,7 @@ static DtlsMsg* DtlsMsgListUnlink(DtlsMsg* head, DtlsMsg* item)
 
 /* First complete message with the expected sequence number, wherever it is
  * in the list. */
-DtlsMsg* DtlsMsgListNextReady(WOLFSSL* ssl)
+DtlsMsg* wolfssl_local_DtlsMsgListNextReady(WOLFSSL* ssl)
 {
     DtlsMsg* cur = ssl->dtls_rx_msg_list;
 
@@ -11786,13 +11786,13 @@ void DtlsMsgListRemove(WOLFSSL* ssl, DtlsMsg* item)
 /* Drop stored messages the handshake already moved past. A retransmission
  * fragmented differently can complete a message through the record buffer
  * and leave an older partial copy behind. */
-void DtlsMsgListPurge(WOLFSSL* ssl)
+void wolfssl_local_DtlsMsgListPurge(WOLFSSL* ssl)
 {
     word32 expected = ssl->keys.dtls_expected_peer_handshake_number;
     DtlsMsg** prevNext = &ssl->dtls_rx_msg_list;
     DtlsMsg* cur = ssl->dtls_rx_msg_list;
 
-    WOLFSSL_ENTER("DtlsMsgListPurge");
+    WOLFSSL_ENTER("wolfssl_local_DtlsMsgListPurge");
     while (cur != NULL) {
         DtlsMsg* next = cur->next;
         if (cur->seq < expected) {
@@ -12498,7 +12498,7 @@ static int DtlsChPoolMakeRoom(DtlsChPool* pool, const DtlsMsg* keep,
     return 0;
 }
 
-int DtlsChPoolInit(DtlsChPool* pool)
+int wolfssl_local_DtlsChPoolInit(DtlsChPool* pool)
 {
     if (pool == NULL)
         return BAD_FUNC_ARG;
@@ -12514,7 +12514,7 @@ int DtlsChPoolInit(DtlsChPool* pool)
 
 /* Free every entry and the lock, without locking: nothing else may use the
  * pool. */
-void DtlsChPoolFree(DtlsChPool* pool, void* heap)
+void wolfssl_local_DtlsChPoolFree(DtlsChPool* pool, void* heap)
 {
     if (pool == NULL || !pool->ready)
         return;
@@ -12598,9 +12598,9 @@ static int DtlsChPoolMsgSet(DtlsMsg* msg, word32 seq, const byte* data,
         heap, dataSz, 0);
 }
 
-/* DtlsChPoolStore() with the pool locked and the arguments checked. Entries
- * that leave the pool to be freed go to *gone, the completed or verified one
- * to *out. */
+/* wolfssl_local_DtlsChPoolStore() with the pool locked and the arguments
+ * checked. Entries that leave the pool to be freed go to *gone, the completed
+ * or verified one to *out. */
 static int DtlsChPoolStoreLocked(DtlsChPool* pool, void* heap,
         const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
         word32 dataSz, word32 fragOffset, word32 fragSz, DtlsMsg** gone,
@@ -12719,7 +12719,7 @@ static int DtlsChPoolStoreLocked(DtlsChPool* pool, void* heap,
  * else its head verified and *isTls13 is what ClientHelloStatelessCommit()
  * takes. One that cannot be handed over is freed and the fragment is not
  * held. */
-int DtlsChPoolStore(DtlsChPool* pool, void* heap,
+int wolfssl_local_DtlsChPoolStore(DtlsChPool* pool, void* heap,
         const WOLFSSL_SOCKADDR* peer, word32 seq, const byte* data,
         word32 dataSz, word32 fragOffset, word32 fragSz, void* outHeap,
         DtlsMsg** out, const WOLFSSL* ssl, byte* isTls13)
@@ -12727,7 +12727,7 @@ int DtlsChPoolStore(DtlsChPool* pool, void* heap,
     DtlsMsg* gone = NULL;
     int ret;
 
-    WOLFSSL_ENTER("DtlsChPoolStore");
+    WOLFSSL_ENTER("wolfssl_local_DtlsChPoolStore");
     if (out != NULL)
         *out = NULL;
     if (pool == NULL || !pool->ready || peer == NULL || out == NULL ||
@@ -12787,7 +12787,7 @@ DtlsMsg* DtlsMsgInsert(DtlsMsg* head, DtlsMsg* item)
 
 /**
  * DtlsMsgPoolSave() adds the message to the end of the stored transmit
- * list. Must be called BEFORE BuildMessage or DtlsSEQIncrement or
+ * list. Must be called BEFORE wolfssl_local_BuildMessage or DtlsSEQIncrement or
  * anything else that increments ssl->keys.dtls_handshake_number.
  */
 int DtlsMsgPoolSave(WOLFSSL* ssl, const byte* data, word32 dataSz,
@@ -13015,13 +13015,14 @@ int DtlsMsgPoolSend(WOLFSSL* ssl, int sendOnlyFirstPacket)
 
                 output = GetOutputBuffer(ssl);
                 if (inputSz != ENUM_LEN)
-                    sendSz = BuildMessage(ssl, output, sendSz, input, inputSz,
-                                          handshake, 0, 0, 0, epochOrder);
+                    sendSz = wolfssl_local_BuildMessage(ssl, output, sendSz,
+                                input, inputSz, handshake, 0, 0, 0, epochOrder);
                 else
                     /* inputSz == ENUM_LEN must mean that this is a change cipher
                      * spec message */
-                    sendSz = BuildMessage(ssl, output, sendSz, input, inputSz,
-                                          change_cipher_spec, 0, 0, 0, epochOrder);
+                    sendSz = wolfssl_local_BuildMessage(ssl, output, sendSz,
+                        input, inputSz, change_cipher_spec, 0, 0, 0,
+                        epochOrder);
 
                 if (sendSz < 0) {
                     WOLFSSL_ERROR(BUILD_MSG_ERROR);
@@ -13868,7 +13869,7 @@ WC_MAYBE_UNUSED static int SendHandshakeMsg(WOLFSSL* ssl, byte* input,
                     != 0)
                 return ret;
 #endif
-            ret = BuildMessage(ssl, output, outputSz,
+            ret = wolfssl_local_BuildMessage(ssl, output, outputSz,
                         data, dataSz, handshake, 0, 0, 0, CUR_ORDER);
             if (ret >= 0)
                 outputSz = ret;
@@ -16321,8 +16322,9 @@ static int WildcardPlacementOK(const char* pattern, word32 patternLen,
    to left-most name component, compatible with RFC 2830 identity checking.
 
    return 1 on success */
-int MatchDomainName(const char* pattern, int patternLen, const char* str,
-                    word32 strLen, unsigned int flags)
+int wolfssl_local_MatchDomainName(const char* pattern, int patternLen,
+                                  const char* str, word32 strLen,
+                                  unsigned int flags)
 {
     int ret = 0;
     byte wildcardEligible = 1;
@@ -16579,7 +16581,8 @@ int CheckForAltNames(DecodedCert* dCert, const char* domain, word32 domainLen,
             continue;
         }
 
-        if (MatchDomainName(buf, (int)len, domain, domainLen, flags)) {
+        if (wolfssl_local_MatchDomainName(buf, (int)len, domain, domainLen,
+                flags)) {
             match = 1;
             if (checkCN != NULL) {
                 *checkCN = 0;
@@ -16632,8 +16635,9 @@ int CheckHostName(DecodedCert* dCert, const char *domainName,
      * must never be matched against the Subject Common Name. Skip the CN
      * fallback when verifying an IP address. */
     if (checkCN == 1 && !isIP) {
-        if (MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
-                            domainName, (word32)domainNameLen, flags) == 1) {
+        if (wolfssl_local_MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
+                                          domainName, (word32)domainNameLen,
+                                          flags) == 1) {
             ret = 0;
         }
         else {
@@ -18155,7 +18159,7 @@ void SslWaivedCAsFree(WOLFSSL* ssl)
         Signer* waived = ssl->waivedCAs;
 
         ssl->waivedCAs = waived->next;
-        FreeSigner(waived, SSL_CM(ssl)->heap);
+        wc_local_FreeSigner(waived, SSL_CM(ssl)->heap);
     }
 }
 
@@ -18870,12 +18874,12 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
         goto exit_mcs;
     XMEMCPY(derBuffer->buffer, cert->buffer, cert->length);
 
-    s = MakeSigner(SSL_CM(ssl)->heap);
+    s = wc_local_MakeSigner(SSL_CM(ssl)->heap);
     if (s == NULL) {
         ret = MEMORY_E;
         goto exit_mcs;
     }
-    ret = FillSigner(s, dCertAdd, type, derBuffer);
+    ret = wc_local_FillSigner(s, dCertAdd, type, derBuffer);
     if (ret != 0)
         goto exit_mcs;
 
@@ -18884,7 +18888,7 @@ static int ProcessPeerCertMakeChainSigner(WOLFSSL* ssl, buffer* cert, int type,
 
 exit_mcs:
     if (s != NULL)
-        FreeSigner(s, SSL_CM(ssl)->heap);
+        wc_local_FreeSigner(s, SSL_CM(ssl)->heap);
     if (derBuffer != NULL)
         FreeDer(&derBuffer);
     if (dCertAdd_inited)
@@ -18923,7 +18927,7 @@ static int ProcessPeerCertAddWaivedCA(WOLFSSL* ssl, buffer* cert)
     ret = ProcessPeerCertMakeChainSigner(ssl, cert, WOLFSSL_TEMP_CA, &s);
     if (ret == 0 && s != NULL) {
         if (ProcessPeerCertIsDupWaivedCA(ssl, s)) {
-            FreeSigner(s, SSL_CM(ssl)->heap);
+            wc_local_FreeSigner(s, SSL_CM(ssl)->heap);
         }
         else {
             s->next = ssl->waivedCAs;
@@ -19892,7 +19896,7 @@ static int ProcessPeerCertAddPendingCA(WOLFSSL* ssl, buffer* cert)
     if (ret == 0 && s != NULL) {
         ret = TLSX_CSR2_AddPendingSigner(ssl->extensions, s);
         if (ret != 0)
-            FreeSigner(s, SSL_CM(ssl)->heap);
+            wc_local_FreeSigner(s, SSL_CM(ssl)->heap);
     }
 
     return ret;
@@ -20673,8 +20677,8 @@ static int CheckPeerHostName(DecodedCert* dCert, const char* name,
         return 0;
     }
 #ifndef WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-    if (MatchDomainName(dCert->subjectCN, dCert->subjectCNLen, name,
-            nameLen, flags) == 0)
+    if (wolfssl_local_MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
+            name, nameLen, flags) == 0)
 #endif
     {
         return DOMAIN_NAME_MISMATCH;
@@ -20682,8 +20686,8 @@ static int CheckPeerHostName(DecodedCert* dCert, const char* name,
     return 0;
 #else /* WOLFSSL_ALLOW_NO_CN_IN_SAN */
 #ifndef WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-    if (MatchDomainName(dCert->subjectCN, dCert->subjectCNLen, name,
-            nameLen, flags) == 0)
+    if (wolfssl_local_MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
+            name, nameLen, flags) == 0)
 #endif
     {
         if (CheckForAltNames(dCert, name, nameLen, NULL, flags, 0) != 1) {
@@ -21067,7 +21071,8 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     #if defined(HAVE_CERTIFICATE_STATUS_REQUEST)
                     ssl->response_idx = args->totalCerts;
                     #endif
-                    ret = TLSX_Parse(ssl, args->exts[args->totalCerts].buffer,
+                    ret = wolfssl_local_TLSX_Parse(ssl,
+                        args->exts[args->totalCerts].buffer,
                         (word16)args->exts[args->totalCerts].length,
                         certificate, NULL);
                     #endif /* !NO_TLS */
@@ -22289,7 +22294,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                     else {
                     #ifndef  WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-                        if (MatchDomainName(
+                        if (wolfssl_local_MatchDomainName(
                                 args->dCert->subjectCN,
                                 args->dCert->subjectCNLen,
                                 domainName,
@@ -22305,7 +22310,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 #else /* WOLFSSL_ALL_NO_CN_IN_SAN */
                     /* Old behavior. */
                 #ifndef  WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-                    if (MatchDomainName(
+                    if (wolfssl_local_MatchDomainName(
                                 args->dCert->subjectCN,
                                 args->dCert->subjectCNLen,
                                 domainName,
@@ -24750,11 +24755,12 @@ int DtlsMsgDrain(WOLFSSL* ssl)
 
     WOLFSSL_ENTER("DtlsMsgDrain");
 
-    DtlsMsgListPurge(ssl);
+    wolfssl_local_DtlsMsgListPurge(ssl);
 
     /* While the expected message is complete in the store list, and there
      * hasn't been an error in the last message... */
-    while (ret == 0 && (item = DtlsMsgListNextReady(ssl)) != NULL) {
+    while (ret == 0 &&
+           (item = wolfssl_local_DtlsMsgListNextReady(ssl)) != NULL) {
         word32 idx = 0;
 
     #ifndef WOLFSSL_DISABLE_EARLY_SANITY_CHECKS
@@ -24787,7 +24793,7 @@ int DtlsMsgDrain(WOLFSSL* ssl)
         }
     #endif
         DtlsMsgListRemove(ssl, item);
-        DtlsMsgListPurge(ssl);
+        wolfssl_local_DtlsMsgListPurge(ssl);
     }
 
     WOLFSSL_LEAVE("DtlsMsgDrain()", ret);
@@ -25588,7 +25594,8 @@ int writeAeadAuthData(WOLFSSL* ssl, word16 sz, byte type,
  * with AEAD suites where the cipher input is exactly the plaintext.
  * Excluded configs:
  * - WOLFSSL_ASYNC_CRYPT and WOLFSSL_THREADED_CRYPT: encryption may run
- *   after BuildMessage returns, when the caller's buffer may be gone.
+ *   after wolfssl_local_BuildMessage returns, when the caller's buffer may be
+ *   gone.
  * - WOLFSSL_CIPHER_TEXT_CHECK, WOLFSSL_CHECK_MEM_ZERO, HAVE_FUZZER and
  *   CHACHA_AEAD_TEST: debug hooks that expect the record layout at the
  *   cipher input.
@@ -29409,7 +29416,7 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 #endif
 #ifdef WOLFSSL_DTLS13
                         if (IsAtLeastTLSv1_3(ssl->version)) {
-                            ret = Dtls13HandshakeRecv(ssl,
+                            ret = wolfssl_local_Dtls13HandshakeRecv(ssl,
                                 ssl->buffers.inputBuffer.buffer,
                                 &ssl->buffers.inputBuffer.idx,
                                 ssl->curStartIdx + ssl->curSize);
@@ -29827,8 +29834,9 @@ int SendChangeCipher(WOLFSSL* ssl)
             return ret;
         }
     #endif
-        sendSz = BuildMessage(ssl, output, sendSz, input, inputSz,
-                              change_cipher_spec, 0, 0, 0, CUR_ORDER);
+        sendSz = wolfssl_local_BuildMessage(ssl, output, sendSz, input, inputSz,
+                                            change_cipher_spec, 0, 0, 0,
+                                            CUR_ORDER);
         if (sendSz < 0) {
             return sendSz;
         }
@@ -30243,9 +30251,9 @@ static int BuildMsgZeroCopyOk(WOLFSSL* ssl, int type)
 }
 #endif /* WOLFSSL_BUILD_MSG_ZERO_COPY */
 
-int BuildMessage(WOLFSSL* ssl, byte* output, int outSz, const byte* input,
-             int inSz, int type, int hashOutput, int sizeOnly, int asyncOkay,
-             int epochOrder)
+int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
+             const byte* input, int inSz, int type, int hashOutput,
+             int sizeOnly, int asyncOkay, int epochOrder)
 {
 #ifndef WOLFSSL_NO_TLS12
     int ret;
@@ -30260,7 +30268,7 @@ int BuildMessage(WOLFSSL* ssl, byte* output, int outSz, const byte* input,
     byte cidSz = 0;
 #endif
 
-    WOLFSSL_ENTER("BuildMessage");
+    WOLFSSL_ENTER("wolfssl_local_BuildMessage");
 
     if (ssl == NULL) {
         return BAD_FUNC_ARG;
@@ -30398,8 +30406,8 @@ int BuildMessage(WOLFSSL* ssl, byte* output, int outSz, const byte* input,
                     }
                     break;
                 default:
-                    WOLFSSL_MSG("BuildMessage only supports PREV_ORDER and "
-                                "CUR_ORDER");
+                    WOLFSSL_MSG("wolfssl_local_BuildMessage only supports "
+                                "PREV_ORDER and CUR_ORDER");
                     ERROR_OUT(BAD_FUNC_ARG, exit_buildmsg);
                 }
             }
@@ -30825,7 +30833,7 @@ int BuildMessage(WOLFSSL* ssl, byte* output, int outSz, const byte* input,
 
 exit_buildmsg:
 
-    WOLFSSL_LEAVE("BuildMessage", ret);
+    WOLFSSL_LEAVE("wolfssl_local_BuildMessage", ret);
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
@@ -30954,7 +30962,8 @@ int SendFinished(WOLFSSL* ssl)
     #endif
 
     ssl->keys.encryptionOn = 1;
-    sendSz = BuildMessage(ssl, output, outputSz, input, headerSz + finishedSz,
+    sendSz = wolfssl_local_BuildMessage(ssl, output, outputSz, input,
+                                                 headerSz + finishedSz,
                                                  handshake, 1, 0, 0, CUR_ORDER);
     if (sendSz < 0)
         return BUILD_MSG_ERROR;
@@ -31071,7 +31080,7 @@ static wolfSSL_Mutex* GetCtxOcspLock(WOLFSSL_CTX* ctx)
  * request is still dropped: keeping it would be wrong for every connection to
  * come.
  */
-void FreeCtxOcspRequestCache(WOLFSSL_CTX* ctx)
+void wolfssl_local_FreeCtxOcspRequestCache(WOLFSSL_CTX* ctx)
 {
     wolfSSL_Mutex* ocspLock;
     OcspRequest*   request;
@@ -31140,9 +31149,9 @@ int CreateOcspRequest(WOLFSSL* ssl, OcspRequest* request,
  * The OCSP request cached on the CTX is only ever touched under
  * GetCtxOcspLock(): it is stored as a copy and handed out as a copy. A
  * connection then never holds the CTX's own request, which
- * FreeCtxOcspRequestCache() can free at any time, while it checks the
- * request. That check can block on the responder, so it cannot be done under
- * the lock.
+ * wolfssl_local_FreeCtxOcspRequestCache() can free at any time, while it
+ * checks the request. That check can block on the responder, so it cannot be
+ * done under the lock.
  *
  * Returns the copy, or NULL when it cannot be allocated.
  */
@@ -31336,7 +31345,7 @@ exit_cor:
 int cipherExtraData(WOLFSSL* ssl)
 {
     int cipherExtra;
-    /* Cipher data that may be added by BuildMessage */
+    /* Cipher data that may be added by wolfssl_local_BuildMessage */
     /* There is always an IV (expect for chacha). For AEAD ciphers,
      * there is the authentication tag (aead_mac_size). For block
      * ciphers we have the hash_size MAC on the message, and one
@@ -31398,8 +31407,8 @@ static int BuildMsgOrHashOutput(WOLFSSL* ssl, byte* output, int* sendSz,
         #else
         (void)type;
         #endif
-        *sendSz = BuildMessage(ssl, output, *sendSz, input, inputSz,
-                           handshake, 1, 0, 0, CUR_ORDER);
+        *sendSz = wolfssl_local_BuildMessage(ssl, output, *sendSz, input,
+                           inputSz, handshake, 1, 0, 0, CUR_ORDER);
         XFREE(input, ssl->heap, DYNAMIC_TYPE_IN_BUFFER);
 
         if (*sendSz < 0)
@@ -31688,20 +31697,21 @@ int SendCertificate(WOLFSSL* ssl)
             }
 
 #ifndef WOLFSSL_DTLS
-            sendSz = BuildMessage(ssl, output, sendSz, input, inputSz,
-                                                          handshake, 1, 0, 0, CUR_ORDER);
+            sendSz = wolfssl_local_BuildMessage(ssl, output, sendSz, input,
+                                                          inputSz, handshake,
+                                                          1, 0, 0, CUR_ORDER);
 #else
             if (!ssl->options.dtls)
-                sendSz = BuildMessage(ssl, output, sendSz, input, inputSz,
-                                                              handshake, 1, 0, 0, CUR_ORDER);
+                sendSz = wolfssl_local_BuildMessage(ssl, output, sendSz, input,
+                                        inputSz, handshake, 1, 0, 0, CUR_ORDER);
             else /* DTLS 1.2 has to ignore fragmentation in hashing so we need to
                   * calculate the hash ourselves above */ {
                 if ((ret = DtlsMsgPoolSave(ssl, input, (word32)inputSz, certificate)) != 0) {
                     XFREE(input, ssl->heap, DYNAMIC_TYPE_IN_BUFFER);
                     return ret;
                 }
-                sendSz = BuildMessage(ssl, output, sendSz, input, inputSz,
-                                                              handshake, 0, 0, 0, CUR_ORDER);
+                sendSz = wolfssl_local_BuildMessage(ssl, output, sendSz, input,
+                    inputSz, handshake, 0, 0, 0, CUR_ORDER);
             }
 #endif
 
@@ -32129,8 +32139,9 @@ static int BuildCertificateStatus(WOLFSSL* ssl, byte type, buffer* status,
     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
 /* Returns a copy of the OCSP request cached on the CTX, for the caller to free.
  * The cached request is read under GetCtxOcspLock(), the lock it is published
- * under in CreateOcspResponse() and dropped under in FreeCtxOcspRequestCache(),
- * and the caller only ever uses its copy (see CopyCtxOcspRequest()).
+ * under in CreateOcspResponse() and dropped under in
+ * wolfssl_local_FreeCtxOcspRequestCache(), and the caller only ever uses its
+ * copy (see CopyCtxOcspRequest()).
  *
  * The cache is built from the CTX certificate, so it is only used when the
  * connection shares that certificate.
@@ -32903,8 +32914,8 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 #ifdef WOLFSSL_RW_THREADED
 #ifdef WOLFSSL_DTLS13
     if (ssl->options.dtls) {
-        /* Dtls13DoScheduledWork(ssl) may return WANT_WRITE */
-        if ((error = Dtls13DoScheduledWork(ssl)) < 0) {
+        /* wolfssl_local_Dtls13DoScheduledWork(ssl) may return WANT_WRITE */
+        if ((error = wolfssl_local_Dtls13DoScheduledWork(ssl)) < 0) {
             ssl->error = error;
             WOLFSSL_ERROR(error);
             return error;
@@ -33175,9 +33186,9 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
                 buffSz = min((word32)buffSz, (word32)maxFrag);
             /* No MTU to respect here, so the record is simply allocated big
              * enough for deflate's worst case.  Without the allowance an
-             * incompressible full size fragment fails BuildMessage()'s outSz
-             * bound.  DTLS above cannot do this: there the size is charged
-             * against the MTU. */
+             * incompressible full size fragment fails
+             * wolfssl_local_BuildMessage()'s outSz bound.  DTLS above cannot do
+             * this: there the size is charged against the MTU. */
             outputSz = wolfssl_local_GetRecordSize(ssl, buffSz + compExtra, 1);
         }
 
@@ -33242,8 +33253,9 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
                 ssl->async->freeArgs = NULL;
             }
 #endif
-            sendSz = BuildMessage(ssl, out, outputSz, sendBuffer, buffSz,
-                                  application_data, 0, 0, 1, CUR_ORDER);
+            sendSz = wolfssl_local_BuildMessage(ssl, out, outputSz, sendBuffer,
+                                                buffSz, application_data,
+                                                0, 0, 1, CUR_ORDER);
         }
         else {
 #ifdef WOLFSSL_TLS13
@@ -33448,8 +33460,8 @@ startScr:
 #ifndef WOLFSSL_RW_THREADED
     #ifdef WOLFSSL_DTLS13
         if (ssl->options.dtls) {
-            /* Dtls13DoScheduledWork(ssl) may return WANT_WRITE */
-            if ((error = Dtls13DoScheduledWork(ssl)) < 0) {
+            /* wolfssl_local_Dtls13DoScheduledWork(ssl) may return WANT_WRITE */
+            if ((error = wolfssl_local_Dtls13DoScheduledWork(ssl)) < 0) {
                 ssl->error = error;
                 WOLFSSL_ERROR(error);
                 return error;
@@ -33649,8 +33661,8 @@ static int SendAlert_ex(WOLFSSL* ssl, int severity, int type)
         }
 #endif /* WOLFSSL_DTLS13 */
 
-        sendSz = BuildMessage(ssl, output, outputSz, input, ALERT_SIZE, alert,
-                                                                       0, 0, 0, CUR_ORDER);
+        sendSz = wolfssl_local_BuildMessage(ssl, output, outputSz, input,
+                                         ALERT_SIZE, alert, 0, 0, 0, CUR_ORDER);
     }
     else {
 
@@ -35072,14 +35084,14 @@ static const CipherSuiteInfo cipher_names[] =
 #endif /* NO_TLS */
 
 /* returns the cipher_names array */
-const CipherSuiteInfo* GetCipherNames(void)
+const CipherSuiteInfo* wolfssl_local_GetCipherNames(void)
 {
     return cipher_names;
 }
 
 
 /* returns the number of elements in the cipher_names array */
-int GetCipherNamesSize(void)
+int wolfssl_local_GetCipherNamesSize(void)
 {
 #ifdef NO_TLS
     return 0;
@@ -35094,7 +35106,7 @@ int GetCipherNamesIdx(byte cipherSuite0, byte cipherSuite)
 {
     int i;
 
-    for (i = 0; i < GetCipherNamesSize(); i++) {
+    for (i = 0; i < wolfssl_local_GetCipherNamesSize(); i++) {
         if ((cipher_names[i].cipherSuite0 == cipherSuite0) &&
             (cipher_names[i].cipherSuite  == cipherSuite)
 #ifndef NO_CIPHER_SUITE_ALIASES
@@ -35114,7 +35126,7 @@ const char* GetCipherNameInternal(const byte cipherSuite0, const byte cipherSuit
     int i;
     const char* nameInternal = "None";
 
-    for (i = 0; i < GetCipherNamesSize(); i++) {
+    for (i = 0; i < wolfssl_local_GetCipherNamesSize(); i++) {
         if ((cipher_names[i].cipherSuite0 == cipherSuite0) &&
             (cipher_names[i].cipherSuite  == cipherSuite)
 #ifndef NO_CIPHER_SUITE_ALIASES
@@ -35402,7 +35414,7 @@ const char* GetCipherNameIana(const byte cipherSuite0, const byte cipherSuite)
     int i;
     const char* nameIana = "NONE";
 
-    for (i = 0; i < GetCipherNamesSize(); i++) {
+    for (i = 0; i < wolfssl_local_GetCipherNamesSize(); i++) {
         if ((cipher_names[i].cipherSuite0 == cipherSuite0) &&
             (cipher_names[i].cipherSuite  == cipherSuite)
 #ifndef NO_CIPHER_SUITE_ALIASES
@@ -35460,7 +35472,7 @@ int GetCipherSuiteFromName(const char* name, byte* cipherSuite0,
     else
         len = (unsigned long)XSTRLEN(name);
 
-    for (i = 0; i < GetCipherNamesSize(); i++) {
+    for (i = 0; i < wolfssl_local_GetCipherNamesSize(); i++) {
         int found = (XSTRNCMP(name, cipher_names[i].name, len) == 0) &&
                     (cipher_names[i].name[len] == 0);
 #ifndef NO_ERROR_STRINGS
@@ -35505,7 +35517,7 @@ int GetCipherSuiteFromName(const char* name, byte* cipherSuite0,
 static int CipherSuiteExcluded(byte first, byte second, int anon, int enull)
 {
     int i;
-    const int sz = GetCipherNamesSize();
+    const int sz = wolfssl_local_GetCipherNamesSize();
 
 #ifdef HAVE_NULL_CIPHER
     /* TLS 1.3 integrity-only suites perform no encryption; wolfSSL keys them
@@ -35633,7 +35645,7 @@ static int ParseCipherList(Suites* suites,
     int       excludeNull      = 0; /* "!eNULL"/"!NULL"/DEFAULT seen */
 #endif
     int       tls1_3        = 0;
-    const int suiteSz       = GetCipherNamesSize();
+    const int suiteSz       = wolfssl_local_GetCipherNamesSize();
     const char* next        = list;
 
     if (suites == NULL || list == NULL) {
@@ -37166,7 +37178,7 @@ int PickHashSigAlgo(WOLFSSL* ssl, const byte* hashSigAlgo, word32 hashSigAlgoSz,
     void FinishHandShakeInfo(HandShakeInfo* info)
     {
         int i;
-        int sz = GetCipherNamesSize();
+        int sz = wolfssl_local_GetCipherNamesSize();
 
         for (i = 0; i < sz; i++) {
 #ifndef NO_CIPHER_SUITE_ALIASES
@@ -38615,22 +38627,22 @@ static int IsTls13CipherSuite(byte first, byte second)
                 /* Send an empty SessionTicket extension (NULL ticket) so the
                  * client still requests a new ticket from the server without
                  * sending the stale one. */
-                ret = TLSX_UseSessionTicket(&ssl->extensions, NULL, ssl->heap);
+                ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions,
+                    NULL, ssl->heap);
                 if (ret != WOLFSSL_SUCCESS)
                     return ret;
             }
             else
 #endif
             {
-                ticket = TLSX_SessionTicket_Create(0, ssl->session->ticket,
-                                                   ssl->session->ticketLen,
-                                                   ssl->heap);
+                ticket = wolfssl_local_TLSX_SessionTicket_Create(0,
+                    ssl->session->ticket, ssl->session->ticketLen, ssl->heap);
                 if (ticket == NULL) return MEMORY_E;
 
-                ret = TLSX_UseSessionTicket(&ssl->extensions, ticket,
-                                            ssl->heap);
+                ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions,
+                                                          ticket, ssl->heap);
                 if (ret != WOLFSSL_SUCCESS) {
-                    TLSX_SessionTicket_Free(ticket, ssl->heap);
+                    wolfssl_local_TLSX_SessionTicket_Free(ticket, ssl->heap);
                     return ret;
                 }
             }
@@ -38650,7 +38662,7 @@ static int IsTls13CipherSuite(byte first, byte second)
         if ((ret = TLSX_PopulateExtensions(ssl, 0)) != 0)
             return ret;
         extSz = 0;
-        ret = TLSX_GetRequestSize(ssl, client_hello, &extSz);
+        ret = wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, &extSz);
         if (ret != 0)
             return ret;
         length += extSz;
@@ -38781,7 +38793,8 @@ static int IsTls13CipherSuite(byte first, byte second)
 
 #ifdef HAVE_TLS_EXTENSIONS
         extSz = 0;
-        ret = TLSX_WriteRequest(ssl, output + idx, client_hello, &extSz);
+        ret = wolfssl_local_TLSX_WriteRequest(ssl, output + idx, client_hello,
+            &extSz);
         if (ret != 0)
             return ret;
         idx += extSz;
@@ -39268,7 +39281,8 @@ static int IsTls13CipherSuite(byte first, byte second)
                 if ((i - begin) + totalExtSz > helloSz)
                     return BUFFER_ERROR;
 
-                if ((ret = TLSX_Parse(ssl, (byte *) input + i, totalExtSz,
+                if ((ret = wolfssl_local_TLSX_Parse(ssl, (byte *) input + i,
+                                                           totalExtSz,
                                                            server_hello, NULL)))
                     return ret;
 
@@ -42037,8 +42051,9 @@ int SendClientKeyExchange(WOLFSSL* ssl)
                     goto exit_scke;
                 }
             #endif
-                ret = BuildMessage(ssl, args->output, args->sendSz,
-                            args->input, args->inputSz, handshake, 1, 0, 0, CUR_ORDER);
+                ret = wolfssl_local_BuildMessage(ssl, args->output,
+                            args->sendSz, args->input, args->inputSz, handshake,
+                            1, 0, 0, CUR_ORDER);
                 XFREE(args->input, ssl->heap, DYNAMIC_TYPE_IN_BUFFER);
                 args->input = NULL; /* make sure its not double free'd on cleanup */
 
@@ -42209,7 +42224,7 @@ int SendCertificateVerify(WOLFSSL* ssl)
     }
     args = (ScvArgs*)ssl->async->args;
 #ifdef WOLFSSL_ASYNC_CRYPT
-    /* BuildMessage does its own Pop */
+    /* wolfssl_local_BuildMessage does its own Pop */
     if (ssl->error != WC_NO_ERR_TRACE(WC_PENDING_E) ||
             ssl->options.asyncState != TLS_ASYNC_END)
         ret = wolfSSL_AsyncPop(ssl, &ssl->options.asyncState);
@@ -46476,7 +46491,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
 #ifdef HAVE_TLS_EXTENSIONS
                 /* tls extensions */
-                if ((ret = TLSX_Parse(ssl, input + i, totalExtSz, client_hello,
+                if ((ret = wolfssl_local_TLSX_Parse(ssl, input + i, totalExtSz,
+                                                                client_hello,
                                                                 ssl->clSuites)))
                     goto out;
     #ifdef WOLFSSL_TLS13
@@ -46660,7 +46676,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS) != NULL) {
             /* Set FFDHE parameters or clear DHE parameters if FFDH parameters
              * present and no matches in the server's list. */
-            ret = TLSX_SupportedFFDHE_Set(ssl);
+            ret = wolfssl_local_TLSX_SupportedFFDHE_Set(ssl);
             if (ret != 0)
                 goto out;
         }
@@ -47296,9 +47312,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         char* name = NULL;
         word16 nameLen;
 
-        nameLen = TLSX_SNI_GetRequest(ssl->extensions,
-                                      WOLFSSL_SNI_HOST_NAME,
-                                      (void**)&name, 0);
+        nameLen = wolfssl_local_TLSX_SNI_GetRequest(ssl->extensions,
+                                                    WOLFSSL_SNI_HOST_NAME,
+                                                    (void**)&name, 0);
         if (name != NULL && nameLen > 0) {
             return wc_Hash(TICKET_BINDING_HASH_TYPE, (const byte*)name,
                            nameLen, dst, TICKET_BINDING_HASH_SZ);
@@ -49320,8 +49336,9 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
                 return ret;
             }
             #endif
-            sendSz = BuildMessage(ssl, output, sendSz, input, inputSz,
-                                  handshake, 0, 0, 0, CUR_ORDER);
+            sendSz = wolfssl_local_BuildMessage(ssl, output, sendSz, input,
+                                                inputSz, handshake, 0, 0, 0,
+                                                CUR_ORDER);
             XFREE(input, ssl->heap, DYNAMIC_TYPE_IN_BUFFER);
 
             if (sendSz < 0)
@@ -49412,8 +49429,9 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
                 return MEMORY_E;
 
             XMEMCPY(input, output + recordHeaderSz, inputSz);
-            sendSz = BuildMessage(ssl, output, sendSz, input, inputSz,
-                                  handshake, 0, 0, 0, CUR_ORDER);
+            sendSz = wolfssl_local_BuildMessage(ssl, output, sendSz, input,
+                                                inputSz, handshake, 0, 0, 0,
+                                                CUR_ORDER);
             XFREE(input, ssl->heap, DYNAMIC_TYPE_IN_BUFFER);
 
             if (sendSz < 0)
@@ -50530,7 +50548,7 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
             WOLFSSL_MSG("Calling custom sni callback");
             sniRet = ssl->ctx->sniRecvCb(ssl, &ad, ssl->ctx->sniRecvCbArg);
         #ifndef NO_CERTS
-            ret = CheckSSL_CTX_CertsAndKeys(ssl);
+            ret = wolfssl_local_CheckSSL_CTX_CertsAndKeys(ssl);
             if (ret != 0) {
                 SendAlert(ssl, alert_fatal, internal_error);
                 return ret;
@@ -50695,9 +50713,9 @@ int wolfssl_local_GetRecordSize(WOLFSSL *ssl, int payloadSz, int isEncrypted)
          * records up to Dtls13MinimumRecordLength() (RFC 9147 5.5), so:
          *   - on read: only return the cached overhead when the resulting
          *     record would not be padded;
-         *   - on populate: only store the overhead when BuildMessage returned
-         *     a record strictly above the minimum, which guarantees no
-         *     padding was applied. */
+         *   - on populate: only store the overhead when
+         *     wolfssl_local_BuildMessage returned a record strictly above the
+         *     minimum, which guarantees no padding was applied. */
 #ifdef WOLFSSL_DTLS13
         int isDtls13 = ssl->options.dtls && ssl->options.tls1_3;
 #endif
@@ -50714,15 +50732,16 @@ int wolfssl_local_GetRecordSize(WOLFSSL *ssl, int payloadSz, int isEncrypted)
             return payloadSz + (int)ssl->recordSzOverhead;
         }
 
-        recordSz = BuildMessage(ssl, NULL, 0, NULL, payloadSz, application_data,
-             0, 1, 0, CUR_ORDER);
+        recordSz = wolfssl_local_BuildMessage(ssl, NULL, 0, NULL, payloadSz,
+             application_data, 0, 1, 0, CUR_ORDER);
 #ifdef WOLFSSL_ASYNC_CRYPT
         /* Sizing shares the build state machine with an asynchronous
-         * BuildMessage that SendData() re-sizes on every retry, so the probe
-         * runs while that record is suspended. Restore its resume point, or
-         * the record is sized twice and rejected with BUFFER_E. Skipping the
-         * probe is not an option: wolfssl_local_GetMaxPlaintextSize() derives
-         * the DTLS fragment size from this result, so it must stay exact. */
+         * wolfssl_local_BuildMessage that SendData() re-sizes on every retry,
+         * so the probe runs while that record is suspended. Restore its resume
+         * point, or the record is sized twice and rejected with BUFFER_E.
+         * Skipping the probe is not an option:
+         * wolfssl_local_GetMaxPlaintextSize() derives the DTLS fragment size
+         * from this result, so it must stay exact. */
         ssl->options.buildMsgState = savedBuildMsgState;
         ssl->options.buildArgsSet = savedBuildArgsSet;
 #endif

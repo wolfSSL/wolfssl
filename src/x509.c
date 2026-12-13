@@ -2218,10 +2218,10 @@ void* wolfSSL_X509V3_EXT_d2i(WOLFSSL_X509_EXTENSION* ext)
             goto out;
         }
 
-        ret = DecodeExtensionType((const byte*)asn1String->data,
+        ret = wc_local_DecodeExtensionType((const byte*)asn1String->data,
                 asn1String->length, object->type, (byte)ext->crit, cert, NULL);
         if (ret != 0) {
-            WOLFSSL_MSG("DecodeExtensionType() failed");
+            WOLFSSL_MSG("wc_local_DecodeExtensionType() failed");
             goto out;
         }
     }

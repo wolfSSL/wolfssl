@@ -1472,7 +1472,7 @@ int test_wolfSSL_dual_alg_cks_parse_ext(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     value = WOLFSSL_CKS_SIGSPEC_EXTERNAL;
-    ExpectIntEQ(TLSX_CKS_Parse(ssl, &value, 1, &ssl->extensions),
+    ExpectIntEQ(wolfssl_local_TLSX_CKS_Parse(ssl, &value, 1, &ssl->extensions),
         WC_NO_ERR_TRACE(UNSUPPORTED_EXTENSION));
     wolfSSL_free(ssl);
     ssl = NULL;
@@ -1491,9 +1491,9 @@ int test_wolfSSL_dual_alg_cks_parse_ext(void)
     ExpectIntEQ(wolfSSL_connect(ssl), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
     ExpectIntEQ(wolfSSL_get_error(ssl, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
         WOLFSSL_ERROR_WANT_READ);
-    ExpectIntEQ(TLSX_CKS_Parse(ssl, cks, 2, &ssl->extensions),
+    ExpectIntEQ(wolfssl_local_TLSX_CKS_Parse(ssl, cks, 2, &ssl->extensions),
         WC_NO_ERR_TRACE(BUFFER_ERROR));
-    ExpectIntEQ(TLSX_CKS_Parse(ssl, cks, 1, &ssl->extensions), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_CKS_Parse(ssl, cks, 1, &ssl->extensions), 0);
     wolfSSL_free(ssl);
     ssl = NULL;
     wolfSSL_CTX_free(ctx);
@@ -1515,20 +1515,21 @@ int test_wolfSSL_dual_alg_cks_parse_ext(void)
 
     /* A zero length list is rejected. */
     value = WOLFSSL_CKS_SIGSPEC_NATIVE;
-    ExpectIntEQ(TLSX_CKS_Parse(ssl, &value, 0, &ssl->extensions),
+    ExpectIntEQ(wolfssl_local_TLSX_CKS_Parse(ssl, &value, 0, &ssl->extensions),
         WC_NO_ERR_TRACE(BUFFER_ERROR));
 
     /* A list of all-valid bytes longer than the semantic maximum is rejected
      * before any allocation. This is the denial-of-service regression:
      * previously any length up to 65535 was copied into a fresh heap buffer. */
-    ExpectIntEQ(TLSX_CKS_Parse(ssl, oversized, (word16)sizeof(oversized),
-        &ssl->extensions), WC_NO_ERR_TRACE(BUFFER_ERROR));
-    ExpectIntEQ(TLSX_CKS_Parse(ssl, huge, (word16)sizeof(huge),
+    ExpectIntEQ(wolfssl_local_TLSX_CKS_Parse(ssl, oversized,
+        (word16)sizeof(oversized), &ssl->extensions),
+        WC_NO_ERR_TRACE(BUFFER_ERROR));
+    ExpectIntEQ(wolfssl_local_TLSX_CKS_Parse(ssl, huge, (word16)sizeof(huge),
         &ssl->extensions), WC_NO_ERR_TRACE(BUFFER_ERROR));
 
     /* An invalid specifier value is still rejected. */
     value = WOLFSSL_CKS_SIGSPEC_EXTERNAL;
-    ExpectIntEQ(TLSX_CKS_Parse(ssl, &value, 1, &ssl->extensions),
+    ExpectIntEQ(wolfssl_local_TLSX_CKS_Parse(ssl, &value, 1, &ssl->extensions),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     /* A well-formed list at the maximum length is copied by a server with an
@@ -1538,8 +1539,8 @@ int test_wolfSSL_dual_alg_cks_parse_ext(void)
     maxValid[2] = WOLFSSL_CKS_SIGSPEC_NATIVE;
     ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl, ecc_key_der_256,
         sizeof_ecc_key_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
-    ExpectIntEQ(TLSX_CKS_Parse(ssl, maxValid, (word16)sizeof(maxValid),
-        &ssl->extensions), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_CKS_Parse(ssl, maxValid,
+        (word16)sizeof(maxValid), &ssl->extensions), 0);
     ExpectIntEQ(ssl->peerSigSpecSz, sizeof(maxValid));
 
     wolfSSL_free(ssl);

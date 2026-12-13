@@ -3326,9 +3326,9 @@ static int DecodeAltNames(const byte* input, word32 sz, DecodedCert* cert)
             /* An embedded NUL makes a dNSName an invalid presented identifier
              * (RFC 6125 Sec. 6.3), not a malformed certificate. Store it so
              * its presence still suppresses Subject CN fallback; length-based
-             * matching in MatchDomainName never matches a NUL-free hostname,
-             * giving DOMAIN_NAME_MISMATCH at verification rather than
-             * ASN_PARSE_E at parse time. */
+             * matching in wolfssl_local_MatchDomainName never matches a
+             * NUL-free hostname, giving DOMAIN_NAME_MISMATCH at verification
+             * rather than ASN_PARSE_E at parse time. */
 
             dnsEntry = AltNameNew(cert->heap);
             if (dnsEntry == NULL) {
@@ -4417,8 +4417,9 @@ static int DecodeCertPolicy(const byte* input, word32 sz, DecodedCert* cert,
     /* RFC 5280 4.2: a critical certificatePolicies whose policies could not
      * all be stored (the loop stopped at MAX_CERTPOL_NB) cannot be fully
      * processed. Report it as an unsupported critical extension so the shared
-     * DecodeExtensionType()/DecodeCertExtensions() defer it, matching the
-     * template back-end. Non-critical extensions may be partially processed. */
+     * wc_local_DecodeExtensionType()/DecodeCertExtensions() defer it, matching
+     * the template back-end. Non-critical extensions may be partially
+     * processed. */
     if (critical && (idx < seqEnd)) {
         WOLFSSL_MSG("Cannot fully process critical certificatePolicies");
         WOLFSSL_ERROR_VERBOSE(ASN_CRIT_EXT_E);
@@ -4577,8 +4578,8 @@ static int DecodeCertExtensions(DecodedCert* cert)
             return ret;
         }
 
-        ret = DecodeExtensionType(input + idx, (word32)length, oid, critical,
-            cert, NULL);
+        ret = wc_local_DecodeExtensionType(input + idx, (word32)length, oid,
+            critical, cert, NULL);
         if (ret == WC_NO_ERR_TRACE(ASN_CRIT_EXT_E)) {
             ret = 0;
             criticalFail = 1;

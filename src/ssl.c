@@ -1342,9 +1342,9 @@ int wolfSSL_set_write_fd(WOLFSSL* ssl, int fd)
   */
 char* wolfSSL_get_cipher_list(int priority)
 {
-    const CipherSuiteInfo* ciphers = GetCipherNames();
+    const CipherSuiteInfo* ciphers = wolfssl_local_GetCipherNames();
 
-    if (priority >= GetCipherNamesSize() || priority < 0) {
+    if (priority >= wolfssl_local_GetCipherNamesSize() || priority < 0) {
         return 0;
     }
 
@@ -1381,8 +1381,8 @@ char* wolfSSL_get_cipher_list_ex(WOLFSSL* ssl, int priority)
 
 int wolfSSL_get_ciphers(char* buf, int len)
 {
-    const CipherSuiteInfo* ciphers = GetCipherNames();
-    int ciphersSz = GetCipherNamesSize();
+    const CipherSuiteInfo* ciphers = wolfssl_local_GetCipherNames();
+    int ciphersSz = wolfssl_local_GetCipherNamesSize();
     int i;
 
     if (buf == NULL || len <= 0)
@@ -1413,8 +1413,8 @@ int wolfSSL_get_ciphers(char* buf, int len)
  * return WOLFSSL_SUCCESS on success */
 int wolfSSL_get_ciphers_iana(char* buf, int len)
 {
-    const CipherSuiteInfo* ciphers = GetCipherNames();
-    int ciphersSz = GetCipherNamesSize();
+    const CipherSuiteInfo* ciphers = wolfssl_local_GetCipherNames();
+    int ciphersSz = wolfssl_local_GetCipherNamesSize();
     int i;
     int cipherNameSz;
 
@@ -7297,7 +7297,7 @@ static WC_INLINE int SCSV_Check(byte suite0, byte suite)
 static void wolfssl_cipher_init_suite(WOLFSSL_CIPHER* cipher, byte suite0,
     byte suite)
 {
-    const CipherSuiteInfo* names = GetCipherNames();
+    const CipherSuiteInfo* names = wolfssl_local_GetCipherNames();
     int idx = GetCipherNamesIdx(suite0, suite);
     ProtocolVersion pv;
 
@@ -10379,7 +10379,7 @@ static WC_INLINE int TlsUpTo12Masked(byte minor, unsigned long mask)
 static WC_INLINE int CipherMinMaxCheck(byte minDowngrade, unsigned long mask,
         byte suite0, byte suite)
 {
-    const CipherSuiteInfo* cipher_names = GetCipherNames();
+    const CipherSuiteInfo* cipher_names = wolfssl_local_GetCipherNames();
     int i = GetCipherNamesIdx(suite0, suite);
 
     if (i < 0)

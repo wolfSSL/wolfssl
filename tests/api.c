@@ -13005,28 +13005,29 @@ static int test_tls_ext_word16_overflow(void)
      * create the TLSX entry; the TLSX path is what exercises the
      * accumulator. */
     if (EXPECT_SUCCESS()) {
-        ticket = TLSX_SessionTicket_Create(0, big, bigSz, ssl->heap);
+        ticket = wolfssl_local_TLSX_SessionTicket_Create(0, big, bigSz,
+            ssl->heap);
         ExpectNotNull(ticket);
     }
     if (EXPECT_SUCCESS()) {
-        ExpectIntEQ(TLSX_UseSessionTicket(&ssl->extensions, ticket, ssl->heap),
-            WOLFSSL_SUCCESS);
-        /* TLSX_UseSessionTicket takes ownership on success. */
+        ExpectIntEQ(wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions,
+            ticket, ssl->heap), WOLFSSL_SUCCESS);
+        /* wolfssl_local_TLSX_UseSessionTicket takes ownership on success. */
         if (EXPECT_SUCCESS())
             ticket = NULL;
     }
 
-    /* TLSX_GetRequestSize must refuse to encode: 4-byte ext header +
-     * 0xFFFE payload + 2-byte block length prefix = 0x10004, which does
-     * not fit in a word16 wire length. Expect BUFFER_E, not a silently
+    /* wolfssl_local_TLSX_GetRequestSize must refuse to encode: 4-byte ext
+     * header + 0xFFFE payload + 2-byte block length prefix = 0x10004, which
+     * does not fit in a word16 wire length. Expect BUFFER_E, not a silently
      * wrapped small value. */
     if (EXPECT_SUCCESS()) {
-        int ret = TLSX_GetRequestSize(ssl, client_hello, &length);
+        int ret = wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, &length);
         ExpectIntEQ(ret, BUFFER_E);
     }
 
     if (ticket != NULL)
-        TLSX_SessionTicket_Free(ticket, ssl->heap);
+        wolfssl_local_TLSX_SessionTicket_Free(ticket, ssl->heap);
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
     XFREE(big, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -13035,7 +13036,7 @@ static int test_tls_ext_word16_overflow(void)
     big = NULL;
 
     /* Boundary case: construct a SessionTicket extension sized so that the
-     * total extensions length in TLSX_GetRequestSize is exactly
+     * total extensions length in wolfssl_local_TLSX_GetRequestSize is exactly
      * WOLFSSL_MAX_16BIT - OPAQUE16_LEN (0xFFFD) *before* the OPAQUE16_LEN
      * block-prefix adjustment, which must succeed. This pins the `>`
      * comparison in the overflow check -- mutating it to `>=` would
@@ -13048,7 +13049,7 @@ static int test_tls_ext_word16_overflow(void)
         word32 baseLen = 0;
         word32 baseInternal = 0;
         word32 tickSz = 0;
-        /* TLSX_GetRequestSize rejects when internal sum > 0xFFFD. */
+        /* wolfssl_local_TLSX_GetRequestSize rejects when internal sum > 0xFFFD. */
         const word32 target = (word32)WOLFSSL_MAX_16BIT - (word32)OPAQUE16_LEN;
         /* Session ticket extension contributes: type (2) + len (2) + size. */
         const word32 extHdr = (word32)HELLO_EXT_TYPE_SZ
@@ -13063,7 +13064,8 @@ static int test_tls_ext_word16_overflow(void)
          * when nonzero; strip it to get the raw internal sum. */
         if (EXPECT_SUCCESS()) {
             baseLen = 0;
-            ret = TLSX_GetRequestSize(ssl2, client_hello, &baseLen);
+            ret = wolfssl_local_TLSX_GetRequestSize(ssl2, client_hello,
+                &baseLen);
             ExpectIntEQ(ret, 0);
             baseInternal = (baseLen > 0)
                            ? baseLen - (word32)OPAQUE16_LEN : 0;
@@ -13082,13 +13084,14 @@ static int test_tls_ext_word16_overflow(void)
         }
 
         if (EXPECT_SUCCESS() && buf != NULL) {
-            ticket2 = TLSX_SessionTicket_Create(0, buf, (word16)tickSz,
-                                                ssl2->heap);
+            ticket2 = wolfssl_local_TLSX_SessionTicket_Create(0, buf,
+                                                              (word16)tickSz,
+                                                              ssl2->heap);
             ExpectNotNull(ticket2);
         }
         if (EXPECT_SUCCESS() && ticket2 != NULL) {
-            ExpectIntEQ(TLSX_UseSessionTicket(&ssl2->extensions, ticket2,
-                                              ssl2->heap), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfssl_local_TLSX_UseSessionTicket(&ssl2->extensions,
+                ticket2, ssl2->heap), WOLFSSL_SUCCESS);
             if (EXPECT_SUCCESS())
                 ticket2 = NULL;
         }
@@ -13097,13 +13100,14 @@ static int test_tls_ext_word16_overflow(void)
          * final returned length is 0xFFFD + OPAQUE16_LEN == 0xFFFF. */
         if (EXPECT_SUCCESS()) {
             word32 lenBoundary = 0;
-            ret = TLSX_GetRequestSize(ssl2, client_hello, &lenBoundary);
+            ret = wolfssl_local_TLSX_GetRequestSize(ssl2, client_hello,
+                &lenBoundary);
             ExpectIntEQ(ret, 0);
             ExpectIntEQ(lenBoundary, (word32)WOLFSSL_MAX_16BIT);
         }
 
         if (ticket2 != NULL)
-            TLSX_SessionTicket_Free(ticket2, ssl2->heap);
+            wolfssl_local_TLSX_SessionTicket_Free(ticket2, ssl2->heap);
         wolfSSL_free(ssl2);
         wolfSSL_CTX_free(ctx2);
         XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -18045,7 +18049,8 @@ static int test_TLSX_EchSwapExtensions_case(TLSX* sslExts, TLSX* echExts,
     word16 appended = 0;
 
     /* swap ech extensions into the ssl list */
-    ExpectIntEQ(TLSX_EchSwapExtensions(&sslExts, &echExts, &appended), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_EchSwapExtensions(&sslExts, &echExts,
+        &appended), 0);
 
     /* every ech extension is now in ssl and must be marked with ECH,
      * similarly the displaced ssl extensions are in ech marked with SSL */
@@ -18054,7 +18059,8 @@ static int test_TLSX_EchSwapExtensions_case(TLSX* sslExts, TLSX* echExts,
 
     /* swapping the appended count back restores both lists and their marks */
     if (EXPECT_SUCCESS()) {
-        ExpectIntEQ(TLSX_EchSwapExtensions(&sslExts, &echExts, &appended), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_EchSwapExtensions(&sslExts, &echExts,
+            &appended), 0);
         ExpectIntEQ(appended, 0);
         ExpectIntEQ(test_TLSX_EchSwapExtensions_eqAll(sslExts, sslGoal), 1);
         ExpectIntEQ(test_TLSX_EchSwapExtensions_eqAll(echExts, echGoal), 1);
@@ -18118,7 +18124,8 @@ static int test_TLSX_EchSwapExtensions(void)
             XELEM_CNT(echMatch), TEST_ECH_TLSX_ECH);
         sslExtsX = sslExts;
         echExtsX = echExts;
-        ExpectIntNE(TLSX_EchSwapExtensions(&sslExtsX, &echExtsX, &appended), 0);
+        ExpectIntNE(wolfssl_local_TLSX_EchSwapExtensions(&sslExtsX, &echExtsX,
+            &appended), 0);
     }
 
     /* all matched: ssl keeps its order, ech keeps its order */
@@ -19610,8 +19617,8 @@ static int test_wolfSSL_Tls13_ECH_ctx_sni_ex(int reject)
     /* verify the ctx always has the private SNI */
     if (EXPECT_SUCCESS() && (test_ctx.c_ctx != NULL)) {
         sniName = NULL;
-        TLSX_SNI_GetRequest(test_ctx.c_ctx->extensions, WOLFSSL_SNI_HOST_NAME,
-            &sniName, 1);
+        wolfssl_local_TLSX_SNI_GetRequest(test_ctx.c_ctx->extensions,
+            WOLFSSL_SNI_HOST_NAME, &sniName, 1);
         ExpectStrEQ((const char*)sniName, echPrivateName);
     }
 
@@ -20332,7 +20339,7 @@ static int test_wolfSSL_Tls13_ECH_rejected_client_cert_cb(void)
     return EXPECT_RESULT();
 }
 
-/* test vector for TLSX_Parse */
+/* test vector for wolfssl_local_TLSX_Parse */
 typedef struct echSniVec {
     const char* desc;           /* human-readable label                       */
     const char* sSNI;           /* server-side SNI                            */
@@ -20347,8 +20354,9 @@ typedef struct echSniVec {
     byte        reparseSni;     /* re-parse outer SNI (post-HRR)              */
 } echSniVec;
 
-/* Install ECH on the server and initialize the ECH AAD, then run TLSX_Parse.
- * ECH acceptance will be determined during TLSX_Parse */
+/* Install ECH on the server and initialize the ECH AAD, then run
+ * wolfssl_local_TLSX_Parse. ECH acceptance will be determined during
+ * wolfssl_local_TLSX_Parse */
 static int ech_server_parse_outer_ch(WOLFSSL* ssl, byte* chRecord,
     const echSniVec* v)
 {
@@ -20366,7 +20374,8 @@ static int ech_server_parse_outer_ch(WOLFSSL* ssl, byte* chRecord,
             return ret;
     }
 
-    ret = TLSX_ServerECH_Use(&ssl->extensions, ssl->heap, ssl->ctx->echConfigs);
+    ret = wolfssl_local_TLSX_ServerECH_Use(&ssl->extensions, ssl->heap,
+        ssl->ctx->echConfigs);
     if (ret != 0)
         return ret;
     echX = TLSX_Find(ssl->extensions, TLSX_ECH);
@@ -20383,11 +20392,12 @@ static int ech_server_parse_outer_ch(WOLFSSL* ssl, byte* chRecord,
         return ret;
     extOff = (word16)ret;
 
-    return TLSX_Parse(ssl, chBody + extOff, extLen, client_hello,
+    return wolfssl_local_TLSX_Parse(ssl, chBody + extOff, extLen, client_hello,
         (Suites*)WOLFSSL_SUITES(ssl));
 }
 
-/* If ECH is accepted, run the decrypted inner extensions through TLSX_Parse */
+/* If ECH is accepted, run the decrypted inner extensions through
+ * wolfssl_local_TLSX_Parse */
 static int ech_server_parse_inner_ch(WOLFSSL* ssl, const echSniVec* v)
 {
     TLSX* echX = TLSX_Find(ssl->extensions, TLSX_ECH);
@@ -20416,14 +20426,14 @@ static int ech_server_parse_inner_ch(WOLFSSL* ssl, const echSniVec* v)
     extOff = (word16)ret;
 
     ssl->options.echProcessingInner = 1;
-    ret = TLSX_Parse(ssl, innerBody + extOff, extLen, client_hello,
-        (Suites*)WOLFSSL_SUITES(ssl));
+    ret = wolfssl_local_TLSX_Parse(ssl, innerBody + extOff, extLen,
+        client_hello, (Suites*)WOLFSSL_SUITES(ssl));
     ssl->options.echProcessingInner = 0;
 
     return ret;
 }
 
-/* Re-parse the outer server_name through TLSX_Parse */
+/* Re-parse the outer server_name through wolfssl_local_TLSX_Parse */
 static int ech_server_reparse_outer_sni(WOLFSSL* ssl, byte* chRecord)
 {
     word16 idx = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
@@ -20437,7 +20447,7 @@ static int ech_server_reparse_outer_sni(WOLFSSL* ssl, byte* chRecord)
     /* idx is at the extension header: type(2) + length(2) + body */
     ato16(chRecord + idx + OPAQUE16_LEN, &sniLen);
 
-    ret = TLSX_Parse(ssl, chRecord + idx,
+    ret = wolfssl_local_TLSX_Parse(ssl, chRecord + idx,
         (word16)(sniLen + OPAQUE16_LEN + OPAQUE16_LEN), client_hello,
         (Suites*)WOLFSSL_SUITES(ssl));
     return ret;
@@ -20465,8 +20475,8 @@ static byte ech_sni_expected_status(const echSniVec* v)
     return WOLFSSL_SNI_REAL_MATCH;
 }
 
-/* Generate the ClientHello and feed to TLSX_Parse
- *   On accept, rerun TLSX_Parse over ClientHelloInner
+/* Generate the ClientHello and feed to wolfssl_local_TLSX_Parse
+ *   On accept, rerun wolfssl_local_TLSX_Parse over ClientHelloInner
  * Validate the authoritative SNI, its match state, and the return values */
 static int test_ech_sni_parse_vec(WOLFSSL_CTX* serverCtx, const echSniVec* v)
 {
@@ -20550,8 +20560,8 @@ static int test_ech_sni_parse_vec(WOLFSSL_CTX* serverCtx, const echSniVec* v)
     return EXPECT_RESULT();
 }
 
-/* Generate ClientHello's and feed them through TLSX_Parse to test ECH with a
- * variety of SNI configurations */
+/* Generate ClientHello's and feed them through wolfssl_local_TLSX_Parse to test
+ * ECH with a variety of SNI configurations */
 static int test_wolfSSL_Tls13_ECH_sni_parse(void)
 {
     EXPECT_DECLS;

@@ -872,7 +872,7 @@ static void wb_get_rdn_get_cert_name(void)
     /* dcOid with same size but differing last byte -> "unknown pilot
      * attribute type" arm [:15239] -> ASN_PARSE_E. The replacement byte
      * must stay below 0x80: a byte with the BER continuation bit set makes
-     * DecodeObjectId() reject the OBJECT_ID before GetRDN() is ever
+     * wc_local_DecodeObjectId() reject the OBJECT_ID before GetRDN() is ever
      * entered, which yields the same ASN_PARSE_E without reaching the arm. */
     XMEMCPY(dcOid_bad, dcOid, sizeof(dcOid));
     dcOid_bad[sizeof(dcOid_bad) - 1] = 0x63;
@@ -2473,7 +2473,7 @@ static void wb_parse_one(const WbFix* fix, int type, int verify,
 
 /* Turn a fixture into a standalone Signer, the shape ParseCertRelative()
  * accepts through its extraCAList argument (the certificate-status-request
- * v2 path). FillSigner() takes ownership of the decoded public key and
+ * v2 path). wc_local_FillSigner() takes ownership of the decoded public key and
  * subject CN, so the DecodedCert can be released immediately after. */
 static Signer* wb_make_signer(const WbFix* fix)
 {
@@ -2485,13 +2485,13 @@ static Signer* wb_make_signer(const WbFix* fix)
     if (fix == NULL || fix->sz <= 0) {
         return NULL;
     }
-    signer = MakeSigner(NULL);
+    signer = wc_local_MakeSigner(NULL);
     if (signer == NULL) {
         return NULL;
     }
     dc = (DecodedCert*)XMALLOC(sizeof(DecodedCert), NULL, DYNAMIC_TYPE_DCERT);
     if (dc == NULL) {
-        FreeSigner(signer, NULL);
+        wc_local_FreeSigner(signer, NULL);
         return NULL;
     }
     wc_InitDecodedCert(dc, fix->der, (word32)fix->sz, NULL);
@@ -2501,13 +2501,13 @@ static Signer* wb_make_signer(const WbFix* fix)
     }
     if (ret == 0) {
         XMEMCPY(der->buffer, fix->der, (size_t)fix->sz);
-        ret = FillSigner(signer, dc, CA_TYPE, der);
+        ret = wc_local_FillSigner(signer, dc, CA_TYPE, der);
     }
     FreeDer(&der);
     wc_FreeDecodedCert(dc);
     XFREE(dc, NULL, DYNAMIC_TYPE_DCERT);
     if (ret != 0) {
-        FreeSigner(signer, NULL);
+        wc_local_FreeSigner(signer, NULL);
         return NULL;
     }
     return signer;
@@ -3303,10 +3303,10 @@ static void wb_fixture_parse_matrix(void)
 #endif
 
     if (rootSigner != NULL) {
-        FreeSigner(rootSigner, NULL);
+        wc_local_FreeSigner(rootSigner, NULL);
     }
     if (interSigner != NULL) {
-        FreeSigner(interSigner, NULL);
+        wc_local_FreeSigner(interSigner, NULL);
     }
     wolfSSL_CertManagerFree(cm);
 
@@ -3361,10 +3361,10 @@ static void wb_fixture_parse_matrix(void)
         wb_parse_one(&wbLeafByInter, CERT_TYPE, VERIFY_NAME, cm, twinSigner);
 
         if (twinSigner != NULL) {
-            FreeSigner(twinSigner, NULL);
+            wc_local_FreeSigner(twinSigner, NULL);
         }
         if (interSigner != NULL) {
-            FreeSigner(interSigner, NULL);
+            wc_local_FreeSigner(interSigner, NULL);
         }
 
         /* ---- issuer known, but with no public key attached [:24610].
@@ -3391,7 +3391,7 @@ static void wb_fixture_parse_matrix(void)
             rootSigner->publicKey  = savedKey;
             rootSigner->pubKeySize = savedSz;
 
-            FreeSigner(rootSigner, NULL);
+            wc_local_FreeSigner(rootSigner, NULL);
         }
         rootSigner = NULL;
         interSigner = NULL;

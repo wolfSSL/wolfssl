@@ -988,12 +988,13 @@ int test_wolfSSL_CIPHER_find_lib_suites(void)
 #if defined(OPENSSL_EXTRA) && !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
-    const CipherSuiteInfo* names = GetCipherNames();
+    const CipherSuiteInfo* names = wolfssl_local_GetCipherNames();
     int i;
 
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
-    for (i = 0; EXPECT_SUCCESS() && (i < GetCipherNamesSize()); i++) {
+    for (i = 0; EXPECT_SUCCESS() && (i <
+            wolfssl_local_GetCipherNamesSize()); i++) {
         const WOLFSSL_CIPHER* c = NULL;
         const char* ver = NULL;
         const char* name = NULL;

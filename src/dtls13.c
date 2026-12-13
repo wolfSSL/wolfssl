@@ -435,9 +435,9 @@ int Dtls13ProcessBufferedMessages(WOLFSSL* ssl)
 
     WOLFSSL_ENTER("Dtls13ProcessBufferedMessages");
 
-    DtlsMsgListPurge(ssl);
+    wolfssl_local_DtlsMsgListPurge(ssl);
 
-    while ((msg = DtlsMsgListNextReady(ssl)) != NULL) {
+    while ((msg = wolfssl_local_DtlsMsgListNextReady(ssl)) != NULL) {
         /* A handler may read records and re-enter this loop (post-handshake
          * auth runs a connect). The entry must not be found or freed there. */
         DtlsMsgRxListDetach(ssl, msg);
@@ -446,7 +446,7 @@ int Dtls13ProcessBufferedMessages(WOLFSSL* ssl)
         if (processed || (ssl->options.side == WOLFSSL_SERVER_END &&
                 !ssl->options.dtlsStateful)) {
             DtlsMsgDelete(msg, ssl->heap);
-            DtlsMsgListPurge(ssl);
+            wolfssl_local_DtlsMsgListPurge(ssl);
         }
         else
             DtlsMsgRxListInsert(ssl, msg);
@@ -462,8 +462,8 @@ int Dtls13ProcessBufferedMessages(WOLFSSL* ssl)
 
 static int Dtls13NextMessageComplete(WOLFSSL* ssl)
 {
-    DtlsMsgListPurge(ssl);
-    return DtlsMsgListNextReady(ssl) != NULL;
+    wolfssl_local_DtlsMsgListPurge(ssl);
+    return wolfssl_local_DtlsMsgListNextReady(ssl) != NULL;
 }
 
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
@@ -919,7 +919,7 @@ static int Dtls13DetectDisruption(WOLFSSL* ssl, word32 fragOffset)
     /* is not the next fragment in the message (the check is not 100% perfect,
        in the worst case, we don't detect the disruption and wait for the other
        peer retransmission) */
-    DtlsMsgListPurge(ssl);
+    wolfssl_local_DtlsMsgListPurge(ssl);
     if (ssl->dtls_rx_msg_list != NULL) {
         DtlsFragBucket* last = ssl->dtls_rx_msg_list->fragBucketList;
         while (last != NULL && last->m.m.next != NULL)
@@ -1983,9 +1983,9 @@ int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type)
 
 #if defined(WOLFSSL_DTLS_CH_FRAG) && !defined(NO_WOLFSSL_SERVER)
 /* Pool a fragment of a ClientHello whose cookie has not verified, see
- * DtlsChPoolStore(). When the cookie verifies there, the server turns
- * stateful and takes every fragment held to its receive list. A message the
- * fragment completes is processed like any other. */
+ * wolfssl_local_DtlsChPoolStore(). When the cookie verifies there, the server
+ * turns stateful and takes every fragment held to its receive list. A message
+ * the fragment completes is processed like any other. */
 static int Dtls13ChFragToPool(WOLFSSL* ssl, const byte* frag, word32 msgSz,
         word32 fragOff, word32 fragSz)
 {
@@ -1994,7 +1994,7 @@ static int Dtls13ChFragToPool(WOLFSSL* ssl, const byte* frag, word32 msgSz,
     int ret;
 
     WOLFSSL_MSG("Buffering fragment of an unverified ClientHello");
-    ret = DtlsChPoolStore(&ssl->ctx->dtlsChPool, ssl->ctx->heap,
+    ret = wolfssl_local_DtlsChPoolStore(&ssl->ctx->dtlsChPool, ssl->ctx->heap,
         &ssl->buffers.dtlsCtx.peer, ssl->keys.dtls_peer_handshake_number,
         frag, msgSz, fragOff, fragSz, ssl->heap, &out, ssl, &isTls13);
     /* The entry is gone: nothing of this peer is held */
@@ -2022,13 +2022,12 @@ static int Dtls13ChFragToPool(WOLFSSL* ssl, const byte* frag, word32 msgSz,
 #endif /* WOLFSSL_DTLS_CH_FRAG && !NO_WOLFSSL_SERVER */
 
 /**
- * Dtls13HandshakeRecv() - process an handshake message. Deal with
- fragmentation if needed
+ * _Dtls13HandshakeRecv() - process a handshake message. Deal with
+ * fragmentation if needed
  * @ssl: [in] ssl object
  * @input: [in] input buffer
  * @size: [in] input buffer size
- * @type: [out] content type
- * @processedSize: [out] amount of byte processed
+ * @processedSize: [out] number of bytes processed
  *
  * returns 0 on success
  */
@@ -2214,7 +2213,7 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
         ssl->keys.dtls_peer_handshake_number >
             ssl->keys.dtls_expected_peer_handshake_number ||
         usingAsyncCrypto) {
-        DtlsMsgListPurge(ssl);
+        wolfssl_local_DtlsMsgListPurge(ssl);
         ret = DtlsMsgStore(ssl, (word16)w64GetLow32(ssl->keys.curEpoch64),
             ssl->keys.dtls_peer_handshake_number,
             input + DTLS_HANDSHAKE_HEADER_SZ, messageLength, handshakeType,
@@ -2257,8 +2256,18 @@ static int _Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32 size,
     return ret;
 }
 
-int Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input, word32* inOutIdx,
-    word32 totalSz)
+/**
+ * wolfssl_local_Dtls13HandshakeRecv() - process the handshake message at
+ * *inOutIdx in the input buffer
+ * @ssl: [in] ssl object
+ * @input: [in] input buffer
+ * @inOutIdx: [in/out] offset of the message, advanced by the bytes processed
+ * @totalSz: [in] offset of the end of the data in the input buffer
+ *
+ * returns 0 on success
+ */
+int wolfssl_local_Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input,
+    word32* inOutIdx, word32 totalSz)
 {
     word32 maxSize, processedSize = 0;
     byte* message;
@@ -2691,7 +2700,7 @@ static Dtls13Epoch* Dtls13NewEpochSlot(WOLFSSL* ssl)
     return e;
 }
 
-int Dtls13NewEpoch(WOLFSSL* ssl, w64wrapper epochNumber, int side)
+int wolfssl_local_Dtls13NewEpoch(WOLFSSL* ssl, w64wrapper epochNumber, int side)
 {
     Dtls13Epoch* e;
 
@@ -3598,12 +3607,12 @@ void wolfssl_local_Dtls13RtxRemoveEpoch(WOLFSSL* ssl, w64wrapper epoch)
     }
 }
 
-int Dtls13DoScheduledWork(WOLFSSL* ssl)
+int wolfssl_local_Dtls13DoScheduledWork(WOLFSSL* ssl)
 {
     int ret;
     int sendAcks;
 
-    WOLFSSL_ENTER("Dtls13DoScheduledWork");
+    WOLFSSL_ENTER("wolfssl_local_Dtls13DoScheduledWork");
 
     ssl->dtls13SendingAckOrRtx = 1;
 

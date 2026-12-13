@@ -297,10 +297,10 @@ static void wb_ech_outer_extensions(void)
             expected[pos + 4] = ECH_TYPE_INNER;
             pos += 5;
             c16toa((word16)(pos - OPAQUE16_LEN), expected);
-            if (TLSX_GetRequestSize(ssl, client_hello, &size) != 0 ||
-                size != pos ||
-                TLSX_WriteRequest(ssl, out, client_hello, &end) != 0 ||
-                end != size || XMEMCMP(out, expected, pos) != 0) {
+            if (wolfssl_local_TLSX_GetRequestSize(ssl, client_hello,
+                &size) != 0 || size != pos ||
+                wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+                &end) != 0 || end != size || XMEMCMP(out, expected, pos) != 0) {
                 printf("  [wb] ECH extension row %u, encoded %d failed\n",
                     (unsigned)i, encoded);
                 wb_fail = 1;

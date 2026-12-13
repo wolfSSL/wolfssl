@@ -8778,8 +8778,8 @@ static int DupEchRecv(WOLFSSL* ssl, char* buf, int sz, void* ctx)
 
 /* Test detection of duplicate ECH extension (type 0xfe0d) in ClientHello.
  * ECH has a semaphore mapping in TLSX_ToSemaphore() and needs to be included
- * in the duplicate-detection gate in TLSX_Parse(). RFC 8446 section 4.2
- * requires rejecting messages with duplicate extensions.
+ * in the duplicate-detection gate in wolfssl_local_TLSX_Parse(). RFC 8446
+ * section 4.2 requires rejecting messages with duplicate extensions.
  */
 int test_tls13_duplicate_ech_extension(void)
 {
@@ -13582,7 +13582,7 @@ int test_tls13_hrr_bad_cookie(void)
         WOLFSSL_ERROR_WANT_READ);
 
     /* Corrupt the context's cookie key after HRR so CH2's cookie no longer
-     * verifies in TlsCheckCookie(). */
+     * verifies in wolfssl_local_TlsCheckCookie(). */
     if (EXPECT_SUCCESS()) {
         ExpectNull(ssl_s->buffers.tls13CookieSecret.buffer);
         ExpectIntEQ(ctx_s->cookieSecret.keySz[0], CTX_COOKIE_KEY_SZ);
@@ -13670,16 +13670,17 @@ int test_tls13_ctx_cookie_secret(void)
             ExpectNotNull(s2 = wolfSSL_new(ctx_s));
             ExpectIntEQ(wolfSSL_send_hrr_cookie(s2, NULL, 0), WOLFSSL_SUCCESS);
             XMEMSET(hash, 0x5A, sizeof(hash));
-            ExpectIntEQ(CreateCookieExt(s2, hash, (word16)sizeof(hash),
-                &s2->extensions, 0x13, 0x01), 0);
+            ExpectIntEQ(wolfssl_local_CreateCookieExt(s2, hash,
+                (word16)sizeof(hash), &s2->extensions, 0x13, 0x01), 0);
             ExpectNotNull(ext = TLSX_Find(s2->extensions, TLSX_COOKIE));
             if (ext != NULL) {
                 Cookie* cookie = (Cookie*)ext->data;
 
-                ExpectIntGT(TlsCheckCookie(s1, cookie->data, cookie->len), 0);
+                ExpectIntGT(wolfssl_local_TlsCheckCookie(s1, cookie->data,
+                    cookie->len), 0);
                 cookie->data[0] ^= 0xFF;
-                ExpectIntEQ(TlsCheckCookie(s1, cookie->data, cookie->len),
-                    WC_NO_ERR_TRACE(HRR_COOKIE_ERROR));
+                ExpectIntEQ(wolfssl_local_TlsCheckCookie(s1, cookie->data,
+                    cookie->len), WC_NO_ERR_TRACE(HRR_COOKIE_ERROR));
             }
             ExpectIntEQ(test_memio_do_handshake(ssl_c, s1, 10, NULL), 0);
         }
@@ -13781,7 +13782,7 @@ int test_tls13_client_cookie_echo(void)
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_Parse(ssl, hrrExt, (word16)sizeof(hrrExt),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, hrrExt, (word16)sizeof(hrrExt),
         hello_retry_request, NULL), 0);
 
     ExpectNotNull(ext = TLSX_Find(ssl->extensions, TLSX_COOKIE));
@@ -13793,11 +13794,13 @@ int test_tls13_client_cookie_echo(void)
         ExpectBufEQ(cookie->data, hrrExt + 6, sizeof(hrrExt) - 6);
     }
 
-    ExpectIntEQ(TLSX_GetRequestSize(ssl, client_hello, &length), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_GetRequestSize(ssl, client_hello, &length),
+        0);
     ExpectIntGT(length, 0);
     ExpectIntLE(length, (word32)sizeof(out));
     if (EXPECT_SUCCESS()) {
-        ExpectIntEQ(TLSX_WriteRequest(ssl, out, client_hello, &offset), 0);
+        ExpectIntEQ(wolfssl_local_TLSX_WriteRequest(ssl, out, client_hello,
+            &offset), 0);
         ExpectIntEQ(offset, length);
     }
     if (EXPECT_SUCCESS()) {
@@ -13823,7 +13826,8 @@ int test_tls13_client_cookie_echo(void)
  * willing to store and echo back. RFC 8446 4.2.2 allows up to 2^16-1 bytes;
  * WOLFSSL_MAX_TLS13_COOKIE_SZ is the smaller local cap tested here.
  * One byte over the cap plus the six bytes of extension headers must still
- * fit the word16 length TLSX_Parse() takes: 65535 - 1 - 6 = 65528. */
+ * fit the word16 length wolfssl_local_TLSX_Parse() takes: 65535 - 1 - 6 =
+ * 65528. */
 int test_tls13_client_cookie_too_big(void)
 {
     EXPECT_DECLS;
@@ -13848,8 +13852,8 @@ int test_tls13_client_cookie_too_big(void)
         c16toa(cookieLen, hrrExt + OPAQUE16_LEN * 2);
     }
 
-    ExpectIntEQ(TLSX_Parse(ssl, hrrExt, (word16)totalLen, hello_retry_request,
-        NULL), WC_NO_ERR_TRACE(HRR_COOKIE_ERROR));
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, hrrExt, (word16)totalLen,
+        hello_retry_request, NULL), WC_NO_ERR_TRACE(HRR_COOKIE_ERROR));
     ExpectNull(TLSX_Find(ssl->extensions, TLSX_COOKIE));
 
     XFREE(hrrExt, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -13907,30 +13911,32 @@ int test_tls13_server_cookie_parse(void)
         CERT_FILETYPE));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
 
-    ExpectIntEQ(TLSX_Parse(ssl, badExt, (word16)sizeof(badExt), client_hello,
-        (Suites*)WOLFSSL_SUITES(ssl)), expectBad);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, badExt, (word16)sizeof(badExt),
+        client_hello, (Suites*)WOLFSSL_SUITES(ssl)), expectBad);
 
     /* Nothing has been sent yet, so there is no cookie to echo. */
-    ExpectIntEQ(TLSX_Parse(ssl, cookieExt, (word16)sizeof(cookieExt),
-        client_hello, (Suites*)WOLFSSL_SUITES(ssl)), expectUnsent);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, cookieExt,
+        (word16)sizeof(cookieExt), client_hello, (Suites*)WOLFSSL_SUITES(ssl)),
+        expectUnsent);
 
 #ifdef WOLFSSL_SEND_HRR_COOKIE
     /* Give the server the cookie it sends in a HelloRetryRequest. Parsing the
      * extension as one leaves it stored the way the server stores it. */
-    ExpectIntEQ(TLSX_Parse(ssl, cookieExt, (word16)sizeof(cookieExt),
-        hello_retry_request, NULL), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, cookieExt,
+        (word16)sizeof(cookieExt), hello_retry_request, NULL), 0);
 #endif
 
     /* The cookie the server sent, echoed back unchanged. */
-    ExpectIntEQ(TLSX_Parse(ssl, cookieExt, (word16)sizeof(cookieExt),
-        client_hello, (Suites*)WOLFSSL_SUITES(ssl)), 0);
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, cookieExt,
+        (word16)sizeof(cookieExt), client_hello, (Suites*)WOLFSSL_SUITES(ssl)),
+        0);
 
 #ifdef WOLFSSL_SEND_HRR_COOKIE
-    ExpectIntEQ(TLSX_Parse(ssl, otherExt, (word16)sizeof(otherExt),
-        client_hello, (Suites*)WOLFSSL_SUITES(ssl)),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, otherExt,
+        (word16)sizeof(otherExt), client_hello, (Suites*)WOLFSSL_SUITES(ssl)),
         WC_NO_ERR_TRACE(HRR_COOKIE_ERROR));
-    ExpectIntEQ(TLSX_Parse(ssl, longerExt, (word16)sizeof(longerExt),
-        client_hello, (Suites*)WOLFSSL_SUITES(ssl)),
+    ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, longerExt,
+        (word16)sizeof(longerExt), client_hello, (Suites*)WOLFSSL_SUITES(ssl)),
         WC_NO_ERR_TRACE(HRR_COOKIE_ERROR));
 #else
     (void)otherExt;
@@ -14533,8 +14539,9 @@ int test_tls13_serverhello_legacy_version(void)
 
         ExpectNotNull(ctx_c = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
         ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
-        ExpectIntEQ(TLSX_Parse(ssl_c, svExt, (word16)sizeof(svExt),
-            server_hello, NULL), WC_NO_ERR_TRACE(VERSION_ERROR));
+        ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl_c, svExt,
+            (word16)sizeof(svExt), server_hello, NULL),
+            WC_NO_ERR_TRACE(VERSION_ERROR));
 
         wolfSSL_free(ssl_c);
         wolfSSL_CTX_free(ctx_c);
@@ -19187,9 +19194,10 @@ int test_tls13_new_session_ticket_ext_framing(void)
 }
 
 /* Parsing a NewSessionTicket must not disturb the extended_master_secret
- * state.  TLSX_Parse() clears haveEMS for any non-request message that does
- * not carry the extension, and wolfSSL_clear() never puts it back, so a
- * cleared flag would leave a reused object negotiating TLS 1.2 without EMS. */
+ * state.  wolfssl_local_TLSX_Parse() clears haveEMS for any non-request message
+ * that does not carry the extension, and wolfSSL_clear() never puts it back, so
+ * a cleared flag would leave a reused object negotiating TLS 1.2 without
+ * EMS. */
 int test_tls13_new_session_ticket_keeps_ems(void)
 {
     EXPECT_DECLS;
@@ -20619,7 +20627,7 @@ int test_tls13_cks_alt_key_ctx_check(void)
     }
     if (ssl_s != NULL) {
         ExpectPtrNE(ssl_s->buffers.key, ssl_s->buffers.altKey);
-        ExpectIntEQ(CheckSSL_CTX_CertsAndKeys(ssl_s), 0);
+        ExpectIntEQ(wolfssl_local_CheckSSL_CTX_CertsAndKeys(ssl_s), 0);
     }
 
     wolfSSL_free(ssl_c);
@@ -20657,8 +20665,8 @@ static int test_tls13_cks_handshake(method_provider method_c,
     if (forcedCks != NULL) {
         ExpectIntEQ(wolfSSL_use_AltPrivateKey_buffer(ssl_s, ecc_key_der_256,
             sizeof_ecc_key_der_256, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
-        ExpectIntEQ(TLSX_CKS_Parse(ssl_s, forcedCks, 1, &ssl_s->extensions),
-            0);
+        ExpectIntEQ(wolfssl_local_TLSX_CKS_Parse(ssl_s, forcedCks, 1,
+            &ssl_s->extensions), 0);
     }
     if (expErr == 0) {
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);

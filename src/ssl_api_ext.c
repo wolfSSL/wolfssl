@@ -142,7 +142,7 @@ word16 wolfSSL_SNI_GetRequest(WOLFSSL* ssl, byte type, void** data)
     }
 
     if ((ssl != NULL) && (ssl->extensions != NULL)) {
-        ret = TLSX_SNI_GetRequest(ssl->extensions, type, data, 0);
+        ret = wolfssl_local_TLSX_SNI_GetRequest(ssl->extensions, type, data, 0);
     }
 
     return ret;
@@ -1546,7 +1546,8 @@ int wolfSSL_UseSessionTicket(WOLFSSL* ssl)
         ret = BAD_FUNC_ARG;
     }
     else {
-        ret = TLSX_UseSessionTicket(&ssl->extensions, NULL, ssl->heap);
+        ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions, NULL,
+            ssl->heap);
     }
 
     return ret;
@@ -1567,7 +1568,8 @@ int wolfSSL_CTX_UseSessionTicket(WOLFSSL_CTX* ctx)
         ret = BAD_FUNC_ARG;
     }
     else {
-        ret = TLSX_UseSessionTicket(&ctx->extensions, NULL, ctx->heap);
+        ret = wolfssl_local_TLSX_UseSessionTicket(&ctx->extensions, NULL,
+            ctx->heap);
     }
 
     return ret;
@@ -2297,7 +2299,7 @@ const char * wolfSSL_get_servername(WOLFSSL* ssl, byte type)
     void * serverName = NULL;
 
     if (ssl != NULL) {
-        TLSX_SNI_GetRequest(ssl->extensions, type, &serverName,
+        wolfssl_local_TLSX_SNI_GetRequest(ssl->extensions, type, &serverName,
                 !wolfSSL_is_server(ssl));
     }
 
