@@ -2250,13 +2250,18 @@ int test_wolfSSL_X509_get_ext_d2i_certpol_malloc_fail(void)
     int full = 0;
     int i;
 
-    /* Six certificate policies. */
+    /* Six certificate policies (one object when only WOLFSSL_SEP is set). */
     ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
         "./certs/fpki-certpol-cert.der", WOLFSSL_FILETYPE_ASN1));
 
     ExpectNotNull(sk = (WOLF_STACK_OF(WOLFSSL_ASN1_OBJECT)*)
         wolfSSL_X509_get_ext_d2i(x509, NID_certificate_policies, &crit, NULL));
+#ifdef WOLFSSL_CERT_EXT
     ExpectIntGT(full = wolfSSL_sk_num(sk), 1);
+#else
+    /* WOLFSSL_SEP alone gives a single policy object. */
+    ExpectIntEQ(full = wolfSSL_sk_num(sk), 1);
+#endif
     wolfSSL_sk_ASN1_OBJECT_pop_free(sk, NULL);
     sk = NULL;
 
