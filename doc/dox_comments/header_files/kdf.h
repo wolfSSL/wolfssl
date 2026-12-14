@@ -267,10 +267,11 @@ int wc_KDA_KDF_onestep(const byte* z, word32 zSz,
  * SP800-56C option 1 with optional heap hint and CryptoCB device ID.
  *
  * When devId != INVALID_DEVID and WOLF_CRYPTO_CB is enabled, dispatches
- * WC_ALGO_TYPE_KDF / WC_KDF_TYPE_ONESTEP_HASH first. Returns immediately on 0
- * or any error other than CRYPTOCB_UNAVAILABLE (wiping derivedSecretSz bytes
- * of output on error); on CRYPTOCB_UNAVAILABLE, falls back to software using
- * devId for per-iteration hash initialization.
+ * WC_ALGO_TYPE_KDF / WC_KDF_TYPE_ONESTEP_HASH first (before checking software
+ * hash support). Returns immediately on 0, WC_PENDING_E (leaving output
+ * untouched for retry), or any other error besides CRYPTOCB_UNAVAILABLE
+ * (wiping derivedSecretSz bytes of output); on CRYPTOCB_UNAVAILABLE, falls
+ * back to software using devId for per-iteration hash initialization.
  *
  * \param [in] z The input keying material.
  * \param [in] zSz The size of the input keying material.

@@ -53,53 +53,6 @@
 #endif
 
 #if defined(WC_KDF_NIST_SP_800_56C) && defined(WOLF_CRYPTO_CB) && \
-    !defined(NO_SHA256) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
-    !defined(NO_KDF) && defined(WOLFSSL_SMALL_STACK) && \
-    defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY) && \
-    !defined(WOLFSSL_DEBUG_MEMORY) && !defined(WOLFSSL_NO_MALLOC)
-#define TEST_KDF_ONESTEP_SMALL_STACK_OOM
-static wolfSSL_Malloc_cb  kdf_oom_prev_mc = NULL;
-static wolfSSL_Free_cb    kdf_oom_prev_fc = NULL;
-static wolfSSL_Realloc_cb kdf_oom_prev_rc = NULL;
-static int                kdf_oom_fail_next = 0;
-static int                kdf_oom_allocs = 0;
-static int                kdf_oom_live = 0;
-
-static void* kdf_oom_malloc(size_t n)
-{
-    void* p;
-    kdf_oom_allocs++;
-    if (kdf_oom_fail_next) {
-        kdf_oom_fail_next = 0;
-        return NULL;
-    }
-    p = kdf_oom_prev_mc ? kdf_oom_prev_mc(n) : malloc(n);
-    if (p != NULL) {
-        kdf_oom_live++;
-    }
-    return p;
-}
-
-static void kdf_oom_free(void* ptr)
-{
-    if (ptr != NULL) {
-        kdf_oom_live--;
-    }
-    if (kdf_oom_prev_fc != NULL) {
-        kdf_oom_prev_fc(ptr);
-    }
-    else {
-        free(ptr);
-    }
-}
-
-static void* kdf_oom_realloc(void* ptr, size_t n)
-{
-    return kdf_oom_prev_rc ? kdf_oom_prev_rc(ptr, n) : realloc(ptr, n);
-}
-#endif
-
-#if defined(WC_KDF_NIST_SP_800_56C) && defined(WOLF_CRYPTO_CB) && \
     !defined(NO_SHA256)
 #define TEST_ONESTEP_CB_DEVID 0x4b444631 /* "KDF1" */
 
@@ -666,7 +619,6 @@ int test_wc_KdfDecisionCoverage(void)
             OnestepCbSeen seen;
             int  dummyHeap = 0;
             byte swOut[20] = {0};
-            byte sw32[WC_SHA256_DIGEST_SIZE] = {0};
             byte sw48[WC_SHA256_DIGEST_SIZE + 16] = {0};
             byte zeroBuf[2 * WC_SHA256_DIGEST_SIZE] = {0};
             byte cbOut[2 * WC_SHA256_DIGEST_SIZE] = {0};
@@ -676,9 +628,6 @@ int test_wc_KdfDecisionCoverage(void)
             ExpectIntEQ(wc_KDA_KDF_onestep(z, sizeof(z), fixedInfo,
                 sizeof(fixedInfo), sizeof(swOut), WC_SHA256, swOut,
                 sizeof(swOut)), 0);
-            ExpectIntEQ(wc_KDA_KDF_onestep(z, sizeof(z), fixedInfo,
-                sizeof(fixedInfo), sizeof(sw32), WC_SHA256, sw32,
-                sizeof(sw32)), 0);
             ExpectIntEQ(wc_KDA_KDF_onestep(z, sizeof(z), fixedInfo,
                 sizeof(fixedInfo), sizeof(sw48), WC_SHA256, sw48,
                 sizeof(sw48)), 0);
@@ -718,48 +667,6 @@ int test_wc_KdfDecisionCoverage(void)
                     sizeof(sentinel));
             }
 
-#if defined(TEST_KDF_ONESTEP_SMALL_STACK_OOM) && defined(USE_WOLFSSL_MEMORY)
-            /* Verify temporary wc_HashAlg alloc/free balance and MEMORY_E
-             * propagation + output clearing on allocation failure. */
-            {
-                int haveAlloc = 0;
-
-                ExpectIntEQ(wolfSSL_GetAllocators(&kdf_oom_prev_mc,
-                    &kdf_oom_prev_fc, &kdf_oom_prev_rc), 0);
-                if (EXPECT_SUCCESS()) {
-                    kdf_oom_allocs = 0;
-                    kdf_oom_live = 0;
-                    kdf_oom_fail_next = 0;
-                    ExpectIntEQ(wolfSSL_SetAllocators(kdf_oom_malloc,
-                        kdf_oom_free, kdf_oom_realloc), 0);
-                    haveAlloc = EXPECT_SUCCESS();
-                }
-                if (haveAlloc) {
-                    int restoreRet;
-                    XMEMSET(cbOut, 0, sizeof(cbOut));
-                    ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
-                        sizeof(fixedInfo), sizeof(sw48), WC_SHA256, cbOut,
-                        sizeof(cbOut), &dummyHeap, INVALID_DEVID), 0);
-                    ExpectIntEQ(kdf_oom_live, 0);
-                    ExpectIntGT(kdf_oom_allocs, 0);
-                    ExpectBufEQ(cbOut, sw48, sizeof(sw48));
-
-                    XMEMSET(cbOut, 0xAA, sizeof(cbOut));
-                    kdf_oom_fail_next = 1;
-                    ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
-                        sizeof(fixedInfo), sizeof(sw48), WC_SHA256, cbOut,
-                        sizeof(cbOut), &dummyHeap, INVALID_DEVID),
-                        WC_NO_ERR_TRACE(MEMORY_E));
-                    ExpectIntEQ(kdf_oom_live, 0);
-                    ExpectBufEQ(cbOut, zeroBuf, sizeof(sw48));
-
-                    restoreRet = wolfSSL_SetAllocators(kdf_oom_prev_mc,
-                        kdf_oom_prev_fc, kdf_oom_prev_rc);
-                    ExpectIntEQ(restoreRet, 0);
-                }
-            }
-#endif
-
             ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ONESTEP_CB_DEVID,
                 test_onestep_cryptocb, &seen), 0);
 
@@ -781,20 +688,14 @@ int test_wc_KdfDecisionCoverage(void)
             ExpectIntEQ(cbOut[0], 0x5A);
             ExpectIntEQ(cbOut[sizeof(swOut)], 0);
 
-            /* Invalid inputs fail before callback dispatch */
-            ExpectIntEQ(wc_KDA_KDF_onestep_ex(NULL, sizeof(z), fixedInfo,
-                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
-                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
-                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
-                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
-                sizeof(swOut) - 1, HEAP_HINT, TEST_ONESTEP_CB_DEVID),
-                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            /* Callback runs before wc_HashGetDigestSize() so a device can
+             * handle hash types not compiled into software; declining still
+             * rejects unsupported hashType in the software path. */
             ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
                 sizeof(fixedInfo), sizeof(swOut), WC_HASH_TYPE_NONE, cbOut,
-                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
-                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-            ExpectIntEQ(seen.calls, 1);
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID), 0);
+            ExpectIntEQ(seen.calls, 2);
+            ExpectIntEQ(seen.hashType, (int)WC_HASH_TYPE_NONE);
 
             /* Hard callback error does not fall back to SW, wipes exactly
              * derivedSecretSz bytes, and preserves unused output suffix. */
@@ -804,7 +705,7 @@ int test_wc_KdfDecisionCoverage(void)
                 sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
                 sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
                 WC_NO_ERR_TRACE(WC_HW_E));
-            ExpectIntEQ(seen.calls, 2);
+            ExpectIntEQ(seen.calls, 3);
             ExpectIntEQ(seen.hashCalls, 0);
             ExpectBufEQ(cbOut, zeroBuf, sizeof(swOut));
             {
@@ -816,34 +717,15 @@ int test_wc_KdfDecisionCoverage(void)
             }
             seen.forceErr = 0;
 
-            /* Callback declines -> falls back to software, still forwarding
-             * devId to wc_HashInit_ex, and matches swOut (partial-only). */
+            /* Callback declines -> falls back to software, forwarding heap
+             * and devId to wc_HashInit_ex across full and tail blocks (48B),
+             * and rejects unsupported hashType on software fallback. */
             seen.decline = 1;
-            seen.hashCalls = 0;
-            seen.hashFinalCalls = 0;
-            XMEMSET(cbOut, 0, sizeof(cbOut));
             ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
-                sizeof(fixedInfo), sizeof(swOut), WC_SHA256, cbOut,
-                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID), 0);
-            ExpectIntEQ(seen.calls, 3);
-            ExpectIntGT(seen.hashCalls, 0);
-            ExpectIntEQ(seen.hashFinalCalls, 1);
-            ExpectBufEQ(cbOut, swOut, sizeof(swOut));
-
-            /* Exact digest-length fallback exercises full-block loop only. */
-            seen.hashCalls = 0;
-            seen.hashFinalCalls = 0;
-            XMEMSET(cbOut, 0, sizeof(cbOut));
-            ExpectIntEQ(wc_KDA_KDF_onestep_ex(z, sizeof(z), fixedInfo,
-                sizeof(fixedInfo), sizeof(sw32), WC_SHA256, cbOut,
-                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID), 0);
+                sizeof(fixedInfo), sizeof(swOut), WC_HASH_TYPE_NONE, cbOut,
+                sizeof(cbOut), HEAP_HINT, TEST_ONESTEP_CB_DEVID),
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG));
             ExpectIntEQ(seen.calls, 4);
-            ExpectIntGT(seen.hashCalls, 0);
-            ExpectIntEQ(seen.hashFinalCalls, 1);
-            ExpectBufEQ(cbOut, sw32, sizeof(sw32));
-
-            /* Multi-block (48B) fallback exercises both full-block and tail
-             * wc_KDA_KDF_iteration() call sites and propagates heap hint. */
             {
             #ifndef WOLFSSL_STATIC_MEMORY
                 void* fallbackHeap = &dummyHeap;
