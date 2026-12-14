@@ -706,7 +706,9 @@ int test_ssl_crl_ocsp_decision_coverage(void)
 }
 
 /* Replaces a monitored CRL path while the monitor thread reloads from it. The
- * thread must not use the freed path. Needs a sanitizer to catch that. */
+ * thread must not use the freed path. Needs a sanitizer to catch that. Also
+ * runs with and without a DER path, and checks that a new path is refused
+ * while the monitor runs. */
 int test_wolfSSL_CTX_LoadCRL_monitor_path_replace(void)
 {
     EXPECT_DECLS;
@@ -714,24 +716,48 @@ int test_wolfSSL_CTX_LoadCRL_monitor_path_replace(void)
     !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR) && \
     !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT)
     WOLFSSL_CTX* ctx = NULL;
-    const char* path = "./certs/crl";
-    const char* file = "./certs/crl/crl.pem";
+    const char* pemDir = "./certs/crl/hash_pem";
+    const char* derDir = "./certs/crl/hash_der";
+    /* Not a CRL file name, so no load picks it up. */
+    const char* tmpFile = "./certs/crl/hash_pem/crl_monitor.tmp";
+    int withDer;
     int i;
 
-    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
-    ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, path, WOLFSSL_FILETYPE_PEM,
-        WOLFSSL_CRL_MONITOR | WOLFSSL_CRL_START_MON), WOLFSSL_SUCCESS);
-    for (i = 0; i < 50 && !EXPECT_FAIL(); i++) {
-        /* Closing a file opened for writing wakes the monitor. Nothing is
-         * written. */
-        XFILE f = XFOPEN(file, "ab");
+    for (withDer = 0; withDer < 2 && !EXPECT_FAIL(); withDer++) {
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        if (withDer) {
+            ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, derDir, WOLFSSL_FILETYPE_ASN1,
+                WOLFSSL_CRL_MONITOR), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, pemDir, WOLFSSL_FILETYPE_PEM,
+            WOLFSSL_CRL_MONITOR | WOLFSSL_CRL_START_MON), WOLFSSL_SUCCESS);
 
-        if (f != XBADFILE)
-            XFCLOSE(f);
-        ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, path, WOLFSSL_FILETYPE_PEM,
-            WOLFSSL_CRL_MONITOR), WOLFSSL_SUCCESS);
+        for (i = 0; i < 20 && !EXPECT_FAIL(); i++) {
+            /* Adding and removing a file wakes the monitor on all
+             * platforms. */
+            XFILE f = XFOPEN(tmpFile, "wb");
+
+            if (f != XBADFILE)
+                XFCLOSE(f);
+            (void)remove(tmpFile);
+            /* Let the monitor reload while the path is replaced. */
+            XSLEEP_MS(5);
+            ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, pemDir, WOLFSSL_FILETYPE_PEM,
+                WOLFSSL_CRL_MONITOR), WOLFSSL_SUCCESS);
+        }
+
+        /* The watches are set. A new path would not be watched. */
+        ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, derDir, WOLFSSL_FILETYPE_PEM,
+            WOLFSSL_CRL_MONITOR), WC_NO_ERR_TRACE(BAD_STATE_E));
+        ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, pemDir, WOLFSSL_FILETYPE_ASN1,
+            WOLFSSL_CRL_MONITOR), WC_NO_ERR_TRACE(BAD_STATE_E));
+        if (withDer) {
+            ExpectIntEQ(wolfSSL_CTX_LoadCRL(ctx, derDir,
+                WOLFSSL_FILETYPE_ASN1, WOLFSSL_CRL_MONITOR), WOLFSSL_SUCCESS);
+        }
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
     }
-    wolfSSL_CTX_free(ctx);
 #endif
     return EXPECT_RESULT();
 }

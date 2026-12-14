@@ -1050,6 +1050,14 @@ int wc_FreeDhKey(DhKey* key)
         mp_clear(&key->pub);
         mp_forcezero(&key->priv);
     #endif
+    #ifdef WC_DH_NONBLOCK
+        /* An abandoned operation leaves key material in the nonblocking
+         * workspace. The caller still frees it. */
+        if (key->nb != NULL) {
+            ForceZero(key->nb, sizeof(DhNb));
+            key->nb = NULL;
+        }
+    #endif
 
     #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_DH)
         wolfAsync_DevCtxFree(&key->asyncDev, WOLFSSL_ASYNC_MARKER_DH);

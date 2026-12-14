@@ -629,6 +629,15 @@ int wc_FreeRsaKey(RsaKey* key)
 
     wc_RsaCleanup(key);
 
+#ifdef WC_RSA_NONBLOCK
+    /* An abandoned operation leaves key material in the nonblocking
+     * workspace. The caller still frees it. */
+    if (key->nb != NULL) {
+        ForceZero(key->nb, sizeof(RsaNb));
+        key->nb = NULL;
+    }
+#endif
+
 #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_RSA)
     wolfAsync_DevCtxFree(&key->asyncDev, WOLFSSL_ASYNC_MARKER_RSA);
 #endif

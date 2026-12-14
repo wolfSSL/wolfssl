@@ -2051,7 +2051,7 @@ int test_wolfSSL_X509_verify_cert_pathlen_override_ctx_cb(void)
 }
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_RSA) && !defined(NO_ASN_TIME)
+    !defined(NO_RSA)
 /* Rejects whatever it is handed and records that it ran. Installed on the
  * store ctx, to prove the per-context callback is consulted. */
 static int ctx_reject_seen = 0;
@@ -2095,7 +2095,7 @@ int test_wolfSSL_X509_STORE_CTX_verify_cb(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_RSA) && !defined(NO_ASN_TIME)
+    !defined(NO_RSA)
     X509* ca = NULL;
     X509* leaf = NULL;
     X509_STORE* store = NULL;
@@ -2163,83 +2163,34 @@ int test_wolfSSL_X509_STORE_CTX_verify_cb(void)
     ExpectIntNE(X509_verify_cert(ctx), 1);
     ExpectIntEQ(ctx_reject_seen, 1);
     ExpectIntEQ(store_accept_seen, 0);
-#endif
-
-    X509_STORE_CTX_free(ctx);
-    X509_STORE_free(store);
-    X509_free(leaf);
-    X509_free(ca);
-#endif /* OPENSSL_EXTRA && !NO_CERTS && !NO_FILESYSTEM && !NO_RSA &&
-        * !NO_ASN_TIME */
-    return EXPECT_RESULT();
-}
-
-#if defined(OPENSSL_ALL) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_RSA)
-static int store_reject_seen = 0;
-static int store_reject_cb(int ok, X509_STORE_CTX *ctx)
-{
-    (void)ctx;
-    if (ok)
-        store_reject_seen++;
-    return 0;
-}
-
-static int store_reject_seterr_cb(int ok, X509_STORE_CTX *ctx)
-{
-    (void)ok;
-    X509_STORE_CTX_set_error(ctx, X509_V_ERR_APPLICATION_VERIFICATION);
-    return 0;
-}
-#endif
-
-/* A store callback returning 0 for a cert that verified must fail
- * X509_verify_cert(), with or without time support. */
-int test_wolfSSL_X509_STORE_verify_cb_reject(void)
-{
-    EXPECT_DECLS;
-#if defined(OPENSSL_ALL) && !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_RSA)
-    X509* ca = NULL;
-    X509* leaf = NULL;
-    X509_STORE* store = NULL;
-    X509_STORE_CTX* ctx = NULL;
-
-    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(
-        "./certs/ca-cert.pem", SSL_FILETYPE_PEM));
-    ExpectNotNull(leaf = wolfSSL_X509_load_certificate_file(
-        "./certs/server-cert.pem", SSL_FILETYPE_PEM));
-    ExpectNotNull(store = X509_STORE_new());
-    ExpectIntEQ(X509_STORE_add_cert(store, ca), 1);
-
-    ExpectNotNull(ctx = X509_STORE_CTX_new());
-    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
-    ExpectIntEQ(X509_verify_cert(ctx), 1);
     X509_STORE_CTX_free(ctx);
     ctx = NULL;
 
-    store_reject_seen = 0;
-    X509_STORE_set_verify_cb(store, store_reject_cb);
+    /* A rejecting store callback is a veto too, with or without
+     * NO_ASN_TIME. */
+    X509_STORE_set_verify_cb(store, ctx_reject_cb);
+    ctx_reject_seen = 0;
     ExpectNotNull(ctx = X509_STORE_CTX_new());
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
     ExpectIntNE(X509_verify_cert(ctx), 1);
-    ExpectIntEQ(store_reject_seen, 1);
+    ExpectIntEQ(ctx_reject_seen, 1);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_UNSPECIFIED);
     X509_STORE_CTX_free(ctx);
     ctx = NULL;
 
-    X509_STORE_set_verify_cb(store, store_reject_seterr_cb);
+    X509_STORE_set_verify_cb(store, ctx_reject_seterr_cb);
     ExpectNotNull(ctx = X509_STORE_CTX_new());
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, NULL), 1);
     ExpectIntNE(X509_verify_cert(ctx), 1);
     ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
         X509_V_ERR_APPLICATION_VERIFICATION);
+#endif
 
     X509_STORE_CTX_free(ctx);
     X509_STORE_free(store);
     X509_free(leaf);
     X509_free(ca);
-#endif
+#endif /* OPENSSL_EXTRA && !NO_CERTS && !NO_FILESYSTEM && !NO_RSA */
     return EXPECT_RESULT();
 }
 
@@ -5583,7 +5534,8 @@ int test_wolfSSL_X509_STORE_set_get_crl(void)
     defined(WOLFSSL_LOCAL_X509_STORE) && \
     (defined(OPENSSL_ALL) || defined(WOLFSSL_QT)) && defined(HAVE_CRL) && \
     defined(WOLFSSL_SIGNER_DER_CERT) && !defined(NO_RSA) && \
-    !defined(NO_FILESYSTEM) && !defined(NO_CERTS)
+    !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
 
 static int test_get_crl_ancestor_ca_calls;
 

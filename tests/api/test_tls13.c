@@ -12809,23 +12809,12 @@ static size_t test_nb_ws_sz;
 static int test_nb_ws_freed;
 static int test_nb_ws_dirty;
 
-static int test_nb_ws_is_zero(const byte* p, size_t sz)
-{
-    size_t i;
-
-    for (i = 0; i < sz; i++) {
-        if (p[i] != 0)
-            return 0;
-    }
-    return 1;
-}
-
 /* Looks at the watched workspace as it is handed to free. */
 static void test_nb_ws_free(void* ptr)
 {
     if (ptr != NULL && ptr == (const void*)test_nb_ws_ptr) {
         test_nb_ws_freed++;
-        if (!test_nb_ws_is_zero(test_nb_ws_ptr, test_nb_ws_sz))
+        if (!test_buf_is_zero(test_nb_ws_ptr, test_nb_ws_sz))
             test_nb_ws_dirty++;
         test_nb_ws_ptr = NULL;
     }
@@ -12902,11 +12891,9 @@ int test_tls13_nonblock_workspace_wiped(void)
                 }
             }
             else {
-                TLSX* ext = ssl_s->extensions;
+                TLSX* ext = TLSX_Find(ssl_s->extensions, TLSX_KEY_SHARE);
                 KeyShareEntry* kse;
 
-                while (ext != NULL && ext->type != TLSX_KEY_SHARE)
-                    ext = ext->next;
                 kse = (ext != NULL) ? (KeyShareEntry*)ext->data : NULL;
                 if (kse != NULL && kse->key != NULL) {
             #if defined(HAVE_CURVE25519) && defined(WC_X25519_NONBLOCK)
@@ -12922,7 +12909,7 @@ int test_tls13_nonblock_workspace_wiped(void)
                     }
                 }
             }
-            if (ws != NULL && !test_nb_ws_is_zero(ws, wsSz))
+            if (ws != NULL && !test_buf_is_zero(ws, wsSz))
                 pending++;
             if (pending < 3)
                 (void)wolfSSL_AsyncPoll(ssl_s, WOLF_POLL_FLAG_CHECK_HW);

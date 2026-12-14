@@ -1954,9 +1954,7 @@ int wolfSSL_is_static_memory(WOLFSSL* ssl,
     for proper usage.
 
     WOLFSSL objects already created from this context keep the certificate
-    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_CERT
-    they point at the certificate of the context instead, which must then not
-    be replaced while they exist.
+    they were created with, see wolfSSL_new().
 
     \return SSL_SUCCESS upon success.
     \return SSL_FAILURE If the function call fails, possible causes might
@@ -2009,9 +2007,7 @@ int wolfSSL_CTX_use_certificate_file(WOLFSSL_CTX* ctx, const char* file,
     wolfSSL_CTX_SetDevId.
 
     WOLFSSL objects already created from this context keep the private key
-    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_KEY
-    they point at the private key of the context instead, which must then not
-    be replaced while they exist.
+    they were created with, see wolfSSL_new().
 
     \return SSL_SUCCESS upon success.
     \return SSL_FAILURE The file is in the wrong format, or the wrong format
@@ -2312,9 +2308,7 @@ int wolfSSL_CTX_trust_peer_cert(WOLFSSL_CTX* ctx, const char* file, int type);
     (default = 9, defined in internal.h) certificates, plus the subject cert.
 
     WOLFSSL objects already created from this context keep the certificate
-    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_CERT
-    they point at the certificate of the context instead, which must then not
-    be replaced while they exist.
+    they were created with, see wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_FAILURE If the function call fails, possible causes might
@@ -2719,6 +2713,16 @@ WOLFSSL_CTX* wolfSSL_CTX_new(WOLFSSL_METHOD*);
 
     \brief This function creates a new SSL session, taking an already
     created SSL context as input.
+
+    The new object takes the certificate, certificate chain and private key
+    the context has at this point. It keeps them even if the context replaces
+    or frees them later, as OpenSSL does. This is the default where wolfSSL
+    can reference count them (atomic operations or SINGLE_THREADED) and with
+    OPENSSL_ALL. Otherwise, or when wolfSSL was built with
+    WOLFSSL_NO_COPY_CERT (certificate and chain) or WOLFSSL_NO_COPY_KEY
+    (private key), the object points at those of the context, which must then
+    not be replaced while the object exists. With WOLFSSL_BLIND_PRIVATE_KEY
+    the object always gets its own copy of the private key.
 
     \return * If successful the call will return a pointer to the
     newly-created wolfSSL structure.
@@ -10733,9 +10737,7 @@ int wolfSSL_CTX_load_verify_chain_buffer_format(WOLFSSL_CTX* ctx,
     see the examples for proper usage.
 
     WOLFSSL objects already created from this context keep the certificate
-    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_CERT
-    they point at the certificate of the context instead, which must then not
-    be replaced while they exist.
+    they were created with, see wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -10786,9 +10788,7 @@ int wolfSSL_CTX_use_certificate_buffer(WOLFSSL_CTX* ctx,
     examples for proper usage.
 
     WOLFSSL objects already created from this context keep the private key
-    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_KEY
-    they point at the private key of the context instead, which must then not
-    be replaced while they exist.
+    they were created with, see wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -10841,9 +10841,7 @@ int wolfSSL_CTX_use_PrivateKey_buffer(WOLFSSL_CTX* ctx,
     the root certificate. Please see the examples for proper usage.
 
     WOLFSSL objects already created from this context keep the certificate
-    they were created with. If wolfSSL was built with WOLFSSL_NO_COPY_CERT
-    they point at the certificate of the context instead, which must then not
-    be replaced while they exist.
+    they were created with, see wolfSSL_new().
 
     \return SSL_SUCCESS upon success
     \return SSL_BAD_FILETYPE will be returned if the file is the wrong format.
@@ -11029,8 +11027,10 @@ int wolfSSL_use_certificate_chain_buffer(WOLFSSL* ssl,
     \ingroup CertsKeys
 
     \brief This function unloads any certificates or keys that SSL owns.
-    That includes the ones it took from its context when it was created,
-    unless wolfSSL was built with WOLFSSL_NO_COPY_CERT and WOLFSSL_NO_COPY_KEY.
+    That includes the ones it took from its context when it was created.
+    What the object only points at (see wolfSSL_new()) is left in place: the
+    certificate and chain of the context with WOLFSSL_NO_COPY_CERT, and its
+    private key with WOLFSSL_NO_COPY_KEY.
 
     \return SSL_SUCCESS - returned if the function executed successfully.
     \return BAD_FUNC_ARG - returned if the WOLFSSL object is NULL.
@@ -11637,6 +11637,35 @@ void  wolfSSL_SetMacEncryptCtx(WOLFSSL* ssl, void *ctx);
     \sa wolfSSL_SetMacEncryptCtx
 */
 void* wolfSSL_GetMacEncryptCtx(WOLFSSL* ssl);
+
+/*!
+    \brief Allows caller to set the callback that checks the MAC of a
+    decrypted TLS 1.2 (or earlier) record. The callback should return 0
+    when the MAC is good and < 0 for an error. PROTOCOLCB_UNAVAILABLE lets
+    wolfSSL check the MAC itself. message points at the decrypted record,
+    messageSz is the length of its content and the MAC of macSz bytes follows
+    it. content is the record content type.
+
+    With a CBC cipher suite wolfSSL checks the padding itself and fails the
+    record with VERIFY_MAC_ERROR when it is bad, even when the callback
+    accepts the MAC. messageSz is derived from the padding length, so the
+    time the callback takes to compute the MAC can show that length. The
+    callback has to hide it if that matters.
+
+    \return none No return.
+
+    \param ctx pointer to the SSL context, created with wolfSSL_CTX_new().
+    \param cb callback function to register to check the MAC.
+
+    _Example_
+    \code
+    none
+    \endcode
+
+    \sa wolfSSL_SetVerifyMacCtx
+    \sa wolfSSL_GetVerifyMacCtx
+*/
+void  wolfSSL_CTX_SetVerifyMacCb(WOLFSSL_CTX* ctx, CallbackVerifyMac cb);
 
 /*!
     \brief Allows caller to set the Atomic User Record Processing
@@ -12990,6 +13019,8 @@ int wolfSSL_CertManagerDisableCRL(WOLFSSL_CERT_MANAGER* cm);
     other than SSL_SUCCESS.
     \return BAD_PATH_ERROR if the path is NULL.
     \return MEMORY_E if LoadCRL fails to allocate heap memory.
+    \return BAD_STATE_E if the CRL monitor runs and path is not the path it
+    watches for type.
 
     \param cm a pointer to a WOLFSSL_CERT_MANAGER structure, created using
     wolfSSL_CertManagerNew().
@@ -13466,6 +13497,8 @@ int wolfSSL_DisableCRL(WOLFSSL* ssl);
     return successfully.
     \return BAD_FUNC_ARG if the WOLFSSL_CERT_MANAGER or the WOLFSSL
     structure are NULL.
+    \return BAD_STATE_E if the CRL monitor runs and path is not the path it
+    watches for type.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param path a constant character pointer that holds the path to the
@@ -13726,6 +13759,8 @@ int wolfSSL_CTX_DisableCRL(WOLFSSL_CTX* ctx);
     are passed NULL structures.
     \return BAD_PATH_ERROR - returned if the path variable opens as NULL.
     \return MEMORY_E - returned if an allocation of memory failed.
+    \return BAD_STATE_E - returned if the CRL monitor runs and path is not the
+    path it watches for type.
 
     \param ctx a pointer to a WOLFSSL_CTX structure, created using
     wolfSSL_CTX_new().

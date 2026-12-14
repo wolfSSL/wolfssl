@@ -3954,23 +3954,25 @@ typedef struct {
     byte options;
     WOLFSSL* ssl;
     union {
+        /* Our requests for the peer's certs */
         OcspRequest ocsp[MAX_CERT_EXTENSIONS];
     } request;
     word16 requests;
 #ifdef WOLFSSL_TLS13
-    buffer responses[MAX_CERT_EXTENSIONS];
+    buffer responses[MAX_CERT_EXTENSIONS];     /* Ours, to staple */
+    buffer peerResponses[MAX_CERT_EXTENSIONS]; /* Stapled by the peer */
 #endif
 } CertificateStatusRequest;
 
 #ifdef WOLFSSL_TLS13
 WOLFSSL_LOCAL void  TLSX_CSR_FreeResponses(CertificateStatusRequest* csr,
-           void* heap);
+           byte isPeer, void* heap);
 #endif
+WOLFSSL_LOCAL void  TLSX_CSR_ResetPeer(CertificateStatusRequest* csr,
+           void* heap);
 WOLFSSL_LOCAL int   TLSX_UseCertificateStatusRequest(TLSX** extensions,
            byte status_type, byte options, WOLFSSL* ssl, void* heap, int devId);
 #ifndef NO_CERTS
-WOLFSSL_LOCAL int   TLSX_CSR_InitRequest(TLSX* extensions, DecodedCert* cert,
-                                                                    void* heap);
 WOLFSSL_LOCAL int   TLSX_CSR_InitRequest_ex(TLSX* extensions, DecodedCert* cert,
                                             void* heap, int idx);
 #endif
@@ -8119,8 +8121,7 @@ WOLFSSL_LOCAL int SendCertificate(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendCertificateRequest(WOLFSSL* ssl);
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) \
  || defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
-WOLFSSL_LOCAL int CreateOcspResponse(WOLFSSL* ssl, OcspRequest** ocspRequest,
-                       buffer* response);
+WOLFSSL_LOCAL int CreateOcspResponse(WOLFSSL* ssl, buffer* response);
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && \
     (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \

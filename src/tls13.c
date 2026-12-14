@@ -10627,11 +10627,9 @@ static word32 AddCertExt(WOLFSSL* ssl, byte* cert, word32 len, word16 extSz,
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(NO_WOLFSSL_SERVER)
 static int SetupOcspResp(WOLFSSL* ssl)
 {
-    DecodedCert* cert = NULL;
     CertificateStatusRequest* csr = NULL;
     TLSX* extension = NULL;
     int ret = 0;
-    OcspRequest* request = NULL;
 
     extension = TLSX_Find(ssl->extensions, TLSX_STATUS_REQUEST);
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
@@ -10668,47 +10666,11 @@ static int SetupOcspResp(WOLFSSL* ssl)
         WOLFSSL_MSG("Certificate buffer not set!");
         return BUFFER_ERROR;
     }
-    cert = (DecodedCert*)XMALLOC(sizeof(DecodedCert), ssl->heap,
-                                 DYNAMIC_TYPE_DCERT);
-    if (cert == NULL) {
-        return MEMORY_E;
-    }
-    InitDecodedCert(cert, ssl->buffers.certificate->buffer,
-                    ssl->buffers.certificate->length, ssl->heap);
-    ret = ParseCert(cert, CERT_TYPE, NO_VERIFY, SSL_CM(ssl));
-    if (ret != 0) {
-        FreeDecodedCert(cert);
-        XFREE(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
-        return ret;
-    }
-#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-    /* On client PHA the same certificate is re-stapled every round; reuse
-     * request slot 0 instead of appending, else csr->requests grows until
-     * MAX_CERT_EXTENSIONS_ERR. */
-    if (ssl->options.side == WOLFSSL_CLIENT_END && ssl->options.handShakeDone) {
-        ret = TLSX_CSR_InitRequest_ex(ssl->extensions, cert, ssl->heap, 0);
-    }
-    else
-#endif
-    {
-        ret = TLSX_CSR_InitRequest(ssl->extensions, cert, ssl->heap);
-    }
-    FreeDecodedCert(cert);
-    XFREE(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
-    if (ret != 0 )
-        return ret;
 
-    /* Free previous OCSP response buffers to avoid leak on PHA reuse */
-    TLSX_CSR_FreeResponses(csr, ssl->heap);
-    request = &csr->request.ocsp[0];
-    ret = CreateOcspResponse(ssl, &request, &csr->responses[0]);
-    /* Only a successful call replaces "request", with one it built for us to
-     * free. */
-    if (ret == 0 && request != &csr->request.ocsp[0]) {
-        /* request was allocated in CreateOcspResponse() */
-        FreeOcspRequest(request);
-        XFREE(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
-    }
+    /* Rebuilt for every Certificate we send. The CSR's requests are for the
+     * peer's certs; the calls below build and free the ones for ours. */
+    TLSX_CSR_FreeResponses(csr, 0, ssl->heap);
+    ret = CreateOcspResponse(ssl, &csr->responses[0]);
     if (ret != 0)
         return ret;
 
@@ -11067,18 +11029,16 @@ static int SendTls13Certificate(WOLFSSL* ssl)
 
     #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(NO_WOLFSSL_SERVER)
         /* Staple our own OCSP response with the Certificate. Normally only the
-         * server staples; the client's CSR holds the server's response, so
-         * echoing it back is wrong. The exception is post-handshake auth (PHA),
-         * where the client sends its own Certificate and staples for it. */
+         * server staples. The exception is post-handshake auth (PHA), where
+         * the client sends its own Certificate and staples for it. */
         if (ssl->options.side == WOLFSSL_SERVER_END
         #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
             || (ssl->options.side == WOLFSSL_CLIENT_END
                 && ssl->options.handShakeDone)
         #endif
         ) {
-            /* Build the responses once. A resumed send reuses them: looking
-             * them up again appends another set of requests to the extension
-             * until it overflows with MAX_CERT_EXTENSIONS_ERR. */
+            /* Build the responses once; a resumed send reuses them rather
+             * than looking them up again. */
             if (ssl->fragOffset == 0) {
                 ret = SetupOcspResp(ssl);
                 if (ret != 0)

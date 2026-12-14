@@ -3549,41 +3549,50 @@ static int TLSX_CSR_LeafFallback(WOLFSSL* ssl, OcspRequest* request)
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
 
 #ifdef WOLFSSL_TLS13
-/* Frees the stapled responses, ours or the peer's. */
-void TLSX_CSR_FreeResponses(CertificateStatusRequest* csr, void* heap)
+/* Frees our stapled responses, or the peer's when isPeer is set. */
+void TLSX_CSR_FreeResponses(CertificateStatusRequest* csr, byte isPeer,
+    void* heap)
 {
+    buffer* responses = isPeer ? csr->peerResponses : csr->responses;
     int i;
 
     for (i = 0; i < MAX_CERT_EXTENSIONS; i++) {
-        XFREE(csr->responses[i].buffer, heap, DYNAMIC_TYPE_TMP_BUFFER);
-        csr->responses[i].buffer = NULL;
-        csr->responses[i].length = 0;
+        XFREE(responses[i].buffer, heap, DYNAMIC_TYPE_TMP_BUFFER);
+        responses[i].buffer = NULL;
+        responses[i].length = 0;
     }
     (void)heap;
 }
 #endif
 
-static void TLSX_CSR_Free(CertificateStatusRequest* csr, void* heap)
+/* Drops our requests for the peer's certs, and the peer's staples.
+ * FreeOcspRequest() keeps the ClientHello nonce in request.ocsp[0]. */
+void TLSX_CSR_ResetPeer(CertificateStatusRequest* csr, void* heap)
 {
     int i;
 
     switch (csr->status_type) {
         case WOLFSSL_CSR_OCSP:
             /* Requests are stored at the certificate's position in the chain,
-             * not packed: ProcessChainOCSPRequest() writes
-             * csr->request.ocsp[i] with i counting from 1 for the first
-             * intermediate, while csr->requests is a count. Bounding the free
-             * by that count leaves the tail entries allocated and unreachable
-             * whenever it is lower than the highest index written. Walk the
-             * whole array instead; FreeOcspRequest() is a no-op on a request
-             * that was never populated. */
+             * while csr->requests is a count, so free them all.
+             * FreeOcspRequest() is a no-op on one never populated. */
             for (i = 0; i < MAX_CERT_EXTENSIONS; i++) {
                 FreeOcspRequest(&csr->request.ocsp[i]);
             }
         break;
     }
+    csr->requests = 0;
 #ifdef WOLFSSL_TLS13
-    TLSX_CSR_FreeResponses(csr, heap);
+    TLSX_CSR_FreeResponses(csr, 1, heap);
+#endif
+    (void)heap;
+}
+
+static void TLSX_CSR_Free(CertificateStatusRequest* csr, void* heap)
+{
+    TLSX_CSR_ResetPeer(csr, heap);
+#ifdef WOLFSSL_TLS13
+    TLSX_CSR_FreeResponses(csr, 0, heap);
 #endif
     XFREE(csr, heap, DYNAMIC_TYPE_TLSX);
     (void)heap;
@@ -3786,8 +3795,6 @@ static int TLSX_CSR_Write(CertificateStatusRequest* csr, byte* output,
  */
 int ProcessChainOCSPRequest(WOLFSSL* ssl)
 {
-    DecodedCert* cert;
-    OcspRequest* request;
     TLSX* extension;
     CertificateStatusRequest* csr;
     DerBuffer* chain;
@@ -3795,6 +3802,8 @@ int ProcessChainOCSPRequest(WOLFSSL* ssl)
     buffer der;
     int i = 1;
     int ret = 0;
+    WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
+    WC_DECLARE_VAR(request, OcspRequest, 1, 0);
 
     /* use certChain if available, otherwise use peer certificate */
     chain = ssl->buffers.certChain;
@@ -3808,11 +3817,15 @@ int ProcessChainOCSPRequest(WOLFSSL* ssl)
     if (csr == NULL)
         return MEMORY_ERROR;
 
-    cert = (DecodedCert*)XMALLOC(sizeof(DecodedCert), ssl->heap,
-                                         DYNAMIC_TYPE_DCERT);
-    if (cert == NULL) {
+    WC_ALLOC_VAR_EX(cert, DecodedCert, 1, ssl->heap, DYNAMIC_TYPE_DCERT,
+        return MEMORY_E);
+    /* The CSR's requests are for the peer's certs; this one is for ours. */
+    WC_ALLOC_VAR_EX(request, OcspRequest, 1, ssl->heap,
+        DYNAMIC_TYPE_OCSP_REQUEST,
+    {
+        WC_FREE_VAR_EX(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
         return MEMORY_E;
-    }
+    });
 
     if (chain && chain->buffer) {
         while (ret == 0 && pos + OPAQUE24_LEN < chain->length) {
@@ -3831,16 +3844,13 @@ int ProcessChainOCSPRequest(WOLFSSL* ssl)
 
             if (pos > chain->length)
                 break;
-            request = &csr->request.ocsp[i];
-            FreeOcspRequest(request);
-            if (ret == 0) {
-                ret = CreateOcspRequest(ssl, request, cert,
-                        der.buffer, der.length);
-            }
+            ret = CreateOcspRequest(ssl, request, cert, der.buffer,
+                    der.length);
 
             if (ret == 0) {
                 ret = CheckOcspRequest(SSL_CM(ssl)->ocsp_stapling,
                                        request, &csr->responses[i], ssl);
+                FreeOcspRequest(request);
                 /* Suppressing soft-fail responder errors. OCSP_CERT_REVOKED
                  * is an explicit positive assertion of revocation and must
                  * not be ignored. OCSP_NO_URL just means there is no
@@ -3857,11 +3867,11 @@ int ProcessChainOCSPRequest(WOLFSSL* ssl)
                     ret = 0;
                 }
                 i++;
-                csr->requests++;
             }
         }
     }
-    XFREE(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
+    WC_FREE_VAR_EX(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
+    WC_FREE_VAR_EX(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
 
     return ret;
 }
@@ -3961,12 +3971,12 @@ static int TLSX_CSR_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                 WOLFSSL_ERROR_VERBOSE(ret);
             }
             if (ret == 0) {
-                if (ssl->response_idx < (1 + MAX_CHAIN_DEPTH)) {
-                    XFREE(csr->responses[ssl->response_idx].buffer, ssl->heap,
-                        DYNAMIC_TYPE_TMP_BUFFER);
+                if (ssl->response_idx < XELEM_CNT(csr->peerResponses)) {
+                    XFREE(csr->peerResponses[ssl->response_idx].buffer,
+                        ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
                     /* Set to resp_length below, once the copy is made. */
-                    csr->responses[ssl->response_idx].length = 0;
-                    csr->responses[ssl->response_idx].buffer =
+                    csr->peerResponses[ssl->response_idx].length = 0;
+                    csr->peerResponses[ssl->response_idx].buffer =
                         (byte*)XMALLOC(resp_length, ssl->heap,
                             DYNAMIC_TYPE_TMP_BUFFER);
                 }
@@ -3974,13 +3984,13 @@ static int TLSX_CSR_Parse(WOLFSSL* ssl, const byte* input, word16 length,
                     ret = BAD_FUNC_ARG;
 
                 if (ret == 0 &&
-                        csr->responses[ssl->response_idx].buffer == NULL)
+                        csr->peerResponses[ssl->response_idx].buffer == NULL)
                     ret = MEMORY_ERROR;
             }
             if (ret == 0) {
-                XMEMCPY(csr->responses[ssl->response_idx].buffer,
+                XMEMCPY(csr->peerResponses[ssl->response_idx].buffer,
                                             input + offset, resp_length);
-                csr->responses[ssl->response_idx].length = resp_length;
+                csr->peerResponses[ssl->response_idx].length = resp_length;
             }
 
             return ret;
@@ -4069,11 +4079,15 @@ int TLSX_CSR_InitRequest_ex(TLSX* extensions, DecodedCert* cert,
         switch (csr->status_type) {
             case WOLFSSL_CSR_OCSP: {
                 byte nonce[MAX_OCSP_NONCE_SZ];
-                int  req_cnt = idx == -1 ? csr->requests : idx;
                 int  nonceSz = csr->request.ocsp[0].nonceSz;
                 OcspRequest* request;
 
-                request = &csr->request.ocsp[req_cnt];
+                /* The cast also rejects a negative idx. */
+                if ((word32)idx >= MAX_CERT_EXTENSIONS) {
+                    WOLFSSL_ERROR_VERBOSE(MAX_CERT_EXTENSIONS_ERR);
+                    return MAX_CERT_EXTENSIONS_ERR;
+                }
+                request = &csr->request.ocsp[idx];
                 if (request->serial != NULL) {
                     /* clear request contents before reuse */
                     FreeOcspRequest(request);
@@ -4083,30 +4097,19 @@ int TLSX_CSR_InitRequest_ex(TLSX* extensions, DecodedCert* cert,
                 /* preserve nonce */
                 XMEMCPY(nonce, csr->request.ocsp->nonce, (size_t)nonceSz);
 
-                if (req_cnt < MAX_CERT_EXTENSIONS) {
-                    if ((ret = InitOcspRequest(request, cert, 0, heap)) != 0)
-                        return ret;
+                if ((ret = InitOcspRequest(request, cert, 0, heap)) != 0)
+                    return ret;
 
-                    /* restore nonce */
-                    XMEMCPY(request->nonce, nonce, (size_t)nonceSz);
-                    request->nonceSz = nonceSz;
-                    csr->requests++;
-                }
-                else {
-                    WOLFSSL_ERROR_VERBOSE(MAX_CERT_EXTENSIONS_ERR);
-                    return MAX_CERT_EXTENSIONS_ERR;
-                }
+                /* restore nonce */
+                XMEMCPY(request->nonce, nonce, (size_t)nonceSz);
+                request->nonceSz = nonceSz;
+                csr->requests++;
             }
             break;
         }
     }
 
     return ret;
-}
-
-int TLSX_CSR_InitRequest(TLSX* extensions, DecodedCert* cert, void* heap)
-{
-    return TLSX_CSR_InitRequest_ex(extensions, cert, heap, -1);
 }
 
 void* TLSX_CSR_GetRequest_ex(TLSX* extensions, int idx)
