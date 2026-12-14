@@ -17164,10 +17164,20 @@ int test_tls13_key_change_record_boundary(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
     static const byte keyUpdate[] = { key_update, 0x00, 0x00, 0x01, 0x00 };
+    static const byte twoKeyUpdates[] = {
+        key_update, 0x00, 0x00, 0x01, 0x00,
+        key_update, 0x00, 0x00, 0x01, 0x00
+    };
     byte finishedKu[HANDSHAKE_HEADER_SZ + 0x20 + sizeof(keyUpdate)];
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
+    char buf[16];
+    int i;
+#ifdef WOLFSSL_DTLS13
+    byte dtlsKu[2 * (DTLS_HANDSHAKE_HEADER_SZ + 1)];
+    word32 idx = 0;
+#endif
 
     /* The client Finished and a KeyUpdate in one record. */
     XMEMSET(finishedKu, 0, sizeof(finishedKu));
@@ -17189,9 +17199,77 @@ int test_tls13_key_change_record_boundary(void)
         TEST_SUCCESS);
 
     wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* 0: two KeyUpdates in one record, 1: a KeyUpdate split over two records
+     * with another one after it. */
+    for (i = 0; i < 2 && !EXPECT_FAIL(); i++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (i == 0) {
+            ExpectIntEQ(test_tls13_send_record(&test_ctx, ssl_c, handshake,
+                twoKeyUpdates, (int)sizeof(twoKeyUpdates)), TEST_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(test_tls13_send_record(&test_ctx, ssl_c, handshake,
+                twoKeyUpdates, HANDSHAKE_HEADER_SZ), TEST_SUCCESS);
+            ExpectIntEQ(test_tls13_send_record(&test_ctx, ssl_c, handshake,
+                twoKeyUpdates + HANDSHAKE_HEADER_SZ,
+                (int)sizeof(twoKeyUpdates) - HANDSHAKE_HEADER_SZ),
+                TEST_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+            WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+        ExpectIntEQ(test_tls13_sent_fatal_alert(ssl_s, unexpected_message),
+            TEST_SUCCESS);
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+
+#ifdef WOLFSSL_DTLS13
+    /* A DTLS record carries its epoch, so a KeyUpdate need not end one. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    XMEMSET(dtlsKu, 0, sizeof(dtlsKu));
+    dtlsKu[0] = key_update;
+    dtlsKu[3] = 1;
+    dtlsKu[DTLS_HANDSHAKE_HEADER_SZ - 1] = 1;
+    XMEMCPY(dtlsKu + DTLS_HANDSHAKE_HEADER_SZ + 1, dtlsKu,
+        DTLS_HANDSHAKE_HEADER_SZ + 1);
+    if (EXPECT_SUCCESS()) {
+        ssl_s->keys.curEpoch64 = w64From32(0x0, DTLS13_EPOCH_TRAFFIC0);
+        ssl_s->keys.decryptedCur = 1;
+        ssl_s->curRL.pvMajor = ssl_s->version.major;
+        ssl_s->curRL.pvMinor = DTLSv1_2_MINOR;
+        ssl_s->curStartIdx = ssl_s->buffers.inputBuffer.idx;
+        ssl_s->curSize = (word16)sizeof(dtlsKu);
+    }
+    ExpectIntEQ(Dtls13HandshakeRecv(ssl_s, dtlsKu, &idx,
+        (word32)sizeof(dtlsKu)), 0);
+
+    wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+#endif
 #endif
     return EXPECT_RESULT();
 }

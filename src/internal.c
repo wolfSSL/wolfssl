@@ -14133,6 +14133,14 @@ static int MsgCheckBoundary(const WOLFSSL* ssl, byte type,
                         return OUT_OF_ORDER_E;
                     }
                     break;
+                case key_update:
+                    /* DTLS records carry their epoch, so only TLS needs this. */
+                    if (!ssl->options.dtls && !isLastMsg(ssl, msgSz)) {
+                        WOLFSSL_MSG("Message type is not last in record");
+                        WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                        return OUT_OF_ORDER_E;
+                    }
+                    break;
                 case session_ticket:
                 case encrypted_extensions:
                 case certificate:
@@ -14141,7 +14149,6 @@ static int MsgCheckBoundary(const WOLFSSL* ssl, byte type,
                 case certificate_verify:
                 case client_key_exchange:
                 case certificate_status:
-                case key_update:
                 case change_cipher_hs:
                 case request_connection_id:
                 case new_connection_id:
