@@ -6886,11 +6886,27 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
         #endif
             ) {
         if (PickHashSigAlgo(ssl, peerSuites.hashSigAlgo,
-                            peerSuites.hashSigAlgoSz, 0) != 0) {
-            WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
-            return INVALID_PARAMETER;
+                            peerSuites.hashSigAlgoSz, 0) == 0) {
+            ssl->options.sendVerify = SEND_CERT;
         }
-        ssl->options.sendVerify = SEND_CERT;
+        else {
+        #ifndef WOLFSSL_NO_CLIENT_CERT_ERROR
+            /* RFC 8446 Section 4.4.2: a client with no suitable certificate
+             * sends an empty certificate_list rather than failing. */
+            WOLFSSL_MSG("No signature algorithm for client cert, sending "
+                        "blank cert");
+            ssl->options.sendVerify = SEND_BLANK_CERT;
+        #else
+            /* Local policy: WOLFSSL_NO_CLIENT_CERT_ERROR departs from the
+             * empty certificate_list of RFC 8446 Section 4.4.2 and aborts.
+             * unsupported_certificate matches SendTls13Certificate. */
+            WOLFSSL_MSG("No signature algorithm for client cert and blank "
+                        "cert not allowed");
+            SendAlert(ssl, alert_fatal, unsupported_certificate);
+            WOLFSSL_ERROR_VERBOSE(NO_CERT_ERROR);
+            return NO_CERT_ERROR;
+        #endif
+        }
     }
     else {
 #ifndef WOLFSSL_NO_CLIENT_CERT_ERROR
