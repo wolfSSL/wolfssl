@@ -338,11 +338,14 @@ int test_wc_d2i_PKCS12_bad_mac_salt(void)
         XFCLOSE(f);
 
     /* Scan backward within the last 100 bytes to find the MAC salt
-     * OCTET STRING (tag 0x04, length 0x08 for a typical 8-byte salt).
-     * Corrupt its length so that saltSz + curIdx > totalSz, triggering
-     * the error path in GetSignData() after salt allocation. */
+     * OCTET STRING (tag 0x04, length 0x08 or 0x10 depending on the OpenSSL
+     * version that generated the file) that is followed by the iteration
+     * count INTEGER. Corrupt its length so that saltSz + curIdx > totalSz,
+     * triggering the error path in GetSignData() after salt allocation. */
     for (i = derSz - 2; i >= 0 && i >= derSz - 100; i--) {
-        if (der[i] == 0x04 && der[i + 1] == 0x08) {
+        if (der[i] == 0x04 && (der[i + 1] == 0x08 || der[i + 1] == 0x10) &&
+                (i + 2 + der[i + 1] < derSz) &&
+                der[i + 2 + der[i + 1]] == 0x02) {
             der[i + 1] = 0xFF;
             found = 1;
             break;
