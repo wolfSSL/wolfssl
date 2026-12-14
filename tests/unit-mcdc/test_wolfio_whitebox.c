@@ -50,6 +50,9 @@
  */
 
 #include <wolfssl/options.h>
+/* Feature macros live in user_settings.h (pulled in by settings.h) in a
+ * WOLFSSL_USER_SETTINGS build; options.h alone leaves them undefined. */
+#include <wolfssl/wolfcrypt/settings.h>
 
 #if defined(WOLFSSL_DTLS) && !defined(NO_ASN_TIME)
     #define LowResTimer wb_io_now
