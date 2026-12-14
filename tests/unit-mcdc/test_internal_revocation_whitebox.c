@@ -158,7 +158,7 @@ static int wb_response_inputs(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     WOLFSSL_OCSP* stapling = cm->ocsp_stapling;
     DerBuffer* ctxCert = ctx->certificate;
     OcspRequest cached;
-    DerBuffer der, ownDer;
+    DerBuffer der, sslDer;
     buffer response;
     byte data = 0;
     int mode, cachedRequest, own, failed = 0;
@@ -188,12 +188,12 @@ static int wb_response_inputs(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
         cm->ocsp_stapling = mode == 2 ? NULL : stapling;
         der.buffer = mode == 3 ? NULL : &data;
         der.length = mode == 3 ? 1 : 0;
-        ownDer = der;
+        sslDer = der;
         for (cachedRequest = 0; cachedRequest <= 1; cachedRequest++) {
             for (own = 0; own <= 1; own++) {
                 int calls = mode >= 3 && cachedRequest && !own;
                 ctx->certOcspRequest = cachedRequest ? &cached : NULL;
-                ssl->buffers.certificate = own ? &ownDer : &der;
+                ssl->buffers.certificate = own ? &sslDer : &der;
                 wb_status_calls = wb_leaf_status = 0;
                 response.buffer = &data;
                 response.length = 1;
