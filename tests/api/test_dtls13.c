@@ -12759,11 +12759,10 @@ int test_dtls13_ch_legacy_below_ssl3(void)
     return EXPECT_RESULT();
 }
 
-/* tls13.c:8372 cond 1 false row. A ClientHello whose legacy_version major
- * is not DTLS_MAJOR (0x0403) short-circuits the gate's second operand false
- * even on a DTLS server; the hello is then processed as an ordinary TLS 1.3
- * ClientHello and the server proceeds with its first flight (WANT_READ)
- * instead of erroring at the version gate. */
+/* RFC 9147 Section 5.3 fixes the DTLS 1.3 legacy_version at DTLS 1.2, so a
+ * DTLS server refuses a ClientHello whose legacy_version major is not
+ * DTLS_MAJOR at the version gate (major != DTLS_MAJOR || minor < DTLSv1_2)
+ * with VERSION_ERROR instead of treating it as an ordinary TLS 1.3 hello. */
 int test_dtls13_ch_legacy_non_dtls_major(void)
 {
     EXPECT_DECLS;
@@ -12776,7 +12775,7 @@ int test_dtls13_ch_legacy_non_dtls_major(void)
     ExpectIntEQ(test_dtls13_ch_legacy_round(SSLv3_MAJOR + 1,
         TLSv1_2_MINOR, 0, &accRet, &accErr), TEST_SUCCESS);
     ExpectIntEQ(accRet, -1);
-    ExpectIntEQ(accErr, WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(accErr, WC_NO_ERR_TRACE(VERSION_ERROR));
 #endif
     return EXPECT_RESULT();
 }
@@ -12802,11 +12801,12 @@ int test_dtls13_allow_ch_frag_arg_checks(void)
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
 
-    /* cond0 true: a NULL ssl is refused before the side check. */
-    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(NULL, 1), WOLFSSL_FAILURE);
-    /* cond1 true: a client-side ssl may not enable server-side CH frag. */
+    /* The ssl == NULL guard returns BAD_FUNC_ARG before the side check. */
+    ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(NULL, 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    /* The client-side guard refuses to enable server-side CH frag. */
     ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_c, 1), WOLFSSL_FAILURE);
-    /* cond0 false + cond1 false: the server-side ssl enables it. */
+    /* Both guards false: the server-side ssl enables it. */
     ExpectIntEQ(wolfSSL_dtls13_allow_ch_frag(ssl_s, 1), WOLFSSL_SUCCESS);
 
     wolfSSL_free(ssl_c);
