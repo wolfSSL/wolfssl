@@ -8923,6 +8923,10 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             /* Drop the result restored from a ticket declined after HRR. */
             ssl->peerVerifyRet = WOLFSSL_X509_V_OK;
         #endif
+        #if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
+            /* And its peer: the full handshake may request no certificate. */
+            wolfssl_local_DropResumedPeerCert(ssl);
+        #endif
         }
     #endif
 

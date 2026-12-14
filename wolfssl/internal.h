@@ -9012,6 +9012,9 @@ WOLFSSL_LOCAL void wolfSSL_X509_PKEY_free(WOLFSSL_X509_PKEY* xPkey);
 #endif
 
 WOLFSSL_LOCAL void wolfssl_local_MaybeCheckAlertOnErr(WOLFSSL* ssl, int err);
+#if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
+WOLFSSL_LOCAL void wolfssl_local_DropResumedPeerCert(WOLFSSL* ssl);
+#endif
 
 #ifdef __cplusplus
     }  /* extern "C" */

@@ -16696,6 +16696,19 @@ WC_MAYBE_UNUSED static void ResetSessionCertChain(WOLFSSL* ssl)
 }
 #endif
 
+#if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
+/* Drop the peer certificate restored by a resumption that was declined. */
+void wolfssl_local_DropResumedPeerCert(WOLFSSL* ssl)
+{
+#ifdef KEEP_PEER_CERT
+    FreePeerCert(ssl);
+#endif
+#ifdef SESSION_CERTS
+    ResetSessionCertChain(ssl);
+#endif
+}
+#endif
+
 #if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS) || \
     defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
     defined(WOLFSSL_ACERT)

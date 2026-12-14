@@ -4110,6 +4110,7 @@ int test_session_decision_coverage(void)
     (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)) && \
     !defined(NO_SESSION_CACHE) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && \
     (!defined(WOLFSSL_NO_TLS12) || \
      (defined(WOLFSSL_TLS13) && defined(TRVR_TICKETS)))
 #define TEST_RESUME_VERIFY_RESULT
@@ -4280,6 +4281,9 @@ static int test_resume_verify_result_hrr(WOLFSSL_CTX* ctx_c,
     WOLFSSL* ssl_c = NULL;
     WOLFSSL* ssl_s = NULL;
     SessionTicketEncCb encCb = NULL;
+#ifdef KEEP_PEER_CERT
+    WOLFSSL_X509* peer = NULL;
+#endif
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
@@ -4315,6 +4319,11 @@ static int test_resume_verify_result_hrr(WOLFSSL_CTX* ctx_c,
 
     *verifyRet = wolfSSL_get_verify_result(ssl_s);
     *reused = wolfSSL_session_reused(ssl_s);
+#ifdef KEEP_PEER_CERT
+    /* No certificate was requested, so none from the ticket remains. */
+    ExpectNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+    wolfSSL_X509_free(peer);
+#endif
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
@@ -4341,7 +4350,8 @@ static int test_resume_verify_result_hrr(WOLFSSL_CTX* ctx_c,
  *  3. A TLS 1.2 session the server finds but then declines: the full
  *     handshake that follows reports no stale error.
  *  4. A TLS 1.3 ticket taken on a first ClientHello and declined on the
- *     second, after a HelloRetryRequest: likewise.
+ *     second, after a HelloRetryRequest: no stale error and no peer
+ *     certificate.
  *
  * @return  TEST_SUCCESS on success.
  */
