@@ -17318,9 +17318,9 @@ static int test_tls13_send_record(struct test_memio_ctx* test_ctx,
 
 /* Run the handshake until the server waits for the client Finished, dropping
  * the server's own so the client keeps writing under its handshake traffic
- * keys. With earlyData the client offered early data. */
+ * keys. With offeredEarly the client offered early data. */
 static int test_tls13_wait_client_finished_ex(struct test_memio_ctx* test_ctx,
-    WOLFSSL* ssl_c, WOLFSSL* ssl_s, int earlyData)
+    WOLFSSL* ssl_c, WOLFSSL* ssl_s, int offeredEarly)
 {
     EXPECT_DECLS;
     byte flight[TEST_MEMIO_BUF_SZ];
@@ -17332,7 +17332,7 @@ static int test_tls13_wait_client_finished_ex(struct test_memio_ctx* test_ctx,
     ExpectIntEQ(wolfSSL_no_ticket_TLSv13(ssl_s), 0);
     ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
-    if (earlyData) {
+    if (offeredEarly) {
         /* The server returns once its Finished is sent. */
         ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
     }
