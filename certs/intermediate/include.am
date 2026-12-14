@@ -20,6 +20,7 @@ EXTRA_DIST += \
 	     certs/intermediate/ca-int-ecc-key.pem \
 	     certs/intermediate/ca-int-key.der \
 	     certs/intermediate/ca-int-key.pem \
+	     certs/intermediate/ca-int-rollover-cert.pem \
 	     certs/intermediate/client-chain-alt-ecc.pem \
 	     certs/intermediate/client-chain-alt.pem \
 		 certs/intermediate/ca-int2-cert.der \
@@ -55,6 +56,7 @@ EXTRA_DIST += \
 	     certs/intermediate/server-int-cert.pem \
 	     certs/intermediate/server-int-ecc-cert.der \
 	     certs/intermediate/server-int-ecc-cert.pem \
+	     certs/intermediate/server-int-rollover-cert.pem \
 	     certs/intermediate/ca_false_intermediate/gentestcert.sh \
          certs/intermediate/ca_false_intermediate/int_ca.key \
 	     certs/intermediate/ca_false_intermediate/server.key \

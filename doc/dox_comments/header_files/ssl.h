@@ -12707,9 +12707,11 @@ int wolfSSL_CertManagerUnload_trust_peers(WOLFSSL_CERT_MANAGER* cm);
     \return ASN_SIG_OID_E will be returned if the signature type is not
     supported.
     \return CRL_CERT_REVOKED is an error that is returned if this certificate
-    has been revoked.
+    has been revoked, or with WOLFSSL_CRL_CHECKALL, a CA above it.
     \return CRL_MISSING is an error that is returned if a current issuer CRL is
     not available.
+    \return MAX_CHAIN_ERROR is returned with WOLFSSL_CRL_CHECKALL when the CAs
+    above the certificate exceed the maximum chain depth.
     \return ASN_BEFORE_DATE_E will be returned if the current date is before the
     before date.
     \return ASN_AFTER_DATE_E will be returned if the current date is after the
@@ -12759,9 +12761,11 @@ int wolfSSL_CertManagerVerify(WOLFSSL_CERT_MANAGER* cm, const char* f,
     \return ASN_SIG_OID_E will be returned if the signature type is not
     supported.
     \return CRL_CERT_REVOKED is an error that is returned if this certificate
-    has been revoked.
+    has been revoked, or with WOLFSSL_CRL_CHECKALL, a CA above it.
     \return CRL_MISSING is an error that is returned if a current issuer CRL
     is not available.
+    \return MAX_CHAIN_ERROR is returned with WOLFSSL_CRL_CHECKALL when the CAs
+    above the certificate exceed the maximum chain depth.
     \return ASN_BEFORE_DATE_E will be returned if the current date is before
     the before date.
     \return ASN_AFTER_DATE_E will be returned if the current date is after
@@ -12876,7 +12880,11 @@ int wolfSSL_CertManagerCheckCRL(WOLFSSL_CERT_MANAGER* cm,
     certificates with the Certificate Manager.  By default, CRL checking
     is off.  options include WOLFSSL_CRL_CHECKALL which performs CRL
     checking on each certificate in the chain versus the Leaf certificate
-    only which is the default.
+    only which is the default. The chain includes the CAs held in the
+    Certificate Manager above the certificate, up to but not including the
+    root; the root is not checked against its own CRL. Their CRLs are not
+    fetched on demand, so the CRL of each of their issuers must be loaded or
+    CRL_MISSING is returned.
 
     \return SSL_SUCCESS If successful the call will return.
     \return NOT_COMPILED_IN will be returned if wolfSSL was not built with

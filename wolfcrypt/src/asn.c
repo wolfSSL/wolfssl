@@ -26499,8 +26499,8 @@ Signer* findSignerByName(Signer *list, byte *hash)
 /* Find a signer for cert in cm and extraCAList. Prefers AKID->SKID
  * with name-hash validation. Fall back to name-only when AKID is
  * absent. */
-static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
-                                      Signer* extraCAList, Signer* cert)
+Signer* wc_local_FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
+                                        Signer* extraCAList, Signer* cert)
 {
     Signer* signer = NULL;
 #ifndef NO_SKID
@@ -27740,7 +27740,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             /* Stop at trust anchor. */
             if (SignerIsTrustAnchor(ncSigner))
                 break;
-            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner);
+            ncParent = wc_local_FindSignerByAkidOrName(cm, extraCAList,
+                ncSigner);
             /* Stop on missing parent, self-loop, or A->B->A cycle. */
             if (ncParent == NULL || ncParent == ncSigner ||
                     ncParent == ncPrev) {

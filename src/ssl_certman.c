@@ -890,8 +890,13 @@ static int cm_verify_err_overridable(int err)
  * @param [in] prev_err  Previous error. Passed to callback.
  * @param [in] extraCa   Signers to search besides the manager's. May be NULL.
  * @param [out] crlErr   CRL result, not merged into the return value. May be
- *                       NULL.
+ *                       NULL. When NULL and WOLFSSL_CRL_CHECKALL is set, the
+ *                       CAs above the certificate are checked too.
  * @return  WOLFSSL_SUCCESS on success.
+ * @return  CRL_CERT_REVOKED when the certificate or, with
+ *          WOLFSSL_CRL_CHECKALL, a CA is revoked.
+ * @return  CRL_MISSING when a necessary CRL is not available.
+ * @return  MAX_CHAIN_ERROR when the CAs above the certificate are too many.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
  *          the wolfSSL build.
@@ -956,6 +961,9 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
             (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)))) {
         crlRet = CheckCertCRLFromCm(cm, cm->crl, cert, extraCa);
+        if ((crlErr == NULL) && cm->crlCheckAll) {
+            crlRet = wolfssl_local_CheckSignerChainCRL(cm, cert->ca, crlRet);
+        }
         if (crlRet != 0) {
             WOLFSSL_MSG("CheckCertCRL failed");
         }
