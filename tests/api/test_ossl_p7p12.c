@@ -1175,6 +1175,8 @@ static int test_pkcs7_purpose_depth = -1;
 static char test_pkcs7_purpose_cn[CTC_NAME_SIZE];
 /* Trust the CA through an SSL_CTX's store, whose anchors are signers only. */
 static int test_pkcs7_ctx_store = 0;
+/* Load what that store trusts into its CertManager alone, as no X509 object. */
+static int test_pkcs7_cm_only = 0;
 #if defined(PERSIST_CERT_CACHE) && !defined(NO_TLS)
 /* Save and restore that SSL_CTX's CA cache before verifying. */
 static int test_pkcs7_ctx_cache = 0;
@@ -1186,6 +1188,8 @@ static int test_pkcs7_twin_first = 0;
 static int test_pkcs7_twin_ca = 0;
 /* Sign with another self-signed cert that has the CA's name and key. */
 static int test_pkcs7_signer_is_twin = 0;
+/* Sign with a cert the CA issued as usual, but with the CA's name. */
+static int test_pkcs7_signer_self_issued = 0;
 /* Give the signer an empty extendedKeyUsage. */
 static int test_pkcs7_signer_empty_eku = 0;
 
@@ -1259,6 +1263,23 @@ static int test_pkcs7_keep_verdict_cb(int ok, X509_STORE_CTX* ctx)
 {
     (void)ctx;
     return ok;
+}
+
+/* Trust x, whose DER is der, through store: 1 on success. */
+static int test_pkcs7_trust(X509_STORE* store, SSL_CTX* sslCtx, X509* x,
+    const byte* der, int derSz)
+{
+#ifndef NO_TLS
+    if (test_pkcs7_cm_only) {
+        return (sslCtx != NULL) && (wolfSSL_CTX_load_verify_buffer(sslCtx, der,
+            derSz, WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS);
+    }
+#else
+    (void)sslCtx;
+    (void)der;
+    (void)derSz;
+#endif
+    return X509_STORE_add_cert(store, x);
 }
 
 /* Sign "data" with a leaf carrying the given keyUsage and extendedKeyUsage
@@ -1391,8 +1412,9 @@ static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
         cert.sigType = CTC_SHA256wRSA;
         XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
         XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
-        XSTRNCPY(cert.subject.commonName, test_pkcs7_signer_is_twin ?
-            "PKCS7 CA" : "PKCS7 Signer", CTC_NAME_SIZE - 1);
+        XSTRNCPY(cert.subject.commonName, (test_pkcs7_signer_is_twin ||
+            test_pkcs7_signer_self_issued) ? "PKCS7 CA" : "PKCS7 Signer",
+            CTC_NAME_SIZE - 1);
         if ((!test_pkcs7_signer_is_twin &&
                     ((wc_SetIssuerBuffer(&cert, caDer, caSz) != 0) ||
                      (wc_SetAuthKeyIdFromCert(&cert, caDer, caSz) != 0))) ||
@@ -1456,10 +1478,12 @@ static int test_pkcs7_signer_usage_case(const char* caExtKeyUsage,
                 ((twinSz > 0) && (twin == NULL)) ||
                 (store == NULL) || (in == NULL) ||
                 ((twin != NULL) && test_pkcs7_twin_first &&
-                    (X509_STORE_add_cert(store, twin) != 1)) ||
-                (X509_STORE_add_cert(store, ca) != 1) ||
+                    (test_pkcs7_trust(store, sslCtx, twin, twinDer, twinSz) !=
+                        1)) ||
+                (test_pkcs7_trust(store, sslCtx, ca, caDer, caSz) != 1) ||
                 ((twin != NULL) && !test_pkcs7_twin_first &&
-                    (X509_STORE_add_cert(store, twin) != 1)) ||
+                    (test_pkcs7_trust(store, sslCtx, twin, twinDer, twinSz) !=
+                        1)) ||
                 (BIO_write(in, data, (int)sizeof(data)) <= 0)) {
             ret = -1;
         }
@@ -1659,6 +1683,27 @@ int test_wolfSSL_PKCS7_verify_signer_usage(void)
     }
     test_pkcs7_twin_eku = NULL;
     test_pkcs7_twin_first = 0;
+
+#ifndef NO_SKID
+    /* A signer the CA issued with the CA's name, and the key and
+     * extendedKeyUsage of another CA, is not that CA: the issuer counts. */
+    test_pkcs7_signer_self_issued = 1;
+    test_pkcs7_cm_only = 1;
+    test_pkcs7_twin_ca = 1;
+    test_pkcs7_twin_eku = "emailProtection";
+    for (i = 0; i < 2; i++) {
+        test_pkcs7_twin_first = i;
+        ExpectIntEQ(test_pkcs7_signer_usage_case("emailProtection", NULL,
+            "emailProtection", PKCS7_BINARY, NULL), 1);
+        ExpectIntEQ(test_pkcs7_signer_usage_case("serverAuth", NULL,
+            "emailProtection", PKCS7_BINARY, NULL), TEST_P7_USAGE_REJECTED);
+    }
+    test_pkcs7_twin_first = 0;
+    test_pkcs7_twin_eku = NULL;
+    test_pkcs7_twin_ca = 0;
+    test_pkcs7_cm_only = 0;
+    test_pkcs7_signer_self_issued = 0;
+#endif
     test_pkcs7_ctx_store = 0;
 #endif
 #endif
