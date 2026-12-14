@@ -2430,13 +2430,18 @@ static int set_up_wolfssl_linuxkm_pie_redirect_table(void) {
     wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_sha3_ro_sanity =
         &wolfCrypt_FIPS_sha3_ro_sanity;
 #endif
-/* PQ boundary members added in v7.0.0, staged ahead of their consumer:
- * fips_test.c DoInCoreCheck has no PQ sanity calls yet. */
+/* PQ boundary members added in v7.0.0: the v7.0.0+ fips_test.c
+ * DoInCoreCheck() consumes these and the per-TU fenceposts below
+ * (ordinals 0x24-0x27). */
 #if defined(WOLFSSL_HAVE_MLKEM) && FIPS_VERSION3_GE(7,0,0)
     wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_MLKEM_sanity =
         wolfCrypt_FIPS_MLKEM_sanity;
     wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_mlkem_ro_sanity =
         &wolfCrypt_FIPS_mlkem_ro_sanity;
+    wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_MLKEM_POLY_sanity =
+        wolfCrypt_FIPS_MLKEM_POLY_sanity;
+    wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_mlkem_poly_ro_sanity =
+        &wolfCrypt_FIPS_mlkem_poly_ro_sanity;
 #endif
 #if defined(WOLFSSL_HAVE_MLDSA) && FIPS_VERSION3_GE(7,0,0)
     wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_MLDSA_sanity =
@@ -2461,6 +2466,26 @@ static int set_up_wolfssl_linuxkm_pie_redirect_table(void) {
         wolfCrypt_FIPS_XMSS_sanity;
     wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_xmss_ro_sanity =
         &wolfCrypt_FIPS_xmss_ro_sanity;
+#endif
+#if defined(HAVE_CURVE25519) && FIPS_VERSION3_GE(7,0,0)
+    wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_CURVE25519_sanity =
+        wolfCrypt_FIPS_CURVE25519_sanity;
+    wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_curve25519_ro_sanity =
+        &wolfCrypt_FIPS_curve25519_ro_sanity;
+#endif
+#if defined(WOLFSSL_HAVE_LMS) && !defined(WOLF_CRYPTO_CB_ONLY_LMS) && \
+    FIPS_VERSION3_GE(7,0,0)
+    wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_LMS_IMPL_sanity =
+        wolfCrypt_FIPS_LMS_IMPL_sanity;
+    wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_lms_impl_ro_sanity =
+        &wolfCrypt_FIPS_lms_impl_ro_sanity;
+#endif
+#if defined(WOLFSSL_HAVE_XMSS) && !defined(WOLF_CRYPTO_CB_ONLY_XMSS) && \
+    FIPS_VERSION3_GE(7,0,0)
+    wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_XMSS_IMPL_sanity =
+        wolfCrypt_FIPS_XMSS_IMPL_sanity;
+    wolfssl_linuxkm_pie_redirect_table.wolfCrypt_FIPS_xmss_impl_ro_sanity =
+        &wolfCrypt_FIPS_xmss_impl_ro_sanity;
 #endif
 
 #ifndef WOLFSSL_FIPS_DEV_NO_POST
