@@ -156,9 +156,9 @@ static int wb_response_inputs(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
     WOLFSSL_CERT_MANAGER* cm = ctx->cm;
     WOLFSSL_OCSP* stapling = cm->ocsp_stapling;
+    DerBuffer* ctxCert = ctx->certificate;
     OcspRequest cached;
-    OcspRequest* request;
-    DerBuffer der;
+    DerBuffer der, ownDer;
     buffer response;
     byte data = 0;
     int mode, cachedRequest, own, failed = 0;
@@ -168,17 +168,18 @@ static int wb_response_inputs(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
     XMEMSET(ssl, 0, sizeof(*ssl));
     ssl->ctx = ctx;
     ssl->buffers.certificate = &der;
-    request = &cached;
-    for (mode = 0; mode < 3; mode++) {
+    for (mode = 0; mode < 2; mode++) {
         response.buffer = &data;
         response.length = 1;
         if (CreateOcspResponse(mode == 0 ? NULL : ssl,
-                mode == 1 ? NULL : &request, mode == 2 ? NULL : &response) !=
-                WC_NO_ERR_TRACE(BAD_FUNC_ARG) || request != &cached ||
-                (mode != 2 && (response.buffer != NULL ||
+                mode == 1 ? NULL : &response) !=
+                WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+                (mode != 1 && (response.buffer != NULL ||
                                response.length != 0)))
             failed = 1;
     }
+    /* The CTX request cache is only used with the CTX certificate. */
+    ctx->certificate = &der;
     for (mode = 0; mode < 5; mode++) {
         /* Missing manager, disabled stapling, absent responder, and the two
          * representations of an empty certificate. */
@@ -187,22 +188,26 @@ static int wb_response_inputs(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
         cm->ocsp_stapling = mode == 2 ? NULL : stapling;
         der.buffer = mode == 3 ? NULL : &data;
         der.length = mode == 3 ? 1 : 0;
+        ownDer = der;
         for (cachedRequest = 0; cachedRequest <= 1; cachedRequest++) {
             for (own = 0; own <= 1; own++) {
                 int calls = mode >= 3 && cachedRequest && !own;
-                request = cachedRequest ? &cached : NULL;
-                ssl->buffers.weOwnCert = (byte)own;
+                ctx->certOcspRequest = cachedRequest ? &cached : NULL;
+                ssl->buffers.certificate = own ? &ownDer : &der;
                 wb_status_calls = wb_leaf_status = 0;
                 response.buffer = &data;
                 response.length = 1;
-                if (CreateOcspResponse(ssl, &request, &response) != 0 ||
-                        request != (cachedRequest ? &cached : NULL) ||
+                if (CreateOcspResponse(ssl, &response) != 0 ||
+                        ctx->certOcspRequest !=
+                            (cachedRequest ? &cached : NULL) ||
                         response.buffer != NULL || response.length != 0 ||
                         wb_status_calls != calls)
                     failed = 1;
             }
         }
     }
+    ctx->certOcspRequest = NULL;
+    ctx->certificate = ctxCert;
     ctx->cm = cm;
     cm->ocspStaplingEnabled = 1;
     cm->ocsp_stapling = stapling;
@@ -239,6 +244,8 @@ static int wb_stapling_verdicts(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
         return 1;
     XMEMSET(ssl, 0, sizeof(*ssl));
     ssl->ctx = ctx;
+    /* Uses the CTX certificate, so the leaf request comes from the cache. */
+    ssl->buffers.certificate = ctx->certificate;
     ssl->status_request_v2 = WOLFSSL_CSR2_OCSP_MULTI;
     XMEMSET(&leaf, 0, sizeof(leaf));
     XMEMSET(&issuer, 0, sizeof(issuer));
