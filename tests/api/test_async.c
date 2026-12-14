@@ -1779,6 +1779,192 @@ static int test_async_dtls13_suspended_pump(void)
 }
 #endif /* WOLFSSL_DTLS13 */
 #endif /* WOLFSSL_RW_THREADED */
+
+/* A client and server over memio, one side's record cipher on the test HSM. */
+typedef struct TestAsyncPair {
+    struct test_memio_ctx io;
+    TestHsm               hsm;
+    WOLFSSL_CTX*          ctx_c;
+    WOLFSSL_CTX*          ctx_s;
+    WOLFSSL*              ssl_c;
+    WOLFSSL*              ssl_s;
+    int                   registered;
+} TestAsyncPair;
+
+/* Connect p with the server's record cipher offloaded when onServer, else the
+ * client's. TEST_SKIPPED when the suites cannot be offered. */
+static int test_async_pair_new(TestAsyncPair* p, method_provider method_c,
+    method_provider method_s, const char* ciphers, int onServer)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx;
+
+    XMEMSET(p, 0, sizeof(*p));
+    /* Only an AES-GCM suite has its record cipher offloaded to the device. */
+    ctx = wolfSSL_CTX_new(method_c());
+    if ((ctx == NULL) ||
+            (wolfSSL_CTX_set_cipher_list(ctx, ciphers) != WOLFSSL_SUCCESS)) {
+        wolfSSL_CTX_free(ctx);
+        return TEST_SKIPPED;
+    }
+    wolfSSL_CTX_free(ctx);
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_ASYNC_HSM_DEVID, test_hsm_cb,
+        &p->hsm), 0);
+    if (EXPECT_SUCCESS())
+        p->registered = 1;
+    ExpectIntEQ(test_memio_setup(&p->io, &p->ctx_c, &p->ctx_s, &p->ssl_c,
+        &p->ssl_s, method_c, method_s), 0);
+    ExpectIntEQ(wolfSSL_set_cipher_list(p->ssl_c, ciphers), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetDevId(onServer ? p->ssl_s : p->ssl_c,
+        TEST_ASYNC_HSM_DEVID), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(p->ssl_c, p->ssl_s, 10, NULL), 0);
+    return EXPECT_RESULT();
+}
+
+static void test_async_pair_free(TestAsyncPair* p)
+{
+    wolfSSL_free(p->ssl_c);
+    wolfSSL_free(p->ssl_s);
+    wolfSSL_CTX_free(p->ctx_c);
+    wolfSSL_CTX_free(p->ctx_s);
+    if (p->registered)
+        wc_CryptoCb_UnRegisterDevice(TEST_ASYNC_HSM_DEVID);
+}
+
+/* Retry a write of sz, polling each pending encrypt, until it is done. */
+static int test_async_write_all(WOLFSSL* ssl, const byte* msg, int sz)
+{
+    int ret = WOLFSSL_FATAL_ERROR;
+    int i;
+
+    for (i = 0; i < 40; i++) {
+        ret = wolfSSL_write(ssl, msg, sz);
+        if ((ret == sz) || (wolfSSL_get_error(ssl, ret) !=
+                WC_NO_ERR_TRACE(WC_PENDING_E))) {
+            break;
+        }
+        (void)wolfSSL_AsyncPoll(ssl, WOLF_POLL_FLAG_CHECK_HW);
+    }
+    return ret;
+}
+
+/* A write while a read's decrypt is pending builds nothing and is not taken
+ * for a suspended record: the read finishes, then the write goes out. */
+static int test_async_tls_read_pending_write(method_provider method_c,
+    method_provider method_s, const char* ciphers)
+{
+    EXPECT_DECLS;
+    TestAsyncPair p;
+    byte msg[300];
+    byte buf[300];
+    int submits = 0;
+    int ret;
+    int i;
+
+    for (i = 0; i < (int)sizeof(msg); i++)
+        msg[i] = (byte)i;
+    ret = test_async_pair_new(&p, method_c, method_s, ciphers, 0);
+    if (ret != TEST_SKIPPED) {
+        ExpectIntEQ(ret, TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(p.ssl_s, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        p.hsm.offloadDec = 1;
+        ExpectIntEQ(wolfSSL_read(p.ssl_c, buf, (int)sizeof(buf)),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(p.ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(p.hsm.job.active, 1);
+        ExpectIntEQ(p.hsm.job.dec, 1);
+        submits = p.hsm.submits;
+
+        ExpectIntEQ(wolfSSL_write(p.ssl_c, msg, (int)sizeof(msg)),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(p.ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(p.hsm.submits, submits);
+
+        for (i = 0; (i < TEST_ASYNC_MAX_POLLS) && p.hsm.job.active; i++)
+            (void)wolfSSL_AsyncPoll(p.ssl_c, WOLF_POLL_FLAG_CHECK_HW);
+        ExpectIntEQ(p.hsm.job.active, 0);
+        p.hsm.offloadDec = 0;
+        ExpectIntEQ(wolfSSL_read(p.ssl_c, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+
+        ExpectIntEQ(test_async_write_all(p.ssl_c, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(p.ssl_s, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+    }
+    test_async_pair_free(&p);
+    return EXPECT_RESULT();
+}
+
+/* A read's decrypt done but not yet taken leaves its event to the next record
+ * built: a write that submits its own encrypt then is suspended, so a longer
+ * retry resumes it, not builds again over it. */
+static int test_async_tls_read_done_write(method_provider method_c,
+    method_provider method_s, const char* ciphers)
+{
+    EXPECT_DECLS;
+    TestAsyncPair p;
+    byte msg[600];
+    byte buf[600];
+    int submits = 0;
+    int got = 0;
+    int ret;
+    int i;
+
+    for (i = 0; i < (int)sizeof(msg); i++)
+        msg[i] = (byte)i;
+    ret = test_async_pair_new(&p, method_c, method_s, ciphers, 0);
+    if (ret != TEST_SKIPPED) {
+        ExpectIntEQ(ret, TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_write(p.ssl_s, msg, 300), 300);
+        p.hsm.offloadDec = 1;
+        ExpectIntEQ(wolfSSL_read(p.ssl_c, buf, (int)sizeof(buf)),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(p.ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        for (i = 0; (i < TEST_ASYNC_MAX_POLLS) && p.hsm.job.active; i++)
+            (void)wolfSSL_AsyncPoll(p.ssl_c, WOLF_POLL_FLAG_CHECK_HW);
+        ExpectIntEQ(p.hsm.job.active, 0);
+        p.hsm.offloadDec = 0;
+        submits = p.hsm.submits;
+
+        ExpectIntEQ(wolfSSL_write(p.ssl_c, msg, 300),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(p.ssl_c,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+            WC_NO_ERR_TRACE(WC_PENDING_E));
+        ExpectIntEQ(p.hsm.submits, submits + 1);
+        if (p.ssl_c != NULL)
+            ExpectIntNE(AsyncRecordSuspended(p.ssl_c), 0);
+        ExpectIntEQ(test_async_write_all(p.ssl_c, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+
+        for (i = 0; (i < 4) && (got < (int)sizeof(msg)); i++) {
+            ret = wolfSSL_read(p.ssl_s, buf + got, (int)sizeof(buf) - got);
+            if (ret > 0)
+                got += ret;
+        }
+        ExpectIntEQ(got, (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(p.ssl_s, buf, (int)sizeof(buf)),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(p.ssl_s,
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)), WOLFSSL_ERROR_WANT_READ);
+    }
+    test_async_pair_free(&p);
+    return EXPECT_RESULT();
+}
+
+
 #endif /* TEST_ASYNC_TLS */
 
 /* A write suspended on a pending record encrypt resumes that record as built:
@@ -1835,6 +2021,14 @@ int test_wc_CryptoCb_AsyncPollTlsSuspendedRecord(void)
 #if defined(WOLFSSL_RW_THREADED) && defined(WOLFSSL_DTLS13)
     ExpectIntNE(test_async_dtls13_suspended_pump(), TEST_FAIL);
 #endif
+    ExpectIntNE(test_async_tls_read_pending_write(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM), TEST_FAIL);
+#ifndef WOLFSSL_NO_TLS12
+    ExpectIntNE(test_async_tls_read_pending_write(wolfTLSv1_2_client_method,
+        wolfTLSv1_2_server_method, TEST_ASYNC_TLS12_GCM), TEST_FAIL);
+#endif
+    ExpectIntNE(test_async_tls_read_done_write(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, TEST_ASYNC_TLS13_GCM), TEST_FAIL);
 #endif
     return EXPECT_RESULT();
 }

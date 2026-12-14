@@ -33320,6 +33320,13 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 #if defined(HAVE_LIBZ) || !defined(WOLFSSL_THREADED_CRYPT)
         int   plainSz;                          /* buffSz before compression */
 #endif
+        /* Resuming the record a pending encrypt suspended. */
+        int   resume = AsyncRecordSuspended(ssl);
+#if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_THREADED_CRYPT)
+        /* A pending event of another operation, not this record's unless
+         * building it takes the event over. */
+        WC_ASYNC_DEV* otherDev = resume ? NULL : ssl->asyncDev;
+#endif
 #ifdef HAVE_LIBZ
         byte  comp[MAX_RECORD_SIZE + MAX_COMP_EXTRA];
         /* deflate may expand incompressible data, so the record has to be
@@ -33492,8 +33499,7 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 
         /* check for available size, it does also DTLS MTU checks. A suspended
          * record resumes in the space it was built in. */
-        if (!AsyncRecordSuspended(ssl) &&
-                (ret = CheckAvailableSize(ssl, outputSz)) != 0)
+        if (!resume && (ret = CheckAvailableSize(ssl, outputSz)) != 0)
             return (ssl->error = ret);
 
         /* get output buffer */
@@ -33567,7 +33573,13 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
         }
         if (sendSz < 0) {
         #if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_THREADED_CRYPT)
-            if (sendSz == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+            if ((sendSz == WC_NO_ERR_TRACE(WC_PENDING_E)) &&
+                    (otherDev != NULL) && (ssl->asyncDev == otherDev)) {
+                /* Nothing was built: the write starts over once it is done. */
+                ssl->buffers.prevSent = sent;
+                ssl->buffers.plainSz = 0;
+            }
+            else if (sendSz == WC_NO_ERR_TRACE(WC_PENDING_E)) {
                 /* Earlier records were sent; this one is resumed on retry. */
                 ssl->buffers.prevSent = sent;
                 ssl->buffers.plainSz = 0;
