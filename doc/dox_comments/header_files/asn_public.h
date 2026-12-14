@@ -3389,6 +3389,7 @@ int wc_GetPkcs8TraditionalOffset(byte* input,
     \return The size of the PKCS#8 key placed into out on success.
     \return LENGTH_ONLY_E if out is NULL, with required output buffer size in
     outSz.
+    \return BUFFER_E if outSz is too small for the encoding.
     \return Other negative values on failure.
 
     \param out Buffer to place result in. If NULL, required out buffer size
