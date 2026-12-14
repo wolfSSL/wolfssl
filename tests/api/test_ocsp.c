@@ -2986,15 +2986,14 @@ int test_ocsp_must_staple_acked_no_status(void)
        /* HAVE_SSL_MEMIO_TESTS_DEPENDENCIES && !WOLFSSL_NO_TLS12 && */
        /* !NO_RSA && !NO_SHA */
 
-#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+#if defined(HAVE_OCSP) && \
+    (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)) && \
     defined(WOLFSSL_TLS13) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_RSA) && !defined(NO_SHA)
-/* Regression pin for the TLS 1.3 must-staple arm (F-19293). The check that
- * fails a leaf carrying no stapled status is compiled under
- * HAVE_CERTIFICATE_STATUS_REQUEST only, so a v2-only build compiles it out
- * and then accepts a TLS 1.3 server that staples nothing. This config
- * defines both macros, the arm is live here, and this test pins it. */
+/* A TLS 1.3 verifier requiring a staple rejects an unstapled peer in
+ * both v1 and v2-only stapling builds. */
 static int test_ocsp_must_staple_tls13_no_staple_cli_ctx_ready(WOLFSSL_CTX* ctx)
 {
     EXPECT_DECLS;
@@ -3024,8 +3023,10 @@ int test_ocsp_must_staple_tls13_no_staple(void)
     wolfSSL_CTX_set_verify(ctx_c, WOLFSSL_VERIFY_PEER, NULL);
     ExpectIntEQ(test_ocsp_must_staple_tls13_no_staple_cli_ctx_ready(ctx_c),
         TEST_SUCCESS);
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST
     ExpectIntEQ(wolfSSL_CTX_UseOCSPStapling(ctx_c, WOLFSSL_CSR_OCSP, 0),
         WOLFSSL_SUCCESS);
+#endif
     wolfSSL_SetIORecv(ctx_c, test_memio_read_cb);
     wolfSSL_SetIOSend(ctx_c, test_memio_write_cb);
 

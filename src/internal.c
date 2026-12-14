@@ -19968,14 +19968,19 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
             }
         #endif
         }
-        /* Ensure a stapling response was seen */
-        else if (ssl->options.tls1_3 &&
-                                 SSL_CM(ssl)->ocspMustStaple) {
-             ret = OCSP_CERT_UNKNOWN;
-             *pRet = ret;
-             return 1;
-        }
+        #if defined(HAVE_OCSP) && defined(WOLFSSL_TLS13)
+        else
+        #endif
     #endif /* HAVE_CERTIFICATE_STATUS_REQUEST */
+    #if defined(HAVE_OCSP) && defined(WOLFSSL_TLS13) && \
+        (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+         defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+        /* TLS 1.3 cannot receive a staple through status_request_v2. */
+        if (ssl->options.tls1_3 && SSL_CM(ssl)->ocspMustStaple) {
+            *pRet = OCSP_CERT_UNKNOWN;
+            return 1;
+        }
+    #endif
     #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
         if (ssl->status_request_v2) {
             if (args->csr2ReqIdx != args->certIdx + 1) {
