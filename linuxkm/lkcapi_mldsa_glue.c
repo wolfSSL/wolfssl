@@ -528,6 +528,10 @@ static int km_mldsa_set_priv(struct mldsa_tfm_type *tfm, const void *key,
         if (err == 0) {
             out_len = pub_len;
             err = wc_MlDsaKey_ExportPubRaw(tmp_key, ctx->pub, &out_len);
+            /* The v7.0 service layer delivers the indicator even on
+             * public export of the seeded key; v7.1+ doesn't consult
+             * there, so this absorb is inert on that pairing. */
+            LKCAPI_ABSORB_INDICATOR_TFM(err, &tfm->base);
         }
         if ((err == 0) && (out_len != pub_len))
             err = WC_NO_ERR_TRACE(WC_FAILURE);
