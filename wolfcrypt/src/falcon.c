@@ -11084,6 +11084,7 @@ int wc_falcon_set_level(falcon_key* key, byte level)
     /* The inline array keeps the old secret polynomials until something
      * overwrites them, and the level change has just declared them gone. */
     ForceZero(key->k, sizeof(key->k));
+    XMEMSET(key->p, 0, sizeof(key->p));
 #endif
     key->level = level;
     key->pubKeySet = 0;

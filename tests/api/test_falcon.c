@@ -1028,9 +1028,11 @@ int test_wc_falcon_key_reuse(void)
     byte* sig = NULL;
     byte* prv = NULL;
     byte* pub = NULL;
+    byte* both = NULL;
     word32 sigLen;
     word32 prvLen;
     word32 pubLen;
+    word32 bothLen;
     static const byte msg[] = "wolfSSL Falcon key reuse";
     int res = 0;
     int rngInited = 0;
@@ -1043,9 +1045,12 @@ int test_wc_falcon_key_reuse(void)
     prv = (byte*)XMALLOC(FALCON_MAX_KEY_SIZE, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     pub = (byte*)XMALLOC(FALCON_MAX_PUB_KEY_SIZE, NULL,
         DYNAMIC_TYPE_TMP_BUFFER);
+    both = (byte*)XMALLOC(FALCON_MAX_PRV_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
     ExpectNotNull(sig);
     ExpectNotNull(prv);
     ExpectNotNull(pub);
+    ExpectNotNull(both);
 
     /* Pair the free below with an init that actually ran: ExpectIntEQ skips its
      * argument once an earlier expectation has failed. */
@@ -1093,6 +1098,18 @@ int test_wc_falcon_key_reuse(void)
         &res, &other), 0);
     ExpectIntEQ(res, 1);
 
+    /* After set_level and a raw private import the public half exports as 0. */
+    ExpectIntEQ(wc_falcon_set_level(&key, falcon_levels[0]), 0);
+    ExpectIntEQ(wc_falcon_import_private_only(prv, prvLen, &key), 0);
+    bothLen = FALCON_MAX_PRV_KEY_SIZE;
+    ExpectIntEQ(wc_falcon_export_private(&key, both, &bothLen), 0);
+    ExpectIntEQ(bothLen, prvLen + pubLen);
+    ExpectBufEQ(both, prv, prvLen);
+    if (pub != NULL) {
+        XMEMSET(pub, 0, FALCON_MAX_PUB_KEY_SIZE);
+    }
+    ExpectBufEQ(both + prvLen, pub, pubLen);
+
 #if !defined(WOLFSSL_NO_FALCON_LEVEL1) && !defined(WOLFSSL_NO_FALCON_LEVEL5)
     /* Switching the level resizes everything the cache holds. */
     ExpectIntEQ(wc_falcon_set_level(&key, FALCON_LEVEL5), 0);
@@ -1128,6 +1145,10 @@ int test_wc_falcon_key_reuse(void)
         ForceZero(prv, FALCON_MAX_KEY_SIZE);
     }
     XFREE(prv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (both != NULL) {
+        ForceZero(both, FALCON_MAX_PRV_KEY_SIZE);
+    }
+    XFREE(both, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
