@@ -1238,7 +1238,7 @@ int wolfSSL_EVP_CipherUpdate(WOLFSSL_EVP_CIPHER_CTX *ctx,
 #ifdef HAVE_CHACHA
         case WC_CHACHA20_TYPE:
             if (ctx->chachaNeedIv) {
-                WOLFSSL_MSG("ChaCha20 key set after use needs a new IV");
+                WOLFSSL_MSG("ChaCha20 IV already used: needs a new IV");
                 return WOLFSSL_FAILURE;
             }
             if (wc_Chacha_Process(&ctx->cipher.chacha, out, in, (word32)inl) !=
@@ -8799,12 +8799,14 @@ void wolfSSL_EVP_init(void)
             ctx->keyLen     = CHACHA_MAX_KEY_SZ;
             ctx->block_size = 1;
             ctx->ivSz       = WOLFSSL_EVP_CHACHA_IV_BYTES;
+            /* Encrypting under a used IV needs a new one, unless the context
+             * goes on with its own encryption under the same key. */
+            if (!ivProvided && ctx->chachaIvUsed &&
+                    ((key != NULL) || !ctx->enc)) {
+                ctx->chachaNeedIv = 1;
+            }
             if (enc == 0 || enc == 1) {
                 ctx->enc    = (byte) enc;
-            }
-            /* A new key starts the block in use over: data waits for an IV. */
-            if (key != NULL && !ivProvided && ctx->chachaIvUsed && ctx->enc) {
-                ctx->chachaNeedIv = 1;
             }
             if (key != NULL && wc_Chacha_SetKey(&ctx->cipher.chacha, key,
                     (word32)ctx->keyLen) != 0) {
@@ -8815,12 +8817,17 @@ void wolfSSL_EVP_init(void)
                 ctx->chachaIvUsed = 0;
                 ctx->chachaNeedIv = 0;
             }
+            /* Decrypting under a used IV waits for it to be started over
+             * below, or for a new one. */
+            if (!ivProvided && ctx->chachaIvUsed && !ctx->enc) {
+                ctx->chachaNeedIv = 1;
+            }
             /* ctx->iv cannot hold this IV when no 16 byte block cipher is
              * built in; the cipher state then keeps the IV it was given. A
-             * kept IV is not started over once data ran under it. */
+             * kept IV that data ran under is only started over to decrypt. */
             if (iv != NULL &&
                     (iv != ctx->iv || sizeof(ctx->iv) >= (size_t)ctx->ivSz) &&
-                    (ivProvided || !ctx->chachaIvUsed)) {
+                    (ivProvided || !ctx->chachaIvUsed || !ctx->enc)) {
                 /* a bit silly. chacha takes an iv+counter and internally
                  * combines them to a new iv. EVP is given exactly *one* iv,
                  * so to pass it into chacha, we have to revert that first.
@@ -8838,6 +8845,7 @@ void wolfSSL_EVP_init(void)
                 }
                 /* OpenSSL carries the 32-bit counter into the next IV word */
                 ctx->cipher.chacha.cntCarry = 1;
+                ctx->chachaNeedIv = 0;
             }
         }
 #endif
