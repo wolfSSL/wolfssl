@@ -176,10 +176,16 @@ static int test_tls13b_ch_legacy_version_min(byte major, byte minor,
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfSSLv23_server_method), 0);
 
+    /* The min-proto setter is OpenSSL-compat; only compiled where it can
+     * reach the minDowngrade decision it exists to pin. */
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)
     if (minProto != 0) {
         ExpectIntEQ(wolfSSL_set_min_proto_version(ssl_s, minProto),
             WOLFSSL_SUCCESS);
     }
+#else
+    (void)minProto;
+#endif
 
     /* Client emits the ClientHello and then blocks on the reply. */
     ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
