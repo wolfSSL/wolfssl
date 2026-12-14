@@ -916,14 +916,15 @@ static int wolfssl_pkcs7_read_bio(WOLFSSL_BIO* bio, void* heap, byte** data,
 
 #ifndef IGNORE_KEY_EXTENSIONS
 /* Find the CA in the CertManager that issued cert, parsed from the self-issued
- * x: one whose key signed it. *ca is NULL when none did, or when cert is an
- * anchor itself, which nothing else vouches for. */
+ * x: one whose key signed it. *ca is NULL when cert is an anchor itself, which
+ * nothing else vouches for, or when no CA could have issued it. */
 static int wolfssl_pkcs7_self_issued_ca(WOLFSSL_CERT_MANAGER* cm,
         const WOLFSSL_X509* x, const DecodedCert* cert, Signer** ca)
 {
     Signer* s;
     byte sigHash[SIGNER_DIGEST_SIZE];
     int isAnchor = 0;
+    int tried = 0;
     int ret;
     word32 row;
 
@@ -957,18 +958,29 @@ static int wolfssl_pkcs7_self_issued_ca(WOLFSSL_CERT_MANAGER* cm,
                     x->derCert->length, cm->heap, s->publicKey, s->pubKeySize,
                     (int)s->keyOID) == 0);
             }
-            else if ((*ca == NULL) && (wc_CheckCertSigPubKey(x->derCert->buffer,
-                    x->derCert->length, cm->heap, s->publicKey, s->pubKeySize,
-                    (int)s->keyOID) == 0)) {
-                *ca = s;
+            else if (*ca == NULL) {
+                if (wc_CheckCertSigPubKey(x->derCert->buffer,
+                        x->derCert->length, cm->heap, s->publicKey,
+                        s->pubKeySize, (int)s->keyOID) == 0) {
+                    *ca = s;
+                }
+                else {
+                    tried = 1;
+                }
             }
         }
     }
     wc_UnLockMutex(&cm->caLock);
 
-    if (isAnchor)
+    if (isAnchor) {
         *ca = NULL;
-    return 0;
+    }
+    else if ((*ca == NULL) && tried) {
+        /* Verification found the issuer: a check here that cannot, as when
+         * it runs out of memory, must not skip the issuer's purpose. */
+        ret = ASN_NO_SIGNER_E;
+    }
+    return ret;
 }
 
 /* Find the CertManager signer of x, other than x itself, that verification
