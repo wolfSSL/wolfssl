@@ -552,7 +552,12 @@ static const char* wc_GetErrorStringIdx(int error)
         return "wolfcrypt - ChaCha20_Poly1305 limit overflow 4GB";
 
     case ASN_SELF_SIGNED_E:
+#ifndef OPENSSL_EXTRA
         return "ASN self-signed certificate error";
+#else
+        /* OpenSSL applications match this phrase for a failed verify. */
+        return "certificate verify failed";
+#endif
 
     case SAKKE_VERIFY_FAIL_E:
         return "SAKKE derivation verification error";
