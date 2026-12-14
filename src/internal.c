@@ -38582,6 +38582,22 @@ static int IsTls13CipherSuite(byte first, byte second)
 #endif
     }
 
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TICKET_EXPIRE) && \
+    !defined(NO_ASN_TIME)
+    /* RFC 5077 3.3. A zero bornOn or timeout is an unknown lifetime; a secret
+     * callback session is managed externally. */
+    int SessionTicketExpired(const WOLFSSL* ssl)
+    {
+        const WOLFSSL_SESSION* sess = ssl->session;
+
+        return sess->bornOn != 0 && sess->timeout != 0 &&
+        #ifdef HAVE_SECRET_CALLBACK
+            ssl->sessionSecretCb == NULL &&
+        #endif
+            (LowResTimer() - sess->bornOn) >= sess->timeout;
+    }
+#endif
+
     /* handle generation of client_hello (1) */
     int SendClientHello(WOLFSSL* ssl)
     {
@@ -38667,17 +38683,8 @@ static int IsTls13CipherSuite(byte first, byte second)
             SessionTicket* ticket;
 
 #if !defined(WOLFSSL_NO_TICKET_EXPIRE) && !defined(NO_ASN_TIME)
-            /* RFC 5077 Section 3.3 / RFC 8446 Section 4.6.1: a client SHOULD
-             * NOT use a ticket whose lifetime has expired. Drop the expired
-             * ticket and fall back to a full handshake. Skip the check when
-             * bornOn or timeout is 0 (unknown lifetime) or a secret callback
-             * is set (session is managed externally, e.g. hostap). */
-            if (ssl->session->bornOn != 0 && ssl->session->timeout != 0 &&
-            #ifdef HAVE_SECRET_CALLBACK
-                ssl->sessionSecretCb == NULL &&
-            #endif
-                (LowResTimer() - ssl->session->bornOn) >=
-                    ssl->session->timeout) {
+            /* A ClientHello sent again, e.g. after a HelloVerifyRequest. */
+            if (SessionTicketExpired(ssl)) {
                 WOLFSSL_MSG("Stored session ticket expired; full handshake");
                 ssl->options.resuming = 0;
                 /* The stale ticket stays on the session object, which may be

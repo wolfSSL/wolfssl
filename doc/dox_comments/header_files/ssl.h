@@ -3842,10 +3842,22 @@ int  wolfSSL_get_alert_history(WOLFSSL* ssl, WOLFSSL_ALERT_HISTORY *h);
     The object returned by wolfSSL_get1_session() needs to be freed after the
     application is done with it by calling wolfSSL_SESSION_free() on it.
 
+    This function does not change the protocol version of ssl. The version is
+    chosen when the handshake starts (wolfSSL_connect()) from the version
+    settings of ssl; the session's version is used only if those settings
+    allow it (a method fixed to another version does not). Otherwise, or
+    when the session's cipher suite is not offered or its TLS 1.2 ticket has
+    expired, the session is dropped without an error and a full handshake is
+    done. Call wolfSSL_session_reused() after the handshake to tell whether
+    the session was resumed.
+
     \return SSL_SUCCESS will be returned upon successfully setting the session.
     \return SSL_FAILURE will be returned on failure.  This could be caused
-    by the session cache being disabled, the session having timed out, or an
-    EMS session being declined because EMS is disabled.
+    by the session cache being disabled, the session having timed out, an
+    EMS session being declined because EMS is disabled, or the session's
+    version being below the minimum (wolfSSL_SetMinVersion()) or above the
+    maximum of the method or wolfSSL_SetVersion(). A version disabled with
+    wolfSSL_set_options() is not checked here.
 
     \return When OPENSSL_EXTRA and WOLFSSL_ERROR_CODE_OPENSSL are defined,
     SSL_SUCCESS will be returned even if the session has timed out.
@@ -3874,6 +3886,7 @@ int  wolfSSL_get_alert_history(WOLFSSL* ssl, WOLFSSL_ALERT_HISTORY *h);
     \endcode
 
     \sa wolfSSL_get1_session
+    \sa wolfSSL_session_reused
 */
 int        wolfSSL_set_session(WOLFSSL* ssl, WOLFSSL_SESSION* session);
 

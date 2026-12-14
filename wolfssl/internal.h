@@ -2437,6 +2437,10 @@ WOLFSSL_LOCAL int SslReconcileVersion(WOLFSSL* ssl);
 #if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
     !defined(WOLFSSL_NO_TLS12)
 WOLFSSL_LOCAL int ResumeSuiteOffered(const WOLFSSL* ssl, const Suites* suites);
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TICKET_EXPIRE) && \
+    !defined(NO_ASN_TIME)
+WOLFSSL_LOCAL int SessionTicketExpired(const WOLFSSL* ssl);
+#endif
 #endif
 WOLFSSL_LOCAL int InitSSL_Side(WOLFSSL* ssl, word16 side);
 

@@ -33,6 +33,7 @@
 #include <wolfssl/internal.h>
 #include <wolfssl/ssl_sess.h>
 #include <wolfssl/ssl.h>
+#include <stdlib.h>
 
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
@@ -8019,11 +8020,11 @@ static int test_tls12_resume_suite_not_offered_ex(int useTicket,
     defined(WOLFSSL_TLS13) && defined(BUILD_TLS_AES_128_GCM_SHA256)
 /* A downgrade-capable client holding a TLS 1.2 session on suite B connects to
  * a TLS 1.3 capable server, which holds the session (sameServer) or misses
- * it. wolfSSL_set_session() pins the ClientHello to TLS 1.2. When the client
- * declines the session because it offers only A, it must also offer its full
- * version range: a TLS 1.2 only ClientHello without resumption gets a
- * ServerHello with the TLS 1.3 downgrade sentinel (RFC 8446 4.1.3), which the
- * client rejects. */
+ * it. wolfSSL_connect() moves the client to the session's TLS 1.2 only when it
+ * keeps the session. When the client declines the session because it offers
+ * only A, it must also offer its full version range: a TLS 1.2 only
+ * ClientHello without resumption gets a ServerHello with the TLS 1.3
+ * downgrade sentinel (RFC 8446 4.1.3), which the client rejects. */
 static int test_tls12_resume_suite_not_offered_downgrade_ex(int sameServer,
     int offerSessionSuite)
 {
@@ -8062,7 +8063,7 @@ static int test_tls12_resume_suite_not_offered_downgrade_ex(int sameServer,
     ExpectIntEQ(wolfSSL_session_reused(ssl_c2),
                 (offerSessionSuite && sameServer) ? 1 : 0);
     /* Declined: a full handshake at the client's highest version. Offered:
-     * the TLS 1.2 ClientHello wolfSSL_set_session() asked for. */
+     * the session's TLS 1.2, chosen at connect. */
     ExpectIntEQ(ssl_c2 != NULL ? ssl_c2->version.minor : 0,
                 offerSessionSuite ? TLSv1_2_MINOR : TLSv1_3_MINOR);
 
@@ -8434,9 +8435,10 @@ static int test_tls13_session_declined_ticket_ex(int requestTicket)
 #define RESUME_FIXED_OFFERED  1 /* suite offered */
 #define RESUME_FIXED_MASKED   2 /* suite offered, TLS 1.2 masked off */
 
-/* A fixed TLS 1.3 client method still resumes a TLS 1.2 session the options
- * allow. Declined, or with TLS 1.2 masked off, the session gives way to the
- * method's version and the client does a TLS 1.3 full handshake. */
+/* A fixed TLS 1.3 client method does not resume a TLS 1.2 session, whether
+ * its suite is offered, not offered, or TLS 1.2 is masked off: the session
+ * gives way to the method's version and the client does a TLS 1.3 full
+ * handshake. */
 static int test_tls12_resume_fixed_method_ex(int mode)
 {
     EXPECT_DECLS;
@@ -8471,11 +8473,8 @@ static int test_tls12_resume_fixed_method_ex(int mode)
     }
     ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
-    ExpectIntEQ(wolfSSL_session_reused(ssl_c2),
-                (mode == RESUME_FIXED_OFFERED) ? 1 : 0);
-    ExpectIntEQ(ssl_c2 != NULL ? ssl_c2->version.minor : 0,
-                (mode == RESUME_FIXED_OFFERED) ? TLSv1_2_MINOR :
-                                                 TLSv1_3_MINOR);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c2), 0);
+    ExpectIntEQ(ssl_c2 != NULL ? ssl_c2->version.minor : 0, TLSv1_3_MINOR);
 
     wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);
@@ -8486,6 +8485,23 @@ static int test_tls12_resume_fixed_method_ex(int mode)
     wolfSSL_CTX_free(ctx_c2);
     wolfSSL_CTX_free(ctx_s);
     return EXPECT_RESULT();
+}
+#endif
+
+#if defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT)
+/* Returns 1 when the client's ClientHello asks for a new ticket with an empty
+ * SessionTicket extension, 0 when it has no SessionTicket extension and -1
+ * when it offers a ticket. */
+static WC_MAYBE_UNUSED int test_empty_ticket_requested(WOLFSSL* ssl)
+{
+    TLSX* ext;
+
+    for (ext = (ssl != NULL) ? ssl->extensions : NULL; ext != NULL;
+            ext = ext->next) {
+        if (ext->type == TLSX_SESSION_TICKET)
+            return (ext->data == NULL) ? 1 : -1;
+    }
+    return 0;
 }
 #endif
 
@@ -8504,34 +8520,39 @@ static int test_tls12_resume_fixed_method_ex(int mode)
 /* Memory-zero checking adds a header to the size seen by the allocator,
  * preventing the sizeof(Suites) allocation match below. */
 #define RESUME_SUITES_ALLOC_FAIL
-#include <stdlib.h>
-/* Fails the allocation of a Suites object while armed. */
+/* Fails allocations of resume_suites_fail_sz bytes while armed. Only malloc
+ * is wrapped: other allocations go to the allocator that was installed, so
+ * the installed free and realloc stay valid for every block. */
 static int resume_suites_fail_armed;
 static int resume_suites_fail_count;
+static size_t resume_suites_fail_sz;
+static wolfSSL_Malloc_cb resume_suites_orig_malloc;
 static void* resume_suites_malloc(size_t sz)
 {
-    if (resume_suites_fail_armed && sz == sizeof(Suites)) {
+    if (resume_suites_fail_armed && sz == resume_suites_fail_sz) {
         resume_suites_fail_count++;
         return NULL;
     }
+    if (resume_suites_orig_malloc != NULL)
+        return resume_suites_orig_malloc(sz);
+    /* No allocator installed: wolfSSL_Malloc() uses the native heap. */
     return malloc(sz);
-}
-static void resume_suites_free(void* p)
-{
-    free(p);
-}
-static void* resume_suites_realloc(void* p, size_t sz)
-{
-    return realloc(p, sz);
 }
 #endif
 
+#define DECLINED_UPGRADE      0 /* the session is declined */
+#define DECLINED_FAIL_SUITES  1 /* offered; allocating the suites fails */
+#define DECLINED_FAIL_TICKET  2 /* declined; adding the extension fails */
+
 /* A downgrade capable client with its suite list on the CTX declines a
- * TLS 1.2 ticket session and stays at TLS 1.3: no TLS 1.2 ticket is requested
- * in a TLS 1.3 ClientHello. With failAlloc the suite is offered, so the client
- * moves to the session's TLS 1.2, allocating the SSL's own suites for it
- * fails, and wolfSSL_connect() reports it. */
-static int test_tls12_resume_declined_upgrade_ex(int failAlloc)
+ * TLS 1.2 ticket session and stays at TLS 1.3. Its TLS 1.3 ClientHello still
+ * asks for a new ticket with an empty SessionTicket extension, as the server
+ * may pick TLS 1.2. With DECLINED_FAIL_SUITES the suite is offered, so the
+ * client moves to the session's TLS 1.2 and allocating the SSL's own suites
+ * for it fails. With DECLINED_FAIL_TICKET adding the extension fails. Either
+ * way wolfSSL_connect() fails before sending anything, and freeing the SSL
+ * releases what it allocated. */
+static int test_tls12_resume_declined_upgrade_ex(int mode)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_c2 = NULL, *ctx_s = NULL;
@@ -8555,7 +8576,7 @@ static int test_tls12_resume_declined_upgrade_ex(int failAlloc)
     /* The suite list on the CTX leaves the SSL without suites of its own
      * until the version changes. */
     XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
-    test_ctx2.c_ciphers = failAlloc ?
+    test_ctx2.c_ciphers = (mode == DECLINED_FAIL_SUITES) ?
         "TLS13-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:"
         "ECDHE-RSA-AES256-GCM-SHA384" :
         "TLS13-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256";
@@ -8565,38 +8586,42 @@ static int test_tls12_resume_declined_upgrade_ex(int failAlloc)
     ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
     ExpectNull(ssl_c2 != NULL ? ssl_c2->suites : (Suites*)1);
 
-    if (failAlloc) {
+    if (mode != DECLINED_UPGRADE) {
 #if defined(RESUME_SUITES_ALLOC_FAIL) && defined(USE_WOLFSSL_MEMORY)
-        wolfSSL_Malloc_cb mc = NULL;
         wolfSSL_Free_cb fc = NULL;
         wolfSSL_Realloc_cb rc = NULL;
 
-        ExpectIntEQ(wolfSSL_GetAllocators(&mc, &fc, &rc), 0);
-        ExpectIntEQ(wolfSSL_SetAllocators(resume_suites_malloc,
-                        resume_suites_free, resume_suites_realloc), 0);
+        resume_suites_orig_malloc = NULL;
+        ExpectIntEQ(wolfSSL_GetAllocators(&resume_suites_orig_malloc, &fc,
+                        &rc), 0);
+        ExpectIntEQ(wolfSSL_SetAllocators(resume_suites_malloc, fc, rc), 0);
+        resume_suites_fail_sz = (mode == DECLINED_FAIL_SUITES) ?
+            sizeof(Suites) : sizeof(TLSX);
         resume_suites_fail_count = 0;
         resume_suites_fail_armed = 1;
         ExpectIntEQ(wolfSSL_connect(ssl_c2), WOLFSSL_FATAL_ERROR);
         resume_suites_fail_armed = 0;
-        (void)wolfSSL_SetAllocators(mc, fc, rc);
+        (void)wolfSSL_SetAllocators(resume_suites_orig_malloc, fc, rc);
         ExpectIntEQ(resume_suites_fail_count, 1);
         ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
                     WC_NO_ERR_TRACE(MEMORY_E));
-        /* Nothing was sent. */
         ExpectIntEQ(test_ctx2.s_len, 0);
+        /* Pins the failure: moving to TLS 1.2 vs. adding the extension. */
+        ExpectIntEQ(ssl_c2 != NULL && ssl_c2->suites != NULL,
+                    mode == DECLINED_FAIL_TICKET);
+        ExpectIntEQ(ssl_c2 != NULL ? ssl_c2->version.minor : 0,
+                    (mode == DECLINED_FAIL_SUITES) ? TLSv1_2_MINOR :
+                                                     TLSv1_3_MINOR);
+        ExpectIntEQ(test_empty_ticket_requested(ssl_c2), 0);
+        ExpectIntEQ(ssl_c2 != NULL ? ssl_c2->options.resuming : 0, 1);
 #endif
     }
     else {
-        TLSX* ext;
-
         ExpectIntEQ(wolfSSL_connect(ssl_c2), WOLFSSL_FATAL_ERROR);
         ExpectIntEQ(wolfSSL_get_error(ssl_c2, WOLFSSL_FATAL_ERROR),
                     WOLFSSL_ERROR_WANT_READ);
-        /* The TLS 1.3 ClientHello carries no SessionTicket extension. */
-        for (ext = (ssl_c2 != NULL) ? ssl_c2->extensions : NULL; ext != NULL;
-                ext = ext->next) {
-            ExpectIntNE(ext->type, TLSX_SESSION_TICKET);
-        }
+        /* The TLS 1.3 ClientHello asks for a new TLS 1.2 ticket. */
+        ExpectIntEQ(test_empty_ticket_requested(ssl_c2), 1);
         ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
         ExpectIntEQ(wolfSSL_session_reused(ssl_c2), 0);
         ExpectIntEQ(ssl_c2 != NULL ? ssl_c2->version.minor : 0,
@@ -8735,9 +8760,13 @@ int test_tls12_resume_suite_not_offered(void)
     ExpectIntEQ(test_tls12_resume_fixed_method_ex(RESUME_FIXED_MASKED),
                 TEST_SUCCESS);
 #if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
-    ExpectIntEQ(test_tls12_resume_declined_upgrade_ex(0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls12_resume_declined_upgrade_ex(DECLINED_UPGRADE),
+        TEST_SUCCESS);
 #ifdef RESUME_SUITES_ALLOC_FAIL
-    ExpectIntEQ(test_tls12_resume_declined_upgrade_ex(1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls12_resume_declined_upgrade_ex(DECLINED_FAIL_SUITES),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls12_resume_declined_upgrade_ex(DECLINED_FAIL_TICKET),
+        TEST_SUCCESS);
 #endif
 #endif
 #endif
@@ -8749,6 +8778,328 @@ int test_tls12_resume_suite_not_offered(void)
     !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
     ExpectIntEQ(test_tls12_resume_suite_not_offered_secret_cb(), TEST_SUCCESS);
 #endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_SESSION_CACHE)
+enum {
+    SESSION_FIXED_SESS_THEN_13,  /* set_session, then SetVersion(TLS 1.3) */
+    SESSION_FIXED_13_THEN_SESS,  /* SetVersion(TLS 1.3), then set_session */
+    SESSION_FIXED_12,            /* SetVersion(TLS 1.2): the session resumes */
+    SESSION_FIXED_12_MASKED,     /* SetVersion(TLS 1.2) with TLS 1.2 masked */
+    SESSION_FIXED_13_REQUIRE_PSK, /* SetVersion(TLS 1.3) and require_psk */
+    SESSION_FIXED_REQUIRE_PSK    /* require_psk alone */
+};
+
+/* One case of test_tls_session_fixed_version. A v23 client holding a TLS 1.2
+ * session is fixed to one version, which it keeps against a server that
+ * allows TLS 1.2 and TLS 1.3. */
+static int test_tls_session_fixed_version_ex(int mode)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    int requirePsk = (mode == SESSION_FIXED_13_REQUIRE_PSK) ||
+                     (mode == SESSION_FIXED_REQUIRE_PSK);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    /* The suites SetVersion() builds, so SESSION_FIXED_12 offers this one. */
+    ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_2), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_2_VERSION);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+
+    /* Same server CTX, so its cache holds the session. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+#ifndef NO_PSK
+    if (requirePsk)
+        wolfSSL_set_psk_client_callback(ssl_c, test_clear_psk_client_cb);
+#endif
+    switch (mode) {
+        case SESSION_FIXED_SESS_THEN_13:
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_3),
+                WOLFSSL_SUCCESS);
+            break;
+        case SESSION_FIXED_12:
+        case SESSION_FIXED_12_MASKED:
+            ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_2),
+                WOLFSSL_SUCCESS);
+            if (mode == SESSION_FIXED_12_MASKED)
+                (void)wolfSSL_set_options(ssl_c, WOLFSSL_OP_NO_TLSv1_2);
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+            break;
+        default:
+            if (mode != SESSION_FIXED_REQUIRE_PSK) {
+                ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_3),
+                    WOLFSSL_SUCCESS);
+            }
+            if (requirePsk)
+                ExpectIntEQ(wolfSSL_require_psk(ssl_c), 0);
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+            break;
+    }
+
+    if (mode == SESSION_FIXED_12_MASKED) {
+        /* No version is left. */
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(VERSION_ERROR));
+    }
+    else if (requirePsk) {
+        /* The PSK is still required: the server negotiates none, and the
+         * session's TLS 1.2 handshake must not stand in for it. */
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(PSK_MISSING_ERROR));
+        ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_3_VERSION);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_c), 0);
+    }
+    else {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_version(ssl_c), mode == SESSION_FIXED_12 ?
+            TLS1_2_VERSION : TLS1_3_VERSION);
+        ExpectIntEQ(wolfSSL_version(ssl_s), mode == SESSION_FIXED_12 ?
+            TLS1_2_VERSION : TLS1_3_VERSION);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_c), mode == SESSION_FIXED_12);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), mode == SESSION_FIXED_12);
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A client whose wolfSSL_SetVersion() or wolfSSL_require_psk() fixes its
+ * version, before or after wolfSSL_set_session(), resumes a session only at
+ * that version. A TLS 1.2 session on a client fixed to TLS 1.3 gets a full
+ * TLS 1.3 handshake, so a required PSK stays required. */
+int test_tls_session_fixed_version(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_SESSION_CACHE)
+    ExpectIntEQ(test_tls_session_fixed_version_ex(SESSION_FIXED_SESS_THEN_13),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls_session_fixed_version_ex(SESSION_FIXED_13_THEN_SESS),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls_session_fixed_version_ex(SESSION_FIXED_12),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls_session_fixed_version_ex(SESSION_FIXED_12_MASKED),
+        TEST_SUCCESS);
+#ifndef NO_PSK
+    ExpectIntEQ(test_tls_session_fixed_version_ex(
+        SESSION_FIXED_13_REQUIRE_PSK), TEST_SUCCESS);
+    ExpectIntEQ(test_tls_session_fixed_version_ex(SESSION_FIXED_REQUIRE_PSK),
+        TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(WOLFSSL_NO_TICKET_EXPIRE) && !defined(NO_ASN_TIME)
+enum {
+    TICKET_DECLINE_EXPIRED,      /* expired, the server allows TLS 1.3 */
+    TICKET_DECLINE_EXPIRED_12,   /* expired, the server allows TLS 1.2 only */
+    TICKET_DECLINE_EXPIRED_FIXED_12, /* expired, client fixed to TLS 1.2 */
+    TICKET_DECLINE_FIXED_13,     /* client fixed to TLS 1.3 */
+    TICKET_DECLINE_NO_12,        /* client with all below TLS 1.3 masked off */
+    TICKET_KEEP_NO_BORN_ON,      /* unknown lifetime: no birth time */
+    TICKET_KEEP_NO_TIMEOUT       /* unknown lifetime: no timeout */
+};
+
+/* One case of test_tls12_resume_ticket_declined. A v23 client declines a
+ * TLS 1.2 ticket session and does a full handshake. It asks for a new ticket
+ * when TLS 1.2 can still be negotiated, and only then. A ticket with an
+ * unknown lifetime never expires: it is offered and the session resumes. */
+static int test_tls12_resume_ticket_declined_ex(int mode)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    int expired = (mode == TICKET_DECLINE_EXPIRED) ||
+                  (mode == TICKET_DECLINE_EXPIRED_12) ||
+                  (mode == TICKET_DECLINE_EXPIRED_FIXED_12);
+    int keep = (mode == TICKET_KEEP_NO_BORN_ON) ||
+               (mode == TICKET_KEEP_NO_TIMEOUT);
+    int tls12 = (mode == TICKET_DECLINE_EXPIRED_12) ||
+                (mode == TICKET_DECLINE_EXPIRED_FIXED_12) || keep;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    ExpectIntGT(sess != NULL ? sess->ticketLen : 0, 0);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    if (mode == TICKET_DECLINE_EXPIRED_12) {
+        /* A new server CTX: the ticket key goes with the old one. */
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, mode == TICKET_DECLINE_EXPIRED_12 ?
+        wolfTLSv1_2_server_method : wolfSSLv23_server_method), 0);
+    if (mode == TICKET_DECLINE_EXPIRED_FIXED_12) {
+        ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_2),
+            WOLFSSL_SUCCESS);
+    }
+    else if (mode == TICKET_DECLINE_FIXED_13) {
+        ExpectIntEQ(wolfSSL_SetVersion(ssl_c, WOLFSSL_TLSV1_3),
+            WOLFSSL_SUCCESS);
+    }
+    else if (mode == TICKET_DECLINE_NO_12) {
+        /* Nothing below TLS 1.3 is left. */
+        (void)wolfSSL_set_options(ssl_c, WOLFSSL_OP_NO_TLSv1_2 |
+            WOLFSSL_OP_NO_TLSv1_1 | WOLFSSL_OP_NO_TLSv1 | WOLFSSL_OP_NO_SSLv3);
+    }
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    if ((expired || keep) && ssl_c != NULL)
+        ssl_c->session->bornOn -= ssl_c->session->timeout + 1;
+    if (mode == TICKET_KEEP_NO_BORN_ON && ssl_c != NULL)
+        ssl_c->session->bornOn = 0;
+    if (mode == TICKET_KEEP_NO_TIMEOUT && ssl_c != NULL)
+        ssl_c->session->timeout = 0;
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    /* An expired ticket no longer holds the client to TLS 1.2. */
+    ExpectIntEQ(ssl_c != NULL ? ssl_c->version.minor : 0,
+        (mode == TICKET_DECLINE_EXPIRED_FIXED_12 || keep) ? TLSv1_2_MINOR :
+                                                            TLSv1_3_MINOR);
+    ExpectIntEQ(test_empty_ticket_requested(ssl_c),
+        keep ? -1 : (expired ? 1 : 0));
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), keep);
+    ExpectIntEQ(wolfSSL_version(ssl_c), tls12 ? TLS1_2_VERSION :
+                                                TLS1_3_VERSION);
+    if (tls12 && !keep && ssl_c != NULL && sess != NULL) {
+        /* The TLS 1.2 server sent a new ticket in place of the old one. */
+        ExpectIntGT(ssl_c->session->ticketLen, 0);
+        ExpectTrue(ssl_c->session->ticketLen != sess->ticketLen ||
+            XMEMCMP(ssl_c->session->ticket, sess->ticket,
+                sess->ticketLen) != 0);
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A declined TLS 1.2 ticket session asks for a new ticket while TLS 1.2 can
+ * still be negotiated, from a TLS 1.3 ClientHello too. An expired ticket is
+ * declined before the version is chosen, so a downgrade capable client
+ * offers TLS 1.3. A ticket of unknown lifetime is kept. */
+int test_tls12_resume_ticket_declined(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(WOLFSSL_NO_TICKET_EXPIRE) && !defined(NO_ASN_TIME)
+    int mode;
+
+    for (mode = TICKET_DECLINE_EXPIRED; mode <= TICKET_KEEP_NO_TIMEOUT;
+            mode++) {
+        ExpectIntEQ(test_tls12_resume_ticket_declined_ex(mode), TEST_SUCCESS);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A client whose CTX disables TLS 1.3 and TLS 1.2 starts at TLS 1.1, with
+ * suites for it. Once wolfSSL_clear_options() allows TLS 1.2 again, a
+ * TLS 1.2 session on a TLS 1.2 only suite still resumes: the suite is
+ * checked against the list for the version the client moves to. */
+int test_tls12_resume_suite_after_clear_options(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_OLD_TLS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_SESSION_CACHE) && !defined(NO_RESUME_SUITE_CHECK) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_c2 = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *ssl_c2 = NULL, *ssl_s2 = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    struct test_memio_ctx test_ctx2;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = "ECDHE-RSA-AES128-GCM-SHA256";
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    XMEMSET(&test_ctx2, 0, sizeof(test_ctx2));
+    ExpectIntEQ(test_memio_setup(&test_ctx2, &ctx_c2, &ctx_s, &ssl_c2,
+        &ssl_s2, wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    /* A new SSL takes the CTX's mask and starts at TLS 1.1. */
+    ExpectIntEQ(wolfSSL_CTX_SetMinVersion(ctx_c2, WOLFSSL_TLSV1_1),
+        WOLFSSL_SUCCESS);
+    (void)wolfSSL_CTX_set_options(ctx_c2,
+        WOLFSSL_OP_NO_TLSv1_3 | WOLFSSL_OP_NO_TLSv1_2);
+    wolfSSL_free(ssl_c2);
+    ssl_c2 = NULL;
+    ExpectNotNull(ssl_c2 = wolfSSL_new(ctx_c2));
+    wolfSSL_SetIOWriteCtx(ssl_c2, &test_ctx2);
+    wolfSSL_SetIOReadCtx(ssl_c2, &test_ctx2);
+    ExpectIntEQ(ssl_c2 != NULL ? ssl_c2->version.minor : 0, TLSv1_1_MINOR);
+    (void)wolfSSL_clear_options(ssl_c2,
+        WOLFSSL_OP_NO_TLSv1_3 | WOLFSSL_OP_NO_TLSv1_2);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c2), 1);
+    ExpectIntEQ(wolfSSL_version(ssl_c2), TLS1_2_VERSION);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_c2);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }
@@ -9081,52 +9432,55 @@ int test_tls12_server_hello_tls13_suite(void)
     wolfSSL_free(ssl_s);
     ssl_s = NULL;
 
-    for (resume = 0; resume <= 1; resume++)
-    for (i = 0; i < sizeof(tls13Suites) / sizeof(tls13Suites[0]); i++) {
-        int sidOff = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + VERSION_SZ +
-                     RAN_LEN;
-        int suiteOff = 0;
+    for (resume = 0; resume <= 1; resume++) {
+        for (i = 0; i < sizeof(tls13Suites) / sizeof(tls13Suites[0]); i++) {
+            int sidOff = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + VERSION_SZ +
+                         RAN_LEN;
+            int suiteOff = 0;
 
-        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
-        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
-                        &ssl_s, wolfSSLv23_client_method,
-                        wolfTLSv1_2_server_method), 0);
-        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suites_c), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite12), WOLFSSL_SUCCESS);
-        if (resume)
-            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
-        ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
-                    WOLFSSL_ERROR_WANT_READ);
-        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
-        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
-                    WOLFSSL_ERROR_WANT_READ);
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                            &ssl_s, wolfSSLv23_client_method,
+                            wolfTLSv1_2_server_method), 0);
+            ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suites_c),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite12),
+                        WOLFSSL_SUCCESS);
+            if (resume)
+                ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+                        WOLFSSL_ERROR_WANT_READ);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+                        WOLFSSL_ERROR_WANT_READ);
 
-        ExpectIntGT(test_ctx.c_len, sidOff + ENUM_LEN);
-        ExpectIntEQ(test_ctx.c_buff[0], handshake);
-        ExpectIntEQ(test_ctx.c_buff[RECORD_HEADER_SZ], server_hello);
-        if (EXPECT_SUCCESS()) {
-            suiteOff = sidOff + ENUM_LEN + test_ctx.c_buff[sidOff];
-            ExpectIntGT(test_ctx.c_len, suiteOff + SUITE_LEN);
+            ExpectIntGT(test_ctx.c_len, sidOff + ENUM_LEN);
+            ExpectIntEQ(test_ctx.c_buff[0], handshake);
+            ExpectIntEQ(test_ctx.c_buff[RECORD_HEADER_SZ], server_hello);
+            if (EXPECT_SUCCESS()) {
+                suiteOff = sidOff + ENUM_LEN + test_ctx.c_buff[sidOff];
+                ExpectIntGT(test_ctx.c_len, suiteOff + SUITE_LEN);
+            }
+            if (EXPECT_SUCCESS()) {
+                ExpectIntEQ(test_ctx.c_buff[suiteOff], ECC_BYTE);
+                ExpectIntEQ(test_ctx.c_buff[suiteOff + 1],
+                            TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256);
+                test_ctx.c_buff[suiteOff]     = tls13Suites[i][0];
+                test_ctx.c_buff[suiteOff + 1] = tls13Suites[i][1];
+            }
+
+            ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+            /* wolfSSL_get_error() maps MATCH_SUITE_ERROR with OPENSSL_EXTRA. */
+            ExpectIntEQ(ssl_c != NULL ? ssl_c->error : 0, resume ?
+                        WC_NO_ERR_TRACE(MATCH_SUITE_ERROR) :
+                        WC_NO_ERR_TRACE(UNSUPPORTED_SUITE));
+
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
         }
-        if (EXPECT_SUCCESS()) {
-            ExpectIntEQ(test_ctx.c_buff[suiteOff], ECC_BYTE);
-            ExpectIntEQ(test_ctx.c_buff[suiteOff + 1],
-                        TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256);
-            test_ctx.c_buff[suiteOff]     = tls13Suites[i][0];
-            test_ctx.c_buff[suiteOff + 1] = tls13Suites[i][1];
-        }
-
-        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
-        /* wolfSSL_get_error() maps MATCH_SUITE_ERROR with OPENSSL_EXTRA. */
-        ExpectIntEQ(ssl_c != NULL ? ssl_c->error : 0, resume ?
-                    WC_NO_ERR_TRACE(MATCH_SUITE_ERROR) :
-                    WC_NO_ERR_TRACE(UNSUPPORTED_SUITE));
-
-        wolfSSL_free(ssl_c);
-        ssl_c = NULL;
-        wolfSSL_free(ssl_s);
-        ssl_s = NULL;
     }
 
     wolfSSL_SESSION_free(sess);
