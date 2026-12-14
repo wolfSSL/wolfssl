@@ -19397,15 +19397,6 @@ PRAGMA_GCC_DIAG_POP
         args->leafDecodeErr = (ret != 0);
     }
 #endif
-#ifdef WOLFSSL_SMALL_CERT_VERIFY
-    /* Self signed: the key that verified the signature is its own */
-    if (verify == VERIFY_NAME && sigRet == 0 && sigCaKey != NULL &&
-            args->dCert->publicKey != NULL) {
-        args->dCert->selfSigned = args->dCert->selfIssued &&
-            sigCaKeySz == args->dCert->pubKeySize &&
-            XMEMCMP(sigCaKey, args->dCert->publicKey, sigCaKeySz) == 0;
-    }
-#endif
 
     SslWaivedCAsSplit(waivedTail);
 
@@ -19438,13 +19429,21 @@ PRAGMA_GCC_DIAG_POP
     }
 
 #ifdef WOLFSSL_SMALL_CERT_VERIFY
-    /* The check above searched the cert manager only; redo it on the key. */
-    if (sigRet != 0 && args->dCert->ca != NULL &&
-            args->dCert->ca->publicKey != NULL &&
-            ProcessPeerCertIsWaivedCA(ssl, args->dCert->ca)) {
+    /* The signature must verify under the CA whose limits apply, which the
+     * check above may not have found. */
+    if (verify == VERIFY_NAME && args->dCert->ca != NULL &&
+            sigCaKey != args->dCert->ca->publicKey) {
+        sigCaKey = args->dCert->ca->publicKey;
+        sigCaKeySz = args->dCert->ca->pubKeySize;
         sigRet = CheckCertSignaturePubKey(cert->buffer, cert->length,
-            ssl->heap, args->dCert->ca->publicKey,
-            args->dCert->ca->pubKeySize, (int)args->dCert->ca->keyOID);
+            ssl->heap, sigCaKey, sigCaKeySz, (int)args->dCert->ca->keyOID);
+    }
+    /* Self signed: the key that verified the signature is its own */
+    if (verify == VERIFY_NAME && sigRet == 0 && sigCaKey != NULL &&
+            args->dCert->publicKey != NULL) {
+        args->dCert->selfSigned = args->dCert->selfIssued &&
+            sigCaKeySz == args->dCert->pubKeySize &&
+            XMEMCMP(sigCaKey, args->dCert->publicKey, sigCaKeySz) == 0;
     }
 
     /* get signature check failures from above (a negotiated RPK leaf is parsed
