@@ -784,6 +784,12 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
         ret = X509StoreVerifyCertDate(ctx, ret);
     #endif
         SetupStoreCtxError(ctx, ret);
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+        /* The return cannot accept a signature algorithm that does not
+         * fit the issuer key. The getter reports that. */
+        ctx->error_overridable =
+            (ret != WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E));
+#endif
         if (verifyCb != NULL) {
             /* Snapshot the error so the rejection below can tell one the
              * callback recorded itself from one left over from an earlier
@@ -794,8 +800,13 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
             int preCbError = ctx->error;
 
             if (X509StoreCallVerifyCb(ctx, verifyCb, ret >= 0 ? 1 : 0) == 1) {
-                accepted = (ret >= 0);
-                ret = WOLFSSL_SUCCESS;
+#ifdef WOLFSSL_CERT_VERIFY_DETAIL
+                if (ctx->error_overridable)
+#endif
+                {
+                    accepted = (ret >= 0);
+                    ret = WOLFSSL_SUCCESS;
+                }
             }
             else if (ret >= 0 && ctx->verify_cb != NULL) {
                 /* Returning 0 must reject a chain the cert manager accepted. */

@@ -40841,22 +40841,13 @@ static int ParseCRL_RevokedCerts(RevokedCert* rcert, DecodedCRL* dcrl,
 }
 #endif /* WOLFSSL_ASN_TEMPLATE */
 
-/* A parameter, algorithm, memory, or buffer failure. The load callback
- * must not waive it as a bad signature. A missing signature is a signature
- * failure and stays ASN_CRL_CONFIRM_E. */
-static int CrlErrBeforeSignature(int err)
+/* A missing signature, and a signature that was compared, stay
+ * ASN_CRL_CONFIRM_E. Every other ConfirmSignature result stays itself.
+ * The load callback cannot waive that result. */
+static int CrlErrIsBadSignature(int err)
 {
-    return (err == WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
-           (err == WC_NO_ERR_TRACE(ASN_OBJECT_ID_E)) ||
-           (err == WC_NO_ERR_TRACE(ASN_EXPECT_0_E)) ||
-           (err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E)) ||
-           (err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_MISMATCH_E)) ||
-           (err == WC_NO_ERR_TRACE(ASN_CERT_SIGALG_KEY_E)) ||
-           (err == WC_NO_ERR_TRACE(ASN_SIG_OID_E)) ||
-           (err == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E)) ||
-           (err == WC_NO_ERR_TRACE(MEMORY_E)) ||
-           (err == WC_NO_ERR_TRACE(BUFFER_E)) ||
-           (err == WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    return (err == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) ||
+           (err == WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 }
 
 int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
@@ -40885,8 +40876,8 @@ int VerifyCRL_Signature(SignatureCtx* sigCtx, const byte* toBeSigned,
     if (ret == 0) {
         return 0;
     }
-    /* Malformed parameters never reach the signature comparison. */
-    if (CrlErrBeforeSignature(ret)) {
+    /* A parameter, algorithm, memory, or buffer error stays itself. */
+    if (!CrlErrIsBadSignature(ret)) {
         return ret;
     }
     WOLFSSL_MSG("CRL Confirm signature failed");
@@ -41442,12 +41433,22 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
                 ? dataASN[CRLASN_IDX_TBS_NEXTUPDATE_UTC].tag
                 : dataASN[CRLASN_IDX_TBS_NEXTUPDATE_GT].tag;
     #if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
-        if (dcrl->nextDateFormat != 0) {
-            /* Next date was set, so validate it. */
-            if (verify != NO_VERIFY &&
-                (! AsnSkipDateCheck) &&
-                 !XVALIDATE_DATE(dcrl->nextDate, dcrl->nextDateFormat, ASN_AFTER,
-                            MAX_DATE_SIZE)) {
+        if ((dcrl->nextDateFormat != 0) && (verify != NO_VERIFY)) {
+            struct tm parsedDate;
+            int dateIdx = 0;
+
+            /* A read without verification keeps the CRL. A date that
+             * does not parse is a parse error. A parsed date in the
+             * past is the waivable expiration. */
+            if (!ExtractDate(dcrl->nextDate, dcrl->nextDateFormat,
+                    &parsedDate, &dateIdx, (int)nextDateSz)) {
+                WOLFSSL_MSG("CRL next date is malformed");
+                ret = ASN_PARSE_E;
+                WOLFSSL_ERROR_VERBOSE(ret);
+            }
+            else if ((! AsnSkipDateCheck) &&
+                 !XVALIDATE_DATE(dcrl->nextDate, dcrl->nextDateFormat,
+                            ASN_AFTER, (int)nextDateSz)) {
                 WOLFSSL_MSG("CRL after date is no longer valid");
                 crlDateErr = CRL_CERT_DATE_ERR;
                 WOLFSSL_ERROR_VERBOSE(crlDateErr);
@@ -41490,10 +41491,9 @@ int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl, const byte* buff, word32 sz,
         /* Find signer and verify signature. */
         ret = PaseCRL_CheckSignature(dcrl, sigParams, sigParamsSz, buff, cm);
     }
-    /* The date failed and the CRL decoded. A missing signer does not
-     * replace that verdict. A bad signature stays ASN_CRL_CONFIRM_E so a
-     * callback that waives only the date does not store it. A parse error
-     * stands. */
+    /* A parsed date in the past replaces success and a missing signer.
+     * A bad signature stays ASN_CRL_CONFIRM_E. Malformed nextUpdate text
+     * is already ASN_PARSE_E and stands. */
     if ((crlDateErr != 0) &&
             ((ret == 0) ||
              (ret == WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)))) {

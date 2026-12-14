@@ -6933,10 +6933,15 @@ int test_wolfSSL_CrlLoadWaiver(void)
         ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
         ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
             sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
-        /* The use-time check runs the signature again. Its return is
-         * CRL_MISSING. The detail still names the bad signature. */
+        /* The callback sees the bad signature. Accepting it keeps the
+         * public result a success. */
         ExpectIntEQ(crlDetail.calls, 2);
-        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_MISSING));
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
+        crlDetail.accept = 0;
+        ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(CRL_MISSING));
+        ExpectIntEQ(crlDetail.calls, 3);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
     }
     wolfSSL_CertManagerFree(cm);
     cm = NULL;

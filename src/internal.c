@@ -18511,6 +18511,15 @@ static void NoteIssuerNotCa(WOLFSSL* ssl, ProcPeerCertArgs* args, int* ret)
                 KEYID_SIZE) != 0)) {
         return;
     }
+#ifndef NO_SKID
+    /* The name matches a non-CA, and the leaf names a different key. */
+    if (args->dCert->extAuthKeyIdSet &&
+            (!args->notCaKeyIdSet ||
+             (XMEMCMP(args->dCert->extAuthKeyId, args->notCaKeyId,
+                  KEYID_SIZE) != 0))) {
+        return;
+    }
+#endif
     *ret = ASN_CERT_ISSUER_NOT_CA_E;
     WOLFSSL_ERROR_VERBOSE(*ret);
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
@@ -21488,6 +21497,13 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                         /* The certificate it signed has no CA issuer. */
                         XMEMCPY(args->notCaHash, args->dCert->subjectHash,
                             KEYID_SIZE);
+#ifndef NO_SKID
+                        args->notCaKeyIdSet = (byte)args->dCert->extSubjKeyIdSet;
+                        if (args->notCaKeyIdSet) {
+                            XMEMCPY(args->notCaKeyId, args->dCert->extSubjKeyId,
+                                KEYID_SIZE);
+                        }
+#endif
                         args->notCaSet = 1;
                     }
                     else if (ret == 0 && ssl->options.verifyNone) {

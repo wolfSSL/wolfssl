@@ -9570,13 +9570,27 @@ static int ParseCRL_CertList(RevokedCert* rcert, DecodedCRL* dcrl,
 #endif
     {
 #if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
-        if (verify != NO_VERIFY &&
-            (! AsnSkipDateCheck) &&
-            !XVALIDATE_DATE(dcrl->nextDate, dcrl->nextDateFormat, ASN_AFTER,
-                            MAX_DATE_SIZE)) {
-            WOLFSSL_MSG("CRL after date is no longer valid");
-            WOLFSSL_ERROR_VERBOSE(CRL_CERT_DATE_ERR);
-            dateErr = CRL_CERT_DATE_ERR;
+        if (verify != NO_VERIFY) {
+            struct tm parsedDate;
+            int parsedIdx = 0;
+            int dateLen = (dcrl->nextDateFormat == ASN_UTC_TIME) ?
+                    (ASN_UTC_TIME_SIZE - 1) : (ASN_GENERALIZED_TIME_SIZE - 1);
+
+            /* A read without verification keeps the CRL. A date that
+             * does not parse is a parse error. A parsed date in the
+             * past is the waivable expiration. */
+            if (!ExtractDate(dcrl->nextDate, dcrl->nextDateFormat,
+                    &parsedDate, &parsedIdx, dateLen)) {
+                WOLFSSL_MSG("CRL next date is malformed");
+                return ASN_PARSE_E;
+            }
+            if ((! AsnSkipDateCheck) &&
+                !XVALIDATE_DATE(dcrl->nextDate, dcrl->nextDateFormat,
+                                ASN_AFTER, dateLen)) {
+                WOLFSSL_MSG("CRL after date is no longer valid");
+                WOLFSSL_ERROR_VERBOSE(CRL_CERT_DATE_ERR);
+                dateErr = CRL_CERT_DATE_ERR;
+            }
         }
 #else
         (void)verify;

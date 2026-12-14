@@ -806,7 +806,11 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
         if (!internalErr &&
                 !((reportMissing == 0) && (listRet == 0)) &&
                 (cm != NULL) && (cm->crlCb != NULL)) {
-            if (cm->crlCb(ret, crl, cm, cm->crlCbCtx)) {
+            /* The callback sees the error from the matching CRL. A
+             * decline leaves the public result CRL_MISSING. */
+            int cbErr = (listRet != 0) ? listRet : ret;
+
+            if (cm->crlCb(cbErr, crl, cm, cm->crlCbCtx)) {
                 if (ret != 0)
                     WOLFSSL_MSG("Overriding CRL error");
                 ret = 0;

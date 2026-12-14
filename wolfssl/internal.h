@@ -3123,8 +3123,13 @@ typedef struct ProcPeerCertArgs {
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
 #endif
     /* Subject of a certificate the peer sent that is not a CA. A later
-     * missing issuer whose hash matches this subject is that certificate. */
+     * missing issuer whose hash matches this subject is that certificate.
+     * When the leaf has an authority key id, the key id must match too. */
     byte   notCaHash[KEYID_SIZE];
+#ifndef NO_SKID
+    byte   notCaKeyId[KEYID_SIZE];
+    byte   notCaKeyIdSet;
+#endif
     byte   notCaSet;
 #ifdef WOLFSSL_CERT_VERIFY_DETAIL
     /* 1 when this verify callback call only reports the failure. */
