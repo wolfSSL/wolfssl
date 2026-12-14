@@ -13366,6 +13366,133 @@ int test_tls13_fragmented_session_ticket(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED)
+static int test_tls13_ticket_count_cb(WOLFSSL* ssl, const unsigned char* ticket,
+    int ticketSz, void* ctx)
+{
+    (void)ssl;
+    (void)ticket;
+    (void)ticketSz;
+    (*(int*)ctx)++;
+    return 0;
+}
+#endif
+
+/* The server's NewSessionTicket blocks with WANT_WRITE in wolfSSL_accept(),
+ * then the server writes and reads: the client gets exactly one ticket. */
+int test_tls13_ticket_want_write_then_write(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char buf[64];
+    int tickets = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_SessionTicket_cb(ssl_c,
+        test_tls13_ticket_count_cb, &tickets), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+
+    /* The server takes the client Finished and blocks sending the ticket. */
+    test_memio_simulate_want_write(&test_ctx, 0, 1);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 0, 0);
+
+    ExpectIntEQ(wolfSSL_write(ssl_s, "hello", 5), 5);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 5);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(tickets, 1);
+
+    /* A blocked write after the handshake is retried without accept. */
+    test_memio_simulate_want_write(&test_ctx, 0, 1);
+    ExpectIntEQ(wolfSSL_write(ssl_s, "again", 5), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 0, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_s, "again", 5), 5);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 5);
+    ExpectIntEQ(tickets, 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* wolfSSL_write_dup() fails while a ticket or write is blocked; after
+ * wolfSSL_accept() the client reads the dup's data and one ticket. */
+int test_tls13_ticket_want_write_write_dup(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED) && defined(HAVE_WRITE_DUP)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL, *ssl_w = NULL, *ssl_cw = NULL;
+    char buf[64];
+    int tickets = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_SessionTicket_cb(ssl_c,
+        test_tls13_ticket_count_cb, &tickets), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    test_memio_simulate_want_write(&test_ctx, 0, 1);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 0, 0);
+
+    ExpectNull(ssl_w = wolfSSL_write_dup(ssl_s));
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_s));
+    ExpectIntEQ(wolfSSL_write(ssl_w, "hello", 5), 5);
+
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 5);
+    ExpectIntEQ(tickets, 1);
+
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "hello", 5), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_WRITE);
+    ExpectNull(ssl_cw = wolfSSL_write_dup(ssl_c));
+    test_memio_simulate_want_write(&test_ctx, 1, 0);
+
+    wolfSSL_free(ssl_cw);
+    wolfSSL_free(ssl_w);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 
 /* Test that a corrupted TLS 1.3 Finished verify_data is properly rejected
  * with VERIFY_FINISHED_ERROR. We run the handshake step-by-step and corrupt
@@ -15210,6 +15337,9 @@ int test_tls13_ticket_enc_too_long(void)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+#if defined(HAVE_WRITE_DUP) && !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED)
+    WOLFSSL *ssl_w = NULL;
+#endif
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
@@ -15223,6 +15353,16 @@ int test_tls13_ticket_enc_too_long(void)
     if (EXPECT_SUCCESS()) {
         ExpectIntEQ(ssl_s->session->ticketLen, 0);
     }
+#if defined(HAVE_WRITE_DUP) && !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED)
+    /* Accept stopped at the ticket with nothing buffered: no write dup. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_s->options.handShakeDone, 1);
+        ExpectIntEQ(ssl_s->options.acceptState, TLS13_ACCEPT_FINISHED_DONE);
+        ExpectIntEQ(ssl_s->buffers.outputBuffer.length, 0);
+    }
+    ExpectNull(ssl_w = wolfSSL_write_dup(ssl_s));
+    wolfSSL_free(ssl_w);
+#endif
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
