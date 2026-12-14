@@ -104,6 +104,8 @@ int test_wc_KeyPemToDer_EncPkcs8NoPkcs8(void);
 int test_dual_alg_pss_alt_sig(void);
 int test_dual_alg_partial_alt_exts(void);
 int test_wc_MakeCRL_ex2(void);
+int test_wc_GeneratePreTBS_excision(void);
+int test_dual_alg_e2e_issued_bytes(void);
 
 #define TEST_ASN_DECLS                                              \
     TEST_DECL_GROUP("asn", test_SetAsymKeyDer),                     \
@@ -184,6 +186,8 @@ int test_wc_MakeCRL_ex2(void);
     TEST_DECL_GROUP("asn", test_wc_KeyPemToDer_EncPkcs8NoPkcs8),    \
     TEST_DECL_GROUP("asn", test_dual_alg_pss_alt_sig),              \
     TEST_DECL_GROUP("asn", test_dual_alg_partial_alt_exts),         \
-    TEST_DECL_GROUP("asn", test_wc_MakeCRL_ex2)
+    TEST_DECL_GROUP("asn", test_wc_MakeCRL_ex2),                    \
+    TEST_DECL_GROUP("asn", test_wc_GeneratePreTBS_excision),        \
+    TEST_DECL_GROUP("asn", test_dual_alg_e2e_issued_bytes)
 
 #endif /* WOLFCRYPT_TEST_ASN_H */
