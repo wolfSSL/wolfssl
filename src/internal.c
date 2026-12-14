@@ -23116,6 +23116,11 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                 WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
                 return VERSION_ERROR;
             }
+            if (ssl->msgsReceived.got_server_hello) {
+                WOLFSSL_MSG("HelloVerifyRequest received after ServerHello");
+                WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                return OUT_OF_ORDER_E;
+            }
             ssl->msgsReceived.got_hello_verify_request = 1;
 
             break;
@@ -23164,6 +23169,12 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                     WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
                     return OUT_OF_ORDER_E;
                 }
+                if (ssl->options.usingPSK_cipher ||
+                        ssl->options.usingAnon_cipher) {
+                    WOLFSSL_MSG("Cert received with PSK or anon cipher");
+                    WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                    return OUT_OF_ORDER_E;
+                }
                 if (ssl->msgsReceived.got_certificate_status ||
                         ssl->msgsReceived.got_server_key_exchange ||
                         ssl->msgsReceived.got_certificate_request ||
@@ -23180,6 +23191,12 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
             if (ssl->options.side == WOLFSSL_SERVER_END) {
                 if (!ssl->msgsReceived.got_client_hello) {
                     WOLFSSL_MSG("No ClientHello before Cert");
+                    WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                    return OUT_OF_ORDER_E;
+                }
+                if (ssl->options.resuming ||
+                        ssl->options.acceptState < SERVER_HELLO_DONE) {
+                    WOLFSSL_MSG("Cert received outside a full handshake");
                     WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
                     return OUT_OF_ORDER_E;
                 }
@@ -23496,8 +23513,15 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                 WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
                 return OUT_OF_ORDER_E;
             }
+            if (ssl->options.resuming ||
+                    ssl->options.acceptState < SERVER_HELLO_DONE) {
+                WOLFSSL_MSG("ClientKeyExchange received outside a full "
+                            "handshake");
+                WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                return OUT_OF_ORDER_E;
+            }
 #ifndef WOLFSSL_NO_CLIENT_AUTH
-            if (!ssl->options.resuming && ssl->options.verifyPeer &&
+            if (ssl->options.verifyPeer &&
                     !ssl->options.usingPSK_cipher &&
                     !ssl->options.usingAnon_cipher &&
                     !ssl->msgsReceived.got_certificate) {
@@ -23705,6 +23729,16 @@ int DoHandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             ssl->options.handShakeDone && type == client_hello &&
             IsWriteClosed(ssl)) {
         WOLFSSL_MSG("Ignoring ClientHello after close_notify");
+        *inOutIdx = expectedIdx;
+        return 0;
+    }
+#endif
+
+#ifndef NO_WOLFSSL_CLIENT
+    if (ssl->options.side == WOLFSSL_CLIENT_END &&
+            !ssl->options.handShakeDone && type == hello_request &&
+            size == 0) {
+        WOLFSSL_MSG("Ignoring HelloRequest during the first handshake");
         *inOutIdx = expectedIdx;
         return 0;
     }
