@@ -3793,19 +3793,26 @@ int wc_GetFASCNFromCert(struct DecodedCert* cert,
 
 /*!
     \ingroup ASN
-    \brief Generates the pre-TBS (To Be Signed) certificate data from a
-    decoded certificate. The TBS portion is the certificate data that gets
-    signed by the certificate authority. This function is used in dual
-    algorithm certificate creation where the TBS data needs to be extracted
-    for signing with an alternative algorithm (e.g., a post-quantum algorithm).
+    \brief Generates the PreTBSCertificate (X9.146) of a decoded certificate
+    or certificate request: the issued TBS bytes with the TBS signature
+    AlgorithmIdentifier and the altSignatureValue extension removed. Every
+    other byte is kept exactly as issued, and only the lengths that enclose
+    the removed fields are re-encoded. This is the data an alternative
+    signature is made over and verified against.
 
     \note This API is only available when WOLFSSL_DUAL_ALG_CERTS is defined,
     which enables support for dual algorithm certificates used in Post-Quantum
     cryptography to provide hybrid signing with both traditional and PQ
     algorithms.
 
+    \note The buffer the certificate was decoded from must still be valid,
+    as the PreTBS is copied from it.
+
     \return Size of the pre-TBS data on success
-    \return Negative error code on failure
+    \return BAD_FUNC_ARG if cert or der is NULL or derSz is not positive
+    \return BUFFER_E if der is too small
+    \return ASN_PARSE_E if cert was not decoded or removing the
+    altSignatureValue would leave no extensions
 
     \param cert Decoded certificate structure containing the certificate to
     extract TBS data from

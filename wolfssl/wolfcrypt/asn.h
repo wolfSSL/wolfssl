@@ -2377,6 +2377,14 @@ struct DecodedCert {
     DNS_entry altNamePool[WC_ASN_MAX_ALTNAMES];
     word32    altNamePoolUsed;
 #endif
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    /* Fields excised from the issued TBS to form the PreTBS, as offsets
+     * into source. */
+    word32  tbsSigAlgIdx;            /* TBS signature AlgorithmIdentifier */
+    word32  tbsSigAlgSz;
+    word32  altSigValExtIdx;         /* whole altSignatureValue Extension */
+    word32  altSigValExtSz;
+#endif /* WOLFSSL_DUAL_ALG_CERTS */
 };
 
 /* Signer and CRL hashes come from CalcHashId*(). */

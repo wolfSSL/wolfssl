@@ -100,6 +100,8 @@ int test_dual_alg_verify_name_pk_cb(void);
 int test_dual_alg_alt_sig_pending(void);
 int test_dual_alg_verify_name_find_pending(void);
 int test_dual_alg_alt_sig_pending_msg(void);
+int test_wc_GeneratePreTBS_excision(void);
+int test_dual_alg_e2e_issued_bytes(void);
 
 #define TEST_ASN_DECLS                                              \
     TEST_DECL_GROUP("asn", test_SetAsymKeyDer),                     \
@@ -176,6 +178,8 @@ int test_dual_alg_alt_sig_pending_msg(void);
     TEST_DECL_GROUP("asn", test_dual_alg_verify_name_pk_cb),        \
     TEST_DECL_GROUP("asn", test_dual_alg_alt_sig_pending),          \
     TEST_DECL_GROUP("asn", test_dual_alg_verify_name_find_pending), \
-    TEST_DECL_GROUP("asn", test_dual_alg_alt_sig_pending_msg)
+    TEST_DECL_GROUP("asn", test_dual_alg_alt_sig_pending_msg),      \
+    TEST_DECL_GROUP("asn", test_wc_GeneratePreTBS_excision),        \
+    TEST_DECL_GROUP("asn", test_dual_alg_e2e_issued_bytes)
 
 #endif /* WOLFCRYPT_TEST_ASN_H */
