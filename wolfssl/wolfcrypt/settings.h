@@ -733,12 +733,13 @@
     #define FIPS_NO_WRAPPERS
 #endif
 
-/* SSP taint tracking: the key objects carry a fipsTainted member with
- * WC_FIPS_TAINT_* provenance/exposure cause bits (types.h) in all FIPS
- * v7.0.0+ module pairings; the service layer attests actual use with
- * WC_HAVE_FIPS_TAINT (fips.h). */
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
-    !defined(WC_FIPS_HAVE_TAINT_TRACKING)
+/* SSP taint tracking: indicate that key objects carry a fipsTainted member with
+ * provenance/exposure bits (types.h, WC_FIPS_TAINT_*).  The service layer
+ * attests actual use with WC_HAVE_FIPS_TAINT (fips.h); v7.1+ fips.h requires
+ * WC_FIPS_HAVE_TAINT_TRACKING (else #error), so WC_FIPS_NO_TAINT_TRACKING never
+ * reaches a module build. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
+    !defined(WC_FIPS_HAVE_TAINT_TRACKING) && !defined(WC_FIPS_NO_TAINT_TRACKING)
     #define WC_FIPS_HAVE_TAINT_TRACKING
 #endif
 
@@ -4326,11 +4327,17 @@
     #endif
 #endif
 
-#if defined(HAVE_FIPS) && defined(HAVE_AESGCM) && \
-    defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED) && \
+#if defined(HAVE_FIPS) && \
+    (FIPS_VERSION3_LT(7,1,0) || !defined(WC_FIPS_HAVE_TAINT_TRACKING)) && \
+    defined(HAVE_AESGCM) && defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED) && \
     !defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
-    /* A one-shot GCM encrypt with a caller IV skips the module's IV accounting
-     * (SP 800-38D sec 8, IG C.H), so no FIPS version allows it. */
+    /* Below v7.0 the module does not implement wc_AesGcmEncrypt() as a
+     * supported service (wc_compat.h remaps it to equivalent supported
+     * services), and the v7.0.0 module refuses the one-shot external-IV form
+     * outright.  From v7.1.0 the service layer implements it under this knob,
+     * with the key's taint mark and the short-IV admissions carrying the
+     * indication (SP 800-38D sec 8, IG C.H): the external-IV posture is then
+     * the same as wc_AesGcmSetExtIV() + wc_AesGcmEncrypt_ex(). */
     #error WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED is forbidden for selected FIPS version.
 #endif
 
