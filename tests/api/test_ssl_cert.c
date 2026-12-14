@@ -802,12 +802,15 @@ int test_wolfSSL_alt_chain_same_dn_root(void)
 
 /* A verify callback that returns 1 still leaves a signature algorithm
  * that does not fit the issuer key. */
+#if defined(TEST_ALT_CHAIN_ECC) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_ALT_CERT_CHAINS)
 static int sigalgKeyAcceptCb(int ok, WOLFSSL_X509_STORE_CTX* ctx)
 {
     (void)ok;
     (void)ctx;
     return 1;
 }
+#endif
 
 int test_wolfSSL_sigalg_key_mismatch_closed(void)
 {
