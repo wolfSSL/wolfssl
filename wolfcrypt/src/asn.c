@@ -12699,6 +12699,12 @@ int wc_DhKeyDecode(const byte* input, word32* inOutIdx, DhKey* key, word32 inSz)
             mp_clear(&key->pub);
         }
 #endif
+    #ifdef DH_PARAMS_KEEP_Q
+        /* A q not below p is no subgroup order. */
+        if ((ret == 0) && (mp_cmp(&key->q, &key->p) != MP_LT)) {
+            mp_clear(&key->q);
+        }
+    #endif
         (void)privLen;
         (void)privLenSz;
     }

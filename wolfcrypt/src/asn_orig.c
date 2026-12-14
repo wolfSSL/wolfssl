@@ -926,6 +926,10 @@ static int DhGetOptionalQ(DhKey* key, const byte* input, word32* inOutIdx,
         else if (GetInt(&key->q, input, inOutIdx, maxIdx) < 0) {
             ret = ASN_DH_KEY_E;
         }
+        /* A q not below p is no subgroup order. */
+        else if (mp_cmp(&key->q, &key->p) != MP_LT) {
+            mp_clear(&key->q);
+        }
     #else
         else {
             *inOutIdx = idx + (word32)len;
