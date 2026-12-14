@@ -847,7 +847,8 @@ static WC_MAYBE_UNUSED int rng_entropy_event_propagate(WC_RNG* rng);
 
 /* BAD_FUNC_ARG for a NULL buffer with a length, or a length over the maximum.
  * SP 800-90A Rev. 1 sec 9.1 step 3, sec 9.2 step 3, sec 9.3.1 step 4. */
-static WARN_UNUSED_RESULT int DrbgInputCheck(const byte* in, word32 inSz)
+static WARN_UNUSED_RESULT WC_INLINE int DrbgInputCheck(const byte* in,
+                                                       word32 inSz)
 {
     if ((in == NULL && inSz > 0) || inSz > WC_DRBG_MAX_INPUT_SZ) {
         return BAD_FUNC_ARG;
