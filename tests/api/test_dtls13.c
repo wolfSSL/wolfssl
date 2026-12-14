@@ -12645,7 +12645,7 @@ int test_dtls13_hrr_future_minor(void)
  * (tls13.c:8369), the server-side partner of the HRR vectors above (those
  * patch the HRR the client receives; these patch the CH the server reads). */
 static int test_dtls13_ch_legacy_round(byte major, byte minor,
-    int minProto, int* accRet, int* accErr)
+    int* accRet, int* accErr)
 {
     EXPECT_DECLS;
     WOLFSSL_CTX *ctx_c = NULL;
@@ -12668,11 +12668,6 @@ static int test_dtls13_ch_legacy_round(byte major, byte minor,
      * DoTls13ClientHello() instead of the stateless cookie check. */
     ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
 
-    if (minProto != 0) {
-        ExpectIntEQ(wolfSSL_set_min_proto_version(ssl_s, minProto),
-            WOLFSSL_SUCCESS);
-    }
-
     /* Client emits the ClientHello and then blocks on the reply. */
     ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
@@ -12689,20 +12684,24 @@ static int test_dtls13_ch_legacy_round(byte major, byte minor,
     ExpectIntEQ((byte)msg[0], handshake);
     ExpectIntEQ((byte)msg[DTLS_RECORD_HEADER_SZ], client_hello);
     ExpectIntLE(msgSz, (int)sizeof(ch));
-    XMEMCPY(ch, msg, (size_t)msgSz);
-    chSz = msgSz;
-    ch[verOff] = major;
-    ch[verOff + 1] = minor;
-
-    test_memio_clear_buffer(&test_ctx, 0);
+    /* ExpectIntLE only records the failure, it does not stop execution, so
+     * gate the copy on it: a msgSz above sizeof(ch) would otherwise run the
+     * XMEMCPY past the end of ch. */
     if (EXPECT_SUCCESS()) {
+        XMEMCPY(ch, msg, (size_t)msgSz);
+        chSz = msgSz;
+        ch[verOff] = major;
+        ch[verOff + 1] = minor;
+
+        test_memio_clear_buffer(&test_ctx, 0);
         ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
             (const char*)ch, chSz), 0);
-    }
 
-    ret = wolfSSL_accept(ssl_s);
-    *accRet = ret;
-    *accErr = (ret == -1) ? wolfSSL_get_error(ssl_s, ret) : 0;
+        ret = wolfSSL_accept(ssl_s);
+        *accRet = ret;
+        *accErr = (ret == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) ?
+            wolfSSL_get_error(ssl_s, ret) : 0;
+    }
 
 cleanup:
     wolfSSL_free(ssl_c);
@@ -12732,8 +12731,8 @@ int test_dtls13_ch_legacy_dtls_above_12(void)
     int accErr = 0;
 
     ExpectIntEQ(test_dtls13_ch_legacy_round(DTLS_MAJOR,
-        DTLSv1_2_MINOR + 1, 0, &accRet, &accErr), TEST_SUCCESS);
-    ExpectIntEQ(accRet, -1);
+        DTLSv1_2_MINOR + 1, &accRet, &accErr), TEST_SUCCESS);
+    ExpectIntEQ(accRet, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
     ExpectIntEQ(accErr, WC_NO_ERR_TRACE(VERSION_ERROR));
 #endif
     return EXPECT_RESULT();
@@ -12752,8 +12751,8 @@ int test_dtls13_ch_legacy_below_ssl3(void)
     int accErr = 0;
 
     ExpectIntEQ(test_dtls13_ch_legacy_round(SSLv3_MAJOR - 1,
-        TLSv1_2_MINOR, 0, &accRet, &accErr), TEST_SUCCESS);
-    ExpectIntEQ(accRet, -1);
+        TLSv1_2_MINOR, &accRet, &accErr), TEST_SUCCESS);
+    ExpectIntEQ(accRet, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
     ExpectIntEQ(accErr, WC_NO_ERR_TRACE(VERSION_ERROR));
 #endif
     return EXPECT_RESULT();
@@ -12773,8 +12772,8 @@ int test_dtls13_ch_legacy_non_dtls_major(void)
     int accErr = 0;
 
     ExpectIntEQ(test_dtls13_ch_legacy_round(SSLv3_MAJOR + 1,
-        TLSv1_2_MINOR, 0, &accRet, &accErr), TEST_SUCCESS);
-    ExpectIntEQ(accRet, -1);
+        TLSv1_2_MINOR, &accRet, &accErr), TEST_SUCCESS);
+    ExpectIntEQ(accRet, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
     ExpectIntEQ(accErr, WC_NO_ERR_TRACE(VERSION_ERROR));
 #endif
     return EXPECT_RESULT();
