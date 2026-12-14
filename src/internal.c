@@ -19983,7 +19983,14 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
                                      args->dCert, 1, ssl->heap) != 0);
                 args->csr2ReqIdx = args->certIdx + 1;
             }
-            doLookup = 0;
+            /* Mirror the v1 arm: a server keeps its own revocation checks
+             * except through a verified TLS 1.3 staple. */
+            if (ssl->options.side != WOLFSSL_SERVER_END
+#ifdef WOLFSSL_TLS13
+                    || ssl->options.tls1_3
+#endif
+                    )
+                doLookup = 0;
         #ifdef HAVE_CRL
             stapleDeferred = 1;
         #endif
@@ -20026,7 +20033,13 @@ static int ProcessPeerCertLeafRevocation(WOLFSSL* ssl, ProcPeerCertArgs* args,
     if (stapleDeferred && SSL_CM(ssl)->crlEnabled &&
             (ssl->options.side == WOLFSSL_CLIENT_END
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-                || ssl->options.side == WOLFSSL_SERVER_END
+                /* A server takes the deferred CRL pass only under TLS 1.3
+                 * post-handshake authentication. */
+                || (ssl->options.side == WOLFSSL_SERVER_END
+#ifdef WOLFSSL_TLS13
+                    && ssl->options.tls1_3
+#endif
+                    )
 #endif
                 )
         #ifdef WOLFSSL_TLS13
