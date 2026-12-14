@@ -1009,6 +1009,10 @@ static int linuxkm_test_mlkem_driver(const char * driver, int type)
         }
         ret = wc_MlKemKey_Encapsulate(wc_key, ct, ss_a, &rng);
         wc_FreeRng(&rng);
+        /* The KAT key is caller-seeded, and encapsulation against a
+         * marked pair carries the indication (the minted SS chains
+         * through it). */
+        LKCAPI_ABSORB_INDICATOR_SELFTEST(ret);
         if (ret != 0) {
             pr_err("error: wc_MlKemKey_Encapsulate returned: %d\n",
                    ret);
