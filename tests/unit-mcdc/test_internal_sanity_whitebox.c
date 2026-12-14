@@ -520,17 +520,18 @@ static int wb_server_flight(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 static int wb_client_auth_flight(WOLFSSL* ssl, WOLFSSL_CTX* ctx)
 {
     unsigned int mask;
-    for (mask = 0; mask < 32; mask++) {
-        int expected = mask == 2 ? WC_NO_ERR_TRACE(OUT_OF_ORDER_E) : 0;
+    for (mask = 0; mask < 16; mask++) {
+        int expected = mask == 1 ? WC_NO_ERR_TRACE(OUT_OF_ORDER_E) : 0;
         XMEMSET(ssl, 0, sizeof(*ssl));
         ssl->ctx = ctx;
         ssl->options.side = WOLFSSL_SERVER_END;
+        /* A server past ServerHelloDone in a full handshake */
+        ssl->options.acceptState = SERVER_HELLO_DONE;
         ssl->msgsReceived.got_client_hello = 1;
-        ssl->options.resuming = (mask & 1) != 0;
-        ssl->options.verifyPeer = (mask & 2) != 0;
-        ssl->options.usingPSK_cipher = (mask & 4) != 0;
-        ssl->options.usingAnon_cipher = (mask & 8) != 0;
-        ssl->msgsReceived.got_certificate = (mask & 16) != 0;
+        ssl->options.verifyPeer = (mask & 1) != 0;
+        ssl->options.usingPSK_cipher = (mask & 2) != 0;
+        ssl->options.usingAnon_cipher = (mask & 4) != 0;
+        ssl->msgsReceived.got_certificate = (mask & 8) != 0;
         if (SanityCheckMsgReceived(ssl, client_key_exchange) != expected)
             return 1;
     }
