@@ -18495,30 +18495,28 @@ int SetupStoreCtxCallback(WOLFSSL_X509_STORE_CTX** store_pt,
             else {
                 store->param->depth = 0;
             }
-        }
-        /* Overwrite with non-default param values in SSL */
-        if (ssl->param) {
-            if (ssl->param->check_time)
-                store->param->check_time = ssl->param->check_time;
+            /* Overwrite with non-default param values in SSL */
+            if (ssl->param) {
+                if (ssl->param->check_time)
+                    store->param->check_time = ssl->param->check_time;
 
-            if (ssl->param->flags)
-                store->param->flags = ssl->param->flags;
+                if (ssl->param->flags)
+                    store->param->flags = ssl->param->flags;
 #ifdef WOLFSSL_LOCAL_X509_STORE
-            else if (SSL_STORE(ssl) && SSL_STORE(ssl)->param &&
-                    SSL_STORE(ssl)->param->flags)
-                store->param->flags = SSL_STORE(ssl)->param->flags;
+                else if (SSL_STORE(ssl) && SSL_STORE(ssl)->param &&
+                        SSL_STORE(ssl)->param->flags)
+                    store->param->flags = SSL_STORE(ssl)->param->flags;
 #endif
 
-
-            if (ssl->param->hostName[0])
-                XMEMCPY(store->param->hostName, ssl->param->hostName,
-                        WOLFSSL_HOST_NAME_MAX);
-            if (ssl->param->ipasc[0])
-                XMEMCPY(store->param->ipasc, ssl->param->ipasc,
-                        WOLFSSL_MAX_IPSTR);
-            if (ssl->param->hostFlags)
-                store->param->hostFlags = ssl->param->hostFlags;
-
+                if (ssl->param->hostName[0])
+                    XMEMCPY(store->param->hostName, ssl->param->hostName,
+                            WOLFSSL_HOST_NAME_MAX);
+                if (ssl->param->ipasc[0])
+                    XMEMCPY(store->param->ipasc, ssl->param->ipasc,
+                            WOLFSSL_MAX_IPSTR);
+                if (ssl->param->hostFlags)
+                    store->param->hostFlags = ssl->param->hostFlags;
+            }
         }
 #endif /* defined(OPENSSL_EXTRA) */
 #endif /* defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER)*/
