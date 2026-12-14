@@ -54,6 +54,21 @@ int test_wc_ShaUpdate(void)
     EXPECT_DECLS;
 #ifndef NO_SHA
     DIGEST_UPDATE_TEST(wc_Sha, Sha);
+#ifdef TEST_DIGEST_SW_LEN_CHECKS
+    {
+        wc_Sha sha;
+        byte   data[1] = { 0 };
+
+        /* Over the per-call maximum, then past 2^61 - 1 message bytes. */
+        ExpectIntEQ(wc_InitSha(&sha), 0);
+        ExpectIntEQ(wc_ShaUpdate(&sha, data, WC_MAX_INPUT_SZ + 1),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        sha.hiLen = WOLFSSL_MAX_32BIT >> 3;
+        sha.loLen = WOLFSSL_MAX_32BIT;
+        ExpectIntEQ(wc_ShaUpdate(&sha, data, 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        wc_ShaFree(&sha);
+    }
+#endif
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_ShaUpdate() */

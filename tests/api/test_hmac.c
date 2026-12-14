@@ -337,6 +337,12 @@ int test_wc_Md5HmacUpdate(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_HmacUpdate(&hmac, NULL, (word32)a.inLen),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(WOLFSSL_KCAPI_HMAC) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS)
+    /* Over the per-call maximum; MD5 itself has no cap. */
+    ExpectIntEQ(wc_HmacUpdate(&hmac, (byte*)a.input, WC_MAX_INPUT_SZ + 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
     ExpectIntEQ(wc_HmacUpdate(&hmac, (byte*)a.input, 0), 0);
 
@@ -1482,10 +1488,9 @@ int test_wc_Tls13_HKDF_Extract_ZeroLenIkm(void)
         ExpectBufEQ(sentinel, filled, (word32)len);
         ExpectBufEQ(prkNull, prkOther, (word32)len);
 
-        /* A NULL salt stays valid whatever saltLen says. */
+        /* A NULL salt with a length is rejected. */
         ExpectIntEQ(wc_Tls13_HKDF_Extract(prkOther, NULL, 5, NULL, 0,
-            digests[i]), 0);
-        ExpectBufEQ(prkNull, prkOther, (word32)len);
+            digests[i]), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     }
 
 #if defined(WOLFSSL_SM3) && defined(HAVE_FIPS)

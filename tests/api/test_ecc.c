@@ -2131,6 +2131,26 @@ int test_wc_ecc_import_private_key(void)
     ExpectIntEQ(wc_ecc_import_private_key(privKey, privKeySz, NULL, 0,
         &keyImp), WC_NO_ERR_TRACE(ECC_PRIV_KEY_E));
     ExpectIntEQ(keyImp.type, 0);
+
+#if !defined(WOLFSSL_QNX_CAAM) && !defined(WOLFSSL_IMXRT1170_CAAM)
+    /* CAAM adds its MAC size to the limit, so these lengths pass there. */
+    /* A private key longer than the curve order is rejected and the public
+     * key imported with it is kept. */
+    wc_ecc_free(&keyImp);
+    ExpectIntEQ(wc_ecc_init(&keyImp), 0);
+    ExpectIntEQ(wc_ecc_import_private_key(privKey, privKeySz + 1, x963Key,
+        x963KeySz, &keyImp), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(keyImp.type, ECC_PUBLICKEY);
+
+    /* The rejection also wipes the scalar of a key that held one. */
+    ExpectIntEQ(wc_ecc_export_private_only(&key, privKey, &privKeySz), 0);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(privKey, privKeySz, NULL, 0,
+        &keyImp, key.dp->id), 0);
+    ExpectIntEQ(wc_ecc_import_private_key_ex(privKey, privKeySz + 1, NULL, 0,
+        &keyImp, key.dp->id), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(keyImp.type, 0);
+    ExpectIntEQ(ecc_get_k_raw(&keyImp)->used, 0);
+#endif
 #endif
     PRIVATE_KEY_LOCK();
 

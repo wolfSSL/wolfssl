@@ -20,6 +20,27 @@
  */
 
 
+/* Builds that hash in software, so the update length checks and the byte
+ * counters (hiLen, loLen) are the ones the tests look at. */
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(WOLFSSL_NO_HASH_RAW) && !defined(WOLFSSL_DEVCRYPTO_HASH) && \
+    !defined(FREESCALE_LTC_SHA) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_IMXRT_DCP) && !defined(PSOC6_HASH_SHA1) && \
+    !defined(PSOC6_HASH_SHA2) && !defined(PSOC6_HASH_SHA3) && \
+    !defined(STM32_HASH) && !defined(MAX3266X_SHA) && \
+    !defined(WOLFSSL_TI_HASH) && !defined(WOLFSSL_PIC32MZ_HASH) && \
+    !defined(WOLFSSL_IMX6_CAAM) && !defined(WOLFSSL_SE050_HASH) && \
+    !defined(WOLFSSL_KCAPI_HASH) && !defined(WOLFSSL_AFALG_HASH) && \
+    !defined(WOLFSSL_SCE) && !defined(WOLFSSL_RENESAS_TSIP_TLS) && \
+    !defined(WOLFSSL_RENESAS_TSIP_CRYPTONLY) && \
+    !defined(WOLFSSL_RENESAS_RSIP) && !defined(WOLFSSL_RENESAS_SCEPROTECT) && \
+    !defined(WOLFSSL_RENESAS_RX64_HASH) && \
+    !defined(WOLFSSL_NXP_HASHCRYPT_SHA) && !defined(WOLFSSL_HAVE_PSA) && \
+    !defined(WOLFSSL_XILINX_CRYPT)
+    #define TEST_DIGEST_SW_LEN_CHECKS
+#endif
+
 #define DIGEST_INIT_TEST(type, name)                                           \
 do {                                                                           \
     type dgst;                                                                 \

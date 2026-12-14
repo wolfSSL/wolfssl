@@ -1081,6 +1081,8 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
 
     if ((p < WC_SHA3_512_COUNT) || (p > WC_SHA3_128_COUNT))
         return BAD_STATE_E;
+    if (len > WC_MAX_INPUT_SZ)
+        return BAD_FUNC_ARG;
 #ifdef WC_HASH_CHECK_VARIANT
     ret = Sha3CheckState(sha3, p);
     if (ret != 0)

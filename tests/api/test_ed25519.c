@@ -304,6 +304,18 @@ int test_wc_ed25519_import_public(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_ed25519_import_public(in, inlen - 1, &pubKey),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        /* The uncompressed form is exactly 0x04, x and y. */
+        byte longer[2 * ED25519_PUB_KEY_SIZE + 2];
+
+        XMEMSET(longer, 0, sizeof(longer));
+        longer[0] = 0x04;
+        ExpectIntEQ(wc_ed25519_import_public_ex(longer, sizeof(longer),
+            &pubKey, 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    }
+#endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
     wc_ed25519_free(&pubKey);
@@ -1138,6 +1150,19 @@ int test_wc_ed25519_sign_verify_ctx_ph(void)
     sigLen = sizeof(sig);
     ExpectIntEQ(wc_ed25519ph_sign_hash(hash, sizeof(hash), sig, &sigLen,
         &key, ctx, sizeof(ctx)), 0);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        /* The context maximum is accepted. */
+        byte ctxMax[WC_MAX_SIG_CTX_SZ];
+        byte sigMax[ED25519_SIG_SIZE];
+        word32 sigMaxLen = sizeof(sigMax);
+
+        XMEMSET(ctxMax, 0x02, sizeof(ctxMax));
+        ExpectIntEQ(wc_ed25519ph_sign_hash(hash, sizeof(hash), sigMax,
+            &sigMaxLen, &key, ctxMax, sizeof(ctxMax)), 0);
+    }
+#endif
     verify_ok = 0;
     ExpectIntEQ(wc_ed25519ph_verify_hash(sig, sigLen, hash, sizeof(hash),
         &verify_ok, &key, ctx, sizeof(ctx)), 0);

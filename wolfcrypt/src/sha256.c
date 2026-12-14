@@ -2093,12 +2093,21 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
 
 #ifdef XTRANSFORM
 
-    static WC_INLINE void AddLength(wc_Sha256* sha256, word32 len)
+    /* FIPS 180-4 Figure 1: a message is under 2^64 bits, so under 2^61 bytes
+     * and the high word of the byte count stays under 2^29. */
+    #define SHA256_MSG_HI_LIMIT ((word32)1 << 29)
+
+    static WC_INLINE int AddLength(wc_Sha256* sha256, word32 len)
     {
-        word32 tmp = sha256->loLen;
-        if ((sha256->loLen += len) < tmp) {
-            sha256->hiLen++;                       /* carry low to high */
+        word32 lo = sha256->loLen + len;
+        word32 hi = sha256->hiLen + ((lo < sha256->loLen) ? 1 : 0);
+
+        if ((len > WC_MAX_INPUT_SZ) || (hi >= SHA256_MSG_HI_LIMIT)) {
+            return BAD_FUNC_ARG;
         }
+        sha256->loLen = lo;
+        sha256->hiLen = hi;
+        return 0;
     }
 
     /* do block size increments/updates */
@@ -2115,7 +2124,10 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         }
 
         /* add length for final */
-        AddLength(sha256, len);
+        ret = AddLength(sha256, len);
+        if (ret != 0) {
+            return ret;
+        }
 
         local = (byte*)sha256->buffer;
 

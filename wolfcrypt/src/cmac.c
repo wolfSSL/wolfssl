@@ -320,7 +320,8 @@ int wc_CmacUpdate(Cmac* cmac, const byte* in, word32 inSz)
 {
     int ret = 0;
 
-    if ((cmac == NULL) || (in == NULL && inSz != 0)) {
+    if ((cmac == NULL) || (in == NULL && inSz != 0) ||
+            (inSz > WC_MAX_INPUT_SZ)) {
         return BAD_FUNC_ARG;
     }
 

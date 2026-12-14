@@ -1201,7 +1201,8 @@ int wc_HmacUpdate(Hmac* hmac, const byte* msg, word32 length)
 {
     int ret = 0;
 
-    if (hmac == NULL || (msg == NULL && length > 0)) {
+    if (hmac == NULL || (msg == NULL && length > 0) ||
+        length > WC_MAX_INPUT_SZ) {
         return BAD_FUNC_ARG;
     }
     if (length == 0) {
@@ -2104,7 +2105,8 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         const  byte* localSalt;  /* either points to user input or tmp */
         word32 hashSz;
 
-        if (out == NULL || (inKey == NULL && inKeySz > 0)) {
+        if (out == NULL || (inKey == NULL && inKeySz > 0) ||
+                (salt == NULL && saltSz > 0)) {
             return BAD_FUNC_ARG;
         }
 
@@ -2166,6 +2168,9 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
             INVALID_DEVID);
     }
 
+    /* RFC 5869 sec 2.3: HKDF-Expand outputs at most 255 hash blocks. */
+    #define HKDF_MAX_BLOCKS 255
+
     /* HMAC-KDF-Expand.
      * RFC 5869 - HMAC-based Extract-and-Expand Key Derivation Function (HKDF).
      *
@@ -2201,9 +2206,9 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
 
         hashSz = (word32)ret;
 
-        /* RFC 5869 states that the length of output keying material in
-         * octets must be L <= 255*HashLen or N = ceil(L/HashLen) */
-        if (outSz/hashSz + ((outSz % hashSz) != 0) > 255)
+        /* RFC 5869 sec 2.3: L <= 255*HashLen, so N = ceil(L/HashLen) is at
+         * most HKDF_MAX_BLOCKS. */
+        if (outSz/hashSz + ((outSz % hashSz) != 0) > HKDF_MAX_BLOCKS)
             return BAD_FUNC_ARG;
 
 #ifdef WOLF_CRYPTO_CB

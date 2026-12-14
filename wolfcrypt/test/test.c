@@ -23953,7 +23953,7 @@ static wc_test_ret_t aesgcm_stream_test(Aes* enc)
 #if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7, 0, 0)
     ret = wc_AesGcmEncryptUpdate(enc, resultC, p, WOLFSSL_MAX_32BIT,
                                  NULL /* authIn */, 0 /* authInSz */);
-    if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E)) {
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         if (ret == 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         else
@@ -23961,7 +23961,7 @@ static wc_test_ret_t aesgcm_stream_test(Aes* enc)
     }
     ret = wc_AesGcmEncryptUpdate(enc, resultC, (const byte *)"", 0,
                                  (const byte *)"", WOLFSSL_MAX_32BIT);
-    if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E)) {
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         if (ret == 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         else
@@ -23988,7 +23988,7 @@ static wc_test_ret_t aesgcm_stream_test(Aes* enc)
 #if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7, 0, 0)
     ret = wc_AesGcmDecryptUpdate(enc, resultP, c1, WOLFSSL_MAX_32BIT,
                                  NULL /* authIn */, 0 /* authInSz */);
-    if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E)) {
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         if (ret == 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         else
@@ -23996,7 +23996,7 @@ static wc_test_ret_t aesgcm_stream_test(Aes* enc)
     }
     ret = wc_AesGcmDecryptUpdate(enc, resultP, (const byte *)"", 0,
                                  (const byte *)"", WOLFSSL_MAX_32BIT);
-    if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E)) {
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
         if (ret == 0)
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
         else

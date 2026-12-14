@@ -142,6 +142,18 @@ int test_wc_Sha3_Update(void)
     #ifndef WOLFSSL_NOSHA3_512
     DIGEST_ALT_UPDATE_TEST(wc_Sha3, Sha3_512);
     #endif
+    #if !defined(WOLFSSL_NOSHA3_256) && defined(TEST_DIGEST_SW_LEN_CHECKS)
+    {
+        wc_Sha3 sha3;
+        byte    data[1] = { 0 };
+
+        /* Over the per-call maximum. */
+        ExpectIntEQ(wc_InitSha3_256(&sha3, HEAP_HINT, INVALID_DEVID), 0);
+        ExpectIntEQ(wc_Sha3_256_Update(&sha3, data, WC_MAX_INPUT_SZ + 1),
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+        wc_Sha3_256_Free(&sha3);
+    }
+    #endif
 #endif
     return EXPECT_RESULT();
 }

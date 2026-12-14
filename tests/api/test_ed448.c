@@ -280,6 +280,19 @@ int test_wc_ed448_sign_msg(void)
 
     ExpectIntEQ(wc_ed448_sign_msg(msg, msglen, sig, &siglen, &key, NULL, 0), 0);
     ExpectIntEQ(siglen, ED448_SIG_SIZE);
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    {
+        /* The context maximum is accepted. */
+        byte ctxMax[WC_MAX_SIG_CTX_SZ];
+        byte sigMax[ED448_SIG_SIZE];
+        word32 sigMaxLen = sizeof(sigMax);
+
+        XMEMSET(ctxMax, 0x02, sizeof(ctxMax));
+        ExpectIntEQ(wc_ed448_sign_msg(msg, msglen, sigMax, &sigMaxLen, &key,
+            ctxMax, sizeof(ctxMax)), 0);
+    }
+#endif
     /* Test bad args. */
     ExpectIntEQ(wc_ed448_sign_msg(NULL, msglen, sig, &siglen, &key, NULL, 0),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));

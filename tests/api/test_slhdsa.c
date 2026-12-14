@@ -710,6 +710,7 @@ int test_wc_slhdsa_sign(void)
     word32 sigLen;
     word32 expSigLen;
     byte ctx[10];
+    byte ctxMax[WC_MAX_SIG_CTX_SZ];
 
     sig = (byte*)XMALLOC(WC_SLHDSA_MAX_SIG_LEN, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     ExpectNotNull(sig);
@@ -717,6 +718,7 @@ int test_wc_slhdsa_sign(void)
     XMEMSET(&rng, 0, sizeof(WC_RNG));
     XMEMSET(msg, 0xAA, sizeof(msg));
     XMEMSET(ctx, 0x01, sizeof(ctx));
+    XMEMSET(ctxMax, 0x02, sizeof(ctxMax));
 
     ExpectIntEQ(wc_InitRng(&rng), 0);
 
@@ -755,6 +757,11 @@ int test_wc_slhdsa_sign(void)
     sigLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_Sign(&key, NULL, 0, msg, sizeof(msg),
         sig, &sigLen, &rng), 0);
+
+    /* The context maximum is accepted. */
+    sigLen = WC_SLHDSA_MAX_SIG_LEN;
+    ExpectIntEQ(wc_SlhDsaKey_Sign(&key, ctxMax, sizeof(ctxMax), msg,
+        sizeof(msg), sig, &sigLen, &rng), 0);
 
     wc_SlhDsaKey_Free(&key);
 

@@ -1388,8 +1388,11 @@ static int mldsa_hash256_ctx_msg(wc_Shake* shake256, const byte* tr,
     prefix[0] = preHash;
     prefix[1] = ctxLen;
 
-    /* Initialize SHAKE-256 operation. */
-    ret = wc_Shake256_Reset(shake256);
+    ret = CheckSigCtxLen(ctxLen);
+    if (ret == 0) {
+        /* Initialize SHAKE-256 operation. */
+        ret = wc_Shake256_Reset(shake256);
+    }
     if (ret == 0) {
         /* Update with public key hash. */
         ret = wc_Shake256_Update(shake256, tr, trLen);

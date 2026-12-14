@@ -9807,6 +9807,9 @@ static int slhdsakey_sign_external(SlhDsaKey* key, const byte* ctx, byte ctxSz,
         ret = MISSING_KEY;
     }
     if (ret == 0) {
+        ret = CheckSigCtxLen(ctxSz);
+    }
+    if (ret == 0) {
         byte md[SLHDSA_MAX_MD];
         byte hdr[2];
         byte n = key->params->n;
@@ -10351,6 +10354,9 @@ int wc_SlhDsaKey_Verify(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     else if (sigSz != key->params->sigLen) {
         /* Alg 20, Step 2: Return error  */
         ret = BAD_LENGTH_E;
+    }
+    if (ret == 0) {
+        ret = CheckSigCtxLen(ctxSz);
     }
 
     /* An empty message may be passed as (NULL, 0); canonicalize it to a
@@ -10925,6 +10931,9 @@ static int slhdsakey_signhash_external(SlhDsaKey* key, const byte* ctx,
         /* Alg 23, Step 6: Return error. */
         ret = BAD_FUNC_ARG;
     }
+    if (ret == 0) {
+        ret = CheckSigCtxLen(ctxSz);
+    }
     /* Covers SignHashDeterministic and SignHashWithRandom, which reach here
      * without passing the check in wc_SlhDsaKey_SignHash. */
     if (ret == 0) {
@@ -11394,6 +11403,9 @@ int wc_SlhDsaKey_VerifyHash(SlhDsaKey* key, const byte* ctx, byte ctxSz,
      * reach a device as a pure signature. */
     else if (hashType == WC_HASH_TYPE_NONE) {
         ret = BAD_FUNC_ARG;
+    }
+    if (ret == 0) {
+        ret = CheckSigCtxLen(ctxSz);
     }
 
 #ifdef WOLF_CRYPTO_CB

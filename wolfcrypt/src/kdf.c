@@ -486,6 +486,22 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
             NULL, INVALID_DEVID);
     }
 
+    /* RFC 8446 sec 7.1 HkdfLabel: uint16 length, label and context at most
+     * 255 bytes each. Checked one by one so the sum of lengths cannot wrap. */
+    static int Tls13HkdfLabelCheck(word32 okmLen, const byte* protocol,
+        word32 protocolLen, const byte* label, word32 labelLen,
+        const byte* info, word32 infoLen)
+    {
+        if ((protocol == NULL && protocolLen > 0) ||
+            (label == NULL && labelLen > 0) || (info == NULL && infoLen > 0) ||
+            protocolLen > WOLFSSL_MAX_8BIT ||
+            labelLen > WOLFSSL_MAX_8BIT - protocolLen ||
+            infoLen > WOLFSSL_MAX_8BIT || okmLen > WOLFSSL_MAX_16BIT) {
+            return BAD_FUNC_ARG;
+        }
+        return 0;
+    }
+
     /* Expand data using HMAC, salt and label and info.
      * TLS v1.3 defines this function. */
     int wc_Tls13_HKDF_Expand_Label_ex(byte* okm, word32 okmLen,
@@ -498,6 +514,12 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
         int    ret = 0;
         word32 idx = 0;
         WC_DECLARE_VAR(data, byte, MAX_TLS13_HKDF_LABEL_SZ, 0);
+
+        ret = Tls13HkdfLabelCheck(okmLen, protocol, protocolLen, label,
+            labelLen, info, infoLen);
+        if (ret != 0) {
+            return ret;
+        }
 
         /* okmLen (2) + protocol|label len (1) + info len(1) + protocollen +
          * labellen + infolen */
@@ -596,6 +618,11 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
         byte   *data;
 
         (void)heap;
+        ret = Tls13HkdfLabelCheck(okmLen, protocol, protocolLen, label,
+            labelLen, info, infoLen);
+        if (ret != 0) {
+            return ret;
+        }
         /* okmLen (2) + protocol|label len (1) + info len(1) + protocollen +
          * labellen + infolen */
         len = 4U + protocolLen + labelLen + infoLen;
@@ -954,6 +981,9 @@ int wc_SSH_KDF_ex(byte hashId, byte keyId, byte* key, word32 keySz,
     /* An mpint gets a zero byte when its top bit is set; a string never. */
     if ((kEncoding == WC_SSH_KDF_K_MPINT) && (k[0] & 0x80))
         kPad = 1;
+    /* The encoded length, kSz plus the pad byte, is a uint32. */
+    if (kSz > WOLFSSL_MAX_32BIT - kPad)
+        return BAD_FUNC_ARG;
     c32toa(kSz + kPad, kSzFlat);
 
     blocks = keySz / digestSz;
