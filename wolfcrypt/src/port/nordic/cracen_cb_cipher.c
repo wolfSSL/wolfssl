@@ -312,9 +312,11 @@ static int cracen_cipher_gcm(wc_CryptoInfo* info)
         tag, authTagSz);
     if (ret == 0 && ConstantCompare(tag, info->cipher.aesgcm_dec.authTag,
             (int)authTagSz) != 0) {
-        if (out != NULL && sz > 0)
-            ForceZero(out, sz);
         ret = AES_GCM_AUTH_E;
+    }
+    if (ret != 0 && ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE) &&
+            out != NULL && sz > 0) {
+        ForceZero(out, sz);
     }
     ForceZero(tag, sizeof(tag));
     return ret;

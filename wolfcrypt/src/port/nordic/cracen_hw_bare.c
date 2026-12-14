@@ -348,15 +348,17 @@ int wc_CracenHw_Init(void)
 {
     int ret = 0;
 
-    if (gCracen.init)
-        return 0;
-
     ret = wolfSSL_CryptHwMutexInit();
     if (ret != 0)
         return ret;
     ret = wolfSSL_CryptHwMutexLock();
     if (ret != 0)
         return ret;
+
+    if (gCracen.init) {
+        wolfSSL_CryptHwMutexUnLock();
+        return 0;
+    }
 
     XMEMSET(&gCracen, 0, sizeof(gCracen));
     CR_WR(WC_CRACEN_ENABLE, CR_RD(WC_CRACEN_ENABLE) |
