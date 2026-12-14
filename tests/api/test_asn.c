@@ -6200,6 +6200,62 @@ int test_ToTraditional_ex_mldsa_bad_params(void)
     return EXPECT_RESULT();
 }
 
+/* RSA-PSS PKCS#8: absent or default parameters are accepted, malformed
+ * parameters and a NULL or OID before them (template only) are rejected. */
+int test_ToTraditional_ex_rsapss_params(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS8) && !defined(NO_RSA) && defined(WC_RSA_PSS)
+    /* SEQ { INT 0, SEQ { OID id-RSASSA-PSS, ... }, OCTET STRING { 0 } } */
+    static byte noParams[] = {
+        0x30, 0x13, 0x02, 0x01, 0x00, 0x30, 0x0b, 0x06, 0x09, 0x2a, 0x86,
+        0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a, 0x04, 0x01, 0x00
+    };
+    static byte defParams[] = {
+        0x30, 0x15, 0x02, 0x01, 0x00, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86,
+        0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a, 0x30, 0x00, 0x04, 0x01,
+        0x00
+    };
+    static byte badParams[] = {
+        0x30, 0x17, 0x02, 0x01, 0x00, 0x30, 0x0f, 0x06, 0x09, 0x2a, 0x86,
+        0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a, 0x30, 0x02, 0x04, 0x00,
+        0x04, 0x01, 0x00
+    };
+#ifdef WOLFSSL_ASN_TEMPLATE
+    static byte nullParams[] = {
+        0x30, 0x17, 0x02, 0x01, 0x00, 0x30, 0x0f, 0x06, 0x09, 0x2a, 0x86,
+        0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a, 0x05, 0x00, 0x30, 0x00,
+        0x04, 0x01, 0x00
+    };
+    static byte oidParams[] = {
+        0x30, 0x1f, 0x02, 0x01, 0x00, 0x30, 0x17, 0x06, 0x09, 0x2a, 0x86,
+        0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a, 0x06, 0x08, 0x2a, 0x86,
+        0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x30, 0x00, 0x04, 0x01, 0x00
+    };
+#endif
+    word32 idx;
+
+    idx = 0;
+    ExpectIntEQ(wc_GetPkcs8TraditionalOffset(noParams, &idx,
+        sizeof(noParams)), 1);
+    idx = 0;
+    ExpectIntEQ(wc_GetPkcs8TraditionalOffset(defParams, &idx,
+        sizeof(defParams)), 1);
+    idx = 0;
+    ExpectIntEQ(wc_GetPkcs8TraditionalOffset(badParams, &idx,
+        sizeof(badParams)), WC_NO_ERR_TRACE(ASN_PARSE_E));
+#ifdef WOLFSSL_ASN_TEMPLATE
+    idx = 0;
+    ExpectIntEQ(wc_GetPkcs8TraditionalOffset(nullParams, &idx,
+        sizeof(nullParams)), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    idx = 0;
+    ExpectIntEQ(wc_GetPkcs8TraditionalOffset(oidParams, &idx,
+        sizeof(oidParams)), WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /* What wc_SignCert() bounds testing needs regardless of the signing algorithm.
  * Each algorithm then gates on its own key type and certificate buffers, so an
  * RSA-less build still gets the ECDSA sweep and vice versa. */
