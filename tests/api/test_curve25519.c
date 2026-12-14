@@ -1005,6 +1005,204 @@ int test_wc_Curve25519KeyToDer_oneasymkey_version(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_IMPORT) && \
+    defined(HAVE_CURVE25519_KEY_EXPORT) && !defined(NO_ASN) && \
+    !defined(WC_X25519_HYBRID_ONLY)
+/* Copy DER, putting its trailing key value in the byte order this build uses
+ * for DER: as is (RFC 8410), or reversed with WOLFSSL_X25519_X448_LEGACY_DER
+ * as stored by releases before 7.0.0. */
+static void test_curve25519_der_order(byte* out, const byte* der, word32 derSz)
+{
+    XMEMCPY(out, der, derSz);
+#ifdef WOLFSSL_X25519_X448_LEGACY_DER
+    {
+        byte* key = out + derSz - CURVE25519_KEYSIZE;
+        word32 i;
+
+        for (i = 0; i < CURVE25519_KEYSIZE / 2; i++) {
+            byte t = key[i];
+            key[i] = key[CURVE25519_KEYSIZE - 1 - i];
+            key[CURVE25519_KEYSIZE - 1 - i] = t;
+        }
+    }
+#endif
+}
+#endif
+
+/*
+ * RFC 8410 carries the RFC 7748 (little-endian) encoding of the key values.
+ * Known answers from RFC 7748 section 6.1, encoded as RFC 8410 DER and
+ * checked against OpenSSL. Round-tripping DER through wolfSSL alone cannot
+ * catch a byte-order error, so compare against independent values.
+ *
+ * With WOLFSSL_X25519_X448_LEGACY_DER the DER holds the key values byte
+ * reversed, as releases before 7.0.0 stored them, and must give the same keys.
+ */
+int test_wc_Curve25519KeyDecode_rfc8410(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_KEY_IMPORT) && \
+    defined(HAVE_CURVE25519_KEY_EXPORT) && !defined(NO_ASN) && \
+    !defined(WC_X25519_HYBRID_ONLY)
+    /* Alice: PKCS#8 private key. */
+    static const byte kAlicePrivDer[] = {
+        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
+        0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20,
+        0x77, 0x07, 0x6d, 0x0a, 0x73, 0x18, 0xa5, 0x7d,
+        0x3c, 0x16, 0xc1, 0x72, 0x51, 0xb2, 0x66, 0x45,
+        0xdf, 0x4c, 0x2f, 0x87, 0xeb, 0xc0, 0x99, 0x2a,
+        0xb1, 0x77, 0xfb, 0xa5, 0x1d, 0xb9, 0x2c, 0x2a
+    };
+    /* Alice: SubjectPublicKeyInfo. */
+    static const byte kAlicePubDer[] = {
+        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65,
+        0x6e, 0x03, 0x21, 0x00, 0x85, 0x20, 0xf0, 0x09,
+        0x89, 0x30, 0xa7, 0x54, 0x74, 0x8b, 0x7d, 0xdc,
+        0xb4, 0x3e, 0xf7, 0x5a, 0x0d, 0xbf, 0x3a, 0x0d,
+        0x26, 0x38, 0x1a, 0xf4, 0xeb, 0xa4, 0xa9, 0x8e,
+        0xaa, 0x9b, 0x4e, 0x6a
+    };
+    /* Bob: SubjectPublicKeyInfo. */
+    static const byte kBobPubDer[] = {
+        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65,
+        0x6e, 0x03, 0x21, 0x00, 0xde, 0x9e, 0xdb, 0x7d,
+        0x7b, 0x7d, 0xc1, 0xb4, 0xd3, 0x5b, 0x61, 0xc2,
+        0xec, 0xe4, 0x35, 0x37, 0x3f, 0x83, 0x43, 0xc8,
+        0x5b, 0x78, 0x67, 0x4d, 0xad, 0xfc, 0x7e, 0x14,
+        0x6f, 0x88, 0x2b, 0x4f
+    };
+#ifdef HAVE_CURVE25519_SHARED_SECRET
+    /* Alice and Bob's shared secret. */
+    static const byte kShared[CURVE25519_KEYSIZE] = {
+        0x4a, 0x5d, 0x9d, 0x5b, 0xa4, 0xce, 0x2d, 0xe1,
+        0x72, 0x8e, 0x3b, 0xf4, 0x80, 0x35, 0x0f, 0x25,
+        0xe0, 0x7e, 0x21, 0xc9, 0x47, 0xd1, 0x9e, 0x33,
+        0x76, 0xf0, 0x9b, 0x3c, 0x1e, 0x16, 0x17, 0x42
+    };
+#endif
+    const word32 privOff = (word32)sizeof(kAlicePrivDer) - CURVE25519_KEYSIZE;
+    const word32 pubOff = (word32)sizeof(kAlicePubDer) - CURVE25519_KEYSIZE;
+    /* The DER as this build reads and writes it. */
+    byte alicePrivDer[sizeof(kAlicePrivDer)];
+    byte alicePubDer[sizeof(kAlicePubDer)];
+    byte bobPubDer[sizeof(kBobPubDer)];
+    /* Import clamps the private scalar, so export gives it clamped. */
+    byte alicePrivClamped[CURVE25519_KEYSIZE];
+    byte alicePrivClampedDer[sizeof(kAlicePrivDer)];
+    byte der[sizeof(kAlicePrivDer)];
+    byte out[CURVE25519_KEYSIZE];
+    curve25519_key alice;
+    curve25519_key bob;
+    word32 outSz;
+    word32 idx;
+#ifdef WOLFSSL_CURVE25519_BLINDING
+    WC_RNG rng;
+#endif
+
+    test_curve25519_der_order(alicePrivDer, kAlicePrivDer,
+        (word32)sizeof(kAlicePrivDer));
+    test_curve25519_der_order(alicePubDer, kAlicePubDer,
+        (word32)sizeof(kAlicePubDer));
+    test_curve25519_der_order(bobPubDer, kBobPubDer,
+        (word32)sizeof(kBobPubDer));
+    XMEMCPY(alicePrivClamped, kAlicePrivDer + privOff, CURVE25519_KEYSIZE);
+    alicePrivClamped[0] &= 0xf8;
+    alicePrivClamped[CURVE25519_KEYSIZE - 1] &= 0x7f;
+    alicePrivClamped[CURVE25519_KEYSIZE - 1] |= 0x40;
+    XMEMCPY(der, kAlicePrivDer, privOff);
+    XMEMCPY(der + privOff, alicePrivClamped, CURVE25519_KEYSIZE);
+    test_curve25519_der_order(alicePrivClampedDer, der,
+        (word32)sizeof(kAlicePrivDer));
+
+    XMEMSET(&alice, 0, sizeof(alice));
+    XMEMSET(&bob, 0, sizeof(bob));
+#ifdef WOLFSSL_CURVE25519_BLINDING
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+#endif
+    ExpectIntEQ(wc_curve25519_init(&alice), 0);
+    ExpectIntEQ(wc_curve25519_init(&bob), 0);
+
+    /* Public key: SubjectPublicKeyInfo -> key value. */
+    idx = 0;
+    ExpectIntEQ(wc_Curve25519PublicKeyDecode(alicePubDer, &idx, &alice,
+        (word32)sizeof(alicePubDer)), 0);
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_curve25519_export_public_ex(&alice, out, &outSz,
+        EC25519_LITTLE_ENDIAN), 0);
+    ExpectIntEQ(outSz, CURVE25519_KEYSIZE);
+    ExpectBufEQ(out, kAlicePubDer + pubOff, CURVE25519_KEYSIZE);
+
+    /* Public key: key value -> SubjectPublicKeyInfo. */
+    wc_curve25519_free(&alice);
+    ExpectIntEQ(wc_curve25519_init(&alice), 0);
+    ExpectIntEQ(wc_curve25519_import_public_ex(kAlicePubDer + pubOff,
+        CURVE25519_KEYSIZE, &alice, EC25519_LITTLE_ENDIAN), 0);
+    ExpectIntEQ(wc_Curve25519PublicKeyToDer(&alice, der, (word32)sizeof(der),
+        1), (int)sizeof(alicePubDer));
+    ExpectBufEQ(der, alicePubDer, sizeof(alicePubDer));
+
+    /* Private key: PKCS#8 -> key value. */
+    wc_curve25519_free(&alice);
+    ExpectIntEQ(wc_curve25519_init(&alice), 0);
+#ifdef WOLFSSL_CURVE25519_BLINDING
+    ExpectIntEQ(wc_curve25519_set_rng(&alice, &rng), 0);
+#endif
+    idx = 0;
+    ExpectIntEQ(wc_Curve25519PrivateKeyDecode(alicePrivDer, &idx, &alice,
+        (word32)sizeof(alicePrivDer)), 0);
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_curve25519_export_private_raw_ex(&alice, out, &outSz,
+        EC25519_LITTLE_ENDIAN), 0);
+    ExpectIntEQ(outSz, CURVE25519_KEYSIZE);
+    ExpectBufEQ(out, alicePrivClamped, CURVE25519_KEYSIZE);
+
+    /* Private key: key value -> PKCS#8. */
+    ExpectIntEQ(wc_Curve25519PrivateKeyToDer(&alice, der, (word32)sizeof(der)),
+        (int)sizeof(alicePrivClampedDer));
+    ExpectBufEQ(der, alicePrivClampedDer, sizeof(alicePrivClampedDer));
+
+#ifdef HAVE_CURVE25519_SHARED_SECRET
+    /* Shared secret from Alice's PKCS#8 and Bob's SubjectPublicKeyInfo. */
+    idx = 0;
+    ExpectIntEQ(wc_Curve25519PublicKeyDecode(bobPubDer, &idx, &bob,
+        (word32)sizeof(bobPubDer)), 0);
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_curve25519_shared_secret_ex(&alice, &bob, out, &outSz,
+        EC25519_LITTLE_ENDIAN), 0);
+    ExpectIntEQ(outSz, CURVE25519_KEYSIZE);
+    ExpectBufEQ(out, kShared, CURVE25519_KEYSIZE);
+#endif
+
+    /* Private key through the generic decoder. */
+    wc_curve25519_free(&alice);
+    ExpectIntEQ(wc_curve25519_init(&alice), 0);
+#ifdef WOLFSSL_CURVE25519_BLINDING
+    ExpectIntEQ(wc_curve25519_set_rng(&alice, &rng), 0);
+#endif
+    idx = 0;
+    ExpectIntEQ(wc_Curve25519KeyDecode(alicePrivDer, &idx, &alice,
+        (word32)sizeof(alicePrivDer)), 0);
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_curve25519_export_private_raw_ex(&alice, out, &outSz,
+        EC25519_LITTLE_ENDIAN), 0);
+    ExpectBufEQ(out, alicePrivClamped, CURVE25519_KEYSIZE);
+#ifdef HAVE_CURVE25519_SHARED_SECRET
+    outSz = (word32)sizeof(out);
+    ExpectIntEQ(wc_curve25519_shared_secret_ex(&alice, &bob, out, &outSz,
+        EC25519_LITTLE_ENDIAN), 0);
+    ExpectBufEQ(out, kShared, CURVE25519_KEYSIZE);
+#endif
+
+    wc_curve25519_free(&alice);
+    wc_curve25519_free(&bob);
+#ifdef WOLFSSL_CURVE25519_BLINDING
+    wc_FreeRng(&rng);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * MC/DC wave 1 - decision-targeted negative/edge paths for wolfcrypt/src/
  * curve25519.c that the existing API tests above do not drive. Split into
